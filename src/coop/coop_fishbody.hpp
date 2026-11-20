@@ -47,17 +47,28 @@ struct Rod {
     float tip[3];      // its tip (where the fishing line starts)
     float tip_step[3]; // from Toan's rod's tip to this one (the float and the hook hang as far from it)
     float hold[3];     // the holding point in the hand
+    // coop-fishhold: the float and the hook move as far as what holds them: the drawn left hand where Toan's left hand holds them
+    // (the float as he stands, the hook with the catch on it as he holds it up), the rod's tip where they hang on the line.
+    float left_hold[3]; // the drawn left hand's holding point (its item or weapon frame), in the world
+    float hand_step[3]; // from Toan's left hand's item point to it
+    float prop_step[3]; // the float's and the hook's step: tip_step, hand_step, or part of each (held)
+    float held;         // how much they are held in the hand: 1 within 2 of Toan's, 0 past 6
+    float hook_off;     // the hook as the motion keys it from Toan's left hand's item point (retail's own offset)
 };
 
 // Works the member's pose out from the fisher's (the fishing model's) pose now, and where the rod is in its hand (rod may be
 // null). False when the member has no map or the model is not the fishing model. numbers may be null. A pure sum of the fishing
 // model's frames and the two models' rest poses: every copy gets the same answer on the same tick, whether or not it draws the
-// body. DC_COOP_MUTATE=fishbody_rod_toan (twin): the rod stays where Toan's hidden hand holds it.
+// body. DC_COOP_MUTATE=fishbody_rod_toan (twin): the rod stays where Toan's hidden hand holds it. DC_COOP_MUTATE=fishbody_hook_tip
+// (twin): the float and the hook move by the rod tip's step alone, also where Toan's left hand holds them.
 bool Solve(dc::game::CCharacter *fisher, int member, Rod *rod, Numbers *numbers);
 
 // The frame in the member's right hand that holds the rod ("~<frame>": the left hand's frame mirrored onto the right hand, as
 // Ruby's, whose right hand has none), and how far up the rod's line from its origin the hold is.
 const char *Grip(int member);
+
+// The frame in the member's left hand that holds what Toan's left hand holds (the float, the hook with a catch): coop-fishhold.
+const char *LeftGrip(int member);
 
 // The holding point in the member's right wrist's own frame (unit axes), whatever its grip is made of.
 bool HoldInHand(int member, float *out);

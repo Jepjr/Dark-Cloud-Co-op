@@ -94,6 +94,7 @@ const Role kToan[kRoles] = {
 
 // Xiao, dun/mainchara/c04b.chr. Her right hand holds the rod at its item point, in her palm (her weapon point is her left hand's).
 // fishbody-grip xiao item
+// fishbody-lgrip xiao weapon
 // fishbody-map xiao
 const Role kXiao[kRoles] = {
     {"centre", "c_ctr", "", 0, 0, 0},
@@ -124,6 +125,7 @@ const Role kXiao[kRoles] = {
 // Goro, dun/mainchara/c06b.chr. He rests arms down, his hammer in his left hand (its weapon point); his right hand's item point
 // is in its palm. One spine bone less than Toan (hips and spine are his two), his legs hang from his centre.
 // fishbody-grip goro item
+// fishbody-lgrip goro weapon
 // fishbody-map goro
 const Role kGoro[kRoles] = {
     {"centre", "null69", "", 0, 0, 0},
@@ -155,6 +157,7 @@ const Role kGoro[kRoles] = {
 // forearm's ("-<frame>": from that frame to this one). Her right hand has no holding point (her weapon point hangs on her
 // forearm, at the wrist): her left hand's item point, mirrored ("~item"). Her centre is her hips.
 // fishbody-grip ruby ~item
+// fishbody-lgrip ruby item
 // fishbody-map ruby
 const Role kRuby[kRoles] = {
     {"centre", "hip", "", 0, 0, 0},
@@ -184,6 +187,7 @@ const Role kRuby[kRoles] = {
 
 // Ungaga, dun/mainchara/c10b.chr. His staff's weapon point is in his right palm.
 // fishbody-grip ungaga weapon
+// fishbody-lgrip ungaga item
 // fishbody-map ungaga
 const Role kUngaga[kRoles] = {
     {"centre", "null84", "", 0, 0, 0},
@@ -214,6 +218,7 @@ const Role kUngaga[kRoles] = {
 // Osmond, dun/mainchara/c18a.chr. His gun's weapon point is in his right palm. His head is one bone (neck2); the neck role is
 // the chain's start under it (chn3, where neck2 sits). His feet rest below his root: he hovers.
 // fishbody-grip osmond weapon
+// fishbody-lgrip osmond item
 // fishbody-hover osmond
 // fishbody-map osmond
 const Role kOsmond[kRoles] = {
@@ -257,6 +262,14 @@ bool HoversOf(int member) {
 // frame mirrored onto the right hand.
 const char *GripOf(int member) {
     static const char *const grips[6] = {nullptr, "item", "item", "~item", "weapon", "weapon"};
+
+    return member >= 0 && member < 6 ? grips[member] : nullptr;
+}
+
+// The frame in the member's left hand that holds what Toan's left hand holds (as the fishbody-lgrip lines above; Toan's: item).
+// coop-fishhold: his left hand holds the float as he stands and the hook, with the catch on it, as he holds it up.
+const char *LeftGripOf(int member) {
+    static const char *const grips[6] = {"item", "weapon", "weapon", "item", "item", "item"};
 
     return member >= 0 && member < 6 ? grips[member] : nullptr;
 }
@@ -378,6 +391,12 @@ float OffLine(const V3 &point, const V3 &origin, const V3 &axis) {
     return std::sqrt(std::max(0.0f, Dot(v, v) - along * along));
 }
 
+// How much a prop the motion keys this far from Toan's left hand's item point is held in it (coop-fishhold): all of it within 2
+// (held: 0.3 to 1.8), none past 6 (on the line: 6.4 and up, debug	oolsnim\check.py --props), a straight ramp between.
+float HeldBy(float far) {
+    return std::min(1.0f, std::max(0.0f, (6.0f - far) / 4.0f));
+}
+
 // ---- a model as its pack has it: the frames' names, parents and rest places
 struct Bone {
     char name[32];
@@ -402,6 +421,8 @@ struct Rig {
     float             hold_along = 0.0f;                            // from the rod's origin up its line to where Toan's palm holds it
     V3                tip_pos = {};                                 // the tip in the rod's own frame
     V3                hold_off = {};                                // a member's model: the rod's holding point in its right hand's frame
+    V3                left_off = {};                                // and its left hand's holding point in its left hand's frame
+    int               lgrip = -1, hook = -1, flt = -1;              // Toan's fishing model: his left hand's item point, the hook, the float
     bool              hovers = false;                               // and whether it hovers (no foot planted, its centre lifted)
     float             lift = 0.0f;                                  // (how high: its own idle's centre over its rest)
 };
@@ -593,6 +614,19 @@ bool HoldOffset(const Rig &rig, const char *grip, V3 &out) {
     return true;
 }
 
+// The left hand's holding point in the left hand's own frame: the frame's rest place from the wrist (coop-fishhold).
+bool LeftHoldOffset(const Rig &rig, const char *grip, V3 &out) {
+    const int at = grip != nullptr ? Find(rig, grip) : -1;
+
+    if (at < 0) {
+        return false;
+    }
+    const int lhand = rig.of[kLeftHand];
+
+    out = Apply(Inverse(rig.rest_rot[lhand]), Sub(rig.rest_pos[at], rig.rest_pos[lhand]));
+    return true;
+}
+
 bool ReadRig(Rig &rig, const char *path, const Role *map, bool hovers) {
     static u_char *buffer = nullptr; // (kept for the run, as the bodies' pack buffers are)
 
@@ -707,7 +741,11 @@ const Rig *Source() {
             g_toan.shown[1] = Find(g_toan, "maru_uki");
             g_toan.shown[2] = Find(g_toan, "turibari");
             g_toan.tip = Find(g_toan, "sao");
-            g_toan.ok = g_toan.grip >= 0 && g_toan.rod >= 0 && g_toan.shown[1] >= 0 && g_toan.shown[2] >= 0 && g_toan.tip >= 0;
+            g_toan.lgrip = Find(g_toan, LeftGripOf(0));
+            g_toan.hook = Find(g_toan, "hari");
+            g_toan.flt = Find(g_toan, "uki");
+            g_toan.ok = g_toan.grip >= 0 && g_toan.rod >= 0 && g_toan.shown[1] >= 0 && g_toan.shown[2] >= 0 && g_toan.tip >= 0 && g_toan.lgrip >= 0 &&
+                        g_toan.hook >= 0 && g_toan.flt >= 0;
             if (g_toan.ok) {
                 // (at rest the rod lies on the hand's weapon point, its line through the palm: halfway from the wrist to the hand's end)
                 const int end = Find(g_toan, kToan[kRightHand].tip);
@@ -735,7 +773,7 @@ const Rig *Target(int member) {
 
     if (!rig.read) {
         if (ReadRig(rig, charaNameTbl[member], map, HoversOf(member))) {
-            rig.ok = HoldOffset(rig, GripOf(member), rig.hold_off);
+            rig.ok = HoldOffset(rig, GripOf(member), rig.hold_off) && LeftHoldOffset(rig, LeftGripOf(member), rig.left_off);
         }
         std::fprintf(stderr, "coop-fishbody: member %d's model %s read: %s, %d frames, leg %.2f, arm %.2f, hold (%.3f %.3f %.3f), lift %.2f\n", member,
                      charaNameTbl[member], rig.ok ? "ok" : "NOT as the map expects", (int) rig.bones.size(), rig.leg, rig.arm, rig.hold_off.v[0],
@@ -801,6 +839,10 @@ const char *RightWrist(int member) {
 
 const char *Grip(int member) {
     return member >= 0 && member < 6 ? GripOf(member) : nullptr;
+}
+
+const char *LeftGrip(int member) {
+    return member >= 0 && member < 6 ? LeftGripOf(member) : nullptr;
 }
 
 float HoldAlong() {
@@ -1027,6 +1069,7 @@ bool Solve(CCharacter *fisher, int member, Rod *rod_out, Numbers *numbers) {
     // through the hand's holding point and it turns with the hand, rigid in it as Toan's is in his weapon point; its origin as far
     // down its line from the hold as from Toan's palm.
     const V3 hand = out.world_pos[d.of[kRightHand]];
+    const V3 at_left = out.world_pos[d.of[kLeftHand]];
     const M3 turn = Mul(grip_rot, s.rod_in_grip);
     const V3 axis = Apply(turn, {{0.0f, 1.0f, 0.0f}});
     const V3 hold = Add(hand, Apply(out.world_rot[d.of[kRightHand]], d.hold_off));
@@ -1050,6 +1093,29 @@ bool Solve(CCharacter *fisher, int member, Rod *rod_out, Numbers *numbers) {
         for (int i = 0; i < 3; i++) {
             rod.tip_step[i] = rod.tip[i] - keyed.v[i];
         }
+        // coop-fishhold (Jep 11-20: "Xiao doesn't hold the fish in the right spot after a catch"): the motions key the float and
+        // the hook in Toan's left hand at times (the float as he stands, 0.3 from his item point; the hook, the catch hanging on
+        // it, as he lands it and holds it up, 0.3 to 1.8 from it), elsewhere on the line, 6 or more from it. Held, they move as
+        // far as the drawn left hand's holding point is from his; on the line, as far as the rod's tip (the first cut moved them
+        // by the tip alone: the catch hung up to 12-15 from the drawn hand). Both together, as the one held carries the other on its
+        // short line; between 2 and 6 from his hand, part of each. DC_COOP_MUTATE=fishbody_hook_tip (twin): the tip's step alone.
+        M3 lw;
+        V3 his_left, hook, flt;
+
+        World(frames[s.lgrip], lw, his_left);
+        World(frames[s.hook], lw, hook);
+        World(frames[s.flt], lw, flt);
+        const V3    left = Add(root_pos, Apply(root_rot, Add(at_left, Apply(out.world_rot[d.of[kLeftHand]], d.left_off))));
+        const float held = std::max(HeldBy(Length(Sub(hook, his_left))), HeldBy(Length(Sub(flt, his_left))));
+        const float by_hand = Mutated("fishbody_hook_tip") ? 0.0f : held;
+
+        std::memcpy(rod.left_hold, left.v, sizeof rod.left_hold);
+        for (int i = 0; i < 3; i++) {
+            rod.hand_step[i] = left.v[i] - his_left.v[i];
+            rod.prop_step[i] = rod.tip_step[i] + (rod.hand_step[i] - rod.tip_step[i]) * by_hand;
+        }
+        rod.held = held;
+        rod.hook_off = Length(Sub(hook, his_left));
     }
 
     if (numbers != nullptr) {
@@ -1343,7 +1409,7 @@ void PropsOnlyBegin(CCharacter *fisher, const Rod &rod) {
     if (Mutated("fishbody_rod_toan")) {
         return; // (the twin: the rod where Toan's hidden hand holds it)
     }
-    // The rod in the member's hand; the float and the hook as far from where the motion keys them as the rod's tip is.
+    // The rod in the member's hand; the float and the hook as far from where the motion keys them as the line's step has them.
     sceVu0FMATRIX world;
 
     sceVu0UnitMatrix(world);
@@ -1357,7 +1423,7 @@ void PropsOnlyBegin(CCharacter *fisher, const Rod &rod) {
     for (int prop = 1; prop < 3; prop++) {
         frames[toan->shown[prop]].GetLWMatrix(world);
         for (int c = 0; c < 3; c++) {
-            world[3][c] += rod.tip_step[c];
+            world[3][c] += rod.prop_step[c];
         }
         PlaceInWorld(h->frames, &frames[toan->shown[prop]], world);
     }

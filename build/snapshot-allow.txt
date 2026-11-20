@@ -793,6 +793,9 @@ obj:*coop_eventslots.cpp*
 !guard_variable_for_*CoopEventSlotsAfterLive*
 !*CatchPressForTest(*)::on
 !guard_variable_for_*CatchPressForTest*
+!*CatchDrawnForTest(*)::test
+!guard_variable_for_*CatchDrawnForTest*
+!*::g_catch_drawn            # (coop-fishhold: where this copy drew each catch this frame, the tests')
 !*CoopEventSlotsAfterLive()::tie
 !*CoopEventSlotsAfterLive()::live_was
 # coop-daytrans: the time of day's world slot (g_world, its bytes and camera) is in the set; out: this copy's own draw (its render

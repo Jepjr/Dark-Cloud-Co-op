@@ -2622,6 +2622,20 @@ std::uint32_t CoopPondHash() {
     return static_cast<std::uint32_t>(h ^ (h >> 32));
 }
 
+// coop-fishhold (tests, DC_COOP_TEST_FISHBODY): where player k's catch held up stands for this frame's draw (its model's own place,
+// as FishingDrawFish hangs it on the hook's frame), for the body's draw to hold to the drawn left hand.
+static void CatchDrawnForTest(int k) {
+    static const bool test = TestEnvOn("DC_COOP_TEST_FISHBODY");
+
+    if (!test || AngleFish == nullptr || AngleFish->angle_model.frame == nullptr || HookFrame == nullptr) {
+        return;
+    }
+    sceVu0FMATRIX hook;
+
+    HookFrame->GetLWMatrix(hook); // (the fish's frame hangs at the hook's origin: its own place, 0)
+    CoopFishCatchDrawnAt(k, hook[3]);
+}
+
 // The town's draw: each pond's fish on every screen (coop-pondfish); each fisher's catch held up (every screen), line and float
 // (every screen), and with the pond_own twin their own fish (their own screen alone: drawn out of sight elsewhere, as they step as
 // they draw). pass 0 under the water's surface, 1 over it, as retail's two draws. DC_COOP_MUTATE=fish_shown (twin, without a pond):
@@ -2644,6 +2658,7 @@ void CoopFishingDraw(int pass) {
         const int pond = PondOfFish(Fish); // coop-pondfish: their fish the pond's (PondsDraw, every screen)
 
         if (pass == 0 && pond >= 0) {
+            CatchDrawnForTest(k);
             // Their catch held up, on every screen (the fisher's own pose and line with it). DC_COOP_MUTATE=catch_hidden (twin): theirs alone.
             if (AngleFish != nullptr) {
                 const bool hidden = NetplayLocalPlayer() != k + 1 && Mutated("catch_hidden") && HideBegin(k);
@@ -2658,6 +2673,7 @@ void CoopFishingDraw(int pass) {
             g_fishing[k].frames_shown++; // (their fish, the pond's, in sight on this copy: the fishing trace's count)
             FishLineDraw(0);
         } else if (pass == 0) {
+            CatchDrawnForTest(k);
             const bool hidden = NetplayLocalPlayer() != k + 1 && !Mutated("fish_shown") && HideBegin(k);
 
             FishingDrawFish();

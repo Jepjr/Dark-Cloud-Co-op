@@ -10086,8 +10086,8 @@ void CoopFishBodyLine(CCharacter *chara, float *rod, float *float_pos, float *ho
     }
     for (int i = 0; i < 3; i++) {
         rod[i] = held.tip[i];
-        float_pos[i] += held.tip_step[i];
-        hook_pos[i] += held.tip_step[i];
+        float_pos[i] += held.prop_step[i]; // (coop-fishhold: the drawn left hand's step where Toan's left hand holds them)
+        hook_pos[i] += held.prop_step[i];
     }
     if (test) {
         const MOTION_STATE &state = chara->motion_type.state;
@@ -10113,6 +10113,23 @@ struct FishDrawn {
     int   toan_count = 0;
 };
 static FishDrawn g_fish_drawn[kMaxPlayers];
+
+// coop-fishhold (tests): where each fisher's catch held up was drawn this frame (its model's own place: where the hook holds it),
+// from CoopFishingDraw, which draws it before the bodies; FishBodyDrawn holds it to the drawn left hand.
+struct CatchDrawn {
+    bool      on = false;
+    float     at[3] = {};
+    long long last_tick = -1;      // the frame before's: its link tick, the drawn left hand's holding point and retail's hook's offset
+    float     last_left[3] = {}, last_off = 0.0f;
+};
+static CatchDrawn g_catch_drawn[kMaxPlayers];
+
+void CoopFishCatchDrawnAt(int k, const float *at) {
+    if (k >= 0 && k < kMaxPlayers) {
+        g_catch_drawn[k].on = true;
+        std::memcpy(g_catch_drawn[k].at, at, sizeof g_catch_drawn[k].at);
+    }
+}
 
 // A draw of fisher's fishing model with nothing of Toan in it: its rod in the member's hand, its float and hook (ended by FishPropsEnd).
 static void FishPropsBegin(int k, CCharacter *fisher) {
@@ -10233,8 +10250,34 @@ static void FishBodyDrawn(int k, CCharacter *fisher, CCharacter *model) {
                          NetplayLocalPlayer(), FisherNumber(k), member, pose_off, rod_off, pixels, in_hand[0], in_hand[1], in_hand[2], drawn.toan_count, drawn.toan_parts, own_count,
                          dc::render::PortTextureMisses() - g_fish_misses_before, seen.own > 1 ? seen.weapon - seen.weapon_then : 0, seen_toan, seen_here ? 1 : 0,
                          across(at_hand), down(at_hand), fisher->motion_no, fisher->motion_type.state.time, (long long) NetplayLinkTick());
+            // coop-fishhold: the catch held up in the drawn left hand: its place (where the hook holds it) against the drawn left
+            // hand's holding point, read from the drawn model's own frame; retail's own (the hook from Toan's item point) beside it.
+            coop::fishbody::Rod held;
+            CFrame             *left_frame = model->frame->SearchFrame(const_cast<char *>(coop::fishbody::LeftGrip(member)));
+
+            if (g_catch_drawn[k].on && left_frame != nullptr && coop::fishbody::Solve(fisher, member, &held, nullptr)) {
+                sceVu0FVECTOR left = {};
+                const float  *at = g_catch_drawn[k].at;
+
+                CatchDrawn   &c = g_catch_drawn[k];
+                const float  *last = c.last_left;
+                // (the catch hangs on the hook's place as drawn the frame before, as retail draws it: against that frame's hand too)
+                const bool    after = c.last_tick == NetplayLinkTick() - 1;
+
+                left_frame->GetWorldPosition(left, origin);
+                std::fprintf(stderr,
+                             "coop-fishhold: test: p%d draws player %d's catch as member %d: %.4f from the drawn left hand's holding point, retail's hook %.4f "
+                             "from Toan's, held %.2f; the frame before's hand %.4f, retail's %.4f (%s), motion %d time %.3f at link tick %lld\n",
+                             NetplayLocalPlayer(), FisherNumber(k), member, std::hypot(at[0] - left[0], at[1] - left[1], at[2] - left[2]), held.hook_off, held.held,
+                             std::hypot(at[0] - last[0], at[1] - last[1], at[2] - last[2]), c.last_off, after ? "the tick before" : "none",
+                             fisher->motion_no, fisher->motion_type.state.time, (long long) NetplayLinkTick());
+                std::memcpy(c.last_left, left, sizeof c.last_left);
+                c.last_off = held.hook_off;
+                c.last_tick = NetplayLinkTick();
+            }
         }
     }
+    g_catch_drawn[k].on = false;
     drawn.on = false;
     seen.weapon_then = seen.weapon;
     coop::fishbody::PoseEnd(model);
