@@ -27,7 +27,7 @@
 // does not take the host's settings), no_resend (from tick 600 inputs go out once, never again), build_ignored (the
 // handshake does not compare the builds), fixed_delay (the input delay never adapts),
 // no_session_reset (a resync leaves the co-op modules' own state as it was), no_bag (a resync does
-// not take the host's copy of pad 2's own bag), own_slots (the joiner keeps its own save slots),
+// not take the host's copy of pad 2's own bag), (own_slots retired: coop-savelocal),
 // link_at_title (the link starts at the title, before the game is in a town or a dungeon), no_filter
 // (the keyboard and the mouse still reach the game while linked), own_view (the host's resync state
 // leaves out its last view, so each copy keeps its own for the first tick's clip tests), own_stops (it

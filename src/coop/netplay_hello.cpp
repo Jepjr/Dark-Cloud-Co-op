@@ -334,10 +334,7 @@ std::uint64_t NetplayStateDigest() {
     add(&rand, sizeof rand);
     add(&mode, sizeof mode);
     add(&MapNo, sizeof MapNo);
-
-    std::uint64_t slots = NetplaySlotsHash();
-
-    add(&slots, sizeof slots);
+    // (coop-savelocal: not the save files: each copy's are its own player's, and no state carries them)
     return hash;
 }
 
@@ -361,7 +358,7 @@ NetplayHello NetplayHelloMake(int player, int delay, std::uint32_t session, bool
     // coop-indoorfps (the developer's v0.2-rc2 playtest, 11-18: a hitch about once a second indoors, never outdoors): only a fresh Hello's
     // digest is ever compared (Begin's "alike" needs both fresh), but every Hello made one, and the digest reads every save slot
     // file (NetplaySlotsHash: 104 files, 1.7 MB in the developer's saves, 28-31 ms warm and 66 ms cold on PC-02, istreambuf_iterator byte
-    // by byte) on the game thread. Apart (one player in a house, the other out) a Hello goes every 500 ms: a tick of 30-140 ms
+    // by byte) on the game thread (coop-savelocal: the digest reads no save file now). Apart (one player in a house, the other out) a Hello goes every 500 ms: a tick of 30-140 ms
     // twice a second (his log: Listen 1.9-2.5 ms a tick, worst ticks 44-144 ms in netplay, 120-260 ticks a minute made up).
     // DC_NETPLAY_MUTATE=hello_digest_always (the twin): every Hello makes it, as before.
     SlotBulkTestFiles();

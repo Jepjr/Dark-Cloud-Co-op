@@ -94,6 +94,13 @@ There's one story and one world, and both players see the same thing in it.
 - **Story doors ask first.** Opening the door to a house whose story scene is still to come asks everyone else first, even someone standing right beside you. You see who's coming, and you can start without the others or cancel (see [Story scenes that need everyone](#story-scenes-that-need-everyone)).
 - **Cutscenes stay on your own screen.** When the other player opens a chest or watches a scene of their own, you see them do it in the world. Your camera, your text and your fades are never taken over.
 
+### Saving and loading
+
+- **Your save and load screens are your own.** They open only on your screen; the others keep playing and see nothing of them. They list the saves on your own PC, and a save you make goes onto your own PC.
+- **Everyone saves their own game.** Any player can save, not just player 1. Your Save screen lists only your own saves: pick a new slot or write over one of your own. You never see or overwrite another player's saves. Players sharing one PC (split screen or multi screen) each get their own saves, kept under their profile name, so the next person in that seat doesn't see yours.
+- **Only the host loads while you play together.** The host's load takes everyone into the loaded game. The other players' Load is refused with "Only the host can load a save".
+- **The ending ends the session.** After the credits, the game shows its ending save screen and then goes back to the main menu, as in the original. With split screen or multi screen, the other players' windows close and player 1 saves the clear. Online players each get their own ending save screen and then go back to their own main menu.
+
 ### Profiles
 
 Each player has a **profile**: a name your own bag (your items and gilda) is saved under. Profiles are saved with the host's save slot, so your bag lives in that host's game.

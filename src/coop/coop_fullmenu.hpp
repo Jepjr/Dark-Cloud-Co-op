@@ -134,6 +134,7 @@ void FullMenuResetForSession(bool keep_own_local = false);
 // names (FullMenuStepping around BattleMenuCursor: the menus beside the world, her town menu), else the town's own
 // (player 1's) or the link's menu owner's. True when not linked. DC_COOP_MUTATE=quitboth (twin): both copies quit.
 void FullMenuStepping(int player);
+int  FullMenuSteppingPlayer(); // coop-savelocal: the player FullMenuStepping names now (0: none named)
 // coop-localmenu 3c: a member picked in that player's local menu (the Characters page, MenuCharaChange) goes to every copy as a
 // command (kCmdPick) when this copy runs it; true when it went (the caller then changes nothing here).
 bool FullMenuLocalPick(int player, int wanted);

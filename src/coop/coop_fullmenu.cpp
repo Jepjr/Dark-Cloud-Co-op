@@ -60,6 +60,8 @@
 #include "memcard.hpp"
 #include "memorycardaccess.hpp"
 #include "menu_save.hpp"
+#include "platform/paths.hpp"   // coop-savelocal: the save folder for the log
+#include "save/save_slots.hpp" // coop-savelocal: the save folder for the log
 #include "menu_draw.hpp"
 #include "menu_misc.hpp"
 #include "menu_save.hpp" // coop-menuleak: InitEventItemSelect, EventItemSelectLoop
@@ -2468,6 +2470,10 @@ void FullMenuStepping(int player) {
     g_stepping = player;
 }
 
+int FullMenuSteppingPlayer() {
+    return g_stepping;
+}
+
 bool FullMenuQuitHere() {
     const int local = NetplayLocalPlayer();
     const int owner = g_stepping != 0 ? g_stepping : 1;
@@ -3154,8 +3160,9 @@ bool FullMenuSaveHere() {
         return false;
     }
     if (!NetplayPartnerLinked() || owner == NetplayLocalPlayer()) {
-        std::printf("coop-save: player %d's save written on this copy (player %d)\n", NetplayPartnerLinked() ? owner : NetplayLocalPlayer(),
-                    NetplayLocalPlayer());
+        // (coop-savelocal: into this PC's own save folder, whoever's game it is: the folder's name for the log)
+        std::printf("coop-save: player %d's save written on this copy (player %d) in its folder '%s'\n", NetplayPartnerLinked() ? owner : NetplayLocalPlayer(),
+                    NetplayLocalPlayer(), std::filesystem::relative(dc::save::SaveSlotsRoot(), PathsSaveRoot()).generic_string().c_str());
         std::fflush(stdout);
         return true;
     }

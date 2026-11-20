@@ -1766,13 +1766,22 @@ void CoopP2TownMenuDraw() {
     HiddenEnd();
 }
 
+// coop-savelocal (Jep 11-19, option C): only the host loads while a session is on, linked or apart: the world is the host's, and a
+// joiner's load screen lists her own PC's saves (no copy holds the host's any more), so her load would put a game of her own
+// under the host's. The menu is its stepper's (FullMenuStepping: her engine linked), else this copy's own player's (her retail
+// menu on her copy apart). After the session (the host gone) her copy's game is hers and she loads as alone.
+// DC_COOP_MUTATE=saveload_p2load (twin): her Load opens, as before.
 bool CoopMenuLoadAllowed() {
-    if (!g_in_hers || !Linked() || Mutated("saveload_p2load")) {
+    const int  stepping = FullMenuSteppingPlayer();
+    const int  owner = stepping != 0 ? stepping : g_in_hers ? 2 : NetplayRole() == 2 ? 2 : 1;
+    const bool session = Linked() || CoopWorldsApart() || NetplayLinkUp();
+
+    if (owner == 1 || !session || Mutated("saveload_p2load")) {
         return true;
     }
 
-    std::printf("coop-saveload: player 2's Load refused in the linked town\n");
-    if (NetplayLocalPlayer() == 2) {
+    std::printf("coop-saveload: player %d's Load refused (the host's game: only the host loads)\n", owner);
+    if (NetplayLocalPlayer() == owner || (CoopWorldsApart() && NetplayRole() == owner)) {
         NetplayShowNotice("Only the host can load a save");
     }
     return false;

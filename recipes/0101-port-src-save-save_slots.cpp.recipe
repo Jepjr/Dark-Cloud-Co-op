@@ -2,11 +2,11 @@
 target port/src/save/save_slots.cpp
 base port/src/save/save_slots.cpp
 from fece17fc29958d8e5621c8b3303481e7ed2d27fe
-to 801c9388c62b2c54de4e803f228e9c7bf44cb2ed
-@@ -2,0 +3,1
-+#include "coop/netplay_slots.hpp" // coop: netplay
+to 00fc3307371b0581d2191e4611f1569e3496da17
+@@ -7,0 +8,1
++#include "coop/netplay_slots.hpp" // coop-savelocal
 @@ -25,0 +27,4
-+    // coop: netplay: a linked joiner lists, loads and writes the host's slots, in a folder of its own.
-+    if (fs::path linked = NetplaySlotsRoot(); !linked.empty()) {
-+        return linked;
++    // coop-savelocal: a seat window on the host's PC saves as its lobby profile (netplay_slots.hpp).
++    if (fs::path own = NetplayOwnSlotsRoot(); !own.empty()) {
++        return own;
 +    }

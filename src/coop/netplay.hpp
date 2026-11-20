@@ -318,6 +318,9 @@ bool NetplaySessionOpen();
 // the same link tick; another player's: that player's copy alone). The Leave is said, the link closed and the session reset
 // to a booted copy's (it may host or join again), and the caller goes to the title (ReturnToTitle).
 bool NetplayTakeQuitToTitle();
+// coop-savelocal (Jep 11-20, rule 3): retail's ending save screen opens on this copy (gameloop.cpp, NextMapNo 1000): a session ends
+// there (a seat window on the host's PC closes; the host and each online player save on their own screens). netplay.cpp.
+void NetplayEndingReached();
 
 // coop-worlds: the host applied player 2's progress from apart (5 ints: what, a, b, c, d) while it records for a catch-up:
 // the recording keeps it at this tick, so a joiner's replay applies it on the same tick (CoopWorldsApplyProgress).
@@ -407,5 +410,7 @@ void NetplayGoToTown(int map); // coop-gateflow: back to a town from a floor men
 void NetplayMenuLoadResync();
 // coop-loadpull: player 1 loaded a save apart: his recording from before it is dropped.
 void NetplayLoadPull();
+// coop-savelocal: a save or load screen opens on this copy (InitMenuSave, its mode): a recording for a catch-up ends here.
+void NetplaySaveScreenOpens(int mode);
 // coop-joinbudget: under DC_COOP_DEBUG, a line with this copy's clock (LogMs) for a step of a merge's link (the join's time before its link)
 void NetplayTiming(const char *what);

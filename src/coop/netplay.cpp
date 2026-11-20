@@ -122,6 +122,7 @@ extern float         inputH1;
 #include "platform/config.hpp"
 #include "platform/paths.hpp"
 #include "save/save_slots.hpp"
+#include "save/save_state.hpp" // coop-savelocal: the ending's clear, for the log
 #include "savedata.hpp"
 #include "userstatus.hpp"
 
@@ -650,6 +651,7 @@ constexpr std::uint32_t kBusyMagic = 0x44434255;   // "UBCD": this copy is loadi
 constexpr std::uint32_t kLeaveMagic = 0x4443564C;  // "LVCD": this copy is quitting (a Busy's layout)
 constexpr std::uint32_t kLeaveGaveUp = 2;          // coop-catchupdrop: a Leave's word: this copy gave the link up mid catch-up
 constexpr std::uint32_t kLeaveEnded = 3;           // coop-quittitle: a Leave's word: the host quit, the session is over for all
+constexpr std::uint32_t kLeaveEnding = 4;          // coop-savelocal: a Leave's word: the host's game reached the ending (map 1000)
 constexpr std::uint32_t kNone = 0xFFFFFFFFu;
 constexpr int           kRing = 128;
 constexpr int           kResend = 8;
@@ -759,7 +761,7 @@ constexpr int kLoadWaitMs = 120000;
 // the joiner hears of it first; its state goes over in pieces of kChunkBytes, at most kChunks.
 constexpr int kResyncLeadTicks = 120;
 constexpr int kChunkBytes = 1024;
-constexpr int kChunks = 2048; // 2 MB: the SaveData, the host's save slots (about 80 KB each), the bag
+constexpr int kChunks = 2048; // 2 MB: the SaveData, the bags, the world (coop-savelocal: no save slots)
 constexpr int kResyncWaitMs = 10000;
 // coop-mergetime: at most a window of pieces go unacknowledged, and a piece goes again only once its acknowledgement
 // is overdue (the round trip and
@@ -1170,6 +1172,7 @@ struct Link {
     bool          peer_left_done = false; // ... on its --frames budget
     bool          peer_gave_up = false;   // coop-catchupdrop: ... as it gave the link up during a catch-up (kLeaveGaveUp)
     bool          peer_ended = false;     // coop-quittitle: ... as the host, whose Quit Game ended the session (kLeaveEnded)
+    bool          peer_ending = false;    // coop-savelocal: ... as the host, whose game reached the ending (kLeaveEnding)
     std::uint32_t told_session = 0;       // coop-catchupdrop: this copy's session a Leave last went under (SayLeaving)
     std::int64_t  peer_apart_at = -1;     // ... as the copies went apart, on this tick (its own split's): this copy plays to it
     bool          apart_heard = false;    // the joiner logged that Leave (once)
@@ -1540,7 +1543,7 @@ constexpr std::uint32_t kPageListMark = 0xFFFFFFFCu;
 constexpr std::uint32_t kPageDiffMark = 0xFFFFFFFBu;
 // coop-joinstuck (the developer's 11-18 rc4 multi-screen join, "Joining player 1..." for good): a blob's from word for a part of a catch-up blob
 // past one blob's pieces (kChunks, 2 MB). A blob's pieces are at most kChunks: the acknowledgement's bitmap, the joiner's checks and
-// every PieceSender array are that big. The checkpoint carries the host's save slots (NetplaySlotsTake, some 95 KB a slot), and
+// every PieceSender array are that big. The checkpoint carried the host's save slots then (some 95 KB a slot; coop-savelocal: no more), and
 // Jep's 24th slot made it 2,191,173 bytes: blob 1 was 2140 pieces, the joiner dropped each (count past kChunks, never acknowledged),
 // and the host sent them again forever, reading its piece arrays past their ends (the nonsense "sent ... ms ago" ages). Such a blob
 // now goes in parts of kSnapPartBytes (from kBlobPartMark, to the part, join the count, checkpoint the length), which the joiner
@@ -1921,14 +1924,14 @@ void Keepalive() {
 // apart_at: the copies go apart (a split), this copy's link tick as it does; the other copy plays on to that tick and
 // splits there itself (coop-leaverace), instead of stopping wherever the Leave found it.
 // coop-quittitle: ended, the host's Quit Game ended the session for every player (kLeaveEnded).
-void SayLeaving(std::int64_t apart_at = -1, bool ended = false) {
+void SayLeaving(std::int64_t apart_at = -1, bool ended = false, bool ending = false) {
     if (!g_link.up || NetplayMutated("no_leave")) {
         return;
     }
 
     // The last word: 1 when the run ended on its --frames budget (a test's end), so the other copy can tell a test
     // that ran out from a player who quit; kCatchBit with the tick for a split.
-    const std::uint32_t word = ended ? kLeaveEnded : dc::app::GameFrameBudgetSpent() ? 1u : apart_at >= 0 ? kCatchBit | (std::uint32_t) apart_at : 0u;
+    const std::uint32_t word = ending ? kLeaveEnding : ended ? kLeaveEnded : dc::app::GameFrameBudgetSpent() ? 1u : apart_at >= 0 ? kCatchBit | (std::uint32_t) apart_at : 0u;
     Busy                leave{kLeaveMagic, (std::uint32_t) g_link.player, g_link.session, word};
 
     for (int i = 0; i < 3; i++) {
@@ -2311,10 +2314,14 @@ bool        g_quit_title = false;
 bool        g_quit_ends = false;
 std::string g_quit_note;
 std::int64_t g_quit_tick = -1; // the link tick the quit applied on (the take runs at that frame's end, the link's tick already the next)
+// coop-savelocal (NetplayEndingReached): the host's ending heard, this copy to its own ending save screen; this copy's ending taken.
+bool        g_ending_due = false;
+bool        g_ending_taken = false;
+std::filesystem::file_time_type g_ending_state_was{}; // (the state file's write time as the ending began: the log's 'written')
 
 // coop-joinload (Jep 11-11: "a joining player ALWAYS loads in as if they had just loaded the game, whatever P1 is doing"): a copy
 // joining from its title (its Hello's start_mode kJoinAsks) is not linked into player 1's place any more. The host answers
-// kJoinLoads and sends its load (below, kLoadPieceMagic pieces under its Hello's session): its save as it plays it, its slots,
+// kJoinLoads and sends its load (below, kLoadPieceMagic pieces under its Hello's session): its save as it plays it,
 // the bags, the quests and the joiner's card pick. The joiner takes them as a save load takes a slot and loads the town of the
 // world's map (player 1's town; in a dungeon the town its way out leads to, CoopDungeonTownMap) by retail's title load: the
 // town's own start event (128, StartEventNo -1) puts her where a load of a save made there puts its player. Both copies are
@@ -2582,7 +2589,7 @@ bool JoinLoadHostAnswers(const NetplayHello &mine) {
     SetNotice(PeerName(g_link.peer_hello) + " has joined");
     CoopWorldsJoinAsLoad(true, GAME_MODE_EDIT, town, -1);
     std::fprintf(stderr, "joinload: player 2 (id %016llx, session %08x) loads in as a fresh load in town map %d, apart; player 1 plays on in mode %d map %d floor %d "
-                         "(no state set, no wait): its load %zu bytes (save, slots, bags %zu, quests %zu, pick %d '%s') [t %lld]\n",
+                         "(no state set, no wait): its load %zu bytes (save, bags %zu, quests %zu, pick %d '%s') [t %lld]\n",
                  (unsigned long long) peer.player_id, (unsigned) peer.session, town, zone_mode, zone_map, zone_floor, out.size(), bag.size(), quests.size(),
                  pick ? member : -1, pick ? name.c_str() : "", LogMs());
     return true;
@@ -2663,21 +2670,12 @@ void JoinLoadApply() {
         std::fprintf(stderr, "joinload: took the host's settings\n");
     }
 
-    // A save load's part of the state alone: the save, the slots, the bags, the party's member, the flags a load keeps. Not
-    // the host's random state, cameras, event, place or map numbers: this copy's world is its own from here.
+    // A save load's part of the state alone: the save, the bags, the party's member, the flags a load keeps. Not the host's
+    // random state, cameras, event, place or map numbers: this copy's world is its own from here. (coop-savelocal: no save files:
+    // this copy's save screens list its own PC's saves.)
     std::memcpy((void *) SaveData, state.data() + sizeof header, sizeof(CSaveData));
     KeepOwnOptions("join load");
-    std::size_t   slots_at = sizeof header + sizeof(CSaveData);
-    std::uint32_t slots = 0;
-
-    for (int i = 0; i < 4 && slots_at + i < state.size(); i++) {
-        slots |= (std::uint32_t) state[slots_at + i] << (8 * i);
-    }
-    slots_at += 4;
-    if (slots_at + slots <= state.size()) {
-        NetplaySlotsPut(state.data() + slots_at, slots);
-    }
-    const std::size_t bag_at = slots_at + slots;
+    const std::size_t bag_at = sizeof header + sizeof(CSaveData);
 
     if (state.size() > bag_at) {
         coop::InventoryRead(state.data() + bag_at, (header.carried_at > bag_at ? header.carried_at : state.size()) - bag_at);
@@ -3012,6 +3010,13 @@ void Close(const char *why) {
         g_quit_note = "The host quit: the session has ended";
         std::fprintf(stderr, "netplay: quit: the host's Leave says it ended the session (heard at tick %lld): this copy (player %d) goes to the title\n",
                      (long long) g_link.tick, g_link.player);
+    }
+    // coop-savelocal (Jep 11-20, rule 3): the host's Leave says its game reached the ending (a copy that has not reached it on
+    // the same tick): this copy goes to its own ending save screen (NetplayTakeRestart: map 1000), whose clear save is its own.
+    if (g_link.peer_left && g_link.peer_ending && !g_ending_taken && !NetplayMutated("ending_heard_ignored")) {
+        g_ending_due = true;
+        std::fprintf(stderr, "netplay: ending: the host's Leave says his game reached the ending (heard at tick %lld, this copy in mode %d): this copy "
+                             "(player %d) goes to its own ending save screen\n", (long long) g_link.tick, (int) mode, g_link.player);
     }
     g_last_close_apart = std::strncmp(why, "went apart", 10) == 0 && !NetplayMutated("notice_area_as_link");
     if (g_last_close_apart) {
@@ -3493,6 +3498,8 @@ bool Begin(const NetplayHello &mine) {
     g_link.peer_left_done = false;
     g_link.peer_gave_up = false;
     g_link.peer_ended = false; // coop-quittitle
+    g_link.peer_ending = false; // coop-savelocal
+    g_ending_taken = false;     // coop-savelocal: a new link, a new session's ending
     g_link.peer_apart_at = -1;
     g_link.apart_heard = false;
     // coop-exitghost (Jep, 2026-10-27: "leaving the mayor's house for P2 caused a dark outline to stay imprinted on P2's
@@ -7622,6 +7629,7 @@ void ReceivePass(std::chrono::steady_clock::time_point pass_from) {
             g_link.peer_left_done = leave.unused == 1;
             g_link.peer_gave_up = leave.unused == kLeaveGaveUp;
             g_link.peer_ended = leave.unused == kLeaveEnded && leave.player == 1; // coop-quittitle: only the host's ends it
+            g_link.peer_ending = leave.unused == kLeaveEnding && leave.player == 1; // coop-savelocal
             g_link.peer_apart_at = (leave.unused & kCatchBit) != 0 ? (std::int64_t) (leave.unused & ~kCatchBit) : -1;
         } else if (magic == kPageNeedMagic && got == (int) sizeof(PageNeed)) {
             PageNeed need;
@@ -8246,15 +8254,30 @@ std::vector<unsigned char> TakeState(bool keep_stands = true) {
 
     std::memcpy(state.data(), &header, sizeof header);
     std::memcpy(state.data() + sizeof header, (const void *) SaveData, sizeof(CSaveData));
-    // Then the host's save slots, with their length, and pad 2's own bag, which the session reset keeps.
-    std::vector<unsigned char> slots = NetplaySlotsTake(true); // coop-joinstuck: packed
+    // Then pad 2's own bag, which the session reset keeps. coop-savelocal (Jep 11-19, option C: the save and load screens run on
+    // their opener's copy alone): no save file of this copy's goes with its state. Each player lists, loads and writes the saves of
+    // their own PC; a load is the host's and reaches the others as this state (NetplayMenuLoadResync).
+    const std::size_t save_end = state.size();
 
-    for (int i = 0; i < 4; i++) {
-        state.push_back((unsigned char) (slots.size() >> (8 * i)));
-    }
-
-    state.insert(state.end(), slots.begin(), slots.end());
     coop::InventoryWrite(state);
+    if (CoopDebug()) {
+        std::fprintf(stderr, "netplay: state taken: %zu bytes (save image %zu, save files 0, bags %zu)\n", state.size(), sizeof(CSaveData),
+                     state.size() - save_end);
+    }
+    // coop-joinstuck's tests (DCO-257), once the host's save files padded his state: DC_NETPLAY_TEST_STATE_PAD_KB=N adds N KB that
+    // pack to nothing (xorshift bytes, the same each time) after the bags, so a checkpoint or resync passes one blob's 2 MB. The bag's
+    // reader stops at its own end (InventoryRead), so the pad is never read.
+    if (const int pad_kb = TestEnvInt("DC_NETPLAY_TEST_STATE_PAD_KB", 0); pad_kb > 0) {
+        std::uint32_t x = 0x2545F491u;
+
+        for (std::size_t i = 0; i < (std::size_t) pad_kb * 1024; i++) {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            state.push_back((unsigned char) (x >> 24));
+        }
+        std::fprintf(stderr, "netplay: test: the state padded by %d KB (DC_NETPLAY_TEST_STATE_PAD_KB), %zu bytes\n", pad_kb, state.size());
+    }
     return state;
 }
 
@@ -8382,23 +8405,10 @@ void TakeState(const std::vector<unsigned char> &state, bool own = false) {
         CoopTownMenuClosedByLoad();
     }
 
-    std::size_t   at = sizeof header + sizeof(CSaveData);
-    std::uint32_t slots = 0;
+    // coop-savelocal: the state holds no save files; this copy's save screens list its own PC's saves, whoever is the host.
+    std::fprintf(stderr, "netplay: save slots now: %s (this copy's own)\n", NetplaySlotsList().c_str());
 
-    for (int i = 0; i < 4 && at + i < state.size(); i++) {
-        slots |= (std::uint32_t) state[at + i] << (8 * i);
-    }
-
-    at += 4;
-
-    // The joiner plays on the host's saves from now on, in a folder of its own.
-    if (g_link.player == 2 && at + slots <= state.size() && !NetplayMutated("own_slots")) {
-        NetplaySlotsPut(state.data() + at, slots);
-    }
-
-    std::fprintf(stderr, "netplay: save slots now: %s\n", NetplaySlotsList().c_str());
-
-    std::size_t bag = at + slots;
+    const std::size_t bag = sizeof header + sizeof(CSaveData);
 
     if (state.size() > bag && !NetplayMutated("no_bag")) {
         coop::InventoryRead(state.data() + bag, (header.carried_at > bag ? header.carried_at : state.size()) - bag); // coop-carried
@@ -14345,6 +14355,22 @@ void NetplayPeerGoneApart(int player, const char *why) {
 bool g_quit_at_title_due = false;
 
 void QuitAtTitleTick() {
+    // coop-savelocal: after the ending's save screen, retail's main menu (the attract movie, then the title), on this copy's own.
+    if (static bool said = false; g_ending_taken && !said && (mode == GAME_MODE_RUSH_MOVIE || mode == GAME_MODE_TITLE)) {
+        said = true;
+        std::fprintf(stderr, "netplay: ending: this copy is back at its own main menu (mode %d), its session %s, link %s\n", (int) mode,
+                     NetSessionName(NetSessionNow()), g_link.up ? "up" : "closed");
+        // (retail's ending save writes the clear flag alone, into the save folder's state file: this copy's own)
+        std::error_code          error;
+        const auto               path = dc::save::SaveStatePath();
+        const auto               now = std::filesystem::last_write_time(path, error);
+        dc::save::SaveState      state;
+        const bool               read = dc::save::SaveStateRead(path, state);
+
+        std::fprintf(stderr, "netplay: ending: its clear save %s, game_clear %d, in '%s'\n", !error && now != g_ending_state_was ? "written" : "not written",
+                     read && state.game_clear ? 1 : 0, path.string().c_str());
+        std::fflush(stderr);
+    }
     if (!g_quit_at_title_due || mode != GAME_MODE_TITLE) {
         return;
     }
@@ -15222,6 +15248,35 @@ void NetplayLoadPull() {
     if (g_solo.on || !g_solo.checkpoint.empty()) {
         std::fprintf(stderr, "catchup: player 1 loaded a save apart: this copy drops its %scheckpoint from before the load\n", g_solo.place ? "place " : "");
     }
+    g_solo = Solo{};
+}
+
+// coop-savelocal (Jep 11-19, option C: the save and load screens run on their opener's copy alone, and list that player's own
+// PC's saves): a save or load screen opening (InitMenuSave: the ring's Save or Load, the Georama's Save page). Linked, every
+// menu is its opener's local engine, so no other copy steps it. A copy that records for a catch-up (alone, or apart) steps its
+// screens in retail's mode, and a catch-up replays that recording on the joining copy: it would step this player's screen over
+// the joiner's own saves (another list, another cursor, another confirm) and part. The recording ends here, as a load's did
+// (NetplayLoadPull): a join or merge from here takes the next checkpoint (a mode's end) or the link's place checkpoint.
+// DC_NETPLAY_MUTATE=savescreen_recorded (twin): the recording goes on through the screen, as before.
+void NetplaySaveScreenOpens(int mode) {
+    std::printf("coop-savelocal: a save screen opens on this copy (mode %d, player %d, link tick %lld)\n", mode, NetplayLocalPlayer(),
+                (long long) g_link.tick);
+    // (the saves it lists, and where: the tests read whose saves each copy's screen shows)
+    std::printf("coop-savelocal: its list: %s, in '%s'\n", NetplaySlotsList().c_str(), dc::save::SaveSlotsRoot().string().c_str());
+    std::fflush(stdout);
+    if (g_solo.replay) {
+        std::fprintf(stderr, "coop-savelocal: a save screen opens in a catch-up's replay (mode %d)\n", mode);
+        return;
+    }
+    // (a place checkpoint too: with the snapshot off, a join replays from it)
+    if ((!g_solo.on && g_solo.checkpoint.empty()) || NetplayMutated("savescreen_recorded")) {
+        return;
+    }
+    if (g_catch.active) { // (a catch-up under way sends from its snapshot; a menu open at its take goes on as a local engine)
+        std::fprintf(stderr, "catchup: a save screen opens on this copy (mode %d) during a catch-up: its recording stays\n", mode);
+        return;
+    }
+    std::fprintf(stderr, "catchup: a save screen opens on this copy (mode %d): it drops its checkpoint and recording (no replay steps it)\n", mode);
     g_solo = Solo{};
 }
 
@@ -16292,6 +16347,26 @@ bool NetplayJoinLoaded() {
 }
 
 bool NetplayTakeRestart(int &next_map) {
+    // coop-savelocal test hook (DC_COOP_TEST_ENDING_AT=N): at link tick N, linked and playing (a town or a dungeon), this copy's
+    // game reaches the ending as the last scene's jump takes it (NextMapNo 1000), once.
+    if (static const int ending_at = TestEnvInt("DC_COOP_TEST_ENDING_AT", -1); ending_at >= 0 && !g_ending_taken && !g_ending_due && g_link.up &&
+                                                                              g_link.tick >= ending_at && (mode == GAME_MODE_EDIT || mode == GAME_MODE_DUNGEON)) {
+        static bool done = false;
+
+        if (!done) {
+            done = true;
+            g_ending_due = true;
+            std::fprintf(stderr, "netplay: test: the ending at link tick %lld (DC_COOP_TEST_ENDING_AT)\n", (long long) g_link.tick);
+        }
+    }
+    if (g_ending_due) { // coop-savelocal: the host's ending heard (Close)
+        g_ending_due = false;
+        if (!g_ending_taken) {
+            next_map = 1000;
+            std::fprintf(stderr, "netplay: ending: this copy leaves mode %d for its own ending save screen (map 1000)\n", (int) mode);
+            return true;
+        }
+    }
     if (g_link.restart_map < 0) {
         return false;
     }
@@ -18358,12 +18433,60 @@ bool NetplaySessionOpen() {
     return g_link.started && Settings().netplay != 0;
 }
 
+static void EndSessionHere(bool ending);
+
 bool NetplayTakeQuitToTitle() {
     if (!g_quit_title) {
         return false;
     }
     g_quit_title = false;
+    EndSessionHere(false);
+    return true;
+}
 
+// coop-savelocal (Jep 11-20, rule 3): retail's ending (NextMapNo 1000: the ending save screen, SAVE_MENU_MODE_ENDING, then the
+// main menu by GAME_MODE_MENU, which a game without debug mode turns into the attract movie and the title). A session ends
+// there, on every copy that reaches it: a seat window on the host's PC (Local's player 2, a Multi or Split screen seat) closes,
+// and the host's window is his alone again (the host's teardown also closes the seat windows it started, NetplayLocalCloseWindows);
+// the host saves the clear on his own screen; an online player's copy (its own PC) ends its link and shows its own ending save
+// screen, of its own saves (coop-savelocal), then its own title. The host's Leave says so (kLeaveEnding), so a copy that has not
+// reached the ending on the same tick goes to its own (Close, NetplayTakeRestart). Alone (no session): retail's, untouched.
+// DC_NETPLAY_MUTATE=ending_kept_linked (twin): nothing ends, as before.
+void NetplayEndingReached() {
+    if (g_ending_taken) {
+        return;
+    }
+    g_ending_due = false;
+    const bool session = g_link.up || NetplaySessionOpen() || NetSessionNow() == NetSession::Apart || NetSessionNow() == NetSession::Dropped;
+
+    if (!session || NetplayMutated("ending_kept_linked")) {
+        std::fprintf(stderr, "netplay: ending: this copy reached the ending save screen (map 1000) %s\n", session ? "with its session kept (twin)" : "alone (no session)");
+        std::fflush(stderr);
+        return;
+    }
+    g_ending_taken = true;
+    const int player = g_link.player > 0 ? g_link.player : 1;
+    {
+        std::error_code error;
+        g_ending_state_was = std::filesystem::last_write_time(dc::save::SaveStatePath(), error);
+    }
+
+    if (NetplaySeatWindow()) {
+        std::fprintf(stderr, "netplay: ending: this copy (player %d) is a seat window on the host's PC: it closes, the host saves the clear on his screen\n",
+                     player);
+        std::fflush(stderr);
+        std::fflush(stdout);
+        SayLeaving();
+        std::exit(0);
+    }
+    g_quit_ends = player == 1;
+    g_quit_note = player == 1 ? "The game is cleared: the session has ended" : "The host's game is cleared: the session has ended";
+    std::fprintf(stderr, "netplay: ending: this copy (player %d, %s) ends the session and shows its own ending save screen (its saves in '%s')\n", player,
+                 player == 1 ? "the host" : "an online player", dc::save::SaveSlotsRoot().string().c_str());
+    EndSessionHere(true);
+}
+
+static void EndSessionHere(bool ending) {
     const bool         was_up = g_link.up;
     const std::int64_t tick = g_quit_tick >= 0 ? g_quit_tick : g_link.tick;
     const int          player = g_link.player;
@@ -18374,12 +18497,12 @@ bool NetplayTakeQuitToTitle() {
     // coop-hostquit: apart (the link down), no Leave can go (SayLeaving: linked only, and the other copy reads no link traffic
     // apart): the quit goes on the worlds channel, the one that crosses apart, so the others hear it as a linked copy would,
     // resent till acknowledged (at most 1 s). (Linked, the quit's command reached every copy on its tick.)
-    if (!was_up && own) {
+    if (!was_up && (own || ending)) {
         CoopWorldsSayLeft(g_quit_ends && player == 1, 1, 1000);
     }
     // The Leave first, as a closed game's (atexit) says it: the others close on it at once, "player N left" (the host's
     // carries kLeaveEnded, so a copy that missed the quit's tick still goes to the title).
-    SayLeaving(-1, g_quit_ends && player == 1);
+    SayLeaving(-1, g_quit_ends && player == 1 && !ending, ending && player == 1);
     SayGaveUp();
     // The link closed and the session over on this copy: nothing listens, no Hello, no recording or catch-up, the role
     // forgotten, as a copy that has just booted to its title. Its socket is kept (NetSocketOpen keeps it on the same port).
@@ -18397,17 +18520,17 @@ bool NetplayTakeQuitToTitle() {
     g_snap = Snap{};
     g_command_queue.clear();
     g_went_down = false;
-    if (!NetSessionTo(NetSession::Title, "Quit Game") && !NetSessionOff()) {
+    if (!NetSessionTo(NetSession::Title, ending ? "the ending" : "Quit Game") && !NetSessionOff()) {
         std::fprintf(stderr, "netplay: quit: the session table refused the title (now %s)\n", NetSessionName(NetSessionNow()));
     }
-    JoinGiveUp("ended by Quit Game", g_quit_note.c_str()); // (the title menu's reset: started, the join, the role, Steam, NAT)
+    JoinGiveUp(ending ? "ended by the ending" : "ended by Quit Game", g_quit_note.c_str()); // (the title menu's reset: started, the join, the role, Steam, NAT)
     g_host_via = 0;
     g_handoffs.clear();
     // coop-rehost (Jep's rc3 playtest, 2026-11-13): the host's session over, the seats its lobby handed to windows on this PC
     // go with it: each window closed (netplay_local.hpp), this copy's controllers its own again (no seat pinned, no window
     // holding one), so the next Host's lobby starts as the first did. A guest's quit leaves the windows it never started.
     if (hosted) {
-        NetplayLocalCloseWindows("the host's session ended (Quit Game)");
+        NetplayLocalCloseWindows(ending ? "the host's session ended (the ending)" : "the host's session ended (Quit Game)");
         if (g_lobby_spawned || g_lobby_pad >= 0) {
             std::fprintf(stderr, "netplay: quit: the lobby's controllers released (window %d, pinned controller %d)\n", g_lobby_spawned ? 1 : 0,
                          g_lobby_pad + 1);
@@ -18427,13 +18550,17 @@ bool NetplayTakeQuitToTitle() {
         coop::PresenceResetForSession();
     }
     CoopWorldsSessionEnded(); // the pair's apart and merge state gone
-    std::fprintf(stderr, "netplay: quit: this copy (player %d) left the session at link tick %lld (%s, link was %s): link closed, back to the title\n",
-                 player, (long long) tick, g_quit_ends ? "the host's quit: the session over for every player" : "its own player's quit: the others play on",
-                 was_up ? "up" : "down");
+    if (ending) {
+        std::fprintf(stderr, "netplay: ending: this copy (player %d) left the session at link tick %lld (link was %s): link closed, its own ending save screen\n",
+                     player, (long long) tick, was_up ? "up" : "down");
+    } else {
+        std::fprintf(stderr, "netplay: quit: this copy (player %d) left the session at link tick %lld (%s, link was %s): link closed, back to the title\n",
+                     player, (long long) tick, g_quit_ends ? "the host's quit: the session over for every player" : "its own player's quit: the others play on",
+                     was_up ? "up" : "down");
+    }
     std::fflush(stderr);
     g_quit_ends = false;
-    g_quit_at_title_due = true;
-    return true;
+    g_quit_at_title_due = !ending;
 }
 
 // coop-localmenu: netplay_cmd.hpp. Linked, the command waits for this copy's next input frame (TakeQueuedCommand) and is

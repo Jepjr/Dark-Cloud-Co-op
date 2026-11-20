@@ -2,8 +2,10 @@
 target port/src/game/memcard.cpp
 base port/src/game/memcard.cpp
 from f6a3551af14fc3cecb4d9151b889a220be3d45df
-to 0d07858915933458d650587acfe4b7927b8aae70
-@@ -72,0 +73,7
+to ce3d555a9bfe052b3a045ea5ca96eba2037cc494
+@@ -11,0 +12,1
++#include "coop/netplay.hpp" // coop-savelocal
+@@ -72,0 +74,7
 +// Jep (co-op): these two out of the anonymous namespace; src/coop/coop_townmenu.cpp opens the board screen itself.
 =78 265f5841c641f04a
 =79 e10921e427f726b6
@@ -11,11 +13,13 @@ to 0d07858915933458d650587acfe4b7927b8aae70
 =84 7e2c50e8c9d3025f
 =85 0df899f481c0884b
 +
-@@ -78,3 +84,0
+@@ -78,3 +85,0
 - 265f5841c641f04a
 - e10921e427f726b6
 - e3b0c44298fc1c14
-@@ -84,3 +87,0
+@@ -84,3 +88,0
 - 7e2c50e8c9d3025f
 - 0df899f481c0884b
 - e3b0c44298fc1c14
+@@ -2752,0 +2755,1
++    NetplaySaveScreenOpens(mode); // coop-savelocal: no other copy ever replays this copy's save screen
