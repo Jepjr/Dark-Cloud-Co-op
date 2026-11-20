@@ -48,6 +48,7 @@
 #include "platform/config.hpp" // coop-drawwrite: ConfigDetailDistance
 #include "boxvu0.hpp"
 #include "editground.hpp"
+#include "editarea.hpp" // coop-areaclip: the areas' boxes (test line)
 #include "editloop.hpp"
 #include "editloop3.hpp" // EdLimitShadowLight; coop-closet: EdGetEvent
 #include "edit_in.hpp"   // coop-closet: EdInInfo, the room's event points
@@ -11630,6 +11631,174 @@ CCamera *CoopTownSkyCamera(CCamera *camera) {
     return sky;
 }
 
+// coop-lampglow (Jep's 11-20 split-screen playtest, Norune at night: "if Toan turns his camera right or too far left, the
+// light effect around the lamp is removed as the camera turns", on player 2's screen): retail's fire (CFireOmni::DrawFire:
+// the town's and rooms' lamps, torches and candles) draws its halo at the depth of a point brought 15 toward the eye of
+// the camera it is handed (that camera's eye - ref), so the wall the lamp hangs on does not hide it. The town and the
+// rooms hand it the game's camera (NowCamera, EdIn_NowCamera), while this copy's frame may be drawn from another view
+// (CoopTownView: her own camera on her copy): her halos were brought toward his eye and sank into their walls as his
+// camera turned from hers. While this copy draws its own view, the halo is brought toward that view's eye (back: the
+// unit vector from the look toward the eye, as retail's eye - ref normalized). Drawing only (no state is written).
+// DC_COOP_MUTATE=lampglow_his_camera (twin): the game's camera, as before.
+bool CoopTownFireBack(float *back) {
+    if (!g_town_view.active || Mutated("lampglow_his_camera")) {
+        return false;
+    }
+
+    // g_drawn_ref is the drawn view's third row: the unit direction it looks along (CCamera::GetCameraMatrix).
+    back[0] = -g_drawn_ref[0];
+    back[1] = -g_drawn_ref[1];
+    back[2] = -g_drawn_ref[2];
+    return true;
+}
+
+// coop-areaclip (following coop-lampglow): retail's EditAreaClip picks the town areas (and Matataki's sphere of parts) a frame draws.
+// Its frustum test reads the view drawn (MGClipBox: this copy's own), but its choice reads the camera it is handed: Matataki draws
+// only the one of its areas 0 and 2 nearer that camera's look point and only the parts within 1200 of its eye; Queens draws the
+// area nearest the look point and any within 600 of it. The town's draw handed it the game's camera (NowCamera, player 1's), so
+// on her copy, drawn from her own camera, her areas went with his: away from him, the ground and buildings around her were not
+// drawn. Norune and Brownboo choose nothing by the camera (only a 20000 reach). The draw now clips from the camera this copy draws
+// from (her own on her copy: CoopTownSkyCamera), and puts the game camera's clip back after the frame (the Georama's step reads
+// area_visible: its cursor's ground), so only what is drawn changes. DC_COOP_MUTATE=areaclip_his_camera (twin): as before.
+void CoopTownOwnAt(float *at); // (below)
+
+namespace {
+CCamera *g_area_clip_back = nullptr; // the game's camera to clip back from after the frame (nullptr: nothing to put back)
+float    g_area_clip_range = -1.0f;
+} // namespace
+
+void CoopTownAreaClip(CCamera *camera, float range) {
+    CCamera *drawn = Mutated("areaclip_his_camera") ? camera : CoopTownSkyCamera(camera);
+
+    pEditGround->EditAreaClip(drawn, range);
+    g_area_clip_back = drawn != camera ? camera : nullptr;
+    g_area_clip_range = range;
+
+    // DC_COOP_TEST_AREACLIP=1: every 20th clip, the areas this frame draws and the eye they were chosen from.
+    if (static const bool on = TestEnvOn("DC_COOP_TEST_AREACLIP"); on) {
+        static long long n = 0;
+
+        if (n++ % 20 == 0) {
+            sceVu0FVECTOR eye = {}, own = {};
+
+            if (drawn != nullptr) {
+                drawn->GetPos(eye);
+            }
+            CoopTownOwnAt(own);
+            CEditGround &g = *pEditGround;
+            const int   *v = g.area_visible;
+            int          near = 0, area_hidden = 0, clip_hidden = 0;
+
+            // (the town's parts within 300 of this copy's own player: what stands around them, which their screen should draw)
+            for (CMapParts &part : g.parts) {
+                sceVu0FVECTOR at;
+
+                if (part.handle < 0) {
+                    continue;
+                }
+                part.GetPosition(at);
+                at[3] = 1.0f;
+                if (!(DistVector(at, own) <= 300.0f)) {
+                    continue;
+                }
+                near++;
+                if (part.area >= 0 && (part.area >= 4 || v[part.area] == 0)) {
+                    area_hidden++;
+                } else if (!(g.clip_plane[3] <= 0.0f) && !(DistVector(at, g.clip_plane) <= g.clip_plane[3]) && !part.ChangeDigData()) {
+                    clip_hidden++;
+                }
+            }
+            if (static bool boxes = false; !boxes) {
+                boxes = true;
+                for (int i = 0; i < 4 && g.areas[i] != nullptr; i++) {
+                    sceVu0FVECTOR at;
+
+                    g.areas[i]->GetOffset(at);
+                    std::fprintf(stderr, "coop-areaclip: test: area %d from (%.0f %.0f) size (%.0f %.0f)\n", i, at[0], at[2],
+                                 g.areas[i]->GetUnitSize() * (float) g.areas[i]->GetWidth(), g.areas[i]->GetUnitSize() * (float) g.areas[i]->GetHeight());
+                }
+            }
+            // (the area this copy's own player stands in, -1 none: what is built there is drawn only while it is)
+            int own_area = -1;
+
+            for (int i = 0; i < 4 && g.areas[i] != nullptr; i++) {
+                sceVu0FVECTOR at;
+
+                g.areas[i]->GetOffset(at);
+                if (own[0] >= at[0] && own[0] <= at[0] + g.areas[i]->GetUnitSize() * (float) g.areas[i]->GetWidth() && own[2] >= at[2] &&
+                    own[2] <= at[2] + g.areas[i]->GetUnitSize() * (float) g.areas[i]->GetHeight()) {
+                    own_area = i;
+                }
+            }
+            std::fprintf(stderr, "coop-areaclip: test: p%d map %d draws areas %d%d%d%d, own area %d, clip sphere %.0f, chosen from eye (%.0f %.0f), own player at (%.0f %.0f), "
+                         "parts near it %d: hidden by area %d, by the sphere %d, link tick %lld\n",
+                         NetplayLocalPlayer(), (int) g.map_no, v[0], v[1], v[2], v[3], own_area, g.clip_plane[3], eye[0], eye[2], own[0], own[2], near, area_hidden,
+                         clip_hidden, (long long) NetplayLinkTick());
+            std::fflush(stderr);
+        }
+    }
+}
+
+void CoopTownAreaClipEnd() {
+    if (g_area_clip_back != nullptr) {
+        pEditGround->EditAreaClip(g_area_clip_back, g_area_clip_range);
+        g_area_clip_back = nullptr;
+    }
+}
+
+namespace {
+// coop-lampglow test hook (DC_COOP_TEST_LAMPGLOW=1): each drawn frame's halos on screen and how many were brought toward the
+// eye they are drawn for by at least half of retail's 15 (their own wall cannot hide those).
+struct LampGlowFrame {
+    int   halos = 0;
+    int   toward = 0;
+    float least = 1e9f;
+};
+LampGlowFrame g_lampglow;
+} // namespace
+
+void CoopTownFireNoted(const float *at, const float *pull) {
+    static const bool on = TestEnvOn("DC_COOP_TEST_LAMPGLOW");
+
+    if (!on) {
+        return;
+    }
+
+    const float *eye = g_drawn_eye;
+    const float  before = std::hypot(std::hypot(at[0] - eye[0], at[1] - eye[1]), at[2] - eye[2]);
+    const float  after = std::hypot(std::hypot(at[0] + pull[0] - eye[0], at[1] + pull[1] - eye[1]), at[2] + pull[2] - eye[2]);
+    const float  brought = before - after;
+
+    g_lampglow.halos++;
+    g_lampglow.toward += brought >= 7.5f ? 1 : 0;
+    g_lampglow.least = std::min(g_lampglow.least, brought);
+}
+
+static void LampGlowFrameEnd() {
+    static const bool on = TestEnvOn("DC_COOP_TEST_LAMPGLOW");
+    static long long  frame = 0;
+
+    if (!on) {
+        return;
+    }
+    if (frame++ % 20 == 0 && EdInteriorFlag == 0) {
+        sceVu0FVECTOR game_eye = {}, game_ref = {};
+
+        if (NowCamera != nullptr) {
+            NowCamera->GetPos(game_eye);
+            NowCamera->GetRef(game_ref);
+        }
+        const float game_yaw = std::atan2(game_ref[0] - game_eye[0], game_ref[2] - game_eye[2]) * 57.29578f;
+        const float drawn_yaw = std::atan2(g_drawn_ref[0], g_drawn_ref[2]) * 57.29578f;
+
+        std::fprintf(stderr, "coop-lampglow: test: p%d link tick %lld clock %.2f halos %d toward its eye %d least %.1f, drawn yaw %.0f own %d, game camera yaw %.0f\n",
+                     NetplayLocalPlayer(), (long long) NetplayLinkTick(), NowTime, g_lampglow.halos, g_lampglow.toward, g_lampglow.halos > 0 ? g_lampglow.least : 0.0f,
+                     drawn_yaw, g_town_view.own ? 1 : 0, game_yaw);
+        std::fflush(stderr);
+    }
+    g_lampglow = LampGlowFrame();
+}
+
 static float CoopTownDoorFadeHiddenPeek() {
     float colour[4] = {};
 
@@ -11638,6 +11807,7 @@ static float CoopTownDoorFadeHiddenPeek() {
 }
 
 void CoopTownViewEnd(CCamera *camera) {
+    LampGlowFrameEnd(); // coop-lampglow's test line (the frame's halos)
     // coop-pt1108b: test lines of his event beside her talk: which view each copy drew, every 20 ticks with a frame (DC_COOP_TEST_HISEVENT_SHOTS).
     if (static const char *const shots = TestEnv("DC_COOP_TEST_HISEVENT_SHOTS"); shots != nullptr && g_room_event.on && g_talks[1].on && (g_indoor.mode == 4 || CoopTownDoorFadeHiddenPeek() > 0.0f)) {
         static std::int64_t said_at = -1;

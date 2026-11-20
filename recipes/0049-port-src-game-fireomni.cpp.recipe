@@ -2,17 +2,18 @@
 target port/src/game/fireomni.cpp
 base port/src/game/fireomni.cpp
 from c52b236826e9eecec4378c240f27df445634fed0
-to 1e08678c18642b971659b56f20f35cc256ee4312
+to e41f4713c000cb3ba0025487c9abdd12b51fa070
 @@ -5,0 +6,1
 +#include <cstdio>
 @@ -6,0 +8,1
 +#include <cstring>
-@@ -8,0 +11,1
+@@ -8,0 +11,2
 +#include "coop/netplay_test.hpp" // coop: netplay
-@@ -15,0 +19,2
++#include "coop/coop_town.hpp"    // coop-lampglow: the view this copy draws
+@@ -15,0 +20,2
 +const char *TestEnv(const char *name); // coop: netplay (coop/coop_core.cpp)
 +
-@@ -100,0 +106,10
+@@ -100,0 +107,10
 +    // coop: netplay
 +    // DC_TEST_FIRE_DRAWS=count says how many flickers have been drawn at the first and every 300th; =skip draws no
 +    // fire, as a copy that skips drawing would (drawrand.ps1).
@@ -23,11 +24,17 @@ to 1e08678c18642b971659b56f20f35cc256ee4312
 +        return;
 +    }
 +
-@@ -135,0 +151,2
+@@ -114,0 +131,3
++    // coop-lampglow: the halo is brought toward the eye of the view this copy draws (her own camera on her copy), not the
++    // game's camera it is handed (coop_town.cpp CoopTownFireBack).
++    CoopTownFireBack(camera_direction);
+@@ -135,0 +155,2
 +        // coop-drawrng: retail reseeds the generator here and leaves it reseeded; the floor and town draws take the draw
 +        // stream (coop_camera.cpp DrawRngEnter), so the reseed never reaches the next tick.
-@@ -142,0 +160,4
+@@ -142,0 +164,4
 +        if (fire_test != nullptr && (++flickers_drawn == 1 || flickers_drawn % 300 == 0)) {
 +            std::fprintf(stderr, "fire: %ld flickers drawn\n", flickers_drawn);
 +        }
 +
+@@ -151,0 +177,1
++            CoopTownFireNoted(world, camera_direction); // coop-lampglow's test hook (DC_COOP_TEST_LAMPGLOW)

@@ -318,6 +318,15 @@ void CoopTownViewEnd(CCamera *camera = nullptr);
 // The camera the town's sky is drawn around (EditMainDraw's EdDrawSky): player 2's own on her copy while the frame is
 // drawn from it, else camera (the town's NowCamera, his edit camera while he builds).
 CCamera *CoopTownSkyCamera(CCamera *camera);
+// coop-lampglow: while this copy draws the town or a room from its own view, the unit vector from that view's look toward
+// its eye (retail's fire halo is brought toward it); false: the camera the fire is handed is the one drawn.
+bool CoopTownFireBack(float *back);
+// coop-areaclip: the town draw's EditAreaClip, from the camera this copy draws from (camera: the game's); CoopTownAreaClipEnd
+// puts the game camera's clip back after the frame.
+void CoopTownAreaClip(CCamera *camera, float range);
+void CoopTownAreaClipEnd();
+// coop-lampglow test hook (DC_COOP_TEST_LAMPGLOW): a halo on screen at at, brought by pull.
+void CoopTownFireNoted(const float *at, const float *pull);
 
 // coop-inbuild: player 2's character indoors (shown, inside, placed in this room): her position (3 floats), for the
 // per-second checksum.
