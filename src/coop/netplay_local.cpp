@@ -5,6 +5,7 @@
 #include "coop/netplay_local.hpp"
 
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -224,8 +225,19 @@ unsigned long NetplayLocalSpawn(int player1_pad, char *why, unsigned long why_si
 
     // The log beside its saves, as the launchers keep one.
     SECURITY_ATTRIBUTES inherit{sizeof inherit, nullptr, TRUE};
-    HANDLE log = CreateFileW((folder / "log.txt").wstring().c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &inherit, CREATE_ALWAYS,
-                             FILE_ATTRIBUTE_NORMAL, nullptr);
+    HANDLE log = INVALID_HANDLE_VALUE;
+    // coop-faceeyes test hook (DC_NETPLAY_TEST_LOCAL_LOG_HERE=1): the seat's copy writes its log into this copy's own stream instead,
+    // so a test that starts the pair from the lobby (the seat's copy is this one's child, no copy of the harness's) reads what it
+    // logged (its lines name their player). Off in play.
+    if (static const char *here = std::getenv("DC_NETPLAY_TEST_LOCAL_LOG_HERE"); here != nullptr && here[0] == '1') {
+        if (!DuplicateHandle(GetCurrentProcess(), GetStdHandle(STD_ERROR_HANDLE), GetCurrentProcess(), &log, 0, TRUE, DUPLICATE_SAME_ACCESS)) {
+            log = INVALID_HANDLE_VALUE;
+        }
+    }
+    if (log == INVALID_HANDLE_VALUE) {
+        log = CreateFileW((folder / "log.txt").wstring().c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &inherit, CREATE_ALWAYS,
+                          FILE_ATTRIBUTE_NORMAL, nullptr);
+    }
 
     if (log != INVALID_HANDLE_VALUE) {
         start.dwFlags |= STARTF_USESTDHANDLES;

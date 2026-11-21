@@ -2,8 +2,13 @@
 target port/src/render/draw3d_visual.cpp
 base port/src/render/draw3d_visual.cpp
 from bee702b52e65c4a7b5875a877688ddaf3bbe428d
-to beb45935948df8645f6bca202bf5bd46572cf53b
-@@ -75,0 +76,10
+to e0ed0861120c351db7075dff3bed42cbd614c79d
+@@ -14,0 +15,4
++// Jep (co-op), coop-faceeyes: the picture a strip of a model binds, for the face probe's test (coop/coop_faces.cpp).
++void CoopFacesNoteBind(const char *name, unsigned long tex0);
++bool CoopFacesNotingBinds();
++
+@@ -75,0 +80,10
 +// Jep (co-op), coop-toanvis: the tag check and the mesh release for Draw3DEnsureVisual (game/visualvu1.cpp), which
 +// builds a stale block's record again from the model the block names.
 +bool Draw3DBlockTagged(const unsigned int *block) {
@@ -14,3 +19,7 @@ to beb45935948df8645f6bca202bf5bd46572cf53b
 +    Release(visual);
 +}
 +
+@@ -254,0 +269,3
++            if (CoopFacesNotingBinds()) { // Jep (co-op), coop-faceeyes (a test's)
++                CoopFacesNoteBind(TexManager.GetTexture(handle)->name, TexManager.GetTexture(handle)->tex0);
++            }

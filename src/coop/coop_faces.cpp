@@ -109,6 +109,14 @@ struct MemberCache {
 MemberCache g_cache[kMembers];
 bool        g_prepared = false;
 
+// coop-faceeyes test hook (with DC_COOP_TEST_FACE_TEXELS): the keys (TBP0) the model draw bound for each member's face plate since the kit's build or
+// the probe's last read (render/draw3d_visual.cpp, CoopFacesNoteBind), so the probe says which picture the face was drawn with.
+struct FaceBinds {
+    unsigned keys[4] = {};
+    int      count = 0;
+};
+FaceBinds g_face_binds[kMembers];
+
 constexpr int kRecords = 192; // Ruby's e228 configuration is the longest (about 80 of the sheet's strips); Toan's two about 30
 constexpr int kKits = 12;     // six players' bodies, stand-ins, player 1's own
 
@@ -428,6 +436,7 @@ void Build(Kit &kit, bool fisher, const char *whose) {
     kit.anime.DisableAll();
     kit.anime.Enable(face.blink);
     kit.look = face.blink;
+    g_face_binds[kit.member].count = 0; // coop-faceeyes test hook: the binds of the plate before this build are not this face's
     std::fprintf(stderr, "coop-faces: p%d %s (member %d) face kit built in block %d: %d records%s, plate slot %d (block %d), sheet slot %d (block %d), %d same-named "
                          "plates elsewhere, blink group %d\n",
                  NetplayLocalPlayer(), whose, kit.member, kit.block, kit.count, kit.looks ? " (with the fishing looks' sheet)" : "", kit.plate_slot,
@@ -709,8 +718,11 @@ void FacesDraw(CCharacter *body, int block, int fisher, const char *whose) {
 
 // coop-faceeyes test hook (DC_COOP_TEST_FACE_TEXELS=1; the developer's split playtest: "Xiao's model is missing her eyes", a dark band): after a
 // frame (a texture reads back only outside one), every 60 frames, each face kit's current eye strip (its blink group's record now) on
-// the face against the sheet strip it was copied from, colour by colour: "coop-faces: texels: pN <kit> member M eye band WxH at (X Y):
-// S of T as the sheet's, mean L (the sheet's strip L2), link tick K". S < T with a dark mean is a face without its eyes.
+// the face (the picture her body's draw binds: the plate's key) against the sheet strip it was copied from and against that strip of
+// the sheet's own picture decoded from the disc, colour by colour: "coop-faces: texels: pN kit K member M eye band WxH at (X Y): S of T
+// as the sheet's, D as the disc's picture, mean L (the picture's strip L2); the sheet A of B texels as its picture, ...". DCO-299: the
+// sheet's texture was blank on her copy (its upload lost with a tick's list never rendered), so face and sheet agreed (S = T, both
+// black) while D was 0: only the disc's picture tells a blank sheet from a good one. (Toan's sheet is his pack's own: no D, -1.)
 void CoopFacesProbeAfterFrame() {
     static const bool on = TestEnvOn("DC_COOP_TEST_FACE_TEXELS");
     static long long  frames = 0;
@@ -740,6 +752,28 @@ void CoopFacesProbeAfterFrame() {
         }
         return true;
     };
+    // DC_COOP_TEST_TEXELS_OF=<name> (with the above): that picture (the newest of the name) on the GPU against its own pixels in the
+    // texture table (an indexed block texture's: its staged image and palette), decoded as Enter decoded them: "coop-faces: texels:
+    // pN <name> (slot S, block B): A of N as its pixels, link tick K". DCO-299's root: a texture made during a tick whose list is never
+    // rendered (a joiner's catch-up replays them) stayed blank, A 0 (the town's villagers, loaded by the replay, on her copy).
+    if (static const char *of = TestEnv("DC_COOP_TEST_TEXELS_OF"); of != nullptr) {
+        const int slot = TexManager.SearchTextureName(const_cast<char *>(of), -1);
+        const CTexture *tex = slot >= 0 ? &TexManager.textures[slot] : nullptr;
+        std::vector<uint32_t> gpu;
+        uint32_t              w = 0, h = 0;
+        dc::render::PortDecodedTexture own;
+        const u_char *levels[1] = {tex != nullptr ? reinterpret_cast<const u_char *>(tex->image[0]) : nullptr};
+        if (tex != nullptr && tex->bpp == 1 && levels[0] != nullptr && tex->clut != nullptr && colours(*tex, gpu, w, h) &&
+            dc::render::PortDecodeTexture(1, tex->width, tex->height, levels, 1, reinterpret_cast<const u_char *>(tex->clut), 256, tex->swizzled != 0, own) &&
+            !own.levels.empty() && own.levels[0].size() >= gpu.size()) {
+            int same = 0;
+            for (std::size_t i = 0; i < gpu.size(); i++) {
+                same += (gpu[i] & 0xffffff) == (own.palette[own.levels[0][i]] & 0xffffff) ? 1 : 0;
+            }
+            std::fprintf(stderr, "coop-faces: texels: p%d %s (slot %d, block %d): %d of %d as its pixels, link tick %lld\n", NetplayLocalPlayer(), of, slot,
+                         (int) tex->block, same, static_cast<int>(gpu.size()), (long long) NetplayLinkTick());
+        }
+    }
     for (int k = 0; k < kKits; k++) {
         const Kit &kit = g_kits[k];
         if (kit.member < 0 || kit.plate_slot < 0 || kit.sheet_slot < 0 || kit.look < 0 || kit.look >= CTextureAnime::kGroupCount) {
@@ -751,9 +785,14 @@ void CoopFacesProbeAfterFrame() {
         if (record == nullptr || !colours(TexManager.textures[kit.plate_slot], face, fw, fh) || !colours(TexManager.textures[kit.sheet_slot], sheet, sw, sh)) {
             continue;
         }
-        const int w = record->source_width, h = record->source_height;
-        int       same = 0, total = 0;
-        double    lum = 0.0, lum_sheet = 0.0;
+        // (the sheet's own picture, decoded from the kit's copy of its IMG as the texture manager's raw path decodes it)
+        dc::render::PortDecodedTexture picture;
+        const bool has_picture = kit.member != 0 && DecodePicture(g_cache[kit.member].sheet.img, kFaces[kit.member].sheet, picture) && !picture.levels.empty() &&
+                                 picture.width == sw && picture.height == sh && picture.levels[0].size() >= static_cast<std::size_t>(sw) * sh;
+        const auto drawn = [&](std::size_t i) { return picture.palette[picture.levels[0][i]]; };
+        const int  w = record->source_width, h = record->source_height;
+        int        same = 0, as_picture = 0, total = 0;
+        double     lum = 0.0, lum_picture = 0.0;
         const auto luma = [](uint32_t c) { return 0.299 * (c & 0xff) + 0.587 * ((c >> 8) & 0xff) + 0.114 * ((c >> 16) & 0xff); };
         for (int y = 0; y < h; y++) {
             for (int x = 0; x < w; x++) {
@@ -762,18 +801,60 @@ void CoopFacesProbeAfterFrame() {
                     sy >= static_cast<int>(sh)) {
                     continue;
                 }
-                const uint32_t a = face[static_cast<std::size_t>(fy) * fw + fx], b = sheet[static_cast<std::size_t>(sy) * sw + sx];
+                const std::size_t at = static_cast<std::size_t>(sy) * sw + sx;
+                const uint32_t    a = face[static_cast<std::size_t>(fy) * fw + fx], b = sheet[at];
                 same += (a & 0xffffff) == (b & 0xffffff) ? 1 : 0;
                 total++;
                 lum += luma(a);
-                lum_sheet += luma(b);
+                if (has_picture) {
+                    as_picture += (a & 0xffffff) == (drawn(at) & 0xffffff) ? 1 : 0;
+                    lum_picture += luma(drawn(at));
+                }
             }
         }
-        std::fprintf(stderr, "coop-faces: texels: p%d kit %d member %d eye band %dx%d at (%d %d): %d of %d as the sheet's, mean %.0f (the sheet's strip %.0f), sheet slot %d "
-                             "%s, link tick %lld\n",
-                     NetplayLocalPlayer(), k, kit.member, w, h, record->dest_x, record->dest_y, same, total, total > 0 ? lum / total : 0.0,
-                     total > 0 ? lum_sheet / total : 0.0, kit.sheet_slot, TexManager.textures[kit.sheet_slot].name, (long long) NetplayLinkTick());
+        int sheet_same = 0;
+        for (std::size_t i = 0; has_picture && i < sheet.size(); i++) {
+            sheet_same += (sheet[i] & 0xffffff) == (drawn(i) & 0xffffff) ? 1 : 0;
+        }
+        std::fprintf(stderr, "coop-faces: texels: p%d kit %d member %d eye band %dx%d at (%d %d): %d of %d as the sheet's, %d as the disc's picture, mean %.0f (the "
+                             "picture's strip %.0f); the sheet %d of %d texels as its picture, sheet slot %d %s, link tick %lld\n",
+                     NetplayLocalPlayer(), k, kit.member, w, h, record->dest_x, record->dest_y, same, total, has_picture ? as_picture : -1, total > 0 ? lum / total : 0.0,
+                     has_picture && total > 0 ? lum_picture / total : -1.0, has_picture ? sheet_same : -1, static_cast<int>(sheet.size()), kit.sheet_slot,
+                     TexManager.textures[kit.sheet_slot].name, (long long) NetplayLinkTick());
+        // (the face as drawn: every key the model draw bound for this member's plate since the last read, against the plate's own)
+        FaceBinds &binds = g_face_binds[kit.member];
+        char       keys[48] = "none";
+        for (int i = 0, at = 0; i < binds.count && at < static_cast<int>(sizeof keys) - 8; i++) {
+            at += std::snprintf(keys + at, sizeof keys - static_cast<std::size_t>(at), "%s%u", i > 0 ? "," : "", binds.keys[i]);
+        }
+        std::fprintf(stderr, "coop-faces: texels: p%d kit %d member %d face drawn with key %s, the plate's key %u, link tick %lld\n", NetplayLocalPlayer(), k, kit.member,
+                     keys, static_cast<unsigned>(TexManager.textures[kit.plate_slot].tex0 & 0x3FFF), (long long) NetplayLinkTick());
+    }
+    for (FaceBinds &binds : g_face_binds) {
+        binds.count = 0;
     }
 }
 
 } // namespace coop
+
+bool CoopFacesNotingBinds() {
+    static const bool on = TestEnvOn("DC_COOP_TEST_FACE_TEXELS");
+    return on;
+}
+
+void CoopFacesNoteBind(const char *name, unsigned long tex0) {
+    for (int m = 0; m < coop::kMembers; m++) {
+        if (std::strcmp(name, coop::kFaces[m].plate) != 0) {
+            continue;
+        }
+        coop::FaceBinds &binds = coop::g_face_binds[m];
+        const unsigned   key = static_cast<unsigned>(tex0 & 0x3FFF);
+        bool             seen = false;
+        for (int i = 0; i < binds.count; i++) {
+            seen = seen || binds.keys[i] == key;
+        }
+        if (!seen && binds.count < 4) {
+            binds.keys[binds.count++] = key;
+        }
+    }
+}
