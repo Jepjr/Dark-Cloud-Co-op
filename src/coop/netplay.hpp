@@ -365,9 +365,16 @@ InputPadState NetplayScreenPad();
 void        NetplayLobbyPinPad(int pad);
 // The lobby started a window (a second copy) for a player on this PC: this copy keeps host_pad as its own from now on.
 void        NetplayLobbyStartedWindow(int host_pad);
+// coop-ingamelobby stage 4: the hand-offs queued now (NetplayLobbyHandOff/Split) started at once, mid-game; false (why said) when
+// this copy cannot take a player now (not hosting, a player in already, not listening).
+bool        NetplayLobbyHandOffsNow(char *why, unsigned long why_size);
 // The lobby's start hands a Multi screen seat on this PC to its own window (Jep, 2026-11-01): once this copy hosts, a copy
 // starts for that seat, joining as identity on controller pad alone; this copy keeps host_pad.
 void        NetplayLobbyHandOff(int seat, int host_pad, int pad, std::uint64_t identity);
+// coop-splitscreen: a Split screen seat: its copy starts as view `view` of split session `session` (no window of its own).
+// coop-splitscreen (a test's hang): this copy's keepalive says nothing for ms from now, as a copy frozen whole.
+void        NetplayTestFreezeKeepalive(int ms);
+void        NetplayLobbyHandOffSplit(int seat, int host_pad, int pad, std::uint64_t identity, const char *session, int view);
 const char *NetplayLobbyCode();
 int         NetplayLobbyPort();
 bool        NetplayLobbyUpnpWanted();

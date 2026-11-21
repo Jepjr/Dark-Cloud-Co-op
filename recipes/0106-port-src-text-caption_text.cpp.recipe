@@ -1,0 +1,25 @@
+# port/src/text/caption_text.cpp from Chronicle's port/src/text/caption_text.cpp (build\sync-from-coop.ps1). Chronicle's lines appear only as hashes.
+target port/src/text/caption_text.cpp
+base port/src/text/caption_text.cpp
+from 9469860540235f862adeb02be3008e500060756a
+to 72a7cd858c08d74e734facf19358e275625d41fe
+@@ -8,0 +9,1
++#include <cstdlib>
+@@ -90,0 +92,2
++bool        s_next_caption_free = false; // coop-ingamelobby (SetNextCaptionFree)
++float       s_last_squeeze = 1.0f;
+@@ -359,0 +363,1
++    s_last_squeeze = squeeze;
+@@ -1265,0 +1270,8
++void SetNextCaptionFree() {
++    s_next_caption_free = std::getenv("DC_COOP_MUTATE") == nullptr || std::string_view(std::getenv("DC_COOP_MUTATE")).find("mp_label_squeezed") == std::string_view::npos;
++}
++
++float LastCaptionSqueeze() {
++    return s_last_squeeze;
++}
++
+@@ -1458,1 +1470,2
+- 61236d5653ace41c
++    const bool  free = std::exchange(s_next_caption_free, false); // (coop-ingamelobby: its letters' own width)
++    const float effective_box_w = free ? 1000.0f : is_saveload_combined ? 124.0f : static_cast<float>(box_width);

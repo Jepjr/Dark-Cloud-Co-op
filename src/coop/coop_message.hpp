@@ -36,6 +36,8 @@ void MessageTagClear();
 int  MessageOwnerNext();
 // SystemMesDraw: whether this copy draws the system message.
 bool SystemMesShown();
+// coop-splitscreen: the system message up is said on every player's screen at once: split screen's spanning top layer.
+bool SystemMesForEveryone();
 // coop-closetitem: SystemMesStep: whether the player a system message waiting for a button is for pressed Cross this tick
 // (game_pad: the game pad's Cross, the answer unlinked or apart).
 bool SystemMesCross(bool game_pad);

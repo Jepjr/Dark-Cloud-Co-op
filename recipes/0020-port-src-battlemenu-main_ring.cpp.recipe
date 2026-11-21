@@ -2,15 +2,59 @@
 target port/src/battlemenu/main_ring.cpp
 base port/src/battlemenu/main_ring.cpp
 from 2f2fa1cc40dd15c8d5d154ff7224322113519a9c
-to 5c01cbe691324782c609ab5e163c1645e6c53065
-@@ -5,0 +6,4
+to 11b3b1c2e2981829e382426afd06a4b0319f7f8b
+@@ -0,0 +1,2
++#include <cstdio>
++#include <cstdlib>
+@@ -5,0 +8,4
 +#include "coop/coop_menu.hpp" // coop-menus
 +#include "coop/coop_fullmenu.hpp" // coop-fullmenu
 +#include "coop/coop_townmenu.hpp" // coop-saveload
 +#include "coop/coop_zonechara.hpp" // coop-pt1111k
-@@ -360,0 +365,1
+@@ -8,0 +15,11
++// coop-ingamelobby (port/src/coop/coop_lobby.cpp): the MULTIPLAYER slot and the lobby over the menu
++namespace coop {
++int MenuMultiplayerSlot(int menu_mode);
++namespace lobby {
++bool PlayingOpen();
++bool PlayingActive();
++void PlayingStep();
++void PlayingDraw();
++} // namespace lobby
++} // namespace coop
++
+@@ -37,1 +54,1
+- adcefa04396fadae
++constexpr int kDungeonRingIconCount = 9; // coop-ingamelobby: MULTIPLAYER above OPTIONS
+@@ -42,1 +59,1
+- 795f6f2c0fc434d1
++constexpr int kTownRingIconCount = 10; // coop-ingamelobby: MULTIPLAYER above OPTIONS
+@@ -114,0 +132,1
++    // coop-ingamelobby: MULTIPLAYER (the Allies frame, its own caption) above OPTIONS
+@@ -116,2 +134,2
+- 191e64515c55fe6e
+- b2821676f7ee0a27
++        {0, 1, 2, 3, 7, 2, 4, 6, 12, 0 },
++        {0, 1, 2, 3, 8, 5, 2, 4, 6,  12}
+@@ -169,1 +187,1
+- 82dab4d577e6009e
++        if (index >= 0 && index < 8) { // (NorMenuIcon holds retail's 8; a slot past them takes its target)
+@@ -247,0 +266,3
++            if (i == coop::MenuMultiplayerSlot(BtlMenuMode)) {
++                caption::SetNextCaptionFree(); // coop-ingamelobby: not narrowed to the Allies frame's box
++            }
+@@ -248,0 +270,8
++            // (DC_COOP_TEST_RING_LABELS=1: each caption's narrowing, once a second: the menu-parity check)
++            if (static const bool said = std::getenv("DC_COOP_TEST_RING_LABELS") != nullptr; said && BtlEffectCt >= 0.0f) {
++                static int frames = 0;
++                if (frames++ % (60 * icon_count) < icon_count) {
++                    std::fprintf(stderr, "battlemenu: ring caption %d '%s' drawn at squeeze %.3f\n", i, GetBattleMenuCaption(i, BtlMenuMode, ingame_load_active).c_str(),
++                                 caption::LastCaptionSqueeze());
++                }
++            }
+@@ -360,0 +390,1
 +            CoopMenuLoaded(); // coop-saveload: a load in a linked town is a resync
-@@ -379,0 +385,13
+@@ -379,0 +410,13
 +// coop-saveload: the ring's choosers (save or load, quit) and the load under way, which coop_fullmenu keeps per menu
 +// with the menu's other globals, so a menu open beside another neither steps nor draws the other's. The load's request
 +// to the game loop (ingame_load_pending) stays one.
@@ -24,7 +68,7 @@ to 5c01cbe691324782c609ab5e163c1645e6c53065
 +    add(&ingame_load_active, sizeof ingame_load_active);
 +}
 +
-@@ -434,1 +452,6
+@@ -434,1 +477,6
 - aa5bdd9ef66485e2
 +    // coop-fullmenu: beside the running world the menu draws over the live scene, not the still frame.
 +    if (!coop::FullMenuLiveScene()) {
@@ -32,46 +76,66 @@ to 5c01cbe691324782c609ab5e163c1645e6c53065
 +    }
 +    // coop-swapmenulook: the live scene at this same brightness (its opening and closing fade with it), as the still is drawn.
 +    coop::MenuBackdrop(bright, coop::FullMenuLiveScene());
-@@ -522,0 +546,1
+@@ -522,0 +571,1
 +    game_help = game_help && coop::MenuGameHelp(BattleMenuFlag); // coop-attachhelp: off for its twin (menuhelp_off)
-@@ -547,0 +572,1
+@@ -547,0 +597,1
 +            coop::MenuGameHelpDrawn(BattleMenuFlag, CommonMenuMes2.mes_made);
-@@ -584,0 +610,3
+@@ -578,0 +629,1
++    coop::lobby::PlayingDraw(); // coop-ingamelobby: over the menu
+@@ -584,0 +636,3
 +    // coop-menus: on the linked copy whose player did not open the menu, a cover over it. The menu still
 +    // draws underneath, since its draw steps state (help alpha, level-up effect) both copies must share.
 +    coop::MenuDrawGameMenuCover();
-@@ -599,0 +628,5
+@@ -588,0 +643,5
++    // coop-ingamelobby: the lobby over the menu takes the menu's pad until it closes
++    if (coop::lobby::PlayingActive()) {
++        coop::lobby::PlayingStep();
++        return 1;
++    }
+@@ -599,0 +659,5
 +        } else if (GamePad.Down(PAD_CROSS) && saveload_modal_choice != static_cast<int>(SaveLoadChoice::Save) &&
 +                   !CoopMenuLoadAllowed()) {
 +            // coop-saveload: player 2's Load in a linked town is refused (the host's game is both copies').
 =601 088fba33bd661f5a
 =619 64e44ce1aa5f8f52
-@@ -630,1 +663,5
+@@ -630,1 +694,5
 - 964606f6a105d771
 +            // coop-quitown: on linked copies, only the copy of the player whose menu this is quits (coop-quittitle: sends the
 +            // quit to every copy, below); a copy stepping another player's menu closes the chooser.
 +            if (quit_confirm_choice == static_cast<int>(QuitChoice::Yes) && !coop::FullMenuQuitHere()) {
 =634 00428eb72c33e8d3
 +            } else if (quit_confirm_choice == static_cast<int>(QuitChoice::Yes)) {
-@@ -635,1 +672,3
+@@ -635,1 +703,3
 - cb4a2dc53630f71c
 +                // coop-quittitle: in a netplay session the quit goes to every copy as a command, and the main loop leaves
 +                // for the title on the tick it applies (NetplayTakeQuitToTitle): the host's takes every player there.
 +                quit_to_title_pending = !coop::FullMenuQuitSent();
-@@ -671,0 +711,6
+@@ -664,0 +735,5
++        // coop-ingamelobby: the MULTIPLAYER slot opens the lobby over the menu (its own copy alone; the menu stays open: a pause form)
++        if (MenuSelect[1] == coop::MenuMultiplayerSlot(BtlMenuMode)) {
++            ComMenuSePlay(coop::lobby::PlayingOpen() ? MENU_SOUND_CONFIRM : MENU_SOUND_REFUSE);
++            return 1;
++        }
+@@ -667,1 +742,1
+- d7fee7de5feef226
++             BTLMENU_PAGE_NONE, BTLMENU_PAGE_OPTION, BTLMENU_PAGE_MANUAL, BTLMENU_PAGE_QUIT,   BTLMENU_PAGE_NONE},
+@@ -669,1 +744,1
+- 36974938c937de14
++             BTLMENU_PAGE_SAVE,   BTLMENU_PAGE_NONE, BTLMENU_PAGE_OPTION, BTLMENU_PAGE_MANUAL, BTLMENU_PAGE_QUIT}
+@@ -671,0 +747,6
 +        // coop-downmenu: a downed player's menu opens its Move page alone (the dungeon's way out); the rest are refused.
 +        if (coop::FullMenuDownOnly() && MenuSelect[0] != BTLMENU_PAGE_MOVE) {
 +            std::printf("coop-downmenu: page %d refused: its player is down (the Move page alone)\n", MenuSelect[0]);
 =619 64e44ce1aa5f8f52
 +            return 1;
 +        }
-@@ -678,0 +724,2
+@@ -678,0 +760,2
 +                // Jep (co-op), coop-pt1111k: with other players on the floor the page opens; each pick is checked as it is
 +                // taken (the floor's member must stay played: coop_zonechara.cpp). Alone, retail's refusal.
-@@ -680,1 +727,1
+@@ -680,1 +763,1
 - 83bf8663afc6a976
 +                    status->res_limit_zone_current >= 0 && status->res_limit_zone_current < 6 && !coop::ZoneMenuPicksOpen()) {
-@@ -758,0 +806,6
+@@ -758,0 +842,6
 +// coop-pt1109d: a new menu starts with its choosers shut (BattleMenuInit). See coop::FullMenuStartsClean.
 +void BattleMenuRingChoosersOff() {
 ~634 00428eb72c33e8d3|    |

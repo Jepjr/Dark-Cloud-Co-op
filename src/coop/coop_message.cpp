@@ -349,6 +349,10 @@ bool SystemMesNotice() {
     return SystemMesNo > 0 && g_sys.notice && g_sys.message == SystemMesNo;
 }
 
+// coop-splitscreen: the system message said to everyone, by its number as set (the game sets a message again by paths that do not
+// tag it, which made it player 1's for a while): SystemMesForEveryone.
+int g_everyone_message = -1;
+
 void SystemMesSet(int message_no) {
     int owner = g_next_by != 0 ? g_next_by : GameOwner();
 
@@ -376,6 +380,11 @@ void SystemMesSet(int message_no) {
     // DC_COOP_MUTATE=scene_mes_owner (twin): its owner's screen alone.
     g_sys.scene = message_no > 0 && CoopTownSceneWatchedTogether();
     g_sys.set = NetplayLinkTick();
+    // coop-splitscreen: a clear (0) or the same message set again (the game clears and sets it again each tick, as its own, not
+    // tagged) keeps it; another message decides anew
+    if (message_no > 0 && message_no != g_everyone_message) {
+        g_everyone_message = g_sys.owner == 0 || g_sys.scene ? message_no : -1;
+    }
     // coop-notices: apart, a find of this copy's player that others hear of goes out on the progress channel (an Atla goes by its own
     // progress, kWhatAtla). Never another player's find shown here.
     if (message_no > 0 && g_next_item > 0 && !g_noticing && CoopWorldsApart() && PickupAudience(g_next_item) != Audience::Picker) {
@@ -460,6 +469,19 @@ bool SystemMesCross(bool game_pad) {
 
 int SystemMesFor() {
     return SystemMesNo > 0 ? MesOwner() : 0;
+}
+
+// coop-splitscreen: the system message up now is said on every player's screen at once (a find everyone hears of; a scene's, said
+// to all who watch it): in split screen it is the spanning top layer's, drawn once across the window (SplitSpan).
+bool SystemMesForEveryone() {
+    const bool everyone = SystemMesNo > 0 && SystemMesNo == g_everyone_message && NetplayLocalPlayer() != 0 && !CoopWorldsApart();
+    static int said = -2;
+    if (CoopDebug() && (everyone ? SystemMesNo : -SystemMesNo - 1) != said) {
+        said = everyone ? SystemMesNo : -SystemMesNo - 1;
+        std::fprintf(stderr, "coop-mes: p%d system message %d drawn %s (said to everyone: message %d) at link tick %lld\n", NetplayLocalPlayer(), SystemMesNo,
+                     everyone ? "as the top layer" : "as this copy's own", g_everyone_message, (long long) NetplayLinkTick());
+    }
+    return everyone;
 }
 
 bool SystemMesShown() {
@@ -810,6 +832,10 @@ void CoopSystemMesSet(int message_no) {
 
 bool CoopSystemMesShown() {
     return coop::SystemMesShown();
+}
+
+bool CoopSystemMesEveryone() { // coop-splitscreen
+    return coop::SystemMesForEveryone();
 }
 
 bool CoopSystemMesCross(bool game_pad) {

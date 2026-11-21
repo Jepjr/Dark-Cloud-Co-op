@@ -1,0 +1,100 @@
+# tools/kazarov/src/cpp/gfx/renderer.cpp from Kazarov's public file (pin kazarov) with coop-splitscreen's edit (debug\scratch\splitscreen\make-k.ps1). Kazarov's lines appear only as hashes.
+target tools/kazarov/src/cpp/gfx/renderer.cpp
+base tools/kazarov/src/cpp/gfx/renderer.cpp
+from 1bd66b41922b7a30f20fa9158316bdbfdd712a2e
+to 6d0a7e7719cdc79462a896d956fde167c708c094
+@@ -367,0 +368,3
++uint8_t g_device_luid[VK_LUID_SIZE] = {}; // Dark Cloud Co-op (coop-splitscreen): the chosen device's adapter LUID
++bool    g_device_luid_valid = false;
++
+@@ -374,0 +378,11
++    // Dark Cloud Co-op (coop-splitscreen): KZ_DEVICE_LUID=<16 hex digits> puts the device with that adapter LUID first (the
++    // split screen's window owner's adapter, so every view's copy renders on the same GPU).
++    uint8_t     wanted_luid[VK_LUID_SIZE] = {};
++    bool        want_luid = false;
++    if (const char *text = std::getenv("KZ_DEVICE_LUID"); text != nullptr && std::strlen(text) == 2 * VK_LUID_SIZE) {
++        want_luid = true;
++        for (uint32_t i = 0; i < VK_LUID_SIZE; i++) {
++            const char pair[3] = {text[2 * i], text[2 * i + 1], 0};
++            wanted_luid[i] = static_cast<uint8_t>(std::strtoul(pair, nullptr, 16));
++        }
++    }
+@@ -395,0 +410,9
++        VkPhysicalDeviceIDProperties id = {};
++        id.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ID_PROPERTIES;
++        VkPhysicalDeviceProperties2 properties2 = {};
++        properties2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
++        properties2.pNext = &id;
++        vkGetPhysicalDeviceProperties2(device, &properties2);
++        if (want_luid && id.deviceLUIDValid && std::memcmp(id.deviceLUID, wanted_luid, VK_LUID_SIZE) == 0) {
++            score += 100;
++        }
+@@ -396,0 +420,2
++            g_device_luid_valid = id.deviceLUIDValid == VK_TRUE;
++            std::memcpy(g_device_luid, id.deviceLUID, VK_LUID_SIZE);
+@@ -788,0 +814,3
++std::atomic<int> g_offscreen_w{0}; // Dark Cloud Co-op (coop-splitscreen): RendererSetOffscreenSize's, 0 the window's
++std::atomic<int> g_offscreen_h{0};
++
+@@ -793,0 +822,4
++    if (g_offscreen_w.load() > 0 && g_offscreen_h.load() > 0) {
++        width = g_offscreen_w.load();
++        height = g_offscreen_h.load();
++    }
+@@ -1600,0 +1633,56
++// Dark Cloud Co-op (coop-splitscreen): see gfx.hpp.
++void RendererDetachWindow() {
++    RunOnRenderThread([] {
+=1818 76bb9a6fd15b9878
++            return;
++        }
+=800 cfc1ebf995747455
+~830 02b14594490d79b5|        |
+~641 cdc762ad7a59f17c|        |
+~642 66d092c0e344fb94|            |
+~643 4f88c2624c136a7a|            |
++        }
+=339 d0df88880eae4fd4
+~646 1af160a9f6c7a784|            |
+~647 31f491afbe93a67a|            |
++        }
++        g.offscreen = true;
+=656 500b2da77401f8e3
++        kz::Logf(kz::LogLevel::Info, "gfx", "window detached: offscreen from now on");
++    });
++}
++
++bool RendererAttachWindow() {
++    bool attached = false;
++    RunOnRenderThread([&attached] {
++        if (!g.offscreen || g.config.offscreen) {
++            attached = !g.offscreen;
++            return;
++        }
+=800 cfc1ebf995747455
+~653 2e97e4835ca11efd|        |
+~654 36fc5c3e6fcb645b|            |
+~647 31f491afbe93a67a|            |
++            return;
++        }
++        g.offscreen = false;
++        g_offscreen_w.store(0);
++        g_offscreen_h.store(0);
+=656 500b2da77401f8e3
++        attached = true;
++        kz::Logf(kz::LogLevel::Info, "gfx", "window attached again: the swapchain at the next frame");
++    });
++    return attached;
++}
++
++void RendererSetOffscreenSize(int width, int height) {
++    g_offscreen_w.store(width);
++    g_offscreen_h.store(height);
+=649 087e4e7e9347d16f
++}
++
++bool RendererDeviceLuid(uint8_t luid[8]) {
++    std::memcpy(luid, g_device_luid, 8);
++    return g_device_luid_valid;
++}
++

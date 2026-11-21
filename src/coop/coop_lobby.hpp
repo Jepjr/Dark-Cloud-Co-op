@@ -22,6 +22,19 @@
 namespace coop {
 namespace lobby {
 
+// coop-ingamelobby (the developer 11-20, F option B): the in-game menu's MULTIPLAYER row (above OPTIONS, every mode) opens the lobby again over
+// the game, in a playing mode: its seats as they are (nobody re-picks), the LAYOUT row for a split screen's players (only theirs; its
+// choices name the players on this screen), the host's networking rows (his NAT code, a friend's code, Steam invites), CLOSE. It runs
+// on the opener's copy alone, over their menu, which stays open: their menu is their pause form, as before. Circle closes it.
+bool PlayingOpen();
+bool PlayingActive();
+// coop-ingamelobby (the developer, 11-20: own-UI rule both ways): the lobby's screen replaces this copy's view now: the game's and co-op's
+// notices, where-is lines and HUD overlays are not drawn (a notice is held, not lost). Says it once a draw site asks ("what": its name)
+// and the screen is up. DC_LOBBY_MUTATE=hud_over_lobby (twin): they draw over it, as before.
+bool PlayingHidesHud(const char *what);
+void PlayingStep();
+void PlayingDraw();
+
 constexpr int kSeats = 6;
 // The link's capacity: seats past it are dimmed "coming later" until the N-player link exists (plan 4.6).
 constexpr int kLinkPlayers = 2;
@@ -62,6 +75,9 @@ struct Seat {
     bool          drive_attack = false;
     std::string   shown;
     bool          shown_typing = false;
+    // coop-seatkind: the PC its player's copy is on (ThisPcId; 0 not known yet) and whether that copy is a split screen pane
+    std::uint64_t pc = 0;
+    bool          split = false;
 };
 
 // What the lobby hands the title (Step).

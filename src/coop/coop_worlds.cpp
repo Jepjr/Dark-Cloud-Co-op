@@ -4014,8 +4014,13 @@ static void DoorFadeShots() {
 
 void NetplayTestShotAfterFrame(); // coop-itemsend (netplay.cpp)
 
+namespace coop {
+void CoopFacesProbeAfterFrame(); // coop-faceeyes test hook (coop_faces.cpp)
+} // namespace coop
+
 void CoopWorldsAfterFrame() {
     NetplayTestShotAfterFrame();
+    coop::CoopFacesProbeAfterFrame();
     DoorFadeShots(); // coop-doorfade
     ShotsAfterSplit();
     GroundTrace();

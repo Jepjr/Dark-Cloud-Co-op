@@ -2,8 +2,8 @@
 target port/include/game/texture.hpp
 base port/include/game/texture.hpp
 from e67ccdac5b12d70ae86baad075287ad98c2ef160
-to c1b997f546df9e607352c48ded7a1bf0ddbee788
-@@ -109,0 +110,42
+to 9450eb7e24bb0038e899741d314825dcfc62e0f5
+@@ -109,0 +110,45
 +// Jep (co-op), coop-pt1108f (Jep's 11-09 playtest): retail's 72 blocks, then six only player 2's menu engine uses (74 to 79). Her menu sat in 44 to 49, and a town
 +// script's _LOAD_TEXTURE family deletes and loads 45 to 49, so an event on her walk took her menu's pictures. 73 is never a block: the Z sheet's mark.
 +// coop-eventslots (Jep's 11-11 item 1): 80 to 127, eight a player (six players), each player's own event's and fishing's blocks
@@ -11,7 +11,10 @@ to c1b997f546df9e607352c48ded7a1bf0ddbee788
 +// (port/src/coop/coop_eventslots.cpp CoopEventTexBlock).
 +// coop-p1body: 128 to 139, two a player (six players): a player's own town body and its weapon (coop_town.cpp TownBodyBlock).
 +// coop-pondfish: 140 and 141, a town's two shared ponds' fish (port/src/coop/coop_eventslots.cpp kPondBlock).
-+constexpr int kTextureBlockCount = 142;
++// coop-ingamelobby (the developer, 11-20, models option A): 142 to 147, the in-game lobby's six character models (one a member, body and
++// weapon), and 148 and 149 their hero shots' scene models (Xiao's, the others'): in play the title lobby's 0x3A-0x3F and 0x42/0x45 are
++// the game's (its item model cache 0x38-0x3D, co-op's Atla effect 0x3E, a town's own). port/src/coop/coop_lobby_models.cpp.
++constexpr int kTextureBlockCount = 150;
 +// Jep (co-op), coop-texslots (owed from coop-p1body): the texture table's slots, retail's 196 and 16 more a player for six players.
 +// Retail's table holds one player's loads; co-op adds each player's own: a town body (4 to 8 slots: all six members' bodies take 31),
 +// a fishing or event set in that player's own blocks (6 to 8: the rod, the bait, the fish), player 2's menu engine's blocks. Measured
@@ -46,7 +49,7 @@ to c1b997f546df9e607352c48ded7a1bf0ddbee788
 +void                     PortTextureRebuildBefore();
 +PortTextureRebuildReport PortTextureRebuildAfterApply();
 +
-@@ -122,2 +164,2
+@@ -122,2 +167,2
 - 5e0852c3da337b51
 - eb44b6f6376f9489
 +    CTextureBlock     blocks[kTextureBlockCount];    /**< Managed texture blocks. */

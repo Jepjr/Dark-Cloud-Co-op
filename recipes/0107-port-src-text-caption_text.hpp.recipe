@@ -1,0 +1,11 @@
+# port/src/text/caption_text.hpp from Chronicle's port/src/text/caption_text.hpp (build\sync-from-coop.ps1). Chronicle's lines appear only as hashes.
+target port/src/text/caption_text.hpp
+base port/src/text/caption_text.hpp
+from 0f866dd20187d8262c7b7c0902540268d0c4ea88
+to 2727a97de03299305bef52338b5adee39c20c3c0
+@@ -39,0 +40,5
++// Dark Cloud Co-op (coop-ingamelobby): the next caption at its letters' own width, never narrowed to its icon's painted box (a row
++// whose caption is longer than the frame it borrows: MULTIPLAYER on the Allies frame). DC_COOP_MUTATE=mp_label_squeezed: narrowed.
++void SetNextCaptionFree();
++// The last caption drawn's letters: their width at the caption scale and the narrowing applied (1: none), for the tests.
++float LastCaptionSqueeze();

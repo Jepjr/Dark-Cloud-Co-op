@@ -2,13 +2,15 @@
 target port/src/game/sound.cpp
 base port/src/game/sound.cpp
 from 431f31fb5fc6b9bd7fe10fe729632ea8259067b5
-to c444a4266cd4461ec9c6fcbafc66c7b9565ec8d3
-@@ -17,0 +18,1
+to c92c9199acfd29b05ff0f6b427f2537082529aa0
+@@ -15,0 +16,1
++#include "coop/coop_split.hpp" // coop-splitscreen: SplitMusicHere
+@@ -17,0 +19,1
 +#include "data/data_read.hpp" // Jep (co-op): DataFileSize
-@@ -20,0 +22,2
+@@ -20,0 +23,2
 +#include "coop/coop_audio.hpp" // Jep (co-op): audio
 +
-@@ -58,0 +62,32
+@@ -58,0 +63,35
 +// Jep (co-op): audio
 +// The volume the game last set on each port, which the game reads back (Fade), and the volume co-op
 +// plays a music port at instead on this copy (-1 for none): CoopAudio's per-copy battle music.
@@ -24,6 +26,9 @@ to c444a4266cd4461ec9c6fcbafc66c7b9565ec8d3
 +audio::Mixer &Player();
 +
 +int PlayedVolume(int port) {
++    if (port <= MIDI_PORT_UNK_2 && !SplitMusicHere()) { // coop-splitscreen: the music is player 1's copy's alone in split screen
++        return 0;
++    }
 +    if (g_volume_override[port] >= 0) {
 +        return g_volume_override[port];
 +    }
@@ -41,10 +46,10 @@ to c444a4266cd4461ec9c6fcbafc66c7b9565ec8d3
 +    Player().SetVolume(port, PlayedVolume(port));
 +}
 +
-@@ -177,1 +212,1
+@@ -177,1 +216,1
 - b0355ab86e5ba869
 +    SetPortVolume(port, 0);
-@@ -313,0 +349,9
+@@ -313,0 +353,9
 +    // coop: audio: the battle sequence this copy already plays for its own player goes on as it is.
 +    if (port == MIDI_PORT_AMBIENT && g_coop_ambient_seq >= 0) {
 +        const bool same = g_coop_ambient_seq == seq_no && Player().IsPlaying(port);
@@ -54,28 +59,29 @@ to c444a4266cd4461ec9c6fcbafc66c7b9565ec8d3
 +            return;
 +        }
 +    }
-@@ -320,1 +364,1
+@@ -320,1 +368,2
 - 7e52e6c928d2af5c
 +    SetPortVolume(port, volume != nullptr ? *volume : state.sequence[seq_no]->volume); // Jep (co-op): audio
-@@ -611,1 +655,1
++    SplitMusicNote(port, std::string(SequenceName(*state.sequence[seq_no])).c_str(), PlayedVolume(port)); // coop-splitscreen
+@@ -611,1 +660,1
 - 18f16a3def60fa2c
 +            fade.volume = g_game_volume[port];
-@@ -617,0 +662,1
+@@ -617,0 +667,1
 +    CoopAudioStep(); // Jep (co-op): audio
-@@ -646,0 +692,3
+@@ -646,0 +697,3
 +    if (port == MIDI_PORT_AMBIENT) {
 +        g_coop_ambient_seq = -1; // coop: audio
 +    }
-@@ -651,1 +699,4
+@@ -651,1 +704,4
 - 0703176192d9caed
 +    if (port < 0 || port >= audio::kPorts) { // Jep (co-op): audio: the volume the game set, not the one played
 +        return;
 +    }
 +    if (g_game_volume[port] != volume) {
-@@ -654,1 +705,1
+@@ -654,1 +710,1
 - 34982e7ae32280e0
 +    SetPortVolume(port, volume);
-@@ -708,0 +760,201
+@@ -708,0 +765,201
 +// Jep (co-op): audio
 +// What coop_audio.cpp plays through the mixer for this copy alone. None of it touches the game's
 +// sound state (midi_state, the tables, the volumes the game reads back).

@@ -126,7 +126,10 @@ On the title screen, START and CONTINUE are single player. **MULTIPLAYER** opens
 
 ### Local play
 
-**Local** on the MULTIPLAYER screen gives you an early split-screen mode, and a multi-screen mode (one window per player) for dual monitors or a TV. Split-screen is still very much in development.
+A second player on the same PC presses <kbd>Start</kbd> on their controller in the lobby and picks **Split screen** or **Multi screen** on their seat's card.
+
+- **Split screen**: one window for everyone, a pane for each player (side by side). It stays one window in the taskbar, Alt-Tab and fullscreen, in the same place and size as before the game started. What everyone sees at once, like a find told to everyone, is shown once across the window; your own menus and messages stay in your pane. Each sound plays once.
+- **Multi screen**: a window per player, for dual monitors or a TV.
 
 <div align="right"><a href="#features">back to top</a></div>
 

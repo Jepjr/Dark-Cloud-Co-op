@@ -1,6 +1,7 @@
 // coop-actorswap: the player table and the actor swap (coop_actor.hpp says what and why).
 
 #include "coop/game_ns.hpp"
+#include "coop/coop_split.hpp" // coop-ingamelobby: SplitHeldByLobby
 #include "coop/coop_opener.hpp" // coop-opt7
 #include "coop/coop_actor.hpp"
 
@@ -291,7 +292,8 @@ bool         g_menu_handler = false;
 // The menus a player's own engine runs on this copy now.
 std::uint8_t MenusRunning(int player) {
     return (std::uint8_t) ((FullMenuRunsFor(player) ? kActorMenuFull : 0) | (CoopTownMenuRunsFor(player) ? kActorMenuTown : 0) |
-                           (FullMenuRunsLocalFor(player) || CoopTownMenuRunsLocalHere(player) ? kActorMenuLocal : 0));
+                           (FullMenuRunsLocalFor(player) || CoopTownMenuRunsLocalHere(player) ? kActorMenuLocal : 0) |
+                           (player == NetplayLocalPlayer() && SplitHeldByLobby() ? kActorMenuHeld : 0)); // (coop-ingamelobby: the pause rule)
 }
 
 // kCmdMenu: a = the kinds open, b = the player (1 up). Linked, a copy speaks for its own player alone.

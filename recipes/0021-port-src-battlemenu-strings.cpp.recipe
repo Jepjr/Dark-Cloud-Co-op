@@ -1,0 +1,27 @@
+# port/src/battlemenu/strings.cpp from Chronicle's port/src/battlemenu/strings.cpp (build\sync-from-coop.ps1). Chronicle's lines appear only as hashes.
+target port/src/battlemenu/strings.cpp
+base port/src/battlemenu/strings.cpp
+from af1e1784adc9067b6d1fca3ede3cf16d5679af86
+to 6cb30a27dae0506d8a687d9f534a8ba673b11582
+@@ -12,0 +13,11
++// coop-ingamelobby (port/src/coop/coop_lobby.cpp): the MULTIPLAYER slot and the lobby over the menu
++namespace coop {
++int MenuMultiplayerSlot(int menu_mode);
++namespace lobby {
++bool PlayingOpen();
++bool PlayingActive();
++void PlayingStep();
++void PlayingDraw();
++} // namespace lobby
++} // namespace coop
++
+@@ -118,0 +130,9
++    // coop-ingamelobby: MULTIPLAYER above OPTIONS; the slots after it are retail's one on
++    if (const int mp = coop::MenuMultiplayerSlot(menu_mode); mp >= 0) {
++        if (index == mp) {
++            out_title = LocalizeText("battlemenu.multiplayer.title", "\"Multiplayer\"");
++            out_desc = LocalizeText("battlemenu.multiplayer.help", "Players, invites\nand the layout.");
++            return;
++        }
++        index -= index > mp ? 1 : 0;
++    }

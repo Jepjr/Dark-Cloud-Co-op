@@ -2,7 +2,7 @@
 target port/src/render/texture_registry.cpp
 base port/src/render/texture_registry.cpp
 from d74856d4393d49010fac5eb61f90a43ca37f3872
-to 88f11dd08cb876cf472f9ae43599d035fad63757
+to 4d3ea8b9a90db1453cb139c3c6ed4e4659056b36
 @@ -6,0 +7,2
 +#include <cstdlib> // Jep (co-op)
 =27 05d09b56e108ae93
@@ -17,7 +17,13 @@ to 88f11dd08cb876cf472f9ae43599d035fad63757
 +
 @@ -211,0 +221,1
 +            entry.stamp = NewStamp(); // Jep (co-op), coop-swapbtn
-@@ -746,0 +757,216
+@@ -412,1 +422,4
+- b34986cbb76701d0
++        // Dark Cloud Co-op test hook (coop-faceeyes, DC_TEST_RAW_TEXTURES=1): the raw path on data that has baked documents, as a
++        // data set without them (the developer's) takes it.
++        const char *raw = std::getenv("DC_TEST_RAW_TEXTURES");
++        const bool  has_baked = !(raw != nullptr && raw[0] == '1') && std::ranges::any_of(files, [](const std::string &path) {
+@@ -746,0 +760,216
 +// Jep (co-op), coop-floorjoin2: the rebuild's primitives (texture_registry.hpp).
 +namespace {
 +
@@ -234,5 +240,5 @@ to 88f11dd08cb876cf472f9ae43599d035fad63757
 +    return g_misses;
 +}
 +
-@@ -760,0 +987,1
+@@ -760,0 +990,1
 +        g_misses++; // coop-floorjoin2: counted for the tests

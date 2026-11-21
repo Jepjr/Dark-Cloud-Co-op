@@ -59,6 +59,16 @@ constexpr int kMembers = 6;
 // (0x3A the Atla's, 0x3C the stand-in's, 0x3D the item's) and three nothing loads into: the lobby is on the title, where
 // none is in use, and Close empties them before the game starts.
 constexpr int kBlocks[kMembers] = {0x3A, 0x3B, 0x3C, 0x3D, 0x3E, 0x3F};
+// coop-ingamelobby stage 2 (the developer, 11-20, option A): in play those are the game's (its item model cache 0x38-0x3D, co-op's Atla
+// effect 0x3E): the in-game lobby's models go in blocks of their own (texture.hpp: 142-147, their hero shots' 148 and 149).
+// DC_LOBBY_MUTATE=play_models_title_blocks (twin): the title's blocks in play too.
+constexpr int kPlayBlocks[kMembers] = {142, 143, 144, 145, 146, 147};
+constexpr int kPlayShowBlocks[2] = {148, 149};
+bool          g_in_play = false;
+bool          g_in_play_next = false; // (OpenInPlay's word to Open, past Open's own Close)
+int Block(int chara) {
+    return g_in_play ? kPlayBlocks[chara] : kBlocks[chara];
+}
 
 // The idle shot (Jep, 2026-10-31: not dead on but about 45 degrees round and angled up; dynamic poses, as the box art's, from
 // the attack motions with non-standard camera angles): each member held on one frame of its swing, with a camera of its own.
@@ -109,7 +119,7 @@ struct HeroShot {
 // The shown scene models' textures (HeroShot::show), a block each, unused on the title: Ruby's in 0x45 (the floors' key
 // window), Xiao's in 0x42 (the partner's weapon ring, loaded again wherever its block is empty).
 int ShowBlock(int chara) {
-    return chara == 1 ? 0x42 : 0x45;
+    return g_in_play ? kPlayShowBlocks[chara == 1 ? 0 : 1] : chara == 1 ? 0x42 : 0x45;
 }
 HeroShot g_hero[6] = {
     // Toan (Jep, 2026-11-03: his guard, the camera as his Blender view, "close enough for now"): the guard (motion 8, then
@@ -341,7 +351,7 @@ void LoadWeapon(Well &well, int chara, const int *asked) {
     CFrame *hand = well.body->frame->SearchFrame((char *) "weapon");
 
     well.weapon->Initialize();
-    well.weapon->LoadPackData3(g_lobby_models.pack, cfg, &well.arena, kBlocks[chara], &well.arena, 1, 0);
+    well.weapon->LoadPackData3(g_lobby_models.pack, cfg, &well.arena, Block(chara), &well.arena, 1, 0);
 
     if (well.weapon->frame == nullptr || hand == nullptr) {
         std::fprintf(stderr, "lobby-models: member %d (%s) cannot hold %s\n", chara, charaNameTbl[chara], path);
@@ -941,7 +951,7 @@ bool Load(int chara, const int *weapon_item) {
     }
     std::fprintf(stderr, "lobby-models: member %d from %s\n", chara, path);
 
-    const int block = kBlocks[chara];
+    const int block = Block(chara);
 
     if (int left = BlockTextures(block); left > 0) {
         std::fprintf(stderr, "lobby-models: block %#x held %d textures before member %d: emptied\n", block, left, chara);
@@ -1023,7 +1033,7 @@ bool Load(int chara, const int *weapon_item) {
             // the title), so the scene's own face texture never takes the body's place)
             // (shown whole: its own block, kept)
             const bool show = g_hero[chara].show;
-            const int  pose_block = show ? ShowBlock(chara) : g_hero[chara].face >= 0 || TestEnv("DC_LOBBY_MODELS_FACE") != nullptr ? block : 0x45;
+            const int  pose_block = show ? ShowBlock(chara) : g_hero[chara].face >= 0 || TestEnv("DC_LOBBY_MODELS_FACE") != nullptr ? block : ShowBlock(-1);
 
             if (show) {
                 EmptyBlock(ShowBlock(chara));
@@ -1459,6 +1469,8 @@ void DrawOrb(const Well &well, const HeroShot &hero, const sceVu0FMATRIX view, c
 
 bool Open(const int members[], int count, const int weapon_items[]) {
     Close();
+    g_in_play = g_in_play_next; // (in play: the blocks of its own; the title's lobby: the title's)
+    g_in_play_next = false;
 
     // DC_LOBBY_MODELS_HERO=<member>:<stage>,<at>,<azimuth deg>,<rise>,<roll deg>[;...] (dev looks): another hero shot.
     if (static bool read = false; !read) {
@@ -1585,7 +1597,10 @@ void Close() {
         if (!well.loaded) {
             continue;
         }
-        EmptyBlock(kBlocks[chara]);
+        // (DC_LOBBY_MUTATE=play_models_kept, a twin: in play the blocks left full at the close: their slots never come back)
+        if (!(g_in_play && TestEnvIs("DC_LOBBY_MUTATE", "play_models_kept"))) {
+            EmptyBlock(Block(chara));
+        }
         if (g_hero[chara].show && well.posed) {
             EmptyBlock(ShowBlock(chara));
             std::memset(well.pose_model, 0, static_cast<size_t>(well.pose_arena.used) * 16);
@@ -1607,6 +1622,132 @@ void Close() {
         std::fprintf(stderr, "lobby-models: closed %d models\n", closed);
     }
     g_lobby_models.open = 0;
+    g_in_play = false;
+}
+
+namespace {
+int FreeSlots() {
+    int used = 0;
+    for (const CTexture &texture : TexManager.textures) {
+        used += texture.name[0] != 0 ? 1 : 0;
+    }
+    return kTextureCount - used;
+}
+
+bool PlayBlock(int block) {
+    return (block >= kPlayBlocks[0] && block <= kPlayBlocks[kMembers - 1]) || block == kPlayShowBlocks[0] || block == kPlayShowBlocks[1];
+}
+} // namespace
+
+// What six models take, with a margin: measured in play 11-20, the six with their weapons and hero shots took 37 table slots in
+// Norune (three bodies loaded) and 42 on Rockanoff's floor; their pixels stay in their own model memory (each load's own arena:
+// the staging buffer is untouched, 0 of 0 free in that town before and after). And the slots the game keeps free for its own
+// loads beside them (as a town's other bodies do: kTownBodySlotsKept).
+constexpr int kPlaySlotsWanted = 48;
+constexpr int kPlaySlotsKept = 24;
+
+bool OpenInPlay(const int members[], int count, std::string &why) {
+    const int  free_slots = FreeSlots();
+    const int  free_staging = TexManager.buffer_size - TexManager.buffer_used;
+    // (DC_LOBBY_TEST_PLAY_ROOM=0: as if there were no room, the fallback's test)
+    const bool room = TestEnvInt("DC_LOBBY_TEST_PLAY_ROOM", 1) != 0;
+    const bool forced = TestEnvIs("DC_LOBBY_TEST_PLAY_ROOM", "force"); // (a measurement's: no room check)
+    if (!forced && (!room || free_slots < kPlaySlotsWanted + kPlaySlotsKept)) {
+        char line[160];
+        std::snprintf(line, sizeof line, "%d texture slots free (%d wanted)%s", free_slots, kPlaySlotsWanted + kPlaySlotsKept,
+                      room ? "" : " (the test's: no room)");
+        why = line;
+        std::fprintf(stderr, "lobby-models: in play: no models here: %s\n", line);
+        return false;
+    }
+    // (a state another copy sent can hold its in-game lobby's textures: none of this copy's)
+    for (int block = kPlayBlocks[0]; block <= kPlayShowBlocks[1]; block++) {
+        if (BlockTextures(block) > 0) {
+            EmptyBlock(block);
+        }
+    }
+    g_in_play_next = !TestEnvIs("DC_LOBBY_MUTATE", "play_models_title_blocks");
+    const bool ok = Open(members, count);
+    std::fprintf(stderr, "lobby-models: in play: %d models in blocks %s; texture slots free %d -> %d, staging free %d -> %d quadwords\n",
+                 g_lobby_models.open, g_in_play ? "142-149" : "0x3A-0x3F (the twin's: the title's)", free_slots, FreeSlots(), free_staging,
+                 TexManager.buffer_size - TexManager.buffer_used);
+    if (!ok) {
+        why = "no model loaded";
+        Close();
+    }
+    return ok;
+}
+
+bool InPlay() {
+    return g_lobby_models.open > 0;
+}
+
+void DropStateGhosts() {
+    if (g_lobby_models.open > 0 && g_in_play) {
+        return;
+    }
+    int dropped = 0;
+    for (int block = kPlayBlocks[0]; block <= kPlayShowBlocks[1]; block++) {
+        if (const int n = BlockTextures(block); n > 0) {
+            dropped += n;
+            EmptyBlock(block);
+        }
+    }
+    if (dropped > 0) {
+        std::fprintf(stderr, "lobby-models: %d textures of another copy's in-game lobby dropped after a state\n", dropped);
+    }
+}
+
+void GameTexturesSaid(const char *when) {
+    static const bool on = TestEnvOn("DC_LOBBY_TEST_GAME_TEXTURES");
+    if (!on) {
+        return;
+    }
+    // FNV-1a over each texture's name, registers, pixels and palette: every texture outside the in-game lobby's blocks, the item
+    // model cache's (0x38-0x3D) and the Atla's (0x3E) apart
+    const auto mix = [](std::uint64_t &h, const void *data, std::size_t size) {
+        const auto *p = static_cast<const unsigned char *>(data);
+        for (std::size_t i = 0; i < size; i++) {
+            h = (h ^ p[i]) * 0x100000001b3ull;
+        }
+    };
+    std::uint64_t all = 0xcbf29ce484222325ull, cache = all, atla = all;
+    int           count = 0, blocks_seen = 0;
+    bool          seen[kTextureBlockCount] = {};
+    for (const CTexture &texture : TexManager.textures) {
+        if (texture.name[0] == 0 || PlayBlock(texture.block)) {
+            continue;
+        }
+        std::uint64_t h = 0xcbf29ce484222325ull;
+        mix(h, texture.name, sizeof texture.name);
+        mix(h, &texture.tex0, sizeof texture.tex0);
+        mix(h, &texture.tex1, sizeof texture.tex1);
+        const std::size_t pixels = static_cast<std::size_t>(texture.width) * texture.height * static_cast<std::size_t>(texture.bpp > 0 ? texture.bpp : 0) / 8;
+        if (texture.image[0] != nullptr && pixels > 0 && pixels < (64u << 20)) {
+            mix(h, texture.image[0], pixels);
+        }
+        // (all: without the palettes: a floor's own palettes cycle as it plays (Seda's floor, 11-21: its hash moved with no lobby open);
+        // the item cache's and the Atla's with them: nothing there cycles)
+        mix(all, &h, sizeof h);
+        const std::size_t clut = texture.bpp == 4 ? 16 * 4 : texture.bpp == 8 ? 256 * 4 : 0;
+        if (texture.clut != nullptr && clut > 0) {
+            mix(h, texture.clut, clut);
+        }
+        if (texture.block >= 0x38 && texture.block <= 0x3D) {
+            mix(cache, &h, sizeof h);
+        }
+        if (texture.block == 0x3E) {
+            mix(atla, &h, sizeof h);
+        }
+        count++;
+        if (texture.block >= 0 && texture.block < kTextureBlockCount && !seen[texture.block]) {
+            seen[texture.block] = true;
+            blocks_seen++;
+        }
+    }
+    std::fprintf(stderr, "lobby-models: the game's textures %s: %d in %d blocks, hash %016llx; item cache %016llx, Atla %016llx; slots free %d, staging free %d\n",
+                 when, count, blocks_seen, (unsigned long long) all, (unsigned long long) cache, (unsigned long long) atla, FreeSlots(),
+                 TexManager.buffer_size - TexManager.buffer_used);
 }
 
 bool Loaded(int member) {
@@ -1856,10 +1997,10 @@ void Draw(int member, float x, float y, float w, float h, int alpha, bool step) 
     if (!shows || s > 0.0f) {
         ambient[3] = shows ? fade * std::min(1.0f, 2.0f * s) : fade;
         MGSetAmbient(ambient);
-        TexManager.ReloadTexture(Vif1Packet, kBlocks[member]);
-        well.body->TextureAnime(kBlocks[member]);
+        TexManager.ReloadTexture(Vif1Packet, Block(member));
+        well.body->TextureAnime(Block(member));
         if (well.posed && hero.face >= 0 && s < 0.5f && !shows) {
-            well.pose->TextureAnime(kBlocks[member]); // the scene's face (a wink) while the hero shot shows
+            well.pose->TextureAnime(Block(member)); // the scene's face (a wink) while the hero shot shows
         }
         well.body->Draw();
         if (well.weapon_loaded) {

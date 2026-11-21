@@ -1,6 +1,7 @@
 #include "coop/game_ns.hpp"
 #include "coop/netplay.hpp"
 #include "coop/coop_writeguard.hpp"
+#include "coop/coop_split.hpp" // coop-splitscreen: SplitChildEnv
 
 #include <SDL3/SDL.h>
 
@@ -62,6 +63,7 @@ void EditMenuSetCursor(int selection);
 #include "coop/netplay_slots.hpp"
 #include "coop/netplay_upnp.hpp"    // coop-upnp
 #include "coop/coop_lobby.hpp"      // coop-lobby
+#include "coop/coop_lobby_models.hpp" // coop-ingamelobby
 #include "coop/coop_menu.hpp"      // coop-menus
 #include "coop/coop_pause.hpp"     // coop-pause
 #include "coop/coop_town.hpp"      // coop-uinotice: CoopTownPartnerMember
@@ -278,6 +280,8 @@ struct HandOff {
     int           host_pad;
     int           pad;
     std::uint64_t identity;
+    std::string   split_session; // coop-splitscreen: a Split screen seat's session ("" a window of its own)
+    int           split_view = -1;
 };
 std::vector<HandOff> g_handoffs;
 int         g_local_pad = 0; // Local: player 1's controller, the one pressed on the title when Local was picked
@@ -2005,6 +2009,35 @@ InputPadState OwnInput(int player) {
     const int     pad = OwnPad(player);
     InputPadState state = pad >= 0 ? InputGetPad(pad) : Neutral();
 
+    // coop-ingamelobby stage 3: held under another split player's shared lobby screen, this player's game gets no press (they are in
+    // a menu: the pause rule) and the newly pressed ones go to that lobby (any pane-mate can move its rows, change the layout, close it).
+    // (DC_SPLIT_TEST_LOBBY_PRESS=K:B,...: on a held copy, its K-th held tick presses B: up/down/left/right/cross/circle, the tests'.)
+    static std::uint32_t lobby_held = 0;
+    if (SplitHeldByLobby()) {
+        const std::uint32_t now = ((state.buttons & kInputUp) ? kLobbyUp : 0u) | ((state.buttons & kInputDown) ? kLobbyDown : 0u) |
+                                  ((state.buttons & kInputLeft) ? kLobbyLeft : 0u) | ((state.buttons & kInputRight) ? kLobbyRight : 0u) |
+                                  ((state.buttons & kInputCross) ? kLobbyCross : 0u) | ((state.buttons & kInputCircle) ? kLobbyCircle : 0u);
+        std::uint32_t       pressed = now & ~lobby_held;
+        lobby_held = now;
+        static int held_ticks = 0;
+        held_ticks++;
+        if (const char *spec = TestEnv("DC_SPLIT_TEST_LOBBY_PRESS")) {
+            for (const char *at = spec; at != nullptr && *at != '\0'; at = std::strchr(at, ',') != nullptr ? std::strchr(at, ',') + 1 : nullptr) {
+                const int   k = std::atoi(at);
+                const char *b = std::strchr(at, ':');
+                if (k == held_ticks && b != nullptr) {
+                    const std::string name(b + 1, std::strcspn(b + 1, ","));
+                    pressed |= name == "up" ? kLobbyUp : name == "down" ? kLobbyDown : name == "left" ? kLobbyLeft : name == "right" ? kLobbyRight
+                             : name == "cross" ? kLobbyCross : name == "circle" ? kLobbyCircle : 0u;
+                    std::fprintf(stderr, "netplay: test: held player %d presses %s for the shared lobby\n", player, name.c_str());
+                }
+            }
+        }
+        SplitLobbyForward(pressed);
+        return Neutral();
+    }
+    lobby_held = 0;
+
     CamTestOwnPad(player, state.buttons); // coop-lockpress: the lockpress check's Circle, sent as her controller's
     if (CoopGeoramaParkedPress(player)) {
         state.buttons |= kInputSelect; // coop-stage4 4d: a Georama parked for a merge opens again as it was opened
@@ -2587,6 +2620,7 @@ bool JoinLoadHostAnswers(const NetplayHello &mine) {
     NetSessionTo(NetSession::Apart, "a join loads in (coop-joinload)");
     g_last_close_apart = true; // (its next link is a merge: the area's notice, not "has joined")
     SetNotice(PeerName(g_link.peer_hello) + " has joined");
+    SplitPlayerBack((int) g_link.peer_hello.player); // coop-splitscreen
     CoopWorldsJoinAsLoad(true, GAME_MODE_EDIT, town, -1);
     std::fprintf(stderr, "joinload: player 2 (id %016llx, session %08x) loads in as a fresh load in town map %d, apart; player 1 plays on in mode %d map %d floor %d "
                          "(no state set, no wait): its load %zu bytes (save, bags %zu, quests %zu, pick %d '%s') [t %lld]\n",
@@ -3023,6 +3057,7 @@ void Close(const char *why) {
         SetAreaNotice(AreaNotice(false, g_apart_mover));
     } else {
         SetNotice(PeerName(g_link.peer_hello) + " has left");
+        SplitPlayerGone((int) g_link.peer_hello.player, why, g_link.peer_left); // coop-splitscreen: the link's own word (its Leave, or its drop detection)
     }
     g_apart_mover = 0;
     std::fprintf(stderr, "netplay: link down at tick %lld: %s; this copy plays on alone and waits for player %d\n", (long long) g_link.tick,
@@ -12697,6 +12732,7 @@ void StateSetAfterApply() {
 
         std::fprintf(stderr, "catchup: textures re-keyed after the apply: %d images (%d palettes), %d placeholders, %d moved, %d skipped\n",
                      r.images, r.palettes, r.targets, r.moved, r.skipped);
+        coop::lobbymodels::DropStateGhosts(); // coop-ingamelobby: the sender's in-game lobby's textures are not this copy's
         // coop-joinatla (diagnostic, DC_COOP_TEXLOG=1): every texture slot the table holds now, and where its pixels are.
         if (TestEnv("DC_COOP_TEXLOG") != nullptr) {
             for (int i = 0; i < kTextureCount; i++) {
@@ -14342,6 +14378,7 @@ void NetplayPeerGoneApart(int player, const char *why) {
         return;
     }
     SetNotice(PeerName(g_link.peer_hello) + " has left");
+    SplitPlayerGone(player, why, g_link.peer_left); // coop-splitscreen
     std::fprintf(stderr, "netplay: apart: player %d left (%s) %lld ticks after the split, the link's last tick %lld; this copy plays on alone and waits for player %d\n",
                  player, why, CoopWorldsApartTicks(), (long long) g_link.tick, player);
     std::fflush(stderr);
@@ -14576,6 +14613,41 @@ void FreezeTest(std::int64_t tick) {
     std::fflush(stderr);
 }
 
+// coop-splitscreen (DC_SPLIT_TEST_HANG's): this copy's keepalive says nothing for ms from now, as when the whole copy is frozen.
+void NetplayTestFreezeKeepalive(int ms) {
+    g_test_frozen_until_ms = NowMs() + ms;
+}
+
+// The lobby's seats on this PC: each one's copy started now, its controller handed over (a window of its own, or a split screen's
+// pane: SplitChildEnv). At the game's start (NetplayTick, as it begins hosting) and, mid-game, from the in-game lobby
+// (NetplayLobbyHandOffsNow).
+void SpawnHandOffs() {
+    if (!g_handoffs.empty()) {
+        for (const HandOff &handoff : g_handoffs) {
+            char          why[96];
+            // coop-splitscreen: a Split screen seat's copy is a view of this copy's session (its pane, no window)
+            if (!handoff.split_session.empty()) {
+                SplitChildEnv(handoff.split_session.c_str(), handoff.split_view);
+            }
+            unsigned long pid = NetplayMutated("local_no_spawn") ? 0
+                                                                  : NetplayLocalSpawnHanded(handoff.host_pad, handoff.pad, handoff.identity, why, sizeof why);
+            if (!handoff.split_session.empty()) {
+                SplitChildEnv(nullptr, -1);
+                std::fprintf(stderr, "netplay: local: seat %d's copy is view %d of split session %s\n", handoff.seat + 1,
+                             handoff.split_view, handoff.split_session.c_str());
+            }
+
+            if (pid != 0) {
+                std::fprintf(stderr, "netplay: local: seat %d's copy started on controller %d (pid %lu)\n", handoff.seat + 1, handoff.pad + 1, pid);
+            } else {
+                std::fprintf(stderr, "netplay: local: seat %d's copy did not start: %s\n", handoff.seat + 1, NetplayMutated("local_no_spawn") ? "(twin)" : why);
+            }
+        }
+        NetplayLobbyStartedWindow(g_handoffs.front().host_pad);
+        g_handoffs.clear();
+    }
+}
+
 void NetplayTick() {
     CostScope      cost{g_costs.tick_ms}; // coop-ws5left
     TickPartsScope parts; // coop-small1b
@@ -14755,21 +14827,7 @@ void NetplayTick() {
 
                 // The lobby's Multi screen seats: each one's window now, its controller handed over (Jep, 2026-11-01: no
                 // second window until the lobby is settled and calls for it).
-                if (!g_handoffs.empty()) {
-                    for (const HandOff &handoff : g_handoffs) {
-                        char          why[96];
-                        unsigned long pid = NetplayMutated("local_no_spawn") ? 0
-                                                                              : NetplayLocalSpawnHanded(handoff.host_pad, handoff.pad, handoff.identity, why, sizeof why);
-
-                        if (pid != 0) {
-                            std::fprintf(stderr, "netplay: local: seat %d's copy started on controller %d (pid %lu)\n", handoff.seat + 1, handoff.pad + 1, pid);
-                        } else {
-                            std::fprintf(stderr, "netplay: local: seat %d's copy did not start: %s\n", handoff.seat + 1, NetplayMutated("local_no_spawn") ? "(twin)" : why);
-                        }
-                    }
-                    NetplayLobbyStartedWindow(g_handoffs.front().host_pad);
-                    g_handoffs.clear();
-                }
+                SpawnHandOffs();
                 // Local without a lobby (a host that --jumps past the title): player 2's copy, joining this one on
                 // 127.0.0.1. Never after a lobby: only its start opens a window, for the seats that asked.
                 if (g_host_via == 3 && !g_lobby_spawned && !g_lobby_hosts) {
@@ -15140,7 +15198,8 @@ void NetplayTick() {
                 SDL_PumpEvents();
                 pumped = now;
 
-                if (SDL_HasEvent(SDL_EVENT_QUIT)) {
+                // (coop-splitscreen: the split window closed while the link stalls: view 0's own window is hidden)
+                if (SDL_HasEvent(SDL_EVENT_QUIT) || SplitQuitAsked()) {
                     SayLeaving(); // coop-fx51b: a quit while waiting for the other's pads tells it too (it waited out its 5 s)
                     Close("this copy is closing");
                     return;
@@ -17567,6 +17626,10 @@ void NetplayLobbyHandOff(int seat, int host_pad, int pad, std::uint64_t identity
     g_handoffs.push_back(HandOff{seat, host_pad, pad, identity});
 }
 
+void NetplayLobbyHandOffSplit(int seat, int host_pad, int pad, std::uint64_t identity, const char *session, int view) {
+    g_handoffs.push_back(HandOff{seat, host_pad, pad, identity, session != nullptr ? session : "", view});
+}
+
 void NetplayLobbyPinPad(int pad) {
     // DC_LOBBY_MUTATE=pad_follows (l-lobby -Case pads' twin): no pin, the controller last pressed as before.
     if (TestEnvIs("DC_LOBBY_MUTATE", "pad_follows") || pad == g_lobby_pad) {
@@ -18324,6 +18387,27 @@ void NetplayDrawNotice() {
     if (g_notice.text.empty() || now >= g_notice.until || NetplayMutated("no_notice")) {
         return;
     }
+    // coop-ingamelobby: under the lobby's screen the notice is held, not drawn: its clock stands (until moves on with the time hidden),
+    // so it shows its time after the lobby closes, unless a newer one took its place
+    static std::chrono::steady_clock::time_point hidden_at{};
+    if (coop::lobby::PlayingHidesHud("the notice")) {
+        if (hidden_at == std::chrono::steady_clock::time_point{}) {
+            hidden_at = now;
+        }
+        return;
+    }
+    if (coop::lobby::PlayingActive()) { // (only the twin's way here: drawn while the screen is up, said once a notice)
+        static std::string said;
+        if (said != g_notice.text) {
+            said = g_notice.text;
+            std::fprintf(stderr, "netplay: notice drawn over the lobby's screen: %s\n", g_notice.text.c_str());
+        }
+    }
+    if (hidden_at != std::chrono::steady_clock::time_point{}) {
+        g_notice.until += now - hidden_at;
+        hidden_at = {};
+        std::fprintf(stderr, "netplay: notice held under the lobby's screen, shown again: %s\n", g_notice.text.c_str());
+    }
 
     // The game's own lettering (not the status font), white with its dark edge, fading over the last second.
     float              left_ms = (float) std::chrono::duration_cast<std::chrono::milliseconds>(g_notice.until - now).count();
@@ -18477,6 +18561,14 @@ void NetplayEndingReached() {
         std::fflush(stderr);
         std::fflush(stdout);
         SayLeaving();
+        // coop-splitending (the developer, 11-20: the split window falls back to one view at the ending): a split screen pane's copy
+        // closes as a quit closes it (SplitViewQuits: its pane leaves the window first, so the window lays out again without it and
+        // never shows it dropped; then the main loop's own end, never an exit from inside the frame); the host's own teardown gives
+        // him the whole window (EndSessionHere: SplitHostQuits). DC_NETPLAY_MUTATE=ending_pane_dropped (twin): it exits as a drop.
+        if (SplitView() && !NetplayMutated("ending_pane_dropped")) {
+            SplitViewQuits();
+            return;
+        }
         std::exit(0);
     }
     g_quit_ends = player == 1;
@@ -18529,6 +18621,11 @@ static void EndSessionHere(bool ending) {
     // coop-rehost (Jep's rc3 playtest, 2026-11-13): the host's session over, the seats its lobby handed to windows on this PC
     // go with it: each window closed (netplay_local.hpp), this copy's controllers its own again (no seat pinned, no window
     // holding one), so the next Host's lobby starts as the first did. A guest's quit leaves the windows it never started.
+    // coop-splitquit: player 1's own quit that ended the session (linked by the lobby or directly): his window his alone again, before
+    // the seats' copies end
+    if (g_quit_ends && player == 1) {
+        SplitHostQuits();
+    }
     if (hosted) {
         NetplayLocalCloseWindows(ending ? "the host's session ended (the ending)" : "the host's session ended (Quit Game)");
         if (g_lobby_spawned || g_lobby_pad >= 0) {
@@ -18561,6 +18658,11 @@ static void EndSessionHere(bool ending) {
     std::fflush(stderr);
     g_quit_ends = false;
     g_quit_at_title_due = !ending;
+    // coop-splitquit (the developer, 11-20): a split-screen player's own quit (not player 1's) closes their copy, its pane leaving the
+    // window; so does the host's quit (own here too: his command reached this copy on its tick): every split copy of his PC ends with it.
+    if (own && !hosted && SplitView() && !NetplayMutated("split_quit_to_title")) {
+        SplitViewQuits();
+    }
 }
 
 // coop-localmenu: netplay_cmd.hpp. Linked, the command waits for this copy's next input frame (TakeQueuedCommand) and is
@@ -18687,4 +18789,18 @@ int NetplayPadOfDevice(const std::string &device) {
 // coop-swapcombo part 4 (tests): this frame written to path once it ends, as DC_COOP_MENUSHOTS' are (NetplayTestShotAfterFrame).
 void NetplayTestShotRequest(const char *path) {
     g_test_shot = path;
+}
+
+// coop-ingamelobby stage 4: a seat taken in the in-game lobby, its copy started now. The link holds two players: only on the copy
+// that hosts (player 1) while it plays alone (no link up), listening for its joiner.
+bool NetplayLobbyHandOffsNow(char *why, unsigned long why_size) {
+    const char *refused = g_role != 1 ? "this game is not hosting (host it from the title's MULTIPLAYER)" : g_link.up ? "a player is in already"
+                        : !g_link.listening ? "this game is not listening for players" : nullptr;
+    if (refused != nullptr) {
+        std::snprintf(why, why_size, "%s", refused);
+        g_handoffs.clear();
+        return false;
+    }
+    SpawnHandOffs();
+    return true;
 }

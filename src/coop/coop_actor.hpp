@@ -61,8 +61,9 @@ enum ActorMenuKind : std::uint8_t {
     kActorMenuFull = 1, // the game menu (Triangle), the first or the second
     kActorMenuTown = 2, // a town's own menu
     kActorMenuLocal = 4, // stage 3a: the menu runs on its player's copy alone; its close runs retail's close task everywhere
+    kActorMenuHeld = 8,  // coop-ingamelobby: held under another split player's shared lobby screen (no menu engine; its close runs nothing)
 };
-bool          PlayerInMenu(int player, std::uint8_t kinds = kActorMenuFull | kActorMenuTown);
+bool          PlayerInMenu(int player, std::uint8_t kinds = kActorMenuFull | kActorMenuTown | kActorMenuHeld);
 std::uint32_t ActorMenuBits(); // every player's kinds, 4 bits each (the checksum's)
 // Once a tick, before the copy's input frame (NetplayTick): queues an open or close for each player this copy runs (its own
 // linked, every present one alone) whose menus changed since the last it sent.

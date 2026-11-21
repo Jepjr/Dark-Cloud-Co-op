@@ -2,6 +2,8 @@
 
 #include "coop/game_ns.hpp"
 
+#include <string>
+
 // coop-lobbymodels (Jep 2026-10-30): the lobby's character boards show each usable
 // member's 3D model in its well, drawn in the void with a fixed camera of its own. A plain CCharacter per member, loaded as
 // coop_party loads the partner (charaNameTbl's pack, its own arena and texture block) with the save's equipped weapon in
@@ -53,5 +55,13 @@ void Draw(int member, float x, float y, float w, float h, int alpha, bool step =
 // fades out to a pick.
 void DemoDraw(int fade);
 void DemoClose();
+// coop-ingamelobby stage 2: the in-game lobby's models, in blocks of their own (142-149), opened only where the texture table and the
+// staging buffer hold them beside the game's (false: why said, each well its member's portrait); Close empties them. InPlay: open now.
+bool OpenInPlay(const int members[], int count, std::string &why);
+bool InPlay();
+// After a state another copy sent was applied (its texture rebuild): an in-game lobby's textures of that copy's dropped here.
+void DropStateGhosts();
+// Test hook (DC_LOBBY_TEST_GAME_TEXTURES=1): the game's textures (outside the lobby's blocks) counted and hashed, said with when.
+void GameTexturesSaid(const char *when);
 
 } // namespace coop::lobbymodels

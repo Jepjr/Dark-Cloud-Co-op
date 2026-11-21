@@ -1,0 +1,60 @@
+# tools/kazarov/src/cpp/gfx/draw.cpp from Kazarov's public file (pin kazarov) with coop-splitscreen's edit (debug\scratch\splitscreen\make-k.ps1). Kazarov's lines appear only as hashes.
+target tools/kazarov/src/cpp/gfx/draw.cpp
+base tools/kazarov/src/cpp/gfx/draw.cpp
+from 664c748ce10fa6d71f022f7a7fce2a19e1bf975c
+to de00023ec4972929740d4160ef57808f67685dcf
+@@ -20,0 +21,2
++LogicalMapping WindowPartMapping(uint32_t width, uint32_t height); // Dark Cloud Co-op (coop-splitscreen): below
++
+@@ -238,0 +241,3
++        if (tls.ui_window_w > 0) { // Dark Cloud Co-op (coop-splitscreen): this image as a part of a larger window
++            target.mapping = WindowPartMapping(target.color->width, target.color->height);
++        }
+@@ -1500,0 +1506,13
++LogicalMapping MainMapping(uint32_t width, uint32_t height);
++
++// Dark Cloud Co-op (coop-splitscreen): the window's mapping (RenderOptions::ui_window_*) moved so this width x height image is its
++// part at (x, y).
++LogicalMapping WindowPartMapping(uint32_t width, uint32_t height) {
++    LogicalMapping mapping = MainMapping(static_cast<uint32_t>(tls.ui_window_w), static_cast<uint32_t>(tls.ui_window_h));
++    mapping.offset_x -= static_cast<float>(tls.ui_window_x);
++    mapping.offset_y -= static_cast<float>(tls.ui_window_y);
++    mapping.pixel_width = width;
++    mapping.pixel_height = height;
+~1529 642449b91ee4a292|    |
++}
++
+@@ -1673,1 +1691,1
+- 4df5d1f365a7c989
++        return tls.ui_window_w > 0 ? WindowPartMapping(image.width, image.height) : MainMapping(image.width, image.height);
+@@ -1693,1 +1711,1
+- a76c35e907e71324
++    return ExtendRect(frame, axes, frame, (handle == kMainTarget && tls.ui_window_w > 0 ? MainMapping(static_cast<uint32_t>(tls.ui_window_w), static_cast<uint32_t>(tls.ui_window_h)) : GetLogicalMapping(handle)));
+@@ -1786,0 +1805,27
++    // Dark Cloud Co-op (coop-splitscreen): KZ_UI_TRACE=<n>, every n-th frame each UI draw on the main target: its anchored side,
++    // its logical box, the shift its side gives it and the pixels it lands on (a split screen pane's HUD checked by numbers).
++    static const int ui_trace = [] {
++        const char *value = std::getenv("KZ_UI_TRACE");
++        return value != nullptr ? std::atoi(value) : 0;
++    }();
++    if (ui_trace > 0 && ui && g.target == kMainTarget && g.frame_serial % static_cast<uint64_t>(ui_trace) == 0 && !vertices.empty()) {
++        const Target         main = ResolveTarget(kMainTarget);
++        const LogicalMapping mapping = UiMapping(main.mapping);
++        float                dx = 0.0f;
++        float                dy = 0.0f;
++        if (side.x != 0 || side.y != 0) {
++            UiSideShift(side, main.mapping, mapping, dx, dy);
++        }
++        float x0 = INFINITY, y0 = INFINITY, x1 = -INFINITY, y1 = -INFINITY;
++        for (const Vertex2D &v : vertices) {
++            x0 = std::min(x0, v.x);
++            y0 = std::min(y0, v.y);
++            x1 = std::max(x1, v.x);
++            y1 = std::max(y1, v.y);
++        }
++        std::fprintf(stderr, "kz-ui: f %llu disp %d side %d %d logical %.1f %.1f %.1f %.1f shift %.0f %.0f pixel %.0f %.0f %.0f %.0f of %u %u\n",
++                     static_cast<unsigned long long>(g.frame_serial), tls.display_pass ? 1 : 0, side.x, side.y, x0, y0, x1, y1, dx, dy,
++                     x0 * mapping.scale_x + mapping.offset_x + dx, y0 * mapping.scale_y + mapping.offset_y + dy,
++                     x1 * mapping.scale_x + mapping.offset_x + dx, y1 * mapping.scale_y + mapping.offset_y + dy, mapping.pixel_width,
++                     mapping.pixel_height);
++    }

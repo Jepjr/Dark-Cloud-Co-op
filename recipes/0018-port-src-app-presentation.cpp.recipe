@@ -2,8 +2,8 @@
 target port/src/app/presentation.cpp
 base port/src/app/presentation.cpp
 from c4048c904f0fdb6fce5c548ce5da2349cbe8d72c
-to 43a81e42039d3a761d64f302aad163b79d49eb96
-@@ -19,0 +20,8
+to f4dbd44c9ec8f7c97fe1c5e6dc93181050d23e52
+@@ -19,0 +20,9
 +#include "character.hpp"   // coop: DC_SCREENSHOT_ALPHA's player position
 +#include "editloop.hpp"    // coop: (Chara)
 +#include "coop/netplay.hpp"      // coop: netplay
@@ -11,8 +11,14 @@ to 43a81e42039d3a761d64f302aad163b79d49eb96
 +#include "coop/coop_perf.hpp"    // coop-simslow: the display frames' pace
 +#include "coop/coop_camtest.hpp"  // coop-camflash2: CamFlashShown
 +#include "gfx/displaylist.hpp"    // coop-pilot: a no-draw list's updates
++#include "coop/coop_split.hpp"      // coop-splitscreen: one-window split screen
 +
-@@ -273,0 +282,8
+@@ -250,0 +260,4
++    // coop-splitscreen: a view's copy draws only what the window owner asks for (coop_split.hpp)
++    if (SplitView()) {
++        return std::chrono::microseconds(SplitViewService());
++    }
+@@ -273,0 +287,8
 +        // coop-simslow: drawn just before the display's next vblank, not back to back (a FIFO present waited for it while the
 +        // game thread's lease waited for the present: coop_perf.hpp)
 +        const auto ns = [](PresentClock::time_point t) {
@@ -21,11 +27,11 @@ to 43a81e42039d3a761d64f302aad163b79d49eb96
 +        if (const std::int64_t wait = CoopPresentPaceDue(ns(now)); wait > 0) {
 +            return std::chrono::duration_cast<PresentClock::duration>(std::chrono::nanoseconds(wait));
 +        }
-@@ -281,0 +298,1
+@@ -281,0 +303,1
 +        shown = CoopTestFakeVsyncPresent() || shown; // coop-simslow: a test's FIFO wait (headless)
-@@ -282,0 +300,1
+@@ -282,0 +305,1
 +            CoopPresentPaceNote(ns(now), ns(PresentClock::now())); // coop-simslow
-@@ -378,0 +397,25
+@@ -378,0 +402,25
 +// coop-localfix2: a frame of black (the arriving copy's door fade held while it takes the other copy's state and catches
 +// up: NetplayArrivalHold), recorded once.
 +const gfx::DisplayListRef &BlackList() {
@@ -51,11 +57,11 @@ to 43a81e42039d3a761d64f302aad163b79d49eb96
 +    return shown;
 +}
 +
-@@ -388,0 +432,3
+@@ -388,0 +437,3
 +// coop-pilot: the newest tick's list was kept but not rendered (DC_QA_NO_DRAW).
 +static bool g_list_unrendered = false;
 +
-@@ -389,0 +436,47
+@@ -389,0 +441,47
 +    // coop: netplay: a joiner catching up to the host (game.netplay_catchup) neither renders nor shows the ticks it
 +    // replays: its window holds the loading screen it came from, and the replay runs as fast as the game's own code
 +    // allows (drawing never feeds the simulation: drawrand.ps1). The show_catchup mutation renders them. Nothing is
@@ -103,7 +109,7 @@ to 43a81e42039d3a761d64f302aad163b79d49eb96
 +    if (CamFlashOn()) { // coop-camflash2 (test hook): black under the arrival's hold, else this tick's picture
 +        CamFlashShown(NetplayArrivalHold() ? 2 : 1, (int) gfx::ListStats(*list).mesh_draws);
 +    }
-@@ -439,0 +533,7
+@@ -439,0 +538,7
 +    // coop: netplay: the draw_rand mutation (drawrand.ps1's twin) rolls the simulation's rand from what was drawn, as a
 +    // draw-time rand call would, so two runs drawn at different sizes part.
 +    if (NetplayMutated("draw_rand")) {
@@ -111,14 +117,24 @@ to 43a81e42039d3a761d64f302aad163b79d49eb96
 +            rand();
 +        }
 +    }
-@@ -469,0 +570,6
+@@ -469,0 +575,6
 +            // coop-localfix2: the arriving copy's held door fade (GamePresentBetweenTicks' black frame, for the
 +            // render thread): the black list as the tick's one non-interpolated frame.
 +            if (NetplayArrivalHold() && BlackList()) {
 +                g_published.overlay = BlackList();
 +                g_published.settings.interpolation = false;
 +            }
-@@ -498,0 +605,11
+@@ -482,0 +594,9
++        if (SplitView()) { // coop-splitscreen: the tick's frame kept for the window owner's requests (view 0: the clock)
++            const auto ns = [](PresentClock::time_point t) {
++                return std::chrono::duration_cast<std::chrono::nanoseconds>(t.time_since_epoch()).count();
++            };
++            SplitGameTick({.tick = NetplayLinkTick(), .list = g_list, .previous = g_previous_list,
++                           .overlay = NetplayArrivalHold() && BlackList() ? BlackList() : gfx::DisplayListRef(),
++                           .interpolation = !(NetplayArrivalHold() && BlackList()) && g_present.interpolation,
++                           .start_ns = ns(PresentClock::now() - elapsed), .length_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(length).count()});
++        }
+@@ -498,0 +619,11
 +    // coop-localfix2 (Jep, 2026-10-26: "the catch up time is entirely hidden by the zone transition"): the copy arriving in a
 +    // town where the other stayed shows its door's fade (black) until it has taken her state and caught up, not its own
 +    // town for a moment and then its last list drawn again (the sky alone, l-local-play -HostSeries).
@@ -130,14 +146,14 @@ to 43a81e42039d3a761d64f302aad163b79d49eb96
 +        }
 +        return false;
 +    }
-@@ -535,0 +653,6
+@@ -535,0 +667,6
 +    if (NetplayArrivalHold()) { // coop-localfix2 (GamePresentBetweenTicks)
 +        PresentBlackFrame();
 ~522 f7bc250d9d5dd410|        |
 ~502 2fc19d9d75f9828b|        |
 +        return;
 +    }
-@@ -586,0 +710,28
+@@ -586,0 +724,28
 +    // coop-pilot: under DC_QA_NO_DRAW the tick's list is rendered here, once and on demand, so a captured frame is the tick's own.
 +    if (g_list_unrendered && g_list) {
 +        gfx::RenderList(*g_list, 1.0f, {.canonical = true});
@@ -166,7 +182,7 @@ to 43a81e42039d3a761d64f302aad163b79d49eb96
 +        return gfx::RenderList(*g_list, std::strtof(alpha, nullptr), {.previous = g_previous_list.get(), .present = true}) &&
 ~593 5ba6bc6a1ee794c3|               |
 +    }
-@@ -590,0 +742,9
+@@ -590,0 +756,9
 +    // coop-owed1112 (GameScreenshot's two traps, coop-pilot's and coop-basereds'): under DC_QA_NO_DRAW the tick's list was never
 +    // rendered, and ReadbackFrame reads the display image only after a presented list, else the game's own last frame, so the
 +    // overlay rendered unpresented was never read. The tick rendered on demand, then the overlay presented over it, as the
@@ -176,6 +192,6 @@ to 43a81e42039d3a761d64f302aad163b79d49eb96
 +        gfx::RenderList(*g_list, 1.0f, {.canonical = true});
 +        g_list_unrendered = false;
 +    }
-@@ -592,1 +752,1
+@@ -592,1 +766,1
 - 2d431c6e4a224f66
 +    return overlay != nullptr && gfx::RenderList(*overlay, 1.0f, {.present = !before, .host = true}) &&

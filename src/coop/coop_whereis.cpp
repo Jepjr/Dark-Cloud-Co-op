@@ -1,5 +1,7 @@
 #include "coop/game_ns.hpp"
 #include "coop/coop_whereis.hpp"
+#include "coop/coop_lobby.hpp" // coop-ingamelobby: hidden under its screen
+#include "coop/coop_split.hpp" // coop-splitscreen: SplitSameScreen
 
 #include <chrono>
 #include <cstdio>
@@ -291,6 +293,8 @@ bool WhereIsSetting() {
     return dc::platform::ConfigGet().coop_whereis;
 }
 
+int g_left_for_screen = 0; // coop-splitscreen: the lines WhereIsNow left out last (players on this split screen)
+
 int WhereIsNow(WhereLine *out, int max) {
     const int players = CoopWorldsPlayers();
 
@@ -305,13 +309,27 @@ int WhereIsNow(WhereLine *out, int max) {
             table[k] = Where{};
         }
     }
-    return WhereLines(CoopWorldsSelf(), table, players < kMaxPlayers ? players : kMaxPlayers, out, max);
+    const int count = WhereLines(CoopWorldsSelf(), table, players < kMaxPlayers ? players : kMaxPlayers, out, max);
+    // coop-splitscreen (the developer 11-20): no line for a player who shares this player's split screen (they are in the next pane); every
+    // other player's as before. SplitSameScreen asks the split session, so the pair agrees.
+    int kept = 0;
+    for (int i = 0; i < count; i++) {
+        if (!SplitSameScreen(out[i].player)) {
+            out[kept++] = out[i];
+        }
+    }
+    g_left_for_screen = count - kept;
+    return kept;
 }
 
 namespace {
 
 // Whether the list may be drawn on this screen now, and if not why (for the log).
 bool Shown(const char **why) {
+    if (coop::lobby::PlayingHidesHud("the where-is lines")) {
+        *why = "the lobby's screen replaces the view";
+        return false;
+    }
     if (!WhereIsSetting()) {
         *why = "game.coop_whereis is off";
         return false;
@@ -575,7 +593,10 @@ void WhereIsFrame() {
         static std::string said = "\x01";
         WhereLine          lines[kMaxPlayers];
         const int          n = WhereIsNow(lines, kMaxPlayers);
-        const std::string  now = n == 0 ? std::string("nothing (") + (CoopWorldsPlayers() < 2 ? "single player)" : "no other player)") : Joined(lines, n);
+        const std::string  now = n == 0 ? std::string("nothing (") + (CoopWorldsPlayers() < 2       ? "single player)"
+                                                                     : g_left_for_screen > 0 ? "every other player shares this split screen)"
+                                                                                             : "no other player)")
+                                        : Joined(lines, n);
 
         // coop-lastseen: a list held unchanged past the stale time (DC_COOP_TEST_WHEREIS_STALE_MS, else 30 s), said once: a
         // player heard all that while still shows where it is, never "last seen" (w-whereis -Case split, A's long scene).

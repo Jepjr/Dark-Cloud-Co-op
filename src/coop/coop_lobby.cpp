@@ -25,6 +25,8 @@
 #include "coop/netplay.hpp"
 #include "coop/netplay_hello.hpp" // version-scheme: NetplayHelloRelease
 #include "coop/netplay_local.hpp"
+#include "coop/coop_split.hpp" // coop-splitscreen: a Split screen seat's pane
+#include "coop/coop_wheel.hpp" // coop-ingamelobby: a portrait where no model
 #include "coop/netplay_socket.hpp"
 #include "coop/netplay_steam.hpp"
 #include "coop/netplay_upnp.hpp"
@@ -126,7 +128,7 @@ enum class Focus { Boards, PortRow, UpnpRow };
 // event, so a lost one costs nothing), the host's Table (the whole seat table, the guest's seat, its refusals; each 250 ms
 // and every frame of its fade out) and a guest's Bye. Their own version byte: the table may grow without a Hello bump.
 constexpr std::uint32_t kLobbyMagic = 0x44434C42; // "BLCD"
-constexpr std::uint8_t  kLobbyVersion = 3; // 2: the cards and models live (coop-lobbyleave); 3: coop-joinlobby's kTablePlaying
+constexpr std::uint8_t  kLobbyVersion = 4; // 2: the cards and models live (coop-lobbyleave); 3: coop-joinlobby's kTablePlaying; 4: coop-seatkind
 enum Kind : std::uint8_t { kHello = 1, kTable = 2, kRequest = 3, kBye = 4 };
 enum TablePhase : std::uint8_t { kTableOpen = 0, kTableStarted = 1, kTableClosed = 2, kTablePlaying = 3 }; // 3: coop-joinlobby, the host's game takes a joiner
 constexpr std::uint8_t kNone = 0xFF;
@@ -146,6 +148,8 @@ struct WireSeat {
     std::uint8_t  attack;
     std::uint8_t  typing;
     char          shown[16];
+    std::uint64_t pc;    // coop-seatkind: the PC its copy is on (ThisPcId; 0 not known yet) and whether that copy is a split pane
+    std::uint8_t  split;
 };
 struct Wire {
     std::uint32_t magic;
@@ -176,6 +180,9 @@ struct Wire {
     std::uint8_t  attack;
     std::uint8_t  typing;
     char          shown[16];
+    // every kind: the sender's PC and whether it is a split pane (coop-seatkind)
+    std::uint64_t pc;
+    std::uint8_t  split_view;
 };
 #pragma pack(pop)
 
@@ -749,7 +756,8 @@ bool KeyboardTyping(std::string &text, const char *allowed, std::size_t most, bo
         const SDL_Scancode code = letter ? (SDL_Scancode) (SDL_SCANCODE_A + i)
                                   : i < 36 ? (SDL_Scancode) (i == 26 ? SDL_SCANCODE_0 : SDL_SCANCODE_1 + (i - 27))
                                   : i == 36 ? SDL_SCANCODE_BACKSPACE : SDL_SCANCODE_RETURN;
-        const bool      held = state[code] || TestKeyHeld(code);
+        // (coop-forwardtype: on a split screen the keys held in the owner's window come forwarded; DC_LOBBY_MUTATE=forwarded_keys_unread: not read)
+        const bool      held = state[code] || TestKeyHeld(code) || (SplitForwardedKeyHeld(code) && !Mutated("forwarded_keys_unread"));
 
         if (held && !g.keys[i]) {
             typed = true;
@@ -908,6 +916,40 @@ std::string NameOf(const char in[16]);
 // Whether this copy plays seat s (the host: its own seat and its local controllers'; a guest: its own).
 bool PlayedHere(int s) {
     return g.guest ? s == g.me : g.seats[s].local;
+}
+
+// coop-seatkind: the seat's PC and pane. A seat played here is on this PC (this copy's own seat: a pane if this copy is one; a
+// lobby seat of this PC not yet handed: a pane if its player chose Split screen); another's as its copy said (or the table).
+std::uint64_t SeatPc(int s) {
+    const Seat &seat = g.seats[s];
+    return seat.pc != 0 ? seat.pc : PlayedHere(s) ? ThisPcId() : 0;
+}
+
+bool SeatSplit(int s) {
+    const Seat &seat = g.seats[s];
+    if (seat.pc != 0) {
+        return seat.split;
+    }
+    if (s == g.me || (!g.guest && s == 0)) {
+        return SplitView();
+    }
+    return PlayedHere(s) && !seat.screen_ask && !seat.screen_multi;
+}
+
+// The seat as this copy sees it (the developer 11-20: "same PC split -> split screen, same PC own window -> multiwindow, other PC -> online").
+// DC_LOBBY_MUTATE=seat_kind_local (twin): Seat::local read as "this PC", as before.
+std::string SeatWhere(int s) {
+    if (Mutated("seat_kind_local")) {
+        return g.seats[s].local ? "this PC" : "online";
+    }
+    const std::uint64_t pc = SeatPc(s);
+    if (pc == 0) {
+        return "joining";
+    }
+    if (pc != ThisPcId()) {
+        return "online";
+    }
+    return SeatSplit(s) ? "split screen" : "multiwindow";
 }
 
 // A seat played here: its naming card's text as this copy shows it (the name typed, else the profile under its hand).
@@ -1185,6 +1227,8 @@ Wire Make(Kind kind) {
     wire.kind = kind;
     wire.seq = ++g.seq;
     wire.identity = Identity();
+    wire.pc = Mutated("seat_pc_unsent") ? 0 : ThisPcId(); // (DC_LOBBY_MUTATE=seat_pc_unsent, a twin: its PC not said)
+    wire.split_view = SplitView() ? 1 : 0;
     return wire;
 }
 
@@ -1212,6 +1256,8 @@ Wire TableFor(int seat) {
         CopyName(to.name, SeatName(s));
         to.naming = from.naming ? 1 : 0;
         to.active = from.active ? 1 : 0;
+        to.pc = SeatPc(s);
+        to.split = SeatSplit(s) ? 1 : 0;
         if (!Mutated("live_local")) {
             const bool here = PlayedHere(s);
 
@@ -1314,7 +1360,11 @@ void HostReceive(const Wire &wire) {
         for (int h = 1; h < kSeats; h++) {
             Seat &handed = g.seats[h];
 
-            if (handed.present && handed.local && handed.screen_multi && handed.pad >= 0 && handed.identity == wire.identity) {
+            // coop-splitscreen (the developer's playtest 2: her pane showed the card, her seat empty, until she pressed Start again): a
+            // Split screen seat's copy is handed too (its pane, not a window): any seat that chose its screen, not Multi alone.
+            // DC_LOBBY_MUTATE=split_seat_card (the twin): Multi seats only, as before.
+            const bool handed_kind = Mutated("split_seat_card") ? handed.screen_multi : !handed.screen_ask;
+            if (handed.present && handed.local && handed_kind && handed.pad >= 0 && handed.identity == wire.identity) {
                 s = h;
                 handed.local = false;
                 g_remote[s] = Remote{};
@@ -1374,6 +1424,8 @@ void HostReceive(const Wire &wire) {
     Seat   &seat = g.seats[s];
     Remote &remote = g_remote[s];
 
+    seat.pc = wire.pc; // (coop-seatkind: as its own copy says)
+    seat.split = wire.split_view != 0;
     remote.heard = std::chrono::steady_clock::now();
     remote.echo = wire.seq;
     if (wire.kind == kRequest) {
@@ -1630,6 +1682,8 @@ void GuestReceive(const Wire &wire) {
         to.present = from.present != 0;
         to.local = s == g.me;
         to.identity = from.identity;
+        to.pc = from.pc;
+        to.split = from.split != 0;
         to.name = NameOf(from.name);
         to.pick = from.pick != kNone ? from.pick : -1;
         to.hover = from.hover != kNone ? from.hover : -1;
@@ -2049,6 +2103,26 @@ void SayChecks() {
 
 // ---- players on this PC (plan 4.6, Jep 21:22Z) ----
 
+// coop-splitscreen (the developer 11-20): the seat card's Cross on Split screen or Multi screen. Split is built: the seat's pane opens in this
+// window at the start. DC_LOBBY_MUTATE=split_refused (the twin): "coming later", the question stays up, as before.
+void PickScreen(int s) {
+    Seat &seat = g.seats[s];
+
+    if (!seat.screen_multi && Mutated("split_refused")) {
+        SoundRefuse();
+        Note("Split screen is coming later");
+        std::fprintf(stderr, "lobby: seat %d split screen: coming later\n", s + 1);
+        return;
+    }
+    SoundPick();
+    seat.screen_ask = false;
+    if (seat.screen_multi) {
+        std::fprintf(stderr, "lobby: seat %d multi screen: its window opens at the start\n", s + 1);
+    } else {
+        std::fprintf(stderr, "lobby: seat %d split screen: its pane opens in this window at the start\n", s + 1);
+    }
+}
+
 int SeatOfPad(int pad) {
     for (int s = 0; s < kSeats; s++) {
         if (g.seats[s].present && g.seats[s].local && g.seats[s].pad == pad) {
@@ -2209,15 +2283,7 @@ void StepLocalPads() {
             std::fprintf(stderr, "lobby: controller %d gave seat %d back\n", pad + 1, s + 1);
             g.seats[s] = Seat{};
         } else if (down & kInputCross) {
-            if (!seat.screen_multi) {
-                SoundRefuse();
-                Note("Split screen is coming later");
-                std::fprintf(stderr, "lobby: seat %d split screen: coming later\n", s + 1);
-                continue;
-            }
-            SoundPick();
-            seat.screen_ask = false;
-            std::fprintf(stderr, "lobby: seat %d multi screen: its window opens at the start\n", s + 1);
+            PickScreen(s);
         }
     }
 }
@@ -2226,10 +2292,38 @@ void StepLocalPads() {
 // they have multiscreen selected, it hands that controller off to the multiscreen instance"). netplay starts the copies once
 // this one hosts; each joins as that seat's identity (its profile and member, LateJoin) on that controller alone.
 void HandOffLocalSeats() {
+    // coop-splitscreen: the Split screen seats' panes. This copy's window goes to the split screen's window owner now, at the
+    // start's black, and each split seat's copy comes in as a view of it (its pane, in seat order); a refused split (the render
+    // thread off) falls back to that seat's own window.
+    int split = 0;
+
+    for (int s = 1; s < kSeats; s++) {
+        split += g.seats[s].present && g.seats[s].local && !g.seats[s].screen_ask && !g.seats[s].screen_multi && g.seats[s].pad >= 0 ? 1 : 0;
+    }
+    bool split_on = false;
+
+    if (split > 0) {
+        char why[96] = "";
+
+        split_on = SplitStartSession(std::min(1 + split, kSplitMaxViews), why, sizeof why);
+        if (!split_on) {
+            Note("Split screen: " + std::string(why) + " - its own window instead");
+        }
+        std::fprintf(stderr, "lobby: split screen for %d seat(s): %s\n", split, split_on ? "this window is split" : why);
+    }
+    int view = 1;
+
     for (int s = 1; s < kSeats; s++) {
         const Seat &seat = g.seats[s];
 
-        if (seat.present && seat.local && seat.screen_multi && seat.pad >= 0) {
+        if (seat.present && seat.local && !seat.screen_ask && !seat.screen_multi && seat.pad >= 0 && split_on && view < kSplitMaxViews) {
+            NetplayLobbyHandOffSplit(s, g.host_pad, Mutated("handoff_unpaired") ? -1 : seat.pad, seat.identity, SplitSessionName(), view);
+            std::fprintf(stderr, "lobby: seat %d hands controller %d to its pane (view %d, %s as %s)\n", s + 1, seat.pad + 1, view,
+                         SeatName(s).c_str(), seat.pick >= 0 ? kMembers[seat.pick] : "?");
+            view++;
+            continue;
+        }
+        if (seat.present && seat.local && !seat.screen_ask && seat.pad >= 0 && (seat.screen_multi || !split_on)) {
             // DC_LOBBY_MUTATE=handoff_unpaired (l-lobby -Case local's twin): the window gets no controller (it waits for a
             // press to claim one, as Local's plain window did).
             NetplayLobbyHandOff(s, g.host_pad, Mutated("handoff_unpaired") ? -1 : seat.pad, seat.identity);
@@ -2459,8 +2553,12 @@ constexpr float kSmallSize = 0.52f;
 // The Items menu's stone board ("status": its character panel, 248 x 133 at 0, 80), drawn as a nine-slice so it takes any
 // size: 16-texel corners, edges and middle taken from plain stretches of it (no icons). Chronicle's BlueStone plate until
 // the pack is read, or if it is missing.
+bool PlayingShown(); // (the in-game screen: its plates are Chronicle's own window, below)
+
 void Plate(int x, int y, int w, int h, int alpha) {
-    if (g.board_tex == nullptr || w < 32 || h < 32) {
+    // coop-ingamelobby part 2: in play the lobby's texture blocks hold the game's own textures (the boards' 0x39, option.pac's 2): the
+    // in-game screen draws Chronicle's stone window, never the pre-game lobby's boards. DC_LOBBY_MUTATE=ingame_boards (twin): its boards.
+    if (g.board_tex == nullptr || w < 32 || h < 32 || (PlayingShown() && !Mutated("ingame_boards"))) {
         dc::ui::Window::Draw(x, y, w, h, alpha, dc::ui::WindowPreset::BlueStone);
         return;
     }
@@ -2500,6 +2598,10 @@ void Badge(int s, int x, int y, int alpha) {
 
 // The dark message window (the game's help window, as the Options screen's).
 void MessageWindow(int x, int y, int w, int h, int alpha) {
+    if (PlayingShown() && !Mutated("ingame_boards")) {
+        dc::ui::Window::Draw(x, y, w, h, alpha, dc::ui::WindowPreset::BlueStone); // (in play: see Plate)
+        return;
+    }
     if (!g.tex_ready) {
         return;
     }
@@ -2595,6 +2697,59 @@ void DrawHeader(int alpha) {
     }
 }
 
+// coop-seatcard: a word's width as drawn (its letters' own: a Label never narrows them).
+int WordWidth(const std::string &text, float scale) {
+    dc::ui::Label label(text, dc::ui::ColorWhite, dc::ui::Alignment::Left, true, scale);
+    return label.GetWidth();
+}
+
+struct CardWord {
+    std::string text;
+    int         x;
+    float       scale;
+};
+
+// (DC_LOBBY_TEST_CARD_WORDS=1: each seat card's words as drawn, once a change: "lobby: seat card S: 'W' at X..X2 (size Z); ... card X..X2")
+void CardWordsSaid(int s, const std::vector<CardWord> &words, int x) {
+    static const bool on = TestEnvIs("DC_LOBBY_TEST_CARD_WORDS", "1");
+    static std::string said[kSeats];
+    if (!on) {
+        return;
+    }
+    std::string line;
+    for (const CardWord &word : words) {
+        char part[128];
+        std::snprintf(part, sizeof part, "'%s' at %d..%d (size %.2f); ", word.text.c_str(), word.x, word.x + WordWidth(word.text, word.scale), word.scale);
+        line += part;
+    }
+    line += "card " + std::to_string(x) + ".." + std::to_string(x + kColumn);
+    if (said[s] != line) {
+        said[s] = line;
+        std::fprintf(stderr, "lobby: seat card %d: %s\n", s + 1, line.c_str());
+    }
+}
+
+// coop-ingamelobby part 2: the lobby's screen shown in play (PlayingDraw); a seat's line as the in-game screen says it ("P2  A  (split
+// screen)"), and the test hook's line for it (DC_LOBBY_TEST_SEAT_KINDS=1, once a change).
+std::string SeatWhere(int s);
+
+std::string SeatLine(int s) {
+    const Seat &seat = g.seats[s];
+    return "P" + std::to_string(s + 1) + "  " + (seat.name.empty() ? std::string("Player ") + std::to_string(s + 1) : seat.name) + "  (" + SeatWhere(s) + ")";
+}
+
+void SeatKindSaid(int s) {
+    static const bool  on = TestEnvIs("DC_LOBBY_TEST_SEAT_KINDS", "1");
+    static std::string shown[kSeats];
+    const std::string  line = SeatLine(s);
+    if (on && shown[s] != line) {
+        shown[s] = line;
+        std::fprintf(stderr, "lobby: in-game: seat %d drawn as '%s' (player %d's copy)\n", s + 1, line.c_str(), std::max(1, NetplayLocalPlayer()));
+    }
+}
+
+void SeatCardSaid(int s, const std::string &what); // (coop-cardframes, below)
+
 void DrawSeat(int s, int alpha) {
     const Seat &seat = g.seats[s];
     const int   x = kLeft + s * kPitch;
@@ -2608,17 +2763,36 @@ void DrawSeat(int s, int alpha) {
         Text("Open", x + 32, kSeatY + 18, alpha * 3 / 4, kBodySize);
         return;
     }
-    if (!seat.active) {
+    if (!seat.active && !PlayingShown()) { // (in play a present seat is a player in the game: its name and connection, below)
         Text("Connected", x + 32, kSeatY + 9, alpha, kBodySize);
         TextColour("press Start", x + 30, kSeatY + 28, dc::ui::ColorYellow, alpha, 0.46f);
         return;
     }
     if (seat.screen_ask) {
         // A player on this PC: which screen (on this PC only; its controller answers).
-        Text("Controller " + std::to_string(seat.pad + 1), x + 28, kSeatY + 4, alpha, 0.56f);
-        TextColour("Split", x + 28, kSeatY + 18, seat.screen_multi ? dc::ui::ColorWhite : dc::ui::ColorYellow, alpha, 0.56f);
-        TextColour("Multi", x + 28, kSeatY + 32, seat.screen_multi ? dc::ui::ColorYellow : dc::ui::ColorWhite, alpha, 0.56f);
-        Text("screen", x + 58, kSeatY + 25, alpha * 2 / 3, 0.56f);
+        // coop-seatcard (the developer 11-20): "Split Screen" and "Multiwindow", the pick in yellow, each at its letters' own width inside the
+        // card (the largest of the card's sizes both fit at); no controller number (the developer: the P# badge and the seat's colour say who
+        // is who; the controller's own mapping is unchanged). DC_LOBBY_MUTATE=seat_card_old (twin): "Controller N" over "Split" /
+        // "Multi screen", as before (the controller's words ran past the card).
+        if (Mutated("seat_card_old")) {
+            Text("Controller " + std::to_string(seat.pad + 1), x + 28, kSeatY + 4, alpha, 0.56f);
+            TextColour("Split", x + 28, kSeatY + 18, seat.screen_multi ? dc::ui::ColorWhite : dc::ui::ColorYellow, alpha, 0.56f);
+            TextColour("Multi", x + 28, kSeatY + 32, seat.screen_multi ? dc::ui::ColorYellow : dc::ui::ColorWhite, alpha, 0.56f);
+            Text("screen", x + 58, kSeatY + 25, alpha * 2 / 3, 0.56f);
+            CardWordsSaid(s, {{"Controller " + std::to_string(seat.pad + 1), x + 28, 0.56f}, {"Split", x + 28, 0.56f}, {"Multi", x + 28, 0.56f}, {"screen", x + 58, 0.56f}}, x);
+            return;
+        }
+        constexpr int kWordX = 28;
+        float         size = 0.56f;
+        for (const float tried : {0.56f, 0.52f, 0.48f}) {
+            size = tried;
+            if (WordWidth("Split Screen", tried) <= kColumn - kWordX - 3 && WordWidth("Multiwindow", tried) <= kColumn - kWordX - 3) {
+                break;
+            }
+        }
+        TextColour("Split Screen", x + kWordX, kSeatY + 9, seat.screen_multi ? dc::ui::ColorWhite : dc::ui::ColorYellow, alpha, size);
+        TextColour("Multiwindow", x + kWordX, kSeatY + 27, seat.screen_multi ? dc::ui::ColorYellow : dc::ui::ColorWhite, alpha, size);
+        CardWordsSaid(s, {{"Split Screen", x + kWordX, size}, {"Multiwindow", x + kWordX, size}}, x);
         return;
     }
     if (seat.awaiting_copy) {
@@ -2661,9 +2835,30 @@ void DrawSeat(int s, int alpha) {
         TextColour("No", x + 58, kSeatY + 25, seat.leave_yes ? dc::ui::ColorWhite : dc::ui::ColorYellow, seat.leave_yes ? alpha * 2 / 3 : alpha, 0.56f);
         return;
     }
+    if (PlayingShown()) {
+        SeatKindSaid(s);
+        Text(SeatName(s), x + 28, kSeatY + 7, alpha, kBodySize);
+        const std::string where = SeatWhere(s);
+        float             size = kSmallSize;
+        for (const float tried : {kSmallSize, 0.48f, 0.44f}) {
+            size = tried;
+            if (WordWidth(where, tried) <= kColumn - 28 - 3) {
+                break;
+            }
+        }
+        TextRgb(where, x + 28, kSeatY + 27, kSeatColour[s], alpha, size);
+        CardWordsSaid(s, {{SeatName(s), x + 28, kBodySize}, {where, x + 28, size}}, x);
+        return;
+    }
     Text(SeatName(s), x + 32, kSeatY + 9, alpha, kBodySize);
     if (seat.pick >= 0) {
-        TextRgb("LOCKED IN", x + 32, kSeatY + 27, kSeatColour[s], alpha, kSmallSize);
+        // coop-cardframes: the card below says "Locked in"; the seat card says it no more (twin card_frames_old: both, as before)
+        if (Mutated("card_frames_old")) {
+            TextRgb("LOCKED IN", x + 32, kSeatY + 27, kSeatColour[s], alpha, kSmallSize);
+            SeatCardSaid(s, "'LOCKED IN'");
+        } else {
+            SeatCardSaid(s, "");
+        }
     } else {
         Text("choosing", x + 32, kSeatY + 27, alpha * 3 / 4, kSmallSize);
     }
@@ -2754,7 +2949,8 @@ void DrawSlot(int s, int alpha, bool step) {
         }
         Plate(x, kBoardY, kColumn, kBoardH, alpha / 2);
         dc::ui::TrackerWindow::DrawIndentation(well, true, alpha / 2);
-        Text(g.seats[s].present ? "press Start" : "Open", x + kColumn / 2, kBoardY + kWellTop + kWellH + 12, alpha / 2, kBodySize, dc::ui::Alignment::Center);
+        Text(g.seats[s].present ? (PlayingShown() ? "playing" : "press Start") : "Open", x + kColumn / 2, kBoardY + kWellTop + kWellH + 12, alpha / 2, kBodySize,
+             dc::ui::Alignment::Center);
         return;
     }
     const float shade = CardShade(s);
@@ -2787,6 +2983,25 @@ void DrawSlot(int s, int alpha, bool step) {
     }
 }
 
+// (DC_LOBBY_TEST_CARD_WORDS=1: a locked card's frame and words, and its seat card's second line, once a change)
+void SlotSaid(int s, int member, const std::string &what) {
+    static const bool  on = TestEnvIs("DC_LOBBY_TEST_CARD_WORDS", "1");
+    static std::string said[kSeats];
+    if (on && said[s] != what) {
+        said[s] = what;
+        std::fprintf(stderr, "lobby: slot card %d (%s, locked): %s\n", s + 1, kMembers[member], what.c_str());
+    }
+}
+
+void SeatCardSaid(int s, const std::string &what) {
+    static const bool  on = TestEnvIs("DC_LOBBY_TEST_CARD_WORDS", "1");
+    static std::string said[kSeats];
+    if (on && said[s] != "locked:" + what) {
+        said[s] = "locked:" + what;
+        std::fprintf(stderr, "lobby: seat card %d locked line: [%s]\n", s + 1, what.c_str());
+    }
+}
+
 void DrawSlotFace(int s, int member, int alpha, bool step) {
     const Seat &seat = g.seats[s];
     const int   x = kLeft + s * kPitch;
@@ -2813,6 +3028,16 @@ void DrawSlotFace(int s, int member, int alpha, bool step) {
     }
 
 #if DC_LOBBY_MODELS
+    // coop-ingamelobby stage 2: in play where the models could not open (no room: said why), the member's portrait in the well
+    // (DC_LOBBY_MUTATE=play_portraits_off, the fallback's twin: an empty well, as before)
+    if (PlayingShown() && !lobbymodels::Loaded(member) && !Mutated("play_portraits_off")) {
+        const int size = std::min(well.w - 8, 56);
+        CoopDrawHudFaceFaded(member, well.x + (well.w - size) / 2, well.y + (well.h - size) / 2, size, a);
+        if (static bool said[kSeats] = {}; !said[s]) {
+            said[s] = true;
+            std::fprintf(stderr, "lobby: in-game: slot %d shows %s's portrait (no model)\n", s + 1, kMembers[member]);
+        }
+    }
     // (its rect in the title's 640 x 448 menu space; drawn over the board and its well, in the void; a member not yet in the
     // story drawn as its silhouette, set by the member, the same in every slot)
     lobbymodels::SetSilhouette(member, !usable);
@@ -2820,9 +3045,14 @@ void DrawSlotFace(int s, int member, int alpha, bool step) {
 #else
     (void) step;
 #endif
-    // The seat's own colour round its slot (the seat card above has its badge), thicker once locked in.
-    Frame(x - 1, kBoardY - 1, kColumn + 2, kBoardH + 2, 1, {16, 20, 32}, alpha);
-    Frame(x, kBoardY, kColumn, kBoardH, seat.pick >= 0 ? 4 : 2, kSeatColour[s], seat.pick >= 0 ? alpha : alpha * 3 / 4);
+    // coop-cardframes (the developer, 11-20): no player-colour frame round the card (a player can't change slots any more, so it said
+    // nothing; the seat card above has the badge). DC_LOBBY_MUTATE=card_frames_old (twin): the seat's colour round its slot, as before.
+    // (nor the 1 px dark outline the coloured frame stood in: an open card never had it)
+    const bool old_card = Mutated("card_frames_old");
+    if (old_card) {
+        Frame(x - 1, kBoardY - 1, kColumn + 2, kBoardH + 2, 1, {16, 20, 32}, alpha);
+        Frame(x, kBoardY, kColumn, kBoardH, seat.pick >= 0 ? 4 : 2, kSeatColour[s], seat.pick >= 0 ? alpha : alpha * 3 / 4);
+    }
     // Left / Right change who is in the slot: the game's own arrows, either side of the name while choosing.
     if (choosing && seat.active) {
         Text("<", x + 7, kBoardY + 9, alpha * 3 / 4, kBodySize);
@@ -2837,8 +3067,15 @@ void DrawSlotFace(int s, int member, int alpha, bool step) {
         return;
     }
     if (seat.pick == member) {
-        TextRgb("LOCKED IN", cx, text_y - 3, kSeatColour[s], alpha, kSmallSize, dc::ui::Alignment::Center);
-        Text("P" + std::to_string(s + 1) + " runs it", cx, text_y + 14, alpha * 3 / 4, kSmallSize, dc::ui::Alignment::Center);
+        // coop-cardframes: "Locked in", once (the developer: no "P1 runs it"; the seat card above no longer says it too)
+        if (old_card) {
+            TextRgb("LOCKED IN", cx, text_y - 3, kSeatColour[s], alpha, kSmallSize, dc::ui::Alignment::Center);
+            Text("P" + std::to_string(s + 1) + " runs it", cx, text_y + 14, alpha * 3 / 4, kSmallSize, dc::ui::Alignment::Center);
+            SlotSaid(s, member, "frame outline and seat colour; 'LOCKED IN'; 'P" + std::to_string(s + 1) + " runs it'");
+        } else {
+            TextColour("Locked in", cx, text_y + 5, dc::ui::ColorGold, alpha, kBodySize, dc::ui::Alignment::Center);
+            SlotSaid(s, member, "frame none; 'Locked in'");
+        }
         return;
     }
     if (by >= 0) {
@@ -3105,15 +3342,30 @@ Result Step() {
             // DC_LOBBY_TEST_LOCAL_SEAT=N with it: controller N's Start first (seat 2 on this PC, Multi screen, profile
             // "Player 2", locked on the next free member), so its window opens at the start with controller N handed over.
             TestPresses(std::chrono::duration<double>(std::chrono::steady_clock::now() - g.shown_at).count());
+            // coop-seatcard test hook (DC_LOBBY_TEST_SEAT_ASK=N): controller N takes seat 2 and its card asks Split Screen / Multiwindow,
+            // left open (DC_LOBBY_TEST_SEAT_ASK_MULTI=1: its hand on Multiwindow).
+            if (static const int ask_pad = TestEnvInt("DC_LOBBY_TEST_SEAT_ASK", 0) - 1;
+                ask_pad >= 0 && !g.guest && g.phase == Phase::Run && g.presses_done && !g.seats[1].present && ask_pad != g.host_pad) {
+                TakeLocalSeat(1, ask_pad);
+                g.seats[1].screen_multi = TestEnvIs("DC_LOBBY_TEST_SEAT_ASK_MULTI", "1");
+                std::fprintf(stderr, "lobby: test: controller %d took seat 2, its card asks which screen\n", ask_pad + 1);
+            }
             if (static const bool autostart = TestEnvIs("DC_LOBBY_TEST_AUTOSTART", "1"); autostart && !g.guest && g.phase == Phase::Run && g.presses_done) {
                 Seat     &host = g.seats[0];
                 const int local_pad = TestEnvInt("DC_LOBBY_TEST_LOCAL_SEAT", 0) - 1;
 
                 if (local_pad >= 0 && local_pad != g.host_pad && !g.seats[1].present) {
                     TakeLocalSeat(1, local_pad);
-                    g.seats[1].screen_ask = false;
                     Name(1, "Player 2");
-                    std::fprintf(stderr, "lobby: test autostart: controller %d took seat 2 (multi screen)\n", local_pad + 1);
+                    // coop-splitscreen: DC_LOBBY_TEST_LOCAL_SPLIT=1: the seat picks Split screen, as its Cross on the card does
+                    if (TestEnvIs("DC_LOBBY_TEST_LOCAL_SPLIT", "1")) {
+                        g.seats[1].screen_multi = false;
+                        PickScreen(1);
+                    } else {
+                        g.seats[1].screen_ask = false;
+                    }
+                    std::fprintf(stderr, "lobby: test autostart: controller %d took seat 2 (%s screen)\n", local_pad + 1,
+                                 g.seats[1].screen_multi ? "multi" : "split");
                 }
                 if (host.naming) {
                     Name(0, "Host");
@@ -3602,5 +3854,534 @@ int SeatOfPad(int pad) {
     return -1;
 }
 
+// ---- coop-ingamelobby: the playing mode (coop_lobby.hpp). The pre-game lobby's own screen is not reused: its fade is the game's
+// (CFade), its window textures are read into the game's read buffer and its boards load the members' models, none of which a running
+// game can give up; this mode draws with fills and text alone and keeps the seat table (g) as the game's start left it.
+namespace {
+enum class PlayRow { Layout, MyCode, FriendCode, Steam, Close };
+
+struct Playing {
+    bool on = false;
+    std::uint16_t pad_last[kInputPadCount] = {}; // coop-ingamelobby stage 4: each controller's buttons last frame (a seat's Start)
+    std::size_t   test_done = 0;                 // (DC_LOBBY_TEST_INGAME_PAD's presses made)
+    bool shared = false; // coop-ingamelobby stage 3: the split screen's shared screen (this copy opened it)
+    bool        models = false; // coop-ingamelobby stage 2: the members' 3D models in the wells (else their portraits: models_why)
+    std::string models_why;
+    int  row = 0;
+    int  frames = 0;
+};
+Playing g_play;
+
+std::vector<PlayRow> PlayRows() {
+    std::vector<PlayRow> rows;
+    int                  players[kSplitMaxViews] = {};
+    const int            split = SplitPanePlayers(players);
+    if (split >= 2 && SplitLayoutsFor(split).size() > 1) {
+        rows.push_back(PlayRow::Layout); // (a split screen's players alone: never a multi-screen or online player's)
+    }
+    if (!g.guest && !g.local_only && NetplayLocalPlayer() <= 1) {
+        rows.push_back(PlayRow::MyCode);
+        rows.push_back(PlayRow::FriendCode);
+        rows.push_back(PlayRow::Steam);
+    }
+    rows.push_back(PlayRow::Close);
+    return rows;
+}
+
+std::string LayoutName(SplitLayout layout, const int players[kSplitMaxViews]) {
+    const auto p = [&](int i) { return "P" + std::to_string(players[i]); };
+    switch (layout) {
+        // (the developer, 11-21: two players' choices are "Vertical" (the window split by a vertical line: side by side) and "Horizontal"
+        // (by a horizontal line: one over the other), wherever they show)
+        // (DC_LOBBY_MUTATE=layout_names_old, the twin: "Side by side" and "Stacked", as before)
+        case SplitLayout::SideBySide: return Mutated("layout_names_old") ? "Side by side" : "Vertical";
+        case SplitLayout::TopBottom: return Mutated("layout_names_old") ? "Stacked" : "Horizontal";
+        case SplitLayout::Quadrants: return "Quadrants";
+        case SplitLayout::Wide0: return p(0) + " wide";
+        case SplitLayout::Wide1: return p(1) + " wide";
+        case SplitLayout::Wide2: return p(2) + " wide";
+        case SplitLayout::Tall0: return p(0) + " tall";
+        case SplitLayout::Tall1: return p(1) + " tall";
+        case SplitLayout::Tall2: return p(2) + " tall";
+    }
+    return "?";
+}
+
+Pad PlayPad() {
+    Pad pad;
+    constexpr int kButtons[] = {PAD_UP, PAD_DOWN, PAD_LEFT, PAD_RIGHT, PAD_CROSS, PAD_CIRCLE, PAD_TRIANGLE, PAD_SQUARE};
+    for (const int b : kButtons) {
+        pad.down |= GamePad.Down(b) != 0 ? b : 0;
+        pad.on |= GamePad.On(b) != 0 ? b : 0;
+    }
+    return pad;
+}
+// coop-ingamelobby stage 4 test hook (DC_LOBBY_TEST_INGAME_PAD="N:what@frame,..."): controller N's presses (start, left, right, up, down,
+// cross, circle) at that frame of the in-game screen, in order, as if made on it. Logged "lobby: in-game: test pad press".
+std::uint16_t PlayingTestPadPress(int pad) {
+    static const char *const spec = TestEnv("DC_LOBBY_TEST_INGAME_PAD");
+    if (spec == nullptr) {
+        return 0;
+    }
+    const std::string all = spec;
+    std::size_t       at = 0, index = 0;
+    while (at < all.size()) {
+        const std::size_t end = all.find(',', at);
+        const std::string item = all.substr(at, end == std::string::npos ? std::string::npos : end - at);
+        at = end == std::string::npos ? all.size() : end + 1;
+        if (index++ < g_play.test_done) {
+            continue;
+        }
+        const int         item_pad = std::atoi(item.c_str()) - 1;
+        const std::size_t colon = item.find(':'), sign = item.find('@');
+        const std::string what = colon != std::string::npos ? item.substr(colon + 1, sign == std::string::npos ? std::string::npos : sign - colon - 1) : "";
+        if (item_pad != pad || g_play.frames < (sign != std::string::npos ? std::atoi(item.c_str() + sign + 1) : 0)) {
+            return 0;
+        }
+        g_play.test_done++;
+        std::fprintf(stderr, "lobby: in-game: test pad press %s on controller %d\n", what.c_str(), pad + 1);
+        return what == "start" ? kInputStart : what == "left" ? kInputLeft : what == "right" ? kInputRight : what == "up" ? kInputUp
+             : what == "down" ? kInputDown : what == "cross" ? kInputCross : what == "circle" ? kInputCircle : 0;
+    }
+    return 0;
+}
+
+// The seat's copy started now: its own window, or a pane (this one window made a split screen first); it joins this game as a load,
+// its card asking its profile and member on its own screen.
+void HandOffPlaying(int s) {
+    Seat       &seat = g.seats[s];
+    bool        split = !seat.screen_multi;
+    char        why[128] = "";
+    if (split && !SplitView()) {
+        split = SplitStartSession(2, why, sizeof why);
+        if (!split) {
+            Note("Split screen: " + std::string(why) + " - its own window instead");
+        }
+        std::fprintf(stderr, "lobby: in-game: split screen for seat %d: %s\n", s + 1, split ? "this window is split" : why);
+    }
+    if (split) {
+        NetplayLobbyHandOffSplit(s, g.host_pad, seat.pad, seat.identity, SplitSessionName(), 1);
+    } else {
+        NetplayLobbyHandOff(s, g.host_pad, seat.pad, seat.identity);
+    }
+    if (!NetplayLobbyHandOffsNow(why, sizeof why)) {
+        SoundRefuse();
+        Note(std::string("No seat now: ") + why);
+        std::fprintf(stderr, "lobby: in-game: seat %d's copy not started: %s\n", s + 1, why);
+        seat = Seat{};
+        NetplayLobbyPinPad(-1);
+        return;
+    }
+    std::fprintf(stderr, "lobby: in-game: seat %d's %s started on controller %d: it joins this game as a load\n", s + 1,
+                 split ? "pane" : "own window", seat.pad + 1);
+}
+
+// coop-ingamelobby part 2, stage 4 (the developer, 11-20: "mid-game seats join from it (a local multi window, or a split seat from a one-window
+// game), each as join-as-load, nobody reset"): a controller on this PC other than player 1's takes a seat with Start; its card asks
+// Split Screen or Multiwindow (Up/Down/Left/Right, Circle gives it back) and Cross starts its copy. The link holds two players: a seat
+// while player 1 plays alone, on the copy that hosts. DC_LOBBY_MUTATE=ingame_seats_off (twin): no seat in play, as before.
+void StepPlayingSeats() {
+    if (Mutated("ingame_seats_off") || g.guest || NetplayLinkUp() || NetplayLocalPlayer() > 1 || SplitView()) {
+        return;
+    }
+    if (g.host_pad < 0) {
+        g.host_pad = NetplayActivePad();
+    }
+    for (int pad = 0; pad < kInputPadCount; pad++) {
+        InputPadState state = InputGetPad(pad);
+        state.buttons |= PlayingTestPadPress(pad);
+        const std::uint16_t down = static_cast<std::uint16_t>(state.buttons & ~g_play.pad_last[pad]);
+        g_play.pad_last[pad] = static_cast<std::uint16_t>(state.buttons);
+        if (pad == g.host_pad || down == 0) {
+            continue;
+        }
+        const int s = SeatOfPad(pad);
+        if (s < 0) {
+            if ((down & kInputStart) == 0) {
+                continue;
+            }
+            if (g.seats[1].present) {
+                SoundRefuse();
+                Note("No open seat");
+                continue;
+            }
+            SoundPick();
+            TakeLocalSeat(1, pad);
+            NetplayLobbyPinPad(g.host_pad); // (player 1's rows his controller's alone now)
+            std::fprintf(stderr, "lobby: in-game: controller %d took seat 2: split screen or multiwindow?\n", pad + 1);
+            continue;
+        }
+        Seat &seat = g.seats[s];
+        if (!seat.screen_ask) {
+            continue;
+        }
+        if (down & (kInputLeft | kInputRight | kInputUp | kInputDown)) {
+            seat.screen_multi = !seat.screen_multi;
+            SoundMove();
+        } else if (down & kInputCircle) {
+            SoundMove();
+            std::fprintf(stderr, "lobby: in-game: controller %d gave seat %d back\n", pad + 1, s + 1);
+            seat = Seat{};
+            NetplayLobbyPinPad(-1);
+        } else if (down & kInputCross) {
+            PickScreen(s);
+            HandOffPlaying(s);
+        }
+    }
+}
+
+bool PlayingShown() {
+    return g_play.on && !Mutated("ingame_box");
+}
+
+// A game not started from the lobby has no seat table: this copy's own player takes seat 1 (the host) or its own seat, as
+// PlayingReceive seats the host for a joiner's card.
+void PlayingSeatHere() {
+    Seat &mine = g.seats[g.guest ? g.me : 0];
+    if (mine.present) {
+        return;
+    }
+    mine = Seat{};
+    mine.present = true;
+    mine.local = true;
+    mine.active = true;
+    mine.identity = Identity();
+    ReadProfiles();
+    if (const Profile *profile = ProfileOf(Identity())) {
+        mine.name = profile->name;
+    }
+    if (UserStatus != nullptr) {
+        mine.pick = UserStatus->cur_chara;
+    }
+    std::fprintf(stderr, "lobby: in-game: seat %d is this copy's own player (a game not started from the lobby)\n", (g.guest ? g.me : 0) + 1);
+}
+} // namespace
+
+bool PlayingOpen() {
+    if (Active() || g_play.on || Mutated("ingame_lobby_off")) { // (DC_LOBBY_MUTATE=ingame_lobby_off, the row's twin: nothing opens)
+        return false;
+    }
+    g_play = Playing{};
+    g_play.on = true;
+    g_play.shared = SplitLobbySpanBegin(); // (a split screen's: the shared screen across the window, the pane-mates held)
+    for (int pad = 0; pad < kInputPadCount; pad++) {
+        g_play.pad_last[pad] = static_cast<std::uint16_t>(InputGetPad(pad).buttons);
+    }
+#if DC_LOBBY_MODELS
+    // the members' models, in the lobby's own blocks, where there is room (else portraits); each seated player's model locked in
+    lobbymodels::GameTexturesSaid("before the lobby's models");
+    {
+        int members[kSeats];
+        for (int m = 0; m < kSeats; m++) {
+            members[m] = m;
+            g.card_state[m] = -1;
+        }
+        g_play.models = !Mutated("play_models_off") && lobbymodels::OpenInPlay(members, kSeats, g_play.models_why);
+        for (int s = 0; s < kSeats && g_play.models; s++) {
+            if (g.seats[s].present && g.seats[s].pick >= 0) {
+                lobbymodels::SetLocked(g.seats[s].pick, true);
+            }
+        }
+        std::fprintf(stderr, "lobby: in-game: the wells show %s%s\n", g_play.models ? "the members' models" : "the members' portraits: ",
+                     g_play.models ? "" : g_play.models_why.c_str());
+    }
+#endif
+    int       players[kSplitMaxViews] = {};
+    const int split = SplitPanePlayers(players);
+    std::fprintf(stderr, "lobby: in-game lobby opened by player %d (mode %d, %s, rows %zu)\n", std::max(1, NetplayLocalPlayer()), (int) mode,
+                 split > 0 ? ("split screen of " + std::to_string(split)).c_str() : "its own window", PlayRows().size());
+    return true;
+}
+
+bool PlayingHidesHud(const char *what) {
+    if (!g_play.on || Mutated("hud_over_lobby")) {
+        return false;
+    }
+    static std::string said;
+    if (said.find(std::string(what) + ";") == std::string::npos) {
+        said += std::string(what) + ";";
+        std::fprintf(stderr, "lobby: in-game: %s hidden under the lobby's screen\n", what);
+    }
+    return true;
+}
+
+bool PlayingActive() {
+    return g_play.on;
+}
+
+void PlayingStep() {
+    if (!g_play.on) {
+        return;
+    }
+    g_play.frames++;
+    StepPlayingSeats();
+    Pad pad = PlayPad();
+    // a pane-mate's presses are the lobby's own (any split player moves its rows, changes the layout, closes it)
+    int                 from = 0;
+    const std::uint32_t mates = g_play.shared ? SplitLobbyTakeForwarded(&from) : 0u;
+    if (mates != 0) {
+        const int map[][2] = {{kLobbyUp, PAD_UP}, {kLobbyDown, PAD_DOWN}, {kLobbyLeft, PAD_LEFT}, {kLobbyRight, PAD_RIGHT}, {kLobbyCross, PAD_CROSS},
+                              {kLobbyCircle, PAD_CIRCLE}};
+        for (const auto &m : map) {
+            pad.down |= (mates & static_cast<std::uint32_t>(m[0])) != 0 ? m[1] : 0;
+        }
+        std::fprintf(stderr, "lobby: in-game: player %d's presses (pane-mate) taken by the shared lobby: %u\n", from, mates);
+    }
+    // (DC_SPLIT_TEST_TYPE=CODE, view 0 of a split screen: once the code entry opens, CODE's keys and Return come as the owner forwards
+    // them, a key every 6 frames: held 3, let go 3)
+    if (static const char *const typed = TestEnv("DC_SPLIT_TEST_TYPE"); typed != nullptr && g.code_open) {
+        static int  frame = 0;
+        const int   i = frame / 6;
+        const int   n = static_cast<int>(std::strlen(typed));
+        const auto  scan = [&](int k) {
+            const char c = k < n ? typed[k] : '>';
+            return c == '>' ? SDL_SCANCODE_RETURN : c >= 'A' && c <= 'Z' ? static_cast<SDL_Scancode>(SDL_SCANCODE_A + (c - 'A')) : c == '0' ? SDL_SCANCODE_0
+                                                                                                  : static_cast<SDL_Scancode>(SDL_SCANCODE_1 + (c - '1'));
+        };
+        if (i <= n) {
+            SplitTestForwardKey(scan(i), frame % 6 < 3);
+            if (frame % 6 == 0) {
+                std::fprintf(stderr, "lobby: in-game: test: the owner forwards key %c\n", i < n ? typed[i] : '>');
+            }
+        }
+        frame++;
+    }
+    if (g.code_open) {
+        StepCodeEntry(pad);
+        return;
+    }
+    const std::vector<PlayRow> rows = PlayRows();
+    g_play.row = std::clamp(g_play.row, 0, static_cast<int>(rows.size()) - 1);
+    const PlayRow row = rows[static_cast<std::size_t>(g_play.row)];
+    int           players[kSplitMaxViews] = {};
+    const int     split = SplitPanePlayers(players);
+
+    if (pad.Down(PAD_CIRCLE) || (pad.Down(PAD_CROSS) && row == PlayRow::Close)) {
+        SoundMove();
+        g_play.on = false;
+        if (g_play.shared) {
+            SplitLobbySpanEnd();
+        }
+#if DC_LOBBY_MODELS
+        if (g_play.models) {
+            lobbymodels::Close();
+            g_play.models = false;
+            lobbymodels::GameTexturesSaid("after the lobby's models closed");
+        }
+#endif
+        std::fprintf(stderr, "lobby: in-game lobby closed by player %d\n", mates != 0 && (mates & kLobbyCircle) != 0 ? from : std::max(1, NetplayLocalPlayer()));
+        return;
+    }
+    if (pad.Down(PAD_UP) || pad.Down(PAD_DOWN)) {
+        g_play.row = (g_play.row + (pad.Down(PAD_DOWN) ? 1 : static_cast<int>(rows.size()) - 1)) % static_cast<int>(rows.size());
+        SoundMove();
+        return;
+    }
+    if (row == PlayRow::Layout && (pad.Down(PAD_LEFT) || pad.Down(PAD_RIGHT))) {
+        const std::vector<SplitLayout> offered = SplitLayoutsFor(split);
+        const auto                     at = std::find(offered.begin(), offered.end(), SplitLayoutNow());
+        int                            i = at == offered.end() ? 0 : static_cast<int>(at - offered.begin());
+        i = (i + (pad.Down(PAD_RIGHT) ? 1 : static_cast<int>(offered.size()) - 1)) % static_cast<int>(offered.size());
+        if (SplitSetLayout(offered[static_cast<std::size_t>(i)])) {
+            SoundMove();
+            std::fprintf(stderr, "lobby: in-game: player %d picks the layout %s (%s)\n", std::max(1, NetplayLocalPlayer()),
+                         SplitLayoutKey(offered[static_cast<std::size_t>(i)]), LayoutName(offered[static_cast<std::size_t>(i)], players).c_str());
+        }
+        return;
+    }
+    if (pad.Down(PAD_CROSS)) {
+        if (row == PlayRow::FriendCode) {
+            SoundPick();
+            g.code_open = true;
+            g.code_text = g.friend_code;
+            g.code_letter = 0;
+            std::fprintf(stderr, "lobby: in-game: friend's code entry opened\n");
+        } else if (row == PlayRow::Steam) {
+            SteamSelect();
+        }
+    }
+}
+
+// coop-ingamelobby part 2, stage 1 (the developer, 11-20: "MULTIPLAYER opens the REAL pre-game lobby screen ... in a playing mode that
+// replaces the view while open"): the lobby's own screen, not a box over the ring (the own-UI rule: the box drew over the game's menu).
+// An opaque backdrop takes the view (the menu still draws beneath it: its draw steps state the copies share); on it the lobby's header,
+// its six seat cards (in play: each player's name and how they are connected) and six slot boards, and the in-game rows (LAYOUT for a
+// split screen's players, the host's network rows, CLOSE) where the hints stand, each value measured to its panel.
+// DC_LOBBY_MUTATE=ingame_box (twin): the box over the menu, as before.
+static void PlayingDrawBox(const std::vector<PlayRow> &rows, const int players[kSplitMaxViews]);
+
+void PlayingDraw() {
+    if (!g_play.on) {
+        return;
+    }
+    const std::vector<PlayRow> rows = PlayRows();
+    int                        players[kSplitMaxViews] = {};
+    SplitPanePlayers(players);
+    if (Mutated("ingame_box")) {
+        PlayingDrawBox(rows, players);
+        return;
+    }
+    PlayingSeatHere();
+    const int alpha = 128;
+
+    setbilinear(1);
+    Fill(-400, -40, 1440, 560, kBlack, 128); // (the view replaced, the widest window's too: the game and its menu are under it)
+    if (g.guest || g.local_only) {
+        Plate(kLeft, kHeaderY, kSeats * kPitch - 4, kHeaderH, alpha);
+        DrawVersion(alpha);
+        TextColour("MULTIPLAYER", kLeft + 18, kHeaderY + 8, dc::ui::ColorGold, alpha, kTitleSize);
+        Text(g.guest ? SeatName(0) + "'s game, playing" : "Everyone plays on this PC", kLeft + 18, kHeaderY + 34, alpha, kBodySize);
+    } else {
+        DrawHeader(alpha);
+    }
+    for (int s = 0; s < kSeats; s++) {
+        DrawSeat(s, alpha);
+    }
+    bool stepped[kSeats] = {};
+    for (int s = 0; s < kSeats; s++) {
+        const int  member = SlotMember(s);
+        const bool step = member >= 0 && !stepped[member];
+        if (member >= 0) {
+            stepped[member] = true;
+        }
+        DrawSlot(s, alpha, step);
+    }
+    // the rows, in the hints' panel
+    Plate(kHintX, kHintY, kHintW, kHintH, alpha);
+    constexpr int kRowH = 20;
+    const int     right = kHintX + kHintW - 10;
+    int           y = kHintY + 8;
+    std::string   extents;
+    for (std::size_t i = 0; i < rows.size(); i++, y += kRowH) {
+        const bool  on = static_cast<int>(i) == g_play.row;
+        std::string label, value;
+        switch (rows[i]) {
+            case PlayRow::Layout:
+                label = "LAYOUT";
+                value = "< " + LayoutName(SplitLayoutNow(), players) + " >";
+                break;
+            case PlayRow::MyCode:
+                label = "NAT CODE";
+                value = NetplayLobbyCode()[0] != '\0' ? NetplayLobbyCode() : "...";
+                break;
+            case PlayRow::FriendCode:
+                label = "FRIEND'S CODE";
+                value = FriendLine();
+                break;
+            case PlayRow::Steam:
+                label = "STEAM INVITES";
+                value = g.steam_asked ? "on" : g.steam_waiting ? "starting..." : "off";
+                break;
+            case PlayRow::Close:
+                label = "CLOSE";
+                break;
+        }
+        if (on) {
+            Fill(kHintX + 6, y - 2, kHintW - 12, kRowH - 2, kDim, 0x30);
+        }
+        TextColour(label, kHintX + 14, y, on ? dc::ui::ColorGold : dc::ui::ColorWhite, alpha, kBodySize);
+        // the value right-aligned to the panel, at the largest size that fits beside its label
+        const int room = right - (kHintX + 14 + WordWidth(label, kBodySize) + 10);
+        float     size = kBodySize;
+        for (const float tried : {kBodySize, kSmallSize, 0.46f, 0.40f}) {
+            size = tried;
+            if (WordWidth(value, tried) <= room) {
+                break;
+            }
+        }
+        if (!value.empty()) {
+            Text(value, right, y + (size < kBodySize ? 2 : 0), alpha, size, dc::ui::Alignment::Right);
+        }
+        char part[160];
+        std::snprintf(part, sizeof part, "%s'%s' %d..%d (size %.2f); ", extents.empty() ? "" : "", label.c_str(), right - WordWidth(value, size), right, size);
+        extents += part;
+    }
+    // the note panel: the in-game screen's own words (the pre-game lobby's note says "Start when ready" and draws its START pill)
+    MessageWindow(kNoteX, kNoteY, kNoteW, kNoteH, alpha);
+    // (two lines, each at the largest size that fits the panel: the buttons' icons draw wider than their words)
+    const std::string hint_lines[2] = {g.code_open ? "{dpad-updown} Letter   {cross} Punch" : "{dpad-updown} Row   {cross} Choose",
+                                       g.code_open ? "{circle} Cancel" : "{circle} Back"};
+    std::string       hint_extents;
+    for (int line = 0; line < 2; line++) {
+        float size = kSmallSize;
+        for (const float tried : {kSmallSize, 0.46f, 0.40f, 0.34f}) {
+            size = tried;
+            if (WordWidth(hint_lines[line], tried) <= kNoteW - 32) {
+                break;
+            }
+        }
+        Text(hint_lines[line], kNoteX + 16, kNoteY + 8 + line * 24, alpha, size);
+        hint_extents += "'" + hint_lines[line] + "' " + std::to_string(kNoteX + 16) + ".." + std::to_string(kNoteX + 16 + WordWidth(hint_lines[line], size)) + "; ";
+    }
+    if (static const bool words = TestEnvIs("DC_LOBBY_TEST_CARD_WORDS", "1"); words) {
+        static std::string said_hints;
+        const std::string  line = hint_extents + "panel " + std::to_string(kNoteX) + ".." + std::to_string(kNoteX + kNoteW);
+        if (line != said_hints) {
+            said_hints = line;
+            std::fprintf(stderr, "lobby: in-game hints: %s\n", line.c_str());
+        }
+    }
+    if (static int said = -1; said != g_play.row || g_play.frames % 120 == 1) {
+        said = g_play.row;
+        std::fprintf(stderr, "lobby: in-game lobby drawn: %zu rows, on row %d, layout %s (the lobby's screen, the view replaced)\n", rows.size(), g_play.row,
+                     SplitLayoutKey(SplitLayoutNow()));
+    }
+    // (DC_LOBBY_TEST_SHOT=PATH: the in-game screen's 60th frame written to PATH, once, as the pre-game lobby's own hook)
+    if (static const char *const shot = TestEnv("DC_LOBBY_TEST_SHOT"); shot != nullptr && g_play.frames == 60) {
+        NetplayTestShot(shot);
+        std::fprintf(stderr, "lobby: test shot written to %s (the in-game screen)\n", shot);
+    }
+    // (DC_LOBBY_TEST_CARD_WORDS=1: the rows' values against their panel, once a change)
+    if (static const bool words = TestEnvIs("DC_LOBBY_TEST_CARD_WORDS", "1"); words) {
+        static std::string said_rows;
+        const std::string line = extents + "panel " + std::to_string(kHintX) + ".." + std::to_string(kHintX + kHintW);
+        if (line != said_rows) {
+            said_rows = line;
+            std::fprintf(stderr, "lobby: in-game rows: %s\n", line.c_str());
+        }
+    }
+}
+
+// The old box (the twin's, ingame_box).
+static void PlayingDrawBox(const std::vector<PlayRow> &rows, const int players[kSplitMaxViews]) {
+    constexpr int kX = 90, kY = 70, kW = 460, kRowH = 26;
+    const int     alpha = 0x80;
+    int           seats = 0;
+    for (int s = 0; s < kSeats; s++) {
+        seats += g.seats[s].present ? 1 : 0;
+    }
+    const int h = 80 + (seats + (g.seats[0].present ? 0 : 1)) * 18 + static_cast<int>(rows.size()) * kRowH;
+    Fill(0, 0, 640, 448, kBlack, 0x50);
+    Fill(kX, kY, kW, h, kBlack, 0x70);
+    Frame(kX, kY, kW, h, 2, kDim, alpha);
+    TextColour("MULTIPLAYER", kX + 16, kY + 10, dc::ui::ColorGold, alpha, 1.0f);
+    int y = kY + 40;
+    for (int s = 0; s < kSeats; s++) {
+        if (g.seats[s].present) {
+            SeatKindSaid(s);
+            Text(SeatLine(s), kX + 20, y, alpha, 0.8f);
+            y += 18;
+        }
+    }
+    y += 10;
+    for (std::size_t i = 0; i < rows.size(); i++, y += kRowH) {
+        const bool on = static_cast<int>(i) == g_play.row;
+        if (on) {
+            Fill(kX + 8, y - 3, kW - 16, kRowH - 2, kDim, 0x30);
+        }
+        const char *label = rows[i] == PlayRow::Layout ? "LAYOUT" : rows[i] == PlayRow::MyCode ? "NAT CODE" : rows[i] == PlayRow::FriendCode ? "FRIEND'S CODE"
+                          : rows[i] == PlayRow::Steam ? "STEAM INVITES" : "CLOSE";
+        const std::string value = rows[i] == PlayRow::Layout ? "< " + LayoutName(SplitLayoutNow(), players) + " >" : rows[i] == PlayRow::MyCode ? std::string(NetplayLobbyCode())
+                                : rows[i] == PlayRow::FriendCode ? FriendLine() : std::string();
+        TextColour(label, kX + 20, y, on ? dc::ui::ColorGold : dc::ui::ColorWhite, alpha, 0.9f);
+        Text(value, kX + 170, y, alpha, rows[i] == PlayRow::FriendCode ? 0.75f : 0.9f);
+    }
+}
+
 } // namespace lobby
+
+// coop-ingamelobby: the ring's MULTIPLAYER slot (above OPTIONS): the dungeon's 5, a town's 6.
+int MenuMultiplayerSlot(int menu_mode) {
+    return menu_mode == 0 ? 5 : 6; // (BATTLE_MENU_MODE_DUNGEON is 0)
+}
 } // namespace coop

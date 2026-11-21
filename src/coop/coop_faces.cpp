@@ -22,6 +22,7 @@
 #include "ebattle.hpp"
 #include "platform/config.hpp"
 #include "render/texture_registry.hpp"
+#include "gfx/gfx.hpp" // coop-faceeyes: ReadbackTexture (the test hook)
 #include "texture.hpp"
 #include "tim2.hpp"
 #include "textureanime.hpp"
@@ -703,6 +704,75 @@ void FacesDraw(CCharacter *body, int block, int fisher, const char *whose) {
                      NetplayLocalPlayer(), whose, kit->member, block, kit->look, RecordAt(*kit, kit->look), RecordsIn(*kit, kit->look), kit->sheet_slot,
                      TexManager.textures[kit->sheet_slot].block, kit->plate_slot, TexManager.textures[kit->plate_slot].block, others, other_slot, kit->look,
                      toan_look, state, kit->look_slot, kit->looks ? TexManager.textures[kit->look_slot].block : -1, kit->draws, (long long) NetplayLinkTick());
+    }
+}
+
+// coop-faceeyes test hook (DC_COOP_TEST_FACE_TEXELS=1; the developer's split playtest: "Xiao's model is missing her eyes", a dark band): after a
+// frame (a texture reads back only outside one), every 60 frames, each face kit's current eye strip (its blink group's record now) on
+// the face against the sheet strip it was copied from, colour by colour: "coop-faces: texels: pN <kit> member M eye band WxH at (X Y):
+// S of T as the sheet's, mean L (the sheet's strip L2), link tick K". S < T with a dark mean is a face without its eyes.
+void CoopFacesProbeAfterFrame() {
+    static const bool on = TestEnvOn("DC_COOP_TEST_FACE_TEXELS");
+    static long long  frames = 0;
+    if (!on || g_kits == nullptr || ++frames % 60 != 0) {
+        return;
+    }
+    const auto colours = [](const CTexture &texture, std::vector<uint32_t> &out, uint32_t &w, uint32_t &h) {
+        const dc::render::PortTextureRef ref = dc::render::PortTextureFromCTexture(&texture);
+        std::vector<uint8_t>             pixels;
+        if (!ref.valid || !gfx::ReadbackTexture(ref.binding.texture, pixels, w, h)) {
+            return false;
+        }
+        out.assign(static_cast<std::size_t>(w) * h, 0);
+        if (ref.binding.palette != gfx::kNullTexture) {
+            std::array<uint32_t, 256> table{};
+            if (!dc::render::PortPaletteEntries(reinterpret_cast<const sceGsTex0 *>(&texture.tex0)->CBP, table.data()) || pixels.size() < out.size()) {
+                return false;
+            }
+            for (std::size_t i = 0; i < out.size(); i++) {
+                out[i] = table[pixels[i]];
+            }
+        } else {
+            if (pixels.size() < out.size() * 4) {
+                return false;
+            }
+            std::memcpy(out.data(), pixels.data(), out.size() * 4);
+        }
+        return true;
+    };
+    for (int k = 0; k < kKits; k++) {
+        const Kit &kit = g_kits[k];
+        if (kit.member < 0 || kit.plate_slot < 0 || kit.sheet_slot < 0 || kit.look < 0 || kit.look >= CTextureAnime::kGroupCount) {
+            continue;
+        }
+        const CTexAnimeData *record = kit.anime.current[kit.look] != nullptr ? kit.anime.current[kit.look] : kit.anime.first[kit.look];
+        std::vector<uint32_t> face, sheet;
+        uint32_t              fw = 0, fh = 0, sw = 0, sh = 0;
+        if (record == nullptr || !colours(TexManager.textures[kit.plate_slot], face, fw, fh) || !colours(TexManager.textures[kit.sheet_slot], sheet, sw, sh)) {
+            continue;
+        }
+        const int w = record->source_width, h = record->source_height;
+        int       same = 0, total = 0;
+        double    lum = 0.0, lum_sheet = 0.0;
+        const auto luma = [](uint32_t c) { return 0.299 * (c & 0xff) + 0.587 * ((c >> 8) & 0xff) + 0.114 * ((c >> 16) & 0xff); };
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                const int fx = record->dest_x + x, fy = record->dest_y + y, sx = record->source_x + x, sy = record->source_y + y;
+                if (fx < 0 || fy < 0 || sx < 0 || sy < 0 || fx >= static_cast<int>(fw) || fy >= static_cast<int>(fh) || sx >= static_cast<int>(sw) ||
+                    sy >= static_cast<int>(sh)) {
+                    continue;
+                }
+                const uint32_t a = face[static_cast<std::size_t>(fy) * fw + fx], b = sheet[static_cast<std::size_t>(sy) * sw + sx];
+                same += (a & 0xffffff) == (b & 0xffffff) ? 1 : 0;
+                total++;
+                lum += luma(a);
+                lum_sheet += luma(b);
+            }
+        }
+        std::fprintf(stderr, "coop-faces: texels: p%d kit %d member %d eye band %dx%d at (%d %d): %d of %d as the sheet's, mean %.0f (the sheet's strip %.0f), sheet slot %d "
+                             "%s, link tick %lld\n",
+                     NetplayLocalPlayer(), k, kit.member, w, h, record->dest_x, record->dest_y, same, total, total > 0 ? lum / total : 0.0,
+                     total > 0 ? lum_sheet / total : 0.0, kit.sheet_slot, TexManager.textures[kit.sheet_slot].name, (long long) NetplayLinkTick());
     }
 }
 

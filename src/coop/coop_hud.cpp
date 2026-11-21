@@ -2,7 +2,9 @@
 #include "coop/coop.hpp"
 #include "coop/coop_worlds.hpp" // coop-worlds
 #include "coop/coop_whereis.hpp" // coop-whereis
+#include "coop/coop_lobby.hpp" // coop-ingamelobby: hidden under its screen
 #include "coop/coop_perf.hpp"
+#include "coop/coop_split.hpp" // coop-splitscreen: SplitSameScreen (the party blocks)
 #include <cstdint>
 #include "coop/netplay.hpp"
 
@@ -274,6 +276,9 @@ void DrawOtherBar(int chara, int y) {
 // Under the partner's life bar: its charge, its weapon and the item Square uses, and, while it is
 // open, its panel of weapons or items.
 void CoopDrawCombatHud(int y) {
+    if (coop::lobby::PlayingHidesHud("the combat HUD")) { // coop-ingamelobby: under the lobby's screen
+        return;
+    }
     int                chara = g_partner.loaded_chara;
     const WEAPON_HAVE *weapon = EquippedWeapon(chara);
     dc::text::caption::LineStyle style;
@@ -399,6 +404,9 @@ void CoopDrawCombatHud(int y) {
 } // namespace
 
 void CoopDrawHud(int y) {
+    if (coop::lobby::PlayingHidesHud("the party HUD")) { // coop-ingamelobby: under the lobby's screen
+        return;
+    }
     // DC_COOP_TEXDUP=1 (debug probe): at frame 400 of the floor, texture names held by two table slots.
     static int texdup_frames = 0;
     if (TestEnvOn("DC_COOP_TEXDUP") && ++texdup_frames % 600 == 150) {
@@ -489,7 +497,51 @@ void CoopDrawHud(int y) {
     int                      cells = std::max(2, (length >> 2) + 1);
     int                      alpha = life <= 0.2f * life_max ? statusAlarmRate : 0x80;
 
+    const int                own_top = y; // (this copy's own block: CoopTopStatusInfo's, at the HUD's y)
     y = y - 10 + BtActStatus.hud_shake_y + 0x3C;
+
+    // coop-splitscreen (the developer's playtest 3: the party blocks follow the location-text rule): on a split screen pane this copy's own block
+    // and the blocks of the players NOT on this screen; a pane-mate's block (they have their own pane, their own block in it) is left
+    // out, and the blocks under it close up. Only one other player has a block yet (player 2's copy: player 1's, player 1's: player 2's),
+    // so leaving it out leaves the own block alone; what was drawn under the other block (its link line, the combat HUD) moves up a
+    // block. DC_COOP_MUTATE=hud_pane_mates (twin): the pane-mate's block drawn, as before.
+    const int  other_player = mirror ? 1 : 2;
+    const bool pane_mate = SplitSameScreen(other_player) && !Mutated("hud_pane_mates");
+
+    // Test hook (DC_COOP_TEST_HUDBLOCKS=1): every 300th draw, the blocks this copy drew, top down:
+    // "coop-hud: copy of pN blocks: pA at Y, pB at Y".
+    if (static const bool said_on = TestEnvOn("DC_COOP_TEST_HUDBLOCKS"); said_on) {
+        static int draws = 0;
+        if (draws++ % 300 == 0) {
+            std::fprintf(stderr, "coop-hud: copy of p%d blocks: p%d at %d%s\n", mirror ? 2 : 1, mirror ? 2 : 1, own_top,
+                         pane_mate ? "" : (", p" + std::to_string(other_player) + " at " + std::to_string(own_top + 0x3C)).c_str());
+        }
+    }
+    if (pane_mate) {
+        bool        desync = false;
+        const char *link = NetplayStatus(desync);
+
+        if (*CoopWorldsStatus() != ' ') {
+            link = CoopWorldsStatus();
+        }
+        if (*link != '\0') {
+            dc::text::caption::LineStyle link_style;
+
+            link_style.status_font = true;
+            link_style.edge_width = 1.5f;
+            if (desync) {
+                link_style.fill[1] = link_style.fill[2] = 80;
+            }
+            dc::text::caption::DrawLine(link, 0x30 + 220.0f, (float) (y - 0x3C) + 0x34, 9.0f, 1.0f, 220.0f, link_style, 1.0f, 1.0f, nullptr);
+        }
+        NetplayDrawNotice();
+        if (Mutated("whereis_over_hud")) {
+            coop::DrawWhereIs();
+        }
+        CoopDrawWheel();
+        CoopDrawCombatHud(y - 0x3C + 0x27); // (under the own block's water row, as under the other's)
+        return;
+    }
 
     // The other player's bar is a second copy of the game's own (Jep, 2026-10-21): life, weapon with its ABS and water,
     // drawn by topStatusInfo itself with that player in the controlled character's place; its name beside it.
