@@ -873,3 +873,7 @@ coop::*::g_note_held_after
 *::g_town_p1_held
 *::g_ring_held
 *::g_town_let_go
+
+# coop-debugunlock: debug mode's loans (coop_party.cpp): which members are lent and the save's own data of each, kept aside
+# before the first loan. A story join puts that data back into the game on every copy, so a joiner or a resync takes the host's.
+coop::g_debug_loans

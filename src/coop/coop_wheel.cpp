@@ -301,7 +301,7 @@ bool R3Menu() {
 bool PlayerPickable(int chara) {
     int slot = chara >= 0 && chara < 6 ? UserStatus->equipped_weapon_slot[chara] : -1;
 
-    return chara >= 0 && chara < UserStatus->party_size && chara != UserStatus->cur_chara && UserStatus->hp[chara] > 0 && slot >= 0 && slot < 11 &&
+    return MemberAvailable(UserStatus, chara) && chara != UserStatus->cur_chara && UserStatus->hp[chara] > 0 && slot >= 0 && slot < 11 &&
            UserStatus->chara_weapons[chara][slot].item_no > 0;
 }
 
@@ -320,12 +320,12 @@ int PlayerMembers(int *out) {
         int chara = (loaded + k) % 6;
 
         if (!Mutated("ringlook")) {
-            if (chara < UserStatus->party_size && !(chara == g_partner.loaded_chara && Mutated("wheelask"))) {
+            if (MemberAvailable(UserStatus, chara) && !(chara == g_partner.loaded_chara && Mutated("wheelask"))) {
                 out[count++] = chara;
             }
             continue;
         }
-        if (chara == g_partner.loaded_chara ? chara < UserStatus->party_size && !Mutated("wheelask") : PlayerPickable(chara)) {
+        if (chara == g_partner.loaded_chara ? MemberAvailable(UserStatus, chara) && !Mutated("wheelask") : PlayerPickable(chara)) {
             if (chara != g_partner.loaded_chara && !ZonePickLegal(0, chara, false)) {
                 continue;
             }
@@ -410,14 +410,14 @@ int PadMembers(int loaded, bool town, int *out) {
         int chara = (loaded + k) % 6;
 
         if (!town && !Mutated("ringlook")) {
-            const bool joined = chara < UserStatus->party_size || (UserStatus->party_size <= 1 && chara <= CHARA_XIAO);
+            const bool joined = MemberAvailable(UserStatus, chara) || (UserStatus->party_size <= 1 && chara <= CHARA_XIAO);
 
             if (joined && !(chara == UserStatus->cur_chara && Mutated("wheelask"))) {
                 out[count++] = chara;
             }
             continue;
         }
-        if (town ? TownMemberPickable(chara) || TownTrade(1, chara) : Pickable(chara) || (chara == UserStatus->cur_chara && loaded < UserStatus->party_size && !Mutated("wheelask"))) {
+        if (town ? TownMemberPickable(chara) || TownTrade(1, chara) : Pickable(chara) || (chara == UserStatus->cur_chara && MemberAvailable(UserStatus, loaded) && !Mutated("wheelask"))) {
             if (!town && chara != UserStatus->cur_chara && !ZonePickLegal(1, chara, false)) {
                 continue;
             }
@@ -783,7 +783,7 @@ bool StepPlayerWheel(const InputPadState &pad) {
     }
 
     if (!w.open) {
-        if (((pressed & kInputSelect) != 0 || DownOpens(pressed, pad, 1)) && OwnWheels() && CoopPlainPlay() && UserStatus->party_size >= 2 &&
+        if (((pressed & kInputSelect) != 0 || DownOpens(pressed, pad, 1)) && OwnWheels() && CoopPlainPlay() && CoopPartyOpen(UserStatus) >= 2 &&
             UserStatus->hp[UserStatus->cur_chara] > 0 && BtActStatus.action_on == 0 && !InputInWindow(1)) { // (coop-dpadmenus: one rule)
             OpenPlayer();
         } else if ((pressed & kInputSelect) != 0) {
@@ -1153,7 +1153,7 @@ std::uint16_t g_town_p1_held = 0;
 bool TownP1Pickable(int chara) {
     CUserStatus *status = PartyStatus();
 
-    return status != nullptr && chara >= 0 && chara < 6 && chara < status->party_size && chara != HerTownMember();
+    return status != nullptr && MemberAvailable(status, chara) && chara != HerTownMember();
 }
 
 void OpenPlayerTown() {

@@ -42,6 +42,7 @@
 #include "dataread.hpp"
 #include "dngstatusdata.hpp"
 #include "platform/files.hpp"
+#include "platform/config.hpp" // coop-debugunlock: game.debug_mode
 #include "savedata.hpp"
 #include "dranmapfield.hpp"
 #include "dun/gameloop.hpp"
@@ -113,7 +114,7 @@ bool BlockEmpty() {
 // wait for the story (Jep, 2026-10-25: no Goro stand-in, and no mallet in the starting inventory).
 // DC_COOP_MUTATE=standin_any: any member, as before.
 bool Pickable(int chara) {
-    bool joined = chara < UserStatus->party_size || (UserStatus->party_size <= 1 && (chara <= CHARA_XIAO || Mutated("standin_any")));
+    bool joined = MemberAvailable(UserStatus, chara) || (UserStatus->party_size <= 1 && (chara <= CHARA_XIAO || Mutated("standin_any")));
 
     return chara >= 0 && chara < 6 && joined && chara != UserStatus->cur_chara && !(OwnLife(chara) && UserStatus->hp[chara] <= 0) &&
            g_partner.down_left[chara] == 0;
@@ -171,7 +172,7 @@ void PartyTestHooks(bool apply) {
         // (taken inside the floor's opening, a jump start's first partner tick: his member now, its model once the opening is over: a
         // model reloaded under the running script broke the Temple's and the cave's walk-ins)
         if (const char *p1 = TestEnv("DC_COOP_TEST_P1_CHARA")) {
-            g_p1_chara_due = std::clamp(std::atoi(p1), 0, UserStatus->party_size - 1);
+            g_p1_chara_due = std::clamp(std::atoi(p1), 0, CoopPartyOpen(UserStatus) - 1); // (coop-debugunlock: a loan too)
             UserStatus->cur_chara = (s8) g_p1_chara_due;
             // coop-statefix: his member with it, as the lobby's pick seeds it (CoopPartyLobbyPicks): the jump seeded the save's
             // Toan, and her bump off this member then found Toan held and was refused (dun0-f1-xiao came out Toan and Xiao).
@@ -222,7 +223,7 @@ int PickPartner() {
     }
 
     int current = UserStatus->cur_chara;
-    int party = std::min<int>(UserStatus->party_size, 6);
+    int party = std::min<int>(CoopPartyOpen(UserStatus), 6); // (coop-debugunlock: every member while debug mode lends them)
     int loaded = g_partner.loaded_chara;
 
     if (party <= 1) {
@@ -575,7 +576,7 @@ bool StepDown() {
 // character's own most life (CDngStatusData::Initialize gives every member its starting life, Xiao 60,
 // Goro 100, ...), kept for each member across swaps. coop-party
 bool OwnLife(int chara) {
-    return chara >= 0 && chara < 6 && chara < UserStatus->party_size && UserStatus->max_hp[chara] > 0;
+    return chara >= 0 && chara < 6 && MemberAvailable(UserStatus, chara) && UserStatus->max_hp[chara] > 0; // (coop-debugunlock: a loan's own)
 }
 
 int MaxLife() {
@@ -721,7 +722,7 @@ void LoadWeaponInto(int chara, CCharacter *holder, u_int *pack, CDataAlloc2<1> &
     int          model_no = 1;
     int          slot = status->equipped_weapon_slot[chara];
 
-    if (chara < status->party_size && slot >= 0 && slot < 11) {
+    if (MemberAvailable(status, chara) && slot >= 0 && slot < 11) { // (coop-debugunlock: a loan's weapon too)
         int item_no = status->chara_weapons[chara][slot].item_no;
 
         if (item_no >= first[chara] && item_no - first[chara] < 64) {
@@ -853,6 +854,11 @@ void GrantStandInWeapon(int chara) {
 // wiped mark leaves both copies at the join). Each tick, in town and in the dungeon. Party status
 // only, so linked copies agree.
 void StandInWeaponStep() {
+    // coop-debugunlock: the loans in town too (UserStatus is unset there; the save's dungeon status is the same party), where the
+    // story takes its members.
+    if (Enabled() && (UserStatus != nullptr || SaveData != nullptr)) {
+        DebugLoanStep(UserStatus != nullptr ? (CDngStatusData *) UserStatus : SaveData->GetDngStatus());
+    }
     if (!Enabled() || UserStatus == nullptr) {
         return;
     }
@@ -866,7 +872,7 @@ void StandInWeaponStep() {
         WEAPON_HAVE *weapons = status->chara_weapons[c];
         int          hold = -1;
 
-        if (c < status->party_size) {
+        if (c < status->party_size || DebugLoaned(status, c)) { // (coop-debugunlock: a loan's weapon carries the loan's mark)
             continue;
         }
 
@@ -972,6 +978,318 @@ void StandInWeaponStep() {
         }
     }
 }
+
+// coop-debugunlock (Jep 11-20: "debug mode on, all characters unlocked for testing ... unlocked exclusively while debug mode was
+// on, and if it was turned off it would lock them again"; saving stays allowed, the unlock is never in the save).
+//
+// Retail keys "joined" on CUserStatus::party_size alone (members join in story order: member c has joined when c < party_size;
+// the story's scripts read and write it, _SGET_PARTY_NUM / _SSET_PARTY_NUM). Retail's own debug (PAL battlemenu, DebugMode)
+// writes it: the menu's opening raises party_size to the played member, and its Characters page adds or takes members on
+// Cross / Circle, with the starting weapon. That is a save write (a debug session's save has them joined for good, the story's
+// party count past its events). So the save's party_size is never touched here: while the session's debug mode is on (the
+// game.debug_mode a link shares: the host's wins, NetplayHelloAdopt), a member not yet joined is LOANED: available everywhere
+// availability is read (the lobby, the rings, the Characters / weapon / item pages: CoopPartyOpen), with retail's starting data
+// (Initialize gives every member its starting life; the loan adds its starting weapon, level 1, marked "DbgL" in the weapon's
+// unused tail). What the loan made is put back to what the save had (the snapshot, taken before the first loan, in the state set
+// so every copy holds the same one) wherever it could leak: in every save image (BuildImage: the loaned members' own data, the
+// loan's weapons, the player's member), and in the game itself when the story really takes the member (their own data back,
+// the loan's weapons out; the story's own grant stays). Items they pick up into the bags are game progress and save as usual.
+// DC_COOP_MUTATE=debugunlock_off (the feature's twin): no loans, as before. DC_COOP_MUTATE=debugunlock_leak (the scrub's twin):
+// loans on, the save image written as it stands.
+namespace {
+
+constexpr char kLoanMark[4] = {'D', 'b', 'g', 'L'};
+
+bool LoanMarked(const WEAPON_HAVE &weapon) {
+    return std::memcmp(weapon.unk_F4, kLoanMark, sizeof kLoanMark) == 0;
+}
+
+// One member's own data in the party status (every field indexed by member).
+struct LoanMember {
+    s16         max_hp, hp, next_hp, life_step, ailment_frames, drink_next, drink_step;
+    s32         ailments, skill_owned, defense, unk_8A74, unk_8A8C;
+    float       water_max, water_now, thirst_damage;
+    s8          equipped;
+    WEAPON_HAVE weapons[11];
+};
+
+void TakeMember(const CUserStatus &s, int c, LoanMember &m) {
+    m.max_hp = s.max_hp[c];
+    m.hp = s.hp[c];
+    m.next_hp = s.next_hp[c];
+    m.life_step = s.life_step[c];
+    m.ailment_frames = s.ailment_frames[c];
+    m.drink_next = s.drink_next[c];
+    m.drink_step = s.drink_step[c];
+    m.ailments = s.ailments[c];
+    m.skill_owned = s.skill_owned[c];
+    m.defense = s.defense[c];
+    m.unk_8A74 = s.unk_8A74[c];
+    m.unk_8A8C = s.unk_8A8C[c];
+    m.water_max = s.water_max[c];
+    m.water_now = s.water_now[c];
+    m.thirst_damage = s.thirst_damage[c];
+    m.equipped = s.equipped_weapon_slot[c];
+    std::memcpy(m.weapons, s.chara_weapons[c], sizeof m.weapons);
+}
+
+// A digest of the party count and the own data of every member not joined (field by field: no padding read), for the log: the save
+// image's and the snapshot's agree when nothing of a loan reached the image.
+// kept: the snapshot's own data of those members instead of the status's (the party count still the status's).
+std::uint32_t NotJoinedDigest(const CUserStatus &s, const LoanMember *kept = nullptr) {
+    std::uint32_t h = 2166136261u;
+    auto          mix = [&h](const void *data, std::size_t size) {
+        for (std::size_t i = 0; i < size; i++) {
+            h = (h ^ ((const unsigned char *) data)[i]) * 16777619u;
+        }
+    };
+    mix(&s.party_size, sizeof s.party_size);
+    for (int c = std::max<int>(s.party_size, 1); c < 6; c++) {
+        LoanMember m;
+        if (kept != nullptr) {
+            m = kept[c];
+        } else {
+            TakeMember(s, c, m);
+        }
+        mix(&m.max_hp, sizeof m.max_hp), mix(&m.hp, sizeof m.hp), mix(&m.next_hp, sizeof m.next_hp), mix(&m.life_step, sizeof m.life_step);
+        mix(&m.ailment_frames, sizeof m.ailment_frames), mix(&m.drink_next, sizeof m.drink_next), mix(&m.drink_step, sizeof m.drink_step);
+        mix(&m.ailments, sizeof m.ailments), mix(&m.skill_owned, sizeof m.skill_owned), mix(&m.defense, sizeof m.defense);
+        mix(&m.unk_8A74, sizeof m.unk_8A74), mix(&m.unk_8A8C, sizeof m.unk_8A8C), mix(&m.water_max, sizeof m.water_max);
+        mix(&m.water_now, sizeof m.water_now), mix(&m.thirst_damage, sizeof m.thirst_damage), mix(&m.equipped, sizeof m.equipped);
+        mix(m.weapons, sizeof m.weapons);
+    }
+    return h;
+}
+
+} // namespace
+
+// The loans' state (in the state set, build\snapshot-allow.txt: a joiner or a resync takes the host's, so a story join's put-back
+// writes alike on every copy). Reset at each start (a slot's load, the lobby's open).
+struct DebugLoans {
+    int        taken;     // the snapshot was taken (this start)
+    int        loaned;    // members loaned this start (bit per member)
+    int        cur_chara; // the save's player at the snapshot
+    LoanMember member[6]; // each member's own data at the snapshot
+};
+DebugLoans g_debug_loans = {};
+
+bool DebugUnlock() {
+    // DC_COOP_MUTATE=debugunlock_always (the debug-off control's twin): lent with debug mode off too.
+    return Enabled() && (dc::platform::ConfigGet().debug_mode || Mutated("debugunlock_always")) && !Mutated("debugunlock_off");
+}
+
+namespace {
+
+bool StandInEligible(const CUserStatus *status, int c) {
+    return status->party_size <= 1 && c == CHARA_XIAO; // (Pickable's stand-in: a party of one lends Xiao, debug or not)
+}
+
+// Member c's weapons and equipped slot put back as the save had them: each loan-marked weapon gives way to the snapshot's slot;
+// any other (the story's grant, a weapon the game gave) stays; the equipped slot is the snapshot's while it holds a weapon, else
+// an unmarked starting weapon's (the story's), else none.
+void PutBackWeapons(CUserStatus *status, int c, const LoanMember &was) {
+    for (int slot = 0; slot < 11; slot++) {
+        if (LoanMarked(status->chara_weapons[c][slot])) {
+            status->chara_weapons[c][slot] = was.weapons[slot];
+        }
+    }
+    s8 equipped = was.equipped;
+    if (!(equipped >= 0 && equipped < 11 && status->chara_weapons[c][equipped].item_no > 0)) {
+        for (int slot = 0; slot < 10; slot++) {
+            if (IsStarter(c, status->chara_weapons[c][slot].item_no)) {
+                equipped = (s8) slot;
+                break;
+            }
+        }
+    }
+    status->equipped_weapon_slot[c] = equipped;
+}
+
+void PutBackMember(CUserStatus *status, int c, const LoanMember &m, bool weapons) {
+    status->max_hp[c] = m.max_hp;
+    status->hp[c] = m.hp;
+    status->next_hp[c] = m.next_hp;
+    status->life_step[c] = m.life_step;
+    status->ailment_frames[c] = m.ailment_frames;
+    status->drink_next[c] = m.drink_next;
+    status->drink_step[c] = m.drink_step;
+    status->ailments[c] = m.ailments;
+    status->skill_owned[c] = m.skill_owned;
+    status->defense[c] = m.defense;
+    status->unk_8A74[c] = m.unk_8A74;
+    status->unk_8A8C[c] = m.unk_8A8C;
+    status->water_max[c] = m.water_max;
+    status->water_now[c] = m.water_now;
+    status->thirst_damage[c] = m.thirst_damage;
+    if (weapons) {
+        PutBackWeapons(status, c, m);
+    }
+}
+
+// The loan's starting weapon (as retail's debug gives one: GetItem of the starting weapon, equipped), marked; once its mark is
+// gone (the game rebuilds a weapon from its data when it breaks, is repaired or built up), the one held is marked again.
+void ArmLoan(CDngStatusData *status, int c) {
+    WEAPON_HAVE *weapons = status->chara_weapons[c];
+    int          hold = -1;
+
+    for (int slot = 0; slot < 11; slot++) {
+        if (weapons[slot].item_no > 0 && LoanMarked(weapons[slot])) {
+            return;
+        }
+        if (hold < 0 && slot < 10 && IsStarter(c, weapons[slot].item_no)) {
+            hold = slot;
+        }
+    }
+    const int equipped = status->equipped_weapon_slot[c];
+    if (equipped >= 0 && equipped < 10 && weapons[equipped].item_no > 0) {
+        hold = equipped;
+    }
+    if (hold < 0) {
+        const int overflow = status->overflow_flag;
+        status->GetItem(StarterWeapon(c), 0);
+        status->overflow_flag = overflow;
+        for (int slot = 0; hold < 0 && slot < 10; slot++) {
+            if (IsStarter(c, weapons[slot].item_no)) {
+                hold = slot;
+            }
+        }
+        if (hold < 0) {
+            return;
+        }
+        std::printf("coop-debugunlock: member %d (not joined) lent its starting weapon %d (slot %d)\n", c, weapons[hold].item_no, hold);
+    }
+    std::memcpy(weapons[hold].unk_F4, kLoanMark, sizeof kLoanMark);
+    status->equipped_weapon_slot[c] = (s8) hold;
+}
+
+} // namespace
+
+bool DebugLoaned(const CUserStatus *status, int chara) {
+    return status != nullptr && chara > 0 && chara < 6 && chara >= status->party_size && !StandInEligible(status, chara) && DebugUnlock();
+}
+
+bool MemberAvailable(const CUserStatus *status, int chara) {
+    return status != nullptr && chara >= 0 && chara < 6 && (chara < status->party_size || DebugLoaned(status, chara));
+}
+
+namespace {
+
+// The snapshot: every member's own data as status has it, a loan's weapon never in it (a snapshot taken from a game a loan already
+// armed, as a menu's local load before its resync steps the world it left, keeps the loan's slot as the empty slot it was).
+void TakeLoanSnapshot(const CUserStatus &status, const char *why) {
+    g_debug_loans.taken = 1;
+    for (int m = 0; m < 6; m++) {
+        TakeMember(status, m, g_debug_loans.member[m]);
+        for (WEAPON_HAVE &weapon : g_debug_loans.member[m].weapons) {
+            if (LoanMarked(weapon)) {
+                weapon = WEAPON_HAVE{};
+                weapon.item_no = -1;
+                g_debug_loans.member[m].equipped = -1;
+            }
+        }
+    }
+    std::printf("coop-debugunlock: the save's own data of the members not joined kept aside (%s, party %d, digest %08x)\n", why,
+                (int) status.party_size, NotJoinedDigest(status, g_debug_loans.member));
+}
+
+} // namespace
+
+void DebugLoansReset(const char *why, int save_player, const CUserStatus *loaded) {
+    if (g_debug_loans.taken != 0) {
+        std::printf("coop-debugunlock: loans reset (%s)\n", why);
+    }
+    g_debug_loans = DebugLoans{};
+    g_debug_loans.cur_chara = save_player;
+    // coop-debugunlock: a slot's load keeps the loaded save's own data aside at once (with debug mode on): a menu's load is this copy's
+    // alone until its resync, and the world it steps meanwhile is the one it left, the loans in it.
+    if (loaded != nullptr && DebugUnlock()) {
+        TakeLoanSnapshot(*loaded, why);
+    }
+}
+
+// Each tick (StandInWeaponStep, town and dungeon), on every copy alike (party status and the session's debug mode only).
+void DebugLoanStep(CDngStatusData *status) {
+    // The story took a loaned member (its party count grew past them): their own data back as the save had it, the loan's weapons
+    // out; the story's own grant (its starting weapon) stays, and from here they are the story's.
+    for (int c = 1; c < 6; c++) {
+        if ((g_debug_loans.loaned & (1 << c)) != 0 && c < status->party_size) {
+            g_debug_loans.loaned &= ~(1 << c);
+            PutBackMember(status, c, g_debug_loans.member[c], true);
+            std::printf("coop-debugunlock: member %d joined in the story: the loan's data put back, the story's kept (weapon slot %d)\n", c,
+                        (int) status->equipped_weapon_slot[c]);
+        }
+    }
+    for (int c = 1; c < 6; c++) {
+        if (!DebugLoaned(status, c)) {
+            continue;
+        }
+        if (g_debug_loans.taken == 0) {
+            TakeLoanSnapshot(*status, "before the first loan");
+        }
+        g_debug_loans.loaned |= 1 << c;
+        ArmLoan(status, c);
+    }
+}
+
+} // namespace coop
+
+int CoopPartyOpen(const CUserStatus *status) {
+    return status == nullptr ? 0 : coop::DebugUnlock() ? 6 : status->party_size;
+}
+
+bool CoopDebugLoans() {
+    return coop::DebugUnlock();
+}
+
+// The save image (memorycardaccess.cpp's BuildImage, every save: a slot, the autosave, the link's): the loans taken out, so a
+// debug session's save holds the save's own story and party (party_size is never changed by a loan) and its members as they were.
+void CoopDebugLoanScrub(CSaveData *image) {
+    using namespace coop;
+    CDngStatusData *status = image != nullptr ? image->GetDngStatus() : nullptr;
+
+    if (status == nullptr) {
+        return;
+    }
+    if (coop::Mutated("debugunlock_leak")) { // (the twin: the image as it stands, said with its digest)
+        std::printf("coop-debugunlock: the save written without the loans (twin: as it stands, party %d, player %d, digest %08x, kept aside %08x)\n",
+                    (int) status->party_size, (int) status->cur_chara, NotJoinedDigest(*status), NotJoinedDigest(*status, g_debug_loans.member));
+        return;
+    }
+    int put = 0;
+    for (int c = 1; c < 6; c++) {
+        const bool loaned = (g_debug_loans.loaned & (1 << c)) != 0; // (joined since, not yet put back in the game: put back here too)
+        bool       marked = false;
+        for (const WEAPON_HAVE &weapon : status->chara_weapons[c]) {
+            marked = marked || LoanMarked(weapon);
+        }
+        if (loaned && g_debug_loans.taken != 0) {
+            PutBackMember(status, c, g_debug_loans.member[c], true);
+            put++;
+        } else if (marked) { // (no snapshot on this copy: the loan's weapons out all the same)
+            for (WEAPON_HAVE &weapon : status->chara_weapons[c]) {
+                if (LoanMarked(weapon)) {
+                    weapon = WEAPON_HAVE{};
+                    weapon.item_no = -1;
+                }
+            }
+            status->equipped_weapon_slot[c] = -1;
+            put++;
+        }
+    }
+    const int cur = status->cur_chara;
+    if (cur > 0 && cur < 6 && cur >= status->party_size && (g_debug_loans.loaned & (1 << cur)) != 0) {
+        const int was = g_debug_loans.cur_chara >= 0 && g_debug_loans.cur_chara < status->party_size ? g_debug_loans.cur_chara : CHARA_TOAN;
+        std::printf("coop-debugunlock: the save's player %d (loaned) saved as %d\n", (int) status->cur_chara, was);
+        status->cur_chara = (s8) was;
+        put++;
+    }
+    if (put > 0 || g_debug_loans.taken != 0) {
+        std::printf("coop-debugunlock: the save written without the loans (%d put back, party %d, player %d, digest %08x, kept aside %08x)\n", put,
+                    (int) status->party_size, (int) status->cur_chara, NotJoinedDigest(*status), NotJoinedDigest(*status, g_debug_loans.member));
+    }
+}
+
+namespace coop {
 
 // coop-fx51b (tests; v-standin-weapon on a fixture): DC_COOP_TEST_STANDIN_REGRANT=1: once a state fixture is put back,
 // the stand-in's co-op weapon comes out and GrantStandInWeapon gives it again, as a fresh party's partner load does. The
@@ -2510,6 +2828,7 @@ void CoopPartyLoad(const std::filesystem::path &save_directory) {
 
     coop::SetPick(1, -1, coop::MemberWhy::kLoad);
     if (SaveData != nullptr) {
+        coop::DebugLoansReset("slot load", SaveData->GetDngStatus()->cur_chara, SaveData->GetDngStatus()); // coop-debugunlock
         coop::MemberSeed(SaveData->GetDngStatus()->cur_chara); // (the save's player, until the lobby's pick)
     }
     for (int p = 2; p < coop::kMaxPlayers; p++) {
@@ -2523,7 +2842,7 @@ void CoopPartyLoad(const std::filesystem::path &save_directory) {
     CDngStatusData *status = SaveData->GetDngStatus();
     int             pick = picks[1];
 
-    if (status == nullptr || pick >= status->party_size || pick == status->cur_chara) {
+    if (status == nullptr || !coop::MemberAvailable(status, pick) || pick == status->cur_chara) { // (coop-debugunlock: a loan while debug mode is on)
         std::printf("coop: pad 2's saved pick %d skipped (not joined, or the player's)\n", pick);
         return;
     }
@@ -2580,7 +2899,7 @@ void CoopPartyLobbyPicks(int host, int guest, bool new_game) {
     }
     CDngStatusData *status = SaveData != nullptr ? SaveData->GetDngStatus() : nullptr;
 
-    if (status != nullptr && host >= 0 && host < status->party_size && host != status->cur_chara) {
+    if (status != nullptr && coop::MemberAvailable(status, host) && host != status->cur_chara) { // (coop-debugunlock: a loan too)
         status->cur_chara = (s8) host;
     }
     // coop-memberowner (Jep's rule 11-14: the lobby's pick is the member each player starts as, his first recorded one): player 1's

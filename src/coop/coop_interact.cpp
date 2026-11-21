@@ -2791,7 +2791,7 @@ bool Interact() {
         state->event->name[3] >= '0' && state->event->name[3] <= '5' && state->event->name[4] == '_' && !Mutated("allyspot")) {
         int member = state->event->name[3] - '0';
 
-        if (member == g_partner.loaded_chara && member != UserStatus->cur_chara && member < UserStatus->party_size) {
+        if (member == g_partner.loaded_chara && member != UserStatus->cur_chara && MemberAvailable(UserStatus, member)) {
             AskSwap(1, UserStatus->cur_chara, member);
             std::printf("coop: partner found %d's spot %s; asking the player to swap\n", member, state->event->name);
             return true;
@@ -2804,7 +2804,7 @@ bool Interact() {
     if (state != nullptr && state->event->chara_no >= 0 && state->event->chara_no < 6 && !Mutated("memberdoor")) {
         int member = state->event->chara_no;
 
-        if (member == g_partner.loaded_chara && member != UserStatus->cur_chara && member < UserStatus->party_size) {
+        if (member == g_partner.loaded_chara && member != UserStatus->cur_chara && MemberAvailable(UserStatus, member)) {
             AskSwap(1, UserStatus->cur_chara, member);
             std::printf("coop: partner at %d's event %s; asking the player to swap\n", member, state->event->name);
             return true;

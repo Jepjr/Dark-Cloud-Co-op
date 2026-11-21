@@ -412,7 +412,7 @@ void MemberRestoreTick() {
     }
     const int slot = UserStatus->equipped_weapon_slot[kept];
 
-    if (kept >= UserStatus->party_size || slot < 0 || slot >= 11 || UserStatus->hp[kept] <= 0 || (g_partner.loaded_chara >= 0 && g_partner.choice == kept)) {
+    if (!MemberAvailable(UserStatus, kept) || slot < 0 || slot >= 11 || UserStatus->hp[kept] <= 0 || (g_partner.loaded_chara >= 0 && g_partner.choice == kept)) {
         std::fprintf(stderr, "coop: player 1's kept member %d cannot play this floor (party %d, slot %d, life %d, her pick %d): he stays %d\n", kept,
                      (int) UserStatus->party_size, slot, (int) UserStatus->hp[kept], g_partner.choice, (int) UserStatus->cur_chara);
         return;

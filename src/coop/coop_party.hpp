@@ -1,6 +1,7 @@
 #pragma once
 
 #include "coop/game_ns.hpp"
+#include "coop/coop_debugunlock.hpp"
 
 // The partner's character: which member it is, its life, its model, weapon and motions, where it is
 // put, pad 2's member swap, and lying down and getting up.
@@ -14,6 +15,17 @@ class CCharacter;
 } // namespace dc::game
 
 namespace coop {
+
+// coop-debugunlock (coop_party.cpp): the session's debug mode lends the members not yet joined (DC_COOP_MUTATE=debugunlock_off:
+// not). DebugLoaned: chara is lent now (not joined, not the party of one's stand-in Xiao). MemberAvailable: joined or lent.
+bool DebugUnlock();
+bool DebugLoaned(const CUserStatus *status, int chara);
+bool MemberAvailable(const CUserStatus *status, int chara);
+// A start's loans begin afresh (the lobby's open, a slot's load); save_player: the save's own player (the save image's when the
+// player plays a loan); loaded: a slot's loaded status, its own data kept aside at once (else before the first loan).
+void DebugLoansReset(const char *why, int save_player, const CUserStatus *loaded);
+// Each tick (StandInWeaponStep): arms each loan (its starting weapon), and puts a loan's data back when the story takes it.
+void DebugLoanStep(CDngStatusData *status);
 
 bool BlockEmpty();
 bool Pickable(int chara);

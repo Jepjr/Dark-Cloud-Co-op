@@ -1,0 +1,13 @@
+# port/src/battlemenu/weapon_menu.cpp from Chronicle's port/src/battlemenu/weapon_menu.cpp (build\sync-from-coop.ps1). Chronicle's lines appear only as hashes.
+target port/src/battlemenu/weapon_menu.cpp
+base port/src/battlemenu/weapon_menu.cpp
+from 1f7211a13e2cf513bbed50824504e6e9aa5b82d4
+to 8d14326423d4d2eeb8a8fb4bb92be55babb2556b
+@@ -3,0 +4,1
++#include "coop/coop_debugunlock.hpp" // Jep (co-op), coop-debugunlock: CoopPartyOpen (the members on offer)
+@@ -723,1 +724,1
+- 128ea662d8667746
++                    if (CoopPartyOpen(BtlMenuStatusPt) <= i) {
+@@ -821,1 +822,1
+- 66bc07e88f49684b
++            if (CoopPartyOpen(BtlMenuStatusPt) > 1) {

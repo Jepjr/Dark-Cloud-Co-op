@@ -423,7 +423,11 @@ int Present() {
 
 // Members on offer: the save's party, and the next members in story order until there are as many as players (Jep, 20:45Z:
 // N players always have N members; a party of one still lends Xiao, as the game's stand-in rule does).
+// coop-debugunlock: while the session's debug mode is on, all six (CoopPartyOpen: those not joined are lent, never saved).
 int Usable() {
+    if (CoopDebugLoans()) {
+        return kSeats;
+    }
     return std::clamp(std::max({g.party, 2, Present()}), 1, kSeats);
 }
 
@@ -3010,6 +3014,7 @@ void Open(bool new_game) {
     g.local_only = local_only;
     g.new_game = new_game;
     g.party = new_game || UserStatus == nullptr ? 1 : std::clamp<int>(UserStatus->party_size, 1, kSeats);
+    coop::DebugLoansReset("lobby", new_game || UserStatus == nullptr ? 0 : UserStatus->cur_chara, new_game ? nullptr : UserStatus); // coop-debugunlock: a start's loans are its own
     // Test hook (DC_LOBBY_TEST_PARTY=N, a look's only): the party as if N members had joined (Ruby's card is the 4th).
     if (const int party = TestEnvInt("DC_LOBBY_TEST_PARTY", 0); party > 0) {
         g.party = std::clamp(party, 1, kSeats);
@@ -3026,8 +3031,8 @@ void Open(bool new_game) {
         std::fprintf(stderr, "lobby: option.pac not read: no message windows\n");
     }
 
-    std::fprintf(stderr, "lobby: open (%s, party %d, usable %d, local players %s%s)\n", new_game ? "new game" : "slot loaded", g.party, Usable(),
-                 LocalName(Local()), local_only ? ", local only" : "");
+    std::fprintf(stderr, "lobby: open (%s, party %d, usable %d%s, local players %s%s)\n", new_game ? "new game" : "slot loaded", g.party, Usable(),
+                 CoopDebugLoans() ? " (debug mode lends every member)" : "", LocalName(Local()), local_only ? ", local only" : "");
     g.opened = std::chrono::steady_clock::now();
     // coop-consent: the outside IP as its player left it (hidden until shown once). DC_CONSENT_MUTATE=ip_forget: never kept.
     g.ip_shown = !TestEnvIs("DC_CONSENT_MUTATE", "ip_forget") && dc::platform::ConfigGet().lobby_show_ip;

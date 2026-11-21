@@ -169,7 +169,7 @@ int PartnerChara() {
         return g_partner.loaded_chara;
     }
 
-    for (int i = 0; Status() != nullptr && i < Status()->party_size && i < 6; i++) {
+    for (int i = 0; Status() != nullptr && i < CoopPartyOpen(Status()) && i < 6; i++) {
         if (i != Status()->cur_chara) {
             return i;
         }

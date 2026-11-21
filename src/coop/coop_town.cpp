@@ -278,7 +278,7 @@ InputPadState Pad2() {
 
 // The party in town: the save's dungeon status (UserStatus is the dungeon's and unset here).
 int PartySize() {
-    return SaveData->GetDngStatus()->party_size;
+    return CoopPartyOpen(SaveData->GetDngStatus()); // coop-debugunlock: every member while debug mode lends them
 }
 
 // Whether pad 2 may play chara in town: never Toan (the town's player), and a member who has joined;
