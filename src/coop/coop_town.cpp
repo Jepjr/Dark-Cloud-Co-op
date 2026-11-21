@@ -6509,19 +6509,31 @@ static bool VillagersStand() {
 // map's object animations, the clock) and MainMode (the walkers, the villagers) are both left out (editloop's ED_MODE_MENU). Together, a
 // player's menu leaves the town in its walk (coop-stage4 4b), which steps them all for whoever walks on. With every present player in the
 // town in a menu (InMenuState) the walk's MainEditMode holds those as retail's menu does (the clock already stands: CoopTalkWorldHeld); the
-// first player out of their menu and they step again, that tick. Only the town outdoors, linked and together: apart each copy is its own
-// player's game, retail's menu mode. Players elsewhere (other zones) are not present (TownPlayerPresent) and do not count.
+// first player out of their menu and they step again, that tick. Only linked and together: apart each copy is its own player's game,
+// retail's menu mode. Players elsewhere (other zones) are not present (AreaPlayerPresent) and do not count.
 // DC_COOP_MUTATE=menus_world_runs (twin): they step on, as before.
-static long long g_world_still_ticks = 0; // (the test's trace: the town ticks held)
+// coop-roompause (Jep 11-21: "menu, everyone in this area: everything stands"): a room the same, by this one rule. Retail's room under its
+// menu (edit_in's EditInLoop, ED_IN_MODE_MENU_INIT/MENU) plays no object animation, steps no water and no villager (MENU_INIT holds each on
+// its frame; MENU steps none). Together both menus are local and the room stays in its walk, which stepped all three under the players'
+// menus. Now with every player in the room (on this side of its door: TownPartnerShown; players 3 up by the actor table) in a menu, the
+// room's walk holds them; the first one out and they step again, that tick. The same twin (menus_world_runs) turns town and room off.
+static long long g_world_still_ticks = 0; // (the test's trace: the town's or room's ticks held)
 
-bool CoopTownWorldStill() {
-    if (!Linked() || CoopWorldsApart() || EdInteriorFlag != 0 || ::GameMode != ED_MODE_WALK || Mutated("menus_world_runs")) {
+// Player k (0 up) plays this area: the town's walkers outdoors; indoors those on the room's side of its door (her body as her last step
+// left it: asked at the room's tick start, before its first step puts her away for her own step to show her again).
+static bool AreaPlayerPresent(int k) {
+    return EdInteriorFlag == 0 || k != 1 ? TownPlayerPresent(k) : coop::TownPartnerShown(nullptr, nullptr) && g_town.body != nullptr;
+}
+
+// Whether every player in this area is in a menu (two or more of them) with the area in its walk: the one decision for town and room.
+static bool AreaAllInMenus(bool walks) {
+    if (!Linked() || CoopWorldsApart() || !walks) {
         return false;
     }
     int here = 0;
 
     for (int k = 0; k < coop::kMaxPlayers; k++) {
-        if (!TownPlayerPresent(k)) {
+        if (!AreaPlayerPresent(k)) {
             continue;
         }
         if (!InMenuState(k)) {
@@ -6532,10 +6544,20 @@ bool CoopTownWorldStill() {
     return here >= 2;
 }
 
-// Once a tick from MainEditMode: whether the town's world steps hold this tick (and the trace's count, and its line as it changes).
-bool CoopTownWorldStillStep() {
+// (room_mode: indoors the room's mode this tick, edit_in's own; outdoors unused)
+static bool AreaWalks(int room_mode) {
+    return EdInteriorFlag == 0 ? ::GameMode == ED_MODE_WALK : room_mode == 0; // ED_IN_MODE_WALK
+}
+
+bool CoopTownWorldStill() {
+    return !Mutated("menus_world_runs") && AreaAllInMenus(AreaWalks(CoopTownIndoorMode()));
+}
+
+// Once a tick (the town's MainEditMode; the room's tick start, room_mode its mode): whether the area's world steps hold this tick (and the
+// trace's count, and its line as it changes).
+bool CoopTownWorldStillStep(int room_mode) {
     static bool was = false;
-    const bool  still = CoopTownWorldStill();
+    const bool  still = !Mutated("menus_world_runs") && AreaAllInMenus(AreaWalks(room_mode));
 
     g_world_still_ticks += still ? 1 : 0;
     if (still != was) {
@@ -6543,15 +6565,73 @@ bool CoopTownWorldStillStep() {
         char in[32] = "";
         int  at = 0;
 
-        for (int k = 0; k < coop::kMaxPlayers; k++) { // (who is in a menu now: the trace's players still in one as the town steps again)
-            if (TownPlayerPresent(k) && InMenuState(k)) {
+        for (int k = 0; k < coop::kMaxPlayers; k++) { // (who is in a menu now: the trace's players still in one as the area steps again)
+            if (AreaPlayerPresent(k) && InMenuState(k)) {
                 at += std::snprintf(in + at, sizeof in - at, "%s%d", at > 0 ? " " : "", k + 1);
             }
         }
-        std::fprintf(stderr, "coop-town: the town %s (every player in a menu) at link tick %lld, players in a menu: %s\n", still ? "stands" : "steps again",
-                     (long long) NetplayLinkTick(), at > 0 ? in : "none");
+        std::fprintf(stderr, "coop-town: the %s %s (every player in a menu) at link tick %lld, players in a menu: %s\n", EdInteriorFlag != 0 ? "room" : "town",
+                     still ? "stands" : "steps again", (long long) NetplayLinkTick(), at > 0 ? in : "none");
     }
     return still;
+}
+
+// coop-roompause's test trace (DC_COOP_DEBUG, indoors, together): each tick, after the room's step, a fingerprint of the room's villagers
+// (places and motion times) and of its object animations: the first tick each changes after standing 30 or more, and every 60 ticks how
+// many ticks each changed on, labelled by the rule's own reading (every player in the room in a menu, twin or not) or free.
+void CoopTownRoomStillTrace(int room_mode, const OBJ_ANIME_SEQ *anime, int anime_count) {
+    struct Still {
+        double    was = 0.0;
+        long long from = -1;
+        int       changed = 0;
+    };
+    static Still villagers;
+    static Still anims;
+    static int   ticks = 0;
+    static int   menus_ticks = 0;
+
+    if (!CoopDebug() || EdInteriorFlag == 0 || !Linked() || CoopWorldsApart()) {
+        return;
+    }
+    double vil = 0.0;
+    double anim = 0.0;
+    int    drawn = 0;
+
+    for (int i = 0; i < 10; i++) {
+        if (EdVillager[i].initialized == 0) {
+            continue;
+        }
+        float at[4] = {};
+
+        EdVillager[i].GetPosition(at);
+        vil += (i + 1) * (double) at[0] + (i + 11) * (double) at[2] + (i + 21) * (double) EdVillager[i].motion_type.state.time;
+        drawn += EdVillager[i].draw_enabled != 0 ? 1 : 0;
+    }
+    for (int i = 0; anime != nullptr && i < anime_count; i++) {
+        anim += (i + 1) * ((double) anime[i].current[0] + 3.0 * anime[i].current[1] + 7.0 * anime[i].current[2]);
+    }
+    auto look = [](Still &st, double now, const char *what) {
+        if (now != st.was || st.from < 0) {
+            if (st.from >= 0 && NetplayLinkTick() - st.from >= 30) {
+                std::fprintf(stderr, "coop-town: test: the room's %s move again at link tick %lld, after standing %lld ticks (held %lld ticks)\n", what,
+                             (long long) NetplayLinkTick(), NetplayLinkTick() - st.from, g_world_still_ticks);
+            }
+            st.changed += st.from >= 0 ? 1 : 0;
+            st.was = now;
+            st.from = NetplayLinkTick();
+        }
+    };
+    look(villagers, vil, "villagers");
+    look(anims, anim, "object animations");
+    menus_ticks += AreaAllInMenus(AreaWalks(room_mode)) ? 1 : 0;
+    if (++ticks % 60 == 0) {
+        std::fprintf(stderr, "coop-town: test: the room %s (%s): its villagers changed on %d ticks (%d drawn), its object animations (%d) on %d, at link tick %lld\n",
+                     EdInteriorName, menus_ticks == 60 ? "every player in a menu" : menus_ticks == 0 ? "free" : "changing", villagers.changed, drawn, anime_count,
+                     anims.changed, (long long) NetplayLinkTick());
+        villagers.changed = 0;
+        anims.changed = 0;
+        menus_ticks = 0;
+    }
 }
 
 long long CoopTownWorldStillTicks() {

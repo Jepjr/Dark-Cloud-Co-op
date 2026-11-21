@@ -11,6 +11,7 @@ class CCharacter;
 class CCamera;
 class CGamePad;
 class CTexAnimeData;
+struct OBJ_ANIME_SEQ; // coop-roompause (CoopTownRoomStillTrace)
 } // namespace dc::game
 
 // Player 2 in town (game.coop): pad 2's left stick walks the partner beside Toan in the towns, the way
@@ -131,8 +132,11 @@ bool  CoopTownVillagersHeld();
 float CoopTownNearestPlayer(const float *villager, float from_game_player);
 // coop-townpause (Jep 11-21): every present player in the town in a menu: the walk's world steps (water, wind, map motions and animations) hold,
 // as under retail's menu. ...Step: once a tick from MainEditMode (counts and traces); ...Ticks: the ticks held (the test's trace).
+// coop-roompause: a room the same (every player in the room in a menu): ...Step at the room's tick start with its mode (edit_in's own);
+// ...RoomStillTrace: the test's numbers (DC_COOP_DEBUG), after the room's step.
 bool      CoopTownWorldStill();
-bool      CoopTownWorldStillStep();
+bool      CoopTownWorldStillStep(int room_mode = -1);
+void      CoopTownRoomStillTrace(int room_mode, const OBJ_ANIME_SEQ *anime, int anime_count);
 long long CoopTownWorldStillTicks();
 bool  CoopTownBodyStands(int player, float *pos); // coop-georamavillagers: player (1 up)'s body standing in the town, not while they build
 // opt8 (Jep 11-09: one talk path for every player): each player's talk from a slot of its own (coop_town.cpp).
@@ -172,6 +176,7 @@ namespace dc::game {
 class CCamera;
 class CGamePad;
 class CTexAnimeData;
+struct OBJ_ANIME_SEQ; // coop-roompause (CoopTownRoomStillTrace)
 } // namespace dc::game
 CCamera *CoopTownHerRoomEventCamera(CCamera *room);
 // Toan's draw during her event: the event's info with its player drawn (he walks), else event as given.
@@ -320,6 +325,7 @@ namespace dc::game {
 class CCamera;
 class CGamePad;
 class CTexAnimeData;
+struct OBJ_ANIME_SEQ; // coop-roompause (CoopTownRoomStillTrace)
 } // namespace dc::game
 void CoopTownViewEnd(CCamera *camera = nullptr);
 // The camera the town's sky is drawn around (EditMainDraw's EdDrawSky): player 2's own on her copy while the frame is
