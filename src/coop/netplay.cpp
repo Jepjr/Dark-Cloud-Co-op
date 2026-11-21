@@ -642,7 +642,7 @@ void SetWaiting(char *status, std::size_t size, int player) {
     } else if (player == 1 && NetUpnpState() == kUpnpFailed) { // coop-upnp
         std::snprintf(status, size, "Waiting for player 2 (%s)", forward);
     } else {
-        std::snprintf(status, size, "Waiting for player %d", 3 - player);
+        std::snprintf(status, size, "Waiting for player %d", coop::OtherOf(player));
     }
 }
 
@@ -1201,9 +1201,10 @@ struct Link {
     bool          arrival_cut = false;  // and this floor join's arrival walk is that one's: played and shown on its own screen
     Slot          local[kRing];
     Slot          remote[kRing];
-    InputPadState synced[2];
-    InputPadState previous[2];
-    InputPadState routed[2];
+    // coop-six wave 2: one per player (by player number - 1); players 3-6 stay at rest until their seats play.
+    InputPadState synced[coop::kMaxPlayers];
+    InputPadState previous[coop::kMaxPlayers];
+    InputPadState routed[coop::kMaxPlayers];
     // (coop-wave2: menu_owner, menu_tick, menu_seen and held retired: player 2's claim of port 1 for retail's menu, a 2-player
     // single field, had no way left to happen: linked play is always co-op, where every player's menu is their own local one.)
     std::int64_t  sums_frame[8] = {-1, -1, -1, -1, -1, -1, -1, -1};
@@ -1320,6 +1321,27 @@ struct Link {
 };
 
 Link g_link;
+
+// coop-six (wave 0): the player at the other end of the link (two copies link today; wave 3 gives each peer its own).
+int LinkPeerPlayer() {
+    return coop::OtherOf(g_link.player);
+}
+
+InputPadState Neutral();
+bool          SeatsOn(); // coop-six wave 2b (below, beside Send)
+// coop-six wave 2b: the checksum without the test seats, for a state file's own check (its saved sum was taken with no seats).
+bool          g_sum_without_seats = false;
+std::uint32_t SeatsHash();
+
+// coop-six wave 2: every player's agreed pad (and the one before) at rest; with routed, the routed ones too.
+void LinkPadsRest(bool routed) {
+    for (int k = 0; k < coop::kMaxPlayers; k++) {
+        g_link.synced[k] = g_link.previous[k] = Neutral();
+        if (routed) {
+            g_link.routed[k] = Neutral();
+        }
+    }
+}
 int  g_game_pad_player = 1; // coop-scriptmenus: whose agreed pad port 0 carries (NetplayGamePadPlayer)
 
 // coop-localfix2: this copy sends the catch-up's state (and plays on), or takes it (and catches up).
@@ -1943,7 +1965,7 @@ void SayLeaving(std::int64_t apart_at = -1, bool ended = false, bool ending = fa
     }
     g_link.told_session = g_link.session;
 
-    std::fprintf(stderr, "netplay: told player %d this copy is leaving\n", 3 - g_link.player);
+    std::fprintf(stderr, "netplay: told player %d this copy is leaving\n", LinkPeerPlayer());
 }
 
 // coop-catchupdrop (Jep's 2026-11-04 pack 8, third try: his copy gave up her house-out catch-up after kLoadWaitMs with
@@ -1963,7 +1985,7 @@ void SayGaveUp() {
         NetSocketSend(&leave, sizeof leave);
     }
     g_link.told_session = g_link.session;
-    std::fprintf(stderr, "netplay: told player %d this copy gave up the catch-up\n", 3 - g_link.player);
+    std::fprintf(stderr, "netplay: told player %d this copy gave up the catch-up\n", LinkPeerPlayer());
 }
 
 // While linked, mouse events never reach the queue Kazarov's input reads (an SDL event filter runs before it), so neither
@@ -2140,7 +2162,7 @@ std::string PeerName(const NetplayHello &peer) {
         from = "its Hello's profile";
     }
     if (name.empty()) {
-        name = "Player " + std::to_string(peer.player >= 1 && peer.player <= 6 ? (int) peer.player : 3 - g_link.player);
+        name = "Player " + std::to_string(peer.player >= 1 && peer.player <= 6 ? (int) peer.player : LinkPeerPlayer());
         from = "no profile";
     }
     std::fprintf(stderr, "netplay: notice names player %u (id %016llx) '%s' (%s; at %s, the log alone)\n", (unsigned) peer.player,
@@ -2184,7 +2206,7 @@ struct AreaLine {
 
 AreaLine AreaNotice(bool entered, int mover) {
     static const char *const names[6] = {"Toan", "Xiao", "Goro", "Ruby", "Ungaga", "Osmond"};
-    const int                who = mover >= 1 && mover <= coop::kMaxPlayers && !NetplayMutated("notice_names_other") ? mover : 3 - g_link.player;
+    const int                who = mover >= 1 && mover <= coop::kMaxPlayers && !NetplayMutated("notice_names_other") ? mover : LinkPeerPlayer();
     int                      chara = -1;
     AreaLine                 line;
 
@@ -2192,7 +2214,7 @@ AreaLine AreaNotice(bool entered, int mover) {
     if (who == 1) {
         chara = mode == GAME_MODE_DUNGEON && UserStatus != nullptr ? (int) UserStatus->cur_chara : 0;
     } else {
-        chara = mode == GAME_MODE_DUNGEON ? coop::g_partner.loaded_chara : CoopTownPartnerMember();
+        chara = mode == GAME_MODE_DUNGEON ? coop::CurBody().loaded_chara : CoopTownPartnerMember();
     }
 
     const std::string name = NetplayShownName(who);
@@ -2412,7 +2434,7 @@ void JoinLoadNoteDropOf(std::uint64_t id) {
     if (mode == GAME_MODE_DUNGEON && UserStatus != nullptr && !CoopWorldsApart() && CoopWorldsHereFloor() >= 0 && !NetplayMutated("rejoin_forgets_floor")) {
         g_join_drops[id] = JoinDrop{(int) selectMapNo, (int) UserStatus->cur_floor, g_floor_builds};
         std::fprintf(stderr, "joinload: player %d (id %016llx) dropped on dungeon %d floor %d (build %d): a new copy of it rejoins beside player 1 while he is there\n",
-                     3 - g_link.player, (unsigned long long) id, (int) selectMapNo, (int) UserStatus->cur_floor + 1, g_floor_builds);
+                     LinkPeerPlayer(), (unsigned long long) id, (int) selectMapNo, (int) UserStatus->cur_floor + 1, g_floor_builds);
     } else {
         g_join_drops.erase(id);
     }
@@ -2739,7 +2761,7 @@ void JoinLoadApply() {
     g_adopt_note.clear();
     std::fprintf(stderr, "joinload: loaded in from player 1's game: town map %d as a save load (its start event), apart; player 1 in mode %d map %d floor %d; "
                          "save %08x, player 2 plays %d (%s), bag %s, %u quest bytes [t %lld]\n",
-                 town, host_mode, host_map, host_floor, SaveSum(nullptr), coop::g_partner.choice, name[0] != '\0' ? name : "no profile",
+                 town, host_mode, host_map, host_floor, SaveSum(nullptr), coop::CurBody().choice, name[0] != '\0' ? name : "no profile",
                  pick_bag.empty() ? "the host's" : "its profile's", quests, LogMs());
 }
 
@@ -3061,7 +3083,7 @@ void Close(const char *why) {
     }
     g_apart_mover = 0;
     std::fprintf(stderr, "netplay: link down at tick %lld: %s; this copy plays on alone and waits for player %d\n", (long long) g_link.tick,
-                 why, 3 - g_link.player);
+                 why, LinkPeerPlayer());
     g_link.up = false;
     g_keepalive_on = false;
     g_link.listening = true;
@@ -3076,7 +3098,7 @@ void Close(const char *why) {
         g_link.rtt_avg_ms = -1.0;
     }
     g_link.hello_due = std::chrono::steady_clock::now();
-    std::snprintf(g_link.status, sizeof g_link.status, "Link lost: waiting for player %d", 3 - g_link.player);
+    std::snprintf(g_link.status, sizeof g_link.status, "Link lost: waiting for player %d", LinkPeerPlayer());
 
     // coop-floorsnap: the host left on a dungeon floor under control (player 2 went apart or dropped) takes a checkpoint
     // there and records on, so player 2 can come back onto this floor by its snapshot (the floor's own start was linked,
@@ -3221,7 +3243,7 @@ int MergeSourceWord(const NetplayHello &mine) {
         return 1;
     }
     // (this copy stayed: its own player's state; else the other's)
-    const int source = stay != 0 ? g_link.player : 3 - g_link.player;
+    const int source = stay != 0 ? g_link.player : LinkPeerPlayer();
 
     return source == 2 ? 2 : 3;
 }
@@ -3229,12 +3251,12 @@ int MergeSourceWord(const NetplayHello &mine) {
 bool Begin(const NetplayHello &mine) {
     // A host told no address answers whoever said Hello.
     if (NetSocketLearnsPeer()) {
-        std::fprintf(stderr, "netplay: player %d is at %s\n", 3 - g_link.player, NetSocketAnswerHello());
+        std::fprintf(stderr, "netplay: player %d is at %s\n", LinkPeerPlayer(), NetSocketAnswerHello());
     }
     // A NAT code's host found on the LAN (Listen): play goes to where its Hello came from.
     if (const char *lan = NetSocketTakeLanSender()) {
         g_punch.lan = true;
-        std::fprintf(stderr, "netplay: nat: linked over the LAN: player %d is at %s\n", 3 - g_link.player, lan);
+        std::fprintf(stderr, "netplay: nat: linked over the LAN: player %d is at %s\n", LinkPeerPlayer(), lan);
     }
 
     // coop-linkdir: who stayed, as each copy decides the merge's source by it (below): this copy's bit as it links with it, as
@@ -3243,7 +3265,7 @@ bool Begin(const NetplayHello &mine) {
     std::fprintf(stderr, "netplay: merge direction: this copy (player %d) links saying stayer %d (now %d, its last Hello %d), player %d's Hello says %d, "
                          "the host's word %d, this copy goes by %d (1 the host's state, 2 hers, 3 his as the stayer)\n",
                  g_link.player, (int) mine.stayer, (int) HelloMake(false).stayer, g_link.sent_hello_set ? (int) g_link.sent_hello.stayer : -1,
-                 3 - g_link.player, (int) g_link.peer_hello.stayer, g_link.player == 1 ? MergeSourceWord(mine) : (int) g_link.peer_hello.link_source,
+                 LinkPeerPlayer(), (int) g_link.peer_hello.stayer, g_link.player == 1 ? MergeSourceWord(mine) : (int) g_link.peer_hello.link_source,
                  MergeSourceWord(mine));
 
     std::string refusal = NetplayHelloCompare(mine, g_link.peer_hello);
@@ -3273,8 +3295,8 @@ bool Begin(const NetplayHello &mine) {
     // coop-entrwin: a join in a floor's entrance window: the lead (its walk-in role 1) is the merge's source and the walker (2)
     // plays its own entrance at the lockstep. The host decides it from its role and her last Hello's, and says so in the Hello it
     // links with; her copy goes by that word (as by link_source), so both copies play it or neither.
-    const int lead = mine.walk_in == 1 && g_link.peer_hello.walk_in == 2 ? g_link.player : mine.walk_in == 2 && g_link.peer_hello.walk_in == 1 ? 3 - g_link.player : 0;
-    const int entrance_word = g_link.player == 1 ? (lead != 0 && lead == (word == 2 ? 2 : 1) ? 3 - lead : 0) : g_link.peer_hello.entrance_walk;
+    const int lead = mine.walk_in == 1 && g_link.peer_hello.walk_in == 2 ? g_link.player : mine.walk_in == 2 && g_link.peer_hello.walk_in == 1 ? LinkPeerPlayer() : 0;
+    const int entrance_word = g_link.player == 1 ? (lead != 0 && lead == (word == 2 ? 2 : 1) ? coop::OtherOf(lead) : 0) : g_link.peer_hello.entrance_walk;
 
     g_link.my_hello.entrance_walk = g_link.player == 1 ? (std::uint8_t) entrance_word : 0;
     // coop-b4arrive: a pick join (the arriver's own arrival under way as the merge forms, its Hello's arrival_cut): the host decides
@@ -3287,11 +3309,11 @@ bool Begin(const NetplayHello &mine) {
     g_link.my_hello.cut_walk = g_link.player == 1 ? (std::uint8_t) g_link.cut_word : 0;
     if (mine.arrival_cut != 0 || g_link.peer_hello.arrival_cut != 0 || g_link.cut_word != 0) {
         std::fprintf(stderr, "netplay: cut arrival: this copy (player %d) says %d, player %d's Hello %d, the host's word %d\n", g_link.player,
-                     (int) mine.arrival_cut, 3 - g_link.player, (int) g_link.peer_hello.arrival_cut, g_link.cut_word);
+                     (int) mine.arrival_cut, LinkPeerPlayer(), (int) g_link.peer_hello.arrival_cut, g_link.cut_word);
     }
     if (mine.walk_in != 0 || g_link.peer_hello.walk_in != 0) {
         std::fprintf(stderr, "netplay: entrance window: this copy (player %d) says %d, player %d's Hello %d, the merge's source %d: %s\n", g_link.player,
-                     (int) mine.walk_in, 3 - g_link.player, (int) g_link.peer_hello.walk_in, word == 2 ? 2 : 1,
+                     (int) mine.walk_in, LinkPeerPlayer(), (int) g_link.peer_hello.walk_in, word == 2 ? 2 : 1,
                      entrance_word != 0 ? "the walker plays its own entrance at the lockstep" : "no entrance walk (a lead and a walker not both said, or the source not the lead)");
     }
 
@@ -3349,7 +3371,7 @@ bool Begin(const NetplayHello &mine) {
         // coop-dungeonjoin: on a floor, the one that was on it first (CoopWorldsFloorFirst); coop-houseenter: or was there
         // first, a building too.
         std::fprintf(stderr, "catchup: player %d stayed in the %s: the merge goes by its state, player %d catches up\n", g_link.source,
-                     mode == GAME_MODE_DUNGEON ? "floor (it was there first)" : EdInteriorFlag != 0 ? "building" : "town", 3 - g_link.source);
+                     mode == GAME_MODE_DUNGEON ? "floor (it was there first)" : EdInteriorFlag != 0 ? "building" : "town", coop::OtherOf(g_link.source));
 
         // Player 2's copy records from here (a place checkpoint, below): what it kept from its own last catch-up (a replay,
         // spent) is not a recording.
@@ -3443,7 +3465,9 @@ bool Begin(const NetplayHello &mine) {
         if (g_solo.due) {
             g_solo.on = true;
             g_link.tick = 0;
-            g_link.previous[0] = g_link.previous[1] = Neutral();
+            for (InputPadState &pad : g_link.previous) {
+                pad = Neutral();
+            }
         }
     }
     // coop-resyncblack (tests): DC_NETPLAY_TEST_HOST_NO_RECORDING=1 (the host): no recording and no place checkpoint, as an
@@ -3477,7 +3501,7 @@ bool Begin(const NetplayHello &mine) {
         g_link.entrance_gap = gap_byte == 255 ? -1 : gap_byte;
     }
     g_link.arrival_walk = floor_join && mode == GAME_MODE_DUNGEON && g_link.entrance_walk == 0 && (CoopWorldsSceneJoining() == 0 || CoopWorldsSceneJoinIsWalkIn())
-                              ? 3 - g_link.source
+                              ? coop::OtherOf(g_link.source)
                               : 0;
     g_link.arrival_cut = g_link.arrival_walk != 0 && g_link.cut_word == g_link.arrival_walk; // coop-b4arrive
 
@@ -3500,8 +3524,7 @@ bool Begin(const NetplayHello &mine) {
     g_link.newest = g_link.delay - 1;
     g_link.last_input = Neutral();
     g_link.shrink_wait = 0;
-    g_link.synced[0] = g_link.synced[1] = g_link.previous[0] = g_link.previous[1] = Neutral();
-    g_link.routed[0] = g_link.routed[1] = Neutral();
+    LinkPadsRest(true);
     g_link.last_checksum_frame = -1;
     g_link.desync_tick = -1;
     g_link.resync_tick = -1;
@@ -3617,7 +3640,7 @@ bool Begin(const NetplayHello &mine) {
         g_catch.began = g_catch.heard;
         g_catches_begun++;
         std::fprintf(stderr, "catchup: player %d joins by catching up to tick %lld; this copy plays on [t %lld; clock owes %lld, %lld ticks made up since tick 0]\n",
-                     3 - g_link.player, (long long) solo_tick, LogMs(), (long long) CoopPerfOwed(), (long long) (CoopPerfMadeUp() - g_tick0_made_up));
+                     LinkPeerPlayer(), (long long) solo_tick, LogMs(), (long long) CoopPerfOwed(), (long long) (CoopPerfMadeUp() - g_tick0_made_up));
         TestSceneAtJoin(true);
     }
 
@@ -3782,21 +3805,21 @@ bool Handshake() {
     auto         sent = start - std::chrono::seconds(1);
 
     SetWaiting(g_link.status, sizeof g_link.status, g_link.player);
-    std::fprintf(stderr, "netplay: waiting for player %d\n", 3 - g_link.player);
+    std::fprintf(stderr, "netplay: waiting for player %d\n", LinkPeerPlayer());
 
     // Test hook (DC_NETPLAY_TEST_LINK_SECOND=1, coop-linkrace): this copy links once the other copy's link traffic has come
     // too (it Begins first, on this copy's Hello), so that traffic is stamped while this copy listens (w-world-split -LinkSecond).
     static const bool second = TestEnvOn("DC_NETPLAY_TEST_LINK_SECOND");
 
     if (second) {
-        std::fprintf(stderr, "netplay: test: the first link waits for player %d's link traffic\n", 3 - g_link.player);
+        std::fprintf(stderr, "netplay: test: the first link waits for player %d's link traffic\n", LinkPeerPlayer());
     }
 
     while (!g_link.peer_hello_got || (second && !NetplayPeerLinking())) {
         auto now = std::chrono::steady_clock::now();
 
         if (const auto waited = std::chrono::duration_cast<std::chrono::milliseconds>(now - start).count(); waited > FirstWaitMs()) {
-            std::fprintf(stderr, "netplay: player %d has not come; this copy plays alone and keeps waiting\n", 3 - g_link.player);
+            std::fprintf(stderr, "netplay: player %d has not come; this copy plays alone and keeps waiting\n", LinkPeerPlayer());
             // coop-slowrows (WS6): how long the first wait held this copy; a test whose host plays alone first reads it
             // (a host left on the minute's default cost every fixture join 60 s before its load).
             std::fprintf(stderr, "netplay: the first wait gave up after %lld ms\n", (long long) waited);
@@ -3814,7 +3837,7 @@ bool Handshake() {
             return false;
         }
         if (QaStopInWait()) {
-            std::fprintf(stderr, "netplay: the stop file ended the wait for player %d\n", 3 - g_link.player);
+            std::fprintf(stderr, "netplay: the stop file ended the wait for player %d\n", LinkPeerPlayer());
             return false;
         }
 
@@ -4304,7 +4327,7 @@ bool Open() {
     g_link.adaptive = (std::getenv("DC_NETPLAY_DELAY") == nullptr || NetplayMutated("delay_env_adapts")) && !NetplayMutated("fixed_delay");
     g_link.session = NewSession();
 
-    if (!NetSocketOpen(config.port + g_link.player, config.peer.c_str(), config.port + 3 - g_link.player)) {
+    if (!NetSocketOpen(config.port + g_link.player, config.peer.c_str(), config.port + LinkPeerPlayer())) {
         return false;
     }
 
@@ -4354,7 +4377,7 @@ bool Open() {
     {
         const std::size_t colon = config.peer.rfind(':');
         const bool        named = colon != std::string::npos && config.peer.rfind("steam:", 0) != 0 && !NetplayMutated("peer_port_twice");
-        const std::string usual = named ? std::string() : ":" + std::to_string(config.port + 3 - g_link.player);
+        const std::string usual = named ? std::string() : ":" + std::to_string(config.port + LinkPeerPlayer());
 
         std::fprintf(stderr, "netplay: player %d, listening on %d, peer %s%s, input delay %d ticks\n", g_link.player, config.port + g_link.player,
                      config.peer.c_str(), usual.c_str(), g_link.delay);
@@ -4417,6 +4440,7 @@ struct Parts {
     std::uint32_t status = 0;
     std::uint32_t in_menu = 0; // coop-localmenu
     std::uint32_t present = 0; // coop-opt7
+    std::uint32_t seats = 0;   // coop-six wave 2b (tests): SeatsHash
     // coop-meltdesync2 (soak seed 20261118315: stage 1 alone parted, none of its printed parts): the rest of stage 1, said with a desync
     int           rot_count = 0, held_out = 0, hand_motion = -1;
     float         hand_time = 0.0f;
@@ -4683,10 +4707,15 @@ std::uint32_t Checksum() {
     // coop-opt7: every player's own presentation (the step reads it: the opener stands still, out of harm, counts as paused).
     g_parts.present = coop::PresentHash();
     hash.Add(g_parts.present);
+    // coop-six wave 2b (tests): the test seats' agreed pads, read only with seats (two players' sums as before).
+    if (SeatsOn() && !g_sum_without_seats) {
+        g_parts.seats = SeatsHash();
+        hash.Add(g_parts.seats);
+    }
 
     // The partner's member, pad 2's pick and its time lying down (each member's), and who has the
     // Georama editor: state the positions and life above miss until it moves someone.
-    const coop::Partner &partner_state = coop::g_partner;
+    const coop::Partner &partner_state = coop::CurBody();
 
     g_parts.partner_chara = partner_state.loaded_chara;
     g_parts.partner_down = partner_state.down;
@@ -4712,8 +4741,8 @@ std::uint32_t Checksum() {
     g_parts.stages[1] = hash.value; // after the partner
     hash.Add(g_parts.georama_two);
 
-    // Pad 2's fighting: its charge, lock-on, aim, item panel and throws (coop::g_combat), field by field.
-    const coop::Combat &combat = coop::g_combat;
+    // Pad 2's fighting: its charge, lock-on, aim, item panel and throws (coop::CurCombat()), field by field.
+    const coop::Combat &combat = coop::CurCombat();
 
     g_parts.combat_panel = combat.panel;
     g_parts.combat_lock = combat.lock;
@@ -4804,12 +4833,12 @@ std::uint32_t Checksum() {
     }
 
     // cand1112d (candfix2's draw-only desync, x-p2-lockpress): her frame's place and turn, which the simulation reads (CoopStep
-    // takes her turn from it, autoCamTrial her facing when locked) apart from g_partner.pos above. A copy whose draw alone wrote
+    // takes her turn from it, autoCamTrial her facing when locked) apart from CurBody().pos above. A copy whose draw alone wrote
     // her frame (CCharacter::Draw, before candfix2) parted the copies there first; unsummed it showed only at her camera's lock
     // swing, ticks later and named as the camera. DC_NETPLAY_MUTATE=partner_frame_unsummed (twin): not summed, as before.
-    if (dungeon && coop::g_partner.chara != nullptr && coop::g_partner.chara->frame != nullptr && coop::g_partner.loaded_chara >= 0 &&
+    if (dungeon && coop::CurBody().chara != nullptr && coop::CurBody().chara->frame != nullptr && coop::CurBody().loaded_chara >= 0 &&
         !NetplayMutated("partner_frame_unsummed")) {
-        CFrame *frame = coop::g_partner.chara->frame;
+        CFrame *frame = coop::CurBody().chara->frame;
         float   turn[4] = {0.0f, 0.0f, 0.0f, 0.0f};
         Hash    framed;
 
@@ -5014,6 +5043,282 @@ std::uint32_t Checksum() {
     return hash.value;
 }
 
+// coop-six wave 2b (tests; six-players.md D4, "seats per copy"): DC_COOP_TEST_SEATS="3=1,4=2" makes player 1's copy play seat 3
+// too and player 2's seat 4 (both copies read the same map, so the wire and the Hello stay as two players have them). An extra
+// seat's pad is a seeded walk (DC_COOP_TEST_SEAT_SEED) made on its own copy alone, sent in packets of its own whose player is the
+// seat; every copy's lockstep waits for every seat's pad, so players 3-6's agreed pads (synced) are alike on both copies: what
+// their bodies' step will read once they have bodies. Off unless set: two players' links are exactly as before.
+// The one reading of DC_COOP_TEST_SEATS, for every module (coop-sendtarget's listed seat too): comma-separated "N=owner" (seat N played
+// by player owner's copy: a body, pads in the lockstep) or "N=Name[:full]" (coop-sendtarget's: seat N listed in the session with a
+// bag of the party's size, empty or full of Bread, and that name, but no body or pads). Seats 3-6.
+struct Seats {
+    bool         on = false; // a seat is played (pads in the lockstep)
+    int          owner[coop::kMaxPlayers + 1] = {}; // the copy (player 1 or 2) that plays seat n, 0 none
+    bool         listed[coop::kMaxPlayers + 1] = {}; // seat n is in the session (played or listed)
+    bool         full[coop::kMaxPlayers + 1] = {};
+    char         name[coop::kMaxPlayers + 1][32] = {};
+    std::uint32_t seed = 1;
+    Slot         ring[coop::kMaxPlayers + 1][kRing];
+};
+Seats g_seats;
+
+void SeatsRead() {
+    static bool read = false;
+
+    if (read) {
+        return;
+    }
+    read = true;
+    const std::string spec = TestEnv("DC_COOP_TEST_SEATS") != nullptr ? TestEnv("DC_COOP_TEST_SEATS") : "";
+
+    for (std::size_t from = 0; from < spec.size();) {
+        std::size_t       comma = spec.find(',', from);
+        const std::string entry = spec.substr(from, comma == std::string::npos ? std::string::npos : comma - from);
+        from = comma == std::string::npos ? spec.size() : comma + 1;
+        const std::size_t eq = entry.find('=');
+        const int         seat = eq == std::string::npos ? 0 : std::atoi(entry.substr(0, eq).c_str());
+        if (seat < 3 || seat > coop::kMaxPlayers) {
+            continue;
+        }
+        const std::string value = entry.substr(eq + 1);
+        if (!value.empty() && value[0] >= '1' && value[0] <= '2' && value.size() == 1) {
+            g_seats.owner[seat] = value[0] - '0';
+            g_seats.on = true;
+            std::snprintf(g_seats.name[seat], sizeof g_seats.name[seat], "Player %d", seat);
+        } else {
+            const std::size_t colon = value.find(':');
+            std::snprintf(g_seats.name[seat], sizeof g_seats.name[seat], "%s", value.substr(0, colon).c_str());
+            g_seats.full[seat] = colon != std::string::npos && value.substr(colon + 1) == "full";
+        }
+        g_seats.listed[seat] = true;
+    }
+    g_seats.seed = (std::uint32_t) TestEnvInt("DC_COOP_TEST_SEAT_SEED", 1);
+    if (g_seats.on) {
+        std::string list;
+
+        for (int s = 3; s <= coop::kMaxPlayers; s++) {
+            if (g_seats.owner[s] != 0) {
+                list += " " + std::to_string(s) + " by player " + std::to_string(g_seats.owner[s]) + "'s copy";
+            }
+        }
+        std::fprintf(stderr, "seats: test seats:%s (seed %u)\n", list.c_str(), g_seats.seed);
+    }
+}
+
+bool SeatsOn() {
+    SeatsRead();
+    return g_seats.on;
+}
+
+// Seat s's pad for frame f: a walk that turns every second, Cross now and then (the seat's own copy alone makes it).
+InputPadState SeatPad(int seat, std::int64_t frame) {
+    std::uint32_t h = g_seats.seed * 2654435761u ^ (std::uint32_t) seat * 40503u ^ (std::uint32_t) (frame / 60) * 2246822519u;
+
+    h ^= h >> 15;
+    h *= 2654435761u;
+    h ^= h >> 13;
+    InputPadState pad = Neutral();
+    // (DC_COOP_TEST_SEAT_AT_MONSTER's seat stands still where the test put it)
+    static const int still = TestEnvInt("DC_COOP_TEST_SEAT_AT_MONSTER", 0);
+    // (DC_COOP_TEST_SEAT_STILL=<seat>: that seat stands still, Cross every second: a chest's or a door's press)
+    static const int stands = TestEnvInt("DC_COOP_TEST_SEAT_STILL", 0);
+    // (DC_COOP_TEST_SEAT_IDLE=<seat>: that seat's pad stays at rest, but for DC_COOP_TEST_SEAT_START's press)
+    static const int idle = TestEnvInt("DC_COOP_TEST_SEAT_IDLE", 0);
+
+    if (idle == seat) {
+    } else if (stands == seat) {
+        pad.buttons = frame % 60 >= 20 && frame % 60 < 24 ? kInputCross : 0;
+    } else if (still == seat) {
+        // (Circle locks on the nearest monster 1.5 s into every 5 s, past a fixture's load; Cross swings at it every second)
+        pad.buttons = frame % 300 >= 90 && frame % 300 < 94 ? kInputCircle : frame % 60 >= 20 && frame % 60 < 24 ? kInputCross : 0;
+    } else {
+        static const unsigned char kWays[8][2] = {{128, 0}, {255, 0}, {255, 128}, {255, 255}, {128, 255}, {0, 255}, {0, 128}, {0, 0}};
+
+        if ((h & 3) != 0) {
+            pad.left_x = kWays[(h >> 2) & 7][0];
+            pad.left_y = kWays[(h >> 2) & 7][1];
+        }
+        if (frame % 120 == 7 && (h & 16) != 0) {
+            pad.buttons = kInputCross;
+        }
+    }
+    // (DC_COOP_TEST_SEAT_START=<seat>:<frame>: that seat presses Start for 4 frames from frame, its own pause)
+    // (DC_COOP_TEST_SEAT_START=<seat>:<frame>[:square]: or Square)
+    static int           start_seat = 0, start_frame = -1;
+    static std::uint16_t start_button = kInputStart;
+    if (static bool read = false; !read) {
+        read = true;
+        if (const char *at = TestEnv("DC_COOP_TEST_SEAT_START"); at != nullptr) {
+            std::sscanf(at, "%d:%d", &start_seat, &start_frame);
+            start_button = std::strstr(at, ":square") != nullptr ? kInputSquare : std::strstr(at, ":cross") != nullptr ? kInputCross : kInputStart;
+        }
+    }
+    // (Square again every second from there: a hurt motion swallows a press made inside it)
+    if (seat == start_seat && frame >= start_frame &&
+        (frame < start_frame + 4 || (start_button == kInputSquare && (frame - start_frame) % 60 < 4))) {
+        pad.left_x = pad.left_y = 128;
+        pad.buttons = start_button;
+    }
+    return pad;
+}
+
+// The local fill: this copy's own seats' pads for frame at, beside its own player's.
+void SeatsFill(std::int64_t at) {
+    if (!SeatsOn()) {
+        return;
+    }
+    for (int s = 3; s <= coop::kMaxPlayers; s++) {
+        if (g_seats.owner[s] == g_link.player) {
+            Slot &slot = g_seats.ring[s][at % kRing];
+
+            slot.frame = at;
+            slot.pad = SeatPad(s, at);
+            slot.command = NetCommand{};
+        }
+    }
+}
+
+// Whether every seat the other copy plays has its pad for tick.
+bool SeatsHave(std::int64_t tick) {
+    if (!SeatsOn()) {
+        return true;
+    }
+    for (int s = 3; s <= coop::kMaxPlayers; s++) {
+        if (g_seats.owner[s] != 0 && g_seats.owner[s] != g_link.player && g_seats.ring[s][tick % kRing].frame != tick) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// The tick's agreed pads of the seats (every copy alike), and a line every 60 ticks for the test.
+void SeatsTake(std::int64_t tick) {
+    if (!SeatsOn()) {
+        return;
+    }
+    std::string line;
+
+    for (int s = 3; s <= coop::kMaxPlayers; s++) {
+        if (g_seats.owner[s] == 0) {
+            continue;
+        }
+        const Slot &slot = g_seats.ring[s][tick % kRing];
+        // DC_NETPLAY_MUTATE=seats_unheard (the seats test's twin): the other copy's seats taken at rest, as no seat was carried.
+        const bool  unheard = g_seats.owner[s] != g_link.player && NetplayMutated("seats_unheard");
+
+        g_link.synced[s - 1] = slot.frame == tick && !unheard ? slot.pad : Neutral();
+        char one[64];
+        std::snprintf(one, sizeof one, " seat %d %04x %d %d", s, (unsigned) g_link.synced[s - 1].buttons, (int) g_link.synced[s - 1].left_x,
+                      (int) g_link.synced[s - 1].left_y);
+        line += one;
+    }
+    if (tick % 60 == 0) {
+        std::fprintf(stderr, "seats: tick %lld:%s\n", (long long) tick, line.c_str());
+    }
+}
+
+// The seats' pads as the checksum takes them (0 with no seats: two players' sums as before).
+std::uint32_t SeatsHash() {
+    std::uint32_t h = 0;
+
+    for (int s = 3; SeatsOn() && s <= coop::kMaxPlayers; s++) {
+        const InputPadState &pad = g_link.synced[s - 1];
+
+        h = h * 31u + (std::uint32_t) s;
+        h = h * 31u + pad.buttons;
+        h = h * 31u + pad.left_x;
+        h = h * 31u + pad.left_y;
+        // coop-six wave 2c: and the seat's body, where it stands and what it plays (its walk is stepped on every copy alike)
+        const coop::Partner &body = coop::g_bodies[s - 1];
+        std::uint32_t        bits[3];
+
+        std::memcpy(bits, body.pos, sizeof bits);
+        h = h * 31u + bits[0];
+        h = h * 31u + bits[1];
+        h = h * 31u + bits[2];
+        h = h * 31u + (std::uint32_t) body.loaded_chara;
+        // coop-six wave 5: and its town walker's place, on a town walk
+        if (float town[3]; CoopTownSeatPlace(s - 1, town)) {
+            std::memcpy(bits, town, sizeof bits);
+            h = h * 31u + bits[0];
+            h = h * 31u + bits[1];
+            h = h * 31u + bits[2];
+        }
+    }
+    return h;
+}
+
+// Send's: one packet per seat this copy plays, its player the seat, the last kResend frames up to newest.
+void SeatsSend(const Packet &base, std::int64_t newest) {
+    if (!SeatsOn()) {
+        return;
+    }
+    for (int s = 3; s <= coop::kMaxPlayers; s++) {
+        if (g_seats.owner[s] != g_link.player) {
+            continue;
+        }
+        Packet packet = base;
+
+        packet.player = (std::uint32_t) s;
+        packet.checksum_frame = kNone;
+        packet.resync_tick = kNone;
+        for (int i = 0; i < kResend; i++) {
+            const std::int64_t frame = newest - i;
+            Entry             &entry = packet.entries[i];
+            const Slot        &slot = g_seats.ring[s][(frame < 0 ? 0 : frame) % kRing];
+
+            if (frame < 0 || slot.frame != frame) {
+                entry.frame = 0xFFFFFFFFu;
+                continue;
+            }
+            entry.frame = (std::uint32_t) frame;
+            entry.buttons = slot.pad.buttons;
+            entry.lx = slot.pad.left_x;
+            entry.ly = slot.pad.left_y;
+            entry.rx = slot.pad.right_x;
+            entry.ry = slot.pad.right_y;
+            entry.command = NetCommand{};
+        }
+        NetSocketSend(&packet, sizeof packet);
+        if (static bool said = false; !said) {
+            said = true;
+            std::fprintf(stderr, "seats: first packet of seat %d sent (frames to %lld)\n", s, (long long) newest);
+        }
+    }
+}
+
+// ReceiveTick's: a packet of a seat the other copy plays fills that seat's ring and nothing else (true); else false.
+bool SeatsReceive(const Packet &packet) {
+    const int s = (int) packet.player;
+
+    if (s < 3 || s > coop::kMaxPlayers || !SeatsOn()) {
+        return false;
+    }
+    if (g_seats.owner[s] == 0 || g_seats.owner[s] == g_link.player) {
+        return true; // (not one this copy waits for: dropped)
+    }
+    if (static bool said = false; !said) {
+        said = true;
+        std::fprintf(stderr, "seats: first packet of seat %d heard (frame %u)\n", s, packet.entries[0].frame);
+    }
+    for (const Entry &entry : packet.entries) {
+        if (entry.frame == kNone) {
+            continue;
+        }
+        Slot &slot = g_seats.ring[s][entry.frame % kRing];
+
+        slot.frame = entry.frame;
+        slot.pad = Neutral();
+        slot.pad.buttons = entry.buttons;
+        slot.pad.left_x = entry.lx;
+        slot.pad.left_y = entry.ly;
+        slot.pad.right_x = entry.rx;
+        slot.pad.right_y = entry.ry;
+        slot.command = NetCommand{};
+    }
+    return true;
+}
+
 // newest: the last input the packet carries (the kResend before it with it); this copy's newest by default. kept: a copy
 // of the packet sent (coop-gatelost: the leaver's last inputs, LingerAnswers).
 void Send(std::int64_t newest = -1, Packet *kept = nullptr) {
@@ -5073,6 +5378,7 @@ void Send(std::int64_t newest = -1, Packet *kept = nullptr) {
     }
 
     NetSocketSend(&packet, sizeof packet);
+    SeatsSend(packet, newest); // coop-six wave 2b (tests)
     if (kept != nullptr) {
         *kept = packet;
     }
@@ -5258,6 +5564,20 @@ void CompareChecksum(std::int64_t frame, std::uint32_t theirs) {
             std::fprintf(stderr, "netplay: this copy's partner frame at tick %lld: sum %08x at (%.3f %.3f %.3f) turn (%.4f %.4f %.4f)\n", (long long) frame,
                          parts.partner_frame_sum, parts.partner_frame[0], parts.partner_frame[1], parts.partner_frame[2], parts.partner_frame[3],
                          parts.partner_frame[4], parts.partner_frame[5]);
+            // coop-six (S1): players 3-6 (test seats): their pads, places and members' sum, then each body's place
+            if (SeatsOn()) {
+                std::string bodies;
+
+                for (int s = 3; s <= coop::kMaxPlayers; s++) {
+                    if (g_seats.owner[s] != 0) {
+                        char one[96];
+                        std::snprintf(one, sizeof one, " player %d member %d at (%.3f %.3f %.3f)", s, coop::g_bodies[s - 1].loaded_chara,
+                                      coop::g_bodies[s - 1].pos[0], coop::g_bodies[s - 1].pos[1], coop::g_bodies[s - 1].pos[2]);
+                        bodies += one;
+                    }
+                }
+                std::fprintf(stderr, "netplay: this copy's seats at tick %lld: sum %08x; now:%s\n", (long long) frame, parts.seats, bodies.c_str());
+            }
             std::fprintf(stderr, "netplay: this copy's stage 2 parts at tick %lld: event %08x heal %d weapon fx %d melt %d %d %d\n", (long long) frame, parts.event_sum,
                          parts.heal, parts.weapon_fx, parts.melt_frame, parts.melt_pending, parts.melt_on);
             std::fprintf(stderr, "netplay: this copy's stage 1 parts at tick %lld: walk swing %d present %08x fish pools %08x pond %08x her hand %d %d %a indoors %.0f (%a %a %a) town (%a %a %a) her outdoors %.0f (%a %a %a)\n",
@@ -5381,6 +5701,10 @@ double RttSpikeMs(std::int64_t tick) {
 }
 
 void ReceiveTick(const Packet &packet) {
+    if (SeatsReceive(packet)) { // coop-six wave 2b (tests): a test seat's pads
+        return;
+    }
+
     auto now = std::chrono::steady_clock::now();
 
     g_link.peer_ticking = true;
@@ -6936,7 +7260,7 @@ bool CatchReceiverTake(const unsigned char *data, int got, bool &ack_due) {
         return false;
     }
     std::memcpy(&chunk, data, sizeof chunk);
-    if (chunk.magic != kChunkMagic || chunk.player != 3 - g_rx.player || chunk.session != g_rx.peer_session || (chunk.tick & kCatchBit) == 0 ||
+    if (chunk.magic != kChunkMagic || chunk.player != coop::OtherOf(g_rx.player) || chunk.session != g_rx.peer_session || (chunk.tick & kCatchBit) == 0 ||
         chunk.index >= chunk.count || chunk.count == 0 || chunk.count > kChunks || chunk.total > (std::uint32_t) kChunks * kChunkBytes ||
         (std::size_t) chunk.index * kChunkBytes >= chunk.total) {
         return false;
@@ -7233,7 +7557,7 @@ void CatchReceiverTick() {
         g_rx.blob = g_catch.in_id > g_catch.in_done ? g_catch.in : std::vector<unsigned char>{};
         g_rx.head = Chunk{};
         g_rx.head.magic = kChunkMagic;
-        g_rx.head.player = 3 - g_rx.player;
+        g_rx.head.player = coop::OtherOf(g_rx.player);
         g_rx.head.session = g_rx.peer_session;
         g_rx.head.tick = kCatchBit | g_catch.in_id;
         g_rx.head.total = (std::uint32_t) g_catch.in.size();
@@ -7287,7 +7611,7 @@ void CatchReceiveWhole(RxItem &item) {
     Chunk head{};
 
     head.magic = kChunkMagic;
-    head.player = (std::uint32_t) (3 - g_link.player);
+    head.player = (std::uint32_t) (LinkPeerPlayer());
     head.session = item.session;
     head.tick = item.tick;
     head.total = item.total;
@@ -7454,7 +7778,9 @@ void ReceivePass(std::chrono::steady_clock::time_point pass_from) {
             continue;
         }
 
-        if ((int) player != 3 - g_link.player) {
+        // coop-six wave 2b: a test seat the other copy plays sends its own pads under its own player number (SeatsSend).
+        if ((int) player != LinkPeerPlayer() && !(magic == kMagic && (int) player >= 3 && (int) player <= coop::kMaxPlayers &&
+                                                  SeatsOn() && g_seats.owner[player] != 0 && g_seats.owner[player] != g_link.player)) {
             continue;
         }
 
@@ -8177,7 +8503,7 @@ std::vector<unsigned char> TakeState(bool keep_stands = true) {
     header.map_no = MapNo;
     header.local_map_no = LocalMapNo;
     header.select_map_no = selectMapNo;
-    header.partner_choice = coop::g_partner.choice;
+    header.partner_choice = coop::CurBody().choice;
     header.debug_mode = DebugMode;
     std::snprintf(header.cause, sizeof header.cause, "%s", keep_stands ? g_link.resync_cause : "checkpoint"); // coop-stable1
     // coop-stable1: the town's clock in every state, not the building checkpoint's alone: a town resync (a join with no
@@ -9679,7 +10005,7 @@ static void PadProbe() {
 
 // coop-atlacross: each player's buttons pressed this tick on the agreed pads (down now, up on the tick before), taken in Route
 // before the tick's pads become the previous ones; the same on both copies (NetplayPlayerPressed).
-static std::uint16_t g_player_pressed[2] = {};
+static std::uint16_t g_player_pressed[coop::kMaxPlayers] = {}; // coop-six wave 2: by player number - 1
 
 // coop-closetitem test hook (DC_COOP_TEST_MES_PRESSES=1, w-indoor -Case closetmes): from the tick after a system message that
 // waits for a button is set for player 2 (NetplayMesPressArm, the same tick on both copies), the agreed pads' Crosses are the
@@ -9896,6 +10222,11 @@ void Route() {
     g_player_pressed[1] = pressed_two;
     g_link.previous[0] = one;
     g_link.previous[1] = two;
+    // coop-six wave 2: players 3-6's presses and last pads alike (at rest, so none, while two play)
+    for (int k = 2; k < coop::kMaxPlayers; k++) {
+        g_player_pressed[k] = (std::uint16_t) (g_link.synced[k].buttons & ~g_link.previous[k].buttons);
+        g_link.previous[k] = g_link.synced[k];
+    }
 
     if (g_link.desync_tick < 0 && g_link.tick >= g_link.resynced_status_until) {
         std::snprintf(g_link.status, sizeof g_link.status, "Linked: player %d", g_link.player);
@@ -10617,6 +10948,33 @@ static void TickTrace(std::int64_t tick, const char *kind) {
     std::fflush(stdout);
 }
 
+// coop-six (tests: the no-behaviour-change proof of the six-player waves): DC_NETPLAY_SUM_LOG=<folder> writes every lockstep checksum
+// this copy takes, one "tick sum stages" line each, to <folder>\<pid>.txt, whose first line is this copy's working folder (the
+// harness's run and copy), so the same seed on two builds can be compared sum by sum. Off unless set; reads nothing the game keeps.
+void SumLog(std::int64_t tick, std::uint32_t sum) {
+    static const char *dir = std::getenv("DC_NETPLAY_SUM_LOG");
+    static std::FILE  *file = nullptr;
+    static bool        tried = false;
+
+    if (dir == nullptr || *dir == 0) {
+        return;
+    }
+    if (!tried) {
+        tried = true;
+        std::error_code    ec;
+        const std::string  path = std::string(dir) + "/" + std::to_string((unsigned long) SDL_GetCurrentThreadID()) + "-" +
+                                 std::to_string((long long) std::chrono::steady_clock::now().time_since_epoch().count()) + ".txt";
+        file = std::fopen(path.c_str(), "w");
+        if (file != nullptr) {
+            std::fprintf(file, "%s\n", std::filesystem::current_path(ec).string().c_str());
+        }
+    }
+    if (file != nullptr) {
+        std::fprintf(file, "%lld %08x %08x %08x %08x\n", (long long) tick, sum, g_parts.stages[0], g_parts.stages[1], g_parts.stages[2]);
+        std::fflush(file);
+    }
+}
+
 // The host alone with game.netplay_catchup (see Solo): a tick as the link would run it with no delay, pad 2 neutral.
 // coop-houseexit test hook (DC_NETPLAY_TEST_TICK_DUMP=T[,T...]:PREFIX): on each of these link ticks, as it starts (a catch-up's
 // recorded or replayed tick, or a lockstep's, whichever this copy plays it as), the writable image and arenas (snapdiff.py)
@@ -10755,7 +11113,7 @@ void SoloTick() {
         g_floor_started = false;
         ControllersOnly();
         g_link.tick = 0;
-        g_link.synced[0] = g_link.synced[1] = g_link.previous[0] = g_link.previous[1] = Neutral();
+        LinkPadsRest(false);
         // coop-p2tick: with the clock's owed boundaries (a load's last slow ticks, repaid as a burst of ticks after it)
         g_tick0_made_up = CoopPerfMadeUp();
         // coop-p2tick: a window that holds this checkpoint links on this tick (Listen), and its join's state set waits for its
@@ -10910,7 +11268,7 @@ void SoloTick() {
 // coop-snapshot: stage 1's round trip (tests), at the main loop's frame start. The pad routing is the link's, outside
 // the state set, so it is kept with the state and put back with it, and the tick goes back to T.
 void TripFrameStart() {
-    static InputPadState trip_previous[2];
+    static InputPadState trip_previous[coop::kMaxPlayers];
 
     switch (SnapshotTripFrame()) {
     case SnapshotStep::Taken:
@@ -10986,7 +11344,7 @@ void EnterLockstep(std::int64_t join) {
     // coop-entrwin: the walker's own entrance, from its start, at its entrance spot beside the lead, on both copies.
     if (g_link.entrance_walk != 0) {
         // (its walker number by the window's plan: the lead began first, this walker after it, within its walk-in)
-        const coop::EntranceArrival arrivals[2] = {{3 - g_link.entrance_walk, 0}, {g_link.entrance_walk, 1}};
+        const coop::EntranceArrival arrivals[2] = {{coop::OtherOf(g_link.entrance_walk), 0}, {g_link.entrance_walk, 1}};
         int                         plan[2] = {0, 0};
 
         coop::EntrancePlan(arrivals, 2, 2, plan);
@@ -11005,7 +11363,7 @@ void EnterLockstep(std::int64_t join) {
         if (!g_catch.pick_bag.empty()) {
             coop::ProfileBagsJoinTake(JoinerPlayer(), g_catch.pick_name, g_catch.pick_bag, !TakesState());
         }
-        std::fprintf(stderr, "catchup: the joiner's pick at tick %lld: player 2 plays %d (%s)\n", (long long) join, coop::g_partner.choice,
+        std::fprintf(stderr, "catchup: the joiner's pick at tick %lld: player 2 plays %d (%s)\n", (long long) join, coop::CurBody().choice,
                      g_catch.pick_name.empty() ? "no profile" : g_catch.pick_name.c_str());
         g_catch.pick_bag.clear();
     }
@@ -11161,7 +11519,7 @@ bool PlaysOnToSplit() {
 
     if (!g_link.apart_heard) {
         g_link.apart_heard = true;
-        std::fprintf(stderr, "netplay: player %d went apart at tick %lld; this copy, at tick %lld%s, %s\n", 3 - g_link.player,
+        std::fprintf(stderr, "netplay: player %d went apart at tick %lld; this copy, at tick %lld%s, %s\n", LinkPeerPlayer(),
                      (long long) g_link.peer_apart_at, (long long) g_link.tick, g_catch.active ? " (still replaying the catch-up)" : "",
                      on ? "plays on to it" : "stops here (close_on_leave)");
     }
@@ -11848,7 +12206,7 @@ bool CatchJoinTick() {
         g_solo.on = true;
         g_floor_started = false;
         g_link.tick = 0;
-        g_link.synced[0] = g_link.synced[1] = g_link.previous[0] = g_link.previous[1] = Neutral();
+        LinkPadsRest(false);
         std::fprintf(stderr, "catchup: replay from tick 0 in map %d%s\n", (int) MapNo, CheckpointFloor(g_solo.checkpoint) >= 0 ? " (the floor's start)" : "");
         if (g_snap.expected) { // coop-firsttick: landed after a load, the set to come (ApplyPrepareOnce)
             ApplyPrepareOnce();
@@ -12447,9 +12805,9 @@ constexpr std::uint64_t kExtraUraOpen = 0xC000000Cu;    // coop-choosing: the fl
 // a step short, on his copy only, for good (the checksum does not see her place). DC_NETPLAY_MUTATE=snap_pads_rest (twin):
 // at rest, as before.
 struct SnapPads {
-    InputPadState synced[2];
-    InputPadState previous[2];
-    InputPadState routed[2];
+    InputPadState synced[coop::kMaxPlayers]; // coop-six wave 2: as the link's
+    InputPadState previous[coop::kMaxPlayers];
+    InputPadState routed[coop::kMaxPlayers];
 } g_snap_pads;
 
 // coop-pt1111e: the quests' progress with the state set (a merge's take, a state file): its text, its length in the first 4 bytes.
@@ -12614,7 +12972,7 @@ std::vector<SnapshotExtra> SnapExtras() {
 }
 
 // coop-snapshot stage 4: the state set put back over this copy (the catch-up's apply; coop-stateload's file load too).
-// The co-op partner (coop::g_partner, in the state set for its fields) owns objects on this copy's C heap (its character
+// The co-op partner (coop::CurBody(), in the state set for its fields) owns objects on this copy's C heap (its character
 // and weapon are new'd, its packs and models loaded here): those pointers stay this copy's. The host had no partner loaded
 // while it recorded alone, so the objects' contents carry nothing (the lockstep's start loads her anew).
 bool g_state_file_applying = false; // coop-fx51c: a state file (a fixture) is being put back (StateFileApply)
@@ -12629,7 +12987,7 @@ void OwnLookFrame();
 } // namespace coop
 
 bool StateSetApplyCore(const std::vector<unsigned char> &unpacked, std::string &why, std::size_t *regions, std::size_t *bytes) {
-    coop::Partner &partner = coop::g_partner;
+    coop::Partner &partner = coop::CurBody();
     CCharacter    *own_chara = partner.chara, *own_weapon = partner.weapon;
     CCharacter    *own_hand = partner.hand; // coop-p2eyehand
     CTexAnimeData *own_tex_anime = partner.tex_anime;
@@ -13142,7 +13500,7 @@ void SnapFrameStart() {
                 std::fprintf(stderr, "catchup: test: one draw of this copy's own after the apply (snap_own_rand)\n");
             }
             if (NetplayMutated("snap_pads_rest")) {
-                g_link.synced[0] = g_link.synced[1] = g_link.previous[0] = g_link.previous[1] = Neutral();
+                LinkPadsRest(false);
             } else {
                 std::memcpy(g_link.synced, g_snap_pads.synced, sizeof g_link.synced);
                 std::memcpy(g_link.previous, g_snap_pads.previous, sizeof g_link.previous);
@@ -13397,7 +13755,9 @@ bool StateFileApply(const std::string &path, const char *place, const std::vecto
     std::string                why;
     std::size_t                regions = 0, bytes = 0;
     const auto                 start = std::chrono::steady_clock::now();
+    g_sum_without_seats = true; // coop-six wave 2b
     const std::uint32_t        before = Checksum();
+    g_sum_without_seats = false;
 
     if (!SnapshotUnpack(packed, unpacked)) {
         std::fprintf(stderr, "coop-state: %s did not unpack\n", path.c_str());
@@ -13417,7 +13777,9 @@ bool StateFileApply(const std::string &path, const char *place, const std::vecto
     g_state_file_loaded = true;
     g_state_file_tick = StateTick();
     g_state_file_loads++;
+    g_sum_without_seats = true; // coop-six wave 2b
     const std::uint32_t after = Checksum();
+    g_sum_without_seats = false;
     StatePartsLine("loaded"); // (coop-fixtures: compared with the save's line when the sums differ)
 
     std::fprintf(stderr, "coop-state: loaded %s at tick %lld in %s: %zu regions, %zu bytes (%lld ms); checksum %08x before, %08x after, %08x saved: %s\n",
@@ -14158,7 +14520,7 @@ void StateFileFrameStart() {
         if (g_solo.due) {
             g_solo.on = true;
             g_link.tick = 0;
-            g_link.synced[0] = g_link.synced[1] = g_link.previous[0] = g_link.previous[1] = Neutral();
+            LinkPadsRest(false);
             if (town_alone) {
                 std::fprintf(stderr, "coop-state: this host alone: the loaded state is its checkpoint (town %d), a join catches up to it\n", (int) MapNo);
             } else {
@@ -14347,7 +14709,7 @@ void ApplyQuit(int player, const NetCommand &, std::int64_t tick) {
 // coop-hostquit: netplay.hpp. The host's quit as Close takes a Leave that says it ended the session (kLeaveEnded); another
 // player's as Close takes a Leave or a drop: the notice, and this copy plays on alone, the pair as a dropped link leaves it.
 void NetplayPeerLeftWord(int player, int ended) {
-    if (!g_link.up || player != 3 - g_link.player || g_link.peer_left) {
+    if (!g_link.up || player != LinkPeerPlayer() || g_link.peer_left) {
         return;
     }
     g_link.peer_left = true;
@@ -14538,7 +14900,7 @@ struct LinkCheck {
 
 // True: the other copy is gone (said why). quiet: ms since its last word (a datagram of the link's, or its Busy).
 bool LinkedCheckIn(LinkCheck &c, std::int64_t tick, long long quiet, int after) {
-    const int  other = 3 - g_link.player;
+    const int  other = LinkPeerPlayer();
     const auto now = std::chrono::steady_clock::now();
     const auto since = [&](std::chrono::steady_clock::time_point at) {
         return (long long) std::chrono::duration_cast<std::chrono::milliseconds>(now - at).count();
@@ -14988,6 +15350,7 @@ void NetplayTick() {
         g_save_at[slot] = g_save_bytes;
         g_link.last_checksum_frame = tick;
         g_link.last_checksum = sum;
+        SumLog(tick, sum); // coop-six (tests)
     }
     // coop-pilotfix test hook (DC_NETPLAY_TEST_CHECK_JOIN=1, both copies): a worlds merge's lockstep ticks J and J+1 checksummed
     // and sent whatever J is (slots 4 and 5 checks from J's neighbours), so CompareChecksum meets them every run, not only when
@@ -15048,6 +15411,7 @@ void NetplayTick() {
             slot.pad.steer = steer; // coop-wave3
             slot.command = TakeQueuedCommand(); // coop-localmenu: one a frame, in the order queued
             ScriptPressTrace(slot.pad, at, tick);
+            SeatsFill(at); // coop-six wave 2b (tests)
         }
 
         if (scripted) {
@@ -15143,8 +15507,13 @@ void NetplayTick() {
         for (;;) {
             Receive();
 
-            if (g_link.remote[tick % kRing].frame == tick) {
+            if (g_link.remote[tick % kRing].frame == tick && SeatsHave(tick)) { // coop-six wave 2b: and the test seats'
                 break;
+            }
+            if (static std::int64_t said = -1; g_link.remote[tick % kRing].frame == tick && said != tick &&
+                std::chrono::steady_clock::now() - start > std::chrono::seconds(1)) {
+                said = tick;
+                std::fprintf(stderr, "seats: tick %lld waits on a test seat's pad over a second\n", (long long) tick);
             }
 
             // The joiner, waiting for a host that sends a catch-up instead of its ticks.
@@ -15164,7 +15533,7 @@ void NetplayTick() {
                     Close("the other copy gave up the catch-up");
                     return;
                 }
-                std::snprintf(why, sizeof why, g_link.peer_left_done ? "player %d left at the end of its run" : "player %d left", 3 - g_link.player);
+                std::snprintf(why, sizeof why, g_link.peer_left_done ? "player %d left at the end of its run" : "player %d left", LinkPeerPlayer());
                 Close(why);
                 return;
             }
@@ -15198,7 +15567,7 @@ void NetplayTick() {
                 static std::uint32_t forgot = 0;
 
                 std::fprintf(stderr, "netplay: the wait for player %d's tick %lld gave up after %lld ms (its last Busy %lld ms ago, %lld datagrams heard)\n",
-                             3 - g_link.player, (long long) tick, (long long) ms(start),
+                             LinkPeerPlayer(), (long long) tick, (long long) ms(start),
                              g_link.peer_busy_at == std::chrono::steady_clock::time_point{} ? -1LL : (long long) ms(g_link.peer_busy_at),
                              (long long) g_link.heard_datagrams);
                 Close("the other copy stopped answering");
@@ -15206,7 +15575,7 @@ void NetplayTick() {
                     forgot = was;
                     g_link.last_peer_session = 0;
                     std::fprintf(stderr, "netplay: nothing of player %d's came under its session %08x in that link: a link of this copy's alone; "
-                                         "its session may start the next\n", 3 - g_link.player, (unsigned) was);
+                                         "its session may start the next\n", LinkPeerPlayer(), (unsigned) was);
                 }
                 return;
             }
@@ -15241,7 +15610,7 @@ void NetplayTick() {
 
         double waited = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
         if (check.probes > 0 || check.rounds > 0) { // coop-falsedrop
-            std::fprintf(stderr, "netplay: player %d answered the check-in (its tick %lld came) after %d probes, %.0f ms: still here\n", 3 - g_link.player,
+            std::fprintf(stderr, "netplay: player %d answered the check-in (its tick %lld came) after %d probes, %.0f ms: still here\n", LinkPeerPlayer(),
                          (long long) tick, check.rounds * kCheckProbes + check.probes, waited);
         }
 
@@ -15278,6 +15647,7 @@ void NetplayTick() {
 
     g_link.synced[g_link.player - 1] = ours;
     g_link.synced[2 - g_link.player] = theirs;
+    SeatsTake(tick); // coop-six wave 2b (tests)
     Route();
     coop::CameraScrambleTick(tick); // coop-wave3 test hook
     // coop-localmenu: the tick's commands, player 1's first, on every copy alike.
@@ -15425,7 +15795,7 @@ bool NetplayPad(int port, InputPadState &out) {
 // coop: cameras
 // coop-party: which player holds the game's menus (1 or 2) while the link is up, else 1.
 bool NetplayPlayerPressed(int player, std::uint16_t buttons) {
-    return g_link.up && player >= 1 && player <= 2 && (g_player_pressed[player - 1] & buttons) != 0;
+    return g_link.up && player >= 1 && player <= coop::kMaxPlayers && (g_player_pressed[player - 1] & buttons) != 0;
 }
 
 // coop-stage4 4c: a local town menu's pad: the player's agreed pad, and its own controller through a merge's own ticks (the menu it
@@ -15508,7 +15878,7 @@ bool NetplayCameraPad(int port, InputPadState &out) {
     if (!g_link.up || port < 0 || port > 1 || NetplayMutated("camera_agreed_pad")) {
         return false;
     }
-    const int player = port == 0 ? g_game_pad_player : 3 - g_game_pad_player;
+    const int player = port == 0 ? g_game_pad_player : coop::OtherOf(g_game_pad_player);
 
     if (player != g_link.player) {
         return false;
@@ -15540,11 +15910,28 @@ std::int32_t NetplaySteer(int port) {
 }
 
 bool NetplayMenuPad(int player, InputPadState &out) {
-    if (!g_link.up || player < 1 || player > 2) {
+    if (!g_link.up || player < 1 || player > coop::kMaxPlayers) {
         return false;
     }
     out = g_catch.active && player == g_link.player ? OwnInput(player) : g_link.synced[player - 1];
     return true;
+}
+
+bool NetplaySeatInSession(int player) {
+    SeatsOn();
+    return player >= 3 && player <= coop::kMaxPlayers && g_seats.listed[player];
+}
+
+const char *NetplaySeatName(int player) {
+    return NetplaySeatInSession(player) ? g_seats.name[player] : "";
+}
+
+bool NetplaySeatFull(int player) {
+    return NetplaySeatInSession(player) && g_seats.full[player];
+}
+
+bool NetplaySeatPlays(int player) {
+    return g_link.up && player >= 3 && player <= coop::kMaxPlayers && SeatsOn() && g_seats.owner[player] != 0;
 }
 
 // coop-menushut: netplay.hpp. Its controller as read now (OwnInput), not the recording's routed pad: a catch-up recording alone
@@ -15558,7 +15945,7 @@ bool NetplayAloneMenuPad(int player, InputPadState &out) {
 }
 
 bool NetplayPlayerPad(int player, InputPadState &out) {
-    if (!g_link.up || player < 1 || player > 2) {
+    if (!g_link.up || player < 1 || player > coop::kMaxPlayers) {
         return false;
     }
     out = g_link.synced[player - 1];

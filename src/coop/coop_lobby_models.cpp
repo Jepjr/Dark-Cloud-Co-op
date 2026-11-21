@@ -41,7 +41,7 @@
 #include "coop/coop_audio.hpp"  // SoundCoopLoadVoice, SoundCoopVoice
 #include "coop/coop_combat.hpp" // StarterWeapon
 #include "coop/netplay.hpp"     // NetplayTestWritePng (the sheet)
-#include "coop/coop_core.hpp"   // kModelQuads, kPackBytes, g_partner (its voice set, put back at Close)
+#include "coop/coop_core.hpp"   // kModelQuads, kPackBytes, CurBody() (its voice set, put back at Close)
 
 namespace dc::game {
 int keyCtrl(float x, float y, MOTION_INFO *motion);
@@ -1613,8 +1613,8 @@ void Close() {
     }
 
     // The partner's voice port held the lobby's last set: the partner's own again, for its next cue.
-    if (g_lobby_models.voice_set >= 0 && g_partner.loaded_chara >= 0 && g_partner.loaded_chara != g_lobby_models.voice_set) {
-        SoundCoopLoadVoice(g_partner.loaded_chara);
+    if (g_lobby_models.voice_set >= 0 && CurBody().loaded_chara >= 0 && CurBody().loaded_chara != g_lobby_models.voice_set) {
+        SoundCoopLoadVoice(CurBody().loaded_chara);
     }
     g_lobby_models.voice_set = -1;
 

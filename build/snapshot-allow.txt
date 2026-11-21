@@ -53,7 +53,7 @@ obj:*coop_menu.cpp*
 !*g_cover_drawn
 !*g_host_menus*             # coop-pt1111o: the host's menus settings this copy plays by (a session setting, not world state: a state set must not give a joiner the host's empty one)
 !*g_host_panel*
-coop::g_partner
+coop::g_bodies   # coop-six wave 1: every player's body (was coop::g_partner, now its slot 1)
 coop::g_icon_due   # coop-floorscene: ChangePlayer's item-sheet reload held for a scene (both copies reload on one tick)
 coop::g_scene_handover   # coop-sceneowner: her floor merge's change of players held to her scene's end (both copies change on one tick)
 coop::g_story_role       # swapduel: the Toan story scene played by the player who plays Toan (both copies swap on one tick)
@@ -144,7 +144,7 @@ coop::*::g_stand
 # state (coop_combat.cpp: g_combat, and the floor it last saw) was each copy's own across the apply: his copy had reset it
 # when it took its own checkpoint as his floor ended, hers had not. Trivially copyable (its ring effect and heal effect,
 # which hold pointers, stay out). The twin takes the g_combat line out of a copy of the bin's .snapregions.
-coop::g_combat
+coop::g_combats  # coop-six wave 1: every player's fighting (was coop::g_combat, now its slot 1)
 coop::*::g_floor_key
 # coop-keydoor (Jep's 2026-10-27 run: P1 joined the floor P2 was on, then the Bone Key door): the key pickers (coop_interact.cpp)
 # step on both copies from the pads, so an open picker is game state; it stayed each copy's own across an apply (his copy had

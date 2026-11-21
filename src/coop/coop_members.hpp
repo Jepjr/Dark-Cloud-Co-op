@@ -2,7 +2,7 @@
 // plays which member" disagreeing): one owner of each player's member. Members holds who plays what, per player (kMaxPlayers),
 // in the state set, the checksum and a resync's carried parts; SetMember is its only writer, one log line a change (who, why).
 // The game's own cur_chara keeps retail's meaning, the body this copy steps and draws now; it is put back to the game's
-// player's member at one point (coop_prompt's MemberRestoreTick). Player 2's pick (g_partner.choice) is the partner body's
+// player's member at one point (coop_prompt's MemberRestoreTick). Player 2's pick (CurBody().choice) is the partner body's
 // wish, written through SetPick alone: her member first, then the body's wish; a role swap sets the body alone (SetPartnerBody).
 #pragma once
 
@@ -40,7 +40,7 @@ bool SetMember(int player, int chara, MemberWhy why);
 // before (his lobby pick lost at the dungeon's load).
 void MemberSeed(int chara);
 
-// A player's pick for their own body: their member (SetMember), then the body's wish (player 2's partner: g_partner.choice,
+// A player's pick for their own body: their member (SetMember), then the body's wish (player 2's partner: CurBody().choice,
 // loaded by PickPartner). chara -1: no pick (a load, a new game, a session reset). False when SetMember refuses.
 bool SetPick(int player, int chara, MemberWhy why);
 

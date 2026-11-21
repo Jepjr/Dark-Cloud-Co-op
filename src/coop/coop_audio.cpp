@@ -91,8 +91,8 @@ namespace coop {
 // SndSePlay, hers through PartnerSound). Read by the test bot only; nothing in the tick reads it.
 namespace {
 struct KeySounds {
-    int list[2][64] = {};
-    int count[2] = {};
+    int list[kMaxPlayers][64] = {};
+    int count[kMaxPlayers] = {};
 } g_key_sounds;
 
 bool KeySound(int se_no) {
@@ -101,7 +101,7 @@ bool KeySound(int se_no) {
 } // namespace
 
 void KeySoundRecord(int player, int se_no) {
-    if (player < 1 || player > 2 || !KeySound(se_no) || g_key_sounds.count[player - 1] >= 64) {
+    if (player < 1 || player > kMaxPlayers || !KeySound(se_no) || g_key_sounds.count[player - 1] >= 64) {
         return;
     }
     g_key_sounds.list[player - 1][g_key_sounds.count[player - 1]++] = se_no;
@@ -203,7 +203,7 @@ bool OwnedNow(int se_no) {
 }
 
 bool PartnerOnFloor() {
-    return Enabled() && g_partner.visible && g_partner.chara != nullptr;
+    return Enabled() && CurBody().visible && CurBody().chara != nullptr;
 }
 
 // This copy hears from the partner: player 2's copy while the cameras are independent.
@@ -236,11 +236,11 @@ const float *PlayerStands(int p) {
         return CharaMain.pos;
     }
     // coop-splitscreen (the developer's playtest 3: "P2 can't hear themselves pick up gilda bags"): her body on the floor, not "drawn this tick":
-    // her step runs with g_partner.visible off (coop_core: it goes on at the step's end), so every sound of her step (her gold's,
+    // her step runs with CurBody().visible off (coop_core: it goes on at the step's end), so every sound of her step (her gold's,
     // her pickups', her swings and hits, all placed where she stands) found no player 2 and went to player 1's copy, which plays it
     // from his camera, far from her: too faint to hear. DC_COOP_AUDIO_MUTATE=split_partner_hidden (twin): drawn this tick, as before.
-    if (p == 2 && (AudioMutated("split_partner_hidden") ? PartnerOnFloor() : Enabled() && g_partner.chara != nullptr && g_partner.loaded_chara >= 0)) {
-        return g_partner.pos;
+    if (p == 2 && (AudioMutated("split_partner_hidden") ? PartnerOnFloor() : Enabled() && CurBody().chara != nullptr && CurBody().loaded_chara >= 0)) {
+        return CurBody().pos;
     }
     return nullptr;
 }
@@ -476,9 +476,9 @@ void BattleMix(float player_distance, int preserve_bgm, float retail_field, floa
     if (AudioMutated("music")) {
         hear = player_distance;
     } else if (NetplayLocalPlayer() == 2 && PartnerOnFloor()) {
-        hear = NearestMonster(g_partner.pos);
+        hear = NearestMonster(CurBody().pos);
     } else if (!NetplayHasPlayer() && PartnerOnFloor()) {
-        hear = std::min(player_distance, NearestMonster(g_partner.pos));
+        hear = std::min(player_distance, NearestMonster(CurBody().pos));
     } else {
         ReleaseMusic(true);
         return;
@@ -532,7 +532,12 @@ struct Voice {
     int   swings = 0;
     bool  attack_hit = false;
     int   key_motion = -1; // coop-comboaudio: her attack's motion last step
-} g_voice;
+};
+// coop-six wave 1: one per body (by slot), CurVoice() the one CurBody() has.
+Voice g_voices[kMaxPlayers];
+Voice &CurVoice() {
+    return g_voices[CurSlot()];
+}
 
 // coop-comboaudio (Jep's rc3 playtest 11-13: "P2 can do their full combo as Toan, but the audio always plays the sound from the first attack
 // instead of the ones from the rest of the combo"): a melee member's key plays its swing and shout sounds at its motions' frames, each stage
@@ -577,16 +582,16 @@ void PartnerSound(int se_no);
 
 // Her key's sounds this step (her attack runs her member's key).
 void StepKeyCues() {
-    const int chara = g_voice.chara;
-    const int motion = g_partner.attacking ? g_partner.attack_motion : -1;
+    const int chara = CurVoice().chara;
+    const int motion = CurBody().attacking ? CurBody().attack_motion : -1;
 
-    if (motion >= 0 && motion != g_voice.key_motion) {
-        const int cue = KeyStartCue(chara, motion, g_voice.key_motion);
+    if (motion >= 0 && motion != CurVoice().key_motion) {
+        const int cue = KeyStartCue(chara, motion, CurVoice().key_motion);
         if (cue >= 0) {
             PartnerSound(cue);
         }
     }
-    g_voice.key_motion = motion;
+    CurVoice().key_motion = motion;
 
     if (motion < 0) {
         return;
@@ -594,7 +599,7 @@ void StepKeyCues() {
 
     const KeyCue *cues = chara == CHARA_TOAN ? kToanCues : chara == CHARA_UNGAGA ? kUngagaCues : chara == CHARA_GORO ? kGoroCues : nullptr;
     const int     count = chara == CHARA_TOAN ? (int) std::size(kToanCues) : chara == CHARA_UNGAGA ? (int) std::size(kUngagaCues) : chara == CHARA_GORO ? (int) std::size(kGoroCues) : 0;
-    const float   time = g_partner.chara->motion_type.state.time;
+    const float   time = CurBody().chara->motion_type.state.time;
 
     for (int i = 0; i < count; i++) {
         if (time >= cues[i].from && (cues[i].closed ? time <= cues[i].to : time < cues[i].to)) {
@@ -616,16 +621,16 @@ constexpr int kStrikeCue[6][2] = {
 // rest as any placed sound.
 void PartnerSound(int se_no) {
     KeySoundRecord(2, se_no); // coop-comboaudio (the tests')
-    if (!OwnedNow(se_no) && !SplitHears(g_partner.pos, se_no, "partner")) { // coop-splitscreen
+    if (!OwnedNow(se_no) && !SplitHears(CurBody().pos, se_no, "partner")) { // coop-splitscreen
         return;
     }
     float volume;
     float pan;
-    SndGetVolPan(&volume, &pan, g_partner.pos, kNear, kFar);
+    SndGetVolPan(&volume, &pan, CurBody().pos, kNear, kFar);
 
     if (se_no >= 400 && se_no < 500) {
-        const int          set_no = AudioMutated("voice") ? now_voice_set : g_voice.chara;
-        const SND_SE_INFO *table = g_voice.loaded && set_no >= 0 ? voice_info[set_no] : nullptr;
+        const int          set_no = AudioMutated("voice") ? now_voice_set : CurVoice().chara;
+        const SND_SE_INFO *table = CurVoice().loaded && set_no >= 0 ? voice_info[set_no] : nullptr;
         if (table == nullptr) {
             return;
         }
@@ -649,20 +654,20 @@ void PartnerSound(int se_no) {
 
 void StepVoice() {
     if (!PartnerOnFloor()) {
-        g_voice.motion_no = -1;
+        CurVoice().motion_no = -1;
         return;
     }
-    CCharacter *chara = g_partner.chara;
+    CCharacter *chara = CurBody().chara;
 
-    if (g_partner.loaded_chara != g_voice.chara) {
-        g_voice.chara = g_partner.loaded_chara;
-        g_voice.loaded = g_voice.chara >= 0 && g_voice.chara < 11 && voice_info[g_voice.chara] != nullptr &&
-                         SoundCoopLoadVoice(g_voice.chara);
-        g_voice.motion_no = -1;
-        g_voice.invincible = g_partner.invincible;
-        g_voice.down = g_partner.down;
-        g_voice.swings = g_partner.swings;
-        g_voice.attack_hit = g_partner.attack_hit;
+    if (CurBody().loaded_chara != CurVoice().chara) {
+        CurVoice().chara = CurBody().loaded_chara;
+        CurVoice().loaded = CurVoice().chara >= 0 && CurVoice().chara < 11 && voice_info[CurVoice().chara] != nullptr &&
+                         SoundCoopLoadVoice(CurVoice().chara);
+        CurVoice().motion_no = -1;
+        CurVoice().invincible = CurBody().invincible;
+        CurVoice().down = CurBody().down;
+        CurVoice().swings = CurBody().swings;
+        CurVoice().attack_hit = CurBody().attack_hit;
         if (Logging()) {
             for (const CHARA_EVENT &event : chara->event) {
                 if (event.frame >= 0) {
@@ -679,43 +684,43 @@ void StepVoice() {
     tagMOTION_TYPE *motion = chara->motion_no >= 0 ? chara->GetMotionParam(chara->motion_no, &index, nullptr, nullptr, &set_no) : nullptr;
     if (motion != nullptr) {
         const float now = motion->state.time;
-        const float step = now - g_voice.time;
-        if (chara->motion_no == g_voice.motion_no && set_no == g_voice.set_no && step > 0.0f && step < 2.0f) {
+        const float step = now - CurVoice().time;
+        if (chara->motion_no == CurVoice().motion_no && set_no == CurVoice().set_no && step > 0.0f && step < 2.0f) {
             for (const CHARA_EVENT &event : chara->event) {
-                if (event.frame < 0 || event.motion_no != set_no || static_cast<float>(event.frame) < g_voice.time ||
+                if (event.frame < 0 || event.motion_no != set_no || static_cast<float>(event.frame) < CurVoice().time ||
                     static_cast<float>(event.frame) >= now) {
                     continue;
                 }
                 if (event.kind == static_cast<s32>(CharaEventKind::SoundEffect)) {
                     PartnerSound(event.no);
                 } else if (event.kind == static_cast<s32>(CharaEventKind::FootSound) && chara->foot_sound_enable != 0 && chara->foot_sound_id >= 0) {
-                    SndPlayFootSound(chara->foot_sound_id, event.no, g_partner.pos);
+                    SndPlayFootSound(chara->foot_sound_id, event.no, CurBody().pos);
                 }
             }
         }
-        g_voice.motion_no = chara->motion_no;
-        g_voice.set_no = set_no;
-        g_voice.time = now;
+        CurVoice().motion_no = chara->motion_no;
+        CurVoice().set_no = set_no;
+        CurVoice().time = now;
     }
 
     // A swing's start and its strike; a melee member's key, its own sounds at its frames (coop-comboaudio).
-    const int  chara_no = std::clamp(g_voice.chara, 0, 5);
+    const int  chara_no = std::clamp(CurVoice().chara, 0, 5);
     const bool key = PartnerMeleeKey() && !AudioMutated("combo_cue");
     if (key) {
         StepKeyCues();
     } else {
-        g_voice.key_motion = -1;
+        CurVoice().key_motion = -1;
     }
-    if (!key && g_partner.swings != g_voice.swings && g_partner.attacking && kStartCue[chara_no] >= 0) {
+    if (!key && CurBody().swings != CurVoice().swings && CurBody().attacking && kStartCue[chara_no] >= 0) {
         PartnerSound(kStartCue[chara_no]);
     }
-    if (!key && g_partner.attack_hit && !g_voice.attack_hit && g_partner.attacking) {
+    if (!key && CurBody().attack_hit && !CurVoice().attack_hit && CurBody().attacking) {
         for (int cue : kStrikeCue[chara_no]) {
             PartnerSound(cue);
         }
     }
-    g_voice.swings = g_partner.swings;
-    g_voice.attack_hit = g_partner.attack_hit;
+    CurVoice().swings = CurBody().swings;
+    CurVoice().attack_hit = CurBody().attack_hit;
 
     // A hit (TakeHits sets the partner's invincibility) and a fall (it lies down). Jep, 2026-11-01: a hit in her menu is a hit
     // (her hurt voice and her launch, as anywhere); 2026-10-20's "xiao whining sound" was the voice at every menu opening,
@@ -723,15 +728,15 @@ void StepVoice() {
     // coop-soundpt: a guard (her key's presentation, a menu, a test) holds her unhurt with an invincibility of 2 each tick;
     // a hit gives her kInvincibleTicks. Only a hit's rise is a hurt (Jep's playtest, 2026-10-30: "p2 played hurt noise when
     // picking up the crest"). DC_COOP_AUDIO_MUTATE=guardhurt: any rise, as before (twin).
-    const bool hit_rise = g_partner.invincible > 2 || AudioMutated("guardhurt");
-    if (g_partner.down > 0 && g_voice.down == 0) {
+    const bool hit_rise = CurBody().invincible > 2 || AudioMutated("guardhurt");
+    if (CurBody().down > 0 && CurVoice().down == 0) {
         PartnerSound(SE_CHARA_KNOCKED_OUT);
-    } else if (g_partner.invincible > g_voice.invincible && hit_rise && g_partner.down == 0 &&
+    } else if (CurBody().invincible > CurVoice().invincible && hit_rise && CurBody().down == 0 &&
                !(AudioMutated("menu_hurt_muted") && FullMenuHoldsPartner())) { // (twin: muted in her menu, as before)
         PartnerSound(SE_CHARA_HURT);
     }
-    g_voice.invincible = g_partner.invincible;
-    g_voice.down = g_partner.down;
+    CurVoice().invincible = CurBody().invincible;
+    CurVoice().down = CurBody().down;
 }
 
 } // namespace
@@ -745,10 +750,10 @@ void StepVoice() {
 void PartnerVoiceSound(int se_no) {
     const bool game = AudioMutated("gamevoice");
     // the voice set the sound is taken from (PartnerSound's: her member's, loaded on her body's load)
-    const int set_no = game ? now_voice_set : g_voice.loaded ? g_voice.chara : -1;
+    const int set_no = game ? now_voice_set : CurVoice().loaded ? CurVoice().chara : -1;
 
     std::fprintf(stderr, "coop-audio: player 2's voice sound %d from voice set %d (her member %d, the game's set %d) on player %d's copy at link tick %lld\n",
-                 se_no, set_no, g_partner.loaded_chara, now_voice_set, NetplayLocalPlayer(), (long long) NetplayLinkTick());
+                 se_no, set_no, CurBody().loaded_chara, now_voice_set, NetplayLocalPlayer(), (long long) NetplayLinkTick());
     if (game) {
         SndSePlay(se_no, -1, 0);
         return;
@@ -772,7 +777,7 @@ bool HerOwnVoiceSound(int se_no) {
     const bool game = AudioMutated("ownvoice_gameset");
 
     std::fprintf(stderr, "coop-audio: player 2's own voice sound %d from voice set %d (her member %d, the game's set %d) on player %d's copy at link tick %lld\n",
-                 se_no, game ? now_voice_set : g_voice.loaded ? g_voice.chara : -1, g_partner.loaded_chara, now_voice_set, NetplayLocalPlayer(),
+                 se_no, game ? now_voice_set : CurVoice().loaded ? CurVoice().chara : -1, CurBody().loaded_chara, now_voice_set, NetplayLocalPlayer(),
                  (long long) NetplayLinkTick());
     if (game) {
         return false;
@@ -923,7 +928,7 @@ static bool MonsterSoundPlace(int se_no, float *at, float *near_dist, float *far
     sceVu0FVECTOR own;
 
     if (ActorLocalIndex() == 1) {
-        sceVu0CopyVector(own, g_partner.pos);
+        sceVu0CopyVector(own, CurBody().pos);
     } else {
         PlayerDrawnAt(own);
     }
@@ -945,9 +950,9 @@ static bool MonsterSoundPlace(int se_no, float *at, float *near_dist, float *far
 
 void PartnerWeaponWarning() {
     static int count = 0;
-    const int  chara = g_partner.loaded_chara;
+    const int  chara = CurBody().loaded_chara;
 
-    if (!Enabled() || g_partner.chara == nullptr || mode != 3 || chara < 0 || chara >= 6 || UserStatus == nullptr || BtEventMode != 0) {
+    if (!Enabled() || CurBody().chara == nullptr || mode != 3 || chara < 0 || chara >= 6 || UserStatus == nullptr || BtEventMode != 0) {
         count = 0;
         return;
     }
@@ -995,11 +1000,11 @@ int SoundOwnerPlayer() {
 // coop-warmreset (WS7): the partner voice's edge memory as a fresh copy has it, so the job's first step copies the partner's state
 // without sounding (a stale invincible, down or swing count fired or skipped a cue right after the load).
 void AudioResetForJob() {
-    g_voice = Voice{};
+    CurVoice() = Voice{};
 }
 
 int VoiceJobChara() {
-    return g_voice.chara;
+    return CurVoice().chara;
 }
 
 } // namespace coop
@@ -1055,16 +1060,16 @@ void CoopAudioStep() {
         float near = 10000.0f;
         if (NowMonstorUnit != nullptr) {
             const int player = NetplayLocalPlayer();
-            near = player == 2 ? NearestMonster(g_partner.pos) : NearestMonster(CharaMain.pos);
+            near = player == 2 ? NearestMonster(CurBody().pos) : NearestMonster(CharaMain.pos);
             if (player == 0) {
-                near = std::min(near, NearestMonster(g_partner.pos));
+                near = std::min(near, NearestMonster(CurBody().pos));
             }
         }
         std::printf("coop-audio: bgm player %d near %.1f playing %d played %d\n", NetplayLocalPlayer(), near,
                     SoundCoopPlaying(MIDI_PORT_BGM) ? 1 : 0, SoundCoopPlayedVolume(MIDI_PORT_BGM));
         std::printf("coop-audio: listener player %d partner_listens %d at %.1f %.1f, player %.1f %.1f, partner %.1f %.1f\n",
                     NetplayLocalPlayer(), PartnerListens() ? 1 : 0, camera_pos[0], camera_pos[2], CharaMain.pos[0],
-                    CharaMain.pos[2], g_partner.pos[0], g_partner.pos[2]);
+                    CharaMain.pos[2], CurBody().pos[0], CurBody().pos[2]);
     }
 }
 

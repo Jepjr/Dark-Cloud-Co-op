@@ -165,8 +165,8 @@ bool InTown() {
 
 // The member player 2 plays: the partner loaded on the floor, else the first member who is not player 1's.
 int PartnerChara() {
-    if (g_partner.loaded_chara >= 0) {
-        return g_partner.loaded_chara;
+    if (CurBody().loaded_chara >= 0) {
+        return CurBody().loaded_chara;
     }
 
     for (int i = 0; Status() != nullptr && i < CoopPartyOpen(Status()) && i < 6; i++) {
@@ -393,10 +393,10 @@ void DebugLog() {
 
     std::printf("coop-menu: tick %d mode %d task %d p1 (%.1f %.1f %.1f) p2 (%.1f %.1f %.1f) away %d cover %d "
                 "owner %d local %d hash %08x floor %d prompt %d vis %d town (%.1f %.1f)\n",
-                ticks, (int) mode, (int) gameTask, CharaMain.pos[0], CharaMain.pos[1], CharaMain.pos[2], g_partner.pos[0], g_partner.pos[1],
-                g_partner.pos[2], (int) g_state.away,
+                ticks, (int) mode, (int) gameTask, CharaMain.pos[0], CharaMain.pos[1], CharaMain.pos[2], CurBody().pos[0], CurBody().pos[1],
+                CurBody().pos[2], (int) g_state.away,
                 g_cover_drawn, 1, NetplayLocalPlayer(), MenuHash(), (int) Status()->cur_floor,
-                (int) g_state.prompt, (int) g_partner.visible, town[0], town[2]);
+                (int) g_state.prompt, (int) CurBody().visible, town[0], town[2]);
 }
 
 // Test hooks, once, the first tick on a floor with the partner loaded (both copies on the same tick):
@@ -411,7 +411,7 @@ void TestSetup() {
     const char *wear1 = TestEnv("DC_COOP_MENUWEAR_P1");
 
     if (done || (give == nullptr && wear == nullptr && wear1 == nullptr && TestEnv("DC_COOP_TEST_P1_WEAPONS") == nullptr) || !OnFloor() ||
-        g_partner.loaded_chara < 0) {
+        CurBody().loaded_chara < 0) {
         return;
     }
 
@@ -429,7 +429,7 @@ void TestSetup() {
     }
 
     if (wear != nullptr) {
-        int chara = g_partner.loaded_chara;
+        int chara = CurBody().loaded_chara;
 
         if (EquippedOf(1) == nullptr) {
             WepDataListToHaveCopy(StarterWeapon(chara), &Status()->chara_weapons[chara][0]);

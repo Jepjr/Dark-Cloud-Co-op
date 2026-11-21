@@ -437,17 +437,17 @@ bool OwnerHasView(int owner) {
 // party's. A member she picks there (Allies) is hers to take: the partner's pick, or a swap asked of
 // player 1 for his.
 void OwnerViewBegin(int owner) {
-    if (owner != 2 || UserStatus == nullptr || g_partner.loaded_chara < 0 || Mutated("fullmenuview")) {
+    if (owner != 2 || UserStatus == nullptr || CurBody().loaded_chara < 0 || Mutated("fullmenuview")) {
         g_full.player_chara = -1;
         return;
     }
 
     g_full.player_chara = UserStatus->cur_chara;
-    UserStatus->cur_chara = (s8) g_partner.loaded_chara;
+    UserStatus->cur_chara = (s8) CurBody().loaded_chara;
     g_full.bag_swapped = MenuSwapP2Bag();
     if (!g_full.view_logged) {
         g_full.view_logged = true;
-        std::printf("coop-fullmenu: player 2's menu shows member %d (her bag %s)\n", g_partner.loaded_chara, g_full.bag_swapped ? "swapped in" : "shared");
+        std::printf("coop-fullmenu: player 2's menu shows member %d (her bag %s)\n", CurBody().loaded_chara, g_full.bag_swapped ? "swapped in" : "shared");
     }
 }
 
@@ -463,7 +463,7 @@ void OwnerViewEnd() {
         MenuSwapP2Bag();
         g_full.bag_swapped = false;
     }
-    if (picked != g_partner.loaded_chara) {
+    if (picked != CurBody().loaded_chara) {
         // coop-localmenu 3c: her local menu's pick is a command (kCmdPick), so every copy takes it on one tick.
         // DC_COOP_MUTATE=localmenu_pick_here (twin): taken on her copy alone, as the lockstep menu did on both.
         if (g_local.live && g_local.owner == 2 && !Mutated("localmenu_pick_here")) {
@@ -499,13 +499,13 @@ void ApplyPick(int player, const NetCommand &command, std::int64_t tick) {
     // (inside her menu's view, the twin's, his member is the one OwnerViewBegin kept)
     const int his = g_full.player_chara >= 0 ? g_full.player_chara : UserStatus->cur_chara;
 
-    if (player == 2 && picked != g_partner.loaded_chara) {
+    if (player == 2 && picked != CurBody().loaded_chara) {
         if (picked == his) {
             AskSwap(1, picked);
         } else if (Pickable(picked) && !SetPick(1, picked, MemberWhy::kPick)) {
             MemberRefused(1, picked, MemberWhy::kPick);
         }
-    } else if (player == 1 && picked == g_partner.loaded_chara) {
+    } else if (player == 1 && picked == CurBody().loaded_chara) {
         AskSwap(0, picked);
     } else {
         std::printf("coop-localmenu: player %d's pick of member %d: not carried by a command yet\n", player, picked);
@@ -1152,7 +1152,7 @@ void ApplyPoke(int player, const NetCommand &command, std::int64_t tick) {
 
     // coop-p1parts: in a town her member is the town's, not the floor's partner (no floor partner there: what her town menu or shop bought landed in his bag).
     // DC_COOP_MUTATE=townpoke_noview (twin): the floor's alone, as before.
-    int view_member = g_partner.loaded_chara;
+    int view_member = CurBody().loaded_chara;
 
     if (mode == 2 && !Mutated("townpoke_noview")) {
         view_member = -1;
@@ -1368,7 +1368,7 @@ int LocalGameLoop() {
 
     // The owner went down in the world's step: the menu ends the game's own way (coop-deadstick: ExitBattleMenu, so the pad
     // leaves the menu's stick mode); its close command follows. DC_COOP_MUTATE=menudown: it stays (the lockstep menu's twin too).
-    const bool down = g_local.owner == 1 ? UserStatus != nullptr && UserStatus->hp[UserStatus->cur_chara] <= 0 : g_partner.down > 0;
+    const bool down = g_local.owner == 1 ? UserStatus != nullptr && UserStatus->hp[UserStatus->cur_chara] <= 0 : CurBody().down > 0;
 
     if (g_local.live && down && !g_local.down_only && !Mutated("menudown")) { // (coop-downmenu: a downed player's own menu stays)
         {
@@ -1475,10 +1475,10 @@ void TrySecondOpen() {
 
     g_second.prev_other = pad.buttons;
 
-    bool down = other == 1 ? UserStatus != nullptr && UserStatus->hp[UserStatus->cur_chara] <= 0 : g_partner.down > 0;
+    bool down = other == 1 ? UserStatus != nullptr && UserStatus->hp[UserStatus->cur_chara] <= 0 : CurBody().down > 0;
 
     if (g_second.live || g_second.first_closed || (pressed & kInputTriangle) == 0 || NetplayLocalPlayer() == 0 || Mutated("menuboth_off") ||
-        down || PausePlayer(other) || (other == 2 && !g_partner.visible) || g_full.ticks < 30 || MenuMapJumpMode > 0) {
+        down || PausePlayer(other) || (other == 2 && !CurBody().visible) || g_full.ticks < 30 || MenuMapJumpMode > 0) {
         return;
     }
 
@@ -2365,7 +2365,7 @@ bool FullMenuDownOnly() {
 
 bool FullMenuOpenLocal() {
     // Player 1's, from retail's opening on port 1 (port 1 is player 1's: coop-wave2 retired menu_owner).
-    if (!LocalMenusOn() || !g_partner.visible) {
+    if (!LocalMenusOn() || !CurBody().visible) {
         return false;
     }
 
@@ -2410,8 +2410,8 @@ static void OpenOthersLocal() {
         return;
     }
 
-    if (!LocalMenusOn() || !world_task_ok || BtEventMode != 0 || !g_partner.visible || g_partner.loaded_chara < 0 ||
-        (g_partner.down > 0 && !FullMenuDownOpens(2)) || PausePlayer(2) || PlayerInMenu(2)) {
+    if (!LocalMenusOn() || !world_task_ok || BtEventMode != 0 || !CurBody().visible || CurBody().loaded_chara < 0 ||
+        (CurBody().down > 0 && !FullMenuDownOpens(2)) || PausePlayer(2) || PlayerInMenu(2)) {
         return;
     }
 
@@ -2419,7 +2419,7 @@ static void OpenOthersLocal() {
     // his (movechara: no button, the flag taken), and the menu's opening finds the overflow (CheckItemThrow) and asks the
     // throw-away. Any opening takes the flag, as his Triangle's does. The same test on every copy (the flag is in her bag, in the
     // state set and the checksum). DC_COOP_MUTATE=overflow_menu_off (twin): only her button opens it, as before.
-    const bool overflow = PartnerOverflowPending(2) && !Mutated("overflow_menu_off") && g_partner.down == 0; // (coop-downmenu: no throw-away down)
+    const bool overflow = PartnerOverflowPending(2) && !Mutated("overflow_menu_off") && CurBody().down == 0; // (coop-downmenu: no throw-away down)
 
     if (!overflow && !NetplayPlayerPressed(2, FullMenuLocalButton())) {
         return;
@@ -2625,12 +2625,12 @@ void FullMenuBegin() {
     // desync family (DCO-136, DCO-141). Said on every copy alike (the world's task is the lockstep's).
     if (NetplayPartnerLinked()) {
         std::printf("coop-menuaudit: retail's dungeon menu opens while linked at link tick %lld (owner %d, local menus %d, partner shown %d, in menu %d/%d, hp %d, locked %d)\n",
-                    (long long) NetplayLinkTick(), owner, LocalMenusOn() ? 1 : 0, g_partner.visible ? 1 : 0, PlayerInMenu(1) ? 1 : 0, PlayerInMenu(2) ? 1 : 0,
+                    (long long) NetplayLinkTick(), owner, LocalMenusOn() ? 1 : 0, CurBody().visible ? 1 : 0, PlayerInMenu(1) ? 1 : 0, PlayerInMenu(2) ? 1 : 0,
                     UserStatus != nullptr ? (int) UserStatus->hp[UserStatus->cur_chara] : -1, (int) BtActStatus.movement_locked);
     }
 
     // Player 2's needs the link (her own copy shows it); on one screen her Start still opens the pausing one.
-    if (!Enabled() || !MenusOn() || !g_partner.visible || Mutated("fullmenufreeze")) {
+    if (!Enabled() || !MenusOn() || !CurBody().visible || Mutated("fullmenufreeze")) {
         return;
     }
 
@@ -2735,7 +2735,7 @@ int FullMenuGameLoop() {
         BtActStatus.invincible_frames = std::max<int>(BtActStatus.invincible_frames, 2);
     }
     if (local_shelter && PlayerInMenu(2, kActorMenuLocal)) {
-        g_partner.invincible = std::max(g_partner.invincible, 2);
+        CurBody().invincible = std::max(CurBody().invincible, 2);
     }
 
     OpenOthersLocal(); // coop-localmenu 3b
@@ -2899,7 +2899,7 @@ int FullMenuGameLoop() {
         BtActStatus.invincible_frames = std::max<int>(BtActStatus.invincible_frames, 2);
     }
     if (shelter_p2) {
-        g_partner.invincible = std::max(g_partner.invincible, 2);
+        CurBody().invincible = std::max(CurBody().invincible, 2);
     }
     // coop-menudown: player 1's life lost in the world's step while he stands in a menu (the partner's hits log already).
     const int p1_life = UserStatus != nullptr ? UserStatus->hp[UserStatus->cur_chara] : 0;
@@ -2943,7 +2943,7 @@ int FullMenuGameLoop() {
 
     // The owner went down: the menu closes (the game's own downing goes on). DC_COOP_MUTATE=menudown: it stays.
     auto is_down = [](int player) {
-        return player == 1 ? UserStatus != nullptr && UserStatus->hp[UserStatus->cur_chara] <= 0 : g_partner.down > 0;
+        return player == 1 ? UserStatus != nullptr && UserStatus->hp[UserStatus->cur_chara] <= 0 : CurBody().down > 0;
     };
 
     if (g_second.live && is_down(g_second.owner) && !Mutated("menudown")) {

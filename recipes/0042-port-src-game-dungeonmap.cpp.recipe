@@ -2,7 +2,7 @@
 target port/src/game/dungeonmap.cpp
 base port/src/game/dungeonmap.cpp
 from d84b3a671223705472239a7a06597bf57ff515d4
-to 693a607e49d6c4c5ebdb3c8700928bd1bf46469b
+to 63d6fcac3d70d103d8048e91396530f88c81680c
 @@ -8,0 +9,1
 +#include <cstdint>
 @@ -9,0 +11,1
@@ -69,6 +69,22 @@ to 693a607e49d6c4c5ebdb3c8700928bd1bf46469b
 +    {
 +        int arrows[2][2] = {{-1, -1}, {-1, -1}};
 +
++        // coop-six wave 2d: players 3-6's arrows (their bodies: test seats today), each in its player's colour, under the two
++        // above (this copy's own last, on top). None while two play.
++        for (int slot = 2; slot < 6; slot++) {
++            float  at[4], yaw = 0.0f;
++            u_char red = 0x80, green = 0x80, blue = 0x80;
++
++            if (CoopMiniMapBody(slot, at, &yaw, &red, &green, &blue)) {
++                const int x = static_cast<int>(at[0] * 0.1f + 380.0f + 8.0f);
++                const int y = static_cast<int>(at[2] * 0.1f + 64.0f + 8.0f);
++
++                set2DSprite(Vif1Packet, symbol_texture, CRect_i_(x - 3, y - 3, 6, 6), CRect_i_(88, 96, 12, 12), red, green, blue, 0x80);
++                render::draw2d::TurnedSprite(symbol_texture, CRect_i_(x, y, 12, 12), CRect_i_(88, 96, 12, 12), 7, 7, yaw, 1.0f, red,
++                                             green, blue);
++            }
++        }
+@@ -689,0 +759,22
 +        for (int pass = 0; pass < 2; pass++) {
 +            const bool partner = (pass == 0) != partner_own;
 +            int        x, y;
@@ -84,14 +100,14 @@ to 693a607e49d6c4c5ebdb3c8700928bd1bf46469b
 +            } else {
 +                continue;
 +            }
-@@ -689,0 +759,6
++
 +            arrows[pass][0] = x;
 +            arrows[pass][1] = y;
 +        }
 +
 +        CoopMiniMapArrows(arrows[1][0], arrows[1][1], arrows[0][0], arrows[0][1]);
 +    }
-@@ -1338,0 +1414,10
+@@ -1338,0 +1430,10
 +// coop: netplay
 +// The map builder's grid with a guard of 20 cells either side. Retail reads the row above row 0 and the row
 +// below row 19 (setStair, setUnderDungeonStart) and writes a stair above a corridor in row 0, so it reaches past
@@ -102,7 +118,7 @@ to 693a607e49d6c4c5ebdb3c8700928bd1bf46469b
 +// Jep (co-op): a deliberate divergence from upstream, which places buildMapDat between scanRoomInfoWork and buildMapWork so the
 +// strays land where retail had them (Jep kept the guards, 2026-11-10): debug\notes\upstream-divergences.md, "floor builder".
 +__attribute__((section(".data$dcbuildmap_a"), used)) BUILD_MAP_INFO g_build_map_before[20] = {};
-@@ -1340,1 +1425,23
+@@ -1340,1 +1441,23
 - 07d46e2e11ec22c0
 +BUILD_MAP_INFO buildMapDat[400] __attribute__((section(".data$dcbuildmap_b"))) = {};
 +__attribute__((section(".data$dcbuildmap_c"), used)) BUILD_MAP_INFO g_build_map_after[20] = {};
@@ -127,12 +143,12 @@ to 693a607e49d6c4c5ebdb3c8700928bd1bf46469b
 +
 +    return before + sizeof g_build_map_before == grid && grid + sizeof buildMapDat == after;
 +}
-@@ -2230,1 +2337,3
+@@ -2230,1 +2353,3
 - 61315b2631c34e80
 +    // coop-herscreen: near this copy's own draw centre (her body on her screen), not player 1's (a circle she set off far from him
 +    // was never drawn on her screen). Unlinked, player 1 as retail.
 +    CoopDrawCentreAt(pos);
-@@ -2234,1 +2343,4
+@@ -2234,1 +2359,4
 - af2bdee946ce09e4
 +            const bool near = DistVector(this->trap_circle[i].pos, pos) <= 160.0f * this->draw_dist_scale;
 +

@@ -117,7 +117,7 @@ bool Pickable(int chara) {
     bool joined = MemberAvailable(UserStatus, chara) || (UserStatus->party_size <= 1 && (chara <= CHARA_XIAO || Mutated("standin_any")));
 
     return chara >= 0 && chara < 6 && joined && chara != UserStatus->cur_chara && !(OwnLife(chara) && UserStatus->hp[chara] <= 0) &&
-           g_partner.down_left[chara] == 0;
+           CurBody().down_left[chara] == 0;
 }
 
 // The partner: the member pad 2 picked (StepSwap), else Xiao when she has joined and is not in
@@ -196,7 +196,7 @@ void PartyTestHooks(bool apply) {
             PortWeaponFxSlotSet(std::atoi(slot));
             std::fprintf(stderr, "coop: party test hooks: weapon element slot %d\n", PortWeaponFxSlot());
         }
-        std::printf("coop: party test hooks applied: party %d, choice %d, player life %d/%d\n", (int) UserStatus->party_size, g_partner.choice,
+        std::printf("coop: party test hooks applied: party %d, choice %d, player life %d/%d\n", (int) UserStatus->party_size, CurBody().choice,
                     (int) UserStatus->hp[UserStatus->cur_chara], (int) UserStatus->max_hp[UserStatus->cur_chara]);
     }
 }
@@ -216,39 +216,39 @@ int PickPartner() {
 
     // coop-pt1111k: her own pick (her ring, menu, L3) is taken here, on every copy on one tick: on a character-limited floor one
     // that would leave its member unplayed is refused on her screen and she keeps her member (ZonePickLegal; Jep 11-11).
-    if (g_partner.loaded_chara >= 0 && g_partner.choice >= 0 && g_partner.choice != g_partner.loaded_chara && g_partner.choice != UserStatus->cur_chara &&
-        g_partner.down == 0 && !ZonePickLegal(1, g_partner.choice)) {
-        ZonePickRefused(1, g_partner.choice, "her pick");
-        SetPartnerPick(g_partner.loaded_chara, MemberWhy::kKeep);
+    if (CurBody().loaded_chara >= 0 && CurBody().choice >= 0 && CurBody().choice != CurBody().loaded_chara && CurBody().choice != UserStatus->cur_chara &&
+        CurBody().down == 0 && !ZonePickLegal(1, CurBody().choice)) {
+        ZonePickRefused(1, CurBody().choice, "her pick");
+        SetPartnerPick(CurBody().loaded_chara, MemberWhy::kKeep);
     }
 
     int current = UserStatus->cur_chara;
     int party = std::min<int>(CoopPartyOpen(UserStatus), 6); // (coop-debugunlock: every member while debug mode lends them)
-    int loaded = g_partner.loaded_chara;
+    int loaded = CurBody().loaded_chara;
 
     if (party <= 1) {
-        if (g_partner.down > 0 && loaded >= 0 && loaded != current) {
+        if (CurBody().down > 0 && loaded >= 0 && loaded != current) {
             return loaded;
         }
 
-        return Pickable(g_partner.choice) ? g_partner.choice : current == CHARA_XIAO ? CHARA_TOAN : CHARA_XIAO;
+        return Pickable(CurBody().choice) ? CurBody().choice : current == CHARA_XIAO ? CHARA_TOAN : CHARA_XIAO;
     }
 
-    if (g_partner.down > 0 && loaded >= 0 && loaded < party && loaded != current) {
+    if (CurBody().down > 0 && loaded >= 0 && loaded < party && loaded != current) {
         return loaded;
     }
 
     // coop-swapcombo (A): the floor's start made player 1 Toan (retail's reset) and her pick is Toan, a trade's: his kept member comes
     // back at the floor's first tick of play (MemberRestoreTick), so her pick stands meanwhile (both Toan through the opening scene).
-    if (MemberRestorePending() && g_partner.choice == current && g_partner.choice >= 0) {
-        return g_partner.choice;
+    if (MemberRestorePending() && CurBody().choice == current && CurBody().choice >= 0) {
+        return CurBody().choice;
     }
 
-    if (Pickable(g_partner.choice) || (Mutated("p1takes") && g_partner.choice >= 0)) {
-        return g_partner.choice;
+    if (Pickable(CurBody().choice) || (Mutated("p1takes") && CurBody().choice >= 0)) {
+        return CurBody().choice;
     }
 
-    int start = g_partner.choice >= 0 ? g_partner.choice : current != CHARA_XIAO ? CHARA_XIAO : CHARA_TOAN;
+    int start = CurBody().choice >= 0 ? CurBody().choice : current != CHARA_XIAO ? CHARA_XIAO : CHARA_TOAN;
 
     for (int pass = 0; pass < 2; pass++) {
         for (int k = 0; k < 6; k++) {
@@ -273,16 +273,16 @@ void StepSwap(const InputPadState &pad) {
     SoundOwner sound(2); // coop-menuse: pad 2's swap
     bool l3 = (pad.buttons & kInputL3) != 0;
     int  step = !l3 || Mutated("swap") ? 0 : (pad.buttons & kInputSelect) != 0 ? -1 : 1;
-    bool pressed = step != 0 && !g_partner.swap_held;
+    bool pressed = step != 0 && !CurBody().swap_held;
 
-    g_partner.swap_held = step != 0;
+    CurBody().swap_held = step != 0;
 
-    if (!pressed || g_partner.down > 0 || g_partner.attacking || g_partner.loaded_chara < 0) {
+    if (!pressed || CurBody().down > 0 || CurBody().attacking || CurBody().loaded_chara < 0) {
         return;
     }
 
     for (int k = 1; k < 6; k++) {
-        int i = (g_partner.loaded_chara + step * k + 6) % 6;
+        int i = (CurBody().loaded_chara + step * k + 6) % 6;
 
         if (Pickable(i) && SetPick(1, i, MemberWhy::kPick)) {
             SndSePlay(MENU_SOUND_CONFIRM, -1, 0);
@@ -351,16 +351,16 @@ namespace {
 // coop-p2hurt2 (p2-like-p1): up again as retail revives the player (GAME_TASK_REVIVE_DONE): invincible 0xA0 and the model's red
 // pulse over 160 draws. DC_COOP_MUTATE=p2revive (twin): twice kInvincibleTicks (120) and no pulse, as before.
 void GetUp(int life) {
-    g_partner.down = 0;
-    g_partner.revive = 0;
+    CurBody().down = 0;
+    CurBody().revive = 0;
     SetLife(std::max(1, life));
     if (Mutated("p2revive")) {
-        g_partner.invincible = kInvincibleTicks * 2;
+        CurBody().invincible = kInvincibleTicks * 2;
     } else {
-        g_partner.invincible = kReviveInvincible;
+        CurBody().invincible = kReviveInvincible;
         PulseSet(2, 160.0f, 1.0f, 255.0f, 0.0f, 0.0f);
     }
-    std::fprintf(stderr, "coop-p2hurt2: player 2 up: invincible %d\n", g_partner.invincible);
+    std::fprintf(stderr, "coop-p2hurt2: player 2 up: invincible %d\n", CurBody().invincible);
     PlayMotion(0, 0);
 }
 
@@ -378,8 +378,8 @@ void PartnerUpToLeave(int life) {
 // counting and gets up the same way in debug mode. Everything here reads the shared simulation (positions, party status, the
 // agreed pads), so linked copies agree. True while the partner lies down.
 bool StepDown() {
-    g_partner.player_last[0] = CharaFrame->position[0];
-    g_partner.player_last[2] = CharaFrame->position[2];
+    CurBody().player_last[0] = CharaFrame->position[0];
+    CurBody().player_last[2] = CharaFrame->position[2];
 
     // coop-revive: test hook (DC_COOP_REVIVETEST=<case>). On the 60th tick of play the reviver gets one
     // Revive Powder (case p2revives: player 2's bag, nopowder: none, else player 1's pack); from tick 90 the partner is
@@ -406,10 +406,10 @@ bool StepDown() {
         }
 
         if (tick >= 90 && tick <= 150) {
-            g_partner.pos[0] = CharaFrame->position[0] + 15.0f;
-            g_partner.pos[1] = CharaFrame->position[1];
-            g_partner.pos[2] = CharaFrame->position[2];
-            g_partner.chara->frame->SetPosition(g_partner.pos);
+            CurBody().pos[0] = CharaFrame->position[0] + 15.0f;
+            CurBody().pos[1] = CharaFrame->position[1];
+            CurBody().pos[2] = CharaFrame->position[2];
+            CurBody().chara->frame->SetPosition(CurBody().pos);
         }
 
         if (tick == 180) { // coop-revive2: the reviver's Cross, 30 ticks after the down
@@ -421,10 +421,10 @@ bool StepDown() {
             UserStatus->hp[(int) UserStatus->cur_chara] = 0;
             BtActStatus.invincible_frames = 0;
             std::printf("coop-debug: revivetest: the player's life runs out\n");
-        } else if (tick == 150 && g_partner.down == 0) {
+        } else if (tick == 150 && CurBody().down == 0) {
             SetLife(0);
-            g_partner.down = kDownTicks;
-            g_partner.attacking = false;
+            CurBody().down = kDownTicks;
+            CurBody().attacking = false;
             PlayMotion(kDownMotion, 2);
             std::printf("coop-debug: revivetest: partner knocked down\n");
         }
@@ -437,10 +437,10 @@ bool StepDown() {
     static int         played = 0;
 
     if (down_at != nullptr && !(down_loaded && NetplayStateLoadPending()) && ++played == std::atoi(down_loaded ? down_at + 7 : down_at) &&
-        g_partner.down == 0) {
+        CurBody().down == 0) {
         SetLife(0);
-        g_partner.down = kDownTicks;
-        g_partner.attacking = false;
+        CurBody().down = kDownTicks;
+        CurBody().attacking = false;
         PlayMotion(kDownMotion, 2);
         std::printf("coop-debug: partner knocked down\n");
     }
@@ -451,11 +451,11 @@ bool StepDown() {
     static const char *reloads = TestEnv("DC_COOP_RELOAD_WEAPON");
     static bool        reloaded = false;
 
-    if (reloads != nullptr && !reloaded && g_partner.loaded_chara > 0 && OwnLife(g_partner.loaded_chara)) {
+    if (reloads != nullptr && !reloaded && CurBody().loaded_chara > 0 && OwnLife(CurBody().loaded_chara)) {
         static const int starter[6] = {ITEM_WEAPON_DAGGER,    ITEM_WEAPON_WOODEN_SLINGSHOT, ITEM_WEAPON_MALLET,
                                        ITEM_WEAPON_GOLD_RING, ITEM_WEAPON_FIGHTING_STICK,   ITEM_WEAPON_MACHINE_GUN};
         static const int order[6] = {0, 1, 2, 0, 2, 1};
-        int              chara = g_partner.loaded_chara;
+        int              chara = CurBody().loaded_chara;
         int              used[3] = {-1, -1, -1};
         bool             steady = true;
 
@@ -470,14 +470,14 @@ bool StepDown() {
             ReloadWeapon();
 
             if (used[slot] == -1) {
-                used[slot] = g_partner.arena.used;
-            } else if (used[slot] != g_partner.arena.used) {
+                used[slot] = CurBody().arena.used;
+            } else if (used[slot] != CurBody().arena.used) {
                 steady = false;
             }
         }
 
         std::printf("coop-debug: weapon reloaded %d times, body %d, arena with w0 %d w1 %d w2 %d, %s; slot %d holds item %d\n",
-                    std::atoi(reloads), g_partner.weapon_mark, used[0], used[1], used[2], steady ? "steady" : "GROWING",
+                    std::atoi(reloads), CurBody().weapon_mark, used[0], used[1], used[2], steady ? "steady" : "GROWING",
                     (int) UserStatus->equipped_weapon_slot[chara],
                     UserStatus->chara_weapons[chara][(int) UserStatus->equipped_weapon_slot[chara]].item_no);
     }
@@ -487,22 +487,22 @@ bool StepDown() {
     static const char *party_dir = TestEnv("DC_COOP_PARTYSAVE_TEST");
     static bool        party_tested = false;
 
-    if (party_dir != nullptr && !party_tested && g_partner.loaded_chara > 0) {
+    if (party_dir != nullptr && !party_tested && CurBody().loaded_chara > 0) {
         party_tested = true;
 
-        int picked = g_partner.choice;
+        int picked = CurBody().choice;
 
         CoopPartyDelete(party_dir); // nothing from an earlier run
 
         CoopPartySave(party_dir);
         SetPick(1, -1, MemberWhy::kTest);
         CoopPartyLoad(party_dir);
-        std::printf("coop-debug: party save test: picked %d, after load %d\n", picked, g_partner.choice);
+        std::printf("coop-debug: party save test: picked %d, after load %d\n", picked, CurBody().choice);
 
         SetPick(1, UserStatus->cur_chara, MemberWhy::kTest);
         CoopPartySave(party_dir);
         CoopPartyLoad(party_dir);
-        std::printf("coop-debug: party save test: player's member saved, after load %d\n", g_partner.choice);
+        std::printf("coop-debug: party save test: player's member saved, after load %d\n", CurBody().choice);
         SetPick(1, picked, MemberWhy::kTest);
     }
 
@@ -517,20 +517,20 @@ bool StepDown() {
         }
 
         if (UserStatus->cur_floor == start_floor) {
-            if (g_partner.down == 0) {
+            if (CurBody().down == 0) {
                 SetLife(0);
-                g_partner.attacking = false;
+                CurBody().attacking = false;
                 PlayMotion(kDownMotion, 2);
                 std::printf("coop-debug: partner held down on floor %d\n", start_floor);
             }
 
-            g_partner.down = kDownTicks;
-            g_partner.revive = -1;
+            CurBody().down = kDownTicks;
+            CurBody().revive = -1;
         }
     }
 
     for (int i = 0; i < 6; i++) {
-        if (i == g_partner.loaded_chara || g_partner.down_left[i] == 0) {
+        if (i == CurBody().loaded_chara || CurBody().down_left[i] == 0) {
             continue;
         }
 
@@ -538,13 +538,13 @@ bool StepDown() {
             continue;
         }
 
-        if (--g_partner.down_left[i] == 0 && OwnLife(i) && UserStatus->hp[i] <= 0 && i != UserStatus->cur_chara) {
+        if (--CurBody().down_left[i] == 0 && OwnLife(i) && UserStatus->hp[i] <= 0 && i != UserStatus->cur_chara) {
             UserStatus->AddNowLife(i, (s16) std::max(1, UserStatus->max_hp[i] / 4), 0.0f);
         }
     }
 
-    if (g_partner.down == 0) {
-        g_partner.revive = 0;
+    if (CurBody().down == 0) {
+        CurBody().revive = 0;
         ReviveAsk(1, 2, false); // coop-revive: up some other way: no question left waiting
         return false;
     }
@@ -552,7 +552,7 @@ bool StepDown() {
     // coop-revivecross: the one rule the red mark reads too (near, up, and no nearer chest or door in reach of his Cross)
     const bool near = ReviveOffered(1, 2);
 
-    g_partner.revive = near ? g_partner.revive + 1 : 0; // (ticks near, for the HUD's line)
+    CurBody().revive = near ? CurBody().revive + 1 : 0; // (ticks near, for the HUD's line)
 
     if (ReviveAsk(1, 2, near)) {
         GetUp(MaxLife() / 2);
@@ -561,7 +561,7 @@ bool StepDown() {
     }
 
     // DC_COOP_MUTATE=getup_base (twin): the base game's partner gets up by itself, as before.
-    if ((ReviveFreeGetUp() || Mutated("getup_base")) && --g_partner.down == 0) {
+    if ((ReviveFreeGetUp() || Mutated("getup_base")) && --CurBody().down == 0) {
         GetUp(Mutated("getup") ? MaxLife() / 2 : MaxLife() / 4);
         std::printf("coop: partner gets up, life %d/%d\n", Life(), MaxLife());
         return false;
@@ -580,7 +580,7 @@ bool OwnLife(int chara) {
 }
 
 int MaxLife() {
-    int chara = g_partner.loaded_chara;
+    int chara = CurBody().loaded_chara;
 
     if (chara < 0 || chara >= 6) {
         return 1;
@@ -590,7 +590,7 @@ int MaxLife() {
 }
 
 int Life() {
-    int chara = g_partner.loaded_chara;
+    int chara = CurBody().loaded_chara;
 
     if (OwnLife(chara)) {
         return UserStatus->hp[chara];
@@ -600,30 +600,30 @@ int Life() {
         return 0;
     }
 
-    return g_partner.stand_in_life[chara] < 0 ? MaxLife() : std::min(g_partner.stand_in_life[chara], MaxLife());
+    return CurBody().stand_in_life[chara] < 0 ? MaxLife() : std::min(CurBody().stand_in_life[chara], MaxLife());
 }
 
 void SetLife(int life) {
-    int chara = g_partner.loaded_chara;
+    int chara = CurBody().loaded_chara;
 
     if (OwnLife(chara)) {
         UserStatus->AddNowLife(chara, (s16) (life - UserStatus->hp[chara]), 0.0f);
     } else if (chara >= 0 && chara < 6) {
-        g_partner.stand_in_life[chara] = std::clamp(life, 0, MaxLife());
+        CurBody().stand_in_life[chara] = std::clamp(life, 0, MaxLife());
     }
 }
 
 void PlayMotion(int motion, int flags) {
-    CCharacter *partner = g_partner.chara;
+    CCharacter *partner = CurBody().chara;
 
     partner->motion_no = motion;
     partner->motion_flags = flags;
     partner->motion_speed = -1.0f;
-    g_partner.motion = motion;
+    CurBody().motion = motion;
 }
 
 bool HasMotion(int motion) {
-    const MOTION_INFO &info = g_partner.chara->motion_type.motion_info[motion];
+    const MOTION_INFO &info = CurBody().chara->motion_type.motion_info[motion];
     return info.end > info.start && info.start >= 0;
 }
 
@@ -638,16 +638,16 @@ void KeepApart(CCPoly *polys, int count) {
         return;
     }
 
-    float dx = g_partner.pos[0] - CharaFrame->position[0];
-    float dz = g_partner.pos[2] - CharaFrame->position[2];
+    float dx = CurBody().pos[0] - CharaFrame->position[0];
+    float dz = CurBody().pos[2] - CharaFrame->position[2];
     float distance = sqrtf(dx * dx + dz * dz);
 
-    if (distance >= kApart || std::fabs(g_partner.pos[1] - CharaFrame->position[1]) > kApart) {
+    if (distance >= kApart || std::fabs(CurBody().pos[1] - CharaFrame->position[1]) > kApart) {
         return;
     }
 
-    float ux = -g_partner.heading[0];
-    float uz = -g_partner.heading[2];
+    float ux = -CurBody().heading[0];
+    float uz = -CurBody().heading[2];
 
     if (distance > 0.01f) {
         ux = dx / distance;
@@ -661,8 +661,40 @@ void KeepApart(CCPoly *polys, int count) {
     sceVu0FVECTOR moved;
     MoveCheckInfo info;
 
-    MoveCheck(g_partner.pos, push, moved, &info, polys, count, 1);
-    sceVu0CopyVector(g_partner.pos, moved);
+    MoveCheck(CurBody().pos, push, moved, &info, polys, count, 1);
+    sceVu0CopyVector(CurBody().pos, moved);
+}
+
+// coop-six wave 2d: the body in scope keeps kApart from every other body on the floor too (players 3-6's, and the partner's from
+// theirs), as KeepApart keeps it from player 1: two players' bodies never stand in one place. Only while test seats play bodies 3-6:
+// with two players there is no other body, and nothing changes. DC_COOP_MUTATE=bodies_overlap (twin): not kept.
+void KeepApartBodies(CCPoly *polys, int count) {
+    if (Mutated("bodies_overlap")) {
+        return;
+    }
+    for (int slot = 1; slot < kMaxPlayers; slot++) {
+        const Partner &other = g_bodies[slot];
+
+        if (slot == CurSlot() || !other.visible || other.chara == nullptr || (slot != kPartnerSlot && !NetplaySeatPlays(slot + 1))) {
+            continue;
+        }
+        float dx = CurBody().pos[0] - other.pos[0];
+        float dz = CurBody().pos[2] - other.pos[2];
+        float distance = sqrtf(dx * dx + dz * dz);
+
+        if (distance >= kApart || std::fabs(CurBody().pos[1] - other.pos[1]) > kApart) {
+            continue;
+        }
+        // (the same spot: away along the slot's own way, so two bodies standing on one point part alike on every copy)
+        float ux = distance > 0.01f ? dx / distance : cosf((float) CurSlot());
+        float uz = distance > 0.01f ? dz / distance : sinf((float) CurSlot());
+        sceVu0FVECTOR push = {ux * (kApart - distance), 0.0f, uz * (kApart - distance), 0.0f};
+        sceVu0FVECTOR moved;
+        MoveCheckInfo info;
+
+        MoveCheck(CurBody().pos, push, moved, &info, polys, count, 1);
+        sceVu0CopyVector(CurBody().pos, moved);
+    }
 }
 
 void PlaceBesidePlayer(const char *reason) {
@@ -670,18 +702,18 @@ void PlaceBesidePlayer(const char *reason) {
 
     // Beside the player, at its right hand: the way it faces is (sin, cos) of its yaw.
     CharaFrame->GetRotation(rotation);
-    g_partner.pos[0] = CharaFrame->position[0] - kSpawnDistance * cosf(rotation[1]);
-    g_partner.pos[1] = CharaFrame->position[1];
-    g_partner.pos[2] = CharaFrame->position[2] + kSpawnDistance * sinf(rotation[1]);
-    g_partner.pos[3] = 1.0f;
-    g_partner.velocity[0] = g_partner.velocity[1] = g_partner.velocity[2] = 0.0f;
+    CurBody().pos[0] = CharaFrame->position[0] - kSpawnDistance * cosf(rotation[1]);
+    CurBody().pos[1] = CharaFrame->position[1];
+    CurBody().pos[2] = CharaFrame->position[2] + kSpawnDistance * sinf(rotation[1]);
+    CurBody().pos[3] = 1.0f;
+    CurBody().velocity[0] = CurBody().velocity[1] = CurBody().velocity[2] = 0.0f;
 
-    CFrame *frame = g_partner.chara->frame;
-    frame->SetPosition(g_partner.pos);
+    CFrame *frame = CurBody().chara->frame;
+    frame->SetPosition(CurBody().pos);
     frame->SetRotation(0.0f, rotation[1], 0.0f);
-    g_partner.chara->SetPosition(g_partner.pos);
-    g_partner.chara->SetRotation(0.0f, rotation[1], 0.0f);
-    std::printf("coop: P2 placed beside P1 (%s) at (%.0f %.0f %.0f)\n", reason, g_partner.pos[0], g_partner.pos[1], g_partner.pos[2]);
+    CurBody().chara->SetPosition(CurBody().pos);
+    CurBody().chara->SetRotation(0.0f, rotation[1], 0.0f);
+    std::printf("coop: P2 placed beside P1 (%s) at (%.0f %.0f %.0f)\n", reason, CurBody().pos[0], CurBody().pos[1], CurBody().pos[2]);
 }
 
 // Loads the partner's equipped weapon from commenu/weapon into its arena and weapon block, as
@@ -690,9 +722,9 @@ void PlaceBesidePlayer(const char *reason) {
 // equipped (one who has not joined) holds its character's first sound weapon (model 1). body is the model that
 // holds it: the dungeon partner by default, the town partner in town (coop_town.cpp).
 void LoadWeapon(int chara, CCharacter *body) {
-    g_partner.held_out = false; // (the weapon goes to the body's "weapon" frame: PartnerHandStep hangs it from her hand again)
-    LoadWeaponInto(chara, body != nullptr ? body : g_partner.chara, g_partner.pack, g_partner.arena, g_partner.weapon, g_partner.weapon_mark,
-                   PartnerWeaponBlock(), g_partner.weapon_loaded, "partner");
+    CurBody().held_out = false; // (the weapon goes to the body's "weapon" frame: PartnerHandStep hangs it from her hand again)
+    LoadWeaponInto(chara, body != nullptr ? body : CurBody().chara, CurBody().pack, CurBody().arena, CurBody().weapon, CurBody().weapon_mark,
+                   PartnerWeaponBlock(), CurBody().weapon_loaded, "partner");
 }
 
 // coop-p1body: the same load for any body's set (the partner's, a town body's of any player: coop_town.cpp's ModelSet): the
@@ -766,12 +798,12 @@ void LoadWeaponInto(int chara, CCharacter *holder, u_int *pack, CDataAlloc2<1> &
 // wanted (combat calls it when pad 2 equips). Loads a file and reads only party status, so linked
 // copies agree. False when no partner is loaded or the weapon could not be.
 bool ReloadWeapon() {
-    if (g_partner.chara == nullptr || g_partner.chara->frame == nullptr || g_partner.loaded_chara < 0) {
+    if (CurBody().chara == nullptr || CurBody().chara->frame == nullptr || CurBody().loaded_chara < 0) {
         return false;
     }
 
-    LoadWeapon(g_partner.loaded_chara);
-    return g_partner.weapon_loaded;
+    LoadWeapon(CurBody().loaded_chara);
+    return CurBody().weapon_loaded;
 }
 
 namespace {
@@ -1296,12 +1328,12 @@ namespace coop {
 // fixture was taken with the grant in its save already, so without this a row starting from it (and its standin_weapon
 // twin, no grant) would see the maker's grant, not its own. The host alone, before its checkpoint: a joiner takes it.
 void StandInRegrantAfterLoad() {
-    if (!TestEnvOn("DC_COOP_TEST_STANDIN_REGRANT") || UserStatus == nullptr || g_partner.loaded_chara <= 0) {
+    if (!TestEnvOn("DC_COOP_TEST_STANDIN_REGRANT") || UserStatus == nullptr || CurBody().loaded_chara <= 0) {
         return;
     }
 
     CDngStatusData *status = (CDngStatusData *) UserStatus;
-    const int       chara = g_partner.loaded_chara;
+    const int       chara = CurBody().loaded_chara;
     int             removed = 0;
 
     for (int slot = 0; slot < 10; slot++) {
@@ -1343,22 +1375,22 @@ void NewFloorCheck() {
 
     int key = selectMapNo * 256 + UserStatus->cur_floor;
 
-    if (key == g_partner.floor && !(g_partner.chara != nullptr && BlockEmpty())) {
+    if (key == CurBody().floor && !(CurBody().chara != nullptr && BlockEmpty())) {
         return;
     }
 
-    bool was_down = g_partner.down > 0;
-    int  chara = g_partner.loaded_chara;
+    bool was_down = CurBody().down > 0;
+    int  chara = CurBody().loaded_chara;
 
-    g_partner.floor = key;
-    g_partner.down = 0;
-    g_partner.revive = 0;
-    g_partner.invincible = 0;
-    for (int &life : g_partner.stand_in_life) {
+    CurBody().floor = key;
+    CurBody().down = 0;
+    CurBody().revive = 0;
+    CurBody().invincible = 0;
+    for (int &life : CurBody().stand_in_life) {
         life = -1;
     }
 
-    for (int &left : g_partner.down_left) {
+    for (int &left : CurBody().down_left) {
         left = 0;
     }
 
@@ -1370,7 +1402,7 @@ void NewFloorCheck() {
         UserStatus->AddNowLife(chara, (s16) std::max(1, UserStatus->max_hp[chara] / 4), 0.0f);
     }
 
-    if (was_down && g_partner.chara != nullptr) {
+    if (was_down && CurBody().chara != nullptr) {
         PlayMotion(0, 0);
     }
 
@@ -1382,31 +1414,31 @@ void NewFloorCheck() {
 // member on the same floor) puts the new one where the old one stood; otherwise it starts beside the
 // player.
 bool Load(int chara) {
-    if (g_partner.chara == nullptr) {
-        g_partner.chara = new CCharacter();
-        g_partner.tex_anime = new CTexAnimeData[64];
-        g_partner.pack = reinterpret_cast<u_int *>(new (std::align_val_t{64}) u_char[kPackBytes]);
-        g_partner.model = new (std::align_val_t{64}) u_char[static_cast<size_t>(kModelQuads) * 16];
+    if (CurBody().chara == nullptr) {
+        CurBody().chara = new CCharacter();
+        CurBody().tex_anime = new CTexAnimeData[64];
+        CurBody().pack = reinterpret_cast<u_int *>(new (std::align_val_t{64}) u_char[kPackBytes]);
+        CurBody().model = new (std::align_val_t{64}) u_char[static_cast<size_t>(kModelQuads) * 16];
     }
 
     int size = 0;
 
-    if (LoadFile(const_cast<char *>(charaNameTbl[chara]), g_partner.pack, &size) == 0 || size <= 0 || size > kPackBytes) {
+    if (LoadFile(const_cast<char *>(charaNameTbl[chara]), CurBody().pack, &size) == 0 || size <= 0 || size > kPackBytes) {
         std::fprintf(stderr, "coop: cannot load %s\n", charaNameTbl[chara]);
         return false;
     }
 
     // An empty block means GameInit ran; either that or another floor number means a new floor.
     bool          floor_load = BlockEmpty();
-    int           was_loaded = g_partner.loaded_chara;
-    bool          swap = g_partner.loaded_chara >= 0 && g_partner.loaded_chara != chara && !floor_load &&
-                         g_partner.load_floor == selectMapNo * 256 + UserStatus->cur_floor;
+    int           was_loaded = CurBody().loaded_chara;
+    bool          swap = CurBody().loaded_chara >= 0 && CurBody().loaded_chara != chara && !floor_load &&
+                         CurBody().load_floor == selectMapNo * 256 + UserStatus->cur_floor;
     sceVu0FVECTOR stood;
     sceVu0FVECTOR rotation = {0.0f, 0.0f, 0.0f, 0.0f};
 
     if (swap) {
-        sceVu0CopyVector(stood, g_partner.pos);
-        g_partner.chara->frame->GetRotation(rotation);
+        sceVu0CopyVector(stood, CurBody().pos);
+        CurBody().chara->frame->GetRotation(rotation);
     }
 
     // What the load empties that is not a character's (c0..): a floor's texture in the partner's block (v-partner-block).
@@ -1423,23 +1455,23 @@ bool Load(int chara) {
     TexManager.CleanUpTextureList();
 
     // towncrash: the town body's model lived in this arena too; it goes with what this load writes over it (coop_town.cpp).
-    TownModelArenaTaken(g_partner.model);
+    TownModelArenaTaken(CurBody().model);
 
-    g_partner.arena.base = g_partner.model;
-    g_partner.arena.buffer = g_partner.model;
-    g_partner.arena.used = 0;
-    g_partner.arena.limit = kModelQuads;
+    CurBody().arena.base = CurBody().model;
+    CurBody().arena.buffer = CurBody().model;
+    CurBody().arena.used = 0;
+    CurBody().arena.limit = kModelQuads;
 
-    CCharacter *partner = g_partner.chara;
+    CCharacter *partner = CurBody().chara;
 
     partner->Initialize();
 
     for (int i = 0; i < 64; i++) {
-        g_partner.tex_anime[i].Initialize();
+        CurBody().tex_anime[i].Initialize();
     }
 
-    partner->InitializeTexAnime(g_partner.tex_anime, 64);
-    partner->LoadPackData2(g_partner.pack, (char *) "base.cfg", &g_partner.arena, PartnerTextureBlock(), &g_partner.arena, 0);
+    partner->InitializeTexAnime(CurBody().tex_anime, 64);
+    partner->LoadPackData2(CurBody().pack, (char *) "base.cfg", &CurBody().arena, PartnerTextureBlock(), &CurBody().arena, 0);
     coop::FacesPrepare(); // coop-faces: the face sheets with a body's load, once
 
     if (partner->frame == nullptr) {
@@ -1459,93 +1491,93 @@ bool Load(int chara) {
     partner->EventEnable(0);
 
     // Each member keeps its own down count; the one left goes on counting in StepDown.
-    if (g_partner.loaded_chara != chara) {
-        if (g_partner.loaded_chara >= 0) {
-            g_partner.down_left[g_partner.loaded_chara] = g_partner.down;
+    if (CurBody().loaded_chara != chara) {
+        if (CurBody().loaded_chara >= 0) {
+            CurBody().down_left[CurBody().loaded_chara] = CurBody().down;
         }
 
-        g_partner.down = g_partner.down_left[chara];
-        g_partner.down_left[chara] = 0;
-        g_partner.revive = 0;
+        CurBody().down = CurBody().down_left[chara];
+        CurBody().down_left[chara] = 0;
+        CurBody().revive = 0;
     }
 
-    g_partner.load_floor = selectMapNo * 256 + UserStatus->cur_floor;
-    g_partner.loaded_chara = chara;
-    g_partner.ex_chara = -1;
-    g_partner.busy = 0;
-    g_partner.motion = -1;
-    g_partner.attacking = false;
+    CurBody().load_floor = selectMapNo * 256 + UserStatus->cur_floor;
+    CurBody().loaded_chara = chara;
+    CurBody().ex_chara = -1;
+    CurBody().busy = 0;
+    CurBody().motion = -1;
+    CurBody().attacking = false;
 
-    for (Shot &shot : g_partner.shots) {
+    for (Shot &shot : CurBody().shots) {
         shot.life = 0;
     }
 
     // coop-p2eyehand: her first-person view's raised hand, as GameInit loads the player's CharaHand from his own pack (Xiao's and
     // Ruby's hand_up.cfg, clipped, into CharaModelBuffer with the body's textures): here into her arena just above her body, below
     // the weapon's mark, its textures her body's block. DC_COOP_MUTATE=p2_no_hand (twin): no hand loaded, as before.
-    g_partner.hand_loaded = false;
-    g_partner.hand_motion = -1;
-    g_partner.held_out = false;
+    CurBody().hand_loaded = false;
+    CurBody().hand_motion = -1;
+    CurBody().held_out = false;
     if ((chara == CHARA_XIAO || chara == CHARA_RUBY) && !Mutated("p2_no_hand")) {
-        if (g_partner.hand == nullptr) {
-            g_partner.hand = new CCharacter();
+        if (CurBody().hand == nullptr) {
+            CurBody().hand = new CCharacter();
         }
 
         CFrameAttr hand_attr;
 
         hand_attr.clip_enable = true;
         hand_attr.unk_09 = 0;
-        g_partner.hand->Initialize();
-        g_partner.hand->LoadPackData(g_partner.pack, (char *) "hand_up.cfg", &g_partner.arena, &g_partner.arena, nullptr);
-        if (g_partner.hand->frame != nullptr) {
-            g_partner.hand->frame->SetAttr(hand_attr, 1, 0);
-            g_partner.hand_loaded = true;
-            if (TestEnvOn("DC_COOP_TEST_P2_EYE") && g_partner.hand->motion_type.motion_info != nullptr) { // (x-p2-eye: the hand's motions)
+        CurBody().hand->Initialize();
+        CurBody().hand->LoadPackData(CurBody().pack, (char *) "hand_up.cfg", &CurBody().arena, &CurBody().arena, nullptr);
+        if (CurBody().hand->frame != nullptr) {
+            CurBody().hand->frame->SetAttr(hand_attr, 1, 0);
+            CurBody().hand_loaded = true;
+            if (TestEnvOn("DC_COOP_TEST_P2_EYE") && CurBody().hand->motion_type.motion_info != nullptr) { // (x-p2-eye: the hand's motions)
                 for (int m = 0; m < 48; m++) {
-                    const MOTION_INFO &info = g_partner.hand->motion_type.motion_info[m];
+                    const MOTION_INFO &info = CurBody().hand->motion_type.motion_info[m];
                     if (info.end > info.start && info.start >= 0) {
                         std::fprintf(stderr, "coop: test: p2 hand motion %d frames %d-%d\n", m, (int) info.start, (int) info.end);
                     }
                 }
             }
         }
-        std::printf("coop: P2 %s hand %s, arena %d\n", charaNameTbl[chara], g_partner.hand_loaded ? "loaded" : "has no model", g_partner.arena.used);
+        std::printf("coop: P2 %s hand %s, arena %d\n", charaNameTbl[chara], CurBody().hand_loaded ? "loaded" : "has no model", CurBody().arena.used);
     }
 
-    g_partner.weapon_mark = g_partner.arena.used;
+    CurBody().weapon_mark = CurBody().arena.used;
     GrantStandInWeapon(chara);
     LoadWeapon(chara);
 
     if (swap) {
-        sceVu0CopyVector(g_partner.pos, stood);
-        g_partner.velocity[0] = g_partner.velocity[1] = g_partner.velocity[2] = 0.0f;
-        partner->frame->SetPosition(g_partner.pos);
+        sceVu0CopyVector(CurBody().pos, stood);
+        CurBody().velocity[0] = CurBody().velocity[1] = CurBody().velocity[2] = 0.0f;
+        partner->frame->SetPosition(CurBody().pos);
         partner->frame->SetRotation(0.0f, rotation[1], 0.0f);
-        partner->SetPosition(g_partner.pos);
+        partner->SetPosition(CurBody().pos);
         partner->SetRotation(0.0f, rotation[1], 0.0f);
-    } else if (g_partner.arrive_floor == g_partner.load_floor) {
+    } else if (CurBody().arrive_floor == CurBody().load_floor) {
         // coop-cutscenejoin: she joined his floor by his state: where she came onto it (CoopWorldsArriverStand), once.
-        g_partner.arrive_floor = -100;
-        g_partner.pos[0] = g_partner.arrive_pos[0];
-        g_partner.pos[1] = g_partner.arrive_pos[1];
-        g_partner.pos[2] = g_partner.arrive_pos[2];
-        g_partner.pos[3] = 1.0f;
-        g_partner.velocity[0] = g_partner.velocity[1] = g_partner.velocity[2] = 0.0f;
-        partner->frame->SetPosition(g_partner.pos);
-        partner->frame->SetRotation(0.0f, g_partner.arrive_yaw, 0.0f);
-        partner->SetPosition(g_partner.pos);
-        partner->SetRotation(0.0f, g_partner.arrive_yaw, 0.0f);
-        std::fprintf(stderr, "coop: P2 placed where she arrived at (%.0f %.0f %.0f)\n", g_partner.pos[0], g_partner.pos[1], g_partner.pos[2]);
+        CurBody().arrive_floor = -100;
+        CurBody().pos[0] = CurBody().arrive_pos[0];
+        CurBody().pos[1] = CurBody().arrive_pos[1];
+        CurBody().pos[2] = CurBody().arrive_pos[2];
+        CurBody().pos[3] = 1.0f;
+        CurBody().velocity[0] = CurBody().velocity[1] = CurBody().velocity[2] = 0.0f;
+        partner->frame->SetPosition(CurBody().pos);
+        partner->frame->SetRotation(0.0f, CurBody().arrive_yaw, 0.0f);
+        partner->SetPosition(CurBody().pos);
+        partner->SetRotation(0.0f, CurBody().arrive_yaw, 0.0f);
+        std::fprintf(stderr, "coop: P2 placed where she arrived at (%.0f %.0f %.0f)\n", CurBody().pos[0], CurBody().pos[1], CurBody().pos[2]);
     } else {
         PlaceBesidePlayer(was_loaded < 0 ? "load: first" : floor_load ? "load: new floor" : "load: floor changed");
     }
 
     // A member with no life left in the party status comes in lying down.
-    if (g_partner.down == 0 && OwnLife(chara) && UserStatus->hp[chara] <= 0) {
-        g_partner.down = kDownTicks;
+    if (CurBody().down == 0 && OwnLife(chara) && UserStatus->hp[chara] <= 0) {
+        CurBody().down = kDownTicks;
     }
 
-    if (g_partner.down > 0) {
+    if (CurBody().down > 0) {
         PlayMotion(kDownMotion, 2);
     }
 
@@ -1555,7 +1587,7 @@ bool Load(int chara) {
         steps += sound.frame >= 0;
     }
 
-    std::printf("coop: partner %d (%s), %d quadwords, %d footsteps\n", chara, charaNameTbl[chara], g_partner.arena.used, steps);
+    std::printf("coop: partner %d (%s), %d quadwords, %d footsteps\n", chara, charaNameTbl[chara], CurBody().arena.used, steps);
     TownBodyAfterFloorLoad(); // towncrash
     return true;
 }
@@ -1565,7 +1597,7 @@ bool Load(int chara) {
 // pixels at her copy's addresses. As the town does (CoopTownSnapshotTexturesOut / Applied): those entries out before the
 // registry is made again, her model loaded again after it. DC_COOP_MUTATE=partner_stale_tex (twin): left as it was.
 void PartnerSnapshotTexturesOut() {
-    if (Mutated("partner_stale_tex") || g_partner.chara == nullptr) {
+    if (Mutated("partner_stale_tex") || CurBody().chara == nullptr) {
         return;
     }
     TexManager.DeleteTextureBlock(PartnerTextureBlock());
@@ -1736,16 +1768,16 @@ static void HandMotionPut(CCharacter &c, const Partner::BodyKept &m) {
 }
 
 void PartnerSnapshotApplied() {
-    const int chara = g_partner.loaded_chara;
+    const int chara = CurBody().loaded_chara;
 
     // Test hook (DC_COOP_TEST_NO_PARTNER_BODY=1; coop-stayerhello, x-floor-join-reverse-nobody): at its first state set this
     // copy has no partner body of its own, as his copy alone on her floor had (the old body is let go, not freed: a test's).
-    if (static bool done = false; !done && TestEnvOn("DC_COOP_TEST_NO_PARTNER_BODY") && g_partner.chara != nullptr) {
+    if (static bool done = false; !done && TestEnvOn("DC_COOP_TEST_NO_PARTNER_BODY") && CurBody().chara != nullptr) {
         done = true;
-        g_partner.chara = nullptr;
-        g_partner.tex_anime = nullptr;
-        g_partner.pack = nullptr;
-        g_partner.model = nullptr;
+        CurBody().chara = nullptr;
+        CurBody().tex_anime = nullptr;
+        CurBody().pack = nullptr;
+        CurBody().model = nullptr;
         std::printf("coop: test: no partner body here at the state set\n");
     }
 
@@ -1753,27 +1785,27 @@ void PartnerSnapshotApplied() {
     // of its own yet (his copy on the floor alone, her state taken) loads it here too. Left to its next frame's load, the body
     // went beside the player ("load: floor changed"), not where the state set has her. DC_COOP_MUTATE=partner_unloaded_skip
     // (twin): skipped, as before.
-    if (Mutated("partner_stale_tex") || (g_partner.chara == nullptr && Mutated("partner_unloaded_skip")) || chara < 0 || chara > 5 ||
+    if (Mutated("partner_stale_tex") || (CurBody().chara == nullptr && Mutated("partner_unloaded_skip")) || chara < 0 || chara > 5 ||
         UserStatus == nullptr) {
         return;
     }
 
     // The state set's fields are the pair's (the lockstep reads them): only the model, its arenas and what they hold are this
     // copy's own. The load's placing, motion and counters go back to the state set's.
-    const Partner kept = g_partner;
+    const Partner kept = CurBody();
     sceVu0FVECTOR facing = {0.0f, 0.0f, 0.0f, 0.0f};
 
-    if (g_partner.chara != nullptr && g_partner.chara->frame != nullptr) {
-        g_partner.chara->frame->GetRotation(facing);
+    if (CurBody().chara != nullptr && CurBody().chara->frame != nullptr) {
+        CurBody().chara->frame->GetRotation(facing);
     }
-    std::printf("coop: partner %d loaded again for the floor's state set%s\n", chara, g_partner.chara == nullptr ? " (no body here before)" : "");
+    std::printf("coop: partner %d loaded again for the floor's state set%s\n", chara, CurBody().chara == nullptr ? " (no body here before)" : "");
     std::fflush(stdout);
     if (!Load(chara)) {
-        g_partner.loaded_chara = -1;
+        CurBody().loaded_chara = -1;
         return;
     }
 
-    Partner &now = g_partner;
+    Partner &now = CurBody();
     Partner  fresh = now;
 
     now = kept;
@@ -1852,14 +1884,14 @@ void PartnerSnapshotApplied() {
 // coop-p1follows: as the state set is taken on a floor, the partner body's motion clock and facing into the set
 // (PartnerSnapshotApplied).
 void PartnerMotionTake() {
-    Partner::BodyKept &m = g_partner.body_kept;
+    Partner::BodyKept &m = CurBody().body_kept;
 
     m = Partner::BodyKept{};
-    if (g_partner.chara == nullptr || g_partner.loaded_chara < 0) {
+    if (CurBody().chara == nullptr || CurBody().loaded_chara < 0) {
         return;
     }
 
-    const CCharacter   &body = *g_partner.chara;
+    const CCharacter   &body = *CurBody().chara;
     const MOTION_STATE &state = body.motion_type.state;
     sceVu0FVECTOR       rotation = {0.0f, 0.0f, 0.0f, 0.0f};
 
@@ -1881,16 +1913,16 @@ void PartnerMotionTake() {
 
     // coop-p2eyehand: her view's hand (and the slingshot it holds) with it, in or out of her view (a blend into the view's next
     // motion starts from the hand's last pose). DC_COOP_MUTATE=p2_hand_unsent (twin): not taken, the taker's hand starts again.
-    Partner::HandKept &h = g_partner.hand_kept;
+    Partner::HandKept &h = CurBody().hand_kept;
 
     h = Partner::HandKept{};
-    if (g_partner.hand_loaded && g_partner.hand != nullptr && !Mutated("p2_hand_unsent")) {
+    if (CurBody().hand_loaded && CurBody().hand != nullptr && !Mutated("p2_hand_unsent")) {
         h.set = true;
-        h.motion = g_partner.hand_motion;
-        h.held_out = g_partner.held_out;
-        HandMotionTake(*g_partner.hand, h.hand);
-        if (g_partner.held_out && g_partner.weapon != nullptr) {
-            HandMotionTake(*g_partner.weapon, h.weapon);
+        h.motion = CurBody().hand_motion;
+        h.held_out = CurBody().held_out;
+        HandMotionTake(*CurBody().hand, h.hand);
+        if (CurBody().held_out && CurBody().weapon != nullptr) {
+            HandMotionTake(*CurBody().weapon, h.weapon);
         }
         std::fprintf(stderr, "coop: P2 hand taken with the state set: motion %d time %.3f, weapon %s\n", h.motion, h.hand.time,
                      h.held_out ? "held out" : "in her body's hand");
@@ -2189,11 +2221,11 @@ using namespace coop;
 // him off her as she walks up (she stops at him in Walk). Her place is simulation state, the same on linked copies.
 // DC_COOP_MUTATE=push_through (twin): no wall, and she steps aside as he walks into her.
 int CoopPartnerWall(float *pos, const float *velocity, CCPoly *out) {
-    if (!Enabled() || !g_partner.visible || g_partner.chara == nullptr || Mutated("push_through") || (velocity[0] == 0.0f && velocity[2] == 0.0f)) {
+    if (!Enabled() || !CurBody().visible || CurBody().chara == nullptr || Mutated("push_through") || (velocity[0] == 0.0f && velocity[2] == 0.0f)) {
         return 0;
     }
 
-    return g_partner.chara->PickUpPoly(pos, out);
+    return CurBody().chara->PickUpPoly(pos, out);
 }
 
 // coop-nopush test hook (DC_COOP_P1_WALK_INTO=K): from the Kth walk of the player's with the partner on the floor, for 360
@@ -2204,7 +2236,7 @@ void CoopP1WalkIntoForTest(const float *pos, float angle, float *lx, float *ly) 
     static int       walks = 0;
     static float     nearest = 0.0f;
 
-    if (at < 0 || !g_partner.visible || g_partner.chara == nullptr) {
+    if (at < 0 || !CurBody().visible || CurBody().chara == nullptr) {
         return;
     }
 
@@ -2214,14 +2246,14 @@ void CoopP1WalkIntoForTest(const float *pos, float angle, float *lx, float *ly) 
         return;
     }
 
-    const float dx = g_partner.pos[0] - pos[0];
-    const float dz = g_partner.pos[2] - pos[2];
+    const float dx = CurBody().pos[0] - pos[0];
+    const float dz = CurBody().pos[2] - pos[2];
     const float flat = std::hypot(dx, dz);
 
     nearest = steps <= 60 ? flat : std::min(nearest, flat);
     if (steps % 30 == 0) {
         std::fprintf(stderr, "coop: test: P1 walks into her at step %d: he at (%.1f %.1f %.1f), she at (%.1f %.1f %.1f), %.1f flat, nearest %.1f, her width %.1f\n", steps,
-                     pos[0], pos[1], pos[2], g_partner.pos[0], g_partner.pos[1], g_partner.pos[2], flat, nearest, g_partner.chara->body_width);
+                     pos[0], pos[1], pos[2], CurBody().pos[0], CurBody().pos[1], CurBody().pos[2], flat, nearest, CurBody().chara->body_width);
     }
 
     if (flat < 0.5f) {
@@ -2304,7 +2336,7 @@ bool OtherBeyondClipDecide() {
     static bool far_now = false;
     static bool said = false; // (the first decision on a floor is said too, drawn or hidden)
 
-    if (mode != GAME_MODE_DUNGEON || !NetplayHasPlayer() || !g_partner.visible) {
+    if (mode != GAME_MODE_DUNGEON || !NetplayHasPlayer() || !CurBody().visible) {
         far_now = false;
         said = false;
         return false;
@@ -2331,8 +2363,8 @@ bool OtherBeyondClipDecide() {
             sceVu0CopyVector(drawn, swap_place);
         }
     }
-    const float *mine = mine_is_partner ? g_partner.pos : drawn;
-    const float *other = mine_is_partner ? drawn : g_partner.pos;
+    const float *mine = mine_is_partner ? CurBody().pos : drawn;
+    const float *other = mine_is_partner ? drawn : CurBody().pos;
     const bool   was = far_now;
 
     if (Mutated("farplayer_clip300")) { // (twin: the pt1109b rule, a monster's 300 between the players)
@@ -2442,7 +2474,7 @@ void CoopDrawShadow() {
     }
 
     CoopPerfScope perf(kCoopPerfDraw); // coop: perf
-    if (!g_partner.visible || BtActStatus.shadow_visible == 0 || (coop::ActorLocalIndex() == 0 && coop::OtherBeyondClip()) ||
+    if (!CurBody().visible || BtActStatus.shadow_visible == 0 || (coop::ActorLocalIndex() == 0 && coop::OtherBeyondClip()) ||
         coop::EntrancePartnerHidden()) { // coop-pt1109b: past the draw distance; coop-entrance2: before her beam
         return;
     }
@@ -2458,7 +2490,7 @@ void CoopDrawShadow() {
     MGSetPLight(light, colour);
     TexManager.ReloadTexture(Vif1Packet, 15);
     MGBeginDrawShadow(*(sceGsTex0 *) &TexManager.GetTexture((char *) "shadow_buf", -1)->tex0);
-    g_partner.chara->DrawShadow();
+    CurBody().chara->DrawShadow();
     MGEndDrawShadow(0x40);
     sceVu0CopyMatrix(light, saved);
     MGSetPLight(light, colour);
@@ -2473,14 +2505,14 @@ static void DrawPartnerEyeHand() {
     static int weapons = 0;
     static int traced = 0;
 
-    if (g_partner.loaded_chara == CHARA_XIAO && g_partner.hand_loaded && g_partner.hand_motion >= 0) {
+    if (CurBody().loaded_chara == CHARA_XIAO && CurBody().hand_loaded && CurBody().hand_motion >= 0) {
         TexManager.ReloadTexture(Vif1Packet, PartnerTextureBlock());
-        g_partner.hand->Draw();
+        CurBody().hand->Draw();
         hands++;
 
-        if (g_partner.held_out) {
+        if (CurBody().held_out) {
             TexManager.ReloadTexture(Vif1Packet, PartnerWeaponBlock());
-            g_partner.weapon->Draw();
+            CurBody().weapon->Draw();
             weapons++;
         }
     }
@@ -2490,22 +2522,42 @@ static void DrawPartnerEyeHand() {
     }
 }
 
+// coop-six wave 2c: one body's draw (CurBody); shared: the once-a-frame parts too (the beams, the other's scene actors).
+static void DrawOneBody(bool shared);
+
 void CoopDraw() {
     CoopPerfScope perf(kCoopPerfDraw); // coop: perf
+
+    DrawOneBody(true);
+    for (int player = 3; player <= coop::kMaxPlayers; player++) { // coop-six wave 2c: players 3-6's bodies (test seats only)
+        if (NetplaySeatPlays(player)) {
+            coop::BodyScope scope(player - 1);
+
+            DrawOneBody(false);
+        }
+    }
+}
+
+static void DrawOneBody(bool shared) {
     // coop-entrance2: Moon Sea's pad, each character's own beam, drawn last (whatever this returns by): over the partner, as the
     // retail beam (an event actor, drawn after the player) is over the lead, so she shows inside her beam as he does in his
     // (drawn first, the beams under her, she popped in crisp while he came up through his glow: spots2 11-12).
     // DC_COOP_MUTATE=moon_beam_under (twin, frames only): the beams first, as before.
     struct BeamsLast {
+        bool on;
         ~BeamsLast() {
-            coop::EntranceBeamsDraw(); // (cand1112c: its switch removed, no row turned it on)
+            if (on) {
+                coop::EntranceBeamsDraw(); // (cand1112c: its switch removed, no row turned it on)
+            }
         }
-    } beams_last;
+    } beams_last{shared};
 
-    CoopWorldsSceneActorsDraw(); // coop-sceneactors: the other's scene's actors in its view (its partner is not drawn then)
+    if (shared) {
+        CoopWorldsSceneActorsDraw(); // coop-sceneactors: the other's scene's actors in its view (its partner is not drawn then)
+    }
 
     // coop-menutpose: her stay waiting under her menu draws her body where she stood (apart it is otherwise neither stepped nor drawn)
-    if ((!g_partner.visible && !CoopWorldsStayKeepsBody()) || coop::EntrancePartnerHidden()) { // coop-entrance2: not drawn before her beam
+    if ((!CurBody().visible && !CoopWorldsStayKeepsBody()) || coop::EntrancePartnerHidden()) { // coop-entrance2: not drawn before her beam
         return;
     }
 
@@ -2521,10 +2573,10 @@ void CoopDraw() {
 
     // coop-p2hurt2 (p2-like-p1): no blink. Retail's player never blinks while it cannot be hit; a hit or a revive lights its model
     // red and back (its pulse, PulseStep below). DC_COOP_MUTATE=p2blink (twin): the partner blinks while it cannot be hit, as before.
-    const bool blinked = Mutated("p2blink") && g_partner.down == 0 && g_partner.invincible > 0 && (g_partner.invincible & 4) != 0;
+    const bool blinked = Mutated("p2blink") && CurBody().down == 0 && CurBody().invincible > 0 && (CurBody().invincible & 4) != 0;
 
     // (Test hook DC_COOP_TEST_PULSE=1: each draw while she cannot be hit, whether her body was drawn.)
-    if (static const bool safe_draws = TestEnvOn("DC_COOP_TEST_PULSE"); safe_draws && g_partner.down == 0 && g_partner.invincible > 0) {
+    if (static const bool safe_draws = TestEnvOn("DC_COOP_TEST_PULSE"); safe_draws && CurBody().down == 0 && CurBody().invincible > 0) {
         std::fprintf(stderr, "coop-p2hurt2: safe draw: drawn %d\n", blinked ? 0 : 1);
     }
     if (blinked) {
@@ -2576,10 +2628,10 @@ void CoopDraw() {
         boosted = true;
     }
 
-    if (BtEventMode == 0 && !presenting && g_partner.loaded_chara >= 0 && !Mutated("partnerglow")) {
+    if (BtEventMode == 0 && !presenting && CurBody().loaded_chara >= 0 && !Mutated("partnerglow")) {
         s8 cur_chara = UserStatus->cur_chara;
 
-        UserStatus->cur_chara = (s8) g_partner.loaded_chara;
+        UserStatus->cur_chara = (s8) CurBody().loaded_chara;
         tinted = BtStatusErrColorSet() != 0;
         UserStatus->cur_chara = cur_chara;
 
@@ -2618,7 +2670,7 @@ void CoopDraw() {
     sceVu0CopyMatrix(saved_light, pres_light);
     sceVu0CopyMatrix(saved_colour, pres_colour);
 
-    const bool lit = PartnerPresentationLight(g_partner.chara->frame->position, pres_light, pres_colour);
+    const bool lit = PartnerPresentationLight(CurBody().chara->frame->position, pres_light, pres_colour);
 
     if (lit) {
         MGSetPLight(pres_light, pres_colour);
@@ -2630,22 +2682,22 @@ void CoopDraw() {
     // undone on a copy that draws her and kept on one that does not (his copy past the draw distance, OtherBeyondClip): her yaw
     // parted the copies, then her camera's lock swing. The draw now draws the frame as the tick left it, so drawing her changes
     // nothing. DC_COOP_MUTATE=partner_draw_writes (twin): the character's own, as before.
-    if (CFrame *frame = g_partner.chara->frame; frame != nullptr && !Mutated("partner_draw_writes")) {
+    if (CFrame *frame = CurBody().chara->frame; frame != nullptr && !Mutated("partner_draw_writes")) {
         float turn[4];
 
         frame->GetRotation(turn);
-        g_partner.chara->pos[0] = frame->position[0];
-        g_partner.chara->pos[1] = frame->position[1];
-        g_partner.chara->pos[2] = frame->position[2];
-        g_partner.chara->rotation.x = turn[0];
-        g_partner.chara->rotation.y = turn[1];
-        g_partner.chara->rotation.z = turn[2];
+        CurBody().chara->pos[0] = frame->position[0];
+        CurBody().chara->pos[1] = frame->position[1];
+        CurBody().chara->pos[2] = frame->position[2];
+        CurBody().chara->rotation.x = turn[0];
+        CurBody().chara->rotation.y = turn[1];
+        CurBody().chara->rotation.z = turn[2];
     }
 
     TexManager.ReloadTexture(Vif1Packet, PartnerTextureBlock());
-    g_partner.chara->TextureAnime(PartnerTextureBlock());
-    coop::FacesDraw(g_partner.chara, PartnerTextureBlock(), -1, "the dungeon partner"); // coop-faces
-    g_partner.chara->Draw();
+    CurBody().chara->TextureAnime(PartnerTextureBlock());
+    coop::FacesDraw(CurBody().chara, PartnerTextureBlock(), -1, "the dungeon partner"); // coop-faces
+    CurBody().chara->Draw();
 
     if (lit) {
         MGSetPLight(saved_light, saved_colour);
@@ -2654,24 +2706,24 @@ void CoopDraw() {
     // The weapon follows the hand the body's Step just posed.
     // coop-p2eyehand: while her view's hand holds it (another copy's draw of her in her first-person view), it is drawn in her body's
     // hand all the same: the view's hand is her own screen's alone; the simulation steps it then (PartnerHandStep), the draw does not.
-    if (g_partner.weapon_loaded && g_partner.held_out) {
-        CFrame *held = g_partner.weapon->frame->parent; // (the view's hand: SetReference keeps it as the parent)
-        CFrame *body_hand = g_partner.chara->frame->SearchFrame((char *) "weapon");
+    if (CurBody().weapon_loaded && CurBody().held_out) {
+        CFrame *held = CurBody().weapon->frame->parent; // (the view's hand: SetReference keeps it as the parent)
+        CFrame *body_hand = CurBody().chara->frame->SearchFrame((char *) "weapon");
 
         if (body_hand != nullptr) {
-            g_partner.weapon->frame->SetReference(body_hand);
+            CurBody().weapon->frame->SetReference(body_hand);
         }
         TexManager.ReloadTexture(Vif1Packet, PartnerWeaponBlock());
-        g_partner.weapon->Draw();
-        g_partner.weapon->frame->SetReference(held);
+        CurBody().weapon->Draw();
+        CurBody().weapon->frame->SetReference(held);
 
         sceVu0FMATRIX fresh; // (its frames' world matrices made again from the view's hand, not left from this draw's)
 
-        g_partner.weapon->frame->GetLWMatrix(fresh);
-    } else if (g_partner.weapon_loaded) {
-        g_partner.weapon->Step();
+        CurBody().weapon->frame->GetLWMatrix(fresh);
+    } else if (CurBody().weapon_loaded) {
+        CurBody().weapon->Step();
         TexManager.ReloadTexture(Vif1Packet, PartnerWeaponBlock());
-        g_partner.weapon->Draw();
+        CurBody().weapon->Draw();
     }
 
     MGSetAmbient(saved_ambient);
@@ -2680,14 +2732,24 @@ void CoopDraw() {
 
 namespace coop {
 
+// coop-six wave 2c: the body in scope's (CurSlot) model and weapon blocks: the partner body's (slot 1) 0x34 and 0x35 as before,
+// every other slot's two of 150 to 159 (texture.hpp kTextureBlockCount), so bodies on one floor never empty each other's pictures.
+constexpr int kBodyBlocks = 150; // (after main's 140-149: the ponds' fish and the in-game lobby's models)
+
+int BodyBlockPair() {
+    const int slot = CurSlot();
+
+    return kBodyBlocks + 2 * (slot == 0 ? 0 : slot - 1);
+}
+
 int PartnerTextureBlock() {
     static const int block = Mutated("oldblock") ? 0x40 : 0x34;
-    return block;
+    return CurSlot() == kPartnerSlot ? block : BodyBlockPair();
 }
 
 int PartnerWeaponBlock() {
     static const int block = Mutated("oldblock") ? 0x41 : 0x35;
-    return block;
+    return CurSlot() == kPartnerSlot ? block : BodyBlockPair() + 1;
 }
 
 bool Mutated(const char *feature) {
@@ -2725,16 +2787,16 @@ namespace coop {
 void PartyResetForSession() {
     Partner fresh;
 
-    fresh.chara = g_partner.chara;
-    fresh.tex_anime = g_partner.tex_anime;
-    fresh.pack = g_partner.pack;
-    fresh.model = g_partner.model;
-    fresh.weapon = g_partner.weapon;
-    fresh.hand = g_partner.hand; // coop-p2eyehand (loaded again with the body)
-    fresh.ex_pack = g_partner.ex_pack;
-    fresh.ex_model = g_partner.ex_model;
-    fresh.choice = g_partner.choice;
-    g_partner = fresh;
+    fresh.chara = CurBody().chara;
+    fresh.tex_anime = CurBody().tex_anime;
+    fresh.pack = CurBody().pack;
+    fresh.model = CurBody().model;
+    fresh.weapon = CurBody().weapon;
+    fresh.hand = CurBody().hand; // coop-p2eyehand (loaded again with the body)
+    fresh.ex_pack = CurBody().ex_pack;
+    fresh.ex_model = CurBody().ex_model;
+    fresh.choice = CurBody().choice;
+    CurBody() = fresh;
     SetPick(1, -1, MemberWhy::kNet); // coop-memberowner: no pick, through the members' writer (the host's follows with its state)
     std::printf("coop: party reset for the session\n");
 }
@@ -2768,7 +2830,7 @@ bool CoopPartyFileWrite(const std::filesystem::path &save_directory) {
     };
 
     put(kPartyMagic);
-    put((std::uint32_t) (coop::g_partner.choice >= 0 ? coop::g_partner.choice : 0xFF));
+    put((std::uint32_t) (coop::CurBody().choice >= 0 ? coop::CurBody().choice : 0xFF));
     put(kPartyMoreMagic);
     put(kPartyLayout);
     put((std::uint32_t) (coop::kMaxPlayers - 2));
@@ -2818,7 +2880,7 @@ bool CoopPartySave(const std::filesystem::path &save_directory) {
         return false;
     }
 
-    std::printf("coop: pad 2's pick %d saved beside the slot\n", coop::g_partner.choice);
+    std::printf("coop: pad 2's pick %d saved beside the slot\n", coop::CurBody().choice);
     return true;
 }
 
@@ -2911,7 +2973,7 @@ void CoopPartyLobbyPicks(int host, int guest, bool new_game) {
         coop::SetPick(1, guest, coop::MemberWhy::kLoad);
     }
     std::fprintf(stderr, "lobby: picks applied: player 1 plays %d (asked %d), player 2's pick %d (asked %d)\n", status != nullptr ? status->cur_chara : -1, host,
-                 coop::g_partner.choice, guest);
+                 coop::CurBody().choice, guest);
 }
 
 namespace coop {
@@ -3111,7 +3173,7 @@ namespace {
 // coop-drawwrite: this copy's own player, as this copy draws the floor round it (her body on her copy).
 void OwnPlayerAt(float *own) {
     if (coop::ActorLocalIndex() == 1) {
-        sceVu0CopyVector(own, coop::g_partner.pos);
+        sceVu0CopyVector(own, coop::CurBody().pos);
     } else {
         coop::PlayerDrawnAt(own);
     }
@@ -3204,7 +3266,7 @@ void CoopDormantTrace(int i, bool drawn) {
                  "coop-detail: monster %d asleep, %s on this copy, %.0f from this copy's player (detail %s%.0f), %.0f from player 1 and %.0f from player 2, motion %d "
                  "time %.3f, draw %d, link tick %lld\n",
                  i, drawn ? "drawn" : "hidden", DistVector(own, at), std::isinf(detail) ? "all, " : "", std::isinf(detail) ? 0.0f : detail, DistVector(CharaMain.pos, at),
-                 coop::g_partner.visible ? DistVector(coop::g_partner.pos, at) : -1.0f, chara.motion_no, motion != nullptr ? motion->state.time : -1.0f, ++draws,
+                 coop::CurBody().visible ? DistVector(coop::CurBody().pos, at) : -1.0f, chara.motion_no, motion != nullptr ? motion->state.time : -1.0f, ++draws,
                  (long long) NetplayLinkTick());
 }
 

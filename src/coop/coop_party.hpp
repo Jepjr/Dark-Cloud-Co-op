@@ -69,6 +69,7 @@ void PlayerDrawnAt(float *out);
 // coop-entrance9: the drawn lead's cloths hanging on him (all: his cloths), for x-entrance-forest's check.
 int DrawnLeadClothsOn(int *all);
 void KeepApart(CCPoly *polys, int count);
+void KeepApartBodies(CCPoly *polys, int count); // coop-six wave 2d: from every other body too
 // Puts the partner at the player's right hand. Every call logs "coop: P2 placed beside P1 (reason)";
 // the default reason is Walk's (fallen off the floor, or the shared camera's leash).
 void PlaceBesidePlayer(const char *reason = "walk: fell or leash");

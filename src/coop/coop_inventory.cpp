@@ -584,7 +584,7 @@ bool RingLostGateKey(CDngStatusData *status) {
         }
 
         std::fprintf(stderr, "coop-keyring: this copy (player %d) keeps the floor keys: player %d is on map %d floor %d (%d of other floors dropped)\n",
-                     NetplayRole(), 3 - NetplayRole(), map, floor, lost);
+                     NetplayRole(), coop::OtherOf(NetplayRole()), map, floor, lost);
         return true;
     }
 
@@ -622,20 +622,39 @@ CUserStatus *PartyStatus() {
 }
 } // namespace
 
+P2Bag &MoreBag(int p); // (below)
+P2Bag &BodyBag();
+
 ITEM_PACK &PartnerPack() {
     if (!OwnBags() || Mutated("invuse")) {
         return PartyStatus()->item_pack;
     }
 
-    return Bag().pack;
+    return BodyBag().pack; // coop-six (G1): the body in scope's (player 2's for the partner body)
+}
+
+// coop-six (G1): the bag of the body in scope (CurBody): the partner body's is player 2's (Bag), players 3-6's their own (g_more).
+// What the partner's pickup, purse and bag checks below take, so the same code fills each player's own bag in its BodyScope.
+// The player whose bag BodyBag is (player 2 for the partner body's, and under the twin), for the lines that say who got what.
+int BodyBagOwner();
+
+P2Bag &BodyBag() {
+    const int player = BodyPlayer();
+
+    // DC_COOP_MUTATE=bodybag_partner (test_six's twin): every body's into player 2's bag, as before.
+    return player >= 3 && player <= kMaxPlayers && !Mutated("bodybag_partner") ? MoreBag(player - 1) : Bag();
+}
+
+int BodyBagOwner() {
+    return &BodyBag() == &Bag() ? 2 : BodyPlayer();
 }
 
 int PartnerGilda() {
-    return OwnBags() ? Bag().gilda : PartyStatus()->money;
+    return OwnBags() ? BodyBag().gilda : PartyStatus()->money;
 }
 
 std::int32_t *PartnerActiveItemVol() {
-    return OwnBags() ? Bag().active_item_vol : PartyStatus()->active_item_vol;
+    return OwnBags() ? BodyBag().active_item_vol : PartyStatus()->active_item_vol;
 }
 
 void PartnerGold(int amount) {
@@ -648,8 +667,8 @@ void PartnerGold(int amount) {
         return;
     }
 
-    Bag().gilda = (std::uint16_t) std::min(kMostGilda, Bag().gilda + amount);
-    std::printf("coop-inv: P2 gilda +%d = %d\n", amount, Bag().gilda);
+    BodyBag().gilda = (std::uint16_t) std::min(kMostGilda, BodyBag().gilda + amount);
+    std::printf("coop-inv: P%d gilda +%d = %d\n", BodyBagOwner(), amount, BodyBag().gilda);
 }
 
 // coop: gaps2
@@ -661,7 +680,7 @@ void PartnerSetGilda(int gilda) {
         return;
     }
 
-    Bag().gilda = (std::uint16_t) gilda;
+    BodyBag().gilda = (std::uint16_t) gilda;
 }
 
 bool PartnerKeeps(int item) {
@@ -670,30 +689,30 @@ bool PartnerKeeps(int item) {
 
 int PartnerCheckItemGet(int item) {
     if (PartnerKeeps(item)) {
-        return HasRoom(Bag().pack) ? 0 : 1;
+        return HasRoom(BodyBag().pack) ? 0 : 1;
     }
 
     return ((CDngStatusData *) UserStatus)->CheckItemGet(item);
 }
 
 bool PartnerGetItem(int item, int volume, bool message) {
-    if (!PartnerKeeps(item) || Mutated("invchest") || !HasRoom(Bag().pack)) {
+    if (!PartnerKeeps(item) || Mutated("invchest") || !HasRoom(BodyBag().pack)) {
         return false;
     }
 
-    if (!Put(Bag().pack, item, volume >= 0 ? volume : ItemDataToHaveCopy(item))) {
+    if (!Put(BodyBag().pack, item, volume >= 0 ? volume : ItemDataToHaveCopy(item))) {
         return false;
     }
 
     if (message) {
-        MessageBy by(2); // coop-itemprompt: on her screen only
+        MessageBy by(BodyPlayer()); // coop-itemprompt: on her screen only (coop-six: the body's player's)
         ItemGetMes(item, -1, 0x96, 0);
         DngMessMan.hide_timer = 0x96;
         SndSePlay(SE_ITEM_GET, -1, 0);
     }
 
-    std::printf("coop-inv: P2 bag gets item %d, now %d of it, %d/%d carried\n", item, Held(Bag().pack, item), Carried(Bag().pack),
-                Bag().pack.num);
+    std::printf("coop-inv: P%d bag gets item %d, now %d of it, %d/%d carried\n", BodyBagOwner(), item, Held(BodyBag().pack, item),
+                Carried(BodyBag().pack), BodyBag().pack.num);
     return true;
 }
 
@@ -761,7 +780,7 @@ int BagItems(int *out, int max) {
 }
 
 int BagCount(int item) {
-    return Held(Bag().pack, item);
+    return Held(BodyBag().pack, item);
 }
 
 Send SendItem(int from, int item) {
@@ -775,14 +794,14 @@ Send SendItem(int from, int item) {
     if (item < ITEM_DUNGEON_START) {
         SndSePlay(MENU_SOUND_REFUSE, -1, 0);
         Notice("Nothing to send");
-        std::printf("coop-inv: send P%d->P%d refused: no item picked\n", from, 3 - from);
+        std::printf("coop-inv: send P%d->P%d refused: no item picked\n", from, coop::OtherOf(from));
         return Send::kNone;
     }
 
     if (!BagItem(item) || StoryItem(item)) {
         SndSePlay(MENU_SOUND_REFUSE, -1, 0);
         Notice(Name(item) + " stays with Toan");
-        std::printf("coop-inv: send P%d->P%d item %d refused: a story item\n", from, 3 - from, item);
+        std::printf("coop-inv: send P%d->P%d item %d refused: a story item\n", from, coop::OtherOf(from), item);
         return Send::kStory;
     }
 
@@ -792,7 +811,7 @@ Send SendItem(int from, int item) {
 
     if (Held(source, item) <= 0) {
         SndSePlay(MENU_SOUND_REFUSE, -1, 0);
-        std::printf("coop-inv: send P%d->P%d item %d refused: none to send\n", from, 3 - from, item);
+        std::printf("coop-inv: send P%d->P%d item %d refused: none to send\n", from, coop::OtherOf(from), item);
         return Send::kNone;
     }
 
@@ -800,7 +819,7 @@ Send SendItem(int from, int item) {
     if (!HasRoom(target) && !Mutated("invfull")) {
         SndSePlay(MENU_SOUND_REFUSE, -1, 0);
         Notice(std::string(to_name) + "'s bag is full");
-        std::printf("coop-inv: send P%d->P%d item %d refused: the bag is full (%d/%d)\n", from, 3 - from, item, Carried(target),
+        std::printf("coop-inv: send P%d->P%d item %d refused: the bag is full (%d/%d)\n", from, coop::OtherOf(from), item, Carried(target),
                     target.num);
         return Send::kFull;
     }
@@ -821,7 +840,7 @@ Send SendItem(int from, int item) {
 
     SndSePlay(SE_ITEM_GET, -1, 0);
     Notice("Sent " + Name(item) + " to " + to_name);
-    std::printf("coop-inv: send P%d->P%d item %d (uses %d) at tick %d: sent; P1 has %d, P2 has %d\n", from, 3 - from, item, volume, g_ticks,
+    std::printf("coop-inv: send P%d->P%d item %d (uses %d) at tick %d: sent; P1 has %d, P2 has %d\n", from, coop::OtherOf(from), item, volume, g_ticks,
                 Held(UserStatus->item_pack, item), Held(Bag().pack, item));
     return Send::kSent;
 }
@@ -862,34 +881,9 @@ int SendReceiver(int sender) {
     return sender == 1 ? 2 : 1;
 }
 
-// coop-sendtarget: a test seat (DC_COOP_TEST_SEATS="3=Name[:full]"): player 3 sits in the session with a bag of the party's size
-// (empty, or full of Bread), on every copy alike, and the name its profile would show. The link carries two copies today, so the
-// third seat is simulated: its bag (g_more, save6) and its row in the send list are what a third linked player's would be.
-struct TestSeat {
-    bool        on = false;
-    bool        full = false;
-    std::string name;
-};
-
-const TestSeat &Seat3() {
-    COOP_TEST_SWITCH(const char *, spec, TestEnv("DC_COOP_TEST_SEATS"));
-    static TestSeat    seat;
-    static const char *read = nullptr;
-
-    if (spec != read) {
-        read = spec;
-        seat = TestSeat{};
-        if (spec != nullptr && std::strncmp(spec, "3=", 2) == 0) {
-            const std::string text = spec + 2;
-            const std::size_t colon = text.find(':');
-
-            seat.on = true;
-            seat.name = text.substr(0, colon);
-            seat.full = colon != std::string::npos && text.substr(colon + 1) == "full";
-        }
-    }
-    return seat;
-}
+// coop-sendtarget's test seat, coop-six's seats too: DC_COOP_TEST_SEATS (netplay.cpp's one reading of it). A seat N of 3-6 is in
+// the session played ("N=1": a body and pads) or listed ("N=Name[:full]": a bag of the party's size, empty or full of Bread, and
+// that name), on every copy alike: its bag (g_more, save6) and its row in the send list are what a linked player's would be.
 
 // coop-sendtarget (Jep 11-18, design for three): the players in the session by number, 1 up. Players 1 and 2 are the link's two
 // copies (a send went to the other bag whether or not she was linked, and still does); a player past them is in it when the link
@@ -899,15 +893,17 @@ int SessionPlayers(int out[kMaxPlayers]) {
 
     out[count++] = 1;
     out[count++] = 2;
-    if (Seat3().on) {
-        out[count++] = 3;
+    for (int p = 3; p <= kMaxPlayers; p++) { // coop-six: every test seat in the session
+        if (NetplaySeatInSession(p)) {
+            out[count++] = p;
+        }
     }
     return count;
 }
 
 // The name a player's profile shows (the lobby's, as the join notices name it), "P<n>" when it has none: draw only.
 std::string ShownName(int player) {
-    std::string name = player == 3 && Seat3().on ? Seat3().name : NetplayPlayerName(player);
+    std::string name = NetplaySeatInSession(player) ? NetplaySeatName(player) : NetplayPlayerName(player);
 
     return name.empty() ? "P" + std::to_string(player) : name;
 }
@@ -1583,26 +1579,46 @@ void InventoryTestSend(ITEM_PACK &pack, int item) {
     }
 }
 
+// coop-six test hook (DC_COOP_TEST_SEAT_SLOT=<seat>): that played seat's own bag gets a Bread in its quick-use slot 1, its D-pad's
+// pick, for its Square; once, as its body first loads (StepSeatBody), on every copy alike.
+void InventoryTestSeatSlot(int player) {
+    if (TestEnvInt("DC_COOP_TEST_SEAT_SLOT", 0) != player || !NetplaySeatPlays(player)) {
+        return;
+    }
+    P2Bag &bag = MoreBag(player - 1);
+
+    bag.pack.quick_item_slot[0] = ITEM_BREAD;
+    bag.pack.quick_item_qty[0] = 1;
+    bag.active_item_vol[0] = ItemDataToHaveCopy(ITEM_BREAD);
+    bag.selected = 1;
+    std::fprintf(stderr, "coop-inv: test seat: player %d's quick-use slot 1 holds a Bread\n", player);
+}
+
 void InventoryTestSeed() {
     COOP_TEST_SWITCH(const char *, spec, TestEnv("DC_COOP_BAGSEED")); // (coop-warmconvert WS7 round 4: read again at each job)
     // In a town the party's status is the save's (UserStatus is the floor's).
     CUserStatus *status = UserStatus != nullptr ? UserStatus : SaveData != nullptr ? (CUserStatus *) SaveData->GetDngStatus() : nullptr;
 
     // coop-sendtarget: the test seat's bag (DC_COOP_TEST_SEATS), every copy alike: the party's size, empty or full of Bread.
-    if (const TestSeat &seat = Seat3(); seat.on && status != nullptr) {
-        P2Bag &bag = g_more[2];
+    for (int p = 3; p <= kMaxPlayers && status != nullptr; p++) { // coop-six: every test seat's
+        if (!NetplaySeatInSession(p)) {
+            continue;
+        }
+        const bool full = NetplaySeatFull(p);
+        P2Bag     &bag = g_more[p - 1];
 
         bag = P2Bag{};
         bag.pack.num = status->item_pack.num;
         for (int i = 0; i < 103; i++) {
-            bag.pack.item[i] = (s16) (seat.full && i < bag.pack.num ? ITEM_BREAD : -1);
-            bag.pack.item_vol[i] = (s16) (seat.full && i < bag.pack.num ? ItemDataToHaveCopy(ITEM_BREAD) : 0);
+            bag.pack.item[i] = (s16) (full && i < bag.pack.num ? ITEM_BREAD : -1);
+            bag.pack.item_vol[i] = (s16) (full && i < bag.pack.num ? ItemDataToHaveCopy(ITEM_BREAD) : 0);
         }
         for (int k = 0; k < 3; k++) {
             bag.pack.quick_item_slot[k] = -1;
         }
+
         bag.seeded = true;
-        std::fprintf(stderr, "coop-inv: test seat: player 3 '%s' sits in, its bag %d/%d\n", seat.name.c_str(), Carried(bag.pack), bag.pack.num);
+        std::fprintf(stderr, "coop-inv: test seat: player %d '%s' sits in, its bag %d/%d\n", p, NetplaySeatName(p), Carried(bag.pack), bag.pack.num);
     }
 
     // coop-rodring test hook DC_COOP_TEST_GIVE=ITEM: the story gives the party ITEM here, once, as an event's give does
@@ -1673,11 +1689,11 @@ void InventoryTestQuick() {
 
 // The quick-use slots her D-pad Left and Right pick between: her own bag's, her pick bag.selected.
 static ITEM_PACK &SlotPack() {
-    return Bag().pack;
+    return BodyBag().pack; // coop-six (G1)
 }
 
 int PartnerSlotItem(std::uint16_t pressed) {
-    P2Bag     &bag = Bag();
+    P2Bag     &bag = BodyBag();
     ITEM_PACK &pack = SlotPack();
 
     if ((pressed & (kInputLeft | kInputRight)) != 0) {
@@ -1700,7 +1716,7 @@ bool SpendFromSlot(int item) {
         return false;
     }
 
-    P2Bag &bag = Bag();
+    P2Bag &bag = BodyBag();
     int    k = bag.selected - 1;
 
     if (k < 0 || k > 2 || bag.pack.quick_item_slot[k] != item || bag.pack.quick_item_qty[k] <= 0) {
@@ -1724,7 +1740,7 @@ bool SpendBoostFrame() {
         return false;
     }
 
-    P2Bag &bag = Bag();
+    P2Bag &bag = BodyBag();
     int    k = bag.selected - 1;
 
     if (k < 0 || k > 2 || bag.pack.quick_item_slot[k] != ITEM_DRAN_S_FEATHER || bag.pack.quick_item_qty[k] <= 0) {
@@ -2758,11 +2774,14 @@ void BagSizeTestTick() {
 
                 std::fprintf(stderr, "coop-inv: test: at link tick %lld (player %d's copy) item %d: P1 holds %d (%d/%d), P2 holds %d (%d/%d)\n", now,
                              NetplayLocalPlayer(), id, Held(p1, id), Carried(p1), p1.num, Held(p2, id), Carried(p2), p2.num);
-                if (Seat3().on) { // coop-sendtarget: the test seat's bag too
-                    const ITEM_PACK &p3 = *PlayerPack(status, 3);
+                for (int p = 3; p <= kMaxPlayers; p++) { // coop-sendtarget, coop-six: every test seat's bag too
+                    if (!NetplaySeatInSession(p)) {
+                        continue;
+                    }
+                    const ITEM_PACK &pn = *PlayerPack(status, p);
 
-                    std::fprintf(stderr, "coop-inv: test: at link tick %lld (player %d's copy) item %d: P3 holds %d (%d/%d)\n", now, NetplayLocalPlayer(), id,
-                                 Held(p3, id), Carried(p3), p3.num);
+                    std::fprintf(stderr, "coop-inv: test: at link tick %lld (player %d's copy) item %d: P%d holds %d (%d/%d)\n", now, NetplayLocalPlayer(), id,
+                                 p, Held(pn, id), Carried(pn), pn.num);
                 }
             }
         });
@@ -3467,9 +3486,9 @@ void CStealItem::Step() {
     player[1] = 15.0f;
     sceVu0CopyVector(partner, player);
 
-    if (coop::g_partner.visible) {
-        partner[0] = coop::g_partner.pos[0];
-        partner[2] = coop::g_partner.pos[2];
+    if (coop::CurBody().visible) {
+        partner[0] = coop::CurBody().pos[0];
+        partner[2] = coop::CurBody().pos[2];
     }
 
     this->angle += 0.31415927f;
@@ -3542,7 +3561,7 @@ int CStealItem::checkEvent() {
         }
 
         // (her slot homes onto her only while she is on the floor, Step; off it, his tick takes it as before)
-        if (this->aux_state[i] == 2 && coop::g_partner.visible && !coop::Mutated("steal_waits")) {
+        if (this->aux_state[i] == 2 && coop::CurBody().visible && !coop::Mutated("steal_waits")) {
             continue;
         }
 
@@ -5145,7 +5164,7 @@ void Save6SelfTest(const char *directory) {
     const bool       fish_saved_was = g_fish_saved_per_player;
     const FishPools  pools_was = g_fish_pools; // coop-fishpools
     const FishRecord save_was = SaveRecord();
-    const int        choice_was = g_partner.choice;
+    const int        choice_was = CurBody().choice;
 
     for (int p = 0; p < kMaxPlayers; p++) {
         more_was[p] = g_more[p];

@@ -195,7 +195,7 @@ void Pickup() {
                 g_bot.p2_count = P2Count(ITEM_BREAD);
                 g_bot.p2_gilda = g_bag.gilda;
 
-                float distance = DistVector(g_partner.pos, CharaFrame->position);
+                float distance = DistVector(CurBody().pos, CharaFrame->position);
 
                 if (distance < 8.0f) {
                     Fail("setup: the player stands within reach of the partner's feet");
@@ -203,7 +203,7 @@ void Pickup() {
                 }
 
                 sceVu0FVECTOR at;
-                sceVu0CopyVector(at, g_partner.pos);
+                sceVu0CopyVector(at, CurBody().pos);
                 RandomItem->Set(at, 100, 30, -1);
                 at[2] += 2.0f;
                 RandomItem->Set(at, 101, -1, ITEM_BREAD);
@@ -247,7 +247,7 @@ void Chest() {
                     }
 
                     const TREASURE_BOX &box = NowDngMap->boxes[NowDngMap->events[i].index];
-                    float               distance = DistVector(NowDngMap->events[i].pos, g_partner.pos);
+                    float               distance = DistVector(NowDngMap->events[i].pos, CurBody().pos);
 
                     if (box.kind == TREASURE_BOX_SMALL && box.closed != 0 && distance < best) {
                         best = distance;
@@ -265,10 +265,10 @@ void Chest() {
                 SeedBag(ITEM_STONE, 0);
 
                 for (int axis : {0, 1, 2}) {
-                    g_partner.pos[axis] = NowDngMap->events[chosen].pos[axis];
+                    CurBody().pos[axis] = NowDngMap->events[chosen].pos[axis];
                 }
 
-                g_partner.chara->frame->SetPosition(g_partner.pos);
+                CurBody().chara->frame->SetPosition(CurBody().pos);
                 g_bot.p1_count = P1Count(ITEM_BREAD);
                 g_bot.p2_count = P2Count(ITEM_BREAD);
                 std::printf("coop-invtest: partner at small chest %d (event %d), holding a bread\n", g_bot.box, chosen);
@@ -307,7 +307,7 @@ void Chest() {
 void Use() {
     switch (g_bot.step) {
         case 0:
-            if (g_bot.t >= 60 && !g_partner.attacking) {
+            if (g_bot.t >= 60 && !CurBody().attacking) {
                 if (P1Count(ITEM_BREAD) <= 0) {
                     Fail("setup: player 1's pack holds no bread (--give 148)");
                     return;
@@ -357,7 +357,7 @@ void SendTest() {
                 g_bot.t = 0;
             }
 
-            if (g_bot.t >= 60 && !g_partner.attacking) {
+            if (g_bot.t >= 60 && !CurBody().attacking) {
                 ClearP1(ITEM_BREAD);
                 QuickSlot(ITEM_BREAD, 2);
                 SeedBag(ITEM_STONE, 0);
@@ -393,7 +393,7 @@ void SendTest() {
 
                 if (P1Count(ITEM_BREAD) != 2 || P2Count(ITEM_BREAD) != 0) {
                     std::snprintf(why, sizeof why, "P2->P1: P1 bread %d (want 2), P2 bread %d (want 0), panel page %d", P1Count(ITEM_BREAD),
-                                  P2Count(ITEM_BREAD), g_combat.page);
+                                  P2Count(ITEM_BREAD), CurCombat().page);
                     Fail(why);
                     return;
                 }
@@ -476,7 +476,7 @@ void SendTest() {
 
                 if (P2Count(ITEM_BREAD) != 1 || P1Count(ITEM_BREAD) != g_bot.p1_count) {
                     std::snprintf(why, sizeof why, "full P1 pack: P2 bread %d (want 1), P1 bread %d (want %d), panel page %d", P2Count(ITEM_BREAD),
-                                  P1Count(ITEM_BREAD), g_bot.p1_count, g_combat.page);
+                                  P1Count(ITEM_BREAD), g_bot.p1_count, CurCombat().page);
                     Fail(why);
                     return;
                 }
@@ -554,7 +554,7 @@ void Slots() {
 
     switch (g_bot.step) {
         case 0:
-            if (g_bot.t >= 60 && !g_partner.attacking) {
+            if (g_bot.t >= 60 && !CurBody().attacking) {
                 if (NetplayLocalPlayer() == 0) {
                     Fail("mode: not linked");
                     return;
@@ -622,8 +622,8 @@ void Slots() {
 void Steal() {
     switch (g_bot.step) {
         case 0:
-            if (g_bot.t >= 60 && !g_partner.attacking) {
-                int owner = g_partner.loaded_chara;
+            if (g_bot.t >= 60 && !CurBody().attacking) {
+                int owner = CurBody().loaded_chara;
 
                 SeedBag(ITEM_STONE, 0);
                 FillPack(g_bag.pack, ITEM_STONE);
@@ -640,7 +640,7 @@ void Steal() {
                 g_bot.p1_count = P1Count(ITEM_BREAD);
                 g_bot.p2_count = P2Count(ITEM_BREAD);
 
-                float at[4] = {g_partner.pos[0] + 30.0f, g_partner.pos[1] + 12.0f, g_partner.pos[2] + 30.0f, 1.0f};
+                float at[4] = {CurBody().pos[0] + 30.0f, CurBody().pos[1] + 12.0f, CurBody().pos[2] + 30.0f, 1.0f};
 
                 StealSet(at, ITEM_BREAD, owner);
                 Note("stolen");
@@ -718,14 +718,14 @@ void InventoryTestTick() {
     if (!g_bot.mode) {
         // (coop-fx51d: not before a state file the copy is to load is put back: a bot started on the floor before the
         // fixture's load at tick 60 had its seeding and its finds undone by it, i-own-bags -Fixture)
-        if (!Enabled() || NowDngMap == nullptr || CharaFrame == nullptr || !g_partner.visible || g_partner.loaded_chara < 0 ||
+        if (!Enabled() || NowDngMap == nullptr || CharaFrame == nullptr || !CurBody().visible || CurBody().loaded_chara < 0 ||
             NetplayStateLoadPending()) {
             return;
         }
 
         g_bot.mode = true;
         std::printf("coop-invtest: mode dungeon %d floor %d, task %d, P2 chara %d, own bags %d, link player %d, test %s, mutation %s\n",
-                    (int) selectMapNo, (int) UserStatus->cur_floor, (int) gameTask, g_partner.loaded_chara, (int) OwnBags(),
+                    (int) selectMapNo, (int) UserStatus->cur_floor, (int) gameTask, CurBody().loaded_chara, (int) OwnBags(),
                     NetplayLocalPlayer(), test, TestEnvOr("DC_COOP_MUTATE", "none"));
 
         if (!OwnBags()) {
@@ -743,7 +743,7 @@ void InventoryTestTick() {
     }
 
     g_bot.t++;
-    g_partner.invincible = std::max(g_partner.invincible, 2);
+    CurBody().invincible = std::max(CurBody().invincible, 2);
 
     if (std::strcmp(test, "pickup") == 0) {
         Pickup();

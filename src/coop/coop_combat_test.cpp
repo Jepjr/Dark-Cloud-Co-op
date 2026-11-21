@@ -131,7 +131,7 @@ void TapAt(int t0, std::uint16_t mask) {
 }
 
 bool Idle() {
-    return !g_partner.attacking && !g_combat.charging && g_partner.down == 0 && !g_combat.panel;
+    return !CurBody().attacking && !CurCombat().charging && CurBody().down == 0 && !CurCombat().panel;
 }
 
 // The blow a member makes before any charge, worked out here from the save and the game's tables on
@@ -170,7 +170,7 @@ bool Candidate(int i, float range_scale) {
     }
 
     NowMonstorUnit->chara[i][0].GetPosition(position);
-    return DistVector(position, g_partner.pos) < monster.lock_range * range_scale && std::fabs(position[1] - g_partner.pos[1]) < 60.0f;
+    return DistVector(position, CurBody().pos) < monster.lock_range * range_scale && std::fabs(position[1] - CurBody().pos[1]) < 60.0f;
 }
 
 int CountCandidates() {
@@ -198,14 +198,14 @@ float Wrap(float angle) {
 float Yaw() {
     sceVu0FVECTOR rotation;
 
-    g_partner.chara->frame->GetRotation(rotation);
+    CurBody().chara->frame->GetRotation(rotation);
     return rotation[1];
 }
 
 // --- charge: a level-one release lands base x1.5; a level-two release lands base x1.5 and a wave
 // of base x1.5.
 void Charge() {
-    int chara = g_partner.loaded_chara;
+    int chara = CurBody().loaded_chara;
 
     switch (g_bot.step) {
         case 0:
@@ -219,19 +219,19 @@ void Charge() {
         case 1:
             g_bot.buttons = kInputCross;
 
-            if (g_combat.charging && g_combat.charge_level >= 1) {
+            if (CurCombat().charging && CurCombat().charge_level >= 1) {
                 g_bot.buttons = 0;
-                g_bot.count0 = g_combat.blows;
+                g_bot.count0 = CurCombat().blows;
                 Next();
             } else if (g_bot.t > 400) {
                 Fail("the charge never reached level 1");
             }
             break;
         case 2:
-            if (g_combat.blows > g_bot.count0) {
-                std::printf("coop-test: level-1 release %d damage (expect %d)\n", g_combat.last_blow_damage, g_bot.expect);
+            if (CurCombat().blows > g_bot.count0) {
+                std::printf("coop-test: level-1 release %d damage (expect %d)\n", CurCombat().last_blow_damage, g_bot.expect);
 
-                if (g_combat.last_blow_damage != g_bot.expect) {
+                if (CurCombat().last_blow_damage != g_bot.expect) {
                     Fail("level-1 release damage is not base x1.5");
                     return;
                 }
@@ -245,27 +245,27 @@ void Charge() {
             if (g_bot.t >= 30 && Idle()) {
                 // Setup: the member's event skill, which the second level needs.
                 UserStatus->skill_owned[chara] = 1;
-                g_bot.value0 = g_combat.waves;
+                g_bot.value0 = CurCombat().waves;
                 Next();
             }
             break;
         case 4:
             g_bot.buttons = kInputCross;
 
-            if (g_combat.charging && g_combat.charge_level >= 2) {
+            if (CurCombat().charging && CurCombat().charge_level >= 2) {
                 g_bot.buttons = 0;
-                g_bot.count0 = g_combat.blows;
+                g_bot.count0 = CurCombat().blows;
                 Next();
             } else if (g_bot.t > 600) {
                 Fail("the charge never reached level 2");
             }
             break;
         case 5:
-            if (g_combat.blows > g_bot.count0 && g_combat.waves > g_bot.value0) {
-                std::printf("coop-test: level-2 release %d damage, wave %d (expect %d each)\n", g_combat.last_blow_damage,
-                            g_combat.last_wave_damage, g_bot.expect);
+            if (CurCombat().blows > g_bot.count0 && CurCombat().waves > g_bot.value0) {
+                std::printf("coop-test: level-2 release %d damage, wave %d (expect %d each)\n", CurCombat().last_blow_damage,
+                            CurCombat().last_wave_damage, g_bot.expect);
 
-                if (g_combat.last_blow_damage != g_bot.expect || g_combat.last_wave_damage != g_bot.expect) {
+                if (CurCombat().last_blow_damage != g_bot.expect || CurCombat().last_wave_damage != g_bot.expect) {
                     Fail("level-2 release or wave damage is not base x1.5");
                     return;
                 }
@@ -361,7 +361,7 @@ void Combo() {
     static int  member = -1;
     static bool trade = true;
     static bool traded = false;
-    int         chara = g_partner.loaded_chara;
+    int         chara = CurBody().loaded_chara;
 
     switch (g_bot.step) {
         case 0: {
@@ -451,7 +451,7 @@ void Combo() {
             break;
         }
         case 2:
-            if (g_bot.t >= 60 && Idle() && g_partner.visible) {
+            if (g_bot.t >= 60 && Idle() && CurBody().visible) {
                 g_bot.step = 1;
                 g_bot.t = 0;
             } else if (g_bot.t > 900) {
@@ -468,7 +468,7 @@ void Combo() {
                     return;
                 }
 
-                g_bot.count0 = g_combat.blows;
+                g_bot.count0 = CurCombat().blows;
                 g_bot.seen = 0;
                 KeySoundsClear(2); // coop-comboaudio
                 g_trace[1] = ComboTrace{};
@@ -478,16 +478,16 @@ void Combo() {
             }
             break;
         case 4: {
-            if (g_partner.attacking) {
+            if (CurBody().attacking) {
                 g_bot.seen = 1;
             }
 
-            bool over = g_bot.seen != 0 && !g_partner.attacking;
+            bool over = g_bot.seen != 0 && !CurBody().attacking;
 
             g_bot.buttons = !over && g_bot.t % 10 < 4 ? kInputCross : 0;
 
             if (over) {
-                int hits = g_combat.blows - g_bot.count0;
+                int hits = CurCombat().blows - g_bot.count0;
 
                 std::printf("coop-test: combo member %d: %d hits in one attack (expect %d)\n", chara, hits, kChain[chara]);
 
@@ -496,7 +496,7 @@ void Combo() {
                     return;
                 }
 
-                g_trace[1].gauge_combo = g_combat.gauge; // coop-comboaudio
+                g_trace[1].gauge_combo = CurCombat().gauge; // coop-comboaudio
                 Next();
             } else if (g_bot.t > 900) {
                 Fail("the combo never ended");
@@ -516,19 +516,19 @@ void Combo() {
         case 6:
             g_bot.buttons = kInputCross;
 
-            if (g_combat.charging) {
+            if (CurCombat().charging) {
                 g_bot.value0 = std::max(g_bot.value0, PartnerGauge());
             }
 
-            if (g_combat.charging && g_combat.charge_level >= 1) {
+            if (CurCombat().charging && CurCombat().charge_level >= 1) {
                 if (g_bot.last < 0) {
                     g_bot.last = g_bot.t;
                 } else if (g_bot.t >= g_bot.last + 5) {
                     g_bot.buttons = 0;
-                    g_bot.count0 = g_combat.blows;
-                    std::printf("coop-test: combo charge member %d: level %d, gauge %d\n", chara, g_combat.charge_level, g_bot.value0);
-                    g_trace[1].gauge_release = g_combat.gauge; // coop-comboaudio
-                    g_trace[1].y0 = g_partner.pos[1];
+                    g_bot.count0 = CurCombat().blows;
+                    std::printf("coop-test: combo charge member %d: level %d, gauge %d\n", chara, CurCombat().charge_level, g_bot.value0);
+                    g_trace[1].gauge_release = CurCombat().gauge; // coop-comboaudio
+                    g_trace[1].y0 = CurBody().pos[1];
                     Next();
                 }
             } else if (g_bot.t > 600) {
@@ -536,18 +536,18 @@ void Combo() {
             }
             break;
         case 7:
-            TraceRise(2, g_partner.pos[1]); // coop-comboaudio
+            TraceRise(2, CurBody().pos[1]); // coop-comboaudio
 
-            if (g_combat.blows > g_bot.count0 && !g_partner.attacking) {
+            if (CurCombat().blows > g_bot.count0 && !CurBody().attacking) {
                 std::printf("coop-test: combo charged blow member %d: %d damage (expect %d), motion %d (expect %d)\n", chara,
-                            g_combat.last_blow_damage, g_bot.expect, g_combat.release_blow_motion, kReleaseMotion[chara]);
+                            CurCombat().last_blow_damage, g_bot.expect, CurCombat().release_blow_motion, kReleaseMotion[chara]);
 
-                if (g_combat.last_blow_damage != g_bot.expect) {
+                if (CurCombat().last_blow_damage != g_bot.expect) {
                     Fail("the charged blow is not base x1.5");
                     return;
                 }
 
-                if (kReleaseMotion[chara] >= 0 && g_combat.release_blow_motion != kReleaseMotion[chara]) {
+                if (kReleaseMotion[chara] >= 0 && CurCombat().release_blow_motion != kReleaseMotion[chara]) {
                     Fail("the charged blow is not in retail's release motion");
                     return;
                 }
@@ -557,7 +557,7 @@ void Combo() {
                     return;
                 }
 
-                g_trace[1].gauge_end = g_combat.gauge; // coop-comboaudio: on to P2's against P1's
+                g_trace[1].gauge_end = CurCombat().gauge; // coop-comboaudio: on to P2's against P1's
                 Next();
             } else if (g_bot.t > 600) {
                 Fail("no charged blow after the release");
@@ -565,7 +565,7 @@ void Combo() {
             break;
         case 8:
             if (g_bot.t >= 20) {
-                g_trace[1].gauge_after = g_combat.gauge;
+                g_trace[1].gauge_after = CurCombat().gauge;
                 TraceSounds(2);
 
                 const char *why = CompareTraces(chara);
@@ -681,12 +681,12 @@ void Lock() {
             TapAt(0, kInputCircle);
 
             if (g_bot.t == 14) {
-                if (g_combat.lock < 0 || !Candidate(g_combat.lock, 1.0f)) {
+                if (CurCombat().lock < 0 || !Candidate(CurCombat().lock, 1.0f)) {
                     Fail("Circle's tap did not lock a monster in range");
                     return;
                 }
 
-                g_bot.first = g_combat.lock;
+                g_bot.first = CurCombat().lock;
                 std::printf("coop-test: locked monster %d\n", g_bot.first);
                 Next();
             }
@@ -695,18 +695,18 @@ void Lock() {
             TapAt(0, kInputCircle);
 
             if (g_bot.t == 14) {
-                if (g_combat.lock < 0) {
+                if (CurCombat().lock < 0) {
                     Fail("the second tap dropped the lock");
                     return;
                 }
 
-                if (CountCandidates() >= 2 && g_combat.lock == g_bot.first) {
+                if (CountCandidates() >= 2 && CurCombat().lock == g_bot.first) {
                     Fail("the second tap did not move the lock to another monster");
                     return;
                 }
 
-                std::printf("coop-test: second tap: monster %d (%s)\n", g_combat.lock,
-                            g_combat.lock == g_bot.first ? "only one in range" : "moved on");
+                std::printf("coop-test: second tap: monster %d (%s)\n", CurCombat().lock,
+                            CurCombat().lock == g_bot.first ? "only one in range" : "moved on");
                 Next();
             }
             break;
@@ -714,14 +714,14 @@ void Lock() {
             if (g_bot.t == 40) {
                 float position[4];
 
-                if (g_combat.lock < 0) {
+                if (CurCombat().lock < 0) {
                     Fail("the lock was lost before the facing check");
                     return;
                 }
 
-                NowMonstorUnit->chara[g_combat.lock][0].GetPosition(position);
+                NowMonstorUnit->chara[CurCombat().lock][0].GetPosition(position);
 
-                float want = atan2f(position[0] - g_partner.pos[0], position[2] - g_partner.pos[2]);
+                float want = atan2f(position[0] - CurBody().pos[0], position[2] - CurBody().pos[2]);
                 float error = std::fabs(Wrap(want - Yaw()));
 
                 std::printf("coop-test: facing error %.2f rad\n", error);
@@ -738,7 +738,7 @@ void Lock() {
             g_bot.buttons = g_bot.t < 40 ? kInputCircle : 0;
 
             if (g_bot.t == 46) {
-                if (g_combat.lock >= 0) {
+                if (CurCombat().lock >= 0) {
                     Fail("holding Circle did not let go of the lock");
                     return;
                 }
@@ -765,10 +765,10 @@ void Aim() {
         at[1] += 8.0f;
     }
 
-    float dx = g_bot.target >= 0 ? at[0] - g_partner.pos[0] : 0.0f;
-    float dz = g_bot.target >= 0 ? at[2] - g_partner.pos[2] : 0.0f;
+    float dx = g_bot.target >= 0 ? at[0] - CurBody().pos[0] : 0.0f;
+    float dz = g_bot.target >= 0 ? at[2] - CurBody().pos[2] : 0.0f;
     float want_yaw = atan2f(dx, dz);
-    float want_pitch = g_bot.target >= 0 ? atan2f(at[1] - (g_partner.pos[1] + 10.0f), sqrtf(dx * dx + dz * dz)) : 0.0f;
+    float want_pitch = g_bot.target >= 0 ? atan2f(at[1] - (CurBody().pos[1] + 10.0f), sqrtf(dx * dx + dz * dz)) : 0.0f;
 
     switch (g_bot.step) {
         case 0: {
@@ -784,8 +784,8 @@ void Aim() {
 
                 NowMonstorUnit->chara[i][0].GetPosition(position);
 
-                if (DistVector(position, g_partner.pos) < best) {
-                    best = DistVector(position, g_partner.pos);
+                if (DistVector(position, CurBody().pos) < best) {
+                    best = DistVector(position, CurBody().pos);
                     g_bot.target = i;
                 }
             }
@@ -802,11 +802,11 @@ void Aim() {
             g_bot.buttons = kInputR2;
 
             if (g_bot.t == 3) {
-                g_bot.yaw0 = g_combat.aim_yaw;
+                g_bot.yaw0 = CurCombat().aim_yaw;
             }
 
             // Turns well away from the monster first.
-            if (g_bot.t > 3 && g_bot.t < 40 && std::fabs(Wrap(want_yaw - g_combat.aim_yaw)) < 0.8f) {
+            if (g_bot.t > 3 && g_bot.t < 40 && std::fabs(Wrap(want_yaw - CurCombat().aim_yaw)) < 0.8f) {
                 g_bot.steer = true;
                 g_bot.lx = 255;
                 g_bot.ly = kInputAxisCentre;
@@ -816,17 +816,17 @@ void Aim() {
             }
             break;
         case 2: {
-            float yaw_error = Wrap(want_yaw - g_combat.aim_yaw);
-            float pitch_error = want_pitch - g_combat.aim_pitch;
+            float yaw_error = Wrap(want_yaw - CurCombat().aim_yaw);
+            float pitch_error = want_pitch - CurCombat().aim_pitch;
 
             g_bot.buttons = kInputR2;
             g_bot.steer = true;
-            g_bot.swing = std::max(g_bot.swing, std::fabs(Wrap(g_combat.aim_yaw - g_bot.yaw0)));
+            g_bot.swing = std::max(g_bot.swing, std::fabs(Wrap(CurCombat().aim_yaw - g_bot.yaw0)));
             g_bot.lx = std::fabs(yaw_error) <= 0.05f ? kInputAxisCentre : yaw_error > 0.0f ? 255 : 0;
             g_bot.ly = std::fabs(pitch_error) <= 0.03f ? kInputAxisCentre : pitch_error > 0.0f ? 0 : 255;
 
             if (std::fabs(yaw_error) <= 0.05f && std::fabs(pitch_error) <= 0.03f && g_bot.t > 5) {
-                g_bot.count0 = g_combat.shots_hit;
+                g_bot.count0 = CurCombat().shots_hit;
                 Next();
                 g_bot.buttons = kInputR2;
             } else if (g_bot.t > 600) {
@@ -837,7 +837,7 @@ void Aim() {
         case 3:
             g_bot.buttons = g_bot.t < 4 ? (kInputR2 | kInputCross) : kInputR2;
 
-            if (g_combat.shots_hit > g_bot.count0) {
+            if (CurCombat().shots_hit > g_bot.count0) {
                 std::printf("coop-test: aimed shot hit after the aim turned %.2f rad\n", g_bot.swing);
 
                 if (g_bot.swing < 0.3f) {
@@ -879,10 +879,10 @@ void Item() {
         case 4: {
             int want = g_bot.step == 1 ? ITEM_BREAD : ITEM_BOMB;
 
-            if (g_combat.item == want && (g_bot.buttons & kInputRight) == 0) {
+            if (CurCombat().item == want && (g_bot.buttons & kInputRight) == 0) {
                 g_bot.value0 = Life();
                 g_bot.count0 = ItemCount(want);
-                g_bot.tries = g_combat.throws_landed;
+                g_bot.tries = CurCombat().throws_landed;
                 Next();
             } else {
                 TapAt((g_bot.t / 14) * 14, kInputRight);
@@ -921,7 +921,7 @@ void Item() {
             TapAt(0, kInputSquare);
 
             // coop-actorswap: retail's thrown item (ActorThrowItem) lands in retail's item pool, 45 ticks on: the bomb left the pack.
-            if (ActorPorted("throw") ? g_bot.t > 60 : g_combat.throws_landed > g_bot.tries && g_bot.t > 6) {
+            if (ActorPorted("throw") ? g_bot.t > 60 : CurCombat().throws_landed > g_bot.tries && g_bot.t > 6) {
                 std::printf("coop-test: bomb landed, %d -> %d in the pack\n", g_bot.count0, ItemCount(ITEM_BOMB));
 
                 if (ItemCount(ITEM_BOMB) != g_bot.count0 - 1) {
@@ -940,7 +940,7 @@ void Item() {
 // --- weapon: Down equips the next weapon (the slot, its damage and the hand model all follow), Up
 // the one before.
 void Weapon() {
-    int chara = g_partner.loaded_chara;
+    int chara = CurBody().loaded_chara;
     int slots[11];
     int count = WeaponSlots(slots, 11);
 
@@ -959,7 +959,7 @@ void Weapon() {
         case 2: {
             if (g_bot.t == 1) {
                 g_bot.value0 = UserStatus->equipped_weapon_slot[chara];
-                g_bot.count0 = g_combat.reloads;
+                g_bot.count0 = CurCombat().reloads;
             }
 
             std::uint16_t button = g_bot.step == 1 ? kInputDown : kInputUp;
@@ -981,7 +981,7 @@ void Weapon() {
 
                 std::printf("coop-test: %s: slot %d -> %d (expect %d), damage %d (expect %d), hand reloads %d -> %d, model %d\n",
                             g_bot.step == 1 ? "Down" : "Up", g_bot.value0, slot, want, Damage(), ExpectedAttack(chara), g_bot.count0,
-                            g_combat.reloads, (int) g_partner.weapon_loaded);
+                            CurCombat().reloads, (int) CurBody().weapon_loaded);
 
                 if (slot != want) {
                     Fail("the D-pad did not equip the next weapon");
@@ -993,7 +993,7 @@ void Weapon() {
                     return;
                 }
 
-                if (g_combat.reloads != g_bot.count0 + 1 || !g_partner.weapon_loaded) {
+                if (CurCombat().reloads != g_bot.count0 + 1 || !CurBody().weapon_loaded) {
                     Fail("the hand model was not reloaded");
                     return;
                 }
@@ -1014,7 +1014,7 @@ void Weapon() {
 // script sets it) pad 2's D-pad does not change the partner's weapon, as the player's weapon menu
 // refuses; once the zone is gone it does.
 void WeaponZone() {
-    int chara = g_partner.loaded_chara;
+    int chara = CurBody().loaded_chara;
     int slots[11];
     int count = WeaponSlots(slots, 11);
 
@@ -1074,28 +1074,28 @@ void FightZone() {
             if (g_bot.t >= 60 && Idle()) {
                 UserStatus->res_limit_zone_current = UserStatus->cur_chara;
                 std::printf("coop-test: fightzone: only member %d may fight; P2 is %d, swings %d\n", (int) UserStatus->cur_chara,
-                            g_partner.loaded_chara, g_partner.swings);
+                            CurBody().loaded_chara, CurBody().swings);
                 Next();
             }
             break;
         case 1:
         case 2:
             if (g_bot.t == 1) {
-                g_bot.count0 = g_partner.swings;
+                g_bot.count0 = CurBody().swings;
             }
 
             TapAt(2, kInputCross);
 
             if (g_bot.t == 60) {
                 std::printf("coop-test: fightzone: %s: swings %d -> %d\n", g_bot.step == 1 ? "in the zone" : "out of it", g_bot.count0,
-                            g_partner.swings);
+                            CurBody().swings);
 
-                if (g_bot.step == 1 && g_partner.swings != g_bot.count0) {
+                if (g_bot.step == 1 && CurBody().swings != g_bot.count0) {
                     Fail("P2 swung on a floor only another member may fight");
                     return;
                 }
 
-                if (g_bot.step == 2 && g_partner.swings == g_bot.count0) {
+                if (g_bot.step == 2 && CurBody().swings == g_bot.count0) {
                     Fail("P2 did not swing once the zone was gone");
                     return;
                 }
@@ -1126,13 +1126,13 @@ void Panel() {
             TapAt(0, kInputTriangle);
 
             if (g_bot.t == 8) {
-                if (!g_combat.panel) {
+                if (!CurCombat().panel) {
                     Fail("Triangle did not open the panel");
                     return;
                 }
 
                 sceVu0CopyVector(g_bot.p1, CharaFrame->position);
-                sceVu0CopyVector(g_bot.p2, g_partner.pos);
+                sceVu0CopyVector(g_bot.p2, CurBody().pos);
                 Next();
             }
             break;
@@ -1141,17 +1141,17 @@ void Panel() {
             TapAt(60, kInputDown);
             TapAt(80, kInputLeft);
 
-            if (g_bot.t == 35 && g_combat.page != 1) {
+            if (g_bot.t == 35 && CurCombat().page != 1) {
                 Fail("Right did not turn the panel's page");
                 return;
             }
 
             if (g_bot.t == 120) {
                 float p1_moved = DistVector(g_bot.p1, CharaFrame->position);
-                float p2_moved = DistVector(g_bot.p2, g_partner.pos);
+                float p2_moved = DistVector(g_bot.p2, CurBody().pos);
 
                 std::printf("coop-test: panel open 120 ticks: P1 moved %.1f, P2 moved %.1f, task %d, page %d\n", p1_moved, p2_moved,
-                            (int) gameTask, g_combat.page);
+                            (int) gameTask, CurCombat().page);
 
                 if (!CoopPlainPlay() || p1_moved < 8.0f) {
                     Fail("the game did not keep going while the panel was open");
@@ -1170,7 +1170,7 @@ void Panel() {
             TapAt(0, kInputTriangle);
 
             if (g_bot.t == 8) {
-                if (g_combat.panel) {
+                if (CurCombat().panel) {
                     Fail("Triangle did not close the panel");
                     return;
                 }
@@ -1198,12 +1198,12 @@ void Wheel() {
             // Charges, through the script's first R3.
             g_bot.buttons = kInputCross;
 
-            if (g_combat.charging && WheelOpen()) {
+            if (CurCombat().charging && WheelOpen()) {
                 g_bot.opened_charging = true;
             }
 
             if (r3) {
-                if (!g_combat.charging) {
+                if (!CurCombat().charging) {
                     Fail("setup: the bot was not charging at the first R3");
                     return;
                 }
@@ -1238,10 +1238,10 @@ void Wheel() {
             g_bot.ly = kInputAxisCentre;
 
             if (WheelOpen()) {
-                g_bot.count0 = g_combat.blows;
-                g_bot.value0 = g_combat.shots_hit;
+                g_bot.count0 = CurCombat().blows;
+                g_bot.value0 = CurCombat().shots_hit;
                 g_bot.tries = 0;
-                sceVu0CopyVector(g_bot.p2, g_partner.pos);
+                sceVu0CopyVector(g_bot.p2, CurBody().pos);
                 Next();
             } else if (g_bot.t > 1500) {
                 Fail("the script's second R3 never opened the wheel");
@@ -1253,12 +1253,12 @@ void Wheel() {
             g_bot.buttons = g_bot.t >= 20 || (g_bot.t / 6) % 2 == 0 ? (kInputR2 | kInputCross) : kInputR2;
 
             if (WheelOpen()) {
-                if (g_combat.aiming || g_combat.charging || g_partner.attacking) {
+                if (CurCombat().aiming || CurCombat().charging || CurBody().attacking) {
                     Fail("the open wheel left the aim, a charge or a swing going");
                     return;
                 }
 
-                if (g_combat.blows != g_bot.count0) {
+                if (CurCombat().blows != g_bot.count0) {
                     Fail("a blow or shot went off while the wheel was open");
                     return;
                 }
@@ -1267,9 +1267,9 @@ void Wheel() {
             } else {
                 // Closed by the script's Circle; Cross is held through it.
                 g_bot.buttons = kInputCross;
-                std::printf("coop-test: wheel open %d ticks, P2 moved %.1f\n", g_bot.tries, DistVector(g_bot.p2, g_partner.pos));
+                std::printf("coop-test: wheel open %d ticks, P2 moved %.1f\n", g_bot.tries, DistVector(g_bot.p2, CurBody().pos));
 
-                if (g_bot.tries < 30 || DistVector(g_bot.p2, g_partner.pos) > 2.0f) {
+                if (g_bot.tries < 30 || DistVector(g_bot.p2, CurBody().pos) > 2.0f) {
                     Fail("the wheel was open too briefly, or the partner moved while it was open");
                     return;
                 }
@@ -1285,7 +1285,7 @@ void Wheel() {
         case 5:
             g_bot.buttons = kInputCross;
 
-            if (g_partner.attacking || g_combat.blows != g_bot.count0) {
+            if (CurBody().attacking || CurCombat().blows != g_bot.count0) {
                 Fail("the Cross held through the wheel fired when it closed");
                 return;
             }
@@ -1311,23 +1311,23 @@ void Reset() {
         case 1:
             g_bot.buttons = kInputCross;
 
-            if (g_combat.charging) {
+            if (CurCombat().charging) {
                 // Setup: everything else dirty, as a long fight would leave it.
-                g_combat.lock = 0;
-                g_combat.circle_ticks = 5;
-                g_combat.aiming = true;
-                g_combat.aim_yaw = 1.0f;
-                g_combat.aim_pitch = 0.2f;
-                g_combat.item = ITEM_BREAD;
-                g_combat.item_wait = 9;
-                g_combat.panel = true;
-                g_combat.page = 1;
-                g_combat.row = 2;
-                g_combat.shot_scale[0] = 1.5f;
-                g_combat.throws[0].life = 3;
-                g_combat.wheel = true;
-                g_combat.blows = g_combat.blows + 1;
-                g_combat.reloads = 4;
+                CurCombat().lock = 0;
+                CurCombat().circle_ticks = 5;
+                CurCombat().aiming = true;
+                CurCombat().aim_yaw = 1.0f;
+                CurCombat().aim_pitch = 0.2f;
+                CurCombat().item = ITEM_BREAD;
+                CurCombat().item_wait = 9;
+                CurCombat().panel = true;
+                CurCombat().page = 1;
+                CurCombat().row = 2;
+                CurCombat().shot_scale[0] = 1.5f;
+                CurCombat().throws[0].life = 3;
+                CurCombat().wheel = true;
+                CurCombat().blows = CurCombat().blows + 1;
+                CurCombat().reloads = 4;
 
                 if (CombatIsFresh(why, sizeof why)) {
                     Fail("setup: the state did not get dirty");
@@ -1350,7 +1350,7 @@ void Reset() {
             break;
         case 2:
             if (g_bot.t >= 30 && Idle()) {
-                g_bot.count0 = g_combat.blows;
+                g_bot.count0 = CurCombat().blows;
                 Next();
             } else if (g_bot.t > 600) {
                 Fail("the partner never came back to rest after the reset");
@@ -1359,7 +1359,7 @@ void Reset() {
         case 3:
             TapAt(0, kInputCross);
 
-            if (g_combat.blows > g_bot.count0) {
+            if (CurCombat().blows > g_bot.count0) {
                 Finish(true, "");
             } else if (g_bot.t > 240) {
                 Fail("the partner could not swing after the reset");
@@ -1377,7 +1377,7 @@ void Ring() {
 
     switch (g_bot.step) {
         case 0:
-            if (g_partner.loaded_chara != CHARA_RUBY) {
+            if (CurBody().loaded_chara != CHARA_RUBY) {
                 if (g_bot.t > 600) {
                     Fail("setup: P2 is not Ruby (DC_COOP_PARTY=6 DC_COOP_PARTNER=3)");
                 }
@@ -1397,7 +1397,7 @@ void Ring() {
             const WEAPON_HAVE *weapon = EquippedWeapon(CHARA_RUBY);
             int                want = weapon != nullptr && weapon->best_elem >= 0 && weapon->best_elem <= 4 ? weapon->best_elem : 0;
 
-            for (const Shot &shot : g_partner.shots) {
+            for (const Shot &shot : CurBody().shots) {
                 if (shot.life > 0) {
                     Fail("Ruby's shot went out as the plain shot");
                     return;
@@ -1433,7 +1433,7 @@ void Flash() {
 
     switch (g_bot.step) {
         case 0:
-            if (g_partner.loaded_chara != CHARA_OSMOND) {
+            if (CurBody().loaded_chara != CHARA_OSMOND) {
                 if (g_bot.t > 600) {
                     Fail("setup: P2 is not Osmond (DC_COOP_PARTY=6 DC_COOP_PARTNER=5)");
                 }
@@ -1443,16 +1443,16 @@ void Flash() {
 
             if (g_bot.t >= 60 && Idle()) {
                 g_bot.count0 = flashes;
-                g_bot.value0 = g_combat.blows;
+                g_bot.value0 = CurCombat().blows;
                 Next();
             }
             break;
         case 1:
             TapAt(0, kInputCross);
 
-            if (flashes > g_bot.count0 && g_combat.blows > g_bot.value0) {
+            if (flashes > g_bot.count0 && CurCombat().blows > g_bot.value0) {
                 std::printf("coop-test: muzzle flash %d, Osmond's own effect %d, gun model %d\n", flashes, (int) osmond,
-                            (int) g_partner.weapon_loaded);
+                            (int) CurBody().weapon_loaded);
 
                 if (!osmond) {
                     Fail("the flash is not Osmond's gun's effect");
@@ -1461,7 +1461,7 @@ void Flash() {
 
                 Finish(true, "");
             } else if (g_bot.t > 240) {
-                Fail(g_combat.blows > g_bot.value0 ? "Osmond fired without a muzzle flash" : "Osmond never fired");
+                Fail(CurCombat().blows > g_bot.value0 ? "Osmond fired without a muzzle flash" : "Osmond never fired");
             }
             break;
     }
@@ -1492,7 +1492,7 @@ void EffectBlock() {
 
     switch (g_bot.step) {
         case 0:
-            if (g_partner.loaded_chara != CHARA_OSMOND) {
+            if (CurBody().loaded_chara != CHARA_OSMOND) {
                 if (g_bot.t > 600) {
                     Fail("setup: P2 is not Osmond (DC_COOP_PARTY=6 DC_COOP_PARTNER=5)");
                 }
@@ -1561,10 +1561,10 @@ void EffectBlock() {
 void WeaponPanel() {
     int                local = NetplayLocalPlayer();
     WEAPON_HAVE        starter{};
-    const WEAPON_HAVE *weapon = EquippedWeapon(g_partner.loaded_chara);
+    const WEAPON_HAVE *weapon = EquippedWeapon(CurBody().loaded_chara);
 
-    if (weapon == nullptr && StarterWeapon(g_partner.loaded_chara) > 0) {
-        WepDataListToHaveCopy(StarterWeapon(g_partner.loaded_chara), &starter);
+    if (weapon == nullptr && StarterWeapon(CurBody().loaded_chara) > 0) {
+        WepDataListToHaveCopy(StarterWeapon(CurBody().loaded_chara), &starter);
         weapon = &starter;
     }
 
@@ -1586,7 +1586,7 @@ void WeaponPanel() {
         case 1:
             g_bot.buttons = kInputCross;
 
-            if (g_combat.charging && g_combat.charge_ticks >= 20) {
+            if (CurCombat().charging && CurCombat().charge_ticks >= 20) {
                 std::printf("coop-test: copy of player %d, charging: panel drawn %d, item %d (P2's %d), gauge %d (P2's %d), icon %d\n", local,
                             (int) shown.drawn, shown.item, want_item, shown.gauge, PartnerGauge(), (int) shown.icon);
 
@@ -1613,9 +1613,9 @@ void WeaponPanel() {
                     return;
                 }
 
-                if (local == 2 && (!top.drawn || top.chara != g_partner.loaded_chara || top.life != Life() || top.life_max != MaxLife() ||
+                if (local == 2 && (!top.drawn || top.chara != CurBody().loaded_chara || top.life != Life() || top.life_max != MaxLife() ||
                                    weapon == nullptr || top.whp_max != weapon->durability || top.whp != (int) weapon->durability_f ||
-                                   std::fabs(top.water - UserStatus->water_now[g_partner.loaded_chara]) > 0.05f)) {
+                                   std::fabs(top.water - UserStatus->water_now[CurBody().loaded_chara]) > 0.05f)) {
                     Fail("player 2's copy does not show P2's life and weapon line top left");
                     return;
                 }
@@ -1658,7 +1658,7 @@ void WeaponPanel() {
 void SwapIcon() {
     constexpr int kHudSheet = 1; // itemlst.img's (g_weapon_panel_shown.icon_sheet)
     int           local = NetplayLocalPlayer();
-    int           chara = g_partner.loaded_chara;
+    int           chara = CurBody().loaded_chara;
     int           want = EquippedWeapon(chara) != nullptr ? EquippedWeapon(chara)->item_no : StarterWeapon(chara);
     const auto   &shown = g_weapon_panel_shown;
     bool          right = shown.drawn && shown.icon && shown.icon_item == want && shown.icon_sheet == kHudSheet;
@@ -1675,7 +1675,7 @@ void SwapIcon() {
                 return;
             }
 
-            if (g_bot.t >= 300 && Idle() && g_partner.visible) {
+            if (g_bot.t >= 300 && Idle() && CurBody().visible) {
                 g_bot.chara = chara;
                 Next();
             }
@@ -1704,7 +1704,7 @@ void SwapIcon() {
             break;
         case 2:
             // The script taps L3 on pad 2 at a fixed frame (the bot's buttons reach combat, not the swap).
-            if (chara != g_bot.chara && chara >= 0 && g_partner.visible && Idle()) {
+            if (chara != g_bot.chara && chara >= 0 && CurBody().visible && Idle()) {
                 std::printf("coop-test: pad 2 swapped from member %d to %d\n", g_bot.chara, chara);
                 Next();
             } else if (g_bot.t > 3000) {
@@ -1722,7 +1722,7 @@ void SwapIcon() {
 // Both copies hold the same pad 2 buttons and read only the shared simulation, so they stay in step.
 void SwapSpeed() {
     int local = NetplayLocalPlayer();
-    int chara = g_partner.loaded_chara;
+    int chara = CurBody().loaded_chara;
 
     switch (g_bot.step) {
         case 0:
@@ -1742,7 +1742,7 @@ void SwapSpeed() {
             g_bot.lx = kInputAxisCentre;
             g_bot.ly = 0;
 
-            if (g_bot.t >= 300 && Idle() && g_partner.visible && PartnerGauge() >= 100) {
+            if (g_bot.t >= 300 && Idle() && CurBody().visible && PartnerGauge() >= 100) {
                 g_bot.chara = chara;
                 g_bot.value0 = 100;
                 Next();
@@ -1755,10 +1755,10 @@ void SwapSpeed() {
 
             if (g_bot.t > 10) {
                 g_bot.value0 = std::min(g_bot.value0, PartnerGauge());
-                g_bot.seen = g_partner.attacking ? 1 : g_bot.seen;
+                g_bot.seen = CurBody().attacking ? 1 : g_bot.seen;
             }
 
-            if (g_bot.seen == 1 && !g_partner.attacking && Idle()) {
+            if (g_bot.seen == 1 && !CurBody().attacking && Idle()) {
                 g_bot.tries++;
             }
 
@@ -1793,7 +1793,7 @@ void SwapSpeed() {
             break;
         case 2:
             // The script taps L3 on pad 2 at a fixed frame.
-            if (chara != g_bot.chara && chara >= 0 && g_partner.visible && Idle() && PartnerGauge() >= 100) {
+            if (chara != g_bot.chara && chara >= 0 && CurBody().visible && Idle() && PartnerGauge() >= 100) {
                 std::printf("coop-test: pad 2 swapped from member %d to %d\n", g_bot.chara, chara);
                 g_bot.value0 = 100;
                 Next();
@@ -1814,7 +1814,7 @@ bool g_guard_held_hurt = false; // (P2Guard: the held guard's blow hurt, said af
 
 void P2Guard() {
     auto blow = []() {
-        float at[4] = {g_partner.pos[0], g_partner.pos[1] + 6.0f, g_partner.pos[2], 1.0f};
+        float at[4] = {CurBody().pos[0], CurBody().pos[1] + 6.0f, CurBody().pos[2], 1.0f};
         return NowColData->Set(at, 10, 4, 4.0f, 0.0f, 1, 3, 0, 0);
     };
 
@@ -1824,20 +1824,20 @@ void P2Guard() {
                 g_bot.t = 0;
             }
 
-            if (g_bot.t >= 60 && g_partner.visible) {
+            if (g_bot.t >= 60 && CurBody().visible) {
                 Next();
             }
             break;
         case 1:
             // Circle tapped every 30 ticks while not locked (a tap locks on as it is let go), R1 held.
-            g_bot.buttons = kInputR1 | (g_combat.lock < 0 && g_bot.t % 30 < 4 ? kInputCircle : 0);
-            g_bot.seen = g_combat.guard == 9 ? g_bot.seen + 1 : 0;
+            g_bot.buttons = kInputR1 | (CurCombat().lock < 0 && g_bot.t % 30 < 4 ? kInputCircle : 0);
+            g_bot.seen = CurCombat().guard == 9 ? g_bot.seen + 1 : 0;
 
-            if (g_bot.seen >= 30 && g_partner.invincible == 0) {
+            if (g_bot.seen >= 30 && CurBody().invincible == 0) {
                 g_bot.count0 = Life();
-                g_bot.value0 = g_combat.blocks;
+                g_bot.value0 = CurCombat().blocks;
                 g_guard_held_hurt = false;
-                std::printf("coop-test: P2 guard up (lock %d), life %d/%d; a blow on it\n", g_combat.lock, Life(), MaxLife());
+                std::printf("coop-test: P2 guard up (lock %d), life %d/%d; a blow on it\n", CurCombat().lock, Life(), MaxLife());
                 g_bot.target = blow();
                 Next();
                 g_bot.buttons = kInputR1;
@@ -1849,21 +1849,21 @@ void P2Guard() {
             g_bot.buttons = kInputR1;
 
             if (g_bot.t == 20) {
-                std::printf("coop-test: on the guard: blocks %d, life %d/%d (%d before)\n", g_combat.blocks - g_bot.value0, Life(), MaxLife(),
+                std::printf("coop-test: on the guard: blocks %d, life %d/%d (%d before)\n", CurCombat().blocks - g_bot.value0, Life(), MaxLife(),
                             g_bot.count0);
 
                 // (coop-twinfix: the held guard's verdict waits for the guard-down blow, the test's mode evidence that the
                 // bot's blow is a real one; failing here ended the run first and the p2guard twin was TWIN-NOT-RUN)
-                g_guard_held_hurt = Life() < g_bot.count0 || g_combat.blocks <= g_bot.value0;
+                g_guard_held_hurt = Life() < g_bot.count0 || CurCombat().blocks <= g_bot.value0;
                 Next();
             }
             break;
         case 3:
             // R1 let go: the guard comes down, and a blow then hurts.
             g_bot.buttons = 0;
-            g_bot.seen = g_combat.guard == 0 ? g_bot.seen + 1 : 0;
+            g_bot.seen = CurCombat().guard == 0 ? g_bot.seen + 1 : 0;
 
-            if (g_bot.seen >= 30 && g_partner.invincible == 0) {
+            if (g_bot.seen >= 30 && CurBody().invincible == 0) {
                 g_bot.count0 = Life();
                 blow();
                 Next();
@@ -1893,12 +1893,12 @@ void P2Guard() {
 // --- thirst: P2's own water drains while it walks (the script walks pad 2), the player's stands
 // still with the player; P2 drinks water from the pack; empty, P2 loses life and the player does not.
 void Thirst() {
-    int chara = g_partner.loaded_chara;
+    int chara = CurBody().loaded_chara;
     int player = UserStatus->cur_chara;
 
     switch (g_bot.step) {
         case 0:
-            if (g_bot.t >= 60 && g_partner.down == 0) {
+            if (g_bot.t >= 60 && CurBody().down == 0) {
                 if (ItemCount(ITEM_REGULAR_WATER) <= 0) {
                     Fail("setup: no water in the pack (--give 145)");
                     return;
@@ -1954,7 +1954,7 @@ void Thirst() {
             }
             break;
         case 2:
-            if (g_combat.item == ITEM_REGULAR_WATER && (g_bot.buttons & kInputRight) == 0) {
+            if (CurCombat().item == ITEM_REGULAR_WATER && (g_bot.buttons & kInputRight) == 0) {
                 // Setup: room in P2's gauge for the drink.
                 UserStatus->water_now[chara] = 10.0f;
                 g_bot.p2[0] = UserStatus->water_now[chara];
@@ -2029,7 +2029,7 @@ int WeaponExp(int chara) {
 // weapon exactly its ABS and the player's none; one the player finishes (a hit of the player's,
 // placed on it) gives the player's weapon its ABS by the game's own rule and P2's none.
 void Abs() {
-    int chara = g_partner.loaded_chara;
+    int chara = CurBody().loaded_chara;
     int player = UserStatus->cur_chara;
 
     switch (g_bot.step) {
@@ -2050,8 +2050,8 @@ void Abs() {
 
                 NowMonstorUnit->chara[i][0].GetPosition(position);
 
-                if (DistVector(position, g_partner.pos) < best) {
-                    best = DistVector(position, g_partner.pos);
+                if (DistVector(position, CurBody().pos) < best) {
+                    best = DistVector(position, CurBody().pos);
                     g_bot.target = i;
                 }
             }
@@ -2161,7 +2161,7 @@ float Durability(int chara) {
 // Repair Powder from the pack mends it; worn out it breaks, the member's weapon changes and the hand
 // model follows.
 void Wear() {
-    int chara = g_partner.loaded_chara;
+    int chara = CurBody().loaded_chara;
     int player = UserStatus->cur_chara;
 
     switch (g_bot.step) {
@@ -2179,8 +2179,8 @@ void Wear() {
 
                 NowMonstorUnit->chara[i][0].GetPosition(position);
 
-                if (DistVector(position, g_partner.pos) < best) {
-                    best = DistVector(position, g_partner.pos);
+                if (DistVector(position, CurBody().pos) < best) {
+                    best = DistVector(position, CurBody().pos);
                     g_bot.target = i;
                 }
             }
@@ -2246,7 +2246,7 @@ void Wear() {
             }
             break;
         case 2:
-            if (g_combat.item == ITEM_REPAIR_POWDER && (g_bot.buttons & kInputRight) == 0) {
+            if (CurCombat().item == ITEM_REPAIR_POWDER && (g_bot.buttons & kInputRight) == 0) {
                 Next();
             } else {
                 TapAt((g_bot.t / 14) * 14, kInputRight);
@@ -2271,14 +2271,14 @@ void Wear() {
 
                 // Setup: the mallet all but worn out.
                 ((WEAPON_HAVE *) weapon)->durability_f = 0.05f;
-                g_bot.value0 = g_combat.breaks;
-                g_bot.count0 = g_combat.reloads;
+                g_bot.value0 = CurCombat().breaks;
+                g_bot.count0 = CurCombat().reloads;
                 g_bot.first = weapon->item_no;
                 Next();
             }
             break;
         case 4:
-            if (g_bot.t % 12 == 1 && g_combat.breaks == g_bot.value0) {
+            if (g_bot.t % 12 == 1 && CurCombat().breaks == g_bot.value0) {
                 float position[4];
 
                 NowMonstorUnit->chara[g_bot.target][0].GetPosition(position);
@@ -2286,19 +2286,19 @@ void Wear() {
                 MarkHit(NowColData->Set(position, 1, 1, 12.0f, 0.0f, 2, 2, 0, 0));
             }
 
-            if (g_combat.breaks > g_bot.value0 && g_bot.tries++ == 20) {
+            if (CurCombat().breaks > g_bot.value0 && g_bot.tries++ == 20) {
                 const WEAPON_HAVE *weapon = EquippedWeapon(chara);
                 int                now = weapon != nullptr ? weapon->item_no : -1;
 
                 std::printf("coop-test: broke: P2 weapon %d -> %d, hand reloads %d -> %d, model %d\n", g_bot.first, now, g_bot.count0,
-                            g_combat.reloads, (int) g_partner.weapon_loaded);
+                            CurCombat().reloads, (int) CurBody().weapon_loaded);
 
                 if (now == g_bot.first) {
                     Fail("the broken weapon is still the one equipped");
                     return;
                 }
 
-                if (g_combat.reloads <= g_bot.count0) {
+                if (CurCombat().reloads <= g_bot.count0) {
                     Fail("the hand model did not follow the weapon change");
                     return;
                 }
@@ -2315,7 +2315,7 @@ void Wear() {
 void MonsterHitOnPartner(int flags) {
     float position[4];
 
-    sceVu0CopyVector(position, g_partner.pos);
+    sceVu0CopyVector(position, CurBody().pos);
     position[1] += 8.0f;
     NowColData->Set(position, 1, 6, 8.0f, 0.0f, 1, 2, flags, 0);
 }
@@ -2324,7 +2324,7 @@ void MonsterHitOnPartner(int flags) {
 // 4% of its life every three seconds while the player is untouched, an Antidote from the pack cures it;
 // a freezing hit freezes it, and frozen it cannot swing until it thaws.
 void Ailment() {
-    int chara = g_partner.loaded_chara;
+    int chara = CurBody().loaded_chara;
     int player = UserStatus->cur_chara;
 
     switch (g_bot.step) {
@@ -2373,7 +2373,7 @@ void Ailment() {
             }
             break;
         case 3:
-            if (g_combat.item == ITEM_ANTIDOTE_DRINK && (g_bot.buttons & kInputRight) == 0) {
+            if (CurCombat().item == ITEM_ANTIDOTE_DRINK && (g_bot.buttons & kInputRight) == 0) {
                 Next();
             } else {
                 TapAt((g_bot.t / 14) * 14, kInputRight);
@@ -2393,7 +2393,7 @@ void Ailment() {
                 }
 
                 MonsterHitOnPartner(0x100000);
-                g_bot.count0 = g_combat.blows;
+                g_bot.count0 = CurCombat().blows;
                 Next();
             }
             break;
@@ -2406,7 +2406,7 @@ void Ailment() {
                     return;
                 }
 
-                if (g_combat.blows != g_bot.count0 || g_partner.attacking) {
+                if (CurCombat().blows != g_bot.count0 || CurBody().attacking) {
                     Fail("frozen P2 swung");
                     return;
                 }
@@ -2423,7 +2423,7 @@ void Ailment() {
 // --- trap: a trapped chest P2 opened (TrapOpenedByPartner, as coop_interact marks it) springs on P2:
 // the game's own trap opcodes put the bomb at P2 and the ailment on P2, the player untouched.
 void Trap() {
-    int chara = g_partner.loaded_chara;
+    int chara = CurBody().loaded_chara;
     int player = UserStatus->cur_chara;
 
     if (g_bot.step == 0 && g_bot.t >= 60 && Idle()) {
@@ -2444,14 +2444,14 @@ void Trap() {
         sceVu0CopyVector(at, NowColData->hit[bomb].pos);
         std::printf("coop-test: trap: P2 ailments %#x, P1 ailments %#x; bomb at (%.0f %.0f %.0f), %.0f from P2, %.0f from P1\n",
                     (unsigned) UserStatus->ailments[chara], (unsigned) UserStatus->ailments[player], at[0], at[1], at[2],
-                    DistVector(at, g_partner.pos), DistVector(at, CharaMain.pos));
+                    DistVector(at, CurBody().pos), DistVector(at, CharaMain.pos));
 
         if ((UserStatus->ailments[chara] & AILMENT_POISON) == 0 || (UserStatus->ailments[player] & AILMENT_POISON) != 0) {
             Fail("the trap's ailment did not go to P2 alone");
             return;
         }
 
-        if (!(DistVector(at, g_partner.pos) < 20.0f) || (DistVector(g_partner.pos, CharaMain.pos) > 25.0f && DistVector(at, CharaMain.pos) < 20.0f)) {
+        if (!(DistVector(at, CurBody().pos) < 20.0f) || (DistVector(CurBody().pos, CharaMain.pos) > 25.0f && DistVector(at, CharaMain.pos) < 20.0f)) {
             Fail("the trap's bomb did not go off at P2");
             return;
         }
@@ -2463,7 +2463,7 @@ void Trap() {
 // --- spring: P2 standing in a heal spring's zone (the bot finds one on the floor and holds P2 there)
 // is healed and its water refilled by its own position; the hurt player, away from it, is not.
 void Spring() {
-    int chara = g_partner.loaded_chara;
+    int chara = CurBody().loaded_chara;
     int player = UserStatus->cur_chara;
 
     switch (g_bot.step) {
@@ -2504,9 +2504,9 @@ void Spring() {
             break;
         case 1:
             // Setup: P2 held in the zone.
-            g_partner.pos[0] = g_bot.p2[0];
-            g_partner.pos[1] = g_bot.p2[1];
-            g_partner.pos[2] = g_bot.p2[2];
+            CurBody().pos[0] = g_bot.p2[0];
+            CurBody().pos[1] = g_bot.p2[1];
+            CurBody().pos[2] = g_bot.p2[2];
 
             if (g_bot.t == 120) {
                 std::printf("coop-test: in the spring: P2 life %d -> %d of %d, water %.1f -> %.1f; P1 life %d -> %d\n", g_bot.value0, Life(),
@@ -2517,7 +2517,7 @@ void Spring() {
                     return;
                 }
 
-                if (DistVector(g_partner.pos, CharaMain.pos) > 60.0f && UserStatus->hp[player] != g_bot.count0) {
+                if (DistVector(CurBody().pos, CharaMain.pos) > 60.0f && UserStatus->hp[player] != g_bot.count0) {
                     Fail("P2's spring healed the player");
                     return;
                 }
@@ -2532,9 +2532,9 @@ void Spring() {
 // (its frame advancing), and after a tapped attack goes back to standing or moving within two seconds,
 // not held on an attack pose. The script walks pad 2.
 void Motion() {
-    CCharacter *partner = g_partner.chara;
+    CCharacter *partner = CurBody().chara;
     float       time = partner->motion_type.state.time;
-    bool        moving = g_partner.velocity[0] != 0.0f || g_partner.velocity[2] != 0.0f;
+    bool        moving = CurBody().velocity[0] != 0.0f || CurBody().velocity[2] != 0.0f;
 
     switch (g_bot.step) {
         case 0:
@@ -2560,9 +2560,9 @@ void Motion() {
 
             if (g_bot.t == 60) {
                 std::printf("coop-test: chara %d walking: motion %d, frame %.1f, frame moved on %d of 60 ticks, %.3f frames a tick\n",
-                            g_partner.loaded_chara, g_partner.motion, time, g_bot.value0, g_bot.p1[1] / 60.0f);
+                            CurBody().loaded_chara, CurBody().motion, time, g_bot.value0, g_bot.p1[1] / 60.0f);
 
-                if (g_partner.motion != 1 && g_partner.motion != 2) {
+                if (CurBody().motion != 1 && CurBody().motion != 2) {
                     Fail("P2 walks without its walk or run motion");
                     return;
                 }
@@ -2580,18 +2580,18 @@ void Motion() {
             // wind-up and throw; Ruby's and Osmond's one shot motion; the others' swing), never a
             // charge or hold pose.
             static const int kTap[6][2] = {{0x24, -1}, {11, 13}, {0x24, -1}, {11, -1}, {0x25, -1}, {11, -1}};
-            int              chara = g_partner.loaded_chara;
+            int              chara = CurBody().loaded_chara;
 
             TapAt(0, kInputCross);
 
-            if (g_partner.attacking && g_partner.motion != kTap[chara][0] && g_partner.motion != kTap[chara][1] && g_partner.motion != 1 &&
-                g_partner.motion != 0) {
-                std::printf("coop-test: chara %d's tapped attack played motion %d\n", chara, g_partner.motion);
+            if (CurBody().attacking && CurBody().motion != kTap[chara][0] && CurBody().motion != kTap[chara][1] && CurBody().motion != 1 &&
+                CurBody().motion != 0) {
+                std::printf("coop-test: chara %d's tapped attack played motion %d\n", chara, CurBody().motion);
                 Fail("a tapped attack played a motion the game's tap does not");
                 return;
             }
 
-            if (g_bot.t > 6 && !g_partner.attacking) {
+            if (g_bot.t > 6 && !CurBody().attacking) {
                 std::printf("coop-test: chara %d's tapped attack took %d ticks\n", chara, g_bot.t);
                 Next();
             } else if (g_bot.t > 400) {
@@ -2600,11 +2600,11 @@ void Motion() {
             break;
         }
         case 3:
-            if (g_partner.motion == 0 || g_partner.motion == 1 || g_partner.motion == 2) {
-                std::printf("coop-test: chara %d back to motion %d %d ticks after the attack\n", g_partner.loaded_chara, g_partner.motion, g_bot.t);
+            if (CurBody().motion == 0 || CurBody().motion == 1 || CurBody().motion == 2) {
+                std::printf("coop-test: chara %d back to motion %d %d ticks after the attack\n", CurBody().loaded_chara, CurBody().motion, g_bot.t);
                 Finish(true, "");
             } else if (g_bot.t > 120) {
-                std::printf("coop-test: chara %d still on motion %d (frame %.1f) after the attack\n", g_partner.loaded_chara, g_partner.motion, time);
+                std::printf("coop-test: chara %d still on motion %d (frame %.1f) after the attack\n", CurBody().loaded_chara, CurBody().motion, time);
                 Fail("P2 stays on an attack pose after the attack");
             }
             break;
@@ -2613,11 +2613,11 @@ void Motion() {
 
 // --- propeller: P2 Osmond's propeller (the "tukene1" frame) turns from tick to tick, as the player's.
 void Propeller() {
-    CFrame *propeller = g_partner.chara != nullptr && g_partner.chara->frame != nullptr
-                            ? g_partner.chara->frame->SearchFrame((char *) "tukene1")
+    CFrame *propeller = CurBody().chara != nullptr && CurBody().chara->frame != nullptr
+                            ? CurBody().chara->frame->SearchFrame((char *) "tukene1")
                             : nullptr;
 
-    if (g_partner.loaded_chara != CHARA_OSMOND || propeller == nullptr) {
+    if (CurBody().loaded_chara != CHARA_OSMOND || propeller == nullptr) {
         if (g_bot.t > 600) {
             Fail("setup: P2 is not Osmond with a propeller frame (DC_COOP_PARTY=6 DC_COOP_PARTNER=5)");
         }
@@ -2626,7 +2626,7 @@ void Propeller() {
     }
 
     // The turn as drawn, not the rotation asked for.
-    sceVu0FVECTOR rotation = {0.0f, PropellerTurn(g_partner.chara), 0.0f, 0.0f};
+    sceVu0FVECTOR rotation = {0.0f, PropellerTurn(CurBody().chara), 0.0f, 0.0f};
 
     if (g_bot.t > 60 && g_bot.t <= 120) {
         if (std::fabs(rotation[1] - g_bot.p1[0]) > 0.01f) {
@@ -2665,10 +2665,10 @@ void Sparkle() {
                 float at[4] = {g_heal_drawn_at[0], g_heal_drawn_at[1], g_heal_drawn_at[2], 1.0f};
 
                 std::printf("coop-test: P2 sparkle %d drawn at (%.0f %.0f %.0f), %.1f from P2, %.1f from P1; the player's sparkle %d\n",
-                            (int) g_heal.active, at[0], at[1], at[2], DistVector(at, g_partner.pos), DistVector(at, CharaMain.pos),
+                            (int) g_heal.active, at[0], at[1], at[2], DistVector(at, CurBody().pos), DistVector(at, CharaMain.pos),
                             (int) HealEffect.active);
 
-                if (g_heal.active == 0 || DistVector(at, g_partner.pos) > 3.0f) {
+                if (g_heal.active == 0 || DistVector(at, CurBody().pos) > 3.0f) {
                     Fail("P2's spring heal did not set off a sparkle around P2");
                     return;
                 }
@@ -2687,17 +2687,17 @@ void Sparkle() {
 // --- leash: P2 walks away from the player (the script walks pad 2 each way in turn) and is never put
 // back beside it: it gets well past the old leash (220) and no tick moves it more than a step.
 void Leash() {
-    float dx = g_partner.pos[0] - CharaMain.pos[0];
-    float dz = g_partner.pos[2] - CharaMain.pos[2];
+    float dx = CurBody().pos[0] - CharaMain.pos[0];
+    float dz = CurBody().pos[2] - CharaMain.pos[2];
     float apart = sqrtf(dx * dx + dz * dz);
 
     if (g_bot.t > 60) {
-        float step = sqrtf((g_partner.pos[0] - g_bot.p1[0]) * (g_partner.pos[0] - g_bot.p1[0]) +
-                           (g_partner.pos[2] - g_bot.p1[2]) * (g_partner.pos[2] - g_bot.p1[2]));
+        float step = sqrtf((CurBody().pos[0] - g_bot.p1[0]) * (CurBody().pos[0] - g_bot.p1[0]) +
+                           (CurBody().pos[2] - g_bot.p1[2]) * (CurBody().pos[2] - g_bot.p1[2]));
 
         // A pull-back: P2 far out (past where a floor's arrival places it) and then moved in by more than
         // a step in one tick. The arrival's own placement, near the player, is not one.
-        if (step > 20.0f && g_partner.pos[1] > -90.0f && g_bot.p2[0] > 150.0f && apart < g_bot.p2[0]) {
+        if (step > 20.0f && CurBody().pos[1] > -90.0f && g_bot.p2[0] > 150.0f && apart < g_bot.p2[0]) {
             std::printf("coop-test: P2 jumped %.0f in a tick at %.0f apart (tick %d)\n", step, g_bot.p2[0], g_bot.t);
             Fail("P2 was put back beside the player");
             return;
@@ -2707,7 +2707,7 @@ void Leash() {
     }
 
     g_bot.p2[0] = apart;
-    sceVu0CopyVector(g_bot.p1, g_partner.pos);
+    sceVu0CopyVector(g_bot.p1, CurBody().pos);
 
     if (g_bot.t == 2400) {
         std::printf("coop-test: P2 got %.0f from the player (the old leash was 220)\n", g_bot.p2[1]);
@@ -2740,7 +2740,7 @@ void P1Down() {
                 return;
             }
 
-            if (g_combat.player_down > 0) {
+            if (CurCombat().player_down > 0) {
                 // p1still (Jep's 2026-10-20 playtest: down, Toan still spun with the stick): the script holds
                 // pad 1's stick over from tick 700, and the player lying down must not turn.
                 sceVu0FVECTOR rotation;
@@ -2758,7 +2758,7 @@ void P1Down() {
                 g_bot.value0 = 1;
             }
 
-            if (g_bot.value0 != 0 && g_combat.player_down == 0 && UserStatus->hp[UserStatus->cur_chara] > 0) {
+            if (g_bot.value0 != 0 && CurCombat().player_down == 0 && UserStatus->hp[UserStatus->cur_chara] > 0) {
                 std::printf("coop-test: the player was down %d ticks and got up after %d ticks, life %d/%d\n", g_bot.seen, g_bot.t,
                             (int) UserStatus->hp[UserStatus->cur_chara], (int) UserStatus->max_hp[UserStatus->cur_chara]);
                 Finish(true, "");
@@ -2806,7 +2806,7 @@ void P1Fall() {
                 return;
             }
 
-            if (g_combat.player_down <= 0) {
+            if (CurCombat().player_down <= 0) {
                 if (g_bot.value0 != 0) {
                     std::printf("coop-test: up after %d ticks down; furthest into the fall %.1f\n", g_bot.count0, g_bot.swing);
                     Fail("the player got up before its fall played");
@@ -2877,8 +2877,8 @@ void BothDownTest() {
             if (g_bot.t == 30) {
                 // Setup: P2 knocked down too.
                 SetLife(0);
-                g_partner.down = kDownTicks;
-                g_partner.attacking = false;
+                CurBody().down = kDownTicks;
+                CurBody().attacking = false;
                 PlayMotion(kDownMotion, 2);
             }
 
@@ -3068,10 +3068,10 @@ void DeathWall() {
 // --- stats: each member pad 2 takes up (the script presses L3) plays on its own life, defence and
 // attack, worked out here from the save on their own; none on the controlled character's (Toan's).
 void Stats() {
-    int chara = g_partner.loaded_chara;
+    int chara = CurBody().loaded_chara;
     int player = UserStatus->cur_chara;
 
-    if (chara == g_bot.last || !Idle() || g_combat.scale != 1.0f) {
+    if (chara == g_bot.last || !Idle() || CurCombat().scale != 1.0f) {
         if (g_bot.t > 7000) {
             Fail("fewer than five members were taken up");
         }
@@ -3132,14 +3132,14 @@ void CombatTestTick() {
 
     // The mode first: a dungeon floor, co-op on and the partner on it.
     if (!g_bot.mode) {
-        if (!Enabled() || NowDngMap == nullptr || CharaFrame == nullptr || !g_partner.visible || g_partner.loaded_chara < 0) {
+        if (!Enabled() || NowDngMap == nullptr || CharaFrame == nullptr || !CurBody().visible || CurBody().loaded_chara < 0) {
             return;
         }
 
         g_bot.mode = true;
         std::printf("coop-test: mode dungeon %d floor %d, task %d, P2 chara %d (%s), P1 chara %d, test %s, mutation %s\n",
-                    (int) selectMapNo, (int) UserStatus->cur_floor, (int) gameTask, g_partner.loaded_chara,
-                    OwnLife(g_partner.loaded_chara) ? "joined" : "stand-in", (int) UserStatus->cur_chara, test,
+                    (int) selectMapNo, (int) UserStatus->cur_floor, (int) gameTask, CurBody().loaded_chara,
+                    OwnLife(CurBody().loaded_chara) ? "joined" : "stand-in", (int) UserStatus->cur_chara, test,
                     TestEnvOr("DC_COOP_MUTATE", "none"));
         sceVu0CopyVector(g_bot.p1_last, CharaFrame->position);
     }
@@ -3176,7 +3176,7 @@ void CombatTestTick() {
     // knock it down mid-test. Not for the tests that read life (stats, ailment, bothdown, p2guard).
     if (std::strcmp(test, "stats") != 0 && std::strcmp(test, "ailment") != 0 && std::strcmp(test, "bothdown") != 0 &&
         std::strcmp(test, "p2guard") != 0) {
-        g_partner.invincible = std::max(g_partner.invincible, 2);
+        CurBody().invincible = std::max(CurBody().invincible, 2);
     }
 
     if (std::strcmp(test, "combo") == 0) { // coop-swapcombo

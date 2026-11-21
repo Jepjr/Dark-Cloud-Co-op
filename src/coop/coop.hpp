@@ -95,6 +95,9 @@ bool CoopMiniMapPartner(float *pos, float *yaw, bool *own);
 // colour it takes; this copy's own keeps retail's. DC_COOP_MUTATE=maparrows: false, one colour for both.
 bool CoopMiniMapOtherColour(unsigned char *red, unsigned char *green, unsigned char *blue);
 bool CoopMiniMapArrowColour(bool other, unsigned char *red, unsigned char *green, unsigned char *blue); // coop-uinotice
+// coop-six wave 2d: body slot's place, heading and its player's colour for the floor map's arrow (slots 2-5: players 3-6, only
+// while a test seat plays them and their body is on the floor); false otherwise.
+bool CoopMiniMapBody(int slot, float *pos, float *yaw, unsigned char *red, unsigned char *green, unsigned char *blue);
 // With DC_COOP_MAPARROWS, every frame the map draws: where its arrows went (logical 640x480, -1 for
 // none), this copy's own and the other's, for the minimap test's frame check.
 void CoopMiniMapArrows(int own_x, int own_y, int other_x, int other_y);
@@ -119,6 +122,8 @@ void CoopDrawShots();
 // stands, the way it last moved, ticks since its last swing and which character it is. Any out
 // pointer but the first may be null.
 bool CoopPartnerTarget(float *out_position, float *out_heading, int *out_since_attack, int *out_chara);
+// coop-six wave 2d: CoopPartnerTarget for body slot (1 the partner body; 2-5 players 3-6's, only while a test seat plays them).
+bool CoopBodyTarget(int slot, float *out_position, float *out_heading, int *out_since_attack, int *out_chara);
 
 // WS5 (DC_COOP_TEST_FRAME_WATCH=<ms>, coop_crashlog.cpp): a frame was drawn; armed: sample the game thread when the next is late.
 void CoopFrameBeat(bool armed, long long link_tick);

@@ -51,7 +51,7 @@ int SpeakerMember() {
     if (CoopWorldsApart()) {
         return UserStatus != nullptr ? UserStatus->cur_chara : -1;
     }
-    return coop::g_partner.loaded_chara;
+    return coop::CurBody().loaded_chara;
 }
 
 // text with Toan's name code as member's; whether it had any.

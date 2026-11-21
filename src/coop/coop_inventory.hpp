@@ -249,6 +249,7 @@ const ITEM_PACK &ShownRing();
 // Test hook (DC_COOP_BAGSEED=items/items, the bag screen tests): puts those items in player 1's bag and player 2's.
 // From the menu presses' clock start (netplay.cpp), the same tick on both copies.
 void InventoryTestSeed();
+void InventoryTestSeatSlot(int player); // coop-six (DC_COOP_TEST_SEAT_SLOT)
 
 // Test hook (coop_worlds' DC_WORLDS_TEST_BAGSEND, apart): item into the first empty slot of pack (the copy's own
 // player's bag), then the bag screen's send of that slot.

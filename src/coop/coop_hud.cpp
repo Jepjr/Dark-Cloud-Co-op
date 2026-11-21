@@ -1,4 +1,5 @@
 #include "coop/game_ns.hpp"
+#include "coop/coop_actor.hpp" // coop-six: OtherOf
 #include "coop/coop.hpp"
 #include "coop/coop_worlds.hpp" // coop-worlds
 #include "coop/coop_whereis.hpp" // coop-whereis
@@ -75,6 +76,7 @@
 #include "localize/localize.hpp"           // coop-statusicons
 #include "platform/imagefile.hpp" // coop-statusicons
 #include "text/textwipe.hpp"           // coop-statusicons
+#include "coop/coop_core.hpp" // coop-six: g_bodies (CoopMiniMapBody)
 
 namespace dc::game {
 int keyCtrl(float x, float y, MOTION_INFO *motion);
@@ -93,7 +95,7 @@ namespace coop {
 // Whether this copy's own player is P2 (a linked copy B) with P2 on the floor: its HUD then shows P2's
 // status, weapon panel and picture where the game shows the controlled character's. Draw only.
 bool LocalIsPartner() {
-    return Enabled() && NetplayLocalPlayer() == 2 && g_partner.visible && g_partner.loaded_chara >= 0 && !Mutated("weaponpanel");
+    return Enabled() && NetplayLocalPlayer() == 2 && CurBody().visible && CurBody().loaded_chara >= 0 && !Mutated("weaponpanel");
 }
 
 } // namespace coop
@@ -279,32 +281,32 @@ void CoopDrawCombatHud(int y) {
     if (coop::lobby::PlayingHidesHud("the combat HUD")) { // coop-ingamelobby: under the lobby's screen
         return;
     }
-    int                chara = g_partner.loaded_chara;
+    int                chara = CurBody().loaded_chara;
     const WEAPON_HAVE *weapon = EquippedWeapon(chara);
     dc::text::caption::LineStyle style;
 
     style.status_font = true;
     style.edge_width = 1.5f;
 
-    if (g_combat.charging) {
+    if (CurCombat().charging) {
         static const spRGBA kLevel[3] = {{0x60, 0x60, 0x60, 0x80}, {0x80, 0x70, 0x20, 0x80}, {0x80, 0x30, 0x20, 0x80}};
         static const spRGBA kTrough = {0x10, 0x10, 0x10, 0x60};
-        int                 fill = std::min(60, g_combat.charge_ticks * 60 / 90);
+        int                 fill = std::min(60, CurCombat().charge_ticks * 60 / 90);
 
         set2DSpriteC4(Vif1Packet, CRect_i_(0x33, y + 17, 60, 4), (spRGBA *) &kTrough, (spRGBA *) &kTrough, (spRGBA *) &kTrough,
                       (spRGBA *) &kTrough);
-        set2DSpriteC4(Vif1Packet, CRect_i_(0x33, y + 17, fill, 4), (spRGBA *) &kLevel[g_combat.charge_level],
-                      (spRGBA *) &kLevel[g_combat.charge_level], (spRGBA *) &kLevel[g_combat.charge_level],
-                      (spRGBA *) &kLevel[g_combat.charge_level]);
+        set2DSpriteC4(Vif1Packet, CRect_i_(0x33, y + 17, fill, 4), (spRGBA *) &kLevel[CurCombat().charge_level],
+                      (spRGBA *) &kLevel[CurCombat().charge_level], (spRGBA *) &kLevel[CurCombat().charge_level],
+                      (spRGBA *) &kLevel[CurCombat().charge_level]);
     }
 
     // Down (coop-revive2): in debug mode the bar under the life shows how far its free get-up has got; in the base game it waits
     // for a Revive Powder (an alive player near it sees its red mark and asks with Cross).
-    if (g_partner.down > 0) {
+    if (CurBody().down > 0) {
         static const spRGBA kRevive = {0x30, 0x80, 0x40, 0x80};
         static const spRGBA kTrough = {0x10, 0x10, 0x10, 0x60};
         const bool          free_getup = ReviveFreeGetUp();
-        int                 fill = free_getup ? std::min(60, (kDownTicks - g_partner.down) * 60 / std::max(1, kDownTicks)) : 0;
+        int                 fill = free_getup ? std::min(60, (kDownTicks - CurBody().down) * 60 / std::max(1, kDownTicks)) : 0;
 
         set2DSpriteC4(Vif1Packet, CRect_i_(0x33, y + 17, 60, 4), (spRGBA *) &kTrough, (spRGBA *) &kTrough, (spRGBA *) &kTrough,
                       (spRGBA *) &kTrough);
@@ -318,7 +320,7 @@ void CoopDrawCombatHud(int y) {
     // Under the full second bar (Jep, 2026-10-21) the weapon is its weapon row: no line of text, only a send's notice
     // and the panel. DC_COOP_MUTATE=p2bar_old: the old line under a life bar alone.
     if (!Mutated("p2bar_old")) {
-        if (*InventoryNotice() != '\0' && !g_combat.panel) {
+        if (*InventoryNotice() != '\0' && !CurCombat().panel) {
             DrawNotice((float) y + 34.0f, style);
         }
     }
@@ -329,12 +331,12 @@ void CoopDrawCombatHud(int y) {
         line.clear();
     } else if (OwnBags()) {
         line += (line.empty() ? "" : "   ") + SlotsLine(); // coop-inventory: P2's quick-use slots
-    } else if (g_combat.item > 0) {
-        line += (line.empty() ? "" : "   ") + ItemName(g_combat.item) + " x" + std::to_string(ItemCount(g_combat.item));
+    } else if (CurCombat().item > 0) {
+        line += (line.empty() ? "" : "   ") + ItemName(CurCombat().item) + " x" + std::to_string(ItemCount(CurCombat().item));
     }
 
     if (Mutated("p2bar_old")) {
-        if (g_combat.lock >= 0) {
+        if (CurCombat().lock >= 0) {
             line += line.empty() ? "[lock]" : "   [lock]";
         }
 
@@ -343,17 +345,17 @@ void CoopDrawCombatHud(int y) {
     }
 
     // coop-inventory: the last send, for a few seconds (under the panel's place, so not while it is open).
-    if (Mutated("p2bar_old") && *InventoryNotice() != '\0' && !g_combat.panel) {
+    if (Mutated("p2bar_old") && *InventoryNotice() != '\0' && !CurCombat().panel) {
         DrawNotice((float) y + 44.0f, style);
     }
 
-    if (!g_combat.panel) {
+    if (!CurCombat().panel) {
         return;
     }
 
     int rows[32];
-    int count = g_combat.page == 0 ? WeaponSlots(rows, 11) : g_combat.page == 1 ? UsableItems(rows, 32) : BagItems(rows, 32); // coop-inventory
-    int first = std::max(0, std::min(g_combat.row - 3, count - 7));
+    int count = CurCombat().page == 0 ? WeaponSlots(rows, 11) : CurCombat().page == 1 ? UsableItems(rows, 32) : BagItems(rows, 32); // coop-inventory
+    int first = std::max(0, std::min(CurCombat().row - 3, count - 7));
     int top = y + 48;
     int shown = std::min(count - first, 7);
 
@@ -362,8 +364,8 @@ void CoopDrawCombatHud(int y) {
     set2DSpriteC4(Vif1Packet, CRect_i_(0x2C, top - 2, 200, 14 + 11 * std::max(1, shown)), (spRGBA *) &kBack, (spRGBA *) &kBack,
                   (spRGBA *) &kBack, (spRGBA *) &kBack);
     // coop-inventory: the Bag page shows P2's gilda; Square on Items and Cross on Bag send to P1.
-    std::string title = g_combat.page == 0 ? "2P  < Weapons >"
-                        : g_combat.page == 1 ? (OwnBags() ? "2P  < Items >  Square: send" : "2P  < Items >")
+    std::string title = CurCombat().page == 0 ? "2P  < Weapons >"
+                        : CurCombat().page == 1 ? (OwnBags() ? "2P  < Items >  Square: send" : "2P  < Items >")
                                              : "2P  < Bag >  " + std::to_string(PartnerGilda()) + " G  Cross: send  Square: slot";
     dc::text::caption::DrawLine(title, 0x30 + 100.0f, (float) top, 8.0f, 1.0f, 190.0f, style, 1.0f, 1.0f, nullptr);
 
@@ -374,10 +376,10 @@ void CoopDrawCombatHud(int y) {
 
     for (int i = 0; i < shown; i++) {
         int         at = first + i;
-        bool        current = at == g_combat.row;
+        bool        current = at == CurCombat().row;
         std::string text;
 
-        if (g_combat.page == 0) {
+        if (CurCombat().page == 0) {
             const WEAPON_HAVE &have = UserStatus->chara_weapons[chara][rows[at]];
 
             text = ItemName(have.item_no) + "  " + std::to_string(have.attack);
@@ -440,8 +442,8 @@ void CoopDrawHud(int y) {
                 std::fprintf(stderr, "coop-texdup: player anime %d blocks %d %d\n", k, r.first_texture.block, r.second_texture.block);
             }
         }
-        for (int k = 0; g_partner.tex_anime != nullptr && k < 64; k++) {
-            const CTexAnimeData &r = g_partner.tex_anime[k];
+        for (int k = 0; CurBody().tex_anime != nullptr && k < 64; k++) {
+            const CTexAnimeData &r = CurBody().tex_anime[k];
             if (r.first_texture.tex0 != 0 || r.second_texture.tex0 != 0) {
                 std::fprintf(stderr, "coop-texdup: partner anime %d keys %u->%u owners %d %d blocks %d %d\n", k, (unsigned) (r.first_texture.tex0 & 0x3FFF),
                              (unsigned) (r.second_texture.tex0 & 0x3FFF), owner(r.first_texture.tex0), owner(r.second_texture.tex0),
@@ -462,7 +464,7 @@ void CoopDrawHud(int y) {
 
     CoopPerfScope perf(kCoopPerfHud); // coop: perf
     DrawCallQuestion(); // coop-floorgate: the other player's call, apart (no partner drawn then)
-    if (!g_partner.visible) {
+    if (!CurBody().visible) {
         // coop-gatepopup: the notice too, alone on a floor (a call's answer; the other copy's news apart): it was drawn only
         // beside the partner's bar. DC_WORLDS_MUTATE=answer_link_line is the answer's twin.
         NetplayDrawNotice();
@@ -547,9 +549,9 @@ void CoopDrawHud(int y) {
     // drawn by topStatusInfo itself with that player in the controlled character's place; its name beside it.
     // DC_COOP_MUTATE=p2bar_old: the life bar alone with a line of text under it, as before (twin of v-p2-bar).
     if (!Mutated("p2bar_old")) {
-        DrawOtherBar(mirror ? -1 : g_partner.loaded_chara, y + 10 - BtActStatus.hud_shake_y);
+        DrawOtherBar(mirror ? -1 : CurBody().loaded_chara, y + 10 - BtActStatus.hud_shake_y);
 
-        int         whose = mirror ? player : g_partner.loaded_chara;
+        int         whose = mirror ? player : CurBody().loaded_chara;
         // coop-hudicon (Jep's 2026-10-27 playtest): each bar has its member's wheel face to its left, centred on its three
         // rows (life, weapon, water), in place of the "2P Xiao" / "1P Toan" tag; on both copies, each for its own player's
         // bar and the other's. The ailments stay as words beside the other bar. DC_COOP_MUTATE=hudface_off: the tag, as before.
@@ -559,7 +561,7 @@ void CoopDrawHud(int y) {
         // (The test's report comes in the twin too, with nothing drawn, so its frame checks look at the same places.)
         {
             constexpr int kFace = 30;
-            const int     own = mirror ? g_partner.loaded_chara : player;
+            const int     own = mirror ? CurBody().loaded_chara : player;
             const int     face_x = 0x20 - kFace - 1;
             const int     own_y = y - 0x3C + 0x1B - kFace / 2; // topStatusInfo(rogoY3)'s rows start 0x3C above the other bar's
             const int     other_y = y + 0x1B - kFace / 2;
@@ -576,7 +578,7 @@ void CoopDrawHud(int y) {
         // words now); own bar too, which the game itself leaves without any.
         {
             constexpr float kIconX = 0x30 + 106.0f;
-            const int       own = mirror ? g_partner.loaded_chara : player;
+            const int       own = mirror ? CurBody().loaded_chara : player;
             const float     own_y = (float) (y - 0x3C + 0x2E);
             const float     other_y = (float) (y + 0x2E);
             const int       own_icons = DrawStatusIcons(own, kIconX, own_y);
@@ -676,7 +678,7 @@ void CoopDrawHud(int y) {
 
         dc::text::caption::DrawLine(link, 120.0f, (float) y + 22.0f, 9.0f, 1.0f, 220.0f, link_style, 1.0f, 1.0f, nullptr);
     }
-    int         whose = mirror ? player : g_partner.loaded_chara;
+    int         whose = mirror ? player : CurBody().loaded_chara;
     std::string label = (mirror ? std::string("1P ") : std::string("2P ")) + kNames[whose] + "  water " +
                         std::to_string((int) UserStatus->water_now[whose]) + "/" + std::to_string((int) UserStatus->water_max[whose]);
 
@@ -853,8 +855,8 @@ static void SpeedIconReport() {
     const WEAPON_HAVE *own = EquippedWeapon(UserStatus->cur_chara);
     char               now[96];
 
-    std::snprintf(now, sizeof now, "picture %s, member %d, weapon %d", mod ? "mod" : "game", mod ? g_partner.loaded_chara : (int) UserStatus->cur_chara,
-                  mod ? PartnerWeaponItem(g_partner.loaded_chara) : (own != nullptr ? (int) own->item_no : -1));
+    std::snprintf(now, sizeof now, "picture %s, member %d, weapon %d", mod ? "mod" : "game", mod ? CurBody().loaded_chara : (int) UserStatus->cur_chara,
+                  mod ? PartnerWeaponItem(CurBody().loaded_chara) : (own != nullptr ? (int) own->item_no : -1));
     frame++;
     held = kind == now ? held + 1 : 0;
     kind = now;
@@ -889,7 +891,7 @@ bool CoopDrawWeaponPanel(int alpha) {
         return false;
     }
 
-    int chara = g_partner.loaded_chara;
+    int chara = CurBody().loaded_chara;
     int item = PartnerWeaponItem(chara);
     int gauge = PartnerGauge();
     int y = SCREEN_HEIGHT - 0x34;
@@ -957,7 +959,7 @@ void CoopTopStatusInfo(int y, int selected_item, int floor) {
     }
 
     CUserStatus *status = UserStatus;
-    int          chara = g_partner.loaded_chara;
+    int          chara = CurBody().loaded_chara;
     s8           cur_chara = status->cur_chara;
     s16          hp = status->hp[chara];
     s16          max_hp = status->max_hp[chara];
@@ -995,7 +997,7 @@ void CoopTopStatusInfo(int y, int selected_item, int floor) {
 }
 
 void CoopStatusErrDraw(int y) {
-    int chara = g_partner.loaded_chara;
+    int chara = CurBody().loaded_chara;
     s8  cur_chara = UserStatus->cur_chara;
     int whose = LocalIsPartner() && chara >= 0 && chara < 6 && !Mutated("errdraw_player") ? chara : cur_chara;
 
@@ -1031,7 +1033,7 @@ void CoopCharaWheelMark(int chara, float x, float y, int alpha) {
     }
 
     const char *mark = chara == UserStatus->cur_chara                         ? "1P"
-                       : g_partner.visible && chara == g_partner.loaded_chara ? "2P"
+                       : CurBody().visible && chara == CurBody().loaded_chara ? "2P"
                                                                               : nullptr;
 
     if (mark == nullptr) {
@@ -1068,12 +1070,12 @@ void CoopCharaWheelMark(int chara, float x, float y, int alpha) {
 // this copy's own player is the partner (a linked copy B), so a map that follows its player follows it.
 // Draw only. DC_COOP_MUTATE=minimap: the player alone, as before.
 bool CoopMiniMapPartner(float *pos, float *yaw, bool *own) {
-    if (!Enabled() || !g_partner.visible || g_partner.loaded_chara < 0 || g_partner.chara == nullptr || Mutated("minimap")) {
+    if (!Enabled() || !CurBody().visible || CurBody().loaded_chara < 0 || CurBody().chara == nullptr || Mutated("minimap")) {
         return false;
     }
 
-    sceVu0CopyVector(pos, g_partner.pos);
-    *yaw = atan2f(g_partner.heading[0], g_partner.heading[2]);
+    sceVu0CopyVector(pos, CurBody().pos);
+    *yaw = atan2f(CurBody().heading[0], CurBody().heading[2]);
     *own = NetplayLocalPlayer() == 2;
 
     static int log_wait = 0;
@@ -1094,9 +1096,11 @@ bool CoopMiniMapOtherColour(unsigned char *red, unsigned char *green, unsigned c
         return false;
     }
 
-    *red = 0x10;
-    *green = 0xFF;
-    *blue = 0xC0;
+    const PlayerRgb colour = PlayerColour(2); // coop-six: the one table
+
+    *red = colour.r;
+    *green = colour.g;
+    *blue = colour.b;
     return true;
 }
 
@@ -1104,13 +1108,40 @@ bool CoopMiniMapOtherColour(unsigned char *red, unsigned char *green, unsigned c
 // pink and player 2's is teal (CoopMiniMapOtherColour's) over its dot, on either copy, so each player is one colour to both.
 // other: the arrow is the other copy's player's. True when the arrow takes the teal (and r, g, b are set). DC_COOP_MUTATE=
 // arrows_by_viewer (twin): the other copy's arrow teal, each copy's own pink, as before.
+bool CoopMiniMapBody(int slot, float *pos, float *yaw, unsigned char *red, unsigned char *green, unsigned char *blue) {
+    if (slot < 2 || slot >= coop::kMaxPlayers || !NetplaySeatPlays(slot + 1) || Mutated("maparrows")) {
+        return false;
+    }
+    const coop::Partner &body = coop::g_bodies[slot];
+
+    if (!body.visible || body.chara == nullptr) {
+        return false;
+    }
+    float rotation[4];
+
+    body.chara->frame->GetRotation(rotation);
+    std::memcpy(pos, body.pos, sizeof(float) * 4);
+    *yaw = rotation[1];
+    const coop::PlayerRgb colour = coop::PlayerColour(slot + 1);
+
+    *red = colour.r;
+    *green = colour.g;
+    *blue = colour.b;
+    // (every 60th frame it is drawn: where the arrow stood, for the test)
+    if (static int drawn[coop::kMaxPlayers] = {}; TestEnvOn("DC_COOP_TEST_MAP_BODIES") && drawn[slot]++ % 60 == 0) {
+        std::fprintf(stderr, "coop-hud: player %d's arrow on the floor map at (%.0f %.0f), %s\n", slot + 1, pos[0], pos[2],
+                     coop::PlayerColourName(slot + 1));
+    }
+    return true;
+}
+
 bool CoopMiniMapArrowColour(bool other, unsigned char *red, unsigned char *green, unsigned char *blue) {
     if (Mutated("arrows_by_viewer")) {
         return other && CoopMiniMapOtherColour(red, green, blue);
     }
 
     const int local = std::max(1, NetplayLocalPlayer()); // (unlinked: 0, player 1's screen)
-    const int player = other ? 3 - local : local;
+    const int player = other ? coop::OtherOf(local) : local;
 
     return player == 2 && CoopMiniMapOtherColour(red, green, blue);
 }

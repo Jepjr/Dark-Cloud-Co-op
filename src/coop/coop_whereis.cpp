@@ -245,25 +245,15 @@ void WhereText(const Where &where, char *out, std::size_t size) {
 }
 
 void WhereColour(int player, unsigned char rgb[3]) {
-    static const unsigned char kColours[kMaxPlayers][3] = {
-        {244, 142, 226}, // 1 pink: retail's own arrow
-        {0x10, 0xFF, 0xC0}, // 2 teal: CoopMiniMapOtherColour's
-        {255, 220, 60},  // 3 yellow
-        {90, 220, 90},   // 4 green
-        {255, 150, 40},  // 5 orange
-        {170, 120, 255}, // 6 violet
-    };
-    const int k = player >= 1 && player <= kMaxPlayers ? player - 1 : 0;
+    const PlayerRgb colour = PlayerColour(player); // coop-six: the one table (coop_actor)
 
-    rgb[0] = kColours[k][0];
-    rgb[1] = kColours[k][1];
-    rgb[2] = kColours[k][2];
+    rgb[0] = colour.r;
+    rgb[1] = colour.g;
+    rgb[2] = colour.b;
 }
 
 const char *WhereColourName(int player) {
-    static const char *const kNames[kMaxPlayers] = {"pink", "teal", "yellow", "green", "orange", "violet"};
-
-    return player >= 1 && player <= kMaxPlayers ? kNames[player - 1] : "pink";
+    return PlayerColourName(player);
 }
 
 int WhereLines(int viewer, const Where *table, int count, WhereLine *out, int max) {

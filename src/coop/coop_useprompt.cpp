@@ -163,7 +163,7 @@ struct Text {
     void set(int i, const std::string &text) { std::snprintf(line[i], sizeof line[0], "%s", text.c_str()); }
 };
 
-int g_script_choice[2] = {-1, -1}; // coop-choosing: each player's answer to a door script's question (-1: none yet)
+int g_script_choice[kMaxPlayers] = {-1, -1, -1, -1, -1, -1}; // coop-choosing: each player's answer to a door script's question (-1: none yet)
 
 struct Prompt {
     Kind                     kind = Kind::None;
@@ -190,7 +190,7 @@ struct Prompt {
     int                      due_row = 0;
 };
 
-Prompt        g_prompts[2];
+Prompt        g_prompts[kMaxPlayers]; // coop-six: by player number - 1
 
 // coop-wave2 (localaudit 3.5, Jep-approved Wave 2: prompts local): linked together, a prompt's hand (its cursor on a choice's rows or
 // the gate's) and the press that moves it on (a read message's Cross, a row's Cross, a Circle, the gate's pick, a town door's message
@@ -207,10 +207,10 @@ struct PromptOwn {
     int       cursor = 0;
     bool      sent = false; // its command on its way: no other press till it lands
 };
-PromptOwn g_prompt_own[2]; // this copy's own, never state
-std::uint16_t g_held_after[2]; // coop-hischest: what the user held as the prompt closed, kept from the game until let go
-std::uint16_t g_note_held_after[2]; // coop-cavehold: and as a door's message closed in town
-int           g_drawn[2]; // frames each prompt was drawn on this copy (draw only, the test's line)
+PromptOwn g_prompt_own[kMaxPlayers]; // this copy's own, never state
+std::uint16_t g_held_after[kMaxPlayers]; // coop-hischest: what the user held as the prompt closed, kept from the game until let go
+std::uint16_t g_note_held_after[kMaxPlayers]; // coop-cavehold: and as a door's message closed in town
+int           g_drawn[kMaxPlayers]; // frames each prompt was drawn on this copy (draw only, the test's line)
 int    g_who = 2;
 int    g_escape_answer = 0; // the gate's escape window, answered already (1 the next floor, 2 back to town), once
 
@@ -372,7 +372,7 @@ ITEM_PACK *KeyPack() {
 }
 
 const float *UserPos() {
-    return g_who == 1 ? CharaMain.pos : g_partner.pos;
+    return g_who == 1 ? CharaMain.pos : CurBody().pos;
 }
 
 // The trap's harm, on the user, as _SET_STATUS_ERR and _BOM_SET give it (coop_combat.cpp's partner versions).
@@ -681,7 +681,7 @@ void Opened(int player) {
 // coop-hischest: player 1's prompt steps in MenuTick, so only with the co-op menus on (else his Cross runs the script, as
 // retail's). DC_COOP_MUTATE=chestpausep1: his Cross runs the script, as before (the twin).
 bool Usable(int player) {
-    if (player == 1 ? !MenusOn() || Mutated("chestpausep1") : player != 2 || Mutated("promptpause")) {
+    if (player == 1 ? !MenusOn() || Mutated("chestpausep1") : player < 2 || player > kMaxPlayers || Mutated("promptpause")) { // (coop-six: players 3-6 as player 2)
         return false;
     }
 
@@ -938,7 +938,7 @@ bool ScriptPromptTestAnswer(int player, int row) {
 }
 
 int ScriptPromptChoice(int player) {
-    return player >= 1 && player <= 2 ? g_script_choice[player - 1] : -1;
+    return player >= 1 && player <= kMaxPlayers ? g_script_choice[player - 1] : -1;
 }
 
 // coop-menucross: a town door's message for the player's Cross while the door is shut, as that player's own note (drawn on
@@ -1033,7 +1033,7 @@ bool StepTownNote(int player, const InputPadState &pad, bool in_town) {
 
 // Both copies at a split (SplitTo): a waiting message closes, whoever's it was (the leaver's copy leaves the town with it).
 void TownNotesEnd() {
-    for (int player = 1; player <= 2; player++) {
+    for (int player = 1; player <= kMaxPlayers; player++) {
         g_who = player;
         if (Cur().note_waits) {
             char line[128];
@@ -1048,15 +1048,15 @@ void TownNotesEnd() {
 }
 
 bool TownNoteHolds(int player) {
-    return player >= 1 && player <= 2 && g_prompts[player - 1].note_waits;
+    return player >= 1 && player <= kMaxPlayers && g_prompts[player - 1].note_waits;
 }
 
 std::uint16_t TownNoteHeldAfter(int player) {
-    return player >= 1 && player <= 2 ? g_note_held_after[player - 1] : 0;
+    return player >= 1 && player <= kMaxPlayers ? g_note_held_after[player - 1] : 0;
 }
 
 bool TownNoteShown(int player) {
-    return player >= 1 && player <= 2 && g_prompts[player - 1].kind == Kind::None && g_prompts[player - 1].note_ticks > 0;
+    return player >= 1 && player <= kMaxPlayers && g_prompts[player - 1].kind == Kind::None && g_prompts[player - 1].note_ticks > 0;
 }
 
 bool UsePromptOpen(int player) {
@@ -1084,7 +1084,7 @@ bool StepUsePrompt(int player, const InputPadState &pad) {
     }
 
     // Knocked down, or the floor or the object changed under it (the other player opened it first): it closes.
-    if ((player == 2 && g_partner.down > 0) || NowDngMap != Cur().map) {
+    if ((player == 2 && CurBody().down > 0) || NowDngMap != Cur().map) {
         Close("down or a new floor");
         return false;
     }
@@ -1308,8 +1308,8 @@ void UsePromptToPartner() {
 // coop-clownchest: DC_COOP_MUTATE=useprompt_not_carried (twin): a state set's apply leaves this copy's own prompts, as when they
 // were outside the set (StateSetApplyCore calls these around the apply).
 namespace {
-Prompt        g_kept_prompts[2];
-std::uint16_t g_kept_held[2], g_kept_note_held[2];
+Prompt        g_kept_prompts[kMaxPlayers];
+std::uint16_t g_kept_held[kMaxPlayers], g_kept_note_held[kMaxPlayers];
 bool          g_kept = false;
 } // namespace
 
@@ -1333,10 +1333,11 @@ void UsePromptApplyAfter() {
 }
 
 void UsePromptResetForSession() {
-    g_prompts[0] = Prompt{};
-    g_prompts[1] = Prompt{};
-    g_held_after[0] = g_held_after[1] = 0;
-    g_note_held_after[0] = g_note_held_after[1] = 0;
+    for (int k = 0; k < kMaxPlayers; k++) {
+        g_prompts[k] = Prompt{};
+        g_held_after[k] = 0;
+        g_note_held_after[k] = 0;
+    }
     g_escape_answer = 0;
 }
 
@@ -1532,7 +1533,7 @@ struct Window {
     alignas(64) unsigned char tex[0x100] = {};
 };
 
-Window g_windows[2];
+Window g_windows[kMaxPlayers];
 
 // coop-keylook: the game's window for the mod's own text (DrawTextInGameWindow); DC_COOP_MUTATE=keylook_box (twin): our navy boxes.
 Window                 g_text_windows[4];
@@ -1843,7 +1844,7 @@ void GatherText(char *text, int size, int asker, int gather, int to) {
 // coop-gatevote: a gate's question that needs no gathering (stage 1: go too; 2: the asker asked to leave alone), in the same window.
 void VoteText(char *text, int size, int asker, int stage, int where, int to) {
     if (stage == 2) {
-        std::snprintf(text, size, "%s isn't coming.\nLeave the floor\nwithout them?\nLeave alone\nStay", NetplayShownName((int) (3 - asker)).c_str());
+        std::snprintf(text, size, "%s isn't coming.\nLeave the floor\nwithout them?\nLeave alone\nStay", NetplayShownName(coop::OtherOf(asker)).c_str());
     } else if (where == 2) {
         std::snprintf(text, size, "%s is heading\nback to town.\nGo with them?\nGo together\nNot now", NetplayShownName((int) asker).c_str());
     } else if (where == 1) {
@@ -1915,7 +1916,7 @@ void DrawForceQuestion(int asker, int to, int chara, int theirs, int cursor) {
         std::string line = text; // (one log line)
 
         std::replace(line.begin(), line.end(), '\n', '/');
-        std::fprintf(stderr, "coop: forcefloor question laid out on this copy (player %d's screen): %s; GO TO FLOOR / SWAP / CANCEL\n", 3 - asker,
+        std::fprintf(stderr, "coop: forcefloor question laid out on this copy (player %d's screen): %s; GO TO FLOOR / SWAP / CANCEL\n", coop::OtherOf(asker),
                      line.c_str());
         PopupFit(text.c_str());
     }
@@ -1956,7 +1957,7 @@ void DrawGatherQuestion(int local, bool call) {
             VoteText(text, sizeof text, asker, stage, where, to);
         }
     } else if (call && EdEventInfo.messages[1] != nullptr && CoopWorldsCallQuestion(&asker, &map, &to, &floor, &cursor)) {
-        asked = local != 0 ? local : 3 - asker;
+        asked = local != 0 ? local : coop::OtherOf(asker);
         key = 0x100000 + ((asker * 8 + map) * 128 + to) * 128 + floor;
         if (int chara = -1, theirs = -1; CoopWorldsCallForce(&chara, &theirs)) { // coop-forcefloor
             DrawForceQuestion(asker, to, chara, theirs, cursor);
@@ -2660,7 +2661,7 @@ void DrawUsePrompts() {
     DrawWaitingBox(); // coop-gatepopup: the asker's box (together)
     DrawGatherQuestion(local, false); // coop-floorgate: the gate's question (together)
 
-    for (int player = 1; player <= 2; player++) {
+    for (int player = 1; player <= kMaxPlayers; player++) {
         Prompt &p = g_prompts[player - 1];
 
         if (p.kind == Kind::None && (p.note_ticks == 0 || p.note_mes < 0)) {

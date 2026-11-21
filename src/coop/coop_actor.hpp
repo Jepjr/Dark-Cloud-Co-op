@@ -14,13 +14,13 @@
 // own entry (ActorLocalIndex, what it presents) is kept apart from the player numbers the step runs.
 //
 // What one swap exchanges (each read from code, 2026-10-30):
-//   - the body: CharaMain's bytes with the entry's CCharacter (player 2: g_partner.chara), its cloth pointer rebased to its
+//   - the body: CharaMain's bytes with the entry's CCharacter (player 2: CurBody().chara), its cloth pointer rebased to its
 //     own cloth_buf, CharaFrame (= CharaMain.frame) and nowUnitNow following;
-//   - the member: UserStatus->cur_chara with the entry's character (player 2: g_partner.loaded_chara); stats per member
+//   - the member: UserStatus->cur_chara with the entry's character (player 2: CurBody().loaded_chara); stats per member
 //     (hp, weapons, equipped slot, water) are then read for the swapped-in member, as the design wants them shared;
 //   - the pack, its quick-use slots' uses and the purse, while the players have a bag each (OwnBags);
 //   - the game pad (GamePad) with the entry's own CGamePad, fed from its agreed pad (ActorFeedPad);
-//   - the other one: while k is swapped in, the partner slot (g_partner: pos, heading, its body and member) holds the
+//   - the other one: while k is swapped in, the partner slot (CurBody(): pos, heading, its body and member) holds the
 //     resident, so retail and co-op code that reads "the partner" sees player 1 (with more than two players: the resident,
 //     until a rule for many is needed);
 //   - the presenting player: a SoundOwner and a MessageBy for k's number live as long as the swap (cause 2's owners).
@@ -42,6 +42,22 @@
 namespace coop {
 
 constexpr int kMaxPlayers = 6;
+
+// coop-six (wave 0, player-colours): each player's one colour on every screen, by player number (1 up): 1 pink (retail's own map
+// arrow), 2 teal, 3 yellow, 4 green, 5 orange, 6 violet. The map arrows, lock-on corners, where-is lines and the pad's light bar
+// read it; a new per-player marker reads it too. (The lobby's seat cards keep their own until Jep picks players 3-6's: six-players.md D5.)
+struct PlayerRgb {
+    unsigned char r, g, b;
+};
+PlayerRgb   PlayerColour(int player);
+const char *PlayerColourName(int player);
+
+// coop-six (wave 0): the other one of two players (1 <-> 2). Only for the two-copy link of today: each caller marks a place that
+// becomes a loop over the present players (wave 2) or the peer table (waves 3-4) before a 3rd may join (six-players.md). New code
+// loops over players instead; debug\build\sixlint.py counts the callers and refuses more.
+constexpr int OtherOf(int player) {
+    return 3 - player;
+}
 
 // The player table.
 int  ActorNumber(int index);    // index + 1

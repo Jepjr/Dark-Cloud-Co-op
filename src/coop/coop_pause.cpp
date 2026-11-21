@@ -50,8 +50,8 @@ namespace {
 constexpr int kDungeonMode = 3; // GAME_MODE_DUNGEON (main.hpp)
 
 struct Pause {
-    bool paused[2] = {false, false};
-    bool prev_start[2] = {false, false};
+    bool paused[kMaxPlayers] = {};     // coop-six wave 2d: every player's own pause (by player number - 1)
+    bool prev_start[kMaxPlayers] = {};
     bool held = false; // this module holds the world (driveStepHold and the rest)
 } g_pause;
 
@@ -76,12 +76,20 @@ bool OnFloor() {
 }
 
 bool Down(int player) {
-    return player == 1 ? UserStatus != nullptr && UserStatus->hp[UserStatus->cur_chara] <= 0 : g_partner.down > 0;
+    if (player >= 3) { // coop-six wave 2d: players 3-6's bodies (test seats)
+        return player <= kMaxPlayers && g_bodies[player - 1].down > 0;
+    }
+    return player == 1 ? UserStatus != nullptr && UserStatus->hp[UserStatus->cur_chara] <= 0 : CurBody().down > 0;
+}
+
+// coop-six wave 2d: whether players 3-6 are on this floor (a test seat's body here); players 1 and 2 as before.
+bool SeatInZone(int player) {
+    return player >= 3 && player <= kMaxPlayers && NetplaySeatPlays(player) && g_bodies[player - 1].visible;
 }
 
 // Player 2 is in the zone while her character is on this floor.
 bool PartnerInZone() {
-    return g_partner.visible;
+    return CurBody().visible;
 }
 
 bool InMenu(int player) {
@@ -137,7 +145,7 @@ void TestHit() {
 
         UserStatus->hp[chara] = UserStatus->max_hp[chara];
         UserStatus->next_hp[chara] = UserStatus->hp[chara];
-        if (g_partner.loaded_chara >= 0 && g_partner.down <= 0) {
+        if (CurBody().loaded_chara >= 0 && CurBody().down <= 0) {
             SetLife(MaxLife());
         }
     }
@@ -154,9 +162,9 @@ void TestHit() {
         UserStatus->hp[chara] = UserStatus->max_hp[chara];
         UserStatus->next_hp[chara] = UserStatus->hp[chara];
         BtActStatus.invincible_frames = 0;
-        if (g_partner.loaded_chara >= 0 && g_partner.down <= 0) {
+        if (CurBody().loaded_chara >= 0 && CurBody().down <= 0) {
             SetLife(MaxLife());
-            g_partner.invincible = 0;
+            CurBody().invincible = 0;
         }
     }
     // Twenty ticks on, and again at 100, 200, 300 and 400 (coop-menuflake: the hit can land well after the tick it is set, so
@@ -164,21 +172,21 @@ void TestHit() {
     const long since_hit = NetplayTestPressClock() - when;
 
     if ((since_hit == 20 || since_hit == 100 || since_hit == 200 || since_hit == 300 || since_hit == 400) && UserStatus != nullptr) {
-        int p2 = g_partner.loaded_chara;
+        int p2 = CurBody().loaded_chara;
         std::printf("coop-pause: after the test hit P1 life %d, P2 life %d down %d\n", (int) UserStatus->hp[UserStatus->cur_chara],
-                    p2 >= 0 ? Life() : -1, g_partner.down);
+                    p2 >= 0 ? Life() : -1, CurBody().down);
     }
     // coop-menuflake: a scripted hit is sometimes not taken (the target's hit test did not meet it that tick), so until the target's
     // life has dropped it is set again every 10 ticks for 120 ticks (the first one logs, as before).
     static int first_life = -1;
-    const int  life_now = player == 1 ? (UserStatus != nullptr ? (int) UserStatus->hp[UserStatus->cur_chara] : -1) : (g_partner.loaded_chara >= 0 ? Life() : -1);
+    const int  life_now = player == 1 ? (UserStatus != nullptr ? (int) UserStatus->hp[UserStatus->cur_chara] : -1) : (CurBody().loaded_chara >= 0 ? Life() : -1);
     const long retry = NetplayTestPressClock() - when;
 
     if (retry > 0 && retry <= 120 && retry % 10 == 0 && first_life >= 0 && life_now >= first_life) {
         float again[4] = {0.0f, 0.0f, 0.0f, 1.0f};
 
         for (int i = 0; i < 3; i++) {
-            again[i] = player == 1 ? CharaMain.pos[i] : g_partner.pos[i];
+            again[i] = player == 1 ? CharaMain.pos[i] : CurBody().pos[i];
         }
         NowColData->Set(again, damage, 2, 8.0f, 0.0f, 1, 2, 0, 0);
     }
@@ -190,12 +198,12 @@ void TestHit() {
     float pos[4] = {0.0f, 0.0f, 0.0f, 1.0f};
 
     for (int i = 0; i < 3; i++) {
-        pos[i] = player == 1 ? CharaMain.pos[i] : g_partner.pos[i];
+        pos[i] = player == 1 ? CharaMain.pos[i] : CurBody().pos[i];
     }
     int slot = NowColData->Set(pos, damage, 2, 8.0f, 0.0f, 1, 2, 0, 0);
     std::printf("coop-pause: test hit of %d on P%d in slot %d (P1 life %d, P2 life %d, P2 down %d, P1 paused %d, P2 paused %d)\n", damage, player, slot,
                 UserStatus != nullptr ? (int) UserStatus->hp[UserStatus->cur_chara] : -1,
-                g_partner.loaded_chara >= 0 ? Life() : -1, g_partner.down, (int) g_pause.paused[0],
+                CurBody().loaded_chara >= 0 ? Life() : -1, CurBody().down, (int) g_pause.paused[0],
                 (int) g_pause.paused[1]);
 }
 
@@ -238,7 +246,7 @@ void TestWake() {
         NetplayTestPressClock() != when) {
         return;
     }
-    const float *beside = player == 1 ? CharaMain.pos : g_partner.pos;
+    const float *beside = player == 1 ? CharaMain.pos : CurBody().pos;
     // coop-p2controls3: D ahead of the player's heading, where the game's lock-on looks (SetNearLockOnTarget takes only a monster in
     // front), as both players' lock-on is the game's now; it was D east of them, which her own lock-on took in any direction.
     float        rotation[4] = {};
@@ -246,7 +254,7 @@ void TestWake() {
     if (player == 1) {
         CharaMain.frame->GetRotation(rotation);
     } else {
-        g_partner.chara->frame->GetRotation(rotation);
+        CurBody().chara->frame->GetRotation(rotation);
     }
 
     for (int i = 0; i < 16; i++) {
@@ -271,7 +279,7 @@ void TestMotionTrace() {
     if (!on || NowMonstorUnit == nullptr || now < 0 || now % 10 != 0) {
         return;
     }
-    CCharacter *bodies[2] = {&CharaMain, g_partner.chara};
+    CCharacter *bodies[2] = {&CharaMain, CurBody().chara};
 
     for (int p = 0; p < 2; p++) {
         int             index = -1, set = 0;
@@ -317,35 +325,45 @@ void PauseTick(const InputPadState &one_in, const InputPadState &two_in) {
     NetplayPlayerPad(1, one);
     NetplayPlayerPad(2, two);
 
-    const bool start[2] = {(one.buttons & kInputStart) != 0, (two.buttons & kInputStart) != 0};
-    bool       pressed[2];
+    bool start[kMaxPlayers] = {(one.buttons & kInputStart) != 0, (two.buttons & kInputStart) != 0};
+    bool pressed[kMaxPlayers];
 
-    for (int i = 0; i < 2; i++) {
+    for (int p = 3; p <= kMaxPlayers; p++) { // coop-six wave 2d: players 3-6's own Start (their agreed pads)
+        InputPadState pad;
+
+        start[p - 1] = SeatInZone(p) && NetplayPlayerPad(p, pad) && (pad.buttons & kInputStart) != 0;
+    }
+    for (int i = 0; i < kMaxPlayers; i++) {
         pressed[i] = start[i] && !g_pause.prev_start[i];
         g_pause.prev_start[i] = start[i];
     }
 
     if (!OnFloor()) {
         // Off the floor (or the game's own tasks: a chest, an event, retail's menu) nobody is paused here.
-        if (g_pause.paused[0] || g_pause.paused[1]) {
+        if (std::any_of(std::begin(g_pause.paused), std::end(g_pause.paused), [](bool p) { return p; })) {
             std::printf("coop-pause: pauses end (mode %d task %d)\n", mode, (int) gameTask);
         }
-        g_pause.paused[0] = g_pause.paused[1] = false;
+        for (bool &p : g_pause.paused) {
+            p = false;
+        }
         Hold(false);
         PresentTestTick(false); // coop-opt7: test hook (a copy in a presentation task, the old path)
         return;
     }
 
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < kMaxPlayers; i++) {
         int player = i + 1;
 
-        if (g_pause.paused[i] && (Down(player) || InMenu(player) || (player == 2 && !PartnerInZone()))) {
+        if (player >= 3 && !g_pause.paused[i] && !SeatInZone(player)) {
+            continue; // (coop-six wave 2d: players 3-6 only while their bodies are on this floor)
+        }
+        if (g_pause.paused[i] && (Down(player) || InMenu(player) || (player == 2 && !PartnerInZone()) || (player >= 3 && !SeatInZone(player)))) {
             g_pause.paused[i] = false;
             std::printf("coop-pause: P%d leaves the pause (%s)\n", player, Down(player) ? "down" : InMenu(player) ? "in the menu" : "away");
             continue;
         }
         // Start in one's own menu is the menu's; a downed player has no pause.
-        if (pressed[i] && !InMenu(player) && !Down(player) && !PlayerPresenting(player) && (player == 1 || PartnerInZone())) {
+        if (pressed[i] && !InMenu(player) && !Down(player) && !PlayerPresenting(player) && (player == 1 || (player == 2 && PartnerInZone()) || SeatInZone(player))) {
             g_pause.paused[i] = !g_pause.paused[i];
             SoundOwner sound(player); // coop-menuse
             SndSePlay(MENU_SOUND_CONFIRM, -1, 0);
@@ -386,7 +404,7 @@ void PauseHeldWorldStep() {
 }
 
 bool PausePlayer(int player) {
-    return player >= 1 && player <= 2 && g_pause.paused[player - 1];
+    return player >= 1 && player <= kMaxPlayers && g_pause.paused[player - 1];
 }
 
 bool PauseZoneHeld() {
@@ -406,7 +424,7 @@ bool PauseZoneHeld() {
     // coop-p2controls3 (Jep 11-17): a player's element ring is a menu of their own, so a pause state as their menu is.
     bool       one = g_pause.paused[0] || InMenu(1) || CoopWorldsQuestionHolds(0) || (presents_count && PlayerPresenting(1)) || InOwnPrompt(1) ||
                ElementRingOpen(1);
-    // coop-pt1106-lockup (Jep, 2026-11-06: a joiner is never made to wait; x-fixture-join-hostmenu-hit): g_partner.visible comes from the world's own
+    // coop-pt1106-lockup (Jep, 2026-11-06: a joiner is never made to wait; x-fixture-join-hostmenu-hit): CurBody().visible comes from the world's own
     // step, so with a menu carried across the join the hold kept it false and the hold stood: the joiner landed in a world held till he closed
     // it, the opener out of all harm. Linked in the lockstep the partner is here, on one tick on both copies. DC_COOP_MUTATE=join_menu_holds_world (twin): as before.
     const bool joined = NetplayLinkUp() && !CoopWorldsApart() && NetplayTestLockstepFrom() >= 0 && NetplayLinkTick() >= NetplayTestLockstepFrom() &&
@@ -417,10 +435,16 @@ bool PauseZoneHeld() {
     // coop-localfix (Jep, 2026-10-26: "both players being in the triangle menu didnt pause the game in the dungeon"):
     // every player of the zone in a menu holds it too, as one player's menu does in the game alone; a pause was needed
     // before. DC_COOP_MUTATE=menus_run (twin): menus alone never hold it, as before.
-    if (Mutated("menus_run")) {
-        return one && two && (g_pause.paused[0] || g_pause.paused[1]);
+    // coop-six wave 2d: and every other player on this floor (players 3-6: test seats) paused too; none while two play.
+    bool rest = true;
+
+    for (int p = 3; p <= kMaxPlayers; p++) {
+        rest = rest && (!SeatInZone(p) || g_pause.paused[p - 1] || Mutated("pause_two_only")); // (twin: as with two players)
     }
-    return one && two;
+    if (Mutated("menus_run")) {
+        return one && two && rest && (g_pause.paused[0] || g_pause.paused[1]);
+    }
+    return one && two && rest;
 }
 
 void PauseFilterPort(PAD_STATUS *status) {
@@ -467,7 +491,7 @@ void PauseDraw() {
             set2DSprite(Vif1Packet, TexManager.GetTexture((char *) "pause", -1), CRect_i_(0x100, 0xCC, 0x80, 0x28), 0, 0);
             LogPauseDraw("retail");
         } else {
-            int         chara = i == 0 ? (UserStatus != nullptr ? UserStatus->cur_chara : 0) : g_partner.loaded_chara;
+            int         chara = i == 0 ? (UserStatus != nullptr ? UserStatus->cur_chara : 0) : CurBody().loaded_chara;
             std::string line = std::string(chara >= 0 && chara < 6 ? kNames[chara] : "Player") + " is paused";
 
             dc::text::caption::DrawLine(line, i == 0 ? 160.0f : 480.0f, 60.0f, 12.0f, 1.0f, 300.0f, style, 1.0f, 1.0f, nullptr);

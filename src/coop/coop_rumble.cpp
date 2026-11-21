@@ -1,4 +1,5 @@
 #include "coop/game_ns.hpp"
+#include "coop/coop_actor.hpp" // coop-six: OtherOf
 #include "coop/coop_rumble.hpp"
 
 #include "coop/coop_actor.hpp"

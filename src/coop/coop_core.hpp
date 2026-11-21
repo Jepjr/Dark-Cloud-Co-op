@@ -15,6 +15,8 @@
 #include "platform/input.hpp"
 #include "textureanime.hpp"
 
+#include "coop/coop_actor.hpp" // coop-six: kMaxPlayers
+
 namespace coop {
 
 // The texture block the partner's pictures live in. GameInit re-initialises the manager on every floor, which
@@ -211,7 +213,41 @@ struct Partner {
     float arrive_yaw = 0.0f;
 };
 
-extern Partner g_partner;
+// coop-six wave 1 (six-players.md D3: tables first, the actor swap after): a body per player, by player number - 1, instead of one
+// partner. The co-op code that steps, draws and loads a body works on CurBody(), the body a BodyScope points it at; outside any scope
+// that is slot 1, the partner body every copy has stepped so far (player 2's, or player 1's on her copy apart: PartnerPlayer()).
+// Slots 0 and 2-5 stay empty until a later wave runs their players (a 3rd may not join yet). The state set takes the whole table.
+extern Partner  g_bodies[kMaxPlayers];
+extern Partner *g_body;
+constexpr int   kPartnerSlot = 1;
+inline Partner &CurBody() {
+    return *g_body;
+}
+// The slot (0 up) CurBody() is now: what the per-body tables of other modules (her camera, voice, wheel ...) follow.
+inline int CurSlot() {
+    return (int) (g_body - g_bodies);
+}
+// coop-six: the player number of the body in scope: the partner body's 2 (as its code has always named her), players 3-6 their own.
+// coop-six: a test seat's member: the one it keeps, else the first free one (coop_core.cpp; the town's and the floor's alike).
+int SeatMember(int player);
+
+inline int BodyPlayer() {
+    return CurSlot() == kPartnerSlot ? 2 : CurSlot() + 1;
+}
+
+struct Combat;
+// Points CurBody() and CurCombat() at slot (0 up) for its lifetime, then back; nested scopes restore in turn. Never across a frame.
+class BodyScope {
+public:
+    explicit BodyScope(int slot);
+    ~BodyScope();
+    BodyScope(const BodyScope &) = delete;
+    BodyScope &operator=(const BodyScope &) = delete;
+
+private:
+    Partner *body_;
+    Combat  *combat_;
+};
 
 bool Enabled();
 

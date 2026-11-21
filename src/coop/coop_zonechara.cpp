@@ -108,8 +108,8 @@ int ZoneMemberOf(int index) {
     if (index == 0 && FullMenuViewPlayerChara() >= 0) {
         return FullMenuViewPlayerChara(); // (inside her menu's view the globals hold her member)
     }
-    if (index == 1 && g_partner.loaded_chara < 0) {
-        return g_partner.choice >= 0 && g_partner.choice < 6 ? g_partner.choice : -1; // the member she loads (PickPartner)
+    if (index == 1 && CurBody().loaded_chara < 0) {
+        return CurBody().choice >= 0 && CurBody().choice < 6 ? CurBody().choice : -1; // the member she loads (PickPartner)
     }
     return ActorChara(index);
 }
@@ -190,7 +190,7 @@ bool ZoneForceMetByOther(RS_STACKDATA *stack, int chara) {
                      (int) UserStatus->cur_floor, chara, Name(chara), table, table == chara ? "agree" : "DIFFER");
     }
     if (others > 0 && CoopWorldsApart() && PromptApartOtherMember() == chara) {
-        std::fprintf(stderr, "coop-zone: forcefloor: player %d plays %d (%s) elsewhere%s: it counts as playing it here\n", 3 - CoopWorldsSelf(), chara,
+        std::fprintf(stderr, "coop-zone: forcefloor: player %d plays %d (%s) elsewhere%s: it counts as playing it here\n", coop::OtherOf(CoopWorldsSelf()), chara,
                      Name(chara), CoopWorldsForceComing() == chara ? " (on its way onto this floor)" : "");
     }
 
@@ -245,7 +245,7 @@ bool ZoneSitsOut(int index) {
         return false;
     }
     // (Player 2 before her body loads is no holder, as SitsOutFightZone always had it; the others by the member they play.)
-    const int member = index == 1 ? g_partner.loaded_chara : ActorChara(index);
+    const int member = index == 1 ? CurBody().loaded_chara : ActorChara(index);
 
     return member != zone;
 }
@@ -272,7 +272,7 @@ void ZoneNoteSwing(int index) {
     const int zone = ZoneForcedMember();
 
     // (The evidence the swing was taken where the rule is asked: a non-holder of the floor's member swinging, the switch off.)
-    if (zone >= 0 && !ZoneSitsOut(index) && (index == 1 ? g_partner.loaded_chara : ActorChara(index)) != zone) {
+    if (zone >= 0 && !ZoneSitsOut(index) && (index == 1 ? CurBody().loaded_chara : ActorChara(index)) != zone) {
         std::fprintf(stderr, "coop-zone: player %d (not on zone %d, %s) swings: nobody sits out here at link tick %lld\n", index + 1, zone, Name(zone),
                      (long long) NetplayLinkTick());
     }
@@ -351,7 +351,7 @@ void LeaveFloorSwitch() {
     const int zone = ZoneForcedMember();
 
     // (Not while a pick is loading: a trade gives her z by her pick, which PickPartner loads after this step.)
-    const bool loading = g_partner.loaded_chara >= 0 && g_partner.choice >= 0 && g_partner.choice != g_partner.loaded_chara;
+    const bool loading = CurBody().loaded_chara >= 0 && CurBody().choice >= 0 && CurBody().choice != CurBody().loaded_chara;
 
     if (zone < 0 || !CoopPlainPlay() || BtEventMode != 0 || zone >= UserStatus->party_size || ZoneHolders(zone) > 0 ||
         PromptSwapOpen() || loading) {
@@ -361,7 +361,7 @@ void LeaveFloorSwitch() {
         if (!ZonePlayerOnFloor(i)) {
             continue;
         }
-        if (i == 1 && g_partner.choice == zone) {
+        if (i == 1 && CurBody().choice == zone) {
             return; // already asked for, loading
         }
         if (Mutated("zone_noswitch")) {
@@ -496,7 +496,7 @@ void RunForce(int zone) {
 }
 
 bool Settled() {
-    return CoopPlainPlay() && !PromptSwapOpen() && (g_partner.choice < 0 || g_partner.choice == g_partner.loaded_chara);
+    return CoopPlainPlay() && !PromptSwapOpen() && (CurBody().choice < 0 || CurBody().choice == CurBody().loaded_chara);
 }
 
 void Report(const char *what) {
@@ -565,7 +565,7 @@ bool RunOp(const std::string &op) {
     // towncrash: townbody loads the floor partner's member as the town body (as a Norune visit leaves it), every copy on this tick;
     // the floor partner loads again over it on the next tick (coop_town.cpp TownBodyOnFloorForTest).
     if (op == "townbody") {
-        const int chara = g_partner.loaded_chara;
+        const int chara = CurBody().loaded_chara;
 
         std::fprintf(stderr, "coop-test: zone op townbody: the town body as %d at link tick %lld\n", chara, (long long) NetplayLinkTick());
         TownBodyOnFloorForTest(chara);
@@ -589,7 +589,7 @@ bool RunOp(const std::string &op) {
             StartAttack();
         }
         std::fprintf(stderr, "coop-test: zone op %s: player %d swings (action %d, hers %d) at link tick %lld\n", op.c_str(), player,
-                     (int) BtActStatus.action_on, g_partner.attacking ? 1 : 0, (long long) NetplayLinkTick());
+                     (int) BtActStatus.action_on, CurBody().attacking ? 1 : 0, (long long) NetplayLinkTick());
         return true;
     }
     long long at = 0;
@@ -600,7 +600,7 @@ bool RunOp(const std::string &op) {
     if (std::sscanf(op.c_str(), "race:%d", &chara) == 1) {
         switch (g_test.race_stage) {
         case 0:
-            g_test.race_x = g_partner.loaded_chara;
+            g_test.race_x = CurBody().loaded_chara;
             g_test.race_y = chara;
             if (!WheelOpenForTest(0, g_test.race_x)) {
                 std::fprintf(stderr, "coop-test: zone race: player 1's ring does not offer %d\n", g_test.race_x);
@@ -615,7 +615,7 @@ bool RunOp(const std::string &op) {
             g_test.race_stage = 2;
             return false;
         case 2:
-            if (g_partner.loaded_chara != g_test.race_y) {
+            if (CurBody().loaded_chara != g_test.race_y) {
                 return false;
             }
             std::fprintf(stderr, "coop-test: zone race: player 2 is now %d; player 1's ring offers %s; he confirms the %d it offered at link tick %lld\n",
@@ -638,7 +638,7 @@ bool RunOp(const std::string &op) {
     }
     if (op == "both") {
         std::fprintf(stderr, "coop-test: zone both: each player asks the other for their member on one tick at link tick %lld\n", (long long) NetplayLinkTick());
-        AskSwap(0, g_partner.loaded_chara);
+        AskSwap(0, CurBody().loaded_chara);
         AskSwap(1, UserStatus->cur_chara);
         return true;
     }
@@ -655,7 +655,7 @@ void StepTest() {
     static const int   force = TestEnvInt("DC_COOP_TEST_ZONE_FORCE", -1);
     static const char *picks = TestEnv("DC_COOP_TEST_ZONE_PICKS");
 
-    if (g_test.done || (force < 0 && picks == nullptr) || UserStatus == nullptr || !NetplayStateFileLoaded() || g_partner.loaded_chara < 0 ||
+    if (g_test.done || (force < 0 && picks == nullptr) || UserStatus == nullptr || !NetplayStateFileLoaded() || CurBody().loaded_chara < 0 ||
         !CoopPlainPlay() || BtEventMode != 0) {
         return;
     }
@@ -754,7 +754,7 @@ static void TestFloorForce() {
         return;
     }
     // (then once, linked together on it with the partner's body loaded: who plays what, both copies alike)
-    if (!CoopWorldsApart() && g_partner.loaded_chara >= 0 && (g_partner.choice < 0 || g_partner.choice == g_partner.loaded_chara)) {
+    if (!CoopWorldsApart() && CurBody().loaded_chara >= 0 && (CurBody().choice < 0 || CurBody().choice == CurBody().loaded_chara)) {
         done = true;
         std::fprintf(stderr, "coop-test: forcefloor: together on the fenced floor: p1 plays %d, p2 plays %d; the members' record p1 %d p2 %d at link tick %lld\n",
                      ActorChara(0), ActorChara(1), Member(0), Member(1), (long long) NetplayLinkTick());

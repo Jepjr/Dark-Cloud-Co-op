@@ -1,4 +1,5 @@
 #include "coop/game_ns.hpp"
+#include "coop/netplay.hpp" // coop-six: NetplayLinkTick (a test line)
 #include <libvu0.h>
 
 #include <algorithm>
@@ -29,7 +30,7 @@ namespace {
 // between the two does not swap every tick.
 constexpr float kSwitchMargin = 15.0f;
 
-// Whom each monster goes after: a player index (player number - 1): 0 the player, 1 the partner.
+// Whom each monster goes after: 0 the player, 1 the partner; coop-six wave 2d: 2-5 the bodies of players 3-6 (test seats only).
 int g_target[16];
 
 int GetStackInt(RS_STACKDATA *argument) {
@@ -69,7 +70,7 @@ struct Target {
 };
 
 // The body of player index + 1 as a monster's target: where it stands, its heading, its swing timer and member. False while it cannot be
-// gone after: no body on the floor (players past 2 have none yet), or lying down.
+// gone after: no body on the floor (players 3-6: test seats only, coop-six), or lying down.
 // coop-downmenu (the developer's rc5b playtest, 11-19: "enemies dont stop targeting dead players"): the pick began from player 1 whatever he was and
 // asked only the partner whether she stood (CoopPartnerTarget), so with him down every monster near him kept going after him, swinging at
 // a body its blows cannot hurt, while she stood by untouched. Retail never had a player lying down in play (its down is the game over),
@@ -93,13 +94,15 @@ bool TargetFor(int index, Target &out) {
         if (!coop::Mutated("target_down") || !coop::PlayerDown(2)) {
             return false;
         }
-        sceVu0CopyVector(out.position, coop::g_partner.pos); // (the twin: down, still gone after)
-        sceVu0CopyVector(out.heading, coop::g_partner.heading);
-        out.since_attack = coop::g_partner.since_attack;
-        out.chara = coop::g_partner.loaded_chara;
+        sceVu0CopyVector(out.position, coop::CurBody().pos); // (the twin: down, still gone after)
+        sceVu0CopyVector(out.heading, coop::CurBody().heading);
+        out.since_attack = coop::CurBody().since_attack;
+        out.chara = coop::CurBody().loaded_chara;
         return true;
     }
-    return false;
+    // coop-six wave 2d: players 3-6's bodies (test seats only; CoopBodyTarget, in their own BodyScope)
+    out.partner = true;
+    return CoopBodyTarget(index, out.position, out.heading, &out.since_attack, &out.chara);
 }
 
 // The player the current monster goes after: the nearest it can go after, held until another is nearer by kSwitchMargin (or the one
@@ -139,6 +142,11 @@ Target TargetOf(int monster_no) {
     int held = g_target[monster_no];
 
     if (held < 0 || held >= coop::kMaxPlayers || !can[held] || distance[nearest] + kSwitchMargin < distance[held]) {
+        // Test hook (DC_COOP_TEST_TARGETS=1): each change of whom a monster goes after, by player number (index + 1).
+        if (static const bool said = TestEnvOn("DC_COOP_TEST_TARGETS"); said && held != nearest) {
+            std::fprintf(stderr, "coop-target: monster %d goes after player %d (was %d) at link tick %lld\n", monster_no, nearest + 1, held + 1,
+                         (long long) NetplayLinkTick());
+        }
         held = nearest;
     }
     g_target[monster_no] = held;
@@ -348,9 +356,20 @@ void CMonstorUnit::CheckViewLevel() {
     // her only while she stands (CoopPartnerTarget). DC_COOP_MUTATE=viewdown is the twin.
     bool partner = CoopPartnerTarget(partner_position, nullptr, nullptr, nullptr);
 
-    if (!partner && coop::Enabled() && coop::g_partner.visible && coop::g_partner.down > 0 && !coop::Mutated("viewdown")) {
-        sceVu0CopyVector(partner_position, coop::g_partner.pos);
+    if (!partner && coop::Enabled() && coop::CurBody().visible && coop::CurBody().down > 0 && !coop::Mutated("viewdown")) {
+        sceVu0CopyVector(partner_position, coop::CurBody().pos);
         partner = true;
+    }
+
+    // coop-six wave 2d (Jep 11-17: anything that responds to a character responds to the nearest of all players): the bodies of
+    // players 3-6 wake monsters too (test seats only; none with two players).
+    sceVu0FVECTOR more[coop::kMaxPlayers];
+    int           more_count = 0;
+
+    for (int slot = 2; slot < coop::kMaxPlayers; slot++) {
+        if (CoopBodyTarget(slot, more[more_count], nullptr, nullptr, nullptr)) {
+            more[more_count++][3] = 1;
+        }
     }
 
     int active_count = 0;
@@ -381,6 +400,9 @@ void CMonstorUnit::CheckViewLevel() {
 
             by_partner = to_partner < distance;
             distance = std::min(distance, to_partner);
+        }
+        for (int k = 0; k < more_count; k++) {
+            distance = std::min(distance, DistVector(more[k], monster_position));
         }
 
         monster[i].player_distance = distance;
@@ -504,6 +526,12 @@ void CMonstorUnit::MoveCheck2() {
     if (!stopped && !coop::Mutated("monster_body") && CoopPartnerTarget(partner_position, nullptr, nullptr, nullptr)) {
         stopped = StepsInto(self, position, next_position, displacement, partner_position);
     }
+    // coop-six wave 2d: and into the bodies of players 3-6 (test seats only).
+    for (int slot = 2; !stopped && !coop::Mutated("monster_body") && slot < coop::kMaxPlayers; slot++) {
+        if (CoopBodyTarget(slot, partner_position, nullptr, nullptr, nullptr)) {
+            stopped = StepsInto(self, position, next_position, displacement, partner_position);
+        }
+    }
 
     if (stopped) {
         self.movement[0] = 0;
@@ -578,7 +606,7 @@ void TargetOpcodeCheck() {
         NowMonstorUnit->current_monster = i;
         _GET_CHR_ID(&slot, 1);
         NowMonstorUnit->current_monster = saved;
-        std::printf("coop-debug: monster %d after p2 reads chr id %d (p2 member %d, p1 member %d)\n", i, answer.i, g_partner.loaded_chara,
+        std::printf("coop-debug: monster %d after p2 reads chr id %d (p2 member %d, p1 member %d)\n", i, answer.i, CurBody().loaded_chara,
                     (int) UserStatus->cur_chara);
     }
 }

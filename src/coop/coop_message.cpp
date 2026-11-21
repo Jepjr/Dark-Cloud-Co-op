@@ -707,7 +707,11 @@ struct Dry {
     float before = 0.0f;
 };
 
-Dry g_dry;
+// coop-six wave 1: one per body (by slot), CurDry() the one CurBody() has.
+Dry g_drys[kMaxPlayers];
+Dry &CurDry() {
+    return g_drys[CurSlot()];
+}
 
 bool DryMessage(int message) {
     return message == kDryLow || message == kDryLimit;
@@ -721,7 +725,7 @@ bool HerCopyTogether() {
 // coop-pt1109c (Jep's 11-09 playtest 1i: "thirst limit" over the big chest's screen): retail shuts his message window through his own presentation
 // (DngMessMan.enabled = false in its Init); hers had no such close through hers, and came back when it ends. DC_COOP_MUTATE=dry_over_her_chest (twin): over it, as before.
 bool HerDryShown() {
-    return HerCopyTogether() && g_dry.message != -1 && (!PartnerPresenting() || Mutated("dry_over_her_chest"));
+    return HerCopyTogether() && CurDry().message != -1 && (!PartnerPresenting() || Mutated("dry_over_her_chest"));
 }
 
 } // namespace
@@ -750,73 +754,73 @@ bool DngMesEnabledHere() {
 }
 
 void PartnerDryStep(int chara, float water_max, float water_now) {
-    if (chara != g_dry.chara) {
-        g_dry = Dry{};
-        g_dry.chara = chara;
-        g_dry.before = water_now;
+    if (chara != CurDry().chara) {
+        CurDry() = Dry{};
+        CurDry().chara = chara;
+        CurDry().before = water_now;
     }
 
-    float before = g_dry.before;
+    float before = CurDry().before;
     float threshold = 0.1f * water_max;
 
-    g_dry.before = water_now;
+    CurDry().before = water_now;
 
-    if (g_dry.timer > 0 && --g_dry.timer == 0) {
-        g_dry.message = -1;
+    if (CurDry().timer > 0 && --CurDry().timer == 0) {
+        CurDry().message = -1;
     }
 
-    if (threshold < water_now && g_dry.message == kDryLow) {
-        g_dry.message = -1;
+    if (threshold < water_now && CurDry().message == kDryLow) {
+        CurDry().message = -1;
     }
 
-    if (0.0f < water_now && g_dry.message == kDryLimit) {
-        g_dry.message = -1;
+    if (0.0f < water_now && CurDry().message == kDryLimit) {
+        CurDry().message = -1;
     }
 
-    if (threshold <= before + 0.5f && !(threshold <= water_now - 0.5f) && g_dry.message == -1) {
-        g_dry.message = kDryLow;
-        g_dry.timer = 0xF0;
+    if (threshold <= before + 0.5f && !(threshold <= water_now - 0.5f) && CurDry().message == -1) {
+        CurDry().message = kDryLow;
+        CurDry().timer = 0xF0;
     }
 
-    if (water_now <= 0.0f && (g_dry.message == -1 || g_dry.message == kDryLimit)) {
-        if (g_dry.message != kDryLimit) {
+    if (water_now <= 0.0f && (CurDry().message == -1 || CurDry().message == kDryLimit)) {
+        if (CurDry().message != kDryLimit) {
             std::fprintf(stderr, "coop-drymes: member %d's thirst at its limit (her message %#x)\n", chara, kDryLimit);
         }
 
-        g_dry.message = kDryLimit;
-        g_dry.timer = 0x9FFF6;
+        CurDry().message = kDryLimit;
+        CurDry().timer = 0x9FFF6;
     }
 }
 
 int DngMesDrawn() {
     int drawn = g_arrival.message >= 0 ? g_arrival.message // coop-pt1111h: this copy's own floor notice
-                : HerDryShown() && (DngMessMan.message < 0 || DryMessage(DngMessMan.message) || !DngMesOwnShown()) ? g_dry.message
+                : HerDryShown() && (DngMessMan.message < 0 || DryMessage(DngMessMan.message) || !DngMesOwnShown()) ? CurDry().message
                                                                                                              : DngMessMan.message;
 
     // Test hook (x-p2-hurt -Case thirst): what the dungeon's message draw shows, every 30th draw.
     if (static int wait = 0; TestEnv("DC_COOP_TEST_P2HURT") != nullptr && --wait <= 0) {
         wait = 30;
         std::fprintf(stderr, "coop-drymes: p%d draws dungeon message %d (the game's %d, hers %d)\n", NetplayLocalPlayer(), drawn,
-                     DngMessMan.message, g_dry.message);
+                     DngMessMan.message, CurDry().message);
     }
 
     return drawn;
 }
 
 int PartnerDryMessage() {
-    return g_dry.message;
+    return CurDry().message;
 }
 
 // coop-warmreset (WS7): the system message's owner tag and her thirst slot as a fresh copy has them (a job's thirst at its limit said
 // "thirst at its limit" only on entering it, so a job after one at the limit never said it; both copies reset alike).
 void MessageResetForJob() {
     g_sys = Tagged{};
-    g_dry = Dry{};
+    CurDry() = Dry{};
     g_arrival = ArrivalNotice{}; // coop-pt1111h
 }
 
 int MessageJobDry() {
-    return g_dry.message;
+    return CurDry().message;
 }
 
 } // namespace coop

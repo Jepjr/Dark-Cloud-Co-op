@@ -33,7 +33,7 @@
 #include "userstatus.hpp"
 
 #include "coop/coop_actor.hpp"  // coop-swapcombo: kMaxPlayers
-#include "coop/coop_combat.hpp" // coop-swapcombo: g_combat (her charge and throw)
+#include "coop/coop_combat.hpp" // coop-swapcombo: CurCombat() (her charge and throw)
 #include "coop/coop_core.hpp"
 #include "coop/coop_fullmenu.hpp" // coop-localmenu: FullMenuLocalPick
 #include "coop/coop_inventory.hpp"
@@ -204,7 +204,7 @@ void LockPlayer(bool lock) {
 // trade3: whether a player is in an action (his: the game's BtActStatus; hers: her swing, charge or throw), and whether the swap
 // question therefore leaves them unheld (see StepPrompt). Reads the simulation only, every copy alike.
 bool SwapInAction(int port) {
-    return port == 0 ? BtActStatus.action_on != 0 : g_partner.attacking || g_combat.charging || g_combat.throw_stage != 0;
+    return port == 0 ? BtActStatus.action_on != 0 : CurBody().attacking || CurCombat().charging || CurCombat().throw_stage != 0;
 }
 
 bool SwapHeldOff(int port) {
@@ -223,7 +223,7 @@ void Close() {
 // house): the swap question between the players (g_prompt) is the linked pair's, read from the shared world (their members, the
 // partner body, the town's Members). Player 2 asked for Toan, player 1's menu held the question up unanswered, and she walked out
 // of the room meanwhile: the split left the question active on both copies. Apart, InTownQuestion is false, so the question read
-// the floor's partner body for the asker's member: g_partner.loaded_chara, -1 apart, and the popup's name table took index -1
+// the floor's partner body for the asker's member: CurBody().loaded_chara, -1 apart, and the popup's name table took index -1
 // (a wild pointer). Its step held player 1's pad (LockPlayer) on his copy alone. A trade apart is the trade across zones' (g_apart),
 // never this one: on the first step after a split, on every copy alike, the question ends (as the asker's withdrawal does: no
 // trade, the pad given back); the asker may ask again apart. DC_COOP_MUTATE=swap_survives_split (twin): it lives on, as before.
@@ -232,7 +232,7 @@ bool EndQuestionApart(const char *where) {
         return false;
     }
     std::fprintf(stderr, "coop: swap question ended: the copies went apart (player %d asked player %d for %d; %s, link tick %lld; the partner body's member here %d)\n",
-                 g_prompt.asker + 1, 2 - g_prompt.asker, g_prompt.wanted, where, (long long) NetplayLinkTick(), g_partner.loaded_chara);
+                 g_prompt.asker + 1, 2 - g_prompt.asker, g_prompt.wanted, where, (long long) NetplayLinkTick(), CurBody().loaded_chara);
     Close();
     g_prompt = Prompt{};
     return true;
@@ -365,7 +365,7 @@ bool ChangePlayer(int chara, MemberWhy why = MemberWhy::kChange) {
 // trade undone. Each player's member is kept here (per player, the state set's, every copy alike: kMaxPlayers, 3+ ready), written
 // where a member really changes (ChangePlayer for the game's player, his Characters page, a trade, a trade across zones), and at
 // each floor's first tick of play (the floor's opening scene played by retail's Toan, as retail's) player 1 becomes his kept
-// member again; a town stays retail's, Toan's model alone. Player 2's is her pick (g_partner.choice), which her copy apart already
+// member again; a town stays retail's, Toan's model alone. Player 2's is her pick (CurBody().choice), which her copy apart already
 // plays on each floor (coop_worlds' become). DC_COOP_MUTATE=member_reset_retail (twin): no restore, retail's reset stands.
 // coop-memberowner: the members themselves are coop_members.cpp's (g_member_of, written by SetMember alone).
 bool g_member_restore_due = false;
@@ -412,9 +412,9 @@ void MemberRestoreTick() {
     }
     const int slot = UserStatus->equipped_weapon_slot[kept];
 
-    if (!MemberAvailable(UserStatus, kept) || slot < 0 || slot >= 11 || UserStatus->hp[kept] <= 0 || (g_partner.loaded_chara >= 0 && g_partner.choice == kept)) {
+    if (!MemberAvailable(UserStatus, kept) || slot < 0 || slot >= 11 || UserStatus->hp[kept] <= 0 || (CurBody().loaded_chara >= 0 && CurBody().choice == kept)) {
         std::fprintf(stderr, "coop: player 1's kept member %d cannot play this floor (party %d, slot %d, life %d, her pick %d): he stays %d\n", kept,
-                     (int) UserStatus->party_size, slot, (int) UserStatus->hp[kept], g_partner.choice, (int) UserStatus->cur_chara);
+                     (int) UserStatus->party_size, slot, (int) UserStatus->hp[kept], CurBody().choice, (int) UserStatus->cur_chara);
         return;
     }
     const int was = UserStatus->cur_chara;
@@ -439,9 +439,9 @@ int TownAlliesPlays(int player); // (below: the member a player plays in town, a
 // DC_COOP_MUTATE=deadswap (twin): no such rule, as before (only the partner's fall dropped an open question).
 bool ActorDownForTrade(int index) {
     if (index == 0) {
-        return g_combat.player_down > 0 || UserStatus->hp[UserStatus->cur_chara] <= 0;
+        return CurCombat().player_down > 0 || UserStatus->hp[UserStatus->cur_chara] <= 0;
     }
-    return index == 1 && (g_partner.down > 0 || Life() <= 0); // (the one partner body today; more players add theirs here)
+    return index == 1 && (CurBody().down > 0 || Life() <= 0); // (the one partner body today; more players add theirs here)
 }
 
 bool MemberWithoutLife(int member) {
@@ -465,7 +465,7 @@ int TradeMemberOf(int index) {
     if (UserStatus == nullptr) {
         return -1;
     }
-    return index == 0 ? (int) UserStatus->cur_chara : index == 1 ? g_partner.loaded_chara : ActorChara(index);
+    return index == 0 ? (int) UserStatus->cur_chara : index == 1 ? CurBody().loaded_chara : ActorChara(index);
 }
 
 // Yes: the two trade members. The partner's new member loads on the next tick (PickPartner).
@@ -487,7 +487,7 @@ void Trade() {
         return;
     }
     int player = UserStatus->cur_chara;
-    int partner = g_partner.loaded_chara;
+    int partner = CurBody().loaded_chara;
 
     // coop-deadswap: never a player put onto a member with no life (the question's step drops it first; this is the last word).
     if (MemberWithoutLife(player) || MemberWithoutLife(partner)) {
@@ -522,7 +522,7 @@ bool PromptChangePlayer(int chara, MemberWhy why) {
 }
 
 bool PromptTradeForTest() {
-    const int partner = g_partner.loaded_chara;
+    const int partner = CurBody().loaded_chara;
 
     Trade();
     return UserStatus->cur_chara == partner;
@@ -679,7 +679,7 @@ void ApartApply(int own, int other) {
     }
     g_apart_traded = true;
     std::fprintf(stderr, "coop: apart trade applied on this copy (player %d): it plays %d (%s), player %d plays %d (%s)%s\n", ApartSelf(), own,
-                 kNames[own], 3 - ApartSelf(), other, kNames[other], g_apart_due >= 0 ? "; its change at its next tick of play" : "");
+                 kNames[own], coop::OtherOf(ApartSelf()), other, kNames[other], g_apart_due >= 0 ? "; its change at its next tick of play" : "");
     char line[96];
 
     std::snprintf(line, sizeof line, "Traded: you are now %s", kNames[own]);
@@ -705,7 +705,7 @@ void ApartAsk(int wanted) {
     }
     g_apart = ApartTrade{};
     g_apart.role = 1;
-    g_apart.other = 3 - ApartSelf();
+    g_apart.other = coop::OtherOf(ApartSelf());
     g_apart.mine = mine;
     g_apart.theirs = theirs;
     g_apart.asker_held = CoopWorldsCallPadButtons();
@@ -758,10 +758,10 @@ void StepApartTrade() {
     static int linked_ticks = 0;
 
     linked_ticks = g_apart_traded && !CoopWorldsApart() && NetplayLinkUp() ? linked_ticks + 1 : 0; // (only after a trade across zones: the fidelity row's globals)
-    if (g_apart_traded && !said_together && linked_ticks >= 2 && g_partner.choice >= 0) {
+    if (g_apart_traded && !said_together && linked_ticks >= 2 && CurBody().choice >= 0) {
         said_together = true;
         std::fprintf(stderr, "coop-test: apart trade: together again: player 1 plays %d, player 2 plays %d (picked %d), kept %d %d\n", (int) TradeStatus()->cur_chara,
-                     g_partner.loaded_chara, g_partner.choice, g_member_of[0], g_member_of[1]);
+                     CurBody().loaded_chara, CurBody().choice, g_member_of[0], g_member_of[1]);
     }
     // coop-rc3misc (rc3 landing red, PC-02 loaded: 46 s, no 'together'): the escape goes to the town the other went to, after he is
     // heard there (his town loaded, its first visit's mark sent before that word). Escaping on her own clock, a slow town load of
@@ -913,7 +913,7 @@ void PromptApartTradeTick() {
     if (apart_ask && !apart_said && CoopWorldsApart()) {
         apart_said = true;
         std::fprintf(stderr, "coop-test: apart ask: apart here (player %d's copy, task %d, partner member %d, choice %d)\n", NetplayLocalPlayer(),
-                     (int) gameTask, g_partner.loaded_chara, g_partner.choice);
+                     (int) gameTask, CurBody().loaded_chara, CurBody().choice);
     }
 
     // (coop-memberowner: no word of the other's member after 600 apart ticks, said once: the apart_other_unknown twin's stop)
@@ -1045,7 +1045,7 @@ int CharaWheelPick(int chara, int knocked_out) {
         return 0;
     }
     const bool apart = CoopWorldsApart();
-    const int  other = apart ? ApartOtherMember() : g_partner.loaded_chara;
+    const int  other = apart ? ApartOtherMember() : CurBody().loaded_chara;
 
     if (other < 0 || chara != other) {
         return 0;
@@ -1171,13 +1171,13 @@ void AskActionTrace() {
     last_tick = NetplayLinkTick();
     for (int who = 0; who < 2; who++) {
         Trace      &t = trace[who];
-        const bool  busy = who == 0 ? BtActStatus.action_on != 0 : g_partner.attacking;
-        CCharacter *body = who == 0 ? &CharaMain : g_partner.chara;
+        const bool  busy = who == 0 ? BtActStatus.action_on != 0 : CurBody().attacking;
+        CCharacter *body = who == 0 ? &CharaMain : CurBody().chara;
 
         if (body == nullptr || t.said) {
             continue;
         }
-        const float *pos = who == 0 ? CharaMain.pos : g_partner.pos;
+        const float *pos = who == 0 ? CharaMain.pos : CurBody().pos;
 
         if (!t.armed) {
             if (g_prompt.active && !g_prompt.revive && busy) {
@@ -1244,9 +1244,9 @@ void StepSwapQuestion() {
 
     // The member asked for is no longer the other's (a swap, a floor, a knockout): nothing to ask.
     // (coop-townally: in a town the members' own word: the game's player is Toan there, the partner body her town walker's)
-    int theirs = town ? TownAlliesPlays(target) : target == 0 ? UserStatus->cur_chara : g_partner.loaded_chara;
+    int theirs = town ? TownAlliesPlays(target) : target == 0 ? UserStatus->cur_chara : CurBody().loaded_chara;
 
-    if (theirs != g_prompt.wanted || (!town && g_partner.down > 0)) {
+    if (theirs != g_prompt.wanted || (!town && CurBody().down > 0)) {
         std::printf("coop: swap question dropped\n");
         Close();
         return;
@@ -1411,7 +1411,7 @@ void StepSwapQuestion() {
 
 bool MenuCharaAsks(int chara) {
     // (her menu's view has her member in place, so her picks never name it)
-    if (!Enabled() || UserStatus == nullptr || g_partner.loaded_chara < 0 || chara != g_partner.loaded_chara || Mutated("menu_takes_partner")) {
+    if (!Enabled() || UserStatus == nullptr || CurBody().loaded_chara < 0 || chara != CurBody().loaded_chara || Mutated("menu_takes_partner")) {
         return false;
     }
     std::fprintf(stderr, "coop: the menu's Cross on the other player's member %d leaves the player's member %d in place\n", chara,
@@ -1449,7 +1449,7 @@ bool PromptQuestion(PromptView *view) {
     view->asker = g_prompt.asker + 1;
     view->revive = g_prompt.revive;
     view->wanted = g_prompt.wanted;
-    view->own = InTownQuestion() ? TownAlliesPlays(g_prompt.asker) : g_prompt.asker == 0 ? UserStatus->cur_chara : g_partner.loaded_chara; // (coop-townally)
+    view->own = InTownQuestion() ? TownAlliesPlays(g_prompt.asker) : g_prompt.asker == 0 ? UserStatus->cur_chara : CurBody().loaded_chara; // (coop-townally)
     view->spot = g_prompt.spot;
     view->cursor = QuestionLocal() ? OwnQuestion().cursor : g_prompt.cursor; // coop-wave2: the asked player's own hand
     view->ticks = g_prompt.ticks;
@@ -1622,7 +1622,7 @@ void TownAlliesApply(int player, int chara) {
     if (CoopWorldsApart() ? chara == ApartOtherMember() : holder >= 0) {
         if (CoopWorldsApart() || (p <= 1 && holder <= 1)) {
             std::fprintf(stderr, "coop-allies: player %d asks for member %d (%s), player %d's, in town: a trade\n", player, chara, kNames[chara],
-                         CoopWorldsApart() ? 3 - CoopWorldsSelf() : holder + 1);
+                         CoopWorldsApart() ? coop::OtherOf(CoopWorldsSelf()) : holder + 1);
             AskSwap(p, chara);
             return;
         }
@@ -1657,12 +1657,12 @@ int MenuCharaChangeTaken(int wanted) {
         return -1;
     }
 
-    if (!Enabled() || g_partner.loaded_chara < 0 || player < 0) {
+    if (!Enabled() || CurBody().loaded_chara < 0 || player < 0) {
         return wanted;
     }
 
     // coop-localmenu 3c: her local menu's pick, or his of her member, goes to every copy as a command (FullMenuLocalPick).
-    if (FullMenuLocalPick(2, wanted) || (wanted == g_partner.loaded_chara && FullMenuLocalPick(1, wanted))) {
+    if (FullMenuLocalPick(2, wanted) || (wanted == CurBody().loaded_chara && FullMenuLocalPick(1, wanted))) {
         UserStatus->cur_chara = (s8) player;
         return -1;
     }
@@ -1670,7 +1670,7 @@ int MenuCharaChangeTaken(int wanted) {
     // (coop-wave2: "the menus player 2 holds" (menu_owner 2, her claim of retail's menu) are retired: her menu is her own local one,
     // whose pick is FullMenuLocalPick's above.)
 
-    if (wanted == g_partner.loaded_chara && !Mutated("samechara")) {
+    if (wanted == CurBody().loaded_chara && !Mutated("samechara")) {
         UserStatus->cur_chara = (s8) player;
         AskSwap(0, wanted);
         std::printf("coop: 1P's menu asks for the partner's %d; the player stays %d\n", wanted, player);

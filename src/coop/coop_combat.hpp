@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "platform/input.hpp"
+#include "coop/coop_actor.hpp" // coop-six: kMaxPlayers
 #include "healeffect.hpp"
 
 namespace dc::game {
@@ -195,7 +196,13 @@ struct Combat {
     bool operator==(const Combat &) const = default;
 };
 
-extern Combat g_combat;
+// coop-six wave 1: each player's fighting, by player number - 1, beside g_bodies (coop_core.hpp): CurCombat() is the body's
+// that a BodyScope points at, slot 1 (the partner's) outside one.
+extern Combat  g_combats[kMaxPlayers];
+extern Combat *g_body_combat;
+inline Combat &CurCombat() {
+    return *g_body_combat;
+}
 // coop-p2actions: her first-person view (retail's R2 view, GAME_TASK_EYE_CAMERA) is on, on every copy alike; its eye and the
 // point it looks at (EyeCamera's). Her own copy draws from it (CoopViewChoose).
 bool PartnerFirstPerson();
@@ -223,7 +230,7 @@ bool CombatTestPad(InputPadState &pad);
 // (MenuFilterPort); 0 unless set.
 std::uint16_t CombatTestP1Buttons();
 
-// Puts all of combat's state (g_combat, the floor it last saw, whom each monster goes after) back as a
+// Puts all of combat's state (CurCombat(), the floor it last saw, whom each monster goes after) back as a
 // fresh boot has it. CoopResetForSession calls it when a linked session starts over.
 void CombatResetForSession();
 
@@ -333,6 +340,7 @@ void DownTestTick();
 
 // Whether owner (a hit's) is the partner's: its character, on the floor, not the controlled one's.
 bool PartnerHit(int owner);
+int  HitBodySlot(int owner); // coop-six wave 2d: the body slot whose member owner is, -1 the game's player's
 
 // Wears the partner's weapon as BattleSubWeaponDmg wears the player's (break, Auto Repair Powder and
 // all); 1 or 2 when it broke, as that returns.
@@ -349,7 +357,7 @@ void Shoot();
 void StepAttack();
 void StepShots();
 void TakeHits();
-void BeginHurt(int hurt, int kind); // coop-p2hurt: her hurt motion from g_combat.blow
+void BeginHurt(int hurt, int kind); // coop-p2hurt: her hurt motion from CurCombat().blow
 
 // coop-p2hurt2 (p2-like-p1): retail's ambient pulse on a player's body after a hit or a revive (setUnitAmbientAnime: the model
 // lit to a colour and back over `speed` draws, `time` times; unitAmbientAnime steps it each draw). Player 1's is retail's own; each

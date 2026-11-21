@@ -647,8 +647,15 @@ bool Mutated(const char *feature) {
 }
 
 // This copy's player in the link (1 or 2), up or not: game.netplay, or DC_NETPLAY.
+int PeerPlayer(); // coop-six (below Player)
+
 int Player() {
     return NetplayRole(); // game.netplay or DC_NETPLAY (one client: as it hosts or joins)
+}
+
+// coop-six (wave 0): the other copy's player (two copies link today; wave 4 gives each world's copies a table).
+int PeerPlayer() {
+    return coop::OtherOf(Player());
 }
 
 // A building's number in a town's zone (its floor field, -1 outdoors): from its name ("i01h06"), the same on
@@ -1237,7 +1244,7 @@ void StandForMerge() {
 
 void UpdateStatus() {
     char where[96];
-    int  other = 3 - Player();
+    int  other = PeerPlayer();
 
     if (!g_state.peer_heard) {
         std::snprintf(g_state.status, sizeof g_state.status, "Apart: player %d not heard from", other);
@@ -2280,7 +2287,7 @@ void Scan(std::chrono::steady_clock::time_point now) {
             g_sync.made[msg.id] = now;
             g_sync.sent[msg.id] = msg;
             std::fprintf(stderr, "worlds: sync: %s %d changed here (from version %u at tick %lld), record %u for player %d\n", kRegionNames[r], i,
-                         msg.base, (long long) msg.tick, msg.id, 3 - Player());
+                         msg.base, (long long) msg.tick, msg.id, PeerPlayer());
         }
     }
 }
@@ -2465,7 +2472,7 @@ bool Receive(const void *data, int size) {
 
     std::memcpy(&msg, data, sizeof msg);
 
-    if (msg.magic != kSlotMagic || msg.player != (std::uint32_t) (3 - Player())) {
+    if (msg.magic != kSlotMagic || msg.player != (std::uint32_t) (PeerPlayer())) {
         return false;
     }
 
@@ -2787,41 +2794,42 @@ void QueueProgress(std::int32_t what, std::int32_t a, std::int32_t b, std::int32
     g_state.progress_out.push_back(progress);
     g_state.progress_sent[progress.id] = progress; // coop-catchuprace (ApplyLateProgress)
     g_state.progress_due = std::chrono::steady_clock::now();
+    const int to = PeerPlayer(); // (whom the log lines below name)
     if (what == kWhatFlag) {
         char name[48];
 
         const bool marked = c == kFlagMap && (b & kMapFlagInit) != 0;
 
-        std::fprintf(stderr, "worlds: progress %u for player %d: %s = %d (clock %lld ms)%s\n", progress.id, 3 - Player(), FlagName(c, a, d, name, sizeof name),
+        std::fprintf(stderr, "worlds: progress %u for player %d: %s = %d (clock %lld ms)%s\n", progress.id, to, FlagName(c, a, d, name, sizeof name),
                      c == kFlagMap ? b & 1 : b, ClockMs(), marked ? ", its first-visit mark with it" : "");
     } else if (what == kWhatParty) {
-        std::fprintf(stderr, "worlds: progress %u for player %d: party of %d (clock %lld ms)\n", progress.id, 3 - Player(), a, ClockMs());
+        std::fprintf(stderr, "worlds: progress %u for player %d: party of %d (clock %lld ms)\n", progress.id, to, a, ClockMs());
     } else if (what == kWhatGate) {
-        std::fprintf(stderr, "worlds: progress %u for player %d: gate open in dungeon %d floor %d (clock %lld ms)\n", progress.id, 3 - Player(), c, a,
+        std::fprintf(stderr, "worlds: progress %u for player %d: gate open in dungeon %d floor %d (clock %lld ms)\n", progress.id, to, c, a,
                      ClockMs());
     } else if (what == kWhatUra) {
-        std::fprintf(stderr, "worlds: progress %u for player %d: back half unlocked in dungeon %d floor %d (clock %lld ms)\n", progress.id, 3 - Player(), c,
+        std::fprintf(stderr, "worlds: progress %u for player %d: back half unlocked in dungeon %d floor %d (clock %lld ms)\n", progress.id, to, c,
                      a, ClockMs());
     } else if (what == kWhatGain) {
-        std::fprintf(stderr, "worlds: progress %u for player %d: gain %d of %d by %d (clock %lld ms)\n", progress.id, 3 - Player(), a, b, c, ClockMs());
+        std::fprintf(stderr, "worlds: progress %u for player %d: gain %d of %d by %d (clock %lld ms)\n", progress.id, to, a, b, c, ClockMs());
     } else if (what == kWhatCall) {
-        std::fprintf(stderr, "worlds: progress %u for player %d: a call to dungeon %d floor %d from floor %d (clock %lld ms)\n", progress.id, 3 - Player(), c,
+        std::fprintf(stderr, "worlds: progress %u for player %d: a call to dungeon %d floor %d from floor %d (clock %lld ms)\n", progress.id, to, c,
                      a, d, ClockMs());
     } else if (what == kWhatArrive) {
         std::fprintf(stderr, "worlds: progress %u for player %d: story arrival in map %d (event %d) step %d, starter %d (clock %lld ms)\n", progress.id,
-                     3 - Player(), a, b, c, d, ClockMs());
+                     to, a, b, c, d, ClockMs());
     } else if (what == kWhatNotice) {
-        std::fprintf(stderr, "worlds: progress %u for player %d: player %d found item %d (%s, dungeon %d floor %d) (clock %lld ms)\n", progress.id, 3 - Player(),
+        std::fprintf(stderr, "worlds: progress %u for player %d: player %d found item %d (%s, dungeon %d floor %d) (clock %lld ms)\n", progress.id, to,
                      Player(), a, b != 0 ? "every player hears" : "its floor hears", c, d, ClockMs());
     } else if (what == kWhatTrade) {
-        std::fprintf(stderr, "worlds: progress %u for player %d: trade step %d (%d %d %d) (clock %lld ms)\n", progress.id, 3 - Player(), d, a, b, c, ClockMs());
+        std::fprintf(stderr, "worlds: progress %u for player %d: trade step %d (%d %d %d) (clock %lld ms)\n", progress.id, to, d, a, b, c, ClockMs());
     } else if (what == kWhatDoorCall) {
-        std::fprintf(stderr, "worlds: progress %u for player %d: a call from %s (clock %lld ms)\n", progress.id, 3 - Player(),
+        std::fprintf(stderr, "worlds: progress %u for player %d: a call from %s (clock %lld ms)\n", progress.id, to,
                      b != 0 ? "the cave door" : "a room's door", ClockMs());
     } else if (what == kWhatDoorAnswer) {
-        std::fprintf(stderr, "worlds: progress %u for player %d: the door call's answer %d (clock %lld ms)\n", progress.id, 3 - Player(), c, ClockMs());
+        std::fprintf(stderr, "worlds: progress %u for player %d: the door call's answer %d (clock %lld ms)\n", progress.id, to, c, ClockMs());
     } else {
-        std::fprintf(stderr, "worlds: progress %u for player %d: %s %d %d (dungeon %d floor %d)\n", progress.id, 3 - Player(),
+        std::fprintf(stderr, "worlds: progress %u for player %d: %s %d %d (dungeon %d floor %d)\n", progress.id, to,
                      what == kWhatAtla ? "atla" : "floor", a, b, c, d);
     }
     std::fflush(stderr);
@@ -3035,7 +3043,7 @@ void TakeProgress(const Progress &progress) {
     // DC_WORLDS_MUTATE=late_progress_direct (twin): applied at once (or dropped once merged), as before.
     const bool late = Player() == 1 && progress.player == 2 && NetplayCatchLastBlobGone() && !Mutated("late_progress_direct");
 
-    if (Player() == 0 || (!g_state.apart && !late) || progress.player != (std::uint32_t) (3 - Player())) {
+    if (Player() == 0 || (!g_state.apart && !late) || progress.player != (std::uint32_t) (PeerPlayer())) {
         return; // only apart; a merge waits until neither copy has anything unacknowledged
     }
 
@@ -3432,7 +3440,7 @@ bool Receive(const void *data, int size) {
     NowMsg msg;
 
     std::memcpy(&msg, data, sizeof msg);
-    if (msg.kind == kCharaNow && msg.player == (std::uint32_t) (3 - Player()) && (g_state.apart || g_state.merge_pending) &&
+    if (msg.kind == kCharaNow && msg.player == (std::uint32_t) (PeerPlayer()) && (g_state.apart || g_state.merge_pending) &&
         (!g_stats.peer_set || msg.seq > g_stats.peer.seq)) {
         g_stats.peer = msg;
         g_stats.peer_set = true;
@@ -3496,7 +3504,7 @@ void Merge() {
 
         if (!take) {
             std::snprintf(line, sizeof line, "stats: character %d changed on both copies apart: this copy's stands (it plays %d, player %d plays %d)", c, here,
-                          3 - Player(), there);
+                          PeerPlayer(), there);
             Log(line);
             continue;
         }
@@ -3513,7 +3521,7 @@ void Merge() {
             NetplayCatchupDelta(delta); // a catch-up joiner's replay puts them in on the same tick
         }
         std::snprintf(line, sizeof line, "stats: character %d's life %d (to %d), water %.1f, ailments 0x%x from player %d (it played them apart)%s", c,
-                      (int) now.hp, (int) now.next_hp, now.water_now, (unsigned) now.ailments, 3 - Player(), both ? " (both changed: it plays them)" : "");
+                      (int) now.hp, (int) now.next_hp, now.water_now, (unsigned) now.ailments, PeerPlayer(), both ? " (both changed: it plays them)" : "");
         Log(line);
     }
 }
@@ -4166,7 +4174,7 @@ void ScenePoseTick() {
             CharaMain.GetRotation(saved.rotation);
             saved.motion = CharaMain.motion_no;
             saved.flags = CharaMain.motion_flags;
-            std::fprintf(stderr, "worlds: scene view: this copy's player stands in for player %d's in its scene (at %.0f %.0f %.0f)\n", 3 - Player(),
+            std::fprintf(stderr, "worlds: scene view: this copy's player stands in for player %d's in its scene (at %.0f %.0f %.0f)\n", PeerPlayer(),
                          view.place[0], view.place[1], view.place[2]);
             std::fflush(stderr);
         }
@@ -4198,7 +4206,7 @@ bool CoopWorldsSceneView(float *eye, float *ref, float *roll) {
 
     if ((view != nullptr) != said) {
         said = view != nullptr;
-        std::fprintf(stderr, "worlds: scene view %s: player %d's opening scene of floor %d %s\n", said ? "on" : "off", 3 - Player(),
+        std::fprintf(stderr, "worlds: scene view %s: player %d's opening scene of floor %d %s\n", said ? "on" : "off", PeerPlayer(),
                      UserStatus != nullptr ? (int) UserStatus->cur_floor + 1 : 0, said ? "shown on this copy, from its camera" : "no longer shown");
         std::fflush(stderr);
     }
@@ -4283,7 +4291,7 @@ void CoopWorldsJoinAsLoad(bool stays, int peer_mode, int peer_map, int peer_floo
     g_state.presence_due = std::chrono::steady_clock::now();
     g_joinload_landing = !stays;
     std::snprintf(line, sizeof line, "joinload: apart from the join on (no link): this copy (player %d) %s; player %d in mode %d map %d floor %d", Player(),
-                  stays ? "stays where it plays" : "loads in as a fresh load", 3 - Player(), peer_mode, peer_map, peer_floor);
+                  stays ? "stays where it plays" : "loads in as a fresh load", PeerPlayer(), peer_mode, peer_map, peer_floor);
     Log(line);
     // The deepest floors and the party as this copy holds them now (the joiner's: the host's save it just took), as a split does.
     if (CUserStatus *floors = UserStatus != nullptr ? UserStatus : SaveData != nullptr ? (CUserStatus *) SaveData->GetDngStatus() : nullptr) {
@@ -4349,7 +4357,7 @@ static void CheckInHeard(const char *what) {
     if (g_state.probes_sent > 0) {
         char line[160];
 
-        std::snprintf(line, sizeof line, "apart: player %d answered the check-in (%s) after %d probes: still here", 3 - Player(), what, g_state.probes_sent);
+        std::snprintf(line, sizeof line, "apart: player %d answered the check-in (%s) after %d probes: still here", PeerPlayer(), what, g_state.probes_sent);
         Log(line);
     }
     g_state.quiet_ticks = 0;
@@ -4376,7 +4384,7 @@ static void QuietWatchTick(std::chrono::steady_clock::time_point now) {
     }
     g_state.quiet_ticks++;
 
-    const int  other = 3 - Player();
+    const int  other = PeerPlayer();
     const long ms = (long) std::chrono::duration_cast<std::chrono::milliseconds>(now - g_state.quiet_since).count();
     char       line[240];
 
@@ -4467,7 +4475,7 @@ void CoopWorldsSayLeft(int ended, int how, int wait_ms) {
 
     const bool wait = !Mutated("left_unacked");
     const auto began = std::chrono::steady_clock::now();
-    const int  other = 3 - Player();
+    const int  other = PeerPlayer();
     bool       acked = false;
     int        sends = 0;
 
@@ -5151,7 +5159,7 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
         Describe(here, mine, sizeof mine);
         Describe(g_state.peer, theirs, sizeof theirs);
         std::snprintf(line, sizeof line, "apart: this copy (player %d) is %s (mode %d map %d floor %d); player %d is %s (mode %d map %d floor %d)%s",
-                      Player(), mine, here.mode, here.map, here.floor, 3 - Player(), theirs, g_state.peer.mode, g_state.peer.map,
+                      Player(), mine, here.mode, here.map, here.floor, PeerPlayer(), theirs, g_state.peer.mode, g_state.peer.map,
                       g_state.peer.floor, g_state.peer_heard ? "" : " (not heard yet)");
         Log(line);
         g_state.logged_here = here;
@@ -5182,7 +5190,7 @@ bool CoopWorldsReceive(std::uint32_t magic, const void *data, int size) {
     }
 
     // coop-tutimages: the other's scene pictures (coop_scenepics.cpp; by size and kind).
-    if (CoopWorldsScenePicturesReceive(data, size, 3 - Player())) {
+    if (CoopWorldsScenePicturesReceive(data, size, PeerPlayer())) {
         return true;
     }
 
@@ -5198,7 +5206,7 @@ bool CoopWorldsReceive(std::uint32_t magic, const void *data, int size) {
 
         if (progress.kind == kProgress) {
             TakeProgress(progress);
-        } else if (progress.kind == kProgressAck && progress.player == (std::uint32_t) (3 - Player())) {
+        } else if (progress.kind == kProgressAck && progress.player == (std::uint32_t) (PeerPlayer())) {
             for (auto it = g_state.progress_out.begin(); it != g_state.progress_out.end(); ++it) {
                 if (it->id == progress.id) {
                     std::fprintf(stderr, "worlds: progress %u acknowledged by player %u\n", progress.id, progress.player);
@@ -5217,7 +5225,7 @@ bool CoopWorldsReceive(std::uint32_t magic, const void *data, int size) {
         SceneView view;
 
         std::memcpy(&view, data, sizeof view);
-        if (view.kind == kSceneView && view.player == (std::uint32_t) (3 - Player())) {
+        if (view.kind == kSceneView && view.player == (std::uint32_t) (PeerPlayer())) {
             g_scene_in.set = true;
             g_scene_in.view = view;
             g_scene_in.at = std::chrono::steady_clock::now();
@@ -5440,12 +5448,12 @@ bool CoopWorldsMayLink() {
         if (stage == 0 && peer_linking) {
             stage = 1;
             lone = NetplayPeerHelloSession();
-            std::snprintf(line, sizeof line, "test: player %d links alone (session %08x): this copy holds back till it gives up", 3 - Player(), (unsigned) lone);
+            std::snprintf(line, sizeof line, "test: player %d links alone (session %08x): this copy holds back till it gives up", PeerPlayer(), (unsigned) lone);
             Log(line);
         }
         if (stage == 1 && NetplayPeerHelloSession() != lone && NetplayPeerHelloSession() != 0) {
             stage = 2;
-            std::snprintf(line, sizeof line, "test: player %d gave its lone link up (Hello session %08x): this copy may link", 3 - Player(),
+            std::snprintf(line, sizeof line, "test: player %d gave its lone link up (Hello session %08x): this copy may link", PeerPlayer(),
                           (unsigned) NetplayPeerHelloSession());
             Log(line);
         }
@@ -5474,7 +5482,7 @@ bool CoopWorldsMayLink() {
         } else if (fresh || now - g_state.fresh_wait_since > std::chrono::seconds(3)) {
             char line[160];
 
-            std::snprintf(line, sizeof line, "player %d came back as a new copy (%s): it joins from the host's state", 3 - Player(),
+            std::snprintf(line, sizeof line, "player %d came back as a new copy (%s): it joins from the host's state", PeerPlayer(),
                           fresh ? "its Hello says it never linked" : "a Hello, no word of play apart");
             Log(line);
             NetSessionTo(NetSession::Rejoining, "a new copy of the other player");
@@ -5494,7 +5502,7 @@ bool CoopWorldsMayLink() {
 
         if (waits) {
             std::snprintf(line, sizeof line, "merge waits: player %d is in a talk or event in %s (room mode %d here): this copy plays the room on its own till it ends",
-                          BusyIndoors() ? Player() : 3 - Player(), EdInteriorName, CoopTownIndoorMode());
+                          BusyIndoors() ? Player() : PeerPlayer(), EdInteriorName, CoopTownIndoorMode());
         } else {
             std::snprintf(line, sizeof line, "merge waits no longer: no talk or event in %s", EdInteriorName);
         }
@@ -5510,7 +5518,7 @@ bool CoopWorldsMayLink() {
             char line[200];
 
             std::snprintf(line, sizeof line, "merge into a scene: player %d is in a scene in %s (room mode %d here): the merge goes into it, both play the rest of it",
-                          SceneIndoors() ? Player() : 3 - Player(), EdInteriorName, CoopTownIndoorMode());
+                          SceneIndoors() ? Player() : PeerPlayer(), EdInteriorName, CoopTownIndoorMode());
             Log(line);
         }
     }
@@ -5524,7 +5532,7 @@ bool CoopWorldsMayLink() {
 
         Describe(here, where, sizeof where);
         if (waits) {
-            const int busy_player = BusyOutdoors() ? Player() : 3 - Player();
+            const int busy_player = BusyOutdoors() ? Player() : PeerPlayer();
 
             std::snprintf(line, sizeof line, "merge waits: player %d is in %s own event %s, apart (town mode %d here): this copy plays the town on its own till it ends",
                           busy_player, busy_player == 2 ? "her" : "his", where, (int) GameMode);
@@ -5544,7 +5552,7 @@ bool CoopWorldsMayLink() {
         Describe(here, where, sizeof where);
         std::snprintf(line, sizeof line, waits ? "merge waits: player %d builds apart %s (its Georama or menu): this copy walks the town on its own, not held black, till it closes"
                                                : "merge waits no longer: player %d builds no more %s",
-                      3 - Player(), where);
+                      PeerPlayer(), where);
         Log(line);
     }
 
@@ -5559,7 +5567,7 @@ bool CoopWorldsMayLink() {
 
             Describe(here, where, sizeof where);
             std::snprintf(line, sizeof line, "merge into a town scene: player %d is in an event %s (town mode %d here): the merge goes into it, both play the rest of it",
-                          SceneOutdoors() ? Player() : 3 - Player(), where, (int) GameMode);
+                          SceneOutdoors() ? Player() : PeerPlayer(), where, (int) GameMode);
             Log(line);
         }
     }
@@ -5580,11 +5588,11 @@ bool CoopWorldsMayLink() {
 
             Describe(g_state.peer, peer, sizeof peer);
             std::snprintf(line, sizeof line, "merging for player 1's load: this copy %s, player %d %s: both take his loaded state, in his zone", where,
-                          3 - Player(), peer);
+                          PeerPlayer(), peer);
             Log(line);
             return true;
         }
-        std::snprintf(line, sizeof line, "merging %s: player %d is here too", where, 3 - Player());
+        std::snprintf(line, sizeof line, "merging %s: player %d is here too", where, PeerPlayer());
         Log(line);
         NetplayTiming("the merge starts");
         g_merging_split = g_state.split_tick;
@@ -5643,8 +5651,8 @@ bool CoopWorldsMayLink() {
                           : !slotsync::Idle() ? ": slot sync busy" : !g_state.peer_heard ? ": peer not heard" : here.mode == GAME_MODE_EDIT && ApartBuilds() && !CoopGeoramaCarries() && !Mutated("merge_in_georama") ? ": this copy builds (Georama)" : here.mode == GAME_MODE_EDIT && ApartHerMenu() && !CoopTownMenuCarries() ? ": her menu is open" : !(here == g_state.peer) ? ": not in the peer's place"
                           : !g_state.peer_sees_set || !(g_state.peer_sees == here) ? ": the peer does not see this place"
                           : here.mode == GAME_MODE_DUNGEON && !g_floor_played ? ": the floor has not played yet" : ": other";
-        std::snprintf(line, sizeof line, "held back a link: the copies are apart (player %d's Hello; this copy %s%s, player %d %s)", 3 - Player(),
-                      MergeReady() ? "ready to merge" : "not ready", why, 3 - Player(), g_state.peer_ready ? "ready" : "not ready");
+        std::snprintf(line, sizeof line, "held back a link: the copies are apart (player %d's Hello; this copy %s%s, player %d %s)", PeerPlayer(),
+                      MergeReady() ? "ready to merge" : "not ready", why, PeerPlayer(), g_state.peer_ready ? "ready" : "not ready");
         Log(line);
     }
 
@@ -5967,7 +5975,7 @@ struct Note {
     std::chrono::steady_clock::time_point at{};
 };
 
-Note g_note[2];
+Note g_note[coop::kMaxPlayers]; // coop-six: by player number - 1
 
 // coop-gatepopup (Jep, 2026-10-28: the asker of a no, an unanswered call or a busy player is told "in the same style as the player
 // connected / disconnected pop-up"): an answer as the join notice (netplay's SetNotice: the game's lettering at the top left, a
@@ -5987,7 +5995,7 @@ bool AnswerNotice(int player, const char *text) {
 
 // notice: an answer (AnswerNotice), else the link line's note.
 void SetNote(int player, const char *text, bool notice = false) {
-    if (player < 1 || player > 2) {
+    if (player < 1 || player > coop::kMaxPlayers) {
         return;
     }
     std::fprintf(stderr, "worlds: doorgate: note for player %d: \"%s\"\n", player, text);
@@ -6001,7 +6009,7 @@ void SetNote(int player, const char *text, bool notice = false) {
 }
 
 const char *NoteFor(int player) {
-    if (player < 1 || player > 2 || g_note[player - 1].text[0] == 0 || std::chrono::steady_clock::now() - g_note[player - 1].at > std::chrono::seconds(4)) {
+    if (player < 1 || player > coop::kMaxPlayers || g_note[player - 1].text[0] == 0 || std::chrono::steady_clock::now() - g_note[player - 1].at > std::chrono::seconds(4)) {
         return nullptr;
     }
     return g_note[player - 1].text;
@@ -6279,7 +6287,7 @@ void Refuse(int asker, int row, bool cave, int flag) {
     static std::chrono::steady_clock::time_point called{};
     static int                                   called_for = -2;
     const auto                                   now = std::chrono::steady_clock::now();
-    const int                                    other = 3 - asker;
+    const int                                    other = coop::OtherOf(asker);
     char                                         line[200];
 
     std::snprintf(line, sizeof line, "Needs both players. %s has been called", NetplayShownName((int) other).c_str());
@@ -7300,8 +7308,8 @@ bool CoopWorldsStayDeferred() {
 // stood, unstepped (the world held: its pose as it was at the split), till her close's stay makes it the player.
 // DC_WORLDS_MUTATE=become_under_stay (twin, with the change below): her member made the game's player at his place, as before.
 bool CoopWorldsStayKeepsBody() {
-    return g_stay.on && Player() == 2 && mode == GAME_MODE_DUNGEON && !NetplayLinkUp() && coop::g_partner.chara != nullptr &&
-           coop::g_partner.loaded_chara == g_stay.chara && !Mutated("become_under_stay");
+    return g_stay.on && Player() == 2 && mode == GAME_MODE_DUNGEON && !NetplayLinkUp() && coop::CurBody().chara != nullptr &&
+           coop::CurBody().loaded_chara == g_stay.chara && !Mutated("become_under_stay");
 }
 
 static void StayOnFloorNow(int chara, const float *at, bool placed);
@@ -7313,9 +7321,9 @@ void CoopWorldsStayOnFloor() {
         return;
     }
 
-    int  chara = coop::g_partner.loaded_chara;
-    float pos[4] = {coop::g_partner.pos[0], coop::g_partner.pos[1], coop::g_partner.pos[2], 1.0f};
-    bool  placed = coop::g_partner.chara != nullptr && chara >= 0 && chara < 6;
+    int  chara = coop::CurBody().loaded_chara;
+    float pos[4] = {coop::CurBody().pos[0], coop::CurBody().pos[1], coop::CurBody().pos[2], 1.0f};
+    bool  placed = coop::CurBody().chara != nullptr && chara >= 0 && chara < 6;
 
     // (coop-menulocal: a local menu too, which FullMenuOwner, the lockstep menu's, never names; q-p2-quickslot reads the line)
     const int menu = coop::FullMenuOwner() != 0 ? coop::FullMenuOwner() : coop::FullMenuOpenFor(1) ? 1 : coop::FullMenuOpenFor(2) ? 2 : 0;
@@ -7323,7 +7331,7 @@ void CoopWorldsStayOnFloor() {
 
     coop::FullMenuEndForSplit(keep); // the leaver's menu, still open here, ends (her own stays: option A); the pad leaves its stick mode
     std::fprintf(stderr, "worlds: staying: partner chara %d loaded %d, player chara %d, menu open %d\n", chara,
-                 (int) (coop::g_partner.chara != nullptr), (int) UserStatus->cur_chara, menu);
+                 (int) (coop::CurBody().chara != nullptr), (int) UserStatus->cur_chara, menu);
     std::fflush(stderr);
     if (keep) {
         g_stay = StayDeferred{true, chara, placed, {pos[0], pos[1], pos[2], 1.0f}, (long long) g_state.tick};
@@ -7362,14 +7370,14 @@ InputPadState CoopWorldsStayPad() {
     if (g_stay.on && g_stay.steps % 60 == 1 && UserStatus != nullptr) {
         sceVu0FVECTOR body = {}, ref = {};
 
-        if (coop::g_partner.chara != nullptr) {
-            coop::g_partner.chara->GetPosition(body);
+        if (coop::CurBody().chara != nullptr) {
+            coop::CurBody().chara->GetPosition(body);
         }
         CoopViewDrawnRef(ref);
         std::fprintf(stderr, "worlds: staying: under player %d's menu her copy's player is chara %d at (%.0f %.0f %.0f) motion %d; she stood at (%.0f %.0f %.0f) as %d; her partner body %s at (%.0f %.0f %.0f), its model at (%.0f %.0f %.0f) motion %d%s; her screen's view looks at (%.0f %.0f %.0f) (its camera: drawn from hers %d)\n",
                      Player(), (int) UserStatus->cur_chara, CharaMain.pos[0], CharaMain.pos[1], CharaMain.pos[2], (int) CharaMain.motion_no, g_stay.pos[0],
-                     g_stay.pos[1], g_stay.pos[2], g_stay.chara, coop::g_partner.visible || CoopWorldsStayKeepsBody() ? "drawn" : "hidden", coop::g_partner.pos[0], coop::g_partner.pos[1],
-                     coop::g_partner.pos[2], body[0], body[1], body[2], coop::g_partner.chara != nullptr ? (int) coop::g_partner.chara->motion_no : -1,
+                     g_stay.pos[1], g_stay.pos[2], g_stay.chara, coop::CurBody().visible || CoopWorldsStayKeepsBody() ? "drawn" : "hidden", coop::CurBody().pos[0], coop::CurBody().pos[1],
+                     coop::CurBody().pos[2], body[0], body[1], body[2], coop::CurBody().chara != nullptr ? (int) coop::CurBody().chara->motion_no : -1,
                      CoopWorldsStayKeepsBody() ? " (kept)" : "", ref[0], ref[1], ref[2], (int) (CoopViewChosenWhy() == 7));
         std::fflush(stderr);
     }
@@ -7428,19 +7436,19 @@ static void LeaveFloorAsMember() {
         return;
     }
 
-    const int chara = coop::g_partner.loaded_chara;
+    const int chara = coop::CurBody().loaded_chara;
 
-    if (coop::g_partner.chara == nullptr || coop::g_partner.chara->frame == nullptr || chara < 0 || chara >= 6 || chara == UserStatus->cur_chara) {
+    if (coop::CurBody().chara == nullptr || coop::CurBody().chara->frame == nullptr || chara < 0 || chara >= 6 || chara == UserStatus->cur_chara) {
         std::fprintf(stderr, "worlds: leaving: player 2's copy leaves the floor as chara %d (partner %d)\n", (int) UserStatus->cur_chara, chara);
         std::fflush(stderr);
         return;
     }
 
-    float         pos[4] = {coop::g_partner.pos[0], coop::g_partner.pos[1], coop::g_partner.pos[2], 1.0f};
+    float         pos[4] = {coop::CurBody().pos[0], coop::CurBody().pos[1], coop::CurBody().pos[2], 1.0f};
     sceVu0FVECTOR rotation;
     const int     task = gameTask;
 
-    coop::g_partner.chara->frame->GetRotation(rotation);
+    coop::CurBody().chara->frame->GetRotation(rotation);
     if (!BecomeMember(chara, "leaving")) {
         return;
     }
@@ -7741,7 +7749,7 @@ int ForceHolder(int map, int to, int *chara) {
     if (g_state.peer.mode == GAME_MODE_DUNGEON && g_state.peer.map == map && g_state.peer.floor == to) {
         return 0;
     }
-    return coop::PromptApartOtherMember() == *chara ? 3 - Player() : 0;
+    return coop::PromptApartOtherMember() == *chara ? PeerPlayer() : 0;
 }
 
 // "Divine Beast Cave floor 2"
@@ -7825,18 +7833,18 @@ void ComingLapsed(const char *why) {
     char              line[160];
 
     if (c.map < 0) {
-        std::fprintf(stderr, "worlds: golapse: player %d %s, no go of its pending on this copy\n", 3 - Player(), why);
+        std::fprintf(stderr, "worlds: golapse: player %d %s, no go of its pending on this copy\n", PeerPlayer(), why);
         std::fflush(stderr);
         return;
     }
     g_force_coming = ForceComing{};
-    std::fprintf(stderr, "worlds: golapse: player %d said go to %s but %s: this copy's player (player %d) is told and keeps %s\n", 3 - Player(),
+    std::fprintf(stderr, "worlds: golapse: player %d said go to %s but %s: this copy's player (player %d) is told and keeps %s\n", PeerPlayer(),
                  FloorName(c.map, c.to), why, Player(), MemberName(coop::PromptApartOwnMember()));
     std::fflush(stderr);
     if (Mutated("go_lapse_silent")) {
         return;
     }
-    std::snprintf(line, sizeof line, "%s didn't make it to %s", NetplayShownName((int) (3 - Player())).c_str(), FloorName(c.map, c.to));
+    std::snprintf(line, sizeof line, "%s didn't make it to %s", NetplayShownName(PeerPlayer()).c_str(), FloorName(c.map, c.to));
     SetGatherNote(Player(), line, true);
 }
 
@@ -7968,28 +7976,28 @@ void CallAnswered(int map, int to, int answer) {
         std::fflush(stderr);
     }
     if (force.map >= 0 && !coming) {
-        std::snprintf(line, sizeof line, "%s %s. %s is %s's floor", NetplayShownName((int) (3 - Player())).c_str(),
+        std::snprintf(line, sizeof line, "%s %s. %s is %s's floor", NetplayShownName(PeerPlayer()).c_str(),
                       answer == 3 ? "didn't answer" : answer == 2 ? "is busy right now" : "can't come now", FloorName(map, to), MemberName(force.chara));
         g_pick_pending = -1;
         SetGatherNote(Player(), line, true);
         return;
     }
     if (answer == 3) { // coop-gatepopup: its question timed out on the other copy
-        std::snprintf(line, sizeof line, "%s didn't answer. %s needs both players", NetplayShownName((int) (3 - Player())).c_str(), FloorName(map, to));
+        std::snprintf(line, sizeof line, "%s didn't answer. %s needs both players", NetplayShownName(PeerPlayer()).c_str(), FloorName(map, to));
     } else if (answer == 2) {
-        std::snprintf(line, sizeof line, "%s is busy right now. %s needs both players", NetplayShownName((int) (3 - Player())).c_str(), FloorName(map, to));
+        std::snprintf(line, sizeof line, "%s is busy right now. %s needs both players", NetplayShownName(PeerPlayer()).c_str(), FloorName(map, to));
     } else if (coming && !Mutated("call_yes_ignored") && g_pick_pending == to) {
         g_pick_go = to; // coop-gatepopup2: the floor menu's pick goes through (CoopWorldsEntrancePad)
-        std::snprintf(line, sizeof line, "%s is coming. On to %s", NetplayShownName((int) (3 - Player())).c_str(), FloorName(map, to));
+        std::snprintf(line, sizeof line, "%s is coming. On to %s", NetplayShownName(PeerPlayer()).c_str(), FloorName(map, to));
     } else if (coming && !Mutated("call_yes_ignored")) {
         g_call_go = CallGo{map, to - 1, g_call_script};
-        std::snprintf(line, sizeof line, "%s is coming. On to %s", NetplayShownName((int) (3 - Player())).c_str(), FloorName(map, to));
+        std::snprintf(line, sizeof line, "%s is coming. On to %s", NetplayShownName(PeerPlayer()).c_str(), FloorName(map, to));
     } else {
-        std::snprintf(line, sizeof line, "%s can't come now. %s needs both players", NetplayShownName((int) (3 - Player())).c_str(), FloorName(map, to));
+        std::snprintf(line, sizeof line, "%s can't come now. %s needs both players", NetplayShownName(PeerPlayer()).c_str(), FloorName(map, to));
     }
 
     if (swap) {
-        std::snprintf(line, sizeof line, "Swapped with player %d. On to %s as %s", 3 - Player(), FloorName(map, to), MemberName(force.chara));
+        std::snprintf(line, sizeof line, "Swapped with player %d. On to %s as %s", PeerPlayer(), FloorName(map, to), MemberName(force.chara));
     }
     g_pick_pending = -1;
     SetGatherNote(Player(), line, true);
@@ -8055,7 +8063,7 @@ void CallTick() {
         const bool         on_floor = mode == GAME_MODE_DUNGEON && UserStatus != nullptr && selectMapNo == coming.map && UserStatus->cur_floor == coming.to;
 
         if (!g_state.apart) {
-            std::fprintf(stderr, "worlds: golapse: player %d, coming onto %s, is here (merged)\n", 3 - Player(), FloorName(coming.map, coming.to));
+            std::fprintf(stderr, "worlds: golapse: player %d, coming onto %s, is here (merged)\n", PeerPlayer(), FloorName(coming.map, coming.to));
             std::fflush(stderr);
             g_force_coming = ForceComing{};
         } else if ((lapse_test && on_floor) || std::chrono::steady_clock::now() - coming.since > std::chrono::seconds(75)) {
@@ -8129,7 +8137,7 @@ void CallTick() {
         ++indoor_walk >= 30) {
         indoor_called = true;
         std::fprintf(stderr, "worlds: test: a call injected on this copy (player %d) walking inside %s\n", Player(), EdInteriorName);
-        CallReceived(3 - Player(), 0, 1, 0);
+        CallReceived(PeerPlayer(), 0, 1, 0);
     }
 
     // coop-atlaleave test hook DC_WORLDS_TEST_CALL_PRESENTING=1: this copy, apart on a floor, once gets a call as from the other
@@ -8181,7 +8189,7 @@ void CallTick() {
             g_call_follow = CallFollow{};
 
             if (there && g_state.apart) {
-                std::fprintf(stderr, "worlds: gather: player %d is on %s%s: this copy follows straight onto it\n", 3 - Player(), FloorName(f.map, f.to),
+                std::fprintf(stderr, "worlds: gather: player %d is on %s%s: this copy follows straight onto it\n", PeerPlayer(), FloorName(f.map, f.to),
                              opening ? " (its opening scene playing)" : "");
                 std::fflush(stderr);
                 NetplayGoToFloor(f.map, f.to);
@@ -8190,7 +8198,7 @@ void CallTick() {
             g_call_follow = CallFollow{};
             EdFadeIn(30, 0.0f, 0.0f, 0.0f);
             SetGatherNote(Player(), "The other player did not go on. You stay here", true);
-            std::fprintf(stderr, "worlds: gather: player %d never reached %s in %s: this copy stays\n", 3 - Player(), FloorName(f.map, f.to),
+            std::fprintf(stderr, "worlds: gather: player %d never reached %s in %s: this copy stays\n", PeerPlayer(), FloorName(f.map, f.to),
                          follow_giveup ? "its wait (test: counted out)" : "60 s");
             std::fflush(stderr);
             // coop-golapse: the caller is told its go lapsed (answer 5). DC_WORLDS_MUTATE=go_giveup_unsent (twin): not told, as before.
@@ -8423,7 +8431,7 @@ void CallTick() {
 void PickRefuseApart(int to) {
     char line[200];
 
-    std::snprintf(line, sizeof line, "%s needs both players. %s has been asked to come", FloorName(selectMapNo, to), NetplayShownName((int) (3 - Player())).c_str());
+    std::snprintf(line, sizeof line, "%s needs both players. %s has been asked to come", FloorName(selectMapNo, to), NetplayShownName(PeerPlayer()).c_str());
     SetGatherNote(Player(), line);
     std::snprintf(line, sizeof line, "apart: the floor menu's pick of %s does not take (it needs both players); player %d stays at the menu",
                   FloorName(selectMapNo, to), Player());
@@ -8445,7 +8453,7 @@ void GatherRefuseApart() {
     char                                         line[200];
 
     gameTask = GAME_TASK_PLAY;
-    std::snprintf(line, sizeof line, "%s needs both players. %s has been asked to come", FloorName(selectMapNo, to), NetplayShownName((int) (3 - Player())).c_str());
+    std::snprintf(line, sizeof line, "%s needs both players. %s has been asked to come", FloorName(selectMapNo, to), NetplayShownName(PeerPlayer()).c_str());
     SetGatherNote(Player(), line);
     std::snprintf(line, sizeof line, "apart: the gate to %s does not open (it needs both players); player %d stays on floor %d", FloorName(selectMapNo, to),
                   Player(), to);
@@ -8893,7 +8901,7 @@ bool CoopWorldsTownArrivalHolds(const void *program, int event_no) {
 
     bool linked[coop::kMaxPlayers + 1] = {};
 
-    linked[3 - Player()] = true;
+    linked[PeerPlayer()] = true;
     if (coop::ready::IsOpen()) {
         coop::ready::Close("a story arrival opens");
     }
@@ -9015,7 +9023,7 @@ bool CoopWorldsHoldFloorChange(int script_no) {
         g_state.floor_hold_since = now;
         g_state.presence_due = now; // tell the other copy at once
         Describe(g_state.peer, where, sizeof where);
-        std::snprintf(line, sizeof line, "holding the floor change: player %d waits %s; both go in together from there", 3 - Player(), where);
+        std::snprintf(line, sizeof line, "holding the floor change: player %d waits %s; both go in together from there", PeerPlayer(), where);
         Log(line);
         return true;
     }
@@ -10261,7 +10269,7 @@ bool GateToPicker(int script_no) {
     gameTask = GAME_TASK_PLAY;
     g_vote = Vote{};
 
-    if (g_state.apart || !g_state.up || NetplayRole() == 0 || coop::g_partner.chara == nullptr) {
+    if (g_state.apart || !g_state.up || NetplayRole() == 0 || coop::CurBody().chara == nullptr) {
         std::fprintf(stderr, "worlds: gateflow: this copy (player %d) takes the gate on floor %d alone: to the floor menu\n", Player(),
                      (int) UserStatus->cur_floor + 1);
         std::fflush(stderr);
@@ -10271,7 +10279,7 @@ bool GateToPicker(int script_no) {
 
     CDungeonEventData *gate = GateEvent(script_no);
     const int          by = TestEnvInt("DC_WORLDS_TEST_GATE_BY", 0);
-    const int          asker = by == 1 || by == 2 ? by - 1 : Dist2(coop::g_partner.pos, gate->pos) < Dist2(CharaMain.pos, gate->pos) ? 1 : 0;
+    const int          asker = by == 1 || by == 2 ? by - 1 : Dist2(coop::CurBody().pos, gate->pos) < Dist2(CharaMain.pos, gate->pos) ? 1 : 0;
 
     std::fprintf(stderr, "worlds: gateflow: player %d takes the gate on floor %d at link tick %lld: to the floor menu, no question\n", asker + 1,
                  (int) UserStatus->cur_floor + 1, (long long) g_state.tick);
@@ -10383,13 +10391,13 @@ bool CoopWorldsGateVote(int script_no) {
         // A test's own gate (netplay's DC_NETPLAY_NEXT_FLOOR) goes through unasked unless the test votes.
         bool test_gate = NetplayTestDrivingGate() && TestEnv("DC_WORLDS_TEST_VOTE") == nullptr;
 
-        if (gate == nullptr || test_gate || Mutated("vote_noask") || coop::g_partner.chara == nullptr) {
+        if (gate == nullptr || test_gate || Mutated("vote_noask") || coop::CurBody().chara == nullptr) {
             return false;
         }
 
         // Who started it: the player nearer the gate (DC_WORLDS_TEST_GATE_BY=1|2 says, for a test).
         int by = TestEnvInt("DC_WORLDS_TEST_GATE_BY", 0);
-        int asker = by == 1 || by == 2 ? by - 1 : Dist2(coop::g_partner.pos, gate->pos) < Dist2(CharaMain.pos, gate->pos) ? 1 : 0;
+        int asker = by == 1 || by == 2 ? by - 1 : Dist2(coop::CurBody().pos, gate->pos) < Dist2(CharaMain.pos, gate->pos) ? 1 : 0;
         char line[160];
 
         // coop-floorgate (Jep: never disrupt the other player): a gathered floor's question is not put to a player in a menu; the
@@ -10576,7 +10584,7 @@ bool CoopWorldsGateVote(int script_no) {
 // by CoopWorldsSimTick on both copies alike. DC_WORLDS_MUTATE=vote_held holds the gate's script for the vote, as before.
 bool CoopWorldsGateAskable() {
     return On() && !g_state.apart && g_state.up && NetplayLocalPlayer() != 0 && mode == GAME_MODE_DUNGEON && UserStatus != nullptr &&
-           coop::g_partner.chara != nullptr && !g_vote.active && !Mutated("vote_held");
+           coop::CurBody().chara != nullptr && !g_vote.active && !Mutated("vote_held");
 }
 
 bool CoopWorldsGateAskBeside(int asker, CDungeonEventData *gate, int answer) {
@@ -10939,10 +10947,10 @@ bool CoopWorldsItemSceneAsk(int user, int slot, int item, bool shared) {
         if (!g_state.peer_heard && (Mutated("item_scene_unheard_alone") || !CoopWorldsSplitPeerAlive())) {
             return false; // nobody else in the game: the user alone is every player
         }
-        std::snprintf(line, sizeof line, "This scene needs every player. %s has been called", NetplayShownName((int) (3 - Player())).c_str());
+        std::snprintf(line, sizeof line, "This scene needs every player. %s has been called", NetplayShownName(PeerPlayer()).c_str());
         SetGatherNote(Player(), line); // (apart: this copy's own player, whatever the picker calls it)
         std::snprintf(line, sizeof line, "item scene: player %d's item %d at script %d (game flag %d unset) apart: not used; player %d is called to %s", Player(),
-                      item, script, scene->flag, 3 - Player(), FloorName(selectMapNo, UserStatus->cur_floor));
+                      item, script, scene->flag, PeerPlayer(), FloorName(selectMapNo, UserStatus->cur_floor));
         Log(line);
         QueueProgress(kWhatCall, UserStatus->cur_floor, 0, selectMapNo, UserStatus->cur_floor);
         doorgate::WaitForAnswer(true);
@@ -11147,7 +11155,7 @@ void Answered(int asked, int row, bool cave, int answer) {
     if (g_wait_answer != std::chrono::steady_clock::time_point{}) {
         WaitForAnswer(false); // coop-gatepopup: the apart asker's wait ends
     }
-    SetNote(3 - asked, line, true);
+    SetNote(coop::OtherOf(asked), line, true);
 }
 
 // coop-joinwarp: where one player who said yes to a story door stood at the yes, and the link ticks since (the test line, WatchJoiners).
@@ -11931,7 +11939,7 @@ constexpr ItemLeftBehind kItemLeftBehind = kLeftApart;
 void ItemSceneGo(bool all) {
     const ItemPick pick = g_item_pick;
     CDungeonEventData *slot = pick.slot >= 0 && pick.slot < 96 && NowEventMan != nullptr ? &NowEventMan->event[pick.slot] : nullptr;
-    const float       *user_at = pick.user == 1 ? CharaMain.pos : coop::g_partner.pos;
+    const float       *user_at = pick.user == 1 ? CharaMain.pos : coop::CurBody().pos;
     char               line[200];
 
     g_item_pick = ItemPick{};
@@ -11976,10 +11984,10 @@ void ItemSceneGo(bool all) {
         if (player == 1) {
             CharaMain.SetPosition(spot);
             sceVu0CopyVector(CharaMain.pos, spot);
-        } else if (coop::g_partner.chara != nullptr) {
-            sceVu0CopyVector(coop::g_partner.pos, spot);
-            coop::g_partner.chara->frame->SetPosition(spot);
-            coop::g_partner.chara->SetPosition(spot);
+        } else if (coop::CurBody().chara != nullptr) {
+            sceVu0CopyVector(coop::CurBody().pos, spot);
+            coop::CurBody().chara->frame->SetPosition(spot);
+            coop::CurBody().chara->SetPosition(spot);
         }
         std::snprintf(line, sizeof line, "item scene: player %d is brought beside the spot at (%.0f %.0f)", player, spot[0], spot[2]);
         VoteLog(line);
@@ -12274,7 +12282,7 @@ bool CoopWorldsWaitingFor(int *asked) {
         return false;
     }
     if (g_state.apart && doorgate::Waiting()) {
-        *asked = 3 - Player();
+        *asked = PeerPlayer();
         return true;
     }
     return false;
@@ -12314,7 +12322,7 @@ const char *CoopWorldsStatus() {
     if (g_state.apart && doorgate::g_wait_answer != std::chrono::steady_clock::time_point{}) {
         static char waiting[64];
 
-        std::snprintf(waiting, sizeof waiting, "Waiting for player %d...", 3 - Player());
+        std::snprintf(waiting, sizeof waiting, "Waiting for player %d...", PeerPlayer());
         return waiting;
     }
 
@@ -12772,7 +12780,7 @@ static bool FloorRolesSwap(int partner_member, int member, sceVu0FVECTOR at, flo
 //     game's pad is that player's (NetplayRoute, CoopWorldsStoryOwner) until the scene is over; then the roles swap back,
 //     each character where the scene left it;
 //   - nobody plays Toan: player 1 is switched to Toan for the scene (the character-limited rule's), and back after.
-// The partner slot (g_partner) is player 2's alone today: a third player who plays Toan is found by the table (ZoneMemberOf),
+// The partner slot (CurBody()) is player 2's alone today: a third player who plays Toan is found by the table (ZoneMemberOf),
 // logged, and the switch is used for them until the slot is per player. DC_WORLDS_MUTATE=story_role_off (twin): no role
 // change (held short of the crash, in CoopWorldsHoldStandInStory).
 namespace coop {
@@ -12829,14 +12837,14 @@ bool StoryTakeToan(int script_no) {
         }
     }
 
-    if (holder == 1 && !g_state.apart && coop::g_partner.chara != nullptr && coop::g_partner.loaded_chara == CHARA_TOAN && CharaFrame != nullptr) {
+    if (holder == 1 && !g_state.apart && coop::CurBody().chara != nullptr && coop::CurBody().loaded_chara == CHARA_TOAN && CharaFrame != nullptr) {
         sceVu0FVECTOR rotation;
         sceVu0FVECTOR partner_rot;
         sceVu0FVECTOR his = {CharaMain.pos[0], CharaMain.pos[1], CharaMain.pos[2], 1.0f};
-        sceVu0FVECTOR toan = {coop::g_partner.pos[0], coop::g_partner.pos[1], coop::g_partner.pos[2], 1.0f};
+        sceVu0FVECTOR toan = {coop::CurBody().pos[0], coop::CurBody().pos[1], coop::CurBody().pos[2], 1.0f};
 
         CharaFrame->GetRotation(rotation);
-        coop::g_partner.chara->frame->GetRotation(partner_rot);
+        coop::CurBody().chara->frame->GetRotation(partner_rot);
         const bool swapped = FloorRolesSwap(was, CHARA_TOAN, his, rotation[1], toan, partner_rot[1], true, "story role", "");
         if (!swapped) {
             std::fprintf(stderr, "worlds: story role: event %d: the roles could not swap\n", script_no);
@@ -12890,20 +12898,20 @@ void StoryRoleTick() {
     const int was = role.p1_member;
 
     role.due = 0;
-    if (owner == 2 && !g_state.apart && coop::g_partner.chara != nullptr) {
+    if (owner == 2 && !g_state.apart && coop::CurBody().chara != nullptr) {
         sceVu0FVECTOR rotation;
         sceVu0FVECTOR partner_rot;
         sceVu0FVECTOR toan = {CharaMain.pos[0], CharaMain.pos[1], CharaMain.pos[2], 1.0f};
-        sceVu0FVECTOR his = {coop::g_partner.pos[0], coop::g_partner.pos[1], coop::g_partner.pos[2], 1.0f};
+        sceVu0FVECTOR his = {coop::CurBody().pos[0], coop::CurBody().pos[1], coop::CurBody().pos[2], 1.0f};
 
         CharaFrame->GetRotation(rotation);
-        coop::g_partner.chara->frame->GetRotation(partner_rot);
+        coop::CurBody().chara->frame->GetRotation(partner_rot);
         FloorRolesSwap(CHARA_TOAN, was, toan, rotation[1], his, partner_rot[1], false, "story role's end", "");
     } else if (was != UserStatus->cur_chara) {
         coop::PromptChangePlayer(was);
     }
     std::fprintf(stderr, "worlds: story role over (event %d): the game's player is %d again, the partner %d\n", role.script, (int) UserStatus->cur_chara,
-                 coop::g_partner.loaded_chara);
+                 coop::CurBody().loaded_chara);
     std::fflush(stderr);
 }
 
@@ -12914,12 +12922,12 @@ void StoryRoleTick() {
 // starts it now (Jep 11-13: whoever reaches the duel's trigger first). DC_WORLDS_MUTATE=story_trigger_p1 (twin): the game's
 // player alone, as retail.
 CDungeonEventData *CoopWorldsStoryMarkerByOther() {
-    if (!On() || g_state.apart || mode != GAME_MODE_DUNGEON || NowEventMan == nullptr || coop::g_partner.chara == nullptr || !coop::ZonePlayerOnFloor(1) ||
+    if (!On() || g_state.apart || mode != GAME_MODE_DUNGEON || NowEventMan == nullptr || coop::CurBody().chara == nullptr || !coop::ZonePlayerOnFloor(1) ||
         Mutated("story_trigger_p1")) {
         return nullptr;
     }
 
-    sceVu0FVECTOR      at = {coop::g_partner.pos[0], coop::g_partner.pos[1], coop::g_partner.pos[2], 1.0f};
+    sceVu0FVECTOR      at = {coop::CurBody().pos[0], coop::CurBody().pos[1], coop::CurBody().pos[2], 1.0f};
     CDungeonEventData *state = NowEventMan->SearchDataSlotPos2(at);
 
     if (state == nullptr || state->event == nullptr || state->event->fade == 0 || state->event->script_no < 0 || !StoryNeedsToan(state->event->script_no)) {
@@ -14575,7 +14583,7 @@ bool CoopWorldsHoldFloorStart() {
         w.on = true;
         w.since = now;
         std::snprintf(line, sizeof line, "floor start held: player %d plays floor %d's opening scene; this copy waits behind its arrival and joins after it",
-                      3 - Player(), (int) UserStatus->cur_floor + 1);
+                      PeerPlayer(), (int) UserStatus->cur_floor + 1);
         Log(line);
         return true;
     }
@@ -14861,7 +14869,7 @@ int CoopWorldsSceneJoining() {
 
     // (coop-entrwin: an entrance join lapses with its window, before the link: WalkInTick)
     const bool walk_holds = !g_scene_join_walk || NetplayLinkUp() || NetplayPeerLinking() || Mutated("window_kept") ||
-                            (CoopWorldsWalkInRole() == g_scene_join_role && g_state.peer_walk_role == 3 - g_scene_join_role);
+                            (CoopWorldsWalkInRole() == g_scene_join_role && g_state.peer_walk_role == coop::OtherOf(g_scene_join_role));
 
     if (g_scene_join_key == key && walk_holds) {
         return g_scene_join_role;
@@ -14909,7 +14917,7 @@ int CoopWorldsSceneJoining() {
                   : walk_join            ? "entrance join: player %d walks in within this copy's walk-in of floor %d: its state goes mid-walk-in"
                   : held                 ? "scene join: this copy joins player %d's opening scene of floor %d: his state comes mid-scene"
                                          : "scene join: player %d joins this copy's opening scene of floor %d: its state goes mid-scene",
-                  g_state.peer_player != 0 ? g_state.peer_player : 3 - Player(), (int) UserStatus->cur_floor + 1);
+                  g_state.peer_player != 0 ? g_state.peer_player : PeerPlayer(), (int) UserStatus->cur_floor + 1);
     Log(line);
     return g_scene_join_role;
 }
@@ -14965,7 +14973,7 @@ bool CoopWorldsPickJoining() {
     char line[200];
 
     std::snprintf(line, sizeof line, "pick join: this copy's own arrival on floor %d is under way with player %d on it: it joins from here",
-                  (int) UserStatus->cur_floor + 1, 3 - Player());
+                  (int) UserStatus->cur_floor + 1, PeerPlayer());
     Log(line);
     return true;
 }
@@ -15011,25 +15019,25 @@ void CoopWorldsArriverStand() {
     if (!stood && g_floor_entrance.key != key) {
         return;
     }
-    coop::g_partner.arrive_floor = key;
-    coop::g_partner.arrive_pos[0] = stood ? her.pos[0] : g_floor_entrance.pos[0];
-    coop::g_partner.arrive_pos[1] = stood ? her.pos[1] : g_floor_entrance.pos[1];
-    coop::g_partner.arrive_pos[2] = stood ? her.pos[2] : g_floor_entrance.pos[2];
-    coop::g_partner.arrive_yaw = stood ? her.yaw : g_floor_entrance.yaw;
+    coop::CurBody().arrive_floor = key;
+    coop::CurBody().arrive_pos[0] = stood ? her.pos[0] : g_floor_entrance.pos[0];
+    coop::CurBody().arrive_pos[1] = stood ? her.pos[1] : g_floor_entrance.pos[1];
+    coop::CurBody().arrive_pos[2] = stood ? her.pos[2] : g_floor_entrance.pos[2];
+    coop::CurBody().arrive_yaw = stood ? her.yaw : g_floor_entrance.yaw;
     // coop-b1lesson: a join in this copy's floor scene: her arrival ended where the scene stands his player (the floor's
     // entrance, B1's lesson): she stands beside him through it, not inside him. DC_WORLDS_MUTATE=lesson_inside (twin): on him.
-    if (CoopWorldsSceneJoining() == 1 && coop::SpawnOccupied(coop::g_partner.arrive_pos, CharaMain.pos) && !Mutated("lesson_inside")) {
+    if (CoopWorldsSceneJoining() == 1 && coop::SpawnOccupied(coop::CurBody().arrive_pos, CharaMain.pos) && !Mutated("lesson_inside")) {
         sceVu0FVECTOR rotation;
         float         spot[3];
 
         CharaMain.GetRotation(rotation);
-        coop::SpawnSecondSpot(CharaMain.pos, rotation[1], coop::g_partner.arrive_pos, spot);
-        coop::g_partner.arrive_pos[0] = spot[0];
-        coop::g_partner.arrive_pos[1] = spot[1];
-        coop::g_partner.arrive_pos[2] = spot[2];
+        coop::SpawnSecondSpot(CharaMain.pos, rotation[1], coop::CurBody().arrive_pos, spot);
+        coop::CurBody().arrive_pos[0] = spot[0];
+        coop::CurBody().arrive_pos[1] = spot[1];
+        coop::CurBody().arrive_pos[2] = spot[2];
     }
     std::fprintf(stderr, "worlds: floor join: player 2 is to stand %s (%.0f %.0f %.0f)\n", stood ? "where she arrived" : "at the floor's entrance",
-                 coop::g_partner.arrive_pos[0], coop::g_partner.arrive_pos[1], coop::g_partner.arrive_pos[2]);
+                 coop::CurBody().arrive_pos[0], coop::CurBody().arrive_pos[1], coop::CurBody().arrive_pos[2]);
     std::fflush(stderr);
 }
 
@@ -15081,12 +15089,12 @@ static bool FloorRolesSwap(int her, int member, sceVu0FVECTOR at, float her_yaw,
         std::fprintf(stderr, "worlds: %s: her member %d could not load as the partner\n", why, her);
         return false;
     }
-    sceVu0CopyVector(coop::g_partner.pos, at);
-    coop::g_partner.velocity[0] = coop::g_partner.velocity[1] = coop::g_partner.velocity[2] = 0.0f;
-    coop::g_partner.chara->frame->SetPosition(at);
-    coop::g_partner.chara->frame->SetRotation(0.0f, her_yaw, 0.0f);
-    coop::g_partner.chara->SetPosition(at);
-    coop::g_partner.chara->SetRotation(0.0f, her_yaw, 0.0f);
+    sceVu0CopyVector(coop::CurBody().pos, at);
+    coop::CurBody().velocity[0] = coop::CurBody().velocity[1] = coop::CurBody().velocity[2] = 0.0f;
+    coop::CurBody().chara->frame->SetPosition(at);
+    coop::CurBody().chara->frame->SetRotation(0.0f, her_yaw, 0.0f);
+    coop::CurBody().chara->SetPosition(at);
+    coop::CurBody().chara->SetRotation(0.0f, her_yaw, 0.0f);
     coop::PartnerCameraFromPlayer();
 
     // coop-p1follows (Jep, 2026-10-28: "mirror is preferred", coop-kojoin's the other way round): her member knocked out
@@ -15099,8 +15107,8 @@ static bool FloorRolesSwap(int her, int member, sceVu0FVECTOR at, float her_yaw,
     coop::NewFloorCheck();
     if (knocked_out) {
         coop::SetLife(0);
-        coop::g_partner.down = coop::kDownTicks;
-        coop::g_partner.attacking = false;
+        coop::CurBody().down = coop::kDownTicks;
+        coop::CurBody().attacking = false;
         coop::PlayMotion(coop::kDownMotion, 2);
     }
 
@@ -15618,7 +15626,7 @@ static void WalkInTest() {
     const bool trade = std::strcmp(who, "trade") == 0;
     const bool partner = std::strcmp(who, "partner") == 0;
     if (stage == 0 && (trade || partner) &&
-        (coop::g_partner.chara == nullptr || coop::g_partner.loaded_chara != CHARA_XIAO || UserStatus->cur_chara != CHARA_TOAN)) {
+        (coop::CurBody().chara == nullptr || coop::CurBody().loaded_chara != CHARA_XIAO || UserStatus->cur_chara != CHARA_TOAN)) {
         return; // (the fixture's pair: Toan and her Xiao, both up)
     }
 
@@ -15653,7 +15661,7 @@ static void WalkInTest() {
         want = apart ? (int) UserStatus->cur_chara : std::strcmp(who, "standin") == 0 ? (int) UserStatus->party_size : trade ? CHARA_XIAO : CHARA_TOAN;
         if (trade) {
             const int was = UserStatus->cur_chara;
-            const int her = coop::g_partner.loaded_chara;
+            const int her = coop::CurBody().loaded_chara;
 
             std::fprintf(stderr, "worlds: test: walk-in: the pair trades (player %d, partner %d): %s\n", was, her, coop::PromptTradeForTest() ? "traded" : "refused");
         } else if (want != UserStatus->cur_chara) {
@@ -15663,7 +15671,7 @@ static void WalkInTest() {
         return;
     }
 
-    if (stage == 1 && UserStatus->cur_chara == want && (!trade || (coop::g_partner.chara != nullptr && coop::g_partner.loaded_chara == CHARA_TOAN))) {
+    if (stage == 1 && UserStatus->cur_chara == want && (!trade || (coop::CurBody().chara != nullptr && coop::CurBody().loaded_chara == CHARA_TOAN))) {
         sceVu0FVECTOR to = {slot->pos[0], CharaMain.pos[1], slot->pos[2], 1.0f};
 
         if (partner) {
@@ -15678,13 +15686,13 @@ static void WalkInTest() {
             }
             CharaMain.SetPosition(away);
             sceVu0CopyVector(CharaMain.pos, away);
-            sceVu0FVECTOR her = {slot->pos[0], coop::g_partner.pos[1], slot->pos[2], 1.0f};
+            sceVu0FVECTOR her = {slot->pos[0], coop::CurBody().pos[1], slot->pos[2], 1.0f};
 
-            sceVu0CopyVector(coop::g_partner.pos, her);
-            coop::g_partner.chara->frame->SetPosition(her);
-            coop::g_partner.chara->SetPosition(her);
+            sceVu0CopyVector(coop::CurBody().pos, her);
+            coop::CurBody().chara->frame->SetPosition(her);
+            coop::CurBody().chara->SetPosition(her);
             std::fprintf(stderr, "worlds: test: walk-in: player 2 (chara %d) put on event %d's marker at (%.0f %.0f), player 1 (chara %d) away at (%.0f %.0f)\n",
-                         coop::g_partner.loaded_chara, (int) slot->event->script_no, slot->pos[0], slot->pos[2], (int) UserStatus->cur_chara, away[0], away[2]);
+                         coop::CurBody().loaded_chara, (int) slot->event->script_no, slot->pos[0], slot->pos[2], (int) UserStatus->cur_chara, away[0], away[2]);
             std::fflush(stderr);
             stage = 3;
             return;

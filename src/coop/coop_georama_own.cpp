@@ -782,7 +782,7 @@ void CoopGeoramaDrawOtherHand() {
     set2DSprite(Vif1Packet, TexManager.GetTexture((char *) "syst08", -1), CRect_i_(screen[0] - 10, screen[1] - 32, 32, 32), 0, 0);
 
     if (++drawn % 60 == 1) {
-        std::printf("coop-georama: p%d drew player %d's hand at (%.0f %.0f), its own hand glided %d frames, frame mode %d\n", local, 3 - local,
+        std::printf("coop-georama: p%d drew player %d's hand at (%.0f %.0f), its own hand glided %d frames, frame mode %d\n", local, coop::OtherOf(local),
                     glide[0], glide[2], g_hand_frames, GameMode);
     }
 }
@@ -835,7 +835,7 @@ void CoopGeoramaDrawOtherCursor(int pass) {
     static int part_said = 0;
 
     if (pass == 1 && other->select_parts >= 0 && CoopDebug() && ++part_said % 60 == 1) {
-        std::printf("coop-georama: p%d drew player %d's part %d at (%.0f %.0f), their cursor (%.0f %.0f)\n", local, 3 - local, other->select_parts,
+        std::printf("coop-georama: p%d drew player %d's part %d at (%.0f %.0f), their cursor (%.0f %.0f)\n", local, coop::OtherOf(local), other->select_parts,
                     parts_at[0], parts_at[2], at[0], at[2]);
     }
 
@@ -843,7 +843,7 @@ void CoopGeoramaDrawOtherCursor(int pass) {
     static int        said = 0;
 
     if (debug && pass == 1 && ++said % 60 == 1) {
-        std::printf("coop-debug: p%d draws player %d's cursor at (%.0f %.0f), part %d\n", local, 3 - local, at[0], at[2], other->select_parts);
+        std::printf("coop-debug: p%d draws player %d's cursor at (%.0f %.0f), part %d\n", local, coop::OtherOf(local), at[0], at[2], other->select_parts);
     }
 }
 

@@ -1,5 +1,6 @@
 #include "coop/game_ns.hpp"
 #include "coop/coop_lockhud.hpp"
+#include "coop/coop_actor.hpp" // coop-six: PlayerColour
 
 #include <libvu0.h>
 
@@ -67,7 +68,7 @@ bool NearOwnPlayer(int i) {
     float position[4];
 
     NowMonstorUnit->chara[i][0].GetPosition(position);
-    return DistVector(position, LocalIsPartner() ? g_partner.pos : CharaMain.pos) < NowMonstorUnit->monster[i].lock_range;
+    return DistVector(position, LocalIsPartner() ? CurBody().pos : CharaMain.pos) < NowMonstorUnit->monster[i].lock_range;
 }
 
 void Log() {
@@ -86,14 +87,14 @@ void Log() {
     std::printf("coop-lockhud: player %d hud name %d bar %d, corners p1 %d p2 %d, preview %d (p1 lock %d, p2 lock %d); colours bar %s, "
                 "corners p1 %s p2 %s\n",
                 NetplayLocalPlayer(), s.name, s.bar, s.player_marker, s.partner_marker, s.preview, lockOnTargetFlag != 0 ? (int) lockOnTargetNo : -1,
-                (int) g_combat.lock, s.bar < 0 ? "-" : s.bar_teal ? "teal" : "retail", s.player_marker < 0 ? "-" : s.player_teal ? "teal" : "retail",
+                (int) CurCombat().lock, s.bar < 0 ? "-" : s.bar_teal ? "teal" : "retail", s.player_marker < 0 ? "-" : s.player_teal ? "teal" : "retail",
                 s.partner_marker < 0 ? "-" : s.partner_teal ? "teal" : "retail");
 }
 
 // The partner's lock's name and bar where setTargetCursor puts the player's: the name 10 above the lock-on point, the
 // bar 42 pixels under it.
 void DrawPartnerName() {
-    int lock = g_combat.lock;
+    int lock = CurCombat().lock;
 
     if (lock < 0 || NowMonstorUnit == nullptr) {
         return;
@@ -250,7 +251,7 @@ int LockHudPartnerCursor(int monster) {
     return alpha;
 }
 
-void DrawLockCorners(float *world, float width, float height, int alpha, bool teal) {
+void DrawLockCorners(float *world, float width, float height, int alpha, int player) {
     CTexture *texture = TexManager.GetTexture((char *) "d01e04", -1);
     int       top_left[4];
     int       bottom_right[4];
@@ -267,9 +268,11 @@ void DrawLockCorners(float *world, float width, float height, int alpha, bool te
     bottom_right[1] = (bottom_right[1] - (GS_Y_OFFSET + 8)) >> 3;
 
     // Untinted is 0x80 grey, what the alpha-only set2DSprite draws with.
-    const unsigned char red = teal ? kTealHigh.r : 0x80;
-    const unsigned char green = teal ? kTealHigh.g : 0x80;
-    const unsigned char blue = teal ? kTealHigh.b : 0x80;
+    const bool          tinted = player >= 2;
+    const PlayerRgb     colour = PlayerColour(player); // coop-six: the one table (player 2's: kTealHigh's)
+    const unsigned char red = tinted ? colour.r : 0x80;
+    const unsigned char green = tinted ? colour.g : 0x80;
+    const unsigned char blue = tinted ? colour.b : 0x80;
 
     setbilinear(0);
     set2DSprite(Vif1Packet, texture, CRect_i_(top_left[0], top_left[1], 0x10, 0x10), CRect_i_(0, 0x20, 0x10, 0x10), red, green, blue, alpha);
@@ -305,7 +308,7 @@ void DrawtargetCursor(float *world, float width, float height, float alpha) {
     }
 
     if (shown != 0) {
-        DrawLockCorners(world, width, height, shown, false); // player 1's: retail's
+        DrawLockCorners(world, width, height, shown, 1); // player 1's: retail's
         g.shown.player_marker = lockOnTargetNo;
         g.shown.player_teal = false;
     }

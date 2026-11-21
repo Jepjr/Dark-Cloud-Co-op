@@ -1137,7 +1137,7 @@ void PresentTestTick(bool held) {
     }
     last = clock;
     // (motion: the opener's body's, the game's player's BtActStatus or the partner's own)
-    const int motion = opener == ActorNumber(0) ? (int) BtActStatus.motion_no : g_partner.motion;
+    const int motion = opener == ActorNumber(0) ? (int) BtActStatus.motion_no : CurBody().motion;
     // (lit: the players whose bodies the Atla's light was last drawn on here, comma-joined, 0 none)
     char lit[4 * kMaxPlayers + 2] = "";
     int  at = 0;

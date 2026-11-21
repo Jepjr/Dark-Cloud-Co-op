@@ -383,7 +383,20 @@ bool CoopDebug() {
 
 namespace coop {
 
-Partner g_partner;
+Partner  g_bodies[kMaxPlayers];
+Partner *g_body = &g_bodies[kPartnerSlot];
+
+BodyScope::BodyScope(int slot) : body_(g_body), combat_(g_body_combat) {
+    const int k = slot >= 0 && slot < kMaxPlayers ? slot : kPartnerSlot;
+
+    g_body = &g_bodies[k];
+    g_body_combat = &g_combats[k];
+}
+
+BodyScope::~BodyScope() {
+    g_body = body_;
+    g_body_combat = combat_;
+}
 
 bool Enabled() {
     return dc::platform::ConfigGet().coop;
@@ -544,11 +557,11 @@ void PlaceForWakeTest() {
     // coop-pt1109b: DC_COOP_PLACE=far:<dx>: from link tick 200 the partner is held dx to the player's side, at his height, on both copies
     // alike (the draw-distance row: the far player's body is hidden past retail's 300).
     if (mode != nullptr && std::strncmp(mode, "far:", 4) == 0) {
-        if (NetplayLinkTick() >= 200 && g_partner.chara != nullptr) {
-            g_partner.pos[0] = CharaMain.pos[0] + (float) std::atof(mode + 4);
-            g_partner.pos[1] = CharaMain.pos[1];
-            g_partner.pos[2] = CharaMain.pos[2];
-            g_partner.chara->frame->SetPosition(g_partner.pos);
+        if (NetplayLinkTick() >= 200 && CurBody().chara != nullptr) {
+            CurBody().pos[0] = CharaMain.pos[0] + (float) std::atof(mode + 4);
+            CurBody().pos[1] = CharaMain.pos[1];
+            CurBody().pos[2] = CharaMain.pos[2];
+            CurBody().chara->frame->SetPosition(CurBody().pos);
         }
         return;
     }
@@ -574,10 +587,10 @@ void PlaceForWakeTest() {
                 placed_floor = floor;
 
                 for (int axis : {0, 1, 2}) {
-                    g_partner.pos[axis] = data.pos[axis];
+                    CurBody().pos[axis] = data.pos[axis];
                 }
 
-                g_partner.chara->frame->SetPosition(g_partner.pos);
+                CurBody().chara->frame->SetPosition(CurBody().pos);
                 std::printf("coop-debug: partner placed on event %s (script %d) on floor %d, player at (%.0f %.0f %.0f)\n",
                             data.event->name, data.event->script_no, (int) UserStatus->cur_floor, CharaMain.pos[0], CharaMain.pos[1],
                             CharaMain.pos[2]);
@@ -599,10 +612,10 @@ void PlaceForWakeTest() {
             if (data.event != nullptr && data.enabled &&
                 (key ? std::strncmp(data.event->name, "gatekey", 7) == 0 : std::strcmp(data.event->name, "out") == 0)) {
                 for (int axis : {0, 1, 2}) {
-                    g_partner.pos[axis] = data.pos[axis];
+                    CurBody().pos[axis] = data.pos[axis];
                 }
 
-                g_partner.chara->frame->SetPosition(g_partner.pos);
+                CurBody().chara->frame->SetPosition(CurBody().pos);
 
                 // DC_COOP_MEMBER_EVENT=N: the event becomes member N's (no early floor has one), for the test.
                 if (const char *member = TestEnv("DC_COOP_MEMBER_EVENT")) {
@@ -633,7 +646,7 @@ void PlaceForWakeTest() {
 
         for (MAP_TRAP_CIRCLE &circle : NowDngMap->trap_circle) {
             if (circle.state == 0) {
-                sceVu0CopyVector(circle.pos, g_partner.pos);
+                sceVu0CopyVector(circle.pos, CurBody().pos);
                 circle.state = 1;
                 circle.kind = std::atoi(mode + 11);
                 circle.timer = 0.0f;
@@ -674,10 +687,10 @@ void PlaceForWakeTest() {
         const float *event = NowDngMap->events[chosen].pos;
 
         for (int axis : {0, 1, 2}) {
-            g_partner.pos[axis] = event[axis];
+            CurBody().pos[axis] = event[axis];
         }
 
-        g_partner.chara->frame->SetPosition(g_partner.pos);
+        CurBody().chara->frame->SetPosition(CurBody().pos);
         std::printf("coop-debug: partner placed on chest event %d (box %d, reach %.0f), player %.0f from it\n", chosen,
                     NowDngMap->events[chosen].index, NowDngMap->events[chosen].radius, best);
         return;
@@ -727,11 +740,11 @@ void PlaceForWakeTest() {
     done = true;
 
     for (int axis : {0, 2}) {
-        g_partner.pos[axis] = CharaMain.pos[axis] + (monster_position[axis] - CharaMain.pos[axis]) * along / best;
+        CurBody().pos[axis] = CharaMain.pos[axis] + (monster_position[axis] - CharaMain.pos[axis]) * along / best;
     }
 
-    g_partner.pos[1] = CharaMain.pos[1] + 20.0f;
-    g_partner.chara->frame->SetPosition(g_partner.pos);
+    CurBody().pos[1] = CharaMain.pos[1] + 20.0f;
+    CurBody().chara->frame->SetPosition(CurBody().pos);
     std::printf("coop-debug: partner placed %.0f from monster %d (wakes at %.0f), player %.0f from it\n", reach, chosen,
                 NowMonstorUnit->monster[chosen].clip_distance, best);
 }
@@ -764,13 +777,13 @@ bool PlaceBesideChest() {
         const float length = std::sqrt(dx * dx + dz * dz);
 
         blown = true;
-        g_combat.blow[0] = 0.66f * (length > 0.0f ? dz / length : 0.0f);
-        g_combat.blow[1] = 0.0f;
-        g_combat.blow[2] = 0.66f * (length > 0.0f ? -dx / length : 1.0f);
+        CurCombat().blow[0] = 0.66f * (length > 0.0f ? dz / length : 0.0f);
+        CurCombat().blow[1] = 0.0f;
+        CurCombat().blow[2] = 0.66f * (length > 0.0f ? -dx / length : 1.0f);
         BeginHurt(6, 3);
-        std::fprintf(stderr, "coop-debug: test: her flinch at the placement's press, knock-back (%.2f %.2f)\n", g_combat.blow[0], g_combat.blow[2]);
+        std::fprintf(stderr, "coop-debug: test: her flinch at the placement's press, knock-back (%.2f %.2f)\n", CurCombat().blow[0], CurCombat().blow[2]);
     }
-    if (g_combat.hurt != 0 && !Mutated("place_hurt")) {
+    if (CurCombat().hurt != 0 && !Mutated("place_hurt")) {
         return false;
     }
 
@@ -799,21 +812,21 @@ bool PlaceBesideChest() {
     target = chosen;
 
     if (chosen == -1 || NowDngMap->events[chosen].kind != DNG_EVENT_TREASURE_BOX || NowDngMap->boxes[NowDngMap->events[chosen].index].closed == 0 ||
-        DistVector(NowDngMap->events[chosen].pos, g_partner.pos) <= 2.0f * NowDngMap->events[chosen].radius) {
+        DistVector(NowDngMap->events[chosen].pos, CurBody().pos) <= 2.0f * NowDngMap->events[chosen].radius) {
         return false;
     }
 
     const float *box = NowDngMap->boxes[NowDngMap->events[chosen].index].pos;
     const float *event = NowDngMap->events[chosen].pos;
 
-    g_partner.pos[0] = event[0] + dx;
-    g_partner.pos[2] = event[2] + dz;
-    g_partner.chara->frame->SetPosition(g_partner.pos);
+    CurBody().pos[0] = event[0] + dx;
+    CurBody().pos[2] = event[2] + dz;
+    CurBody().chara->frame->SetPosition(CurBody().pos);
     // On stderr with the netplay lines, so a test can tell a desync before the placement from one after.
     std::fprintf(stderr, "coop-debug: partner placed beside chest event %d at %.1f %.1f %.1f (box %d at %.1f %.1f %.1f, reach %.0f), "
                 "%.1f %.1f from the event, partner y %.1f\n",
                 chosen, event[0], event[1], event[2], NowDngMap->events[chosen].index, box[0], box[1], box[2],
-                NowDngMap->events[chosen].radius, dx, dz, g_partner.pos[1]);
+                NowDngMap->events[chosen].radius, dx, dz, CurBody().pos[1]);
     return true;
 }
 
@@ -883,11 +896,11 @@ void MonsterWalkLog(float before, float after, const float *step) {
     static int   at_body = 0;
     static float deepest = -1000.0f;
 
-    if (!MonsterWalkLogged() || g_partner.down > 0) {
+    if (!MonsterWalkLogged() || CurBody().down > 0) {
         return;
     }
 
-    float in = MonsterBodyDepth(g_partner.pos, false);
+    float in = MonsterBodyDepth(CurBody().pos, false);
 
     steps++;
 
@@ -896,7 +909,7 @@ void MonsterWalkLog(float before, float after, const float *step) {
         float at[4] = {0.0f, 0.0f, 0.0f, 0.0f};
 
         deeper++;
-        MonsterBodyDepth(g_partner.pos, true, &which);
+        MonsterBodyDepth(CurBody().pos, true, &which);
 
         if (which >= 0) {
             NowMonstorUnit->chara[which][0].GetPosition(at);
@@ -906,7 +919,7 @@ void MonsterWalkLog(float before, float after, const float *step) {
         std::fprintf(stderr,
                      "coop: test: P2 step %d went deeper %.2f -> %.2f: step (%.2f %.2f %.2f), she y %.1f, monster %d y %.1f state %d "
                      "revealed %d effect bodies %d\n",
-                     steps, before, after, step[0], step[1], step[2], g_partner.pos[1], which, at[1],
+                     steps, before, after, step[0], step[1], step[2], CurBody().pos[1], which, at[1],
                      which >= 0 ? NowMonstorUnit->monster[which].state : -1, which >= 0 ? NowMonstorUnit->monster[which].revealed : 0,
                      which >= 0 ? NowMonstorUnit->effect3[which].count : -1);
     }
@@ -920,7 +933,7 @@ void MonsterWalkLog(float before, float after, const float *step) {
 
     int   which = -1;
     float reach = 0.0f;
-    float now = MonsterBodyDepth(g_partner.pos, false, &which, &reach);
+    float now = MonsterBodyDepth(CurBody().pos, false, &which, &reach);
     float at[4] = {0.0f, 0.0f, 0.0f, 0.0f};
 
     if (which >= 0) {
@@ -930,41 +943,53 @@ void MonsterWalkLog(float before, float after, const float *step) {
     std::fprintf(stderr,
                  "coop: test: P2 walks into monsters at step %d: she at (%.1f %.1f), monster %d at (%.1f %.1f) body %.1f, in %.2f, "
                  "deepest %.2f, her steps deeper %d, at a body %d\n",
-                 steps, g_partner.pos[0], g_partner.pos[2], which, at[0], at[2],
+                 steps, CurBody().pos[0], CurBody().pos[2], which, at[0], at[2],
                  reach, now, deepest, deeper, at_body);
 }
 
+// coop-six wave 2d: the walk of the body in scope (CurBody): the partner body's (slot 1, player 2's pad through the game's port 2)
+// as before, or a test seat's (players 3-6: its own agreed pad, the floor's axes for its stick, as no camera of its own is stepped).
+// What runs once a tick whoever walks (player 1's ring, the prompt step, the test hooks) runs with the partner body alone; what
+// players 3-6 do not do yet (fight, pick up, key picks, their wheel, a steal's arrival) waits for those modules' own per-player waves.
 void Walk() {
-    SoundFrom sound_from(g_partner.pos); // coop-soundpt: her step's sounds come from where she stands
-    PlaceForWakeTest();
-    KeyDoorTest(); // coop-p2keys
+    const bool partner_body = CurSlot() == kPartnerSlot;
+    const int  me = partner_body ? 2 : CurSlot() + 1; // (the partner body's player as its code has always named it)
+    SoundFrom sound_from(CurBody().pos); // coop-soundpt: her step's sounds come from where she stands
+    if (partner_body) {
+        PlaceForWakeTest();
+        KeyDoorTest(); // coop-p2keys
+    }
     // Linked copies (game.netplay) both read the second player's pad as the two agreed on it.
     InputPadState linked;
-    InputPadState        pad = NetplayPad(1, linked) ? linked : InputGetPad(1);
-    bool                 menu = MenuHoldsPartner(pad); // coop-menus: P2's overlay holds the partner
+    InputPadState        pad = !partner_body ? (NetplayPlayerPad(me, linked) ? linked : InputPadState{}) : NetplayPad(1, linked) ? linked : InputGetPad(1);
+    bool                 menu = partner_body && MenuHoldsPartner(pad); // coop-menus: P2's overlay holds the partner
     float                lx = Stick(pad.left_x);
     float                ly = Stick(pad.left_y);
-    CamTestStick(lx, ly); // coop-strafe: the strafe check's stick (DC_COOP_CAMTEST=strafe)
+    if (partner_body) {
+        CamTestStick(lx, ly); // coop-strafe: the strafe check's stick (DC_COOP_CAMTEST=strafe)
+    }
     bool                 cross = (pad.buttons & kInputCross) != 0;
-    bool                 pressed = cross && !g_partner.cross_held;
-    CCharacter          *partner = g_partner.chara;
+    bool                 pressed = cross && !CurBody().cross_held;
+    CCharacter          *partner = CurBody().chara;
     CFrameVu1           *frame = (CFrameVu1 *) partner->frame;
 
-    g_partner.cross_held = cross;
+    CurBody().cross_held = cross;
 
-    if (pressed && PlaceBesideChest()) { // test hook (DC_COOP_PLACE=chestside)
+    if (pressed && PlaceBesideChest()) { // test hook (DC_COOP_PLACE=chestside; coop-six: any body's Cross)
         pressed = false;
     }
-    g_partner.since_attack = std::min(g_partner.since_attack + 1, 3600);
+    CurBody().since_attack = std::min(CurBody().since_attack + 1, 3600);
 
-    if (g_partner.invincible > 0) {
-        g_partner.invincible--;
+    if (CurBody().invincible > 0) {
+        CurBody().invincible--;
     }
 
     StepShots();
     StepHerLock(); // coop-lockon1118: her lock-on kept or let go by player 1's rule, every tick (whatever holds her)
-    PartnerWeaponWarning(); // coop-soundpt: her weapon about to break, on her copy
-    StepWheel(pad); // coop-party: pad 2's character wheel (her Select; coop-wheelcrash)
+    if (partner_body) {
+        PartnerWeaponWarning(); // coop-soundpt: her weapon about to break, on her copy
+        StepWheel(pad); // coop-party: pad 2's character wheel (her Select; coop-wheelcrash)
+    }
     // Test hook (DC_COOP_TEST_UNHURT=1, t-wheel): neither player takes a blow, so the floor's monsters cannot knock either
     // out of play (a blow's recoil holds Select's wheel shut, as retail's). DC_COOP_TEST_UNHURT=p2 (q-chest-face): player 2
     // only, so a row whose setup needs player 1 knocked out by the floor's monsters keeps that.
@@ -974,16 +999,22 @@ void Walk() {
         if (!hers_only) {
             BtActStatus.invincible_frames = std::max<int>(BtActStatus.invincible_frames, 2);
         }
-        g_partner.invincible = std::max(g_partner.invincible, 2);
+        CurBody().invincible = std::max(CurBody().invincible, 2);
     }
-    if (InputPadState one; NetplayPlayerPad(1, one)) {
-        StepPlayerWheel(one); // coop-wheelcrash: player 1's own ring (his Select, linked)
+    bool picking = false;
+
+    if (partner_body) {
+        if (InputPadState one; NetplayPlayerPad(1, one)) {
+            StepPlayerWheel(one); // coop-wheelcrash: player 1's own ring (his Select, linked)
+        }
+        picking = StepKeyPick(pad); // coop-keypick: her key picker at a gate's lock holds her, the game plays on
     }
-    bool picking = StepKeyPick(pad); // coop-keypick: her key picker at a gate's lock holds her, the game plays on
-    picking = StepUsePrompt(2, pad) || picking; // coop-p2prompt: her chest's or gate's prompt holds her, the game plays on
-    picking = DoorRefusing(2) || picking;       // coop-skeldoor: her wrong item's refusal at a key door holds her
-    StepPrompt();   // coop-party: the player's member as on the floor (the swap question steps in MenuTick)
-    StepSwap(pad);  // coop-party
+    picking = StepUsePrompt(me, pad) || picking; // coop-p2prompt: her chest's or gate's prompt holds her, the game plays on (coop-six: any body's)
+    picking = DoorRefusing(me) || picking;       // coop-skeldoor: her wrong item's refusal at a key door holds her
+    if (partner_body) {
+        StepPrompt();   // coop-party: the player's member as on the floor (the swap question steps in MenuTick)
+        StepSwap(pad);  // coop-party
+    }
 
     bool hurt = StepHurt(); // coop-p2hurt: a blow's flinch or knockdown holds her until it has played
 
@@ -991,7 +1022,7 @@ void Walk() {
     // was not stepped, so its own last buttons were from before: a new press, a lock-on or her panel, one tick later).
     InputPadState combat_pad = pad;
 
-    combat_pad.buttons &= ~(KeyPickHeldAfter(2) | (Mutated("pick_press_leaks") ? 0 : UsePromptHeldAfter(2)));
+    combat_pad.buttons &= ~(KeyPickHeldAfter(me) | (Mutated("pick_press_leaks") ? 0 : UsePromptHeldAfter(me)));
 
     // (coop-serve, DC_COOP_DEBUG: her stick held but her walk held back, and by what, once a second: a job after her Atla
     // job left her standing, 2026-11-01)
@@ -1001,26 +1032,27 @@ void Walk() {
     // Down, the partner lies still until it gets up (StepDown has the revive rule). // coop-party
     if (StepDown() || StepBusy(pad) || hurt) { // coop-party: StepBusy holds it still while it opens a chest
         lx = ly = 0.0f;
-        held_by = g_partner.down > 0 ? "down" : hurt ? "hurt" : "busy";
+        held_by = CurBody().down > 0 ? "down" : hurt ? "hurt" : "busy";
     } else if (menu || picking) { // coop-menus, coop-keypick
         lx = ly = 0.0f;
         held_by = menu ? "menu" : "picking";
-    } else if (CombatInput(combat_pad, pressed)) { // coop: combat (swings, charge, lock-on, aim, items, panel)
+    } else if (CombatInput(combat_pad, pressed)) { // coop: combat (swings, charge, lock-on, aim, items, panel; coop-six: any body's)
         lx = ly = 0.0f;
         held_by = "combat";
     }
     if (static int said = 0; CoopDebug() && stick_held && held_by != nullptr && ++said % 60 == 1) {
-        std::fprintf(stderr, "coop-debug: p2 stick held, her walk held by %s (busy %d attacking %d)\n", held_by, (int) g_partner.busy,
-                     (int) g_partner.attacking);
+        std::fprintf(stderr, "coop-debug: p2 stick held, her walk held by %s (busy %d attacking %d)\n", held_by, (int) CurBody().busy,
+                     (int) CurBody().attacking);
     }
     if (held_by != nullptr) {
-    } else if (g_combat.guard != 0) { // coop-swapfix: guarding, it walks slowly, as the player does
+    } else if (CurCombat().guard != 0) { // coop-swapfix: guarding, it walks slowly, as the player does
         lx *= 0.4f;
         ly *= 0.4f;
     }
 
-    // coop: cameras. coop-wave3: the steer row, the yaw her own copy's camera had as her pad was read.
-    float angle = SteerAngle(1, PartnerCameraAngleH());
+    // coop: cameras. coop-wave3: the steer row, the yaw her own copy's camera had as her pad was read. coop-six: players 3-6 walk
+    // the floor's axes (no steer row of their own yet).
+    float angle = partner_body ? SteerAngle(1, PartnerCameraAngleH()) : 0.0f;
     float move_x = lx * cosf(angle) + ly * sinf(angle);
     float move_z = ly * cosf(angle) - lx * sinf(angle);
 
@@ -1037,7 +1069,7 @@ void Walk() {
     // without swinging (the monster-body walk test).
     static const bool  into = seek && std::string(seek_mode) == "into";
 
-    if (seek && lx == 0.0f && ly == 0.0f && g_partner.down == 0) {
+    if (seek && lx == 0.0f && ly == 0.0f && CurBody().down == 0) {
         float best = 1.0e9f;
         float to[4] = {0.0f, 0.0f, 0.0f, 0.0f};
 
@@ -1050,12 +1082,12 @@ void Walk() {
             }
 
             NowMonstorUnit->chara[i][0].GetPosition(position);
-            float distance = DistVector(position, g_partner.pos);
+            float distance = DistVector(position, CurBody().pos);
 
             if (distance < best) {
                 best = distance;
-                to[0] = position[0] - g_partner.pos[0];
-                to[2] = position[2] - g_partner.pos[2];
+                to[0] = position[0] - CurBody().pos[0];
+                to[2] = position[2] - CurBody().pos[2];
             }
         }
 
@@ -1063,14 +1095,14 @@ void Walk() {
             float length = sqrtf(to[0] * to[0] + to[2] * to[2]);
 
             if (length > 0.0f) {
-                ((CFrameVu1 *) g_partner.chara->frame)->SetRotation(0.0f, atan2f(to[0], to[2]), 0.0f);
+                ((CFrameVu1 *) CurBody().chara->frame)->SetRotation(0.0f, atan2f(to[0], to[2]), 0.0f);
             }
 
-            if (best <= 18.0f && !g_partner.attacking && !into) {
+            if (best <= 18.0f && !CurBody().attacking && !into) {
                 if (!passive && !wake && AttackReady()) {
                     StartAttack();
                 }
-            } else if (!g_partner.attacking && length > 0.0f && (best < 60.0f || wake || into)) {
+            } else if (!CurBody().attacking && length > 0.0f && (best < 60.0f || wake || into)) {
                 move_x = to[0] / length;
                 move_z = to[2] / length;
                 lx = 1.0f;
@@ -1083,25 +1115,25 @@ void Walk() {
     bool  strafe = Strafing();
     float speed = strafe ? 1.0f : SpeedBoosted() ? kBoostSpeed : kRunSpeed; // coop-p2feather
 
-    g_partner.velocity[0] = move_x * speed;
-    g_partner.velocity[2] = move_z * speed;
-    HurtPush(g_partner.velocity); // coop-p2hurt
+    CurBody().velocity[0] = move_x * speed;
+    CurBody().velocity[2] = move_z * speed;
+    HurtPush(CurBody().velocity); // coop-p2hurt
 
     if (move_x != 0.0f || move_z != 0.0f) {
         if (!strafe) {
             frame->SetRotation(0.0f, unitRotation(frame, atan2f(move_x, move_z)), 0.0f);
         }
-        g_partner.heading[0] = move_x;
-        g_partner.heading[1] = 0.0f;
-        g_partner.heading[2] = move_z;
-        sceVu0Normalize(g_partner.heading, g_partner.heading);
+        CurBody().heading[0] = move_x;
+        CurBody().heading[1] = 0.0f;
+        CurBody().heading[2] = move_z;
+        sceVu0Normalize(CurBody().heading, CurBody().heading);
     }
 
     CombatFace(); // coop: combat
 
-    int motion = g_partner.motion;
+    int motion = CurBody().motion;
 
-    if (g_partner.down == 0 && !g_partner.attacking && g_partner.busy == 0 && g_combat.guard == 0 && g_combat.hurt == 0 && g_partner.key_stage == 0 &&
+    if (CurBody().down == 0 && !CurBody().attacking && CurBody().busy == 0 && CurCombat().guard == 0 && CurCombat().hurt == 0 && CurBody().key_stage == 0 &&
         !(PartnerAtlaPresenting() && !Mutated("atlagrab"))) { // coop-party: busy; coop-swapfix: guard; coop-p2hurt; coop-actorswap: her Atla grab
         partner->motion_type.motion_info->speed = 0.05f;
         motion = keyCtrl(lx, ly, partner->motion_type.motion_info);
@@ -1112,14 +1144,14 @@ void Walk() {
     }
 
     CCPoly       *polys;
-    int           count = GatherPolys(g_partner.pos, &polys);
+    int           count = GatherPolys(CurBody().pos, &polys);
     sceVu0FVECTOR moved;
     MoveCheckInfo info;
 
     // coop-nopush: she stops at the player's body as he stops at hers (CoopPartnerWall); standing still she has no wall,
     // so his walk up to her never steps her aside. DC_COOP_MUTATE=push_through (twin): none (KeepApart steps her out).
-    if ((g_partner.velocity[0] != 0.0f || g_partner.velocity[2] != 0.0f) && !Mutated("push_through")) {
-        count += CharaMain.PickUpPoly(g_partner.pos, &polys[count]);
+    if ((CurBody().velocity[0] != 0.0f || CurBody().velocity[2] != 0.0f) && !Mutated("push_through")) {
+        count += CharaMain.PickUpPoly(CurBody().pos, &polys[count]);
     }
 
     // coop-openpos (Jep's 2026-10-28 playtest: her Atla's place "still off", her chest's opening "sometimes too far from the
@@ -1129,7 +1161,7 @@ void Walk() {
     // kApart of the spot, which carried her chest frame (PoseBusy) and her Atla stance off with it. Held, nothing moves her.
     // DC_COOP_MUTATE=openshove: the checks run on, as before.
     if (PartnerPresenting() && !Mutated("openshove")) {
-        g_partner.velocity[0] = g_partner.velocity[1] = g_partner.velocity[2] = 0.0f;
+        CurBody().velocity[0] = CurBody().velocity[1] = CurBody().velocity[2] = 0.0f;
         info.landed = 0;
     } else {
         // coop-monsterpush (Jep's 2026-10-30 playtest: "P2 can walk straight through enemies"): her step goes through
@@ -1139,52 +1171,53 @@ void Walk() {
         // stop at her (MoveCheck2, coop_target.cpp). DC_COOP_MUTATE=monsterpush_off (twin): no check, she walks through.
         // coop-comboaudio: her leap's tick as the player's (DunMoveChara, movechara.cpp:1068-1135: his step zeroed while he can't act,
         // then the jump's speed added, which loses 0.1 a tick); a leap cut short (a hit, a fall back to P1) lets go of it.
-        if (g_combat.jumping && !g_partner.attacking) {
-            g_combat.jumping = false;
+        if (CurCombat().jumping && !CurBody().attacking) {
+            CurCombat().jumping = false;
         }
 
-        if (g_combat.jumping) {
-            g_partner.velocity[0] = g_partner.velocity[2] = 0.0f;
-            g_partner.velocity[1] = g_combat.jump_vy;
-            g_combat.jump_vy -= 0.1f;
+        if (CurCombat().jumping) {
+            CurBody().velocity[0] = CurBody().velocity[2] = 0.0f;
+            CurBody().velocity[1] = CurCombat().jump_vy;
+            CurCombat().jump_vy -= 0.1f;
         }
 
-        float before = MonsterBodyDepth(g_partner.pos, true);
+        float before = MonsterBodyDepth(CurBody().pos, true);
         float step[4];
 
-        sceVu0CopyVector(step, g_partner.velocity);
+        sceVu0CopyVector(step, CurBody().velocity);
 
-        if (!Mutated("monsterpush_off") && g_partner.loaded_chara >= 0) {
+        if (!Mutated("monsterpush_off") && CurBody().loaded_chara >= 0) {
             s8 cur_chara = UserStatus->cur_chara;
 
-            UserStatus->cur_chara = (s8) g_partner.loaded_chara;
-            NowMonstorUnit->MoveCheck(g_partner.pos, g_partner.velocity, g_combat.lock >= 0 ? 1 : 0);
+            UserStatus->cur_chara = (s8) CurBody().loaded_chara;
+            NowMonstorUnit->MoveCheck(CurBody().pos, CurBody().velocity, CurCombat().lock >= 0 ? 1 : 0);
             UserStatus->cur_chara = cur_chara;
         }
 
-        MoveCheck(g_partner.pos, g_partner.velocity, moved, &info, polys, count, 1);
-        g_partner.velocity[1] -= 0.1f;
+        MoveCheck(CurBody().pos, CurBody().velocity, moved, &info, polys, count, 1);
+        CurBody().velocity[1] -= 0.1f;
 
         if (info.ground_found != 0) {
-            g_combat.ground_height = moved[1] - info.ground_point[1]; // coop-comboaudio: BtActStatus.ground_height's (movechara.cpp:1247)
+            CurCombat().ground_height = moved[1] - info.ground_point[1]; // coop-comboaudio: BtActStatus.ground_height's (movechara.cpp:1247)
         }
 
-        if (g_partner.velocity[1] < -10.0f) {
-            g_partner.velocity[1] = -10.0f;
+        if (CurBody().velocity[1] < -10.0f) {
+            CurBody().velocity[1] = -10.0f;
         }
 
-        sceVu0CopyVector(g_partner.pos, moved);
+        sceVu0CopyVector(CurBody().pos, moved);
         KeepApart(polys, count); // coop-party
-        MonsterWalkLog(before, MonsterBodyDepth(g_partner.pos, true), step); // coop-monsterpush test line
+        KeepApartBodies(polys, count); // coop-six wave 2d
+        MonsterWalkLog(before, MonsterBodyDepth(CurBody().pos, true), step); // coop-monsterpush test line
     }
 
     if (info.landed != 0) {
-        g_partner.velocity[1] = 0.0f;
+        CurBody().velocity[1] = 0.0f;
         partner->SetFootSoundID(info.poly.attr.foot_sound);
     }
 
-    float dx = g_partner.pos[0] - CharaFrame->position[0];
-    float dz = g_partner.pos[2] - CharaFrame->position[2];
+    float dx = CurBody().pos[0] - CharaFrame->position[0];
+    float dz = CurBody().pos[2] - CharaFrame->position[2];
 
     // A test placement (DC_COOP_PLACE) may stand the partner past the leash.
     static const bool placed = TestEnv("DC_COOP_PLACE") != nullptr;
@@ -1194,42 +1227,44 @@ void Walk() {
     // The cameras' twin (pullback) puts the old leash back.
     bool leashed = !placed && CoopMutate("pullback");
 
-    if (g_partner.pos[1] < -100.0f || (leashed && dx * dx + dz * dz > kLeashDistance * kLeashDistance)) {
+    if (CurBody().pos[1] < -100.0f || (leashed && dx * dx + dz * dz > kLeashDistance * kLeashDistance)) {
         PlaceBesidePlayer();
-        g_partner.attacking = false;
+        CurBody().attacking = false;
 
-        if (g_partner.down == 0) {
+        if (CurBody().down == 0) {
             motion = 0;
         }
     }
 
-    frame->SetPosition(g_partner.pos);
+    frame->SetPosition(CurBody().pos);
     PoseBusy(); // coop-party: an opening chest's pose, as retail's
 
-    if (g_partner.attacking) {
+    if (CurBody().attacking) {
         StepAttack();
-    } else if (motion != g_partner.motion) {
+    } else if (motion != CurBody().motion) {
         PlayMotion(motion, 0);
     }
 
     StepGauge(); // coop-swapfix: the partner's speed gauge
 
-    if (g_partner.down == 0) {
+    if (CurBody().down == 0) {
         TakeHits();
-        PickUp(); // coop-party
-        PartnerStealArrives(); // coop-stealback
-        PartnerTrapCircle(); // coop: gaps2
+        PickUp(); // coop-party (coop-six G1: any body's, into its own bag and purse)
+        if (partner_body) {
+            PartnerStealArrives(); // coop-stealback
+            PartnerTrapCircle(); // coop: gaps2
+        }
     }
 
     // coop: gaps2
     // The rooms the partner walks into show on the mini-map, as the player's do (DunMoveChara's
     // checkMask, there every fifth tick; here every tick, so no count to keep in step). Both copies.
     // Only inside the floor's 20 by 20 cells, which checkMask does not check.
-    int cell_x = (int) ((80.0f + g_partner.pos[0]) / 160.0f);
-    int cell_z = (int) ((80.0f + g_partner.pos[2]) / 160.0f);
+    int cell_x = (int) ((80.0f + CurBody().pos[0]) / 160.0f);
+    int cell_z = (int) ((80.0f + CurBody().pos[2]) / 160.0f);
 
-    if (!Mutated("minimap") && g_partner.pos[0] > -80.0f && g_partner.pos[2] > -80.0f && cell_x < 20 && cell_z < 20) {
-        NowDngMap->checkMask(g_partner.pos[0], g_partner.pos[2]);
+    if (!Mutated("minimap") && CurBody().pos[0] > -80.0f && CurBody().pos[2] > -80.0f && cell_x < 20 && cell_z < 20) {
+        NowDngMap->checkMask(CurBody().pos[0], CurBody().pos[2]);
     }
 }
 
@@ -1254,7 +1289,7 @@ void DebugLog() {
     COOP_TEST_TRACE_RESET(deepest, 0.0f);
     COOP_TEST_TRACE_RESET(deep_ticks, 0);
 
-    for (int i = 0; i < 16 && g_partner.down == 0; i++) {
+    for (int i = 0; i < 16 && CurBody().down == 0; i++) {
         const MONSTOR &monster = NowMonstorUnit->monster[i];
         float          position[4];
 
@@ -1263,11 +1298,11 @@ void DebugLog() {
         }
 
         NowMonstorUnit->chara[i][0].GetPosition(position);
-        float dx = position[0] - g_partner.pos[0];
-        float dz = position[2] - g_partner.pos[2];
+        float dx = position[0] - CurBody().pos[0];
+        float dz = position[2] - CurBody().pos[2];
         float into = 6.0f + monster.body_radius - sqrtf(dx * dx + dz * dz);
 
-        if (into > 2.0f && position[1] < 18.0f + g_partner.pos[1]) {
+        if (into > 2.0f && position[1] < 18.0f + CurBody().pos[1]) {
             deep_ticks++;
         }
 
@@ -1305,23 +1340,23 @@ void DebugLog() {
 
     // coop: gaps2 (the minimap test): the mini-map cells the two stand in and whether each shows.
     int p1_cell = (int) ((80.0f + CharaMain.pos[0]) / 160.0f) + 20 * (int) ((80.0f + CharaMain.pos[2]) / 160.0f);
-    int p2_cell = (int) ((80.0f + g_partner.pos[0]) / 160.0f) + 20 * (int) ((80.0f + g_partner.pos[2]) / 160.0f);
+    int p2_cell = (int) ((80.0f + CurBody().pos[0]) / 160.0f) + 20 * (int) ((80.0f + CurBody().pos[2]) / 160.0f);
 
     if (p1_cell >= 0 && p1_cell < 400 && p2_cell >= 0 && p2_cell < 400) {
         std::printf("coop-debug: map p1 cell %d seen %d, p2 cell %d seen %d\n", p1_cell, NowDngMap->mask[p1_cell], p2_cell,
                     NowDngMap->mask[p2_cell]);
     }
     std::printf("coop-debug: p1 (%.0f %.0f %.0f) p2 (%.0f %.0f %.0f) p2 life %d/%d down %d\n", CharaMain.pos[0], CharaMain.pos[1],
-                CharaMain.pos[2], g_partner.pos[0], g_partner.pos[1], g_partner.pos[2], Life(), MaxLife(), g_partner.down);
+                CharaMain.pos[2], CurBody().pos[0], CurBody().pos[1], CurBody().pos[2], Life(), MaxLife(), CurBody().down);
 
     // coop-party: where the partner's cloth (Goro's cape) hangs, for the party tests.
-    for (int i = 0; g_partner.chara != nullptr && g_partner.chara->cloth != nullptr && i < 8 && g_partner.chara->cloth[i] != nullptr; i++) {
-        CCloth      *cloth = g_partner.chara->cloth[i];
+    for (int i = 0; CurBody().chara != nullptr && CurBody().chara->cloth != nullptr && i < 8 && CurBody().chara->cloth[i] != nullptr; i++) {
+        CCloth      *cloth = CurBody().chara->cloth[i];
         const float *corner = cloth->point[0][0];
 
         std::printf("coop-debug: p2 cloth %d '%s' (found %d) at (%.0f %.0f %.0f), %.0f from p2\n", i, cloth->material.texture,
                     TexManager.GetTextureHandle(cloth->material.texture, -1) >= 0, corner[0], corner[1], corner[2],
-                    DistVector((float *) corner, g_partner.pos));
+                    DistVector((float *) corner, CurBody().pos));
     }
 
     for (int i = 0; i < 16; i++) {
@@ -1335,7 +1370,7 @@ void DebugLog() {
         NowMonstorUnit->chara[i][0].GetPosition(position);
         std::printf("coop-debug:   monster %d %s hp %d/%d wakes at %.0f to p1 %.0f to p2 %.0f target p%d\n", i,
                     monster.state == 2 ? "awake" : "asleep", monster.hp, monster.max_hp, monster.clip_distance,
-                    DistVector(position, CharaMain.pos), DistVector(position, g_partner.pos), CoopMonsterTarget(i) + 1);
+                    DistVector(position, CharaMain.pos), DistVector(position, CurBody().pos), CoopMonsterTarget(i) + 1);
     }
 }
 
@@ -1380,8 +1415,8 @@ void WarpForTest() {
         return;
     }
 
-    g_partner.event_held = true;
-    sceVu0CopyVector(g_partner.event_from, CharaMain.pos);
+    CurBody().event_held = true;
+    sceVu0CopyVector(CurBody().event_from, CharaMain.pos);
     CharaMain.SetPosition(to);
     sceVu0CopyVector(CharaMain.pos, to);
     std::printf("coop: warp test moves p1 %.0f to (%.0f %.0f %.0f)\n", best, to[0], to[1], to[2]);
@@ -1416,8 +1451,8 @@ void StaminaForTest() {
     static const int   drink_at = stamina_at == nullptr ? -1 : std::atoi(on_load ? stamina_at + 7 : stamina_at);
     static int         ticks = 0;
 
-    // (Not g_partner.visible: the tick clears it before this runs and draws set it again.)
-    if (stamina_at == nullptr || !CoopPlainPlay() || g_partner.loaded_chara < 0 || g_partner.chara == nullptr) {
+    // (Not CurBody().visible: the tick clears it before this runs and draws set it again.)
+    if (stamina_at == nullptr || !CoopPlainPlay() || CurBody().loaded_chara < 0 || CurBody().chara == nullptr) {
         return;
     }
     if (on_load && NetplayStateLoadPending()) {
@@ -1430,15 +1465,15 @@ void StaminaForTest() {
         sceVu0FVECTOR rotation;
 
         CharaMain.GetRotation(rotation);
-        g_partner.pos[0] = CharaMain.pos[0] - 30.0f * cosf(rotation[1]);
-        g_partner.pos[1] = CharaMain.pos[1];
-        g_partner.pos[2] = CharaMain.pos[2] + 30.0f * sinf(rotation[1]);
-        g_partner.pos[3] = 1.0f;
-        g_partner.velocity[0] = g_partner.velocity[1] = g_partner.velocity[2] = 0.0f;
-        g_partner.chara->frame->SetPosition(g_partner.pos);
-        g_partner.chara->SetPosition(g_partner.pos);
-        std::printf("coop: stamina test puts the partner at the player's right at (%.0f %.0f %.0f)\n", g_partner.pos[0], g_partner.pos[1],
-                    g_partner.pos[2]);
+        CurBody().pos[0] = CharaMain.pos[0] - 30.0f * cosf(rotation[1]);
+        CurBody().pos[1] = CharaMain.pos[1];
+        CurBody().pos[2] = CharaMain.pos[2] + 30.0f * sinf(rotation[1]);
+        CurBody().pos[3] = 1.0f;
+        CurBody().velocity[0] = CurBody().velocity[1] = CurBody().velocity[2] = 0.0f;
+        CurBody().chara->frame->SetPosition(CurBody().pos);
+        CurBody().chara->SetPosition(CurBody().pos);
+        std::printf("coop: stamina test puts the partner at the player's right at (%.0f %.0f %.0f)\n", CurBody().pos[0], CurBody().pos[1],
+                    CurBody().pos[2]);
         if (on_load) {
             NetplayTestSeriesMark();
         }
@@ -1449,8 +1484,8 @@ void StaminaForTest() {
     }
 
     PartnerSetAilment(AILMENT_STAMINA);
-    std::printf("coop: stamina test gives partner %d stamina (ailments %#x)\n", g_partner.loaded_chara,
-                (unsigned) UserStatus->ailments[g_partner.loaded_chara]);
+    std::printf("coop: stamina test gives partner %d stamina (ailments %#x)\n", CurBody().loaded_chara,
+                (unsigned) UserStatus->ailments[CurBody().loaded_chara]);
 
     // coop-statusicons: DC_COOP_PLAYER_POISON=1 poisons the player's member on the same tick (BtSetStatusErr, as a
     // monster's bite does), so each bar has its own ailment.
@@ -1488,7 +1523,7 @@ void HurtForTest() {
         }
     }
 
-    if (spec == nullptr || !CoopPlainPlay() || g_partner.loaded_chara < 0 || g_partner.chara == nullptr) {
+    if (spec == nullptr || !CoopPlainPlay() || CurBody().loaded_chara < 0 || CurBody().chara == nullptr) {
         return;
     }
 
@@ -1560,23 +1595,23 @@ void HurtForTest() {
         }
 
         if (way >= 0) {
-            sceVu0CopyVector(g_partner.pos, spot);
-            g_partner.pos[3] = 1.0f;
-            g_partner.velocity[0] = g_partner.velocity[1] = g_partner.velocity[2] = 0.0f;
-            g_partner.chara->frame->SetPosition(g_partner.pos);
-            g_partner.chara->SetPosition(g_partner.pos);
+            sceVu0CopyVector(CurBody().pos, spot);
+            CurBody().pos[3] = 1.0f;
+            CurBody().velocity[0] = CurBody().velocity[1] = CurBody().velocity[2] = 0.0f;
+            CurBody().chara->frame->SetPosition(CurBody().pos);
+            CurBody().chara->SetPosition(CurBody().pos);
         }
 
-        std::fprintf(stderr, "coop-p2hurt: test puts her way %d at (%.1f %.1f), player at (%.1f %.1f)\n", way, g_partner.pos[0], g_partner.pos[2],
+        std::fprintf(stderr, "coop-p2hurt: test puts her way %d at (%.1f %.1f), player at (%.1f %.1f)\n", way, CurBody().pos[0], CurBody().pos[2],
                      CharaMain.pos[0], CharaMain.pos[2]);
     }
 
     if (ticks == at) {
-        g_partner.invincible = 0;
+        CurBody().invincible = 0;
 
         if (kind == "thirst") {
             // coop-p2hurt: her water out, as walking dry leaves it (her thirst's messages follow; DngMessMan's are his).
-            UserStatus->water_now[g_partner.loaded_chara] = 0.0f;
+            UserStatus->water_now[CurBody().loaded_chara] = 0.0f;
         } else if (kind == "corner" || kind == "swing" || kind == "downs") {
             // Nothing on her: the corner icon case's ailments come from DC_COOP_STAMINA_AT and DC_COOP_PLAYER_POISON; the swing's
             // hits are set below, every tick of its window.
@@ -1584,11 +1619,11 @@ void HurtForTest() {
         } else if (kind == "poison") {
             SetLife(1);
             PartnerSetAilment(AILMENT_POISON);
-            g_combat.poison_ticks = 170;
+            CurCombat().poison_ticks = 170;
         } else {
             float position[4];
 
-            sceVu0CopyVector(position, g_partner.pos);
+            sceVu0CopyVector(position, CurBody().pos);
             position[1] += 8.0f;
 
             int hit = NowColData->Set(position, 1, 6, 8.0f, 0.0f, 1, kind == "heavy" ? 4 : 3, 0, 0);
@@ -1603,7 +1638,7 @@ void HurtForTest() {
                 sceVu0FVECTOR step = {sinf(yaw), 0.0f, cosf(yaw), 0.0f};
                 bool          fell = false;
 
-                sceVu0CopyVector(at, g_partner.pos);
+                sceVu0CopyVector(at, CurBody().pos);
 
                 for (int t = 0; t < 30 && !fell; t++) {
                     CCPoly       *polys;
@@ -1614,11 +1649,11 @@ void HurtForTest() {
                     MoveCheck(at, step, moved, &info, polys, count, 1);
                     step[1] = info.landed != 0 ? 0.0f : std::max(-10.0f, step[1] - 0.1f);
                     sceVu0CopyVector(at, moved);
-                    fell = at[1] < g_partner.pos[1] - 5.0f;
+                    fell = at[1] < CurBody().pos[1] - 5.0f;
                 }
 
-                float dx = at[0] - g_partner.pos[0];
-                float dz = at[2] - g_partner.pos[2];
+                float dx = at[0] - CurBody().pos[0];
+                float dz = at[2] - CurBody().pos[2];
                 float open = fell ? 0.0f : sqrtf(dx * dx + dz * dz);
 
                 if (open > best) {
@@ -1636,7 +1671,7 @@ void HurtForTest() {
         }
 
         std::fprintf(stderr, "coop-p2hurt: test %s at tick %d on member %d, life %d/%d at (%.1f %.1f) thrown (%.2f %.2f), player at (%.1f %.1f)\n", kind.c_str(), ticks,
-                     g_partner.loaded_chara, Life(), MaxLife(), g_partner.pos[0], g_partner.pos[2], thrown[0], thrown[1], CharaMain.pos[0],
+                     CurBody().loaded_chara, Life(), MaxLife(), CurBody().pos[0], CurBody().pos[2], thrown[0], thrown[1], CharaMain.pos[0],
                      CharaMain.pos[2]);
     }
 
@@ -1653,7 +1688,7 @@ void HurtForTest() {
         std::fflush(stdout);
     }
 
-    if (kind == "rumble" && p1_blow_at < 0 && ticks > at + 30 && g_combat.hurt == 0) {
+    if (kind == "rumble" && p1_blow_at < 0 && ticks > at + 30 && CurCombat().hurt == 0) {
         p1_blow_at = ticks;
         float position[4];
 
@@ -1663,7 +1698,7 @@ void HurtForTest() {
         int hit = NowColData->Set(position, 1, 6, 8.0f, 0.0f, 1, 3, 0, 0);
 
         std::fprintf(stderr, "coop-p2hurt: test rumble's blow on the player at tick %d (hit %d), player at (%.1f %.1f), she at (%.1f %.1f)\n", ticks, hit,
-                     CharaMain.pos[0], CharaMain.pos[2], g_partner.pos[0], g_partner.pos[2]);
+                     CharaMain.pos[0], CharaMain.pos[2], CurBody().pos[0], CurBody().pos[2]);
     }
 
     // coop-p2iframes: swing (DC_COOP_TEST_P2HURT=swing:N; DC_COOP_TEST_SWING=<model>, e.g. e77a Rockanoff, else the floor's first
@@ -1671,11 +1706,11 @@ void HurtForTest() {
     // sphere of kind 2 to 4 (_SET_DMG_COL/_SET_DMG_PARA) it is held still (stop_timer: its own CheckDmg sets nothing), and from
     // there for 600 ticks that sphere's hit (its kind and radius, damage 1, no side effects) is set afresh on each player's body
     // every tick, as CheckDmg sets a swing's hit every tick of its motion's window, owned by that monster. Each copy writes a
-    // line on the tick a body's recoil starts (the player's BtActStatus.recoil_frames, hers g_partner.invincible: each rises
+    // line on the tick a body's recoil starts (the player's BtActStatus.recoil_frames, hers CurBody().invincible: each rises
     // only where a hit lands), counted from the window's start, and one at its end. All game state, the same on both copies.
     // coop-p2hurt2: downs (DC_COOP_TEST_P2HURT=downs:N): on tick N she goes down (no life), and 700 ticks on he does (his life
     // out, PlayerGoesDown, as his walk calls it), each getting up by the down rule; GetUp and PlayerGetsUp write what each got.
-    if (kind == "downs" && ticks == at && g_partner.down == 0) {
+    if (kind == "downs" && ticks == at && CurBody().down == 0) {
         SetLife(0);
         PartnerFalls("the downs test");
     }
@@ -1722,7 +1757,7 @@ void HurtForTest() {
             lockOnTargetNo = monster;
             lockOnTargetFlag = 1;
             targetCursorCnt = 0.0f; // (held: a lock out of its keep range lets go once the count reaches 8)
-            g_combat.guard = 9;
+            CurCombat().guard = 9;
         }
 
         if (monster >= 0 && swing_from < 0) {
@@ -1746,7 +1781,7 @@ void HurtForTest() {
 
         if (swing_from >= 0 && ticks < swing_from + 600) {
             const float radius = std::min(unit->effect2[monster].radius[sphere], 12.0f); // under her 36 from him
-            float      *bodies[2] = {CharaMain.pos, g_partner.pos};
+            float      *bodies[2] = {CharaMain.pos, CurBody().pos};
             // coop-p2hurt2: DC_COOP_TEST_SWING_KIND=K sets the sphere's hits as kind K (a heavy hit: 2); DC_COOP_TEST_SWING_GUARD=1
             // keeps him locked on the swinging monster from its wake on (his R1, held by the test's input, then
             // raises retail's own guard: action_on 6) and holds hers up (guard 9), as R1 held keeps raising it after each hit.
@@ -1763,7 +1798,7 @@ void HurtForTest() {
             }
         }
 
-        const int now[2] = {(int) BtActStatus.recoil_frames, g_partner.invincible};
+        const int now[2] = {(int) BtActStatus.recoil_frames, CurBody().invincible};
 
         for (int b = 0; b < 2; b++) {
             if (now[b] > was[b] && swing_from >= 0 && ticks > swing_from) {
@@ -1777,9 +1812,9 @@ void HurtForTest() {
     }
 
     if (ticks > at && ticks <= at + 300 && (ticks - at) % 10 == 0) {
-        std::fprintf(stderr, "coop-p2hurt: test +%d: motion %d time %.1f life %d/%d down %d hurt %d at (%.1f %.1f)\n", ticks - at, g_partner.motion,
-                     g_partner.chara->motion_type.state.time, Life(), MaxLife(), g_partner.down, g_combat.hurt, g_partner.pos[0],
-                     g_partner.pos[2]);
+        std::fprintf(stderr, "coop-p2hurt: test +%d: motion %d time %.1f life %d/%d down %d hurt %d at (%.1f %.1f)\n", ticks - at, CurBody().motion,
+                     CurBody().chara->motion_type.state.time, Life(), MaxLife(), CurBody().down, CurCombat().hurt, CurBody().pos[0],
+                     CurBody().pos[2]);
 
         if (ticks == at + 300) {
             std::fflush(stdout); // the mode lines (stdout), before the test stops the copy
@@ -1797,26 +1832,26 @@ void PutBesidePlayer() {
     for (float side : kSides) {
         float yaw = rotation[1] + side;
 
-        g_partner.pos[0] = CharaMain.pos[0] - kSpawnDistance * cosf(yaw);
-        g_partner.pos[1] = CharaMain.pos[1];
-        g_partner.pos[2] = CharaMain.pos[2] + kSpawnDistance * sinf(yaw);
+        CurBody().pos[0] = CharaMain.pos[0] - kSpawnDistance * cosf(yaw);
+        CurBody().pos[1] = CharaMain.pos[1];
+        CurBody().pos[2] = CharaMain.pos[2] + kSpawnDistance * sinf(yaw);
 
-        if (PathClear(CharaMain.pos, g_partner.pos)) {
+        if (PathClear(CharaMain.pos, CurBody().pos)) {
             break;
         }
     }
 
-    g_partner.pos[3] = 1.0f;
-    g_partner.velocity[0] = g_partner.velocity[1] = g_partner.velocity[2] = 0.0f;
-    g_partner.chara->frame->SetPosition(g_partner.pos);
+    CurBody().pos[3] = 1.0f;
+    CurBody().velocity[0] = CurBody().velocity[1] = CurBody().velocity[2] = 0.0f;
+    CurBody().chara->frame->SetPosition(CurBody().pos);
 }
 
 void FollowAfterEvent(bool in_event) {
     if (in_event) {
-        if (!g_partner.event_held) {
-            g_partner.event_held = true;
-            std::memcpy(g_partner.event_from, CharaMain.pos, sizeof g_partner.event_from);
-            std::memcpy(g_partner.event_last, CharaMain.pos, sizeof g_partner.event_last);
+        if (!CurBody().event_held) {
+            CurBody().event_held = true;
+            std::memcpy(CurBody().event_from, CharaMain.pos, sizeof CurBody().event_from);
+            std::memcpy(CurBody().event_last, CharaMain.pos, sizeof CurBody().event_last);
             return;
         }
 
@@ -1826,16 +1861,16 @@ void FollowAfterEvent(bool in_event) {
         // until the follow at its end. A cut (the player more than kEventFollow from his last tick's spot) while she stands
         // through the scene puts her beside him again. With a camera each the opening's own placing has her
         // (StandBesideArrival, FloorIntro), and this is not called. DC_COOP_MUTATE=scene_cut (twin): left where she was.
-        float dx = CharaMain.pos[0] - g_partner.event_last[0];
-        float dz = CharaMain.pos[2] - g_partner.event_last[2];
+        float dx = CharaMain.pos[0] - CurBody().event_last[0];
+        float dz = CharaMain.pos[2] - CurBody().event_last[2];
         float jump = sqrtf(dx * dx + dz * dz);
 
-        std::memcpy(g_partner.event_last, CharaMain.pos, sizeof g_partner.event_last);
+        std::memcpy(CurBody().event_last, CharaMain.pos, sizeof CurBody().event_last);
 
-        if (jump > kEventFollow && g_partner.chara != nullptr && CoopWorldsPartnerStandsInScene() && !Mutated("scene_cut")) {
+        if (jump > kEventFollow && CurBody().chara != nullptr && CoopWorldsPartnerStandsInScene() && !Mutated("scene_cut")) {
             PutBesidePlayer();
-            std::fprintf(stderr, "coop: the scene cut the player %.0f; p2 stands beside him at (%.0f %.0f %.0f)\n", jump, g_partner.pos[0],
-                         g_partner.pos[1], g_partner.pos[2]);
+            std::fprintf(stderr, "coop: the scene cut the player %.0f; p2 stands beside him at (%.0f %.0f %.0f)\n", jump, CurBody().pos[0],
+                         CurBody().pos[1], CurBody().pos[2]);
         }
 
         return;
@@ -1846,25 +1881,160 @@ void FollowAfterEvent(bool in_event) {
     StaminaForTest(); // coop-hudicon
     HurtForTest();    // coop-p2hurt
 
-    if (!g_partner.event_held) {
+    if (!CurBody().event_held) {
         return;
     }
 
-    g_partner.event_held = false;
-    float dx = CharaMain.pos[0] - g_partner.event_from[0];
-    float dz = CharaMain.pos[2] - g_partner.event_from[2];
+    CurBody().event_held = false;
+    float dx = CharaMain.pos[0] - CurBody().event_from[0];
+    float dz = CharaMain.pos[2] - CurBody().event_from[2];
     float moved = sqrtf(dx * dx + dz * dz);
 
-    if (moved <= kEventFollow || g_partner.chara == nullptr || Mutated("follow")) {
+    if (moved <= kEventFollow || CurBody().chara == nullptr || Mutated("follow")) {
         return;
     }
 
     PutBesidePlayer();
-    std::printf("coop: the player moved %.0f in an event; p2 follows to (%.0f %.0f %.0f)\n", moved, g_partner.pos[0],
-                g_partner.pos[1], g_partner.pos[2]);
+    std::printf("coop: the player moved %.0f in an event; p2 follows to (%.0f %.0f %.0f)\n", moved, CurBody().pos[0],
+                CurBody().pos[1], CurBody().pos[2]);
 }
 
 } // namespace
+
+// coop-six wave 2c: the bodies of players 3-6 (test seats only, DC_COOP_TEST_SEATS: a 3rd may not join yet), each stepped in its own
+// BodyScope as the partner body is, from its player's agreed pad (NetplayPlayerPad), on every copy alike. What runs is the body's own
+// part of the partner's step: its member (the first nobody holds, a test seat's own), its load into its own blocks (150 up), a walk on
+// the floor's axes (no camera of its own yet: the steer row of wave 3 cameras comes with real players) through the same move check,
+// keep-apart and motions as hers (Walk, in its BodyScope), and its frame's step. Fights, pickups, prompts and menus stay
+// player 2's until their waves.
+
+// coop-six: a test seat's member (coop_core.hpp).
+int coop::SeatMember(int player) {
+    if (const int kept = Member(player - 1); kept >= 0) {
+        return kept;
+    }
+    for (int chara = 0; chara < 6; chara++) {
+        // (nor the game's player's or the partner body's own, which a --jump state may not have kept as members yet)
+        if ((UserStatus != nullptr && chara == UserStatus->cur_chara) || chara == g_bodies[kPartnerSlot].loaded_chara) {
+            continue;
+        }
+        // (a plain pick's rule: never a member another player holds; the test exemption would take it from them, and the seats
+        // took one member back and forth every tick)
+        if (MemberFree(player - 1, chara, MemberWhy::kPick) && SetMember(player - 1, chara, MemberWhy::kTest)) {
+            return chara;
+        }
+    }
+    return -1;
+}
+
+namespace {
+
+void StepSeatBody(int player, bool playing) {
+    BodyScope scope(player - 1);
+
+    CurBody().visible = false;
+
+    const int chara = SeatMember(player);
+
+    if (chara < 0) {
+        return;
+    }
+    static int loads[kMaxPlayers + 1] = {};
+
+    if (CurBody().chara == nullptr || CurBody().loaded_chara != chara || BlockEmpty()) {
+        if (!Load(chara)) {
+            CurBody().loaded_chara = -1;
+            return;
+        }
+        std::fprintf(stderr, "seats: player %d's body loaded as member %d (blocks %d %d)\n", player, chara, PartnerTextureBlock(),
+                     PartnerWeaponBlock());
+        loads[player]++; // (the test hook below places it again after every load: a state file's load reloads it)
+        if (NetplayStateFileLoaded()) {
+            static bool slotted[kMaxPlayers + 1] = {};
+
+            if (!slotted[player]) {
+                slotted[player] = true;
+                InventoryTestSeatSlot(player); // (DC_COOP_TEST_SEAT_SLOT: after the fixture's load, which would take it back)
+            }
+        }
+    }
+
+    // Test hook (DC_COOP_TEST_SEAT_AT_MONSTER=<player>): once loaded, that seat's body is put 12 units from the floor's nearest
+    // living monster (and stands still), so the monsters' rules over every body (wake, target, the body stop) meet it.
+    static const int at_monster = TestEnvInt("DC_COOP_TEST_SEAT_AT_MONSTER", 0);
+    static int       placed[kMaxPlayers + 1] = {};
+
+    if (at_monster == player && placed[player] != loads[player] && NowMonstorUnit != nullptr) {
+        float best = 1.0e9f, spot[4] = {};
+        int   nearest = -1;
+
+        for (int i = 0; i < 16; i++) {
+            float position[4];
+
+            if (NowMonstorUnit->monster[i].state < 1 || NowMonstorUnit->monster[i].hp <= 0) {
+                continue;
+            }
+            NowMonstorUnit->chara[i][0].GetPosition(position);
+            if (const float d = DistVector(position, CharaMain.pos); d < best) {
+                best = d;
+                nearest = i;
+                sceVu0CopyVector(spot, position);
+            }
+        }
+        // (DC_COOP_TEST_SEAT_NEAR_P1=1: that monster is put 30 units in front of player 1 first, so the seat fights within his reach:
+        // what another player's lock corners need to show on a copy, as the partner's do)
+        if (static const bool near_p1 = TestEnvOn("DC_COOP_TEST_SEAT_NEAR_P1"); near_p1 && nearest >= 0 && CharaFrame != nullptr) {
+            float rotation[4] = {};
+
+            CharaFrame->GetRotation(rotation);
+            spot[0] = CharaMain.pos[0] + 30.0f * sinf(rotation[1]);
+            spot[1] = CharaMain.pos[1];
+            spot[2] = CharaMain.pos[2] + 30.0f * cosf(rotation[1]);
+            spot[3] = 1.0f;
+            NowMonstorUnit->chara[nearest][0].SetPosition(spot);
+            std::fprintf(stderr, "seats: test: monster %d put 30 in front of player 1 (%.0f %.0f)\n", nearest, spot[0], spot[2]);
+        }
+        if (best < 1.0e9f) {
+            placed[player] = loads[player];
+            CurBody().pos[0] = spot[0] + 12.0f;
+            CurBody().pos[1] = spot[1] + 5.0f;
+            CurBody().pos[2] = spot[2];
+            CurBody().pos[3] = 1.0f;
+            CurBody().velocity[0] = CurBody().velocity[1] = CurBody().velocity[2] = 0.0f;
+            CurBody().chara->frame->SetPosition(CurBody().pos);
+            std::fprintf(stderr, "seats: test: player %d's body put beside the nearest monster (%.0f %.0f)\n", player, CurBody().pos[0], CurBody().pos[2]);
+        }
+    }
+
+    if (playing) {
+        Walk(); // coop-six wave 2d: the partner body's own walk, for this body (its pad, its hits, its fall, its motions)
+    }
+
+    CCharacter   *body = CurBody().chara;
+    sceVu0FVECTOR rotation;
+
+    body->frame->GetRotation(rotation);
+    body->SetPosition(CurBody().pos);
+    body->SetRotation(rotation[0], rotation[1], rotation[2]);
+    body->Step();
+    body->ShadowStep();
+    CurBody().visible = true;
+
+    if (NetplayLinkTick() % 60 == 0) {
+        std::fprintf(stderr, "seats: tick %lld: player %d's body at (%.2f %.2f %.2f) motion %d\n", (long long) NetplayLinkTick(), player,
+                     CurBody().pos[0], CurBody().pos[1], CurBody().pos[2], CurBody().motion);
+    }
+}
+
+} // namespace
+
+void StepSeatBodies(bool playing) {
+    for (int player = 3; player <= kMaxPlayers; player++) {
+        if (NetplaySeatPlays(player)) {
+            StepSeatBody(player, playing);
+        }
+    }
+}
 
 void CoopStep(bool playing) {
     CoopPerfScope perf(kCoopPerfStep); // coop: perf
@@ -1891,16 +2061,16 @@ void CoopStep(bool playing) {
         CharaMain.GetRotation(rot);
         std::fprintf(stderr, "fp-trace: tick %lld view %d down %d locked %d motion %d rot %.3f pos %.1f %.1f her %.1f %.1f swings %d playing %d\n",
                      (long long) NetplayLinkTick(), (int) viewMode__2, (int) PlayerLiesDown(), (int) BtActStatus.movement_locked,
-                     (int) BtActStatus.motion_no, rot[1], CharaMain.pos[0], CharaMain.pos[2], g_partner.pos[0], g_partner.pos[2],
-                     (int) g_partner.attacking, (int) playing);
+                     (int) BtActStatus.motion_no, rot[1], CharaMain.pos[0], CharaMain.pos[2], CurBody().pos[0], CurBody().pos[2],
+                     (int) CurBody().attacking, (int) playing);
     }
     // The camera stepped with the distance CoopBeforeMotion widened; DunMoveChara gets its own back.
-    if (g_partner.camera_widened) {
-        NowCamera__3->SetDistance(g_partner.camera_distance);
-        g_partner.camera_widened = false;
+    if (CurBody().camera_widened) {
+        NowCamera__3->SetDistance(CurBody().camera_distance);
+        CurBody().camera_widened = false;
     }
 
-    PresenceTrace("dungeon", g_partner.visible); // coop-p2absent
+    PresenceTrace("dungeon", CurBody().visible); // coop-p2absent
     CoopBodyBudgetFloorTest();                    // coop-memberstage4 (test only: DC_COOP_TEST_BODY_BUDGET)
 
     // coop-floorjoin2 (DC_COOP_DEBUG): once a second of floor ticks, whether the last tick left the partner to be drawn and
@@ -1918,7 +2088,7 @@ void CoopStep(bool playing) {
 
     if (CoopDebug() && ++ticks % 60 == 0) {
         std::fprintf(stderr, "coop-debug: draw %d: partner %s at (%.0f %.0f %.0f), player at (%.0f %.0f %.0f), task %d, texture misses %lu\n", ticks,
-                    g_partner.visible ? "drawn" : "hidden", g_partner.pos[0], g_partner.pos[1], g_partner.pos[2], CharaMain.pos[0],
+                    CurBody().visible ? "drawn" : "hidden", CurBody().pos[0], CurBody().pos[1], CurBody().pos[2], CharaMain.pos[0],
                     CharaMain.pos[1], CharaMain.pos[2], (int) gameTask, dc::render::PortTextureMisses());
     }
     if (CoopDebug() && event != was_event) {
@@ -1944,7 +2114,7 @@ void CoopStep(bool playing) {
     StandInWeaponStep(); // coop: p2weapon
     ArrivalTrailTick();  // coop-arrivalfull: this copy's own arrival, recorded
     ArrivalWalkTick();   // coop-arrivalfull: the arriver's, played again
-    g_partner.visible = false;
+    CurBody().visible = false;
     PartnerCameraTick(); // coop: cameras
     CoopWorldsSimTick(); // coop-worlds: its test exit
     KeyRingTest();       // coop-keyring: its test hook, apart too
@@ -1998,12 +2168,13 @@ void CoopStep(bool playing) {
     if (reset_at != nullptr && playing && ++reset_ticks == std::atoi(reset_at)) {
         CoopResetForSession();
         std::printf("coop: session state loaded %d choice %d down %d revive %d busy %d wheel %d editor %d lives %d %d %d %d %d %d\n",
-                    g_partner.loaded_chara, g_partner.choice, g_partner.down, g_partner.revive, g_partner.busy, (int) WheelOpen(),
-                    (int) CoopGeoramaPartnerHolds(), g_partner.stand_in_life[0], g_partner.stand_in_life[1], g_partner.stand_in_life[2],
-                    g_partner.stand_in_life[3], g_partner.stand_in_life[4], g_partner.stand_in_life[5]);
+                    CurBody().loaded_chara, CurBody().choice, CurBody().down, CurBody().revive, CurBody().busy, (int) WheelOpen(),
+                    (int) CoopGeoramaPartnerHolds(), CurBody().stand_in_life[0], CurBody().stand_in_life[1], CurBody().stand_in_life[2],
+                    CurBody().stand_in_life[3], CurBody().stand_in_life[4], CurBody().stand_in_life[5]);
     }
 
     NewFloorCheck();     // coop-party
+    StepSeatBodies(playing); // coop-six wave 2c: players 3-6's bodies (test seats only)
 
     // coop-party: no partner without a player 2 (solo, or an online host still waiting for its guest);
     // a pad or link that drops out for a moment changes nothing, and one who comes back after a real
@@ -2014,7 +2185,7 @@ void CoopStep(bool playing) {
         return;
     }
 
-    if (rejoined && g_partner.chara != nullptr && g_partner.loaded_chara >= 0) {
+    if (rejoined && CurBody().chara != nullptr && CurBody().loaded_chara >= 0) {
         PlaceBesidePlayer("rejoin (twin)");
     }
 
@@ -2022,14 +2193,14 @@ void CoopStep(bool playing) {
 
     int chara = EntranceWalkMember() >= 0 ? EntranceWalkMember() : PickPartner(); // coop-entrwin: his member, as a walker of her walk-in
 
-    if (g_partner.chara == nullptr || g_partner.loaded_chara != chara || BlockEmpty()) {
+    if (CurBody().chara == nullptr || CurBody().loaded_chara != chara || BlockEmpty()) {
         if (!Load(chara)) {
-            g_partner.loaded_chara = -1;
+            CurBody().loaded_chara = -1;
             return;
         }
     }
 
-    CCharacter *partner = g_partner.chara;
+    CCharacter *partner = CurBody().chara;
 
     // coop-menus: P2 has left the floor (her overlay's System page); not stepped, drawn or targeted.
     if (MenuPartnerAway()) {
@@ -2042,7 +2213,7 @@ void CoopStep(bool playing) {
     } else if (ForestTailOn()) { // coop-entrance2: her forest walk-in curving to its end past his (StandBesideArrival)
     } else if (playing && !scene_stand) {
         Walk();
-    } else if (!FloorIntro() && g_partner.down == 0 && !g_partner.attacking && g_partner.motion != 0 &&
+    } else if (!FloorIntro() && CurBody().down == 0 && !CurBody().attacking && CurBody().motion != 0 &&
                (!PartnerPresenting() || Mutated("presreset"))) { // coop: cameras
         // coop-atlachest (Jep's 2026-11-04 playtest: "P1 opened a atla while P2 was opening a chest and P2 got warped inside the
         // chest"): his Cross on the Atla gives one tick of GAME_TASK_ATRA_GET_INIT (not played through), and this stood her
@@ -2071,7 +2242,7 @@ void CoopStep(bool playing) {
         partner->ClothStep(0);
     }
 
-    g_partner.visible = true;
+    CurBody().visible = true;
     PartnerHandStep(); // coop-p2eyehand (after visible: her view needs her shown)
     EntranceWalkDrawnTrace();   // candfix2b: the walker drawn at its start, said once
     StepPartnerCamera(playing); // coop: cameras
@@ -2113,25 +2284,35 @@ int CoopEyeTask() {
 }
 
 bool CoopPartnerTarget(float *out_position, float *out_heading, int *out_since_attack, int *out_chara) {
-    if (!Enabled() || !g_partner.visible || g_partner.down > 0) {
+    if (!Enabled() || !CurBody().visible || CurBody().down > 0) {
         return false;
     }
 
-    sceVu0CopyVector(out_position, g_partner.pos);
+    sceVu0CopyVector(out_position, CurBody().pos);
 
     if (out_heading != nullptr) {
-        sceVu0CopyVector(out_heading, g_partner.heading);
+        sceVu0CopyVector(out_heading, CurBody().heading);
     }
 
     if (out_since_attack != nullptr) {
-        *out_since_attack = g_partner.since_attack;
+        *out_since_attack = CurBody().since_attack;
     }
 
     if (out_chara != nullptr) {
-        *out_chara = g_partner.loaded_chara;
+        *out_chara = CurBody().loaded_chara;
     }
 
     return true;
+}
+
+bool CoopBodyTarget(int slot, float *out_position, float *out_heading, int *out_since_attack, int *out_chara) {
+    // DC_COOP_MUTATE=bodies_two_only (test_six's twin): the monsters' rules see the two players alone, as before wave 2d.
+    if (slot < 1 || slot >= kMaxPlayers || (slot != kPartnerSlot && (!NetplaySeatPlays(slot + 1) || Mutated("bodies_two_only")))) {
+        return false;
+    }
+    BodyScope scope(slot);
+
+    return CoopPartnerTarget(out_position, out_heading, out_since_attack, out_chara);
 }
 
 void CoopResetForSession(bool own_take) {
@@ -2155,7 +2336,7 @@ void CoopResetForSession(bool own_take) {
     CombatResetForSession(); // combat as a fresh boot has it (coop_combat.cpp, combat thread)
     CameraResetForSession(); // the cameras as they boot (coop_camera.cpp, cameras thread)
     MenuResetForSession();   // coop-menus: both overlays closed, P2 on the floor
-    g_partner.event_held = false; // no event under way (FollowAfterEvent, gaps2)
+    CurBody().event_held = false; // no event under way (FollowAfterEvent, gaps2)
     // Audio (coop_audio.cpp): its reset, if it keeps any, goes here.
 }
 

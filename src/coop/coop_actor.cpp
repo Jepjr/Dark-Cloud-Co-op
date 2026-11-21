@@ -59,14 +59,10 @@ namespace coop {
 
 namespace {
 
-// An entry's own storage for what player 2 keeps in other modules (her body in g_partner, her bag in coop_inventory):
-// the players past 2 have it here until their own modules exist (the six-player plan).
+// An entry's own storage for what player 2 keeps in other modules (her bag in coop_inventory): the players past 2 have it here
+// until their own modules exist (the six-player plan). Their body and member are in g_bodies since coop-six wave 1.
 struct Player {
     CGamePad      pad{};
-    ITEM_PACK     pack{};
-    std::int32_t  active_item_vol[3] = {};
-    std::uint16_t gilda = 0;
-    int           chara = -1;
     // The item models this entry loaded into retail's item model pool for its throws (activeItem.models: model slot, item).
     int           throw_model[3] = {-1, -1, -1};
     int           throw_item[3] = {-1, -1, -1};
@@ -84,7 +80,7 @@ struct Swapped {
     sceVu0FVECTOR partner_pos = {};
     sceVu0FVECTOR partner_heading = {};
     bool          bags = false;
-    // A stand-in member (one the party has not joined: its life is g_partner.stand_in_life's, not the status's) has its
+    // A stand-in member (one the party has not joined: its life is CurBody().stand_in_life's, not the status's) has its
     // life in the status for the swap, as retail reads it; the status's own values are put back after.
     int           stand_in = -1;
     s16           status_hp = 0, status_max_hp = 0, status_next_hp = 0, status_life_step = 0, in_hp = 0;
@@ -105,8 +101,9 @@ bool Leak() {
 }
 
 CCharacter *Body(int index) {
-    if (index == 1 && g_partner.chara != nullptr && g_partner.loaded_chara >= 0) {
-        return g_partner.chara;
+    // coop-six wave 1: every entry past the resident has its body in g_bodies (only slot 1's is loaded while two play).
+    if (index >= 1 && index < kMaxPlayers && g_bodies[index].chara != nullptr && g_bodies[index].loaded_chara >= 0) {
+        return g_bodies[index].chara;
     }
 
     return nullptr;
@@ -174,21 +171,27 @@ int SelfPointers(const CCharacter &c) {
     return found;
 }
 
+// coop-six (G1): every entry's pack, quick-use uses and purse are its body's bag's (BodyBag: player 2's for entry 1, g_more for players
+// 3-6), read in that body's scope, so a player's bag has one home whether a swap or the pickup code reaches it.
 ITEM_PACK *Pack(int index) {
-    return index == 1 ? &PartnerPack() : &g_players[index].pack;
+    BodyScope scope(index);
+
+    return &PartnerPack();
 }
 
 std::int32_t *ActiveVol(int index) {
-    return index == 1 ? PartnerActiveItemVol() : g_players[index].active_item_vol;
+    BodyScope scope(index);
+
+    return PartnerActiveItemVol();
 }
 
-// The member entry index plays, and where it is kept (player 2's in g_partner, as an int).
+// The member entry index plays, and where it is kept (player 2's in CurBody(), as an int).
 void ExchangeChara(int index) {
     if (UserStatus == nullptr) {
         return;
     }
 
-    int &kept = index == 1 ? g_partner.loaded_chara : g_players[index].chara;
+    int &kept = g_bodies[index].loaded_chara; // coop-six wave 1: each entry's body keeps its member
 
     if (kept < 0) {
         return;
@@ -203,13 +206,10 @@ void ExchangeChara(int index) {
 void ExchangePurse(int index) {
     const int resident = UserStatus->money;
 
-    if (index == 1) {
-        UserStatus->money = (u16) PartnerGilda();
-        PartnerSetGilda(resident);
-    } else {
-        UserStatus->money = g_players[index].gilda;
-        g_players[index].gilda = (std::uint16_t) resident;
-    }
+    BodyScope scope(index); // coop-six (G1): the body's own purse (player 2's for entry 1)
+
+    UserStatus->money = (u16) PartnerGilda();
+    PartnerSetGilda(resident);
 }
 
 struct Waiting {
@@ -222,6 +222,25 @@ std::vector<Waiting> g_sequences;
 
 } // namespace
 
+PlayerRgb PlayerColour(int player) {
+    static constexpr PlayerRgb kColours[kMaxPlayers] = {
+        {244, 142, 226}, // 1 pink: retail's own arrow
+        {0x10, 0xFF, 0xC0}, // 2 teal (coop-uinotice's)
+        {255, 220, 60},  // 3 yellow
+        {90, 220, 90},   // 4 green
+        {255, 150, 40},  // 5 orange
+        {170, 120, 255}, // 6 violet
+    };
+
+    return kColours[player >= 1 && player <= kMaxPlayers ? player - 1 : 0];
+}
+
+const char *PlayerColourName(int player) {
+    static const char *const kNames[kMaxPlayers] = {"pink", "teal", "yellow", "green", "orange", "violet"};
+
+    return player >= 1 && player <= kMaxPlayers ? kNames[player - 1] : "pink";
+}
+
 int ActorNumber(int index) {
     return index + 1;
 }
@@ -231,7 +250,8 @@ bool ActorPresent(int index) {
         return true;
     }
 
-    return index == 1 && Enabled() && g_partner.chara != nullptr && g_partner.loaded_chara >= 0;
+    // coop-six wave 1: an entry plays when its body is up (only slot 1 has one while two play).
+    return index >= 1 && index < kMaxPlayers && Enabled() && g_bodies[index].chara != nullptr && g_bodies[index].loaded_chara >= 0;
 }
 
 int ActorChara(int index) {
@@ -239,7 +259,7 @@ int ActorChara(int index) {
         return -1;
     }
 
-    const auto kept = [](int i) { return i == 1 ? g_partner.loaded_chara : g_players[i].chara; };
+    const auto kept = [](int i) { return g_bodies[i].loaded_chara; }; // coop-six wave 1
     const int  status = UserStatus != nullptr ? UserStatus->cur_chara : -1;
 
     // Swapped in, an entry's member is in the globals and the resident's is kept in that entry's place.
@@ -455,14 +475,14 @@ bool ActorSwapIn(int index, const char *why) {
     g_swap.body = Body(index);
     g_swap.chara_frame = CharaFrame;
     g_swap.unit_now = nowUnitNow;
-    sceVu0CopyVector(g_swap.partner_pos, g_partner.pos);
-    sceVu0CopyVector(g_swap.partner_heading, g_partner.heading);
+    sceVu0CopyVector(g_swap.partner_pos, CurBody().pos);
+    sceVu0CopyVector(g_swap.partner_heading, CurBody().heading);
     g_swap.bags = OwnBags();
 
     // The other one: the partner slot holds the resident (its place and facing as the resident's body has them).
     if (g_swap.body != nullptr) {
-        sceVu0CopyVector(g_partner.pos, CharaMain.pos);
-        g_partner.pos[3] = 1.0f;
+        sceVu0CopyVector(CurBody().pos, CharaMain.pos);
+        CurBody().pos[3] = 1.0f;
         ExchangeBodies(CharaMain, *g_swap.body);
         CharaFrame = reinterpret_cast<CFrameVu1 *>(CharaMain.frame);
     }
@@ -470,14 +490,15 @@ bool ActorSwapIn(int index, const char *why) {
     ExchangeChara(index);
     nowUnitNow = UserStatus->cur_chara;
 
-    if (const int chara = UserStatus->cur_chara; index == 1 && chara >= 0 && chara < 6 && !OwnLife(chara)) {
+    // coop-six (G1): every entry's stand-in life (it was entry 1's alone, so a seat's stand-in was judged by the party's status life)
+    if (const int chara = UserStatus->cur_chara; index >= 1 && chara >= 0 && chara < 6 && !OwnLife(chara)) {
         g_swap.stand_in = chara;
         g_swap.status_hp = UserStatus->hp[chara];
         g_swap.status_max_hp = UserStatus->max_hp[chara];
         g_swap.status_next_hp = UserStatus->next_hp[chara];
         g_swap.status_life_step = UserStatus->life_step[chara];
-        g_swap.stand_in_life = g_partner.stand_in_life[chara];
-        // As coop_party's MaxLife and Life give a stand-in's (they read g_partner.loaded_chara, which holds the resident's now).
+        g_swap.stand_in_life = CurBody().stand_in_life[chara];
+        // As coop_party's MaxLife and Life give a stand-in's (they read CurBody().loaded_chara, which holds the resident's now).
         const int most = UserStatus->max_hp[chara] > 0 ? UserStatus->max_hp[chara] : 70;
         const int life = g_swap.stand_in_life < 0 ? most : std::min(g_swap.stand_in_life, most);
         UserStatus->max_hp[chara] = (s16) most;
@@ -539,7 +560,7 @@ void ActorSwapOut() {
         // what it was when nothing changed it.
         const s16 hp = UserStatus->life_step[chara] != 0 ? UserStatus->next_hp[chara] : UserStatus->hp[chara];
 
-        g_partner.stand_in_life[chara] = hp == g_swap.in_hp ? g_swap.stand_in_life : hp;
+        CurBody().stand_in_life[chara] = hp == g_swap.in_hp ? g_swap.stand_in_life : hp;
         UserStatus->hp[chara] = g_swap.status_hp;
         UserStatus->max_hp[chara] = g_swap.status_max_hp;
         UserStatus->next_hp[chara] = g_swap.status_next_hp;
@@ -558,8 +579,8 @@ void ActorSwapOut() {
     }
 
     CharaFrame = g_swap.chara_frame;
-    sceVu0CopyVector(g_partner.pos, g_swap.partner_pos);
-    sceVu0CopyVector(g_partner.heading, g_swap.partner_heading);
+    sceVu0CopyVector(CurBody().pos, g_swap.partner_pos);
+    sceVu0CopyVector(CurBody().heading, g_swap.partner_heading);
     g_swap.index = -1;
     g_swap.body = nullptr;
 }
@@ -887,8 +908,8 @@ void ActorTestTick() {
         // While in: the globals hold the entry's actor, the partner slot the resident's.
         const int  in_chara = UserStatus->cur_chara;
         const bool body_in = own_body == nullptr || (CharaMain.pos[0] == own_pos[0] && CharaMain.pos[1] == own_pos[1] && CharaMain.pos[2] == own_pos[2]);
-        const bool other_resident = own_body == nullptr || (g_partner.pos[0] == resident_pos[0] && g_partner.pos[2] == resident_pos[2] &&
-                                                            g_partner.chara->pos[0] == resident_pos[0]);
+        const bool other_resident = own_body == nullptr || (CurBody().pos[0] == resident_pos[0] && CurBody().pos[2] == resident_pos[2] &&
+                                                            CurBody().chara->pos[0] == resident_pos[0]);
         const bool frame_follows = (void *) CharaFrame == (void *) CharaMain.frame;
         const int  presenting = ActorPresenting();
 

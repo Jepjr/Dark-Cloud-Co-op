@@ -47,6 +47,7 @@
 #include "coop/coop.hpp"
 #include "coop/coop_combat.hpp"
 #include "coop/coop_core.hpp"
+#include "coop/netplay.hpp" // coop-six: NetplayLinkTick (a test line)
 
 extern "C" int hitCnt;
 
@@ -268,7 +269,9 @@ MonsterDamageResult CMonstorUnit::CheckDmg() {
 
                                 if (NowColData->hit[hit].attack_no == 0 && (owner == 0 || owner == 2 || owner == 4)) {
                                     // coop: combat (the partner's hit wears the partner's weapon)
-                                    if (coop::PartnerHit(owner)) {
+                                    if (const int slot = coop::HitBodySlot(owner); slot >= 0) { // coop-six wave 2d: any body's
+                                        coop::BodyScope scope(slot);
+
                                         coop::PartnerWeaponWear(0.1f, monster[current_monster].hardness);
                                     } else {
                                         SwordDmgCheck1(0.1f, monster[current_monster].hardness);
@@ -345,7 +348,13 @@ MonsterDamageResult CMonstorUnit::CheckDmg() {
 
                     if (attacker == 0 || attacker == 2 || attacker == 4) {
                         // coop: combat (the partner's hit wears the partner's weapon)
-                        if (coop::PartnerHit(attacker)) {
+                        if (const int slot = coop::HitBodySlot(attacker); slot >= 0) { // coop-six wave 2d: any body's
+                            coop::BodyScope scope(slot);
+
+                            if (slot >= 2 && TestEnvOn("DC_COOP_TEST_TARGETS")) {
+                                std::fprintf(stderr, "coop-six: player %d's hit lands on monster %d at link tick %lld\n", slot + 1, current_monster,
+                                             (long long) NetplayLinkTick());
+                            }
                             coop::PartnerWeaponWear(1.0f, monster[current_monster].hardness);
                         } else {
                             SwordDmgCheck1(1.0f, monster[current_monster].hardness);
@@ -485,7 +494,7 @@ MonsterDamageResult CMonstorUnit::CheckDmg() {
 
                     if (owner == 1 || owner == 3 || owner == 5) {
                         // coop: combat (a partner's shot falls off with the distance from the partner)
-                        sceVu0CopyVector(player_position, coop::PartnerHit(owner) ? coop::g_partner.pos : CharaMain.pos);
+                        sceVu0CopyVector(player_position, coop::HitBodySlot(owner) >= 0 ? coop::g_bodies[coop::HitBodySlot(owner)].pos : CharaMain.pos); // coop-six wave 2d
                         float distance = DistVector(player_position, record->pos);
 
                         if (distance <= 20.0f) {

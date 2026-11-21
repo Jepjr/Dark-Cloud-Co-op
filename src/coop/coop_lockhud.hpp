@@ -7,7 +7,7 @@
 // lock (Jep, 2026-10-25: "Enemy lock on still shows up for both players no matter the distance", "P2 sees the name
 // above the enemy that it does for P1 even if P2 is locked onto an enemy near them"). The player's lock is retail's
 // (setTargetCursor, run alike on both copies: it keeps or lets go of the lock and plays its sounds); the partner's is
-// coop_combat's g_combat.lock. On the copy whose player is P2 her name and bar are drawn and the player's are not; the
+// coop_combat's CurCombat().lock. On the copy whose player is P2 her name and bar are drawn and the player's are not; the
 // other player's corners are drawn dim, and only while that monster is near this copy's own player (within its lock
 // range). Draw only: nothing here changes what the tick reads. Couch co-op (one copy, two pads) is as before.
 // DC_COOP_MUTATE=lockhud: as before (the player's name and bar on both copies, both players' corners at any distance).
@@ -28,7 +28,8 @@ bool LockHudPlayerPreview();
 int LockHudPartnerCursor(int monster);
 
 // The corners of a lock-on cursor round world (DrawtargetCursor's four sprites of d01e04), tinted teal or retail's.
-void DrawLockCorners(float *world, float width, float height, int alpha, bool teal);
+// coop-six: tinted in player's colour (PlayerColour); player 1 (or 0) untinted, retail's own corners.
+void DrawLockCorners(float *world, float width, float height, int alpha, int player);
 
 // coop-lockcolour: whether player 2's bar and corners draw teal (player 1's are always retail's).
 bool LockHudP2Teal();

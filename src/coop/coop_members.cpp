@@ -151,13 +151,13 @@ bool SetPick(int player, int chara, MemberWhy why) {
     }
     // (players past 2 have no body module of their own yet: their member alone)
     if (player == 1) {
-        g_partner.choice = chara;
+        CurBody().choice = chara;
     }
     return true;
 }
 
 void SetPartnerBody(int chara) {
-    g_partner.choice = chara;
+    CurBody().choice = chara;
 }
 
 // Player 2's copy apart with its own roles: its game player hers, the partner body player 1's. Not once its merge's state is in
@@ -192,7 +192,7 @@ int OwnBodyChara(int game_chara) {
     if (self == GamePlayer() || Mutated("presence_game_player")) {
         chara = game_chara;
     } else if (self == PartnerPlayer()) {
-        chara = g_partner.loaded_chara;
+        chara = CurBody().loaded_chara;
     } else if (GamePlayer() < 0 && self == 1) {
         chara = TownPlayerMember(); // (her copy apart off a floor: the game's Toan stands in, her town body is co-op's)
     } else {
@@ -255,7 +255,7 @@ void MembersHeard(int player, int member) {
     }
     if (say) {
         std::fprintf(stderr, "coop-member: heard word written: player %d's member %d, the partner body's pick %d on player %d's copy\n", player, g_member_of[p],
-                     g_partner.choice, self + 1);
+                     CurBody().choice, self + 1);
     }
 }
 
@@ -307,7 +307,7 @@ void MembersSelfTest() {
     // Player 2's pick is her member: together (apart, her copy's player is the game's own and its pick waits for the merge) and
     // outside a role swap (the partner body is then another's for the scene).
     const bool roles = CoopWorldsRolesSwapping() || g_scene_handover.due != 0;
-    const bool pick_off = !CoopWorldsApart() && !roles && g_member_of[1] >= 0 && g_partner.choice != g_member_of[1];
+    const bool pick_off = !CoopWorldsApart() && !roles && g_member_of[1] >= 0 && CurBody().choice != g_member_of[1];
 
     // Outside a scoped window, the game's player on a floor in play is its member (MemberBodyExpected). Said once a body and member.
     const char *scope = nullptr;
@@ -352,7 +352,7 @@ void MembersSelfTest() {
     int broken[kMaxPlayers + 1];
 
     std::memcpy(broken, g_member_of, sizeof g_member_of);
-    broken[kMaxPlayers] = g_partner.choice;
+    broken[kMaxPlayers] = CurBody().choice;
     if ((first >= 0 || pick_off) && std::memcmp(said_broken, broken, sizeof broken) != 0) {
         std::memcpy(said_broken, broken, sizeof broken);
         if (first >= 0) {
@@ -363,7 +363,7 @@ void MembersSelfTest() {
         }
         if (pick_off) {
             std::fprintf(stderr, "coop-member: SELF-TEST FAIL player 2's pick %d (%s) is not her member %d (%s) on player %d's copy at link tick %lld\n",
-                         g_partner.choice, Name(g_partner.choice), g_member_of[1], Name(g_member_of[1]), Copy(), (long long) NetplayLinkTick());
+                         CurBody().choice, Name(CurBody().choice), g_member_of[1], Name(g_member_of[1]), Copy(), (long long) NetplayLinkTick());
         }
     }
     if (say_states && UserStatus != nullptr) {
@@ -371,13 +371,13 @@ void MembersSelfTest() {
 
         std::memcpy(state, g_member_of, sizeof g_member_of);
         state[kMaxPlayers] = UserStatus->cur_chara;
-        state[kMaxPlayers + 1] = g_partner.choice;
+        state[kMaxPlayers + 1] = CurBody().choice;
         state[kMaxPlayers + 2] = CoopWorldsApart() ? 1 : 0;
         if (std::memcmp(said_state, state, sizeof state) != 0) {
             std::memcpy(said_state, state, sizeof state);
             std::fprintf(stderr, "coop-member: state: members %d %d %d %d %d %d, the game's player %d, her pick %d (loaded %d), %s, %s, on player %d's copy at link tick %lld\n",
                          g_member_of[0], g_member_of[1], g_member_of[2], g_member_of[3], g_member_of[4], g_member_of[5], (int) UserStatus->cur_chara,
-                         g_partner.choice, g_partner.loaded_chara, CoopWorldsApart() ? "apart" : "together", first >= 0 || pick_off ? "BROKEN" : "distinct",
+                         CurBody().choice, CurBody().loaded_chara, CoopWorldsApart() ? "apart" : "together", first >= 0 || pick_off ? "BROKEN" : "distinct",
                          Copy(), (long long) NetplayLinkTick());
         }
     }
