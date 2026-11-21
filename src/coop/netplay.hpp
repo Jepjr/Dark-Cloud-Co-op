@@ -306,9 +306,10 @@ bool NetplayPeerQuit();
 // player: this copy goes to the title as a linked copy does on its quit's tick); or that player gone (its own quit, its game
 // closed, or no answer to the check-in and its connection closed): "<name> has left" and this copy plays on alone, as a dropped
 // link does (Close). Linked, a leaving's word on the worlds channel is taken as its Leave (NetplayPeerLeftWord).
-void NetplayPeerQuitApart(int player, bool ended, const char *why);
+// coop-apartending: ended is the leaving's word (CoopWorldsSayLeft): 2 the host's ending, this copy to its own ending save screen.
+void NetplayPeerQuitApart(int player, int ended, const char *why);
 void NetplayPeerGoneApart(int player, const char *why);
-void NetplayPeerLeftWord(int player, bool ended);
+void NetplayPeerLeftWord(int player, int ended);
 
 // coop-quittitle (Jep's rule, 2026-11-10): Quit Game from the in-game menu. Whether this copy is in a netplay session (a link
 // started: hosting, joining, linked, apart or dropped), where the quit goes as a command (kCmdQuit, netplay_cmd.hpp) instead

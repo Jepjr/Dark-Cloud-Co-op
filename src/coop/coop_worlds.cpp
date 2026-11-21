@@ -494,7 +494,7 @@ struct State {
     // coop-hostquit: a quit heard while this copy still plays its last linked ticks up to the split (the other split first, its
     // copy a few ticks ahead): taken once this copy is apart too (0: none held).
     int                                   quit_held_player = 0;
-    bool                                  quit_held_ended = false;
+    int                                   quit_held_ended = 0; // (the leaving's word: CoopWorldsSayLeft)
     int                                   quit_held_ticks = 0;
     const char                           *quit_held_why = "quit their game";
     // the check-in on the other's silence (QuietWatchTick): probes sent this round, when the next is due, and the transport's
@@ -4460,7 +4460,7 @@ void CoopWorldsPeerGone() {
 // kQuit: magic, player, kind, seq (how: 1 its Quit Game, 2 its game closing), ready (1: the host's Quit Game, the session over for
 // every player). Sent until the other copy's kLeftAck (the same seq) comes, at most wait_ms. Read here from the socket itself:
 // the session is over on this copy (its title, or its exit), so nothing else read meanwhile matters.
-void CoopWorldsSayLeft(bool ended, int how, int wait_ms) {
+void CoopWorldsSayLeft(int ended, int how, int wait_ms) {
     if (!On() || Player() == 0 || Mutated("quit_apart_unsaid")) {
         return;
     }
@@ -4474,7 +4474,7 @@ void CoopWorldsSayLeft(bool ended, int how, int wait_ms) {
     alignas(8) unsigned char buffer[2048];
 
     for (;;) {
-        SendWord(kQuit, (std::uint32_t) how, ended ? 1u : 0u);
+        SendWord(kQuit, (std::uint32_t) how, (std::uint32_t) ended);
         sends++;
         if (!wait) {
             break;
@@ -4501,7 +4501,7 @@ void CoopWorldsSayLeft(bool ended, int how, int wait_ms) {
     const long long ms = (long long) std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - began).count();
 
     std::fprintf(stderr, "worlds: player %d %s (%s, %s): %s after %d sends, %lld ms\n", Player(), how == 1 ? "quit" : "closed its game",
-                 ended ? "the host: the session over for every player" : "their own copy alone", g_state.apart ? "apart" : "linked",
+                 ended == 2 ? "the host's game reached the ending: the session over for every player" : ended ? "the host: the session over for every player" : "their own copy alone", g_state.apart ? "apart" : "linked",
                  acked ? "acknowledged by player" : wait ? "NOT acknowledged" : "sent, no wait (left_unacked)", sends, ms);
     std::fflush(stderr);
 }
@@ -5257,10 +5257,10 @@ bool CoopWorldsReceive(std::uint32_t magic, const void *data, int size) {
 
         if (!g_state.apart) {
             if (message.kind == kQuit && NetplayLinkUp()) {
-                NetplayPeerLeftWord((int) message.player, message.ready != 0); // linked: as its Leave says
+                NetplayPeerLeftWord((int) message.player, (int) message.ready); // linked: as its Leave says
             } else if (message.kind == kQuit && g_state.quit_held_player == 0) {
                 g_state.quit_held_player = (int) message.player;
-                g_state.quit_held_ended = message.ready != 0;
+                g_state.quit_held_ended = (int) message.ready;
                 g_state.quit_held_why = why;
                 g_state.quit_held_ticks = 0;
                 std::fprintf(stderr, "worlds: player %u's leaving heard before this copy's split: held till it is apart\n", message.player);
@@ -5277,7 +5277,7 @@ bool CoopWorldsReceive(std::uint32_t magic, const void *data, int size) {
         }
         CheckInHeard(message.kind == kQuit ? "its leaving" : message.kind == kAlive ? "its keepalive" : message.kind == kProbe ? "its own probe" : "a probe's answer");
         if (message.kind == kQuit) {
-            NetplayPeerQuitApart((int) message.player, message.ready != 0, why);
+            NetplayPeerQuitApart((int) message.player, (int) message.ready, why);
         }
         return true;
     }

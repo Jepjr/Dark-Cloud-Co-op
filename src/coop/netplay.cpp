@@ -14346,18 +14346,36 @@ void ApplyQuit(int player, const NetCommand &, std::int64_t tick) {
 
 // coop-hostquit: netplay.hpp. The host's quit as Close takes a Leave that says it ended the session (kLeaveEnded); another
 // player's as Close takes a Leave or a drop: the notice, and this copy plays on alone, the pair as a dropped link leaves it.
-void NetplayPeerLeftWord(int player, bool ended) {
+void NetplayPeerLeftWord(int player, int ended) {
     if (!g_link.up || player != 3 - g_link.player || g_link.peer_left) {
         return;
     }
     g_link.peer_left = true;
-    g_link.peer_ended = ended && player == 1;
+    g_link.peer_ended = ended == 1 && player == 1;
+    g_link.peer_ending = ended == 2 && player == 1; // coop-apartending: as its Leave's kLeaveEnding
     std::fprintf(stderr, "netplay: player %d's leaving heard on the worlds channel at tick %lld: taken as its Leave\n", player, (long long) g_link.tick);
     std::fflush(stderr);
 }
 
-void NetplayPeerQuitApart(int player, bool ended, const char *why) {
-    if (ended && player == 1) {
+void NetplayPeerQuitApart(int player, int ended, const char *why) {
+    // coop-apartending (the handoff of 11-21, from coop-savelocal): the host's game reached the ending while this copy was apart (another
+    // zone). Apart, only the worlds channel crosses, and his leaving's word said a Quit Game (ended 1): this copy went to its title with
+    // "The host quit", no ending save screen of its own. Now his ending says so (2) and this copy goes to its own ending save screen
+    // (NetplayTakeRestart: map 1000; its clear save its own, then its own main menu), as a linked copy that did not reach the ending on
+    // his tick does on his Leave's kLeaveEnding (Close). DC_NETPLAY_MUTATE=ending_apart_as_quit (twin, the sender's): his word says a
+    // Quit Game, as before.
+    if (ended == 2 && player == 1) {
+        if (g_ending_taken || g_ending_due) {
+            return;
+        }
+        g_ending_due = true;
+        std::fprintf(stderr, "netplay: ending: the host's game reached the ending while this copy was apart (heard %lld ticks after the split, this copy "
+                             "in mode %d): this copy (player %d) goes to its own ending save screen\n",
+                     CoopWorldsApartTicks(), (int) mode, g_link.player);
+        std::fflush(stderr);
+        return;
+    }
+    if (ended != 0 && player == 1) {
         if (g_quit_title) {
             return;
         }
@@ -16416,6 +16434,18 @@ bool NetplayTakeRestart(int &next_map) {
             done = true;
             g_ending_due = true;
             std::fprintf(stderr, "netplay: test: the ending at link tick %lld (DC_COOP_TEST_ENDING_AT)\n", (long long) g_link.tick);
+        }
+    }
+    // coop-apartending test hook (DC_COOP_TEST_ENDING_ON=regex[>>regex...]): once, on the first tick after this copy's log has said those
+    // lines, playing (a town or a dungeon), linked or apart, this copy's game reaches the ending as DC_COOP_TEST_ENDING_AT's does.
+    if (static const char *ending_on = TestEnv("DC_COOP_TEST_ENDING_ON"); ending_on != nullptr && ending_on[0] != '\0' && !g_ending_taken && !g_ending_due) {
+        static int  event = CoopLogEventAdd(ending_on);
+        static bool done = false;
+
+        if (!done && (mode == GAME_MODE_EDIT || mode == GAME_MODE_DUNGEON) && CoopLogEventSeen(event)) {
+            done = true;
+            g_ending_due = true;
+            std::fprintf(stderr, "netplay: test: the ending on its lines (DC_COOP_TEST_ENDING_ON), %s\n", g_link.up ? "linked" : "apart");
         }
     }
     if (g_ending_due) { // coop-savelocal: the host's ending heard (Close)
@@ -18590,7 +18620,8 @@ static void EndSessionHere(bool ending) {
     // apart): the quit goes on the worlds channel, the one that crosses apart, so the others hear it as a linked copy would,
     // resent till acknowledged (at most 1 s). (Linked, the quit's command reached every copy on its tick.)
     if (!was_up && (own || ending)) {
-        CoopWorldsSayLeft(g_quit_ends && player == 1, 1, 1000);
+        // (coop-apartending: the host's ending says so, 2, not his Quit Game's 1: the others go to their own ending save screens)
+        CoopWorldsSayLeft(!(g_quit_ends && player == 1) ? 0 : ending && !NetplayMutated("ending_apart_as_quit") ? 2 : 1, 1, 1000);
     }
     // The Leave first, as a closed game's (atexit) says it: the others close on it at once, "player N left" (the host's
     // carries kLeaveEnded, so a copy that missed the quit's tick still goes to the title).

@@ -549,7 +549,9 @@ void CoopWorldsSessionEnded();
 // as a dropped link leaves the pair (a new copy of it rejoins as any join); and, from the keepalive's thread, a word that this copy is
 // still there while its game does not tick apart (a load), so the other's silence watch waits for it.
 // how: 1 its Quit Game, 2 its game closing; sent (linked or apart) until acknowledged, at most wait_ms.
-void CoopWorldsSayLeft(bool ended, int how, int wait_ms);
+// coop-apartending: ended is a word now: 0 its own leaving, 1 the host's Quit Game (the session over), 2 the host's game reached the
+// ending (the session over; each copy to its own ending save screen, as the linked Leave's kLeaveEnding).
+void CoopWorldsSayLeft(int ended, int how, int wait_ms);
 void CoopWorldsPeerGone();
 void CoopWorldsKeepaliveApart();
 void CoopWorldsJobLeftovers(char *out, std::size_t size);
