@@ -5530,6 +5530,10 @@ bool CoopTownVillagersHeld() {
 
     g_walk_asks++;
     g_walk_let += holds ? 0 : 1;
+    if (static bool was = false; holds != was) { // (coop-townpause: the tick their walk stops and goes again)
+        was = holds;
+        std::fprintf(stderr, "coop-town: the villagers %s at link tick %lld\n", holds ? "stand" : "walk again", (long long) NetplayLinkTick());
+    }
 
     if (talk) {
         (holds ? g_villagers_held : g_villagers_let)++;
@@ -6455,9 +6459,21 @@ bool CoopTalkWorldHeld() {
     return any;
 }
 
+// coop-townpause (Jep's 11-21 playtest: "When P1 and P2 have the menu open in town, it doesn't pause the villagers from walking around. It looks like
+// the clock stops though"): player k (0 up) is in a menu of theirs in the town: their menu (Triangle, a town menu: PlayerInMenu), their own pause
+// or town menu (CoopTownWalkerPaused) or their element ring (a menu of theirs, coop-townrings). Every copy alike: the menu bits and the walkers'
+// pauses are the step's (coop-menuclock's audit 11-20: lockstep).
+static bool InMenuState(int k) {
+    return coop::PlayerInMenu(k + 1) || CoopTownWalkerPaused(k + 1) || coop::ElementRingOpen(k + 1);
+}
+
 // coop-daycrash (the developer 11-18): the town's villagers stand only while every present player talks or watches the time of day's scene (retail's
-// talk and event modes stand them for their one player); a player in a menu, a prompt or a question leaves them walking, as the water. Before,
+// talk and event modes stand them for their one player); a player in a prompt or a question leaves them walking, as the water. Before,
 // the clock's rule held them (every player in a talk or a menu, opt8). DC_COOP_MUTATE=menus_hold_villagers (twin): the clock's rule, as before.
+// coop-townpause (Jep 11-21): and a menu: retail's menu in town (editloop's ED_MODE_MENU) runs the menu alone, neither MainMode (the villagers'
+// walk, EdMoveVillager) nor MainEditMode, so the town stands under it. With every present player in a talk, the scene or a menu the villagers
+// stand; one player out of all of these and they walk, on the tick that player's state changes (every copy alike). One player in a menu
+// alone: the world runs on for the others, as before. DC_COOP_MUTATE=menus_villagers_walk (twin): a menu does not count, as before.
 static bool VillagersStand() {
     if (Mutated("menus_hold_villagers")) {
         return CoopTalkWorldHeld();
@@ -6479,7 +6495,7 @@ static bool VillagersStand() {
         if (!TownPlayerPresent(k)) {
             continue;
         }
-        const bool still = g_talks[k].on || (watch && CoopDayTransHolds(k));
+        const bool still = g_talks[k].on || (watch && CoopDayTransHolds(k)) || (!Mutated("menus_villagers_walk") && InMenuState(k));
 
         if (!still) {
             return false;
@@ -6487,6 +6503,59 @@ static bool VillagersStand() {
         any = true;
     }
     return any;
+}
+
+// coop-townpause (Jep 11-21): retail's menu in town steps no part of the town: MainEditMode (the water, the wind, the map parts' motions and the
+// map's object animations, the clock) and MainMode (the walkers, the villagers) are both left out (editloop's ED_MODE_MENU). Together, a
+// player's menu leaves the town in its walk (coop-stage4 4b), which steps them all for whoever walks on. With every present player in the
+// town in a menu (InMenuState) the walk's MainEditMode holds those as retail's menu does (the clock already stands: CoopTalkWorldHeld); the
+// first player out of their menu and they step again, that tick. Only the town outdoors, linked and together: apart each copy is its own
+// player's game, retail's menu mode. Players elsewhere (other zones) are not present (TownPlayerPresent) and do not count.
+// DC_COOP_MUTATE=menus_world_runs (twin): they step on, as before.
+static long long g_world_still_ticks = 0; // (the test's trace: the town ticks held)
+
+bool CoopTownWorldStill() {
+    if (!Linked() || CoopWorldsApart() || EdInteriorFlag != 0 || ::GameMode != ED_MODE_WALK || Mutated("menus_world_runs")) {
+        return false;
+    }
+    int here = 0;
+
+    for (int k = 0; k < coop::kMaxPlayers; k++) {
+        if (!TownPlayerPresent(k)) {
+            continue;
+        }
+        if (!InMenuState(k)) {
+            return false;
+        }
+        here++;
+    }
+    return here >= 2;
+}
+
+// Once a tick from MainEditMode: whether the town's world steps hold this tick (and the trace's count, and its line as it changes).
+bool CoopTownWorldStillStep() {
+    static bool was = false;
+    const bool  still = CoopTownWorldStill();
+
+    g_world_still_ticks += still ? 1 : 0;
+    if (still != was) {
+        was = still;
+        char in[32] = "";
+        int  at = 0;
+
+        for (int k = 0; k < coop::kMaxPlayers; k++) { // (who is in a menu now: the trace's players still in one as the town steps again)
+            if (TownPlayerPresent(k) && InMenuState(k)) {
+                at += std::snprintf(in + at, sizeof in - at, "%s%d", at > 0 ? " " : "", k + 1);
+            }
+        }
+        std::fprintf(stderr, "coop-town: the town %s (every player in a menu) at link tick %lld, players in a menu: %s\n", still ? "stands" : "steps again",
+                     (long long) NetplayLinkTick(), at > 0 ? in : "none");
+    }
+    return still;
+}
+
+long long CoopTownWorldStillTicks() {
+    return g_world_still_ticks;
 }
 
 // Retail's live talk into slot k: its state and window to the slot, the live window closed for the next talk.

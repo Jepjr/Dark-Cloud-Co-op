@@ -1514,6 +1514,41 @@ void CoopDayTransTick() {
             last[i][1] = at[1];
             last[i][2] = at[2];
         }
+        // (coop-townpause: each tick, a fingerprint of the villagers (their places and motion times, all ten) and one of the map's object
+        // animations: the first tick each changes after standing 30 or more, and how many ticks each changed on in each 60-tick reading)
+        struct Still {
+            double    was = 0.0;
+            long long from = -1;
+            int       changed = 0;
+        };
+        static Still villagers;
+        static Still anims;
+        auto look = [](Still &st, double now, const char *what) {
+            if (now != st.was || st.from < 0) {
+                if (st.from >= 0 && NetplayLinkTick() - st.from >= 30) {
+                    std::fprintf(stderr, "coop-daytrans: test: the %s move again at link tick %lld, after standing %lld ticks (town held %lld ticks)\n", what,
+                                 (long long) NetplayLinkTick(), NetplayLinkTick() - st.from, CoopTownWorldStillTicks());
+                }
+                st.changed += st.from >= 0 ? 1 : 0;
+                st.was = now;
+                st.from = NetplayLinkTick();
+            }
+        };
+        if (menus) {
+            double vil = 0.0;
+            double anim = 0.0;
+
+            for (int i = 0; i < 10; i++) {
+                vil += (i + 1) * (double) last[i][0] + (i + 11) * (double) last[i][2] + (i + 21) * (double) EdVillager[i].motion_type.state.time;
+            }
+            for (int i = 0; EditMapInfo != nullptr && i < EditMapInfo->obj_anime_count; i++) {
+                const OBJ_ANIME_SEQ *seq = &EditMapInfo->work.obj_anime[i];
+
+                anim += (i + 1) * ((double) seq->current[0] + 3.0 * seq->current[1] + 7.0 * seq->current[2]);
+            }
+            look(villagers, vil, "villagers");
+            look(anims, anim, "map animations");
+        }
         bool all_menus = menus;
 
         for (int k = 0; all_menus && k < coop::kMaxPlayers; k++) {
@@ -1531,6 +1566,12 @@ void CoopDayTransTick() {
             long long        let = 0;
 
             CoopTownVillagerWalkCounts(&asks, &let); // (the walk's mover asks once a tick it would run: CoopTownVillagersHeld)
+            if (said >= 0 && menus) {
+                std::fprintf(stderr, "coop-daytrans: test: %s: the villagers changed on %d ticks, the map animations on %d, at link tick %lld\n",
+                             now != was ? "changing" : !now ? "free" : "every player in a menu", villagers.changed, anims.changed, (long long) NetplayLinkTick());
+            }
+            villagers.changed = 0;
+            anims.changed = 0;
             if (said >= 0) {
                 std::fprintf(stderr, "coop-daytrans: test: %s: clock %.4f, villagers walked %.1f (%d placed), their walk let run %lld of %lld asks at link tick %lld\n",
                              now != was ? "changing" : !now ? "free" : box ? "the story start's box open" : "every player in a menu", SaveData->GetNowTime(), walked, drawn,

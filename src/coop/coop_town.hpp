@@ -129,6 +129,11 @@ CCameraFollow *CoopTownHerTalkCamera();
 // opt8: the villagers' walk holds only while every player talks or is in a menu (Jep 11-09); each villager stops for the nearest player.
 bool  CoopTownVillagersHeld();
 float CoopTownNearestPlayer(const float *villager, float from_game_player);
+// coop-townpause (Jep 11-21): every present player in the town in a menu: the walk's world steps (water, wind, map motions and animations) hold,
+// as under retail's menu. ...Step: once a tick from MainEditMode (counts and traces); ...Ticks: the ticks held (the test's trace).
+bool      CoopTownWorldStill();
+bool      CoopTownWorldStillStep();
+long long CoopTownWorldStillTicks();
 bool  CoopTownBodyStands(int player, float *pos); // coop-georamavillagers: player (1 up)'s body standing in the town, not while they build
 // opt8 (Jep 11-09: one talk path for every player): each player's talk from a slot of its own (coop_town.cpp).
 bool CoopTalkOn(int index);
