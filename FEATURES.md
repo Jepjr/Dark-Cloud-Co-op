@@ -107,6 +107,7 @@ There's one story and one world, and both players see the same thing in it.
 Each player has a **profile**: a name your own bag (your items and gilda) is saved under. Profiles are saved with the host's save slot, so your bag lives in that host's game.
 
 - **In the lobby,** each player picks a profile (or makes a new one) and a character, and locks them in before the game loads. Your usual profile is already selected for you.
+- **The characters stand in a circle:** Left/Right swings your card's camera round to the next one, and locking in sweeps the camera round your character as they move into their stance.
 - **Your profile name is how the others see you:** questions, waiting boxes and messages name players by profile, and when another player comes into or leaves your area you see their character's face and their name ("Jep has entered the area"). You aren't told about your own moves.
 - **A new profile starts with an empty bag.** See [Bag upgrades](#bag-upgrades) for what carries over.
 - **A save holds up to six players' bags.** The first time you save over a save from v0.1.1 or earlier, its old co-op files are kept beside it in the save's folder (`coop-p2.dat.v0.1.1-backup` and the like): rename one back to restore it.

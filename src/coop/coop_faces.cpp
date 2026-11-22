@@ -118,7 +118,7 @@ struct FaceBinds {
 FaceBinds g_face_binds[kMembers];
 
 constexpr int kRecords = 192; // Ruby's e228 configuration is the longest (about 80 of the sheet's strips); Toan's two about 30
-constexpr int kKits = 12;     // six players' bodies, stand-ins, player 1's own
+constexpr int kKits = 20;     // six players' bodies, stand-ins, player 1's own; the lobby's six models and two scene models (coop-lobbycarousel)
 
 struct Kit {
     CCharacter   *body = nullptr;

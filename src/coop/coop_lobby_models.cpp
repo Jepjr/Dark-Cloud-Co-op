@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <array>
+#include <chrono>
 #include <new>
 #include <vector>
 
@@ -41,6 +42,7 @@
 #include "coop/coop_audio.hpp"  // SoundCoopLoadVoice, SoundCoopVoice
 #include "coop/coop_combat.hpp" // StarterWeapon
 #include "coop/netplay.hpp"     // NetplayTestWritePng (the sheet)
+#include "coop/coop_faces.hpp"   // FacesDraw, FacesPrepare (coop-lobbycarousel: the lobby models blink)
 #include "coop/coop_core.hpp"   // kModelQuads, kPackBytes, CurBody() (its voice set, put back at Close)
 
 namespace dc::game {
@@ -213,6 +215,12 @@ struct Well {
     float ease_from = 0.0f; // the unlock's ease back: the heading it started from, and its ticks so far
     int   ease_tick = -1;
     int   zoom_ticks = -1;   // ticks since the lock or unlock, until the camera arrives (the log's ease length)
+    // The camera's move as shown (coop-lobbycarousel: Smooth(zoom) before): from where it stood at the lock or unlock, at
+    // the pace it moved then, to the shot (a cubic: a lock or unlock mid-move turns the camera round without a jolt; from
+    // rest the same smoothstep over kEaseTicks as before). eased_from, eased_pace (a tick's change), eased_at, eased_len.
+    float eased = 0.0f, eased_last = 0.0f, eased_from = 0.0f, eased_pace = 0.0f;
+    int   eased_at = 0;
+    float eased_len = 0.0f;
     float ease_step = 0.0f;  // the largest heading change of one tick on the way back
 
     float stick_x = 0.0f, stick_y = 0.0f;
@@ -228,6 +236,14 @@ struct Well {
     float sound_time = 0.0f;
 
     int loop_phase = 0; // the moving shot's (StepLoop): 0 its enter motion, 1 its loop; back to 0 with each lock
+
+    // coop-lobbycarousel, the lock-in (Jep 11-21: "the model shouldn't fade or clip"): one model on screen at a time, its
+    // bones blended from the pose on screen at a lock or unlock into what it plays next (BlendIn). scene: the scene model
+    // shown whole (HeroShot::show) is the one on screen (unlocked, the blend back done); else the body.
+    std::vector<std::pair<CFrame *, std::array<float, 16>>> blend_from;
+    int  blend_tick = -1;
+    bool scene = false;
+    bool ever_posed = false; // (stepped at least once: a lock before its first draw has no pose on screen to blend from)
 };
 
 struct LobbyModels {
@@ -236,6 +252,8 @@ struct LobbyModels {
     int    open = 0;
     int    voice_set = -1; // the voice set the lobby loaded into the partner's port, -1 none
 } g_lobby_models;
+
+void RingReset(); // (coop-lobbycarousel: the ring placed again, every slot's camera on its member at once, at the next Open)
 
 int Chara(const Well &well) {
     return static_cast<int>(&well - g_lobby_models.wells);
@@ -643,7 +661,7 @@ void AimBones(Well &well) {
     static const char *asked = TestEnv("DC_LOBBY_MODELS_AIM");
     const char        *spec = asked != nullptr ? asked : g_hero[Chara(well)].aims;
     // Eased out with the lock's camera and back in with the unlock's (no snap): the turns at this share.
-    const float        weight = 1.0f - Smooth(well.zoom);
+    const float        weight = 1.0f - well.eased;
 
     if (spec != nullptr && weight > 0.0f) {
         AimSpec(well, spec, weight);
@@ -660,7 +678,7 @@ void Reskin(Well &well) {
     static const bool bones = TestEnv("DC_LOBBY_MODELS_BONES") != nullptr;
     static const bool aims = TestEnv("DC_LOBBY_MODELS_AIM") != nullptr;
 
-    if (!bones && !aims && g_hero[Chara(well)].aims == nullptr && !well.posed && PoseLines(Chara(well)).empty()) {
+    if (!bones && !aims && g_hero[Chara(well)].aims == nullptr && !well.posed && PoseLines(Chara(well)).empty() && well.blend_tick < 0) {
         return;
     }
 
@@ -750,7 +768,7 @@ const std::vector<PoseLine> &PoseLines(int chara) {
 
 void PoseFromFile(Well &well) {
     const std::vector<PoseLine> &lines = PoseLines(Chara(well));
-    const float                  weight = 1.0f - Smooth(well.zoom);
+    const float                  weight = 1.0f - well.eased;
 
     if (lines.empty() || weight <= 0.0f) {
         return;
@@ -789,10 +807,55 @@ void CopyPose(CFrame *frame, CFrame *pose_root, float weight, int *copied) {
     }
 }
 
+// The body put in the shown scene model's pose exactly as it is drawn, blended in at weight: each frame below the root takes
+// the scene model's frame of the same name whole (the two share their skeleton: Xiao's e04c04b and c04b frame for frame),
+// and the root's own frames also the scene model's offset (it stands moved so its hip meets the body's, PoseFromScene).
+void CopyScene(CFrame *frame, CFrame *pose_root, float weight, const float *offset) {
+    for (; frame != nullptr; frame = frame->brother) {
+        if (CFrame *from = pose_root->SearchFrame(frame->name); from != nullptr) {
+            sceVu0FMATRIX want;
+
+            std::memcpy(want, from->local, sizeof want);
+            if (offset != nullptr) {
+                for (int i = 0; i < 3; i++) {
+                    want[3][i] += offset[i];
+                }
+            }
+            BlendLocal(frame->local, frame->local, want, weight);
+            frame->world_valid = false;
+        }
+        CopyScene(frame->child, pose_root, weight, nullptr);
+    }
+}
+
+void TakeScenePose(Well &well, float weight) {
+    sceVu0FMATRIX body_root, scene_root;
+
+    well.body->frame->GetLWMatrix(body_root);
+    well.pose->frame->GetLWMatrix(scene_root);
+    // (the scene root's place in the body root's own space: its axes are the matrix's columns)
+    const float moved[3] = {scene_root[3][0] - body_root[3][0], scene_root[3][1] - body_root[3][1], scene_root[3][2] - body_root[3][2]};
+    float       offset[3];
+
+    for (int c = 0; c < 3; c++) {
+        const float length = std::max(1.0e-6f, std::hypot(body_root[c][0], body_root[c][1], body_root[c][2]));
+
+        offset[c] = (body_root[c][0] * moved[0] + body_root[c][1] * moved[1] + body_root[c][2] * moved[2]) / (length * length);
+    }
+    CopyScene(well.body->frame->child, well.pose->frame, weight, offset);
+}
+
+bool LockCut() {
+    // DC_LOBBY_MODELS_MUTATE=lock_cut (the lock-in's twin): as before: no bone blend, the scene model and the body crossed
+    // over by their fades.
+    static const bool cut = TestEnvIs("DC_LOBBY_MODELS_MUTATE", "lock_cut");
+    return cut;
+}
+
 // The hero shot from a story scene's model (Jep, 2026-11-01: Ruby's join wave): its held frame on the body's bones,
 // faded out with the lock (the body runs its own motions) and back in with the unlock.
 void PoseFromScene(Well &well) {
-    const float weight = 1.0f - Smooth(well.zoom);
+    const float weight = 1.0f - well.eased;
 
     if (!well.posed || (weight <= 0.0f && !g_hero[Chara(well)].show)) {
         return;
@@ -833,6 +896,10 @@ void PoseFromScene(Well &well) {
             pose->frame->SetPosition(moved);
             pose->SetPosition(moved);
             pose->Step();
+        }
+        // (the body on screen unlocked, on its way back: its target is the scene model's pose, which it then hands over to)
+        if (!LockCut() && !well.locked && !well.scene) {
+            TakeScenePose(well, 1.0f);
         }
         return; // drawn itself (Draw); the body keeps its own idle
     }
@@ -881,6 +948,65 @@ void HideSceneWeapon(Well &well) {
     }
 }
 
+// The lock-in's blend (coop-lobbycarousel): kBlendTicks after a lock or unlock each bone eased from where it stood on
+// screen (blend_from) to this tick's pose, smoothstep. A shown scene model hands over to the body at the lock in the same
+// pose (BlendStart) and takes over back from it at the blend's end, in the pose it then holds.
+constexpr int kBlendTicks = 20;
+
+void BlendIn(Well &well) {
+    if (well.blend_tick < 0) {
+        return;
+    }
+    well.blend_tick++;
+    const float t = Smooth(static_cast<float>(well.blend_tick) / kBlendTicks);
+
+    for (auto &[frame, from] : well.blend_from) {
+        sceVu0FMATRIX was;
+
+        std::memcpy(was, from.data(), sizeof was);
+        BlendLocal(frame->local, was, frame->local, t);
+        frame->world_valid = false;
+    }
+    if (well.blend_tick >= kBlendTicks) {
+        well.blend_tick = -1;
+        if (!well.locked && g_hero[Chara(well)].show && well.posed) {
+            well.scene = true; // (the body holds the scene model's pose now: the scene model again, as on the card)
+        }
+        std::fprintf(stderr, "lobby-models: member %d blended %s after %d ticks (%s on screen)\n", Chara(well), well.locked ? "into its locked motion" : "back to its pose",
+                     kBlendTicks, well.scene ? "the scene model" : "the body");
+    }
+}
+
+void CollectLocals(CFrame *frame, std::vector<std::pair<CFrame *, std::array<float, 16>>> &out) {
+    for (; frame != nullptr; frame = frame->brother) {
+        std::array<float, 16> local;
+
+        std::memcpy(local.data(), frame->local, sizeof(float) * 16);
+        out.emplace_back(frame, local);
+        CollectLocals(frame->child, out);
+    }
+}
+
+// A lock or unlock: the pose on screen kept as the blend's start (the scene model's turns put on the body first when it
+// was the one on screen), and the body on screen from now until the blend's end.
+void BlendStart(Well &well) {
+    if (LockCut()) {
+        return;
+    }
+    if (!well.ever_posed) {
+        well.scene = well.scene && !well.locked; // (nothing on screen yet: the motion as it comes)
+        return;
+    }
+    if (well.scene && well.posed) {
+        TakeScenePose(well, 1.0f);
+    }
+    well.scene = false;
+    well.blend_from.clear();
+    CollectLocals(well.body->frame->child, well.blend_from);
+    well.blend_tick = 0;
+    std::fprintf(stderr, "lobby-models: member %d blends from the pose on screen (%zu bones, %d ticks)\n", Chara(well), well.blend_from.size(), kBlendTicks);
+}
+
 void Pose(Well &well) {
     sceVu0FVECTOR place = {0.0f, 0.0f, 0.0f, 1.0f};
 
@@ -893,6 +1019,7 @@ void Pose(Well &well) {
     PoseFromFile(well);
     TurnBones(well);
     AimBones(well);
+    BlendIn(well);
     Reskin(well);
     if (well.weapon_loaded) {
         HideSceneWeapon(well);
@@ -900,6 +1027,7 @@ void Pose(Well &well) {
     well.body->ClothStep(0); // Goro's cape hangs from his body, as the partner's does
 
     Measure(well);
+    well.ever_posed = true;
 }
 
 // A story scene's file names its configuration info.cfg (Ruby's e228c05a) or after itself (Osmond's e402c18a.chr:
@@ -1068,6 +1196,7 @@ bool Load(int chara, const int *weapon_item) {
             well.pose->EventEnable(0);
             well.pose->FootSoundEnable(0);
             well.posed = well.pose->frame != nullptr;
+            well.scene = well.posed && g_hero[chara].show; // (the card shows the scene model whole)
         }
         std::fprintf(stderr, "lobby-models: member %d posed from %s: %s\n", chara, pose_path, well.posed ? "loaded" : "not loaded");
     }
@@ -1154,7 +1283,7 @@ bool HasComboCues(int chara) {
 
 // The motion's own sound events, as coop_audio's StepVoice plays the partner's: footsteps, and effects (a voice program
 // from the member's own set).
-void Sounds(Well &well, const float *listener) {
+void Sounds(Well &well, const float *listener, bool heard) {
     CCharacter     *body = well.body;
     int             index = -1;
     int             set_no = -1;
@@ -1168,7 +1297,7 @@ void Sounds(Well &well, const float *listener) {
     const float now = motion->state.time;
     const float step = now - well.sound_time;
 
-    if (body->motion_no == well.sound_motion && step > 0.0f && step < 2.0f) {
+    if (heard && body->motion_no == well.sound_motion && step > 0.0f && step < 2.0f) { // (a member standing behind on the ring: silent)
         for (const CHARA_EVENT &event : body->event) {
             if (event.frame < 0 || event.motion_no != set_no || static_cast<float>(event.frame) < well.sound_time ||
                 static_cast<float>(event.frame) >= now) {
@@ -1256,7 +1385,7 @@ void StepSwing(Well &well) {
     }
 }
 
-void Step(Well &well, const float *listener) {
+void Step(Well &well, const float *listener, bool heard) {
     const int chara = Chara(well);
 
     // DC_LOBBY_MODELS_MUTATE=snap (the test's twin): the camera and the heading jump, as with no ease.
@@ -1264,6 +1393,16 @@ void Step(Well &well, const float *listener) {
     const float       to = well.locked ? 1.0f : 0.0f;
 
     well.zoom = snap ? to : std::clamp(well.zoom + (well.locked ? 1.0f : -1.0f) / kEaseTicks, 0.0f, 1.0f);
+    // (DC_LOBBY_MODELS_MUTATE=lock_cut, the twin: as before)
+    well.eased_last = well.eased;
+    if (snap || LockCut() || well.eased_len <= 0.0f) {
+        well.eased = Smooth(well.zoom);
+    } else if (well.eased != to) {
+        const float u = std::min(1.0f, static_cast<float>(++well.eased_at) / well.eased_len);
+        const float h00 = 2.0f * u * u * u - 3.0f * u * u + 1.0f, h10 = u * u * u - 2.0f * u * u + u, h01 = 3.0f * u * u - 2.0f * u * u * u;
+
+        well.eased = u >= 1.0f ? to : std::clamp(h00 * well.eased_from + h10 * well.eased_len * well.eased_pace + h01 * to, 0.0f, 1.0f);
+    }
     if (well.zoom_ticks >= 0 && ++well.zoom_ticks > 0 && well.zoom == to) {
         std::fprintf(stderr, "lobby-models: member %d camera %s after %d ticks\n", chara, well.locked ? "out on the whole body" : "back on the upper body",
                      well.zoom_ticks);
@@ -1358,7 +1497,7 @@ void Step(Well &well, const float *listener) {
     }
 
     Pose(well);
-    Sounds(well, listener);
+    Sounds(well, listener, heard);
 }
 
 float Det3(const sceVu0FMATRIX m) {
@@ -1420,7 +1559,7 @@ namespace {
 // little brighter in its middle, faded with the lock as the pose is.
 void DrawOrb(const Well &well, const HeroShot &hero, const sceVu0FMATRIX view, const float *eye, const gfx::LogicalRect &rect, float scale, int alpha) {
     static const char *texture_name = TestEnvOr("DC_LOBBY_MODELS_ORB_TEXTURE", "p01");
-    const float        weight = 1.0f - Smooth(well.zoom);
+    const float        weight = 1.0f - well.eased;
     CFrame            *right = hero.orb > 0.0f ? well.body->frame->SearchFrame((char *) "r_hand") : nullptr;
     CFrame            *left = hero.orb > 0.0f ? well.body->frame->SearchFrame((char *) "l_hand") : nullptr;
     CTexture          *texture = TexManager.GetTexture((char *) texture_name, -1);
@@ -1469,6 +1608,7 @@ void DrawOrb(const Well &well, const HeroShot &hero, const sceVu0FMATRIX view, c
 
 bool Open(const int members[], int count, const int weapon_items[]) {
     Close();
+    coop::FacesPrepare(); // (the face sheets read with the models' loads, once: a draw never waits on the disc)
     g_in_play = g_in_play_next; // (in play: the blocks of its own; the title's lobby: the title's)
     g_in_play_next = false;
 
@@ -1623,6 +1763,7 @@ void Close() {
     }
     g_lobby_models.open = 0;
     g_in_play = false;
+    RingReset();
 }
 
 namespace {
@@ -1643,7 +1784,9 @@ bool PlayBlock(int block) {
 // Norune (three bodies loaded) and 42 on Rockanoff's floor; their pixels stay in their own model memory (each load's own arena:
 // the staging buffer is untouched, 0 of 0 free in that town before and after). And the slots the game keeps free for its own
 // loads beside them (as a town's other bodies do: kTownBodySlotsKept).
-constexpr int kPlaySlotsWanted = 48;
+// coop-lobbycarousel: and each model's face sheet beside it in its block (coop-faces: one picture a member, six bodies and the two
+// scene models shown whole), 8 more.
+constexpr int kPlaySlotsWanted = 56;
 constexpr int kPlaySlotsKept = 24;
 
 bool OpenInPlay(const int members[], int count, std::string &why) {
@@ -1762,6 +1905,13 @@ void SetLocked(int member, bool locked) {
     }
 
     well->locked = locked;
+    BlendStart(*well); // (from the pose on screen: no cut, no fade)
+    // (the camera's move from where it stands at the pace it moves: as far as it has to go at the lock's pace, a third of
+    // a second at least when it must turn round)
+    well->eased_from = well->eased;
+    well->eased_pace = well->eased - well->eased_last;
+    well->eased_at = 0;
+    well->eased_len = std::max(well->eased_pace != 0.0f ? 20.0f : 1.0f, kEaseTicks * std::fabs((locked ? 1.0f : 0.0f) - well->eased));
     well->stick_x = well->stick_y = 0.0f;
     well->attack = well->attack_was = false;
     well->zoom_ticks = 0;
@@ -1807,26 +1957,24 @@ void Drive(int member, float stick_x, float stick_y, bool attack) {
     well->attack = attack;
 }
 
-void Draw(int member, float x, float y, float w, float h, int alpha, bool step) {
-    Well *found = Find(member);
+namespace {
 
-    if (found == nullptr || w < 4.0f || h < 4.0f) {
-        return;
-    }
+// One member's own camera this frame, in its own space (it stands at the origin, its face +z): the upper-body hero shot
+// and the locked whole-body shot, eased by the lock (well.zoom). rest: the hero shot itself (s = 0), nothing of the well
+// changed (the carousel places the member on its ring by it).
+struct Shot {
+    float eye[3] = {};
+    float target[3] = {};
+    float scale = 0.0f; // the projection (the hero's lens eased to the title's)
+    float roll = 0.0f;
+    float distance = 0.0f;
+};
 
-    Well &well = *found;
-
-    // The rect in the renderer's logical frame (the title's 448 rows are centred in it, as its MENU_Y lowers them).
-    const gfx::LogicalRect rect = {x, y + (SCREEN_HEIGHT - 448) / 2.0f, w, h};
-    const RenderInfo       saved_info = mgRenderInfo;
-    const dc::render::MGPortRegisters  saved_registers = dc::render::MGPortCurrent();
-    const float            side = Det3(saved_info.view) < 0.0f ? -1.0f : 1.0f;
-    const float            title_scale = saved_info.scale[0] > 1.0f ? saved_info.scale[0] : 512.0f;
-
+Shot ShotOf(Well &well, int member, float w, float h, float title_scale, bool step, bool rest = false) {
     // The two shots, eased: the upper body (head and chest fill the well; Jep, 2026-10-31: not dead on but about 45 degrees round,
     // the eye a little below looking up) and the whole body from the front with room for a swing, the eye a little above. The
     // distance that fits each in the well's height and width.
-    const float s = Smooth(well.zoom);
+    const float s = rest ? 0.0f : well.eased;
     const float tall = well.height;
     const float lens = g_hero[member].lens;
     const float scale = lens > 0.0f ? lens + (title_scale - lens) * s : title_scale;
@@ -1888,15 +2036,23 @@ void Draw(int member, float x, float y, float w, float h, int alpha, bool step) 
         well.follow[0] = centre_x;
         well.follow[1] = centre_z;
     }
-    if (step) {
+    if (step && !rest) {
         well.follow[0] += (centre_x - well.follow[0]) * 0.15f;
         well.follow[1] += (centre_z - well.follow[1]) * 0.15f;
     }
-    float           target[3] = {well.follow[0], hero_y + (0.52f * tall - hero_y) * s, well.follow[1]};
+    Shot            out;
+    float          *target = out.target;
+    float          *eye = out.eye;
     const HeroShot &hero = g_hero[member];
     const float     azimuth = hero.azimuth * (1.0f - s);
     const float     rise = hero.rise * (1.0f - s) + 0.06f * s;
-    float           eye[4] = {target[0] + distance * std::sin(azimuth), target[1] + rise * distance, target[2] + distance * std::cos(azimuth), 1.0f};
+
+    target[0] = well.follow[0];
+    target[1] = hero_y + (0.52f * tall - hero_y) * s;
+    target[2] = well.follow[1];
+    eye[0] = target[0] + distance * std::sin(azimuth);
+    eye[1] = target[1] + rise * distance;
+    eye[2] = target[2] + distance * std::cos(azimuth);
 
     // The camera placed outright (HeroShot::eye_frame), eased over to the one above with the lock. Logged once a member.
     // DC_LOBBY_MODELS_MUTATE=eye_unplaced (l-lobby -Case slots' twin): the camera from azimuth and rise, as before.
@@ -1920,27 +2076,22 @@ void Draw(int member, float x, float y, float w, float h, int alpha, bool step) 
         }
     }
 
-    well.azimuth = azimuth;
-    if (static const bool trace = TestEnvOn("DC_LOBBY_MODELS_TRACE"); trace && member == 3 && s > 0.0f && s < 1.0f) {
-        std::fprintf(stderr, "lobby-models: trace s %.2f target (%.1f %.1f %.1f) eye (%.1f %.1f %.1f) dist %.1f half %.1f centre (%.1f %.1f %.1f)\n", s,
-                     target[0], target[1], target[2], eye[0], eye[1], eye[2], distance, half, well.centre[0], well.centre[1], well.centre[2]);
+    if (!rest) {
+        well.azimuth = azimuth;
+        if (static const bool trace = TestEnvOn("DC_LOBBY_MODELS_TRACE"); trace && member == 3 && s > 0.0f && s < 1.0f) {
+            std::fprintf(stderr, "lobby-models: trace s %.2f target (%.1f %.1f %.1f) eye (%.1f %.1f %.1f) dist %.1f half %.1f centre (%.1f %.1f %.1f)\n", s,
+                         target[0], target[1], target[2], eye[0], eye[1], eye[2], distance, half, well.centre[0], well.centre[1], well.centre[2]);
+        }
     }
+    out.scale = scale;
+    out.roll = hero.roll * (1.0f - s);
+    out.distance = distance;
+    return out;
+}
 
-    // (a second draw of the member this frame, in another player's slot: drawn as it stands, not stepped again)
-    if (step) {
-        Step(well, eye);
-    }
-
-    // The first draw of each model, and each lock's first: the shot it is framed in, for a look at the log.
-    if (static unsigned said = 0; (said & (1u << member)) == 0) {
-        said |= 1u << member;
-        std::fprintf(stderr, "lobby-models: member %d drawn in (%.0f %.0f %.0f %.0f): projection %.1f, height %.1f, eye %.1f at %.1f, near %.1f\n", member,
-                     rect.x, rect.y, rect.w, rect.h, scale, tall, distance, eye[1], saved_info.near[2]);
-    }
-
-    sceVu0FMATRIX view;
-
-    LookAt(view, eye, target, side, hero.roll * (1.0f - s));
+// The well's own viewport, scissor, depth (cleared) and projection, for the rect; the caller puts the renderer's settings
+// back (saved_info, saved_registers).
+void OpenWell(const gfx::LogicalRect &rect, float scale) {
     dc::render::MGPortRestoreRegisters(); // depth tested and written: the title's 2D turned the test off
     dc::render::MGPortCurrent().window = rect;
     const uint8_t black[4] = {0, 0, 0, 0};
@@ -1948,8 +2099,26 @@ void Draw(int member, float x, float y, float w, float h, int alpha, bool step) 
     mgRenderInfo.offset[0] = 2048.0f - dc::render::kScreenWidth * 0.5f + rect.x + rect.w * 0.5f;
     mgRenderInfo.offset[1] = 2048.0f - dc::render::kScreenHeight * 0.5f + rect.y + rect.h * 0.5f;
     mgRenderInfo.projection = mgRenderInfo.scale[0] = mgRenderInfo.scale[1] = scale; // (the hero's lens; back with saved_info)
-    MGPortSetViewMatrixNoCut(view, const_cast<float *>(eye));
+}
 
+// The model's face (coop-faces, Jep 11-21: the lobby's models blink too): its own member's face kit stepped, built in the model's
+// own block (the lobby's, title or in play: a game body of the same member keeps its own), once a frame (first: the frame's
+// first draw of it; a member in three wells blinks at its pace, not three times it). A silhouette is all black: none.
+// DC_LOBBY_MODELS_MUTATE=faces_off (the twin): still faces, as before.
+void LobbyFace(const Well &well, CCharacter *model, int block, bool first) {
+    static const bool off = TestEnvIs("DC_LOBBY_MODELS_MUTATE", "faces_off");
+
+    if (first && !off && !well.silhouette) {
+        coop::FacesDraw(model, block, -1, block == ShowBlock(Chara(well)) ? "a lobby scene model" : "a lobby model");
+    }
+}
+
+// One member's model (the shown scene model, the body, its weapon, its orb) with the view already set: its lights at
+// shade (0 black .. 1 full; a silhouette black), faded by alpha (0 .. 0x80). step_weapon: the weapon follows the hand the
+// body's Step posed this frame.
+void DrawBody(Well &well, int member, const sceVu0FMATRIX view, const float *eye, const gfx::LogicalRect &rect, float scale, int alpha, float shade,
+              bool step_weapon, bool orb) {
+    const float   s = well.eased;
     sceVu0FVECTOR light0 = {2.4578f, 9.9294f, -2.8074f, 0.0f}; // the title's own directions
     sceVu0FVECTOR light1 = {4.6086f, -10.4028f, -0.8286f, 0.0f};
     sceVu0FVECTOR light2 = {0.0f, 0.0f, -10.0f, 0.0f};
@@ -1970,9 +2139,9 @@ void Draw(int member, float x, float y, float w, float h, int alpha, bool step) 
     // Darkened (an unselected card): every light scaled down, the fade (ambient's alpha) kept.
     for (int c = 0; c < 3; c++) {
         for (int r = 0; r < 3; r++) {
-            colour[c][r] *= well.shade;
+            colour[c][r] *= shade;
         }
-        ambient[c] *= well.shade;
+        ambient[c] *= shade;
     }
 
     sceVu0Normalize(light0, light0);
@@ -1984,9 +2153,37 @@ void Draw(int member, float x, float y, float w, float h, int alpha, bool step) 
 
     // Shown whole (HeroShot::show): the scene model and the body crossed over the lock's camera move and back over the
     // unlock's, each whole across the middle of it (two half-faded models read as an empty well).
-    const bool  shows = hero.show && well.posed;
-    const float fade = ambient[3];
+    const HeroShot &hero = g_hero[member];
+    const bool      shows = hero.show && well.posed;
+    const float     fade = ambient[3];
 
+    // One model on screen (coop-lobbycarousel's lock-in): the scene model while it holds the card, else the body, whole.
+    if (!LockCut()) {
+        if (well.scene) {
+            TexManager.ReloadTexture(Vif1Packet, ShowBlock(member));
+            well.pose->TextureAnime(ShowBlock(member));
+            LobbyFace(well, well.pose, ShowBlock(member), step_weapon);
+            well.pose->Draw();
+        } else {
+            TexManager.ReloadTexture(Vif1Packet, Block(member));
+            well.body->TextureAnime(Block(member));
+            LobbyFace(well, well.body, Block(member), step_weapon);
+            if (well.posed && hero.face >= 0 && s < 0.5f && !shows) {
+                well.pose->TextureAnime(Block(member)); // the scene's face (a wink) while the hero shot shows
+            }
+            well.body->Draw();
+            if (well.weapon_loaded) {
+                if (step_weapon) {
+                    well.weapon->Step(); // follows the hand the body's Step posed
+                }
+                well.weapon->Draw();
+            }
+        }
+        if (orb) {
+            DrawOrb(well, hero, view, eye, rect, scale, alpha);
+        }
+        return;
+    }
     if (shows && s < 1.0f) {
         ambient[3] = fade * std::min(1.0f, 2.0f * (1.0f - s));
         MGSetAmbient(ambient);
@@ -2004,17 +2201,701 @@ void Draw(int member, float x, float y, float w, float h, int alpha, bool step) 
         }
         well.body->Draw();
         if (well.weapon_loaded) {
-            if (step) {
+            if (step_weapon) {
                 well.weapon->Step(); // follows the hand the body's Step posed
             }
             well.weapon->Draw();
         }
     }
-    DrawOrb(well, hero, view, eye, rect, scale, alpha);
+    if (orb) {
+        DrawOrb(well, hero, view, eye, rect, scale, alpha);
+    }
+}
+
+// The first draw of each model: the shot it is framed in, for a look at the log.
+// DC_LOBBY_MODELS_BONE_TRACE=1 (tests, coop-lobbycarousel's lock-in): each frame a slot draws its member, the most any
+// named frame of the model on screen moved since the frame before (model space, as a share of its height; a frame of
+// another model by the same name counts as the same frame: a model swapped shows as a jump), which model that is (the
+// scene model shown whole, or the body) and its fade (1 opaque; the less faded one when both are drawn).
+struct BoneSeen {
+    char  name[32];
+    float at[3];
+};
+
+void CollectBones(CFrame *frame, std::vector<BoneSeen> &out) {
+    for (; frame != nullptr; frame = frame->brother) {
+        // (the effect points, "eff..": a spell's or a hit's place, no part of the body drawn, and placed by each model its own way)
+        if (frame->name[0] != 0 && std::strncmp(frame->name, "eff", 3) != 0) {
+            sceVu0FMATRIX world;
+            BoneSeen      seen = {};
+
+            frame->GetLWMatrix(world);
+            std::memcpy(seen.name, frame->name, sizeof seen.name - 1);
+            seen.at[0] = world[3][0];
+            seen.at[1] = world[3][1];
+            seen.at[2] = world[3][2];
+            out.push_back(seen);
+        }
+        CollectBones(frame->child, out);
+    }
+}
+
+void BoneTrace(Well &well, int member, long frame) {
+    static const bool on = TestEnvOn("DC_LOBBY_MODELS_BONE_TRACE");
+
+    if (!on) {
+        return;
+    }
+    static std::vector<BoneSeen> last[kMembers];
+    static long                  traced_frame[kMembers] = {-9, -9, -9, -9, -9, -9};
+    std::vector<BoneSeen>        now;
+    const float                  s = well.eased;
+    const bool                   shows = g_hero[member].show && well.posed;
+    // (as DrawBody draws them: the scene model faded out over the first half of the camera's move, the body in over it)
+    const bool  cut = LockCut();
+    const float scene_fade = !cut ? (well.scene ? 1.0f : 0.0f) : shows && s < 1.0f ? std::min(1.0f, 2.0f * (1.0f - s)) : 0.0f;
+    const float body_fade = !cut ? (well.scene ? 0.0f : 1.0f) : !shows ? 1.0f : s > 0.0f ? std::min(1.0f, 2.0f * s) : 0.0f;
+    const bool  scene = scene_fade > body_fade;
+    const int   models = (scene_fade > 0.0f ? 1 : 0) + (body_fade > 0.0f ? 1 : 0);
+
+    if (frame < 0) {
+        frame = traced_frame[member] + 1; // (the demo: each member drawn once a frame)
+    } else if (traced_frame[member] == frame) {
+        return; // (a second slot showing it this frame)
+    }
+    CollectBones((scene ? well.pose : well.body)->frame, now);
+    float       moved = 0.0f;
+    const char *most = "-";
+
+    for (const BoneSeen &b : now) {
+        for (const BoneSeen &a : last[member]) {
+            if (std::strcmp(a.name, b.name) == 0) {
+                if (const float d = std::hypot(b.at[0] - a.at[0], b.at[1] - a.at[1], b.at[2] - a.at[2]); d > moved) {
+                    moved = d;
+                    most = b.name;
+                }
+                break;
+            }
+        }
+    }
+    const bool fresh = traced_frame[member] == frame - 1; // (the member was on screen the frame before)
+
+    traced_frame[member] = frame;
+    last[member] = std::move(now);
+    std::fprintf(stderr, "lobby-models: bones member %d moved %.4f model %s fade %.2f models %d zoom %.3f locked %d bone %s%s\n", member, fresh ? moved / well.height : 0.0f,
+                 scene ? "scene" : "body", std::max(scene_fade, body_fade), models, well.zoom, well.locked ? 1 : 0, most, fresh ? "" : " (first)");
+}
+
+void SayFirstDraw(int member, const gfx::LogicalRect &rect, const Shot &shot, float tall, float near) {
+    if (static unsigned said = 0; (said & (1u << member)) == 0) {
+        said |= 1u << member;
+        std::fprintf(stderr, "lobby-models: member %d drawn in (%.0f %.0f %.0f %.0f): projection %.1f, height %.1f, eye %.1f at %.1f, near %.1f\n", member,
+                     rect.x, rect.y, rect.w, rect.h, shot.scale, tall, shot.distance, shot.eye[1], near);
+    }
+}
+
+// ---- coop-lobbycarousel (Jep's idea 2026-11-02, built 11-21) -----------------------------------------------------------
+// Every slot's well draws the same six models, so they stand in one ring: member m at m x 60 degrees round its centre
+// (Toan at 0; each next one to the right of the one before, the ring seen from outside), each turned so its own hero shot
+// looks in at the ring's centre: the eye outside the ring, the member's pose shot exactly as before, the members across
+// the ring faintly behind it. A slot's Left / Right (its member changes) pans its camera round the ring to the next
+// member's exact pose shot: eye and target each moved in rings about the centre (angle round, distance out, height) with
+// the lens and roll, eased over PanTicks; a press mid-pan pans on from where the camera is to the newest member.
+// Each model is stepped, posed, framed and lit in its own space exactly as on its own, and drawn with the view turned by
+// its place on the ring: nothing of the models changes, nothing more loads. Drawn: the slot's member, and each other one
+// whose centre stands behind the slot's target point and inside the well (a cull on centres), far first, faint (its
+// lights and fade scaled, DC_LOBBY_CAROUSEL_FAINT), full again as the camera comes round to it.
+// DC_LOBBY_MODELS_MUTATE=carousel_off (the twin): each slot its member alone, as before. Log lines "lobby-carousel:".
+constexpr float kRingStep = 6.2831853f / kMembers;
+constexpr int   kRingSlots = 8;
+constexpr int   kPlacings = 60;
+
+struct Polar {
+    float eye_angle = 0.0f, eye_out = 0.0f, eye_y = 0.0f;
+    float target_angle = 0.0f, target_out = 0.0f, target_y = 0.0f;
+    float scale = 0.0f, roll = 0.0f;
+};
+
+struct Pan {
+    int   to = -1;   // the member the slot's camera is on, or pans to (-1: not drawn yet)
+    int   from = -1; // the member it set out from
+    int   tick = 0;  // ticks into the pan
+    bool  active = false;
+    Polar start, now; // where it set out from; where it is this frame
+    // The lock-in's flourish (Jep 11-21: the camera flourishes a bit as a member is picked, over the bones' blend): ticks
+    // into it (-1 none), and whether the slot's member was locked the frame before (a lock while on it starts one).
+    int   flourish = -1;
+    bool  was_locked = false;
+};
+
+struct Ring {
+    int      placings[kMembers] = {}; // steps placed so far (kPlacings, then fixed)
+    float    turn[kMembers] = {};     // the member's own space turned by this about y onto the ring
+    float    shift[kMembers][2] = {}; // then moved by this (x, z)
+    unsigned stepped = 0;             // members stepped this frame
+    unsigned weapons = 0;             // members whose weapon followed its hand this frame
+    unsigned shown_now = 0, shown_last = 0; // members some slot is on, this frame and the last (their sounds play)
+    int      last_slot = 1 << 30;     // the slot drawn last: a slot not after it starts a new frame
+    long     frame = 0;
+    // draw time (DC_LOBBY_CAROUSEL_TIME=1): this frame's, and the window's
+    double   frame_us = 0.0, sum_us = 0.0, max_us = 0.0;
+    std::chrono::steady_clock::time_point frame_at{}; // the frame's start, for the frames' interval (the frame rate)
+    double   sum_gap_us = 0.0, max_gap_us = 0.0;
+    int      frame_models = 0, sum_models = 0, frames = 0, frame_slots = 0, sum_slots = 0;
+    Pan      pans[kRingSlots];
+} g_ring;
+
+void RingReset() {
+    g_ring = Ring{};
+}
+
+bool CarouselOff() {
+    static const bool off = TestEnvIs("DC_LOBBY_MODELS_MUTATE", "carousel_off");
+    return off;
+}
+
+float RingRadius() {
+    static const float radius = [] {
+        const char *v = TestEnv("DC_LOBBY_CAROUSEL_RADIUS");
+        return v != nullptr ? static_cast<float>(std::atof(v)) : 10.5f;
+    }();
+    return radius;
+}
+
+// The flourish (default h4b, Jep 11-22, 52 ticks; DC_LOBBY_CAROUSEL_FLOURISH=arc|push|rise|helix|circle|none, its length DC_LOBBY_CAROUSEL_FLOURISH_TICKS):
+// over its ticks the eye swung round the target (arc), in toward it (push) or up over it (rise) and back, by a bump that
+// leaves and lands at rest (0.5 - 0.5 cos 2 pi t: no jolt at either end); or (Jep 11-21's prototypes) a whole turn round
+// the target, eased in and out (smootherstep), rising and settling as it goes (helix) or on a plane tilted 25 degrees,
+// low in front and high behind (circle). On top of the lock's own camera move; it lands on the shot exactly (a turn of
+// 2 pi, the bump at 0). Members it passes between and its target are culled (Draw: only those behind the target show).
+int FlourishKind() {
+    static const int kind = [] {
+        const char *v = TestEnv("DC_LOBBY_CAROUSEL_FLOURISH");
+        return v == nullptr                    ? 8
+               : std::strcmp(v, "push") == 0   ? 1
+               : std::strcmp(v, "rise") == 0   ? 2
+               : std::strcmp(v, "helix") == 0  ? 3
+               : std::strcmp(v, "circle") == 0 ? 4
+               : std::strcmp(v, "h2") == 0     ? 5
+               : std::strcmp(v, "h3") == 0     ? 6
+               : std::strcmp(v, "h4") == 0     ? 7
+               : std::strcmp(v, "h4b") == 0    ? 8
+               : std::strcmp(v, "arc") == 0    ? 0
+               : std::strcmp(v, "none") == 0   ? -1
+                                               : 0;
+    }();
+    return kind;
+}
+
+int FlourishTicks() {
+    static const int ticks = std::max(2, TestEnvInt("DC_LOBBY_CAROUSEL_FLOURISH_TICKS", FlourishKind() == 8 ? 52 : FlourishKind() >= 3 ? 54 : 36));
+    return ticks;
+}
+
+// d turned by angle about the unit axis k (Rodrigues).
+void TurnAbout(float *d, const float *k, float angle) {
+    const float c = std::cos(angle), n = std::sin(angle);
+    const float along = k[0] * d[0] + k[1] * d[1] + k[2] * d[2];
+    const float cross[3] = {k[1] * d[2] - k[2] * d[1], k[2] * d[0] - k[0] * d[2], k[0] * d[1] - k[1] * d[0]};
+
+    for (int i = 0; i < 3; i++) {
+        d[i] = d[i] * c + cross[i] * n + k[i] * along * (1.0f - c);
+    }
+}
+
+// Jep 11-21's second round of full turns (helix "a bit flat", circle "stops halfway and goes back down"): the eye on a sphere
+// about the target, its turn round her (smootherstep, a whole turn) and its climb toward overhead set apart, so the climb has
+// a shape of its own. h2: up to 65% of the way from its height to overhead, climbing on past the half turn (smoothstep to
+// three quarters of the time) and settling only in the last quarter. h3: a follow-through spiral, one climb over three
+// quarters (fast first, easing to the top), a push in of 15% at the top, then one sweep down onto the shot. h4: h2 banking
+// into the turn (up to 7 degrees of roll at the middle), level as it lands. Each lands on the shot (a whole turn, the climb,
+// push and roll back to 0 with no pace left).
+void FlourishSphere(float t, float *d, float &roll) {
+    const int   kind = FlourishKind();
+    const float out = std::hypot(d[0], d[1], d[2]);
+    float       azimuth = std::atan2(d[0], d[2]);
+    float       elevation = std::asin(std::clamp(d[1] / std::max(out, 1.0e-3f), -1.0f, 1.0f));
+    const float turn = 6.2831853f * t * t * t * (t * (t * 6.0f - 15.0f) + 10.0f);
+    float       climb, push = 0.0f;
+
+    if (kind == 6) {
+        climb = t < 0.75f ? std::sin(1.5707963f * t / 0.75f) : 0.5f + 0.5f * std::cos(3.1415927f * (t - 0.75f) / 0.25f);
+        push = 0.15f * climb;
+    } else if (kind == 8) {
+        // h4b (Jep 11-21: no dip at the start, a settle rather than a drop): the climb leaves at once (a sine's rise, under
+        // the lock's own camera move lowering the shot) to its top at 60% of the time, then down over the last 40%, smoothstep
+        climb = t < 0.6f ? std::sin(1.5707963f * t / 0.6f) : Smooth((1.0f - t) / 0.4f);
+    } else {
+        climb = t < 0.75f ? Smooth(t / 0.75f) : Smooth((1.0f - t) / 0.25f);
+    }
+    elevation += (1.48f - elevation) * 0.65f * climb; // (1.48: just short of overhead, so the view never flips)
+    azimuth += turn;
+    const float r = out * (1.0f - push);
+
+    d[0] = r * std::cos(elevation) * std::sin(azimuth);
+    d[1] = r * std::sin(elevation);
+    d[2] = r * std::cos(elevation) * std::cos(azimuth);
+    if (kind == 7 || kind == 8) {
+        roll += 0.122f * std::sin(3.1415927f * t) * std::sin(3.1415927f * t);
+    }
+}
+
+void Flourish(float t, float *eye, const float *target, float &roll) {
+    const float bump = 0.5f - 0.5f * std::cos(6.2831853f * t);
+    float       d[3] = {eye[0] - target[0], eye[1] - target[1], eye[2] - target[2]};
+
+    if (FlourishKind() >= 5) {
+        FlourishSphere(t, d, roll);
+    } else if (FlourishKind() >= 3 && FlourishKind() <= 4) {
+        const float turn = 6.2831853f * t * t * t * (t * (t * 6.0f - 15.0f) + 10.0f); // (smootherstep: still at both ends)
+        const float out = std::hypot(d[0], d[1], d[2]);
+        const float flat = std::max(1.0e-3f, std::hypot(d[0], d[2]));
+
+        if (FlourishKind() == 3) {
+            const float up[3] = {0.0f, 1.0f, 0.0f};
+
+            TurnAbout(d, up, turn);
+            d[1] += 0.35f * bump * out; // (up a third of the way over her at the half turn, back down to land)
+            const float now = std::hypot(d[0], d[1], d[2]);
+
+            for (float &v : d) {
+                v *= out / now;
+            }
+        } else {
+            // (the axis leans 25 degrees from upright toward the eye: the far side of the circle rides higher)
+            const float lean = 0.436f;
+            const float k[3] = {std::sin(lean) * d[0] / flat, std::cos(lean), std::sin(lean) * d[2] / flat};
+
+            TurnAbout(d, k, turn);
+        }
+    } else if (FlourishKind() == 0) {
+        const float a = 0.45f * bump, c = std::cos(a), n = std::sin(a); // (about 26 degrees round at its height)
+
+        const float x = c * d[0] + n * d[2];
+        d[2] = -n * d[0] + c * d[2];
+        d[0] = x;
+        for (float &v : d) {
+            v *= 1.0f - 0.08f * bump;
+        }
+    } else if (FlourishKind() == 1) {
+        for (float &v : d) {
+            v *= 1.0f - 0.22f * bump; // (a push in to about four fifths of the way)
+        }
+    } else {
+        const float out = std::hypot(d[0], d[1], d[2]);
+        const float a = 0.2f * bump, c = std::cos(a), n = std::sin(a); // (a little round as it rises)
+        const float x = c * d[0] + n * d[2];
+
+        d[2] = -n * d[0] + c * d[2];
+        d[0] = x;
+        d[1] += 0.25f * bump * out;
+        const float now = std::hypot(d[0], d[1], d[2]);
+
+        for (float &v : d) {
+            v *= out / now;
+        }
+    }
+    for (int i = 0; i < 3; i++) {
+        eye[i] = target[i] + d[i];
+    }
+}
+
+int PanTicks() {
+    static const int ticks = std::max(1, TestEnvInt("DC_LOBBY_CAROUSEL_PAN_TICKS", 14));
+    return ticks;
+}
+
+// The members behind: their lights' brightness and their fade, as shares of the slot's, and a silhouette's fade on top
+// (one not yet in the story: all black, so it reads as a dark mass behind; 0 leaves it out)
+// (DC_LOBBY_CAROUSEL_FAINT=<shade>,<fade>[,<silhouette fade>]).
+void Faint(float &shade, float &fade, float &dark) {
+    static float s = 0.6f, f = 0.7f, d = 0.3f;
+    if (static bool read = false; !read) {
+        read = true;
+        if (const char *v = TestEnv("DC_LOBBY_CAROUSEL_FAINT"); v != nullptr) {
+            std::sscanf(v, "%f,%f,%f", &s, &f, &d);
+        }
+    }
+    shade = s;
+    fade = f;
+    dark = d;
+}
+
+// A point of member m's own space on the ring, and back.
+void ToRing(int m, const float *p, float *out) {
+    const float c = std::cos(g_ring.turn[m]), n = std::sin(g_ring.turn[m]);
+    const float x = c * p[0] + n * p[2] + g_ring.shift[m][0];
+    const float z = -n * p[0] + c * p[2] + g_ring.shift[m][1];
+
+    out[0] = x;
+    out[1] = p[1];
+    out[2] = z;
+}
+
+void FromRing(int m, const float *p, float *out) {
+    const float c = std::cos(g_ring.turn[m]), n = std::sin(g_ring.turn[m]);
+    const float x = p[0] - g_ring.shift[m][0], z = p[2] - g_ring.shift[m][1];
+
+    out[0] = c * x - n * z;
+    out[1] = p[1];
+    out[2] = n * x + c * z;
+}
+
+// Member m's own space to the ring's, as a matrix (column-major, [column][row]).
+void RingMatrix(int m, sceVu0FMATRIX out) {
+    const float c = std::cos(g_ring.turn[m]), n = std::sin(g_ring.turn[m]);
+
+    std::memset(out, 0, sizeof(sceVu0FMATRIX));
+    out[0][0] = c;
+    out[0][2] = -n;
+    out[1][1] = 1.0f;
+    out[2][0] = n;
+    out[2][2] = c;
+    out[3][0] = g_ring.shift[m][0];
+    out[3][2] = g_ring.shift[m][1];
+    out[3][3] = 1.0f;
+}
+
+// Placed once an Open, by its hero shot (the pose shot, unlocked): its line of sight across the ground pointing in at the
+// centre, and the point of that line nearest the member's feet (its own origin) on the ring at m x 60 degrees: the member
+// stands on the ring, its shot looks through it at the ring's centre.
+void Place(int m, const Shot &rest, bool say) {
+    float       look_x = rest.target[0] - rest.eye[0], look_z = rest.target[2] - rest.eye[2];
+    const float length = std::hypot(look_x, look_z);
+
+    if (length > 1.0e-3f) {
+        look_x /= length;
+        look_z /= length;
+    } else {
+        look_x = 0.0f;
+        look_z = -1.0f;
+    }
+    const float look = std::atan2(look_x, look_z);
+    const float along = -(rest.eye[0] * look_x + rest.eye[2] * look_z); // (the line's point nearest the origin)
+    const float anchor[2] = {rest.eye[0] + along * look_x, rest.eye[2] + along * look_z};
+    const float angle = static_cast<float>(m) * kRingStep;
+    const float turn = angle + 3.14159265f - look;
+    const float c = std::cos(turn), n = std::sin(turn);
+    const float r = RingRadius();
+
+    g_ring.turn[m] = turn;
+    g_ring.shift[m][0] = r * std::sin(angle) - (c * anchor[0] + n * anchor[1]);
+    g_ring.shift[m][1] = r * std::cos(angle) - (-n * anchor[0] + c * anchor[1]);
+    if (!say) {
+        return;
+    }
+    std::fprintf(stderr, "lobby-carousel: member %d placed at %.0f degrees on a ring of %.1f, turned %.1f degrees (its shot looks in at the centre)\n", m,
+                 angle * 57.29578f, r, Wrap(turn) * 57.29578f);
+}
+
+Polar PolarOf(const float *eye, const float *target, float scale, float roll) {
+    Polar p;
+
+    p.eye_angle = std::atan2(eye[0], eye[2]);
+    p.eye_out = std::hypot(eye[0], eye[2]);
+    p.eye_y = eye[1];
+    p.target_angle = std::atan2(target[0], target[2]);
+    p.target_out = std::hypot(target[0], target[2]);
+    p.target_y = target[1];
+    p.scale = scale;
+    p.roll = roll;
+    return p;
+}
+
+void FromPolar(const Polar &p, float *eye, float *target) {
+    eye[0] = p.eye_out * std::sin(p.eye_angle);
+    eye[1] = p.eye_y;
+    eye[2] = p.eye_out * std::cos(p.eye_angle);
+    target[0] = p.target_out * std::sin(p.target_angle);
+    target[1] = p.target_y;
+    target[2] = p.target_out * std::cos(p.target_angle);
+}
+
+Polar Between(const Polar &a, const Polar &b, float t) {
+    Polar p;
+
+    p.eye_angle = a.eye_angle + Wrap(b.eye_angle - a.eye_angle) * t;
+    p.eye_out = a.eye_out + (b.eye_out - a.eye_out) * t;
+    p.eye_y = a.eye_y + (b.eye_y - a.eye_y) * t;
+    p.target_angle = a.target_angle + Wrap(b.target_angle - a.target_angle) * t;
+    p.target_out = a.target_out + (b.target_out - a.target_out) * t;
+    p.target_y = a.target_y + (b.target_y - a.target_y) * t;
+    p.scale = a.scale + (b.scale - a.scale) * t;
+    p.roll = a.roll + (b.roll - a.roll) * t;
+    return p;
+}
+
+// A slot's draw begins: a slot not after the last one drawn starts a new frame (the lobby draws its slots in order).
+void RingFrame(int slot) {
+    if (slot > g_ring.last_slot) {
+        g_ring.last_slot = slot;
+        return;
+    }
+    g_ring.last_slot = slot;
+    g_ring.stepped = g_ring.weapons = 0;
+    g_ring.shown_last = g_ring.shown_now;
+    g_ring.shown_now = 0;
+    g_ring.frame++;
+    const auto   now = std::chrono::steady_clock::now();
+    const double gap = g_ring.frame_at.time_since_epoch().count() != 0 ? std::chrono::duration<double, std::micro>(now - g_ring.frame_at).count() : 0.0;
+
+    g_ring.frame_at = now;
+    if (g_ring.frame_slots > 0) {
+        g_ring.sum_gap_us += gap;
+        g_ring.max_gap_us = std::max(g_ring.max_gap_us, gap);
+        g_ring.sum_us += g_ring.frame_us;
+        g_ring.max_us = std::max(g_ring.max_us, g_ring.frame_us);
+        g_ring.sum_models += g_ring.frame_models;
+        g_ring.sum_slots += g_ring.frame_slots;
+        g_ring.frames++;
+    }
+    g_ring.frame_us = 0.0;
+    g_ring.frame_models = g_ring.frame_slots = 0;
+    // DC_LOBBY_CAROUSEL_TIME=1: the models' time a frame (stepping, framing and drawing every slot's well), every 120 frames.
+    if (static const bool timed = TestEnvOn("DC_LOBBY_CAROUSEL_TIME"); timed && g_ring.frames >= 120) {
+        std::fprintf(stderr, "lobby-carousel: draw time %.3f ms a frame (max %.3f) over %d frames: %.1f slots, %.1f models a frame (%s); frames %.2f ms apart (max %.2f)\n",
+                     g_ring.sum_us / 1000.0 / g_ring.frames, g_ring.max_us / 1000.0, g_ring.frames, (double) g_ring.sum_slots / g_ring.frames,
+                     (double) g_ring.sum_models / g_ring.frames, CarouselOff() ? "each slot its member alone" : "the ring", g_ring.sum_gap_us / 1000.0 / g_ring.frames,
+                     g_ring.max_gap_us / 1000.0);
+        g_ring.sum_us = g_ring.max_us = g_ring.sum_gap_us = g_ring.max_gap_us = 0.0;
+        g_ring.sum_models = g_ring.sum_slots = g_ring.frames = 0;
+    }
+}
+
+// Member m stepped once a frame, whichever slot draws first, its listener its own shot's eye (as before); its sounds only
+// when some slot is on it (a member standing behind is silent). Placed on the ring at its first step.
+void StepOnce(Well &well, int m, float w, float h, float title_scale) {
+    if ((g_ring.stepped & (1u << m)) != 0) {
+        return;
+    }
+    g_ring.stepped |= 1u << m;
+    const Shot shot = ShotOf(well, m, w, h, title_scale, true);
+    const bool heard = ((g_ring.shown_now | g_ring.shown_last) & (1u << m)) != 0;
+
+    Step(well, shot.eye, heard);
+    // (placed again each of its first steps while its pose and the camera's follow settle, then fixed: a member running
+    // locked keeps its place on the ring)
+    if (g_ring.placings[m] < kPlacings) {
+        g_ring.placings[m]++;
+        Place(m, ShotOf(well, m, w, h, title_scale, false, true), g_ring.placings[m] == kPlacings);
+    }
+}
+
+} // namespace
+
+void Draw(int member, float x, float y, float w, float h, int alpha, bool step, int slot) {
+    Well *found = Find(member);
+
+    if (found == nullptr || w < 4.0f || h < 4.0f) {
+        return;
+    }
+
+    Well &well = *found;
+
+    // The rect in the renderer's logical frame (the title's 448 rows are centred in it, as its MENU_Y lowers them).
+    const gfx::LogicalRect            rect = {x, y + (SCREEN_HEIGHT - 448) / 2.0f, w, h};
+    const RenderInfo                  saved_info = mgRenderInfo;
+    const dc::render::MGPortRegisters saved_registers = dc::render::MGPortCurrent();
+    const float                       side = Det3(saved_info.view) < 0.0f ? -1.0f : 1.0f;
+    const float                       title_scale = saved_info.scale[0] > 1.0f ? saved_info.scale[0] : 512.0f;
+    const auto                        began = std::chrono::steady_clock::now();
+    const bool                        ring = slot >= 0 && slot < kRingSlots && !CarouselOff();
+
+    if (slot >= 0) {
+        RingFrame(slot);
+        g_ring.frame_slots++;
+    }
+
+    if (!ring) {
+        // Each slot its member alone, in its own space (the demo, the sheet, the twin).
+        const Shot shot = ShotOf(well, member, w, h, title_scale, step);
+
+        // (a second draw of the member this frame, in another player's slot: drawn as it stands, not stepped again)
+        if (step) {
+            Step(well, shot.eye, true);
+        }
+        SayFirstDraw(member, rect, shot, well.height, saved_info.near[2]);
+
+        sceVu0FMATRIX view;
+
+        LookAt(view, shot.eye, shot.target, side, shot.roll);
+        OpenWell(rect, shot.scale);
+        MGPortSetViewMatrixNoCut(view, const_cast<float *>(shot.eye));
+        DrawBody(well, member, view, shot.eye, rect, shot.scale, alpha, well.shade, step, true);
+        BoneTrace(well, member, slot >= 0 ? g_ring.frame : -1);
+        g_ring.frame_models++;
+    } else {
+        g_ring.shown_now |= 1u << member;
+        // Every loaded member stepped and placed while the ring settles (its first kPlacings frames); then the slot's own
+        // member, and each other one as a well first draws it this frame (a member no well shows is not stepped).
+        for (int m = 0; m < kMembers; m++) {
+            if (Well *other = Find(m); other != nullptr && g_ring.placings[m] < kPlacings) {
+                StepOnce(*other, m, w, h, title_scale);
+            }
+        }
+        StepOnce(well, member, w, h, title_scale);
+        // The slot's member's own shot this frame, on the ring.
+        const Shot live = ShotOf(well, member, w, h, title_scale, false);
+        float      eye[4] = {0.0f, 0.0f, 0.0f, 1.0f}, target[3];
+
+        ToRing(member, live.eye, eye);
+        ToRing(member, live.target, target);
+        SayFirstDraw(member, rect, live, well.height, saved_info.near[2]);
+
+        // The pan: a new member for the slot sets out from where its camera is (mid-pan too) to the new one's live shot.
+        // DC_LOBBY_MODELS_MUTATE=pan_snap (the pan's twin): the camera jumps to the new member.
+        static const bool snap = TestEnvIs("DC_LOBBY_MODELS_MUTATE", "pan_snap");
+        Pan              &pan = g_ring.pans[slot];
+        const Polar       at = PolarOf(eye, target, live.scale, live.roll);
+
+        if (pan.to != member) {
+            const bool mid = pan.active;
+
+            if (pan.to >= 0 && !snap) {
+                pan.start = pan.now;
+                pan.active = true;
+                pan.tick = 0;
+                std::fprintf(stderr, "lobby-carousel: slot %d pans from member %d to %d (%.1f degrees round%s)\n", slot + 1, pan.to, member,
+                             Wrap(at.target_angle - pan.start.target_angle) * 57.29578f, mid ? ", pressed mid-pan: on from where the camera is" : "");
+            } else {
+                pan.active = false;
+            }
+            pan.from = pan.to;
+            pan.to = member;
+            pan.was_locked = well.locked; // (a slot come round to a member already locked: no flourish)
+        }
+        if (well.locked && !pan.was_locked && FlourishKind() >= 0 && pan.flourish < 0) {
+            pan.flourish = 0;
+            std::fprintf(stderr, "lobby-carousel: slot %d flourishes on member %d's lock-in (%d ticks)\n", slot + 1, member, FlourishTicks());
+        }
+        pan.was_locked = well.locked;
+        Polar cam = at;
+
+        if (pan.active) {
+            pan.tick++;
+            if (pan.tick >= PanTicks()) {
+                pan.active = false;
+                // (the eye and target in the member's own space against its own shot's: the pose shot exactly, off by rounding only)
+                float own_eye[3], own_target[3], off = 0.0f;
+
+                FromRing(member, eye, own_eye);
+                FromRing(member, target, own_target);
+                for (int i = 0; i < 3; i++) {
+                    off = std::max({off, std::fabs(own_eye[i] - live.eye[i]), std::fabs(own_target[i] - live.target[i])});
+                }
+                std::fprintf(stderr, "lobby-carousel: slot %d on member %d after %d ticks: its pose shot, eye (%.3f %.3f %.3f) target (%.3f %.3f %.3f) lens %.1f, off its own by %.5f\n",
+                             slot + 1, member, pan.tick, own_eye[0], own_eye[1], own_eye[2], own_target[0], own_target[1], own_target[2], cam.scale, off);
+            } else {
+                cam = Between(pan.start, at, Smooth(static_cast<float>(pan.tick) / static_cast<float>(PanTicks())));
+                FromPolar(cam, eye, target);
+            }
+        }
+        pan.now = cam;
+
+        if (pan.flourish >= 0) {
+            pan.flourish++;
+            if (pan.flourish >= FlourishTicks()) {
+                pan.flourish = -1;
+            } else {
+                Flourish(static_cast<float>(pan.flourish) / static_cast<float>(FlourishTicks()), eye, target, cam.roll);
+            }
+        }
+
+        sceVu0FMATRIX view;
+
+        LookAt(view, eye, target, side, cam.roll);
+        OpenWell(rect, cam.scale);
+
+        // The members to draw: the slot's own, and each other whose centre stands behind the target point and inside the
+        // well; far ones first. Each one's weight: 1 where the camera's target is on it, 0 a place round (60 degrees) on.
+        struct Drawn {
+            int   m;
+            float depth;
+            float weight;
+        } drawn[kMembers];
+        int         count = 0;
+        const float target_depth = view[0][2] * target[0] + view[1][2] * target[1] + view[2][2] * target[2] + view[3][2];
+
+        for (int m = 0; m < kMembers; m++) {
+            Well *other = Find(m);
+
+            if (other == nullptr) {
+                continue;
+            }
+            float centre[3], seen[3];
+
+            ToRing(m, other->centre, centre);
+            for (int r = 0; r < 3; r++) {
+                seen[r] = view[0][r] * centre[0] + view[1][r] * centre[1] + view[2][r] * centre[2] + view[3][r];
+            }
+            const float weight = Smooth(1.0f - std::fabs(Wrap(static_cast<float>(m) * kRingStep - cam.target_angle)) / kRingStep);
+            // (a member's reach about its centre: half its height up and down, a third across for arms and a weapon)
+            const float reach_x = 0.35f * other->height, reach_y = 0.6f * other->height;
+
+            if (m != member && !(pan.active && m == pan.from)) {
+                if (seen[2] <= target_depth || seen[2] <= 1.0f) {
+                    continue; // (in front of the slot's member, or behind the eye)
+                }
+                if ((std::fabs(seen[0]) - reach_x) * cam.scale / seen[2] > 0.5f * w || (std::fabs(seen[1]) - reach_y) * cam.scale / seen[2] > 0.5f * h) {
+                    continue; // (outside the well)
+                }
+            }
+            drawn[count++] = {m, seen[2], m == member && !pan.active ? 1.0f : weight};
+        }
+        std::sort(drawn, drawn + count, [](const Drawn &a, const Drawn &b) { return a.depth > b.depth; });
+
+        float faint_shade, faint_fade, faint_dark;
+
+        Faint(faint_shade, faint_fade, faint_dark);
+        char list[64] = "";
+        int  used = 0;
+
+        for (int i = 0; i < count; i++) {
+            const int     m = drawn[i].m;
+            Well         &body = *Find(m);
+            const float   k = drawn[i].weight;
+            sceVu0FMATRIX place, seen_from;
+            float         own_eye[3];
+            StepOnce(body, m, w, h, title_scale);
+            const bool    weapon = (g_ring.weapons & (1u << m)) == 0;
+
+            g_ring.weapons |= 1u << m;
+            RingMatrix(m, place);
+            Mul(seen_from, view, place);
+            FromRing(m, eye, own_eye);
+            MGPortSetViewMatrixNoCut(seen_from, own_eye);
+            // (Jep 11-21: nobody behind a locked-in card, silhouettes or not: each other member eased out with the lock's camera
+            // move, back in with the unlock's. DC_LOBBY_MODELS_MUTATE=locked_others, the twin: they stay)
+            static const bool kept = TestEnvIs("DC_LOBBY_MODELS_MUTATE", "locked_others");
+            const float   dark = (body.silhouette ? faint_dark + (1.0f - faint_dark) * k : 1.0f) * (kept || m == member ? 1.0f : 1.0f - well.eased);
+
+            if (dark <= 0.0f) {
+                continue; // (a silhouette behind, left out)
+            }
+            DrawBody(body, m, seen_from, own_eye, rect, cam.scale, (int) ((float) alpha * (faint_fade + (1.0f - faint_fade) * k) * dark),
+                     well.shade * (faint_shade + (1.0f - faint_shade) * k), weapon, m == member);
+            if (m == member) {
+                BoneTrace(body, m, g_ring.frame);
+            }
+            used += std::snprintf(list + used, sizeof list - used, "%s%d", used > 0 ? "," : "", m);
+            g_ring.frame_models++;
+        }
+
+        // DC_LOBBY_CAROUSEL_TRACE=1 (tests): the slot's camera each frame: its member, the ring angle its target stands at
+        // (a member's place: m x 60), the eye's angle, distance out and height, the lens, the members drawn far to near.
+        if (static const bool trace = TestEnvOn("DC_LOBBY_CAROUSEL_TRACE"); trace) {
+            std::fprintf(stderr, "lobby-carousel: slot %d frame %ld member %d pan %d/%d target at %.2f eye at %.2f out %.2f y %.2f lens %.1f drawn %s flourish %d eye (%.3f %.3f %.3f) target (%.3f %.3f %.3f) roll %.3f\n", slot + 1,
+                         g_ring.frame, member, pan.active ? pan.tick : 0, PanTicks(), Wrap(cam.target_angle) * 57.29578f, Wrap(cam.eye_angle) * 57.29578f,
+                         cam.eye_out, cam.eye_y, cam.scale, list, pan.flourish, eye[0], eye[1], eye[2], target[0], target[1], target[2], cam.roll);
+        }
+    }
 
     MGPortSetViewMatrixNoCut(const_cast<RenderInfo &>(saved_info).view, const_cast<RenderInfo &>(saved_info).view_position);
     mgRenderInfo = saved_info;
     dc::render::MGPortCurrent() = saved_registers;
+    if (slot >= 0) {
+        g_ring.frame_us += std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - began).count();
+    }
 }
 
 // ---- The dev hook ------------------------------------------------------------------------------------------------------

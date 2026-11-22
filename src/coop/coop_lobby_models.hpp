@@ -49,7 +49,10 @@ void Drive(int member, float stick_x, float stick_y, bool attack);
 // own. Call once a frame for each member shown, after the title's backdrop and before the 2D boards; the boards must leave
 // the well itself undrawn (the model is drawn in the void). Every renderer setting it changes is put back. step false: a
 // second draw of the member this frame (the lobby's slots: two players may show one member), drawn as it stands.
-void Draw(int member, float x, float y, float w, float h, int alpha, bool step = true);
+// slot (coop-lobbycarousel, the lobby's slots 0 ..): the six members stand in one ring and the slot's camera looks at member on
+// it, the others faintly behind; a new member for the slot pans its camera round the ring to it. The members are stepped once a
+// frame by the ring itself (step is then unused). -1: member alone (the demo).
+void Draw(int member, float x, float y, float w, float h, int alpha, bool step = true, int slot = -1);
 
 // The dev hook (DC_LOBBY_MODELS_DEMO): six wells over the title menu, opened on the first call. DemoClose when the title
 // fades out to a pick.

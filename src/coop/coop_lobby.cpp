@@ -3784,8 +3784,11 @@ void DrawSlotFace(int s, int member, int alpha, bool step) {
     }
     // (its rect in the title's 640 x 448 menu space; drawn over the board and its well, in the void; a member not yet in the
     // story drawn as its silhouette, set by the member, the same in every slot)
-    lobbymodels::SetSilhouette(member, !usable);
-    lobbymodels::Draw(member, (float) well.x, (float) (well.y - (SCREEN_HEIGHT - 448) / 2), (float) well.w, (float) well.h, alpha, step);
+    // (coop-lobbycarousel: every member stands in each slot's ring, so each one's silhouette is set, not the slot's alone)
+    for (int m = 0; m < kSeats; m++) {
+        lobbymodels::SetSilhouette(m, !IsUsable(m));
+    }
+    lobbymodels::Draw(member, (float) well.x, (float) (well.y - (SCREEN_HEIGHT - 448) / 2), (float) well.w, (float) well.h, alpha, step, s);
 #else
     (void) step;
 #endif
