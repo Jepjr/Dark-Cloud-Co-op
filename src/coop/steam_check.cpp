@@ -113,22 +113,37 @@ const State &Get() {
 std::string Line() {
     const State &s = Get();
 
-    if (s.Ready()) {
-        return "Steam ready";
-    }
-    std::string missing;
-    const auto  add = [&](const char *what) { missing += (missing.empty() ? "" : ", ") + std::string(what); };
+    // coop-lobbystatus (Jep 11-21: "it always reads steam dll not detected"): what is missing in plain words and the one thing to
+    // do about it. The DLL is looked for where the helper loads it (DC_STEAM_API, else beside the game). DC_LOBBY_MUTATE=status_old
+    // (the twin): the old words ("Steam ready", "Steam: Steam not running, no Steam DLL (Set up Steam.bat)").
+    if (TestEnvIs("DC_LOBBY_MUTATE", "status_old")) {
+        if (s.Ready()) {
+            return "Steam ready";
+        }
+        std::string missing;
+        const auto  add = [&](const char *what) { missing += (missing.empty() ? "" : ", ") + std::string(what); };
 
-    if (!s.running) {
-        add("Steam not running");
+        if (!s.running) {
+            add("Steam not running");
+        }
+        if (!s.lib) {
+            add("no Steam DLL");
+        }
+        if (s.need_spacewar && !s.spacewar) {
+            add("no Spacewar");
+        }
+        return "Steam: " + missing + (s.lib ? "" : " (Set up Steam.bat)");
+    }
+    if (s.need_spacewar && !s.spacewar && s.running && s.lib) {
+        return "Steam: install Spacewar in Steam";
+    }
+    if (s.Ready()) {
+        return "Steam: ready";
     }
     if (!s.lib) {
-        add("no Steam DLL");
+        return "Steam: not set up (run Set up Steam.bat)";
     }
-    if (s.need_spacewar && !s.spacewar) {
-        add("no Spacewar");
-    }
-    return "Steam: " + missing + (s.lib ? "" : " (Set up Steam.bat)");
+    return "Steam: not running (open Steam)";
 }
 
 } // namespace coop::steamcheck

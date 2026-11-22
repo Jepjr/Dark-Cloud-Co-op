@@ -306,6 +306,7 @@ struct NatSteamTimes {
     std::chrono::steady_clock::time_point guest_start{};
     int                                   sent = 0;
     bool                                  relay = false, direct = false, apart_said = false;
+    bool                                  was_up = false; // coop-lobbystatus: Steam was up when the direct link shut it (the lobby says "paused")
 };
 NatSteamTimes g_nat_times;
 constexpr int kNatLobbySearchMs = 20000; // coop-natsplit: NAT > Steam's join looks this long for a lobby, then NAT > Code
@@ -18187,6 +18188,32 @@ void NetplayLobbySteamToGame() {
     std::fprintf(stderr, "netplay: lobby: Steam carried into the game (NAT > Steam's host)\n");
 }
 
+void NetplaySteamInvitesStop(const char *why) {
+    const bool handshake = g_nat == 3 && !g_nat_friend.empty() && !g_link.up;
+
+    NetSteamLobbyListen(false);
+    if (g_nat == 3) {
+        g_nat = handshake ? 1 : 0;
+    }
+    if (handshake) {
+        std::fprintf(stderr, "netplay: lobby: Steam stops (%s); the friend's code already came (%s): the punch towards it goes on without Steam\n", why,
+                     g_nat_friend.c_str());
+    }
+    NetSteamStop(why);
+    std::fprintf(stderr, "netplay: lobby: Steam closed (%s)\n", why);
+}
+
+int NetplaySteamInvites() {
+    if (g_nat != 3) {
+        return 0;
+    }
+    if (g_nat_times.stopped) {
+        // (paused only if Steam was up when the direct link shut it; a friend linked directly while Steam never came is still 1)
+        return g_nat_times.was_up ? 3 : 1;
+    }
+    return NetSteamSelf() != 0 ? 2 : 1;
+}
+
 // Each lobby frame while Steam listens: the host's code on the lobby once STUN has it, a guest's code taken from Steam (the
 // punch towards it then runs from NetplayTick), and the seat table as the lobby's data.
 void NetplayLobbySteamTick(const void *data, int size) {
@@ -18587,6 +18614,7 @@ void NatSteamAfterLink() {
                 t.stopped = true;
                 std::fprintf(stderr, "netplay: nat: direct link up %lld ms: Steam no longer needed (apart, the other copy still heard directly)\n",
                              now - t.linked);
+                t.was_up = NetSteamSelf() != 0;
                 NetSteamStop("direct link");
             }
             return;
@@ -18650,6 +18678,7 @@ void NatSteamAfterLink() {
     }
     t.stopped = true;
     std::fprintf(stderr, "netplay: nat: direct link up %lld ms: Steam no longer needed\n", now - t.linked);
+    t.was_up = NetSteamSelf() != 0;
     NetSteamStop("direct link");
 }
 

@@ -398,6 +398,14 @@ bool        NetplayLobbySteam(bool on);
 // The lobby's start with Steam listening: Steam kept for the game as NAT > Steam's host (its lobby reopened by the game).
 void        NetplayLobbySteamToGame();
 void        NetplayLobbySteamTick(const void *seats, int size);
+// coop-lobbystatus: this host's Steam invites as they are now, for the lobby's words (the lobby's own flags end at its start, the
+// game carries Steam on): 0 off, 1 asked but Steam not up (yet), 2 on (Steam up, this copy hosts by NAT > Steam), 3 paused (a
+// friend linked directly: Steam closed till the link drops, then it opens again by itself).
+int         NetplaySteamInvites();
+// coop-lobbystatus (Jep 11-21): the lobby's Steam invites stop (screen closed, every seat taken, turned off): Steam's lobby closed and
+// the helper told to quit. A friend whose code already came over Steam is still punched towards (NAT > Code's way: Steam's only
+// job, swapping the codes, is done), so a handshake under way finishes without Steam.
+void        NetplaySteamInvitesStop(const char *why);
 // coop-lobby: the address entry's Square asked for JOIN > STEAM's friend list (taken once; the title menu opens it).
 bool        NetplayTitleTakeSteamList();
 bool        NetplayLobbyJoining();

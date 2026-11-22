@@ -251,6 +251,12 @@ struct State {
     bool          renaming = false;
     bool          steam_waiting = false; // coop-pt1108s: Select asked while Steam was not up: the helper tries again, the lobby opens when it can
     bool          steam_asked = false; // the host's Select asked for Steam (listening, or its lobby still opening)
+    // coop-lobbystatus (Jep 11-21: "only used for NAT connections and must not stay open longer than it has to"): the host wants Steam
+    // invites (Select / STEAM INVITES; kept from the pre-game lobby into play, a new lobby starts without); the helper is running for
+    // them; it never came up (not tried again until asked again or the screen opens again).
+    bool          steam_wanted = false;
+    bool          steam_running = false;
+    bool          steam_failed = false;
     // coop-consent (Jep, 2026-11-02: never decided for the player): the host's outside IP shown in the header
     // (game.lobby_show_ip, R1; hidden until its player shows it).
     bool          ip_shown = false;
@@ -1064,7 +1070,7 @@ void Lock(int s) {
 #if DC_LOBBY_MODELS
     lobbymodels::SetLocked(seat.pick, true);
 #endif
-    Note(EveryoneLocked() ? "Everyone is locked in: Start when ready" : "");
+    Note(!EveryoneLocked() ? "" : Mutated("status_old") ? "Everyone is locked in: Start when ready" : "All locked in: press Start");
 }
 
 void Unlock(int s) {
@@ -1852,13 +1858,158 @@ void GuestNet() {
     }
 }
 
+// coop-lobbystatus (Jep 11-21: "I was able to launch Steam from the lobby but it always reads steam dll not detected"): the host's
+// Steam invites as they truly are, one word set for the header, the hints, the in-game row and the Select's note. Before, the in-game
+// row read the lobby's own flags, which end at the start (Steam carried on into the game read "off"), and a Select with Steam
+// unable to start (no steam_api64.dll: the helper retries for good) read "starting..." beside the header's "no Steam DLL".
+// DC_LOBBY_MUTATE=status_old (the twin): the old words and flags.
+enum class Invites { Off, Opening, Setup, OpenSteam, Waiting, On, Paused, Full };
+
+bool PlayingShown();
+
+// DC_LOBBY_MUTATE=steam_linger (the twin of Jep's 11-21 rule): Steam as before: on from the Select until turned off, carried into the
+// game at the start, opened again by the game when player 2 drops.
+bool SteamLinger() {
+    return Mutated("steam_linger") || Mutated("status_old");
+}
+
+// A seat a friend could take: one the link can carry (kLinkPlayers: two now; design-for-six), with nobody in it (a local split or
+// multiwindow seat is somebody).
+bool SeatFree() {
+    for (int s = 1; s < std::min(kSeats, kLinkPlayers); s++) {
+        if (!g.seats[s].present) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// The host's lobby screen is up: the pre-game lobby (not fading out to the game), or the in-game MULTIPLAYER screen on player 1's copy.
+bool SteamScreenOpen() {
+    if (g.guest || g.local_only) {
+        return false;
+    }
+    return (Active() && g.phase != Phase::FadeOut) || (PlayingActive() && NetplayLocalPlayer() <= 1);
+}
+
+Invites SteamInvitesNow();
+
+Invites SteamInvites() {
+    if (!SteamLinger()) {
+        return SteamInvitesNow();
+    }
+    const int  net = NetplaySteamInvites();
+    const bool play = PlayingShown(); // (in play the game's NAT > Steam is the truth: the lobby's flags are the pre-game lobby's)
+    const bool asked = play ? net != 0 : g.steam_asked || g.steam_waiting;
+
+    if (!asked) {
+        return Invites::Off;
+    }
+    if (net == 3) {
+        return Invites::Paused;
+    }
+    if (NetSteamListening() || (play && net == 2)) {
+        return Invites::On;
+    }
+    if (net == 2 || (!play && g.steam_asked)) {
+        return Invites::Opening; // (Steam up, its lobby for friends not open yet)
+    }
+    const steamcheck::State &steam = steamcheck::Get();
+
+    return !steam.lib ? Invites::Setup : !steam.running ? Invites::OpenSteam : Invites::Waiting;
+}
+
+// (Jep's rule) Steam runs only while wanted, a lobby screen is open and a seat is free: what it is doing then, else why not.
+Invites SteamInvitesNow() {
+    if (!g.steam_wanted) {
+        return Invites::Off;
+    }
+    if (!SeatFree()) {
+        return Invites::Full;
+    }
+    if (!g.steam_running) {
+        return Invites::Off; // (the screen just closed, or the helper never came up: its note said so)
+    }
+    const int net = NetplaySteamInvites();
+    if (net == 3) {
+        return Invites::Paused;
+    }
+    if (NetSteamListening() || (PlayingShown() && net == 2)) {
+        return Invites::On;
+    }
+    if (net == 2 || g.steam_asked) {
+        return Invites::Opening;
+    }
+    const steamcheck::State &steam = steamcheck::Get();
+    return !steam.lib ? Invites::Setup : !steam.running ? Invites::OpenSteam : Invites::Waiting;
+}
+
+// The in-game STEAM INVITES row's value.
+const char *InvitesWord(Invites i) {
+    switch (i) {
+        case Invites::Off: return "off";
+        case Invites::Opening: return "opening...";
+        case Invites::Setup: return "needs setup";
+        case Invites::OpenSteam: return "open Steam";
+        case Invites::Waiting: return "waiting for Steam";
+        case Invites::On: return "on";
+        case Invites::Paused: return "paused (full)";
+        case Invites::Full: return "off (game full)";
+    }
+    return "off";
+}
+
+// The header's Steam line: invites asked for, what they are; else what Steam needs (steamcheck::Line).
+std::string SteamHeaderLine() {
+    switch (SteamInvites()) {
+        case Invites::On: return "Steam: on - friends can join from Steam";
+        case Invites::Opening: return "Steam: opening for friends...";
+        case Invites::Paused: return "Steam: paused - game full (reopens if a player leaves)";
+        case Invites::Full: return "Steam: off - game full (opens when a seat is free)";
+        case Invites::Setup: return "Steam: can't start - run Set up Steam.bat";
+        case Invites::OpenSteam: return "Steam: waiting - open Steam";
+        case Invites::Waiting: return "Steam: waiting for Steam to answer";
+        case Invites::Off: break;
+    }
+    return steamcheck::Line();
+}
+
+// (each status row's words as drawn, once a change, with where they end against their room: "lobby: row <name>: '<words>' x..x2
+// (room ..R)"; the address itself is never written: the IP row logs its kind)
+int WordWidth(const std::string &text, float scale);
+
+void RowSaid(const char *name, const std::string &text, int x, float scale, int room) {
+    static std::map<std::string, std::string> said;
+    const int                                 x2 = x + WordWidth(text, scale);
+    char                                      line[320];
+
+    std::snprintf(line, sizeof line, "'%s' %d..%d (room ..%d%s)", text.c_str(), x, x2, room, x2 > room ? ", PAST IT" : "");
+    if (said[name] != line) {
+        said[name] = line;
+        std::fprintf(stderr, "lobby: row %s: %s\n", name, line);
+    }
+}
+
 // The host's Select (plan 4.3): Steam listens for friends' Join Game, or stops; never on a guest's copy.
+void SteamGate();
+
 void SteamSelect() {
     if (g.guest || g.local_only) {
         return;
     }
+    if (!SteamLinger()) {
+        SoundPick();
+        g.steam_wanted = !g.steam_wanted;
+        g.steam_failed = false;
+        std::fprintf(stderr, "lobby: select: Steam invites %s\n", g.steam_wanted ? "wanted" : "not wanted");
+        SteamGate();
+        if (g.steam_wanted && !SeatFree()) {
+            Note("Game full: Steam opens when a seat is free");
+        }
+        return;
+    }
     // (asked, not yet open: Select again still turns it off; NetSteamListening is true only once Steam's lobby is open)
-    const bool on = !g.steam_asked && !g.steam_waiting;
+    const bool on = Mutated("status_old") ? !g.steam_asked && !g.steam_waiting : SteamInvites() == Invites::Off;
 
     SoundPick();
     std::fprintf(stderr, "lobby: select: Steam %s\n", on ? "listen" : "off");
@@ -1871,8 +2022,65 @@ void SteamSelect() {
         if (why.rfind("Steam: ", 0) == 0) {
             why = why.substr(7);
         }
-        Note(why.find("helper") != std::string::npos ? "Steam helper missing" : "Steam is not available");
+        if (Mutated("status_old")) {
+            Note(why.find("helper") != std::string::npos ? "Steam helper missing" : "Steam is not available");
+        } else if (!g.steam_waiting) {
+            // (the helper never came up: nothing waits on it, so nothing is left asked for: NAT > Steam's hosting goes too)
+            NetplayLobbySteam(false);
+            Note(why.find("helper") != std::string::npos ? "Steam helper missing: reinstall the mod" : "Steam couldn't start");
+        } else {
+            const Invites now = SteamInvites();
+            Note(now == Invites::Setup ? "Run Set up Steam.bat first" : now == Invites::OpenSteam ? "Open Steam: invites start then" : "Waiting for Steam...");
+        }
+        std::fprintf(stderr, "lobby: select: Steam not up: %s (invites %s)\n", why.c_str(), InvitesWord(SteamInvites()));
     }
+}
+
+// Jep 11-21: Steam's helper runs only while a lobby screen is open AND a seat is free AND invites are wanted, and stops as soon as one
+// is no longer so (the friend's link made fills the seat: two players now). Each tick (NetTick) and on each Select. Logged
+// "lobby: Steam invites start (...)" / "lobby: Steam invites stop (...)".
+void SteamGate() {
+    if (SteamLinger() || g.guest || g.local_only) {
+        return;
+    }
+    const bool open = SteamScreenOpen();
+    const bool free = SeatFree();
+    const bool should = g.steam_wanted && open && free && !g.steam_failed;
+
+    if (!open) {
+        g.steam_failed = false; // (the next screen tries again)
+    }
+    if (should == g.steam_running) {
+        return;
+    }
+    if (should) {
+        std::fprintf(stderr, "lobby: Steam invites start (%s open, a seat free)\n", PlayingActive() ? "the MULTIPLAYER screen" : "the lobby");
+        g.steam_asked = NetplayLobbySteam(true);
+        g.steam_waiting = !g.steam_asked && NetSteamListenWaits();
+        if (!g.steam_asked && !g.steam_waiting) {
+            // (the helper never came up: nothing waits on it)
+            const std::string why = NetSteamStatus();
+            NetplaySteamInvitesStop("the Steam helper did not come up");
+            g.steam_failed = true;
+            Note(why.find("helper") != std::string::npos ? "Steam helper missing: reinstall the mod" : "Steam couldn't start");
+            std::fprintf(stderr, "lobby: select: Steam not up: %s (invites off)\n", why.c_str());
+            return;
+        }
+        g.steam_running = true;
+        if (!g.steam_asked) {
+            const std::string why = NetSteamStatus();
+            const Invites     now = SteamInvites();
+            Note(now == Invites::Setup ? "Run Set up Steam.bat first" : now == Invites::OpenSteam ? "Open Steam: invites start then" : "Waiting for Steam...");
+            std::fprintf(stderr, "lobby: select: Steam not up: %s (invites %s)\n", why.c_str(), InvitesWord(now));
+        }
+        return;
+    }
+    const char *why = !g.steam_wanted ? "turned off" : !open ? "the lobby screen closed" : !free ? "every seat is taken" : "it did not come up";
+    std::fprintf(stderr, "lobby: Steam invites stop (%s)\n", why);
+    NetplaySteamInvitesStop(why);
+    g.steam_running = false;
+    g.steam_asked = false;
+    g.steam_waiting = false;
 }
 
 // coop-consent (Jep, 2026-11-02): R1 shows or hides the host's outside IP in the header, kept for the next lobby
@@ -2011,10 +2219,23 @@ double Seconds() {
 
 // Port forward: open / closed / unknown, claimed only as far as what was seen bears it out (the nat-punch audit: a
 // changed STUN port alone is not "closed", Consistent NAT changes it too).
+// (DC_LOBBY_TEST_WAN=a.b.c.d:port: STUN's answer as if it came, for the port check and its lines: the harness has no STUN server)
+const char *TestWan(int &port) {
+    static const char *const fake = TestEnv("DC_LOBBY_TEST_WAN");
+    static std::string       address;
+    if (fake == nullptr) {
+        return nullptr;
+    }
+    const char *colon = std::strrchr(fake, ':');
+    address = colon != nullptr ? std::string(fake, colon) : fake;
+    port = colon != nullptr ? std::atoi(colon + 1) : 0;
+    return address.c_str();
+}
+
 Check PortCheck() {
     const int   port = NetplayLobbyPort();
     int         wan_port = 0;
-    const char *wan = NetSocketWan(wan_port);
+    const char *wan = TestWan(wan_port) != nullptr ? TestWan(wan_port) : NetSocketWan(wan_port);
     int         upnp_port = 0;
     const char *upnp_outside = NetUpnpOutside(upnp_port);
     const int   upnp = NetUpnpState();
@@ -2076,6 +2297,57 @@ Check UpnpCheck() {
         default:
             return {"asking", "Asking your router...", "asking", "trying"};
     }
+}
+
+// coop-lobbystatus (Jep 11-21: "I'm never sure what UPnP is trying to tell me"): the rows' words, short and plain. The port is whether
+// a friend can reach this PC by its address (or NAT code) without help; UPnP is whether the router opened it when asked.
+std::string PortWord(const Check &port) {
+    const std::string &st = port.state;
+    if (st == "open (proven)") return "open, proven";      // a friend's first packet came in unasked
+    if (st == "open (likely)") return "likely open";      // UPnP opened it, or STUN saw the port kept
+    if (st == "closed (carrier NAT)") return port.from.rfind("STUN", 0) == 0 ? "ISP blocks" : "2nd router"; // the ISP's NAT, or a router in front of this one
+    if (st == "closed") return "closed";
+    if (st == "unknown (port changed)") return "may work";
+    if (st == "unknown (no STUN answer)") return "can't check";
+    return "checking...";
+}
+
+std::string UpnpWord(const Check &upnp) {
+    const std::string &st = upnp.row;
+    if (st == "disabled") return "off";
+    if (st == "on") return NetUpnpPublic() ? "opened it" : "partial"; // (a router behind another: its opening reaches only the inner one)
+    if (st == "already forwarded") return "by hand";
+    if (st == "not detected") return "no reply";
+    if (st == "failed") return "refused";
+    return "asking...";
+}
+
+// coop-lobbystatus layout A (Jep 11-21): the note window's two connection lines, in place of the Port and UPnP words: what the router
+// did, then what friends can do. "Closed" only where it was detected closed (the router changed the port and nothing opened it, the
+// ISP's NAT, a router in front), and then that it can be forwarded by hand; unknown is never called closed.
+std::pair<std::string, std::string> ConnectionLines(const Check &port, const Check &upnp) {
+    const std::string &st = port.state;
+    const std::string  forward = "Forward it, or friends join by NAT code or Steam";
+    const std::string  either = "Friends can join by address or NAT code";
+    const std::string  closed_why = upnp.state == "off" ? "UPnP is off" : upnp.state == "failed" ? "router refused UPnP" : "router didn't open it";
+
+    if (st == "open (proven)") return {"Port open: a friend got in directly", either};
+    if (st == "open (likely)") {
+        if (port.from == "UPnP mapped") return {"Port opened by your router (UPnP)", either};
+        if (port.from.rfind("UPnP", 0) == 0) return {"Port forwarded by hand", either};
+        return {"Port may be open (not proven yet)", "Friends can try your address or NAT code"};
+    }
+    if (st == "closed (carrier NAT)") {
+        if (port.from.rfind("STUN", 0) == 0) return {"Port closed (your ISP blocks it)", "Friends join by NAT code or Steam"};
+        return {"Port closed (another router in front)", forward};
+    }
+    if (st == "closed") return {"Port closed (" + closed_why + ")", forward};
+    if (st == "unknown (port changed)") {
+        if (upnp.state == "off") return {"Port closed (UPnP is off)", forward}; // (the port changed and nothing asked the router to open it)
+        return {"Checking your router...", ""};
+    }
+    if (st == "unknown (no STUN answer)") return {"Can't check the port (no internet answer)", "Friends can try Steam"};
+    return {"Checking your port...", ""};
 }
 
 // The checks' log lines, once per change (plan 4.8).
@@ -2400,7 +2672,7 @@ std::string FriendLine() {
     }
     for (int s = 1; s < kSeats; s++) {
         if (g.seats[s].present && !g.seats[s].local) {
-            return g.friend_code + "   linked";
+            return g.friend_code + (Mutated("status_old") ? "   linked" : "   joined");
         }
     }
     long long   sent = 0, heard = 0;
@@ -2410,11 +2682,11 @@ std::string FriendLine() {
     NetSocketUdpCounts(sent, heard, last_from);
     friend_ip = friend_ip.substr(0, friend_ip.rfind(':'));
     if (last_from != nullptr && !friend_ip.empty() && std::string(last_from).rfind(friend_ip, 0) == 0) {
-        return g.friend_code + "   heard";
+        return g.friend_code + (Mutated("status_old") ? "   heard" : "   answered");
     }
     const long long s = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - g.friend_at).count();
 
-    return g.friend_code + "   punching... " + std::to_string(s) + " s";
+    return g.friend_code + (Mutated("status_old") ? "   punching... " : "   connecting... ") + std::to_string(s) + " s";
 }
 
 // ---- DC_LOBBY_TEST_PRESS (a later test's scripted player, plan 5): "what@seconds,..." from the lobby's first shown frame,
@@ -2611,6 +2883,17 @@ void MessageWindow(int x, int y, int w, int h, int alpha) {
 
 // version-scheme (Jep 11-14: one numbering): the version, small and dim at the header's top right, on every lobby (host, guest,
 // local), inside the lobby's own plate; said in the log once.
+// The host's NAT code, or why there is none: STUN (an outside server) tells this PC its outside address and the code is made from it;
+// with no answer in 10 s there will be none (no internet, or the STUN server blocked). Before: "..." for good, as if still coming.
+std::string CodeWord() {
+    const char *code = NetplayLobbyCode();
+
+    if (code[0] != '\0') {
+        return code;
+    }
+    return Mutated("status_old") || Seconds() <= 10.0 ? "..." : "unavailable";
+}
+
 void DrawVersion(int alpha) {
     static bool said = false;
 
@@ -2627,7 +2910,9 @@ void DrawHeader(int alpha) {
     if (g.guest) {
         // A guest's header: whose game, linked and its round trip; never how it got in (Jep).
         TextColour(SeatName(0) + "'s game", kLeft + 18, kHeaderY + 8, dc::ui::ColorGold, alpha, kTitleSize);
-        Text(g.rtt_ms >= 0 ? "linked, " + std::to_string(g.rtt_ms) + " ms" : "linked", kLeft + 280, kHeaderY + 11, alpha, kBodySize);
+        const char *linked = Mutated("status_old") ? "linked" : "connected";
+        Text(g.rtt_ms >= 0 ? linked + std::string(", ") + std::to_string(g.rtt_ms) + " ms" : linked, kLeft + 280, kHeaderY + 11, alpha, kBodySize);
+        RowSaid("guest-link", g.rtt_ms >= 0 ? linked + std::string(", N ms") : linked, kLeft + 280, kBodySize, kLeft + kSeats * kPitch - 4 - 10);
         Text(g.starting ? "The host is starting the game..." : "Waiting for the host to start", kLeft + 18, kHeaderY + 34, alpha, kBodySize);
         return;
     }
@@ -2679,8 +2964,10 @@ void DrawHeader(int alpha) {
     }
     // "NAT code", the same words Join's way uses (Jep, 2026-10-31).
     Text("NAT code", kLeft + 340, kHeaderY + 12, alpha, kSmallSize);
-    TextColour(code[0] != '\0' ? code : "...", kLeft + 396, kHeaderY + 10, dc::ui::ColorGold, alpha, kBodySize);
-    if (NetSteamListening()) {
+    TextColour(CodeWord(), kLeft + 396, kHeaderY + 10, dc::ui::ColorGold, alpha, kBodySize);
+    RowSaid("code", code[0] != '\0' ? "(a code)" : CodeWord(), kLeft + 396, kBodySize, kLeft + kSeats * kPitch - 4 - 10);
+    RowSaid("ip", std::string(g.lan_shown ? "LAN " : "IP ") + kind, kLeft + 150, kSmallSize, kLeft + 340);
+    if (NetSteamListening() && Mutated("status_old")) {
         TextColour("Steam: listening", kLeft + 396, kHeaderY + 34, dc::ui::ColorYellow, alpha, kSmallSize);
     }
     // coop-steamsetup (Jep, 2026-11-03): what Steam joins need, checked only (steam_check.hpp); the Friend's NAT code entry
@@ -2688,7 +2975,12 @@ void DrawHeader(int alpha) {
     if (!g.code_open) {
         const steamcheck::State &steam = steamcheck::Get();
 
-        TextColour(steamcheck::Line(), kLeft + 18, kHeaderY + 35, steam.Ready() ? dc::ui::ColorGold : dc::ui::ColorYellow, alpha, kSmallSize);
+        const std::string line = Mutated("status_old") ? steamcheck::Line() : SteamHeaderLine();
+        const Invites     invites = SteamInvites();
+        const bool        good = Mutated("status_old") ? steam.Ready() : invites == Invites::On || invites == Invites::Paused || (invites == Invites::Off && steam.Ready());
+
+        TextColour(line, kLeft + 18, kHeaderY + 35, good ? dc::ui::ColorGold : dc::ui::ColorYellow, alpha, kSmallSize);
+        RowSaid("steam", line, kLeft + 18, kSmallSize, kLeft + kSeats * kPitch - 4 - 10);
     }
     // The friend's NAT code (plan 4.3a) only while its entry is open (Jep, 2026-10-31: visible only when selected).
     if (g.code_open) {
@@ -3113,7 +3405,7 @@ void DrawHints(int alpha) {
     if (g.code_open) {
         lines[n++] = "{dpad-updown} Letter";
         lines[n++] = "{dpad-sides} Add / delete";
-        lines[n++] = "{cross} Punch";
+        lines[n++] = Mutated("status_old") ? "{cross} Punch" : "{cross} Connect";
         lines[n++] = "{circle} Cancel";
     } else if (!g.seats[g.me].active) {
         lines[n++] = "{start} Take your seat";
@@ -3148,7 +3440,9 @@ void DrawHints(int alpha) {
         // The host's own: the friend's NAT code, Steam (coop-lobbysteam).
         if (!g.local_only && !g.guest) {
             lines[n++] = "{triangle} Friend's NAT code";
-            lines[n++] = NetSteamListening() ? "{select} Steam off" : "{select} Listen on Steam";
+            lines[n++] = Mutated("status_old") ? (NetSteamListening() ? "{select} Steam off" : "{select} Listen on Steam")
+                         : SteamInvites() == Invites::Off ? "{select} Steam invites on" : "{select} Steam invites off";
+            RowSaid("hint-select", lines[n - 1].substr(lines[n - 1].find('}') + 2), 0, kBodySize, 1 << 20);
             lines[n++] = g.ip_shown ? "{R1} Hide my IP" : "{R1} Show my IP"; // coop-consent
         }
     }
@@ -3187,12 +3481,42 @@ void DrawNote(int alpha) {
         const int   upnp_x = kNoteX + 142;
 
         // (shown, not chosen: Jep, 2026-10-31)
-        Text("Port: " + port.row, port_x, kNoteY + 12, alpha, 0.62f);
-        Text("UPnP: " + upnp.row, upnp_x, kNoteY + 12, alpha, 0.62f);
+        // coop-lobbystatus: each word short enough for its room (the UPnP row's "already forwarded" ran past the window), plain
+        // (PortWord, UpnpWord); the twin status_old: the log's words, as before.
+        if (Mutated("status_old") || Mutated("connection_rows")) {
+            // (the twins: the two short rows, the log's words or this branch's first words)
+            const std::string port_row = "Port: " + (Mutated("status_old") ? port.row : PortWord(port));
+            const std::string upnp_row = "UPnP: " + (Mutated("status_old") ? upnp.row : UpnpWord(upnp));
+            Text(port_row, port_x, kNoteY + 12, alpha, 0.62f);
+            Text(upnp_row, upnp_x, kNoteY + 12, alpha, 0.62f);
+            RowSaid("port", port_row, port_x, 0.62f, upnp_x - 6);
+            RowSaid("upnp", upnp_row, upnp_x, 0.62f, kNoteX + kNoteW - 8);
+        } else {
+            // layout A: two lines, each at the largest small size that fits the window; the news line stays third
+            const auto lines = ConnectionLines(port, upnp);
+            const int  room = kNoteX + kNoteW - 8;
+            const auto fit = [&](const std::string &text) {
+                float size = kSmallSize;
+                for (const float tried : {kSmallSize, 0.48f, 0.44f}) {
+                    size = tried;
+                    if (port_x + WordWidth(text, tried) <= room) {
+                        break;
+                    }
+                }
+                return size;
+            };
+            const float s1 = fit(lines.first), s2 = fit(lines.second);
+            Text(lines.first, port_x, kNoteY + 6, alpha, s1);
+            TextRgb(lines.second, port_x, kNoteY + 21, kDim, alpha, s2);
+            RowSaid("router", lines.first, port_x, s1, room);
+            RowSaid("friends", lines.second, port_x, s2, room);
+        }
     }
 
     // Only news here (who joined, left, was refused): each seat card already says choosing or locked (Jep, 2026-10-31).
-    TextColour(g.note, kNoteX + 20, kNoteY + 34, dc::ui::ColorYellow, alpha, 0.62f);
+    const bool lines_a = !g.local_only && !g.guest && !Mutated("status_old") && !Mutated("connection_rows");
+    TextColour(g.note, kNoteX + 20, kNoteY + (lines_a ? 38 : 34), dc::ui::ColorYellow, alpha, lines_a ? kSmallSize : 0.62f);
+    RowSaid("note", g.note, kNoteX + 20, lines_a ? kSmallSize : 0.62f, kNoteX + kNoteW - 8);
 
     if (g.guest) {
         return; // (START is the host's)
@@ -3207,6 +3531,7 @@ void DrawNote(int alpha) {
                           dc::ui::ButtonStyle::Thick(lit ? dc::ui::ButtonPreset::AmberGold : dc::ui::ButtonPreset::StoneGreen, lit ? 0x70 + pulse : 0x38),
                           lit ? alpha : alpha * 2 / 3);
     Text(lit ? "Everyone is locked in" : "All must lock in", kNoteX + 132, kPillY + 8, lit ? alpha : alpha * 2 / 3, kSmallSize);
+    RowSaid("start", lit ? "Everyone is locked in" : "All must lock in", kNoteX + 132, kSmallSize, 640 - 8);
 }
 
 } // namespace
@@ -3752,6 +4077,7 @@ bool Receive(std::uint32_t magic, const void *data, int size) {
 }
 
 void NetTick() {
+    SteamGate();
     if (!NetplayLobbyJoining()) {
         g_join_go = false; // (coop-joinlobby: the next join's Hellos wait for its card again)
         g_join_carded = false;
@@ -3793,7 +4119,7 @@ void NetTick() {
         // open, as before: Steam left up with no lobby.
         const bool asked = Mutated("steam_start_unseen") ? NetSteamListening() : g.steam_asked || g.steam_waiting;
 
-        if (g.phase == Phase::FadeOut && asked) {
+        if (g.phase == Phase::FadeOut && asked && SteamLinger()) {
             g.steam_asked = false;
             g.steam_waiting = false;
             if (g.leaving == Result::Start) {
@@ -4262,7 +4588,7 @@ void PlayingDraw() {
                 break;
             case PlayRow::MyCode:
                 label = "NAT CODE";
-                value = NetplayLobbyCode()[0] != '\0' ? NetplayLobbyCode() : "...";
+                value = CodeWord();
                 break;
             case PlayRow::FriendCode:
                 label = "FRIEND'S CODE";
@@ -4270,7 +4596,7 @@ void PlayingDraw() {
                 break;
             case PlayRow::Steam:
                 label = "STEAM INVITES";
-                value = g.steam_asked ? "on" : g.steam_waiting ? "starting..." : "off";
+                value = Mutated("status_old") ? (g.steam_asked ? "on" : g.steam_waiting ? "starting..." : "off") : InvitesWord(SteamInvites());
                 break;
             case PlayRow::Close:
                 label = "CLOSE";
@@ -4291,6 +4617,7 @@ void PlayingDraw() {
         }
         if (!value.empty()) {
             Text(value, right, y + (size < kBodySize ? 2 : 0), alpha, size, dc::ui::Alignment::Right);
+            RowSaid(("in-game " + label).c_str(), value, right - WordWidth(value, size), size, right);
         }
         char part[160];
         std::snprintf(part, sizeof part, "%s'%s' %d..%d (size %.2f); ", extents.empty() ? "" : "", label.c_str(), right - WordWidth(value, size), right, size);
@@ -4299,7 +4626,7 @@ void PlayingDraw() {
     // the note panel: the in-game screen's own words (the pre-game lobby's note says "Start when ready" and draws its START pill)
     MessageWindow(kNoteX, kNoteY, kNoteW, kNoteH, alpha);
     // (two lines, each at the largest size that fits the panel: the buttons' icons draw wider than their words)
-    const std::string hint_lines[2] = {g.code_open ? "{dpad-updown} Letter   {cross} Punch" : "{dpad-updown} Row   {cross} Choose",
+    const std::string hint_lines[2] = {g.code_open ? (Mutated("status_old") ? "{dpad-updown} Letter   {cross} Punch" : "{dpad-updown} Letter   {cross} Connect") : "{dpad-updown} Row   {cross} Choose",
                                        g.code_open ? "{circle} Cancel" : "{circle} Back"};
     std::string       hint_extents;
     for (int line = 0; line < 2; line++) {
