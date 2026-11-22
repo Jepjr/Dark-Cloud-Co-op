@@ -68,6 +68,7 @@ Player 2 can join or leave at any time. The host doesn't stop or wait for you, w
 - **Joining a game that's already running:** the lobby shows up on the joiner's screen only. The host keeps playing while you pick your profile and character.
 - **If you drop and reconnect,** you get your profile and character back automatically, no lobby.
 - **If the host drops,** they need to host again.
+- **Multiplayer in the game's menu:** the in-game menu has a **MULTIPLAYER** row above OPTIONS that opens the lobby again, so friends or a split-screen or multi-screen seat can join mid-game. It counts as a menu: the game goes on for anyone not in it (split-screen players share one lobby screen), and nobody already playing is reset.
 
 <div align="right"><a href="#features">back to top</a></div>
 
@@ -129,6 +130,7 @@ On the title screen, START and CONTINUE are single player. **MULTIPLAYER** opens
 A second player on the same PC presses <kbd>Start</kbd> on their controller in the lobby and picks **Split screen** or **Multi screen** on their seat's card.
 
 - **Split screen**: one window for everyone, a pane for each player (side by side). It stays one window in the taskbar, Alt-Tab and fullscreen, in the same place and size as before the game started. What everyone sees at once, like a find told to everyone, is shown once across the window; your own menus and messages stay in your pane. Each sound plays once.
+- **Layout**: the lobby's **LAYOUT** row (split players only) picks how the panes sit: side by side or stacked for two; quadrants, or one player wide or tall, for three; quadrants for four.
 - **Multi screen**: a window per player, for dual monitors or a TV.
 
 <div align="right"><a href="#features">back to top</a></div>
