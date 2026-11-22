@@ -2714,6 +2714,8 @@ struct ArrivalWalk {
     float start[3] = {0.0f, 0.0f, 0.0f}; // candfix2b: the walker's start (its spot at the record's first sample), and whether the
     bool  drawn_said = false;            // partner has been drawn there yet (EntranceWalkDrawnTrace)
     bool  cut = false;                   // coop-b4arrive: an arrival the merge cut on the arriver's copy (ArrivalWalkStart)
+    int   stairs_want = 0;               // coop-joinentrance: her arrival walk's ticks on the record's stairs motion (100), and those
+    int   stairs_played = 0;             // her body played it on (ArrivalWalkPartner), said at the walk's end
 };
 
 // coop-joinatla (Jep, 2026-10-28: P1 skipped B1's scene, P2 "joined late ... the door was closed during their animation ... so they
@@ -2748,10 +2750,30 @@ int WalkMotion(CCharacter *chara, int motion, bool moving) {
 // coop-entrance2 round 6 (x-entrwin-near on the forest, 1.1 apart at walk tick 321): a walker held at its start (rule 3's shift, not
 // drawn) had its stairs motion played on meanwhile, so it came out with its body already at the niche's one end, on the lead. Held,
 // its motion stays on its first frame (as the together lead's hold). DC_COOP_MUTATE=entrance_walk_motion_runs (twin): it runs, as before.
+int WalkAt(); // (below)
+
 void WalkMotionHeld(CCharacter *chara, int motion) {
     int             index = -1;
     tagMOTION_TYPE *m = chara != nullptr ? chara->GetMotionParam(motion, &index, nullptr, nullptr, nullptr) : nullptr;
 
+    // coop-joinentrance (Jep's v0.2.2 playtest, "xiao's level entrance animation didn't play"): a cut arrival goes on from the
+    // record's tick its own screen had reached (coop-b4arrive), so its stairs motion goes on from there too: the motion's frame at
+    // that record tick (the record's ticks since its stairs motion began), not its first frame at the walk's start (it would run
+    // that many ticks behind her way and be cut off at the walk's end). DC_COOP_MUTATE=cut_arrival_no_stairs (twin): as before.
+    if (g_arrival_walk.cut && !g_arrival_walk.entrance && motion == 100 && m != nullptr && m->motion_info != nullptr && index >= 0 &&
+        !CoopMutate("cut_arrival_no_stairs")) {
+        const ArrivalTrail &t = g_arrival_trail;
+        const int           at = WalkAt();
+        int                 began = at;
+
+        while (began > 0 && t.samples[began - 1].motion == 100) {
+            began--;
+        }
+        const float speed = m->motion_info[index].speed > 0.0f ? m->motion_info[index].speed : 1.0f;
+
+        m->state.time = std::min(static_cast<float>(m->motion_info[index].start) + (at - began) * speed, static_cast<float>(m->motion_info[index].end) - 1.0f);
+        return;
+    }
     if (!g_arrival_walk.entrance || m == nullptr || m->motion_info == nullptr || index < 0 || CoopMutate("entrance_walk_motion_runs")) {
         return;
     }
@@ -3454,7 +3476,21 @@ bool ArrivalWalkPartner() {
     if (by_partner && w.entrance && !CoopMutate("entrance_walk_motion_runs")) {
         LoadArrival();
     }
+    // coop-joinentrance (Jep's v0.2.2 playtest, "xiao's level entrance animation didn't play"): her arrival cut by the host's state
+    // (a pick join, coop-b4arrive) starts at the lockstep, and her member's body loads after it, on both copies (her copy took the
+    // host's state, which had no body of hers on the floor): ArrivalWalkStart's LoadArrival found no body, so her stairs motion was
+    // never loaded and the walk stood her idle at the stairs' top (the forest's record keeps her place there: its stairs motion
+    // carries her down) for the whole of it, then put her at its end. Loaded once her body is there (LoadArrival loads once a body).
+    // DC_COOP_MUTATE=cut_arrival_no_stairs (twin): at the walk's start only, as before.
+    if (w.player == 2 && !w.entrance && !CoopMutate("cut_arrival_no_stairs")) {
+        LoadArrival();
+    }
     const int motion = WalkMotion(CurBody().chara, s.motion, SampleMoves(WalkAt()));
+
+    if (w.player == 2 && !w.entrance && s.motion == 100) {
+        g_arrival_walk.stairs_want++;
+        g_arrival_walk.stairs_played += motion == 100 ? 1 : 0;
+    }
 
     SamplePlace(s, CurBody().pos);
     if (by_partner) { // (where he becomes the game's player at her walk-in's end)
@@ -3677,6 +3713,10 @@ void ArrivalWalkTick() {
     ArrivalStand(w.player, end);
     std::fprintf(stderr, "coop: %s walk: player %d's %s played out (%d ticks): at (%.0f %.0f %.0f)\n", w.entrance ? "entrance" : "arrival", w.player,
                  w.entrance ? "own entrance" : "arrival", w.tick, end[0], end[1], end[2]);
+    if (!w.entrance && w.player == 2) { // coop-joinentrance: her stairs motion as her body played it on this copy
+        std::fprintf(stderr, "coop: arrival walk: player 2's body played its stairs motion on %d of the walk's %d stairs ticks\n", w.stairs_played,
+                     w.stairs_want);
+    }
     // coop-b4arrive: a cut arrival's end is where the floor's start ("go dungeon", movechara's) puts up the floor's title and slides the
     // HUD in, which the other's state had taken the arriver's copy past: its own screen gets them now (draw-only counters, which no
     // checksum reads; the other copy's screen keeps its own, its title long over). DC_NETPLAY_MUTATE=cut_arrival_no_title (twin): none.
