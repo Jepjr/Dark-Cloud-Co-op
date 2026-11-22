@@ -99,9 +99,7 @@ constexpr int kPitch = 88;
 constexpr int kColumn = 84;
 constexpr int kHeaderY = 20;
 constexpr int kHeaderH = 56;
-// coop-connpanel: the Connection panel takes the header's place, taller (title row, two rows of cells, the router's row)
-constexpr int kPanelY = 6;
-constexpr int kPanelH = 74;
+// coop-connpanel: the Connection panel takes the header's place, taller (title row, the cells' row, the router's row: PanelY, PanelH)
 constexpr int kSeatY = 82;
 constexpr int kSeatH = 48;
 constexpr int kBoardY = 136;
@@ -2622,8 +2620,8 @@ void HandOffLocalSeats() {
 // The entry: Up/Down change the last letter, Right adds one, Left deletes one, Cross takes the code, Circle cancels (the
 // code entry's keys, Join > Code).
 // ---- coop-connpanel (Jep 11-21, mockup B with his changes): one Connection panel in the header for everything network, the same
-// pre-game and in play: the NAT code at the top (hyphenated), cells IP, STEAM and FRIEND'S CODE (Cross acts on each; the friend's code
-// in a window of its own), and the router's two lines. Triangle opens it (Up too where the d-pad drives nothing), Circle leaves it.
+// pre-game and in play: the NAT code at the top (hyphenated), cells IP and STEAM (Cross acts on each; coop-friendrow: the friend's code
+// in a window of its own, opened by Select, no cell), and the router's two lines. Triangle opens it (Up too where the d-pad drives nothing), Circle leaves it.
 // DC_LOBBY_MUTATE=connection_header_old (the twin): the header, hints and in-game rows as before.
 bool ConnOld() {
     return Mutated("connection_header_old");
@@ -2641,8 +2639,29 @@ struct ConnCell {
     const char *label;
 };
 constexpr ConnCell kConnCells[] = {{Conn::Ip, 0, 0, "IP"}, {Conn::Steam, 1, 0, "STEAM"}, {Conn::Friend, 0, 1, "FRIEND'S CODE"}};
-constexpr int      kConnCellCount = 3;
-constexpr int      kConnEnter = 2; // (Up / Triangle land on FRIEND'S CODE: the cell nearest the cards)
+// coop-friendrow (Jep 11-22, "drop the friend code row, open it from the hint"): the panel's cells are IP and STEAM, one row; the
+// friend's code window opens from Select ({select} in the hints), wherever the panel is offered. DC_LOBBY_MUTATE=friend_row (twin):
+// the FRIEND'S CODE row as before (Cross on it opens the window), Select nothing.
+bool FriendRow() {
+    return Mutated("friend_row");
+}
+int ConnCellCount() {
+    return FriendRow() ? 3 : 2;
+}
+int ConnRows() {
+    return FriendRow() ? 2 : 1;
+}
+// (Up / Triangle land on the cell nearest the cards: FRIEND'S CODE in the twin, else IP)
+int ConnEnter() {
+    return FriendRow() ? 2 : 0;
+}
+// The panel's place: the title row, the cells' rows, the router's row (closed up by the row gone, its foot where it was).
+int PanelY() {
+    return FriendRow() ? 6 : 21;
+}
+int PanelH() {
+    return FriendRow() ? 74 : 59;
+}
 
 // A NAT code for reading: 8 letters 4-4, 10 letters 5-5 (as typed: up to 8 grouped by 4, past 8 by 5). DC_LOBBY_MUTATE=code_plain (twin): plain.
 std::string CodeShow(const std::string &code) {
@@ -2712,6 +2731,12 @@ bool StepConnection(const Pad &pad, bool drive) {
         StepCodeEntry(pad);
         return true;
     }
+    if (ConnPanel() && !FriendRow() && pad.Down(PAD_SELECT)) {
+        // coop-friendrow: Select opens the friend's code window from the cards, the panel or the layout alike (the panel's cursor
+        // stays where it was for after)
+        OpenCodeEntry();
+        return true;
+    }
     if (g.conn >= 0) {
         const ConnCell &cell = kConnCells[g.conn];
         int             next = g.conn;
@@ -2736,14 +2761,14 @@ bool StepConnection(const Pad &pad, bool drive) {
         if (dr == 0 && dc == 0) {
             return true; // (the cards' presses stay off while the panel has the cursor)
         }
-        if (dr > 0 && cell.row == 1) {
+        if (dr > 0 && cell.row == ConnRows() - 1) {
             SoundMove();
             g.conn = -1; // (Down off the bottom row: back to the cards)
             ConnSay("Down");
             return true;
         }
         // the cell that way: its row and column, else the other row's in that column (a column one cell short)
-        for (int i = 0; i < kConnCellCount; i++) {
+        for (int i = 0; i < ConnCellCount(); i++) {
             const ConnCell &c = kConnCells[i];
             if (dr != 0 && c.col == cell.col && c.row == cell.row + dr) {
                 next = i;
@@ -2771,7 +2796,7 @@ bool StepConnection(const Pad &pad, bool drive) {
     }
     if (ConnPanel() && (pad.Down(PAD_TRIANGLE) || (pad.Down(PAD_UP) && !drive))) {
         SoundMove();
-        g.conn = kConnEnter;
+        g.conn = ConnEnter();
         ConnSay(pad.Down(PAD_TRIANGLE) ? "Triangle" : "Up from the cards");
         return true;
     }
@@ -3002,7 +3027,7 @@ void TestPresses(double shown_s) {
             // coop-connpanel: a button on this copy's own controller this frame, as its pad would (the Connection panel's tests)
             const std::string b = what.substr(4);
             g.test_down |= b == "up" ? PAD_UP : b == "down" ? PAD_DOWN : b == "left" ? PAD_LEFT : b == "right" ? PAD_RIGHT : b == "cross" ? PAD_CROSS
-                         : b == "circle" ? PAD_CIRCLE : b == "triangle" ? PAD_TRIANGLE : b == "square" ? PAD_SQUARE : b == "start" ? PAD_START : 0;
+                         : b == "circle" ? PAD_CIRCLE : b == "triangle" ? PAD_TRIANGLE : b == "square" ? PAD_SQUARE : b == "start" ? PAD_START : b == "select" ? PAD_SELECT : 0;
         } else if (what == "r1" && !g.guest && !g.local_only) {
             ToggleIp(); // coop-consent
         }
@@ -3134,7 +3159,7 @@ void DrawVersion(int alpha) {
         said = true;
         std::fprintf(stderr, "lobby: version shown %s\n", NetplayHelloRelease());
     }
-    TextRgb(NetplayHelloRelease(), kLeft + kSeats * kPitch - 18, ConnOld() ? kHeaderY + 6 : kPanelY + 6, kDim, alpha, kSmallSize, dc::ui::Alignment::Right);
+    TextRgb(NetplayHelloRelease(), kLeft + kSeats * kPitch - 18, ConnOld() ? kHeaderY + 6 : PanelY() + 6, kDim, alpha, kSmallSize, dc::ui::Alignment::Right);
 }
 
 void DrawPanel(int alpha);
@@ -3328,10 +3353,10 @@ void LayoutSaid(const char *screen) {
 int WordWidth(const std::string &text, float scale);
 
 void DrawPanel(int alpha) {
-    constexpr int kTop = kPanelY;
-    const int     right = kLeft + kSeats * kPitch - 4 - 10;
-    Plate(kLeft, kTop, kSeats * kPitch - 4, kPanelH, alpha);
-    LayoutPart("panel", kLeft, kTop, kSeats * kPitch - 4, kPanelH);
+    const int kTop = PanelY();
+    const int right = kLeft + kSeats * kPitch - 4 - 10;
+    Plate(kLeft, kTop, kSeats * kPitch - 4, PanelH(), alpha);
+    LayoutPart("panel", kLeft, kTop, kSeats * kPitch - 4, PanelH());
     DrawVersion(alpha);
     if (g.guest) {
         // A guest's: whose game; its link and round trip; what it waits on. Never how it got in (Jep).
@@ -3384,7 +3409,7 @@ void DrawPanel(int alpha) {
         said = kind;
         std::fprintf(stderr, "lobby: header IP: %s\n", kind);
     }
-    for (int i = 0; i < kConnCellCount; i++) {
+    for (int i = 0; i < ConnCellCount(); i++) {
         const ConnCell &cell = kConnCells[i];
         const int       x = kLeft + 18 + cell.col * 252;
         const int       y = kTop + 25 + cell.row * 15;
@@ -3411,7 +3436,7 @@ void DrawPanel(int alpha) {
     const Check port = PortCheck();
     const Check upnp_check = UpnpCheck();
     const auto  lines = RouterLines(port, upnp_check);
-    const int   y = kTop + 55;
+    const int   y = kTop + 25 + ConnRows() * 15;
     Text("ROUTER", kLeft + 18, y + 1, alpha, kSmallSize);
     const int   x1 = kLeft + 70;
     const float s1 = Fitting(lines.first, x1, x1 + 210, kSmallSize);
@@ -3914,6 +3939,9 @@ void DrawHints(int alpha) {
             kept[k++] = "{dpad} Move";
             kept[k++] = "{cross} " + ConnAct(kConnCells[g.conn].what);
             kept[k++] = "{circle} Back";
+            if (!FriendRow()) {
+                kept[k++] = "{select} Friend's code";
+            }
         } else if (g.on_layout) {
             kept[k++] = "{dpad-sides} Layout";
             kept[k++] = "{circle} Back";
@@ -3924,6 +3952,9 @@ void DrawHints(int alpha) {
             }
             if (ConnPanel()) {
                 kept[k++] = "{triangle} Connection";
+                if (!FriendRow()) {
+                    kept[k++] = "{select} Friend's code";
+                }
             }
             if (LayoutOffered()) {
                 kept[k++] = "{dpad-updown} Layout";
@@ -3937,6 +3968,9 @@ void DrawHints(int alpha) {
             }
             if (ConnPanel() && k < 8) {
                 kept[k++] = "{triangle} Connection";
+            }
+            if (ConnPanel() && !FriendRow() && k < 8) {
+                kept[k++] = "{select} Friend's code";
             }
         }
         for (int i = 0; i < 8; i++) {
@@ -4018,6 +4052,16 @@ void DrawNote(int alpha) {
         }
     }
 
+    // coop-friendrow: the friend's code taken and how its join goes (the dropped row's words), above the news, once one is taken
+    if (ConnPanel() && !FriendRow()) {
+        const std::string value = FriendValue();
+        if (!value.empty()) {
+            const std::string line = "Friend's code  " + value;
+            const float       size = Fitting(line, kNoteX + 20, kNoteX + kNoteW - 8, kSmallSize);
+            Text(line, kNoteX + 20, kNoteY + 12, alpha, size);
+            RowSaid("friend", line, kNoteX + 20, size, kNoteX + kNoteW - 8);
+        }
+    }
     // Only news here (who joined, left, was refused): each seat card already says choosing or locked (Jep, 2026-10-31).
     const bool lines_a = !g.local_only && !g.guest && !Mutated("status_old") && !Mutated("connection_rows") && ConnOld();
     TextColour(g.note, kNoteX + 20, kNoteY + (lines_a ? 38 : ConnOld() ? 34 : 34), dc::ui::ColorYellow, alpha, lines_a ? kSmallSize : 0.62f);
@@ -4799,7 +4843,7 @@ void LayoutStep(int step) {
 
 Pad PlayPad() {
     Pad pad;
-    constexpr int kButtons[] = {PAD_UP, PAD_DOWN, PAD_LEFT, PAD_RIGHT, PAD_CROSS, PAD_CIRCLE, PAD_TRIANGLE, PAD_SQUARE};
+    constexpr int kButtons[] = {PAD_UP, PAD_DOWN, PAD_LEFT, PAD_RIGHT, PAD_CROSS, PAD_CIRCLE, PAD_TRIANGLE, PAD_SQUARE, PAD_SELECT}; // (Select: coop-friendrow)
     for (const int b : kButtons) {
         pad.down |= GamePad.Down(b) != 0 ? b : 0;
         pad.on |= GamePad.On(b) != 0 ? b : 0;
@@ -5172,7 +5216,7 @@ void PlayingDraw() {
         if (static int said = -1; said != g.conn || g_play.frames % 120 == 1) {
             said = g.conn;
             // (on row 0: the seat cards have the cursor; 1.. the panel's cells)
-            std::fprintf(stderr, "lobby: in-game lobby drawn: %d rows, on row %d, layout %s (the lobby's screen, the view replaced)\n", ConnPanel() ? kConnCellCount : 0,
+            std::fprintf(stderr, "lobby: in-game lobby drawn: %d rows, on row %d, layout %s (the lobby's screen, the view replaced)\n", ConnPanel() ? ConnCellCount() : 0,
                          g.conn + 1, SplitLayoutKey(SplitLayoutNow()));
         }
         if (static const char *const shot = TestEnv("DC_LOBBY_TEST_SHOT"); shot != nullptr && g_play.frames == 60) {

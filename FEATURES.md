@@ -122,9 +122,9 @@ On the title screen, START and CONTINUE are single player. **MULTIPLAYER** opens
 | **NAT code** | Over the internet. The joining player enters the host's code. If the host's network has strict NAT settings, both players need to enter each other's code. |
 | **Steam** | Joining through Steam. Needs a one-time setup: run `Set up Steam.bat` in the mod's folder. It asks before each step. |
 
-- **Connection panel:** everything network sits in one panel at the top of the lobby (the same before and during the game). <kbd>Triangle</kbd> opens it: show or hide your internet address, turn Steam on or off, or enter a friend's code. It also says whether your router's port can be reached and what friends can do. Your NAT code is always shown at the top, split in two for reading (`7F3K-9P2M`).
+- **Connection panel:** everything network sits in one panel at the top of the lobby (the same before and during the game). <kbd>Triangle</kbd> opens it: show or hide your internet address, or turn Steam on or off. It also says whether your router's port can be reached and what friends can do. Your NAT code is always shown at the top, split in two for reading (`7F3K-9P2M`).
 - The lobby hides your internet address until you show it, and remembers your choice.
-- **Friend's code:** typed, or pasted with <kbd>Ctrl</kbd>+<kbd>V</kbd> (spaces, hyphens and lower case are fine). The lobby remembers the last one you entered.
+- **Friend's code:** <kbd>Select</kbd> opens its window; typed, or pasted with <kbd>Ctrl</kbd>+<kbd>V</kbd> (spaces, hyphens and lower case are fine). The lobby remembers the last one you entered.
 - Both players need the same version of the mod. The game checks, and won't connect otherwise.
 - When you join, you play by the host's game settings for that session. Your own `config.json` isn't changed.
 
