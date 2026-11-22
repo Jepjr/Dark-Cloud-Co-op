@@ -180,7 +180,11 @@ void DebugStartOnResync() {
     // stand, so a host at its cave's floor menu with a floor in its save sent the joiner down alone; with the merge then
     // dropped (w-world-next-floor-refuse) her copy played that floor and left, and the pair never met again.
     // DC_DEBUG_START_MUTATE=merge_floor (that test's ~mergefloor twin): a merge's resync arms it too, as before.
-    g_resync_pending = !DebugStartMutated("menu") && (!CoopWorldsApart() || DebugStartMutated("merge_floor"));
+    // coop-debugsolo (v0.2.1, debug mode on, one player alone): a copy's own restart (NetplayGoToFloor/-Town: a lone player's gate
+    // to the floor menu goes this way too) is no resync, and arming it sent that player back onto the floor the gate left, never
+    // to the floor menu: the dungeon could not be gone down. DC_DEBUG_START_MUTATE=own_restart (twin): armed, as before.
+    g_resync_pending = !DebugStartMutated("menu") && (!CoopWorldsApart() || DebugStartMutated("merge_floor")) &&
+                       (!NetplayRestartWasOwn() || DebugStartMutated("own_restart"));
     g_resync_floor = -1;
 }
 

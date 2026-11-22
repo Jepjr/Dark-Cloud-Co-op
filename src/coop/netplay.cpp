@@ -1277,6 +1277,8 @@ struct Link {
     bool                       resync_in_last = false;
     std::int64_t               restart_map = -1;
     int                        restart_floor = -1; // coop-snapshot: a floor-start checkpoint's floor, for GameTakeJumpFloor (once)
+    bool                       restart_own = false; // coop-debugsolo: restart_map is this copy's own way (NetplayGoToFloor/-Town), no resync
+    bool                       restart_took_own = false; // coop-debugsolo: the restart NetplayTakeRestart took last was one of those
     int                        resync_target = -1; // the map the last resync sent both copies to
     bool                       state_due = false;  // TakeState waits for the mode to end
     // coop-stable1: the unified zone-load log ("zone:" lines, both copies). resync_cause: why the host set resync_tick
@@ -2755,6 +2757,7 @@ void JoinLoadApply() {
     g_joinload.jump_due = true;
     g_joinload.town = town;
     g_link.restart_map = town;
+    g_link.restart_own = false;
     g_last_close_apart = true;
     NetSessionTo(NetSession::Apart, "loaded in from the host's game (coop-joinload)");
     CoopWorldsJoinAsLoad(false, host_mode, host_map, host_floor);
@@ -8956,6 +8959,7 @@ void LeaveForState(const std::vector<unsigned char> &state, const char *cause, c
     // floor first, and a copy in a town none, which would part them by a frame.
     g_link.resync_target = target;
     g_link.restart_map = target;
+    g_link.restart_own = false;
 }
 
 // The resync tick, before its inputs: the host sends its state until the joiner holds all of it, the
@@ -16718,6 +16722,7 @@ void NetplayGoToFloor(int map, int floor) {
     selectMapNo = map;
     g_link.restart_map = 200 + map;
     g_link.restart_floor = floor;
+    g_link.restart_own = true;
     std::fprintf(stderr, "netplay: this copy goes onto dungeon %d floor %d (from mode %d map %d)\n", map, floor + 1, (int) mode, (int) MapNo);
     std::fflush(stderr);
 }
@@ -16726,8 +16731,13 @@ void NetplayGoToFloor(int map, int floor) {
 void NetplayGoToTown(int map) {
     g_link.restart_map = map;
     g_link.restart_floor = -1;
+    g_link.restart_own = true;
     std::fprintf(stderr, "netplay: this copy goes back to town map %d (from mode %d dungeon %d)\n", map, (int) mode, (int) selectMapNo);
     std::fflush(stderr);
+}
+
+bool NetplayRestartWasOwn() {
+    return g_link.restart_took_own;
 }
 
 int NetplayTakeRestartFloor() {
@@ -16850,6 +16860,8 @@ bool NetplayTakeRestart(int &next_map) {
 
     next_map = (int) g_link.restart_map;
     g_link.restart_map = -1;
+    g_link.restart_took_own = g_link.restart_own;
+    g_link.restart_own = false;
     // coop-joinload: a joiner's load in, as retail's title Load does (GameApplyLoopResult's Load): no map before it (OldMapNo -1),
     // the town's own start event (StartEventNo -1: event 128), the town's menu as a load opens it. The joiner is at its title.
     if (g_joinload.jump_due) {

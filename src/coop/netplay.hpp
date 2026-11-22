@@ -218,6 +218,9 @@ int NetplayFloorBuilds();
 // The floor (0 up) the entrance's window goes straight onto, once, after this copy took a floor-start checkpoint
 // (GameTakeJumpFloor, port/src/gameloop.cpp); -1 otherwise.
 int NetplayTakeRestartFloor();
+// coop-debugsolo: the restart NetplayTakeRestart took last was this copy's own way (NetplayGoToFloor/NetplayGoToTown: a gate to
+// the floor menu, a floor menu's way back), not a resync's: debug start's way back to the host's floor is a resync's alone.
+bool NetplayRestartWasOwn();
 
 // coop-housemerge: a building's interior set up on this copy (EditInInit's end, CoopWorldsInteriorStarted). The host alone
 // inside (it went in apart) takes its checkpoint there, so a join or a merge inside catches up from the building's
