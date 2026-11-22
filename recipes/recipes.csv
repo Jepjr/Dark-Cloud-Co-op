@@ -29,7 +29,7 @@
 "0028-port-src-dialog-npc.hpp.recipe","port/src/dialog/npc.hpp","port/src/dialog/npc.hpp","3","63","0","0"
 "0029-port-src-game-actionseq.cpp.recipe","port/src/game/actionseq.cpp","port/src/game/actionseq.cpp","2","17","5","2"
 "0030-port-src-game-battlemenu.cpp.recipe","port/src/game/battlemenu.cpp","port/src/game/battlemenu.cpp","45","157","19","29"
-"0031-port-src-game-btitem.cpp.recipe","port/src/game/btitem.cpp","port/src/game/btitem.cpp","41","90","23","41"
+"0031-port-src-game-btitem.cpp.recipe","port/src/game/btitem.cpp","port/src/game/btitem.cpp","42","92","23","41"
 "0032-port-src-game-btmisc.cpp.recipe","port/src/game/btmisc.cpp","port/src/game/btmisc.cpp","5","6","0","25"
 "0033-port-src-game-btsysscript.cpp.recipe","port/src/game/btsysscript.cpp","port/src/game/btsysscript.cpp","8","20","0","39"
 "0034-port-src-game-cloth.cpp.recipe","port/src/game/cloth.cpp","port/src/game/cloth.cpp","1","5","0","0"
