@@ -5,7 +5,12 @@
 #include <cstddef>
 
 // The co-op link's UDP socket, apart from the game's headers, which clash with the system's socket
-// headers on Windows (RECT among them). One socket, non-blocking, sending to one peer.
+// headers on Windows (RECT among them). One socket, non-blocking.
+//
+// coop-six wave 3 (T1, the star: six-players.md D1, Jep 11-20): a peer per other copy, by peer index (0 up). A joiner links
+// with the host alone (peer 0); the host has one per joiner, every joiner's datagrams relayed through it. Peer 0 is the one
+// peer a link always had: every call below without a peer is peer 0's, exactly as before.
+constexpr int kNetSocketPeers = 5; // (six players: the host's five joiners; coop::kMaxPlayers - 1, kept here free of game headers)
 
 // Listens on listen_port and aims at peer:peer_port. An empty peer (or "any") is learnt instead:
 // NetSocketAnswerHello aims at whoever sent the last Hello. False, with a line on stderr, when it
@@ -18,8 +23,27 @@ bool NetSocketLearnsPeer();
 void NetSocketKeepSender();
 const char *NetSocketAnswerHello();
 
-// The learnt peer's address as text ("" before one is learnt).
+// coop-six wave 3: the same, the Hello's sender learnt as peer `peer` (NetSocketAnswerHello is peer 0's).
+const char *NetSocketAnswerHelloAs(int peer);
+
+// The learnt peer's address as text ("" before one is learnt); NetSocketPeerTextOf a given peer's.
 const char *NetSocketPeerText();
+const char *NetSocketPeerTextOf(int peer);
+
+// coop-six wave 3: the peer the datagram NetSocketReceive last gave came from (by its address or SteamID), -1 none of
+// this socket's peers (a Hello from a copy not yet learnt, a STUN or Steam code's sender).
+int NetSocketSenderPeer();
+
+// coop-six wave 3 (T5): the sender of the datagram NetSocketReceive last gave becomes peer `peer` (1 up: a star host's joiner
+// past the first, learnt by its Hello whether peer 0 was named or learnt). Its address as text.
+const char *NetSocketTakeSenderAs(int peer);
+
+// coop-six wave 3 (T9): peer `peer` (1 up) is gone: its address forgotten and the datagrams the test impairment held for it
+// dropped. Peer 0 keeps its aim (the link's own open aims it again).
+void NetSocketForgetPeer(int peer);
+
+// coop-six wave 3 (T9): peers a and b trade places (a star host's player 2 gone: a remaining joiner takes peer 0, the link's own).
+void NetSocketSwapPeers(int a, int b);
 
 // Sends a datagram to the peer. With DC_NETPLAY_LAG_MS, DC_NETPLAY_JITTER_MS or DC_NETPLAY_LOSS_PCT
 // set (tests), each datagram is held that long (plus up to the jitter, so they can come out of order)
@@ -27,6 +51,7 @@ const char *NetSocketPeerText();
 // when Steam refused it for a full send buffer (not sent: send it again later); a datagram the impairment holds or drops
 // counts as sent.
 bool NetSocketSend(const void *data, std::size_t size);
+bool NetSocketSendTo(int peer, const void *data, std::size_t size); // coop-six wave 3: to peer `peer` (NetSocketSend: peer 0)
 
 // coop-apartsync (a test's, DC_NETPLAY_TEST_BLACKOUT): nothing this copy sends leaves it for ms, as on a network that cut out.
 void NetSocketBlackout(int ms);
@@ -37,14 +62,17 @@ void NetSocketCounts(long long &sent, long long &dropped);
 // coop-steamjoin: over Steam, the bytes Steam holds unsent to the peer and the rate it sends them at (bytes a second);
 // false over UDP, which keeps no queue of its own (NetSteamQueue).
 bool NetSocketQueue(int &pending_bytes, int &rate);
+bool NetSocketQueueOf(int peer, int &pending_bytes, int &rate); // coop-six wave 3: peer `peer`'s (NetSocketQueue: peer 0)
 
 // coop-steamceiling: over Steam, Steam's view of the link as one log line (NetSteamLine); false over UDP.
 bool NetSocketSteamLine(char *line, std::size_t size);
+bool NetSocketSteamLineOf(int peer, char *line, std::size_t size);
 
 // coop-hostquit: what the transport itself knows of the peer: over Steam, the session's state (NetSteamSessionState: 3
 // connected, 4/5 closed or failed, 0 none, -1 unknown); -2 over UDP, where udp_resets counts the system's reports that a
 // datagram found no one at the peer's port (WSAECONNRESET) and udp_heard every datagram read so far, from anyone.
 int NetSocketPeerTransport(long long &udp_resets, long long &udp_heard);
+int NetSocketPeerTransportOf(int peer, long long &udp_resets, long long &udp_heard);
 
 // Bytes of the next datagram waiting, copied into data; 0 when none is.
 int NetSocketReceive(void *data, std::size_t size);

@@ -102,7 +102,7 @@ struct Helper {
     // What this side asked for (each said once, again to a new helper).
     std::map<std::string, bool> keys;
     std::map<std::uint64_t, bool> names;
-    std::uint64_t               session = 0;
+    std::map<std::uint64_t, bool> sessions; // coop-six wave 3 (T2): every session asked to be watched ('Z'), a joiner each
     std::string                 hosting; // the build tag of NetSteamHost, "" when not hosting
     // coop-lobbysteam: the pick told to this helper (each new helper is told again).
     std::uint64_t pick_told = 0;
@@ -485,22 +485,60 @@ int NetSteamReceive(void *data, std::size_t size, std::uint64_t &from) {
 #endif
 }
 
+#if defined(_WIN32)
+// coop-six wave 3 (T2): whether the helper watches the session to `to` yet: the first ask tells it ('Z') and says no, as the one
+// watched session's first ask did; then its own state line part ("q.<id>": ok, state, pending, rate; "ql.<id>": Steam's line).
+bool Watching(std::uint64_t to) {
+    if (!g_helper.sessions[to]) {
+        g_helper.sessions[to] = true;
+        TellId('Z', to);
+        return false;
+    }
+    return true;
+}
+
+// Field n (0 up) of the session's "q.<id>" part ("" before the helper said it).
+std::string SessionField(std::uint64_t to, int n) {
+    const std::string part = Get(("q." + std::to_string(to)).c_str());
+    std::size_t       at = 0;
+
+    for (int i = 0; i < n && at != std::string::npos; i++) {
+        at = part.find('\t', at);
+        at = at == std::string::npos ? at : at + 1;
+    }
+    return at == std::string::npos ? std::string() : part.substr(at, part.find('\t', at) == std::string::npos ? std::string::npos : part.find('\t', at) - at);
+}
+#endif
+
 bool NetSteamQueue(std::uint64_t to, int &pending_bytes, int &rate) {
     if (InProcess()) {
         return SteamCoreQueue(to, pending_bytes, rate);
     }
     pending_bytes = rate = 0;
 #if defined(_WIN32)
-    if (g_helper.session != to) {
-        g_helper.session = to;
-        TellId('Z', to);
+    if (!Watching(to)) {
         return false;
     }
-    pending_bytes = std::atoi(Get("qpend").c_str());
-    rate = std::atoi(Get("qrate").c_str());
-    return On("qok") && rate > 0;
+    pending_bytes = std::atoi(SessionField(to, 2).c_str());
+    rate = std::atoi(SessionField(to, 3).c_str());
+    return SessionField(to, 0) == "1" && rate > 0;
 #else
     return false;
+#endif
+}
+
+// coop-six wave 3 (T2): netplay_steam.hpp.
+void NetSteamCloseSession(std::uint64_t to) {
+    if (to == 0) {
+        return;
+    }
+    if (InProcess()) {
+        SteamCoreCloseSession(to);
+        return;
+    }
+#if defined(_WIN32)
+    g_helper.sessions.erase(to);
+    TellId('X', to);
 #endif
 }
 
@@ -510,12 +548,10 @@ int NetSteamSessionState(std::uint64_t to) {
         return SteamCoreSessionState(to);
     }
 #if defined(_WIN32)
-    if (g_helper.session != to) {
-        g_helper.session = to;
-        TellId('Z', to);
+    if (!Watching(to)) {
         return -1;
     }
-    const std::string state = Get("qstate");
+    const std::string state = SessionField(to, 1);
 
     return state.empty() ? -1 : std::atoi(state.c_str());
 #else
@@ -539,15 +575,15 @@ bool NetSteamLine(std::uint64_t to, char *line, std::size_t size) {
         return SteamCoreLine(to, line, size);
     }
 #if defined(_WIN32)
-    if (g_helper.session != to) {
-        g_helper.session = to;
-        TellId('Z', to);
+    if (!Watching(to)) {
         return false;
     }
-    if (Get("line").empty() || size == 0) {
+    const std::string said = Get(("ql." + std::to_string(to)).c_str());
+
+    if (said.empty() || size == 0) {
         return false;
     }
-    std::snprintf(line, size, "%s", Get("line").c_str());
+    std::snprintf(line, size, "%s", said.c_str());
     return true;
 #else
     return false;

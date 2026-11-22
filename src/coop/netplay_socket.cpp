@@ -78,19 +78,33 @@ constexpr int kNoSocket = -1;
 int           g_socket = kNoSocket;
 #endif
 
-Address g_peer{};
+// coop-six wave 3 (T1, the star: six-players.md D1): a peer per other copy this one links with, by peer index. A joiner has
+// one (the host, peer 0); the host one per joiner. Peer 0 is the one peer every link had before: g_peer, g_peer_steam and
+// g_peer_text name its fields, so the one-peer paths read and write exactly what they did.
+struct PeerAddr {
+    Address       udp{};
+    std::uint64_t steam = 0; // over Steam (netplay_steam.hpp): the peer's SteamID instead of an address (0: UDP)
+    char          text[32] = "";
+};
+PeerAddr g_peers[kNetSocketPeers];
+
+Address       &g_peer = g_peers[0].udp;
+std::uint64_t &g_peer_steam = g_peers[0].steam;
+char (&g_peer_text)[32] = g_peers[0].text;
 
 // With no peer given: the sender of the datagram just received, the one kept (a Hello's), and its
 // address as text.
 bool    g_learn = false;
 Address g_from{};
 Address g_kept{};
-char    g_peer_text[32] = "";
 
-// Over Steam (netplay_steam.hpp): the peer's SteamID instead of an address (0: UDP), and the sender's.
-std::uint64_t g_peer_steam = 0;
+// Over Steam: the sender's SteamID (0: it came by UDP).
 std::uint64_t g_from_steam = 0;
 std::uint64_t g_kept_steam = 0;
+
+bool PeerIndexOk(int peer) {
+    return peer >= 0 && peer < kNetSocketPeers;
+}
 
 std::uint16_t NetOrder(std::uint16_t value) {
     return (std::uint16_t) ((value >> 8) | (value << 8));
@@ -124,6 +138,7 @@ namespace {
 struct Held {
     std::chrono::steady_clock::time_point due;
     std::vector<char>                     data;
+    int                                   peer = 0; // coop-six wave 3: whom it goes to
 };
 
 struct Impair {
@@ -163,17 +178,19 @@ bool      g_test_cut = false; // coop-natonly: NetSocketTestCut, the same drop f
 bool      g_steam_codes_only = false; // coop-natonly: NetSocketSteamCodesOnly
 
 // False only when Steam refused the datagram for a full send buffer (coop-steamrate).
-bool SendNow(const void *data, std::size_t size) {
-    if (g_peer_steam != 0) {
-        return NetSteamSend(g_peer_steam, data, size) != -1;
+bool SendNow(int peer, const void *data, std::size_t size) {
+    PeerAddr &to = g_peers[peer];
+
+    if (to.steam != 0) {
+        return NetSteamSend(to.steam, data, size) != -1;
     }
 
-    if (g_peer.address == 0) {
+    if (to.udp.address == 0) {
         return true;
     }
 
-    sendto(g_socket, (const char *) data, (int) size, 0, ADDRESS(&g_peer), sizeof g_peer);
-    NoteSentTo(g_peer);
+    sendto(g_socket, (const char *) data, (int) size, 0, ADDRESS(&to.udp), sizeof to.udp);
+    NoteSentTo(to.udp);
     g_udp_sent++;
     return true;
 }
@@ -184,7 +201,7 @@ void Release() {
 
     for (std::size_t i = 0; i < g_impair.held.size();) {
         if (g_impair.held[i].due <= now) {
-            SendNow(g_impair.held[i].data.data(), g_impair.held[i].data.size());
+            SendNow(g_impair.held[i].peer, g_impair.held[i].data.data(), g_impair.held[i].data.size());
             g_impair.held.erase(g_impair.held.begin() + (std::ptrdiff_t) i);
         } else {
             i++;
@@ -355,6 +372,13 @@ void NetSocketBlackout(int ms) {
 static std::mutex g_send_lock;
 
 bool NetSocketSend(const void *data, std::size_t size) {
+    return NetSocketSendTo(0, data, size);
+}
+
+bool NetSocketSendTo(int peer, const void *data, std::size_t size) {
+    if (!PeerIndexOk(peer)) {
+        return true;
+    }
     std::lock_guard<std::mutex> hold(g_send_lock);
 
     g_impair.sent++;
@@ -365,7 +389,7 @@ bool NetSocketSend(const void *data, std::size_t size) {
     }
 
     if (!g_impair.on) {
-        return SendNow(data, size);
+        return SendNow(peer, data, size);
     }
 
     Release();
@@ -380,6 +404,7 @@ bool NetSocketSend(const void *data, std::size_t size) {
 
     held.due = std::chrono::steady_clock::now() + std::chrono::milliseconds(g_impair.lag_ms + jitter);
     held.data.assign((const char *) data, (const char *) data + size);
+    held.peer = peer;
     g_impair.held.push_back(std::move(held));
     return true;
 }
@@ -394,23 +419,92 @@ void NetSocketKeepSender() {
 }
 
 const char *NetSocketAnswerHello() {
-    if (g_learn && g_kept_steam != 0) {
-        g_peer_steam = g_kept_steam;
-        std::snprintf(g_peer_text, sizeof g_peer_text, "steam:%llu", (unsigned long long) g_peer_steam);
-    } else if (g_learn && g_kept.address != 0) {
-        g_peer_steam = 0;
-        g_peer = g_kept;
+    return NetSocketAnswerHelloAs(0);
+}
 
-        const auto *bytes = (const unsigned char *) &g_peer.address;
-        std::snprintf(g_peer_text, sizeof g_peer_text, "%u.%u.%u.%u:%u", bytes[0], bytes[1], bytes[2], bytes[3],
-                      (unsigned) NetOrder(g_peer.port));
+const char *NetSocketAnswerHelloAs(int peer) {
+    if (!PeerIndexOk(peer)) {
+        return "";
+    }
+    PeerAddr &to = g_peers[peer];
+
+    if (g_learn && g_kept_steam != 0) {
+        to.steam = g_kept_steam;
+        std::snprintf(to.text, sizeof to.text, "steam:%llu", (unsigned long long) to.steam);
+    } else if (g_learn && g_kept.address != 0) {
+        to.steam = 0;
+        to.udp = g_kept;
+
+        const auto *bytes = (const unsigned char *) &to.udp.address;
+        std::snprintf(to.text, sizeof to.text, "%u.%u.%u.%u:%u", bytes[0], bytes[1], bytes[2], bytes[3], (unsigned) NetOrder(to.udp.port));
     }
 
-    return g_peer_text;
+    return to.text;
 }
 
 const char *NetSocketPeerText() {
     return g_peer_text;
+}
+
+const char *NetSocketPeerTextOf(int peer) {
+    return PeerIndexOk(peer) ? g_peers[peer].text : "";
+}
+
+// coop-six wave 3: which peer the datagram NetSocketReceive last gave came from (its address, or its SteamID), -1 none of them.
+int NetSocketSenderPeer() {
+    for (int i = 0; i < kNetSocketPeers; i++) {
+        const PeerAddr &p = g_peers[i];
+        const bool      same = g_from_steam != 0 ? p.steam == g_from_steam
+                                                 : p.steam == 0 && p.udp.address != 0 && p.udp.address == g_from.address && p.udp.port == g_from.port;
+
+        if (same) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+const char *NetSocketTakeSenderAs(int peer) {
+    if (!PeerIndexOk(peer) || peer == 0) {
+        return "";
+    }
+    PeerAddr &to = g_peers[peer];
+
+    if (g_from_steam != 0) {
+        to.steam = g_from_steam;
+        std::snprintf(to.text, sizeof to.text, "steam:%llu", (unsigned long long) to.steam);
+    } else {
+        to.steam = 0;
+        to.udp = g_from;
+
+        const auto *bytes = (const unsigned char *) &to.udp.address;
+        std::snprintf(to.text, sizeof to.text, "%u.%u.%u.%u:%u", bytes[0], bytes[1], bytes[2], bytes[3], (unsigned) NetOrder(to.udp.port));
+    }
+    return to.text;
+}
+
+void NetSocketSwapPeers(int a, int b) {
+    if (!PeerIndexOk(a) || !PeerIndexOk(b) || a == b) {
+        return;
+    }
+    std::lock_guard<std::mutex> hold(g_send_lock);
+
+    std::swap(g_peers[a], g_peers[b]);
+    for (Held &h : g_impair.held) {
+        h.peer = h.peer == a ? b : h.peer == b ? a : h.peer;
+    }
+}
+
+void NetSocketForgetPeer(int peer) {
+    if (!PeerIndexOk(peer) || peer == 0) { // (peer 0 keeps its aim, as the one peer always has: the link's own open re-aims it)
+        return;
+    }
+    std::lock_guard<std::mutex> hold(g_send_lock);
+
+    NetSteamCloseSession(g_peers[peer].steam); // coop-six wave 3 (T2): its own Steam session (0: it came by UDP)
+    g_peers[peer] = PeerAddr{};
+    g_impair.held.erase(std::remove_if(g_impair.held.begin(), g_impair.held.end(), [peer](const Held &h) { return h.peer == peer; }),
+                        g_impair.held.end());
 }
 
 void NetSocketCounts(long long &sent, long long &dropped) {
@@ -419,19 +513,31 @@ void NetSocketCounts(long long &sent, long long &dropped) {
 }
 
 bool NetSocketQueue(int &pending_bytes, int &rate) {
+    return NetSocketQueueOf(0, pending_bytes, rate);
+}
+
+bool NetSocketQueueOf(int peer, int &pending_bytes, int &rate) {
     pending_bytes = rate = 0;
-    return g_peer_steam != 0 && NetSteamQueue(g_peer_steam, pending_bytes, rate);
+    return PeerIndexOk(peer) && g_peers[peer].steam != 0 && NetSteamQueue(g_peers[peer].steam, pending_bytes, rate);
 }
 
 // coop-hostquit: netplay_socket.hpp.
 int NetSocketPeerTransport(long long &udp_resets, long long &udp_heard) {
+    return NetSocketPeerTransportOf(0, udp_resets, udp_heard);
+}
+
+int NetSocketPeerTransportOf(int peer, long long &udp_resets, long long &udp_heard) {
     udp_resets = g_udp_resets;
     udp_heard = g_udp_heard;
-    return g_peer_steam != 0 ? NetSteamSessionState(g_peer_steam) : -2;
+    return PeerIndexOk(peer) && g_peers[peer].steam != 0 ? NetSteamSessionState(g_peers[peer].steam) : -2;
 }
 
 bool NetSocketSteamLine(char *line, std::size_t size) {
-    return g_peer_steam != 0 && NetSteamLine(g_peer_steam, line, size);
+    return NetSocketSteamLineOf(0, line, size);
+}
+
+bool NetSocketSteamLineOf(int peer, char *line, std::size_t size) {
+    return PeerIndexOk(peer) && g_peers[peer].steam != 0 && NetSteamLine(g_peers[peer].steam, line, size);
 }
 
 namespace {

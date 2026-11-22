@@ -56,6 +56,10 @@ bool NetSteamQueue(std::uint64_t to, int &pending_bytes, int &rate);
 // problem detected locally); -1 unknown (Steam out, or the helper not yet watching that session).
 int NetSteamSessionState(std::uint64_t to);
 
+// coop-six wave 3 (T2): the session to a SteamID closed (its joiner left: netplay_socket's NetSocketForgetPeer) and no longer
+// watched; Steam starts a fresh one if that player comes back. Every joiner has a session of its own.
+void NetSteamCloseSession(std::uint64_t to);
+
 // coop-steamrate: whether the host paces a join's pieces itself by what reaches the other copy (game.netplay_steam_rate
 // 0, the default), Steam's rate its ceiling; false with a fixed rate (Steam's pace alone) or DC_NETPLAY_MUTATE=steam_pace_off.
 bool NetSteamPaced();

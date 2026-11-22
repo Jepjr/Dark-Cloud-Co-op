@@ -158,6 +158,7 @@ struct Api {
     void *(*Utils)();
     bool (*SetGlobalInt)(void *, int, std::int32_t);
     int (*SessionInfo)(void *, const Identity *, void *, void *);
+    bool (*CloseSession)(void *, const Identity *); // coop-six wave 3 (T2, optional): a gone joiner's session closed
     // coop-lobbysteam's (optional): a friend's lobby's data before joining it (real Steam has it only once asked for).
     bool (*RequestLobbyData)(void *, u64);
 };
@@ -580,6 +581,7 @@ bool SteamCoreStart() {
     Bind(dll, g_api.Utils, "SteamAPI_SteamNetworkingUtils_SteamAPI_v004");
     Bind(dll, g_api.SetGlobalInt, "SteamAPI_ISteamNetworkingUtils_SetGlobalConfigValueInt32");
     Bind(dll, g_api.SessionInfo, "SteamAPI_ISteamNetworkingMessages_GetSessionConnectionInfo");
+    Bind(dll, g_api.CloseSession, "SteamAPI_ISteamNetworkingMessages_CloseSessionWithUser");
     Bind(dll, g_api.RequestLobbyData, "SteamAPI_ISteamMatchmaking_RequestLobbyData");
 
     if (!ok) {
@@ -862,6 +864,21 @@ int SteamCoreSessionState(std::uint64_t to) {
 
     g_api.SetId(&who, to);
     return g_api.SessionInfo(g_messages, &who, info, status);
+}
+
+// coop-six wave 3 (T2): a session per joiner (Steam's messages are per SteamID); one whose joiner left is closed, so its next
+// join starts a session afresh and Steam stops keeping the old one. False when Steam or the call is out.
+bool SteamCoreCloseSession(std::uint64_t to) {
+    if (!g_up || g_api.CloseSession == nullptr || to == 0) {
+        return false;
+    }
+    Identity who{};
+
+    g_api.SetId(&who, to);
+    const bool closed = g_api.CloseSession(g_messages, &who);
+
+    std::fprintf(stderr, "netplay: steam: session with %llu %s\n", (unsigned long long) to, closed ? "closed (its player left)" : "not closed (none open)");
+    return closed;
 }
 
 bool SteamCoreQueue(std::uint64_t to, int &pending_bytes, int &rate) {

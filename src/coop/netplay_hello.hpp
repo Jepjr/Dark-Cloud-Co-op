@@ -43,9 +43,9 @@ struct NetplayHello {
     // holds as apart or dropped that says so has come back new (netplay_session.hpp's Rejoining).
     std::uint8_t  first_link;
     // coop-stayerhello (protocol 14): set in the Hello the host links with (and sends again with each tick until the joiner's
-    // come), the merge's source as the host decided it: 1 the host's state, 2 player 2 stayed (hers), 3 the host stayed
+    // come), the merge's source as the host decided it (before wave 3: 1 the host's state, 2 player 2 stayed, 3 the host stayed
     // (his, player 2 arriving). 0 in every other Hello. The joiner links only on it and goes by it, never deciding alone.
-    std::uint8_t  link_source;
+    std::uint8_t  link_source; // coop-six wave 3 (T6): the source's player number; link_stayer (below) says a stayer merge
     // coop-buildid (protocol 16), release4 (content, not commit): the version this exe was made from (build\BuildVersion.ps1:
     // the content hash of the files that compose the build and the decompile's pins), as a hash, or 0 for an exe built
     // without build\BuildVersion.ps1, which has no version to prove. Two copies with a version link on it alone, whatever
@@ -101,6 +101,11 @@ struct NetplayHello {
     // associated profile"): this copy's own profile name as its lobby shows it (coop::lobby::OwnName), NUL-padded, "" none. Set by
     // NetplayHelloMake alone, like player_id. The join and leave notices name the player by it (netplay.cpp's PeerName).
     char          profile[16];
+    // coop-six wave 3 (T6: codes name players, not roles): set beside link_source in the Hello the host links with, 1 when the
+    // merge goes by a stayer's state (the copy that was in the zone first; the other arrives and catches up), 0 the host's state
+    // as at any link. link_source names the source's player number (1 up, 0 in every other Hello): before, 3 meant "the host
+    // stayed", now source 1 with this set.
+    std::uint8_t  link_stayer;
 };
 #pragma pack(pop)
 

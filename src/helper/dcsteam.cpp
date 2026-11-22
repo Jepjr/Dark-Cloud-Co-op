@@ -189,7 +189,7 @@ int main(int argc, char **argv) {
     std::set<std::string>           watched_keys;
     std::map<std::string, std::string> lobby_sets; // asked for before the lobby was open: set as soon as it is
     std::map<std::uint64_t, std::string> names;
-    std::uint64_t                   watched_session = 0;
+    std::set<std::uint64_t>         watched_sessions; // coop-six wave 3 (T2): every joiner's session ('Z' adds one, 'X' closes one)
     std::string                     tag, find_tag;
     std::uint64_t                   find_host = 0;
     char                            find_name[128] = "";
@@ -246,7 +246,10 @@ int main(int argc, char **argv) {
             } else if (kind == 'N' && size >= 8) {
                 names[Id(body)] = SteamCoreName(Id(body));
             } else if (kind == 'Z' && size >= 8) {
-                watched_session = Id(body);
+                watched_sessions.insert(Id(body));
+            } else if (kind == 'X' && size >= 8) {
+                watched_sessions.erase(Id(body));
+                SteamCoreCloseSession(Id(body));
             } else if (kind == 'O' && size >= 1) {
                 // coop-lobbysteam: the host listens (a lobby for six) or stops
                 want_listen = body[0] == '1';
@@ -293,18 +296,23 @@ int main(int argc, char **argv) {
         if (now - told >= std::chrono::milliseconds(50)) {
             told = now;
 
-            int  pending = 0, rate = 0;
-            char line[512] = "";
-            bool qok = watched_session != 0 && SteamCoreQueue(watched_session, pending, rate);
-            bool lok = watched_session != 0 && SteamCoreLine(watched_session, line, sizeof line);
-
             std::string state = "ready=1\nup=" + std::to_string(SteamCoreSelf() != 0 ? 1 : 0) + "\nself=" + std::to_string(SteamCoreSelf()) +
                                 "\nstatus=" + SteamCoreStatus() + "\ninvited=" + std::to_string(SteamCoreInvited() ? 1 : 0) +
                                 "\nfind=" + std::to_string(find) + "\nhost=" + std::to_string(find_host) + "\nhostname=" + find_name +
                                 "\npaced=" + std::to_string(SteamCorePaced() ? 1 : 0) + "\ninputon=" + std::to_string(SteamCoreInputOn() ? 1 : 0) +
-                                "\nqok=" + std::to_string(qok ? 1 : 0) +
-                                "\nqstate=" + std::to_string(watched_session != 0 ? SteamCoreSessionState(watched_session) : -1) + "\nqpend=" + std::to_string(pending) + "\nqrate=" + std::to_string(rate) +
-                                "\nline=" + (lok ? line : "") + "\nlisten=" + std::to_string(SteamCoreListening()) + "\nrefused=" + (*SteamCorePickRefused() != '\0' ? std::to_string(picked) + "\t" + SteamCorePickRefused() : std::string()) + "\n";
+                                "\nlisten=" + std::to_string(SteamCoreListening()) + "\nrefused=" + (*SteamCorePickRefused() != '\0' ? std::to_string(picked) + "\t" + SteamCorePickRefused() : std::string()) + "\n";
+
+            // coop-six wave 3 (T2): each watched session's queue, state and Steam's line, keyed by its SteamID:
+            // "q.<id>=ok \t state \t pending \t rate" and "ql.<id>=line" (before, one session's qok/qstate/qpend/qrate/line).
+            for (const std::uint64_t id : watched_sessions) {
+                int  pending = 0, rate = 0;
+                char line[512] = "";
+                const bool qok = SteamCoreQueue(id, pending, rate);
+                const bool lok = SteamCoreLine(id, line, sizeof line);
+
+                state += "q." + std::to_string(id) + "=" + std::to_string(qok ? 1 : 0) + "\t" + std::to_string(SteamCoreSessionState(id)) + "\t" +
+                         std::to_string(pending) + "\t" + std::to_string(rate) + "\nql." + std::to_string(id) + "=" + (lok ? line : "") + "\n";
+            }
 
             if (listing) {
                 state += "fh=" + std::to_string(list_result) + "\nfn=" + std::to_string(friends.size()) + "\n";
