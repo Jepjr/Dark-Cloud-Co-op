@@ -99,6 +99,9 @@ constexpr int kPitch = 88;
 constexpr int kColumn = 84;
 constexpr int kHeaderY = 20;
 constexpr int kHeaderH = 56;
+// coop-connpanel: the Connection panel takes the header's place, taller (title row, two rows of cells, the router's row)
+constexpr int kPanelY = 6;
+constexpr int kPanelH = 74;
 constexpr int kSeatY = 82;
 constexpr int kSeatH = 48;
 constexpr int kBoardY = 136;
@@ -255,6 +258,11 @@ struct State {
     // invites (Select / STEAM INVITES; kept from the pre-game lobby into play, a new lobby starts without); the helper is running for
     // them; it never came up (not tried again until asked again or the screen opens again).
     bool          steam_wanted = false;
+    // coop-connpanel (Jep 11-21, mockup B): the host's Connection panel: the cell the cursor is on (-1: the seat cards have it),
+    // and in play the split screen's LAYOUT under the cards (Down from them); a test's pad presses (DC_LOBBY_TEST_PRESS pad-*)
+    int           conn = -1;
+    bool          on_layout = false;
+    std::uint16_t test_down = 0;
     bool          steam_running = false;
     bool          steam_failed = false;
     // coop-consent (Jep, 2026-11-02: never decided for the player): the host's outside IP shown in the header
@@ -670,8 +678,12 @@ Pad OwnPad() {
     // first controller, or the one client's controller last pressed: P2's in Jep's LAN pack 7 playtest).
     // DC_LOBBY_MUTATE=pad_follows (l-lobby -Case pads' twin): the game's pad, as before.
     if (!g.guest && !Mutated("pad_follows")) {
-        pad.down = g.host_down;
-        pad.on = g.host_on;
+        // (DC_LOBBY_TEST_OWN_PAD_OFF=1: a test's own controller presses only, DC_LOBBY_TEST_PRESS pad-*: the title's script's Crosses
+        // keep coming into the lobby)
+        static const bool own_off = TestEnvIs("DC_LOBBY_TEST_OWN_PAD_OFF", "1");
+        pad.down = (own_off ? 0 : g.host_down) | g.test_down;
+        pad.on = (own_off ? 0 : g.host_on) | g.test_down;
+        g.test_down = 0;
         return pad;
     }
     // A guest's seat (coop-lobbyleave, LAN pack 8, 2026-11-04: the friend's Start never lit his seat): its own controller's
@@ -2609,23 +2621,244 @@ void HandOffLocalSeats() {
 
 // The entry: Up/Down change the last letter, Right adds one, Left deletes one, Cross takes the code, Circle cancels (the
 // code entry's keys, Join > Code).
+// ---- coop-connpanel (Jep 11-21, mockup B with his changes): one Connection panel in the header for everything network, the same
+// pre-game and in play: the NAT code at the top (hyphenated), cells IP, STEAM and FRIEND'S CODE (Cross acts on each; the friend's code
+// in a window of its own), and the router's two lines. Triangle opens it (Up too where the d-pad drives nothing), Circle leaves it.
+// DC_LOBBY_MUTATE=connection_header_old (the twin): the header, hints and in-game rows as before.
+bool ConnOld() {
+    return Mutated("connection_header_old");
+}
+
+// The host's own panel: never a guest's (its header says its link), never a local-only lobby (nothing network).
+bool ConnPanel() {
+    return !ConnOld() && !g.guest && !g.local_only && NetplayLocalPlayer() <= 1;
+}
+
+enum class Conn { Ip, Steam, Friend };
+struct ConnCell {
+    Conn        what;
+    int         col, row;
+    const char *label;
+};
+constexpr ConnCell kConnCells[] = {{Conn::Ip, 0, 0, "IP"}, {Conn::Steam, 1, 0, "STEAM"}, {Conn::Friend, 0, 1, "FRIEND'S CODE"}};
+constexpr int      kConnCellCount = 3;
+constexpr int      kConnEnter = 2; // (Up / Triangle land on FRIEND'S CODE: the cell nearest the cards)
+
+// A NAT code for reading: 8 letters 4-4, 10 letters 5-5 (as typed: up to 8 grouped by 4, past 8 by 5). DC_LOBBY_MUTATE=code_plain (twin): plain.
+std::string CodeShow(const std::string &code) {
+    if (Mutated("code_plain") || ConnOld()) {
+        return code;
+    }
+    const std::size_t cut = code.size() > 8 ? 5 : 4;
+    return code.size() > cut ? code.substr(0, cut) + "-" + code.substr(cut) : code;
+}
+
+// A code as pasted or typed, cleaned: letters upper case, the look-alikes the code never uses read as the digits they mean (O 0,
+// I and L 1, S 5, Z 2, B 8), spaces, hyphens, line ends and anything else dropped; ten at most.
+std::string CodeClean(const std::string &text) {
+    std::string out;
+    for (const char raw : text) {
+        char c = raw >= 'a' && raw <= 'z' ? static_cast<char>(raw - 'a' + 'A') : raw;
+        c = c == 'O' ? '0' : c == 'I' || c == 'L' ? '1' : c == 'S' ? '5' : c == 'Z' ? '2' : c == 'B' ? '8' : c;
+        if (c != '\0' && std::strchr(kCodeLetters, c) != nullptr && out.size() < 10) {
+            out += c;
+        }
+    }
+    return out;
+}
+
+// The friend's code entry opens: the code taken this session, else the one taken last time (game.lobby_friend_code: Jep 11-21, "no
+// re-typing"). DC_LOBBY_MUTATE=friend_code_unsaved (twin): empty, as before.
+void OpenCodeEntry() {
+    SoundPick();
+    g.code_open = true;
+    g.code_text = g.friend_code;
+    const char *from = "this game's";
+    if (g.code_text.empty() && !Mutated("friend_code_unsaved")) {
+        g.code_text = CodeClean(dc::platform::ConfigGet().lobby_friend_code);
+        from = "the last one taken";
+    }
+    g.code_letter = 0;
+    std::fprintf(stderr, "lobby: %sfriend's code entry opened (%s)\n", PlayingShown() ? "in-game: " : "",
+                 g.code_text.empty() ? "empty" : (std::string("prefilled ") + g.code_text + " from " + from).c_str());
+}
+
+// What a Cross on a cell does, in the hints' words.
+std::string ConnAct(Conn what) {
+    switch (what) {
+        case Conn::Ip: return g.ip_shown ? "Hide my IP" : "Show my IP";
+        case Conn::Steam: return SteamInvites() == Invites::Off ? "Turn Steam on" : "Turn Steam off";
+        case Conn::Friend: return "Enter a code";
+    }
+    return "";
+}
+
+void ConnSay(const char *why) {
+    if (g.conn >= 0) {
+        std::fprintf(stderr, "lobby: connection: on %s (%s)\n", kConnCells[g.conn].label, why);
+    } else {
+        std::fprintf(stderr, "lobby: connection: left (%s)\n", why);
+    }
+}
+
+void StepCodeEntry(const Pad &pad);
+bool LayoutOffered();
+void LayoutStep(int step);
+
+// The host's panel and the in-game LAYOUT, before the seat card: true when the press was theirs. `drive` is whether the d-pad drives
+// a locked member's model here (pre-game, locked in): then only Triangle opens the panel.
+bool StepConnection(const Pad &pad, bool drive) {
+    if (g.code_open) {
+        StepCodeEntry(pad);
+        return true;
+    }
+    if (g.conn >= 0) {
+        const ConnCell &cell = kConnCells[g.conn];
+        int             next = g.conn;
+        if (pad.Down(PAD_CIRCLE) || pad.Down(PAD_TRIANGLE)) {
+            SoundMove();
+            g.conn = -1;
+            ConnSay("Circle");
+            return true;
+        }
+        if (pad.Down(PAD_CROSS)) {
+            if (cell.what == Conn::Ip) {
+                ToggleIp();
+            } else if (cell.what == Conn::Steam) {
+                SteamSelect();
+            } else {
+                OpenCodeEntry();
+            }
+            return true;
+        }
+        const int dr = pad.Down(PAD_UP) ? -1 : pad.Down(PAD_DOWN) ? 1 : 0;
+        const int dc = pad.Down(PAD_LEFT) ? -1 : pad.Down(PAD_RIGHT) ? 1 : 0;
+        if (dr == 0 && dc == 0) {
+            return true; // (the cards' presses stay off while the panel has the cursor)
+        }
+        if (dr > 0 && cell.row == 1) {
+            SoundMove();
+            g.conn = -1; // (Down off the bottom row: back to the cards)
+            ConnSay("Down");
+            return true;
+        }
+        // the cell that way: its row and column, else the other row's in that column (a column one cell short)
+        for (int i = 0; i < kConnCellCount; i++) {
+            const ConnCell &c = kConnCells[i];
+            if (dr != 0 && c.col == cell.col && c.row == cell.row + dr) {
+                next = i;
+            }
+            if (dc != 0 && c.col == cell.col + dc && (c.row == cell.row || next == g.conn)) {
+                next = i;
+            }
+        }
+        if (next != g.conn) {
+            SoundMove();
+            g.conn = next;
+            ConnSay("moved");
+        }
+        return true;
+    }
+    if (g.on_layout) {
+        if (pad.Down(PAD_CIRCLE) || pad.Down(PAD_UP)) {
+            SoundMove();
+            g.on_layout = false;
+            std::fprintf(stderr, "lobby: in-game: layout left\n");
+        } else if (pad.Down(PAD_LEFT) || pad.Down(PAD_RIGHT) || pad.Down(PAD_CROSS)) {
+            LayoutStep(pad.Down(PAD_LEFT) ? -1 : 1);
+        }
+        return true;
+    }
+    if (ConnPanel() && (pad.Down(PAD_TRIANGLE) || (pad.Down(PAD_UP) && !drive))) {
+        SoundMove();
+        g.conn = kConnEnter;
+        ConnSay(pad.Down(PAD_TRIANGLE) ? "Triangle" : "Up from the cards");
+        return true;
+    }
+    if (PlayingShown() && LayoutOffered() && pad.Down(PAD_DOWN)) {
+        SoundMove();
+        g.on_layout = true;
+        std::fprintf(stderr, "lobby: in-game: on the layout\n");
+        return true;
+    }
+    return false;
+}
+
+// Ctrl+V in the code entry: the clipboard's text, cleaned (CodeClean), in place of what was typed. DC_LOBBY_TEST_PASTE=text@s: as if
+// that text were pasted that many seconds after the lobby showed (its line ends as \n). DC_LOBBY_MUTATE=paste_off (twin): no paste.
+bool PasteCode() {
+    static bool       held = false;
+    static std::size_t test_done = 0;
+    std::string       text;
+    bool              pasted = false;
+    const bool       *keys = SDL_GetKeyboardState(nullptr);
+    const bool        ctrl = keys != nullptr && (keys[SDL_SCANCODE_LCTRL] || keys[SDL_SCANCODE_RCTRL]);
+    const bool        v = keys != nullptr && keys[SDL_SCANCODE_V];
+
+    if (ctrl && v && !held) {
+        if (char *clip = SDL_GetClipboardText()) {
+            text = clip;
+            SDL_free(clip);
+            pasted = true;
+        }
+    }
+    held = ctrl && v;
+    if (const char *test = TestEnv("DC_LOBBY_TEST_PASTE"); test != nullptr && test_done == 0) {
+        const std::string spec = test;
+        const std::size_t at = spec.rfind('@');
+        const double      when = at != std::string::npos ? std::atof(spec.c_str() + at + 1) : 0.0;
+        if (std::chrono::duration<double>(std::chrono::steady_clock::now() - g.shown_at).count() >= when) {
+            test_done = 1;
+            text = spec.substr(0, at);
+            for (std::size_t i; (i = text.find("\\n")) != std::string::npos;) {
+                text.replace(i, 2, "\n");
+            }
+            pasted = true;
+        }
+    }
+    if (!pasted || Mutated("paste_off")) {
+        return ctrl; // (Ctrl held: its V is no letter)
+    }
+    g.code_text = CodeClean(text);
+    g.code_letter = 0;
+    SoundMove();
+    std::fprintf(stderr, "lobby: friend's code pasted: %zu characters in, '%s' taken\n", text.size(), g.code_text.c_str());
+    return true;
+}
+
+// The code entry's Enter / Cross: taken (and kept for next time), or refused.
+void TakeFriendCode() {
+    if (NetplayLobbyFriendCode(g.code_text.c_str())) {
+        SoundPick();
+        g.friend_code = g.code_text;
+        g.friend_at = std::chrono::steady_clock::now();
+        g.code_open = false;
+        std::fprintf(stderr, "lobby: friend's code %s taken: punching\n", g.friend_code.c_str());
+        if (!Mutated("friend_code_unsaved")) {
+            dc::platform::Config config = dc::platform::ConfigGet();
+            config.lobby_friend_code = g.friend_code;
+            ConfigChange(config);
+            std::fprintf(stderr, "lobby: friend's code kept for next time\n");
+        }
+    } else {
+        SoundRefuse();
+        Note("A code is 8 or 10 letters and digits");
+    }
+}
+
 void StepCodeEntry(const Pad &pad) {
     bool enter = false;
 
+    if (!ConnOld() && PasteCode()) {
+        std::string none;
+        KeyboardTyping(none, "", 0, &enter); // (the keys' state kept: Ctrl+V's V typed nothing)
+        return;
+    }
     if (KeyboardTyping(g.code_text, kCodeLetters, 10, &enter) && !enter) {
         return;
     }
     if (enter) {
-        if (NetplayLobbyFriendCode(g.code_text.c_str())) {
-            SoundPick();
-            g.friend_code = g.code_text;
-            g.friend_at = std::chrono::steady_clock::now();
-            g.code_open = false;
-            std::fprintf(stderr, "lobby: friend's code %s taken: punching\n", g.friend_code.c_str());
-        } else {
-            SoundRefuse();
-            Note("A code is 8 or 10 letters and digits");
-        }
+        TakeFriendCode();
         return;
     }
     if ((pad.Down(PAD_UP) || pad.Down(PAD_DOWN)) && !g.code_text.empty()) {
@@ -2645,16 +2878,7 @@ void StepCodeEntry(const Pad &pad) {
             SoundMove();
         }
     } else if (pad.Down(PAD_CROSS)) {
-        if (NetplayLobbyFriendCode(g.code_text.c_str())) {
-            SoundPick();
-            g.friend_code = g.code_text;
-            g.friend_at = std::chrono::steady_clock::now();
-            g.code_open = false;
-            std::fprintf(stderr, "lobby: friend's code %s taken: punching\n", g.friend_code.c_str());
-        } else {
-            SoundRefuse();
-            Note("A code is 8 or 10 letters and digits");
-        }
+        TakeFriendCode();
     } else if (pad.Down(PAD_CIRCLE) || pad.Down(PAD_TRIANGLE)) {
         SoundMove();
         g.code_open = false;
@@ -2774,6 +2998,11 @@ void TestPresses(double shown_s) {
             } else {
                 SteamSelect();
             }
+        } else if (what.rfind("pad-", 0) == 0) {
+            // coop-connpanel: a button on this copy's own controller this frame, as its pad would (the Connection panel's tests)
+            const std::string b = what.substr(4);
+            g.test_down |= b == "up" ? PAD_UP : b == "down" ? PAD_DOWN : b == "left" ? PAD_LEFT : b == "right" ? PAD_RIGHT : b == "cross" ? PAD_CROSS
+                         : b == "circle" ? PAD_CIRCLE : b == "triangle" ? PAD_TRIANGLE : b == "square" ? PAD_SQUARE : b == "start" ? PAD_START : 0;
         } else if (what == "r1" && !g.guest && !g.local_only) {
             ToggleIp(); // coop-consent
         }
@@ -2826,6 +3055,10 @@ constexpr float kSmallSize = 0.52f;
 // size: 16-texel corners, edges and middle taken from plain stretches of it (no icons). Chronicle's BlueStone plate until
 // the pack is read, or if it is missing.
 bool PlayingShown(); // (the in-game screen: its plates are Chronicle's own window, below)
+std::string LayoutName(SplitLayout layout, const int players[kSplitMaxViews]);
+bool        LayoutOffered();
+void        LayoutPart(const std::string &part, int x, int y, int w, int h);
+float       Fitting(const std::string &text, int x, int room, float from);
 
 void Plate(int x, int y, int w, int h, int alpha) {
     // coop-ingamelobby part 2: in play the lobby's texture blocks hold the game's own textures (the boards' 0x39, option.pac's 2): the
@@ -2901,10 +3134,16 @@ void DrawVersion(int alpha) {
         said = true;
         std::fprintf(stderr, "lobby: version shown %s\n", NetplayHelloRelease());
     }
-    TextRgb(NetplayHelloRelease(), kLeft + kSeats * kPitch - 18, kHeaderY + 6, kDim, alpha, kSmallSize, dc::ui::Alignment::Right);
+    TextRgb(NetplayHelloRelease(), kLeft + kSeats * kPitch - 18, ConnOld() ? kHeaderY + 6 : kPanelY + 6, kDim, alpha, kSmallSize, dc::ui::Alignment::Right);
 }
 
+void DrawPanel(int alpha);
+
 void DrawHeader(int alpha) {
+    if (!ConnOld()) {
+        DrawPanel(alpha);
+        return;
+    }
     Plate(kLeft, kHeaderY, kSeats * kPitch - 4, kHeaderH, alpha);
     DrawVersion(alpha);
     if (g.guest) {
@@ -2987,6 +3226,219 @@ void DrawHeader(int alpha) {
         Text("Friend's NAT code", kLeft + 18, kHeaderY + 35, alpha, kSmallSize);
         TextColour(FriendLine(), kLeft + 130, kHeaderY + 33, dc::ui::ColorYellow, alpha, kBodySize);
     }
+}
+
+// ---- coop-connpanel: the Connection panel (DrawPanel), its words
+
+// The router's two lines (Jep 11-21): what was found about the port, then what friends can do. "Not reachable" only where it was
+// detected closed (the router changed the port and nothing opened it, the ISP's NAT, a router in front); unknown never.
+std::pair<std::string, std::string> RouterLines(const Check &port, const Check &upnp) {
+    const std::string &st = port.state;
+    const std::string  forward = "Port forward, use NAT code, or use Steam";
+    const std::string  either = "Friends can join by address or NAT code";
+    const std::string  why = upnp.state == "off" ? "UPnP off" : "UPnP failed";
+
+    if (st == "open (proven)") return {"Port reachable (a friend got in)", either};
+    if (st == "open (likely)") {
+        if (port.from == "UPnP mapped") return {"Port reachable (UPnP opened it)", either};
+        if (port.from.rfind("UPnP", 0) == 0) return {"Port reachable (forwarded)", either};
+        return {"Port may be reachable (not proven yet)", "Try address or NAT code, or use Steam"};
+    }
+    if (st == "closed (carrier NAT)") {
+        if (port.from.rfind("STUN", 0) == 0) return {"Port not reachable (your ISP's NAT)", "Use NAT code, or use Steam"};
+        return {"Port not reachable (a router in front)", forward};
+    }
+    if (st == "closed") return {"Port not reachable (" + why + ")", forward};
+    if (st == "unknown (port changed)") {
+        if (upnp.state == "off") return {"Port not reachable (UPnP off)", forward}; // (the port changed and nothing asked to open it)
+        return {"Checking your router...", ""};
+    }
+    if (st == "unknown (no STUN answer)") return {"Port unknown (no internet answer)", "Use Steam"};
+    return {"Checking your port...", ""};
+}
+
+// The STEAM cell's value: what Steam is doing for invites, or (off) whether it could.
+std::string SteamValue() {
+    if (Mutated("status_old")) {
+        return g.steam_asked ? "on" : g.steam_waiting ? "starting..." : "off"; // (the twin: the lobby's own flags, as before)
+    }
+    switch (SteamInvites()) {
+        case Invites::On: return "on - friends can join";
+        case Invites::Opening: return "opening...";
+        case Invites::Paused: return "paused - game full";
+        case Invites::Full: return "off - game full";
+        case Invites::Setup: return "can't start (run Set up Steam.bat)";
+        case Invites::OpenSteam: return "waiting - open Steam";
+        case Invites::Waiting: return "waiting for Steam";
+        case Invites::Off: break;
+    }
+    const steamcheck::State &steam = steamcheck::Get();
+    return steam.Ready() ? "off" : !steam.lib ? "off (run Set up Steam.bat)" : "off (Steam not running)";
+}
+
+// The FRIEND'S CODE cell's value: the code taken and how its join goes; nothing until one is taken (its window takes the typing).
+std::string FriendValue() {
+    if (g.friend_code.empty()) {
+        return "";
+    }
+    for (int s = 1; s < kSeats; s++) {
+        if (g.seats[s].present && !g.seats[s].local) {
+            return CodeShow(g.friend_code) + "  joined";
+        }
+    }
+    long long   sent = 0, heard = 0;
+    const char *last_from = "";
+    std::string friend_ip = NetplayLobbyFriend();
+    NetSocketUdpCounts(sent, heard, last_from);
+    friend_ip = friend_ip.substr(0, friend_ip.rfind(':'));
+    if (last_from != nullptr && !friend_ip.empty() && std::string(last_from).rfind(friend_ip, 0) == 0) {
+        return CodeShow(g.friend_code) + "  answered";
+    }
+    const long long secs = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - g.friend_at).count();
+    return CodeShow(g.friend_code) + "  connecting... " + std::to_string(secs) + " s";
+}
+
+// The largest of the small sizes at which text fits between x and room.
+float Fitting(const std::string &text, int x, int room, float from) {
+    float size = from;
+    for (const float tried : {from, 0.48f, 0.44f, 0.40f}) {
+        size = tried;
+        if (x + WordWidth(text, tried) <= room) {
+            break;
+        }
+    }
+    return size;
+}
+
+// The screen's parts as drawn (coop-connpanel's in-game = pre-game check): "lobby: layout <screen>: <part> x,y wxh; ..." once a change.
+std::string g_layout_parts;
+void LayoutPart(const std::string &part, int x, int y, int w, int h) {
+    g_layout_parts += part + " " + std::to_string(x) + "," + std::to_string(y) + " " + std::to_string(w) + "x" + std::to_string(h) + "; ";
+}
+void LayoutSaid(const char *screen) {
+    static std::string said[2];
+    std::string &last = said[std::strcmp(screen, "in-game") == 0 ? 1 : 0];
+    if (last != g_layout_parts) {
+        last = g_layout_parts;
+        std::fprintf(stderr, "lobby: layout %s: %s\n", screen, g_layout_parts.c_str());
+    }
+    g_layout_parts.clear();
+}
+
+int WordWidth(const std::string &text, float scale);
+
+void DrawPanel(int alpha) {
+    constexpr int kTop = kPanelY;
+    const int     right = kLeft + kSeats * kPitch - 4 - 10;
+    Plate(kLeft, kTop, kSeats * kPitch - 4, kPanelH, alpha);
+    LayoutPart("panel", kLeft, kTop, kSeats * kPitch - 4, kPanelH);
+    DrawVersion(alpha);
+    if (g.guest) {
+        // A guest's: whose game; its link and round trip; what it waits on. Never how it got in (Jep).
+        TextColour(SeatName(0) + "'s game", kLeft + 18, kTop + 4, dc::ui::ColorGold, alpha, kTitleSize);
+        Text("LINK", kLeft + 18, kTop + 34, alpha, kSmallSize);
+        const std::string link = g.rtt_ms >= 0 ? "connected, " + std::to_string(g.rtt_ms) + " ms" : "connected";
+        Text(link, kLeft + 110, kTop + 33, alpha, kBodySize);
+        RowSaid("guest-link", g.rtt_ms >= 0 ? "connected, N ms" : link, kLeft + 110, kBodySize, right);
+        Text(g.starting ? "The host is starting the game..." : PlayingShown() ? "Playing" : "Waiting for the host to start", kLeft + 18, kTop + 52, alpha, kBodySize);
+        LayoutPart("link", kLeft + 18, kTop + 34, 0, 0);
+        return;
+    }
+    if (g.local_only || NetplayLocalPlayer() > 1) {
+        TextColour(g.local_only ? "Local game" : "MULTIPLAYER", kLeft + 18, kTop + 4, dc::ui::ColorGold, alpha, kTitleSize);
+        Text(g.local_only ? "Everyone plays on this PC" : "The host's network settings are on the host's screen", kLeft + 18, kTop + 40, alpha, kBodySize);
+        return;
+    }
+    // the title row: Hosting, the NAT code (hyphenated), the version (DrawVersion)
+    TextColour("Hosting", kLeft + 18, kTop + 4, dc::ui::ColorGold, alpha, kTitleSize);
+    Text("NAT code", kLeft + 130, kTop + 9, alpha, kSmallSize);
+    const char       *code = NetplayLobbyCode();
+    const std::string code_shown = code[0] != '\0' ? CodeShow(code) : CodeWord();
+    TextColour(code_shown, kLeft + 182, kTop + 7, dc::ui::ColorGold, alpha, kBodySize);
+    RowSaid("code", code[0] != '\0' ? std::string(code_shown.size() > std::strlen(code) ? "(a code, hyphenated)" : "(a code)") : code_shown, kLeft + 182, kBodySize, right);
+    LayoutPart("code", kLeft + 182, kTop + 7, 0, 0);
+
+    // the cells
+    int         wan_port = 0;
+    const char *wan = NetSocketWan(wan_port);
+    int         upnp_port = 0;
+    const char *upnp = NetUpnpOutside(upnp_port);
+    const bool  ip_shown = g.ip_shown || TestEnvIs("DC_CONSENT_MUTATE", "ip_shown");
+    std::string address;
+    const char *kind = "address";
+    if (g.lan_shown) {
+        address = std::string(NetSocketLocalAddress()) + " : " + std::to_string(NetplayLobbyPort());
+    } else if (!ip_shown) {
+        address = "hidden";
+        kind = "hidden";
+    } else if (upnp[0] != '\0' && NetUpnpPublic()) {
+        address = std::string(upnp) + " : " + std::to_string(upnp_port);
+    } else if (wan[0] != '\0') {
+        address = std::string(wan) + " : " + std::to_string(wan_port);
+    } else {
+        address = Seconds() > 10.0 ? "unknown" : "checking...";
+        kind = Seconds() > 10.0 ? "unknown" : "checking";
+    }
+    static std::string said;
+    if (said != kind) {
+        said = kind;
+        std::fprintf(stderr, "lobby: header IP: %s\n", kind);
+    }
+    for (int i = 0; i < kConnCellCount; i++) {
+        const ConnCell &cell = kConnCells[i];
+        const int       x = kLeft + 18 + cell.col * 252;
+        const int       y = kTop + 25 + cell.row * 15;
+        const bool      on = g.conn == i;
+        const int       value_x = x + (cell.what == Conn::Friend ? 92 : 50);
+        std::string     value = cell.what == Conn::Ip ? address : cell.what == Conn::Steam ? SteamValue() : FriendValue();
+        if (on) {
+            Fill(x - 6, y - 1, 246, 15, kDim, 0x30);
+        }
+        TextColour(cell.what == Conn::Ip && g.lan_shown ? "LAN" : cell.label, x, y + 1, on ? dc::ui::ColorGold : dc::ui::ColorWhite, alpha, kSmallSize);
+        const float size = Fitting(value, value_x, x + 240, kSmallSize);
+        if (cell.what == Conn::Steam) {
+            const Invites now = SteamInvites();
+            TextColour(value, value_x, y + 1, now == Invites::On || now == Invites::Paused ? dc::ui::ColorGold : dc::ui::ColorWhite, alpha, size);
+        } else if (cell.what == Conn::Ip && std::strcmp(kind, "hidden") != 0) {
+            TextColour(value, value_x, y + 1, dc::ui::ColorGold, alpha, size);
+        } else {
+            Text(value, value_x, y + 1, alpha, size);
+        }
+        RowSaid((std::string("panel ") + cell.label).c_str(), cell.what == Conn::Ip ? std::string("IP ") + kind : value, value_x, size, x + 240);
+        LayoutPart(cell.label, x, y, 246, 15);
+    }
+    // the router's two lines, read only
+    const Check port = PortCheck();
+    const Check upnp_check = UpnpCheck();
+    const auto  lines = RouterLines(port, upnp_check);
+    const int   y = kTop + 55;
+    Text("ROUTER", kLeft + 18, y + 1, alpha, kSmallSize);
+    const int   x1 = kLeft + 70;
+    const float s1 = Fitting(lines.first, x1, x1 + 210, kSmallSize);
+    Text(lines.first, x1, y + 1, alpha, s1);
+    const int   x2 = x1 + WordWidth(lines.first, s1) + 14;
+    const float s2 = Fitting(lines.second, x2, right, kSmallSize);
+    TextRgb(lines.second, x2, y + 1, kDim, alpha, s2);
+    RowSaid("router", lines.first, x1, s1, x1 + 210);
+    RowSaid("friends", lines.second, x2, s2, right);
+    LayoutPart("router", kLeft + 18, y, 0, 0);
+}
+
+// The friend's code window (Jep 11-21: no permanent row; a window of its own, opened from the panel): the code as typed or pasted,
+// hyphenated for reading.
+void DrawCodePopup(int alpha) {
+    if (!g.code_open || ConnOld()) {
+        return;
+    }
+    constexpr int kX = 170, kY = 150, kW = 300, kH = 96;
+    Fill(-64, 0, 768, 480, kBlack, 0x30);
+    MessageWindow(kX, kY, kW, kH, alpha);
+    MenuTextureReload(0x1A);
+    TextColour("FRIEND'S CODE", kX + 18, kY + 12, dc::ui::ColorGold, alpha, kBodySize);
+    const std::string shown = CodeShow(g.code_text) + "_";
+    TextColour(shown, kX + 18, kY + 34, dc::ui::ColorYellow, alpha, kTitleSize);
+    Text("Type or paste (Ctrl+V) the code your friend sees", kX + 18, kY + 66, alpha, Fitting("Type or paste (Ctrl+V) the code your friend sees", kX + 18, kX + kW - 12, kSmallSize));
+    RowSaid("popup", shown, kX + 18, kTitleSize, kX + kW - 12);
 }
 
 // coop-seatcard: a word's width as drawn (its letters' own: a Label never narrows them).
@@ -3382,7 +3834,7 @@ void DrawSlotFace(int s, int member, int alpha, bool step) {
 void DrawHand(int alpha) {
     const Seat &seat = g.seats[g.me];
 
-    if (!seat.present || !seat.active || seat.naming || seat.pick >= 0 || seat.leaving || seat.hover < 0 || g.focus != Focus::Boards ||
+    if (!seat.present || !seat.active || seat.naming || seat.pick >= 0 || seat.leaving || seat.hover < 0 || g.focus != Focus::Boards || g.conn >= 0 || g.code_open ||
         g.want >= 0) {
         return;
     }
@@ -3446,6 +3898,55 @@ void DrawHints(int alpha) {
             lines[n++] = g.ip_shown ? "{R1} Hide my IP" : "{R1} Show my IP"; // coop-consent
         }
     }
+    if (!ConnOld()) {
+        // coop-connpanel: the panel has the network (Triangle); its cursor, the code window and in play their own lines
+        std::string kept[8];
+        int         k = 0;
+        if (g.code_open) {
+            kept[k++] = "{dpad-updown} Letter";
+            kept[k++] = "{dpad-sides} Add / delete";
+            kept[k++] = "{cross} Connect";
+            kept[k++] = "{circle} Cancel";
+        } else if (g.conn >= 0) {
+            kept[k++] = "{dpad} Move";
+            kept[k++] = "{cross} " + ConnAct(kConnCells[g.conn].what);
+            kept[k++] = "{circle} Back";
+        } else if (g.on_layout) {
+            kept[k++] = "{dpad-sides} Layout";
+            kept[k++] = "{circle} Back";
+        } else if (PlayingShown()) {
+            // in play: the host plays his member (no lock or profile to change here); a free controller's Start takes a seat
+            if (!g.guest && !NetplayLinkUp() && NetplayLocalPlayer() <= 1 && !SplitView() && !g.seats[1].present) {
+                kept[k++] = "{start} New player";
+            }
+            if (ConnPanel()) {
+                kept[k++] = "{triangle} Connection";
+            }
+            if (LayoutOffered()) {
+                kept[k++] = "{dpad-updown} Layout";
+            }
+            kept[k++] = "{circle} Close";
+        } else {
+            for (int i = 0; i < n; i++) {
+                if (lines[i].rfind("{triangle}", 0) != 0 && lines[i].rfind("{select}", 0) != 0 && lines[i].rfind("{R1}", 0) != 0) {
+                    kept[k++] = lines[i];
+                }
+            }
+            if (ConnPanel() && k < 8) {
+                kept[k++] = "{triangle} Connection";
+            }
+        }
+        for (int i = 0; i < 8; i++) {
+            lines[i] = i < k ? kept[i] : std::string();
+        }
+        n = k;
+        std::string all;
+        for (int i = 0; i < n; i++) {
+            all += lines[i] + "; ";
+        }
+        RowSaid(PlayingShown() ? "hints in-game" : "hints", all, 0, kBodySize, 1 << 20);
+    }
+    LayoutPart("hints", kHintX, kHintY, kHintW, kHintH);
     constexpr int kRow = 22;
     constexpr int kGlyph = 30; // the glyph's cell: every word starts at the same x
     const int     column = (kHintW - 36) / 2;
@@ -3473,8 +3974,9 @@ void DrawNote(int alpha) {
         Text("Your seat: " + std::to_string(g.me + 1) + "   " + (me.pick >= 0 ? std::string(kMembers[me.pick]) + ", locked" : g.want >= 0 ? "locking..." : "choosing"),
              kNoteX + 20, kNoteY + 12, alpha, 0.62f);
     }
+    LayoutPart("note", kNoteX, kNoteY, kNoteW, kNoteH);
     // The host's two checks (plan 4.3), with the hand when the host is on them (Up from the boards; Cross explains).
-    if (!g.local_only && !g.guest) {
+    if (!g.local_only && !g.guest && ConnOld()) {
         const Check port = PortCheck();
         const Check upnp = UpnpCheck();
         const int   port_x = kNoteX + 20;
@@ -3514,13 +4016,30 @@ void DrawNote(int alpha) {
     }
 
     // Only news here (who joined, left, was refused): each seat card already says choosing or locked (Jep, 2026-10-31).
-    const bool lines_a = !g.local_only && !g.guest && !Mutated("status_old") && !Mutated("connection_rows");
-    TextColour(g.note, kNoteX + 20, kNoteY + (lines_a ? 38 : 34), dc::ui::ColorYellow, alpha, lines_a ? kSmallSize : 0.62f);
+    const bool lines_a = !g.local_only && !g.guest && !Mutated("status_old") && !Mutated("connection_rows") && ConnOld();
+    TextColour(g.note, kNoteX + 20, kNoteY + (lines_a ? 38 : ConnOld() ? 34 : 34), dc::ui::ColorYellow, alpha, lines_a ? kSmallSize : 0.62f);
     RowSaid("note", g.note, kNoteX + 20, lines_a ? kSmallSize : 0.62f, kNoteX + kNoteW - 8);
 
     if (g.guest) {
         return; // (START is the host's)
     }
+    if (PlayingShown()) {
+        // coop-connpanel: in play the game is running: where START stands, CLOSE (Circle), and a split screen's layout beside it
+        dc::ui::BevelButton::Draw(dc::ui::Rect(kNoteX, kPillY, 120, 28), "CLOSE", dc::ui::ButtonStyle::Thick(dc::ui::ButtonPreset::StoneGreen, 0x38), alpha * 2 / 3);
+        LayoutPart("pill", kNoteX, kPillY, 120, 28);
+        if (LayoutOffered()) {
+            int players[kSplitMaxViews] = {};
+            SplitPanePlayers(players);
+            const std::string layout = "Layout < " + LayoutName(SplitLayoutNow(), players) + " >";
+            if (g.on_layout) {
+                Fill(kNoteX + 126, kPillY + 4, 110, 18, kDim, 0x30);
+            }
+            TextColour(layout, kNoteX + 132, kPillY + 8, g.on_layout ? dc::ui::ColorGold : dc::ui::ColorWhite, alpha, Fitting(layout, kNoteX + 132, 640 - 8, kSmallSize));
+            RowSaid("layout", layout, kNoteX + 132, kSmallSize, 640 - 8);
+        }
+        return;
+    }
+    LayoutPart("pill", kNoteX, kPillY, 120, 28);
     // START, lit only when every seat present is locked (plan 4.4); Start on the pad presses it.
     const bool lit = EveryoneLocked();
 
@@ -3743,7 +4262,17 @@ Result Step() {
                 const Pad   pad = OwnPad();
                 const Seat &host = g.seats[0];
 
-                if (g.code_open) {
+                if (!ConnOld() && !host.typing && !host.naming && !host.leaving && !OtherTyping(0) && StepConnection(pad, host.pick >= 0)) {
+                    // (coop-connpanel: the Connection panel, its friend's code window)
+                } else if (!ConnOld() && g.code_open) {
+                    StepCodeEntry(pad);
+                } else if (!ConnOld()) {
+                    if (pad.Down(PAD_START) && !host.leaving && !host.naming) {
+                        TryStart();
+                    } else {
+                        StepSeat(0, pad);
+                    }
+                } else if (g.code_open) {
                     StepCodeEntry(pad);
                 } else if (!g.local_only && pad.Down(PAD_R1) && !host.typing) {
                     ToggleIp(); // coop-consent
@@ -3864,6 +4393,11 @@ void Draw() {
     DrawHints(alpha);
     DrawNote(alpha);
     DrawHand(alpha);
+    DrawCodePopup(alpha);
+    for (int s = 0; s < kSeats; s++) {
+        LayoutPart("seat" + std::to_string(s + 1), kLeft + s * kPitch, kSeatY, kColumn, kSeatH);
+    }
+    LayoutSaid("pre-game");
     if (g_dialog.IsOpen()) {
         g_dialog.Draw(alpha);
     }
@@ -4233,6 +4767,33 @@ std::string LayoutName(SplitLayout layout, const int players[kSplitMaxViews]) {
     return "?";
 }
 
+// coop-connpanel: the split screen's LAYOUT (in play, under the cards: Down; Left/Right change it).
+bool LayoutOffered() {
+    if (!PlayingShown()) {
+        return false;
+    }
+    int players[kSplitMaxViews] = {};
+    const int split = SplitPanePlayers(players);
+    return split >= 2 && SplitLayoutsFor(split).size() > 1;
+}
+
+void LayoutStep(int step) {
+    int                            players[kSplitMaxViews] = {};
+    const int                      split = SplitPanePlayers(players);
+    const std::vector<SplitLayout> offered = SplitLayoutsFor(split);
+    if (offered.empty()) {
+        return;
+    }
+    const auto at = std::find(offered.begin(), offered.end(), SplitLayoutNow());
+    int        i = at == offered.end() ? 0 : static_cast<int>(at - offered.begin());
+    i = (i + (step > 0 ? 1 : static_cast<int>(offered.size()) - 1)) % static_cast<int>(offered.size());
+    if (SplitSetLayout(offered[static_cast<std::size_t>(i)])) {
+        SoundMove();
+        std::fprintf(stderr, "lobby: in-game: player %d picks the layout %s (%s)\n", std::max(1, NetplayLocalPlayer()),
+                     SplitLayoutKey(offered[static_cast<std::size_t>(i)]), LayoutName(offered[static_cast<std::size_t>(i)], players).c_str());
+    }
+}
+
 Pad PlayPad() {
     Pad pad;
     constexpr int kButtons[] = {PAD_UP, PAD_DOWN, PAD_LEFT, PAD_RIGHT, PAD_CROSS, PAD_CIRCLE, PAD_TRIANGLE, PAD_SQUARE};
@@ -4435,11 +4996,37 @@ bool PlayingActive() {
     return g_play.on;
 }
 
+// The in-game screen closes (Circle): its models given back, the split screen's shared screen ended.
+void PlayingClose(int by) {
+    SoundMove();
+    g_play.on = false;
+    g.conn = -1;
+    g.on_layout = false;
+    g.code_open = false;
+    if (g_play.shared) {
+        SplitLobbySpanEnd();
+    }
+#if DC_LOBBY_MODELS
+    if (g_play.models) {
+        lobbymodels::Close();
+        g_play.models = false;
+        lobbymodels::GameTexturesSaid("after the lobby's models closed");
+    }
+#endif
+    std::fprintf(stderr, "lobby: in-game lobby closed by player %d\n", by);
+}
+
 void PlayingStep() {
     if (!g_play.on) {
         return;
     }
     g_play.frames++;
+    if (g_play.frames == 1) {
+        g.note.clear();
+        g.note_frames = 0;
+    } else if (g.note_frames > 0 && --g.note_frames == 0) {
+        g.note.clear();
+    }
     StepPlayingSeats();
     Pad pad = PlayPad();
     // a pane-mate's presses are the lobby's own (any split player moves its rows, changes the layout, closes it)
@@ -4472,6 +5059,16 @@ void PlayingStep() {
         }
         frame++;
     }
+    if (!ConnOld()) {
+        // coop-connpanel: the pre-game lobby's own keys (the Connection panel, its code window, the layout under the cards), Circle closes
+        if (StepConnection(pad, false)) {
+            return;
+        }
+        if (pad.Down(PAD_CIRCLE)) {
+            PlayingClose(mates != 0 && (mates & kLobbyCircle) != 0 ? from : std::max(1, NetplayLocalPlayer()));
+        }
+        return;
+    }
     if (g.code_open) {
         StepCodeEntry(pad);
         return;
@@ -4483,19 +5080,7 @@ void PlayingStep() {
     const int     split = SplitPanePlayers(players);
 
     if (pad.Down(PAD_CIRCLE) || (pad.Down(PAD_CROSS) && row == PlayRow::Close)) {
-        SoundMove();
-        g_play.on = false;
-        if (g_play.shared) {
-            SplitLobbySpanEnd();
-        }
-#if DC_LOBBY_MODELS
-        if (g_play.models) {
-            lobbymodels::Close();
-            g_play.models = false;
-            lobbymodels::GameTexturesSaid("after the lobby's models closed");
-        }
-#endif
-        std::fprintf(stderr, "lobby: in-game lobby closed by player %d\n", mates != 0 && (mates & kLobbyCircle) != 0 ? from : std::max(1, NetplayLocalPlayer()));
+        PlayingClose(mates != 0 && (mates & kLobbyCircle) != 0 ? from : std::max(1, NetplayLocalPlayer()));
         return;
     }
     if (pad.Down(PAD_UP) || pad.Down(PAD_DOWN)) {
@@ -4552,7 +5137,7 @@ void PlayingDraw() {
 
     setbilinear(1);
     Fill(-400, -40, 1440, 560, kBlack, 128); // (the view replaced, the widest window's too: the game and its menu are under it)
-    if (g.guest || g.local_only) {
+    if ((g.guest || g.local_only) && ConnOld()) {
         Plate(kLeft, kHeaderY, kSeats * kPitch - 4, kHeaderH, alpha);
         DrawVersion(alpha);
         TextColour("MULTIPLAYER", kLeft + 18, kHeaderY + 8, dc::ui::ColorGold, alpha, kTitleSize);
@@ -4571,6 +5156,27 @@ void PlayingDraw() {
             stepped[member] = true;
         }
         DrawSlot(s, alpha, step);
+    }
+    if (!ConnOld()) {
+        // coop-connpanel (Jep 11-21: "mimics the pre-game lobby almost exactly"): its hints and note windows, the code window
+        DrawHints(alpha);
+        DrawNote(alpha);
+        DrawCodePopup(alpha);
+        for (int s = 0; s < kSeats; s++) {
+            LayoutPart("seat" + std::to_string(s + 1), kLeft + s * kPitch, kSeatY, kColumn, kSeatH);
+        }
+        LayoutSaid("in-game");
+        if (static int said = -1; said != g.conn || g_play.frames % 120 == 1) {
+            said = g.conn;
+            // (on row 0: the seat cards have the cursor; 1.. the panel's cells)
+            std::fprintf(stderr, "lobby: in-game lobby drawn: %d rows, on row %d, layout %s (the lobby's screen, the view replaced)\n", ConnPanel() ? kConnCellCount : 0,
+                         g.conn + 1, SplitLayoutKey(SplitLayoutNow()));
+        }
+        if (static const char *const shot = TestEnv("DC_LOBBY_TEST_SHOT"); shot != nullptr && g_play.frames == 60) {
+            NetplayTestShot(shot);
+            std::fprintf(stderr, "lobby: test shot written to %s (the in-game screen)\n", shot);
+        }
+        return;
     }
     // the rows, in the hints' panel
     Plate(kHintX, kHintY, kHintW, kHintH, alpha);

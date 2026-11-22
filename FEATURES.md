@@ -121,7 +121,9 @@ On the title screen, START and CONTINUE are single player. **MULTIPLAYER** opens
 | **NAT code** | Over the internet. The joining player enters the host's code. If the host's network has strict NAT settings, both players need to enter each other's code. |
 | **Steam** | Joining through Steam. Needs a one-time setup: run `Set up Steam.bat` in the mod's folder. It asks before each step. |
 
-- The lobby hides your internet address until you press <kbd>R1</kbd>, and remembers your choice. The NAT code is always shown, since that's what you send your friend.
+- **Connection panel:** everything network sits in one panel at the top of the lobby (the same before and during the game). <kbd>Triangle</kbd> opens it: show or hide your internet address, turn Steam on or off, or enter a friend's code. It also says whether your router's port can be reached and what friends can do. Your NAT code is always shown at the top, split in two for reading (`7F3K-9P2M`).
+- The lobby hides your internet address until you show it, and remembers your choice.
+- **Friend's code:** typed, or pasted with <kbd>Ctrl</kbd>+<kbd>V</kbd> (spaces, hyphens and lower case are fine). The lobby remembers the last one you entered.
 - Both players need the same version of the mod. The game checks, and won't connect otherwise.
 - When you join, you play by the host's game settings for that session. Your own `config.json` isn't changed.
 
@@ -130,7 +132,7 @@ On the title screen, START and CONTINUE are single player. **MULTIPLAYER** opens
 A second player on the same PC presses <kbd>Start</kbd> on their controller in the lobby and picks **Split screen** or **Multi screen** on their seat's card.
 
 - **Split screen**: one window for everyone, a pane for each player (side by side). It stays one window in the taskbar, Alt-Tab and fullscreen, in the same place and size as before the game started. What everyone sees at once, like a find told to everyone, is shown once across the window; your own menus and messages stay in your pane. Each sound plays once.
-- **Layout**: the lobby's **LAYOUT** row (split players only) picks how the panes sit: side by side or stacked for two; quadrants, or one player wide or tall, for three; quadrants for four.
+- **Layout**: in the game's MULTIPLAYER screen, <kbd>Down</kbd> from the seat cards to **Layout** (split players only) picks how the panes sit: side by side or stacked for two; quadrants, or one player wide or tall, for three; quadrants for four.
 - **Multi screen**: a window per player, for dual monitors or a TV.
 
 <div align="right"><a href="#features">back to top</a></div>
@@ -343,7 +345,8 @@ In co-op every player always has their own item bag and gilda, their own camera 
 | Setting | Default | What it does |
 |---|---|---|
 | `lobby_local` | `"combined"` | Where players on the same PC join: `"combined"` (Start on a free controller in any lobby) or `"separate"` (MULTIPLAYER > Local has its own lobby). |
-| `lobby_show_ip` | `false` | Show the host's outside address in the lobby. <kbd>R1</kbd> in the lobby changes it too. |
+| `lobby_show_ip` | `false` | Show the host's outside address in the lobby. The lobby's Connection panel changes it too. |
+| `lobby_friend_code` | `""` | The friend's code the host entered last; the lobby's friend's code window opens with it. |
 
 ### Log
 
