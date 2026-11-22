@@ -45,7 +45,7 @@
 "0044-port-src-game-edit_in.cpp.recipe","port/src/game/edit_in.cpp","port/src/game/edit_in.cpp","60","566","79","29"
 "0045-port-src-game-edit.cpp.recipe","port/src/game/edit.cpp","port/src/game/edit.cpp","20","70","1","4"
 "0046-port-src-game-editground.cpp.recipe","port/src/game/editground.cpp","port/src/game/editground.cpp","1","1","0","35"
-"0047-port-src-game-editloop.cpp.recipe","port/src/game/editloop.cpp","port/src/game/editloop.cpp","107","1058","59","64"
+"0047-port-src-game-editloop.cpp.recipe","port/src/game/editloop.cpp","port/src/game/editloop.cpp","110","1066","59","68"
 "0048-port-src-game-editloop3.cpp.recipe","port/src/game/editloop3.cpp","port/src/game/editloop3.cpp","73","379","32","62"
 "0049-port-src-game-editmenu.cpp.recipe","port/src/game/editmenu.cpp","port/src/game/editmenu.cpp","1","22","0","0"
 "0050-port-src-game-effectmacro.cpp.recipe","port/src/game/effectmacro.cpp","port/src/game/effectmacro.cpp","5","21","0","1"

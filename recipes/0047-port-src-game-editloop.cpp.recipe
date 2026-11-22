@@ -2,7 +2,7 @@
 target port/src/game/editloop.cpp
 base port/src/game/editloop.cpp
 from 12cad0dd1306df365ece7c7fb15f367c6264a824
-to 4e9ea8d8f6cde2547f8a0fc53cbbf079df0d208e
+to 7d135a44af35707c509dc2b85488c6c729583b6a
 @@ -64,0 +65,1
 +#include "main.hpp" // coop-worlds: NextMapNo
 @@ -90,0 +92,39
@@ -1232,14 +1232,29 @@ to 4e9ea8d8f6cde2547f8a0fc53cbbf079df0d208e
 +        return 0;
 +    }
 +
-@@ -3914,2 +4926,4
+@@ -3861,2 +4873,6
+- 793858db77396907
+- b036a2db4ddd9e6e
++    // coop-localrest: the Georama view turns by its builder's own controller as read now on the builder's copy (coop::CameraRX ...:
++    // his port 0, hers in her own Georama port 1, CoopGeoramaStepPort), the agreed pad elsewhere, as the town and room cameras do. The
++    // view is each copy's own: its cursor moves by the builder's steer row (MoveEditCursor), and no sum reads it.
++    const int port = CoopGeoramaStepPort();
++    float     horizontal = MouseLookTurn(camera, 0.03f, coop::CameraRX(port, GamePad.GetRXf()));
++    camera->AddHeight(-coop::CameraRY(port, GamePad.GetRYf()));
+@@ -3871,1 +4887,1
+- 834bc16a9fd6a5c2
++        if (coop::CameraOn(port, GamePad.On(PAD_R1), coop::kCameraR1) != 0) {
+@@ -3875,1 +4891,1
+- 8531782268d934bc
++        if (coop::CameraOn(port, GamePad.On(PAD_L1), coop::kCameraL1) != 0) {
+@@ -3914,2 +4930,4
 - 6eadff7e598cb9c9
 - 9640250cbadac735
 +    EdMoveCharaInfo.fishing = (GameMode == ED_MODE_FISHING) || CoopFishingOn(0); // coop-eventslots: or his own fishing, together
 +    // opt8: the game's player stands through its own talk (from its slot, the town walking): no walk, no Cross, nothing started,
 +    // as retail's talk mode does not move it.
 +    const bool  walks = !CoopTalkHoldsWalker() && !CoopEventSlotParked(0); // coop-eventslots: nor through his own event in his parked slot
-@@ -3917,1 +4931,10
+@@ -3917,1 +4935,10
 - 280e0036538eacbf
 +    if (walks) {
 +        CoopFishingWalkIn(); // coop-eventslots: his fishing's own set live around his walk's step
@@ -1251,12 +1266,12 @@ to 4e9ea8d8f6cde2547f8a0fc53cbbf079df0d208e
 +    } else if (!CoopTownWalkQueues()) {
 +        // coop-pt1111a: beside another player's own town event his walk queues nothing (its RunEvent would take the event's camera)
 +    } else if (EdMoveCharaInfo.system_event_no > 0) {
-@@ -3946,1 +4969,3
+@@ -3946,1 +4973,3
 - 9baf39e7512e82d6
 +                // coop-windmill: a finished part's scene is a story start: its ready check first (linked), no fade while it holds
 +                if (plot_info != nullptr && plot_info->kind == 2 && !(plot_info->completion_flags & 1) && EditPartsInfo.CheckComplete(plot) != 0 &&
 +                    !CoopWorldsPartSceneHeld(plot + 200, loop_counter)) {
-@@ -3981,0 +5007,22
+@@ -3981,0 +5011,22
 +    // coop-storygaps: every other player's own body standing on a finished part starts its scene's ready check too, as Toan's does
 +    // (retail reads the game's walker alone), that player its starter. Together only (CoopWorldsPartSceneBodyAt), every copy alike.
 +    if (walks && loop_counter > 60 && GameMode == ED_MODE_WALK) {
@@ -1279,11 +1294,11 @@ to 4e9ea8d8f6cde2547f8a0fc53cbbf079df0d208e
 +        }
 +    }
 +
-@@ -3992,1 +5039,2
+@@ -3992,1 +5043,2
 - 3dbb235e322de900
 +    // opt8: held only while every player talks or is in a menu (Jep 11-09)
 +    if (GameMode == ED_MODE_WALK && !CoopTownVillagersHeld()) {
-@@ -4213,1 +5261,6
+@@ -4213,1 +5265,6
 - 917529cd8b93b31c
 +    // coop-wave3: the steer row: the Georama cursor moves by his stick as turned by the Georama view he saw (EditCamera is each
 +    // copy's own: it starts from his town camera at the Georama's open), the same on every copy.

@@ -2398,7 +2398,8 @@ void CameraScrambleTick(long long tick) {
     if (!on || far || NetplayLocalPlayer() != 2 || tick % 90 != 45) {
         return;
     }
-    CCameraFollow *cameras[] = {&MainCamera__4, &SubCamera, CurCamera().camera, &MainCamera, CoopTownPlayerFollowCamera(1), CoopRoomCamera()};
+    // coop-localrest: and the Georama view (EditCamera: his editor's, or hers while it is swapped in), each copy's own too
+    CCameraFollow *cameras[] = {&MainCamera__4, &SubCamera, CurCamera().camera, &MainCamera, CoopTownPlayerFollowCamera(1), CoopRoomCamera(), &EditCamera};
 
     for (CCameraFollow *camera : cameras) {
         if (camera != nullptr) {
