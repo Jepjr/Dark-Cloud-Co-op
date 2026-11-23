@@ -2,7 +2,7 @@
 target port/src/platform/config.cpp
 base port/src/platform/config.cpp
 from fbd5a5d2deac52be74e863cbc3f25544260ee075
-to dc4b7e7de2967edb4661b05ab41ff56940801910
+to d7d8312957cb8b4023eac9d19e9655e2f3041452
 @@ -10,0 +11,2
 +#include <cstdlib>
 +#include <cstring>
@@ -28,7 +28,7 @@ to dc4b7e7de2967edb4661b05ab41ff56940801910
 +    if (name == "game.chara_quick_select") { // coop-dpadwheel
 +        return ReadBool(value, config.chara_quick_select);
 +    }
-@@ -433,0 +454,147
+@@ -433,0 +454,150
 +    if (name == "game.coop") {
 +        return ReadBool(value, config.coop);
 +    }
@@ -131,6 +131,9 @@ to dc4b7e7de2967edb4661b05ab41ff56940801910
 +    if (name == "game.coop_whereis") { // coop-whereis
 +        return ReadBool(value, config.coop_whereis);
 +    }
++    if (name == "game.coop_fast_transitions") { // coop-transitions
++        return ReadBool(value, config.coop_fast_transitions);
++    }
 +    if (name == "game.coop_swap_same_zone") { // trade3
 +        return ReadBool(value, config.coop_swap_same_zone);
 +    }
@@ -176,9 +179,9 @@ to dc4b7e7de2967edb4661b05ab41ff56940801910
 +        (name == "video.window_left" ? config.window_left : config.window_top) = value.get<int>();
 +        return true;
 +    }
-@@ -737,0 +905,1
+@@ -737,0 +908,1
 +    root["game"]["chara_quick_select"] = config.chara_quick_select; // coop-dpadwheel
-@@ -738,0 +907,71
+@@ -738,0 +910,74
 +    root["game"]["coop"] = config.coop;
 +    root["game"]["window_title"] = config.window_title;
 +    root["game"]["netplay"] = config.netplay;
@@ -244,21 +247,24 @@ to dc4b7e7de2967edb4661b05ab41ff56940801910
 +    if (config.coop_swap_same_zone) {
 +        root["game"]["coop_swap_same_zone"] = true; // trade3: written only when on
 +    }
++    if (config.coop_fast_transitions) {
++        root["game"]["coop_fast_transitions"] = true; // coop-transitions: written only when Fast
++    }
 +    if (!config.write_log) {
 +        root["game"]["write_log"] = false; // release2: written only when off (the launcher reads it)
 +    }
 +    root["input"]["controller"] = config.controller;
 +    root["video"]["window_left"] = config.window_left;
 +    root["video"]["window_top"] = config.window_top;
-@@ -809,1 +1048,1
+@@ -809,1 +1054,1
 - 9ba46fbde9c84e2c
 +    g_saved = WriteReplacing(path, ConfigSerialize(g_session_apply != nullptr ? g_base : g_config));
-@@ -819,1 +1058,1
+@@ -819,1 +1064,1
 - 36ef88f509c359dc
 +        g_config = g_base = Config{};
-@@ -828,0 +1068,1
+@@ -828,0 +1074,1
 +    g_base = g_config;
-@@ -863,0 +1104,14
+@@ -863,0 +1110,14
 +    // A session's keys keep their saved values in config.json; the running settings keep the session's.
 +    // coop-pt1111p: a change of the session's keys alone leaves what config.json holds as it was, so the file is not written
 +    // again (its bytes stay the player's: a joiner taking the host's settings for the run).
@@ -273,13 +279,13 @@ to dc4b7e7de2967edb4661b05ab41ff56940801910
 +    } else {
 +        g_base = after;
 +    }
-@@ -865,1 +1119,4
+@@ -865,1 +1125,4
 - a4593bbca8bec3bc
 +    // (DC_NETPLAY_MUTATE=adopt_rewrites, x-net-settings-keep~rewrites: written all the same, as before coop-pt1111p)
 +    if (!file_same || (std::getenv("DC_NETPLAY_MUTATE") != nullptr && std::strstr(std::getenv("DC_NETPLAY_MUTATE"), "adopt_rewrites") != nullptr)) {
 +        ConfigSave();
 +    }
-@@ -876,0 +1134,22
+@@ -876,0 +1140,22
 +void ConfigSetSession(ConfigSessionApply apply, ConfigSessionRestore restore) {
 +    if (g_session_apply == nullptr) {
 +        g_base = g_config;

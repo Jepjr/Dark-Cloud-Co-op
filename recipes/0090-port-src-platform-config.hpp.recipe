@@ -2,14 +2,14 @@
 target port/src/platform/config.hpp
 base port/src/platform/config.hpp
 from b06a678d4fb1724ddce235a5e4ad1f117023ad74
-to 09e7d62c3183000757cf9bde2803e4ff048d11f5
+to 386dfd97f7e10a2fa93650a8852732b52f4bddf2
 @@ -3,0 +4,1
 +#include <optional>
 @@ -49,1 +50,2
 - d09741a06981784f
 +    bool element_quick_select = true; // coop-dpadwheel (Jep 11-17): on by default, D-pad Up the element ring
 +    bool chara_quick_select = true;   // coop-dpadwheel: D-pad Down opens the character ring (Select still does)
-@@ -50,0 +53,77
+@@ -50,0 +53,82
 +    // game.coop: on a dungeon floor, the second controller walks a second party member (port/src/coop);
 +    // coop: georama: in a town's build mode the two take turns with the editor (coop/coop_georama.hpp).
 +    bool              coop = false;
@@ -87,11 +87,16 @@ to 09e7d62c3183000757cf9bde2803e4ff048d11f5
 +    // trade asked across zones is refused on the asker's screen, port/src/coop/coop_prompt.cpp). Off (default): trades across
 +    // zones too. A link plays by the host's (Options > Co-op > Trade Only Together; player 1's to change while linked).
 +    bool              coop_swap_same_zone = false;
-@@ -51,0 +131,3
++    // coop-transitions (Jep 11-23): game.coop_fast_transitions: Transitions, Normal (false: the game's own) or Fast (true: every
++    // fade, black screen and card a transition has at its shortest; the characters' and the world's animations, the dungeon's walk-in
++    // among them, keep their length). One switch for every speed-up. Shared: a link plays by the host's (Options > Co-op >
++    // Transitions; player 1's to change while linked).
++    bool              coop_fast_transitions = false;
+@@ -51,0 +136,3
 +    // release2: game.write_log: Play Dark Cloud Co-op.exe keeps the game's output in save\log.txt (local only, never sent;
 +    // the last three starts kept). On; false: no log. The game only keeps the key.
 +    bool write_log = true;
-@@ -186,0 +269,8
+@@ -186,0 +274,8
 +// coop: settings for this run only, never written to config.json (the title's Multi-player turns co-op on for the
 +// session it starts). apply sets them on the running settings; restore copies the saved values of the same keys from
 +// saved into the settings about to be saved. ConfigChange keeps both apart while a session is set; nullptr ends it

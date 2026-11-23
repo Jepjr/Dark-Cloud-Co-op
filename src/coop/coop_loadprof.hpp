@@ -25,3 +25,5 @@ bool CoopLoadRanThisTick();
 // buttons: this copy's player's pad this tick ("press" marks each new button down).
 // where: mode * 100000 + map * 100 + a floor's number + 1, + 50 inside a house ("place" marks each change).
 void CoopLoadControlTick(bool control, int mode, int task, unsigned buttons, int where);
+
+#include "coop/coop_transitions.hpp" // coop-transitions: the doors fade by the Transitions setting

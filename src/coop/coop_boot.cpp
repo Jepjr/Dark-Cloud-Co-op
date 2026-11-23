@@ -1,3 +1,4 @@
+#include "coop/coop_transitions.hpp" // coop-transitions
 #include "coop/coop_loadprof.hpp" // coop-dunload
 #include "coop/game_ns.hpp"
 #include "coop/coop_boot.hpp"
@@ -80,6 +81,14 @@ CoopAreaCardPlan CoopAreaCard() {
     CoopAreaCardPlan plan;
     const dc::platform::Config    &config = dc::platform::ConfigGet();
 
+    // coop-transitions (Jep 11-23): Transitions Fast: the card at its shortest, single player too (one tick before it, no fade, no hold).
+    if (CoopFastTransitions() && !coop::Mutated("area_card_ignored")) {
+        plan.start = 1;
+        plan.fade_in = plan.fade_out = 256.0f;
+        plan.hold = 0;
+        plan.kind = "fast (Transitions)";
+        return plan;
+    }
     if (coop::Mutated("area_card_ignored") || config.area_card == "retail" || config.area_card.empty()) {
         return plan;
     }

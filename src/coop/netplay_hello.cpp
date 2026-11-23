@@ -265,6 +265,7 @@ void PutSettings(NetplayHello &hello) {
     hello.story_gather = config.coop_fishing_shared ? 0 : 4; // (coop-eventslots: bit 2)
     // (bits 3 and 4 were game.coop_menus and game.coop_menu_panel, retired by coopoptions: the co-op menus are always on)
     hello.story_gather |= config.coop_swap_same_zone ? 32 : 0; // trade3: game.coop_swap_same_zone in bit 5
+    hello.story_gather |= config.coop_fast_transitions ? 64 : 0; // coop-transitions: game.coop_fast_transitions in bit 6
 }
 
 } // namespace
@@ -551,6 +552,7 @@ std::string NetplayHelloCompare(const NetplayHello &mine, const NetplayHello &th
     Differs(out, "DC_COOP_REVIVE_POWDER", theirs.revive_powder != mine.revive_powder); // coop-revive
     Differs(out, "game.coop_fishing_shared", (theirs.story_gather & 4) != (mine.story_gather & 4)); // coop-eventslots
     Differs(out, "game.coop_swap_same_zone", (theirs.story_gather & 32) != (mine.story_gather & 32)); // trade3
+    Differs(out, "game.coop_fast_transitions", (theirs.story_gather & 64) != (mine.story_gather & 64)); // coop-transitions
 
     return out.empty() ? out : "settings differ: " + out;
 }
@@ -566,6 +568,7 @@ std::string NetplayHelloAdoptNote(const NetplayHello &mine, const NetplayHello &
 
     say("game.coop_fishing_shared", (host.story_gather & 4) == 0, (mine.story_gather & 4) == 0);
     say("game.coop_swap_same_zone", (host.story_gather & 32) != 0, (mine.story_gather & 32) != 0); // trade3
+    say("game.coop_fast_transitions", (host.story_gather & 64) != 0, (mine.story_gather & 64) != 0); // coop-transitions
     return out;
 }
 
@@ -583,6 +586,7 @@ void NetplayHelloAdoptedKeys(dc::platform::Config &to, const dc::platform::Confi
     to.options.fast_time = from.options.fast_time;
     to.coop_fishing_shared = from.coop_fishing_shared;
     to.coop_swap_same_zone = from.coop_swap_same_zone; // trade3
+    to.coop_fast_transitions = from.coop_fast_transitions; // coop-transitions
 }
 
 // coop-soakjoin (soak seed 1545): the shared settings one key at a time, as a change made while linked rides the lockstep
@@ -613,6 +617,7 @@ const SharedKey kSharedKeys[] = {
     {"game.time_speed", [](const C &c) { return (std::uint32_t) c.options.fast_time; }, [](C &c, std::uint32_t v) { c.options.fast_time = v != 0; }},
     {"game.coop_fishing_shared", [](const C &c) { return (std::uint32_t) c.coop_fishing_shared; }, [](C &c, std::uint32_t v) { c.coop_fishing_shared = v != 0; }},
     {"game.coop_swap_same_zone", [](const C &c) { return (std::uint32_t) c.coop_swap_same_zone; }, [](C &c, std::uint32_t v) { c.coop_swap_same_zone = v != 0; }},
+    {"game.coop_fast_transitions", [](const C &c) { return (std::uint32_t) c.coop_fast_transitions; }, [](C &c, std::uint32_t v) { c.coop_fast_transitions = v != 0; }},
 };
 } // namespace
 
@@ -655,6 +660,7 @@ void NetplayHelloAdopt(const NetplayHello &host) {
     config.options.fast_time = host.fast_time;
     config.coop_fishing_shared = (host.story_gather & 4) == 0; // coop-eventslots
     config.coop_swap_same_zone = (host.story_gather & 32) != 0; // trade3
+    config.coop_fast_transitions = (host.story_gather & 64) != 0; // coop-transitions
     NetplaySharedSettingsTaking(true); // coop-soakjoin: the host's, no change of this copy's player's
     ConfigChange(config);
     NetplaySharedSettingsTaking(false);
