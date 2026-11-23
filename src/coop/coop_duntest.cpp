@@ -1051,6 +1051,7 @@ void Descend(int floor) {
     }
 
     PutAt(g_test.who, out->pos);
+    CoopWorldsTestGameFlags(); // coop-dunload: DC_WORLDS_TEST_GAME_FLAG, as a test's warp sets it (this tick is shared)
     std::fprintf(stderr, "duntest: descend: floor %d gate open, p%d put on %s (other %.0f away)\n", (int) UserStatus->cur_floor, g_test.who, out->event->name,
                  DistVector(out->pos, UserPos(coop::OtherOf(g_test.who))));
 }
@@ -1400,6 +1401,7 @@ void DunTestAloneFrame() {
     }
     const bool placed = Place();
 
+    CoopWorldsTestGameFlags(); // coop-dunload: DC_WORLDS_TEST_GAME_FLAG, as a test's warp sets it (9: Matataki's first visit seen)
     std::fprintf(stderr, "duntest: alone: p1 on %s: %s\n", object, placed ? "placed" : "FAIL not placed");
 }
 

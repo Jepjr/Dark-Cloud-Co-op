@@ -335,6 +335,8 @@ void CoopWorldsBagsHers();        // coop-stage4 4e part 2: her bag in the party
 // coop-splitaudio: a town scene runs on this copy now (a room's event, or the town's outdoors: SceneIndoors / SceneOutdoors), as the
 // state set may bring one (a merge into a scene): its music is the scene's (coop_audio.cpp AudioSnapshotApplied).
 bool CoopWorldsTownSceneHere();
+// coop-dunload: DC_WORLDS_TEST_GAME_FLAG's flags set now (a test hook's, coop_duntest.cpp's gate placements; as a test's warp does).
+void CoopWorldsTestGameFlags();
 bool CoopWorldsHerEventCarries(); // coop-stage4 4e part 2: her copy apart, her own talk or event running: it goes on through the merge
 bool CoopWorldsTalkTakeOk(); // coop-stage4 4e part 1: his talk is a take tick
 // coop-exitscene: a town event about to start whose only way out is into a dungeon splits a pair together first; whether

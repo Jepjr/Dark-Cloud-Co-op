@@ -29,6 +29,7 @@
 // both (both leave), its escape window answered with her yes; his no asks her to leave anyway, which splits the pair as before.
 // DC_COOP_MUTATE=promptpause: her Cross runs the retail scripts, as before (the twin).
 
+#include "coop/coop_loadprof.hpp" // coop-dunload
 #include "coop/game_ns.hpp"
 #include "coop/coop.hpp"
 #include "coop/coop_lockhud.hpp" // coop-areanotice: LockHudUnderModal
@@ -2169,6 +2170,13 @@ bool DrawReadyBox() {
             g_wait_box.Close();
             g_ready_text.clear();
         }
+        return false;
+    }
+    // coop-dunload (Jep's load-time criteria: never longer than single player): a box first asked for in a tick that ran a zone's load
+    // (a story arrival held as the town loads) is laid out on the next frame, not in the load's tick: its first layout took 18 ms
+    // there, the town's load tick 204 ms against single player's 187. The screen is black under it; it shows a frame later.
+    // DC_COOP_MUTATE=readybox_in_load (twin): laid out in the load's tick, as before.
+    if (g_ready_text.empty() && CoopLoadRanThisTick() && !CoopLoadMutated("readybox_in_load")) {
         return false;
     }
 

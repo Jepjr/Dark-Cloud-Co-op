@@ -1,3 +1,4 @@
+#include "coop/coop_loadprof.hpp" // coop-dunload: the load profile's control watcher
 #include "coop/game_ns.hpp"
 #include "coop/netplay.hpp"
 #include "coop/coop_writeguard.hpp"
@@ -16448,6 +16449,18 @@ void SpawnHandOffs() {
 
 void NetplayTick() {
     CostScope      cost{g_costs.tick_ms}; // coop-ws5left
+    CoopLoadTickBegins(); // coop-dunload: a new tick, no zone load in it yet
+    // coop-dunload (a test's: DC_COOP_TEST_LOAD_PROFILE): this copy's control, as the perf log's rule has it
+    CoopLoadControlTick(mode == GAME_MODE_EDIT ? (EdInteriorFlag != 0 ? CoopTownRoomModeNow() == 0 : ::GameMode == ED_MODE_WALK)
+                        : mode == GAME_MODE_DUNGEON ? gameTask == GAME_TASK_PLAY && BtEventMode == 0
+                                                    : false,
+                        mode, mode == GAME_MODE_EDIT ? (EdInteriorFlag != 0 ? 1000 + CoopTownRoomModeNow() : (int) ::GameMode) : gameTask, [] {
+                            const int player = g_link.up ? g_link.player : 1;
+                            const int pad = OwnPad(player);
+                            return g_link.up ? g_link.synced[player - 1].buttons : pad >= 0 ? InputGetPad(pad).buttons : 0u;
+                        }(),
+                        (int) mode * 100000 + (int) MapNo * 100 + (mode == GAME_MODE_DUNGEON && UserStatus != nullptr ? UserStatus->cur_floor + 1 : 0) +
+                            (mode == GAME_MODE_EDIT && EdInteriorFlag != 0 ? 50 : 0)); // (+50 inside a house)
     TickPartsScope parts; // coop-small1b
     if (g_log_hold_tick >= 0 && (g_link.tick >= g_log_hold_tick || NowMs() >= g_log_hold_by)) {
         LogHoldEnd();

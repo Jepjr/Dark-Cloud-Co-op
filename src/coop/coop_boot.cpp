@@ -1,3 +1,4 @@
+#include "coop/coop_loadprof.hpp" // coop-dunload
 #include "coop/game_ns.hpp"
 #include "coop/coop_boot.hpp"
 
@@ -181,6 +182,7 @@ void CoopAreaCardOff(int ticks) {
 }
 
 void CoopAreaCardLoaded() {
+    CoopLoadNoteLoadRan(); // coop-dunload: this tick ran a zone load
     if (g_card.load_at < 0 || g_card.loaded_at >= 0) {
         return;
     }

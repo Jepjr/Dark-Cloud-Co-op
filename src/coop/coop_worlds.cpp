@@ -13674,6 +13674,13 @@ float g_gate_yaw = NAN;
 // With a test's warp to a town exit: DC_WORLDS_TEST_GAME_FLAG=F[,F...] sets those game flags too (Norune's cave door, event
 // 130, lets the player in once flag 1 is set, as in Jep's save; unset, it only says its message; flag 0 is the mayor's
 // first-visit story, seen: since coop-gatherpicker his door is otherwise gone into together).
+static void TestGameFlag();
+
+// coop-dunload: a test hook's DC_WORLDS_TEST_GAME_FLAG (coop_duntest.cpp's gate placements), as a test's warp sets it.
+void CoopWorldsTestGameFlags() {
+    TestGameFlag();
+}
+
 static void TestGameFlag() {
     static const char *const flags = TestEnv("DC_WORLDS_TEST_GAME_FLAG");
 
