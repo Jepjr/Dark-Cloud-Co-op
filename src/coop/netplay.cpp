@@ -17800,7 +17800,12 @@ static bool HoldsTick(std::int64_t tick) {
             if (StarCopies()) {
                 // (its pads at rest went on to the other joiners up to this copy's newest frame, which they may have played: it
                 // leaves the set past them, at rest till then)
-                const std::int64_t out = std::max<std::int64_t>(tick, g_link.newest + 1);
+                // coop-six4 (the 3-copy soak's seed 20261124001, OUT OF SYNC at tick 1620 between the host and player 2 as held player 3
+                // left): with this copy's pads and player 3's rest out up to its newest frame N, player 2's copy could step N and begin N + 1,
+                // its checksum taken, before any packet said the copies change at N + 1: its sum had player 3's bag (the copy set at that
+                // tick), the host's did not. The first packet after this carries N + 1's pads and the word, and player 2's copy cannot begin
+                // N + 2 without them: it leaves the set there. DC_NETPLAY_MUTATE=held_drop_at_newest (twin): at N + 1, as before.
+                const std::int64_t out = std::max<std::int64_t>(tick, g_link.newest + (NetplayMutated("held_drop_at_newest") ? 1 : 2));
 
                 HoldRelayRest(player, tick); // (to this copy's newest frame, this tick too)
                 h.dropping = true;
