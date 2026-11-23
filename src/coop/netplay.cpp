@@ -4592,6 +4592,13 @@ bool Open() {
         g_keepalive_thread = std::thread(Keepalive); // (coop-cand58: joined by NetplayStopThreads)
         std::atexit([] {
             NetplayStopThreads(); // coop-cand58: (done in main as RunGame returns; this for an exit that skips it)
+            // coop-leaveheld test hook (DC_NETPLAY_TEST_SLOW_EXIT_MS=N): the exit's teardown takes N ms more before the Leave goes,
+            // as a loaded PC's did (PC-02's landing: over 750 ms, so the other copy held this one before its Leave came).
+            if (const int slow = TestEnvInt("DC_NETPLAY_TEST_SLOW_EXIT_MS", 0); slow > 0) {
+                std::fprintf(stderr, "netplay: test: this copy's exit waits %d ms before its Leave\n", slow);
+                std::fflush(stderr);
+                std::this_thread::sleep_for(std::chrono::milliseconds(slow));
+            }
             NetplayExitSaySends();
             SayLeaving();
             // coop-hostquit: the game closing, in a session (linked or apart): every other player told on the worlds channel too,
@@ -15976,8 +15983,23 @@ static bool HoldsTick(std::int64_t tick) {
                 StarDrop(player, out, gone);
                 continue;
             }
+            // coop-leaveheld (the landing's smoke test went red on PC-02: her quitting copy's teardown kept its Leave back past
+            // kHoldAfterMs, so his copy held her, and the Leave that came 52 ms into the hold closed the link as "the other copy left
+            // while held"): a held player's Leave closes the link as the wait's does, by the same words (its quit, its run's end, a
+            // given-up catch-up), so a hold never changes how a quit is told. DC_NETPLAY_MUTATE=held_leave_unnamed (twin): as before.
             h = SeatHold{};
-            Close(LinkPeer().peer_left ? "the other copy left while held" : "the other copy stopped answering");
+            if (LinkPeer().peer_left && NetplayMutated("held_leave_unnamed")) {
+                Close("the other copy left while held");
+            } else if (LinkPeer().peer_left && LinkPeer().peer_gave_up && !NetplayMutated("gave_up_as_left")) {
+                Close("the other copy gave up the catch-up");
+            } else if (LinkPeer().peer_left) {
+                char why[64];
+
+                std::snprintf(why, sizeof why, LinkPeer().peer_left_done ? "player %d left at the end of its run" : "player %d left", player);
+                Close(why);
+            } else {
+                Close("the other copy stopped answering");
+            }
             return false;
         }
         if (word > h.began && !h.heard) {
