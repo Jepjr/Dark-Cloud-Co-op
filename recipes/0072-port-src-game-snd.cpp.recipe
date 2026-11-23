@@ -2,47 +2,52 @@
 target port/src/game/snd.cpp
 base port/src/game/snd.cpp
 from 823e8b8205c0e317d523d3764ddc477e977b51c4
-to 9f95dea3826c4c818d12fe8b7277645ebf8140b9
-@@ -36,0 +37,6
+to 03ed830d8b833c5b0cdfca712e36c51f5d25698e
+@@ -0,0 +1,1
++#include "coop/coop_loadprof.hpp" // Jep (co-op, coop-houseload): CoopLoadMark
+@@ -36,0 +38,6
 +bool CoopFootSoundHeard(const float *position); // coop-herscreen (port/src/coop/coop_town.cpp)
 +int  CoopSharedSeVolume(int se_no, int vol);    // coop-onesound (port/src/coop/coop_audio.cpp)
 +namespace coop {
 +bool AudioDriverHeld(); // coop-splitaudio: the join twin (port/src/coop/coop_audio.cpp)
 +}
 +
-@@ -42,2 +47,0
+@@ -42,2 +48,0
 - 54a9260f25582e84
 - e3b0c44298fc1c14
-@@ -44,0 +49,1
+@@ -44,0 +50,1
 +// Jep (co-op): out of the anonymous namespace: coop_audio.cpp reads these three (GetSeInfo's rows, the music state, the listener).
-@@ -854,0 +860,2
+@@ -854,0 +861,2
 +namespace {
 +
-@@ -1521,0 +1529,3
+@@ -1521,0 +1530,3
 +} // namespace
 +
 +// Jep (co-op): out of the anonymous namespace: coop_audio.cpp reads it (GetSeInfo's rows, the music state, the listener).
-@@ -1537,0 +1548,2
+@@ -1537,0 +1549,2
 +namespace {
 +
-@@ -1646,0 +1659,3
+@@ -1646,0 +1660,3
 +} // namespace
 +
 +// Jep (co-op): out of the anonymous namespace: coop_audio.cpp reads these two (GetSeInfo's rows, the music state, the listener).
-@@ -1672,0 +1688,2
+@@ -1672,0 +1689,2
 +namespace {
 +
-@@ -1711,2 +1728,2
+@@ -1711,2 +1729,2
 - 54a9260f25582e84
 - e3b0c44298fc1c14
 +// Jep (co-op): out of the anonymous namespace: coop_audio.cpp carries the music state over a state set and reads the
 +// sound table choices and the listener (GetSeInfo's rows, the partner's placed sounds).
-@@ -1719,0 +1737,24
+@@ -1719,0 +1738,27
 +int          now_voice_set;
 +int          now_bgm_no;
 +BgmPlayState now_bgm_play = BgmPlayState::Stopped;
 +int          now_bgm_vol;
 +float        now_bgm_fade_vol;
++// Jep (co-op, coop-houseload): the music set SndBgmFadeOutStopSoon stops once its fade-out ends (-1 none). Game state (in the
++// state set): every copy fades and stops it on the same tick.
++int          coop_bgm_stop_no = -1;
 +// Jep (co-op, coop-splitaudio): what this copy's own sound driver plays (the words above are what the game asked: they ride in the
 +// state set, in lockstep, for its scripts' _GET_BGM_NO/_GET_BGM_VOL and its restore globals). These are this copy's alone (out of the
 +// state set: build\snapshot-allow.txt), so a state set never changes the track a copy plays while its place is unchanged.
@@ -62,26 +67,26 @@ to 9f95dea3826c4c818d12fe8b7277645ebf8140b9
 +
 +namespace {
 +
-@@ -1736,4 +1776,0
+@@ -1736,4 +1780,0
 - e1cf1460b8a9e9d0
 - d999cfa1eadd09ac
 - f8f0aa9dce4cf417
 - b51abf6a3d319291
-@@ -1742,1 +1778,0
+@@ -1742,1 +1782,0
 - 4598f547c005aa91
-@@ -1751,6 +1786,0
+@@ -1751,6 +1790,0
 - 91aaa7631a75ca51
 - f3a2cbb225518e95
 - e3b0c44298fc1c14
 - a283be2dd10d6760
 - 0a25e5bd6a146d69
 - e3b0c44298fc1c14
-@@ -1771,4 +1800,0
+@@ -1771,4 +1804,0
 - 4b8fc4b07dc74e6e
 - a7b5f6d65c9f8779
 - 476dc7548023f608
 - e3b0c44298fc1c14
-@@ -1817,0 +1844,13
+@@ -1817,0 +1848,13
 +// Jep (co-op, coop-wave4): the special sound set this copy's own sound driver holds (now_sp_no) and the one it is loading
 +// (load_sp_no, load_sp_adr): each copy's own, out of the state set (coop_ownlook.cpp). Their place, for that file's lines
 +// and its twin's regions.
@@ -95,7 +100,7 @@ to 9f95dea3826c4c818d12fe8b7277645ebf8140b9
 +    return now_sp_no;
 +}
 +
-@@ -1991,9 +2030,2
+@@ -1991,9 +2034,2
 - 5ee2d062b92e29bb
 - 4f9b643cd7212eae
 - 6fdd2e928b7a4a40
@@ -107,13 +112,17 @@ to 9f95dea3826c4c818d12fe8b7277645ebf8140b9
 - d10b36aa74a59bcf
 +// Jep (co-op): defined in src/coop/coop_audio.cpp, which replaces this function.
 +// Jep (co-op): defined in src/coop/coop_audio.cpp, which replaces this function.
-@@ -2010,5 +2042,18
+@@ -2010,5 +2046,22
 - 5676c0c9af298253
 - 6c0d1c9ab811cc58
 - d8a2ab0814117ee8
 - d25b6f79ba7c5e29
 - e0404d5103edb108
 +void SetBGMFile(int set_no, unsigned int *buffer, std::string config_name, bool words = true) {
++    if (words && coop_bgm_stop_no >= 0) { // Jep (co-op, coop-houseload): a new set for the game: no stop pending for the old one
++        CoopLoadMark("music: the door's fade-out stop let go: a new set loads"); // (test hook)
++        coop_bgm_stop_no = -1;
++    }
 +    // Jep (co-op, coop-splitaudio): the game's words (now_bgm_*: what the game asked, in lockstep, read by its scripts) and this
 +    // copy's driver (coop_drv_bgm_*: what it plays, its own) are kept apart; words false loads the driver alone (the words already
 +    // name this set).
@@ -131,38 +140,38 @@ to 9f95dea3826c4c818d12fe8b7277645ebf8140b9
 ~2013 d25b6f79ba7c5e29|        |
 =2118 2c41207e245302b6
 +    }
-@@ -2030,0 +2076,2
+@@ -2030,0 +2084,2
 +    coop_drv_bgm_no = -1; // Jep (co-op, coop-splitaudio)
 +    coop_drv_bgm_play = BgmPlayState::Stopped;
-@@ -2054,0 +2102,6
+@@ -2054,0 +2110,6
 +        if (coop_drv_bgm_no != set_no) { // Jep (co-op, coop-splitaudio): the words have it, this copy's driver not: the driver alone
 ~2058 a6f694cbb4814243|            |
 ~2060 4829faf00f9db590|            |
 +                SetBGMFile(set_no, snd_read_buf, names.config, false);
 +            }
 +        }
-@@ -2073,0 +2127,6
+@@ -2073,0 +2135,6
 +        if (coop_drv_bgm_no != set_no) { // Jep (co-op, coop-splitaudio): the driver alone, at once (the game's own load waits on none)
 ~2058 a6f694cbb4814243|            |
 ~2060 4829faf00f9db590|            |
 +                SetBGMFile(set_no, snd_read_buf, names.config, false);
 +            }
 +        }
-@@ -2104,0 +2164,1
+@@ -2104,0 +2172,1
 +// Jep (co-op, coop-splitaudio): each of these keeps the game's words as retail does and drives this copy's driver by its own.
-@@ -2106,1 +2166,1
+@@ -2106,1 +2174,1
 - 501cd56dba74ab3d
 +    if (bgm_off == 0 && coop_drv_bgm_no >= 0 && coop_drv_bgm_play != BgmPlayState::Playing && !::coop::AudioDriverHeld()) {
-@@ -2107,0 +2168,3
+@@ -2107,0 +2176,3
 +        coop_drv_bgm_play = BgmPlayState::Playing;
 +    }
 =2106 501cd56dba74ab3d
-@@ -2113,2 +2176,2
+@@ -2113,2 +2184,2
 - 760780366d734ca8
 - c1d40873a34fb445
 +void CoopDriverBgmStop() {
 +    if (coop_drv_bgm_no >= 0 && coop_drv_bgm_play != BgmPlayState::Stopped) {
-@@ -2116,0 +2180,7
+@@ -2116,0 +2188,7
 +        coop_drv_bgm_play = BgmPlayState::Stopped;
 +    }
 +}
@@ -170,21 +179,21 @@ to 9f95dea3826c4c818d12fe8b7277645ebf8140b9
 =2113 760780366d734ca8
 +    CoopDriverBgmStop();
 =2114 c1d40873a34fb445
-@@ -2123,1 +2193,1
+@@ -2123,1 +2201,1
 - c1d40873a34fb445
 +    if (coop_drv_bgm_no >= 0 && coop_drv_bgm_play != BgmPlayState::Stopped) {
-@@ -2124,0 +2195,3
+@@ -2124,0 +2203,3
 +        coop_drv_bgm_play = BgmPlayState::Paused;
 +    }
 =2114 c1d40873a34fb445
-@@ -2130,1 +2203,1
+@@ -2130,1 +2211,1
 - 76512fd6e3c3535e
 +    if (coop_drv_bgm_no >= 0 && coop_drv_bgm_play == BgmPlayState::Paused) {
-@@ -2131,0 +2205,3
+@@ -2131,0 +2213,3
 +        coop_drv_bgm_play = BgmPlayState::Playing;
 +    }
 =2130 76512fd6e3c3535e
-@@ -2135,0 +2212,48
+@@ -2135,0 +2220,48
 +// Jep (co-op, coop-splitaudio): this copy's driver made to play what the game's words name (a copy whose place changed in a state
 +// set: coop_audio.cpp's AudioSnapshotApplied), by the game's own loads; the words are not touched.
 +void SndCoopDriverFollowWords() {
@@ -233,12 +242,44 @@ to 9f95dea3826c4c818d12fe8b7277645ebf8140b9
 +    return static_cast<int>(coop_drv_bgm_play);
 +}
 +
-@@ -2166,1 +2290,3
+@@ -2166,1 +2298,3
 - 959576d9fc02f274
 +            if (coop_drv_bgm_play != BgmPlayState::Stopped) { // Jep (co-op, coop-splitaudio): this copy's driver, as it plays
 ~2166 959576d9fc02f274|                |
 +            }
-@@ -2393,19 +2519,1
+@@ -2187,0 +2322,4
++    if (coop_bgm_stop_no >= 0) { // Jep (co-op, coop-houseload): the music wanted again: no stop pending
++        CoopLoadMark("music: the door's fade-out stop let go: a fade-in"); // (test hook)
++        coop_bgm_stop_no = -1;
++    }
+@@ -2215,0 +2354,17
++// Jep (co-op, coop-houseload, Jep 11-21: houses as short as possible): SndBgmFadeOutStop's fade-out (its volume down over ten
++// frames, then the music stopped) without waiting the ten frames out: the game's own fade steps it over the next ten (SndStep's
++// SndBgmFadeInOut) and stops it at its end. A house's door waited 166 ms on a black screen for it.
++void SndBgmFadeOutStopSoon() {
++    {
++        char line[96];
++        std::snprintf(line, sizeof line, "music: the door's fade-out asked (track %d playing %d volume %d)", now_bgm_no, static_cast<int>(now_bgm_play),
++                      now_bgm_vol);
++        CoopLoadMark(line); // (test hook)
++    }
++    if (now_bgm_no < 0 || now_bgm_play == BgmPlayState::Stopped) {
++        return;
++    }
++    coop_bgm_stop_no = now_bgm_no;
++    SndBgmFadeOut(10, 0);
++}
++
+@@ -2216,0 +2372,8
++    if (coop_bgm_stop_no >= 0 && bgm_fade == BgmFade::None) { // Jep (co-op, coop-houseload): SndBgmFadeOutStopSoon's fade is over
++        const bool same = coop_bgm_stop_no == now_bgm_no;
++        coop_bgm_stop_no = -1;
++        if (same) {
++            SndBgmStop();
++            CoopLoadMark("music: the door's fade-out over, the music stopped"); // (test hook)
++        }
++    }
+@@ -2393,19 +2556,1
 - dfbbba3fbb47fa0e
 - 76fbff90954899ec
 - e3b0c44298fc1c14
@@ -259,18 +300,18 @@ to 9f95dea3826c4c818d12fe8b7277645ebf8140b9
 - e3b0c44298fc1c14
 - 54a9260f25582e84
 +// Jep (co-op): defined in src/coop/coop_audio.cpp, which replaces this function.
-@@ -2414,0 +2523,1
+@@ -2414,0 +2560,1
 + * Jep (co-op): out of the anonymous namespace: coop_audio.cpp plays the partner's sounds through it.
-@@ -2431,2 +2539,0
+@@ -2431,2 +2576,0
 - 0fdd034175cd9c06
 - e3b0c44298fc1c14
-@@ -2460,0 +2568,1
+@@ -2460,0 +2605,1
 +    vol = ::CoopSharedSeVolume(se_no, vol); // Jep (co-op, coop-onesound): a shared world loop plays from one window on this PC
-@@ -2508,0 +2617,3
+@@ -2508,0 +2654,3
 +    if (!CoopFootSoundHeard(position)) { // coop-herscreen: a villager's step this copy's player would not hear (coop_town.cpp)
 +        return;
 +    }
-@@ -2837,15 +2948,1
+@@ -2837,15 +2985,1
 - d280fdf4fe70ea9a
 - c2b31e8218dae255
 - e3b0c44298fc1c14

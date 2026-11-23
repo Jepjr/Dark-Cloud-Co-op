@@ -2,8 +2,9 @@
 target port/src/game/edit_in.cpp
 base port/src/game/edit_in.cpp
 from be08e56b263225baf469f5c95f5b205a5d38d1fd
-to 1ce5947d311471905aa3567b5276c1bc92b9f757
-@@ -59,0 +60,10
+to 3bc4d25f7866fb771a779c5b2bf86447dcd17e25
+@@ -59,0 +60,11
++#include "coop/coop_loadprof.hpp" // coop-houseload: a load's parts timed (test hook)
 +#include "coop/coop_worlds.hpp" // coop-worlds: the story guard
 +#include "coop/coop_townmenu.hpp" // coop-crashmenuchar: the menu work area
 +#include "coop/coop_actor.hpp"  // opt8: the player table (kMaxPlayers)
@@ -14,34 +15,51 @@ to 1ce5947d311471905aa3567b5276c1bc92b9f757
 +#include "coop/coop.hpp"       // coop-housecrash: TestEnv
 +#include "coop/coop_core.hpp"  // coop-wave3: Mutated (StepWater)
 +#include "coop/coop_camera.hpp" // coop-wave3 part 2: CameraRX (his room camera)
-@@ -61,0 +72,2
+@@ -61,0 +73,2
 +unsigned int PortRandState();                   // coop-wave3: StepWater (app/runtime.cpp)
 +void         PortRandSetState(unsigned int state);
-@@ -103,0 +116,1
+@@ -103,0 +117,1
 +void StepWaterRipples(); // coop-wave3
-@@ -171,0 +185,4
+@@ -171,0 +186,4
 +// coop-scenejoin: the room's event under way is a story scene (CoopWorldsSceneEvent: its number, else 0). A static of this
 +// file, so the state set carries it to a copy that merges into the scene.
 +int coop_scene_event;
 +
-@@ -236,0 +254,4
+@@ -236,0 +255,4
 +int EdInSceneEvent() {
 +    return coop_scene_event;
 +}
 +
-@@ -390,1 +411,1
+@@ -390,1 +412,1
 - 72eae531acd0f039
 +    if (start_event_no <= 0 && !CoopWorldsHoldStoryEvent(EdEventData, event_no)) { // coop-worlds: story waits for Toan
-@@ -435,1 +456,1
+@@ -435,1 +457,1
 - e68316594987ee9c
 +    EdMenuBuffer.base = CoopTownMenuWorkBuffer(reinterpret_cast<u_char *>(read_buffer) - 0x180000); // coop-crashmenuchar: a block of its own
-@@ -524,1 +545,2
+@@ -462,0 +485,1
++    CoopLoadMark("EditInInit: LoadScript"); // coop-houseload
+@@ -471,0 +495,1
++    CoopLoadMark("EditInInit: LoadTexture"); // coop-houseload
+@@ -480,0 +505,1
++    CoopLoadMark("EditInInit: LoadInfo+LoadData"); // coop-houseload
+@@ -488,0 +514,1
++    CoopLoadMark("EditInInit: LoadChara"); // coop-houseload
+@@ -519,0 +546,1
++    CoopLoadMark("EditInInit: player placed, door sound, EdMoveCharaInit"); // coop-houseload
+@@ -524,1 +551,2
 - 9af73ae65539365b
 +    // coop-p2scene: a story arrival (the mayor's first visit) waits for Toan on player 2's copy apart.
 +    start_event_no = CoopWorldsHoldArrivalEvent(EdEventData, EdInteriorStartEvent) ? -1 : EdInteriorStartEvent;
-@@ -536,0 +559,1
+@@ -532,0 +561,1
++    CoopLoadMark("EditInInit: EdInitEventParam+InitWorkBuffer"); // coop-houseload
+@@ -534,0 +564,1
++    CoopLoadMark("EditInInit: EdSaveFrameImageInit"); // coop-houseload
+@@ -535,0 +566,1
++    CoopLoadMark("EditInInit: EdInitMenu"); // coop-houseload
+@@ -536,0 +568,2
++    CoopLoadMark("EditInInit: EdInitSoundSrc"); // coop-houseload
 +    CoopWorldsInteriorStarted(); // coop-housemerge: the host's checkpoint at a building's start, a joiner's catch-up there
-@@ -539,0 +563,92
+@@ -539,0 +573,92
 +// coop-stage4 4c: a retail menu goes on as a local one over a merge: the room's back in its walk under it.
 +void EdInMenuToWalk() {
 =502 c35d8c2853e0239c
@@ -134,16 +152,23 @@ to 1ce5947d311471905aa3567b5276c1bc92b9f757
 +
 +} // namespace
 +
-@@ -547,4 +662,3
+@@ -547,4 +672,5
 - 810987a185c713b3
 - 11c8a039689a55c3
 - d625d7ab43bcf189
 - 0115d62c08780ac0
++    if (static int marked = 0; EdIn_loop_counter == 0 || marked < 3) { // coop-houseload: the room's first ticks
++        marked = EdIn_loop_counter == 0 ? 0 : marked;
++        if (marked++ < 3) {
++            CoopLoadMark("room: a loop tick begins");
++        }
+@@ -553,1 +679,16
+- 5b6c22d3b5a19e4a
 +    // coop-worlds: a test's copy inside a building leaves it by its door (DC_WORLDS_TEST_LEAVE_BUILDING).
 +    if (CoopWorldsTestLeaveBuilding()) {
 +        return 1;
-@@ -553,1 +667,11
-- 5b6c22d3b5a19e4a
++    }
++
 +    // coop-roompause (Jep 11-21): every player in the room in a menu: its object animations, water and people hold, as under retail's
 +    // room menu (MENU_INIT/MENU below step none of them); the first player out and they step again, this tick. Asked before the room's
 +    // first step puts her body away (her place as her last step left it).
@@ -155,15 +180,15 @@ to 1ce5947d311471905aa3567b5276c1bc92b9f757
 +    EdSetKeyMode(CoopTownRoomKeyMode(EdSystemMesCheck() != 0, EdCheckItemOver() != 0));
 +
 +    if (EdPadDown(0x800, 4) && !CoopTalkHoldsWalker()) { // opt8: no pause through his talk (retail's talk mode opens none)
-@@ -571,1 +695,1
+@@ -571,1 +712,1
 - 276525510e748b6d
 +            for (int i = 0; i < obj_anime_num && !room_still; i++) { // coop-roompause: nor with every player in a menu
-@@ -580,1 +704,3
+@@ -580,1 +721,3
 - b4d67f1cf6401a1a
 +            if (!room_still) {
 +                StepWater();
 +            }
-@@ -584,2 +710,29
+@@ -584,2 +727,29
 - a955f9a7f18324a3
 - 7d2bf982d3417bba
 +    // coop-roomevent: through her room event Toan walks on, his camera held to the room's markers as he walks.
@@ -195,18 +220,18 @@ to 1ce5947d311471905aa3567b5276c1bc92b9f757
 +        }
 +
 +        StepWater();
-@@ -589,0 +743,3
+@@ -589,0 +760,3
 +    // opt8: together, a talk on the room's talk mode moves into its player's slot and the room walks (one talk path for every player).
 +    CoopTalkIntoSlots();
 +
-@@ -592,1 +748,1
+@@ -592,1 +765,1
 - a1761d87099b1a63
 +            if (EdIn_loop_counter > 0 && !CoopTalkHoldsWalker()) { // opt8: the game's player stands through its own talk (its slot's step stands it)
-@@ -598,0 +755,3
+@@ -598,0 +772,3
 +                if (room_still) { // coop-roompause: they stand on their frame, as under retail's room menu
 +                    break;
 +                }
-@@ -613,1 +772,11
+@@ -613,1 +789,11
 - fe2b6f6081adf403
 +
 +            // coop-roomevent: her room event (her body its main character): Toan walks on with his own camera; nothing of his
@@ -219,11 +244,11 @@ to 1ce5947d311471905aa3567b5276c1bc92b9f757
 ~613 fe2b6f6081adf403|                |
 +            }
 +
-@@ -614,0 +784,1
+@@ -614,0 +801,1
 +            CoopTownHerRoomEventStepIn(); // coop-roomevent: her pad and bag the game's for its step
-@@ -615,0 +786,1
+@@ -615,0 +803,1
 +            CoopTownHerRoomEventStepOut();
-@@ -617,1 +788,7
+@@ -617,1 +805,7
 - 4151c43150ffd501
 +            if (result != 0 && hers) {
 +                // coop-roomevent: hers is over; it takes nobody out, and his camera stays his. coop-hertalk: her villager's
@@ -232,13 +257,13 @@ to 1ce5947d311471905aa3567b5276c1bc92b9f757
 =618 742f81f9e319e345
 =619 a4bd14fd21501d1f
 +            } else if (result != 0) {
-@@ -651,0 +829,5
+@@ -651,0 +846,5
 +
 +            if (result != 0 && hers && !CoopTownHerTalkOn()) {
 +                CoopTownHerRoomEventEnd(result); // coop-roomevent: Toan the event's main character again, her walk on
 +            }
 +
-@@ -680,0 +863,11
+@@ -680,0 +880,11
 +
 +                // coop-pt1106-batch: his door opened together: the split now, her copy staying inside as hers (her fade in).
 +                if (CoopWorldsDoorWindowBy() == 1) {
@@ -250,16 +275,16 @@ to 1ce5947d311471905aa3567b5276c1bc92b9f757
 ~704 84f1af88f2b806f0|                        |
 +                    }
 +                }
-@@ -731,1 +924,1
+@@ -731,1 +941,1
 - 67bbaf7214eedf08
 +                const int result = CoopTownTestTalkShop(EdTalkMode(EdIn_Chara, nullptr, EdCheckViewMode(), &event_no)); // coop-p1parts: test hook
-@@ -752,0 +946,5
+@@ -752,0 +963,5
 +            // coop-roommenu: Toan stands and breathes, the room's people go on (not held on their frame).
 +            if (CoopRoomMenuStep()) {
 +                break;
 +            }
 +
-@@ -767,1 +965,26
+@@ -767,1 +982,26
 - c40c4cf338971e91
 +            CoopRoomMenuStep(); // coop-roommenu
 +            CoopTownNoteRoomMode(static_cast<int>(GameMode)); // coop-roommenu: the room's mode is this file's own
@@ -287,10 +312,10 @@ to 1ce5947d311471905aa3567b5276c1bc92b9f757
 +            }
 +
 +            if (menu_done != 0) {
-@@ -789,0 +1013,2
+@@ -789,0 +1030,2
 +    CoopTownRoomStillTrace(static_cast<int>(GameMode), EdInInfo->obj_anime, obj_anime_num); // coop-roompause: the test's numbers (DC_COOP_DEBUG)
 +
-@@ -794,0 +1020,30
+@@ -794,0 +1037,30
 +    // coop-hertalk: her talk steps beside the room's walk or his menu (with her body, her pad, her view), so his walk, his
 +    // doors and his menu go on through it. coop-talks2: and beside his own talk or scripted event (her talk's state and window
 +    // are her own, swapped in around this step). opt8: every player's talk, one step from its slot: the game's player's too
@@ -321,13 +346,13 @@ to 1ce5947d311471905aa3567b5276c1bc92b9f757
 +        }
 +    }
 +
-@@ -795,0 +1051,5
+@@ -795,0 +1068,5
 +
 +    // coop-roomevent: his camera follows him on through her event.
 +    if (CoopTownHerRoomEventOn() && EdIn_NowCamera != &EdIn_MainCamera) {
 +        EdIn_MainCamera.Step(1);
 +    }
-@@ -811,1 +1071,12
+@@ -811,1 +1088,12
 - ef8de551661b9359
 +    // coop-inbuild: player 2's copy draws the room from her own camera (the drawing only; the shared view and random state
 +    // back after the frame).
@@ -341,7 +366,7 @@ to 1ce5947d311471905aa3567b5276c1bc92b9f757
 +
 +    CoopTownRoomMenuDrawn(room_drawn, MGGetProjection(), EdInInfo->projection); // coop-roommenu: the test's trace
 +    if (room_drawn) {
-@@ -817,1 +1088,10
+@@ -817,1 +1105,10
 - f1deb709914a3252
 +    CoopP2TownMenuDraw(); // coop-inbuild: player 2's own menu (her copy; the other out of sight)
 +    CoopTownViewEnd(EdIn_NowCamera); // coop-inbuild
@@ -353,7 +378,7 @@ to 1ce5947d311471905aa3567b5276c1bc92b9f757
 +    CoopTownMenuStepEnd();
 +
 +    if (menu_ready) {
-@@ -823,1 +1103,11
+@@ -823,1 +1120,11
 - aa67a7c749a492c9
 +    // coop-roommenu: test hook (DC_COOP_TEST_ROOM_MENU): his battle menu opens, as from his Triangle.
 +    if (GameMode == EdInMode::WALK && CoopTownRoomMenuTestOpen()) {
@@ -366,22 +391,22 @@ to 1ce5947d311471905aa3567b5276c1bc92b9f757
 +    // coop-inbuild: as in town, his waits while player 2's own is opening (CoopP2TownMenuBlocksP1).
 +    if (GameMode == EdInMode::WALK && !CoopP2TownMenuBlocksP1() &&
 +        ((EdPadDown(0x10, 1) != 0 && EdIn_loop_counter >= 2 && !CoopTalkHoldsWalker()) || EdIn_goto_menu != 0 || (SystemMesCheck() == 0 && EdCheckItemOver() != 0))) { // opt8: no menu through his talk
-@@ -832,0 +1123,1
+@@ -832,0 +1140,1
 +            coop::SoundOwner sound(1); // coop-menuse: his room's menu opening sounds on his copy
-@@ -834,1 +1125,4
+@@ -834,1 +1142,4
 - cb6db11ee237f120
 +            CoopTownNoteMenu(menu); // coop-inbuild
 +            if (!CoopTownP1MenuOpensLocal(menu)) { // coop-stage4 4b: linked, his battle menu is his copy's own; the room walks on
 ~834 cb6db11ee237f120|                |
 +            }
-@@ -837,0 +1132,6
+@@ -837,0 +1149,6
 +    // coop-stage4 4b: his local menu's way out of the room, on every copy on its close command's tick (as retail's close).
 +    if (GameMode == EdInMode::WALK && CoopTownP1MenuTakeRoomOut()) {
 ~772 f55e99f617fa3977|        |
 +        return 1;
 +    }
 +
-@@ -859,0 +1160,47
+@@ -859,0 +1177,47
 +    // coop-heldscene: a story arrival her copy held plays for player 1 once he is in the room with her (after her merge).
 +    // (another event starting this step: not a free step, -1)
 +    if (const int again = CoopWorldsArrivalAgain(EdEventData, EdInteriorStartEvent,
@@ -429,34 +454,34 @@ to 1ce5947d311471905aa3567b5276c1bc92b9f757
 +        coop_scene_event = 0; // coop-scenejoin
 +    }
 +
-@@ -860,0 +1208,3
+@@ -860,0 +1225,3
 +        // coop-scenejoin: asked before its first step, which may write its story flag
 +        const int scene = start_system_event <= 0 && CoopWorldsSceneEvent(EdEventData, start_event_no) ? start_event_no : 0;
 +
-@@ -868,0 +1219,4
+@@ -868,0 +1236,4
 +            coop_scene_event = scene;
 +            if (scene > 0) {
 +                std::fprintf(stderr, "coop-town: story scene %d starts in %s (link tick %lld)\n", scene, EdInteriorName, (long long) NetplayLinkTick());
 +            }
-@@ -880,0 +1235,4
+@@ -880,0 +1252,4
 +    if (her_in) {
 +        CoopTownHerRoomEventInitOut(GameMode == EdInMode::EVENT, GameMode == EdInMode::TALK); // coop-roomevent
 +    }
 +
-@@ -964,0 +1323,3
+@@ -964,0 +1340,3
 +    // coop-roomevent: her event's pictures and item out of sight on his copy.
 +    const bool her_event_hidden = GameMode == EdInMode::EVENT && CoopTownRoomEventHiddenBegin();
 +
-@@ -972,0 +1334,2
+@@ -972,0 +1351,2
 +    CoopTownRoomEventHiddenEnd(her_event_hidden, false);
 +
-@@ -978,1 +1341,1
+@@ -978,1 +1358,1
 - 89b4d9644391e621
 +    if (CoopTownEyeOnThisScreen()) { // coop-pt1108f
-@@ -991,1 +1354,1
+@@ -991,1 +1371,1
 - 078b9e77275076b3
 +        event = (ED_EVENT_INFO *) CoopTownRoomEventForToan(&EdEventInfo); // coop-roomevent: Toan is not her event's player
-@@ -995,1 +1358,18
+@@ -995,1 +1375,18
 - 947859b99d221dda
 +    // coop-p2skin: player 2's copy apart draws her in Toan's place, so Toan himself is not drawn (as outside).
 +    if (CoopTownSkinsToan()) {
@@ -476,13 +501,13 @@ to 1ce5947d311471905aa3567b5276c1bc92b9f757
 +
 +    CoopTownInteriorDrawn(CoopTownSkinsToan());
 +    CoopTownDraw(); // coop-p2skin: her member, when drawn in his place; coop-inbuild: her character beside him, together
-@@ -1030,0 +1411,3
+@@ -1030,0 +1428,3
 +    // coop-roomevent: her event's sprites and windows out of sight on his copy.
 +    const bool her_windows_hidden = GameMode == EdInMode::EVENT && CoopTownRoomEventHiddenBegin();
 +
-@@ -1035,0 +1419,1
+@@ -1035,0 +1436,1
 +        // (opt8: together a talk draws from its slot, below; the room's own talk mode is a talk apart)
-@@ -1044,0 +1429,13
+@@ -1044,0 +1446,13
 +    CoopTownRoomEventHiddenEnd(her_windows_hidden, false); // coop-roomevent
 +
 +    // coop-talks2: her talk's window, her own, swapped in to draw (out of sight on his copy; it steps as it draws). opt8: every
@@ -496,16 +521,16 @@ to 1ce5947d311471905aa3567b5276c1bc92b9f757
 +        }
 +    }
 +
-@@ -1115,0 +1513,2
+@@ -1115,0 +1530,2
 +    // coop-roomevent: her event's fade out of sight on his copy (till it has cleared after her event).
 +    const bool her_fade_hidden = CoopTownRoomFadeHiddenBegin();
-@@ -1116,0 +1516,1
+@@ -1116,0 +1533,1
 +    CoopTownRoomEventHiddenEnd(her_fade_hidden, true);
-@@ -1160,0 +1561,3
+@@ -1160,0 +1578,3
 +// coop-wave3 (local-first Wave 3, as coop-worlds' town CEditGround::StepWater): the ripples' draws of the random generator do not
 +// step the game's state. Whether a surface is in view (CWater::CheckClip, the last draw's view) is this copy's own camera's, so
 +// two copies whose players look differently would draw other numbers. DC_COOP_MUTATE=indoor_water_rand (twin): they step it.
-@@ -1161,0 +1565,9
+@@ -1161,0 +1582,9
 +    const unsigned int state = PortRandState();
 +
 +    StepWaterRipples();
@@ -515,18 +540,18 @@ to 1ce5947d311471905aa3567b5276c1bc92b9f757
 +}
 +
 +void StepWaterRipples() {
-@@ -1230,0 +1643,6
+@@ -1230,0 +1660,6
 +    // coop-roomevent: through her room event he only walks: his events, talks and doors wait (one event in the room at a time).
 +    // (coop-talks2: not through her talk: it has its own talk state and window, beside his)
 +    if (CoopTownHerRoomEventOn()) {
 +        return;
 +    }
 +
-@@ -1241,1 +1659,2
+@@ -1241,1 +1676,2
 - eb049e4e93e22d10
 +    // (coop-pt1106-batch: not while a door of hers opens together, CoopWorldsDoorWindowBy)
 +    if (EdMoveCharaInfo.acted == 0 && EdPadDown(0x40, 1) != 0 && CoopWorldsDoorWindowBy() == 0) {
-@@ -1270,0 +1690,11
+@@ -1270,0 +1707,11
 +
 +            // coop-inbuild: linked and together, player 2 away from this door stays inside: her copy does not go out
 +            // (CoopWorldsLeaveBuildingBy splits the pair there; its player now stands where she stood).
@@ -538,19 +563,19 @@ to 1ce5947d311471905aa3567b5276c1bc92b9f757
 +                EdFadeIn(1, 0.0f, 0.0f, 0.0f);
 ~704 84f1af88f2b806f0|                |
 +            }
-@@ -1282,2 +1712,3
+@@ -1282,2 +1729,3
 - a6a7d6c9f40c69bf
 - 428d2a92208c059a
 +    // coop-wave3 part 2: his room camera turns by his own controller as read now on his copy, the agreed pad elsewhere
 +    const float horizontal = MouseLookTurn(camera, 0.04f, coop::CameraRX(0, GamePad.GetRXf()));
 +    camera->AddHeight(-MouseLookRise(camera, coop::CameraRY(0, GamePad.GetRYf()), 30.0f));
-@@ -1291,1 +1722,1
+@@ -1291,1 +1739,1
 - 784359d2237d7262
 +    if (coop::CameraOn(0, GamePad.On(PAD_R1), coop::kCameraR1) != 0) {
-@@ -1295,1 +1726,1
+@@ -1295,1 +1743,1
 - 0e3fc2716e5349bb
 +    if (coop::CameraOn(0, GamePad.On(PAD_L1), coop::kCameraL1) != 0) {
-@@ -1473,0 +1905,180
+@@ -1473,0 +1922,180
 +// coop-inbuild: the interior's camera markers as SetCameraPos reads them (up to eight, in its order), for player 2's own
 +// camera indoors; SetCameraPos's own state (active_camera, camera_change_count) is left alone.
 +int InteriorCameras(INTERIOR_CAMERA *cameras) {
@@ -731,7 +756,7 @@ to 1ce5947d311471905aa3567b5276c1bc92b9f757
 +
 +namespace {
 +
-@@ -2181,0 +2793,5
+@@ -2181,0 +2810,5
 +// coop-wave3 test hook (coop_camera.cpp's camera scramble): the room's own follow camera.
 +CCameraFollow *CoopRoomCamera() {
 +    return &EdIn_MainCamera;
