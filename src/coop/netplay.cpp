@@ -164,6 +164,16 @@ extern int        effect_count; // effectmacro.cpp: the effects' clock (a resync
 void CoopStallAdopt();
 void CoopStallSample(const char *where, bool inside, long long quiet_ms, long ticks, long long calls);
 
+// coop-dropfreeze (below, with LinkedCheckIn): the host's hold of a silent copy and the held copy's play of it.
+constexpr int           kHoldAfterMs = 750; // coop-dropfreeze: a silent copy's quiet before it is held (below, with LinkedCheckIn)
+constexpr std::uint32_t kHoldMagic = 0x44434448;       // "HDCD": the host's hold: its pads of the held ticks
+constexpr std::uint32_t kHoldReportMagic = 0x44434452; // "RDCD": the held copy's word of how far it has played them
+static void HoldReset();
+static void HoldReceive(std::uint32_t magic, const unsigned char *buffer, int got, int from);
+static bool HeldSkipsInput(std::int64_t frame);
+static bool HostHolds(int player, std::int64_t tick);
+bool        NetplayHeldReplaying();
+
 namespace dc::battlemenu {
 bool BattleMenuQuitConfirmActive(); // (port/src/battlemenu/main_ring.cpp: a chooser of the ring is up)
 } // namespace dc::battlemenu
@@ -758,8 +768,10 @@ constexpr int kWaitMs = 5000;
 // A copy whose ticks stop for kBusyAfterMs (a slow load: a town, a floor, a save) says so every
 // kBusyEveryMs from a thread of its own (Keepalive), and the other copy then waits for it up to kLoadWaitMs
 // instead of kWaitMs.
-constexpr int kBusyAfterMs = 1000;
-constexpr int kBusyEveryMs = 500;
+// coop-dropfreeze: from 200 ms, every 100 ms (was 1000 and 500), so a copy whose game is only busy (a load, a save) is never
+// quiet as long as kHoldAfterMs: only a copy whose whole process or network has stopped is held.
+constexpr int kBusyAfterMs = 200;
+constexpr int kBusyEveryMs = 100;
 constexpr int kLoadWaitMs = 120000;
 
 // A resync starts this many ticks (beyond the input delay) after the host sees the copies part, so
@@ -2028,7 +2040,11 @@ void Keepalive() {
             }
         }
 
-        if (!off && !g_keepalive_on.load()) {
+        // (coop-dropfreeze: apart, still every 500 ms, as before the linked Busy's pace went to kBusyEveryMs)
+        static std::int64_t apart_said = 0;
+
+        if (!off && !g_keepalive_on.load() && NowMs() - apart_said >= 500) {
+            apart_said = NowMs();
             CoopWorldsKeepaliveApart(); // coop-hostquit: apart, the same word on the worlds channel (its game not ticking: a load)
         }
         if (off || !g_keepalive_on.load() || NowMs() - g_last_tick_ms.load() < kBusyAfterMs || NowMs() < g_test_frozen_until_ms.load()) {
@@ -3151,6 +3167,7 @@ std::uint8_t JoinLoadHelloWord() {
 }
 
 void Close(const char *why) {
+    HoldReset(); // coop-dropfreeze
     SayGaveUp(); // coop-catchupdrop: under this link's session, before the new one below
     JoinLoadNoteDrop(std::strncmp(why, "went apart", 10) == 0); // coop-joinload: the rejoin exception's floor
     g_went_down = true;
@@ -3705,6 +3722,7 @@ bool Begin(const NetplayHello &mine) {
     LinkPeer().peer_gave_up = false;
     LinkPeer().peer_ended = false; // coop-quittitle
     LinkPeer().peer_ending = false; // coop-savelocal
+    HoldReset();                    // coop-dropfreeze: no hold carried into a new link
     g_ending_taken = false;     // coop-savelocal: a new link, a new session's ending
     LinkPeer().peer_apart_at = -1;
     LinkPeer().apart_heard = false;
@@ -5519,12 +5537,14 @@ double StarSlowestRtt(int but) {
     return slowest;
 }
 
+static void HoldFilter(Packet &packet); // coop-dropfreeze (below, with LinkedCheckIn)
+
 // Whether every other copy's pad for tick is here (two players: the one peer's, as before).
 bool PadsHave(std::int64_t tick) {
     const std::uint8_t copies = CopiesAt(tick);
 
     for (int p = 1; p <= coop::kMaxPlayers; p++) {
-        if (p != g_link.player && (copies & CopyBit(p)) != 0 && PadSlot(p, tick).frame != tick) {
+        if (p != g_link.player && (copies & CopyBit(p)) != 0 && PadSlot(p, tick).frame != tick && !HostHolds(p, tick)) { // (coop-dropfreeze: or held)
             return false;
         }
     }
@@ -8459,9 +8479,14 @@ void ReceivePass(std::chrono::steady_clock::time_point pass_from) {
 
         LinkPeer().word_at = std::chrono::steady_clock::now(); // coop-falsedrop: any word of the link's (past the test's deaf window)
 
-        if (magic == kMagic && got == (int) sizeof(Packet)) {
+        if (magic == kHoldMagic || magic == kHoldReportMagic) { // coop-dropfreeze
+            HoldReceive(magic, buffer, got, from);
+        } else if (magic == kMagic && got == (int) sizeof(Packet)) {
             Packet packet;
             std::memcpy(&packet, buffer, sizeof packet);
+            if (g_link.player == 1) {
+                HoldFilter(packet); // coop-dropfreeze: a held player's own pads of its held ticks are not the lockstep's
+            }
             if (g_link.player == 1 && PeerOfPlayer((int) packet.player) == from) {
                 RelayTick(packet, from); // coop-six wave 3 (T5): a joiner's pads on to the others
             }
@@ -13071,8 +13096,10 @@ bool NetplayCatchingUp() {
     // (w-world-split -Case merge-catchup -SplitAfterJoin, coop-leaverace).
     static const bool slow_last = TestEnvOn("DC_NETPLAY_TEST_SLOW_LAST_BLOB");
 
-    return g_catch.active && TakesState() && g_solo.on && g_link.tick + 1 < g_catch.have_to && !NetplayMutated("slow_catchup") &&
-           !(slow_last && g_catch.join_tick >= 0);
+    // coop-dropfreeze: and a held copy playing the host's hold, as fast as it can and undrawn
+    return (g_catch.active && TakesState() && g_solo.on && g_link.tick + 1 < g_catch.have_to && !NetplayMutated("slow_catchup") &&
+            !(slow_last && g_catch.join_tick >= 0)) ||
+           NetplayHeldReplaying();
 }
 
 // coop-b4arrive: this copy joins the other's floor over its own arrival as it plays (a pick join: before the link
@@ -15531,6 +15558,8 @@ void StarDrop(int player, std::int64_t tick, const char *why) {
 
 // The host's wait for a tick in a star: each copy whose pad has not come is checked on by itself, in its own scope (its Leave,
 // its silence and the check-in's probes, as the one peer's are below). True when one is gone (the set changed: look again).
+static bool HoldAllowed(int player, std::int64_t tick);                                          // coop-dropfreeze (below)
+static void HoldBegin(int player, std::int64_t tick, long long quiet, const LinkCheck &check); // (below)
 bool StarWaitStep(std::int64_t tick, LinkCheck *checks) {
     if (g_link.player != 1 || !StarCopies()) {
         return false;
@@ -15544,7 +15573,7 @@ bool StarWaitStep(std::int64_t tick, LinkCheck *checks) {
         if ((copies & CopyBit(p)) == 0 || k < 0) {
             continue;
         }
-        if (PadSlot(p, tick).frame == tick) {
+        if (PadSlot(p, tick).frame == tick || HostHolds(p, tick)) { // (coop-dropfreeze: a held one's check-in is HoldsTick's)
             checks[k] = LinkCheck{};
             continue;
         }
@@ -15557,6 +15586,13 @@ bool StarWaitStep(std::int64_t tick, LinkCheck *checks) {
         const auto      word = std::max(LinkPeer().peer_busy_at, LinkPeer().word_at);
         const long long quiet = (long long) std::chrono::duration_cast<std::chrono::milliseconds>(now - word).count();
 
+        // coop-dropfreeze: quiet for kHoldAfterMs, it is held (the host and every other joiner play on; its check-in goes on in
+        // HoldsTick): its pad of this tick is the hold's, so the wait looks again. DC_NETPLAY_MUTATE=star_hold_off (twin): as before.
+        if (quiet > kHoldAfterMs && !NetplayMutated("star_hold_off") && HoldAllowed(p, tick)) {
+            HoldBegin(p, tick, quiet, checks[k]);
+            checks[k] = LinkCheck{};
+            return true;
+        }
         if (LinkedCheckIn(checks[k], tick, quiet, kCheckInAfterMs)) {
             StarDrop(p, tick, "it answered none of the check-in's probes");
             return true;
@@ -15586,6 +15622,581 @@ void FreezeTest(std::int64_t tick) {
     std::this_thread::sleep_for(std::chrono::milliseconds(ms));
     std::fprintf(stderr, "netplay: test: this copy (player %d) was frozen %d ms: playing again\n", g_link.player, ms);
     std::fflush(stderr);
+}
+
+// coop-dropfreeze (the cross-PC test of 11-22: a joiner's copy killed on another PC stood the host's game 16 s, and ~37 s with no
+// return, since the PC there sends no word that its port is closed; on one PC, with that word, still 11.5 s of probes): the host's
+// wait on a silent copy is a hold, never a stop (Jep's rule: the host never waits for a joiner). Quiet for kHoldAfterMs (under a
+// second's hitch; a lockstep wait that long is no network jitter's) in the wait for its tick, that player is held from that tick (the
+// hold's from): its pads at rest and no command of its, on the host and, relayed by the host, on every other joiner of a star, so its
+// body stands and every other copy plays on; the check-in (LinkedCheckIn) goes on beside the host's play and decides, as before,
+// whether it is gone (Jep's rule: never gone from silence alone). The link and its session stay; nothing is said to the players.
+// Each player is held by itself ([kMaxPlayers]); the others play on. The host keeps the lockstep's played pads of every copy, tick by
+// tick (kHoldBackTicks before any hold, all of it while one is on). A held copy that comes back (alive all along: frozen, starved,
+// its network cut) hears its hold and plays the held ticks as the host played them, every copy's pads from the host's record (its
+// own at rest from the hold's from), unpaced and undrawn (NetplayCatchingUp), saying how far it is (LinkHoldReport); once it is
+// within kHoldCloseTicks of the host's tick, the host names the tick from which its pads count again (the release: past its newest
+// pad and the input delay), and it is in the lockstep from there. Neither copy reloads. A copy that cannot play the hold (it played
+// past the hold's from, or is behind the record) gives its link up (Close) as before. A held player found gone leaves the lockstep
+// as before (a star's StarDrop, a two-player link's Close). DC_NETPLAY_MUTATE=wait_on_silence (twin): the host waits as before.
+constexpr int kHoldBackTicks = 64;
+constexpr int kHoldCloseTicks = 30;
+constexpr int kHoldLeadTicks = 10;
+constexpr int kHoldWires = 40;
+constexpr int kHoldPacketsPerPass = 8;
+
+#pragma pack(push, 1)
+struct HoldWire {
+    std::uint8_t player; // whose pad
+    std::uint8_t mask;   // the tick's copies the record holds (bit player - 1)
+    Entry        e;      // (its frame the tick)
+};
+
+struct LinkHoldPacket {
+    std::uint32_t magic;
+    std::uint32_t player;  // the sender (the host)
+    std::uint32_t session;
+    std::uint32_t held;    // the player held
+    std::uint32_t from;    // the first held tick
+    std::uint32_t held_to; // the host's last tick played (kNone: none yet)
+    std::uint32_t release; // the tick its pads count again (kNone: not named yet)
+    std::uint32_t base;    // the record's first tick for this hold
+    std::uint32_t count;
+    HoldWire      wires[kHoldWires];
+};
+
+struct LinkHoldReport {
+    std::uint32_t magic;
+    std::uint32_t player;
+    std::uint32_t session;
+    std::uint32_t tick;    // the tick this copy plays next
+    std::uint32_t have_to; // the hold's record held whole up to (kNone: none)
+    std::uint32_t newest;  // its own newest pad's frame
+};
+#pragma pack(pop)
+static_assert(sizeof(LinkHoldPacket) <= sizeof(Chunk), "a hold packet fits the receive buffer");
+
+// One tick of the lockstep as the host played it: every copy's pad and command.
+struct PlayedTick {
+    std::int64_t tick = -1;
+    std::uint8_t mask = 0;
+    Entry        pads[coop::kMaxPlayers] = {};
+};
+
+// The host's side of one player's hold.
+struct SeatHold {
+    bool                                  on = false;
+    std::int64_t                          from = -1, release = -1, held_to = -1, base = -1;
+    LinkCheck                             check; // the check-in, carried from the wait it began in
+    std::chrono::steady_clock::time_point began{}, sent_at{};
+    std::int64_t                          peer_tick = -1, peer_have = -1, peer_newest = -1;
+    bool                                  heard = false; // a word of the held copy's since the hold began
+    bool                                  dropping = false; // found gone in a star: at rest till it leaves the set (its release)
+    bool                                  released_said = false;
+    std::chrono::steady_clock::time_point said_at{};
+    long long                             packets = 0;
+};
+static SeatHold                g_holds[coop::kMaxPlayers]; // by player - 1 (the host's)
+static std::deque<PlayedTick>  g_played;                   // the host: the lockstep as played (kHoldBackTicks, all of it while held)
+
+// The held copy's side.
+struct LinkHeld {
+    bool                                  in = false;
+    bool                                  cannot = false;
+    char                                  why[96] = "";
+    std::int64_t                          from = -1, release = -1, held_to = -1, base = -1, have_to = -1, began_tick = -1;
+    std::int64_t                          done_from = -1; // the last hold played through (its late packets are not a new one)
+    std::vector<PlayedTick>               got;            // from base
+    std::vector<std::uint8_t>             have;           // the pads come of each tick (bit player - 1)
+    std::chrono::steady_clock::time_point report_at{}, began{};
+};
+static LinkHeld g_held;
+
+static bool HoldsAny() {
+    for (const SeatHold &h : g_holds) {
+        if (h.on) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void HoldReset() {
+    for (SeatHold &h : g_holds) {
+        h = SeatHold{};
+    }
+    g_played.clear();
+    const std::int64_t done = g_held.done_from;
+
+    g_held = LinkHeld{};
+    g_held.done_from = done;
+}
+
+// The host: whether player's pad at tick is the hold's (at rest), not its own.
+static bool HostHolds(int player, std::int64_t tick) {
+    if (g_link.player != 1 || player < 2 || player > coop::kMaxPlayers) {
+        return false;
+    }
+    const SeatHold &h = g_holds[player - 1];
+
+    return h.on && tick >= h.from && (h.release < 0 || tick < h.release);
+}
+
+// The host: a held player's own pads for its held ticks are not the lockstep's (they came late, or never); left out before they
+// fill its ring or go on to the other joiners.
+namespace { // (declared with PadsHave, in the file's unnamed namespace)
+static void HoldFilter(Packet &packet) {
+    for (Entry &entry : packet.entries) {
+        if (entry.frame != kNone && HostHolds((int) packet.player, (std::int64_t) entry.frame)) {
+            entry.frame = kNone;
+        }
+    }
+}
+} // namespace
+
+Entry HoldEntryOf(const InputPadState &pad, const NetCommand &command, std::int64_t tick) {
+    Entry entry{};
+
+    entry.frame = (std::uint32_t) tick;
+    entry.buttons = pad.buttons;
+    entry.lx = pad.left_x;
+    entry.ly = pad.left_y;
+    entry.rx = pad.right_x;
+    entry.ry = pad.right_y;
+    entry.steer = pad.steer;
+    entry.command = command;
+    return entry;
+}
+
+InputPadState HoldPadOf(const Entry &entry) {
+    InputPadState pad = Neutral();
+
+    pad.buttons = entry.buttons;
+    pad.left_x = entry.lx;
+    pad.left_y = entry.ly;
+    pad.right_x = entry.rx;
+    pad.right_y = entry.ry;
+    pad.steer = entry.steer;
+    return pad;
+}
+
+// The host, as each lockstep tick is played: its pads and commands kept (NetplayTick, after the tick's pads are taken).
+static void HoldRecordPlayed(std::int64_t tick, std::uint8_t copies, const NetCommand *commands) {
+    if (g_link.player != 1 || NetplayMutated("wait_on_silence")) {
+        return;
+    }
+    PlayedTick played;
+
+    played.tick = tick;
+    played.mask = copies;
+    for (int p = 1; p <= coop::kMaxPlayers; p++) {
+        if ((copies & CopyBit(p)) != 0) {
+            played.pads[p - 1] = HoldEntryOf(g_link.synced[p - 1], commands[p - 1], tick);
+        }
+    }
+    if (!g_played.empty() && g_played.back().tick + 1 != tick) {
+        g_played.clear(); // (a new link's ticks, or a resync's: only a run of ticks is a record)
+    }
+    g_played.push_back(played);
+    while (!HoldsAny() && g_played.size() > (std::size_t) kHoldBackTicks) {
+        g_played.pop_front();
+    }
+}
+
+// The host, in the wait for tick: whether player's silence there may become a hold (the lockstep's plain tick of a copy that has
+// spoken in this link; not a link's first tick, a catch-up, a resync on its way, a split being played to, a test seat's link).
+static bool HoldAllowed(int player, std::int64_t tick) {
+    return g_link.player == 1 && player >= 2 && player <= coop::kMaxPlayers && !g_holds[player - 1].on && LinkPeer().link_heard &&
+           tick != g_link.first_delay && !g_catch.active && g_link.resync_tick < 0 && !g_link.load_hold && !LinkPeer().peer_left && !PlaysOnToSplit() &&
+           !SeatsOn() && !g_played.empty() && g_played.back().tick + 1 == tick && !NetplayMutated("wait_on_silence");
+}
+
+// The host begins player's hold at tick (LinkPeer() its peer's scope).
+static void HoldBegin(int player, std::int64_t tick, long long quiet, const LinkCheck &check) {
+    SeatHold &h = g_holds[player - 1];
+
+    h = SeatHold{};
+    h.on = true;
+    h.from = tick;
+    h.base = std::max<std::int64_t>(g_played.front().tick, tick - kHoldBackTicks);
+    h.check = check;
+    h.began = std::chrono::steady_clock::now();
+    std::fprintf(stderr, "netplay: player %d not heard for %lld ms in the wait for its tick %lld: this copy plays on, player %d held from tick %lld "
+                         "(its pads at rest, its body stands) while the check-in goes on\n",
+                 player, quiet, (long long) tick, player, (long long) tick);
+}
+
+// The host: player's held pads at rest, to every other joiner of a star (its relayed ring), up to this copy's newest frame.
+static void HoldRelayRest(int player, std::int64_t tick) {
+    if (!StarCopies() || NetplayMutated("hold_rest_unrelayed")) {
+        return;
+    }
+    const SeatHold    &h = g_holds[player - 1];
+    const std::int64_t newest = std::max<std::int64_t>(tick, g_link.newest);
+
+    // (every frame a joiner may still need: from its tick, up to the input delay behind this copy's, to this copy's newest)
+    for (std::int64_t top = newest; top >= std::max<std::int64_t>(h.from, tick - g_link.delay - 2); top -= kResend) {
+        Packet out{};
+
+        out.magic = kMagic;
+        out.player = (std::uint32_t) player;
+        out.session = g_link.session;
+        out.checksum_frame = kNone;
+        out.resync_tick = kNone;
+        out.echo_ms = kNone;
+        for (int i = 0; i < kResend; i++) {
+            const std::int64_t frame = top - i;
+
+            out.entries[i].frame = kNone;
+            if (frame >= h.from && frame >= 0 && (h.release < 0 || frame < h.release)) {
+                out.entries[i] = HoldEntryOf(Neutral(), NetCommand{}, frame);
+            }
+        }
+        for (int p = 2; p <= coop::kMaxPlayers; p++) {
+            const int k = PeerOfPlayer(p);
+
+            if (p != player && k >= 0 && ((g_link.copies | (g_link.copies_next_from >= 0 ? g_link.copies_next : 0)) & CopyBit(p)) != 0) {
+                NetSocketSendTo(k, &out, sizeof out);
+            }
+        }
+    }
+}
+
+// The host: the held ticks' record to the held copy, once it speaks again.
+static void HoldSend(int player) {
+    SeatHold  &h = g_holds[player - 1];
+    const auto now = std::chrono::steady_clock::now();
+    const int  k = PeerOfPlayer(player);
+
+    if (!h.heard || k < 0 || now - h.sent_at < std::chrono::milliseconds(15) || g_played.empty()) {
+        return;
+    }
+    h.sent_at = now;
+
+    const std::int64_t front = g_played.front().tick;
+    const std::int64_t last = g_played.back().tick;
+    std::int64_t       at = std::max(h.base, h.peer_have + 1);
+
+    for (int sent = 0; sent < kHoldPacketsPerPass && (sent == 0 || at <= last); sent++) {
+        LinkHoldPacket packet{};
+
+        packet.magic = kHoldMagic;
+        packet.player = (std::uint32_t) g_link.player;
+        packet.session = g_link.session;
+        packet.held = (std::uint32_t) player;
+        packet.from = (std::uint32_t) h.from;
+        packet.held_to = h.held_to >= 0 ? (std::uint32_t) h.held_to : kNone;
+        packet.release = h.release >= 0 ? (std::uint32_t) h.release : kNone;
+        packet.base = (std::uint32_t) h.base;
+        packet.count = 0;
+        for (; at <= last && at >= front; at++) {
+            const PlayedTick &played = g_played[(std::size_t) (at - front)];
+            int               n = 0;
+
+            for (int p = 1; p <= coop::kMaxPlayers; p++) {
+                n += (played.mask & CopyBit(p)) != 0 ? 1 : 0;
+            }
+            if (packet.count + n > (std::uint32_t) kHoldWires) {
+                break;
+            }
+            for (int p = 1; p <= coop::kMaxPlayers; p++) {
+                if ((played.mask & CopyBit(p)) != 0) {
+                    packet.wires[packet.count++] = HoldWire{(std::uint8_t) p, played.mask, played.pads[p - 1]};
+                }
+            }
+        }
+        NetSocketSendTo(k, &packet, sizeof packet);
+        h.packets++;
+    }
+}
+
+// The host, each tick (before its wait): every held player's check-in, the record to it, its rest relayed, and its release.
+// False when the link went down (a two-player link's held copy gone: Close).
+static bool HoldsTick(std::int64_t tick) {
+    if (!HoldsAny()) {
+        return true;
+    }
+    Receive();
+
+    const auto now = std::chrono::steady_clock::now();
+
+    for (int player = 2; player <= coop::kMaxPlayers; player++) {
+        SeatHold &h = g_holds[player - 1];
+        const int k = PeerOfPlayer(player);
+
+        if (!h.on) {
+            continue;
+        }
+        if (h.dropping) {
+            if (tick >= h.release) {
+                h = SeatHold{}; // (out of the set from here, on every copy)
+            } else {
+                HoldRelayRest(player, tick); // (its rest up to the tick it leaves the set, again: one lost is a joiner's wait)
+            }
+            continue;
+        }
+        if (k < 0 || (CopiesAt(tick) & CopyBit(player)) == 0) {
+            h = SeatHold{}; // (it left the lockstep another way)
+            continue;
+        }
+        PeerScope scope(k);
+        const auto      word = std::max({h.began, LinkPeer().peer_busy_at, LinkPeer().word_at});
+        const long long quiet = std::chrono::duration_cast<std::chrono::milliseconds>(now - std::max(LinkPeer().peer_busy_at, LinkPeer().word_at)).count();
+        const long long held_ms = std::chrono::duration_cast<std::chrono::milliseconds>(now - h.began).count();
+        const char     *gone = nullptr;
+
+        if (now - h.said_at >= std::chrono::seconds(1)) {
+            h.said_at = now;
+            const auto ago = [&](std::chrono::steady_clock::time_point at) {
+                return at == std::chrono::steady_clock::time_point{} ? -1LL : (long long) std::chrono::duration_cast<std::chrono::milliseconds>(now - at).count();
+            };
+            std::fprintf(stderr, "netplay: player %d held %lld ms (peer %d): quiet %lld ms (its last datagram %lld ms ago, its last Busy %lld ms ago), %s [link tick %lld]\n",
+                         player, held_ms, k, quiet, ago(LinkPeer().word_at), ago(LinkPeer().peer_busy_at),
+                         h.release >= 0 ? "released" : h.heard ? "heard again" : "not heard since", (long long) tick);
+        }
+
+        if (LinkPeer().peer_left && !PlaysOnToSplit()) {
+            gone = LinkPeer().peer_left_done ? "it left at the end of its run" : "it left";
+        } else if (LinkedCheckIn(h.check, tick, quiet, kCheckInAfterMs)) {
+            gone = "it answered none of the check-in's probes";
+        } else if (g_link.resync_tick >= 0 || g_catch.active) {
+            gone = "a resync came while it was held";
+        }
+        if (gone != nullptr) {
+            std::fprintf(stderr, "netplay: player %d's hold from tick %lld ends at tick %lld: it is gone, %s (%lld ms of the hold)\n", player, (long long) h.from,
+                         (long long) tick, gone, held_ms);
+            if (StarCopies()) {
+                // (its pads at rest went on to the other joiners up to this copy's newest frame, which they may have played: it
+                // leaves the set past them, at rest till then)
+                const std::int64_t out = std::max<std::int64_t>(tick, g_link.newest + 1);
+
+                HoldRelayRest(player, tick); // (to this copy's newest frame, this tick too)
+                h.dropping = true;
+                h.release = out;
+                StarDrop(player, out, gone);
+                continue;
+            }
+            h = SeatHold{};
+            Close(LinkPeer().peer_left ? "the other copy left while held" : "the other copy stopped answering");
+            return false;
+        }
+        if (word > h.began && !h.heard) {
+            h.heard = true;
+            std::fprintf(stderr, "netplay: player %d heard again at tick %lld, %lld ms into its hold: this copy sends it the held ticks\n", player,
+                         (long long) tick, held_ms);
+        }
+        if (h.release >= 0 && tick >= h.release) {
+            if (!h.released_said) {
+                h.released_said = true;
+                std::fprintf(stderr, "netplay: player %d plays in the lockstep again from tick %lld (held from tick %lld, %lld ticks; %lld hold packets sent)\n",
+                             player, (long long) h.release, (long long) h.from, (long long) (h.release - h.from), h.packets);
+            }
+            // (the record goes on to it till it holds every held tick: its replay may still lack some, and this copy now waits on it)
+            if (h.peer_have >= h.release - 1) {
+                h = SeatHold{};
+            } else {
+                HoldSend(player);
+            }
+            continue;
+        }
+        h.held_to = tick - 1; // (the record holds the ticks played; this one is played after the wait)
+        if (h.release < 0 && h.peer_tick >= 0 && tick - h.peer_tick <= kHoldCloseTicks) {
+            h.release = std::max<std::int64_t>(tick + g_link.delay + kHoldLeadTicks, h.peer_newest + 1);
+            std::fprintf(stderr, "netplay: player %d has played the hold to tick %lld (this copy's %lld): its pads count again from tick %lld\n", player,
+                         (long long) h.peer_tick, (long long) tick, (long long) h.release);
+        }
+        HoldRelayRest(player, tick);
+        HoldSend(player);
+    }
+    return true;
+}
+
+// A hold's packets (the held copy) and the held copy's reports (the host, from peer `from`).
+static void HoldReceive(std::uint32_t magic, const unsigned char *buffer, int got, int from) {
+    if (magic == kHoldReportMagic && got == (int) sizeof(LinkHoldReport) && g_link.player == 1) {
+        LinkHoldReport report;
+
+        std::memcpy(&report, buffer, sizeof report);
+        const int player = g_link.peers[from].player;
+
+        if (player < 2 || player > coop::kMaxPlayers || !g_holds[player - 1].on) {
+            return;
+        }
+        SeatHold &h = g_holds[player - 1];
+
+        h.peer_tick = std::max<std::int64_t>(h.peer_tick, report.tick);
+        h.peer_have = report.have_to == kNone ? h.peer_have : std::max<std::int64_t>(h.peer_have, report.have_to);
+        h.peer_newest = std::max<std::int64_t>(h.peer_newest, report.newest);
+        return;
+    }
+    if (magic != kHoldMagic || got != (int) sizeof(LinkHoldPacket) || g_link.player == 1) {
+        return;
+    }
+    LinkHoldPacket packet;
+
+    std::memcpy(&packet, buffer, sizeof packet);
+    const std::int64_t hold_from = packet.from;
+
+    if ((int) packet.held != g_link.player || hold_from <= g_held.done_from || (g_held.in && hold_from != g_held.from)) {
+        return; // (a hold played through already, or a second one before this one's end: its late packets)
+    }
+    if (!g_held.in) {
+        g_held.in = true;
+        g_held.from = hold_from;
+        g_held.base = packet.base;
+        g_held.have_to = g_held.base - 1;
+        g_held.began_tick = g_link.tick;
+        g_held.began = std::chrono::steady_clock::now();
+        if (g_link.tick > hold_from) {
+            g_held.cannot = true;
+            std::snprintf(g_held.why, sizeof g_held.why, "it played on past the hold's tick %lld (at %lld)", (long long) hold_from, (long long) g_link.tick);
+        } else if (g_link.tick < g_held.base) {
+            g_held.cannot = true;
+            std::snprintf(g_held.why, sizeof g_held.why, "its tick %lld is behind the hold's record (from %lld)", (long long) g_link.tick, (long long) g_held.base);
+        }
+        std::fprintf(stderr, "netplay: the host held this copy (player %d) from tick %lld: %s\n", g_link.player, (long long) hold_from,
+                     g_held.cannot ? g_held.why : "this copy plays the held ticks as the host did, its own player at rest");
+    }
+    if (packet.held_to != kNone) {
+        g_held.held_to = std::max<std::int64_t>(g_held.held_to, packet.held_to);
+    }
+    if (packet.release != kNone && g_held.release < 0) {
+        g_held.release = packet.release;
+        g_link.newest = std::max<std::int64_t>(g_link.newest, g_held.release - 1); // (its own pads read again from the release on)
+        std::fprintf(stderr, "netplay: the host names tick %lld: this copy's pads count again from there (this copy at tick %lld)\n", (long long) g_held.release,
+                     (long long) g_link.tick);
+    }
+    for (std::uint32_t i = 0; i < packet.count && i < (std::uint32_t) kHoldWires; i++) {
+        const HoldWire    &wire = packet.wires[i];
+        const std::int64_t tick = wire.e.frame;
+
+        if (tick < g_held.base || wire.player < 1 || wire.player > coop::kMaxPlayers) {
+            continue;
+        }
+        const std::size_t at = (std::size_t) (tick - g_held.base);
+
+        if (at >= g_held.got.size()) {
+            g_held.got.resize(at + 1);
+            g_held.have.resize(at + 1, 0);
+        }
+        g_held.got[at].tick = tick;
+        g_held.got[at].mask = wire.mask;
+        g_held.got[at].pads[wire.player - 1] = wire.e;
+        g_held.have[at] |= (std::uint8_t) CopyBit(wire.player);
+    }
+    while ((std::size_t) (g_held.have_to + 1 - g_held.base) < g_held.have.size()) {
+        const std::size_t at = (std::size_t) (g_held.have_to + 1 - g_held.base);
+
+        if (g_held.got[at].mask == 0 || g_held.have[at] != g_held.got[at].mask) {
+            break;
+        }
+        g_held.have_to++;
+    }
+}
+
+static void HeldReport(bool now_too) {
+    const auto now = std::chrono::steady_clock::now();
+
+    if (!now_too && now - g_held.report_at < std::chrono::milliseconds(15)) {
+        return;
+    }
+    g_held.report_at = now;
+
+    LinkHoldReport report{};
+
+    report.magic = kHoldReportMagic;
+    report.player = (std::uint32_t) g_link.player;
+    report.session = g_link.session;
+    report.tick = (std::uint32_t) g_link.tick;
+    report.have_to = g_held.have_to >= g_held.base ? (std::uint32_t) g_held.have_to : kNone;
+    report.newest = (std::uint32_t) std::max<std::int64_t>(0, g_link.newest);
+    NetSocketSend(&report, sizeof report);
+}
+
+// Whether this copy's own pad for frame is left unread (a held copy reads none until the host's release).
+static bool HeldSkipsInput(std::int64_t frame) {
+    return g_held.in && (g_held.release < 0 || frame < g_held.release);
+}
+
+// The held copy, each tick of the hold it plays: once the record holds the tick, true (HeldPlayed gives its pads); false when the
+// hold is over (the release: the tick waits as any) or the link went down (link_down).
+static bool HeldTick(std::int64_t tick, bool &link_down) {
+    link_down = false;
+    if (!g_held.in) {
+        return false;
+    }
+    if (g_held.cannot) {
+        char why[160];
+
+        std::snprintf(why, sizeof why, "this copy cannot play the host's hold: %s", g_held.why);
+        Close(why);
+        link_down = true;
+        return false;
+    }
+    if (g_held.release >= 0 && tick >= g_held.release) {
+        std::fprintf(stderr, "netplay: this copy (player %d) played the host's hold from tick %lld to %lld in %.0f ms: in the lockstep again\n", g_link.player,
+                     (long long) g_held.from, (long long) tick,
+                     std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - g_held.began).count());
+        HeldReport(true); // (the host serves the record till it hears this copy holds all of it)
+        g_held.done_from = g_held.from;
+        const std::int64_t done = g_held.done_from;
+
+        g_held = LinkHeld{};
+        g_held.done_from = done;
+        return false;
+    }
+    const auto start = std::chrono::steady_clock::now();
+    LinkCheck  check;
+
+    HeldReport(true);
+    while (g_held.have_to < tick) {
+        Receive();
+        HeldReport(false);
+        if (LinkPeer().peer_left && !PlaysOnToSplit()) {
+            Close("player 1 left");
+            link_down = true;
+            return false;
+        }
+        if (!g_held.in) {
+            link_down = !g_link.up;
+            return false; // (the link went down under it)
+        }
+        if (g_held.release >= 0 && tick >= g_held.release) {
+            return HeldTick(tick, link_down);
+        }
+        const auto      now = std::chrono::steady_clock::now();
+        const long long quiet = std::chrono::duration_cast<std::chrono::milliseconds>(now - std::max({start, LinkPeer().peer_busy_at, LinkPeer().word_at})).count();
+
+        if (LinkedCheckIn(check, tick, quiet, kCheckInAfterMs)) {
+            Close("the other copy stopped answering");
+            link_down = true;
+            return false;
+        }
+        if (QaStopInWait()) {
+            SayLeaving();
+            Close("this copy is stopping (the test's stop file)");
+            link_down = true;
+            return false;
+        }
+        std::this_thread::sleep_for(std::chrono::microseconds(500));
+    }
+    if (tick == g_held.began_tick || tick % kChecksumTicks == 0) {
+        std::fprintf(stderr, "netplay: this copy plays the host's hold: tick %lld (the host's played to %lld, release %lld)\n", (long long) tick,
+                     (long long) g_held.held_to, (long long) g_held.release);
+    }
+    return true;
+}
+
+// The held copy: the tick's pads as the host played them (every copy's, its own at rest from the hold's from).
+static const PlayedTick *HeldPlayed(std::int64_t tick) {
+    if (!g_held.in || g_held.cannot || tick < g_held.base || tick > g_held.have_to) {
+        return nullptr;
+    }
+    return &g_held.got[(std::size_t) (tick - g_held.base)];
+}
+
+bool NetplayHeldReplaying() {
+    return g_held.in && !g_held.cannot;
 }
 
 // coop-splitscreen (DC_SPLIT_TEST_HANG's): this copy's keepalive says nothing for ms from now, as when the whole copy is frozen.
@@ -15669,7 +16280,8 @@ void NetplayTick() {
     static int          paced_now = -1;
 
     if (pace_alone) {
-        const int unbounded = NetplayPartnerLinked() && !NetplayMutated("paced_always") ? 1 : 0;
+        // (coop-dropfreeze: a host holding a silent player plays at the game's pace, as alone: the held copy's time is real time)
+        const int unbounded = NetplayPartnerLinked() && !HoldsAny() && !NetplayMutated("paced_always") ? 1 : 0;
 
         if (unbounded != paced_now) {
             ClockSetUnbounded(unbounded == 1);
@@ -15976,7 +16588,7 @@ void NetplayTick() {
     // last input; when it shrinks, nothing is read until the frames already given are passed.
     std::int64_t frame = tick + g_link.delay;
 
-    if (frame > g_link.newest) {
+    if (frame > g_link.newest && !HeldSkipsInput(frame)) { // (coop-dropfreeze: a held copy reads none till the host's release)
         const bool    scripted = ScriptReads();
         InputPadState input = scripted ? ScriptInputFor(frame, tick) : OwnInput(g_link.player);
         // coop-wave3: the steer row, read once for every frame this read fills (the camera as this copy's player sees it now)
@@ -16093,17 +16705,41 @@ void NetplayTick() {
     NetCommand    their_command;
     NetCommand    our_command;
 
+    // coop-dropfreeze: the host's holds go on (each held player's check-in, record, rest relayed, release); a held copy plays the
+    // host's hold instead of the wait: hold_play 2 (or 3, heard in this tick's wait).
+    int hold_play = 0;
+
     if (tick >= g_link.first_delay) {
-        auto start = std::chrono::steady_clock::now();
+        bool down = false;
+
+        if (!HoldsTick(tick)) {
+            return;
+        }
+        if (HeldTick(tick, down)) {
+            hold_play = 2;
+        } else if (down) {
+            return;
+        }
+    }
+
+    const auto wait_start = std::chrono::steady_clock::now();
+    LinkCheck  wait_check; // coop-falsedrop: this wait's check-in on the other's silence
+
+    if (tick >= g_link.first_delay && hold_play == 0) {
+        auto start = wait_start;
         auto resent = start;
         auto pumped = start;
         int  limit = tick == g_link.first_delay ? FirstWaitMs() : kWaitMs;
-        LinkCheck check; // coop-falsedrop: this wait's check-in on the other's silence
+        LinkCheck &check = wait_check;
         LinkCheck star_checks[kNetSocketPeers]; // coop-six wave 3 (T9): each star joiner's
 
         for (;;) {
             Receive();
 
+            if (NetplayHeldReplaying() || g_held.cannot) { // coop-dropfreeze: the host held this copy while it waited
+                hold_play = 3;
+                break;
+            }
             if (PadsHave(tick) && SeatsHave(tick)) { // coop-six wave 2b: and the test seats'; wave 3: every copy's (the star's)
                 break;
             }
@@ -16183,6 +16819,14 @@ void NetplayTick() {
                 return;
             }
 
+            // coop-dropfreeze: quiet for kHoldAfterMs, this host plays on, the other player held (the check-in goes on beside its
+            // play; a star's joiners: StarWaitStep). Its pad of this tick is then the hold's: the wait ends on the next pass.
+            if (!old_rule && !StarCopies() && HoldAllowed(LinkPeer().player, tick) && ms(word) > kHoldAfterMs) {
+                HoldBegin(LinkPeer().player, tick, ms(word), check);
+                check = LinkCheck{};
+                continue;
+            }
+
             // A long wait keeps the window answering, and closing it ends the wait.
             if (ms(start) > 250 && ms(pumped) > 100) {
                 SDL_PumpEvents();
@@ -16211,6 +16855,20 @@ void NetplayTick() {
             std::this_thread::sleep_for(std::chrono::microseconds(500));
         }
 
+        if (hold_play == 3) {
+            bool down = false;
+
+            if (!HeldTick(tick, down)) {
+                if (!down) {
+                    Close("this copy's hold ended before it played any of it");
+                }
+                return;
+            }
+        }
+    }
+    if (tick >= g_link.first_delay && hold_play == 0) {
+        const auto start = wait_start;
+        LinkCheck &check = wait_check;
         double waited = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
         if (check.probes > 0 || check.rounds > 0) { // coop-falsedrop
             std::fprintf(stderr, "netplay: player %d answered the check-in (its tick %lld came) after %d probes, %.0f ms: still here\n", LinkPeerPlayer(),
@@ -16244,7 +16902,7 @@ void NetplayTick() {
                          (long long) press.read_tick, (long long) press.frame, (long long) tick, (long long) (tick - press.read_tick), ms);
             press.frame = -1;
         }
-    } else {
+    } else if (tick < g_link.first_delay) {
         Receive();
     }
 
@@ -16258,11 +16916,21 @@ void NetplayTick() {
 
     (void) theirs;
     (void) their_command;
+    // coop-dropfreeze: a held copy plays the host's record of the tick (every copy's pad, its own at rest from the hold's from)
+    const PlayedTick *held_played = hold_play != 0 ? HeldPlayed(tick) : nullptr;
+
     for (int p = 1; p <= coop::kMaxPlayers; p++) {
         commands[p - 1] = NetCommand{};
-        if (p == g_link.player) {
+        if (held_played != nullptr && (copies & CopyBit(p)) != 0) {
+            const bool in = (held_played->mask & CopyBit(p)) != 0;
+
+            g_link.synced[p - 1] = in ? HoldPadOf(held_played->pads[p - 1]) : Neutral();
+            commands[p - 1] = in ? held_played->pads[p - 1].command : NetCommand{};
+        } else if (p == g_link.player) {
             g_link.synced[p - 1] = ours;
             commands[p - 1] = our_command;
+        } else if ((copies & CopyBit(p)) != 0 && waited && HostHolds(p, tick)) {
+            g_link.synced[p - 1] = Neutral(); // (coop-dropfreeze: held: at rest, no command, on every copy)
         } else if ((copies & CopyBit(p)) != 0) {
             g_link.synced[p - 1] = waited ? PadSlot(p, tick).pad : Neutral();
             commands[p - 1] = waited ? PadSlot(p, tick).command : NetCommand{};
@@ -16271,6 +16939,9 @@ void NetplayTick() {
         }
     }
     SeatsTake(tick); // coop-six wave 2b (tests)
+    if (waited) {
+        HoldRecordPlayed(tick, copies, commands); // coop-dropfreeze: the host keeps the lockstep as played
+    }
     Route();
     coop::CameraScrambleTick(tick); // coop-wave3 test hook
     // coop-localmenu: the tick's commands, player 1's first, on every copy alike.

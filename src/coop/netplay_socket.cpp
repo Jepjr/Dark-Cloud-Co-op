@@ -707,8 +707,14 @@ int NetSocketReceive(void *data, std::size_t size) {
 #if defined(_WIN32)
     // coop-hostquit: the system's word that a datagram this socket sent found no one listening at its port (ICMP port
     // unreachable, WSAECONNRESET 10054): the peer's game is gone from that address. Counted; the next read goes on.
+    // coop-dropfreeze test hook (DC_NETPLAY_TEST_NO_RESET=1): the word never comes, as across two PCs, where the other's
+    // PC sends none (Windows Firewall drops a datagram to a closed port silently): a killed copy is then known by silence only.
     if (got < 0 && WSAGetLastError() == 10054) {
-        g_udp_resets++;
+        static const bool no_reset = TestEnvOn("DC_NETPLAY_TEST_NO_RESET");
+
+        if (!no_reset) {
+            g_udp_resets++;
+        }
         continue;
     }
 #endif
