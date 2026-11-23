@@ -2,7 +2,7 @@
 target port/src/platform/config.hpp
 base port/src/platform/config.hpp
 from b06a678d4fb1724ddce235a5e4ad1f117023ad74
-to 386dfd97f7e10a2fa93650a8852732b52f4bddf2
+to 9c5dfb70dcac598ea5cdf03ab959007bd0efffd4
 @@ -3,0 +4,1
 +#include <optional>
 @@ -49,1 +50,2
@@ -24,7 +24,7 @@ to 386dfd97f7e10a2fa93650a8852732b52f4bddf2
 +    // game.netplay: 0 plays alone; 1 or 2 links this copy to another over UDP as that player (port/src/coop/
 +    // netplay.cpp), the other copy at game.netplay_peer. Copy n listens on game.netplay_port + n and sends to
 +    // game.netplay_port + the other's n. (coopoptions, Jep 11-17: game.netplay_delay, game.netplay_controller_only and
-+    // game.netplay_keyboard retired: a link starts at 3 ticks of input delay and follows the round trip; while linked the mouse
++    // game.netplay_keyboard retired: a link starts at 2 ticks of input delay and follows the round trip; while linked the mouse
 +    // never reaches the game and the keyboard plays this copy's pad. config.cpp kRetired reads old files' keys quietly.)
 +    int               netplay = 0;
 +    std::string       netplay_peer = "127.0.0.1";

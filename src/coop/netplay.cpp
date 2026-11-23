@@ -279,7 +279,8 @@ struct LinkSettings {
     int         netplay = 0;
     std::string peer;
     int         port = 0;
-    int         delay = 3;          // the input delay a link starts at (it then follows the round trip; a joiner takes the host's)
+    int         delay = 2;          // the input delay a link starts at (it then follows the round trip; a joiner takes the host's)
+                                    // (coop-inputdelay, Jep 11-23: 2, was 3; DC_NETPLAY_MUTATE=delay_floor_three, the twin: 3)
     bool        join_menu = false; // DC_NETPLAY_JOIN_MENU: player 2 joins from the main menu (NetplayTitleJoin)
     bool        one_client = false; // game.netplay 3 (DC_NETPLAY=3): host or join, as the player picks (below)
 };
@@ -844,8 +845,31 @@ constexpr int kFixedWindow = 128;
 // while this copy loaded (a resync, a town, a floor), or one the other copy sent from before its own
 // load, comes back seconds late. A gap of kRttStallMs between two reads of the socket on this copy, or
 // between two of the other copy's sends, starts kRttQuietMs in which samples are not taken.
-constexpr int kRttStallMs = 250;
+// coop-inputdelay (Jep 11-23): a gap of kRttStallMs is any slow tick, not only a load's seconds. A link's state set applied at its
+// start (link tick 60: a test's saved state, a join's catch-up) takes one slow tick of 100-200 ms on each copy; the sample that
+// crossed it read 34-53 ms against 18 steady, and every link went to 4 ticks of input delay for its first 2 s. 40 ms is past a tick
+// and a half at 60 a second; a copy that only waits on the other's pads reads the socket all the while (its wait loops' Receive),
+// so a wait is no gap. DC_NETPLAY_MUTATE=startup_rtt (the twin): 250 ms, as before.
+int RttStallMs() {
+    static const int ms = NetplayMutated("startup_rtt") ? 250 : 40;
+
+    return ms;
+}
 constexpr int kRttQuietMs = 500;
+
+// coop-inputdelay (Jep 11-23): DC_NETPLAY_MUTATE=delay_floor_three, the twin: the input delay as before, its floor 3 ticks and two
+// ticks to spare over half the round trip (now 2 and one: a press reaches the game 33 ms after the pad, was 50, on a LAN or one PC).
+bool Twin3() {
+    static const bool on = NetplayMutated("delay_floor_three");
+
+    return on;
+}
+
+bool Latency(); // (below: DC_NETPLAY_LATENCY)
+
+// coop-inputdelay (tests, DC_NETPLAY_LATENCY=1): the largest round-trip sample taken up to link tick 300, said once there
+// ("netplay-latency: the largest round-trip sample to link tick 300: N ms"): a link's start, its state set's slow tick among it.
+void RttLargestNote(double rtt);
 
 // WS5 leftovers (coop-ws5left, 2026-11-07): one pass of Receive reads the socket for kReceivePassMs at most, then gives
 // the tick back (the rest is read on the next pass). A pass read until the socket was empty: while the other copy sent
@@ -1285,7 +1309,7 @@ struct Link {
     // the host, but the copy that stayed in a town for a merge there (CoopWorldsSendsMerge, both Hellos). Desync resyncs,
     // saves, settings and the input delay stay the host's.
     int           source = 1;
-    int           delay = 3;
+    int           delay = 2; // (coop-inputdelay: was 3)
     std::int64_t  tick = 0;
     bool          stayer_merge = false; // coop-localfix2: this link is her merge (source 2), until the copies are together
     bool          floor_arrival = false; // coop-dungeonjoin: this copy arrived on the other's floor; it holds black to the lockstep
@@ -1377,8 +1401,8 @@ struct Link {
     // Input delay: the session's first (inputs before it are released pads on both copies), the
     // least it may shrink to, whether it adapts to the round trip, the newest frame this copy has
     // given an input, the last input given, and how long the round trip has wanted less delay.
-    int           first_delay = 3;
-    int           least_delay = 3;
+    int           first_delay = 2; // (coop-inputdelay: was 3)
+    int           least_delay = 2;
     bool          adaptive = true;
     std::int64_t  newest = -1;
     InputPadState last_input;
@@ -4650,6 +4674,9 @@ bool Open() {
     g_link.peers[0].player = g_link.player == 1 ? 2 : 1;
     g_link.delay = config.delay;
     g_link.least_delay = config.delay;
+    if (Twin3() && std::getenv("DC_NETPLAY_DELAY") == nullptr) { // coop-inputdelay's twin: the floor of 3, as before
+        g_link.delay = g_link.least_delay = 3;
+    }
     // A delay given to the launcher (DC_NETPLAY_DELAY) holds; else it grows with the round trip. The
     // delay_env_adapts mutation lets it grow anyway, for net-fixed-delay's twin.
     g_link.adaptive = (std::getenv("DC_NETPLAY_DELAY") == nullptr || NetplayMutated("delay_env_adapts")) && !NetplayMutated("fixed_delay");
@@ -6244,9 +6271,9 @@ void ReceiveTick(const Packet &packet) {
     LinkPeer().received++;
 
     if (!LinkPeer().peer_send_got || packet.send_ms > LinkPeer().peer_send_ms) {
-        // The other copy sent nothing for kRttStallMs (it was loading): its next echoes may be of packets
+        // The other copy sent nothing for kRttStallMs (it was loading, or one slow tick): its next echoes may be of packets
         // that waited in its socket meanwhile.
-        if (LinkPeer().peer_send_got && packet.send_ms - LinkPeer().peer_send_ms > (std::uint32_t) kRttStallMs) {
+        if (LinkPeer().peer_send_got && packet.send_ms - LinkPeer().peer_send_ms > (std::uint32_t) RttStallMs()) {
             LinkPeer().rtt_quiet_until = now + std::chrono::milliseconds(kRttQuietMs);
         }
 
@@ -6272,6 +6299,7 @@ void ReceiveTick(const Packet &packet) {
             }
             LinkPeer().rtt_ms = rtt;
             LinkPeer().rtt_avg_ms = LinkPeer().rtt_avg_ms < 0.0 ? rtt : LinkPeer().rtt_avg_ms * 0.9 + rtt * 0.1;
+            RttLargestNote(rtt); // coop-inputdelay (tests)
         }
     }
 
@@ -8306,9 +8334,12 @@ void ReceivePass(std::chrono::steady_clock::time_point pass_from) {
     auto                     now = pass_from;
 
     // Whatever waited in the socket since a stall of this copy's (no read for kRttStallMs) measures the
-    // stall, not the round trip.
-    if (now - g_link.last_receive_at > std::chrono::milliseconds(kRttStallMs)) {
-        LinkPeer().rtt_quiet_until = now + std::chrono::milliseconds(kRttQuietMs);
+    // stall, not the round trip. (coop-inputdelay: every peer's: a star's host stalls for each of its joiners alike; before, only
+    // the peer in scope)
+    if (now - g_link.last_receive_at > std::chrono::milliseconds(RttStallMs())) {
+        for (Peer &peer : g_link.peers) {
+            peer.rtt_quiet_until = now + std::chrono::milliseconds(kRttQuietMs);
+        }
     }
 
     g_link.last_receive_at = now;
@@ -10891,8 +10922,24 @@ bool Latency() {
     return on;
 }
 
+void RttLargestNote(double rtt) {
+    static double largest = -1.0;
+    static bool   said = false;
+
+    if (!Latency() || said) {
+        return;
+    }
+    if (g_link.tick < 300) {
+        largest = std::max(largest, rtt);
+        return;
+    }
+    said = true;
+    std::fprintf(stderr, "netplay-latency: the largest round-trip sample to link tick 300: %.0f ms\n", largest);
+}
+
 // The input delay follows the round trip: an input must cross to the other copy (half the round
-// trip) before its tick, with two ticks to spare. It grows a tick at a time, each tick it wants more:
+// trip) before its tick, with one tick to spare (coop-inputdelay: was two; the round trip read on a LAN or one PC, 18 ms, is
+// mostly both copies reading the socket once a tick, so one tick to spare covers it). It grows a tick at a time, each tick it wants more:
 // a tick that grows gives two frames an input, so each input still goes out in four of the packets'
 // last eight (it grew by six, then by three on the next tick, which left the frames of the first
 // growth in one packet only: that one lost at link start, both copies waited for each other until the
@@ -10916,7 +10963,8 @@ void AdaptDelay() {
     // host and on from it, so its trip is its own and the slowest other joiner's (the host's word). Two players: the one peer's.
     const double own = g_link.player == 1 ? std::max(LinkPeer().rtt_avg_ms, StarSlowestRtt(-1)) : LinkPeer().rtt_avg_ms + g_link.relay_rtt_ms;
     double       rtt = (spike_alone ? 0.0 : own) + RttSpikeMs(g_link.tick);
-    int    want = std::clamp((int) std::ceil(rtt / 2.0 / tick_ms) + 2, g_link.least_delay, 30);
+    // coop-inputdelay (Jep 11-23): one tick to spare, was two (DC_NETPLAY_MUTATE=delay_floor_three, the twin: two, floor 3)
+    int    want = std::clamp((int) std::ceil(rtt / 2.0 / tick_ms) + (Twin3() ? 2 : 1), g_link.least_delay, 30);
 
     if (want > g_link.delay) {
         g_link.delay = std::min(want, g_link.delay + (NetplayMutated("fast_growth") ? 6 : 1));
