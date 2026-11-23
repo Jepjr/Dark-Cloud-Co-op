@@ -5884,7 +5884,80 @@ static void ApartStallTest() {
     std::fflush(stderr);
 }
 
+// coop-staleaudit (path 4: a state set under an open board): a state set (a join, a merge, a resync) brings the save and, with it, the
+// sender's own CEditPartsInfo copies (EditPartsInfo, BtEditPartsInfo and MenuAtoraSel are in the set). The sender's board copy is what
+// its own board last held (only refreshed on its own changes, never loaded for a town it never showed), not this save, and a board this
+// copy has open goes on with it: as it closes it wrote that copy back over the save it was just given. After the apply every town's
+// copies take the save (GeoramaCopiesFromSave, plots and requests), so whichever copy a screen writes back is the save's own.
+// DC_WORLDS_MUTATE=state_set_georama_stale (twin): left as the set brought them.
+void CoopWorldsGeoramaAfterStateSet() {
+    if (Mutated("state_set_georama_stale")) {
+        std::fprintf(stderr, "worlds: test: the Georama copies left as the state set brought them (state_set_georama_stale)\n");
+        return;
+    }
+    for (int town = 0; town < 6; town++) {
+        for (int plot = 0; plot < 24; plot++) {
+            GeoramaCopiesFromSave(town, plot);
+        }
+        GeoramaCopiesFromSave(town, kGeoramaRequests);
+    }
+}
+
+// coop-staleaudit test hook (DC_WORLDS_TEST_BOARD=OPEN:CLOSE[:PLAYER[:CHANGE]], linked or apart, any place): at link tick OPEN, PLAYER's copy
+// (2 if not given) opens the Georama board on Norune as the menu's board opens on a town (memcard.cpp's InitMenuAtoraSelect: its own copy,
+// BtEditPartsInfo, loaded from the save), and at link tick CLOSE closes it as the menu's board closes (CommonMenuAtoraInfo->Save): what
+// the town's parts and requests are in the save as it opens, as it closes and after. At link tick CHANGE, player 1's copy alone sets
+// Norune's request count to 7 (its save and, standing in Norune, its town's working copy): a change the other copy gets only by a state.
+static void BoardForTest(std::int64_t tick) {
+    static int  open_at = -1, close_at = -1, who = 2, change_at = -1, state = 0;
+    static bool changed = false;
+    static bool parsed = false;
+
+    if (!parsed) {
+        parsed = true;
+        if (const char *spec = TestEnv("DC_WORLDS_TEST_BOARD"); spec == nullptr || std::sscanf(spec, "%d:%d:%d:%d", &open_at, &close_at, &who, &change_at) < 2) {
+            open_at = -1;
+        }
+    }
+    if (open_at >= 0 && change_at >= 0 && !changed && tick >= change_at && SaveData != nullptr && SaveData->GetGrdData(0) != nullptr && NetplayLinkPlayer() == 1) {
+        changed = true;
+        SaveData->GetGrdData(0)->request_count = 7;
+        if (mode == GAME_MODE_EDIT && NowEditMap == 0) {
+            EditPartsInfo.parts_max = 7;
+        }
+        std::fprintf(stderr, "worlds: test: player 1's copy alone sets Norune's request count to 7 at link tick %lld\n", (long long) tick);
+    }
+    if (open_at < 0 || state == 2 || SaveData == nullptr || NetplayLinkPlayer() != who) {
+        return;
+    }
+    const auto said = [](const char *what, std::int64_t at) {
+        int mask = 0;
+
+        for (int plot = 0; plot < 24; plot++) {
+            SV_EDIT_PARTS_INFO *info = SaveData->GetEditPartsInfo(0, plot);
+
+            mask |= info != nullptr && info->obtained != 0 ? 1 << plot : 0;
+        }
+        std::fprintf(stderr, "worlds: test: board %s on Norune at link tick %lld: parts held %06x, requests %d (player %d)\n", what, (long long) at, mask,
+                     SaveData->GetGrdData(0) != nullptr ? (int) SaveData->GetGrdData(0)->request_count : -1, NetplayLinkPlayer());
+    };
+    if (state == 0 && tick >= open_at) {
+        BtEditPartsInfo.Load(0, SaveData, 1);
+        CommonMenuAtoraInfo = &BtEditPartsInfo;
+        MenuAtoraSel.map_no = 0;
+        state = 1;
+        said("opens", tick);
+    } else if (state == 1 && tick >= close_at) {
+        said("closing", tick);
+        CommonMenuAtoraInfo = &BtEditPartsInfo;
+        BtEditPartsInfo.Save(0, SaveData);
+        state = 2;
+        said("closed", tick);
+    }
+}
+
 void CoopWorldsTick(bool up, std::int64_t tick) {
+    BoardForTest(NetplayLinkTick()); // coop-staleaudit (a test hook)
     g_alive_player = Player(); // coop-hostquit: for CoopWorldsKeepaliveApart, on the keepalive's thread
     g_alive_apart = On() && g_state.apart && !NetplayLinkUp();
     g_alive_tick_ms = AliveNowMs();

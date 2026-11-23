@@ -10529,6 +10529,7 @@ bool Resync() {
     g_link.resync_tick = -1;
     g_link.resyncs++;
     g_link.resynced_status_until = tick + 600;
+    CoopWorldsGeoramaAfterStateSet(); // coop-staleaudit: the board's Georama copy takes the host's save (the town's loads again from it)
     std::snprintf(g_link.status, sizeof g_link.status, "Resynced at tick %lld", (long long) tick);
     std::fprintf(stderr, "netplay: resynced at tick %lld (%zu bytes of the host's state), leaving for map %lld\n", (long long) tick,
                  g_link.resync_state.size(), (long long) g_link.resync_target);
@@ -12999,6 +13000,7 @@ void EnterLockstep(std::int64_t join) {
         for (int plot = 0; plot < 24; plot++) {
             CoopTownGeoramaPlotFromSave(MapNo, plot);
         }
+        CoopWorldsGeoramaAfterStateSet(); // coop-staleaudit: and every other copy held of a town (the board's), requests too
 
         std::fprintf(stderr, "catchup: the host's save at tick %lld taken (town %d's Georama, %zu bytes differed)\n", (long long) join, MapNo, differed);
     }
@@ -14721,6 +14723,7 @@ void StateSetAfterApply() {
         coop::PartnerSnapshotApplied();
     }
     coop::AudioSnapshotApplied(); // coop-pt1109c: the set's music on this copy's sound driver
+    CoopWorldsGeoramaAfterStateSet(); // coop-staleaudit: the town's and the board's Georama copies take the save just given
     KeepOwnOptions("state set"); // coop-settings
 }
 
