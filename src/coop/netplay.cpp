@@ -911,15 +911,8 @@ struct Packet {
     // coop-six wave 3 (T11): the host's, to each joiner: the slowest round trip (ms) of the OTHER joiners in the lockstep, the leg
     // a joiner's pads take on from the host (0: none, a two-player link). The joiner's input delay covers its own and this.
     std::uint16_t relay_rtt_ms;
-    // coop-inputdelay2 (Jep 11-23): the link tick this copy sent on, and the longest trip (ticks) it saw each player's tick
-    // packets take to it (by player number - 1) over its last kSlackBlock to 2 * kSlackBlock ticks (kSlackNone: none seen). A
-    // packet sent on tick S and read on tick R took R - S, one more if this copy already waited on it (a stall). Its owner's
-    // pads for frame S + delay come in time while its delay is at least that.
-    std::uint32_t send_tick;
-    std::int8_t   trip[coop::kMaxPlayers];
     Entry         entries[kResend];
 };
-void SlackSay(Packet &packet); // coop-inputdelay2 (below, beside ReceiveTick)
 
 struct Chunk {
     std::uint32_t magic;
@@ -1413,7 +1406,6 @@ struct Link {
     bool          adaptive = true;
     std::int64_t  newest = -1;
     InputPadState last_input;
-    std::uint16_t carry = 0; // coop-inputdelay2: buttons first pressed on a tick a shrink skipped, for the next read
     int           shrink_wait = 0;
     int           script_delay = 3; // coop-loadcause: the delay the link started with (ScriptInputFor)
     std::int64_t  drop_tick = -1; // DC_NETPLAY_DROP_GROWTH: the tick whose packets are not sent
@@ -5887,7 +5879,6 @@ void Send(std::int64_t newest = -1, Packet *kept = nullptr) {
     packet.echo_ms = echo ? LinkPeer().peer_send_ms : kNone;
     packet.echo_hold_ms = echo ? (std::uint16_t) std::min<long long>(65535, hold) : 0;
     packet.relay_rtt_ms = (std::uint16_t) std::clamp(StarSlowestRtt(LinkSocketPeer()), 0.0, 65535.0); // coop-six wave 3 (T11)
-    SlackSay(packet); // coop-inputdelay2
 
     if (newest < 0) {
         newest = g_link.newest;
@@ -6262,102 +6253,10 @@ double RttSpikeMs(std::int64_t tick) {
     return into < s.to - s.from ? (double) s.ms : 0.0;
 }
 
-// coop-inputdelay2 (Jep 11-23): the input delay by the trips measured. A copy reads the others' tick packets once a tick; one
-// sent on tick S and read on tick R (before R's pads are needed: its first pass) took R - S ticks, one more when this copy had
-// already waited on it (a stall). Each copy says the longest trip it saw of every player's packets in its own (Packet::trip,
-// the last one to two kSlackBlock), and each player's delay is the longest any copy says of its own: the ticks its pads are
-// read before they are needed. On one PC and a wired LAN that is 1 tick; a stall or a longer trip grows it on the next tick.
-// The round trip's half stays a floor (a spike, a lagged link), and a sample across a slow tick (kRttQuietMs after a gap of
-// RttStallMs between reads or sends: a load) is no trip, as for the round trip. DC_NETPLAY_MUTATE=slack_off (the twin): the
-// round trip alone (coop-inputdelay).
-constexpr int kSlackNone = 127;
-constexpr int kSlackBlock = 60;
-
-struct SlackBlock {
-    std::int64_t block = -1;
-    int          cur = kSlackNone, prev = kSlackNone; // the longest of this block and of the last
-};
-
-bool SlackOn() {
-    static const bool on = !NetplayMutated("slack_off");
-
-    return on;
-}
-
-void SlackKeep(SlackBlock &b, int value, std::int64_t tick) {
-    const std::int64_t at = tick / kSlackBlock;
-
-    if (at != b.block) {
-        b.prev = at == b.block + 1 ? b.cur : kSlackNone;
-        b.cur = kSlackNone;
-        b.block = at;
-    }
-    if (b.cur == kSlackNone || value > b.cur) {
-        b.cur = value;
-    }
-}
-
-// The longest of the block pair as of tick; kSlackNone: none in the last two blocks.
-int SlackOf(const SlackBlock &b, std::int64_t tick) {
-    const std::int64_t at = tick / kSlackBlock;
-    int                value = kSlackNone;
-    auto               take = [&](int v) {
-        if (v != kSlackNone && (value == kSlackNone || v > value)) {
-            value = v;
-        }
-    };
-
-    if (at == b.block) {
-        take(b.cur);
-        take(b.prev);
-    } else if (at == b.block + 1) {
-        take(b.cur);
-    }
-    return value;
-}
-
-struct SlackState {
-    SlackBlock seen[coop::kMaxPlayers]; // the trips of each player's packets to this copy
-    SlackBlock told;                    // what the others say of this copy's
-    bool       waiting = false;         // a pass of NetplayTick's wait: the tick's pads were not there at its first pass
-};
-SlackState g_slack;
-
-// Every tick packet (direct or relayed): its trip here, and what its sender saw of this copy's.
-void SlackTake(const Packet &packet) {
-    const int from = (int) packet.player;
-
-    if (from < 1 || from > coop::kMaxPlayers || from == g_link.player || !g_link.up || packet.send_tick == kNone) {
-        return;
-    }
-    if (std::chrono::steady_clock::now() >= LinkPeer().rtt_quiet_until) {
-        const std::int64_t trip = std::clamp<std::int64_t>(g_link.tick - (std::int64_t) packet.send_tick + (g_slack.waiting ? 1 : 0), 0, 100);
-
-        SlackKeep(g_slack.seen[from - 1], (int) trip, g_link.tick);
-    }
-    if (const int said = packet.trip[g_link.player - 1]; said != kSlackNone) {
-        SlackKeep(g_slack.told, said, g_link.tick);
-    }
-}
-
-// What this copy says in its tick packets: its tick, and the longest trip it saw of each player's.
-void SlackSay(Packet &packet) {
-    packet.send_tick = (std::uint32_t) std::max<std::int64_t>(0, g_link.tick);
-    for (int p = 0; p < coop::kMaxPlayers; p++) {
-        packet.trip[p] = (std::int8_t) (SlackOn() ? std::min(SlackOf(g_slack.seen[p], g_link.tick), (int) kSlackNone) : kSlackNone);
-    }
-}
-
-// The longest trip of this copy's packets any other copy told of in the last one to two blocks; kSlackNone: none told.
-int SlackTrip() {
-    return SlackOn() ? SlackOf(g_slack.told, g_link.tick) : kSlackNone;
-}
-
 void ReceiveTick(const Packet &packet) {
     if (SeatsReceive(packet)) { // coop-six wave 2b (tests): a test seat's pads
         return;
     }
-    SlackTake(packet); // coop-inputdelay2: direct or relayed
     if (RelayedReceive(packet)) { // coop-six wave 3 (T5): another joiner's pads, relayed by the host
         return;
     }
@@ -11064,16 +10963,8 @@ void AdaptDelay() {
     // host and on from it, so its trip is its own and the slowest other joiner's (the host's word). Two players: the one peer's.
     const double own = g_link.player == 1 ? std::max(LinkPeer().rtt_avg_ms, StarSlowestRtt(-1)) : LinkPeer().rtt_avg_ms + g_link.relay_rtt_ms;
     double       rtt = (spike_alone ? 0.0 : own) + RttSpikeMs(g_link.tick);
-    // coop-inputdelay2: once the others say how early this copy's pads come, the delay is its pads' longest trip of the last one
-    // to two seconds (a tick at least: lockstep), never under the round trip's half; the round trip's own margin goes.
-    const int    trip = SlackTrip();
     // coop-inputdelay (Jep 11-23): one tick to spare, was two (DC_NETPLAY_MUTATE=delay_floor_three, the twin: two, floor 3)
     int    want = std::clamp((int) std::ceil(rtt / 2.0 / tick_ms) + (Twin3() ? 2 : 1), g_link.least_delay, 30);
-
-    if (trip != kSlackNone && !Twin3()) {
-        // (DC_NETPLAY_MUTATE=slack_no_floor, the floor's twin: 1 tick whatever the trips and the round trip say)
-        want = NetplayMutated("slack_no_floor") ? 1 : std::clamp(std::max({trip, (int) std::ceil(rtt / 2.0 / tick_ms), 1}), 1, 30);
-    }
 
     if (want > g_link.delay) {
         g_link.delay = std::min(want, g_link.delay + (NetplayMutated("fast_growth") ? 6 : 1));
@@ -16973,11 +16864,6 @@ void NetplayTick() {
     if (frame > g_link.newest && !HeldSkipsInput(frame)) { // (coop-dropfreeze: a held copy reads none till the host's release)
         const bool    scripted = ScriptReads();
         InputPadState input = scripted ? ScriptInputFor(frame, tick) : OwnInput(g_link.player);
-
-        // coop-inputdelay2: a press begun on the tick a shrink skipped (no frame to give it) comes now, one frame at least, so a
-        // tap that short is not lost. DC_COOP_MUTATE=shrink_drops_press (the twin): lost, as before.
-        input.buttons |= g_link.carry;
-        g_link.carry = 0;
         // coop-wave3: the steer row, read once for every frame this read fills (the camera as this copy's player sees it now)
         const std::int32_t steer = OwnSteer(g_game_pad_player == g_link.player ? 0 : 1);
 
@@ -17043,15 +16929,6 @@ void NetplayTick() {
                              (int) EdEventInfo.player_draw, UserStatus != nullptr ? (int) UserStatus->cur_chara : -1);
             }
             held = ticks = 0;
-        }
-    } else if (frame <= g_link.newest && !ScriptReads() && !HeldSkipsInput(frame) && !coop::Mutated("shrink_drops_press")) {
-        // coop-inputdelay2: a shrink's tick: no frame to give, but the pad is read, and what it first presses is kept for the next
-        const InputPadState skipped = OwnInput(g_link.player);
-
-        g_link.carry |= (std::uint16_t) (skipped.buttons & ~g_link.last_input.buttons);
-        if (g_link.carry != 0) {
-            std::fprintf(stderr, "netplay: test: a shrink's tick %lld read %04x newly pressed: kept for the next frame\n", (long long) tick,
-                         (unsigned) g_link.carry);
         }
     }
 
@@ -17133,13 +17010,9 @@ void NetplayTick() {
         int  limit = tick == g_link.first_delay ? FirstWaitMs() : kWaitMs;
         LinkCheck &check = wait_check;
         LinkCheck star_checks[kNetSocketPeers]; // coop-six wave 3 (T9): each star joiner's
-        bool      first_pass = true;              // coop-inputdelay2: a pad read after the first pass stalled this tick
 
         for (;;) {
-            g_slack.waiting = !first_pass;
-            first_pass = false;
             Receive();
-            g_slack.waiting = false;
 
             if (NetplayHeldReplaying() || g_held.cannot) { // coop-dropfreeze: the host held this copy while it waited
                 hold_play = 3;
