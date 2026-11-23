@@ -1890,6 +1890,38 @@ bool CellCopySheetsLoaded() {
            TexManager.GetTexture(page, -1) != nullptr;
 }
 
+// coop-weaponpic (the own HUD's weapon picture blank on player 1's floor after a state load, seen in coop-six5's party-row frames, Jep
+// 11-23): the refill above waited
+// for "itemicon", which only itemlst.img holds, and nothing loads it again after a state set where the copy's player is 1 (the state set
+// enters it again only in player 2's own icon block, 0x43; retail loads it at each floor's start, LoadActiveItemIcon, into the temporary
+// block 0x28, and a state set carries no such load). So the weapon picture by the gauge (DngActiveWeaponTextureCopy) and the item cells
+// stayed blank until something loaded an "itemicon" for its own ends: a menu (or, on coop-six5, the party rows' NEAR-DEATH sheet:
+// dunmenu5.pak's btlmenu.img holds one too, so its HUD hung on whether a player was down). Now the refill loads itemlst.img itself into 0x28, as a floor's
+// start does (texture state only, at most once a second while it will not load). DC_COOP_MUTATE=cellsheets_wait (twin): it waits, as before.
+void ItemSheetsBack() {
+    static std::vector<u_long128> file;
+    static int                    wait = 0;
+
+    if (wait > 0) {
+        wait--;
+        return;
+    }
+    wait = 60;
+    file.assign((512 * 1024 + 64) / sizeof(u_long128), u_long128{});
+    u_char   *data = reinterpret_cast<u_char *>(file.data()) + (64 - reinterpret_cast<std::uintptr_t>(file.data()) % 64) % 64;
+    char      name[] = "itemlst.img";
+    const int size = LoadFileMenuData(name, reinterpret_cast<unsigned int *>(data));
+
+    if (size <= 0 || size > 512 * 1024) {
+        std::fprintf(stderr, "coop: cannot load itemlst.img for the HUD's cells (%d bytes)\n", size);
+        return;
+    }
+    SetTempTexture(0x28, reinterpret_cast<char *>(data));
+    std::fprintf(stderr, "coop: the HUD's icon sheets (itemlst.img) loaded for its cells after the state set (block 0x28, as a floor's start): itemicon %s, wepicon %s\n",
+                 TexManager.GetTexture((char *) "itemicon", -1) != nullptr ? "there" : "missing",
+                 TexManager.GetTexture((char *) "wepicon", -1) != nullptr ? "there" : "missing");
+}
+
 } // namespace
 
 ITEM_PACK *CoopTopSlots(ITEM_PACK *players, int *selected) {
@@ -1906,6 +1938,10 @@ ITEM_PACK *CoopTopSlots(ITEM_PACK *players, int *selected) {
     // coop-keydoor: after a join's apply the cells (itempack, a blank page there) are filled again, either player's view, as
     // soon as the sheets the copy reads are all loaded (CellCopySheetsLoaded; the game's copy faults on a missing one).
     // (Not while the replay runs: its frames are not drawn, and the copy, a draw, would be lost with them.)
+    if (g_icons_again && !NetplayCatchUnderWay() && !CellCopySheetsLoaded() && TexManager.GetTexture((char *) "itempack", -1) != nullptr &&
+        !Mutated("cellsheets_wait")) {
+        ItemSheetsBack(); // (coop-weaponpic: the sheets a floor's start loads, when the state set left them out)
+    }
     if (g_icons_again && !NetplayCatchUnderWay() && CellCopySheetsLoaded()) {
         g_icons_again = false;
         g_icons[0] = g_icons[1] = g_icons[2] = -2;
