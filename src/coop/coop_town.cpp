@@ -1209,6 +1209,18 @@ void TownCamInit() {
 // behind): from her walk (TownCamStep) and, coop-fishcam, from her fishing (CoopTownFishWalk), where retail runs the same block
 // for its player with the fishing flag (EdCameraWalls then picks only the fishing area's camera walls). shallow: the ground she
 // stands on lifts the camera (AREA_KIND_HIGH_CAMERA). The caller sets the follow and steps the camera.
+// coop-mousecam: her town or room camera steps by her own controller this tick (CameraPadOf), so her copy's mouse turns it too.
+bool g_town_cam_own = false;
+
+float TownCamMouse(float rate, bool tilt) {
+    float x = 0.0f, y = 0.0f;
+
+    if (!g_town_cam_own || !NetplayCameraMouse(1, rate, x, y, !tilt, tilt)) {
+        return 0.0f;
+    }
+    return tilt ? y : x;
+}
+
 void TownCamTurn(const InputPadState &pad, int shallow, int fishing) {
     CCameraFollow *camera = g_town_cam.camera;
     sceVu0FVECTOR  look = {CurTown().pos[0], CurTown().pos[1] + 14.0f, CurTown().pos[2], 1.0f};
@@ -1288,7 +1300,8 @@ void TownCamTurn(const InputPadState &pad, int shallow, int fishing) {
     }
 
     // Her right stick, R1 and L1 turn her camera as EdMoveChara's turn Toan's, not into a wall beside the eye.
-    float turn = Stick(pad.right_x);
+    float turn = Stick(pad.right_x) + TownCamMouse(0.03f, false); // (coop-mousecam)
+    turn = std::clamp(turn, -1.0f, 1.0f);
     bool  drift = false;
 
     if ((turn > 0.0f && walls.left_clear != 0) || (turn < 0.0f && walls.right_clear != 0)) {
@@ -1385,7 +1398,7 @@ void TownCamTurn(const InputPadState &pad, int shallow, int fishing) {
         }
     } else {
         if (camera->GetHeight() < 30.0f) {
-            camera->AddHeight(-Stick(pad.right_y));
+            camera->AddHeight(-std::clamp(Stick(pad.right_y) + TownCamMouse(0.04f, true), -1.0f, 1.0f)); // (coop-mousecam)
         }
 
         const float lowest = shallow != 0 ? 35.0f : 5.0f;
@@ -1432,7 +1445,8 @@ void TownCamTurn(const InputPadState &pad, int shallow, int fishing) {
 InputPadState CameraPadOf(const InputPadState &pad, bool held) {
     InputPadState own;
 
-    return !held && NetplayCameraPad(1, own) ? own : pad;
+    g_town_cam_own = !held && NetplayCameraPad(1, own); // (coop-mousecam: her own camera this tick)
+    return g_town_cam_own ? own : pad;
 }
 
 void TownCamStep(const InputPadState &pad) {
@@ -1607,7 +1621,7 @@ void IndoorCamStep(const InputPadState &pad) {
         camera->SetNextPos(nullptr, eye[0], eye[1], eye[2]);
         camera->SetNextRef(nullptr, look[0], look[1], look[2]);
     } else {
-        const float turn = Stick(pad.right_x);
+        const float turn = std::clamp(Stick(pad.right_x) + TownCamMouse(0.03f, false), -1.0f, 1.0f); // (coop-mousecam)
 
         camera->FollowOn();
         camera->AddAngle(0.03f * -turn);

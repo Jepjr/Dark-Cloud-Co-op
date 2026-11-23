@@ -10,6 +10,8 @@
 #include <chrono>
 #include <cmath>
 #include <cstddef>
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -31,6 +33,8 @@
 #include "character.hpp"
 #include "cloth.hpp" // repin: ClothForgetSettled (StateSetAfterApply)
 #include "coop/coop.hpp"
+#include "platform/input.hpp" // coop-mousecam: InputGetMouseSettings
+#include "platform/mouse.hpp" // coop-mousecam: MouseHandleEvent, MouseInputLive
 #include "coop/coop_perf.hpp"
 #include "coop/coop_partnerlog.hpp" // coop-partnerlog
 #include "coop/coop_spawn.hpp"
@@ -2127,6 +2131,28 @@ void SayGaveUp() {
 // (userdata non-null): its keys fold into this copy's pad, which the link sends, so both copies see them. Window events,
 // closing the window among them, still pass. (coopoptions: game.netplay_controller_only and game.netplay_keyboard retired:
 // always so; DC_NETPLAY_MUTATE=no_keyboard keeps the keyboard out too, for a test.)
+// coop-mousecam (wave3-cameras.md, Left 1): the mouse turns this copy's own player's camera while linked, and nothing else. The
+// filter still keeps every mouse event from the queue the step reads (first-person aim, menu pointers, talk clicks), but gathers
+// the motion for the own camera (g_mouse_cam), taken a link tick at a time (MouseCamTick) and read only by the camera readers of
+// the copy's own player (NetplayCameraMouse: coop_camera.cpp's CameraRX/RY and her dungeon camera, coop_town.cpp's town and room
+// cameras). Cameras are local (out of the checksum; the step reads the steer row), so one copy's mouse never parts the copies.
+// The click that takes the mouse (relative mode) goes to Kazarov's own capture (MouseHandleEvent), which spends it; a click on a
+// captured mouse, and every button's release, still reach nothing. DC_NETPLAY_MUTATE=mouse_camera_off (twin): every mouse event
+// dropped, as before. DC_COOP_TEST_MOUSE_CAMERA=1 (tests): motion counts uncaptured (a headless copy has no window to capture).
+struct MouseCam {
+    float        dx = 0.0f, dy = 0.0f;       // counts gathered since the last tick's take
+    float        yaw = 0.0f, pitch = 0.0f;   // this tick's share, radians
+    float        carry_yaw = 0.0f, carry_pitch = 0.0f; // beyond a tick's cap, kept for the next ticks
+    std::int64_t tick = -1;
+    float        said_yaw = 0.0f, said_from = 0.0f;
+    std::int64_t said_tick = -1;
+};
+MouseCam g_mouse_cam;
+
+bool MouseCamOn() {
+    return !NetplayMutated("mouse_camera_off");
+}
+
 bool SDLCALL DropKeyboardAndMouse(void *keyboard, SDL_Event *event) {
     switch (event->type) {
         case SDL_EVENT_KEY_DOWN:
@@ -2134,9 +2160,25 @@ bool SDLCALL DropKeyboardAndMouse(void *keyboard, SDL_Event *event) {
         case SDL_EVENT_TEXT_INPUT:
         case SDL_EVENT_TEXT_EDITING:
             return keyboard != nullptr;
-        case SDL_EVENT_MOUSE_MOTION:
+        case SDL_EVENT_MOUSE_MOTION: {
+            static const bool test_live = TestEnvOn("DC_COOP_TEST_MOUSE_CAMERA");
+
+            if (MouseCamOn() && (MouseInputLive() || test_live)) {
+                g_mouse_cam.dx += event->motion.xrel;
+                g_mouse_cam.dy += event->motion.yrel;
+            }
+            return false;
+        }
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
+            if (MouseCamOn() && !MouseInputLive()) {
+                MouseHandleEvent(*event); // (the capturing click: Kazarov takes the mouse and spends the click)
+            }
+            return false;
         case SDL_EVENT_MOUSE_BUTTON_UP:
+            if (MouseCamOn()) {
+                MouseHandleEvent(*event); // (its release: the click's swallowed bit; no button is held for the game)
+            }
+            return false;
         case SDL_EVENT_MOUSE_WHEEL:
             return false;
         default:
@@ -17327,20 +17369,33 @@ int CoopOptionPlayer() {
 // A port's pad the routing held (another's menu claim, a ring) or a menu of the player's own on this copy holds the camera still.
 // Another copy's player's camera here is never drawn and the step reads none (the steer row): it keeps the agreed pad (false).
 // DC_NETPLAY_MUTATE=camera_agreed_pad (twin): every camera turns by the agreed pad, as before.
+// (whose camera port's is: port 0 the game pad's player, port 1 the other of the two)
+int CameraPortPlayer(int port) {
+    return port == 0 ? g_game_pad_player : coop::OtherOf(g_game_pad_player);
+}
+
+// (the camera of port's player is held this tick: a routing hold, its own menu or ring)
+bool CameraHeld(int port, int player) {
+    constexpr std::uint16_t kCamera = kInputR1 | kInputL1 | kInputL2;
+    const InputPadState    &routed = g_link.routed[port];
+    const InputPadState    &agreed = g_link.synced[player - 1];
+
+    return routed.right_x != agreed.right_x || routed.right_y != agreed.right_y || (routed.buttons & kCamera) != (agreed.buttons & kCamera) ||
+           coop::FullMenuOpenFor(player) || coop::ElementRingOpen(player) || coop::PlayerInMenu(player);
+}
+
 bool NetplayCameraPad(int port, InputPadState &out) {
     if (!g_link.up || port < 0 || port > 1 || NetplayMutated("camera_agreed_pad")) {
         return false;
     }
-    const int player = port == 0 ? g_game_pad_player : coop::OtherOf(g_game_pad_player);
+    const int player = CameraPortPlayer(port);
 
     if (player != g_link.player) {
         return false;
     }
     constexpr std::uint16_t kCamera = kInputR1 | kInputL1 | kInputL2;
     const InputPadState    &routed = g_link.routed[port];
-    const InputPadState    &agreed = g_link.synced[player - 1];
-    const bool held = routed.right_x != agreed.right_x || routed.right_y != agreed.right_y || (routed.buttons & kCamera) != (agreed.buttons & kCamera) ||
-                      coop::FullMenuOpenFor(player) || coop::ElementRingOpen(player) || coop::PlayerInMenu(player);
+    const bool              held = CameraHeld(port, player);
 
     out = routed;
     if (held) {
@@ -17350,6 +17405,65 @@ bool NetplayCameraPad(int port, InputPadState &out) {
         out.right_x = g_link.last_input.right_x;
         out.right_y = g_link.last_input.right_y;
         out.buttons = (std::uint16_t) ((out.buttons & ~kCamera) | (g_link.last_input.buttons & kCamera));
+    }
+    return true;
+}
+
+// coop-mousecam: each link tick, the mouse's motion gathered by the filter becomes this tick's turn (radians, at Kazarov's own
+// sensitivity and invert), at most the dungeon camera's full-stick turn a tick (0.04): the rest is carried to the next ticks (up to
+// a second's worth), so a quick flick turns the camera all the way, a little later, and no camera reader sees more than a stick.
+constexpr float kMouseCamTickRadians = 0.04f;
+
+void MouseCamTick() {
+    if (g_mouse_cam.tick == g_link.tick) {
+        return;
+    }
+    g_mouse_cam.tick = g_link.tick;
+    const InputMouseSettings &settings = InputGetMouseSettings();
+    const float               per = settings.sensitivity * 3.14159265f / 180.0f;
+    float                     yaw = g_mouse_cam.carry_yaw + g_mouse_cam.dx * per;
+    float                     pitch = g_mouse_cam.carry_pitch + (settings.invert_y ? g_mouse_cam.dy : -g_mouse_cam.dy) * per;
+
+    g_mouse_cam.dx = g_mouse_cam.dy = 0.0f;
+    g_mouse_cam.yaw = std::clamp(yaw, -kMouseCamTickRadians, kMouseCamTickRadians);
+    g_mouse_cam.pitch = std::clamp(pitch, -kMouseCamTickRadians, kMouseCamTickRadians);
+    g_mouse_cam.carry_yaw = std::clamp(yaw - g_mouse_cam.yaw, -60.0f * kMouseCamTickRadians, 60.0f * kMouseCamTickRadians);
+    g_mouse_cam.carry_pitch = std::clamp(pitch - g_mouse_cam.pitch, -60.0f * kMouseCamTickRadians, 60.0f * kMouseCamTickRadians);
+}
+
+// The mouse's share of the camera of port this tick, in a reader's stick units (rate: the radians its full stick turns a tick):
+// x turns (as the right stick's x), y tilts (as its y: mouse up looks up). False and none unless the camera is this copy's own
+// player's and not held (NetplayCameraPad's rule); an unread share is spent, never stored up behind a menu.
+bool NetplayCameraMouse(int port, float rate, float &x, float &y, bool take_x, bool take_y) {
+    x = y = 0.0f;
+    if (!g_link.up || port < 0 || port > 1 || !MouseCamOn() || NetplayMutated("camera_agreed_pad")) {
+        return false;
+    }
+    MouseCamTick();
+    const int player = CameraPortPlayer(port);
+
+    if (player != g_link.player || CameraHeld(port, player)) {
+        g_mouse_cam.carry_yaw = g_mouse_cam.carry_pitch = 0.0f;
+        return false;
+    }
+    x = g_mouse_cam.yaw / rate;
+    y = -g_mouse_cam.pitch / kMouseCamTickRadians;
+    if ((take_x && g_mouse_cam.yaw != 0.0f) || (take_y && g_mouse_cam.pitch != 0.0f)) {
+        g_mouse_cam.said_yaw += take_x ? g_mouse_cam.yaw : 0.0f;
+        if (g_mouse_cam.said_tick < 0) {
+            g_mouse_cam.said_tick = g_link.tick;
+            g_mouse_cam.said_from = coop::SteerOwnAngle(port); // (the angle as this second's turn begins, before this tick's share)
+        }
+        if (g_link.tick - g_mouse_cam.said_tick >= 60) {
+            std::fprintf(stderr, "coop-mousecam: player %d's camera (port %d) turned by the mouse %.3f radians from link tick %lld to %lld, its angle %.3f then, now %.3f\n",
+                         player, port, g_mouse_cam.said_yaw, (long long) g_mouse_cam.said_tick, (long long) g_link.tick, g_mouse_cam.said_from,
+                         coop::SteerOwnAngle(port));
+            g_mouse_cam.said_yaw = 0.0f;
+            g_mouse_cam.said_tick = -1;
+        }
+        // (one reader a tick takes each axis it reads: a second reader of the same camera sees none of it)
+        g_mouse_cam.yaw = take_x ? 0.0f : g_mouse_cam.yaw;
+        g_mouse_cam.pitch = take_y ? 0.0f : g_mouse_cam.pitch;
     }
     return true;
 }

@@ -138,6 +138,8 @@ bool NetplayMenuPad(int player, InputPadState &out); // coop-stage4 4c
 // coop-menushut: no link up, this copy's own player's controller (its own local menu's pad alone; false for any other player or linked)
 bool NetplayAloneMenuPad(int player, InputPadState &out);
 bool NetplayCameraPad(int port, InputPadState &out); // coop-wave3 part 2: a camera's own controller (netplay.cpp)
+// coop-mousecam: the mouse's share of the own camera of port this tick, in stick units of a reader turning rate radians a tick
+bool NetplayCameraMouse(int port, float rate, float &x, float &y, bool take_x = true, bool take_y = true);
 std::int32_t NetplaySteer(int port); // coop-wave3: the steer row the step reads on a port this tick (kInputNoSteer: none)
 int  NetplayGamePadPlayer(); // coop-scriptmenus: whose agreed pad is the game's (port 0) this tick
 // coop-settings: the per-player options as the step reads them (the game pad's player's, every copy alike while linked together)

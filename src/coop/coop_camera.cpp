@@ -2344,9 +2344,15 @@ void CameraTurnTrace(int port, float rx) {
     }
 }
 
+// coop-mousecam: an own camera's stick reading plus the mouse's share this tick (NetplayCameraMouse), at most a full stick.
+float CameraMouseAdd(float stick, float mouse) {
+    return mouse == 0.0f ? stick : std::clamp(stick + mouse, -1.0f, 1.0f);
+}
+
 float CameraRX(int port, float game) {
     InputPadState pad;
-    const float   rx = NetplayCameraPad(port, pad) ? Stick(pad.right_x) : game;
+    float         mx = 0.0f, my = 0.0f;
+    const float   rx = NetplayCameraPad(port, pad) ? (NetplayCameraMouse(port, 0.04f, mx, my, true, false), CameraMouseAdd(Stick(pad.right_x), mx)) : game;
 
     CameraTurnTrace(port, rx);
     return rx;
@@ -2355,7 +2361,9 @@ float CameraRX(int port, float game) {
 float CameraRY(int port, float game) {
     InputPadState pad;
 
-    return NetplayCameraPad(port, pad) ? Stick(pad.right_y) : game;
+    float mx = 0.0f, my = 0.0f;
+
+    return NetplayCameraPad(port, pad) ? (NetplayCameraMouse(port, 0.04f, mx, my, false, true), CameraMouseAdd(Stick(pad.right_y), my)) : game; // (coop-mousecam)
 }
 
 int CameraOn(int port, int game, CameraButton button) {
@@ -2567,11 +2575,17 @@ void StepPartnerCamera(bool playing) {
     if (playing) {
         // coop-wave3 part 2: her own controller as read now on her copy (the right stick, R1, L1, L2), the agreed pad elsewhere
         InputPadState        linked;
-        const InputPadState &pad = NetplayCameraPad(1, linked) || NetplayPad(1, linked) ? linked : InputGetPad(1);
-        float                rx = Stick(pad.right_x);
+        const bool           own = NetplayCameraPad(1, linked);
+        const InputPadState &pad = own || NetplayPad(1, linked) ? linked : InputGetPad(1);
+        float                mx = 0.0f, my = 0.0f;
+
+        if (own) {
+            NetplayCameraMouse(1, 0.04f, mx, my); // coop-mousecam: her own camera, her copy's mouse
+        }
+        float                rx = CameraMouseAdd(Stick(pad.right_x), mx);
 
         CameraTurnTrace(1, rx); // coop-wave3 test hook
-        float                ry = Stick(pad.right_y);
+        float                ry = CameraMouseAdd(Stick(pad.right_y), my);
 
         // autoCamTrial turns the camera with a partner walking sideways.
         lx = Stick(pad.left_x);
