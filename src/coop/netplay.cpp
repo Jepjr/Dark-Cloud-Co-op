@@ -4138,6 +4138,24 @@ bool BeginStar(const NetplayHello &mine) {
         }
         std::fprintf(stderr, "netplay: star: player %d linked (peer %d, session %08x): the lockstep's copies %02x\n", p, k,
                      (unsigned) LinkPeer().peer_hello.session, (unsigned) g_link.copies);
+        // coop-six4 (the group desync of 11-23: player 3's worlds "no link" for good): this joiner's copy weighs its Hello against this host's as
+        // Begin does player 2's (fresh, the save's digest): not alike, it waits for the host's state (awaiting_sync, its worlds down until it
+        // lands) and plays the lockstep meanwhile. The host weighed player 2's alone, so it sent none: player 3 played on with its worlds layer
+        // down for good (no hooks, no place, a test's warp on the others only: OUT OF SYNC). Now the host weighs each joiner's too, and one not
+        // alike gets the host's state with everyone (the resync, as Begin's). DC_NETPLAY_MUTATE=star_joiner_unweighed (twin): as before.
+        static const bool host_sends = TestEnvOn("DC_NETPLAY_TEST_HOST_SENDS");
+        const bool        alike = mine.fresh && LinkPeer().peer_hello.fresh && mine.digest == LinkPeer().peer_hello.digest && !host_sends;
+
+        if (!alike && g_link.resync_tick < 0 && !NetplayMutated("star_joiner_unweighed")) {
+            char why[160];
+
+            std::snprintf(why, sizeof why, "link: player %d's copy is not alike (%s%s%s), no catch-up: the host's state at tick %lld", p,
+                          !mine.fresh ? " this copy not fresh" : "", !LinkPeer().peer_hello.fresh ? " its copy not fresh" : "",
+                          mine.digest != LinkPeer().peer_hello.digest ? " saves differ" : "", (long long) (g_link.delay + 30));
+            ResyncCause(why, "BeginStar");
+            g_link.resync_tick = g_link.delay + 30;
+            std::fprintf(stderr, "netplay: star: %s\n", why);
+        }
     }
     return true;
 }

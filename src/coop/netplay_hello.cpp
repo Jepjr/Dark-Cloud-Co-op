@@ -369,6 +369,11 @@ NetplayHello NetplayHelloMake(int player, int delay, std::uint32_t session, bool
     // DC_NETPLAY_MUTATE=hello_digest_always (the twin): every Hello makes it, as before.
     SlotBulkTestFiles();
     hello.digest = fresh || NetplayMutated("hello_digest_always") ? NetplayStateDigest() : 0;
+    // (coop-six4 tests, DC_NETPLAY_TEST_DIGEST_SALT=1 on one copy: its fresh Hello's digest differs, as a copy that started a moment apart from
+    // the others does now and then under load: the host must weigh it)
+    if (static const bool salt = TestEnvOn("DC_NETPLAY_TEST_DIGEST_SALT"); salt && fresh) {
+        hello.digest ^= 0x5A17u;
+    }
     // coop-steamsplit (mp-nat -Split, red on main f87d6b82): only a copy that can send its state by a catch-up says it
     // stayed. Her copy with catch-up off (a plain DC_NETPLAY=3 copy) said so, both copies took her as the merge's source,
     // and with no place checkpoint to send her copy fell to the resync, which only the host sends: it "took" the state its
