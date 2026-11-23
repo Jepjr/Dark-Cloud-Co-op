@@ -15,6 +15,7 @@
 #include <optional>
 #include <utility>
 
+#include "app/gameloop.hpp" // (coop-aparttick: GameFrameCount)
 #include "boxvu0.hpp" // (coop-dayhouses: DistVector, the test line)
 #include "camerafollow.hpp"
 #include "character.hpp"
@@ -429,10 +430,15 @@ struct FishBuffersIn {
 // Test hook (DC_COOP_TEST_FISH_CATCH=1): the fisher's Cross pressed for them where retail's fishing waits for it on a catch (the
 // float pulled under: HOOKED; the catch's window: RESULT), from the fishing state every copy has alike, so the catch path runs
 // without a human's timing. Into the pad their fishing step reads.
+// Jep (coop-aparttick, 11-23): every eighth tick of a clock that runs: the link's while linked (every copy alike), the game's own
+// frames apart. Apart the link tick stands at the split's, and the press came every frame or never by where the split fell
+// (95 % 8: never; the catch-apart test red once the input delay moved the split a tick). DC_COOP_MUTATE=catch_press_link_tick
+// (the twin): the link tick apart too, as before.
 void CatchPressForTest(CGamePad &pad) {
     static const bool on = TestEnvOn("DC_COOP_TEST_FISH_CATCH");
+    const long long   clock = CoopWorldsApart() && !coop::Mutated("catch_press_link_tick") ? (long long) dc::app::GameFrameCount() : (long long) NetplayLinkTick();
 
-    if (!on || (chara_fishing != ED_FISHING_HOOKED && chara_fishing != ED_FISHING_RESULT) || NetplayLinkTick() % 8 != 0) {
+    if (!on || (chara_fishing != ED_FISHING_HOOKED && chara_fishing != ED_FISHING_RESULT) || clock % 8 != 0) {
         return;
     }
     PAD_DATA *data = reinterpret_cast<PAD_DATA *>(&pad); // pad[0], pad[1], previous_pad[0], previous_pad[1]
