@@ -8,6 +8,7 @@ namespace dc::game {
 class CCameraFollow;
 class CMotionModel;
 class CUserStatus; // coop-atlaparts
+class CSaveData;   // coop-r265
 } // namespace dc::game
 
 // coop-opt7 (Jep 11-09; debug\notes\opt7-design.md): a chest's or an Atla's presentation is its opener's own. Two halves:
@@ -66,6 +67,8 @@ void AtlaBallLive(int dungeon, int entry);
 // coop-atlaparts (GitHub #265): at a slot's load, each Atla a save lost to the bug above gets its slot back on a floor of its half,
 // to be found again. A healthy save is left as it is.
 void AtlaRepairAfterLoad(CUserStatus *status);
+// coop-r265 (GitHub #265 reopened): a lost Atla content given back at a slot's load (coop_opener.cpp); how many were given
+int AtlaContentRepairAfterLoad(CSaveData *save, CUserStatus *status);
 // The Atla's stance the world gave its opener (PlayerAtlaStance, run once at the press on every copy): true when the opener
 // stands in it (a member who is not Toan), with the effect's turn.
 bool PresentEngineStance(float *turn);

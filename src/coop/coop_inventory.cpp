@@ -3562,6 +3562,7 @@ bool CoopInventorySave(const std::filesystem::path &save_directory) {
 
 void CoopInventoryLoad(const std::filesystem::path &save_directory) {
     coop::AtlaRepairAfterLoad(SaveData != nullptr ? (CUserStatus *) SaveData->GetDngStatus() : nullptr); // coop-atlaparts (#265)
+    coop::AtlaContentRepairAfterLoad(SaveData, SaveData != nullptr ? (CUserStatus *) SaveData->GetDngStatus() : nullptr); // coop-r265 (#265 reopened)
     InventoryNewGame();
     FishPoolsReset(); // coop-fishpools: the slot's file gives the records (none: the save's are player 1's, FishPoolsBegin)
     ProfileBagsRead(save_directory);

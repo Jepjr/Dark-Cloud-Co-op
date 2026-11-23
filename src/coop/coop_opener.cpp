@@ -33,6 +33,8 @@
 #include "dngmessageman.hpp"
 #include "dngstatusdata.hpp"
 #include "dungeonparts.hpp" // coop-atlaparts: BtAtraListMake (a test hook)
+#include "editatra.hpp"      // coop-r265: GetEditAtraPartsData (a plot's elements)
+#include "editpartsdata.hpp" // coop-r265: AtraAppearData (each dungeon's Atla)
 #include "dun/gameloop.hpp"
 #include "main.hpp" // coop-atlaleave: mode, GAME_MODE_DUNGEON
 #include "framevu1.hpp"    // coop-camflash
@@ -1089,6 +1091,143 @@ void AtlaRepairAfterLoad(CUserStatus *status) {
         total += repaired;
     }
     std::fprintf(stderr, "coop-atlaparts: load check: Atla lists %08x before, %08x after, %d repaired\n", before, print(), total);
+}
+
+// coop-r265 (GitHub #265 reopened): a save that lost an Atla's content with the Atla still taken (the Georama board's close putting
+// the town's old plot back, above all: its part or element gone, its floor's slot and its list entry spent, so no floor can give it
+// again and AtlaRepairAfterLoad sees nothing owed). Each dungeon's Atla are retail's fixed table (AtraAppearData: an entry's content,
+// a part below 0x28 or an element, a villager among them, past it, and how many floors hold it); the save's list says how many of each
+// entry were taken (its count down from the table's, the id cleared at 0). The town holds a part once it is obtained, an element
+// while it waits in the town's element list or stands attached to a plot (GetAtraTipNowHave, counted). A part taken and not obtained,
+// or an element taken more times than the town holds it, is given back as the take gives it (getAtraToSaveData: AtraPartsGet,
+// AtraChipGet). A healthy save is left as it is (an element a story script gave counts as held: it only ever hides a loss). Not
+// the Moon Sea's town: a story script clears its plots and elements to be built again (editloop's EdDeleteE05RoboParts), with its
+// Atla still taken. DC_COOP_MUTATE=atla_content_repair_off (twin): not given. Test hook DC_COOP_TEST_ATLA_CONTENT_LOST=N: first,
+// N Atla of the first dungeon laid out still to be found are taken as GetAtraData takes them (a floor's open slot and the entry's
+// count), with nothing given, as a lost content leaves them.
+int AtlaContentRepairAfterLoad(CSaveData *save, CUserStatus *status) {
+    static const char *const kTowns[6] = {"Norune", "Matataki", "Queens", "Muska Racka", "the Moon Sea's town", "the Gallery's town"};
+    static const int         kCenter[6] = {8, 9, 9, 9, 8, 13};
+    static const int         kMax[6] = {15, 17, 18, 18, 15, 25};
+    static const int         lose = TestEnvInt("DC_COOP_TEST_ATLA_CONTENT_LOST", 0);
+
+    if (save == nullptr || status == nullptr) {
+        return 0;
+    }
+    // (the list laid out: every entry's floor is the table's; a save that never entered the dungeon has none)
+    const auto laid = [status](int d) {
+        const ATRA_APPEAR *appear = AtraAppearData[d];
+        int                n = 0;
+
+        for (; appear[n].id != -1 && n < 100; n++) {
+            if (status->atra_registry[d][n].floor != appear[n].floor) {
+                return false;
+            }
+        }
+        return n > 0;
+    };
+
+    for (int d = 0, lost = 0; d < 6 && lose > 0 && lost == 0; d++) {
+        if (!laid(d)) {
+            continue;
+        }
+        for (int j = 0; j < 100 && AtraAppearData[d][j].id != -1 && lost < lose; j++) {
+            ATRA_SAVE &e = status->atra_registry[d][j];
+
+            if (e.id == -1 || e.refcount <= 0 || (e.floor != -1 && e.floor != -2)) {
+                continue;
+            }
+            const int first = e.floor == -1 ? 0 : kCenter[d];
+            const int end = e.floor == -1 ? kCenter[d] - 1 : kMax[d] - 1;
+
+            for (int f = first; f < end; f++) {
+                int *open = std::find(status->atra_grid[d][f], status->atra_grid[d][f] + 8, -2);
+
+                if (open != status->atra_grid[d][f] + 8) {
+                    std::fprintf(stderr, "coop-atlaparts: test: Atla %d (entry %d) of dungeon %d taken on floor %d with nothing given (a lost content)\n",
+                                 (int) e.id, j, d, f + 1);
+                    *open = -3;
+                    if (--e.refcount == 0) {
+                        e.id = -1;
+                    }
+                    lost++;
+                    break;
+                }
+            }
+        }
+    }
+
+    int given = 0;
+
+    for (int d = 0; d < 6; d++) {
+        if (d == 4 || !laid(d)) {
+            continue;
+        }
+        const ATRA_APPEAR *appear = AtraAppearData[d];
+        int                taken_elements[128] = {};
+
+        for (int j = 0; j < 100 && appear[j].id != -1; j++) {
+            const ATRA_SAVE &e = status->atra_registry[d][j];
+
+            if (e.id != -1 && e.id != appear[j].id) {
+                continue; // (not the table's: leave it)
+            }
+            const int left = e.id == -1 ? 0 : std::max<int>(e.refcount, 0);
+            const int taken = std::max(appear[j].count - left, 0);
+
+            if (taken <= 0) {
+                continue;
+            }
+            if (appear[j].id < 0x28) {
+                SV_EDIT_PARTS_INFO *part = save->GetEditPartsInfo(d, appear[j].id);
+
+                if (part != nullptr && part->obtained == 0) {
+                    std::fprintf(stderr, "atla: %s's part %d was taken from an Atla (entry %d) and never reached the town%s\n", kTowns[d], appear[j].id, j,
+                                 Mutated("atla_content_repair_off") ? ": left as it is (atla_content_repair_off)" : ": given back");
+                    if (!Mutated("atla_content_repair_off") && save->AtraPartsGet(d, appear[j].id) != 0) {
+                        given++;
+                    }
+                }
+            } else if (appear[j].id - 0x28 < 128) {
+                taken_elements[appear[j].id - 0x28] += taken;
+            }
+        }
+
+        // (the elements the town holds: waiting in its list, or attached to a plot)
+        int       held[128] = {};
+        const s16 *list = save->GetElemData(d);
+
+        for (int i = 0; list != nullptr && i < 128; i++) {
+            if (list[i] >= 0 && list[i] < 128) {
+                held[list[i]]++;
+            }
+        }
+        for (int plot = 0; plot < 24; plot++) {
+            SV_EDIT_PARTS_INFO *info = save->GetEditPartsInfo(d, plot);
+            EDIT_PARTS_ATRA    *atra = GetEditAtraPartsData(d, plot);
+
+            for (int slot = 0; info != nullptr && atra != nullptr && slot < 6; slot++) {
+                const int id = atra->elements[slot].id;
+
+                if (id >= 0 && id < 128 && info->element_enabled[slot] != 0) {
+                    held[id]++;
+                }
+            }
+        }
+        for (int c = 0; c < 128; c++) {
+            for (int owed = taken_elements[c] - held[c]; owed > 0; owed--) {
+                std::fprintf(stderr, "atla: %s's element %d (Atla %d) was taken %d times and the town holds it %d times%s\n", kTowns[d], c, c + 0x28,
+                             taken_elements[c], held[c], Mutated("atla_content_repair_off") ? ": left as it is (atla_content_repair_off)" : ": one given back");
+                if (Mutated("atla_content_repair_off") || save->AtraChipGet(d, c) == 0) {
+                    break;
+                }
+                held[c]++;
+                given++;
+            }
+        }
+    }
+    std::fprintf(stderr, "coop-atlaparts: content check: %d Atla contents given back\n", given);
+    return given;
 }
 
 int PresentLitPlayer() {

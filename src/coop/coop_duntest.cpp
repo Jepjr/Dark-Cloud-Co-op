@@ -104,6 +104,9 @@
 #include "coop/coop_inventory.hpp"
 #include "coop/coop_prompt.hpp" // coop-atlaswap: PromptTradeForTest
 #include "coop/coop_worlds.hpp"
+#include "editpartsinfo.hpp" // coop-r265: the Georama board (a test hook)
+#include "memcard.hpp"       // coop-r265: BtEditPartsInfo, MenuAtoraSel
+#include "savedata.hpp"
 
 namespace dc::game {
 extern CWeaponElement CWeaponElFx[4]; // coop-pt1111b: a thunder hit's effect (gameloop.cpp)
@@ -1088,6 +1091,14 @@ void ApartAtla(int floor, std::int64_t tick) {
         for (int i = 0; i < 48; i++) {
             const DUNGEON_EVENT &e = NowDngMap->events[i];
 
+            // (coop-r265, DC_COOP_DUNTEST_APART_ATLA_PART=1: a ball whose Atla is a Georama part, not an element)
+            const int atla = e.kind == DNG_EVENT_ATRA && NowDngMap->atra[e.index].atra_no >= 0 && NowDngMap->atra[e.index].atra_no < 100
+                                 ? UserStatus->atra_registry[selectMapNo][NowDngMap->atra[e.index].atra_no].id
+                                 : -1;
+
+            if (TestEnvOn("DC_COOP_DUNTEST_APART_ATLA_PART") && (atla < 0 || atla >= 0x28)) {
+                continue;
+            }
             if (e.kind == DNG_EVENT_ATRA && NowDngMap->atra[e.index].used != 0 && DistVector((float *) e.pos, CharaMain.pos) < best) {
                 best = DistVector((float *) e.pos, CharaMain.pos);
                 event = i;
@@ -1117,6 +1128,79 @@ void ApartAtla(int floor, std::int64_t tick) {
         std::fprintf(stderr, "duntest: apart atla: tick %lld %s\n", (long long) tick, line);
         last = line;
         last_tick = tick;
+    }
+}
+
+// coop-r265 test hook (DC_COOP_TEST_GEORAMA_BOARD=N, with descend): on player 1's copy, N ticks into play apart on a floor, the Georama
+// board opens on this dungeon's town as the menu's board does for a town not stood in (memcard.cpp's InitMenuAtoraSelect: its own copy,
+// BtEditPartsInfo, loaded from the save) and stays open; 30 ticks after the save gains a part or an element while it is open (the other
+// copy's Atla applied), it closes as the menu's board closes (CommonMenuAtoraInfo->Save). Every copy, every 60 ticks apart on a floor:
+// which of the town's plots the save holds obtained (a mask) and how many elements wait in its list.
+void GeoramaBoardForTest(std::int64_t tick) {
+    static const int at = TestEnvInt("DC_COOP_TEST_GEORAMA_BOARD", -1);
+    static int       ticks = 0;
+    static int       state = 0; // 0 waiting, 1 open, 2 closed
+    static int       town = -1;
+    static int       changed_at = -1;
+    static int       had = 0;
+    static int       chips = 0;
+
+    if (at < 0 || SaveData == nullptr || UserStatus == nullptr || !CoopWorldsApart() || selectMapNo < 0 || selectMapNo >= 6) {
+        return;
+    }
+    const auto mask = [](int t) {
+        int m = 0;
+
+        for (int plot = 0; plot < 24; plot++) {
+            SV_EDIT_PARTS_INFO *i = SaveData->GetEditPartsInfo(t, plot);
+
+            m |= i != nullptr && i->obtained != 0 ? 1 << plot : 0;
+        }
+        return m;
+    };
+    const auto elements = [](int t) {
+        int        n = 0;
+        const s16 *c = SaveData->GetElemData(t);
+
+        for (int i = 0; c != nullptr && i < 128; i++) {
+            n += c[i] >= 0 ? 1 : 0;
+        }
+        return n;
+    };
+    if (tick % 60 == 0) {
+        std::fprintf(stderr, "duntest: board: tick %lld: town %d parts held %06x, elements waiting %d (player %d)\n", (long long) tick, (int) selectMapNo,
+                     mask(selectMapNo), elements(selectMapNo), NetplayRole());
+    }
+    if (NetplayRole() != 1 || state == 2) {
+        return;
+    }
+    if (state == 0 && CoopPlainPlay() && ++ticks >= at) {
+        town = selectMapNo;
+        BtEditPartsInfo.Load(town, SaveData, 1);
+        CommonMenuAtoraInfo = &BtEditPartsInfo;
+        MenuAtoraSel.map_no = (s16) town;
+        had = mask(town);
+        chips = elements(town);
+        state = 1;
+        std::fprintf(stderr, "duntest: board: tick %lld: player 1's Georama board opens on town %d: parts held %06x, elements waiting %d\n", (long long) tick,
+                     town, had, chips);
+        return;
+    }
+    if (state != 1) {
+        return;
+    }
+    if (changed_at < 0 && (mask(town) != had || elements(town) != chips)) {
+        changed_at = ticks;
+        std::fprintf(stderr, "duntest: board: tick %lld: the save gained while the board is open: parts held %06x, elements waiting %d\n", (long long) tick,
+                     mask(town), elements(town));
+    }
+    if (changed_at >= 0 && ++ticks >= changed_at + 30) {
+        const int before = mask(town);
+
+        CommonMenuAtoraInfo->Save(town, SaveData);
+        state = 2;
+        std::fprintf(stderr, "duntest: board: tick %lld: the board closed on town %d: parts held %06x before, %06x after\n", (long long) tick, town, before,
+                     mask(town));
     }
 }
 
@@ -1536,6 +1620,7 @@ void DunTestTick(std::int64_t tick) {
     if (g_test.object == "descend") {
         Descend(floor);
         ApartAtla(floor, tick);
+        GeoramaBoardForTest(tick); // coop-r265
         ApartPiero(floor, tick);
     } else if (!g_test.put && !g_test.swapped && TestEnvOn("DC_COOP_DUNTEST_SWAP") && clock >= g_test.at && CoopPlainPlay() &&
                CurBody().chara != nullptr && g_test.floor == floor) {

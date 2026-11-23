@@ -37,6 +37,7 @@
 #include "editground.hpp" // coop-flagsync: StepWater
 #include "editarea.hpp"      // coop-geopart: the place test's cells
 #include "editpartsinfo.hpp" // coop-geopart: the place test's catalogue
+#include "memcard.hpp"       // coop-r265: the Georama board's copy (BtEditPartsInfo, MenuAtoraSel)
 #include "mapparts.hpp"
 #include "editloop.hpp" // coop-p2scene: EdInteriorName
 #include "editloop3.hpp" // coop-floorgate: EdFadeOut, EdFadeIn
@@ -1708,6 +1709,34 @@ void DropApart() {
     slotsync::BagDump("drop");
 }
 
+// coop-r265 (GitHub #265 reopened: Norune's parts and villagers missing although every Atla was taken; v0.2.3's load repair found
+// nothing to do): the Georama board (the menu's Georama parts pages) works on a copy of a town's plots of its own (memcard.cpp's
+// BtEditPartsInfo, loaded from the save as the board opens on a town; the town stood in, in its place modes, uses the town's working
+// EditPartsInfo instead) and writes that copy back over the save as it closes, turns its page or plays a house's event. Apart, the
+// other copy's Atla (its progress) and Georama changes (slot records) reach the save while the board is open: as it closed the board
+// put its old plot back (a part's obtained 0, a placed element taken off), the slot sync took that to the other copy as a change, and
+// both saves lost the part or the element while its Atla stayed taken. A plot the other copy changed comes into the board's copy too,
+// as into the town's working plot (CoopTownGeoramaPlotFromSave). DC_WORLDS_MUTATE=board_plot_stale (twin): left as it was.
+void GeoramaBoardPlotFromSave(int town, int plot) {
+    if (SaveData == nullptr || town < 0 || town >= 6 || plot < 0 || plot >= 24 || MenuAtoraSel.map_no != town || Mutated("board_plot_stale")) {
+        return; // (the board's copy holds the town it last opened on: another town's is loaded again as the board opens on it)
+    }
+
+    SV_EDIT_PARTS_INFO *saved = SaveData->GetEditPartsInfo(town, plot);
+    EDITPARTS_INFO     *board = BtEditPartsInfo.GetPartsInfo(plot);
+
+    if (saved == nullptr || board == nullptr) {
+        return;
+    }
+    board->obtained = saved->obtained;
+    board->completion_flags = saved->completion_flags;
+    board->placed = saved->placed;
+    board->stock = saved->stock;
+    for (int element = 0; element < 6; element++) {
+        board->elements[element].enabled = saved->element_enabled[element];
+    }
+}
+
 // What the game does with an atla it collects (getAtraToSaveData's body): the town's part or chip, and the
 // floor's slot marked collected.
 void AtlaToSave(int atra, int atra_no, CSaveData *save, int dungeon, int floor) {
@@ -2291,6 +2320,7 @@ void Write(int region, int index, const std::uint8_t *in) {
             if (mode == GAME_MODE_EDIT && !Mutated("no_georama_refresh")) {
                 CoopTownGeoramaPlotFromSave(index / 24, index % 24); // the town this copy is in: its working plot too
             }
+            GeoramaBoardPlotFromSave(index / 24, index % 24); // coop-r265: and the Georama board's copy, on a floor too
             break;
         case kGeoPart:
             std::memcpy(&SaveData->GetGrdData(index / 130)->placed_parts[index % 130], in, sizeof(SV_GRD_PART));
@@ -3685,6 +3715,9 @@ const char *ApplyProgress(const std::int32_t delta[5]) {
         AtlaToSave(delta[1], delta[2], SaveData, delta[3], delta[4]);
         for (int plot = 0; mode == GAME_MODE_EDIT && plot < 24; plot++) {
             CoopTownGeoramaPlotFromSave(delta[3], plot); // the dungeon's town, if this copy stands in it
+        }
+        for (int plot = 0; plot < 24; plot++) {
+            GeoramaBoardPlotFromSave(delta[3], plot); // coop-r265: and the Georama board's copy, wherever this copy is
         }
         slotsync::Settle(delta[3]); // coop-apartstats: not told back as a record
         std::snprintf(line, sizeof line, "applied: atla %d (slot %d) in dungeon %d floor %d", delta[1], delta[2], delta[3], delta[4]);
