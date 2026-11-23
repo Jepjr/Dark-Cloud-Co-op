@@ -1017,10 +1017,18 @@ void ExitCountSend() {
     }
 }
 
+// coop-starfirstlink (a star's first link under load, PC-02 11-23: the host's state went to player 2's copy whole and player 3's
+// got none; the resync did not complete in 10 s and the host dropped both): a job's pieces went by LinkSend on this thread, to the
+// peer the GAME thread's PeerScope named when the thread came to send them (LinkPeer is the game thread's g_link.cur_peer). The
+// host's SendPieces for each joiner runs in that joiner's scope and hands its pieces here; sent at once they mostly went in the
+// scope, but on a loaded PC this thread came later, outside it (peer 0, player 2's copy), so player 3's pieces went to player 2.
+// Now each job carries its peer, taken in the caller's scope. DC_NETPLAY_MUTATE=piece_thread_cur_peer (twin): the game thread's
+// peer at send time, as before. DC_NETPLAY_TEST_PIECE_THREAD_LATE_MS=N (tests): this thread waits N ms before each job, as on
+// a loaded PC.
 class PieceSendThread {
   public:
     bool Busy() const { return pending_.load() != 0; }
-    void Push(std::vector<Chunk> &&chunks) {
+    void Push(std::vector<Chunk> &&chunks, int peer) {
         if (chunks.empty()) {
             return;
         }
@@ -1031,7 +1039,7 @@ class PieceSendThread {
                 started_ = true;
                 thread_ = std::thread([this] { Run(); }); // (coop-cand58: joined by Stop as the game ends)
             }
-            jobs_.push_back(std::move(chunks));
+            jobs_.push_back(Job{std::move(chunks), peer});
             pending_++;
         }
         wake_.notify_one();
@@ -1056,9 +1064,16 @@ class PieceSendThread {
     }
 
   private:
+    struct Job {
+        std::vector<Chunk> chunks;
+        int                peer = 0;
+    };
     void Run() {
+        static const int  late_ms = TestEnvInt("DC_NETPLAY_TEST_PIECE_THREAD_LATE_MS", 0);
+        static const bool cur_peer = NetplayMutated("piece_thread_cur_peer");
+
         for (;;) {
-            std::vector<Chunk> chunks;
+            Job job;
             {
                 std::unique_lock<std::mutex> hold(lock_);
 
@@ -1066,19 +1081,27 @@ class PieceSendThread {
                 if (stop_) {
                     return;
                 }
-                chunks = std::move(jobs_.front());
+                job = std::move(jobs_.front());
                 jobs_.pop_front();
             }
-            for (const Chunk &chunk : chunks) {
+            if (late_ms > 0) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(late_ms));
+            }
+            for (const Chunk &chunk : job.chunks) {
                 ExitCountSend();
-                LinkSend(&chunk, sizeof chunk); // (UDP: always true; Steam's sends never come here)
+                // (UDP: always true; Steam's sends never come here)
+                if (cur_peer) {
+                    LinkSend(&chunk, sizeof chunk);
+                } else {
+                    NetSocketSendTo(job.peer, &chunk, sizeof chunk);
+                }
             }
             pending_--;
         }
     }
     std::mutex                     lock_;
     std::condition_variable        wake_;
-    std::deque<std::vector<Chunk>> jobs_;
+    std::deque<Job>                jobs_;
     std::atomic<int>               pending_{0};
     bool                           started_ = false;
     bool                           stop_ = false; // coop-cand58
@@ -5579,6 +5602,15 @@ bool StarCopies() {
     return (g_link.copies & ~(CopyBit(1) | CopyBit(2))) != 0 || (g_link.copies_next_from >= 0 && (g_link.copies_next & ~(CopyBit(1) | CopyBit(2))) != 0);
 }
 
+// coop-starfirstlink: the host of a star, whose wait for its joiners' ticks is StarWaitStep's, each joiner by itself. A star's
+// joiner waits on its one peer, the host, as a pair's joiner does: the host's leave and its new session (its side of the link
+// closed) end its link. Before, the tick wait read StarCopies() alone and a joiner never acted on either: player 2's copy, its
+// host gone at the first link, said "its side of the link closed: gone" 43,000 times and played no further. DC_NETPLAY_MUTATE=
+// star_joiner_never_gone (twin): as before.
+bool StarHostWaits() {
+    return StarCopies() && (g_link.player == 1 || NetplayMutated("star_joiner_never_gone"));
+}
+
 
 // Player p's pads as this copy holds them: its own ring for this copy's player; the host's peers' remote rings; a joiner's host
 // from its one peer, every other joiner from the relayed ring.
@@ -7012,7 +7044,7 @@ void SendPieces(PieceSender &out, const std::vector<unsigned char> &data, const 
         }
     }
     out.rounds += out.sends != sends_before ? 1 : 0;
-    PieceSends().Push(std::move(off));
+    PieceSends().Push(std::move(off), LinkSocketPeer()); // coop-starfirstlink: this scope's peer, taken now
 
     // coop-fx51b: a call that sent a part's lost tail again says how the pacer reads it (mp-direct-join-tailloss reads it).
     if (tail && out.again - again_before >= 4) {
@@ -7573,7 +7605,10 @@ void ReceiveChunk(const Chunk &chunk) {
         return;
     }
 
-    if (g_link.player != 2) {
+    // coop-starfirstlink: every joiner's copy takes the host's resync (a star's players 3-6 too). Before, player 2's alone: player 3's
+    // copy dropped every piece of the host's state at a star's first link, the resync did not complete in 10 s and the host dropped
+    // both joiners. DC_NETPLAY_MUTATE=resync_player_2_alone (twin): as before (SettingsPartPut likewise).
+    if (g_link.player == 1 || (g_link.player != 2 && NetplayMutated("resync_player_2_alone"))) {
         return;
     }
 
@@ -8696,7 +8731,7 @@ void SettingsPartTake(std::vector<unsigned char> &out) {
 void SettingsPartPut(const unsigned char *data, std::size_t size) {
     NetplayHello host{}, mine{};
 
-    if (g_link.player != 2 || size != sizeof host) {
+    if (g_link.player == 1 || (g_link.player != 2 && NetplayMutated("resync_player_2_alone")) || size != sizeof host) { // (coop-starfirstlink: every joiner)
         return;
     }
     std::memcpy(&host, data, sizeof host);
@@ -16944,7 +16979,7 @@ void NetplayTick() {
 
             // The other copy quit and said so: no need to wait out the timeout (a split on a tick still ahead: its
             // last inputs may yet come, PlaysOnToSplit).
-            if (LinkPeer().peer_left && !PlaysOnToSplit() && !StarCopies()) { // (coop-six wave 3: a star's joiners: StarWaitStep)
+            if (LinkPeer().peer_left && !PlaysOnToSplit() && !StarHostWaits()) { // (coop-six wave 3: a star's joiners: StarWaitStep)
                 char why[48];
 
                 // coop-giveupword (l-local-play-houseout-giveup-p2): the taker's catch-up starts on the sender's first piece
@@ -16974,7 +17009,7 @@ void NetplayTick() {
 
             // Gone once nothing came for limit, a Busy (the other copy loading) counting as word from it, up
             // to kLoadWaitMs in all. (coop-six wave 3: in a star, each joiner by itself: StarWaitStep)
-            if (gone && !StarCopies()) {
+            if (gone && !StarHostWaits()) { // (coop-starfirstlink: a star's joiner too, its host gone)
                 // coop-linkrace (natsplitflake's open bug 2): nothing of the other copy's came under its session all this
                 // link: it never linked with this one (it was not ready, or it linked a moment after this copy gave up).
                 // Its session is no last link's then, so its Hellos and its own link, which still carry it, start the next
