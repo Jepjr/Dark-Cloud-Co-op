@@ -361,6 +361,20 @@ const char *TestEnvOr(const char *name, const char *fallback) {
     return value != nullptr ? value : fallback;
 }
 
+// coop-rekeyptrs test hook (DC_COOP_TEST_HEAP_SHIFT=<MB>): that many megabytes taken from the heap before anything else is allocated (a static
+// initializer), never given back, so every later heap allocation of this process lies elsewhere than in the copy that made the saved state
+// this one loads. A pointer the state set carries into the maker's heap (never made again here) then points at nothing on every run,
+// where it pointed at this copy's like buffer by chance before (the lobby models' texture hook's crash, coop-rekeyptrs). Test runs only.
+static const bool g_heap_shifted = [] {
+    const char *mb = std::getenv("DC_COOP_TEST_HEAP_SHIFT");
+    if (mb == nullptr || std::atoi(mb) <= 0) {
+        return false;
+    }
+    static volatile unsigned char *kept = new unsigned char[static_cast<std::size_t>(std::atoi(mb)) << 20];
+    kept[0] = 1;
+    return true;
+}();
+
 int TestEnvInt(const char *name, int fallback) {
     const char *value = TestEnv(name);
     return value != nullptr ? std::atoi(value) : fallback;

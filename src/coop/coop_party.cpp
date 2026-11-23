@@ -1649,12 +1649,29 @@ int ReloadAtTableKeys(int block, Enter enter) {
         bool            done = false;
 
         for (int j = 0; j < kTextureCount && !done; j++) {
-            const CTexture &old = TexManager.textures[j];
+            CTexture &old = TexManager.textures[j];
 
             if (used[j] && old.block == fresh.block && std::strcmp(old.name, fresh.name) == 0) {
                 const sceGsTex0 &at = *reinterpret_cast<const sceGsTex0 *>(&old.tex0);
 
                 done = dc::render::PortMoveKeys(keys.TBP0, at.TBP0, keys.CBP, at.CBP);
+                // coop-rekeyptrs (the in-game lobby's Rockanoff row crashed in its texture hook, now and then and on some builds alone): the table's
+                // entry kept the pixel and palette pointers of the copy the state set came from (the state's maker, the host), addresses in
+                // another process; only the keys moved. Nothing of this copy's lived there (a heap walk: in no allocated block), and whether the
+                // page was mapped at all here was the heap's chance: a read through them (the lobby's texture hook hashes every picture's
+                // pixels) faulted when it was not. The keys stay the host's (the HUD draws by them); the pixels are this copy's own, as it just
+                // entered them. DC_COOP_MUTATE=rekey_pointers_kept (twin): the host's addresses kept, as before.
+                if (done && !Mutated("rekey_pointers_kept")) {
+                    for (int level = 0; level < 4; level++) {
+                        old.image[level] = fresh.image[level];
+                    }
+                    old.clut = fresh.clut;
+                }
+                // Test hook (DC_COOP_TEST_REKEY_TRACE=1): whether the table's entry now names this copy's own pixels and palette.
+                if (static const bool trace = TestEnvOn("DC_COOP_TEST_REKEY_TRACE"); trace && done) {
+                    std::fprintf(stderr, "coop: test: rekeyed %s (block %d): the table's entry names this copy's pixels %d palette %d\n", old.name,
+                                 (int) old.block, old.image[0] == fresh.image[0] ? 1 : 0, old.clut == fresh.clut ? 1 : 0);
+                }
             }
         }
 
