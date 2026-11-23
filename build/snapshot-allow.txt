@@ -445,6 +445,9 @@ coop::*::g_pause
 !ps2:*DM_Main(*)::talk_chara
 !ps2:*DM_Sound(*)::bgm_no
 !ps2:*DM_Sound(*)::bgm_seq
+# coop-splitaudio (Jep 11-22, the place's music is local): what this copy's own sound driver plays (snd.cpp); the game's words (now_bgm_*) stay in the set.
+!ps2:coop_drv_bgm_no
+!ps2:coop_drv_bgm_play
 !ps2:*DM_Sound(*)::se_no
 !ps2:*DM_Sound(*)::select
 !ps2:*DM_Sound(*)::set_no

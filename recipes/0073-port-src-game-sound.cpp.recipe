@@ -2,7 +2,7 @@
 target port/src/game/sound.cpp
 base port/src/game/sound.cpp
 from 431f31fb5fc6b9bd7fe10fe729632ea8259067b5
-to c92c9199acfd29b05ff0f6b427f2537082529aa0
+to 86dd84a5ae701d271721fb22c3bf1ff738c10aba
 @@ -15,0 +16,1
 +#include "coop/coop_split.hpp" // coop-splitscreen: SplitMusicHere
 @@ -17,0 +19,1
@@ -10,7 +10,7 @@ to c92c9199acfd29b05ff0f6b427f2537082529aa0
 @@ -20,0 +23,2
 +#include "coop/coop_audio.hpp" // Jep (co-op): audio
 +
-@@ -58,0 +63,35
+@@ -58,0 +63,38
 +// Jep (co-op): audio
 +// The volume the game last set on each port, which the game reads back (Fade), and the volume co-op
 +// plays a music port at instead on this copy (-1 for none): CoopAudio's per-copy battle music.
@@ -26,16 +26,19 @@ to c92c9199acfd29b05ff0f6b427f2537082529aa0
 +audio::Mixer &Player();
 +
 +int PlayedVolume(int port) {
-+    if (port <= MIDI_PORT_UNK_2 && !SplitMusicHere()) { // coop-splitscreen: the music is player 1's copy's alone in split screen
++    // coop-splitaudio: the music ports at the copy's music gain (1 the copy heard on its audio output, 0 another copy's, between
++    // them a crossfade); was coop-splitscreen's player 1's copy alone
++    const float gain = port <= MIDI_PORT_UNK_2 ? SplitMusicGain() : 1.0f;
++    if (gain <= 0.0f) {
 +        return 0;
 +    }
++    int volume = g_game_volume[port];
 +    if (g_volume_override[port] >= 0) {
-+        return g_volume_override[port];
++        volume = g_volume_override[port];
++    } else if (g_volume_scale[port] != 1.0f) {
++        volume = std::clamp(static_cast<int>(static_cast<float>(g_game_volume[port]) * g_volume_scale[port] + 0.5f), 0, 127);
 +    }
-+    if (g_volume_scale[port] != 1.0f) {
-+        return std::clamp(static_cast<int>(static_cast<float>(g_game_volume[port]) * g_volume_scale[port] + 0.5f), 0, 127);
-+    }
-+    return g_game_volume[port];
++    return gain >= 1.0f ? volume : std::clamp(static_cast<int>(static_cast<float>(volume) * gain + 0.5f), 0, 127);
 +}
 +
 +void SetPortVolume(int port, int volume) {
@@ -46,10 +49,10 @@ to c92c9199acfd29b05ff0f6b427f2537082529aa0
 +    Player().SetVolume(port, PlayedVolume(port));
 +}
 +
-@@ -177,1 +216,1
+@@ -177,1 +219,1
 - b0355ab86e5ba869
 +    SetPortVolume(port, 0);
-@@ -313,0 +353,9
+@@ -313,0 +356,9
 +    // coop: audio: the battle sequence this copy already plays for its own player goes on as it is.
 +    if (port == MIDI_PORT_AMBIENT && g_coop_ambient_seq >= 0) {
 +        const bool same = g_coop_ambient_seq == seq_no && Player().IsPlaying(port);
@@ -59,29 +62,29 @@ to c92c9199acfd29b05ff0f6b427f2537082529aa0
 +            return;
 +        }
 +    }
-@@ -320,1 +368,2
+@@ -320,1 +371,2
 - 7e52e6c928d2af5c
 +    SetPortVolume(port, volume != nullptr ? *volume : state.sequence[seq_no]->volume); // Jep (co-op): audio
 +    SplitMusicNote(port, std::string(SequenceName(*state.sequence[seq_no])).c_str(), PlayedVolume(port)); // coop-splitscreen
-@@ -611,1 +660,1
+@@ -611,1 +663,1
 - 18f16a3def60fa2c
 +            fade.volume = g_game_volume[port];
-@@ -617,0 +667,1
+@@ -617,0 +670,1
 +    CoopAudioStep(); // Jep (co-op): audio
-@@ -646,0 +697,3
+@@ -646,0 +700,3
 +    if (port == MIDI_PORT_AMBIENT) {
 +        g_coop_ambient_seq = -1; // coop: audio
 +    }
-@@ -651,1 +704,4
+@@ -651,1 +707,4
 - 0703176192d9caed
 +    if (port < 0 || port >= audio::kPorts) { // Jep (co-op): audio: the volume the game set, not the one played
 +        return;
 +    }
 +    if (g_game_volume[port] != volume) {
-@@ -654,1 +710,1
+@@ -654,1 +713,1
 - 34982e7ae32280e0
 +    SetPortVolume(port, volume);
-@@ -708,0 +765,201
+@@ -708,0 +768,207
 +// Jep (co-op): audio
 +// What coop_audio.cpp plays through the mixer for this copy alone. None of it touches the game's
 +// sound state (midi_state, the tables, the volumes the game reads back).
@@ -92,6 +95,12 @@ to c92c9199acfd29b05ff0f6b427f2537082529aa0
 +    }
 +    g_volume_override[port] = volume;
 +    Player().SetVolume(port, PlayedVolume(port));
++}
++
++void SoundCoopMusicRefresh() { // coop-splitaudio: the music ports again at PlayedVolume (the music gain moved)
++    for (int port = MIDI_PORT_BGM; port <= MIDI_PORT_UNK_2; port++) {
++        Player().SetVolume(port, PlayedVolume(port));
++    }
 +}
 +
 +void SoundCoopMusicScale(int port, float scale) {

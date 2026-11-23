@@ -11,6 +11,11 @@ extern int          now_bgm_no; // coop-pt1109c: ps2/src/snd.cpp
 extern BgmPlayState now_bgm_play;
 extern int          now_bgm_vol;
 extern float        now_bgm_fade_vol;
+// coop-splitaudio (snd.cpp, recipe 0072): this copy's own driver, apart from the game's words above.
+void SndCoopDriverFollowWords();
+bool SndCoopDriverPlaySet(int set_no);
+int  SndCoopDriverBgmNo();
+int  SndCoopDriverBgmPlay();
 } // namespace dc::game
 
 #include <libvu0.h>
@@ -46,6 +51,7 @@ extern float        now_bgm_fade_vol;
 #include "coop/coop_town.hpp" // coop-soundpt: CoopTownListener
 #include "coop/netplay.hpp"
 #include "coop/coop_split.hpp"  // coop-splitscreen: each sound once
+#include "coop/coop_audioboard.hpp" // coop-splitaudio: each sound once per audio output
 #include "platform/config.hpp"  // coop-splitscreen: ConfigGet (player 1's volume)
 #include "coop/coop_worlds.hpp" // coop-splitscreen: CoopWorldsApart
 #include "audio/mixer.hpp"      // coop-splitscreen: player 1's volume
@@ -161,8 +167,8 @@ bool Logging() {
 // that number returns at once, as the word already says it. After an apply the driver is made to match the words: a track this copy hasn't got is loaded and started, a
 // track this copy already plays goes on undisturbed. DC_COOP_MUTATE=no_bgm_carry (twin): as before. Open: SndBgmPlay's sequence number isn't in the set (retail
 // keeps no word for it); the track starts at sequence 0, as all but the scripts' own _BGM_PLAY calls have it.
-int g_bgm_driver_no = -1;
-int g_bgm_driver_play = 0;
+// (coop-splitaudio: now only a state set that moves this copy does that; one that leaves it where it was keeps its own track:
+// AudioSnapshotApplied. The driver's own words are snd.cpp's coop_drv_bgm_*.)
 
 bool AudioMutated(const char *what) {
     COOP_TEST_SWITCH(std::string, value, TestEnvOr("DC_COOP_AUDIO_MUTATE", ""));
@@ -223,6 +229,11 @@ bool PartnerListens() {
 // number); a player's own sounds (a SoundOwner's) on that player's copy, as before. Not split: every copy as before.
 // DC_COOP_AUDIO_MUTATE=split_all (the twin): every view plays everything, as two windows do.
 // DC_SPLIT_SOUND_LOG=1: one line per sound and copy, "split-sound: <kind> <se> tick <t>: played|left (nearest player <n>)".
+// coop-splitaudio (Jep 11-22): the rule is per audio OUTPUT, not per split screen (coop_audioboard.hpp): the copies playing into
+// one output (a split screen's views, windows on one PC on one device) play each sound once among themselves; "player 1's copy"
+// is the lowest player on the output, and "the nearest player" the nearest of the players on it (a player on another output,
+// another PC or a window with its own speakers, has its own copy there that plays it). A copy alone on its output plays
+// everything, as before. The lines keep their "split-sound:" name.
 
 bool SplitSoundLogging() {
     static const bool on = TestEnvIs("DC_SPLIT_SOUND_LOG", "1");
@@ -231,7 +242,7 @@ bool SplitSoundLogging() {
 
 // (the twin answers "played" everywhere, and still says so)
 bool SplitGates() {
-    return SplitView();
+    return AudioOutputShared();
 }
 
 // Where player number p (1 up) stands in the lockstep state, nullptr when not on this copy's floor. The player table is the
@@ -257,7 +268,9 @@ int NearestPlayer(const float *at) {
     int   best = 0;
     float best_d = 0.0f;
     for (int index = 0; index < kMaxPlayers; index++) {
-        const float *pos = ActorPresent(index) ? PlayerStands(ActorNumber(index)) : nullptr;
+        // (coop-splitaudio: the players on this copy's output; DC_COOP_AUDIO_MUTATE=output_all_players (twin): every player)
+        const bool   here = AudioOnOutput(ActorNumber(index)) || AudioMutated("output_all_players");
+        const float *pos = here && ActorPresent(index) ? PlayerStands(ActorNumber(index)) : nullptr;
         if (pos == nullptr) {
             continue;
         }
@@ -270,7 +283,7 @@ int NearestPlayer(const float *at) {
             best_d = d;
         }
     }
-    return best != 0 ? best : 1;
+    return best != 0 ? best : AudioOutputLowest();
 }
 
 // A placed sound (at: the world's position), not one player's own: true where this copy plays it.
@@ -278,7 +291,7 @@ bool SplitHears(const float *at, int se_no, const char *kind) {
     if (!SplitGates()) {
         return true;
     }
-    const int  nearest = at != nullptr ? NearestPlayer(at) : 1;
+    const int  nearest = at != nullptr ? NearestPlayer(at) : AudioOutputLowest();
     const bool here = nearest == std::max(1, NetplayLocalPlayer()) || AudioMutated("split_all");
     if (SplitSoundLogging()) {
         std::printf("split-sound: %s %d tick %lld: %s (nearest player %d)\n", kind, se_no, (long long) NetplayLinkTick(), here ? "played" : "left",
@@ -299,7 +312,12 @@ bool SplitFlat(int se_no, const char *kind) {
     const bool before = AudioMutated("split_flat_p1");
     const int  owner = g_owner.player;
     const bool apart = !before && CoopWorldsApart();
-    const bool here = AudioMutated("split_all") || (before || (!apart && owner == 0) ? SplitViewIndex() == 0 : apart || NetplayLocalPlayer() == owner);
+    // (coop-splitaudio: player 1's copy is the output's lowest player; an owner on another output has its own copy play it there,
+    // and this output's lowest plays it here)
+    const int  me = std::max(1, NetplayLocalPlayer());
+    const int  lowest = AudioOutputLowest();
+    const bool here = AudioMutated("split_all") ||
+                      (before || (!apart && owner == 0) ? me == lowest : apart || me == (AudioOnOutput(owner) ? owner : lowest));
     if (SplitSoundLogging()) {
         std::printf("split-sound: %s %d tick %lld: %s (flat: %s)\n", kind, se_no, (long long) NetplayLinkTick(), here ? "played" : "left",
                     apart ? "this copy's own world" : !before && owner != 0 ? "its player's copy" : "player 1's copy");
@@ -312,6 +330,50 @@ void SplitOwned(int se_no, const char *kind) {
     if (SplitGates() && SplitSoundLogging()) {
         std::printf("split-sound: %s %d tick %lld: played (player %d's own)\n", kind, se_no, (long long) NetplayLinkTick(), g_owner.player);
     }
+}
+
+// coop-splitaudio step 5 (Jep 11-22, research 4.1 B and 4.5): a placed sound on a copy sharing its output is the nearest player's
+// copy's (SplitHears), so its volume comes from the distance to that player's own body, not to the camera, which can sit far
+// behind them ("faint because the camera is far"); its pan stays the camera's (that pane's view). Alone on its output: retail's
+// camera distance. DC_COOP_AUDIO_MUTATE=distance_camera (twin): the camera's, as before.
+void PlacedVolPan(int se_no, float *volume, float *pan, const float *at, float near_dist, float far_dist) {
+    SndGetVolPan(volume, pan, const_cast<float *>(at), near_dist, far_dist);
+    const float *body = AudioOutputShared() && !AudioMutated("distance_camera") ? PlayerStands(AudioOutputSelf()) : nullptr;
+    if (body == nullptr) {
+        return;
+    }
+    const float dx = body[0] - at[0];
+    const float dy = body[1] - at[1];
+    const float dz = body[2] - at[2];
+    const float d = std::sqrt(dx * dx + dy * dy + dz * dz);
+    float       level = d < near_dist ? 1.0f : d > far_dist ? 0.0f : 1.0f - (d - near_dist) / (far_dist - near_dist);
+    level = level * (0.7f + 0.3f * std::abs(*pan)) * 1.4f; // (retail's pan weighting and gain, SndGetVolPan's)
+    if (SplitSoundLogging()) {
+        std::printf("split-sound: volume of %d tick %lld: %.0f from player %d, %.0f from the camera: %.2f (the camera's %.2f)\n", se_no,
+                    (long long) NetplayLinkTick(), d, AudioOutputSelf(), DistVector(camera_pos, const_cast<float *>(at)), level, *volume);
+    }
+    *volume = level;
+}
+
+// The voice repeat guard (research 4.5): on copies sharing an output, the same voice sound (its id in its voice set) started by
+// another copy within kVoiceGuardMs is not played again here (three Toans swinging at once through the same sample: one voice,
+// not three stacked). key: the voice set and the id. DC_COOP_AUDIO_MUTATE=voice_guard_off (twin): every copy plays it.
+constexpr int kVoiceGuardMs = 60;
+
+bool VoiceRepeatDrops(int se_no, int set_no) {
+    if (se_no < 400 || se_no >= 500 || !AudioOutputShared() || AudioMutated("voice_guard_off")) {
+        return false;
+    }
+    const int  key = 1000 * (set_no + 1) + se_no;
+    const bool repeat = AudioBoardVoiceRecent(key, kVoiceGuardMs);
+    if (!repeat) {
+        AudioBoardVoiceStamp(key);
+    }
+    if (Logging() || SplitSoundLogging()) {
+        std::fprintf(stderr, "coop-audio: voice guard: sound %d of voice set %d %s on player %d's copy at link tick %lld\n", se_no, set_no,
+                     repeat ? "dropped (another copy on this output played it)" : "played", AudioOutputSelf(), (long long) NetplayLinkTick());
+    }
+    return repeat;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -631,10 +693,13 @@ void PartnerSound(int se_no) {
     }
     float volume;
     float pan;
-    SndGetVolPan(&volume, &pan, CurBody().pos, kNear, kFar);
+    PlacedVolPan(se_no, &volume, &pan, CurBody().pos, kNear, kFar); // (coop-splitaudio step 5)
 
     if (se_no >= 400 && se_no < 500) {
         const int          set_no = AudioMutated("voice") ? now_voice_set : CurVoice().chara;
+        if (VoiceRepeatDrops(se_no, set_no)) { // (coop-splitaudio step 5)
+            return;
+        }
         const SND_SE_INFO *table = CurVoice().loaded && set_no >= 0 ? voice_info[set_no] : nullptr;
         if (table == nullptr) {
             return;
@@ -791,41 +856,48 @@ bool HerOwnVoiceSound(int se_no) {
     return true;
 }
 
+// coop-splitaudio (Jep 11-22: the place's music is LOCAL): the game's words for the music (now_bgm_*: what the game asked) stay
+// in the state set, in lockstep, as its scripts (_GET_BGM_NO/_GET_BGM_VOL) and its restore globals (EdBeforeInBgmNo ...) read them;
+// what this copy's driver plays is its own (snd.cpp's coop_drv_bgm_*, out of the set). A state set (a resync, a merge) that leaves
+// this copy where it was (its zone: mode, map, floor as the worlds' presence says) leaves its track as it is; one that moves it
+// (a merge into the other's floor or scene: was coop-pt1109c's join into a running scene) has its driver play what the words name
+// there, by the game's own loads (SndCoopDriverFollowWords). The output's director then picks which copy is heard.
+// A scene the set brings (a merge into a room's or the town's scene: coop-scenejoin, coop-exitscene; a dungeon's event) is the
+// world's music too, though the copy's zone is the same: the driver follows the words then as well (DC_COOP_AUDIO_MUTATE=
+// bgm_scene_kept, twin: kept as for no scene). Kept only with the same zone and no scene: a host's own (local) music, his menu's
+// or his fishing's, never reaches the other copies.
+// DC_COOP_AUDIO_MUTATE=no_bgm_carry (twin of the moved case): the driver as it was. DC_COOP_AUDIO_MUTATE=bgm_follow_set (twin of the
+// kept case): the driver follows the set's words whatever the place, as before.
+bool g_snapshot_test_scene = false; // (DC_COOP_AUDIO_TEST_SET_WORDS ...:scene)
+bool g_snapshot_seen = false;       // a state set has landed on this copy (the join_driver_silent twin's hold ends there)
+
+struct SnapshotPlace {
+    int mode = -1;
+    int map = -1;
+    int floor = -1;
+} g_snapshot_place;
+
 void AudioSnapshotBefore() {
-    g_bgm_driver_no = now_bgm_no;
-    g_bgm_driver_play = static_cast<int>(now_bgm_play);
+    CoopWorldsHereZone(&g_snapshot_place.mode, &g_snapshot_place.map, &g_snapshot_place.floor);
 }
 
 void AudioSnapshotApplied() {
-    const int   set_no = now_bgm_no;
-    const int   set_play = static_cast<int>(now_bgm_play);
-    const int   set_vol = now_bgm_vol;
-    const float set_fade = now_bgm_fade_vol;
+    SnapshotPlace now;
+    CoopWorldsHereZone(&now.mode, &now.map, &now.floor);
+    const bool same = now.mode == g_snapshot_place.mode && now.map == g_snapshot_place.map && now.floor == g_snapshot_place.floor;
+    const bool scene = (CoopWorldsTownSceneHere() || (mode == 3 && BtEventMode != 0) || g_snapshot_test_scene) && !AudioMutated("bgm_scene_kept");
+    const int  had_no = SndCoopDriverBgmNo();
+    const int  had_play = SndCoopDriverBgmPlay();
+    const bool follow = AudioMutated("bgm_follow_set") || ((!same || scene) && !AudioMutated("no_bgm_carry"));
+    g_snapshot_seen = true;
 
-    if (AudioMutated("no_bgm_carry") || (set_no == g_bgm_driver_no && set_play == g_bgm_driver_play)) {
-        return;
+    if (follow) {
+        SndCoopDriverFollowWords();
     }
-
-    now_bgm_no = g_bgm_driver_no; // (the words as the driver has it: the game's own calls below then do their work)
-    now_bgm_play = static_cast<BgmPlayState>(g_bgm_driver_play);
-
-    if (set_no < 0) {
-        SndBgmStop();
-        now_bgm_no = set_no;
-    } else {
-        if (set_no != g_bgm_driver_no) {
-            SndBgmLoad(set_no);
-        }
-        if (set_play == 1) {
-            SndBgmPlay(0);
-        } else {
-            SndBgmStop();
-        }
-    }
-    now_bgm_play = static_cast<BgmPlayState>(set_play);
-    now_bgm_vol = set_vol;
-    now_bgm_fade_vol = set_fade;
-    std::fprintf(stderr, "coop-audio: music after the state set: track %d playing %d (this copy's driver had track %d playing %d)\n", set_no, set_play, g_bgm_driver_no, g_bgm_driver_play);
+    std::fprintf(stderr, "coop-audio: music after the state set: place %s (mode %d map %d floor %d), scene %d: this copy's driver %s track %d playing %d "
+                         "(it had track %d playing %d; the game's words: track %d playing %d)\n",
+                 same ? "unchanged" : "changed", now.mode, now.map, now.floor, scene ? 1 : 0, follow ? "follows the words:" : "keeps its own:", SndCoopDriverBgmNo(),
+                 SndCoopDriverBgmPlay(), had_no, had_play, now_bgm_no, static_cast<int>(now_bgm_play));
     std::fflush(stderr);
 }
 
@@ -1024,19 +1096,195 @@ int VoiceJobChara() {
 // thunder (67-74). Its loops still run, at volume 0, so the moment player 1's copy goes (the link down: it closed or dropped) or
 // the pair goes apart, this window plays them again from the next frame. Each player's own sounds (steps, swings, hits, voice,
 // menus) and the monsters' stay on every window, as before; copies on other PCs are as before.
-// DC_COOP_AUDIO_TEST_SAME_PC=1 (the tests'): this copy counts as such a window. DC_COOP_AUDIO_MUTATE=onesound_all (twin): every
-// window plays everything, as before. DC_COOP_AUDIO_LOG: a "coop-onesound:" line a second with what this copy played and held.
-bool SamePcWindow() {
-    static const bool started = TestEnvInt("DC_NETPLAY_LOCAL_CLAIM", -1) >= 0 || TestEnvInt("DC_NETPLAY_LOCAL_PAD", -1) >= 0 ||
-                                TestEnvOn("DC_COOP_AUDIO_TEST_SAME_PC");
-    return started;
+// DC_COOP_AUDIO_MUTATE=onesound_all (twin): every window plays everything, as before. DC_COOP_AUDIO_LOG: a "coop-onesound:" line a
+// second with what this copy played and held.
+// coop-splitaudio (Jep 11-22: group by the SHARED AUDIO OUTPUT, never by "same PC"): the windows that leave these sounds to another
+// are the copies on one output (coop_audioboard.hpp), a split screen's views among them: the lowest player on the output plays the
+// music, and the lowest of those not apart the background loops and thunder; a copy alone on its output (another PC, or a window
+// that plays into its own speakers) plays them all. Was: a window player 1's copy started on this PC (DC_NETPLAY_LOCAL_CLAIM /
+// DC_NETPLAY_LOCAL_PAD), split views left to SplitFlat.
+bool SharedSoundsElsewhere() {
+    if (AudioOutputStartWait() && !AudioMutated("onesound_all")) {
+        return true;
+    }
+    if (!AudioOutputShared() || CoopWorldsApart() || AudioMutated("onesound_all")) {
+        return false;
+    }
+    const int lowest = AudioOutputLowest(true);
+    return lowest != 0 && lowest != AudioOutputSelf();
 }
 
-bool SharedSoundsElsewhere() {
-    // (a split screen view is not such a window: its sounds are split screen's rule, SplitFlat's and SplitMusicHere's, the same
-    // rule for a view: player 1's copy plays the world's)
-    return SamePcWindow() && !SplitView() && NetplayLocalPlayer() > 1 && NetplayLinkUp() && !CoopWorldsApart() &&
-           !AudioMutated("onesound_all");
+// coop-splitaudio step 4 (Jep 11-22, research 4.3 D): the music director. The copies on one output play ONE music between them, the
+// copy heard (the others' music ports at gain 0; every copy keeps playing its own track, so a change of who is heard is a gain,
+// never a load). Every copy runs the same rule on the board's records, so they agree:
+//   1. a boss fight (a copy on its dungeon's last floor) wins: the lowest such player;
+//   2. else a battle (a copy whose own player's battle music is up: the battle share, retail's crossfade by its own nearest
+//      monster) wins: the loudest share, a tie to the lower player;
+//   3. else the track most players on the output play (a tie: the lowest player's of those tracks), heard from the lowest player
+//      playing it;
+//   4. else (nothing playing) the lowest player.
+// A new answer must hold before it is taken: 4 s (240 steps) for a track change, 0.5 s (30 steps) for a battle or boss onset, so
+// two players walking in and out of a house do not flip it; the copy heard going (gone from the output) is replaced at once. The
+// switch crossfades over 1.5 s (90 steps). A copy alone on its output is its own answer, at full gain. Gain only: nothing of the
+// game's state. DC_COOP_AUDIO_MUTATE=music_lowest (twin): step 1's rule (the lowest player's copy, at once).
+// DC_COOP_AUDIO_TEST_BATTLE=<share>@<from>-<to> (test hook): this copy's record says its player's battle share is <share> between
+// those link ticks (as if its player were near a monster). DC_COOP_AUDIO_LOG: a "coop-music:" line a second and one at each switch.
+constexpr int   kMusicHoldTrack = 240;
+constexpr int   kMusicHoldBattle = 30;
+constexpr float kMusicFade = 1.0f / 90.0f;
+
+struct Director {
+    int         heard = 0; // the player whose copy is heard (0: not decided yet)
+    const char *why = "alone";
+    int         candidate = 0;
+    int         held = 0;    // steps the candidate held
+    float       gain = 1.0f; // this copy's music gain (sound.cpp's PlayedVolume)
+    bool        was_shared = false; // (the first answer after joining an output is taken at once: no 1.5 s of both musics)
+    int         log_wait = 0;
+} g_dir;
+
+bool FightWhy(const char *why) {
+    return std::strcmp(why, "boss") == 0 || std::strcmp(why, "battle") == 0;
+}
+
+int MusicPick(const char **why) {
+    const AudioMember *m = nullptr;
+    const int          n = AudioOutputMembers(&m);
+    for (int i = 0; i < n; i++) {
+        if (m[i].music.boss) {
+            *why = "boss";
+            return m[i].player;
+        }
+    }
+    int best = 0;
+    int best_share = 0;
+    for (int i = 0; i < n; i++) {
+        if (m[i].music.battle > best_share) {
+            best_share = m[i].music.battle;
+            best = m[i].player;
+        }
+    }
+    if (best != 0) {
+        *why = "battle";
+        return best;
+    }
+    int top = 0;
+    int top_count = 0;
+    for (int i = 0; i < n; i++) { // (in player order: a tie keeps the track of the lower player)
+        if (!m[i].music.bgm_playing || m[i].music.bgm_no < 0) {
+            continue;
+        }
+        int count = 0;
+        for (int j = 0; j < n; j++) {
+            count += m[j].music.bgm_playing && m[j].music.bgm_no == m[i].music.bgm_no ? 1 : 0;
+        }
+        if (count > top_count) {
+            top_count = count;
+            top = m[i].player;
+        }
+    }
+    *why = top != 0 ? "most players' track" : "lowest player";
+    return top != 0 ? top : AudioOutputLowest();
+}
+
+// Each step: who is heard on this output, and this copy's gain a fade step toward it.
+void StepMusicDirector() {
+    const int  self = AudioOutputSelf();
+    const bool shared = AudioOutputShared();
+    if (AudioMutated("onesound_all") || AudioMutated("split_all")) {
+        g_dir.heard = self;
+        g_dir.why = "every copy (twin)";
+    } else if (AudioOutputStartWait()) {
+        g_dir.heard = 0;
+        g_dir.why = "a split view waiting for its pane-mates";
+    } else if (!shared) {
+        g_dir.heard = self;
+        g_dir.why = "alone on its output";
+        g_dir.candidate = 0;
+    } else if (AudioMutated("music_lowest")) {
+        g_dir.heard = AudioOutputLowest();
+        g_dir.why = "lowest player (twin)";
+    } else {
+        const char *why = "";
+        const int   pick = MusicPick(&why);
+        // (none yet, the copy heard gone, or this copy's first step on the output (it was alone, its own answer): at once)
+        if (g_dir.heard == 0 || !AudioOnOutput(g_dir.heard) || !g_dir.was_shared) {
+            g_dir.heard = pick;
+            g_dir.why = why;
+            g_dir.candidate = 0;
+        } else if (pick == g_dir.heard) {
+            g_dir.candidate = 0;
+            g_dir.why = why;
+        } else {
+            if (pick != g_dir.candidate) {
+                g_dir.candidate = pick;
+                g_dir.held = 0;
+            }
+            if (++g_dir.held >= (FightWhy(why) ? kMusicHoldBattle : kMusicHoldTrack)) {
+                if (Logging()) {
+                    std::printf("coop-music: player %d tick %lld: the output's music goes from player %d to player %d (%s) after %d steps\n",
+                                self, (long long) NetplayLinkTick(), g_dir.heard, pick, why, g_dir.held);
+                }
+                g_dir.heard = pick;
+                g_dir.why = why;
+                g_dir.candidate = 0;
+            }
+        }
+    }
+    const float was = g_dir.gain;
+    const bool  heard_here = g_dir.heard != 0 && g_dir.heard == self;
+    if (!shared && !AudioOutputStartWait()) {
+        g_dir.gain = 1.0f; // (alone: as retail, no fade)
+    } else if (AudioOutputStartWait() || !g_dir.was_shared || AudioMutated("music_lowest")) {
+        g_dir.gain = heard_here ? 1.0f : 0.0f; // (waiting for its pane-mates, or its first answer on this output: at once)
+    } else if (heard_here) {
+        g_dir.gain = std::min(1.0f, g_dir.gain + kMusicFade);
+    } else {
+        g_dir.gain = std::max(0.0f, g_dir.gain - kMusicFade);
+    }
+    g_dir.was_shared = shared;
+    if (g_dir.gain != was) {
+        SoundCoopMusicRefresh();
+    }
+    if (Logging() && self != 0 && --g_dir.log_wait <= 0) {
+        g_dir.log_wait = 60;
+        std::printf("coop-music: player %d tick %lld: heard player %d (%s), candidate %d (%d steps), gain %.2f, ports played %d %d\n", self,
+                    (long long) NetplayLinkTick(), g_dir.heard, g_dir.why, g_dir.candidate, g_dir.candidate != 0 ? g_dir.held : 0, g_dir.gain,
+                    SoundCoopPlayedVolume(MIDI_PORT_BGM), SoundCoopPlayedVolume(MIDI_PORT_AMBIENT));
+    }
+}
+
+// The music ports (the music, the ambient/battle port, the third sequence port): another copy on this output is heard.
+bool MusicElsewhere() {
+    if (AudioMutated("onesound_all") || AudioMutated("split_all")) {
+        return false;
+    }
+    if (AudioOutputStartWait()) {
+        return true;
+    }
+    return AudioOutputShared() && g_dir.heard != 0 && g_dir.heard != AudioOutputSelf();
+}
+
+// snd.cpp (coop-splitaudio's join twin, DC_COOP_AUDIO_MUTATE=join_driver_silent): a joining copy's driver takes none of the game's
+// music loads or plays until a state set lands on it (as if a join stopped starting its place's music). Off: never.
+bool AudioDriverHeld() {
+    static const bool joining = TestEnv("DC_NETPLAY_TEST_JOIN") != nullptr;
+    return joining && !g_snapshot_seen && AudioMutated("join_driver_silent");
+}
+
+// coop_split.cpp's SplitMusicHere (the track notes) and SplitMusicGain (sound.cpp's PlayedVolume: ports 0-2 at this gain).
+bool AudioMusicHere() {
+    return !MusicElsewhere();
+}
+
+float AudioMusicGain() {
+    if (AudioMutated("onesound_all") || AudioMutated("split_all")) {
+        return 1.0f;
+    }
+    if (AudioOutputStartWait()) {
+        return 0.0f;
+    }
+    return AudioOutputShared() ? g_dir.gain : 1.0f;
 }
 
 bool SharedLoopSe(int se_no) {
@@ -1047,9 +1295,170 @@ bool SharedFlatSe(int se_no) {
     return se_no >= SE_THUNDER_RUMBLE && se_no <= SE_THUNDER_CLAP;
 }
 
-// The ambient port's volume co-op asks for (BattleMix, ReleaseMusic): 0 while the shared sounds are another window's.
+// The ambient port's volume co-op asks for (BattleMix, ReleaseMusic). (coop-splitaudio: as asked; the music gain, PlayedVolume's,
+// keeps it at 0 where another copy's music is heard)
 int AmbientPortVolume(int volume) {
-    return SharedSoundsElsewhere() ? 0 : volume;
+    return volume;
+}
+
+// coop-splitaudio step 2 (the audio board's records): the background loops this copy's game keeps running and the level its own
+// camera gives each (retail sets them every frame: dungeonmap.cpp's torches, edit.cpp's town sources), kept a few steps after the
+// game last set one; and the floor SetBattleStyle last ran on (its boss floor).
+struct LoopSeen {
+    int se_no = -1;
+    int level = 0;
+    int age = 0;
+};
+LoopSeen g_loops_seen[kBoardLoops];
+constexpr int kLoopKeepSteps = 10;
+
+struct StyleSeen {
+    int map_no = -1;
+    int floor = -1;
+    int age = 1000;
+} g_style_seen;
+
+void LoopSeenSet(int se_no, int level) {
+    LoopSeen *slot = nullptr;
+    for (LoopSeen &l : g_loops_seen) {
+        if (l.se_no == se_no) {
+            slot = &l;
+            break;
+        }
+        if (slot == nullptr && l.se_no < 0) {
+            slot = &l;
+        }
+    }
+    if (slot == nullptr) { // (more loops than slots: the oldest goes)
+        slot = std::max_element(std::begin(g_loops_seen), std::end(g_loops_seen), [](const LoopSeen &a, const LoopSeen &b) { return a.age < b.age; });
+    }
+    if (slot->se_no != se_no || slot->age > 0) { // (several sets in one step: the loudest)
+        slot->level = level;
+    } else {
+        slot->level = std::max(slot->level, level);
+    }
+    slot->se_no = se_no;
+    slot->age = 0;
+}
+
+// coop-splitaudio step 3 (Jep 11-22, research 4.2 B): each background loop plays on ONE copy of its output, the copy whose own
+// camera gives it the loudest level (the board's records: each copy's level for each loop id, judged per id, so copies apart on
+// other floors count too); every other copy keeps the loop running at gain 0 (rule 2: muted by gain, the game's calls all made).
+// The copy playing a loop keeps it until another is 20% louder (no flapping between two near torches); ties go to the lower
+// player. A change ramps over 0.25 s (15 steps) so a hand-over has no click. Alone on its output: every loop, as retail.
+// DC_COOP_AUDIO_MUTATE=ambient_lowest (twin): step 1's rule (the lowest player not apart plays every loop).
+constexpr float kLoopHold = 1.2f;
+constexpr float kLoopRamp = 1.0f / 15.0f;
+
+struct LoopGain {
+    float gain = -1.0f; // (-1: not set yet: the first answer is taken at once)
+    bool  here = false;
+};
+LoopGain g_loop_gain[17]; // se 50-66
+
+bool LoopHere(int se_no, int my_level) {
+    if (AudioOutputStartWait() && !AudioMutated("onesound_all")) {
+        return false;
+    }
+    if (!AudioOutputShared() || AudioMutated("onesound_all")) {
+        return true;
+    }
+    if (AudioMutated("ambient_lowest")) {
+        return !SharedSoundsElsewhere();
+    }
+    const int          me = AudioOutputSelf();
+    const AudioMember *members = nullptr;
+    const int          count = AudioOutputMembers(&members);
+    int                best = 0;
+    float              best_score = -1.0f;
+    for (int i = 0; i < count; i++) {
+        if (!members[i].known) { // (a copy whose records are not on the board yet: step 1's rule until they are, a step or two)
+            return !SharedSoundsElsewhere();
+        }
+    }
+    for (int i = 0; i < count; i++) { // (in player order: strictly louder wins, so a tie keeps the lower player)
+        int  level = 0;
+        bool playing = false;
+        if (members[i].player == me) {
+            level = my_level;
+            playing = g_loop_gain[se_no - 50].here;
+        } else {
+            for (const AudioLoopRecord &l : members[i].loops) {
+                if (l.se_no == se_no) {
+                    level = l.level;
+                    playing = l.playing;
+                }
+            }
+        }
+        const float score = static_cast<float>(level) * (playing ? kLoopHold : 1.0f);
+        if (score > best_score) {
+            best_score = score;
+            best = members[i].player;
+        }
+    }
+    return best == me || best == 0;
+}
+
+// Each step: every loop's gain a ramp step toward its answer.
+void StepLoopGains() {
+    for (LoopGain &l : g_loop_gain) {
+        if (l.gain >= 0.0f) {
+            l.gain = l.here ? std::min(1.0f, l.gain + kLoopRamp) : std::max(0.0f, l.gain - kLoopRamp);
+        }
+    }
+}
+
+// This copy's records for the board, each step (CoopAudioStep's end; the board publishes them at the next step's start).
+void PublishBoardRecords() {
+    AudioLoopRecord loops[kBoardLoops];
+    int             count = 0;
+    for (LoopSeen &l : g_loops_seen) {
+        if (l.se_no >= 0 && ++l.age > kLoopKeepSteps) {
+            l = LoopSeen{};
+        }
+        if (l.se_no >= 0) {
+            loops[count++] = AudioLoopRecord{l.se_no, l.level, g_loop_gain[l.se_no - 50].here};
+        }
+    }
+    AudioBoardLoops(loops, count);
+
+    AudioMusicRecord music;
+    music.bgm_no = SndCoopDriverBgmNo(); // (what this copy plays: its own place's)
+    music.bgm_playing = SndCoopDriverBgmPlay() == 1;
+    music.battle = static_cast<int>(100.0f * (g_music.held ? g_music.vol : battle_music_volume) + 0.5f);
+    if (static const char *test = TestEnv("DC_COOP_AUDIO_TEST_BATTLE"); test != nullptr) { // (test hook: see StepMusicDirector)
+        int       share = 0;
+        long long from = 0;
+        long long to = 0;
+        if (std::sscanf(test, "%d@%lld-%lld", &share, &from, &to) == 3 && NetplayLinkTick() >= from && NetplayLinkTick() < to) {
+            music.battle = share;
+        }
+    }
+    ++g_style_seen.age;
+    music.boss = mode == 3 && g_style_seen.age <= 60 && g_style_seen.map_no >= 0 && g_style_seen.map_no < 7 && g_style_seen.map_no != 5 &&
+                 g_style_seen.floor >= kMaxFloor[g_style_seen.map_no] - 1;
+    music.heard = !MusicElsewhere();
+    AudioBoardMusic(music);
+}
+
+// DC_COOP_AUDIO_LOG: a "coop-audioboard: ... reads" line a second, each member's records as this copy read them.
+void LogBoardReads() {
+    const AudioMember *members = nullptr;
+    const int          count = AudioOutputMembers(&members);
+    char               line[1024] = "";
+    int                at = 0;
+    for (int i = 0; i < count && at < static_cast<int>(sizeof line) - 160; i++) {
+        const AudioMember &m = members[i];
+        at += std::snprintf(line + at, sizeof line - at, " p%d[loops", m.player);
+        for (const AudioLoopRecord &l : m.loops) {
+            if (l.se_no >= 0 && at < static_cast<int>(sizeof line) - 100) {
+                at += std::snprintf(line + at, sizeof line - at, " %d:%d%s", l.se_no, l.level, l.playing ? "+" : "");
+            }
+        }
+        at += std::snprintf(line + at, sizeof line - at, "; bgm %d %d battle %d boss %d heard %d]", m.music.bgm_no, m.music.bgm_playing ? 1 : 0,
+                            m.music.battle, m.music.boss ? 1 : 0, m.music.heard ? 1 : 0);
+    }
+    std::fprintf(stderr, "coop-audioboard: player %d tick %lld reads%s\n", NetplayLocalPlayer(), (long long) NetplayLinkTick(), line);
 }
 
 // What this copy did with its shared and own sounds since its last line (DC_COOP_AUDIO_LOG).
@@ -1058,6 +1467,7 @@ struct OneSound {
     int loops_top = 0; // the loudest of them
     int loop_se = -1;  // and its sound
     int held = 0;      // of them, played at 0 here
+    int loops_heard = 0; // of them, played above 0 here (coop-splitaudio)
     int flat_held = 0; // thunder not played here
     int own = 0;       // other sounds played
 } g_one;
@@ -1069,20 +1479,41 @@ int CoopSharedSeVolume(int se_no, int vol) {
     if (!coop::SharedLoopSe(se_no)) {
         return vol;
     }
+    // coop-splitaudio test hook DC_COOP_AUDIO_TEST_LOOP_SCALE=<scale>@<link tick>: from that tick this copy's camera hears every
+    // loop at scale times the game's level (as a camera farther from the torches would); off in play.
+    if (static const char *scale = TestEnv("DC_COOP_AUDIO_TEST_LOOP_SCALE"); scale != nullptr) {
+        float     factor = 1.0f;
+        long long from = 0;
+        if (std::sscanf(scale, "%f@%lld", &factor, &from) >= 1 && NetplayLinkTick() >= from) {
+            vol = std::clamp(static_cast<int>(static_cast<float>(vol) * factor + 0.5f), 0, 127);
+        }
+    }
+    coop::LoopSeenSet(se_no, vol); // coop-splitaudio: the board's record of it
     coop::g_one.loops++;
     if (vol >= coop::g_one.loops_top) {
         coop::g_one.loops_top = vol;
         coop::g_one.loop_se = se_no;
     }
-    if (coop::SharedSoundsElsewhere()) {
-        coop::g_one.held++;
-        return 0;
+    // coop-splitaudio step 3: the loudest copy on the output plays it; here at the loop's gain (0 where another copy plays it)
+    coop::LoopGain &loop = coop::g_loop_gain[se_no - 50];
+    loop.here = coop::LoopHere(se_no, vol);
+    if (loop.gain < 0.0f) {
+        loop.gain = loop.here ? 1.0f : 0.0f;
     }
-    return vol;
+    const int played = static_cast<int>(static_cast<float>(vol) * loop.gain + 0.5f);
+    if (played == 0 && (vol > 0 || !loop.here)) { // (held: another copy's to play; a loop the game sets to 0 here is not)
+        coop::g_one.held++;
+    }
+    if (played > 0) {
+        coop::g_one.loops_heard++;
+    }
+    return played;
 }
 
 void CoopAudioStep() {
     using namespace coop;
+
+    AudioBoardStep(); // coop-splitaudio: the copies on this copy's audio output
 
     // coop-splitscreen: every view plays at player 1's volume (his copy says it; the others take it)
     if (SplitView()) {
@@ -1100,10 +1531,11 @@ void CoopAudioStep() {
     // coop-splitscreen (the developer's playtest 2: "you can't play music tracks in both clients ... just use P1's for now"): a view that is not
     // player 1's copy plays no music by any path. Each step, the volume its music ports (the music, the ambient loop, the third
     // sequence port) actually play at is read back; one heard here (by a path that did not ask PlayedVolume) is put to 0 and said.
-    if (SplitView() && !SplitMusicHere()) {
+    // (coop-splitaudio: once its music gain is 0; the ports put back at PlayedVolume, which is 0 there)
+    if (SplitView() && MusicElsewhere() && AudioMusicGain() <= 0.0f) {
         for (int port = MIDI_PORT_BGM; port <= MIDI_PORT_UNK_2; port++) {
             if (const int heard = SoundCoopPlayedVolume(port); heard > 0) {
-                SoundCoopMusicVolume(port, 0);
+                SoundCoopMusicRefresh();
                 std::printf("split-sound: view %d music port %d was heard at volume %d: muted (player 1's copy alone plays music)\n",
                             SplitViewIndex(), port, heard);
             }
@@ -1118,36 +1550,92 @@ void CoopAudioStep() {
         ReleaseMusic(true);
     }
     StepVoice();
+    // coop-splitaudio test hook DC_COOP_AUDIO_TEST_SET_WORDS=<set>@<link tick>: at that tick this copy goes through a state set's
+    // music as AudioSnapshotBefore/Applied see it, the set's words naming music set <set> playing and the copy's place unchanged (as
+    // a set taken from a copy whose own place plays another track); the game's words are put back in the same call, no tick passes.
+    // Off in play.
+    if (static const char *words_test = TestEnv("DC_COOP_AUDIO_TEST_SET_WORDS"); words_test != nullptr) {
+        static bool done = false;
+        int         set = -1;
+        long long   at = 0;
+        if (!done && std::sscanf(words_test, "%d@%lld", &set, &at) == 2 && NetplayLinkTick() >= at) {
+            done = true;
+            g_snapshot_test_scene = std::strstr(words_test, ":scene") != nullptr; // (the set brings a scene)
+            const int          no = now_bgm_no;
+            const BgmPlayState play = now_bgm_play;
+            AudioSnapshotBefore();
+            now_bgm_no = set;
+            now_bgm_play = static_cast<BgmPlayState>(1);
+            AudioSnapshotApplied();
+            g_snapshot_test_scene = false;
+            now_bgm_no = no;
+            now_bgm_play = play;
+        }
+    }
+    // coop-splitaudio test hook DC_COOP_AUDIO_TEST_OWN_TRACK=<set>@<link tick>: at that tick this copy's driver plays music set <set>,
+    // the game's words untouched (as a copy whose own place plays another track). Off in play.
+    if (static const char *own_test = TestEnv("DC_COOP_AUDIO_TEST_OWN_TRACK"); own_test != nullptr) {
+        static bool done = false;
+        int         set = -1;
+        long long   at = 0;
+        if (!done && std::sscanf(own_test, "%d@%lld", &set, &at) == 2 && NetplayLinkTick() >= at) {
+            done = true;
+            const bool played = SndCoopDriverPlaySet(set);
+            std::fprintf(stderr, "coop-audio: test: this copy's driver plays music set %d: %s (the game's words: track %d)\n", set,
+                         played ? "playing" : "not loaded", now_bgm_no);
+        }
+    }
+    if (static int drv_wait = 0; Logging() && AudioOutputSelf() > 0 && --drv_wait <= 0) {
+        drv_wait = 60;
+        std::fprintf(stderr, "coop-audio: music player %d tick %lld: driver track %d playing %d, words track %d playing %d\n",
+                     AudioOutputSelf(), (long long) NetplayLinkTick(), SndCoopDriverBgmNo(), SndCoopDriverBgmPlay(), now_bgm_no,
+                     static_cast<int>(now_bgm_play));
+    }
+    // coop-splitaudio test hook DC_COOP_AUDIO_TEST_VOICE=<se>:<voice set>@<tick>[,<tick>...]: at those link ticks this copy asks the
+    // voice repeat guard for voice sound se of that set, as a copy whose player of that character says it would (the guard's own
+    // line says played or dropped; nothing is played). Off in play.
+    if (static const char *voice_test = TestEnv("DC_COOP_AUDIO_TEST_VOICE"); voice_test != nullptr && AudioOutputSelf() > 0) {
+        static long long said_at = -1;
+        int              se = 0;
+        int              set = 0;
+        const char      *at = std::strchr(voice_test, '@');
+        if (std::sscanf(voice_test, "%d:%d", &se, &set) == 2 && at != nullptr && NetplayLinkTick() != said_at) {
+            for (const char *t = at + 1; *t != '\0'; t = std::strchr(t, ',') != nullptr ? std::strchr(t, ',') + 1 : t + std::strlen(t)) {
+                if (std::atoll(t) == NetplayLinkTick()) {
+                    said_at = NetplayLinkTick();
+                    VoiceRepeatDrops(se, set);
+                    break;
+                }
+            }
+        }
+    }
 
     // coop-onesound: the music ports, held at 0 on a window whose shared sounds are player 1's copy's, the game's again after.
+    // (coop-splitaudio: a copy whose output's music another copy plays)
+    // (coop-splitaudio step 4: the music director's answer, its gain in sound.cpp's PlayedVolume; nothing overridden here)
+    StepMusicDirector();
     static bool shared_held = false;
-    const bool  hold = SharedSoundsElsewhere();
-    if (hold) {
-        SoundCoopMusicVolume(MIDI_PORT_BGM, 0);
-        SoundCoopMusicVolume(MIDI_PORT_AMBIENT, 0);
-        SoundCoopMusicVolume(MIDI_PORT_UNK_2, 0);
-    } else if (shared_held) {
-        SoundCoopMusicVolume(MIDI_PORT_BGM, -1);
-        SoundCoopMusicVolume(MIDI_PORT_AMBIENT, -1); // (BattleMix asks for its own again at its next step)
-        SoundCoopMusicVolume(MIDI_PORT_UNK_2, -1);
-    }
+    const bool  hold = MusicElsewhere();
     if (hold != shared_held) {
         shared_held = hold;
         std::printf("coop-onesound: this copy (player %d) %s at link tick %lld\n", NetplayLocalPlayer(),
-                    hold ? "is a window on player 1's PC, linked in one world: its music and background loops play from player 1's copy"
-                         : "plays its own music and background loops again (player 1's copy gone, the pair apart, or not on one PC)",
+                    hold ? "shares its audio output with a lower player's copy: its music and background loops play from there"
+                         : "plays its own music and background loops again (alone on its audio output, or the copy heard on it)",
                     (long long) NetplayLinkTick());
         std::fflush(stdout);
     }
     if (static int one_wait = 0; Logging() && --one_wait <= 0) {
         one_wait = 60;
         std::printf("coop-onesound: player %d tick %lld: shared %s; loops %d (loudest se %d at %d), held at 0 %d; thunder held %d; "
-                    "music ports played %d %d %d; other sounds played %d\n",
-                    NetplayLocalPlayer(), (long long) NetplayLinkTick(), hold ? "elsewhere" : "here", g_one.loops, g_one.loop_se, g_one.loops_top,
+                    "music ports played %d %d %d; other sounds played %d; loops heard %d\n",
+                    NetplayLocalPlayer(), (long long) NetplayLinkTick(), SharedSoundsElsewhere() ? "elsewhere" : "here", g_one.loops, g_one.loop_se, g_one.loops_top,
                     g_one.held, g_one.flat_held, SoundCoopPlayedVolume(MIDI_PORT_BGM), SoundCoopPlayedVolume(MIDI_PORT_AMBIENT),
-                    SoundCoopPlayedVolume(MIDI_PORT_UNK_2), g_one.own);
+                    SoundCoopPlayedVolume(MIDI_PORT_UNK_2), g_one.own, g_one.loops_heard);
         g_one = OneSound{};
+        LogBoardReads(); // coop-splitaudio
     }
+    StepLoopGains();       // coop-splitaudio step 3
+    PublishBoardRecords(); // coop-splitaudio
 
     static bool said = false;
     if (Logging() && !said) {
@@ -1194,7 +1682,14 @@ void SndSePlay(int se_no, int vol, int voice) {
     }
     // coop-onesound: on a window whose shared sounds are player 1's copy's, a background loop starts at 0 (it runs, so it is heard
     // here the moment that copy goes; its volume is SndSetSeVol's) and thunder is not played here.
-    if (coop::SharedSoundsElsewhere() && (coop::SharedLoopSe(se_no) || coop::SharedFlatSe(se_no))) {
+    // (coop-splitaudio step 3: a loop starts at 0 on a copy sharing its output that does not play it now; the game's next
+    // SndSetSeVol gives it its gain)
+    const bool loop_elsewhere = coop::SharedLoopSe(se_no) && coop::AudioOutputShared() &&
+                                !(coop::g_loop_gain[se_no - 50].gain >= 0.0f ? coop::g_loop_gain[se_no - 50].here
+                                                                           : coop::LoopHere(se_no, coop::Level(info, vol, 1.0f))) &&
+                                !coop::AudioMutated("onesound_all") &&
+                                (!coop::AudioMutated("ambient_lowest") || coop::SharedSoundsElsewhere());
+    if (loop_elsewhere || (coop::SharedSoundsElsewhere() && coop::SharedFlatSe(se_no))) {
         if (coop::SharedFlatSe(se_no)) {
             coop::g_one.flat_held++;
             return;
@@ -1217,7 +1712,10 @@ void SndSePlay(int se_no, int vol, int voice) {
         }
         float volume;
         float pan;
-        SndGetVolPan(&volume, &pan, const_cast<float *>(coop::g_from), coop::kNear, coop::kFar);
+        coop::PlacedVolPan(se_no, &volume, &pan, coop::g_from, coop::kNear, coop::kFar); // (coop-splitaudio step 5)
+        if (coop::VoiceRepeatDrops(se_no, now_voice_set)) {
+            return;
+        }
         const int level = coop::Level(info, vol, volume);
         CSnd.SE_Play(coop::PortOf(info), info->bank, info->prog, coop::HardwarePan(pan), 127, level, voice);
         if (coop::Logging()) {
@@ -1242,7 +1740,7 @@ void SndSePlay(int se_no, int vol, int voice) {
             }
             float volume;
             float pan;
-            SndGetVolPan(&volume, &pan, at, near_dist, far_dist);
+            coop::PlacedVolPan(se_no, &volume, &pan, at, near_dist, far_dist); // (coop-splitaudio step 5)
             const int level = coop::Level(info, vol, volume);
             CSnd.SE_Play(coop::PortOf(info), info->bank, info->prog, coop::HardwarePan(pan), 127, level, voice);
             if (coop::Logging()) {
@@ -1265,7 +1763,10 @@ void SndSePlay(int se_no, int vol, int voice) {
         }
         float volume;
         float pan;
-        SndGetVolPan(&volume, &pan, player_drawn, coop::kNear, coop::kFar);
+        coop::PlacedVolPan(se_no, &volume, &pan, player_drawn, coop::kNear, coop::kFar); // (coop-splitaudio step 5)
+        if (coop::VoiceRepeatDrops(se_no, now_voice_set)) {
+            return;
+        }
         const int level = coop::Level(info, vol, volume);
         CSnd.SE_Play(coop::PortOf(info), info->bank, info->prog, coop::HardwarePan(pan), 127, level, voice);
         if (coop::Logging()) {
@@ -1287,6 +1788,9 @@ void SndSePlay(int se_no, int vol, int voice) {
                                                                     : !coop::SplitFlat(se_no, "flat")) {
             return;
         }
+    }
+    if (coop::VoiceRepeatDrops(se_no, now_voice_set)) { // (coop-splitaudio step 5)
+        return;
     }
     if (info->vol_no < 0) {
         vol = 127;
@@ -1389,6 +1893,7 @@ float SetBattleStyle(int map_no, int preserve_bgm) {
             coop::BattleMix(nearest, preserve_bgm, bgm_volume, ambient_volume); // coop: audio
         }
     }
+    coop::g_style_seen = coop::StyleSeen{map_no, UserStatus->cur_floor, 0}; // coop-splitaudio: the board's boss floor
 
     return nearest;
 }

@@ -135,6 +135,7 @@ A second player on the same PC presses <kbd>Start</kbd> on their controller in t
 - **Split screen**: one window for everyone, a pane for each player (side by side). It stays one window in the taskbar, Alt-Tab and fullscreen, in the same place and size as before the game started. What everyone sees at once, like a find told to everyone, is shown once across the window; your own menus and messages stay in your pane. Each sound plays once.
 - **Layout**: in the game's MULTIPLAYER screen, <kbd>Down</kbd> from the seat cards to **Layout** (split players only) picks how the panes sit: side by side or stacked for two; quadrants, or one player wide or tall, for three; quadrants for four.
 - **Multi screen**: a window per player, for dual monitors or a TV.
+- **Sound on one PC**: players playing into the same speakers hear each sound once. The music follows a boss fight, then a battle, then the place most of you are in, and fades over when it changes; a background sound (torches, water) comes from the player whose view is closest to it.
 
 <div align="right"><a href="#features">back to top</a></div>
 

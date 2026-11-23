@@ -13238,6 +13238,10 @@ bool CoopWorldsSceneTakeOk() {
 // coop-exitscene: a town's event outdoors (SceneOutdoors) on player 1's copy: his event or the town's own, not one player 2
 // started (her pad holds the game's then), so her merge goes into his scene. DC_WORLDS_MUTATE=town_scene_merge_off (twin):
 // the take waits for the event's end, as before (her screen black all through it).
+bool CoopWorldsTownSceneHere() {
+    return SceneIndoors() || SceneOutdoors();
+}
+
 bool CoopWorldsHerEventCarries() {
     if (!On() || Player() != 2 || !g_state.apart || mode != GAME_MODE_EDIT || Mutated("event_holds_merge") || Mutated("merge_into_her_event") || Mutated("merge_into_her_town_event")) {
         return false;

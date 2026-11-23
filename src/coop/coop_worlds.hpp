@@ -332,6 +332,9 @@ bool CoopWorldsTownArrivalHolds(const void *program, int event_no);
 int  CoopWorldsArrivalRelease();
 bool CoopWorldsArrivalBlack();
 void CoopWorldsBagsHers();        // coop-stage4 4e part 2: her bag in the party's place (CoopWorldsBagsBack undoes it)
+// coop-splitaudio: a town scene runs on this copy now (a room's event, or the town's outdoors: SceneIndoors / SceneOutdoors), as the
+// state set may bring one (a merge into a scene): its music is the scene's (coop_audio.cpp AudioSnapshotApplied).
+bool CoopWorldsTownSceneHere();
 bool CoopWorldsHerEventCarries(); // coop-stage4 4e part 2: her copy apart, her own talk or event running: it goes on through the merge
 bool CoopWorldsTalkTakeOk(); // coop-stage4 4e part 1: his talk is a take tick
 // coop-exitscene: a town event about to start whose only way out is into a dungeon splits a pair together first; whether

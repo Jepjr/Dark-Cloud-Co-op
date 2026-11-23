@@ -39,6 +39,8 @@ namespace dc::game {
 void SoundCoopMusicVolume(int port, int volume);
 // Plays port at the game's volume times scale (1: as the game sets it), so the game's fades go on.
 void SoundCoopMusicScale(int port, float scale);
+// coop-splitaudio: the music ports set again at their played volume (the music gain moved).
+void SoundCoopMusicRefresh();
 // The volume the mixer plays port at on this copy.
 int SoundCoopPlayedVolume(int port);
 // Whether a sequence plays on port.

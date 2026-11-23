@@ -2717,13 +2717,28 @@ bool SplitSessionVolume(float &master_volume) {
 #endif
 }
 
+namespace coop {
+bool  AudioMusicHere(); // coop_audio.cpp (coop-splitaudio)
+float AudioMusicGain();
+}
+
+float SplitMusicGain() {
+    static const bool all = [] {
+        const char *m = std::getenv("DC_COOP_AUDIO_MUTATE");
+        return m != nullptr && std::strstr(m, "split_all") != nullptr;
+    }();
+    return all ? 1.0f : coop::AudioMusicGain();
+}
+
 bool SplitMusicHere() {
     // (DC_COOP_AUDIO_MUTATE=split_all, the sound rule's twin: every view plays the music too)
     static const bool all = [] {
         const char *m = std::getenv("DC_COOP_AUDIO_MUTATE");
         return m != nullptr && std::strstr(m, "split_all") != nullptr;
     }();
-    return !SplitView() || SplitViewIndex() == 0 || all;
+    // coop-splitaudio (Jep 11-22): the music is the copy's of the lowest player on this audio output (coop_audio.cpp's rule), in
+    // split screen and in windows on one output alike; a copy alone on its output plays its own.
+    return all || coop::AudioMusicHere();
 }
 
 bool SplitWindowOwnerWanted() {

@@ -191,6 +191,9 @@ void SplitPublishVolume(float master_volume, bool surround);
 bool SplitSessionVolume(float &master_volume);
 // sound.cpp: whether this copy plays the music ports (the music and the ambient loop: player 1's copy alone in split screen).
 bool SplitMusicHere();
+// sound.cpp's PlayedVolume (coop-splitaudio): the gain this copy plays the music ports at (1 the copy heard on its audio output,
+// 0 another copy's, between them the music director's crossfade; coop_audio.cpp).
+float SplitMusicGain();
 // main.cpp: DC_SPLIT_PERF_LOG=1 (the tests'): the perf log (its "late" count) on, as --perf-log does.
 bool SplitPerfLog();
 
