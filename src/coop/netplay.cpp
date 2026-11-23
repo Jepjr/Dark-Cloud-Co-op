@@ -166,6 +166,18 @@ void CoopStallSample(const char *where, bool inside, long long quiet_ms, long ti
 
 // coop-dropfreeze (below, with LinkedCheckIn): the host's hold of a silent copy and the held copy's play of it.
 constexpr int           kHoldAfterMs = 750; // coop-dropfreeze: a silent copy's quiet before it is held (below, with LinkedCheckIn)
+// coop-dropfreeze2: a copy that says Busy (its game not ticking, its keepalive talking) is held once the wait for its tick outlasts the
+// longest real load with margin: retail's area card makes a town's load the longest, 6.55-6.56 s, a dungeon entrance's card 6.25-6.27 s
+// (areacard.md section 3, paced, warm disk); 15 s leaves a cold disk or a slow PC more than twice that. A copy held past a real load
+// only replays what it missed (nothing reloads), so the bound costs nothing but that replay. DC_NETPLAY_MUTATE=busy_wait_long (twin):
+// a Busy copy is waited on up to kLoadWaitMs, as before.
+constexpr int           kBusyHoldMs = 15000;
+bool NetplayMutated(const char *name);
+// (DC_NETPLAY_MUTATE=busy_hold_short, the real-load test's twin: 2 s, under a real load)
+inline long long BusyHoldMs() {
+    return NetplayMutated("busy_hold_short") ? 2000 : kBusyHoldMs;
+}
+std::chrono::steady_clock::time_point g_wait_began{}; // this tick's wait for the other copies' pads (NetplayTick), for StarWaitStep
 constexpr std::uint32_t kHoldMagic = 0x44434448;       // "HDCD": the host's hold: its pads of the held ticks
 constexpr std::uint32_t kHoldReportMagic = 0x44434452; // "RDCD": the held copy's word of how far it has played them
 static void HoldReset();
@@ -15566,7 +15578,7 @@ void StarDrop(int player, std::int64_t tick, const char *why) {
 // The host's wait for a tick in a star: each copy whose pad has not come is checked on by itself, in its own scope (its Leave,
 // its silence and the check-in's probes, as the one peer's are below). True when one is gone (the set changed: look again).
 static bool HoldAllowed(int player, std::int64_t tick);                                          // coop-dropfreeze (below)
-static void HoldBegin(int player, std::int64_t tick, long long quiet, const LinkCheck &check); // (below)
+static void HoldBegin(int player, std::int64_t tick, long long quiet, const LinkCheck &check, long long busy_ms = -1); // (below)
 bool StarWaitStep(std::int64_t tick, LinkCheck *checks) {
     if (g_link.player != 1 || !StarCopies()) {
         return false;
@@ -15600,6 +15612,13 @@ bool StarWaitStep(std::int64_t tick, LinkCheck *checks) {
             checks[k] = LinkCheck{};
             return true;
         }
+        // coop-dropfreeze2: or saying Busy through a wait past the longest real load (kBusyHoldMs)
+        if (const long long waited = (long long) std::chrono::duration_cast<std::chrono::milliseconds>(now - g_wait_began).count();
+            waited > BusyHoldMs() && !NetplayMutated("busy_wait_long") && !NetplayMutated("star_hold_off") && HoldAllowed(p, tick)) {
+            HoldBegin(p, tick, quiet, checks[k], waited);
+            checks[k] = LinkCheck{};
+            return true;
+        }
         if (LinkedCheckIn(checks[k], tick, quiet, kCheckInAfterMs)) {
             StarDrop(p, tick, "it answered none of the check-in's probes");
             return true;
@@ -15611,11 +15630,42 @@ bool StarWaitStep(std::int64_t tick, LinkCheck *checks) {
 // coop-falsedrop (test hook DC_NETPLAY_TEST_FREEZE=synced:MS): on the tick of the link's first compare after a state file's load,
 // this copy freezes whole for MS: its game thread sleeps and its keepalive says nothing (g_test_frozen_until_ms), as a starved
 // or paging PC's process does (the landing's copy B). Logged before and after.
+// coop-dropfreeze2: DC_NETPLAY_TEST_FREEZE=busy:MS: the game thread alone stops MS (its keepalive goes on saying Busy), as a hung
+// game or a load would; =command:MS: frozen whole MS on the tick this copy's first own command (a local menu's) was put on a frame,
+// before that frame goes out (the command's frame lies past the hold's tick).
+std::int64_t g_test_command_placed_tick = -1;
+
 void FreezeTest(std::int64_t tick) {
     static const char *const spec = TestEnv("DC_NETPLAY_TEST_FREEZE");
     static bool              done = false;
 
-    if (spec == nullptr || done || std::strncmp(spec, "synced:", 7) != 0 || !NetplayStateFileChecked()) {
+    if (spec == nullptr || done) {
+        return;
+    }
+    const bool busy = std::strncmp(spec, "busy:", 5) == 0;
+    const bool command = std::strncmp(spec, "command:", 8) == 0;
+
+    if (busy || command) {
+        if (command ? g_test_command_placed_tick != tick : !NetplayStateFileChecked()) {
+            return;
+        }
+        done = true;
+        const int ms = std::atoi(spec + (busy ? 5 : 8));
+
+        std::fprintf(stderr, busy ? "netplay: test: this copy (player %d) hangs its game %d ms at link tick %lld (its keepalive goes on)\n"
+                                  : "netplay: test: this copy (player %d) freezes whole for %d ms at link tick %lld, its command just put on a frame\n",
+                     g_link.player, ms, (long long) tick);
+        std::fflush(stderr);
+        if (command) {
+            g_test_frozen_until_ms = NowMs() + ms;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+        std::fprintf(stderr, busy ? "netplay: test: this copy (player %d) hung %d ms: playing again\n" : "netplay: test: this copy (player %d) was frozen %d ms: playing again\n",
+                     g_link.player, ms);
+        std::fflush(stderr);
+        return;
+    }
+    if (std::strncmp(spec, "synced:", 7) != 0 || !NetplayStateFileChecked()) {
         return;
     }
     done = true;
@@ -15700,6 +15750,7 @@ struct SeatHold {
     bool                                  heard = false; // a word of the held copy's since the hold began
     bool                                  dropping = false; // found gone in a star: at rest till it leaves the set (its release)
     bool                                  released_said = false;
+    bool                                  busy = false; // held as Busy past a real load (coop-dropfreeze2), not as silent
     std::chrono::steady_clock::time_point said_at{};
     long long                             packets = 0;
 };
@@ -15819,7 +15870,7 @@ static bool HoldAllowed(int player, std::int64_t tick) {
 }
 
 // The host begins player's hold at tick (LinkPeer() its peer's scope).
-static void HoldBegin(int player, std::int64_t tick, long long quiet, const LinkCheck &check) {
+static void HoldBegin(int player, std::int64_t tick, long long quiet, const LinkCheck &check, long long busy_ms) {
     SeatHold &h = g_holds[player - 1];
 
     h = SeatHold{};
@@ -15828,6 +15879,13 @@ static void HoldBegin(int player, std::int64_t tick, long long quiet, const Link
     h.base = std::max<std::int64_t>(g_played.front().tick, tick - kHoldBackTicks);
     h.check = check;
     h.began = std::chrono::steady_clock::now();
+    h.busy = busy_ms >= 0;
+    if (h.busy) {
+        std::fprintf(stderr, "netplay: player %d has said Busy (its game not ticking) for %lld ms of the wait for its tick %lld, past the longest real load: "
+                             "this copy plays on, player %d held from tick %lld (its pads at rest, its body stands)\n",
+                     player, busy_ms, (long long) tick, player, (long long) tick);
+        return;
+    }
     std::fprintf(stderr, "netplay: player %d not heard for %lld ms in the wait for its tick %lld: this copy plays on, player %d held from tick %lld "
                          "(its pads at rest, its body stands) while the check-in goes on\n",
                  player, quiet, (long long) tick, player, (long long) tick);
@@ -15875,8 +15933,8 @@ static void HoldSend(int player) {
     const auto now = std::chrono::steady_clock::now();
     const int  k = PeerOfPlayer(player);
 
-    if (!h.heard || k < 0 || now - h.sent_at < std::chrono::milliseconds(15) || g_played.empty()) {
-        return;
+    if (!h.heard || k < 0 || now - h.sent_at < std::chrono::milliseconds(h.peer_tick < 0 ? 250 : 15) || g_played.empty()) {
+        return; // (coop-dropfreeze2: one that has said nothing of the hold yet, a Busy copy whose game reads nothing, four times a second)
     }
     h.sent_at = now;
 
@@ -15884,7 +15942,7 @@ static void HoldSend(int player) {
     const std::int64_t last = g_played.back().tick;
     std::int64_t       at = std::max(h.base, h.peer_have + 1);
 
-    for (int sent = 0; sent < kHoldPacketsPerPass && (sent == 0 || at <= last); sent++) {
+    for (int sent = 0; sent < (h.peer_tick < 0 ? 1 : kHoldPacketsPerPass) && (sent == 0 || at <= last); sent++) {
         LinkHoldPacket packet{};
 
         packet.magic = kHoldMagic;
@@ -15966,6 +16024,8 @@ static bool HoldsTick(std::int64_t tick) {
             gone = LinkPeer().peer_left_done ? "it left at the end of its run" : "it left";
         } else if (LinkedCheckIn(h.check, tick, quiet, kCheckInAfterMs)) {
             gone = "it answered none of the check-in's probes";
+        } else if (h.peer_tick < 0 && held_ms > kLoadWaitMs && !NetplayMutated("busy_held_forever")) {
+            gone = "its game never ticked again (only its Busy) for the load wait's limit"; // (coop-dropfreeze2: as the wait's kLoadWaitMs gave up)
         } else if (g_link.resync_tick >= 0 || g_catch.active) {
             gone = "a resync came while it was held";
         }
@@ -16078,6 +16138,27 @@ static void HoldReceive(std::uint32_t magic, const unsigned char *buffer, int go
         }
         std::fprintf(stderr, "netplay: the host held this copy (player %d) from tick %lld: %s\n", g_link.player, (long long) hold_from,
                      g_held.cannot ? g_held.why : "this copy plays the held ticks as the host did, its own player at rest");
+        // coop-dropfreeze2: this copy's own commands already put on frames from the hold's tick on (its local menu's last opens or
+        // closes before it went quiet) were never played anywhere: the host played that player at rest. They go back to the front of
+        // the queue, in their order, and go out on its first frames from the release on, as if made then; dropped, its menu stood
+        // open or shut on its own copy alone. DC_NETPLAY_MUTATE=held_commands_dropped (twin): dropped, as before.
+        if (!g_held.cannot && !NetplayMutated("held_commands_dropped")) {
+            std::vector<NetCommand> back;
+
+            for (std::int64_t frame = hold_from; frame <= g_link.newest; frame++) {
+                Slot &slot = g_link.local[frame % kRing];
+
+                if (slot.frame == frame && slot.command.kind != kCmdNone) {
+                    back.push_back(slot.command);
+                    slot.command = NetCommand{};
+                }
+            }
+            if (!back.empty()) {
+                g_command_queue.insert(g_command_queue.begin(), back.begin(), back.end());
+                std::fprintf(stderr, "netplay: %zu of this copy's commands on its held frames (from tick %lld) go out again after the release\n", back.size(),
+                             (long long) hold_from);
+            }
+        }
     }
     if (packet.held_to != kNone) {
         g_held.held_to = std::max<std::int64_t>(g_held.held_to, packet.held_to);
@@ -16639,6 +16720,9 @@ void NetplayTick() {
             slot.pad = at == frame ? input : scripted ? ScriptInputFor(at, tick) : g_link.last_input;
             slot.pad.steer = steer; // coop-wave3
             slot.command = TakeQueuedCommand(); // coop-localmenu: one a frame, in the order queued
+            if (slot.command.kind != kCmdNone && g_test_command_placed_tick < 0 && NetplayStateFileChecked()) {
+                g_test_command_placed_tick = tick; // (coop-dropfreeze2: DC_NETPLAY_TEST_FREEZE=command's tick)
+            }
             ScriptPressTrace(slot.pad, at, tick);
             SeatsFill(at); // coop-six wave 2b (tests)
         }
@@ -16745,6 +16829,7 @@ void NetplayTick() {
     }
 
     const auto wait_start = std::chrono::steady_clock::now();
+    g_wait_began = wait_start; // (coop-dropfreeze2: StarWaitStep's Busy bound)
     LinkCheck  wait_check; // coop-falsedrop: this wait's check-in on the other's silence
 
     if (tick >= g_link.first_delay && hold_play == 0) {
@@ -16845,6 +16930,12 @@ void NetplayTick() {
             // play; a star's joiners: StarWaitStep). Its pad of this tick is then the hold's: the wait ends on the next pass.
             if (!old_rule && !StarCopies() && HoldAllowed(LinkPeer().player, tick) && ms(word) > kHoldAfterMs) {
                 HoldBegin(LinkPeer().player, tick, ms(word), check);
+                check = LinkCheck{};
+                continue;
+            }
+            // coop-dropfreeze2: a copy saying Busy all through a wait past the longest real load (kBusyHoldMs) is held the same way.
+            if (!old_rule && !StarCopies() && ms(start) > BusyHoldMs() && !NetplayMutated("busy_wait_long") && HoldAllowed(LinkPeer().player, tick)) {
+                HoldBegin(LinkPeer().player, tick, ms(word), check, ms(start));
                 check = LinkCheck{};
                 continue;
             }
