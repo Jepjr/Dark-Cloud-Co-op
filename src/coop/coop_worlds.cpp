@@ -1737,6 +1737,48 @@ void GeoramaBoardPlotFromSave(int town, int plot) {
     }
 }
 
+// coop-staleaudit (Jep 11-23, after #265: every screen that copies shared state as it opens and writes the whole copy back): the game
+// keeps a town's Georama plots and requests in CEditPartsInfo copies and writes a whole copy back into the save (CEditPartsInfo::Save:
+// the town's working EditPartsInfo as its Georama is left and before each of the sync's looks, CoopTownGeoramaToSave; the Georama
+// board's BtEditPartsInfo as it closes, turns its page or plays a house's event). A change that reached the save from elsewhere (the
+// other copy's record or Atla, a later player's record by the lockstep) goes into every copy held of that town too, as
+// CEditPartsInfo::Load reads it, so no copy writes its old state back over it. The plots had it (CoopTownGeoramaPlotFromSave,
+// GeoramaBoardPlotFromSave); the town's requests (its count and each part's request) did not: a request the other copy changed went
+// back as the town's next look wrote its copy into the save, and to the other copy as this one's change. plot: one plot (0-23), or
+// kGeoramaRequests. DC_WORLDS_MUTATE=no_georama_refresh / board_plot_stale (twins: the town's / the board's plot) and
+// town_requests_stale (twin: either copy's requests) leave them as they were.
+constexpr int kGeoramaRequests = -1;
+
+void GeoramaCopiesFromSave(int town, int plot) {
+    if (SaveData == nullptr || town < 0 || town >= 6) {
+        return;
+    }
+    if (plot >= 0) {
+        if (mode == GAME_MODE_EDIT && !Mutated("no_georama_refresh")) {
+            CoopTownGeoramaPlotFromSave(town, plot); // the town this copy is in: its working plot
+        }
+        GeoramaBoardPlotFromSave(town, plot); // coop-r265: the Georama board's copy, on a floor too
+        return;
+    }
+    SV_GEORAMA_DATA *saved = SaveData->GetGrdData(town);
+
+    if (saved == nullptr || Mutated("town_requests_stale")) {
+        return;
+    }
+    CEditPartsInfo *const copies[2] = {mode == GAME_MODE_EDIT && NowEditMap == town ? &EditPartsInfo : nullptr,
+                                       MenuAtoraSel.map_no == town ? &BtEditPartsInfo : nullptr};
+
+    for (CEditPartsInfo *copy : copies) {
+        if (copy == nullptr) {
+            continue;
+        }
+        copy->parts_max = saved->request_count;
+        for (int p = 0; p < 24; p++) {
+            copy->request[p] = saved->request_complete[p];
+        }
+    }
+}
+
 // What the game does with an atla it collects (getAtraToSaveData's body): the town's part or chip, and the
 // floor's slot marked collected.
 void AtlaToSave(int atra, int atra_no, CSaveData *save, int dungeon, int floor) {
@@ -2316,11 +2358,7 @@ void Write(int region, int index, const std::uint8_t *in) {
             break;
         case kGeoPlot:
             std::memcpy(&SaveData->GetGrdData(index / 24)->parts_info[index % 24], in, sizeof(SV_EDIT_PARTS_INFO));
-            // DC_WORLDS_MUTATE=no_georama_refresh (twin): the town's working plot is left as it was, so its next save puts it back.
-            if (mode == GAME_MODE_EDIT && !Mutated("no_georama_refresh")) {
-                CoopTownGeoramaPlotFromSave(index / 24, index % 24); // the town this copy is in: its working plot too
-            }
-            GeoramaBoardPlotFromSave(index / 24, index % 24); // coop-r265: and the Georama board's copy, on a floor too
+            GeoramaCopiesFromSave(index / 24, index % 24); // the town's working plot and the board's (coop-staleaudit)
             break;
         case kGeoPart:
             std::memcpy(&SaveData->GetGrdData(index / 130)->placed_parts[index % 130], in, sizeof(SV_GRD_PART));
@@ -2331,6 +2369,7 @@ void Write(int region, int index, const std::uint8_t *in) {
             std::memcpy(&town->request_count, in, 4);
             std::memcpy(town->request_complete, in + 4, sizeof town->request_complete);
             std::memcpy(&town->request_event_flag, in + 4 + sizeof town->request_complete, 4);
+            GeoramaCopiesFromSave(index, kGeoramaRequests); // coop-staleaudit: the town's working requests and the board's
             break;
         }
         case kGeoNpc:
@@ -3395,6 +3434,10 @@ void TestTick() {
 
     std::memcpy(bytes, &v, 2);
     Write(region, index, bytes);
+    // (coop-staleaudit: a town's requests as its own Georama changes them, in the town's working copy where this copy stands in it)
+    if (region == kGeoRequest && mode == GAME_MODE_EDIT && NowEditMap == index) {
+        EditPartsInfo.parts_max = (EditPartsInfo.parts_max & ~0xFFFF) | (std::uint16_t) v;
+    }
     std::fprintf(stderr, "worlds: test: this copy (apart, player %d) sets %s %d to %d at apart tick %lld\n", Player(), kRegionNames[region],
                  index, value, (long long) (g_state.split_tick + g_sync.clock));
     std::fflush(stderr);
@@ -3713,11 +3756,8 @@ const char *ApplyProgress(const std::int32_t delta[5]) {
     if (delta[0] == kWhatAtla && SaveData != nullptr && (UserStatus != nullptr || SaveData->GetDngStatus() != nullptr)) {
         slotsync::Flush(); // coop-apartstats: this copy's own Georama changes go out first (its plots are refreshed from the save)
         AtlaToSave(delta[1], delta[2], SaveData, delta[3], delta[4]);
-        for (int plot = 0; mode == GAME_MODE_EDIT && plot < 24; plot++) {
-            CoopTownGeoramaPlotFromSave(delta[3], plot); // the dungeon's town, if this copy stands in it
-        }
         for (int plot = 0; plot < 24; plot++) {
-            GeoramaBoardPlotFromSave(delta[3], plot); // coop-r265: and the Georama board's copy, wherever this copy is
+            GeoramaCopiesFromSave(delta[3], plot); // the dungeon's town's copies: its working plots if this copy stands in it, the board's anywhere
         }
         slotsync::Settle(delta[3]); // coop-apartstats: not told back as a record
         std::snprintf(line, sizeof line, "applied: atla %d (slot %d) in dungeon %d floor %d", delta[1], delta[2], delta[3], delta[4]);

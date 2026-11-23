@@ -1143,6 +1143,7 @@ void GeoramaBoardForTest(std::int64_t tick) {
     static int       town = -1;
     static int       changed_at = -1;
     static int       had = 0;
+    static int       requests = 0; // (coop-staleaudit: the town's request count as the board opened)
     static int       chips = 0;
 
     if (at < 0 || SaveData == nullptr || UserStatus == nullptr || !CoopWorldsApart() || selectMapNo < 0 || selectMapNo >= 6) {
@@ -1180,6 +1181,7 @@ void GeoramaBoardForTest(std::int64_t tick) {
         CommonMenuAtoraInfo = &BtEditPartsInfo;
         MenuAtoraSel.map_no = (s16) town;
         had = mask(town);
+        requests = SaveData->GetGrdData(town) != nullptr ? SaveData->GetGrdData(town)->request_count : 0;
         chips = elements(town);
         state = 1;
         std::fprintf(stderr, "duntest: board: tick %lld: player 1's Georama board opens on town %d: parts held %06x, elements waiting %d\n", (long long) tick,
@@ -1189,18 +1191,21 @@ void GeoramaBoardForTest(std::int64_t tick) {
     if (state != 1) {
         return;
     }
-    if (changed_at < 0 && (mask(town) != had || elements(town) != chips)) {
+    const int requests_now = SaveData->GetGrdData(town) != nullptr ? SaveData->GetGrdData(town)->request_count : 0;
+
+    if (changed_at < 0 && (mask(town) != had || elements(town) != chips || requests_now != requests)) {
         changed_at = ticks;
-        std::fprintf(stderr, "duntest: board: tick %lld: the save gained while the board is open: parts held %06x, elements waiting %d\n", (long long) tick,
-                     mask(town), elements(town));
+        std::fprintf(stderr, "duntest: board: tick %lld: the save gained while the board is open: parts held %06x, elements waiting %d, requests %d\n",
+                     (long long) tick, mask(town), elements(town), requests_now);
     }
     if (changed_at >= 0 && ++ticks >= changed_at + 30) {
         const int before = mask(town);
 
         CommonMenuAtoraInfo->Save(town, SaveData);
         state = 2;
-        std::fprintf(stderr, "duntest: board: tick %lld: the board closed on town %d: parts held %06x before, %06x after\n", (long long) tick, town, before,
-                     mask(town));
+        std::fprintf(stderr, "duntest: board: tick %lld: the board closed on town %d: parts held %06x before, %06x after, requests %d before, %d after\n",
+                     (long long) tick, town, before, mask(town), requests_now,
+                     SaveData->GetGrdData(town) != nullptr ? (int) SaveData->GetGrdData(town)->request_count : 0);
     }
 }
 
