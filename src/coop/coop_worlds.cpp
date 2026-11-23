@@ -4098,7 +4098,13 @@ void TakeStarProgress(int player, const Progress &progress) {
         }
         return;
     }
-    if (progress.what == kWhatCall && !g_state.apart && NetplayLinkUp() && !Mutated("star_calls_dropped")) {
+    // (coop-six4, the last parked gap: the host apart, called by a player past player 2 that is apart too (it left by a gate or a door;
+    // not one of a host-less group this host relays): asked here as player 2's call is on the pair's path; before, dropped as a question
+    // for the pair alone, and the caller waited for good. DC_WORLDS_MUTATE=apart_host_calls_dropped (twin): dropped, as before.)
+    const bool apart_call = Player() == 1 && g_state.apart && player >= 3 && (NetplayHostlessCopies() & PlayerBit(player)) == 0 &&
+                            !Mutated("apart_host_calls_dropped");
+
+    if (progress.what == kWhatCall && ((!g_state.apart && NetplayLinkUp()) || apart_call) && !Mutated("star_calls_dropped")) {
         if (progress.b == 1) {
             CallWithdrawn(player);
         } else {
@@ -9364,6 +9370,14 @@ void AnswerCall(int from, std::int32_t to, std::int32_t answer, std::int32_t map
     if (Player() == 1 && NetplayHostRelaysOnly() && from >= 2 && from <= coop::kMaxPlayers && (NetplayHostlessCopies() & PlayerBit(from)) == 0 &&
         !Mutated("hostless_leaver_answer_to_leader")) {
         std::fprintf(stderr, "worlds: hostless: the call's answer %d goes to player %d (out of the group this host relays), not its leader\n", answer, from);
+        std::fflush(stderr);
+        FanOutPush(PlayerBit(from), 0, kWhatCallAnswer, to, answer, map, 0);
+        return;
+    }
+    // (coop-six4, the last parked gap: the host apart, not relaying, answering a player past player 2 apart: to that player, not by the
+    // pair's queue, which is player 2's. DC_WORLDS_MUTATE=apart_host_calls_dropped (twin): the pair's queue, as before.)
+    if (Player() == 1 && g_state.apart && !NetplayHostRelaysOnly() && from >= 3 && from <= coop::kMaxPlayers && !Mutated("apart_host_calls_dropped")) {
+        std::fprintf(stderr, "worlds: apart: the call's answer %d goes to player %d (apart from this host, apart too)\n", answer, from);
         std::fflush(stderr);
         FanOutPush(PlayerBit(from), 0, kWhatCallAnswer, to, answer, map, 0);
         return;

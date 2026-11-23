@@ -12252,6 +12252,17 @@ bool g_floor_started;
 // Whether this copy is where the checkpoint's catch-up starts (tick 0): in the checkpoint's town or dungeon, and for a
 // floor-start checkpoint on its floor as it started (the host as it took it; a copy that took the state once its
 // entrance has put it on that floor).
+// coop-floorjoin3 (wave 7's 3-copy soak: a mid-game join on a dungeon floor took 1500+ ticks; paced, 5 to 11 s from the state's last
+// part to its apply): a snapshot joiner on the checkpoint's floor in its own arrival there (the floor's script 100, the walk-in down the
+// stairs, no story scene) waited through the whole walk-in: on that floor when the join came, "not walking yet" (InCheckpointZone); come
+// onto it by the join's own load, for the floor's "go dungeon" at the walk-in's end (AtCheckpointPlace). The host's state set throws all
+// of it away at the apply, as the pair's own pick join lands over that arrival (CoopWorldsPickJoining): it lands over it now.
+// DC_NETPLAY_MUTATE=floor_join_waits_intro (twin): it waits for the walk-in's end, as before.
+bool OwnFloorIntro() {
+    return mode == GAME_MODE_DUNGEON && g_snap.expected && TakesState() && g_catch.active && BtEventMode != 0 && BtEventInfo.running_script_no == 100 &&
+           !CoopWorldsArrivalPlaysScene() && !NetplayMutated("floor_join_waits_intro");
+}
+
 bool AtCheckpointPlace() {
     if (RestartTarget(mode, MapNo, selectMapNo) < 0) {
         return false;
@@ -12268,7 +12279,7 @@ bool AtCheckpointPlace() {
         return true;
     }
 
-    return mode == GAME_MODE_DUNGEON && g_floor_started && UserStatus != nullptr && UserStatus->cur_floor == floor;
+    return mode == GAME_MODE_DUNGEON && (g_floor_started || OwnFloorIntro()) && UserStatus != nullptr && UserStatus->cur_floor == floor;
 }
 
 // coop-snapjoin: whether this copy, before it leaves for the checkpoint, is in the checkpoint's zone already, under control:
@@ -12286,7 +12297,7 @@ bool InCheckpointZone() {
     // coop-cutscenejoin: and her own arrival on his floor, under way (CoopWorldsPickJoining): his state lands over it.
     // coop-b1lesson: or her floor's start held for his opening scene of it, which she joins (CoopWorldsSceneJoining).
     const bool scene_join = mode == GAME_MODE_DUNGEON && CoopWorldsSceneJoining() == 2;
-    const bool arriving = mode == GAME_MODE_DUNGEON && (CoopWorldsPickJoining() || scene_join);
+    const bool arriving = mode == GAME_MODE_DUNGEON && (CoopWorldsPickJoining() || scene_join || OwnFloorIntro());
 
     // coop-houseblack (Jep's 2026-11-04 pack 8, second try: he back in town by Circle at the floor menu, she in town, his
     // copy "in the checkpoint's place, not walking yet" for good): in a town gameTask is the dungeon's leftover, as in
