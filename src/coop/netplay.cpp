@@ -678,6 +678,7 @@ constexpr std::uint32_t kBusyMagic = 0x44434255;   // "UBCD": this copy is loadi
 constexpr std::uint32_t kLeaveMagic = 0x4443564C;  // "LVCD": this copy is quitting (a Busy's layout)
 constexpr std::uint32_t kLeaveGaveUp = 2;          // coop-catchupdrop: a Leave's word: this copy gave the link up mid catch-up
 constexpr std::uint32_t kLeaveEnded = 3;           // coop-quittitle: a Leave's word: the host quit, the session is over for all
+constexpr std::uint32_t kBusyWaitingLink = 1;     // coop-talkhold: a Busy's word: this copy's game is in its lockstep wait (not a load)
 constexpr std::uint32_t kLeaveEnding = 4;          // coop-savelocal: a Leave's word: the host's game reached the ending (map 1000)
 constexpr std::uint32_t kNone = 0xFFFFFFFFu;
 constexpr int           kRing = 128;
@@ -1217,6 +1218,7 @@ struct Peer {
     bool          peer_gave_up = false;   // coop-catchupdrop: ... as it gave the link up during a catch-up (kLeaveGaveUp)
     bool          peer_ended = false;     // coop-quittitle: ... as the host, whose Quit Game ended the session (kLeaveEnded)
     bool          peer_ending = false;    // coop-savelocal: ... as the host, whose game reached the ending (kLeaveEnding)
+    bool          busy_waiting = false;   // coop-talkhold: its last Busy said its game waits in its lockstep wait, not a load
     std::int64_t  peer_apart_at = -1;     // ... as the copies went apart, on this tick (its own split's): this copy plays to it
     bool          apart_heard = false;    // the joiner logged that Leave (once)
     Slot          remote[kRing];
@@ -2009,6 +2011,13 @@ std::atomic<bool>          g_keepalive_on{false};
 std::atomic<std::uint32_t> g_keepalive_player{0};
 std::atomic<std::uint32_t> g_keepalive_session{0};
 std::atomic<std::int64_t>  g_last_tick_ms{0};
+// coop-talkhold: this copy's game thread is in a lockstep wait for the other copies' pads (its Busy says so: kBusyWaitingLink)
+std::atomic<bool>          g_in_link_wait{false};
+
+struct LinkWaitScope {
+    LinkWaitScope() { g_in_link_wait = true; }
+    ~LinkWaitScope() { g_in_link_wait = false; }
+};
 
 std::int64_t NowMs() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -2063,7 +2072,8 @@ void Keepalive() {
             continue;
         }
 
-        Busy busy{kBusyMagic, g_keepalive_player.load(), g_keepalive_session.load(), 0};
+        Busy busy{kBusyMagic, g_keepalive_player.load(), g_keepalive_session.load(),
+                  g_in_link_wait.load() && !NetplayMutated("busy_reason_unsaid") ? kBusyWaitingLink : 0u}; // (coop-talkhold)
 
         ExitCountSend();
         LinkSend(&busy, sizeof busy);
@@ -8516,6 +8526,9 @@ void ReceivePass(std::chrono::steady_clock::time_point pass_from) {
             ReceiveChunk(chunk);
         } else if (magic == kBusyMagic && got == (int) sizeof(Busy)) {
             LinkPeer().peer_busy_at = std::chrono::steady_clock::now();
+            Busy busy;
+            std::memcpy(&busy, buffer, sizeof busy);
+            LinkPeer().busy_waiting = busy.unused == kBusyWaitingLink; // (coop-talkhold)
         } else if (magic == kLeaveMagic && got == (int) sizeof(Busy)) {
             Busy leave;
             std::memcpy(&leave, buffer, sizeof leave);
@@ -15578,7 +15591,11 @@ void StarDrop(int player, std::int64_t tick, const char *why) {
 // The host's wait for a tick in a star: each copy whose pad has not come is checked on by itself, in its own scope (its Leave,
 // its silence and the check-in's probes, as the one peer's are below). True when one is gone (the set changed: look again).
 static bool HoldAllowed(int player, std::int64_t tick);                                          // coop-dropfreeze (below)
-static void HoldBegin(int player, std::int64_t tick, long long quiet, const LinkCheck &check, long long busy_ms = -1); // (below)
+static void HoldBegin(int player, std::int64_t tick, long long quiet, const LinkCheck &check, long long busy_ms = -1, long long talking_ms = -1); // (below)
+// coop-talkhold: the copy in scope (LinkPeer) is loading: its Busy is fresh and does not say its game waits on the link.
+static bool PeerLoading() {
+    return std::chrono::steady_clock::now() - LinkPeer().peer_busy_at < std::chrono::milliseconds(500) && !LinkPeer().busy_waiting;
+}
 bool StarWaitStep(std::int64_t tick, LinkCheck *checks) {
     if (g_link.player != 1 || !StarCopies()) {
         return false;
@@ -15609,6 +15626,13 @@ bool StarWaitStep(std::int64_t tick, LinkCheck *checks) {
         // HoldsTick): its pad of this tick is the hold's, so the wait looks again. DC_NETPLAY_MUTATE=star_hold_off (twin): as before.
         if (quiet > kHoldAfterMs && !NetplayMutated("star_hold_off") && HoldAllowed(p, tick)) {
             HoldBegin(p, tick, quiet, checks[k]);
+            checks[k] = LinkCheck{};
+            return true;
+        }
+        // coop-talkhold: or heard with no pad for this tick through kHoldAfterMs of the wait, not loading (twin talking_wait)
+        if (const long long waited = (long long) std::chrono::duration_cast<std::chrono::milliseconds>(now - g_wait_began).count();
+            waited > kHoldAfterMs && !PeerLoading() && !NetplayMutated("talking_wait") && !NetplayMutated("star_hold_off") && HoldAllowed(p, tick)) {
+            HoldBegin(p, tick, quiet, checks[k], -1, waited);
             checks[k] = LinkCheck{};
             return true;
         }
@@ -15870,7 +15894,7 @@ static bool HoldAllowed(int player, std::int64_t tick) {
 }
 
 // The host begins player's hold at tick (LinkPeer() its peer's scope).
-static void HoldBegin(int player, std::int64_t tick, long long quiet, const LinkCheck &check, long long busy_ms) {
+static void HoldBegin(int player, std::int64_t tick, long long quiet, const LinkCheck &check, long long busy_ms, long long talking_ms) {
     SeatHold &h = g_holds[player - 1];
 
     h = SeatHold{};
@@ -15880,6 +15904,12 @@ static void HoldBegin(int player, std::int64_t tick, long long quiet, const Link
     h.check = check;
     h.began = std::chrono::steady_clock::now();
     h.busy = busy_ms >= 0;
+    if (talking_ms >= 0) {
+        std::fprintf(stderr, "netplay: player %d has talked (its last word %lld ms ago) but sent no pad for tick %lld in %lld ms of the wait, its game not loading: "
+                             "this copy plays on, player %d held from tick %lld (its pads at rest, its body stands)\n",
+                     player, quiet, (long long) tick, talking_ms, player, (long long) tick);
+        return;
+    }
     if (h.busy) {
         std::fprintf(stderr, "netplay: player %d has said Busy (its game not ticking) for %lld ms of the wait for its tick %lld, past the longest real load: "
                              "this copy plays on, player %d held from tick %lld (its pads at rest, its body stands)\n",
@@ -16252,6 +16282,8 @@ static bool HeldTick(std::int64_t tick, bool &link_down) {
     LinkCheck  check;
 
     HeldReport(true);
+    LinkWaitScope waiting; // (coop-talkhold: its Busy says it waits on the link)
+
     while (g_held.have_to < tick) {
         Receive();
         HeldReport(false);
@@ -16836,6 +16868,7 @@ void NetplayTick() {
         auto start = wait_start;
         auto resent = start;
         auto pumped = start;
+        LinkWaitScope waiting; // (coop-talkhold: while it waits here its Busy says so, kBusyWaitingLink)
         int  limit = tick == g_link.first_delay ? FirstWaitMs() : kWaitMs;
         LinkCheck &check = wait_check;
         LinkCheck star_checks[kNetSocketPeers]; // coop-six wave 3 (T9): each star joiner's
@@ -16930,6 +16963,16 @@ void NetplayTick() {
             // play; a star's joiners: StarWaitStep). Its pad of this tick is then the hold's: the wait ends on the next pass.
             if (!old_rule && !StarCopies() && HoldAllowed(LinkPeer().player, tick) && ms(word) > kHoldAfterMs) {
                 HoldBegin(LinkPeer().player, tick, ms(word), check);
+                check = LinkCheck{};
+                continue;
+            }
+            // coop-talkhold (wave 4's 3+3 rejoin under load: player 3 resent its old pads and said Busy from its own lockstep wait for
+            // the host's next tick, its pad for the host's tick 354 never came, and the host stood 49 s): a copy heard but whose pad for
+            // this tick has not come within kHoldAfterMs, and which is not loading, is held the same way; its replay of the hold brings
+            // it the host's pads it lacked. DC_NETPLAY_MUTATE=talking_wait (twin): held on silence alone, as before.
+            if (!old_rule && !StarCopies() && ms(start) > kHoldAfterMs && !PeerLoading() && !NetplayMutated("talking_wait") &&
+                HoldAllowed(LinkPeer().player, tick)) {
+                HoldBegin(LinkPeer().player, tick, ms(word), check, -1, ms(start));
                 check = LinkCheck{};
                 continue;
             }
