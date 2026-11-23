@@ -117,6 +117,18 @@ Target TargetOf(int monster_no) {
         can[i] = TargetFor(i, players[i]);
         any += can[i] ? 1 : 0;
     }
+    // (DC_COOP_TEST_TARGETS: and each change of whether a player can be gone after at all, with where it stands, by link tick)
+    if (static const bool said = TestEnvOn("DC_COOP_TEST_TARGETS"); said) {
+        static int was[coop::kMaxPlayers] = {-1, -1, -1, -1, -1, -1};
+
+        for (int i = 0; i < coop::kMaxPlayers; i++) {
+            if (was[i] != (can[i] ? 1 : 0)) {
+                was[i] = can[i] ? 1 : 0;
+                std::fprintf(stderr, "coop-target: player %d %s at (%.1f %.1f) at link tick %lld\n", i + 1, can[i] ? "can be gone after" : "cannot be gone after",
+                             players[i].position[0], players[i].position[2], (long long) NetplayLinkTick());
+            }
+        }
+    }
 
     if (monster_no < 0 || monster_no >= 16) {
         return players[0];

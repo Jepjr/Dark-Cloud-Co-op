@@ -78,6 +78,8 @@ bool MenuSwapP2Bag();
 bool MenuReloadPlayerWeapon(int chara);
 // coop-itemsend: whether it has player 2's bag in the party status now (an odd number of swaps).
 bool MenuP2BagInPack();
+// coop-six5 (M5): the player whose bag MenuSwapP2Bag has in the party status now (2-6), or 0.
+int  MenuBagInPackPlayer();
 // coop-016 (option A): this copy's own pad (port 0, the game's), for her menu kept open apart with no agreed pads.
 InputPadState MenuOwnPad();
 

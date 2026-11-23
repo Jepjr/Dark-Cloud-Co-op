@@ -8,8 +8,10 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <mutex>
 #include <thread>
 #include <deque> // coop-pacefix: the fake FIFO queue (a test seam)
+#include <vector>
 #include <SDL3/SDL.h> // coop-indoorfps: the window's screen rate
 #include "coop/coop.hpp"
 #include "coop/netplay.hpp"
@@ -72,6 +74,9 @@ struct Perf {
 };
 
 Perf g_perf;
+double g_last_tick_ms = 0.0; // coop-six wave 4: the last tick's wall time (the perf log's, DC_PERF_LOG)
+double g_last_net_ms = 0.0;  // coop-sixperf: and its parts: the lockstep's wait (NetplayTick) and the flip's wait for the tick boundary
+double g_last_flip_ms = 0.0;
 
 double Ms(Clock::duration d) {
     return std::chrono::duration<double, std::milli>(d).count();
@@ -357,6 +362,9 @@ void CoopPerfFlipEnd() {
     Window &w = g_perf.window;
     double  tick = Ms(now - g_perf.tick_start);
     double  flip = Ms(now - g_perf.flip_start);
+    g_last_tick_ms = tick;
+    g_last_net_ms = g_perf.tick_net;
+    g_last_flip_ms = flip;
     w.ticks++;
     w.hist[std::min(kHistBuckets - 1, static_cast<int>(tick / kHistBucketMs))]++;
     w.net += g_perf.tick_net;
@@ -387,6 +395,7 @@ void CoopPerfFlipEnd() {
         w.worst_net = g_perf.tick_net;
         w.worst_flip = flip;
     }
+    NetplayPerfLogTick(); // coop-six wave 4 (DC_PERF_LOG): this tick into the perf log
     g_perf.total++;
     g_perf.tick_start = now;
     g_perf.tick_net = 0.0;
@@ -516,8 +525,11 @@ std::int64_t CoopPresentPaceDue(std::int64_t now_ns) {
     return 0;
 }
 
+void CoopPerfLogFrame(std::int64_t start_ns, std::int64_t end_ns); // (below: the perf log, DC_PERF_LOG)
+
 void CoopPresentPaceNote(std::int64_t start_ns, std::int64_t end_ns) {
     g_display_frames.fetch_add(1, std::memory_order_relaxed);
+    CoopPerfLogFrame(start_ns, end_ns);
     double took = NsMs(end_ns - start_ns);
     bool   waited = g_pace.cost >= 0.0 && took >= g_pace.cost + kPaceBlockMs;
     if (g_pace.trace && g_pace.traced < 600) {
@@ -679,4 +691,137 @@ CoopLoadStepTimer::~CoopLoadStepTimer() {
                  "files read %llu, of them copied from the prefetch %llu\n",
                  what_, static_cast<double>(now - start_) / 1'000'000.0, part[0], part[1], part[2], part[3], part[4], part[5],
                  static_cast<unsigned long long>(loads - loads_), static_cast<unsigned long long>(prefetched - prefetched_));
+}
+
+// ---- coop-six wave 4 (the v0.3 measurement step, Jep 11-21): DC_PERF_LOG=<folder> -------------------------------------------
+// Each copy writes perf-p<player>-<clock>.txt there (a folder outside any test run's, so a green run's record is kept): a line a
+// tick, the display frames' intervals as they come, and the edges of this player's presses and of its control, for
+// debug\build\perftable.py (fps and ticks a second: min / 1% low / mean, in town and on a floor; loads: the last press before a
+// load to the first tick the player has control again, against single player on the same build). Off unless set.
+namespace {
+struct PerfLog {
+    bool                       read = false;
+    std::FILE                 *file = nullptr;
+    Clock::time_point          epoch{};
+    double                     last_tick_ms = 0.0;
+    unsigned                   last_buttons = 0;
+    int                        last_control = -1;
+    long long                  last_tick = -1; // the last tick's link tick (a load's L line says it)
+    bool                       load_open = false; // an L 1 said, its L 0 not yet
+    bool                       load_waited = false; // a load spun on its screen since the last tick
+    long long                  last_where = -1;
+    long long                  last_state = -1;
+    std::mutex                 frames_lock;
+    std::vector<float>         frames; // display frame intervals (ms) not yet written (the render thread's)
+    std::vector<float>         renders; // coop-sixperf: and each one's own time (ms: its draw and present, the R line)
+    std::int64_t               last_frame_ns = 0;
+};
+PerfLog g_perf_log;
+
+double PerfLogMs() {
+    return Ms(Clock::now() - g_perf_log.epoch);
+}
+} // namespace
+
+void CoopPerfLogFrame(std::int64_t start_ns, std::int64_t end_ns) {
+    if (g_perf_log.file == nullptr) {
+        return;
+    }
+    std::lock_guard<std::mutex> hold(g_perf_log.frames_lock);
+
+    if (g_perf_log.last_frame_ns != 0 && g_perf_log.frames.size() < 4096) {
+        g_perf_log.frames.push_back(static_cast<float>(NsMs(end_ns - g_perf_log.last_frame_ns)));
+        g_perf_log.renders.push_back(static_cast<float>(NsMs(end_ns - start_ns)));
+    }
+    g_perf_log.last_frame_ns = end_ns;
+}
+
+void CoopPerfLogLoad(bool on) {
+    if (g_perf_log.file == nullptr) {
+        return;
+    }
+    if (on) {
+        g_perf_log.load_waited = true;
+    }
+    if (on != g_perf_log.load_open) {
+        g_perf_log.load_open = on;
+        std::fprintf(g_perf_log.file, "L %.1f %lld %d\n", PerfLogMs(), g_perf_log.last_tick, on ? 1 : 0);
+    }
+}
+
+void CoopPerfLogTick(long long link_tick, int player, int zone, unsigned buttons, bool control, int where, int state) {
+    if (!g_perf_log.read) {
+        g_perf_log.read = true;
+        const char *dir = TestEnv("DC_PERF_LOG");
+
+        if (dir != nullptr && *dir != '\0') {
+            char path[1024];
+
+            std::snprintf(path, sizeof path, "%s/perf-p%d-%lu.txt", dir, player, static_cast<unsigned long>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count() % 100000000));
+            g_perf_log.file = std::fopen(path, "w");
+            g_perf_log.epoch = Clock::now();
+            std::fprintf(stderr, "perf-log: %s %s\n", g_perf_log.file != nullptr ? "writing" : "cannot write", path);
+            if (g_perf_log.file != nullptr) {
+                std::fprintf(g_perf_log.file, "# player %d; T wall_ms link_tick zone(0 other 1 town 2 house 3 floor) tick_ms net_wait_ms flip_ms player (its player now: a pane is player 1 till it joins); P wall_ms link_tick (a press); "
+                                              "C wall_ms link_tick 0|1 (control); L wall_ms link_tick 0|1 (a load runs); W wall_ms link_tick place; S wall_ms link_tick mode state; "
+                                              "F interval_ms ... (display frames); R render_ms ... (each one's draw and present)\n", player);
+                // (coop-sixperf: its wall_ms 0 as Unix ms, to set its lines beside the split window's, which say theirs)
+                std::fprintf(g_perf_log.file, "# epoch %lld\n", static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                                                                         std::chrono::system_clock::now().time_since_epoch())
+                                                                                         .count()));
+            }
+        }
+    }
+    if (g_perf_log.file == nullptr) {
+        return;
+    }
+    const double now = PerfLogMs();
+
+    // (coop-sixperf: the tick's parts after its wall time: the lockstep's wait and the flip's; the rest is the game's own work)
+    std::fprintf(g_perf_log.file, "T %.1f %lld %d %.2f %.2f %.2f %d\n", now, link_tick, zone, g_last_tick_ms, g_last_net_ms, g_last_flip_ms, player);
+    if ((buttons & ~g_perf_log.last_buttons) != 0) {
+        std::fprintf(g_perf_log.file, "P %.1f %lld\n", now, link_tick);
+    }
+    g_perf_log.last_buttons = buttons;
+    if ((control ? 1 : 0) != g_perf_log.last_control) {
+        g_perf_log.last_control = control ? 1 : 0;
+        std::fprintf(g_perf_log.file, "C %.1f %lld %d\n", now, link_tick, g_perf_log.last_control);
+    }
+    // (a load runs no ticks headless, or yields a few to its card: its edges come from the load itself, CoopPerfLogLoad: a mode's
+    // load beginning, any loading screen's spin; it ends at a mode's load done, or at a tick with no spin since the one before)
+    g_perf_log.last_tick = link_tick;
+    if (where != g_perf_log.last_where) {
+        g_perf_log.last_where = where;
+        std::fprintf(g_perf_log.file, "W %.1f %lld %d\n", now, link_tick, where);
+    }
+    if (state != g_perf_log.last_state) {
+        g_perf_log.last_state = state;
+        std::fprintf(g_perf_log.file, "S %.1f %lld %d\n", now, link_tick, state);
+    }
+    if (g_perf_log.load_open && !g_perf_log.load_waited) {
+        CoopPerfLogLoad(false);
+    }
+    g_perf_log.load_waited = false;
+    std::vector<float> frames;
+    std::vector<float> renders;
+    {
+        std::lock_guard<std::mutex> hold(g_perf_log.frames_lock);
+        frames.swap(g_perf_log.frames);
+        renders.swap(g_perf_log.renders);
+    }
+    if (!frames.empty()) {
+        std::fputc('F', g_perf_log.file);
+        for (float f : frames) {
+            std::fprintf(g_perf_log.file, " %.2f", f);
+        }
+        std::fputc('\n', g_perf_log.file);
+        std::fputc('R', g_perf_log.file); // (coop-sixperf: each of those frames' own render time)
+        for (float r : renders) {
+            std::fprintf(g_perf_log.file, " %.2f", r);
+        }
+        std::fputc('\n', g_perf_log.file);
+    }
+    if (link_tick % 60 == 0) {
+        std::fflush(g_perf_log.file);
+    }
 }

@@ -1,3 +1,4 @@
+#include "coop/coop_partyhud.hpp" // coop-six5 U6
 #include "coop/game_ns.hpp"
 #include "coop/coop_whereis.hpp"
 #include "coop/coop_lobby.hpp" // coop-ingamelobby: hidden under its screen
@@ -23,6 +24,12 @@
 #include "gfx/gfx.hpp" // UiAnchorScope: the list placed in the whole frame
 #include "platform/config.hpp"
 #include "text/caption_text.hpp"
+#include "dun/gameloop.hpp"
+#include "savedata.hpp" // coop-six5 U6: the save's name for Toan // coop-six5 U6: BtGetFloorLevel (the Gallery of Time's years)
+
+namespace dc::game {
+extern s32 mode; // (coop-six5 U6: the town draws the party rows here)
+} // namespace dc::game
 
 // coop-whereis (see coop_whereis.hpp). Written by Jep.
 
@@ -180,12 +187,33 @@ std::vector<HouseName> &Houses() {
     return houses;
 }
 
+// coop-six5 U6 (Jep 11-22: "the text for my house should read toans house or whatever toan was named in the save"): a name the game words
+// for its own player ("My House", the Georama's part name) means nothing to the others: "<the save's name for Toan>'s House".
+// DC_COOP_MUTATE=house_my_kept (twin): "My House", as before.
+std::string ForOthers(const std::string &name) {
+    if (name.rfind("My ", 0) != 0 || Mutated("house_my_kept") || SaveData == nullptr) {
+        return name;
+    }
+    // The save's name for Toan, in the name entry's letters (battle_globals: from code 162, A to Z, then a to z; ten at most, 0 ends it),
+    // not message text (GameTextDecode read past its end).
+    const s16  *codes = SaveData->GetCharaName(0);
+    std::string toan;
+
+    for (int i = 0; codes != nullptr && i < 10 && codes[i] != 0; i++) {
+        const int c = codes[i];
+
+        toan += c >= 162 && c < 188 ? (char) ('A' + (c - 162)) : c >= 188 && c < 214 ? (char) ('a' + (c - 188)) : '?';
+    }
+
+    return (toan.empty() ? std::string("Toan") : toan) + "'s " + name.substr(3);
+}
+
 const char *RoomName(int room) {
     static char out[80];
     if (!Mutated("whereis_house_names_off")) {
         for (const HouseName &h : Houses()) {
             if (h.id == room && !h.name.empty()) {
-                std::snprintf(out, sizeof out, "%s", h.name.c_str());
+                std::snprintf(out, sizeof out, "%s", ForOthers(h.name).c_str());
                 return out;
             }
         }
@@ -244,6 +272,80 @@ void WhereText(const Where &where, char *out, std::size_t size) {
     std::snprintf(out, size, "%s%s%s", where.stale ? "last seen: " : "", place, where.stale ? "" : ActivityText(where.activity));
 }
 
+// coop-six5 U6 (Jep 11-22: "exactly the shorthand the floor-select screen shows", short, no boss room's name): a dungeon floor as the dungeon's
+// floor menu ("Select floor to be explored", menu_dungeon's DEnterMenu) labels its row: DrawDunEnterFloorName's word from the sheet kaisou, a
+// row a dungeon, its number after it ("B 11" tightened to "B11" for the row) but for the Moon Sea's "No. n Craters" and the Gallery of Time's
+// "n Years ago" (the floor's year, BtGetFloorLevel). The menu's painted board on a dungeon's last floor (its boss room) is left out.
+void FloorWords(int dungeon, int floor, char *out, std::size_t size) {
+    const int n = floor + 1;
+
+    switch (dungeon) {
+    case 0:
+        std::snprintf(out, size, "B%d", n);
+        return;
+    case 1:
+        std::snprintf(out, size, "Territory %d", n);
+        return;
+    case 2:
+        std::snprintf(out, size, "Layer %d", n);
+        return;
+    case 3:
+        std::snprintf(out, size, "Level %d", n);
+        return;
+    case 4:
+        std::snprintf(out, size, "No.%d Craters", n);
+        return;
+    case 5:
+        std::snprintf(out, size, "%d Years ago", BtGetFloorLevel(floor));
+        return;
+    default:
+        std::snprintf(out, size, "Floor %d", n);
+        return;
+    }
+}
+
+// coop-six5 U6: a place in the party rows' short words: a floor as its dungeon names it, a house by its name, a town by its name.
+void WhereShort(const Where &where, char *out, std::size_t size) {
+    switch (where.kind) {
+    case WhereKind::Unknown:
+        std::snprintf(out, size, "?");
+        return;
+    case WhereKind::Away:
+        std::snprintf(out, size, "on the way");
+        return;
+    case WhereKind::Town:
+        std::snprintf(out, size, "%s", where.room != 0 ? RoomName(where.room) : TownName(where.map));
+        return;
+    case WhereKind::Dungeon:
+        // (Jep 11-22: which dungeon too, "<dungeon> <floor>", the floor as its menu labels it)
+        if (where.floor >= 0) {
+            char floor[32];
+
+            FloorWords(where.map, where.floor, floor, sizeof floor);
+            std::snprintf(out, size, "%s %s", GameDungeonName(where.map), floor);
+        } else {
+            std::snprintf(out, size, "%s", GameDungeonName(where.map));
+        }
+        return;
+    }
+}
+
+// coop-six5 U6: a dungeon's name as the game writes it (its place names, meswin's message file: "Sun & Moon Temple", not the notices'
+// "Sun and Moon Temple").
+const char *GameDungeonName(int map) {
+    static const char *const kNames[7] = {"Divine Beast Cave", "Wise Owl Forest", "Shipwreck", "Sun & Moon Temple", "Moon Sea", "Gallery of Time",
+                                          "Demon Shaft"};
+
+    return map >= 0 && map < 7 ? kNames[map] : CoopWorldsDungeonName(map);
+}
+
+// coop-six5 U6 test hook (DC_COOP_TEST_FLOORWORDS): every house's name as the rows write it, once.
+void WhereHousesForTest() {
+    for (const HouseName &h : Houses()) {
+        std::fprintf(stderr, "coop-partyhud: house %s (town %d) is \"%s\"\n", h.room, h.town, h.name.empty() ? "" : ForOthers(h.name).c_str());
+    }
+}
+
 void WhereColour(int player, unsigned char rgb[3]) {
     const PlayerRgb colour = PlayerColour(player); // coop-six: the one table (coop_actor)
 
@@ -279,8 +381,10 @@ int WhereLines(int viewer, const Where *table, int count, WhereLine *out, int ma
     return lines;
 }
 
+// coop-six5 U6 (Jep 11-22): no setting any more: the Where Is Everyone option is gone with its box (game.coop_whereis retired: its places
+// are the party rows, which are there anyway).
 bool WhereIsSetting() {
-    return dc::platform::ConfigGet().coop_whereis;
+    return true;
 }
 
 int g_left_for_screen = 0; // coop-splitscreen: the lines WhereIsNow left out last (players on this split screen)
@@ -315,12 +419,12 @@ int WhereIsNow(WhereLine *out, int max) {
 namespace {
 
 // Whether the list may be drawn on this screen now, and if not why (for the log).
-bool Shown(const char **why) {
+bool Shown(const char **why, bool setting_too = true) {
     if (coop::lobby::PlayingHidesHud("the where-is lines")) {
         *why = "the lobby's screen replaces the view";
         return false;
     }
-    if (!WhereIsSetting()) {
+    if (setting_too && !WhereIsSetting()) {
         *why = "game.coop_whereis is off";
         return false;
     }
@@ -382,6 +486,14 @@ void WhereIsHudBegin() {
     g_pass.pass = true;
 }
 
+// coop-six5 U6: the party rows drawn in this HUD pass (their number in the pass's order, as the list's was).
+void WhereIsRowsDrawn() {
+    if (g_pass.pass && g_pass.list == 0) {
+        g_pass.list = ++g_pass.seq;
+        SayPass();
+    }
+}
+
 void WhereIsHudDrawn() {
     if (g_pass.pass && g_pass.hud == 0) {
         g_pass.hud = ++g_pass.seq;
@@ -392,6 +504,17 @@ void WhereIsHudDrawn() {
 void DrawWhereIs() {
     const char *why = "";
 
+    // coop-six5 U6 (Jep's A2): the box goes away, its places in the party rows: on a floor the HUD draws them under the status
+    // (CoopDrawHud); in a town, where retail draws no status, here at its top left. DC_COOP_MUTATE=hud_rows_off (twin): the box.
+    if (PartyRowsOn()) {
+        if (dc::game::mode == 2 && Shown(&why, false)) { // (the setting hides the place rows alone: the bars stay, PartyRows)
+            gfx::UiAnchorScope whole{gfx::UiAnchor{}};
+
+            PartyRowsStatusBottom(-1);
+            DrawPartyRows(44.0f); // (under the join notice's line at the top left)
+        }
+        return;
+    }
     if (!Shown(&why)) {
         SayDrawn(std::string("draws nothing: ") + why);
         return;

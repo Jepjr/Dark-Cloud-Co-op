@@ -259,6 +259,18 @@ struct State {
     // coop-connpanel (Jep 11-21, mockup B): the host's Connection panel: the cell the cursor is on (-1: the seat cards have it),
     // and in play the split screen's LAYOUT under the cards (Down from them); a test's pad presses (DC_LOBBY_TEST_PRESS pad-*)
     int           conn = -1;
+    // coop-sixseats (step 4, split screen on a JOINING PC): this guest copy's other controllers' seats. Each asks the host for a seat as a
+    // player of its own (its identity), its card's screen question answered here; at the start each gets its copy (a pane or a window)
+    // that joins the host as that seat's player. seat -1 until the host's table names it.
+    struct GuestLocal {
+        int           pad = -1;
+        std::uint64_t identity = 0;
+        int           seat = -1;
+        bool          screen_ask = true;
+        bool          screen_multi = true; // (the card's first answer, as the host's: Multiwindow; Down picks Split Screen)
+        int           hover = 0;
+        int           want = -1;
+    } locals[kSeats];
     bool          on_layout = false;
     std::uint16_t test_down = 0;
     bool          steam_running = false;
@@ -429,6 +441,31 @@ void Send(Kind kind);
 
 bool Mutated(const char *what) {
     return TestEnvIs("DC_LOBBY_MUTATE", what);
+}
+
+// coop-sixseats (step 3, Y1): the seats the link takes (two; DC_NETPLAY_TEST_PLAYERS more: NetplayLinkPlayers). DC_LOBBY_MUTATE=seats_two
+// (twin): two, as before.
+struct State;
+bool GuestLocalsOn();
+int  GuestLocalOfSeat(int s);
+
+int LinkSeats() {
+    return std::min(kSeats, Mutated("seats_two") ? kLinkPlayers : NetplayLinkPlayers());
+}
+
+// coop-sixseats: a guest's seat s is the star's peer s - 1 (its player s + 1, the joiners by player - 2): seat 2's is peer 0, the link's
+// own. The host learns a guest's address as its seat's peer and sends its table there, so a third guest never takes over seat 2's peer.
+// DC_LOBBY_MUTATE=seats_one_peer (twin): every guest at peer 0, as before.
+int SeatPeer(int s) {
+    return s >= 2 && !Mutated("seats_one_peer") ? s - 1 : 0;
+}
+
+void AimSeat(int s) {
+    if (SeatPeer(s) == 0) {
+        NetSocketAnswerHello();
+    } else if (NetSocketSenderPeer() != SeatPeer(s)) {
+        NetSocketTakeSenderAs(SeatPeer(s));
+    }
 }
 
 int Present() {
@@ -700,6 +737,158 @@ Pad OwnPad() {
 
 // A guest copy's own controller this frame (NetplayLobbyOwnPad: the one its join reads), read every frame of its lobby so
 // a press is new once. (kInput* and PAD_* are the same bits; a controller pulled out reads released.)
+// ---- coop-sixseats step 4: local seats on a joining PC (DC_NETPLAY_TEST_PLAYERS; the third seat stays shut for players until wave 7)
+
+// This copy is a guest that may seat its own other controllers: not a seat's copy a PC started (handed: its one controller is its
+// seat's). DC_LOBBY_MUTATE=guest_locals_off (twin): never, as before (a joining PC had no local seats).
+bool GuestLocalsOn() {
+    static const bool handed = std::getenv("DC_NETPLAY_LOCAL_PAD") != nullptr || std::getenv("DC_NETPLAY_PLAYER_ID") != nullptr;
+    return g.guest && !handed && !Mutated("guest_locals_off");
+}
+
+int GuestLocalOfSeat(int s) {
+    for (int k = 0; k < kSeats; k++) {
+        if (g.locals[k].pad >= 0 && g.locals[k].seat == s) {
+            return k;
+        }
+    }
+    return -1;
+}
+
+Wire          Make(Kind kind);
+void          CopyName(char out[16], const std::string &name);
+std::uint16_t TestPadPress(int pad);
+
+// A local seat's message to the host: its own identity, its card's answers (its profile is "Player N", its seat's number).
+void SendLocal(Kind kind, int k) {
+    const auto &l = g.locals[k];
+    Wire        wire = Make(kind);
+    wire.identity = l.identity;
+    wire.your_seat = kNone;
+    wire.hover = l.hover >= 0 ? (std::uint8_t) l.hover : kNone;
+    wire.want = l.want >= 0 ? (std::uint8_t) l.want : kNone;
+    wire.active = 1;
+    wire.named = l.seat >= 0 && !l.screen_ask ? 1 : 0;
+    CopyName(wire.name, l.seat >= 0 ? "Player " + std::to_string(l.seat + 1) : std::string());
+    wire.split_view = !l.screen_ask && !l.screen_multi ? 1 : 0;
+    NetSocketSend(&wire, sizeof wire);
+}
+
+void StepGuestPad();
+
+// The guest's other controllers (as the host's StepLocalPads): Start asks the host for a seat; its card asks Split Screen or
+// Multiwindow (Up/Down/Left/Right, Cross picks, Circle gives it back); then Left/Right its member, Cross locks it.
+void StepGuestLocalPads() {
+    if (!GuestLocalsOn()) {
+        return;
+    }
+    static const int own = std::max(0, NetplayActivePad());
+    for (int pad = 0; pad < kInputPadCount; pad++) {
+        InputPadState       state = InputGetPad(pad);
+        const std::uint16_t test = TestPadPress(pad);
+        state.buttons |= test;
+        state.connected = state.connected || test != 0;
+        const std::uint16_t down = static_cast<std::uint16_t>(state.buttons & ~g.pad_last[pad]);
+        g.pad_last[pad] = state.buttons;
+        if (pad == own || !state.connected || down == 0) {
+            continue;
+        }
+        int k = -1;
+        for (int i = 0; i < kSeats; i++) {
+            k = g.locals[i].pad == pad ? i : k;
+        }
+        if (k < 0) {
+            if ((down & kInputStart) == 0) {
+                continue;
+            }
+            for (int i = 0; i < kSeats && k < 0; i++) {
+                k = g.locals[i].pad < 0 ? i : -1;
+            }
+            auto &l = g.locals[k];
+            l = State::GuestLocal{};
+            l.pad = pad;
+            l.identity = (Identity() ^ (0x9E3779B97F4A7C15ull * static_cast<std::uint64_t>(pad + 11))) | 1;
+            SoundPick();
+            std::fprintf(stderr, "lobby: controller %d on this joining PC asks the host for a seat\n", pad + 1);
+            SendLocal(kHello, k);
+            continue;
+        }
+        auto &l = g.locals[k];
+        if (l.seat < 0) {
+            continue; // (the host's table names its seat)
+        }
+        if (l.screen_ask) {
+            if (down & (kInputLeft | kInputRight | kInputUp | kInputDown)) {
+                l.screen_multi = !l.screen_multi;
+                SoundMove();
+            } else if (down & kInputCircle) {
+                SoundMove();
+                std::fprintf(stderr, "lobby: controller %d gave seat %d back\n", pad + 1, l.seat + 1);
+                SendLocal(kBye, k);
+                l = State::GuestLocal{};
+            } else if (down & kInputCross) {
+                SoundPick();
+                l.screen_ask = false;
+                l.hover = NextFree(l.seat, 0, 1);
+                std::fprintf(stderr, "lobby: seat %d on this joining PC (controller %d): %s\n", l.seat + 1, pad + 1, l.screen_multi ? "Multiwindow" : "Split Screen");
+                SendLocal(kRequest, k);
+            }
+            continue;
+        }
+        if (g.seats[l.seat].pick >= 0) {
+            continue; // (locked: the host's table says so)
+        }
+        if (down & (kInputLeft | kInputRight)) {
+            l.hover = NextFree(l.seat, l.hover, down & kInputLeft ? -1 : 1);
+            SoundMove();
+            SendLocal(kRequest, k);
+        } else if (down & kInputCross) {
+            l.want = l.hover;
+            SoundPick();
+            std::fprintf(stderr, "lobby: seat %d on this joining PC asks to lock %s\n", l.seat + 1, IsUsable(l.want) ? kMembers[l.want] : "?");
+            SendLocal(kRequest, k);
+        }
+    }
+}
+
+// The start on a joining PC: its local seats' copies, a pane of this window each (Split Screen) or a window (Multiwindow), each joining
+// the host as its seat's player (its identity, its controller), as the host's own HandOffLocalSeats does on the host's PC.
+void HandOffGuestLocals() {
+    if (!GuestLocalsOn()) {
+        return;
+    }
+    int split = 0;
+    for (const auto &l : g.locals) {
+        split += l.pad >= 0 && l.seat >= 0 && !l.screen_ask && !l.screen_multi ? 1 : 0;
+    }
+    bool split_on = false;
+    if (split > 0) {
+        char why[96] = "";
+        split_on = SplitStartSession(std::min(1 + split, kSplitMaxViews), why, sizeof why);
+        std::fprintf(stderr, "lobby: split screen on this joining PC for %d seat(s): %s\n", split, split_on ? "this window is split" : why);
+    }
+    int  view = 1;
+    bool any = false;
+    for (const auto &l : g.locals) {
+        if (l.pad < 0 || l.seat < 0 || l.screen_ask) {
+            continue;
+        }
+        any = true;
+        if (!l.screen_multi && split_on && view < kSplitMaxViews) {
+            NetplayLobbyHandOffSplit(l.seat, NetplayActivePad(), l.pad, l.identity, SplitSessionName(), view);
+            std::fprintf(stderr, "lobby: seat %d (this joining PC) hands controller %d to its pane (view %d)\n", l.seat + 1, l.pad + 1, view);
+            view++;
+        } else {
+            NetplayLobbyHandOff(l.seat, NetplayActivePad(), l.pad, l.identity);
+            std::fprintf(stderr, "lobby: seat %d (this joining PC) hands controller %d to its own window\n", l.seat + 1, l.pad + 1);
+        }
+    }
+    char why[128] = "";
+    if (any && !NetplayLobbyGuestHandOffsNow(why, sizeof why)) {
+        std::fprintf(stderr, "lobby: this joining PC's seats' copies not started: %s\n", why);
+    }
+}
+
 void StepGuestPad() {
     g.guest_pad = NetplayLobbyOwnPad();
     const std::uint16_t buttons = g.guest_pad.connected ? g.guest_pad.buttons : 0;
@@ -931,7 +1120,8 @@ std::string NameOf(const char in[16]);
 
 // Whether this copy plays seat s (the host: its own seat and its local controllers'; a guest: its own).
 bool PlayedHere(int s) {
-    return g.guest ? s == g.me : g.seats[s].local;
+    // coop-sixseats: a guest plays its own seat and its PC's local seats (a joining PC's split screen). DC_LOBBY_MUTATE=guest_locals_off: its own alone.
+    return g.guest ? s == g.me || (GuestLocalsOn() && GuestLocalOfSeat(s) >= 0) : g.seats[s].local;
 }
 
 // coop-seatkind: the seat's PC and pane. A seat played here is on this PC (this copy's own seat: a pane if this copy is one; a
@@ -1330,7 +1520,32 @@ void Send(Kind kind) {
 void SendTable(int seat) {
     const Wire wire = TableFor(seat);
 
-    NetSocketSend(&wire, sizeof wire);
+    if (seat >= 0 && SeatPeer(seat) != 0) {
+        NetSocketSendTo(SeatPeer(seat), &wire, sizeof wire);
+    } else {
+        NetSocketSend(&wire, sizeof wire);
+    }
+}
+
+// coop-sixseats (Y1): the seat a joiner of the host's running game takes: its own (by identity), else the first free one the link takes,
+// else seat 2 (taken over as before when its player went silent). DC_LOBBY_MUTATE=join_seat_two (twin): seat 2 always, as before.
+int JoinSeat(std::uint64_t identity) {
+    if (Mutated("join_seat_two")) {
+        return 1;
+    }
+    for (int s = 1; s < kSeats; s++) {
+        if (g.seats[s].present && g.seats[s].identity == identity) {
+            return s;
+        }
+    }
+    for (int s = 1; s < LinkSeats(); s++) {
+        // (coop-six wave 4, 4f item 6: in play, nor a seat whose player the host's game already plays: a game not started from the lobby
+        // has no seat table for its players)
+        if (!g.seats[s].present && !(NetplayLinkUp() && NetplayPlayerTaken(s + 1) && !Mutated("play_seats_two"))) {
+            return s;
+        }
+    }
+    return 1;
 }
 
 int SeatOf(std::uint64_t identity) {
@@ -1347,7 +1562,12 @@ void HostReceive(const Wire &wire) {
     int s = SeatOf(wire.identity);
 
     NetSocketKeepSender();
-    NetSocketAnswerHello(); // (the reply goes to whoever spoke)
+    // (the reply goes to whoever spoke: a known seat's peer now, a new guest's once its seat is chosen below)
+    if (s >= 0 || Mutated("seats_one_peer")) {
+        AimSeat(std::max(s, 1));
+    } else if (!g.seats[1].present || g.seats[1].local) {
+        NetSocketAnswerHello();
+    }
 
     if (wire.kind == kBye) {
         if (s >= 0) {
@@ -1410,7 +1630,7 @@ void HostReceive(const Wire &wire) {
             return;
         }
         // A new guest: the first open seat within the link's capacity, else "full".
-        for (int free = 0; free < std::min(kSeats, kLinkPlayers); free++) {
+        for (int free = 0; free < LinkSeats(); free++) {
             if (!g.seats[free].present) {
                 s = free;
                 break;
@@ -1421,7 +1641,7 @@ void HostReceive(const Wire &wire) {
             s = -1;
         }
         if (g.playing) {
-            s = 1; // (coop-joinlobby: the host's game takes one joiner, in seat 2: PlayingReceive cleared it)
+            s = JoinSeat(wire.identity); // (coop-joinlobby: the host's game takes a joiner in its seat: PlayingReceive cleared seat 2 if it was given up)
         }
         if (s < 0 || (g.phase != Phase::Run && !g.playing)) {
             std::fprintf(stderr, "lobby: a guest asked for a seat: %s\n", s < 0 ? "full" : "not open");
@@ -1429,6 +1649,10 @@ void HostReceive(const Wire &wire) {
             return;
         }
         g_remote[s] = Remote{};
+        AimSeat(s);
+        if (s >= 2) {
+            std::fprintf(stderr, "lobby: a guest takes seat %d (its own peer %d)\n", s + 1, SeatPeer(s));
+        }
         TakeSeat(s, false, wire.identity);
         Note(SeatName(s) + " joined");
         if (!g.playing) {
@@ -1535,7 +1759,9 @@ void PlayingReceive(const Wire &wire) {
     if (UserStatus != nullptr) {
         g.party = std::clamp<int>(UserStatus->party_size, 1, kSeats);
     }
-    Seat &seat = g.seats[1];
+    // coop-sixseats (Y1): the joiner's seat (its own, else the first free the link takes), not seat 2 alone.
+    const int js = JoinSeat(wire.identity);
+    Seat     &seat = g.seats[js];
 
     // coop-joinlobby step 3b (Jep, 2026-11-07: a non-host player who was in this game rejoins by its player id, no card): a
     // seat 2 that played, about to go to another identity's join (here, or HostReceive's new guest below, which takes seat 2
@@ -1548,10 +1774,10 @@ void PlayingReceive(const Wire &wire) {
         g_rejoin[seat.identity] = Rejoin{seat.pick, seat.name};
         std::fprintf(stderr, "lobby: the host's game keeps %s's seat for a rejoin (%s)\n", SeatName(1).c_str(), kMembers[seat.pick]);
     }
-    if (seat.present && seat.identity != wire.identity && !seat.awaiting_copy && now - g_remote[1].heard > kSilence) {
-        std::fprintf(stderr, "lobby: the host's game: seat 2 (%s, silent) given up to a new joiner\n", SeatName(1).c_str());
+    if (seat.present && seat.identity != wire.identity && !seat.awaiting_copy && now - g_remote[js].heard > kSilence) {
+        std::fprintf(stderr, "lobby: the host's game: seat %d (%s, silent) given up to a new joiner\n", js + 1, SeatName(js).c_str());
         seat = Seat{};
-        g_remote[1] = Remote{};
+        g_remote[js] = Remote{};
     }
     // A player who was in this game and lost seat 2 to another joiner: its seat back as it was, no card (as HostReceive's
     // new guest would, it takes seat 2 from whoever has it now).
@@ -1559,14 +1785,14 @@ void PlayingReceive(const Wire &wire) {
         if (seat.present) {
             std::fprintf(stderr, "lobby: the host's game: seat 2 (%s) given up to its player before\n", SeatName(1).c_str());
         }
-        TakeSeat(1, false, wire.identity);
+        TakeSeat(js, false, wire.identity);
         seat.naming = false;
         seat.name = back->second.name;
         seat.pick = back->second.pick;
         seat.hover = back->second.pick;
         seat.active = true;
-        g_remote[1] = Remote{};
-        g_remote[1].heard = now;
+        g_remote[js] = Remote{};
+        g_remote[js].heard = now;
         std::fprintf(stderr, "lobby: the host's game: %s rejoins seat 2 as %s (kept by its player id): no card\n", SeatName(1).c_str(), kMembers[seat.pick]);
         g_rejoin.erase(back);
     }
@@ -1583,18 +1809,28 @@ void PlayingReceive(const Wire &wire) {
     if (autolock && seat.present && seat.identity == wire.identity && (seat.naming || seat.pick < 0)) {
         seat.naming = false;
         for (int m = 0; m < Usable() && seat.pick < 0; m++) {
-            seat.pick = Free(m, 1) ? m : -1;
+            seat.pick = Free(m, js) ? m : -1;
         }
-        std::fprintf(stderr, "lobby: test autostart: the joiner's card locked for it (seat 2 %s, %s)\n", SeatName(1).c_str(),
+        std::fprintf(stderr, "lobby: test autostart: the joiner's card locked for it (seat %d %s, %s)\n", js + 1, SeatName(js).c_str(),
                      seat.pick >= 0 ? kMembers[seat.pick] : "nobody free");
-        SendTable(1);
+        SendTable(js);
     }
 }
 
 // A guest: the host's table.
-void GuestReceive(const Wire &wire) {
-    if (wire.kind != kTable) {
+void GuestReceive(const Wire &wire_in) {
+    if (wire_in.kind != kTable) {
         return;
+    }
+    Wire wire = wire_in;
+
+    // coop-sixseats test hook (DC_LOBBY_TEST_FOREIGN_TABLE=<seat>): this copy's first table names that seat, held by another copy's
+    // identity, as a table the host sent this copy's address for a seat of this PC's panes did (wave 4's 3+3 loop, 2 runs in 10).
+    if (static int foreign = TestEnvInt("DC_LOBBY_TEST_FOREIGN_TABLE", 0); foreign >= 1 && foreign <= kSeats) {
+        wire.your_seat = (std::uint8_t) (foreign - 1);
+        wire.seats[foreign - 1].identity = Identity() ^ 0x5EA75EA75EA75EA7ull;
+        std::fprintf(stderr, "lobby: test: this table names seat %d, another copy's\n", foreign);
+        foreign = 0;
     }
     const auto now = std::chrono::steady_clock::now();
 
@@ -1617,6 +1853,7 @@ void GuestReceive(const Wire &wire) {
             wire.seats[wire.your_seat].identity == Identity()) {
             if (!g_join_go) {
                 g_join_go = true;
+                NetplayLobbyJoinAsPlayer(wire.your_seat + 1); // (coop-sixseats: its seat's player)
                 std::fprintf(stderr, "lobby: the host's game takes seat %d as %s (%s), no card: the join goes on\n", wire.your_seat + 1,
                              wire.seats[wire.your_seat].pick < kSeats ? kMembers[wire.seats[wire.your_seat].pick] : "?", NameOf(wire.seats[wire.your_seat].name).c_str());
             }
@@ -1624,6 +1861,20 @@ void GuestReceive(const Wire &wire) {
         }
         if (wire.phase != kTableOpen && wire.phase != kTablePlaying) {
             return; // (a lobby already starting or closed: the join goes on as today)
+        }
+        // coop-sixseats (wave 4's 3+3 loop, 2 runs in 10: the joining PC's main copy joined as player 5, its pane's seat, and the host never
+        // linked player 2): the main copy asks the host for its panes' seats from its own address, so the host sent seat 5's table there
+        // too. A table whose seat another copy's identity holds is not this copy's: it is left for that copy (its pane), said once.
+        // DC_LOBBY_MUTATE=foreign_seat_taken (twin): taken, as before.
+        if (wire.your_seat < kSeats && wire.seats[wire.your_seat].identity != 0 && wire.seats[wire.your_seat].identity != Identity() &&
+            !Mutated("foreign_seat_taken")) {
+            static int said = -1;
+
+            if (said != wire.your_seat) {
+                said = wire.your_seat;
+                std::fprintf(stderr, "lobby: a table for seat %d, another copy's (not this copy's identity): left for it\n", wire.your_seat + 1);
+            }
+            return;
         }
         // The first table opens this copy's lobby over its title (its join was picked: NetplayLobbyJoining).
         if (wire.your_seat == kNone || wire.your_seat >= kSeats) {
@@ -1663,6 +1914,7 @@ void GuestReceive(const Wire &wire) {
         g = State{};
         g.guest = true;
         g.me = wire.your_seat;
+        NetplayLobbyJoinAsPlayer(g.me + 1); // (coop-sixseats: seat 3 joins as player 3)
         g.phase = Phase::FadeIn;
         g.opened = now;
         CFade.value = 0;
@@ -1680,6 +1932,35 @@ void GuestReceive(const Wire &wire) {
         }
         OpenModels();
     }
+    // coop-sixseats: a table for one of this PC's local seats (the host sends each seat's to its own peer: here too) names its seat; the
+    // rest of the table is the same table.
+    if (wire.your_seat < kSeats && wire.your_seat != g.me && GuestLocalsOn()) {
+        for (auto &l : g.locals) {
+            if (l.pad >= 0 && l.seat < 0 && wire.seats[wire.your_seat].identity == l.identity) {
+                l.seat = wire.your_seat;
+                std::fprintf(stderr, "lobby: the host gives controller %d on this joining PC seat %d: split screen or multiwindow?\n", l.pad + 1, l.seat + 1);
+            }
+        }
+        if (GuestLocalOfSeat(wire.your_seat) >= 0) {
+            for (int s = 0; s < kSeats; s++) {
+                const int k = GuestLocalOfSeat(s);
+                if (k >= 0) {
+                    g.seats[s].present = wire.seats[s].present != 0;
+                    g.seats[s].identity = wire.seats[s].identity;
+                    g.seats[s].name = NameOf(wire.seats[s].name);
+                    g.seats[s].pick = wire.seats[s].pick != kNone ? wire.seats[s].pick : -1;
+                    g.seats[s].naming = wire.seats[s].naming != 0;
+                    g.seats[s].active = true;
+                    g.seats[s].local = true;
+                    g.seats[s].screen_ask = g.locals[k].screen_ask;
+                    g.seats[s].screen_multi = g.locals[k].screen_multi;
+                    g.seats[s].hover = g.locals[k].hover;
+                    g.seats[s].pad = g.locals[k].pad;
+                }
+            }
+            return;
+        }
+    }
     g.heard = now;
     if (wire.echo != 0 && wire.echo != g.echo_seen) {
         g.echo_seen = wire.echo;
@@ -1696,7 +1977,12 @@ void GuestReceive(const Wire &wire) {
         const int       was_pick = to.pick;
 
         to.present = from.present != 0;
-        to.local = s == g.me;
+        to.local = s == g.me || GuestLocalOfSeat(s) >= 0;
+        if (const int k = GuestLocalOfSeat(s); k >= 0) {
+            to.screen_ask = g.locals[k].screen_ask;
+            to.screen_multi = g.locals[k].screen_multi;
+            to.pad = g.locals[k].pad;
+        }
         to.identity = from.identity;
         to.pc = from.pc;
         to.split = from.split != 0;
@@ -1788,6 +2074,7 @@ void GuestReceive(const Wire &wire) {
         g.starting = true;
         g_join_go = true;
         std::fprintf(stderr, "lobby: the host started (seat %d plays %s)\n", g.me + 1, me.pick >= 0 ? kMembers[me.pick] : "?");
+        HandOffGuestLocals(); // (coop-sixseats: this joining PC's other seats' copies)
         Note("The host is starting the game...");
         g.leaving = Result::Closed;
         g.phase = Phase::FadeOut;
@@ -1859,6 +2146,11 @@ void GuestNet() {
     if (now >= g.send_due) {
         g.send_due = now + kSendEvery;
         Send(kRequest);
+        for (int k = 0; k < kSeats && GuestLocalsOn(); k++) {
+            if (g.locals[k].pad >= 0) {
+                SendLocal(g.locals[k].seat < 0 ? kHello : kRequest, k);
+            }
+        }
     }
     if (g.phase == Phase::Run && now - g.heard > kSilence) {
         std::fprintf(stderr, "lobby: the host's connection was lost (%lld s silent)\n", (long long) kSilence.count());
@@ -1876,6 +2168,8 @@ void GuestNet() {
 enum class Invites { Off, Opening, Setup, OpenSteam, Waiting, On, Paused, Full };
 
 bool PlayingShown();
+bool PlayingGuestWaits();                  // (coop-six wave 4, 4f item 6: below, with the in-game seats)
+void PlayingGuestReceive(const Wire &wire);
 
 // DC_LOBBY_MUTATE=steam_linger (the twin of Jep's 11-21 rule): Steam as before: on from the Select until turned off, carried into the
 // game at the start, opened again by the game when player 2 drops.
@@ -1886,7 +2180,7 @@ bool SteamLinger() {
 // A seat a friend could take: one the link can carry (kLinkPlayers: two now; design-for-six), with nobody in it (a local split or
 // multiwindow seat is somebody).
 bool SeatFree() {
-    for (int s = 1; s < std::min(kSeats, kLinkPlayers); s++) {
+    for (int s = 1; s < LinkSeats(); s++) {
         if (!g.seats[s].present) {
             return true;
         }
@@ -2534,7 +2828,7 @@ void StepLocalPads() {
             }
             int free = -1;
 
-            for (int i = 1; i < std::min(kSeats, kLinkPlayers) && free < 0; i++) {
+            for (int i = 1; i < LinkSeats() && free < 0; i++) {
                 free = !g.seats[i].present ? i : -1;
             }
             if (free < 0) {
@@ -2971,7 +3265,7 @@ void TestPresses(double shown_s) {
         // "startall": Start, held until every seat in the link's capacity is present and locked (a test's host that waits
         // for its guest, whatever the guest's timing).
         if (what == "startall") {
-            bool ready = Present() >= std::min(kSeats, kLinkPlayers) && EveryoneLocked();
+            bool ready = Present() >= LinkSeats() && EveryoneLocked();
 
             for (int s = 0; s < kSeats; s++) {
                 ready = ready && !(g.seats[s].present && g.seats[s].naming);
@@ -4280,6 +4574,7 @@ Result Step() {
                 StepLocalPads(); // (the other controllers; the host's own walks the screen below)
             } else {
                 StepGuestPad();
+                StepGuestLocalPads(); // (coop-sixseats: this joining PC's other controllers)
             }
             DriveOthers();
             if (g_dialog.IsOpen()) {
@@ -4483,7 +4778,7 @@ int LateJoin(std::uint64_t identity) {
     }
     const bool had = seat >= 0;
 
-    for (int s = 1; s < std::min(kSeats, kLinkPlayers) && seat < 0; s++) {
+    for (int s = 1; s < LinkSeats() && seat < 0; s++) {
         seat = !g.seats[s].present ? s : -1;
     }
     if (seat < 0) {
@@ -4649,10 +4944,13 @@ bool Receive(std::uint32_t magic, const void *data, int size) {
     }
     if (Listening() && wire.player == 2) {
         HostReceive(wire);
-    } else if (wire.player == 2 && !Active() && NetplayLobbyServesJoin()) {
+    } else if (wire.player == 2 && !Active() && (NetplayLobbyServesJoin() || (NetplayLobbyServesSeatJoin() && JoinSeat(wire.identity) >= 2))) {
+        // (coop-six wave 4, 4f: a linked host's game takes a joiner of seats 3-6 too: its load beside the lockstep, then the star join)
         PlayingReceive(wire);
     } else if (wire.player == 1 && ((g.guest && Active()) || (!Active() && NetplayLobbyJoining()))) {
         GuestReceive(wire);
+    } else if (wire.player == 1 && g.guest && !Active() && NetplayLinkUp() && PlayingGuestWaits()) {
+        PlayingGuestReceive(wire); // (coop-six wave 4, 4f item 6: a seat asked in play on this joining PC)
     }
     return true;
 }
@@ -4886,15 +5184,24 @@ void HandOffPlaying(int s) {
     Seat       &seat = g.seats[s];
     bool        split = !seat.screen_multi;
     char        why[128] = "";
+    int         view = 1;
     if (split && !SplitView()) {
         split = SplitStartSession(2, why, sizeof why);
         if (!split) {
             Note("Split screen: " + std::string(why) + " - its own window instead");
         }
         std::fprintf(stderr, "lobby: in-game: split screen for seat %d: %s\n", s + 1, split ? "this window is split" : why);
+    } else if (split) {
+        // coop-six wave 4 (4f, item 6): a window split already (this copy its view 0) lays out one more pane for the seat
+        view = SplitAddView(why, sizeof why);
+        split = view > 0;
+        if (!split) {
+            Note("Split screen: " + std::string(why) + " - its own window instead");
+        }
+        std::fprintf(stderr, "lobby: in-game: split screen for seat %d: %s\n", s + 1, split ? ("pane " + std::to_string(view) + " added").c_str() : why);
     }
     if (split) {
-        NetplayLobbyHandOffSplit(s, g.host_pad, seat.pad, seat.identity, SplitSessionName(), 1);
+        NetplayLobbyHandOffSplit(s, g.host_pad, seat.pad, seat.identity, SplitSessionName(), view);
     } else {
         NetplayLobbyHandOff(s, g.host_pad, seat.pad, seat.identity);
     }
@@ -4914,8 +5221,32 @@ void HandOffPlaying(int s) {
 // game), each as join-as-load, nobody reset"): a controller on this PC other than player 1's takes a seat with Start; its card asks
 // Split Screen or Multiwindow (Up/Down/Left/Right, Circle gives it back) and Cross starts its copy. The link holds two players: a seat
 // while player 1 plays alone, on the copy that hosts. DC_LOBBY_MUTATE=ingame_seats_off (twin): no seat in play, as before.
+// coop-six wave 4 (4f, item 6): a host whose game is linked takes a seat too, for players 3-6, where its lobby serves their joins while
+// linked (NetplayLobbyServesSeatJoin): the first seat whose player is neither seated nor in the link; its copy joins by the star join
+// beside the lockstep. A window split already (this copy its view 0) adds a pane. DC_LOBBY_MUTATE=play_seats_two (twin): seat 2 alone,
+// the host unlinked and unsplit, as before.
+int PlayingFreeSeat() {
+    if (Mutated("play_seats_two")) {
+        return g.seats[1].present ? -1 : 1;
+    }
+    for (int s = 1; s < LinkSeats(); s++) {
+        if (!g.seats[s].present && !NetplayPlayerTaken(s + 1)) {
+            return s;
+        }
+    }
+    return -1;
+}
+
+void StepPlayingGuestSeats();
+
 void StepPlayingSeats() {
-    if (Mutated("ingame_seats_off") || g.guest || NetplayLinkUp() || NetplayLocalPlayer() > 1 || SplitView()) {
+    if (g.guest) {
+        StepPlayingGuestSeats();
+        return;
+    }
+    const bool linked_ok = NetplayLobbyServesSeatJoin() && !Mutated("play_seats_two");
+    const bool split_ok = SplitView() && SplitViewIndex() == 0 && !Mutated("play_seats_two");
+    if (Mutated("ingame_seats_off") || g.guest || (NetplayLinkUp() && !linked_ok) || NetplayLocalPlayer() > 1 || (SplitView() && !split_ok)) {
         return;
     }
     if (g.host_pad < 0) {
@@ -4934,15 +5265,16 @@ void StepPlayingSeats() {
             if ((down & kInputStart) == 0) {
                 continue;
             }
-            if (g.seats[1].present) {
+            const int free = PlayingFreeSeat();
+            if (free < 0) {
                 SoundRefuse();
                 Note("No open seat");
                 continue;
             }
             SoundPick();
-            TakeLocalSeat(1, pad);
+            TakeLocalSeat(free, pad);
             NetplayLobbyPinPad(g.host_pad); // (player 1's rows his controller's alone now)
-            std::fprintf(stderr, "lobby: in-game: controller %d took seat 2: split screen or multiwindow?\n", pad + 1);
+            std::fprintf(stderr, "lobby: in-game: controller %d took seat %d: split screen or multiwindow?\n", pad + 1, free + 1);
             continue;
         }
         Seat &seat = g.seats[s];
@@ -4960,6 +5292,126 @@ void StepPlayingSeats() {
         } else if (down & kInputCross) {
             PickScreen(s);
             HandOffPlaying(s);
+        }
+    }
+}
+
+// coop-six wave 4 (4f, item 6): a joining PC's controllers take seats in play too, as before the start (StepGuestLocalPads): Start asks the
+// host's game for a seat (this copy's link to it carries the lobby's words), the host's table names it (PlayingGuestReceive), its card asks
+// Split Screen or Multiwindow, Cross starts its copy: a pane of this window (split already: one more pane) or a window, joining the host as
+// that seat's player by the star join. DC_LOBBY_MUTATE=play_seats_two (twin): no seat on a guest in play, as before.
+void PlayingGuestHandOff(int k) {
+    auto       &l = g.locals[k];
+    bool        split = !l.screen_multi;
+    char        why[128] = "";
+    int         view = 1;
+    if (split && !SplitView()) {
+        split = SplitStartSession(2, why, sizeof why);
+    } else if (split) {
+        view = SplitAddView(why, sizeof why);
+        split = view > 0;
+    }
+    if (!l.screen_multi && !split) {
+        Note("Split screen: " + std::string(why) + " - its own window instead");
+    }
+    if (split) {
+        NetplayLobbyHandOffSplit(l.seat, NetplayActivePad(), l.pad, l.identity, SplitSessionName(), view);
+    } else {
+        NetplayLobbyHandOff(l.seat, NetplayActivePad(), l.pad, l.identity);
+    }
+    if (!NetplayLobbyGuestHandOffsNow(why, sizeof why)) {
+        SoundRefuse();
+        Note(std::string("No seat now: ") + why);
+        std::fprintf(stderr, "lobby: in-game: seat %d's copy (this joining PC) not started: %s\n", l.seat + 1, why);
+        SendLocal(kBye, k);
+        l = State::GuestLocal{};
+        return;
+    }
+    std::fprintf(stderr, "lobby: in-game: seat %d's %s started on controller %d (this joining PC): it joins the host's game\n", l.seat + 1,
+                 split ? ("pane (view " + std::to_string(view) + ")").c_str() : "own window", l.pad + 1);
+}
+
+void StepPlayingGuestSeats() {
+    if (Mutated("ingame_seats_off") || Mutated("play_seats_two") || !GuestLocalsOn() || !NetplayLinkUp() || (SplitView() && SplitViewIndex() != 0)) {
+        return;
+    }
+    const int own = NetplayActivePad();
+    for (int pad = 0; pad < kInputPadCount; pad++) {
+        InputPadState state = InputGetPad(pad);
+        state.buttons |= PlayingTestPadPress(pad);
+        const std::uint16_t down = static_cast<std::uint16_t>(state.buttons & ~g_play.pad_last[pad]);
+        g_play.pad_last[pad] = static_cast<std::uint16_t>(state.buttons);
+        if (pad == own) {
+            continue;
+        }
+        int k = -1;
+        for (int i = 0; i < kSeats; i++) {
+            k = g.locals[i].pad == pad ? i : k;
+        }
+        if (k >= 0 && g.locals[k].seat < 0 && g_play.frames % 15 == 0) {
+            SendLocal(kHello, k); // (again till the host's table names its seat: a datagram may be lost)
+        }
+        if (down == 0) {
+            continue;
+        }
+        if (k < 0) {
+            if ((down & kInputStart) == 0) {
+                continue;
+            }
+            for (int i = 0; i < kSeats && k < 0; i++) {
+                k = g.locals[i].pad < 0 ? i : -1;
+            }
+            if (k < 0) {
+                continue;
+            }
+            auto &l = g.locals[k];
+            l = State::GuestLocal{};
+            l.pad = pad;
+            l.identity = (Identity() ^ (0x9E3779B97F4A7C15ull * static_cast<std::uint64_t>(pad + 11))) | 1;
+            SoundPick();
+            std::fprintf(stderr, "lobby: in-game: controller %d on this joining PC asks the host for a seat\n", pad + 1);
+            SendLocal(kHello, k);
+            continue;
+        }
+        auto &l = g.locals[k];
+        if (l.seat < 0 || !l.screen_ask) {
+            continue;
+        }
+        if (down & (kInputLeft | kInputRight | kInputUp | kInputDown)) {
+            l.screen_multi = !l.screen_multi;
+            SoundMove();
+        } else if (down & kInputCircle) {
+            SoundMove();
+            std::fprintf(stderr, "lobby: in-game: controller %d gave seat %d back (this joining PC)\n", pad + 1, l.seat + 1);
+            SendLocal(kBye, k);
+            l = State::GuestLocal{};
+        } else if (down & kInputCross) {
+            SoundPick();
+            l.screen_ask = false;
+            PlayingGuestHandOff(k);
+        }
+    }
+}
+
+// A guest in play: the host's table for one of this PC's seats asked in play names it (the rest of the table is the game's, not this copy's).
+bool PlayingGuestWaits() {
+    for (const auto &l : g.locals) {
+        if (l.pad >= 0 && l.seat < 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void PlayingGuestReceive(const Wire &wire) {
+    if (wire.kind != kTable || wire.your_seat >= kSeats) {
+        return;
+    }
+    for (auto &l : g.locals) {
+        if (l.pad >= 0 && l.seat < 0 && wire.seats[wire.your_seat].identity == l.identity) {
+            l.seat = wire.your_seat;
+            l.screen_ask = true;
+            std::fprintf(stderr, "lobby: in-game: the host gives controller %d on this joining PC seat %d: split screen or multiwindow?\n", l.pad + 1, l.seat + 1);
         }
     }
 }

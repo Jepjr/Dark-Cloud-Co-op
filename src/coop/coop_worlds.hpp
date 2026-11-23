@@ -29,6 +29,17 @@ void CoopWorldsTick(bool up, std::int64_t tick);
 // The link's Receive hands every datagram from the other player here first: true when it was a worlds
 // message (magic "WWCD"), which this takes; false for everything else.
 bool CoopWorldsReceive(std::uint32_t magic, const void *data, int size);
+// coop-six wave 4 (4g, W4): the host: a worlds progress or its acknowledgement from player `player` (past 2), which names itself by its role.
+bool CoopWorldsStarReceive(int player, std::uint32_t magic, const void *data, int size);
+void CoopWorldsStarBackNow(int player); // coop-six wave 4 (4g): the host: player p comes back: its characters as it played them apart
+bool CoopWorldsStarStand(int player, float *pos, float *yaw, bool *indoor); // coop-six6 (4h, N8): its own copy's place, by its presence
+bool CoopWorldsStarBackReady(int player); // coop-six wave 4 (4g): the host: player p apart is back in its group's zone, ready
+void CoopWorldsHostlessTradeSend(int step, int offer, int wanted, int asker); // coop-six wave 4 (the host-less group, b1)
+bool CoopWorldsHostlessReceive(std::uint32_t magic, const void *data, int size); // coop-six wave 4 (the host-less group, H5)
+bool CoopWorldsHostBackReady(); // coop-six wave 4 (the host-less group, H5)
+void CoopWorldsHostCallPad(int *buttons); // coop-six wave 4 (the host-less group, b3)
+const char *CoopWorldsStoryWaitNote(); // coop-six wave 4 (D8): a held story event's note (it waits for player 1 by name)
+void CoopWorldsStarTradeAnswer(int asker, int offer, int result, int want); // coop-six wave 4 (4g)
 
 // Whether a Hello from a new session may start a link: true unless the copies are apart (and not
 // merging). Logs each link it holds back.
@@ -246,6 +257,9 @@ bool CoopWorldsVoteAsks(int player);
 // player (Wise Owl Forest floor 9's switch, Shipwreck floor 17's music box key): true when this took it over (every other player
 // asked first, nothing used yet; or apart, the others called), false when the pick starts the script as before.
 bool CoopWorldsItemSceneAsk(int user, int slot, int item, bool shared);
+// coop-six6 (D7, D8): a player 3-6's key pick that would start a slot's game-wide script, asked of every other linked player first
+// (the ready check, no START NOW: it waits for player 1 too). False: nobody else linked (start it at once). coop_worlds.cpp.
+bool CoopWorldsPickScriptAsk(int user, int slot, int item, bool shared);
 // coop-floorgate: the gathered gate's question while it waits on a player (asked and asker 1 or 2; the dungeon and the floor,
 // 0 up; gather 1 its opening scene unseen, 2 its boss alive; cursor 0 go together, 1 not yet), drawn in the game's window
 // on the asked player's copy (coop::DrawGatherQuestion).

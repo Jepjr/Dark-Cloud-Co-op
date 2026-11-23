@@ -112,6 +112,7 @@ Wheel &CurWheel() {
     return g_wheels[CurSlot()];
 }
 long long g_town_let_go = -1; // coop-menucross: the link tick her town wheel last closed
+int       g_town_let_go_slot = 1; // coop-six6: whose (its body slot: players 3-6's town rings too; never state, read on its own tick)
 
 // The faces: quickchr.img (the player's wheel's own pictures, "quickchara", six 48 by 48 faces) in a
 // texture block of the partner's own, never the player's wheel's 0x17 nor P2's effect's 0x42. Loaded
@@ -366,6 +367,11 @@ bool WheelTakes(int index, int chosen) {
     if (index == 0) {
         return chosen == UserStatus->cur_chara || chosen == CurBody().loaded_chara || PlayerPickable(chosen);
     }
+    if (index >= 2) {
+        // coop-six6 (players 3-6, the body in scope): their own member closes, a free one is taken; one another player holds is refused
+        // as retail refuses (the ring stays open): the trade question past players 1 and 2 is wave 6's next step (six-wave5.md).
+        return chosen == CurBody().loaded_chara || (Pickable(chosen) && MemberFree(index, chosen, MemberWhy::kPick)) || PromptTradeHolder(chosen, index) >= 0;
+    }
     return chosen == CurBody().loaded_chara || chosen == UserStatus->cur_chara || Pickable(chosen);
 }
 
@@ -406,7 +412,7 @@ bool TownTrade(int port, int chara) {
     return !Mutated("townringtrade") && TownMemberHolder(chara, port) >= 0;
 }
 
-int PadMembers(int loaded, bool town, int *out) {
+int PadMembers(int loaded, bool town, int *out, int port) {
     int count = 0;
 
     out[count++] = loaded;
@@ -421,8 +427,8 @@ int PadMembers(int loaded, bool town, int *out) {
             }
             continue;
         }
-        if (town ? TownMemberPickable(chara) || TownTrade(1, chara) : Pickable(chara) || (chara == UserStatus->cur_chara && MemberAvailable(UserStatus, loaded) && !Mutated("wheelask"))) {
-            if (!town && chara != UserStatus->cur_chara && !ZonePickLegal(1, chara, false)) {
+        if (town ? TownMemberPickable(chara) || TownTrade(port, chara) : Pickable(chara) || (chara == UserStatus->cur_chara && MemberAvailable(UserStatus, loaded) && !Mutated("wheelask"))) {
+            if (!town && chara != UserStatus->cur_chara && !ZonePickLegal(port, chara, false)) {
                 continue;
             }
             out[count++] = chara;
@@ -432,6 +438,8 @@ int PadMembers(int loaded, bool town, int *out) {
 }
 
 void Open(int loaded, bool town) {
+    const int player = BodyPlayer(); // (coop-six6: players 3-6's own, on a floor and in town; the partner body's 2)
+
     std::printf("coop-wheel: opened\n");
     CurWheel().count = 0;
     CurWheel().town = town;
@@ -439,10 +447,10 @@ void Open(int loaded, bool town) {
     CurWheel().ticks = 0;
     CurWheel().opens++;
     std::copy(CharaMain.pos, CharaMain.pos + 3, CurWheel().other_at);
-    CurWheel().count = PadMembers(loaded, town, CurWheel().members);
+    CurWheel().count = PadMembers(loaded, town, CurWheel().members, player - 1);
 
     if (CurWheel().count < 2) {
-        std::printf("coop: pad 2's wheel has nobody else to offer\n");
+        std::printf("coop: pad %d's wheel has nobody else to offer\n", player);
         return;
     }
 
@@ -451,8 +459,8 @@ void Open(int loaded, bool town) {
     CurWheel().turn = 0;
     LoadFaces();
     SndSePlay(MENU_SOUND_CURSOR, -1, 0);
-    std::printf("coop: pad 2 opens the wheel (%d members)\n", CurWheel().count);
-    std::fprintf(stderr, "coop-wheel: player 2's wheel opens (%d members) at link tick %lld, task %d\n", CurWheel().count, (long long) NetplayLinkTick(),
+    std::printf("coop: pad %d opens the wheel (%d members)\n", player, CurWheel().count);
+    std::fprintf(stderr, "coop-wheel: player %d's wheel opens (%d members) at link tick %lld, task %d\n", player, CurWheel().count, (long long) NetplayLinkTick(),
                  (int) gameTask);
 }
 
@@ -513,7 +521,7 @@ bool OwnPrompt(int player) {
 int TownApartSelf(); // (coop-apartrings, below)
 
 bool InputInWindow(int player) {
-    if (FullMenuOpenFor(player) || OwnPause(player) || OwnPrompt(player) || PromptAsksPartner()) {
+    if (FullMenuOpenFor(player) || OwnPause(player) || OwnPrompt(player) || (player <= 2 && PromptAsksPartner())) {
         return true;
     }
     if (Mutated("dpadmenus")) {
@@ -711,7 +719,7 @@ void PickElement(const Wheel &w, int player) {
 
 bool WheelOpen() {
     // A swap question to player 2 takes the same buttons (its Cross and Circle answer it).
-    return CurWheel().open || PromptAsksPartner();
+    return CurWheel().open || (CurSlot() == kPartnerSlot && PromptAsksPartner()); // (coop-six6: a 1-2 question holds neither 3-6)
 }
 
 int WheelJobOpens() {
@@ -742,7 +750,7 @@ void WheelResetForSession() {
 
 void CloseWheel(const char *how) {
     if (CurWheel().open && !CurWheel().town) {
-        LogClose(CurWheel(), 2, how);
+        LogClose(CurWheel(), BodyPlayer(), how);
     }
     CurWheel().open = false;
     CurWheel().turn = 0;
@@ -775,6 +783,12 @@ void CloseWheelForPause(int player) {
         w.mask = w.held; // what is still held stays the ring's until let go
     } else if (player == 2 && CurWheel().open && !CurWheel().town) {
         CloseWheel("paused");
+    } else if (player >= 3 && player <= kMaxPlayers && !Mutated("wheel_two_only")) {
+        BodyScope body(player - 1); // coop-six6: players 3-6's own ring, as hers
+
+        if (CurWheel().open) {
+            CloseWheel("paused");
+        }
     }
 }
 
@@ -895,12 +909,41 @@ void TestWeaponElements() {
     static const long long      loaded_after = load_at != nullptr ? std::atoll(load_at) : -1;
     const bool                  indoors = !indoors_done && EdInteriorFlag != 0 && TownRingPlace() && NetplayLinkTick() > loaded_after + 1;
 
+    // (coop-six6: players 3-6's stones on the first tick of play after the fixture is back with every one of them in its member, every
+    // copy alike: the press clock may start before their bodies have members, and a three-copy test needs no presses of players 1-2)
+    static bool seats_done = false;
+
+    if (spec != nullptr && !seats_done && (mode == GAME_MODE_DUNGEON || (mode == GAME_MODE_EDIT && TownRingPlace())) && NetplayStateFileLoaded() &&
+        !NetplayStateLoadPending()) {
+        bool ready = true, any = false;
+
+        for (const char *at = spec; at != nullptr && *at != '\0'; at = std::strchr(at, ';') != nullptr ? std::strchr(at, ';') + 1 : nullptr) {
+            const int player = std::atoi(at);
+
+            if (player >= 3 && player <= kMaxPlayers) {
+                any = true;
+                BodyScope body(player - 1); // (in town its walker's member, RingMember)
+
+                ready = ready && NetplaySeatPlays(player) && (mode == GAME_MODE_DUNGEON ? g_bodies[player - 1].loaded_chara >= 0 : RingMember(player) >= 0);
+            }
+        }
+        if (any && ready) {
+            seats_done = true;
+            for (const char *at = spec; at != nullptr && *at != '\0'; at = std::strchr(at, ';') != nullptr ? std::strchr(at, ';') + 1 : nullptr) {
+                if (std::atoi(at) >= 3) {
+                    TestWeaponElementsOf(at);
+                }
+            }
+        }
+    }
     if (spec == nullptr || (NetplayTestPressClock() != 1 && !indoors)) {
         return;
     }
     indoors_done = indoors_done || indoors;
     for (const char *at = spec; at != nullptr && *at != '\0'; at = std::strchr(at, ';') != nullptr ? std::strchr(at, ';') + 1 : nullptr) {
-        TestWeaponElementsOf(at);
+        if (std::atoi(at) < 3) {
+            TestWeaponElementsOf(at);
+        }
     }
 }
 
@@ -912,6 +955,11 @@ void TestWeaponElementsOf(const char *spec) {
 
     if (read < 6) {
         return;
+    }
+    std::optional<BodyScope> body; // (coop-six6: players 3-6's member is their body's)
+
+    if (player >= 3 && player <= kMaxPlayers) {
+        body.emplace(player - 1);
     }
     WEAPON_HAVE *weapon = EquippedOf(RingMember(player)); // (coop-townrings: in town too)
 
@@ -932,22 +980,25 @@ void TestWeaponElementsOf(const char *spec) {
                  (int) weapon->item_no, e[0], e[1], e[2], e[3], e[4], (int) weapon->best_elem, RingMember(player), UserStatus != nullptr ? "floor" : "save");
 }
 
+// coop-six6 (wave 6 item 2): the body in scope's ring, the partner body's (player 2) as before or players 3-6's own (each its own Wheel,
+// g_wheels[player - 1]; its own agreed pad, options, windows and member), stepped in its walk on every copy alike.
 bool StepWheel(const InputPadState &pad) {
-    SoundOwner sound(2); // coop-menuse: pad 2's wheel
+    const int  player = BodyPlayer();
+    SoundOwner sound(player); // coop-menuse: its player's wheel
 
     std::uint16_t pressed = pad.buttons & ~CurWheel().held;
     // coop-wheelcrash: her Select opens it (Jep's 2026-10-27 playtest: "P2 pressing Select no longer opens her wheel").
-    const bool    select = SelectOpens(CurWheel(), pad.buttons, pressed, 2);
+    const bool    select = SelectOpens(CurWheel(), pad.buttons, pressed, player);
 
     CurWheel().held = pad.buttons;
 
     if (!CurWheel().open) {
         const bool free = !Mutated("wheel") && CurBody().down == 0 && !CurBody().attacking && CurBody().busy == 0 && CurBody().loaded_chara >= 0 &&
-                          !InputInWindow(2); // (coop-dpadmenus: one rule)
+                          !InputInWindow(player); // (coop-dpadmenus: one rule)
 
         if ((pressed & kInputR3) != 0 && !R3Menu()) {
-            std::printf("coop-wheel: pad 2 R3, no menu\n");
-        } else if (((pressed & kInputR3) != 0 || select || DownOpens(pressed, pad, 2)) && free) { // (coop-dpadwheel: her D-pad Down)
+            std::printf("coop-wheel: pad %d R3, no menu\n", player);
+        } else if (((pressed & kInputR3) != 0 || select || DownOpens(pressed, pad, player)) && free) { // (coop-dpadwheel: her D-pad Down)
             Open(CurBody().loaded_chara, false);
         }
 
@@ -968,9 +1019,9 @@ bool StepWheel(const InputPadState &pad) {
 
     if (!CurWheel().town && !CurWheel().elements) { // coop-pt1111k: its entries follow the others' members
         int members[6];
-        int count = PadMembers(CurBody().loaded_chara, false, members);
+        int count = PadMembers(CurBody().loaded_chara, false, members, player - 1);
 
-        Refresh(CurWheel(), members, count, 2);
+        Refresh(CurWheel(), members, count, player);
     }
 
     if (CurWheel().turn > 0) {
@@ -989,18 +1040,18 @@ bool StepWheel(const InputPadState &pad) {
     if ((pressed & kInputCross) != 0) {
         int chosen = CurWheel().members[CurWheel().selected];
 
-        if (!CurWheel().elements && !WheelTakes(1, chosen)) {
+        if (!CurWheel().elements && !WheelTakes(player - 1, chosen)) {
             SndSePlay(MENU_SOUND_REFUSE, -1, 0);
-            std::fprintf(stderr, "coop-wheel: player 2's ring refuses %d at link tick %lld\n", chosen, (long long) NetplayLinkTick());
+            std::fprintf(stderr, "coop-wheel: player %d's ring refuses %d at link tick %lld\n", player, chosen, (long long) NetplayLinkTick());
             return true;
         }
         if (CurWheel().elements || chosen != CurWheel().members[0]) {
             CurWheel().picks++;
         }
         if (CurWheel().elements) {
-            PickElement(CurWheel(), 2);
+            PickElement(CurWheel(), player);
         } else {
-            WheelConfirm(1, chosen);
+            WheelConfirm(player - 1, chosen);
         }
         CloseWheel("picked");
         return true;
@@ -1041,6 +1092,9 @@ bool TownRingFree(int player) {
     if (player == 1) {
         return !CoopTownP1MenuLocal() && !PlayerInMenu(1, kActorMenuTown) && !g_wheels[0].open;
     }
+    if (player >= 3) { // coop-six6: players 3-6's town walkers, as hers (their own menu, pause and Georama)
+        return !PlayerInMenu(player, kActorMenuTown) && !CoopTownWalkerPaused(player) && !CoopGeoramaWalkerBuilds(player) && !g_wheels[player - 1].open;
+    }
     return !PlayerInMenu(2, kActorMenuTown) && !CoopP2TownPaused() && !CoopP2Building() && !g_wheels[1].open;
 }
 
@@ -1067,8 +1121,8 @@ bool RingFree(int player) {
 void CloseElementRing(int player, const char *how, std::uint16_t held) {
     Wheel &w = g_wheels[player - 1];
 
-    if (player == 2) {
-        CloseWheel(how);
+    if (player != 1) {
+        CloseWheel(how); // (players 2-6: the body in scope's, CurWheel)
         return;
     }
     LogClose(w, SlotPlayer(1), how);
@@ -1117,6 +1171,7 @@ void StepElementRing(int player, const InputPadState &pad) {
     // coop-townrings: in town, gone from the town's walk or into a menu of theirs
     const bool gone = w.town ? !TownRingPlace() || (TownApartSelf() > 0 ? ApartWalkerBusy() // (coop-apartrings)
                                                     : player == 1 ? CoopTownP1MenuLocal() || PlayerInMenu(1, kActorMenuTown)
+                                                    : player >= 3 ? PlayerInMenu(player, kActorMenuTown) || CoopTownWalkerPaused(player) || CoopGeoramaWalkerBuilds(player)
                                                                  : PlayerInMenu(2, kActorMenuTown) || CoopP2TownPaused() || CoopP2Building())
                              : !CoopPlainPlay() || BtEventMode != 0 || down || FullMenuOpenFor(player) || !OwnWheels();
 
@@ -1302,6 +1357,24 @@ void StepElementRings(const InputPadState &one_in, const InputPadState &two_in) 
     TestWeaponElements(); // coop-p2controls (coop-townrings: from here, in town too)
     StepElementRing(1, one);
     StepElementRing(2, two);
+    // coop-six6 (wave 6 item 2): players 3-6's own element rings on a floor, each in its body's scope on its own agreed pad, as hers.
+    // (In town their bodies have no rings yet: TownRingPlace's are players 1 and 2's.) DC_COOP_MUTATE=wheel_two_only (twin): none.
+    // (coop-six6 leftovers: in town too, each in its town walker's scope, TownRingPlace's walk; DC_COOP_MUTATE=ringseats_floor_only, twin: floors alone)
+    const bool town_rings = mode == GAME_MODE_EDIT && TownRingPlace() && TownApartSelf() == 0 && !Mutated("ringseats_floor_only");
+
+    for (int player = 3; player <= kMaxPlayers && (mode == GAME_MODE_DUNGEON || town_rings) && !Mutated("wheel_two_only"); player++) {
+        InputPadState pad;
+
+        if (!NetplaySeatPlays(player) || (mode == GAME_MODE_DUNGEON && g_bodies[player - 1].chara == nullptr) || !NetplayPlayerPad(player, pad)) {
+            continue;
+        }
+        BodyScope body(player - 1);
+
+        StepElementRing(player, pad);
+        Wheel &w = g_wheels[player - 1]; // (its hold, as hers below)
+
+        w.mask = Mutated("herringhold") ? 0 : w.open ? 0xFFFF : (std::uint16_t) (w.mask & pad.buttons);
+    }
     if (mode == GAME_MODE_EDIT) {
         StepPlayerTownWheel(one); // coop-townrings: his character ring in town
     }
@@ -1320,7 +1393,7 @@ std::uint16_t RingHold(int player) {
     if (player == 1) {
         return PlayerWheelMask();
     }
-    return player == 2 ? (std::uint16_t) (g_wheels[1].open && !Mutated("herringhold") ? 0xFFFF : g_wheels[1].mask) : 0;
+    return player >= 2 && player <= kMaxPlayers ? (std::uint16_t) (g_wheels[player - 1].open && !Mutated("herringhold") ? 0xFFFF : g_wheels[player - 1].mask) : 0;
 }
 
 bool ElementRingOpen(int player) {
@@ -1332,20 +1405,22 @@ bool ElementRingOpen(int player) {
 // partner on the next tick (TownMember follows CurBody().choice). DC_COOP_MUTATE=townwheel keeps it
 // shut (twin).
 bool TownWheelHoldsPad() {
-    return (CurWheel().open && CurWheel().town) || g_town_let_go == NetplayLinkTick();
+    return (CurWheel().open && CurWheel().town) || (g_town_let_go == NetplayLinkTick() && g_town_let_go_slot == CurSlot());
 }
 
+// coop-six6 (wave 6 leftovers): the body in scope's town walker's, players 3-6's too (their town step, StepSeatTownBodies).
 bool StepTownWheel(const InputPadState &pad, int loaded) {
-    SoundOwner sound(2); // coop-menuse
+    const int     player = BodyPlayer(), port = player - 1;
+    SoundOwner    sound(player); // coop-menuse
     std::uint16_t pressed = pad.buttons & ~CurWheel().held;
 
     CurWheel().held = pad.buttons;
 
     if (!CurWheel().open) {
         if ((pressed & kInputR3) != 0 && !R3Menu()) {
-            std::printf("coop-wheel: pad 2 R3, no menu\n");
-        } else if (((pressed & kInputR3) != 0 || DownOpens(pressed, pad, 2)) && !Mutated("townwheel") && loaded > 0 &&
-                   !InputInWindow(2)) { // (coop-dpadwheel; coop-dpadmenus: one rule)
+            std::printf("coop-wheel: pad %d R3, no menu\n", player);
+        } else if (((pressed & kInputR3) != 0 || DownOpens(pressed, pad, player)) && !Mutated("townwheel") && loaded > 0 &&
+                   !InputInWindow(player)) { // (coop-dpadwheel; coop-dpadmenus: one rule)
             Open(loaded, true);
         }
 
@@ -1376,23 +1451,24 @@ bool StepTownWheel(const InputPadState &pad, int loaded) {
     if ((pressed & kInputCross) != 0) {
         int chosen = CurWheel().members[CurWheel().selected];
 
-        if (chosen != loaded && TownTrade(1, chosen)) {
+        if (chosen != loaded && TownTrade(port, chosen)) {
             CurWheel().picks++;
-            TownAlliesApply(2, chosen); // coop-dpadmenus: another player's member, asked for as a trade
-            std::fprintf(stderr, "coop-wheel: player 2 picks %d on her town wheel at link tick %lld: player %d's, a trade\n", chosen,
-                         (long long) NetplayLinkTick(), TownMemberHolder(chosen, 1) + 1);
+            TownAlliesApply(player, chosen); // coop-dpadmenus: another player's member, asked for as a trade
+            std::fprintf(stderr, "coop-wheel: player %d picks %d on her town wheel at link tick %lld: player %d's, a trade\n", player, chosen,
+                         (long long) NetplayLinkTick(), TownMemberHolder(chosen, port) + 1);
         } else if (chosen != loaded && TownMemberPickable(chosen)) {
             CurWheel().picks++; // coop-swapmenulook: retail's leaving
-            if (SetPick(1, chosen, MemberWhy::kPick)) {
+            if (SetPick(port, chosen, MemberWhy::kPick)) {
                 SndSePlay(MENU_SOUND_CONFIRM, -1, 0);
-                std::printf("coop: pad 2 picks %d on the wheel in town\n", chosen);
+                std::printf("coop: pad %d picks %d on the wheel in town\n", player, chosen);
             } else {
-                MemberRefused(1, chosen, MemberWhy::kPick);
+                MemberRefused(port, chosen, MemberWhy::kPick);
             }
         }
 
         CloseWheel();
         g_town_let_go = NetplayLinkTick();
+        g_town_let_go_slot = CurSlot();
         return true;
     }
 
@@ -1400,6 +1476,7 @@ bool StepTownWheel(const InputPadState &pad, int loaded) {
         SndSePlay(MENU_SOUND_REFUSE, -1, 0);
         CloseWheel();
         g_town_let_go = NetplayLinkTick();
+        g_town_let_go_slot = CurSlot();
         return true;
     }
 
@@ -1593,6 +1670,8 @@ void WheelConfirm(int index, int chosen) {
     if (index == 0) {
         if (chosen == CurBody().loaded_chara) {
             AskSwap(0, chosen);
+        } else if (chosen != UserStatus->cur_chara && PromptTradeHolder(chosen, 0) >= 2) {
+            AskSwap(0, chosen); // coop-six6: a member player 3-6 plays is asked of them
         } else if (chosen != UserStatus->cur_chara && PlayerPickable(chosen)) {
             if (!ZonePickLegal(0, chosen)) {
                 ZonePickRefused(0, chosen, "radial");
@@ -1613,27 +1692,30 @@ void WheelConfirm(int index, int chosen) {
         }
         return;
     }
-    // The player's member is asked for, not taken (the same-character rule, coop_prompt).
-    if (chosen == UserStatus->cur_chara && chosen != CurBody().loaded_chara) {
+    // The player's member is asked for, not taken (the same-character rule, coop_prompt). (coop-six6: index 1 the partner body's,
+    // 2-5 players 3-6's, each the body in scope: their pick a member of their own, SetPick by their number; their question waits.)
+    if (index == 1 && chosen == UserStatus->cur_chara && chosen != CurBody().loaded_chara) {
         AskSwap(1, chosen);
+    } else if (const int holder = chosen != CurBody().loaded_chara ? PromptTradeHolder(chosen, index) : -1; holder >= (index == 1 ? 2 : 0)) {
+        AskSwap(index, chosen); // coop-six6: another player's member asked of them (players 3-6's rings; player 2's of a member 3-6 plays)
     } else if (chosen != CurBody().loaded_chara && Pickable(chosen)) {
-        if (!ZonePickLegal(1, chosen)) {
-            ZonePickRefused(1, chosen, "radial");
+        if (!ZonePickLegal(index, chosen)) {
+            ZonePickRefused(index, chosen, "radial");
             return;
         }
-        if (!SetPick(1, chosen, MemberWhy::kPick)) {
-            MemberRefused(1, chosen, MemberWhy::kPick);
+        if (!SetPick(index, chosen, MemberWhy::kPick)) {
+            MemberRefused(index, chosen, MemberWhy::kPick);
             return;
         }
         SndSePlay(MENU_SOUND_CONFIRM, -1, 0);
-        std::printf("coop: pad 2 picks %d on the wheel\n", chosen);
-        PartnerSwapLock(CoopSwapKeepsLockOnFor(2)); // coop-p2controls: retail's quick change lock-on, her own setting
+        std::printf("coop: pad %d picks %d on the wheel\n", index + 1, chosen);
+        PartnerSwapLock(CoopSwapKeepsLockOnFor(index + 1)); // coop-p2controls: retail's quick change lock-on, its player's own setting
     }
 }
 
 bool WheelOffersForTest(int index, int chara) {
     int members[6];
-    int count = index == 0 ? PlayerMembers(members) : PadMembers(CurBody().loaded_chara, false, members);
+    int count = index == 0 ? PlayerMembers(members) : PadMembers(CurBody().loaded_chara, false, members, index);
 
     return std::find(members + 1, members + count, chara) != members + count;
 }
@@ -1712,8 +1794,10 @@ void CoopDrawWheel() {
 
     // coop-wheelcrash: each player's ring on that player's own screen (couch: the one screen shows both).
     // DC_COOP_MUTATE=wheelboth draws each on both copies, as before (the twin).
-    for (int player = 1; player <= 2; player++) {
+    // coop-six6: players 3-6's too (each round its own body, on its own copy); DC_COOP_MUTATE=wheel_two_only (twin): players 1 and 2's.
+    for (int player = 1; player <= (Mutated("wheel_two_only") ? 2 : kMaxPlayers); player++) {
         const Wheel &w = g_wheels[player - 1];
+        BodyScope    body(player <= 2 ? kPartnerSlot : player - 1);
         // Round its player: player 1's round Toan; pad 2's round the partner it was opened for (the dungeon's, or the town's).
         float pos[3] = {CurBody().pos[0], CurBody().pos[1], CurBody().pos[2]};
         bool  shown = player == 1 ? PlayerWheelOpen() : w.town ? TownPartnerShown(pos, nullptr) : CurBody().visible;
@@ -1722,8 +1806,8 @@ void CoopDrawWheel() {
             std::copy(CharaMain.pos, CharaMain.pos + 3, pos);
         }
         // coop-swapmenulook: retail's leaving after a pick (draw-only frames on this copy, kLeaveFrames of them)
-        static int seen_picks[2] = {};
-        static int leave[2] = {-1, -1};
+        static int seen_picks[kMaxPlayers] = {};
+        static int leave[kMaxPlayers] = {-1, -1, -1, -1, -1, -1};
 
         if (seen_picks[player - 1] != w.picks) {
             seen_picks[player - 1] = w.picks;
@@ -1750,7 +1834,7 @@ void CoopDrawWheel() {
             continue;
         }
 
-        static int logged[2] = {};
+        static int logged[kMaxPlayers] = {};
 
         if (logged[player - 1] != w.opens) {
             logged[player - 1] = w.opens;

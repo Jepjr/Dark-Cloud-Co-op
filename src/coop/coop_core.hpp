@@ -220,6 +220,10 @@ struct Partner {
 extern Partner  g_bodies[kMaxPlayers];
 extern Partner *g_body;
 constexpr int   kPartnerSlot = 1;
+// coop-six5: player p's body slot, players 2-6: p - 1 (player 2's the partner slot, kPartnerSlot; player 1 plays the resident's globals).
+inline int BodySlotOf(int player) {
+    return player - 1;
+}
 inline Partner &CurBody() {
     return *g_body;
 }
@@ -228,12 +232,22 @@ inline int CurSlot() {
     return (int) (g_body - g_bodies);
 }
 // coop-six: the player number of the body in scope: the partner body's 2 (as its code has always named her), players 3-6 their own.
-// coop-six: a test seat's member: the one it keeps, else the first free one (coop_core.cpp; the town's and the floor's alike).
+// coop-six: a test seat's member: the one it keeps, -1 till the lockstep's tick gives it one (SeatMembersTick; coop_core.cpp).
 int SeatMember(int player);
+// coop-six6: whether body slot stands on this floor for the others' walls and keep-apart (the partner's as her step began)
+bool BodyStands(int slot);
+void SeatMembersTick(); // coop-six5: a seat's test member, in the lockstep's tick alone (coop_core.cpp)
 
 inline int BodyPlayer() {
     return CurSlot() == kPartnerSlot ? 2 : CurSlot() + 1;
 }
+
+// coop-six5 F0b (wave 5's base, six-wave5.md): the body this copy PRESENTS (its camera, HUD, menus, talks follow it): player 1's copy
+// the resident (slot 0, the globals), player 2's the partner slot (kPartnerSlot), players 3-6's their own slot (player - 1). Every copy
+// steps every body alike; only what it shows and hears follows OwnSlot(). PresentsOwnBody(): this copy's own body is not the resident
+// (what the presentation code asked as "NetplayLocalPlayer() == 2" before players 3-6 had copies of their own).
+int  OwnSlot();
+bool PresentsOwnBody();
 
 struct Combat;
 // Points CurBody() and CurCombat() at slot (0 up) for its lifetime, then back; nested scopes restore in turn. Never across a frame.

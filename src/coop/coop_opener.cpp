@@ -286,7 +286,9 @@ void EndWorld(int player, std::int64_t tick) {
         BtActStatus.shadow_visible = true;
         BtActStatus.in_presentation = 0;
         UserStatus->step_disable = 0;
-    } else { // the partner's body (players past 2 have no body of their own yet: PresentStartFor never starts theirs)
+    } else { // a body of the table: the partner's (player 2), or players 3-6's own slot (coop-six6: the command's tick is out of any scope)
+        BodyScope scope(player == 2 ? kPartnerSlot : player - 1);
+
         PartnerPresentEnd(p.kind, p.posed != 0);
     }
     std::fprintf(stderr, "coop-opener: player %d's %s ends at tick %lld after %d ticks\n", player,
@@ -660,10 +662,26 @@ static bool StartAtla(int player, int active) {
     return true;
 }
 
+// coop-six6 (wave 6, B4; p2-like-p1: players 2+ run P1's routines): whose presentation is run as P1's, the world half on every copy and
+// retail's Init and Loop as the engine on the opener's own copy. Player 1 (the resident) and player 2 (the partner body) as before;
+// players 3-6 when they have a copy of their own in the lockstep (a star copy, NetplayCopyPlays: its engine runs there, its end comes
+// by its own command): their chests, posed in their own body slot (the caller's BodyScope: Interact runs in the body's). A test seat
+// (DC_COOP_TEST_SEATS, played by copy 1 or 2) has no copy to run an engine on: its old path (OpenBox). Atlas too, the partner's Atla
+// pose per body slot (coop_interact g_atla_poses). DC_COOP_MUTATE=atla_p2_only (twin): players 3-6's Atlas on the old path (TakeAtla).
+// DC_COOP_MUTATE=present_p2_only (twin): players 1 and 2 alone, as before.
+static bool PresentRunsFor(int player, int active) {
+    if (player == 1 || player == 2) {
+        return true;
+    }
+    return player >= 3 && player <= kMaxPlayers && NetplayCopyPlays(player) && !Mutated("present_p2_only") &&
+           (NowDngMap->events[active].kind != DNG_EVENT_ATRA || !Mutated("atla_p2_only")); // (coop-six6: Atlas too; twin atla_p2_only)
+}
+
 bool PresentStartFor(int player, int active) {
-    // Any player of the table; a body to pose is the resident's (player 1) or the partner's (player 2): players past 2 have no
-    // body in the world yet, and theirs starts with it.
-    if (player < 1 || player > 2 || !PresentLocalOn() || active < 0 || g_present[player - 1].kind != kPresentNone) {
+    // Any player of the table whose body is in the world: the resident's (player 1), the partner's (player 2), or a star copy's own
+    // body slot (players 3-6, PresentRunsFor).
+    if (player < 1 || player > kMaxPlayers || !PresentLocalOn() || active < 0 || g_present[player - 1].kind != kPresentNone ||
+        !PresentRunsFor(player, active)) {
         return false;
     }
 

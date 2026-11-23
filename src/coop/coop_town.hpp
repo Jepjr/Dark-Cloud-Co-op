@@ -98,6 +98,16 @@ bool CoopTownInteriorStep(CMapParts *parts, int parts_count, CCameraFollow *room
 // coop-p2collide: the room's walk, once Toan's own walk has started nothing this tick: the event her Cross starts there (a
 // scripted pickup of the room, such as the mayor's closet; program: the room's script), or -1.
 int  CoopTownHerRoomEvent(const void *program, int room_mode);
+// coop-six5 (N2): the town's start of a talk or an event by its talker (players 2-6: the editloop's loop); the Her hooks are player 2's.
+bool     CoopTownTalkerPlays(int player);
+int      CoopTownTalkers();
+int      CoopTownTalkCross(int player, const void *program, int room_mode);
+bool     CoopTownTalkPending(int player);
+void     CoopTownTalkStartIn(int player);
+void     CoopTownTalkStartOut(int player, bool talks, int runs);
+bool     CoopTownEventIn(int player, int event);
+CCamera *CoopTownEventCamera(int player, CCamera *room);
+void     CoopTownEventInitOut(int player, bool started, bool talk);
 // coop-roomevent: her room event is hers. Around the room's start of the event her Cross started (EdEventInit): In makes her
 // body the script's main character (till the event is over) and her pad and bag the game's (false: the twin, Toan's as
 // before); InitOut puts the pad and bag back (started: the room went into its event mode on it). Each event tick, around
@@ -168,9 +178,9 @@ int CoopTownRoomKeyMode(bool message, bool overflow);
 // coop-pt1111d: outdoors (run_event_check), whether the system message up (message) stands player 1's walk: not one that is another
 // player's own (SystemMesFor). DC_COOP_MUTATE=townbox_mes_shared (twin): any message stands him, as before.
 bool CoopTownMesLocksWalker(bool message);
-void CoopTownHerRoomEventStepIn();
-void CoopTownHerRoomEventStepOut();
-void CoopTownHerRoomEventEnd(int result);
+void CoopTownLiveEventStepIn();
+void CoopTownLiveEventStepOut();
+void CoopTownLiveEventEnd(int result);
 // The camera her event starts from (her own; room: the room's, without hers).
 namespace dc::game {
 class CCamera;

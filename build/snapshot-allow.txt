@@ -54,6 +54,12 @@ obj:*coop_menu.cpp*
 !*g_host_menus*             # coop-pt1111o: the host's menus settings this copy plays by (a session setting, not world state: a state set must not give a joiner the host's empty one)
 !*g_host_panel*
 coop::g_bodies   # coop-six wave 1: every player's body (was coop::g_partner, now its slot 1)
+# coop-six6 (C3, 11-23: a player taken back into its group on a floor, x3 runs in 4 OUT OF SYNC at the joiner's first compares): whom
+# each monster goes after (coop_target.cpp), held till another is nearer by a margin, is lockstep state: outside the set, the joiner kept
+# its own stale table and a monster turned to player 3 on its copy alone at the first tick player 3 could be gone after. And the
+# monsters' idle counts beside it (CoopMonsterIdles), the same kind.
+*(anonymous namespace)::g_target
+*CoopMonsterIdles(int)::idle
 coop::g_icon_due   # coop-floorscene: ChangePlayer's item-sheet reload held for a scene (both copies reload on one tick)
 coop::g_scene_handover   # coop-sceneowner: her floor merge's change of players held to her scene's end (both copies change on one tick)
 coop::g_story_role       # swapduel: the Toan story scene played by the player who plays Toan (both copies swap on one tick)
@@ -119,6 +125,14 @@ obj:*coop_camera.cpp*
 # merge waits for nothing unacknowledged).
 coop::g_bag
 coop::g_key_ring
+# coop-six wave 4 (4f, a star joiner's bag): players 3-6's bags (in the checksum since then, MoreBagsHashBytes) and a join bag's words
+# in flight (kCmdJoinBag, over several ticks: a state set taken between its first and last word carries the first ones).
+coop::g_more
+coop::g_join_words
+*g_fan_slot                   # coop-six wave 4 (4g): a slot record's words in flight to the host's group (kCmdFanSlot)
+*g_fan_progress               # coop-six wave 4 (4g): a progress's words in flight to the host's group (kCmdFanProgress, five ticks)
+*g_stage_ask                  # coop-six wave 4 (4g): a party storage ask's record words in flight to the host's group (kCmdStorageAsk)
+*g_star_trade                 # coop-six wave 4 (4g): the group's trade across zones, open (kCmdStarTrade): every copy alike
 
 # coop-bldgsnap (2026-10-26, o-opening-resync -Step house-after -Snapshot with indoor joins on): the interior loop is the
 # port's (port/src/edit_in.cpp re-implements EditInLoop, PORT_OVERRIDE), so the statics it runs on are its own, not the
@@ -825,6 +839,7 @@ obj:*coop_eventslots.cpp*
 *g_fish_pools                # coop-fishpools: the save's view of the records (what it last put there, the setting and the players it was made for, the activity under way)
 !*CoopEventSlotsAfterLive()::trace
 !*CoopEventSlotsAfterLive()::said
+!*CoopViewEnd()::trace        # (coop-six5: its test hook, DC_COOP_TEST_VIEW_TRACE)
 !guard_variable_for_*CoopEventSlotsAfterLive*
 
 # coop-swapcombo (A), at rc2 (coop-rc2): each player's kept member (coop_prompt.cpp g_member_of) and the floor's first-tick restore
@@ -844,6 +859,7 @@ coop::*::g_note_held_after
 
 # coop-settings (Jep's option C, 11-17): every player's own Element Quick Select, Swap Keeps Lock-On and QTE Always Win, as the step reads them
 *g_player_options            # netplay.cpp
+*g_player_names              # netplay.cpp (coop-six5 U6: every player's profile name, kCmdProfileName)
 
 # coop-soundset (localaudit 3.9, Wave 4's group "special sound set"; coop_ownlook.cpp): which special sound set this copy's own sound
 # driver holds (snd.cpp now_sp_no) and the one it is loading (load_sp_no, load_sp_adr). A presentation loads its set on its opener's

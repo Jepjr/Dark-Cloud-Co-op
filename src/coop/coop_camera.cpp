@@ -402,6 +402,8 @@ CCameraFollow *g_view_moved = nullptr;
 CCameraFollow *g_view_scene = nullptr;  // coop-cutsceneview: the other copy's scene camera (CoopWorldsSceneView)
 CCameraFollow *g_view_eye = nullptr;     // coop-p2actions: her first-person view on her own copy (PartnerEyeView), draw only
 bool           g_view_eye_on = false;    // this draw is from it (her body left out: CoopPartnerEyeDrawn)
+int            g_view_eye_slot = -1;     // coop-six6: whose eye it is (the body left out: that one alone)
+int            g_view_eye_others = 0;    // coop-six6: the other bodies' draws while it was on (the test's line)
 int            g_view_eye_skips = 0;     // the draws her body was left out of (the test's line)
 CCameraFollow *g_view_arrival = nullptr; // coop-arrivalcam: the arrival's own camera, for the arriver's walk (ArrivalWalkView)
 bool           g_view_own_frame = false; // the floor drawn round this copy's player all the same
@@ -2237,6 +2239,16 @@ void StandBesideArrival() {
         std::fprintf(stderr, "coop: opening: together on map %d: the bodies came %.1f apart at their nearest (tick %d), first closer than %.0f at %d\n",
                      selectMapNo, near_min, near_tick, kBodyApart, overlap_tick);
     }
+    // coop-six6 (C3): the opening's length, link tick to link tick (its entrance with 2 or 3 walkers measured alike: the seats' ends ride it)
+    static long long opened_at = -1;
+
+    if (opening && !was) {
+        opened_at = NetplayLinkTick();
+    } else if (!opening && was && opened_at >= 0) {
+        std::fprintf(stderr, "coop: opening: map %d's opening ends at link tick %lld, %lld ticks after it began (%s)\n", selectMapNo, (long long) NetplayLinkTick(),
+                     (long long) (NetplayLinkTick() - opened_at), EntranceTogether() ? "together" : "alone");
+        opened_at = -1;
+    }
 
     // DC_COOP_DEBUG: the opening tick by tick, where the player is drawn (its frame's world place,
     // which a scene's reference moves) beside where the game keeps it, and where the partner stands.
@@ -2307,6 +2319,9 @@ std::int32_t SteerQuantize(float yaw) {
 }
 
 float SteerOwnAngle(int port) {
+    // coop-six5 F0b: the partner port's camera is this copy's own presented body's (player 2's copy: slot 1, as before; players 3-6's:
+    // their own slot's). DC_COOP_MUTATE=steer_partner_slot (twin): slot 1's whatever the copy, as before.
+    BodyScope own(port != 0 && OwnSlot() > 0 && !CoopMutate("steer_partner_slot") ? OwnSlot() : CurSlot());
     if (mode == GAME_MODE_DUNGEON && NowCamera__3 != nullptr) {
         return port == 0 ? NowCamera__3->GetAngleH() : PartnerCameraAngleH();
     }
@@ -2377,8 +2392,19 @@ int CameraOn(int port, int game, CameraButton button) {
     return (pad.buttons & bit) != 0 ? 1 : 0;
 }
 
+float BodySteerAngle(float camera) {
+    if (BodyPlayer() == 2) {
+        return SteerAngle(1, camera);
+    }
+    const std::int32_t steer = CoopMutate("seat_axes") ? kInputNoSteer : NetplayPlayerSteer(BodyPlayer());
+    return steer == kInputNoSteer ? 0.0f : (float) steer * (2.0f * PI / 65536.0f);
+}
+
 float SteerAngle(int port, float camera) {
-    const std::int32_t steer = NetplaySteer(port);
+    // coop-six5 (N5): a Georama editor of players 3-6 steps on the partner's port; its row is that player's own.
+    // DC_COOP_MUTATE=georama_steer_partner (twin): the partner's row for every editor on that port, player 2's camera, as before N5.
+    const int          builder = port == 1 && !CoopMutate("georama_steer_partner") ? CoopGeoramaStepPlayer() : 0;
+    const std::int32_t steer = builder > 0 && !NetplayPlayerHasPort(builder) ? NetplayPlayerSteer(builder) : NetplaySteer(port);
 
     return steer == kInputNoSteer ? camera : (float) steer * (2.0f * PI / 65536.0f);
 }
@@ -4026,6 +4052,223 @@ bool EntrancePartnerHidden() {
     return EntranceTogether() && BeamHides(PartnerBeamTick());
 }
 
+// coop-six6 (C3, N walkers; Jep's load rule, 11-23: the whole entrance with N walkers never takes longer than two players' does, so
+// walkers enter together or overlapped, never one after another): a player 3-6's body in this floor's opening together, as walker
+// `walker` (3 up). It walks the partner's way in on its own lane of the lead's frame: walker 3 on the partner's other side (its lateral
+// mirrored), walkers 4-6 a row behind those two (kSeatRowBack a row), with the partner's own timing, so it ends as the partner's does.
+// Wave 6 (Jep, 11-23: the forest opening for players 3-6 too complicated): on a map with its own opening rules (the cave's stairs, the
+// forest's niche, the temple's door, Moon Sea's pad: SpecialOpening) players 3-6 take no part in the walk-in: each waits hidden where it
+// is and appears at its spot of one formation behind the lead as the opening ends (SeatFormationSpot), no delay added. end: its spot
+// where the lead stands now. *stays: hidden where it is (no place given). False: no opening here. DC_COOP_MUTATE=seat_opening_off
+// (twin): the seat stands where it loaded everywhere, as before.
+constexpr float kSeatRowBack = 14.0f;
+
+// The maps whose opening has its own rules for the walkers (above).
+bool SpecialOpening() {
+    return selectMapNo == 0 || selectMapNo == 1 || selectMapNo == 3 || selectMapNo == kMoonMap;
+}
+
+namespace {
+
+// The floor under (x, z) within 12 of y, as the dungeon walk finds it (coop_duntest's GroundAt, a stair's step more).
+bool FormationGround(float x, float y, float z, float *ground) {
+    constexpr float kReach = 12.0f;
+    float           at[4] = {x, y + kReach, z, 1.0f};
+    CCPoly         *polys;
+    const int       count = GatherPolys(at, &polys);
+    CCPoly          poly;
+    sceVu0FVECTOR   hit;
+
+    if (count <= 0 || !GetFootPoly(at, 2.0f * kReach, &poly, hit, polys, count, 0)) {
+        return false;
+    }
+    *ground = hit[1];
+    return true;
+}
+
+} // namespace
+
+// Wave 6 (Jep's simple formation, 11-23): walker `walker`'s (3-6) spot in one formation behind a lead at `lead` facing `yaw`: a row
+// kSeatFormationBack behind him, walkers 3 and 4 either side of his line (3 on his left: the partner's spots are on his right), 5 and 6
+// further out. A spot must stand on ground, be reached from the lead without a wall (PathClear: the walk's own check), and be
+// kSeatFormationApart from the lead, the partner and every lower walker's spot; one that is not is nudged: turned round the lead 30
+// degrees a step (either way, out to his front), then nearer, then further. The same on every copy (the lead's place and the bodies
+// are the lockstep's). *nudges: the try that fit (0: the formation's own spot; -1: none fit, the formation's own spot all the same).
+// DC_COOP_MUTATE=seat_formation_raw (twin): the formation's own spot, never nudged.
+constexpr float kSeatFormationBack = 20.0f;
+constexpr float kSeatFormationApart = 10.0f;
+
+bool SeatFormationSpot(int walker, const float *lead, float yaw, float *place, int *nudges) {
+    if (walker < 3 || walker > kMaxPlayers) {
+        return false;
+    }
+    static const float kRight[4] = {-9.0f, 9.0f, -27.0f, 27.0f}; // (his right hand +: walkers 3 to 6)
+    float              taken[kMaxPlayers + 1][2] = {};
+    int                count = 0;
+    const Partner     &partner = g_bodies[kPartnerSlot];
+    const bool         raw = CoopMutate("seat_formation_raw");
+
+    taken[count][0] = lead[0];
+    taken[count][1] = lead[2];
+    count++;
+    if (partner.chara != nullptr && partner.loaded_chara >= 0) {
+        taken[count][0] = partner.pos[0];
+        taken[count][1] = partner.pos[2];
+        count++;
+    }
+    for (int w = 3; w <= walker; w++) {
+        const float right = kRight[w - 3];
+        const float base_angle = atan2f(right, -kSeatFormationBack); // (in his frame: right his right hand, along his facing)
+        const float base_reach = std::hypot(right, kSeatFormationBack);
+        bool        found = false;
+
+        *nudges = -1;
+        for (int i = 0; i < (raw ? 1 : 39) && !found; i++) {
+            static const float kScale[3] = {1.0f, 0.7f, 1.4f};
+            const int          step = i % 13;
+            const int          turn = (step + 1) / 2 * (step % 2 == 1 ? 1 : -1); // (0, +1, -1 .. +6, -6)
+            const float        angle = base_angle + (float) turn * (PI / 6.0f);
+            const float        reach = base_reach * kScale[i / 13];
+            const float        r = reach * sinf(angle);
+            const float        a = reach * cosf(angle);
+            float              at[4] = {lead[0] + r * cosf(yaw) + a * sinf(yaw), lead[1], lead[2] - r * sinf(yaw) + a * cosf(yaw), 1.0f};
+            float              ground = lead[1];
+            bool               apart = true;
+
+            for (int k = 0; k < count; k++) {
+                apart = apart && std::hypot(at[0] - taken[k][0], at[2] - taken[k][1]) >= kSeatFormationApart;
+            }
+            if (raw || (apart && FormationGround(at[0], at[1], at[2], &ground) && PathClear(lead, at))) {
+                at[1] = ground;
+                sceVu0CopyVector(place, at);
+                *nudges = i;
+                found = true;
+            }
+        }
+        if (!found) {
+            place[0] = lead[0] + right * cosf(yaw) - kSeatFormationBack * sinf(yaw);
+            place[1] = lead[1];
+            place[2] = lead[2] - right * sinf(yaw) - kSeatFormationBack * cosf(yaw);
+            place[3] = 1.0f;
+        }
+        taken[count][0] = place[0];
+        taken[count][1] = place[2];
+        count++;
+    }
+    return true;
+}
+
+namespace {
+
+void FormationLog(int walker, const float *place, const float *lead, int nudges) {
+    const Partner &partner = g_bodies[kPartnerSlot];
+    const bool     has = partner.chara != nullptr && partner.loaded_chara >= 0;
+    float          ground = 0.0f;
+    // (for a test: the spot as the walk sees it, whatever chose it: ground under its feet, and the lead's way to it clear of walls)
+    const bool     on_ground = FormationGround(place[0], place[1], place[2], &ground) && std::fabs(ground - place[1]) < 2.0f;
+    const bool     reached = PathClear(lead, place);
+
+    std::fprintf(stderr, "seats: player %d stands at its formation spot behind the lead on map %d at (%.0f %.0f %.0f), lead at (%.0f %.0f %.0f), partner at "
+                         "(%.0f %.0f), nudged %d, on ground %d, reached %d\n",
+                 walker, selectMapNo, place[0], place[1], place[2], lead[0], lead[1], lead[2], has ? partner.pos[0] : lead[0], has ? partner.pos[2] : lead[2], nudges,
+                 (int) on_ground, (int) reached);
+}
+
+} // namespace
+
+bool EntranceSeatPose(int walker, bool end, float *place, float *yaw, int *motion, bool *shown, bool *stays) {
+    *stays = false;
+    if (CoopMutate("seat_opening_off") || walker < 3 || (!end && (!FloorIntro() || !EntranceTogether()))) {
+        return false;
+    }
+    const Partner &partner = g_bodies[kPartnerSlot];
+    const int      row = (walker - 2) / 2;
+    const bool     mirrored = walker % 2 == 1;
+    float          lead[4];
+    float          axis_x[2], axis_z[2];
+
+    PlayerDrawnPlace(lead, axis_x, axis_z);
+    const float lead_yaw = atan2f(axis_z[0], axis_z[1]);
+
+    if (SpecialOpening()) {
+        *stays = !end;
+        *yaw = lead_yaw;
+        *motion = 0;
+        *shown = end;
+        if (end) {
+            int nudges = 0;
+
+            SeatFormationSpot(walker, lead, lead_yaw, place, &nudges);
+            FormationLog(walker, place, lead, nudges);
+        }
+        return true;
+    }
+    if (end || partner.chara == nullptr || partner.chara->frame == nullptr || partner.loaded_chara < 0) {
+        float turn = 0.0f;
+
+        EntranceSpotPlace(lead, lead_yaw, mirrored ? 3 : 2, place, &turn, true);
+        place[0] -= row * kSeatRowBack * axis_z[0];
+        place[2] -= row * kSeatRowBack * axis_z[1];
+        *yaw = lead_yaw + turn;
+        *motion = 0;
+        *shown = end; // (waiting: not drawn till the opening's end)
+        return true;
+    }
+    // (its lane on the partner's own frame, not the lead's: the partner trails the lead's way, and seen from the lead's facing on a turn its
+    // side went to nothing and a mirrored seat stood on it, 3.6 apart on the cave's stairs. The gap is the table's between walkers 2 and 3
+    // along the way (the cave's 14: 7 either side of his way), to the partner's other side; a row back along the partner's facing.)
+    sceVu0FVECTOR rotation;
+
+    partner.chara->frame->GetRotation(rotation);
+    const EntranceSpot *two = EntranceSpotFor(selectMapNo, 2);
+    const EntranceSpot *three = EntranceSpotFor(selectMapNo, 3);
+    const float         side2 = two != nullptr ? (two->own ? two->way_right : two->right) : kEntranceSide;
+    const float         side3 = three != nullptr ? (three->own ? three->way_right : three->right) : -kEntranceSide;
+    const float         gap = mirrored ? side2 - side3 : 0.0f; // (+: to the partner's left)
+    const float         p_axis_x[2] = {cosf(rotation[1]), -sinf(rotation[1])};
+    const float         p_axis_z[2] = {sinf(rotation[1]), cosf(rotation[1])};
+
+    place[0] = partner.pos[0] + gap * p_axis_x[0] - row * kSeatRowBack * p_axis_z[0];
+    place[1] = partner.pos[1];
+    place[2] = partner.pos[2] + gap * p_axis_x[1] - row * kSeatRowBack * p_axis_z[1];
+    place[3] = 1.0f;
+    *yaw = rotation[1];
+    *motion = partner.motion;
+    *shown = !EntrancePartnerHidden(); // (its visible flag is the draw's, cleared before the seats step: the opening's own word)
+    return true;
+}
+
+// coop-six6 (C3, N8 on a floor): where walker `walker` (3 up) stands as this floor's entrance ends: its table spot beside where the lead's
+// walk-in ended (the record's end and facing), a row back past walker 3, as the together opening's seats end (EntranceSeatPose); on a map
+// with its own opening rules (SpecialOpening), its formation spot behind that end (SeatFormationSpot). A player who arrived apart and is
+// taken back into its group stood at that same end on its own copy, on top of the lead: it stands here instead. False: no walk-in of this
+// floor recorded.
+bool EntranceArrivalSpot(int walker, float *place, float *yaw) {
+    const ArrivalTrail &t = g_arrival_trail;
+
+    if (walker < 3 || t.key != FloorKey() || t.count <= 0) {
+        return false;
+    }
+    const float at[4] = {t.end[0], t.end[1], t.end[2], 1.0f};
+
+    if (SpecialOpening() && !CoopMutate("seat_opening_off")) {
+        int nudges = 0;
+
+        SeatFormationSpot(walker, at, t.end_yaw, place, &nudges);
+        *yaw = t.end_yaw;
+        FormationLog(walker, place, at, nudges);
+        return true;
+    }
+    const int row = (walker - 2) / 2;
+    float     turn = 0.0f;
+
+    EntranceSpotPlace(at, t.end_yaw, walker % 2 == 1 ? 3 : 2, place, &turn, true);
+    place[0] -= row * kSeatRowBack * sinf(t.end_yaw);
+    place[2] -= row * kSeatRowBack * cosf(t.end_yaw);
+    *yaw = t.end_yaw + turn;
+    return true;
+}
+
 // Every tick (ArrivalTrailTick): each character's showing on the pad, on stderr (x-entrance's moon cases read it): who, as the
 // lead or the partner, at which beam clock, from which spot.
 void MoonShownTick() {
@@ -4194,6 +4437,15 @@ static int g_view_drawn_from = -1;
 static int g_view_his_black = -1; // (the black of the other's view this tick's draw took; -1 none)
 static int g_view_black = 0;      // (this tick's floor draw's screen black, the other's curtain included)
 
+// coop-six5 F0b: the floor's view presents this copy's own body: player 2's the partner slot (as before), players 3-6 their own slot
+// (ViewSlot), each its own camera. DC_COOP_MUTATE=view_partner_slot (twin): player 2's copy alone, the partner slot, as before.
+static bool ViewOwn() {
+    return CoopMutate("view_partner_slot") ? NetplayLocalPlayer() == 2 : PresentsOwnBody();
+}
+static int ViewSlot() {
+    return ViewOwn() && !CoopMutate("view_partner_slot") ? OwnSlot() : CurSlot();
+}
+
 int CoopViewDrewScene() {
     return g_view_drawn_from;
 }
@@ -4302,7 +4554,7 @@ static void CoopViewChoose() {
     // only a scene or an arrival set it and nothing put it back: player 1's own chest drew round the partner's frame (null apart:
     // the crash). DC_COOP_MUTATE=viewframe_stale (the twin): kept from the last frame that set it, as before.
     if (!CoopMutate("viewframe_stale")) {
-        g_view_own_frame = NetplayLocalPlayer() != 2 || CurBody().chara == nullptr || CurBody().chara->frame == nullptr;
+        g_view_own_frame = !ViewOwn() || CurBody().chara == nullptr || CurBody().chara->frame == nullptr;
     }
     g_view_private = false;
     g_view_eye_on = false;
@@ -4354,7 +4606,7 @@ static void CoopViewChoose() {
         NowCamera__3 = g_view_arrival;
         g_view_swapped = true;
         // (the floor drawn round the arriver: her member on her copy, while it is loaded; his player on his)
-        g_view_own_frame = NetplayLocalPlayer() != 2 || CurBody().chara == nullptr || CurBody().chara->frame == nullptr;
+        g_view_own_frame = !ViewOwn() || CurBody().chara == nullptr || CurBody().chara->frame == nullptr;
         CamTestView(NowCamera__3, g_view_shown);
         return;
     }
@@ -4378,7 +4630,7 @@ static void CoopViewChoose() {
     }
 
     // coop-openercam: her chest opening, on her copy: its own camera, as his presentation has his (OpeningCamera).
-    if (NetplayLocalPlayer() == 2 && CurBody().visible && OpeningCamera() != nullptr) {
+    if (ViewOwn() && CurBody().visible && OpeningCamera() != nullptr) {
         NowCamera__3 = OpeningCamera();
         g_view_swapped = true;
         g_view_private = true;
@@ -4386,7 +4638,7 @@ static void CoopViewChoose() {
         return;
     }
 
-    if (NetplayLocalPlayer() != 2 || !CurCamera().ready || !CurBody().visible || CoopMutate("shared_cameras")) {
+    if (!ViewOwn() || !CurCamera().ready || !CurBody().visible || CoopMutate("shared_cameras")) {
         CamTestView(NowCamera__3, g_view_shown);
         return;
     }
@@ -4430,14 +4682,16 @@ static void CoopViewChoose() {
         NowCamera__3 = g_view_eye;
         g_view_swapped = true;
         g_view_eye_on = true;
+        g_view_eye_slot = CurSlot(); // (the own body's: ViewSlot's scope)
 
         // (x-p2-eye: this draw's view, once every 10 draws)
         if (static const bool traced = TestEnvOn("DC_COOP_TEST_P2_EYE"); traced) {
             static int draws = 0;
 
             if (draws++ % 10 == 0) {
-                std::fprintf(stderr, "coop: test: p2 eye: her copy draws from her eye (%.1f %.1f %.1f) to (%.1f %.1f %.1f), her at (%.1f %.1f %.1f), her body left out of %d draws\n",
-                             eye_at[0], eye_at[1], eye_at[2], eye_ref[0], eye_ref[1], eye_ref[2], CurBody().pos[0], CurBody().pos[1], CurBody().pos[2], g_view_eye_skips);
+                std::fprintf(stderr, "coop: test: p2 eye: her copy draws from her eye (%.1f %.1f %.1f) to (%.1f %.1f %.1f), her at (%.1f %.1f %.1f), her body left out of %d draws, other bodies drawn %d (player %d's view)\n",
+                             eye_at[0], eye_at[1], eye_at[2], eye_ref[0], eye_ref[1], eye_ref[2], CurBody().pos[0], CurBody().pos[1], CurBody().pos[2], g_view_eye_skips,
+                             g_view_eye_others, BodyPlayer());
             }
         }
         CamTestView(NowCamera__3, g_view_shown);
@@ -4528,7 +4782,7 @@ static void LogOpenerView() {
     std::fprintf(stderr, "coop-debug: opener view clock %lld p%d task 0x%x opening %d camera %s monsters %s fade %d proj %.1f item %.2f "
                  "hold %d her (%.1f %.1f) turn %.2f light %.0f frame (%.1f %.1f) body (%.1f %.1f) his (%.1f %.1f) his body (%.1f %.1f) "
                  "box %.1f curtain %.0f glow %.1f opener_pres %d\n",
-                 (long long) NetplayTestPressClock(), NetplayLocalPlayer() == 2 ? 2 : 1, (unsigned) gameTask, PartnerPresenting() ? 1 : 0,
+                 (long long) NetplayTestPressClock(), NetplayLocalPlayer(), (unsigned) gameTask, PartnerPresenting() ? 1 : 0,
                  camera, CMonUnitHyde == 0 && CEffectHyde == 0 ? "shown" : "hidden", fade.mode == DispFadeMode::FadeOut || fade.mode == DispFadeMode::FadeIn ? (int) fade.rate : 0,
                  MGGetProjection(), PartnerItemDrawn(), CurBody().open_hold ? 1 : 0, CurBody().pos[0], CurBody().pos[2], turn[1],
                  PartnerLightDrawn(), frame_at[0], frame_at[1], body_at[0], body_at[1], his_at[0], his_at[1], his_body[0], his_body[1], PartnerBoxDrawn(),
@@ -4544,7 +4798,7 @@ static void LogOpenerView() {
         CharaFrame->GetRotation(his_turn);
         std::fprintf(stderr, "coop-debug: opener camera clock %lld p%d task 0x%x camera %s eye (%.2f %.2f %.2f) at (%.2f %.2f %.2f) proj %.1f "
                      "his (%.2f %.2f %.2f) his body (%.2f %.2f) her body (%.2f %.2f) turn %.3f member %d engine %d\n",
-                     (long long) NetplayTestPressClock(), NetplayLocalPlayer() == 2 ? 2 : 1, (unsigned) gameTask, camera, NowCamera__3->pos[0],
+                     (long long) NetplayTestPressClock(), NetplayLocalPlayer(), (unsigned) gameTask, camera, NowCamera__3->pos[0],
                      NowCamera__3->pos[1], NowCamera__3->pos[2], NowCamera__3->ref[0], NowCamera__3->ref[1], NowCamera__3->ref[2], MGGetProjection(),
                      CharaFrame->position[0], CharaFrame->position[1], CharaFrame->position[2], his_body[0], his_body[1], body_at[0], body_at[1], his_turn[1],
                      UserStatus != nullptr ? (int) UserStatus->cur_chara : -1, PresentEngineCamera() != nullptr ? 1 : 0);
@@ -4579,6 +4833,7 @@ static void CameraSwitchCut(const CCameraFollow *drawn) {
 static std::optional<PresentScreenIn> g_view_screen;
 
 void CoopViewBegin() {
+    BodyScope own(ViewSlot()); // (coop-six5 F0b)
     g_view_screen.emplace(); // coop-tripwires3
     DrawRngEnter(); // coop-drawrng: every copy's floor draw, linked or not, cameras or not
     // coop-entrance8: the walk-in's door drawn later than the game has it (g_door_draw), put back in CoopViewEnd: draw only
@@ -4649,7 +4904,7 @@ void CoopViewBegin() {
         }
     }
     if (g_view_active) {
-        const bool two = NetplayLocalPlayer() == 2;
+        const bool two = ViewOwn();
 
         KeepPlayProjection(two ? g_other_pres.on : PartnerPresenting(),
                            (two ? OpeningCamera() != nullptr : PresentationTask(gameTask) || PresentEngineCamera() != nullptr) || SpotJumpCameraOn()); // (coop-opt7: his engine's; coop-xiaogap2: the gap's camera, its own projection put back in ViewEnd)
@@ -4663,6 +4918,13 @@ static void ViewEnd();
 static void DrawTwiceCheck();
 
 void CoopViewEnd() {
+    BodyScope own(ViewSlot()); // (coop-six5 F0b)
+    // (coop-six5 test hook DC_COOP_TEST_VIEW_TRACE=1: each second the camera this copy drew from and its own player's body, the floor's)
+    if (static const bool trace = TestEnvOn("DC_COOP_TEST_VIEW_TRACE"); trace && mode == GAME_MODE_DUNGEON && NowCamera__3 != nullptr && NetplayLinkTick() % 60 == 0) {
+        const float *body = OwnSlot() > 0 && g_bodies[OwnSlot()].visible ? g_bodies[OwnSlot()].pos : CharaMain.pos; // (its own, whatever the scope)
+        std::fprintf(stderr, "coop-view: tick %lld: player %d's copy draws from eye (%.1f %.1f), its own body at (%.1f %.1f)\n", (long long) NetplayLinkTick(),
+                     NetplayLocalPlayer(), NowCamera__3->pos[0], NowCamera__3->pos[2], body[0], body[2]);
+    }
     if (g_door_kept_n > 0) { // (coop-entrance8: the game's own door back)
         CFrame *pieces[2] = {nullptr, nullptr};
         int     axis = 1;
@@ -4769,6 +5031,7 @@ static void DrawTwiceCheck() {
 }
 
 CFrameVu1 *CoopViewFrame() {
+    BodyScope own(ViewSlot()); // (coop-six5 F0b)
     const bool partner = g_view_swapped && !g_view_own_frame;
     // (each change logged: whose frame this copy's floor is drawn round now)
     static int said = -1;
@@ -4781,9 +5044,13 @@ CFrameVu1 *CoopViewFrame() {
 }
 
 // coop-p2actions: this copy's draw is from her first-person view: her body is left out of it (retail's player_visible 0).
+// coop-six6: the viewer's own body alone; the other bodies still draw (DC_COOP_MUTATE=eye_partner_only, twin: every body left out, as before).
 bool CoopPartnerEyeDrawn() {
-    g_view_eye_skips += g_view_eye_on ? 1 : 0;
-    return g_view_eye_on;
+    const bool mine = g_view_eye_on && (CurSlot() == g_view_eye_slot || Mutated("eye_partner_only"));
+
+    g_view_eye_skips += mine ? 1 : 0;
+    g_view_eye_others += g_view_eye_on && !mine ? 1 : 0;
+    return mine;
 }
 
 bool CoopPlayerShown() {
@@ -4801,7 +5068,7 @@ bool CoopPlayerShown() {
     }
 
     // His first-person look (InitEyeCamera hides him on both copies) on her copy, which shows her camera.
-    return CoopEyePlay() && IndependentCameras() && NetplayLocalPlayer() == 2 && CurBody().visible && !CoopWorldsApart() &&
+    return CoopEyePlay() && IndependentCameras() && ViewOwn() && CurBody().visible && !CoopWorldsApart() &&
            !CoopMutate("fp_hidden");
 }
 
@@ -4995,7 +5262,7 @@ void CoopPlayerDrawReport(bool drawn) {
     if (++frames >= 60) {
         // Where on screen (640x480) this frame drew him, for the test's frame check.
         std::fprintf(stderr, "coop-debug: floor player drawn %d/60 frames, first person %d, copy of p%d, at (%d %d)\n", shown,
-                     CoopEyePlay() ? 1 : 0, NetplayLocalPlayer() == 2 ? 2 : 1, drawn ? g_player_screen[0] : -1,
+                     CoopEyePlay() ? 1 : 0, NetplayLocalPlayer(), drawn ? g_player_screen[0] : -1,
                      drawn ? g_player_screen[1] : -1);
         frames = shown = 0;
     }
@@ -5015,6 +5282,7 @@ void CoopPartnerCameraTrace(long long tick) {
 }
 
 bool CoopPartnerCamera(float *angle, float *pos) {
+    BodyScope own(ViewSlot()); // (coop-six5 F0b)
     if (!IndependentCameras() || !CurCamera().ready) {
         return false;
     }

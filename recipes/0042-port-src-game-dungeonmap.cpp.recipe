@@ -2,7 +2,7 @@
 target port/src/game/dungeonmap.cpp
 base port/src/game/dungeonmap.cpp
 from d84b3a671223705472239a7a06597bf57ff515d4
-to 63d6fcac3d70d103d8048e91396530f88c81680c
+to 14111138e420b839d9c26f0d349163804e064f7c
 @@ -8,0 +9,1
 +#include <cstdint>
 @@ -9,0 +11,1
@@ -14,7 +14,7 @@ to 63d6fcac3d70d103d8048e91396530f88c81680c
 +void CoopDrawCentreAt(float *out); // coop-herscreen (port/src/coop/coop_party.cpp)
 +void CoopTrapCircleTrace(int i, bool drawn, float from, float reach, int state);
 +
-@@ -591,2 +599,20
+@@ -591,2 +599,21
 - 4d0a444267f253f7
 - 5ead8e33df3eabc7
 +namespace {
@@ -23,10 +23,11 @@ to 63d6fcac3d70d103d8048e91396530f88c81680c
 +// A player's arrow at x, y (the pivot, where the player stands) facing angle. Player 1's keeps retail's arrow;
 +// player 2's takes another colour over a dot of it on either copy (CoopMiniMapArrowColour; coop-uinotice, Jep's
 +// 2026-10-30 "fixed colours per player"), so each player is one colour on both screens.
-+void DrawArrow(CTexture *symbol_texture, int x, int y, float angle, bool other) {
++void DrawArrow(CTexture *symbol_texture, int x, int y, float angle, bool other, int player) {
 +    u_char red = 0x80, green = 0x80, blue = 0x80;
 +
-+    if (CoopMiniMapArrowColour(other, &red, &green, &blue)) {
++    CoopMiniMapArrowNote(player); // coop-six6: each arrow in its own player's colour (Jep's rule), whoever's copy draws it
++    if (CoopMiniMapArrowColourOf(player, other, &red, &green, &blue)) {
 +        set2DSprite(Vif1Packet, symbol_texture, CRect_i_(x - 3, y - 3, 6, 6), CRect_i_(88, 96, 12, 12), red, green, blue, 0x80);
 +    }
 +
@@ -37,7 +38,7 @@ to 63d6fcac3d70d103d8048e91396530f88c81680c
 +} // namespace
 +
 +void CDungeonMap::DrawMiniMap(float *pos, float angle) {    int           status;
-@@ -642,0 +669,23
+@@ -642,0 +670,23
 +    // coop: gaps2 (the co-op partner's place and heading on this frame's map; own: the partner is this copy's player)
 +    float      partner_pos[4] = {};
 +    float      partner_yaw = 0.0f;
@@ -61,7 +62,7 @@ to 63d6fcac3d70d103d8048e91396530f88c81680c
 +        CoopMiniMapTiles(blue, seen, seen_count);
 +    }
 +
-@@ -688,1 +737,21
+@@ -688,1 +738,40
 - 5d6a1379423c1dc5
 +    // coop: gaps2, minimap
 +    // The co-op partner's arrow beside the player's, at its place and heading: the other copy's player is drawn first
@@ -71,11 +72,14 @@ to 63d6fcac3d70d103d8048e91396530f88c81680c
 +
 +        // coop-six wave 2d: players 3-6's arrows (their bodies: test seats today), each in its player's colour, under the two
 +        // above (this copy's own last, on top). None while two play.
++        const int own_slot = CoopMiniMapOwnSlot(); // coop-six6: a copy of players 3-6 draws its own arrow last (below), on top
++
 +        for (int slot = 2; slot < 6; slot++) {
 +            float  at[4], yaw = 0.0f;
 +            u_char red = 0x80, green = 0x80, blue = 0x80;
 +
-+            if (CoopMiniMapBody(slot, at, &yaw, &red, &green, &blue)) {
++            if (slot != own_slot && CoopMiniMapBody(slot, at, &yaw, &red, &green, &blue)) {
++                CoopMiniMapArrowNote(slot + 1);
 +                const int x = static_cast<int>(at[0] * 0.1f + 380.0f + 8.0f);
 +                const int y = static_cast<int>(at[2] * 0.1f + 64.0f + 8.0f);
 +
@@ -84,7 +88,7 @@ to 63d6fcac3d70d103d8048e91396530f88c81680c
 +                                             green, blue);
 +            }
 +        }
-@@ -689,0 +759,22
++
 +        for (int pass = 0; pass < 2; pass++) {
 +            const bool partner = (pass == 0) != partner_own;
 +            int        x, y;
@@ -92,22 +96,36 @@ to 63d6fcac3d70d103d8048e91396530f88c81680c
 +            if (partner && partner_mark) {
 +                x = static_cast<int>(partner_pos[0] * 0.1f + 380.0f + 8.0f);
 +                y = static_cast<int>(partner_pos[2] * 0.1f + 64.0f + 8.0f);
-+                DrawArrow(symbol_texture, x, y, partner_yaw, pass == 0);
++                DrawArrow(symbol_texture, x, y, partner_yaw, pass == 0, 2);
 +            } else if (!partner) {
 +                x = player_dst.x;
 +                y = player_dst.y;
-+                DrawArrow(symbol_texture, x, y, angle, pass == 0);
++                DrawArrow(symbol_texture, x, y, angle, pass == 0, 1);
 +            } else {
 +                continue;
 +            }
-+
+@@ -689,0 +779,20
 +            arrows[pass][0] = x;
 +            arrows[pass][1] = y;
++        }
++        // coop-six6: this copy's own arrow, a player 3-6's, last: on top of every other player's.
++        if (float at[4], yaw = 0.0f; own_slot >= 2) {
++            u_char red = 0x80, green = 0x80, blue = 0x80;
++
++            if (CoopMiniMapBody(own_slot, at, &yaw, &red, &green, &blue)) {
++                const int x = static_cast<int>(at[0] * 0.1f + 380.0f + 8.0f);
++                const int y = static_cast<int>(at[2] * 0.1f + 64.0f + 8.0f);
++
++                CoopMiniMapArrowNote(own_slot + 1);
++                set2DSprite(Vif1Packet, symbol_texture, CRect_i_(x - 3, y - 3, 6, 6), CRect_i_(88, 96, 12, 12), red, green, blue, 0x80);
++                render::draw2d::TurnedSprite(symbol_texture, CRect_i_(x, y, 12, 12), CRect_i_(88, 96, 12, 12), 7, 7, yaw, 1.0f, red, green,
++                                             blue);
++            }
 +        }
 +
 +        CoopMiniMapArrows(arrows[1][0], arrows[1][1], arrows[0][0], arrows[0][1]);
 +    }
-@@ -1338,0 +1430,10
+@@ -1338,0 +1448,10
 +// coop: netplay
 +// The map builder's grid with a guard of 20 cells either side. Retail reads the row above row 0 and the row
 +// below row 19 (setStair, setUnderDungeonStart) and writes a stair above a corridor in row 0, so it reaches past
@@ -118,7 +136,7 @@ to 63d6fcac3d70d103d8048e91396530f88c81680c
 +// Jep (co-op): a deliberate divergence from upstream, which places buildMapDat between scanRoomInfoWork and buildMapWork so the
 +// strays land where retail had them (Jep kept the guards, 2026-11-10): debug\notes\upstream-divergences.md, "floor builder".
 +__attribute__((section(".data$dcbuildmap_a"), used)) BUILD_MAP_INFO g_build_map_before[20] = {};
-@@ -1340,1 +1441,23
+@@ -1340,1 +1459,23
 - 07d46e2e11ec22c0
 +BUILD_MAP_INFO buildMapDat[400] __attribute__((section(".data$dcbuildmap_b"))) = {};
 +__attribute__((section(".data$dcbuildmap_c"), used)) BUILD_MAP_INFO g_build_map_after[20] = {};
@@ -143,12 +161,12 @@ to 63d6fcac3d70d103d8048e91396530f88c81680c
 +
 +    return before + sizeof g_build_map_before == grid && grid + sizeof buildMapDat == after;
 +}
-@@ -2230,1 +2353,3
+@@ -2230,1 +2371,3
 - 61315b2631c34e80
 +    // coop-herscreen: near this copy's own draw centre (her body on her screen), not player 1's (a circle she set off far from him
 +    // was never drawn on her screen). Unlinked, player 1 as retail.
 +    CoopDrawCentreAt(pos);
-@@ -2234,1 +2359,4
+@@ -2234,1 +2377,4
 - af2bdee946ce09e4
 +            const bool near = DistVector(this->trap_circle[i].pos, pos) <= 160.0f * this->draw_dist_scale;
 +

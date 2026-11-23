@@ -343,17 +343,10 @@ struct OpeningFx {
     CDataAlloc2<1> arena;
     CMotionModel  *fx[2] = {nullptr, nullptr};
     MOTION_INFO    info[2] = {{10, 80, 0.5f, 0}, {10, 80, 0.5f, 0}};
-    int            playing = -1; // 0 small, 1 large, -1 none
+    // coop-six6: under DC_COOP_MUTATE=item_one_a_copy (twin) whose opening's held-up item this copy shows (one a copy, as before), -1
+    // none. Otherwise every opener's item is its own (ChestItem, in a texture block of its slot's: ItemBlockOf).
+    int            item_owner = -1;
     bool           failed = false;
-    // coop-atlaopen: the item she found, held up over the box (retail's itemBoxModel), on the copy that draws her opening:
-    // its files, its model and texture (block kItemBlock), its full size, how it bobs and the scale it was last drawn at.
-    u_int         *item_files = nullptr;
-    u_char        *item_model = nullptr;
-    CDataAlloc2<1> item_arena;
-    CFrame        *item = nullptr;
-    float          item_full = 1.0f;
-    float          item_bob = -PI;
-    float          item_drawn = 0.0f;
     // coop-chestfix (Jep's 2026-10-29 playtest, parked 5: her chest's opening "sits on its final frame"): retail draws the opening
     // box itself (itemOpenSmall / itemOpenBig: dun/etc/itemget_s and itemget_b in the floor's .mpd, lid opening by its motion) in
     // place of the floor's box, whose lid it sets open at once (lid_angle -30). Her copy keeps its own of both models, loaded
@@ -364,10 +357,6 @@ struct OpeningFx {
     CMotionModel  *box[2] = {nullptr, nullptr};
     MOTION_INFO    box_info[2] = {{10, 80, 0.5f, 0}, {10, 80, 0.5f, 0}};
     char           box_map[64] = {};
-    float          box_drawn = 0.0f;
-    float          glow_drawn = 0.0f; // coop-chestseen: the glow's effect frame as last drawn on this copy (0 none)
-    int            hidden_box = -1; // the floor's box left out of this frame's DrawItemBox (-1 none), its used flag
-    s32            hidden_used = 0;
 };
 
 constexpr int kFxPackBytes = 2 * 1024 * 1024;
@@ -388,10 +377,63 @@ constexpr int kOpenSoundSmall = FxTick(19.5f);
 constexpr int kOpenSoundBig = FxTick(14.5f);
 constexpr int kOpenHold = FxTick(79.0f);
 constexpr int kItemBlock = 0x3D; // (no other user on a floor: the Atla's is 0x3E, the stand-in's 0x3C)
+// coop-six6: the texture block of a body slot's held-up chest item (and its own gate key's): player 2's partner slot (and the resident's
+// slot 0) kItemBlock as before; players 3-6's slots 160 to 163 (texture.hpp kTextureBlockCount 164), so every opener's item on a copy
+// has pictures of its own (one copy draws at most five other openers: player 1's chest is retail's presentation on his own copy).
+constexpr int kMoreItemBlocks = 160;
+
+int ItemBlockOf(int slot) {
+    return slot >= 2 && slot < kMaxPlayers && !Mutated("item_one_a_copy") ? kMoreItemBlocks + slot - 2 : kItemBlock;
+}
+
+// coop-atlaopen: the item an opener found, held up over the box (retail's itemBoxModel), on the copies that draw its opening: its
+// files, its model and texture (block ItemBlockOf), its full size, how it bobs. coop-six6: one a body slot (was one a copy).
+struct ChestItem {
+    u_int         *files = nullptr;
+    u_char        *model = nullptr;
+    CDataAlloc2<1> arena;
+    CFrame        *item = nullptr;
+    float          full = 1.0f;
+    float          bob = -PI;
+};
+ChestItem g_chest_items[kMaxPlayers];
+
+ChestItem &ItemOf() {
+    return g_chest_items[Mutated("item_one_a_copy") ? kPartnerSlot : CurSlot()];
+}
 constexpr int kItemFileBytes = 1024 * 1024;
 constexpr int kItemQuads = 0x10000;
 
 OpeningFx *g_fx = nullptr;
+
+// coop-six6 (the others' copies, any number of openers at once): each opening's own glow and box state, by body slot; the models are
+// g_fx's, shared, posed for each opening as it is drawn (its effect kind, its effect frame, its box). Draw only, never in the state set.
+// DC_COOP_MUTATE=glow_one_a_copy (twin): one opening's glow a copy, a second opener's not drawn while another's plays, as before.
+struct ChestGlow {
+    int   playing = -1;   // 0 small, 1 large, -1 none
+    float time = 0.0f;    // the effect's frame (retail's: 10 to 79, 0.5 a tick)
+    float at[4] = {};     // where it stands (the box)
+    int   hidden_box = -1; // the floor's box left out of this frame's DrawItemBox (-1 none), its used flag
+    s32   hidden_used = 0;
+    float box_drawn = 0.0f;
+    float glow_drawn = 0.0f;
+    float item_drawn = 0.0f;
+    bool  said = false;   // its first draw said
+};
+ChestGlow g_chest_glows[kMaxPlayers];
+
+ChestGlow &GlowOf() {
+    return g_chest_glows[CurSlot()];
+}
+
+bool AnotherGlowPlays() {
+    for (int slot = 0; slot < kMaxPlayers; slot++) {
+        if (slot != CurSlot() && g_chest_glows[slot].playing >= 0) {
+            return true;
+        }
+    }
+    return false;
+}
 
 void StepOpeningFx();
 bool DrawsPartnerPresentation();
@@ -440,16 +482,23 @@ void StartOpeningFx(const float *box, bool big) {
         return;
     }
 
-    int           i = big ? 1 : 0;
-    CMotionModel *fx = g_fx->fx[i];
-    sceVu0FVECTOR at = {box[0], box[1], box[2], 1.0f};
+    int        i = big ? 1 : 0;
+    ChestGlow &glow = GlowOf();
 
-    fx->frame->SetPosition(at);
-    fx->frame->SetRotation(0.0f, 0.0f, 0.0f);
-    fx->current_motion = 0;
-    fx->motion.state.time = 10.0f;
-    fx->Step();
-    g_fx->playing = i;
+    if (AnotherGlowPlays() && Mutated("glow_one_a_copy")) { // (the twin: one opening's glow a copy, as before)
+        std::fprintf(stderr, "coop: player %d's chest glow not drawn on this copy: another's plays (glow_one_a_copy)\n", BodyPlayer());
+        return;
+    }
+    glow = ChestGlow{};
+    glow.at[0] = box[0];
+    glow.at[1] = box[1];
+    glow.at[2] = box[2];
+    glow.at[3] = 1.0f;
+    glow.time = 10.5f; // (retail's frame 10, stepped once as the effect's Step does)
+    glow.playing = i;
+    if (g_fx->item_owner < 0 && Mutated("item_one_a_copy")) {
+        g_fx->item_owner = CurSlot();
+    }
     StepOpeningFx();
 
     if (ShowsPartnerChest() && !Mutated("chestlid")) { // coop-chestfix; coop-chestseen: every copy
@@ -460,16 +509,30 @@ void StartOpeningFx(const float *box, bool big) {
 // Each tick of her opening: the effect's next frame (coop-opt7 step 4: its camera, coop-openercam's on her copy, is gone: her
 // copy shows retail's own presentation).
 void StepOpeningFx() {
-    if (g_fx == nullptr || g_fx->playing < 0) {
+    ChestGlow &glow = GlowOf(); // (coop-six6: the body in scope's own opening)
+
+    if (g_fx == nullptr || glow.playing < 0) {
         return;
     }
 
-    CMotionModel *fx = g_fx->fx[g_fx->playing];
-
     // coop-atlaopen: none past 79, where retail's stops and holds (stepped on, the effect's motion ran out at 80 and started
     // over at 10, its camera and the item's growth with it).
-    if (fx->motion.state.time < 79.0f || Mutated("chestquick")) {
-        fx->Step();
+    if (glow.time < 79.0f || Mutated("chestquick")) {
+        glow.time += 0.5f;
+        if (glow.time >= 80.0f) {
+            glow.time = 10.5f; // (chestquick's: the motion over, from its start again)
+        }
+    }
+}
+
+// The end of the body in scope's opening glow on this copy (and its item's, when the item is its).
+void EndOpeningGlow() {
+    if (g_fx == nullptr) {
+        return;
+    }
+    GlowOf().playing = -1;
+    if (g_fx->item_owner == CurSlot()) {
+        g_fx->item_owner = -1;
     }
 }
 
@@ -532,9 +595,10 @@ bool LoadOpeningBox() {
 }
 
 // Whether this copy draws the partner's own presentations (her chest's and Atla's): her copy. (Unlinked, the one screen
-// is player 1's view, as before.)
+// is player 1's view, as before.) coop-six6: the body in scope's own copy (players 3-6 with copies of their own; outside any scope the
+// partner body's, player 2's, as before).
 bool DrawsPartnerPresentation() {
-    return NetplayLocalPlayer() == 2;
+    return NetplayLocalPlayer() == BodyPlayer();
 }
 
 // coop-chestseen (Jep's 2026-11-03 ask: player 1 sees her chest open, the item rising with its light and floating there until
@@ -551,42 +615,46 @@ void LoadOpeningItem(const float *box, bool big, int item_no) {
     if (!ShowsPartnerChest() || Mutated("chestitem") || !LoadOpeningFx()) {
         return;
     }
+    if (Mutated("item_one_a_copy") && g_fx->item_owner != CurSlot()) { // (the twin: one item a copy)
+        std::fprintf(stderr, "coop: player %d's chest item not drawn on this copy: slot %d's is up\n", BodyPlayer(), g_fx->item_owner);
+        return;
+    }
 
-    if (g_fx->item_files == nullptr) {
-        g_fx->item_files = reinterpret_cast<u_int *>(new (std::align_val_t{64}) u_char[2 * kItemFileBytes]);
-        g_fx->item_model = new (std::align_val_t{64}) u_char[static_cast<size_t>(kItemQuads) * 16];
+    if (ItemOf().files == nullptr) {
+        ItemOf().files = reinterpret_cast<u_int *>(new (std::align_val_t{64}) u_char[2 * kItemFileBytes]);
+        ItemOf().model = new (std::align_val_t{64}) u_char[static_cast<size_t>(kItemQuads) * 16];
     }
 
     char   model_path[64];
     char   texture_path[64];
     int    model_size = 0;
     int    texture_size = 0;
-    u_int *texture = reinterpret_cast<u_int *>(reinterpret_cast<u_char *>(g_fx->item_files) + kItemFileBytes);
+    u_int *texture = reinterpret_cast<u_int *>(reinterpret_cast<u_char *>(ItemOf().files) + kItemFileBytes);
 
-    g_fx->item = nullptr;
-    g_fx->item_drawn = 0.0f;
+    ItemOf().item = nullptr;
+    GlowOf().item_drawn = 0.0f;
     BtGetItemNamePath(model_path, texture_path, item_no);
 
-    if (LoadFile(model_path, g_fx->item_files, &model_size) == 0 || model_size <= 0 || model_size > kItemFileBytes ||
+    if (LoadFile(model_path, ItemOf().files, &model_size) == 0 || model_size <= 0 || model_size > kItemFileBytes ||
         LoadFile(texture_path, texture, &texture_size) == 0 || texture_size <= 0 || texture_size > kItemFileBytes) {
         std::fprintf(stderr, "coop: cannot load %s for her chest's item\n", model_path);
         return;
     }
 
-    g_fx->item_arena.base = g_fx->item_model;
-    g_fx->item_arena.buffer = g_fx->item_model;
-    g_fx->item_arena.used = 0;
-    g_fx->item_arena.limit = kItemQuads;
-    SetTempTexture(kItemBlock, (char *) texture);
-    g_fx->item = LoadMDSFile(g_fx->item_files, &g_fx->item_arena, 0, NULL, NULL);
+    ItemOf().arena.base = ItemOf().model;
+    ItemOf().arena.buffer = ItemOf().model;
+    ItemOf().arena.used = 0;
+    ItemOf().arena.limit = kItemQuads;
+    SetTempTexture(ItemBlockOf(CurSlot()), (char *) texture);
+    ItemOf().item = LoadMDSFile(ItemOf().files, &ItemOf().arena, 0, NULL, NULL);
 
-    if (g_fx->item == nullptr) {
+    if (ItemOf().item == nullptr) {
         return;
     }
 
     sceVu0FVECTOR at = {box[0], box[1] + 13.0f, box[2], 1.0f};
 
-    g_fx->item_full = 1.0f;
+    ItemOf().full = 1.0f;
 
     if (big) { // as BtGetTreasureboxBig_Loop lays the weapon by its owner
         int user = ((CDngStatusData *) UserStatus)->CheckWeaponUser(item_no);
@@ -594,31 +662,31 @@ void LoadOpeningItem(const float *box, bool big, int item_no) {
         at[0] -= 5.0f;
 
         if (user == CHARA_XIAO) {
-            g_fx->item->SetRotation(-HALF_PI, -HALF_PI, 0.0f);
+            ItemOf().item->SetRotation(-HALF_PI, -HALF_PI, 0.0f);
             at[0] += 3.5f;
         } else if (user == CHARA_OSMOND) {
-            g_fx->item->SetRotation(-HALF_PI, PI_SHORT, 0.0f);
+            ItemOf().item->SetRotation(-HALF_PI, PI_SHORT, 0.0f);
             at[0] += 2.5f;
         } else if (user == CHARA_RUBY) {
-            g_fx->item->SetRotation(0.0f, HALF_PI_SHORT, 0.0f);
+            ItemOf().item->SetRotation(0.0f, HALF_PI_SHORT, 0.0f);
             at[0] += 3.5f;
-            g_fx->item_full = 2.0f;
+            ItemOf().full = 2.0f;
         } else {
-            g_fx->item->SetRotation(HALF_PI, 0.0f, HALF_PI);
+            ItemOf().item->SetRotation(HALF_PI, 0.0f, HALF_PI);
         }
     }
 
-    g_fx->item->SetPosition(at);
-    g_fx->item->SetScale(0.01f, 0.01f, 0.01f);
-    g_fx->item_bob = -PI;
-    std::printf("coop: partner chest item %s, %d quadwords\n", model_path, g_fx->item_arena.used);
+    ItemOf().item->SetPosition(at);
+    ItemOf().item->SetScale(0.01f, 0.01f, 0.01f);
+    ItemOf().bob = -PI;
+    std::printf("coop: partner chest item %s, %d quadwords\n", model_path, ItemOf().arena.used);
 }
 
 void FreeOpeningItem() {
-    if (g_fx != nullptr && g_fx->item != nullptr) {
-        g_fx->item = nullptr;
-        g_fx->item_drawn = 0.0f;
-        TexManager.DeleteTextureBlock(kItemBlock);
+    if (g_fx != nullptr && ItemOf().item != nullptr && (!Mutated("item_one_a_copy") || g_fx->item_owner < 0 || g_fx->item_owner == CurSlot())) { // (coop-six6: its own)
+        ItemOf().item = nullptr;
+        GlowOf().item_drawn = 0.0f;
+        TexManager.DeleteTextureBlock(ItemBlockOf(CurSlot()));
         TexManager.CleanUpTextureList();
     }
 }
@@ -682,7 +750,7 @@ void StartOpening(const float *box, bool big, bool local = false, bool others = 
 // gives an attachment, the map or the magic crystal; a large one a weapon. One the party has no room
 // for (or a weapon its owner already has ten of) says so and stays shut.
 void OpenBox(int active, int entry_no, bool big) {
-    MessageBy       by(2); // coop-itemprompt: its messages are hers
+    MessageBy       by(BodyPlayer()); // coop-itemprompt: its messages are hers (coop-six6: the body's player's)
     CDngStatusData *status = (CDngStatusData *) UserStatus;
     TREASURE_BOX   &box = NowDngMap->boxes[entry_no];
     int             item_no = box.item_no;
@@ -792,20 +860,32 @@ constexpr float kAtlaFront = 9.4f; // coop-openpos: where retail's Atla pose sta
 
 AtlaFx *g_atla = nullptr;
 // coop-actorswap: the way she faces through her Atla, and the effect's turn toward her (radians about y), set by TakeAtla.
-float g_atla_face = -PI;
-float g_atla_end = -PI; // the way she faces as it ends (retail turns the player round: CharaMain.SetRotation(0, -PI, 0))
-float g_atla_turn = 0.0f;
+// coop-six6 (B4: Atlas per player): every field of the partner's Atla pose below is one record per body slot (g_atla_poses, by slot;
+// AtlaOf(): the body in scope's), so players 3-6 take Atlas in their own bodies as player 2 does. Outside any scope the partner slot's,
+// as these were. In the state set by name (coop::*::g_atla_*), as they were.
+struct AtlaPose {
+    float face = -PI;
+    float end = -PI; // the way she faces as it ends (retail turns the player round: CharaMain.SetRotation(0, -PI, 0))
+    float turn = 0.0f;
+    float slide_from[2] = {};
+    float slide_to[2] = {};
+    int   slide = 0;     // ticks of the slide left
+    int   name = -1;     // coop-joinfix: her Atla's id, its name still to show at the presentation's end; -1 none
+    bool  pose = false;  // coop-atlaswap
+    float pose_ball[2] = {};
+    bool  carry_on = false; // coop-atlacam
+    float carry[2] = {};
+};
+AtlaPose g_atla_poses[kMaxPlayers];
+
+AtlaPose &AtlaOf() {
+    return g_atla_poses[CurSlot()];
+}
 // coop-actorswap (Jep, 2026-10-31: "I don't want her to just jump on P1's screen, but I want the cinematic to look proper too"):
 // closer to the ball than retail's pose stands Toan (kAtlaFront), she backs straight away from it to that distance over
 // kAtlaSlideTicks of her presentation (a short step back on his screen, not a jump); from farther out she does not move.
 constexpr int kAtlaSlideTicks = 10;
-float g_atla_slide_from[2] = {};
-float g_atla_slide_to[2] = {};
-int   g_atla_slide = 0; // ticks of the slide left
-int     g_atla_name = -1; // coop-joinfix: her Atla's id, its name still to show at the presentation's end; -1 none
 // coop-atlaswap: the partner's Atla played with retail's own pose (Toan's 0x2E, then 0x2F), its frame on the ball (TakeAtla)
-bool    g_atla_pose = false;
-float   g_atla_pose_ball[2] = {};
 // coop-atlacam (the developer's v0.2 rc4 playtest: "the camera for the Atla cutscene for Xiao is way off on starting and ending
 // position"): her stance's grab carries her body out in front of her frame (Xiao's root key 9.1 on her +z through the grab and
 // the hold), so with her frame where she pressed (9.4 to 13 out) her body stood 18.5 to 22 out, and retail's camera, which the
@@ -815,8 +895,6 @@ float   g_atla_pose_ball[2] = {};
 // where her body stood, so the hand-back starts from what the screen showed. The partner's: CurBody().pos is that place, her
 // frame the carry back from it while she is posed (PartnerFramePlace). DC_COOP_MUTATE=atlacarry_off (twin): her frame where
 // she pressed (closer: the step back to 9.4), the carry on top, as before.
-bool  g_atla_carry_on = false;
-float g_atla_carry[2] = {}; // the carry in the world's axes (her frame to her body)
 
 // The grab's carry in a body's own axes (x across, z forward): its skeleton's root at the grab's first frame less at the idle's
 // (motion 0), from the TRANSLATION keys of the root frame. False (no carry) when the body has no such motion or root.
@@ -957,16 +1035,16 @@ bool LoadAtlaFx() {
     return true;
 }
 
-// Her Atla's name (g_atla_name), as retail's presentation shows it at its end.
+// Her Atla's name (AtlaOf().name), as retail's presentation shows it at its end.
 void ShowAtlaName() {
-    if (g_atla_name < 0) {
+    if (AtlaOf().name < 0) {
         return;
     }
     {
         MessageBy by(2); // coop-itemprompt: on her screen only
         // coop-atlacross: retail's own count (BtAtraGetShort_Loop step 1: AtraGetMes(..., 0x28)); DC_COOP_MUTATE=atlaname_hang
         // (twin): 0x96, the presentation's end left to the message's own wait, as coop-closetitem had it.
-        AtraGetMes(selectMapNo, g_atla_name, Mutated("atlaname_hang") ? 0x96 : kAtlaNameTicks);
+        AtraGetMes(selectMapNo, AtlaOf().name, Mutated("atlaname_hang") ? 0x96 : kAtlaNameTicks);
     }
 
     // coop-closetitem (Jep, 2026-10-31: "for xiao it should wait for x", the X that ends the presentation): the name stays up
@@ -978,9 +1056,9 @@ void ShowAtlaName() {
     }
 
     DngMessMan.hide_timer = 0x96;
-    std::printf("coop: partner's Atla name shown (id %d) at effect frame %.1f\n", g_atla_name,
+    std::printf("coop: partner's Atla name shown (id %d) at effect frame %.1f\n", AtlaOf().name,
                 g_atla != nullptr && g_atla->chara != nullptr ? g_atla->chara->motion_type.state.time : -1.0f);
-    g_atla_name = -1;
+    AtlaOf().name = -1;
 }
 
 // Her pose as her Atla starts (every copy): Toan's retail pose, her chest set's standing grab, or idle.
@@ -989,7 +1067,7 @@ void AtlaPoseStart() {
     // usually when opening a chest ... not an animation where she kneels first"): retail's Atla pose (0x2E/0x2F) is in Toan's
     // pack alone, so she stood idle; she plays her own chest set's standing grab instead (kAtlaGrab), from its first frame.
     // DC_COOP_MUTATE=atlagrab: idle, as before (twin).
-    if (g_atla_pose) { // coop-atlaswap: Toan's own, as retail's
+    if (AtlaOf().pose) { // coop-atlaswap: Toan's own, as retail's
         PlayMotion(kAtlaPose, ChestPlayFlags(2));
     } else if (!Mutated("atlagrab") && LoadChestMotions() && ChestMotionFrames(kAtlaGrab) > 0) {
         PlayMotion(kAtlaGrab, ChestPlayFlags(2));
@@ -1012,7 +1090,7 @@ void StartAtlaFx(const float *ball, bool others = false, const float *turn = nul
     sceVu0FVECTOR at = {ball[0], ball[1], ball[2], 1.0f};
 
     g_atla->chara->SetPosition(at);
-    g_atla->chara->SetRotation(0.0f, turn != nullptr ? *turn : g_atla_turn, 0.0f);
+    g_atla->chara->SetRotation(0.0f, turn != nullptr ? *turn : AtlaOf().turn, 0.0f);
     g_atla->chara->SetMotion(0, 6);
     // (coop-atlaopen: the effect's motion carries a camera's zoom, MOTION_KEY_CAMERA_FOV, which sets the game's one projection:
     // with no camera it never moves anyone's view)
@@ -1029,8 +1107,8 @@ void StartAtlaFx(const float *ball, bool others = false, const float *turn = nul
     PartnerSpecialLoad(1); // coop-atlaopen: her Atla's chime
     AtlaPoseStart();
     std::printf("coop: partner Atla presentation starts at (%.1f %.1f %.1f), she stands (%.1f %.1f) facing %.3f, effect turned %.3f, steps to (%.1f %.1f)\n",
-                ball[0], ball[1], ball[2], CurBody().pos[0], CurBody().pos[2], g_atla_face, g_atla_turn,
-                g_atla_slide > 0 ? g_atla_slide_to[0] : CurBody().pos[0], g_atla_slide > 0 ? g_atla_slide_to[1] : CurBody().pos[2]);
+                ball[0], ball[1], ball[2], CurBody().pos[0], CurBody().pos[2], AtlaOf().face, AtlaOf().turn,
+                AtlaOf().slide > 0 ? AtlaOf().slide_to[0] : CurBody().pos[0], AtlaOf().slide > 0 ? AtlaOf().slide_to[1] : CurBody().pos[2]);
 }
 
 // Each tick of it: the effect's next frame; true while it plays (she stands still).
@@ -1091,13 +1169,13 @@ bool StepAtlaFx() {
         g_atla->chara->Step();
         AtlaFlyToOpener(g_atla->chara, ActorNumber(1)); // coop-atlafly (her own, the partner's body)
 
-        if (g_atla_slide > 0) { // coop-actorswap: her step back to retail's distance
-            const float t = (float) (kAtlaSlideTicks - --g_atla_slide) / (float) kAtlaSlideTicks;
+        if (AtlaOf().slide > 0) { // coop-actorswap: her step back to retail's distance
+            const float t = (float) (kAtlaSlideTicks - --AtlaOf().slide) / (float) kAtlaSlideTicks;
 
-            CurBody().pos[0] = g_atla_slide_from[0] + (g_atla_slide_to[0] - g_atla_slide_from[0]) * t;
-            CurBody().pos[2] = g_atla_slide_from[1] + (g_atla_slide_to[1] - g_atla_slide_from[1]) * t;
+            CurBody().pos[0] = AtlaOf().slide_from[0] + (AtlaOf().slide_to[0] - AtlaOf().slide_from[0]) * t;
+            CurBody().pos[2] = AtlaOf().slide_from[1] + (AtlaOf().slide_to[1] - AtlaOf().slide_from[1]) * t;
             CurBody().chara->frame->SetPosition(CurBody().pos[0], CurBody().pos[1], CurBody().pos[2]);
-            if (g_atla_slide == 0) {
+            if (AtlaOf().slide == 0) {
                 std::fprintf(stderr, "coop: partner stepped back to (%.1f %.1f) for her Atla\n", CurBody().pos[0], CurBody().pos[2]);
             }
         }
@@ -1115,7 +1193,7 @@ bool StepAtlaFx() {
                 lamp->GetWorldPosition(world, up);
             }
             std::fprintf(stderr, "coop-debug: atla geometry: effect at (%.1f %.1f) turned %.3f; light (%.1f %.1f); her (%.1f %.1f) facing %.3f\n",
-                         g_atla->chara->pos[0], g_atla->chara->pos[2], g_atla_turn, world[0], world[2], CurBody().pos[0], CurBody().pos[2], g_atla_face);
+                         g_atla->chara->pos[0], g_atla->chara->pos[2], AtlaOf().turn, world[0], world[2], CurBody().pos[0], CurBody().pos[2], AtlaOf().face);
         }
 
         // coop-actorswap: where her grab stands a few ticks in (r-chest-motion reads it).
@@ -1143,7 +1221,7 @@ bool StepAtlaFx() {
                     g_atla->chara->motion_type.state.time);
         ShowAtlaName(); // coop-joinfix (before the ticks go: its line says the effect frame it ended at)
 
-        if (g_atla_pose) { // coop-atlaswap: Toan's pose from the effect's end, as retail's step 1 sets it (motion_no 0x2F)
+        if (AtlaOf().pose) { // coop-atlaswap: Toan's pose from the effect's end, as retail's step 1 sets it (motion_no 0x2F)
             PlayMotion(kAtlaPoseEnd, ChestPlayFlags(0));
         }
 
@@ -1157,18 +1235,18 @@ bool StepAtlaFx() {
 
     g_atla->ticks = 0;
 
-    if (CurBody().motion == kAtlaGrab || g_atla_pose) { // coop-actorswap: her grab ends with the presentation (Toan's pose too)
+    if (CurBody().motion == kAtlaGrab || AtlaOf().pose) { // coop-actorswap: her grab ends with the presentation (Toan's pose too)
         PlayMotion(0, 0);
     }
-    g_atla_pose = false; // coop-atlaswap: her frame back on her place (PartnerFramePlace), where the pose stood her body
+    AtlaOf().pose = false; // coop-atlaswap: her frame back on her place (PartnerFramePlace), where the pose stood her body
 
     // coop-atlaopen: as retail's presentation ends, she turns round (CharaMain.SetRotation(0, -PI, 0)); coop-actorswap: round
-    // from the way the effect was turned to her, so toward the ball (g_atla_end).
+    // from the way the effect was turned to her, so toward the ball (AtlaOf().end).
     if (!Mutated("atlaside")) {
-        CurBody().chara->frame->SetRotation(0.0f, g_atla_end, 0.0f);
-        CurBody().heading[0] = sinf(g_atla_end);
+        CurBody().chara->frame->SetRotation(0.0f, AtlaOf().end, 0.0f);
+        CurBody().heading[0] = sinf(AtlaOf().end);
         CurBody().heading[1] = 0.0f;
-        CurBody().heading[2] = cosf(g_atla_end);
+        CurBody().heading[2] = cosf(AtlaOf().end);
     }
 
     return false;
@@ -1274,14 +1352,14 @@ bool  g_atla_player_carried = false;
 float g_atla_player_body[2] = {};
 
 // The stance her Atla stands her in (TakeAtla's rules below; coop-opt7: her world half's too, PartnerPresentAtla): her place,
-// the way she faces, the effect's turn toward her and her step back, or Toan's retail pose (g_atla_pose). Every copy alike.
+// the way she faces, the effect's turn toward her and her step back, or Toan's retail pose (AtlaOf().pose). Every copy alike.
 void AtlaStanceAt(const float *ball) {
-    g_atla_carry_on = false;
-    g_atla_carry[0] = g_atla_carry[1] = 0.0f;
-    g_atla_turn = 0.0f;
-    g_atla_face = -PI;
-    g_atla_end = -PI;
-    g_atla_pose = false;
+    AtlaOf().carry_on = false;
+    AtlaOf().carry[0] = AtlaOf().carry[1] = 0.0f;
+    AtlaOf().turn = 0.0f;
+    AtlaOf().face = -PI;
+    AtlaOf().end = -PI;
+    AtlaOf().pose = false;
     if (!Mutated("atlaside")) {
         bool centre = Mutated("atlacentre");
         bool jump = centre || Mutated("atlajump");
@@ -1290,15 +1368,15 @@ void AtlaStanceAt(const float *ball) {
             CurBody().pos[0] = ball[0];
             CurBody().pos[2] = ball[2] + (centre ? 0.0f : kAtlaFront);
             CurBody().chara->frame->SetPosition(CurBody().pos[0], CurBody().pos[1], CurBody().pos[2]);
-            g_atla_face = centre ? 0.0f : -PI;
+            AtlaOf().face = centre ? 0.0f : -PI;
         } else {
             const AtlaStance stance = StanceAt(ball, CurBody().pos);
 
-            g_atla_turn = stance.turn;
-            g_atla_face = stance.face;
-            g_atla_end = stance.end;
+            AtlaOf().turn = stance.turn;
+            AtlaOf().face = stance.face;
+            AtlaOf().end = stance.end;
 
-            g_atla_slide = 0;
+            AtlaOf().slide = 0;
             // coop-atlaswap (Jep's 2026-11-02 playtest: "if P2 touches atla as toan he stands in the wrong spot in the
             // cutscene"): after a swap her member is Toan, whose chest set holds retail's Atla pose (0x2E: frame on the ball, his
             // body carried 9.4 out, facing it, reaching up). Her stance's chest grab (kAtlaGrab, the big chest's opening) carried
@@ -1306,11 +1384,11 @@ void AtlaStanceAt(const float *ball) {
             // off in the corner, retail's in frame). Toan plays retail's pose, its frame on the ball turned to where he stood, so
             // the pose stands his body 9.4 out on his side, as retail's on its +z; his place is there through it (no step back).
             // DC_COOP_MUTATE=atlaswap_toangrab: the grab, as before (the twin).
-            g_atla_pose = CurBody().loaded_chara == CHARA_TOAN && !Mutated("atlaswap_toangrab") && LoadChestMotions() &&
+            AtlaOf().pose = CurBody().loaded_chara == CHARA_TOAN && !Mutated("atlaswap_toangrab") && LoadChestMotions() &&
                           ChestMotionFrames(kAtlaPose) > 0;
-            if (g_atla_pose) {
-                g_atla_pose_ball[0] = ball[0];
-                g_atla_pose_ball[1] = ball[2];
+            if (AtlaOf().pose) {
+                AtlaOf().pose_ball[0] = ball[0];
+                AtlaOf().pose_ball[1] = ball[2];
                 CurBody().pos[0] = stance.to[0];
                 CurBody().pos[2] = stance.to[1];
             } else if (!Mutated("atlacarry_off")) { // coop-atlacam: her body on retail's place, her frame the grab's carry back
@@ -1319,22 +1397,22 @@ void AtlaStanceAt(const float *ball) {
                 CurBody().pos[0] = stance.to[0];
                 CurBody().pos[2] = stance.to[1];
                 if (!Mutated("atlagrab") && LoadChestMotions() && ChestMotionFrames(kAtlaGrab) > 0 && GrabCarry(CurBody().chara, carry)) {
-                    CarryInWorld(carry, stance.face, g_atla_carry);
-                    g_atla_carry_on = true;
+                    CarryInWorld(carry, stance.face, AtlaOf().carry);
+                    AtlaOf().carry_on = true;
                 }
             } else if (stance.slides) {
-                g_atla_slide_from[0] = CurBody().pos[0];
-                g_atla_slide_from[1] = CurBody().pos[2];
-                g_atla_slide_to[0] = stance.to[0];
-                g_atla_slide_to[1] = stance.to[1];
-                g_atla_slide = kAtlaSlideTicks;
+                AtlaOf().slide_from[0] = CurBody().pos[0];
+                AtlaOf().slide_from[1] = CurBody().pos[2];
+                AtlaOf().slide_to[0] = stance.to[0];
+                AtlaOf().slide_to[1] = stance.to[1];
+                AtlaOf().slide = kAtlaSlideTicks;
             }
         }
 
-        CurBody().chara->frame->SetRotation(0.0f, g_atla_face, 0.0f);
-        CurBody().heading[0] = sinf(g_atla_face);
+        CurBody().chara->frame->SetRotation(0.0f, AtlaOf().face, 0.0f);
+        CurBody().heading[0] = sinf(AtlaOf().face);
         CurBody().heading[1] = 0.0f;
-        CurBody().heading[2] = cosf(g_atla_face);
+        CurBody().heading[2] = cosf(AtlaOf().face);
     }
 }
 
@@ -1380,7 +1458,7 @@ void TakeAtla(int active, int entry_no) {
     // shows the name as its presentation ends (BtAtraGetShort_Loop step 1, effect frame 129.5), so hers waits for her own
     // presentation's end too (StepAtlaFx); at once only when there is none to wait for. DC_COOP_MUTATE=atla_name_early (twin):
     // at the take, as before.
-    g_atla_name = atra_id;
+    AtlaOf().name = atra_id;
     if (g_atla == nullptr || g_atla->ticks == 0 || Mutated("atla_name_early")) {
         ShowAtlaName();
     }
@@ -1410,7 +1488,7 @@ KeyFx *g_key = nullptr;
 void FreeKeyModel() {
     if (g_key != nullptr && g_key->item != nullptr) {
         g_key->item = nullptr;
-        TexManager.DeleteTextureBlock(kItemBlock);
+        TexManager.DeleteTextureBlock(ItemBlockOf(CurSlot()));
         TexManager.CleanUpTextureList();
     }
 }
@@ -1465,7 +1543,7 @@ void LoadKeyFx(int item_no) {
     g_key->arena.buffer = g_key->model;
     g_key->arena.used = 0;
     g_key->arena.limit = kItemQuads;
-    SetTempTexture(kItemBlock, (char *) texture);
+    SetTempTexture(ItemBlockOf(CurSlot()), (char *) texture);
     g_key->item = LoadMDSFile(g_key->files, &g_key->arena, 0, NULL, NULL);
 
     if (g_key->item == nullptr) {
@@ -1494,7 +1572,7 @@ void EndKeyPresentation(const char *why) {
         PlayMotion(0, 0);
     }
 
-    std::fprintf(stderr, "coop-keypres: her gate key %d presentation ends (%s)\n", CurBody().key_item, why);
+    std::fprintf(stderr, "coop-keypres: her gate key %d presentation ends (%s) (player %d)\n", CurBody().key_item, why, BodyPlayer());
     CurBody().key_stage = 0;
     CurBody().key_item = -1;
     CurBody().key_message = -1;
@@ -1503,7 +1581,7 @@ void EndKeyPresentation(const char *why) {
 
 // Her message for the key, up until she clears it, and the key held up.
 void HoldKeyUp() {
-    MessageBy by(2); // coop-itemprompt: on her screen only
+    MessageBy by(BodyPlayer()); // coop-itemprompt: on her screen only (coop-six6: the body's player's)
 
     ItemGetMes(CurBody().key_item, -1, -1, 0);
     CurBody().key_message = SystemMesNo;
@@ -1528,7 +1606,7 @@ bool StartKeyPresentation(int item_no) {
     CurBody().velocity[0] = CurBody().velocity[2] = 0.0f;
     CurBody().attacking = false;
     LoadKeyFx(item_no);
-    std::fprintf(stderr, "coop-keypres: her gate key %d presentation starts\n", item_no);
+    std::fprintf(stderr, "coop-keypres: her gate key %d presentation starts (player %d)\n", item_no, BodyPlayer()); // (coop-six6: whose)
 
     if (!HasMotion(kKeyPickMotion)) {
         HoldKeyUp();
@@ -1784,7 +1862,7 @@ CCameraFollow *OpeningCamera() {
 
 bool PartnerPresenting() {
     // (coop-opt7: her effect on the others' copies is draw only; the world's is her presentation's kind)
-    return CurBody().busy > 0 || PresentKindOf(2) != kPresentNone || (!PresentLocalOn() && g_atla != nullptr && g_atla->ticks > 0) ||
+    return CurBody().busy > 0 || PresentKindOf(BodyPlayer()) != kPresentNone || (!PresentLocalOn() && g_atla != nullptr && g_atla->ticks > 0) ||
            CurBody().key_stage > 0;
 }
 
@@ -1811,7 +1889,7 @@ void DrawPartnerPresentation() {
 
     // coop-p2hurt: her gate key in her hand, as DrawDungeon draws the player's (gateItemFlag).
     if (DrawsPartnerPresentation() && g_key != nullptr && g_key->item != nullptr && CurBody().key_stage > 0) {
-        TexManager.ReloadTexture(Vif1Packet, kItemBlock);
+        TexManager.ReloadTexture(Vif1Packet, ItemBlockOf(CurSlot()));
         MGDraw(g_key->item);
     }
 
@@ -1821,30 +1899,43 @@ void DrawPartnerPresentation() {
 
     // coop-atlaopen: as DrawDungeon draws the player's (itemOpenSmallFlag, itemOpenBigFlag): the glow, then the item, grown
     // from the effect's frame 50 to 55 and bobbing.
-    if (g_fx == nullptr || g_fx->playing < 0 || CurBody().busy == 0 || CurBody().open_tick < 0) {
+    ChestGlow &glow = GlowOf(); // (coop-six6: the body in scope's opening, its own state on the shared models)
+
+    if (g_fx == nullptr || glow.playing < 0 || CurBody().busy == 0 || CurBody().open_tick < 0) {
         return;
     }
 
-    CMotionModel *fx = g_fx->fx[g_fx->playing];
-    bool          big = g_fx->playing == 1;
+    CMotionModel *fx = g_fx->fx[glow.playing];
+    bool          big = glow.playing == 1;
+    float         time = glow.time;
 
-    g_fx->item_drawn = 0.0f;
-    float         time = fx->motion.state.time;
+    // the shared effect posed for this opening (its place, its frame), as StartOpeningFx stood it and its steps moved it
+    fx->frame->SetPosition(glow.at);
+    fx->frame->SetRotation(0.0f, 0.0f, 0.0f);
+    fx->current_motion = 0;
+    fx->motion.state.time = time - 0.5f; // Step adds the motion's 0.5
+    fx->Step();
+    if (!glow.said) {
+        glow.said = true;
+        std::fprintf(stderr, "coop: player %d's chest glow drawn on this copy (player %d's)\n", BodyPlayer(), NetplayLocalPlayer());
+    }
+
+    glow.item_drawn = 0.0f;
 
     // coop-chestfix: the opening box at the effect's frame, where the floor's box stands (PartnerBoxDrawBegin left that out).
-    g_fx->box_drawn = 0.0f;
-    g_fx->glow_drawn = 0.0f;
+    glow.box_drawn = 0.0f;
+    glow.glow_drawn = 0.0f;
 
-    if (g_fx->hidden_box >= 0 && g_fx->box[g_fx->playing] != nullptr) {
-        CMotionModel *box = g_fx->box[g_fx->playing];
+    if (glow.hidden_box >= 0 && g_fx->box[glow.playing] != nullptr) {
+        CMotionModel *box = g_fx->box[glow.playing];
 
-        box->frame->SetPosition(NowDngMap->boxes[g_fx->hidden_box].pos);
+        box->frame->SetPosition(NowDngMap->boxes[glow.hidden_box].pos);
         box->frame->SetRotation(0.0f, 0.0f, 0.0f);
         box->current_motion = 0;
         box->motion.state.time = time - 0.5f; // Step adds the motion's 0.5
         box->Step();
         box->Draw();
-        g_fx->box_drawn = box->motion.state.time;
+        glow.box_drawn = box->motion.state.time;
     }
 
     TexManager.ReloadTexture(Vif1Packet, 0x16);
@@ -1854,31 +1945,31 @@ void DrawPartnerPresentation() {
     } else {
         fx->Draw();
     }
-    g_fx->glow_drawn = time;
+    glow.glow_drawn = time;
 
-    if (g_fx->item == nullptr || time <= 50.0f) {
+    if (ItemOf().item == nullptr || (Mutated("item_one_a_copy") && g_fx->item_owner != CurSlot()) || time <= 50.0f) { // (coop-six6: its own item)
         return;
     }
 
-    float scale = g_fx->item_full * std::min(1.0f, 0.2f * (time - 50.0f));
+    float scale = ItemOf().full * std::min(1.0f, 0.2f * (time - 50.0f));
     float lift[4];
     float held[4];
 
-    g_fx->item->SetScale(scale, scale, scale);
-    g_fx->item_bob += 0.10471976f;
+    ItemOf().item->SetScale(scale, scale, scale);
+    ItemOf().bob += 0.10471976f;
 
-    if (g_fx->item_bob >= PI) {
-        g_fx->item_bob -= TWO_PI;
+    if (ItemOf().bob >= PI) {
+        ItemOf().bob -= TWO_PI;
     }
 
-    sceVu0CopyVector(held, g_fx->item->position);
+    sceVu0CopyVector(held, ItemOf().item->position);
     sceVu0CopyVector(lift, held);
-    lift[1] += (big ? 0.03f : 0.5f) * sinf(g_fx->item_bob);
-    g_fx->item->SetPosition(lift);
-    TexManager.ReloadTexture(Vif1Packet, kItemBlock);
-    MGDraw(g_fx->item);
-    g_fx->item->SetPosition(held);
-    g_fx->item_drawn = scale;
+    lift[1] += (big ? 0.03f : 0.5f) * sinf(ItemOf().bob);
+    ItemOf().item->SetPosition(lift);
+    TexManager.ReloadTexture(Vif1Packet, ItemBlockOf(CurSlot()));
+    MGDraw(ItemOf().item);
+    ItemOf().item->SetPosition(held);
+    glow.item_drawn = scale;
 }
 
 // coop-chestfix: on her copy through her chest's opening, the floor's box she opens is left out of the frame's DrawItemBox
@@ -1886,28 +1977,57 @@ void DrawPartnerPresentation() {
 // PartnerBoxDrawEnd (CoopViewEnd), so the simulation never sees it. DC_COOP_MUTATE=chestlid (twin): the floor's box, lid open
 // at once, as before.
 void PartnerBoxDrawBegin() {
-    if (g_fx == nullptr || g_fx->playing < 0 || CurBody().open_tick < 0 || CurBody().open_box < 0 || NowDngMap == nullptr ||
-        !ShowsPartnerChest() || Mutated("chestlid") || g_fx->box[g_fx->playing] == nullptr) {
-        return;
+    // coop-six6 test hook (DC_COOP_TEST_GLOWS=1): every 30 floor draws, whose opening glows the last frame drew on this copy (draw only).
+    if (static const bool glows = TestEnvOn("DC_COOP_TEST_GLOWS"); glows) {
+        static int draws = 0;
+
+        if (++draws % 30 == 0) {
+            char line[64] = "";
+            int  at = 0;
+
+            for (int slot = 0; slot < kMaxPlayers; slot++) {
+                if (g_chest_glows[slot].playing >= 0 && g_chest_glows[slot].glow_drawn > 0.0f) {
+                    // (coop-six6: "itemN" after it when its held-up item drew too, "-0" when not)
+                    at += std::snprintf(line + at, sizeof line - at, " p%d%s%d", slot == kPartnerSlot ? 2 : slot + 1,
+                                        g_chest_glows[slot].item_drawn > 0.0f ? " item" : " -", g_chest_glows[slot].item_drawn > 0.0f ? (slot == kPartnerSlot ? 2 : slot + 1) : 0);
+                }
+            }
+            std::fprintf(stderr, "coop: test: chest glows drawn in one frame on player %d's copy:%s\n", NetplayLocalPlayer(), at > 0 ? line : " none");
+        }
     }
+    // (coop-six6: every opening's box: the floor's draw, CoopViewBegin, is out of any body's scope)
+    for (int slot = 0; g_fx != nullptr && NowDngMap != nullptr && slot < kMaxPlayers; slot++) {
+        ChestGlow &glow = g_chest_glows[slot];
 
-    TREASURE_BOX &box = NowDngMap->boxes[CurBody().open_box];
+        if (glow.playing < 0) {
+            continue;
+        }
+        BodyScope opener(slot);
 
-    g_fx->hidden_box = CurBody().open_box;
-    g_fx->hidden_used = box.used;
-    box.used = 0;
+        if (CurBody().open_tick < 0 || CurBody().open_box < 0 || !ShowsPartnerChest() || Mutated("chestlid") || g_fx->box[glow.playing] == nullptr) {
+            continue;
+        }
+
+        TREASURE_BOX &box = NowDngMap->boxes[CurBody().open_box];
+
+        glow.hidden_box = CurBody().open_box;
+        glow.hidden_used = box.used;
+        box.used = 0;
+    }
 }
 
 void PartnerBoxDrawEnd() {
-    if (g_fx == nullptr || g_fx->hidden_box < 0) {
-        return;
-    }
+    for (int slot = kMaxPlayers - 1; slot >= 0; slot--) { // (the other way round: two on one box put its flag back as it was)
+        ChestGlow &glow = g_chest_glows[slot];
 
-    if (NowDngMap != nullptr) {
-        NowDngMap->boxes[g_fx->hidden_box].used = g_fx->hidden_used;
+        if (glow.hidden_box < 0) {
+            continue;
+        }
+        if (NowDngMap != nullptr) {
+            NowDngMap->boxes[glow.hidden_box].used = glow.hidden_used;
+        }
+        glow.hidden_box = -1;
     }
-
-    g_fx->hidden_box = -1;
 }
 
 // coop-b4story (Jep's LAN pack 7 playtest, 2026-11-01: B4's miniboss dropped its boxes, "P1 opened a chest and P2 couldn't see
@@ -1923,7 +2043,7 @@ void HisPresentationBoxesDraw(const float *centre) {
 
     const int open = itemOpenSmallFlag != 0 ? 1 : itemOpenBigFlag != 0 ? 2 : 0;
 
-    if (open == 0 || !DrawsPartnerPresentation() || NowDngMap == nullptr) {
+    if (open == 0 || NetplayLocalPlayer() < 2 || NowDngMap == nullptr) { // (a copy not player 1's: coop-six6, players 3-6's too)
         said = open == 0 ? 0 : said;
         return;
     }
@@ -1968,16 +2088,16 @@ void HisPresentationBoxesDraw(const float *centre) {
 }
 
 float PartnerBoxDrawn() {
-    return g_fx != nullptr ? g_fx->box_drawn : 0.0f;
+    return g_fx != nullptr ? GlowOf().box_drawn : 0.0f;
 }
 
 float PartnerGlowDrawn() {
-    return g_fx != nullptr && CurBody().busy > 0 ? g_fx->glow_drawn : 0.0f;
+    return g_fx != nullptr && CurBody().busy > 0 ? GlowOf().glow_drawn : 0.0f;
 }
 
 bool PartnerPresentationLight(const float *stood, sceVu0FMATRIX light, sceVu0FMATRIX colour) {
     // Her old path's own light (unlinked, present_lockstep), else retail's from her copy's engine when the Atla is hers (coop-opt7e).
-    return AtlaLight(stood, light, colour) || PresentLight(ActorNumber(1), stood, light, colour);
+    return AtlaLight(stood, light, colour) || PresentLight(CurSlot() == kPartnerSlot ? ActorNumber(1) : BodyPlayer(), stood, light, colour); // (coop-six6)
 }
 
 float PartnerLightDrawn() {
@@ -1985,12 +2105,12 @@ float PartnerLightDrawn() {
 }
 
 float PartnerItemDrawn() {
-    return g_fx != nullptr && CurBody().busy > 0 ? g_fx->item_drawn : 0.0f;
+    return g_fx != nullptr && CurBody().busy > 0 ? GlowOf().item_drawn : 0.0f;
 }
 
 bool PartnerAtlaPresenting() {
     // (coop-opt7: the world's; her effect on the others' copies is draw only)
-    return PresentKindOf(2) == kPresentAtla || (!PresentLocalOn() && g_atla != nullptr && g_atla->ticks > 0);
+    return PresentKindOf(BodyPlayer()) == kPresentAtla || (!PresentLocalOn() && g_atla != nullptr && g_atla->ticks > 0);
 }
 
 namespace {
@@ -2059,7 +2179,7 @@ bool StepOpening(int pressed) {
     }
 
     if (CurBody().open_tick >= kOpenHold) {
-        MessageBy by(2); // coop-itemprompt: on her screen only
+        MessageBy by(BodyPlayer()); // coop-itemprompt: on her screen only (coop-six6: the body's player's)
         int       motion = (CurBody().open_big ? kOpenBig : kOpenSmall) + 1;
 
         if (ChestMotionFrames(motion) > 0) {
@@ -2090,8 +2210,9 @@ bool StepBusy(const InputPadState &pad) {
         LogPose();
     }
 
-    // coop-opt7 step 3: her own presentation (the world half; on her copy its engine), held until its end command
-    if (PresentStepFor(2)) {
+    // coop-opt7 step 3: her own presentation (the world half; on her copy its engine), held until its end command. coop-six6: the body
+    // in scope's player's (players 3-6 with copies of their own present as she does).
+    if (PresentStepFor(BodyPlayer())) {
         return true;
     }
 
@@ -2104,8 +2225,8 @@ bool StepBusy(const InputPadState &pad) {
     }
 
     if (CurBody().busy == 0) {
-        if (g_fx != nullptr) {
-            g_fx->playing = -1; // coop-openercam
+        if (g_fx != nullptr && GlowOf().playing >= 0) { // (coop-six6: its own body's; every body steps here)
+            EndOpeningGlow(); // coop-openercam
         }
         return false;
     }
@@ -2215,7 +2336,10 @@ int AtlaFlyBalls(CCharacter *fx, CFrame **balls) {
 
 // The opener's body on this copy (its skeleton's root, where retail's pose stands it), false when it has none here.
 bool AtlaOpenerBody(int opener, float *at) {
+    // (coop-six6: players 3-6's own body slot)
+    const Partner *other = opener >= 3 && opener <= kMaxPlayers ? &g_bodies[opener - 1] : nullptr;
     CFrame *body = opener == ActorNumber(0) ? (CFrame *) CharaFrame
+                   : other != nullptr ? (other->chara != nullptr ? other->chara->frame : nullptr)
                    : opener == ActorNumber(1) && CurBody().chara != nullptr ? CurBody().chara->frame
                                                                            : nullptr;
 
@@ -2384,32 +2508,32 @@ void PartnerPresentAtla(int entry, bool others, float *turn) {
 
     AtlaStanceAt(ball.pos);
     AtlaPoseStart();
-    *turn = g_atla_turn;
+    *turn = AtlaOf().turn;
     if (others) {
         StartAtlaFx(ball.pos, true);
         if (g_atla != nullptr && g_atla->ticks > 0) {
-            g_atla->opener = 2; // (the partner's body is player 2's)
-            std::printf("coop: player 2's Atla effect drawn on this copy from link tick %lld (its presentation is its opener's copy's)\n",
-                        (long long) NetplayLinkTick());
+            g_atla->opener = BodyPlayer(); // (the body's player: the partner's 2; coop-six6: players 3-6's own)
+            std::printf("coop: player %d's Atla effect drawn on this copy from link tick %lld (its presentation is its opener's copy's)\n",
+                        BodyPlayer(), (long long) NetplayLinkTick());
         }
     }
     // (the tests' line, as her old path's: x-atla-open reads the ball, her place, her facing and her step back)
     std::printf("coop: partner Atla presentation starts at (%.1f %.1f %.1f), she stands (%.1f %.1f) facing %.3f, effect turned %.3f, steps to (%.1f %.1f) (her presentation on her copy, member %d)\n",
-                ball.pos[0], ball.pos[1], ball.pos[2], CurBody().pos[0], CurBody().pos[2], g_atla_face, g_atla_turn,
-                g_atla_slide > 0 ? g_atla_slide_to[0] : CurBody().pos[0], g_atla_slide > 0 ? g_atla_slide_to[1] : CurBody().pos[2],
+                ball.pos[0], ball.pos[1], ball.pos[2], CurBody().pos[0], CurBody().pos[2], AtlaOf().face, AtlaOf().turn,
+                AtlaOf().slide > 0 ? AtlaOf().slide_to[0] : CurBody().pos[0], AtlaOf().slide > 0 ? AtlaOf().slide_to[1] : CurBody().pos[2],
                 CurBody().loaded_chara);
 }
 
 bool PartnerPresentStep(int kind, int ticks, bool others) {
     if (kind == kPresentAtla) {
         if (others) {
-            OthersAtlaFxStep(2);
+            OthersAtlaFxStep(BodyPlayer()); // (coop-six6: the body's player's)
         }
-        if (g_atla_slide > 0) { // coop-actorswap: her step back to retail's distance
-            const float t = (float) (kAtlaSlideTicks - --g_atla_slide) / (float) kAtlaSlideTicks;
+        if (AtlaOf().slide > 0) { // coop-actorswap: her step back to retail's distance
+            const float t = (float) (kAtlaSlideTicks - --AtlaOf().slide) / (float) kAtlaSlideTicks;
 
-            CurBody().pos[0] = g_atla_slide_from[0] + (g_atla_slide_to[0] - g_atla_slide_from[0]) * t;
-            CurBody().pos[2] = g_atla_slide_from[1] + (g_atla_slide_to[1] - g_atla_slide_from[1]) * t;
+            CurBody().pos[0] = AtlaOf().slide_from[0] + (AtlaOf().slide_to[0] - AtlaOf().slide_from[0]) * t;
+            CurBody().pos[2] = AtlaOf().slide_from[1] + (AtlaOf().slide_to[1] - AtlaOf().slide_from[1]) * t;
             CurBody().chara->frame->SetPosition(CurBody().pos[0], CurBody().pos[1], CurBody().pos[2]);
         }
         if (ticks == 6) { // coop-actorswap: where her grab stands a few ticks in (r-chest-motion reads it)
@@ -2421,7 +2545,7 @@ bool PartnerPresentStep(int kind, int ticks, bool others) {
             }
         }
         // coop-atlaswap: Toan's pose from the effect's end (frame 129.5, its tick), as retail's step 1 sets it (motion_no 0x2F)
-        if (ticks == kAtlaEndTick && g_atla_pose) {
+        if (ticks == kAtlaEndTick && AtlaOf().pose) {
             PlayMotion(kAtlaPoseEnd, ChestPlayFlags(0));
         }
         return false;
@@ -2464,27 +2588,25 @@ bool PartnerPresentStep(int kind, int ticks, bool others) {
 
 void PartnerPresentEnd(int kind, bool posed) {
     if (kind == kPresentAtla) {
-        OthersAtlaFxEnd(2); // (the others' effect)
-        if (CurBody().motion == kAtlaGrab || CurBody().motion == kAtlaHold || g_atla_pose) {
+        OthersAtlaFxEnd(BodyPlayer()); // (the others' effect; coop-six6: the body's player's)
+        if (CurBody().motion == kAtlaGrab || CurBody().motion == kAtlaHold || AtlaOf().pose) {
             PlayMotion(0, 0);
         }
-        g_atla_pose = false;
-        g_atla_slide = 0;
-        g_atla_carry_on = false; // coop-atlacam: her frame back on her place, where her body stood
-        if (!Mutated("atlaside")) { // as retail's end turns the opener round, toward the ball (g_atla_end)
-            CurBody().chara->frame->SetRotation(0.0f, g_atla_end, 0.0f);
-            CurBody().heading[0] = sinf(g_atla_end);
+        AtlaOf().pose = false;
+        AtlaOf().slide = 0;
+        AtlaOf().carry_on = false; // coop-atlacam: her frame back on her place, where her body stood
+        if (!Mutated("atlaside")) { // as retail's end turns the opener round, toward the ball (AtlaOf().end)
+            CurBody().chara->frame->SetRotation(0.0f, AtlaOf().end, 0.0f);
+            CurBody().heading[0] = sinf(AtlaOf().end);
             CurBody().heading[1] = 0.0f;
-            CurBody().heading[2] = cosf(g_atla_end);
+            CurBody().heading[2] = cosf(AtlaOf().end);
         }
         return;
     }
     if (posed && CurBody().open_tick >= 0) {
         EndOpening();
     }
-    if (g_fx != nullptr) {
-        g_fx->playing = -1;
-    }
+    EndOpeningGlow(); // (coop-six6: its own body's glow)
 }
 
 // coop-openpos (Jep's 2026-10-28 playtest: her chest opening "starts too far away from the chest"): where her character goes
@@ -2495,14 +2617,14 @@ void PartnerPresentEnd(int kind, bool posed) {
 void PartnerFramePlace(float *at) {
     sceVu0CopyVector(at, CurBody().pos);
 
-    if (g_atla_pose) { // coop-atlaswap: Toan's Atla pose stands on the ball
-        at[0] = g_atla_pose_ball[0];
-        at[2] = g_atla_pose_ball[1];
+    if (AtlaOf().pose) { // coop-atlaswap: Toan's Atla pose stands on the ball
+        at[0] = AtlaOf().pose_ball[0];
+        at[2] = AtlaOf().pose_ball[1];
         return;
     }
-    if (g_atla_carry_on) { // coop-atlacam: posed, her frame the grab's carry back from her place, so her body stands on it
-        at[0] -= g_atla_carry[0];
-        at[2] -= g_atla_carry[1];
+    if (AtlaOf().carry_on) { // coop-atlacam: posed, her frame the grab's carry back from her place, so her body stands on it
+        at[0] -= AtlaOf().carry[0];
+        at[2] -= AtlaOf().carry[1];
         return;
     }
 
@@ -2713,18 +2835,23 @@ void PartnerStealArrives() {
         return;
     }
 
+    // coop-six6: the body in scope's (players 3-6's own steal codes; the partner body's 2 and 3 as before)
+    const int slot = CurSlot();
+    const int who = slot == kPartnerSlot ? ActorNumber(1) : BodyPlayer();
+
     for (int i = 0; i < STEAL_ITEM_MAX; i++) {
-        if (StealItem.state[i] != StealItemState::Arrived || StealItem.aux_state[i] != 2) {
+        if (StealItem.state[i] != StealItemState::Arrived || StealItem.aux_state[i] != StealCodeFlying(slot)) {
             continue;
         }
 
         const int item = StealItem.item[i];
 
         if (PartnerGetItem(item, -1, true)) {
-            std::printf("coop-steal: player %d's stolen item %d into her bag on her own tick %lld\n", ActorNumber(1), item, (long long) NetplayLinkTick());
-        } else if (!PickerGetsDrop(ActorNumber(1), item)) {
-            StealItem.aux_state[i] = 3;
-            std::printf("coop-steal: player %d's stolen item %d handed to player 1's tick\n", ActorNumber(1), item);
+            std::printf("coop-steal: player %d's stolen item %d into her bag on her own tick %lld (player %d's bag)\n", who, item, (long long) NetplayLinkTick(),
+                        BodyBagOwner());
+        } else if (!PickerGetsDrop(who, item)) {
+            StealItem.aux_state[i] = StealCodeHanded(slot);
+            std::printf("coop-steal: player %d's stolen item %d handed to player 1's tick\n", who, item);
             continue;
         }
 
@@ -3023,6 +3150,18 @@ bool InteractItem() {
 // DC_COOP_KEYDOOR=script (test hook): a gate's lock is treated as any other slot (her pick answers its script).
 namespace {
 
+// coop-six6: whose picker or door run a line names: player 1's, the partner's (player 2, as the tests have always read it), players 3-6
+// by number (their pickers and key doors run as hers now).
+const char *PickerName(int player) {
+    static const char *const kNames[] = {"player 1's", "partner's", "player 3's", "player 4's", "player 5's", "player 6's"};
+    return player >= 1 && player <= kMaxPlayers ? kNames[player - 1] : "partner's";
+}
+
+const char *PickerWho(int player) {
+    static const char *const kNames[] = {"player 1", "partner", "player 3", "player 4", "player 5", "player 6"};
+    return player >= 1 && player <= kMaxPlayers ? kNames[player - 1] : "partner";
+}
+
 struct PickEntry {
     std::int16_t item;
     bool         shared; // from the party's pack (a key or story item), else from her own items
@@ -3062,7 +3201,7 @@ KeyPick &Cur() {
 void PickNote(const char *text) {
     std::snprintf(Cur().note, sizeof Cur().note, "%s", text);
     Cur().note_ticks = 150;
-    std::printf("coop: %s key picker: %s\n", g_who == 1 ? "player 1's" : "partner's", text);
+    std::printf("coop: %s key picker: %s\n", PickerName(g_who), text);
 }
 
 std::string PickItemName(int item) {
@@ -3146,7 +3285,7 @@ bool OtherFloorsOnly(const ITEM_PACK &pack, int item) {
         return false;
     }
 
-    std::printf("coop: %s key %d is from map %d floor %d, not this floor (map %d floor %d): refused\n", g_who == 1 ? "player 1's" : "partner's",
+    std::printf("coop: %s key %d is from map %d floor %d, not this floor (map %d floor %d): refused\n", PickerName(g_who),
                 item, map, floor, selectMapNo, UserStatus != nullptr ? (int) UserStatus->cur_floor : -1);
     PickNote("That key is from another floor.");
     return true;
@@ -3188,7 +3327,7 @@ bool UseGateKey(const PickEntry &entry) {
     }
 
     SndSePlay(MENU_SOUND_CONFIRM, -1, 0);
-    std::printf("coop: %s uses key %d at event %s, way out %s, the game plays on (task %d)\n", g_who == 1 ? "player 1" : "partner",
+    std::printf("coop: %s uses key %d at event %s, way out %s, the game plays on (task %d)\n", PickerWho(g_who),
                 entry.item, lock.event->name,
                 way_out >= 0 ? NowEventMan->event[way_out].event->name : "none", (int) gameTask);
     PickNote("The gate opens.");
@@ -3211,6 +3350,21 @@ bool StartWithAnswer(const PickEntry &entry) {
         PickNote("The item is gone.");
         return false;
     }
+    // coop-six6 (six-players.md D7, D8): the slot's script runs as the game's one task (every player in the zone held, its later questions
+    // on player 1's pad: MenuNotePrompt's is player 2's alone; player 1 is the story owner). A player 3-6's pick is asked of every other
+    // linked player first (the ready check: CoopWorldsPickScriptAsk), the item kept; every yes starts it (StartPickedItemScene).
+    // DC_COOP_MUTATE=pickscript_refused (twin): refused, as before.
+    if (g_who >= 3 && !g_item_scene_go) {
+        if (Mutated("pickscript_refused")) {
+            PickNote("Not now.");
+            std::printf("coop: %s pick %d at event %s refused: its script would run as the game's task\n", PickerName(g_who), entry.item, state.event->name);
+            return false;
+        }
+        if (CoopWorldsPickScriptAsk(g_who, Cur().slot, entry.item, entry.shared)) {
+            std::printf("coop: %s pick %d at event %s waits for every player's yes\n", PickerName(g_who), entry.item, state.event->name);
+            return true;
+        }
+    }
 
     Cur().answer = entry.item;
     Cur().answer_shared = entry.shared;
@@ -3222,7 +3376,7 @@ bool StartWithAnswer(const PickEntry &entry) {
     sceVu0CopyVector(BtEventInfo.direction, state.dir);
     gameTask = GAME_TASK_SCRIPT_START;
     MenuNotePrompt(g_who == 2);
-    std::printf("coop: %s key picker answers event %s (script %d) with item %d from %s\n", g_who == 1 ? "player 1's" : "partner's",
+    std::printf("coop: %s key picker answers event %s (script %d) with item %d from %s\n", PickerName(g_who),
                 state.event->name, (int) BtEventInfo.script_no, entry.item, entry.shared ? "the party's pack" : "her own items");
     return true;
 }
@@ -3792,8 +3946,8 @@ bool StepDoor(DoorRun &door, const char **why) {
     std::memcpy(game_handles, BtObjHdl.data(), sizeof game_handles);
     std::memcpy(BtObjHdl.data(), door.handles, sizeof door.handles);
     // coop-skeldoor: the refusal turns and shakes the user, toward the user's camera.
-    EdEventInfo.main_character = g_who == 2 ? (CCharacter *) CurBody().chara : &CharaMain;
-    EdEventInfo.camera = g_who == 2 && CoopCameraObject() != nullptr ? CoopCameraObject() : NowCamera__3;
+    EdEventInfo.main_character = g_who >= 2 ? (CCharacter *) CurBody().chara : &CharaMain; // (coop-six6: any body's, in its scope)
+    EdEventInfo.camera = g_who >= 2 && CoopCameraObject() != nullptr ? CoopCameraObject() : NowCamera__3;
     BtEventInfo.action_mode = door.action;
     BtEventInfo.request = 0;
     g_door_refused = false;
@@ -3826,7 +3980,7 @@ bool StepDoor(DoorRun &door, const char **why) {
             PortItemSelectResult->i = door.item;
             door.refusing = true;
             std::fprintf(stderr, "coop: %s key door at event %s: item %d is not its key: the refusal plays on the user\n",
-                        g_who == 1 ? "player 1's" : "partner's", door.event->name, door.item);
+                        PickerName(g_who), door.event->name, door.item);
         } else {
             if (BtEventInfo.item_select_filtered && !door.shown) {
                 TakeOne(PickPack(door.shared), door.item);
@@ -3856,7 +4010,7 @@ bool StepDoor(DoorRun &door, const char **why) {
         }
         at[1] += kSpotJumpHeight * 4.0f * t * (1.0f - t);
         at[3] = 1.0f;
-        if (g_who == 2) {
+        if (g_who >= 2) { // (coop-six6: any body's, in its scope)
             sceVu0CopyVector(CurBody().pos, at);
             CurBody().velocity[0] = CurBody().velocity[1] = CurBody().velocity[2] = 0.0f;
             if (CurBody().chara != nullptr && CurBody().chara->frame != nullptr) { // coop-xiaogap2: her run goes on with her copy gone (her body unloaded)
@@ -3892,8 +4046,8 @@ void EndDoor(DoorRun &door, const char *why) {
         // coop-xiaogap: a character spot's run: its user's result, nothing of the slot's to give back (it was never taken).
         std::fprintf(stderr, "coop: player %d's character spot %s (script %d) as member %d ended (%s) after %d steps: %s at (%.0f %.0f %.0f)\n", g_who,
                      door.event != nullptr ? door.event->name : "?", door.event != nullptr ? door.event->script_no : -1, door.member, why, door.ticks,
-                     door.landed ? "landed" : "stayed", g_who == 2 ? CurBody().pos[0] : CharaMain.pos[0], g_who == 2 ? CurBody().pos[1] : CharaMain.pos[1],
-                     g_who == 2 ? CurBody().pos[2] : CharaMain.pos[2]);
+                     door.landed ? "landed" : "stayed", g_who >= 2 ? CurBody().pos[0] : CharaMain.pos[0], g_who >= 2 ? CurBody().pos[1] : CharaMain.pos[1],
+                     g_who >= 2 ? CurBody().pos[2] : CharaMain.pos[2]);
         std::fflush(stderr);
         if (door.moving) { // coop-xiaogap2: stopped mid-jump: the body's own motion again
             SpotJumpPoseEnd(g_who);
@@ -3906,7 +4060,7 @@ void EndDoor(DoorRun &door, const char *why) {
         return;
     }
 
-    std::fprintf(stderr, "coop: %s key door at event %s %s after %d steps\n", g_who == 1 ? "player 1's" : "partner's",
+    std::fprintf(stderr, "coop: %s key door at event %s %s after %d steps\n", PickerName(g_who),
                 door.event != nullptr ? door.event->name : "?", opened ? "opened" : door.refusing ? "refused (its refusal played)" : why,
                 door.ticks);
     door.on = false;
@@ -3934,7 +4088,7 @@ int DoorExtMessage(RS_STACKDATA *stack, int count) {
     const bool shown = ScriptMessagePrompt(g_who, mes);
 
     std::fprintf(stderr, "coop: %s door's script shows message %d (window %d) beside the game: %s\n",
-                 g_who == 1 ? "player 1's" : "partner's", mes, count >= 1 ? value(stack) : -1, shown ? "on the user's screen only" : "not shown (a prompt is up)");
+                 PickerName(g_who), mes, count >= 1 ? value(stack) : -1, shown ? "on the user's screen only" : "not shown (a prompt is up)");
     std::fflush(stderr);
     return 1;
 }
@@ -3968,7 +4122,7 @@ int DoorExtPadDown(RS_STACKDATA *stack, int count) {
             door.asking = false;
             door.choice = choice;
             std::fprintf(stderr, "coop: %s back-half door's question answered %s on the user's screen, beside the game" "\n",
-                         g_who == 1 ? "player 1's" : "partner's", choice == 0 ? "yes" : "no");
+                         PickerName(g_who), choice == 0 ? "yes" : "no");
             std::fflush(stderr);
         }
     }
@@ -4074,7 +4228,7 @@ int SpotExtWorldCoord(RS_STACKDATA *stack, int count) {
             sceVu0FVECTOR to = {land[0], land[1], land[2], 1.0f};
 
             sceVu0ApplyMatrix(door.arc_to, door.world_local, to);
-            if (g_who == 2) {
+            if (g_who >= 2) {
                 sceVu0CopyVector(door.arc_from, CurBody().pos);
             } else {
                 sceVu0CopyVector(door.arc_from, CharaMain.pos);
@@ -4103,7 +4257,7 @@ int SpotExtNpcPos(RS_STACKDATA *stack, int count) {
     if (door.wl != 0) {
         sceVu0ApplyMatrix(at, door.world_local, at);
     }
-    if (g_who == 2) {
+    if (g_who >= 2) {
         sceVu0CopyVector(CurBody().pos, at);
         CurBody().velocity[0] = CurBody().velocity[1] = CurBody().velocity[2] = 0.0f;
         if (CurBody().chara != nullptr && CurBody().chara->frame != nullptr) { // coop-xiaogap2: her run goes on with her copy gone (her body unloaded)
@@ -4130,8 +4284,8 @@ int SpotExtCamera(RS_STACKDATA *stack, int count) {
     if (!SpotRun()) {
         return DoorExtRefused(stack, count);
     }
-    CCameraFollow *camera = g_who == 2 ? CoopCameraObject() : &MainCamera__4;
-    CCharacter    *body = g_who == 2 ? (CCharacter *) CurBody().chara : &CharaMain;
+    CCameraFollow *camera = g_who >= 2 ? CoopCameraObject() : &MainCamera__4;
+    CCharacter    *body = g_who >= 2 ? (CCharacter *) CurBody().chara : &CharaMain;
     sceVu0FVECTOR  pos;
     sceVu0FVECTOR  ref;
 
@@ -4179,9 +4333,9 @@ const char *SpotString(const RS_STACKDATA *at) {
     return at->type == RS_STR && at->s != nullptr ? at->s : "";
 }
 
-// The body a player's spot run moves (players past 2 have no body of their own yet: their runs never start, CharaSpotStart).
+// The body a player's spot run moves (coop-six6: players 2-6 the body in scope's, the run steps in its user's BodyScope).
 CCharacter *SpotBody(int player) {
-    return player == 1 ? &CharaMain : player == 2 ? (CCharacter *) CurBody().chara : nullptr;
+    return player == 1 ? &CharaMain : player >= 2 && player <= kMaxPlayers ? (CCharacter *) CurBody().chara : nullptr;
 }
 
 // The jump's pack on each body. Player 1's body (CharaMain, game state) takes its motions in pinned arenas, one address on every
@@ -4199,7 +4353,7 @@ struct GapPack {
     CDataAlloc2<1> arena;
     char           file[64] = {};
 };
-GapPack g_gap_pack[3]; // [1] player 1's body (pinned), [2] the partner's body (heap), [0] the jumper's camera rig (heap)
+GapPack g_gap_pack[kMaxPlayers + 1]; // [1] player 1's body (pinned), [2..6] players 2-6's bodies (heap; coop-six6), [0] the jumper's camera rig (heap)
 
 bool GapPackRead(GapPack &p, const char *file, bool pinned) {
     if (p.pack == nullptr) {
@@ -4381,7 +4535,7 @@ void SpotJumpPoseEnd(int player) {
         CharaMain.motion_no = BtActStatus.motion_no;
         CharaMain.motion_flags = 4;
         BtActStatus.main_motion = -1; // (motionDrive puts the game's motion on again)
-    } else if (player == 2 && CurBody().chara != nullptr) {
+    } else if (player >= 2 && CurBody().chara != nullptr) {
         PlayMotion(0, 4);
     }
 }
@@ -4392,7 +4546,7 @@ void SpotJumpPlace(int player, const DoorRun &door) {
 
     std::memcpy(at, door.body_pos, sizeof at);
     at[3] = 1.0f;
-    if (player == 2) {
+    if (player >= 2) {
         if (CurBody().chara == nullptr || CurBody().chara->frame == nullptr) {
             sceVu0CopyVector(CurBody().pos, at); // (her copy gone: her body unloaded; her place still the run's)
             return;
@@ -4647,7 +4801,7 @@ bool StartDoorBeside(const PickEntry &entry) {
     door.vm.code = reinterpret_cast<char *>(door.vm.prog) + prog->code;
 
     std::printf("coop: %s key picker opens the key door at event %s (script %d) with item %d from %s, beside the game (task %d)\n",
-                g_who == 1 ? "player 1's" : "partner's", state.event->name, state.event->script_no, entry.item,
+                PickerName(g_who), state.event->name, state.event->script_no, entry.item,
                 entry.shared ? "the party's pack" : "her own items", (int) gameTask);
 
     const char *why = nullptr;
@@ -4950,9 +5104,10 @@ bool XiaoGapGated(const CDungeonEventData *state, int member, int player) {
 
 // Player's Cross at a character spot: its program beside the game, as its user (member); nobody else held or moved. True when it
 // took the Cross (started, or the user's run already on).
+// coop-six6: players 3-6 too (any body's, in its BodyScope: Interact's), as player 2's. DC_COOP_MUTATE=spot_p2_only (twin): players 1 and 2 alone.
 bool CharaSpotStart(int player, CDungeonEventData *state, int member) {
     if (!CharaSpotSlot(state) || Mutated("spot_old") || !CoopPlainPlay() || NowEventMan == nullptr || DoorProg() == nullptr ||
-        player < 1 || player > 2 || (state->event->chara_no != -1 && state->chara_done == member)) {
+        player < 1 || player > (Mutated("spot_p2_only") ? 2 : kMaxPlayers) || (state->event->chara_no != -1 && state->chara_done == member)) {
         return false;
     }
     if (g_doors[player - 1].on || UsePromptOpen(player)) {
@@ -5080,7 +5235,7 @@ bool UraDoorStart(int player, CDungeonEventData *state) {
     door.vm.call_end = door.call + kDoorCalls;
     door.vm.prog = const_cast<RS_PROG_HEADER *>(prog);
     door.vm.code = reinterpret_cast<char *>(door.vm.prog) + prog->code;
-    std::printf("coop: %s back-half door at event %s (script %d): its question beside the game (task %d)\n", player == 1 ? "player 1's" : "partner's",
+    std::printf("coop: %s back-half door at event %s (script %d): its question beside the game (task %d)\n", PickerName(player),
                 state->event->name, state->event->script_no, (int) gameTask);
     std::fflush(stdout);
 
@@ -5624,6 +5779,8 @@ void KeyDoorTick() {
         }
 
         g_who = player;
+        // coop-six6: the user's body in scope through its run (players 3-6's own slot; player 2's the partner slot, as outside any scope)
+        BodyScope user(player >= 3 ? player - 1 : kPartnerSlot);
 
         if (NowEventMan == nullptr || door.slot < 0 || NowEventMan->event[door.slot].event != door.event) {
             EndDoor(door, "left behind (a new floor)");
@@ -5639,7 +5796,7 @@ void KeyDoorTick() {
 
         // Test lines (DC_COOP_BONEDOOR, x-skel-door): the refusal's pose on the user, every 10 steps.
         if (static const bool traced = TestEnvInt("DC_COOP_BONEDOOR", -1) >= 0; traced && door.refusing && door.ticks % 10 == 0) {
-            CCharacter   *body = player == 2 ? (CCharacter *) CurBody().chara : &CharaMain;
+            CCharacter   *body = player >= 2 ? (CCharacter *) CurBody().chara : &CharaMain;
             sceVu0FVECTOR rotation;
 
             body->GetRotation(rotation);
@@ -5703,7 +5860,7 @@ void RouteDungeonPick(const PickEntry &entry) {
 
     if (!g_item_scene_go && Cur().event != nullptr && ScriptWantedItem(Cur().event->script_no) == entry.item &&
         Holds(PickPack(entry.shared), entry.item) && CoopWorldsItemSceneAsk(g_who, Cur().slot, entry.item, entry.shared)) {
-        std::printf("coop: %s key picker: item %d at event %s waits for every player's yes\n", g_who == 1 ? "player 1's" : "partner's", entry.item,
+        std::printf("coop: %s key picker: item %d at event %s waits for every player's yes\n", PickerName(g_who), entry.item,
                     Cur().event->name);
         return;
     }
@@ -5748,12 +5905,12 @@ bool OpenKeyPickFor(int player, CDungeonEventData *state) {
         return false;
     }
 
-    if (player == 2) {
+    if (player >= 2) { // (coop-six6: any body's, in its BodyScope: players 3-6's own Square)
         state = NowEventMan->SearchDataSlotPos2(CurBody().pos);
     }
 
     if (state == nullptr || state->event->script_no == -1 || state->hold == 0 || state->event->fade != 0 ||
-        (player == 2 && state->event->chara_no != -1 && state->chara_done == CurBody().loaded_chara)) {
+        (player >= 2 && state->event->chara_no != -1 && state->chara_done == CurBody().loaded_chara)) {
         return false; // nothing that wants an item: her Square uses her item
     }
 
@@ -5787,7 +5944,7 @@ bool OpenKeyPickFor(int player, CDungeonEventData *state) {
         int item = own.item[i];
 
         if (item >= ITEM_DUNGEON_START && item < ITEM_WEAPON_START && !SharedItem(item)) {
-            AddPick(item, &own == &party && player == 2);
+            AddPick(item, &own == &party && player >= 2);
         }
     }
 
@@ -5818,11 +5975,11 @@ bool OpenKeyPickFor(int player, CDungeonEventData *state) {
     }
 
     std::printf("coop: %s key picker opens at event %s (%d items: %s), the game plays on (task %d)\n",
-                player == 1 ? "player 1's" : "partner's", state->event->name, Cur().count, list.c_str(), (int) gameTask);
+                PickerName(player), state->event->name, Cur().count, list.c_str(), (int) gameTask);
     // coop-gatekeyno: the lock's key and the floor's gate key, which disagreed in Jep's pack 8 session (the cause still open).
     if (Cur().gate) {
         std::fprintf(stderr, "coop: %s key picker at lock %s: its script wants item %d, the floor's gate key is %d (map %d floor %d, map type %d)\n",
-                     player == 1 ? "player 1's" : "partner's", state->event->name, ScriptWantedItem(state->event->script_no),
+                     PickerName(player), state->event->name, ScriptWantedItem(state->event->script_no),
                      (int) NowDngMap->gate_key_no, selectMapNo, UserStatus != nullptr ? (int) UserStatus->cur_floor : -1, (int) NowDngMap->map_type);
     }
     return true;
@@ -5881,7 +6038,7 @@ bool OpenTownDoorPickFor(int player) {
         const int item = own.item[i];
 
         if (item >= ITEM_DUNGEON_START && item < ITEM_WEAPON_START && !SharedItem(item)) {
-            AddPick(item, &own == &party && player == 2);
+            AddPick(item, &own == &party && player >= 2);
         }
     }
 
@@ -5912,7 +6069,7 @@ bool OpenTownDoorPickFor(int player) {
     }
 
     // (coop-doorfix: on stderr, which a test reads before it stops the copy)
-    std::fprintf(stderr, "coop: %s key picker opens at the cave door (%d items: %s), the game plays on\n", player == 1 ? "player 1's" : "partner's",
+    std::fprintf(stderr, "coop: %s key picker opens at the cave door (%d items: %s), the game plays on\n", PickerName(player),
                  Cur().count, list.c_str());
     return true;
 }
@@ -5968,7 +6125,7 @@ bool StepKeyPickFor(int player, const InputPadState &pad) {
         pick.held_after = pad.buttons;
         watch[player - 1] = traced ? 30 : 0;
         acted[player - 1] = 0;
-        presses = player == 2 ? CombatPressCount() : presses;
+        presses = player >= 2 ? CombatPressCount() : presses;
         if (traced) {
             std::fprintf(stderr, "coop-debug: bonedoor: player %d's picker closed holding buttons 0x%04x: kept from their game input 0x%04x\n", player,
                          (unsigned) pad.buttons, (unsigned) KeyPickHeldAfter(player));
@@ -6016,7 +6173,7 @@ bool StepKeyPickBody(int player, const InputPadState &pad) {
     }
 
     // Knocked down, or the floor changed under it: the picker closes.
-    if (!Cur().town && ((player == 2 && CurBody().down > 0) || NowEventMan == nullptr || Cur().slot < 0 || NowEventMan->event[Cur().slot].event != Cur().event)) {
+    if (!Cur().town && ((player >= 2 && CurBody().down > 0) || NowEventMan == nullptr || Cur().slot < 0 || NowEventMan->event[Cur().slot].event != Cur().event)) {
         ClosePick();
         return false;
     }
@@ -6028,7 +6185,7 @@ bool StepKeyPickBody(int player, const InputPadState &pad) {
         const CDungeonEventData &data = NowEventMan->event[Cur().slot];
 
         if (!data.enabled || data.switch_on == 0 || data.hold == 0 || DoorOpening(Cur().slot)) {
-            std::printf("coop: %s key picker closes: event %s was used (switch %d, hold %d, opening %d)\n", player == 1 ? "player 1's" : "partner's",
+            std::printf("coop: %s key picker closes: event %s was used (switch %d, hold %d, opening %d)\n", PickerName(player),
                         data.event->name, (int) data.switch_on, (int) data.hold, (int) DoorOpening(Cur().slot));
             PickNote("Someone used it first.");
             ClosePick();
@@ -6072,7 +6229,7 @@ bool StepKeyPickBody(int player, const InputPadState &pad) {
     // the picker closed. While another task runs the pick waits: the picker stays open for the next Cross.
     // DC_COOP_MUTATE=pickbusy: the pick goes ahead and is refused, as before (the twin).
     if ((pressed & kInputCross) != 0 && Cur().gate && !CoopPlainPlay() && !Mutated("pickbusy")) {
-        std::printf("coop: %s key picker waits: task %d runs\n", player == 1 ? "player 1's" : "partner's", (int) gameTask);
+        std::printf("coop: %s key picker waits: task %d runs\n", PickerName(player), (int) gameTask);
         PickNote("Not now.");
         return true;
     }
@@ -6080,7 +6237,7 @@ bool StepKeyPickBody(int player, const InputPadState &pad) {
     if ((pressed & kInputCross) != 0) {
         PickEntry entry = Cur().items[Cur().cursor];
 
-        std::printf("coop: %s key picker picks item %d (%s)\n", player == 1 ? "player 1's" : "partner's", entry.item,
+        std::printf("coop: %s key picker picks item %d (%s)\n", PickerName(player), entry.item,
                     entry.shared ? "shared" : "her own");
 
         // coop-doorprompt: the door takes the cave key alone; the town opens the door and sends its player in
@@ -6097,7 +6254,7 @@ bool StepKeyPickBody(int player, const InputPadState &pad) {
 
                 g_cave_key_user = player;
                 SndSePlay(MENU_SOUND_CONFIRM, -1, 0);
-                std::fprintf(stderr, "coop: %s uses the cave key at the cave door (%s), the game plays on\n", player == 1 ? "player 1" : "partner",
+                std::fprintf(stderr, "coop: %s uses the cave key at the cave door (%s), the game plays on\n", PickerWho(player),
                             spent ? "spent" : "kept");
             } else if (Mutated("cavenote") || Mutated("cavedoor_off")) {
                 SndSePlay(MENU_SOUND_REFUSE, -1, 0);
@@ -6108,7 +6265,7 @@ bool StepKeyPickBody(int player, const InputPadState &pad) {
                 // event plays its refusal on the user (coop_town's CoopTownCaveRefusal, both copies), no message.
                 SndSePlay(MENU_SOUND_CONFIRM, -1, 0);
                 std::fprintf(stderr, "coop: %s key picker: item %d is not the cave key: confirmed, nothing taken, the door refuses it\n",
-                             player == 1 ? "player 1's" : "partner's", entry.item);
+                             PickerName(player), entry.item);
                 ClosePick();
                 CoopTownCaveRefusal(player);
                 return true;
@@ -6123,7 +6280,7 @@ bool StepKeyPickBody(int player, const InputPadState &pad) {
 
     if ((pressed & (kInputCircle | kInputTriangle)) != 0) {
         SndSePlay(MENU_SOUND_REFUSE, -1, 0);
-        std::printf("coop: %s key picker closed\n", player == 1 ? "player 1's" : "partner's");
+        std::printf("coop: %s key picker closed\n", PickerName(player));
         ClosePick();
     }
 
@@ -6246,9 +6403,12 @@ void ItemSceneTest() {
 }
 
 bool StartPickedItemScene(int player, int slot, int item, bool shared) {
-    if (player < 1 || player > 2 || NowEventMan == nullptr || slot < 0 || slot >= 96 || NowEventMan->event[slot].event == nullptr) {
+    // (coop-six6: players 3-6's picks too)
+    if (player < 1 || player > kMaxPlayers || NowEventMan == nullptr || slot < 0 || slot >= 96 || NowEventMan->event[slot].event == nullptr) {
         return false;
     }
+
+    BodyScope user(player >= 3 ? player - 1 : kPartnerSlot); // (coop-six6: a player 3-6's own items in its own bag; out of any scope here)
 
     g_who = player;
     Cur().slot = slot;
@@ -6260,11 +6420,19 @@ bool StartPickedItemScene(int player, int slot, int item, bool shared) {
 }
 
 bool KeyPickAnswer() {
-    g_who = g_picks[0].answer >= 0 ? 1 : 2;
+    // (coop-six6: any player's pick, the lowest first; its own items in its own body's bag: the script asks out of any BodyScope)
+    g_who = 2;
+    for (int p = 1; p <= kMaxPlayers; p++) {
+        if (g_picks[p - 1].answer >= 0) {
+            g_who = p;
+            break;
+        }
+    }
 
     if (Cur().answer < 0) {
         return false;
     }
+    BodyScope picker(g_who >= 3 ? g_who - 1 : kPartnerSlot);
 
     int  item = Cur().answer;
     bool accepted = false;
@@ -6286,14 +6454,16 @@ bool KeyPickAnswer() {
     }
 
     BtEventInfo.item_select_result = 0;
-    std::printf("coop: %s pick %d answers the window (%s, %s), no window opens\n", g_who == 1 ? "player 1's" : "partner's", item,
+    std::printf("coop: %s pick %d answers the window (%s, %s), no window opens\n", PickerName(g_who), item,
                 accepted ? "accepted" : "not wanted", Cur().answer_shared || g_who == 1 ? "the party's pack" : "her own items");
     return true;
 }
 
 // coop-xiaogap2: the session over (this copy back to its title): nothing of it goes on, player 1's run either.
 void KeyPickEndRunsForQuit() {
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < kMaxPlayers; i++) { // (coop-six6: every player's)
+        BodyScope user(i >= 2 ? i : kPartnerSlot);
+
         if (g_doors[i].on && g_doors[i].moving) {
             SpotJumpPoseEnd(i + 1);
         }
@@ -6467,6 +6637,54 @@ bool GateOpenKnown(int dungeon, int floor) {
 unsigned char *OpenGatesBytes(std::size_t *size) {
     *size = sizeof g_gates;
     return reinterpret_cast<unsigned char *>(&g_gates);
+}
+
+void SeatStealTest() {
+    static const int seat = TestEnvInt("DC_COOP_TEST_SEAT_STEAL", 0);
+    static bool      done = false;
+
+    if (seat != BodyPlayer() || done || CurBody().chara == nullptr || !CurBody().visible || NetplayStateLoadPending() || !NetplayStateFileLoaded() ||
+        !CoopPlainPlay() || NetplayLinkTick() < 120) {
+        return;
+    }
+    done = true;
+
+    sceVu0FVECTOR at;
+
+    sceVu0CopyVector(at, CurBody().pos);
+    at[0] += 30.0f;
+    at[1] += 10.0f;
+    std::fprintf(stderr, "coop-debug: test: player %d's member %d steals item %d off a monster 30 ahead at link tick %lld\n", seat, CurBody().loaded_chara,
+                 (int) ITEM_BREAD, (long long) NetplayLinkTick());
+    StealSet(at, ITEM_BREAD, CurBody().loaded_chara); // (the steal hit's own call, its member the hitter)
+}
+
+void SeatGateKeyTest() {
+    static const int seat = TestEnvInt("DC_COOP_TEST_SEAT_GATEKEY", 0);
+    static bool      done = false;
+
+    if (seat != BodyPlayer() || done || NowDngMap == nullptr || NowEventMan == nullptr || RandomItem == nullptr || CurBody().chara == nullptr ||
+        NetplayStateLoadPending() || !NetplayStateFileLoaded() || !CoopPlainPlay()) {
+        return;
+    }
+    for (CDungeonEventData &data : NowEventMan->event) {
+        if (data.event != nullptr && data.enabled && std::strncmp(data.event->name, "gatekey", 7) == 0) {
+            done = true;
+            for (int axis : {0, 1, 2}) {
+                CurBody().pos[axis] = data.pos[axis];
+            }
+            CurBody().velocity[0] = CurBody().velocity[1] = CurBody().velocity[2] = 0.0f;
+            CurBody().chara->frame->SetPosition(CurBody().pos);
+
+            sceVu0FVECTOR at;
+
+            sceVu0CopyVector(at, CurBody().pos);
+            RandomItem->Set(at, 101, -1, NowDngMap->gate_key_no);
+            std::fprintf(stderr, "coop-debug: test: player %d's body put on event %s at link tick %lld, gate key %d dropped at its feet\n", seat,
+                         data.event->name, (long long) NetplayLinkTick(), (int) NowDngMap->gate_key_no);
+            return;
+        }
+    }
 }
 
 // Test hook (DC_COOP_KEYDOOR=1, with DC_COOP_PLACE=gatekey): once on the floor, the floor's gate key falls at the
@@ -7021,8 +7239,9 @@ bool DrawKeyWindow(const KeyPick &pick, int player, int local) {
 #endif
         if (retail_draw) {
             // The items it lists, in the picker's order, a pack of whole rows of five (two at least, the board's view).
-            static dc::game::EventItemDraw draws[2];
-            static ITEM_PACK               packs[2];
+            // (coop-six6: per player 1-6: [2] here was written past by player 3's picker, on its own copy alone: a desync)
+            static dc::game::EventItemDraw draws[kMaxPlayers];
+            static ITEM_PACK               packs[kMaxPlayers];
             ITEM_PACK                     &pack = packs[player - 1];
             dc::game::EventItemDraw       &draw = draws[player - 1];
 
@@ -7089,7 +7308,7 @@ void DrawOneKeyPick(int player) {
     style.edge_width = 1.5f;
 
     static const spRGBA kBack = {0x08, 0x10, 0x48, 0x70};
-    const int           kLeft = player == 1 ? 40 : 400; // his on the left, hers on the right (couch: both)
+    const int           kLeft = player == 1 ? 40 : 400; // his on the left, hers (any other player's) on the right (couch: both)
     constexpr int       kTop = 150;
     const float         kCentre = kLeft + 100.0f;
 
@@ -7135,8 +7354,9 @@ void DrawOneKeyPick(int player) {
 }
 
 void DrawKeyPick() {
-    DrawOneKeyPick(1);
-    DrawOneKeyPick(2);
+    for (int player = 1; player <= kMaxPlayers; player++) { // (coop-six6: players 3-6's own on their own copies)
+        DrawOneKeyPick(player);
+    }
 }
 
 } // namespace coop
@@ -7225,16 +7445,22 @@ bool PartnerMarkHeld() {
 namespace {
 int g_mark_frames = 0; // (DrawPartnerMarkAt's log window: frames and the ones that drew it)
 int g_mark_shown = 0;
+int g_seat_mark_frames[kMaxPlayers] = {}; // coop-six6: players 3-6's marks' log windows, by slot
+int g_seat_mark_shown[kMaxPlayers] = {};
 } // namespace
 
 void PartnerMarkLogReset() {
     g_mark_frames = 0;
     g_mark_shown = 0;
+    for (int slot = 0; slot < kMaxPlayers; slot++) {
+        g_seat_mark_frames[slot] = g_seat_mark_shown[slot] = 0;
+    }
 }
 
 void DrawPartnerMarkAt(CFrame *mark, const float *at, bool drawn) {
-    int        &frames = g_mark_frames;
-    int        &shown = g_mark_shown;
+    const bool seat = CurSlot() >= 2; // (coop-six6: players 3-6's marks keep their own log window, their own line)
+    int        &frames = seat ? g_seat_mark_frames[CurSlot()] : g_mark_frames;
+    int        &shown = seat ? g_seat_mark_shown[CurSlot()] : g_mark_shown;
     static int screen_at[2] = {-1, -1};
 
     if (drawn && mark != nullptr && InteractMarkShown("partner")) { // (coop-gapmark: none in this copy's player's own scene)
@@ -7256,8 +7482,13 @@ void DrawPartnerMarkAt(CFrame *mark, const float *at, bool drawn) {
         return;
     }
 
-    std::fprintf(stderr, "coop-p2marks: her mark drawn %d/60 frames, copy of p%d, at (%d %d) clock %lld\n", shown, NetplayLocalPlayer() == 2 ? 2 : 1,
-                 shown ? screen_at[0] : -1, shown ? screen_at[1] : -1, (long long) NetplayTestPressClock());
+    if (seat) {
+        std::fprintf(stderr, "coop-marks: player %d's mark drawn %d/60 frames, copy of p%d, at link tick %lld\n", BodyPlayer(), shown, NetplayLocalPlayer(),
+                     (long long) NetplayLinkTick());
+    } else {
+        std::fprintf(stderr, "coop-p2marks: her mark drawn %d/60 frames, copy of p%d, at (%d %d) clock %lld\n", shown, NetplayLocalPlayer() == 2 ? 2 : 1,
+                     shown ? screen_at[0] : -1, shown ? screen_at[1] : -1, (long long) NetplayTestPressClock());
+    }
     frames = shown = 0;
 }
 
@@ -7265,9 +7496,11 @@ void DrawPartnerMarkAt(CFrame *mark, const float *at, bool drawn) {
 // starts (Interact) or whose lock her Square answers (InteractItem), or a chest, mimic or Atla in reach. Not while she opens
 // a chest, lies down, or has her own prompt or picker open.
 static bool PartnerMarkInReach() {
+    const int player = BodyPlayer(); // (coop-six6: the body in scope's player, players 3-6's too)
+
     if (!CurBody().visible || CurBody().chara == nullptr || CurBody().down != 0 || CurBody().busy != 0 || gameTask != GAME_TASK_PLAY ||
-        HisActionHolds(2) || NowEventMan == nullptr || NowDngMap == nullptr || UsePromptOpen(2) || KeyPickOpenFor(2) ||
-        ReviveOfferedAny(2) != 0) { // coop-revivecross: his down is his body's; a nearer player lying down has the red mark instead
+        HisActionHolds(player) || NowEventMan == nullptr || NowDngMap == nullptr || UsePromptOpen(player) || KeyPickOpenFor(player) ||
+        ReviveOfferedAny(player) != 0) { // coop-revivecross: his down is his body's; a nearer player lying down has the red mark instead
         return false;
     }
 
@@ -7309,25 +7542,60 @@ bool PartnerOnFloor() {
     return CurBody().chara != nullptr && CurBody().loaded_chara >= 0;
 }
 
-bool RevivePlayerAt(int player, float at[3]) {
-    const float *pos = player == 1 ? CharaMain.pos : player == 2 && PartnerOnFloor() ? CurBody().pos : nullptr;
+// coop-six6 (B7: revive per player, D7: any standing player near a downed one): players 3-6 by their own bodies (a star copy's or a test
+// seat's, NetplaySeatPlays), each read in its own BodyScope; player 2 the partner slot as before. DC_COOP_MUTATE=revive_two_only (twin):
+// players 3-6 neither revived nor reviving, as before.
+bool ReviveBodyPlays(int player) {
+    return player == 2 || (player >= 3 && player <= kMaxPlayers && NetplaySeatPlays(player) && !Mutated("revive_two_only"));
+}
 
-    if (pos == nullptr) {
+int ReviveBodySlot(int player) {
+    return player == 2 ? kPartnerSlot : player - 1;
+}
+
+bool RevivePlayerAt(int player, float at[3]) {
+    if (player == 1) {
+        at[0] = CharaMain.pos[0];
+        at[1] = CharaMain.pos[1];
+        at[2] = CharaMain.pos[2];
+        return true;
+    }
+    if (!ReviveBodyPlays(player)) {
         return false;
     }
-    at[0] = pos[0];
-    at[1] = pos[1];
-    at[2] = pos[2];
+    BodyScope body(ReviveBodySlot(player));
+
+    if (!PartnerOnFloor()) {
+        return false;
+    }
+    at[0] = CurBody().pos[0];
+    at[1] = CurBody().pos[1];
+    at[2] = CurBody().pos[2];
     return true;
 }
 
 bool RevivePlayerDown(int player) {
-    return player == 1 ? PlayerLiesDown() : player == 2 && PartnerOnFloor() && CurBody().down > 0;
+    if (player == 1) {
+        return PlayerLiesDown();
+    }
+    if (!ReviveBodyPlays(player)) {
+        return false;
+    }
+    BodyScope body(ReviveBodySlot(player));
+
+    return PartnerOnFloor() && CurBody().down > 0;
 }
 
 bool RevivePlayerUp(int player) {
-    return player == 1 ? !PlayerLiesDown() && UserStatus != nullptr && UserStatus->hp[(int) UserStatus->cur_chara] > 0
-                       : player == 2 && PartnerOnFloor() && CurBody().down == 0 && Life() > 0;
+    if (player == 1) {
+        return !PlayerLiesDown() && UserStatus != nullptr && UserStatus->hp[(int) UserStatus->cur_chara] > 0;
+    }
+    if (!ReviveBodyPlays(player)) {
+        return false;
+    }
+    BodyScope body(ReviveBodySlot(player));
+
+    return PartnerOnFloor() && CurBody().down == 0 && Life() > 0;
 }
 
 // A dungeon frame's red: the mark's tree lit by one colour for this draw (CFrameAttr::use_color, as the 'c' name flag lights a
@@ -7382,6 +7650,8 @@ int g_revive_mark_shown[kMaxPlayers] = {};
 int g_revive_mark_screen[kMaxPlayers][2] = {};
 } // namespace
 
+float InteractTargetDistanceHere(int player); // (coop-six6, below: in the body in scope)
+
 bool HisActionHolds(int player) {
     const bool held = BtActStatus.can_act == 0 || BtActStatus.movement_locked != 0;
 
@@ -7389,8 +7659,18 @@ bool HisActionHolds(int player) {
 }
 
 float InteractTargetDistance(int player) {
-    if (NowEventMan == nullptr || NowDngMap == nullptr || UserStatus == nullptr || (player != 1 && player != 2) ||
-        (player == 2 && !PartnerOnFloor()) || (player == 1 && CharaFrame == nullptr)) {
+    // (coop-six6: players 3-6 in their own bodies, as player 2's)
+    if (player >= 2 && player <= kMaxPlayers && ReviveBodyPlays(player)) {
+        BodyScope body(ReviveBodySlot(player));
+
+        return InteractTargetDistanceHere(player);
+    }
+    return InteractTargetDistanceHere(player);
+}
+
+float InteractTargetDistanceHere(int player) {
+    if (NowEventMan == nullptr || NowDngMap == nullptr || UserStatus == nullptr || player < 1 || player > kMaxPlayers ||
+        (player >= 2 && !PartnerOnFloor()) || (player == 1 && CharaFrame == nullptr)) {
         return -1.0f;
     }
     float    *pos = player == 1 ? CharaMain.pos : CurBody().pos;
@@ -7411,7 +7691,7 @@ float InteractTargetDistance(int player) {
     }
     const DUNGEON_EVENT &event = NowDngMap->events[active];
 
-    if (player == 2 && event.kind != DNG_EVENT_TREASURE_BOX && event.kind != DNG_EVENT_MIMIC && event.kind != DNG_EVENT_ATRA) {
+    if (player >= 2 && event.kind != DNG_EVENT_TREASURE_BOX && event.kind != DNG_EVENT_MIMIC && event.kind != DNG_EVENT_ATRA) {
         return -1.0f;
     }
     return DistVector((float *) event.pos, pos);
@@ -7435,6 +7715,10 @@ bool ReviveOffered(int reviver, int downed) {
     const float target = InteractTargetDistance(reviver);
 
     return target < 0.0f || body < target;
+}
+
+bool RevivePlayerStands(int player) {
+    return RevivePlayerUp(player);
 }
 
 bool ReviveTakesCross(int player) {
@@ -7504,8 +7788,10 @@ void ReviveMarksDraw(CFrame *mark) {
     for (int downed = 1; mark != nullptr && Enabled() && gameTask == GAME_TASK_PLAY && downed <= kMaxPlayers; downed++) {
         float at[3];
 
-        if (!RevivePlayerDown(downed) || !RevivePlayerAt(downed, at) || (asking && question.asker == downed && !all) ||
-            (!CurBody().visible && !all)) { // (the draw's: the partner body shown this frame)
+        // (the draw's: the partner body shown this frame; coop-six6: a player 3-6's own body)
+        const bool shown = downed >= 3 && downed <= kMaxPlayers ? g_bodies[downed - 1].visible : CurBody().visible;
+
+        if (!RevivePlayerDown(downed) || !RevivePlayerAt(downed, at) || (asking && question.asker == downed && !all) || (!shown && !all)) {
             continue;
         }
 
@@ -7562,11 +7848,30 @@ void ReviveMarksDraw(CFrame *mark) {
 // coop-p2marks (Jep's 2026-10-27 playtest: "P2 gets no exclamation mark at the locked door or at chests, though Square and X
 // still work"): retail's mark (BtEventInfo.event_marker) is set from his spot alone and drawn over him. Hers is drawn over her,
 // at his height above the feet (22 + the member's height - 15), on both copies as his is. DC_COOP_MUTATE=nomarks (twin): none.
-void CoopDrawPartnerMark(CFrame *mark) {
+// coop-six6 (wave 6, R1's floor hooks): every body's mark, players 3-6's too (a player 3 at a chest had none), each in its body's scope.
+// DC_COOP_MUTATE=mark_partner_only (twin): player 2's alone, as before.
+static void DrawBodyMark(CFrame *mark, float &bob);
+
+void CoopDrawBodyMarks(CFrame *mark) {
+    using namespace coop;
+    static float bob = -PI_SHORT;
+    static float seat_bob[kMaxPlayers] = {};
+    COOP_TEST_JOB_RESET(bob, -PI_SHORT, "job_scratch_kept"); // (coop-warmreset, WS7: the mark's bob from its start each job)
+
+    DrawBodyMark(mark, bob);
+    for (int slot = 2; slot < kMaxPlayers && !Mutated("mark_partner_only"); slot++) {
+        if (NetplaySeatPlays(slot + 1) && g_bodies[slot].chara != nullptr) {
+            BodyScope body(slot);
+
+            DrawBodyMark(mark, seat_bob[slot]);
+        }
+    }
+    ReviveMarksDraw(mark); // coop-revive2: the red mark over a player lying down
+}
+
+static void DrawBodyMark(CFrame *mark, float &bob) {
     using namespace coop;
     static const float kMemberHeight[6] = {16.0f, 14.0f, 16.0f, 16.0f, 18.0f, 15.0f}; // gameloop's CharaHeight
-    static float       bob = -PI_SHORT;
-    COOP_TEST_JOB_RESET(bob, -PI_SHORT, "job_scratch_kept"); // (coop-warmreset, WS7: the mark's bob from its start each job)
 
     const bool drawn = !PartnerMarkHeld() && PartnerMarkInReach();
     float      at[3] = {CurBody().pos[0], CurBody().pos[1], CurBody().pos[2]};
@@ -7583,7 +7888,6 @@ void CoopDrawPartnerMark(CFrame *mark) {
     }
 
     DrawPartnerMarkAt(mark, at, drawn);
-    ReviveMarksDraw(mark); // coop-revive2: the red mark over a player lying down
 }
 
 namespace coop {
@@ -7644,7 +7948,7 @@ bool GapRigLoad(const DoorRun &door) {
 const DoorRun *LocalJump() {
     const int me = NetplayLocalPlayer();
 
-    return me >= 1 && me <= 2 && g_doors[me - 1].on && g_doors[me - 1].spot && g_doors[me - 1].moving ? &g_doors[me - 1] : nullptr;
+    return me >= 1 && me <= kMaxPlayers && g_doors[me - 1].on && g_doors[me - 1].spot && g_doors[me - 1].moving ? &g_doors[me - 1] : nullptr;
 }
 
 double Ms(std::uint64_t ticks) {

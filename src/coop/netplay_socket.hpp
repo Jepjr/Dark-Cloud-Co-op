@@ -16,12 +16,20 @@ constexpr int kNetSocketPeers = 5; // (six players: the host's five joiners; coo
 // NetSocketAnswerHello aims at whoever sent the last Hello. False, with a line on stderr, when it
 // cannot.
 bool NetSocketOpen(int listen_port, const char *peer, int peer_port);
+// coop-sixseats: a joiner's copy may listen on the next free port when its own is taken (another copy on this PC).
+void NetSocketJoinerPorts(bool on);
 
 // Whether the peer was left to be learnt, and if so aims at the sender of the last datagram that
 // NetSocketKeepSender marked (a Hello), returning its address as text.
 bool NetSocketLearnsPeer();
 void NetSocketKeepSender();
 const char *NetSocketAnswerHello();
+// coop-sixseats: the same for the link alone: NetSocketKeepLinkSender marks a LINK Hello's sender (and keeps it as NetSocketKeepSender
+// does); NetSocketAnswerLinkHello aims peer 0 at that one, whatever lobby message came since (the lobby keeps its own senders too).
+void NetSocketKeepLinkSender();
+const char *NetSocketAnswerLinkHello();
+// Whether another copy's message (the lobby's) was kept since the last link Hello's sender (a test hook's: DC_NETPLAY_TEST_BEGIN_AFTER_LOBBY).
+bool NetSocketKeptOtherThanLink();
 
 // coop-six wave 3: the same, the Hello's sender learnt as peer `peer` (NetSocketAnswerHello is peer 0's).
 const char *NetSocketAnswerHelloAs(int peer);

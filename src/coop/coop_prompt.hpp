@@ -38,6 +38,8 @@ int CharaWheelPick(int chara, int knocked_out);
 // the player's. A question already waiting is left as it is.
 // spot: the member whose ally spot the partner found (it asks the player to become that member).
 void AskSwap(int asker, int wanted, int spot = -1);
+// coop-six6: the player (0 up) other than except who plays chara on this floor together (players 1-6), -1 none: a pick of it asks them.
+int PromptTradeHolder(int chara, int except);
 
 // Each tick of play (CoopStep): the player's member as on the floor, the item sheet's reload after a scene.
 void StepPrompt();
@@ -74,6 +76,10 @@ bool PromptTradeForTest();
 // coop-swapcombo part 2: the other copy's step of a trade across zones (coop_worlds' kWhatTrade record): 0 an ask (a the asker's
 // member, b the one it wants), 1 the answer (a the offer, b 1 yes / 0 no / 2 cannot / 3 no answer, c the one wanted), 3 a withdrawal.
 void PromptApartTradeHeard(int from, int step, int a, int b, int c);
+void PromptStarTradeOpen(int asker, int asked, int offer, int want); // coop-six wave 4 (4g)
+bool PromptStarTradeOpenNow(); // coop-six wave 4 (4g)
+void PromptStarTradeWithdraw(int asker); // coop-six wave 4 (4g)
+void PromptHostlessAnswer(int result); // coop-six wave 4 (the host-less group, b1)
 // Each tick (coop_worlds' tick, every mode): this copy's side of it (the change due, the asker's box, the asked player's popup).
 void PromptApartTradeTick();
 // coop-forcefloor: apart, this copy's player's member and the other player's as last known (the trade across zones' own words),

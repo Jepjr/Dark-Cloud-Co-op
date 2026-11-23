@@ -400,7 +400,8 @@ void SystemMesSet(int message_no) {
 
     if (debug && message_no > 0) {
         std::fprintf(stderr, "coop-mes: system message %d item %d for %s scene %d\n", message_no, g_sys.item,
-                     g_sys.owner == 0 ? "both" : g_sys.owner == 1 ? "p1" : "p2", g_sys.scene ? 1 : 0); // (coop-pt1111b: scene)
+                     g_sys.owner == 0 ? "both" : g_sys.owner == 1 ? "p1" : g_sys.owner == 2 ? "p2" : g_sys.owner == 3 ? "p3" : g_sys.owner == 4 ? "p4" : g_sys.owner == 5 ? "p5" : "p6",
+                     g_sys.scene ? 1 : 0); // (coop-pt1111b: scene; coop-six6: players 3-6 by their own number)
     }
 }
 
@@ -717,15 +718,33 @@ bool DryMessage(int message) {
     return message == kDryLow || message == kDryLimit;
 }
 
-// Her copy, linked and together (apart, her world's own messages are hers already).
+// Her copy, linked and together (apart, her world's own messages are hers already). coop-six6 (wave 6 leftovers): a copy of players
+// 3-6 too, its own player's (their bodies' thirst was stepped and never shown). DC_COOP_MUTATE=dry_partner_only (twin): player 2's alone.
 bool HerCopyTogether() {
-    return NetplayLocalPlayer() == 2 && !CoopWorldsApart() && !Mutated("drymes");
+    const int own = NetplayLocalPlayer();
+
+    return (own == 2 || (own >= 3 && own <= kMaxPlayers && !Mutated("dry_partner_only"))) && !CoopWorldsApart() && !Mutated("drymes");
+}
+
+// The thirst slot of this copy's own player (the draw's: whatever body a caller has in scope).
+Dry &OwnDry() {
+    const int own = NetplayLocalPlayer();
+
+    return own >= 3 && own <= kMaxPlayers ? g_drys[own - 1] : g_drys[kPartnerSlot];
 }
 
 // coop-pt1109c (Jep's 11-09 playtest 1i: "thirst limit" over the big chest's screen): retail shuts his message window through his own presentation
 // (DngMessMan.enabled = false in its Init); hers had no such close through hers, and came back when it ends. DC_COOP_MUTATE=dry_over_her_chest (twin): over it, as before.
 bool HerDryShown() {
-    return HerCopyTogether() && CurDry().message != -1 && (!PartnerPresenting() || Mutated("dry_over_her_chest"));
+    const int own = NetplayLocalPlayer();
+    bool      presenting = false;
+
+    if (HerCopyTogether() && OwnDry().message != -1) {
+        BodyScope body(own >= 3 && own <= kMaxPlayers ? own - 1 : kPartnerSlot);
+
+        presenting = PartnerPresenting();
+    }
+    return HerCopyTogether() && OwnDry().message != -1 && (!presenting || Mutated("dry_over_her_chest"));
 }
 
 } // namespace
@@ -794,14 +813,14 @@ void PartnerDryStep(int chara, float water_max, float water_now) {
 
 int DngMesDrawn() {
     int drawn = g_arrival.message >= 0 ? g_arrival.message // coop-pt1111h: this copy's own floor notice
-                : HerDryShown() && (DngMessMan.message < 0 || DryMessage(DngMessMan.message) || !DngMesOwnShown()) ? CurDry().message
+                : HerDryShown() && (DngMessMan.message < 0 || DryMessage(DngMessMan.message) || !DngMesOwnShown()) ? OwnDry().message
                                                                                                              : DngMessMan.message;
 
     // Test hook (x-p2-hurt -Case thirst): what the dungeon's message draw shows, every 30th draw.
     if (static int wait = 0; TestEnv("DC_COOP_TEST_P2HURT") != nullptr && --wait <= 0) {
         wait = 30;
         std::fprintf(stderr, "coop-drymes: p%d draws dungeon message %d (the game's %d, hers %d)\n", NetplayLocalPlayer(), drawn,
-                     DngMessMan.message, CurDry().message);
+                     DngMessMan.message, OwnDry().message);
     }
 
     return drawn;

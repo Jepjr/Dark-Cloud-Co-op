@@ -98,3 +98,13 @@ private:
     std::uint64_t loads_ = 0;      // (DataReadLoadCounts at the start: the step's own files read,
     std::uint64_t prefetched_ = 0; //  and how many came from DataReadPrefetch)
 };
+
+// coop-six wave 4 (the v0.3 measurement step): DC_PERF_LOG=<folder>: once a tick (NetplayTick's end), this copy's tick, its zone
+// (0 other, 1 town outdoors, 2 a house, 3 a floor), its own player's pad buttons and whether it has control (a press is taken
+// as play); written with each display frame's interval to <folder>/perf-p<player>-<id>.txt for debug\build\perftable.py.
+// loading: the game's own load runs (nowload's end_flag 0): a load's start, for the load metric (its last press before it).
+// where: the place (mode, map, floor) as one number, a W line when it changes (a floor picked in its menu loads with no loading
+// screen); state: the mode's own state (a town's GameMode, a dungeon's gameTask), an S line when it changes (why control is away).
+void CoopPerfLogTick(long long link_tick, int player, int zone, unsigned buttons, bool control, int where, int state);
+// coop-six wave 4: a mode's load begins (true) or its work is done (false): the perf log's L edge (coop_boot's area card hooks).
+void CoopPerfLogLoad(bool on);

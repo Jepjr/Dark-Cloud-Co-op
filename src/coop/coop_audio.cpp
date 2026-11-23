@@ -219,7 +219,9 @@ bool PartnerOnFloor() {
 
 // This copy hears from the partner: player 2's copy while the cameras are independent.
 bool PartnerListens() {
-    return PartnerOnFloor() && NetplayLocalPlayer() == 2 && IndependentCameras();
+    // (coop-six5 F0b: any copy whose own body is not the resident hears from it, in its own slot)
+    BodyScope own(OwnSlot() > 0 ? OwnSlot() : CurSlot());
+    return PartnerOnFloor() && PresentsOwnBody() && IndependentCameras();
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -542,8 +544,8 @@ void BattleMix(float player_distance, int preserve_bgm, float retail_field, floa
     float hear;
     if (AudioMutated("music")) {
         hear = player_distance;
-    } else if (NetplayLocalPlayer() == 2 && PartnerOnFloor()) {
-        hear = NearestMonster(CurBody().pos);
+    } else if (PresentsOwnBody() && g_bodies[OwnSlot()].visible && g_bodies[OwnSlot()].chara != nullptr) {
+        hear = NearestMonster(g_bodies[OwnSlot()].pos); // (coop-six5 F0b: this copy's own body's nearest monster, players 2-6)
     } else if (!NetplayHasPlayer() && PartnerOnFloor()) {
         hear = std::min(player_distance, NearestMonster(CurBody().pos));
     } else {
@@ -1025,8 +1027,10 @@ static bool MonsterSoundPlace(int se_no, float *at, float *near_dist, float *far
     return placed;
 }
 
+// coop-six6 (wave 6 #3): the body in scope's (players 3-6's too, each its own count, its beep its player's).
 void PartnerWeaponWarning() {
-    static int count = 0;
+    static int counts[kMaxPlayers] = {};
+    int       &count = counts[CurSlot()];
     const int  chara = CurBody().loaded_chara;
 
     if (!Enabled() || CurBody().chara == nullptr || mode != 3 || chara < 0 || chara >= 6 || UserStatus == nullptr || BtEventMode != 0) {
@@ -1051,7 +1055,7 @@ void PartnerWeaponWarning() {
 
     // coop-router: her beep is hers (present::For forwards SoundOwner). Test hook (DC_COOP_TEST_PRESENT_ROLL=1, x-dungeon-p2
     // -Case guard): the beep rolls the generator once, as a presentation that wrote the step's state would, for the guard.
-    const present::Scope hers(present::For{2}, COOP_PRESENT_HERE);
+    const present::Scope hers(present::For{BodyPlayer()}, COOP_PRESENT_HERE);
 
     if (static const bool roll = TestEnvOn("DC_COOP_TEST_PRESENT_ROLL"); roll) {
         rand();

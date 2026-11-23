@@ -1,0 +1,134 @@
+# tools/kazarov/src/cpp/gfx/readback.cpp from Kazarov's public file (pin kazarov) with coop-sixperf's edit (debuguild\sixperf-make-k.ps1). Kazarov's lines appear only as hashes.
+target tools/kazarov/src/cpp/gfx/readback.cpp
+base tools/kazarov/src/cpp/gfx/readback.cpp
+from cf36c35cf8f693a69832c76f6af387bb98f1f681
+to c3b23165e24f396a2d509a36678c62d2feb23843
+@@ -219,0 +220,128
++namespace {
++
++// coop-sixperf (Dark Cloud Co-op; Jep): the asynchronous frame readback's slots (QueueFrameReadback / TakeFrameReadback). ReadImage's
++// one-shot waits for the whole queue (the frame just drawn included) and makes and frees a buffer each time; a split pane's copy paid
++// that on its render thread every pane frame (~2.9 ms of the 6.9 a 144 Hz frame has, PC-02 11-22). Here each slot keeps its buffer,
++// command buffer and fence; a copy is submitted behind the frame on the one queue and read once its fence is signalled.
++struct AsyncReadback {
++    detail::Buffer  buffer;
++    VkDeviceSize    size = 0;
++    VkCommandBuffer cmd = VK_NULL_HANDLE;
++    VkFence         fence = VK_NULL_HANDLE;
++    bool            pending = false;
++    uint64_t        token = 0;
++    uint64_t        order = 0;
++    uint32_t        width = 0;
++    uint32_t        height = 0;
++};
++std::array<AsyncReadback, kAsyncReadbackSlots> g_async;
++VkCommandPool                                  g_async_pool = VK_NULL_HANDLE;
++uint64_t                                       g_async_order = 0;
++
++} // namespace
++
++bool QueueFrameReadback(uint64_t token) {
++    const bool recording = detail::RecordingCalls();
++    bool       queued = false;
++    detail::RunOnRenderThread([&] {
+~173 3055020523df513e|        |
+=208 db08adc617aa589d
++            Error("QueueFrameReadback inside a frame");
++            return;
++        }
++        AsyncReadback *slot = nullptr;
++        for (AsyncReadback &s : g_async) {
++            if (!s.pending) {
++                slot = &s;
++                break;
++            }
++        }
++        if (slot == nullptr) {
++            return; // (every slot still on the GPU: this frame is not read)
++        }
++        SubmitUploadsAndWait(); // (a texture upload recorded outside a frame goes first, as ReadImage's one-shot has it)
++        Image             &image = g.presented_display ? g.display_color : PreviousMainColor();
++        const VkDeviceSize size = static_cast<VkDeviceSize>(image.width) * image.height * 4;
++        if (slot->size != size) {
++            if (slot->buffer.buffer != VK_NULL_HANDLE) {
++                DestroyBuffer(slot->buffer);
++            }
++            slot->buffer = CreateBuffer(size, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true);
++            slot->size = size;
++        }
++        if (g_async_pool == VK_NULL_HANDLE) {
++            VkCommandPoolCreateInfo pool = {};
++            pool.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
++            pool.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
++            pool.queueFamilyIndex = g.queue_family;
++            Check(vkCreateCommandPool(g.device, &pool, nullptr, &g_async_pool), "vkCreateCommandPool");
++        }
++        if (slot->cmd == VK_NULL_HANDLE) {
++            VkCommandBufferAllocateInfo allocate = {};
++            allocate.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
++            allocate.commandPool = g_async_pool;
++            allocate.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
++            allocate.commandBufferCount = 1;
++            Check(vkAllocateCommandBuffers(g.device, &allocate, &slot->cmd), "vkAllocateCommandBuffers");
++            VkFenceCreateInfo fence = {};
++            fence.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
++            Check(vkCreateFence(g.device, &fence, nullptr, &slot->fence), "vkCreateFence");
++        }
++        Check(vkResetFences(g.device, 1, &slot->fence), "vkResetFences");
++        Check(vkResetCommandBuffer(slot->cmd, 0), "vkResetCommandBuffer");
++        VkCommandBufferBeginInfo begin = {};
++        begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
++        begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
++        Check(vkBeginCommandBuffer(slot->cmd, &begin), "vkBeginCommandBuffer");
++        Transition(slot->cmd, image, TransferSrc());
+=41 ed54ef30a8f5dfbf
+=42 c42a044c09e177e0
+=43 87b3acbd86ff94ea
++        vkCmdCopyImageToBuffer(slot->cmd, image.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, slot->buffer.buffer, 1, &region);
++        HostBarrier(slot->cmd);
++        ToRest(slot->cmd, image);
++        Check(vkEndCommandBuffer(slot->cmd), "vkEndCommandBuffer");
++        VkCommandBufferSubmitInfo command = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO, nullptr, slot->cmd, 0};
++        VkSubmitInfo2             submit = {};
++        submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
++        submit.commandBufferInfoCount = 1;
++        submit.pCommandBufferInfos = &command;
++        Check(vkQueueSubmit2(g.queue, 1, &submit, slot->fence), "vkQueueSubmit2");
++        slot->pending = true;
++        slot->token = token;
++        slot->order = ++g_async_order;
++        slot->width = image.width;
++        slot->height = image.height;
++        queued = true;
++    });
++    return queued;
++}
++
++bool TakeFrameReadback(std::vector<uint8_t> &rgba, uint32_t &width, uint32_t &height, uint64_t &token) {
++    const bool recording = detail::RecordingCalls();
++    bool       taken = false;
++    detail::RunOnRenderThread([&] {
+~173 3055020523df513e|        |
+=208 db08adc617aa589d
++            Error("TakeFrameReadback inside a frame");
++            return;
++        }
++        AsyncReadback *oldest = nullptr; // (the oldest queued: one queue finishes them in order, so it is the first to be done)
++        for (AsyncReadback &s : g_async) {
++            if (s.pending && (oldest == nullptr || s.order < oldest->order)) {
++                oldest = &s;
++            }
++        }
++        if (oldest == nullptr || vkGetFenceStatus(g.device, oldest->fence) != VK_SUCCESS) {
++            return;
++        }
++        rgba.assign(oldest->buffer.memory.mapped, oldest->buffer.memory.mapped + oldest->size);
++        width = oldest->width;
++        height = oldest->height;
++        token = oldest->token;
++        oldest->pending = false;
++        taken = true;
++    });
++    return taken;
++}
++

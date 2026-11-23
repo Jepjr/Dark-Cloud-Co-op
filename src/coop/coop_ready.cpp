@@ -25,7 +25,7 @@ bool Mutated(const char *what) {
 }
 
 const char *KindName(Kind kind) {
-    return kind == kStoryDoor ? "story start" : kind == kItemScene ? "item scene" : kind == kStoryArrival ? "story arrival" : "none";
+    return kind == kStoryDoor ? "story start" : kind == kItemScene ? "item scene" : kind == kStoryArrival ? "story arrival" : kind == kHostCall ? "call from apart" : kind == kHostDoor ? "door call from apart" : "none";
 }
 
 void Say(const char *line) {

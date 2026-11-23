@@ -48,6 +48,12 @@ struct Where {
 // The place's words: "Norune", "Norune, the mayor's house", "Divine Beast Cave, floor 3", "Wise Owl Forest entrance", with
 // " - fishing" and the like after; "here" when together; "last seen: ..." when stale; "?" not heard yet.
 void WhereText(const Where &where, char *out, std::size_t size);
+// coop-six5 U6: the party rows' short words: "Divine Beast Cave B5" (the dungeon as the game writes it, the floor as its menu labels it),
+// "Macho's House", "Norune".
+void WhereShort(const Where &where, char *out, std::size_t size);
+const char *GameDungeonName(int map); // the dungeon's name as the game writes it ("Sun & Moon Temple")
+void FloorWords(int dungeon, int floor, char *out, std::size_t size);
+void WhereHousesForTest(); // coop-six5 U6 (DC_COOP_TEST_FLOORWORDS): every house's name as the rows write it
 
 // One line of the list: whose (1 up), its words, its colour.
 struct WhereLine {
@@ -66,7 +72,7 @@ int WhereLines(int viewer, const Where *table, int count, WhereLine *out, int ma
 void WhereColour(int player, unsigned char rgb[3]);
 const char *WhereColourName(int player);
 
-// game.coop_whereis, on unless the config says false.
+// Always on (coop-six5 U6: game.coop_whereis retired with its option).
 bool WhereIsSetting();
 
 // Its own player's line excluded, the list this copy shows now (from CoopWorldsWhere); 0 alone (not linked).
@@ -75,7 +81,7 @@ int WhereIsNow(WhereLine *out, int max);
 // THE placeholder: the list at the top right of this player's screen. Drawn only while the switch is on, the copy is linked
 // (2 players or more) and this player is free (walking a town or a room, playing a floor: no menu, talk window, scene, the
 // entrance's floor menu, the Georama, fishing, a question): never over the game's own UI, nothing in single player.
-// Called with the town's late 2D (CoopP2TownMenuDraw) and the floor's HUD (CoopDrawHud). The real UI replaces this function.
+// Called with the town's late 2D (CoopTownMenusDraw) and the floor's HUD (CoopDrawHud). The real UI replaces this function.
 void DrawWhereIs();
 
 // coop-whereisz: the draw order of the list against the game's HUD in the dungeon's HUD pass, for the test (DC_COOP_TEST_WHEREIS).
@@ -83,6 +89,7 @@ void DrawWhereIs();
 // list stamps itself in DrawWhereIs. Each pass says "list K, game HUD M: UNDER|OVER" (a smaller number is drawn first = under).
 void WhereIsHudBegin();
 void WhereIsHudDrawn();
+void WhereIsRowsDrawn(); // coop-six5 U6: the party rows' place in the HUD pass's draw order
 
 // Each frame (NetplayFrameStart): the test hooks. DC_COOP_TEST_WHEREIS=log: a line each time the list this copy holds changes
 // ("coop-whereis: copy of p1 holds: P2 here") or its drawing does; =table: once a state file is loaded, the text table's

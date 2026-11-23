@@ -139,6 +139,9 @@ public:
 bool SplitStartSession(int views, char *why, std::size_t why_size);
 // The session's name (DC_SPLIT for a split seat's copy); "" with none.
 const char *SplitSessionName();
+// coop-six wave 4 (4f, item 6): view 0 of a running session (in play: the in-game lobby's split seat) lays out one more pane: its index,
+// or -1 (not view 0 of a session, or kSplitMaxViews panes already; why: a few words). The owner lays the panes out again at once.
+int SplitAddView(char *why, std::size_t why_size);
 
 // ---- main.cpp ----
 // This process is the window owner (DC_SPLIT_WINDOW set): main.cpp asks before the config loads (a view's session is read

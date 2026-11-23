@@ -2,14 +2,14 @@
 target port/src/platform/config.hpp
 base port/src/platform/config.hpp
 from b06a678d4fb1724ddce235a5e4ad1f117023ad74
-to 9c5dfb70dcac598ea5cdf03ab959007bd0efffd4
+to a67b98f419e177ef0ffbbc2594801c16f7ff5792
 @@ -3,0 +4,1
 +#include <optional>
 @@ -49,1 +50,2
 - d09741a06981784f
 +    bool element_quick_select = true; // coop-dpadwheel (Jep 11-17): on by default, D-pad Up the element ring
 +    bool chara_quick_select = true;   // coop-dpadwheel: D-pad Down opens the character ring (Select still does)
-@@ -50,0 +53,82
+@@ -50,0 +53,79
 +    // game.coop: on a dungeon floor, the second controller walks a second party member (port/src/coop);
 +    // coop: georama: in a town's build mode the two take turns with the editor (coop/coop_georama.hpp).
 +    bool              coop = false;
@@ -76,9 +76,6 @@ to 9c5dfb70dcac598ea5cdf03ab959007bd0efffd4
 +    bool              coop_fishing_shared = true;
 +    // (coop-gatherpicker, Jep 11-17: game.coop_story_gather and game.coop_gate_picker retired, always on: a floor or room whose
 +    // story is unseen is gone into together, and a floor's exit gate opens the dungeon's floor menu; port/src/coop/coop_worlds.cpp.)
-+    // coop-whereis: game.coop_whereis: the where-is-everyone list (port/src/coop/coop_whereis.hpp), each other player's place
-+    // on this player's screen while linked. On; false: none drawn. Each player's own (Options > Co-op > Where Is Everyone).
-+    bool              coop_whereis = true;
 +    // coop-faces (Jep 11-18): game.coop_faces: faces that move on every player's body (blinks, and the fisher's own looks while
 +    // fishing), with the faces' frames the disc has for each member (port/src/coop/coop_faces.hpp). On; false: retail's faces
 +    // exactly. Each player's own look (never sent, never in the sync check).
@@ -92,11 +89,11 @@ to 9c5dfb70dcac598ea5cdf03ab959007bd0efffd4
 +    // among them, keep their length). One switch for every speed-up. Shared: a link plays by the host's (Options > Co-op >
 +    // Transitions; player 1's to change while linked).
 +    bool              coop_fast_transitions = false;
-@@ -51,0 +136,3
+@@ -51,0 +133,3
 +    // release2: game.write_log: Play Dark Cloud Co-op.exe keeps the game's output in save\log.txt (local only, never sent;
 +    // the last three starts kept). On; false: no log. The game only keeps the key.
 +    bool write_log = true;
-@@ -186,0 +274,8
+@@ -186,0 +271,8
 +// coop: settings for this run only, never written to config.json (the title's Multi-player turns co-op on for the
 +// session it starts). apply sets them on the running settings; restore copies the saved values of the same keys from
 +// saved into the settings about to be saved. ConfigChange keeps both apart while a session is set; nullptr ends it

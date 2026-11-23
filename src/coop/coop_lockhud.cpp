@@ -171,7 +171,10 @@ bool LockHudP2Teal() {
     return Enabled() && !Mutated("lockcolour");
 }
 
+int HudSlot(); // (coop_hud.cpp, coop-six5 F0b)
+
 void LockHudBegin() {
+    BodyScope own(HudSlot());
     g.last = g.shown;
     g.shown = LockHudShown{};
     Log();
@@ -232,6 +235,7 @@ void LockHudEnd() {
 }
 
 int LockHudPartnerCursor(int monster) {
+    BodyScope own(HudSlot()); // (coop-six5 F0b)
     int alpha = kOtherAlpha;
 
     if (g.under_modal) {

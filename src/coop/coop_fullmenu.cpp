@@ -433,11 +433,18 @@ bool OwnerHasView(int owner) {
     return owner != 1;
 }
 
+// coop-six5 (M5): the body slot a menu's owner's view runs in: player 2's the partner slot, players 3-6 their own; player 1 none (the
+// resident). DC_COOP_MUTATE=menu_partner_slot (twin): the partner slot for every owner, as before.
+int MenuSlot(int owner) {
+    return owner > 1 && owner <= kMaxPlayers && !Mutated("menu_partner_slot") ? BodySlotOf(owner) : CurSlot();
+}
+
 // Around the menu's step and draw for player 2: her member is the party's current one and her bag the
 // party's. A member she picks there (Allies) is hers to take: the partner's pick, or a swap asked of
 // player 1 for his.
 void OwnerViewBegin(int owner) {
-    if (owner != 2 || UserStatus == nullptr || CurBody().loaded_chara < 0 || Mutated("fullmenuview")) {
+    // (coop-six5 M5: players 2-6, each in its own slot: MenuSlot; was player 2's alone)
+    if (owner < 2 || (!NetplayPlayerHasPort(owner) && Mutated("menu_partner_slot")) || UserStatus == nullptr || CurBody().loaded_chara < 0 || Mutated("fullmenuview")) {
         g_full.player_chara = -1;
         return;
     }
@@ -447,7 +454,7 @@ void OwnerViewBegin(int owner) {
     g_full.bag_swapped = MenuSwapP2Bag();
     if (!g_full.view_logged) {
         g_full.view_logged = true;
-        std::printf("coop-fullmenu: player 2's menu shows member %d (her bag %s)\n", CurBody().loaded_chara, g_full.bag_swapped ? "swapped in" : "shared");
+        std::printf("coop-fullmenu: player %d's menu shows member %d (her bag %s)\n", owner, CurBody().loaded_chara, g_full.bag_swapped ? "swapped in" : "shared");
     }
 }
 
@@ -466,7 +473,8 @@ void OwnerViewEnd() {
     if (picked != CurBody().loaded_chara) {
         // coop-localmenu 3c: her local menu's pick is a command (kCmdPick), so every copy takes it on one tick.
         // DC_COOP_MUTATE=localmenu_pick_here (twin): taken on her copy alone, as the lockstep menu did on both.
-        if (g_local.live && g_local.owner == 2 && !Mutated("localmenu_pick_here")) {
+        // (coop-six5 M5: players 3-6's own menus too, each its own command; their pick was taken on their copy alone as player 2's)
+        if (g_local.live && g_local.owner >= 2 && !Mutated("localmenu_pick_here")) {
             NetCommand command;
 
             command.kind = kCmdPick;
@@ -477,7 +485,7 @@ void OwnerViewEnd() {
         } else if (Pickable(picked) && !SetPick(1, picked, MemberWhy::kPick)) {
             MemberRefused(1, picked, MemberWhy::kPick);
         }
-        std::printf("coop-fullmenu: player 2 picks member %d in her menu\n", picked);
+        std::printf("coop-fullmenu: player %d picks member %d in their menu\n", g_local.live ? g_local.owner : 2, picked);
     }
     g_full.player_chara = -1;
 }
@@ -502,11 +510,34 @@ void ApplyPick(int player, const NetCommand &command, std::int64_t tick) {
     if (player == 2 && picked != CurBody().loaded_chara) {
         if (picked == his) {
             AskSwap(1, picked);
+        } else if (PromptTradeHolder(picked, 1) >= 2) {
+            AskSwap(1, picked); // coop-six6: a member player 3-6 plays is asked of them
         } else if (Pickable(picked) && !SetPick(1, picked, MemberWhy::kPick)) {
             MemberRefused(1, picked, MemberWhy::kPick);
         }
     } else if (player == 1 && picked == CurBody().loaded_chara) {
         AskSwap(0, picked);
+    } else if (player >= 3 && player <= kMaxPlayers && picked >= 0 && picked < 6 && picked != Member(player - 1) && !Mutated("pick_partner_only")) {
+        // coop-six5 M5: players 3-6's own menus pick their own member on every copy on one tick: a member joined and with life that
+        // nobody holds is taken (their body loads it, StepSeatBody); one another player holds is refused for now, said in its own
+        // line: the trade question (coop_prompt) asks and answers between players 1 and 2 alone (wave 6's to extend over N: then
+        // AskSwap(player - 1, picked) here; six-wave5.md). DC_COOP_MUTATE=pick_partner_only
+        // (twin): not carried, as before.
+        const bool free = MemberFree(player - 1, picked, MemberWhy::kPick);
+        const bool joined = MemberAvailable(UserStatus, picked) && UserStatus->hp[picked] > 0;
+
+        // coop-six6 (wave 6 item 2): one another player plays is asked of them (the trade question over N), as player 2's pick of his.
+        if (PromptTradeHolder(picked, player - 1) >= 0) {
+            AskSwap(player - 1, picked);
+            std::printf("coop-localmenu: player %d's pick of member %d asks its player at link tick %lld\n", player, picked, (long long) tick);
+            return;
+        }
+        if (!free || !joined || !SetPick(player - 1, picked, MemberWhy::kPick)) {
+            MemberRefused(player - 1, picked, MemberWhy::kPick);
+            std::printf("coop-localmenu: player %d's pick of member %d refused at link tick %lld (%s)\n", player, picked, (long long) tick,
+                        !free ? "another player holds it: a trade with players 3-6 waits for the question's" : !joined ? "not joined or no life" : "refused");
+            return;
+        }
     } else {
         std::printf("coop-localmenu: player %d's pick of member %d: not carried by a command yet\n", player, picked);
         return;
@@ -1150,6 +1181,13 @@ void ApplyPoke(int player, const NetCommand &command, std::int64_t tick) {
         return;
     }
 
+    // coop-six6 (B4: item use): on a floor a player 3-6's menu write lands in that player's own view too (its member the party's
+    // current one, its bag in the pack: MenuSlot's body), as hers does. It was laid on the live status as it was: the word holding
+    // the current member's byte carried the menu's member (its view's), so player 3's menu made its member every copy's game player
+    // (and a use's life, an equip, went to the wrong member's view). DC_COOP_MUTATE=poke_view_p2_only (twin): player 2's alone, as before.
+    const bool other_view = player >= 3 && player <= kMaxPlayers && mode != 2 && !Mutated("poke_view_p2_only");
+    BodyScope  view_body(other_view ? player - 1 : CurSlot());
+
     // coop-p1parts: in a town her member is the town's, not the floor's partner (no floor partner there: what her town menu or shop bought landed in his bag).
     // DC_COOP_MUTATE=townpoke_noview (twin): the floor's alone, as before.
     int view_member = CurBody().loaded_chara;
@@ -1158,7 +1196,7 @@ void ApplyPoke(int player, const NetCommand &command, std::int64_t tick) {
         view_member = -1;
         TownPartnerShown(nullptr, &view_member);
     }
-    const bool view_swapped = player == 2 && view_member >= 0;
+    const bool view_swapped = (player == 2 || other_view) && view_member >= 0;
     const s8   chara = UserStatus->cur_chara;
     bool       bag = false;
 
@@ -1298,7 +1336,8 @@ int LocalGameLoop() {
         DrawRng        rng;
 
         PlayerPadIn(g_local.pad, g_local.owner, g_local.before);
-        LocalPad pad;
+        LocalPad  pad;
+        BodyScope own(MenuSlot(g_local.owner)); // (coop-six5 M5)
         g_stepping = g_local.owner;
         OwnerViewBegin(g_local.owner);
         {
@@ -1328,11 +1367,42 @@ int LocalGameLoop() {
                             (int) UserStatus->chara_weapons[member][next].item_no);
                 UserStatus->equipped_weapon_slot[member] = (decltype(UserStatus->equipped_weapon_slot[member])) next;
             }
+            // coop-six6 test hook (DC_COOP_TEST_MENU_USE=<player>:<item>): at its 30th tick that player's menu uses the item from the bag
+            // in its view on the member it shows, as the Items page's drop on the portrait does (retail's ItemUseFunc, ITEM_USE_ON_CHARA,
+            // then the bag's one taken), so its writes go out as the menu's own.
+            if (static const char *use = TestEnv("DC_COOP_TEST_MENU_USE"); use != nullptr && std::atoi(use) == g_local.owner && g_local.ticks == 30 &&
+                                                                          UserStatus != nullptr && std::strchr(use, ':') != nullptr) {
+                const int item = std::atoi(std::strchr(use, ':') + 1);
+                const int member = UserStatus->cur_chara;
+                int       slot = -1;
+
+                for (int i = 0; i < UserStatus->item_pack.num && i < 103 && slot < 0; i++) {
+                    slot = UserStatus->item_pack.item[i] == item ? i : -1;
+                }
+                const int before = UserStatus->hp[member];
+                const int result = slot >= 0 ? ItemUseFunc(UserStatus, item, member, ITEM_USE_ON_CHARA, nullptr) : -1;
+
+                if (result > 0 && result < 4) {
+                    UserStatus->item_pack.item[slot] = -1;
+                    UserStatus->item_pack.item_vol[slot] = 0;
+                }
+                std::printf("coop-localmenu: test: player %d's menu uses item %d (bag slot %d) on member %d: result %d, life %d -> %d\n", g_local.owner, item,
+                            slot, member, result, before, (int) UserStatus->hp[member]);
+            }
             if (writer == g_local.owner && write_due && UserStatus != nullptr) {
                 std::printf("coop-localmenu: test: player %d's menu adds 7 gilda (%d)\n", g_local.owner, (int) UserStatus->money);
                 UserStatus->money = (u16) (UserStatus->money + 7);
             }
             open = BattleMenuCursor();
+            // coop-six5 M5 test hook (DC_COOP_TEST_MENU_PICK=<player>:<member>): at its 30th tick that player's menu picks the member,
+            // through the Members page's own hook (MenuCharaChange), as its Cross on a member does.
+            if (static const char *pick = TestEnv("DC_COOP_TEST_MENU_PICK"); pick != nullptr && std::atoi(pick) == g_local.owner && g_local.ticks == 30 &&
+                std::strchr(pick, ':') != nullptr && UserStatus != nullptr) {
+                const int wanted = std::atoi(std::strchr(pick, ':') + 1);
+
+                std::printf("coop-localmenu: test: player %d's menu picks member %d\n", g_local.owner, wanted);
+                MenuCharaChange(wanted);
+            }
             MenuPackTrace(); // coop-servecrash: the chestmenu hook on a local menu too
             // coop-downmenu: the ring of a downed player's menu comes up with its hand on the Move icon (the fifth: Items, Weapons,
             // Members, Atla, Move), the one page open to it, where retail's opening (BattleMenuAppear) puts it on Items.
@@ -1403,6 +1473,7 @@ int LocalGameLoop() {
             set2DSpriteC4(Vif1Packet, CRect_i_(0, 0, 640, 512), (spRGBA *) &kDim, (spRGBA *) &kDim, (spRGBA *) &kDim, (spRGBA *) &kDim);
             MenuOldFillTrace(kDim.a);
         }
+        BodyScope own(MenuSlot(g_local.owner)); // (coop-six5 M5)
         OwnerViewBegin(g_local.owner);
         MenuOverWorldDepth(g_local.owner);
         {
@@ -2178,7 +2249,8 @@ static void OpenLocalFor(int owner) {
     g_local.pad = GamePad;
     NetplayPlayerPad(owner, g_local.before);
     {
-        LocalPad pad;
+        LocalPad  pad;
+        BodyScope own(MenuSlot(owner)); // (coop-six5 M5)
         OwnerViewBegin(owner);
         {
             PartsWritesScope parts_writes(true); // coop-pt1108
@@ -2402,7 +2474,21 @@ std::uint16_t FullMenuLocalButton() {
 // coop-eyemenu (seen beside the soak's seed 1625): his first-person view (R2, GAME_TASK_EYE_CAMERA) is the world's task too, and
 // the world runs on in it for her (CoopStep), but only play and a presentation passed here, so her Triangle opened nothing while
 // he looked through his eyes. Her menu opens there as it does while he stands. DC_COOP_MUTATE=eyemenu_play_only (twin): as before.
+static void OpenOneLocal(int player);
+
+// coop-six5 (M5): each player but the world's first whose own copy plays (2; 3-6 with a copy of their own, a star copy: a test seat's
+// menu has no copy to run on), in their own body's scope. DC_COOP_MUTATE=menu_partner_slot (twin): player 2's alone, as before.
 static void OpenOthersLocal() {
+    OpenOneLocal(2);
+    for (int player = 3; player <= kMaxPlayers && !Mutated("menu_partner_slot"); player++) {
+        if (NetplaySeatPlays(player) && NetplayCopyPlays(player)) {
+            BodyScope scope(player - 1);
+            OpenOneLocal(player);
+        }
+    }
+}
+
+static void OpenOneLocal(int player) {
     const bool world_task_ok = CoopPlainPlay() || (PresentationTask() && !Mutated("atlamenu_play_only")) ||
                                (CoopEyePlay() && !Mutated("eyemenu_play_only"));
 
@@ -2411,7 +2497,7 @@ static void OpenOthersLocal() {
     }
 
     if (!LocalMenusOn() || !world_task_ok || BtEventMode != 0 || !CurBody().visible || CurBody().loaded_chara < 0 ||
-        (CurBody().down > 0 && !FullMenuDownOpens(2)) || PausePlayer(2) || PlayerInMenu(2)) {
+        (CurBody().down > 0 && !FullMenuDownOpens(player)) || PausePlayer(player) || PlayerInMenu(player)) {
         return;
     }
 
@@ -2419,18 +2505,18 @@ static void OpenOthersLocal() {
     // his (movechara: no button, the flag taken), and the menu's opening finds the overflow (CheckItemThrow) and asks the
     // throw-away. Any opening takes the flag, as his Triangle's does. The same test on every copy (the flag is in her bag, in the
     // state set and the checksum). DC_COOP_MUTATE=overflow_menu_off (twin): only her button opens it, as before.
-    const bool overflow = PartnerOverflowPending(2) && !Mutated("overflow_menu_off") && CurBody().down == 0; // (coop-downmenu: no throw-away down)
+    const bool overflow = PartnerOverflowPending(player) && !Mutated("overflow_menu_off") && CurBody().down == 0; // (coop-downmenu: no throw-away down)
 
-    if (!overflow && !NetplayPlayerPressed(2, FullMenuLocalButton())) {
+    if (!overflow && !NetplayPlayerPressed(player, FullMenuLocalButton())) {
         return;
     }
-    PartnerOverflowTake(2);
+    PartnerOverflowTake(player);
     if (overflow) {
-        std::printf("coop-localmenu: player 2's bag is past its room: her menu opens for the throw-away at link tick %lld\n",
+        std::printf("coop-localmenu: player %d's bag is past its room: her menu opens for the throw-away at link tick %lld\n", player,
                     (long long) NetplayLinkTick());
     }
 
-    OpenLocalFor(2);
+    OpenLocalFor(player);
 }
 
 void FullMenuClosedByCommand(int player, int jump) {

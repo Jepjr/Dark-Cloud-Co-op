@@ -27,6 +27,7 @@ void CoopTownMenuQuestShopTick(); // coop-pt1111e: each tick, every copy: the op
 // out (true: MenuMapJumpMode and the room's out flag set as retail's close leaves them). Whether his local menu is open (the bit).
 bool CoopTownP1MenuOpensLocal(int menu_no);
 bool CoopTownP1MenuLocalOn(); // coop-stage4: his battle menu opens local (linked, local menus on)
+bool CoopTownShopOpensFor(int player, int kind); // coop-six5 (N2): the same for player 2-6's keeper's talk
 bool CoopTownHerShopOpens(int kind); // coop-p1parts: her keeper's talk ended on every copy: her own shop (ED_MENU_*) next; false: not hers (fix off)
 bool CoopTownMenuLinked();    // coop-p1parts: this copy steps the linked town (together, or a catch-up's alike ticks)
 bool CoopTownP1MenuRunsLocal(int menu_no); // coop-p1parts: the menu retail would open for him (ED_MENU_*) runs on his copy alone
@@ -51,8 +52,8 @@ void CoopTownMenuStepEnd();
 // Player 2's own menu: whether it is open; its step (after the town's mode step) and its draw (after the town's
 // frame, beside coop::MenuDraw); session reset.
 bool CoopP2TownMenuOn();
-void CoopP2TownMenuTick();
-void CoopP2TownMenuDraw();
+void CoopTownMenusTick();
+void CoopTownMenusDraw();
 void CoopP2TownMenuResetForSession();
 
 // coop-townmenus: her menu open, and not yet half a second (his Triangle waits for that, or for good with the twin

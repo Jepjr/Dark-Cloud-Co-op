@@ -101,6 +101,12 @@ Address g_kept{};
 // Over Steam: the sender's SteamID (0: it came by UDP).
 std::uint64_t g_from_steam = 0;
 std::uint64_t g_kept_steam = 0;
+// coop-sixseats (three seats on one PC): the sender of the last LINK Hello (peer 0's), kept apart from g_kept, which any Hello sets (the
+// lobby's too: HostReceive keeps each lobby message's sender to answer it). NetSocketAnswerLinkHello answers this one.
+Address       g_kept_link{};
+std::uint64_t g_kept_link_steam = 0;
+long          g_keeps = 0;      // (NetSocketKeepSender's calls, any)
+long          g_keeps_link = 0; // (and its count at the last link Hello's)
 
 bool PeerIndexOk(int peer) {
     return peer >= 0 && peer < kNetSocketPeers;
@@ -218,6 +224,12 @@ int g_bound_port = 0;
 } // namespace
 
 
+bool g_joiner_ports = false;
+
+void NetSocketJoinerPorts(bool on) {
+    g_joiner_ports = on;
+}
+
 bool NetSocketOpen(int listen_port, const char *peer_text, int peer_port) {
     constexpr int kInet = 2, kDatagram = 2, kUdp = 17;
 
@@ -286,7 +298,18 @@ bool NetSocketOpen(int listen_port, const char *peer_text, int peer_port) {
         std::fprintf(stderr, "netplay: listening on loopback only (DC_NETPLAY_BIND %u.%u.%u.%u)\n", part[0], part[1], part[2], part[3]);
     }
 
-    if (bind(g_socket, ADDRESS(&local), sizeof local) != 0) {
+    // coop-sixseats (step 4): a joiner's own port is only its own (the host learns where it sends from), so with another copy on this PC
+    // already there (a split session's joiners, each its own) it takes the next free one. DC_NETPLAY_MUTATE=joiner_port_fixed (twin): no.
+    int bound = bind(g_socket, ADDRESS(&local), sizeof local);
+    for (int next = 1; bound != 0 && g_joiner_ports && next <= 8 && !NetplayMutated("joiner_port_fixed"); next++) {
+        local.port = NetOrder((std::uint16_t) (listen_port + next));
+        bound = bind(g_socket, ADDRESS(&local), sizeof local);
+        if (bound == 0) {
+            std::fprintf(stderr, "netplay: UDP port %d taken on this PC (another copy's): this joiner listens on %d\n", listen_port, listen_port + next);
+            listen_port += next;
+        }
+    }
+    if (bound != 0) {
         std::fprintf(stderr, "netplay: cannot listen on UDP port %d\n", listen_port);
         return false;
     }
@@ -416,10 +439,37 @@ bool NetSocketLearnsPeer() {
 void NetSocketKeepSender() {
     g_kept = g_from;
     g_kept_steam = g_from_steam;
+    g_keeps++;
 }
 
 const char *NetSocketAnswerHello() {
     return NetSocketAnswerHelloAs(0);
+}
+
+void NetSocketKeepLinkSender() {
+    g_kept_link = g_from;
+    g_kept_link_steam = g_from_steam;
+    NetSocketKeepSender();
+    g_keeps_link = g_keeps;
+}
+
+bool NetSocketKeptOtherThanLink() {
+    return g_keeps > g_keeps_link && (g_kept_steam != g_kept_link_steam || g_kept.address != g_kept_link.address || g_kept.port != g_kept_link.port);
+}
+
+const char *NetSocketAnswerLinkHello() {
+    if (g_kept_link.address == 0 && g_kept_link_steam == 0) {
+        return NetSocketAnswerHello(); // (no link Hello kept: as before)
+    }
+    const Address       kept = g_kept;
+    const std::uint64_t kept_steam = g_kept_steam;
+
+    g_kept = g_kept_link;
+    g_kept_steam = g_kept_link_steam;
+    const char *text = NetSocketAnswerHelloAs(0);
+    g_kept = kept;
+    g_kept_steam = kept_steam;
+    return text;
 }
 
 const char *NetSocketAnswerHelloAs(int peer) {

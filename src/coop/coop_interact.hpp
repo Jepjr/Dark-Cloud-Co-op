@@ -34,6 +34,13 @@ bool        PlayerAtlaPackFits(); // coop-atlaswap: the pose pack loaded is her 
 void        PlayerAtlaStep();
 float       PlayerAtlaEndTurn();
 void KeyDoorTest();
+// coop-six6 test hook (DC_COOP_TEST_SEAT_GATEKEY=<player 3-6>): in that player's body's walk (its BodyScope), once its body is loaded and
+// the floor plays (the fixture put back), every copy alike: its body put on the floor's gate lock event and the floor's gate key dropped
+// at its feet, so it picks the key up itself (its own gate-key presentation) and its own Square and Cross at the lock use it.
+void SeatGateKeyTest();
+// coop-six6 test hook (DC_COOP_TEST_SEAT_STEAL=<player 3-6>): once, at link tick 120 or after, in that body's walk, every copy alike: a Bread stolen by
+// its member off a monster 30 units ahead of it (StealSet, the steal hit's own call): it rises and flies home to that player.
+void SeatStealTest();
 // coop-keyring: test hook (DC_COOP_KEYRING=stay|host), each dungeon tick, apart too: this copy's own player uses the floor's
 // gate key from the party's ring at its lock (x-dungeon-p2 keyleave, x-floor-join late -KeyDoor).
 void KeyRingTest(bool lines_only = false);
@@ -195,12 +202,12 @@ bool TownDoorPickOpenFor(int player);
 bool TownDoorPickHeldFor(int player);
 int  TownCaveKeyUsed();
 // coop-p2marks: her "!" off (DC_COOP_MUTATE=nomarks, or the test's DC_COOP_P2MARK_OFF ticks); drawing it at a point (drawn
-// false: nothing drawn this frame), with the once-a-second debug line. Town and dungeon (CoopTownDrawPartnerMark, CoopDrawPartnerMark).
+// false: nothing drawn this frame), with the once-a-second debug line. Town and dungeon (CoopTownDrawPartnerMark, CoopDrawBodyMarks).
 bool PartnerMarkHeld();
 void DrawPartnerMarkAt(CFrame *mark, const float *at, bool drawn);
 // coop-fx51a: its log window starts again (a state file's load, coop_worlds CoopWorldsStateFileLoaded).
 void PartnerMarkLogReset();
-// coop-revive2: the red mark over a player lying down, on near alive players' screens (CoopDrawPartnerMark draws it).
+// coop-revive2: the red mark over a player lying down, on near alive players' screens (CoopDrawBodyMarks draws it).
 void ReviveMarksDraw(CFrame *mark);
 // coop-revivecross (the developer's rc5b playtest, 11-19: "P2 cant open chests anymore" while P1 lay down): the one rule for the revive's
 // offer, which both the red mark (ReviveMarksDraw) and the Cross (coop_party StepDown, coop_combat PlayerDownStep, her Cross
@@ -214,6 +221,8 @@ int   ReviveOfferedAny(int reviver); // the player it is offered over, 0 none
 // Whether player's Cross this tick is the revive's (offered over someone): its Cross then starts no script, chest or swing (player 1's
 // in DunMoveChara, the others' in their Cross order). DC_COOP_MUTATE=revive_swings (twin): the Cross acts as well, as before.
 bool  ReviveTakesCross(int player);
+// coop-six6: whether player (1 up) is on the floor and standing (players 3-6 by their own bodies): the everyone-down rule's
+bool  RevivePlayerStands(int player);
 // One Cross, one action: the step that reads a player's Cross first (player 1's DunMoveChara, the others' Cross order) says
 // what it went to (the revive, or the game's own target or swing); the revive's question (coop_prompt ReviveAsk, later in the
 // same tick, after a chest it opened is gone) takes that word for the same press. Read once (ReviveCrossTaken: 1 the revive's,

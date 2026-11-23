@@ -32,6 +32,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "platform/input.hpp"
@@ -58,6 +59,7 @@ struct P2Bag {
 };
 
 // coop-bags: each tick (the dungeon's and the town's step): the party's bag size to both bags, and the bag-size test hooks.
+P2Bag *LaterBag(int player); // coop-six wave 4 (4g): player 3-6's own bag (g_more), else null
 void BagSizeStep();
 void BagSizeRaised(int size); // EdAddMaxItem's upgrade (the global CoopBagSizeRaised, recipe 0068): every bag takes it
 void BagSizeNow();             // after a change made elsewhere (apart header apply, a load, a join's bag): the largest size to every bag
@@ -355,8 +357,18 @@ void ProfileBagsSay(const char *why);
 // dropped). player: the joiner's player number (1-based; candreds2: by player, not a fixed player 2).
 bool ProfileBagsJoinBag(int player, const std::string &name, std::vector<unsigned char> &out);
 void ProfileBagsJoinTake(int player, const std::string &name, const std::vector<unsigned char> &bytes, bool host);
+// coop-six wave 4 (4f): a star joiner's profile bag as the words of [its name (16 bytes), ProfileBagsJoinBag's bytes] that differ from the same
+// with an empty bag (every copy builds that alike): the host's (Words, false: bags off), then every copy of the group on the commands' ticks
+// (kCmdJoinBag): Begin, a Word each, End gives it (ProfileBagsJoinTake; host: the copy that files the old one).
+bool ProfileBagsJoinWords(int player, const std::string &name, std::vector<std::pair<int, std::uint32_t>> &words, int &bytes);
+void ProfileBagsJoinWordsBegin(int player, int bytes);
+void ProfileBagsJoinWord(int player, int index, std::uint32_t word);
+void ProfileBagsJoinWordsEnd(int player, int words, bool host);
 
 extern P2Bag     g_bag;
+// coop-six (G1): the bag of the body in scope's player (player 2's for the partner body, players 3-6 their own).
+P2Bag &BodyBag();
+int    BodyBagOwner(); // (coop-six5 M5)
 extern ITEM_PACK g_key_ring; // coop-worldkeys: the party's key ring (103 slots, num 103)
 
 } // namespace coop
@@ -377,6 +389,10 @@ void CoopInventoryNewGame();
 // check and StealItem.Set. CStealItem::Step and ::checkEvent are overridden in coop_inventory.cpp.
 namespace coop {
 int  StealRoomCheck(int owner, int item);
+// coop-six6: a steal slot's owner codes (coop_inventory.cpp): a body slot's flying-home and handed-back words, a word's body slot (-1 player 1's)
+int  StealCodeFlying(int slot);
+int  StealCodeHanded(int slot);
+int  StealCodeSlot(int code);
 void StealSet(float *position, int item, int owner);
 } // namespace coop
 

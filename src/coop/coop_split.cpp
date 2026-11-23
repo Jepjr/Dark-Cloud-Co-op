@@ -4,6 +4,7 @@
 // coop-splitscreen: see coop_split.hpp. DC_SPLIT / DC_SPLIT_WINDOW unset: every entry returns at once.
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -683,6 +684,22 @@ std::uint32_t             g_published[kSplitMaxViews] = {};
 std::vector<std::uint8_t> g_readback;
 std::int64_t              g_newest_ns = 0; // the latest moment this copy's kept ticks reach (render thread)
 
+// coop-sixperf: a pane frame drawn and its readback queued (gfx::QueueFrameReadback), waiting for the GPU: what its tag needs when it is
+// published (PublishPaneFrame), by the token its readback was queued with. Render thread only.
+struct PaneFrame {
+    std::uint64_t  token = 0;
+    int            v = 0;
+    std::uint32_t  request = 0;
+    SplitTickFrame chosen;
+    float          alpha = 0.0f;
+    double         render_ms = 0.0;
+    double         queue_ms = 0.0; // its readback's time on this thread so far (queued, or the old wait)
+    bool           rendered = false;
+};
+std::vector<PaneFrame> g_pane_frames;
+std::uint64_t          g_readback_token = 0;
+long                   g_unqueued = 0; // frames drawn whose readback found every slot still on the GPU (not published)
+
 // ---- the spanning top layer (view 0) ----
 std::atomic<bool>         g_span_tick{false}; // a SplitSpan lived this tick (the game thread)
 std::int64_t              g_span_drawn = -1;  // the tick whose layer the tiles hold (render thread)
@@ -1153,7 +1170,8 @@ bool SplitStartSession(int views, char *why, std::size_t why_size) {
         c.luid_valid.store(1);
     }
     V(0).provider_pid.store(GetCurrentProcessId());
-    V(0).player.store(1);
+    // coop-sixseats: view 0 is this PC's first player: the host's player 1, or on a joining PC its own player (the lobby's seat)
+    V(0).player.store(static_cast<std::uint32_t>(std::max(1, NetplayLocalPlayer())));
     V(0).shown.store(1); // (this copy's window is up until the swap)
     c.handover_ns[kHandoverSwap].store(NowNs());
     c.handover.store(kHandoverSwap);
@@ -1175,6 +1193,31 @@ bool SplitStartSession(int views, char *why, std::size_t why_size) {
 
 const char *SplitSessionName() {
     return S().name.c_str();
+}
+
+int SplitAddView(char *why, std::size_t why_size) {
+#if defined(_WIN32)
+    if (!SplitView() || S().view != 0 || !S().ring) {
+        std::snprintf(why, why_size, "%s", SplitView() ? "only the window's first pane adds one" : "not split");
+        return -1;
+    }
+    Control      &c = C();
+    std::uint32_t views = c.views.load();
+    if (views >= static_cast<std::uint32_t>(kSplitMaxViews)) {
+        std::snprintf(why, why_size, "the window has %d panes already", kSplitMaxViews);
+        return -1;
+    }
+    const int view = static_cast<int>(views);
+    V(view).left.store(0);
+    V(view).in_play.store(0);
+    V(view).player.store(0);
+    c.views.store(views + 1);
+    SplitLog("split: session %s: pane %d added in play (%u panes now)\n", S().name.c_str(), view, views + 1);
+    return view;
+#else
+    std::snprintf(why, why_size, "Windows only");
+    return -1;
+#endif
 }
 
 #if defined(_WIN32)
@@ -1632,10 +1675,113 @@ void SplitGameTick(const SplitTickFrame &frame) {
 #endif
 }
 
+#if defined(_WIN32)
+// A pane frame's pixels (g_readback) into the ring with its tag; false when it is bigger than a pane (its window kept its size).
+bool PublishPaneFrame(Session &s, const PaneFrame &frame, std::uint32_t w, std::uint32_t h) {
+    const int v = frame.v;
+    if (static_cast<std::uint64_t>(w) * h > s.ring->MaxPanePixels()) {
+        static bool said = false;
+        if (!said) {
+            said = true;
+            SplitLog("split: view %d's frame %ux%u is bigger than a pane (its window kept its size): not published\n", v, w, h);
+        }
+        return false;
+    }
+    const SplitTickFrame &chosen = frame.chosen;
+    SplitFrameTag         tag;
+    tag.seq = ++g_published[v];
+    tag.request = frame.request;
+    tag.tick = chosen.list ? chosen.tick : V(v).newest_tick.load();
+    tag.alpha = frame.alpha;
+    tag.length_ns = chosen.length_ns;
+    tag.newest_ns = g_newest_ns;
+    tag.shown_ns = chosen.list ? chosen.start_ns + static_cast<std::int64_t>(static_cast<double>(frame.alpha) * static_cast<double>(chosen.length_ns))
+                               : NowNs();
+    tag.width = w;
+    tag.height = h;
+    tag.render_ms = static_cast<float>(frame.render_ms);
+    tag.readback_ms = static_cast<float>(frame.queue_ms);
+    if (Verify()) {
+        tag.hash = HashRgb(g_readback.data(), w, 0, 0, w, h);
+    }
+    const auto publish_start = Clock::now();
+    s.ring->Publish(v, tag, g_readback.data());
+    if (const char *dump = Env("DC_SPLIT_DUMP"); dump != nullptr && v == s.view &&
+                                                  tag.seq == static_cast<std::uint32_t>(EnvInt("DC_SPLIT_DUMP_SEQ", 600))) {
+        gfx::WritePng(dump, g_readback.data(), w, h);
+        SplitLog("split-v: frame %u (tick %lld) written to %s\n", tag.seq, static_cast<long long>(tag.tick), dump);
+    }
+    static const bool frame_trace = EnvInt("DC_SPLIT_FRAME_TRACE", 1) != 0; // (coop-sixperf: off in a measurement, as the owner's)
+    if (frame_trace) {
+        SplitLog("split-v: v %d seq %u req %u rt %lld ra %.4f t %lld a %.4f %ux%u render %.3f readback %.3f copy %.3f%s hash %016llx\n", v, tag.seq,
+                 frame.request, static_cast<long long>(chosen.serial), 0.0f, static_cast<long long>(tag.tick), frame.alpha, w, h, frame.render_ms,
+                 frame.queue_ms, MsSince(publish_start), frame.rendered ? "" : " still", static_cast<unsigned long long>(tag.hash));
+    }
+    return true;
+}
+
+// coop-sixperf: every pane frame whose readback the GPU has finished, oldest first, each published once with its own tag (a copy may
+// serve several panes: each its own frames, in order; the ring keeps a pane's newest, so an older one published just before it is never
+// shown after it). Waits for nothing.
+void PublishFinishedPaneFrames(Session &s) {
+    while (!g_pane_frames.empty()) {
+        const auto    take_start = Clock::now();
+        std::uint32_t w = 0, h = 0;
+        std::uint64_t token = 0;
+        if (!gfx::TakeFrameReadback(g_readback, w, h, token)) {
+            return;
+        }
+        const double take_ms = MsSince(take_start);
+        const auto   it = std::find_if(g_pane_frames.begin(), g_pane_frames.end(), [&](const PaneFrame &f) { return f.token == token; });
+        if (it == g_pane_frames.end()) {
+            continue;
+        }
+        PaneFrame frame = *it;
+        g_pane_frames.erase(it);
+        frame.queue_ms += take_ms;
+        PublishPaneFrame(s, frame, w, h);
+    }
+}
+#endif
+
 int SplitViewService() {
 #if defined(_WIN32)
     Session &s = S();
     int      sleep_us = 250;
+    // coop-sixperf: this hook's calls a second and the longest gap between two (a request waits for the next call), each second into
+    // DC_PERF_LOG's folder (splitview-<pid>.txt) when it is set.
+    {
+        static std::FILE *file = [] {
+            const char *dir = std::getenv("DC_PERF_LOG");
+            return dir != nullptr && *dir != '\0' ? std::fopen((std::string(dir) + "/splitview-" + std::to_string(GetCurrentProcessId()) + ".txt").c_str(), "w")
+                                                   : static_cast<std::FILE *>(nullptr);
+        }();
+        static std::int64_t from = 0, last = 0;
+        static long         calls = 0;
+        static double       worst = 0.0;
+        const std::int64_t  now = NowNs();
+        if (file != nullptr) {
+            if (last != 0) {
+                worst = std::max(worst, static_cast<double>(now - last) / 1e6);
+            }
+            last = now;
+            calls++;
+            if (from == 0) {
+                from = now;
+            } else if (now - from >= 1'000'000'000) {
+                std::fprintf(file, "split-vs: views %d: %.0f calls/s, worst gap %.2f ms\n", s.served.empty() ? -1 : s.served.front(),
+                             calls * 1e9 / static_cast<double>(now - from), worst);
+                std::fflush(file);
+                from = now, calls = 0, worst = 0.0;
+            }
+        }
+    }
+    if (!SplitMutated("sync_readback")) {
+        PublishFinishedPaneFrames(s); // (coop-sixperf: the frames queued by earlier calls, once the GPU has them)
+        if (!g_pane_frames.empty()) {
+            sleep_us = 100; // (a readback on the GPU: look again in 0.1 ms, not the idle 0.25)
+        }
+    }
     for (const int v : s.served) {
         V(v).heartbeat_ns.store(NowNs());
         SplitRequest request;
@@ -1723,7 +1869,34 @@ int SplitViewService() {
             }
         }
         // No list to draw (a load's own frames): the newest image as it is, so the pane shows the load as a window would.
-        const double  render_ms = MsSince(start);
+        PaneFrame frame;
+        frame.v = v;
+        frame.request = request.seq;
+        frame.chosen = chosen;
+        frame.alpha = alpha;
+        frame.render_ms = MsSince(start);
+        frame.rendered = rendered;
+        // coop-sixperf (the v0.3 bar, Jep: over 144 fps a pane): the readback without the wait. gfx::ReadbackFrame waited for the GPU to
+        // finish everything queued (this frame's draw included) and made a buffer each time: ~2.9 ms of this hook's 6.9 a 144 Hz frame
+        // (PC-02, 11-22), on the render thread the game thread's tick lease waits for (DCO-331: the hook must stay short). Now the copy is
+        // queued behind the frame and published by a later call of this hook once the GPU has it (PublishFinishedPaneFrames, the hook's
+        // first step), with the tag it had here: each frame once, in order, never after a newer one. DC_SPLIT_MUTATE=sync_readback
+        // (twin): ReadbackFrame, waiting, as before.
+        if (!SplitMutated("sync_readback")) {
+            const auto queue_start = Clock::now();
+            frame.token = ++g_readback_token;
+            if (gfx::QueueFrameReadback(frame.token)) {
+                frame.queue_ms = MsSince(queue_start);
+                g_pane_frames.push_back(frame);
+            } else if (g_unqueued++ % 600 == 0) {
+                SplitLog("split: view %d: a pane frame's readback found every slot on the GPU: not published (%ld so far)\n", v, g_unqueued);
+            }
+            if (v == 0 && s.view == 0) {
+                SpanTiles(chosen, request.width, request.height);
+            }
+            sleep_us = 0;
+            continue;
+        }
         const auto    read_start = Clock::now();
         std::uint32_t w = 0;
         std::uint32_t h = 0;
@@ -1731,46 +1904,10 @@ int SplitViewService() {
             sleep_us = std::min(sleep_us, 1000);
             continue;
         }
-        if (static_cast<std::uint64_t>(w) * h > s.ring->MaxPanePixels()) {
-            static bool said = false;
-            if (!said) {
-                said = true;
-                SplitLog("split: view %d's frame %ux%u is bigger than a pane (its window kept its size): not published\n", v, w, h);
-            }
-            continue;
-        }
-        const double  readback_ms = MsSince(read_start);
-        SplitFrameTag tag;
-        tag.seq = ++g_published[v];
-        tag.request = request.seq;
-        tag.tick = chosen.list ? chosen.tick : V(v).newest_tick.load();
-        tag.alpha = alpha;
-        tag.length_ns = chosen.length_ns;
-        tag.newest_ns = g_newest_ns;
-        tag.shown_ns = chosen.list ? chosen.start_ns + static_cast<std::int64_t>(static_cast<double>(alpha) * static_cast<double>(chosen.length_ns))
-                                   : NowNs();
-        tag.width = w;
-        tag.height = h;
-        tag.render_ms = static_cast<float>(render_ms);
-        tag.readback_ms = static_cast<float>(readback_ms);
-        if (Verify()) {
-            tag.hash = HashRgb(g_readback.data(), w, 0, 0, w, h);
-        }
-        s.ring->Publish(v, tag, g_readback.data());
-        if (const char *dump = Env("DC_SPLIT_DUMP"); dump != nullptr && v == s.view &&
-                                                      tag.seq == static_cast<std::uint32_t>(EnvInt("DC_SPLIT_DUMP_SEQ", 600))) {
-            gfx::WritePng(dump, g_readback.data(), w, h);
-            SplitLog("split-v: frame %u (tick %lld) written to %s\n", tag.seq, static_cast<long long>(tag.tick), dump);
-        }
-        if (v == 0 && s.view == 0) {
+        frame.queue_ms = MsSince(read_start);
+        if (PublishPaneFrame(s, frame, w, h) && v == 0 && s.view == 0) {
             SpanTiles(chosen, w, h);
         }
-        SplitLog(
-                     "split-v: v %d seq %u req %u rt %lld ra %.4f t %lld a %.4f %ux%u render %.3f readback %.3f copy %.3f%s hash "
-                     "%016llx\n",
-                     v, tag.seq, request.seq, static_cast<long long>(chosen.serial), 0.0f, static_cast<long long>(tag.tick),
-                     alpha, w, h, render_ms, readback_ms, MsSince(read_start) - readback_ms, rendered ? "" : " still",
-                     static_cast<unsigned long long>(tag.hash));
         sleep_us = 0;
     }
     return sleep_us;
@@ -2046,8 +2183,11 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
     }
 
     static const int fake_hz = EnvInt("DC_QA_FAKE_VSYNC_HZ", 0);
-    double           period = fake_hz > 0 ? 1.0 / fake_hz : 1.0 / 60.0;
-    if (fake_hz <= 0) {
+    // coop-sixperf (the v0.3 bar's measurement, Jep: over 144 fps for all six): DC_SPLIT_PACE_HZ=N paces a real window too, at N a second
+    // (its present then the session's own, immediate in the measurement): a stand-in for a faster screen than the PC's own (PC-02's is 60 Hz).
+    static const int pace_hz = EnvInt("DC_SPLIT_PACE_HZ", 0);
+    double           period = pace_hz > 0 ? 1.0 / pace_hz : fake_hz > 0 ? 1.0 / fake_hz : 1.0 / 60.0;
+    if (fake_hz <= 0 && pace_hz <= 0) {
         if (const SDL_DisplayMode *mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window)); mode != nullptr &&
                                                                                                        mode->refresh_rate > 1.0f) {
             period = 1.0 / mode->refresh_rate;
@@ -2076,10 +2216,61 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
     bool              test_mouse = false;
     std::uint32_t     test_buttons = 0;
     static const int  test_crash_at = EnvInt("DC_SPLIT_TEST_OWNER_CRASH", -1); // coop-splitowner test hook: the owner dies at that frame
+    // coop-sixperf: each second, the window's frames (and its worst interval), its compose (the panes' uploads and the draw list) and present
+    // times, and per pane the new frames it showed and the worst gap between two (frames actually shown per pane): one "split-hp" line.
+    // DC_SPLIT_FRAME_TRACE=0: the per-frame lines (split-h: f, split-hf) left out, so a measurement's numbers carry no logging of their own.
+    static const bool frame_trace = EnvInt("DC_SPLIT_FRAME_TRACE", 1) != 0;
+    struct PerfWindow {
+        std::int64_t              start_ns = 0, last_ns = 0;
+        int                       frames = 0;
+        double                    worst_ms = 0.0, compose_sum = 0.0, compose_max = 0.0, present_sum = 0.0, present_max = 0.0;
+        std::vector<int>          fresh;
+        std::vector<std::int64_t> last_fresh_ns;
+        std::vector<double>       worst_gap_ms;
+        std::vector<double>       render_sum, render_max, readback_sum, readback_max, copy_sum; // (each new frame's, as its copy timed it)
+        std::vector<double>       latency_sum, latency_max; // (each new frame: from its request to its arrival here, ms)
+        std::vector<int>          late;                     // (and how many came more than a display period after their request)
+    } pw;
+    std::vector<std::array<std::int64_t, 64>> requested(kSplitMaxViews); // (each pane's requests' issue times, by their seq's low bits)
+    std::vector<std::uint32_t>                requests(kSplitMaxViews, 0);
     for (;;) {
         frames++;
+        const std::int64_t loop_ns = NowNs();
+        if (pw.fresh.size() != static_cast<std::size_t>(panes_n)) {
+            pw.fresh.assign(panes_n, 0);
+            pw.last_fresh_ns.assign(panes_n, 0);
+            pw.worst_gap_ms.assign(panes_n, 0.0);
+        }
+        if (pw.latency_sum.size() != static_cast<std::size_t>(panes_n)) {
+            pw.latency_sum.assign(panes_n, 0.0), pw.latency_max.assign(panes_n, 0.0), pw.late.assign(panes_n, 0);
+        }
+        if (pw.render_sum.size() != static_cast<std::size_t>(panes_n)) {
+            pw.render_sum.assign(panes_n, 0.0), pw.render_max.assign(panes_n, 0.0), pw.readback_sum.assign(panes_n, 0.0);
+            pw.readback_max.assign(panes_n, 0.0), pw.copy_sum.assign(panes_n, 0.0);
+        }
+        if (pw.start_ns == 0) {
+            pw.start_ns = loop_ns;
+        }
+        if (pw.last_ns != 0) {
+            pw.worst_ms = std::max(pw.worst_ms, static_cast<double>(loop_ns - pw.last_ns) / 1e6);
+        }
+        pw.last_ns = loop_ns;
+        pw.frames++;
         // coop-splitsettings: the session's present mode (vsync) and fps cap, as a game window would take them
+        // coop-sixperf: DC_SPLIT_PRESENT=immediate|mailbox|fifo: the window's present mode whatever the session's settings say (the
+        // measurement's: a frame presented as soon as composed, the 144 bar measured on a 60 Hz screen)
+        static const char *const forced_present = Env("DC_SPLIT_PRESENT");
+        if (forced_present != nullptr && frames == 1) {
+            const std::string mode = forced_present;
+            gfx::SetPresentMode(mode == "immediate" ? gfx::PresentMode::Immediate : mode == "mailbox" ? gfx::PresentMode::Mailbox : gfx::PresentMode::Fifo);
+            SplitLog("split-h: the window presents %s (DC_SPLIT_PRESENT)\n", forced_present);
+        }
         if (Config set; ReadSettings(settings_seen, set, *[] { static int w; return &w; }())) {
+            if (forced_present != nullptr) {
+                set.present_mode = std::string(forced_present) == "immediate" ? ConfigPresentMode::Immediate
+                                   : std::string(forced_present) == "mailbox" ? ConfigPresentMode::Mailbox
+                                                                               : ConfigPresentMode::Fifo;
+            }
             gfx::SetPresentMode(set.present_mode == ConfigPresentMode::Mailbox     ? gfx::PresentMode::Mailbox
                                 : set.present_mode == ConfigPresentMode::Immediate ? gfx::PresentMode::Immediate
                                                                                                 : gfx::PresentMode::Fifo);
@@ -2379,7 +2570,7 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
         }
         const std::int64_t now_ns = NowNs();
         // the moment this display frame shows: a real window's FIFO present at the next vblank, a period on; the fake vblank's at once
-        const std::int64_t display_ns = now_ns + (settings.headless || settings.offscreen ? 0 : static_cast<std::int64_t>(period * 1e9));
+        const std::int64_t display_ns = now_ns + (settings.headless || settings.offscreen || pace_hz > 0 ? 0 : static_cast<std::int64_t>(period * 1e9));
         const double       position =
             clock_tick >= 0 && clock_length > 0
                 ? static_cast<double>(clock_tick) - 1.0 +
@@ -2461,6 +2652,19 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
                     fresh = true;
                     o.composed_seq = tag.seq;
                     o.composed = tag;
+                    if (pw.last_fresh_ns[v] != 0) { // (coop-sixperf: a new frame shown in this pane)
+                        pw.worst_gap_ms[v] = std::max(pw.worst_gap_ms[v], static_cast<double>(now_ns - pw.last_fresh_ns[v]) / 1e6);
+                    }
+                    pw.last_fresh_ns[v] = now_ns;
+                    pw.fresh[v]++;
+                    pw.render_sum[v] += tag.render_ms, pw.render_max[v] = std::max<double>(pw.render_max[v], tag.render_ms);
+                    pw.readback_sum[v] += tag.readback_ms, pw.readback_max[v] = std::max<double>(pw.readback_max[v], tag.readback_ms);
+                    pw.copy_sum[v] += tag.copy_ms;
+                    if (requests[v] - tag.request < 64 && requested[v][tag.request & 63] != 0) {
+                        const double latency = static_cast<double>(now_ns - requested[v][tag.request & 63]) / 1e6;
+                        pw.latency_sum[v] += latency, pw.latency_max[v] = std::max(pw.latency_max[v], latency);
+                        pw.late[v] += latency > period * 1000.0 ? 1 : 0;
+                    }
                     if (Verify()) {
                         // (a frame smaller than its pane, shown scaled: the ring's slots hold less than the pane, as the gather's whole-window
                         // view: its pixels are not the pane's, nothing to compare, and the pane's size would read past the frame's end)
@@ -2484,7 +2688,7 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
             const double shown_pos = 0.0;
             const double since_ms = o.composed.published_ns != 0 ? static_cast<double>(now_ns - o.composed.published_ns) / 1e6 : -1.0;
             const std::int64_t newest = V(v).newest_tick.load();
-            if (o.composed_seq != 0) {
+            if (o.composed_seq != 0 && frame_trace) {
                 SplitLog(
                              "split-h: f %llu v %d seq %u req %u vt %lld va %.4f want %.4f age %.4f new %d up %.3f off %.4f lag %lld "
                              "vnew %lld pub %.3f\n",
@@ -2513,6 +2717,7 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
                 }
                 views[v].wanted = static_cast<double>(next_ns - display_ns) * 60.0 / 1e9; // (logged: ticks ahead of this frame)
                 s.ring->Request(v, next_ns);
+                requested[v][++requests[v] & 63] = NowNs(); // (coop-sixperf: the request's seq is the owner's own count)
             }
         }
         // The window as composed: each view's pane, a black one with PLAYER n DISCONNECTED for a gone one, then the top
@@ -2582,7 +2787,60 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
             }
         }
         gfx::DisplayListRef list = gfx::EndRecording();
+        const std::int64_t  present_ns = NowNs();
         const bool          presented = list && gfx::RenderList(*list, 1.0f, {.present = true, .host = true});
+        {
+            const double compose_ms = static_cast<double>(present_ns - loop_ns) / 1e6;
+            const double present_ms = static_cast<double>(NowNs() - present_ns) / 1e6;
+            pw.compose_sum += compose_ms;
+            pw.compose_max = std::max(pw.compose_max, compose_ms);
+            pw.present_sum += present_ms;
+            pw.present_max = std::max(pw.present_max, present_ms);
+            if (const double seconds = static_cast<double>(NowNs() - pw.start_ns) / 1e9; seconds >= 1.0) {
+                std::string panes_said;
+                for (int v = 0; v < panes_n; v++) {
+                    char       one[384];
+                    const int  n = std::max(1, pw.fresh[v]);
+                    std::snprintf(one, sizeof one,
+                                  " | pane %d player %u: %.1f new/s, worst gap %.1f ms; its copy's render %.2f ms (worst %.2f), readback %.2f ms (worst %.2f), copy %.2f ms; "
+                                  "request to arrival %.2f ms (worst %.2f), %d later than a frame",
+                                  v, V(v).player.load(), pw.fresh[v] / seconds, pw.worst_gap_ms[v], pw.render_sum[v] / n, pw.render_max[v],
+                                  pw.readback_sum[v] / n, pw.readback_max[v], pw.copy_sum[v] / n, pw.latency_sum[v] / n, pw.latency_max[v], pw.late[v]);
+                    pw.latency_sum[v] = pw.latency_max[v] = 0.0, pw.late[v] = 0;
+                    panes_said += one;
+                    pw.fresh[v] = 0;
+                    pw.worst_gap_ms[v] = 0.0;
+                }
+                char said[3200];
+                const long long unix_ms = static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                                                     std::chrono::system_clock::now().time_since_epoch())
+                                                                     .count());
+                std::snprintf(said, sizeof said, "split-hp: at %lld, %.2f s: %.1f frames/s, worst interval %.1f ms; compose %.2f ms (worst %.2f), present %.2f ms (worst %.2f)%s\n",
+                              unix_ms, seconds, pw.frames / seconds, pw.worst_ms, pw.compose_sum / pw.frames, pw.compose_max, pw.present_sum / pw.frames,
+                              pw.present_max, panes_said.c_str());
+                SplitLog("%s", said);
+                // (and into the perf log's folder, DC_PERF_LOG, beside the copies' own: the measurement's table reads it there)
+                static std::FILE *file = [] {
+                    const char *dir = std::getenv("DC_PERF_LOG");
+                    if (dir == nullptr || *dir == '\0') {
+                        return static_cast<std::FILE *>(nullptr);
+                    }
+                    const std::string path = std::string(dir) + "/split-" + std::to_string(GetCurrentProcessId()) + ".txt";
+                    return std::fopen(path.c_str(), "w");
+                }();
+                if (file != nullptr) {
+                    std::fputs(said, file);
+                    std::fflush(file);
+                }
+                const std::vector<int>          fresh = std::move(pw.fresh);
+                const std::vector<std::int64_t> last_fresh = std::move(pw.last_fresh_ns);
+                pw = PerfWindow{};
+                pw.fresh.assign(panes_n, 0);
+                pw.last_fresh_ns = last_fresh;
+                pw.worst_gap_ms.assign(panes_n, 0.0);
+                pw.start_ns = pw.last_ns = NowNs();
+            }
+        }
         // The one-window rule's count, every frame: the processes' shown flags (the tests'), and the real windows.
         int intent = shown ? 1 : 0;
         for (int v = 0; v < panes_n; v++) {
@@ -2590,7 +2848,7 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
                 intent++;
             }
         }
-        SplitLog("split-hf: f %llu ct %lld pos %.4f presented %d shown %d windows %d real %d alive %d\n",
+        if (frame_trace) SplitLog("split-hf: f %llu ct %lld pos %.4f presented %d shown %d windows %d real %d alive %d\n",
                      static_cast<unsigned long long>(frames), static_cast<long long>(clock_tick), position, presented ? 1 : 0,
                      shown ? 1 : 0, intent, RealWindowsShown(pids), alive);
         if (presented && (Verify() || Env("DC_SPLIT_DUMP") != nullptr)) {
@@ -2647,7 +2905,7 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
         }
         (void) handover_logged;
         // Pace: a real window's FIFO present already waited for the display; headless, the fake vblank (DC_QA_FAKE_VSYNC_HZ).
-        if (settings.headless || settings.offscreen) {
+        if (settings.headless || settings.offscreen || pace_hz > 0) {
             next_due += static_cast<std::int64_t>(period * 1e9);
             const std::int64_t now = NowNs();
             if (next_due < now - static_cast<std::int64_t>(period * 1e9)) {

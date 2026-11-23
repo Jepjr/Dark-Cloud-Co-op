@@ -2,6 +2,7 @@
 #include "coop/coop_loadprof.hpp" // coop-dunload
 #include "coop/game_ns.hpp"
 #include "coop/coop_boot.hpp"
+#include "coop/coop_perf.hpp"
 
 #include <SDL3/SDL.h>
 
@@ -170,6 +171,7 @@ void CoopAreaCardLoadStart(int map_no) {
     g_card = AreaCardTimes{};
     g_card.map_no = map_no;
     g_card.load_at = CardNowMs();
+    CoopPerfLogLoad(true); // coop-six wave 4 (the measurement step): the perf log's load edge, from the game's own load
 }
 
 void CoopAreaCardOn(int title_number, const char *kind) {
@@ -196,10 +198,12 @@ void CoopAreaCardLoaded() {
         return;
     }
     g_card.loaded_at = CardNowMs();
+    CoopPerfLogLoad(false);
     CardSay();
 }
 
 void CoopAreaCardWaited(double ms) {
+    CoopPerfLogLoad(true); // coop-six wave 4: any loading screen's spin (a floor's load inside its mode too)
     if (g_card.load_at >= 0 && g_card.loaded_at < 0) {
         g_card.waited += ms;
         g_card.yields++;

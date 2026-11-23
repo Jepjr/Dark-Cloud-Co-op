@@ -47,8 +47,33 @@ enum NetCommandKind : std::uint8_t {
                       // b = the shop it named, c = its choice (the event of result 4); every copy ends the talk on its tick (coop_town.cpp CoopTalkStep)
     kCmdQuestion = 21, // coop-wave2: the swap question answered on the asked player's copy (a = 1 YES, 2 Circle, 3 NO) or withdrawn on the asker's (a = 4),
                        // c = the question (the link tick it was asked on); every copy takes it at the question's step (coop_prompt.cpp StepSwapQuestion)
+    kCmdProfileName = 40, // coop-six5 U6 (six5's range 40-47 till v0.3): a piece of the sender's profile name, so every copy names every player (the party rows): a = the piece (0-2),
+                          // b and c its six bytes (the hello's 16 in three) (netplay.cpp)
     kCmdPrompt = 22, // coop-wave2: a use prompt's press on its player's copy (a chest's, the clown's, a gate's, a floor or door message): a = the transition
                      // (coop_useprompt.cpp PromptAct), b = its row, c = which prompt and step (id << 16 | seq); every copy runs it at that player's step
+    kCmdJoinPick = 23, // coop-six wave 4 (4f): the host's word of a joiner past player 2's pick (its lobby seat's, LateJoin), sent once that joiner is in
+                       // the group's lockstep (a star join's J + 1): a = the player, b = the member; every copy of the group gives it on its tick (netplay.cpp)
+    kCmdJoinBag = 24, // coop-six wave 4 (4f): the host's word of a star joiner's profile bag, from its join's start (in the group's lockstep and the join's
+                      // recording): b = 0x4000 | the player, c = its bytes: begin; b = the player | index >> 8 << 3, a = index & 0xFF, c = the word: one word
+                      // that differs from an empty bag; b = 0x8000 | the player, c = the words sent: end, every copy gives it then (coop_inventory.cpp)
+    kCmdFanProgress = 25, // coop-six wave 4 (4g, W4): the host's word of a progress from a player apart for every copy of its group: a = the player |
+                          // the word's index (0-4: what, a-d) << 4, b = its id's low 16 bits, c = the word; applied with the last (coop_worlds.cpp)
+    kCmdFanSlot = 26, // coop-six wave 4 (4g, W4): the host's word of a slot record from a player apart for every copy of its group: a = step | the player << 4;
+                      // step 0: b = region | slot << 5, c = length | id << 8; step 1: b = the word's index, c = a non-zero word; step 2: b = the words, c = id
+    kCmdHostlessCall = 29, // coop-six wave 4 (the host-less group, b3): the host apart's call to its group, by the group's leader (coop_worlds.cpp
+                           // hostcall): a = 1 open (b = the floor | the dungeon << 8, c = the floor called from), 2 the host's pick in its box (c),
+                           // 3 withdrawn, 4 a door's call (b = the room's row, c = 1 the cave)
+    kCmdStarTrade = 28, // coop-six wave 4 (4g): a trade across zones asked of a player in the host's group (coop_prompt.cpp): a = 1 the host
+                        // opens it (b = the asker | the asked << 4, c = the offer | the member wanted << 8), 2 the asked player's answer (c 1 yes, 0 no),
+                        // 3 the host: the asker withdrew it (b = the asker)
+    kCmdSeatStand = 48, // coop-six6 (wave 4's 4h, N8; six6's range 48-55): the host's word, as it begins serving a player 3-6 back into its group in
+                        // a town, of where that player's own copy has its body: a = the player | indoor << 3, b = x (int16), c = z (int16) |
+                        // y (int8) << 16 | the facing in 256ths of a turn << 24; every copy of the group (and the join's recording) puts it there (coop_town.cpp)
+    kCmdGoAlong = 49, // coop-six6 (C3, six6's range 48-55): a player of a linked group says yes to going along with a floor gate's player: a = that
+                      // player (the sender); every copy splits it out of the group on that tick, its own copy to its floor menu (coop_worlds.cpp)
+    kCmdStorageAsk = 27, // coop-six wave 4 (4g): the host's word of a party storage ask from a player apart for every copy of its group: a = step
+                         // (0 a record word: b its index, c it; 1 the ask: b = page | op << 2 | swap << 4 | purpose << 5 | (slot + 1) << 6,
+                         // c = the cell's item seen | the ask's id << 16) | the asker << 4 (coop_storage.cpp)
 };
 
 // This copy's own player's command, applied on every copy on its frame's tick (see above).

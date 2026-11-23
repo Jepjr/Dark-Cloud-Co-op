@@ -674,7 +674,10 @@ bool SteamCoreHost(const char *build_tag) {
     }
 
     if (!g_hosting) {
-        OpenLobby(build_tag, 2);
+        // coop-sixseats (Y3): for the players the link takes (2; the test switch DC_NETPLAY_TEST_PLAYERS more). DC_NETPLAY_MUTATE=steam_host_two
+        // (twin): two, as before.
+        const int players = std::clamp(TestEnvInt("DC_NETPLAY_TEST_PLAYERS", 2), 2, kSteamListenMembers);
+        OpenLobby(build_tag, NetplayMutated("steam_host_two") ? 2 : players);
     }
 
     return true;

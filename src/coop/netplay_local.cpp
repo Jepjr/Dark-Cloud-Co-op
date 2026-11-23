@@ -152,7 +152,7 @@ unsigned long NetplayLocalSpawn(int player1_pad, char *why, unsigned long why_si
         bool        had;
     } vars[] = {
         {"DC_NETPLAY",           "3",         {}, false},
-        {"DC_NETPLAY_TEST_JOIN", "127.0.0.1", {}, false},
+        {"DC_NETPLAY_TEST_JOIN", NetplayLocalJoinAddress(), {}, false}, // (coop-sixseats: a joining PC's seats join its host)
         {"DC_NETPLAY_LOCAL_CLAIM", nullptr,    {}, false},
         {"DC_NETPLAY_LOCAL_ARGS", nullptr,    {}, false},
         {"DC_LOBBY_SEAT",        nullptr,     {}, false},

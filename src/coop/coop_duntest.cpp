@@ -953,6 +953,10 @@ void Descend(int floor) {
     static const bool apart_way = TestEnvIs("DC_COOP_DUNTEST_APART_WAIT", "peerway");
     static const bool apart_peer = TestEnvIs("DC_COOP_DUNTEST_APART_WAIT", "peer") || apart_way;
     static int        peer_fired = -1;
+    // coop-six wave 4 (the load measurement's single-player baseline): DC_COOP_DUNTEST_ALONE=1: a copy with no link (player 1's
+    // alone) takes its gate as an apart copy does, after DC_COOP_DUNTEST_WAIT ticks of play: the floor menu that follows takes the
+    // script's own Cross, a real press, as the linked cases'.
+    static const bool alone = TestEnvOn("DC_COOP_DUNTEST_ALONE") && !NetplayLinkUp();
 
     // coop-forcefloor: DC_COOP_DUNTEST_APART_WAIT=heard: apart, this copy's gate once the other copy is heard in a town since the
     // split (its player's member and whereabouts known: a fenced floor's gate asks by them; heard still on its way out, its call
@@ -1002,7 +1006,7 @@ void Descend(int floor) {
         peer_fired = floor;
         std::fprintf(stderr, "duntest: descend: floor %d, apart: the other is heard %s (%d): this copy follows\n", (int) UserStatus->cur_floor,
                      apart_way ? "on its way onto the next floor" : "playing a deeper floor", peer);
-    } else if (!apart && wait_ready) {
+    } else if (!apart && !alone && wait_ready) {
         // (coop-entrance: and past the zone test hook's picks, a trade before the gate)
         // coop-dungeonreds (x-dungeon-descent-together-p2, menu-p2: floors 0 1 only): and past every arrival walk-in (a merge's
         // walker plays its own entrance in arrival order, 600+ ticks for the second): put on the gate while hers still played, she was
@@ -1026,7 +1030,7 @@ void Descend(int floor) {
     CDungeonEventData *lock = SlotNamed("gatekey");
     CDungeonEventData *out = lock != nullptr ? WayOut(*lock) : SlotNamed("out");
 
-    if (out == nullptr || (!apart && CurBody().chara == nullptr)) {
+    if (out == nullptr || (!apart && !alone && CurBody().chara == nullptr)) {
         std::fprintf(stderr, "duntest: descend: no way out on floor %d (partner %d)\n", (int) UserStatus->cur_floor, CurBody().chara != nullptr ? 1 : 0);
         return;
     }
@@ -1037,7 +1041,7 @@ void Descend(int floor) {
 
     out->Start();
 
-    if (apart) {
+    if (apart || alone) {
         BtEventInfo.script_no = out->event->script_no;
         BtEventInfo.ext_memory = out->event->ext_mem;
         BtEventInfo.event_marker = true;
@@ -1381,6 +1385,14 @@ void DunTestAloneFrame() {
 
     if (!alone || done || object == nullptr || NetplayPartnerLinked() || !NetplayStateFileLoaded() || mode != GAME_MODE_DUNGEON ||
         !CoopPlainPlay() || NowDngMap == nullptr || NowEventMan == nullptr || UserStatus == nullptr || RandomItem == nullptr) {
+        return;
+    }
+    // coop-six wave 4 (the load measurement's single-player baseline): descend alone: its gate after DC_COOP_DUNTEST_WAIT ticks of
+    // play, each floor (Descend, as an apart copy takes it), the floor menu's pick the script's own Cross. Not once: every frame.
+    if (std::strcmp(object, "descend") == 0) {
+        g_test.object = object;
+        g_test.who = 1;
+        Descend(selectMapNo * 256 + UserStatus->cur_floor);
         return;
     }
     done = true;

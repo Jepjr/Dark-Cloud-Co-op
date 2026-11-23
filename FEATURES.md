@@ -46,7 +46,7 @@ The clips are both players' screens side by side: player 1 on the left, player 2
 - [Player colours](#player-colours)
 - [Faces that move](#faces-that-move)
 - [Your partner on the map](#your-partner-on-the-map)
-- [Where is everyone](#where-is-everyone)
+- [The party under your status](#the-party-under-your-status)
 - [Area title cards](#area-title-cards)
 
 **Settings**
@@ -287,9 +287,9 @@ Every player's character blinks, in town and on dungeon floors, with that charac
 
 The map shows where the other player is, so you can always find each other.
 
-### Where is everyone
+### The party under your status
 
-A short list at the right of your screen says where every other player is: which town, which house (by the name the Georama gives it, like "Macho's House"), which dungeon and floor, or "here" when you're together, and whether they're fishing, building Georama or watching a scene. Each name is in that player's colour. It hides whenever the game's own windows or a scene are on your screen, and in single player. This look is a placeholder for now. To turn it off, set `"coop_whereis": false` under `"game"` in `save\config.json`.
+Under your own status, every other player has a row, in player order: their face and their profile name, and under the name the game's own life bar with its numbers when they're in your area (on your floor, or outdoors in the same town). A bar grows with their most life, as your own does. When they're somewhere else, the row says where instead: a town, a house by its name (Toan's house by the name Toan has in your save), or a dungeon floor as that dungeon's floor list writes it ("B5", "Territory 3", "No.5 Craters", "23 Years ago"). A player with no life left keeps the game's own empty bar (0 and their most life). When a player is poisoned, frozen, cursed, tired or gooey, that status's small icon takes the heart's place at the start of their bar. Bars grow all the way to the game's most life (180). The rows never reach past the right edge of your own status, and leave the map and the weapon gauge where the game puts them. When a player joins, leaves or comes into your area, their own row says so for a few seconds.
 
 ### Area title cards
 
@@ -299,13 +299,13 @@ The area name card when you go somewhere new can be shown in full, shortened, or
 
 ## Settings
 
-Co-op settings live in `save\config.json` in the mod folder, under `"game"` unless a row says otherwise. Close the game before you edit the file. The game's own OPTION menu (screen, sound, controls) is Chronicle's: see its docs. Its **Co-op** page has the settings you can change while you play: **Where Is Everyone** (`coop_whereis`, each player's own), **Trade Only Together** (`coop_swap_same_zone`) and **Transitions** (`coop_fast_transitions`), the last two player 1's: dimmed on the other players' page. The rest below are only in the file.
+Co-op settings live in `save\config.json` in the mod folder, under `"game"` unless a row says otherwise. Close the game before you edit the file. The game's own OPTION menu (screen, sound, controls) is Chronicle's: see its docs. Its **Co-op** page has the settings you can change while you play: **Trade Only Together** (`coop_swap_same_zone`) and **Transitions** (`coop_fast_transitions`), both player 1's: dimmed on the other players' page. The rest below are only in the file.
 
 When you join someone, you play by the **host's** value for the settings marked *host's* for that session. Your own file isn't changed.
 
-In the game's own Options page, each player keeps their own Clock, Dungeon Map, damage numbers, detail distance, Element Quick Select, Character Quick Select, Swap Keeps Lock-On, Always Win QTEs, Where Is Everyone and Message Speed (your own talks show text at your speed; scenes everyone watches use player 1's). Time Speed, Trade Only Together and Transitions are player 1's for everyone, so they're dimmed on the other players' Options page.
+In the game's own Options page, each player keeps their own Clock, Dungeon Map, damage numbers, detail distance, Element Quick Select, Character Quick Select, Swap Keeps Lock-On, Always Win QTEs and Message Speed (your own talks show text at your speed; scenes everyone watches use player 1's). Time Speed, Trade Only Together and Transitions are player 1's for everyone, so they're dimmed on the other players' Options page.
 
-In co-op every player always has their own item bag and gilda, their own camera and their own menus, a floor or room whose story is unseen is entered together, a floor's exit gate opens the floor menu and asks the others to come along, and while linked the keyboard plays your controller and the mouse is left out. Older files' `coop_own_bags`, `coop_independent_cameras`, `coop_menus`, `coop_menu_panel`, `netplay_keyboard`, `netplay_controller_only`, `netplay_delay`, `area_card_coop_only`, `coop_story_gather` and `coop_gate_picker` are no longer used: the game skips them and leaves them out the next time it saves.
+In co-op every player always has their own item bag and gilda, their own camera and their own menus, a floor or room whose story is unseen is entered together, a floor's exit gate opens the floor menu and asks the others to come along, and while linked the keyboard plays your controller and the mouse is left out. Older files' `coop_own_bags`, `coop_independent_cameras`, `coop_menus`, `coop_menu_panel`, `netplay_keyboard`, `netplay_controller_only`, `netplay_delay`, `area_card_coop_only`, `coop_story_gather`, `coop_gate_picker` and `coop_whereis` (where everyone is lives in [the party rows](#the-party-under-your-status) now) are no longer used: the game skips them and leaves them out the next time it saves.
 
 ### Playing together
 
@@ -328,7 +328,6 @@ In co-op every player always has their own item bag and gilda, their own camera 
 | `area_card` | `"retail"` | The area name card in co-op (single player keeps the game's own): `"retail"` is the game's own, `"short"` about a tenth of a second, `"custom"` uses the timings below. |
 | `area_card_start`, `area_card_fade_in`, `area_card_hold`, `area_card_fade_out` | `20`, `128`, `120`, `128` | Timings for `"custom"`, in 60ths of a second. |
 | `area_card_speed` | `1.0` | Speeds the whole `"custom"` card up (2 is twice as fast). |
-| `coop_whereis` *(Options > Co-op > Where Is Everyone)* | `true` | The [where is everyone](#where-is-everyone) list on your screen. `false`: hidden. |
 | `coop_faces` | `true` | [Faces that move](#faces-that-move) on your screen. `false`: the original game's faces. Each player's own. |
 | `window_title` | empty | The window's title. |
 | `"video"` > `window_left`, `window_top` | `-1` | Where the window opens. `-1`: the default place. |

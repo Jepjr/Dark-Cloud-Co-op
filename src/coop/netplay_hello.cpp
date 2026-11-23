@@ -680,6 +680,10 @@ void NetplayTestSettingFlip(std::int64_t tick) {
     if (at < 0 || tick != at) {
         return;
     }
+    NetplayTestSettingFlipNow(tick);
+}
+
+void NetplayTestSettingFlipNow(std::int64_t tick) {
     dc::platform::Config config = dc::platform::ConfigGet();
 
     config.element_quick_select = !config.element_quick_select;

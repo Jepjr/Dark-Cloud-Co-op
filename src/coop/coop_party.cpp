@@ -269,8 +269,10 @@ int PickPartner() {
 // other buttons belong to its camera and combat). Not while lying down or mid-swing; the new member
 // loads on the next tick where the old one stood (CoopStep reloads the model when PickPartner's
 // answer changes).
+// coop-six6 (wave 6 item 2): the body in scope's, players 3-6's too (their member by their own number, SetPick).
 void StepSwap(const InputPadState &pad) {
-    SoundOwner sound(2); // coop-menuse: pad 2's swap
+    const int  player = BodyPlayer();
+    SoundOwner sound(player); // coop-menuse: its player's swap
     bool l3 = (pad.buttons & kInputL3) != 0;
     int  step = !l3 || Mutated("swap") ? 0 : (pad.buttons & kInputSelect) != 0 ? -1 : 1;
     bool pressed = step != 0 && !CurBody().swap_held;
@@ -284,9 +286,9 @@ void StepSwap(const InputPadState &pad) {
     for (int k = 1; k < 6; k++) {
         int i = (CurBody().loaded_chara + step * k + 6) % 6;
 
-        if (Pickable(i) && SetPick(1, i, MemberWhy::kPick)) {
+        if (Pickable(i) && SetPick(player - 1, i, MemberWhy::kPick)) {
             SndSePlay(MENU_SOUND_CONFIRM, -1, 0);
-            std::printf("coop: pad 2 swaps to %d (%s)\n", i, charaNameTbl[i]);
+            std::printf("coop: pad %d swaps to %d (%s)\n", player, i, charaNameTbl[i]);
             return;
         }
     }
@@ -543,20 +545,49 @@ bool StepDown() {
         }
     }
 
+    // coop-six6 (B7, D7): the body in scope's player (2, or 3-6), and every other player whose body is on the floor may revive it: player 1,
+    // player 2 (for players 3-6), players 3-6 by theirs. With two players: player 1 for player 2, as before.
+    const int  downed = BodyPlayer();
+    const auto reviver_plays = [&](int r) {
+        return r != downed && (r == 1 || r == 2 || (r >= 3 && r <= kMaxPlayers && NetplaySeatPlays(r))) && (r <= 2 || !Mutated("revive_two_only")) &&
+               (downed <= 2 || !Mutated("revive_two_only"));
+    };
+
     if (CurBody().down == 0) {
         CurBody().revive = 0;
-        ReviveAsk(1, 2, false); // coop-revive: up some other way: no question left waiting
+        for (int r = 1; r <= kMaxPlayers; r++) {
+            if (reviver_plays(r)) {
+                ReviveAsk(r, downed, false); // coop-revive: up some other way: no question left waiting
+            }
+        }
         return false;
     }
 
     // coop-revivecross: the one rule the red mark reads too (near, up, and no nearer chest or door in reach of his Cross)
-    const bool near = ReviveOffered(1, 2);
+    bool near = false;
+    int  revived_by = 0;
+
+    for (int r = 1; r <= kMaxPlayers && revived_by == 0; r++) {
+        if (!reviver_plays(r)) {
+            continue;
+        }
+        const bool here = ReviveOffered(r, downed);
+
+        near = near || here;
+        if (ReviveAsk(r, downed, here)) {
+            revived_by = r;
+        }
+    }
 
     CurBody().revive = near ? CurBody().revive + 1 : 0; // (ticks near, for the HUD's line)
 
-    if (ReviveAsk(1, 2, near)) {
+    if (revived_by != 0) {
         GetUp(MaxLife() / 2);
-        std::printf("coop: player revives partner with a Revive Powder, life %d/%d\n", Life(), MaxLife());
+        if (downed == 2 && revived_by == 1) {
+            std::printf("coop: player revives partner with a Revive Powder, life %d/%d\n", Life(), MaxLife());
+        } else {
+            std::printf("coop: P%d revives P%d with a Revive Powder, life %d/%d\n", revived_by, downed, Life(), MaxLife());
+        }
         return false;
     }
 
@@ -628,7 +659,7 @@ bool HasMotion(int motion) {
 }
 
 // The two do not stand in each other. coop-nopush (Jep's 2026-10-27 playtest: "P1 can push P2 around, while P1 is solid
-// to P2"; his rule: neither pushes the other): each is a wall in the other's walk (CoopPartnerWall, and the player's
+// to P2"; his rule: neither pushes the other): each is a wall in the other's walk (CoopBodyWalls, and the player's
 // body in Walk), so walking into the other stops, 12 from them (the body's 7 and MoveCheck's 5). Only a pair already in
 // each other (a placement, a landing on the other's spot) gets here: the partner steps out of the player to kApart,
 // through MoveCheck so it crosses no wall (wedged in, it may stay closer). Exactly on top, it steps back from the way it
@@ -675,7 +706,7 @@ void KeepApartBodies(CCPoly *polys, int count) {
     for (int slot = 1; slot < kMaxPlayers; slot++) {
         const Partner &other = g_bodies[slot];
 
-        if (slot == CurSlot() || !other.visible || other.chara == nullptr || (slot != kPartnerSlot && !NetplaySeatPlays(slot + 1))) {
+        if (slot == CurSlot() || !BodyStands(slot) || (slot != kPartnerSlot && !NetplaySeatPlays(slot + 1))) {
             continue;
         }
         float dx = CurBody().pos[0] - other.pos[0];
@@ -683,6 +714,15 @@ void KeepApartBodies(CCPoly *polys, int count) {
         float distance = sqrtf(dx * dx + dz * dz);
 
         if (distance >= kApart || std::fabs(CurBody().pos[1] - other.pos[1]) > kApart) {
+            continue;
+        }
+        // coop-six6 (wave 6 #6, coop-nopush's rule: neither pushes the other): a body standing still is not stepped aside by one walking
+        // into it (that one stops at its wall, Walk, and takes the step out itself); two standing on one spot still part. Before, the one
+        // walked into was shoved along ahead of the walker. DC_COOP_MUTATE=wall_partner_only (twin): pushed, as before.
+        const bool still = CurBody().velocity[0] == 0.0f && CurBody().velocity[2] == 0.0f;
+        const bool other_still = other.velocity[0] == 0.0f && other.velocity[2] == 0.0f;
+
+        if (still && !other_still && !Mutated("wall_partner_only")) {
             continue;
         }
         // (the same spot: away along the slot's own way, so two bodies standing on one point part alike on every copy)
@@ -1431,7 +1471,8 @@ bool Load(int chara) {
     // An empty block means GameInit ran; either that or another floor number means a new floor.
     bool          floor_load = BlockEmpty();
     int           was_loaded = CurBody().loaded_chara;
-    bool          swap = CurBody().loaded_chara >= 0 && CurBody().loaded_chara != chara && !floor_load &&
+    const int     was_floor = CurBody().load_floor; // (coop-six6 C3: the floor it stood on, before this load)
+    bool          swap =CurBody().loaded_chara >= 0 && CurBody().loaded_chara != chara && !floor_load &&
                          CurBody().load_floor == selectMapNo * 256 + UserStatus->cur_floor;
     sceVu0FVECTOR stood;
     sceVu0FVECTOR rotation = {0.0f, 0.0f, 0.0f, 0.0f};
@@ -1568,6 +1609,15 @@ bool Load(int chara) {
         partner->SetPosition(CurBody().pos);
         partner->SetRotation(0.0f, CurBody().arrive_yaw, 0.0f);
         std::fprintf(stderr, "coop: P2 placed where she arrived at (%.0f %.0f %.0f)\n", CurBody().pos[0], CurBody().pos[1], CurBody().pos[2]);
+    } else if (was_loaded >= 0 && was_floor == selectMapNo * 256 + UserStatus->cur_floor && NetplayGroupPastTwo() && !Mutated("group_reload_placed")) {
+        // coop-six6 (C3, the floor rejoin): a body loaded again on the floor it already stands on (its block emptied, a member's change at a
+        // player's rejoin) keeps its place, the group's state set's, on every copy. Placed beside player 1 again, each copy put it where its own
+        // spot search found room: players 2 and 3 stacked on one spot on the group's copies, player 2 elsewhere on player 3's (459 against 483).
+        // A pair keeps the floor rule as before. DC_COOP_MUTATE=group_reload_placed (twin): placed beside player 1, as before.
+        partner->frame->SetPosition(CurBody().pos);
+        partner->SetPosition(CurBody().pos);
+        std::fprintf(stderr, "coop: player %d's body loaded again on its floor: it stays at (%.0f %.0f %.0f)\n", BodyPlayer(), CurBody().pos[0], CurBody().pos[1],
+                     CurBody().pos[2]);
     } else {
         PlaceBesidePlayer(was_loaded < 0 ? "load: first" : floor_load ? "load: new floor" : "load: floor changed");
     }
@@ -2237,23 +2287,44 @@ using namespace coop;
 // EdMoveChara walls a villager's: he stops at her. Only while he moves: standing still, the wall's MoveCheck would step
 // him off her as she walks up (she stops at him in Walk). Her place is simulation state, the same on linked copies.
 // DC_COOP_MUTATE=push_through (twin): no wall, and she steps aside as he walks into her.
-int CoopPartnerWall(float *pos, const float *velocity, CCPoly *out) {
-    if (!Enabled() || !CurBody().visible || CurBody().chara == nullptr || Mutated("push_through") || (velocity[0] == 0.0f && velocity[2] == 0.0f)) {
+// coop-six6 (wave 6 #6): every body on the floor, players 3-6's too (he walked through them). DC_COOP_MUTATE=wall_partner_only (twin):
+// player 2's alone, as before.
+int CoopBodyWalls(float *pos, const float *velocity, CCPoly *out) {
+    if (!Enabled() || Mutated("push_through") || (velocity[0] == 0.0f && velocity[2] == 0.0f)) {
         return 0;
     }
+    int count = 0;
 
-    return CurBody().chara->PickUpPoly(pos, out);
+    for (int slot = 1; slot < kMaxPlayers; slot++) {
+        if (slot != kPartnerSlot && (!NetplaySeatPlays(slot + 1) || Mutated("wall_partner_only"))) {
+            continue;
+        }
+        const Partner &body = g_bodies[slot];
+
+        if (BodyStands(slot)) {
+            count += body.chara->PickUpPoly(pos, out + count);
+        }
+    }
+    return count;
 }
 
 // coop-nopush test hook (DC_COOP_P1_WALK_INTO=K): from the Kth walk of the player's with the partner on the floor, for 360
 // walks, his stick (as his walk reads it, on both copies alike) points him at her, as a walk into her by hand (after a second's walk away from her). Every 30
 // steps (stderr): his place and hers, the flat distance, the nearest he has come, and her body's width.
+// (coop-six6: DC_COOP_P1_WALK_INTO=K:P walks him into player P's body, 2-6; its lines then say "player P" for "her")
 void CoopP1WalkIntoForTest(const float *pos, float angle, float *lx, float *ly) {
     static const int at = TestEnvInt("DC_COOP_P1_WALK_INTO", -1);
+    static const char *spec = TestEnv("DC_COOP_P1_WALK_INTO");
+    static const int   target = spec != nullptr && std::strchr(spec, ':') != nullptr ? std::atoi(std::strchr(spec, ':') + 1) : 2;
     static int       walks = 0;
     static float     nearest = 0.0f;
 
-    if (at < 0 || !CurBody().visible || CurBody().chara == nullptr) {
+    if (at < 0 || target < 2 || target > kMaxPlayers) {
+        return;
+    }
+    BodyScope body(target == 2 ? kPartnerSlot : target - 1);
+
+    if (!CurBody().visible || CurBody().chara == nullptr) {
         return;
     }
 
@@ -2269,7 +2340,8 @@ void CoopP1WalkIntoForTest(const float *pos, float angle, float *lx, float *ly) 
 
     nearest = steps <= 60 ? flat : std::min(nearest, flat);
     if (steps % 30 == 0) {
-        std::fprintf(stderr, "coop: test: P1 walks into her at step %d: he at (%.1f %.1f %.1f), she at (%.1f %.1f %.1f), %.1f flat, nearest %.1f, her width %.1f\n", steps,
+        std::fprintf(stderr, "coop: test: P1 walks into %s at step %d: he at (%.1f %.1f %.1f), she at (%.1f %.1f %.1f), %.1f flat, nearest %.1f, her width %.1f\n",
+                     target == 2 ? "her" : target == 3 ? "player 3" : target == 4 ? "player 4" : target == 5 ? "player 5" : "player 6", steps,
                      pos[0], pos[1], pos[2], CurBody().pos[0], CurBody().pos[1], CurBody().pos[2], flat, nearest, CurBody().chara->body_width);
     }
 
@@ -2887,8 +2959,11 @@ int CoopPartyFileRead(const std::filesystem::path &save_directory, int picks[coo
 }
 
 bool CoopPartySave(const std::filesystem::path &save_directory) {
-    // The host writes it; a joiner's copy (player 2 of a link) writes none of its own.
-    if (!coop::Enabled() || NetplayLocalPlayer() == 2 || coop::Mutated("partysave")) {
+    // The host writes it; a joiner's copy (players 2-6, coop-six5 F0b: was player 2's alone) writes none of its own.
+    // DC_COOP_MUTATE=save_p2_only (twin): player 2's copy alone writes none, as before coop-six5.
+    const bool joiner = coop::Mutated("save_p2_only") ? NetplayLocalPlayer() == 2 : coop::PresentsOwnBody();
+
+    if (!coop::Enabled() || joiner || coop::Mutated("partysave")) {
         return true;
     }
     coop::CoopSlotKeepOldLayout(save_directory); // save6: an older release's files kept once before the first write

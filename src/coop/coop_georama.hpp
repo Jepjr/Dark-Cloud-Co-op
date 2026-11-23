@@ -33,7 +33,7 @@ void CoopGeoramaDraw();
 // coop-party: session reset: the editor back to player 1 (CoopResetForSession).
 void CoopGeoramaResetForSession();
 
-// coop-town: player 2's own Georama in a linked town (coop_georama_own.cpp). CoopP2GeoramaTick: each tick of the town,
+// coop-town: player 2's own Georama in a linked town (coop_georama_own.cpp). CoopGeoramaBuildersTick: each tick of the town,
 // both copies, after the town's own mode step: her Select opens or closes it, and while it is open her editor steps.
 // CoopP2Building: whether it is open now. Reset with the session (CoopResetForSession).
 bool CoopP2Building();
@@ -42,6 +42,8 @@ bool CoopGeoramaWalkerBuilds(int player); // coop-daytrans2: walker n's (1 up) o
 // in the globals (her own Georama's step), else 0. CoopP2GeoramaCameraAngle: her own Georama's view angle as this copy shows it
 // (false while it is shut): the yaw her steer row carries then.
 int  CoopGeoramaStepPort();
+// coop-six5 (N5): the player whose own Georama editor steps now (players 2-6), 0 none.
+int  CoopGeoramaStepPlayer();
 bool CoopP2GeoramaCameraAngle(float *angle);
 // coop-georamabar: each town frame (one call a frame) whether it is one of the frames just after her Georama closed, while
 // the help bar her editor set may still be up.
@@ -83,15 +85,15 @@ bool CoopP2GeoramaHoldsP1();
 void CoopGeoramaDrawOtherCursor(int pass);
 // The other builder's hand (2D, beside ParamDraw's own); logs "coop-georama: pN drew player M's hand" once a second.
 void CoopGeoramaDrawOtherHand();
-void CoopP2DrawEditorBegin();
+void CoopGeoramaDrawEditorBegin();
 // Her Georama's view (her camera's matrix and eye) on her copy while it is open; false otherwise.
 bool CoopP2DrawCamera(float (*view)[4], float *eye);
-void CoopP2DrawEditorEnd();
+void CoopGeoramaDrawEditorEnd();
 int  CoopP2DrawnMode();
 // Around the town's frame on her copy while her parts menu is open: it is drawn into a target nobody sees.
-void CoopP2TownFrameBegin();
-void CoopP2TownFrameEnd();
-void CoopP2GeoramaTick();
+void CoopGeoramaTownFrameBegin();
+void CoopGeoramaTownFrameEnd();
+void CoopGeoramaBuildersTick();
 // coop-stage4 4d: this copy's player builds apart, which holds no merge; parked as the link starts (not his as the stayer), and pressing its own
 // Select once landed (OwnInput).
 bool CoopGeoramaCarries();

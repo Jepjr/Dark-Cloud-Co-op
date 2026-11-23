@@ -540,6 +540,9 @@ void MenuFilterPort(int port, PAD_STATUS *status) {
     if (port == 0) {
         CoopWorldsGamePad0(&status->button); // coop-gatepopup3: the game's own pad, for an apart call's keys
     }
+    if (port == 0 && (mode == kTownMode || mode == kDungeonMode)) {
+        CoopWorldsHostCallPad(&status->button); // coop-six wave 4 (the host-less group, b3): the host's call across the group
+    }
     if (port == 0 && mode == kTownMode) {
         CoopWorldsDoorQuestionPad(&status->button); // coop-doorgate: a shut door's question, its hand's keys
     }
@@ -672,6 +675,8 @@ void MenuShopTrace(int talk, int side, int cursor, int money, int done) {
 
 // coop-itemsend: whether a MenuSwapP2Bag has player 2's bag in the party status now.
 static bool g_p2_bag_in_pack = false;
+// coop-six5 (M5): whose bag it is (BodyBagOwner at the swap: 2, or players 3-6 their own), 0 while none is.
+static int g_bag_in_pack_player = 0;
 
 // coop-localmenu 3c: player 1's hand reloaded from the weapon folder (ReloadPlayerWeapon), for an equip from a local menu.
 bool MenuReloadPlayerWeapon(int chara) {
@@ -686,6 +691,9 @@ bool MenuSwapP2Bag() {
     }
 
     std::uint16_t money = status->money;
+    // coop-six5 (M5): the bag of the body in scope, all of it (players 3-6 their own; the partner body's player 2's, as before). Before, the
+    // pack was the body's (PartnerPack) and the rest player 2's. DC_COOP_MUTATE=bodybag_partner (the twin of BodyBag): player 2's.
+    P2Bag &g_bag = BodyBag();
 
     std::swap(status->item_pack, PartnerPack());
     std::swap(status->active_item_vol, g_bag.active_item_vol);
@@ -695,11 +703,16 @@ bool MenuSwapP2Bag() {
     status->money = g_bag.gilda;
     g_bag.gilda = money;
     g_p2_bag_in_pack = !g_p2_bag_in_pack;
+    g_bag_in_pack_player = g_p2_bag_in_pack ? BodyBagOwner() : 0;
     return true;
 }
 
 bool MenuP2BagInPack() {
     return g_p2_bag_in_pack;
+}
+
+int MenuBagInPackPlayer() {
+    return g_bag_in_pack_player;
 }
 
 InputPadState MenuOwnPad() {

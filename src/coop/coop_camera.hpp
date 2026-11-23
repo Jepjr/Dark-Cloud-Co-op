@@ -39,6 +39,10 @@ float PartnerCameraAngleH();
 std::int32_t SteerQuantize(float yaw);
 float        SteerOwnAngle(int port);
 float        SteerAngle(int port, float camera);
+// coop-six5 F0b: the steer of the body in scope's player: player 2's the partner port's (SteerAngle(1, camera), as before); players 3-6
+// their own steer row (their copy's camera), or the floor's axes (0) when they send none (a test seat). DC_COOP_MUTATE=seat_axes (twin):
+// players 3-6 the floor's axes always.
+float        BodySteerAngle(float camera);
 // coop-wave3: whether DunMoveChara's collision takes cell (x, z) for a walker at pos: within 240 of it each way (as the partner's own
 // pass), 400 for Gallery of Time's wide parts (wide: retail's own 160 more for them); not near the camera this copy draws, which is
 // its own player's. DC_COOP_MUTATE=collision_cells_camera (twin): retail's, within 240 of the camera (camera_dist).
@@ -95,6 +99,12 @@ void MoonEntranceTick();
 void MoonShownTick();
 bool EntranceLeadHidden();
 bool EntrancePartnerHidden();
+// coop-six6 (C3): a player 3-6's body in this floor's opening together, walker `walker`: its place, facing, motion and whether it is drawn
+// (end: its spot beside the lead as the opening ends). False: no opening here.
+bool EntranceSeatPose(int walker, bool end, float *place, float *yaw, int *motion, bool *shown, bool *stays);
+// coop-six6 (C3, N8 on a floor): walker `walker`'s spot as this floor's entrance ends, beside the lead's walk-in's end. False: none recorded.
+bool EntranceArrivalSpot(int walker, float *place, float *yaw);
+const float *ArrivalRecordEnd(); // the floor's walk-in's end, as recorded (coop_camera.cpp)
 void EntranceBeamsDraw();
 
 // Where the player is drawn (place, with w 1) and its own x and z axes on the ground, unit long: its

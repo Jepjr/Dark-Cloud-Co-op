@@ -176,6 +176,15 @@ bool ReadGlobals(std::vector<Region> &out) {
                 },
                 &add);
         }
+        // coop-six6 (C3): DC_SNAPSHOT_MUTATE=targets_out_of_set (twin): whom each monster goes after and its idle count (coop_target.cpp),
+        // which snapshot-allow.txt puts in, taken back out, as before (a joiner kept its own stale table: OUT OF SYNC after a floor rejoin).
+        if (Mutated("targets_out_of_set")) {
+            fresh.erase(std::remove_if(fresh.begin(), fresh.end(),
+                                       [](const Region &region) {
+                                           return region.name == "(anonymous_namespace)::g_target" || region.name == "CoopMonsterIdles(int)::idle";
+                                       }),
+                        fresh.end());
+        }
         read.swap(fresh);
         have = true;
     }

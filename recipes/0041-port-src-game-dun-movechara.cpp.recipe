@@ -2,7 +2,7 @@
 target port/src/game/dun/movechara.cpp
 base port/src/game/dun/movechara.cpp
 from f0d0e889df26e7fd443c1596e41561a6084363f1
-to ded9c206e179d1092c0bafff4f1e09c1c1513cc4
+to 2f5e9bfd1791ba2ab4af8d29d582736281ad2dc0
 @@ -2,0 +3,1
 +#include "coop/coop_transitions.hpp" // Jep (co-op, coop-transitions): the Transitions setting
 @@ -26,0 +28,13
@@ -29,7 +29,7 @@ to ded9c206e179d1092c0bafff4f1e09c1c1513cc4
 +bool CoopCharaQuickSelectOn(); // coop-dpadwheel: game.chara_quick_select of the player stepped (netplay.cpp)
 +bool CoopSwapKeepsLockOn();  // coop-settings: game.swap_keeps_lock_on, likewise
 +int  CoopOptionPlayer();     // coop-settings: whose they are this tick
-+int  CoopPartnerWall(float *pos, const float *velocity, dc::game::CCPoly *out); // coop-nopush (coop_party.cpp)
++int  CoopBodyWalls(float *pos, const float *velocity, dc::game::CCPoly *out); // coop-nopush (coop_party.cpp; coop-six6 R1: every body)
 +void CoopP1WalkIntoForTest(const float *pos, float angle, float *lx, float *ly); // coop-nopush test hook (coop_party.cpp)
 +void CoopPlayCameraBack();   // coop-floorcam: the play camera's wall pass as a scene hands it back (coop_camera.cpp)
 +
@@ -277,7 +277,7 @@ to ded9c206e179d1092c0bafff4f1e09c1c1513cc4
 +                                                            coop::PlayerGoesDown()) { // coop: combat (the player lies down, P2 plays on)
 +                                                        } else if (UserStatus->CheckLife() <= 0 && BtActStatus.invincible_frames == 0 && BtActStatus.action_on != 5) {
 @@ -1222,0 +1418,1
-+                                                                    colPolyNum += CoopPartnerWall(pos, velo__2, &polys[colPolyNum]); // coop-nopush: player 2's body stops him
++                                                                    colPolyNum += CoopBodyWalls(pos, velo__2, &polys[colPolyNum]); // coop-nopush: player 2's body stops him
 @@ -1279,1 +1475,4
 - 1cdcc6cf4b15e2f7
 +                                                                            // coop-wave3: the cells near him (his collision's own place, as player 2's pass picks
@@ -285,7 +285,7 @@ to ded9c206e179d1092c0bafff4f1e09c1c1513cc4
 +                                                                            if (collision != nullptr && coop::CollisionCellNear(x, z, pos, cell->camera_dist,
 +                                                                                                                                selectMapNo == DUNGEON_GALLERY_OF_TIME && parts_no >= 0x28 && parts_no < 0x2C)) {
 @@ -1320,0 +1520,1
-+                                                                    colPolyNum += CoopPartnerWall(pos, velo__2, &polys[colPolyNum]); // coop-nopush: player 2's body stops him
++                                                                    colPolyNum += CoopBodyWalls(pos, velo__2, &polys[colPolyNum]); // coop-nopush: player 2's body stops him
 @@ -1438,1 +1638,2
 - 526fab18af1fd9c9
 +                                                                // coop-wave3 part 2: his camera turns by his own controller as read now on his copy (coop::CameraRX ...), the agreed pad elsewhere

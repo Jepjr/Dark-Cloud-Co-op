@@ -602,11 +602,17 @@ void FishTrace(int k) {
     }
 }
 
+// coop-six5 (N7): player k's agreed pad: players 1 and 2 by their port, as before; players 3-6 by their number (a port has two).
+// DC_COOP_MUTATE=slot_pad_ports (twin): by port alone, as before (players 3-6 read none).
+bool SlotPad(int k, InputPadState &out) {
+    return k >= 2 && !Mutated("slot_pad_ports") ? NetplayPlayerPad(k + 1, out) : NetplayPad(k, out);
+}
+
 // Player k's agreed pad into a pad of theirs (as the game's own is updated each tick).
 void FeedPad(int k, CGamePad &pad) {
     InputPadState now{};
 
-    if (NetplayPad(k, now)) {
+    if (SlotPad(k, now)) {
         PadUpdateFrom(pad, now);
     }
 }
@@ -617,7 +623,7 @@ void PadFresh(int k, CGamePad &pad) {
 
     pad = GamePad;
     pad.AutoRepeatOff();
-    if (NetplayPad(k, now)) {
+    if (SlotPad(k, now)) {
         InputPadState before = now;
 
         before.buttons &= ~(kInputCross | kInputCircle | kInputSquare);
@@ -774,7 +780,7 @@ void Step(int k) {
 // Player k's Cross pressed this tick (its agreed pad), every copy.
 bool CrossPressed(int k) {
     InputPadState now{};
-    const bool    cross = NetplayPad(k, now) && (now.buttons & kInputCross) != 0;
+    const bool    cross = SlotPad(k, now) && (now.buttons & kInputCross) != 0;
     const bool    pressed = cross && !g_parked[k].cross_was;
 
     g_parked[k].cross_was = cross;
@@ -2095,9 +2101,13 @@ void CoopFishingWalkOut() {
 
 // The other players' fishing steps (CoopTownStep, where their walk would run).
 void CoopFishingStepOthers() {
-    if (!Together()) {
+    // (coop-six5 N7: once a tick, whichever path asks first: her own event's or the walkers')
+    static long long stepped = -1;
+
+    if (!Together() || stepped == NetplayLinkTick()) {
         return;
     }
+    stepped = NetplayLinkTick();
     for (int k = 1; k < coop::kMaxPlayers; k++) {
         if (g_fishing[k].on && !g_parked[k].on) {
             FishStep(k);
@@ -3324,7 +3334,7 @@ bool CoopSysMesHolds(int player) {
     return held;
 }
 
-// Her own room or town event's step (coop_town.cpp CoopTownHerRoomEventStepIn/Out): her messages her own slot's.
+// Her own room or town event's step (coop_town.cpp CoopTownLiveEventStepIn/Out): her messages her own slot's.
 int CoopSysMesPlayerIn(int player) {
     return SysIn(player);
 }

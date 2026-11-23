@@ -2,7 +2,7 @@
 target port/src/game/dun/gameloop.cpp
 base port/src/game/dun/gameloop.cpp
 from 0e33bf793f50f825f5113006e0b97828a65c8531
-to b9b7dd8a2dfdf228abcc88d6d57e43b325a3eb11
+to d508f78ae38d30bc97c3e90881f64561384442bf
 @@ -0,0 +1,1
 +#include "coop/coop_transitions.hpp" // Jep (co-op, coop-transitions): the Transitions setting
 @@ -31,0 +33,12
@@ -249,7 +249,7 @@ to b9b7dd8a2dfdf228abcc88d6d57e43b325a3eb11
 ~2458 5d86614899514d5e|            |
 +        }
 @@ -2460,0 +2528,1
-+    CoopDrawPartnerMark(bicCursorFrame); // coop-p2marks: hers over her, from where she stands
++    CoopDrawBodyMarks(bicCursorFrame); // coop-p2marks: hers over her, from where she stands (coop-six6 R1: every body's)
 @@ -2465,0 +2534,1
 +            coop::LockHudBegin(); // coop-lockhud: this copy's own player's lock's name and bar
 @@ -2469,1 +2538,4

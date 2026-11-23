@@ -101,6 +101,11 @@ bool CoopMiniMapBody(int slot, float *pos, float *yaw, unsigned char *red, unsig
 // With DC_COOP_MAPARROWS, every frame the map draws: where its arrows went (logical 640x480, -1 for
 // none), this copy's own and the other's, for the minimap test's frame check.
 void CoopMiniMapArrows(int own_x, int own_y, int other_x, int other_y);
+// coop-six6 (Jep's player-colour rule): an arrow's colour by its own player; this copy's own slot when it plays 3-6 (its arrow last);
+// the draw order's test line (DC_COOP_TEST_MAP_ORDER).
+bool CoopMiniMapArrowColourOf(int player, bool other, unsigned char *red, unsigned char *green, unsigned char *blue);
+int  CoopMiniMapOwnSlot();
+void CoopMiniMapArrowNote(int player);
 // coop-minimapfill
 // Retail's dungeon map (its dark-blue tiles; Jep, 2026-10-28: a solid fill). The seen cells' tiles take alpha; under
 // DC_COOP_MUTATE=mapfill (v-minimap-fill's twin) a quarter of it, see-through as Chronicle's old aerial map read.
@@ -113,7 +118,7 @@ void CoopMiniMapTiles(int alpha, const int *places, int count);
 namespace dc::game {
 class CFrame;
 } // namespace dc::game
-void CoopDrawPartnerMark(CFrame *mark);
+void CoopDrawBodyMarks(CFrame *mark); // coop-six6 (R1): every body's "!" over it (was CoopDrawPartnerMark, player 2's)
 
 // Draws the partner's shots. DunMainDraw calls it beside NowShotData->draw.
 void CoopDrawShots();

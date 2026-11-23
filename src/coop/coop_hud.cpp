@@ -6,6 +6,7 @@
 #include "coop/coop_lobby.hpp" // coop-ingamelobby: hidden under its screen
 #include "coop/coop_perf.hpp"
 #include "coop/coop_split.hpp" // coop-splitscreen: SplitSameScreen (the party blocks)
+#include "coop/coop_partyhud.hpp" // coop-six5 U6: the party rows (Jep's A2)
 #include <cstdint>
 #include "coop/netplay.hpp"
 
@@ -95,7 +96,15 @@ namespace coop {
 // Whether this copy's own player is P2 (a linked copy B) with P2 on the floor: its HUD then shows P2's
 // status, weapon panel and picture where the game shows the controlled character's. Draw only.
 bool LocalIsPartner() {
-    return Enabled() && NetplayLocalPlayer() == 2 && CurBody().visible && CurBody().loaded_chara >= 0 && !Mutated("weaponpanel");
+    // coop-six5 F0b: any copy whose own body is not the resident (players 2-6), in its own slot (HudSlot). DC_COOP_MUTATE=hud_partner_slot
+    // (twin): player 2's copy alone, the partner slot, as before.
+    const bool own = Mutated("hud_partner_slot") ? NetplayLocalPlayer() == 2 : PresentsOwnBody();
+    return Enabled() && own && CurBody().visible && CurBody().loaded_chara >= 0 && !Mutated("weaponpanel");
+}
+
+// coop-six5 F0b: the slot the HUD's entry points run in: this copy's own body's (players 3-6 their own; player 2's the partner slot)
+int HudSlot() {
+    return PresentsOwnBody() && !Mutated("hud_partner_slot") ? OwnSlot() : CurSlot();
 }
 
 } // namespace coop
@@ -211,6 +220,32 @@ int DrawStatusIcons(int chara, float x, float y) {
 
     return (int) quads.size() / 4;
 }
+
+} // namespace
+
+// coop-six5 (Jep 11-23, the party rows' B2/B3 frames): the first of the old HUD's small icons (lang/coop/status, as DrawStatusIcons) whose
+// ailment is in `ailments`, size by size from (x, top); its name, nullptr when none drew.
+const char *CoopDrawStatusIconOf(unsigned ailments, float x, float top, float size) {
+    for (int i = 0; i < kStatusIconCount; i++) {
+        dc::text::capfont::Glyph glyph;
+
+        if ((ailments & kStatusIcons[i].flag) == 0 || !StatusIconGlyph(i, glyph)) {
+            continue;
+        }
+        std::vector<gfx::Vertex2D> quads;
+
+        quads.push_back(dc::render::draw2d::Vertex(x, top, 0.0f, glyph.u0, glyph.v0, 0x80, 0x80, 0x80, 0x80));
+        quads.push_back(dc::render::draw2d::Vertex(x + size, top, 0.0f, glyph.u1, glyph.v0, 0x80, 0x80, 0x80, 0x80));
+        quads.push_back(dc::render::draw2d::Vertex(x + size, top + size, 0.0f, glyph.u1, glyph.v1, 0x80, 0x80, 0x80, 0x80));
+        quads.push_back(dc::render::draw2d::Vertex(x, top + size, 0.0f, glyph.u0, glyph.v1, 0x80, 0x80, 0x80, 0x80));
+        dc::text::textwipe::Draw2D(gfx::Primitive::Quads, quads, dc::text::capfont::Binding(), dc::render::draw2d::SpriteState());
+        dc::render::draw2d::RestoreTestZbuf();
+        return kStatusIcons[i].file;
+    }
+    return nullptr;
+}
+
+namespace {
 
 // coop-sendsame: a send's notice under the other player's bar, logged (stderr) the first frame each one draws, so
 // v-no-r3-menu -Case p1 sees that pad 1's R3 draws nothing there.
@@ -406,6 +441,7 @@ void CoopDrawCombatHud(int y) {
 } // namespace
 
 void CoopDrawHud(int y) {
+    BodyScope own(HudSlot()); // (coop-six5 F0b)
     if (coop::lobby::PlayingHidesHud("the party HUD")) { // coop-ingamelobby: under the lobby's screen
         return;
     }
@@ -464,6 +500,10 @@ void CoopDrawHud(int y) {
 
     CoopPerfScope perf(kCoopPerfHud); // coop: perf
     DrawCallQuestion(); // coop-floorgate: the other player's call, apart (no partner drawn then)
+    if (!CurBody().visible && PartyRowsOn()) {
+        PartyRowsStatusBottom(y - 10 + BtActStatus.hud_shake_y + 0x3C);
+        DrawPartyRows((float) (y - 10 + BtActStatus.hud_shake_y + 0x3C + 2)); // (coop-six5 U6: under the own status, where the other bar was)
+    }
     if (!CurBody().visible) {
         // coop-gatepopup: the notice too, alone on a floor (a call's answer; the other copy's news apart): it was drawn only
         // beside the partner's bar. DC_WORLDS_MUTATE=answer_link_line is the answer's twin.
@@ -541,7 +581,60 @@ void CoopDrawHud(int y) {
             coop::DrawWhereIs();
         }
         CoopDrawWheel();
+        if (PartyRowsOn()) { // (coop-six5 U6: the players not on this screen in rows under the own block, the combat HUD under them)
+            PartyRowsStatusBottom(y);
+            CoopDrawCombatHud(DrawPartyRows((float) (y - 0x3C) + 0x3C + 2.0f) - 14);
+            return;
+        }
         CoopDrawCombatHud(y - 0x3C + 0x27); // (under the own block's water row, as under the other's)
+        return;
+    }
+
+    // coop-six5 U6 (Jep 11-22, his A2): every other player in a row under the own status in the other bar's place (a bar in this player's
+    // area, the place elsewhere: coop_partyhud.cpp); the own block's face and ailment icons as before; the link line, this copy's wheel and
+    // the combat HUD under the rows. Retail's minimap and weapon panel are not moved. DC_COOP_MUTATE=hud_rows_off (twin): as before.
+    if (PartyRowsOn()) {
+        const int own_chara = mirror ? CurBody().loaded_chara : player;
+
+        const bool own_face = !Mutated("hudface_off") && CoopDrawHudFace(own_chara, 0x20 - 31, y - 0x3C + 0x1B - 15, 30);
+
+        // (DC_COOP_HUDFACE: the own block's face as the HUD tests read it, its member, and that the party rows are under it)
+        if (TestEnv("DC_COOP_HUDFACE") != nullptr) {
+            static int said = 0;
+
+            if (said++ % 60 == 0) {
+                std::fprintf(stderr, "coop-hudface: own %d at (%d %d) %d, the party rows under it from y %d, size %d, copy of p%d\n", own_chara, 0x20 - 31,
+                             y - 0x3C + 0x1B - 15, own_face ? 1 : 0, y + 2, 30, NetplayLocalPlayer());
+            }
+        }
+        // (Jep 11-22: retail's own status art only) the own block's ailment is retail's own HUD plate, BtStatusErrDraw's top right
+        // (CoopStatusErrDraw, this copy's own member); our drawn icons (lang/coop/status) are left to the old HUD (hud_rows_off).
+        if (Mutated("ownblock_status_icons")) { // (DC_COOP_MUTATE=ownblock_status_icons, twin: our icons in the own block too, as before)
+            DrawStatusIcons(own_chara, 0x30 + 106.0f, (float) (y - 0x3C + 0x2E));
+        }
+
+        PartyRowsStatusBottom(y);
+        // (DC_COOP_MUTATE=partyrows_over_status, test_whereisz's twin: the rows from the status's own top, over it)
+        const int   bottom = DrawPartyRows(Mutated("partyrows_over_status") ? (float) (y - 0x3C) : (float) y + 2.0f);
+        bool        desync = false;
+        const char *link = NetplayStatus(desync);
+
+        if (*CoopWorldsStatus() != ' ') {
+            link = CoopWorldsStatus();
+        }
+        if (*link != '\0') {
+            dc::text::caption::LineStyle link_style;
+
+            link_style.status_font = true;
+            link_style.edge_width = 1.5f;
+            if (desync) {
+                link_style.fill[1] = link_style.fill[2] = 80;
+            }
+            dc::text::caption::DrawLine(link, 0x30 + 110.0f, (float) bottom + 2.0f, 9.0f, 1.0f, 220.0f, link_style, 1.0f, 1.0f, nullptr);
+        }
+        NetplayDrawNotice();
+        CoopDrawWheel();
+        CoopDrawCombatHud(bottom - 14);
         return;
     }
 
@@ -570,7 +663,7 @@ void CoopDrawHud(int y) {
 
             if (TestEnv("DC_COOP_HUDFACE") != nullptr) {
                 std::fprintf(stderr, "coop-hudface: own %d at (%d %d) %d, other %d at (%d %d) %d, size %d, copy of p%d\n", own, face_x, own_y,
-                             own_drawn ? 1 : 0, whose, face_x, other_y, other_drawn ? 1 : 0, kFace, NetplayLocalPlayer() == 2 ? 2 : 1);
+                             own_drawn ? 1 : 0, whose, face_x, other_y, other_drawn ? 1 : 0, kFace, NetplayLocalPlayer());
             }
         }
 
@@ -591,7 +684,7 @@ void CoopDrawHud(int y) {
                              "coop-statusicons: own %d ailments %#x icons %d at (%.0f %.0f), other %d ailments %#x icons %d at (%.0f %.0f), size %d, "
                              "copy of p%d\n",
                              own, own >= 0 ? (unsigned) UserStatus->ailments[own] : 0u, own_icons, kIconX, own_y, whose,
-                             (unsigned) UserStatus->ailments[whose], other_icons, kIconX, other_y, kStatusIconSize, NetplayLocalPlayer() == 2 ? 2 : 1);
+                             (unsigned) UserStatus->ailments[whose], other_icons, kIconX, other_y, kStatusIconSize, NetplayLocalPlayer());
             }
         }
 
@@ -648,9 +741,10 @@ void CoopDrawHud(int y) {
 
     int x = (cells - 1) * 4 + 0x38;
 
-    x += ValuePrint(x, y + 7, (int) life, 0, alpha) * 10;
-    set2DSprite(Vif1Packet, frame, CRect_i_(x, y + 7, 0xC, 0xC), CRect_i_(0x78, 0xB0, 0xC, 0xC), alpha);
-    x += 10 + ValuePrint(x + 10, y + 7, (int) life_max, 0, alpha) * 10;
+    // (centred on the bar as the own rows are now, topStatusInfo's recipe; retail's sat 5 lower at y + 7)
+    x += ValuePrint(x, y + 2, (int) life, 0, alpha) * 10;
+    set2DSprite(Vif1Packet, frame, CRect_i_(x, y + 2, 0xC, 0xC), CRect_i_(0x78, 0xB0, 0xC, 0xC), alpha);
+    x += 10 + ValuePrint(x + 10, y + 2, (int) life_max, 0, alpha) * 10;
     set2DSprite(Vif1Packet, icons, CRect_i_(0x20, y, 0x10, 0x10), CRect_i_(0x40, 0xA0, 0x10, 0x10), alpha);
 
     dc::text::caption::LineStyle style;
@@ -870,11 +964,12 @@ static void SpeedIconReport() {
     shots[kind]++;
     std::snprintf(path, sizeof path, "%s/speedicon-%06ld.png", dir, frame);
     NetplayTestShotTo(path);
-    std::printf("coop-speedicon: shot %s, copy of p%d, %s\n", path, NetplayLocalPlayer() == 2 ? 2 : 1, now);
+    std::printf("coop-speedicon: shot %s, copy of p%d, %s\n", path, NetplayLocalPlayer(), now);
     std::fflush(stdout);
 }
 
 bool CoopDrawWeaponPanel(int alpha) {
+    BodyScope own(HudSlot()); // (coop-six5 F0b)
     // coop-whereisz (Jep's rc4 playtest: "P2 here" drew over the life/quick-item panel on his screen): the first thing the
     // dungeon's HUD pass calls, so the where-is-everyone list is drawn before every piece of the game's HUD and under all of it.
     coop::WhereIsHudBegin();
@@ -950,6 +1045,7 @@ void HudIconSheetEntered() {
 // controlled character's place (cur_chara, and its life where it is a stand-in); all of it is put back
 // before it returns, so nothing in the tick ever sees it.
 void CoopTopStatusInfo(int y, int selected_item, int floor) {
+    BodyScope own(HudSlot()); // (coop-six5 F0b)
     coop::WhereIsHudDrawn(); // (the test's draw order: the list was drawn before this)
     g_top_status_shown.drawn = false;
 
@@ -997,6 +1093,7 @@ void CoopTopStatusInfo(int y, int selected_item, int floor) {
 }
 
 void CoopStatusErrDraw(int y) {
+    BodyScope own(HudSlot()); // (coop-six5 F0b)
     int chara = CurBody().loaded_chara;
     s8  cur_chara = UserStatus->cur_chara;
     int whose = LocalIsPartner() && chara >= 0 && chara < 6 && !Mutated("errdraw_player") ? chara : cur_chara;
@@ -1009,7 +1106,7 @@ void CoopStatusErrDraw(int y) {
     if (static int wait = 0; TestEnv("DC_COOP_STATUSICONS") != nullptr && --wait <= 0) {
         wait = 30;
         std::fprintf(stderr, "coop-p2hurt: corner icon for member %d ailments %#x, copy of p%d\n", whose, (unsigned) UserStatus->ailments[whose],
-                     NetplayLocalPlayer() == 2 ? 2 : 1);
+                     NetplayLocalPlayer());
     }
 }
 
@@ -1165,10 +1262,60 @@ void CoopMiniMapTiles(int alpha, const int *places, int count) {
     }
 
     std::printf("coop-debug: minimap tiles, alpha %d, seen %d:%s, copy of p%d\n", alpha, count, list.c_str(),
-                NetplayLocalPlayer() == 2 ? 2 : 1);
+                NetplayLocalPlayer());
 }
+// coop-six6 (wave 6, v0.3 c; Jep's player-colour rule): each arrow in its own player's colour, whoever's copy draws it: player 1's
+// retail's pink, players 2-6 theirs (PlayerColour). It went by "this copy's own" and "the other copy's" (two copies): on a copy of
+// players 3-6 player 2's arrow came out pink. With two players the same colours as before. DC_COOP_MUTATE=arrows_own_under (twin):
+// as before (by the viewer), and a copy of players 3-6 draws its own arrow under the others'.
+bool CoopMiniMapArrowColourOf(int player, bool other, unsigned char *red, unsigned char *green, unsigned char *blue) {
+    if (Mutated("arrows_own_under") || Mutated("arrows_by_viewer")) {
+        return CoopMiniMapArrowColour(other, red, green, blue);
+    }
+    if (player < 2 || player > coop::kMaxPlayers || !Enabled() || Mutated("maparrows")) {
+        return false;
+    }
+    const coop::PlayerRgb colour = coop::PlayerColour(player);
+
+    *red = colour.r;
+    *green = colour.g;
+    *blue = colour.b;
+    return true;
+}
+
+// coop-six6: this copy's own body slot when it plays players 3-6 (its arrow drawn last, on top), -1 else.
+int CoopMiniMapOwnSlot() {
+    const int own = NetplayLocalPlayer();
+
+    return own >= 3 && own <= coop::kMaxPlayers && !Mutated("arrows_own_under") ? own - 1 : -1;
+}
+
+// coop-six6 test hook (DC_COOP_TEST_MAP_ORDER=1): the order this frame's arrows were drawn in and each one's colour, once every 60th frame.
+namespace {
+char g_arrow_order[160];
+int  g_arrow_order_len = 0;
+} // namespace
+
+void CoopMiniMapArrowNote(int player) {
+    if (static const bool on = TestEnvOn("DC_COOP_TEST_MAP_ORDER"); !on) {
+        return;
+    }
+    unsigned char r = 0, g = 0, b = 0;
+    const bool    coloured = player == 1 ? false : CoopMiniMapArrowColourOf(player, player != std::max(1, NetplayLocalPlayer()), &r, &g, &b);
+    const char   *name = player == 1 || !coloured ? "pink" : coop::PlayerColourName(player);
+
+    g_arrow_order_len += std::snprintf(g_arrow_order + g_arrow_order_len, sizeof g_arrow_order - g_arrow_order_len, " %d:%s", player, name);
+    g_arrow_order_len = std::min<int>(g_arrow_order_len, (int) sizeof g_arrow_order - 1);
+}
+
 void CoopMiniMapArrows(int own_x, int own_y, int other_x, int other_y) {
     static const bool log = TestEnv("DC_COOP_MAPARROWS") != nullptr;
+
+    if (static int frames = 0; g_arrow_order_len > 0 && frames++ % 60 == 0) {
+        std::fprintf(stderr, "coop-hud: map arrows drawn in order (last on top):%s, copy of p%d\n", g_arrow_order, std::max(1, NetplayLocalPlayer()));
+    }
+    g_arrow_order_len = 0;
+    g_arrow_order[0] = 0;
 
     if (log && Enabled()) {
         // coop-uinotice: and which arrow took the teal (CoopMiniMapArrowColour, as DrawArrow asks it), so the test reads the

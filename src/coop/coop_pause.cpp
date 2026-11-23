@@ -439,7 +439,10 @@ bool PauseZoneHeld() {
     bool rest = true;
 
     for (int p = 3; p <= kMaxPlayers; p++) {
-        rest = rest && (!SeatInZone(p) || g_pause.paused[p - 1] || Mutated("pause_two_only")); // (twin: as with two players)
+        // (coop-six6: a presentation of their own counts as for players 1 and 2: theirs run as P1's now)
+        // (coop-six6 wave 6 item 2: and their own element ring, a menu of theirs as for players 1 and 2; DC_COOP_MUTATE=wheel_two_only)
+        rest = rest && (!SeatInZone(p) || g_pause.paused[p - 1] || (presents_count && PlayerPresenting(p)) || (ElementRingOpen(p) && !Mutated("wheel_two_only")) ||
+                        Mutated("pause_two_only")); // (twin: as with two players)
     }
     if (Mutated("menus_run")) {
         return one && two && rest && (g_pause.paused[0] || g_pause.paused[1]);

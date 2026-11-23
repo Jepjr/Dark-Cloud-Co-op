@@ -1,5 +1,6 @@
 #include "coop/game_ns.hpp"
 #include "coop/coop_spawn.hpp"
+#include "coop/coop_actor.hpp" // coop-six6: kMaxPlayers (players 3-6's stands)
 
 #include <cmath>
 #include <cstdio>
@@ -9,8 +10,34 @@ namespace coop {
 namespace {
 
 SpawnStand g_stand;
+SpawnStand g_seat_stands[kMaxPlayers]; // coop-six6: players 3-6's (by player - 1)
 
 } // namespace
+
+void SpawnSetStandFor(int player, const SpawnStand &stand, const char *from) {
+    if (!(player >= 3 && player <= kMaxPlayers)) {
+        return;
+    }
+    g_seat_stands[player - 1] = stand;
+    std::fprintf(stderr, "spawn: player %d is to stand at (%.0f %.0f %.0f) in town %d (%s)\n", player, stand.pos[0], stand.pos[1], stand.pos[2],
+                 stand.map, from);
+    std::fflush(stderr);
+}
+
+const SpawnStand &SpawnStandFor(int player) {
+    static const SpawnStand none;
+
+    return player >= 3 && player <= kMaxPlayers ? g_seat_stands[player - 1] : none;
+}
+
+bool SpawnTakeStandFor(int player, int map, SpawnStand *out) {
+    if (!(player >= 3 && player <= kMaxPlayers) || !g_seat_stands[player - 1].set || g_seat_stands[player - 1].map != map) {
+        return false;
+    }
+    *out = g_seat_stands[player - 1];
+    g_seat_stands[player - 1].set = false;
+    return true;
+}
 
 // Whole units for the position and thousandths for the yaw, so the recording holds what both copies then use.
 void SpawnPack(const SpawnStand &stand, std::int32_t what, std::int32_t delta[5]) {

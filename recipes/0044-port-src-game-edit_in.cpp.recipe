@@ -2,7 +2,7 @@
 target port/src/game/edit_in.cpp
 base port/src/game/edit_in.cpp
 from be08e56b263225baf469f5c95f5b205a5d38d1fd
-to c901aff2dd254e54a68555a295b3b5f09a68d75b
+to ecb36989ca17d949aa28ee73ae278ab40a953b64
 @@ -59,0 +60,11
 +#include "coop/coop_loadprof.hpp" // coop-houseload: a load's parts timed (test hook)
 +#include "coop/coop_worlds.hpp" // coop-worlds: the story guard
@@ -152,7 +152,7 @@ to c901aff2dd254e54a68555a295b3b5f09a68d75b
 +
 +} // namespace
 +
-@@ -547,4 +672,5
+@@ -547,4 +672,10
 - 810987a185c713b3
 - 11c8a039689a55c3
 - d625d7ab43bcf189
@@ -162,13 +162,13 @@ to c901aff2dd254e54a68555a295b3b5f09a68d75b
 +        if (marked++ < 3) {
 +            CoopLoadMark("room: a loop tick begins");
 +        }
-@@ -553,1 +679,16
-- 5b6c22d3b5a19e4a
++    }
++
 +    // coop-worlds: a test's copy inside a building leaves it by its door (DC_WORLDS_TEST_LEAVE_BUILDING).
 +    if (CoopWorldsTestLeaveBuilding()) {
 +        return 1;
-+    }
-+
+@@ -553,1 +684,11
+- 5b6c22d3b5a19e4a
 +    // coop-roompause (Jep 11-21): every player in the room in a menu: its object animations, water and people hold, as under retail's
 +    // room menu (MENU_INIT/MENU below step none of them); the first player out and they step again, this tick. Asked before the room's
 +    // first step puts her body away (her place as her last step left it).
@@ -205,7 +205,7 @@ to c901aff2dd254e54a68555a295b3b5f09a68d75b
 +        return 1;
 +    }
 +
-+    CoopP2TownMenuTick(); // coop-inbuild: player 2's own menu indoors too
++    CoopTownMenusTick(); // coop-inbuild: player 2's own menu indoors too
 +
 +    // coop-roommenu: whether the room runs under player 1's menu, from her step just taken (the room's first step above hides
 +    // her till her own step shows her); under it, with player 2 in the room, the room's animations and water go on.
@@ -245,9 +245,9 @@ to c901aff2dd254e54a68555a295b3b5f09a68d75b
 +            }
 +
 @@ -614,0 +801,1
-+            CoopTownHerRoomEventStepIn(); // coop-roomevent: her pad and bag the game's for its step
++            CoopTownLiveEventStepIn(); // coop-roomevent: her pad and bag the game's for its step
 @@ -615,0 +803,1
-+            CoopTownHerRoomEventStepOut();
++            CoopTownLiveEventStepOut();
 @@ -617,1 +805,7
 - 4151c43150ffd501
 +            if (result != 0 && hers) {
@@ -260,7 +260,7 @@ to c901aff2dd254e54a68555a295b3b5f09a68d75b
 @@ -651,0 +846,5
 +
 +            if (result != 0 && hers && !CoopTownHerTalkOn()) {
-+                CoopTownHerRoomEventEnd(result); // coop-roomevent: Toan the event's main character again, her walk on
++                CoopTownLiveEventEnd(result); // coop-roomevent: Toan the event's main character again, her walk on
 +            }
 +
 @@ -672,1 +871,2
@@ -382,7 +382,7 @@ to c901aff2dd254e54a68555a295b3b5f09a68d75b
 +    if (room_drawn) {
 @@ -817,1 +1114,10
 - f1deb709914a3252
-+    CoopP2TownMenuDraw(); // coop-inbuild: player 2's own menu (her copy; the other out of sight)
++    CoopTownMenusDraw(); // coop-inbuild: player 2's own menu (her copy; the other out of sight)
 +    CoopTownViewEnd(EdIn_NowCamera); // coop-inbuild
 +    CoopTownP1MenuDraw(); // coop-roommenu: player 1's menu over the live room (his copy; the other out of sight)
 +    NetplayDrawNotice(); // coop-areanotice: the notices inside a building too, as the town draws them (an arrival's "entered the area")
@@ -420,7 +420,7 @@ to c901aff2dd254e54a68555a295b3b5f09a68d75b
 +        return 1;
 +    }
 +
-@@ -859,0 +1186,47
+@@ -859,0 +1186,63
 +    // coop-heldscene: a story arrival her copy held plays for player 1 once he is in the room with her (after her merge).
 +    // (another event starting this step: not a free step, -1)
 +    if (const int again = CoopWorldsArrivalAgain(EdEventData, EdInteriorStartEvent,
@@ -433,69 +433,85 @@ to c901aff2dd254e54a68555a295b3b5f09a68d75b
 +    // coop-talks2: her talk starts beside his talk or menu too (not over his scripted event: the room has one script engine).
 +    // coop-pt1108d: or his walk only queued the event point he stands at (the closet, its prompt over his head), whose script waits for his Cross: not a start, her Cross goes on.
 +    const bool his_queue = start_event_no > 0 && CoopTownRoomEventQueued(start_event_no);
-+    const bool her_free = (start_event_no <= 0 || his_queue) && start_system_event <= 0 &&
-+                          (GameMode == EdInMode::WALK || GameMode == EdInMode::TALK || GameMode == EdInMode::MENU_INIT || GameMode == EdInMode::MENU);
-+    int her_event = her_free ? CoopTownHerRoomEvent(EdEventData, static_cast<int>(GameMode)) : -1;
++    // coop-six5 (houses prep, the whole group in a room): every walker's Cross in turn (players 2-6, each in its own talk state and
++    // body), as the town's start does (editloop), one room event of theirs a step. Players 3-6 stand in no room till wave 4's groups
++    // take them in (their town bodies are outdoors only): for them this asks nothing yet.
++    int her_event = -1;
++    int her_event_player = 0;
 +
-+    // coop-talks2: a villager's talk of hers starts beside the room, in her own talk state: its talk script set up at once (as
-+    // a talk's goes to the talk mode in its first step); one that runs on in steps is not hers beside the room (cleared, said).
-+    if (her_event > 0 && CoopTownHerTalkPending()) {
-+        CoopTownHerTalkStartIn();
-+        const int  runs = EdEventInit(her_event, &EdNPCBuffer, EdEventData);
-+        const bool talks = runs == 0 && EdEventInfo.return_code == ED_EVENT_RETURN_TALK;
++    for (int talker = 2; talker <= CoopTownTalkers() && her_event <= 0; talker++) {
++        const bool her_free = (start_event_no <= 0 || his_queue) && start_system_event <= 0 &&
++                              (GameMode == EdInMode::WALK || GameMode == EdInMode::TALK || GameMode == EdInMode::MENU_INIT || GameMode == EdInMode::MENU);
 +
-+        if (talks) {
-=867 b2fa832d393b6427
-+        } else if (runs != 0) {
-~842 374da9d4283fe081|            |
++        if (!her_free || !CoopTownTalkerPlays(talker)) {
++            continue;
 +        }
++        int event = CoopTownTalkCross(talker, EdEventData, static_cast<int>(GameMode));
 +
-+        CoopTownHerTalkStartOut(talks, runs);
-+        her_event = -1;
++        // coop-talks2: a villager's talk of theirs starts beside the room, in their own talk state: its talk script set up at once (as
++        // a talk's goes to the talk mode in its first step); one that runs on in steps is not theirs beside the room (cleared, said).
++        if (event > 0 && CoopTownTalkPending(talker)) {
++            CoopTownTalkStartIn(talker);
++            const int  runs = EdEventInit(event, &EdNPCBuffer, EdEventData);
++            const bool talks = runs == 0 && EdEventInfo.return_code == ED_EVENT_RETURN_TALK;
++
++            if (talks) {
+=863 6d21f32458134543
++            } else if (runs != 0) {
+~842 374da9d4283fe081|                |
++            }
++
++            CoopTownTalkStartOut(talker, talks, runs);
++            event = -1;
++        }
++        if (event > 0) {
++            her_event = event;
++            her_event_player = talker;
++        }
 +    }
 +
 +    if (her_event > 0) {
 +        if (his_queue) {
 +            start_event_no = -1; // (coop-pt1108d: her pickup takes his queued event's place; his walk queues it again)
 +        }
-+        RunEvent(her_event, CoopTownHerRoomEventCamera(&EdIn_MainCamera)); // coop-roomevent: from her own camera
++        RunEvent(her_event, CoopTownEventCamera(her_event_player, &EdIn_MainCamera)); // coop-roomevent: from its talker's own camera
 +    }
 +
-+    // coop-roomevent: her event starts as hers (her body its main character, her pad and bag the game's for its start).
-+    const bool her_in = her_event > 0 && start_event_no == her_event && CoopTownHerRoomEventIn(her_event);
++    // coop-roomevent: a walker's event starts as theirs (their body its main character, their pad and bag the game's for its start).
++    const bool her_in = her_event > 0 && start_event_no == her_event && CoopTownEventIn(her_event_player, her_event);
 +
 +    if (GameMode != EdInMode::EVENT) {
 +        coop_scene_event = 0; // coop-scenejoin
 +    }
 +
-@@ -860,0 +1234,3
+@@ -860,0 +1250,3
 +        // coop-scenejoin: asked before its first step, which may write its story flag
 +        const int scene = start_system_event <= 0 && CoopWorldsSceneEvent(EdEventData, start_event_no) ? start_event_no : 0;
 +
-@@ -868,0 +1245,4
+@@ -868,0 +1261,4
 +            coop_scene_event = scene;
 +            if (scene > 0) {
 +                std::fprintf(stderr, "coop-town: story scene %d starts in %s (link tick %lld)\n", scene, EdInteriorName, (long long) NetplayLinkTick());
 +            }
-@@ -880,0 +1261,4
+@@ -880,0 +1277,4
 +    if (her_in) {
-+        CoopTownHerRoomEventInitOut(GameMode == EdInMode::EVENT, GameMode == EdInMode::TALK); // coop-roomevent
++        CoopTownEventInitOut(her_event_player, GameMode == EdInMode::EVENT, GameMode == EdInMode::TALK); // coop-roomevent (its talker's)
 +    }
 +
-@@ -964,0 +1349,3
+@@ -964,0 +1365,3
 +    // coop-roomevent: her event's pictures and item out of sight on his copy.
 +    const bool her_event_hidden = GameMode == EdInMode::EVENT && CoopTownRoomEventHiddenBegin();
 +
-@@ -972,0 +1360,2
+@@ -972,0 +1376,2
 +    CoopTownRoomEventHiddenEnd(her_event_hidden, false);
 +
-@@ -978,1 +1367,1
+@@ -978,1 +1383,1
 - 89b4d9644391e621
 +    if (CoopTownEyeOnThisScreen()) { // coop-pt1108f
-@@ -991,1 +1380,1
+@@ -991,1 +1396,1
 - 078b9e77275076b3
 +        event = (ED_EVENT_INFO *) CoopTownRoomEventForToan(&EdEventInfo); // coop-roomevent: Toan is not her event's player
-@@ -995,1 +1384,18
+@@ -995,1 +1400,18
 - 947859b99d221dda
 +    // coop-p2skin: player 2's copy apart draws her in Toan's place, so Toan himself is not drawn (as outside).
 +    if (CoopTownSkinsToan()) {
@@ -515,13 +531,13 @@ to c901aff2dd254e54a68555a295b3b5f09a68d75b
 +
 +    CoopTownInteriorDrawn(CoopTownSkinsToan());
 +    CoopTownDraw(); // coop-p2skin: her member, when drawn in his place; coop-inbuild: her character beside him, together
-@@ -1030,0 +1437,3
+@@ -1030,0 +1453,3
 +    // coop-roomevent: her event's sprites and windows out of sight on his copy.
 +    const bool her_windows_hidden = GameMode == EdInMode::EVENT && CoopTownRoomEventHiddenBegin();
 +
-@@ -1035,0 +1445,1
+@@ -1035,0 +1461,1
 +        // (opt8: together a talk draws from its slot, below; the room's own talk mode is a talk apart)
-@@ -1044,0 +1455,13
+@@ -1044,0 +1471,13
 +    CoopTownRoomEventHiddenEnd(her_windows_hidden, false); // coop-roomevent
 +
 +    // coop-talks2: her talk's window, her own, swapped in to draw (out of sight on his copy; it steps as it draws). opt8: every
@@ -535,16 +551,16 @@ to c901aff2dd254e54a68555a295b3b5f09a68d75b
 +        }
 +    }
 +
-@@ -1115,0 +1539,2
+@@ -1115,0 +1555,2
 +    // coop-roomevent: her event's fade out of sight on his copy (till it has cleared after her event).
 +    const bool her_fade_hidden = CoopTownRoomFadeHiddenBegin();
-@@ -1116,0 +1542,1
+@@ -1116,0 +1558,1
 +    CoopTownRoomEventHiddenEnd(her_fade_hidden, true);
-@@ -1160,0 +1587,3
+@@ -1160,0 +1603,3
 +// coop-wave3 (local-first Wave 3, as coop-worlds' town CEditGround::StepWater): the ripples' draws of the random generator do not
 +// step the game's state. Whether a surface is in view (CWater::CheckClip, the last draw's view) is this copy's own camera's, so
 +// two copies whose players look differently would draw other numbers. DC_COOP_MUTATE=indoor_water_rand (twin): they step it.
-@@ -1161,0 +1591,9
+@@ -1161,0 +1607,9
 +    const unsigned int state = PortRandState();
 +
 +    StepWaterRipples();
@@ -554,18 +570,18 @@ to c901aff2dd254e54a68555a295b3b5f09a68d75b
 +}
 +
 +void StepWaterRipples() {
-@@ -1230,0 +1669,6
+@@ -1230,0 +1685,6
 +    // coop-roomevent: through her room event he only walks: his events, talks and doors wait (one event in the room at a time).
 +    // (coop-talks2: not through her talk: it has its own talk state and window, beside his)
 +    if (CoopTownHerRoomEventOn()) {
 +        return;
 +    }
 +
-@@ -1241,1 +1685,2
+@@ -1241,1 +1701,2
 - eb049e4e93e22d10
 +    // (coop-pt1106-batch: not while a door of hers opens together, CoopWorldsDoorWindowBy)
 +    if (EdMoveCharaInfo.acted == 0 && EdPadDown(0x40, 1) != 0 && CoopWorldsDoorWindowBy() == 0) {
-@@ -1270,1 +1715,13
+@@ -1270,1 +1731,13
 - 5b51f365df0d52df
 +            EdFadeOut(CoopHouseDoorFadeFrames(), 0.0f, 0.0f, 0.0f); // Jep (co-op, coop-transitions): Normal 100 frames, Fast its shortest
 +            CoopLoadMark("exit: the room's door mode starts (the press taken)"); // coop-houseexit (test hook)
@@ -580,19 +596,19 @@ to c901aff2dd254e54a68555a295b3b5f09a68d75b
 +                EdFadeIn(1, 0.0f, 0.0f, 0.0f);
 ~704 84f1af88f2b806f0|                |
 +            }
-@@ -1282,2 +1739,3
+@@ -1282,2 +1755,3
 - a6a7d6c9f40c69bf
 - 428d2a92208c059a
 +    // coop-wave3 part 2: his room camera turns by his own controller as read now on his copy, the agreed pad elsewhere
 +    const float horizontal = MouseLookTurn(camera, 0.04f, coop::CameraRX(0, GamePad.GetRXf()));
 +    camera->AddHeight(-MouseLookRise(camera, coop::CameraRY(0, GamePad.GetRYf()), 30.0f));
-@@ -1291,1 +1749,1
+@@ -1291,1 +1765,1
 - 784359d2237d7262
 +    if (coop::CameraOn(0, GamePad.On(PAD_R1), coop::kCameraR1) != 0) {
-@@ -1295,1 +1753,1
+@@ -1295,1 +1769,1
 - 0e3fc2716e5349bb
 +    if (coop::CameraOn(0, GamePad.On(PAD_L1), coop::kCameraL1) != 0) {
-@@ -1473,0 +1932,180
+@@ -1473,0 +1948,180
 +// coop-inbuild: the interior's camera markers as SetCameraPos reads them (up to eight, in its order), for player 2's own
 +// camera indoors; SetCameraPos's own state (active_camera, camera_change_count) is left alone.
 +int InteriorCameras(INTERIOR_CAMERA *cameras) {
@@ -773,7 +789,7 @@ to c901aff2dd254e54a68555a295b3b5f09a68d75b
 +
 +namespace {
 +
-@@ -2181,0 +2820,5
+@@ -2181,0 +2836,5
 +// coop-wave3 test hook (coop_camera.cpp's camera scramble): the room's own follow camera.
 +CCameraFollow *CoopRoomCamera() {
 +    return &EdIn_MainCamera;

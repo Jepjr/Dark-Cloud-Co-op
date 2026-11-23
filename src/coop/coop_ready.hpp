@@ -30,6 +30,8 @@ enum Kind : int {
     kStoryDoor = 1, // a story door, a room's story point or the Georama's Event pick (coop_worlds doorgate)
     kItemScene = 2, // an item used at its spot starts a story scene (coop_worlds CoopWorldsItemSceneAsk)
     kStoryArrival = 3, // coop-firstvisit: a town's story arrival, apart: its starter held on black (coop_worlds arrive gather)
+    kHostCall = 4, // coop-six wave 4 (the host-less group, b3): the host apart calls its group to a floor that needs everyone (coop_worlds hostcall)
+    kHostDoor = 5, // coop-six wave 4 (the host-less group, b3): the host apart's door that needs everyone: its group asked, the answers notes
 };
 
 enum Outcome : int {

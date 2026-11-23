@@ -33,4 +33,6 @@ int NetplayLocalCloseWindows(const char *why);
 // copy on this PC agrees on (netplay.cpp): pad's device ("" none known), and this copy's number for a device (-1 not open).
 // Player 2's copy is handed both (DC_NETPLAY_LOCAL_PAD_DEVICE, DC_NETPLAY_LOCAL_CLAIM_DEVICE) beside the numbers.
 std::string NetplayPadDevice(int pad);
+// coop-sixseats (netplay.cpp): the address a seat copy this copy starts joins (its host when it joins one, else 127.0.0.1).
+const char *NetplayLocalJoinAddress();
 int         NetplayPadOfDevice(const std::string &device);

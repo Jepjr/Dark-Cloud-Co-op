@@ -176,3 +176,5 @@ bool NetplayHelloSettingsDiffer(const NetplayHello &a, const NetplayHello &b);
 
 // coop-joinfix test hook (DC_NETPLAY_TEST_SETTING_FLIP=T): this copy's element quick select turned over at link tick T.
 void NetplayTestSettingFlip(std::int64_t tick);
+// coop-six wave 4 (4f, tests): the same flip now (a star join's command in its catch-up: DC_NETPLAY_TEST_STAR_JOIN_FLIP).
+void NetplayTestSettingFlipNow(std::int64_t tick);

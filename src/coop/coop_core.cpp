@@ -35,6 +35,7 @@
 #include "shot_freefuncs.hpp"
 #include "snd.hpp"
 #include "btitem.hpp"
+#include "main.hpp" // coop-six5: GAME_MODE_EDIT (a seat's town default)
 #include "camerafollow.hpp"
 #include "character.hpp"
 #include "cloth.hpp"
@@ -50,6 +51,7 @@
 #include "dungeoneventdata.hpp"
 #include "dungeoneventman.hpp"
 #include "dungeonmap.hpp"
+#include <array> // coop-six6: the trap test hook
 #include "sysmes.hpp"
 #include "frame.hpp"
 #include "frameattr.hpp"
@@ -82,6 +84,7 @@
 #include "coop/coop_combat.hpp"
 #include "coop/coop_interact.hpp"
 #include "coop/coop_inventory.hpp" // coop-inventory
+#include "coop/coop_pause.hpp"     // coop-six6: a seat's own pause holds its body
 #include "coop/coop_menu.hpp"      // coop-menus
 #include "coop/coop_party.hpp"
 #include "coop/coop_wheel.hpp"
@@ -961,6 +964,66 @@ void MonsterWalkLog(float before, float after, const float *step) {
                  reach, now, deepest, deeper, at_body);
 }
 
+// coop-six6 (wave 6 #6): whether a body stands on this floor for the others' walls and keep-apart. The partner body's draw mark is cleared
+// at the start of her step, before players 3-6 step (StepSeatBodies), so it read "gone" all through their walks: they walked through her
+// and never kept apart from her. Hers is what it was as her step began (one tick old at most, alike on every copy); the others' their own.
+// DC_COOP_MUTATE=wall_partner_only (twin): the draw mark alone, as before.
+bool g_partner_shown = false;
+
+} // namespace
+
+bool coop::BodyStands(int slot) {
+    const Partner &body = g_bodies[slot];
+
+    return body.chara != nullptr && (body.visible || (slot == kPartnerSlot && g_partner_shown && !Mutated("wall_partner_only")));
+}
+
+namespace {
+
+// coop-six6 test hook (DC_COOP_TEST_SEAT_WALK_INTO=<p>:<q>:<K>): from the Kth tick after the fixture's load, for 300 ticks, player p's
+// body (3-6) is steered at player q's body (2-6) by its stick as its walk reads it, every copy alike (a second's walk away first, for a
+// run-up); every 30 ticks both places, the flat distance, the nearest it has come and q's body width.
+void SeatWalkIntoForTest(float angle, float &lx, float &ly) {
+    static const char *spec = TestEnv("DC_COOP_TEST_SEAT_WALK_INTO");
+
+    if (spec == nullptr || BodyPlayer() != std::atoi(spec) || std::strchr(spec, ':') == nullptr || !NetplayStateFileLoaded() || NetplayStateLoadPending()) {
+        return;
+    }
+    const int   q = std::atoi(std::strchr(spec, ':') + 1);
+    const char *third = std::strchr(std::strchr(spec, ':') + 1, ':');
+    const int   at = third != nullptr ? std::atoi(third + 1) : 60;
+    static int  ticks = 0;
+    static float nearest = 0.0f;
+
+    if (q < 2 || q > kMaxPlayers || q == BodyPlayer()) {
+        return;
+    }
+    const Partner &other = g_bodies[q == 2 ? kPartnerSlot : q - 1];
+    const int      steps = ticks++ - at;
+
+    if (steps < 0 || steps >= 300 || other.chara == nullptr) {
+        return;
+    }
+    const float dx = other.pos[0] - CurBody().pos[0], dz = other.pos[2] - CurBody().pos[2];
+    const float flat = std::hypot(dx, dz);
+
+    nearest = steps <= 60 ? flat : std::min(nearest, flat);
+    if (steps % 30 == 0) {
+        std::fprintf(stderr, "seats: test: player %d walks into player %d at step %d: it at (%.1f %.1f %.1f), they at (%.1f %.1f %.1f), %.1f flat, nearest %.1f, their width %.1f\n",
+                     BodyPlayer(), q, steps, CurBody().pos[0], CurBody().pos[1], CurBody().pos[2], other.pos[0], other.pos[1], other.pos[2], flat, nearest,
+                     other.chara->body_width);
+    }
+    if (flat < 0.5f) {
+        lx = ly = 0.0f;
+        return;
+    }
+    const float away = steps < 60 ? -1.0f : 1.0f;
+    const float mx = away * dx / flat, mz = away * dz / flat;
+
+    lx = mx * cosf(angle) - mz * sinf(angle);
+    ly = mx * sinf(angle) + mz * cosf(angle);
+}
+
 // coop-six wave 2d: the walk of the body in scope (CurBody): the partner body's (slot 1, player 2's pad through the game's port 2)
 // as before, or a test seat's (players 3-6: its own agreed pad, the floor's axes for its stick, as no camera of its own is stepped).
 // What runs once a tick whoever walks (player 1's ring, the prompt step, the test hooks) runs with the partner body alone; what
@@ -972,11 +1035,22 @@ void Walk() {
     if (partner_body) {
         PlaceForWakeTest();
         KeyDoorTest(); // coop-p2keys
+    } else {
+        SeatGateKeyTest(); // coop-six6: test hook DC_COOP_TEST_SEAT_GATEKEY (players 3-6 at the gate's lock)
     }
     // Linked copies (game.netplay) both read the second player's pad as the two agreed on it.
     InputPadState linked;
     InputPadState        pad = !partner_body ? (NetplayPlayerPad(me, linked) ? linked : InputPadState{}) : NetplayPad(1, linked) ? linked : InputGetPad(1);
     bool                 menu = partner_body && MenuHoldsPartner(pad); // coop-menus: P2's overlay holds the partner
+    // coop-six6: a question that holds players 3-6 (the trade question asking or asked: CoopWorldsQuestionHolds) holds their body as it
+    // holds hers (MenuHoldsPartner): it stands, its combat let go. DC_COOP_MUTATE=trade_two_only (twin): never.
+    // coop-six6 (wave 6 leftovers): and their own pause, as hers holds her (it walked on paused). DC_COOP_MUTATE=seat_pause_walks (twin).
+    if (!partner_body && ((CoopWorldsQuestionHolds(me - 1) && !Mutated("trade_two_only")) || (PausePlayer(me) && !Mutated("seat_pause_walks")))) {
+        CombatCancel(pad.buttons);
+        pad = InputPadState{};
+        pad.connected = true;
+        menu = true;
+    }
     float                lx = Stick(pad.left_x);
     float                ly = Stick(pad.left_y);
     if (partner_body) {
@@ -1003,14 +1077,26 @@ void Walk() {
     if (partner_body) {
         PartnerWeaponWarning(); // coop-soundpt: her weapon about to break, on her copy
         StepWheel(pad); // coop-party: pad 2's character wheel (her Select; coop-wheelcrash)
+    } else {
+        if (!Mutated("wear_partner_slot")) {
+            PartnerWeaponWarning(); // coop-six6: players 3-6's worn weapon beeps on their own copy, as hers (twin wear_partner_slot: none)
+        }
+        if (!Mutated("wheel_two_only")) {
+            StepWheel(pad); // coop-six6: players 3-6's own character wheel, as hers (DC_COOP_MUTATE=wheel_two_only, twin: none)
+        }
     }
     // Test hook (DC_COOP_TEST_UNHURT=1, t-wheel): neither player takes a blow, so the floor's monsters cannot knock either
     // out of play (a blow's recoil holds Select's wheel shut, as retail's). DC_COOP_TEST_UNHURT=p2 (q-chest-face): player 2
     // only, so a row whose setup needs player 1 knocked out by the floor's monsters keeps that.
     COOP_TEST_SWITCH(bool, unhurt, TestEnvOn("DC_COOP_TEST_UNHURT"));
     COOP_TEST_SWITCH(bool, hers_only, TestEnvIs("DC_COOP_TEST_UNHURT", "p2"));
+    // (coop-six6: DC_COOP_TEST_UNHURT=p2:<T>: hers throughout, his from link tick T on: a row that has him knocked out first, then needs
+    // him unhurt through what follows, every copy alike)
+    static const char     *unhurt_spec = TestEnv("DC_COOP_TEST_UNHURT");
+    static const long long his_from = unhurt_spec != nullptr && std::strncmp(unhurt_spec, "p2:", 3) == 0 ? std::atoll(unhurt_spec + 3) : -1;
+
     if (unhurt) {
-        if (!hers_only) {
+        if (!hers_only && (his_from < 0 || NetplayLinkTick() >= his_from)) {
             BtActStatus.invincible_frames = std::max<int>(BtActStatus.invincible_frames, 2);
         }
         CurBody().invincible = std::max(CurBody().invincible, 2);
@@ -1022,12 +1108,16 @@ void Walk() {
             StepPlayerWheel(one); // coop-wheelcrash: player 1's own ring (his Select, linked)
         }
         picking = StepKeyPick(pad); // coop-keypick: her key picker at a gate's lock holds her, the game plays on
+    } else {
+        picking = StepKeyPickFor(me, pad); // coop-six6: players 3-6's own pickers, as hers (opened only for a player with a copy of its own)
     }
     picking = StepUsePrompt(me, pad) || picking; // coop-p2prompt: her chest's or gate's prompt holds her, the game plays on (coop-six: any body's)
     picking = DoorRefusing(me) || picking;       // coop-skeldoor: her wrong item's refusal at a key door holds her
     if (partner_body) {
         StepPrompt();   // coop-party: the player's member as on the floor (the swap question steps in MenuTick)
         StepSwap(pad);  // coop-party
+    } else if (!Mutated("wheel_two_only")) {
+        StepSwap(pad); // coop-six6: players 3-6's L3 swap, as hers (StepPrompt is the tick's, once: the partner body's walk)
     }
 
     bool hurt = StepHurt(); // coop-p2hurt: a blow's flinch or knockdown holds her until it has played
@@ -1064,9 +1154,10 @@ void Walk() {
         ly *= 0.4f;
     }
 
-    // coop: cameras. coop-wave3: the steer row, the yaw her own copy's camera had as her pad was read. coop-six: players 3-6 walk
-    // the floor's axes (no steer row of their own yet).
-    float angle = partner_body ? SteerAngle(1, PartnerCameraAngleH()) : 0.0f;
+    // coop: cameras. coop-wave3: the steer row, the yaw her own copy's camera had as her pad was read. coop-six5 F0b: players 3-6 theirs
+    // (their own copy's camera), the floor's axes for a test seat (BodySteerAngle).
+    float angle = BodySteerAngle(PartnerCameraAngleH());
+    SeatWalkIntoForTest(angle, lx, ly); // coop-six6 test hook (DC_COOP_TEST_SEAT_WALK_INTO)
     float move_x = lx * cosf(angle) + ly * sinf(angle);
     float move_z = ly * cosf(angle) - lx * sinf(angle);
 
@@ -1162,10 +1253,19 @@ void Walk() {
     sceVu0FVECTOR moved;
     MoveCheckInfo info;
 
-    // coop-nopush: she stops at the player's body as he stops at hers (CoopPartnerWall); standing still she has no wall,
+    // coop-nopush: she stops at the player's body as he stops at hers (CoopBodyWalls); standing still she has no wall,
     // so his walk up to her never steps her aside. DC_COOP_MUTATE=push_through (twin): none (KeepApart steps her out).
     if ((CurBody().velocity[0] != 0.0f || CurBody().velocity[2] != 0.0f) && !Mutated("push_through")) {
         count += CharaMain.PickUpPoly(CurBody().pos, &polys[count]);
+        // coop-six6 (wave 6 #6): and at every other body on the floor (players 2-6 walked through each other). DC_COOP_MUTATE=
+        // wall_partner_only (twin): player 1's alone, as before.
+        for (int slot = 1; slot < kMaxPlayers && !Mutated("wall_partner_only"); slot++) {
+            const Partner &other = g_bodies[slot];
+
+            if (&other != &CurBody() && (slot == kPartnerSlot || NetplaySeatPlays(slot + 1)) && BodyStands(slot)) {
+                count += other.chara->PickUpPoly(CurBody().pos, &polys[count]);
+            }
+        }
     }
 
     // coop-openpos (Jep's 2026-10-28 playtest: her Atla's place "still off", her chest's opening "sometimes too far from the
@@ -1264,9 +1364,9 @@ void Walk() {
     if (CurBody().down == 0) {
         TakeHits();
         PickUp(); // coop-party (coop-six G1: any body's, into its own bag and purse)
-        if (partner_body) {
-            PartnerStealArrives(); // coop-stealback
-            PartnerTrapCircle(); // coop: gaps2
+        PartnerStealArrives(); // coop-stealback (coop-six6: any body's, its own steals)
+        if (partner_body || !Mutated("trap_two_only")) {
+            PartnerTrapCircle(); // coop: gaps2 (coop-six6: players 3-6's bodies spring a ready circle as hers; DC_COOP_MUTATE=trap_two_only, twin: hers alone)
         }
     }
 
@@ -1922,23 +2022,81 @@ void FollowAfterEvent(bool in_event) {
 // keep-apart and motions as hers (Walk, in its BodyScope), and its frame's step. Fights, pickups, prompts and menus stay
 // player 2's until their waves.
 
-// coop-six: a test seat's member (coop_core.hpp).
-int coop::SeatMember(int player) {
-    if (const int kept = Member(player - 1); kept >= 0) {
-        return kept;
-    }
+// coop-six: a test seat's member (coop_core.hpp). The first nobody holds, never the game's player's (a --jump state may not have kept it
+// as a member yet) and never a member another player holds (a plain pick's rule: the test exemption would take it from them).
+int CoopTownPartnerMember(); // coop_town.cpp: player 2's town member (the town state's, every copy alike)
+
+static int SeatDefaultMember(int player, const char *where) {
+    // (Jep 11-22, two Xiaos in the town rows: in a town player 2's member is the town's own, not yet in the members' table, so it was
+    // free to take; it is held there too now. DC_COOP_MUTATE=seat_member_town_partner_free (twin): free, as before)
+    const int partner_town = Member(1) < 0 && mode == GAME_MODE_EDIT && !Mutated("seat_member_town_partner_free") ? CoopTownPartnerMember() : -1;
+
+    // (wave 4's 3+3 loop, 1 run in 10 OUT OF SYNC at 240: the first free member in seat order depends on which seats a copy knows on that
+    // tick, so a joiner that learned players 5 and 6 together paired them otherwise than the copies that had player 5 already. Now seat p's
+    // default is a function of p and the agreed members of players 1 and 2 alone: the (p - 3)th member, in ascending order, neither holds
+    // (four seats, four such members); only when a lobby's pick holds it does it fall to the next free one after it, said.
+    // DC_COOP_MUTATE=seat_member_first_free (twin): the first free member, as before.)
+    const int p1 = UserStatus != nullptr ? (int) UserStatus->cur_chara : -1;
+    const int p2 = Member(1) >= 0 ? Member(1) : partner_town;
+    int       candidates[6];
+    int       count = 0;
+
     for (int chara = 0; chara < 6; chara++) {
-        // (nor the game's player's or the partner body's own, which a --jump state may not have kept as members yet)
-        if ((UserStatus != nullptr && chara == UserStatus->cur_chara) || chara == g_bodies[kPartnerSlot].loaded_chara) {
-            continue;
+        if (chara != p1 && chara != p2) {
+            candidates[count++] = chara;
         }
-        // (a plain pick's rule: never a member another player holds; the test exemption would take it from them, and the seats
-        // took one member back and forth every tick)
+    }
+    const bool first_free = Mutated("seat_member_first_free");
+    const int  start = first_free || count == 0 ? 0 : (player - 3) % count;
+
+    for (int k = 0; k < count; k++) {
+        const int chara = candidates[(start + k) % count];
+
         if (MemberFree(player - 1, chara, MemberWhy::kPick) && SetMember(player - 1, chara, MemberWhy::kTest)) {
+            std::fprintf(stderr, "seats: player %d's member %d set on link tick %lld, %s%s\n", player, chara, (long long) NetplayLinkTick(), where,
+                         k == 0 || first_free ? "" : " (its own was held: the next free)");
             return chara;
         }
     }
     return -1;
+}
+
+// coop-six5 (wave 4's 3+3 desync at tick 240): a body step, a draw or a row never picks a member: each copy steps (F0a) and draws its own
+// set of bodies, so a lazy pick took them in a different order on each copy. A seat's member is the lobby's pick or kCmdJoinPick's, or
+// this test default, set here alone: in the lockstep's tick after its commands (NetplayStep), in seat order, on every copy alike.
+// DC_COOP_MUTATE=seat_member_on_step (twin): the first body step or row that asks picks it, as before.
+void coop::SeatMembersTick() {
+    // coop-six5 M5 test hook (DC_COOP_TEST_JOINED_AT=<tick>:<size>): on that link tick, every copy alike, the party holds its first size
+    // members (a fixture's party is its own), each with life: a member free for players 3-6 to pick.
+    if (static const char *joined = TestEnv("DC_COOP_TEST_JOINED_AT"); joined != nullptr && std::strchr(joined, ':') != nullptr && UserStatus != nullptr &&
+        NetplayLinkTick() == std::atoll(joined)) {
+        UserStatus->party_size = (s8) std::clamp(std::atoi(std::strchr(joined, ':') + 1), 1, 6);
+        for (int chara = 0; chara < UserStatus->party_size; chara++) {
+            UserStatus->hp[chara] = UserStatus->hp[chara] > 0 ? UserStatus->hp[chara] : UserStatus->max_hp[chara];
+        }
+        std::fprintf(stderr, "coop-test: the party holds %d members from link tick %lld\n", (int) UserStatus->party_size,
+                     (long long) NetplayLinkTick());
+    }
+    if (Mutated("seat_member_on_step")) {
+        return;
+    }
+    // (DC_COOP_TEST_SEAT_ORDER=reverse, a test's: this copy visits the seats from 6 down, as a copy that learned them in another order)
+    static const bool reverse = TestEnv("DC_COOP_TEST_SEAT_ORDER") != nullptr && std::strcmp(TestEnv("DC_COOP_TEST_SEAT_ORDER"), "reverse") == 0;
+
+    for (int k = 0; k < kMaxPlayers - 2; k++) {
+        const int player = reverse ? kMaxPlayers - k : 3 + k;
+
+        if (NetplaySeatPlays(player) && Member(player - 1) < 0) {
+            SeatDefaultMember(player, "the lockstep's tick");
+        }
+    }
+}
+
+int coop::SeatMember(int player) {
+    if (const int kept = Member(player - 1); kept >= 0 || !Mutated("seat_member_on_step")) {
+        return kept;
+    }
+    return SeatDefaultMember(player, "a body step (twin)");
 }
 
 namespace {
@@ -1947,6 +2105,21 @@ void StepSeatBody(int player, bool playing) {
     BodyScope scope(player - 1);
 
     CurBody().visible = false;
+
+    // coop-six6 test hook (DC_COOP_TEST_SEAT_MEMBER=<player>:<member>): once the fixture is put back, that seat takes that member, every
+    // copy alike (the members' test exemption moves its holder off it: a Xiao gap for player 3 while the fixture gives player 2 Xiao).
+    if (static const char *give = TestEnv("DC_COOP_TEST_SEAT_MEMBER"); give != nullptr && std::atoi(give) == player && std::strchr(give, ':') != nullptr) {
+        static bool given = false;
+
+        if (!given && NetplayStateFileLoaded() && !NetplayStateLoadPending()) {
+            given = true;
+            const int member = std::atoi(std::strchr(give, ':') + 1);
+            const bool took = SetMember(player - 1, member, MemberWhy::kTest);
+
+            std::fprintf(stderr, "seats: test: player %d takes member %d at link tick %lld: %s\n", player, member, (long long) NetplayLinkTick(),
+                         took ? "taken" : "refused");
+        }
+    }
 
     const int chara = SeatMember(player);
 
@@ -1960,8 +2133,8 @@ void StepSeatBody(int player, bool playing) {
             CurBody().loaded_chara = -1;
             return;
         }
-        std::fprintf(stderr, "seats: player %d's body loaded as member %d (blocks %d %d)\n", player, chara, PartnerTextureBlock(),
-                     PartnerWeaponBlock());
+        std::fprintf(stderr, "seats: player %d's body loaded as member %d (blocks %d %d) at link tick %lld\n", player, chara, PartnerTextureBlock(),
+                     PartnerWeaponBlock(), (long long) NetplayLinkTick());
         loads[player]++; // (the test hook below places it again after every load: a state file's load reloads it)
         if (NetplayStateFileLoaded()) {
             static bool slotted[kMaxPlayers + 1] = {};
@@ -1974,11 +2147,13 @@ void StepSeatBody(int player, bool playing) {
     }
 
     // Test hook (DC_COOP_TEST_SEAT_AT_MONSTER=<player>): once loaded, that seat's body is put 12 units from the floor's nearest
-    // living monster (and stands still), so the monsters' rules over every body (wake, target, the body stop) meet it.
+    // living monster (and stands still), so the monsters' rules over every body (wake, target, the body stop) meet it. (Again after its floor
+    // opening's end, which stands it at its own spot: a fixture's opening can end after the load, on a special map at a formation spot.)
     static const int at_monster = TestEnvInt("DC_COOP_TEST_SEAT_AT_MONSTER", 0);
     static int       placed[kMaxPlayers + 1] = {};
+    static int       opening_ends[kMaxPlayers + 1] = {};
 
-    if (at_monster == player && placed[player] != loads[player] && NowMonstorUnit != nullptr) {
+    if (at_monster == player && placed[player] != loads[player] + opening_ends[player] && NowMonstorUnit != nullptr) {
         float best = 1.0e9f, spot[4] = {};
         int   nearest = -1;
 
@@ -2009,7 +2184,7 @@ void StepSeatBody(int player, bool playing) {
             std::fprintf(stderr, "seats: test: monster %d put 30 in front of player 1 (%.0f %.0f)\n", nearest, spot[0], spot[2]);
         }
         if (best < 1.0e9f) {
-            placed[player] = loads[player];
+            placed[player] = loads[player] + opening_ends[player];
             CurBody().pos[0] = spot[0] + 12.0f;
             CurBody().pos[1] = spot[1] + 5.0f;
             CurBody().pos[2] = spot[2];
@@ -2020,9 +2195,72 @@ void StepSeatBody(int player, bool playing) {
         }
     }
 
-    if (playing) {
+    // coop-six6 (C3, N walkers): this floor's opening together: the seat walks in on its own lane beside the partner's way, with the partner's
+    // timing (EntranceSeatPose: walker = its player number), and stands at its spot beside the lead as the opening ends; its pad waits.
+    static bool  in_opening[kMaxPlayers + 1] = {};
+    static float opening_near[kMaxPlayers + 1][2] = {};
+    float       seat_place[4] = {};
+    float       seat_yaw = 0.0f;
+    int         seat_motion = 0;
+    bool        seat_shown = true;
+    bool        seat_stays = false; // (wave 6: on a map with its own opening rules it waits hidden where it is, EntranceSeatPose)
+    const bool  opening = EntranceSeatPose(player, false, seat_place, &seat_yaw, &seat_motion, &seat_shown, &seat_stays);
+    const bool  opening_end = !opening && in_opening[player] && EntranceSeatPose(player, true, seat_place, &seat_yaw, &seat_motion, &seat_shown, &seat_stays);
+
+    if ((opening || opening_end) && !seat_stays) {
+        int index = -1;
+
+        if (seat_motion < 0 || CurBody().chara->GetMotionParam(seat_motion, &index, nullptr, nullptr, nullptr) == nullptr || index < 0) {
+            seat_motion = std::hypot(seat_place[0] - CurBody().pos[0], seat_place[2] - CurBody().pos[2]) > 0.05f ? 1 : 0;
+        }
+        if (!in_opening[player]) { // (on a map with its own opening rules, it takes no part: SpecialOpening)
+            std::fprintf(stderr, "seats: player %d walks into the floor's opening as walker %d at (%.0f %.0f %.0f), on the partner's way, link tick %lld\n",
+                         player, player, seat_place[0], seat_place[1], seat_place[2], (long long) NetplayLinkTick());
+        }
+        sceVu0CopyVector(CurBody().pos, seat_place);
+        CurBody().velocity[0] = CurBody().velocity[1] = CurBody().velocity[2] = 0.0f;
+        CurBody().chara->frame->SetPosition(CurBody().pos);
+        CurBody().chara->frame->SetRotation(0.0f, seat_yaw, 0.0f);
+        if (seat_motion != CurBody().motion) {
+            PlayMotion(seat_motion, 4);
+        }
+        if (opening_end) {
+            opening_ends[player]++;
+            std::fprintf(stderr, "seats: player %d's opening played out at (%.0f %.0f %.0f), link tick %lld; it came %.1f from the lead and %.1f from the "
+                                 "partner at their nearest\n",
+                         player, seat_place[0], seat_place[1], seat_place[2], (long long) NetplayLinkTick(), opening_near[player][0], opening_near[player][1]);
+        }
+    }
+    // (the nearest it came to the lead's and the partner's bodies while both are drawn, the bodies' hips as the opening's own count reads them)
+    if (opening && !in_opening[player]) {
+        opening_near[player][0] = opening_near[player][1] = 1.0e9f;
+    }
+    if (opening && seat_shown && CurBody().chara->frame->child != nullptr) {
+        sceVu0FMATRIX mine;
+
+        CurBody().chara->frame->child->GetLWMatrix(mine);
+        const Partner &partner = g_bodies[kPartnerSlot];
+
+        if (CharaMain.frame != nullptr && CharaMain.frame->child != nullptr && !EntranceLeadHidden()) {
+            sceVu0FMATRIX his;
+
+            CharaMain.frame->child->GetLWMatrix(his);
+            opening_near[player][0] = std::min(opening_near[player][0], std::hypot(his[3][0] - mine[3][0], his[3][2] - mine[3][2]));
+        }
+        if (partner.chara != nullptr && partner.loaded_chara >= 0 && partner.chara->frame != nullptr && partner.chara->frame->child != nullptr && !EntrancePartnerHidden()) {
+            sceVu0FMATRIX hers;
+
+            partner.chara->frame->child->GetLWMatrix(hers);
+            opening_near[player][1] = std::min(opening_near[player][1], std::hypot(hers[3][0] - mine[3][0], hers[3][2] - mine[3][2]));
+        }
+    }
+    in_opening[player] = opening;
+
+    if (playing && !opening) {
         Walk(); // coop-six wave 2d: the partner body's own walk, for this body (its pad, its hits, its fall, its motions)
     }
+    // coop-six5 F0b: this copy's own player's body: its camera (each copy's own, as hers is on her copy), stepped below with the body
+    const bool own_camera = player == NetplayLocalPlayer();
 
     CCharacter   *body = CurBody().chara;
     sceVu0FVECTOR rotation;
@@ -2030,9 +2268,230 @@ void StepSeatBody(int player, bool playing) {
     body->frame->GetRotation(rotation);
     body->SetPosition(CurBody().pos);
     body->SetRotation(rotation[0], rotation[1], rotation[2]);
+    SpotJumpPoseFor(player, body); // coop-six6: its jump at a character spot (a Xiao gap), its real motion (every copy), as hers
     body->Step();
     body->ShadowStep();
-    CurBody().visible = true;
+    CurBody().visible = !opening || seat_shown; // (coop-six6 C3: one waiting for its way in is not drawn)
+    SeatStealTest(); // coop-six6: test hook DC_COOP_TEST_SEAT_STEAL (a real steal's hit comes while the body is up: after its step)
+    // coop-six6 test hook (DC_COOP_TEST_SEAT_OFFSET=right:along, frames of candidate spots for Jep's pick): once, at link tick 90 or after,
+    // player 3's body put that far from player 1's body in his own frame (right of him, along his facing) and turned his way, every copy alike
+    if (static const char *offset = TestEnv("DC_COOP_TEST_SEAT_OFFSET"); offset != nullptr && player == 3 && NetplayLinkTick() >= 90 &&
+                                                                       !NetplayStateLoadPending() && CharaFrame != nullptr) {
+        static bool done = false;
+        float       right = 0.0f, along = 0.0f;
+
+        if (!done && std::sscanf(offset, "%f:%f", &right, &along) == 2) {
+            done = true;
+            sceVu0FVECTOR turned;
+
+            CharaFrame->GetRotation(turned);
+            const float yaw = turned[1];
+
+            CurBody().pos[0] = CharaMain.pos[0] - right * cosf(yaw) + along * sinf(yaw);
+            CurBody().pos[1] = CharaMain.pos[1];
+            CurBody().pos[2] = CharaMain.pos[2] + right * sinf(yaw) + along * cosf(yaw);
+            CurBody().pos[3] = 1.0f;
+            CurBody().velocity[0] = CurBody().velocity[1] = CurBody().velocity[2] = 0.0f;
+            CurBody().chara->frame->SetPosition(CurBody().pos);
+            CurBody().chara->frame->SetRotation(0.0f, yaw, 0.0f);
+            std::fprintf(stderr, "seats: test: player 3's body put %.0f right, %.0f along of player 1 at (%.0f %.0f %.0f), link tick %lld\n", right, along,
+                         CurBody().pos[0], CurBody().pos[1], CurBody().pos[2], (long long) NetplayLinkTick());
+        }
+    }
+    // coop-six6 test hook (DC_COOP_TEST_SEAT_CHEST=<player>): once, at link tick 120 or after, that body put on the event point of the
+    // small chest second nearest player 1 (the nearest is the duntest's, DC_COOP_DUNTEST=small: two openers, two chests), every copy alike.
+    if (static const int chest = TestEnvInt("DC_COOP_TEST_SEAT_CHEST", 0); chest == player && NowDngMap != nullptr && NetplayLinkTick() >= 120 &&
+                                                                            !NetplayStateLoadPending()) {
+        static bool done = false;
+        float       best[2] = {1.0e9f, 1.0e9f};
+        int         chosen[2] = {-1, -1};
+
+        for (int i = 0; !done && i < 48; i++) {
+            const DUNGEON_EVENT &event = NowDngMap->events[i];
+
+            if (event.kind != DNG_EVENT_TREASURE_BOX || NowDngMap->boxes[event.index].kind == TREASURE_BOX_LARGE) {
+                continue;
+            }
+            const float d = DistVector((float *) event.pos, CharaMain.pos);
+
+            if (d < best[0]) {
+                best[1] = best[0];
+                chosen[1] = chosen[0];
+                best[0] = d;
+                chosen[0] = i;
+            } else if (d < best[1]) {
+                best[1] = d;
+                chosen[1] = i;
+            }
+        }
+        if (!done && chosen[1] >= 0) {
+            done = true;
+            for (int axis : {0, 1, 2}) {
+                CurBody().pos[axis] = NowDngMap->events[chosen[1]].pos[axis];
+            }
+            CurBody().velocity[0] = CurBody().velocity[1] = CurBody().velocity[2] = 0.0f;
+            CurBody().chara->frame->SetPosition(CurBody().pos);
+            std::fprintf(stderr, "seats: test: player %d's body put on chest event %d (box %d) at link tick %lld\n", player, chosen[1],
+                         NowDngMap->events[chosen[1]].index, (long long) NetplayLinkTick());
+        }
+    }
+    // coop-six6 test hook (DC_COOP_TEST_SEAT_EVENT=<player>:<prefix>[:<game flag>]): once, at link tick 120 or after, that body put on the
+    // first event slot whose name starts with prefix (chr1_: a Xiao gap's spot), every copy alike, so its Cross there is the slot's; the game
+    // flag set first when given (18: Xiao joined, which a gap's spot asks).
+    if (static const char *spot = TestEnv("DC_COOP_TEST_SEAT_EVENT"); spot != nullptr && std::atoi(spot) == player && std::strchr(spot, ':') != nullptr &&
+                                                                    NowEventMan != nullptr && NetplayLinkTick() >= 120 && !NetplayStateLoadPending()) {
+        static bool done = false;
+        static char prefix[32] = {};
+        const char *named = std::strchr(spot, ':') + 1;
+        const char *flag = std::strchr(named, ':');
+
+        std::snprintf(prefix, sizeof prefix, "%.*s", flag != nullptr ? (int) (flag - named) : (int) std::strlen(named), named);
+        if (!done && flag != nullptr && SaveData != nullptr) {
+            SaveData->SetGameFlag(std::atoi(flag + 1), 1);
+        }
+
+        for (CDungeonEventData &data : NowEventMan->event) {
+            if (done || data.event == nullptr || !data.enabled || std::strncmp(data.event->name, prefix, std::strlen(prefix)) != 0) {
+                continue;
+            }
+            done = true;
+            for (int axis : {0, 1, 2}) {
+                CurBody().pos[axis] = data.pos[axis];
+            }
+            CurBody().velocity[0] = CurBody().velocity[1] = CurBody().velocity[2] = 0.0f;
+            CurBody().chara->frame->SetPosition(CurBody().pos);
+            std::fprintf(stderr, "seats: test: player %d's body put on event %s (script %d) at link tick %lld\n", player, data.event->name,
+                         data.event->script_no, (long long) NetplayLinkTick());
+        }
+    }
+    // coop-six6 test hook (DC_COOP_TEST_SEAT_ATLA=<player>): once, at link tick 120 or after, that body put on the event point of the
+    // floor's Atla nearest player 1 still to take, every copy alike, so its Cross takes it.
+    if (static const int atla = TestEnvInt("DC_COOP_TEST_SEAT_ATLA", 0); atla == player && NowDngMap != nullptr && NetplayLinkTick() >= 120 &&
+                                                                          !NetplayStateLoadPending()) {
+        static bool done = false;
+        float       best = 1.0e9f;
+        int         chosen = -1;
+
+        for (int i = 0; !done && i < 48; i++) {
+            const DUNGEON_EVENT &event = NowDngMap->events[i];
+
+            if (event.kind == DNG_EVENT_ATRA && NowDngMap->atra[event.index].used != 0 && DistVector((float *) event.pos, CharaMain.pos) < best) {
+                best = DistVector((float *) event.pos, CharaMain.pos);
+                chosen = i;
+            }
+        }
+        if (!done && chosen >= 0) {
+            done = true;
+            for (int axis : {0, 1, 2}) {
+                CurBody().pos[axis] = NowDngMap->events[chosen].pos[axis];
+            }
+            CurBody().velocity[0] = CurBody().velocity[1] = CurBody().velocity[2] = 0.0f;
+            CurBody().chara->frame->SetPosition(CurBody().pos);
+            std::fprintf(stderr, "seats: test: player %d's body put on Atla event %d (ball %d) at link tick %lld\n", player, chosen,
+                         NowDngMap->events[chosen].index, (long long) NetplayLinkTick());
+        }
+    }
+    if (own_camera) {
+        StepPartnerCamera(playing);
+    }
+
+    // coop-six6 test hook (DC_COOP_TEST_SEAT_TRAP=<player>:<kind>): once the fixture is back and that seat stands in play, a ready trap circle
+    // of that kind is put where its body stands and every player's purse is set to 100 gilda, every copy alike; once the circle has gone
+    // off, every player's purse is logged.
+    if (static const char *trap = TestEnv("DC_COOP_TEST_SEAT_TRAP"); trap != nullptr && std::atoi(trap) == player && std::strchr(trap, ':') != nullptr &&
+                                                                     NetplayStateFileLoaded() && !NetplayStateLoadPending() && UserStatus != nullptr &&
+                                                                     NowDngMap != nullptr && CurBody().visible && CurBody().loaded_chara >= 0) {
+        static int  put = -1;
+        static bool said = false;
+        const auto  ailments = [] {
+            const int m1 = UserStatus->cur_chara, m2 = g_bodies[kPartnerSlot].loaded_chara, m3 = g_bodies[2].loaded_chara;
+            char      line[96];
+
+            std::snprintf(line, sizeof line, "ailments P1 %d P2 %d P3 %d", (int) UserStatus->ailments[m1], m2 >= 0 ? (int) UserStatus->ailments[m2] : -1,
+                          m3 >= 0 ? (int) UserStatus->ailments[m3] : -1);
+            return std::string(line);
+        };
+        const auto  purses = [] {
+            int gilda[kMaxPlayers] = {};
+
+            gilda[0] = UserStatus->money;
+            for (int slot = 1; slot < kMaxPlayers; slot++) {
+                if (slot == kPartnerSlot || NetplaySeatPlays(slot + 1)) {
+                    BodyScope body(slot);
+
+                    gilda[slot] = PartnerGilda();
+                }
+            }
+            return std::array<int, kMaxPlayers>{gilda[0], gilda[1], gilda[2], gilda[3], gilda[4], gilda[5]};
+        };
+
+        if (put < 0) {
+            for (MAP_TRAP_CIRCLE &circle : NowDngMap->trap_circle) {
+                if (circle.state == 0) {
+                    UserStatus->money = 100;
+                    for (int slot = 1; slot < kMaxPlayers; slot++) {
+                        if (slot == kPartnerSlot || NetplaySeatPlays(slot + 1)) {
+                            BodyScope body(slot);
+
+                            PartnerSetGilda(100);
+                        }
+                    }
+                    sceVu0CopyVector(circle.pos, CurBody().pos);
+                    circle.state = 1;
+                    circle.kind = std::atoi(std::strchr(trap, ':') + 1);
+                    circle.timer = 0.0f;
+                    put = (int) (&circle - NowDngMap->trap_circle);
+                    std::fprintf(stderr, "seats: test: trap circle %d kind %d put at player %d's body at link tick %lld: %s\n", put, circle.kind, player,
+                                 (long long) NetplayLinkTick(), ailments().c_str());
+                    break;
+                }
+            }
+        } else if (!said && NowDngMap->trap_circle[put].state != 1) {
+            said = true;
+            const auto g = purses();
+
+            std::fprintf(stderr, "seats: test: trap circle %d gone off: purses P1 %d P2 %d P3 %d, %s at link tick %lld\n", put, g[0], g[1], g[2],
+                         ailments().c_str(), (long long) NetplayLinkTick());
+        }
+    }
+    // coop-six6 test hook (DC_COOP_TEST_SEAT_DRY=<player>): once the fixture is back and that seat plays its member, its member's water is
+    // put to 0, every copy alike (its thirst at its limit).
+    if (static const char *dry = TestEnv("DC_COOP_TEST_SEAT_DRY"); dry != nullptr && std::atoi(dry) == player && NetplayStateFileLoaded() &&
+                                                                   !NetplayStateLoadPending() && UserStatus != nullptr && CurBody().loaded_chara >= 0) {
+        static bool done = false;
+
+        if (!done) {
+            done = true;
+            UserStatus->water_now[CurBody().loaded_chara] = 0.0f;
+            std::fprintf(stderr, "seats: test: player %d's member %d's water to 0 at link tick %lld\n", player, CurBody().loaded_chara,
+                         (long long) NetplayLinkTick());
+        }
+    }
+    // coop-six6 test hook (DC_COOP_TEST_SEAT_WEAR=<player>): once the fixture is back and that seat plays its member, its weapon is put just
+    // above a tenth of its durability and worn once by 1.0 as its hit wears it (PartnerWeaponWear in its body), every copy alike; player 2's
+    // weapon is logged beside it (a wear that went to her would show).
+    if (static const char *wear = TestEnv("DC_COOP_TEST_SEAT_WEAR"); wear != nullptr && std::atoi(wear) == player && NetplayStateFileLoaded() &&
+                                                                     !NetplayStateLoadPending() && UserStatus != nullptr && CurBody().loaded_chara >= 0) {
+        static bool done = false;
+        const int   chara = CurBody().loaded_chara, hers = g_bodies[kPartnerSlot].loaded_chara;
+
+        if (!done && UserStatus->equipped_weapon_slot[chara] >= 0 && hers >= 0 && UserStatus->equipped_weapon_slot[hers] >= 0) {
+            done = true;
+            WEAPON_HAVE       &weapon = UserStatus->chara_weapons[chara][(int) UserStatus->equipped_weapon_slot[chara]];
+            const WEAPON_HAVE &her = UserStatus->chara_weapons[hers][(int) UserStatus->equipped_weapon_slot[hers]];
+            const float        her_from = her.durability_f;
+
+            weapon.durability_f = 0.1f * weapon.durability + 0.05f;
+            const float from = weapon.durability_f;
+
+            DngMessMan.message = 0;
+            const int          result = PartnerWeaponWear(1.0f, 0);
+            const WEAPON_HAVE &now = UserStatus->chara_weapons[chara][(int) UserStatus->equipped_weapon_slot[chara]];
+
+            std::fprintf(stderr, "seats: test: wear: player %d (member %d): result %d, message %d, durability %.2f -> %.2f; player 2's (member %d) %.2f -> %.2f at link tick %lld\n",
+                         player, chara, result, (int) DngMessMan.message, from, now.durability_f, hers, her_from, her.durability_f, (long long) NetplayLinkTick());
+        }
+    }
 
     if (NetplayLinkTick() % 60 == 0) {
         std::fprintf(stderr, "seats: tick %lld: player %d's body at (%.2f %.2f %.2f) motion %d\n", (long long) NetplayLinkTick(), player,
@@ -2043,10 +2502,139 @@ void StepSeatBody(int player, bool playing) {
 } // namespace
 
 void StepSeatBodies(bool playing) {
+    // coop-six6 test hook (DC_COOP_TEST_SEAT_PARTY=<n>): once the fixture is put back, the party is n members, each one joined so with its
+    // starting weapon equipped (DC_COOP_PARTY's rule, which runs at a floor's start and so is undone by the fixture's load), every copy
+    // alike: a party past the fixture's three gives players 3-6 a free member to pick.
+    if (static const char *party = TestEnv("DC_COOP_TEST_SEAT_PARTY"); party != nullptr && UserStatus != nullptr && NetplayStateFileLoaded() &&
+                                                                       !NetplayStateLoadPending()) {
+        static bool done = false;
+
+        if (!done) {
+            static const int starter[6] = {ITEM_WEAPON_DAGGER,    ITEM_WEAPON_WOODEN_SLINGSHOT, ITEM_WEAPON_MALLET,
+                                           ITEM_WEAPON_GOLD_RING, ITEM_WEAPON_FIGHTING_STICK,   ITEM_WEAPON_MACHINE_GUN};
+
+            done = true;
+            UserStatus->party_size = (s8) std::clamp(std::atoi(party), 1, 6);
+            for (int i = 1; i < UserStatus->party_size; i++) {
+                if (UserStatus->equipped_weapon_slot[i] < 0) {
+                    ((CDngStatusData *) UserStatus)->GetItem(starter[i], 0);
+                    UserStatus->equipped_weapon_slot[i] = 0;
+                }
+            }
+            std::fprintf(stderr, "seats: test: the party is %d members at link tick %lld\n", (int) UserStatus->party_size, (long long) NetplayLinkTick());
+        }
+    }
     for (int player = 3; player <= kMaxPlayers; player++) {
         if (NetplaySeatPlays(player)) {
             StepSeatBody(player, playing);
         }
+    }
+    // coop-six6 test hook (DC_COOP_TEST_SEAT_HURT=<player>:<life>[,<player>:<life>...]): once, at link tick 120 or after, each named player's
+    // life set to <life> (player 1 the resident's member, 2-6 their bodies'), every copy alike: an item that heals has something to heal,
+    // and a heal that went to the wrong player would show (DC_COOP_TEST_UNHURT keeps the monsters off everyone meanwhile).
+    if (static const char *hurt = TestEnv("DC_COOP_TEST_SEAT_HURT"); hurt != nullptr && UserStatus != nullptr) {
+        static bool done = false;
+
+        if (!done && NetplayLinkTick() >= 120 && !NetplayStateLoadPending()) {
+            done = true;
+            for (const char *at = hurt; at != nullptr && *at != 0;) {
+                const int   player = std::atoi(at);
+                const char *colon = std::strchr(at, ':');
+                const char *comma = std::strchr(at, ',');
+                const int   life = colon != nullptr ? std::atoi(colon + 1) : 0;
+                int         now = -1;
+
+                if (player == 1) {
+                    const int member = UserStatus->cur_chara;
+
+                    UserStatus->AddNowLife(member, (s16) (life - UserStatus->hp[member]), 0.0f);
+                    now = UserStatus->hp[member];
+                } else if (player >= 2 && player <= kMaxPlayers && g_bodies[player == 2 ? kPartnerSlot : player - 1].chara != nullptr) {
+                    BodyScope body(player == 2 ? kPartnerSlot : player - 1);
+
+                    SetLife(life);
+                    now = Life();
+                }
+                std::fprintf(stderr, "seats: test: player %d's life set to %d at link tick %lld\n", player, now, (long long) NetplayLinkTick());
+                at = comma != nullptr ? comma + 1 : nullptr;
+            }
+        }
+    }
+    // coop-six6 test hook (DC_COOP_TEST_SEAT_REVIVE=<downed>:<reviver>, players 1-6, one of them 3-6): DC_COOP_REVIVETEST's timeline for any
+    // two players, counted in ticks of play from the fixture's load, every copy alike: at 60 the reviver gets one Revive Powder (player 1:
+    // the party's pack; 2-6: their own bag); from 90 to 150 the two are held 15 apart (the one who is not player 1 moved); at 150 the downed
+    // goes down; at 180 the reviver presses Cross; its YES comes a second after it is asked (coop_prompt).
+    if (static const char *revive = TestEnv("DC_COOP_TEST_SEAT_REVIVE"); revive != nullptr && UserStatus != nullptr && std::strchr(revive, ':') != nullptr &&
+                                                                          !NetplayStateLoadPending() && NetplayStateFileLoaded()) {
+        static int t = 0;
+        const int  downed = std::atoi(revive);
+        const int  reviver = std::atoi(std::strchr(revive, ':') + 1);
+        const auto slot = [](int p) { return p == 2 ? kPartnerSlot : p - 1; };
+
+        t++;
+        if (t == 60) {
+            if (reviver == 1) {
+                ((CDngStatusData *) UserStatus)->GetItem(ITEM_REVIVAL_POWDER, 0);
+            } else {
+                BodyScope body(slot(reviver));
+
+                PartnerGetItem(ITEM_REVIVAL_POWDER, -1, false);
+            }
+            std::fprintf(stderr, "seats: test: revive: P%d's Revive Powders %d, P%d down next\n", reviver, RevivePowders(reviver), downed);
+        }
+        if (t >= 90 && t <= 150) {
+            const int moved = downed != 1 ? downed : reviver;
+            const int other = moved == downed ? reviver : downed;
+            float     at[3] = {CharaMain.pos[0], CharaMain.pos[1], CharaMain.pos[2]};
+
+            if (other != 1) {
+                BodyScope body(slot(other));
+
+                at[0] = CurBody().pos[0];
+                at[1] = CurBody().pos[1];
+                at[2] = CurBody().pos[2];
+            }
+            BodyScope body(slot(moved));
+
+            if (CurBody().chara != nullptr) {
+                CurBody().pos[0] = at[0] + 15.0f;
+                CurBody().pos[1] = at[1];
+                CurBody().pos[2] = at[2];
+                CurBody().chara->frame->SetPosition(CurBody().pos);
+            }
+        }
+        if (t == 150) {
+            if (downed == 1) {
+                UserStatus->hp[(int) UserStatus->cur_chara] = 0;
+                BtActStatus.invincible_frames = 0;
+                PlayerGoesDown(); // (as the downmenu hook downs him: at once, whatever the test's unhurt keeps off)
+            } else {
+                BodyScope body(slot(downed));
+
+                SetLife(0);
+                PartnerFalls("the seat revive test");
+            }
+            std::fprintf(stderr, "seats: test: revive: P%d goes down at link tick %lld\n", downed, (long long) NetplayLinkTick());
+        }
+        if (t == 180) {
+            ReviveTestCross(reviver);
+            std::fprintf(stderr, "seats: test: revive: P%d presses Cross\n", reviver);
+        }
+    }
+    // coop-six6 test hook (DC_COOP_TEST_LIVES=1): every 30 link ticks on a floor, each player's life (player 1 the resident's, 2-6 their
+    // bodies'), every copy, so a test sees whose life an item use changed.
+    if (static const bool lives = TestEnvOn("DC_COOP_TEST_LIVES"); lives && NetplayLinkTick() % 30 == 0 && UserStatus != nullptr) {
+        char line[160];
+        int  at = std::snprintf(line, sizeof line, "p1 %d", (int) UserStatus->hp[UserStatus->cur_chara]);
+
+        for (int slot = 1; slot < kMaxPlayers && at < (int) sizeof line - 16; slot++) {
+            if (g_bodies[slot].chara != nullptr && g_bodies[slot].loaded_chara >= 0) {
+                BodyScope body(slot);
+
+                at += std::snprintf(line + at, sizeof line - at, " p%d %d", BodyPlayer(), Life());
+            }
+        }
+        std::fprintf(stderr, "coop-lives: tick %lld %s\n", (long long) NetplayLinkTick(), line);
     }
 }
 
@@ -2128,6 +2716,7 @@ void CoopStep(bool playing) {
     StandInWeaponStep(); // coop: p2weapon
     ArrivalTrailTick();  // coop-arrivalfull: this copy's own arrival, recorded
     ArrivalWalkTick();   // coop-arrivalfull: the arriver's, played again
+    g_partner_shown = CurBody().visible; // (coop-six6: BodyStands, for the seats that step before she is shown again)
     CurBody().visible = false;
     PartnerCameraTick(); // coop: cameras
     CoopWorldsSimTick(); // coop-worlds: its test exit
@@ -2162,8 +2751,14 @@ void CoopStep(bool playing) {
 
     ZoneTestFloorStep(); // coop-forcefloor: the test floor's force, at its start script, apart too
 
+    // coop-six6 (C3, the floor rejoin): a star joiner replaying the group's ticks plays them as the group: its worlds come up on its next
+    // worlds tick, which the frame of the state set's apply had run before the apply, so its first replayed tick read "apart" and stepped no
+    // partner: player 2's body untargetable on the joiner alone for a tick, a monster turning from her (OUT OF SYNC at its first compares).
+    // DC_COOP_MUTATE=star_replay_partner_apart (twin): not stepped there, as before.
+    const bool star_replay = NetplayStarReplaying() && !Mutated("star_replay_partner_apart");
+
     if (!Enabled() || BtAllDrawFlag == 0 || (BtEventMode != 0 && !FloorIntro() && !scene_stand) || NowDngMap == nullptr || CharaFrame == nullptr ||
-        (CoopWorldsApart() && !NetplayStayerMerge()) || her_scene) {
+        (CoopWorldsApart() && !NetplayStayerMerge() && !star_replay) || her_scene) {
         return;
     }
 
@@ -2280,15 +2875,25 @@ bool CoopEyePlay() {
 // keyboard's and mouse's look and the gyro's "first person": a local input mapping), on a floor or in a town. Linked on her copy, hers (her R2,
 // PartnerFirstPerson); else his row. It read the world's task, so his view turned her look on and hers never did.
 // DC_COOP_MUTATE=look_left_shared (twin): his view on every copy, as before.
+// coop-six6 (wave 6 #5): a copy of players 3-6 its own player's (their body's R2 view, PartnerFirstPerson in their slot), as hers.
+// DC_COOP_MUTATE=eye_partner_only (twin): player 2's copy alone; a copy of players 3-6 read player 1's view, as before.
 bool CoopOwnFirstPerson(bool dungeon, bool town_view) {
-    const bool hers = NetplayLocalPlayer() == 2 && !CoopWorldsApart() && !Mutated("look_left_shared");
-    const bool on = dungeon ? (hers ? PartnerFirstPerson() : CoopEyePlay()) : town_view && !hers; // (a town's view is his alone)
+    const int  own = NetplayLocalPlayer();
+    const bool hers = (own == 2 || (own >= 3 && own <= kMaxPlayers && !Mutated("eye_partner_only"))) && !CoopWorldsApart() && !Mutated("look_left_shared");
+    bool       body_view = false;
+
+    if (hers && dungeon) {
+        BodyScope body(own == 2 ? kPartnerSlot : own - 1);
+
+        body_view = PartnerFirstPerson();
+    }
+    const bool on = dungeon ? (hers ? body_view : CoopEyePlay()) : town_view && !hers; // (a town's view is his alone)
     static bool said = false;
 
     if (on != said) {
         said = on;
         std::fprintf(stderr, "coop: this copy's look on the left stick %s (player %d's first-person view) at link tick %lld\n", on ? "on" : "off",
-                     hers ? 2 : 1, (long long) NetplayLinkTick());
+                     hers ? own : 1, (long long) NetplayLinkTick());
     }
     return on;
 }
@@ -2381,3 +2986,15 @@ std::string CoopJobLeftovers() {
                   MessageJobDry());
     return line;
 }
+
+// coop-six5 F0b: coop_core.hpp.
+namespace coop {
+int OwnSlot() {
+    const int me = NetplayLocalPlayer();
+    return me >= 2 && me <= kMaxPlayers ? me - 1 : 0; // (player 2: me - 1 is kPartnerSlot)
+}
+
+bool PresentsOwnBody() {
+    return OwnSlot() != 0;
+}
+} // namespace coop
