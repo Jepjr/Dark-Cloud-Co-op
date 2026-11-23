@@ -443,7 +443,7 @@ bool Mutated(const char *what) {
     return TestEnvIs("DC_LOBBY_MUTATE", what);
 }
 
-// coop-sixseats (step 3, Y1): the seats the link takes (two; DC_NETPLAY_TEST_PLAYERS more: NetplayLinkPlayers). DC_LOBBY_MUTATE=seats_two
+// coop-sixseats (step 3, Y1): the seats the link takes (coop-wave7: six; a test's DC_NETPLAY_TEST_PLAYERS fewer: NetplayLinkPlayers). DC_LOBBY_MUTATE=seats_two
 // (twin): two, as before.
 struct State;
 bool GuestLocalsOn();
@@ -3263,9 +3263,12 @@ void TestPresses(double shown_s) {
             return;
         }
         // "startall": Start, held until every seat in the link's capacity is present and locked (a test's host that waits
-        // for its guest, whatever the guest's timing).
-        if (what == "startall") {
-            bool ready = Present() >= LinkSeats() && EveryoneLocked();
+        // for its guest, whatever the guest's timing). (coop-wave7: "startallN", until N seats are: the link takes six now.)
+        const bool start_all = what.rfind("startall", 0) == 0;
+
+        if (start_all) {
+            const int need = what.size() > 8 ? std::clamp(std::atoi(what.c_str() + 8), 1, kSeats) : LinkSeats();
+            bool      ready = Present() >= need && EveryoneLocked();
 
             for (int s = 0; s < kSeats; s++) {
                 ready = ready && !(g.seats[s].present && g.seats[s].naming);
@@ -3304,7 +3307,7 @@ void TestPresses(double shown_s) {
             seat.active = true;
             std::fprintf(stderr, "lobby: seat %d pressed Start: lit\n", g.me + 1);
             Send(kRequest);
-        } else if ((what == "start" || what == "startall") && !g.guest) {
+        } else if ((what == "start" || start_all) && !g.guest) {
             TryStart();
         } else if (what.rfind("want", 0) == 0 && g.guest) {
             // A guest's lock request for a member whatever its own screen shows (a request crossing another's lock).

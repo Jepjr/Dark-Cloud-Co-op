@@ -4311,7 +4311,8 @@ bool StarJoinersHeard() {
     static const char *const spec = TestEnv("DC_NETPLAY_TEST_PLAYERS");
     static const bool        later = spec != nullptr && std::strstr(spec, ":later") != nullptr && !NetplayMutated("star_first_link_waits_later");
 
-    if (later) {
+    // (coop-wave7: a game whose test names no players expects none at its first link: the others join it later, by the queue)
+    if (later || spec == nullptr) {
         return true;
     }
     for (int p = 3; g_link.player == 1 && p <= coop::kMaxPlayers; p++) {
@@ -8901,12 +8902,10 @@ void StarWaitHeard() {
     std::fprintf(stderr, "netplay: star: the host says wait: this copy (player %d) waits to join, as long as it takes [t %lld]\n", g_link.player, LogMs());
 }
 
-// coop-six wave 3 (tests only; Jep 11-21: the third seat stays shut for players until wave 7, Y1/Y3): a host with
-// DC_NETPLAY_TEST_PLAYERS=N takes joiners up to player N (default 2: as before, none past player 2).
+// coop-six wave 3: a host takes joiners past player 2 up to the players a game takes (coop-wave7: six, NetplayLinkPlayers; a test's
+// DC_NETPLAY_TEST_PLAYERS=N up to player N).
 bool StarJoinerAllowed(int player) {
-    static const int players = std::clamp(TestEnvInt("DC_NETPLAY_TEST_PLAYERS", 2), 2, coop::kMaxPlayers);
-
-    return player >= 3 && player <= players;
+    return player >= 3 && player <= NetplayLinkPlayers();
 }
 
 // DC_NETPLAY_TEST_RECEIVE_COST=from:window:ms (load-receive-pass): from link tick from, for window ms of wall time, each
@@ -21717,8 +21716,13 @@ void NetplayLobbySteamToGame() {
     std::fprintf(stderr, "netplay: lobby: Steam carried into the game (NAT > Steam's host)\n");
 }
 
+// coop-wave7 (six-players.md wave 7: the third seat open): the players a game takes, six (kMaxPlayers): the lobby's seats, the host's star
+// joiners past player 2 (StarJoinerAllowed), Host > Steam's lobby. DC_NETPLAY_TEST_PLAYERS=N (tests) names how many a run's host expects at
+// its first link (StarJoinersHeard) and takes no more. DC_NETPLAY_MUTATE=players_two (twin): two, as before wave 7.
 int NetplayLinkPlayers() {
-    static const int players = std::clamp(TestEnvInt("DC_NETPLAY_TEST_PLAYERS", 2), 2, coop::kMaxPlayers);
+    static const int players = TestEnv("DC_NETPLAY_TEST_PLAYERS") != nullptr ? std::clamp(TestEnvInt("DC_NETPLAY_TEST_PLAYERS", 2), 2, coop::kMaxPlayers)
+                               : NetplayMutated("players_two")       ? 2
+                                                                      : coop::kMaxPlayers;
     return players;
 }
 
@@ -22298,6 +22302,80 @@ void NatSteamAfterLink() {
 
 // NAT by Steam, each tick: the host puts its code in its lobby and punches towards the code a guest sends; a guest sends
 // its own code to the host over Steam until the link is up, and after 15 s without one takes the Steam relay.
+// coop-wave7 (six-players.md Y3: Steam for six): a NAT > Steam host took one friend's code (g_nat_friend) and punched towards it only
+// until the link was up, so once player 2 played, a later friend's code over Steam (player 3-6 joining the game under way) was never
+// read and this router was never opened to their Hello. Now, linked, each later friend's code is taken beside the first's and punched
+// towards (as the first's, every 250 ms) until a peer of the link is at it (its Hello came: the star join is under way) or 60 s pass;
+// player 2's code and peer are left as they are. Steam itself runs only while the lobby screen is open with a seat free (coop_lobby's
+// SteamGate). DC_NETPLAY_MUTATE=nat_one_friend (twin): no code taken once linked, as before. Test hook DC_NETPLAY_TEST_NAT_HEARD=T:ADDRESS:PORT:
+// at link tick T a later friend's code is heard, as if over Steam (no Steam in the tests).
+struct NatLater {
+    std::string                           address;
+    std::chrono::steady_clock::time_point heard{}, punched{};
+    bool                                  said = false;
+};
+std::vector<NatLater> g_nat_later;
+
+bool NatLinkedAt(const std::string &address) {
+    for (int k = 0; k < kNetSocketPeers; k++) {
+        if (address == NetSocketPeerTextOf(k)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void NatLaterTick() {
+    if (g_nat != 3 || !g_link.up || NetplayMutated("nat_one_friend")) {
+        if (g_nat != 3) {
+            g_nat_later.clear();
+        }
+        return;
+    }
+    const auto  now = std::chrono::steady_clock::now();
+    std::string heard;
+
+    if (static const char *const test = TestEnv("DC_NETPLAY_TEST_NAT_HEARD"); test != nullptr) {
+        static bool done = false;
+        const char *colon = std::strchr(test, ':');
+
+        if (!done && colon != nullptr && g_link.tick >= std::atoll(test)) {
+            done = true;
+            heard = colon + 1;
+            std::fprintf(stderr, "netplay: test: a later friend's code heard at link tick %lld: %s\n", (long long) g_link.tick, heard.c_str());
+        }
+    }
+    if (heard.empty() && !NatDecode(NetSocketNatHeard(), heard)) {
+        heard.clear();
+    }
+    if (!heard.empty() && heard != g_nat_friend && !NatLinkedAt(heard) &&
+        std::none_of(g_nat_later.begin(), g_nat_later.end(), [&](const NatLater &l) { return l.address == heard; })) {
+        g_nat_later.push_back(NatLater{heard, now, {}, false});
+        std::fprintf(stderr, "netplay: nat: a later friend's code by Steam (a joiner past player 2, the game under way): %s\n", heard.c_str());
+    }
+    for (std::size_t i = 0; i < g_nat_later.size();) {
+        NatLater &l = g_nat_later[i];
+
+        if (NatLinkedAt(l.address) || now - l.heard > std::chrono::seconds(60)) {
+            std::fprintf(stderr, "netplay: nat: the later friend at %s %s: no more punches\n", l.address.c_str(),
+                         NatLinkedAt(l.address) ? "is a peer of the link" : "never came in 60 s");
+            g_nat_later.erase(g_nat_later.begin() + (std::ptrdiff_t) i);
+            continue;
+        }
+        if (now - l.punched >= std::chrono::milliseconds(250) && !NetplayMutated("no_punch")) {
+            const std::size_t colon = l.address.rfind(':');
+
+            l.punched = now;
+            NetSocketPunch(l.address.substr(0, colon).c_str(), std::atoi(l.address.c_str() + colon + 1));
+            if (!l.said) {
+                l.said = true;
+                std::fprintf(stderr, "netplay: nat: punching towards %s (a later joiner, the game under way)\n", l.address.c_str());
+            }
+        }
+        i++;
+    }
+}
+
 void NatSteamTick() {
     static auto next = std::chrono::steady_clock::now();
     auto        now = std::chrono::steady_clock::now();
@@ -22309,6 +22387,8 @@ void NatSteamTick() {
     // its lobby open for a direct join. DC_NETPLAY_MUTATE=nat_host_takes_steam (twin): taken, play over Steam, as before.
     NetSocketSteamCodesOnly(g_nat == 3 && !NetplayMutated("nat_host_takes_steam"));
     NatSteamAfterLink();
+
+    NatLaterTick(); // (coop-wave7: a later joiner's code, linked)
 
     // Hosting: a guest's code heard over Steam (taken even once the link is up, for the log).
     if (g_nat == 3 && g_nat_friend.empty()) {

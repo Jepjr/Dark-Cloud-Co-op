@@ -674,9 +674,12 @@ bool SteamCoreHost(const char *build_tag) {
     }
 
     if (!g_hosting) {
-        // coop-sixseats (Y3): for the players the link takes (2; the test switch DC_NETPLAY_TEST_PLAYERS more). DC_NETPLAY_MUTATE=steam_host_two
+        // coop-sixseats (Y3), coop-wave7: for the players a game takes (six; a test's DC_NETPLAY_TEST_PLAYERS fewer: netplay.cpp's
+        // NetplayLinkPlayers, read here from the same switches, this file being the Steam helper's too). DC_NETPLAY_MUTATE=steam_host_two
         // (twin): two, as before.
-        const int players = std::clamp(TestEnvInt("DC_NETPLAY_TEST_PLAYERS", 2), 2, kSteamListenMembers);
+        const int players = std::getenv("DC_NETPLAY_TEST_PLAYERS") != nullptr ? std::clamp(TestEnvInt("DC_NETPLAY_TEST_PLAYERS", 2), 2, kSteamListenMembers)
+                            : NetplayMutated("players_two")                ? 2
+                                                                           : kSteamListenMembers;
         OpenLobby(build_tag, NetplayMutated("steam_host_two") ? 2 : players);
     }
 
