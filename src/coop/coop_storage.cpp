@@ -337,7 +337,7 @@ bool Apart() {
 
 // This copy's player: linked, the link's; apart (the link down), its role (the host 1, a joiner its number).
 int Me() {
-    return Apart() ? NetplayRole() : NetplayLocalPlayer();
+    return Apart() ? NetplayOwnPlayer() : NetplayLocalPlayer();
 }
 
 // (the host linked, coop-six wave 4 4g: an answer to the asker's own copy, apart from its group; the socket's first peer is not it)

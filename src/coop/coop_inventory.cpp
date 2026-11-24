@@ -534,7 +534,7 @@ int KeyFloorTag(int item, int volume) {
     }
 
     std::fprintf(stderr, "coop-keyfloor: key %d found on map %d floor %d (player %d's copy)\n", item, (here >> 8) & 0x3F, here & 0xFF,
-                 NetplayRole());
+                 NetplayOwnPlayer());
     return here;
 }
 
@@ -584,7 +584,7 @@ bool RingLostGateKey(CDngStatusData *status) {
         }
 
         std::fprintf(stderr, "coop-keyring: this copy (player %d) keeps the floor keys: player %d is on map %d floor %d (%d of other floors dropped)\n",
-                     NetplayRole(), coop::OtherOf(NetplayRole()), map, floor, lost);
+                     NetplayOwnPlayer(), coop::OtherOf(NetplayRole()), map, floor, lost); // sixlint: the other end of the two-copy key exchange (the role's peer)
         return true;
     }
 
@@ -595,7 +595,7 @@ bool RingLostGateKey(CDngStatusData *status) {
         lost += LoseFloorKeys(status->item_pack);
     }
 
-    std::fprintf(stderr, "coop-keyring: this copy (player %d) drops the floor keys (%d)\n", NetplayRole(), lost);
+    std::fprintf(stderr, "coop-keyring: this copy (player %d) drops the floor keys (%d)\n", NetplayOwnPlayer(), lost);
     return true;
 }
 
@@ -1075,7 +1075,7 @@ bool RowFull(int player) {
 void ListClose(const char *why) {
     if (g_list.open) {
         g_list.open = false;
-        std::fprintf(stderr, "coop-inv: send list closed: %s (copy of player %d)\n", why, NetplayRole());
+        std::fprintf(stderr, "coop-inv: send list closed: %s (copy of player %d)\n", why, NetplayOwnPlayer());
         std::fflush(stderr);
     }
 }
@@ -1132,7 +1132,7 @@ bool BagScreenSend(ITEM_PACK *pack, int slot) {
                 (RowFull(g_list.players[i]) ? " (full)" : "");
     }
     std::fprintf(stderr, "coop-inv: send list opened for item %d from slot %d by player %d: %s; cursor on player %d (copy of player %d)\n", item, slot,
-                 sender, rows.c_str(), g_list.players[g_list.cursor], NetplayRole());
+                 sender, rows.c_str(), g_list.players[g_list.cursor], NetplayOwnPlayer());
     std::fflush(stderr);
     return true;
 }
@@ -1151,7 +1151,7 @@ int BagScreenTargetsStep(int pressed, int *sound) {
     if ((pressed & (kTargetsUp | kTargetsDown)) != 0) {
         g_list.cursor = (g_list.cursor + ((pressed & kTargetsUp) != 0 ? g_list.count - 1 : 1)) % g_list.count;
         *sound = MENU_SOUND_CURSOR;
-        std::fprintf(stderr, "coop-inv: send list cursor on player %d (copy of player %d)\n", g_list.players[g_list.cursor], NetplayRole());
+        std::fprintf(stderr, "coop-inv: send list cursor on player %d (copy of player %d)\n", g_list.players[g_list.cursor], NetplayOwnPlayer());
         return 1;
     }
     if ((pressed & kTargetsCancel) != 0) {
@@ -1164,7 +1164,7 @@ int BagScreenTargetsStep(int pressed, int *sound) {
 
         if (RowFull(receiver)) {
             *sound = MENU_SOUND_REFUSE;
-            std::fprintf(stderr, "coop-inv: send list: player %d's bag is full, its row greyed: refused (copy of player %d)\n", receiver, NetplayRole());
+            std::fprintf(stderr, "coop-inv: send list: player %d's bag is full, its row greyed: refused (copy of player %d)\n", receiver, NetplayOwnPlayer());
             return 1;
         }
         ListClose("Cross");
@@ -1334,7 +1334,7 @@ void BagScreenTrace() {
     }
     last = line;
     std::fprintf(stderr, "coop-inv: bag screen shows items=%s (copy of player %d, apart %d, swapped %d, her menu %d)\n", line.c_str(),
-                 NetplayRole(), (int) CoopWorldsApart(), (int) CoopWorldsBagsSwapped(), (int) MenuP2BagInPack());
+                 NetplayOwnPlayer(), (int) CoopWorldsApart(), (int) CoopWorldsBagsSwapped(), (int) MenuP2BagInPack());
 }
 
 namespace {
@@ -1413,7 +1413,7 @@ bool BagScreenHelp(ClsMes &mes, int retail_id) {
                 said.replace(at, 1, " / ");
             }
             std::fprintf(stderr, "coop-inv: send list in the help box: \"%s\", %d rows, greyed: %s(copy of player %d)\n", said.c_str(), g_list.count,
-                         greyed.empty() ? "none " : greyed.c_str(), NetplayRole());
+                         greyed.empty() ? "none " : greyed.c_str(), NetplayOwnPlayer());
         }
         mes.cursor_row = 1 + g_list.cursor;
         if (!made_list) {
@@ -1438,7 +1438,7 @@ bool BagScreenHelp(ClsMes &mes, int retail_id) {
     if (CursorOnSharedItem() != on_key) {
         on_key = !on_key;
         std::fprintf(stderr, "coop-inv: bag screen help: %s (cursor %d, copy of player %d)\n", on_key ? "no Send line over a shared key" : "Send line back",
-                     ItemMenuMode.board.cursor, NetplayRole());
+                     ItemMenuMode.board.cursor, NetplayOwnPlayer());
     }
 
     if (on_key) {
@@ -1461,10 +1461,10 @@ bool BagScreenHelp(ClsMes &mes, int retail_id) {
     if (full != 0) {
         full_frames++;
         if (full_frames == 1) {
-            std::fprintf(stderr, "coop-inv: bag screen help says player %d's bag is full (cursor %d, copy of player %d)\n", full, g_full_cursor, NetplayRole());
+            std::fprintf(stderr, "coop-inv: bag screen help says player %d's bag is full (cursor %d, copy of player %d)\n", full, g_full_cursor, NetplayOwnPlayer());
         }
     } else if (full_frames > 0) {
-        std::fprintf(stderr, "coop-inv: bag screen help: the Send line back after %d frames of the full line (copy of player %d)\n", full_frames, NetplayRole());
+        std::fprintf(stderr, "coop-inv: bag screen help: the Send line back after %d frames of the full line (copy of player %d)\n", full_frames, NetplayOwnPlayer());
         full_frames = 0;
     }
     // coop-keypick (Jep, 2026-10-25: "the keys should show up in the inventory"): her bag shown, the party's shared
@@ -1576,7 +1576,7 @@ void BagScreenSharedDraw() {
     if (!Mutated("sharedbox_drawn")) {
         if (last != "off") {
             last = "off";
-            std::fprintf(stderr, "coop-inv: shared box off: the corner is the item description's (copy of player %d)\n", NetplayRole());
+            std::fprintf(stderr, "coop-inv: shared box off: the corner is the item description's (copy of player %d)\n", NetplayOwnPlayer());
         }
         return;
     }
@@ -1598,7 +1598,7 @@ void BagScreenSharedDraw() {
 
     if (names != last) {
         last = names;
-        std::fprintf(stderr, "coop-inv: shared box shows \"%s\" (copy of player %d, her bag shown %d)\n", names.c_str(), NetplayRole(), (int) hers);
+        std::fprintf(stderr, "coop-inv: shared box shows \"%s\" (copy of player %d, her bag shown %d)\n", names.c_str(), NetplayOwnPlayer(), (int) hers);
     }
 
     if (names.empty()) {
@@ -3977,7 +3977,7 @@ bool CoopRingSearch(int item, int *slot) {
         *slot = ring.item[i] == item ? i : -1;
     }
     if (item == ITEM_FISHING_ROD) { // coop-rodring: a fishing board's script (and anything else) asking for the rod
-        std::fprintf(stderr, "coop-ring: the fishing rod asked for at link tick %lld (player %d's copy): %s\n", (long long) NetplayLinkTick(), NetplayRole(),
+        std::fprintf(stderr, "coop-ring: the fishing rod asked for at link tick %lld (player %d's copy): %s\n", (long long) NetplayLinkTick(), NetplayOwnPlayer(),
                      *slot >= 0 ? "on the ring" : "not on the ring");
     }
     return true;
@@ -4092,7 +4092,7 @@ bool CoopRingGet(int item, int *slot) {
             ring.item[i] = (s16) item;
             ring.item_vol[i] = (s16) coop::KeyFloorTag(item, ItemDataToHaveCopy(item));
             *slot = i;
-            std::fprintf(stderr, "coop-ring: item %d into the ring (slot %d, player %d's copy)\n", item, i, NetplayRole());
+            std::fprintf(stderr, "coop-ring: item %d into the ring (slot %d, player %d's copy)\n", item, i, NetplayOwnPlayer());
             return true;
         }
     }
@@ -4499,7 +4499,7 @@ bool ApartHere() {
 }
 
 int DefaultOwner() {
-    return ApartHere() ? std::clamp(NetplayRole() - 1, 0, kMaxPlayers - 1) : 0; // (NetplayRole: this copy's player, linked or not)
+    return ApartHere() ? std::clamp(NetplayOwnPlayer() - 1, 0, kMaxPlayers - 1) : 0; // (this copy's own player, linked or apart)
 }
 
 void FishTakeView();

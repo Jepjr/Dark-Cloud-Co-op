@@ -2237,7 +2237,7 @@ static void PlayerGeoramaTick(int player) {
 
     // coop-georamasplit: the worlds split under her Georama (any way out of his: a door, the cave's walk-in, a menu warp): on her copy,
     // staying, it goes on as the game's (CoopGeoramaOwnToGame); on his it closes below as before (no player 2).
-    if (OwnPlayer() == kOwnPlayer && g_own.on && !g_own.merge_hold && CoopWorldsApart() && NetplayRole() == 2) { // (her copy: its local player reads 0 apart)
+    if (OwnPlayer() == kOwnPlayer && g_own.on && !g_own.merge_hold && CoopWorldsApart() && NetplayJoins()) { // (her copy: its local player reads 0 apart)
         CoopGeoramaOwnToGame();
         if (!g_own.on) {
             return;
@@ -2744,7 +2744,7 @@ void CoopGeoramaHerToOwn() {
 // menu shuts, as at the merge). Separate worlds: one player's move never changes the other's play.
 // DC_COOP_MUTATE=georama_split_drops (twin): it is left behind, as before.
 void CoopGeoramaOwnToGame() {
-    if (!g_own.on || NetplayRole() != 2 || Mutated("georama_split_drops")) {
+    if (!g_own.on || !NetplayJoins() || Mutated("georama_split_drops")) {
         return;
     }
     if (g_own.menu == 2) {

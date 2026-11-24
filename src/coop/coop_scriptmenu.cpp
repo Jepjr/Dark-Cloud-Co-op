@@ -452,7 +452,7 @@ void CoopScriptMenuRetailToLocal() {
     if (!g_menu.on || g_menu.local || g_menu.landed || Mutated("scriptmenu_merge_retail")) {
         return;
     }
-    const int here = NetplayLocalPlayer() != 0 ? NetplayLocalPlayer() : NetplayRole(); // (the merge's link not up yet: its role)
+    const int here = NetplayLocalPlayer() != 0 ? NetplayLocalPlayer() : NetplayOwnPlayer(); // (the merge's link not up yet: its role)
 
     // coop-pt1111m: apart a copy records its play as player 1 (NetplayLocalPlayer: the solo host, so a catch-up replays it alike), so
     // a menu her script opened apart named player 1 as its opener on player 2's copy: "not this copy's player's", it stayed retail's

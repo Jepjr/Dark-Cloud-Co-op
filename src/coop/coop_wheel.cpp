@@ -589,7 +589,7 @@ int TownApartSelf() {
     if (!Enabled() || mode != GAME_MODE_EDIT || !CoopWorldsApart() || Mutated("apartrings")) {
         return 0;
     }
-    return NetplayLinkUp() && !Mutated("slotown") ? 1 : CoopWorldsSelf();
+    return NetplayLinkUp() && !Mutated("slotown") ? 1 : NetplayOwnPlayer(); // (coop-foldself: its own player apart)
 }
 
 // coop-townrings (Jep 11-17: "both rings selectable in town too"): linked and together in a town's walk outdoors, where her town

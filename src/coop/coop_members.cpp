@@ -30,7 +30,7 @@ namespace {
 
 // This copy's player (apart the link's number is none: the worlds' own).
 int Copy() {
-    return CoopWorldsApart() ? CoopWorldsSelf() : NetplayLocalPlayer();
+    return CoopWorldsApart() ? NetplayOwnPlayer() : NetplayLocalPlayer(); // (coop-foldself: its own player apart)
 }
 
 const char *const kMemberNames[6] = {"Toan", "Xiao", "Goro", "Ruby", "Ungaga", "Osmond"};
@@ -165,7 +165,7 @@ void SetPartnerBody(int chara) {
 // except while her opening scene still plays on before its hand-over (the scene stays hers).
 // DC_COOP_MUTATE=merge_roles_apart (t-memberowner's twin): apart is enough, as stage 3 first had it.
 static bool HerOwnRoles() {
-    if (!CoopWorldsApart() || CoopWorldsSelf() != 2) {
+    if (!CoopWorldsApart() || !NetplayJoins()) { // (coop-foldself: any joiner copy apart)
         return false;
     }
     return !CoopWorldsMergeStateInHere() || g_scene_handover.due != 0 || Mutated("merge_roles_apart");

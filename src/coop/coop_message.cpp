@@ -266,7 +266,7 @@ bool      g_apart_up_key = false; // it waited for a key at any tick up
 } // namespace
 
 void ApartNoticeHeard(int finder, int kind, int map_no, int id) {
-    const int local = NetplayRole(); // (the session's player number: the link's local player reads 0 apart)
+    const int local = NetplayOwnPlayer(); // (the session's player number: the link's local player reads 0 apart)
 
     if (kind == 0 && Mutated("apart_atla_hud")) {
         char line[64];
@@ -295,7 +295,7 @@ void ApartNoticeTick(bool free) {
             static const bool debug = CoopDebug();
 
             if (debug) {
-                std::fprintf(stderr, "coop-mes: p%d's find notice (message %d) went after %d ticks, it waited for a key %d\n", NetplayRole(), g_apart_up,
+                std::fprintf(stderr, "coop-mes: p%d's find notice (message %d) went after %d ticks, it waited for a key %d\n", NetplayOwnPlayer(), g_apart_up,
                              g_apart_up_ticks, g_apart_up_key ? 1 : 0);
             }
             g_apart_up = -1;
@@ -304,7 +304,7 @@ void ApartNoticeTick(bool free) {
     if (g_apart_find_count == 0) {
         return;
     }
-    const int local = NetplayRole(); // (as above)
+    const int local = NetplayOwnPlayer(); // (as above)
 
     if (!CoopWorldsApart()) {
         std::fprintf(stderr, "coop-mes: p%d together again: %d find notice(s) heard apart not shown\n", local, g_apart_find_count);

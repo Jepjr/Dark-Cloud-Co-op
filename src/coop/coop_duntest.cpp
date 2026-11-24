@@ -1141,7 +1141,7 @@ void ApartAtla(int floor, std::int64_t tick) {
         }
 
         PutAt(1, NowDngMap->events[event].pos);
-        std::fprintf(stderr, "duntest: apart atla: put player %d (chara %d) on atla event %d (ball %d), floor %d\n", NetplayRole(),
+        std::fprintf(stderr, "duntest: apart atla: put player %d (chara %d) on atla event %d (ball %d), floor %d\n", NetplayOwnPlayer(),
                      (int) UserStatus->cur_chara, event, NowDngMap->events[event].index, (int) UserStatus->cur_floor);
     }
 
@@ -1200,9 +1200,9 @@ void GeoramaBoardForTest(std::int64_t tick) {
     };
     if (tick % 60 == 0) {
         std::fprintf(stderr, "duntest: board: tick %lld: town %d parts held %06x, elements waiting %d (player %d)\n", (long long) tick, (int) selectMapNo,
-                     mask(selectMapNo), elements(selectMapNo), NetplayRole());
+                     mask(selectMapNo), elements(selectMapNo), NetplayOwnPlayer());
     }
-    if (NetplayRole() != 1 || state == 2) {
+    if (!NetplayHosts() || state == 2) {
         return;
     }
     if (state == 0 && CoopPlainPlay() && ++ticks >= at) {
@@ -1275,7 +1275,7 @@ void ApartPiero(int floor, std::int64_t tick) {
         }
 
         std::fprintf(stderr, "duntest: apart piero: floor %d: the first chest is box %d, player %d's copy\n", (int) UserStatus->cur_floor, index,
-                     NetplayRole());
+                     NetplayOwnPlayer());
     }
 
     if (index < 0) {
@@ -1293,7 +1293,7 @@ void ApartPiero(int floor, std::int64_t tick) {
 
     TREASURE_BOX &box = NowDngMap->boxes[index];
 
-    if (!put && CoopWorldsApart() && NetplayRole() == g_test.who && CoopPlainPlay() && ++ticks == at && event >= 0 && box.closed != 0) {
+    if (!put && CoopWorldsApart() && NetplayOwnPlayer() == g_test.who && CoopPlainPlay() && ++ticks == at && event >= 0 && box.closed != 0) {
         // coop-bigchestp2: DC_COOP_DUNTEST_APART_TRAP=0 makes it a plain large chest instead (retail's BOX_BIG task, no prompt), and
         // DC_COOP_DUNTEST_APART_ITEM=N puts item N in it (x-bigchest-apart: Jep's 11-15 Baselard, 259).
         static const int trap = TestEnvInt("DC_COOP_DUNTEST_APART_TRAP", 5);
@@ -1325,7 +1325,7 @@ void ApartPiero(int floor, std::int64_t tick) {
             }
         }
         PutAt(1, spot);
-        std::fprintf(stderr, "duntest: apart piero: put player %d on %s chest event %d (box %d), floor %d, item %d (spot %d, reach %.0f)\n", NetplayRole(),
+        std::fprintf(stderr, "duntest: apart piero: put player %d on %s chest event %d (box %d), floor %d, item %d (spot %d, reach %.0f)\n", NetplayOwnPlayer(),
                      trap == 5 ? "clown" : trap == 0 ? "large" : "trapped", event, index, (int) UserStatus->cur_floor, (int) box.item_no, ring,
                      chest.radius);
         // coop-bagoverflow (x-clown-apart -Full): DC_COOP_DUNTEST_FULL=1 fills its player's bag (the game's pack on its own copy
@@ -1337,7 +1337,7 @@ void ApartPiero(int floor, std::int64_t tick) {
             for (; filled < 300 && status->CheckItemGet(ITEM_BREAD) == 0; filled++) {
                 status->GetItem(ITEM_BREAD, 0);
             }
-            std::fprintf(stderr, "duntest: apart piero: player %d's bag filled with item %d (%d put): %s\n", NetplayRole(), (int) ITEM_BREAD, filled,
+            std::fprintf(stderr, "duntest: apart piero: player %d's bag filled with item %d (%d put): %s\n", NetplayOwnPlayer(), (int) ITEM_BREAD, filled,
                          status->CheckItemGet(ITEM_BREAD) != 0 ? "full" : "FAIL not full");
         }
     }
@@ -1654,8 +1654,8 @@ void DunTestTick(std::int64_t tick) {
     if (static const int apart_at = TestEnvInt("DC_COOP_DUNTEST_APART", -1); apart_at >= 0 && g_test.object != "descend") {
         static int apart_ticks = 0;
 
-        if (!g_test.put && CoopWorldsApart() && NetplayRole() == g_test.who && CoopPlainPlay() && ++apart_ticks == apart_at) {
-            const int role = NetplayRole();
+        if (!g_test.put && CoopWorldsApart() && NetplayOwnPlayer() == g_test.who && CoopPlainPlay() && ++apart_ticks == apart_at) {
+            const int role = NetplayOwnPlayer();
 
             g_test.put = true;
             g_test.who = 1; // (the game's player on this copy)

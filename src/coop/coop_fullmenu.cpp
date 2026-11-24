@@ -3267,7 +3267,7 @@ bool FullMenuSaveHere() {
         std::fflush(stdout);
         return true;
     }
-    if (NetplayRole() == 2 && NetplayCatchUnderWay()) {
+    if (NetplayJoins() && NetplayCatchUnderWay()) {
         std::printf("coop-save: the host's save in the catch-up's replay: not written on this copy\n");
         std::fflush(stdout);
         return false;

@@ -936,7 +936,7 @@ CCameraFollow *WorldCamera() {
 int OwnNo() {
     const int linked = NetplayLocalPlayer();
 
-    return linked != 0 && Together() ? linked : NetplayRole() != 0 ? NetplayRole() : 1;
+    return linked != 0 && Together() ? linked : NetplayConfigured() ? NetplayOwnPlayer() : 1;
 }
 
 // The world slot's watchers are kept by player number: this copy's own player's slot in them.
@@ -2079,7 +2079,7 @@ void CoopFishingWalkIn() {
 void CoopFishingWalkOut() {
     if (!g_walk_fishing) {
         if (::GameMode == ED_MODE_FISHING && CoopWorldsApart()) {
-            FishTrace(std::clamp(NetplayRole() - 1, 0, coop::kMaxPlayers - 1)); // (coop-fishing3: apart, this copy's player's fishing, traced)
+            FishTrace(std::clamp(NetplayOwnPlayer() - 1, 0, coop::kMaxPlayers - 1)); // (coop-fishing3: apart, this copy's player's fishing, traced)
         }
         return;
     }
@@ -3423,7 +3423,7 @@ void CoopEventStartsAt(CCharacter *main) {
 
 void CoopFishingSpot(CCharacter *body) {
     // (whose: the event's player together; apart or alone, this copy's player)
-    const int k = std::clamp(Together() ? g_event_player - 1 : NetplayRole() - 1, 0, coop::kMaxPlayers - 1);
+    const int k = std::clamp(Together() ? g_event_player - 1 : NetplayOwnPlayer() - 1, 0, coop::kMaxPlayers - 1);
 
     for (EntryAt &e : g_entry_at) {
         if (e.body != body || body == nullptr) {

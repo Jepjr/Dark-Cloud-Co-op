@@ -190,7 +190,8 @@ bool ZoneForceMetByOther(RS_STACKDATA *stack, int chara) {
                      (int) UserStatus->cur_floor, chara, Name(chara), table, table == chara ? "agree" : "DIFFER");
     }
     if (others > 0 && CoopWorldsApart() && PromptApartOtherMember() == chara) {
-        std::fprintf(stderr, "coop-zone: forcefloor: player %d plays %d (%s) elsewhere%s: it counts as playing it here\n", coop::OtherOf(CoopWorldsSelf()), chara,
+        std::fprintf(stderr, "coop-zone: forcefloor: player %d plays %d (%s) elsewhere%s: it counts as playing it here\n", coop::OtherOf(CoopWorldsSelf()), // sixlint: apart the other end of the two-copy link (wave 4's)
+                     chara,
                      Name(chara), CoopWorldsForceComing() == chara ? " (on its way onto this floor)" : "");
     }
 
@@ -747,7 +748,7 @@ static void TestFloorForce() {
     if (!forced) {
         forced = true;
         std::fprintf(stderr, "coop-test: forcefloor: on the test's fenced floor (map %d floor %d): its zone force runs (%s), player %d plays %d\n", map, floor,
-                     start_script ? "the start script" : "first play", CoopWorldsApart() ? CoopWorldsSelf() : 1, (int) UserStatus->cur_chara);
+                     start_script ? "the start script" : "first play", CoopWorldsApart() ? NetplayOwnPlayer() : 1, (int) UserStatus->cur_chara);
         RunForce(zone);
         std::fprintf(stderr, "coop-test: forcefloor: after the force: this copy's player plays %d; the members' record p1 %d p2 %d at link tick %lld\n",
                      (int) UserStatus->cur_chara, Member(0), Member(1), (long long) NetplayLinkTick());

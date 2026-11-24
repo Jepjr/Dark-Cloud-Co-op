@@ -2352,7 +2352,7 @@ bool              g_revive_none_open = false;
 int               g_revive_none_drawn = 0;
 
 void DrawReviveNone() {
-    const int local = CoopWorldsApart() ? CoopWorldsSelf() : NetplayLocalPlayer();
+    const int local = CoopWorldsApart() ? NetplayOwnPlayer() : NetplayLocalPlayer(); // (coop-foldself: its own player apart)
     bool      show = false;
 
     for (int p = 1; p <= kMaxPlayers; p++) {
@@ -2387,7 +2387,7 @@ void DrawSwapQuestion() {
 
     DrawReviveNone(); // coop-revive2
     // (coop-swapcombo: apart each copy is its own player's, the trade across zones' popup or box)
-    const int  local = CoopWorldsApart() ? CoopWorldsSelf() : NetplayLocalPlayer();
+    const int  local = CoopWorldsApart() ? NetplayOwnPlayer() : NetplayLocalPlayer(); // (coop-foldself)
 
     if (!PromptQuestion(&v)) {
         CloseSwapBox();

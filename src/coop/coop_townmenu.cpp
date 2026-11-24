@@ -1761,7 +1761,7 @@ static void TestP2Warp() {
         std::fflush(stderr);
         return;
     }
-    if (phase == 1 && !(CoopWorldsApart() && NetplayRole() == 2)) {
+    if (phase == 1 && !(CoopWorldsApart() && NetplayJoins())) {
         return;
     }
     phase = 2;
@@ -1911,7 +1911,7 @@ void CoopTownMenusDraw() {
 // DC_COOP_MUTATE=saveload_p2load (twin): her Load opens, as before.
 bool CoopMenuLoadAllowed() {
     const int  stepping = FullMenuSteppingPlayer();
-    const int  owner = stepping != 0 ? stepping : g_in_hers ? 2 : NetplayRole() == 2 ? 2 : 1;
+    const int  owner = stepping != 0 ? stepping : g_in_hers ? 2 : NetplayJoins() ? NetplayOwnPlayer() : 1; // (coop-foldself: a joiner copy's own player)
     const bool session = Linked() || CoopWorldsApart() || NetplayLinkUp();
 
     if (owner == 1 || !session || Mutated("saveload_p2load")) {
@@ -1919,7 +1919,7 @@ bool CoopMenuLoadAllowed() {
     }
 
     std::printf("coop-saveload: player %d's Load refused (the host's game: only the host loads)\n", owner);
-    if (NetplayLocalPlayer() == owner || (CoopWorldsApart() && NetplayRole() == owner)) {
+    if (NetplayLocalPlayer() == owner || (CoopWorldsApart() && NetplayOwnPlayer() == owner)) {
         NetplayShowNotice("Only the host can load a save");
     }
     return false;

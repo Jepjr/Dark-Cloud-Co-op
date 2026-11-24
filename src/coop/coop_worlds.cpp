@@ -12024,7 +12024,7 @@ bool GateToPicker(int script_no) {
     gameTask = GAME_TASK_PLAY;
     g_vote = Vote{};
 
-    if (g_state.apart || !g_state.up || NetplayRole() == 0 || coop::CurBody().chara == nullptr) {
+    if (g_state.apart || !g_state.up || !NetplayConfigured() || coop::CurBody().chara == nullptr) {
         std::fprintf(stderr, "worlds: gateflow: this copy (player %d) takes the gate on floor %d alone: to the floor menu\n", Player(),
                      (int) UserStatus->cur_floor + 1);
         std::fflush(stderr);

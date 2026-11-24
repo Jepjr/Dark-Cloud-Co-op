@@ -144,7 +144,7 @@ InputPadState KeyPickPad(int player) {
 
 // The player the game's pad (port 0) walks: player 1, or apart in a town this copy's player.
 int GamePadPlayer() {
-    return KeyPickPort(2) == 0 ? NetplayRole() : 1;
+    return KeyPickPort(2) == 0 ? NetplayOwnPlayer() : 1;
 }
 
 int FloorKey() {
@@ -996,7 +996,7 @@ void MenuGameHelpDrawn(int flag, int message) {
         last = message;
         last_mode = WepMenu.mode;
         std::fprintf(stderr, "coop-attachhelp: the game's help window shows message %d (menu state %d, weapon mode %d, copy of player %d)\n",
-                     message, flag, (int) WepMenu.mode, NetplayRole());
+                     message, flag, (int) WepMenu.mode, NetplayOwnPlayer());
     }
 }
 

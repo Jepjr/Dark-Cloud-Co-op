@@ -389,9 +389,9 @@ int GamePlayerIndex() {
     // took her own index: his switch of character in her catch-up was written as hers on her copy alone (player 2's member Goro,
     // player 1's still Toan) and they met OUT OF SYNC. DC_COOP_MUTATE=change_replay_self (twin): this copy's own, as before.
     if (CoopWorldsApart() && NetplayReplaying() && NetplayCatchupStepsAlike() && !Mutated("change_replay_self")) {
-        return CoopWorldsSelf() == 2 ? 0 : 1;
+        return CoopWorldsSelf() == 2 ? 0 : 1; // sixlint: the catch-up replays the other end of a two-copy link (wave 4's)
     }
-    return CoopWorldsApart() && CoopWorldsSelf() == 2 ? 1 : 0;
+    return CoopWorldsApart() ? std::max(0, NetplayOwnPlayer() - 1) : 0; // (coop-foldself: apart this copy's own player's index, players 2-6)
 }
 
 bool MemberRestorePending() {
@@ -702,7 +702,7 @@ int MemberBodyExpected(const char **scope) {
 namespace {
 
 int ApartSelf() {
-    return CoopWorldsSelf();
+    return NetplayOwnPlayer(); // (coop-foldself: this copy's own player; its role was every joiner's 2)
 }
 
 // coop-townally (the 11-16 apart row: his town ask across zones reached her copy in town and was dropped unsaid): the party's status
@@ -1217,7 +1217,7 @@ void PromptApartTradeTick() {
         change_ticks = -1;
         const int taken = MenuCharaChange(apart_change);
 
-        std::fprintf(stderr, "coop-test: apart change: player %d picks %d on the Characters page (taken %d) at link tick %lld\n", CoopWorldsSelf(), apart_change,
+        std::fprintf(stderr, "coop-test: apart change: player %d picks %d on the Characters page (taken %d) at link tick %lld\n", NetplayOwnPlayer(), apart_change,
                      taken, (long long) NetplayLinkTick());
         if (taken >= 0) {
             PromptChangePlayer(taken);
@@ -1242,11 +1242,11 @@ void PromptApartTradeTick() {
         const int wanted = ask_for;
 
         apart_ticks = -1;
-        std::fprintf(stderr, "coop-test: apart ask: player %d asks for the other player's member %d while apart\n", CoopWorldsSelf(), wanted);
+        std::fprintf(stderr, "coop-test: apart ask: player %d asks for the other player's member %d while apart\n", NetplayOwnPlayer(), wanted);
         // (player 1's copy through his Characters page, as Jep's was; player 2's copy asks as her own pick would reach AskSwap)
         // (coop-six wave 4, the host-less group b1: player 1's copy in town asks as its pick would reach AskSwap too: the Characters page's
         // change there has no party status to trade from)
-        if (CoopWorldsSelf() == 2 || mode != kDungeonMode) {
+        if (NetplayJoins() || mode != kDungeonMode) { // (coop-foldself: any joiner copy)
             AskSwap(1, wanted);
         } else if (MenuCharaChange(wanted) >= 0) {
             PromptChangePlayer(wanted);
@@ -1819,8 +1819,8 @@ bool PromptQuestion(PromptView *view) {
         const bool asked = g_apart.role == 2;
 
         *view = PromptView{};
-        view->asked = asked ? CoopWorldsSelf() : g_apart.other;
-        view->asker = asked ? g_apart.other : CoopWorldsSelf();
+        view->asked = asked ? NetplayOwnPlayer() : g_apart.other; // (coop-foldself: this copy's own player)
+        view->asker = asked ? g_apart.other : NetplayOwnPlayer();
         view->wanted = asked ? g_apart.mine : g_apart.theirs;
         view->own = asked ? g_apart.theirs : g_apart.mine;
         view->cursor = g_apart.cursor;
@@ -1908,7 +1908,7 @@ int TownAlliesPicker() {
             }
         }
     }
-    return CoopWorldsApart() ? CoopWorldsSelf() : std::max(1, NetplayLocalPlayer()); // (a copy with no link: player 1)
+    return CoopWorldsApart() ? NetplayOwnPlayer() : std::max(1, NetplayLocalPlayer()); // (a copy with no link: player 1; coop-foldself: its own player apart)
 }
 
 // A member with a weapon of its own equipped (its body and weapon load from it), as the Select ring's PlayerPickable asks.
@@ -1949,7 +1949,7 @@ int TownMemberHolder(int chara, int except) {
 
 bool TownAlliesOn() {
     // (a co-op session: linked, a catch-up's alike ticks, or apart; alone, retail's refusal)
-    return Enabled() && (NetplayRole() != 0 || CoopWorldsApart());
+    return Enabled() && (NetplayConfigured() || CoopWorldsApart());
 }
 
 int TownAlliesPick(int chara) {
@@ -1962,7 +1962,7 @@ int TownAlliesPick(int chara) {
         return 0; // (the dungeon's Cross on the member already played: nothing)
     }
     std::fprintf(stderr, "coop-allies: player %d's Allies pick %d (%s) in town (member %d) on player %d's copy%s at link tick %lld\n", player, chara, kNames[chara],
-                 Member(player - 1), CoopWorldsApart() ? CoopWorldsSelf() : NetplayLocalPlayer(), CoopWorldsApart() ? " (apart)" : "",
+                 Member(player - 1), CoopWorldsApart() ? NetplayOwnPlayer() : NetplayLocalPlayer(), CoopWorldsApart() ? " (apart)" : "",
                  (long long) NetplayLinkTick());
     // DC_COOP_MUTATE=town_allies_refused (twin): retail's refusal, as before.
     if (Mutated("town_allies_refused")) {
@@ -1977,7 +1977,7 @@ int TownAlliesPick(int chara) {
 }
 
 int AlliesCursorStart(int cur) {
-    if (!Enabled() || (NetplayRole() == 0 && !CoopWorldsApart())) {
+    if (!Enabled() || (!NetplayConfigured() && !CoopWorldsApart())) {
         return cur; // (alone: retail's)
     }
     const int  player = TownAlliesPicker();
@@ -1988,7 +1988,7 @@ int AlliesCursorStart(int cur) {
 
     std::fprintf(stderr, "coop-allies: player %d's Allies page opens on member %d (%s) (the game's %d), player %d's member %d, in %s, on player %d's copy%s at link tick %lld\n",
                  player, start, start >= 0 && start <= 5 ? kNames[start] : "none", cur, player, Member(player - 1), town ? "town" : "a dungeon",
-                 CoopWorldsApart() ? CoopWorldsSelf() : NetplayLocalPlayer(), CoopWorldsApart() ? " (apart)" : "", (long long) NetplayLinkTick());
+                 CoopWorldsApart() ? NetplayOwnPlayer() : NetplayLocalPlayer(), CoopWorldsApart() ? " (apart)" : "", (long long) NetplayLinkTick());
     return start;
 }
 
@@ -2009,7 +2009,7 @@ void TownAlliesApply(int player, int chara) {
     if (CoopWorldsApart() ? chara == ApartOtherMember() : holder >= 0) {
         if (CoopWorldsApart() || (p <= 1 && holder <= 1) || !Mutated("trade_two_only")) { // (coop-six6: players 3-6 too)
             std::fprintf(stderr, "coop-allies: player %d asks for member %d (%s), player %d's, in town: a trade\n", player, chara, kNames[chara],
-                         CoopWorldsApart() ? coop::OtherOf(CoopWorldsSelf()) : holder + 1);
+                         CoopWorldsApart() ? coop::OtherOf(CoopWorldsSelf()) : holder + 1); // sixlint: apart the other end of the two-copy trade (wave 4's)
             AskSwap(p, chara);
             return;
         }

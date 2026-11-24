@@ -403,6 +403,7 @@ int WhereIsNow(WhereLine *out, int max) {
             table[k] = Where{};
         }
     }
+    // sixlint: the worlds layer's own two-ended list (CoopWorldsWhere's self, wave 4's)
     const int count = WhereLines(CoopWorldsSelf(), table, players < kMaxPlayers ? players : kMaxPlayers, out, max);
     // coop-splitscreen (the developer 11-20): no line for a player who shares this player's split screen (they are in the next pane); every
     // other player's as before. SplitSameScreen asks the split session, so the pair agrees.
@@ -450,7 +451,7 @@ void SayDrawn(const std::string &now) {
         return;
     }
     g_draw_log.said = now;
-    std::fprintf(stderr, "coop-whereis: copy of p%d %s\n", CoopWorldsSelf(), now.c_str());
+    std::fprintf(stderr, "coop-whereis: copy of p%d %s\n", NetplayOwnPlayer(), now.c_str());
     std::fflush(stderr);
 }
 
@@ -474,7 +475,7 @@ void SayPass() {
     if (!log) {
         return;
     }
-    std::fprintf(stderr, "coop-whereis: copy of p%d draw order: list %d, game HUD %d: %s\n", CoopWorldsSelf(), g_pass.list, g_pass.hud,
+    std::fprintf(stderr, "coop-whereis: copy of p%d draw order: list %d, game HUD %d: %s\n", NetplayOwnPlayer(), g_pass.list, g_pass.hud,
                  g_pass.list < g_pass.hud ? "UNDER" : "OVER");
     std::fflush(stderr);
 }
@@ -721,11 +722,11 @@ void WhereIsFrame() {
             said = now;
             since = std::chrono::steady_clock::now();
             held_said = false;
-            std::fprintf(stderr, "coop-whereis: copy of p%d holds: %s\n", CoopWorldsSelf(), now.c_str());
+            std::fprintf(stderr, "coop-whereis: copy of p%d holds: %s\n", NetplayOwnPlayer(), now.c_str());
             std::fflush(stderr);
         } else if (!held_said && std::chrono::steady_clock::now() - since > std::chrono::milliseconds(stale_ms)) {
             held_said = true;
-            std::fprintf(stderr, "coop-whereis: copy of p%d held past the stale time (%d ms): %s\n", CoopWorldsSelf(), stale_ms, now.c_str());
+            std::fprintf(stderr, "coop-whereis: copy of p%d held past the stale time (%d ms): %s\n", NetplayOwnPlayer(), stale_ms, now.c_str());
             std::fflush(stderr);
         }
     }

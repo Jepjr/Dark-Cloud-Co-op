@@ -309,8 +309,15 @@ bool NetplayTitleJoin(bool pressed);
 // One client (game.netplay 3): whether the main menu's address entry is open (or the buttons that closed it are
 // still held), so the title menu leaves the pad alone.
 bool NetplayTitleEntryOpen();
-// This copy's player in the link, 1 or 2 (one client: 1 until Join is picked), 0 unlinked.
+// This copy's ROLE in the link: 1 the host, 2 a joiner (one client: 1 until Join is picked), 0 unlinked. Every joiner says 2 (players
+// 3-6 too): not a player number. coop-foldself (v0.3 same rules): read a player number by NetplayOwnPlayer, the role by NetplayHosts /
+// NetplayJoins / NetplayConfigured (sixlint's role_read counts the raw reads left).
 int NetplayRole();
+// coop-foldself: this copy's own player number, 1-6, linked or apart (the session's player: the link's local player reads 0 while
+// the link is down), 0 with no netplay.
+int NetplayOwnPlayer();
+bool NetplayHosts(); // this copy is the host (role 1)
+bool NetplayJoins(); // this copy is a joiner (role 2: any player 2-6's copy)
 
 // One client (DC_NETPLAY=3, the LAN pack): SDL reads Xbox pads over raw HID (its HIDAPI and RawInput drivers), not XInput,
 // before SDL starts. With Steam Input on, Steam leaves a game it did not start nothing on XInput once the game runs as

@@ -15125,7 +15125,7 @@ void SnapFrameStart() {
         const long  value = std::strtol(task, &rest, 0);
         const int   role = rest != nullptr && *rest == ':' ? std::atoi(rest + 1) : 2; // (V:R: the copy of role R, 2 unless said)
 
-        if (!done && mode == GAME_MODE_EDIT && CoopWorldsApart() && NetplayRole() == role) {
+        if (!done && mode == GAME_MODE_EDIT && CoopWorldsApart() && NetplayOwnPlayer() == role) {
             done = true;
             gameTask = (decltype(gameTask)) value;
             std::fprintf(stderr, "netplay: test: apart in town, the dungeon's task is now %#x\n", (unsigned) gameTask);
@@ -20722,7 +20722,7 @@ int NetplayTakeRestartFloor() {
     const int peer_on = selectMapNo >= 0 ? CoopWorldsPeerFloorIn(selectMapNo) : -1;
     const int peer_floor = peer_on >= 0 ? peer_on : CoopWorldsPeerOpeningFloor();
 
-    if (peer_floor >= 0 && NetplayRole() == 2 && CoopWorldsApart() && NetplaySnapshotAvailable() && !NetplayMutated("replay_floor_scene")) {
+    if (peer_floor >= 0 && NetplayJoins() && CoopWorldsApart() && NetplaySnapshotAvailable() && !NetplayMutated("replay_floor_scene")) {
         // coop-floorscene2 test hook (DC_NETPLAY_TEST_UNSEE=F, x-floor-join -Case late): her copy has not seen game flag F's
         // scene (cleared here, on her copy alone), so the marks below set it, as in Jep's run (his floor 3's scene she had not
         // seen): whether that mark reaches his copy is the test.
@@ -20742,7 +20742,7 @@ int NetplayTakeRestartFloor() {
     static bool      picked = false;
     COOP_TEST_JOB_RESET(picked, false, "job_hook_kept"); // (coop-warmreset, WS7: once a job on a warm pair)
 
-    if (pick > 0 && !picked && NetplayRole() == 2 && CoopWorldsApart()) {
+    if (pick > 0 && !picked && NetplayJoins() && CoopWorldsApart()) {
         picked = true;
         std::fprintf(stderr, "catchup: test: player 2 picks floor %d at the entrance\n", pick);
         // coop-startjoin (DC_NETPLAY_TEST_PICK_SEEN=1, x-floor-join -StartJoin): as a floor she has been on before, so her
@@ -20913,6 +20913,18 @@ void NetplayPadHints() {
 
 int NetplayRole() {
     return Settings().netplay;
+}
+
+int NetplayOwnPlayer() {
+    return g_link.player != 0 ? g_link.player : Settings().netplay;
+}
+
+bool NetplayHosts() {
+    return Settings().netplay == 1;
+}
+
+bool NetplayJoins() {
+    return Settings().netplay == 2;
 }
 
 bool NetplayConfigured() {
