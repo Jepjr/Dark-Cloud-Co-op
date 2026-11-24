@@ -591,6 +591,9 @@ coop::*::g_pause
 !ps2:*DumpTexture(*)::dir
 !ps2:*PortTextureRebuildAfterApply(*)::in_order
 !ps2:*PortTextureRebuildAfterApply(*)::near_guess
+# coop-texptr: the rebuild's own statics (the buffers a slot's pixels point at when the set did not carry them, its twin's switch, the test
+# plant's flag, their guards): this copy's own memory; in the set, an apply wrote the sender's vector pointers over them (freed at exit: a crash)
+!ps2:*PortTextureRebuildAfterApply(*)::*
 # coop-texslots: the slot rows' switches and each copy's own peak count (a diagnostic of this copy's table, not game state)
 !ps2:*TextureSlotTaken(*)::trace
 !ps2:*TextureSlotTaken(*)::unguarded
