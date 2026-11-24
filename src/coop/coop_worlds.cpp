@@ -1164,6 +1164,7 @@ struct StarRow {
     coop::SpawnStand                      stand; // coop-six6 (4h, N8): where its copy last had its body in a town (its presence's)
     bool                                  heard = false;
     bool                                  ready = false;
+    bool                                  there_first = false; // coop-stayer36: in the group's zone before the group came (the group arrived where it was)
     std::uint32_t                         seq = 0;
     std::chrono::steady_clock::time_point at{};
 };
@@ -1187,6 +1188,10 @@ bool StarRowTake(int player, const Message &message) {
     }
     const Zone zone{message.mode, message.map, message.floor, message.half};
 
+    // (coop-stayer36: a player that changes zone arrives wherever it goes: the group, if there, was there first)
+    if (!(zone == row.zone) || !row.heard) {
+        row.there_first = false;
+    }
     if (!(zone == row.zone) || !row.heard || (message.ready != 0) != row.ready) {
         char line[200];
         char where[96];
@@ -4279,7 +4284,7 @@ void CoopWorldsStarTradeAnswer(int asker, int offer, int result, int want) {
 // coop-six wave 4 (4g, the rejoin): the host: player p apart from its group is in the group's zone, ready, heard within 2 s, and the host ready too.
 // coop-six6 (4h, N8): where player p's own copy has its body in this town zone (its presence's stand), for its join back into the group.
 bool CoopWorldsStarStand(int player, float *pos, float *yaw, bool *indoor) {
-    if (!(player >= 3 && player <= coop::kMaxPlayers) || !On() || Player() != 1) {
+    if (!(player >= 2 && player <= coop::kMaxPlayers) || !On() || Player() != 1) { // (coop-stayer36: player 2's row too, the pair path's presence)
         return false;
     }
     const StarRow &row = g_star_rows[player - 1];
@@ -4293,6 +4298,13 @@ bool CoopWorldsStarStand(int player, float *pos, float *yaw, bool *indoor) {
     *yaw = row.stand.yaw;
     *indoor = !floor && Here().floor > 0;
     return true;
+}
+
+// coop-stayer36 (v0.3 same rules): the host: player p apart was in its group's zone before the group came there (the pair's FirstHere, per
+// player): its merge is then the stayer's, by its state, the group the arriver.
+bool CoopWorldsStarThereFirst(int player) {
+    return player >= 2 && player <= coop::kMaxPlayers && On() && Player() == 1 && g_star_rows[player - 1].heard && g_star_rows[player - 1].there_first &&
+           g_star_rows[player - 1].zone == Here();
 }
 
 bool CoopWorldsStarBackReady(int player) {
@@ -6691,6 +6703,18 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
     // coop-houseenter: this copy changed zone: it arrives wherever it goes now, the other was there first (if it is there).
     if (!(here == g_state.first_here_zone)) {
         g_state.first_here_zone = here;
+        // coop-stayer36: the host's group came into a zone: a player apart already there was there first (each row its own)
+        for (int p = 2; p <= coop::kMaxPlayers; p++) {
+            StarRow &row = g_star_rows[p - 1];
+
+            row.there_first = Player() == 1 && row.heard && row.zone == here;
+            if (row.there_first) {
+                char line[160];
+
+                std::snprintf(line, sizeof line, "star: player %d (apart from the host's group) was here first: the group arrives where it stays", p);
+                Log(line);
+            }
+        }
         if (g_state.first_here) {
             g_state.first_here = false;
             Log("there first: no longer (this copy changed zone)");

@@ -130,6 +130,8 @@ bool          PortKeyLive(unsigned key); // (rejointex: her blocks' keys bound i
 
 void CoopTownBodiesGroundLight(); // coop-bodylight (below, global)
 
+static void SeatPlaceRound(int player, const char *why); // coop-stayer36 (below: a free spot round Toan, every body's rule)
+
 namespace coop {
 
 namespace {
@@ -198,6 +200,13 @@ Indoor g_indoor;
 // coop-six5 (indoor seats): whether the body in scope last stepped indoors: her town body's g_indoor.was, a seat's own (Town::indoor).
 static bool BodyIndoors() {
     return coop::CurSlot() >= 2 ? CurTown().indoor : g_indoor.was;
+}
+// coop-stayer36: and set, the body in scope's side of the door (both fields for slot 1: its Town's and g_indoor.was)
+static void SetBodyIndoors(bool indoor) {
+    CurTown().indoor = indoor;
+    if (coop::CurSlot() < 2) {
+        g_indoor.was = indoor;
+    }
 }
 static bool g_room_shown_before = false; // coop-housefade: she was shown in the room at the step before this one
 
@@ -534,7 +543,14 @@ void PlaceAfterLoad(const char *reason) {
     // stands where their own copy had them. DC_COOP_MUTATE=spawn_moves_toan (twin): the spot-2 move as before.
     const bool one_copy_load = NetplayLinkedBySnapshot() && !Mutated("spawn_moves_toan");
 
-    if (hers && SpawnOccupied(toan, CurTown().pos) && !Mutated("spawn_one_spot") && !one_copy_load && !merge_placed) {
+    // coop-stayer36 (v0.3 same rules): one rule for every body whose stand falls on another: a free spot round Toan (SeatPlaceRound, the
+    // seats' rule at their stand word, ApplySeatStand), never moving Toan. It was player 2's spot 2 of her arrival, or Toan moved to his
+    // when he arrived last. DC_COOP_MUTATE=spawn_spot_two (twin): the spot-2 rule, as before.
+    if (SpawnOccupied(toan, CurTown().pos) && !Mutated("spawn_one_spot") && !one_copy_load && !merge_placed && !Mutated("spawn_spot_two")) {
+        ::SeatPlaceRound(player, stand.arriver == 1 ? "beside Toan: Toan arrived last on its stand" : "beside Toan: its stand fell on a body");
+        yaw = rotation[1];
+        moved = "its stand was on Toan: a free spot round him (Toan stays)";
+    } else if (hers && SpawnOccupied(toan, CurTown().pos) && !Mutated("spawn_one_spot") && !one_copy_load && !merge_placed) {
         float spot[3];
 
         if (stand.arriver == 2 || stand.arriver == kSpawnAfterEvent) {
@@ -9030,7 +9046,8 @@ static void SeatIndoorCam(const InputPadState &pad, bool held) {
 static void ApplySeatStand(int sender, const NetCommand &command, std::int64_t tick) {
     const int player = command.a & 7;
 
-    if (sender != 1 || !(player >= 3 && player <= coop::kMaxPlayers)) {
+    // (coop-stayer36, v0.3 same rules: player 2 too, its town body slot 1, in a town: the word for it comes from a town alone)
+    if (sender != 1 || !(player >= 2 && player <= coop::kMaxPlayers)) { // (coop-stayer36: player 2 too, its town body slot 1)
         return;
     }
     // coop-six6 (C3, the floor rejoin): on a floor (a & 16), the player's body there, every copy alike, where its own copy has it (its own
@@ -9072,10 +9089,10 @@ static void ApplySeatStand(int sender, const NetCommand &command, std::int64_t t
 
     TownWalker &seat = g_towns[player - 1];
 
-    seat.indoor = (command.a & 8) != 0;
     {
         coop::BodyScope body(player - 1); // (coop-foldstands: the one apply, in its body's scope)
 
+        SetBodyIndoors((command.a & 8) != 0); // (coop-stayer36: its side of the door as BodyIndoors reads it, slot 1's g_indoor.was too)
         BodyToStand(stand.pos, stand.yaw);
     }
     std::fprintf(stderr, "seats: player %d stands where its own copy had it, (%.0f %.0f %.0f), at link tick %lld\n", player, stand.pos[0], stand.pos[1],

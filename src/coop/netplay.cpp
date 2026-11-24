@@ -14303,6 +14303,11 @@ bool NetplayCatchUnderWay() {
     return g_catch.active;
 }
 
+// coop-stayer36: this copy is the arriver at a stayer's merge, not landed yet (from the link's start to its lockstep: g_link.arriving).
+bool NetplayArrivingNow() {
+    return g_link.up && g_link.arriving;
+}
+
 // coop-pt1106-lockup: in the catch-up's place, playing on till it walks and lands (the test hook's clock; its twin's too).
 bool NetplayCatchWaitsToWalk() {
     return g_catch.active && !g_solo.on && g_catch.walk_wait_said != std::chrono::steady_clock::time_point{};
@@ -15710,7 +15715,11 @@ void StarJoinStart(int k) {
     bool  indoor = false;
 
     // (coop-six6 C3: on a floor too: a = the player | 16, its body there on every copy where its own copy has it)
-    bool  stands = back && p >= 3 && (mode == GAME_MODE_EDIT || mode == GAME_MODE_DUNGEON) && CoopWorldsStarStand(p, at, &yaw, &indoor);
+    // coop-stayer36 (v0.3 same rules): player 2 too, in a town (its body where its own copy has it, as the seats'); it went on from where the
+    // group last saw it. On a floor player 2 keeps its arrival walk (the pair's; the seats' floor stand is theirs). DC_COOP_MUTATE=
+    // stand_seats_only (twin): players 3-6 alone, as before.
+    const int first_stand = mode == GAME_MODE_EDIT && !coop::Mutated("stand_seats_only") ? 2 : 3;
+    bool      stands = back && p >= first_stand && (mode == GAME_MODE_EDIT || mode == GAME_MODE_DUNGEON) && CoopWorldsStarStand(p, at, &yaw, &indoor);
 
     // (coop-six6 C3, N8 on a floor: a player that came in by the floor's entrance apart stands, on its own copy, where the entrance ends, on
     // the lead: its walker spot beside it instead, as the together opening's seats; one that walked on from there, where it is)
@@ -15772,10 +15781,23 @@ void StarJoinStart(int k) {
         sj = StarJoin{};
         return;
     }
-    // (the Hello the host links this joiner with: its state as at any link, no stayer, no entrance or cut walk)
+    // (the Hello the host links this joiner with: its state as at any link, no entrance or cut walk)
+    // coop-stayer36 (v0.3 same rules): a player back in its group's zone is the arriver at a stayer's merge, as player 2 coming back to
+    // the host alone is: the group was there first (its state, the source 1), the player comes in behind its own door's fade. Its copy's
+    // Begin then runs the pair's arriver side: its town menu or Georama parks and opens again once landed (CoopTownMenuPark), its screen
+    // held black to the lockstep (g_link.arriving), the merge's notice naming it. It said no stayer (a plain link), and the player's open
+    // menu went under the group's state set. DC_NETPLAY_MUTATE=star_back_no_stayer (twin): no stayer, as before.
     g_link.star_hello = g_link.my_hello;
     g_link.star_hello.link_source = 1;
-    g_link.star_hello.link_stayer = 0;
+    // (Not when the player was there first, the group arriving where it stays: that merge goes by the stayer's state, the group catching up;
+    // until it does, a plain link, its screen not held black: the stayer is never the one that waits. CoopWorldsStarThereFirst.)
+    const bool there_first = back && CoopWorldsStarThereFirst(p);
+
+    g_link.star_hello.link_stayer = back && !there_first && !NetplayMutated("star_back_no_stayer") ? 1 : 0;
+    if (back) {
+        std::fprintf(stderr, "netplay: star: player %d comes back %s\n", p,
+                     there_first ? "where it was first (the group arrived): a plain link" : "where its group was first: the arriver at a stayer's merge");
+    }
     g_link.star_hello.entrance_walk = 0;
     // coop-samewalk (same rules, group 6): a player 3-6 back into its group on a floor while its own arrival plays (its Hello's arrival_cut) is
     // player 2's pick join: the host names it the cut arriver (the pair's link Hello's cut_walk), so its copy says how far its own screen
@@ -23453,8 +23475,19 @@ void NetplayQueueCommand(const NetCommand &command) {
     }
 
     const int  player = g_link.player > 0 ? g_link.player : 1;
-    const bool recorded = SenderRecordsCatchup();
+    // coop-stayer36: inside a star join's own scope (its catch-up swapped in: StarJoinServe, StarJoinStart, or a datagram of the joiner's,
+    // StarJoinDatagram) the group's lockstep goes on: a command made there is the group's, queued for the lockstep, and the join's recording
+    // takes it as every lockstep command, as it is applied (StarJoinRecordCommand). It was taken as the join's alone (recorded, applied on
+    // the serving copy only): a slot record of the joiner's from apart, heard as a datagram of its while its join was served (its town menu
+    // open apart wrote Norune's request count), was fanned out on the host alone, OUT OF SYNC at J + 4. DC_NETPLAY_MUTATE=
+    // star_scope_command_alone (twin): the join's alone, as before.
+    const bool star_scope = g_link.up && g_star_blob && !NetplayMutated("star_scope_command_alone");
+    const bool recorded = !star_scope && SenderRecordsCatchup();
 
+    if (star_scope) {
+        std::fprintf(stderr, "netplay: star: command %d made inside a join's scope goes to the group's lockstep [link tick %lld]\n", (int) command.kind,
+                     (long long) g_link.tick);
+    }
     if (g_link.up && !recorded && !NetplayMutated("command_here_only")) {
         g_command_queue.push_back(command);
         return;

@@ -160,6 +160,7 @@ bool NetplayCatchupStepsAlike();
 std::int64_t NetplayCatchupStateTick();
 // coop-floorsnap: a catch-up join under way on this copy, host or joiner (from the link's start to the lockstep).
 bool NetplayCatchUnderWay();
+bool NetplayArrivingNow(); // coop-stayer36: the arriver at a stayer's merge, from its link's start to its lockstep
 bool NetplayCatchWaitsToWalk();
 bool NetplayMenuPad(int player, InputPadState &out); // coop-stage4 4c
 // coop-menushut: no link up, this copy's own player's controller (its own local menu's pad alone; false for any other player or linked)
