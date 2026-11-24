@@ -2101,6 +2101,7 @@ void BagDump(const char *label) {
     std::string line;
     char        part[64];
 
+    // sixlint: a test dump's pair (BagDump: the pair's two bags)
     for (int player = 1; player <= 2; player++) {
         const ITEM_PACK    *pack = PackOf(party, player);
         const std::int32_t *vols = (player == 1) != g_bags_swapped ? party->active_item_vol : coop::g_bag.active_item_vol;
@@ -10224,7 +10225,7 @@ void CallTick() {
 void PickRefuseApart(int to) {
     char line[200];
 
-    std::snprintf(line, sizeof line, "%s needs both players. %s has been asked to come", FloorName(selectMapNo, to), NetplayShownName(PeerPlayer()).c_str());
+    std::snprintf(line, sizeof line, "%s needs everyone here. %s has been asked to come", FloorName(selectMapNo, to), NetplayShownName(PeerPlayer()).c_str());
     SetGatherNote(Player(), line);
     std::snprintf(line, sizeof line, "apart: the floor menu's pick of %s does not take (it needs both players); player %d stays at the menu",
                   FloorName(selectMapNo, to), Player());
@@ -10249,7 +10250,7 @@ void GatherRefuseApart() {
     char                                         line[200];
 
     gameTask = GAME_TASK_PLAY;
-    std::snprintf(line, sizeof line, "%s needs both players. %s has been asked to come", FloorName(selectMapNo, to), NetplayShownName(PeerPlayer()).c_str());
+    std::snprintf(line, sizeof line, "%s needs everyone here. %s has been asked to come", FloorName(selectMapNo, to), NetplayShownName(PeerPlayer()).c_str());
     SetGatherNote(Player(), line);
     std::snprintf(line, sizeof line, "apart: the gate to %s does not open (it needs both players); player %d stays on floor %d", FloorName(selectMapNo, to),
                   Player(), to);
@@ -10922,6 +10923,7 @@ static void TestApartDoor() {
     static bool        talk_heard = false;
     float              x = 0.0f, z = 0.0f, y = 0.0f, yaw = 0.0f;
 
+    // sixlint: a test hook's pair (DC_WORLDS_TEST_APART_DOOR: player 1 or 2)
     if (after_talk && !talk_heard && spec != nullptr && Player() == who && (who == 1 || who == 2) && g_state.apart) {
         const Heard &other = g_heard[2 - who];
 
@@ -12147,6 +12149,7 @@ ItemPick g_item_pick;
 
 // A player linked with this copy on its floor now (players 1 and 2; coop-six6: and players 3-6 with copies of their own in the lockstep).
 bool ItemSceneLinked(int player) {
+    // sixlint: players 1 and 2 are the pair's, always linked here; 3-6 when their copy plays (NetplayCopyPlays)
     return player >= 1 && player <= coop::kMaxPlayers && (player <= 2 || NetplayCopyPlays(player)) && g_state.up && !g_state.apart;
 }
 

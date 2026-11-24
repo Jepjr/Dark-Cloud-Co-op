@@ -952,7 +952,7 @@ bool SteamCoreLine(std::uint64_t to, char *line, std::size_t size) {
 
     // (coop-punchlog: a three-letter POP, as most are, has a zero top byte: skipped, not taken for the end.)
     for (int i = 0; i < 4; i++) {
-        char c = (char) ((pop >> (8 * (3 - i))) & 0xFF);
+        char c = (char) ((pop >> (8 * (3 - i))) & 0xFF); // sixlint: a byte's shift, no player
 
         if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) {
             relay[letters++] = c;

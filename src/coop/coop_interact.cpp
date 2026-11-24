@@ -2098,7 +2098,7 @@ float PartnerGlowDrawn() {
 
 bool PartnerPresentationLight(const float *stood, sceVu0FMATRIX light, sceVu0FMATRIX colour) {
     // Her old path's own light (unlinked, present_lockstep), else retail's from her copy's engine when the Atla is hers (coop-opt7e).
-    return AtlaLight(stood, light, colour) || PresentLight(CurSlot() == kPartnerSlot ? ActorNumber(1) : BodyPlayer(), stood, light, colour); // (coop-six6)
+    return AtlaLight(stood, light, colour) || PresentLight(BodyPlayer(), stood, light, colour); // (coop-six6)
 }
 
 float PartnerLightDrawn() {
@@ -5386,7 +5386,7 @@ void BoneDoorTest() {
 
     if (away && !away_sent && clock == 20 && !CoopWorldsApart()) {
         away_sent = true;
-        CoopWorldsTestAway(coop::OtherOf(who_env));
+        CoopWorldsTestAway(coop::OtherOf(who_env)); // sixlint: a test hook's pair
     }
     if (away && away_sent && CoopWorldsApart() && NetplayRole() == who_env) {
         clock = ++local;
@@ -6364,7 +6364,7 @@ void ItemSceneTest() {
     }
     done = 1;
     user = apart ? 1 : std::atoi(spec); // (apart: the game's player is this copy's own, the picker's player 1)
-    if (user != 1 && user != 2) {
+    if (user != 1 && user != 2) { // sixlint: a test hook's pair
         return;
     }
 

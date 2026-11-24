@@ -623,6 +623,11 @@ bool PromptAsksPartner() {
     return g_prompt.active && AskedOf() == 2; // (coop-six6: the player asked, by number; with two players asker 0's question)
 }
 
+// coop-lintdown (Jep 11-23, same rules for everyone): whether a question waits for this player's answer (any of 1-6).
+bool PromptAsks(int player) {
+    return g_prompt.active && AskedOf() == player;
+}
+
 bool PromptSwapOpen() {
     return g_prompt.active && !g_prompt.revive;
 }

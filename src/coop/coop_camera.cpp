@@ -1126,9 +1126,11 @@ void EntranceArrivalOffsets(const EntranceArrival *in, int n, int *out) {
 // in ticks (x-entrance-forest-window: player 1 walked in 0 ticks after player 2, who led by 1 ms, and the tie went to the lower
 // player number: the walker's entrance began with the lead's, 0.0 apart); a gap below 0 (the walker's clock a tick ahead) is 0.
 // DC_COOP_MUTATE=entrance_offset_tie (twin, x-entrwin-plan): the gap as it came, the tie by player number, as before.
-int EntranceWalkerOffset(int player, int gap) {
-    const int             after = CoopMutate("entrance_offset_tie") || gap > 0 ? gap : player < coop::OtherOf(player) ? 1 : 0;
-    const EntranceArrival arrivals[2] = {{coop::OtherOf(player), 0}, {player, after}};
+// coop-lintdown (Jep 11-23, same rules for everyone): the lead is the one the window named (the catch-up's source), any player 1-6; it
+// was "the other of two" (a walker 3's lead player 0; the offsets the same, the lead first on a tie either way).
+int EntranceWalkerOffset(int player, int lead, int gap) {
+    const int             after = CoopMutate("entrance_offset_tie") || gap > 0 ? gap : player < lead ? 1 : 0;
+    const EntranceArrival arrivals[2] = {{lead, 0}, {player, after}};
     int                   at[2] = {0, -1};
 
     EntranceArrivalOffsets(arrivals, 2, at);
@@ -2395,6 +2397,7 @@ int CameraOn(int port, int game, CameraButton button) {
 }
 
 float BodySteerAngle(float camera) {
+    // sixlint: player 2's body reads the partner port (port 1: its routed pad, the unlinked two-pad mode, a Georama builder's route); 3-6 have no port
     if (BodyPlayer() == 2) {
         return SteerAngle(1, camera);
     }
@@ -3247,7 +3250,7 @@ void ArrivalWalkEndAtResync() {
     g_arrival_walk = ArrivalWalk{};
 }
 
-void EntranceWalkStart(int player, int walker, int gap) {
+void EntranceWalkStart(int player, int walker, int gap, int lead) {
     const ArrivalTrail &t = g_arrival_trail;
     const int           key = FloorKey();
     const bool          recording = t.recording == key;
@@ -3271,7 +3274,7 @@ void EntranceWalkStart(int player, int walker, int gap) {
     // gap after it. Within the window the walker's entrance starts its arrival-order offset after the lead's: held at its start
     // till then, or begun that far in already (the merge's black took longer). Outside it, from its start now, as before.
     {
-        int at[2] = {0, EntranceWalkerOffset(player, gap)}; // (cand1112c: the window's lead first on a tie)
+        int at[2] = {0, EntranceWalkerOffset(player, lead, gap)}; // (cand1112c: the window's lead first on a tie)
         const bool staggered = recording && at[1] >= 0 && gap <= kArrivalWindow && !CoopMutate("entrance_arrivals_unstaggered");
 
         // coop-entrance2 round 6 (Jep 11-12, "no clipping anywhere"; x-entrwin-late on the forest: 6.3 apart, her held first frame on
@@ -3444,10 +3447,15 @@ void EntrancePlanTest() {
         std::fprintf(stderr, "\n");
     }
     // cand1112c: a window walker's start after the lead's, by the walker's player and its gap in ticks (the lead first on a tie)
+    // (coop-lintdown: each walker behind each lead it can have, "w<walker>/l<lead>@<gap> <offset>")
     std::fprintf(stderr, "coop: entrance walker offsets:");
-    for (int player = 1; player <= 2; player++) {
-        for (int gap : {-1, 0, 3}) {
-            std::fprintf(stderr, " p%d@%d %d", player, gap, EntranceWalkerOffset(player, gap));
+    for (int lead = 1; lead <= 3; lead++) {
+        for (int player = 1; player <= 3; player++) {
+            for (int gap : {-1, 0, 3}) {
+                if (player != lead) {
+                    std::fprintf(stderr, " w%d/l%d@%d %d", player, lead, gap, EntranceWalkerOffset(player, lead, gap));
+                }
+            }
         }
     }
     std::fprintf(stderr, "\n");

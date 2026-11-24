@@ -158,6 +158,11 @@ float   g_on_gate_user[4] = {};  // (coop-samevote: DC_COOP_DUNTEST_ON_GATE's pl
 float   g_on_gate_near[4] = {};
 bool    g_on_gate_held = false;
 
+// The driver's other player (DC_COOP_DUNTEST_WHO names the user, 1 or 2: the driver's pair by design, a test hook).
+int Other() {
+    return coop::OtherOf(g_test.who); // sixlint: the driver's pair (DC_COOP_DUNTEST_WHO 1 or 2)
+}
+
 float *UserPos(int who) {
     return who == 1 ? CharaMain.pos : CurBody().pos;
 }
@@ -483,7 +488,7 @@ bool Place() {
         if (const char *down = TestEnv("DC_COOP_DUNTEST_DOWN"); down != nullptr && *down != '0') {
             const char *colon = std::strchr(down, ':');
             const auto  along = [&](const char *text) { return text[0] == 'r' ? (float) std::atof(text + 1) * event.radius : (float) std::atof(text); };
-            const int   other = OtherOf(g_test.who);
+            const int   other = Other();
 
             if (colon != nullptr) {
                 sceVu0FVECTOR body, user_at;
@@ -502,7 +507,7 @@ bool Place() {
                          DistVector(UserPos(other), UserPos(g_test.who)), knocked ? "down" : "FAIL not down");
         }
         std::fprintf(stderr, "duntest: put p%d on %s chest event %d (box %d, kind %d, trap %d, item %d, reach %.0f), other %.0f away\n", g_test.who, what,
-                     chosen, event.index, box.kind, box.trap_no, box.item_no, event.radius, DistVector(event.pos, UserPos(coop::OtherOf(g_test.who))));
+                     chosen, event.index, box.kind, box.trap_no, box.item_no, event.radius, DistVector(event.pos, UserPos(Other())));
         return true;
     }
 
@@ -555,7 +560,7 @@ bool Place() {
             g_test.spot[2] = NowDngMap->atra[g_test.box].pos[2] + 11.0f * cosf(yaw);
 
             // ... and the other player 35 out behind her on the same bearing, facing the ball, so the other's camera has both in view
-            const int     other = coop::OtherOf(g_test.who);
+            const int     other = Other();
             const float   side_yaw = yaw;
             sceVu0FVECTOR there = {NowDngMap->atra[g_test.box].pos[0] + 35.0f * sinf(side_yaw), UserPos(other)[1],
                                    NowDngMap->atra[g_test.box].pos[2] + 35.0f * cosf(side_yaw), 1.0f};
@@ -581,7 +586,7 @@ bool Place() {
     // retail's MonsterDamage) 200 behind the other player, along the way the other faces (whose camera follows behind, facing
     // that way): the hit is behind the other's view on the other's copy. The user stands at it, as the hitter would.
     if (o == "thunder") {
-        const int     other = coop::OtherOf(g_test.who);
+        const int     other = Other();
         const float  *there = UserPos(other);
         float         yaw = 0.0f;
         sceVu0FVECTOR ahead = {0.0f, 0.0f, 1.0f, 0.0f};
@@ -632,7 +637,7 @@ bool Place() {
         // her attachment's message until he got up): player 1 by his co-op down (PlayerGoesDown), the partner by her fall.
         if (TestEnvInt("DC_COOP_DUNTEST_DOWN", 0) != 0) {
             const bool down = g_test.who == 2 ? PlayerGoesDown() : (PartnerFalls("duntest"), true);
-            std::fprintf(stderr, "duntest: p%d knocked down as the drop falls: %s\n", coop::OtherOf(g_test.who), down ? "down" : "FAIL not down");
+            std::fprintf(stderr, "duntest: p%d knocked down as the drop falls: %s\n", Other(), down ? "down" : "FAIL not down");
         }
         // coop-stealback: DC_COOP_DUNTEST_FULL=1 fills the getter's bag with the item first (player 1's the party's pack, retail's
         // GetItem; player 2's own bag), so walking onto the drop is refused ("can't carry")
@@ -654,7 +659,7 @@ bool Place() {
         RandomItem->Set(at, 101, o == "gold" ? 50 : -1, o == "gold" ? -1 : g_test.item);
         sceVu0CopyVector(g_test.spot, at);
         std::fprintf(stderr, "duntest: put p%d on %s: dropped at (%.0f %.0f %.0f), item %d, other %.0f away\n", g_test.who, what, at[0], at[1], at[2],
-                     g_test.item, DistVector(at, UserPos(coop::OtherOf(g_test.who))));
+                     g_test.item, DistVector(at, UserPos(Other())));
         return true;
     }
 
@@ -668,12 +673,12 @@ bool Place() {
         g_test.item = TestEnvInt("DC_COOP_DUNTEST_ITEM", (int) ITEM_BREAD);
         if (TestEnvInt("DC_COOP_DUNTEST_DOWN", 0) != 0) {
             const bool down = g_test.who == 2 ? PlayerGoesDown() : (PartnerFalls("duntest"), true);
-            std::fprintf(stderr, "duntest: p%d knocked down as the drop falls: %s\n", coop::OtherOf(g_test.who), down ? "down" : "FAIL not down");
+            std::fprintf(stderr, "duntest: p%d knocked down as the drop falls: %s\n", Other(), down ? "down" : "FAIL not down");
         }
         StealSet(at, g_test.item, hitter);
         sceVu0CopyVector(g_test.spot, at);
         std::fprintf(stderr, "duntest: put p%d on steal: item %d stolen by member %d at (%.0f %.0f %.0f), other %.0f away\n", g_test.who, g_test.item, hitter,
-                     at[0], at[1], at[2], DistVector(at, UserPos(coop::OtherOf(g_test.who))));
+                     at[0], at[1], at[2], DistVector(at, UserPos(Other())));
         return true;
     }
 
@@ -747,7 +752,7 @@ bool Place() {
     // coop-farcull: far: the user on the floor's event farthest (flat) from the other player, where the floor holds them (SlotSpot):
     // across the floor from the other (DC_COOP_DUNTEST_ALSO=far: him across the floor from her mimic).
     if (o == "far") {
-        const float       *other = UserPos(coop::OtherOf(g_test.who));
+        const float       *other = UserPos(Other());
         CDungeonEventData *spot = nullptr;
         float              best = -1.0f;
 
@@ -768,7 +773,7 @@ bool Place() {
         g_test.event = (int) (spot - NowEventMan->event);
         sceVu0CopyVector(g_test.spot, spot->pos);
         SlotSpot(spot);
-        std::fprintf(stderr, "duntest: put p%d far, on event %s, %.0f from p%d\n", g_test.who, spot->event->name, best, coop::OtherOf(g_test.who));
+        std::fprintf(stderr, "duntest: put p%d far, on event %s, %.0f from p%d\n", g_test.who, spot->event->name, best, Other());
         return true;
     }
 
@@ -801,7 +806,7 @@ bool Place() {
                 circle.timer = 0.0f;
                 g_test.box = (int) (&circle - NowDngMap->trap_circle);
                 std::fprintf(stderr, "duntest: put p%d on trap circle %d kind %d, other %.0f away\n", g_test.who, g_test.box, circle.kind,
-                             DistVector(circle.pos, UserPos(coop::OtherOf(g_test.who))));
+                             DistVector(circle.pos, UserPos(Other())));
                 return true;
             }
         }
@@ -1085,7 +1090,7 @@ void Descend(int floor) {
     PutAt(g_test.who, out->pos);
     CoopWorldsTestGameFlags(); // coop-dunload: DC_WORLDS_TEST_GAME_FLAG, as a test's warp sets it (this tick is shared)
     std::fprintf(stderr, "duntest: descend: floor %d gate open, p%d put on %s (other %.0f away)\n", (int) UserStatus->cur_floor, g_test.who, out->event->name,
-                 DistVector(out->pos, UserPos(coop::OtherOf(g_test.who))));
+                 DistVector(out->pos, UserPos(Other())));
 }
 
 // coop-atlaapart: DC_COOP_DUNTEST_APART_ATLA=N (with descend): after N ticks of play apart on a floor, this copy's own player is
@@ -1361,7 +1366,7 @@ void PutOffsets() {
             continue;
         }
 
-        int   who = std::strcmp(name, "DC_COOP_DUNTEST_FROM") == 0 ? g_test.who : coop::OtherOf(g_test.who);
+        int   who = std::strcmp(name, "DC_COOP_DUNTEST_FROM") == 0 ? g_test.who : Other();
         float at[4] = {g_test.spot[0] + dx, UserPos(who)[1], g_test.spot[2] + dz, 1.0f};
 
         PutAt(who, at);
@@ -1399,7 +1404,7 @@ static void WakeBesideOther() {
 
         // DC_COOP_DUNTEST_WAKE_USER=1: beside the user instead, who is placed (the same spot every run).
         static const bool by_user = TestEnvOn("DC_COOP_DUNTEST_WAKE_USER");
-        const int         whom = by_user ? g_test.who : coop::OtherOf(g_test.who);
+        const int         whom = by_user ? g_test.who : Other();
         const float      *beside = UserPos(whom);
         float             at[4] = {beside[0] + (float) distance, beside[1], beside[2], 1.0f};
 
@@ -1700,10 +1705,10 @@ void DunTestTick(std::int64_t tick) {
         // placed (on both copies, as a script's _SET_IBOX drops B4's miniboss boxes), so the other has a box of its own in sight
         // through the user's opening.
         if (placed && TestEnvOn("DC_COOP_DUNTEST_BOX_BESIDE")) {
-            const float  *other = UserPos(coop::OtherOf(g_test.who));
+            const float  *other = UserPos(Other());
             sceVu0FVECTOR beside = {other[0] + 20.0f, other[1], other[2], 1.0f};
 
-            std::fprintf(stderr, "duntest: a box beside p%d at (%.0f %.0f %.0f): event %d\n", coop::OtherOf(g_test.who), beside[0], beside[1], beside[2],
+            std::fprintf(stderr, "duntest: a box beside p%d at (%.0f %.0f %.0f): event %d\n", Other(), beside[0], beside[1], beside[2],
                          NowDngMap->SetTreasureBox(beside, ITEM_BREAD, TREASURE_BOX_SMALL, 0));
         }
 
@@ -1778,7 +1783,7 @@ void DunTestTick(std::int64_t tick) {
         const DunTest kept = g_test;
 
         g_test.object = TestEnv("DC_COOP_DUNTEST_ALSO");
-        g_test.who = coop::OtherOf(kept.who);
+        g_test.who = 3 - kept.who; // sixlint: the driver's pair (DC_COOP_DUNTEST_WHO 1 or 2)
         const bool placed = Place();
 
         std::fprintf(stderr, "duntest: other p%d at %s: %s\n", g_test.who, g_test.object.c_str(), placed ? "placed" : "none on the floor");
@@ -1795,8 +1800,8 @@ void DunTestTick(std::int64_t tick) {
 
     if (g_test.second >= 0 && clock >= g_test.second) {
         g_test.second = -1;
-        PutAt(coop::OtherOf(g_test.who), g_test.spot);
-        std::fprintf(stderr, "duntest: put p%d on the same spot\n", coop::OtherOf(g_test.who));
+        PutAt(Other(), g_test.spot);
+        std::fprintf(stderr, "duntest: put p%d on the same spot\n", Other());
     }
 
     if (g_test.floor != floor) {

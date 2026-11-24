@@ -55,8 +55,8 @@ const char *PlayerColourName(int player);
 // coop-six (wave 0): the other one of two players (1 <-> 2). Only for the two-copy link of today: each caller marks a place that
 // becomes a loop over the present players (wave 2) or the peer table (waves 3-4) before a 3rd may join (six-players.md). New code
 // loops over players instead; debug\build\sixlint.py counts the callers and refuses more.
-constexpr int OtherOf(int player) {
-    return 3 - player;
+constexpr int OtherOf(int player) { // sixlint: the pair's own helper (its callers are the counted sites)
+    return 3 - player; // sixlint: (its body)
 }
 
 // The player table.

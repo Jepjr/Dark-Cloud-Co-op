@@ -672,7 +672,7 @@ static bool StartAtla(int player, int active) {
 // pose per body slot (coop_interact g_atla_poses). DC_COOP_MUTATE=atla_p2_only (twin): players 3-6's Atlas on the old path (TakeAtla).
 // DC_COOP_MUTATE=present_p2_only (twin): players 1 and 2 alone, as before.
 static bool PresentRunsFor(int player, int active) {
-    if (player == 1 || player == 2) {
+    if (player == 1 || player == 2) { // sixlint: players 1 and 2 always have a copy (the pair's, or this one unlinked); 3-6 their star copy
         return true;
     }
     return player >= 3 && player <= kMaxPlayers && NetplayCopyPlays(player) && !Mutated("present_p2_only") &&

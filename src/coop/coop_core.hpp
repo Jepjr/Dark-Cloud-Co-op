@@ -239,7 +239,7 @@ bool BodyStands(int slot);
 void SeatMembersTick(); // coop-six5: a seat's test member, in the lockstep's tick alone (coop_core.cpp)
 
 inline int BodyPlayer() {
-    return CurSlot() == kPartnerSlot ? 2 : CurSlot() + 1;
+    return CurSlot() + 1; // (the partner slot's, 1, is player 2: by number for every body)
 }
 
 // coop-six5 F0b (wave 5's base, six-wave5.md): the body this copy PRESENTS (its camera, HUD, menus, talks follow it): player 1's copy

@@ -720,6 +720,7 @@ namespace {
 // The bag a player past the first keeps (player 2: g_bag, a later player: g_more), or null.
 P2Bag *OwnBagOf(int player) {
     // (coop-six5 M5: a later player's sized as the party's when first asked, MoreBag: a star copy's has no seat to seed it)
+    // sixlint: player 2's bag is g_bag (its own record in the state set and the save), players 3-6 g_more (MoreBag)
     return player == 2 ? &Bag() : player > 2 && player <= kMaxPlayers ? &MoreBag(player - 1) : nullptr;
 }
 } // namespace

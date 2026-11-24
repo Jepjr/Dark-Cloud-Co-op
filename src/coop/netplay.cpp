@@ -1547,6 +1547,7 @@ private:
 };
 
 // coop-six (wave 0): the player at the other end of the link (two copies link today; wave 3 gives each peer its own).
+// sixlint: the link's other end (a link joins two copies): its own definition
 int LinkPeerPlayer() {
     const int named = LinkPeer().player; // coop-six wave 3: the peer's own (Open names peer 0's; a star host each joiner's)
 
@@ -1556,6 +1557,7 @@ int LinkPeerPlayer() {
 // coop-foldlink (v0.3 same rules): the player who catches up in a catch-up: the link's peer when this copy is the source (the one that
 // stayed), else this copy's own player. It was the source's "other of the two": player 2 for a player 3 catching up to the host.
 int CatcherPlayer() {
+    // sixlint: the link's other end (a link joins two copies)
     return g_link.source == g_link.player ? LinkPeerPlayer() : g_link.player;
 }
 
@@ -2252,6 +2254,7 @@ void SayLeaving(std::int64_t apart_at = -1, bool ended = false, bool ending = fa
     }
     g_link.told_session = g_link.session;
 
+    // sixlint: the link's other end (a link joins two copies)
     std::fprintf(stderr, "netplay: told player %d this copy is leaving\n", LinkPeerPlayer());
 }
 
@@ -2272,6 +2275,7 @@ void SayGaveUp() {
         LinkSend(&leave, sizeof leave);
     }
     g_link.told_session = g_link.session;
+    // sixlint: the link's other end (a link joins two copies)
     std::fprintf(stderr, "netplay: told player %d this copy gave up the catch-up\n", LinkPeerPlayer());
 }
 
@@ -2523,6 +2527,7 @@ std::string PeerName(const NetplayHello &peer) {
         from = "its Hello's profile";
     }
     if (name.empty()) {
+        // sixlint: a peer with no number: the link's other end
         name = "Player " + std::to_string(peer.player >= 1 && peer.player <= 6 ? (int) peer.player : LinkPeerPlayer());
         from = "no profile";
     }
@@ -2569,6 +2574,7 @@ struct AreaLine {
 
 AreaLine AreaNotice(bool entered, int mover) {
     static const char *const names[6] = {"Toan", "Xiao", "Goro", "Ruby", "Ungaga", "Osmond"};
+    // sixlint: an unnamed mover (and the twin notice_names_other): the link's other end
     const int                who = mover >= 1 && mover <= coop::kMaxPlayers && !NetplayMutated("notice_names_other") ? mover : LinkPeerPlayer();
     int                      chara = -1;
     AreaLine                 line;
@@ -2816,6 +2822,7 @@ void JoinLoadNoteDropOf(std::uint64_t id) {
     if (mode == GAME_MODE_DUNGEON && UserStatus != nullptr && !CoopWorldsApart() && CoopWorldsHereFloor() >= 0 && !NetplayMutated("rejoin_forgets_floor")) {
         g_join_drops[id] = JoinDrop{(int) selectMapNo, (int) UserStatus->cur_floor, g_floor_builds};
         std::fprintf(stderr, "joinload: player %d (id %016llx) dropped on dungeon %d floor %d (build %d): a new copy of it rejoins beside player 1 while he is there\n",
+                     // sixlint: the link's other end (a link joins two copies)
                      LinkPeerPlayer(), (unsigned long long) id, (int) selectMapNo, (int) UserStatus->cur_floor + 1, g_floor_builds);
     } else {
         g_join_drops.erase(id);
@@ -3548,6 +3555,7 @@ void Close(const char *why) {
     }
     g_apart_mover = 0;
     std::fprintf(stderr, "netplay: link down at tick %lld: %s; this copy plays on alone and waits for player %d\n", (long long) g_link.tick,
+                 // sixlint: the link's other end (a link joins two copies)
                  why, LinkPeerPlayer());
     g_link.up = false;
     g_keepalive_on = false;
@@ -3656,6 +3664,7 @@ void Diagnose() {
 
     for (int k = 0; k < kNetSocketPeers; k++) {
         const Peer &p = g_link.peers[k];
+        // sixlint: the link's other end (a link joins two copies)
         const int   who = k == 0 ? LinkPeerPlayer() : p.player;
 
         if (who == 0) {
@@ -3717,6 +3726,7 @@ struct MergeSource {
 
 // The end of this link (this copy's player and its peer's: a link has two ends, a star's too) that is not `player`.
 int LinkOtherEnd(int player) {
+    // sixlint: the link's other end (a link joins two copies)
     return player == g_link.player ? LinkPeerPlayer() : g_link.player;
 }
 
@@ -3746,6 +3756,7 @@ MergeSource MergeSourceWord(const NetplayHello &mine) {
         return MergeSource{};
     }
     // (this copy stayed: its own player's state; else the other's)
+    // sixlint: the link's other end (a link joins two copies)
     return MergeSource{stay != 0 ? g_link.player : LinkPeerPlayer(), true};
 }
 
@@ -3767,6 +3778,7 @@ void JoinRefusedHere(const std::string &refusal) {
 }
 
 bool Begin(const NetplayHello &mine) {
+    // sixlint: the link's other end (a link joins two copies)
     const int peer_player = LinkPeerPlayer(); // (this link's other end, all through Begin)
 
     // A host told no address answers whoever said Hello: its link Hello. coop-sixseats (the v0.3 setup, three seats on one PC: the third never
@@ -4486,6 +4498,7 @@ bool Handshake() {
     auto         sent = start - std::chrono::seconds(1);
 
     SetWaiting(g_link.status, sizeof g_link.status, g_link.player);
+    // sixlint: the link's other end (a link joins two copies)
     std::fprintf(stderr, "netplay: waiting for player %d\n", LinkPeerPlayer());
 
     // Test hook (DC_NETPLAY_TEST_LINK_SECOND=1, coop-linkrace): this copy links once the other copy's link traffic has come
@@ -4493,6 +4506,7 @@ bool Handshake() {
     static const bool second = TestEnvOn("DC_NETPLAY_TEST_LINK_SECOND");
 
     if (second) {
+        // sixlint: the link's other end (a link joins two copies)
         std::fprintf(stderr, "netplay: test: the first link waits for player %d's link traffic\n", LinkPeerPlayer());
     }
 
@@ -4500,6 +4514,7 @@ bool Handshake() {
         auto now = std::chrono::steady_clock::now();
 
         if (const auto waited = std::chrono::duration_cast<std::chrono::milliseconds>(now - start).count(); waited > FirstWaitMs()) {
+            // sixlint: the link's other end (a link joins two copies)
             std::fprintf(stderr, "netplay: player %d has not come; this copy plays alone and keeps waiting\n", LinkPeerPlayer());
             // coop-slowrows (WS6): how long the first wait held this copy; a test whose host plays alone first reads it
             // (a host left on the minute's default cost every fixture join 60 s before its load).
@@ -4518,6 +4533,7 @@ bool Handshake() {
             return false;
         }
         if (QaStopInWait()) {
+            // sixlint: the link's other end (a link joins two copies)
             std::fprintf(stderr, "netplay: the stop file ended the wait for player %d\n", LinkPeerPlayer());
             return false;
         }
@@ -5049,6 +5065,7 @@ bool Open() {
     g_link.session = NewSession();
 
     NetSocketJoinerPorts(g_link.player != 1);
+    // sixlint: the link's other end (a link joins two copies): its port
     if (!NetSocketOpen(config.port + g_link.player, config.peer.c_str(), config.port + LinkPeerPlayer())) {
         return false;
     }
@@ -5106,6 +5123,7 @@ bool Open() {
     {
         const std::size_t colon = config.peer.rfind(':');
         const bool        named = colon != std::string::npos && config.peer.rfind("steam:", 0) != 0 && !NetplayMutated("peer_port_twice");
+        // sixlint: the link's other end (a link joins two copies): its port
         const std::string usual = named ? std::string() : ":" + std::to_string(config.port + LinkPeerPlayer());
 
         std::fprintf(stderr, "netplay: player %d, listening on %d, peer %s%s, input delay %d ticks\n", g_link.player, config.port + g_link.player,
@@ -8956,6 +8974,7 @@ void CatchReceiverTick() {
         g_rx.player = (std::uint32_t) g_link.player;
         g_rx.session = g_link.session;
         g_rx.peer_session = LinkPeer().peer_hello.session;
+        // sixlint: the link's other end (a link joins two copies)
         g_rx.peer_player = (std::uint32_t) LinkPeerPlayer(); // coop-foldlink: the pieces' sender (was the other of the two)
         g_rx.id = g_catch.in_id;
         g_rx.done = g_catch.in_done;
@@ -9021,6 +9040,7 @@ void CatchReceiveWhole(RxItem &item) {
     Chunk head{};
 
     head.magic = kChunkMagic;
+    // sixlint: the link's other end (a link joins two copies)
     head.player = (std::uint32_t) (LinkPeerPlayer());
     head.session = item.session;
     head.tick = item.tick;
@@ -13131,7 +13151,7 @@ void EnterLockstep(std::int64_t join) {
         int                         plan[2] = {0, 0};
 
         coop::EntrancePlan(arrivals, 2, 2, plan);
-        coop::EntranceWalkStart(g_link.entrance_walk, plan[1] >= 2 ? plan[1] : 2, g_link.entrance_gap);
+        coop::EntranceWalkStart(g_link.entrance_walk, plan[1] >= 2 ? plan[1] : 2, g_link.entrance_gap, g_link.source);
         g_link.entrance_walk = 0;
     }
     JoinStateTaken(join); // coop-p2skin: a catch-up join's replay showed nothing (NetplayCatchingUp)
@@ -13343,6 +13363,7 @@ bool PlaysOnToSplit() {
 
     if (!LinkPeer().apart_heard) {
         LinkPeer().apart_heard = true;
+        // sixlint: the link's other end (a link joins two copies)
         std::fprintf(stderr, "netplay: player %d went apart at tick %lld; this copy, at tick %lld%s, %s\n", LinkPeerPlayer(),
                      (long long) LinkPeer().peer_apart_at, (long long) g_link.tick, g_catch.active ? " (still replaying the catch-up)" : "",
                      on ? "plays on to it" : "stops here (close_on_leave)");
@@ -16529,6 +16550,7 @@ struct ServeAgree {
 ServeAgree g_serve_agree;
 
 void ApplyServeRead(int player, const NetCommand &command, std::int64_t tick) {
+    // sixlint: the serve harness's pair (a test pair of copies)
     if (player < 1 || player > 2) {
         return;
     }
@@ -17201,6 +17223,7 @@ void ApplyQuit(int player, const NetCommand &, std::int64_t tick) {
 // coop-hostquit: netplay.hpp. The host's quit as Close takes a Leave that says it ended the session (kLeaveEnded); another
 // player's as Close takes a Leave or a drop: the notice, and this copy plays on alone, the pair as a dropped link leaves it.
 void NetplayPeerLeftWord(int player, int ended) {
+    // sixlint: the link's other end (a link joins two copies)
     if (!g_link.up || player != LinkPeerPlayer() || LinkPeer().peer_left) {
         return;
     }
@@ -17392,6 +17415,7 @@ struct LinkCheck {
 
 // True: the other copy is gone (said why). quiet: ms since its last word (a datagram of the link's, or its Busy).
 bool LinkedCheckIn(LinkCheck &c, std::int64_t tick, long long quiet, int after) {
+    // sixlint: the link's other end (a link joins two copies)
     const int  other = LinkPeerPlayer();
     const auto now = std::chrono::steady_clock::now();
     const auto since = [&](std::chrono::steady_clock::time_point at) {
@@ -19021,6 +19045,7 @@ void NetplayTick() {
                     Close("the other copy gave up the catch-up");
                     return;
                 }
+                // sixlint: the link's other end (a link joins two copies)
                 std::snprintf(why, sizeof why, LinkPeer().peer_left_done ? "player %d left at the end of its run" : "player %d left", LinkPeerPlayer());
                 Close(why);
                 return;
@@ -19055,6 +19080,7 @@ void NetplayTick() {
                 static std::uint32_t forgot = 0;
 
                 std::fprintf(stderr, "netplay: the wait for player %d's tick %lld gave up after %lld ms (its last Busy %lld ms ago, %lld datagrams heard)\n",
+                             // sixlint: the link's other end (a link joins two copies)
                              LinkPeerPlayer(), (long long) tick, (long long) ms(start),
                              LinkPeer().peer_busy_at == std::chrono::steady_clock::time_point{} ? -1LL : (long long) ms(LinkPeer().peer_busy_at),
                              (long long) LinkPeer().heard_datagrams);
@@ -19063,6 +19089,7 @@ void NetplayTick() {
                     forgot = was;
                     LinkPeer().last_peer_session = 0;
                     std::fprintf(stderr, "netplay: nothing of player %d's came under its session %08x in that link: a link of this copy's alone; "
+                                         // sixlint: the link's other end (a link joins two copies)
                                          "its session may start the next\n", LinkPeerPlayer(), (unsigned) was);
                 }
                 return;
@@ -19136,6 +19163,7 @@ void NetplayTick() {
         LinkCheck &check = wait_check;
         double waited = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
         if (check.probes > 0 || check.rounds > 0) { // coop-falsedrop
+            // sixlint: the link's other end (a link joins two copies)
             std::fprintf(stderr, "netplay: player %d answered the check-in (its tick %lld came) after %d probes, %.0f ms: still here\n", LinkPeerPlayer(),
                          (long long) tick, check.rounds * kCheckProbes + check.probes, waited);
         }

@@ -14,6 +14,8 @@ namespace coop {
 
 // Whether a question is waiting for player 2's answer (pad 2's Cross and Circle are then its).
 bool PromptAsksPartner();
+// coop-lintdown: whether a question waits for player's answer (1 up, any of 1-6): its Cross and Circle are the question's.
+bool PromptAsks(int player);
 // coop-pt1111k: whether a swap question (not the revive one) is open now.
 bool PromptSwapOpen();
 // coop-dpadmenus: whether the question open now (the swap question or the revive one, shown or still waiting) names this player as its

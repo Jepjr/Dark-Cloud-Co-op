@@ -1111,7 +1111,7 @@ void WearParityTick() {
     up = -1;
 
     for (const auto &[name, fraction] : {std::pair{"tenth", 0.1f}, std::pair{"twentieth", 0.05f}, std::pair{"break", 0.0f}}) {
-        for (int player = 1; player <= 2; player++) {
+        for (int player = 1; player <= 2; player++) { // sixlint: a test hook's pair (player 1 and the partner body in scope)
             const int    chara = player == 1 ? UserStatus->cur_chara : CurBody().loaded_chara;
             WEAPON_HAVE *weapon = &UserStatus->chara_weapons[chara][(int) UserStatus->equipped_weapon_slot[chara]];
             const WEAPON_HAVE kept = *weapon;
@@ -2621,7 +2621,7 @@ void StepShots() {
     StepThrows();
     StepKills();
 
-    if (g_ring.loaded && CurSlot() == kPartnerSlot) { // coop-six: the one ring effect, stepped once a tick
+    if (g_ring.loaded && CurSlot() == kPartnerSlot) { // sixlint: once a tick (the one ring effect, on the first body's step)
         g_ring.effect.Step();
     }
 
@@ -3228,12 +3228,13 @@ int CombatPressCount() {
 // seats) swing, charge, lock on and guard as hers, while what reads player 2's bag or prompts (the item slot and Square's use,
 // send and key pick, the panel, Cross on a chest or door, the test bots) stays the partner body's until bags are per player.
 bool CombatInput(const InputPadState &live_pad, bool live_cross_pressed) {
+    // sixlint: the partner body's own port things: its test bots, the old panel, its key picker (players 3-6 open theirs by OpenKeyPickFor)
     const bool partner_body = CurSlot() == kPartnerSlot;
     CurCombat().boost = false; // coop-p2feather: set again below while her Square holds the feather
 
     // coop-menuse: her pad's refuse, confirm and lock-on sounds are hers (Jep's 2026-10-25 "Xiao pressing square or
     // circle in the dungeon plays the menu cancel noise and p1 can hear it"); her swings and items stay everyone's.
-    SoundOwner sound(partner_body ? 2 : CurSlot() + 1, true);
+    SoundOwner sound(BodyPlayer(), true); // (coop-lintdown: every body's player, by number)
 
     g_trap_by_partner = false;
 
@@ -4234,7 +4235,7 @@ static void DrawShotsOne() {
         const float count = CurCombat().lock_cursor;
 
         // coop-six: tinted in the body's player's colour (the partner body's player as its code names it, 2; players 3-6 their own)
-        const int tint = !LockHudP2Teal() ? 1 : CurSlot() == kPartnerSlot ? 2 : CurSlot() + 1;
+        const int tint = !LockHudP2Teal() ? 1 : BodyPlayer();
 
         DrawLockCorners(at, (12.0f + count) * NowMonstorUnit->monster[CurCombat().lock].lockon_scale_x,
                         (6.0f + count / 2.0f) * NowMonstorUnit->monster[CurCombat().lock].lockon_scale_y, alpha, tint);

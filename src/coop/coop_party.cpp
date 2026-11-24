@@ -549,6 +549,7 @@ bool StepDown() {
     // player 2 (for players 3-6), players 3-6 by theirs. With two players: player 1 for player 2, as before.
     const int  downed = BodyPlayer();
     const auto reviver_plays = [&](int r) {
+        // sixlint: players 1 and 2 are the pair's, always on the floor; 3-6 by NetplaySeatPlays (netplay's 3-6 boundary)
         return r != downed && (r == 1 || r == 2 || (r >= 3 && r <= kMaxPlayers && NetplaySeatPlays(r))) && (r <= 2 || !Mutated("revive_two_only")) &&
                (downed <= 2 || !Mutated("revive_two_only"));
     };
@@ -2833,12 +2834,12 @@ int BodyBlockPair() {
 
 int PartnerTextureBlock() {
     static const int block = Mutated("oldblock") ? 0x40 : 0x34;
-    return CurSlot() == kPartnerSlot ? block : BodyBlockPair();
+    return CurSlot() == kPartnerSlot ? block : BodyBlockPair(); // sixlint: the partner slot's blocks are the game's fixed 0x34/0x35
 }
 
 int PartnerWeaponBlock() {
     static const int block = Mutated("oldblock") ? 0x41 : 0x35;
-    return CurSlot() == kPartnerSlot ? block : BodyBlockPair() + 1;
+    return CurSlot() == kPartnerSlot ? block : BodyBlockPair() + 1; // sixlint: (as above)
 }
 
 bool Mutated(const char *feature) {

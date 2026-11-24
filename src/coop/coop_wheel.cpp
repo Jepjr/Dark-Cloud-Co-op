@@ -521,6 +521,7 @@ bool OwnPrompt(int player) {
 int TownApartSelf(); // (coop-apartrings, below)
 
 bool InputInWindow(int player) {
+    // sixlint: the dpadmenus twin's old checks (before the windows rule); in play PromptQuestionOf below holds every asker and asked
     if (FullMenuOpenFor(player) || OwnPause(player) || OwnPrompt(player) || (player <= 2 && PromptAsksPartner())) {
         return true;
     }
@@ -719,7 +720,9 @@ void PickElement(const Wheel &w, int player) {
 
 bool WheelOpen() {
     // A swap question to player 2 takes the same buttons (its Cross and Circle answer it).
-    return CurWheel().open || (CurSlot() == kPartnerSlot && PromptAsksPartner()); // (coop-six6: a 1-2 question holds neither 3-6)
+    // (coop-lintdown, same rules for everyone: a question asking this body's player, any of 2-6; the question's own pause holds the one
+    // asked as well, so this was player 2's spelling of the same hold)
+    return CurWheel().open || PromptAsks(BodyPlayer());
 }
 
 int WheelJobOpens() {
@@ -1797,7 +1800,7 @@ void CoopDrawWheel() {
     // coop-six6: players 3-6's too (each round its own body, on its own copy); DC_COOP_MUTATE=wheel_two_only (twin): players 1 and 2's.
     for (int player = 1; player <= (Mutated("wheel_two_only") ? 2 : kMaxPlayers); player++) {
         const Wheel &w = g_wheels[player - 1];
-        BodyScope    body(player <= 2 ? kPartnerSlot : player - 1);
+        BodyScope    body(player <= 2 ? kPartnerSlot : player - 1); // sixlint: player 1's ring rounds Toan (no body slot): the partner slot's scope stands in
         // Round its player: player 1's round Toan; pad 2's round the partner it was opened for (the dungeon's, or the town's).
         float pos[3] = {CurBody().pos[0], CurBody().pos[1], CurBody().pos[2]};
         bool  shown = player == 1 ? PlayerWheelOpen() : w.town ? TownPartnerShown(pos, nullptr) : CurBody().visible;

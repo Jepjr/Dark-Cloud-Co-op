@@ -147,7 +147,7 @@ void ArrivalWalkTick();
 // where the lead's walk-in ended moved by the spot. EntranceWalkOn: such a walk plays now.
 // gap: the ticks the walker's walk-in began after the lead's (the walker's estimate, said in its Hello; -1 not known): arrivals
 // within the arrival window go by arrival order (EntranceArrivalOffsets).
-void EntranceWalkStart(int player, int walker, int gap);
+void EntranceWalkStart(int player, int walker, int gap, int lead); // (lead: the one the window named, coop-lintdown)
 // coop-entrwin: player 1's entrance drawn by the partner while player 2's walk-in is still hers (coop-sceneowner), and the member
 // the partner then is (his), -1 otherwise.
 bool EntranceWalkByPartner();

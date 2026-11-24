@@ -1029,8 +1029,8 @@ void SeatWalkIntoForTest(float angle, float &lx, float &ly) {
 // What runs once a tick whoever walks (player 1's ring, the prompt step, the test hooks) runs with the partner body alone; what
 // players 3-6 do not do yet (fight, pick up, key picks, their wheel, a steal's arrival) waits for those modules' own per-player waves.
 void Walk() {
-    const bool partner_body = CurSlot() == kPartnerSlot;
-    const int  me = partner_body ? 2 : CurSlot() + 1; // (the partner body's player as its code has always named it)
+    const bool partner_body = CurSlot() == kPartnerSlot; // sixlint: once a tick (the ring, the prompt step, the test hooks: with the first body)
+    const int  me = BodyPlayer();
     SoundFrom sound_from(CurBody().pos); // coop-soundpt: her step's sounds come from where she stands
     if (partner_body) {
         PlaceForWakeTest();
