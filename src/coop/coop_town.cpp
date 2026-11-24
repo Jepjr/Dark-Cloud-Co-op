@@ -9849,13 +9849,20 @@ void CoopTownOwnEventEndNow() {
     OwnTownEventTick();
 }
 
-// Through his own town event she walks on (editloop's event mode steps her as its walk does); through hers he does.
-// DC_COOP_MUTATE=town_event_shared (twin): she stands through his, as before.
+// Through another player's own town event every other player walks on (editloop's event mode steps the town's walkers as its walk
+// does, and the game's player's own walk beside it); its owner is the event's. DC_COOP_MUTATE=town_event_shared (twin): she stands
+// through his, as before.
+// coop-foldtalks (v0.3 same rules): one rule for every walker (was: player 1 through any other's, player 2 through player 1's alone,
+// players 3-6 through none: the other of the two). editloop asks player 1 first (his walk beside the event), then player 2 (the
+// town's walkers' step): the same branches as before for every owner. DC_COOP_MUTATE=talk_partner_only (twin): player 1 through
+// player 2's alone.
 bool CoopTownWalksThroughOwnEvent(int walker) {
-    // (coop-six5 N2: the game's player walks through any other player's own event, players 3-6's too)
     const int owner = CoopTownOwnTownEvent();
 
-    return walker == 1 && !Mutated("talk_partner_only") ? owner > 1 : owner == coop::OtherOf(walker);
+    if (walker == 1 && Mutated("talk_partner_only")) {
+        return owner == 2;
+    }
+    return owner > 0 && walker >= 1 && walker <= kMaxPlayers && owner != walker;
 }
 
 // coop-pt1111a (Jep's 11-11 playtest, items 2/2a: "P2 in the fishing sign's menu, its camera on the sign: the moment Toan walks

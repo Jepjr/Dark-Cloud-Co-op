@@ -232,7 +232,8 @@ constexpr int kClearOver = 0x20000; // coop-stage4 r6: his battle menu's close (
 // the town back in its walk, the bit in the state set), so it stays exactly where it is. The taker's cannot: the state set replaces
 // the texture table and the menu's work memory, so it closes as the link starts and opens again on its page once the copy has
 // landed (g_reopen). DC_COOP_MUTATE=merge_menu_retail (twin): retail's mode holds the merge, as before.
-int  g_reopen[2] = {-1, -1}; // the page each player's parked menu opens again on (-1 none)
+// (coop-foldtalks, v0.3 same rules: every player's, players 3-6's own engines by OwnFor; was players 1 and 2's alone)
+int  g_reopen[kMaxPlayers] = {-1, -1, -1, -1, -1, -1}; // the page each player's parked menu opens again on (-1 none)
 bool g_carried = false;      // a sender's menu goes on through the merge's own ticks (no session reset ends it)
 
 bool LocalOn() {
@@ -1117,6 +1118,13 @@ bool CoopTownP1MenuLocal() {
     return HisLocalMenu();
 }
 
+// coop-foldtalks (v0.3 same rules): the players whose retail town menu parks or goes on through a merge: every player (players 3-6 by
+// their own engine records, g_owns). It was players 1 and 2: a player 3-6's menu open as its merge came was neither parked nor
+// carried. DC_COOP_MUTATE=menupark_two_only (twin): players 1 and 2 alone, as before.
+static int PlayersCarried() {
+    return Mutated("menupark_two_only") ? 2 : kMaxPlayers;
+}
+
 // coop-stage4 4c (see g_reopen): this copy's player in retail's battle menu.
 static bool RetailBattleMenu() {
     const bool open = EdInteriorFlag == 0 ? ::GameMode == ED_MODE_MENU_INIT || ::GameMode == ED_MODE_MENU : CoopTownIndoorP1Menu();
@@ -1146,7 +1154,7 @@ static void RetailMenuLeave() {
 }
 
 void CoopTownMenuPark(int player) {
-    if (!CoopTownMenuCarries() || player < 1 || player > 2) {
+    if (!CoopTownMenuCarries() || player < 1 || player > PlayersCarried()) {
         return;
     }
     const bool built = EdInteriorFlag == 0 ? ::GameMode == ED_MODE_MENU : CoopTownRoomModeNow() == 7; // ED_IN_MODE_MENU
@@ -1166,7 +1174,7 @@ void CoopTownMenuPark(int player) {
 }
 
 void CoopTownMenuRetailToLocal(int player) {
-    if (!CoopTownMenuCarries() || player < 1 || player > 2) {
+    if (!CoopTownMenuCarries() || player < 1 || player > PlayersCarried()) {
         return;
     }
     if (EdInteriorFlag == 0 ? ::GameMode != ED_MODE_MENU : CoopTownRoomModeNow() != 7) {
@@ -1174,7 +1182,8 @@ void CoopTownMenuRetailToLocal(int player) {
         return;
     }
 
-    Own &engine = player == 1 ? g_his : g_own;
+    OwnFor scope(player >= 2 ? player : g_own_player); // (coop-foldtalks: its own record, players 2-6 alike)
+    Own   &engine = player == 1 ? g_his : g_own;
 
     engine.kind = g_p1_menu; // (coop-stage4 r6: the battle menu or a shop)
     engine.pad = GamePad;
@@ -1218,9 +1227,9 @@ void CoopTownMenuParkCarriedForResync() {
     g_carried = false;
 
     const int player = NetplayLocalPlayer();
-    const Own &engine = player == 1 ? g_his : g_own;
+    const Own &engine = player == 1 ? g_his : g_owns[std::clamp(player, 1, (int) kMaxPlayers) - 1]; // (coop-foldtalks: its own record)
 
-    if (player >= 1 && player <= 2 && engine.on && engine.kind == ED_MENU_BATTLE) {
+    if (player >= 1 && player <= PlayersCarried() && engine.on && engine.kind == ED_MENU_BATTLE) {
         g_reopen[player - 1] = engine.page >= 0 ? engine.page : 0;
         std::printf("coop-townmenu: the resync loads the town under player %d's menu carried through the merge: it parks for the landing on page %d\n",
                     player, g_reopen[player - 1]);
@@ -1509,7 +1518,7 @@ bool CoopP2TownMenuHoldsPad() {
 static void ReopenParked() {
     const int player = NetplayLocalPlayer();
 
-    if (player < 1 || player > 2 || g_reopen[player - 1] < 0 || !Allowed() || !TownWalks() || CoopWorldsApart() || PlayerInMenu(player)) {
+    if (player < 1 || player > PlayersCarried() || g_reopen[player - 1] < 0 || !Allowed() || !TownWalks() || CoopWorldsApart() || PlayerInMenu(player)) {
         return;
     }
     const int page = g_reopen[player - 1];
@@ -1527,9 +1536,10 @@ static void ReopenParked() {
     }
 
     InputPadState pad;
+    OwnFor        scope(player); // (coop-foldtalks: its own record and pad, players 2-6 alike)
 
     g_close_jump = -1;
-    if (NetplayPlayerPad(2, pad)) {
+    if (NetplayPlayerPad(player, pad)) {
         HerEngineStart(pad, true, false, page);
     }
 }
