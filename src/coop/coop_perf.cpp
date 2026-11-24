@@ -757,8 +757,14 @@ void CoopPerfLogTick(long long link_tick, int player, int zone, unsigned buttons
         if (dir != nullptr && *dir != '\0') {
             char path[1024];
 
-            std::snprintf(path, sizeof path, "%s/perf-p%d-%lu.txt", dir, player, static_cast<unsigned long>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count() % 100000000));
-            g_perf_log.file = std::fopen(path, "w");
+            // (made exclusively, "x": two copies started in one millisecond, two panes of one split session, wrote into one file, their
+            // lines run together; the second takes the next suffix)
+            const unsigned long clock = static_cast<unsigned long>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count() % 100000000);
+
+            for (int n = 0; n < 16 && g_perf_log.file == nullptr; n++) {
+                std::snprintf(path, sizeof path, n == 0 ? "%s/perf-p%d-%lu.txt" : "%s/perf-p%d-%lu-%d.txt", dir, player, clock, n);
+                g_perf_log.file = std::fopen(path, "wx");
+            }
             g_perf_log.epoch = Clock::now();
             std::fprintf(stderr, "perf-log: %s %s\n", g_perf_log.file != nullptr ? "writing" : "cannot write", path);
             if (g_perf_log.file != nullptr) {
