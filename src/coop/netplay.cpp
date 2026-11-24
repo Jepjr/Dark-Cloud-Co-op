@@ -1478,6 +1478,7 @@ struct Link {
     bool          groups_heard = false; // a joiner: the host's table came on this link (said once)
     std::uint8_t  copies_before = 0;    // coop-six wave 4 (4e): the copy set before its last change (CopiesSet)
     std::int64_t  live_from[coop::kMaxPlayers] = {}; // coop-six wave 4 (4f): Packet::live_from, the host's (a joiner takes it)
+    std::int64_t  leaver_rest[coop::kMaxPlayers] = {}; // coop-gatedesync: the tick a split's leaver plays at rest on every copy (0 none)
     std::uint8_t  star_left = 0; // coop-six wave 4 (4g): the host: the joiners a split took out of its lockstep (4e), till they are in it again
     // coop-six wave 4 (the host-less group, H1): the joiners that stayed one group when player 1 left it (bit player - 1), every copy alike from
     // the split's tick: their own lockstep (its own copy set, tick and checksum compares, led by its lowest player), the host relaying it,
@@ -6061,7 +6062,8 @@ bool PadsHave(std::int64_t tick) {
 
     for (int p = 1; p <= coop::kMaxPlayers; p++) {
         // (coop-six 4f: a joiner not yet live is at rest by agreement; coop-dropfreeze: or held)
-        if (p != g_link.player && (copies & CopyBit(p)) != 0 && tick >= g_link.live_from[p - 1] && PadSlot(p, tick).frame != tick && !HostHolds(p, tick)) {
+        if (p != g_link.player && (copies & CopyBit(p)) != 0 && tick >= g_link.live_from[p - 1] && PadSlot(p, tick).frame != tick && !HostHolds(p, tick) &&
+            !(g_link.leaver_rest[p - 1] > 0 && tick == g_link.leaver_rest[p - 1])) { // (coop-gatedesync: a split's leaver at rest)
             return false;
         }
     }
@@ -6069,6 +6071,32 @@ bool PadsHave(std::int64_t tick) {
 }
 
 void CopiesSet(std::uint8_t copies, std::int64_t since); // (below)
+
+// coop-gatedesync test hook (DC_NETPLAY_TEST_STALL_ON_PRESS=<copy>:<player>:<ms>): once, copy <copy>, every pad of a tick here, stalls ms
+// before it plays the first tick whose agreed pad for that player presses Cross, and reads what came meanwhile (true): every other copy plays
+// that tick first and their words of it (the host's on the copies) are here before this copy plays it, as the slowest copy of a group under load.
+bool TestStallOnPress(std::int64_t tick) {
+    static const char *press = TestEnv("DC_NETPLAY_TEST_STALL_ON_PRESS");
+    static bool        done = false;
+    int                copy = 0, who = 0, ms = 0;
+
+    if (press == nullptr || done || std::sscanf(press, "%d:%d:%d", &copy, &who, &ms) != 3 || copy != g_link.player || who < 1 || who > coop::kMaxPlayers ||
+        who == g_link.player || tick < 1 || (CopiesAt(tick) & CopyBit(who)) == 0) {
+        return false;
+    }
+    const Slot &now = PadSlot(who, tick);
+    const Slot &before = PadSlot(who, tick - 1);
+
+    if (now.frame != tick || (now.pad.buttons & kInputCross) == 0 || (before.frame == tick - 1 && (before.pad.buttons & kInputCross) != 0)) {
+        return false;
+    }
+    done = true;
+    std::fprintf(stderr, "netplay: test: player %d presses Cross at tick %lld: this copy (player %d) stalls %d ms before it plays it\n", who, (long long) tick,
+                 g_link.player, ms);
+    std::fflush(stderr);
+    std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+    return true;
+}
 
 // coop-six wave 4 (4b): the group table a set of copies makes today, one lockstep: the copies in it are one group led by its
 // lowest player; every other player whose copy this host links (a joiner told to wait, T10's queue) plays alone, its own group.
@@ -6152,6 +6180,14 @@ void TakeCopies(const Packet &packet) {
     }
     const std::int64_t from = packet.copies_from == kNone ? 0 : (std::int64_t) packet.copies_from;
 
+    // coop-gatedesync: the host's packets in flight, sent before its own step of a split this copy has already run, carry the set as it was
+    // then: that word neither forgets the split still to come (it was CopiesSet's) nor puts back the set the split left (one older than the
+    // set's own tick): either way the leaver's pads played on here alone (test_groups' house: a second split two ticks on).
+    // DC_NETPLAY_MUTATE=split_next_tick (twin): taken as before.
+    if (!NetplayMutated("split_next_tick") && ((from <= g_link.tick && packet.copies == g_link.copies && g_link.copies_next_from > g_link.tick) ||
+                                               (from < g_link.copies_since && packet.copies != g_link.copies))) {
+        return;
+    }
     if (from <= g_link.tick) {
         if (g_link.copies != packet.copies) {
             std::fprintf(stderr, "netplay: star: the copies are %02x (were %02x) from tick %lld, the host's word [link tick %lld]\n", (unsigned) packet.copies,
@@ -19014,6 +19050,9 @@ void NetplayTick() {
                 break;
             }
             if (PadsHave(tick) && SeatsHave(tick)) { // coop-six wave 2b: and the test seats'; wave 3: every copy's (the star's)
+                if (TestStallOnPress(tick)) {
+                    Receive(); // (what the other copies said while this one stalled)
+                }
                 break;
             }
             if (StarWaitStep(tick, star_checks)) { // coop-six wave 3 (T9): a star joiner gone: the set changed
@@ -19226,6 +19265,8 @@ void NetplayTick() {
         } else if (p == g_link.player) {
             g_link.synced[p - 1] = live ? ours : Neutral();
             commands[p - 1] = live ? our_command : NetCommand{};
+        } else if ((copies & CopyBit(p)) != 0 && g_link.leaver_rest[p - 1] > 0 && tick == g_link.leaver_rest[p - 1]) {
+            g_link.synced[p - 1] = Neutral(); // (coop-gatedesync: a split's leaver, on its last tick in the set: at rest, no command, on every copy)
         } else if ((copies & CopyBit(p)) != 0 && waited && HostHolds(p, tick)) {
             g_link.synced[p - 1] = Neutral(); // (coop-dropfreeze: held: at rest, no command, on every copy)
         } else if ((copies & CopyBit(p)) != 0) {
@@ -19839,16 +19880,30 @@ bool NetplayStarLeaverOut(int leaver) {
                      (unsigned) left, (long long) g_link.tick, g_link.player, Leads() ? "leads it" : "is led by its lowest player", (long long) g_link.tick);
         return true;
     }
-    if (CopiesAt(g_link.tick) != left) {
+    // coop-gatedesync (test_six6's gate-alone red, 1 run in 47, OUT OF SYNC at tick 300: one byte, the floor menu's floors reached): a split
+    // runs in a game step, whose link tick already reads the next tick (the step's own tick + 1), so its leaver was out of the lockstep from
+    // that next tick. The host sends that word at once; a joiner a tick behind (the slowest copy of the group, under load) had it before its
+    // own step of the same tick, whose reads of the next tick's set (NetplaySeatPlays) then had the leaver out already: its body and Cross
+    // played on the host and on its own copy, not on that joiner, and the split itself (the gate's Cross) never ran there. Now the leaver is
+    // out from the tick after the next: every copy's step of the split's tick reads the set as it was, whenever the word comes; the next tick
+    // its pad is at rest on every copy (its copy has left; nobody waits for it). DC_NETPLAY_MUTATE=split_next_tick (twin): out from the
+    // next tick, as before.
+    const bool         next_tick = NetplayMutated("split_next_tick");
+    const std::int64_t out_from = next_tick ? g_link.tick : g_link.tick + 1;
+
+    if (CopiesAt(out_from) != left) {
         g_link.copies_next = left;
-        g_link.copies_next_from = g_link.tick;
+        g_link.copies_next_from = out_from;
+    }
+    if (!next_tick) {
+        g_link.leaver_rest[leaver - 1] = g_link.tick;
     }
     if (g_link.player == 1) {
         g_link.star_left |= CopyBit(leaver); // (4g: its progress apart comes to the host, the group's goes to it)
     }
     std::fprintf(stderr, "netplay: star: player %d left the group (a split): out of the lockstep from tick %lld, the copies %02x; this copy (player %d) "
                          "plays on linked [link tick %lld]\n",
-                 leaver, (long long) g_link.tick, (unsigned) left, g_link.player, (long long) g_link.tick);
+                 leaver, (long long) out_from, (unsigned) left, g_link.player, (long long) g_link.tick);
     return true;
 }
 
@@ -22285,7 +22340,10 @@ std::uint8_t NetplayApartFromHost() {
         if ((p >= 3 && !peer.peer_hello_got) || (peer.peer_left && peer.peer_apart_at < 0) || peer.peer_gave_up || peer.peer_ended) {
             continue;
         }
-        if (g_link.up && ((g_link.star_left & CopyBit(p)) == 0 || (CopiesAt(g_link.tick) & CopyBit(p)) != 0 || g_sjs[k].on ||
+        // (coop-gatedesync: a split's leaver on its rest tick, its last in the set, is apart already: the split's own step asks the others)
+        const bool leaving = g_link.leaver_rest[p - 1] > 0 && g_link.tick == g_link.leaver_rest[p - 1];
+
+        if (g_link.up && ((g_link.star_left & CopyBit(p)) == 0 || ((CopiesAt(g_link.tick) & CopyBit(p)) != 0 && !leaving) || g_sjs[k].on ||
                           (g_link.copies_next_from >= 0 && (g_link.copies_next & CopyBit(p)) != 0))) {
             continue;
         }
