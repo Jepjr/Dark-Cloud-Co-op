@@ -5673,16 +5673,23 @@ void BoneDoorTest() {
         // coop-backmerge: -1 is off. The clock stands at -1 on a copy apart (and on the other copy after a merge until its lockstep
         // clock), so "clock == -1" put player 2's body on the door every tick on player 1's copy alone (x-back-half -Away: her body
         // at the door's 1920 there, 1900 on hers, her camera after it, OUT OF SYNC 43 ticks into the back half's merge).
+        // coop-foldprompt: DC_COOP_BONEDOOR_URA_BY=P: player P put on the back-half door instead of the user (players 2-6 their own
+        // bodies); its own presses then use it (a player 3's door question, tests/test_backhalf.py).
+        static const int ura_by = TestEnvInt("DC_COOP_BONEDOOR_URA_BY", 0);
+        const int        on_door = ura_by >= 1 && ura_by <= kMaxPlayers ? ura_by : who;
+
         if (ura_at >= 0 && clock == ura_at) {
             for (CDungeonEventData &data : NowEventMan->event) {
                 if (data.event != nullptr && data.enabled && std::strncmp(data.event->name, "ura", 3) == 0) {
-                    if (who == 2) {
+                    if (on_door >= 2) {
+                        BodyScope body(BodySlotOf(on_door));
+
                         sceVu0CopyVector(CurBody().pos, data.pos);
                     } else {
                         CharaMain.SetPosition(data.pos);
                         sceVu0CopyVector(CharaMain.pos, data.pos);
                     }
-                    std::fprintf(stderr, "coop-debug: bonedoor: clock %lld: player %d on the back-half door %s (switch %d hold %d)\n", (long long) clock, who,
+                    std::fprintf(stderr, "coop-debug: bonedoor: clock %lld: player %d on the back-half door %s (switch %d hold %d)\n", (long long) clock, on_door,
                                  data.event->name, (int) data.switch_on, (int) data.hold);
                     break;
                 }

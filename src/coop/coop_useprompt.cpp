@@ -219,8 +219,15 @@ Prompt &Cur() {
     return g_prompts[g_who - 1];
 }
 
+// (coop-foldprompt: players 3-6 by number; player 2's line keeps its word, the tests' and the logs' reading of it)
+const char *PlayerNamed(int player) {
+    static const char *const kNames[] = {"player 1's", "partner's", "player 3's", "player 4's", "player 5's", "player 6's"};
+
+    return player >= 1 && player <= kMaxPlayers ? kNames[player - 1] : "partner's";
+}
+
 const char *Who() {
-    return g_who == 1 ? "player 1's" : "partner's";
+    return PlayerNamed(g_who);
 }
 
 void Log(const char *line) {
@@ -882,10 +889,18 @@ bool ScriptMessagePrompt(int player, int mes) {
 // coop-choosing (ura): the script's message up as this player's prompt turns into its question (the script set the window's cursor:
 // retail's choice helper, event.stb's function at 16820): its rows the message's last two lines, row 0 retail's default. The
 // answer (ScriptPromptChoice) is read back by the door's run. False when no such message is up.
+// coop-foldprompt (v0.3 same rules): the players a script's message prompt (its question, its test answer, a town door's note) is
+// for: every player, as Usable's (a door's run beside the game is any player's, g_doors). It was players 1 and 2: a player 3-6's
+// back-half door question was never put on its screen, and its town door note never shown. DC_COOP_MUTATE=prompt_two_only (twin):
+// players 1 and 2 alone, as before.
+static int PromptPlayers() {
+    return Mutated("prompt_two_only") ? 2 : kMaxPlayers;
+}
+
 bool ScriptChoicePrompt(int player) {
     g_who = player;
 
-    if (player < 1 || player > 2 || Cur().kind != Kind::Message || Cur().step != Step::Read) {
+    if (player < 1 || player > PromptPlayers() || Cur().kind != Kind::Message || Cur().step != Step::Read) {
         return false;
     }
 
@@ -899,7 +914,7 @@ bool ScriptChoicePrompt(int player) {
 // Test hook (x-back-half -Leave): the player's door question answered with row at once, on every linked copy alike.
 bool ScriptPromptTestAnswer(int player, int row) {
     g_who = player;
-    if (player < 1 || player > 2 || Cur().kind != Kind::Message) {
+    if (player < 1 || player > PromptPlayers() || Cur().kind != Kind::Message) {
         return false;
     }
     if (Cur().step == Step::Read) { // (a message read: closed as its player's Cross closes it)
@@ -920,7 +935,7 @@ int ScriptPromptChoice(int player) {
 // coop-menucross: a town door's message for the player's Cross while the door is shut, as that player's own note (drawn on
 // that player's copy alone, DrawUsePrompts), the town's script messages (window 1 holds the map script's, as on a floor).
 bool TownNotePrompt(int player, int mes) {
-    if (player < 1 || player > 2 || EdEventInfo.messages[1] == nullptr || EdEventInfo.messages[1]->buff == nullptr) { // (coop-doorfix: either player)
+    if (player < 1 || player > PromptPlayers() || EdEventInfo.messages[1] == nullptr || EdEventInfo.messages[1]->buff == nullptr) { // (coop-doorfix: any player)
         return false;
     }
 
@@ -2522,7 +2537,7 @@ void DrawUsePrompts() {
 
             if (g_drawn[player - 1]++ % 60 == 0) {
                 std::fprintf(stderr, "coop: %s prompt drawn on this copy (player %d's screen), message %d in the game's window, %d frames\n",
-                             player == 1 ? "player 1's" : "partner's", local, p.mes, g_drawn[player - 1]);
+                             PlayerNamed(player), local, p.mes, g_drawn[player - 1]); // (coop-foldprompt: players 3-6 by number)
             }
 
             continue;
