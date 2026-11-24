@@ -23031,7 +23031,12 @@ void NetplayDrawNotice() {
     // here before the row's way below: since U6 the hold sat after it, so a row's notice ran out under the screen. And a held notice's
     // time is given back before its end is read: one hidden past its end came back gone. DC_NETPLAY_MUTATE=row_notice_runs_hidden
     // (twin): a row's notice not held, as since U6.)
+    // coop-noticepause (coop-partyanchor hid the rows under this player's own game UI, its Triangle menu, a shop, a talk, while the notice's
+    // clock ran: a notice held under the lobby's screen ran out under the menu it closed back to, unseen): a row's notice stands whenever its
+    // row is hidden, for any reason: under the lobby's screen and under the own game UI alike. DC_NETPLAY_MUTATE=notice_runs_under_ui (twin):
+    // it runs under the own UI, as since coop-partyanchor.
     static std::chrono::steady_clock::time_point hidden_at{};
+    static bool                                  held_row = false, held_lobby = false;
     const bool held = hidden_at != std::chrono::steady_clock::time_point{};
 
     if (g_notice.text.empty() || (!held && now >= g_notice.until) || NetplayMutated("no_notice")) {
@@ -23039,12 +23044,24 @@ void NetplayDrawNotice() {
     }
     std::string row_text;
     float       row_fade = 0.0f;
-    bool        row = held || NetplayRowNotice(g_notice.player, &row_text, &row_fade);
+    bool        row = held ? held_row : NetplayRowNotice(g_notice.player, &row_text, &row_fade);
+    const bool  under_lobby = !(row && NetplayMutated("row_notice_runs_hidden")) && coop::lobby::PlayingHidesHud("the notice");
+    const bool  under_ui = !under_lobby && row && coop::PartyRowsOn() && coop::PartyRowsHiddenByUi() && !NetplayMutated("notice_runs_under_ui");
 
-    if (!(row && NetplayMutated("row_notice_runs_hidden")) && coop::lobby::PlayingHidesHud("the notice")) {
+    if (under_lobby || under_ui) {
         if (!held) {
             hidden_at = now;
+            held_row = row;
+            held_lobby = false;
         }
+        if (under_ui && !held_lobby) {
+            static std::string said;
+            if (said != g_notice.text) {
+                said = g_notice.text;
+                std::fprintf(stderr, "netplay: notice held: player %d's party row hidden under this player's game UI: %s\n", g_notice.player, g_notice.text.c_str());
+            }
+        }
+        held_lobby = held_lobby || under_lobby;
         return;
     }
     if (coop::lobby::PlayingActive()) { // (only the twin's way here: drawn while the screen is up, said once a notice)
@@ -23057,7 +23074,9 @@ void NetplayDrawNotice() {
     if (hidden_at != std::chrono::steady_clock::time_point{}) {
         g_notice.until += now - hidden_at;
         hidden_at = {};
-        std::fprintf(stderr, "netplay: notice held under the lobby's screen, shown again: %s\n", g_notice.text.c_str());
+        std::fprintf(stderr, held_lobby ? "netplay: notice held under the lobby's screen, shown again: %s\n"
+                                        : "netplay: notice held while its party row was hidden under this player's game UI, shown again: %s\n",
+                     g_notice.text.c_str());
         row = NetplayRowNotice(g_notice.player, &row_text, &row_fade); // (its end moved on: read again)
     }
     if (now >= g_notice.until) {

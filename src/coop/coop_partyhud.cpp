@@ -562,6 +562,10 @@ bool PartyRowsOn() {
     return Enabled() && !Mutated("hud_rows_off");
 }
 
+bool PartyRowsHiddenByUi() {
+    return CoopWorldsOwnUiOpen() && !Mutated("partyrows_over_menus");
+}
+
 // coop-partyanchor (Jep 11-23, his 2553x721 pane in town: the rows floated near the middle left): the rows are laid out in the HUD's 640 by
 // 448 places, and a window wider than the frame shows past it; each of their draws goes to the frame's left and top edges as retail's own
 // status block's (gameloop's kStatusAnchor: its life and weapon rows to the left edge) and the clock's and minimap's to the right, so they
@@ -569,7 +573,7 @@ bool PartyRowsOn() {
 // puts them, as before. And (Jep: our boxes never over the game's UI) none while this player has a game menu, shop, talk or event up on its
 // own screen (CoopWorldsOwnUiOpen), as retail's HUD goes; back on its close. DC_COOP_MUTATE=partyrows_over_menus (twin): drawn over them.
 int DrawPartyRows(float top_f) {
-    const bool hidden = CoopWorldsOwnUiOpen() && !Mutated("partyrows_over_menus");
+    const bool hidden = PartyRowsHiddenByUi();
 
     if (static int was = -1; TestEnv("DC_COOP_TEST_PARTYHUD") != nullptr && was != (hidden ? 1 : 0)) {
         was = hidden ? 1 : 0;
