@@ -255,6 +255,16 @@ bool SharedEditor() {
     return shared;
 }
 
+// coop-samegeorama (Jep 11-23, same rules for everyone): whether this copy's own player builds now, with OwnFor(LocalRecord()) in
+// scope: players 2-6 by their own record, player 1 (and a copy alone) by the game's mode (his editor is the game's own). Before, only
+// player 2's copy read its record: players 3-6's copies read the game's mode, which their own Georama never sets, so their own hand
+// and held part never glided. DC_COOP_MUTATE=georama_building_two (twin): player 2's copy alone by its record, as before.
+bool OwnBuilds() {
+    const int local = NetplayLocalPlayer();
+
+    return (Mutated("georama_building_two") ? local == 2 : local >= 2) ? g_own.on : GameMode == ED_MODE_GEORAMA;
+}
+
 void SwapIn() {
     if (g_own.swapped || SharedEditor()) {
         return;
@@ -486,6 +496,8 @@ bool FreeSpot(const float *p, float *out) {
 void PushOut(int player) {
     float at[4] = {0.0f, 0.0f, 0.0f, 1.0f};
 
+    // sixlint: player 1 is the game's own player (Chara, Toan's place); players 2-6 each their own walker (the caller's BodyScope)
+
     if (player == 1) {
         if (Chara == nullptr) {
             return;
@@ -556,6 +568,7 @@ const CMapParts *g_under_before = nullptr;
 const CMapParts *UnderPlayer(int player) {
     float at[4] = {0.0f, 0.0f, 0.0f, 1.0f};
 
+    // sixlint: player 1 is the game's own player (Chara); players 2-6 their walkers (the caller's BodyScope)
     if (pEditGround == nullptr || (player == 1 ? Chara == nullptr : !coop::TownPartnerShown(at, nullptr))) {
         return nullptr;
     }
@@ -582,6 +595,7 @@ bool WalkerPushed(int player, int builder) {
     if (player == builder) {
         return false;
     }
+    // sixlint: player 2 is in play whenever linked; players 3-6 by NetplaySeatPlays (netplay's 3-6 boundary, a seat's catch-up branch)
     return player == 2 || (!Mutated("georama_push_seats_off") && NetplaySeatPlays(player));
 }
 
@@ -772,7 +786,7 @@ void CoopGeoramaDrawEditorBegin() {
     }
 
     // This copy's player builds: the hand glides on from where the last frame left it.
-    bool building = NetplayLocalPlayer() == 2 ? g_own.on : GameMode == ED_MODE_GEORAMA;
+    bool building = OwnBuilds(); // (coop-samegeorama)
 
     // coop-pt1111d (DC_COOP_DEBUG): the name label this copy's frame draws (made 1: a text; -1: none), and its own editor's focus, on each change.
     if (CoopDebug() && building && ECursorFrame != nullptr) {
@@ -803,22 +817,50 @@ void CoopGeoramaDrawEditorBegin() {
     }
 }
 
-// The other builder's hand, as ParamDraw draws this copy's own (the 2D "syst08" over the cursor), gliding the same
+// coop-samegeorama (Jep 11-23, same rules for everyone): every other builder this copy shows, by player (1-6; nullptr none), with
+// the caller's OwnFor(LocalRecord()) in scope: player 1's (the game's own editor, kept aside in g_town_editor while this copy's own
+// is swapped in for its draw) and players 2-6's from their records (stepped alike on every copy). One rule for every copy: before,
+// the hand was player 1's copy's for player 2 and player 2's copy's for player 1 alone. one: the one other, as before (players 1
+// and 2 each other's; the cursor's twin georama_other_cursor_one, the hand's georama_other_hand_one).
+void OtherEditors(const Editor **others, bool one) {
+    const int local = NetplayLocalPlayer();
+
+    for (int p = 0; p <= coop::kMaxPlayers; p++) {
+        others[p] = nullptr;
+    }
+    if (local >= 2 && g_own.swapped && g_own.town_mode == ED_MODE_GEORAMA && (local == 2 || !one)) {
+        others[1] = &g_town_editor;
+    }
+    for (int p = 2; p <= coop::kMaxPlayers; p++) {
+        const Own &rec = g_owns[p - 1];
+
+        if (p != local && (!one || (local == 1 && p == 2)) && rec.on && !rec.swapped && !rec.paused && rec.menu == 0) {
+            others[p] = &rec.editor;
+        }
+    }
+}
+
+// The other builders' hands, as ParamDraw draws this copy's own (the 2D "syst08" over the cursor), each gliding the same
 // way on drawing state of its own (Jep, 2026-10-21: neither could see the other's hand; the part cursor drawn for
 // the other has no hand when no part is held). DC_COOP_MUTATE=georama_no_other_hand: not drawn (twin).
+static void DrawOneHand(int p, const Editor *other, int local, sceVu0FVECTOR &glide, bool &gliding, int &drawn); // (below)
+
 void CoopGeoramaDrawOtherHand() {
     OwnFor own(LocalRecord()); // (coop-six5 N5)
-    static sceVu0FVECTOR glide = {0.0f, 0.0f, 0.0f, 1.0f};
-    static bool          gliding = false;
-    static int           drawn = 0;
-    const Editor        *other = nullptr;
-    int                  local = NetplayLocalPlayer();
+    static sceVu0FVECTOR glides[coop::kMaxPlayers + 1] = {};
+    static bool          glidings[coop::kMaxPlayers + 1] = {};
+    static int           drawns[coop::kMaxPlayers + 1] = {};
+    const Editor        *others[coop::kMaxPlayers + 1];
+    const int            local = NetplayLocalPlayer();
 
-    if (local == 1 && g_own.on && !g_own.paused && g_own.menu == 0) {
-        other = &g_own.editor;
-    } else if (local == 2 && g_own.swapped && g_own.town_mode == ED_MODE_GEORAMA) {
-        other = &g_town_editor;
+    OtherEditors(others, Mutated("georama_other_hand_one"));
+    for (int p = 1; p <= coop::kMaxPlayers; p++) {
+        DrawOneHand(p, others[p], local, glides[p], glidings[p], drawns[p]);
     }
+}
+
+// One builder's hand (player p's editor, or nullptr: none now).
+static void DrawOneHand(int p, const Editor *other, int local, sceVu0FVECTOR &glide, bool &gliding, int &drawn) {
 
     // Only over this copy's own build view (GameMode is the mode the frame is drawn in): player 1 walking while she
     // built saw her hand glide over his town (Jep's playtest, 2026-10-25, note 7).
@@ -845,7 +887,7 @@ void CoopGeoramaDrawOtherHand() {
         gliding = true;
         const float *to = other->next_cursor;
 
-        std::fprintf(stderr, "coop-georama: p%d shows the other's hand from (%.0f %.0f), its cursor at (%.0f %.0f)\n", local, glide[0], glide[2], to[0], to[2]);
+        std::fprintf(stderr, "coop-georama: p%d shows player %d's hand from (%.0f %.0f), its cursor at (%.0f %.0f)\n", local, p, glide[0], glide[2], to[0], to[2]);
     }
 
     VectorInterpolate(glide, glide, (float *) other->next_cursor, 4.0f, INTERPOLATE_FRACTION);
@@ -858,7 +900,7 @@ void CoopGeoramaDrawOtherHand() {
     set2DSprite(Vif1Packet, TexManager.GetTexture((char *) "syst08", -1), CRect_i_(screen[0] - 10, screen[1] - 32, 32, 32), 0, 0);
 
     if (++drawn % 60 == 1) {
-        std::printf("coop-georama: p%d drew player %d's hand at (%.0f %.0f), its own hand glided %d frames, frame mode %d\n", local, coop::OtherOf(local),
+        std::printf("coop-georama: p%d drew player %d's hand at (%.0f %.0f), its own hand glided %d frames, frame mode %d\n", local, p,
                     glide[0], glide[2], g_hand_frames, GameMode);
     }
 }
@@ -874,21 +916,9 @@ void CoopGeoramaDrawOtherCursor(int pass) {
     // records (stepped alike on every copy), player 1's (the town's editor, aside in g_town_editor while this copy's own is swapped in).
     // Before, player 1's copy drew player 2's alone and player 2's copy player 1's alone; players 3-6's were drawn on no other copy.
     // DC_COOP_MUTATE=georama_other_cursor_one (twin): the one other, as before.
-    const Editor *others[coop::kMaxPlayers + 1] = {};
-    const bool    one = Mutated("georama_other_cursor_one");
+    const Editor *others[coop::kMaxPlayers + 1];
 
-    if (local == 1 && g_own.on && !g_own.paused && g_own.menu == 0) {
-        others[2] = &g_own.editor; // her editor (never in the globals while player 1's copy draws)
-    } else if (local >= 2 && g_own.swapped && g_own.town_mode == ED_MODE_GEORAMA && (local == 2 || !one)) {
-        others[1] = &g_town_editor; // his, kept aside while this copy draws its own
-    }
-    for (int p = 2; p <= coop::kMaxPlayers && !one; p++) {
-        const Own &rec = g_owns[p - 1];
-
-        if (p != local && !(local == 1 && p == 2) && rec.on && !rec.swapped && !rec.paused && rec.menu == 0) {
-            others[p] = &rec.editor;
-        }
-    }
+    OtherEditors(others, Mutated("georama_other_cursor_one")); // (coop-samegeorama: the hand's rule too)
 
     // The held part glides to the cursor as DrawPartsCursor draws it (an eighth of the way each pass), on drawing state:
     // each other's part is kept here from frame to frame, not copied afresh from their editor, whose part cursor only the
@@ -963,7 +993,7 @@ void CoopGeoramaDrawEditorEnd() {
     }
 
     // The glide this frame drew, kept for the next (the editor itself goes back below).
-    bool building = NetplayLocalPlayer() == 2 ? g_own.on : GameMode == ED_MODE_GEORAMA;
+    bool building = OwnBuilds(); // (coop-samegeorama)
 
     if (building && g_draw_saved) {
         sceVu0CopyVector(g_hand, NowCursorPos);
@@ -2136,7 +2166,9 @@ static void HoverTestTick() {
     static int       ticks = 0;
     static bool      done = false;
 
-    if (player < 1 || player > 2 || done || pEditGround == nullptr || ECursorFrame == nullptr || g_own.swapped) {
+    // (coop-samegeorama: any player 1-6; the other builder beside player 1 is player 2 for P 1, P's own record past it)
+    OwnFor own(player >= 2 ? player : 2);
+    if (player < 1 || player > coop::kMaxPlayers || done || pEditGround == nullptr || ECursorFrame == nullptr || g_own.swapped) {
         return;
     }
     if (GameMode != ED_MODE_GEORAMA || !g_own.on || g_own.menu != 0 || ++ticks < 30) {
@@ -2144,7 +2176,7 @@ static void HoverTestTick() {
         return;
     }
     done = true;
-    if (player == 2) {
+    if (player >= 2) {
         SwapIn();
     }
 
@@ -2175,7 +2207,7 @@ static void HoverTestTick() {
     }
     std::fprintf(stderr, "coop-georama: test: player %d's cursor %s (%.0f %.0f), link tick %lld\n", player, found ? "over a part at" : "finds no part near",
                  found ? spot[0] : p[0], found ? spot[2] : p[2], (long long) NetplayLinkTick());
-    if (player == 2) {
+    if (player >= 2) {
         SwapOut();
     }
 }
@@ -2185,6 +2217,8 @@ static void PlayerGeoramaTick(int player); // (below)
 void CoopGeoramaBuildersTick() {
     PlacePartTestTick();
     HoverTestTick();
+    // sixlint: player 2 is the link's own partner, in play whenever linked; players 3-6 are the star's seats (NetplaySeatPlays is netplay's
+    // 3-6 boundary: a seat's catch-up branch). One editor step for all (PlayerGeoramaTick).
     PlayerGeoramaTick(kOwnPlayer);
     for (int player = 3; player <= coop::kMaxPlayers && !Mutated("georama_partner_only"); player++) {
         if (NetplaySeatPlays(player) && NetplayCopyPlays(player)) {
