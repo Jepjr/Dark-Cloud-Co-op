@@ -24,6 +24,16 @@
 
 namespace coop {
 
+// coop-padspeaker (Jep's v0.3 playtest, 11-23: "all sound stopped" when a DualSense was plugged in for player 2): Windows makes a
+// controller's own speaker ("Speakers (Wireless Controller)") the default playback device as it arrives, and the stream, opened on
+// the default, followed it there. CoopAudioStep, each second: when the system's default moves to a game controller's speaker, this
+// copy keeps playing on the device it had; when it moves anywhere else, it follows. A copy started with a controller's speaker as
+// the default plays there (the player's own choice). Logged "coop-audio: output: ...".
+// DC_COOP_AUDIO_MUTATE=follow_pad_speaker (twin): follows the default wherever it goes, as before.
+// Test hook DC_COOP_AUDIO_TEST_DEFAULTS="<second>=<name>,...": the system's default is <name> from that second of this copy's audio
+// steps (60 a second) on, the devices every name given so far; nothing is opened (the decision logged alone).
+void AudioOutputDeviceStep();
+
 // CoopAudioStep: names the output, keeps this copy's slot and reads the others'.
 void AudioBoardStep();
 

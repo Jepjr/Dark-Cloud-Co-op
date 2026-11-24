@@ -1,0 +1,15 @@
+# tools/kazarov/include/platform/audio.hpp from Kazarov's public file (pin kazarov) with coop-padspeaker's edit (debug\build\padspeaker-make-k.ps1). Kazarov's lines appear only as hashes.
+target tools/kazarov/include/platform/audio.hpp
+base tools/kazarov/include/platform/audio.hpp
+from c939514956cd9187c9de45da9eded4ecefbdd0f1
+to 13ac15506b8438aa5ab94eab8250417d8718b54a
+@@ -23,0 +24,9
++
++// Jep (co-op, coop-padspeaker): which playback device the stream plays on. name nullptr or "": the system's default, followed
++// as it changes (as AudioOutputStart opens it); else the playback device of that name, kept whatever the default does. False
++// when there is no stream or no device of that name (the stream then stays as it was).
++bool AudioOutputUseDevice(const char *name);
++// Jep (co-op, coop-padspeaker): the system's default playback device's name now, and the playback devices' names (count of
++// them, each up to name_size bytes into names[i]). "" / 0 with no audio subsystem.
++void AudioOutputDefaultName(char *name, int name_size);
++int  AudioOutputDeviceNames(char (*names)[128], int most);

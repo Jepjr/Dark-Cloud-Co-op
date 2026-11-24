@@ -1,0 +1,68 @@
+# tools/kazarov/src/cpp/platform/audio.cpp from Kazarov's public file (pin kazarov) with coop-padspeaker's edit (debug\build\padspeaker-make-k.ps1). Kazarov's lines appear only as hashes.
+target tools/kazarov/src/cpp/platform/audio.cpp
+base tools/kazarov/src/cpp/platform/audio.cpp
+from d4a1d34f0013cab676b641f8022f21bc17171619
+to f73509ae68277abb54730570403488a77f33c6ba
+@@ -191,0 +192,62
++// Jep (co-op, coop-padspeaker): the stream on another device. The old one goes first (two streams would pull the one mix and its
++// chunk buffer at once); a failed open goes back to the default.
++bool AudioOutputUseDevice(const char *name) {
+=151 5246096f3c530fd2
++        return false;
++    }
++    SDL_AudioDeviceID device = SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK;
++    if (name != nullptr && name[0] != '\0') {
++        device = 0;
++        int                count = 0;
++        SDL_AudioDeviceID *ids = SDL_GetAudioPlaybackDevices(&count);
++        for (int i = 0; ids != nullptr && i < count && device == 0; i++) {
++            const char *its = SDL_GetAudioDeviceName(ids[i]);
++            if (its != nullptr && std::strcmp(its, name) == 0) {
++                device = ids[i];
++            }
++        }
++        SDL_free(ids);
++        if (device == 0) {
++            return false;
++        }
++    }
++    const SDL_AudioSpec spec{SDL_AUDIO_F32, g_surround ? 6 : 2, g_rate};
+=187 a5d71f80afffd287
++    g_stream = SDL_OpenAudioDeviceStream(device, &spec, Feed, nullptr);
++    const bool ok = g_stream != nullptr;
++    if (!ok) {
++        kz::Logf(kz::LogLevel::Warning, "audio", "cannot open {}: {}; the default instead", name, SDL_GetError());
+~150 b83c60c0c11bc8c8|        |
++    }
+=164 2e5532e5f8dcb0cc
+=203 765ca2826a25fbe9
++    }
++    return ok;
++}
++
++void AudioOutputDefaultName(char *name, int name_size) {
++    name[0] = '\0';
++    if ((SDL_WasInit(SDL_INIT_AUDIO) & SDL_INIT_AUDIO) == 0) {
++        return;
++    }
++    if (const char *its = SDL_GetAudioDeviceName(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK)) {
++        SDL_strlcpy(name, its, static_cast<std::size_t>(name_size));
++    }
++}
++
++int AudioOutputDeviceNames(char (*names)[128], int most) {
++    if ((SDL_WasInit(SDL_INIT_AUDIO) & SDL_INIT_AUDIO) == 0) {
++        return 0;
++    }
++    int                count = 0;
++    int                out = 0;
++    SDL_AudioDeviceID *ids = SDL_GetAudioPlaybackDevices(&count);
++    for (int i = 0; ids != nullptr && i < count && out < most; i++) {
++        if (const char *its = SDL_GetAudioDeviceName(ids[i])) {
++            SDL_strlcpy(names[out++], its, 128);
++        }
++    }
++    SDL_free(ids);
++    return out;
++}
++

@@ -1517,6 +1517,7 @@ int CoopSharedSeVolume(int se_no, int vol) {
 void CoopAudioStep() {
     using namespace coop;
 
+    AudioOutputDeviceStep(); // coop-padspeaker: never onto a controller's own speaker
     AudioBoardStep(); // coop-splitaudio: the copies on this copy's audio output
 
     // coop-splitscreen: every view plays at player 1's volume (his copy says it; the others take it)

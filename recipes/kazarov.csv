@@ -12,3 +12,5 @@
 "K014-tools-kazarov-include-gfx-context.hpp.recipe","tools/kazarov/include/gfx/context.hpp","tools/kazarov/include/gfx/context.hpp","1","5","0","0"
 "K015-tools-kazarov-src-cpp-gfx-displaylist.cpp.recipe","tools/kazarov/src/cpp/gfx/displaylist.cpp","tools/kazarov/src/cpp/gfx/displaylist.cpp","8","47","2","3"
 "K016-tools-kazarov-src-cpp-gfx-readback.cpp.recipe","tools/kazarov/src/cpp/gfx/readback.cpp","tools/kazarov/src/cpp/gfx/readback.cpp","1","121","7","0"
+"K017-tools-kazarov-include-platform-audio.hpp.recipe","tools/kazarov/include/platform/audio.hpp","tools/kazarov/include/platform/audio.hpp","1","9","0","0"
+"K018-tools-kazarov-src-cpp-platform-audio.cpp.recipe","tools/kazarov/src/cpp/platform/audio.cpp","tools/kazarov/src/cpp/platform/audio.cpp","1","57","5","0"

@@ -4,9 +4,11 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <iterator>
 #include <string>
+#include <vector>
 
 #include <SDL3/SDL.h>
 
@@ -122,13 +124,117 @@ std::string GameName() {
 #endif
 }
 
+// ---- coop-padspeaker (coop_audioboard.hpp's AudioOutputDeviceStep) ----
+char g_kept[128] = "";      // the device this copy keeps playing on ("" the system's default, followed)
+char g_last_default[128] = "";
+char g_good[128] = "";      // the last default that was no controller's speaker
+int  g_device_steps = 0;
+bool g_device_said = false;
+
+bool PadSpeaker(const char *name) {
+    std::string low;
+    for (const char *c = name; *c != '\0'; c++) {
+        low += static_cast<char>(*c >= 'A' && *c <= 'Z' ? *c - 'A' + 'a' : *c);
+    }
+    return low.find("controller") != std::string::npos || low.find("dualsense") != std::string::npos ||
+           low.find("dualshock") != std::string::npos;
+}
+
+// The test hook's default at this step and its devices (every name given up to now); false without the hook.
+bool TestDefaults(char *name, std::vector<std::string> &devices) {
+    static const char *spec = TestEnv("DC_COOP_AUDIO_TEST_DEFAULTS");
+    if (spec == nullptr) {
+        return false;
+    }
+    name[0] = '\0';
+    std::string list = spec;
+    std::size_t at = 0;
+    while (at < list.size()) {
+        std::size_t       end = list.find(',', at);
+        const std::string item = list.substr(at, end == std::string::npos ? std::string::npos : end - at);
+        at = end == std::string::npos ? list.size() : end + 1;
+        const std::size_t eq = item.find('=');
+        if (eq == std::string::npos || std::atoi(item.c_str()) * 60 > g_device_steps) {
+            continue;
+        }
+        const std::string device = item.substr(eq + 1);
+        std::snprintf(name, 128, "%s", device.c_str());
+        if (std::find(devices.begin(), devices.end(), device) == devices.end()) {
+            devices.push_back(device);
+        }
+    }
+    return true;
+}
+
+// Plays on name ("" the system's default); the test hook's copy opens nothing.
+void UseDevice(const char *name, bool test) {
+    const bool ok = test || AudioOutputUseDevice(name);
+    std::snprintf(g_kept, sizeof g_kept, "%s", ok ? name : "");
+    if (!ok) {
+        std::fprintf(stderr, "coop-audio: output: '%s' could not be opened: the system's default instead\n", name);
+    }
+}
+
+void DeviceStep() {
+    std::vector<std::string> devices;
+    char                     now[128] = "";
+    const bool               test = TestDefaults(now, devices);
+    if (!test) {
+        if (!AudioOutputRunning()) {
+            return;
+        }
+        AudioOutputDefaultName(now, sizeof now);
+        char names[16][128];
+        const int count = AudioOutputDeviceNames(names, 16);
+        for (int i = 0; i < count; i++) {
+            devices.emplace_back(names[i]);
+        }
+    }
+    if (now[0] == '\0') {
+        return;
+    }
+    if (!g_device_said) { // (the first default: whatever it is, the player's own choice)
+        g_device_said = true;
+        std::snprintf(g_last_default, sizeof g_last_default, "%s", now);
+        std::snprintf(g_good, sizeof g_good, "%s", now);
+        std::fprintf(stderr, "coop-audio: output: playing on the system's default '%s'\n", now);
+        return;
+    }
+    // the device kept is gone (unplugged): the default again
+    if (g_kept[0] != '\0' && std::find(devices.begin(), devices.end(), std::string(g_kept)) == devices.end()) {
+        std::fprintf(stderr, "coop-audio: output: '%s' is gone: this copy plays on the system's default '%s'\n", g_kept, now);
+        UseDevice("", test);
+    }
+    if (std::strcmp(now, g_last_default) == 0) {
+        return;
+    }
+    std::snprintf(g_last_default, sizeof g_last_default, "%s", now);
+    const bool keep = PadSpeaker(now) && g_good[0] != '\0' && !PadSpeaker(g_good) && !Mutated("follow_pad_speaker") &&
+                      std::find(devices.begin(), devices.end(), std::string(g_good)) != devices.end();
+    if (keep) {
+        std::fprintf(stderr, "coop-audio: output: the system's default is now '%s' (a controller's own speaker): this copy keeps playing on '%s'\n",
+                     now, g_good);
+        if (std::strcmp(g_kept, g_good) != 0) {
+            UseDevice(g_good, test);
+        }
+        return;
+    }
+    std::fprintf(stderr, "coop-audio: output: the system's default is now '%s': this copy follows it\n", now);
+    if (g_kept[0] != '\0') {
+        UseDevice("", test);
+    }
+    if (!PadSpeaker(now)) {
+        std::snprintf(g_good, sizeof g_good, "%s", now);
+    }
+}
 std::string OutputNameNow() {
     if (const char *test = TestEnv("DC_COOP_AUDIO_TEST_OUTPUT")) {
         return test;
     }
     const char *driver = AudioOutputRunning() ? SDL_GetCurrentAudioDriver() : nullptr;
     if (driver != nullptr && std::strcmp(driver, "dummy") != 0 && std::strcmp(driver, "disk") != 0) {
-        const char *device = SDL_GetAudioDeviceName(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK);
+        // (coop-padspeaker: the device it plays on, the one kept when the default went to a controller's speaker)
+        const char *device = g_kept[0] != '\0' ? g_kept : SDL_GetAudioDeviceName(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK);
         return std::string("dev:") + (device != nullptr ? device : "default");
     }
     if (SplitView() && SplitSessionName()[0] != '\0') {
@@ -244,6 +350,12 @@ bool ProcessAlive(std::uint32_t pid) {
 #endif
 
 } // namespace
+
+void AudioOutputDeviceStep() {
+    if (++g_device_steps % 60 == 1) { // (each second; the first step at once)
+        DeviceStep();
+    }
+}
 
 void AudioBoardStep() {
     // (the player this copy linked as, linked or apart: apart NetplayLocalPlayer says 0, and the copy still plays into the same
