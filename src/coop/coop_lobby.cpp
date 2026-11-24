@@ -2957,13 +2957,28 @@ int PanelH() {
     return FriendRow() ? 74 : 59;
 }
 
+std::string CodeClean(const std::string &text); // (below)
+
 // A NAT code for reading: 8 letters 4-4, 10 letters 5-5 (as typed: up to 8 grouped by 4, past 8 by 5). DC_LOBBY_MUTATE=code_plain (twin): plain.
-std::string CodeShow(const std::string &code) {
+// Its letters first (CodeClean): netplay's own code comes hyphenated already (NatCode, 5-5), and the lobby's hyphen went in beside
+// it: "44NVX--G95PC" on Jep's 11-23 playtest. DC_LOBBY_MUTATE=code_as_given (twin): grouped as given, as before.
+std::string CodeShow(const std::string &given) {
     if (Mutated("code_plain") || ConnOld()) {
-        return code;
+        return given;
     }
+    const std::string code = Mutated("code_as_given") ? given : CodeClean(given);
     const std::size_t cut = code.size() > 8 ? 5 : 4;
     return code.size() > cut ? code.substr(0, cut) + "-" + code.substr(cut) : code;
+}
+
+// A shown code's shape for the log, its letters as #: "#####-#####".
+std::string CodeShape(const std::string &shown) {
+    std::string shape = shown;
+
+    for (char &c : shape) {
+        c = c == '-' ? '-' : '#';
+    }
+    return shape;
 }
 
 // A code as pasted or typed, cleaned: letters upper case, the look-alikes the code never uses read as the digits they mean (O 0,
@@ -3677,7 +3692,8 @@ void DrawPanel(int alpha) {
     const char       *code = NetplayLobbyCode();
     const std::string code_shown = code[0] != '\0' ? CodeShow(code) : CodeWord();
     TextColour(code_shown, kLeft + 182, kTop + 7, dc::ui::ColorGold, alpha, kBodySize);
-    RowSaid("code", code[0] != '\0' ? std::string(code_shown.size() > std::strlen(code) ? "(a code, hyphenated)" : "(a code)") : code_shown, kLeft + 182, kBodySize, right);
+    // (the row as drawn, its letters hidden: one hyphen between two groups of letters, or the code as it came)
+    RowSaid("code", code[0] != '\0' ? CodeShape(code_shown) : code_shown, kLeft + 182, kBodySize, right);
     LayoutPart("code", kLeft + 182, kTop + 7, 0, 0);
 
     // the cells

@@ -21790,6 +21790,13 @@ const char *NetplayLobbyCode() {
         code.clear();
         return code.c_str();
     }
+    // (test hook DC_NETPLAY_TEST_LOBBY_CODE=a.b.c.d:port: the code of that address, made as this PC's is (NatCode), with no STUN server)
+    if (static const char *const fake = TestEnv("DC_NETPLAY_TEST_LOBBY_CODE"); fake != nullptr) {
+        const char *colon = std::strrchr(fake, ':');
+
+        code = colon != nullptr ? NatCode(std::string(fake, colon).c_str(), std::atoi(colon + 1)) : "";
+        return code.c_str();
+    }
     code = NatOwnCode();
     return code.c_str();
 }

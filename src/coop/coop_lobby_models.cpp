@@ -244,6 +244,7 @@ struct Well {
     int  blend_tick = -1;
     bool scene = false;
     bool ever_posed = false; // (stepped at least once: a lock before its first draw has no pose on screen to blend from)
+    bool scene_matches = false; // coop-lobbyruby: its scene model's frames are the body's, frame for frame (SceneSkeletonMatches)
 };
 
 struct LobbyModels {
@@ -852,6 +853,59 @@ bool LockCut() {
     return cut;
 }
 
+// coop-lobbyruby (Jep's 11-23 playtest: player 2 locked Ruby and her card came apart, her arm, bracelet, chest piece, boots and a red
+// cloth strewn over it and her body low at its left, and stayed so): the lock and the unlock blend the body from the pose on screen,
+// and with the scene model on screen that pose is the scene model's frames put on the body by name (CopyScene). That holds only where
+// the two are one skeleton (Xiao's e04c04b and c04b, frame for frame); Ruby's e228c05a and her c05a share names but not their tree,
+// so her bones took matrices meant for other parents, and the parts her motion never drives (body5, cube37 ...) kept them for good.
+// A member whose scene model is not its body's skeleton crosses the two over by their fades at a lock and an unlock, the lock's
+// other way (as lock_cut has every member). DC_LOBBY_MODELS_MUTATE=scene_skeleton_assumed (twin): every scene model taken as the
+// body's skeleton, as before.
+bool LockCut(const Well &well) {
+    return LockCut() || (well.posed && !well.scene_matches && !TestEnvIs("DC_LOBBY_MODELS_MUTATE", "scene_skeleton_assumed"));
+}
+
+// Whether every frame of the body the scene model also has (by name) hangs there under a parent of the same name: the one skeleton
+// a frame-by-name copy assumes (the frames only one of them has are not copied).
+int CountFrames(CFrame *frame) {
+    int n = 0;
+
+    for (; frame != nullptr; frame = frame->brother) {
+        n += 1 + CountFrames(frame->child);
+    }
+    return n;
+}
+
+bool FramesMatch(CFrame *frame, CFrame *pose_root, const char *parent, std::string &first_off) {
+    for (; frame != nullptr; frame = frame->brother) {
+        CFrame *from = pose_root->SearchFrame(frame->name);
+
+        // (a frame the scene model has not is never copied; one it has under another parent is put where it does not belong)
+        if (from != nullptr && (from->parent != nullptr ? std::strcmp(from->parent->name, parent) != 0 : parent[0] != 0)) {
+            first_off = frame->name;
+            return false;
+        }
+        if (!FramesMatch(frame->child, pose_root, frame->name, first_off)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool SceneSkeletonMatches(Well &well, int chara) {
+    if (well.body == nullptr || well.body->frame == nullptr || well.pose == nullptr || well.pose->frame == nullptr) {
+        return false;
+    }
+    std::string off;
+    const int   body = CountFrames(well.body->frame->child);
+    const int   scene = CountFrames(well.pose->frame->child);
+    const bool  same = FramesMatch(well.body->frame->child, well.pose->frame, well.body->frame->name, off);
+
+    std::fprintf(stderr, "lobby-models: member %d's scene model %s its body's skeleton (%d frames, the scene's %d%s%s)\n", chara,
+                 same ? "is" : "is not", body, scene, off.empty() ? "" : "; first apart: ", off.c_str());
+    return same;
+}
+
 // The hero shot from a story scene's model (Jep, 2026-11-01: Ruby's join wave): its held frame on the body's bones,
 // faded out with the lock (the body runs its own motions) and back in with the unlock.
 void PoseFromScene(Well &well) {
@@ -898,7 +952,7 @@ void PoseFromScene(Well &well) {
             pose->Step();
         }
         // (the body on screen unlocked, on its way back: its target is the scene model's pose, which it then hands over to)
-        if (!LockCut() && !well.locked && !well.scene) {
+        if (!LockCut(well) && !well.locked && !well.scene) {
             TakeScenePose(well, 1.0f);
         }
         return; // drawn itself (Draw); the body keeps its own idle
@@ -990,7 +1044,7 @@ void CollectLocals(CFrame *frame, std::vector<std::pair<CFrame *, std::array<flo
 // A lock or unlock: the pose on screen kept as the blend's start (the scene model's turns put on the body first when it
 // was the one on screen), and the body on screen from now until the blend's end.
 void BlendStart(Well &well) {
-    if (LockCut()) {
+    if (LockCut(well)) {
         return;
     }
     if (!well.ever_posed) {
@@ -1005,6 +1059,49 @@ void BlendStart(Well &well) {
     CollectLocals(well.body->frame->child, well.blend_from);
     well.blend_tick = 0;
     std::fprintf(stderr, "lobby-models: member %d blends from the pose on screen (%zu bones, %d ticks)\n", Chara(well), well.blend_from.size(), kBlendTicks);
+}
+
+// coop-lobbyruby test hook (DC_LOBBY_MODELS_LIMBS=1): how far a member's body has come apart. A motion only turns its bones, so each
+// frame stays at its own distance from its parent; a frame given a matrix meant for another parent does not. At a member's first pose
+// each frame's distance from its parent is kept; every 30th pose while it is locked, the largest change of one, as a share of its
+// height: "lobby-models: member N limbs off by X of its height (locked)".
+void LimbDistances(CFrame *frame, std::vector<float> &out) {
+    for (; frame != nullptr; frame = frame->brother) {
+        if (frame->parent != nullptr) {
+            sceVu0FMATRIX mine, theirs;
+
+            frame->GetLWMatrix(mine);
+            frame->parent->GetLWMatrix(theirs);
+            out.push_back(std::hypot(mine[3][0] - theirs[3][0], mine[3][1] - theirs[3][1], mine[3][2] - theirs[3][2]));
+        }
+        LimbDistances(frame->child, out);
+    }
+}
+
+void LimbsForTest(Well &well, int chara) {
+    static const bool on = TestEnvOn("DC_LOBBY_MODELS_LIMBS");
+    static std::vector<float> rest[kMembers];
+    static int poses[kMembers] = {};
+
+    if (!on || chara < 0 || chara >= kMembers || well.body == nullptr || well.body->frame == nullptr) {
+        return;
+    }
+    std::vector<float> now;
+
+    LimbDistances(well.body->frame->child, now);
+    if (rest[chara].empty()) {
+        rest[chara] = now;
+        return;
+    }
+    if (!well.locked || ++poses[chara] % 30 != 0 || now.size() != rest[chara].size()) {
+        return;
+    }
+    float off = 0.0f;
+
+    for (std::size_t i = 0; i < now.size(); i++) {
+        off = std::max(off, std::fabs(now[i] - rest[chara][i]));
+    }
+    std::fprintf(stderr, "lobby-models: member %d limbs off by %.3f of its height (locked)\n", chara, off / std::max(1.0f, well.height));
 }
 
 void Pose(Well &well) {
@@ -1027,6 +1124,7 @@ void Pose(Well &well) {
     well.body->ClothStep(0); // Goro's cape hangs from his body, as the partner's does
 
     Measure(well);
+    LimbsForTest(well, Chara(well)); // coop-lobbyruby (a test hook)
     well.ever_posed = true;
 }
 
@@ -1197,6 +1295,7 @@ bool Load(int chara, const int *weapon_item) {
             well.pose->FootSoundEnable(0);
             well.posed = well.pose->frame != nullptr;
             well.scene = well.posed && g_hero[chara].show; // (the card shows the scene model whole)
+            well.scene_matches = SceneSkeletonMatches(well, chara); // coop-lobbyruby
         }
         std::fprintf(stderr, "lobby-models: member %d posed from %s: %s\n", chara, pose_path, well.posed ? "loaded" : "not loaded");
     }
@@ -1395,7 +1494,7 @@ void Step(Well &well, const float *listener, bool heard) {
     well.zoom = snap ? to : std::clamp(well.zoom + (well.locked ? 1.0f : -1.0f) / kEaseTicks, 0.0f, 1.0f);
     // (DC_LOBBY_MODELS_MUTATE=lock_cut, the twin: as before)
     well.eased_last = well.eased;
-    if (snap || LockCut() || well.eased_len <= 0.0f) {
+    if (snap || LockCut(well) || well.eased_len <= 0.0f) {
         well.eased = Smooth(well.zoom);
     } else if (well.eased != to) {
         const float u = std::min(1.0f, static_cast<float>(++well.eased_at) / well.eased_len);
@@ -2158,7 +2257,7 @@ void DrawBody(Well &well, int member, const sceVu0FMATRIX view, const float *eye
     const float     fade = ambient[3];
 
     // One model on screen (coop-lobbycarousel's lock-in): the scene model while it holds the card, else the body, whole.
-    if (!LockCut()) {
+    if (!LockCut(well)) {
         if (well.scene) {
             TexManager.ReloadTexture(Vif1Packet, ShowBlock(member));
             well.pose->TextureAnime(ShowBlock(member));
@@ -2252,7 +2351,7 @@ void BoneTrace(Well &well, int member, long frame) {
     const float                  s = well.eased;
     const bool                   shows = g_hero[member].show && well.posed;
     // (as DrawBody draws them: the scene model faded out over the first half of the camera's move, the body in over it)
-    const bool  cut = LockCut();
+    const bool  cut = LockCut(well);
     const float scene_fade = !cut ? (well.scene ? 1.0f : 0.0f) : shows && s < 1.0f ? std::min(1.0f, 2.0f * (1.0f - s)) : 0.0f;
     const float body_fade = !cut ? (well.scene ? 0.0f : 1.0f) : !shows ? 1.0f : s > 0.0f ? std::min(1.0f, 2.0f * s) : 0.0f;
     const bool  scene = scene_fade > body_fade;
