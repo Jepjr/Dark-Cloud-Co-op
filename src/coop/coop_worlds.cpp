@@ -625,6 +625,7 @@ void        Answered(int asked, int row, bool cave, int answer);
 void        Close(int answer);
 void        WatchJoiners(); // coop-joinwarp (the test line)
 bool        InThisGroup(int player); // coop-six wave 4 (4g)
+void        Refuse(int asker, int row, bool cave, int flag); // (coop-samecalls' test hook)
 } // namespace doorgate
 
 // coop-mergebags: a catch-up merge under way on this copy, from the host's checkpoint to the lockstep (its waits between
@@ -1450,19 +1451,37 @@ void StandForMerge() {
 }
 
 
+// coop-samecalls (Jep 11-23, same rules for everyone): the players a text speaks of, by their shown names (NetplayShownName, the one
+// name rule): "A", "A and B", "A, B and C". players[p] (1 up) says who.
+std::string PlayersNamed(const bool *players) {
+    std::string out;
+    int         count = 0, total = 0;
+
+    for (int p = 1; p <= coop::kMaxPlayers; p++) {
+        total += players[p] ? 1 : 0;
+    }
+    for (int p = 1; p <= coop::kMaxPlayers; p++) {
+        if (players[p]) {
+            out += (count == 0 ? "" : count == total - 1 ? " and " : ", ") + NetplayShownName(p);
+            count++;
+        }
+    }
+    return out;
+}
+
 void UpdateStatus() {
     char where[96];
     int  other = PeerPlayer();
 
     if (!OtherRow().peer_heard) {
-        std::snprintf(g_state.status, sizeof g_state.status, "Apart: player %d not heard from", other);
+        std::snprintf(g_state.status, sizeof g_state.status, "Apart: %s not heard from", NetplayShownName(other).c_str()); // (coop-samecalls: by name)
         return;
     }
 
     auto silent = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - OtherRow().peer_at).count();
 
     Describe(OtherRow().peer, where, sizeof where);
-    std::snprintf(g_state.status, sizeof g_state.status, silent > 30 ? "Apart: player %d was %s" : "Apart: player %d is %s", other, where);
+    std::snprintf(g_state.status, sizeof g_state.status, silent > 30 ? "Apart: %s was %s" : "Apart: %s is %s", NetplayShownName(other).c_str(), where);
 }
 
 // The split, on both copies alike (the exit's tick): the link goes apart, each copy alone.
@@ -7846,7 +7865,21 @@ void Refuse(int asker, int row, bool cave, int flag) {
             break;
         }
     }
-    std::snprintf(line, sizeof line, "Needs both players. %s has been called", NetplayShownName((int) other).c_str());
+    // coop-samecalls (Jep 11-23, same rules for everyone): the note names every player called (each one asked: the ready check, every
+    // other player of this group; apart the one the call goes to), "needs everyone here". DC_WORLDS_MUTATE=calls_name_one (twin): "Needs
+    // both players", the first one called alone, as before.
+    bool called_now[coop::kMaxPlayers + 1] = {};
+
+    for (int player = 1; player <= coop::kMaxPlayers; player++) {
+        called_now[player] = player == other || (every && player != asker && InThisGroup(player) && !Mutated("calls_name_one"));
+    }
+    if (Mutated("calls_name_one")) {
+        std::snprintf(line, sizeof line, "Needs both players. %s has been called", NetplayShownName((int) other).c_str());
+    } else {
+        const std::string names = PlayersNamed(called_now);
+
+        std::snprintf(line, sizeof line, "Needs everyone here. %s %s been called", names.c_str(), names.find(" and ") != std::string::npos ? "have" : "has");
+    }
     SetNote(asker, line);
     std::snprintf(line, sizeof line, "doorgate: player %d's door into %s does not open (game flag %d unset: its story needs both players), %s; player %d walks on",
                   asker, cave ? "the cave" : GeoramaRow(row) ? "a Georama scene" : g_rooms[row].name, flag, g_state.apart ? "apart" : "together, the other not beside it", asker);
@@ -9588,6 +9621,9 @@ void CallWithdrawn(int from) {
 }
 
 void CallAnswered(int map, int to, int answer) {
+    // (coop-samecalls: the player who answered, by name in each note: the call's answer comes from the apart peer, the protocol's row)
+    const int answerer = PeerPlayer();
+
     if (answer == 5) { // coop-golapse: the holder's go given up on its way
         ComingLapsed("gave up on its way");
         return;
@@ -9619,28 +9655,28 @@ void CallAnswered(int map, int to, int answer) {
         std::fflush(stderr);
     }
     if (force.map >= 0 && !coming) {
-        std::snprintf(line, sizeof line, "%s %s. %s is %s's floor", NetplayShownName(PeerPlayer()).c_str(),
+        std::snprintf(line, sizeof line, "%s %s. %s is %s's floor", NetplayShownName(answerer).c_str(),
                       answer == 3 ? "didn't answer" : answer == 2 ? "is busy right now" : "can't come now", FloorName(map, to), MemberName(force.chara));
         g_pick_pending = -1;
         SetGatherNote(Player(), line, true);
         return;
     }
     if (answer == 3) { // coop-gatepopup: its question timed out on the other copy
-        std::snprintf(line, sizeof line, "%s didn't answer. %s needs both players", NetplayShownName(PeerPlayer()).c_str(), FloorName(map, to));
+        std::snprintf(line, sizeof line, "%s didn't answer. %s needs both players", NetplayShownName(answerer).c_str(), FloorName(map, to));
     } else if (answer == 2) {
-        std::snprintf(line, sizeof line, "%s is busy right now. %s needs both players", NetplayShownName(PeerPlayer()).c_str(), FloorName(map, to));
+        std::snprintf(line, sizeof line, "%s is busy right now. %s needs both players", NetplayShownName(answerer).c_str(), FloorName(map, to));
     } else if (coming && !Mutated("call_yes_ignored") && g_pick_pending == to) {
         g_pick_go = to; // coop-gatepopup2: the floor menu's pick goes through (CoopWorldsEntrancePad)
-        std::snprintf(line, sizeof line, "%s is coming. On to %s", NetplayShownName(PeerPlayer()).c_str(), FloorName(map, to));
+        std::snprintf(line, sizeof line, "%s is coming. On to %s", NetplayShownName(answerer).c_str(), FloorName(map, to));
     } else if (coming && !Mutated("call_yes_ignored")) {
         g_call_go = CallGo{map, to - 1, g_call_script};
-        std::snprintf(line, sizeof line, "%s is coming. On to %s", NetplayShownName(PeerPlayer()).c_str(), FloorName(map, to));
+        std::snprintf(line, sizeof line, "%s is coming. On to %s", NetplayShownName(answerer).c_str(), FloorName(map, to));
     } else {
-        std::snprintf(line, sizeof line, "%s can't come now. %s needs both players", NetplayShownName(PeerPlayer()).c_str(), FloorName(map, to));
+        std::snprintf(line, sizeof line, "%s can't come now. %s needs everyone here", NetplayShownName(answerer).c_str(), FloorName(map, to));
     }
 
     if (swap) {
-        std::snprintf(line, sizeof line, "Swapped with player %d. On to %s as %s", PeerPlayer(), FloorName(map, to), MemberName(force.chara));
+        std::snprintf(line, sizeof line, "Swapped with %s. On to %s as %s", NetplayShownName(answerer).c_str(), FloorName(map, to), MemberName(force.chara));
     }
     g_pick_pending = -1;
     SetGatherNote(Player(), line, true);
@@ -9747,6 +9783,22 @@ void TestSendCall() {
 }
 
 void CallTick() {
+    // coop-samecalls test hook DC_WORLDS_TEST_REFUSE_AT=<asker>:<link tick>[,...]: together, at that link tick on every copy alike, the
+    // cave's door refuses that player as its shut story door does (doorgate::Refuse: the asker's note naming who it called, the ready
+    // check). Off in play.
+    if (static const char *refuse = TestEnv("DC_WORLDS_TEST_REFUSE_AT"); refuse != nullptr && g_state.up && !g_state.apart) {
+        for (const char *at = refuse; at != nullptr && *at != '\0';) {
+            int       asker = 0;
+            long long tick = -1;
+
+            if (std::sscanf(at, "%d:%lld", &asker, &tick) == 2 && tick == g_state.tick) {
+                std::fprintf(stderr, "worlds: test: the cave's door refuses player %d at link tick %lld\n", asker, tick);
+                doorgate::Refuse(asker, -1, true, 0);
+            }
+            at = std::strchr(at, ',');
+            at = at != nullptr ? at + 1 : nullptr;
+        }
+    }
     TestSendCall();
     CallAsk &c = g_call_ask;
 
@@ -9898,7 +9950,7 @@ void CallTick() {
         } else if (follow_giveup || std::chrono::steady_clock::now() - f.since > std::chrono::seconds(60)) {
             g_call_follow = CallFollow{};
             EdFadeIn(30, 0.0f, 0.0f, 0.0f);
-            SetGatherNote(Player(), "The other player did not go on. You stay here", true);
+            SetGatherNote(Player(), (NetplayShownName(f.from != 0 ? f.from : PeerPlayer()) + " did not go on. You stay here").c_str(), true); // (coop-samecalls: the caller, by name)
             std::fprintf(stderr, "worlds: gather: player %d never reached %s in %s: this copy stays\n", PeerPlayer(), FloorName(f.map, f.to),
                          follow_giveup ? "its wait (test: counted out)" : "60 s");
             std::fflush(stderr);
@@ -13015,7 +13067,7 @@ void Answered(int asked, int row, bool cave, int answer) {
         std::snprintf(line, sizeof line, GeoramaRow(row) ? "%s is coming to %s" : "%s is coming to the door", NetplayShownName(asked).c_str(),
                       GeoramaRow(row) ? GeoramaTown(row) : "");
     } else if (answer == 1) {
-        std::snprintf(line, sizeof line, "%s can't come now. %s needs both players", NetplayShownName((int) asked).c_str(), where);
+        std::snprintf(line, sizeof line, "%s can't come now. %s needs everyone here", NetplayShownName((int) asked).c_str(), where);
     } else if (answer == 2) {
         std::snprintf(line, sizeof line, "%s is busy right now. %s needs both players", NetplayShownName((int) asked).c_str(), where); // (floorgate's wording)
     } else {
@@ -14542,13 +14594,13 @@ const char *CoopWorldsStatus() {
     if (const doorgate::Question &q = doorgate::g_question; q.open && !q.apart && Player() == q.asker && !Mutated("question_no_hold")) {
         static char waiting[64];
 
-        std::snprintf(waiting, sizeof waiting, "Waiting for player %d...", q.asked);
+        std::snprintf(waiting, sizeof waiting, "Waiting for %s...", NetplayShownName(q.asked).c_str()); // (coop-samecalls: by name)
         return waiting;
     }
     if (g_state.apart && doorgate::g_wait_answer != std::chrono::steady_clock::time_point{}) {
         static char waiting[64];
 
-        std::snprintf(waiting, sizeof waiting, "Waiting for player %d...", PeerPlayer());
+        std::snprintf(waiting, sizeof waiting, "Waiting for %s...", NetplayShownName(PeerPlayer()).c_str());
         return waiting;
     }
 
@@ -14557,7 +14609,7 @@ const char *CoopWorldsStatus() {
         int         asked = g_vote.stage == 1 ? 1 - g_vote.asker : g_vote.asker;
 
         if (NetplayLocalPlayer() != asked + 1) {
-            std::snprintf(question, sizeof question, "Waiting for player %d...", asked + 1);
+            std::snprintf(question, sizeof question, "Waiting for %s...", NetplayShownName(asked + 1).c_str());
         } else if (VoteDrawnInWindow()) {
             return ""; // coop-floorgate, coop-gatevote: asked in the game's own window (coop::DrawGatherQuestion)
         } else if (g_vote.stage == 1 && g_vote.gather != kGatherNone) {

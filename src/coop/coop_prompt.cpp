@@ -1421,7 +1421,16 @@ void AskSwap(int asker, int wanted, int spot) {
         SoundOwner sound(ApartSelf()); // (apart: this copy's own player, whoever asked)
 
         SndSePlay(MENU_SOUND_REFUSE, -1, 0);
-        NetplayShowNotice(same_zone ? "Trading needs both players in the same area" : "Trading needs both players in the same area for now");
+        // coop-samecalls (Jep 11-23, same rules for everyone): the player who plays the member asked for, by name (any player 1-6)
+        int holder = 0;
+
+        for (int p = 0; p < kMaxPlayers && holder == 0; p++) {
+            holder = p != asker && coop::Member(p) == wanted ? p + 1 : 0;
+        }
+        const std::string who = holder != 0 ? NetplayShownName(holder) : std::string("the other player");
+        const std::string text = "Trading needs " + who + " in the same area" + (same_zone ? "" : " for now");
+
+        NetplayShowNotice(text.c_str());
         std::fprintf(stderr, "coop: player %d's ask for %d refused: the players are apart (%s)\n", ApartSelf(), wanted,
                      same_zone ? "game.coop_swap_same_zone" : "the trade needs both here");
         return;
