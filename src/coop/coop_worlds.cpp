@@ -1192,7 +1192,8 @@ bool StarRowTake(int player, const Message &message) {
         char where[96];
 
         Describe(zone, where, sizeof where);
-        std::snprintf(line, sizeof line, "star: player %d (apart from the host's group) is %s, %s", player, where, message.ready != 0 ? "ready to merge" : "not ready");
+        std::snprintf(line, sizeof line, "star: player %d (apart from the host's group) is %s, %s", player, where,
+                      message.ready == 2 ? "ready to merge (pick joining: its own arrival under way)" : message.ready != 0 ? "ready to merge" : "not ready");
         Log(line);
     }
     row.zone = zone;
@@ -1327,13 +1328,26 @@ void SendPresence() {
     if (ready && NetplayLinkPlayer() >= 3 && mode == GAME_MODE_DUNGEON && coop::ArrivalOwnShown() > 0 && !Mutated("star_back_mid_arrival")) {
         ready = false;
     }
+    // coop-samewalk (same rules, group 6; Jep: one rule for every player): a player past 2 whose own arrival on the group's floor is under way
+    // (its pick join latched, as player 2's: CoopWorldsArrivalCut, its Hello's arrival_cut) is ready as player 2 is then: the host takes it
+    // back over its arrival, and the rest of the arrival plays on every copy from where its own screen was (netplay's kCmdArrivalWalk at J),
+    // nothing under the join's black. Its presence says so (ready 2, "pick joining"); the host's StarBackReady takes any ready row while its
+    // own floor is quiet, as before. DC_NETPLAY_MUTATE=star_back_cut_stands (twin): not ready till its arrival ends, as C3 had it.
+    // (under way: its own screen is showing it now, ArrivalOwnShown; the latch stays after the arrival ends, and one that has played out is
+    // stood at its walker spot as before)
+    const bool pick_joining = NetplayLinkPlayer() >= 3 && mode == GAME_MODE_DUNGEON && CoopWorldsArrivalCut() && coop::ArrivalOwnShown() > 0 &&
+                              !NetplayMutated("star_back_cut_stands");
+
+    if (pick_joining) {
+        ready = true;
+    }
 
     if (ready && !g_state.sent_ready) {
         NetplayTiming("this copy says it is ready to merge");
         NetplayHelloNow(); // coop-areacard: a Hello with the ready word, so the other links on it, not on its next timed one
     }
     Message message{kMagic,     (std::uint32_t) Player(), kPresence,          ++g_state.seq, here.mode, here.map, here.floor, OtherRow().peer.mode,
-                    OtherRow().peer.map, OtherRow().peer.floor, OtherRow().peer_heard ? 1u : 0u, ready ? 1u : 0u};
+                    OtherRow().peer.map, OtherRow().peer.floor, OtherRow().peer_heard ? 1u : 0u, pick_joining ? 2u : ready ? 1u : 0u};
 
     // coop-spawn: in a town, where this copy's own character stands (Toan's body, or hers drawn in his place). coop-localfix (Jep's
     // 2026-10-26: "If P1 is in the mayors house when p2 enters, P2 spawns relative to P1, somewhere nearby them instead of at the
@@ -7118,8 +7132,14 @@ bool CoopWorldsMayLink() {
         }
     }
 
+    // coop-samewalk (same rules, group 6): a player past 2 pick joining over its own arrival (its presence said so: ready 2) links once the
+    // host has started the link (its state comes in), as player 2's pick join does; the rest of its arrival then plays on every copy from
+    // where its screen was (kCmdArrivalWalk). DC_NETPLAY_MUTATE=star_back_cut_stands (twin): MergeReady's rule alone, as before.
+    const bool star_pick = peer_linking && NetplayLinkPlayer() >= 3 && mode == GAME_MODE_DUNGEON && CoopWorldsArrivalCut() && coop::ArrivalOwnShown() > 0 &&
+                           !NetplayMutated("star_back_cut_stands");
+
     // coop-apartstats: and a word of the other's characters heard (its next presence brings one), unless it has linked.
-    if (MergeReady() && g_state.sent_ready && (OtherRow().peer_ready || peer_linking) && (statsync::PeerHeard() || peer_linking)) {
+    if (((MergeReady() && g_state.sent_ready) || star_pick) && (OtherRow().peer_ready || peer_linking) && (statsync::PeerHeard() || peer_linking)) {
         if (!OtherRow().peer_ready) {
             Log("the other copy has started the merge's link: this copy links too");
         }

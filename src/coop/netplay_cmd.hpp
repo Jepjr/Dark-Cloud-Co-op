@@ -47,6 +47,9 @@ enum NetCommandKind : std::uint8_t {
                       // b = the shop it named, c = its choice (the event of result 4); every copy ends the talk on its tick (coop_town.cpp CoopTalkStep)
     kCmdQuestion = 21, // coop-wave2: the swap question answered on the asked player's copy (a = 1 YES, 2 Circle, 3 NO) or withdrawn on the asker's (a = 4),
                        // c = the question (the link tick it was asked on); every copy takes it at the question's step (coop_prompt.cpp StepSwapQuestion)
+    kCmdArrivalWalk = 41, // coop-samewalk (same rules, group 6): the host's word, at a player 3-6's join back into its group on a floor whose own arrival
+                          // the join cut (its Hello's arrival_cut), as player 2's pick join: a = the player, c = the record tick its own screen had shown;
+                          // every copy (and the join's recording) plays the rest of its arrival walk from there (coop_camera.cpp, ArrivalWalkStart)
     kCmdProfileName = 40, // coop-six5 U6 (six5's range 40-47 till v0.3): a piece of the sender's profile name, so every copy names every player (the party rows): a = the piece (0-2),
                           // b and c its six bytes (the hello's 16 in three) (netplay.cpp)
     kCmdPrompt = 22, // coop-wave2: a use prompt's press on its player's copy (a chest's, the clown's, a gate's, a floor or door message): a = the transition

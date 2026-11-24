@@ -4,6 +4,7 @@
 #include "coop/coop_perf.hpp"
 #include "coop/coop_writeguard.hpp"
 #include "coop/netplay.hpp"
+#include "coop/netplay_cmd.hpp" // coop-samewalk: kCmdArrivalWalk
 
 #include <SDL3/SDL.h>
 #include <libvu0.h>
@@ -3631,6 +3632,21 @@ static void ArrivalWalksTest() {
     ArrivalWalkStart(player, true, 0);
     ended = g_arrival_walk.player == 0 ? NetplayLinkTick() : 1LL << 60; // (refused: the next one 60 on; else after its end)
 }
+
+// coop-samewalk: kCmdArrivalWalk (the host's word, netplay's star join): player a's own arrival, cut by its join back into its group, goes on
+// from record tick c on every copy alike, as a pair's cut arrival does at its lockstep (ArrivalWalkStart's cut).
+static void ApplyArrivalWalk(int sender, const NetCommand &command, std::int64_t tick) {
+    const int player = command.a;
+
+    if (sender != 1 || player < 2 || player > kMaxPlayers) {
+        return;
+    }
+    std::fprintf(stderr, "coop: arrival walk: player %d's cut arrival goes on from record tick %u (the host's word) at link tick %lld\n", player, command.c,
+                 (long long) tick);
+    ArrivalWalkStart(player, true, (int) command.c);
+}
+
+[[maybe_unused]] static const bool g_arrival_walk_handler = (NetplaySetCommandHandler(kCmdArrivalWalk, ApplyArrivalWalk), true);
 
 // Once a tick (CoopStep, both copies): the walk goes on, and at its end the arriver stands where play started.
 void ArrivalWalkTick() {

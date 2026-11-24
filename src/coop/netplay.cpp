@@ -11851,7 +11851,8 @@ void Route() {
     // player 1's every tick; it now is by rule. (Its twins DC_COOP_MUTATE=menuclaim/triangleclaim and DC_NETPLAY_MUTATE=menu_claim/
     // fullmenu_owner go with it.)
     // coop-arrivalfull: the arriver's pad, while its arrival plays again (coop::ArrivalWalkPlayer), is neutral on both copies.
-    if (const int walker = coop::ArrivalWalkPlayer(); walker == 1 || walker == 2) {
+    // (coop-samewalk: any walker's, players 1-6: the pads of the lockstep are every player's)
+    if (const int walker = coop::ArrivalWalkPlayer(); walker >= 1 && walker <= coop::kMaxPlayers) {
         g_link.synced[walker - 1] = Neutral();
     }
     PadProbe(); // coop-padswap test hook
@@ -15474,6 +15475,7 @@ struct StarJoin {
     int          pick = -1; // its lobby seat's member (LateJoin + JoinPickTake at the join's start: the lobby's pick word is one for all joins)
     int          bag_bytes = 0; // its profile bag's, as sent (kCmdJoinBag)
     bool         back = false;  // coop-six wave 4 (4g): a player that left the group by a split, back in its zone (StarBack): no seat, pick or bag again
+    bool         cut = false;   // coop-samewalk: and on a floor, its own arrival under way as the join forms (its Hello's arrival_cut): it walks on at J
     std::string  pick_name;
     std::chrono::steady_clock::time_point hello_at{};
     std::chrono::steady_clock::time_point began{};
@@ -15653,7 +15655,15 @@ void StarJoinStart(int k) {
     g_link.star_hello.link_source = 1;
     g_link.star_hello.link_stayer = 0;
     g_link.star_hello.entrance_walk = 0;
-    g_link.star_hello.cut_walk = 0;
+    // coop-samewalk (same rules, group 6): a player 3-6 back into its group on a floor while its own arrival plays (its Hello's arrival_cut) is
+    // player 2's pick join: the host names it the cut arriver (the pair's link Hello's cut_walk), so its copy says how far its own screen
+    // showed (SayCaught's word, as hers), and at J every copy plays the rest of its walk from there (kCmdArrivalWalk). Its arrival over before
+    // the join: the stand, as today (kCmdSeatStand). DC_NETPLAY_MUTATE=star_back_cut_stands (twin): the stand always, as before.
+    sj.cut = back && p >= 3 && mode == GAME_MODE_DUNGEON && LinkPeer().peer_hello.arrival_cut != 0 && !NetplayMutated("star_back_cut_stands");
+    g_link.star_hello.cut_walk = sj.cut ? (std::uint8_t) p : 0;
+    if (sj.cut) {
+        std::fprintf(stderr, "netplay: star: player %d comes back on the floor while its own arrival plays: it walks on from where its screen was, at J\n", p);
+    }
     g_link.star_hello.start_mode = back ? kStarBack : g_link.my_hello.start_mode; // coop-six wave 4 (4g)
     for (int i = 0; i < 5; i++) {
         LinkSend(&g_link.star_hello, sizeof g_link.star_hello);
@@ -15856,6 +15866,7 @@ void StarJoinServeOne(StarJoin &sj) {
     const char *end = nullptr; // (an end decided inside the join's scope: StarJoinEnd frees that scope's state, so after it)
     bool        joined = false;
     const char *test_clock = nullptr;
+    int         walk_from = -1; // (coop-samewalk: the cut arrival's record tick, its word queued once out of the join's scope)
     {
     CatchScope scope(*sj.ctx);
 
@@ -15922,6 +15933,8 @@ void StarJoinServeOne(StarJoin &sj) {
         if (sj.join < 0 && g_catch.caught >= 0 && tick - g_catch.caught <= kJoinGapTicks && g_link.copies_next_from < 0) {
             // J ahead: every copy of the group hears the set before it plays J (its packet for J goes at J - delay at the soonest)
             sj.join = tick + g_link.delay + 2;
+            // (its word, said with each of its catch-up's: SayCaught; 0, its arrival over by the state set: the stand, as before)
+            walk_from = sj.cut && g_catch.entrance_shown > 0 ? g_catch.entrance_shown : -1;
             g_link.copies_next = (std::uint8_t) (g_link.copies | CopyBit(sj.player));
             g_link.copies_next_from = sj.join;
             g_link.live_from[sj.player - 1] = sj.join + kStarJoinSlack;
@@ -15974,6 +15987,16 @@ void StarJoinServeOne(StarJoin &sj) {
         CatchSend();
     }
     g_star_join_player = 0;
+    }
+    if (walk_from >= 0) {
+        NetCommand command;
+
+        command.kind = kCmdArrivalWalk;
+        command.a = (std::uint8_t) sj.player;
+        command.c = (std::uint32_t) walk_from;
+        NetplayQueueCommand(command);
+        std::fprintf(stderr, "netplay: star: player %d's arrival walks on from record tick %d on every copy (the join's J %lld) [link tick %lld]\n", sj.player,
+                     walk_from, (long long) sj.join, (long long) tick);
     }
     if (test_clock != nullptr) {
         NetCommand command;
