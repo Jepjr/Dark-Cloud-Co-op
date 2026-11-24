@@ -944,7 +944,7 @@ int SessionPlayers(int out[kMaxPlayers]) {
 
 // The name a player's profile shows (the lobby's, as the join notices name it), "P<n>" when it has none: draw only.
 std::string ShownName(int player) {
-    std::string name = NetplaySeatInSession(player) ? NetplaySeatName(player) : NetplayPlayerName(player);
+    std::string name = NetplayPlayerName(player); // (coop-samerules: the one name rule, test seats too)
 
     return name.empty() ? "P" + std::to_string(player) : name;
 }

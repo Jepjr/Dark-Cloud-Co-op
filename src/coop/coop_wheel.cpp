@@ -784,10 +784,10 @@ void CloseWheelForPause(int player) {
         w.open = false;
         w.turn = 0;
         w.mask = w.held; // what is still held stays the ring's until let go
-    } else if (player == 2 && CurWheel().open && !CurWheel().town) {
-        CloseWheel("paused");
-    } else if (player >= 3 && player <= kMaxPlayers && !Mutated("wheel_two_only")) {
-        BodyScope body(player - 1); // coop-six6: players 3-6's own ring, as hers
+    } else if (player >= 2 && player <= kMaxPlayers && (player == 2 || !Mutated("wheel_two_only"))) { // sixlint: the twin's players 3-6
+        // coop-samerules (wave 6's note: player 2's branch left a town ring open, players 3-6's closed any): one path for players 2-6, each its
+        // own ring. (This pause is a floor's, OnFloor: no ring there is a town ring, so player 2's extra "not a town ring" never held.)
+        BodyScope body(player - 1);
 
         if (CurWheel().open) {
             CloseWheel("paused");

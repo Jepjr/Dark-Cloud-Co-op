@@ -419,7 +419,7 @@ float NaturalWidth(const char *text, const dc::text::caption::LineStyle &style, 
 // The player's profile name (as the notices name them): every copy's table of them (kCmdProfileName), a test seat's, a test's; a player
 // with no profile "Player N", as the lobby and the notices name them.
 std::string Name(int player, int member) {
-    std::string              name = g_test[player].set && !g_test[player].name.empty() ? g_test[player].name : NetplayProfileName(player);
+    std::string              name = g_test[player].set && !g_test[player].name.empty() ? g_test[player].name : NetplayPlayerName(player);
 
     if (name.empty() && NetplaySeatInSession(player)) {
         name = NetplaySeatName(player);

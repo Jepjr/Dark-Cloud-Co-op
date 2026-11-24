@@ -10155,6 +10155,14 @@ std::vector<unsigned char> TakeState(bool keep_stands = true) {
             header.seat_stand_map[p - 1] = seat.map;
             std::memcpy(header.seat_stand_pos[p - 1], seat.pos, sizeof header.seat_stand_pos[p - 1]);
             header.seat_stand_yaw[p - 1] = seat.yaw;
+        } else if (float at[3], yaw = 0.0f; keep_stands && mode == GAME_MODE_EDIT && !coop::Mutated("seat_stands_not_carried") &&
+                                              CoopTownSeatStandForResync(p, at, &yaw)) {
+            // coop-samerules: and where the host shows it now, as player 2's spot goes below (a joiner loads every body there).
+            // DC_COOP_MUTATE=seat_stands_not_carried (twin): only a stand already set, as before.
+            header.seat_stand_set[p - 1] = 1;
+            header.seat_stand_map[p - 1] = MapNo;
+            std::memcpy(header.seat_stand_pos[p - 1], at, sizeof header.seat_stand_pos[p - 1]);
+            header.seat_stand_yaw[p - 1] = yaw;
         }
     }
     if (const coop::SpawnStand &stand = coop::SpawnStandNow(); stand.set) {
@@ -19794,38 +19802,39 @@ bool NetplayPartnerLinked() {
     return g_link.up && !g_solo.on && !g_catch.active;
 }
 
-// coop-sendtarget: the profile name a player's lobby shows, by player number (the bag screen's send list): this copy's own
-// profile for its own player, the peer's as the join notice names it (the lobby's table, else its Hello's profile) for the peer's,
-// "" for none (unlinked, or a player the link does not carry). Draw only.
+// coop-sendtarget: the profile name a player's lobby shows, by player number (the bag screen's send list), "" for none. Draw only.
+// coop-samerules (Jep 11-23: "same rules for every player"; his six-player playtest: the HUD rows, notices and questions named player 1
+// alone, the others "Player 4"): the one name for player n wherever it is shown, by one rule for every player (the HUD's own reader,
+// coop-six5's NetplayProfileName beside this one, is gone). In order: the lockstep's table (kCmdProfileName: every copy hears every
+// player's, a star copy its fellow joiners' too); this copy's own profile, or its link peer's Hello (a joiner's link is the host alone);
+// a test seat's; the name last heard (apart: no link, no table). DC_NETPLAY_MUTATE=names_from_hello (twin): own name or the one link
+// peer's, then the last Hello's, as before.
 std::string NetplayPlayerName(int player) {
-    if (player == (g_link.player != 0 ? (int) g_link.player : 1)) {
-        return coop::lobby::OwnName();
-    }
-    if (!LinkPeer().peer_hello_got || (int) LinkPeer().peer_hello.player != player) {
+    if (player < 1 || player > coop::kMaxPlayers) {
         return std::string();
     }
-    std::string name = coop::lobby::NameFor(LinkPeer().peer_hello.player_id);
+    const bool  before = NetplayMutated("names_from_hello");
+    std::string name = before ? std::string() : std::string(g_player_names[player - 1]);
 
+    if (name.empty() && player == (g_link.player != 0 ? (int) g_link.player : 1)) {
+        name = coop::lobby::OwnName();
+    } else if (name.empty() && LinkPeer().peer_hello_got && (int) LinkPeer().peer_hello.player == player) {
+        name = coop::lobby::NameFor(LinkPeer().peer_hello.player_id);
+        if (name.empty()) {
+            name.assign(LinkPeer().peer_hello.profile, strnlen(LinkPeer().peer_hello.profile, sizeof LinkPeer().peer_hello.profile));
+        }
+    }
+    if (name.empty() && !before) {
+        name = NetplaySeatName(player);
+    }
     if (name.empty()) {
-        name.assign(LinkPeer().peer_hello.profile, strnlen(LinkPeer().peer_hello.profile, sizeof LinkPeer().peer_hello.profile));
+        name = g_known_names[player - 1];
     }
     return name;
 }
 
-// coop-six5 U6: a player's profile name as every copy has it from the lockstep (kCmdProfileName): any player, a star copy's peers too.
-std::string NetplayProfileName(int player) {
-    std::string name = player >= 1 && player <= coop::kMaxPlayers ? std::string(g_player_names[player - 1]) : std::string();
-
-    return name.empty() ? NetplayPlayerName(player) : name;
-}
-
 std::string NetplayShownName(int player) {
-    std::string name = NetplayMutated("names_by_number") ? std::string() : NetplayPlayerName(player);
-
-    // Apart (no Hello on hand), the name its last Hello carried.
-    if (name.empty() && player >= 1 && player <= coop::kMaxPlayers && !NetplayMutated("names_by_number")) {
-        name = g_known_names[player - 1];
-    }
+    const std::string name = NetplayMutated("names_by_number") ? std::string() : NetplayPlayerName(player);
 
     return name.empty() ? "Player " + std::to_string(player) : name;
 }
@@ -21731,12 +21740,25 @@ static void ApplyProfileName(int player, const NetCommand &command, std::int64_t
     name[16] = '\0';
     if (piece == 2) {
         std::fprintf(stderr, "netplay: player %d's profile name on this copy from link tick %lld: \"%s\"\n", player, (long long) tick, name);
+        if (name[0] != '\0' && !NetplayMutated("names_from_hello")) {
+            g_known_names[player - 1] = name; // (coop-samerules: kept for while apart, as a Hello's)
+        }
     }
 }
 
 // coop-six5 U6: each tick of the link, this copy's own profile name goes out in its three pieces when the table's differs from it (a
 // link's first ticks, after a take), again after 120 ticks if it has not landed by then.
 void NetplayProfileNameTick(std::int64_t tick) {
+    // coop-samerules test hook (DC_NETPLAY_TEST_NAMES=K): at link tick K, every copy says the name it shows for each player (NetplayShownName,
+    // what every notice, question and row reads).
+    if (static const int names_at = TestEnvInt("DC_NETPLAY_TEST_NAMES", -1); names_at >= 0 && tick == names_at) {
+        std::string line;
+
+        for (int p = 1; p <= coop::kMaxPlayers; p++) {
+            line += " " + std::to_string(p) + " '" + NetplayShownName(p) + "'";
+        }
+        std::fprintf(stderr, "netplay: test: player %d's copy names the players:%s\n", (int) g_link.player, line.c_str());
+    }
     if (!g_link.up || CoopWorldsApart() || g_link.player < 1 || g_link.player > coop::kMaxPlayers || NetplayMutated("profile_names_kept")) {
         return;
     }

@@ -9,33 +9,44 @@ namespace coop {
 
 namespace {
 
-SpawnStand g_stand;
-SpawnStand g_seat_stands[kMaxPlayers]; // coop-six6: players 3-6's (by player - 1)
+// coop-samerules (review-1123-fold-fable: fold the doubled pairs): one table of stands, players 2-6 by player - 1. Player 2's was a
+// stand of its own (g_stand) beside players 3-6's, and the town's load took hers for whichever body was loading (a seat's load could
+// take player 2's stand). SpawnSetStand / SpawnTakeStand / SpawnStandNow / SpawnPeekStand / SpawnClearStand are player 2's entry.
+SpawnStand g_stands[kMaxPlayers];
+
+bool StandPlayer(int player) {
+    return player >= 2 && player <= kMaxPlayers;
+}
 
 } // namespace
 
 void SpawnSetStandFor(int player, const SpawnStand &stand, const char *from) {
-    if (!(player >= 3 && player <= kMaxPlayers)) {
+    if (!StandPlayer(player)) {
         return;
     }
-    g_seat_stands[player - 1] = stand;
-    std::fprintf(stderr, "spawn: player %d is to stand at (%.0f %.0f %.0f) in town %d (%s)\n", player, stand.pos[0], stand.pos[1], stand.pos[2],
-                 stand.map, from);
+    g_stands[player - 1] = stand;
+    if (player == 2) { // sixlint: player 2's line keeps its words (its tests read the merge's arriver)
+        std::fprintf(stderr, "spawn: player 2 is to stand at (%.0f %.0f %.0f) in town %d after the merge, player %d arrived last (%s)\n", stand.pos[0],
+                     stand.pos[1], stand.pos[2], stand.map, stand.arriver, from);
+    } else {
+        std::fprintf(stderr, "spawn: player %d is to stand at (%.0f %.0f %.0f) in town %d (%s)\n", player, stand.pos[0], stand.pos[1], stand.pos[2],
+                     stand.map, from);
+    }
     std::fflush(stderr);
 }
 
 const SpawnStand &SpawnStandFor(int player) {
     static const SpawnStand none;
 
-    return player >= 3 && player <= kMaxPlayers ? g_seat_stands[player - 1] : none;
+    return StandPlayer(player) ? g_stands[player - 1] : none;
 }
 
 bool SpawnTakeStandFor(int player, int map, SpawnStand *out) {
-    if (!(player >= 3 && player <= kMaxPlayers) || !g_seat_stands[player - 1].set || g_seat_stands[player - 1].map != map) {
+    if (!StandPlayer(player) || !g_stands[player - 1].set || g_stands[player - 1].map != map) {
         return false;
     }
-    *out = g_seat_stands[player - 1];
-    g_seat_stands[player - 1].set = false;
+    *out = g_stands[player - 1];
+    g_stands[player - 1].set = false;
     return true;
 }
 
@@ -63,37 +74,27 @@ SpawnStand SpawnUnpack(const std::int32_t delta[5]) {
 }
 
 void SpawnSetStand(const SpawnStand &stand, const char *from) {
-    g_stand = stand;
-    std::fprintf(stderr, "spawn: player 2 is to stand at (%.0f %.0f %.0f) in town %d after the merge, player %d arrived last (%s)\n", stand.pos[0],
-                 stand.pos[1], stand.pos[2], stand.map, stand.arriver, from);
-    std::fflush(stderr);
+    SpawnSetStandFor(2, stand, from);
 }
 
 const SpawnStand &SpawnStandNow() {
-    return g_stand;
+    return SpawnStandFor(2);
 }
 
 bool SpawnTakeStand(int map, SpawnStand *out) {
-    if (!g_stand.set || g_stand.map != map) {
-        return false;
-    }
-
-    *out = g_stand;
-    g_stand.set = false;
-    return true;
+    return SpawnTakeStandFor(2, map, out);
 }
 
 bool SpawnPeekStand(int map, SpawnStand *out) {
-    if (!g_stand.set || g_stand.map != map) {
+    if (!SpawnStandFor(2).set || SpawnStandFor(2).map != map) {
         return false;
     }
-
-    *out = g_stand;
+    *out = SpawnStandFor(2);
     return true;
 }
 
 void SpawnClearStand() {
-    g_stand.set = false;
+    g_stands[1].set = false;
 }
 
 SpawnToan g_toan; // coop-mergestand

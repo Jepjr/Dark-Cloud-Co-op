@@ -74,8 +74,6 @@ int NetplayLinkPlayer();
 
 // coop-sendtarget: the profile name a player's lobby shows, by player number (1 up), "" none (draw only).
 std::string NetplayPlayerName(int player);
-// coop-six5 U6: player's profile name as every copy has it (the lockstep's kCmdProfileName), else NetplayPlayerName's.
-std::string NetplayProfileName(int player);
 // coop-six5 U6 (Jep's A): a notice about player (a join, a leave, an area's) while it lasts, for that player's party row: its words and fade.
 bool NetplayRowNotice(int player, std::string *text, float *fade);
 int  NetplayRowNoticePlayer(); // the player a notice is about now, 0 none

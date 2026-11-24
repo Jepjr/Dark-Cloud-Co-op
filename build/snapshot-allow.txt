@@ -51,8 +51,6 @@ obj:*coop_menu.cpp*
 !guard_variable_for_*
 !*g_drawn
 !*g_cover_drawn
-!*g_host_menus*             # coop-pt1111o: the host's menus settings this copy plays by (a session setting, not world state: a state set must not give a joiner the host's empty one)
-!*g_host_panel*
 coop::g_bodies   # coop-six wave 1: every player's body (was coop::g_partner, now its slot 1)
 # coop-six6 (C3, 11-23: a player taken back into its group on a floor, x3 runs in 4 OUT OF SYNC at the joiner's first compares): whom
 # each monster goes after (coop_target.cpp), held till another is nearer by a margin, is lockstep state: outside the set, the joiner kept
@@ -151,7 +149,9 @@ coop::g_join_words
 
 # coop-localfix (Jep's 2026-10-26 retest, note 8: back from the dungeon, stacked on each other): the host's stand for player 2,
 # set as a merge starts (coop_spawn.cpp), so a snapshot joiner places her on the merge's tick as the host does (TownMergedOutdoors).
-coop::*::g_stand
+# coop-samerules: players 2-6's stands are one table now (g_stands; player 2's was g_stand alone): the name follows, so a snapshot
+# joiner still has hers (the rename dropped it from the set: her merge place parted the copies), and players 3-6's travel alike.
+coop::*::g_stands
 
 # coop-bothescape (Jep's 2026-10-27 run: he escaped the floor, she left it after him, both in Norune): OUT OF SYNC 13 ticks
 # into her merge's lockstep on the part after the partner, then a resync that loaded both towns again. Pad 2's fighting
@@ -816,7 +816,6 @@ obj:*coop_eventslots.cpp*
 !guard_variable_for_*CatchPressForTest*
 !*CatchDrawnForTest(*)::test
 !guard_variable_for_*CatchDrawnForTest*
-!*::g_catch_drawn            # (coop-fishhold: where this copy drew each catch this frame, the tests')
 !*CoopEventSlotsAfterLive()::tie
 !*CoopEventSlotsAfterLive()::live_was
 # coop-daytrans: the time of day's world slot (g_world, its bytes and camera) is in the set; out: this copy's own draw (its render

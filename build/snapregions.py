@@ -23,6 +23,10 @@ a catch-up join between copies set up differently) must not carry them. Take eac
 
 Prints "snapregions: ps2 N globals B bytes, port N globals B bytes, M allow patterns matched nothing" last. Exit 0
 when it wrote the file, 2 when not.
+
+coop-samerules: a pattern that matches nothing fails the run too: a global renamed or folded into another (g_stand into g_stands, 11-24)
+left the state set without a word but this line, and a snapshot joiner parted from the host; a stale "!" line hides the same mistake.
+DCO_SNAPREGIONS_UNMATCHED_OK=1 (the twin): warn only, as before.
 """
 
 import argparse
@@ -163,6 +167,10 @@ def main():
     unmatched = [r for r in rules if r['hits'] == 0]
     for rule in unmatched:
         print(f'  allow pattern matched nothing: {"!" if rule["negate"] else ""}{rule["kind"]}:{rule["pattern"]}')
+    lost = unmatched if os.environ.get('DCO_SNAPREGIONS_UNMATCHED_OK') != '1' else []
+    for rule in lost:
+        print(f'  REFUSED: the allow line {"!" if rule["negate"] else ""}{rule["kind"]}:{rule["pattern"]} matches no global: a renamed, folded '
+              f'or removed global (name it again, or delete the line if the global is gone)')
     switches = []
     if args.src:
         cached = set()   # (function, static) pairs: the function is the last "name(...) {" line at column 0 before it
@@ -183,7 +191,7 @@ def main():
             print(f'  test switch in the state set (take it out with "!" in the allow list): {label}')
     print(f'snapregions: ps2 {len(ps2)} globals {sum(e[1] for e in ps2)} bytes, port {len(port)} globals {sum(e[1] for e in port)} bytes, '
           f'{len(unmatched)} allow patterns matched nothing, {len(switches)} test switches in the set, to {out_path}')
-    return 2 if switches else 0
+    return 2 if switches or lost else 0
 
 
 if __name__ == '__main__':

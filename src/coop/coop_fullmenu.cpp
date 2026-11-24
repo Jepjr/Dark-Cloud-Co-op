@@ -1199,7 +1199,10 @@ void ApplyPoke(int player, const NetCommand &command, std::int64_t tick) {
     // current one, its bag in the pack: MenuSlot's body), as hers does. It was laid on the live status as it was: the word holding
     // the current member's byte carried the menu's member (its view's), so player 3's menu made its member every copy's game player
     // (and a use's life, an equip, went to the wrong member's view). DC_COOP_MUTATE=poke_view_p2_only (twin): player 2's alone, as before.
-    const bool other_view = player >= 3 && player <= kMaxPlayers && mode != 2 && !Mutated("poke_view_p2_only");
+    // coop-samerules (wave 6's note, Jep 11-23 "same rules for every player"): in a town too, as hers there (her town member, below): a player
+    // 3-6's menu write in town went to player 1's member's view (an equip landed on his member's weapon slot). DC_COOP_MUTATE=
+    // town_view_p2_only (twin): on a floor alone, as before.
+    const bool other_view = player >= 3 && player <= kMaxPlayers && (mode != 2 || !Mutated("town_view_p2_only")) && !Mutated("poke_view_p2_only");
     BodyScope  view_body(other_view ? player - 1 : CurSlot());
 
     // coop-p1parts: in a town her member is the town's, not the floor's partner (no floor partner there: what her town menu or shop bought landed in his bag).
@@ -1227,6 +1230,12 @@ void ApplyPoke(int player, const NetCommand &command, std::int64_t tick) {
 
     // The view's member's equipped weapon before and after: an equip reloads that member's hand on every copy, now.
     const int member = UserStatus->cur_chara;
+
+    // coop-samerules test line (DC_COOP_TEST_VIEW_MEMBER=1): the member whose view a player's menu write lands in, by the game's mode.
+    if (static const bool said = TestEnvOn("DC_COOP_TEST_VIEW_MEMBER"); said) {
+        std::fprintf(stderr, "coop-localmenu: test: player %d's menu write in %s lands in member %d's view at link tick %lld\n", player, mode == 2 ? "town" : "a floor",
+                     member, (long long) tick);
+    }
     const auto equipped = [&]() { return (int) UserStatus->chara_weapons[member][UserStatus->equipped_weapon_slot[member]].item_no; };
     const int was = equipped();
 
