@@ -245,14 +245,11 @@ bool CoopWorldsPlayerFree();
 // coop-notices: apart, this copy's player found an item others hear of (everyone: every player, else the find's floor alone).
 void CoopWorldsPickupNotice(int item, bool everyone);
 
-// coop-p2prompt: player 2's exit gate asked from her own prompt, beside the running game (coop_worlds.cpp): whether a gate
-// may be asked now, the ask (asker 0 player 1, 1 player 2; answer: the escape window's, 1 the next floor, 2 back to town), whether such a question is waiting, and whether it waits on player.
+// coop-readyscreen: whether player (1 up) is asked an item scene's question beside the running game now (coop-samevote: the one question
+// beside the game; a gate's went with the gate picker).
 namespace dc::game {
 class CDungeonEventData;
 } // namespace dc::game
-bool CoopWorldsGateAskable();
-bool CoopWorldsGateAskBeside(int asker, CDungeonEventData *gate, int answer);
-bool CoopWorldsGateAsking();
 bool CoopWorldsVoteAsks(int player);
 // pt1111c: player user's (1 up) key-picker pick of item at event slot slot, whose script starts a story scene that needs every
 // player (Wise Owl Forest floor 9's switch, Shipwreck floor 17's music box key): true when this took it over (every other player
@@ -265,8 +262,6 @@ bool CoopWorldsPickScriptAsk(int user, int slot, int item, bool shared);
 // 0 up; gather 1 its opening scene unseen, 2 its boss alive; cursor 0 go together, 1 not yet), drawn in the game's window
 // on the asked player's copy (coop::DrawGatherQuestion).
 bool CoopWorldsGatherQuestion(int *asked, int *asker, int *map, int *to, int *gather, int *cursor, int *stage, int *where);
-// coop-gatevote: the asker's box on its copy: who it waits on (state 0 waiting, 2 not coming), where to, LEAVE NOW allowed, its hand.
-bool CoopWorldsGateWaiting(int *waiting_on, int *state, int *where, int *to, bool *can_leave, int *cursor);
 // coop-floorgate: apart, the other player's call shown on this copy (from 1 or 2; the dungeon, the floor called to and the
 // caller's floor, 0 up; cursor 0 come, 1 not now), drawn in the game's window (coop::DrawGatherQuestion).
 bool CoopWorldsCallQuestion(int *from, int *map, int *to, int *floor, int *cursor);

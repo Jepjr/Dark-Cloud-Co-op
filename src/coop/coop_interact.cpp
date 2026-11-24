@@ -120,6 +120,7 @@ namespace coop {
 namespace {
 
 bool g_her_script_start = false; // coop-skeldoor: the script starting now is her Cross's (Interact)
+int  g_script_starter = 1;       // coop-samevote: whose Cross started the game's script now (1: player 1's own; a body's: its player)
 
 // The gate keys DunMoveChara gives through its "got the key" presentation (BtGetGateKey_Init).
 bool GateKey(int item) {
@@ -2981,6 +2982,7 @@ bool Interact() {
 
         gameTask = GAME_TASK_SCRIPT_START;
         g_her_script_start = true; // coop-skeldoor: hers, not his (HisCrossBeside)
+        g_script_starter = InteractPlayer(); // coop-samevote (ScriptStarter)
         std::printf("coop: partner starts event script %d\n", (int) BtEventInfo.script_no);
         return true;
     }
@@ -5769,6 +5771,7 @@ void KeyDoorTick() {
 
     if (CoopPlainPlay()) {
         g_her_script_start = false;
+        g_script_starter = 1; // coop-samevote
     }
 
     for (int player = 1; player <= kMaxPlayers; player++) {
@@ -5816,6 +5819,11 @@ void KeyDoorTick() {
 // key door's "locked" line, a gate's lock) ran its script as the game's one task, which held her. The message shows on his
 // screen instead (CrossMessagePrompt(1), drawn on his copy), as hers does since coop-p2prompt. DC_COOP_MUTATE=hiscrosspause
 // (twin): the script, as before.
+// coop-samevote: whose Cross started the game's script now (1 up: player 1's own Cross, else the body's player whose Cross it was).
+int ScriptStarter() {
+    return g_script_starter;
+}
+
 bool HisCrossBeside(int script_no) {
     const bool hers = g_her_script_start;
 

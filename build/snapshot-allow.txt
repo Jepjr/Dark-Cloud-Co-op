@@ -172,6 +172,7 @@ coop::*::g_doors
 coop::*::g_door_exts
 # coop-skeldoor: whose Cross started the script now starting (his message-only Cross shows beside the game, hers already did).
 coop::*::g_her_script_start
+coop::*::g_script_starter
 # coop-doorfix: the cave door's acts on a player (coop_town.cpp: retail's refusal, the walk in), stepped on both copies, and
 # the door's slide: game state, as the key doors' above.
 g_cave_act

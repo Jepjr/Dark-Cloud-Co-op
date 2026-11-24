@@ -658,24 +658,23 @@ void SetWaiting(char *status, std::size_t size, int player) {
     }
     if (player == 1 && upnp[0] != '\0' && NetUpnpPublic()) {
         // coop-upnp: the router forwards the port, so the friend joins at its outside address and port as they are.
-        std::snprintf(status, size, "Waiting for player 2 - internet %s (%s) - LAN %s%s", ip_shown ? (std::string(upnp) + ":" + std::to_string(upnp_port)).c_str() : "IP hidden",
+        std::snprintf(status, size, "Waiting for players - internet %s (%s) - LAN %s%s", ip_shown ? (std::string(upnp) + ":" + std::to_string(upnp_port)).c_str() : "IP hidden",
                       NetUpnpState() == kUpnpForwarded ? "port already forwarded" : "UPnP opened it", here[0] != '\0' ? here : "none",
                       NetSteamSelf() != 0 ? " - or a Steam friend" : "");
     } else if (Settings().one_client && player == 1 && wan[0] != '\0' && !NetSocketWanLikelyCgnat()) {
         // The internet address first (a friend outside this network needs it, and the router must forward the port),
         // then the LAN one, then Steam.
-        std::snprintf(status, size, "Waiting for player 2 - internet %s (%s) - LAN %s%s", ip_shown ? wan : "IP hidden", forward,
+        std::snprintf(status, size, "Waiting for players - internet %s (%s) - LAN %s%s", ip_shown ? wan : "IP hidden", forward,
                       here[0] != '\0' ? here : "none", NetSteamSelf() != 0 ? " - or a Steam friend" : "");
     } else if (Settings().one_client && player == 1 && wan[0] != '\0') {
-        std::snprintf(status, size, "Waiting for player 2 - internet: strict NAT, use a Steam friend - LAN %s", here[0] != '\0' ? here : "none");
+        std::snprintf(status, size, "Waiting for players - internet: strict NAT, use a Steam friend - LAN %s", here[0] != '\0' ? here : "none");
     } else if (Settings().one_client && player == 1 && here[0] != '\0') {
-        std::snprintf(status, size, "Waiting for player 2: join at %s%s", here, NetSteamSelf() != 0 ? " or as a Steam friend" : "");
+        std::snprintf(status, size, "Waiting for players: join at %s%s", here, NetSteamSelf() != 0 ? " or as a Steam friend" : "");
     } else if (player == 1 && NetUpnpState() == kUpnpFailed) { // coop-upnp
-        std::snprintf(status, size, "Waiting for player 2 (%s)", forward);
+        std::snprintf(status, size, "Waiting for players (%s)", forward);
     } else {
-        // coop-foldlink: a joiner (players 2-6) waits for the host, player 1; the host for its first joiner, player 2 (it was the
-        // other of the two: "Waiting for player 0" on a player 3's copy)
-        std::snprintf(status, size, "Waiting for player %d", player == 1 ? 2 : 1);
+        // (coop-samevote, Jep 11-23 same rules: a joiner waits for the host, by name; the host for whoever joins)
+        std::snprintf(status, size, "Waiting for %s", player == 1 ? "players" : NetplayShownName(1).c_str());
     }
 }
 
@@ -3563,7 +3562,7 @@ void Close(const char *why) {
         LinkPeer().rtt_avg_ms = -1.0;
     }
     g_link.hello_due = std::chrono::steady_clock::now();
-    std::snprintf(g_link.status, sizeof g_link.status, "Link lost: waiting for player %d", LinkPeerPlayer());
+    std::snprintf(g_link.status, sizeof g_link.status, "Link lost: waiting for %s", NetplayShownName(LinkPeerPlayer()).c_str()); // (coop-samevote: by name)
 
     // coop-floorsnap: the host left on a dungeon floor under control (player 2 went apart or dropped) takes a checkpoint
     // there and records on, so player 2 can come back onto this floor by its snapshot (the floor's own start was linked,
@@ -4211,7 +4210,7 @@ bool Begin(const NetplayHello &mine) {
     std::fprintf(stderr, "netplay: linked with session %08x%s\n", LinkPeer().peer_hello.session,
                  alike ? "" : g_link.source == 1 ? "; the copies start apart, so the host sends its state first" : "; the copies start apart, so player 2 sends its state first");
     CatchReceiverTick(); // coop-joinbudget: the copy that takes the state reads it beside its game thread from here
-    std::snprintf(g_link.status, sizeof g_link.status, "Linked: player %d", g_link.player);
+    std::snprintf(g_link.status, sizeof g_link.status, "Linked as %s (player %d)", NetplayShownName(g_link.player).c_str(), g_link.player);
     if (g_last_close_apart) { // coop-uinotice: a merge
         // the arriver at a stayer's merge (the link's end that was not there first); the host's state at a plain link says neither
         SetAreaNotice(AreaNotice(true, g_merge_mover));
@@ -11923,7 +11922,7 @@ void Route() {
     }
 
     if (g_link.desync_tick < 0 && g_link.tick >= g_link.resynced_status_until) {
-        std::snprintf(g_link.status, sizeof g_link.status, "Linked: player %d", g_link.player);
+        std::snprintf(g_link.status, sizeof g_link.status, "Linked as %s (player %d)", NetplayShownName(g_link.player).c_str(), g_link.player);
     }
 }
 
@@ -13278,7 +13277,7 @@ void EnterLockstep(std::int64_t join) {
     }
     CoopWorldsBagDump("lockstep"); // coop-p2toan: whose bags the join left (DC_WORLDS_TEST_BAGDUMP)
     NetplayTestLockstep(join);     // coop-fx51b (tests)
-    std::snprintf(g_link.status, sizeof g_link.status, "Linked: player %d", g_link.player);
+    std::snprintf(g_link.status, sizeof g_link.status, "Linked as %s (player %d)", NetplayShownName(g_link.player).c_str(), g_link.player);
     g_link.source = 1; // coop-localfix2: the catch-up is done; the host's again (both copies alike, on this tick)
     g_link.arriving = false;
 }
@@ -17399,10 +17398,12 @@ bool LinkedCheckIn(LinkCheck &c, std::int64_t tick, long long quiet, int after) 
     }
 
     const long long silent = since(c.heard_at);
-    const char     *closed = steam == 4   ? "Steam says the other closed the session"
+    const std::string who = NetplayShownName(other); // (coop-samevote, Jep 11-23 same rules: by name, not "the other")
+    std::string       said;
+    const char     *closed = steam == 4   ? (said = "Steam says " + who + " closed the session").c_str()
                              : steam == 5 ? "Steam says the session failed"
-                             : steam == 0 ? "Steam has no session with the other"
-                             : steam == -2 && reset ? "the system says no one is at the other's port"
+                             : steam == 0 ? (said = "Steam has no session with " + who).c_str()
+                             : steam == -2 && reset ? (said = "the system says no one is at " + who + "'s port").c_str()
                              : steam == -2 && silent >= kCheckUnknownSilentMs ? "nothing at all heard over UDP for 30 s"
                                                                               : nullptr;
 

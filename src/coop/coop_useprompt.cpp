@@ -806,32 +806,7 @@ bool OpenGatePrompt(int player, CDungeonEventData *gate) {
         return true;
     }
 
-    if (!Usable(player) || g_prompts[player - 1].kind != Kind::None || gate == nullptr || !CoopWorldsGateAskable()) {
-        return false;
-    }
-
-    g_who = player;
-    Cur() = Prompt{};
-    Cur().kind = Kind::Gate;
-    Cur().active = (int) (gate - NowEventMan->event);
-    Cur().map = NowDngMap;
-    Cur().held = kInputCross;
-    Cur().step = Step::Choose;
-    g_drawn[player - 1] = 0;
-    Opened(player); // coop-wave2
-    Cur().head.push_back("Leave this floor?");
-    Cur().rows.push_back("Go to the next floor");
-    Cur().rows.push_back("Go back to town");
-    Cur().rows.push_back("Stay here");
-
-    char line[160];
-
-    std::snprintf(line, sizeof line, "opens at gate %s (script %d), the game plays on (task %d)", gate->event->name, (int) gate->event->script_no,
-                  (int) gameTask);
-    Log(line);
-    SoundOwner sound(player);
-    SndSePlay(MENU_SOUND_CURSOR, -1, 0);
-    return true;
+    return false; // (coop-samevote: the gate's old question beside the game, its twin gate_picker_off's, is gone)
 }
 
 bool CrossMessagePrompt(int player, int script_no) {
@@ -1112,62 +1087,6 @@ bool StepUsePrompt(int player, const InputPadState &pad) {
         }
     }
     int &cursor = local ? OwnPrompt(player).cursor : Cur().cursor;
-
-    if (Cur().kind == Kind::Gate) {
-        if (Cur().step == Step::Waiting) {
-            if (!CoopWorldsGateAsking()) {
-                Close("the vote is over");
-                return false;
-            }
-
-            return true;
-        }
-
-        if ((pressed & kInputDown) != 0) {
-            cursor = (cursor + 1) % 3;
-            SndSePlay(MENU_SOUND_CURSOR, -1, 0);
-        } else if ((pressed & kInputUp) != 0) {
-            cursor = (cursor + 2) % 3;
-            SndSePlay(MENU_SOUND_CURSOR, -1, 0);
-        }
-
-        bool yes = (pressed & kInputCross) != 0 && cursor < 2; // the escape window's rows: 1 the next floor, 2 back to town
-
-        if (local && act == kActNone) { // (this copy's player's press, a command)
-            if ((pressed & kInputCircle) != 0 || ((pressed & kInputCross) != 0 && !yes)) {
-                PromptSend(player, kActGateStay, cursor);
-            } else if (yes) {
-                PromptSend(player, kActGateGo, cursor);
-            }
-            return true;
-        }
-        if (local) {
-            Cur().cursor = row;
-            yes = act == kActGateGo;
-        }
-
-        if ((!local && ((pressed & kInputCircle) != 0 || ((pressed & kInputCross) != 0 && !yes))) || act == kActGateStay) {
-            SndSePlay(MENU_SOUND_REFUSE, -1, 0);
-            Close("stays");
-            return true;
-        }
-
-        if (yes) {
-            SndSePlay(MENU_SOUND_CONFIRM, -1, 0);
-
-            CDungeonEventData &gate = NowEventMan->event[Cur().active];
-
-            if (gate.event == nullptr || !gate.enabled || !CoopWorldsGateAskBeside(player - 1, &gate, Cur().cursor + 1)) {
-                Close("the gate cannot be asked now");
-                return true;
-            }
-
-            Cur().step = Step::Waiting;
-            Log(Cur().cursor == 0 ? "next floor: the other player is asked, beside his running game" : "back to town: the other player is asked, beside his running game");
-        }
-
-        return true;
-    }
 
     if (Cur().step == Step::Read) {
         if (local && act == kActNone) {
@@ -1842,19 +1761,6 @@ void GatherText(char *text, int size, int asker, int gather, int to) {
                   gather == 2 ? "boss fight" : "story scene");
 }
 
-// coop-gatevote: a gate's question that needs no gathering (stage 1: go too; 2: the asker asked to leave alone), in the same window.
-void VoteText(char *text, int size, int asker, int stage, int where, int to) {
-    if (stage == 2) {
-        std::snprintf(text, size, "%s isn't coming.\nLeave the floor\nwithout them?\nLeave alone\nStay", NetplayShownName(coop::OtherOf(asker)).c_str());
-    } else if (where == 2) {
-        std::snprintf(text, size, "%s is heading\nback to town.\nGo with them?\nGo together\nNot now", NetplayShownName((int) asker).c_str());
-    } else if (where == 1) {
-        std::snprintf(text, size, "%s is heading\ndown to Floor %d.\nGo with them?\nGo together\nNot now", NetplayShownName((int) asker).c_str(), to + 1);
-    } else {
-        std::snprintf(text, size, "%s is leaving\nthe floor.\nLeave too?\nGo together\nNot now", NetplayShownName((int) asker).c_str());
-    }
-}
-
 void CallText(char *text, int size, int asker, int to) {
     // coop-firstvisit: a town's story arrival (coop_worlds' kTownStoryTo, -5): the ready check's one question, as a story door's.
     if (to == -5) {
@@ -1917,7 +1823,7 @@ void DrawForceQuestion(int asker, int to, int chara, int theirs, int cursor) {
         std::string line = text; // (one log line)
 
         std::replace(line.begin(), line.end(), '\n', '/');
-        std::fprintf(stderr, "coop: forcefloor question laid out on this copy (player %d's screen): %s; GO TO FLOOR / SWAP / CANCEL\n", coop::OtherOf(asker),
+        std::fprintf(stderr, "coop: forcefloor question laid out on this copy (player %d's screen): %s; GO TO FLOOR / SWAP / CANCEL\n", NetplayLocalPlayer(),
                      line.c_str());
         PopupFit(text.c_str());
     }
@@ -1952,13 +1858,9 @@ void DrawGatherQuestion(int local, bool call) {
         }
 
         key = (((asker * 8 + map) * 128 + to) * 4 + gather) * 8 + (stage - 1) * 3 + where;
-        if (gather != 0) {
-            GatherText(text, sizeof text, asker, gather, to);
-        } else {
-            VoteText(text, sizeof text, asker, stage, where, to);
-        }
+        GatherText(text, sizeof text, asker, gather, to); // (an item scene's: coop-samevote, the one question beside the game)
     } else if (call && EdEventInfo.messages[1] != nullptr && CoopWorldsCallQuestion(&asker, &map, &to, &floor, &cursor)) {
-        asked = local != 0 ? local : coop::OtherOf(asker);
+        asked = local; // (coop-samevote: a call is drawn on the asked player's own copy, this one: any player 1-6, not the asker's other)
         key = 0x100000 + ((asker * 8 + map) * 128 + to) * 128 + floor;
         if (int chara = -1, theirs = -1; CoopWorldsCallForce(&chara, &theirs)) { // coop-forcefloor
             DrawForceQuestion(asker, to, chara, theirs, cursor);
@@ -2083,70 +1985,6 @@ void WaitText(char *text, int size, int asked) {
 // NOW (go without the players who have not said yes; greyed where the floor needs both) and CANCEL (Circle too). Its hand is
 // stepped with the vote (coop_worlds AskerPick). Laid out again when a line changes (a no: "Not coming").
 std::string g_gate_wait_text;
-
-bool DrawGateWaitingBox() {
-    int  on = 0, state = 0, where = 0, to = 0, cursor = 0;
-    bool can_leave = false;
-
-    if (!CoopWorldsGateWaiting(&on, &state, &where, &to, &can_leave, &cursor)) {
-        if (!g_gate_wait_text.empty()) {
-            g_wait_box.Close();
-            g_gate_wait_text.clear();
-        }
-        return false;
-    }
-
-    char title[64];
-    char lines[160];
-
-    if (where == 3) {
-        std::snprintf(title, sizeof title, "Starting a story scene"); // pt1111c: an item scene (coop_worlds' kGatherItem)
-    } else if (where == 2) {
-        std::snprintf(title, sizeof title, "Heading back to town");
-    } else if (to >= 0 && (where == 1 || !can_leave)) {
-        std::snprintf(title, sizeof title, "Heading down to Floor %d", to + 1);
-    } else {
-        std::snprintf(title, sizeof title, "Leaving the floor");
-    }
-    std::snprintf(lines, sizeof lines, "%s: %s\n%s: %s", NetplayShownName((int) 1).c_str(), on == 1 ? (state == 2 ? "Not coming" : "Waiting...") : "Ready", NetplayShownName((int) 2).c_str(),
-                  on == 2 ? (state == 2 ? "Not coming" : "Waiting...") : "Ready");
-
-    const std::string text = std::string(title) + "\n" + lines + (can_leave ? "" : " (needs both)");
-
-    DrawRngEnter(); // coop-drawrng: the draw stream
-    if (text != g_gate_wait_text) {
-        dc::ui::DialogStyle style;
-        dc::ui::DialogOption leave{"LEAVE NOW"};
-        dc::ui::DialogOption cancel{"CANCEL"};
-
-        style.button_width = 128;
-        leave.enabled = can_leave;
-        g_wait_box.Configure(title, lines, {leave, cancel}, {}, style);
-        g_wait_box.Open(cursor);
-        g_gate_wait_text = text;
-        g_wait_for = 0;
-
-        std::string line = text; // (one log line)
-
-        std::replace(line.begin(), line.end(), '\n', '/');
-        std::fprintf(stderr, "coop: waiting box laid out on this copy (player %d): %s; LEAVE NOW %s / CANCEL\n", NetplayLocalPlayer(),
-                     line.c_str(), can_leave ? "on" : "greyed");
-        PopupFit(text.c_str());
-    }
-    g_wait_box.SetSelectedIndex(cursor);
-    DimForQuestion();
-    g_wait_box.Draw(0x80);
-    DrawRngLeave();
-
-    static int drawn = 0;
-    // (coop-warmreset, WS7: put back at each warm-pair job as a fresh copy has it; trace_once_kept twin: kept)
-    COOP_TEST_TRACE_RESET(drawn, 0);
-
-    if (drawn++ % 60 == 0) {
-        std::fprintf(stderr, "coop: waiting box drawn on this copy, hand on %s, %d frames\n", cursor == 0 ? "LEAVE NOW" : "CANCEL", drawn);
-    }
-    return true;
-}
 
 // coop-readyscreen (Jep 11-13: "the initiating player sees a waiting screen: one row per other player with their portrait and a status
 // indicator ... updating live; and two buttons: CANCEL and START NOW"): the ready check's box on its initiator's copy, the same game
@@ -2308,9 +2146,6 @@ bool DrawWaitingBox() {
     int asked = 0;
 
     if (DrawReadyBox()) {
-        return true;
-    }
-    if (DrawGateWaitingBox()) {
         return true;
     }
 

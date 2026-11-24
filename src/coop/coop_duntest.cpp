@@ -154,6 +154,9 @@ struct DunTest {
 };
 
 DunTest g_test;
+float   g_on_gate_user[4] = {};  // (coop-samevote: DC_COOP_DUNTEST_ON_GATE's places, held till the gate is taken)
+float   g_on_gate_near[4] = {};
+bool    g_on_gate_held = false;
 
 float *UserPos(int who) {
     return who == 1 ? CharaMain.pos : CurBody().pos;
@@ -716,6 +719,28 @@ bool Place() {
         SlotSpot(spot);
         std::fprintf(stderr, "duntest: put p%d on %s event %s (script %d, hold %d, switch %d), key %d\n", g_test.who, what, spot->event->name,
                      spot->event->script_no, spot->hold, spot->switch_on, g_test.item);
+        // coop-samevote test hook DC_COOP_DUNTEST_ON_GATE=P (1-6, gate): player P stands on the gate's own spot, nearer it than the user
+        // (where its Cross reaches it), every copy alike: whose Cross starts the gate is not who stands nearest.
+        if (const int on_gate = TestEnvInt("DC_COOP_DUNTEST_ON_GATE", 0); o == "gate" && on_gate >= 1 && on_gate <= kMaxPlayers && on_gate != g_test.who) {
+            // (the user 8 off the gate's spot, still in its reach; player P on its far side, where the gate's own walls leave a body about 5 off)
+            const float user_at[4] = {spot->pos[0] + 8.0f, spot->pos[1], spot->pos[2], 1.0f};
+            const float near_at[4] = {spot->pos[0] - 2.0f, spot->pos[1], spot->pos[2], 1.0f};
+
+            std::copy(user_at, user_at + 4, g_on_gate_user);
+            std::copy(near_at, near_at + 4, g_on_gate_near);
+            g_on_gate_held = true;
+
+            PutAt(g_test.who, user_at);
+            if (on_gate == 1) {
+                PutAt(1, near_at);
+            } else {
+                BodyScope body(BodySlotOf(on_gate));
+
+                PutAt(2, near_at);
+            }
+            std::fprintf(stderr, "duntest: player %d stands on gate %s at (%.0f %.0f), the user %.0f from it\n", on_gate, spot->event->name, spot->pos[0],
+                         spot->pos[2], DistVector(spot->pos, UserPos(g_test.who)));
+        }
         return true;
     }
 
@@ -1559,6 +1584,21 @@ void DunTestTick(std::int64_t tick) {
         generation = TestJobGeneration();
         object = TestEnv("DC_COOP_DUNTEST");
         g_test = decltype(g_test){};
+    }
+    // (coop-samevote, DC_COOP_DUNTEST_ON_GATE: until the gate is taken, the user and player P held where they were put, each tick, every
+    // copy alike: a body's own step and the gate's walls move them)
+    if (gameTask == GAME_TASK_SCRIPT_START) {
+        g_on_gate_held = false; // (a script starts: the gate's, by the user's Cross)
+    }
+    if (static const int on_gate = TestEnvInt("DC_COOP_DUNTEST_ON_GATE", 0); on_gate >= 1 && g_on_gate_held && mode == GAME_MODE_DUNGEON) {
+        PutAt(g_test.who, g_on_gate_user);
+        if (on_gate == 1) {
+            PutAt(1, g_on_gate_near);
+        } else {
+            BodyScope body(BodySlotOf(on_gate));
+
+            PutAt(2, g_on_gate_near);
+        }
     }
 
     if (object == nullptr || mode != GAME_MODE_DUNGEON || NowDngMap == nullptr || NowEventMan == nullptr || UserStatus == nullptr ||

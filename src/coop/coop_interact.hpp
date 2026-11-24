@@ -79,6 +79,8 @@ bool DoorRefusing(int player);
 // coop-skeldoor: player 1's Cross started a script whose Cross only shows a message: it shows on his screen beside the
 // game, the task back to play (CoopWorldsGateVote calls it as the script starts). False: the script runs as retail's.
 bool HisCrossBeside(int script_no);
+// coop-samevote: whose Cross started the game's script now (1 up: player 1's own Cross, else the body's player whose Cross it was).
+int ScriptStarter();
 // coop-gateopen: a gate opened once stays open for both players (coop_interact.cpp). GateOpenTick: each dungeon tick,
 // apart too, from CoopStep. GateOpenFromPeer: the other copy's kWhatGate progress. OpenGatesBytes: the table, for the
 // snapshot's extras. GateOpenKnown: whether the table has it (tests' lines).

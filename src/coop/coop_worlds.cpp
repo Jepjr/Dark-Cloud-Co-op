@@ -5805,10 +5805,12 @@ static void QuietWatchTick(std::chrono::steady_clock::time_point now) {
     }
 
     const long silent = (long) std::chrono::duration_cast<std::chrono::milliseconds>(now - g_state.probe_heard_at).count() + kSuspectMs;
-    const char *closed = steam == 4   ? "Steam says the other closed the session"
+    const std::string who = NetplayShownName(other); // (coop-samevote, Jep 11-23 same rules: by name, not "the other")
+    std::string       said;
+    const char *closed = steam == 4   ? (said = "Steam says " + who + " closed the session").c_str()
                          : steam == 5 ? "Steam says the session failed"
-                         : steam == 0 ? "Steam has no session with the other"
-                         : steam == -2 && reset ? "the system says no one is at the other's port"
+                         : steam == 0 ? (said = "Steam has no session with " + who).c_str()
+                         : steam == -2 && reset ? (said = "the system says no one is at " + who + "'s port").c_str()
                          : steam == -2 && silent >= kUnknownSilentMs ? "nothing at all heard over UDP for 30 s"
                                                                      : nullptr;
 
@@ -11503,18 +11505,6 @@ struct Vote {
 
 Vote g_vote;
 
-// coop-gatevote (Jep, 2026-11-02: "both of them have question prompts on the screen (which should use the in game UI if they
-// don't already)"): every gate question together is asked in the game's own window with its hand (Up/Down, Cross; Circle no),
-// as the gathered floor's was, and the asker waits in the game's box (its Circle withdraws). A gathered floor has no leave
-// anyway. DC_WORLDS_MUTATE=vote_hud_text (twin): the plain questions on the link line, Cross yes / Circle no, as before.
-bool VoteKeysInWindow() {
-    return g_vote.gather != kGatherNone ? g_vote.stage == 1 : !Mutated("vote_hud_text");
-}
-
-bool VoteDrawnInWindow() {
-    return VoteKeysInWindow() && !(g_vote.gather != kGatherNone && Mutated("gather_hud_text"));
-}
-
 // coop-p2prompt: the gate a vote asked beside the game is for (its script starts when both say yes).
 struct BesideGate {
     int           ext = 0;
@@ -11594,168 +11584,6 @@ float Dist2(const float *a, const float *b) {
 void VoteLog(const char *line) {
     std::fprintf(stderr, "worlds: vote: %s\n", line);
     std::fflush(stderr);
-}
-
-// coop-askwait (Jep 11-15: a request with a Cancel never expires, a busy player is never auto-rejected): a gathered floor's
-// question to a player busy in a menu waits (not drawn, the player not held) and comes up once the menu is closed, its grace again;
-// the asker waits in its box meanwhile (its CANCEL withdraws). True: still waiting this step. Test hook
-// DC_WORLDS_TEST_VOTE_BUSY=N (every copy): the one asked counts busy for the vote's first N steps.
-bool VoteWaitsStep() {
-    static const int busy_test = TestEnvInt("DC_WORLDS_TEST_VOTE_BUSY", 0);
-
-    if (!g_vote.waits) {
-        return false;
-    }
-
-    const int asked = 2 - g_vote.asker;
-
-    if (coop::FullMenuOpenFor(asked) || g_vote.waited < busy_test) { // (lockstep: the agreed menu state on every copy alike)
-        if (g_vote.waited++ % 600 == 0) {
-            char line[160];
-
-            std::snprintf(line, sizeof line, "askwait: player %d's question waits for player %d to be free (%s, %d steps so far)", g_vote.asker + 1, asked,
-                          g_vote.waited <= busy_test ? "the test's busy" : "a menu", g_vote.waited - 1);
-            VoteLog(line);
-        }
-        return true;
-    }
-
-    char line[160];
-
-    g_vote.waits = false;
-    g_vote.ticks = kVoteTicks; // (its grace again, and the test's answer a second after it comes up)
-    g_vote.held = VotePad(asked - 1).buttons;
-    std::snprintf(line, sizeof line, "askwait: player %d's question comes up for player %d after %d steps waiting", g_vote.asker + 1, asked, g_vote.waited);
-    VoteLog(line);
-    return false;
-}
-
-// coop-016 (Jep: the asker can always back out while a request waits): the vote's wait, unless the asker's LEAVE NOW came (pick 2):
-// that goes on to stage 2's yes (alone, the one asked never having seen it). Before, the pick was taken and said ("leaves now")
-// but the wait returned first and it did nothing. DC_WORLDS_MUTATE=wait_leave_now_dropped (twin): dropped, as before.
-bool VoteWaitsFor(int pick) {
-    if (pick == 2 && g_vote.waits) {
-        if (!Mutated("wait_leave_now_dropped")) {
-            return false;
-        }
-        std::fprintf(stderr, "worlds: test: the asker's LEAVE NOW dropped while the question waits (wait_leave_now_dropped)\n");
-        std::fflush(stderr);
-    }
-    return VoteWaitsStep();
-}
-
-// coop-floorgate: the gathered gate's no: both stay where they are, the asker told so (never held: the task is play again).
-void GatherDeclined(bool timed_out) {
-    char line[200];
-
-    std::snprintf(line, sizeof line, "%s: %s needs both players; both stay", timed_out ? "no answer" : "the other player says no",
-                  FloorName(selectMapNo, g_vote.to));
-    VoteLog(line);
-    std::snprintf(line, sizeof line, "%s isn't coming yet. %s needs both players", NetplayShownName((int) (2 - g_vote.asker)).c_str(), FloorName(selectMapNo, g_vote.to));
-    SetGatherNote(g_vote.asker + 1, line, true);
-}
-
-// coop-gatepopup (Jep: the asker's waiting box, Circle cancels the invite): the gathered question's asker's agreed Circle, past
-// the grace, on both copies alike. True: withdrawn (the one asked told; the caller clears the vote). DC_WORLDS_MUTATE=call_cancel_off.
-// coop-gatevote (Jep, 2026-11-02: "the asker should be considered paused while they have the waiting prompt which should have an
-// option to cancel and leave without the players that haven't accepted yet, along with a ready status for every player"): the
-// asker's box (coop::DrawWaitingBox) is stepped here, from its agreed pad on both copies alike: Up and Down move its hand, Cross
-// takes LEAVE NOW (2: it goes alone, the pair splits) or CANCEL (1), Circle cancels. A gathered floor has no LEAVE NOW (it needs
-// both players). A test's scripted vote (DC_WORLDS_TEST_VOTE) keeps the Circle alone. Withdrawn: both stay, the other told.
-int AskerPick() {
-    const std::uint16_t mine = VotePad(g_vote.asker).buttons;
-    // coop-016 (Jep: the asker can always back out while a request waits): the box's grace counts its own steps, the question's
-    // waiting ones too; the question's clock stands still while it waits (VoteWaitsStep), so a grace read from it alone never ended
-    // and the box's CANCEL and LEAVE NOW were dropped for the whole wait. DC_WORLDS_MUTATE=asker_grace_from_question (twin): as before.
-    const int           age = kVoteTicks - g_vote.ticks + (Mutated("asker_grace_from_question") ? 0 : g_vote.waited);
-    const std::uint16_t pressed = doorgate::InGrace(age) ? 0 : mine & ~g_vote.asker_held;
-
-    if (g_vote.waited > 0 && doorgate::InGrace(age) && !doorgate::InGrace(age + g_vote.waited) && (mine & ~g_vote.asker_held & (kInputCircle | kInputCross)) != 0) {
-        std::fprintf(stderr, "worlds: test: the asker's key dropped in its question's grace while it waits (asker_grace_from_question)\n");
-        std::fflush(stderr);
-    }
-    const bool          scripted = TestEnv("DC_WORLDS_TEST_VOTE") != nullptr;
-    const bool          can_leave = g_vote.gather == kGatherNone;
-    const bool          own = NetplayLocalPlayer() == g_vote.asker + 1;
-    char                line[96];
-    int                 pick = 0;
-
-    g_vote.asker_held = mine;
-    if (!VoteKeysInWindow()) {
-        return 0;
-    }
-    if (!scripted && can_leave && (pressed & (kInputUp | kInputDown)) != 0) {
-        g_vote.wait_cursor = 1 - g_vote.wait_cursor;
-        if (own) {
-            coop::SoundOwner sound(g_vote.asker + 1);
-
-            SndSePlay(MENU_SOUND_CURSOR, -1, 0);
-        }
-    }
-    if ((pressed & kInputCircle) != 0) {
-        pick = 1;
-    } else if (!scripted && (pressed & kInputCross) != 0) {
-        pick = can_leave && g_vote.wait_cursor == 0 ? 2 : 1;
-    }
-    if (pick == 0 || (pick == 1 && Mutated("call_cancel_off"))) {
-        return 0;
-    }
-    if (own) {
-        coop::SoundOwner sound(g_vote.asker + 1);
-
-        SndSePlay(pick == 2 ? MENU_SOUND_CONFIRM : MENU_SOUND_REFUSE, -1, 0);
-    }
-    if (pick == 2) {
-        std::snprintf(line, sizeof line, "player %d leaves now, without the others (its box's LEAVE NOW)", g_vote.asker + 1);
-        VoteLog(line);
-        return 2;
-    }
-    std::snprintf(line, sizeof line, "player %d withdraws the question (Circle): both stay", g_vote.asker + 1);
-    VoteLog(line);
-    std::snprintf(line, sizeof line, "%s cancelled the invite", NetplayShownName((int) (g_vote.asker + 1)).c_str());
-    SetGatherNote(2 - g_vote.asker, line, true);
-    return 1;
-}
-
-// coop-floorgate (Jep, 2026-10-28: the game's own window with the hand at yes or no): the gathered question's keys, from the
-// asked player's agreed pad on both copies alike: Up and Down move the hand, Cross takes the row it points at, Circle is a no.
-void GatherKeys(std::uint16_t pressed, bool *yes, bool *no) {
-    const int asked = g_vote.stage == 1 ? 1 - g_vote.asker : g_vote.asker;
-
-    if ((pressed & (kInputUp | kInputDown)) != 0) {
-        coop::SoundOwner sound(asked + 1);
-
-        g_vote.cursor = 1 - g_vote.cursor;
-        SndSePlay(MENU_SOUND_CURSOR, -1, 0);
-    }
-
-    *yes = (pressed & kInputCross) != 0 && g_vote.cursor == 0;
-    *no = (pressed & kInputCircle) != 0 || ((pressed & kInputCross) != 0 && g_vote.cursor == 1);
-
-    if (*yes || *no) {
-        coop::SoundOwner sound(asked + 1);
-
-        SndSePlay(*yes ? MENU_SOUND_CONFIRM : MENU_SOUND_REFUSE, -1, 0);
-    }
-}
-
-// A test's answer for the one asked (DC_WORLDS_TEST_VOTE: "yes" or "no" for the other player, then ",yes" or
-// ",no" for the asker's leave anyway), given a second after the question; else none.
-int TestAnswer() {
-    static const char *const answers = TestEnv("DC_WORLDS_TEST_VOTE");
-
-    if (answers == nullptr || g_vote.ticks != kVoteTicks - 60) {
-        return 0;
-    }
-
-    const char *at = answers;
-
-    if (g_vote.stage == 2) {
-        at = std::strchr(answers, ',');
-        at = at != nullptr ? at + 1 : "";
-    }
-
-    return std::strncmp(at, "yes", 3) == 0 ? 1 : std::strncmp(at, "no", 2) == 0 ? -1 : 0;
 }
 
 void AskAlong(int leaver); // coop-gateflow (below)
@@ -12037,10 +11865,10 @@ int FloorSplit(int asker, bool to_picker = false, bool all = false, bool here = 
 // players is asked there, as any pick of the menu is (PickRefuseApart: the other is called). Circle at the menu goes back to
 // town (CoopWorldsEntrancePad). Together the pair splits at the gate on the tick both copies run it (FloorSplit to_picker),
 // with no question first; the one staying is asked whether to go along (AskAlong), and its yes takes its copy to its own
-// floor menu. Apart, this copy alone goes. DC_WORLDS_MUTATE=gate_picker_off (twin): the gate as before, its vote and its
-// script, whatever the setting.
+// floor menu. Apart, this copy alone goes. (coop-samevote: its twin gate_picker_off, the old two-player question before the gate's
+// script, is gone with that question; test_descent's twins break the go-along itself.)
 bool GatePickerOn() {
-    return On() && !Mutated("gate_picker_off");
+    return On();
 }
 
 // The next floor reached (the gate is open to it), as the gate's own floor change does (SetNowFloor), so the menu lists it.
@@ -12129,6 +11957,60 @@ void AskAlong(int leaver) {
     std::fflush(stderr);
 }
 
+// coop-samevote (Jep 11-23, same rules for everyone): who takes a gate the game's script started: the player whose Cross started it (player
+// 1's own, or a body's: ScriptStarter, any player 1-6), 0 up; was the nearer of players 1 and 2 to the gate, so player 1's Cross with
+// another player standing nearer the gate sent that one to the floor menu. Test hook DC_WORLDS_TEST_GATE_BY=P (1-6) names it.
+// DC_WORLDS_MUTATE=gate_taker_two: the nearer of players 1 and 2, as before; gate_taker_nearest (the test's twin): the nearest player of
+// all, the old rule over every body (a guess by distance, not who pressed).
+int GateTakerRule(const CDungeonEventData *gate) {
+    const int by = TestEnvInt("DC_WORLDS_TEST_GATE_BY", 0);
+
+    if (by >= 1 && by <= coop::kMaxPlayers) {
+        return by - 1;
+    }
+    if (Mutated("gate_taker_two")) {
+        return Dist2(coop::CurBody().pos, gate->pos) < Dist2(CharaMain.pos, gate->pos) ? 1 : 0;
+    }
+    if (Mutated("gate_taker_nearest")) {
+        int   best = 0;
+        float best_d = Dist2(CharaMain.pos, gate->pos);
+
+        for (int p = 2; p <= coop::kMaxPlayers; p++) {
+            const coop::Partner &body = coop::g_bodies[coop::BodySlotOf(p)];
+
+            if (body.chara != nullptr && Dist2(body.pos, gate->pos) < best_d) {
+                best = p - 1;
+                best_d = Dist2(body.pos, gate->pos);
+            }
+        }
+        return best;
+    }
+    const int starter = coop::ScriptStarter();
+
+    return starter >= 1 && starter <= coop::kMaxPlayers ? starter - 1 : 0;
+}
+
+// (DC_COOP_DEBUG: what the taker was read from: the starter, the rule, and each body's distance to the gate)
+int GateTaker(const CDungeonEventData *gate) {
+    const int taker = GateTakerRule(gate);
+
+    if (CoopDebug()) {
+        std::string far = "player 1 " + std::to_string((int) std::sqrt(Dist2(CharaMain.pos, gate->pos)));
+
+        for (int p = 2; p <= coop::kMaxPlayers; p++) {
+            const coop::Partner &body = coop::g_bodies[coop::BodySlotOf(p)];
+
+            if (body.chara != nullptr) {
+                far += ", player " + std::to_string(p) + " " + std::to_string((int) std::sqrt(Dist2(body.pos, gate->pos)));
+            }
+        }
+        std::fprintf(stderr, "worlds: gateflow: the gate's taker: player %d (its Cross: player %d; from the gate: %s)\n", taker + 1, coop::ScriptStarter(),
+                     far.c_str());
+        std::fflush(stderr);
+    }
+    return taker;
+}
+
 bool GateToPicker(int script_no) {
     if (!GatePickerOn() || mode != GAME_MODE_DUNGEON || UserStatus == nullptr || selectMapNo < 0 || selectMapNo >= 7 || GateEvent(script_no) == nullptr) {
         return false;
@@ -12147,8 +12029,7 @@ bool GateToPicker(int script_no) {
     }
 
     CDungeonEventData *gate = GateEvent(script_no);
-    const int          by = TestEnvInt("DC_WORLDS_TEST_GATE_BY", 0);
-    const int          asker = by == 1 || by == 2 ? by - 1 : Dist2(coop::CurBody().pos, gate->pos) < Dist2(CharaMain.pos, gate->pos) ? 1 : 0;
+    const int          asker = GateTaker(gate); // (coop-samevote: any player 1-6)
 
     std::fprintf(stderr, "worlds: gateflow: player %d takes the gate on floor %d at link tick %lld: to the floor menu, no question\n", asker + 1,
                  (int) UserStatus->cur_floor + 1, (long long) g_state.tick);
@@ -12229,293 +12110,22 @@ bool CoopWorldsGateVote(int script_no) {
         return true;
     }
 
-    // coop-gateflow: the gate to the floor menu (above).
+    // coop-gateflow: the gate to the floor menu (above). coop-samevote (Jep 11-23, same rules for everyone): the one way through a gate
+    // together: its taker (the player whose Cross started it, GateTaker) leaves for the floor menu and every other player of the group is
+    // asked to go along on their own copy (AskAlong). The old question to "the other of two" before the gate's script (the
+    // gate_picker_off twin, dead in play since coop-gateflow) is gone.
     if (!g_vote.active && GateToPicker(script_no)) {
         return true;
     }
-
     if (!On() || g_state.apart || !g_state.up || NetplayLocalPlayer() == 0 || mode != GAME_MODE_DUNGEON || UserStatus == nullptr) {
         g_vote = Vote{};
-        return false;
     }
-
-    // coop-p2prompt: a vote asked beside the game holds no script; the one asked starting the same gate is a yes.
-    if (g_vote.active && g_vote.beside) {
-        if (g_vote.stage == 1 && script_no == g_vote.script_no) {
-            VoteLog("the one asked takes the gate too: both leave");
-            g_vote = Vote{};
-        }
-
-        return false;
-    }
-
-    if (!g_vote.active) {
-        if (g_vote.passed == script_no) {
-            g_vote.passed = -1;
-            return false; // decided: the gate's script runs
-        }
-
-        CDungeonEventData *gate = GateEvent(script_no);
-
-        // A test's own gate (netplay's DC_NETPLAY_NEXT_FLOOR) goes through unasked unless the test votes.
-        bool test_gate = NetplayTestDrivingGate() && TestEnv("DC_WORLDS_TEST_VOTE") == nullptr;
-
-        if (gate == nullptr || test_gate || Mutated("vote_noask") || coop::CurBody().chara == nullptr) {
-            return false;
-        }
-
-        // Who started it: the player nearer the gate (DC_WORLDS_TEST_GATE_BY=1|2 says, for a test).
-        int by = TestEnvInt("DC_WORLDS_TEST_GATE_BY", 0);
-        int asker = by == 1 || by == 2 ? by - 1 : Dist2(coop::CurBody().pos, gate->pos) < Dist2(CharaMain.pos, gate->pos) ? 1 : 0;
-        char line[160];
-
-        // coop-floorgate (Jep: never disrupt the other player): a gathered floor's question is not put to a player in a menu; the
-        // gate stays shut and the asker is told that player is busy.
-        static const int busy_test = TestEnvInt("DC_WORLDS_TEST_VOTE_BUSY", 0);
-        const bool       gather_busy = GatherFor(selectMapNo, UserStatus->cur_floor + 1) != kGatherNone && (coop::FullMenuOpenFor(2 - asker) || busy_test > 0) &&
-                                 !Mutated("gather_closes_menu");
-
-        if (gather_busy && Mutated("call_busy_rejects")) { // (coop-askwait: twin: not asked, "busy", as before)
-            std::snprintf(line, sizeof line, "player %d starts the exit gate at link tick %lld; %s needs both players, player %d is busy in a menu: not asked",
-                          asker + 1, (long long) g_state.tick, FloorName(selectMapNo, UserStatus->cur_floor + 1), 2 - asker);
-            VoteLog(line);
-            std::snprintf(line, sizeof line, "%s is busy right now. %s needs both players", NetplayShownName((int) (2 - asker)).c_str(), FloorName(selectMapNo, UserStatus->cur_floor + 1));
-            SetGatherNote(asker + 1, line, true);
-            gameTask = GAME_TASK_PLAY;
-            return true;
-        }
-
-        // coop-dungeonsuite (x-dungeon-suite gate -Other menu): the one asked with their menu open never heard the question (the
-        // menu kept their pad) and the gate's script stood both games for the vote's 10 s and then the asker's. Their menu closes
-        // as the question comes, as it does at a split. DC_WORLDS_MUTATE=vote_menu leaves it open (the twin).
-        // coop-askwait (Jep 11-15: never close the other player's menu to ask them): a player in a menu is asked too, on any floor:
-        // the question waits (not drawn, the player not held, the menu left open) and comes up once they close it themselves
-        // (VoteWaitsStep). DC_WORLDS_MUTATE=vote_menu_closes (twin): a plain floor's menu closes for the question, as before.
-        bool waits = gather_busy || coop::FullMenuOpenFor(2 - asker) || busy_test > 0; // (the agreed menu state, never a copy's own engine: FullMenuRunsFor is local)
-
-        if (!gather_busy && Mutated("vote_menu_closes")) { // (the twin: every copy alike, its engine's copy closes it)
-            if (coop::FullMenuRunsFor(2 - asker)) {
-                coop::FullMenuEndForSplit();
-                std::snprintf(line, sizeof line, "player %d's menu closes for the question", 2 - asker);
-                VoteLog(line);
-            }
-            waits = false;
-        }
-
-        g_vote = Vote{true, asker, 1, script_no, kVoteTicks, VotePad(1 - asker).buttons, -1};
-        g_vote.to = UserStatus->cur_floor + 1;
-        g_vote.gather = GatherFor(selectMapNo, g_vote.to); // coop-floorgate
-        g_vote.waits = waits; // coop-askwait: the one asked busy in a menu: its question waits for it (VoteWaitsStep)
-        if (waits) {
-            std::snprintf(line, sizeof line, "askwait: player %d asks player %d, busy (a menu): the question waits, the menu left open", asker + 1, 2 - asker);
-            VoteLog(line);
-        }
-
-        if (g_vote.gather != kGatherNone) {
-            std::snprintf(line, sizeof line, "player %d starts the exit gate at link tick %lld; %s needs both players (%s): asking player %d to join",
-                          asker + 1, (long long) g_state.tick, FloorName(selectMapNo, g_vote.to),
-                          g_vote.gather == kGatherScene ? "its opening scene is unseen" : "its boss is alive", 2 - asker);
-        } else {
-            std::snprintf(line, sizeof line, "player %d starts the exit gate at link tick %lld; asking player %d", asker + 1, (long long) g_state.tick,
-                          2 - asker);
-        }
-        VoteLog(line);
-        return true;
-    }
-
-    if (script_no != g_vote.script_no) {
-        return false;
-    }
-
-    const int pick = AskerPick(); // coop-gatepopup: the asker's Circle (1); coop-gatevote: its LEAVE NOW (2)
-
-    if (pick == 1) {
-        g_vote = Vote{};
-        gameTask = GAME_TASK_PLAY;
-        return true;
-    }
-    if (VoteWaitsFor(pick)) {
-        return true; // coop-askwait: the one asked is busy: its question waits (the asker's box stays, its CANCEL withdraws)
-    }
-
-    int           asked = g_vote.stage == 1 ? 1 - g_vote.asker : g_vote.asker;
-    std::uint16_t buttons = VotePad(asked).buttons;
-    std::uint16_t pressed = buttons & ~g_vote.held;
-    if (doorgate::InGrace(kVoteTicks - g_vote.ticks)) {
-        pressed = 0; // coop-gatepopup: no answer in its first half second
-    }
-    int           test = TestAnswer();
-    // A test answers alone (its gate hook presses Cross on pad 1 for the scripts' own questions).
-    bool          scripted = TestEnv("DC_WORLDS_TEST_VOTE") != nullptr;
-    bool          yes = scripted ? test > 0 : (pressed & kInputCross) != 0;
-    bool          no = scripted ? test < 0 : (pressed & kInputCircle) != 0;
-
-    if (!scripted && VoteKeysInWindow() && g_vote.stage == 1) {
-        GatherKeys(pressed, &yes, &no);
-    }
-
-    g_vote.held = buttons;
-
-    // coop-gatevote: the asker answers in its box (no leave-anyway question): LEAVE NOW goes alone, at once or after a no.
-    if (!scripted && VoteKeysInWindow() && g_vote.stage == 2) {
-        yes = pick == 2;
-        no = false;
-    }
-    if (g_vote.stage == 1 && pick == 2) {
-        g_vote.stage = 2;
-        yes = true;
-        no = false;
-    }
-
-    // coop-choosing (Jep 11-12): his gate too: every yes takes every player to their own floor menu (the picker's way), never the
-    // gate's script with its window and floor menu on the asker's pad for both; Circle at that menu goes back to town, as the
-    // window's other choice did (g_menu_from_gate). A floor that gathers every player still goes on together by the script.
-    // DC_WORLDS_MUTATE=vote_one_menu (twin): the gate's script for both, as before.
-    if (g_vote.stage == 1 && yes && g_vote.gather == kGatherNone && !Mutated("vote_one_menu")) {
-        const int asker = g_vote.asker;
-
-        VoteLog("the other player says yes: every player leaves for their own floor menu");
-        ReachNextFloor();
-        g_vote = Vote{};
-        gameTask = GAME_TASK_PLAY;
-        FloorSplit(asker, true, true);
-        return true;
-    }
-
-    if (g_vote.stage == 1 && yes) {
-        VoteLog("the other player says yes: both leave");
-        g_vote.active = false;
-        g_vote.passed = script_no;
-        return false;
-    }
-
-    // coop-askwait: no clock: the question stays till answered or the asker's CANCEL / LEAVE NOW (DC_WORLDS_MUTATE=ask_lapse, twin: no
-    // answer in 10 s asks the asker, then 10 s more both stay, as before)
-    if (g_vote.stage == 1 && (no || (--g_vote.ticks <= 0 && Mutated("ask_lapse")))) {
-        // coop-floorgate: a gathered floor has no leave anyway: both stay, the asker told so, playing on (never held).
-        // DC_WORLDS_MUTATE=gather_leave_anyway (twin): the asker is asked to leave anyway, as before.
-        if (g_vote.gather != kGatherNone && !Mutated("gather_leave_anyway")) {
-            GatherDeclined(!no);
-            g_vote = Vote{};
-            gameTask = GAME_TASK_PLAY;
-            return true;
-        }
-
-        // DC_WORLDS_MUTATE=vote_ignore: a no is taken as a yes (the twin of the decline).
-        if (Mutated("vote_ignore")) {
-            VoteLog("the other player says no (ignored): both leave");
-            g_vote.active = false;
-            g_vote.passed = script_no;
-            return false;
-        }
-
-        VoteLog(no ? "the other player says no: asking the one who started it" : "no answer: asking the one who started it");
-        g_vote.stage = 2;
-        g_vote.ticks = kVoteTicks;
-        g_vote.held = VotePad(g_vote.asker).buttons;
-        g_vote.cursor = 0;
-        return true;
-    }
-
-    if (g_vote.stage == 2 && yes) {
-        VoteLog("leave anyway: the pair splits");
-        int asker = g_vote.asker;
-
-        g_vote = Vote{};
-
-        int split = FloorSplit(asker);
-
-        if (split == 1) {
-            return false; // this copy goes through the gate now
-        }
-
-        if (split == 0) {
-            gameTask = GAME_TASK_PLAY; // this copy stays on the floor
-        }
-
-        return true; // 2: player 2's change of member runs first, then the gate (CoopWorldsSimTick)
-    }
-
-    if (g_vote.stage == 2 && (no || (--g_vote.ticks <= 0 && Mutated("ask_lapse")))) {
-        VoteLog("not leaving: both stay");
-        g_vote = Vote{};
-        gameTask = GAME_TASK_PLAY;
-        return true;
-    }
-
-    return true;
-}
-
-// coop-p2prompt (Jep, 2026-10-27: no prompt pauses the other player): player 2's exit gate, asked from her own prompt, asks
-// player 1 beside his running game: the task stays play, his stick still walks him and only his Cross and Circle answer
-// (MenuFilterPort keeps them from the game while CoopWorldsVoteAsks(1)). Both yes: the gate's script runs for both, its
-// escape window answered with her choice (the next floor or back to town). His no: she is asked to leave anyway (her copy goes on alone, FloorSplit). Stepped
-// by CoopWorldsSimTick on both copies alike. DC_WORLDS_MUTATE=vote_held holds the gate's script for the vote, as before.
-bool CoopWorldsGateAskable() {
-    return On() && !g_state.apart && g_state.up && NetplayLocalPlayer() != 0 && mode == GAME_MODE_DUNGEON && UserStatus != nullptr &&
-           coop::CurBody().chara != nullptr && !g_vote.active && !Mutated("vote_held");
-}
-
-bool CoopWorldsGateAskBeside(int asker, CDungeonEventData *gate, int answer) {
-    if (!CoopWorldsGateAskable() || gate == nullptr || gate->event == nullptr) {
-        return false;
-    }
-
-    char line[160];
-
-    // coop-floorgate: as CoopWorldsGateVote, a gathered floor's question is not put to a player in a menu.
-    static const int busy_test = TestEnvInt("DC_WORLDS_TEST_VOTE_BUSY", 0);
-    const bool       gather_busy = answer == 1 && GatherFor(selectMapNo, UserStatus->cur_floor + 1) != kGatherNone &&
-                             (coop::FullMenuOpenFor(2 - asker) || busy_test > 0) && !Mutated("gather_closes_menu");
-
-    if (gather_busy && Mutated("call_busy_rejects")) { // (coop-askwait: twin: not asked, "busy", as before)
-        std::snprintf(line, sizeof line, "%s is busy right now. %s needs both players", NetplayShownName((int) (2 - asker)).c_str(), FloorName(selectMapNo, UserStatus->cur_floor + 1));
-        SetGatherNote(asker + 1, line, true);
-        VoteLog("the gathered question beside the game is not asked: the other player is busy in a menu");
-        return false;
-    }
-
-    // coop-askwait (as CoopWorldsGateVote): a player in a menu is asked; the question waits for them to close it.
-    bool waits = gather_busy || coop::FullMenuOpenFor(2 - asker) || busy_test > 0; // (the agreed menu state, never a copy's own engine: FullMenuRunsFor is local)
-
-    if (!gather_busy && Mutated("vote_menu_closes")) { // (the twin: every copy alike)
-        if (coop::FullMenuRunsFor(2 - asker)) {
-            coop::FullMenuEndForSplit();
-            std::snprintf(line, sizeof line, "player %d's menu closes for the question", 2 - asker);
-            VoteLog(line);
-        }
-        waits = false;
-    }
-
-    g_vote = Vote{true, asker, 1, gate->event->script_no, kVoteTicks, VotePad(1 - asker).buttons, -1};
-    g_vote.beside = true;
-    g_vote.to = UserStatus->cur_floor + 1;
-    g_vote.gather = answer == 1 ? GatherFor(selectMapNo, g_vote.to) : kGatherNone; // coop-floorgate: the next floor (back to town is never gathered)
-    g_vote.waits = waits; // coop-askwait (VoteWaitsStep)
-    if (waits) {
-        std::snprintf(line, sizeof line, "askwait: player %d asks player %d, busy (a menu): the question waits, the menu left open", asker + 1, 2 - asker);
-        VoteLog(line);
-    }
-    g_beside_gate.ext = gate->event->ext_mem;
-    g_beside_gate.answer = answer;
-    sceVu0CopyVector(g_beside_gate.position, gate->pos);
-    sceVu0CopyVector(g_beside_gate.direction, gate->dir);
-    std::snprintf(line, sizeof line, "player %d starts the exit gate at link tick %lld; asking player %d beside the game (task %d)%s%s", asker + 1,
-                  (long long) g_state.tick, 2 - asker, (int) gameTask, g_vote.gather != kGatherNone ? "; it needs both players: " : "",
-                  g_vote.gather != kGatherNone ? FloorName(selectMapNo, g_vote.to) : "");
-    VoteLog(line);
-    return true;
-}
-
-bool CoopWorldsGateAsking() {
-    return g_vote.active && g_vote.beside;
+    return false; // (an item scene's question up: the gate's own script, as before; no gate event: the script as retail's)
 }
 
 bool CoopWorldsVoteAsks(int player) {
-    if (g_vote.active && g_vote.gather == kGatherItem) {
-        return coop::ready::Asking(player); // coop-readyscreen: each asked player while its question is up
-    }
-    return g_vote.active && g_vote.beside && !(g_vote.waits && g_vote.stage == 1) && (g_vote.stage == 1 ? 1 - g_vote.asker : g_vote.asker) == player - 1;
+    // coop-readyscreen: each asked player while its question is up (an item scene's: the one question beside the game, coop-samevote)
+    return g_vote.active && g_vote.gather == kGatherItem && coop::ready::Asking(player);
 }
 
 namespace {
@@ -13002,28 +12612,24 @@ int CoopWorldsForceComing() {
 }
 
 bool CoopWorldsGatherQuestion(int *asked, int *asker, int *map, int *to, int *gather, int *cursor, int *stage, int *where) {
-    if (!g_vote.active || !VoteDrawnInWindow() || g_vote.waits) { // (coop-askwait: a waiting question is not drawn)
+    // coop-readyscreen: an item scene's question (the one question beside the game, coop-samevote) is each asked player's own (this
+    // copy's player while its question is up, else the first still asked), with its own hand.
+    if (!g_vote.active || g_vote.gather != kGatherItem) {
         return false;
     }
+    const int local = NetplayLocalPlayer();
 
-    *asked = g_vote.stage == 1 ? 2 - g_vote.asker : g_vote.asker + 1;
-    // coop-readyscreen: an item scene's question is each asked player's own (this copy's player while its question is up, else the
-    // first still asked), with its own hand.
-    if (g_vote.gather == kGatherItem) {
-        const int local = NetplayLocalPlayer();
-
-        *asked = coop::ready::Asking(local) ? local : coop::ready::FirstAsked();
-        if (*asked == 0) {
-            return false;
-        }
+    *asked = coop::ready::Asking(local) ? local : coop::ready::FirstAsked();
+    if (*asked == 0) {
+        return false;
     }
-    *stage = g_vote.stage;
+    *stage = 1;
     *where = g_vote.beside ? g_beside_gate.answer : 0; // coop-gatevote: her prompt's pick (1 the next floor, 2 back to town)
     *asker = g_vote.asker + 1;
     *map = selectMapNo;
     *to = g_vote.to;
     *gather = g_vote.gather;
-    *cursor = g_vote.gather == kGatherItem ? g_ready_keys.hand[*asked] : g_vote.cursor; // (draw only: read, never set)
+    *cursor = g_ready_keys.hand[*asked]; // (draw only: read, never set)
     return true;
 }
 
@@ -14182,15 +13788,6 @@ int CoopWorldsDoorRows() {
 
 namespace {
 
-void BesideGateScript() {
-    BtEventInfo.script_no = g_vote.script_no;
-    BtEventInfo.ext_memory = g_beside_gate.ext;
-    BtEventInfo.event_marker = true;
-    BtEventInfo.action_mode = 1;
-    sceVu0CopyVector(BtEventInfo.position, g_beside_gate.position);
-    sceVu0CopyVector(BtEventInfo.direction, g_beside_gate.direction);
-}
-
 // coop-readyscreen (Jep 11-13: "the decliner keeps playing"): a player the item scene starts without (declined or not answered, START
 // NOW) on a floor every player shares. kLeftApart (Jep's A, the default): the pair splits on the floor (ItemSceneSplit): the user's copy
 // plays the scene, the others play on in their own world on the same floor, and they merge once the scene is over, by the scene's
@@ -14325,120 +13922,7 @@ void StepBesideVote() {
         StepItemReady();
         return;
     }
-
-    const int pick = AskerPick(); // coop-gatepopup: the asker's Circle (1); coop-gatevote: its LEAVE NOW (2)
-
-    if (pick == 1) {
-        g_vote = Vote{};
-        return;
-    }
-    if (VoteWaitsFor(pick)) {
-        return; // coop-askwait (as CoopWorldsGateVote)
-    }
-
-    int           asked = g_vote.stage == 1 ? 1 - g_vote.asker : g_vote.asker;
-    std::uint16_t buttons = VotePad(asked).buttons;
-    std::uint16_t pressed = buttons & ~g_vote.held;
-    if (doorgate::InGrace(kVoteTicks - g_vote.ticks)) {
-        pressed = 0; // coop-gatepopup: no answer in its first half second
-    }
-    int           test = TestAnswer();
-    bool          scripted = TestEnv("DC_WORLDS_TEST_VOTE") != nullptr;
-    bool          yes = scripted ? test > 0 : (pressed & kInputCross) != 0;
-    bool          no = scripted ? test < 0 : (pressed & kInputCircle) != 0;
-
-    if (!scripted && VoteKeysInWindow() && g_vote.stage == 1) {
-        GatherKeys(pressed, &yes, &no);
-    }
-
-    g_vote.held = buttons;
-
-    // coop-gatevote: the asker answers in its box (no leave-anyway question): LEAVE NOW goes alone, at once or after a no.
-    if (!scripted && VoteKeysInWindow() && g_vote.stage == 2) {
-        yes = pick == 2;
-        no = false;
-    }
-    if (g_vote.stage == 1 && pick == 2) {
-        g_vote.stage = 2;
-        yes = true;
-        no = false;
-    }
-
-    // coop-choosing (Jep 11-12): every yes to the next floor takes every player to their own floor menu (the floor gate's picker
-    // way, FloorSplit all), none choosing for another; they are apart from there and meet again on a floor both pick. Back to
-    // town (answer 2) has no menu: the gate's script still takes both, its window answered; so does a floor that gathers every
-    // player (a story or boss floor: they go on together, coop-floorgate). DC_WORLDS_MUTATE=vote_one_menu (twin):
-    // the gate's script for both and its floor menu the asker's, answered on the asker's pad for both, as before.
-    if (g_vote.stage == 1 && yes && g_beside_gate.answer == 1 && g_vote.gather == kGatherNone && !Mutated("vote_one_menu") && mode == GAME_MODE_DUNGEON && UserStatus != nullptr) {
-        const int asker = g_vote.asker;
-
-        VoteLog("the other player says yes: every player leaves for their own floor menu");
-        ReachNextFloor();
-        g_vote = Vote{};
-        gameTask = GAME_TASK_PLAY;
-        FloorSplit(asker, true, true);
-        return;
-    }
-
-    if (g_vote.stage == 1 && yes) {
-        VoteLog("the other player says yes: both leave (the gate's script, its window answered)");
-        BesideGateScript();
-        g_vote.active = false;
-        g_vote.beside = false;
-        g_vote.passed = g_vote.script_no;
-        coop::SetEscapeWindowAnswer(g_beside_gate.answer);
-        gameTask = GAME_TASK_SCRIPT_START;
-
-        // Both leave by her gate: the floor menu its "next floor" opens (program 100's entrance window) is the asker's to answer
-        // (only under the twin vote_one_menu now: a yes to the next floor goes the picker way above).
-        if (g_vote.asker == 1 && Mutated("vote_one_menu")) {
-            coop::MenuNotePrompt(true);
-        }
-
-        return;
-    }
-
-    // coop-askwait: no clock: the question stays till answered or the asker's CANCEL / LEAVE NOW (DC_WORLDS_MUTATE=ask_lapse, twin: no
-    // answer in 10 s asks the asker, then 10 s more both stay, as before)
-    if (g_vote.stage == 1 && (no || (--g_vote.ticks <= 0 && Mutated("ask_lapse")))) {
-        if (g_vote.gather != kGatherNone && !Mutated("gather_leave_anyway")) { // coop-floorgate (as CoopWorldsGateVote)
-            GatherDeclined(!no);
-            g_vote = Vote{};
-            return;
-        }
-
-        VoteLog(no ? "the other player says no: asking the one who started it" : "no answer: asking the one who started it");
-        g_vote.stage = 2;
-        g_vote.ticks = kVoteTicks;
-        g_vote.held = VotePad(g_vote.asker).buttons;
-        g_vote.cursor = 0;
-        return;
-    }
-
-    if (g_vote.stage == 2 && yes) {
-        VoteLog("leave anyway: the pair splits");
-        int asker = g_vote.asker;
-
-        BesideGateScript();
-        g_vote = Vote{};
-
-        int split = FloorSplit(asker);
-
-        if (split == 2 || split == 1) {
-            coop::SetEscapeWindowAnswer(g_beside_gate.answer); // the leaver's copy: its gate's window, answered by her choice
-        }
-
-        if (split == 1) {
-            gameTask = GAME_TASK_SCRIPT_START;
-        }
-
-        return;
-    }
-
-    if (g_vote.stage == 2 && (no || (--g_vote.ticks <= 0 && Mutated("ask_lapse")))) {
-        VoteLog("not leaving: both stay");
-        g_vote = Vote{};
-    }
+    g_vote = Vote{}; // (coop-samevote: nothing else is asked beside the game: a gate's question went with the gate picker)
 }
 
 } // namespace
@@ -14473,9 +13957,7 @@ void CoopWorldsVoteHeldStep() {
         return;
     }
     if (g_vote.beside) {
-        StepBesideVote();
-    } else if (gameTask == GAME_TASK_SCRIPT_START) {
-        (void) CoopWorldsGateVote(g_vote.script_no); // (its script, still at its start, takes the outcome when the world runs)
+        StepBesideVote(); // (coop-samevote: an item scene's, the one question beside the game)
     }
 }
 
@@ -14497,7 +13979,7 @@ bool CoopWorldsQuestionHolds(int port) {
         if (coop::ready::IsOpen()) {
             return player == coop::ready::Get().initiator || coop::ready::Asking(player);
         }
-        return (q.open && !q.apart && (q.asked == player || q.asker == player)) || (g_vote.active && (port == g_vote.asker || (port == 1 - g_vote.asker && !g_vote.waits && (g_vote.stage == 1 || Mutated("vote_stage2_holds")))));
+        return q.open && !q.apart && (q.asked == player || q.asker == player);
     }
     if (!g_state.apart || port != 0) {
         return false;
@@ -14567,22 +14049,6 @@ bool CoopWorldsWaitingFor(int *asked) {
     return false;
 }
 
-bool CoopWorldsGateWaiting(int *waiting_on, int *state, int *where, int *to, bool *can_leave, int *cursor) {
-    const int local = NetplayLocalPlayer();
-
-    if (!On() || Mutated("wait_box_off") || !g_state.up || g_state.apart || local == 0 || !g_vote.active || local != g_vote.asker + 1 ||
-        !VoteKeysInWindow() || g_vote.gather == kGatherItem) { // (coop-readyscreen: an item scene's is the ready box, CoopWorldsReadyBox)
-        return false;
-    }
-    *waiting_on = 2 - g_vote.asker;
-    *state = g_vote.stage == 1 ? 0 : 2;
-    *where = g_vote.beside ? g_beside_gate.answer : 0;
-    *to = g_vote.to;
-    *can_leave = g_vote.gather == kGatherNone;
-    *cursor = *can_leave ? g_vote.wait_cursor : 1;
-    return true;
-}
-
 // coop-six wave 4 (D8, Jep 11-20): a held story event's note: it waits for player 1, the story owner, by his shown name (player 1 need not
 // play Toan). Said once per held event (the tests' line). DC_WORLDS_MUTATE=story_note_toan (twin): "Toan needs to be here", as before.
 const char *CoopWorldsStoryWaitNote() {
@@ -14607,9 +14073,6 @@ const char *CoopWorldsStatus() {
     if (int waiting_on = 0; CoopWorldsWaitingFor(&waiting_on)) {
         return "";
     }
-    if (int on = 0, state = 0, where = 0, to = 0, cursor = 0; [&] { bool leave = false; return CoopWorldsGateWaiting(&on, &state, &where, &to, &leave, &cursor); }()) {
-        return "";
-    }
     // (wait_box_off: the asker of a call, held for its answer, on that player's copy)
     if (const doorgate::Question &q = doorgate::g_question; q.open && !q.apart && Player() == q.asker && !Mutated("question_no_hold")) {
         static char waiting[64];
@@ -14625,26 +14088,7 @@ const char *CoopWorldsStatus() {
     }
 
     if (g_vote.active) {
-        static char question[160];
-        int         asked = g_vote.stage == 1 ? 1 - g_vote.asker : g_vote.asker;
-
-        if (NetplayLocalPlayer() != asked + 1) {
-            std::snprintf(question, sizeof question, "Waiting for %s...", NetplayShownName(asked + 1).c_str());
-        } else if (VoteDrawnInWindow()) {
-            return ""; // coop-floorgate, coop-gatevote: asked in the game's own window (coop::DrawGatherQuestion)
-        } else if (g_vote.stage == 1 && g_vote.gather != kGatherNone) {
-            // DC_WORLDS_MUTATE=gather_hud_text (twin): the question on the link line, as first built.
-            std::snprintf(question, sizeof question, "%s wants to go to %s. Join?  Cross yes / Circle no  (%d)", NetplayShownName((int) (g_vote.asker + 1)).c_str(),
-                          FloorName(selectMapNo, g_vote.to), (g_vote.ticks + 59) / 60);
-        } else if (g_vote.stage == 1) {
-            std::snprintf(question, sizeof question, "%s is leaving the floor. Leave too?  Cross yes / Circle no  (%d)", NetplayShownName((int) (g_vote.asker + 1)).c_str(),
-                          (g_vote.ticks + 59) / 60);
-        } else {
-            std::snprintf(question, sizeof question, "%s declines. Leave anyway?  Cross yes / Circle no  (%d)", NetplayShownName((int) (2 - g_vote.asker)).c_str(),
-                          (g_vote.ticks + 59) / 60);
-        }
-
-        return question;
+        return ""; // (coop-samevote: an item scene's question: its ready box and each asked player's popup say it, not the link line)
     }
 
     // coop-floorgate: the asker of a gate that did not open, on that player's copy.
