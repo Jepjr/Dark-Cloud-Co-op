@@ -267,7 +267,7 @@ struct State {
         std::uint64_t identity = 0;
         int           seat = -1;
         bool          screen_ask = true;
-        bool          screen_multi = true; // (the card's first answer, as the host's: Multiwindow; Down picks Split Screen)
+        bool          screen_multi = true; // (the card's answer; a new card's first is Split Screen, CardMultiFirst)
         int           hover = 0;
         int           want = -1;
     } locals[kSeats];
@@ -680,6 +680,13 @@ void TakeSeat(int s, bool local, std::uint64_t identity = 0) {
 // A player on this PC takes seat s with its controller: lit at once (its Start took the seat), the screen question first,
 // then its profile on its card. Its identity is this copy's and the seat's (one per seat on this PC, never 0): its window
 // joins the game with it later, and its profile keeps it (a returning player on that seat picks its profile again).
+// coop-splitfirst (Jep 11-23, the v0.3 playtest: his third controller's straight Cross took Multiwindow, its own window behind his
+// fullscreen split): a local seat's card, the host's and a joining PC's, in the lobby and in play, opens with its hand on Split Screen
+// (players on one PC share its one screen); Up/Down still change it. DC_LOBBY_MUTATE=card_multi_first (twin): on Multiwindow, as before.
+bool CardMultiFirst() {
+    return Mutated("card_multi_first");
+}
+
 void TakeLocalSeat(int s, int pad) {
     TakeSeat(s, true);
 
@@ -689,6 +696,7 @@ void TakeLocalSeat(int s, int pad) {
     seat.pad = pad;
     seat.active = true;
     seat.screen_ask = true;
+    seat.screen_multi = CardMultiFirst();
 }
 
 // One seat's controller this frame (Jep's playtest, 2026-10-31: P2's presses reached P1's hand and P1's Leave?): the host's
@@ -808,6 +816,7 @@ void StepGuestLocalPads() {
             auto &l = g.locals[k];
             l = State::GuestLocal{};
             l.pad = pad;
+            l.screen_multi = CardMultiFirst();
             l.identity = (Identity() ^ (0x9E3779B97F4A7C15ull * static_cast<std::uint64_t>(pad + 11))) | 1;
             SoundPick();
             std::fprintf(stderr, "lobby: controller %d on this joining PC asks the host for a seat\n", pad + 1);
@@ -5399,6 +5408,7 @@ void StepPlayingGuestSeats() {
             auto &l = g.locals[k];
             l = State::GuestLocal{};
             l.pad = pad;
+            l.screen_multi = CardMultiFirst();
             l.identity = (Identity() ^ (0x9E3779B97F4A7C15ull * static_cast<std::uint64_t>(pad + 11))) | 1;
             SoundPick();
             std::fprintf(stderr, "lobby: in-game: controller %d on this joining PC asks the host for a seat\n", pad + 1);
