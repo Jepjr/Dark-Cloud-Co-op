@@ -2256,7 +2256,11 @@ void StepSeatBody(int player, bool playing) {
     }
     in_opening[player] = opening;
 
-    if (playing && !opening) {
+    // coop-samecam (same rules, group 6): its arrival or entrance walk plays on it as the partner's does (CoopStep: ArrivalWalkPartner before
+    // Walk), the same steps; DC_COOP_MUTATE=walk_two_only (twin): no walk for players 3-6 (ArrivalWalkStart refuses it), as before.
+    const bool walking = !opening && ArrivalWalkPartner();
+
+    if (playing && !opening && !walking) {
         Walk(); // coop-six wave 2d: the partner body's own walk, for this body (its pad, its hits, its fall, its motions)
     }
     // coop-six5 F0b: this copy's own player's body: its camera (each copy's own, as hers is on her copy), stepped below with the body
@@ -2271,7 +2275,8 @@ void StepSeatBody(int player, bool playing) {
     SpotJumpPoseFor(player, body); // coop-six6: its jump at a character spot (a Xiao gap), its real motion (every copy), as hers
     body->Step();
     body->ShadowStep();
-    CurBody().visible = !opening || seat_shown; // (coop-six6 C3: one waiting for its way in is not drawn)
+    // (coop-six6 C3: one waiting for its way in is not drawn; coop-samecam: nor its own walk held at its start, as the partner's)
+    CurBody().visible = (!opening || seat_shown) && !(walking && EntrancePartnerHidden());
     SeatStealTest(); // coop-six6: test hook DC_COOP_TEST_SEAT_STEAL (a real steal's hit comes while the body is up: after its step)
     // coop-six6 test hook (DC_COOP_TEST_SEAT_OFFSET=right:along, frames of candidate spots for Jep's pick): once, at link tick 90 or after,
     // player 3's body put that far from player 1's body in his own frame (right of him, along his facing) and turned his way, every copy alike

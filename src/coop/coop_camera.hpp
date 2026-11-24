@@ -136,7 +136,9 @@ int  ArrivalWalkRecordTick(); // the record's tick the walk stands at, -1 none
 int  ArrivalWalkPlayer();
 void ArrivalWalkEndAtResync(); // coop-b9arrive: a resync leaves the floor: no walk goes on into the entrance's floor menu
 void ArrivalWalkPlayerOne();
+// The walk of the body in scope (any of players 2-6; outside a scope the partner's), played on it this tick: false when it walks none.
 bool ArrivalWalkPartner();
+bool WalkerIsBodyInScope(); // coop-samecam: the walk's walker is the body in scope
 void ArrivalWalkTick();
 // coop-entrwin (Jep 11-11, item 23 option A): a join in a floor's entrance window. The walker (player, its walker number 2 or 3)
 // plays its own entrance from its start on both copies at the lockstep: the lead's walk-in record (still being recorded while the
