@@ -3732,6 +3732,23 @@ MergeSource MergeSourceWord(const NetplayHello &mine) {
     return MergeSource{stay != 0 ? g_link.player : LinkPeerPlayer(), true};
 }
 
+} // namespace
+void JoinGiveUp(const char *how, const char *note); // (below, outside this file's anonymous namespace)
+namespace {
+
+// coop-playseatfree (Jep's 11-23 playtest: a refused joiner sat on its title, saying nothing): a joiner whose link the host's Hello refuses
+// (another build, release, disc or language; differing shared settings are taken from the host, never refused here) gives up its join,
+// and its title says why for 30 s ("Can't join: ..."), as a given-up join's note does. DC_NETPLAY_MUTATE=join_refusal_quiet (twin): it
+// keeps listening, its title saying nothing, as before.
+void JoinRefusedHere(const std::string &refusal) {
+    if (g_link.player == 1 || g_link.up || NetplayMutated("join_refusal_quiet")) {
+        return;
+    }
+    const std::string note = "Can't join: " + refusal;
+
+    JoinGiveUp("refused by the host's game", note.c_str());
+}
+
 bool Begin(const NetplayHello &mine) {
     const int peer_player = LinkPeerPlayer(); // (this link's other end, all through Begin)
 
@@ -3831,6 +3848,7 @@ bool Begin(const NetplayHello &mine) {
         g_link.dead = !NetplayHelloSameBuild(mine, LinkPeer().peer_hello) || LinkPeer().peer_hello.protocol != mine.protocol || // coop-buildid
                       !NetplayHelloSameRelease(mine, LinkPeer().peer_hello) ||                                               // version-scheme
                       !NetplayHelloRegionsLink(mine, LinkPeer().peer_hello);                                                 // release2
+        JoinRefusedHere(refusal);
         return false;
     }
 
@@ -4352,6 +4370,37 @@ bool StarJoinersHeard() {
 // The host, its link with player 2 begun (Begin): every other joiner it heard joins that lockstep from its first tick, each a
 // peer of its own (its Hello compared as Begin compares player 2's, its own session, the link Hello sent to it and with every
 // tick packet until its ticks come). The copies' set grows by it, and every joiner hears the set in the host's tick packets.
+// coop-playseatfree (Jep's 11-23 playtest: a joining PC's copies whose settings differed from the host's were refused for good, in
+// silence: they sat on their title, and their seats stayed 'Locked in' on the host): a joiner past player 2 whose Hello differs from the
+// host's in the shared settings alone is taken as player 2 is (Begin): its copy takes the host's settings as its link begins.
+// DC_NETPLAY_MUTATE=star_settings_refused (twin): refused, as before. In scope: the joiner's peer.
+bool StarRefusalSettingsOnly(const NetplayHello &mine, int p, const std::string &refusal) {
+    if (!NetplayHelloSettingsOnly(mine, LinkPeer().peer_hello) || NetplayMutated("star_settings_refused")) {
+        return false;
+    }
+    std::fprintf(stderr, "netplay: star: player %d takes this copy's settings (%s)\n", p, refusal.c_str());
+    return true;
+}
+
+// coop-playseatfree: a joiner past player 2 this host cannot take (another build, release or disc, another language): said once, and its
+// copy told why (this copy's Hello: its own compare then refuses the link and its title says so, JoinRefusedHere), its seat freed at once.
+// DC_NETPLAY_MUTATE=star_refusal_unsaid (twin): only the log line, as before. In scope: the joiner's peer.
+void StarRefuse(int p, const std::string &refusal) {
+    static std::string said[coop::kMaxPlayers + 1];
+
+    if (p >= 1 && p <= coop::kMaxPlayers && said[p] != refusal) {
+        said[p] = refusal;
+        std::fprintf(stderr, "netplay: star: player %d refused: %s\n", p, refusal.c_str());
+    }
+    if (NetplayMutated("star_refusal_unsaid")) {
+        return;
+    }
+    for (int i = 0; i < 3; i++) {
+        LinkSend(&g_link.my_hello, sizeof g_link.my_hello);
+    }
+    coop::lobby::SeatFreed(p, false, refusal.c_str());
+}
+
 bool BeginStar(const NetplayHello &mine) {
     for (int p = 3; g_link.player == 1 && p <= coop::kMaxPlayers; p++) {
         const int k = PeerOfPlayer(p);
@@ -4362,8 +4411,8 @@ bool BeginStar(const NetplayHello &mine) {
         PeerScope         scope(k);
         const std::string refusal = NetplayHelloCompare(mine, LinkPeer().peer_hello);
 
-        if (!refusal.empty()) {
-            std::fprintf(stderr, "netplay: star: player %d refused: %s\n", p, refusal.c_str());
+        if (!refusal.empty() && !StarRefusalSettingsOnly(mine, p, refusal)) {
+            StarRefuse(p, refusal);
             continue;
         }
         for (Slot &slot : LinkPeer().remote) {
@@ -15492,8 +15541,8 @@ void StarJoinStart(int k) {
     const int         p = g_link.player != 1 && k == 0 ? 1 : g_link.peers[k].player; // (H5: the host-less group's leader serving the host)
     const std::string refusal = NetplayHelloCompare(g_link.my_hello, LinkPeer().peer_hello);
 
-    if (!refusal.empty()) {
-        std::fprintf(stderr, "netplay: star: player %d refused: %s\n", p, refusal.c_str());
+    if (!refusal.empty() && !StarRefusalSettingsOnly(g_link.my_hello, p, refusal)) {
+        StarRefuse(p, refusal);
         return;
     }
     for (Slot &slot : LinkPeer().remote) {
@@ -17368,6 +17417,7 @@ void StarDrop(int player, std::int64_t tick, const char *why) {
         NetSocketForgetPeer(k);
         g_link.peers[k] = Peer{};
     }
+    coop::lobby::SeatFreed(player, true, why); // coop-playseatfree: its seat free again (its owner may take it back while free)
 }
 
 // The host's wait for a tick in a star: each copy whose pad has not come is checked on by itself, in its own scope (its Leave,

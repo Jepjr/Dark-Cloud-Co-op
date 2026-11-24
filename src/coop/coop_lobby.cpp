@@ -649,9 +649,15 @@ std::vector<std::string> FreeProfiles(int s) {
     return out;
 }
 
+// coop-playseatfree (Jep's 11-23 playtest: seats 4-6 stayed "online - Locked in" after their copies were refused or stopped): the host's
+// game frees the seat of a player its link calls gone, and keeps what the seat held under its owner's identity: while nobody else takes
+// the seat, the owner's copy saying Hello again takes it back as it was (no card), as before (SeatGone, HostReceive).
+Seat g_gone_seats[kSeats];
+
 void TakeSeat(int s, bool local, std::uint64_t identity = 0) {
     Seat &seat = g.seats[s];
 
+    g_gone_seats[s] = Seat{}; // (coop-playseatfree: taken by another: no longer its old owner's to take back)
     seat = Seat{};
     seat.present = true;
     seat.local = local;
@@ -1570,6 +1576,20 @@ int SeatOf(std::uint64_t identity) {
 // The host: a guest's message.
 void HostReceive(const Wire &wire) {
     int s = SeatOf(wire.identity);
+
+    // coop-playseatfree: a player the link called gone, back while its freed seat is still nobody's: its seat as it was (no card).
+    if (s < 0 && g.playing && wire.identity != 0 && !Mutated("gone_seat_kept")) {
+        for (int k = 1; k < kSeats; k++) {
+            if (!g.seats[k].present && g_gone_seats[k].present && g_gone_seats[k].identity == wire.identity) {
+                g.seats[k] = g_gone_seats[k];
+                g_gone_seats[k] = Seat{};
+                g_remote[k] = Remote{};
+                s = k;
+                std::fprintf(stderr, "lobby: seat %d's player is back (its seat was freed when it went): its seat as it was (%s)\n", k + 1, SeatName(k).c_str());
+                break;
+            }
+        }
+    }
 
     NetSocketKeepSender();
     // (the reply goes to whoever spoke: a known seat's peer now, a new guest's once its seat is chosen below)
@@ -4904,6 +4924,21 @@ bool JoinPickTake(int &member, std::string &name) {
     name = g_join_pick_name;
     g_join_pick_set = false;
     return set;
+}
+
+// coop-playseatfree: the host's game frees player p's seat (seat p, 0 up p - 1): `gone` (its link called it gone: kept for its owner to take
+// back while free) or refused (its copy cannot play here: freed outright). Its player's word in the notices: said once. DC_LOBBY_MUTATE=
+// gone_seat_kept (twin): the seat stays as it was, as before.
+void SeatFreed(int player, bool gone, const char *why) {
+    const int s = player - 1;
+
+    if (!g.playing || s < 1 || s >= kSeats || !g.seats[s].present || g.seats[s].local || Mutated("gone_seat_kept")) {
+        return;
+    }
+    g_gone_seats[s] = gone ? g.seats[s] : Seat{};
+    std::fprintf(stderr, "lobby: seat %d (%s) freed: %s%s\n", s + 1, SeatName(s).c_str(), why, gone ? " (its player may take it back while it is free)" : "");
+    g.seats[s] = Seat{};
+    g_remote[s] = Remote{};
 }
 
 std::string OwnName() {

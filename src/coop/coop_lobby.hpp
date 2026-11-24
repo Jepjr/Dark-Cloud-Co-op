@@ -125,6 +125,10 @@ bool JoinPickTake(int &member, std::string &name);
 std::string OwnName();
 std::string NameFor(std::uint64_t identity);
 
+// coop-playseatfree: the host's game frees player p's seat: its link called it gone (kept for its owner's identity to take back while it
+// is free) or its copy was refused (freed outright). The host only; a seat of this PC or of player 1 never.
+void SeatFreed(int player, bool gone, const char *why);
+
 // The table, for the game after the start and for a later test: seat k's member, -1 none.
 int  PickOf(int seat);
 bool NewGame();
