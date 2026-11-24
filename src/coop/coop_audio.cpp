@@ -257,8 +257,15 @@ const float *PlayerStands(int p) {
     // her step runs with CurBody().visible off (coop_core: it goes on at the step's end), so every sound of her step (her gold's,
     // her pickups', her swings and hits, all placed where she stands) found no player 2 and went to player 1's copy, which plays it
     // from his camera, far from her: too faint to hear. DC_COOP_AUDIO_MUTATE=split_partner_hidden (twin): drawn this tick, as before.
-    if (p == 2 && (AudioMutated("split_partner_hidden") ? PartnerOnFloor() : Enabled() && CurBody().chara != nullptr && CurBody().loaded_chara >= 0)) {
-        return CurBody().pos;
+    // coop-foldaudio (v0.3 same rules): every other player where its own body stands (players 3-6 stood nowhere: a sound of theirs
+    // was placed at the lowest output's player). DC_COOP_AUDIO_MUTATE=voice_two_only (twin): player 2's alone, as before.
+    if (p < 2 || p > kMaxPlayers || (p >= 3 && (AudioMutated("voice_two_only") || !NetplaySeatPlays(p)))) {
+        return nullptr;
+    }
+    BodyScope body(BodySlotOf(p));
+
+    if (AudioMutated("split_partner_hidden") ? PartnerOnFloor() : Enabled() && CurBody().chara != nullptr && CurBody().loaded_chara >= 0) {
+        return CurBody().pos; // (its body's row: g_bodies outlives the scope)
     }
     return nullptr;
 }
@@ -689,7 +696,7 @@ constexpr int kStrikeCue[6][2] = {
 // Plays one sound of the partner's at where it stands: its voice set's from the partner's port, the
 // rest as any placed sound.
 void PartnerSound(int se_no) {
-    KeySoundRecord(2, se_no); // coop-comboaudio (the tests')
+    KeySoundRecord(BodyPlayer(), se_no); // coop-comboaudio (the tests'; coop-foldaudio: the body's own player)
     if (!OwnedNow(se_no) && !SplitHears(CurBody().pos, se_no, "partner")) { // coop-splitscreen
         return;
     }
@@ -711,7 +718,12 @@ void PartnerSound(int se_no) {
             return;
         }
         const int level = Level(info, -1, volume);
-        SoundCoopVoice(info->bank, info->prog, HardwarePan(pan), level);
+        SoundCoopVoice(set_no, info->bank, info->prog, HardwarePan(pan), level);
+        // coop-foldaudio test hook (DC_COOP_AUDIO_TEST_VOICES=1): each body's voice cue, by its player, set and port
+        if (static const bool said = TestEnvOn("DC_COOP_AUDIO_TEST_VOICES"); said) {
+            std::printf("coop-audio: player %d's voice %d from set %d on port %d at link tick %lld\n", BodyPlayer(), se_no, set_no,
+                        SoundCoopVoicePort(set_no), (long long) NetplayLinkTick());
+        }
         if (Logging()) {
             std::printf("coop-audio: partner voice %d set %d program %d/%d vol %d pan %d (game's voice set %d)\n", se_no,
                         set_no, info->bank, info->prog, level, HardwarePan(pan), now_voice_set);
@@ -725,6 +737,12 @@ void PartnerSound(int se_no) {
 }
 
 void StepVoice() {
+    // coop-foldaudio: a body gone (no member loaded) lets its set go (its bank freed with the last body that held it)
+    if ((CurBody().chara == nullptr || CurBody().loaded_chara < 0) && CurVoice().loaded) {
+        SoundCoopReleaseVoice(CurVoice().chara);
+        CurVoice().loaded = false;
+        CurVoice().chara = -1;
+    }
     if (!PartnerOnFloor()) {
         CurVoice().motion_no = -1;
         return;
@@ -732,6 +750,9 @@ void StepVoice() {
     CCharacter *chara = CurBody().chara;
 
     if (CurBody().loaded_chara != CurVoice().chara) {
+        if (CurVoice().loaded) {
+            SoundCoopReleaseVoice(CurVoice().chara); // (its member changed: the old set's use goes)
+        }
         CurVoice().chara = CurBody().loaded_chara;
         CurVoice().loaded = CurVoice().chara >= 0 && CurVoice().chara < 11 && voice_info[CurVoice().chara] != nullptr &&
                          SoundCoopLoadVoice(CurVoice().chara);
@@ -824,8 +845,8 @@ void PartnerVoiceSound(int se_no) {
     // the voice set the sound is taken from (PartnerSound's: her member's, loaded on her body's load)
     const int set_no = game ? now_voice_set : CurVoice().loaded ? CurVoice().chara : -1;
 
-    std::fprintf(stderr, "coop-audio: player 2's voice sound %d from voice set %d (her member %d, the game's set %d) on player %d's copy at link tick %lld\n",
-                 se_no, set_no, CurBody().loaded_chara, now_voice_set, NetplayLocalPlayer(), (long long) NetplayLinkTick());
+    std::fprintf(stderr, "coop-audio: player %d's voice sound %d from voice set %d (her member %d, the game's set %d) on player %d's copy at link tick %lld\n",
+                 BodyPlayer(), se_no, set_no, CurBody().loaded_chara, now_voice_set, NetplayLocalPlayer(), (long long) NetplayLinkTick());
     if (game) {
         SndSePlay(se_no, -1, 0);
         return;
@@ -840,17 +861,23 @@ void PartnerVoiceSound(int se_no) {
 // where she stands, as her other voices (PartnerSound), on her copy alone (another player's own sound: OthersSound).
 // DC_COOP_AUDIO_MUTATE=ownvoice_gameset (twin): the game's voice set, as before.
 bool HerOwnVoiceSound(int se_no) {
-    if (se_no < 400 || se_no >= 500 || g_owner.player != 2 || !Enabled() || AudioMutated("gamevoice")) {
+    // coop-foldaudio (v0.3 same rules): every player past 1's own sound (a player 3-6's gap jump took the game's set, player 1's
+    // member's voice), from its own body's set. DC_COOP_AUDIO_MUTATE=voice_two_only (twin): player 2's alone, as before.
+    const int owner = g_owner.player;
+
+    if (se_no < 400 || se_no >= 500 || owner < 2 || owner > kMaxPlayers || (owner >= 3 && AudioMutated("voice_two_only")) || !Enabled() ||
+        AudioMutated("gamevoice")) {
         return false;
     }
     if (OthersSound(se_no)) {
-        return true; // (hers: not played on another player's copy)
+        return true; // (theirs: not played on another player's copy)
     }
+    BodyScope  body(BodySlotOf(owner));
     const bool game = AudioMutated("ownvoice_gameset");
 
-    std::fprintf(stderr, "coop-audio: player 2's own voice sound %d from voice set %d (her member %d, the game's set %d) on player %d's copy at link tick %lld\n",
-                 se_no, game ? now_voice_set : CurVoice().loaded ? CurVoice().chara : -1, CurBody().loaded_chara, now_voice_set, NetplayLocalPlayer(),
-                 (long long) NetplayLinkTick());
+    std::fprintf(stderr, "coop-audio: player %d's own voice sound %d from voice set %d (her member %d, the game's set %d) on player %d's copy at link tick %lld\n",
+                 owner, se_no, game ? now_voice_set : CurVoice().loaded ? CurVoice().chara : -1, CurBody().loaded_chara, now_voice_set,
+                 NetplayLocalPlayer(), (long long) NetplayLinkTick());
     if (game) {
         return false;
     }
@@ -1554,7 +1581,17 @@ void CoopAudioStep() {
     if (g_music.held && ++g_music.idle >= kMusicIdleSteps) {
         ReleaseMusic(true);
     }
-    StepVoice();
+    // coop-foldaudio (v0.3 same rules): every body's voice, each from its own member's set (player 2's partner body, players 3-6's
+    // own: a star copy's or a test seat's). Only player 2's stepped: players 3-6 swung, were hurt and fell without a voice, and
+    // there was one co-op voice bank. DC_COOP_AUDIO_MUTATE=voice_two_only (twin): player 2's alone, as before.
+    for (int player = 2; player <= (AudioMutated("voice_two_only") ? 2 : kMaxPlayers); player++) {
+        if (player >= 3 && !NetplaySeatPlays(player)) {
+            continue;
+        }
+        BodyScope body(BodySlotOf(player));
+
+        StepVoice();
+    }
     // coop-splitaudio test hook DC_COOP_AUDIO_TEST_SET_WORDS=<set>@<link tick>: at that tick this copy goes through a state set's
     // music as AudioSnapshotBefore/Applied see it, the set's words naming music set <set> playing and the copy's place unchanged (as
     // a set taken from a copy whose own place plays another track); the game's words are put back in the same call, no tick passes.

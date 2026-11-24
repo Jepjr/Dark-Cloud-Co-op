@@ -393,7 +393,7 @@ coop::*::g_pause
 !ps2:g_slot_banks
 !ps2:g_slot_sequences
 !ps2:g_effect_queue
-!ps2:g_partner_voice
+!ps2:g_voice_banks          # coop-foldaudio: the voice banks by set (smart pointers; was g_partner_voice): this copy's own
 !ps2:g_partner_special
 !ps2:g_partner_special_set
 !ps2:*SoundCoopLoad*(*)::pack
@@ -578,7 +578,7 @@ coop::*::g_pause
 !ps2:g_game_volume
 !ps2:g_partner_special
 !ps2:g_partner_special_set
-!ps2:g_partner_voice
+!ps2:g_voice_banks
 !ps2:g_slot_banks
 !ps2:g_slot_sequences
 !ps2:g_volume_override

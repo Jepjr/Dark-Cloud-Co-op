@@ -2,15 +2,17 @@
 target port/src/game/sound.cpp
 base port/src/game/sound.cpp
 from 431f31fb5fc6b9bd7fe10fe729632ea8259067b5
-to 86dd84a5ae701d271721fb22c3bf1ff738c10aba
-@@ -15,0 +16,1
+to 9bbba860716826543f8f0c0eadf890461a703da0
+@@ -0,0 +1,1
++#include <chrono> // coop-foldaudio: a voice set's load, measured
+@@ -15,0 +17,1
 +#include "coop/coop_split.hpp" // coop-splitscreen: SplitMusicHere
-@@ -17,0 +19,1
+@@ -17,0 +20,1
 +#include "data/data_read.hpp" // Jep (co-op): DataFileSize
-@@ -20,0 +23,2
+@@ -20,0 +24,2
 +#include "coop/coop_audio.hpp" // Jep (co-op): audio
 +
-@@ -58,0 +63,38
+@@ -58,0 +64,38
 +// Jep (co-op): audio
 +// The volume the game last set on each port, which the game reads back (Fade), and the volume co-op
 +// plays a music port at instead on this copy (-1 for none): CoopAudio's per-copy battle music.
@@ -49,10 +51,10 @@ to 86dd84a5ae701d271721fb22c3bf1ff738c10aba
 +    Player().SetVolume(port, PlayedVolume(port));
 +}
 +
-@@ -177,1 +219,1
+@@ -177,1 +220,1
 - b0355ab86e5ba869
 +    SetPortVolume(port, 0);
-@@ -313,0 +356,9
+@@ -313,0 +357,9
 +    // coop: audio: the battle sequence this copy already plays for its own player goes on as it is.
 +    if (port == MIDI_PORT_AMBIENT && g_coop_ambient_seq >= 0) {
 +        const bool same = g_coop_ambient_seq == seq_no && Player().IsPlaying(port);
@@ -62,29 +64,29 @@ to 86dd84a5ae701d271721fb22c3bf1ff738c10aba
 +            return;
 +        }
 +    }
-@@ -320,1 +371,2
+@@ -320,1 +372,2
 - 7e52e6c928d2af5c
 +    SetPortVolume(port, volume != nullptr ? *volume : state.sequence[seq_no]->volume); // Jep (co-op): audio
 +    SplitMusicNote(port, std::string(SequenceName(*state.sequence[seq_no])).c_str(), PlayedVolume(port)); // coop-splitscreen
-@@ -611,1 +663,1
+@@ -611,1 +664,1
 - 18f16a3def60fa2c
 +            fade.volume = g_game_volume[port];
-@@ -617,0 +670,1
+@@ -617,0 +671,1
 +    CoopAudioStep(); // Jep (co-op): audio
-@@ -646,0 +700,3
+@@ -646,0 +701,3
 +    if (port == MIDI_PORT_AMBIENT) {
 +        g_coop_ambient_seq = -1; // coop: audio
 +    }
-@@ -651,1 +707,4
+@@ -651,1 +708,4
 - 0703176192d9caed
 +    if (port < 0 || port >= audio::kPorts) { // Jep (co-op): audio: the volume the game set, not the one played
 +        return;
 +    }
 +    if (g_game_volume[port] != volume) {
-@@ -654,1 +713,1
+@@ -654,1 +714,1
 - 34982e7ae32280e0
 +    SetPortVolume(port, volume);
-@@ -708,0 +768,207
+@@ -708,0 +769,274
 +// Jep (co-op): audio
 +// What coop_audio.cpp plays through the mixer for this copy alone. None of it touches the game's
 +// sound state (midi_state, the tables, the volumes the game reads back).
@@ -153,8 +155,26 @@ to 86dd84a5ae701d271721fb22c3bf1ff738c10aba
 +
 +namespace {
 +
-+// The partner's voice set, bound to a port of its own that nothing of the game's plays on.
-+std::shared_ptr<audio::Bank> g_partner_voice;
++// coop-foldaudio (v0.3 same rules): the voice sets every body plays, each its own bank on a port of its own that nothing of the
++// game's plays on (kCoopVoicePort, then 3-7: the game's sequences take 0-2, its effects 10-15, co-op's special set 8), held while
++// used (uses) and freed with the last use. Was one bank, player 2's member's (players 3-6 had no voice of their own).
++struct CoopVoiceBank {
++    int                          set = -1;
++    int                          uses = 0;
+=41 17136df8b793eecc
++};
++constexpr int kCoopVoiceBankPorts[] = {kCoopVoicePort, 3, 4, 5, 6, 7};
++// (this copy's own, never in the state set: build\snapshot-allow.txt takes it out, as it did g_partner_voice)
++CoopVoiceBank g_voice_banks[std::size(kCoopVoiceBankPorts)];
++
++CoopVoiceBank *VoiceBankOf(int set_no) {
++    for (CoopVoiceBank &held : g_voice_banks) {
++        if (held.set == set_no && held.bank != nullptr) {
++            return &held;
++        }
++    }
++    return nullptr;
++}
 +// coop-atlaopen: player 2's special set (sound/special/spN.snd: her chest's and Atla's presentation sounds), on a port of
 +// its own too, so the game's special set (MIDI_PORT_SE_SPECIAL, player 1's presentations) is never swapped under him.
 +std::shared_ptr<audio::Bank> g_partner_special;
@@ -229,18 +249,65 @@ to 86dd84a5ae701d271721fb22c3bf1ff738c10aba
 +} // namespace
 +
 +bool SoundCoopLoadVoice(int set_no) {
-+    char path[64];
-+    char list_name[32];
++    if (CoopVoiceBank *held = VoiceBankOf(set_no); held != nullptr) {
++        held->uses++;
++        return true;
++    }
++    CoopVoiceBank *free = nullptr;
++
++    for (CoopVoiceBank &held : g_voice_banks) {
++        if (held.bank == nullptr) {
++            free = &held;
++            break;
++        }
++    }
++    if (free == nullptr) {
++        std::printf("coop-audio: voice set %d not loaded: every voice port holds a set in use\n", set_no);
++        return false;
++    }
++    const int port = kCoopVoiceBankPorts[free - g_voice_banks];
++    char      path[64];
++    char      list_name[32];
 +    std::snprintf(path, sizeof(path), "sound/voice/voice%d.snd", set_no);
 +    std::snprintf(list_name, sizeof(list_name), "voice%d.txt", set_no);
 +
++    // (the file's buffer, shared: a bank decodes its samples into its own memory, Bank::Create)
 +    static std::vector<unsigned int> pack(256 * 1024 / 4, 0u);
-+    auto                             bank = LoadCoopBank(path, list_name, 0, kCoopVoicePort, pack);
++    const auto                       started = std::chrono::steady_clock::now();
++    auto                             bank = LoadCoopBank(path, list_name, 0, port, pack);
 +    if (bank == nullptr) {
 +        return false;
 +    }
-+    g_partner_voice = bank;
++    std::size_t held_sets = 1;
++
++    for (const CoopVoiceBank &held : g_voice_banks) {
++        held_sets += held.bank != nullptr ? 1 : 0;
++    }
++    *free = CoopVoiceBank{set_no, 1, bank};
++    // coop-foldaudio: what a set costs, measured (its load on the step that asked, and its decoded samples)
++    std::printf("coop-audio: voice set %d on port %d (%zu of %zu sets held): loaded in %.2f ms, its file %ju KiB (%zu programs)\n", set_no, port,
++                held_sets, std::size(g_voice_banks), std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count(),
++                data::DataFileSize(path) / 1024, bank->Header().programs.size());
 +    return true;
++}
++
++void SoundCoopReleaseVoice(int set_no) {
++    CoopVoiceBank *held = VoiceBankOf(set_no);
++
++    if (held == nullptr || --held->uses > 0) {
++        return;
++    }
++    const int port = kCoopVoiceBankPorts[held - g_voice_banks];
++
++    Player().BindBank(port, nullptr);
++    *held = CoopVoiceBank{};
++    std::printf("coop-audio: voice set %d let go (port %d free)\n", set_no, port);
++}
++
++int SoundCoopVoicePort(int set_no) {
++    const CoopVoiceBank *held = VoiceBankOf(set_no);
++
++    return held != nullptr ? kCoopVoiceBankPorts[held - g_voice_banks] : -1;
 +}
 +
 +bool SoundCoopLoadSpecial(int set_no) {
@@ -281,14 +348,16 @@ to 86dd84a5ae701d271721fb22c3bf1ff738c10aba
 +    return se_no >= 0 && se_no < se_inf_tbl.count ? se_inf_tbl.entry[se_no].volume : -1;
 +}
 +
-+void SoundCoopVoice(int bank, int program, int pan, int volume) {
-+    if (g_partner_voice == nullptr) {
++void SoundCoopVoice(int set_no, int bank, int program, int pan, int volume) {
++    const int port = SoundCoopVoicePort(set_no);
++
++    if (port < 0) {
 +        return;
 +    }
 +    // Queued with the game's effects, so it sounds on the same Step as they do.
-+    g_effect_queue.push_back({kCoopVoicePort, false, static_cast<std::uint32_t>(((bank & 0x7F) << 8) | 0xC0), {}});
-+    g_effect_queue.push_back({kCoopVoicePort, true, 0, {0xF9, 0, 0, static_cast<std::uint8_t>(volume), 0}});
-+    g_effect_queue.push_back({kCoopVoicePort, true, 0, {0xF9, 1, 0, static_cast<std::uint8_t>(pan), 0}});
-+    g_effect_queue.push_back({kCoopVoicePort, true, 0, {0xFD, 0x10, 0, static_cast<std::uint8_t>(program), 0, 0x7F, 0}});
++    g_effect_queue.push_back({port, false, static_cast<std::uint32_t>(((bank & 0x7F) << 8) | 0xC0), {}});
++    g_effect_queue.push_back({port, true, 0, {0xF9, 0, 0, static_cast<std::uint8_t>(volume), 0}});
++    g_effect_queue.push_back({port, true, 0, {0xF9, 1, 0, static_cast<std::uint8_t>(pan), 0}});
++    g_effect_queue.push_back({port, true, 0, {0xFD, 0x10, 0, static_cast<std::uint8_t>(program), 0, 0x7F, 0}});
 +}
 +

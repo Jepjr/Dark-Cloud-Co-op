@@ -1359,6 +1359,9 @@ void Voice(int chara, int se_no) {
         return;
     }
     if (g_lobby_models.voice_set != chara) {
+        if (g_lobby_models.voice_set >= 0) {
+            SoundCoopReleaseVoice(g_lobby_models.voice_set); // coop-foldaudio: the card's last set lets go
+        }
         g_lobby_models.voice_set = SoundCoopLoadVoice(chara) ? chara : -1;
         if (g_lobby_models.voice_set < 0) {
             std::fprintf(stderr, "lobby-models: member %d has no voice set to load\n", chara);
@@ -1367,7 +1370,7 @@ void Voice(int chara, int se_no) {
     }
     const SND_SE_INFO &info = voice_info[chara][se_no - 400];
     if (info.bank >= 0) {
-        SoundCoopVoice(info.bank, info.prog, 64, 110);
+        SoundCoopVoice(chara, info.bank, info.prog, 64, 110);
     }
     std::fprintf(stderr, "lobby-models: member %d voice %d\n", chara, se_no);
 }
@@ -1851,9 +1854,9 @@ void Close() {
         closed++;
     }
 
-    // The partner's voice port held the lobby's last set: the partner's own again, for its next cue.
-    if (g_lobby_models.voice_set >= 0 && CurBody().loaded_chara >= 0 && CurBody().loaded_chara != g_lobby_models.voice_set) {
-        SoundCoopLoadVoice(CurBody().loaded_chara);
+    // coop-foldaudio: the lobby's set lets go (each set has its own bank and port now: the partner's was never swapped out).
+    if (g_lobby_models.voice_set >= 0) {
+        SoundCoopReleaseVoice(g_lobby_models.voice_set);
     }
     g_lobby_models.voice_set = -1;
 

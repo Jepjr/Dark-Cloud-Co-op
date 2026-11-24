@@ -51,10 +51,16 @@ int SoundCoopSequenceVolume(int port, int seq_no);
 bool SoundCoopStartBattle(int seq_no);
 // Stops what SoundCoopStartBattle started, unless the game has since started it too.
 void SoundCoopStopBattle();
-// Binds a character's voice set (sound/voice/voiceN.snd) to kCoopVoicePort.
+// coop-foldaudio (v0.3 same rules: every body's own voice): a character's voice set (sound/voice/voiceN.snd) is a bank of its own
+// on a port of its own (kCoopVoicePort, then the ports the game never plays on, 3-7: up to six sets, one a member), held while a
+// body (or the lobby's card) uses it. Load: one use more, the bank loaded and bound on its first (false when it cannot be);
+// release: one use fewer, the bank unbound and freed with its last.
 bool SoundCoopLoadVoice(int set_no);
-// Plays one program of the partner's voice set.
-void SoundCoopVoice(int bank, int program, int pan, int volume);
+void SoundCoopReleaseVoice(int set_no);
+// Plays one program of voice set set_no on its port (nothing when it is not loaded).
+void SoundCoopVoice(int set_no, int bank, int program, int pan, int volume);
+// The port voice set set_no is bound to, -1 none (the logs').
+int SoundCoopVoicePort(int set_no);
 // coop-atlaopen: binds special set set_no (sound/special/spN.snd) to kCoopSpecialPort (already bound: nothing to do).
 bool SoundCoopLoadSpecial(int set_no);
 // Plays one program of it, centred; false when no set is bound.
