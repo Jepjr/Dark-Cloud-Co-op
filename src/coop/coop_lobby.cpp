@@ -418,6 +418,7 @@ Remote g_remote[kSeats];
 // started: JoinHoldsHello); and the host's pick for the joiner at its link (LateJoin), carried by the catch-up's last blob
 // (JoinPickTake) and given on both copies at the lockstep.
 bool        g_join_go = false;
+std::string g_taken_seat_name;          // coop-playnames: this copy's seat's name in the host's table, the seat taken with no card (OwnName)
 Wire        g_last_table{};             // coop-reds1109: the host's last table, for DC_LOBBY_TEST_STALE_TABLE
 bool        g_have_last_table = false;
 bool        g_join_carded = false;      // coop-reds1109: this join went on from its card (the host took its seat)
@@ -1854,6 +1855,7 @@ void GuestReceive(const Wire &wire_in) {
             if (!g_join_go) {
                 g_join_go = true;
                 NetplayLobbyJoinAsPlayer(wire.your_seat + 1); // (coop-sixseats: its seat's player)
+                g_taken_seat_name = NameOf(wire.seats[wire.your_seat].name); // coop-playnames: this copy's own name (OwnName)
                 std::fprintf(stderr, "lobby: the host's game takes seat %d as %s (%s), no card: the join goes on\n", wire.your_seat + 1,
                              wire.seats[wire.your_seat].pick < kSeats ? kMembers[wire.seats[wire.your_seat].pick] : "?", NameOf(wire.seats[wire.your_seat].name).c_str());
             }
@@ -4909,6 +4911,13 @@ std::string OwnName() {
     ReadProfiles();
     const Profile *profile = ProfileOf(Identity());
 
+    // coop-playnames (Jep's 11-23 playtest: the party rows said "Player N" for everyone but player 1): a seat's copy the host's game took from
+    // its lobby (a pane on the host's PC, a joining PC's copy: no card) has no profile file of its own; its own name is its seat's name in the
+    // host's table. Read empty before, it matched its empty entry in the players' names and was never sent (kCmdProfileName): no other copy
+    // ever learned it. DC_LOBBY_MUTATE=own_name_profile_only (twin): the profile file's alone, as before.
+    if (profile == nullptr && !g_taken_seat_name.empty() && !Mutated("own_name_profile_only")) {
+        return g_taken_seat_name;
+    }
     return profile != nullptr ? profile->name : std::string();
 }
 
