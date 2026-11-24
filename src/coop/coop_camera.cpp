@@ -2351,7 +2351,7 @@ bool CollisionCellNear(int x, int z, const float *pos, float camera_dist, bool w
 void CameraTurnTrace(int port, float rx) {
     static const bool on = TestEnv("DC_COOP_TEST_CAMERA_TURN") != nullptr;
     static bool       said = false;
-    const int         player = port == 0 ? NetplayGamePadPlayer() : coop::OtherOf(NetplayGamePadPlayer());
+    const int         player = NetplayCameraPortPlayer(port); // (coop-foldlink: the one map)
 
     if (on && !said && rx != 0.0f && player == NetplayLocalPlayer()) {
         said = true;

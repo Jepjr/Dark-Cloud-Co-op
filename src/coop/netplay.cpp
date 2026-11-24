@@ -673,7 +673,9 @@ void SetWaiting(char *status, std::size_t size, int player) {
     } else if (player == 1 && NetUpnpState() == kUpnpFailed) { // coop-upnp
         std::snprintf(status, size, "Waiting for player 2 (%s)", forward);
     } else {
-        std::snprintf(status, size, "Waiting for player %d", coop::OtherOf(player));
+        // coop-foldlink: a joiner (players 2-6) waits for the host, player 1; the host for its first joiner, player 2 (it was the
+        // other of the two: "Waiting for player 0" on a player 3's copy)
+        std::snprintf(status, size, "Waiting for player %d", player == 1 ? 2 : 1);
     }
 }
 
@@ -1548,7 +1550,13 @@ private:
 int LinkPeerPlayer() {
     const int named = LinkPeer().player; // coop-six wave 3: the peer's own (Open names peer 0's; a star host each joiner's)
 
-    return named != 0 ? named : coop::OtherOf(g_link.player);
+    return named != 0 ? named : coop::OtherOf(g_link.player); // sixlint: an unnamed peer is a two-copy link's (wave 3 names every star peer)
+}
+
+// coop-foldlink (v0.3 same rules): the player who catches up in a catch-up: the link's peer when this copy is the source (the one that
+// stayed), else this copy's own player. It was the source's "other of the two": player 2 for a player 3 catching up to the host.
+int CatcherPlayer() {
+    return g_link.source == g_link.player ? LinkPeerPlayer() : g_link.player;
 }
 
 InputPadState Neutral();
@@ -3892,7 +3900,7 @@ bool Begin(const NetplayHello &mine) {
         // coop-dungeonjoin: on a floor, the one that was on it first (CoopWorldsFloorFirst); coop-houseenter: or was there
         // first, a building too.
         std::fprintf(stderr, "catchup: player %d stayed in the %s: the merge goes by its state, player %d catches up\n", g_link.source,
-                     mode == GAME_MODE_DUNGEON ? "floor (it was there first)" : EdInteriorFlag != 0 ? "building" : "town", coop::OtherOf(g_link.source));
+                     mode == GAME_MODE_DUNGEON ? "floor (it was there first)" : EdInteriorFlag != 0 ? "building" : "town", CatcherPlayer());
 
         // Player 2's copy records from here (a place checkpoint, below): what it kept from its own last catch-up (a replay,
         // spent) is not a recording.
@@ -4032,7 +4040,7 @@ bool Begin(const NetplayHello &mine) {
     }
     g_link.arrival_walk = floor_join && mode == GAME_MODE_DUNGEON && g_link.entrance_walk == 0 && !star_back_link &&
                                   (CoopWorldsSceneJoining() == 0 || CoopWorldsSceneJoinIsWalkIn())
-                              ? coop::OtherOf(g_link.source)
+                              ? CatcherPlayer() // coop-foldlink: the one catching up walks in (was the source's other of the two)
                               : 0;
     g_link.arrival_cut = g_link.arrival_walk != 0 && g_link.cut_word == g_link.arrival_walk; // coop-b4arrive
 
@@ -8565,6 +8573,7 @@ struct CatchReceiver {
     // The thread's own (set before it starts, read back after it stops): the blob whose pieces it has seen, as the host's
     // acknowledgement wants them.
     std::uint32_t player = 0, session = 0, peer_session = 0;
+    std::uint32_t peer_player = 0; // coop-foldlink: the link's peer, the pieces' sender (LinkPeerPlayer when the job is set)
     std::uint32_t id = 0, done = 0, count = 0;
     std::uint32_t held[kChunks / 32] = {};
     std::uint32_t acks = 0, datagrams = 0;
@@ -8652,7 +8661,7 @@ bool CatchReceiverTake(const unsigned char *data, int got, bool &ack_due) {
         return false;
     }
     std::memcpy(&chunk, data, sizeof chunk);
-    if (chunk.magic != kChunkMagic || chunk.player != coop::OtherOf(g_rx.player) || chunk.session != g_rx.peer_session || (chunk.tick & kCatchBit) == 0 ||
+    if (chunk.magic != kChunkMagic || chunk.player != g_rx.peer_player || chunk.session != g_rx.peer_session || (chunk.tick & kCatchBit) == 0 ||
         chunk.index >= chunk.count || chunk.count == 0 || chunk.count > kChunks || chunk.total > (std::uint32_t) kChunks * kChunkBytes ||
         (std::size_t) chunk.index * kChunkBytes >= chunk.total) {
         return false;
@@ -8942,6 +8951,7 @@ void CatchReceiverTick() {
         g_rx.player = (std::uint32_t) g_link.player;
         g_rx.session = g_link.session;
         g_rx.peer_session = LinkPeer().peer_hello.session;
+        g_rx.peer_player = (std::uint32_t) LinkPeerPlayer(); // coop-foldlink: the pieces' sender (was the other of the two)
         g_rx.id = g_catch.in_id;
         g_rx.done = g_catch.in_done;
         g_rx.count = (std::uint32_t) ((g_catch.in.size() + kChunkBytes - 1) / kChunkBytes);
@@ -8952,7 +8962,7 @@ void CatchReceiverTick() {
         g_rx.blob = g_catch.in_id > g_catch.in_done ? g_catch.in : std::vector<unsigned char>{};
         g_rx.head = Chunk{};
         g_rx.head.magic = kChunkMagic;
-        g_rx.head.player = coop::OtherOf(g_rx.player);
+        g_rx.head.player = g_rx.peer_player;
         g_rx.head.session = g_rx.peer_session;
         g_rx.head.tick = kCatchBit | g_catch.in_id;
         g_rx.head.total = (std::uint32_t) g_catch.in.size();
@@ -13073,8 +13083,9 @@ void EnterLockstep(std::int64_t join) {
     }
     // coop-entrwin: the walker's own entrance, from its start, at its entrance spot beside the lead, on both copies.
     if (g_link.entrance_walk != 0) {
-        // (its walker number by the window's plan: the lead began first, this walker after it, within its walk-in)
-        const coop::EntranceArrival arrivals[2] = {{coop::OtherOf(g_link.entrance_walk), 0}, {g_link.entrance_walk, 1}};
+        // (its walker number by the window's plan: the lead began first, this walker after it, within its walk-in; coop-foldlink: the
+        // lead the one that stayed, the catch-up's source, was the walker's other of the two: player 0 for a walker 3)
+        const coop::EntranceArrival arrivals[2] = {{g_link.source, 0}, {g_link.entrance_walk, 1}};
         int                         plan[2] = {0, 0};
 
         coop::EntrancePlan(arrivals, 2, 2, plan);
@@ -19339,9 +19350,23 @@ int CoopOptionPlayer() {
 // A port's pad the routing held (another's menu claim, a ring) or a menu of the player's own on this copy holds the camera still.
 // Another copy's player's camera here is never drawn and the step reads none (the steer row): it keeps the agreed pad (false).
 // DC_NETPLAY_MUTATE=camera_agreed_pad (twin): every camera turns by the agreed pad, as before.
-// (whose camera port's is: port 0 the game pad's player, port 1 the other of the two)
+// (whose camera port's is: port 0 the game pad's player, port 1 the body's this copy presents beside it)
+// coop-foldlink (v0.3 same rules): port 1 is this copy's own player's camera on every copy whose player is not the game pad's
+// (players 2-6 alike: SteerOwnAngle's port 1 is the copy's own body, OwnSlot). It was "the other of the two", player 2 on every
+// copy, so a player 3-6's camera never took its own fresh pad and turned by the agreed one, the input delay later.
+// DC_NETPLAY_MUTATE=camera_port_two (twin): the other of the two, as before.
 int CameraPortPlayer(int port) {
-    return port == 0 ? g_game_pad_player : coop::OtherOf(g_game_pad_player);
+    if (port == 0) {
+        return g_game_pad_player;
+    }
+    if (g_link.player != g_game_pad_player && g_link.player >= 1 && g_link.player <= coop::kMaxPlayers && !NetplayMutated("camera_port_two")) {
+        return g_link.player;
+    }
+    return coop::OtherOf(g_game_pad_player); // sixlint: the game pad's player's own copy: port 1 its partner body's, players 1 and 2 swapped or not
+}
+
+int NetplayCameraPortPlayer(int port) {
+    return CameraPortPlayer(port);
 }
 
 // (the camera of port's player is held this tick: a routing hold, its own menu or ring)

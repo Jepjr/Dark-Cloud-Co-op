@@ -170,6 +170,7 @@ bool NetplayCameraPad(int port, InputPadState &out); // coop-wave3 part 2: a cam
 bool NetplayCameraMouse(int port, float rate, float &x, float &y, bool take_x = true, bool take_y = true);
 std::int32_t NetplaySteer(int port); // coop-wave3: the steer row the step reads on a port this tick (kInputNoSteer: none)
 int  NetplayGamePadPlayer(); // coop-scriptmenus: whose agreed pad is the game's (port 0) this tick
+int  NetplayCameraPortPlayer(int port); // coop-foldlink: whose camera a camera port (0, 1) is on this copy (the game pad's player; port 1 the copy's own)
 // coop-settings: the per-player options as the step reads them (the game pad's player's, every copy alike while linked together)
 bool CoopQuickSelectOn();
 bool CoopSwapKeepsLockOn();
