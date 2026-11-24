@@ -1471,7 +1471,7 @@ void AskSwap(int asker, int wanted, int spot) {
     int target = TradeHolder(wanted, asker);
 
     if (target < 0 && asker <= 1) {
-        target = 1 - asker;
+        target = 1 - asker; // sixlint: with nobody's word on the member (a party of two's stand-in), the pair's other, as always
     }
     if (target < 0) {
         SoundOwner sound(asker + 1);
@@ -1487,7 +1487,7 @@ void AskSwap(int asker, int wanted, int spot) {
     // question left its reviver here, and a later swap between players 1 and 2 then asked that reviver (with two players: player 2's
     // revive of player 1, then her ask for his member, asked herself). DC_COOP_MUTATE=swap_asked_stale (twin): left as it was.
     if (!Mutated("swap_asked_stale")) {
-        g_prompt.asked = asker <= 1 && target == 1 - asker ? -1 : target + 1;
+        g_prompt.asked = target + 1; // (coop-sametrade: the one asked by number, players 1 and 2 too; AskedOf read the pair's -1 the same)
     }
     g_prompt.wanted = wanted;
     g_prompt.spot = spot;
@@ -1504,9 +1504,8 @@ void AskSwap(int asker, int wanted, int spot) {
     SoundOwner sound(AskedOf()); // coop-menuse: the question's sound is the asked player's
     SndSePlay(MENU_SOUND_CURSOR, -1, 0);
     std::printf("coop: %dP asks for %d (%s); %dP to answer\n", asker + 1, wanted, kNames[wanted], AskedOf());
-    if (asker >= 2 || AskedOf() >= 3) {
-        std::fprintf(stderr, "coop: swap question: player %d asks player %d for member %d at link tick %lld\n", asker + 1, AskedOf(), wanted, (long long) NetplayLinkTick());
-    }
+    // (coop-sametrade: every question's line, players 1 and 2's too: it was said only past them)
+    std::fprintf(stderr, "coop: swap question: player %d asks player %d for member %d at link tick %lld\n", asker + 1, AskedOf(), wanted, (long long) NetplayLinkTick());
 }
 
 // coop-townwheel: the asked player's Up, Down, Left or Right moves the popup's hand between YES and NO (as the menu's
@@ -2057,8 +2056,13 @@ int MenuCharaChangeTaken(int wanted) {
         return wanted;
     }
 
-    // coop-localmenu 3c: her local menu's pick, or his of her member, goes to every copy as a command (FullMenuLocalPick).
-    if (FullMenuLocalPick(2, wanted) || (wanted == CurBody().loaded_chara && FullMenuLocalPick(1, wanted))) {
+    // coop-localmenu 3c: her local menu's pick, or his of a member another player holds, goes to every copy as a command
+    // (FullMenuLocalPick). coop-sametrade (Jep 11-24, same rules for everyone): his of any other player's member (2-6), not player 2's
+    // alone: a member players 3-6 held was asked from his local menu on his copy alone (AskSwap below), the question open on one copy.
+    // DC_COOP_MUTATE=pick_seat_holder_here (twin): asked here, as before.
+    const bool other_holds = wanted != player && (wanted == CurBody().loaded_chara || (TradeHolder(wanted, 0) >= 2 && !Mutated("pick_seat_holder_here")));
+
+    if (FullMenuLocalPick(2, wanted) || (other_holds && FullMenuLocalPick(1, wanted))) {
         UserStatus->cur_chara = (s8) player;
         return -1;
     }

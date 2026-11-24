@@ -508,7 +508,8 @@ void ApplyPick(int player, const NetCommand &command, std::int64_t tick) {
     const int his = g_full.player_chara >= 0 ? g_full.player_chara : UserStatus->cur_chara;
 
     if (player == 1) {
-        if (picked != CurBody().loaded_chara) {
+        // (coop-sametrade: a member any other player holds is asked of them, as player 2's was)
+        if (picked != CurBody().loaded_chara && PromptTradeHolder(picked, 0) < 1) {
             std::printf("coop-localmenu: player 1's pick of member %d: not carried by a command yet\n", picked);
             return;
         }
