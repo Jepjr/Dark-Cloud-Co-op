@@ -326,10 +326,13 @@ int  PlayerDownStep();
 bool PlayerLiesDown();
 bool BothDown();
 // coop-downmenu (the developer's rc5b playtest, 11-19): whether player (1 up) lies down now: player 1 by the co-op down (PlayerLiesDown, the one
-// rule coop-fpsound's first-person refusal reads too), player 2 the partner body's. A player past 2 has no body on a floor yet, so is
-// never down. Retail never had a player lying down in play (its down is the game over), so its lock-on, its monsters' target and its
-// menu never asked; each asks this now.
+// rule coop-fpsound's first-person refusal reads too), every other player by its own body (BodyPlays, coop_core's BodySlotOf: players 2-6 alike).
+// Retail never had a player lying down in play (its down is the game over), so its lock-on, its monsters' target and its menu never
+// asked; each asks this now.
 bool PlayerDown(int player);
+// coop-foldcombat (v0.3 same rules): whether player (2 up) has a body playing on this copy (player 2's partner body, players 3-6's own
+// bodies: a star copy's or a test seat's; its slot coop_core's BodySlotOf): the one rule the down, the revive and the down menu read.
+bool BodyPlays(int player);
 // coop-downmenu: player (1 up), lying down, leaves the dungeon by their menu's way out (its close command, every copy): they get up with a
 // quarter of their life (the old free get-up's) as the fade begins, so they arrive in the town standing, not with no life.
 void DownPlayerLeaves(int player);

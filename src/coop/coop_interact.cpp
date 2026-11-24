@@ -7543,15 +7543,8 @@ bool PartnerOnFloor() {
 }
 
 // coop-six6 (B7: revive per player, D7: any standing player near a downed one): players 3-6 by their own bodies (a star copy's or a test
-// seat's, NetplaySeatPlays), each read in its own BodyScope; player 2 the partner slot as before. DC_COOP_MUTATE=revive_two_only (twin):
-// players 3-6 neither revived nor reviving, as before.
-bool ReviveBodyPlays(int player) {
-    return player == 2 || (player >= 3 && player <= kMaxPlayers && NetplaySeatPlays(player) && !Mutated("revive_two_only"));
-}
-
-int ReviveBodySlot(int player) {
-    return player == 2 ? kPartnerSlot : player - 1;
-}
+// seat's, NetplaySeatPlays), each read in its own BodyScope. coop-foldcombat: the one rule of coop_combat (BodyPlays, with coop_core's BodySlotOf; its
+// twin revive_two_only), which the down and the down menu read too.
 
 bool RevivePlayerAt(int player, float at[3]) {
     if (player == 1) {
@@ -7560,10 +7553,10 @@ bool RevivePlayerAt(int player, float at[3]) {
         at[2] = CharaMain.pos[2];
         return true;
     }
-    if (!ReviveBodyPlays(player)) {
+    if (!BodyPlays(player)) {
         return false;
     }
-    BodyScope body(ReviveBodySlot(player));
+    BodyScope body(BodySlotOf(player));
 
     if (!PartnerOnFloor()) {
         return false;
@@ -7575,25 +7568,17 @@ bool RevivePlayerAt(int player, float at[3]) {
 }
 
 bool RevivePlayerDown(int player) {
-    if (player == 1) {
-        return PlayerLiesDown();
-    }
-    if (!ReviveBodyPlays(player)) {
-        return false;
-    }
-    BodyScope body(ReviveBodySlot(player));
-
-    return PartnerOnFloor() && CurBody().down > 0;
+    return PlayerDown(player); // coop-foldcombat: the down's own rule, every player alike
 }
 
 bool RevivePlayerUp(int player) {
     if (player == 1) {
         return !PlayerLiesDown() && UserStatus != nullptr && UserStatus->hp[(int) UserStatus->cur_chara] > 0;
     }
-    if (!ReviveBodyPlays(player)) {
+    if (!BodyPlays(player)) {
         return false;
     }
-    BodyScope body(ReviveBodySlot(player));
+    BodyScope body(BodySlotOf(player));
 
     return PartnerOnFloor() && CurBody().down == 0 && Life() > 0;
 }
@@ -7660,8 +7645,8 @@ bool HisActionHolds(int player) {
 
 float InteractTargetDistance(int player) {
     // (coop-six6: players 3-6 in their own bodies, as player 2's)
-    if (player >= 2 && player <= kMaxPlayers && ReviveBodyPlays(player)) {
-        BodyScope body(ReviveBodySlot(player));
+    if (player >= 2 && player <= kMaxPlayers && BodyPlays(player)) {
+        BodyScope body(BodySlotOf(player));
 
         return InteractTargetDistanceHere(player);
     }

@@ -4552,6 +4552,15 @@ bool PlayerLiesDown() {
     return CurCombat().player_down > 0 && !Mutated("p1spin");
 }
 
+// coop-foldcombat (v0.3 same rules: one path for players 2-6): the down and the down menu asked player 2's body alone ("a player past 2
+// has no body on a floor yet"), so a downed player 3-6 opened its whole menu, every page, and leaving by it never got it up; revive asked
+// each player's own body by its own pair of rules (ReviveBodyPlays / ReviveBodySlot). One rule now, here (with coop_core's BodySlotOf), for all three. Its body is on
+// the floor when its member is loaded and its body made (the simulation's word: the draw's visible flag is cleared mid-tick).
+// DC_COOP_MUTATE=down_two_only (twin): players 3-6 never down, as before (revive_two_only: neither revived nor reviving, as before).
+bool BodyPlays(int player) {
+    return player == 2 || (player >= 3 && player <= kMaxPlayers && NetplaySeatPlays(player) && !Mutated("revive_two_only"));
+}
+
 bool PlayerDown(int player) {
     if (!Enabled()) {
         return false;
@@ -4559,7 +4568,12 @@ bool PlayerDown(int player) {
     if (player == 1) {
         return PlayerLiesDown();
     }
-    return player == 2 && CurBody().visible && CurBody().down > 0;
+    if (!BodyPlays(player) || (player >= 3 && Mutated("down_two_only"))) {
+        return false;
+    }
+    BodyScope body(BodySlotOf(player));
+
+    return CurBody().chara != nullptr && CurBody().loaded_chara >= 0 && CurBody().down > 0;
 }
 
 void DownPlayerLeaves(int player) {
@@ -4568,7 +4582,9 @@ void DownPlayerLeaves(int player) {
     }
     if (player == 1) {
         PlayerGetsUp(UserStatus->max_hp[(int) UserStatus->cur_chara] / 4);
-    } else if (player == 2) {
+    } else {
+        BodyScope body(BodySlotOf(player));
+
         PartnerUpToLeave(MaxLife() / 4);
     }
     std::printf("coop-downmenu: player %d, down, leaves the dungeon by the menu and gets up\n", player);
