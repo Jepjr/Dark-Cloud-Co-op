@@ -38,14 +38,18 @@ bool OwnKey(const std::string &section, const std::string &key) {
     return key == "fullscreen" || key == "width" || key == "height" || key == "window_left" || key == "window_top";
 }
 
-// Player 2's folder: local-p2 under this copy's save folder. Its config is made from this one's (the this-PC script's
+// A seat's folder: local-pN under this copy's save folder, N the seat's player (Local's plain copy: player 2). coop-panefolders (Jep's
+// v0.3 playtest, 11-23: his split screen of three ran seat 3's pane in local-p2 beside seat 2's, both copies writing one log, one config
+// and one diag file): each seat's copy its own. (A seat window's saves are its profile's, in the seats' shared folder whichever seat it
+// takes: netplay_slots.cpp.) DC_NETPLAY_MUTATE=seats_share_p2 (twin): every seat's copy in local-p2, as before.
+// Its config is made from this one's (the this-PC script's
 // settings: a window of 960x720 on the right, coop on, its own title). coop-p2config (Jep's 2026-10-28 run: the aerial map
 // on for player 1 and off for player 2): on every Local start, player 1's game and display options (config "game" and
 // "video") are copied again over hers, so a choice he made since her folder was first made reaches her too; her own keys
 // (OwnKey) and her other sections (input, audio) stay hers. His config is only read. DC_NETPLAY_MUTATE=local_config_once
 // (twin): made once and never again, as before.
-std::filesystem::path PrepareFolder() {
-    const std::filesystem::path folder = PathsSaveRoot() / "local-p2";
+std::filesystem::path PrepareFolder(int player) {
+    const std::filesystem::path folder = PathsSaveRoot() / ("local-p" + std::to_string(player));
     const std::filesystem::path config = folder / "config.json";
     const bool                  fresh = !std::filesystem::exists(config);
     std::error_code             error;
@@ -66,7 +70,7 @@ std::filesystem::path PrepareFolder() {
     int                  copied = 0;
 
     if (fresh) {
-        root["game"]["window_title"] = "Dark Cloud - Local player 2 (controller 2)";
+        root["game"]["window_title"] = "Dark Cloud - Local player " + std::to_string(player);
         root["game"]["coop"] = true;
         root["video"]["fullscreen"] = false;
         root["video"]["width"] = 960;
@@ -87,14 +91,15 @@ std::filesystem::path PrepareFolder() {
         }
     }
     std::ofstream(config) << root.dump(2);
-    std::fprintf(stderr, "netplay-local: player 2's config %s (%d of player 1's game and display options changed)\n",
-                 fresh ? "made from player 1's" : "takes player 1's game and display options", copied);
+    std::fprintf(stderr, "netplay-local: player %d's config %s (%d of player 1's game and display options changed)\n", player,
+                 fresh ?"made from player 1's" : "takes player 1's game and display options", copied);
     return folder;
 }
 
 // coop-lobby: the copy started for a lobby's seat (NetplayLocalSpawnToLobby), -1 the plain Local one; the controller and
 // identity a lobby's start hands a copy (NetplayLocalSpawnHanded), -1 and 0 none.
 int           g_lobby_seat = -1;
+int           g_handed_seat = -1; // (coop-panefolders: the handed copy's seat, 0 up)
 int           g_handed_pad = -1;
 std::uint64_t g_handed_id = 0;
 } // namespace
@@ -107,11 +112,13 @@ unsigned long NetplayLocalSpawnToLobby(int player1_pad, int seat, char *why, uns
     return pid;
 }
 
-unsigned long NetplayLocalSpawnHanded(int player1_pad, int pad, std::uint64_t identity, char *why, unsigned long why_size) {
+unsigned long NetplayLocalSpawnHanded(int player1_pad, int seat, int pad, std::uint64_t identity, char *why, unsigned long why_size) {
+    g_handed_seat = seat;
     g_handed_pad = pad;
     g_handed_id = identity;
     const unsigned long pid = NetplayLocalSpawn(player1_pad, why, why_size);
 
+    g_handed_seat = -1;
     g_handed_pad = -1;
     g_handed_id = 0;
     return pid;
@@ -126,7 +133,11 @@ unsigned long NetplayLocalSpawn(int player1_pad, char *why, unsigned long why_si
         return 0;
     }
 
-    const std::filesystem::path folder = PrepareFolder();
+    // (the seat's player: a handed seat's or a lobby seat's, 0 up; Local's plain copy player 2)
+    const int                   seat_index = g_handed_seat >= 0 ? g_handed_seat : g_lobby_seat;
+    const int                   player = seat_index >= 1 && !NetplayMutated("seats_share_p2") ? seat_index + 1 : 2;
+    const std::filesystem::path folder = PrepareFolder(player);
+    std::fprintf(stderr, "netplay: local: player %d's copy saves in %s\n", player, folder.filename().string().c_str());
     std::wstring line = L"\"" + std::wstring(exe) + L"\" --data \"" + PathsDataRoot().wstring() + L"\" --save \"" + folder.wstring() + L"\"";
     // Straight into a town, no logos or title (the host's state then brings it to the host's place, its debug mode too).
     // coop-lobby: a lobby's copy to the title instead, where its join opens the host's lobby on its own window.

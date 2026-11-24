@@ -18249,7 +18249,7 @@ void SpawnHandOffs() {
                 SplitChildEnv(handoff.split_session.c_str(), handoff.split_view);
             }
             unsigned long pid = NetplayMutated("local_no_spawn") ? 0
-                                                                  : NetplayLocalSpawnHanded(handoff.host_pad, handoff.pad, handoff.identity, why, sizeof why);
+                                                                  : NetplayLocalSpawnHanded(handoff.host_pad, handoff.seat, handoff.pad, handoff.identity, why, sizeof why);
             if (!handoff.split_session.empty()) {
                 SplitChildEnv(nullptr, -1);
                 std::fprintf(stderr, "netplay: local: seat %d's copy is view %d of split session %s\n", handoff.seat + 1,

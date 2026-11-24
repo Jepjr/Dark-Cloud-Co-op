@@ -60,7 +60,12 @@ fs::path NetplayOwnSlotsRoot() {
     if (name.empty()) {
         return {};
     }
-    const fs::path root = PathsSaveRoot() / "profiles" / FolderName(name) / "saves";
+    // coop-panefolders: each seat's copy has a folder of its own now (local-pN), but a profile's saves stay in the seats' one shared
+    // folder, local-p2 (where every seat kept them before), so a profile finds its saves whichever seat it takes.
+    const fs::path here = PathsSaveRoot();
+    const std::string folder = here.filename().string();
+    const bool        seat_folder = folder.size() > 7 && folder.compare(0, 7, "local-p") == 0;
+    const fs::path    root = (seat_folder ? here.parent_path() / "local-p2" : here) / "profiles" / FolderName(name) / "saves";
 
     if (said != name) {
         said = name;

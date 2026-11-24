@@ -20,7 +20,8 @@ unsigned long NetplayLocalSpawnToLobby(int player1_pad, int seat, char *why, uns
 // coop-lobby: the copy for a lobby's Multi screen seat at the lobby's start (Jep, 2026-11-01): straight into the game as
 // Local's player 2's copy, but on controller pad from the first frame (DC_NETPLAY_LOCAL_PAD: the lobby's hand-off, no claim)
 // and as the seat's identity (DC_NETPLAY_PLAYER_ID: its profile and member, the lobby's LateJoin).
-unsigned long NetplayLocalSpawnHanded(int player1_pad, int pad, std::uint64_t identity, char *why, unsigned long why_size);
+// seat (0 up): its copy's folder is local-p<seat + 1> (coop-panefolders).
+unsigned long NetplayLocalSpawnHanded(int player1_pad, int seat, int pad, std::uint64_t identity, char *why, unsigned long why_size);
 
 // coop-rehost (Jep's rc3 playtest, 2026-11-13): every window this copy started for a player on this PC (the three above), closed
 // now if it still runs: the host's session ended (its Quit Game), and with it the seats its lobby handed out; a later lobby

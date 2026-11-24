@@ -15,7 +15,8 @@ std::string NetplaySlotsList();
 // coop-savelocal (Jep 11-20, rule 2): a seat window, a copy the host's copy started on this PC for a lobby's seat (Local's player
 // 2, a Multi or Split screen seat: DC_NETPLAY_LOCAL_CLAIM; tests DC_COOP_TEST_SEAT_WINDOW=1). Such copies share the host's PC
 // and one seat folder (local-p2), so whoever sits in a seat would see the saves of whoever sat there before: a seat window's
-// saves are its lobby profile's own instead, <its save folder>/profiles/<profile>/saves, whichever seat the profile takes.
+// saves are its lobby profile's own instead, local-p2/profiles/<profile>/saves, whichever seat the profile takes (coop-panefolders:
+// each seat's copy has its own folder, local-p<seat>, but the profiles' saves stay in local-p2's).
 // Every other copy (player 1, an online player on their own PC) keeps its PC's own folder. NetplayOwnSlotsRoot: that folder
 // (save_slots.cpp's SaveSlotsRoot takes it), empty for the copy's own. DC_NETPLAY_MUTATE=seat_saves_shared (twin): the seat's.
 bool                  NetplaySeatWindow();
