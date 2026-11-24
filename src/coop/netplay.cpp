@@ -15582,6 +15582,8 @@ struct StarJoin {
     int          bag_bytes = 0; // its profile bag's, as sent (kCmdJoinBag)
     bool         back = false;  // coop-six wave 4 (4g): a player that left the group by a split, back in its zone (StarBack): no seat, pick or bag again
     bool         cut = false;   // coop-samewalk: and on a floor, its own arrival under way as the join forms (its Hello's arrival_cut): it walks on at J
+    bool         stand_held = false; // coop-gatewalk: a cut join's stand, held till J says whether its arrival walks on (then none) or was over (then it)
+    NetCommand   stand{};
     std::string  pick_name;
     std::chrono::steady_clock::time_point hello_at{};
     std::chrono::steady_clock::time_point began{};
@@ -15723,6 +15725,13 @@ void StarJoinStart(int k) {
             std::fprintf(stderr, "netplay: star: player %d came in by the floor's entrance: it stands at its walker spot beside the entrance's end\n", p);
         }
     }
+    // coop-gatewalk (test_six6's gate-down test, red on main since coop-samewalk): a join that cuts its arrival (sj.cut below) stands or walks on
+    // by its word at J, never both. The stand was queued at the join's start for it too, so the group stood it at its own copy's place then (its
+    // arrival some 15 ticks short of J's record tick) and the walk went on at J from J's record tick: on the others' screens it stood still, then
+    // jumped some 23 units at J. Its stand is held now and queued at J only when its word says its arrival was over by the state set (0: no
+    // walk), as samewalk says: over, the stand; under way, the walk alone. DC_NETPLAY_MUTATE=star_cut_stands_too (twin): the stand at once, as before.
+    const bool cut = back && p >= 3 && mode == GAME_MODE_DUNGEON && LinkPeer().peer_hello.arrival_cut != 0 && !NetplayMutated("star_back_cut_stands");
+
     if (stands && !coop::Mutated("seat_stand_own")) {
         NetCommand stand;
         const int  facing = (int) std::lround(yaw / (2.0f * 3.14159265f) * 256.0f) & 0xFF;
@@ -15732,8 +15741,15 @@ void StarJoinStart(int k) {
         stand.b = (std::uint16_t) (std::int16_t) std::lround(at[0]);
         stand.c = (std::uint32_t) (std::uint16_t) (std::int16_t) std::lround(at[2]) | (std::uint32_t) ((std::uint8_t) (std::int8_t) std::clamp<long>(std::lround(at[1]), -128, 127)) << 16 |
                   (std::uint32_t) facing << 24;
-        NetplayQueueCommand(stand);
-        std::fprintf(stderr, "netplay: star: player %d comes back standing at (%.0f %.0f %.0f), its own copy's place (the group's word)\n", p, at[0], at[1], at[2]);
+        if (cut && !NetplayMutated("star_cut_stands_too")) {
+            sj.stand = stand; // (coop-gatewalk: held till J, queued there only when its arrival was over by the state set)
+            sj.stand_held = true;
+            std::fprintf(stderr, "netplay: star: player %d's arrival is under way: its stand at (%.0f %.0f %.0f) is held till J\n", p, at[0], at[1], at[2]);
+        } else {
+            NetplayQueueCommand(stand);
+            std::fprintf(stderr, "netplay: star: player %d comes back standing at (%.0f %.0f %.0f), its own copy's place (the group's word)\n", p, at[0], at[1],
+                         at[2]);
+        }
     }
     g_star_join_player = p;
     {
@@ -15765,7 +15781,7 @@ void StarJoinStart(int k) {
     // player 2's pick join: the host names it the cut arriver (the pair's link Hello's cut_walk), so its copy says how far its own screen
     // showed (SayCaught's word, as hers), and at J every copy plays the rest of its walk from there (kCmdArrivalWalk). Its arrival over before
     // the join: the stand, as today (kCmdSeatStand). DC_NETPLAY_MUTATE=star_back_cut_stands (twin): the stand always, as before.
-    sj.cut = back && p >= 3 && mode == GAME_MODE_DUNGEON && LinkPeer().peer_hello.arrival_cut != 0 && !NetplayMutated("star_back_cut_stands");
+    sj.cut = cut;
     g_link.star_hello.cut_walk = sj.cut ? (std::uint8_t) p : 0;
     if (sj.cut) {
         std::fprintf(stderr, "netplay: star: player %d comes back on the floor while its own arrival plays: it walks on from where its screen was, at J\n", p);
@@ -15973,6 +15989,7 @@ void StarJoinServeOne(StarJoin &sj) {
     bool        joined = false;
     const char *test_clock = nullptr;
     int         walk_from = -1; // (coop-samewalk: the cut arrival's record tick, its word queued once out of the join's scope)
+    bool        stand_now = false; // (coop-gatewalk: a held stand due at J, queued with it, out of the join's scope)
     {
     CatchScope scope(*sj.ctx);
 
@@ -16041,6 +16058,15 @@ void StarJoinServeOne(StarJoin &sj) {
             sj.join = tick + g_link.delay + 2;
             // (its word, said with each of its catch-up's: SayCaught; 0, its arrival over by the state set: the stand, as before)
             walk_from = sj.cut && g_catch.entrance_shown > 0 ? g_catch.entrance_shown : -1;
+            // (coop-gatewalk: a held stand goes now when its arrival was over by the state set (its word 0); walking on from its word, none)
+            if (sj.stand_held) {
+                sj.stand_held = false;
+                if (walk_from < 0) {
+                    stand_now = true; // (queued below, out of the join's scope: inside it a command went to the joiner's catch-up and the host alone)
+                } else {
+                    std::fprintf(stderr, "netplay: star: player %d walks on from record tick %d at J: its held stand is dropped\n", sj.player, walk_from);
+                }
+            }
             g_link.copies_next = (std::uint8_t) (g_link.copies | CopyBit(sj.player));
             g_link.copies_next_from = sj.join;
             g_link.live_from[sj.player - 1] = sj.join + kStarJoinSlack;
@@ -16093,6 +16119,11 @@ void StarJoinServeOne(StarJoin &sj) {
         CatchSend();
     }
     g_star_join_player = 0;
+    }
+    if (stand_now) {
+        NetplayQueueCommand(sj.stand);
+        std::fprintf(stderr, "netplay: star: player %d's arrival was over by the state set: it stands as its own copy had it (its held stand) [link tick %lld]\n",
+                     sj.player, (long long) tick);
     }
     if (walk_from >= 0) {
         NetCommand command;
