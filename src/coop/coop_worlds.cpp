@@ -1511,6 +1511,7 @@ int  g_door_alone_by = 0;       // (and whose)
 int  g_group_way_in = 0;
 int  g_group_going = 0;
 void ReadyKeysReset();          // coop-readyscreen (below)
+void ReadyCarryRestore(int event_no, int starter); // coop-hookpads (below): a story start's ready check as a resync carried it
 bool HostCallRowHeard(int player, int status); // coop-six wave 4 (b3, below)
 void HostCallDecided();                         // (b3, below)
 bool HostCallHostOpen(int map, int to);          // (b3, below)
@@ -7969,6 +7970,7 @@ bool PartSceneAsk(int event_no, int starter, int level, bool fade, const char *h
     }
     ReadyKeysReset();
     ReadyHoldBusy();
+    ReadyCarryRestore(event_no, starter); // coop-hookpads: asked again after a resync: its rows as they were
     g_question.open = coop::ready::FirstAsked() != 0;
     s.asking = event_no;
     s.starter = starter;
@@ -12163,6 +12165,64 @@ struct ReadyKeys {
 
 ReadyKeys g_ready_keys;
 
+// coop-hookpads (Jep's 3+3 playtest of 11-23: each resync of the loop asked the windmill's story start again, from nothing, as player 1
+// still stood on its part): an open story start's ready check (a part's scene) goes with a resync's state (the carried part "ready"),
+// and its question asked again after the resync's load takes its rows, questions and hands as they were. DC_NETPLAY_MUTATE=
+// ready_reasked_fresh (twin): asked again from nothing, as before.
+struct ReadyCarried {
+    std::uint32_t        magic = 0x52434152u; // "RACR"
+    std::int32_t         event = -1;
+    std::int32_t         starter = 0;
+    std::int32_t         level = 0;
+    std::int32_t         fade = 1;
+    coop::ready::Session session{};
+    ReadyKeys            keys{};
+};
+ReadyCarried g_ready_carried{};
+bool         g_ready_carried_held = false;
+
+void ReadyCarryRestore(int event_no, int starter) {
+    if (!g_ready_carried_held || g_ready_carried.event != event_no || g_ready_carried.starter != starter || NetplayMutated("ready_reasked_fresh")) {
+        return;
+    }
+    g_ready_carried_held = false;
+    coop::ready::Restore(g_ready_carried.session);
+    g_ready_keys = g_ready_carried.keys;
+    char line[160];
+
+    std::snprintf(line, sizeof line, "partscene: town event %d's ready check, asked again after a resync, as it was before it", event_no);
+    Log(line);
+}
+const char *g_ready_scripted = nullptr; // coop-hookpads: the step's older test answer (ReadyQuestionsStep's `scripted`), for the press below
+
+// coop-hookpads: a test's answer to a ready question (DC_WORLDS_TEST_READY_ANSWER, else the step's `scripted`): "yes"/"no"/"none", "@N" its
+// step (else the 60th), or "P=answer,..." each player its own. The answer for player p, and the step it comes at; 0 none.
+int ReadyTestAnswer(int player, int &step) {
+    static const char *const answer = TestEnv("DC_WORLDS_TEST_READY_ANSWER");
+    const char              *test = answer != nullptr ? answer : g_ready_scripted;
+
+    step = 60;
+    if (test == nullptr) {
+        return 0;
+    }
+    if (std::strchr(test, '=') != nullptr) {
+        char key[8];
+
+        std::snprintf(key, sizeof key, "%d=", player);
+        for (const char *c = test; (c = std::strstr(c, key)) != nullptr; c++) {
+            if (c == test || c[-1] == ',') {
+                const char *at = c + std::strlen(key);
+                return std::strncmp(at, "yes", 3) == 0 ? 1 : std::strncmp(at, "no", 2) == 0 ? -1 : 0;
+            }
+        }
+        return 0;
+    }
+    if (const char *at = std::strchr(test, '@'); at != nullptr) {
+        step = std::atoi(at + 1);
+    }
+    return std::strncmp(test, "none", 4) == 0 ? 0 : std::strncmp(test, "yes", 3) == 0 ? 1 : std::strncmp(test, "no", 2) == 0 ? -1 : 0;
+}
+
 void ReadyKeysReset() {
     g_ready_keys = ReadyKeys{};
     for (std::uint16_t &held : g_ready_keys.held) {
@@ -12180,7 +12240,11 @@ int ReadyQuestionKeys(int player, std::uint16_t now, const char *scripted) {
     int                     &hand = g_ready_keys.hand[player];
     const int                age = g_ready_keys.up[player]; // (coop-askwait: its own steps up)
 
-    if (const char *test = answer != nullptr ? answer : scripted; test != nullptr) {
+    // coop-hookpads (Jep's 3+3 playtest of 11-23, a desync loop: PC-02's copies alone had this hook, answered yes for every asked player,
+    // PC-01's players among them, and started the story scene that PC-01's copies still asked about): a test's answer is no longer
+    // given for every asked player on every copy; the asked player's own copy presses its own pad (CoopWorldsTestAnswerPress, read in
+    // OwnInput), which the lockstep carries to every copy as any press. DC_WORLDS_MUTATE=ready_answer_everyone (twin): as before.
+    if (const char *test = answer != nullptr ? answer : scripted; test != nullptr && Mutated("ready_answer_everyone")) {
         held = now;
         // (coop-six wave 4, b3: "P=answer,P=answer": each player its own, alike on every copy; a player not named does not answer)
         if (std::strchr(test, '=') != nullptr) {
@@ -12226,6 +12290,9 @@ int ReadyQuestionKeys(int player, std::uint16_t now, const char *scripted) {
         coop::SoundOwner sound(player);
 
         SndSePlay(yes ? MENU_SOUND_CONFIRM : MENU_SOUND_REFUSE, -1, 0);
+    }
+    if (yes || no) {
+        NetplayTakeAnswerPress(player, (std::uint16_t) (pressed & (kInputCross | kInputCircle))); // coop-hookpads: never on to the game
     }
     return yes ? 1 : no ? -1 : 0;
 }
@@ -12325,6 +12392,13 @@ void ReadyHoldBusy() {
 // unanswered after `ticks` closes, its player still "not answered yet", as before). `scripted`: the older test answer (the item
 // scene's DC_WORLDS_TEST_VOTE).
 void ReadyQuestionsStep(int ticks, const char *scripted) {
+    g_ready_scripted = scripted; // coop-hookpads
+    // (coop-hookpads test hook DC_WORLDS_TEST_READY_KNOCK_AT=N: a copy past player 1's game random knocked once at link tick N while a
+    // ready question is open, so the next checksum parts the copies and the host resyncs them, as a real desync would)
+    if (static const long long knock = TestEnvInt("DC_WORLDS_TEST_READY_KNOCK_AT", -1); knock >= 0 && NetplayLocalPlayer() > 1 && NetplayLinkTick() == knock) {
+        PortRandSetState(PortRandState() ^ 0x5a5a5a5au);
+        std::fprintf(stderr, "worlds: test: this copy's game random knocked at link tick %lld (a desync)\n", knock);
+    }
     for (int player = 1; player <= coop::kMaxPlayers; player++) {
         if (!Mutated("call_busy_rejects") && (coop::ready::Asking(player) || coop::ready::Waits(player))) {
             const char *why = "";
@@ -18087,4 +18161,91 @@ int CoopWorldsPadTakenTake() {
 
     g_pad_taken = 0;
     return Mutated("pad_take_carries") ? 0 : taken;
+}
+
+// coop-hookpads: the press a test's ready answer makes on this copy's own player's pad (OwnInput), from the answer's step while the
+// question is up: Cross on the hand's first row (yes), Circle (no). Only this copy's own player: the lockstep carries it to the others.
+std::uint16_t CoopWorldsTestAnswerPress(int player) {
+    static bool pressed[coop::kMaxPlayers + 1] = {}; // (this question's press given: once a question, whatever reads the pad again)
+
+    if (player < 1 || player > coop::kMaxPlayers || player != NetplayLocalPlayer() || Mutated("ready_answer_everyone")) {
+        return 0;
+    }
+    if (!coop::ready::Asking(player)) {
+        pressed[player] = false;
+        return 0;
+    }
+    int       step = 60;
+    const int answer = ReadyTestAnswer(player, step);
+
+    // (one frame's press, once a question, at the answer's step: held on, it outlived the question, which the lockstep's delay closes a
+    // few frames after its read, and the next frames' Cross went to the game: Toan's door, test_groups' host-less door call)
+    if (answer == 0 || g_ready_keys.up[player] < step || pressed[player]) {
+        return 0;
+    }
+    pressed[player] = true;
+    std::fprintf(stderr, "worlds: test: player %d's own pad answers its ready question %s (its step %d)\n", player, answer > 0 ? "yes" : "no", step);
+    return answer > 0 ? kInputCross : kInputCircle;
+}
+
+// coop-hookpads: the carried part "ready" (netplay's resync): an open story start's ready check, its hash the rows' (every copy alike).
+std::uint32_t CoopWorldsReadyCarryHash() {
+    if (!coop::ready::IsOpen() || doorgate::partscene::g.asking < 0) {
+        return 0;
+    }
+    std::uint32_t hash = 2166136261u ^ (std::uint32_t) doorgate::partscene::g.asking;
+
+    for (int player = 0; player <= coop::kMaxPlayers; player++) {
+        hash = (hash ^ (std::uint32_t) coop::ready::Get().status[player]) * 16777619u;
+    }
+    return hash;
+}
+void CoopWorldsReadyCarryTake(std::vector<unsigned char> &out) {
+    if (!coop::ready::IsOpen() || doorgate::partscene::g.asking < 0) {
+        return;
+    }
+    ReadyCarried carried;
+
+    carried.event = doorgate::partscene::g.asking;
+    carried.starter = doorgate::partscene::g.starter;
+    carried.level = doorgate::partscene::g.level;
+    carried.fade = doorgate::partscene::g.fade ? 1 : 0;
+    carried.session = coop::ready::Get();
+    carried.keys = g_ready_keys;
+    const auto *bytes = reinterpret_cast<const unsigned char *>(&carried);
+    out.insert(out.end(), bytes, bytes + sizeof carried);
+}
+void CoopWorldsReadyCarryPut(const unsigned char *data, std::size_t size) {
+    ReadyCarried carried;
+
+    g_ready_carried_held = false;
+    if (size != sizeof carried) {
+        return;
+    }
+    std::memcpy(&carried, data, sizeof carried);
+    if (carried.magic != ReadyCarried{}.magic) {
+        return;
+    }
+    g_ready_carried = carried;
+    g_ready_carried_held = true;
+    // (this copy's own question still open, the same start: the host's rows on it now; else this copy's own story start (asked, gathered
+    // or under way: a copy that started it alone) is put back to nothing, the host's state having none of it, and its starter's stand
+    // asks it again (PartSceneAsk), which takes the host's rows)
+    doorgate::partscene::State &s = doorgate::partscene::g;
+    if (coop::ready::IsOpen() && s.asking == carried.event && s.starter == carried.starter) {
+        ReadyCarryRestore(carried.event, carried.starter);
+    } else if (!NetplayMutated("ready_reasked_fresh")) {
+        const int asked = s.asking, running = s.running;
+
+        if (coop::ready::IsOpen()) {
+            coop::ready::Close("a resync: the host's story start is put back");
+        }
+        s.asking = s.release = s.running = -1;
+        s.alone = false;
+        std::fill(std::begin(s.along), std::end(s.along), false);
+        std::fprintf(stderr, "worlds: carried: this copy's own story start (asked %d, running %d) put back to nothing: asked again as the host has it\n",
+                     asked, running);
+        doorgate::PartSceneAsk(carried.event, carried.starter, carried.level, carried.fade != 0, "story start, the host's (a resync)");
+    }
+    std::fprintf(stderr, "worlds: carried: town event %d's ready check (player %d's story start) is open: asked again as it was\n", carried.event, carried.starter);
 }

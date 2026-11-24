@@ -2356,6 +2356,7 @@ InputPadState OwnInput(int player) {
     const int     pad = OwnPad(player);
     InputPadState state = pad >= 0 ? InputGetPad(pad) : Neutral();
 
+
     // coop-ingamelobby stage 3: held under another split player's shared lobby screen, this player's game gets no press (they are in
     // a menu: the pause rule) and the newly pressed ones go to that lobby (any pane-mate can move its rows, change the layout, close it).
     // (DC_SPLIT_TEST_LOBBY_PRESS=K:B,...: on a held copy, its K-th held tick presses B: up/down/left/right/cross/circle, the tests'.)
@@ -9982,6 +9983,7 @@ const CarriedPart kCarried[] = {
     {"melt timer", MeltPartHash, MeltPartTake, MeltPartPut},       // coop-meltdesync
     {"fish pools", coop::FishPoolsHash, coop::FishPoolsTake, coop::FishPoolsPut}, // coop-fishpools: each player's own fishing record (a resync carries the save, not the state set)
     {"own options", OwnOptionsPartHash, OwnOptionsPartTake, OwnOptionsPartPut}, // coop-settings
+    {"ready", CoopWorldsReadyCarryHash, CoopWorldsReadyCarryTake, CoopWorldsReadyCarryPut}, // coop-hookpads: an open story start's ready check
 };
 
 // coop-choosing (x-back-half -Away's desync, stage 0 apart with its camera, view and task alike): each carried part's hash.
@@ -11846,8 +11848,34 @@ void ApplyCommand(int player, const NetCommand &command, std::int64_t tick) {
     }
 }
 
+// coop-hookpads (test_groups' host-less door call, once a test's answer came as a press): the press that answered a ready question went on
+// to the game on the tick the world ran again, the question closed: player 2's Cross at her door took her in and ended her group. A
+// person's Cross does the same. The buttons an answer took (NetplayTakeAnswerPress, every copy on one tick: the answer comes from the
+// agreed pads) are kept from the game until that player lets them go: the routed ports and the per-player presses, players 3-6's pads
+// (NetplayPlayerPad); the agreed pads themselves (the lockstep's, a catch-up's record) are untouched. DC_NETPLAY_MUTATE=
+// answer_press_reaches_game (twin): it reaches the game, as before.
+std::uint16_t g_answer_taken[coop::kMaxPlayers] = {};
+
+void StripAnswerTaken() {
+    if (NetplayMutated("answer_press_reaches_game")) {
+        return;
+    }
+    if (g_game_pad_player >= 1 && g_game_pad_player <= 2) {
+        g_link.routed[0].buttons &= (std::uint16_t) ~g_answer_taken[g_game_pad_player - 1];
+    }
+    g_link.routed[1].buttons &= (std::uint16_t) ~g_answer_taken[1];
+    for (int k = 0; k < coop::kMaxPlayers; k++) {
+        g_player_pressed[k] &= (std::uint16_t) ~g_answer_taken[k];
+    }
+}
+
 void Route() {
     TestMenuPresses();
+    for (int k = 0; k < coop::kMaxPlayers; k++) { // (coop-hookpads: an answer's buttons, let go: the game's again)
+        if ((g_link.synced[k].buttons & g_answer_taken[k]) == 0) {
+            g_answer_taken[k] = 0;
+        }
+    }
 
     // coop-wave2 (localaudit 3.6, design for three): player 2's claim of port 1 (her Start or Triangle took retail's menu, menu_owner
     // 2, a 2-player single field) is retired. Linked play is always co-op, where each player's Triangle opens their own local menu
@@ -11858,6 +11886,14 @@ void Route() {
     // (coop-samewalk: any walker's, players 1-6: the pads of the lockstep are every player's)
     if (const int walker = coop::ArrivalWalkPlayer(); walker >= 1 && walker <= coop::kMaxPlayers) {
         g_link.synced[walker - 1] = Neutral();
+    }
+    // coop-hookpads (b3's host door call: as the call closed, every copy of the host-less group took player 1's body in by the mayor's door
+    // and the group ended): a copy of the host-less group takes no ticks of the host's, so player 1's agreed pad kept its last value from
+    // before he left the group, the Cross that took him in, held for good; nothing read it while the world held for the call, and the
+    // game, running again, read it as a new press at the door. His pad in the group is at rest. DC_NETPLAY_MUTATE=hostless_host_pad_stale
+    // (twin): his last pad held, as before.
+    if (g_link.hostless != 0 && g_link.player != 1 && !NetplayMutated("hostless_host_pad_stale")) {
+        g_link.synced[0] = Neutral();
     }
     PadProbe(); // coop-padswap test hook
     MesPresses(); // coop-closetitem test hook
@@ -11926,6 +11962,7 @@ void Route() {
         g_link.previous[k] = g_link.synced[k];
     }
 
+    StripAnswerTaken(); // coop-hookpads
     if (g_link.desync_tick < 0 && g_link.tick >= g_link.resynced_status_until) {
         std::snprintf(g_link.status, sizeof g_link.status, "Linked as %s (player %d)", NetplayShownName(g_link.player).c_str(), g_link.player);
     }
@@ -18777,6 +18814,10 @@ void NetplayTick() {
         const bool    scripted = ScriptReads() && !coop::BotPlays();
         InputPadState input = scripted ? ScriptInputFor(frame, tick) : OwnInput(g_link.player);
 
+        // coop-hookpads: a test's ready answer as this player's own press, in the frame the lockstep takes (once: OwnInput's other readers
+        // took it for nothing and the press was lost, or gave it twice)
+        input.buttons |= CoopWorldsTestAnswerPress(g_link.player);
+
         // coop-inputdelay2: a press begun on the tick a shrink skipped (no frame to give it) comes now, one frame at least, so a
         // tap that short is not lost. DC_COOP_MUTATE=shrink_drops_press (the twin): lost, as before.
         input.buttons |= g_link.carry;
@@ -19598,11 +19639,22 @@ bool NetplayAloneMenuPad(int player, InputPadState &out) {
     return true;
 }
 
+void NetplayTakeAnswerPress(int player, std::uint16_t buttons) {
+    if (player < 1 || player > coop::kMaxPlayers || buttons == 0) {
+        return;
+    }
+    g_answer_taken[player - 1] |= buttons;
+    StripAnswerTaken();
+}
+
 bool NetplayPlayerPad(int player, InputPadState &out) {
     if (!g_link.up || player < 1 || player > coop::kMaxPlayers) {
         return false;
     }
     out = g_link.synced[player - 1];
+    if (!NetplayMutated("answer_press_reaches_game")) {
+        out.buttons &= (std::uint16_t) ~g_answer_taken[player - 1]; // coop-hookpads
+    }
     return true;
 }
 

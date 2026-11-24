@@ -128,6 +128,18 @@ void Buttons(bool cancel, bool start_now) {
     Say(line);
 }
 
+void Restore(const Session &s) {
+    if (!g_open || s.kind != g_session.kind || s.initiator != g_session.initiator) {
+        return;
+    }
+    g_session = s;
+    g_session.changes++;
+    char line[240];
+
+    std::snprintf(line, sizeof line, "the %s's rows as they were before the resync: %s", KindName(s.kind), RowsText(g_session).c_str());
+    Say(line);
+}
+
 bool IsOpen() {
     return g_open;
 }

@@ -64,6 +64,10 @@ bool CoopWorldsStayDeferred();
 // coop-menutpose: her stay waits under her own menu on a floor: her copy draws her body where she stood (CoopDraw), not the game's player.
 bool CoopWorldsStayKeepsBody();
 void CoopWorldsStayMenuClosed(int player);
+std::uint16_t CoopWorldsTestAnswerPress(int player); // (above)
+std::uint32_t CoopWorldsReadyCarryHash();                                        // coop-hookpads: the resync's carried "ready"
+void          CoopWorldsReadyCarryTake(std::vector<unsigned char> &out);
+void          CoopWorldsReadyCarryPut(const unsigned char *data, std::size_t size); // coop-hookpads: a test's ready answer as this copy's own player's press
 InputPadState CoopWorldsStayPad();
 
 // Player 2's copy staying in town (after CoopWorldsTakeExit said false): Toan, the town's player, stands

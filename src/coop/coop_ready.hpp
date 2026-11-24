@@ -61,6 +61,8 @@ struct Session {
 // Opens a session: `linked[p]` (1 up) says which players are linked here with the initiator (the initiator's own entry is
 // ignored). False, and nothing open, when no other player is linked (the start is the initiator's alone) or one is open.
 bool Open(Kind kind, int initiator, const bool linked[kMaxPlayers + 1]);
+// coop-hookpads (a resync's carried ready check): the open session's rows, questions and hand as a resync's host had them.
+void Restore(const Session &s);
 // coop-firstvisit: the open session's buttons (CANCEL offered, START NOW offered); the hand goes to START NOW when CANCEL is gone.
 void Buttons(bool cancel, bool start_now);
 bool IsOpen();
