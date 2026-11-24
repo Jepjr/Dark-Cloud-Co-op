@@ -22716,28 +22716,23 @@ int NetplayRowNoticePlayer() {
 void NetplayDrawNotice() {
     auto now = std::chrono::steady_clock::now();
 
-    if (g_notice.text.empty() || now >= g_notice.until || NetplayMutated("no_notice")) {
+    // coop-ingamelobby: under the lobby's screen the notice is held, not drawn: its clock stands (until moves on with the time hidden),
+    // so it shows its time after the lobby closes, unless a newer one took its place. (coop-noticefix: a party row's notice too, held
+    // here before the row's way below: since U6 the hold sat after it, so a row's notice ran out under the screen. And a held notice's
+    // time is given back before its end is read: one hidden past its end came back gone. DC_NETPLAY_MUTATE=row_notice_runs_hidden
+    // (twin): a row's notice not held, as since U6.)
+    static std::chrono::steady_clock::time_point hidden_at{};
+    const bool held = hidden_at != std::chrono::steady_clock::time_point{};
+
+    if (g_notice.text.empty() || (!held && now >= g_notice.until) || NetplayMutated("no_notice")) {
         return;
     }
-    // coop-six5 U6 (Jep's A): a notice about a player goes in that player's party row (DrawPartyRows), nothing at the top left over the
-    // own status. DC_NETPLAY_MUTATE=notice_top_left (twin): the top left, as before.
     std::string row_text;
     float       row_fade = 0.0f;
+    bool        row = held || NetplayRowNotice(g_notice.player, &row_text, &row_fade);
 
-    if (NetplayRowNotice(g_notice.player, &row_text, &row_fade)) {
-        static std::string said;
-
-        if (said != g_notice.text) {
-            said = g_notice.text;
-            std::fprintf(stderr, "netplay: notice in player %d's party row, none at the top left: %s\n", g_notice.player, g_notice.text.c_str());
-        }
-        return;
-    }
-    // coop-ingamelobby: under the lobby's screen the notice is held, not drawn: its clock stands (until moves on with the time hidden),
-    // so it shows its time after the lobby closes, unless a newer one took its place
-    static std::chrono::steady_clock::time_point hidden_at{};
-    if (coop::lobby::PlayingHidesHud("the notice")) {
-        if (hidden_at == std::chrono::steady_clock::time_point{}) {
+    if (!(row && NetplayMutated("row_notice_runs_hidden")) && coop::lobby::PlayingHidesHud("the notice")) {
+        if (!held) {
             hidden_at = now;
         }
         return;
@@ -22753,6 +22748,21 @@ void NetplayDrawNotice() {
         g_notice.until += now - hidden_at;
         hidden_at = {};
         std::fprintf(stderr, "netplay: notice held under the lobby's screen, shown again: %s\n", g_notice.text.c_str());
+        row = NetplayRowNotice(g_notice.player, &row_text, &row_fade); // (its end moved on: read again)
+    }
+    if (now >= g_notice.until) {
+        return;
+    }
+    // coop-six5 U6 (Jep's A): a notice about a player goes in that player's party row (DrawPartyRows), nothing at the top left over the
+    // own status. DC_NETPLAY_MUTATE=notice_top_left (twin): the top left, as before.
+    if (row) {
+        static std::string said;
+
+        if (said != g_notice.text) {
+            said = g_notice.text;
+            std::fprintf(stderr, "netplay: notice in player %d's party row, none at the top left: %s\n", g_notice.player, g_notice.text.c_str());
+        }
+        return;
     }
 
     // The game's own lettering (not the status font), white with its dark edge, fading over the last second.
