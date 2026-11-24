@@ -3022,7 +3022,7 @@ bool JoinLoadHostAnswers(const NetplayHello &mine) {
     g_join_drops.erase(peer.player_id);
 
     // The joiner's card pick (the lobby's seat for its player id), as a catch-up's last blob carries it (CatchBlob).
-    coop::lobby::LateJoin(peer.player_id);
+    coop::lobby::LateJoin(peer.player_id, (int) peer.player); // coop-soak3seat: its seat is its player number's
     int         member = -1;
     std::string name;
     std::vector<unsigned char> bag;
@@ -4123,7 +4123,7 @@ bool Begin(const NetplayHello &mine) {
         NetplayTestInputMark("linked"); // (a test's held --input script goes on: DC_TEST_INPUT_HOLD)
     }
     if (g_link.player == 1) {
-        coop::lobby::LateJoin(LinkPeer().peer_hello.player_id); // coop-lobby: the joiner's seat and member (plan 4.5)
+        coop::lobby::LateJoin(LinkPeer().peer_hello.player_id, LinkPeer().player); // coop-lobby: the joiner's seat and member (plan 4.5; coop-soak3seat: its player's seat, 0 unnamed)
     }
     LinkPeer().peer_busy_at = {};
     LinkPeer().word_at = {}; // coop-falsedrop
@@ -15693,7 +15693,7 @@ void StarJoinStart(int k) {
     if (back) {
         sj.pick = -1;
     } else {
-        coop::lobby::LateJoin(LinkPeer().peer_hello.player_id); // (its seat and member, taken now: StarJoinPick sends it once it is in the lockstep)
+        coop::lobby::LateJoin(LinkPeer().peer_hello.player_id, p); // (its seat and member, taken now: StarJoinPick sends it once it is in the lockstep; coop-soak3seat: seat p - 1)
         if (!coop::lobby::JoinPickTake(sj.pick, sj.pick_name)) {
             sj.pick = -1;
         }

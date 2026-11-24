@@ -109,7 +109,10 @@ bool GuestIn();
 // The host, as a player links after the lobby (or with none): the member it plays by plan 4.5 (the one it had if free, else
 // the first free usable one in party order), logged "lobby: late join ...". Its apply goes with coop-localmenu's command
 // channel (a change after the host's checkpoint stays in lockstep only as a command); until then the game's own choice holds.
-int LateJoin(std::uint64_t identity);
+// coop-soak3seat (the 3-copy soak's seeds 20261124001/015, 11-24): player is the joiner's player number when the link knows it
+// (2-6): its seat is player - 1, the seat the lobby aims each player at (AimSeat), so the seat's member record (coop::Member) is its
+// own. 0: the first open seat, as before.
+int LateJoin(std::uint64_t identity, int player = 0);
 
 // coop-joinlobby: a joiner's link Hellos wait while its card is open (the host's game has not accepted its pick yet, and no
 // lobby of the host's started); its card closes as the host's table accepts it. The host: the pick LateJoin took for the

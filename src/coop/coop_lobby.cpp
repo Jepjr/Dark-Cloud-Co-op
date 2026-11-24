@@ -4847,15 +4847,24 @@ void Draw() {
     }
 }
 
-int LateJoin(std::uint64_t identity) {
+int LateJoin(std::uint64_t identity, int player) {
     ReadProfiles();
     // The seat this identity had (the lobby's table lives on after the start), else the first open seat in the link.
+    // coop-soak3seat (the 3-copy soak's seeds 20261124001/015, 11-24): a joiner whose player number the link knows takes seat player - 1,
+    // as the lobby aims it (AimSeat: seat s at peer s - 1): before, it took the first open seat, so player 3 linked while player 2's seat
+    // was open (player 2 linked by no lobby: a test's, or seat 2 left open) sat in seat 2. Its "member it holds" then read player 2's
+    // record (coop::Member(seat)), its pick came back as Toan though player 1 held him (SELF-TEST FAIL players 1 and 3 both hold member
+    // 0), and the copies parted. DC_LOBBY_MUTATE=late_join_first_seat (twin): the first open seat, as before.
     int seat = -1;
+    const int own = player >= 2 && player <= kSeats && player - 1 < LinkSeats() && !Mutated("late_join_first_seat") ? player - 1 : -1;
 
+    if (own >= 0 && (!g.seats[own].present || g.seats[own].identity == identity)) {
+        seat = own;
+    }
     for (int s = 1; s < kSeats && seat < 0; s++) {
         seat = g.seats[s].present && g.seats[s].identity == identity ? s : -1;
     }
-    const bool had = seat >= 0;
+    const bool had = seat >= 0 && g.seats[seat].present && g.seats[seat].identity == identity;
 
     for (int s = 1; s < LinkSeats() && seat < 0; s++) {
         seat = !g.seats[s].present ? s : -1;
@@ -4874,7 +4883,8 @@ int LateJoin(std::uint64_t identity) {
     // whenever it was free of the lobby's seats and was not the game's player (in a town always Toan): P1 had traded for her Xiao,
     // the merge gave her Xiao again, both held Xiao, and her copy's change to her member was refused at the tram's split
     // (MemberFree): her copy played on as Toan. DC_LOBBY_MUTATE=back_lobby_pick (twin): the lobby pick again, as before.
-    if (const int holds = had && !Mutated("back_lobby_pick") ? coop::Member(seat) : -1; holds >= 0) {
+    // coop-soak3seat: a joiner in its own player's seat (seat == own) is that player back too: its member record is its own.
+    if (const int holds = (had || (seat == own && !Mutated("late_join_first_seat"))) && !Mutated("back_lobby_pick") ? coop::Member(seat) : -1; holds >= 0) {
         bool other = false;
 
         for (int p = 0; p < coop::kMaxPlayers; p++) {
@@ -4886,11 +4896,15 @@ int LateJoin(std::uint64_t identity) {
                          kMembers[holds], was);
         }
     }
-    if (member < 0 && was >= 0 && Free(was, seat) && (UserStatus == nullptr || was != UserStatus->cur_chara)) {
+    // coop-soak3seat: and a member another player holds (the members' own record, every player's: coop::MemberFree, as every plain pick
+    // asks it) is not free either, as a lobby seat's lock is not: a host or a player with no lobby seat holds its member all the same.
+    const auto held = [&](int m) { return !Mutated("late_join_first_seat") && !coop::MemberFree(seat, m, coop::MemberWhy::kPick); };
+
+    if (member < 0 && was >= 0 && Free(was, seat) && !held(was) && (UserStatus == nullptr || was != UserStatus->cur_chara)) {
         member = was;
     }
     for (int m = 0; m < Usable() && member < 0; m++) {
-        member = Free(m, seat) && (UserStatus == nullptr || m != UserStatus->cur_chara) ? m : -1;
+        member = Free(m, seat) && !held(m) && (UserStatus == nullptr || m != UserStatus->cur_chara) ? m : -1;
     }
     Seat &taken = g.seats[seat];
 
