@@ -19493,9 +19493,21 @@ int NetplayCameraPortPlayer(int port) {
 }
 
 // (the camera of port's player is held this tick: a routing hold, its own menu or ring)
+// coop-camfix (the six5 Georama cursor red on main): the pad the routing gave the camera's own player. Ports 0 and 1 route players 1 and
+// 2's pads (g_link.routed); players 3-6 have no routing of their own, so theirs is their agreed pad (their menus and rings hold their
+// camera below). coop-fold-link made port 1 a player 3-6's own camera on its copy and read routed[1], player 2's pad, against player 3's
+// agreed one: the two differed whenever player 3's stick came agreed, so its camera stood held (it turned only within the input delay).
+// DC_NETPLAY_MUTATE=camera_routed_port (twin): the port's routed pad whoever's camera it is, as before.
+const InputPadState &CameraRouted(int port, int player) {
+    if (player >= 1 && player <= coop::kMaxPlayers && !NetplayMutated("camera_routed_port")) {
+        return player <= 2 ? g_link.routed[player - 1] : g_link.synced[player - 1]; // sixlint: the routing's two ports are players 1 and 2's
+    }
+    return g_link.routed[port];
+}
+
 bool CameraHeld(int port, int player) {
     constexpr std::uint16_t kCamera = kInputR1 | kInputL1 | kInputL2;
-    const InputPadState    &routed = g_link.routed[port];
+    const InputPadState    &routed = CameraRouted(port, player);
     const InputPadState    &agreed = g_link.synced[player - 1];
 
     return routed.right_x != agreed.right_x || routed.right_y != agreed.right_y || (routed.buttons & kCamera) != (agreed.buttons & kCamera) ||
@@ -19512,7 +19524,7 @@ bool NetplayCameraPad(int port, InputPadState &out) {
         return false;
     }
     constexpr std::uint16_t kCamera = kInputR1 | kInputL1 | kInputL2;
-    const InputPadState    &routed = g_link.routed[port];
+    const InputPadState    &routed = CameraRouted(port, player);
     const bool              held = CameraHeld(port, player);
 
     out = routed;
