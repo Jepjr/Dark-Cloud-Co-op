@@ -115,6 +115,8 @@ int LateJoin(std::uint64_t identity);
 // lobby of the host's started); its card closes as the host's table accepts it. The host: the pick LateJoin took for the
 // joiner (its member, its profile's name), once, for the catch-up's last blob (false: none to carry).
 bool JoinHoldsHello();
+// coop-seat3: this joining copy's seat came from the host's lobby as it started (not a card into a game under way).
+bool JoinedAtStart();
 bool JoinPickTake(int &member, std::string &name);
 
 // coop-joinname (Jep 11-16: the join and leave notices name a player by its profile, never its address): this copy's own

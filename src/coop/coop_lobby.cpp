@@ -4841,6 +4841,10 @@ bool Listening() {
     return Active() && !g.guest;
 }
 
+bool JoinedAtStart() {
+    return NetplayLobbyJoining() && g_join_go && !g_join_carded;
+}
+
 bool JoinHoldsHello() {
     // (coop-reds1109 test hook DC_LOBBY_TEST_STALE_TABLE: held after the card closed until NetTick fed its stale table)
     if (g_join_carded && !g_stale_fed && NetplayLobbyJoining() && TestEnvIs("DC_LOBBY_TEST_STALE_TABLE", "1")) {

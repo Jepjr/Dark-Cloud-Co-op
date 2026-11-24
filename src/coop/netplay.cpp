@@ -3482,6 +3482,21 @@ std::uint8_t JoinLoadHelloWord() {
         // coop-p2boot: at its title before any link, it asks for his checkpoint (Preload*): his place loaded under his card.
         return PreloadOn() && g_links_up == 0 && mode == GAME_MODE_TITLE && !g_preload.left ? kJoinBeside : 0;
     }
+    // coop-seat3 (Jep, 11-23: the cross-PC 3+3's floor runs, PC-02's main copy given seat 3 because a controller on the host's PC took seat 2
+    // first, never linked): a copy the host's lobby seated past seat 2 as it started is one of the starting group, not a join into a game
+    // under way. Its Hello asked a load all the same (kJoinAsks), and the host, linked by then with its seat-2 player, sent it a fresh load
+    // (JoinLoadHostAnswers' star branch) that this copy's JoinLoadPiece drops (a load is player 2's alone): it waited for good. It asks
+    // nothing now, so the host takes it as it takes the panes' copies of that PC: by its star join, a catch-up beside the lockstep.
+    // DC_NETPLAY_MUTATE=lobby_seat_asks_load (twin): it asks a load, as before.
+    if (StarJoinerAllowed(g_link.player) && g_links_up == 0 && mode == GAME_MODE_TITLE && coop::lobby::JoinedAtStart() && !NetplayMutated("lobby_seat_asks_load")) {
+        static bool said = false;
+
+        if (!said) {
+            said = true;
+            std::fprintf(stderr, "joinload: this copy has seat %d from the host's lobby start: it joins by the star join's catch-up, no load-in\n", g_link.player);
+        }
+        return 0;
+    }
     return g_links_up == 0 && mode == GAME_MODE_TITLE ? kJoinAsks : 0;
 }
 
