@@ -2286,11 +2286,20 @@ void DrawBody(Well &well, int member, const sceVu0FMATRIX view, const float *eye
         }
         return;
     }
+    // coop-rubywink: the crossed-over models' faces too (their own animation, else their blink kit), as the one model's above. The
+    // cross-over was the lock_cut twin's alone until coop-lobbyfix gave it every member whose scene model is not its body's skeleton
+    // (Ruby's): her card drew with no face step, her scene's held wink and her body's blink gone. DC_LOBBY_MODELS_MUTATE=cut_faceless
+    // (twin): no face step here, as before.
+    static const bool faceless = TestEnvIs("DC_LOBBY_MODELS_MUTATE", "cut_faceless");
+
     if (shows && s < 1.0f) {
         ambient[3] = fade * std::min(1.0f, 2.0f * (1.0f - s));
         MGSetAmbient(ambient);
         TexManager.ReloadTexture(Vif1Packet, ShowBlock(member));
         well.pose->TextureAnime(ShowBlock(member));
+        if (!faceless) {
+            LobbyFace(well, well.pose, ShowBlock(member), step_weapon);
+        }
         well.pose->Draw();
     }
     if (!shows || s > 0.0f) {
@@ -2298,6 +2307,9 @@ void DrawBody(Well &well, int member, const sceVu0FMATRIX view, const float *eye
         MGSetAmbient(ambient);
         TexManager.ReloadTexture(Vif1Packet, Block(member));
         well.body->TextureAnime(Block(member));
+        if (!faceless) {
+            LobbyFace(well, well.body, Block(member), step_weapon);
+        }
         if (well.posed && hero.face >= 0 && s < 0.5f && !shows) {
             well.pose->TextureAnime(Block(member)); // the scene's face (a wink) while the hero shot shows
         }
