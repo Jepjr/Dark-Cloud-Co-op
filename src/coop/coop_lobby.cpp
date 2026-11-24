@@ -485,7 +485,14 @@ int Usable() {
     if (CoopDebugLoans()) {
         return kSeats;
     }
-    return std::clamp(std::max({g.party, 2, Present()}), 1, kSeats);
+    // coop-pickfix (main 850f1fc2's red test_starjoin pick test): a player in seat N means N players, so N members can play, whatever the
+    // story's party (a third player in a Toan + Xiao story takes Goro); Present() alone missed a seat below it left open.
+    int top = 0;
+
+    for (int s = 0; s < kSeats; s++) {
+        top = g.seats[s].present ? s + 1 : top;
+    }
+    return std::clamp(std::max({g.party, 2, Present(), top}), 1, kSeats);
 }
 
 bool IsUsable(int member) {
@@ -4899,6 +4906,12 @@ int LateJoin(std::uint64_t identity, int player) {
     // coop-soak3seat: and a member another player holds (the members' own record, every player's: coop::MemberFree, as every plain pick
     // asks it) is not free either, as a lobby seat's lock is not: a host or a player with no lobby seat holds its member all the same.
     const auto held = [&](int m) { return !Mutated("late_join_first_seat") && !coop::MemberFree(seat, m, coop::MemberWhy::kPick); };
+    // coop-pickfix: the joiner counts among the players before its member is chosen (Usable(): a third player makes three members usable).
+    // Before, its seat was marked present only after: a third joiner in a Toan + Xiao story found both held, "nobody free", and no pick.
+    // DC_LOBBY_MUTATE=late_join_uncounted (twin): marked after, as before.
+    if (!Mutated("late_join_uncounted")) {
+        g.seats[seat].present = true;
+    }
 
     if (member < 0 && was >= 0 && Free(was, seat) && !held(was) && (UserStatus == nullptr || was != UserStatus->cur_chara)) {
         member = was;
