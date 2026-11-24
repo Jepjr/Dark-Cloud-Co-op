@@ -7756,6 +7756,11 @@ int ReviveOfferedAny(int reviver) {
     return 0;
 }
 
+// coop-bots (coop_bot.cpp): this copy plays a floor now.
+bool BotOnFloor() {
+    return mode == GAME_MODE_DUNGEON && NowDngMap != nullptr;
+}
+
 void ReviveMarksDraw(CFrame *mark) {
     static float bob = -PI_SHORT;
     COOP_TEST_JOB_RESET(bob, -PI_SHORT, "job_scratch_kept");

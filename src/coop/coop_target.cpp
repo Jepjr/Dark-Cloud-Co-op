@@ -623,4 +623,15 @@ void TargetOpcodeCheck() {
     }
 }
 
+// coop-bots: where player (1 up) stands on this floor on this copy, as the monsters see it (false: no body here, or lying down).
+bool FloorPlayerPos(int player, float *out) {
+    Target target{};
+
+    if (player < 1 || player > kMaxPlayers || !TargetFor(player - 1, target)) {
+        return false;
+    }
+    sceVu0CopyVector(out, target.position);
+    return true;
+}
+
 } // namespace coop

@@ -2662,6 +2662,29 @@ void CoopTownToanWalkIntoForTest(const float *pos, float angle, float *lx, float
     *ly = mx * sinf(angle) + mz * cosf(angle);
 }
 
+bool CoopTownPlayerPos(int player, float *pos) {
+    if (player == 1) {
+        if (Chara == nullptr || Chara->frame == nullptr) {
+            return false;
+        }
+        Chara->GetPosition(pos);
+        return true;
+    }
+    if (player < 2 || player > coop::kMaxPlayers) {
+        return false;
+    }
+    const auto &walker = g_towns[player - 1];
+
+    if (!walker.visible || walker.body == nullptr || walker.body->frame == nullptr || walker.map != MapNo) {
+        return false;
+    }
+    for (int i = 0; i < 3; i++) {
+        pos[i] = walker.pos[i];
+    }
+    pos[3] = 1.0f;
+    return true;
+}
+
 bool CoopTownPartnerPose(float *pos, float *rot) {
     if (!CurTown().visible || CurTown().body == nullptr || CurTown().body->frame == nullptr) {
         return false;

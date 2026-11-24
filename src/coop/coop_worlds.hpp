@@ -406,6 +406,7 @@ bool CoopWorldsWaitingFor(int *asked);
 bool CoopWorldsReadyBox();
 void CoopWorldsReadyQuestionText(int initiator, char *text, int size);
 bool CoopWorldsDoorAsks(int player);
+bool CoopWorldsAsks(int player); // coop-bots: a ready check's, vote's, go-along's or door's question is up for player (1 up)
 
 // coop-scenejoin: a room's event about to start is a story scene (its arrival, its story not seen): both screens show it from
 // the game's camera, her held and hidden (DC_WORLDS_MUTATE=scene_view_own, in coop_town.cpp's SceneHolds: never held, her own

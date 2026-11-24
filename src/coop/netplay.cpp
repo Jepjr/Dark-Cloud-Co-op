@@ -38,6 +38,7 @@
 #include "platform/input.hpp" // coop-mousecam: InputGetMouseSettings
 #include "platform/mouse.hpp" // coop-mousecam: MouseHandleEvent, MouseInputLive
 #include "coop/coop_perf.hpp"
+#include "coop/coop_bot.hpp" // coop-bots
 #include "coop/coop_partnerlog.hpp" // coop-partnerlog
 #include "coop/coop_spawn.hpp"
 #include "coop/coop_camera.hpp"
@@ -2418,6 +2419,13 @@ InputPadState OwnInput(int player) {
             said = true;
             std::fprintf(stderr, "netplay: test: player %d wanders (right and left) from link tick %lld\n", g_link.player, (long long) g_link.tick);
         }
+    }
+    // coop-bots (Jep, 11-23; test hook DC_COOP_BOT=1, coop_bot.cpp): a bot's copy: linked, its player's pad is the bot's, whatever its
+    // controller holds; it goes into the lockstep as a controller's would. Apart (its world its own, the link held back) too, on a 60 Hz
+    // clock of its own: its questions there are its own copy's (a call to come along). (A catch-up's replayed ticks take the recording's pads, not this
+    // read; g_solo.replay itself stays set after a join by snapshot, so it is no guard: the joining copies of the lobby's 3+3 never played.)
+    if (coop::BotPlays() && (g_link.up || CoopWorldsApart())) {
+        return coop::BotPad(g_link.player, g_link.up ? (long long) g_link.tick : -(long long) (NowMs() / 17) - 1);
     }
     return state;
 }
@@ -18700,7 +18708,8 @@ void NetplayTick() {
     std::int64_t frame = tick + g_link.delay;
 
     if (frame > g_link.newest && !HeldSkipsInput(frame)) { // (coop-dropfreeze: a held copy reads none till the host's release)
-        const bool    scripted = ScriptReads();
+        // (coop-bots: a bot's copy plays its bot past any input script: the script brought it to the link, its pads are the bot's)
+        const bool    scripted = ScriptReads() && !coop::BotPlays();
         InputPadState input = scripted ? ScriptInputFor(frame, tick) : OwnInput(g_link.player);
 
         // coop-inputdelay2: a press begun on the tick a shrink skipped (no frame to give it) comes now, one frame at least, so a

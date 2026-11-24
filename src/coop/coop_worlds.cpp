@@ -2,6 +2,7 @@
 #include "coop/coop_opener.hpp" // coop-atlaleave: AnyPresenting
 #include "coop/game_ns.hpp"
 #include "coop/coop_worlds.hpp"
+#include "coop/coop_bot.hpp" // coop-bots: a bot's keys apart
 #include "coop/coop_ready.hpp" // coop-readyscreen: the one ready check
 #include "coop/netplay_session.hpp" // coop-session
 #include "coop/netplay_cmd.hpp" // coop-localmenu: recorded commands
@@ -13303,6 +13304,10 @@ void CoopWorldsGamePad0(int *buttons) {
     if (answer != nullptr && g_call_ask.from != 0 && g_call_ask.shown >= 60 && g_call_ask.shown % 60 < 4) {
         *buttons |= std::strncmp(answer, "circle", 6) == 0 ? kInputCircle : kInputCross;
     }
+    // coop-bots: apart, a bot's copy answers with its bot's keys (its call's yes), on the game's pad as a player's controller would
+    if (g_state.apart) {
+        *buttons |= coop::BotButtonsApart();
+    }
     g_game_pad0 = (std::uint16_t) *buttons;
 }
 
@@ -14041,6 +14046,21 @@ bool CoopWorldsDoorAsks(int player) {
     const doorgate::Question &q = doorgate::g_question;
 
     return q.open && q.asked == player;
+}
+
+// coop-bots: a question with a yes row is up for player (1 up), its hand on yes: the ready check's, the gate's vote and go-along, a door's,
+// a gathered gate's (go together), and apart, another player's call shown on this copy (come: this copy's player is asked, whatever
+// number it plays under apart).
+bool CoopWorldsAsks(int player) {
+    int asked = 0, asker = 0, map = 0, to = 0, gather = 0, cursor = 0, stage = 0, where = 0, floor = 0;
+
+    if (CoopWorldsGatherQuestion(&asked, &asker, &map, &to, &gather, &cursor, &stage, &where) && asked == player) {
+        return true;
+    }
+    if (CoopWorldsCallQuestion(&asker, &map, &to, &floor, &cursor)) { // (shown on this copy: its own player's, whoever it plays apart)
+        return true;
+    }
+    return coop::ready::Asking(player) || CoopWorldsVoteAsks(player) || CoopWorldsDoorAsks(player);
 }
 
 bool CoopWorldsDoorQuestion(int *asked, char *text, int size, int *cursor, int *key) {

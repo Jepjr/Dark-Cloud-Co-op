@@ -461,6 +461,9 @@ int CoopTownPartnerGroundEvent();
 
 // coop-worlds: player 2's partner's position and rotation (both 4 floats), when she is in town.
 bool CoopTownPartnerPose(float *pos, float *rot);
+// coop-bots: where player p (1 up) stands in this town on this copy (4 floats; player 1 the resident Toan, 2-6 their walkers), false
+// when that player is not shown here.
+bool CoopTownPlayerPos(int player, float *pos);
 
 // coop-joinwarp (tests): the ground under at (her walk's), for the story yes's line.
 bool CoopTownGroundUnder(const float *at, float *ground);
