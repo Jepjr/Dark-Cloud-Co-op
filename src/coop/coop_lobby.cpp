@@ -1762,6 +1762,34 @@ void HostReceive(const Wire &wire) {
 // its free profiles and members. Seat 1 is the host (its member the game's player now), seat 2 the joiner: a seat 2 of
 // another identity silent past kSilence is given up to it; one of the same identity (it was in this game) keeps its
 // profile and member and needs no card, unless that member is the host's now (then its card, its profile preselected).
+// coop-playlobby (Jep's 11-23 playtest: a split-screen pane's MULTIPLAYER opened a lobby of its own): a copy the host's game took from the
+// lobby with no card (a pane on the host's PC, a joining PC's copy) kept none of the host's table, so its in-game lobby found no seat of its
+// own, made one up as a game not started from the lobby (PlayingSeatHere: itself as seat 1) and drew no other seat: a solo lobby on the
+// screen its device shares. Each table the host sends it (every quarter second) is now its view of the game's seats, its own seat this
+// copy's. DC_LOBBY_MUTATE=pane_table_own (twin): kept none, as before.
+void TableTakeInPlay(const Wire &wire) {
+    if (Mutated("pane_table_own") || wire.your_seat >= kSeats || Active()) {
+        return; // (and never under its open lobby's own handling)
+    }
+    if (!g.guest || g.me != wire.your_seat) {
+        std::fprintf(stderr, "lobby: this copy keeps the host's game's seats (it plays seat %d)\n", wire.your_seat + 1);
+    }
+    g.guest = true;
+    g.me = wire.your_seat;
+    g.party = std::clamp<int>(wire.party, 1, kSeats);
+    for (int s = 0; s < kSeats; s++) {
+        Seat &seat = g.seats[s];
+
+        seat.present = wire.seats[s].present != 0;
+        seat.identity = wire.seats[s].identity;
+        seat.name = NameOf(wire.seats[s].name);
+        seat.pick = wire.seats[s].pick != kNone ? wire.seats[s].pick : -1;
+        seat.naming = wire.seats[s].naming != 0;
+        seat.active = seat.present;
+        seat.local = s == g.me;
+    }
+}
+
 void PlayingReceive(const Wire &wire) {
     const auto now = std::chrono::steady_clock::now();
 
@@ -1881,6 +1909,7 @@ void GuestReceive(const Wire &wire_in) {
         // coop-joinlobby: the host's game took this copy's seat as it is (its handed window, locked in the lobby): no card.
         if (wire.phase == kTablePlaying && wire.your_seat < kSeats && wire.seats[wire.your_seat].pick != kNone && wire.seats[wire.your_seat].naming == 0 &&
             wire.seats[wire.your_seat].identity == Identity()) {
+            TableTakeInPlay(wire); // coop-playlobby: the game's seats, as its in-game lobby shows them
             if (!g_join_go) {
                 g_join_go = true;
                 NetplayLobbyJoinAsPlayer(wire.your_seat + 1); // (coop-sixseats: its seat's player)
