@@ -192,6 +192,7 @@ static void HoldReceive(std::uint32_t magic, const unsigned char *buffer, int go
 static bool HeldSkipsInput(std::int64_t frame);
 static bool HostHolds(int player, std::int64_t tick);
 bool        NetplayHeldReplaying();
+static bool HeldNoTrips(); // coop-heldcmds (below, with LinkHeld)
 
 namespace dc::battlemenu {
 bool BattleMenuQuitConfirmActive(); // (port/src/battlemenu/main_ring.cpp: a chooser of the ring is up)
@@ -6921,6 +6922,10 @@ bool SlackCatchupGuard() {
 }
 
 bool SlackLive(int player) {
+    // (coop-heldcmds: nor while this copy plays a hold: it sends on its replay's tick, far behind the group's, as a catch-up does)
+    if (player == g_link.player && HeldNoTrips()) {
+        return false;
+    }
     return !SlackCatchupGuard() || (!g_catch.active && g_link.tick >= g_link.live_from[player - 1]);
 }
 
@@ -17759,6 +17764,8 @@ struct SeatHold {
     long long                             packets = 0;
 };
 static SeatHold                g_holds[coop::kMaxPlayers]; // by player - 1 (the host's)
+// coop-heldcmds: the host, each player's last hold's release: its packets sent before it (its freeze, its replay of the hold) are no trip
+static std::int64_t            g_hold_trips_from[coop::kMaxPlayers] = {-1, -1, -1, -1, -1, -1};
 static std::deque<PlayedTick>  g_played;                   // the host: the lockstep as played (kHoldBackTicks, all of it while held)
 
 // The held copy's side.
@@ -17774,6 +17781,18 @@ struct LinkHeld {
 };
 static LinkHeld g_held;
 
+// coop-heldcmds (test_netdrop's held-command test, a HANG on main since coop-inputdelay2-reland): the input delay follows the trips of
+// a copy's tick packets (Packet::send_tick, SlackTake), and a held copy's are no trips: it was frozen (its last packets read on the
+// host's ticks hundreds later, clamped to 100) and then replays the hold on its own ticks, far behind the host's. Its delay grew a tick
+// a tick through the replay (2 to 30) while it read no pads (HeldSkipsInput), so its first read at the release filled 31 frames at
+// once, and a tick packet carries only the newest kResend (8): the host never had its release tick's pads and both copies waited the
+// full kWaitMs, then dropped. As a catch-up's (SlackCatchupGuard): no trip of a held player's packets from its hold's start to its
+// release, on the host (HoldFilter blanks their send tick before they are relayed or read) and on the held copy itself (it says none
+// and takes none while it plays the hold). DC_NETPLAY_MUTATE=slack_through_holds (twin): measured through a hold, as before.
+static bool HeldNoTrips() {
+    return g_held.in && !NetplayMutated("slack_through_holds");
+}
+
 static bool HoldsAny() {
     for (const SeatHold &h : g_holds) {
         if (h.on) {
@@ -17786,6 +17805,9 @@ static bool HoldsAny() {
 static void HoldReset() {
     for (SeatHold &h : g_holds) {
         h = SeatHold{};
+    }
+    for (std::int64_t &from : g_hold_trips_from) {
+        from = -1; // coop-heldcmds
     }
     g_played.clear();
     const std::int64_t done = g_held.done_from;
@@ -17812,6 +17834,13 @@ static void HoldFilter(Packet &packet) {
         if (entry.frame != kNone && HostHolds((int) packet.player, (std::int64_t) entry.frame)) {
             entry.frame = kNone;
         }
+    }
+    // coop-heldcmds: its packets of its hold (sent while frozen or replaying it) are no trip (HeldNoTrips' notes)
+    const int player = (int) packet.player;
+
+    if (packet.send_tick != kNone && player >= 2 && player <= coop::kMaxPlayers && !NetplayMutated("slack_through_holds") &&
+        (g_holds[player - 1].on || (std::int64_t) packet.send_tick < g_hold_trips_from[player - 1])) {
+        packet.send_tick = kNone;
     }
 }
 } // namespace
@@ -18085,6 +18114,7 @@ static bool HoldsTick(std::int64_t tick) {
         if (h.release >= 0 && tick >= h.release) {
             if (!h.released_said) {
                 h.released_said = true;
+                g_hold_trips_from[player - 1] = h.release; // coop-heldcmds
                 std::fprintf(stderr, "netplay: player %d plays in the lockstep again from tick %lld (held from tick %lld, %lld ticks; %lld hold packets sent)\n",
                              player, (long long) h.release, (long long) h.from, (long long) (h.release - h.from), h.packets);
             }
