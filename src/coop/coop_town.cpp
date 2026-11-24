@@ -3478,7 +3478,8 @@ static void StandAfterEvent() {
 // what the event did to him. DC_COOP_DEBUG: one line a tick, the drawn player's model, place and motion beside the game's player's
 // (x-cave-walk reads them).
 void CoopTownEventStep() {
-    if (!Enabled() || !CoopWorldsApart() || EdInteriorFlag != 0 || Chara == nullptr || Chara->frame == nullptr) {
+    // (coop-ownbody: together too, his body through the event; DC_COOP_MUTATE=talk_body_toan: apart alone, as before)
+    if (!Enabled() || (!CoopWorldsApart() && Mutated("talk_body_toan")) || EdInteriorFlag != 0 || Chara == nullptr || Chara->frame == nullptr) {
         return;
     }
 
@@ -6862,6 +6863,15 @@ static void SplitTalkCircleTick() {
 void CoopTalkIntoSlots() {
     GameBodyLoad(); // coop-p1body: the game's player's own member's body, loaded whatever the town's mode
     GameBodyEventTick();
+    // coop-ownbody: retail's own talk mode (apart, or alone; a linked talk walks from its slot, GameBodyStep): no walk steps him, so
+    // his body follows the talk's player here (twin talk_body_toan: Toan stands in, GameBodyToanNeeded)
+    if (Enabled() && (EdInteriorFlag == 0 ? ::GameMode == ED_MODE_TALK : g_indoor.mode == 3) && !Mutated("talk_body_toan")) {
+        float pos[4];
+        int   member = -1;
+        int   motion = -1;
+
+        GameBodyEventStep(pos, &member, &motion);
+    }
     SplitTalkCircleTick(); // coop-pt1111i (apart too)
     DialogHooksOnce(); // coop-pt1111e
     CoopTownMenuQuestShopTick();
@@ -10330,6 +10340,7 @@ struct TownBody {
     int           map = -1;
     int           motion = -1;
     sceVu0FVECTOR pos = {0.0f, 0.0f, 0.0f, 1.0f};
+    sceVu0FVECTOR stepped = {0.0f, 0.0f, 0.0f, 1.0f}; // (coop-ownbody: where its last walk step left it; the draw moves pos)
     int           said_member = -2; // the last line's member, whether it was shown and why not
     int           said_shown = -1;
     const char   *said_why = nullptr;
@@ -10430,16 +10441,22 @@ static const char *GameBodyToanNeeded() {
     if (FishBodyShown(0)) {
         return nullptr;
     }
-    if (CoopTalkOn(0) || CoopFishingOn(0)) {
+    // coop-ownbody (Jep's v0.3 playtest, 11-23: playing Ruby, "she turns into Toan" at the fishing sign and talking to a villager
+    // indoors): a talk and a town event that is no story scene keep his own member's body, which follows the game's player through it
+    // (GameBodyHoldStep: his place and facing, his stand/walk/run, else he stands; a member is never drawn as Toan). Toan stood in for
+    // every talk and town event. DC_COOP_MUTATE=talk_body_toan (twin): Toan stands in for them, as before.
+    const bool toan_talks = Mutated("talk_body_toan");
+
+    if ((toan_talks && CoopTalkOn(0)) || CoopFishingOn(0)) {
         return CoopTalkOn(0) ? "his talk" : "his fishing";
     }
     if (EdInteriorFlag != 0) {
         // (the room's own modes: 3 its talk, 4 its event; her own room event is hers, he walks beside it)
-        return g_room_event.on ? nullptr : g_indoor.mode == 3 ? "his talk" : g_indoor.mode == 4 ? "a room event" : nullptr;
+        return g_room_event.on ? nullptr : g_indoor.mode == 3 && toan_talks ? "his talk" : g_indoor.mode == 4 ? "a room event" : nullptr;
     }
     switch (::GameMode) {
         case ED_MODE_TALK:
-            return "his talk";
+            return toan_talks ? "his talk" : nullptr;
         case ED_MODE_EVENT:
             // (another player's own event: he walks beside it. An event's first ticks: what stood before stays. A town's arrival runs
             // its arrival event, 128, which ends in four ticks where it has no scene to show: Toan stood there for those ticks at
@@ -10449,6 +10466,10 @@ static const char *GameBodyToanNeeded() {
             // (GameBodyEventStep: his walk, else he stands), so Toan stands in for none of it. DC_COOP_MUTATE=event_body_toan (twin): Toan,
             // as before.
             if (CoopWorldsApart() && !Mutated("event_body_toan")) {
+                return nullptr;
+            }
+            // coop-ownbody: together as well (the fishing sign's event 11, a villager's event): his body follows it (CoopTownEventStep)
+            if (!toan_talks) {
                 return nullptr;
             }
             return CoopTownOwnTownEvent() >= 2 || (g_town_body[0].event_ticks < kTownBodyEventGrace && !Mutated("p1body_event_at_once")) ? nullptr : "a town event";
@@ -10590,7 +10611,14 @@ void GameBodyStep() {
     const int motion_was = body.motion;
 
     DrawRngEnter(); // (drawing only: its step rolls the draw stream, never the lockstep's)
-    const int motion = SkinFollow(body.set.body, body.pos, body.motion, &step);
+    // coop-ownbody (Jep's v0.3 playtest, 11-23: playing Ruby, "no walking animation indoors"): his walk is measured from where its last
+    // step left it. A room steps him before its walk moves the game's player, and the frame drawn in between had put pos where he stood
+    // (GameBodyDraw), so every step read 0 there and he stood while moving. DC_COOP_MUTATE=room_walk_drawn (twin): from pos, as before.
+    float    *from = Mutated("room_walk_drawn") ? body.pos : body.stepped;
+    const int motion = SkinFollow(body.set.body, from, body.motion, &step);
+
+    std::copy(from, from + 4, body.pos);
+    std::copy(from, from + 4, body.stepped);
 
     body.set.body->ShadowStep();
     body.set.body->ClothStep(0);
