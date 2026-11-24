@@ -128,6 +128,8 @@ unsigned long PortTextureMisses(); // render/texture_registry.hpp (coop-localfix
 bool          PortKeyLive(unsigned key); // (rejointex: her blocks' keys bound in a test frame)
 } // namespace dc::render
 
+void CoopTownBodiesGroundLight(); // coop-bodylight (below, global)
+
 namespace coop {
 
 namespace {
@@ -322,6 +324,12 @@ struct TalkOwn {
 TalkOwn g_talk_own[coop::kMaxPlayers];
 
 int  GatherTownPolys(const float *pos, CCPoly **out);
+
+// coop-bodylight: every body's floor light at the end of a town tick, whichever way the tick's step returns (its bodies moved).
+struct BodiesGroundLightAtEnd {
+    ~BodiesGroundLightAtEnd() { ::CoopTownBodiesGroundLight(); }
+};
+
 void TownSecondSpot(const float *spot, float yaw, const float *other, float *out);
 bool TownGroundAt(float x, float y, float z, float *ground, int *kind); // (below)
 bool TownStepClearFrom(const float *from, const float *to); // coop-storywarp: TownStepClear (below), for PlaceBesideToan
@@ -1051,6 +1059,49 @@ bool TownGroundAt(float x, float y, float z, float *ground, int *kind) {
 
     return found;
 }
+
+// coop-bodylight (from Jep's 11-23 v0.3 playtest: "Ruby lit as if a light were on her in the shade of Dran's windmill"; that pose
+// measured headless is retail's look, Toan alike, see the ledger entry). Retail lights and fades its player by the floor he stands on:
+// EdMoveChara (ebattle.cpp) reads his floor polygon's area kind every tick: on AREA_KIND_AMBIENT_0/1 his ambient takes the map's
+// CHARA_AMBIENT colour 0/1 (CCharacter::Step eases ambient_tint 10 a tick toward it, CCharacter::Draw adds it), on
+// AREA_KIND_FADE_OUT he fades to 0.7 (Matataki's fade-out floor: 15 spots on a 20-unit grid). Only Chara: every body of ours (a
+// walker, players 2-6; a member drawn in the game's player's place) is a plain CCharacter no walk of retail's runs on, so it never
+// faded or tinted where the game's player does. Now each town tick every loaded body takes retail's lookup at its own spot (the
+// floor polygon under it, as the walk's GetFootPoly finds it), on every copy alike. DC_COOP_MUTATE=bodylight_off (twin): none.
+static int TownAreaKindAt(const float *at) {
+    constexpr float kReach = 8.0f;
+    sceVu0FVECTOR   from = {at[0], at[1] + kReach, at[2], 1.0f};
+    CCPoly         *polys;
+    const int       count = GatherTownPolys(at, &polys);
+    CCPoly          poly;
+    sceVu0FVECTOR   hit;
+
+    if (count > 0 && GetFootPoly(from, 2.0f * kReach, &poly, hit, polys, count, 0)) {
+        return poly.attr.area_kind;
+    }
+    return -1; // (no polygon: the room's floor at 0, or the air; retail's walk keeps the last floor's then: none here)
+}
+
+// Retail's floor light on body, by the area kind under it (EdMoveChara's block, line for line).
+static void BodyGroundLight(CCharacter *body, int area_kind) {
+    sceVu0CopyVector(body->ground_ambient[0], EditMapInfo->character_ambient[0]);
+    sceVu0CopyVector(body->ground_ambient[1], EditMapInfo->character_ambient[1]);
+    body->ground_ambient_no = -1;
+    body->fade_out = 0;
+
+    switch (area_kind) {
+        case AREA_KIND_FADE_OUT:
+            body->fade_out = 1;
+            break;
+        case AREA_KIND_AMBIENT_0:
+        case AREA_KIND_AMBIENT_1:
+            body->ground_ambient_no = area_kind - 3;
+            break;
+        default:
+            break;
+    }
+}
+
 
 // coop-toanvis2: whether a walk from from to to gets there: her walk's MoveCheck against the town's or the room's polygons and
 // the bodies in them (PartnerBodyPolys: event points, villagers; not Toan), in four-unit steps, each stopped short by less
@@ -9017,6 +9068,7 @@ void CoopTownFishingModeStep() {
 }
 
 void CoopTownStep() {
+    BodiesGroundLightAtEnd lit; // coop-bodylight
     coop::BagSizeStep(); // coop-bags
     coop::FishPoolsStep(); // coop-fishpools: the save's fishing record as the setting and the players in the game are now
     EventPointsForTest(); // coop-pt1106-batch
@@ -10382,6 +10434,69 @@ TownBody g_town_body[kMaxPlayers];
 constexpr int kTownBodyBlocks = 128; // player k's body 128 + 2k, its weapon 129 + 2k
 constexpr int kTownBodyEventGrace = 8; // town ticks into an event before Toan stands in for it
 constexpr int kTownBodySlotsKept = 24; // texture slots left free for the town's own loads (menus, events) after a body's 8 at most
+
+// coop-bodylight trace (DC_COOP_BODYLIGHT_TRACE=1): every 30th town tick, each lit body (and the game's player, retail's own) with
+// the area kind under it, its target colour (none: -1), its ambient tint and its fade now (1 full, retail's fade-out floor 0.7).
+static long g_bodylight_ticks = 0; // (town ticks lit: the trace's count, alone too)
+
+static void BodyLightTrace(const char *who, int player, CCharacter *body, int kind) {
+    COOP_TEST_SWITCH(bool, on, TestEnv("DC_COOP_BODYLIGHT_TRACE") != nullptr);
+
+    if (!on || g_bodylight_ticks % 30 != 0) {
+        return;
+    }
+    sceVu0FVECTOR at;
+
+    body->GetPosition(at);
+    std::fprintf(stderr, "coop-bodylight: p%d tick %ld %s %d at (%.0f %.0f %.0f) kind %d target %d tint (%.0f %.0f %.0f) fade %.2f\n", NetplayLocalPlayer(),
+                 g_bodylight_ticks, who, player, at[0], at[1], at[2], kind, (int) body->ground_ambient_no, body->ambient_tint[0], body->ambient_tint[1],
+                 body->ambient_tint[2], body->fade[0]);
+}
+
+void CoopTownBodiesGroundLight() {
+    if (EditMapInfo == nullptr) {
+        return;
+    }
+    g_bodylight_ticks++;
+    // Each body once (a member's body may be a walker's too).
+    CCharacter *done[2 * coop::kMaxPlayers] = {};
+    int         n = 0;
+    auto        light = [&](CCharacter *body, const char *who, int player) {
+        if (body == nullptr || body->frame == nullptr || std::find(done, done + n, body) != done + n) {
+            return;
+        }
+        done[n++] = body;
+
+        sceVu0FVECTOR at;
+
+        body->GetPosition(at);
+        const int kind = TownAreaKindAt(at);
+
+        if (!Mutated("bodylight_off")) {
+            BodyGroundLight(body, kind);
+        }
+        BodyLightTrace(who, player, body, kind);
+    };
+
+    for (int i = 0; i < coop::kMaxPlayers; i++) {
+        if (g_towns[i].loaded >= 0) {
+            light(g_towns[i].body, "walker", i + 1);
+        }
+    }
+    for (int i = 0; i < coop::kMaxPlayers; i++) {
+        if (g_town_body[i].loaded >= 0) {
+            light(g_town_body[i].set.body, "member", i + 1);
+        }
+    }
+    static const bool trace = TestEnv("DC_COOP_BODYLIGHT_TRACE") != nullptr;
+
+    if (trace && Chara != nullptr && Chara->frame != nullptr) { // (the game's player, retail's own light, for the trace)
+        sceVu0FVECTOR at;
+
+        Chara->GetPosition(at);
+        BodyLightTrace("game", 0, Chara, TownAreaKindAt(at));
+    }
+}
 
 static int TownBodyBlock(int k) {
     return kTownBodyBlocks + 2 * k;
@@ -11763,6 +11878,7 @@ bool CoopTownSkinsToan() {
 // outside (Jep, 2026-10-24: "P2 still turns into Toan when entering the building"). Linked, or player 1's copy, nobody
 // is drawn beside him indoors, as before. DC_COOP_MUTATE=indoor_toan (twin): no skin indoors, Toan drawn as before.
 void CoopTownInteriorStep() {
+    BodiesGroundLightAtEnd lit; // coop-bodylight
     // (coop-daycrash's test, DC_COOP_TEST_DAYTRANS_ASK=question:<n>: the first step this copy plays in a room, its load done)
     if (static bool said = false; !said && TestEnv("DC_COOP_TEST_DAYTRANS_ASK") != nullptr && std::strncmp(TestEnv("DC_COOP_TEST_DAYTRANS_ASK"), "question:", 9) == 0) {
         said = true;
