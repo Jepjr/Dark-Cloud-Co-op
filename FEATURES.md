@@ -60,7 +60,7 @@ The clips are both players' screens side by side: player 1 on the left, player 2
 
 ### Drop in, drop out
 
-Player 2 can join or leave at any time. The host doesn't stop or wait for you, whatever they're doing: a menu, a cutscene, fishing, a fight or a dungeon floor.
+Up to six people play together. Anyone can join or leave at any time. The host doesn't stop or wait for you, whatever they're doing: a menu, a cutscene, fishing, a fight or a dungeon floor.
 
 - **Joining loads you in like loading a save:** you start in the town of the world's current map, at the spot a save load puts you, and go find the host from there.
 - **Coming back to the same floor:** if you dropped out on a dungeon floor and the host is still on that floor when you reconnect, you go back next to them. Anywhere else, you load into town.
@@ -74,9 +74,9 @@ Player 2 can join or leave at any time. The host doesn't stop or wait for you, w
 
 ### Play apart
 
-Both players are their own person. You can be anywhere: one in town and one in the dungeon, on different floors, in different houses, or building Georama separately. One player's activity never holds up the other unless it really has to.
+Every player is their own person. You can be anywhere: one in town and one in the dungeon, on different floors, in different houses, or building Georama separately. One player's activity never holds up the other unless it really has to.
 
-| Shared between players | Each player's own |
+| Shared by everyone | Each player's own |
 |---|---|
 | Story progress | Where you are and where you're going |
 | The state of the world | Your bag and inventory |
@@ -89,9 +89,9 @@ While anyone builds Georama, the townspeople keep walking around, and you see th
 
 ### Shared story and world
 
-There's one story and one world, and both players see the same thing in it.
+There's one story and one world, and everyone sees the same thing in it.
 
-- **Story moments wait for player 1.** Player 2 can't set off a story scene alone. If player 2 is already there when one starts, they watch it too, with the scene's own camera and text, including its name screen (only the player typing can change it).
+- **Story moments wait for player 1.** The other players can't set off a story scene alone. If they're already there when one starts, they watch it too, with the scene's own camera and text, including its name screen (only the player typing can change it).
 - **Story doors ask first.** Opening the door to a house whose story scene is still to come asks everyone else first, even someone standing right beside you. You see who's coming, and you can start without the others or cancel (see [Story scenes that need everyone](#story-scenes-that-need-everyone)).
 - **Cutscenes stay on your own screen.** When the other player opens a chest or watches a scene of their own, you see them do it in the world. Your camera, your text and your fades are never taken over.
 
@@ -119,18 +119,19 @@ On the title screen, START and CONTINUE are single player. **MULTIPLAYER** opens
 | Connect by | Good for |
 |---|---|
 | **IP address** | Same home network, or over the internet with [Tailscale](https://tailscale.com) |
-| **NAT code** | Over the internet. The joining player enters the host's code. If the host's network has strict NAT settings, both players need to enter each other's code. |
+| **NAT code** | Over the internet. The joining player enters the host's code. If the host's network has strict NAT settings, the host and the joining player each enter the other's code. |
 | **Steam** | Joining through Steam. Needs a one-time setup: run `Set up Steam.bat` in the mod's folder. It asks before each step. |
 
 - **Connection panel:** everything network sits in one panel at the top of the lobby (the same before and during the game). <kbd>Triangle</kbd> opens it: show or hide your internet address, or turn Steam on or off. It also says whether your router's port can be reached and what friends can do. Your NAT code is always shown at the top, split in two for reading (`7F3K-9P2M`).
 - The lobby hides your internet address until you show it, and remembers your choice.
 - **Friend's code:** <kbd>Select</kbd> opens its window; typed, or pasted with <kbd>Ctrl</kbd>+<kbd>V</kbd> (spaces, hyphens and lower case are fine). The lobby remembers the last one you entered.
-- Both players need the same version of the mod. The game checks, and won't connect otherwise.
+- **Up to six players:** everyone joins the host. A joining PC can bring its own split-screen or multi-screen players along, so three on one PC and three on another make six.
+- Everyone needs the same version of the mod. The game checks, and won't connect otherwise.
 - When you join, you play by the host's game settings for that session. Your own `config.json` isn't changed.
 
 ### Local play
 
-A second player on the same PC presses <kbd>Start</kbd> on their controller in the lobby and picks **Split screen** or **Multi screen** on their seat's card.
+Another player on the same PC presses <kbd>Start</kbd> on their controller in the lobby and picks **Split screen** or **Multi screen** on their seat's card.
 
 - **Split screen**: one window for everyone, a pane for each player (side by side). It stays one window in the taskbar, Alt-Tab and fullscreen, in the same place and size as before the game started. What everyone sees at once, like a find told to everyone, is shown once across the window; your own menus and messages stay in your pane. Each sound plays once.
 - **Layout**: in the game's MULTIPLAYER screen, <kbd>Down</kbd> from the seat cards to **Layout** (split players only) picks how the panes sit: side by side or stacked for two; quadrants, or one player wide or tall, for three; quadrants for four.
@@ -145,15 +146,15 @@ A second player on the same PC presses <kbd>Start</kbd> on their controller in t
 
 <img width="1280" alt="Send items" src="https://github.com/user-attachments/assets/2398b616-7508-482b-8644-0676221f5d82" />
 
-Open your bag, go to the **Items** page, pick an item and press <kbd>Select</kbd>. It goes straight into the other player's bag. You can send while you're apart, too.
+Open your bag, go to the **Items** page, pick an item and press <kbd>Select</kbd>. It goes straight into another player's bag (with more than two of you, you pick who). You can send while you're apart, too.
 
 ### Shared key items
 
-Key items live on a key items tab both players share, so neither of you is ever missing a key. The Fishing Rod lives there too: once the story gives it, every player can use any town's fishing sign, alone or together.
+Key items live on a key items tab everyone shares, so nobody is ever missing a key. The Fishing Rod lives there too: once the story gives it, every player can use any town's fishing sign, alone or together.
 
 ### Shared storage
 
-Both players use the same storage, and both can have it open at the same time.
+Everyone uses the same storage, and you can all have it open at the same time.
 
 ### Bag upgrades
 
@@ -163,7 +164,7 @@ A bag upgrade counts for every profile in the save, including profiles made late
 
 <img width="1280" alt="Trade characters" src="https://github.com/user-attachments/assets/439a95bf-0cf8-4788-88e4-bbabc75de9e2" />
 
-Switch to any character you've unlocked, from the menu or the character ring (D-pad Down in a dungeon and in town, <kbd>Select</kbd> too in a dungeon; in town <kbd>Select</kbd> is the Georama's). If the other player has the character you want, you can trade with them. D-pad Up opens your element ring the same way. Each ring is your own: the game goes on for the others while it's open.
+Switch to any character you've unlocked, from the menu or the character ring (D-pad Down in a dungeon and in town, <kbd>Select</kbd> too in a dungeon; in town <kbd>Select</kbd> is the Georama's). If another player has the character you want, you can trade with them. D-pad Up opens your element ring the same way. Each ring is your own: the game goes on for the others while it's open.
 
 In town too: the Triangle menu's Allies page changes your character there the same way as in a dungeon, and asks for a trade when the other player has it. Toan still does the town's talking, shopping and Georama.
 
@@ -194,11 +195,11 @@ Some floors need a certain character. In co-op the floor's rule is met if **any*
 
 <img width="1280" alt="Fight together" src="https://github.com/user-attachments/assets/97e8b66d-b229-4457-acc0-ef47d5e14dce" />
 
-Both players fight on the same floor with their own character, weapon and lock-on. Monsters, drops and damage are the same on both screens. Each player's lock-on is drawn in their [colour](#player-colours) on both screens, so you can see who is on what.
+Everyone fights on the same floor with their own character, weapon and lock-on. Monsters, drops and damage are the same on both screens. Each player's lock-on is drawn in their [colour](#player-colours) on both screens, so you can see who is on what.
 
 Every player attacks as player 1 does, whichever character they are: press again during a swing to go on with the combo (Toan's five hits, Ungaga's three), and hold the button to charge and let go into the character's charge attack (Toan's leaping strike, Goro's smash). The rest of the buttons work for every player as for player 1 too: the element ring, the three quick-use slots and Dran's Feather.
 
-You see the other player, the monsters they are fighting and their damage numbers as far as the floor itself is drawn on your screen, and they go out of view with the walls around them. A monster only the other player is near sounds from where it is, so you don't hear their fights from across the floor.
+You see the other players, the monsters they are fighting and their damage numbers as far as the floor itself is drawn on your screen, and they go out of view with the walls around them. A monster only the other player is near sounds from where it is, so you don't hear their fights from across the floor.
 
 ### Reviving a player
 
@@ -206,7 +207,7 @@ A player who runs out of life lies down while the others play on. Walk up to the
 
 ### Leaving a floor
 
-When one player takes an exit, the other is asked if they want to come along. Say yes and you leave together. Say no and you stay; the door stays open for you to leave later on your own.
+When one player takes an exit, the others on the floor are asked if they want to come along. Say yes and you leave together. Say no and you stay; the door stays open for you to leave later on your own.
 
 Opening a door with a key never stops the other player: the door opens for everyone while they keep playing.
 
@@ -255,7 +256,7 @@ The world only pauses when everyone is paused. If you open a menu while your fri
 
 <img width="1280" alt="Fishing together" src="https://github.com/user-attachments/assets/ec1fb21c-326b-4d3a-a42e-395d1d7950e5" />
 
-Both players can use the fishing sign and fish at the same time, each with their own rod, camera and menu, in one pond with the same fish for everyone. The fish swim in the pond all the time, whether anyone is fishing or not, and every player sees the same ones. Anyone can catch any fish: a fish goes for the nearest bait, and if two hooks are on the same bite, the first to press Cross gets it (player 1 when you press together). A caught fish is gone for everyone, and a new one swims in about ten seconds later, so the pond never runs dry. You see the other player fishing in the world, with their rod and line, and the fish they land held up in their hand. Each fisher gets their own spot by the water: the first keeps the usual one, the next stands beside them along the bank.
+Everyone can use the fishing sign and fish at the same time, each with their own rod, camera and menu, in one pond with the same fish for everyone. The fish swim in the pond all the time, whether anyone is fishing or not, and every player sees the same ones. Anyone can catch any fish: a fish goes for the nearest bait, and if two hooks are on the same bite, the first to press Cross gets it (player 1 when you press together). A caught fish is gone for everyone, and a new one swims in about ten seconds later, so the pond never runs dry. You see the other player fishing in the world, with their rod and line, and the fish they land held up in their hand. Each fisher gets their own spot by the water: the first keeps the usual one, the next stands beside them along the bank.
 
 - **Fishing points are shared** by default: each player keeps their own points with their profile, and the fishing exchange shows and spends the total of everyone in the game. A catch goes to the catcher's own points; an exchange takes the price from everyone equally (when someone runs out, the others cover the rest). The fishing log shows the biggest catches of everyone who has played on the save, in the game now or not, each with the name of the player who caught it.
 - To show each player only their own instead, change the [`coop_fishing_shared` setting](#settings). Switching either way moves no points.
@@ -277,7 +278,7 @@ When the town's time of day changes, it changes for everyone at once: the light,
 
 ### Player colours
 
-Player 1 is pink and player 2 is teal, on both screens: map arrows, lock-on bars and markers.
+Each player has a colour, the same on every screen: map arrows, lock-on bars and markers. Player 1 is pink, 2 teal, 3 yellow, 4 green, 5 orange and 6 violet.
 
 ### Faces that move
 
@@ -285,7 +286,7 @@ Every player's character blinks, in town and on dungeon floors, with that charac
 
 ### Your partner on the map
 
-The map shows where the other player is, so you can always find each other.
+The map shows where the other players are, each in their colour, so you can always find each other.
 
 ### The party under your status
 
@@ -305,7 +306,7 @@ When you join someone, you play by the **host's** value for the settings marked 
 
 In the game's own Options page, each player keeps their own Clock, Dungeon Map, damage numbers, detail distance, Element Quick Select, Character Quick Select, Swap Keeps Lock-On, Always Win QTEs and Message Speed (your own talks show text at your speed; scenes everyone watches use player 1's). Time Speed, Trade Only Together and Transitions are player 1's for everyone, so they're dimmed on the other players' Options page.
 
-In co-op every player always has their own item bag and gilda, their own camera and their own menus, a floor or room whose story is unseen is entered together, a floor's exit gate opens the floor menu and asks the others to come along, and while linked the keyboard plays your controller and the mouse is left out. Older files' `coop_own_bags`, `coop_independent_cameras`, `coop_menus`, `coop_menu_panel`, `netplay_keyboard`, `netplay_controller_only`, `netplay_delay`, `area_card_coop_only`, `coop_story_gather`, `coop_gate_picker` and `coop_whereis` (where everyone is lives in [the party rows](#the-party-under-your-status) now) are no longer used: the game skips them and leaves them out the next time it saves.
+In co-op every player always has their own item bag and gilda, their own camera and their own menus, a floor or room whose story is unseen is entered together, a floor's exit gate opens the floor menu and asks the others to come along, and while linked the keyboard plays your controller and the mouse only turns your own camera. Older files' `coop_own_bags`, `coop_independent_cameras`, `coop_menus`, `coop_menu_panel`, `netplay_keyboard`, `netplay_controller_only`, `netplay_delay`, `area_card_coop_only`, `coop_story_gather`, `coop_gate_picker` and `coop_whereis` (where everyone is lives in [the party rows](#the-party-under-your-status) now) are no longer used: the game skips them and leaves them out the next time it saves.
 
 ### Playing together
 
