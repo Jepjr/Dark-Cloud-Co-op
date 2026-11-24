@@ -467,6 +467,24 @@ SpawnStand g_merge_place; // coop-localfix: where TownMergedOutdoors put her at 
 bool       g_stand_after_event = false; // coop-soakfix3: her stand waits for the town event's end (kSpawnAfterEvent; every copy alike)
 bool       TownGroundAt(float x, float y, float z, float *ground, int *kind); // (below)
 
+// coop-foldstands (v0.3 same rules: one apply path for every player's stand): the body in scope (CurTown) stood at pos facing yaw, still:
+// its walker's place, its frame and its model. Player 2's load (PlaceAfterLoad), a seat's load and the host's word for a seat
+// (ApplySeatStand) each set it by hand. (Who takes spot 2 when a stand falls on a body still differs: player 2's merge arriver rule
+// against a seat's free spot round Toan, the merge protocol's: wave 4's.)
+void BodyToStand(const float *pos, float yaw) {
+    CurTown().pos[0] = pos[0];
+    CurTown().pos[1] = pos[1];
+    CurTown().pos[2] = pos[2];
+    CurTown().pos[3] = 1.0f;
+    CurTown().velocity[0] = CurTown().velocity[1] = CurTown().velocity[2] = 0.0f;
+    if (CurTown().body != nullptr && CurTown().body->frame != nullptr) {
+        CurTown().body->frame->SetPosition(CurTown().pos);
+        CurTown().body->frame->SetRotation(0.0f, yaw, 0.0f);
+        CurTown().body->SetPosition(CurTown().pos);
+        CurTown().body->SetRotation(0.0f, yaw, 0.0f);
+    }
+}
+
 void PlaceAfterLoad(const char *reason) {
     SpawnStand stand;
 
@@ -536,11 +554,7 @@ void PlaceAfterLoad(const char *reason) {
         }
     }
 
-    CurTown().velocity[0] = CurTown().velocity[1] = CurTown().velocity[2] = 0.0f;
-    CurTown().body->frame->SetPosition(CurTown().pos);
-    CurTown().body->frame->SetRotation(0.0f, yaw, 0.0f);
-    CurTown().body->SetPosition(CurTown().pos);
-    CurTown().body->SetRotation(0.0f, yaw, 0.0f);
+    BodyToStand(CurTown().pos, yaw);
     if (hers && stand.arriver == kSpawnAfterEvent) {
         g_stand_after_event = true;
         moved = "her stand waits for the town event's end";
@@ -9059,16 +9073,10 @@ static void ApplySeatStand(int sender, const NetCommand &command, std::int64_t t
     TownWalker &seat = g_towns[player - 1];
 
     seat.indoor = (command.a & 8) != 0;
-    seat.pos[0] = stand.pos[0];
-    seat.pos[1] = stand.pos[1];
-    seat.pos[2] = stand.pos[2];
-    seat.pos[3] = 1.0f;
-    seat.velocity[0] = seat.velocity[1] = seat.velocity[2] = 0.0f;
-    if (seat.body != nullptr && seat.body->frame != nullptr) {
-        seat.body->frame->SetPosition(seat.pos);
-        seat.body->frame->SetRotation(0.0f, stand.yaw, 0.0f);
-        seat.body->SetPosition(seat.pos);
-        seat.body->SetRotation(0.0f, stand.yaw, 0.0f);
+    {
+        coop::BodyScope body(player - 1); // (coop-foldstands: the one apply, in its body's scope)
+
+        BodyToStand(stand.pos, stand.yaw);
     }
     std::fprintf(stderr, "seats: player %d stands where its own copy had it, (%.0f %.0f %.0f), at link tick %lld\n", player, stand.pos[0], stand.pos[1],
                  stand.pos[2], (long long) tick);
@@ -9130,13 +9138,8 @@ static void TownWalkerStep(int player, bool stand) {
                      PartnerWeaponBlock());
         // coop-six6 (4h, N8/S3): its stand on this map (the group's word as it came back, or a resync's header): there, not where the load put it
         if (coop::SpawnStand seat_stand; CurTown().body != nullptr && coop::SpawnTakeStandFor(player, EdInteriorFlag != 0 ? (MapNo | coop::kIndoorStand) : MapNo, &seat_stand)) {
-            std::copy(seat_stand.pos, seat_stand.pos + 3, CurTown().pos);
-            CurTown().pos[3] = 1.0f;
             CurTown().indoor = EdInteriorFlag != 0;
-            CurTown().body->frame->SetPosition(CurTown().pos);
-            CurTown().body->frame->SetRotation(0.0f, seat_stand.yaw, 0.0f);
-            CurTown().body->SetPosition(CurTown().pos);
-            CurTown().body->SetRotation(0.0f, seat_stand.yaw, 0.0f);
+            BodyToStand(seat_stand.pos, seat_stand.yaw); // (coop-foldstands: the one apply)
             std::fprintf(stderr, "seats: player %d's town body at its stand (%.0f %.0f %.0f) after its load\n", player, seat_stand.pos[0], seat_stand.pos[1],
                          seat_stand.pos[2]);
         }
