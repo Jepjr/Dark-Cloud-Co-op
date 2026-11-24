@@ -24,6 +24,7 @@
 #include "coop/coop_whereis.hpp"
 #include "coop/coop_worlds.hpp"
 #include "coop/netplay.hpp"
+#include "gfx/gfx.hpp" // coop-partyanchor: the rows' edge anchor
 
 #include <unordered_map>
 #include <algorithm>
@@ -561,7 +562,34 @@ bool PartyRowsOn() {
     return Enabled() && !Mutated("hud_rows_off");
 }
 
+// coop-partyanchor (Jep 11-23, his 2553x721 pane in town: the rows floated near the middle left): the rows are laid out in the HUD's 640 by
+// 448 places, and a window wider than the frame shows past it; each of their draws goes to the frame's left and top edges as retail's own
+// status block's (gameloop's kStatusAnchor: its life and weapon rows to the left edge) and the clock's and minimap's to the right, so they
+// sit kLeft from the window's left edge at any aspect, in town and on floors. DC_COOP_MUTATE=partyrows_unanchored (twin): where the frame
+// puts them, as before. And (Jep: our boxes never over the game's UI) none while this player has a game menu, shop, talk or event up on its
+// own screen (CoopWorldsOwnUiOpen), as retail's HUD goes; back on its close. DC_COOP_MUTATE=partyrows_over_menus (twin): drawn over them.
 int DrawPartyRows(float top_f) {
+    const bool hidden = CoopWorldsOwnUiOpen() && !Mutated("partyrows_over_menus");
+
+    if (static int was = -1; TestEnv("DC_COOP_TEST_PARTYHUD") != nullptr && was != (hidden ? 1 : 0)) {
+        was = hidden ? 1 : 0;
+        std::fprintf(stderr, "coop-partyhud: copy of p%d rows %s at link tick %lld\n", NetplayLocalPlayer(),
+                     hidden ? "hidden (its player's game UI is up)" : "shown", NetplayLinkTick());
+    }
+    if (hidden) {
+        return (int) top_f;
+    }
+    gfx::UiAnchorScope edge(Mutated("partyrows_unanchored") ? gfx::CurrentUiAnchor() : gfx::UiAnchor::Side(-1, -1));
+
+    // (the test's: each change of the frame's visible left, a pane's size changing with it)
+    if (static long said = 1L << 30; TestEnv("DC_COOP_TEST_PARTYHUD") != nullptr && said != std::lround(gfx::VisibleLogicalRect(gfx::kMainTarget).x)) {
+        const gfx::LogicalRect visible = gfx::VisibleLogicalRect(gfx::kMainTarget);
+
+        said = std::lround(visible.x);
+        std::fprintf(stderr, "coop-partyhud: copy of p%d rows anchored %s: the frame's visible left %.0f, the rows' left %.0f from the window's left edge\n",
+                     NetplayLocalPlayer(), Mutated("partyrows_unanchored") ? "no" : "left and top", visible.x,
+                     Mutated("partyrows_unanchored") ? (float) kLeft - visible.x : (float) kLeft);
+    }
     // (test_faces, Ruby's face: the rows' first draws in a town load the wheel's face sheet, the status sheets and the mark's into the
     // texture table; a fixture put back after that has none of them, and the GS memory a face kit's plate stood on held a colour image
     // then. Nothing of the rows is drawn, so nothing loaded, while a fixture's load is still to come. DC_COOP_MUTATE=partyrows_before_load

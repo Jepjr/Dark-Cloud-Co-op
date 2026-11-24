@@ -13311,6 +13311,28 @@ bool CoopWorldsCallFree() {
     return CallFree();
 }
 
+// coop-partyanchor (Jep 11-23, his rule: our boxes never draw over the game's UI): this copy's own player has a game UI up on its screen: a
+// menu of the game's (the Triangle menu, a town's own menu, a shared lobby screen), and as the call's rule reads it: on a floor anything
+// but plain play (a shop, a talk, an event, the entrance's floor menu), in a town a talk's message window or any mode but the walk
+// (indoors, the room's own walk).
+bool CoopWorldsOwnUiOpen() {
+    const int self = Player();
+
+    if (coop::FullMenuOpenFor(self) || coop::PlayerInMenu(self)) {
+        return true;
+    }
+    if (mode == GAME_MODE_DUNGEON) {
+        return !(CoopPlainPlay() && BtGameModeFlag == BT_GAME_MODE_PLAY && BtEventMode == 0);
+    }
+    if (mode == GAME_MODE_EDIT) {
+        if (EdSystemMesCheck() != 0) {
+            return true;
+        }
+        return EdInteriorFlag != 0 ? !CoopTownIndoorWalks() : ::GameMode != ED_MODE_WALK;
+    }
+    return false;
+}
+
 // (the diagnostic's: what CallFree read)
 void CoopWorldsCallFreeWhy(char *out, int size) {
     const int n = std::snprintf(out, size, "mode %d game mode %d message %d interior %d menu %d indoor walk %d", (int) mode, (int) GameMode, (int) EdSystemMesCheck(),

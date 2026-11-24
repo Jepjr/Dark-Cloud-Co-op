@@ -300,6 +300,7 @@ long long CoopWorldsApartTicks();
 void CoopWorldsTradeSend(int step, int a, int b, int c);
 int  CoopWorldsPeerMember();
 bool CoopWorldsCallFree(); // apart: this copy's player is free to be asked (the call's rule)
+bool CoopWorldsOwnUiOpen(); // coop-partyanchor: this copy's own player has a game menu, shop, talk or event up on its screen
 void CoopWorldsCallFreeWhy(char *out, int size);
 bool CoopWorldsPeerHeardHere();
 bool CoopWorldsPeerHeard(); // cand1111b: apart, and the other copy has been heard since the split (anywhere)
