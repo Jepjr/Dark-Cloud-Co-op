@@ -507,39 +507,52 @@ void ApplyPick(int player, const NetCommand &command, std::int64_t tick) {
     // (inside her menu's view, the twin's, his member is the one OwnerViewBegin kept)
     const int his = g_full.player_chara >= 0 ? g_full.player_chara : UserStatus->cur_chara;
 
-    if (player == 2 && picked != CurBody().loaded_chara) {
-        if (picked == his) {
-            AskSwap(1, picked);
-        } else if (PromptTradeHolder(picked, 1) >= 2) {
-            AskSwap(1, picked); // coop-six6: a member player 3-6 plays is asked of them
-        } else if (Pickable(picked) && !SetPick(1, picked, MemberWhy::kPick)) {
-            MemberRefused(1, picked, MemberWhy::kPick);
+    if (player == 1) {
+        if (picked != CurBody().loaded_chara) {
+            std::printf("coop-localmenu: player 1's pick of member %d: not carried by a command yet\n", picked);
+            return;
         }
-    } else if (player == 1 && picked == CurBody().loaded_chara) {
         AskSwap(0, picked);
-    } else if (player >= 3 && player <= kMaxPlayers && picked >= 0 && picked < 6 && picked != Member(player - 1) && !Mutated("pick_partner_only")) {
-        // coop-six5 M5: players 3-6's own menus pick their own member on every copy on one tick: a member joined and with life that
-        // nobody holds is taken (their body loads it, StepSeatBody); one another player holds is refused for now, said in its own
-        // line: the trade question (coop_prompt) asks and answers between players 1 and 2 alone (wave 6's to extend over N: then
-        // AskSwap(player - 1, picked) here; six-wave5.md). DC_COOP_MUTATE=pick_partner_only
-        // (twin): not carried, as before.
-        const bool free = MemberFree(player - 1, picked, MemberWhy::kPick);
-        const bool joined = MemberAvailable(UserStatus, picked) && UserStatus->hp[picked] > 0;
-
-        // coop-six6 (wave 6 item 2): one another player plays is asked of them (the trade question over N), as player 2's pick of his.
-        if (PromptTradeHolder(picked, player - 1) >= 0) {
-            AskSwap(player - 1, picked);
-            std::printf("coop-localmenu: player %d's pick of member %d asks its player at link tick %lld\n", player, picked, (long long) tick);
-            return;
-        }
-        if (!free || !joined || !SetPick(player - 1, picked, MemberWhy::kPick)) {
-            MemberRefused(player - 1, picked, MemberWhy::kPick);
-            std::printf("coop-localmenu: player %d's pick of member %d refused at link tick %lld (%s)\n", player, picked, (long long) tick,
-                        !free ? "another player holds it: a trade with players 3-6 waits for the question's" : !joined ? "not joined or no life" : "refused");
-            return;
-        }
-    } else {
+        std::printf("coop-localmenu: player 1's pick of member %d applied at link tick %lld\n", picked, (long long) tick);
+        return;
+    }
+    if (player > kMaxPlayers || (player >= 3 && Mutated("pick_partner_only"))) {
         std::printf("coop-localmenu: player %d's pick of member %d: not carried by a command yet\n", player, picked);
+        return;
+    }
+    // coop-foldmenus (v0.3 same rules: one path for players 2-6): player 2's pick and players 3-6's were two paths with two rules: hers
+    // took Pickable (a party of one's stand-ins, a member left on a floor) and kept quiet on a member she could not take (no refusal
+    // sound, its log "applied"); theirs refused out loud but by a rule of their own (joined and with life: no stand-ins, no member
+    // left). Now each player's pick is one rule, its own body in scope: the member it plays already, nothing; one another player
+    // plays, that player asked (his by the member his menu's view kept); else Pickable and free, taken (SetPick), or refused out loud.
+    // DC_COOP_MUTATE=pick_paths_two (twin): player 2's pick by its old path, as before.
+    if (player == 2 && Mutated("pick_paths_two")) {
+        if (picked != CurBody().loaded_chara) {
+            if (picked == his || PromptTradeHolder(picked, 1) >= 2) {
+                AskSwap(1, picked);
+            } else if (Pickable(picked) && !SetPick(1, picked, MemberWhy::kPick)) {
+                MemberRefused(1, picked, MemberWhy::kPick);
+            }
+        }
+        std::printf("coop-localmenu: player %d's pick of member %d applied at link tick %lld\n", player, picked, (long long) tick);
+        return;
+    }
+    const int slot = player - 1;
+    BodyScope body(BodySlotOf(player));
+
+    if (picked == CurBody().loaded_chara) {
+        std::printf("coop-localmenu: player %d's pick of member %d: its own already at link tick %lld\n", player, picked, (long long) tick);
+        return;
+    }
+    if (picked == his || PromptTradeHolder(picked, slot) >= 0) {
+        AskSwap(slot, picked);
+        std::printf("coop-localmenu: player %d's pick of member %d asks its player at link tick %lld\n", player, picked, (long long) tick);
+        return;
+    }
+    if (!Pickable(picked) || !SetPick(slot, picked, MemberWhy::kPick)) {
+        MemberRefused(slot, picked, MemberWhy::kPick);
+        std::printf("coop-localmenu: player %d's pick of member %d refused at link tick %lld (%s)\n", player, picked, (long long) tick,
+                    !MemberFree(slot, picked, MemberWhy::kPick) ? "another player holds it" : "not joined, no life or left on a floor");
         return;
     }
     std::printf("coop-localmenu: player %d's pick of member %d applied at link tick %lld\n", player, picked, (long long) tick);
@@ -1396,12 +1409,16 @@ int LocalGameLoop() {
             open = BattleMenuCursor();
             // coop-six5 M5 test hook (DC_COOP_TEST_MENU_PICK=<player>:<member>): at its 30th tick that player's menu picks the member,
             // through the Members page's own hook (MenuCharaChange), as its Cross on a member does.
-            if (static const char *pick = TestEnv("DC_COOP_TEST_MENU_PICK"); pick != nullptr && std::atoi(pick) == g_local.owner && g_local.ticks == 30 &&
-                std::strchr(pick, ':') != nullptr && UserStatus != nullptr) {
-                const int wanted = std::atoi(std::strchr(pick, ':') + 1);
+            // (coop-foldmenus: P:M,P:M,... each player's own pick)
+            static const char *pick = TestEnv("DC_COOP_TEST_MENU_PICK");
+            for (const char *at = pick; at != nullptr && g_local.ticks == 30 && UserStatus != nullptr; at = std::strchr(at, ','), at = at != nullptr ? at + 1 : nullptr) {
+                int who = 0, wanted = -1;
 
-                std::printf("coop-localmenu: test: player %d's menu picks member %d\n", g_local.owner, wanted);
-                MenuCharaChange(wanted);
+                if (std::sscanf(at, "%d:%d", &who, &wanted) == 2 && who == g_local.owner) {
+                    std::printf("coop-localmenu: test: player %d's menu picks member %d\n", g_local.owner, wanted);
+                    MenuCharaChange(wanted);
+                    break;
+                }
             }
             MenuPackTrace(); // coop-servecrash: the chestmenu hook on a local menu too
             // coop-downmenu: the ring of a downed player's menu comes up with its hand on the Move icon (the fifth: Items, Weapons,
