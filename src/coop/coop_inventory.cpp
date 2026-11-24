@@ -789,46 +789,58 @@ int BagCount(int item) {
     return Held(BodyBag().pack, item);
 }
 
-Send SendItem(int from, int item) {
-    SoundOwner sound(from); // coop-menuse: the sender's refuse
-    const char *to_name = kPlayerNames[from == 1 ? 1 : 0];
+// coop-foldbags (v0.3 same rules: one path for every sender): the field send (Select with Square, the bag screen's Select) took its
+// receiver, its bags and its words two ways: player 2's bag or the body in scope's, the receiver's name from a two-name table ("Sent
+// Bread to Xiao" whoever played her, "Toan's bag is full" whoever played him) and its logs' other player by the two-player rule OtherOf (player 3's
+// "P3->P0"), with a second log line for players 3-6 alone. Now the receiver is SendReceiver's (the one rule the send list's old
+// commands read), each side's bag its player's own (player 1 the game's pack, every other player OwnBagOf), its words the receiver's
+// shown name (NetplayShownName, as every notice of ours), and one log line for every sender.
+// DC_COOP_MUTATE=send_two_names (twin): the two-name table's words, as before.
+namespace {
+int SendReceiver(int sender);
+} // namespace
 
-    if (!OwnBags()) {
+Send SendItem(int from, int item) {
+    SoundOwner  sound(from); // coop-menuse: the sender's refuse
+    const int   to = SendReceiver(from);
+    std::string to_name = Mutated("send_two_names") ? kPlayerNames[from == 1 ? 1 : 0] : NetplayShownName(to);
+
+    if (!OwnBags() || from < 1 || from > kMaxPlayers) {
         return Send::kOff;
     }
 
     if (item < ITEM_DUNGEON_START) {
         SndSePlay(MENU_SOUND_REFUSE, -1, 0);
         Notice("Nothing to send");
-        std::printf("coop-inv: send P%d->P%d refused: no item picked\n", from, coop::OtherOf(from));
+        std::printf("coop-inv: send P%d->P%d refused: no item picked\n", from, to);
         return Send::kNone;
     }
 
     if (!BagItem(item) || StoryItem(item)) {
         SndSePlay(MENU_SOUND_REFUSE, -1, 0);
         Notice(Name(item) + " stays with " + NetplayShownName(1)); // (D8: the story's owner, player 1, by name)
-        std::printf("coop-inv: send P%d->P%d item %d refused: a story item\n", from, coop::OtherOf(from), item);
+        std::printf("coop-inv: send P%d->P%d item %d refused: a story item\n", from, to, item);
         return Send::kStory;
     }
 
-    // (coop-six6: a player 3-6's own bag, the body in scope's: its field send goes to player 1, as hers does)
-    P2Bag        &sender = from >= 3 ? BodyBag() : Bag();
-    ITEM_PACK    &source = from == 1 ? UserStatus->item_pack : sender.pack;
-    ITEM_PACK    &target = from == 1 ? Bag().pack : UserStatus->item_pack;
-    std::int32_t *source_vol = from == 1 ? UserStatus->active_item_vol : sender.active_item_vol;
+    // (each side's own bag: player 1's the game's pack, another player's its own, OwnBagOf: player 3-6's g_more, as BodyBag's)
+    P2Bag        *sender = from == 1 ? nullptr : OwnBagOf(from);
+    P2Bag        *receiver = to == 1 ? nullptr : OwnBagOf(to);
+    ITEM_PACK    &source = sender == nullptr ? UserStatus->item_pack : sender->pack;
+    ITEM_PACK    &target = receiver == nullptr ? UserStatus->item_pack : receiver->pack;
+    std::int32_t *source_vol = sender == nullptr ? UserStatus->active_item_vol : sender->active_item_vol;
 
     if (Held(source, item) <= 0) {
         SndSePlay(MENU_SOUND_REFUSE, -1, 0);
-        std::printf("coop-inv: send P%d->P%d item %d refused: none to send\n", from, coop::OtherOf(from), item);
+        std::printf("coop-inv: send P%d->P%d item %d refused: none to send\n", from, to, item);
         return Send::kNone;
     }
 
     // A full bag refuses before anything leaves the sender (the invfull twin skips the check).
     if (!HasRoom(target) && !Mutated("invfull")) {
         SndSePlay(MENU_SOUND_REFUSE, -1, 0);
-        Notice(std::string(to_name) + "'s bag is full");
-        std::printf("coop-inv: send P%d->P%d item %d refused: the bag is full (%d/%d)\n", from, coop::OtherOf(from), item, Carried(target),
-                    target.num);
+        Notice(to_name + "'s bag is full");
+        std::printf("coop-inv: send P%d->P%d item %d refused: the bag is full (%d/%d)\n", from, to, item, Carried(target), target.num);
         return Send::kFull;
     }
 
@@ -848,12 +860,8 @@ Send SendItem(int from, int item) {
 
     SndSePlay(SE_ITEM_GET, -1, 0);
     Notice("Sent " + Name(item) + " to " + to_name);
-    std::printf("coop-inv: send P%d->P%d item %d (uses %d) at tick %d: sent; P1 has %d, P2 has %d\n", from, coop::OtherOf(from), item, volume, g_ticks,
-                Held(UserStatus->item_pack, item), Held(Bag().pack, item));
-    if (from >= 3) {
-        std::fprintf(stderr, "coop-inv: field send P%d->P1 item %d (uses %d) at link tick %lld: sent; P1 has %d, P%d has %d, P2 has %d\n", from, item, volume,
-                     (long long) NetplayLinkTick(), Held(UserStatus->item_pack, item), from, Held(sender.pack, item), Held(Bag().pack, item));
-    }
+    std::printf("coop-inv: send P%d->P%d item %d (uses %d) at link tick %lld: sent; P%d has %d, P%d has %d (\"Sent %s to %s\")\n", from, to, item,
+                volume, (long long) NetplayLinkTick(), from, Held(source, item), to, Held(target, item), Name(item).c_str(), to_name.c_str());
     return Send::kSent;
 }
 
@@ -1613,15 +1621,24 @@ void InventoryTestSend(ITEM_PACK &pack, int item) {
 
 // coop-six test hook (DC_COOP_TEST_SEAT_SLOT=<seat>): that played seat's own bag gets a Bread in its quick-use slot 1, its D-pad's
 // pick, for its Square; once, as its body first loads (StepSeatBody), on every copy alike.
+// (coop-foldbags: a list, <player>[:<item>],...; player 2's own bag too, once after the fixture's load: InventoryStep)
 void InventoryTestSeatSlot(int player) {
-    if (TestEnvInt("DC_COOP_TEST_SEAT_SLOT", 0) != player || !NetplaySeatPlays(player)) {
+    const char *spec = TestEnv("DC_COOP_TEST_SEAT_SLOT");
+    int         item = -1;
+
+    for (const char *at = spec; at != nullptr && item < 0; at = std::strchr(at, ','), at = at != nullptr ? at + 1 : nullptr) {
+        if (std::atoi(at) == player) {
+            // coop-six6: DC_COOP_TEST_SEAT_SLOT=<player>:<item> another item than a Bread (a bomb for the throw test)
+            const char *colon = std::strchr(at, ':');
+            const char *comma = std::strchr(at, ',');
+
+            item = colon != nullptr && (comma == nullptr || colon < comma) ? std::atoi(colon + 1) : (int) ITEM_BREAD;
+        }
+    }
+    if (item < 0 || (player >= 3 && !NetplaySeatPlays(player)) || OwnBagOf(player) == nullptr) {
         return;
     }
-    P2Bag &bag = MoreBag(player - 1);
-    // coop-six6: DC_COOP_TEST_SEAT_SLOT=<player>:<item> another item than a Bread (a bomb for the throw test)
-    const char *spec = TestEnv("DC_COOP_TEST_SEAT_SLOT");
-    const char *colon = spec != nullptr ? std::strchr(spec, ':') : nullptr;
-    const int   item = colon != nullptr ? std::atoi(colon + 1) : (int) ITEM_BREAD;
+    P2Bag &bag = *OwnBagOf(player);
 
     bag.pack.quick_item_slot[0] = (s16) item;
     bag.pack.quick_item_qty[0] = 1;
@@ -2212,6 +2229,10 @@ void BagSizeStep() {
 
 void InventoryStep(bool playing) {
     g_ticks++;
+    if (static bool slotted = false; !slotted && NetplayStateFileLoaded() && !NetplayStateLoadPending() && UserStatus != nullptr) {
+        slotted = true;
+        InventoryTestSeatSlot(2); // (coop-foldbags test hook: player 2's own quick slot, DC_COOP_TEST_SEAT_SLOT=2)
+    }
 
     if (g_notice_ticks > 0) {
         g_notice_ticks--;

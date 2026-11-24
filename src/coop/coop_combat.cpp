@@ -3426,7 +3426,7 @@ bool CombatInput(const InputPadState &live_pad, bool live_cross_pressed) {
                     UseItem(CurCombat().item, true);
                 }
             } else if ((buttons & kInputSelect) != 0 && OwnBags()) {
-                SendItem(2, CurCombat().item);
+                SendItem(BodyPlayer(), CurCombat().item); // coop-foldbags: its own number, as players 3-6's (the partner body's: 2)
             } else if (OpenKeyPick()) { // coop-keypick: her own picker at a gate's lock, the game plays on
                 return true;
             } else if (const int task_before = MenuTaskNow(); MenuNotePrompt(InteractItem(), task_before)) { // coop-p2keys: a gate's lock that wants an item
