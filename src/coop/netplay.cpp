@@ -7153,7 +7153,17 @@ void SlackTake(const Packet &packet) {
     if (std::chrono::steady_clock::now() >= LinkPeer().rtt_quiet_until && SlackLive(g_link.player) && SlackLive(from)) {
         const std::int64_t trip = std::clamp<std::int64_t>(g_link.tick - (std::int64_t) packet.send_tick + (g_slack.waiting ? 1 : 0), 0, 100);
 
+        // (tests: DC_NETPLAY_TEST_SLACK_TRACE=N: a trip of N ticks or more measured here, or told of this copy's, is said)
+        if (static const int trace = TestEnvInt("DC_NETPLAY_TEST_SLACK_TRACE", 0); trace > 0 && trip >= trace) {
+            std::fprintf(stderr, "netplay: test: slack: player %d's packet sent at its tick %u read at tick %lld: trip %lld\n", from, packet.send_tick,
+                         (long long) g_link.tick, (long long) trip);
+        }
         SlackKeep(g_slack.seen[from - 1], (int) trip, g_link.tick);
+    }
+    if (static const int trace = TestEnvInt("DC_NETPLAY_TEST_SLACK_TRACE", 0); trace > 0 && packet.trip[g_link.player - 1] != kSlackNone &&
+                                                                                   packet.trip[g_link.player - 1] >= trace) {
+        std::fprintf(stderr, "netplay: test: slack: player %d's packet (its tick %u) says this copy's took %d ticks [link tick %lld]\n", from, packet.send_tick,
+                     (int) packet.trip[g_link.player - 1], (long long) g_link.tick);
     }
     if (const int said = packet.trip[g_link.player - 1]; said != kSlackNone) {
         SlackKeep(g_slack.told, said, g_link.tick);
@@ -18226,7 +18236,12 @@ void FreezeTest(std::int64_t tick) {
         std::fflush(stderr);
         return;
     }
-    if (std::strncmp(spec, "synced:", 7) != 0 || !NetplayStateFileChecked()) {
+    // coop-joinhold: =joined:MS: frozen whole MS on the tick after a catch-up's lockstep began (a star joiner's first ticks, its body's load:
+    // the host holds it from its first own tick)
+    const bool joined = std::strncmp(spec, "joined:", 7) == 0;
+
+    if (joined ? !(g_test_lockstep_from >= 0 && !g_catch.active && tick > g_test_lockstep_from)
+               : (std::strncmp(spec, "synced:", 7) != 0 || !NetplayStateFileChecked())) {
         return;
     }
     done = true;
@@ -18500,6 +18515,18 @@ static void HoldRelayRest(int player, std::int64_t tick) {
         out.checksum_frame = kNone;
         out.resync_tick = kNone;
         out.echo_ms = kNone;
+        // coop-joinhold (test_replaysums' talk through a join, 2 of 3 HANG: a star joiner held from its first own tick, its rest relayed to
+        // player 2): this packet is the host's, not the held copy's, and said no tick of its: its send_tick 0 (and trips 0) read on player
+        // 2's copy as player 3's packets sent at tick 0, trip 100 ticks; player 2 told player 3 so, whose input delay grew a tick a tick to
+        // 30 while it played the hold; at the release its first read filled 30 frames at once, a tick packet carries the newest 8, and the
+        // host never had its pads for the release tick: the host and player 2 waited there, player 3 a tick on. No trip and no word on
+        // trips here. DC_NETPLAY_MUTATE=hold_rest_tick_zero (twin): tick 0 and trips 0, as before.
+        if (!NetplayMutated("hold_rest_tick_zero")) {
+            out.send_tick = kNone;
+            for (std::int8_t &trip : out.trip) {
+                trip = (std::int8_t) kSlackNone;
+            }
+        }
         for (int i = 0; i < kResend; i++) {
             const std::int64_t frame = top - i;
 
