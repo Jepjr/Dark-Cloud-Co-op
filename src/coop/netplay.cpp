@@ -1647,12 +1647,22 @@ Solo g_solo;
 // the tick: [1] the sum, [2-4] its stage parts), kept by the joiner's replay for its own sum of the tick.
 constexpr std::int32_t kWhatHostSum = 0x53554D53;      // "SMUS"
 constexpr std::int32_t kWhatHostSumParts = 0x50554D53; // "SMUP": [1] the seats' part, [2] the town's modes, [3] the menus' bits, [4] the presentation
+// coop-replayseats (rca-1125 A, step 2): the host's copy set from a tick on ([1] the set), recorded whenever it changes while a star join
+// records (and at the recording's first tick): the joiner's replay plays the players the group played, tick by tick
+constexpr std::int32_t kWhatHostCopies = 0x50434F43; // "COCP"
+// coop-replayseats: stage 1's parts beside a host's sum: [1] the first carried part's index (or -1: [2] rand, [3] task | view << 8 | event
+// mode << 16), [2-4] three carried parts' hashes from it
+constexpr std::int32_t kWhatHostStage1 = 0x31534753; // "SGS1"
+std::vector<std::pair<std::int64_t, std::uint8_t>> g_replay_copies; // a star joiner's replay: the host's sets as its recording has them, each from its tick
 struct HostSum {
     std::int64_t  tick;
     std::uint32_t sum;
     std::uint32_t stages[3];
     std::uint32_t parts[4] = {};
     bool          has_parts = false;
+    std::uint32_t carried[18] = {}; // (coop-replayseats: stage 1's carried parts, the host's)
+    std::uint32_t rand = 0, modes = 0;
+    bool          has_stage1 = false;
 };
 std::vector<HostSum> g_host_sums;
 std::int64_t         g_host_sum_command_at = -1; // the last recorded command's tick the replay applied (the host's sum is before its tick's commands)
@@ -4047,6 +4057,7 @@ bool Begin(const NetplayHello &mine) {
     const InputPadState solo_previous[2] = {g_link.previous[0], g_link.previous[1]};
 
     g_catch = Catch{};
+    g_replay_copies.clear(); // coop-replayseats: a new link's own
     g_host_sums.clear(); // coop-replaysums: a new link's own
     g_host_sum_parted = false;
     g_host_sum_said = false;
@@ -5240,8 +5251,39 @@ struct Parts {
 Parts g_parts;
 Parts g_parts_at[8];
 
+int         CarriedCount();      // (below, by kCarried)
+const char *CarriedName(int i); // (below)
+
+// Test hook (DC_NETPLAY_TEST_PARTNER_TICKS=<from>-<to>; coop-replayseats): the host's recorded ticks and the joiner's replayed ones say
+// player 2's body, and its pad lane at each tick of the range, so the first tick they part on can be named.
+void TestPartnerTick(std::int64_t tick, const char *where) {
+    static long long from = -1, to = -1;
+    static bool      read = false;
+
+    if (!read) {
+        read = true;
+        if (const char *range = TestEnv("DC_NETPLAY_TEST_PARTNER_TICKS"); range != nullptr) {
+            std::sscanf(range, "%lld-%lld", &from, &to);
+        }
+    }
+    if (from < 0 || tick < from || tick > to) {
+        return;
+    }
+    const auto rec = [](std::int64_t at) {
+        const std::size_t i = (std::size_t) at * 2 + 1;
+
+        return g_solo.replay && at >= 0 && i < g_solo.pads.size() ? g_solo.pads[i] : Neutral();
+    };
+
+    std::fprintf(stderr, "netplay: test: partner at tick %lld (%s, player %d, link tick %lld): out %g (%.4f %.4f %.4f) Toan (%.4f %.4f) pad2 %04x stick %d %d steer %d town modes %08x menus %08x; recorded pad2 here %d %d, next %d %d\n",
+                 (long long) tick, where, g_link.player, (long long) g_link.tick, g_parts.partner_out[0], g_parts.partner_out[1], g_parts.partner_out[2],
+                 g_parts.partner_out[3], g_parts.town[0], g_parts.town[2], (unsigned) g_link.synced[1].buttons, (int) g_link.synced[1].left_x, (int) g_link.synced[1].left_y,
+                 (int) g_link.synced[1].steer, g_parts.town_modes, g_parts.in_menu, rec(tick).left_x, rec(tick).left_y, rec(tick + 1).left_x, rec(tick + 1).left_y);
+}
+
 // The joiner's replay, at its checksum of tick: the host's of the same tick, if the recording has it: alike, or the first stage that differs.
 void ReplaySumCompare(std::int64_t tick, std::uint32_t sum) {
+    TestPartnerTick(tick, "replay");
     if (!g_solo.replay || g_host_sums.empty()) {
         return;
     }
@@ -5273,6 +5315,19 @@ void ReplaySumCompare(std::int64_t tick, std::uint32_t sum) {
                          (long long) tick, sum, host.sum, stage, g_parts.stages[0], g_parts.stages[1], g_parts.stages[2], host.stages[0], host.stages[1],
                          host.stages[2], command ? " (a recorded command on this tick: the host's sum is before it)" : "",
                          g_host_sum_parted ? "" : " [the first]");
+            if (host.has_stage1 && host.stages[0] != g_parts.stages[0]) { // (coop-replayseats: inside stage 1)
+                std::string differ;
+
+                for (int c = 0; c < CarriedCount() && c < 18; c++) {
+                    if (host.carried[c] != g_parts.carried[c]) {
+                        differ += std::string(differ.empty() ? "" : ", ") + CarriedName(c);
+                    }
+                }
+                const std::uint32_t modes = ((std::uint32_t) g_parts.task & 0xFF) | (std::uint32_t) (viewMode__2 & 0xFF) << 8 | (std::uint32_t) (BtEventMode & 0xFF) << 16;
+
+                std::fprintf(stderr, "catchup: replay sum at tick %lld, stage 1's parts: rand %08x (the host's %08x), task/view/event %06x (%06x); carried parts that differ: %s\n",
+                             (long long) tick, g_parts.rand, host.rand, modes, host.modes, differ.empty() ? "none" : differ.c_str());
+            }
             if (host.has_parts) { // (inside stage 2: the seats' part, the town's modes, the menus' bits, the presentation)
                 std::fprintf(stderr, "catchup: replay sum at tick %lld, stage 2's parts: seats %08x (the host's %08x), town modes %08x (%08x), menus %08x (%08x), "
                                      "presentation %08x (%08x)\n",
@@ -5287,6 +5342,7 @@ void ReplaySumCompare(std::int64_t tick, std::uint32_t sum) {
 }
 
 void StarJoinRecordSum(std::int64_t tick, std::uint32_t sum); // (below, by StarJoinRecordCommand)
+void StarJoinRecordCopies(std::int64_t tick);                  // (below)
 bool StarJoinRecording();                                    // (below)
 
 // The joiner's replay: the host's sum of this tick is in the recording (a tick between the checksum ticks too).
@@ -6090,6 +6146,21 @@ std::uint32_t SeatsHash() {
 
 // coop-six wave 3 (T5, the star): the players whose copies play in the lockstep at tick (bit player - 1).
 std::uint8_t CopiesAt(std::int64_t tick) {
+    // coop-replayseats (rca-1125 A, step 2): a star joiner replaying the group's ticks: the group's set as the host recorded it, by the tick
+    // it held from (its own set is its link's, {the host, itself}, till J: every other seat went unplayed, its replay parting at stage 2 from
+    // its first tick, coop-replaysums). Only inside the catch-up and before J (from J the live set), never on the host (the host-less group's
+    // host replays with its own set, H5). DC_NETPLAY_MUTATE=replay_copies_own (twin): its own set, as before.
+    if (g_solo.replay && g_catch.active && g_catch.star_join && g_link.player != 1 && !g_replay_copies.empty() &&
+        (g_catch.star_join_at < 0 || tick < g_catch.star_join_at) && !NetplayMutated("replay_copies_own")) {
+        std::uint8_t copies = g_replay_copies.front().second; // (before its first change: the oldest it has)
+
+        for (const auto &change : g_replay_copies) {
+            if (change.first <= tick) {
+                copies = change.second;
+            }
+        }
+        return copies;
+    }
     return g_link.copies_next_from >= 0 && tick >= g_link.copies_next_from ? g_link.copies_next : g_link.copies;
 }
 
@@ -7484,6 +7555,12 @@ void SnapDeltasSkip(const char *when) {
 
     while (g_solo.next_delta < g_solo.deltas.size() &&
            (by_tick ? g_solo.deltas[g_solo.next_delta].tick <= g_snap.in_tick : g_solo.next_delta < (std::size_t) g_snap.in_deltas)) {
+        if (g_solo.deltas[g_solo.next_delta].value[0] == kWhatHostCopies) { // (coop-replayseats: the group's set holds on past the state set)
+            const Solo::Delta &copies = g_solo.deltas[g_solo.next_delta++];
+
+            g_replay_copies.push_back({(std::int64_t) copies.value[2], (std::uint8_t) (copies.value[1] & 0xFF)});
+            continue;
+        }
         std::fprintf(stderr, "catchup: change %zu (recorded at tick %lld) %s: in the state set of tick %lld (it holds %u), skipped\n", g_solo.next_delta,
                      (long long) g_solo.deltas[g_solo.next_delta].tick, when, (long long) g_snap.in_tick, g_snap.in_deltas);
         g_solo.next_delta++;
@@ -10179,6 +10256,15 @@ const CarriedPart kCarried[] = {
     {"own options", OwnOptionsPartHash, OwnOptionsPartTake, OwnOptionsPartPut}, // coop-settings
     {"ready", CoopWorldsReadyCarryHash, CoopWorldsReadyCarryTake, CoopWorldsReadyCarryPut}, // coop-hookpads: an open story start's ready check
 };
+
+// coop-replayseats: the carried parts' count and names, for the replay's compare (ReplaySumCompare, above kCarried)
+int CarriedCount() {
+    return (int) std::size(kCarried);
+}
+
+const char *CarriedName(int i) {
+    return i >= 0 && i < CarriedCount() ? kCarried[i].name : "?";
+}
 
 // coop-choosing (x-back-half -Away's desync, stage 0 apart with its camera, view and task alike): each carried part's hash.
 void CarriedSay(long long frame, const std::uint32_t *each) {
@@ -13138,6 +13224,8 @@ void SoloTick() {
     }
 
     // coop-worlds: the replay applies player 2's progress on the tick the host applied it, before the tick's checksum.
+    std::vector<Solo::Delta> after_route; // (coop-replayseats: a star join's commands of this tick, after its Route as the lockstep's)
+
     while (g_solo.replay && g_solo.next_delta < g_solo.deltas.size() && g_solo.deltas[g_solo.next_delta].tick <= tick) {
         const Solo::Delta &delta = g_solo.deltas[g_solo.next_delta++];
 
@@ -13145,6 +13233,26 @@ void SoloTick() {
         if (delta.value[0] == kWhatHostSum) {
             g_host_sums.push_back({delta.tick, (std::uint32_t) delta.value[1], {(std::uint32_t) delta.value[2], (std::uint32_t) delta.value[3],
                                                                                 (std::uint32_t) delta.value[4]}});
+            continue;
+        }
+        if (delta.value[0] == kWhatHostCopies) { // (coop-replayseats: the group's set from this tick on, for CopiesAt in this replay)
+            g_replay_copies.push_back({(std::int64_t) delta.value[2], (std::uint8_t) (delta.value[1] & 0xFF)});
+            continue;
+        }
+        if (delta.value[0] == kWhatHostStage1) { // (coop-replayseats: stage 1's parts of the host's sum just kept)
+            if (!g_host_sums.empty() && g_host_sums.back().tick == delta.tick) {
+                HostSum &host = g_host_sums.back();
+
+                if (delta.value[1] < 0) {
+                    host.rand = (std::uint32_t) delta.value[2];
+                    host.modes = (std::uint32_t) delta.value[3];
+                } else {
+                    for (int k = 0; k < 3 && delta.value[1] + k < 18; k++) {
+                        host.carried[delta.value[1] + k] = (std::uint32_t) delta.value[2 + k];
+                    }
+                }
+                host.has_stage1 = true;
+            }
             continue;
         }
         if (delta.value[0] == kWhatHostSumParts) {
@@ -13158,6 +13266,20 @@ void SoloTick() {
         }
         if (delta.value[0] == kWhatCommandDelta) {
             g_host_sum_command_at = delta.tick;
+        }
+        // (coop-replaysums: the host's sum of this tick is before this tick's commands and changes, as its lockstep sums them: this replay's
+        // own, compared before the first of them)
+        if (delta.tick == tick && HostSumAt(tick)) {
+            ReplaySumCompare(tick, Checksum());
+        }
+        // coop-replayseats (seed 015: player 2's town menu closed inside player 3's window; the replay's walk took its stick a tick before
+        // the group's): a star join's recording is the lockstep's, whose commands come after the tick's Route (NetplayTick), so a command
+        // that frees a pad (a menu's close) frees it from the next tick on: the replay applies them there too, after its Route.
+        // DC_NETPLAY_MUTATE=replay_commands_first (twin): before the Route, as a solo recording's (stabfix1: applied as its tick starts).
+        if (delta.value[0] == kWhatCommandDelta && delta.tick == tick && g_catch.active && g_catch.star_join &&
+            !NetplayMutated("replay_commands_first")) {
+            after_route.push_back(delta);
+            continue;
         }
         CoopWorldsApplyProgress(delta.value);
     }
@@ -13272,6 +13394,15 @@ void SoloTick() {
     }
 
     Route();
+    for (const Solo::Delta &delta : after_route) {
+        CoopWorldsApplyProgress(delta.value);
+    }
+    // coop-replayseats (3+3: player 3's member set at its J, 356, inside player 4's window, which its replay never set: "members" parted
+    // from 357, OUT OF SYNC at 360): a seat's member comes in the lockstep's tick after its commands (SeatMembersTick), so a star join's
+    // replay, stepping the group's seats, runs it there too. DC_NETPLAY_MUTATE=replay_seat_members_off (twin): not run, as before.
+    if (g_solo.replay && g_catch.active && g_catch.star_join && !NetplayMutated("replay_seat_members_off")) {
+        coop::SeatMembersTick();
+    }
     g_link.tick++;
 }
 
@@ -13416,6 +13547,11 @@ void EnterLockstep(std::int64_t join) {
             }
         }
 
+        // (coop-replayseats, review S4: the set before J as the group had it, the replay's last, not whatever the host's last packet left in
+        // the link's own set during the replay: a leaver splitting out right after J reads it, NetplayStarLeaverOut)
+        if (!g_replay_copies.empty() && !NetplayMutated("replay_copies_own")) {
+            g_link.copies = g_replay_copies.back().second;
+        }
         CopiesSet(g_catch.star_copies, join);
         // (coop-six wave 4, overlapping star joins: the host's next set, named before this join's last blob, from its own tick)
         if (g_catch.star_next != 0 && g_catch.star_next_from > join) {
@@ -13502,7 +13638,8 @@ void EnterLockstep(std::int64_t join) {
     ApplyRecordedCommands("as the lockstep starts"); // coop-stabfix1 (the sender's)
     if (TakesState() && !NetplayMutated("join_tick_delta_left")) {
         while (g_solo.next_delta < g_solo.deltas.size() && g_solo.deltas[g_solo.next_delta].tick <= join) {
-            if (g_solo.deltas[g_solo.next_delta].value[0] == kWhatHostSum || g_solo.deltas[g_solo.next_delta].value[0] == kWhatHostSumParts) { // (coop-replaysums)
+            if (g_solo.deltas[g_solo.next_delta].value[0] == kWhatHostSum || g_solo.deltas[g_solo.next_delta].value[0] == kWhatHostSumParts ||
+                g_solo.deltas[g_solo.next_delta].value[0] == kWhatHostCopies || g_solo.deltas[g_solo.next_delta].value[0] == kWhatHostStage1) { // (coop-replaysums, coop-replayseats)
                 g_solo.next_delta++;
                 continue;
             }
@@ -13554,6 +13691,9 @@ void EnterLockstep(std::int64_t join) {
     std::snprintf(g_link.status, sizeof g_link.status, "Linked as %s (player %d)", NetplayShownName(g_link.player).c_str(), g_link.player);
     g_link.source = 1; // coop-localfix2: the catch-up is done; the host's again (both copies alike, on this tick)
     g_link.arriving = false;
+    // coop-replayseats: the replay's copy set ends with the replay; the live set from here (it stayed the last recorded one, the joiner's
+    // own bit missing: the seats' and the bags' parts parted at the first checksum after J)
+    g_replay_copies.clear();
 }
 
 // coop-leaverace: the other copy went apart (a split) on a tick this copy has not played yet: it plays on to that tick,
@@ -15761,6 +15901,7 @@ struct StarJoin {
     std::chrono::steady_clock::time_point hello_at{};
     std::chrono::steady_clock::time_point began{};
     std::unique_ptr<CatchCtx> ctx;
+    int                       rec_copies = -1; // coop-replayseats: the group's set its recording last got
 };
 // coop-six wave 4 (4f, item 3): one join per joiner's peer, served at once (a lobby start of six sends five joins within a second: each its own
 // catch-up beside the lockstep; only the naming of J goes one at a time, a copy set due at a time). DC_NETPLAY_MUTATE=star_joins_one (twin):
@@ -16099,6 +16240,28 @@ bool StarJoinRecording() {
     return false;
 }
 
+// coop-replayseats: the host, each lockstep tick: a star join's recording gets the group's set whenever it differs from the last it got.
+void StarJoinRecordCopies(std::int64_t tick) {
+    if (g_link.player != 1 || NetplayMutated("replay_copies_own")) {
+        return;
+    }
+    for (StarJoin &sj : g_sjs) {
+        if (!sj.on || sj.ctx == nullptr || !sj.ctx->so.on || sj.last_sent || sj.rec_copies == (int) CopiesAt(tick)) {
+            continue;
+        }
+        Solo::Delta delta;
+
+        sj.rec_copies = (int) CopiesAt(tick);
+        delta.tick = tick - 1; // (taken at the replay of the netplay tick that counted on to it)
+        delta.value[0] = kWhatHostCopies;
+        delta.value[1] = sj.rec_copies;
+        delta.value[2] = (std::int32_t) tick; // (from this tick on)
+        delta.value[3] = delta.value[4] = 0;
+        sj.ctx->so.deltas.push_back(delta);
+        std::fprintf(stderr, "netplay: star: player %d's recording: the group's copies %02x from tick %lld\n", sj.player, (unsigned) sj.rec_copies, (long long) tick);
+    }
+}
+
 void StarJoinRecordSum(std::int64_t tick, std::uint32_t sum) {
     if (g_link.player != 1 || NetplayMutated("replay_sums_off")) {
         return;
@@ -16122,6 +16285,20 @@ void StarJoinRecordSum(std::int64_t tick, std::uint32_t sum) {
         delta.value[3] = (std::int32_t) g_parts.in_menu;
         delta.value[4] = (std::int32_t) g_parts.present;
         sj.ctx->so.deltas.push_back(delta);
+        // (coop-replayseats: stage 1's parts: rand and the modes, then the carried parts three by three)
+        delta.value[0] = kWhatHostStage1;
+        delta.value[1] = -1;
+        delta.value[2] = (std::int32_t) g_parts.rand;
+        delta.value[3] = (std::int32_t) (((std::uint32_t) g_parts.task & 0xFF) | (std::uint32_t) (viewMode__2 & 0xFF) << 8 | (std::uint32_t) (BtEventMode & 0xFF) << 16);
+        delta.value[4] = 0;
+        sj.ctx->so.deltas.push_back(delta);
+        for (int i = 0; i < CarriedCount(); i += 3) {
+            delta.value[1] = i;
+            for (int k = 0; k < 3; k++) {
+                delta.value[2 + k] = i + k < CarriedCount() ? (std::int32_t) g_parts.carried[i + k] : 0;
+            }
+            sj.ctx->so.deltas.push_back(delta);
+        }
     }
 }
 
@@ -19099,12 +19276,22 @@ void NetplayTick() {
     // with no checksum tick in it: the six-player start's joins at 37 and 51 parted at 60 unnamed)
     if (tick > 0 && tick % kChecksumTicks != 0 && StarJoinRecording()) {
         StarJoinRecordSum(tick, Checksum());
+        TestPartnerTick(tick, "host");
     }
     if (tick > 0 && tick % kChecksumTicks == 0 && tick != g_link.resynced_at) {
         std::uint32_t sum = Checksum();
         int           slot = (int) ((tick / kChecksumTicks) % 8);
 
         StarJoinRecordSum(tick, sum); // coop-replaysums
+        // Test hook (DC_NETPLAY_TEST_PARTS_EVERY=1; coop-replayseats): every copy says its sum's parts at every checksum tick, so the copies'
+        // lines can be diffed whichever one finds the desync (only the finder dumps its own)
+        if (static const bool parts_every = TestEnvOn("DC_NETPLAY_TEST_PARTS_EVERY"); parts_every) {
+            std::fprintf(stderr, "netplay: test: parts at tick %lld (player %d): sum %08x stages %08x %08x %08x; seats %08x town modes %08x menus %08x present %08x; "
+                                 "town (%a %a %a) partner out (%a %a %a) save %08x bag2 %08x members %08x pond %08x fish %08x\n",
+                         (long long) tick, g_link.player, sum, g_parts.stages[0], g_parts.stages[1], g_parts.stages[2], g_parts.seats, g_parts.town_modes,
+                         g_parts.in_menu, g_parts.present, g_parts.town[0], g_parts.town[1], g_parts.town[2], g_parts.partner_out[0], g_parts.partner_out[1],
+                         g_parts.partner_out[2], g_parts.save, g_parts.p2_bag, g_parts.menus, g_parts.pond, g_parts.fish_pools);
+        }
 
         g_link.sums_frame[slot] = tick;
         g_link.sums[slot] = sum;
@@ -19582,6 +19769,9 @@ void NetplayTick() {
     Trace(g_link.synced[0], g_link.synced[1], tick % kChecksumTicks == 0 ? g_link.last_checksum : 0);
     g_link.tick++;
     g_last_tick_ms = NowMs();
+    // coop-replayseats: the set the game's step of this tick reads (CopiesAt(g_link.tick), the tick just counted on), into a star join's
+    // recording on this netplay tick (the joiner takes it at its replay of the same tick, before its step)
+    StarJoinRecordCopies(g_link.tick);
     StarJoinServe(); // coop-six wave 4 (4f): and its serving, beside the lockstep
 }
 
@@ -19954,7 +20144,11 @@ bool NetplayMenuPad(int player, InputPadState &out) {
     if (!g_link.up || player < 1 || player > coop::kMaxPlayers) {
         return false;
     }
-    out = g_catch.active && player == g_link.player ? OwnInput(player) : g_link.synced[player - 1];
+    // (coop-replayseats: not in a star joiner's replay of the group's ticks, where its own player is not in the group till J: the recorded
+    // lane there, as the group had it. DC_NETPLAY_MUTATE=replay_menu_own (twin): its live controller, as before)
+    const bool star_replay = g_catch.star_join && g_solo.replay && !NetplayMutated("replay_menu_own");
+
+    out = g_catch.active && player == g_link.player && !star_replay ? OwnInput(player) : g_link.synced[player - 1];
     return true;
 }
 
@@ -20637,7 +20831,11 @@ bool NetplayGroupPastTwo() {
     const std::uint8_t pair = (std::uint8_t) (CopyBit(1) | CopyBit(2));
 
     // (and a host whose group has players past 2 apart from it, or serves one back in: the reloads of its rejoin come before its copy set)
-    return g_link.up && ((CopiesAt(g_link.tick) & ~pair) != 0 || (g_link.copies_next_from >= 0 && (g_link.copies_next & ~pair) != 0) || g_catch.star_join ||
+    // (coop-replayseats, review S3: not the star join's own word inside its replay, where CopiesAt is the group's set at the tick: the first
+    // joiner's window, the group still the pair {1,2}, read past two on the joiner alone. DC_NETPLAY_MUTATE=replay_copies_own (twin): as before)
+    const bool joining = g_catch.star_join && !(g_solo.replay && g_catch.active && !g_replay_copies.empty() && !NetplayMutated("replay_copies_own"));
+
+    return g_link.up && ((CopiesAt(g_link.tick) & ~pair) != 0 || (g_link.copies_next_from >= 0 && (g_link.copies_next & ~pair) != 0) || joining ||
                          (g_link.star_left & ~pair) != 0 || StarJoinAny());
 }
 
