@@ -1956,6 +1956,7 @@ bool g_bags_swapped = false;
 int g_bag_player = 2;
 
 ITEM_PACK *PackOf(CUserStatus *party, int player) {
+// sixlint: "player 2's bag" is the worlds layer's joiner-side alias here; while a later player's own record is applied it names that player's bag
     if (player == 2 && g_bag_player > 2 && coop::LaterBag(g_bag_player) != nullptr) {
         return &coop::LaterBag(g_bag_player)->pack;
     }
@@ -1963,6 +1964,7 @@ ITEM_PACK *PackOf(CUserStatus *party, int player) {
 }
 
 u16 *PurseOf(CUserStatus *party, int player) {
+// sixlint: (the same alias, its purse)
     if (player == 2 && g_bag_player > 2 && coop::LaterBag(g_bag_player) != nullptr) {
         return &coop::LaterBag(g_bag_player)->gilda;
     }
@@ -3020,9 +3022,11 @@ void Take(const SlotMsg &msg, int from) {
     // coop-six wave 4 (4g, W4): the host linked in a star (a copy past player 2 in its lockstep, or she apart from its group): hers is weighed
     // here as a pair's is, and goes to every copy of the group by the lockstep (StarSlotQueue); the pair's late way (her own record replayed)
     // does not reach a third copy.
+// sixlint: msg.player is the sender's role (Player() is NetplayRole: 2 on every joiner's copy), the player is `from`
     const bool star = (Player() == 1 && from >= 2 && from <= coop::kMaxPlayers && msg.player == 2 && !g_state.apart && NetplayLinkUp() &&
                        (NetplayStarLockstep() || StarHost()) && !Mutated("star_slots_off")) ||
                       (HostlessSlotHost() && from == 1 && msg.player == 1); // (coop-six wave 4, the host-less group H3: the host's, on its leader)
+// sixlint: the pair's late way (not a star: its one joiner is player 2, peer 0); a star's joiners take the star path above
     const bool late = !star && Player() == 1 && msg.player == 2 && from == 2 && NetplayCatchLastBlobGone() && !Mutated("late_slot_direct");
 
     if ((!g_state.apart && !late && !star) || msg.region < 0 || msg.region >= kRegions || msg.index < 0 || msg.index >= kRegionCount[msg.region] ||
@@ -3917,6 +3921,7 @@ void TakeProgress(const Progress &progress) {
     // coop-six wave 4 (4g, W4): the host linked in a star (its lockstep holds a copy past player 2, or she is apart from its group by a split):
     // her progress goes to every copy of its group on one tick by the lockstep's commands, its words with them (TakeStarProgress); a pair's
     // ways (her own record replayed by kCmdProgress, or dropped while linked) do not reach a third copy.
+// sixlint: progress.player is the sender's role (a joiner's copy says 2); this is peer 0's channel (player 2), later players' progress comes by CoopWorldsStarReceive
     if (Player() == 1 && progress.player == 2 && !g_state.apart && NetplayLinkUp() && (NetplayStarLockstep() || (NetplayApartFromHost() & PlayerBit(2)) != 0) &&
         !Mutated("star_progress_off")) {
         TakeStarProgress(2, progress);
@@ -3926,6 +3931,7 @@ void TakeProgress(const Progress &progress) {
     // rides no blob to her replay: it goes by the lockstep (below), not dropped once he has merged (she took his state at the
     // lockstep, so dropped it was lost on both, and her copy resent it unacknowledged for good).
     // DC_WORLDS_MUTATE=late_progress_direct (twin): applied at once (or dropped once merged), as before.
+// sixlint: the pair's late way (its one joiner is player 2)
     const bool late = Player() == 1 && progress.player == 2 && NetplayCatchLastBlobGone() && !Mutated("late_progress_direct");
 
     // sixlint: the worlds' pair: the other copy of a two-copy link apart (wave 4's worlds layer)
@@ -4155,6 +4161,7 @@ void TakeStarProgress(int player, const Progress &progress) {
     Progress ack{kMagic, (std::uint32_t) Player(), kProgressAck, progress.id, 0, 0, 0, 0, 0};
 
     NetplaySendToPlayer(player, &ack, sizeof ack);
+// sixlint: player 2's ids share the pair path's table (TakeProgress), so one record reaching both paths is taken once; later players' are by player and id
     const bool fresh = player == 2 ? g_state.progress_applied.insert(progress.id).second
                                    : g_state.star_applied.insert((std::uint64_t) player << 32 | progress.id).second;
 
@@ -4831,6 +4838,7 @@ bool Receive(const void *data, int size) {
     NowMsg msg;
 
     std::memcpy(&msg, data, sizeof msg);
+// sixlint: this receive is peer 0's channel (player 2: a joiner's role says 2); later players' come by CoopWorldsStarReceive with their number
     if (msg.player == 2 && StarTake(2, msg)) { // coop-six wave 4 (4g): the host linked, player 2 apart from its group
         return true;
     }
@@ -6907,6 +6915,7 @@ bool CoopWorldsReceive(std::uint32_t magic, const void *data, int size) {
     }
 
     // coop-six wave 4 (4g): the host linked: player 2's presence apart from its group (a later player's comes by CoopWorldsStarReceive)
+// sixlint: (peer 0's channel, as above: player 2's row; later players' by CoopWorldsStarReceive)
     if (message.kind == kPresence && message.player == 2 && StarRowTake(2, message)) {
         return true;
     }
