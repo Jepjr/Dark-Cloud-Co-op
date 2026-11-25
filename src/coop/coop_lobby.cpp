@@ -5004,8 +5004,11 @@ std::string OwnName() {
         return test_name;
     }
     const Seat &mine = g.seats[g.me];
+    // (coop-playnames2: a taken seat's copy has its seats from the host's table since coop-playlobby, TableTakeInPlay, so its own seat's
+    // name is read here too: the twin below leaves that out as well for a taken seat, the profile file's alone, as at the bug)
+    const bool profile_only = Mutated("own_name_profile_only") && !g_taken_seat_name.empty();
 
-    if (mine.present && mine.identity == Identity() && !mine.naming && !mine.name.empty()) {
+    if (mine.present && mine.identity == Identity() && !mine.naming && !mine.name.empty() && !profile_only) {
         return mine.name;
     }
     ReadProfiles();
