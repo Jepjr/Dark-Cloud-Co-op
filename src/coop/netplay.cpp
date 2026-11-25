@@ -8405,6 +8405,7 @@ bool      CatchReceiverOn();
 long long CatchReceiverWholeAgo(std::uint32_t id); // coop-small1 (below)
 long long CatchReceiverPieceMs();                   // coop-small1 (below)
 void CatchReceiverStopAtExit();
+bool CatchReceiverTakesGamePiece(const Chunk &chunk); // coop-blob1 (below, beside the receiver)
 
 // coop-replayload test hook (DC_NETPLAY_TEST_ACK_STALL=L:B:K[,L:B:K...], the copy that takes the state): once blob B of
 // link L's catch-up (1: the first link, 2: the next, a merge) holds K pieces, its further pieces wait here unread and
@@ -8492,12 +8493,23 @@ void CatchReceiveChunk(const Chunk &chunk) {
         }
     }
 
+    // coop-blob1: while the receiver thread runs, a piece the game thread read goes into the receiver's blob (one assembler for a blob).
+    if (g_catch_whole == nullptr && CatchReceiverTakesGamePiece(chunk)) {
+        return;
+    }
+
     if (id <= g_catch.in_done) {
         CatchAck(id, true);
         return;
     }
 
     if (id != g_catch.in_id || g_catch.in.size() != chunk.total) {
+        // coop-blob1: a blob left before it was whole (its pieces split between this thread and the receiver, each side's share
+        // acknowledged: the host counted it held and went on) says so: the star join's skipped checkpoint, the twin's stop line.
+        if (g_catch.in_id > g_catch.in_done && g_catch.in_pieces > g_catch.in_again) {
+            std::fprintf(stderr, "catchup: blob %u left unwhole (%u pieces held here) as blob %u begins [t %lld]\n", g_catch.in_id,
+                         g_catch.in_pieces - g_catch.in_again, id, LogMs());
+        }
         // coop-ackbatch: one due for the blob before goes now, while the pieces held are still that blob's.
         if (g_ack_due.catchup) {
             CatchAckNow(g_ack_due.catch_id, g_ack_due.catch_all);
@@ -8865,6 +8877,36 @@ bool CatchReceiverTake(const unsigned char *data, int got, bool &ack_due) {
     return assemble;
 }
 
+// coop-blob1 (the star join's "blob 1 never taken": test_starjoin, test_star's third copy, test_groups' host joins, 1-2 in ~65 joins):
+// a star joiner's receiver is off as it links (no state awaited), so the catch-up's first piece starts it: CatchReceiveChunk begins
+// the catch-up and calls CatchReceiverTick, which starts the receiver on blob 0 with nothing, and then put that piece into the game
+// thread's own blob. The receiver read the other 79 of the checkpoint into its blob, each side acknowledged its own share, the host
+// counted blob 1 held and went on to blob 2, and neither side ever had it whole (the joiner's log: "the host sends its checkpoint"
+// then "receiver thread on (blob 0)", no "blob 1 came"; the host's: "blob 1 all held"). It happens when the checkpoint's pieces are
+// read after the link (behind its Hello in the socket); read before it, coop-small1b's stash starts the receiver with them. Now,
+// while the receiver runs, a catch-up piece the game thread reads goes into the receiver's blob, acknowledged by it: one assembler,
+// one record of what is held. DC_NETPLAY_MUTATE=rx_piece_on_game (twin): the game thread keeps it, as before.
+bool CatchReceiverTakesGamePiece(const Chunk &chunk) {
+    if (!g_rx.running || NetplayMutated("rx_piece_on_game") || NetplayMutated("rx_pieces_to_game")) {
+        return false;
+    }
+    std::lock_guard<std::mutex> hold(g_rx.lock);
+    bool                        ack_due = false;
+    const std::uint32_t         id = chunk.tick & ~kCatchBit;
+    const bool                  taken = CatchReceiverTake((const unsigned char *) &chunk, (int) sizeof chunk, ack_due);
+
+    if (ack_due) {
+        CatchReceiverAck(g_rx.id, false);
+    }
+    static std::uint32_t said = 0;
+
+    if (taken && said != id) {
+        said = id;
+        std::fprintf(stderr, "catchup: blob %u: piece %u read on the game thread goes into the receiver's blob [t %lld]\n", id, (unsigned) chunk.index, LogMs());
+    }
+    return taken;
+}
+
 // coop-small1: a blob the thread had only part of as it stops goes to the game thread as its pieces, after what is queued, so
 // the game thread holds what the host was told is held. Under the lock, the thread stopped.
 void CatchReceiverPartOut() {
@@ -9055,6 +9097,20 @@ void TakePrelinkPieces() {
         std::vector<Chunk> kept;
 
         kept.swap(g_prelink_pieces);
+        // coop-blob1 (tests): DC_NETPLAY_TEST_PIECES_AFTER_LINK=1: the pieces read before the link are read after it instead, as
+        // datagrams in the socket behind the linking Hello (Receive's next reads, ahead of the socket): the star join's race.
+        static const bool after_link = TestEnvOn("DC_NETPLAY_TEST_PIECES_AFTER_LINK");
+
+        if (after_link && g_prelink_session == LinkPeer().peer_hello.session) {
+            std::lock_guard<std::mutex> hold(g_rx.lock);
+
+            std::fprintf(stderr, "catchup: test: %zu pieces read before this copy linked are read after it (receiver %s) [t %lld]\n", kept.size(),
+                         g_rx.running ? "on" : "off", LogMs());
+            for (const Chunk &chunk : kept) {
+                g_rx.queue.push_back(RxItem{std::vector<unsigned char>((const unsigned char *) &chunk, (const unsigned char *) &chunk + sizeof chunk), false});
+            }
+            return;
+        }
         if (g_prelink_session == LinkPeer().peer_hello.session) {
             const bool before = g_rx.running;
 
