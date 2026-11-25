@@ -27,6 +27,7 @@
 #include "coop/netplay_local.hpp"
 #include "coop/coop_split.hpp" // coop-splitscreen: a Split screen seat's pane
 #include "coop/coop_wheel.hpp" // coop-ingamelobby: a portrait where no model
+#include "coop/input_anchors.hpp" // coop-sixticks: the test presses' "@event" anchors
 #include "coop/netplay_socket.hpp"
 #include "coop/netplay_steam.hpp"
 #include "coop/netplay_upnp.hpp"
@@ -244,6 +245,11 @@ struct State {
     std::size_t                           pad_pressed = 0;
     int                                   pad_pressed_frame = -100;
     std::chrono::steady_clock::time_point shown_at{};
+    // coop-sixticks: the clock each list's times count on (PressDue): the lobby's shown moment, then each "@event" anchor's.
+    std::chrono::steady_clock::time_point press_at{};
+    std::chrono::steady_clock::time_point pad_press_at{};
+    int                                   press_frame = 0;
+    int                                   pad_press_frame = 0;
     // Per seat input (Jep's playtest): the keyboard's keys last frame (KeyboardTyping); the locking Cross let go (a swing
     // only after it); a guest picking its profile again (its card asks though the host's table says it is named).
     bool          presses_done = false; // every DC_LOBBY_TEST_PRESS press made (or none given)
@@ -2015,7 +2021,11 @@ void GuestReceive(const Wire &wire_in) {
                     g.seats[s].present = wire.seats[s].present != 0;
                     g.seats[s].identity = wire.seats[s].identity;
                     g.seats[s].name = NameOf(wire.seats[s].name);
+                    const int was_pick = g.seats[s].pick;
                     g.seats[s].pick = wire.seats[s].pick != kNone ? wire.seats[s].pick : -1;
+                    if (static const bool said = TestEnv("DC_LOBBY_TEST_PAD_PRESS") != nullptr; said && g.seats[s].pick >= 0 && was_pick != g.seats[s].pick) {
+                        std::fprintf(stderr, "lobby: seat %d locked %s (the host's table: another seat)\n", s + 1, kMembers[g.seats[s].pick]); // (coop-sixticks)
+                    }
                     g.seats[s].naming = wire.seats[s].naming != 0;
                     g.seats[s].active = true;
                     g.seats[s].local = true;
@@ -2059,6 +2069,11 @@ void GuestReceive(const Wire &wire_in) {
         to.leaving = from.leaving != 0;
         to.naming = from.naming != 0;
         to.active = from.active != 0;
+        // coop-sixticks (test only: a test's pad presses given): another seat's lock as this table brings it, a later seat's "@event" anchor
+        // (a card on this PC opens its hand on the next free face once the seats before it have locked)
+        if (static const bool said = TestEnv("DC_LOBBY_TEST_PAD_PRESS") != nullptr; said && s != g.me && to.pick >= 0 && was_pick != to.pick) {
+            std::fprintf(stderr, "lobby: seat %d locked %s (the host's table: another seat)\n", s + 1, kMembers[to.pick]);
+        }
 #if DC_LOBBY_MODELS
         if (was_pick != to.pick) {
             if (was_pick >= 0) {
@@ -2775,6 +2790,49 @@ int SeatOfPad(int pad) {
     return -1;
 }
 
+// coop-sixticks (Jep 11-25: no wall-clock presses in tests; the six-player 3+3 ran quiet because its lobby presses were timed in
+// seconds): DC_LOBBY_TEST_PRESS's and DC_LOBBY_TEST_PAD_PRESS's items take two more forms. "what@Nf": N lobby frames (a loaded PC
+// runs fewer frames a second, but each frame does the same: the lobby's own steps keep their order), "what@N" seconds as before.
+// "@event REGEX": an anchor (input_anchors.hpp CoopLogEventAdd: a line of this copy's own log, ">>" steps; no comma in it): the
+// items after it wait until it happens and count their times from that frame: another copy's steps (a seat the host's table locked,
+// a seat it gave) on an event, never on a guess at its time.
+bool PressDue(const std::string &item, std::chrono::steady_clock::time_point at, int frame) {
+    const std::size_t sign = item.find('@');
+
+    if (sign == std::string::npos) {
+        return true;
+    }
+    char        *end = nullptr;
+    const double when = std::strtod(item.c_str() + sign + 1, &end);
+
+    if (end != nullptr && *end == 'f') {
+        return g.frames - frame >= when;
+    }
+    return std::chrono::duration<double>(std::chrono::steady_clock::now() - at).count() >= when;
+}
+
+// An "@event" item: false while it has not happened (or not an anchor: kind -1); true once, its clock moved to this frame.
+int PressAnchor(const std::string &item, std::chrono::steady_clock::time_point &at, int &frame) {
+    static std::map<std::string, int> ids;
+
+    if (item.rfind("@event ", 0) != 0) {
+        return -1;
+    }
+    const std::string pattern = item.substr(7);
+    auto              found = ids.find(pattern);
+
+    if (found == ids.end()) {
+        found = ids.emplace(pattern, CoopLogEventAdd(pattern)).first;
+    }
+    if (!CoopLogEventSeen(found->second)) {
+        return 0;
+    }
+    at = std::chrono::steady_clock::now();
+    frame = g.frames;
+    std::fprintf(stderr, "lobby: test press anchor happened (frame %d)\n", g.frames); // (not the pattern: the line would match it)
+    return 1;
+}
+
 // The host's copy: Start on a controller nobody holds takes the next open seat for a player on this PC; that seat's card
 // asks "Split screen / Multi screen" with that controller (Left/Right, Cross; Circle gives the seat back), then the seat is
 // that controller's in this window like any other: its profile, its hand, its lock, its Leave? (Jep, 2026-11-01: no second
@@ -2793,13 +2851,15 @@ std::uint16_t TestPadPress(int pad) {
     if (spec == nullptr || g.phase != Phase::Run || g.frames - last_frame < 3) {
         return 0;
     }
-    const char *list = std::strchr(spec, ':');
+    // (a list may open on an "@event" anchor, coop-sixticks: its items each name their controller, and the anchor's colons are its own)
+    const bool  anchored = spec[0] == '@';
+    const char *list = anchored ? spec : std::strchr(spec, ':');
     const int   first = std::atoi(spec) - 1;
 
     if (list == nullptr) {
         return 0;
     }
-    const std::string all = list + 1;
+    const std::string all = anchored ? list : list + 1;
     std::size_t       at = 0;
     std::size_t       index = 0;
 
@@ -2811,18 +2871,24 @@ std::uint16_t TestPadPress(int pad) {
         if (index++ < done) {
             continue;
         }
+        if (const int anchor = PressAnchor(item, g.pad_press_at, g.pad_press_frame); anchor >= 0) {
+            if (anchor == 0) {
+                return 0;
+            }
+            done++;
+            continue;
+        }
         // (an item may name its own controller, "N:what@seconds"; else the spec's first; the presses keep their order)
         const std::size_t colon = item.find(':');
         const int         item_pad = colon != std::string::npos ? std::atoi(item.c_str()) - 1 : first;
         const std::size_t from = colon != std::string::npos ? colon + 1 : 0;
         const std::size_t sign = item.find('@');
         const std::string what = item.substr(from, sign == std::string::npos ? std::string::npos : sign - from);
-        const double      when = sign != std::string::npos ? std::atof(item.c_str() + sign + 1) : 0.0;
 
         if (item_pad != pad) {
             return 0;
         }
-        if (std::chrono::duration<double>(std::chrono::steady_clock::now() - g.shown_at).count() < when) {
+        if (!PressDue(item, g.pad_press_at, g.pad_press_frame)) {
             return 0;
         }
         done++;
@@ -3317,7 +3383,7 @@ std::string FriendLine() {
 // ---- DC_LOBBY_TEST_PRESS (a later test's scripted player, plan 5): "what@seconds,..." from the lobby's first shown frame,
 // what one of left, right, lock, unlock, leave, yes, no, start, up, down, cross, circle, square, triangle, select, r1
 // (coop-consent); done on this copy's own seat as its pad would. Logged "lobby: test press <what>".
-void TestPresses(double shown_s) {
+void TestPresses() {
     static const char *const spec = TestEnv("DC_LOBBY_TEST_PRESS");
 
     if (spec == nullptr) {
@@ -3337,11 +3403,18 @@ void TestPresses(double shown_s) {
             g.presses_done = at >= all.size();
             continue;
         }
+        if (const int anchor = PressAnchor(item, g.press_at, g.press_frame); anchor >= 0) {
+            if (anchor == 0) {
+                return;
+            }
+            g.pressed++;
+            g.presses_done = at >= all.size();
+            continue;
+        }
         const std::size_t sign = item.find('@');
         const std::string what = item.substr(0, sign);
-        const double      when = sign != std::string::npos ? std::atof(item.c_str() + sign + 1) : 0.0;
 
-        if (shown_s < when) {
+        if (!PressDue(item, g.press_at, g.press_frame)) {
             return;
         }
         // "startall": Start, held until every seat in the link's capacity is present and locked (a test's host that waits
@@ -4593,6 +4666,8 @@ Result Step() {
             if (CFade.In()) {
                 g.phase = Phase::Run;
                 g.shown_at = std::chrono::steady_clock::now();
+                g.press_at = g.pad_press_at = g.shown_at;
+                g.press_frame = g.pad_press_frame = g.frames;
                 if (const char *code = TestEnv("DC_LOBBY_TEST_FRIEND_CODE");
                     code != nullptr && !g.guest && NetplayMutated("friend_code_late") && NetplayLobbyFriendCode(code)) {
                     g.friend_code = code;
@@ -4612,7 +4687,7 @@ Result Step() {
             // (after the scripted presses, DC_LOBBY_TEST_PRESS, so a row can press Select or the like first)
             // DC_LOBBY_TEST_LOCAL_SEAT=N with it: controller N's Start first (seat 2 on this PC, Multi screen, profile
             // "Player 2", locked on the next free member), so its window opens at the start with controller N handed over.
-            TestPresses(std::chrono::duration<double>(std::chrono::steady_clock::now() - g.shown_at).count());
+            TestPresses();
             // coop-seatcard test hook (DC_LOBBY_TEST_SEAT_ASK=N): controller N takes seat 2 and its card asks Split Screen / Multiwindow,
             // left open (DC_LOBBY_TEST_SEAT_ASK_MULTI=1: its hand on Multiwindow).
             if (static const int ask_pad = TestEnvInt("DC_LOBBY_TEST_SEAT_ASK", 0) - 1;
