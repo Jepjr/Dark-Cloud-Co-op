@@ -312,6 +312,7 @@ public:
                 SplitLog("split: cannot make the shared mapping %s (%lu)\n", map_name.c_str(), GetLastError());
                 return false;
             }
+            held_before_ = GetLastError() == ERROR_ALREADY_EXISTS;
         }
         const std::size_t total = HeaderBytes() + slot_bytes_ * (kSlots + 1) * kSplitMaxViews;
         base_ = static_cast<std::uint8_t *>(MapViewOfFile(mapping_, FILE_MAP_ALL_ACCESS, 0, 0, total));
@@ -319,6 +320,18 @@ public:
             return false;
         }
         header_ = reinterpret_cast<Header *>(base_);
+        // coop-drop33 (test_sixsplit's 3+3 CRASH, 11-25: "split-h: view 0's player 1 dropped by the link's drop detection" at the window's
+        // first frames, every copy still at its title, none linked, no copy's "gone by the link" line): the tests' sessions are named by
+        // the link's port (DC_SPLIT_SESSION=auto), the same for each test of a lane, and a copy of the test before still held the mapping
+        // as the next made its own, so the maker took the old session's block as it was, its drop and Leave bits (that test's teardown:
+        // player 1's link down) among them; the window owner read player 1 dropped and closed the session. The maker of a session starts
+        // its block afresh, whatever held the name.
+        // DC_SPLIT_MUTATE=session_block_kept (twin): an existing block taken as it is, as before.
+        if (slot_pixels != 0 && held_before_ && header_->magic.load() != 0 && !SplitMutated("session_block_kept")) {
+            SplitLog("split: the shared mapping %s was still held (an earlier session's, owner pid %u): its block starts afresh\n", map_name.c_str(),
+                     header_->control.owner_pid.load());
+            std::memset(static_cast<void *>(base_), 0, HeaderBytes());
+        }
         if (slot_pixels != 0 && header_->magic.load() == 0) {
             header_->version = kVersion;
             header_->max_views = kSplitMaxViews;
@@ -459,6 +472,7 @@ private:
 
     HANDLE        mapping_ = nullptr;
     std::uint8_t *base_ = nullptr;
+    bool          held_before_ = false; // coop-drop33: the maker found the name's mapping held already (an earlier session's)
     Header       *header_ = nullptr;
     std::uint64_t slot_bytes_ = 0;
 };
@@ -1107,6 +1121,30 @@ bool SplitStartSession(int views, char *why, std::size_t why_size) {
     if (name[0] == '\0') {
         std::snprintf(name, sizeof name, "s%lu", GetCurrentProcessId());
     }
+    // coop-drop33 (tests): DC_SPLIT_TEST_STALE_SESSION=1: an earlier session's block under this very name, held open (its player 1 dropped
+    // and left: the teardown of the lane's test before) as this session is made
+    if (EnvInt("DC_SPLIT_TEST_STALE_SESSION", 0) == 1) {
+        static HANDLE       stale = nullptr;
+        const std::string   stale_name = std::string("Local\\dc_split_") + name;
+        const std::uint64_t slot_bytes = SlotPixelsWanted(0, 0) * 4;
+        const std::size_t   total = HeaderBytes() + slot_bytes * (kSlots + 1) * kSplitMaxViews;
+
+        stale = CreateFileMappingA(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, static_cast<DWORD>(total >> 32), static_cast<DWORD>(total & 0xffffffffu),
+                                   stale_name.c_str());
+        if (stale != nullptr) {
+            if (auto *head = static_cast<Header *>(MapViewOfFile(stale, FILE_MAP_ALL_ACCESS, 0, 0, HeaderBytes())); head != nullptr) {
+                head->version = kVersion;
+                head->max_views = kSplitMaxViews;
+                head->slots = kSlots;
+                head->slot_bytes = slot_bytes;
+                head->control.dropped_bits.store(1u << 1);
+                head->control.owner_pid.store(4);
+                head->magic.store(kMagic);
+                UnmapViewOfFile(head);
+                SplitLog("split: test: an earlier session's block held under %s (its player 1 dropped)\n", stale_name.c_str());
+            }
+        }
+    }
     auto ring = std::make_unique<SharedRing>();
     int window_px_w = 0;
     int window_px_h = 0;
@@ -1133,6 +1171,9 @@ bool SplitStartSession(int views, char *why, std::size_t why_size) {
     }
     c.host_closing.store(0);
     c.left_bits.store(0);
+    if (!SplitMutated("session_block_kept")) {
+        c.dropped_bits.store(0); // coop-drop33: as the Leave bits (the block's maker starts it afresh as well, Open)
+    }
     std::atexit([] {
         if (SplitView() && S().view == 0 && !SplitMutated("host_exit_waits")) {
             // (DC_SPLIT_TEST_HOST_EXIT_LATE_MS=N: this word N ms late, as a loaded PC's exit: his Leave reaches the others first)
