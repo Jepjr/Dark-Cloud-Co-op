@@ -4582,6 +4582,53 @@ bool Handshake() {
 
 // Playing alone: twice a second a Hello goes to the other copy, and one from a session not yet tried
 // starts a link.
+// coop-stayer36b (step 1, v0.3 same rules: any peer can be the link's pair partner): the host with no link, whose peer 0 (the link's own:
+// player 2's at Open) has said nothing for 2 s, and a joiner past it saying Hello: that joiner takes peer 0 (as StarDrop gives it to another
+// joiner when player 2's copy goes), and the link goes on with it as with player 2; player 2 then joins as any later player does (its
+// slot the one it gave up). A lone host dropped a player 3-6's Hello (no link: no star join, no queue): player 3 could never come back to it
+// first. DC_NETPLAY_MUTATE=pair_partner_two_only (twin): as before.
+void LinkPartnerFromAnyPeer() {
+    static std::chrono::steady_clock::time_point heard[kNetSocketPeers] = {};
+    const auto                                   now = std::chrono::steady_clock::now();
+
+    if (g_link.player != 1 || g_link.up || g_link.dead || NetplayMutated("pair_partner_two_only")) {
+        return;
+    }
+    // (a game's first link after a lobby that seated player 2 waits for it: the lobby aimed every seat at its peer (AimSeat), and player 3
+    // linked first as the pair parted the six's start at tick 60 (test_sixsplit); after a link, or with no lobby seat for player 2, whoever
+    // comes first)
+    if (g_links_up == 0 && coop::lobby::PickOf(1) >= 0) {
+        return;
+    }
+    for (int k = 0; k < kNetSocketPeers; k++) {
+        if (g_link.peers[k].peer_hello_got) {
+            heard[k] = now;
+        }
+    }
+    // (peer 0 keeps the first 2 s of this copy's listening too: copies started together link in the usual order)
+    if (heard[0] == std::chrono::steady_clock::time_point{}) {
+        heard[0] = now;
+    }
+    if (g_link.peers[0].peer_hello_got || (heard[0] != std::chrono::steady_clock::time_point{} && now - heard[0] < std::chrono::seconds(2))) {
+        return;
+    }
+    for (int k = 1; k < kNetSocketPeers; k++) {
+        Peer &peer = g_link.peers[k];
+
+        if (!peer.peer_hello_got || peer.player < 2 || peer.peer_hello.session == peer.last_peer_session) {
+            continue;
+        }
+        const int was = g_link.peers[0].player;
+
+        std::swap(g_link.peers[0], g_link.peers[k]);
+        std::swap(heard[0], heard[k]);
+        NetSocketSwapPeers(0, k);
+        std::fprintf(stderr, "netplay: player %d's copy takes peer 0, the link's own: player %d has said nothing for 2 s (it goes to peer %d)\n",
+                     g_link.peers[0].player, was, k);
+        return;
+    }
+}
+
 void Listen() {
     auto now = std::chrono::steady_clock::now();
 
@@ -4689,6 +4736,7 @@ void Listen() {
 
     LinkPeer().peer_hello_got = false;
     Receive();
+    LinkPartnerFromAnyPeer(); // coop-stayer36b (step 1: any peer can be the link's pair partner)
 
     // coop-p2tick (l-lobby-handed: his link at his tick 15 under load, 84 ms after his tick 0; 54 ms alone): a window that holds
     // this copy's checkpoint (the preload) has said its Hello already, every 50 ms under the card, and nothing of it changes
@@ -8697,7 +8745,7 @@ void ReceiveChunk(const Chunk &chunk) {
     // coop-starfirstlink: every joiner's copy takes the host's resync (a star's players 3-6 too). Before, player 2's alone: player 3's
     // copy dropped every piece of the host's state at a star's first link, the resync did not complete in 10 s and the host dropped
     // both joiners. DC_NETPLAY_MUTATE=resync_player_2_alone (twin): as before (SettingsPartPut likewise).
-    if (g_link.player == 1 || (g_link.player != 2 && NetplayMutated("resync_player_2_alone"))) {
+    if (g_link.player == 1 || (g_link.player != 2 && NetplayMutated("resync_player_2_alone"))) { // sixlint: the twin's old pair (resync_player_2_alone)
         return;
     }
 
@@ -9397,8 +9445,31 @@ void StarWaitHeard() {
 
 // coop-six wave 3: a host takes joiners past player 2 up to the players a game takes (coop-wave7: six, NetplayLinkPlayers; a test's
 // DC_NETPLAY_TEST_PLAYERS=N up to player N).
+// coop-stayer36b (step 1, v0.3 same rules: any peer can be the link's pair partner): every player but the link's own (peer 0's), player 2
+// too when another player linked first (LinkPartnerFromAnyPeer). It was players 3-6 alone: peer 0 was always player 2.
+// DC_NETPLAY_MUTATE=pair_partner_two_only (twin): players 3-6 alone, as before.
 bool StarJoinerAllowed(int player) {
-    return player >= 3 && player <= NetplayLinkPlayers();
+    if (NetplayMutated("pair_partner_two_only")) {
+        return player >= 3 && player <= NetplayLinkPlayers();
+    }
+    return player >= 2 && player <= NetplayLinkPlayers() && g_link.peers[0].player != player;
+}
+
+// coop-stayer36b: the host's peer slot for a joiner's first Hello from an address it does not know: the slot already named for it, else
+// its usual one (player p at peer p - 2) when free, else the first free slot past peer 0. -1 none.
+int PeerSlotFor(int player) {
+    if (const int k = PeerOfPlayer(player); k >= 0) {
+        return k;
+    }
+    if (player - 2 > 0 && player - 2 < kNetSocketPeers && g_link.peers[player - 2].player == 0) {
+        return player - 2;
+    }
+    for (int k = 1; k < kNetSocketPeers; k++) {
+        if (g_link.peers[k].player == 0) {
+            return k;
+        }
+    }
+    return -1;
 }
 
 // DC_NETPLAY_TEST_RECEIVE_COST=from:window:ms (load-receive-pass): from link tick from, for window ms of wall time, each
@@ -9531,8 +9602,9 @@ void ReceivePass(std::chrono::steady_clock::time_point pass_from) {
         // joiner's past player 2, learnt by its first Hello into peer player - 2.
         int from = g_rx_from_peer > 0 ? g_rx_from_peer : 0;
 
-        if (g_link.player == 1 && g_rx_from_peer < 0 && magic == kNetplayHelloMagic && got == (int) sizeof(NetplayHello) && StarJoinerAllowed((int) player)) {
-            from = (int) player - 2;
+        if (g_link.player == 1 && g_rx_from_peer < 0 && magic == kNetplayHelloMagic && got == (int) sizeof(NetplayHello) && StarJoinerAllowed((int) player) &&
+            (NetplayMutated("pair_partner_two_only") ? (int) player - 2 : PeerSlotFor((int) player)) > 0) {
+            from = NetplayMutated("pair_partner_two_only") ? (int) player - 2 : PeerSlotFor((int) player); // (coop-stayer36b: its own slot)
             g_link.peers[from].player = (int) player;
             std::fprintf(stderr, "netplay: star: player %d is at %s (peer %d)\n", (int) player, NetSocketTakeSenderAs(from), from);
         }
@@ -9969,7 +10041,7 @@ void SettingsPartTake(std::vector<unsigned char> &out) {
 void SettingsPartPut(const unsigned char *data, std::size_t size) {
     NetplayHello host{}, mine{};
 
-    if (g_link.player == 1 || (g_link.player != 2 && NetplayMutated("resync_player_2_alone")) || size != sizeof host) { // (coop-starfirstlink: every joiner)
+    if (g_link.player == 1 || (g_link.player != 2 && NetplayMutated("resync_player_2_alone")) || size != sizeof host) { // sixlint: the twin's old pair (coop-starfirstlink: every joiner)
         return;
     }
     std::memcpy(&host, data, sizeof host);
@@ -14804,8 +14876,8 @@ bool NetplayHoldsJoinFrame() {
     }
     // coop-b4arrive: its own arrival shown live through the state set's transfer, its last frame held from the apply to the lockstep
     if (const int own = OwnArrivalPhase(); own != 0) {
-        (own == 2 ? g_join_hold.held : g_join_hold.shown)++;
-        return own == 2;
+        (own == 2 ? g_join_hold.held : g_join_hold.shown)++; // sixlint: own is the arrival's phase (2: the state set applied), no player
+        return own == 2;                                      // sixlint: (the phase)
     }
 
     const bool before = g_link.awaiting_sync && g_join_hold.state_tick < 0;
