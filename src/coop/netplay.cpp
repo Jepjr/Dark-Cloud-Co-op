@@ -16044,6 +16044,13 @@ void StarJoinServeOne(StarJoin &sj) {
         g_snap.due_drawn = g_frames_drawn;
         SnapshotTakePrepare();
         std::fprintf(stderr, "netplay: star: player %d's join goes by snapshot: the checkpoint first, the state set once a quiet frame comes\n", sj.player);
+        // coop-groupjoin twin (DC_NETPLAY_MUTATE=hostless_serve_holds): the host-less group's leader holds its game thread 1.5 s as it
+        // begins serving player 1's join (its frame given to the serve, not the group's lockstep), so its group waits on his join.
+        if (sj.back && g_link.player != 1 && NetplayMutated("hostless_serve_holds")) {
+            std::fprintf(stderr, "netplay: test: hostless_serve_holds: the leader holds its game thread 1500 ms for the serve [link tick %lld]\n",
+                         (long long) g_link.tick);
+            std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+        }
     } else if (!g_snap.refused && (!g_snap.pads_begun || g_snap.sent < g_snap.parts)) {
         if (CatchOutHeld() && g_snap.taken && g_snap.sent < g_snap.parts) {
             const std::size_t at = g_snap.sent * kSnapPartBytes;
