@@ -558,6 +558,8 @@ ViewBlock &V(int view) { return S().ring->H().views[view]; }
 std::once_flag g_once;
 std::atomic<int> g_view_now{-1};
 
+bool ThisCopyHeadless(); // coop-splitname (below, beside SplitViewWindowMade)
+
 // View 0 starts the window owner: this exe, DC_SPLIT_WINDOW=<session>, its stderr this copy's (one log), in this copy's job.
 bool StartWindowOwner() {
 #if defined(_WIN32)
@@ -566,7 +568,10 @@ bool StartWindowOwner() {
         return false;
     }
     std::wstring line = L"\"" + std::wstring(exe) + L"\" --save \"" + PathsSaveRoot().wstring() + L"\"";
-    if (Env("DC_SPLIT_HEADLESS") != nullptr || EnvInt("DC_SPLIT_OWNER_HEADLESS", 0) == 1) {
+    // (coop-splitname, Jep 11-25: a test's window on PC-02's desktop, Toan at an odd size top-left: a headless copy's owner opened a real
+    // window. A headless copy's owner is headless too: its window never shown, still drawn. DC_SPLIT_MUTATE=owner_shown_headless (twin):
+    // shown, as before)
+    if (Env("DC_SPLIT_HEADLESS") != nullptr || EnvInt("DC_SPLIT_OWNER_HEADLESS", 0) == 1 || (ThisCopyHeadless() && !SplitMutated("owner_shown_headless"))) {
         line += L" --headless";
     }
     if (const char *more = Env("DC_SPLIT_OWNER_ARGS")) { // tests: --width W --height H
@@ -617,7 +622,14 @@ bool StartWindowOwner() {
 // a session). Read after the config is loaded (the first SplitRoleNow of a view is main.cpp's SplitViewWindowSize).
 std::string SessionName(const char *value) {
     if (value != nullptr && std::strcmp(value, "auto") == 0) {
-        return "port" + std::to_string(dc::platform::ConfigGet().netplay_port);
+        // coop-splitname (the six-player rows' CRASHes on PC-02 from 11-25 12:50: "view 0's player 1 dropped" and "player 1's game ended"
+        // with every copy alive, in fresh blocks): a test from the title links on DC_NETPLAY_PORT, its run's own, and leaves the config's
+        // port at its default (47100) for every run, so every such run's session was Local\dc_split_port47100: runs at once on one PC
+        // shared one block and closed each other's windows. The port the link uses names it. DC_SPLIT_MUTATE=session_config_port (twin):
+        // the config's, as before.
+        const int env_port = EnvInt("DC_NETPLAY_PORT", 0);
+
+        return "port" + std::to_string(env_port > 0 && !SplitMutated("session_config_port") ? env_port : dc::platform::ConfigGet().netplay_port);
     }
     return value != nullptr ? value : "";
 }
@@ -885,6 +897,10 @@ bool SplitViewWindowSize(int &width, int &height) {
 
 namespace {
 bool g_view_headless = false; // coop-splitowner: this copy's window is a test's headless one (none to show again)
+
+[[maybe_unused]] bool ThisCopyHeadless() {
+    return g_view_headless;
+}
 } // namespace
 
 void SplitViewWindowMade(bool headless) {
@@ -1185,7 +1201,7 @@ bool SplitStartSession(int views, char *why, std::size_t why_size) {
         }
     });
     // The window to take over: its place, size, fullscreen state, title.
-    g_handover_headless = Env("DC_SPLIT_OWNER_HEADLESS") != nullptr;
+    g_handover_headless = Env("DC_SPLIT_OWNER_HEADLESS") != nullptr || (g_view_headless && !SplitMutated("owner_shown_headless")); // (coop-splitname)
     if (SDL_Window *window = WindowHandle()) {
         int x = 0, y = 0, w = 0, h = 0;
         SDL_GetWindowPosition(window, &x, &y);
@@ -2515,6 +2531,9 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
                                  (f & SDL_WINDOW_FULLSCREEN) != 0 ? " fullscreen" : "", (f & SDL_WINDOW_MAXIMIZED) != 0 ? " maximised" : "",
                                  (f & SDL_WINDOW_HIDDEN) != 0 ? " HIDDEN" : "", c.win_x, c.win_y, c.win_w, c.win_h,
                                  c.win_fullscreen ? " fullscreen" : "", c.win_maximized ? " maximised" : "");
+                    // (coop-splitname: whether the system shows it on the desktop: never under --headless)
+                    SplitLog("split-h: the window on the desktop: %s%s\n", IsWindowVisible(owner_hwnd) ? "visible" : "not visible",
+                             settings.headless ? " (headless)" : "");
                 }
             }
         }
