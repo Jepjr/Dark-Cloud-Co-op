@@ -475,7 +475,7 @@ bool SelectOpens(Wheel &w, std::uint16_t buttons, std::uint16_t pressed, int pla
         w.select_clean = false;
     }
 
-    return released && w.select_clean && !(player == 2 && Mutated("p2select_off"));
+    return released && w.select_clean && !(player == 2 && Mutated("p2select_off")); // sixlint: the twin's, player 2's alone
 }
 
 // coop-dpadwheel (Jep 11-17: "D-pad Down opens the character wheel, the same ring Select opens; D-pad Up stays the element ring"):

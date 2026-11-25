@@ -584,7 +584,9 @@ void Slots() {
             int selected = 0;
             bool drawn = DrawnSlots(items, counts, &selected);
             int player = NetplayLocalPlayer();
+            // sixlint: a test hook's bags (player 2's own beside his)
             const ITEM_PACK &own = player == 2 ? g_bag.pack : UserStatus->item_pack;
+            // sixlint: a test hook's bags (player 2's own beside his)
             int own_selected = player == 2 ? g_bag.selected : itemNowSel;
             bool same = drawn && selected == own_selected;
             bool like_p1 = drawn && selected == itemNowSel;
@@ -606,6 +608,7 @@ void Slots() {
             } else if (!same) {
                 std::snprintf(why, sizeof why, "player %d's window drew %s slots, not its own player's", player, like_p1 ? "player 1's" : "other");
                 Fail(why);
+            // sixlint: a test hook's bags (player 2's own beside his)
             } else if (player == 2 && like_p1) {
                 Fail("player 2's window drew the same slots as player 1's");
             } else {

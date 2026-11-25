@@ -381,6 +381,7 @@ NetplayHello NetplayHelloMake(int player, int delay, std::uint32_t session, bool
     // the pair was out of sync from link tick 60 for good. Without it the host sends, a resync both take.
     // DC_NETPLAY_MUTATE=stayer_without_catchup (twin): says it stayed whatever its catch-up, as before.
     hello.stayer = CoopWorldsSendsMerge() && (NetplayCatchupSetting() || NetplayMutated("stayer_without_catchup")) ? 1 : 0;
+    // sixlint: the Hello's role byte: a joiner (2) waiting to join builds
     hello.builds = player == 2 && CoopWorldsPreJoinBuilds() ? 1 : 0;
     hello.has_stand = player == 1 && CoopWorldsOwnStand(hello.stand_pos, &hello.stand_yaw, &hello.stand_map) ? 1 : 0;
     hello.player_id = NetplayPlayerId(); // coop-lobby

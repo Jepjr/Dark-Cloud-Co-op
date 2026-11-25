@@ -136,7 +136,7 @@ InputPadState KeyPickPad(int player) {
     const int     port = KeyPickPort(player);
     InputPadState pad = Pad(port);
 
-    if (port == 0 && player == 2) {
+    if (port == 0 && player == 2) { // sixlint: the test hook's presses are player 2's copy apart (DC_WORLDS_TEST_APART_PRESS_P2)
         pad.buttons |= CoopWorldsTestPadButtons();
     }
     return pad;
@@ -894,6 +894,7 @@ void MenuDraw() {
         banner.fill[0] = 120;
         banner.fill[1] = 200;
 
+        // sixlint: the couch pair (one copy, two pads, no link): the handover between its two pads
         std::string text = local == 2 ? std::string("You have control  -  Start: give it back")
                                       : std::string(chara >= 0 ? kNames[chara] : "Player 2") + " has control  -  Start: take it back";
 

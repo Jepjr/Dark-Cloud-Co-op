@@ -1831,13 +1831,13 @@ bool SpendBoostFrame() {
 // coop-revive
 // (coop-six6: players 3-6 from their own bags, in their own BodyScope; player 2 the partner slot's as before)
 int RevivePowders(int player) {
-    BodyScope body(player >= 3 && player <= kMaxPlayers ? player - 1 : kPartnerSlot);
+    BodyScope body(ScopeSlotOf(player));
 
     return Held(player >= 2 ? PartnerPack() : UserStatus->item_pack, ITEM_REVIVAL_POWDER);
 }
 
 bool SpendRevivePowder(int player) {
-    BodyScope  body(player >= 3 && player <= kMaxPlayers ? player - 1 : kPartnerSlot);
+    BodyScope  body(ScopeSlotOf(player));
     ITEM_PACK &pack = player >= 2 ? PartnerPack() : UserStatus->item_pack;
     bool       party = &pack == &UserStatus->item_pack;
     int        left = Take(pack, party ? UserStatus->active_item_vol : BodyBag().active_item_vol, ITEM_REVIVAL_POWDER, party);
@@ -1938,7 +1938,7 @@ bool PlayerTwoView() {
     // coop-six5 (M5 tail): a copy whose own player is 3-6 shows its own bag's quick slots too (OwnBagOf), not player 1's.
     // DC_COOP_MUTATE=quickslots_p2_only (twin): player 2's copy alone, as before.
     const int  local = NetplayLocalPlayer();
-    const bool own = local == 2 || (local >= 3 && local <= kMaxPlayers && !Mutated("quickslots_p2_only") && OwnBagOf(local) != nullptr);
+    const bool own = local >= 2 && local <= kMaxPlayers && !(local >= 3 && (Mutated("quickslots_p2_only") || OwnBagOf(local) == nullptr));
 
     return OwnBags() && own && !CoopWorldsApart() && !Mutated("invslotsdraw");
 }
@@ -2317,20 +2317,21 @@ int StealBodySlot(int owner) {
     }
     const int slot = HitBodySlot(owner);
 
-    return slot == kPartnerSlot || (slot >= 2 && slot < kMaxPlayers && !Mutated("steal_p2_only")) ? slot : -1;
+    return slot >= 1 && slot < kMaxPlayers && !(slot >= 2 && Mutated("steal_p2_only")) ? slot : -1;
 }
 
+// (coop-sixlintdown: one encoding for every body slot 1-5, the partner's 11 and 21 now: it was 2 and 3, players 3-6's 12-15 and 22-25)
 int StealCodeFlying(int slot) {
-    return slot == kPartnerSlot ? 2 : 10 + slot;
+    return 10 + slot;
 }
 
 int StealCodeHanded(int slot) {
-    return slot == kPartnerSlot ? 3 : 20 + slot;
+    return 20 + slot;
 }
 
 // The body slot of a slot's code (flying or handed back), -1 player 1's.
 int StealCodeSlot(int code) {
-    return code == 2 || code == 3 ? kPartnerSlot : code >= 12 && code < 10 + kMaxPlayers ? code - 10 : code >= 22 && code < 20 + kMaxPlayers ? code - 20 : -1;
+    return code >= 11 && code < 10 + kMaxPlayers ? code - 10 : code >= 21 && code < 20 + kMaxPlayers ? code - 20 : -1;
 }
 
 int StealRoomCheck(int owner, int item) {
@@ -2357,7 +2358,7 @@ void StealSet(float *position, int item, int owner) {
 
     if (slot != -1 && body >= 0 && !Mutated("invsteal")) {
         StealItem.aux_state[slot] = StealCodeFlying(body);
-        if (body == kPartnerSlot) {
+        if (body == kPartnerSlot) { // sixlint: her line's words, the tests' (test_six6's two-player steal)
             std::printf("coop-inv: P2 steals item %d (slot %d)\n", item, slot);
         } else {
             std::printf("coop-inv: player %d steals item %d (slot %d)\n", body + 1, item, slot);
@@ -3816,7 +3817,7 @@ void CStealItem::Step() {
     // coop-six6: players 3-6's steals home onto their own bodies (while on the floor), as hers onto hers
     sceVu0FVECTOR bodies[coop::kMaxPlayers];
 
-    for (int slot = 2; slot < coop::kMaxPlayers; slot++) {
+    for (int slot = 1; slot < coop::kMaxPlayers; slot++) { // (coop-sixlintdown: the partner's by the same rule)
         sceVu0CopyVector(bodies[slot], player);
         if (coop::g_bodies[slot].visible) {
             bodies[slot][0] = coop::g_bodies[slot].pos[0];
@@ -3831,8 +3832,8 @@ void CStealItem::Step() {
     }
 
     for (int i = 0; i < STEAL_ITEM_MAX; i++) {
-        const int body = this->aux_state[i] >= 12 && this->aux_state[i] < 10 + coop::kMaxPlayers ? this->aux_state[i] - 10 : -1;
-        float    *target = this->aux_state[i] == 2 ? partner : body >= 2 ? bodies[body] : player;
+        const int body = this->aux_state[i] >= 11 && this->aux_state[i] < 10 + coop::kMaxPlayers ? this->aux_state[i] - 10 : -1;
+        float    *target = body >= 1 ? bodies[body] : player;
 
         switch (this->state[i]) {
             case StealItemState::Rise:
@@ -3908,9 +3909,9 @@ int CStealItem::checkEvent() {
 
         this->aux_state[i] = -1;
 
-        coop::BodyScope scope(body >= 0 ? body : coop::kPartnerSlot); // (coop-six6: its own bag and message)
+        coop::BodyScope scope(coop::ScopeSlotOf(body + 1)); // (coop-six6: its own bag and message)
         if (partners && coop::PartnerGetItem(this->item[i], -1, true)) {
-            if (body == coop::kPartnerSlot) {
+            if (body == coop::kPartnerSlot) { // sixlint: her line's words, the tests' (test_six6's two-player steal)
                 std::printf("coop-inv: P2's stolen item %d into P2's bag\n", this->item[i]);
             } else {
                 std::printf("coop-inv: player %d's stolen item %d into its own bag\n", body + 1, this->item[i]);

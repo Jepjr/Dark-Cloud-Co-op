@@ -5057,6 +5057,7 @@ bool Receive(std::uint32_t magic, const void *data, int size) {
     // there is another copy sharing this one's. Still dropped (seats and profiles go by identity), but said in the log and
     // on the screen. DC_LOBBY_MUTATE=same_id_silent (l-lobby -Case same-id's twin): dropped unsaid, as before.
     if (wire.identity == Identity()) {
+        // sixlint: the lobby wire's role byte (1 the host's message, 2 a guest's: every joiner's)
         const bool other_side = (Listening() && wire.player == 2) || (wire.player == 1 && ((g.guest && Active()) || NetplayLobbyJoining()));
 
         if (other_side && !Mutated("same_id_silent")) {
@@ -5067,15 +5068,18 @@ bool Receive(std::uint32_t magic, const void *data, int size) {
                 said = now;
                 std::fprintf(stderr, "lobby: a %s's message carries this copy's own player id (%016llx): two copies share one "
                                      "game.netplay_player_id (a config.json copied from another PC); not seated\n",
-                             wire.player == 2 ? "guest" : "host", (unsigned long long) wire.identity);
-                Note(wire.player == 2 ? "A player with this PC's player ID can't join: delete save\\config.json on their PC"
+                             wire.player == 2 ? "guest" : "host", (unsigned long long) wire.identity); // sixlint: the wire's role byte (above)
+                // sixlint: the wire's role byte (above)
+            Note(wire.player == 2 ? "A player with this PC's player ID can't join: delete save\\config.json on their PC"
                                       : "The host has this PC's player ID: delete save\\config.json here and start again");
             }
         }
         return true;
     }
+    // sixlint: the wire's role byte (2: a guest's hello, every joiner's)
     if (Listening() && wire.player == 2) {
         HostReceive(wire);
+    // sixlint: the wire's role byte (2: a guest's hello, every joiner's)
     } else if (wire.player == 2 && !Active() && (NetplayLobbyServesJoin() || (NetplayLobbyServesSeatJoin() && JoinSeat(wire.identity) >= 2))) {
         // (coop-six wave 4, 4f: a linked host's game takes a joiner of seats 3-6 too: its load beside the lockstep, then the star join)
         PlayingReceive(wire);

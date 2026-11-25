@@ -933,9 +933,14 @@ void AudioSnapshotApplied() {
 // coop-atlaopen
 namespace {
 
+// coop-sixlintdown (Jep 11-24, same rules for everyone): a body's presentation sounds (the partner path's special sets) on its own player's
+// copy (and the couch's one copy): the body in scope's player, players 2-6 (player 2's copy alone before). Today each presentation
+// plays on its own copy's engine (retail's sounds, SndSPSePlay), so this path is not reached; one rule for when it is.
 bool HearsPartnerPresentation() {
     const int local = NetplayLocalPlayer();
-    return local == 0 || local == 2;
+    const int opener = BodyPlayer();
+
+    return local == 0 || local == opener;
 }
 
 } // namespace
@@ -1692,7 +1697,8 @@ void CoopAudioStep() {
         float near = 10000.0f;
         if (NowMonstorUnit != nullptr) {
             const int player = NetplayLocalPlayer();
-            near = player == 2 ? NearestMonster(CurBody().pos) : NearestMonster(CharaMain.pos);
+            // (coop-sixlintdown: players 2-6 by their own body)
+            near = player >= 2 && player <= kMaxPlayers ? NearestMonster(g_bodies[BodySlotOf(player)].pos) : NearestMonster(CharaMain.pos);
             if (player == 0) {
                 near = std::min(near, NearestMonster(CurBody().pos));
             }

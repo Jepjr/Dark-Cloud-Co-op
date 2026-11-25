@@ -500,5 +500,7 @@ bool CoopTownCaveCross(int player, bool open);
 // coop-menucross: her pad is the world's (no menu, pause, Georama or wheel of hers has it, nor let go of it on this tick);
 // her Cross at the shut cave door shown as her own note (no game event), true when it took the Cross.
 bool CoopTownHerPadFree();
+bool CoopTownWalkerPadFree(int player);     // coop-sixlintdown: players 2-6
+bool CoopTownWalkerRoomEventOn(int player); // coop-sixlintdown: players 2-6
 bool CoopTownHerCaveDoorShut();
 int  CoopTownPartnerMember(); // coop-uinotice: the member pad 2 plays in town

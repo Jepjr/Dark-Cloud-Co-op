@@ -5,6 +5,7 @@
 #include "coop/coop_message.hpp"
 #include "coop/coop_town.hpp" // coop-pt1109e: CoopTownSceneWatchedTogether
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 
@@ -162,6 +163,7 @@ void SystemMesItem(int item) {
 }
 
 static int MesOwner(); // (below)
+static const char *const kMesOwnerNames[] = {"both", "p1", "p2", "p3", "p4", "p5", "p6"}; // (a system message's owner, by number)
 
 void OthersKeyItemMes(int player, int item, int volume) {
     if (!KeyMessage(item) || Mutated("keymes_opener_only")) {
@@ -400,7 +402,7 @@ void SystemMesSet(int message_no) {
 
     if (debug && message_no > 0) {
         std::fprintf(stderr, "coop-mes: system message %d item %d for %s scene %d\n", message_no, g_sys.item,
-                     g_sys.owner == 0 ? "both" : g_sys.owner == 1 ? "p1" : g_sys.owner == 2 ? "p2" : g_sys.owner == 3 ? "p3" : g_sys.owner == 4 ? "p4" : g_sys.owner == 5 ? "p5" : "p6",
+                     kMesOwnerNames[std::clamp(g_sys.owner, 0, 6)],
                      g_sys.scene ? 1 : 0); // (coop-pt1111b: scene; coop-six6: players 3-6 by their own number)
     }
 }
@@ -430,7 +432,10 @@ bool SystemMesCross(bool game_pad) {
         return game_pad;
     }
 
-    const bool pressed = NetplayPlayerPressed(owner == 2 ? 2 : 1, kInputCross);
+    // coop-sixlintdown: its owner's Cross, players 1-6: a message of players 3-6's waited for player 1's (owner 2 or else 1).
+    // DC_COOP_MUTATE=sysmes_owner_two (twin): player 2's or else player 1's, as before.
+    const int  presser = Mutated("sysmes_owner_two") ? (owner == 2 ? 2 : 1) : owner; // sixlint: the twin's old pair
+    const bool pressed = NetplayPlayerPressed(presser, kInputCross);
     const bool closes = Mutated("sysmes_gamepad") ? game_pad : pressed;
 
     // (DC_COOP_DEBUG: each Cross of either kind on a message that waits for one, and what it did; the closetmes test's lines)
@@ -448,7 +453,7 @@ bool SystemMesCross(bool game_pad) {
 
     if (debug && up_was > 0 && up != up_was) {
         std::fprintf(stderr, "coop-mes: p%d system message %d for p%d gone at link tick %lld, its owner's Cross %s\n", NetplayLocalPlayer(), up_was, owner_was,
-                     (long long) now, NetplayPlayerPressed(owner_was == 2 ? 2 : 1, kInputCross) ? "pressed on it" : "not pressed");
+                     (long long) now, NetplayPlayerPressed(owner_was, kInputCross) ? "pressed on it" : "not pressed");
     }
     up_was = up;
     owner_was = owner;
@@ -723,14 +728,14 @@ bool DryMessage(int message) {
 bool HerCopyTogether() {
     const int own = NetplayLocalPlayer();
 
-    return (own == 2 || (own >= 3 && own <= kMaxPlayers && !Mutated("dry_partner_only"))) && !CoopWorldsApart() && !Mutated("drymes");
+    return own >= 2 && own <= kMaxPlayers && !(own >= 3 && Mutated("dry_partner_only")) && !CoopWorldsApart() && !Mutated("drymes");
 }
 
 // The thirst slot of this copy's own player (the draw's: whatever body a caller has in scope).
 Dry &OwnDry() {
     const int own = NetplayLocalPlayer();
 
-    return own >= 3 && own <= kMaxPlayers ? g_drys[own - 1] : g_drys[kPartnerSlot];
+    return g_drys[ScopeSlotOf(own)];
 }
 
 // coop-pt1109c (Jep's 11-09 playtest 1i: "thirst limit" over the big chest's screen): retail shuts his message window through his own presentation
@@ -740,7 +745,7 @@ bool HerDryShown() {
     bool      presenting = false;
 
     if (HerCopyTogether() && OwnDry().message != -1) {
-        BodyScope body(own >= 3 && own <= kMaxPlayers ? own - 1 : kPartnerSlot);
+        BodyScope body(ScopeSlotOf(own));
 
         presenting = PartnerPresenting();
     }

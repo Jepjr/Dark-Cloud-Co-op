@@ -3169,11 +3169,14 @@ void SysMesForTest() {
         return;
     }
     if (NetplayLinkTick() == std::atoll(spec)) {
-        for (int p = 1; p <= 2; p++) {
+        for (int p = 1; p <= coop::kMaxPlayers; p++) { // (coop-sixlintdown: every player in the game, players 1 and 2 alone before)
+            if (p >= 2 && !coop::BodySlotPlays(coop::BodySlotOf(p))) {
+                continue;
+            }
             coop::MessageBy by(p);
             ItemGetMes(ITEM_PRICKLY, -1, 2, 1);
         }
-        std::fprintf(stderr, "coop-eventslots: test: a got-item message waiting for a Cross set for players 1 and 2 at link tick %lld\n", (long long) NetplayLinkTick());
+        std::fprintf(stderr, "coop-eventslots: test: a got-item message waiting for a Cross set for every player at link tick %lld\n", (long long) NetplayLinkTick());
     }
     sceVu0FVECTOR toan = {};
     sceVu0FVECTOR her = {};
@@ -3185,7 +3188,10 @@ void SysMesForTest() {
     if (partner_body != nullptr) {
         partner_body->GetPosition(her);
     }
-    for (int p = 1; p <= 2; p++) {
+    for (int p = 1; p <= coop::kMaxPlayers; p++) { // (coop-sixlintdown: every player's, as above)
+        if (p >= 2 && !coop::BodySlotPlays(coop::BodySlotOf(p))) {
+            continue;
+        }
         const int token = SysIn(p);
         const int up = SystemMesCheck() != 0 ? 1 : 0;
 

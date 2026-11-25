@@ -262,7 +262,7 @@ bool SharedEditor() {
 bool OwnBuilds() {
     const int local = NetplayLocalPlayer();
 
-    return (Mutated("georama_building_two") ? local == 2 : local >= 2) ? g_own.on : GameMode == ED_MODE_GEORAMA;
+    return local >= 2 && !(local >= 3 && Mutated("georama_building_two")) ? g_own.on : GameMode == ED_MODE_GEORAMA;
 }
 
 void SwapIn() {
@@ -828,12 +828,14 @@ void OtherEditors(const Editor **others, bool one) {
     for (int p = 0; p <= coop::kMaxPlayers; p++) {
         others[p] = nullptr;
     }
+    // sixlint: one: the twins' old pair (georama_other_cursor_one, georama_other_hand_one), players 1 and 2 each other's
     if (local >= 2 && g_own.swapped && g_own.town_mode == ED_MODE_GEORAMA && (local == 2 || !one)) {
         others[1] = &g_town_editor;
     }
     for (int p = 2; p <= coop::kMaxPlayers; p++) {
         const Own &rec = g_owns[p - 1];
 
+        // sixlint: one: the twins' old pair (above)
         if (p != local && (!one || (local == 1 && p == 2)) && rec.on && !rec.swapped && !rec.paused && rec.menu == 0) {
             others[p] = &rec.editor;
         }

@@ -1590,6 +1590,7 @@ void WeaponPanel() {
                 std::printf("coop-test: copy of player %d, charging: panel drawn %d, item %d (P2's %d), gauge %d (P2's %d), icon %d\n", local,
                             (int) shown.drawn, shown.item, want_item, shown.gauge, PartnerGauge(), (int) shown.icon);
 
+                // sixlint: a test hook's check of player 2's own screen
                 if (local == 2 && (!shown.drawn || shown.item != want_item || shown.gauge >= 100 || shown.gauge <= 0)) {
                     Fail("player 2's copy does not show P2's weapon and charging gauge");
                     return;
@@ -1608,11 +1609,13 @@ void WeaponPanel() {
                             local, shown.icon_item, (int) top.drawn, top.chara, top.life, top.life_max, Life(), MaxLife(), top.whp,
                             top.whp_max, weapon != nullptr ? (int) weapon->durability : 0);
 
+                // sixlint: a test hook's check of player 2's own screen
                 if (local == 2 && (shown.icon_item != want_item || !shown.icon)) {
                     Fail("player 2's copy does not show P2's weapon picture");
                     return;
                 }
 
+                // sixlint: a test hook's check of player 2's own screen
                 if (local == 2 && (!top.drawn || top.chara != CurBody().loaded_chara || top.life != Life() || top.life_max != MaxLife() ||
                                    weapon == nullptr || top.whp_max != weapon->durability || top.whp != (int) weapon->durability_f ||
                                    std::fabs(top.water - UserStatus->water_now[CurBody().loaded_chara]) > 0.05f)) {
@@ -1636,6 +1639,7 @@ void WeaponPanel() {
             g_bot.seen = PartnerGauge() >= 100 ? g_bot.seen + 1 : 0;
 
             if (g_bot.t >= 30 && Idle() && g_bot.seen >= 3) {
+                // sixlint: a test hook's check of player 2's own screen
                 if (local == 2 && (!shown.drawn || shown.gauge != 100)) {
                     Fail("player 2's copy does not show P2's gauge full again at rest");
                     return;
@@ -1688,6 +1692,7 @@ void SwapIcon() {
                             g_bot.step == 1 ? "before the swap" : "after the swap", chara, want, (int) shown.drawn, (int) shown.icon,
                             shown.icon_item, shown.icon_sheet);
 
+                // sixlint: a test hook's check of player 2's own screen
                 if (local == 2 && !right) {
                     Fail(g_bot.step == 1 ? "player 2's copy does not show P2's weapon picture from the HUD's sheet"
                                          : "player 2's copy does not show the new member's weapon picture from the HUD's sheet after the swap");

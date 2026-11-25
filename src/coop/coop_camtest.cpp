@@ -1938,6 +1938,7 @@ bool CamTestPad(unsigned short &buttons) {
 }
 
 void CamTestOwnPad(int player, unsigned short &buttons) {
+    // sixlint: a camera test's case for player 2
     if (player == 2 && Is("lockpress") && !g.done) {
         buttons |= g.own_buttons;
     }

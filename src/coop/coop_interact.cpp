@@ -400,7 +400,7 @@ struct ChestItem {
 ChestItem g_chest_items[kMaxPlayers];
 
 ChestItem &ItemOf() {
-    return g_chest_items[Mutated("item_one_a_copy") ? kPartnerSlot : CurSlot()];
+    return g_chest_items[Mutated("item_one_a_copy") ? kPartnerSlot : CurSlot()]; // sixlint: the twin's one item a copy (the partner slot's)
 }
 constexpr int kItemFileBytes = 1024 * 1024;
 constexpr int kItemQuads = 0x10000;
@@ -1989,8 +1989,8 @@ void PartnerBoxDrawBegin() {
             for (int slot = 0; slot < kMaxPlayers; slot++) {
                 if (g_chest_glows[slot].playing >= 0 && g_chest_glows[slot].glow_drawn > 0.0f) {
                     // (coop-six6: "itemN" after it when its held-up item drew too, "-0" when not)
-                    at += std::snprintf(line + at, sizeof line - at, " p%d%s%d", slot == kPartnerSlot ? 2 : slot + 1,
-                                        g_chest_glows[slot].item_drawn > 0.0f ? " item" : " -", g_chest_glows[slot].item_drawn > 0.0f ? (slot == kPartnerSlot ? 2 : slot + 1) : 0);
+                    at += std::snprintf(line + at, sizeof line - at, " p%d%s%d", slot + 1,
+                                        g_chest_glows[slot].item_drawn > 0.0f ? " item" : " -", g_chest_glows[slot].item_drawn > 0.0f ? slot + 1 : 0);
                 }
             }
             std::fprintf(stderr, "coop: test: chest glows drawn in one frame on player %d's copy:%s\n", NetplayLocalPlayer(), at > 0 ? line : " none");
@@ -2836,9 +2836,9 @@ void PartnerStealArrives() {
         return;
     }
 
-    // coop-six6: the body in scope's (players 3-6's own steal codes; the partner body's 2 and 3 as before)
+    // coop-six6: the body in scope's own steal codes (coop-sixlintdown: one encoding for every body, the partner's too)
     const int slot = CurSlot();
-    const int who = slot == kPartnerSlot ? ActorNumber(1) : BodyPlayer();
+    const int who = BodyPlayer();
 
     for (int i = 0; i < STEAL_ITEM_MAX; i++) {
         if (StealItem.state[i] != StealItemState::Arrived || StealItem.aux_state[i] != StealCodeFlying(slot)) {
@@ -5490,13 +5490,13 @@ void BoneDoorTest() {
 
     if (clock == at && door != nullptr && !who_done && steps_here) {
 
-        if (who == 2 && !own_game) {
+        if (who == 2 && !own_game) { // sixlint: the bone door test hook's user, player 1 or 2
             sceVu0CopyVector(CurBody().pos, door->pos);
         } else {
             CharaMain.SetPosition(door->pos);
             sceVu0CopyVector(CharaMain.pos, door->pos);
         }
-        std::fprintf(stderr, "coop-debug: bonedoor: clock %lld: key %d in the ring, player %d on event %s\n", (long long) clock, key, who == 2 ? 2 : 1, door->event->name);
+        std::fprintf(stderr, "coop-debug: bonedoor: clock %lld: key %d in the ring, player %d on event %s\n", (long long) clock, key, who, door->event->name);
     } else if (clock == at + 50 && door != nullptr && !lock && who == 0) {
         sceVu0CopyVector(CurBody().pos, door->pos);
         std::fprintf(stderr, "coop-debug: bonedoor: clock %lld: partner on event %s\n", (long long) clock, door->event->name);
@@ -5565,7 +5565,7 @@ void BoneDoorTest() {
             if (leave_ticks == leave) {
                 for (CDungeonEventData &data : NowEventMan->event) {
                     if (data.event != nullptr && data.enabled && data.switch_on != 0 && std::strncmp(data.event->name, "ura", 3) == 0) {
-                        if (who == 2) {
+                        if (who == 2) { // sixlint: the bone door test hook's user, player 1 or 2
                             sceVu0CopyVector(CurBody().pos, data.pos);
                         } else {
                             CharaMain.SetPosition(data.pos);
@@ -5790,7 +5790,7 @@ void KeyDoorTick() {
 
         g_who = player;
         // coop-six6: the user's body in scope through its run (players 3-6's own slot; player 2's the partner slot, as outside any scope)
-        BodyScope user(player >= 3 ? player - 1 : kPartnerSlot);
+        BodyScope user(ScopeSlotOf(player));
 
         if (NowEventMan == nullptr || door.slot < 0 || NowEventMan->event[door.slot].event != door.event) {
             EndDoor(door, "left behind (a new floor)");
@@ -6423,7 +6423,7 @@ bool StartPickedItemScene(int player, int slot, int item, bool shared) {
         return false;
     }
 
-    BodyScope user(player >= 3 ? player - 1 : kPartnerSlot); // (coop-six6: a player 3-6's own items in its own bag; out of any scope here)
+    BodyScope user(ScopeSlotOf(player)); // (coop-six6: a player 3-6's own items in its own bag; out of any scope here)
 
     g_who = player;
     Cur().slot = slot;
@@ -6447,7 +6447,7 @@ bool KeyPickAnswer() {
     if (Cur().answer < 0) {
         return false;
     }
-    BodyScope picker(g_who >= 3 ? g_who - 1 : kPartnerSlot);
+    BodyScope picker(ScopeSlotOf(g_who));
 
     int  item = Cur().answer;
     bool accepted = false;
@@ -6477,7 +6477,7 @@ bool KeyPickAnswer() {
 // coop-xiaogap2: the session over (this copy back to its title): nothing of it goes on, player 1's run either.
 void KeyPickEndRunsForQuit() {
     for (int i = 0; i < kMaxPlayers; i++) { // (coop-six6: every player's)
-        BodyScope user(i >= 2 ? i : kPartnerSlot);
+        BodyScope user(ScopeSlotOf(i + 1));
 
         if (g_doors[i].on && g_doors[i].moving) {
             SpotJumpPoseEnd(i + 1);

@@ -575,6 +575,7 @@ void Work() {
     // Already forwarded to this PC, by hand (Jep, 2026-10-28: Host > IP handles a port forwarded entirely as well as UPnP):
     // left as it is, never renewed or removed. A mapping of the game's own from a crashed copy is made again below.
     const int owner = Owner(g_port);
+    // sixlint: the port forward's owner role (2: a joiner's)
     if (owner == 2 && !NetplayMutated("upnp_ignore_forward")) {
         g_outside_port = g_port;
         g_state = kUpnpForwarded;

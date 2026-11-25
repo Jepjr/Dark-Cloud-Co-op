@@ -342,7 +342,6 @@ void DownPlayerLeaves(int player);
 void DownTestTick();
 
 // Whether owner (a hit's) is the partner's: its character, on the floor, not the controlled one's.
-bool PartnerHit(int owner);
 int  HitBodySlot(int owner); // coop-six wave 2d: the body slot whose member owner is, -1 the game's player's
 
 // Wears the partner's weapon as BattleSubWeaponDmg wears the player's (break, Auto Repair Powder and

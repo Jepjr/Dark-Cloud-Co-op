@@ -267,7 +267,7 @@ MonsterDamageResult CMonstorUnit::CheckDmg() {
 
                                 int owner = NowColData->hit[hit].owner;
 
-                                if (NowColData->hit[hit].attack_no == 0 && (owner == 0 || owner == 2 || owner == 4)) {
+                                if (NowColData->hit[hit].attack_no == 0 && (owner == 0 || owner == 2 || owner == 4)) { // sixlint: owner is a member here (Toan 0, Goro 2, Ruby 4), not a player
                                     // coop: combat (the partner's hit wears the partner's weapon)
                                     if (const int slot = coop::HitBodySlot(owner); slot >= 0) { // coop-six wave 2d: any body's
                                         coop::BodyScope scope(slot);
@@ -609,7 +609,7 @@ MonsterDamageResult CMonstorUnit::CheckDmg() {
                     // camera were heard at full volume on his copy: Jep's playtest, 2026-10-30). DC_COOP_AUDIO_MUTATE=partnerflat: flat.
                     coop::SoundFrom hit_at(effect[current_monster].position[i]);
 
-                    if (amount > 0 && (owner == 0 || owner == 2 || owner == 4) && element >= 0 && element < WEAPON_ELEMENT_NONE) {
+                    if (amount > 0 && (owner == 0 || owner == 2 || owner == 4) && element >= 0 && element < WEAPON_ELEMENT_NONE) { // sixlint: owner is a member here (Toan 0, Goro 2, Ruby 4), not a player
                         SndSePlay(element + 0x65, -1, 0);
                     }
 

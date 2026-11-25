@@ -707,7 +707,7 @@ void KeepApartBodies(CCPoly *polys, int count) {
     for (int slot = 1; slot < kMaxPlayers; slot++) {
         const Partner &other = g_bodies[slot];
 
-        if (slot == CurSlot() || !BodyStands(slot) || (slot != kPartnerSlot && !NetplaySeatPlays(slot + 1))) {
+        if (slot == CurSlot() || !BodyStands(slot) || !BodySlotPlays(slot)) {
             continue;
         }
         float dx = CurBody().pos[0] - other.pos[0];
@@ -2297,7 +2297,7 @@ int CoopBodyWalls(float *pos, const float *velocity, CCPoly *out) {
     int count = 0;
 
     for (int slot = 1; slot < kMaxPlayers; slot++) {
-        if (slot != kPartnerSlot && (!NetplaySeatPlays(slot + 1) || Mutated("wall_partner_only"))) {
+        if (!BodySlotPlays(slot) || (NetplaySeatPlays(slot + 1) && Mutated("wall_partner_only"))) {
             continue;
         }
         const Partner &body = g_bodies[slot];
@@ -2319,11 +2319,13 @@ void CoopP1WalkIntoForTest(const float *pos, float angle, float *lx, float *ly) 
     static const int   target = spec != nullptr && std::strchr(spec, ':') != nullptr ? std::atoi(std::strchr(spec, ':') + 1) : 2;
     static int       walks = 0;
     static float     nearest = 0.0f;
+    // (the line's names by number: "her" is player 2's, the tests' word)
+    static const char *const kWalkIntoNames[] = {"", "", "her", "player 3", "player 4", "player 5", "player 6"};
 
     if (at < 0 || target < 2 || target > kMaxPlayers) {
         return;
     }
-    BodyScope body(target == 2 ? kPartnerSlot : target - 1);
+    BodyScope body(BodySlotOf(target));
 
     if (!CurBody().visible || CurBody().chara == nullptr) {
         return;
@@ -2342,7 +2344,7 @@ void CoopP1WalkIntoForTest(const float *pos, float angle, float *lx, float *ly) 
     nearest = steps <= 60 ? flat : std::min(nearest, flat);
     if (steps % 30 == 0) {
         std::fprintf(stderr, "coop: test: P1 walks into %s at step %d: he at (%.1f %.1f %.1f), she at (%.1f %.1f %.1f), %.1f flat, nearest %.1f, her width %.1f\n",
-                     target == 2 ? "her" : target == 3 ? "player 3" : target == 4 ? "player 4" : target == 5 ? "player 5" : "player 6", steps,
+                     kWalkIntoNames[std::clamp(target, 2, 6)], steps,
                      pos[0], pos[1], pos[2], CurBody().pos[0], CurBody().pos[1], CurBody().pos[2], flat, nearest, CurBody().chara->body_width);
     }
 

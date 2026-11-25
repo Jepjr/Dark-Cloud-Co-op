@@ -84,6 +84,7 @@ void           CoopP2TownPauseApply();
 // coop-menucross: her menu or her pause has her pad (open, or let go of it on this link tick: the press that closed it
 // is the menu's). Her Cross is no door's or event's meanwhile (CoopTownHerPadFree).
 bool CoopP2TownMenuHoldsPad();
+bool CoopTownWalkerMenuHoldsPad(int player); // coop-sixlintdown: players 2-6
 
 // The map her menu chose to leave town for as it closed (its "go to the dungeon"), once, else -1 (editloop takes it
 // as soon as the town walks).

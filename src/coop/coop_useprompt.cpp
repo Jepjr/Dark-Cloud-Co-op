@@ -1075,7 +1075,9 @@ bool StepUsePrompt(int player, const InputPadState &pad) {
     }
 
     // Knocked down, or the floor or the object changed under it (the other player opened it first): it closes.
-    if ((player == 2 && CurBody().down > 0) || NowDngMap != Cur().map) {
+    // (coop-sixlintdown: any body's player down, players 2-6, the body in scope its own (StepUsePrompt runs in its body's step): player 2's
+    // alone before. DC_COOP_MUTATE=prompt_down_two_only (twin): player 2's alone, as before)
+    if ((player >= 2 && CurBody().down > 0 && !(player >= 3 && Mutated("prompt_down_two_only"))) || NowDngMap != Cur().map) {
         Close("down or a new floor");
         return false;
     }

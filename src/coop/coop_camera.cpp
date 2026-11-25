@@ -840,7 +840,7 @@ const EntranceSpot *EntranceSpotFor(int map, int walker) {
     if (map < 0 || map > 5 || walker < 2 || walker > 3) {
         return nullptr;
     }
-    if (map == probe_map && walker == 2) {
+    if (map == probe_map && walker == 2) { // sixlint: a test probe's walker
         return &probe;
     }
 
@@ -3328,7 +3328,7 @@ void EntranceWalkDrawnTrace() {
     if (!EntranceWalkOn() || w.drawn_said || (w.player == 1 && !EntranceWalkByPartner())) {
         return;
     }
-    BodyScope walker(w.player != 1 ? BodySlotOf(w.player) : kPartnerSlot); // (the walker's body; player 1's walker is the partner's, by_partner)
+    BodyScope walker(ScopeSlotOf(w.player)); // (the walker's body; player 1's walker is the partner's, by_partner)
 
     if (!CurBody().visible || std::hypot(CurBody().pos[0] - w.start[0], CurBody().pos[2] - w.start[2]) > 1.0f) {
         return;
@@ -3774,7 +3774,7 @@ void ArrivalWalkTick() {
         walk_near = 1e9f;
         walk_near_tick = walk_close_tick = -1;
     }
-    BodyScope walker_body(w.player != 1 ? BodySlotOf(w.player) : kPartnerSlot); // (coop-samecam: the walker's body; for player 1's, the partner's)
+    BodyScope walker_body(ScopeSlotOf(w.player)); // (coop-samecam: the walker's body; for player 1's, the partner's)
 
     if (w.entrance && CurBody().chara != nullptr && CurBody().chara->frame != nullptr && CurBody().chara->frame->child != nullptr &&
         CharaMain.frame != nullptr && CharaMain.frame->child != nullptr && !EntranceLeadHidden() && !EntrancePartnerHidden()) {
@@ -4223,7 +4223,7 @@ bool SeatFormationSpot(int walker, const float *lead, float yaw, float *place, i
     static const float kRight[4] = {-9.0f, 9.0f, -27.0f, 27.0f}; // (his right hand +: walkers 3 to 6)
     float              taken[kMaxPlayers + 1][2] = {};
     int                count = 0;
-    const Partner     &partner = g_bodies[kPartnerSlot];
+    const Partner     &partner = g_bodies[kPartnerSlot]; // sixlint: a floor's entrance: player 2 is second in line (retail's partner spot), 3-6 spread from it
     const bool         raw = CoopMutate("seat_formation_raw");
 
     taken[count][0] = lead[0];
@@ -4279,7 +4279,7 @@ bool SeatFormationSpot(int walker, const float *lead, float yaw, float *place, i
 namespace {
 
 void FormationLog(int walker, const float *place, const float *lead, int nudges) {
-    const Partner &partner = g_bodies[kPartnerSlot];
+    const Partner &partner = g_bodies[kPartnerSlot]; // sixlint: a floor's entrance: player 2 is second in line (retail's partner spot), 3-6 spread from it
     const bool     has = partner.chara != nullptr && partner.loaded_chara >= 0;
     float          ground = 0.0f;
     // (for a test: the spot as the walk sees it, whatever chose it: ground under its feet, and the lead's way to it clear of walls)
@@ -4299,7 +4299,7 @@ bool EntranceSeatPose(int walker, bool end, float *place, float *yaw, int *motio
     if (CoopMutate("seat_opening_off") || walker < 3 || (!end && (!FloorIntro() || !EntranceTogether()))) {
         return false;
     }
-    const Partner &partner = g_bodies[kPartnerSlot];
+    const Partner &partner = g_bodies[kPartnerSlot]; // sixlint: a floor's entrance: player 2 is second in line (retail's partner spot), 3-6 spread from it
     const int      row = (walker - 2) / 2;
     const bool     mirrored = walker % 2 == 1;
     float          lead[4];

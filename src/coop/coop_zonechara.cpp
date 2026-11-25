@@ -430,7 +430,7 @@ void TestDown(int who, const char *op) {
         }
         UserStatus->hp[UserStatus->cur_chara] = 0;
         BtActStatus.invincible_frames = 0;
-    } else if (who == 2) {
+    } else if (who == 2) { // sixlint: the zone test's ops name players 1 and 2
         PartnerFalls("zone test");
     }
     std::fprintf(stderr, "coop-test: zone op %s: player %d goes down at link tick %lld\n", op, who, (long long) NetplayLinkTick());
@@ -586,7 +586,7 @@ bool RunOp(const std::string &op) {
     if (std::sscanf(op.c_str(), "swing:%d", &player) == 1) {
         if (player == 1 && UserStatus->cur_chara == CHARA_TOAN) {
             ToanKey_On();
-        } else if (player == 2) {
+        } else if (player == 2) { // sixlint: the zone test's ops name players 1 and 2
             StartAttack();
         }
         std::fprintf(stderr, "coop-test: zone op %s: player %d swings (action %d, hers %d) at link tick %lld\n", op.c_str(), player,

@@ -3573,6 +3573,7 @@ void Close(const char *why) {
         LinkPeer().rtt_avg_ms = -1.0;
     }
     g_link.hello_due = std::chrono::steady_clock::now();
+    // sixlint: the pair link's peer (a link joins two copies)
     std::snprintf(g_link.status, sizeof g_link.status, "Link lost: waiting for %s", NetplayShownName(LinkPeerPlayer()).c_str()); // (coop-samevote: by name)
 
     // coop-floorsnap: the host left on a dungeon floor under control (player 2 went apart or dropped) takes a checkpoint
@@ -5050,6 +5051,7 @@ bool Open() {
     g_link.player = config.netplay;
     // coop-six wave 3 (tests only, Jep 11-21: the third seat stays shut for players until wave 7): DC_NETPLAY_TEST_PLAYER=3..6 makes a
     // joiner's copy (netplay 2) that player, linking to the host as a star's third copy does. Its peer 0 is the host either way.
+    // sixlint: a test hook (DC_NETPLAY_TEST_PLAYER) on the joiner's copy
     if (static const int test_player = TestEnvInt("DC_NETPLAY_TEST_PLAYER", 0); g_link.player == 2 && test_player >= 3 && test_player <= coop::kMaxPlayers) {
         g_link.player = test_player;
         std::fprintf(stderr, "netplay: test: this joiner's copy is player %d (DC_NETPLAY_TEST_PLAYER)\n", g_link.player);
@@ -20964,6 +20966,7 @@ void NetplayPadHints() {
     SDL_SetHint(SDL_HINT_JOYSTICK_RAWINPUT, "1");
 }
 
+// sixlint: its definition
 int NetplayRole() {
     return Settings().netplay;
 }

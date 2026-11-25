@@ -221,10 +221,11 @@ int MemberFor(int player) {
             return member;
         }
     }
-    if (player == 2) {
-        return Member(1) >= 0 ? Member(1) : g_bodies[kPartnerSlot].loaded_chara;
-    }
-    return SeatMember(player);
+    // (coop-sixlintdown: players 2-6 by one rule, the members' word, else the body's own member: player 2's rule, every player's; players
+    // 3-6 read the seat's word alone before, -1 with none kept)
+    const int slot = BodySlotOf(player);
+
+    return Member(slot) >= 0 ? Member(slot) : g_bodies[slot].loaded_chara;
 }
 
 // ---- the rows ----
@@ -242,7 +243,7 @@ int Rows(Row *rows, int max) {
         players = g_test[p].set ? std::max(players, p) : players;
     }
     // (one PC, two pads, no link: player 2 plays the partner body beside player 1, together)
-    const bool local_pair = players < 2 && NetplayLocalPlayer() == 0 && g_bodies[kPartnerSlot].visible;
+    const bool local_pair = players < 2 && NetplayLocalPlayer() == 0 && g_bodies[BodySlotOf(2)].visible; // (the couch's second pad: player 2)
 
     const int notice_player = NetplayRowNoticePlayer(); // (coop-six5 U6, Jep's A: the player a join, leave or area notice is about)
 
@@ -268,6 +269,7 @@ int Rows(Row *rows, int max) {
             where = g_test[p].where;
             where.together = g_test[p].here;
             where.room = g_test[p].here ? own.room : where.room;
+        // sixlint: the couch pair's second pad is player 2 (one copy, no link)
         } else if (NetplaySeatPlays(p) || (NetplayCopyPlays(p) && NetplayCopyPlays(self) && !CoopWorldsApart()) || (local_pair && p == 2)) {
             // A player in the lockstep with this copy (a star copy, a test seat, or both linked copies together) is where this copy is: together
             // (the worlds' presence table, made for two copies apart, knows no star copy's players until wave 4's groups).

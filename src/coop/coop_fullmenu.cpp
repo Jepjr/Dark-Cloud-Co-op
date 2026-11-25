@@ -527,7 +527,7 @@ void ApplyPick(int player, const NetCommand &command, std::int64_t tick) {
     // left). Now each player's pick is one rule, its own body in scope: the member it plays already, nothing; one another player
     // plays, that player asked (his by the member his menu's view kept); else Pickable and free, taken (SetPick), or refused out loud.
     // DC_COOP_MUTATE=pick_paths_two (twin): player 2's pick by its old path, as before.
-    if (player == 2 && Mutated("pick_paths_two")) {
+    if (player == 2 && Mutated("pick_paths_two")) { // sixlint: the twin's old path, player 2's alone
         if (picked != CurBody().loaded_chara) {
             if (picked == his || PromptTradeHolder(picked, 1) >= 2) {
                 AskSwap(1, picked);
@@ -1202,8 +1202,10 @@ void ApplyPoke(int player, const NetCommand &command, std::int64_t tick) {
     // coop-samerules (wave 6's note, Jep 11-23 "same rules for every player"): in a town too, as hers there (her town member, below): a player
     // 3-6's menu write in town went to player 1's member's view (an equip landed on his member's weapon slot). DC_COOP_MUTATE=
     // town_view_p2_only (twin): on a floor alone, as before.
-    const bool other_view = player >= 3 && player <= kMaxPlayers && (mode != 2 || !Mutated("town_view_p2_only")) && !Mutated("poke_view_p2_only");
-    BodyScope  view_body(other_view ? player - 1 : CurSlot());
+    // (coop-sixlintdown: player 2's view by the same rule, her own body's slot; the twins keep players 3-6 out)
+    const bool other_view = player >= 2 && player <= kMaxPlayers &&
+                            !(player >= 3 && ((mode == 2 && Mutated("town_view_p2_only")) || Mutated("poke_view_p2_only")));
+    BodyScope  view_body(other_view ? BodySlotOf(player) : CurSlot());
 
     // coop-p1parts: in a town her member is the town's, not the floor's partner (no floor partner there: what her town menu or shop bought landed in his bag).
     // DC_COOP_MUTATE=townpoke_noview (twin): the floor's alone, as before.
@@ -1213,7 +1215,7 @@ void ApplyPoke(int player, const NetCommand &command, std::int64_t tick) {
         view_member = -1;
         TownPartnerShown(nullptr, &view_member);
     }
-    const bool view_swapped = (player == 2 || other_view) && view_member >= 0;
+    const bool view_swapped = other_view && view_member >= 0;
     const s8   chara = UserStatus->cur_chara;
     bool       bag = false;
 
@@ -3004,15 +3006,21 @@ int FullMenuGameLoop() {
     // coop-menudown: the shelter is each player standing in a menu now, the first's or the second's, not g_full.owner: with
     // her menu shut and his second still open, a monster downed Toan in his menu while she, walking again, kept the shelter
     // (t-triangle-menu -Case both2). DC_COOP_MUTATE=shelter_owner (twin): the first menu's owner, as before.
-    const bool p2_in_menu = (FirstOpen() && g_full.owner == 2) || (g_second.live && g_second.owner == 2);
     const bool shelter_p1 = guard && (Mutated("shelter_owner") ? g_full.owner == 1 : p1_in_menu);
-    const bool shelter_p2 = guard && (Mutated("shelter_owner") ? g_full.owner == 2 : p2_in_menu);
+    // (coop-sixlintdown: players 2-6 each by its own body, player 2's alone before)
+    const auto shelter_of = [&](int p) {
+        return guard && (Mutated("shelter_owner") ? g_full.owner == p : (FirstOpen() && g_full.owner == p) || (g_second.live && g_second.owner == p));
+    };
 
     if (shelter_p1) {
         BtActStatus.invincible_frames = std::max<int>(BtActStatus.invincible_frames, 2);
     }
-    if (shelter_p2) {
-        CurBody().invincible = std::max(CurBody().invincible, 2);
+    for (int p = 2; p <= kMaxPlayers; p++) {
+        if (shelter_of(p)) {
+            Partner &body = g_bodies[BodySlotOf(p)];
+
+            body.invincible = std::max(body.invincible, 2);
+        }
     }
     // coop-menudown: player 1's life lost in the world's step while he stands in a menu (the partner's hits log already).
     const int p1_life = UserStatus != nullptr ? UserStatus->hp[UserStatus->cur_chara] : 0;

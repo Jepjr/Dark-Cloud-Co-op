@@ -92,6 +92,12 @@ bool PartnerInZone() {
     return CurBody().visible;
 }
 
+// coop-sixlintdown: whether a player is in this floor's zone, players 1-6 by one rule: player 1 always (the game's player), players 2-6
+// while their body plays here and is on this floor (player 2's the partner slot, PartnerInZone; players 3-6's, SeatInZone).
+bool InZone(int player) {
+    return player == 1 || (player >= 2 && player <= kMaxPlayers && BodySlotPlays(BodySlotOf(player)) && g_bodies[BodySlotOf(player)].visible);
+}
+
 bool InMenu(int player) {
     return FullMenuOpenFor(player);
 }
@@ -357,13 +363,13 @@ void PauseTick(const InputPadState &one_in, const InputPadState &two_in) {
         if (player >= 3 && !g_pause.paused[i] && !SeatInZone(player)) {
             continue; // (coop-six wave 2d: players 3-6 only while their bodies are on this floor)
         }
-        if (g_pause.paused[i] && (Down(player) || InMenu(player) || (player == 2 && !PartnerInZone()) || (player >= 3 && !SeatInZone(player)))) {
+        if (g_pause.paused[i] && (Down(player) || InMenu(player) || !InZone(player))) {
             g_pause.paused[i] = false;
             std::printf("coop-pause: P%d leaves the pause (%s)\n", player, Down(player) ? "down" : InMenu(player) ? "in the menu" : "away");
             continue;
         }
         // Start in one's own menu is the menu's; a downed player has no pause.
-        if (pressed[i] && !InMenu(player) && !Down(player) && !PlayerPresenting(player) && (player == 1 || (player == 2 && PartnerInZone()) || SeatInZone(player))) {
+        if (pressed[i] && !InMenu(player) && !Down(player) && !PlayerPresenting(player) && InZone(player)) {
             g_pause.paused[i] = !g_pause.paused[i];
             SoundOwner sound(player); // coop-menuse
             SndSePlay(MENU_SOUND_CONFIRM, -1, 0);

@@ -401,10 +401,10 @@ bool CoopDebug() {
 namespace coop {
 
 Partner  g_bodies[kMaxPlayers];
-Partner *g_body = &g_bodies[kPartnerSlot];
+Partner *g_body = &g_bodies[kPartnerSlot]; // sixlint: the scope outside any (BodyScope's default)
 
 BodyScope::BodyScope(int slot) : body_(g_body), combat_(g_body_combat) {
-    const int k = slot >= 0 && slot < kMaxPlayers ? slot : kPartnerSlot;
+    const int k = slot >= 0 && slot < kMaxPlayers ? slot : kPartnerSlot; // sixlint: the scope outside any (BodyScope's default)
 
     g_body = &g_bodies[k];
     g_body_combat = &g_combats[k];
@@ -972,9 +972,17 @@ bool g_partner_shown = false;
 
 } // namespace
 
+// coop-sixlintdown: the partner body (player 2's) steps whenever the floor or town has a second player (its own checks inside its step:
+// presence, apart); players 3-6's while their copies are in this lockstep (NetplaySeatPlays: its 3-6 boundary is the star catch-up's,
+// review-1123-fold-fable).
+bool coop::BodySlotPlays(int slot) {
+    return slot == kPartnerSlot || NetplaySeatPlays(slot + 1); // sixlint: the boundary above (player 2's body predates the seats' lockstep test)
+}
+
 bool coop::BodyStands(int slot) {
     const Partner &body = g_bodies[slot];
 
+    // sixlint: player 2's body is shown by her own step's flag (g_partner_shown, set before her step: the floor's step runs hers first)
     return body.chara != nullptr && (body.visible || (slot == kPartnerSlot && g_partner_shown && !Mutated("wall_partner_only")));
 }
 
@@ -998,7 +1006,7 @@ void SeatWalkIntoForTest(float angle, float &lx, float &ly) {
     if (q < 2 || q > kMaxPlayers || q == BodyPlayer()) {
         return;
     }
-    const Partner &other = g_bodies[q == 2 ? kPartnerSlot : q - 1];
+    const Partner &other = g_bodies[BodySlotOf(q)];
     const int      steps = ticks++ - at;
 
     if (steps < 0 || steps >= 300 || other.chara == nullptr) {
@@ -1262,7 +1270,7 @@ void Walk() {
         for (int slot = 1; slot < kMaxPlayers && !Mutated("wall_partner_only"); slot++) {
             const Partner &other = g_bodies[slot];
 
-            if (&other != &CurBody() && (slot == kPartnerSlot || NetplaySeatPlays(slot + 1)) && BodyStands(slot)) {
+            if (&other != &CurBody() && BodySlotPlays(slot) && BodyStands(slot)) {
                 count += other.chara->PickUpPoly(CurBody().pos, &polys[count]);
             }
         }
@@ -2239,7 +2247,7 @@ void StepSeatBody(int player, bool playing) {
         sceVu0FMATRIX mine;
 
         CurBody().chara->frame->child->GetLWMatrix(mine);
-        const Partner &partner = g_bodies[kPartnerSlot];
+        const Partner &partner = g_bodies[kPartnerSlot]; // sixlint: a floor's entrance: player 2 is second in line (retail's partner spot), 3-6 spread from it
 
         if (CharaMain.frame != nullptr && CharaMain.frame->child != nullptr && !EntranceLeadHidden()) {
             sceVu0FMATRIX his;
@@ -2409,7 +2417,7 @@ void StepSeatBody(int player, bool playing) {
         static int  put = -1;
         static bool said = false;
         const auto  ailments = [] {
-            const int m1 = UserStatus->cur_chara, m2 = g_bodies[kPartnerSlot].loaded_chara, m3 = g_bodies[2].loaded_chara;
+            const int m1 = UserStatus->cur_chara, m2 = g_bodies[kPartnerSlot].loaded_chara, m3 = g_bodies[2].loaded_chara; // sixlint: a test hook's log (players 1-3's members)
             char      line[96];
 
             std::snprintf(line, sizeof line, "ailments P1 %d P2 %d P3 %d", (int) UserStatus->ailments[m1], m2 >= 0 ? (int) UserStatus->ailments[m2] : -1,
@@ -2421,7 +2429,7 @@ void StepSeatBody(int player, bool playing) {
 
             gilda[0] = UserStatus->money;
             for (int slot = 1; slot < kMaxPlayers; slot++) {
-                if (slot == kPartnerSlot || NetplaySeatPlays(slot + 1)) {
+                if (BodySlotPlays(slot)) {
                     BodyScope body(slot);
 
                     gilda[slot] = PartnerGilda();
@@ -2435,7 +2443,7 @@ void StepSeatBody(int player, bool playing) {
                 if (circle.state == 0) {
                     UserStatus->money = 100;
                     for (int slot = 1; slot < kMaxPlayers; slot++) {
-                        if (slot == kPartnerSlot || NetplaySeatPlays(slot + 1)) {
+                        if (BodySlotPlays(slot)) {
                             BodyScope body(slot);
 
                             PartnerSetGilda(100);
@@ -2478,7 +2486,7 @@ void StepSeatBody(int player, bool playing) {
     if (static const char *wear = TestEnv("DC_COOP_TEST_SEAT_WEAR"); wear != nullptr && std::atoi(wear) == player && NetplayStateFileLoaded() &&
                                                                      !NetplayStateLoadPending() && UserStatus != nullptr && CurBody().loaded_chara >= 0) {
         static bool done = false;
-        const int   chara = CurBody().loaded_chara, hers = g_bodies[kPartnerSlot].loaded_chara;
+        const int   chara = CurBody().loaded_chara, hers = g_bodies[kPartnerSlot].loaded_chara; // sixlint: a test hook's log (player 2's weapon beside the seat's)
 
         if (!done && UserStatus->equipped_weapon_slot[chara] >= 0 && hers >= 0 && UserStatus->equipped_weapon_slot[hers] >= 0) {
             done = true;
@@ -2554,8 +2562,8 @@ void StepSeatBodies(bool playing) {
 
                     UserStatus->AddNowLife(member, (s16) (life - UserStatus->hp[member]), 0.0f);
                     now = UserStatus->hp[member];
-                } else if (player >= 2 && player <= kMaxPlayers && g_bodies[player == 2 ? kPartnerSlot : player - 1].chara != nullptr) {
-                    BodyScope body(player == 2 ? kPartnerSlot : player - 1);
+                } else if (player >= 2 && player <= kMaxPlayers && g_bodies[BodySlotOf(player)].chara != nullptr) {
+                    BodyScope body(BodySlotOf(player));
 
                     SetLife(life);
                     now = Life();
@@ -2574,7 +2582,7 @@ void StepSeatBodies(bool playing) {
         static int t = 0;
         const int  downed = std::atoi(revive);
         const int  reviver = std::atoi(std::strchr(revive, ':') + 1);
-        const auto slot = [](int p) { return p == 2 ? kPartnerSlot : p - 1; };
+        const auto slot = [](int p) { return BodySlotOf(p); };
 
         t++;
         if (t == 60) {
@@ -2884,11 +2892,11 @@ bool CoopEyePlay() {
 // DC_COOP_MUTATE=eye_partner_only (twin): player 2's copy alone; a copy of players 3-6 read player 1's view, as before.
 bool CoopOwnFirstPerson(bool dungeon, bool town_view) {
     const int  own = NetplayLocalPlayer();
-    const bool hers = (own == 2 || (own >= 3 && own <= kMaxPlayers && !Mutated("eye_partner_only"))) && !CoopWorldsApart() && !Mutated("look_left_shared");
+    const bool hers = own >= 2 && own <= kMaxPlayers && !(own >= 3 && Mutated("eye_partner_only")) && !CoopWorldsApart() && !Mutated("look_left_shared");
     bool       body_view = false;
 
     if (hers && dungeon) {
-        BodyScope body(own == 2 ? kPartnerSlot : own - 1);
+        BodyScope body(BodySlotOf(own));
 
         body_view = PartnerFirstPerson();
     }
@@ -2931,7 +2939,7 @@ bool CoopPartnerTarget(float *out_position, float *out_heading, int *out_since_a
 
 bool CoopBodyTarget(int slot, float *out_position, float *out_heading, int *out_since_attack, int *out_chara) {
     // DC_COOP_MUTATE=bodies_two_only (test_six's twin): the monsters' rules see the two players alone, as before wave 2d.
-    if (slot < 1 || slot >= kMaxPlayers || (slot != kPartnerSlot && (!NetplaySeatPlays(slot + 1) || Mutated("bodies_two_only")))) {
+    if (slot < 1 || slot >= kMaxPlayers || !BodySlotPlays(slot) || (NetplaySeatPlays(slot + 1) && Mutated("bodies_two_only"))) {
         return false;
     }
     BodyScope scope(slot);
@@ -2996,7 +3004,7 @@ std::string CoopJobLeftovers() {
 namespace coop {
 int OwnSlot() {
     const int me = NetplayLocalPlayer();
-    return me >= 2 && me <= kMaxPlayers ? me - 1 : 0; // (player 2: me - 1 is kPartnerSlot)
+    return me >= 2 && me <= kMaxPlayers ? me - 1 : 0; // (player 2: me - 1 is the partner slot)
 }
 
 bool PresentsOwnBody() {

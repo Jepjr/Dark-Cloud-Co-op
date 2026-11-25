@@ -1240,7 +1240,7 @@ bool CoopMiniMapArrowColour(bool other, unsigned char *red, unsigned char *green
     const int local = std::max(1, NetplayLocalPlayer()); // (unlinked: 0, player 1's screen)
     const int player = other ? coop::OtherOf(local) : local; // sixlint: the old by-viewer colours (the twins arrows_own_under/by_viewer, uinotice's test line)
 
-    return player == 2 && CoopMiniMapOtherColour(red, green, blue);
+    return player == 2 && CoopMiniMapOtherColour(red, green, blue); // sixlint: the old by-viewer colours' twins (above)
 }
 
 // coop-minimapfill

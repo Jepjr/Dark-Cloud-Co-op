@@ -3,7 +3,7 @@
 // apart), so linked copies do the same on the same tick.
 //
 // DC_COOP_DUNTEST=<object>: at press-clock tick DC_COOP_DUNTEST_AT (DC_COOP_MENUPRESS's clock, default 20) the player
-// DC_COOP_DUNTEST_WHO (1 or 2, default 2) is put where its Cross or Square uses the object; the test's own presses
+// DC_COOP_DUNTEST_WHO (1 to 6, default 2; coop-sixlintdown: players 3-6 too, their own body) is put where its Cross or Square uses the object; the test's own presses
 // (DC_COOP_MENUPRESS) then use it, so the game's input paths do the rest. Objects:
 //   small, large, trapped, mimic, map, crystal  the closed chest nearest the player (a large one for large and trapped,
 //        trapped: trap DC_COOP_DUNTEST_TRAP, default 1; mimic: the chest made a mimic of the first monster still asleep;
@@ -158,16 +158,20 @@ float   g_on_gate_user[4] = {};  // (coop-samevote: DC_COOP_DUNTEST_ON_GATE's pl
 float   g_on_gate_near[4] = {};
 bool    g_on_gate_held = false;
 
-// The driver's other player (DC_COOP_DUNTEST_WHO names the user, 1 or 2: the driver's pair by design, a test hook).
+// The driver's other player (DC_COOP_DUNTEST_WHO names the user, players 1-6): player 2 beside player 1's run, else player 1.
+// (coop-sixlintdown: the user any player; it was the pair's other, 1 or 2)
 int Other() {
-    return coop::OtherOf(g_test.who); // sixlint: the driver's pair (DC_COOP_DUNTEST_WHO 1 or 2)
+    return g_test.who == 1 ? 2 : 1;
 }
 
+// (coop-sixlintdown: player 1 the game's own, players 2-6 their own body)
 float *UserPos(int who) {
-    return who == 1 ? CharaMain.pos : CurBody().pos;
+    return who == 1 ? CharaMain.pos : g_bodies[BodySlotOf(std::clamp(who, 2, (int) kMaxPlayers))].pos;
 }
 
 void PutAt(int who, const float *at) {
+    BodyScope body(ScopeSlotOf(who));
+
     if (who == 1) {
         float to[4] = {at[0], at[1], at[2], 1.0f};
 
@@ -382,7 +386,16 @@ void Kept(std::int64_t clock) {
                  user[2]);
 }
 
+bool PlaceInScope(); // (below)
+
+// (coop-sixlintdown: the driver's step in its user's own body scope, players 2-6; player 1's run the scope outside any, as before)
 bool Place() {
+    BodyScope user(ScopeSlotOf(g_test.who));
+
+    return PlaceInScope();
+}
+
+bool PlaceInScope() {
     const std::string &o = g_test.object;
     float             *user = UserPos(g_test.who);
     const char        *what = o.c_str();
@@ -500,7 +513,7 @@ bool Place() {
                 PutAt(other, body);
                 PutAt(g_test.who, user_at);
             }
-            const bool knocked = g_test.who == 2 ? PlayerGoesDown() : (PartnerFalls("duntest"), true);
+            const bool knocked = Other() == 1 ? PlayerGoesDown() : (PartnerFalls("duntest"), true); // (the other: player 1, or player 2 in the default scope)
 
             std::fprintf(stderr, "duntest: p%d knocked down %.0f from the chest, p%d %.0f from it and %.0f from the body: %s\n", other,
                          DistVector(event.pos, UserPos(other)), g_test.who, DistVector(event.pos, UserPos(g_test.who)),
@@ -636,7 +649,7 @@ bool Place() {
         // coop-pickup (Jep's rc1 B11 playtest): DC_COOP_DUNTEST_DOWN=1 knocks the other player down as the drop falls (his down held
         // her attachment's message until he got up): player 1 by his co-op down (PlayerGoesDown), the partner by her fall.
         if (TestEnvInt("DC_COOP_DUNTEST_DOWN", 0) != 0) {
-            const bool down = g_test.who == 2 ? PlayerGoesDown() : (PartnerFalls("duntest"), true);
+            const bool down = Other() == 1 ? PlayerGoesDown() : (PartnerFalls("duntest"), true); // (the other, as above)
             std::fprintf(stderr, "duntest: p%d knocked down as the drop falls: %s\n", Other(), down ? "down" : "FAIL not down");
         }
         // coop-stealback: DC_COOP_DUNTEST_FULL=1 fills the getter's bag with the item first (player 1's the party's pack, retail's
@@ -672,7 +685,7 @@ bool Place() {
         at[1] += 10.0f;
         g_test.item = TestEnvInt("DC_COOP_DUNTEST_ITEM", (int) ITEM_BREAD);
         if (TestEnvInt("DC_COOP_DUNTEST_DOWN", 0) != 0) {
-            const bool down = g_test.who == 2 ? PlayerGoesDown() : (PartnerFalls("duntest"), true);
+            const bool down = Other() == 1 ? PlayerGoesDown() : (PartnerFalls("duntest"), true); // (the other, as above)
             std::fprintf(stderr, "duntest: p%d knocked down as the drop falls: %s\n", Other(), down ? "down" : "FAIL not down");
         }
         StealSet(at, g_test.item, hitter);
@@ -1613,7 +1626,7 @@ void DunTestTick(std::int64_t tick) {
 
     if (g_test.object.empty()) {
         g_test.object = object;
-        g_test.who = TestEnvInt("DC_COOP_DUNTEST_WHO", 2) == 1 ? 1 : 2;
+        g_test.who = std::clamp(TestEnvInt("DC_COOP_DUNTEST_WHO", 2), 1, (int) kMaxPlayers); // (coop-sixlintdown: players 1-6)
         g_test.at = TestEnvInt("DC_COOP_DUNTEST_AT", 20);
         g_test.both = TestEnvOn("DC_COOP_DUNTEST_BOTH");
     }
@@ -1783,7 +1796,7 @@ void DunTestTick(std::int64_t tick) {
         const DunTest kept = g_test;
 
         g_test.object = TestEnv("DC_COOP_DUNTEST_ALSO");
-        g_test.who = 3 - kept.who; // sixlint: the driver's pair (DC_COOP_DUNTEST_WHO 1 or 2)
+        g_test.who = Other(); // (the other's object, DC_COOP_DUNTEST_ALSO)
         const bool placed = Place();
 
         std::fprintf(stderr, "duntest: other p%d at %s: %s\n", g_test.who, g_test.object.c_str(), placed ? "placed" : "none on the floor");

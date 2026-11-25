@@ -85,7 +85,7 @@ extern s32     autoDemo; // gameloop.cpp: the title's demo play (coop-lockon1118
 namespace coop {
 
 Combat  g_combats[kMaxPlayers];
-Combat *g_body_combat = &g_combats[kPartnerSlot];
+Combat *g_body_combat = &g_combats[kPartnerSlot]; // sixlint: the scope outside any (BodyScope's default)
 
 // Where the partner's heal sparkle was last drawn (for the tests; draw-side only).
 float g_heal_drawn_at[3] = {0.0f, 0.0f, 0.0f};
@@ -1171,7 +1171,7 @@ void ThrowParityTick() {
             return;
         }
 
-        const int spent = player == 2 ? had - ItemCount(item) : 0;
+        const int spent = player == 2 ? had - ItemCount(item) : 0; // sixlint: the parity log counts player 2's bag (the scope outside any)
 
         std::fprintf(stderr, "coop-parity: throw %d player %d: thrown %d (slot %d, item %d), landed %d after %d ticks, spent %d\n", item, player,
                      slot >= 0 ? 1 : 0, slot, kind, slot >= 0 && pool->model[slot] != ITEM_MODEL_THROWN ? 1 : 0, ticks, spent);
@@ -1649,10 +1649,6 @@ bool PartnerAilment(int status) {
     return chara >= 0 && chara < 6 && (UserStatus->ailments[chara] & status) != 0;
 }
 
-bool PartnerHit(int owner) {
-    return HitBodySlot(owner) == kPartnerSlot;
-}
-
 // coop-six wave 2d: a hit's owner is its maker's member, and no two players hold one member, so the member names the body: the
 // slot of the body on the floor playing owner (the partner body's 1 as PartnerHit always answered; players 3-6's 2-5 while test
 // seats play them), or -1 for the game's player's own.
@@ -1663,7 +1659,7 @@ int HitBodySlot(int owner) {
     for (int slot = 1; slot < kMaxPlayers; slot++) {
         const Partner &body = g_bodies[slot];
 
-        if (body.visible && body.loaded_chara == owner && (slot == kPartnerSlot || (NetplaySeatPlays(slot + 1) && !Mutated("bodies_two_only")))) {
+        if (body.visible && body.loaded_chara == owner && BodySlotPlays(slot) && !(NetplaySeatPlays(slot + 1) && Mutated("bodies_two_only"))) {
             return slot;
         }
     }
@@ -4559,7 +4555,8 @@ bool PlayerLiesDown() {
 // the floor when its member is loaded and its body made (the simulation's word: the draw's visible flag is cleared mid-tick).
 // DC_COOP_MUTATE=down_two_only (twin): players 3-6 never down, as before (revive_two_only: neither revived nor reviving, as before).
 bool BodyPlays(int player) {
-    return player == 2 || (player >= 3 && player <= kMaxPlayers && NetplaySeatPlays(player) && !Mutated("revive_two_only"));
+    // (coop-sixlintdown: by its body slot's one rule, BodySlotPlays; the twin's seats out)
+    return player >= 2 && player <= kMaxPlayers && BodySlotPlays(BodySlotOf(player)) && !(NetplaySeatPlays(player) && Mutated("revive_two_only"));
 }
 
 bool PlayerDown(int player) {
@@ -4613,12 +4610,8 @@ void DownTestTick() {
             UserStatus->hp[(int) UserStatus->cur_chara] = 0;
             BtActStatus.invincible_frames = 0;
             std::printf("coop-downmenu: test: player 1 goes down at press clock %ld: %s\n", now, PlayerGoesDown() ? "down" : "refused");
-        } else if (who == 2 && CurBody().visible && CurBody().down == 0) {
-            SetLife(0);
-            PartnerFalls("the downmenu test");
-            std::printf("coop-downmenu: test: player 2 goes down at press clock %ld: down\n", now);
-        } else if (who >= 3 && who <= kMaxPlayers && NetplaySeatPlays(who)) { // (coop-six6: players 3-6's bodies)
-            BodyScope body(who - 1);
+        } else if (who >= 2 && who <= kMaxPlayers && BodySlotPlays(BodySlotOf(who))) { // (coop-sixlintdown: players 2-6, each its own body)
+            BodyScope body(BodySlotOf(who));
 
             if (CurBody().chara != nullptr && CurBody().down == 0) {
                 SetLife(0);
@@ -4632,7 +4625,7 @@ void DownTestTick() {
         return;
     }
     for (int player = 1; player <= kMaxPlayers; player++) {
-        BodyScope scope(player == 1 ? kPartnerSlot : player - 1); // (player 1's is the game's; the scope only names the others')
+        BodyScope scope(ScopeSlotOf(player)); // (player 1's is the game's; the scope only names the others')
 
         if (player != 1 && !CurBody().visible) {
             continue; // (no body on the floor: players 3-6 have one with test seats alone)

@@ -110,9 +110,8 @@ int  g_p1_ticks = 0;  // ticks his battle menu has been open (its step's count)
 bool g_drawing_hers = false;
 bool g_drawing_his = false; // coop-menuanim: his menu's draw over the live town in progress
 bool g_his_frame = false;   // coop-menuanim: this tick's frame draws his menu over the live town (the town drawn walking)
-bool g_paused = false; // her own pause (Start) in the linked town
-int  g_paused_ticks = 0;
-long long g_let_go = -1; // coop-menucross: the link tick her menu or her pause last let go of her pad
+// (coop-sixlintdown: her own town pause (Start), its ticks and the link tick her menu or pause last let go of her pad (coop-menucross) are
+// her record's, g_owns[1], as players 3-6's are theirs: PausedOf / PausedTicksOf / LetGoOf)
 bool g_hidden_on = false;
 bool g_in_hers = false; // coop-saveload: her menu's globals are the ones in place (HerIn to HerOut)
 gfx::TextureHandle g_hidden = gfx::kNullTexture;
@@ -142,7 +141,7 @@ struct Own {
     int  bit_ticks = 0;        // ticks its player's town bit has been set (every copy alike: his Triangle's wait reads player 2's)
     int  close_jump = -1;      // its closed local engine's map jump, till the close command carries it
     int  shop = 0;             // (coop-six5 N2: was g_her_shop) a keeper's talk's shop due for its player, ED_MENU_* (0 none)
-    // (coop-six5 N4 tail: players 3-6's own town pause, as g_paused/g_paused_ticks/g_let_go are player 2's: see PausedOf)
+    // (coop-six5 N4 tail: its player's own town pause; coop-sixlintdown: player 2's too, her globals before: see PausedOf)
     bool         paused = false;
     int          paused_ticks = 0;
     long long    let_go = -1;
@@ -174,19 +173,20 @@ struct OwnFor {
     OwnFor &operator=(const OwnFor &) = delete;
 };
 
-// coop-six5 N4 tail: each walker's own town pause (Start in their walk): player 2's the globals it always had (g_paused, in the state set's
-// PauseSync), players 3-6's their record's. DC_COOP_MUTATE=townpause_partner_only (twin): player 2's alone, as before.
+// coop-six5 N4 tail: each walker's own town pause (Start in their walk), its record's. coop-sixlintdown: player 2's too (her globals before:
+// her pause, its ticks, her pad's last let-go), the state set's PauseSync carrying every walker's alike. DC_COOP_MUTATE=townpause_partner_only (twin):
+// player 2's alone, as before.
 bool &PausedOf(int player) {
-    return player == 2 ? g_paused : g_owns[std::clamp(player, 1, (int) kMaxPlayers) - 1].paused;
+    return g_owns[std::clamp(player, 1, (int) kMaxPlayers) - 1].paused;
 }
 int &PausedTicksOf(int player) {
-    return player == 2 ? g_paused_ticks : g_owns[std::clamp(player, 1, (int) kMaxPlayers) - 1].paused_ticks;
+    return g_owns[std::clamp(player, 1, (int) kMaxPlayers) - 1].paused_ticks;
 }
 long long &LetGoOf(int player) {
-    return player == 2 ? g_let_go : g_owns[std::clamp(player, 1, (int) kMaxPlayers) - 1].let_go;
+    return g_owns[std::clamp(player, 1, (int) kMaxPlayers) - 1].let_go;
 }
 bool          PauseFor(int player) {
-    return player == 2 || (player >= 3 && player <= kMaxPlayers && !Mutated("townpause_partner_only"));
+    return player >= 2 && player <= kMaxPlayers && !(player >= 3 && Mutated("townpause_partner_only"));
 }
 
 // The body slot a record's player's view runs in: players 3-6 their own, player 2's the partner slot (the one in scope).
@@ -503,7 +503,7 @@ void KeepStill(int player = 2) {
 void End(const char *why) {
     g_own.on = false;
     if (!g_local_engine) {
-        g_let_go = NetplayLinkTick(); // coop-menucross (a local one's: its close command, on every copy)
+        LetGoOf(2) = NetplayLinkTick(); // coop-menucross (a local one's: its close command, on every copy)
     }
     g_local_engine = false;
     DeleteOwnBlocks();
@@ -975,7 +975,7 @@ void CoopTownMenuClosedByCommand(int player, int code, long long tick) {
     OwnFor own(player); // (coop-six5 N4: players 2-6)
 
     if (player == kMenuPlayer) {
-        g_let_go = tick; // coop-menucross: the close's press is the menu's on every copy (player 2's pad hold)
+        LetGoOf(2) = tick; // coop-menucross: the close's press is the menu's on every copy (player 2's pad hold)
     }
     CoopWorldsBagDump("her shop over"); // (DC_WORLDS_TEST_BAGDUMP; x-town-hershop reads it on both copies)
     if (code > 0) {
@@ -1239,13 +1239,13 @@ void CoopTownMenuParkCarriedForResync() {
 }
 
 bool CoopP2TownPaused() {
-    return g_paused;
+    return PausedOf(2);
 }
 
 // coop-daytrans2 (design for three): whether walker n (1 up, beside the game's player) has their own town pause or town menu up, every copy
 // alike; the game's player's are retail's (GameMode, EdPauseFlag), and walkers past the second have none of their own yet.
 bool CoopTownWalkerPaused(int player) {
-    const bool paused[coop::kMaxPlayers] = {false, g_paused || HerMenuOpen()};
+    const bool paused[coop::kMaxPlayers] = {false, PausedOf(2) || HerMenuOpen()};
 
     if (player >= 3 && player <= coop::kMaxPlayers && PauseFor(player)) { // (coop-six5 N4 tail: players 3-6's own pause)
         return g_owns[player - 1].paused;
@@ -1254,11 +1254,11 @@ bool CoopTownWalkerPaused(int player) {
 }
 
 void CoopP2TownPauseForTest() {
-    if (g_paused || HerMenuOpen()) {
+    if (PausedOf(2) || HerMenuOpen()) {
         return;
     }
-    g_paused = true;
-    g_paused_ticks = 0;
+    PausedOf(2) = true;
+    PausedTicksOf(2) = 0;
     g_own.map = MapNo;
     std::fprintf(stderr, "coop-townmenu: test: player 2 paused at the split (the town goes on), town mode %d\n", (int) ::GameMode);
 }
@@ -1271,13 +1271,10 @@ void CoopP2TownPauseForTest() {
 // (an extra beside her town place): taken on the sender, put back on the taker. DC_COOP_MUTATE=town_pause_own (twin): each
 // copy keeps its own, as before.
 struct PauseSync {
-    std::int32_t  paused;
-    std::int32_t  paused_ticks;
     std::int32_t  map;
     std::int32_t  menu_on; // her own menu open as the set was taken (not carried: said, the taker's left as it is)
-    std::int64_t  let_go;
     std::uint16_t prev;
-    // (coop-six5 N4 tail: players 3-6's own pause, index p-1)
+    // (coop-six5 N4 tail: each walker's own pause, index p-1; coop-sixlintdown: player 2's in it too)
     std::int32_t  seat_paused[kMaxPlayers];
     std::int32_t  seat_paused_ticks[kMaxPlayers];
     std::int64_t  seat_let_go[kMaxPlayers];
@@ -1291,13 +1288,10 @@ unsigned char *CoopP2TownPauseBytes(std::size_t *size) {
 
 void CoopP2TownPauseTake() {
     g_pause_sync = PauseSync{};
-    g_pause_sync.paused = g_paused ? 1 : 0;
-    g_pause_sync.paused_ticks = g_paused_ticks;
     g_pause_sync.map = g_own.map;
     g_pause_sync.menu_on = HerMenuOpen() ? 1 : 0;
-    g_pause_sync.let_go = g_let_go;
     g_pause_sync.prev = g_own.prev;
-    for (int p = 3; p <= kMaxPlayers; p++) {
+    for (int p = 2; p <= kMaxPlayers; p++) {
         g_pause_sync.seat_paused[p - 1] = g_owns[p - 1].paused ? 1 : 0;
         g_pause_sync.seat_paused_ticks[p - 1] = g_owns[p - 1].paused_ticks;
         g_pause_sync.seat_let_go[p - 1] = g_owns[p - 1].let_go;
@@ -1308,19 +1302,18 @@ void CoopP2TownPauseApply() {
     if (Mutated("town_pause_own")) {
         return;
     }
-    if (g_pause_sync.paused != (g_paused ? 1 : 0) || g_pause_sync.let_go != g_let_go) {
-        std::fprintf(stderr, "coop-townmenu: her pause from the state set: paused %d (here %d), let go at %lld (here %lld)\n",
-                     (int) g_pause_sync.paused, g_paused ? 1 : 0, (long long) g_pause_sync.let_go, g_let_go);
+    for (int p = 2; p <= kMaxPlayers; p++) { // (each walker's said, as hers was)
+        if (g_pause_sync.seat_paused[p - 1] != (PausedOf(p) ? 1 : 0) || g_pause_sync.seat_let_go[p - 1] != LetGoOf(p)) {
+            std::fprintf(stderr, "coop-townmenu: player %d's pause from the state set: paused %d (here %d), let go at %lld (here %lld)\n", p,
+                         (int) g_pause_sync.seat_paused[p - 1], PausedOf(p) ? 1 : 0, (long long) g_pause_sync.seat_let_go[p - 1], LetGoOf(p));
+        }
     }
     if (g_pause_sync.menu_on != 0) {
         std::fprintf(stderr, "coop-townmenu: the sender's state set was taken with her menu open (not carried)\n");
     }
-    g_paused = g_pause_sync.paused != 0;
-    g_paused_ticks = g_pause_sync.paused_ticks;
     g_own.map = g_pause_sync.map;
-    g_let_go = g_pause_sync.let_go;
     g_own.prev = g_pause_sync.prev;
-    for (int p = 3; p <= kMaxPlayers; p++) {
+    for (int p = 2; p <= kMaxPlayers; p++) {
         g_owns[p - 1].paused = g_pause_sync.seat_paused[p - 1] != 0;
         g_owns[p - 1].paused_ticks = g_pause_sync.seat_paused_ticks[p - 1];
         g_owns[p - 1].let_go = g_pause_sync.seat_let_go[p - 1];
@@ -1351,7 +1344,7 @@ static bool HerShopDue(const InputPadState &pad) {
         g_her_shop = 0;
         return false;
     }
-    if (CoopTownSwapDeferred() || CoopWorldsApart() || !Allowed() || HerMenuOpen() || (g_paused && OwnPlayer() == kMenuPlayer)) {
+    if (CoopTownSwapDeferred() || CoopWorldsApart() || !Allowed() || HerMenuOpen() || (PausedOf(2) && OwnPlayer() == kMenuPlayer)) {
         return false;
     }
     const int kind = g_her_shop;
@@ -1509,8 +1502,15 @@ static void HerEngineStep(const InputPadState &agreed) {
     }
 }
 
+// coop-sixlintdown: a walker's own town menu or pause holds its pad (or let it go this tick), players 2-6 by its record.
+bool CoopTownWalkerMenuHoldsPad(int player) {
+    OwnFor own(player);
+
+    return HerMenuOpen() || PausedOf(player) || LetGoOf(player) == NetplayLinkTick();
+}
+
 bool CoopP2TownMenuHoldsPad() {
-    return HerMenuOpen() || g_paused || g_let_go == NetplayLinkTick();
+    return CoopTownWalkerMenuHoldsPad(2);
 }
 
 // coop-stage4 4c: a parked menu opens again as soon as this copy has landed and its player stands in the town's walk. Only this copy
@@ -1659,11 +1659,11 @@ static void PlayerTownTick(int player) {
             LetGoOf(player) = NetplayLinkTick(); // coop-menucross
             std::printf("coop-townmenu: player %d resumes after %d ticks%s at link tick %lld\n", player, PausedTicksOf(player),
                         (pressed & kInputStart) != 0 ? "" : " (the town changed)", (long long) NetplayLinkTick());
-        } else if (CoopDebug() && g_paused_ticks % 30 == 1) {
+        } else if (CoopDebug() && PausedTicksOf(2) % 30 == 1) {
             float at[4] = {0.0f, 0.0f, 0.0f, 1.0f};
 
             TownPartnerShown(at, nullptr);
-            std::printf("coop-townmenu: player 2 paused %d ticks, player 2 at (%.1f %.1f)\n", g_paused_ticks, at[0], at[2]);
+            std::printf("coop-townmenu: player 2 paused %d ticks, player 2 at (%.1f %.1f)\n", PausedTicksOf(2), at[0], at[2]);
         }
         g_own.before = pad;
         return;
@@ -1950,7 +1950,7 @@ void CoopMenuLoaded() {
 
 void CoopTownMenuClosedByLoad() {
     // What she was doing as the load's resync came (the resync then resets every module: her Georama, her pause).
-    const char *was = g_own.on ? "in her menu" : CoopP2Building() ? "in her Georama" : g_paused ? "paused" : mode == kTownMode ? "in town" : "elsewhere";
+    const char *was = g_own.on ? "in her menu" : CoopP2Building() ? "in her Georama" : PausedOf(2) ? "paused" : mode == kTownMode ? "in town" : "elsewhere";
 
     std::fprintf(stderr, "coop-saveload: player 1's load reaches player 2 %s (mode %d)\n", was, (int) mode);
     if (g_own.on) {
@@ -1967,7 +1967,7 @@ void CoopTownMenuClosedByLoad() {
 
 void CoopTownAfterLoad() {
     std::fprintf(stderr, "coop-saveload: after the load player 2's menu %d Georama %d paused %d\n", g_own.on ? 1 : 0, CoopP2Building() ? 1 : 0,
-                 g_paused ? 1 : 0);
+                 PausedOf(2) ? 1 : 0);
 }
 
 void CoopP2TownMenuResetForSession() {
@@ -1987,9 +1987,9 @@ void CoopP2TownMenuResetForSession() {
         g_own.prev = 0;
         g_own.state.clear();
         g_own.aside.clear();
+        PausedOf(player) = false; // (coop-sixlintdown: every walker's pause, as hers was; players 3-6's were kept)
+        LetGoOf(player) = -1;
     }
-    g_paused = false;
-    g_let_go = -1;
     g_own.state.clear();
     g_own.aside.clear();
     g_p1_menu = -1;

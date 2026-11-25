@@ -289,7 +289,7 @@ void EndWorld(int player, std::int64_t tick) {
         BtActStatus.in_presentation = 0;
         UserStatus->step_disable = 0;
     } else { // a body of the table: the partner's (player 2), or players 3-6's own slot (coop-six6: the command's tick is out of any scope)
-        BodyScope scope(player == 2 ? kPartnerSlot : player - 1);
+        BodyScope scope(BodySlotOf(player));
 
         PartnerPresentEnd(p.kind, p.posed != 0);
     }

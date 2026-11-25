@@ -219,8 +219,8 @@ struct Partner {
 // Slots 0 and 2-5 stay empty until a later wave runs their players (a 3rd may not join yet). The state set takes the whole table.
 extern Partner  g_bodies[kMaxPlayers];
 extern Partner *g_body;
-constexpr int   kPartnerSlot = 1;
-// coop-six5: player p's body slot, players 2-6: p - 1 (player 2's the partner slot, kPartnerSlot; player 1 plays the resident's globals).
+constexpr int   kPartnerSlot = 1; // sixlint: its definition (the slot outside any scope; player 2's, slot p - 1)
+// coop-six5: player p's body slot, players 2-6: p - 1 (player 2's slot 1, the partner slot; player 1 plays the resident's globals).
 inline int BodySlotOf(int player) {
     return player - 1;
 }
@@ -236,6 +236,14 @@ inline int CurSlot() {
 int SeatMember(int player);
 // coop-six6: whether body slot stands on this floor for the others' walls and keep-apart (the partner's as her step began)
 bool BodyStands(int slot);
+// coop-sixlintdown (Jep 11-24, same rules for everyone): whether body slot (1-5: players 2-6) plays on this copy: the one test every
+// per-body loop reads (coop_core.cpp).
+bool BodySlotPlays(int slot);
+// coop-sixlintdown: the body slot a player's scope takes, players 1-6: players 2-6 their own (p - 1); player 1 plays the resident's
+// globals and has no slot, so his is the scope outside any (the partner slot), as every caller spelled it.
+inline int ScopeSlotOf(int player) {
+    return player >= 2 && player <= kMaxPlayers ? player - 1 : kPartnerSlot; // sixlint: player 1's: the default scope (above)
+}
 void SeatMembersTick(); // coop-six5: a seat's test member, in the lockstep's tick alone (coop_core.cpp)
 
 inline int BodyPlayer() {
@@ -243,7 +251,7 @@ inline int BodyPlayer() {
 }
 
 // coop-six5 F0b (wave 5's base, six-wave5.md): the body this copy PRESENTS (its camera, HUD, menus, talks follow it): player 1's copy
-// the resident (slot 0, the globals), player 2's the partner slot (kPartnerSlot), players 3-6's their own slot (player - 1). Every copy
+// the resident (slot 0, the globals), players 2-6 their own slot (player - 1, player 2's the partner slot). Every copy
 // steps every body alike; only what it shows and hears follows OwnSlot(). PresentsOwnBody(): this copy's own body is not the resident
 // (what the presentation code asked as "NetplayLocalPlayer() == 2" before players 3-6 had copies of their own).
 int  OwnSlot();

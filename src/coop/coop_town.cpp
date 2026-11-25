@@ -4991,6 +4991,7 @@ bool HerRoomBoxAt() {
 bool TalkerMayStart() {
     const int p = Talker();
 
+    // sixlint: player 2 starts hers by the worlds' rule (her copy apart plays her own, wave 4); 3-6 together alone
     return p == 2 ? CoopWorldsPartnerMayStart(nullptr, -1)
                   : CoopWorldsLinkedTogether() && !coop::PlayerInMenu(p) && !CoopGeoramaWalkerBuilds(p);
 }
@@ -7993,10 +7994,10 @@ static void CaveSquareWalksIn(int player) {
     CoopTownCaveCross(player, true);
 }
 
-static long long g_cave_door_ready[2] = {-1, -1}; // (CoopTownCaveDoorReadyTick)
+static long long g_cave_door_ready[kMaxPlayers] = {-1, -1, -1, -1, -1, -1}; // (CoopTownCaveDoorReadyTick; coop-sixlintdown: players 1-6)
 
 long long CoopTownCaveDoorReadyTick(int player) {
-    return player == 1 || player == 2 ? g_cave_door_ready[player - 1] : -1;
+    return player >= 1 && player <= kMaxPlayers ? g_cave_door_ready[player - 1] : -1;
 }
 
 static void CaveDoorSquares() {
@@ -8045,14 +8046,21 @@ static void CaveDoorSquares() {
     if (CaveDoorOpened() && g_cave_door_ready[0] < 0 && EdMoveCharaInfo.event_ready != 0 && AtCaveDoor(EdMoveCharaInfo.param)) {
         g_cave_door_ready[0] = NetplayLinkTick();
     }
-    if (CaveDoorOpened() && g_cave_door_ready[1] < 0 && !apart && EditMapInfo != nullptr) {
-        sceVu0FVECTOR ready_pos;
-        sceVu0FVECTOR ready_rot;
-        ED_EVENT_PARAM ready_param;
+    // (coop-sixlintdown: every walker's, players 2-6, by its own town body's pose: player 2's alone before. DC_COOP_MUTATE=
+    // cave_ready_two_only (twin): player 2's alone, as before)
+    for (int p = 2; p <= kMaxPlayers && CaveDoorOpened() && !apart && EditMapInfo != nullptr; p++) {
+        if (g_cave_door_ready[p - 1] >= 0 || !TownBodyPlays(p) || (p >= 3 && Mutated("cave_ready_two_only"))) {
+            continue;
+        }
+        coop::BodyScope body(BodySlotOf(p));
+        sceVu0FVECTOR   ready_pos;
+        sceVu0FVECTOR   ready_rot;
+        ED_EVENT_PARAM  ready_param;
 
         if (CoopTownPartnerPose(ready_pos, ready_rot) && EdGetEvent(EditMapInfo->work.events.points, EditMapInfo->event_count, &ready_param, ready_pos, ready_rot, NowTime) != 0 &&
             AtCaveDoor(ready_param)) {
-            g_cave_door_ready[1] = NetplayLinkTick();
+            g_cave_door_ready[p - 1] = NetplayLinkTick();
+            std::fprintf(stderr, "coop-town: player %d stands at the opened cave door, its event ready, at link tick %lld\n", p, (long long) NetplayLinkTick());
         }
     }
 
@@ -8153,6 +8161,26 @@ void CoopTownDrawPartnerMark(CFrame *mark) {
 // CoopWorldsPartnerMayStart's own. Her doors, her cave door and her room pickups ask it there, her Square at the cave door
 // here. DC_COOP_MUTATE=menucross (twin): her Cross reaches them whatever has her pad, and the shut cave door's event runs
 // for both (CoopTownHerCaveDoorShut), as before.
+// coop-sixlintdown (Jep 11-24: Jep's playtest had a story gather start for a player who never agreed): a walker's pad is its own to
+// answer with, players 2-6 by one rule (player 2's: CoopTownHerPadFree): no menu or pause of its own, no Georama, no ring, no cave act,
+// no message of its own or door message (nor that message's Cross).
+bool CoopTownWalkerPadFree(int player) {
+    if (Mutated("menucross")) {
+        return true;
+    }
+    coop::BodyScope body(coop::BodySlotOf(player));
+
+    return !CoopTownWalkerMenuHoldsPad(player) && !CoopGeoramaWalkerBuilds(player) && !coop::TownWheelHoldsPad() && !CoopTownCaveActs(player) &&
+           !CoopSysMesHolds(player) && !coop::TownNoteHolds(player) && (coop::TownNoteHeldAfter(player) & kInputCross) == 0;
+}
+
+// coop-sixlintdown: a walker's own room event (the room's one script engine on its record), players 2-6.
+bool CoopTownWalkerRoomEventOn(int player) {
+    TalkerFor talker(player);
+
+    return g_room_event.on && !g_talks[TalkSlotOf()].on;
+}
+
 bool CoopTownHerPadFree() {
     if (Mutated("menucross")) {
         return true;
@@ -8227,11 +8255,16 @@ bool CoopTownCaveCross(int player, bool open) {
 
 // coop-cavehold: each town tick, both copies, a door's waiting message on its player's agreed pad; and while a note is up,
 // where its player stands every 20 link ticks (the x-cave-door cross row's line: held in place).
+// (coop-sixlintdown: every player's, players 1-6: a port's player on its routed port, players 3-6 on their agreed pads)
 static void DoorNotesStep() {
-    for (int player = 1; player <= 2; player++) {
+    for (int player = 1; player <= kMaxPlayers; player++) {
         InputPadState pad{};
 
-        NetplayPad(player - 1, pad);
+        if (NetplayPlayerHasPort(player)) {
+            NetplayPad(player - 1, pad);
+        } else if (!NetplayPlayerPad(player, pad)) {
+            continue;
+        }
         coop::StepTownNote(player, pad, true);
         if (coop::TownNoteShown(player) && NetplayLinkTick() % 20 == 0 && CaveActor(player) != nullptr) {
             sceVu0FVECTOR at;
@@ -8475,7 +8508,7 @@ static void TownBoxWarpForTest() {
                  steps, who, spot[0], spot[1], spot[2], best_at[0], best_at[1], best_at[2], best_no, boxes, points[best_no].completion_flag,
                  finds ? "the game finds it from there" : "NOT found from there");
     // coop-bagoverflow (w-town-chest -Full): DC_COOP_TOWN_BOX_FULL=1 fills player 2's own bag with bread at the warp, both copies
-    if (TestEnvInt("DC_COOP_TOWN_BOX_FULL", 0) != 0 && who == 2) {
+    if (TestEnvInt("DC_COOP_TOWN_BOX_FULL", 0) != 0 && who == 2) { // sixlint: a test hook's player 2
         int put = 0;
 
         while (put < 300 && coop::PartnerGetItem(ITEM_BREAD, -1, false)) {
@@ -8893,18 +8926,37 @@ static void EventPointsForTest() {
 // town walks, player P's town body to (X, Z), every copy alike, once.
 static void PlayerAtForTest(int player) {
     static const char *const spec = TestEnv("DC_COOP_TEST_PLAYER_AT") != nullptr ? TestEnv("DC_COOP_TEST_PLAYER_AT") : TestEnv("DC_COOP_TEST_SEAT_AT");
-    static bool              put = false;
+    static bool              put[coop::kMaxPlayers + 1] = {};
     int                      who = 0;
-    float                    x = 0.0f, z = 0.0f;
+    float                    x = 0.0f, z = 0.0f, yaw = 0.0f;
+    int                      read = 0;
 
-    if (spec == nullptr || put || CurTown().body == nullptr || !NetplayStateFileLoaded() || ::GameMode != ED_MODE_WALK ||
-        std::sscanf(spec, "%d:%f:%f", &who, &x, &z) != 3 || who != player) {
+    if (spec == nullptr || player < 1 || player > coop::kMaxPlayers || put[player] || CurTown().body == nullptr || !NetplayStateFileLoaded() ||
+        ::GameMode != ED_MODE_WALK) {
         return;
     }
-    put = true;
+    // (coop-sixlintdown: a list, "P:X:Z[:YAW],P:X:Z...", each player once: two walkers at mirrored spots)
+    for (const char *at = spec; at != nullptr && *at != '\0'; at = std::strchr(at, ','), at = at != nullptr ? at + 1 : nullptr) {
+        float px = 0.0f, pz = 0.0f, pyaw = 0.0f;
+        int   pwho = 0;
+        const int n = std::sscanf(at, "%d:%f:%f:%f", &pwho, &px, &pz, &pyaw);
+
+        if (n >= 3 && pwho == player) {
+            who = pwho, x = px, z = pz, yaw = pyaw, read = n;
+            break;
+        }
+    }
+    if (read < 3 || who != player) {
+        return;
+    }
+    put[player] = true;
     CurTown().pos[0] = x;
     CurTown().pos[2] = z;
     CurTown().velocity[0] = CurTown().velocity[1] = CurTown().velocity[2] = 0.0f;
+    if (read == 4 && CurTown().body->frame != nullptr) { // (coop-sixlintdown: P:X:Z:YAW, its facing too)
+        CurTown().body->frame->SetRotation(0.0f, yaw, 0.0f);
+        CurTown().body->SetRotation(0.0f, yaw, 0.0f);
+    }
     std::fprintf(stderr, "coop: test: player at: player %d put at (%.1f %.1f), link tick %lld\n", player, x, z, (long long) NetplayLinkTick());
 }
 
@@ -10102,7 +10154,7 @@ static void OwnTownEventTick() {
     }
     std::fprintf(stderr, "coop-town: player %d's own town event %d over at link tick %lld (%lld ticks): the other walked %.1f through it, its windows %d frames out of sight on player %d's copy\n",
                  g_own_event_reader, g_own_event_no, (long long) NetplayLinkTick(), (long long) (NetplayLinkTick() - g_own_event_tick), g_own_event_far,
-                 g_own_event_hidden, coop::OtherOf(g_own_event_reader));
+                 g_own_event_hidden, coop::OtherOf(g_own_event_reader)); // sixlint: the x-town-sign line's other walker (a pair's test)
     std::fflush(stderr);
     std::fprintf(stderr, "coop-town: the clock moved %.3f through that event\n", SaveData != nullptr ? SaveData->GetNowTime() - g_own_event_clock : 0.0f); // (x-town-sign's line)
     // coop-pt1111a: the game's player's walk beside it: the steps it stood in an event's reach, and the steps the event's camera moved through it (none)
@@ -10158,7 +10210,7 @@ bool CoopTownWalksThroughOwnEvent(int walker) {
     const int owner = CoopTownOwnTownEvent();
 
     if (walker == 1 && Mutated("talk_partner_only")) {
-        return owner == 2;
+        return owner == 2; // sixlint: the twin's old rule (talk_partner_only: player 2's alone)
     }
     return owner > 0 && walker >= 1 && walker <= kMaxPlayers && owner != walker;
 }
@@ -14559,6 +14611,7 @@ bool CoopTownHerDoorTakesOver(bool cave) {
     if (cave) {
         CoopWorldsSplitForHerEvent();
     }
+    // sixlint: her door's split under his menu (wave 4's worlds: player 2's door)
     if (me != 2) {
         return !cave;
     }
@@ -15023,7 +15076,7 @@ void CoopGeoramaDrawWalker() {
     static int drawn = 0;
 
     if (++drawn % 60 == 1) {
-        std::printf("coop-georama: p%d drew the walker (player %d) at (%.0f %.0f), %d frames\n", local, coop::OtherOf(local), at[0], at[2], drawn);
+        std::printf("coop-georama: p%d drew the walker (player %d) at (%.0f %.0f), %d frames\n", local, coop::OtherOf(local), at[0], at[2], drawn); // sixlint: a pair's test line (t-georama)
     }
 }
 
@@ -15036,8 +15089,25 @@ bool CoopTownHidesBuildHelp() {
     // for one frame: Jep, 2026-10-27). DC_COOP_MUTATE=georama_bar_left: those frames show it again (t-georama-bar's twin).
     bool left = CoopP2HelpLeftFrame() && local == 1 && !InGeorama(g_frame_town_mode) && !Mutated("georama_bar_left");
     // Both building: each keeps the bar (its text is whoever's step set it last).
-    bool hide = (local == 2 && OwnPauseAndGeorama() && InGeorama(g_frame_town_mode) && !CoopP2Building()) ||
-                (local == 1 && (CoopP2Building() || left) && !InGeorama(g_frame_town_mode) && !Mutated("townpause_shared"));
+    // coop-sixlintdown (Jep 11-24, same rules for everyone): the bar is the builder's on every copy alike: hidden on a copy whose own
+    // player is not building while another player builds (player 1's build is the game's own Georama, players 2-6's their records).
+    // Players 1 and 2 alone before: players 3-6's copies showed player 1's bar, and every copy showed players 3-6's. The couch's one
+    // screen hides none. DC_COOP_MUTATE=help_bar_two_only (twin): the pair's rule, as before.
+    bool hide = false;
+
+    if (Mutated("help_bar_two_only")) {
+        // sixlint: the twin's old pair rule
+        hide = (local == 2 && OwnPauseAndGeorama() && InGeorama(g_frame_town_mode) && !CoopP2Building()) ||
+               (local == 1 && (CoopP2Building() || left) && !InGeorama(g_frame_town_mode) && !Mutated("townpause_shared"));
+    } else if (local >= 1) {
+        const bool own = local == 1 ? InGeorama(g_frame_town_mode) : CoopGeoramaWalkerBuilds(local);
+        bool       others = local != 1 && OwnPauseAndGeorama() && InGeorama(g_frame_town_mode);
+
+        for (int p = 2; p <= kMaxPlayers; p++) {
+            others = others || (p != local && CoopGeoramaWalkerBuilds(p));
+        }
+        hide = !own && (others || left) && !(local == 1 && Mutated("townpause_shared"));
+    }
 
     static const bool debug = CoopDebug();
     static bool       was = false;

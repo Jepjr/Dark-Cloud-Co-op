@@ -313,6 +313,7 @@ bool NetplayTitleEntryOpen();
 // This copy's ROLE in the link: 1 the host, 2 a joiner (one client: 1 until Join is picked), 0 unlinked. Every joiner says 2 (players
 // 3-6 too): not a player number. coop-foldself (v0.3 same rules): read a player number by NetplayOwnPlayer, the role by NetplayHosts /
 // NetplayJoins / NetplayConfigured (sixlint's role_read counts the raw reads left).
+// sixlint: its declaration (role_read names its callers)
 int NetplayRole();
 // coop-foldself: this copy's own player number, 1-6, linked or apart (the session's player: the link's local player reads 0 while
 // the link is down), 0 with no netplay.
