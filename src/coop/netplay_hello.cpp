@@ -327,6 +327,8 @@ static void SlotBulkTestFiles() {
     std::fprintf(stderr, "netplay: test: %d slot files of %d bytes written in %s (DC_QA_SLOT_BULK)\n", count, bytes, folder.string().c_str());
 }
 
+void NetplaySaveBlankOwn(unsigned char *save); // netplay.cpp
+
 std::uint64_t NetplayStateDigest() {
     std::uint64_t hash = 14695981039346656037ull;
     auto          add = [&hash](const void *data, std::size_t size) {
@@ -336,7 +338,19 @@ std::uint64_t NetplayStateDigest() {
     };
     unsigned int rand = PortRandState();
 
-    add(SaveData, sizeof(CSaveData));
+    // coop-splitdigest: the save as the lockstep's checksum reads it, each copy's own parts blanked (its config, play time, menu cursor, minimap
+    // row: BlankOwnSaveParts): the play time counts the clock's wall ticks (PlayTimeCount), so a window whose load ended a tick later than the
+    // host's stood still with another digest and fell back to the state set (test_split, 1 run in 7). DC_NETPLAY_MUTATE=still_digest_whole_save
+    // (twin): the whole save, as before.
+    if (NetplayMutated("still_digest_whole_save")) {
+        add(SaveData, sizeof(CSaveData));
+    } else {
+        static std::vector<unsigned char> save(sizeof(CSaveData));
+
+        std::memcpy(save.data(), SaveData, sizeof(CSaveData));
+        NetplaySaveBlankOwn(save.data());
+        add(save.data(), save.size());
+    }
     add(&rand, sizeof rand);
     add(&mode, sizeof mode);
     add(&MapNo, sizeof MapNo);

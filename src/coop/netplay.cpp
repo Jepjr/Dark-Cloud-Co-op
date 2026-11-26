@@ -4813,6 +4813,12 @@ void PreloadStandStill() {
     g_preload.still_done = true;
     g_preload.still = true;
     CarriedPut(g_preload.in); // (the host's carried parts as its preload began, after this load: CarriedTake in PreloadHostAnswers)
+    // coop-splitdigest test hook (DC_NETPLAY_TEST_STILL_PLAY_TIME_NUDGE=1, the windows): its play time one on, as a window whose load ended a wall
+    // clock tick later than the host's has it (PlayTimeCount counts the clock's ticks, not the game's): a part each copy keeps for itself.
+    if (static const bool nudge = TestEnvOn("DC_NETPLAY_TEST_STILL_PLAY_TIME_NUDGE"); nudge && SaveData != nullptr) {
+        SaveData->AddPlayTime(1);
+        std::fprintf(stderr, "netplay: test: this window's play time one on as it stands still (%d)\n", SaveData->GetPlayTime());
+    }
     const std::int64_t from = NowMs();
     std::uint32_t      each[16] = {};
 
@@ -5332,6 +5338,11 @@ void HoldBudgetForJoin() {
 }
 
 } // namespace
+
+// coop-splitdigest: the parts of a SaveData copy each copy keeps for itself blanked (BlankOwnSaveParts), for netplay_hello's state digest.
+void NetplaySaveBlankOwn(unsigned char *save) {
+    BlankOwnSaveParts(save);
+}
 
 // Test hook (DC_NETPLAY_TEST_INPUT_FROM_LINK=1): this copy's --input script counts frames from the first link, not from
 // boot; it stays at its frame 0 until then. A host runs unpaced while alone (about 200 frames a second), so a press at
