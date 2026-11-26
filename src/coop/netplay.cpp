@@ -6735,6 +6735,11 @@ void TakeCopies(const Packet &packet) {
         // again once the earlier is played. DC_NETPLAY_MUTATE=next_later_replaces (twin): replaced, as before.)
         // (live only: in a catch-up the waiting slot is the join's own word, g_heard_copies keeps the rest)
         if (!CatchingUpStar() && g_link.copies_next_from > g_link.tick && from > g_link.copies_next_from && !NetplayMutated("next_later_replaces")) {
+            if (static std::int64_t said = -1; said != from) { // (once a word: the host says it each tick)
+                said = from;
+                std::fprintf(stderr, "netplay: star: the host's word of the copies %02x from tick %lld waits: the change at %lld is still due [link tick %lld]\n",
+                             (unsigned) packet.copies, (long long) from, (long long) g_link.copies_next_from, (long long) g_link.tick);
+            }
             return;
         }
         g_link.copies_next = packet.copies;
@@ -19826,6 +19831,20 @@ void NetplayTick() {
     }
 
     ApplyRecordedCommands("as a lockstep tick starts"); // coop-stabfix1 (none left by now: a fallback)
+    // coop-joinnextproof test hook (DC_NETPLAY_TEST_STALL_BEFORE_NEXT=ms): a joiner's copy, 5 ticks before the first copy set change it
+    // waits on, stops ms once: the host plays on past it (up to the held delay) and names the next join's J, whose word this copy hears with
+    // its own change still due (coop-joinnext's case, next_later_replaces: a copy a few ticks behind the host as two joins close).)
+    if (static const int stall = TestEnvInt("DC_NETPLAY_TEST_STALL_BEFORE_NEXT", 0); stall > 0 && g_link.player != 1 && g_link.copies_next_from >= 0 &&
+        tick == g_link.copies_next_from - 5) {
+        static bool stalled = false;
+
+        if (!stalled) {
+            stalled = true;
+            std::fprintf(stderr, "netplay: test: this copy stops %d ms at tick %lld, 5 before the copies %02x due at %lld\n", stall, (long long) tick,
+                         (unsigned) g_link.copies_next, (long long) g_link.copies_next_from);
+            std::this_thread::sleep_for(std::chrono::milliseconds(stall));
+        }
+    }
     TestTickDump(tick, "lockstep"); // coop-houseexit (tests)
 
     // coop-replaysums: while a star join records, every tick's sum goes into its recording (a join's window is a few dozen ticks, often
