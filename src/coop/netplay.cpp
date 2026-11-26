@@ -5590,10 +5590,11 @@ void TestPartnerTick(std::int64_t tick, const char *where) {
         return g_solo.replay && at >= 0 && i < g_solo.pads.size() ? g_solo.pads[i] : Neutral();
     };
 
-    std::fprintf(stderr, "netplay: test: partner at tick %lld (%s, player %d, link tick %lld): out %g (%.4f %.4f %.4f) Toan (%.4f %.4f) pad2 %04x stick %d %d steer %d town modes %08x menus %08x; recorded pad2 here %d %d, next %d %d\n",
+    std::fprintf(stderr, "netplay: test: partner at tick %lld (%s, player %d, link tick %lld): out %g (%.4f %.4f %.4f) Toan (%.4f %.4f) pad2 %04x stick %d %d steer %d town modes %08x menus %08x; recorded pad2 here %d %d, next %d %d; pad1 %04x stick %d %d steer %d\n",
                  (long long) tick, where, g_link.player, (long long) g_link.tick, g_parts.partner_out[0], g_parts.partner_out[1], g_parts.partner_out[2],
                  g_parts.partner_out[3], g_parts.town[0], g_parts.town[2], (unsigned) g_link.synced[1].buttons, (int) g_link.synced[1].left_x, (int) g_link.synced[1].left_y,
-                 (int) g_link.synced[1].steer, g_parts.town_modes, g_parts.in_menu, rec(tick).left_x, rec(tick).left_y, rec(tick + 1).left_x, rec(tick + 1).left_y);
+                 (int) g_link.synced[1].steer, g_parts.town_modes, g_parts.in_menu, rec(tick).left_x, rec(tick).left_y, rec(tick + 1).left_x, rec(tick + 1).left_y,
+                 (unsigned) g_link.synced[0].buttons, (int) g_link.synced[0].left_x, (int) g_link.synced[0].left_y, (int) g_link.synced[0].steer);
 }
 
 // The joiner's replay, at its checksum of tick: the host's of the same tick, if the recording has it: alike, or the first stage that differs.
@@ -19694,6 +19695,28 @@ void NetplayTick() {
 
     // coop-replaysums: while a star join records, every tick's sum goes into its recording (a join's window is a few dozen ticks, often
     // with no checksum tick in it: the six-player start's joins at 37 and 51 parted at 60 unnamed)
+    // Test hook (DC_NETPLAY_TEST_PARTS_TICKS=<from>-<to>; coop-replaygap): every copy in the lockstep says, at each tick of the range, its sum's
+    // stage parts, its copy set and players 3-6's agreed pads, so the first tick a copy parts on can be named (a checksum tick's dump is 60 late).
+    if (static long long parts_from = -2, parts_to = -1; parts_from != -1) {
+        if (parts_from == -2) {
+            parts_from = -1;
+            if (const char *range = TestEnv("DC_NETPLAY_TEST_PARTS_TICKS"); range != nullptr) {
+                std::sscanf(range, "%lld-%lld", &parts_from, &parts_to);
+            }
+        }
+        if (parts_from >= 0 && tick >= parts_from && tick <= parts_to) {
+            const std::uint32_t sum = Checksum();
+
+            TestPartnerTick(tick, "lockstep");
+            std::fprintf(stderr, "netplay: test: tick parts %lld (player %d): sum %08x stages %08x %08x %08x; copies %02x (next %02x from %lld) seats %08x bag2 %08x "
+                                 "members %08x; pads 3-6 %04x/%d/%d %04x/%d/%d %04x/%d/%d %04x/%d/%d\n",
+                         (long long) tick, g_link.player, sum, g_parts.stages[0], g_parts.stages[1], g_parts.stages[2], (unsigned) CopiesAt(tick),
+                         (unsigned) g_link.copies_next, (long long) g_link.copies_next_from, g_parts.seats, g_parts.p2_bag, g_parts.menus,
+                         (unsigned) g_link.synced[2].buttons, (int) g_link.synced[2].left_x, (int) g_link.synced[2].left_y, (unsigned) g_link.synced[3].buttons,
+                         (int) g_link.synced[3].left_x, (int) g_link.synced[3].left_y, (unsigned) g_link.synced[4].buttons, (int) g_link.synced[4].left_x,
+                         (int) g_link.synced[4].left_y, (unsigned) g_link.synced[5].buttons, (int) g_link.synced[5].left_x, (int) g_link.synced[5].left_y);
+        }
+    }
     if (tick > 0 && tick % kChecksumTicks != 0 && StarJoinRecording()) {
         StarJoinRecordSum(tick, Checksum());
         TestPartnerTick(tick, "host");
