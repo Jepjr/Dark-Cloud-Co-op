@@ -43,6 +43,7 @@
 #include "coop/coop_fullmenu.hpp" // coop-localmenu: the menus each player runs
 #include "coop/coop_townmenu.hpp"
 #include "coop/coop_inventory.hpp"
+#include "coop/coop_interact.hpp" // coop-seed071: the question's and the prompts' command handlers
 #include "coop/coop_message.hpp"
 #include "coop/coop_present.hpp" // coop-router: the swapped player's presentation
 #include "coop/coop_party.hpp"
@@ -397,6 +398,15 @@ void ActorMenuSync() {
         PresentInstall(); // coop-opt7: kCmdPresent, on every copy from its first tick
         if (!Mutated("menu_commands_at_open")) { // (twin: at a menu's opening on this copy alone, as before)
             FullMenuCommandHandlers();
+        }
+        // coop-seed071 (the 3-copy soak seed 20261124071's twin test): the trade or revive question and the use prompts were handled from
+        // this copy's own first ask or opening (QuestionHandlerOnce, PromptHandlerOnce). A copy that joined by the host's state set with
+        // one open (carried since coop-soak3desync) had never asked, so the answer's command found no handler there: player 2's withdrawal
+        // closed her question on the host and her copy and not on player 3's, and the copies parted. Every copy from its first tick now, as
+        // the menus' commands. DC_COOP_MUTATE=question_handler_at_ask (twin): at this copy's own first ask or opening, as before.
+        if (!Mutated("question_handler_at_ask")) {
+            QuestionCommandHandler();
+            UsePromptCommandHandler();
         }
         g_menu_handler = true;
     }

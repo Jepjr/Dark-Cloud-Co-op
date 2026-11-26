@@ -127,7 +127,7 @@ QuestionOwn g_question_own; // this copy's own, never state
 
 // (coop-wave2: the revive question too, "Use Revive Powder?": the reviver's hand and answer on the reviver's copy, the same command)
 bool QuestionLocal() {
-    return NetplayHasPlayer() && NetplayPartnerLinked() && !CoopWorldsApart() && !NetplayReplaying() && !Mutated("question_lockstep");
+    return NetplayHasPlayer() && NetplayPartnerLinked() && !CoopWorldsApart() && !NetplayReplayingAlone() && !Mutated("question_lockstep");
 }
 
 void QuestionHandlerOnce();
@@ -2323,6 +2323,10 @@ void QuestionApplyBefore() {
     if (g_prompt_keep) {
         g_prompt_kept = g_prompt;
     }
+}
+
+void QuestionCommandHandler() {
+    QuestionHandlerOnce();
 }
 
 void QuestionApplyAfter() {

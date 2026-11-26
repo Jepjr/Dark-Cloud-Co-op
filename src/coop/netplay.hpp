@@ -158,6 +158,8 @@ bool NetplayCatchingUp();
 bool NetplayStateSetDue();
 // A joiner replaying the host's pads, from the replay's tick 0 to the lockstep (waits for the next blob included).
 bool NetplayReplaying();
+// coop-seed071: a joiner replaying a two-copy catch-up's ticks (its sender had no partner in its lockstep); a star join's replay: false.
+bool NetplayReplayingAlone();
 // coop-atlamenu: a catch-up's ticks that step alike on both copies (the sender's from its state set's take, the taker's replay).
 bool NetplayCatchupStepsAlike();
 // coop-mergeload (tests): the link tick of the catch-up's state set on this copy (the host's take, the joiner's apply), -1 none yet.

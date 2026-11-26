@@ -15472,6 +15472,17 @@ bool NetplayReplaying() {
     return g_catch.active && TakesState() && g_solo.on;
 }
 
+// coop-seed071 (the v0.3 release soak's 3-copy seed 20261124071, a load-only red, red on main: OUT OF SYNC at tick 1860 on player 3's copy):
+// a joiner replaying ticks that its sender stepped with no partner in its lockstep (a two-copy catch-up), which a player's own halves (a
+// question's hand, a prompt, a talk's window: each on its player's copy, the rest by its command) did not run on. A star join replays the
+// ticks of a group linked together, whose copies stepped those halves locally (NetplayPartnerLinked: the star join's, true on every copy),
+// so its replay steps them the same way and takes their commands from the recording. It went by NetplayReplaying, this copy's own role:
+// player 2's Circle withdrew her trade question in the lockstep's way on the joiner's replay alone (tick 1812), on the others her own copy's
+// command did (tick 1814), and the copies parted. DC_NETPLAY_MUTATE=star_replay_lockstep (twin): any replay, a star join's too, as before.
+bool NetplayReplayingAlone() {
+    return NetplayReplaying() && (!g_catch.star_join || NetplayMutated("star_replay_lockstep"));
+}
+
 // coop-atlamenu (Jep's 2026-11-04 pack 8 playtest: "P2 can't open menu while P1 is in long loading screen" after he came back
 // to her town): the catch-up's ticks that both copies step: the sender's from its state set's take on (all of them when the
 // pads go from tick 0), the taker's as it replays them after the set (or from tick 0). The pair is still apart in them

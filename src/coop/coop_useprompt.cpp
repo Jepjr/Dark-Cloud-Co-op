@@ -620,7 +620,7 @@ void Chosen(int row) {
 }
 
 bool PromptLocal() {
-    return NetplayHasPlayer() && NetplayPartnerLinked() && !CoopWorldsApart() && !NetplayReplaying() && !Mutated("prompt_lockstep");
+    return NetplayHasPlayer() && NetplayPartnerLinked() && !CoopWorldsApart() && !NetplayReplayingAlone() && !Mutated("prompt_lockstep");
 }
 
 // This copy's own hand on player's prompt (made afresh as the prompt or its step changes, from the step's own start).
@@ -1257,6 +1257,10 @@ void UsePromptApplyBefore() {
         std::copy(std::begin(g_held_after), std::end(g_held_after), std::begin(g_kept_held));
         std::copy(std::begin(g_note_held_after), std::end(g_note_held_after), std::begin(g_kept_note_held));
     }
+}
+
+void UsePromptCommandHandler() {
+    PromptHandlerOnce();
 }
 
 void UsePromptApplyAfter() {

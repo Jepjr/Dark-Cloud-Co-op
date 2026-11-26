@@ -199,6 +199,10 @@ void UsePromptApplyAfter();
 // copy's own); after it, a line when the set carried one open
 void QuestionApplyBefore();
 void QuestionApplyAfter();
+// coop-seed071: the question's and the use prompts' answer commands (kCmdQuestion, kCmdPrompt) handled on this copy from its first tick
+// (ActorMenuSync), not from its own first question or prompt: a copy given one by the host's state set took no answer to it.
+void QuestionCommandHandler();
+void UsePromptCommandHandler();
 // coop-doorprompt: the same picker at Norune's cave door in a linked town, either player's Square there (CoopTownStep):
 // stepped on both copies from its owner's pad (MenuTick), drawn on the owner's copy alone. The cave key picked there
 // (ITEM_CAVE_KEY, which the door's event 130 asks for) gives its player once from TownCaveKeyUsed (0: none).
