@@ -1270,14 +1270,24 @@ void CoopP2TownPauseForTest() {
 // and camera parted from there. Her pause, its count, the tick it let go and her last buttons travel with the state set
 // (an extra beside her town place): taken on the sender, put back on the taker. DC_COOP_MUTATE=town_pause_own (twin): each
 // copy keeps its own, as before.
+// coop-seed090 (the v0.3 release soak's 3-copy seed 20261124090, red on main 3 of 3: OUT OF SYNC at tick 1080 on player 3's copy, a
+// RESET at 1331): player 2's town menu had been open 900 ticks when player 3 joined by the host's state set. The set carried her menu bit
+// (the actor table) but not its count (her record's bit_ticks), so on the joiner's copy alone it began again at 0, and player 1's Triangle
+// 27 ticks into its replay found her menu "not open half a second" (BesideOk) and opened nothing there: his menu bit came a tick late, by
+// his copy's command, and the copies parted. Every walker's menu count, pad edge and map (their record's lockstep half, alike on every
+// copy), and his menu's count, travel with the set as each walker's pause does. DC_COOP_MUTATE=townmenu_counts_own (twin): each copy
+// keeps its own (player 2's map and pad edge alone carried), as before.
 struct PauseSync {
-    std::int32_t  map;
     std::int32_t  menu_on; // her own menu open as the set was taken (not carried: said, the taker's left as it is)
-    std::uint16_t prev;
     // (coop-six5 N4 tail: each walker's own pause, index p-1; coop-sixlintdown: player 2's in it too)
     std::int32_t  seat_paused[kMaxPlayers];
     std::int32_t  seat_paused_ticks[kMaxPlayers];
     std::int64_t  seat_let_go[kMaxPlayers];
+    // (coop-seed090: each walker's record's lockstep half, index p-1, and his menu's count)
+    std::int32_t  seat_map[kMaxPlayers];
+    std::int32_t  seat_bit_ticks[kMaxPlayers];
+    std::uint16_t seat_prev[kMaxPlayers];
+    std::int32_t  his_bit_ticks;
 };
 PauseSync g_pause_sync;
 
@@ -1288,14 +1298,16 @@ unsigned char *CoopP2TownPauseBytes(std::size_t *size) {
 
 void CoopP2TownPauseTake() {
     g_pause_sync = PauseSync{};
-    g_pause_sync.map = g_own.map;
     g_pause_sync.menu_on = HerMenuOpen() ? 1 : 0;
-    g_pause_sync.prev = g_own.prev;
     for (int p = 2; p <= kMaxPlayers; p++) {
         g_pause_sync.seat_paused[p - 1] = g_owns[p - 1].paused ? 1 : 0;
         g_pause_sync.seat_paused_ticks[p - 1] = g_owns[p - 1].paused_ticks;
         g_pause_sync.seat_let_go[p - 1] = g_owns[p - 1].let_go;
+        g_pause_sync.seat_map[p - 1] = g_owns[p - 1].map;
+        g_pause_sync.seat_bit_ticks[p - 1] = g_owns[p - 1].bit_ticks;
+        g_pause_sync.seat_prev[p - 1] = g_owns[p - 1].prev;
     }
+    g_pause_sync.his_bit_ticks = g_his_bit_ticks;
 }
 
 void CoopP2TownPauseApply() {
@@ -1311,12 +1323,30 @@ void CoopP2TownPauseApply() {
     if (g_pause_sync.menu_on != 0) {
         std::fprintf(stderr, "coop-townmenu: the sender's state set was taken with her menu open (not carried)\n");
     }
-    g_own.map = g_pause_sync.map;
-    g_own.prev = g_pause_sync.prev;
+    const bool counts_own = Mutated("townmenu_counts_own");
+
     for (int p = 2; p <= kMaxPlayers; p++) {
-        g_owns[p - 1].paused = g_pause_sync.seat_paused[p - 1] != 0;
-        g_owns[p - 1].paused_ticks = g_pause_sync.seat_paused_ticks[p - 1];
-        g_owns[p - 1].let_go = g_pause_sync.seat_let_go[p - 1];
+        Own &record = g_owns[p - 1];
+
+        record.paused = g_pause_sync.seat_paused[p - 1] != 0;
+        record.paused_ticks = g_pause_sync.seat_paused_ticks[p - 1];
+        record.let_go = g_pause_sync.seat_let_go[p - 1];
+        if (counts_own && p != kMenuPlayer) {
+            continue; // (the twin: players 3-6's map and pad edge, and every count, this copy's own)
+        }
+        record.map = g_pause_sync.seat_map[p - 1];
+        record.prev = g_pause_sync.seat_prev[p - 1];
+        if (counts_own) {
+            continue;
+        }
+        if (record.bit_ticks != g_pause_sync.seat_bit_ticks[p - 1]) {
+            std::fprintf(stderr, "coop-townmenu: player %d's menu count from the state set: %d ticks (here %d)\n", p, (int) g_pause_sync.seat_bit_ticks[p - 1],
+                         record.bit_ticks);
+        }
+        record.bit_ticks = g_pause_sync.seat_bit_ticks[p - 1];
+    }
+    if (!counts_own) {
+        g_his_bit_ticks = g_pause_sync.his_bit_ticks;
     }
 }
 
