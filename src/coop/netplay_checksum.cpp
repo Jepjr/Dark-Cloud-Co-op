@@ -1,0 +1,970 @@
+// netplay_checksum.cpp: the lockstep's checksum, its parts and their compare.
+// (R0, Jep 11-26: out of netplay.cpp, no behaviour change.)
+#include "coop/netplay_internal.hpp"
+
+namespace {
+
+// FNV-1a over the state the two copies must agree on: the player's and the partner's positions, the
+// party's life, the task, the event mode, the random generator, and each monster's state, life and
+// position.
+struct Hash {
+    std::uint32_t value = 2166136261u;
+
+    void Add(const void *data, std::size_t size) {
+        const auto *bytes = static_cast<const unsigned char *>(data);
+
+        for (std::size_t i = 0; i < size; i++) {
+            value = (value ^ bytes[i]) * 16777619u;
+        }
+    }
+
+    template <typename T>
+    void Add(const T &item) {
+        Add(&item, sizeof item);
+    }
+};
+} // namespace
+namespace netplay_internal {
+
+Parts g_parts;
+Parts g_parts_at[8];
+
+// coop-p2body: every part of stage 2 (the partner) on this copy, field by field, so two copies' lines show which one parts.
+void ReplayStageTwoSay(std::int64_t tick, const char *how) {
+    std::fprintf(stderr, "catchup: replay sum at tick %lld (%s, player %d), stage 2 here: out %g (%a %a %a) partner (%a %a %a) member %d down %d choice %d down left %08x "
+                         "revive %d held out %d hand %d %a town modes %08x pond %08x menus %08x present %08x seats %08x\n",
+                 (long long) tick, how, g_link.player, g_parts.partner_out[0], g_parts.partner_out[1], g_parts.partner_out[2], g_parts.partner_out[3], g_parts.partner[0],
+                 g_parts.partner[1], g_parts.partner[2], g_parts.partner_chara, g_parts.partner_down, g_parts.partner_choice, (unsigned) g_parts.partner_left,
+                 g_parts.partner_revive, g_parts.held_out, g_parts.hand_motion, g_parts.hand_time, g_parts.town_modes, g_parts.pond, g_parts.in_menu,
+                 g_parts.present, g_parts.seats);
+}
+
+// The joiner's replay, at its checksum of tick: the host's of the same tick, if the recording has it: alike, or the first stage that differs.
+void ReplaySumCompare(std::int64_t tick, std::uint32_t sum) {
+    TestPartnerTick(tick, "replay");
+    if (!g_solo.replay || g_host_sums.empty()) {
+        return;
+    }
+    for (std::size_t i = 0; i < g_host_sums.size(); i++) {
+        const HostSum &host = g_host_sums[i];
+
+        if (host.tick != tick) {
+            continue;
+        }
+        const char *stage = host.stages[0] != g_parts.stages[0] ? "1 (the settings, Toan, the world's own)"
+                            : host.stages[1] != g_parts.stages[1] ? "2 (the partner: player 2's body)"
+                            : host.stages[2] != g_parts.stages[2] ? "3 (pad 2's fighting, the members, shots, the SaveData)"
+                            : host.sum != sum                     ? "4 (after the SaveData: the floor, the town, the seats, the menus)"
+                                                                  : nullptr;
+        const bool command = g_host_sum_command_at == tick;
+
+        // (said at the checksum ticks, and the first tick it parts at: a window's every tick is compared)
+        const bool say = tick % kChecksumTicks == 0 || (stage != nullptr && !g_host_sum_parted) || !g_host_sum_said;
+
+        g_host_sum_said = true;
+
+        if (!say) {
+            g_host_sum_parted = g_host_sum_parted || stage != nullptr;
+        } else if (stage == nullptr) {
+            std::fprintf(stderr, "catchup: replay sum at tick %lld alike with the host's (%08x)\n", (long long) tick, sum);
+            if (static const bool parts_ticks = TestEnv("DC_NETPLAY_TEST_PARTS_TICKS") != nullptr; parts_ticks) {
+                ReplayStageTwoSay(tick, "alike"); // coop-p2body (tests: the alike copy's, beside a parted one's)
+            }
+        } else {
+            std::fprintf(stderr, "catchup: replay sum at tick %lld PARTS from the host's: %08x, the host's %08x; first differing stage %s; stages here %08x %08x %08x, "
+                                 "the host's %08x %08x %08x%s%s\n",
+                         (long long) tick, sum, host.sum, stage, g_parts.stages[0], g_parts.stages[1], g_parts.stages[2], host.stages[0], host.stages[1],
+                         host.stages[2], command ? " (a recorded command on this tick: the host's sum is before it)" : "",
+                         g_host_sum_parted ? "" : " [the first]");
+            if (host.has_stage1 && host.stages[0] != g_parts.stages[0]) { // (coop-replayseats: inside stage 1)
+                std::string differ;
+
+                for (int c = 0; c < CarriedCount() && c < 18; c++) {
+                    if (host.carried[c] != g_parts.carried[c]) {
+                        differ += std::string(differ.empty() ? "" : ", ") + CarriedName(c);
+                    }
+                }
+                const std::uint32_t modes = ((std::uint32_t) g_parts.task & 0xFF) | (std::uint32_t) (viewMode__2 & 0xFF) << 8 | (std::uint32_t) (BtEventMode & 0xFF) << 16;
+
+                std::fprintf(stderr, "catchup: replay sum at tick %lld, stage 1's parts: rand %08x (the host's %08x), task/view/event %06x (%06x); carried parts that differ: %s\n",
+                             (long long) tick, g_parts.rand, host.rand, modes, host.modes, differ.empty() ? "none" : differ.c_str());
+            }
+            if (host.stages[0] == g_parts.stages[0] && host.stages[1] != g_parts.stages[1]) {
+                ReplayStageTwoSay(tick, "parts"); // coop-p2body
+            }
+            if (host.has_parts) { // (inside stage 2: the seats' part, the town's modes, the menus' bits, the presentation)
+                std::fprintf(stderr, "catchup: replay sum at tick %lld, stage 2's parts: seats %08x (the host's %08x), town modes %08x (%08x), menus %08x (%08x), "
+                                     "presentation %08x (%08x)\n",
+                             (long long) tick, g_parts.seats, host.parts[0], g_parts.town_modes, host.parts[1], g_parts.in_menu, host.parts[2], g_parts.present,
+                             host.parts[3]);
+            }
+            g_host_sum_parted = true;
+        }
+        g_host_sums.erase(g_host_sums.begin() + (std::ptrdiff_t) i);
+        return;
+    }
+}
+
+// The joiner's replay: the host's sum of this tick is in the recording (a tick between the checksum ticks too).
+bool HostSumAt(std::int64_t tick) {
+    for (const HostSum &host : g_host_sums) {
+        if (host.tick == tick) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// The SaveData's hash but for its config, play time and menu cursor (Checksum, and the save and load test hooks' logs).
+std::uint32_t SaveSum(const unsigned char *bytes) {
+    static std::vector<unsigned char> save;
+    Hash                              sum;
+    const unsigned char              *from = bytes != nullptr ? bytes : (const unsigned char *) SaveData;
+
+    save.assign(from, from + sizeof(CSaveData));
+    BlankOwnSaveParts(save.data());
+    sum.Add(save.data(), save.size());
+    return sum.value;
+}
+
+std::uint32_t Checksum() {
+    CoopPerfScope perf(kCoopPerfChecksum); // coop: perf
+    Hash  hash;
+    float partner[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+
+    g_parts = Parts{};
+    g_parts.rand = PortRandState();
+    g_parts.task = gameTask;
+    hash.Add(PortRandState());
+
+    // coop-wave3 (local-first Wave 3): the cameras are each player's own, out of the sum. The stick is read against its pad's steer
+    // row (coop::SteerAngle), never a camera, and the tick reads no view (logged below for a desync's report only).
+    // DC_NETPLAY_MUTATE=cameras_summed (twin): summed as before (his angle, her camera, the view, the town camera, the walk's swing).
+    const bool cameras_summed = NetplayMutated("cameras_summed");
+    // The dungeon's state counts only in a dungeon: a copy that was on a floor before keeps it after it
+    // has followed the host to a town where the host never fought.
+    const bool dungeon = mode == GAME_MODE_DUNGEON;
+
+    if (dungeon && NowCamera__3 != nullptr && CharaFrame != nullptr) {
+        g_parts.camera = NowCamera__3->angle;
+        if (cameras_summed) {
+            hash.Add(NowCamera__3->angle);
+        }
+    }
+    // coop: cameras
+    // The partner's own camera, while the cameras are independent: its stick is read against it.
+    float partner_camera[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+
+    if (CoopPartnerCamera(&partner_camera[3], partner_camera)) {
+        g_parts.camera2 = partner_camera[3];
+        if (cameras_summed) {
+            hash.Add(partner_camera);
+        }
+    }
+
+    // The view the last draw left, which the tick's clip tests read (MGClipBox): a copy that drew from
+    // its own player's camera puts the game's back (CoopViewEnd).
+    Hash view;
+    float town_view[4][4];
+
+    // coop-localfix: in a town, the game's camera's view, which the tick reads now (CoopTownTickView), not the last draw's.
+    if (mode == GAME_MODE_EDIT && CoopTownCameraView(town_view)) {
+        view.Add(town_view);
+    } else {
+        view.Add(mgRenderInfo.view);
+    }
+    g_parts.view = view.value;
+    std::memcpy(g_parts.view_m, mgRenderInfo.view, sizeof g_parts.view_m);
+    if (mode == GAME_MODE_EDIT) {
+        CoopTownCameraNow(g_parts.town_cam, g_parts.town_cam + 3);
+    }
+    if (cameras_summed) {
+        hash.Add(view.value);
+    }
+    if (dungeon) {
+        hash.Add(gameTask);
+        hash.Add(viewMode__2); // coop-wave1a: his first-person view, his row (coop.hpp CoopEyeTask)
+        hash.Add(BtEventMode);
+    }
+
+    // coop-carried: the parts a resync carries beside the save (CarriedParts: the settings, the place). The checksum reads
+    // them through the list alone, so nothing it checks there can be left behind by a resync.
+    hash.Add(CarriedHash(g_parts.carried));
+    g_parts.stages[0] = hash.value; // after the settings
+
+    // The event script under way and what it asked for (BtEventInfo's pointers would differ between
+    // two PCs, so field by field).
+    if (dungeon) {
+        hash.Add(BtEventInfo.script_no);
+        hash.Add(BtEventInfo.running_script_no);
+        hash.Add(BtEventInfo.chained_script_no);
+        hash.Add(BtEventInfo.request);
+        hash.Add(BtEventInfo.action_mode);
+        hash.Add(BtEventInfo.treasure_box);
+        hash.Add(BtEventInfo.script_main_chr);
+        Hash event;
+        event.Add(BtEventInfo.script_no);
+        event.Add(BtEventInfo.running_script_no);
+        event.Add(BtEventInfo.chained_script_no);
+        event.Add(BtEventInfo.request);
+        event.Add(BtEventInfo.action_mode);
+        event.Add(BtEventInfo.treasure_box);
+        event.Add(BtEventInfo.script_main_chr);
+        g_parts.event_sum = event.value;
+    }
+
+    // All of the party status: life, water, items, weapons, gold, the floor's state.
+    g_status.clear();
+    g_floor_text.clear();
+    g_monsters_text.clear();
+    g_hits_text.clear();
+    if (dungeon && UserStatus != nullptr) {
+        Hash status;
+        // coop-settings: but for the dungeon map's status, each player's own Dungeon Map row (BlankOwnSaveParts)
+        const s32 minimap = std::exchange(UserStatus->minimap_status, 0);
+
+        status.Add(UserStatus, sizeof *UserStatus);
+        hash.Add(status.value);
+        g_parts.status = status.value;
+        g_status.assign((const unsigned char *) UserStatus, (const unsigned char *) UserStatus + sizeof *UserStatus);
+        UserStatus->minimap_status = minimap;
+
+        // coop-p2absent: motionDrive's regeneration counter, a function static on the PS2 that no state
+        // carries. Each copy's had counted its own ticks before a join, so the healing weapon's +1 HP
+        // came on different ticks (Toan's life 41 against 43). After the life, in the dump.
+        hash.Add(MotionDriveHealCounter);
+        const unsigned char *heal = (const unsigned char *) &MotionDriveHealCounter;
+        g_status.insert(g_status.end(), heal, heal + sizeof MotionDriveHealCounter);
+
+        // coop-kocatchup: the slot the next elemental hit lights (CWeaponElFx), retail's function static: a catch-up join
+        // that left it each copy's own parted random at her first wind hit, a few hundred ticks on. After the counter.
+        const int weapon_fx = PortWeaponFxSlot();
+        hash.Add(weapon_fx);
+        const unsigned char *fx = (const unsigned char *) &weapon_fx;
+        g_status.insert(g_status.end(), fx, fx + sizeof weapon_fx);
+
+        // coop-guard: the bag's melt timer (ItemVolumeStep: the floor's step ticks it on every copy, a menu's melt and close reach
+        // every copy by command, coop_fullmenu.cpp MeltTimer). Parted, ice and fish melt on different ticks. After the slot.
+        hash.Add(ItemVolumeStep.frame);
+        hash.Add(ItemVolumeStep.pending_volume);
+        hash.Add(ItemVolumeStep.enabled);
+        g_parts.heal = (int) MotionDriveHealCounter;
+        g_parts.weapon_fx = weapon_fx;
+        g_parts.melt_frame = (int) ItemVolumeStep.frame;
+        g_parts.melt_pending = (int) ItemVolumeStep.pending_volume;
+        g_parts.melt_on = (int) ItemVolumeStep.enabled;
+        const unsigned char *melt = (const unsigned char *) &ItemVolumeStep;
+        g_status.insert(g_status.end(), melt, melt + sizeof ItemVolumeStep);
+    }
+
+    // coop-inventory: player 2's bag and gilda, which the party status does not hold; in the dump after
+    // the status.
+    if (coop::OwnBags()) {
+        g_parts.p2_bag = coop::InventoryHash();
+        hash.Add(g_parts.p2_bag);
+        coop::InventoryBytes(g_status);
+        g_parts.fish_pools = coop::FishPoolsHash(); // coop-fishpools
+        hash.Add(g_parts.fish_pools);
+    }
+
+    // coop-menus: the co-op menus' glue (coop_menu.cpp MenuHash), in co-op.
+    if (coop::MenusOn()) {
+        g_parts.menus = coop::MenuHash();
+        hash.Add(g_parts.menus);
+    }
+
+    // In a town, where the dungeon's player and monsters stand still, the town's player.
+    if (mode == GAME_MODE_EDIT && MainChara.frame != nullptr) {
+        float position[4];
+
+        MainChara.GetPosition(position);
+        std::memcpy(g_parts.town, position, sizeof g_parts.town);
+        hash.Add(position[0]);
+        hash.Add(position[1]);
+        hash.Add(position[2]);
+        // coop-soakfix5: the walk's camera swing behind Toan (EdMoveChara's rot_count, ebattle.cpp), which the step turns the
+        // town camera by: a copy left with its own showed only once the camera had turned, if it turned at all.
+        if (NetplayMutated("cameras_summed")) { // coop-wave3: the camera's own swing, out of the sum with the cameras
+            hash.Add(EdMoveCharaRotCount);
+        }
+        g_parts.rot_count = (int) EdMoveCharaRotCount;
+
+        // coop-inbuild: inside a building, player 2's character too (both copies step her walk from the shared pad).
+        if (float partner[3]; CoopTownIndoorPose(partner)) {
+            g_parts.indoor[0] = 1.0f;
+            std::memcpy(g_parts.indoor + 1, partner, sizeof partner);
+            hash.Add(partner[0]);
+            hash.Add(partner[1]);
+            hash.Add(partner[2]);
+        }
+
+        // coop-joindesync: outdoors too, whether she is shown and where (both copies step her walk from pad 2 there as well).
+        // Unsummed, a join that placed her apart on her copy showed only once Toan's walk met her body on one copy (Jep's
+        // 2026-10-28e Steam session, 5 to 90 units apart). DC_NETPLAY_MUTATE=town_partner_unsummed: not summed, as before.
+        if (EdInteriorFlag == 0 && !NetplayMutated("town_partner_unsummed")) {
+            float      outdoors[3] = {0.0f, 0.0f, 0.0f};
+            const bool shown = coop::TownPartnerShown(outdoors, nullptr);
+
+            g_parts.partner_out[0] = shown ? 1.0f : 0.0f;
+            std::memcpy(g_parts.partner_out + 1, outdoors, sizeof outdoors);
+            hash.Add(shown ? 1 : 0);
+            hash.Add(outdoors[0]);
+            hash.Add(outdoors[1]);
+            hash.Add(outdoors[2]);
+        }
+    }
+
+    // coop-town: the town's mode and each player's own pause, Georama and menus (CoopTownModeSum). The town's player
+    // stands still through them, so a copy that alone paused or built (a press one copy lost) kept the rest in sync.
+    if (mode == GAME_MODE_EDIT) {
+        g_parts.town_modes = CoopTownModeSum();
+        hash.Add(g_parts.town_modes);
+        g_parts.pond = CoopPondHash(); // coop-pondfish: the boards' ponds, one for every fisher at a board
+        hash.Add(g_parts.pond);
+    }
+
+    // coop-localmenu: every player's in-menu bits (the step reads them for standing still, the pause, the stand-aside).
+    g_parts.in_menu = coop::ActorMenuBits();
+    hash.Add(g_parts.in_menu);
+    // coop-opt7: every player's own presentation (the step reads it: the opener stands still, out of harm, counts as paused).
+    g_parts.present = coop::PresentHash();
+    hash.Add(g_parts.present);
+    // coop-six wave 2b (tests): the test seats' agreed pads, read only with seats (two players' sums as before).
+    if ((SeatsOn() || StarCopiesAt(g_link.tick)) && !g_sum_without_seats) {
+        g_parts.seats = SeatsHash();
+        hash.Add(g_parts.seats);
+    }
+
+    // The partner's member, pad 2's pick and its time lying down (each member's), and who has the
+    // Georama editor: state the positions and life above miss until it moves someone.
+    const coop::Partner &partner_state = coop::CurBody();
+
+    g_parts.partner_chara = partner_state.loaded_chara;
+    g_parts.partner_down = partner_state.down;
+    g_parts.partner_choice = partner_state.choice;
+    g_parts.georama_two = CoopGeoramaPartnerHolds();
+    hash.Add(partner_state.loaded_chara);
+    hash.Add(partner_state.down);
+    hash.Add(partner_state.choice);
+    {
+        // (coop-p2body: the members' ticks lying down, summed for the log; the cast said the array's address)
+        Hash left;
+
+        left.Add(partner_state.down_left);
+        g_parts.partner_left = (int) left.value;
+    }
+    g_parts.partner_revive = (int) partner_state.revive;
+    hash.Add(partner_state.down_left);
+    hash.Add(partner_state.revive);
+    // coop-p2eyehand: her view's hand, which her shot starts from and goes by (EyeShotStart, EyeHandClock): whether it holds her
+    // weapon, its motion and its clock while her view steps it (out of the view it waits, hand_motion -1 on both copies).
+    hash.Add(partner_state.held_out);
+    hash.Add(partner_state.hand_motion);
+    g_parts.held_out = partner_state.held_out ? 1 : 0;
+    g_parts.hand_motion = partner_state.hand_motion;
+    if (partner_state.hand_motion >= 0 && partner_state.hand != nullptr) {
+        hash.Add(partner_state.hand->motion_type.state.time);
+        g_parts.hand_time = partner_state.hand->motion_type.state.time;
+    }
+    g_parts.stages[1] = hash.value; // after the partner
+    hash.Add(g_parts.georama_two);
+
+    // Pad 2's fighting: its charge, lock-on, aim, item panel and throws (coop::CurCombat()), field by field.
+    const coop::Combat &combat = coop::CurCombat();
+
+    g_parts.combat_panel = combat.panel;
+    g_parts.combat_lock = combat.lock;
+    hash.Add(combat.buttons);
+    hash.Add(combat.cross_down);
+    hash.Add(combat.held);
+    hash.Add(combat.charging);
+    hash.Add(combat.charge_ticks);
+    hash.Add(combat.charge_level);
+    hash.Add(combat.charged_blow);
+    hash.Add(combat.scale);
+    hash.Add(combat.charges);
+    using coop::g_member_of;          // coop-rc2 (checksum lint): the read named as checksum-reads.txt declares it
+    using coop::g_member_restore_due;
+    hash.Add(g_member_of); // coop-swapcombo (A): the players' kept members
+    coop::MembersSelfTest(); // coop-memberowner: the members' invariant (no two players hold one member), read where they are summed
+    hash.Add(g_member_restore_due);
+    hash.Add(combat.combo_queued); // coop-swapcombo
+    hash.Add(combat.chain_hits);
+    hash.Add(combat.winding);
+    hash.Add(combat.release_step);
+    hash.Add(combat.release_two);
+    hash.Add(combat.jumping); // coop-comboaudio
+    hash.Add(combat.jump_vy);
+    hash.Add(combat.ground_height);
+    hash.Add(combat.swinging);
+    hash.Add(combat.lock);
+    hash.Add(combat.circle_ticks);
+    hash.Add(combat.aiming);
+    hash.Add(combat.aim_yaw);
+    hash.Add(combat.aim_pitch);
+    hash.Add(combat.item);
+    hash.Add(combat.item_wait);
+    hash.Add(combat.panel);
+    hash.Add(combat.page);
+    hash.Add(combat.row);
+    hash.Add(combat.shot_scale);
+    hash.Add(combat.chara);
+    hash.Add(combat.hurt); // coop-p2hurt
+    hash.Add(combat.blow);
+
+    for (const coop::Throw &thrown : combat.throws) {
+        hash.Add(thrown.pos);
+        hash.Add(thrown.vector);
+        hash.Add(thrown.item);
+        hash.Add(thrown.life);
+    }
+    // Pad 2's own shots in the air (coop::Partner::shots; Ruby's ring magic flies in the game's own shots).
+    Hash shots;
+
+    if (!NetplayMutated("no_shot_sum")) {
+        for (const coop::Shot &shot : partner_state.shots) {
+            shots.Add(shot.pos);
+            shots.Add(shot.vector);
+            shots.Add(shot.damage);
+            shots.Add(shot.life);
+        }
+    }
+
+    g_parts.shots = shots.value;
+    hash.Add(shots.value);
+
+    // The SaveData (the story, the towns, the Georama, the stock, the clock), but for each copy's own
+    // settings (config, which the settings hash covers as both copies share them) and the play time, which
+    // counts on through loading screens as long as each PC takes, and the menu cursor, each player's own menu's.
+    g_save_bytes.clear();
+    if (SaveData != nullptr && !NetplayMutated("no_save_sum")) {
+        g_parts.save = SaveSum();
+        hash.Add(g_parts.save);
+        g_save_bytes.assign((const unsigned char *) SaveData, (const unsigned char *) SaveData + sizeof(CSaveData));
+        BlankOwnSaveParts(g_save_bytes.data());
+    }
+
+    g_parts.stages[2] = hash.value; // after pad 2's fighting, its shots and the SaveData
+
+    if (dungeon && CharaFrame != nullptr) {
+        std::memcpy(g_parts.player, CharaMain.pos, sizeof g_parts.player);
+        hash.Add(CharaMain.pos[0]);
+        hash.Add(CharaMain.pos[1]);
+        hash.Add(CharaMain.pos[2]);
+    }
+
+    if (CoopPartnerTarget(partner, nullptr, nullptr, nullptr)) {
+        std::memcpy(g_parts.partner, partner, sizeof g_parts.partner);
+        hash.Add(partner[0]);
+        hash.Add(partner[1]);
+        hash.Add(partner[2]);
+    }
+
+    // cand1112d (candfix2's draw-only desync, x-p2-lockpress): her frame's place and turn, which the simulation reads (CoopStep
+    // takes her turn from it, autoCamTrial her facing when locked) apart from CurBody().pos above. A copy whose draw alone wrote
+    // her frame (CCharacter::Draw, before candfix2) parted the copies there first; unsummed it showed only at her camera's lock
+    // swing, ticks later and named as the camera. DC_NETPLAY_MUTATE=partner_frame_unsummed (twin): not summed, as before.
+    if (dungeon && coop::CurBody().chara != nullptr && coop::CurBody().chara->frame != nullptr && coop::CurBody().loaded_chara >= 0 &&
+        !NetplayMutated("partner_frame_unsummed")) {
+        CFrame *frame = coop::CurBody().chara->frame;
+        float   turn[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+        Hash    framed;
+
+        frame->GetRotation(turn);
+        g_parts.partner_frame[0] = frame->position[0];
+        g_parts.partner_frame[1] = frame->position[1];
+        g_parts.partner_frame[2] = frame->position[2];
+        g_parts.partner_frame[3] = turn[0];
+        g_parts.partner_frame[4] = turn[1];
+        g_parts.partner_frame[5] = turn[2];
+        framed.Add(g_parts.partner_frame);
+        g_parts.partner_frame_sum = framed.value;
+        hash.Add(framed.value);
+    }
+
+    Hash monsters;
+
+    if (dungeon && NowMonstorUnit != nullptr && BtAllDrawFlag != 0) {
+        for (int i = 0; i < 16; i++) {
+            const MONSTOR &monster = NowMonstorUnit->monster[i];
+            float          position[4];
+
+            hash.Add(monster.state);
+            hash.Add(monster.hp);
+            monsters.Add(monster.state);
+            monsters.Add(monster.hp);
+
+            char mline[160];
+
+            if (monster.state == 2) {
+                NowMonstorUnit->chara[i][0].GetPosition(position);
+                hash.Add(position[0]);
+                hash.Add(position[2]);
+                monsters.Add(position[0]);
+                monsters.Add(position[2]);
+                std::snprintf(mline, sizeof mline, "monster %d state %d hp %d at (%.3f %.3f %.3f)\n", i, (int) monster.state, (int) monster.hp,
+                              position[0], position[1], position[2]);
+            } else {
+                std::snprintf(mline, sizeof mline, "monster %d state %d hp %d\n", i, (int) monster.state, (int) monster.hp);
+            }
+
+            g_monsters_text += mline;
+        }
+    }
+
+    g_parts.monsters = monsters.value;
+
+    // Test hook (DC_NETPLAY_TEST_MONSTER_DUMP=N, T24 desync A): the monsters' records, whole but for their two pointers, at
+    // each of the first N checksums on a floor while linked (monsters-p<player>-<tick>.bin in the save folder), so a test
+    // compares the two copies' records byte for byte even on a run whose monsters stay in step (w-world-split next-floor).
+    if (static const int dumps = (int) TestEnvInt("DC_NETPLAY_TEST_MONSTER_DUMP", 0); dumps > 0 && dungeon && g_link.up && NowMonstorUnit != nullptr &&
+                                                                                      UserStatus != nullptr && UserStatus->cur_floor >= 0 && BtAllDrawFlag != 0) {
+        static int dumped = 0;
+
+        if (dumped < dumps) {
+            dumped++;
+            char name[64];
+            std::snprintf(name, sizeof name, "monsters-p%d-%lld.bin", g_link.player, (long long) g_link.tick);
+            std::ofstream out(PathsSaveRoot() / name, std::ios::binary);
+
+            for (const MONSTOR &monster : NowMonstorUnit->monster) {
+                MONSTOR copy;
+
+                std::memcpy((void *) &copy, (const void *) &monster, sizeof copy); // padding and all
+                copy.collision_poly = nullptr;
+                copy.lockon_frame = nullptr;
+                out.write((const char *) &copy, (std::streamsize) sizeof copy);
+            }
+        }
+    }
+
+    // coop-p2absent: the live hits (NowColData), which decide whose blows land. Their fields but the
+    // monster-table pointer, which differs between processes.
+    Hash hits;
+
+    if (dungeon && NowColData != nullptr) {
+        for (int i = 0; i < 96; i++) {
+            if (NowColData->active[i] == 0) {
+                continue;
+            }
+
+            const COLLISION_HIT &hit = NowColData->hit[i];
+
+            hits.Add(i);
+            hits.Add(NowColData->active[i]);
+            hits.Add(hit.pos[0]);
+            hits.Add(hit.pos[1]);
+            hits.Add(hit.pos[2]);
+            hits.Add(hit.damage);
+            hits.Add(hit.radius);
+            hits.Add(hit.life);
+            hits.Add(hit.target_mask);
+            hits.Add(hit.kind);
+            hits.Add(hit.flags);
+            hits.Add(hit.owner);
+            hits.Add(hit.monster_no);
+            hits.Add(hit.attack_no);
+            hits.Add(hit.phase);
+            hits.Add(hit.ready_phase);
+
+            char hline[256];
+
+            std::snprintf(hline, sizeof hline,
+                          "hit %d active %d at (%.4f %.4f %.4f) damage %d radius %.4f life %d mask %d kind %d flags %d owner %d monster %d attack %d phase %d/%d\n",
+                          i, (int) NowColData->active[i], hit.pos[0], hit.pos[1], hit.pos[2], (int) hit.damage, hit.radius, (int) hit.life,
+                          (int) hit.target_mask, (int) hit.kind, (int) hit.flags, (int) hit.owner, (int) hit.monster_no, (int) hit.attack_no,
+                          (int) hit.phase, (int) hit.ready_phase);
+            g_hits_text += hline;
+        }
+
+        hash.Add(hits.value);
+    }
+
+    g_parts.hits = hits.value;
+
+    // coop: gaps2
+    // The floor's own state, which the positions and the party status miss until it moves someone:
+    // each chest (there, shut, its item, kind and trap), each map event's kind (an opened chest, a
+    // taken Atla, a woken mimic) and the trap circles. A copy that opened a chest or sprang a circle
+    // the other did not shows here first. Not the mini-map's cells: they are drawn only, and the
+    // player's reveal runs on a count of its own (DunMoveChara's static cnt) that a resync does not
+    // put back. DC_NETPLAY_MUTATE=no_floor_sum leaves it out, for the floor-sum test's twin.
+    if (mode == GAME_MODE_DUNGEON && NowDngMap != nullptr && BtAllDrawFlag != 0 && !NetplayMutated("no_floor_sum")) {
+        Hash floor;
+        // Only the slots in use: a floor's start marks the chests and circles free but leaves the rest of each
+        // slot as the last floor had it, so a copy that played on before a resync keeps other leftovers than
+        // one that did not (DC_NETPLAY_MUTATE=stale_floor_sum hashes them all, for the twin).
+        const bool all = NetplayMutated("stale_floor_sum");
+
+        for (const TREASURE_BOX &box : NowDngMap->boxes) {
+            floor.Add(box.used);
+
+            if (box.used == 0 && !all) {
+                continue;
+            }
+
+            floor.Add(box.closed);
+            floor.Add(box.item_no);
+            floor.Add(box.kind);
+            floor.Add(box.trap_no);
+        }
+
+        for (const DUNGEON_EVENT &event : NowDngMap->events) {
+            floor.Add(event.kind);
+        }
+
+        for (const MAP_TRAP_CIRCLE &circle : NowDngMap->trap_circle) {
+            floor.Add(circle.state);
+
+            if (circle.state == 0 && !all) {
+                continue;
+            }
+
+            floor.Add(circle.kind);
+        }
+
+        g_parts.floor = floor.value;
+        hash.Add(floor.value);
+
+        // Every slot, in use or free, for the desync dump (DumpFloor).
+        char line[256];
+
+        std::snprintf(line, sizeof line, "floor sum %08x (free slots %s)\n", floor.value, all ? "hashed" : "not hashed");
+        g_floor_text = line;
+
+        for (int i = 0; i < (int) std::size(NowDngMap->boxes); i++) {
+            const TREASURE_BOX &box = NowDngMap->boxes[i];
+
+            std::snprintf(line, sizeof line, "chest %d used %d closed %d item %d kind %d trap %d\n", i, (int) box.used, (int) box.closed,
+                          (int) box.item_no, (int) box.kind, (int) box.trap_no);
+            g_floor_text += line;
+        }
+
+        for (int i = 0; i < (int) std::size(NowDngMap->events); i++) {
+            std::snprintf(line, sizeof line, "event %d kind %d\n", i, (int) NowDngMap->events[i].kind);
+            g_floor_text += line;
+        }
+
+        for (int i = 0; i < (int) std::size(NowDngMap->trap_circle); i++) {
+            const MAP_TRAP_CIRCLE &circle = NowDngMap->trap_circle[i];
+
+            std::snprintf(line, sizeof line, "circle %d state %d kind %d\n", i, (int) circle.state, (int) circle.kind);
+            g_floor_text += line;
+        }
+
+        g_floor_text += g_monsters_text; // coop-floorsnap: the monsters, for a monsters-part desync
+
+        // coop-joindesync: the settings stage's inputs and the live hits.
+        float pcam[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+        float pangle = 0.0f;
+        bool  has_pcam = CoopPartnerCamera(&pangle, pcam);
+
+        std::snprintf(line, sizeof line, "stage0 task %d event mode %d camera %.6f partner camera %d %.6f (%.4f %.4f %.4f)\n", (int) gameTask,
+                      (int) BtEventMode, g_parts.camera, has_pcam ? 1 : 0, pangle, pcam[0], pcam[1], pcam[2]);
+        g_floor_text += line;
+        std::snprintf(line, sizeof line, "player (%.4f %.4f %.4f) partner (%.4f %.4f %.4f)\n", g_parts.player[0], g_parts.player[1],
+                      g_parts.player[2], g_parts.partner[0], g_parts.partner[1], g_parts.partner[2]);
+        g_floor_text += line;
+        g_floor_text += g_hits_text.empty() ? std::string("hits none\n") : g_hits_text;
+    }
+
+    return hash.value;
+}
+} // namespace netplay_internal
+namespace {
+
+void DumpStatus(std::int64_t frame, const std::vector<unsigned char> &status) {
+    if (status.empty()) {
+        return;
+    }
+
+    char name[64];
+    std::snprintf(name, sizeof name, "netplay-desync-p%d-%lld.bin", g_link.player, (long long) frame);
+    std::filesystem::path path = PathsSaveRoot() / name;
+    std::ofstream         out(path, std::ios::binary);
+
+    out.write((const char *) status.data(), (std::streamsize) status.size());
+    std::fprintf(stderr, "netplay: party status at tick %lld written to %s\n", (long long) frame, PathsDisplay(path).c_str());
+}
+
+void DumpSave(std::int64_t frame, const std::vector<unsigned char> &save) {
+    if (save.empty()) {
+        return;
+    }
+
+    char name[64];
+    std::snprintf(name, sizeof name, "netplay-desync-save-p%d-%lld.bin", g_link.player, (long long) frame);
+    std::filesystem::path path = PathsSaveRoot() / name;
+    std::ofstream         out(path, std::ios::binary);
+
+    out.write((const char *) save.data(), (std::streamsize) save.size());
+    std::fprintf(stderr, "netplay: save data at tick %lld written to %s\n", (long long) frame, PathsDisplay(path).c_str());
+}
+
+void DumpFloor(std::int64_t frame, const std::string &floor) {
+    if (floor.empty() || NetplayMutated("no_floor_dump")) {
+        return;
+    }
+
+    char name[64];
+    std::snprintf(name, sizeof name, "netplay-desync-floor-p%d-%lld.txt", g_link.player, (long long) frame);
+    std::filesystem::path path = PathsSaveRoot() / name;
+    std::ofstream         out(path, std::ios::binary);
+
+    out << floor;
+    std::fprintf(stderr, "netplay: floor slots at tick %lld written to %s\n", (long long) frame, PathsDisplay(path).c_str());
+}
+} // namespace
+namespace netplay_internal {
+
+// coop-menulocal: the latest frame whose checksums met (DC_COOP_MENUPRESS_EXIT_CLOSED=compare waits for one past the close).
+std::int64_t g_test_compared = -1;
+
+void CompareChecksum(std::int64_t frame, std::uint32_t theirs) {
+    g_test_compared = std::max(g_test_compared, frame);
+    if (frame <= g_link.resynced_at || g_link.awaiting_sync) {
+        return;
+    }
+    // coop-latepick test hook (DC_NETPLAY_TEST_RESYNC_AT=N, host): on the first compare of tick N or later, once, the host resyncs as a
+    // desync's compare does (the same resync tick and path), with no difference between the copies: a test reaches what a resync
+    // leaves (a dungeon's floor menu, each player picking there; DCO-134) without an OUT OF SYNC, which a test may not have.
+    static const std::int64_t resync_at = TestEnvInt("DC_NETPLAY_TEST_RESYNC_AT", -1);
+
+    if (resync_at >= 0 && frame >= resync_at && Leads() && g_link.resync_tick < 0) {
+        static bool asked = false;
+
+        if (!asked) {
+            asked = true;
+            ResyncCause("test: a resync asked (DC_NETPLAY_TEST_RESYNC_AT), as a desync's", "CompareChecksum");
+            g_link.resync_tick = g_link.tick + g_link.delay + kResyncLeadTicks;
+            std::fprintf(stderr, "netplay: test: resync asked at compare tick %lld: resync at tick %lld\n", (long long) frame, (long long) g_link.resync_tick);
+        }
+    }
+
+    // LOOSENED CHECK (Jep, coop-pilotfix; Jep's rule: named so): two ticks of the sync check are skipped, J and J+1 of a lockstep
+    // that ends in a worlds merge, because the copies are apart there by design until the merge places in J+1. Anything that
+    // differs only in those two ticks is not reported; a difference that lasts is still caught at the next checksum tick.
+    // coop-pilotfix (cand57's town stayer-merge reds, x-town-stayermenu -SaveChooser and -Retail over, OUT OF SYNC at tick 240
+    // 1 run in 6 under load): a worlds merge's catch-up replay and its first lockstep ticks are still apart until the merge
+    // (PartnerStep: the partner's state parts the copies until then), and the merge's own placing runs in tick J+1 (365 of
+    // 365 merges in the logs of 11-09..11-10: "merged at link tick J+1"). A tick's sum is taken as it starts, so the sums of J
+    // and J+1 are two apart states, which differ in every catch-up (the partner stage). The host closes the catch-up at its
+    // first even tick with her word within the gap, J some 240 to 250 in these rows, so a J or J+1 on a checksum tick (1 in 5
+    // there) reported OUT OF SYNC; any other J compared first at the next, merged. Not compared, as a resync's own tick is
+    // not. DC_NETPLAY_MUTATE=join_tick_compared (twin): compared, as before.
+    if (g_link.joined_at >= 0 && (frame == g_link.joined_at || frame == g_link.joined_at + 1) && !NetplayMutated("join_tick_compared")) {
+        std::fprintf(stderr, "netplay: the lockstep's tick %lld is not compared (J+%lld, the merge not placed yet)\n", (long long) frame,
+                     (long long) (frame - g_link.joined_at));
+        return;
+    }
+
+    // coop-saveload: a resync already set (player 1's load from his menu, which each copy took from its own save folder)
+    // replaces both copies' state, so a second before it that differs is no news. DC_NETPLAY_MUTATE=compare_pending: as before.
+    if (g_link.resync_tick >= 0 && frame < g_link.resync_tick && !NetplayMutated("compare_pending")) {
+        return;
+    }
+
+    for (int i = 0; i < 8; i++) {
+        if (g_link.sums_frame[i] != frame) {
+            continue;
+        }
+
+        if (g_link.sums[i] == theirs) {
+            NetplayTestInSync(frame); // coop-fx51b (tests)
+            // coop-six wave 4 (4f, tests: DC_NETPLAY_TEST_PARTS_LINE=1): each compare's main parts, alike or not, so a copy that parts later
+            // (a star joiner) can be set beside the others' same tick
+            if (static const bool parts_line = TestEnvOn("DC_NETPLAY_TEST_PARTS_LINE"); parts_line) {
+                const Parts &parts = g_parts_at[i];
+
+                std::fprintf(stderr, "netplay: test: parts at tick %lld: sum %08x random %08x save %08x stages %08x %08x %08x partner (%.3f %.3f %.3f) shown %.0f at (%a %a %a) "
+                                     "town (%a %a %a) choice %d member %d; in menu %08x present %08x status %08x p2 bag %08x menus %08x town modes %08x\n",
+                             (long long) frame, g_link.sums[i], parts.rand, parts.save, parts.stages[0], parts.stages[1], parts.stages[2], parts.partner[0], parts.partner[1],
+                             parts.partner[2], parts.partner_out[0], parts.partner_out[1], parts.partner_out[2], parts.partner_out[3], parts.town[0], parts.town[1], parts.town[2],
+                             parts.partner_choice, parts.partner_chara, parts.in_menu, parts.present, parts.status, parts.p2_bag, parts.menus,
+                             parts.town_modes);
+                CarriedSay((long long) frame, parts.carried);
+            }
+            // coop-qastop (tests): DC_NETPLAY_SYNC_LOG_EVERY=N says "in sync" every N compares (one each 60 ticks; 10, every
+            // 600 ticks, by default): with 1 a check that needs both copies alike after its action has it a second later.
+            static const int sync_log_every = std::max(1, TestEnvInt("DC_NETPLAY_SYNC_LOG_EVERY", 10));
+
+            if (++g_link.checked % sync_log_every == 0) {
+                std::fprintf(stderr, "netplay: in sync at tick %lld\n", (long long) frame);
+            }
+        } else if (g_link.desync_tick < 0) {
+            g_link.desync_tick = frame;
+            std::fprintf(stderr, "netplay: OUT OF SYNC at tick %lld (ours %08x, theirs %08x)\n", (long long) frame, g_link.sums[i],
+                         theirs);
+            std::snprintf(g_link.status, sizeof g_link.status, "OUT OF SYNC at tick %lld", (long long) frame);
+            const Parts &parts = g_parts_at[i];
+            std::fprintf(stderr,
+                         "netplay: this copy at tick %lld: random %08x task %d camera %.4f camera2 %.4f view %08x player (%.2f %.2f %.2f) "
+                         "partner (%.2f %.2f %.2f) monsters %08x status %08x town (%.2f %.2f %.2f) "
+                         "in menu %08x partner member %d down %d choice %d georama player %d p2 bag %08x panel %d lock %d shots %08x save %08x stages %08x %08x %08x menus %08x floor %08x hits %08x town modes %08x\n",
+                         (long long) frame, parts.rand, parts.task, parts.camera, parts.camera2, parts.view, parts.player[0], parts.player[1],
+                         parts.player[2], parts.partner[0], parts.partner[1], parts.partner[2], parts.monsters, parts.status,
+                         parts.town[0], parts.town[1], parts.town[2], parts.in_menu, parts.partner_chara, parts.partner_down,
+                         parts.partner_choice, parts.georama_two ? 2 : 1, parts.p2_bag, parts.combat_panel ? 1 : 0, parts.combat_lock,
+                         parts.shots, parts.save, parts.stages[0], parts.stages[1], parts.stages[2], parts.menus, parts.floor, parts.hits, parts.town_modes);
+            // coop-localfix: the view in full and the town camera it should come from, so a "view" alone apart says which.
+            {
+                const float *m = parts.view_m;
+                const float *c = parts.town_cam;
+
+            // coop-soakfix4: the summed positions exactly (a low bit apart prints alike at two places)
+            std::fprintf(stderr, "netplay: this copy's summed positions at tick %lld: player (%a %a %a) partner (%a %a %a)\n", (long long) frame,
+                         parts.player[0], parts.player[1], parts.player[2], parts.partner[0], parts.partner[1], parts.partner[2]);
+            std::fprintf(stderr, "netplay: this copy's partner at tick %lld: shown %.0f at (%.3f %.3f %.3f), down left %d, revive %d\n", (long long) frame, parts.partner_out[0], parts.partner_out[1], parts.partner_out[2],
+                         parts.partner_out[3], parts.partner_left, parts.partner_revive);
+            std::fprintf(stderr, "netplay: this copy's partner frame at tick %lld: sum %08x at (%.3f %.3f %.3f) turn (%.4f %.4f %.4f)\n", (long long) frame,
+                         parts.partner_frame_sum, parts.partner_frame[0], parts.partner_frame[1], parts.partner_frame[2], parts.partner_frame[3],
+                         parts.partner_frame[4], parts.partner_frame[5]);
+            // coop-six (S1): players 3-6 (test seats): their pads, places and members' sum, then each body's place
+            if (SeatsOn()) {
+                std::string bodies;
+
+                for (int s = 3; s <= coop::kMaxPlayers; s++) {
+                    if (g_seats.owner[s] != 0) {
+                        char one[96];
+                        std::snprintf(one, sizeof one, " player %d member %d at (%.3f %.3f %.3f)", s, coop::g_bodies[s - 1].loaded_chara,
+                                      coop::g_bodies[s - 1].pos[0], coop::g_bodies[s - 1].pos[1], coop::g_bodies[s - 1].pos[2]);
+                        bodies += one;
+                    }
+                }
+                std::fprintf(stderr, "netplay: this copy's seats at tick %lld: sum %08x; now:%s\n", (long long) frame, parts.seats, bodies.c_str());
+            }
+            std::fprintf(stderr, "netplay: this copy's stage 2 parts at tick %lld: event %08x heal %d weapon fx %d melt %d %d %d\n", (long long) frame, parts.event_sum,
+                         parts.heal, parts.weapon_fx, parts.melt_frame, parts.melt_pending, parts.melt_on);
+            std::fprintf(stderr, "netplay: this copy's stage 1 parts at tick %lld: walk swing %d present %08x fish pools %08x pond %08x her hand %d %d %a indoors %.0f (%a %a %a) town (%a %a %a) her outdoors %.0f (%a %a %a)\n",
+                         (long long) frame, parts.rot_count, parts.present, parts.fish_pools, parts.pond, parts.held_out, parts.hand_motion, parts.hand_time, parts.indoor[0],
+                         parts.indoor[1], parts.indoor[2], parts.indoor[3], parts.town[0], parts.town[1], parts.town[2], parts.partner_out[0],
+                         parts.partner_out[1], parts.partner_out[2], parts.partner_out[3]);
+            CarriedSay((long long) frame, parts.carried);
+                std::fprintf(stderr,
+                             "netplay: this copy's view at tick %lld: rows (%.4f %.4f %.4f %.4f) (%.4f %.4f %.4f %.4f) (%.4f %.4f %.4f %.4f) (%.3f %.3f %.3f %.4f); "
+                             "town camera eye (%.3f %.3f %.3f) look (%.3f %.3f %.3f)\n",
+                             (long long) frame, m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], m[9], m[10], m[11], m[12], m[13], m[14], m[15], c[0],
+                             c[1], c[2], c[3], c[4], c[5]);
+            }
+            DumpStatus(frame, g_status_at[i]);
+            DumpFloor(frame, g_floor_at[i]);
+            DumpSave(frame, g_save_at[i]);
+
+            // The host sets the tick both copies take its state at; the joiner hears it in the host's
+            // packets.
+            if (Leads() && g_link.resync_tick < 0) {
+                char why[160];
+
+                std::snprintf(why, sizeof why, "desync: OUT OF SYNC at tick %lld (ours %08x, theirs %08x)", (long long) frame, g_link.sums[i], theirs);
+                ResyncCause(why, "CompareChecksums");
+                g_link.resync_tick = g_link.tick + g_link.delay + kResyncLeadTicks;
+                std::fprintf(stderr, "netplay: resync at tick %lld\n", (long long) g_link.resync_tick);
+            }
+
+            std::snprintf(g_link.status, sizeof g_link.status, "OUT OF SYNC at tick %lld: resyncing", (long long) frame);
+        }
+
+        g_link.sums_frame[i] = -1;
+    }
+}
+
+// coop-snapshot (tests): the round trip's checksum, Checksum() itself; with DC_SNAPSHOT_TRIP_PARTS=1 one line of what it
+// holds each call (the take, each tick of both passes, the restore's check), so the two passes' lines at one tick name
+// the part that reads state outside the snapshot's set.
+std::uint32_t TripChecksum() {
+    static const bool   parts = TestEnvOn("DC_SNAPSHOT_TRIP_PARTS");
+    const std::uint32_t sum = Checksum();
+
+    if (parts) {
+        const Parts &p = g_parts;
+
+        // The floor trip's one-tick parting in ref_off (2026-10-24): the move's inputs at the tick.
+        std::fprintf(stderr, "trip-inputs tick %lld refoff (%.3f %.3f %.3f) lx %.3f pad on %04x down %04x routed %04x/%04x stick %d %d prev %04x\n",
+                     (long long) g_link.tick, ref_off[0], ref_off[1], ref_off[2], inputH1, GamePad.GetPadOn(), GamePad.GetPadDown(),
+                     g_link.synced[0].buttons, g_link.synced[1].buttons, (int) g_link.synced[0].left_x, (int) g_link.synced[0].left_y,
+                     g_link.previous[0].buttons);
+
+        std::fprintf(stderr,
+                     "trip-parts tick %lld sum %08x rand %08x task %d cam %.4f cam2 %.4f view %08x player (%.3f %.3f %.3f) partner (%.3f %.3f %.3f) "
+                     "monsters %08x hits %08x stages %08x %08x %08x status %08x pchara %d pdown %d pchoice %d geo2 %d bag %08x panel %d lock %d "
+                     "menus %08x floor %08x shots %08x save %08x\n",
+                     (long long) g_link.tick, sum, p.rand, p.task, p.camera, p.camera2, p.view, p.player[0], p.player[1], p.player[2], p.partner[0],
+                     p.partner[1], p.partner[2], p.monsters, p.hits, p.stages[0], p.stages[1], p.stages[2], p.status, p.partner_chara,
+                     p.partner_down, p.partner_choice, (int) p.georama_two, p.p2_bag, (int) p.combat_panel, p.combat_lock, p.menus, p.floor, p.shots,
+                     p.save);
+    }
+    return sum;
+}
+
+// coop-p2absent: test hook (DC_NETPLAY_TICK_TRACE=N): one line a tick of what the checksum holds, so two copies' logs
+// diff to the first tick they part. `kind` marks a catch-up's recorded or replayed tick (coop-p1follows).
+void TickTrace(std::int64_t tick, const char *kind) {
+    Checksum();
+    CoopPartnerCameraTrace((long long) tick);
+    std::printf("netplay-tick %lld:%s rand %08x player (%.3f %.3f) partner (%.3f %.3f) monsters %08x status %08x floor %08x shots %08x hp %d next %d save %08x town mode %d clock %.4f view %08x swing %d pframe %08x\n",
+                (long long) tick, kind, g_parts.rand, g_parts.player[0], g_parts.player[2], g_parts.partner[0], g_parts.partner[2], g_parts.monsters,
+                g_parts.status, g_parts.floor, g_parts.shots, UserStatus != nullptr ? (int) UserStatus->hp[0] : -1,
+                UserStatus != nullptr ? (int) UserStatus->next_hp[0] : -1, g_parts.save, mode == GAME_MODE_EDIT ? (int) ::GameMode : -1,
+                SaveData != nullptr ? SaveData->GetNowTime() : -1.0f, // coop-stable1: the town's clock too (the post-resync desync)
+                g_parts.view, // coop-repinfix1: the view (a resync's town event draws from its own camera on its first ticks)
+                EdMoveCharaRotCount, // coop-repinfix1: the town walk's camera swing (test_leave_1031_town_swing reads it a tick)
+                g_parts.partner_frame_sum); // cand1112d: her frame's place and turn as summed (x-p2-lockpress -FrameSum reads the first tick apart)
+    // What the player's hit check reads beside the hits (BtCheckDamageProc): recoil, invincibility, action, member.
+    std::printf("netplay-tick %lld:   act recoil %d inv %d action %d chara %d task %d mode %d pads %04x %d %d / %04x %d %d\n", (long long) tick,
+                (int) BtActStatus.recoil_frames, (int) BtActStatus.invincible_frames, (int) BtActStatus.action_on,
+                UserStatus != nullptr ? (int) UserStatus->cur_chara : -1, (int) gameTask, (int) BtGameModeFlag, g_link.routed[0].buttons,
+                g_link.routed[0].left_x, g_link.routed[0].left_y, g_link.routed[1].buttons, g_link.routed[1].left_x, g_link.routed[1].left_y);
+    if (NowColData != nullptr) {
+        for (int i = 0; i < 96; i++) {
+            if (NowColData->active[i] != 0) {
+                const COLLISION_HIT &hit = NowColData->hit[i];
+
+                std::printf("netplay-tick %lld:   hit%d active %d (%.3f %.3f %.3f) dmg %d r %.2f life %d mask %d kind %d mon %d own %d atk %d phase %d\n",
+                            (long long) tick, i, (int) NowColData->active[i], hit.pos[0], hit.pos[1], hit.pos[2], (int) hit.damage, hit.radius,
+                            (int) hit.life, (int) hit.target_mask, (int) hit.kind, (int) hit.monster_no, (int) hit.owner, (int) hit.attack_no,
+                            (int) hit.phase);
+            }
+        }
+    }
+    if (NowMonstorUnit != nullptr && BtAllDrawFlag != 0) {
+        for (int i = 0; i < 16; i++) {
+            const MONSTOR &monster = NowMonstorUnit->monster[i];
+            float          position[4] = {};
+
+            if (monster.state != 0) {
+                NowMonstorUnit->chara[i][0].GetPosition(position);
+                std::printf("netplay-tick %lld:   m%d state %d hp %d (%.3f %.3f) target %d\n", (long long) tick, i, (int) monster.state,
+                            (int) monster.hp, position[0], position[2], CoopMonsterTarget(i));
+            }
+        }
+    }
+    std::fflush(stdout);
+}
+
+// coop-six (tests: the no-behaviour-change proof of the six-player waves): DC_NETPLAY_SUM_LOG=<folder> writes every lockstep checksum
+// this copy takes, one "tick sum stages" line each, to <folder>\<pid>.txt, whose first line is this copy's working folder (the
+// harness's run and copy), so the same seed on two builds can be compared sum by sum. Off unless set; reads nothing the game keeps.
+void SumLog(std::int64_t tick, std::uint32_t sum) {
+    static const char *dir = std::getenv("DC_NETPLAY_SUM_LOG");
+    static std::FILE  *file = nullptr;
+    static bool        tried = false;
+
+    if (dir == nullptr || *dir == 0) {
+        return;
+    }
+    if (!tried) {
+        tried = true;
+        std::error_code    ec;
+        const std::string  path = std::string(dir) + "/" + std::to_string((unsigned long) SDL_GetCurrentThreadID()) + "-" +
+                                 std::to_string((long long) std::chrono::steady_clock::now().time_since_epoch().count()) + ".txt";
+        file = std::fopen(path.c_str(), "w");
+        if (file != nullptr) {
+            std::fprintf(file, "%s\n", std::filesystem::current_path(ec).string().c_str());
+        }
+    }
+    if (file != nullptr) {
+        std::fprintf(file, "%lld %08x %08x %08x %08x\n", (long long) tick, sum, g_parts.stages[0], g_parts.stages[1], g_parts.stages[2]);
+        std::fflush(file);
+    }
+}
+} // namespace netplay_internal

@@ -2845,26 +2845,7 @@ int PartnerWeaponBlock() {
 }
 
 bool Mutated(const char *feature) {
-    COOP_TEST_SWITCH(const char *, mutation, TestEnv("DC_COOP_MUTATE")); // (a job's own list on a warm pair)
-
-    if (mutation == nullptr) {
-        return false;
-    }
-
-    // coop-onher: a comma list (or a plus list, for a test's --prove=DC_COOP_MUTATE=a+b) turns several on (a twin of a bug two fixes now guard).
-    const std::size_t length = std::strlen(feature);
-
-    for (const char *at = mutation; *at != '\0';) {
-        const char *end = std::strpbrk(at, ",+");
-        const std::size_t size = end != nullptr ? (std::size_t) (end - at) : std::strlen(at);
-
-        if (size == length && std::strncmp(at, feature, length) == 0) {
-            return true;
-        }
-        at += size + (end != nullptr ? 1 : 0);
-    }
-
-    return false;
+    COOP_TEST_MUTATED("DC_COOP_MUTATE", feature, kMutateListPlus);
 }
 
 } // namespace coop

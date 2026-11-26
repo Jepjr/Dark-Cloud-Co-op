@@ -171,8 +171,7 @@ bool Logging() {
 // AudioSnapshotApplied. The driver's own words are snd.cpp's coop_drv_bgm_*.)
 
 bool AudioMutated(const char *what) {
-    COOP_TEST_SWITCH(std::string, value, TestEnvOr("DC_COOP_AUDIO_MUTATE", ""));
-    return value == what;
+    COOP_TEST_MUTATED("DC_COOP_AUDIO_MUTATE", what, kMutateWhole);
 }
 
 // coop-menuse: whose the sounds played now are (SoundOwner).

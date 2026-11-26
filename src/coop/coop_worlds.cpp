@@ -672,16 +672,12 @@ constexpr float kDoorTogether = 40.0f;
 
 // coop-pt1109b: DC_COOP_MUTATE=feature, read here (the file's own Mutated below is DC_WORLDS_MUTATE's).
 static bool CoopMutateHas(const char *feature) {
-    const char *value = TestEnv("DC_COOP_MUTATE");
-
-    return value != nullptr && std::strstr(value, feature) != nullptr;
+    COOP_TEST_MUTATED("DC_COOP_MUTATE", feature, kMutateSubstring);
 }
 
 // DC_WORLDS_MUTATE=feature breaks that feature for a test's twin.
 bool Mutated(const char *feature) {
-    const char *value = TestEnv("DC_WORLDS_MUTATE");
-
-    return value != nullptr && std::strstr(value, feature) != nullptr;
+    COOP_TEST_MUTATED("DC_WORLDS_MUTATE", feature, kMutateSubstring);
 }
 
 // This copy's player in the link (1 or 2), up or not: game.netplay, or DC_NETPLAY.

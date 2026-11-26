@@ -448,7 +448,7 @@ constexpr std::chrono::seconds      kSilence{10};
 void Send(Kind kind);
 
 bool Mutated(const char *what) {
-    return TestEnvIs("DC_LOBBY_MUTATE", what);
+    COOP_TEST_MUTATED("DC_LOBBY_MUTATE", what, kMutateWhole);
 }
 
 // coop-sixseats (step 3, Y1): the seats the link takes (coop-wave7: six; a test's DC_NETPLAY_TEST_PLAYERS fewer: NetplayLinkPlayers). DC_LOBBY_MUTATE=seats_two

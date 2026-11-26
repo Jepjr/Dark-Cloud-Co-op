@@ -413,28 +413,7 @@ void EventHooks(std::int64_t tick) {
 } // namespace
 
 bool NetplayMutated(const char *name) {
-    COOP_TEST_SWITCH(const char *, mutation, TestEnv("DC_NETPLAY_MUTATE")); // (a job's own list on a warm pair)
-
-    if (mutation == nullptr) {
-        return false;
-    }
-
-    // One name, or several separated by commas (a twin that needs one mutation to cause a fault and another to break
-    // what reports it).
-    std::size_t length = std::strlen(name);
-
-    for (const char *at = mutation; *at != '\0';) {
-        const char *end = std::strchr(at, ',');
-        std::size_t size = end != nullptr ? (std::size_t) (end - at) : std::strlen(at);
-
-        if (size == length && std::strncmp(at, name, length) == 0) {
-            return true;
-        }
-
-        at += size + (end != nullptr ? 1 : 0);
-    }
-
-    return false;
+    COOP_TEST_MUTATED("DC_NETPLAY_MUTATE", name, kMutateList);
 }
 
 void NetplayTestPad(std::int64_t tick, InputPadState &pad) {

@@ -19,9 +19,7 @@ Session g_last; // the last closed session's statuses (Accepted after Decide, fo
 // takes nothing), ready_cancel_starts (CANCEL starts with the accepted, as a START NOW), ready_status_frozen (no answer changes a
 // row), ready_two_players (only the first other linked player is asked: the old two-player way).
 bool Mutated(const char *what) {
-    const char *value = TestEnv("DC_WORLDS_MUTATE");
-
-    return value != nullptr && std::strstr(value, what) != nullptr;
+    COOP_TEST_MUTATED("DC_WORLDS_MUTATE", what, kMutateSubstring);
 }
 
 const char *KindName(Kind kind) {

@@ -197,6 +197,19 @@ bool TestJobResetKept(const char *mutation);
         name##_generation = TestJobGeneration();                                                                            \
         name = (expr);                                                                                                      \
     }
+// R0 (Jep 11-26): the one way a module's Mutated helper reads its twin switch: the switch's value read again only when the job
+// changes (COOP_TEST_SWITCH, NetplayMutated's pattern: a getenv scan on every call costs the tick), then matched the way that
+// helper always matched it. Each helper keeps its name, its switch and its match:
+//   kMutateList       one name or a comma list (DC_NETPLAY_MUTATE)
+//   kMutateListPlus   a comma or plus list (DC_COOP_MUTATE's Mutated: a test's --prove=DC_COOP_MUTATE=a+b)
+//   kMutateSubstring  the name anywhere in the value (DC_WORLDS_MUTATE's)
+//   kMutateWhole      the value is the name, nothing more (DC_LOBBY_MUTATE, DC_COOP_AUDIO_MUTATE)
+enum TestMutateMatch { kMutateList, kMutateListPlus, kMutateSubstring, kMutateWhole };
+bool TestMutateMatches(const char *value, const char *what, TestMutateMatch how);
+// The helper's whole body: bool Mutated(const char *what) { COOP_TEST_MUTATED("DC_WORLDS_MUTATE", what, kMutateSubstring); }
+#define COOP_TEST_MUTATED(env, what, how)                                                                                   \
+    COOP_TEST_SWITCH(const char *, coop_mutation, TestEnv(env)); /* (a job's own value on a warm pair) */                   \
+    return TestMutateMatches(coop_mutation, (what), (how))
 // The value, or fallback when it is unset or empty.
 const char *TestEnvOr(const char *name, const char *fallback);
 // The value as a number (atoi), or fallback when it is unset or empty.

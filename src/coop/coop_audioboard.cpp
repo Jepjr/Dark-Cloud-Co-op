@@ -75,8 +75,7 @@ bool Logging() {
 }
 
 bool Mutated(const char *what) {
-    COOP_TEST_SWITCH(std::string, value, TestEnvOr("DC_COOP_AUDIO_MUTATE", ""));
-    return value == what;
+    COOP_TEST_MUTATED("DC_COOP_AUDIO_MUTATE", what, kMutateWhole);
 }
 
 std::uint64_t NowMs() {

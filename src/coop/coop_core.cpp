@@ -393,6 +393,33 @@ bool TestEnvIs(const char *name, const char *value) {
     return set != nullptr && std::strcmp(set, value) == 0;
 }
 
+// R0 (Jep 11-26): COOP_TEST_MUTATED's match (coop.hpp), each way as the helper it came from had it.
+bool TestMutateMatches(const char *value, const char *what, TestMutateMatch how) {
+    if (value == nullptr) {
+        return false;
+    }
+    if (how == kMutateSubstring) {
+        return std::strstr(value, what) != nullptr;
+    }
+    if (how == kMutateWhole) {
+        return std::strcmp(value, what) == 0;
+    }
+    // One name, or several separated by commas (a twin that needs one mutation to cause a fault and another to break
+    // what reports it); kMutateListPlus: or by plus signs (coop-onher: a test's --prove=DC_COOP_MUTATE=a+b).
+    const std::size_t length = std::strlen(what);
+
+    for (const char *at = value; *at != '\0';) {
+        const char       *end = std::strpbrk(at, how == kMutateListPlus ? ",+" : ",");
+        const std::size_t size = end != nullptr ? (std::size_t) (end - at) : std::strlen(at);
+
+        if (size == length && std::strncmp(at, what, length) == 0) {
+            return true;
+        }
+        at += size + (end != nullptr ? 1 : 0);
+    }
+    return false;
+}
+
 bool CoopDebug() {
     static const bool debug = TestEnv("DC_COOP_DEBUG") != nullptr;
     return debug;

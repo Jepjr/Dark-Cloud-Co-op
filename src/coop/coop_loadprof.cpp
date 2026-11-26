@@ -39,7 +39,7 @@ bool CoopLoadRanThisTick() {
 }
 
 bool CoopLoadMutated(const char *what) {
-    return TestEnvIs("DC_COOP_MUTATE", what);
+    COOP_TEST_MUTATED("DC_COOP_MUTATE", what, kMutateWhole);
 }
 
 void CoopLoadControlTick(bool control, int mode, int task, unsigned buttons, int where) {
