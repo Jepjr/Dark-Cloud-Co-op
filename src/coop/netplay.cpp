@@ -15872,6 +15872,7 @@ bool StateSetApplyCore(const std::vector<unsigned char> &unpacked, std::string &
     coop::MenuWorkCensus(&menu_held, &menu_total, &menu_before);
     CoopScriptMenuSyncClear(); // coop-small2: a set without a script's menu open leaves this copy's as it is
     coop::UsePromptApplyBefore(); // coop-clownchest (its twin)
+    coop::QuestionApplyBefore();  // coop-soak3desync (its twin)
     coop::OwnSoundApplyBefore(); // coop-soundset
     coop::OwnLookApplyBefore();  // coop-wave4
     CoopTownTalkKeepBefore();    // coop-wave2: this copy's own talk window is its own
@@ -15879,6 +15880,7 @@ bool StateSetApplyCore(const std::vector<unsigned char> &unpacked, std::string &
     const bool applied = SnapshotApplyBytes(unpacked.data(), unpacked.size(), why, regions, bytes, SnapExtras());
     coop::WheelApplyAfter();
     coop::UsePromptApplyAfter();
+    coop::QuestionApplyAfter();
     coop::OwnSoundApplyAfter();
     coop::OwnLookApplyAfter();
     CoopTownTalkKeepAfter();

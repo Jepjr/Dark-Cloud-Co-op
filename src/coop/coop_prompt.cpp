@@ -2307,6 +2307,36 @@ bool ReviveAsk(int reviver, int downed, bool near) {
     return false;
 }
 
+// coop-soak3desync (v0.3 release soak, 3-copy seed 20261124029: OUT OF SYNC at tick 4080, a load-only red): the trade or revive question
+// (g_prompt) is lockstep state, so it goes in the state set (build/snapshot-allow.txt). Cause: out of the set, a question asked while the
+// asked player was busy (player 1 in his Georama: it waits unseen, never dropped) was on the host and player 2's copies but not on player 3's,
+// which joined by the host's state set meanwhile; player 2's D-pad Down then opened her character ring on player 3's copy alone (the
+// question holds her buttons elsewhere: InputInWindow), which held her stick there, and the copies parted. Same as the use prompts' and
+// the rings'. DC_COOP_MUTATE=question_not_carried (twin): this copy's own kept across the apply, as before.
+namespace {
+Prompt g_prompt_kept;
+bool   g_prompt_keep = false;
+} // namespace
+
+void QuestionApplyBefore() {
+    g_prompt_keep = Mutated("question_not_carried");
+    if (g_prompt_keep) {
+        g_prompt_kept = g_prompt;
+    }
+}
+
+void QuestionApplyAfter() {
+    if (g_prompt_keep) {
+        g_prompt = g_prompt_kept;
+        g_prompt_keep = false;
+        std::fprintf(stderr, "coop: test: the state set's question not taken (question_not_carried): this copy keeps its own\n");
+    }
+    if (g_prompt.active) {
+        std::fprintf(stderr, "coop: the state set carries a question: player %d asks player %d (%s, member %d), up %d, waited %d ticks\n", g_prompt.asker + 1,
+                     AskedOf(), g_prompt.revive ? "revive" : "trade", g_prompt.wanted, g_prompt.shown ? 1 : 0, g_prompt.waited);
+    }
+}
+
 void PromptResetForSession() {
     Close();
     g_prompt = Prompt{};

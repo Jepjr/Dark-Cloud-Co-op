@@ -195,6 +195,10 @@ void UsePromptToPartner();
 // (its twin's hooks around a state set's apply: DC_COOP_MUTATE=useprompt_not_carried keeps this copy's own prompts)
 void UsePromptApplyBefore();
 void UsePromptApplyAfter();
+// coop-soak3desync: the trade or revive question's twin hooks around a state set's apply (DC_COOP_MUTATE=question_not_carried keeps this
+// copy's own); after it, a line when the set carried one open
+void QuestionApplyBefore();
+void QuestionApplyAfter();
 // coop-doorprompt: the same picker at Norune's cave door in a linked town, either player's Square there (CoopTownStep):
 // stepped on both copies from its owner's pad (MenuTick), drawn on the owner's copy alone. The cave key picked there
 // (ITEM_CAVE_KEY, which the door's event 130 asks for) gives its player once from TownCaveKeyUsed (0: none).

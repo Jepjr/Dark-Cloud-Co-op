@@ -2798,11 +2798,17 @@ void CoopGeoramaTestPickApart() {
 
 // Her own Georama with the state set: taken on the sender, put back on the taker (her copy's drawing marks stay each copy's).
 // Cleared before every apply, so a set without it (an older fixture) leaves the taker's own as it is.
+// coop-soak3desync (v0.3 release soak, 3-copy seed 20261124001: OUT OF SYNC at tick 4440, a load-only red): every player's record
+// (2-6), not player 2's alone. Cause: the set carried g_own, player 2's record (coop-stage4 r4, from before records 3-6, coop-six5 N5);
+// players 3-6's (g_owns) are in neither the set nor its region list. Player 3's copy was dropped with its own Georama open; the host and
+// player 2 kept its record open (its body held: CoopGeoramaWalkerBuilds), its copy came back by the host's state set without it and
+// walked player 3 where the others held it, till the copies parted. Same rules: each player's record is the set's. DC_COOP_MUTATE=
+// georama_set_two_only (twin): player 2's record alone, as before.
 namespace {
-constexpr std::uint32_t kOwnSyncMagic = 0x47454F31u; // 'GEO1'
+constexpr std::uint32_t kOwnSyncMagic = 0x47454F32u; // 'GEO2' (every player's record)
 struct OwnSync {
     std::uint32_t magic = 0;
-    Own           own;
+    Own           own[coop::kMaxPlayers];
 };
 OwnSync g_own_sync;
 } // namespace
@@ -2813,8 +2819,10 @@ unsigned char *CoopGeoramaSyncBytes(std::size_t *size) {
 }
 
 void CoopGeoramaSyncTake() {
-    g_own_sync.own = g_own;
-    g_own_sync.own.swapped = false;
+    for (int k = 0; k < coop::kMaxPlayers; k++) {
+        g_own_sync.own[k] = g_owns[k];
+        g_own_sync.own[k].swapped = false;
+    }
     g_own_sync.magic = kOwnSyncMagic;
 }
 
@@ -2827,17 +2835,25 @@ void CoopGeoramaSyncApply() {
         return;
     }
     g_own_sync.magic = 0;
-    const bool still_wanted = g_own.still_wanted, still_kept = g_own.still_kept;
+    static const bool two_only = Mutated("georama_set_two_only");
 
-    if (g_own_sync.own.on != g_own.on || g_own_sync.own.on) {
-        std::printf("coop-georama: her own Georama from the state set: open %d (here %d), hold %d, cursor (%.0f %.0f), part in hand %d\n", g_own_sync.own.on ? 1 : 0,
-                    g_own.on ? 1 : 0, g_own_sync.own.merge_hold ? 1 : 0, g_own_sync.own.editor.frame_pos[0], g_own_sync.own.editor.frame_pos[2],
-                    g_own_sync.own.editor.select_parts);
+    for (int player = 2; player <= coop::kMaxPlayers; player++) {
+        if (two_only && player != 2) { // sixlint: the twin's, player 2's record alone as before
+            continue;
+        }
+        Own       &record = g_owns[player - 1];
+        const Own &sent = g_own_sync.own[player - 1];
+        const bool still_wanted = record.still_wanted, still_kept = record.still_kept;
+
+        if (sent.on != record.on || sent.on) {
+            std::printf("coop-georama: player %d's own Georama from the state set: open %d (here %d), hold %d, cursor (%.0f %.0f), part in hand %d\n", player,
+                        sent.on ? 1 : 0, record.on ? 1 : 0, sent.merge_hold ? 1 : 0, sent.editor.frame_pos[0], sent.editor.frame_pos[2], sent.editor.select_parts);
+        }
+        record = sent;
+        record.swapped = false;
+        record.still_wanted = still_wanted;
+        record.still_kept = still_kept;
     }
-    g_own = g_own_sync.own;
-    g_own.swapped = false;
-    g_own.still_wanted = still_wanted;
-    g_own.still_kept = still_kept;
 }
 
 void CoopP2GeoramaResetForSession() {

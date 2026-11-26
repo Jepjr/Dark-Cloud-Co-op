@@ -860,6 +860,13 @@ coop::*::g_prompts
 coop::*::g_held_after
 coop::*::g_note_held_after
 
+# coop-soak3desync (v0.3 release soak, 3-copy seed 20261124029: OUT OF SYNC at tick 4080 under load): the trade or revive question
+# (coop_prompt.cpp g_prompt: who asks whom, its hand, whether it is up and how long it waited unseen) is stepped on every copy alike and
+# holds its players' buttons (the rings' InputInWindow), so it is game state. Out of the set, a star joiner that came while a question
+# waited unseen (the asked player in his Georama) had none; the asker's D-pad Down opened her ring on the joiner's copy alone. Fixed
+# storage, no heap. Twin DC_COOP_MUTATE=question_not_carried keeps this copy's own across the apply.
+coop::*::g_prompt
+
 # coop-settings (Jep's option C, 11-17): every player's own Element Quick Select, Swap Keeps Lock-On and QTE Always Win, as the step reads them
 *g_player_options            # netplay.cpp
 *g_player_names              # netplay.cpp (coop-six5 U6: every player's profile name, kCmdProfileName)
