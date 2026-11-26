@@ -14111,6 +14111,18 @@ void CoopTownSyncApply() {
         TownWalker           &seat = g_towns[slot];
 
         if (in.set == 0) {
+            // coop-midjoin (same rules: player 2's town partner put away below): the host had no body for this seat, so none here either: a joiner
+            // from another PC loaded in apart, played its own body (player 4) there, and kept it through the state set; at J its member's load was a
+            // reload that kept its own place, where the group's copies made a first load beside Toan (OUT OF SYNC once it walked). Its next load
+            // is a first load on every copy. DC_COOP_MUTATE=seat_none_kept (twin): kept, as before.
+            if ((seat.loaded >= 0 || seat.visible) && !Mutated("seat_none_kept")) {
+                std::fprintf(stderr, "seats: player %d's town body put away for the host's state set (it had none) at link tick %lld\n", slot + 1,
+                             (long long) NetplayLinkTick());
+                seat.loaded = -1;
+                seat.visible = false;
+                seat.stood = false;
+                seat.place_given = false;
+            }
             continue;
         }
         seat.indoor = in.indoor != 0;

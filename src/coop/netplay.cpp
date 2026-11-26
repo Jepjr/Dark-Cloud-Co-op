@@ -2845,6 +2845,7 @@ struct JoinLoad {
     std::chrono::steady_clock::time_point began{};
     std::uint32_t                         beside_session = 0; // a joiner this host let link as before (the exception), by session
     int                                   to_peer = 0;        // coop-six wave 4 (4f): the peer it goes to (a joiner past player 2 while linked: its own)
+    std::uint32_t                         star_wait = 0;      // coop-midjoin: that joiner's session, its star join held till it says it has loaded in
     // The joiner: the pieces of the host's load as they come, and whether it has loaded in.
     std::uint32_t                         from_session = 0;
     std::vector<unsigned char>            in;
@@ -3028,6 +3029,7 @@ bool JoinLoadHostAnswers(const NetplayHello &mine) {
         g_joinload.to_session = peer.session;
         g_joinload.to_id = peer.player_id;
         g_joinload.to_peer = g_link.cur_peer;
+        g_joinload.star_wait = NetplayMutated("midjoin_load_two_only") ? 0 : peer.session; // coop-midjoin
         g_joinload.began = std::chrono::steady_clock::now();
         std::memset(g_joinload.held, 0, sizeof g_joinload.held);
         std::fprintf(stderr, "joinload: player %d (id %016llx, session %08x, peer %d) loads in as a fresh load in town map %d beside the linked game: its load %zu bytes "
@@ -3272,7 +3274,11 @@ void JoinLoadApply() {
 
 // The joiner: one of the host's load pieces (from its Receive, before the link's own filter).
 void JoinLoadPiece(const Chunk &chunk) {
-    if (g_link.player != 2 || g_joinload.loaded || g_link.up || chunk.session != LinkPeer().peer_hello.session || LinkPeer().peer_hello.start_mode != kJoinLoads ||
+    // coop-midjoin (the in-game lobby, Jep's v0.3: a copy from another PC seated as player 3-6 in a game under way): any joiner's, not player
+    // 2's alone (its copy stayed at its title, the host's load dropped). DC_NETPLAY_MUTATE=midjoin_load_two_only (twin): player 2's alone.
+    const bool joiner = g_link.player == 2 || (g_link.player >= 3 && g_link.player <= coop::kMaxPlayers && !NetplayMutated("midjoin_load_two_only"));
+
+    if (!joiner || g_joinload.loaded || g_link.up || chunk.session != LinkPeer().peer_hello.session || LinkPeer().peer_hello.start_mode != kJoinLoads ||
         chunk.total == 0 || chunk.total > (std::uint32_t) kChunks * kChunkBytes || chunk.count == 0 || chunk.index >= chunk.count) {
         return;
     }
@@ -3663,6 +3669,11 @@ std::uint8_t JoinLoadHelloWord() {
         return g_joinload.sending ? kJoinLoads : g_preload.sending ? kJoinPreloads : 0; // (coop-p2boot: the preload's)
     }
     if (g_joinload.loaded) {
+        // coop-midjoin: a joiner past player 2 says it has loaded in once its town plays (its load done, a walking tick): the host's star join,
+        // its checkpoint and blobs, comes after it, never into its town's load (the earlier fold's lost blob 1)
+        if (g_link.player >= 3 && (g_joinload.jump_due || mode == GAME_MODE_TITLE || !SnapshotQuietTick(true))) {
+            return 0;
+        }
         return kJoinLoaded;
     }
     if (g_preload.still) {
@@ -16493,6 +16504,14 @@ bool StarJoinWant(int from) {
     if (g_joinload.sending && g_joinload.to_peer == from) {
         return true; // (its load still going: its link after)
     }
+    // coop-midjoin: a joiner this host loaded in links by the star join once it says it has (its town playing), not as the last piece goes
+    if (g_joinload.star_wait != 0 && g_link.peers[from].peer_hello.session == g_joinload.star_wait) {
+        if (g_link.peers[from].peer_hello.start_mode != kJoinLoaded) {
+            return false;
+        }
+        g_joinload.star_wait = 0;
+        std::fprintf(stderr, "netplay: star: player %d has loaded in: its star join goes on [link tick %lld]\n", p, (long long) g_link.tick);
+    }
     if (!(StarJoinerAllowed(p) || back) || ((g_link.copies | (g_link.copies_next_from >= 0 ? g_link.copies_next : 0)) & CopyBit(p)) != 0 || (StarJoinAny() && NetplayMutated("star_joins_one")) ||
         g_catch.active || g_link.resync_tick >= 0 || !NetplayCatchupSetting() || !SnapshotJoinHere() || NetplayMutated("star_join_waits")) {
         return false;
@@ -16910,6 +16929,15 @@ void StarJoinServe() {
         PeerScope load_peer(g_joinload.to_peer);
 
         JoinLoadHostTick();
+        // coop-midjoin: and the host's Hello to it, kJoinLoads under the pieces' session (a linked host said none: its JoinLoadPiece took no piece)
+        static auto hello_at = std::chrono::steady_clock::now() - std::chrono::seconds(1);
+
+        if (g_joinload.sending && std::chrono::steady_clock::now() - hello_at > std::chrono::milliseconds(100) && !NetplayMutated("midjoin_load_two_only")) {
+            const NetplayHello hello = HelloMake(false);
+
+            LinkSend(&hello, sizeof hello);
+            hello_at = std::chrono::steady_clock::now();
+        }
     }
     for (int k = 0; k < kNetSocketPeers; k++) { // (peer 0: player 2 back, 4g)
         if (g_sjs[k].want && !g_sjs[k].on) {
