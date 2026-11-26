@@ -2471,7 +2471,9 @@ InputPadState OwnInput(int player) {
     if (wander != nullptr && wander_from < 0 && std::sscanf(wander, "%lld:%lld", &wander_from, &wander_to) != 2) {
         wander_from = wander_to = 0;
     }
-    if (wander != nullptr && g_link.up && !g_solo.replay && g_link.tick >= wander_from && g_link.tick < wander_to) {
+    // (coop-joinstagger: not !g_solo.replay, which stays set after a join by snapshot (coop-bots): the 3+3's joined copies never wandered,
+    // so no join's replay had a player past 2 moving and star_lanes_two's case never came. A catch-up's replayed ticks take the recording's pads.)
+    if (wander != nullptr && g_link.up && g_link.tick >= wander_from && g_link.tick < wander_to) {
         const long long phase = (g_link.tick + g_link.player * 11) % 60;
 
         state.left_x = phase < 30 ? 255 : 0;
@@ -15222,6 +15224,24 @@ bool NetplayPeerLinking() {
     return !stale || NetplayMutated("stale_peer_linking");
 }
 
+// coop-joinstagger (test_sixsplit's 3+3 with every linked player walking, 11-25): a star joiner's state set applied before the host's next
+// blob (its pads past S, the recorded changes with them) left its first replayed tick, S, without the group's copy set (coop-replayseats,
+// g_replay_copies: a recorded change, kWhatHostCopies): CopiesAt read its own link's set, {the host, itself}, players 3-4 were not stepped at S,
+// their bodies' first load came on S+1, a step behind the group's for good; player 2's body ran into them where the group's did not (stage 2,
+// some 40 ticks on, the late joiner alone; whether its blob came first was a race: one of the two late joiners parted in most runs). The apply
+// waits for that blob: the copy set is there from S. DC_NETPLAY_MUTATE=star_apply_early (twin): applied as the set is whole, as before.
+static bool StarApplyWaits() {
+    if (!g_catch.star_join || g_link.player == 1 || g_catch.have_to > g_snap.in_tick || NetplayMutated("star_apply_early")) {
+        return false;
+    }
+    if (static std::int64_t said = -1; said != g_snap.in_tick) {
+        said = g_snap.in_tick;
+        std::fprintf(stderr, "catchup: the state set of tick %lld is whole: its apply waits for the host's pads past it (pads to tick %lld)\n", (long long) g_snap.in_tick,
+                     (long long) g_catch.have_to);
+    }
+    return true;
+}
+
 // coop-firsttick (l-lobby-handed as played: the taker's last part took at 123-146 ms after his first play tick, its apply began
 // 14-16 ms later): the apply waits for the next frame start (SnapFrameStart: no game frame on the stack), and the frame that took
 // the last part first waited out its clock's tick like any other, on a copy that plays no tick till the set is in (black). That
@@ -15229,7 +15249,7 @@ bool NetplayPeerLinking() {
 // DC_NETPLAY_MUTATE=apply_next_tick (twin): the wait, as before.
 bool NetplayStateSetDue() {
     static const bool twin = NetplayMutated("apply_next_tick");
-    const bool        due = TakesState() && g_snap.apply_due && g_solo.on && g_catch.active && !twin; // (SnapFrameStart's apply condition)
+    const bool        due = TakesState() && g_snap.apply_due && g_solo.on && g_catch.active && !twin && !StarApplyWaits(); // (SnapFrameStart's apply condition)
 
     if (static std::int64_t said = -1; due && said != (std::int64_t) g_link.session * 1000003 + g_snap.in_tick) {
         said = (std::int64_t) g_link.session * 1000003 + g_snap.in_tick;
@@ -16194,7 +16214,7 @@ void SnapFrameStart() {
         g_snap.said_at = std::chrono::steady_clock::now();
     }
 
-    if (TakesState() && g_snap.apply_due && g_solo.on && g_catch.active) {
+    if (TakesState() && g_snap.apply_due && g_solo.on && g_catch.active && !StarApplyWaits()) {
         std::string why;
         std::size_t regions = 0, bytes = 0;
         auto        start = std::chrono::steady_clock::now();
@@ -16439,6 +16459,27 @@ bool StarJoinWant(int from) {
 
     if (StarJoinServing(from) || g_sjs[from].want) {
         return true;
+    }
+    // coop-joinstagger test hook (DC_NETPLAY_TEST_STAR_JOIN_AFTER="N+K"): a player past N joins only K link ticks after players 3 to N all
+    // play in the lockstep (queued until then, as any join the host cannot take yet), so its join's replay has them moving (sixsplit's
+    // star_lanes_two twin): on a loaded PC the panes' joins came in any order, often on one tick, and the twin's case did not happen.
+    if (static const char *after = TestEnv("DC_NETPLAY_TEST_STAR_JOIN_AFTER"); after != nullptr && p > std::atoi(after)) {
+        static std::int64_t in_from = -1;
+        bool                all_in = true;
+
+        for (int q = 3; q <= std::atoi(after); q++) {
+            all_in = all_in && (g_link.copies & CopyBit(q)) != 0;
+        }
+        in_from = !all_in ? -1 : in_from >= 0 ? in_from : g_link.tick;
+        static int said = 0;
+
+        if (!all_in || g_link.tick < in_from + (std::strchr(after, '+') != nullptr ? std::atoll(std::strchr(after, '+') + 1) : 0)) {
+            if ((said & (1 << p)) == 0) {
+                said |= 1 << p;
+                std::fprintf(stderr, "netplay: test: player %d's star join held (DC_NETPLAY_TEST_STAR_JOIN_AFTER %s) at link tick %lld\n", p, after, (long long) g_link.tick);
+            }
+            return false;
+        }
     }
     if (g_joinload.sending && g_joinload.to_peer == from) {
         return true; // (its load still going: its link after)
