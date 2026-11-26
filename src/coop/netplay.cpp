@@ -9983,7 +9983,11 @@ void ReceivePass(std::chrono::steady_clock::time_point pass_from) {
 
         // coop-six wave 4 (4g, W4): the host: a worlds progress (or its acknowledgement) from a joiner past player 2, whose worlds layer names
         // itself by its role (player 2: Settings().netplay) where the link names it by its player: taken as that player's (CoopWorldsStarReceive).
-        if (g_link.player == 1 && from > 0 && LinkPeer().player >= 3 && (int) player != LinkPeer().player && CoopWorldsStarReceive(LinkPeer().player, magic, buffer, got)) {
+        // (coop-mainreds: peer 0 too, since coop-stayer36b2 gives it to a player past 2 apart where player 2 plays elsewhere: player 3's call from
+        // apart came by the pair's way, taken as player 2's (test_sixapart's gate call, red since). DC_NETPLAY_MUTATE=peer0_as_player_two
+        // (twin): peer 0's by the pair's way, as before.)
+        if (g_link.player == 1 && (from > 0 || !NetplayMutated("peer0_as_player_two")) && LinkPeer().player >= 3 && (int) player != LinkPeer().player &&
+            CoopWorldsStarReceive(LinkPeer().player, magic, buffer, got)) {
             LinkPeer().heard_datagrams++;
             continue;
         }
@@ -23434,7 +23438,11 @@ std::uint8_t NetplayApartFromHost() {
         // (a split's Leave names the tick it went apart at: still a player, apart; a Leave without one is a quit)
         const Peer &peer = g_link.peers[k];
 
-        if ((p >= 3 && !peer.peer_hello_got) || (peer.peer_left && peer.peer_apart_at < 0) || peer.peer_gave_up || peer.peer_ended) {
+        // (coop-mainreds: not peer 0's player past 2: peer 0 is the link's own, its Hello flag cleared each pass, and a player past 2 takes it only
+        // by its Hello (coop-stayer36b2): player 3 apart there was never apart from the host, its call's answer never sent. DC_NETPLAY_MUTATE=
+        // peer0_as_player_two (twin): as before)
+        if ((p >= 3 && !peer.peer_hello_got && (k != 0 || NetplayMutated("peer0_as_player_two"))) || (peer.peer_left && peer.peer_apart_at < 0) ||
+            peer.peer_gave_up || peer.peer_ended) {
             continue;
         }
         // (coop-gatedesync: a split's leaver on its rest tick, its last in the set, is apart already: the split's own step asks the others)
