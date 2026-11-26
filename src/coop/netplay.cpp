@@ -6577,6 +6577,17 @@ std::uint8_t CopiesAt(std::int64_t tick) {
         }
         return copies;
     }
+    // coop-desync33 (test_sixsplit's 3+3, OUT OF SYNC at 240-300 one run in 5-6, the earlier of two joins a few ticks apart): the game's step
+    // of its last replayed tick, J - 1, reads J (the tick SoloTick counted on to, as the lockstep's step of a tick reads the next), and J is
+    // past the recorded sets above. It read the link's own set, {the host, itself}, unless the host's word of J's set still waited in
+    // copies_next: when the later join's word (its own J) came in the catch-up first, it took that slot, and this copy stepped neither
+    // player 2's copy nor players 3-4 on the tick every other copy stepped them; they walked a step behind here for good, and their walls
+    // parted Toan or player 2 some 30-70 ticks on. J's set is the last blob's word (the set EnterLockstep commits at J), on every run.
+    // DC_NETPLAY_MUTATE=replay_j_heard (twin): the link's own set or the word heard, as before.
+    if (g_solo.replay && g_catch.active && g_catch.star_join && g_link.player != 1 && g_catch.star_join_at >= 0 && tick >= g_catch.star_join_at &&
+        g_catch.star_copies != 0 && !NetplayMutated("replay_j_heard")) {
+        return g_catch.star_copies;
+    }
     return g_link.copies_next_from >= 0 && tick >= g_link.copies_next_from ? g_link.copies_next : g_link.copies;
 }
 
@@ -14850,6 +14861,37 @@ double SinceMs(std::chrono::steady_clock::time_point from) {
     return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count();
 }
 
+// coop-desync33 test hook (DC_NETPLAY_TEST_REPLAY_LAST_WAITS=MS, a star joiner): its replay holds before its last tick (J - 1) till the host's
+// word of the group's next change, past J, has come in its catch-up (at most MS ms): test_sixsplit's 3+3 race (the earlier of two joins a few
+// ticks apart hearing the later one's J first, one run in 5-6), every run.
+static bool ReplayLastHolds(std::int64_t tick) {
+    static const int                             ms = TestEnvInt("DC_NETPLAY_TEST_REPLAY_LAST_WAITS", 0);
+    static std::int64_t                          held_for = -1;
+    static std::chrono::steady_clock::time_point since{};
+
+    if (ms <= 0 || !g_catch.star_join || g_link.player == 1 || g_catch.star_join_at < 0 || tick != g_catch.star_join_at - 1) {
+        return false;
+    }
+    const bool heard = std::any_of(g_heard_copies.begin(), g_heard_copies.end(), [](const auto &w) { return w.first > g_catch.star_join_at; }) ||
+                       g_link.copies_next_from > g_catch.star_join_at;
+
+    if (held_for != g_catch.star_join_at) {
+        held_for = g_catch.star_join_at;
+        since = std::chrono::steady_clock::now();
+    }
+    const double waited = SinceMs(since);
+
+    if (!heard && waited < ms) {
+        return true;
+    }
+    if (static std::int64_t said = -1; said != g_catch.star_join_at) {
+        said = g_catch.star_join_at;
+        std::fprintf(stderr, "catchup: test: the replay held before its last tick %lld (J %lld) %.0f ms: %s\n", (long long) tick,
+                     (long long) g_catch.star_join_at, waited, heard ? "the host's word of a later change came first" : "no later word");
+    }
+    return false;
+}
+
 bool CatchJoinTick() {
     StallWatchStart();
     StallWatchScope watch_scope;
@@ -15029,7 +15071,7 @@ bool CatchJoinTick() {
             return false;
         }
 
-        if (tick < g_catch.have_to) {
+        if (tick < g_catch.have_to && !ReplayLastHolds(tick)) {
             break;
         }
 
