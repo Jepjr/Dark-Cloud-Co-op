@@ -646,6 +646,7 @@ bool BlockEmptyNow() {
 // which the dungeon reloads for itself when it next starts a floor.
 bool g_reload_in_place = false; // coop-localfix: CoopTownSnapshotApplied's load keeps her place (its blocks were emptied on purpose)
 bool  g_join_place = false;     // coop-joindesync: her copy's first load after a join keeps the state set's place and facing
+int   g_join_place_slot = 1;     // coop-stayer36b (step 3): the body slot it is of (the pair partner's at the apply)
 float g_join_yaw = 0.0f;
 bool  g_file_load_due = false; // coop-townstand: a state file's partner to load right after its apply (CoopTownSnapshotApplied)
 
@@ -911,7 +912,10 @@ bool TownLoad(int chara) {
     const auto load_start = LoadClock::now();
     auto       since = LoadMsSince;
     // Another member in the same town (pad 2's wheel): it takes the place and facing of the one before.
-    const bool    join = g_join_place && CurTown().loaded < 0 && !g_reload_in_place;
+    // (coop-stayer36b step 3: the apply's partner body alone: player 3's copy, its own join's place still held, kept player 2's (0 0 0) at its
+    // first load as a seat while the host placed it beside Toan. DC_NETPLAY_MUTATE=pair_partner_slot_two (twin): any body, as before.)
+    const bool    join = g_join_place && CurTown().loaded < 0 && !g_reload_in_place &&
+                      (coop::CurSlot() == g_join_place_slot || NetplayMutated("pair_partner_slot_two"));
     // coop-samerules (the six-player game's desync, 11-24): a reload in the same town keeps the body where it stands, also when its texture
     // block was found empty: what this copy's block holds is this copy's alone (what it drew, its own loads), and placing a body again on
     // that put it beside Toan on one copy only. DC_COOP_MUTATE=reload_moves (twin): placed again beside Toan, as before.
@@ -2222,7 +2226,8 @@ bool g_town_skin_said = false; // its log line, once per time apart
 // step: presence, apart), players 3-6's while they are in this lockstep (NetplaySeatPlays: its 3-6 boundary is the star catch-up's,
 // review-1123-fold-fable). The one test every per-body loop of the town reads.
 static bool TownBodyPlays(int player) {
-    return player == 2 || NetplaySeatPlays(player); // sixlint: the boundary above (player 2's body predates the seats' lockstep test)
+    // (coop-stayer36b step 3: the pair partner's body, player 2's unless another linked first; every other player's by the copies)
+    return player == NetplayPairPartner() || NetplaySeatPlays(player);
 }
 
 // coop-samerules: the side of a door town body slot (1-5) last stepped on: player 2's is g_indoor.was (her room state), players 3-6's
@@ -4072,6 +4077,28 @@ static void TownBodyMove(float lx, float ly, float move_x, float move_z, bool pa
 // prologue alone, wave 4's group semantics (her copy's skin apart, before her join, the door's and her way out's fades, her presence):
 // true when her walk is due this step, which TownWalkerStep runs as every walker's (players 2-6), in StepTownWalkers' loop.
 // sixlint: player 2's prologue (her copy apart draws her as the game's player; her presence is the link's second port's)
+static bool PartnerStep();
+
+// coop-stayer36b (step 3, same rules): the pair layer's prologue, when the pair partner is player 2 (NetplayPairPartner). It ran whoever the
+// partner was: player 3 as the host's pair partner had player 2's body stepped and placed where it stood (a phantom player 2).
+// DC_NETPLAY_MUTATE=pair_partner_slot_two (twin): always, as before.
+static bool PartnerStepOfPair() {
+    // (PartnerStep is player 2's: its prologue is player 2's copy's own skin and pre-join place too, slot 1's: run when player 2 is the pair
+    // partner; another partner walks as a seat does, in its own slot, by the copies (NetplaySeatPlays))
+    if (NetplayPairPartner() != 2) { // sixlint: PartnerStep is player 2's prologue (her skin, her pre-join place)
+        // (player 2's body, a seat's now, put away on every copy while player 2 does not play: the host had it loaded from the game's start
+        // when it was the partner, player 3's copy none, so at player 2's join one kept a stale place and the other loaded it afresh)
+        coop::BodyScope two(coop::kPartnerSlot); // sixlint: player 2's slot 1, a seat's while another is the partner
+        if (!NetplaySeatPlays(2) && (CurTown().loaded >= 0 || CurTown().visible)) { // sixlint: (above)
+            std::printf("coop: player 2's town body put away: player %d is the pair partner, player 2 plays no seat here\n", NetplayPairPartner());
+            CurTown().loaded = -1;
+            CurTown().visible = false;
+        }
+        return false;
+    }
+    return PartnerStep();
+}
+
 static bool PartnerStep() {
     StandAfterEvent();
     PresenceTrace("town", CurTown().visible); // coop-p2absent
@@ -9369,7 +9396,8 @@ static void StepTownWalkers(bool stand = false, bool her_walk = false) {
     for (int player = 2; player <= coop::kMaxPlayers; player++) {
         // (every walker whose town body plays here, TownBodyPlays: players 3-6 by the lockstep's copies, player 2 when her prologue says her walk
         // is due: her presence, her copy apart)
-        if (!TownBodyPlays(player) || !(NetplaySeatPlays(player) || (her_walk && !Mutated("walk_fold_skip_two")))) {
+        // (coop-stayer36b step 3: her_walk is the pair partner's, whoever it is)
+        if (!TownBodyPlays(player) || !(NetplaySeatPlays(player) || (her_walk && player == NetplayPairPartner() && !Mutated("walk_fold_skip_two")))) {
             continue;
         }
         TownWalkerStep(player, stand);
@@ -9502,7 +9530,7 @@ void CoopTownStep() {
     TownBoxWarpForTest(); // coop-townchest: test hook
     PartnerTownBox();     // coop-townchest: her Cross at a town chest
     MesHoldTraceForTest(); // coop-pt1111d: test trace
-    StepTownWalkers(false, PartnerStep()); // coop-foldwalk: player 2's prologue, then every walker's walk (players 2-6)
+    StepTownWalkers(false, PartnerStepOfPair()); // coop-foldwalk: the pair partner's prologue, then every walker's walk (players 2-6)
     if (!Mutated("fisher_seats_off")) {
         CoopFishingStepOthers(); // coop-six5 (N7): players 3-6's own fishing (once a tick: player 2's own path may have stepped it)
     }
@@ -9924,7 +9952,7 @@ bool CoopTownInteriorStep(CMapParts *parts, int parts_count, CCameraFollow *room
         return false;
     }
 
-    StepTownWalkers(false, PartnerStep()); // coop-foldwalk: player 2's prologue, then every walker's walk in the room (hers first)
+    StepTownWalkers(false, PartnerStepOfPair()); // coop-foldwalk: the pair partner's prologue, then every walker's walk in the room
     IndoorDoorForTest();
     IndoorEventForTest(); // coop-p2collide
     IndoorTalkSpotForTest(); // coop-hertalk
@@ -13580,7 +13608,11 @@ struct TownSync {
         std::int32_t  stood;
         sceVu0FVECTOR pos;
         sceVu0FVECTOR velocity;
+        std::int32_t  visible; // coop-stayer36b (step 3): shown on the taker (a seat's presence: its last step's, Town::visible)
     } seats[coop::kMaxPlayers];
+    // coop-stayer36b (step 3): the pair partner the fields above are of (NetplayPairPartner on the taker): a star joiner's apply comes before
+    // its replay knows the group's copy set, and its own link's set named itself the partner (its replay parted at stage 2 on the set's tick).
+    std::int32_t partner;
 };
 TownSync g_town_sync;
 
@@ -13620,7 +13652,11 @@ bool HostLoadsHerForSet() {
 }
 
 void CoopTownSyncTake() {
+    // coop-stayer36b (step 3): the pair partner's body, whoever it is (its own slot), on the take as on the apply (which takes it from here)
+    const int           partner = NetplayPairPartner();
+    coop::BodyScope pair(coop::BodySlotOf(partner));
     g_town_sync = TownSync{};
+    g_town_sync.partner = partner;
     PresenceGet(&g_town_sync.presence_was, &g_town_sync.presence_absent);
     g_town_sync.stood = CurTown().stood ? 1 : 0; // coop-nopush
     // coop-localfix (Jep's 2026-10-26 retest: "P1 leaves the house, P2 ... becomes invisible"): a host with no partner in town
@@ -13655,10 +13691,11 @@ void CoopTownSyncTake() {
     }
 
     // coop-six6: every seat's town body (players 3-6), as this taker has it. DC_COOP_MUTATE=seat_side_own (twin): none, as before.
-    for (int slot = 2; slot < coop::kMaxPlayers && !Mutated("seat_side_own"); slot++) {
+    // (coop-stayer36b step 3: every body but the pair partner's: player 2's slot 1 too when another player is the partner)
+    for (int slot = partner == 2 ? 2 : 1; slot < coop::kMaxPlayers && !Mutated("seat_side_own"); slot++) { // sixlint: player 2's slot 1 is the pair's when it is the partner
         const TownWalker &seat = g_towns[slot];
 
-        if (seat.loaded < 0 || seat.body == nullptr || seat.body->frame == nullptr) {
+        if (slot == coop::BodySlotOf(partner) || seat.loaded < 0 || seat.body == nullptr || seat.body->frame == nullptr) {
             continue;
         }
         TownSync::Seat &out = g_town_sync.seats[slot];
@@ -13672,6 +13709,7 @@ void CoopTownSyncTake() {
         out.motion = seat.motion;
         out.yaw = rotation[1];
         out.stood = seat.stood ? 1 : 0; // coop-walls6b
+        out.visible = seat.visible ? 1 : 0;
         std::memcpy(out.pos, seat.pos, sizeof out.pos);
         std::memcpy(out.velocity, seat.velocity, sizeof out.velocity);
     }
@@ -14028,6 +14066,13 @@ bool CoopTownBecomePartner(const float *toan, float yaw) {
 }
 
 void CoopTownSyncApply() {
+    // coop-stayer36b (step 3): the pair partner's body, whoever it is (its own slot): a stayer merge from player 3 loaded "her" partner into
+    // player 2's slot 1, unloaded now player 2 is no partner there (an access violation in its model set's load)
+    if (g_town_sync.partner >= 2 && g_town_sync.partner <= coop::kMaxPlayers) {
+        NetplayPairPartnerTake(g_town_sync.partner); // (a star joiner's: the host's partner for the link's life)
+    }
+    coop::BodyScope pair(coop::BodySlotOf(g_town_sync.partner >= 2 && g_town_sync.partner <= coop::kMaxPlayers ? g_town_sync.partner : NetplayPairPartner()));
+
     if (Mutated("town_place_own")) {
         return;
     }
@@ -14052,6 +14097,7 @@ void CoopTownSyncApply() {
     // (the take loads her, unshown), and loading her there drew her in a game with none (f-interp-parts, d-solo-town: saved
     // DIFFERENT, train 52 45d20b26). DC_COOP_MUTATE=file_partner_any (twin): any file with her place, as 45d20b26 did.
     g_join_place = g_town_sync.set != 0 && CurTown().loaded < 0 && !NetplayStayerMerge() && !Mutated("join_place_late");
+    g_join_place_slot = coop::CurSlot();
     g_join_yaw = g_town_sync.yaw;
     // coop-train52 (p-p2-absent-town: a host alone loads town-both, saved with her shown and counted): an online copy with no
     // partner linked has no player 2 whatever the file says (coop-p2absent's rule), so the file neither loads her nor gives
@@ -14106,10 +14152,17 @@ void CoopTownSyncApply() {
 
     // coop-six6: every seat's town body (players 3-6) as the taker had it, its side of the door with it, so a seat in a room is not placed again
     // on this copy alone (SeatPlaceRound on its own tick). DC_COOP_MUTATE=seat_side_own (twin): each copy its own, as before.
-    for (int slot = 2; slot < coop::kMaxPlayers && !Mutated("seat_side_own"); slot++) {
+    // (coop-stayer36b step 3: every body but the pair partner's, player 2's slot 1 too when another is the partner; one the taker had none of
+    // is not shown here either: player 2's own copy joining a group whose partner was player 3 had its own body shown from before its join,
+    // the group's copies none: its replay parted at stage 2 on the set's tick)
+    const int sync_partner = g_town_sync.partner >= 2 && g_town_sync.partner <= coop::kMaxPlayers ? g_town_sync.partner : 2; // sixlint: a set of before step 3: player 2's
+    for (int slot = sync_partner == 2 ? 2 : 1; slot < coop::kMaxPlayers && !Mutated("seat_side_own"); slot++) { // sixlint: (the take's)
         const TownSync::Seat &in = g_town_sync.seats[slot];
         TownWalker           &seat = g_towns[slot];
 
+        if (slot == coop::BodySlotOf(sync_partner)) { // (coop-stayer36b step 3: the pair partner's body is the fields above)
+            continue;
+        }
         if (in.set == 0) {
             // coop-midjoin (same rules: player 2's town partner put away below): the host had no body for this seat, so none here either: a joiner
             // from another PC loaded in apart, played its own body (player 4) there, and kept it through the state set; at J its member's load was a
@@ -14125,6 +14178,7 @@ void CoopTownSyncApply() {
             }
             continue;
         }
+        seat.visible = in.visible != 0;
         seat.indoor = in.indoor != 0;
         seat.marker = in.marker;
         seat.marker_hold = in.marker_hold;

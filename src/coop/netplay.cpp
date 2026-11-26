@@ -1469,6 +1469,9 @@ struct Link {
     std::int64_t  copies_since = 0; // the tick the set holds from (the host says it with the set: a joiner takes it at that tick)
     std::uint8_t  copies_next = 0;
     std::int64_t  copies_next_from = -1;
+    // coop-stayer36b (step 3): the pair partner for the link's life (NetplayPairPartner): its other end at the pair's link (Begin), a star
+    // joiner's from the host's state set (NetplayPairPartnerTake); 2 unless another player linked first
+    int           pair_partner = 2; // sixlint: the default pair partner (player 2's, as before)
     Slot          relayed[coop::kMaxPlayers][kRing];
     NetplayHello  star_hello{}; // the host: the Hello it linked its joiners past the first with (BeginStar)
     double        relay_rtt_ms = 0.0; // a joiner: the host's word (Packet::relay_rtt_ms), the leg its pads take on to the others
@@ -4017,6 +4020,8 @@ bool Begin(const NetplayHello &mine) {
     g_link.my_hello = mine;
     g_link.my_hello.link_source = g_link.player == 1 ? (std::uint8_t) word.source : 0;
     g_link.my_hello.link_stayer = g_link.player == 1 && word.stayer ? 1 : 0;
+    // (coop-stayer36b step 3: the host's pair partner for this link's life: its other end; the joiner takes it below)
+    g_link.my_hello.pair_partner = g_link.player == 1 ? (std::uint8_t) (peer_player >= 2 && peer_player <= coop::kMaxPlayers ? peer_player : 2) : 0; // sixlint: (the default's)
     // coop-entrwin: a join in a floor's entrance window: the lead (its walk-in role 1) is the merge's source and the walker (2)
     // plays its own entrance at the lockstep. The host decides it from its role and her last Hello's, and says so in the Hello it
     // links with; her copy goes by that word (as by link_source), so both copies play it or neither.
@@ -4284,6 +4289,13 @@ bool Begin(const NetplayHello &mine) {
     // takes the host's word from its tick packets)
     g_link.copies = (std::uint8_t) (CopyBit(g_link.player) | CopyBit(peer_player));
     g_link.copies_since = 0;
+    // (coop-stayer36b step 3: the pair partner for this link's life: the host's other end, the joiner itself; a star joiner's is the host's
+    // word with its state set)
+    // (a joiner: the host's word in the Hello it links with: a star joiner past the pair, linked at the start with no state set, named itself
+    // and its bodies parted at the first checksum (test_groups' third=True starts); none said, its own: the pair's joiner)
+    g_link.pair_partner = g_link.player == 1 ? (peer_player >= 2 && peer_player <= coop::kMaxPlayers ? peer_player : 2) // sixlint: (the default's)
+                          : LinkPeer().peer_hello.pair_partner >= 2 && LinkPeer().peer_hello.pair_partner <= coop::kMaxPlayers ? LinkPeer().peer_hello.pair_partner
+                                                                                                                                : g_link.player;
     g_link.copies_next_from = -1;
     std::fill(std::begin(g_link.live_from), std::end(g_link.live_from), 0); // coop-six wave 4 (4f): every player's own from the start
     {
@@ -6482,8 +6494,11 @@ std::uint32_t SeatsHash() {
 
     // coop-six wave 3 (T5): a star's copies past player 2 have no body yet (waves 5-7), so their agreed pads go in here, the
     // only place a wrong relay would show (star tests only: two players' and seats' sums as before).
-    for (int p = 3; StarCopiesAt(g_link.tick) && p <= coop::kMaxPlayers; p++) {
-        if ((CopiesAt(g_link.tick) & CopyBit(p)) != 0) {
+    // (coop-stayer36b step 3: every player but the pair partner, player 2 too when another is the partner)
+    const int partner = NetplayPairPartner();
+
+    for (int p = 2; StarCopiesAt(g_link.tick) && p <= coop::kMaxPlayers; p++) {
+        if (p != partner && (CopiesAt(g_link.tick) & CopyBit(p)) != 0) {
             h = h * 31u + (std::uint32_t) (p + 100);
             h = h * 31u + g_link.synced[p - 1].buttons;
             h = h * 31u + g_link.synced[p - 1].left_x;
@@ -20802,8 +20817,36 @@ bool NetplaySeatFull(int player) {
     return NetplaySeatInSession(player) && g_seats.full[player];
 }
 
+// coop-stayer36b (step 3, v0.3 same rules: the pair partner is a player, not player 2): the player whose body the pair layer steps as its
+// partner (PartnerStep, "her" walk), alike on every copy: linked, player 2 when it is in the lockstep's copies, else the lowest player in them
+// past the host (a lone host linked player 3 first: coop-stayer36b1/2); apart, the host's peer 0's player, a joiner's own. Player 2's body
+// was the partner whoever the link's other end was: a phantom player 2 walked where player 3 stood (test_stayerany).
+// DC_NETPLAY_MUTATE=pair_partner_slot_two (twin): player 2 always, as before.
+int NetplayPairPartner() {
+    if (NetplayMutated("pair_partner_slot_two")) {
+        return 2; // sixlint: the twin's old pair
+    }
+    if (!g_link.up) {
+        const int own = g_link.player == 1 ? g_link.peers[0].player : g_link.player;
+
+        return own >= 2 && own <= coop::kMaxPlayers ? own : 2; // sixlint: no link's other end known: player 2's, as before
+    }
+    // (for the link's life, not by the lockstep's copies: a partner that changed as another player came in, player 2 star-joining a pair
+    // of the host and player 3, left player 3's copy with no pair state of player 2's: OUT OF SYNC at its first checksum)
+    return g_link.pair_partner;
+}
+
+// A star joiner taking the host's state set: the pair partner the host's town sync was taken with.
+void NetplayPairPartnerTake(int player) {
+    if (player >= 2 && player <= coop::kMaxPlayers && g_link.player != 1 && player != g_link.pair_partner) {
+        std::fprintf(stderr, "netplay: the pair partner is player %d, the host's word with its state set (was %d)\n", player, g_link.pair_partner);
+        g_link.pair_partner = player;
+    }
+}
+
 bool NetplaySeatPlays(int player) {
-    const bool seat = player >= 3 && player <= coop::kMaxPlayers;
+    // (coop-stayer36b step 3: every player but the pair partner; player 2 too when another is the partner)
+    const bool seat = player >= 2 && player <= coop::kMaxPlayers && player != NetplayPairPartner();
     if (!g_link.up || !seat) {
         return false;
     }

@@ -106,6 +106,9 @@ struct NetplayHello {
     // as at any link. link_source names the source's player number (1 up, 0 in every other Hello): before, 3 meant "the host
     // stayed", now source 1 with this set.
     std::uint8_t  link_stayer;
+    // coop-stayer36b (step 3): the host's pair partner (2-6) in the Hello it links with, a pair's joiner and a star joiner alike: every copy
+    // steps the same player's body as the pair's (NetplayPairPartner). 0 in every other Hello.
+    std::uint8_t  pair_partner;
 };
 #pragma pack(pop)
 
