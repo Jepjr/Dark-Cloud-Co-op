@@ -969,22 +969,32 @@ struct Link {
     std::uint32_t hostless_held[coop::kMaxPlayers][kChunks / 32] = {}; // (H2: the leader's resync: each member's pieces held, by player)
 };
 extern Link g_link;
-// R1 (debug/notes/r1-design.md): the lockstep's membership schedule (netplay_members.cpp), the one store of the copy set. The players
-// whose copies play in the lockstep (bit player - 1; this copy and its peer on a two-player link), the next set with the tick it holds
-// from (-1 none due), later sets in tick order. Today the host decides them and says them in every tick packet (Packet::copies); a joiner
-// takes them from there (TakeCopies). Steps 2-3 make a tick-stamped command and the step itself its only writers.
+// R1 (debug/notes/r1-design.md): the lockstep's membership schedule (netplay_members.cpp), the one store of the copy set: the players
+// whose copies play in the lockstep (bit player - 1; this copy and its peer on a two-player link) and the changes due, each from its tick.
+// A join is the source's command kCmdMembers (step 2); a split the step's own; a drop still the host's word in its tick packets (TakeCopies,
+// till step 3).
 std::uint8_t MembersNow();        // the set in force
 std::int64_t MembersSince();      // ... the tick it holds from
 std::uint8_t MembersBefore();     // the set before its last change
-std::uint8_t MembersNext();       // the set due next (MembersNextFrom() >= 0)
+std::uint8_t MembersNext();       // the first change due (MembersNextFrom() >= 0)
 std::int64_t MembersNextFrom();   // ... its tick, -1 none due
-std::uint8_t MembersLatest();     // the set due next, else the set in force
-std::uint8_t MembersNowAndNext(); // the set in force and the one due next together
-void         MembersSetNext(std::uint8_t copies, std::int64_t from);
+std::uint8_t MembersLatest();     // the first change due, else the set in force
+std::uint8_t MembersNowAndNext(); // the set in force and the first change due together
+void         MembersChange(std::uint8_t copies, std::int64_t from); // a whole set from a tick (those it takes out are out of later changes too)
+void         MembersMove(std::uint8_t in, std::uint8_t out, std::int64_t from); // players in and out from a tick, later changes alike
 void         MembersBegin(std::uint8_t copies); // a link's start: its own set from tick 0
 void         MembersForgetDue();                // a link's start: nothing due
 void         MembersAddNow(int player);
-void         MembersReplaceNow(std::uint8_t copies);
+void         MembersTakeRecorded(const std::vector<std::pair<std::int64_t, std::uint8_t>> &entries, std::int64_t at);
+std::vector<std::pair<std::int64_t, std::uint8_t>> MembersEntries();
+void MembersRecorded(const std::int32_t value[5]); // a star join's recorded kWhatHostCopies, on the joiner
+// kCmdMembers (step 2): the lockstep source's queue of them (taken before its player's own commands, one a frame), the command for a
+// player's join (in from the next tick, its own pads that many ticks on), and its application on every copy.
+void       MembersCommandQueue(const NetCommand &command);
+bool       MembersCommandQueued();
+bool       MembersCommandTake(NetCommand &command);
+NetCommand MembersJoinCommand(int player, std::int64_t own_after);
+void       MembersCommandApply(int player, const NetCommand &command, std::int64_t tick);
 Peer &LinkPeer();
 } // namespace netplay_internal
 namespace {
@@ -1089,7 +1099,6 @@ constexpr std::int32_t kWhatHostCopies = 0x50434F43; // "COCP"
 // coop-replayseats: stage 1's parts beside a host's sum: [1] the first carried part's index (or -1: [2] rand, [3] task | view << 8 | event
 // mode << 16), [2-4] three carried parts' hashes from it
 constexpr std::int32_t kWhatHostStage1 = 0x31534753; // "SGS1"
-extern std::vector<std::pair<std::int64_t, std::uint8_t>> g_replay_copies;
 struct HostSum {
     std::int64_t  tick;
     std::uint32_t sum;
@@ -1212,12 +1221,8 @@ struct Catch {
     // at J, so this catch-up ends in a worlds merge placed at J+1; both copies leave J and J+1 out of the compare by it
     bool                                  join_merge = false;
     std::int64_t                          caught = -1;
-    // coop-six wave 4 (4f): a star join's last blob (both lanes, StarJoinServe): the copy set at J and this copy's first own tick
-    std::uint8_t                          star_copies = 0;
+    // coop-six wave 4 (4f): a star join's last blob (both lanes, StarJoinServe): J (R1 step 2: the set at J is the replay's own)
     std::int64_t                          star_join_at = -1; // coop-six6 (C3): J, from the last blob (NetplaySeatPlays: this copy's own body from J)
-    std::int64_t                          star_live = -1;
-    std::uint8_t                          star_next = 0;       // coop-six wave 4 (4f, overlapping joins): the host's next copy set after J (0 none)
-    std::int64_t                          star_next_from = -1; // ... and the tick it holds from
     std::int64_t                          star_press = -1; // coop-presshook: the host's menu-press clock start (DC_COOP_MENUPRESS), -1 none
     bool                                  star_lanes_said = false; // coop-six wave 4 (4g): the joiner said its blobs' lane count
     bool                                  star_join = false; // the joiner: its blobs are a star join's (both lanes: player 2 plays in them)
@@ -1813,8 +1818,6 @@ bool PadsHave(std::int64_t tick);
 
 void CopiesSet(std::uint8_t copies, std::int64_t since); // (below)
 bool TestStallOnPress(std::int64_t tick);
-extern std::vector<std::pair<std::int64_t, std::uint8_t>> g_heard_copies;
-void CopiesLaterKeep(std::int64_t from, std::uint8_t copies);
 extern std::int64_t g_test_six_from;
 void CopiesCommit(std::int64_t tick);
 
@@ -1882,10 +1885,6 @@ int SlackTrip();
 InputPadState LinkPad(const InputPadState &pad);
 void SteamLinkLine(const char *what, std::uint32_t id);
 extern bool         g_star_blob;
-extern std::uint8_t g_star_blob_copies;
-extern std::int64_t g_star_blob_live;
-extern std::uint8_t g_star_blob_next;
-extern std::int64_t g_star_blob_next_from;
 void CatchBlob(std::int64_t from, std::int64_t to, bool checkpoint, std::int64_t join, bool snap_follows = false);
 void SnapDeltasSkip(const char *when);
 void SnapBlob(std::size_t part, std::size_t parts, const unsigned char *data, std::size_t length, std::uint32_t mark = kSnapMark);
@@ -2197,10 +2196,12 @@ struct StarJoin {
     std::chrono::steady_clock::time_point began{};
     std::unique_ptr<CatchCtx> ctx;
     int                       rec_copies = -1; // coop-replayseats: the group's set its recording last got
+    bool                      members_asked = false; // R1 step 2: its join's kCmdMembers queued (J named once a frame takes it)
 };
 extern StarJoin g_sjs[kNetSocketPeers];
 bool StarJoinAny();
 void StarJoinTestCommandAt(std::int64_t frame, NetCommand &command);
+bool StarJoinMembersPlaced(const NetCommand &command, std::int64_t frame); // R1 step 2: a join's kCmdMembers on frame: J = frame + 1
 
 // The host, no join served and no load going: the first joiner waiting in T10's queue is taken at once (its load if it asks one, else its
 // star join), not at its next Hello (twice a second: four joins in turn lost up to 2 s that way, past the lobby 3+3's budget). One that

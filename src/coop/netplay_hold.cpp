@@ -325,7 +325,7 @@ void StarDrop(int player, std::int64_t tick, const char *why) {
     int                k = PeerOfPlayer(player);
     const std::uint8_t left = (std::uint8_t) (MembersLatest() & ~CopyBit(player));
 
-    MembersSetNext(left, tick);
+    MembersChange(left, tick);
     std::fprintf(stderr, "netplay: star: player %d is gone (%s): out of the lockstep from tick %lld, the copies %02x [link tick %lld]\n", player, why,
                  (long long) tick, (unsigned) left, (long long) g_link.tick);
     if (k >= 0) {
@@ -453,7 +453,7 @@ void HostlessOutHeard(int p, std::int64_t at) {
         return;
     }
     if (Leads() && (CopiesAt(g_link.tick) & CopyBit(p)) != 0) {
-        MembersSetNext((std::uint8_t) (CopiesAt(g_link.tick) & g_link.hostless), g_link.tick);
+        MembersChange((std::uint8_t) (CopiesAt(g_link.tick) & g_link.hostless), g_link.tick);
         std::fprintf(stderr, "netplay: star: this copy (player %d, the group's leader) plays on without player %d from tick %lld: the copies %02x\n",
                      g_link.player, p, (long long) g_link.tick, (unsigned) MembersNext());
     }

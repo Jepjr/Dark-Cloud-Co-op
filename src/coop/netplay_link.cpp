@@ -500,7 +500,6 @@ bool Begin(const NetplayHello &mine) {
     const InputPadState solo_previous[2] = {g_link.previous[0], g_link.previous[1]};
 
     g_catch = Catch{};
-    g_replay_copies.clear(); // coop-replayseats: a new link's own
     g_host_sums.clear(); // coop-replaysums: a new link's own
     g_host_sum_parted = false;
     g_host_sum_said = false;

@@ -80,10 +80,6 @@ namespace netplay_internal {
 // The host: the next blob, its pads from..to (runs of one pad: count, buttons, sticks), the checkpoint first if asked,
 // and J if it is the last.
 bool         g_star_blob = false;       // coop-six wave 4 (4f): CatchBlob for a star join (StarJoinServe sets it in its scope)
-std::uint8_t g_star_blob_copies = 0;    // ... the copy set at J (its last blob)
-std::int64_t g_star_blob_live = -1;     // ... and the joiner's first own tick
-std::uint8_t g_star_blob_next = 0;      // ... and the host's next set after J, a change already named (another join's), with its tick
-std::int64_t g_star_blob_next_from = -1;
 
 void CatchBlob(std::int64_t from, std::int64_t to, bool checkpoint, std::int64_t join, bool snap_follows) {
     std::vector<unsigned char> &out = g_catch.out;
@@ -187,15 +183,12 @@ void CatchBlob(std::int64_t from, std::int64_t to, bool checkpoint, std::int64_t
     }
 
     // coop-six wave 4 (4f): a star join's blobs (the host serving a joiner beside its running lockstep, StarJoinServe) carry both lanes,
-    // players 1 and 2 (both play in the recording); its last one the copy set at J and the joiner's first own tick. 0: one lane.
+    // players 1 and 2 (both play in the recording). 0: one lane. (R1 step 2: no copy set and no first own tick with the last one: the
+    // join's command, kCmdMembers, is in the recording on its tick, J - 1, and says both.)
     // (coop-six wave 4 (4g): bits 16-23 the lanes it carries: 2, or every player's, kMaxPlayers, with players 3-6 after players 1-2)
     const int blob_lanes = g_star_blob && !g_solo.more.empty() && !NetplayMutated("star_lanes_two") ? coop::kMaxPlayers : 2;
 
-    put(g_star_blob ? 1u | ((std::uint32_t) (join >= 0 ? g_star_blob_copies : 0) << 8) | (std::uint32_t) blob_lanes << 16 : 0u, 4);
-    put(g_star_blob && join >= 0 ? (std::uint32_t) g_star_blob_live : kNone, 4);
-    // (coop-six wave 4, overlapping star joins: the host's copy set schedule past J, so the joiner's CopiesAt is the host's at every tick)
-    put(g_star_blob && join >= 0 ? (std::uint32_t) g_star_blob_next : 0u, 4);
-    put(g_star_blob && join >= 0 && g_star_blob_next_from >= 0 ? (std::uint32_t) g_star_blob_next_from : kNone, 4);
+    put(g_star_blob ? 1u | (std::uint32_t) blob_lanes << 16 : 0u, 4);
     // coop-presshook: a NEW word after the star words and the host's next copy set (the lanes' header bits stay theirs): the host's menu-press clock start for a star joiner
     put(g_star_blob && join >= 0 && g_test_press_start >= 0 ? (std::uint32_t) g_test_press_start : kNone, 4);
 
@@ -261,9 +254,7 @@ void SnapDeltasSkip(const char *when) {
     while (g_solo.next_delta < g_solo.deltas.size() &&
            (by_tick ? g_solo.deltas[g_solo.next_delta].tick <= g_snap.in_tick : g_solo.next_delta < (std::size_t) g_snap.in_deltas)) {
         if (g_solo.deltas[g_solo.next_delta].value[0] == kWhatHostCopies) { // (coop-replayseats: the group's set holds on past the state set)
-            const Solo::Delta &copies = g_solo.deltas[g_solo.next_delta++];
-
-            g_replay_copies.push_back({(std::int64_t) copies.value[2], (std::uint8_t) (copies.value[1] & 0xFF)});
+            MembersRecorded(g_solo.deltas[g_solo.next_delta++].value);
             continue;
         }
         std::fprintf(stderr, "catchup: change %zu (recorded at tick %lld) %s: in the state set of tick %lld (it holds %u), skipped\n", g_solo.next_delta,
@@ -1040,11 +1031,8 @@ void CatchTake() {
         std::fprintf(stderr, "catchup: blob %u starts at tick %lld, not %lld\n", g_catch.in_id, (long long) from, (long long) g_catch.have_to);
     }
 
-    // coop-six wave 4 (4f): a star join's blob: both lanes, and with its last the copy set at J and this copy's first own tick
+    // coop-six wave 4 (4f): a star join's blob: both lanes (R1 step 2: the set at J and this copy's first own tick are the join's command's)
     const std::uint32_t lanes_word = get(4);
-    const std::uint32_t star_live = get(4);
-    const std::uint32_t star_next = get(4);
-    const std::uint32_t star_next_from = get(4);
     const std::uint32_t star_press = get(4); // coop-presshook (CatchBlob)
     const bool          both = (lanes_word & 1u) != 0;
 
@@ -1054,14 +1042,9 @@ void CatchTake() {
     }
 
     if (both && join != kNone) {
-        g_catch.star_copies = (std::uint8_t) (lanes_word >> 8);
-        g_catch.star_live = star_live == kNone ? -1 : (std::int64_t) star_live;
         g_catch.star_join_at = (std::int64_t) join;
-        g_catch.star_next = (std::uint8_t) star_next;
-        g_catch.star_next_from = star_next_from == kNone ? -1 : (std::int64_t) star_next_from;
         g_catch.star_press = star_press == kNone ? -1 : (std::int64_t) star_press;
-        std::fprintf(stderr, "catchup: the last blob of a star join: the copies %02x at J, this copy's own pads from tick %lld\n", (unsigned) g_catch.star_copies,
-                     (long long) g_catch.star_live);
+        std::fprintf(stderr, "catchup: the last blob of a star join: J %lld\n", (long long) join);
     }
 
     g_solo.pads.resize((std::size_t) from * 2);

@@ -712,7 +712,6 @@ void JoinStateTaken(std::int64_t tick) {
 }
 
 Solo g_solo;
-std::vector<std::pair<std::int64_t, std::uint8_t>> g_replay_copies; // a star joiner's replay: the host's sets as its recording has them, each from its tick
 std::vector<HostSum> g_host_sums;
 std::int64_t         g_host_sum_command_at = -1; // the last recorded command's tick the replay applied (the host's sum is before its tick's commands)
 bool                 g_host_sum_parted = false;
@@ -1297,10 +1296,6 @@ std::string g_monsters_text;
 std::string g_hits_text;
 std::vector<unsigned char> g_status;
 
-// coop-joinnext: a star joiner's catch-up: every word of the host's on a set to come (its tick, the set), as heard (TakeCopies), so its J
-// keeps the first one past J (the one waiting slot, copies_next, held the join's own set then, and the host's packets naming the next one
-// were all in before J: player 3's copy (J 51) heard 0f from 58 during its replay and played 58-60 without player 4).
-std::vector<std::pair<std::int64_t, std::uint8_t>> g_heard_copies;
 Linger g_linger;
 
 CatchReceiver g_rx;
@@ -1375,7 +1370,13 @@ std::vector<RecordedCommand> g_recorded_commands;
 } // namespace netplay_internal
 namespace {
 
-NetCommand TakeQueuedCommand() {
+// (R1 step 2: the lockstep source's kCmdMembers first, then its player's own: one a frame either way)
+NetCommand TakeQueuedCommand(std::int64_t frame) {
+    for (NetCommand members{}; MembersCommandTake(members);) {
+        if (StarJoinMembersPlaced(members, frame)) {
+            return members;
+        }
+    }
     if (g_command_queue.empty()) {
         return NetCommand{};
     }
@@ -1398,6 +1399,12 @@ void ApplyCommand(int player, const NetCommand &command, std::int64_t tick) {
 
     // coop-six wave 4 (4f): a star joiner's pick, the host's word, on every copy of the group alike (players 3-6: their member; DC_NETPLAY_MUTATE=
     // star_pick_unsaid on the host is its twin: never sent)
+    // R1 step 2: the lockstep source's change of its copy set (netplay_members.cpp)
+    if (command.kind == kCmdMembers) {
+        MembersCommandApply(player, command, tick);
+        return;
+    }
+
     if (command.kind == kCmdJoinPick && player == 1 && command.a >= 3 && command.a <= coop::kMaxPlayers && command.b < 6) {
         const bool set = coop::SetPick(command.a - 1, command.b, coop::MemberWhy::kNet);
 
@@ -2322,16 +2329,17 @@ void NetplayTick() {
 
     ApplyRecordedCommands("as a lockstep tick starts"); // coop-stabfix1 (none left by now: a fallback)
     // coop-joinnextproof test hook (DC_NETPLAY_TEST_STALL_BEFORE_NEXT=ms): a joiner's copy, 5 ticks before the first copy set change it
-    // waits on, stops ms once: the host plays on past it (up to the held delay) and names the next join's J, whose word this copy hears with
-    // its own change still due (coop-joinnext's case, next_later_replaces: a copy a few ticks behind the host as two joins close).)
-    if (static const int stall = TestEnvInt("DC_NETPLAY_TEST_STALL_BEFORE_NEXT", 0); stall > 0 && g_link.player != 1 && MembersNextFrom() >= 0 &&
-        tick == MembersNextFrom() - 5) {
+    // will apply, stops ms once: the host plays on past it (up to the held delay) and names the next join, whose change this copy then holds
+    // with its own still to come (coop-joinnext's case: a copy a few ticks behind the host as two joins close). (R1 step 2: the change is the
+    // host's command on a frame of its already here, a transport read; a test's alone.)
+    if (static const int stall = TestEnvInt("DC_NETPLAY_TEST_STALL_BEFORE_NEXT", 0); stall > 0 && g_link.player != 1) {
         static bool stalled = false;
+        const Slot &ahead = PadSlot(1, tick + 5);
 
-        if (!stalled) {
+        if (!stalled && ahead.frame == tick + 5 && ahead.command.kind == kCmdMembers) {
             stalled = true;
-            std::fprintf(stderr, "netplay: test: this copy stops %d ms at tick %lld, 5 before the copies %02x due at %lld\n", stall, (long long) tick,
-                         (unsigned) MembersNext(), (long long) MembersNextFrom());
+            std::fprintf(stderr, "netplay: test: this copy stops %d ms at tick %lld, 5 before the host's change of the copies on tick %lld\n", stall,
+                         (long long) tick, (long long) (tick + 5));
             std::this_thread::sleep_for(std::chrono::milliseconds(stall));
         }
     }
@@ -2478,7 +2486,7 @@ void NetplayTick() {
             slot.frame = at;
             slot.pad = at == frame ? input : scripted ? ScriptInputFor(at, tick) : g_link.last_input;
             slot.pad.steer = steer; // coop-wave3
-            slot.command = TakeQueuedCommand(); // coop-localmenu: one a frame, in the order queued
+            slot.command = TakeQueuedCommand(at); // coop-localmenu: one a frame, in the order queued
             StarJoinTestCommandAt(at, slot.command); // (tests: DC_NETPLAY_TEST_STAR_J_COMMAND)
             if (slot.command.kind != kCmdNone && g_test_command_placed_tick < 0 && NetplayStateFileChecked()) {
                 g_test_command_placed_tick = tick; // (coop-dropfreeze2: DC_NETPLAY_TEST_FREEZE=command's tick)
@@ -3474,7 +3482,7 @@ bool NetplayStarLeaverOut(int leaver) {
         std::uint8_t made[coop::kMaxPlayers];
 
         g_link.hostless = left;
-        MembersSetNext(left, g_link.tick);
+        MembersChange(left, g_link.tick);
         GroupsMake(left, made);
         made[0] = 1;
         GroupsSet(made, "player 1 left: the host-less group");
@@ -3495,7 +3503,7 @@ bool NetplayStarLeaverOut(int leaver) {
     const std::int64_t out_from = next_tick ? g_link.tick : g_link.tick + 1;
 
     if (CopiesAt(out_from) != left) {
-        MembersSetNext(left, out_from);
+        MembersChange(left, out_from);
     }
     if (!next_tick) {
         g_link.leaver_rest[leaver - 1] = g_link.tick;
@@ -3524,7 +3532,7 @@ bool NetplayStarHostLeaves() {
         return false;
     }
     g_link.hostless = left;
-    MembersSetNext(CopyBit(1), g_link.tick);
+    MembersChange(CopyBit(1), g_link.tick);
     std::fprintf(stderr, "netplay: star: this copy (player 1) left its group (a split): it plays on alone from tick %lld, linked, relaying the copies "
                          "%02x as a group of their own [link tick %lld]\n",
                  (long long) g_link.tick, (unsigned) left, (long long) g_link.tick);

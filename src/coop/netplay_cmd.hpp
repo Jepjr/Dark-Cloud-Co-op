@@ -69,6 +69,9 @@ enum NetCommandKind : std::uint8_t {
     kCmdStarTrade = 28, // coop-six wave 4 (4g): a trade across zones asked of a player in the host's group (coop_prompt.cpp): a = 1 the host
                         // opens it (b = the asker | the asked << 4, c = the offer | the member wanted << 8), 2 the asked player's answer (c 1 yes, 0 no),
                         // 3 the host: the asker withdrew it (b = the asker)
+    kCmdMembers = 30, // R1 step 2 (debug/notes/r1-design.md): the lockstep source's change of its copy set, in from the next tick on every copy and
+                      // in a joiner's replay: a = the players in (bit player - 1), b = out | the player whose own pads start << 12, c = how many
+                      // ticks after the change they start (netplay_members.cpp). Applied from the source alone.
     kCmdSeatStand = 48, // coop-six6 (wave 4's 4h, N8; six6's range 48-55): the host's word, as it begins serving a player 3-6 back into its group in
                         // a town, of where that player's own copy has its body: a = the player | indoor << 3, b = x (int16), c = z (int16) |
                         // y (int8) << 16 | the facing in 256ths of a turn << 24; every copy of the group (and the join's recording) puts it there (coop_town.cpp)

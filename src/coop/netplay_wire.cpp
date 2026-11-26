@@ -353,19 +353,8 @@ void TakeGroups(const Packet &packet) {
                      g_link.player, Leads() ? "leads its group" : "is led by its group's leader", (long long) g_link.tick);
     }
 }
-
-std::int64_t g_later_word_once = -1; // (tests, DC_NETPLAY_TEST_LATER_WORD_ONCE: the later word set aside last, TakeCopies)
 } // namespace
-namespace netplay_internal {
-
-} // namespace netplay_internal
 namespace {
-
-
-// (a star joiner before its J's step: catching up the group's ticks)
-bool CatchingUpStar() {
-    return g_link.player != 1 && g_catch.active && g_catch.star_join && (g_catch.star_join_at < 0 || g_link.tick < g_catch.star_join_at);
-}
 
 // A joiner: the host's word on the copies (Packet::copies), taken as each of its tick packets comes.
 void TakeCopies(const Packet &packet) {
@@ -373,25 +362,6 @@ void TakeCopies(const Packet &packet) {
         return;
     }
     const std::int64_t from = packet.copies_from == kNone ? 0 : (std::int64_t) packet.copies_from;
-
-    // (tests, DC_NETPLAY_TEST_LATER_WORD_ONCE=1; coop-join120): a later word set aside is heard once, its repeats lost till 4 ticks past its
-    // own, as the loaded copy had them: every packet naming it in while the earlier change was due, none more till 5 ticks past (its host
-    // stalled: "3f from 116" heard again at link tick 121)
-    if (static const bool once = TestEnvOn("DC_NETPLAY_TEST_LATER_WORD_ONCE"); once && g_later_word_once >= 0 && from == g_later_word_once) {
-        if (g_link.tick <= from + 4) {
-            return;
-        }
-        g_later_word_once = -1;
-    }
-    if (CatchingUpStar() && from > g_link.tick && !NetplayMutated("join_drops_next")) {
-        auto at = std::find_if(g_heard_copies.begin(), g_heard_copies.end(), [from](const auto &w) { return w.first == from; });
-
-        if (at == g_heard_copies.end()) {
-            g_heard_copies.emplace_back(from, packet.copies);
-        } else {
-            at->second = packet.copies;
-        }
-    }
 
     // coop-gatedesync: the host's packets in flight, sent before its own step of a split this copy has already run, carry the set as it was
     // then: that word neither forgets the split still to come (it was CopiesSet's) nor puts back the set the split left (one older than the
@@ -407,24 +377,11 @@ void TakeCopies(const Packet &packet) {
                          (unsigned) MembersNow(), (long long) from, (long long) g_link.tick);
         }
         CopiesSet(packet.copies, from);
-    } else if (MembersNextFrom() != from || MembersNext() != packet.copies) {
-        // (coop-joinnext: one change waits at a time; the host's word for a later tick never replaces one still due earlier: joins 5 ticks
-        // apart named 1f from 121 while 0f from 116 still waited, and this copy played 116-120 without player 4. DC_NETPLAY_MUTATE=
-        // next_later_replaces (twin): replaced, as before.)
-        // (coop-join120: the later word is kept, g_copies_later, not left to the host's saying it again: a copy behind the host may hear
-        // no packet more before its tick)
-        // (live only: in a catch-up the waiting slot is the join's own word, g_heard_copies keeps the rest)
-        if (!CatchingUpStar() && MembersNextFrom() > g_link.tick && from > MembersNextFrom() && !NetplayMutated("next_later_replaces")) {
-            CopiesLaterKeep(from, packet.copies);
-            if (static std::int64_t said = -1; said != from) { // (once a word: the host says it each tick)
-                said = from;
-                g_later_word_once = from; // (tests: DC_NETPLAY_TEST_LATER_WORD_ONCE)
-                std::fprintf(stderr, "netplay: star: the host's word of the copies %02x from tick %lld waits: the change at %lld is still due [link tick %lld]\n",
-                             (unsigned) packet.copies, (long long) from, (long long) MembersNextFrom(), (long long) g_link.tick);
-            }
-            return;
-        }
-        MembersSetNext(packet.copies, from);
+    } else if (CopiesAt(from) != packet.copies) {
+        // R1 step 2: one more change in the schedule, in tick order with the others (a join's change is the host's command now, on its tick:
+        // this word only repeats it; a drop's is still this word alone, till step 3). The one waiting slot and its later-words list
+        // (coop-joinnext, coop-join120) are gone with it.
+        MembersChange(packet.copies, from);
         std::fprintf(stderr, "netplay: star: the copies will be %02x from tick %lld, the host's word [link tick %lld]\n", (unsigned) packet.copies,
                      (long long) from, (long long) g_link.tick);
     }

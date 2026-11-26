@@ -1,39 +1,36 @@
 // netplay_members.cpp: the lockstep's membership schedule (R1, debug/notes/r1-design.md). Every read and write of the copy set goes
 // through here: the set in force, the change due next, the later changes kept in tick order, the set before the last change.
-// (R1 step 1, Jep 11-26: the storage moved here from Link and netplay_wire.cpp, no behaviour change. Steps 2-3 make its only writers
-// a tick-stamped command and the step itself.)
+// (R1 step 1, Jep 11-26: the storage moved here from Link and netplay_wire.cpp. Step 2: one list of the changes due, in tick order, and a
+// join's change by the host's command kCmdMembers on one tick on every copy and in its joiner's replay. Step 3 takes the host's words away.)
 #include "coop/netplay_internal.hpp"
 
 namespace {
+struct Change {
+    std::int64_t from;
+    std::uint8_t copies;
+};
 struct Members {
-    std::uint8_t now = 0;        // the players whose copies play in the lockstep (bit player - 1)
-    std::int64_t since = 0;      // the tick the set holds from
-    std::uint8_t next = 0;       // the next set ...
-    std::int64_t next_from = -1; // ... and the tick it holds from (-1 none due)
-    std::uint8_t before = 0;     // coop-six wave 4 (4e): the set before its last change (CopiesSet)
-    // coop-join120 (v0.3 soak, seed 20261126915: player 3 OUT OF SYNC at tick 120, only under load): a joiner's words of the host's on the
-    // copy sets to come for ticks past the one change still due (next), in tick order. The one waiting slot set a later word aside and
-    // counted on the host saying it again once the earlier was played; a loaded copy a second behind the host had every packet naming 3f
-    // from 116 in while 1f from 111 was due, then played 111-120 on pads it already held, no packet more, so 116-120 without player 6. Kept
-    // here, the earliest moves into the slot as each change is played (CopiesSet). DC_NETPLAY_MUTATE=next_later_dropped (twin): set aside,
-    // as before.
-    std::vector<std::pair<std::int64_t, std::uint8_t>> later;
+    std::uint8_t        now = 0;    // the players whose copies play in the lockstep (bit player - 1)
+    std::int64_t        since = 0;  // the tick the set holds from
+    std::uint8_t        before = 0; // coop-six wave 4 (4e): the set before its last change (CopiesSet)
+    std::vector<Change> due;        // the changes to come, each from its tick, in tick order (all past since)
 };
 Members g_members;
 
-// coop-join120: a set played from since: the earliest word kept for a tick past it waits next (one for since or before is the past's)
-void CopiesLaterNext(std::int64_t since) {
-    while (!g_members.later.empty() && g_members.later.front().first <= since) {
-        g_members.later.erase(g_members.later.begin());
+// A set from tick on: a change already due from that tick is this one; the changes after it stay.
+void DueAdd(std::int64_t from, std::uint8_t copies) {
+    auto at = std::find_if(g_members.due.begin(), g_members.due.end(), [from](const Change &c) { return c.from >= from; });
+
+    if (at != g_members.due.end() && at->from == from) {
+        at->copies = copies;
+    } else {
+        g_members.due.insert(at, Change{from, copies});
+        if (g_members.due.size() >= 2) { // (tests: two joins' changes due on one copy at once, the case coop-joinnext and coop-join120 lost one in)
+            std::fprintf(stderr, "netplay: members: %zu changes due at once: %02x from %lld, then %02x from %lld [link tick %lld]\n", g_members.due.size(),
+                         (unsigned) g_members.due[0].copies, (long long) g_members.due[0].from, (unsigned) g_members.due[1].copies,
+                         (long long) g_members.due[1].from, (long long) g_link.tick);
+        }
     }
-    if (g_members.later.empty() || g_members.next_from >= 0) {
-        return;
-    }
-    g_members.next = g_members.later.front().second;
-    g_members.next_from = g_members.later.front().first;
-    g_members.later.erase(g_members.later.begin());
-    std::fprintf(stderr, "netplay: star: the copies will be %02x from tick %lld, the host's word kept while the change at %lld was due [link tick %lld]\n",
-                 (unsigned) g_members.next, (long long) g_members.next_from, (long long) since, (long long) g_link.tick);
 }
 } // namespace
 namespace netplay_internal {
@@ -48,21 +45,40 @@ std::uint8_t MembersBefore() {
     return g_members.before;
 }
 std::uint8_t MembersNext() {
-    return g_members.next;
+    return g_members.due.empty() ? 0 : g_members.due.front().copies;
 }
 std::int64_t MembersNextFrom() {
-    return g_members.next_from;
+    return g_members.due.empty() ? -1 : g_members.due.front().from;
 }
 std::uint8_t MembersLatest() {
-    return g_members.next_from >= 0 ? g_members.next : g_members.now;
+    return g_members.due.empty() ? g_members.now : g_members.due.front().copies;
 }
 std::uint8_t MembersNowAndNext() {
-    return (std::uint8_t) (g_members.now | (g_members.next_from >= 0 ? g_members.next : 0));
+    return (std::uint8_t) (g_members.now | MembersNext());
 }
 
-void MembersSetNext(std::uint8_t copies, std::int64_t from) {
-    g_members.next = copies;
-    g_members.next_from = from;
+// R1 step 2: a set from tick from on, as a whole (a split, a drop, the host's word): the players it takes out are out of every change due
+// after it too (a join due later was named with them in).
+void MembersChange(std::uint8_t copies, std::int64_t from) {
+    const std::uint8_t out = (std::uint8_t) (CopiesAt(from) & ~copies);
+
+    DueAdd(from, copies);
+    for (Change &c : g_members.due) {
+        if (c.from > from) {
+            c.copies &= (std::uint8_t) ~out;
+        }
+    }
+}
+
+// R1 step 2 (kCmdMembers): players in and out from tick from on, every change due after it with them (the command's own word, applied on
+// one tick on every copy and in a joiner's replay: the set from its tick is the set that was there then with these players in or out).
+void MembersMove(std::uint8_t in, std::uint8_t out, std::int64_t from) {
+    DueAdd(from, (std::uint8_t) ((CopiesAt(from) | in) & ~out));
+    for (Change &c : g_members.due) {
+        if (c.from > from) {
+            c.copies = (std::uint8_t) ((c.copies | in) & ~out);
+        }
+    }
 }
 
 // A link's start: its own set, from tick 0, nothing due (Begin).
@@ -71,35 +87,77 @@ void MembersBegin(std::uint8_t copies) {
     g_members.since = 0;
 }
 void MembersForgetDue() {
-    g_members.next_from = -1;
-    g_members.later.clear(); // coop-join120
+    g_members.due.clear();
 }
 // A linked star's start alike (StillStartHere: every window standing alike in from tick 0)
 void MembersAddNow(int player) {
     g_members.now |= CopyBit(player);
 }
-// coop-replayseats (review S4): the set before J as the group had it, the replay's last (EnterLockstep; step 2 removes it)
-void MembersReplaceNow(std::uint8_t copies) {
-    g_members.now = copies;
-}
 
-// coop-join120: the host's word of a set from a tick past the change still due, kept in tick order (a newer word for the same tick replaces it)
-void CopiesLaterKeep(std::int64_t from, std::uint8_t copies) {
-    if (NetplayMutated("next_later_dropped")) {
+// R1 step 2: a star joiner's state set: the group's schedule at S, as the host's recording starts (StarJoinRecordCopies' first entries:
+// the set at S, then every change due past S), in place of its link's own {the host, itself}. A change past S this copy heard from the
+// host's tick packets in the meantime stays (the host's own word; step 3 takes those words away).
+void MembersTakeRecorded(const std::vector<std::pair<std::int64_t, std::uint8_t>> &entries, std::int64_t at) {
+    if (entries.empty()) {
         return;
     }
-    auto at = std::find_if(g_members.later.begin(), g_members.later.end(), [from](const auto &w) { return w.first >= from; });
+    std::vector<Change> heard;
 
-    if (at != g_members.later.end() && at->first == from) {
-        at->second = copies;
-    } else {
-        g_members.later.insert(at, {from, copies});
+    for (const Change &c : g_members.due) {
+        if (c.from > at) {
+            heard.push_back(c);
+        }
     }
+    g_members.before = g_members.now;
+    g_members.now = entries.front().second;
+    g_members.since = entries.front().first;
+    g_members.due = heard;
+    for (std::size_t k = 1; k < entries.size(); k++) {
+        DueAdd(entries[k].first, entries[k].second);
+    }
+    std::fprintf(stderr, "netplay: members: the group's schedule at the state set's tick %lld: %02x from %lld, %zu change(s) due\n", (long long) at,
+                 (unsigned) g_members.now, (long long) g_members.since, g_members.due.size());
+}
+
+// A star join's recording's kWhatHostCopies (the joiner): [1] the set, [2] its tick, [3] 1 for the schedule the recording starts with (taken
+// in place of the link's own: the run of them makes the group's schedule at S), 0 for a change as the group played it.
+void MembersRecorded(const std::int32_t value[5]) {
+    static std::vector<std::pair<std::int64_t, std::uint8_t>> start;
+    static std::int64_t                                       start_for = -2; // (the state set's tick the run is for: a new join's starts anew)
+    const std::pair<std::int64_t, std::uint8_t>               entry{(std::int64_t) value[2], (std::uint8_t) (value[1] & 0x3F)};
+
+    // (never on the host: one catching up to its host-less group keeps its own set, playing alone, till its J, H5, as before)
+    if (g_link.player == 1) {
+        return;
+    }
+    if (value[3] == 1) {
+        if (start_for != (std::int64_t) g_snap.in_tick) {
+            start.clear();
+            start_for = (std::int64_t) g_snap.in_tick;
+        }
+        start.push_back(entry);
+        MembersTakeRecorded(start, (std::int64_t) g_snap.in_tick); // (each one as it comes: the run's whole by its last)
+        return;
+    }
+    if (CopiesAt(entry.first) != entry.second) {
+        MembersChange(entry.second, entry.first);
+    }
+}
+
+// The schedule as the recording's first entries carry it: the set in force, then each change due (StarJoinRecordCopies).
+std::vector<std::pair<std::int64_t, std::uint8_t>> MembersEntries() {
+    std::vector<std::pair<std::int64_t, std::uint8_t>> out{{g_members.since, g_members.now}};
+
+    for (const Change &c : g_members.due) {
+        out.emplace_back(c.from, c.copies);
+    }
+    return out;
 }
 
 std::int64_t g_test_six_from = -1; // (tests: the link tick all six copies first played in one lockstep, every copy alike; NetplayTestSixFrom)
 
-// The lockstep's set becomes copies, holding from tick since (a copy that left it is at rest from that tick: the tick's take).
+// The lockstep's set becomes copies, holding from tick since (a copy that left it is at rest from that tick: the tick's take); a change due
+// for since or before is past.
 void CopiesSet(std::uint8_t copies, std::int64_t since) {
     if (copies == 0x3F && g_test_six_from < 0) {
         g_test_six_from = since;
@@ -111,44 +169,88 @@ void CopiesSet(std::uint8_t copies, std::int64_t since) {
     }
     g_members.now = copies;
     g_members.since = since;
-    g_members.next_from = -1;
-    CopiesLaterNext(since); // coop-join120
+    while (!g_members.due.empty() && g_members.due.front().from <= since) {
+        g_members.due.erase(g_members.due.begin());
+    }
+}
+
+namespace {
+std::vector<NetCommand> g_member_commands; // kCmdMembers this copy (the lockstep's source) is to put on its next frames, in order
+} // namespace
+
+void MembersCommandQueue(const NetCommand &command) {
+    g_member_commands.push_back(command);
+}
+bool MembersCommandQueued() {
+    return !g_member_commands.empty();
+}
+bool MembersCommandTake(NetCommand &command) {
+    if (g_member_commands.empty()) {
+        return false;
+    }
+    command = g_member_commands.front();
+    g_member_commands.erase(g_member_commands.begin());
+    return true;
+}
+
+NetCommand MembersJoinCommand(int player, std::int64_t own_after) {
+    NetCommand command;
+
+    command.kind = kCmdMembers;
+    command.a = CopyBit(player);
+    command.b = (std::uint16_t) (player << 12);
+    command.c = (std::uint32_t) own_after;
+    return command;
+}
+
+// kCmdMembers on its tick: the players in or out from the next tick, and the one whose own pads start that many ticks after. From the
+// lockstep's source alone (player 1, or the host-less group's leader). DC_NETPLAY_MUTATE=members_any_sender (twin): from anyone.
+void MembersCommandApply(int player, const NetCommand &command, std::int64_t tick) {
+    const int source = g_link.hostless != 0 ? NetplayHostlessLeader() : 1;
+
+    if (player != source && !NetplayMutated("members_any_sender")) {
+        std::fprintf(stderr, "netplay: members: player %d's change of the copies at tick %lld is not the source's (player %d): not taken\n", player,
+                     (long long) tick, source);
+        return;
+    }
+    // (twin DC_NETPLAY_MUTATE=members_j_command_dropped: a star joiner's own J skips a change of the copies there, the lockstep's first tick
+    // whose commands are not in its recording, as if the change were the recording's alone)
+    if (NetplayMutated("members_j_command_dropped") && g_link.player != 1 && g_catch.star_join && tick == g_catch.star_join_at) {
+        std::fprintf(stderr, "netplay: members: test twin: the change at this copy's J %lld not taken\n", (long long) tick);
+        return;
+    }
+    const std::int64_t from = tick + 1;
+    const std::uint8_t in = (std::uint8_t) (command.a & 0x3F);
+    const std::uint8_t out = (std::uint8_t) (command.b & 0x3F);
+    const int          own = (command.b >> 12) & 7;
+
+    MembersMove(in, out, from);
+    if (own >= 1 && own <= coop::kMaxPlayers) {
+        g_link.live_from[own - 1] = from + (std::int64_t) command.c;
+    }
+    std::fprintf(stderr, "netplay: members: tick %lld: the copies %02x from tick %lld (in %02x, out %02x)%s [link tick %lld]\n", (long long) tick,
+                 (unsigned) CopiesAt(from), (long long) from, (unsigned) in, (unsigned) out, own != 0 ? ", a player's own pads later" : "",
+                 (long long) g_link.tick);
+    if (own >= 1 && own <= coop::kMaxPlayers) {
+        std::fprintf(stderr, "netplay: members: player %d's own pads from tick %lld\n", own, (long long) g_link.live_from[own - 1]);
+    }
 }
 
 // coop-six wave 3 (T5, the star): the players whose copies play in the lockstep at tick (bit player - 1).
 std::uint8_t CopiesAt(std::int64_t tick) {
-    // coop-replayseats (rca-1125 A, step 2): a star joiner replaying the group's ticks: the group's set as the host recorded it, by the tick
-    // it held from (its own set is its link's, {the host, itself}, till J: every other seat went unplayed, its replay parting at stage 2 from
-    // its first tick, coop-replaysums). Only inside the catch-up and before J (from J the live set), never on the host (the host-less group's
-    // host replays with its own set, H5). DC_NETPLAY_MUTATE=replay_copies_own (twin): its own set, as before.
-    if (g_solo.replay && g_catch.active && g_catch.star_join && g_link.player != 1 && !g_replay_copies.empty() &&
-        (g_catch.star_join_at < 0 || tick < g_catch.star_join_at) && !NetplayMutated("replay_copies_own")) {
-        std::uint8_t copies = g_replay_copies.front().second; // (before its first change: the oldest it has)
+    std::uint8_t copies = g_members.now;
 
-        for (const auto &change : g_replay_copies) {
-            if (change.first <= tick) {
-                copies = change.second;
-            }
+    for (const Change &c : g_members.due) {
+        if (c.from <= tick) {
+            copies = c.copies;
         }
-        return copies;
     }
-    // coop-desync33 (test_sixsplit's 3+3, OUT OF SYNC at 240-300 one run in 5-6, the earlier of two joins a few ticks apart): the game's step
-    // of its last replayed tick, J - 1, reads J (the tick SoloTick counted on to, as the lockstep's step of a tick reads the next), and J is
-    // past the recorded sets above. It read the link's own set, {the host, itself}, unless the host's word of J's set still waited in
-    // copies_next: when the later join's word (its own J) came in the catch-up first, it took that slot, and this copy stepped neither
-    // player 2's copy nor players 3-4 on the tick every other copy stepped them; they walked a step behind here for good, and their walls
-    // parted Toan or player 2 some 30-70 ticks on. J's set is the last blob's word (the set EnterLockstep commits at J), on every run.
-    // DC_NETPLAY_MUTATE=replay_j_heard (twin): the link's own set or the word heard, as before.
-    if (g_solo.replay && g_catch.active && g_catch.star_join && g_link.player != 1 && g_catch.star_join_at >= 0 && tick >= g_catch.star_join_at &&
-        g_catch.star_copies != 0 && !NetplayMutated("replay_j_heard")) {
-        return g_catch.star_copies;
-    }
-    return g_members.next_from >= 0 && tick >= g_members.next_from ? g_members.next : g_members.now;
+    return copies;
 }
 
 // More than two copies play (a star's lockstep), or are due to.
 bool StarCopies() {
-    return (g_members.now & ~(CopyBit(1) | CopyBit(2))) != 0 || (g_members.next_from >= 0 && (g_members.next & ~(CopyBit(1) | CopyBit(2))) != 0);
+    return ((g_members.now | MembersNext()) & ~(CopyBit(1) | CopyBit(2))) != 0;
 }
 
 // Whether a star's copies past player 2 play at tick (the checksum's star part: alike on every copy at every tick).
