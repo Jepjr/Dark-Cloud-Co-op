@@ -12660,6 +12660,15 @@ void ApplyCommand(int player, const NetCommand &command, std::int64_t tick) {
         std::fprintf(stderr, "netplay: test: the town's clock to %.4f at tick %lld (player %d's test command)\n", NowTime, (long long) tick, player);
         return;
     }
+    // (tests, DC_NETPLAY_TEST_STAR_J_COMMAND on the host: b 0xC3 moves the town's clock on by c / 10000, a command that parts a copy applying it
+    // twice; the host puts it on a star join's J, StarJoinTestCommandAt)
+    if (command.kind == kCmdTest && command.b == 0xC3 && mode == GAME_MODE_EDIT && SaveData != nullptr) {
+        NowTime += (float) command.c / 10000.0f;
+        SaveData->SetNowTime(NowTime);
+        std::fprintf(stderr, "netplay: test: the town's clock on by %.4f to %.4f at tick %lld (player %d's test command)\n", (float) command.c / 10000.0f, NowTime,
+                     (long long) tick, player);
+        return;
+    }
 
     // coop-six wave 4 (4f): a star joiner's profile bag, the host's words (kCmdJoinBag), on every copy of the group on their ticks (the joiner's
     // in its replay); the host's own copy files the bag its seat held (as a pair's join)
@@ -14220,6 +14229,19 @@ void EnterLockstep(std::int64_t join) {
         while (g_solo.next_delta < g_solo.deltas.size() && g_solo.deltas[g_solo.next_delta].tick <= join) {
             if (g_solo.deltas[g_solo.next_delta].value[0] == kWhatHostSum || g_solo.deltas[g_solo.next_delta].value[0] == kWhatHostSumParts ||
                 g_solo.deltas[g_solo.next_delta].value[0] == kWhatHostCopies || g_solo.deltas[g_solo.next_delta].value[0] == kWhatHostStage1) { // (coop-replaysums, coop-replayseats)
+                g_solo.next_delta++;
+                continue;
+            }
+            // coop-soak6desync (v0.3 soak, seed 20261126703: player 3 OUT OF SYNC at tick 120, only under load): a star join's recording holds
+            // the group's lockstep commands of tick J too (StarJoinRecordCommand, as the host's tick J applies them), and this copy plays tick J
+            // in the lockstep with those same commands (its copy set holds it from J). Applied here as well, a command on tick J landed twice:
+            // a later joiner's bag word on player 3's J made its bag "3 of its 2 words: not given" on that copy alone. Whether a command falls
+            // on a J is the joins' timing (a loaded PC moves J), so it parted one run in several. Tick J's lockstep commands are the lockstep's.
+            // DC_NETPLAY_MUTATE=star_join_tick_command_twice (twin): applied here too, as before.
+            if (g_catch.star_join && g_solo.deltas[g_solo.next_delta].value[0] == kWhatCommandDelta && g_solo.deltas[g_solo.next_delta].tick == join &&
+                !NetplayMutated("star_join_tick_command_twice")) {
+                std::fprintf(stderr, "catchup: the group's command recorded at tick %lld is the lockstep's (J %lld): played there, not here\n",
+                             (long long) g_solo.deltas[g_solo.next_delta].tick, (long long) join);
                 g_solo.next_delta++;
                 continue;
             }
@@ -16992,6 +17014,28 @@ void StarJoinRecordCommand(int player, const NetCommand &command, std::int64_t t
     }
 }
 
+// (tests, DC_NETPLAY_TEST_STAR_J_COMMAND=1 on the host; coop-soak6desync): the host's own command on the frame that is a star join's J, once:
+// a test command moving the town's clock on (ApplyCommand, b 0xC3), so a joiner that applied tick J's command twice parts at once.
+void StarJoinTestCommandAt(std::int64_t frame, NetCommand &command) {
+    static const bool    on = TestEnvOn("DC_NETPLAY_TEST_STAR_J_COMMAND");
+    static std::int64_t done = -1;
+
+    if (!on || g_link.player != 1 || command.kind != kCmdNone || mode != GAME_MODE_EDIT || done >= 0) {
+        return;
+    }
+    for (const StarJoin &sj : g_sjs) {
+        if (sj.on && sj.join >= 0 && sj.join == frame) {
+            done = frame;
+            command.kind = kCmdTest;
+            command.a = 1;
+            command.b = 0xC3;
+            command.c = 100;
+            std::fprintf(stderr, "netplay: test: the host's clock command on player %d's J %lld\n", sj.player, (long long) frame);
+            return;
+        }
+    }
+}
+
 // The host, no join served and no load going: the first joiner waiting in T10's queue is taken at once (its load if it asks one, else its
 // star join), not at its next Hello (twice a second: four joins in turn lost up to 2 s that way, past the lobby 3+3's budget). One that
 // is gone or in the lockstep already leaves the queue. DC_NETPLAY_MUTATE=star_queue_by_hello (twin): at its next Hello, as before.
@@ -17176,8 +17220,13 @@ void StarJoinServeOne(StarJoin &sj) {
         // copy of it. Its last blob waits a tick while J's own set is still due, so the change can be named: one due set at a time.)
         static const int pending = TestEnvInt("DC_NETPLAY_TEST_STAR_PENDING", 0);
         static bool      pending_done = false;
+        // (tests, DC_NETPLAY_TEST_STAR_LAST_LATE=N on the host; coop-soak6desync: the last blob goes N ticks past J, as a loaded host's does
+        // (the soak's went 3 late): the group's ticks J.. are in the join's recording then, tick J's commands too)
+        static const int last_late = TestEnvInt("DC_NETPLAY_TEST_STAR_LAST_LATE", 0);
 
-        if (sj.join >= 0 && tick >= sj.join && pending > 0 && !pending_done && g_link.copies_next_from >= 0) {
+        if (sj.join >= 0 && tick >= sj.join && tick < sj.join + last_late) {
+            // (the test's: the last blob later)
+        } else if (sj.join >= 0 && tick >= sj.join && pending > 0 && !pending_done && g_link.copies_next_from >= 0) {
             // (the test's: the last blob next tick)
         } else if (sj.join >= 0 && tick >= sj.join) {
             if (pending > 0 && g_link.copies_next_from < 0) {
@@ -20129,6 +20178,7 @@ void NetplayTick() {
             slot.pad = at == frame ? input : scripted ? ScriptInputFor(at, tick) : g_link.last_input;
             slot.pad.steer = steer; // coop-wave3
             slot.command = TakeQueuedCommand(); // coop-localmenu: one a frame, in the order queued
+            StarJoinTestCommandAt(at, slot.command); // (tests: DC_NETPLAY_TEST_STAR_J_COMMAND)
             if (slot.command.kind != kCmdNone && g_test_command_placed_tick < 0 && NetplayStateFileChecked()) {
                 g_test_command_placed_tick = tick; // (coop-dropfreeze2: DC_NETPLAY_TEST_FREEZE=command's tick)
             }
