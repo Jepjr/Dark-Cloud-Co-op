@@ -749,13 +749,9 @@ bool PlaceInScope() {
             g_on_gate_held = true;
 
             PutAt(g_test.who, user_at);
-            if (on_gate == 1) {
-                PutAt(1, near_at);
-            } else {
-                BodyScope body(BodySlotOf(on_gate));
-
-                PutAt(2, near_at);
-            }
+            // (coop-mainreds2: by its own number, PutAt's own scope (ScopeSlotOf): put as "player 2" inside player P's scope, the put took player
+            // 2's slot once PutAt scoped by number (coop-sixlintdown), and player 2 stood on the gate in player 3's place)
+            PutAt(on_gate, near_at);
             std::fprintf(stderr, "duntest: player %d stands on gate %s at (%.0f %.0f), the user %.0f from it\n", on_gate, spot->event->name, spot->pos[0],
                          spot->pos[2], DistVector(spot->pos, UserPos(g_test.who)));
         }
@@ -1610,13 +1606,7 @@ void DunTestTick(std::int64_t tick) {
     }
     if (static const int on_gate = TestEnvInt("DC_COOP_DUNTEST_ON_GATE", 0); on_gate >= 1 && g_on_gate_held && mode == GAME_MODE_DUNGEON) {
         PutAt(g_test.who, g_on_gate_user);
-        if (on_gate == 1) {
-            PutAt(1, g_on_gate_near);
-        } else {
-            BodyScope body(BodySlotOf(on_gate));
-
-            PutAt(2, g_on_gate_near);
-        }
+        PutAt(on_gate, g_on_gate_near); // (by its own number, as above)
     }
 
     if (object == nullptr || mode != GAME_MODE_DUNGEON || NowDngMap == nullptr || NowEventMan == nullptr || UserStatus == nullptr ||
