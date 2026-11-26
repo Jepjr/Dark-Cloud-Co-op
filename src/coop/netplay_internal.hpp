@@ -947,14 +947,8 @@ struct Link {
     long long                  receive_cuts = 0; // passes of Receive cut at kReceivePassMs (coop-ws5left)
     std::chrono::steady_clock::time_point receive_cut_said; // the last "receive pass cut" line
 
-    // coop-six wave 3 (T5, the star): the players whose copies play in the lockstep (bit player - 1; this copy and its peer on a
-    // two-player link), and the next set with the tick it holds from (-1 none due). The host decides both and says them in every
-    // tick packet (Packet::copies); a joiner takes them from there. relayed: a joiner's ring of every other joiner's pads (by player
-    // - 1), as the host relays their tick packets; a host's are its peers' own remote rings.
-    std::uint8_t  copies = 0;
-    std::int64_t  copies_since = 0; // the tick the set holds from (the host says it with the set: a joiner takes it at that tick)
-    std::uint8_t  copies_next = 0;
-    std::int64_t  copies_next_from = -1;
+    // coop-six wave 3 (T5, the star): the copy set is the membership schedule's (netplay_members.cpp, R1). relayed: a joiner's ring of
+    // every other joiner's pads (by player - 1), as the host relays their tick packets; a host's are its peers' own remote rings.
     // coop-stayer36b (step 3): the pair partner for the link's life (NetplayPairPartner): its other end at the pair's link (Begin), a star
     // joiner's from the host's state set (NetplayPairPartnerTake); 2 unless another player linked first
     int           pair_partner = 2; // sixlint: the default pair partner (player 2's, as before)
@@ -965,7 +959,6 @@ struct Link {
     // The host makes it (GroupsMake), a joiner takes it from each of the host's tick packets (TakeGroups).
     std::uint8_t  group_of[coop::kMaxPlayers] = {};
     bool          groups_heard = false; // a joiner: the host's table came on this link (said once)
-    std::uint8_t  copies_before = 0;    // coop-six wave 4 (4e): the copy set before its last change (CopiesSet)
     std::int64_t  live_from[coop::kMaxPlayers] = {}; // coop-six wave 4 (4f): Packet::live_from, the host's (a joiner takes it)
     std::int64_t  leaver_rest[coop::kMaxPlayers] = {}; // coop-gatedesync: the tick a split's leaver plays at rest on every copy (0 none)
     std::uint8_t  star_left = 0; // coop-six wave 4 (4g): the host: the joiners a split took out of its lockstep (4e), till they are in it again
@@ -976,7 +969,22 @@ struct Link {
     std::uint32_t hostless_held[coop::kMaxPlayers][kChunks / 32] = {}; // (H2: the leader's resync: each member's pieces held, by player)
 };
 extern Link g_link;
-extern std::vector<std::pair<std::int64_t, std::uint8_t>> g_copies_later;
+// R1 (debug/notes/r1-design.md): the lockstep's membership schedule (netplay_members.cpp), the one store of the copy set. The players
+// whose copies play in the lockstep (bit player - 1; this copy and its peer on a two-player link), the next set with the tick it holds
+// from (-1 none due), later sets in tick order. Today the host decides them and says them in every tick packet (Packet::copies); a joiner
+// takes them from there (TakeCopies). Steps 2-3 make a tick-stamped command and the step itself its only writers.
+std::uint8_t MembersNow();        // the set in force
+std::int64_t MembersSince();      // ... the tick it holds from
+std::uint8_t MembersBefore();     // the set before its last change
+std::uint8_t MembersNext();       // the set due next (MembersNextFrom() >= 0)
+std::int64_t MembersNextFrom();   // ... its tick, -1 none due
+std::uint8_t MembersLatest();     // the set due next, else the set in force
+std::uint8_t MembersNowAndNext(); // the set in force and the one due next together
+void         MembersSetNext(std::uint8_t copies, std::int64_t from);
+void         MembersBegin(std::uint8_t copies); // a link's start: its own set from tick 0
+void         MembersForgetDue();                // a link's start: nothing due
+void         MembersAddNow(int player);
+void         MembersReplaceNow(std::uint8_t copies);
 Peer &LinkPeer();
 } // namespace netplay_internal
 namespace {

@@ -1515,7 +1515,7 @@ std::uint8_t NetplayApartFromHost() {
         const bool leaving = g_link.leaver_rest[p - 1] > 0 && g_link.tick == g_link.leaver_rest[p - 1];
 
         if (g_link.up && ((g_link.star_left & CopyBit(p)) == 0 || ((CopiesAt(g_link.tick) & CopyBit(p)) != 0 && !leaving) || g_sjs[k].on ||
-                          (g_link.copies_next_from >= 0 && (g_link.copies_next & CopyBit(p)) != 0))) {
+                          (MembersNextFrom() >= 0 && (MembersNext() & CopyBit(p)) != 0))) {
             continue;
         }
         out |= CopyBit(p);
@@ -1545,7 +1545,7 @@ bool NetplayPlayerTaken(int player) {
     if (player < 1 || player > coop::kMaxPlayers || !g_link.up) {
         return player == 1;
     }
-    if (((g_link.copies | (g_link.copies_next_from >= 0 ? g_link.copies_next : 0)) & CopyBit(player)) != 0) {
+    if ((MembersNowAndNext() & CopyBit(player)) != 0) {
         return true;
     }
     const int k = PeerOfPlayer(player);

@@ -617,12 +617,6 @@ namespace netplay_internal {
 
 Link g_link;
 
-// coop-join120 (v0.3 soak, seed 20261126915: player 3 OUT OF SYNC at tick 120, only under load): a joiner's words of the host's on the copy
-// sets to come for ticks past the one change still due (copies_next), in tick order. The one waiting slot set a later word aside and counted
-// on the host saying it again once the earlier was played; a loaded copy a second behind the host had every packet naming 3f from 116 in
-// while 1f from 111 was due, then played 111-120 on pads it already held, no packet more, so 116-120 without player 6. Kept here, the
-// earliest moves into the slot as each change is played (CopiesSet). DC_NETPLAY_MUTATE=next_later_dropped (twin): set aside, as before.
-std::vector<std::pair<std::int64_t, std::uint8_t>> g_copies_later;
 
 // coop-six wave 3: the peer the link's code reads as "the other copy" now (peer 0 outside any PeerScope).
 Peer &LinkPeer() {
@@ -2330,14 +2324,14 @@ void NetplayTick() {
     // coop-joinnextproof test hook (DC_NETPLAY_TEST_STALL_BEFORE_NEXT=ms): a joiner's copy, 5 ticks before the first copy set change it
     // waits on, stops ms once: the host plays on past it (up to the held delay) and names the next join's J, whose word this copy hears with
     // its own change still due (coop-joinnext's case, next_later_replaces: a copy a few ticks behind the host as two joins close).)
-    if (static const int stall = TestEnvInt("DC_NETPLAY_TEST_STALL_BEFORE_NEXT", 0); stall > 0 && g_link.player != 1 && g_link.copies_next_from >= 0 &&
-        tick == g_link.copies_next_from - 5) {
+    if (static const int stall = TestEnvInt("DC_NETPLAY_TEST_STALL_BEFORE_NEXT", 0); stall > 0 && g_link.player != 1 && MembersNextFrom() >= 0 &&
+        tick == MembersNextFrom() - 5) {
         static bool stalled = false;
 
         if (!stalled) {
             stalled = true;
             std::fprintf(stderr, "netplay: test: this copy stops %d ms at tick %lld, 5 before the copies %02x due at %lld\n", stall, (long long) tick,
-                         (unsigned) g_link.copies_next, (long long) g_link.copies_next_from);
+                         (unsigned) MembersNext(), (long long) MembersNextFrom());
             std::this_thread::sleep_for(std::chrono::milliseconds(stall));
         }
     }
@@ -2361,7 +2355,7 @@ void NetplayTick() {
             std::fprintf(stderr, "netplay: test: tick parts %lld (player %d): sum %08x stages %08x %08x %08x; copies %02x (next %02x from %lld) seats %08x bag2 %08x "
                                  "members %08x; pads 3-6 %04x/%d/%d %04x/%d/%d %04x/%d/%d %04x/%d/%d\n",
                          (long long) tick, g_link.player, sum, g_parts.stages[0], g_parts.stages[1], g_parts.stages[2], (unsigned) CopiesAt(tick),
-                         (unsigned) g_link.copies_next, (long long) g_link.copies_next_from, g_parts.seats, g_parts.p2_bag, g_parts.menus,
+                         (unsigned) MembersNext(), (long long) MembersNextFrom(), g_parts.seats, g_parts.p2_bag, g_parts.menus,
                          (unsigned) g_link.synced[2].buttons, (int) g_link.synced[2].left_x, (int) g_link.synced[2].left_y, (unsigned) g_link.synced[3].buttons,
                          (int) g_link.synced[3].left_x, (int) g_link.synced[3].left_y, (unsigned) g_link.synced[4].buttons, (int) g_link.synced[4].left_x,
                          (int) g_link.synced[4].left_y, (unsigned) g_link.synced[5].buttons, (int) g_link.synced[5].left_x, (int) g_link.synced[5].left_y);
@@ -2867,7 +2861,7 @@ void NetplayTick() {
         } else if ((copies & CopyBit(p)) != 0) {
             g_link.synced[p - 1] = waited && live ? PadSlot(p, tick).pad : Neutral();
             commands[p - 1] = waited && live ? PadSlot(p, tick).command : NetCommand{};
-        } else if ((g_link.copies & CopyBit(p)) != 0) {
+        } else if ((MembersNow() & CopyBit(p)) != 0) {
             g_link.synced[p - 1] = Neutral(); // (coop-six wave 3, T9: out of the set from this tick: at rest, on every copy)
         }
     }
@@ -3454,10 +3448,10 @@ bool NetplayStarLeaverOut(int leaver) {
     std::uint8_t copies = CopiesAt(g_link.tick);
 
     if (leaver >= 1 && leaver <= coop::kMaxPlayers && (copies & CopyBit(leaver)) == 0) {
-        if (g_link.copies_next_from >= 0 && (g_link.copies & CopyBit(leaver)) != 0) {
-            copies = g_link.copies;
-        } else if (g_link.copies_since >= g_link.tick - 2 && (g_link.copies_before & CopyBit(leaver)) != 0) {
-            copies = g_link.copies_before;
+        if (MembersNextFrom() >= 0 && (MembersNow() & CopyBit(leaver)) != 0) {
+            copies = MembersNow();
+        } else if (MembersSince() >= g_link.tick - 2 && (MembersBefore() & CopyBit(leaver)) != 0) {
+            copies = MembersBefore();
         }
     }
     const std::uint8_t left = (std::uint8_t) (copies & ~CopyBit(leaver));
@@ -3480,8 +3474,7 @@ bool NetplayStarLeaverOut(int leaver) {
         std::uint8_t made[coop::kMaxPlayers];
 
         g_link.hostless = left;
-        g_link.copies_next = left;
-        g_link.copies_next_from = g_link.tick;
+        MembersSetNext(left, g_link.tick);
         GroupsMake(left, made);
         made[0] = 1;
         GroupsSet(made, "player 1 left: the host-less group");
@@ -3502,8 +3495,7 @@ bool NetplayStarLeaverOut(int leaver) {
     const std::int64_t out_from = next_tick ? g_link.tick : g_link.tick + 1;
 
     if (CopiesAt(out_from) != left) {
-        g_link.copies_next = left;
-        g_link.copies_next_from = out_from;
+        MembersSetNext(left, out_from);
     }
     if (!next_tick) {
         g_link.leaver_rest[leaver - 1] = g_link.tick;
@@ -3532,8 +3524,7 @@ bool NetplayStarHostLeaves() {
         return false;
     }
     g_link.hostless = left;
-    g_link.copies_next = CopyBit(1);
-    g_link.copies_next_from = g_link.tick;
+    MembersSetNext(CopyBit(1), g_link.tick);
     std::fprintf(stderr, "netplay: star: this copy (player 1) left its group (a split): it plays on alone from tick %lld, linked, relaying the copies "
                          "%02x as a group of their own [link tick %lld]\n",
                  (long long) g_link.tick, (unsigned) left, (long long) g_link.tick);

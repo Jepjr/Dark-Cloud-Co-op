@@ -1103,7 +1103,7 @@ template <class F> void ForCopyPeers(F fn) {
     for (int k = 0; k < kNetSocketPeers; k++) {
         const int player = g_link.peers[k].player;
 
-        if (k == 0 || (player != 0 && (g_link.copies & CopyBit(player)) != 0)) {
+        if (k == 0 || (player != 0 && (MembersNow() & CopyBit(player)) != 0)) {
             PeerScope scope(k);
 
             fn(k);

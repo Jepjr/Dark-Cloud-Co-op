@@ -323,10 +323,9 @@ void StarDrop(int player, std::int64_t tick, const char *why) {
         return;
     }
     int                k = PeerOfPlayer(player);
-    const std::uint8_t left = (std::uint8_t) ((g_link.copies_next_from >= 0 ? g_link.copies_next : g_link.copies) & ~CopyBit(player));
+    const std::uint8_t left = (std::uint8_t) (MembersLatest() & ~CopyBit(player));
 
-    g_link.copies_next = left;
-    g_link.copies_next_from = tick;
+    MembersSetNext(left, tick);
     std::fprintf(stderr, "netplay: star: player %d is gone (%s): out of the lockstep from tick %lld, the copies %02x [link tick %lld]\n", player, why,
                  (long long) tick, (unsigned) left, (long long) g_link.tick);
     if (k >= 0) {
@@ -454,10 +453,9 @@ void HostlessOutHeard(int p, std::int64_t at) {
         return;
     }
     if (Leads() && (CopiesAt(g_link.tick) & CopyBit(p)) != 0) {
-        g_link.copies_next = (std::uint8_t) (CopiesAt(g_link.tick) & g_link.hostless);
-        g_link.copies_next_from = g_link.tick;
+        MembersSetNext((std::uint8_t) (CopiesAt(g_link.tick) & g_link.hostless), g_link.tick);
         std::fprintf(stderr, "netplay: star: this copy (player %d, the group's leader) plays on without player %d from tick %lld: the copies %02x\n",
-                     g_link.player, p, (long long) g_link.tick, (unsigned) g_link.copies_next);
+                     g_link.player, p, (long long) g_link.tick, (unsigned) MembersNext());
     }
 }
 
@@ -764,7 +762,7 @@ static void HoldRelayRest(int player, std::int64_t tick) {
         for (int p = 2; p <= coop::kMaxPlayers; p++) {
             const int k = PeerOfPlayer(p);
 
-            if (p != player && k >= 0 && ((g_link.copies | (g_link.copies_next_from >= 0 ? g_link.copies_next : 0)) & CopyBit(p)) != 0) {
+            if (p != player && k >= 0 && (MembersNowAndNext() & CopyBit(p)) != 0) {
                 NetSocketSendTo(k, &out, sizeof out);
             }
         }

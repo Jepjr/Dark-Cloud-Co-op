@@ -887,7 +887,7 @@ bool StarJoinWant(int from) {
         bool                all_in = true;
 
         for (int q = 3; q <= std::atoi(after); q++) {
-            all_in = all_in && (g_link.copies & CopyBit(q)) != 0;
+            all_in = all_in && (MembersNow() & CopyBit(q)) != 0;
         }
         in_from = !all_in ? -1 : in_from >= 0 ? in_from : g_link.tick;
         static int said = 0;
@@ -911,7 +911,7 @@ bool StarJoinWant(int from) {
         g_joinload.star_wait = 0;
         std::fprintf(stderr, "netplay: star: player %d has loaded in: its star join goes on [link tick %lld]\n", p, (long long) g_link.tick);
     }
-    if (!(StarJoinerAllowed(p) || back) || ((g_link.copies | (g_link.copies_next_from >= 0 ? g_link.copies_next : 0)) & CopyBit(p)) != 0 || (StarJoinAny() && NetplayMutated("star_joins_one")) ||
+    if (!(StarJoinerAllowed(p) || back) || (MembersNowAndNext() & CopyBit(p)) != 0 || (StarJoinAny() && NetplayMutated("star_joins_one")) ||
         g_catch.active || g_link.resync_tick >= 0 || !NetplayCatchupSetting() || !SnapshotJoinHere() || NetplayMutated("star_join_waits")) {
         return false;
     }
@@ -1125,7 +1125,7 @@ void StarJoinStart(int k) {
     }
     std::fprintf(stderr, "netplay: star: player %d %s by catching up beside the lockstep (peer %d, session %08x, from tick %lld; the copies %02x play on)\n",
                  p, back ? "comes back to its group" : "joins the game under way", k, (unsigned) LinkPeer().peer_hello.session, (long long) g_link.tick,
-                 (unsigned) g_link.copies);
+                 (unsigned) MembersNow());
 }
 
 // The lockstep's tick (the host, its group's agreed pads for tick routed): into the join's recording.
@@ -1305,7 +1305,7 @@ void StarQueueNext() {
 
         g_star_queue.pop_front();
         if (k <= 0 || k >= kNetSocketPeers || g_link.peers[k].player == 0 || !g_link.peers[k].peer_hello_got ||
-            ((g_link.copies | (g_link.copies_next_from >= 0 ? g_link.copies_next : 0)) & CopyBit(g_link.peers[k].player)) != 0) {
+            (MembersNowAndNext() & CopyBit(g_link.peers[k].player)) != 0) {
             continue;
         }
         PeerScope scope(k);
@@ -1331,7 +1331,7 @@ void StarJoinServe() {
     // coop-six wave 4 (the host-less group, H5): its leader: player 1 back in the group's zone and ready (its presence, CoopWorldsHostBackReady)
     // joins the group's lockstep by the leader's state, a catch-up served beside the lockstep as the host serves a player back (4g): the group
     // plays on (merge-no-wait), the copy already there sends the state (the stayer merge). DC_NETPLAY_MUTATE=hostless_host_stays_out (twin).
-    if (g_link.player != 1 && g_link.hostless != 0 && Leads() && !g_sjs[0].on && !g_sjs[0].want && g_link.copies_next_from < 0 &&
+    if (g_link.player != 1 && g_link.hostless != 0 && Leads() && !g_sjs[0].on && !g_sjs[0].want && MembersNextFrom() < 0 &&
         CoopWorldsHostBackReady() && !NetplayMutated("hostless_host_stays_out")) {
         g_sjs[0].want = true;
         g_sjs[0].back = true;
@@ -1454,7 +1454,7 @@ void StarJoinServeOne(StarJoin &sj) {
         }
         StarJoinPick(sj);
     } else if (CatchOutHeld() && tick - g_catch.sent_to >= 2) {
-        if (sj.join < 0 && g_catch.caught >= 0 && tick - g_catch.caught <= kJoinGapTicks && g_link.copies_next_from < 0) {
+        if (sj.join < 0 && g_catch.caught >= 0 && tick - g_catch.caught <= kJoinGapTicks && MembersNextFrom() < 0) {
             // J ahead: every copy of the group hears the set before it plays J (its packet for J goes at J - delay at the soonest)
             sj.join = tick + g_link.delay + 2;
             // (its word, said with each of its catch-up's: SayCaught; 0, its arrival over by the state set: the stand, as before)
@@ -1468,13 +1468,12 @@ void StarJoinServeOne(StarJoin &sj) {
                     std::fprintf(stderr, "netplay: star: player %d walks on from record tick %d at J: its held stand is dropped\n", sj.player, walk_from);
                 }
             }
-            g_link.copies_next = (std::uint8_t) (g_link.copies | CopyBit(sj.player));
-            g_link.copies_next_from = sj.join;
+            MembersSetNext((std::uint8_t) (MembersNow() | CopyBit(sj.player)), sj.join);
             g_link.live_from[sj.player - 1] = sj.join + kStarJoinSlack;
             std::fprintf(stderr, "netplay: star: player %d linked (peer %d, session %08x): it joins the lockstep at tick %lld by catch-up (its word %lld), the copies %02x, "
                                  "its own pads from tick %lld [link tick %lld]\n",
                          sj.player, sj.peer, (unsigned) LinkPeer().peer_hello.session, (long long) sj.join, (long long) g_catch.caught,
-                         (unsigned) g_link.copies_next, (long long) g_link.live_from[sj.player - 1], (long long) tick);
+                         (unsigned) MembersNext(), (long long) g_link.live_from[sj.player - 1], (long long) tick);
         }
         // (tests, DC_NETPLAY_TEST_STAR_PENDING=N on the host: a copy set change named before this join's last blob, due N ticks on, as another
         // join's J named while this one's last blob is still to go (a lobby start's five joins): player 6 into the set at rest by agreement, no
@@ -1487,32 +1486,31 @@ void StarJoinServeOne(StarJoin &sj) {
 
         if (sj.join >= 0 && tick >= sj.join && tick < sj.join + last_late) {
             // (the test's: the last blob later)
-        } else if (sj.join >= 0 && tick >= sj.join && pending > 0 && !pending_done && g_link.copies_next_from >= 0) {
+        } else if (sj.join >= 0 && tick >= sj.join && pending > 0 && !pending_done && MembersNextFrom() >= 0) {
             // (the test's: the last blob next tick)
         } else if (sj.join >= 0 && tick >= sj.join) {
-            if (pending > 0 && g_link.copies_next_from < 0) {
+            if (pending > 0 && MembersNextFrom() < 0) {
                 bool &done = pending_done;
 
                 if (!done) {
                     done = true;
-                    g_link.copies_next = (std::uint8_t) (g_link.copies | CopyBit(coop::kMaxPlayers));
-                    g_link.copies_next_from = tick + pending;
+                    MembersSetNext((std::uint8_t) (MembersNow() | CopyBit(coop::kMaxPlayers)), tick + pending);
                     g_link.live_from[coop::kMaxPlayers - 1] = 0x7FFFFFFF;
                     std::fprintf(stderr, "netplay: test: a copy set change named beside player %d's join: %02x from tick %lld\n", sj.player,
-                                 (unsigned) g_link.copies_next, (long long) g_link.copies_next_from);
+                                 (unsigned) MembersNext(), (long long) MembersNextFrom());
                 }
             }
             // coop-six wave 4 (overlapping star joins; wave 5's 3+3 OUT OF SYNC at 300, round 7): the set at J and the host's next one past it
             // (another join's, named before this last blob went), not the next as the set at J: player 4's copy had player 3 in from its own J,
             // the host from 304, and anything reading CopiesAt parted for ticks 298-303. DC_NETPLAY_MUTATE=star_blob_next_as_now (twin): as before.
             if (NetplayMutated("star_blob_next_as_now")) {
-                g_star_blob_copies = g_link.copies_next_from >= 0 ? g_link.copies_next : g_link.copies;
+                g_star_blob_copies = MembersLatest();
                 g_star_blob_next = 0;
                 g_star_blob_next_from = -1;
             } else {
                 g_star_blob_copies = CopiesAt(sj.join);
-                g_star_blob_next = g_link.copies_next_from > sj.join ? g_link.copies_next : 0;
-                g_star_blob_next_from = g_link.copies_next_from > sj.join ? g_link.copies_next_from : -1;
+                g_star_blob_next = MembersNextFrom() > sj.join ? MembersNext() : 0;
+                g_star_blob_next_from = MembersNextFrom() > sj.join ? MembersNextFrom() : -1;
             }
             g_star_blob_live = g_link.live_from[sj.player - 1];
             CatchBlob(g_catch.sent_to, sj.join, false, sj.join);

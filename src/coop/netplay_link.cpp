@@ -570,8 +570,7 @@ bool Begin(const NetplayHello &mine) {
     g_link.up = true;
     // coop-six wave 3 (T5): the lockstep's copies: this one and its peer (a star host adds its other joiners, BeginStar; a joiner
     // takes the host's word from its tick packets)
-    g_link.copies = (std::uint8_t) (CopyBit(g_link.player) | CopyBit(peer_player));
-    g_link.copies_since = 0;
+    MembersBegin((std::uint8_t) (CopyBit(g_link.player) | CopyBit(peer_player)));
     // (coop-stayer36c, part B's group re-forming: the host linking another player than its last pair partner (that one apart elsewhere, the
     // link given to the player in its zone, coop-stayer36b2): the last partner is a player apart from the new group, taken back by StarBack once
     // in its place, as a split of a group marks the leaver (NetplayGoApart leaves a pair's alone). Unmarked, the host read its Hello from town as a
@@ -596,19 +595,18 @@ bool Begin(const NetplayHello &mine) {
     g_link.pair_partner = g_link.player == 1 ? (peer_player >= 2 && peer_player <= coop::kMaxPlayers ? peer_player : 2) // sixlint: (the default's)
                           : LinkPeer().peer_hello.pair_partner >= 2 && LinkPeer().peer_hello.pair_partner <= coop::kMaxPlayers ? LinkPeer().peer_hello.pair_partner
                                                                                                                                 : g_link.player;
-    g_link.copies_next_from = -1;
-    g_copies_later.clear(); // coop-join120
+    MembersForgetDue(); // (coop-join120: the later words too)
     std::fill(std::begin(g_link.live_from), std::end(g_link.live_from), 0); // coop-six wave 4 (4f): every player's own from the start
     {
         std::uint8_t made[coop::kMaxPlayers];
 
-        GroupsMake(g_link.copies, made); // coop-six wave 4 (4b): one group of the two (the host's packets say it from now)
+        GroupsMake(MembersNow(), made); // coop-six wave 4 (4b): one group of the two (the host's packets say it from now)
         GroupsSet(made, "the link's start");
         g_link.groups_heard = false;
     }
     // coop-six6 (C3, the floor rejoin): the players of this fresh link are in its lockstep, not apart from it (the host's own going apart marks
     // the others of its lockstep apart: NetplayGoApart)
-    g_link.star_left &= (std::uint8_t) ~g_link.copies;
+    g_link.star_left &= (std::uint8_t) ~MembersNow();
     for (auto &ring : g_link.relayed) {
         for (Slot &slot : ring) {
             slot.frame = -1;
@@ -965,7 +963,7 @@ bool BeginStar(const NetplayHello &mine, bool still_only) {
         LinkPeer().peer_left = LinkPeer().peer_left_done = LinkPeer().peer_gave_up = LinkPeer().peer_ended = LinkPeer().peer_ending = false;
         LinkPeer().peer_apart_at = -1;
         LinkPeer().apart_heard = false;
-        g_link.copies |= CopyBit(p);
+        MembersAddNow(p);
         // (the Hello the host linked with, for this joiner: the host's state as at any link, no stayer, no entrance or cut walk)
         g_link.star_hello = g_link.my_hello;
         g_link.star_hello.link_source = 1;
@@ -976,7 +974,7 @@ bool BeginStar(const NetplayHello &mine, bool still_only) {
             LinkSend(&g_link.star_hello, sizeof g_link.star_hello);
         }
         std::fprintf(stderr, "netplay: star: player %d linked (peer %d, session %08x): the lockstep's copies %02x\n", p, k,
-                     (unsigned) LinkPeer().peer_hello.session, (unsigned) g_link.copies);
+                     (unsigned) LinkPeer().peer_hello.session, (unsigned) MembersNow());
         // coop-six4 (the group desync of 11-23: player 3's worlds "no link" for good): this joiner's copy weighs its Hello against this host's as
         // Begin does player 2's (fresh, the save's digest): not alike, it waits for the host's state (awaiting_sync, its worlds down until it
         // lands) and plays the lockstep meanwhile. The host weighed player 2's alone, so it sent none: player 3 played on with its worlds layer
@@ -1526,7 +1524,7 @@ void Listen() {
         if (still_start && g_link.up && !g_link.awaiting_sync) {
             BeginStar(mine, true); // (every other window standing still alike: the same lockstep from tick 0)
             g_solo.due = false;    // (no recording: no one catches up to this tick 0)
-            std::fprintf(stderr, "netplay: still start: the lockstep from tick 0 with the copies %02x, no catch-up [t %lld]\n", (unsigned) g_link.copies, LogMs());
+            std::fprintf(stderr, "netplay: still start: the lockstep from tick 0 with the copies %02x, no catch-up [t %lld]\n", (unsigned) MembersNow(), LogMs());
         }
     }
 }
