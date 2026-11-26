@@ -167,6 +167,10 @@ struct Town {
     bool           indoor = false;
     int            marker = -1;
     int            marker_hold = 0;
+    // coop-walls6b: its place and facing came from the host's state set (CoopTownSyncApply's seats) before this copy had its model: its first
+    // load keeps them (TownLoad), as a reload in place does
+    bool           place_given = false;
+    float          given_yaw = 0.0f;
 };
 
 // coop-six wave 5 (N1): a town walker per body slot (as g_bodies), CurTown() the one of the body in scope: slot 1 (her town body) outside
@@ -911,15 +915,29 @@ bool TownLoad(int chara) {
     // coop-samerules (the six-player game's desync, 11-24): a reload in the same town keeps the body where it stands, also when its texture
     // block was found empty: what this copy's block holds is this copy's alone (what it drew, its own loads), and placing a body again on
     // that put it beside Toan on one copy only. DC_COOP_MUTATE=reload_moves (twin): placed again beside Toan, as before.
-    bool          swap = g_reload_in_place || join ||
+    // coop-walls6b (test_sixsplit's 3+3 with every body a wall, 11-25): a seat whose place the state set gave (players 5 and 6 standing in
+    // town at the host's tick 287) loaded on the taker as a first load and was placed again by PlaceAfterLoad, at another spot than the
+    // host's: the group's player 2 walked into it on the host and not in the replay (stage 2 at tick 294). Its place is the state's, kept.
+    // DC_COOP_MUTATE=seat_given_placed (twin): placed again, as before.
+    const bool    given = CurTown().place_given && CurTown().loaded < 0 && !Mutated("seat_given_placed");
+    bool          swap = g_reload_in_place || join || given ||
                 CurTown().loaded >= 0 && CurTown().map == MapNo && CurTown().body != nullptr && CurTown().body->frame != nullptr &&
                 (!BlockEmptyNow() || !Mutated("reload_moves"));
     const char   *why = CurTown().loaded < 0 ? "town load: first" : CurTown().map != MapNo ? "town load: new map" : "town load: town reloaded";
+    if (static const bool trace = TestEnvOn("DC_COOP_TEST_TOWN_TRACE"); trace) { // (coop-walls6: when and why each body loads, per copy)
+        std::fprintf(stderr, "town-trace: tick %lld load player %d member %d (%s) loaded %d map %d->%d keeps its place %d block empty %d stand %d copy p%d\n",
+                     (long long) NetplayLinkTick(), coop::CurSlot() + 1, chara, why, CurTown().loaded, CurTown().map, MapNo, swap ? 1 : 0, BlockEmptyNow() ? 1 : 0,
+                     coop::SpawnStandFor(coop::CurSlot() + 1).set ? 1 : 0, NetplayLocalPlayer());
+    }
     sceVu0FVECTOR stood = {CurTown().pos[0], CurTown().pos[1], CurTown().pos[2], 1.0f};
     sceVu0FVECTOR facing = {0.0f, 0.0f, 0.0f, 0.0f};
 
     g_join_place = false;
-    if (join) {
+    CurTown().place_given = false;
+    if (given && !join) {
+        facing[1] = CurTown().given_yaw;
+        std::fprintf(stderr, "seats: player %d's first town load keeps the state set's place (%.1f %.1f %.1f)\n", coop::CurSlot() + 1, stood[0], stood[1], stood[2]);
+    } else if (join) {
         facing[1] = g_join_yaw;
         std::printf("coop: her first town load after the join keeps the host's place (%.0f %.0f %.0f)\n", stood[0], stood[1], stood[2]);
     } else if (swap) {
@@ -2233,13 +2251,8 @@ static bool TownBodyPresent(int slot) {
     if (!TownBodyPlays(slot + 1) || TownBodyIndoor(slot) != (EdInteriorFlag != 0)) {
         return false;
     }
-    // coop-samerules (the six-player game still parted, 11-24): and only while its player is in the group's lockstep at this tick (the copy
-    // set, CopiesAt: a joiner from the tick the group admits it, not from when its own copy starts playing it), or a test seat of the
-    // session (no copy of its own): a body some copies played and others not yet walled their walks apart. Every copy alike.
-    // DC_COOP_MUTATE=wall_own_copy_set (twin): by each copy's own play, as before.
-    if (Linked() && !NetplayCopyPlays(slot + 1) && !NetplaySeatInSession(slot + 1) && !Mutated("wall_own_copy_set")) {
-        return false;
-    }
+    // (coop-walls6: not by the copy set, NetplayCopyPlays: a star pane's copy set leaves out its own PC's main copy, player 2, while the
+    // other copies count it: the traces of 11-24 showed it read 0 on two copies and 1 on the rest; the step's own mark below agrees on all)
     if (slot == coop::kPartnerSlot && (g_town_skin || PartnerApart())) { // sixlint: her copy apart draws her as the game's player
         return false;
     }
@@ -2310,15 +2323,10 @@ static int TownBodyWallPolys(int slot, float *position, CCPoly *polygons) {
 
 // (every present town body but the walker's own. DC_COOP_MUTATE=town_wall_two_only (twin): none, as before: a town walker's walls had Toan
 // alone, Toan's player 2's body alone)
-// coop-samerules: the walls between every player's body wait for their own branch (coop-walls6: the six-player game parted through them on
-// some runs); until it lands, the town's player-body walls are main's: a town walker stops at Toan alone, Toan at player 2's body alone
-// (by the lockstep presence below).
-constexpr bool kTownWallsEveryBody = false;
-
 static int OtherTownBodyPolys(float *pos, int self, CCPoly *out) {
     int count = 0;
 
-    for (int slot = 1; slot < coop::kMaxPlayers && kTownWallsEveryBody && !Mutated("town_wall_two_only"); slot++) {
+    for (int slot = 1; slot < coop::kMaxPlayers && !Mutated("town_wall_two_only"); slot++) {
         if (slot != self && TownBodyWalls(slot)) {
             count += TownBodyWallPolys(slot, pos, &out[count]);
         }
@@ -2762,8 +2770,8 @@ int CoopTownPartnerWall(float *pos, const float *velocity, CCPoly *out) {
     if (!Enabled() || Mutated("push_through") || (velocity[0] == 0.0f && velocity[2] == 0.0f)) {
         return 0;
     }
-    if (Mutated("town_wall_two_only") || !kTownWallsEveryBody) {
-        return TownBodyWalls(coop::kPartnerSlot) ? TownBodyWallPolys(coop::kPartnerSlot, pos, out) : 0; // sixlint: main's rule till coop-walls6
+    if (Mutated("town_wall_two_only")) {
+        return TownBodyWalls(coop::kPartnerSlot) ? TownBodyWallPolys(coop::kPartnerSlot, pos, out) : 0; // sixlint: the twin's old rule
     }
     int count = 0;
 
@@ -9401,15 +9409,24 @@ static void TownTrace(int player) {
     if (walker.body != nullptr && walker.body->frame != nullptr) {
         walker.body->frame->GetRotation(facing);
     }
-    std::fprintf(stderr, "town-trace: tick %lld player %d shown %d at (%.2f %.2f %.2f) facing %.3f motion %d indoor %d drawn %d\n", (long long) NetplayLinkTick(),
-                 player, walker.visible ? 1 : 0, walker.pos[0], walker.pos[1], walker.pos[2], facing[1], walker.body != nullptr ? walker.body->motion_no : -1,
-                 TownBodyIndoor(slot) ? 1 : 0, g_town_draws[slot]);
+    // (coop-walls6: and its presence as the walls read it, the copy saying it, its stood mark and whether the group's copy set has it)
+    std::fprintf(stderr, "town-trace: tick %lld player %d shown %d at (%.2f %.2f %.2f) facing %.3f motion %d indoor %d drawn %d present %d stood %d copyset %d copy p%d loaded %d map %d seatplays %d\n",
+                 (long long) NetplayLinkTick(), player, walker.visible ? 1 : 0, walker.pos[0], walker.pos[1], walker.pos[2], facing[1],
+                 walker.body != nullptr ? walker.body->motion_no : -1, TownBodyIndoor(slot) ? 1 : 0, g_town_draws[slot], TownBodyPresent(slot) ? 1 : 0,
+                 walker.stood ? 1 : 0, NetplayCopyPlays(player) ? 1 : 0, NetplayLocalPlayer(), walker.loaded, walker.map, TownBodyPlays(player) ? 1 : 0);
     g_town_draws[slot] = 0;
 }
 
 static void TownTraceAll() {
     if (static const bool on = TestEnvOn("DC_COOP_TEST_TOWN_TRACE"); !on || !Linked()) {
         return;
+    }
+    if (Chara != nullptr) { // (coop-walls6: Toan, whose walls are the other bodies)
+        sceVu0FVECTOR toan;
+
+        Chara->GetPosition(toan);
+        std::fprintf(stderr, "town-trace: tick %lld toan at (%.2f %.2f %.2f) copy p%d\n", (long long) NetplayLinkTick(), toan[0], toan[1], toan[2],
+                     NetplayLocalPlayer());
     }
     for (int player = 2; player <= coop::kMaxPlayers; player++) {
         if (TownBodyPlays(player)) {
@@ -13557,6 +13574,10 @@ struct TownSync {
         std::int32_t  marker_hold;
         std::int32_t  motion;
         float         yaw;
+        // coop-walls6b: its step's own mark (Town::stood: its wall in the others' walks), as the taker had it. Not carried before: on the
+        // state set's own tick the copy that took it had every seat not stood till its step, the others had them stood, so player 2's walk
+        // met a wall there and not here (test_sixsplit's replay parting at stage 2 on the set's tick). DC_COOP_MUTATE=seat_stood_own (twin).
+        std::int32_t  stood;
         sceVu0FVECTOR pos;
         sceVu0FVECTOR velocity;
     } seats[coop::kMaxPlayers];
@@ -13650,6 +13671,7 @@ void CoopTownSyncTake() {
         out.marker_hold = seat.marker_hold;
         out.motion = seat.motion;
         out.yaw = rotation[1];
+        out.stood = seat.stood ? 1 : 0; // coop-walls6b
         std::memcpy(out.pos, seat.pos, sizeof out.pos);
         std::memcpy(out.velocity, seat.velocity, sizeof out.velocity);
     }
@@ -14090,6 +14112,9 @@ void CoopTownSyncApply() {
         seat.marker = in.marker;
         seat.marker_hold = in.marker_hold;
         seat.motion = in.motion;
+        if (!Mutated("seat_stood_own")) {
+            seat.stood = in.stood != 0; // coop-walls6b
+        }
         std::memcpy(seat.pos, in.pos, sizeof seat.pos);
         std::memcpy(seat.velocity, in.velocity, sizeof seat.velocity);
         if (seat.body != nullptr && seat.body->frame != nullptr) {
@@ -14098,6 +14123,8 @@ void CoopTownSyncApply() {
             seat.body->SetPosition(seat.pos);
             seat.body->SetRotation(0.0f, in.yaw, 0.0f);
         }
+        seat.place_given = seat.loaded < 0; // coop-walls6b: its first load here keeps this place (TownLoad); a body loaded already stays put
+        seat.given_yaw = in.yaw;
         std::fprintf(stderr, "seats: player %d's town body as the state set has it: %s at (%.1f %.1f %.1f) at link tick %lld\n", slot + 1,
                      seat.indoor ? "in the room" : "outdoors", seat.pos[0], seat.pos[1], seat.pos[2], (long long) NetplayLinkTick());
     }
