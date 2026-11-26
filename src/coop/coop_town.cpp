@@ -13897,6 +13897,11 @@ void CoopTownOwnCameraAfter() {
 }
 
 bool CoopTownBecomePartner(const float *toan, float yaw) {
+    // coop-stayer36b (step 2, same rules): the stayer's skin becomes its own body, whichever player stayed (player 2's slot 1, as before; players
+    // 3-6 their own). DC_NETPLAY_MUTATE=stayer_source_two_only (twin): the slot in scope (player 2's), as before.
+    const int        local = NetplayLocalPlayer();
+    coop::BodyScope own(local >= 2 && local <= coop::kMaxPlayers && !NetplayMutated("stayer_source_two_only") ? coop::BodySlotOf(local) : coop::CurSlot());
+
     if (Chara == nullptr || Chara->frame == nullptr || CurTown().loaded < 0 || CurTown().body == nullptr || CurTown().body->frame == nullptr) {
         std::printf("coop: her merge: no skin to become the partner (loaded %d)\n", CurTown().loaded);
         return false;

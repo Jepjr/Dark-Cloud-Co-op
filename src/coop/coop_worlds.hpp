@@ -35,6 +35,8 @@ bool CoopWorldsStarReceive(int player, std::uint32_t magic, const void *data, in
 void CoopWorldsStarBackNow(int player); // coop-six wave 4 (4g): the host: player p comes back: its characters as it played them apart
 bool CoopWorldsStarStand(int player, float *pos, float *yaw, bool *indoor); // coop-six6 (4h, N8): its own copy's place, by its presence
 bool CoopWorldsStarThereFirst(int player); // coop-stayer36: the host: player p apart was in its group's zone before the group came
+bool CoopWorldsPairElsewhereStarHere(int player); // coop-stayer36b (R2): peer 0 elsewhere, player p apart last heard here
+void CoopWorldsPairRowFrom(int player);          // coop-stayer36b (R2): player p takes the link's own peer
 bool CoopWorldsStarBackReady(int player); // coop-six wave 4 (4g): the host: player p apart is back in its group's zone, ready
 void CoopWorldsHostlessTradeSend(int step, int offer, int wanted, int asker); // coop-six wave 4 (the host-less group, b1)
 bool CoopWorldsHostlessReceive(std::uint32_t magic, const void *data, int size); // coop-six wave 4 (the host-less group, H5)

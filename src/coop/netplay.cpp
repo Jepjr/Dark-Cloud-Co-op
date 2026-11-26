@@ -1590,6 +1590,18 @@ bool TakesState() {
     return g_link.player != 0 && g_link.player != g_link.source;
 }
 
+// coop-stayer36b (step 2, v0.3 same rules): the merge's source is a joiner (it stayed, the host catches up from it): any player 2-6, not
+// player 2 alone (a lone host links whichever player comes first, coop-stayer36b1). DC_NETPLAY_MUTATE=stayer_source_two_only (twin): player
+// 2 alone, as before.
+bool SourceIsJoiner() {
+    return NetplayMutated("stayer_source_two_only") ? g_link.source == 2 : g_link.source >= 2 && g_link.source <= coop::kMaxPlayers; // sixlint: the twin's old pair
+}
+
+// The lane a merge's recording carries its source's pads in: its player's (0-1 in Solo::pads, 2-5 in Solo::more, four a tick).
+int SourceLane() {
+    return SourceIsJoiner() ? g_link.source - 1 : 0;
+}
+
 // coop-p2skin: NetplayHoldsJoinFrame's state: the tick the first state of the host was taken at (-1 not yet), and the
 // ticks held and shown before it, logged once.
 struct JoinHold {
@@ -4140,7 +4152,7 @@ bool Begin(const NetplayHello &mine) {
     // where she stands (if the set is refused, the pads replay from it: the lockstep's checksum then resyncs, as before).
     // DC_NETPLAY_MUTATE=no_place_checkpoint (twin): the resync, as before.
     // coop-dungeonjoin: her floor merge (she was on the floor first) records from a place checkpoint on her floor likewise.
-    const bool her_floor = g_link.source == 2 && mode == GAME_MODE_DUNGEON && floor_join && UserStatus != nullptr;
+    const bool her_floor = SourceIsJoiner() && mode == GAME_MODE_DUNGEON && floor_join && UserStatus != nullptr;
     // coop-b2join (x-floor-scene2: he went down a gate alone, then she followed into his B2 scene): a join in this copy's floor
     // scene sends from a place checkpoint on that floor too when its own recording is not of it. Off a gate (no mode end)
     // there was none at all, and the link fell back to the resync (her copy reloaded the dungeon, out of the scene).
@@ -4159,7 +4171,7 @@ bool Begin(const NetplayHello &mine) {
     if (scene_send && g_solo.on) {
         g_solo = Solo{}; // (a checkpoint of an earlier floor: not where the scene is)
     }
-    if (SendsState() && !g_solo.on && !g_solo.replay && (CoopWorldsApart() || g_link.source == 2) && (mode == GAME_MODE_EDIT || her_floor || stayer_floor || scene_send) &&
+    if (SendsState() && !g_solo.on && !g_solo.replay && (CoopWorldsApart() || SourceIsJoiner()) && (mode == GAME_MODE_EDIT || her_floor || stayer_floor || scene_send) &&
         (CoopPlainPlay() || g_link.source != 1 || scene_send || stayer_floor) && Catchup() && SnapshotJoinOn() && SnapshotJoinHere() && !NetplayMutated("no_place_checkpoint") &&
         !NetplayMutated("no_catchup")) {
         Checkpoint(her_floor || stayer_floor || scene_send ? UserStatus->cur_floor : -1, false, true);
@@ -4853,13 +4865,20 @@ void LinkPartnerFromAnyPeer() {
     if (heard[0] == std::chrono::steady_clock::time_point{}) {
         heard[0] = now;
     }
-    if (g_link.peers[0].peer_hello_got || (heard[0] != std::chrono::steady_clock::time_point{} && now - heard[0] < std::chrono::seconds(2))) {
-        return;
-    }
+    const bool silent = !(g_link.peers[0].peer_hello_got || (heard[0] != std::chrono::steady_clock::time_point{} && now - heard[0] < std::chrono::seconds(2)));
+
     for (int k = 1; k < kNetSocketPeers; k++) {
         Peer &peer = g_link.peers[k];
 
         if (!peer.peer_hello_got || peer.player < 2 || peer.peer_hello.session == peer.last_peer_session) {
+            continue;
+        }
+        // coop-stayer36b (step 2, R2: the host arrives where a player apart was first): peer 0's player still says Hello but plays in another
+        // zone, and this player was last heard in the host's: it takes peer 0 and the link goes by its stayer's merge (its state). The host
+        // waited on peer 0's Hello there, the stayer never linked (test_stayerany's house). DC_NETPLAY_MUTATE=stayer_source_two_only (twin).
+        const bool here = !NetplayMutated("stayer_source_two_only") && CoopWorldsPairElsewhereStarHere(peer.player);
+
+        if (!silent && !here) {
             continue;
         }
         const int was = g_link.peers[0].player;
@@ -4867,8 +4886,11 @@ void LinkPartnerFromAnyPeer() {
         std::swap(g_link.peers[0], g_link.peers[k]);
         std::swap(heard[0], heard[k]);
         NetSocketSwapPeers(0, k);
-        std::fprintf(stderr, "netplay: player %d's copy takes peer 0, the link's own: player %d has said nothing for 2 s (it goes to peer %d)\n",
-                     g_link.peers[0].player, was, k);
+        if (here) {
+            CoopWorldsPairRowFrom(g_link.peers[0].player);
+        }
+        std::fprintf(stderr, "netplay: player %d's copy takes peer 0, the link's own: player %d %s (it goes to peer %d)\n", g_link.peers[0].player, was,
+                     silent ? "has said nothing for 2 s" : "plays elsewhere and this one was last heard here", k);
         return;
     }
 }
@@ -7878,7 +7900,7 @@ void CatchBlob(std::int64_t from, std::int64_t to, bool checkpoint, std::int64_t
         return at < pads.size() ? pads[at] : neutral;
     };
 
-    for (int lane = g_star_blob ? 0 : g_link.source == 2 ? 1 : 0, last_lane = g_star_blob ? blob_lanes - 1 : lane; lane <= last_lane; lane++) {
+    for (int lane = g_star_blob ? 0 : SourceLane(), last_lane = g_star_blob ? blob_lanes - 1 : lane; lane <= last_lane; lane++) {
         for (std::int64_t tick = from; tick < to;) {
             const InputPadState &pad = lane_pad(tick, lane);
             std::int64_t         run = 1;
@@ -8764,8 +8786,17 @@ void CatchTake() {
                 ticks_in++;
                 continue;
             }
-            g_solo.pads.push_back(g_link.source == 2 ? Neutral() : pad); // coop-localfix2: her merge's pads are player 2's
-            g_solo.pads.push_back(g_link.source == 2 ? pad : Neutral());
+            // coop-localfix2: her merge's pads are player 2's; coop-stayer36b (step 2): a stayer's are its own player's lane, players 3-6 in more
+            const int own = SourceLane();
+
+            g_solo.pads.push_back(own == 0 ? pad : Neutral());
+            g_solo.pads.push_back(own == 1 ? pad : Neutral());
+            if (own >= 2) {
+                const std::size_t at = g_solo.pads.size() / 2 - 1;
+
+                g_solo.more.resize((at + 1) * 4, Neutral());
+                g_solo.more[at * 4 + (std::size_t) (own - 2)] = pad;
+            }
         }
         if (both && lane + 1 < std::max(lanes, 2) && (std::uint32_t) ticks_in >= to - from) {
             lane++;
@@ -9167,6 +9198,10 @@ struct RxItem {
     std::vector<unsigned char> bytes; // a datagram as read; or, whole, a blob's bytes (the thread's own, moved: no copy)
     bool                       whole = false;
     std::uint32_t              session = 0, tick = 0, total = 0, count = 0; // (whole: its pieces' head)
+    // coop-stayer36b (R2): the socket's peer it came from (NetSocketSenderPeer as the thread read it; -1 a sender it does not know): the
+    // queue gave every datagram as peer 0's, so a third copy's Hellos during a catch-up (player 2's, while the host took player 3's state)
+    // became peer 0's and its whole blobs were dropped on their session. DC_NETPLAY_MUTATE=rx_queue_peer_zero (twin): peer 0's, as before.
+    int peer = 0;
 };
 
 struct CatchReceiver {
@@ -9522,7 +9557,10 @@ void CatchReceiverRun() {
             std::lock_guard<std::mutex> hold(g_rx.lock);
 
             if (!CatchReceiverTake(buffer, got, ack_due)) {
-                g_rx.queue.push_back(RxItem{std::vector<unsigned char>(buffer, buffer + got), false});
+                RxItem item{std::vector<unsigned char>(buffer, buffer + got), false};
+
+                item.peer = NetSocketSenderPeer();
+                g_rx.queue.push_back(std::move(item));
             }
         }
         if (ack_due) {
@@ -9702,6 +9740,7 @@ int ReceiveNext(void *data, std::size_t size) {
             const int got = (int) std::min(size, front.bytes.size());
 
             std::memcpy(data, front.bytes.data(), (std::size_t) got);
+            g_rx_from_peer = NetplayMutated("rx_queue_peer_zero") ? 0 : front.peer;
             g_rx.queue.pop_front();
             return got;
         }
@@ -9977,12 +10016,19 @@ void ReceivePass(std::chrono::steady_clock::time_point pass_from) {
             continue;
         }
 
+        // coop-stayer36b (step 2): the host's pair partner past player 2 (peer 0's, coop-stayer36b1): its worlds layer names itself by its role
+        // (player 2) as every joiner's does, and the host's pair layer reads it as that role (PeerPlayer: its presence apart, its characters'
+        // word, its progress): heard from peer 0 as player 2's own are (the host never heard it apart and never linked again).
+        // DC_NETPLAY_MUTATE=stayer_source_two_only (twin): dropped, as before.
+        const bool role_word = g_link.player == 1 && from == 0 && LinkPeer().player >= 3 && LinkPeer().player <= coop::kMaxPlayers &&
+                               (int) player == 2 && !NetplayMutated("stayer_source_two_only"); // sixlint: a joiner's worlds role word (2)
+
         // coop-six wave 2b: a test seat the other copy plays sends its own pads under its own player number (SeatsSend).
         // coop-six wave 3 (T5): and a joiner hears every other joiner's pads from the host (its one peer), relayed.
         const bool relayed = (magic == kMagic || ((magic == kChunkMagic || magic == kAckMagic) && (g_link.hostless & CopyBit((int) player)) != 0)) &&
                              g_link.player != 1 && from == 0 && (int) player >= 2 && (int) player <= coop::kMaxPlayers &&
                              (int) player != g_link.player && !(SeatsOn() && g_seats.owner[player] != 0);
-        if ((int) player != LinkPeerPlayer() && !relayed && !(magic == kMagic && (int) player >= 3 && (int) player <= coop::kMaxPlayers &&
+        if ((int) player != LinkPeerPlayer() && !relayed && !role_word && !(magic == kMagic && (int) player >= 3 && (int) player <= coop::kMaxPlayers &&
                                                               SeatsOn() && g_seats.owner[player] != 0 && g_seats.owner[player] != g_link.player)) {
             continue;
         }
@@ -10078,6 +10124,16 @@ void ReceivePass(std::chrono::steady_clock::time_point pass_from) {
             continue;
         }
         if (magic == kNetplayHelloMagic && got == (int) sizeof(NetplayHello)) {
+            // (coop-stayer36b: while linked, peer 0's Hello changing session names whose it is: a catch-up's whole blobs check it)
+            if (g_link.up && from == 0 && g_link.player == 1) {
+                NetplayHello heard;
+
+                std::memcpy(&heard, buffer, sizeof heard);
+                if (heard.session != LinkPeer().peer_hello.session) {
+                    std::fprintf(stderr, "netplay: peer 0's Hello session %08x -> %08x while linked (its player %d, the Hello's %u, sender peer %d) [link tick %lld]\n",
+                                 LinkPeer().peer_hello.session, heard.session, LinkPeer().player, (unsigned) player, g_rx_from_peer, (long long) g_link.tick);
+                }
+            }
             std::memcpy(&LinkPeer().peer_hello, buffer, sizeof LinkPeer().peer_hello);
             LinkPeer().peer_hello_got = true;
             RememberPeerName(); // coop-areanotice
@@ -13750,13 +13806,25 @@ void SoloTick() {
         g_link.synced[1] = g_solo.pads[(std::size_t) tick * 2 + 1];
     } else if (!g_solo.replay) {
         // coop-localfix2: the recording copy's own pad as its player's (player 2's for a stayer's merge), the other's at rest.
-        const int own = g_link.source == g_link.player && g_link.player != 1 ? 1 : 0;
+        // coop-stayer36b (step 2): a player 3-6 stayer's own pad in its own player's lane (Solo::more), as the taker's replay routes it there.
+        const bool any = !NetplayMutated("stayer_source_two_only");
+        const int  own = g_link.source == g_link.player && g_link.player != 1 ? (any ? g_link.player - 1 : 1) : 0;
 
+        for (InputPadState &pad : g_link.synced) {
+            pad = Neutral();
+        }
         g_link.synced[own] = LinkPad(OwnInput(own + 1));
-        g_link.synced[own].steer = OwnSteer(own); // coop-wave3: its camera's yaw goes in the record with its stick
-        g_link.synced[1 - own] = Neutral();
+        g_link.synced[own].steer = OwnSteer(own != 0 ? 1 : 0); // coop-wave3: its camera's yaw goes in the record with its stick
         g_solo.pads.push_back(g_link.synced[0]);
         g_solo.pads.push_back(g_link.synced[1]);
+        if (own >= 2 || !g_solo.more.empty()) {
+            const std::size_t at = g_solo.pads.size() / 2 - 1;
+
+            g_solo.more.resize((at + 1) * 4, Neutral());
+            for (int lane = 2; lane < coop::kMaxPlayers; lane++) {
+                g_solo.more[at * 4 + (std::size_t) (lane - 2)] = g_link.synced[lane];
+            }
+        }
     } else {
         // The replay_skip_tick twin plays each tick the pads recorded for the one after it.
         std::size_t at = (std::size_t) (tick + (NetplayMutated("replay_skip_tick") ? 1 : 0)) * 2;
@@ -14476,7 +14544,7 @@ bool CatchHostTick() {
     // as they come too (a blob each 2 ticks once the last is held), not only once she has replayed the last and said so: that
     // held each blob a round trip and her replay behind it (blobs 0.4 to 0.9 s apart, 1.65 s from her apply to the lockstep), as
     // her merge's were before coop-localfix2. DC_NETPLAY_MUTATE=pads_wait_replay (twin): only once she has replayed the last.
-    const bool host_streams = g_link.source != 2 && g_catch.join_tick < 0 && CatchOutHeld() && (!g_snap.on || g_snap.pads_begun) &&
+    const bool host_streams = !SourceIsJoiner() && g_catch.join_tick < 0 && CatchOutHeld() && (!g_snap.on || g_snap.pads_begun) &&
                               tick - g_catch.sent_to >= 2 && !NetplayMutated("pads_wait_replay");
 
     if (g_catch.out_id == 0) {
@@ -14519,7 +14587,7 @@ bool CatchHostTick() {
     } else if (g_catch.join_tick < 0 && g_catch.test_close_at > tick && TestEnvOn("DC_NETPLAY_TEST_CLOSE_ON_CHECKSUM")) {
         // coop-p2tick test hook: held for its checksum tick (above)
     } else if (host_streams || (g_catch.join_tick < 0 && CatchOutHeld() && g_catch.test_close_at == tick) || g_catch.join_tick < 0 && CatchOutHeld() &&
-               (g_catch.caught >= g_catch.sent_to || (g_link.source == 2 && !NetplayMutated("stayer_wide_gap") && tick - g_catch.sent_to >= 2))) {
+               (g_catch.caught >= g_catch.sent_to || (SourceIsJoiner() && !NetplayMutated("stayer_wide_gap") && tick - g_catch.sent_to >= 2))) {
         // coop-localfix2: her merge's pads go on as they come (a blob each 2 ticks once the last is held, his word of how far he is each 8 ms while he waits), not only once he
         // has replayed the last: waiting on his reply each time held his replay to her own pace (61 ticks a second, 9.8 s).
         // coop-localfix2: for her merge (she stayed, he arrives behind his door's fade) the lockstep starts only once he is
@@ -14529,7 +14597,7 @@ bool CatchHostTick() {
         if (g_catch.closing_from == std::chrono::steady_clock::time_point{}) {
             g_catch.closing_from = std::chrono::steady_clock::now();
         }
-        const bool tight = g_link.source == 2 && !NetplayMutated("stayer_wide_gap") &&
+        const bool tight = SourceIsJoiner() && !NetplayMutated("stayer_wide_gap") &&
                            std::chrono::steady_clock::now() - g_catch.closing_from < std::chrono::milliseconds(kStayerTightMs);
         static const bool  no_gap = NetplayMutated("stayer_gap_0");
         static const int   stayer_gap = no_gap ? 0 : TestEnvInt("DC_NETPLAY_TEST_STAYER_GAP", kStayerGapTicks);
@@ -14580,15 +14648,15 @@ bool CatchHostTick() {
 
         // (coop-joinbudget: a blob of pads sent before her word reached the last one's end, x-floor-join -Seamless's check of
         // the stream; with pads_wait_replay none is)
-        if (g_link.source != 2 && g_catch.caught < g_catch.sent_to) {
+        if (!SourceIsJoiner() && g_catch.caught < g_catch.sent_to) {
             std::fprintf(stderr, "catchup: pads streamed: ticks %lld to %lld before her word reached %lld (her word %lld)\n", (long long) g_catch.sent_to,
                          (long long) tick, (long long) g_catch.sent_to, (long long) g_catch.caught);
         }
-        if (g_link.source != 2 && CoopDebug()) { // (coop-joinbudget: the host's own join's close, under DC_COOP_DEBUG)
+        if (!SourceIsJoiner() && CoopDebug()) { // (coop-joinbudget: the host's own join's close, under DC_COOP_DEBUG)
             std::fprintf(stderr, "catchup: closing at the host's tick %lld, her word %lld (%lld behind, the gap %lld) [t %lld]\n", (long long) tick, (long long) g_catch.caught,
                          (long long) (tick - g_catch.caught), (long long) gap, LogMs());
         }
-        if (g_link.source == 2) {
+        if (SourceIsJoiner()) {
             std::fprintf(stderr, "catchup: closing at her tick %lld, his word %lld (%lld behind, the gap %lld) [t %lld]\n", (long long) tick, (long long) g_catch.caught,
                          (long long) (tick - g_catch.caught), (long long) gap, LogMs());
         }
@@ -21339,7 +21407,7 @@ bool ArrivalHoldNow() {
     // Taking her state for her merge, until the lockstep (EnterLockstep gives the source back to the host).
     // (coop-b4arrive: not over his own arrival as it plays, a pick join onto her floor, x-floor-join -Case reverse -Seamless: it
     // shows live as hers does, OwnArrivalPhase; held here it went black from its 8th tick to the lockstep, its walk going on from 24.)
-    if (g_link.up && g_link.stayer_merge && g_link.source == 2 && TakesState() && OwnArrivalPhase() == 0) { // (not after: the source is the host again, she would "take")
+    if (g_link.up && g_link.stayer_merge && SourceIsJoiner() && TakesState() && OwnArrivalPhase() == 0) { // (not after: the source is the host again, she would "take")
         return true;
     }
     // coop-arrivalonce (Jep, 2026-11-01, on "it played the cinematic dungeon floor entrance then it played it a second time ... xiao

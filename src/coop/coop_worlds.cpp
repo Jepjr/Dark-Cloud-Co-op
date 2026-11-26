@@ -4323,6 +4323,24 @@ bool CoopWorldsStarThereFirst(int player) {
            g_star_rows[player - 1].zone == Here();
 }
 
+// coop-stayer36b (step 2, R2): the host apart: the link's own other copy (the pair row's, peer 0's player) is heard in another zone than this
+// copy's, and player p apart from the group was last heard in this one: p is the one to link with here (its merge the stayer's).
+bool CoopWorldsPairElsewhereStarHere(int player) {
+    return player >= 2 && player <= coop::kMaxPlayers && On() && Player() == 1 && OtherRow().peer_heard && !(OtherRow().peer == Here()) &&
+           g_star_rows[player - 1].heard && g_star_rows[player - 1].zone == Here();
+}
+
+// The pair row takes player p's copy (it takes the link's own peer): its zone from p's star row, so its next presence is no zone change (a
+// blank row read it as one, and this copy, the arriver, said it was there first: both stayers, the merge went by the host's state).
+void CoopWorldsPairRowFrom(int player) {
+    OtherRow() = PeerRow{};
+    if (player >= 2 && player <= coop::kMaxPlayers && g_star_rows[player - 1].heard) {
+        OtherRow().peer = g_star_rows[player - 1].zone;
+    }
+    g_state.first_here = false;
+    Log("the pair row takes another player's copy (it takes the link's own peer): its zone from its star row; this copy arrived");
+}
+
 bool CoopWorldsStarBackReady(int player) {
     if (player < 2 || player > coop::kMaxPlayers || !On() || Player() != 1 || g_state.apart) {
         return false;

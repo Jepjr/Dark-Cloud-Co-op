@@ -6,6 +6,7 @@
 
 #include "coop/coop.hpp"
 #include "coop/netplay_steam.hpp"
+#include "coop/netplay_test.hpp" // (NetplayMutated: coop-stayer36b's twin)
 
 #include <algorithm>
 #include <atomic>
@@ -542,6 +543,13 @@ void NetSocketSwapPeers(int a, int b) {
     std::swap(g_peers[a], g_peers[b]);
     for (Held &h : g_impair.held) {
         h.peer = h.peer == a ? b : h.peer == b ? a : h.peer;
+    }
+    // coop-stayer36b (step 2, R2): peer 0's new copy is the link's own: the next link's Hello answer (Begin's NetSocketAnswerLinkHello) aims at
+    // it, not at the copy that left peer 0 (its link Hello was the one kept: the host linked player 3 and sent to player 2, player 3's blobs
+    // came from a sender it no longer knew). DC_NETPLAY_MUTATE=stayer_source_two_only (twin): kept, as before.
+    if ((a == 0 || b == 0) && (g_peers[0].udp.address != 0 || g_peers[0].steam != 0) && !NetplayMutated("stayer_source_two_only")) {
+        g_kept_link = g_peers[0].udp;
+        g_kept_link_steam = g_peers[0].steam;
     }
 }
 
