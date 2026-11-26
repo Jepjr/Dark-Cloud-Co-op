@@ -16308,6 +16308,7 @@ void SnapFrameStart() {
         std::fprintf(stderr, "catchup: the state set's take: mode %d task %d town mode %d room mode %d at tick %lld\n", (int) mode,
                      mode == GAME_MODE_DUNGEON ? (int) gameTask : -1, mode == GAME_MODE_EDIT ? (int) ::GameMode : -1,
                      mode == GAME_MODE_EDIT ? CoopTownIndoorMode() : -1, (long long) g_link.tick);
+        NetplayTestAtTake(g_link.tick); // coop-question418 (a test hook)
         if (mode == GAME_MODE_DUNGEON && BtEventMode != 0) { // coop-joinfix: the join goes into his scene (37a)
             std::fprintf(stderr, "catchup: the state set is taken mid-scene (script %d, task %d, tick %lld)\n", (int) BtEventInfo.running_script_no,
                          (int) gameTask, (long long) g_link.tick);

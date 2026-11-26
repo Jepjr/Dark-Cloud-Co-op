@@ -48,6 +48,7 @@
 void NetplayTestTick(std::int64_t tick);
 // coop-mergeload (tests): DC_COOP_TEST_P1_SWAP_IN_CATCHUP, at every frame's link tick, the catch-up's included.
 void NetplayTestSwapInCatchup(std::int64_t tick);
+void NetplayTestAtTake(std::int64_t tick); // coop-question418 (DC_NETPLAY_TEST_COMMAND=1:take)
 // coop-fx51b: this copy's catch-up reached its lockstep on that link tick, and a compare of that tick was in sync
 // (DC_NETPLAY_PERTURB_FLOORSLOTS=lockstep).
 void NetplayTestLockstep(std::int64_t tick);
