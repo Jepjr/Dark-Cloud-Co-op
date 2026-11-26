@@ -2124,6 +2124,32 @@ int coop::SeatMember(int player) {
 
 namespace {
 
+// coop-six6 (C3): whether this floor's opening together was on at the seat's last step (its end places the seat: StepSeatBody).
+bool g_seat_in_opening[kMaxPlayers + 1] = {};
+
+} // namespace
+
+// coop-six6reds (test_six6's floor gate alone, red since coop-stayer36: player 3 back on floor 1 from its floor menu, OUT OF SYNC at 420): the
+// opening's latch was this copy's own, and a state set did not carry it. Player 3's copy, arrived on the floor apart, had its own opening on;
+// the group's state set at its J had none, so on that copy alone the opening "ended" at J and stood player 3 at its formation spot, the
+// group's copies leaving it where its stand put it. A state set's apply takes the latch from the set: on for each seat exactly when the set's
+// opening is (FloorIntro and EntranceTogether, the set's own), as every copy of the group had it. DC_COOP_MUTATE=opening_latch_own (twin):
+// this copy's own, as before.
+namespace coop {
+void SeatOpeningsStateSetApplied() {
+    if (Mutated("opening_latch_own")) {
+        return;
+    }
+    const bool on = FloorIntro() && EntranceTogether();
+
+    for (bool &in : g_seat_in_opening) {
+        in = on;
+    }
+}
+} // namespace coop
+
+namespace {
+
 void StepSeatBody(int player, bool playing) {
     BodyScope scope(player - 1);
 
@@ -2220,7 +2246,7 @@ void StepSeatBody(int player, bool playing) {
 
     // coop-six6 (C3, N walkers): this floor's opening together: the seat walks in on its own lane beside the partner's way, with the partner's
     // timing (EntranceSeatPose: walker = its player number), and stands at its spot beside the lead as the opening ends; its pad waits.
-    static bool  in_opening[kMaxPlayers + 1] = {};
+    bool(&in_opening)[kMaxPlayers + 1] = g_seat_in_opening;
     static float opening_near[kMaxPlayers + 1][2] = {};
     float       seat_place[4] = {};
     float       seat_yaw = 0.0f;

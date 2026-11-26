@@ -104,6 +104,8 @@ bool EntrancePartnerHidden();
 bool EntranceSeatPose(int walker, bool end, float *place, float *yaw, int *motion, bool *shown, bool *stays);
 // coop-six6 (C3, N8 on a floor): walker `walker`'s spot as this floor's entrance ends, beside the lead's walk-in's end. False: none recorded.
 bool EntranceArrivalSpot(int walker, float *place, float *yaw);
+// Wave 6: this map's opening has its own rules for players 3-6 (the cave's stairs, the forest's niche, the temple's door, Moon Sea's pad).
+bool SpecialOpening();
 const float *ArrivalRecordEnd(); // the floor's walk-in's end, as recorded (coop_camera.cpp)
 void EntranceBeamsDraw();
 

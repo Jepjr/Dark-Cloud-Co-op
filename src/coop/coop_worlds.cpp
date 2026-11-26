@@ -18284,12 +18284,12 @@ int CoopWorldsPadTakenTake() {
     return Mutated("pad_take_carries") ? 0 : taken;
 }
 
-// coop-hookpads: the press a test's ready answer makes on this copy's own player's pad (OwnInput), from the answer's step while the
-// question is up: Cross on the hand's first row (yes), Circle (no). Only this copy's own player: the lockstep carries it to the others.
+// coop-hookpads: the press a test's ready answer makes on a pad this copy makes (its own player's, OwnInput, or a test seat's, SeatsFill: NetplayCopyMakesPad), from the answer's step while the
+// question is up: Cross on the hand's first row (yes), Circle (no). Only the pads this copy makes: the lockstep carries them to the others.
 std::uint16_t CoopWorldsTestAnswerPress(int player) {
     static bool pressed[coop::kMaxPlayers + 1] = {}; // (this question's press given: once a question, whatever reads the pad again)
 
-    if (player < 1 || player > coop::kMaxPlayers || player != NetplayLocalPlayer() || Mutated("ready_answer_everyone")) {
+    if (player < 1 || player > coop::kMaxPlayers || !NetplayCopyMakesPad(player) || Mutated("ready_answer_everyone")) {
         return 0;
     }
     if (!coop::ready::Asking(player)) {

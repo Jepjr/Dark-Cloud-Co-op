@@ -91,6 +91,8 @@ bool Load(int chara);
 void PartnerSnapshotTexturesOut();
 void PartnerMotionTake(); // coop-p1follows
 void PartnerSnapshotApplied();
+// coop-six6reds: the seats' opening latch as the applied state set has its opening (coop_core.cpp)
+void SeatOpeningsStateSetApplied();
 // coop-keydoor: after a join's apply and its texture re-key, the mod's own draw-only texture blocks out of the table, so each
 // loads again from this copy's files at its next draw (coop_party.cpp).
 void DrawBlocksSnapshotApplied();

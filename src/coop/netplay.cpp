@@ -6472,6 +6472,13 @@ void SeatsFill(std::int64_t at) {
 
             slot.frame = at;
             slot.pad = SeatPad(s, at);
+            // coop-six6reds (test_six6's cave opening, red since coop-hookpads): a test's ready answer is pressed on the pad of the player it
+            // answers for by the copy that makes that pad; a test seat's is made here (SeatPad), and no copy pressed it: players 3-6 in a seats
+            // test never answered, the story start's box waited on them, and the host's Cross took CANCEL. DC_NETPLAY_MUTATE=seat_answer_none
+            // (twin): no press on a seat's pad, as before.
+            if (!NetplayMutated("seat_answer_none")) {
+                slot.pad.buttons |= CoopWorldsTestAnswerPress(s);
+            }
             slot.command = NetCommand{};
         }
     }
@@ -15972,6 +15979,7 @@ void StateSetAfterApply() {
         }
     }
     coop::MembersStateSetApplied(); // coop-memberowner (tests: the members are the set's from here)
+    coop::SeatOpeningsStateSetApplied(); // coop-six6reds
     dc::render::Draw3DStateSetApplied(); // coop-pond: each draw record checked once against its model's bytes (a town's dug ground)
     coop::DrawBlocksSnapshotApplied(); // coop-keydoor: the mod's own draw blocks load again from this copy's files
     if (mode == GAME_MODE_EDIT) {
@@ -16699,7 +16707,14 @@ void StarJoinStart(int k) {
     // arrival some 15 ticks short of J's record tick) and the walk went on at J from J's record tick: on the others' screens it stood still, then
     // jumped some 23 units at J. Its stand is held now and queued at J only when its word says its arrival was over by the state set (0: no
     // walk), as samewalk says: over, the stand; under way, the walk alone. DC_NETPLAY_MUTATE=star_cut_stands_too (twin): the stand at once, as before.
-    const bool cut = back && p >= 3 && mode == GAME_MODE_DUNGEON && LinkPeer().peer_hello.arrival_cut != 0 && !NetplayMutated("star_back_cut_stands");
+    // coop-six6reds (test_six6's Moon Sea take-back, red since coop-gatewalk): on a map with its own opening rules (coop::SpecialOpening: the
+    // cave's stairs, the forest's niche, the temple's door, Moon Sea's pad) players 3-6 take no part in the walk-in (wave 6, Jep 11-23): one back
+    // while its own arrival plays appears at its formation spot behind the lead's walk-in's end (its stand, above), as every 3-6 of that opening
+    // does; it walked on its own lead's walk-in at J, its stand dropped, and ended on the lead. DC_NETPLAY_MUTATE=special_opening_walks (twin):
+    // walks on there too, as before.
+    const bool special = mode == GAME_MODE_DUNGEON && coop::SpecialOpening() && !NetplayMutated("special_opening_walks");
+    const bool cut = back && p >= 3 && mode == GAME_MODE_DUNGEON && !special && LinkPeer().peer_hello.arrival_cut != 0 &&
+                     !NetplayMutated("star_back_cut_stands");
 
     if (stands && !coop::Mutated("seat_stand_own")) {
         NetCommand stand;
@@ -16767,6 +16782,9 @@ void StarJoinStart(int k) {
     g_link.star_hello.cut_walk = sj.cut ? (std::uint8_t) p : 0;
     if (sj.cut) {
         std::fprintf(stderr, "netplay: star: player %d comes back on the floor while its own arrival plays: it walks on from where its screen was, at J\n", p);
+    }
+    if (back && p >= 3 && special && LinkPeer().peer_hello.arrival_cut != 0) {
+        std::fprintf(stderr, "netplay: star: player %d comes back on a floor with its own opening while its own arrival plays: it stands at its formation spot\n", p);
     }
     g_link.star_hello.start_mode = back ? kStarBack : g_link.my_hello.start_mode; // coop-six wave 4 (4g)
     for (int i = 0; i < 5; i++) {
@@ -20936,6 +20954,11 @@ void NetplayPairPartnerTake(int player) {
         std::fprintf(stderr, "netplay: the pair partner is player %d, the host's word with its state set (was %d)\n", player, g_link.pair_partner);
         g_link.pair_partner = player;
     }
+}
+
+// coop-six6reds: netplay.hpp
+bool NetplayCopyMakesPad(int player) {
+    return player == NetplayLocalPlayer() || (SeatsOn() && player >= 3 && player <= coop::kMaxPlayers && g_seats.owner[player] == g_link.player);
 }
 
 bool NetplaySeatPlays(int player) {
