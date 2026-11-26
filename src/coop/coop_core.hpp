@@ -239,6 +239,8 @@ bool BodyStands(int slot);
 // coop-sixlintdown (Jep 11-24, same rules for everyone): whether body slot (1-5: players 2-6) plays on this copy: the one test every
 // per-body loop reads (coop_core.cpp).
 bool BodySlotPlays(int slot);
+bool PlayerBodyPlays(int player); // coop-stayer36c: player 1, the pair partner or a seat in the copies
+int  PairBodySlot();              // coop-stayer36c: the stayer merge handover's body (a joiner's own, the host's pair partner's)
 // coop-sixlintdown: the body slot a player's scope takes, players 1-6: players 2-6 their own (p - 1); player 1 plays the resident's
 // globals and has no slot, so his is the scope outside any (the partner slot), as every caller spelled it.
 inline int ScopeSlotOf(int player) {

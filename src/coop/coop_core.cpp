@@ -976,7 +976,22 @@ bool g_partner_shown = false;
 // presence, apart); players 3-6's while their copies are in this lockstep (NetplaySeatPlays: its 3-6 boundary is the star catch-up's,
 // review-1123-fold-fable).
 bool coop::BodySlotPlays(int slot) {
-    return slot == kPartnerSlot || NetplaySeatPlays(slot + 1); // sixlint: the boundary above (player 2's body predates the seats' lockstep test)
+    // (coop-stayer36c, same rules: the pair partner's body, whoever it is (coop-stayer36b3's NetplayPairPartner); every other player's by the copies)
+    return slot == BodySlotOf(NetplayPairPartner()) || NetplaySeatPlays(slot + 1);
+}
+
+// coop-stayer36c: a player's body plays here: player 1, the pair partner (player 2 unless another linked first) or a seat in the copies.
+bool coop::PlayerBodyPlays(int player) {
+    return player == 1 || player == NetplayPairPartner() || NetplaySeatPlays(player);
+}
+
+// coop-stayer36c: the body a stayer merge's handover makes "the partner": a joiner's copy its own player's (the stayer is this copy), the host
+// the pair partner's (the same body: the stayer is the pair partner). It was slot 1 on every copy: player 3 staying, its handover (a floor's
+// roles swap, a carried event's end) wrote player 2's body on the host and its own on its copy.
+int coop::PairBodySlot() {
+    const int local = NetplayLocalPlayer();
+
+    return BodySlotOf(local >= 2 && local <= kMaxPlayers ? local : NetplayPairPartner());
 }
 
 bool coop::BodyStands(int slot) {

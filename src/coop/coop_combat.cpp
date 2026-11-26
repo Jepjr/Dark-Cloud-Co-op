@@ -4491,7 +4491,7 @@ void PlayerGetsUp(int life) {
 
 int PlayerDownStep() {
     // coop-six6 (B7, D7): every player but player 1 whose body is on the floor may revive him (player 2 as before, players 3-6 by theirs).
-    const auto reviver_plays = [](int r) { return r == 2 || (r >= 3 && NetplaySeatPlays(r) && !Mutated("revive_two_only")); };
+    const auto reviver_plays = [](int r) { return r == NetplayPairPartner() || (NetplaySeatPlays(r) && !Mutated("revive_two_only")); }; // (coop-stayer36c: the pair partner)
 
     if (CurCombat().player_down <= 0) {
         for (int r = 2; r <= kMaxPlayers; r++) {

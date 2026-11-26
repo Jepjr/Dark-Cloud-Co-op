@@ -12248,7 +12248,7 @@ ItemPick g_item_pick;
 // A player linked with this copy on its floor now (players 1 and 2; coop-six6: and players 3-6 with copies of their own in the lockstep).
 bool ItemSceneLinked(int player) {
     // sixlint: players 1 and 2 are the pair's, always linked here; 3-6 when their copy plays (NetplayCopyPlays)
-    return player >= 1 && player <= coop::kMaxPlayers && (player <= 2 || NetplayCopyPlays(player)) && g_state.up && !g_state.apart;
+    return player >= 1 && player <= coop::kMaxPlayers && (player == 1 || player == NetplayPairPartner() || NetplayCopyPlays(player)) && g_state.up && !g_state.apart;
 }
 
 // coop-readyscreen: the keys of the one ready check (coop_ready), stepped from the agreed pads on every linked copy alike, for a
@@ -17192,7 +17192,11 @@ static void SceneHandoverTick() {
         toan[1] = spot[1];
         toan[2] = spot[2];
     }
-    FloorRolesSwap(h.her, h.member, at, rotation[1], toan, h.yaw, false, "her scene's end", "");
+    {
+        coop::BodyScope pair(!Mutated("floor_partner_slot_two") ? coop::PairBodySlot() : coop::CurSlot()); // (coop-stayer36c: as the floor merge's)
+
+        FloorRolesSwap(h.her, h.member, at, rotation[1], toan, h.yaw, false, "her scene's end", "");
+    }
 }
 
 bool CoopWorldsFloorBecomePartner() {
@@ -17259,6 +17263,9 @@ bool CoopWorldsFloorBecomePartner() {
         std::fflush(stderr);
         return true;
     }
+    // (coop-stayer36c: the stayer's own body becomes the partner, its slot on every copy: player 3 staying on a floor wrote player 2's)
+    coop::BodyScope pair(!Mutated("floor_partner_slot_two") ? coop::PairBodySlot() : coop::CurSlot());
+
     if (!FloorRolesSwap(her, member, at, rotation[1], toan, yaw, in_scene, "her floor merge", known ? "" : " (his place not heard: beside her)")) {
         return false;
     }

@@ -596,7 +596,7 @@ bool WalkerPushed(int player, int builder) {
         return false;
     }
     // sixlint: player 2 is in play whenever linked; players 3-6 by NetplaySeatPlays (netplay's 3-6 boundary, a seat's catch-up branch)
-    return player == 2 || (!Mutated("georama_push_seats_off") && NetplaySeatPlays(player));
+    return player == NetplayPairPartner() || (!Mutated("georama_push_seats_off") && NetplaySeatPlays(player)); // (coop-stayer36c: the pair partner, not player 2 alone)
 }
 
 void UnderWalkers(int builder, const CMapParts **under) {

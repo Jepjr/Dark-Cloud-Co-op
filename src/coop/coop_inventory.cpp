@@ -1636,7 +1636,7 @@ void InventoryTestSeatSlot(int player) {
             item = colon != nullptr && (comma == nullptr || colon < comma) ? std::atoi(colon + 1) : (int) ITEM_BREAD;
         }
     }
-    if (item < 0 || (player >= 3 && !NetplaySeatPlays(player)) || OwnBagOf(player) == nullptr) {
+    if (item < 0 || (player >= 2 && player != NetplayPairPartner() && !NetplaySeatPlays(player)) || OwnBagOf(player) == nullptr) { // (coop-stayer36c)
         return;
     }
     P2Bag &bag = *OwnBagOf(player);
@@ -4473,6 +4473,21 @@ std::string PoolsSaid(const FishRecord *records, int present) {
 // (NetplayPartnerLinked: the same tick on every copy) until they leave or drop. (Netplay links two players; a third's seat
 // joins this mask when the link carries one.)
 int FishPresent() {
+    // (coop-stayer36c, same rules: linked, the players in the lockstep's copies, alike on every copy: "player 2 linked" was the host's pair
+    // partner's link on the host and the copy's own on player 2's, so a player 2 coming back to the host and player 3 took the state set with
+    // the pools present 0b11 where the group's said 0b01, its replay parting there. DC_COOP_MUTATE=fish_present_two (twin): as before.)
+    // (a pair's catch-up keeps the rule below: the host's recording was its own, alone, as the joiner's replay of it; a star joiner's replay
+    // plays the group's copy set, NetplayStarReplaying)
+    if (NetplayLinkUp() && (!NetplayCatchUnderWay() || NetplayStarReplaying()) && !Mutated("fish_present_two")) {
+        int bits = 0;
+
+        for (int p = 1; p <= kMaxPlayers; p++) {
+            bits |= NetplayCopyPlays(p) ? 1 << (p - 1) : 0;
+        }
+        if (bits != 0) {
+            return bits;
+        }
+    }
     // (coop-fishpools2: apart the link is down, but both players are still in the game, each in their own world)
     return NetplayPartnerLinked() || (CoopWorldsApart() && !Mutated("fishpools_apart_off")) ? 0b11 : 0b01;
 }

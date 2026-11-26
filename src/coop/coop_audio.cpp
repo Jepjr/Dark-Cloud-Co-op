@@ -259,7 +259,7 @@ const float *PlayerStands(int p) {
     // from his camera, far from her: too faint to hear. DC_COOP_AUDIO_MUTATE=split_partner_hidden (twin): drawn this tick, as before.
     // coop-foldaudio (v0.3 same rules): every other player where its own body stands (players 3-6 stood nowhere: a sound of theirs
     // was placed at the lowest output's player). DC_COOP_AUDIO_MUTATE=voice_two_only (twin): player 2's alone, as before.
-    if (p < 2 || p > kMaxPlayers || (p >= 3 && (AudioMutated("voice_two_only") || !NetplaySeatPlays(p)))) {
+    if (p < 2 || p > kMaxPlayers || (p != NetplayPairPartner() && (AudioMutated("voice_two_only") || !NetplaySeatPlays(p)))) { // (coop-stayer36c: the pair partner)
         return nullptr;
     }
     BodyScope body(BodySlotOf(p));
@@ -1590,7 +1590,7 @@ void CoopAudioStep() {
     // own: a star copy's or a test seat's). Only player 2's stepped: players 3-6 swung, were hurt and fell without a voice, and
     // there was one co-op voice bank. DC_COOP_AUDIO_MUTATE=voice_two_only (twin): player 2's alone, as before.
     for (int player = 2; player <= (AudioMutated("voice_two_only") ? 2 : kMaxPlayers); player++) {
-        if (player >= 3 && !NetplaySeatPlays(player)) {
+        if (player != NetplayPairPartner() && !NetplaySeatPlays(player)) { // (coop-stayer36c: the pair partner)
             continue;
         }
         BodyScope body(BodySlotOf(player));

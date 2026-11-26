@@ -9397,7 +9397,11 @@ static void StepTownWalkers(bool stand = false, bool her_walk = false) {
         // (every walker whose town body plays here, TownBodyPlays: players 3-6 by the lockstep's copies, player 2 when her prologue says her walk
         // is due: her presence, her copy apart)
         // (coop-stayer36b step 3: her_walk is the pair partner's, whoever it is)
-        if (!TownBodyPlays(player) || !(NetplaySeatPlays(player) || (her_walk && player == NetplayPairPartner() && !Mutated("walk_fold_skip_two")))) {
+        // (coop-stayer36c: a pair partner past player 2 walks as a seat does while linked: PartnerStep is player 2's prologue alone, and a
+        // partner 3 was never stepped in the house: it stood where the merge put it on every copy. DC_NETPLAY_MUTATE=pair_partner_stands (twin).)
+        const int  partner = NetplayPairPartner();
+        const bool partner_walks = player == partner && (partner == 2 ? her_walk : NetplayLinkUp() && !NetplayMutated("pair_partner_stands")); // sixlint: (PartnerStep's)
+        if (!TownBodyPlays(player) || !(NetplaySeatPlays(player) || (partner_walks && !Mutated("walk_fold_skip_two")))) {
             continue;
         }
         TownWalkerStep(player, stand);
@@ -13937,8 +13941,8 @@ void CoopTownOwnCameraAfter() {
 bool CoopTownBecomePartner(const float *toan, float yaw) {
     // coop-stayer36b (step 2, same rules): the stayer's skin becomes its own body, whichever player stayed (player 2's slot 1, as before; players
     // 3-6 their own). DC_NETPLAY_MUTATE=stayer_source_two_only (twin): the slot in scope (player 2's), as before.
-    const int        local = NetplayLocalPlayer();
-    coop::BodyScope own(local >= 2 && local <= coop::kMaxPlayers && !NetplayMutated("stayer_source_two_only") ? coop::BodySlotOf(local) : coop::CurSlot());
+    // (coop-stayer36c: on every copy the same body, coop::PairBodySlot: a carried event's deferred swap runs it on the host too, which took slot 1)
+    coop::BodyScope own(!NetplayMutated("stayer_source_two_only") ? coop::PairBodySlot() : coop::CurSlot());
 
     if (Chara == nullptr || Chara->frame == nullptr || CurTown().loaded < 0 || CurTown().body == nullptr || CurTown().body->frame == nullptr) {
         std::printf("coop: her merge: no skin to become the partner (loaded %d)\n", CurTown().loaded);

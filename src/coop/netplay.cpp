@@ -4289,10 +4289,27 @@ bool Begin(const NetplayHello &mine) {
     // takes the host's word from its tick packets)
     g_link.copies = (std::uint8_t) (CopyBit(g_link.player) | CopyBit(peer_player));
     g_link.copies_since = 0;
+    // (coop-stayer36c, part B's group re-forming: the host linking another player than its last pair partner (that one apart elsewhere, the
+    // link given to the player in its zone, coop-stayer36b2): the last partner is a player apart from the new group, taken back by StarBack once
+    // in its place, as a split of a group marks the leaver (NetplayGoApart leaves a pair's alone). Unmarked, the host read its Hello from town as a
+    // new player's join under way, served a catch-up its copy never asked for and gave it up every 30 s. DC_NETPLAY_MUTATE=pair_left_forgotten.)
+    // (only a partner this host was linked with: a lone host's first link with player 3 (peerfold's 3-then-2) has no last partner, player 2
+    // then a fresh joiner, not one apart)
+    static int last_linked_partner = 0;
+
+    if (const int was = last_linked_partner; g_link.player == 1 && was >= 2 && was <= coop::kMaxPlayers && was != peer_player &&
+                                              PeerOfPlayer(was) >= 0 && !NetplayMutated("pair_left_forgotten")) {
+        g_link.star_left |= CopyBit(was);
+        std::fprintf(stderr, "netplay: star: player %d, this host's last pair partner, is apart from the group the host links with player %d: taken back "
+                             "when in its place\n", was, peer_player);
+    }
     // (coop-stayer36b step 3: the pair partner for this link's life: the host's other end, the joiner itself; a star joiner's is the host's
     // word with its state set)
     // (a joiner: the host's word in the Hello it links with: a star joiner past the pair, linked at the start with no state set, named itself
     // and its bodies parted at the first checksum (test_groups' third=True starts); none said, its own: the pair's joiner)
+    if (g_link.player == 1) {
+        last_linked_partner = peer_player;
+    }
     g_link.pair_partner = g_link.player == 1 ? (peer_player >= 2 && peer_player <= coop::kMaxPlayers ? peer_player : 2) // sixlint: (the default's)
                           : LinkPeer().peer_hello.pair_partner >= 2 && LinkPeer().peer_hello.pair_partner <= coop::kMaxPlayers ? LinkPeer().peer_hello.pair_partner
                                                                                                                                 : g_link.player;
@@ -7133,7 +7150,9 @@ void Send(std::int64_t newest = -1, Packet *kept = nullptr) {
 
     // coop-six wave 3 (T5, the star): the host's packet goes to every other joiner in the lockstep too, each with its own echo
     // (its round trip) and, until its ticks come, the Hello the host linked with.
-    for (int p = 3; g_link.player == 1 && g_link.cur_peer == 0 && StarCopies() && p <= coop::kMaxPlayers; p++) {
+    // (coop-stayer36c: player 2 too when it is no pair partner (peer 0's is above): a player 2 back into the host and player 3's group, at peer
+    // 1, had none of the host's tick packets, waited on its pads every tick and was held again and again. DC_NETPLAY_MUTATE=pair_left_forgotten.)
+    for (int p = NetplayMutated("pair_left_forgotten") ? 3 : 2; g_link.player == 1 && g_link.cur_peer == 0 && StarCopies() && p <= coop::kMaxPlayers; p++) {
         const int k = PeerOfPlayer(p);
 
         if (k <= 0 || ((g_link.copies | (g_link.copies_next_from >= 0 ? g_link.copies_next : 0)) & CopyBit(p)) == 0) {
@@ -10017,7 +10036,12 @@ void ReceivePass(std::chrono::steady_clock::time_point pass_from) {
         // (coop-mainreds: peer 0 too, since coop-stayer36b2 gives it to a player past 2 apart where player 2 plays elsewhere: player 3's call from
         // apart came by the pair's way, taken as player 2's (test_sixapart's gate call, red since). DC_NETPLAY_MUTATE=peer0_as_player_two
         // (twin): peer 0's by the pair's way, as before.)
-        if (g_link.player == 1 && (from > 0 || !NetplayMutated("peer0_as_player_two")) && LinkPeer().player >= 3 && (int) player != LinkPeer().player &&
+        // (coop-stayer36c: and player 2 when it is no pair partner, a seat past another one (player 3 linked first): its worlds words name it 2
+        // as its role, its link's player too, so the two-player test let them by to the pair's way and they were dropped there: its presence apart
+        // never reached its star row and StarBack never took it back. DC_NETPLAY_MUTATE=pair_left_forgotten (twin): as before.)
+        const bool seat_two = LinkPeer().player == 2 && NetplayPairPartner() != 2 && !NetplayMutated("pair_left_forgotten"); // sixlint: player 2 as a seat (above)
+        if (g_link.player == 1 && (from > 0 || !NetplayMutated("peer0_as_player_two")) &&
+            ((LinkPeer().player >= 3 && (int) player != LinkPeer().player) || (seat_two && from > 0)) &&
             CoopWorldsStarReceive(LinkPeer().player, magic, buffer, got)) {
             LinkPeer().heard_datagrams++;
             continue;
@@ -20178,6 +20202,23 @@ void NetplayTick() {
                     Receive(); // (what the other copies said while this one stalled)
                 }
                 break;
+            }
+            // (coop-stayer36c: a wait past half a second says whose pad of the tick is missing here, once a tick, with that ring's newest frame)
+            if (static std::int64_t said_missing = -1; said_missing != tick && std::chrono::steady_clock::now() - wait_start > std::chrono::milliseconds(500)) {
+                said_missing = tick;
+                const std::uint8_t copies = CopiesAt(tick);
+
+                for (int p = 1; p <= coop::kMaxPlayers; p++) {
+                    if (p != g_link.player && (copies & CopyBit(p)) != 0 && tick >= g_link.live_from[p - 1] && PadSlot(p, tick).frame != tick && !HostHolds(p, tick)) {
+                        std::int64_t newest = -1;
+
+                        for (int i = 0; i < kRing; i++) {
+                            newest = std::max(newest, PadSlot(p, (std::int64_t) i).frame);
+                        }
+                        std::fprintf(stderr, "netplay: the wait for tick %lld: player %d's pad not here after 500 ms (its ring's newest frame %lld, its own from %lld)\n",
+                                     (long long) tick, p, (long long) newest, (long long) g_link.live_from[p - 1]);
+                    }
+                }
             }
             if (StarWaitStep(tick, star_checks)) { // coop-six wave 3 (T9): a star joiner gone: the set changed
                 if (!g_link.up) {
