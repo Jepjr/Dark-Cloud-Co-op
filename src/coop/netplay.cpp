@@ -5597,6 +5597,16 @@ void TestPartnerTick(std::int64_t tick, const char *where) {
                  (unsigned) g_link.synced[0].buttons, (int) g_link.synced[0].left_x, (int) g_link.synced[0].left_y, (int) g_link.synced[0].steer);
 }
 
+// coop-p2body: every part of stage 2 (the partner) on this copy, field by field, so two copies' lines show which one parts.
+void ReplayStageTwoSay(std::int64_t tick, const char *how) {
+    std::fprintf(stderr, "catchup: replay sum at tick %lld (%s, player %d), stage 2 here: out %g (%a %a %a) partner (%a %a %a) member %d down %d choice %d down left %08x "
+                         "revive %d held out %d hand %d %a town modes %08x pond %08x menus %08x present %08x seats %08x\n",
+                 (long long) tick, how, g_link.player, g_parts.partner_out[0], g_parts.partner_out[1], g_parts.partner_out[2], g_parts.partner_out[3], g_parts.partner[0],
+                 g_parts.partner[1], g_parts.partner[2], g_parts.partner_chara, g_parts.partner_down, g_parts.partner_choice, (unsigned) g_parts.partner_left,
+                 g_parts.partner_revive, g_parts.held_out, g_parts.hand_motion, g_parts.hand_time, g_parts.town_modes, g_parts.pond, g_parts.in_menu,
+                 g_parts.present, g_parts.seats);
+}
+
 // The joiner's replay, at its checksum of tick: the host's of the same tick, if the recording has it: alike, or the first stage that differs.
 void ReplaySumCompare(std::int64_t tick, std::uint32_t sum) {
     TestPartnerTick(tick, "replay");
@@ -5625,6 +5635,9 @@ void ReplaySumCompare(std::int64_t tick, std::uint32_t sum) {
             g_host_sum_parted = g_host_sum_parted || stage != nullptr;
         } else if (stage == nullptr) {
             std::fprintf(stderr, "catchup: replay sum at tick %lld alike with the host's (%08x)\n", (long long) tick, sum);
+            if (static const bool parts_ticks = TestEnv("DC_NETPLAY_TEST_PARTS_TICKS") != nullptr; parts_ticks) {
+                ReplayStageTwoSay(tick, "alike"); // coop-p2body (tests: the alike copy's, beside a parted one's)
+            }
         } else {
             std::fprintf(stderr, "catchup: replay sum at tick %lld PARTS from the host's: %08x, the host's %08x; first differing stage %s; stages here %08x %08x %08x, "
                                  "the host's %08x %08x %08x%s%s\n",
@@ -5643,6 +5656,9 @@ void ReplaySumCompare(std::int64_t tick, std::uint32_t sum) {
 
                 std::fprintf(stderr, "catchup: replay sum at tick %lld, stage 1's parts: rand %08x (the host's %08x), task/view/event %06x (%06x); carried parts that differ: %s\n",
                              (long long) tick, g_parts.rand, host.rand, modes, host.modes, differ.empty() ? "none" : differ.c_str());
+            }
+            if (host.stages[0] == g_parts.stages[0] && host.stages[1] != g_parts.stages[1]) {
+                ReplayStageTwoSay(tick, "parts"); // coop-p2body
             }
             if (host.has_parts) { // (inside stage 2: the seats' part, the town's modes, the menus' bits, the presentation)
                 std::fprintf(stderr, "catchup: replay sum at tick %lld, stage 2's parts: seats %08x (the host's %08x), town modes %08x (%08x), menus %08x (%08x), "
@@ -5926,7 +5942,13 @@ std::uint32_t Checksum() {
     hash.Add(partner_state.loaded_chara);
     hash.Add(partner_state.down);
     hash.Add(partner_state.choice);
-    g_parts.partner_left = (int) partner_state.down_left;
+    {
+        // (coop-p2body: the members' ticks lying down, summed for the log; the cast said the array's address)
+        Hash left;
+
+        left.Add(partner_state.down_left);
+        g_parts.partner_left = (int) left.value;
+    }
     g_parts.partner_revive = (int) partner_state.revive;
     hash.Add(partner_state.down_left);
     hash.Add(partner_state.revive);
@@ -19715,6 +19737,18 @@ void NetplayTick() {
                          (unsigned) g_link.synced[2].buttons, (int) g_link.synced[2].left_x, (int) g_link.synced[2].left_y, (unsigned) g_link.synced[3].buttons,
                          (int) g_link.synced[3].left_x, (int) g_link.synced[3].left_y, (unsigned) g_link.synced[4].buttons, (int) g_link.synced[4].left_x,
                          (int) g_link.synced[4].left_y, (unsigned) g_link.synced[5].buttons, (int) g_link.synced[5].left_x, (int) g_link.synced[5].left_y);
+            // (coop-p2body: and stage 1's carried parts and every part of stage 2, so the line names the field a copy parts on)
+            std::string carried;
+
+            for (int c = 0; c < CarriedCount() && c < 16; c++) {
+                char one[48];
+
+                std::snprintf(one, sizeof one, "%s%s %08x", c == 0 ? "" : ", ", CarriedName(c), g_parts.carried[c]);
+                carried += one;
+            }
+            std::fprintf(stderr, "netplay: test: tick parts %lld (player %d): rand %08x task %d; carried: %s\n", (long long) tick, g_link.player, g_parts.rand,
+                         g_parts.task, carried.c_str());
+            ReplayStageTwoSay(tick, "lockstep");
         }
     }
     if (tick > 0 && tick % kChecksumTicks != 0 && StarJoinRecording()) {
