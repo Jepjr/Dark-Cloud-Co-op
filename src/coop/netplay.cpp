@@ -2388,6 +2388,13 @@ InputPadState OwnInput(int player) {
     const int     pad = OwnPad(player);
     InputPadState state = pad >= 0 ? InputGetPad(pad) : Neutral();
 
+    // coop-splitcard: player 1's own game under its held area card (the split screen's first load still waiting for a pane): no press
+    // reaches it, as under the card of a load
+    if (SplitFirstLoadCardHeld()) {
+        state = Neutral();
+        state.connected = pad >= 0;
+        return state;
+    }
 
     // coop-ingamelobby stage 3: held under another split player's shared lobby screen, this player's game gets no press (they are in
     // a menu: the pause rule) and the newly pressed ones go to that lobby (any pane-mate can move its rows, change the layout, close it).
@@ -3311,6 +3318,7 @@ void JoinLoadAck(const Ack &ack) {
 // DC_NETPLAY_MUTATE=beside_after_card (twin): no preload and no netplay under the card, as before.
 constexpr std::uint8_t  kJoinBeside = 4;      // the window's Hello: at its title, starts with the host: its checkpoint, please
 constexpr std::uint8_t  kJoinPreloads = 5;    // the host's Hello: take my checkpoint's pieces (no link yet)
+constexpr std::uint8_t  kJoinStill = 6;       // coop-splitcard: the window's Hello: standing still on the checkpoint's load (fresh, its digest)
 constexpr std::uint32_t kPreloadBlobTick = 2; // the pieces' tick word on the join's load channel
 
 struct Preload {
@@ -3330,9 +3338,13 @@ struct Preload {
     bool                                  left = false;
     bool                                  shown = false;
     std::int64_t                          left_at = 0;
+    // coop-splitcard (the alike start): standing still where its load of the checkpoint left it, its Hellos fresh (PreloadStandStill)
+    bool                                  still = false;
+    bool                                  still_done = false;
 };
 
 Preload g_preload;
+std::int64_t g_mode_frames = 0; // coop-splitcard: this mode's frames begun (NetplayFrameStart), 0 again as a mode ends
 
 void LeaveForState(const std::vector<unsigned char> &state, const char *cause, const char *site);
 
@@ -3375,6 +3387,18 @@ bool PreloadBlack() {
     return true;
 }
 
+void          CarriedTake(std::vector<unsigned char> &state);       // (below, with the list)
+void          CarriedPut(const std::vector<unsigned char> &state);  // (below)
+std::uint32_t CarriedHash(std::uint32_t *each);                     // (below)
+void          CarriedSay(long long frame, const std::uint32_t *each); // (below)
+
+// coop-splitcard: the alike start's digest: the state's (NetplayStateDigest: the save, rand, the place) and the carried parts' (members...)
+std::uint64_t StillDigest() {
+    const std::uint32_t carried = CarriedHash(nullptr);
+
+    return NetplayStateDigest() ^ ((std::uint64_t) carried << 32 | carried);
+}
+
 // The host (Listen, under its card too): a window's ask while its checkpoint's place still loads. True while it sends.
 bool PreloadHostAnswers() {
     const NetplayHello &peer = LinkPeer().peer_hello;
@@ -3397,6 +3421,11 @@ bool PreloadHostAnswers() {
         return false;
     }
     g_preload.out = g_solo.checkpoint;
+    // coop-splitcard (the alike start): with this copy's carried parts (what a resync carries beside the save: the players' members as its
+    // load set them, the fishing records...), put on the window as it stands still, so the two are alike there. DC_NETPLAY_MUTATE=still_uncarried (twin).
+    if (!NetplayMutated("still_uncarried")) {
+        CarriedTake(g_preload.out);
+    }
     g_preload.sending = true;
     g_preload.to_session = peer.session;
     g_preload.began = std::chrono::steady_clock::now();
@@ -3450,7 +3479,8 @@ void PreloadHostTick() {
 
 // The window: a piece of the host's checkpoint (its Receive, before the link's own filter).
 void PreloadPiece(const Chunk &chunk) {
-    if (g_link.player != 2 || g_preload.left || g_link.up || g_links_up > 0 || mode != GAME_MODE_TITLE || chunk.session != LinkPeer().peer_hello.session ||
+    // (coop-splitcard: every window past player 2 too, PreloadStarTick; DC_NETPLAY_MUTATE=preload_star_off (twin): player 2's alone, as before)
+    if (g_link.player == 1 || (g_link.player != 2 && NetplayMutated("preload_star_off")) || g_preload.left || g_link.up || g_links_up > 0 || mode != GAME_MODE_TITLE || chunk.session != LinkPeer().peer_hello.session ||
         LinkPeer().peer_hello.start_mode != kJoinPreloads || chunk.total == 0 || chunk.total > (std::uint32_t) kChunks * kChunkBytes || chunk.count == 0 ||
         chunk.index >= chunk.count) {
         return;
@@ -3495,12 +3525,109 @@ void PreloadPiece(const Chunk &chunk) {
 }
 
 // The host: the window's acknowledgement of the checkpoint's pieces.
+struct PreloadStar; // coop-splitcard (below)
+NetplayHello HelloMake(bool fresh); // (below)
+void PreloadStarAck(const Ack &ack);
+
 void PreloadAck(const Ack &ack) {
+    PreloadStarAck(ack); // coop-splitcard: a window past player 2's (its peer's scope)
     if (g_link.player != 1 || !g_preload.sending || ack.session != g_preload.to_session || ack.tick != kPreloadBlobTick) {
         return;
     }
     for (int i = 0; i < kChunks / 32; i++) {
         g_preload.held[i] |= ack.held[i];
+    }
+}
+
+// coop-splitcard (the alike start, three panes and more): player 2's window took the host's checkpoint under his card (the preload), and every
+// other window of the split screen (players 3-6, star peers) joined by a state set after player 2's catch-up, the card held past the host's load
+// for it (741 ms). Each window past player 2 now takes the same checkpoint the same way, all at once, its own pieces to its own peer, so each
+// stands still at its load's end alike and the host links them all at its tick 0 (BeginStar's alike start).
+struct PreloadStar {
+    bool                                  sending = false;
+    std::uint32_t                         to_session = 0;
+    std::uint32_t                         done_session = 0;
+    std::uint32_t                         held[kChunks / 32] = {};
+    std::chrono::steady_clock::time_point began{};
+    std::chrono::steady_clock::time_point hello_at{};
+    PieceSender                           pieces;
+};
+PreloadStar                g_preload_star[kNetSocketPeers];
+std::vector<unsigned char> g_preload_star_out; // (the checkpoint and the carried parts, one for every window past player 2)
+
+void PreloadStarAck(const Ack &ack) {
+    const int k = g_link.cur_peer;
+
+    if (g_link.player != 1 || k <= 0 || k >= kNetSocketPeers || !g_preload_star[k].sending || ack.session != g_preload_star[k].to_session ||
+        ack.tick != kPreloadBlobTick) {
+        return;
+    }
+    for (int i = 0; i < kChunks / 32; i++) {
+        g_preload_star[k].held[i] |= ack.held[i];
+    }
+}
+
+// The host, every pass while it listens: a window past player 2 at its title asking for the checkpoint gets it, as player 2's does.
+void PreloadStarTick() {
+    if (!PreloadOn() || g_link.player != 1 || g_link.up || g_links_up > 0 || NetplayMutated("preload_star_off")) {
+        return;
+    }
+    const auto now = std::chrono::steady_clock::now();
+
+    for (int k = 1; k < kNetSocketPeers; k++) {
+        PreloadStar &ps = g_preload_star[k];
+
+        if (g_link.peers[k].player == 0) { // (peer 0 is player 2's: PreloadHostTick)
+            continue;
+        }
+        PeerScope           scope(k);
+        const NetplayHello &peer = LinkPeer().peer_hello;
+
+        if (!ps.sending) {
+            if (peer.start_mode != kJoinBeside || peer.session == 0 || peer.session == ps.done_session || !g_solo.due || g_solo.on || g_solo.replay ||
+                g_solo.checkpoint.empty()) {
+                continue;
+            }
+            if (g_preload_star_out.empty()) {
+                g_preload_star_out = g_solo.checkpoint;
+                if (!NetplayMutated("still_uncarried")) {
+                    CarriedTake(g_preload_star_out);
+                }
+            }
+            if (g_preload_star_out.size() > (std::size_t) kChunks * kChunkBytes) {
+                ps.done_session = peer.session;
+                continue;
+            }
+            ps = PreloadStar{};
+            ps.sending = true;
+            ps.to_session = peer.session;
+            ps.began = now;
+            std::fprintf(stderr, "netplay: preload: player %d's window (session %08x) takes this copy's checkpoint now too, %zu bytes, while this copy's "
+                                 "place loads [t %lld]\n",
+                         g_link.peers[k].player, (unsigned) peer.session, g_preload_star_out.size(), LogMs());
+        }
+        const std::uint32_t count = (std::uint32_t) ((g_preload_star_out.size() + kChunkBytes - 1) / kChunkBytes);
+        std::uint32_t       held = 0;
+
+        for (std::uint32_t i = 0; i < count; i++) {
+            held += (ps.held[i / 32] >> (i % 32)) & 1u;
+        }
+        if (held >= count || g_solo.on) {
+            std::fprintf(stderr, "netplay: preload: %s (player %d): %u of %u pieces held, %u sent in %lld ms [t %lld]\n",
+                         held >= count ? "the window holds the checkpoint" : "this copy's tick 0 came first (the join goes as before)", g_link.peers[k].player,
+                         held, count, ps.pieces.sends, (long long) std::chrono::duration_cast<std::chrono::milliseconds>(now - ps.began).count(), LogMs());
+            ps.sending = false;
+            ps.done_session = ps.to_session;
+            continue;
+        }
+        if (now - ps.hello_at >= std::chrono::milliseconds(50)) { // (its word: take my pieces, kJoinPreloads, as player 2's Hellos say it)
+            NetplayHello hello = HelloMake(false);
+
+            hello.start_mode = kJoinPreloads;
+            LinkSend(&hello, sizeof hello);
+            ps.hello_at = now;
+        }
+        SendPieces(ps.pieces, g_preload_star_out, ps.held, kPreloadBlobTick, kLoadPieceMagic);
     }
 }
 
@@ -3523,6 +3650,9 @@ std::uint8_t JoinLoadHelloWord() {
     }
     if (g_joinload.loaded) {
         return kJoinLoaded;
+    }
+    if (g_preload.still) {
+        return kJoinStill; // coop-splitcard
     }
     if (JoinLoadStartsWithHost()) {
         static bool said = false;
@@ -4299,7 +4429,12 @@ bool JoinByHostTest() {
 }
 
 NetplayHello HelloMake(bool fresh) {
-    NetplayHello hello = NetplayHelloMake(g_link.player, g_link.delay, g_link.session, fresh);
+    // coop-splitcard: a window standing still on the host's checkpoint is at its first ready tick: its Hellos fresh, with its digest
+    NetplayHello hello = NetplayHelloMake(g_link.player, g_link.delay, g_link.session, fresh || (g_link.player != 1 && g_preload.still));
+
+    if (g_link.player != 1 && g_preload.still) {
+        hello.digest = StillDigest(); // (its carried parts too: the host's, put as it stood still)
+    }
 
     if ((LateJoinTestTick() > 0 || JoinByHostTest()) && g_links_up == 0) {
         hello.stayer = 0;
@@ -4464,11 +4599,22 @@ void StarRefuse(int p, const std::string &refusal) {
     coop::lobby::SeatFreed(p, false, refusal.c_str());
 }
 
-bool BeginStar(const NetplayHello &mine) {
+bool StillHelloAlike(const NetplayHello &mine, const NetplayHello &peer); // coop-splitcard (below)
+
+bool BeginStar(const NetplayHello &mine, bool still_only) {
     for (int p = 3; g_link.player == 1 && p <= coop::kMaxPlayers; p++) {
         const int k = PeerOfPlayer(p);
 
         if (!StarJoinerAllowed(p) || k <= 0) {
+            continue;
+        }
+        // (coop-splitcard, the alike start: only the windows standing still on this copy's checkpoint, alike; the others join later)
+        if (still_only && !StillHelloAlike(mine, g_link.peers[k].peer_hello)) {
+            const NetplayHello &peer = g_link.peers[k].peer_hello;
+
+            std::fprintf(stderr, "netplay: still start: fallback: player %d's window %s: it joins by the state set\n", p,
+                         peer.start_mode != kJoinStill ? "is not standing still at this copy's tick 0 (slow, or no window of this PC's)"
+                                                       : "stands still but its digest differs");
             continue;
         }
         PeerScope         scope(k);
@@ -4577,7 +4723,105 @@ bool Handshake() {
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
 
-    return Begin(mine) && BeginStar(mine);
+    return Begin(mine) && BeginStar(mine, false);
+}
+
+// coop-splitcard (Jep's 11-23 playtest: the first load showed player 1's game before every pane's character was in; the card held over it since
+// lasted 680-750 ms past his load, each pane linked by a state set, the third only once the second's was over). Every pane's window takes the
+// host's checkpoint under his card (the preload) and loads it there; the host loads the same place from the same state. Each window now stands
+// still at the end of its load (its first frame there: no tick played) and says so, fresh, with its digest (kJoinStill); the host, at the same
+// point of its own (its place's first frame, before its tick 0), links every window standing alike at once, as two copies started together
+// link (Begin's and BeginStar's alike start): one lockstep from tick 0, no catch-up and no state set. A window not standing still or not alike
+// joins as before (the host's tick-0 link by the state set, under the card). DC_NETPLAY_MUTATE=still_start_off (twin): as before.
+constexpr std::int64_t kStillMs = 15000; // a window stands still this long at most (the host's card is ~7 s): then it plays on
+
+// Test hook (DC_NETPLAY_TEST_START_BY_STATE=1, the host and its windows: they inherit it): no window stands still, the host links none before
+// its tick 0: every pane joins by the host's state set (the way a window too slow or not alike goes), its card held over that.
+bool StartByStateTest() {
+    static const bool on = TestEnvOn("DC_NETPLAY_TEST_START_BY_STATE");
+
+    return on;
+}
+
+void Listen();            // (below)
+bool AtCheckpointPlace(); // (below)
+
+bool StillHelloAlike(const NetplayHello &mine, const NetplayHello &peer) {
+    return peer.start_mode == kJoinStill && peer.fresh != 0 && mine.fresh != 0 && peer.digest == mine.digest;
+}
+
+// The window (player 2 or past it), its load of the host's checkpoint done: it stands still till the host links it (its Hellos go on).
+void PreloadStandStill() {
+    if (g_link.player == 1 || !g_preload.left || g_preload.still_done || g_link.up || g_links_up > 0 || !g_link.listening || g_link.dead ||
+        g_mode_frames < 1 || (mode != GAME_MODE_EDIT && mode != GAME_MODE_DUNGEON) || !PreloadOn() || NetplayMutated("still_start_off") || StartByStateTest()) {
+        return;
+    }
+    g_preload.still_done = true;
+    g_preload.still = true;
+    CarriedPut(g_preload.in); // (the host's carried parts as its preload began, after this load: CarriedTake in PreloadHostAnswers)
+    const std::int64_t from = NowMs();
+    std::uint32_t      each[16] = {};
+
+    CarriedHash(each);
+    CarriedSay(0, each);
+    std::fprintf(stderr, "netplay: preload: this window stands still where its load of the host's checkpoint left it (digest %016llx, mode %d map %d) till "
+                         "the host links it [t %lld]\n",
+                 (unsigned long long) StillDigest(), (int) mode, (int) MapNo, LogMs());
+    g_link.hello_due = {}; // (its first fresh Hello now)
+    while (!g_link.up && !g_link.dead && NowMs() - from < kStillMs && !QaStopInWait()) {
+        Listen();
+        if (g_link.up) {
+            break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    g_preload.still = false;
+    if (g_link.up) {
+        std::fprintf(stderr, "netplay: preload: this window linked after standing still %lld ms (%s) [t %lld]\n", (long long) (NowMs() - from),
+                     g_link.awaiting_sync ? "not alike: the host's state comes" : "alike: the lockstep from tick 0", LogMs());
+    } else {
+        std::fprintf(stderr, "netplay: preload: this window stood still %lld ms unlinked: it plays on (the host's state set lands over it) [t %lld]\n",
+                     (long long) (NowMs() - from), LogMs());
+    }
+}
+
+// The host, its place's first frame (SoloTick's tick 0 is next): player 2's window stands still on this copy's checkpoint, alike.
+bool StillStartHere() {
+    if (g_link.player != 1 || g_links_up > 0 || !PreloadOn() || !g_solo.due || g_solo.on || g_solo.replay || !AtCheckpointPlace() ||
+        NetplayMutated("still_start_off") || StartByStateTest()) {
+        return false;
+    }
+    // (a window that took this copy's checkpoint but is not standing still at this copy's tick 0: too slow; it joins by the state set)
+    if (LinkPeer().peer_hello.start_mode != kJoinStill) {
+        static std::uint32_t said = 0;
+
+        if (g_preload.done_session != 0 && said != g_preload.done_session) {
+            said = g_preload.done_session;
+            std::fprintf(stderr, "netplay: still start: fallback: player 2's window is not standing still at this copy's tick 0 (slow: its Hello's word %d): "
+                                 "it joins by the state set\n",
+                         (int) LinkPeer().peer_hello.start_mode);
+        }
+        return false;
+    }
+    NetplayHello mine = HelloMake(true);
+
+    mine.digest = StillDigest();
+    if (!StillHelloAlike(mine, LinkPeer().peer_hello)) {
+        static std::uint32_t said = 0;
+
+        if (said != LinkPeer().peer_hello.session) {
+            said = LinkPeer().peer_hello.session;
+            std::fprintf(stderr, "netplay: still start: fallback: player 2's window stands still but not alike (its digest %016llx, this copy's %016llx, the state's "
+                                 "alone %016llx): it joins by the state set\n",
+                         (unsigned long long) LinkPeer().peer_hello.digest, (unsigned long long) mine.digest, (unsigned long long) NetplayStateDigest());
+            std::uint32_t each[16] = {};
+
+            CarriedHash(each);
+            CarriedSay(0, each);
+        }
+        return false;
+    }
+    return true;
 }
 
 // Playing alone: twice a second a Hello goes to the other copy, and one from a session not yet tried
@@ -4637,6 +4881,7 @@ void Listen() {
     }
     JoinLoadHostTick(); // coop-joinload: the host's load pieces to a joiner, while they go
     PreloadHostTick();  // coop-p2boot: the checkpoint's pieces to a window that starts with this copy
+    PreloadStarTick(); // coop-splitcard: and to every window past player 2
     JoinLoadTestTable(); // (its test hook)
 
     // The internet address arrived (STUN): the waiting line shows it.
@@ -4757,6 +5002,16 @@ void Listen() {
                          fresh ? "come in this pass" : "already heard", (unsigned) LinkPeer().peer_hello.session, LogMs());
         }
     }
+    // coop-splitcard (the alike start): or before its tick 0, its window standing still alike: the link goes on now, from tick 0 together
+    const bool still_start = StillStartHere();
+
+    if (still_start) {
+        LinkPeer().peer_hello_got = true;
+        RememberPeerName(); // coop-areanotice
+        std::fprintf(stderr, "netplay: still start: player 2's window stands still on this copy's checkpoint, alike: the link goes on before tick 0 (session "
+                             "%08x) [t %lld]\n",
+                     (unsigned) LinkPeer().peer_hello.session, LogMs());
+    }
 
     if (card_holds) {
         static bool told = false;
@@ -4797,7 +5052,7 @@ void Listen() {
     // coop-p2boot: a window that starts with this copy takes the checkpoint now, its place loaded under this copy's card.
     PreloadHostAnswers();
 
-    if (g_link.player == 1 && LinkPeer().peer_hello_got && (loading || no_place) && !her_merge && !g_solo.replay && Catchup() &&
+    if (g_link.player == 1 && LinkPeer().peer_hello_got && (loading || no_place) && !her_merge && !g_solo.replay && Catchup() && !still_start &&
         !NetplayMutated("join_while_loading")) {
         static std::int64_t said_for = -1;
 
@@ -4917,7 +5172,18 @@ void Listen() {
         LinkPeer().peer_hello_got = true; // (linked on the held Hello: the link's traffic filter reads it)
         RememberPeerName(); // coop-areanotice
         g_prelink_seen = 0;
-        Begin(HeardHello()); // coop-linkdir
+        NetplayHello mine = HeardHello(); // coop-linkdir
+
+        if (still_start) { // coop-splitcard: fresh, at its place's first frame as the window is at its own
+            mine.fresh = 1;
+            mine.digest = StillDigest();
+        }
+        Begin(mine);
+        if (still_start && g_link.up && !g_link.awaiting_sync) {
+            BeginStar(mine, true); // (every other window standing still alike: the same lockstep from tick 0)
+            g_solo.due = false;    // (no recording: no one catches up to this tick 0)
+            std::fprintf(stderr, "netplay: still start: the lockstep from tick 0 with the copies %02x, no catch-up [t %lld]\n", (unsigned) g_link.copies, LogMs());
+        }
     }
 }
 
@@ -4959,6 +5225,7 @@ void UnderCardTick() {
     Receive();
     PreloadHostAnswers();
     PreloadHostTick();
+    PreloadStarTick(); // coop-splitcard: and to every window past player 2
     LinkPeer().peer_hello_got = false; // (Listen hears the next one; nothing links here)
 }
 
@@ -17700,6 +17967,7 @@ bool NetplayStateFileChecked() {
 void NetplayFrameStart() {
     // (the copy's own frames on its lines, linked or apart: the link tick stands still while apart, fx51d 2026-11-05)
     TestLogFrame((long long) dc::app::GameFrameCount());
+    g_mode_frames++; // coop-splitcard (PreloadStandStill: after the mode's first frame)
     CoopViewTickStart(); // coop-camflash2: this tick's floor draw not yet made
     GlobalsDumpFrame(); // coop-fx51a: DC_QA_GLOBALS_DUMP
     TownAgainFrame();   // coop-fx51a: DC_COOP_TEST_TOWN_AGAIN
@@ -19095,7 +19363,9 @@ void NetplayTick() {
     CostScope      cost{g_costs.tick_ms}; // coop-ws5left
     CoopLoadTickBegins(); // coop-dunload: a new tick, no zone load in it yet
     // coop-dunload (a test's: DC_COOP_TEST_LOAD_PROFILE): this copy's control, as the perf log's rule has it
-    CoopLoadControlTick(mode == GAME_MODE_EDIT ? (EdInteriorFlag != 0 ? CoopTownRoomModeNow() == 0 : ::GameMode == ED_MODE_WALK)
+    // (coop-splitcard: none while a split screen's first load holds its card, OwnInput's pad at rest)
+    CoopLoadControlTick(SplitFirstLoadCardHeld() ? false
+                        : mode == GAME_MODE_EDIT ? (EdInteriorFlag != 0 ? CoopTownRoomModeNow() == 0 : ::GameMode == ED_MODE_WALK)
                         : mode == GAME_MODE_DUNGEON ? gameTask == GAME_TASK_PLAY && BtEventMode == 0
                                                     : false,
                         mode, mode == GAME_MODE_EDIT ? (EdInteriorFlag != 0 ? 1000 + CoopTownRoomModeNow() : (int) ::GameMode) : gameTask, [] {
@@ -19356,6 +19626,7 @@ void NetplayTick() {
     CoopWorldsTick(g_link.up && (star_replay || (!g_catch.active && !g_link.awaiting_sync)), g_link.tick);
     NetplayTestSwapInCatchup(g_link.tick); // coop-mergeload (a test's: DC_COOP_TEST_P1_SWAP_IN_CATCHUP)
 
+    PreloadStandStill(); // coop-splitcard: a pane's window, its load of the host's checkpoint done: still till linked
     if (!g_link.up && g_link.listening) {
         TickPart("Listen");
         Listen();
@@ -20628,6 +20899,7 @@ void NetplayResyncLandedOnFloor() {
 
 void NetplayModeEnded() {
     g_resync_at_menu = false; // coop-resyncmenu: only the mode a resync leaves into
+    g_mode_frames = 0; // coop-splitcard
     ZoneModeEnded(); // coop-stable1: the zone line, before NextMapNo is followed
     coop::PresentFloorEnded(); // coop-atlaleave: no presentation outlives its floor
     g_floor_started = false; // coop-snapshot: whatever floor this mode had is left behind

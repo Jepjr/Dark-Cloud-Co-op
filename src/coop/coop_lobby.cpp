@@ -27,6 +27,7 @@
 #include "coop/netplay_local.hpp"
 #include "coop/coop_split.hpp" // coop-splitscreen: a Split screen seat's pane
 #include "coop/coop_wheel.hpp" // coop-ingamelobby: a portrait where no model
+#include "coop/coop_loadprof.hpp" // coop-splitcard: the load guard's start mark
 #include "coop/input_anchors.hpp" // coop-sixticks: the test presses' "@event" anchors
 #include "coop/netplay_socket.hpp"
 #include "coop/netplay_steam.hpp"
@@ -1923,6 +1924,14 @@ void GuestReceive(const Wire &wire_in) {
         if (wire.phase == kTablePlaying && wire.your_seat < kSeats && wire.seats[wire.your_seat].pick != kNone && wire.seats[wire.your_seat].naming == 0 &&
             wire.seats[wire.your_seat].identity == Identity()) {
             TableTakeInPlay(wire); // coop-playlobby: the game's seats, as its in-game lobby shows them
+            // coop-splitcard (11-25, test_sixsplit's 3+3 with the joining PC's panes sized at once): its seat's player by every such table,
+            // not only the first that finds its join not yet gone on. A pane that boots early hears the host's lobby while it is still
+            // starting (kTableStarted, above: g_join_go), so the in-play table that names its seat came with its join already going on: it
+            // stayed player 2 and never linked (players 5 and 6 never in the lockstep, every run). NetplayLobbyJoinAsPlayer is a no-op once
+            // it is that player or linked. DC_LOBBY_MUTATE=seat_player_first_table (twin): only the first, as before.
+            if (g_join_go && !Mutated("seat_player_first_table")) {
+                NetplayLobbyJoinAsPlayer(wire.your_seat + 1);
+            }
             if (!g_join_go) {
                 g_join_go = true;
                 NetplayLobbyJoinAsPlayer(wire.your_seat + 1); // (coop-sixseats: its seat's player)
@@ -2509,6 +2518,7 @@ void TryStart() {
         }
     }
     std::fprintf(stderr, "lobby: start (%d players, picks%s)\n", Present(), picks.c_str());
+    CoopLoadMark("lobby: start pressed"); // coop-splitcard (a test's load guard: from here to the first press taken)
     g.leaving = Result::Start;
     g.phase = Phase::FadeOut;
 }

@@ -47,6 +47,7 @@ enum SplitLobbyPad : std::uint32_t { kLobbyUp = 1, kLobbyDown = 2, kLobbyLeft = 
 bool          SplitLobbySpanBegin();
 void          SplitLobbySpanEnd();
 bool          SplitHeldByLobby();
+bool          SplitFirstLoadCardHeld(); // coop-splitcard: view 0's card held over its first play till every pane plays (its pad at rest)
 void          SplitLobbyForward(std::uint32_t pressed);
 std::uint32_t SplitLobbyTakeForwarded(int *player);
 // This copy is a view now (a lobby hand-over makes player 1's copy one at run time).

@@ -1,0 +1,12 @@
+# port/include/game/nowload.hpp from Chronicle's port/include/game/nowload.hpp (build\sync-from-coop.ps1). Chronicle's lines appear only as hashes.
+target port/include/game/nowload.hpp
+base port/include/game/nowload.hpp
+from f564cfee5323b34acfa108db537c643c57b26420
+to 8119a16cd9190c91e7de2f18c13f50e5c229ff7a
+@@ -41,0 +42,6
++/**
++ * coop-splitcard: draws the last load's area card at full over the frame now open (the frame cleared to the loading screen's
++ * black first), while a split screen's first load still waits for a pane after this copy's own load ended.
++ */
++void now_loading_draw_held_card();
++

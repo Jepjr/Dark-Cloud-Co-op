@@ -2,7 +2,7 @@
 target port/src/game/nowload.cpp
 base port/src/game/nowload.cpp
 from 67c474d6a4661d6d0e417adf0a5073e7dbe1955a
-to 1ffda4cad76a317af460316e2d637bfbf26d4bd9
+to e25f1343dc7bb0190576208236490872c4cd3745
 @@ -0,0 +1,1
 +#include "coop/coop_transitions.hpp" // Jep (co-op, coop-transitions): the Transitions setting
 @@ -5,0 +7,1
@@ -43,18 +43,35 @@ to 1ffda4cad76a317af460316e2d637bfbf26d4bd9
 +
 @@ -264,0 +294,1
 +        CoopAreaCardWaited(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - waited_from).count());
-@@ -279,0 +310,4
+@@ -271,0 +302,16
++// coop-splitcard: the last load's card at full over the frame the game has open (its textures stay till the next load's start), on
++// the loading screen's black, as the load showed it while it held.
++void now_loading_draw_held_card() {
++    if (sprite.texture == nullptr || map_title_no == 0x321) {
++        return;
++    }
++    const LoadingSprite was = sprite;
++    const std::uint8_t  black[4] = {0, 0, 0, 0x80};
++
+=87 cbd78a402108fcdf
++    sprite.alpha = 128;
+~232 e66c3e25c2f84384|    |
++    DrawSprite();
++    sprite = was;
++}
++
+@@ -279,0 +326,4
 +    resync_load = GameTakeResyncLoad();
 +    quiet_load = resync_load && !NetplayMutated("loud_resync_load");
 +    card_ticks = 0;
 +
-@@ -317,0 +352,5
+@@ -317,0 +368,5
 +        // coop-boot
 +        boot_skipped = false;
 +        boot_ticks = 0;
 +        std::fprintf(stderr, "coop-boot: logos start at frame %lld%s\n", (long long) GameFrameCount(),
 +                     NetplayOwnsPads() ? " (linked: controllers only)" : "");
-@@ -332,1 +371,9
+@@ -332,1 +387,9
 - 77d355f47b8cc33e
 +    // coop-areacard: an area's card as the settings say (retail's unless set); the logos, --fast-load and a resync as before.
 +    // (coop-transitions: Transitions Fast plans every card at its shortest, a --fast-load's or a resync's too)
@@ -65,20 +82,20 @@ to 1ffda4cad76a317af460316e2d637bfbf26d4bd9
 +    }
 +    screen_ticks = 0;
 +    nl_start_cnt = planned ? card_plan.start : Quick() ? 1 : 20;
-@@ -334,1 +381,1
+@@ -334,1 +397,1
 - fe9443166f5fa20b
 +    col_add = planned ? card_plan.fade_in : Quick() ? 64.0f : 1.0f;
-@@ -341,0 +389,1
+@@ -341,0 +405,1
 +    CoopAreaCardOn(title_number, card_plan.kind); // coop-areacard
-@@ -346,1 +394,1
+@@ -346,1 +410,1
 - d7487cf5cc20af4f
 +// --fast-load (a test hook) or a resync's load: the holds take two ticks.
-@@ -348,1 +396,1
+@@ -348,1 +412,1
 - 3e7d39f77675e53f
 +    return Quick() ? 2 : ticks;
-@@ -357,0 +406,1
+@@ -357,0 +422,1
 +    screen_ticks++; // coop-areacard
-@@ -362,0 +412,12
+@@ -362,0 +428,12
 +            // coop-boot: Start or Cross ends the logos: the one on screen fades out at eight times
 +            // its speed, with no hold, and the next one is not shown.
 +            boot_ticks++;
@@ -91,22 +108,22 @@ to 1ffda4cad76a317af460316e2d637bfbf26d4bd9
 +                             logo_count == 0 ? "SCE" : "Level-5", boot_ticks);
 +            }
 +
-@@ -393,1 +454,1
+@@ -393,1 +470,1
 - 6fb9f459d246ce10
 +                if (logo_count == 1 || boot_skipped) { // coop-boot: a skip ends both
-@@ -394,0 +456,3
+@@ -394,0 +472,3
 +                    CoopAreaCardOff(screen_ticks); // coop-areacard
 +                    std::fprintf(stderr, "coop-boot: logos ended after %d ticks (%s)\n", boot_ticks,
 +                                 boot_skipped ? "skipped" : "shown in full");
-@@ -403,0 +468,1
+@@ -403,0 +484,1
 +            card_ticks++;
-@@ -410,1 +475,1
+@@ -410,1 +491,1
 - 48f06ddfb0299d74
 +                hold_count = Hold(card_plan.hold); // coop-areacard (retail's 120)
-@@ -412,1 +477,1
+@@ -412,1 +493,1
 - d87583ee3370f3b7
 +                col_add = Quick() ? -col_add : -card_plan.fade_out; // coop-areacard (retail's: the fade in's 1, negated)
-@@ -417,0 +483,6
+@@ -417,0 +499,6
 +                CoopAreaCardOff(screen_ticks); // coop-areacard
 +
 +                if (resync_load) {

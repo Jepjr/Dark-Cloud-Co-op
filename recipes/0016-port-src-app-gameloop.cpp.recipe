@@ -2,10 +2,12 @@
 target port/src/app/gameloop.cpp
 base port/src/app/gameloop.cpp
 from 3fb86052c81c0d3f4787ea22e2185ee63b0c22ff
-to ebb29d84af1a1169e9599867a2a87deee154b16a
+to bbf363515ecaf8832691dca5cea6f064d7b24536
 @@ -10,0 +11,1
 +#include <span>
-@@ -58,0 +60,18
+@@ -41,0 +43,1
++#include "coop/coop_split.hpp" // coop-splitcard
+@@ -58,0 +61,18
 +#include "character.hpp"
 +#include "debug_start.hpp" // debug start
 +#include "itemdata.hpp"   // debug start: the starting weapons
@@ -24,13 +26,13 @@ to ebb29d84af1a1169e9599867a2a87deee154b16a
 +namespace dc::game {
 +unsigned int PortRandState(); // app/runtime.cpp
 +} // namespace dc::game
-@@ -164,0 +184,3
+@@ -164,0 +185,3
 +    int  floor = 0;      // debug start: dungeon:<n>:<floor>'s floor, 1 up (0: the floor select)
 +    bool pick = false;   // debug start: --jump pick, the picker (debug_start.cpp) in the menu's place
 +    bool debug = false;  // debug start: town:<n> or dungeon:<n>:<floor>, which turn saving off (DebugStartMark)
-@@ -167,0 +190,1
+@@ -167,0 +191,1
 +int  g_jump_floor = -1; // debug start: the floor the first entrance window enters, 0 up, until taken
-@@ -168,0 +192,7
+@@ -168,0 +193,7
 +bool g_resync_load = false; // coop: netplay
 +
 +bool TickRandLog() {
@@ -38,20 +40,20 @@ to ebb29d84af1a1169e9599867a2a87deee154b16a
 +
 +    return on;
 +}
-@@ -267,0 +298,2
+@@ -267,0 +299,2
 +    CoopInventoryNewGame(); // coop-inventory: P2's bag empty, no gilda
 +    CoopPartyNewGame();     // coop-party: no pad 2 pick
-@@ -286,0 +319,6
+@@ -286,0 +320,6
 +            if (g_jump.pick) {
 +                // debug start: the picker; a choice (1) or O (-1, back where the picker was opened) closes it.
 +                const int result = DebugStartModeLoop();
 +                g_jump.pick = g_jump.pick && result == 0;
 +                return result;
 +            }
-@@ -307,1 +345,1
+@@ -307,1 +346,1
 - 0998f0077407230a
 +            return coop::FullMenuGameLoop(); // coop-fullmenu: GameLoop, or the menu beside the world
-@@ -320,0 +359,11
+@@ -320,0 +360,11
 +    if (g_jump.debug) {
 +        DebugStartMark(); // debug start: no saves from here on
 +    }
@@ -63,16 +65,16 @@ to ebb29d84af1a1169e9599867a2a87deee154b16a
 +    if ((g_jump.mode == GAME_MODE_EDIT || g_jump.mode == GAME_MODE_DUNGEON) && SaveData != nullptr) {
 +        coop::MemberSeed(SaveData->GetDngStatus()->cur_chara);
 +    }
-@@ -338,0 +388,1
+@@ -338,0 +389,1
 +            g_jump_floor = g_jump.floor - 1; // debug start
-@@ -339,0 +390,2
+@@ -339,0 +391,2
 +            // As retail's dungeon loader (LoaderInit) and the town's jump do: the floor starts its music.
 +            EdEventInfo.map_jump_bgm_play = 1; // coop: audio
-@@ -497,0 +550,1
+@@ -497,0 +551,1
 +        NetplayEndingReached(); // coop-savelocal: the session ends here; a seat window closes, the others save on their own
-@@ -624,0 +678,1
+@@ -624,0 +679,1
 +    // NAME[:N[:M]]; only dungeon takes a second number (debug start: its floor).
-@@ -627,2 +681,8
+@@ -627,2 +682,8
 - f82a8766ab1e96fb
 - 7f1367005ebb6154
 +    std::string_view rest = name.size() < text.size() ? text.substr(name.size() + 1) : std::string_view();
@@ -83,7 +85,7 @@ to ebb29d84af1a1169e9599867a2a87deee154b16a
 +        return error == std::errc{} && end == digits.data() + digits.size() && out >= 0;
 +    };
 +    Jump jump;
-@@ -630,5 +690,5
+@@ -630,5 +691,2
 - 45a9364551b06aaf
 - 12d17e63240148bb
 - e00df813fcf19f04
@@ -91,15 +93,15 @@ to ebb29d84af1a1169e9599867a2a87deee154b16a
 - 2a44168318e224e1
 +    if (!rest.empty() && !parse(number, jump.map)) {
 +        return false;
-+    }
-+    if (number.size() < rest.size() && (name != "dungeon" || !parse(second, jump.floor))) {
-+        return false;
-@@ -636,2 +696,2
+@@ -636,2 +694,5
 - 2e1463312c82d723
 - 448358293dcce488
++    if (number.size() < rest.size() && (name != "dungeon" || !parse(second, jump.floor))) {
++        return false;
++    }
 +    bool numbered = name == "edit" || name == "town" || name == "dungeon";
 +    if (!numbered && !rest.empty()) {
-@@ -650,1 +710,7
+@@ -650,1 +711,7
 - a685e8f8cc839216
 +    } else if (name == "town" && jump.map < TOWN_COUNT) {
 +        jump.mode = GAME_MODE_EDIT; // debug start: a town by number, as edit:<0-4>
@@ -108,13 +110,13 @@ to ebb29d84af1a1169e9599867a2a87deee154b16a
 +            jump.map = (jump.map + 1) % TOWN_COUNT;
 +        }
 +    } else if (name == "dungeon" && jump.map <= 6 && jump.floor <= DebugStartFloors(jump.map)) {
-@@ -651,0 +718,1
+@@ -651,0 +719,1
 +        jump.debug = jump.floor > 0;
-@@ -659,0 +727,3
+@@ -659,0 +728,3
 +    } else if (name == "pick") {
 +        jump.mode = GAME_MODE_MENU; // debug start: the picker in the developer menu's place
 +        jump.pick = true;
-@@ -666,0 +737,114
+@@ -666,0 +738,114
 +// debug start: once, the floor a dungeon:<n>:<floor> jump enters (0 up), marked reached; -1 otherwise.
 +int GameTakeJumpFloor() {
 +    int floor = g_jump_floor;
@@ -229,7 +231,7 @@ to ebb29d84af1a1169e9599867a2a87deee154b16a
 +    }
 +}
 +
-@@ -694,0 +879,14
+@@ -694,0 +880,14
 +// debug start: the press of pad 1's L3+R3 (the lockstep's pad 1 when linked: the host's), outside the menu.
 +bool GameDebugStartRequested() {
 +    static bool   held_before = false;
@@ -244,7 +246,7 @@ to ebb29d84af1a1169e9599867a2a87deee154b16a
 +    return pressed && mode != GAME_MODE_MENU && (DebugMode != 0 || DebugStartMutated("ungated"));
 +}
 +
-@@ -715,0 +914,24
+@@ -715,0 +915,24
 +// coop: netplay: leaves the mode mid-frame, as the developer menu does, for the map a resync of
 +// linked copies sends both to (a dungeon's entrance, 200 on, or a town).
 +static void GameLeaveForNetplay(int next_map) {
@@ -269,53 +271,58 @@ to ebb29d84af1a1169e9599867a2a87deee154b16a
 +    return resync;
 +}
 +
-@@ -727,1 +949,2
+@@ -727,1 +950,2
 - 0d0693ab8f5b762a
 +    if (g_autosave && ConfigGet().autosave && !DebugStartSavesOff("the autosave") && // debug start
 +        !SaveSlotWriteAutosave()) {
-@@ -768,0 +992,6
+@@ -768,0 +993,6
 +void GameExtendFrameBudget(std::int64_t frames) {
 +    if (g_frame_budget >= 0) {
 +        g_frame_budget += frames;
 +    }
 +}
 +
-@@ -772,0 +1002,4
+@@ -772,0 +1003,4
 +bool GameFrameBudgetSpent() {
 +    return g_frame_budget >= 0 && g_frames >= g_frame_budget;
 +}
 +
-@@ -866,1 +1099,1
+@@ -866,1 +1100,1
 - 789e9a918adcb655
 +        if (!DebugMode && mode == GAME_MODE_MENU && !g_jump.pick) { // debug start: the picker needs no debug mode
-@@ -886,0 +1120,1
+@@ -886,0 +1121,1
 +        CoopAreaCardLoadStart(MapNo); // coop-areacard: the load's time against its card's, for the log
-@@ -898,0 +1133,1
+@@ -898,0 +1134,1
 +        DebugStartBeforeModeInit(); // debug start: after a join's resync, the floor the host was on
-@@ -912,0 +1148,1
+@@ -912,0 +1149,1
 +        CoopAreaCardLoaded(); // coop-areacard
-@@ -934,0 +1171,1
+@@ -934,0 +1172,1
 +            NetplayFrameStart(); // coop-snapshot
-@@ -950,0 +1188,6
+@@ -950,0 +1189,6
 +            // coop: netplay: DC_TICK_RAND_LOG=1 logs the random generator after each tick's mode loop, so two runs of the
 +            // same play drawn differently (render size, interpolation) can be shown to step the simulation alike: the
 +            // drawing must never feed its rand (tools/coop-qa/netplay/drawrand.ps1).
 +            if (TickRandLog()) {
 +                std::fprintf(stderr, "tickrand %lld %d %08x\n", (long long) g_frames, (int) mode, PortRandState());
 +            }
-@@ -973,1 +1216,2
+@@ -973,1 +1217,2
 - 98703d1b14d596d3
 +            // coop-quittitle: or a netplay session's Quit Game applied on this copy (its link closed by the take).
 +            if (result == 0 && (battlemenu::TakeBattleMenuTitleRequest() || NetplayTakeQuitToTitle())) {
-@@ -979,2 +1223,3
+@@ -979,2 +1224,3
 - b3c1176418a9f45d
 - ec91fe12d90416e5
 +            DebugStartTraceWhere(); // debug start: DC_DEBUG_START_TRACE's place lines for the tests
 +            // coop-wave1a: this copy's own player's first-person view (local input), not the world's one-player modes
 +            InputSetLookOnLeftStick(CoopOwnFirstPerson(mode == GAME_MODE_DUNGEON, mode == GAME_MODE_EDIT && viewMode != 0 && EdInteriorFlag == 0));
-@@ -985,0 +1231,1
+@@ -983,0 +1230,4
++            // coop-splitcard: a split screen's first load still waiting for a pane after this copy's load: its area card stays up
++            if (SplitFirstLoadCardHeld()) {
++                now_loading_draw_held_card();
++            }
+@@ -985,0 +1236,1
 +            CoopWorldsAfterFrame(); // coop-worlds: the tests' screen checks after a split
-@@ -992,0 +1239,15
+@@ -992,0 +1244,15
 +            // debug start: pad 1's L3+R3, from the lockstep's pads when linked, so both copies open the picker
 +            // on the same tick and its choice takes both there.
 +            if (GameDebugStartRequested()) {
@@ -331,7 +338,7 @@ to ebb29d84af1a1169e9599867a2a87deee154b16a
 +                std::fill(std::begin(g_where_last), std::end(g_where_last), -2); // debug start: the place again after it
 +                break;
 +            }
-@@ -993,0 +1255,1
+@@ -993,0 +1260,1
 +        NetplayModeEnded(); // coop: netplay
-@@ -997,0 +1260,1
+@@ -997,0 +1265,1
 +        CoopWorldsCheckTownLeave(old_main_mode, NextMapNo); // coop-worlds: a town exit that did not split

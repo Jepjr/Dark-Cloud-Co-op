@@ -2203,6 +2203,21 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
         // coop-splitgather: a story gather shared by every split player: the starter's view alone, across the whole window
         solo = c.solo_view.load();
         if (solo >= 0 && solo < panes_n && panes[static_cast<std::size_t>(solo)].w > 0) {
+            // coop-splitcard (Jep's 11-23 playtest: the first load showed the game before the screen split): a view hidden under the shared
+            // screen still gets the size its pane will have, so its copy makes its renderer now. With none, each pane's copy waited out
+            // SplitViewWindowSize's 10 s for one (the first load gives none till every pane plays): it booted 10 s late and joined after
+            // player 1's load was long over. DC_SPLIT_MUTATE=hidden_pane_unsized (twin): no size, as before.
+            if (!SplitMutated("hidden_pane_unsized")) {
+                for (int v = 0; v < panes_n; v++) {
+                    if (v != solo && panes[static_cast<std::size_t>(v)].w > 0) {
+                        std::uint32_t had_w = 0, had_h = 0;
+                        if (!s.ring->PaneSize(v, had_w, had_h)) {
+                            s.ring->SetPane(v, static_cast<std::uint32_t>(panes[v].w), static_cast<std::uint32_t>(panes[v].h));
+                            SplitLog("split-h: view %d hidden under the shared screen: its pane's size %dx%d given now\n", v, panes[v].w, panes[v].h);
+                        }
+                    }
+                }
+            }
             panes.assign(static_cast<std::size_t>(panes_n), SplitRect{});
             panes[static_cast<std::size_t>(solo)] = SplitRect{0, 0, pixel_w, pixel_h};
             SplitLog(c.lobby_view.load() == solo ? "split-h: view %d shown across the whole window (its shared lobby)\n"
@@ -3420,6 +3435,42 @@ void SplitLobbySpanEnd() {
     c.solo_view.compare_exchange_strong(mine, -1);
     SplitLog("split: view %d's shared lobby closed: the panes again, link tick %lld\n", s.view, static_cast<long long>(NetplayLinkTick()));
 #endif
+}
+
+// coop-splitcard (Jep's 11-23 playtest, his rule: the first load does not finish till the screen is split and every local player's
+// character is in; the wait is behind the area card, never a half-ready screen): view 0, its own load done, while the shared first load
+// waits for a pane's game (and a few ticks after, while the window takes the panes): its card stays up and its player's pad is at rest.
+// DC_SPLIT_MUTATE=first_load_card_lifts (twin): the card goes at its load's end, as before.
+bool SplitFirstLoadCardHeld() {
+#if defined(_WIN32)
+    static int                                   after = 0;
+    static bool                                  held = false;
+    static std::chrono::steady_clock::time_point from{};
+    if (!SplitView() || S().view != 0 || SplitMutated("first_load_card_lifts") || dc::game::end_flag == 0 ||
+        (dc::game::mode != 2 && dc::game::mode != 3)) {
+        return false;
+    }
+    if (C().first_load.load() != 0) {
+        if (!held) {
+            held = true;
+            from = std::chrono::steady_clock::now();
+            SplitLog("split: view 0's area card held over its first play: a pane's game still loading, link tick %lld\n", static_cast<long long>(NetplayLinkTick()));
+        }
+        after = 4;
+        return true;
+    }
+    if (after > 0) {
+        after--;
+        if (after == 0 && held) {
+            held = false;
+            SplitLog("split: view 0's area card lifted: every pane plays, held %lld ms past its load, link tick %lld\n",
+                     static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - from).count()),
+                     static_cast<long long>(NetplayLinkTick()));
+        }
+        return true;
+    }
+#endif
+    return false;
 }
 
 bool SplitHeldByLobby() {
