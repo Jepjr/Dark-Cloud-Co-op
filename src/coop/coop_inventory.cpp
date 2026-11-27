@@ -4486,7 +4486,9 @@ int FishPresent() {
     // the pools present 0b11 where the group's said 0b01, its replay parting there. DC_COOP_MUTATE=fish_present_two (twin): as before.)
     // (a pair's catch-up keeps the rule below: the host's recording was its own, alone, as the joiner's replay of it; a star joiner's replay
     // plays the group's copy set, NetplayStarReplaying)
-    if (NetplayLinkUp() && (!NetplayCatchUnderWay() || NetplayStarReplaying()) && !Mutated("fish_present_two")) {
+    // (R1 step 6: by the schedule alone: a catch-up's S..J has an empty set, so no bits and the rule below, as before; a star join's replay
+    // the group's set)
+    if (NetplayLinkUp() && !Mutated("fish_present_two")) {
         int bits = 0;
 
         for (int p = 1; p <= kMaxPlayers; p++) {

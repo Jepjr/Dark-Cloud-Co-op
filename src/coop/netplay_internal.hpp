@@ -958,6 +958,7 @@ struct Link {
     // The host makes it (GroupsMake), a joiner takes it from each of the host's tick packets (TakeGroups).
     std::uint8_t  group_of[coop::kMaxPlayers] = {};
     bool          groups_heard = false; // this copy's table made from its schedule on this link (said once)
+    std::uint8_t  catch_copies = 0;     // R1 step 7: a pair catch-up's set from its J: the link's own (Begin's), kept as the catch-up empties it
     std::int64_t  live_from[coop::kMaxPlayers] = {}; // coop-six wave 4 (4f): Packet::live_from, the host's (a joiner takes it)
     std::int64_t  leaver_rest[coop::kMaxPlayers] = {}; // coop-gatedesync: the tick a split's leaver plays at rest on every copy (0 none)
     std::uint8_t  star_left = 0; // coop-six wave 4 (4g): the host: the joiners a split took out of its lockstep (4e), till they are in it again
@@ -990,6 +991,7 @@ void          CopySetTake(std::vector<unsigned char> &out, std::int64_t at); // 
 void          CopySetPut(const unsigned char *data, std::size_t size, std::int64_t at);
 std::uint32_t CopySetSum();
 void MembersRecorded(const std::int32_t value[5]); // a star join's recorded kWhatHostCopies, on the joiner
+bool MembersOutQueued(int player);                // R1: a kCmdMembers taking player out waits in this copy's queue
 // kCmdMembers (step 2): the lockstep source's queue of them (taken before its player's own commands, one a frame), the command for a
 // player's join (in from the next tick, its own pads that many ticks on), and its application on every copy.
 void       MembersCommandQueue(const NetCommand &command);
@@ -1710,6 +1712,8 @@ void NetplayTestInputMark(const char *event);
 extern std::int64_t g_script_frame;
 
 void HostlessOutHeard(int p, std::int64_t at = -1, bool drop = false); // coop-six wave 4 (the host-less group, H4; below)
+int  HostlessLowest(std::uint8_t members);              // R1: the host-less group's lowest player of members (netplay_hold.cpp)
+bool HostlessMemberOut(int p, const char *whose);       // R1: p out of the host-less group on this copy; false: this copy left alone
 extern std::int64_t g_hostless_out_at[coop::kMaxPlayers]; // (below)
 void HostlessWatch();         // (ditto)
 namespace netplay_internal {

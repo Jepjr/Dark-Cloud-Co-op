@@ -626,7 +626,7 @@ void Chosen(int row) {
 }
 
 bool PromptLocal() {
-    return NetplayHasPlayer() && NetplayPartnerLinked() && !CoopWorldsApart() && !NetplayReplayingAlone() && !Mutated("prompt_lockstep");
+    return NetplayHasPlayer() && NetplayPartnerLinked() && !CoopWorldsApart() && !NetplayTwinReplayLockstep() && !Mutated("prompt_lockstep"); // (R1 step 6: QuestionLocal's)
 }
 
 // This copy's own hand on player's prompt (made afresh as the prompt or its step changes, from the step's own start).

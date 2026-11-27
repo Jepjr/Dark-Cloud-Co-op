@@ -1559,7 +1559,7 @@ static void ReopenParked() {
     // link's start (the worlds' merge at Begin), so its menu opened again at link tick 1, before the group's state set came, and the set
     // landed over its engine. DC_COOP_MUTATE=reopen_in_catchup (twin): as soon as not apart, as before.
     if (player < 1 || player > PlayersCarried() || g_reopen[player - 1] < 0 || !Allowed() || !TownWalks() || CoopWorldsApart() || PlayerInMenu(player) ||
-        ((NetplayArrivingNow() || NetplayCatchUnderWay()) && !Mutated("reopen_in_catchup"))) {
+        ((NetplayArrivingNow() || (NetplayLinkUp() && !NetplayCopyPlays(player))) && !Mutated("reopen_in_catchup"))) { // (R1 step 6: not in the set at the tick yet)
         return;
     }
     const int page = g_reopen[player - 1];

@@ -41,6 +41,11 @@ bool NetplayHasPlayer();
 // coop-xiaoback: whether the partner plays in lockstep now (the link up and no catch-up recording or replay). Unlike
 // NetplayLocalPlayer, a host recording its solo play for a catch-up reads false: nobody has joined yet.
 bool NetplayPartnerLinked();
+// R1 step 6: no lockstep at this tick with the link up: a catch-up's S..J (its set empty on both copies), a star joiner's before its state
+// set's schedule. A star join's replay is the group's lockstep (false here). The schedule's, alike on every copy at the tick.
+bool NetplayNoLockstep();
+// R1 step 6: twins' reads of the replay's own ticks (scan_in_catchup, swap_in_catchup, replay_menu_own): false without them.
+bool NetplayTwinReplayTicks();
 
 // coop-worlds: whether the link is up (a catch-up's replay and the lockstep alike), not merely configured.
 bool NetplayLinkUp();
@@ -158,8 +163,9 @@ bool NetplayCatchingUp();
 bool NetplayStateSetDue();
 // A joiner replaying the host's pads, from the replay's tick 0 to the lockstep (waits for the next blob included).
 bool NetplayReplaying();
-// coop-seed071: a joiner replaying a two-copy catch-up's ticks (its sender had no partner in its lockstep); a star join's replay: false.
-bool NetplayReplayingAlone();
+// R1 step 6: the star_replay_lockstep twin's read (any replay steps a player's own halves by the lockstep, as before coop-seed071); false
+// without the twin.
+bool NetplayTwinReplayLockstep();
 // coop-atlamenu: a catch-up's ticks that step alike on both copies (the sender's from its state set's take, the taker's replay).
 bool NetplayCatchupStepsAlike();
 // coop-mergeload (tests): the link tick of the catch-up's state set on this copy (the host's take, the joiner's apply), -1 none yet.

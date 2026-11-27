@@ -2684,7 +2684,7 @@ void CoopGeoramaPark(int player) {
 bool CoopGeoramaParkedPress(int player) {
     const long long tick = NetplayLinkTick();
 
-    if (g_parked && NetplayLinkUp() && !CoopWorldsApart() && !NetplayCatchUnderWay() && mode == kTownMode && EdInteriorFlag == 0 && GameMode == ED_MODE_WALK &&
+    if (g_parked && NetplayLinkUp() && !CoopWorldsApart() && !NetplayNoLockstep() && mode == kTownMode && EdInteriorFlag == 0 && GameMode == ED_MODE_WALK &&
         coop::TownPartnerShown(nullptr, nullptr) && change_time_event == 0 && !coop::PlayerInMenu(player) && !CoopDayTransHoldsPlayer(player)) { // (coop-daytrans)
         g_parked = false;
         g_press_until = tick + 4;

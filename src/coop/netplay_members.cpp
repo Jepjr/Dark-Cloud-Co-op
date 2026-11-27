@@ -115,6 +115,10 @@ void MembersTakeRecorded(const std::vector<std::pair<std::int64_t, std::uint8_t>
     for (std::size_t k = 1; k < entries.size(); k++) {
         DueAdd(entries[k].first, entries[k].second);
     }
+    // (R1 step 6: DC_NETPLAY_MUTATE=star_joiner_plays_early (twin, NetplaySeatPlays'): this copy's player in from the replay's start)
+    if (NetplayMutated("star_joiner_plays_early")) {
+        g_members.now |= CopyBit(g_link.player);
+    }
     std::fprintf(stderr, "netplay: members: the group's schedule at the state set's tick %lld: %02x from %lld, %zu change(s) due\n", (long long) at,
                  (unsigned) g_members.now, (long long) g_members.since, g_members.due.size());
 }
@@ -206,6 +210,10 @@ NetCommand MembersJoinCommand(int player, std::int64_t own_after) {
     return command;
 }
 
+bool MembersOutQueued(int player) {
+    return std::any_of(g_member_commands.begin(), g_member_commands.end(), [player](const NetCommand &c) { return (c.b & 0x3F & CopyBit(player)) != 0; });
+}
+
 NetCommand MembersOutCommand(int player) {
     NetCommand command;
 
@@ -217,7 +225,8 @@ NetCommand MembersOutCommand(int player) {
 // kCmdMembers on its tick: the players in or out from the next tick, and the one whose own pads start that many ticks after. From the
 // lockstep's source alone (player 1, or the host-less group's leader). DC_NETPLAY_MUTATE=members_any_sender (twin): from anyone.
 void MembersCommandApply(int player, const NetCommand &command, std::int64_t tick) {
-    const int source = g_link.hostless != 0 ? NetplayHostlessLeader() : 1;
+    // (the host-less group's: its lowest player once the players this takes out are out (R1: a member's quit, stamped by its next source))
+    const int source = g_link.hostless != 0 ? HostlessLowest((std::uint8_t) (g_link.hostless & ~(command.b & 0x3F))) : 1;
 
     if (player != source && !NetplayMutated("members_any_sender")) {
         std::fprintf(stderr, "netplay: members: player %d's change of the copies at tick %lld is not the source's (player %d): not taken\n", player,
@@ -236,6 +245,12 @@ void MembersCommandApply(int player, const NetCommand &command, std::int64_t tic
     const int          own = (command.b >> 12) & 7;
 
     MembersMove(in, out, from);
+    // (R1: a member out of the host-less group with it, on this tick on every member: HostlessOutHeard's stamped quit)
+    for (int p = 2; g_link.hostless != 0 && p <= coop::kMaxPlayers; p++) {
+        if ((out & CopyBit(p)) != 0 && (g_link.hostless & CopyBit(p)) != 0 && !HostlessMemberOut(p, "its source's command")) {
+            return;
+        }
+    }
     if (own >= 1 && own <= coop::kMaxPlayers) {
         g_link.live_from[own - 1] = from + (std::int64_t) command.c;
     }

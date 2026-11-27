@@ -3284,9 +3284,11 @@ bool NetplayMenuPad(int player, InputPadState &out) {
     }
     // (coop-replayseats: not in a star joiner's replay of the group's ticks, where its own player is not in the group till J: the recorded
     // lane there, as the group had it. DC_NETPLAY_MUTATE=replay_menu_own (twin): its live controller, as before)
-    const bool star_replay = g_catch.star_join && g_solo.replay && !NetplayMutated("replay_menu_own");
+    // (R1 step 6: by the schedule: its own controller while no lockstep (a catch-up's S..J, a star joiner's before its state set), the agreed
+    // lane in a lockstep, a star join's replay of the group's too)
+    const bool own = player == g_link.player && (NetplayNoLockstep() || (NetplayMutated("replay_menu_own") && NetplayTwinReplayTicks()));
 
-    out = g_catch.active && player == g_link.player && !star_replay ? OwnInput(player) : g_link.synced[player - 1];
+    out = own ? OwnInput(player) : g_link.synced[player - 1];
     return true;
 }
 
@@ -3347,13 +3349,11 @@ bool NetplaySeatPlays(int player) {
     // in (the group plays without it till J: the host's copy set gains it at J). Its link's set (itself and the host, from the link's start)
     // played its own body from the snapshot's first replayed tick, a body the group's copies had not stepped: the replay parted from the
     // group (its seat's load, the model buffers, every checksum stage at its first compared tick), as its J fell. DC_NETPLAY_MUTATE=
-    // star_joiner_plays_early (twin): played from the replay's start, as before.
+    // star_joiner_plays_early (twin, MembersTakeRecorded): played from the replay's start, as before.
     // (by the tick, as the group's copy set gains it at J: CopiesAt(g_link.tick) there, J its own tick on; "catch-up under way" was a tick
     // late, the group's copies loading its body on the step their tick read J, the joiner's on the next)
-    if (player == g_link.player && g_catch.star_join && (g_catch.active || g_catch.star_join_at >= 0) &&
-        (g_catch.star_join_at < 0 || g_link.tick < g_catch.star_join_at) && !NetplayMutated("star_joiner_plays_early")) {
-        return false;
-    }
+    // R1 step 6 (Jep 11-26): the schedule alone says it: the replay's set is the group's (MembersTakeRecorded: this copy's player out till
+    // its join's command at J - 1; before its state set its sender's alone, CatchReceiveChunk), no "a star joiner catching up" read.
     if ((CopiesAt(g_link.tick) & CopyBit(player)) != 0 && !NetplayMutated("star_no_body")) {
         return true;
     }
@@ -3404,6 +3404,10 @@ bool NetplayHasPlayer() {
 }
 
 // The same on both copies: the host stops recording and the joiner stops replaying at the join tick (EnterLockstep).
+bool NetplayNoLockstep() {
+    return g_link.up && CopiesAt(g_link.tick) == 0;
+}
+
 bool NetplayPartnerLinked() {
     // coop-floorsnap: nor while a catch-up is under way on either copy: a joiner taking a floor-start checkpoint spends the
     // entrance and the floor's build with the link up but no tick yet, and loaded a partner of its own there (snapjoin run
@@ -3411,11 +3415,13 @@ bool NetplayPartnerLinked() {
     // at J). Both load her at J, the lockstep's start.
     // coop-six wave 4 (4f): but a star join's catch-up (a joiner past player 2 joining a running group): player 2 plays in the host's
     // game all through it, so she is there in the replay too (her presence left on the joiner alone: OUT OF SYNC at J's first compare,
-    // her body gone from the replay's tick 985). DC_NETPLAY_MUTATE=star_join_absent (twin): absent, as for two players.
-    if (g_link.up && g_catch.active && g_catch.star_join && !NetplayMutated("star_join_absent")) {
-        return true;
-    }
-    return g_link.up && !g_solo.on && !g_catch.active;
+    // her body gone from the replay's tick 985).
+    // R1 step 6 (Jep 11-26): by the schedule: a lockstep at this tick (a set not empty). A catch-up's S..J is no lockstep on either copy (its
+    // set empty, step 7); a star join's replay is the group's lockstep (its recorded schedule); a host whose group went apart plays a lockstep
+    // of one, linked. (Its twin star_join_absent went (Jep 11-27): with no star-join case here it only put one back, and that misread parted
+    // nothing (player 2's presence latch holds through the replay, her body goes by the schedule, NetplaySeatPlays); the third-copy row is
+    // proved on star_joiner_plays_early, the schedule's own read.)
+    return g_link.up && CopiesAt(g_link.tick) != 0;
 }
 
 // coop-sendtarget: the profile name a player's lobby shows, by player number (the bag screen's send list), "" for none. Draw only.
@@ -3539,7 +3545,7 @@ bool NetplayStarHostLeaves() {
     for (int p = 2; p <= coop::kMaxPlayers; p++) {
         stay += (left & CopyBit(p)) != 0 ? 1 : 0;
     }
-    if (g_link.player != 1 || !g_link.up || g_catch.active || stay < 2 || NetplayMutated("hostless_all_apart")) {
+    if (g_link.player != 1 || !g_link.up || NetplayNoLockstep() || stay < 2 || NetplayMutated("hostless_all_apart")) { // (R1 step 6: the schedule's)
         return false;
     }
     g_link.hostless = left;
@@ -3922,7 +3928,7 @@ std::string NetplayTickPartsWindow(long long ticks) {
 }
 
 bool NetplayStayerMerge() {
-    return g_link.up && g_link.stayer_merge && (CoopWorldsApart() || g_catch.active); // (a join from her waiting walk: its catch-up)
+    return g_link.up && g_link.stayer_merge && (CoopWorldsApart() || NetplayNoLockstep()); // (a join from her waiting walk: its catch-up; R1 step 6)
 }
 
 bool NetplayLinkedBySnapshot() {

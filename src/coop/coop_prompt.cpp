@@ -129,8 +129,10 @@ struct QuestionOwn {
 QuestionOwn g_question_own; // this copy's own, never state
 
 // (coop-wave2: the revive question too, "Use Revive Powder?": the reviver's hand and answer on the reviver's copy, the same command)
+// (R1 step 6, Jep 11-26: no "replaying alone" term: a pair's catch-up replay is a tick whose copy set holds its sender alone, which
+// NetplayPartnerLinked says by the schedule; the star_replay_lockstep twin's own read is NetplayTwinReplayLockstep)
 bool QuestionLocal() {
-    return NetplayHasPlayer() && NetplayPartnerLinked() && !CoopWorldsApart() && !NetplayReplayingAlone() && !Mutated("question_lockstep");
+    return NetplayHasPlayer() && NetplayPartnerLinked() && !CoopWorldsApart() && !NetplayTwinReplayLockstep() && !Mutated("question_lockstep");
 }
 
 void QuestionHandlerOnce();

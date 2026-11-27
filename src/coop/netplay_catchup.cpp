@@ -797,6 +797,11 @@ void EnterLockstep(std::int64_t join) {
         // coop-presshook: the menu presses' clock on the host's start (TestMenuPresses), not this copy's J
         g_test_press_adopt = NetplayMutated("presshook_own_anchor") ? -1 : g_catch.star_press;
         g_catch.star_press = -1;
+    } else if (!g_catch.star_join) {
+        // R1 step 7 (Jep 11-26): a pair's catch-up: no lockstep S..J (an empty set from the sender's catch-up start, Begin, and the taker's
+        // first piece, CatchReceiveChunk), both copies from J, on both copies at the tick.
+        CopiesSet(g_link.catch_copies != 0 ? g_link.catch_copies : MembersNow(), join); // (the link's own set, Begin's)
+        std::fprintf(stderr, "netplay: members: the pair's lockstep from tick %lld: the copies %02x\n", (long long) join, (unsigned) MembersNow());
     }
     g_link.last_input = Neutral();
     g_link.last_checksum_frame = -1;
@@ -2059,8 +2064,14 @@ bool NetplayReplaying() {
 // so its replay steps them the same way and takes their commands from the recording. It went by NetplayReplaying, this copy's own role:
 // player 2's Circle withdrew her trade question in the lockstep's way on the joiner's replay alone (tick 1812), on the others her own copy's
 // command did (tick 1814), and the copies parted. DC_NETPLAY_MUTATE=star_replay_lockstep (twin): any replay, a star join's too, as before.
-bool NetplayReplayingAlone() {
-    return NetplayReplaying() && (!g_catch.star_join || NetplayMutated("star_replay_lockstep"));
+// (R1 step 6: NetplayReplayingAlone went: a catch-up's S..J is a tick with no lockstep on both copies, NetplayPartnerLinked by the schedule)
+
+bool NetplayTwinReplayLockstep() {
+    return NetplayMutated("star_replay_lockstep") && NetplayReplaying();
+}
+
+bool NetplayTwinReplayTicks() {
+    return NetplayCatchingUp();
 }
 
 // coop-atlamenu (Jep's 2026-11-04 pack 8 playtest: "P2 can't open menu while P1 is in long loading screen" after he came back

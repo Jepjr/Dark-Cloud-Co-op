@@ -7308,7 +7308,9 @@ static int TalkStepRun(int k, CCharacter *resident, CCamera *room, CCameraFollow
 // before, till it hands back to retail's window ("Talk"). Apart, unlinked or in a catch-up's replay, as before.
 // DC_COOP_MUTATE=talk_lockstep (twin): every copy steps every talk's window from the agreed pads, as before.
 static bool TalkLocalFor(int k) {
-    if (!Linked() || CoopWorldsApart() || NetplayReplayingAlone() || Mutated("talk_lockstep") || EdTalkStateBytes() > (int) sizeof g_talks[k].state) {
+    // (R1 step 6: "replaying alone" is a linked tick with no lockstep, a catch-up's S..J, on both copies alike (the sender's own talk goes by
+    // its command too, as its taker's replay of it does, as QuestionLocal's already did): NetplayPartnerLinked by the schedule)
+    if (!Linked() || CoopWorldsApart() || (NetplayLinkUp() && !NetplayPartnerLinked()) || NetplayTwinReplayLockstep() || Mutated("talk_lockstep") || EdTalkStateBytes() > (int) sizeof g_talks[k].state) {
         return false;
     }
     TalkSwap(k);
@@ -7406,7 +7408,7 @@ int CoopTalkStep(int k, CCharacter *resident, CCamera *room, CCameraFollow *came
             g_talks[k].end_due = false;
             std::fprintf(stderr, "coop-talk: player %d's talk end came with the talk back in the lockstep: dropped\n", k + 1);
         }
-        g_dialog_pad_slot = Linked() && !CoopWorldsApart() && !NetplayReplayingAlone() && !Mutated("dialog_pad_lockstep") ? k : -1;
+        g_dialog_pad_slot = Linked() && !CoopWorldsApart() && !(NetplayLinkUp() && !NetplayPartnerLinked()) && !NetplayTwinReplayLockstep() && !Mutated("dialog_pad_lockstep") ? k : -1; // (R1 step 6)
         const int result = TalkStepRun(k, resident, room, camera, view_mode, choice);
 
         g_dialog_pad_slot = -1;

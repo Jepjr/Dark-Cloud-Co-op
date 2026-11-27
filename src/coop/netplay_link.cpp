@@ -570,6 +570,7 @@ bool Begin(const NetplayHello &mine) {
     // coop-six wave 3 (T5): the lockstep's copies: this one and its peer (a star host adds its other joiners, BeginStar; a joiner
     // takes the host's word from its tick packets)
     MembersBegin((std::uint8_t) (CopyBit(g_link.player) | CopyBit(peer_player)));
+    g_link.catch_copies = 0; // (R1 step 7: a catch-up on this link keeps this set for its J)
     g_link.start_heard = false; // (R1 step 3: the host's start set to hear before tick 0, NetplayTick)
     // (coop-stayer36c, part B's group re-forming: the host linking another player than its last pair partner (that one apart elsewhere, the
     // link given to the player in its zone, coop-stayer36b2): the last partner is a player apart from the new group, taken back by StarBack once
@@ -715,6 +716,13 @@ bool Begin(const NetplayHello &mine) {
         g_catch.heard = std::chrono::steady_clock::now();
         g_catch.began = g_catch.heard;
         g_catches_begun++;
+        // R1 step 7 (Jep 11-26): the sender plays on alone till J, in no lockstep: its set is empty (EnterLockstep sets both from J). An empty
+        // set is "no lockstep" (a catch-up's S..J), a set of one a lockstep of one (a host whose group went apart): NetplayPartnerLinked.
+        // DC_NETPLAY_MUTATE=pair_set_at_link (twin): both from the link's start, as before.
+        if (!NetplayMutated("pair_set_at_link")) {
+            g_link.catch_copies = MembersNow();
+            MembersBegin(0);
+        }
         std::fprintf(stderr, "catchup: player %d joins by catching up to tick %lld; this copy plays on [t %lld; clock owes %lld, %lld ticks made up since tick 0]\n",
                      peer_player, (long long) solo_tick, LogMs(), (long long) CoopPerfOwed(), (long long) (CoopPerfMadeUp() - g_tick0_made_up));
         TestSceneAtJoin(true);

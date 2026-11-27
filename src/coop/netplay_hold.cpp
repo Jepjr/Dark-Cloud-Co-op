@@ -431,6 +431,36 @@ int HostlessPlayerCount(std::uint8_t set) {
 // ends (it plays on apart, as a pair's copy whose other stopped answering).
 std::int64_t g_hostless_out_at[coop::kMaxPlayers] = {-1, -1, -1, -1, -1, -1}; // (an orderly leave heard ahead of its tick: applied after it)
 
+// The host-less group's lowest player of members (its leader, the lockstep's source), 0 none.
+int HostlessLowest(std::uint8_t members) {
+    for (int p = 2; p <= coop::kMaxPlayers; p++) {
+        if ((members & CopyBit(p)) != 0) {
+            return p;
+        }
+    }
+    return 0;
+}
+
+// Player p out of the host-less group on this copy (its membership, the group table); false when this copy is left alone (its link ends).
+bool HostlessMemberOut(int p, const char *whose) {
+    std::uint8_t made[coop::kMaxPlayers];
+
+    g_link.hostless &= (std::uint8_t) ~CopyBit(p);
+    GroupsMake(g_link.hostless, made);
+    made[0] = 1;
+    GroupsSet(made, "a member out of the host-less group");
+    std::fprintf(stderr, "netplay: star: player %d is out of the host-less group, %s: the group %02x [link tick %lld]\n", p, whose,
+                 (unsigned) g_link.hostless, (long long) g_link.tick);
+    if (HostlessPlayerCount(g_link.hostless) < 2) {
+        char why[96];
+
+        std::snprintf(why, sizeof why, "player %d is gone: the host-less group is this copy alone", p);
+        Close(why);
+        return false;
+    }
+    return true;
+}
+
 void HostlessOutHeard(int p, std::int64_t at, bool drop) {
     if (g_link.player == 1 || p < 2 || p > coop::kMaxPlayers || (g_link.hostless & CopyBit(p)) == 0 || (g_link.hostless & CopyBit(g_link.player)) == 0) {
         return;
@@ -453,19 +483,21 @@ void HostlessOutHeard(int p, std::int64_t at, bool drop) {
                      (long long) at, (long long) g_link.tick);
         return;
     }
-    std::uint8_t made[coop::kMaxPlayers];
+    // R1 (Jep 11-26, step 3's open item): a quit with no split of its own is the group's change on one tick: the group's source once the
+    // leaver is out (its lowest player left) stamps kCmdMembers taking it out, which every member applies on that command's tick, the
+    // group's membership with it (MembersCommandApply, HostlessMemberOut). It was taken at the tick each member heard the host's word.
+    // DC_NETPLAY_MUTATE=hostless_out_by_arrival (twin): each member at its own tick of hearing, as before.
+    if (!NetplayMutated("hostless_out_by_arrival") && p != g_link.player) { // (the leaver's own copy, out of the lockstep: at once, below)
+        const int stamper = HostlessLowest((std::uint8_t) (g_link.hostless & ~CopyBit(p)));
 
-    g_link.hostless &= (std::uint8_t) ~CopyBit(p);
-    GroupsMake(g_link.hostless, made);
-    made[0] = 1;
-    GroupsSet(made, "a member out of the host-less group");
-    std::fprintf(stderr, "netplay: star: player %d is out of the host-less group, the host's word: the group %02x [link tick %lld]\n", p,
-                 (unsigned) g_link.hostless, (long long) g_link.tick);
-    if (HostlessPlayerCount(g_link.hostless) < 2) {
-        char why[96];
-
-        std::snprintf(why, sizeof why, "player %d is gone: the host-less group is this copy alone", p);
-        Close(why);
+        if (g_link.player == stamper && !MembersOutQueued(p)) {
+            MembersCommandQueue(MembersOutCommand(p));
+            std::fprintf(stderr, "netplay: star: player %d is out of the host-less group, the host's word: this copy (its source now) stamps it on its "
+                                 "next frame [link tick %lld]\n", p, (long long) g_link.tick);
+        }
+        return;
+    }
+    if (!HostlessMemberOut(p, "the host's word")) {
         return;
     }
     if ((CopiesAt(g_link.tick) & CopyBit(p)) != 0) { // (a quit with no split of its own: out on every member, from the tick it is applied after)

@@ -633,7 +633,7 @@ void        Refuse(int asker, int row, bool cave, int flag); // (coop-samecalls'
 // blobs too). The copy is still apart then, but it steps the host's recording from an older state: its shared slots are
 // not its own play. DC_WORLDS_MUTATE=scan_in_catchup (twin): only the replay's own ticks count, as before.
 bool CatchupUnderWay() {
-    return Mutated("scan_in_catchup") ? NetplayCatchingUp() : NetplayCatchUnderWay();
+    return Mutated("scan_in_catchup") ? NetplayTwinReplayTicks() : NetplayNoLockstep(); // (R1 step 6: the schedule's no-lockstep ticks)
 }
 
 // coop-016 (option A): her stay waiting for her own menu's close (CoopWorldsStayOnFloor, below).
@@ -652,7 +652,7 @@ void FollowApart() {
     // coop-housemerge: through the whole catch-up, its waits between blobs too: a wait swapped her bag in, and the next
     // replay tick played the host's story with it (the mayor's gifts went into her bag, house-after 2026-10-25).
     // DC_WORLDS_MUTATE=swap_in_catchup (twin): only the replay's own ticks keep the bags home, as before.
-    const bool catching = Mutated("swap_in_catchup") ? NetplayCatchingUp() : NetplayCatchUnderWay();
+    const bool catching = Mutated("swap_in_catchup") ? NetplayTwinReplayTicks() : NetplayNoLockstep(); // (R1 step 6)
 
     // coop-016 (option A): her stay waiting for her menu's close keeps her bag where her menu reads it (her own, beside the pack); a
     // link up first (a merge) drops the wait.
@@ -2017,7 +2017,7 @@ void SwapBags(bool want) {
     // DC_WORLDS_MUTATE=swap_lines_in_catchup (twin): every swap says its line, as before.
     static long quiet = 0;
 
-    if (NetplayCatchUnderWay() && !Mutated("swap_lines_in_catchup")) {
+    if (NetplayNoLockstep() && !Mutated("swap_lines_in_catchup")) { // (R1 step 6)
         quiet++;
         return;
     }
@@ -2699,7 +2699,7 @@ void Tick() {
 // coop-apartstats: this copy's changes up to now made records (the town's working Georama first), before something from the
 // other copy changes the same slots on purpose (an Atla's, Settle).
 void Flush() {
-    if (!g_state.apart || Player() == 0 || (NetplayCatchUnderWay() && !Mutated("scan_in_catchup"))) {
+    if (!g_state.apart || Player() == 0 || (NetplayNoLockstep() && !Mutated("scan_in_catchup"))) { // (R1 step 6)
         return;
     }
     if (mode == GAME_MODE_EDIT) {
@@ -2741,7 +2741,7 @@ void Scan(std::chrono::steady_clock::time_point now) {
     // began still goes out.
     // coop-catchuprace: nor once the catch-up's lockstep has begun (either copy, up to its merge tick): both copies play the
     // same ticks now, and her slots, the host's save, would go back as stale "changes" over a late record the lockstep applies.
-    const bool catching_up = (Player() == 2 && NetplayCatchUnderWay()) ||
+    const bool catching_up = (Player() == 2 && NetplayNoLockstep()) || // (R1 step 6; the lockstep's own, LinkedByCatchup, step 7b's)
                              (NetplayLinkedByCatchup() && !Mutated("late_slot_direct"));
 
     for (int r = 0; g_sync.on && !catching_up && r < kRegions; r++) {
@@ -4681,7 +4681,7 @@ void Tick() {
     }
     // A merge's state coming in (a catch-up's replay, a floor snapshot, the host's state taken) is the other copy's, not play
     // here; after a load apart the save's.
-    if (NetplayCatchUnderWay() || NetplaySnapshotApplied() || g_merge_state_in || g_stats.loaded) {
+    if (NetplayNoLockstep() || NetplaySnapshotApplied() || g_merge_state_in || g_stats.loaded) { // (R1 step 6)
         Rebase();
         return;
     }
@@ -6172,7 +6172,7 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
     // own change, emptying his bag there (Jep's 2026-10-25: "I never made it out of the house as p1 with the key").
     // coop-apartfps: the slot sync's own part of the netplay tick (tick-stats' "netplay tick's parts" line, at 1 ms a tick or more)
     NetplayTickPart("the worlds' slot sync");
-    if ((g_state.apart || slotsync::StarHost()) && (Mutated("scan_in_catchup") || !NetplayCatchUnderWay())) {
+    if ((g_state.apart || slotsync::StarHost()) && (Mutated("scan_in_catchup") || !NetplayNoLockstep())) { // (R1 step 6)
         slotsync::TestTick();
         slotsync::Tick();
     }
@@ -8129,7 +8129,7 @@ bool g_ready_alone = false;
 
 bool Gated() {
     return !Mutated("door_gate_off") && OtherLinked() && mode == GAME_MODE_EDIT && EdInteriorFlag == 0 && !g_reentering &&
-           !g_mod_door && !NetplayCatchUnderWay();
+           !g_mod_door && !NetplayNoLockstep(); // (R1 step 6: a star join's replay gates as its group did, by the schedule)
 }
 
 // The player using a door: apart this copy's own; together the one who opened it (g_town_starter).
@@ -9049,7 +9049,7 @@ static bool BecomeMember(int chara, const char *why, coop::MemberWhy member_why 
 bool CoopWorldsStayDeferred() {
     // (only while no link is up: a merge's first lockstep ticks, before FollowApart drops the wait, step on every copy as linked;
     // held here they parted the copies: OUT OF SYNC at tick 60 of x-item-scene-menustartnow-p1's merge, random and stages)
-    return g_stay.on && !NetplayLinkUp() && !NetplayCatchUnderWay();
+    return g_stay.on && !NetplayLinkUp(); // (R1 step 6: a catch-up's link is up: its term said nothing more)
 }
 
 // coop-menutpose (the developer's rc4 playtest): while her stay waits under her menu (the world held, she its only player), the game's player on
@@ -14950,7 +14950,7 @@ bool CoopWorldsHoldStandInStory(int script_no, bool marker) {
     // either, as the town's story guard holds hers (HoldStory): player 1 starts it, the others watch it if they are there. Not
     // while a catch-up replays player 1's own play on this copy (his scenes ran on his copy: HoldStory's guard_in_catchup).
     // DC_WORLDS_MUTATE=apart_story (twin): only the stand-in's held, as the first fix had it.
-    const bool apart_other = On() && g_state.apart && Player() != 1 && !NetplayCatchUnderWay() && !Mutated("apart_story");
+    const bool apart_other = On() && g_state.apart && Player() != 1 && !NetplayNoLockstep() && !Mutated("apart_story"); // (R1 step 6)
 
     if (!stand_in && !apart_other) {
         // swapduel: a Toan story event with another member as the game's player: the player who plays Toan takes it (above).
@@ -15050,7 +15050,7 @@ bool HoldStory(const void *program, int event_no, bool arrival) {
     // coop-housemerge: a catch-up replays player 1's own play from the host's checkpoint (his story scenes too, as they ran
     // on his copy): held here, the mayor's gifts never reached his bag on her copy (house-after, 2026-10-25: the save parted
     // from the replay's first checksum). DC_WORLDS_MUTATE=guard_in_catchup (twin): held, as before.
-    if (NetplayCatchUnderWay() && !her_merge && !Mutated("guard_in_catchup")) {
+    if (NetplayNoLockstep() && !her_merge && !Mutated("guard_in_catchup")) { // (R1 step 6)
         return false;
     }
 
@@ -17918,7 +17918,7 @@ void CoopWorldsSimTick() {
     // walk-in ended inside the catch-up): her state set (taken mid-walk-in) says who plays whom (the handover above), which his copy
     // replays without this change; run here alone it made her member the game's player again, his the partner. Dropped, as the
     // taker's. DC_WORLDS_MUTATE=become_in_her_merge (twin): it runs, as before.
-    if (g_become_due && g_state.apart && g_merge_state_in && NetplayCatchUnderWay() && !Mutated("become_in_her_merge")) {
+    if (g_become_due && g_state.apart && g_merge_state_in && NetplayNoLockstep() && !Mutated("become_in_her_merge")) { // (R1 step 6)
         g_become_due = false;
         std::fprintf(stderr, "worlds: arriving: this copy (player %d) sent its state to the merge under way: its own member change is dropped\n", Player());
         std::fflush(stderr);
@@ -18029,7 +18029,7 @@ void CoopWorldsSimTick() {
         static bool      left = false;
         static long long on_floor = 0;
 
-        if (!left && g_state.up && !g_state.apart && mode == GAME_MODE_DUNGEON && !NetplayCatchingUp() && ++on_floor >= leave_at && BtEventMode == 0) {
+        if (!left && g_state.up && !g_state.apart && mode == GAME_MODE_DUNGEON && !NetplayNoLockstep() && ++on_floor >= leave_at && BtEventMode == 0) {
             left = true;
             CoopWorldsExitBy(1);
             gameTask = GAME_TASK_EXIT_FADE_START;

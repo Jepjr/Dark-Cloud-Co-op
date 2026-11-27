@@ -1266,6 +1266,14 @@ void CatchReceiveChunk(const Chunk &chunk) {
         g_catch.heard = std::chrono::steady_clock::now();
         g_catch.began = g_catch.heard;
         g_catches_begun++;
+        // R1 step 7 (Jep 11-26): this copy steps no tick of a lockstep till its J: its set is empty, no lockstep (a pair's for its whole
+        // replay, EnterLockstep setting both at J; a star join's until its state set's recorded schedule, MembersTakeRecorded).
+        // DC_NETPLAY_MUTATE=pair_set_at_link (twin): itself and its sender from the link's start, as before.
+        // (not the host taking its host-less group's state, H5: it keeps its own set through it, as MembersRecorded does)
+        if (!(g_link.player == 1 && g_link.hostless != 0) && !NetplayMutated("pair_set_at_link")) {
+            g_link.catch_copies = MembersNow();
+            MembersBegin(0);
+        }
         std::fprintf(stderr, "catchup: the host sends its checkpoint: this copy catches up\n");
         CoopWorldsTestSlotOnCatch(); // coop-fx51c (tests): DC_WORLDS_TEST_SLOT_AT_MERGE_WHEN=catchup
         CatchReceiverTick(); // coop-joinbudget: before this copy's next frame, which may be its floor's load

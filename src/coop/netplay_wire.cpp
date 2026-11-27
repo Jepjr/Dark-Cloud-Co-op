@@ -353,6 +353,26 @@ void CopiesCommit(std::int64_t tick) {
             HostlessOutHeard(p, -1);
         }
     }
+    // (test hook, DC_NETPLAY_TEST_HOSTLESS_OUT=P:N: the host's word that player P quit the host-less group (no split of its own), heard on
+    // this copy N ticks after its group began. Two copies given different N hear one quit on different ticks, as a word that overtook the
+    // leaver's last relayed frames to one member would: the twin hostless_out_by_arrival's row, test_groups)
+    if (static const char *out = TestEnv("DC_NETPLAY_TEST_HOSTLESS_OUT"); out != nullptr) {
+        static std::int64_t began = -1;
+        static bool         done = false;
+        int                 p = 0;
+        int                 n = 0;
+
+        if (g_link.hostless == 0) {
+            began = -1;
+        } else if (began < 0) {
+            began = tick;
+        }
+        if (!done && began >= 0 && std::sscanf(out, "%d:%d", &p, &n) == 2 && tick == began + n) {
+            done = true;
+            std::fprintf(stderr, "netplay: test: the host's word that player %d quit the host-less group, heard at tick %lld\n", p, (long long) tick);
+            HostlessOutHeard(p, -1);
+        }
+    }
     // (tests, DC_NETPLAY_TEST_COPIES_LINE=1: each change of this copy's set for the tick it plays, from its first lockstep tick)
     if (static const bool copies_line = TestEnvOn("DC_NETPLAY_TEST_COPIES_LINE"); copies_line) {
         static int said = -1;
