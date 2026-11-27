@@ -10775,7 +10775,22 @@ bool CoopWorldsTownArrivalHolds(const void *program, int event_no) {
     if (g.role == kComing) {
         g = ArriveState{};
     }
-    if (flag < 0 || !OthersHere()) {
+    // coop-matajoin: a load that takes a recording's checkpoint to replay its ticks (a merge's catch-up) is that recording's load
+    // again: its arrival goes as the recording's went at its tick 0 (stamped in the checkpoint), never by this copy's own knowledge
+    // of who is heard. His arrival played alone (her copy not heard yet), hers held it for a gather (his heard by then): her replay
+    // stepped his scene's ticks with no scene, OUT OF SYNC from the merge. (A held one keeps this copy's ask: the release's tick is
+    // not recorded, and its merge waits for the gather.) DC_WORLDS_MUTATE=arrival_own_at_checkpoint (twin): this copy's own ask.
+    if (flag >= 0 && NetplayCheckpointArrivalHeld() == 0 && !Mutated("arrival_own_at_checkpoint")) {
+        std::snprintf(line, sizeof line, "the story arrival in %s (game flag %d) runs as the recording's tick 0 ran it (the checkpoint taken here)",
+                      TownName(MapNo), flag);
+        Say(line);
+        return false;
+    }
+    // coop-matajoin test hook (DC_WORLDS_TEST_ARRIVE_UNHEARD=1): this copy's ask finds nobody, as when the other copy's first Hello
+    // since the split has not come yet at this load (a race of the two loads): the arrival plays alone, every run.
+    static const bool unheard = TestEnvOn("DC_WORLDS_TEST_ARRIVE_UNHEARD");
+
+    if (flag < 0 || !OthersHere() || unheard) {
         if (flag >= 0) {
             std::snprintf(line, sizeof line, "the story arrival in %s (game flag %d) plays on this copy alone: nobody else is in the game", TownName(MapNo), flag);
             Say(line);

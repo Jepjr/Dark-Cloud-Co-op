@@ -415,6 +415,19 @@ void SoloTick() {
             header.rand = PortRandState();
             std::memcpy(g_solo.checkpoint.data(), &header, sizeof header);
         }
+        // coop-matajoin (R1's late slot row with Matataki unseen, OUT OF SYNC at 120 on main): the town's own arrival (EditInit's
+        // RunEvent) is held or run by this copy's load, before tick 0, by what this copy knows then (CoopWorldsTownArrivalHolds:
+        // apart, whether another player is heard yet). A copy loading this checkpoint to replay these ticks asked the same on its own
+        // load and answered by its own knowledge: his arrival had played alone (player 2 not heard yet), hers held it for a gather
+        // (him heard by then), so her replay stepped his scene's ticks with no scene. The answer of this tick 0 goes in the
+        // checkpoint, and the copy taking it takes the answer (NetplayCheckpointArrivalHeld).
+        if (!g_solo.replay && g_solo.checkpoint.size() >= sizeof(ResyncHeader)) {
+            ResyncHeader header;
+
+            std::memcpy(&header, g_solo.checkpoint.data(), sizeof header);
+            header.arrival_held = CoopWorldsArriveHoldsMerge() ? 1 : 0;
+            std::memcpy(g_solo.checkpoint.data(), &header, sizeof header);
+        }
     }
 
     // coop-bldgsnap: the host alone out of the building its recording started in (a building-start checkpoint): a merge out
@@ -2198,6 +2211,16 @@ void NetplayFloorBuilding() {
 
 std::uint32_t NetplayFloorBuildRand() {
     return g_floor_build_rand;
+}
+
+int NetplayCheckpointArrivalHeld() {
+    if (!g_solo.left || !g_solo.due || g_solo.on || g_solo.checkpoint.size() < sizeof(ResyncHeader)) {
+        return -1;
+    }
+    ResyncHeader header;
+
+    std::memcpy(&header, g_solo.checkpoint.data(), sizeof header);
+    return header.arrival_held != 0 ? 1 : 0;
 }
 
 bool NetplayLinkFloorSeed(std::uint32_t *seed) {

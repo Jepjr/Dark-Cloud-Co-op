@@ -253,6 +253,9 @@ bool NetplayTestWritePng(const char *path, const std::uint8_t *rgba, std::uint32
 void NetplayTestSeriesMark();
 // coop-localfix: the random state this copy's floor was built from (its presence carries it while apart).
 std::uint32_t NetplayFloorBuildRand();
+// coop-matajoin: while this copy loads a recording's checkpoint to replay its ticks from 0 (a catch-up's taker, between leaving for it
+// and its tick 0): whether the recording's town arrival was held at its tick 0 (1) or ran (0); -1 for any other load (this copy's own).
+int NetplayCheckpointArrivalHeld();
 // coop-floorrand: player 1's session of the last link that came up (the same word on both copies of it); false before any link.
 bool NetplayLinkFloorSeed(std::uint32_t *seed);
 // coop-localfix: the dungeon and floor (0 up) this copy built and is on (its scene included); false elsewhere.
