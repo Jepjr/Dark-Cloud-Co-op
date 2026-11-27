@@ -347,7 +347,7 @@ bool CoopWorldsTownSceneTakeOk();
 // coop-firstvisit: a town's story arrival, apart, is a story gather: EditInit asks whether it holds the arrival (its RunEvent then
 // waits), the town's step runs a held one once it is released, and the late 2D blacks the screen under its box while held.
 bool CoopWorldsTownArrivalHolds(const void *program, int event_no);
-bool CoopWorldsArriveHoldsMerge(); // (this copy's story arrival held: the recording's tick 0 stamps it in its checkpoint, coop-matajoin)
+int  CoopWorldsArrivalHeldAs(); // (0 not held, 1 held as a joiner, 2 as the starter: the recording's tick 0 stamps it, coop-matajoin)
 int  CoopWorldsArrivalRelease();
 bool CoopWorldsArrivalBlack();
 void CoopWorldsBagsHers();        // coop-stage4 4e part 2: her bag in the party's place (CoopWorldsBagsBack undoes it)

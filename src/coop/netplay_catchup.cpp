@@ -425,7 +425,7 @@ void SoloTick() {
             ResyncHeader header;
 
             std::memcpy(&header, g_solo.checkpoint.data(), sizeof header);
-            header.arrival_held = CoopWorldsArriveHoldsMerge() ? 1 : 0;
+            header.arrival_held = CoopWorldsArrivalHeldAs();
             std::memcpy(g_solo.checkpoint.data(), &header, sizeof header);
         }
     }
@@ -2220,7 +2220,7 @@ int NetplayCheckpointArrivalHeld() {
     ResyncHeader header;
 
     std::memcpy(&header, g_solo.checkpoint.data(), sizeof header);
-    return header.arrival_held != 0 ? 1 : 0;
+    return header.arrival_held;
 }
 
 bool NetplayLinkFloorSeed(std::uint32_t *seed) {

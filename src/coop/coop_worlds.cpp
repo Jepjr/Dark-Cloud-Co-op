@@ -178,6 +178,8 @@ enum What : std::int32_t {
     kWhatTrade = 17, // coop-swapcombo: a trade across zones (coop_prompt's apart trade), d its step: 0 the ask (a the asker's member, b the
                      // member it wants), 1 the answer (b 1 yes, 0 no, 2 cannot (stale or busy), 3 no answer; a, c the ask's a, b), 2 the
                      // asker applied it (a, b the ask's), 3 the asker withdrew it. A question, no state: each copy applies its own side
+    kWhatArriveRelease = 20, // coop-arrivegather (a catch-up's recording only): the recording's held town arrival ran on this tick: a its
+                             // event, b 1 when the starter's box took this tick's buttons (its START NOW Cross) before it ran
     kWhatNotice = 19, // coop-notices: the sender's player found an item others hear of: a the item, b 1 every player (0 the find's floor
                       // alone), c dungeon, d floor (c -1 off a floor). A notice only, as kWhatDoorCall
 };
@@ -1000,6 +1002,7 @@ static bool MergeHeldForTestMenu() {
 bool CoopWorldsArriveHoldsMerge(); // coop-firstvisit (below)
 void ArriveTick();                 // coop-firstvisit (below)
 void ArrivePad(int *buttons);      // coop-firstvisit
+void ArriveReleaseRecorded(int event, bool zeroed); // coop-arrivegather (below)
 bool ArriveBoxHere();              // coop-firstvisit
 void ArriveHeard(int from, int town, int event, int step, int d);
 
@@ -3896,6 +3899,9 @@ const char *ApplyProgress(const std::int32_t delta[5]) {
         std::snprintf(line, sizeof line, "applied: a call from %s (a notice only)", delta[2] != 0 ? "the cave door" : "a room's door");
     } else if (delta[0] == kWhatDoorAnswer) {
         std::snprintf(line, sizeof line, "applied: the door call's answer %d (a note only)", delta[3]);
+    } else if (delta[0] == kWhatArriveRelease) {
+        ArriveReleaseRecorded(delta[1], delta[2] != 0);
+        std::snprintf(line, sizeof line, "applied: the recording's held town arrival (event %d) runs on this tick", delta[1]);
     } else if (delta[0] == kWhatStand) {
         coop::SpawnSetStand(coop::SpawnUnpack(delta), "the catch-up's recording");
         std::snprintf(line, sizeof line, "applied: player 2's stand for the merge");
@@ -10444,6 +10450,12 @@ struct ArriveState {
     int  release = -1;      // the held arrival to run now (CoopWorldsArrivalRelease)
     bool started = false;   // (the starter: its scene released; "started" goes once its seen mark is set)
     bool start_sent = false;
+    // coop-arrivegather: a load of a recording's checkpoint whose own arrival was held at its tick 0 holds it as the recording did (1 as a
+    // joiner, 2 as the starter, whose box takes the buttons): no box, no ask, no word; it runs on the recording's release tick
+    // (kWhatArriveRelease), never by this copy's own gather.
+    int  taken = 0;
+    bool taken_zeroed = false; // (the release tick's buttons went to the recording's box too)
+    bool zeroed = false;       // this step's buttons taken by the starter's box (ArrivePad), for the release's record
 };
 ArriveState g;
 
@@ -10498,8 +10510,21 @@ int StoryFlag(int map) {
     return -1;
 }
 
+// coop-arrivegather (Jep's rule, 11-18: a town's first-visit arrival never plays alone while others are in the game; it gathers): the
+// others are in the game while the pair is apart and not dropped, heard yet or not. It read the other copy's first Hello since the
+// split (peer_heard): a town loaded before it came played its arrival alone, after it gathered (the loads' race: a busy PC's slower
+// Hello, the arrival alone; matajoin's late slot row). DC_WORLDS_MUTATE=arrival_asks_heard (twin): only once heard, as before.
+// Test hook DC_WORLDS_TEST_ARRIVE_UNHEARD=1: the other copy not heard yet at this copy's ask, every run (the race's alone side).
 bool OthersHere() {
-    return On() && g_state.apart && OtherRow().peer_heard && !g_state.dropped && Player() >= 1;
+    if (!On() || !g_state.apart || g_state.dropped || Player() < 1) {
+        return false;
+    }
+    static const bool unheard = TestEnvOn("DC_WORLDS_TEST_ARRIVE_UNHEARD");
+
+    if (Mutated("arrival_asks_heard")) {
+        return OtherRow().peer_heard && !unheard;
+    }
+    return true;
 }
 
 void Say(const char *line) {
@@ -10732,6 +10757,13 @@ void ArrivePad(int *buttons) {
     static std::uint16_t held = 0xFFFF;
     static int           age = 0;
 
+    g.zeroed = false;
+    // coop-arrivegather: a held arrival taken from a recording's checkpoint as its starter: the buttons go to the recording's box, as
+    // they went there (its held ticks, and its release tick when its START NOW Cross ran it)
+    if (g.taken == 2 && (g.release < 0 || g.taken_zeroed)) {
+        *buttons = 0;
+        return;
+    }
     if (!g.held) {
         held = 0xFFFF;
         age = 0;
@@ -10745,6 +10777,7 @@ void ArrivePad(int *buttons) {
         return;
     }
     *buttons = 0; // (held on black in its box: the walk takes nothing)
+    g.zeroed = true;
     if ((pressed & kInputCross) == 0) {
         return;
     }
@@ -10776,21 +10809,30 @@ bool CoopWorldsTownArrivalHolds(const void *program, int event_no) {
         g = ArriveState{};
     }
     // coop-matajoin: a load that takes a recording's checkpoint to replay its ticks (a merge's catch-up) is that recording's load
-    // again: its arrival goes as the recording's went at its tick 0 (stamped in the checkpoint), never by this copy's own knowledge
-    // of who is heard. His arrival played alone (her copy not heard yet), hers held it for a gather (his heard by then): her replay
-    // stepped his scene's ticks with no scene, OUT OF SYNC from the merge. (A held one keeps this copy's ask: the release's tick is
-    // not recorded, and its merge waits for the gather.) DC_WORLDS_MUTATE=arrival_own_at_checkpoint (twin): this copy's own ask.
-    if (flag >= 0 && NetplayCheckpointArrivalHeld() == 0 && !Mutated("arrival_own_at_checkpoint")) {
+    // again: its arrival goes as the recording's went at its tick 0 (stamped in the checkpoint), never by this copy's own ask.
+    // His arrival played alone, hers held it for a gather: her replay stepped his scene's ticks with no scene, OUT OF SYNC from the
+    // merge. DC_WORLDS_MUTATE=arrival_own_at_checkpoint (twin): this copy's own ask.
+    // coop-arrivegather: held there, it is held here too (as its joiner or its starter, ArriveState::taken) and runs on the tick the
+    // recording's ran (kWhatArriveRelease), not by this copy's own gather. DC_WORLDS_MUTATE=arrival_release_unrecorded (twin): this
+    // copy's own ask for a held one, as before.
+    if (const int recorded = flag >= 0 && !Mutated("arrival_own_at_checkpoint") ? NetplayCheckpointArrivalHeld() : -1; recorded == 0) {
         std::snprintf(line, sizeof line, "the story arrival in %s (game flag %d) runs as the recording's tick 0 ran it (the checkpoint taken here)",
                       TownName(MapNo), flag);
         Say(line);
         return false;
+    } else if (recorded > 0 && !Mutated("arrival_release_unrecorded")) {
+        g = ArriveState{};
+        g.town = MapNo;
+        g.event = event_no;
+        g.flag = flag;
+        g.taken = recorded;
+        std::snprintf(line, sizeof line,
+                      "the story arrival in %s (game flag %d) is held as the recording's tick 0 held it (as its %s): it runs on the recording's tick",
+                      TownName(MapNo), flag, recorded == 2 ? "starter" : "joiner");
+        Say(line);
+        return true;
     }
-    // coop-matajoin test hook (DC_WORLDS_TEST_ARRIVE_UNHEARD=1): this copy's ask finds nobody, as when the other copy's first Hello
-    // since the split has not come yet at this load (a race of the two loads): the arrival plays alone, every run.
-    static const bool unheard = TestEnvOn("DC_WORLDS_TEST_ARRIVE_UNHEARD");
-
-    if (flag < 0 || !OthersHere() || unheard) {
+    if (flag < 0 || !OthersHere()) {
         if (flag >= 0) {
             std::snprintf(line, sizeof line, "the story arrival in %s (game flag %d) plays on this copy alone: nobody else is in the game", TownName(MapNo), flag);
             Say(line);
@@ -10841,7 +10883,45 @@ int CoopWorldsArrivalRelease() {
     const int event = g.release;
 
     g.release = -1;
-    return mode == GAME_MODE_EDIT && EdInteriorFlag == 0 ? event : -1;
+    if (event <= 0 || mode != GAME_MODE_EDIT || EdInteriorFlag != 0) {
+        return -1;
+    }
+    char line[160];
+
+    // coop-arrivegather: the release's tick goes in a catch-up's recording (a copy replaying it holds the arrival till this tick): this
+    // step's own tick, one less than the link tick it reads (counted on before the step; recorded at the link tick, the replay ran it a
+    // tick late: 66 for 65, OUT OF SYNC at 180)
+    if (g.taken == 0) {
+        const std::int32_t delta[5] = {kWhatArriveRelease, event, g.zeroed ? 1 : 0, 0, 0};
+
+        NetplayCatchupDelta(delta, std::max<std::int64_t>(0, NetplayLinkTick() - 1));
+    }
+    std::snprintf(line, sizeof line, "the held arrival in %s (event %d) runs at link tick %lld%s", TownName(MapNo), event, (long long) NetplayLinkTick(),
+                  g.taken != 0 ? " (the recording's release)" : "");
+    Say(line);
+    g.taken = 0;
+    g.taken_zeroed = false;
+    return event;
+}
+
+// coop-arrivegather: the recording's release of its held arrival (kWhatArriveRelease), on its tick, for the arrival this load took held
+void ArriveReleaseRecorded(int event, bool zeroed) {
+    using namespace arrive;
+
+    if (g.taken == 0) {
+        Say("the recording's arrival release came with no arrival taken held here: nothing to run");
+        return;
+    }
+    g.release = event;
+    g.taken_zeroed = zeroed;
+}
+
+// coop-arrivegather: how this copy's own town arrival stands (for the recording's tick 0, ResyncHeader::arrival_held): 0 not held, 1 held
+// as a joiner, 2 held as the starter (its box takes the buttons).
+int CoopWorldsArrivalHeldAs() {
+    using namespace arrive;
+
+    return !g.held ? 0 : g.role == kStarter ? 2 : 1;
 }
 
 bool CoopWorldsArriveHoldsMerge() {

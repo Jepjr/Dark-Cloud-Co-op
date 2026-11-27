@@ -8,6 +8,7 @@
 #include "coop/coop_audio.hpp" // coop-menuse
 #include "coop/coop_worlds.hpp" // coop-dungeonp2
 #include "coop/coop_opener.hpp" // coop-atlaparts: AtlaRepairAfterLoad
+#include "coop/coop_prompt.hpp" // coop-arrivegather: GamePlayerIndex
 
 #include <algorithm>
 #include <cstdio>
@@ -4524,8 +4525,15 @@ bool ApartHere() {
     return CoopWorldsApart() && !Mutated("fishpools_apart_off");
 }
 
+// coop-arrivegather (her catch-up into his held Matataki arrival, OUT OF SYNC at 180, the pools' owner alone apart: 0 on his copy, 1 on
+// hers from the replay's first tick): apart, the view's default owner is the game's player's (GamePlayerIndex), not this copy's own
+// player: a catch-up's replay steps the other's world, whose game's player is the other (coop-mergeload's rule, DCO-157), so the
+// replay credited his world's fishing view to her. DC_COOP_MUTATE=fish_owner_own (twin): this copy's own player, as before.
 int DefaultOwner() {
-    return ApartHere() ? std::clamp(NetplayOwnPlayer() - 1, 0, kMaxPlayers - 1) : 0; // (this copy's own player, linked or apart)
+    if (!ApartHere()) {
+        return 0;
+    }
+    return std::clamp(Mutated("fish_owner_own") ? NetplayOwnPlayer() - 1 : GamePlayerIndex(), 0, kMaxPlayers - 1);
 }
 
 void FishTakeView();

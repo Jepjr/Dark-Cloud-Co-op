@@ -256,7 +256,7 @@ void NetplayTestSeriesMark();
 // coop-localfix: the random state this copy's floor was built from (its presence carries it while apart).
 std::uint32_t NetplayFloorBuildRand();
 // coop-matajoin: while this copy loads a recording's checkpoint to replay its ticks from 0 (a catch-up's taker, between leaving for it
-// and its tick 0): whether the recording's town arrival was held at its tick 0 (1) or ran (0); -1 for any other load (this copy's own).
+// and its tick 0): how the recording's town arrival stood at its tick 0 (0 ran, 1 held as a joiner, 2 as the starter); -1 for any other load.
 int NetplayCheckpointArrivalHeld();
 // coop-floorrand: player 1's session of the last link that came up (the same word on both copies of it); false before any link.
 bool NetplayLinkFloorSeed(std::uint32_t *seed);
@@ -391,7 +391,9 @@ void NetplayEndingReached();
 
 // coop-worlds: the host applied player 2's progress from apart (5 ints: what, a, b, c, d) while it records for a catch-up:
 // the recording keeps it at this tick, so a joiner's replay applies it on the same tick (CoopWorldsApplyProgress).
-void NetplayCatchupDelta(const std::int32_t delta[5]);
+// (tick: the recorded tick, for a change made in the game's step, which reads the link tick already counted on: its step's is one less;
+// -1 the link tick now)
+void NetplayCatchupDelta(const std::int32_t delta[5], std::int64_t tick = -1);
 
 // The join or leave notice at the top left, if one is showing (draw only; the town's and the floor's HUD call it).
 void NetplayDrawNotice();

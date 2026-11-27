@@ -98,6 +98,9 @@ extern bool g_member_restore_due;
 bool        MemberRestorePending(); // in a dungeon, player 1 is not his kept member (retail's reset): his restore is due
 void        MemberFloorStarted();
 void        MemberRestoreTick();
+// The game's player on this copy is which player's (0 up): together player 1's on every copy; apart this copy's own, and in a catch-up's
+// replay the other's (whose ticks it steps). coop-arrivegather: the fishing pools' owner apart reads it too (one rule).
+int GamePlayerIndex();
 // coop-memberowner stage 3: the member this copy's game player (cur_chara: the body it steps and draws now) should be, on a floor
 // in play: Member(GamePlayer()); -1 no word (not on a floor in play, no member kept, her copy's town). *scope names the window
 // it may differ in on purpose (a role swap, a scene's hand-over, retail's reset before the restore, a trade's change due, a

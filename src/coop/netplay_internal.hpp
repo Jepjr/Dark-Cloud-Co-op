@@ -757,8 +757,8 @@ struct ResyncHeader {
     std::int32_t  seat_stand_map[coop::kMaxPlayers];
     float         seat_stand_pos[coop::kMaxPlayers][3];
     float         seat_stand_yaw[coop::kMaxPlayers];
-    // coop-matajoin: 1 when the recording's own town arrival was held at its tick 0 (its story gather, CoopWorldsArriveHoldsMerge),
-    // 0 when it ran (or the place has none); stamped at that tick 0, as rand. A word of the recording (how its tick 0 began, read only
+    // coop-matajoin: how the recording's own town arrival stood at its tick 0 (CoopWorldsArrivalHeldAs): 0 ran (or none), 1 held as a
+    // joiner, 2 held as the starter (coop-arrivegather: its release's tick is recorded, kWhatArriveRelease); stamped at that tick 0, as rand. A word of the recording (how its tick 0 began, read only
     // by a copy loading this checkpoint, before its own tick 0), not game state: the arrival's live hold (arrive::g) is no state set
     // part, as its gather ends at any merge. Added after every older word.
     std::int32_t  arrival_held;

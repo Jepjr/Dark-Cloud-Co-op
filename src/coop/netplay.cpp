@@ -4691,13 +4691,13 @@ void NetplayApplyRecordedCommand(const std::int32_t delta[5]) {
     ApplyCommand(delta[1] & 0xFF, command, g_link.tick);
 }
 
-void NetplayCatchupDelta(const std::int32_t delta[5]) {
+void NetplayCatchupDelta(const std::int32_t delta[5], std::int64_t tick) {
     // The no_catchup_deltas twin: the recording leaves the change out (the old order), so the joiner's replay lacks it.
     if (!SendsState() || g_solo.replay || g_solo.checkpoint.empty() || !Catchup() || NetplayMutated("no_catchup_deltas")) {
         return;
     }
 
-    Solo::Delta entry{g_solo.on ? g_link.tick : 0, {}};
+    Solo::Delta entry{!g_solo.on ? 0 : tick >= 0 ? tick : g_link.tick, {}};
 
     std::memcpy(entry.value, delta, sizeof entry.value);
     g_solo.deltas.push_back(entry);
