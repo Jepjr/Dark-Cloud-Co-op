@@ -304,7 +304,7 @@ bool Begin(const NetplayHello &mine) {
     g_link.my_hello.link_source = g_link.player == 1 ? (std::uint8_t) word.source : 0;
     g_link.my_hello.link_stayer = g_link.player == 1 && word.stayer ? 1 : 0;
     // (coop-stayer36b step 3: the host's pair partner for this link's life: its other end; the joiner takes it below)
-    g_link.my_hello.pair_partner = g_link.player == 1 ? (std::uint8_t) (peer_player >= 2 && peer_player <= coop::kMaxPlayers ? peer_player : 2) : 0; // sixlint: (the default's)
+    g_link.my_hello.pair_partner = g_link.player == 1 ? (std::uint8_t) (peer_player >= 2 && peer_player <= coop::kMaxPlayers ? peer_player : 2) : 0; // pair: (the default's)
     // coop-entrwin: a join in a floor's entrance window: the lead (its walk-in role 1) is the merge's source and the walker (2)
     // plays its own entrance at the lockstep. The host decides it from its role and her last Hello's, and says so in the Hello it
     // links with; her copy goes by that word (as by link_source), so both copies play it or neither.
@@ -593,7 +593,7 @@ bool Begin(const NetplayHello &mine) {
     if (g_link.player == 1) {
         last_linked_partner = peer_player;
     }
-    g_link.pair_partner = g_link.player == 1 ? (peer_player >= 2 && peer_player <= coop::kMaxPlayers ? peer_player : 2) // sixlint: (the default's)
+    g_link.pair_partner = g_link.player == 1 ? (peer_player >= 2 && peer_player <= coop::kMaxPlayers ? peer_player : 2) // pair: (the default's)
                           : LinkPeer().peer_hello.pair_partner >= 2 && LinkPeer().peer_hello.pair_partner <= coop::kMaxPlayers ? LinkPeer().peer_hello.pair_partner
                                                                                                                                 : g_link.player;
     MembersForgetDue(); // (coop-join120: the later words too)

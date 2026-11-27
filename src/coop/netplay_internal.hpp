@@ -955,7 +955,7 @@ struct Link {
     // every other joiner's pads (by player - 1), as the host relays their tick packets; a host's are its peers' own remote rings.
     // coop-stayer36b (step 3): the pair partner for the link's life (NetplayPairPartner): its other end at the pair's link (Begin), a star
     // joiner's from the host's state set (NetplayPairPartnerTake); 2 unless another player linked first
-    int           pair_partner = 2; // sixlint: the default pair partner (player 2's, as before)
+    int           pair_partner = 2; // pair: the default pair partner (player 2's, as before)
     Slot          relayed[coop::kMaxPlayers][kRing];
     NetplayHello  star_hello{}; // the host: the Hello it linked its joiners past the first with (BeginStar)
     double        relay_rtt_ms = 0.0; // a joiner: the host's word (Packet::relay_rtt_ms), the leg its pads take on to the others

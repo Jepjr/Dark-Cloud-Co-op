@@ -1482,7 +1482,7 @@ void AskSwap(int asker, int wanted, int spot) {
     int target = TradeHolder(wanted, asker);
 
     if (target < 0 && asker <= 1) {
-        target = 1 - asker; // sixlint: with nobody's word on the member (a party of two's stand-in), the pair's other, as always
+        target = 1 - asker; // pair: with nobody's word on the member (a party of two's stand-in), the pair's other, as always
     }
     if (target < 0) {
         SoundOwner sound(asker + 1);

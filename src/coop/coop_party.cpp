@@ -550,7 +550,7 @@ bool StepDown() {
     // player 2 (for players 3-6), players 3-6 by theirs. With two players: player 1 for player 2, as before.
     const int  downed = BodyPlayer();
     const auto reviver_plays = [&](int r) {
-        // sixlint: players 1 and 2 are the pair's, always on the floor; 3-6 by NetplaySeatPlays (netplay's 3-6 boundary)
+        // pair: players 1 and 2 are the pair's, always on the floor; 3-6 by NetplaySeatPlays (netplay's 3-6 boundary)
         return r != downed && (r == 1 || r == NetplayPairPartner() || NetplaySeatPlays(r)) && (r == 1 || r == NetplayPairPartner() || !Mutated("revive_two_only")) &&
                (downed <= 2 || !Mutated("revive_two_only"));
     };

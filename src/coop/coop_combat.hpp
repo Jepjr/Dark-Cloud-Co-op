@@ -197,10 +197,14 @@ struct Combat {
 };
 
 // coop-six wave 1: each player's fighting, by player number - 1, beside g_bodies (coop_core.hpp): CurCombat() is the body's
-// that a BodyScope points at, slot 1 (the partner's) outside one.
+// that a BodyScope points at (R3 S0: none outside one: UnscopedCombat).
 extern Combat  g_combats[kMaxPlayers];
 extern Combat *g_body_combat;
+Combat &UnscopedCombat(); // R3 S0 (coop_core.cpp): a read outside any BodyScope, said once; slot 1's until S11
 inline Combat &CurCombat() {
+    if (g_body_combat == nullptr) [[unlikely]] {
+        return UnscopedCombat();
+    }
     return *g_body_combat;
 }
 // coop-p2actions: her first-person view (retail's R2 view, GAME_TASK_EYE_CAMERA) is on, on every copy alike; its eye and the

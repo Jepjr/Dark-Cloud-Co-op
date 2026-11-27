@@ -498,7 +498,7 @@ bool FreeSpot(const float *p, float *out) {
 void PushOut(int player) {
     float at[4] = {0.0f, 0.0f, 0.0f, 1.0f};
 
-    // sixlint: player 1 is the game's own player (Chara, Toan's place); players 2-6 each their own walker (the caller's BodyScope)
+    // pair: player 1 is the game's own player (Chara, Toan's place); players 2-6 each their own walker (the caller's BodyScope)
 
     if (player == 1) {
         if (Chara == nullptr) {
@@ -570,7 +570,7 @@ const CMapParts *g_under_before = nullptr;
 const CMapParts *UnderPlayer(int player) {
     float at[4] = {0.0f, 0.0f, 0.0f, 1.0f};
 
-    // sixlint: player 1 is the game's own player (Chara); players 2-6 their walkers (the caller's BodyScope)
+    // pair: player 1 is the game's own player (Chara); players 2-6 their walkers (the caller's BodyScope)
     if (pEditGround == nullptr || (player == 1 ? Chara == nullptr : !coop::TownPartnerShown(at, nullptr))) {
         return nullptr;
     }
@@ -597,7 +597,7 @@ bool WalkerPushed(int player, int builder) {
     if (player == builder) {
         return false;
     }
-    // sixlint: player 2 is in play whenever linked; players 3-6 by NetplaySeatPlays (netplay's 3-6 boundary, a seat's catch-up branch)
+    // pair: player 2 is in play whenever linked; players 3-6 by NetplaySeatPlays (netplay's 3-6 boundary, a seat's catch-up branch)
     return player == NetplayPairPartner() || (!Mutated("georama_push_seats_off") && NetplaySeatPlays(player)); // (coop-stayer36c: the pair partner, not player 2 alone)
 }
 
@@ -2222,7 +2222,7 @@ static void PlayerGeoramaTick(int player); // (below)
 void CoopGeoramaBuildersTick() {
     PlacePartTestTick();
     HoverTestTick();
-    // sixlint: player 2 is the link's own partner, in play whenever linked; players 3-6 are the star's seats (NetplaySeatPlays is netplay's
+    // pair: player 2 is the link's own partner, in play whenever linked; players 3-6 are the star's seats (NetplaySeatPlays is netplay's
     // 3-6 boundary: a seat's catch-up branch). One editor step for all (PlayerGeoramaTick).
     PlayerGeoramaTick(kOwnPlayer);
     for (int player = 3; player <= coop::kMaxPlayers && !Mutated("georama_partner_only"); player++) {

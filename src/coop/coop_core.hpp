@@ -224,12 +224,19 @@ constexpr int   kPartnerSlot = 1; // sixlint: its definition (the slot outside a
 inline int BodySlotOf(int player) {
     return player - 1;
 }
+// R3 S0 (r3-design.md 2.1, Jep 11-27): outside any BodyScope g_body is null, and a read there goes through UnscopedBody: it says the
+// reading place once ("scope: LINT: ...", debuguild\scopelint.py --runs names its function) and gives slot 1, the partner's,
+// as every unscoped read had before. R3's steps open a scope at each place it lists; its last step (S11) takes the slot 1 away.
+Partner &UnscopedBody();
 inline Partner &CurBody() {
+    if (g_body == nullptr) [[unlikely]] {
+        return UnscopedBody();
+    }
     return *g_body;
 }
 // The slot (0 up) CurBody() is now: what the per-body tables of other modules (her camera, voice, wheel ...) follow.
 inline int CurSlot() {
-    return (int) (g_body - g_bodies);
+    return (int) (&CurBody() - g_bodies);
 }
 // coop-six: the player number of the body in scope: the partner body's 2 (as its code has always named her), players 3-6 their own.
 // coop-six: a test seat's member: the one it keeps, -1 till the lockstep's tick gives it one (SeatMembersTick; coop_core.cpp).

@@ -430,7 +430,48 @@ namespace coop {
 
 Partner  g_bodies[kMaxPlayers];
 COOP_SHARED(g_bodies);
-Partner *g_body = &g_bodies[kPartnerSlot]; // sixlint: the scope outside any (BodyScope's default)
+Partner *g_body = nullptr; // (R3 S0: no scope; CurBody() reads UnscopedBody())
+
+// R3 S0: a body or combat read outside any BodyScope: the reading place (its address in the exe, relative to the image, which
+// scopelint.py --runs looks up in the link map) said once per place, at most 512 places; then slot 1, as before.
+#ifdef _WIN32
+extern "C" char __ImageBase; // (the linker's: the exe's own load address)
+#endif
+namespace {
+const void *g_unscoped_said[512] = {}; // the places said so far (per copy: a log's own memory)
+int         g_unscoped_count = 0;
+COOP_LOCAL(g_unscoped_said, "R3 S0: the unscoped reads this copy has said (its log)");
+COOP_LOCAL(g_unscoped_count, "R3 S0: the unscoped reads this copy has said (its log)");
+
+void SayUnscoped(const char *what, const void *from) {
+#ifdef _WIN32
+    const auto base = reinterpret_cast<std::uintptr_t>(&__ImageBase);
+#else
+    const std::uintptr_t base = 0;
+#endif
+
+    for (int i = 0; i < g_unscoped_count; i++) {
+        if (g_unscoped_said[i] == from) {
+            return;
+        }
+    }
+    if (g_unscoped_count < 512) {
+        g_unscoped_said[g_unscoped_count++] = from;
+        std::fprintf(stderr, "scope: LINT: %s read outside a BodyScope at rva 0x%llx\n", what,
+                     (unsigned long long) (reinterpret_cast<std::uintptr_t>(from) - base));
+    }
+}
+} // namespace
+
+__attribute__((noinline)) Partner &UnscopedBody() {
+    SayUnscoped("body", __builtin_return_address(0));
+    return g_bodies[kPartnerSlot]; // sixlint: the scope outside any, until R3 S11 (r3-design.md 2.1)
+}
+
+__attribute__((noinline)) Combat &UnscopedCombat() {
+    SayUnscoped("combat", __builtin_return_address(0));
+    return g_combats[kPartnerSlot]; // sixlint: the scope outside any, until R3 S11 (r3-design.md 2.1)
+}
 
 BodyScope::BodyScope(int slot) : body_(g_body), combat_(g_body_combat) {
     const int k = slot >= 0 && slot < kMaxPlayers ? slot : kPartnerSlot; // sixlint: the scope outside any (BodyScope's default)

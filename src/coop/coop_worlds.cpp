@@ -12362,7 +12362,7 @@ ItemPick g_item_pick;
 
 // A player linked with this copy on its floor now (players 1 and 2; coop-six6: and players 3-6 with copies of their own in the lockstep).
 bool ItemSceneLinked(int player) {
-    // sixlint: players 1 and 2 are the pair's, always linked here; 3-6 when their copy plays (NetplayCopyPlays)
+    // pair: players 1 and 2 are the pair's, always linked here; 3-6 when their copy plays (NetplayCopyPlays)
     return player >= 1 && player <= coop::kMaxPlayers && (player == 1 || player == NetplayPairPartner() || NetplayCopyPlays(player)) && g_state.up && !g_state.apart;
 }
 

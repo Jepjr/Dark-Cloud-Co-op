@@ -2360,7 +2360,7 @@ static int OtherTownBodyPolys(float *pos, int self, CCPoly *out) {
 // seats on its own tick, other bodies standing otherwise). DC_COOP_MUTATE=place_stacked (twin): every player at his side, as before
 // (player 3 loaded in on player 2).
 static float PlayerTurn(int player) {
-    return Mutated("place_stacked") || player < 2 || player > coop::kMaxPlayers ? 0.0f : (float) (2 * (player - 2)) * 0.785398f; // sixlint: player 2's turn is 0
+    return Mutated("place_stacked") || player < 2 || player > coop::kMaxPlayers ? 0.0f : (float) (2 * (player - 2)) * 0.785398f; // pair: player 2's turn is 0
 }
 
 // coop-samerules: the one free spot round Toan (at, facing yaw) for player `player`'s town body, every player alike (player 2's fallback
@@ -3249,7 +3249,7 @@ static void WalkToDoorForTest(int player, float &lx, float &ly, float angle) {
     float                    rot = 0.0f;
 
     if (spec == nullptr || std::sscanf(spec, "%d:%d", &who, &at) != 2) {
-        who = old_at > 0 ? 2 : 0; // sixlint: DC_COOP_INDOOR_WALK_DOOR is player 2's old spelling (DC_COOP_TEST_WALK_DOOR=P:K names any player)
+        who = old_at > 0 ? 2 : 0; // pair: DC_COOP_INDOOR_WALK_DOOR is player 2's old spelling (DC_COOP_TEST_WALK_DOOR=P:K names any player)
         at = old_at;
     }
     if (who != player || at <= 0 || player < 2 || player > coop::kMaxPlayers || EdInteriorFlag == 0) {
@@ -4093,7 +4093,7 @@ static void TownBodyMove(float lx, float ly, float move_x, float move_z, bool pa
 // coop-foldwalk (Jep 11-24, same rules for everyone; review-1123-fold-fable: "fold player 2 INTO the seat loop"): player 2's own
 // prologue alone, wave 4's group semantics (her copy's skin apart, before her join, the door's and her way out's fades, her presence):
 // true when her walk is due this step, which TownWalkerStep runs as every walker's (players 2-6), in StepTownWalkers' loop.
-// sixlint: player 2's prologue (her copy apart draws her as the game's player; her presence is the link's second port's)
+// pair: player 2's prologue (her copy apart draws her as the game's player; her presence is the link's second port's)
 static bool PartnerStep();
 
 // coop-stayer36b (step 3, same rules): the pair layer's prologue, when the pair partner is player 2 (NetplayPairPartner). It ran whoever the
@@ -4102,11 +4102,11 @@ static bool PartnerStep();
 static bool PartnerStepOfPair() {
     // (PartnerStep is player 2's: its prologue is player 2's copy's own skin and pre-join place too, slot 1's: run when player 2 is the pair
     // partner; another partner walks as a seat does, in its own slot, by the copies (NetplaySeatPlays))
-    if (NetplayPairPartner() != 2) { // sixlint: PartnerStep is player 2's prologue (her skin, her pre-join place)
+    if (NetplayPairPartner() != 2) { // pair: PartnerStep is player 2's prologue (her skin, her pre-join place)
         // (player 2's body, a seat's now, put away on every copy while player 2 does not play: the host had it loaded from the game's start
         // when it was the partner, player 3's copy none, so at player 2's join one kept a stale place and the other loaded it afresh)
         coop::BodyScope two(coop::kPartnerSlot); // sixlint: player 2's slot 1, a seat's while another is the partner
-        if (!NetplaySeatPlays(2) && (CurTown().loaded >= 0 || CurTown().visible)) { // sixlint: (above)
+        if (!NetplaySeatPlays(2) && (CurTown().loaded >= 0 || CurTown().visible)) { // pair: (above)
             std::printf("coop: player 2's town body put away: player %d is the pair partner, player 2 plays no seat here\n", NetplayPairPartner());
             CurTown().loaded = -1;
             CurTown().visible = false;
@@ -9287,7 +9287,7 @@ static void TownWalkerStep(int player, bool stand) {
     // controller. Players 3-6 their agreed pads)
     InputPadState pad = {};
     if (port) {
-        pad = Pad2(); // sixlint: the second game port's pad (NetplayPlayerHasPort)
+        pad = Pad2(); // pair: the second game port's pad (NetplayPlayerHasPort)
     } else {
         NetplayPlayerPad(player, pad);
     }
@@ -9347,7 +9347,7 @@ static void TownWalkerStep(int player, bool stand) {
     // (coop-foldwalk: a game port's walker, player 2, by its port's steer row (SteerAngle), its camera's angle with none (couch); its camera
     // steps on every linked copy, as a port's always did; players 3-6's on their own copy)
     const std::int32_t steer = Mutated("seat_axes") ? kInputNoSteer : NetplayPlayerSteer(player);
-    const float        angle = port ? coop::SteerAngle(1, CoopTownPartnerCameraAngle()) // sixlint: the second game port's steer row
+    const float        angle = port ? coop::SteerAngle(1, CoopTownPartnerCameraAngle()) // pair: the second game port's steer row
                                     : steer == kInputNoSteer ? 0.0f : (float) steer * (2.0f * 3.14159265f / 65536.0f);
     if (port) {
         if (Linked() && indoors) {
@@ -9373,7 +9373,7 @@ static void TownWalkerStep(int player, bool stand) {
         return;
     }
     if (port) {
-        g_indoor.stick[0] = lx; // sixlint: coop-inbuild: her room's debug line (IndoorDebugLog)
+        g_indoor.stick[0] = lx; // pair: coop-inbuild: her room's debug line (IndoorDebugLog)
         g_indoor.stick[1] = ly;
     }
     float walk_x = lx, walk_y = ly;
@@ -9421,7 +9421,7 @@ static void StepTownWalkers(bool stand = false, bool her_walk = false) {
         // (coop-stayer36c: a pair partner past player 2 walks as a seat does while linked: PartnerStep is player 2's prologue alone, and a
         // partner 3 was never stepped in the house: it stood where the merge put it on every copy. DC_NETPLAY_MUTATE=pair_partner_stands (twin).)
         const int  partner = NetplayPairPartner();
-        const bool partner_walks = player == partner && (partner == 2 ? her_walk : NetplayLinkUp() && !NetplayMutated("pair_partner_stands")); // sixlint: (PartnerStep's)
+        const bool partner_walks = player == partner && (partner == 2 ? her_walk : NetplayLinkUp() && !NetplayMutated("pair_partner_stands")); // pair: (PartnerStep's)
         if (!TownBodyPlays(player) || !(NetplaySeatPlays(player) || (partner_walks && !Mutated("walk_fold_skip_two")))) {
             continue;
         }
@@ -12112,7 +12112,7 @@ static bool TownPartnerDraw() {
     }
     GameBodyDraw(); // coop-p1body: the game's player's own member, where Toan was left out
     // coop-fishing3: her copy apart, her fishing: her own body is the game's player's (GameBodyMember's notes)
-    const bool her_own = HerApartFisher() >= 0 && GameBodyState() == 1; // sixlint: her copy apart (review-1123: HerApartFisher stays player 2's)
+    const bool her_own = HerApartFisher() >= 0 && GameBodyState() == 1; // pair: her copy apart (review-1123: HerApartFisher stays player 2's)
     bool       hers = false, any = false;
 
     for (int player = 2; player <= coop::kMaxPlayers; player++) {
@@ -13718,7 +13718,7 @@ void CoopTownSyncTake() {
 
     // coop-six6: every seat's town body (players 3-6), as this taker has it. DC_COOP_MUTATE=seat_side_own (twin): none, as before.
     // (coop-stayer36b step 3: every body but the pair partner's: player 2's slot 1 too when another player is the partner)
-    for (int slot = partner == 2 ? 2 : 1; slot < coop::kMaxPlayers && !Mutated("seat_side_own"); slot++) { // sixlint: player 2's slot 1 is the pair's when it is the partner
+    for (int slot = partner == 2 ? 2 : 1; slot < coop::kMaxPlayers && !Mutated("seat_side_own"); slot++) { // pair: player 2's slot 1 is the pair's when it is the partner
         const TownWalker &seat = g_towns[slot];
 
         if (slot == coop::BodySlotOf(partner) || seat.loaded < 0 || seat.body == nullptr || seat.body->frame == nullptr) {
@@ -14182,8 +14182,8 @@ void CoopTownSyncApply() {
     // (coop-stayer36b step 3: every body but the pair partner's, player 2's slot 1 too when another is the partner; one the taker had none of
     // is not shown here either: player 2's own copy joining a group whose partner was player 3 had its own body shown from before its join,
     // the group's copies none: its replay parted at stage 2 on the set's tick)
-    const int sync_partner = g_town_sync.partner >= 2 && g_town_sync.partner <= coop::kMaxPlayers ? g_town_sync.partner : 2; // sixlint: a set of before step 3: player 2's
-    for (int slot = sync_partner == 2 ? 2 : 1; slot < coop::kMaxPlayers && !Mutated("seat_side_own"); slot++) { // sixlint: (the take's)
+    const int sync_partner = g_town_sync.partner >= 2 && g_town_sync.partner <= coop::kMaxPlayers ? g_town_sync.partner : 2; // pair: a set of before step 3: player 2's
+    for (int slot = sync_partner == 2 ? 2 : 1; slot < coop::kMaxPlayers && !Mutated("seat_side_own"); slot++) { // pair: (the take's)
         const TownSync::Seat &in = g_town_sync.seats[slot];
         TownWalker           &seat = g_towns[slot];
 

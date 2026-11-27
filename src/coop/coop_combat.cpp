@@ -87,7 +87,7 @@ namespace coop {
 
 Combat  g_combats[kMaxPlayers];
 COOP_SHARED(g_combats);
-Combat *g_body_combat = &g_combats[kPartnerSlot]; // sixlint: the scope outside any (BodyScope's default)
+Combat *g_body_combat = nullptr; // (R3 S0: no scope; CurCombat() reads UnscopedCombat())
 
 // Where the partner's heal sparkle was last drawn (for the tests; draw-side only).
 float g_heal_drawn_at[3] = {0.0f, 0.0f, 0.0f};

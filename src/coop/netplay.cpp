@@ -698,7 +698,7 @@ bool TakesState() {
 // player 2 alone (a lone host links whichever player comes first, coop-stayer36b1). DC_NETPLAY_MUTATE=stayer_source_two_only (twin): player
 // 2 alone, as before.
 bool SourceIsJoiner() {
-    return NetplayMutated("stayer_source_two_only") ? g_link.source == 2 : g_link.source >= 2 && g_link.source <= coop::kMaxPlayers; // sixlint: the twin's old pair
+    return NetplayMutated("stayer_source_two_only") ? g_link.source == 2 : g_link.source >= 2 && g_link.source <= coop::kMaxPlayers; // pair: the twin's old pair
 }
 
 // The lane a merge's recording carries its source's pads in: its player's (0-1 in Solo::pads, 2-5 in Solo::more, four a tick).
@@ -3325,12 +3325,12 @@ bool NetplaySeatFull(int player) {
 // DC_NETPLAY_MUTATE=pair_partner_slot_two (twin): player 2 always, as before.
 int NetplayPairPartner() {
     if (NetplayMutated("pair_partner_slot_two")) {
-        return 2; // sixlint: the twin's old pair
+        return 2; // pair: the twin's old pair
     }
     if (!g_link.up) {
         const int own = g_link.player == 1 ? g_link.peers[0].player : g_link.player;
 
-        return own >= 2 && own <= coop::kMaxPlayers ? own : 2; // sixlint: no link's other end known: player 2's, as before
+        return own >= 2 && own <= coop::kMaxPlayers ? own : 2; // pair: no link's other end known: player 2's, as before
     }
     // (for the link's life, not by the lockstep's copies: a partner that changed as another player came in, player 2 star-joining a pair
     // of the host and player 3, left player 3's copy with no pair state of player 2's: OUT OF SYNC at its first checksum)
