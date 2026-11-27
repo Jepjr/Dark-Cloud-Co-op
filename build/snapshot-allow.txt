@@ -1,7 +1,10 @@
 # The port globals that are game state, for the snapshot's state set (snapregions.py).
 # Only trivially copyable globals belong here: a std:: container, string or smart pointer holds heap pointers that
 # cannot be copied as bytes (those modules get a handler in stage 2). Patterns match demangled names; obj:<glob>
-# takes every global of one object; "!" takes back out.
+# takes every global of one object, locals:<glob> its function-local statics alone; "!" takes back out.
+# R2 step 2 (Jep 11-26): no co-op namespace-scope static is named here any more. Each has a line beside it in its own file:
+# COOP_SHARED(x) (in the set), COOP_LOCAL(x, "why") / COOP_CONST(x, "why") (out), or a line in statelint-baseline.txt (out,
+# not yet classified); snapregions.py reads those and refuses an allow line that names one. Function-local statics stay here.
 #
 # Stage 1 starts with what the plan names and grows from what snaptrip.ps1 parts on (each addition with the run
 # that showed it).
@@ -47,26 +50,16 @@
 # whose state is not in the set: the menus (coop_menu.cpp: away/rejoin flip once when player 2 is absent) and the
 # partner (coop_core.cpp: down_left, revive). Both trivially copyable; their pointers hold only within one copy (a
 # two-copy join resets them with the session anyway). Not the module's draw flags or its one-time guards.
-obj:*coop_menu.cpp*
+locals:*coop_menu.cpp*
 !guard_variable_for_*
-!*g_drawn
-!*g_cover_drawn
-coop::g_bodies   # coop-six wave 1: every player's body (was coop::g_partner, now its slot 1)
 # coop-six6 (C3, 11-23: a player taken back into its group on a floor, x3 runs in 4 OUT OF SYNC at the joiner's first compares): whom
 # each monster goes after (coop_target.cpp), held till another is nearer by a margin, is lockstep state: outside the set, the joiner kept
 # its own stale table and a monster turned to player 3 on its copy alone at the first tick player 3 could be gone after. And the
 # monsters' idle counts beside it (CoopMonsterIdles), the same kind.
-*(anonymous namespace)::g_target
 *CoopMonsterIdles(int)::idle
-coop::g_icon_due   # coop-floorscene: ChangePlayer's item-sheet reload held for a scene (both copies reload on one tick)
-coop::g_scene_handover   # coop-sceneowner: her floor merge's change of players held to her scene's end (both copies change on one tick)
-coop::g_story_role       # swapduel: the Toan story scene played by the player who plays Toan (both copies swap on one tick)
 # coop-fx51a (b2, x-fixture-fidelity -Globals 2026-11-05: a fixture's loader against its maker): the random state the floor was
 # built from and its floor (netplay.cpp, sent in a checkpoint for a catch-up joiner's floor and in an apart floor message), and
 # where this copy's player stood as the floor started (coop_worlds.cpp, her arrival's place). A load kept the loader's own.
-*g_floor_build_rand
-*g_floor_build_key
-g_floor_entrance
 
 # Floor run 4 (2026-10-24): MainDungeonMap's mini-map mask parted for one tick at 413 (cell 184): DunMoveChara reveals the
 # cell under the player every fifth tick on two function statics, whose phase the restore did not put back.
@@ -76,35 +69,22 @@ g_floor_entrance
 # snapjoin run 3 (2026-10-24, two copies): the first lockstep checksum parted on the partner camera (camera2), the co-op
 # camera module's state (coop_camera.cpp): its flags and the view it chose; the camera object itself is on the heap and
 # goes as an extra region (netplay's SnapExtras), the module's pointers to it staying each copy's own.
-obj:*coop_camera.cpp*
+locals:*coop_camera.cpp*
 !guard variable for *
 !guard_variable_for_*
 !*CoopBeforeMotion*          # its collision scratch (a std::vector) and test statics
 !*StepPartnerCamera*report*  # a log counter
-!*g_view_arrival*            # coop-arrivalcam: the arriver's draw camera, on this copy's heap
-!*g_view_eye*                # coop-p2actions: her first-person draw camera, on this copy's heap, and its draw flag
 !*CoopViewChoose*traced*     # coop-p2actions: x-p2-eye's trace switch and its draw counter
 !*CoopViewChoose*draws*
 !*DrawTwiceCheck*              # coop-drawtwice: the self-test's switch and counters
 !*present*GuardOn*            # coop-router: the guard's switch and counters
-!*present*g_checked*
-!*present*g_caught*
 !*PartnerWeaponWarning*roll*   # coop-router: its guard test switch
 !*WakeBesideOther*            # coop-router: the woken-monster test switch
 !*CoopViewBegin*roll*         # coop-drawtwice: its draw-roll test switch
 !*CoopViewBegin*said*
 !*ArrivalViewLog*            # coop-arrivalcam: a test log's last tick
-!*g_own_camera*              # the handler's own pointer across an apply
-!*g_other_pres*              # coop-openercam: one draw's saved words, put back by its end
-!*g_view_projection*         # coop-hischest: each copy's own play projection and one draw's saved one
 !*LoadArrival()::pack*       # the arrival pack's heap buffer, each copy's own (its loaded_* statics stay in)
-!*g_beam*                    # coop-entrance2: Moon Sea's beam model for the characters' own beams, draw only, on this copy's heap
 !*MoonShownTick*             # coop-entrance2: its log's own state
-!*g_entrance_local_window*   # coop-entrance2: this copy's own memory of a window join on the floor (a merge must not clear it)
-!*g_door_draw*               # coop-entrance8: the walk-in door's draw-only value
-!*g_door_kept*               # coop-entrance8: the game's own door, kept over a draw
-!*g_door_drawn*              # coop-entrance9: the door as drawn, a draw-time count
-!*g_forest_after*            # coop-entrance9: the forest after-tracker (cloths, the camera at draws): a count
 
 # snapjoin run 4 (2026-10-24, two copies): the joiner's partner fell through the floor after the apply: the floor builder's
 # table and its guards (port/src/dungeonmap.cpp, sections .data$dcbuildmap_a..c) were not in the set, so the joiner kept its
@@ -121,16 +101,8 @@ obj:*coop_camera.cpp*
 # mayor's house on "p2 bag": player 2's own bag (coop_inventory.cpp, trivially copyable) was each copy's own across the
 # apply. The host's view goes over hers, as the pack does (her apart changes reach the host before the merge's take: the
 # merge waits for nothing unacknowledged).
-coop::g_bag
-coop::g_key_ring
 # coop-six wave 4 (4f, a star joiner's bag): players 3-6's bags (in the checksum since then, MoreBagsHashBytes) and a join bag's words
 # in flight (kCmdJoinBag, over several ticks: a state set taken between its first and last word carries the first ones).
-coop::g_more
-coop::g_join_words
-*g_fan_slot                   # coop-six wave 4 (4g): a slot record's words in flight to the host's group (kCmdFanSlot)
-*g_fan_progress               # coop-six wave 4 (4g): a progress's words in flight to the host's group (kCmdFanProgress, five ticks)
-*g_stage_ask                  # coop-six wave 4 (4g): a party storage ask's record words in flight to the host's group (kCmdStorageAsk)
-*g_star_trade                 # coop-six wave 4 (4g): the group's trade across zones, open (kCmdStarTrade): every copy alike
 
 # coop-bldgsnap (2026-10-26, o-opening-resync -Step house-after -Snapshot with indoor joins on): the interior loop is the
 # port's (port/src/edit_in.cpp re-implements EditInLoop, PORT_OVERRIDE), so the statics it runs on are its own, not the
@@ -144,39 +116,25 @@ coop::g_join_words
 # coop-netbugs (2026-10-26, n-debug-start -Kind pick-town -Snapshot -HostMenu; playtest 61): the host's Triangle menu open in
 # Norune at the join (the take goes with a menu open after 3 s): the first lockstep checksum parted on town modes' "his
 # menu" bit, coop_townmenu.cpp's record of the menu his walk opened (trivially copyable), each copy's own across the apply.
-*g_p1_menu
-*g_p1_ticks
 
 # coop-localfix (Jep's 2026-10-26 retest, note 8: back from the dungeon, stacked on each other): the host's stand for player 2,
 # set as a merge starts (coop_spawn.cpp), so a snapshot joiner places her on the merge's tick as the host does (TownMergedOutdoors).
 # coop-samerules: players 2-6's stands are one table now (g_stands; player 2's was g_stand alone): the name follows, so a snapshot
 # joiner still has hers (the rename dropped it from the set: her merge place parted the copies), and players 3-6's travel alike.
-coop::*::g_stands
 
 # coop-bothescape (Jep's 2026-10-27 run: he escaped the floor, she left it after him, both in Norune): OUT OF SYNC 13 ticks
 # into her merge's lockstep on the part after the partner, then a resync that loaded both towns again. Pad 2's fighting
 # state (coop_combat.cpp: g_combat, and the floor it last saw) was each copy's own across the apply: his copy had reset it
 # when it took its own checkpoint as his floor ended, hers had not. Trivially copyable (its ring effect and heal effect,
 # which hold pointers, stay out). The twin takes the g_combat line out of a copy of the bin's .snapregions.
-coop::g_combats  # coop-six wave 1: every player's fighting (was coop::g_combat, now its slot 1)
-coop::*::g_floor_key
 # coop-keydoor (Jep's 2026-10-27 run: P1 joined the floor P2 was on, then the Bone Key door): the key pickers (coop_interact.cpp)
 # step on both copies from the pads, so an open picker is game state; it stayed each copy's own across an apply (his copy had
 # none of hers, nor she of his). And a key door opening beside the game: its own interpreter (a CRunScript whose pointers are
 # to its static stacks, the floor's script and the exe's ext table, alike on both copies; its function records are each copy's
 # own heap copies, read again at each call and otherwise only by error messages), stacks and object handles.
-coop::*::g_picks
-coop::*::g_who
-coop::*::g_cave_key_user
-coop::*::g_doors
-coop::*::g_door_exts
 # coop-skeldoor: whose Cross started the script now starting (his message-only Cross shows beside the game, hers already did).
-coop::*::g_her_script_start
-coop::*::g_script_starter
 # coop-doorfix: the cave door's acts on a player (coop_town.cpp: retail's refusal, the walk in), stepped on both copies, and
 # the door's slide: game state, as the key doors' above.
-g_cave_act
-g_cave_door_open
 
 # coop-stateload (2026-10-29): a test hook's env setting cached in a function-local static stays each copy's own. A state
 # fixture made by a run with other test settings put its own value over the loading test's (x-opener-view: LogOpenerView's
@@ -188,19 +146,13 @@ g_cave_door_open
 
 # coop-actorswap (2026-10-30): the player table (coop_actor.cpp): each entry's own game pad, and for players past 2 their
 # pack, purse and member. Trivially copyable; the swap under way (g_swap) is never across a tick, so it stays out.
-coop::*::g_players
 
 # coop-opt7: each player's own presentation, its world half (coop_opener.cpp g_present: kind, box, item, ticks; trivially
 # copyable). The engine on the opener's copy (g_opener_engine) is that copy's alone and stays out.
-coop::*::g_present
 
 # coop-atlasync, coop-actorswap: her Atla's stance, the world half of her presentation (coop_interact.cpp g_atla_turn, face, end,
 # slide, pose, and the game's player's stance under it), all trivially copyable. (coop-opt7 step 3: her presentation's run, which
 # coop-atlasync carried as g_atla_kept, is her copy's engine now and never in the set; the effect, g_atla, is a draw.)
-coop::*::g_atla_*
-!*g_atla_drawn               # (coop_pause.cpp's own of the same prefix: its draw's saved Atla bobs and a log counter)
-!*g_atla_phase*
-!*g_atla_saved
 
 # coop-kocatchup (chestsync's q-chest-face runs, 2026-11-03: a catch-up join to a knocked-out P1 on B1, random alone apart
 # 300 to 400 ticks into the lockstep, 4 runs in 4; counted per caller, CWeaponElement::Step_Wind rolled 60 times a second on
@@ -209,7 +161,6 @@ coop::*::g_atla_*
 # fought alone up to the join, hers had not, so her Xiao's next wind hit lit another slot on each copy, and on hers it
 # put out a spark still live. The resync starts it over (PortWeaponFxSlotReset); a snapshot carries his. The checksum
 # reads it now, so the first check after a join that drops it parts (the twin takes the line out of the bin's set).
-*g_weapon_fx_next
 
 # coop-stage4 4e part 1 (Jep 11-07, talks land at once: a merge comes into his talk mid-talk): the port's talk statics
 # (port/src/editloop3.cpp re-implements the talk, PORT_OVERRIDE, its own statics beside the decomp's of the same names). Left
@@ -226,8 +177,6 @@ coop::*::g_atla_*
 
 # coop-pt1109c: the day change owed through a talk (coop_town.cpp), and which villagers a part went down on with a Georama open (coop_georama_own.cpp):
 # game state both copies step alike, trivially copyable.
-coop::*::g_day_change_*
-*g_villagers_watch
 
 # coop-soakfix3 (test_host_sits, a join taken in his pause now, not after it): the town pause's return mode, EditLoop's own
 # static (port/src/editloop.cpp: Start out of ED_MODE_RETURN_MENU_WALK puts GameMode = old_mode; her copy, without it, left his
@@ -235,7 +184,6 @@ coop::*::g_day_change_*
 # g_pause: who is paused, Start's last state, the world's hold; in the checksum by MenuHash, "menus" parted: her copy joined
 # with him unpaused, so his next Start paused hers). Both trivially copyable. (A room's pause is edit_in.cpp's, already whole.)
 # (repin: a game global since Chronicle 9418a550 (port/src/game: in the set by default)) EditLoop()::old_mode
-coop::*::g_pause
 
 # coop-offthread (2026-11-09; the shared-state review's option 4, Jep's coordinator: A): the battle menu's working globals out of the
 
@@ -350,7 +298,6 @@ coop::*::g_pause
 # coop-soakfix3 (Jep 11-10, A: his merge into her room never waits on her arrival run as seen): that run's record (coop_worlds.cpp
 # g_arrival_seen: the event, its room, the story flags her copy reads as set and holds the writes of, started, frames), so his copy
 # reads and holds the same flags through the rest of it. Trivially copyable.
-*g_arrival_seen
 
 # ---- repin (Chronicle 9418a550, 2026-11-10; debug\build\repin\phase4-stateset.md) -----------------------------------------
 # Upstream moved the port's game files (editloop, dun/gameloop, edit_in, mglib, texture, title/*, sound ...) into port/src/game,
@@ -775,21 +722,13 @@ coop::*::g_pause
 # coop-eventslots (Jep's 11-11 item 1): each player's parked event slot (the event engine's state as bytes), own-event arena and
 # buffers, fishing set and catch window, the slot cameras and the live own event's owner (coop_eventslots.cpp), so a merge or a
 # resync carries a running parked event or fishing. Out: this copy's render targets and its test switches and lines.
-obj:*coop_eventslots.cpp*
-!*::g_es_hidden              # (this copy's render target and the one it drew into before)
-!*::g_es_previous
+locals:*coop_eventslots.cpp*
 !*CoopEventKeepsVillagers()::said
 !*TripForTest()::*
 !*FramesForTest(*)::on
 !*CameraScrambleTick(*)::*     # (coop-wave3: the camera scramble test hook, coop_camera.cpp: its switch and count)
 !*CameraTurnTrace(*)::*       # (coop-wave3: the camera turn test hook, coop_camera.cpp)
 !*FishTrace(*)::on
-!*::g_fish_state_said
-!*::g_pond_drawn_shown          # (coop-pondfish: this copy's frames that drew the ponds, and each catch drawn here: the test trace's)
-!*::g_pond_polys                # (coop-pondfish: the scratch the pond's walls are read into before their copy in its arena)
-!*::g_catch_shown
-!*::g_catch_hidden
-!*::g_catch_kind
 !*PondTrace(*)::on
 !*CatchDrawnSay(*)::on
 !*AtHook(*)::one
@@ -805,9 +744,6 @@ obj:*coop_eventslots.cpp*
 !guard_variable_for_*FishTrace*
 !*SysMesForTest()::*
 !guard_variable_for_*SysMesForTest*
-!*::g_sys_hidden_frames       # (this copy's draw counts, the tests')
-!*::g_sys_shown_frames
-!*::g_help_frames             # (coop-fishhud: this copy's help bar draw counts, the tests')
 !*HelpFrame(*)::on
 !guard_variable_for_*HelpFrame*
 !*CoopEventSlotsAfterLive()::on
@@ -820,26 +756,15 @@ obj:*coop_eventslots.cpp*
 !*CoopEventSlotsAfterLive()::live_was
 # coop-daytrans: the time of day's world slot (g_world, its bytes and camera) is in the set; out: this copy's own draw (its render
 # targets, a watcher's view camera made from this copy's camera, its frame counts) and its test switch.
-!*::g_dt_hidden
-!*::g_dt_previous
-!*::g_dt_frames_shown
-!*::g_dt_frames_hidden
-!*::g_dt_frames_view
-!*::g_view_camera
-!*::g_view_camera_made
 !*DayTransViewSay(*)::on
 !guard_variable_for_*DayTransViewSay*
 !*CoopDayTransTick()::*        # (its test hook: the switch and its one ask)
 !guard_variable_for_*CoopDayTransTick*
 # coop-dayhouses: each player's and the world slot's clip points (g_clip, g_world_clip) are in the set; out: this copy's frame's own
 # (the ground's clip point kept while its screen's frame draws with its player's) and its test line.
-!*::g_clip_kept
-!*::g_clip_in
 !*PartsSay()::*
 !guard_variable_for_*PartsSay*
 # coop-eventslots: each player's own fishing record (coop_inventory.cpp), carried by a merge or resync with the save it sits beside.
-*g_fish_records
-*g_fish_pools                # coop-fishpools: the save's view of the records (what it last put there, the setting and the players it was made for, the activity under way)
 !*CoopEventSlotsAfterLive()::trace
 !*CoopEventSlotsAfterLive()::said
 !*CoopViewEnd()::trace        # (coop-six5: its test hook, DC_COOP_TEST_VIEW_TRACE)
@@ -848,28 +773,20 @@ obj:*coop_eventslots.cpp*
 # coop-swapcombo (A), at rc2 (coop-rc2): each player's kept member (coop_prompt.cpp g_member_of) and the floor's first-tick restore
 # armed (g_member_restore_due), both in the checksum since 9258bbd3 but never in the set: a load, catch-up or resync left the
 # copies apart on them (x-xiao-gap-p1's fixture failed its saved checksum; x-entrwin-* OUT OF SYNC at the catch-up's end).
-coop::g_member_of
-coop::g_member_restore_due
 
 # coop-clownchest (rc4 owed: a clown chest opened apart reaching the other copy at the merge): each player's use prompt (a chest's,
 # the clown's, a gate's, a floor message's: coop_useprompt.cpp) steps on every copy from its player's pad, so an open one is game
 # state, as the key pickers above; it stayed each copy's own across a take (Prompt is fixed storage, no heap: its map pointer is the
 # floor's, alike under the fixed layout). Her clown prompt open as he arrived: his copy had none, her Cross opened and rolled a second
 # there, OUT OF SYNC. With what each held as one closed (kept from the game until let go).
-coop::*::g_prompts
-coop::*::g_held_after
-coop::*::g_note_held_after
 
 # coop-soak3desync (v0.3 release soak, 3-copy seed 20261124029: OUT OF SYNC at tick 4080 under load): the trade or revive question
 # (coop_prompt.cpp g_prompt: who asks whom, its hand, whether it is up and how long it waited unseen) is stepped on every copy alike and
 # holds its players' buttons (the rings' InputInWindow), so it is game state. Out of the set, a star joiner that came while a question
 # waited unseen (the asked player in his Georama) had none; the asker's D-pad Down opened her ring on the joiner's copy alone. Fixed
 # storage, no heap. Twin DC_COOP_MUTATE=question_not_carried keeps this copy's own across the apply.
-coop::*::g_prompt
 
 # coop-settings (Jep's option C, 11-17): every player's own Element Quick Select, Swap Keeps Lock-On and QTE Always Win, as the step reads them
-*g_player_options            # netplay.cpp
-*g_player_names              # netplay.cpp (coop-six5 U6: every player's profile name, kCmdProfileName)
 
 # coop-soundset (localaudit 3.9, Wave 4's group "special sound set"; coop_ownlook.cpp): which special sound set this copy's own sound
 # driver holds (snd.cpp now_sp_no) and the one it is loading (load_sp_no, load_sp_adr). A presentation loads its set on its opener's
@@ -898,14 +815,8 @@ coop::*::g_prompt
 # opened his Georama, which kept Select off the game till let go on the sender's copy; on hers the game saw it pressed again and
 # closed his Georama. Trivially copyable; the twin DC_COOP_MUTATE=ringset_own keeps this copy's own across the apply.
 # (Not g_wheel: a reference to g_wheels[1]; not the faces' file nor the element sheet's history: a vector and a log.)
-*::g_wheels
-*::g_town_p1_held
-*::g_ring_held
-*::g_town_let_go
 
 # coop-debugunlock: debug mode's loans (coop_party.cpp): which members are lent and the save's own data of each, kept aside
 # before the first loan. A story join puts that data back into the game on every copy, so a joiner or a resync takes the host's.
-coop::g_debug_loans
 !*WalkTrace(*)::on             # (coop-samecam: its test hooks, DC_COOP_TEST_WALK_TRACE and DC_COOP_TEST_ARRIVAL_WALKS)
 !*ArrivalWalksTest()::*
-!*g_walks_ended*

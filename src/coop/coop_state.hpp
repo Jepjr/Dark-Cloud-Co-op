@@ -13,13 +13,17 @@
 // so the order between two blocks' hooks of one kind does not matter, but the wire's order (carried parts, extras) and the sum's
 // fold order do: those keep the order numbers they had as hand lists (step 1: no behaviour change).
 // Class: Shared (both copies must agree: carried and compared), Local (each copy's own: a keep-own hook puts it back after an
-// apply), Const (written once, alike everywhere). Raw blocks (a static's address and size, for the state set's regions and the
-// lint) come in step 2.
+// apply), Const (written once, alike everywhere).
+// Raw blocks (step 2): COOP_SHARED(var) beside a co-op static puts it in the state set (build\snapregions.py reads these lines
+// from the source: the static of that name in that file); COOP_LOCAL(var, "why") and COOP_CONST(var, "why") keep it out. Every
+// co-op namespace-scope static is one of the three or listed in build\statelint-baseline.txt, or the build stops (the lint, in
+// snapregions.py). One macro a line, the name first. Shared raw blocks are not yet compared by the checksum (step 4).
 // DC_COOP_TEST_STATE_LIST=1 (tests): the list said once, at its first use ("coop-state: block ..." lines, then a count).
 // DC_COOP_MUTATE=state_drop=<name> (twin; spaces in the name as "_"): that block left out of every walk.
 
 #include <cstddef>
 #include <cstdint>
+#include <type_traits>
 #include <vector>
 
 namespace coop::state {
@@ -40,6 +44,8 @@ struct Block {
     int         order = 0;
     Class       cls = Class::Shared;
     const char *why = nullptr; // Local, Const: the reason
+    void       *at = nullptr;   // a raw block: the static (in the state set's regions when Shared)
+    std::size_t size = 0;
 
     // The resync's carried part: its hash (read by the checksum's stage 1), its bytes out and in.
     std::uint32_t (*carried_hash)() = nullptr;
@@ -78,6 +84,10 @@ void BeforeApply();
 void KeepAfter();
 void PutAfter(bool applied);
 
+// Once a state set is read: every shared raw block is a region of this copy's .snapregions (holds: SnapshotStateHolds), else a
+// "coop-state: LINT:" line (the source scan that put it there and the registration disagree).
+void CheckRaw(bool (*holds)(const void *pointer));
+
 } // namespace coop::state
 
 #define COOP_STATE_CAT2(a, b) a##b
@@ -87,3 +97,13 @@ void PutAfter(bool applied);
     static const ::coop::state::Reg COOP_STATE_CAT(coop_state_reg_, __LINE__) {                                                   \
         ::coop::state::Block { .name = block_name, .file = __FILE__, __VA_ARGS__ }                                                   \
     }
+
+// A co-op static's class (one a line, after its definition, in its namespace; the name as the source names it).
+#define COOP_SHARED(var)                                                                                                       \
+    static_assert(std::is_trivially_copyable_v<std::remove_all_extents_t<decltype(var)>>, #var ": the state set copies it as bytes"); \
+    COOP_STATE(#var, .order = 1000, .at = (void *) &(var), .size = sizeof(var))
+// COOP_SHARED_BYTES(var, "why"): copied as bytes though its type is not trivially copyable (a std::optional of a scope guard, as
+// the allow list carried it before R2); the reason says why its bytes are whole. Step 3 makes these IO blocks.
+#define COOP_SHARED_BYTES(var, reason) COOP_STATE(#var, .order = 1000, .why = reason, .at = (void *) &(var), .size = sizeof(var))
+#define COOP_LOCAL(var, reason) COOP_STATE(#var, .order = 1000, .cls = ::coop::state::Class::Local, .why = reason, .at = (void *) &(var), .size = sizeof(var))
+#define COOP_CONST(var, reason) COOP_STATE(#var, .order = 1000, .cls = ::coop::state::Class::Const, .why = reason, .at = (void *) &(var), .size = sizeof(var))

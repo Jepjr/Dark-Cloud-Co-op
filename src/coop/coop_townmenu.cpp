@@ -74,6 +74,7 @@
 #include "coop/coop_worlds.hpp"
 #include "coop/coop_whereis.hpp" // coop-whereis
 #include "coop/netplay.hpp"
+#include "coop/coop_state.hpp"
 
 using namespace coop;
 
@@ -106,7 +107,9 @@ constexpr int kTownMode = 2; // GAME_MODE_EDIT
 constexpr int kMenuPlayer = 2;
 
 int  g_p1_menu = -1; // the menu the walk opened last (ED_MENU_*), for "his battle menu"
+COOP_SHARED(g_p1_menu);
 int  g_p1_ticks = 0;  // ticks his battle menu has been open (its step's count)
+COOP_SHARED(g_p1_ticks);
 bool g_drawing_hers = false;
 bool g_drawing_his = false; // coop-menuanim: his menu's draw over the live town in progress
 bool g_his_frame = false;   // coop-menuanim: this tick's frame draws his menu over the live town (the town drawn walking)

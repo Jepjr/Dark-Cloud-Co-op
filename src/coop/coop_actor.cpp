@@ -50,6 +50,7 @@
 #include "coop/netplay.hpp"
 #include "coop/netplay_cmd.hpp"
 #include "coop/snapshot_state.hpp"
+#include "coop/coop_state.hpp"
 
 namespace dc::game {
 class CFrameVu1;
@@ -71,6 +72,7 @@ struct Player {
 };
 
 Player g_players[kMaxPlayers];
+COOP_SHARED(g_players);
 
 // The swap under way: who, and what the exchange keeps to put back exactly.
 struct Swapped {

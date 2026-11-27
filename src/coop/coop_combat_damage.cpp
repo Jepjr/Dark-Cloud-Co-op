@@ -48,6 +48,7 @@
 #include "coop/coop_combat.hpp"
 #include "coop/coop_core.hpp"
 #include "coop/netplay.hpp" // coop-six: NetplayLinkTick (a test line)
+#include "coop/coop_state.hpp"
 
 extern "C" int hitCnt;
 
@@ -55,6 +56,7 @@ extern "C" int hitCnt;
 // scope so a resync can start it over on both copies (PortWeaponFxSlotReset): a copy that has fought a while has it
 // elsewhere than one that has not, and the slots' sparks roll rand on their own timers.
 static int g_weapon_fx_next = 0;
+COOP_SHARED(g_weapon_fx_next);
 
 void PortWeaponFxSlotReset() {
     g_weapon_fx_next = 0;

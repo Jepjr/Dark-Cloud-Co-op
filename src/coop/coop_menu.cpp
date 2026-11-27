@@ -60,6 +60,7 @@
 #include "coop/copies.hpp"
 #include "coop/coop_town.hpp" // coop-townmenus: TownPartnerShown
 #include "coop/netplay.hpp"
+#include "coop/coop_state.hpp"
 
 namespace dc::game {
 extern s32 gameTask;
@@ -100,9 +101,11 @@ struct State {
 };
 
 State g_state;
+COOP_SHARED(g_state);
 
 // The draw count the tests read (DC_COOP_MENUDEBUG): the game menu's cover.
 int g_cover_drawn = 0;
+COOP_LOCAL(g_cover_drawn, "this copy's menu cover draws (a test's line)");
 
 // The party status: UserStatus on a floor; in a town (UserStatus is only set by a dungeon) the same
 // object, SaveData's.
@@ -675,8 +678,10 @@ void MenuShopTrace(int talk, int side, int cursor, int money, int done) {
 
 // coop-itemsend: whether a MenuSwapP2Bag has player 2's bag in the party status now.
 static bool g_p2_bag_in_pack = false;
+COOP_SHARED(g_p2_bag_in_pack);
 // coop-six5 (M5): whose bag it is (BodyBagOwner at the swap: 2, or players 3-6 their own), 0 while none is.
 static int g_bag_in_pack_player = 0;
+COOP_SHARED(g_bag_in_pack_player);
 
 // coop-localmenu 3c: player 1's hand reloaded from the weapon folder (ReloadPlayerWeapon), for an equip from a local menu.
 bool MenuReloadPlayerWeapon(int chara) {

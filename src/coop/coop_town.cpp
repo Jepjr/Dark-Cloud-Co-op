@@ -93,6 +93,7 @@
 #include "coop/coop_present.hpp"   // coop-townchest: whose her box's message and sound are
 #include "menu_save.hpp"          // coop-townchest: TransWepNo, GetAddAttachItem
 #include "sound_effect.h"         // coop-townchest: SE_BOX_OPEN
+#include "coop/coop_state.hpp"
 
 
 
@@ -470,6 +471,7 @@ struct OwnCamera {
     unsigned char bytes[sizeof(CCameraFollow) - offsetof(CCameraFollow, pos)] = {};
 };
 OwnCamera g_own_camera;
+COOP_LOCAL(g_own_camera, "the arriver's own game camera, kept across a merge's apply");
 } // namespace
 
 // coop-spawn: a town merge keeps player 2 where her copy had her (the host's stand, the same on both copies) instead of
@@ -3468,7 +3470,9 @@ struct CaveAct {
 };
 
 CaveAct g_cave_act[coop::kMaxPlayers]; // by player number - 1 (in snapshot-allow.txt: an act is game state on both copies)
+COOP_SHARED(g_cave_act);
 int     g_cave_door_open = 0; // the door's slide (in steps of 0.3): opening during an entry, closing on the stayer's copy after it
+COOP_SHARED(g_cave_door_open);
 
 bool CaveDoorFixOff(const char *twin) {
     return Mutated(twin) || Mutated("cavedoor_off");
@@ -14490,7 +14494,9 @@ static bool EveryoneInMenus() {
 namespace coop {
 namespace {
 int g_day_change_owed = 0;      // the changes owed through a talk (state set: both copies alike)
+COOP_SHARED(g_day_change_owed);
 int g_day_change_owed_loop = 0; // loop_counter as the first was owed: lower later, the town was set up again and its event went with it
+COOP_SHARED(g_day_change_owed_loop);
 } // namespace
 } // namespace coop
 

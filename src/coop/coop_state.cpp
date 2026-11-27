@@ -42,7 +42,10 @@ const Sorted &AllSorted() {
         });
         for (std::size_t i = 0; i < out.blocks.size(); i++) {
             for (std::size_t j = 0; j < i; j++) {
-                if (std::strcmp(out.blocks[i]->name, out.blocks[j]->name) == 0) {
+                // (raw blocks are named as their static: two files' statics may share a name, never one file's)
+                const bool raw = out.blocks[i]->at != nullptr && out.blocks[j]->at != nullptr;
+
+                if (std::strcmp(out.blocks[i]->name, out.blocks[j]->name) == 0 && (!raw || std::strcmp(out.blocks[i]->file, out.blocks[j]->file) == 0)) {
                     std::fprintf(stderr, "coop-state: LINT: two blocks named \"%s\" (%s, %s)\n", out.blocks[i]->name, out.blocks[j]->file,
                                  out.blocks[i]->file);
                     std::abort();
@@ -54,7 +57,7 @@ const Sorted &AllSorted() {
             out.twins.push_back(twin);
         }
         if (TestEnv("DC_COOP_TEST_STATE_LIST") != nullptr) {
-            std::size_t said = 0;
+            std::size_t said = 0, statics = 0;
 
             for (std::size_t i = 0; i < out.blocks.size(); i++) {
                 const Block *b = out.blocks[i];
@@ -71,11 +74,16 @@ const Sorted &AllSorted() {
                         file = c + 1;
                     }
                 }
+                if (b->at != nullptr) { // a static (step 2): a line of its own, named with its file (two files' statics may share a name)
+                    statics++;
+                    std::fprintf(stderr, "coop-state: static %s %s:%s %zu bytes\n", ClassName(b->cls), file, b->name, b->size);
+                    continue;
+                }
                 std::fprintf(stderr, "coop-state: block %d \"%s\" %s %s: carried %d extra %llx take %d keep %d put %d sum %d\n", b->order, b->name,
                              ClassName(b->cls), file, b->carried_take != nullptr ? 1 : 0, (unsigned long long) b->extra_id, b->take != nullptr ? 1 : 0,
                              b->before_apply != nullptr || b->keep_after != nullptr ? 1 : 0, b->put_after != nullptr ? 1 : 0, (int) b->slot);
             }
-            std::fprintf(stderr, "coop-state: %zu blocks\n", said);
+            std::fprintf(stderr, "coop-state: %zu blocks, %zu statics\n", said - statics, statics);
         }
         return out;
     }();
@@ -118,6 +126,28 @@ void SumSlot(std::uint32_t &value, Slot slot) {
             value = (value ^ bytes[i]) * 16777619u;
         }
     }
+}
+
+void CheckRaw(bool (*holds)(const void *pointer)) {
+    static bool checked = false;
+    std::size_t raw = 0, bad = 0;
+
+    if (checked) {
+        return;
+    }
+    checked = true;
+    for (const Block *b : AllSorted().blocks) {
+        if (b->at == nullptr || b->cls != Class::Shared) {
+            continue;
+        }
+        raw++;
+        if (!holds(b->at)) {
+            bad++;
+            std::fprintf(stderr, "coop-state: LINT: the shared static %s (%s, %zu bytes) is not in this copy's state set (.snapregions)\n", b->name, b->file,
+                         b->size);
+        }
+    }
+    std::fprintf(stderr, "coop-state: %zu shared statics in the state set's regions, %zu not\n", raw - bad, bad);
 }
 
 void BeforeTake(TakeFor kind) {

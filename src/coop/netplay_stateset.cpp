@@ -1564,6 +1564,7 @@ COOP_STATE("partner motion", .order = 360, .take = [](TakeFor kind) {
 std::vector<SnapshotExtra> SnapExtras() {
     std::vector<SnapshotExtra> extras;
 
+    coop::state::CheckRaw(SnapshotStateHolds); // R2 step 2: the source scan's regions and the registry agree (once)
     for (const coop::state::Block *b : coop::state::Blocks()) {
         if (b->extra == nullptr) {
             continue;

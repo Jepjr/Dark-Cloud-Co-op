@@ -62,6 +62,7 @@ void CoopCharaWheelMark(int chara, float x, float y, int alpha); // coop_hud.cpp
 #include "coop/coop_worlds.hpp" // coop-wheelcrash
 #include "coop/coop_zonechara.hpp" // coop-pt1111k
 #include "coop/netplay.hpp"
+#include "coop/coop_state.hpp"
 
 bool CoopTestGamePicker(); // coop-p2controls3 (defined below, outside the namespace: movechara.cpp reads it)
 
@@ -107,11 +108,13 @@ struct Wheel {
 // coop-wheelcrash: one each, [0] player 1's (linked only: his Select, replacing retail's wheel there), [1] pad 2's. coop-six: one per
 // player (by player number - 1); players 3-6's stay closed until their pads reach the step (six-players.md wave 2).
 Wheel  g_wheels[kMaxPlayers];
+COOP_SHARED(g_wheels);
 // coop-six wave 1: the wheel of the body in scope (CurSlot(): slot 1, pad 2's, outside a BodyScope).
 Wheel &CurWheel() {
     return g_wheels[CurSlot()];
 }
 long long g_town_let_go = -1; // coop-menucross: the link tick her town wheel last closed
+COOP_SHARED(g_town_let_go);
 int       g_town_let_go_slot = 1; // coop-six6: whose (its body slot: players 3-6's town rings too; never state, read on its own tick)
 
 // The faces: quickchr.img (the player's wheel's own pictures, "quickchara", six 48 by 48 faces) in a
@@ -1078,6 +1081,7 @@ bool StepWheel(const InputPadState &pad) {
 namespace {
 
 std::uint16_t g_ring_held[kMaxPlayers]; // the agreed buttons each player's element ring last saw (presses are what is new)
+COOP_SHARED(g_ring_held);
 
 int RingMember(int player) {
     if (TownRingPlace()) {
@@ -1222,6 +1226,7 @@ void StepElementRing(int player, const InputPadState &pad) {
 // on his own agreed pad, every copy alike; his buttons the ring's while it is open (PlayerWheelMask), his stick walks on.
 namespace {
 std::uint16_t g_town_p1_held = 0;
+COOP_SHARED(g_town_p1_held);
 
 bool TownP1Pickable(int chara) {
     CUserStatus *status = PartyStatus();

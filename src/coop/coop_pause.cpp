@@ -37,6 +37,7 @@
 #include "coop/coop_wheel.hpp" // coop-pausewheel
 #include "coop/coop_worlds.hpp" // coop-gatepopup: CoopWorldsQuestionHolds
 #include "coop/netplay.hpp"
+#include "coop/coop_state.hpp"
 
 namespace dc::game {
 extern s32 gameTask;
@@ -54,11 +55,15 @@ struct Pause {
     bool prev_start[kMaxPlayers] = {};
     bool held = false; // this module holds the world (driveStepHold and the rest)
 } g_pause;
+COOP_SHARED(g_pause);
 
 // The Atlas' bobs as they stood before the frame's DrawAtraBoll, and how often it drew the first (the test's).
 float g_atla_phase[8] = {};
+COOP_LOCAL(g_atla_phase, "the Atla bobs saved over this copy's draw");
 bool  g_atla_saved = false;
+COOP_LOCAL(g_atla_saved, "the Atla bobs saved over this copy's draw");
 int   g_atla_drawn = 0;
+COOP_LOCAL(g_atla_drawn, "this copy's Atla draws (a test's line)");
 
 const char *const kNames[] = {"Toan", "Xiao", "Goro", "Ruby", "Ungaga", "Osmond"};
 

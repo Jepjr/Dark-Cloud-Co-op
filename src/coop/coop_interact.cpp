@@ -91,6 +91,7 @@
 #include "coop/coop_camera.hpp"  // coop-skeldoor: CoopCameraObject (her refusal turns to her camera)
 #include "coop/coop_town.hpp"    // coop-doorfix: CoopTownCaveRefusal
 #include "edit.hpp"              // coop-skeldoor: EdEventInfo (the refusal's character and camera)
+#include "coop/coop_state.hpp"
 
 namespace dc::game {
 int keyCtrl(float x, float y, MOTION_INFO *motion);
@@ -120,7 +121,9 @@ namespace coop {
 namespace {
 
 bool g_her_script_start = false; // coop-skeldoor: the script starting now is her Cross's (Interact)
+COOP_SHARED(g_her_script_start);
 int  g_script_starter = 1;       // coop-samevote: whose Cross started the game's script now (1: player 1's own; a body's: its player)
+COOP_SHARED(g_script_starter);
 
 // The gate keys DunMoveChara gives through its "got the key" presentation (BtGetGateKey_Init).
 bool GateKey(int item) {
@@ -878,6 +881,7 @@ struct AtlaPose {
     float carry[2] = {};
 };
 AtlaPose g_atla_poses[kMaxPlayers];
+COOP_SHARED(g_atla_poses);
 
 AtlaPose &AtlaOf() {
     return g_atla_poses[CurSlot()];
@@ -1339,18 +1343,28 @@ AtlaStance StanceAt(const float *ball, const float *stood) {
 // coop-atlaswap: the game's player's own Atla under her stance (PlayerAtlaStance): its end turn and its step back. In the state
 // set (g_atla_*), as hers.
 bool  g_atla_player = false;
+COOP_SHARED(g_atla_player);
 float g_atla_player_end = -PI;
+COOP_SHARED(g_atla_player_end);
 int   g_atla_player_slide = 0;
+COOP_SHARED(g_atla_player_slide);
 float g_atla_player_from[2] = {};
+COOP_SHARED(g_atla_player_from);
 float g_atla_player_to[2] = {};
+COOP_SHARED(g_atla_player_to);
 // coop-atlaswap: the member whose pose pack the player's Atla Init loaded (PlayerAtlaPack), -1 none asked
 int   g_atla_player_pack = -1;
+COOP_SHARED(g_atla_player_pack);
 // coop-atlahold: her grab's frame at the last tick, and whether it has been seen under way (not the motion before it)
 float g_atla_player_time = 0.0f;
+COOP_SHARED(g_atla_player_time);
 bool  g_atla_player_seen = false;
+COOP_SHARED(g_atla_player_seen);
 // coop-atlacam: where her body stands through it (retail's place for Toan's), her frame put there as it ends; false: twin/none
 bool  g_atla_player_carried = false;
+COOP_SHARED(g_atla_player_carried);
 float g_atla_player_body[2] = {};
+COOP_SHARED(g_atla_player_body);
 
 // The stance her Atla stands her in (TakeAtla's rules below; coop-opt7: her world half's too, PartnerPresentAtla): her place,
 // the way she faces, the effect's turn toward her and her step back, or Toan's retail pose (AtlaOf().pose). Every copy alike.
@@ -3189,12 +3203,15 @@ struct KeyPick {
 };
 
 int g_cave_key_user = 0; // coop-doorprompt: the player whose pick of the cave key the town has not taken yet
+COOP_SHARED(g_cave_key_user);
 
 // One picker for each player (coop-keypick, Jep: "just like Xiao's game shouldn't pause when p1 is interacting with an
 // item"): player 1's opens from DunMoveChara's Square at a slot that wants an item, steps on pad 1 in MenuTick, and
 // while open MenuFilterPort keeps his pad from the game (Toan stands). g_who names the one a call is about.
 KeyPick g_picks[kMaxPlayers]; // coop-six: by player number - 1
+COOP_SHARED(g_picks);
 int     g_who = 2;
+COOP_SHARED(g_who);
 
 KeyPick &Cur() {
     return g_picks[g_who - 1];
@@ -3591,9 +3608,11 @@ constexpr int          kSpotJumpTicks = 186; // retail's cutscene for the gaps (
 constexpr float        kSpotJumpHeight = 20.0f;
 
 DoorRun g_doors[kMaxPlayers]; // coop-six: by player number - 1
+COOP_SHARED(g_doors);
 void SpotJumpPlace(int player, const DoorRun &door); // coop-xiaogap2 (below)
 void SpotJumpPoseEnd(int player);
 int (*g_door_exts[kDoorExts])(RS_STACKDATA *, int) = {};
+COOP_SHARED(g_door_exts);
 bool g_door_refused = false;
 
 // coop-choosing: every door step goes through a wrapper (DoorWrap<N>) that does nothing once a back-half door's run has reached its

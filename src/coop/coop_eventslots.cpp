@@ -56,6 +56,7 @@
 #include "coop/coop_town.hpp"
 #include "coop/coop_worlds.hpp"
 #include "coop/netplay.hpp"
+#include "coop/coop_state.hpp"
 
 using namespace coop;
 
@@ -99,11 +100,16 @@ constexpr int         kMostRanges = 96;
 constexpr std::size_t kSlotBytes = 512 * 1024;
 
 Range       g_ranges[kMostRanges] = {};
+COOP_SHARED(g_ranges);
 int         g_range_count = 0;
+COOP_SHARED(g_range_count);
 std::size_t g_range_bytes = 0;
+COOP_SHARED(g_range_bytes);
 bool        g_ranges_full = false; // the VM's stacks were there when the list was made (the town's first script load)
+COOP_SHARED(g_ranges_full);
 
 alignas(16) unsigned char g_slot_bytes[coop::kMaxPlayers][kSlotBytes] = {};
+COOP_SHARED(g_slot_bytes);
 
 void AddRange(void *at, std::size_t bytes, const char *name, void *) {
     if (g_range_count >= kMostRanges || g_range_bytes + bytes > kSlotBytes) {
@@ -296,17 +302,28 @@ struct Fishing {
 };
 
 Parked  g_parked[coop::kMaxPlayers];
+COOP_SHARED(g_parked);
 Buffers g_buffers[coop::kMaxPlayers];
+COOP_SHARED(g_buffers);
 Buffers g_town_buffers; // the town's, while a live own event uses a player's arena
+COOP_SHARED(g_town_buffers);
 Fishing g_fishing[coop::kMaxPlayers];
+COOP_SHARED(g_fishing);
 alignas(64) unsigned char g_parked_arena[coop::kMaxPlayers][kArenaBytes];
+COOP_SHARED(g_parked_arena);
 CDataAlloc2<1>            g_parked_alloc[coop::kMaxPlayers] = {CDataAlloc2<1>(-1), CDataAlloc2<1>(-1), CDataAlloc2<1>(-1),
                                                                CDataAlloc2<1>(-1), CDataAlloc2<1>(-1), CDataAlloc2<1>(-1)};
+COOP_SHARED(g_parked_alloc);
 alignas(16) unsigned char g_parked_camera[coop::kMaxPlayers][sizeof(CCameraFollow)];
+COOP_SHARED(g_parked_camera);
 int g_stepping = 0;     // the player (1 up) whose parked event steps or draws now
+COOP_SHARED(g_stepping);
 int g_event_player = 0; // the player (1 up) whose own event or fishing runs now (its arena, blocks, villagers kept)
+COOP_SHARED(g_event_player);
 int g_live_own = 0;     // the player (1 up) whose own event the live engine runs on their arena (the town's buffers saved)
+COOP_SHARED(g_live_own);
 int g_live_in = 0;      // inside that event's step (CoopEventSlotsLiveIn/Out)
+COOP_SHARED(g_live_in);
 
 // Test hook (DC_COOP_TEST_PARKED_FRAMES=1): as a parked event ends, the frames this copy drew its pictures out of sight and shown.
 void FramesForTest(int k) {
@@ -331,8 +348,11 @@ void SysOut(int token);
 
 // The fishing set's ranges (fishing.cpp's globals, the step's counters).
 Range       g_fish_ranges[64] = {};
+COOP_SHARED(g_fish_ranges);
 int         g_fish_range_count = 0;
+COOP_SHARED(g_fish_range_count);
 std::size_t g_fish_range_bytes = 0;
+COOP_SHARED(g_fish_range_bytes);
 
 void AddFishRange(void *at, std::size_t bytes, const char *name, void *) {
     if (g_fish_range_count >= 64 || g_fish_range_bytes + bytes > kFishBytes) {
@@ -507,10 +527,12 @@ struct SlotIn {
 // Test hook (DC_COOP_TEST_FISH_TRACE=1): each change of player k's fishing step (chara_fishing, its set live), on every copy, with
 // the frames this copy drew their fish out of sight and shown so far.
 int g_fish_state_said[coop::kMaxPlayers] = {-1, -1, -1, -1, -1, -1};
+COOP_LOCAL(g_fish_state_said, "the frames this copy drew each fish out of sight (a test's line)");
 
 // coop-faces: each fisher's fishing step as their own step left it (chara_fishing is the live set's; each player's is swapped in for
 // their step), for their face (presentation only: the same on every copy, never read by the game).
 int g_fish_state_now[coop::kMaxPlayers] = {-1, -1, -1, -1, -1, -1};
+COOP_SHARED(g_fish_state_now);
 
 int PondOfFish(const CFish *fish); // (coop-pondfish, below)
 
@@ -645,6 +667,7 @@ void FishingStarts(int k, const char *how) {
 
 // An own event of player k ended (live or parked): its buffers kept while k fishes, the town's own back in the live statics.
 bool g_town_arena = false; // the live own event runs on its player's arena, the town's buffers kept aside (not the twin's own_arena_off)
+COOP_SHARED(g_town_arena);
 
 void OwnEventEnds(int k, bool live) {
     Buffers &b = g_buffers[k];
@@ -788,7 +811,9 @@ bool CrossPressed(int k) {
 }
 
 gfx::TextureHandle g_es_hidden = gfx::kNullTexture;
+COOP_LOCAL(g_es_hidden, "this copy's render target");
 gfx::TextureHandle g_es_previous = gfx::kNullTexture;
+COOP_LOCAL(g_es_previous, "the render target this copy drew into before");
 
 bool HideBegin(int k) {
     if (NetplayLocalPlayer() == k + 1 || Mutated("parked_shown")) {
@@ -911,18 +936,31 @@ struct World {
 };
 
 World g_world;
+COOP_SHARED(g_world);
 int   g_dt_frames_shown = 0; // (this copy's draw counts: the tests' lines; out of the state set)
+COOP_LOCAL(g_dt_frames_shown, "this copy's draw counts (a test's line)");
 int   g_dt_frames_hidden = 0;
+COOP_LOCAL(g_dt_frames_hidden, "this copy's draw counts (a test's line)");
 int   g_dt_frames_view = 0;
+COOP_LOCAL(g_dt_frames_view, "this copy's draw counts (a test's line)");
 alignas(16) unsigned char g_world_bytes[kSlotBytes] = {};
+COOP_SHARED(g_world_bytes);
 alignas(16) unsigned char g_world_camera[sizeof(CCameraFollow)];
+COOP_SHARED(g_world_camera);
 alignas(16) unsigned char g_view_camera[sizeof(CCameraFollow)];
+COOP_LOCAL(g_view_camera, "a watcher's view camera made from this copy's camera (draw only)");
 bool               g_view_camera_made = false;
+COOP_LOCAL(g_view_camera_made, "a watcher's view camera made from this copy's camera (draw only)");
 bool               g_world_in = false; // inside its step
+COOP_SHARED(g_world_in);
 bool               g_world_loaded = false; // a villager loaded in that step (its _LOAD_VILLAGER)
+COOP_SHARED(g_world_loaded);
 int                g_late_index = -1;  // the villager loaded or placed late now (the others left as they are)
+COOP_SHARED(g_late_index);
 const unsigned char *g_span_from[10] = {};
+COOP_SHARED(g_span_from);
 const unsigned char *g_span_to[10] = {};
+COOP_SHARED(g_span_to);
 
 CCameraFollow *WorldCamera() {
     return std::launder(reinterpret_cast<CCameraFollow *>(g_world_camera));
@@ -1181,7 +1219,9 @@ void WatchersStand() {
 
 // Hidden draws: this copy's player does not watch the scene (drawn out of sight: its parts step as they draw).
 gfx::TextureHandle g_dt_hidden = gfx::kNullTexture;
+COOP_LOCAL(g_dt_hidden, "this copy's render target");
 gfx::TextureHandle g_dt_previous = gfx::kNullTexture;
+COOP_LOCAL(g_dt_previous, "the render target this copy drew into before");
 
 bool WorldHideBegin() {
     const int k = LocalIndex();
@@ -1753,9 +1793,13 @@ struct ClipPoint {
     float at[4] = {};
 };
 ClipPoint g_clip[coop::kMaxPlayers]; // each player's own events' and fishing's clip point, by player (1 up) less one
+COOP_SHARED(g_clip);
 ClipPoint g_world_clip;              // the world slot's scene's (its watchers')
+COOP_SHARED(g_world_clip);
 float     g_clip_kept[4] = {};       // the town's ground's own while a screen's frame draws with a player's
+COOP_LOCAL(g_clip_kept, "the ground's clip point kept while this copy's screen draws with a player's");
 bool      g_clip_in = false;
+COOP_LOCAL(g_clip_in, "the ground's clip point kept while this copy's screen draws with a player's");
 
 void ClipSay(const char *whose, int player, const ClipPoint &c, const char *what) {
     std::fprintf(stderr, "coop-dayhouses: %s%s%.0d's clip point %s (%.1f %.1f %.1f) radius %.1f at link tick %lld\n", whose, player > 0 ? " " : "", player, what,
@@ -2038,7 +2082,9 @@ bool CoopEventFishingStarts() {
 // The game's player's walk step: his own fishing set live around it while he fishes together; his fishing's Circle or Square
 // starts his own event in his parked slot (retail's walk would have run it as the town's).
 static bool                        g_walk_fishing = false;
+COOP_SHARED(g_walk_fishing);
 static std::optional<FishBuffersIn> g_walk_buffers;
+COOP_SHARED_BYTES(g_walk_buffers, "the walk-in fishing's town buffers swapped in: its engaged flag and kept buffers are plain values (step 3: an IO block)");
 
 void CoopFishingWalkIn() {
     // A merge into retail's fishing (begun apart, where the copy was its player's alone, the world the merge took his): together the town
@@ -2186,18 +2232,27 @@ struct Pond {
     long long stepped = -1;
 };
 Pond g_ponds[kMostPonds];
+COOP_SHARED(g_ponds);
 alignas(64) unsigned char g_pond_arena[kMostPonds][kPondBytes];
+COOP_SHARED(g_pond_arena);
 CCPoly g_pond_polys[kPondMostWalls + 64]; // (scratch: the area's polygons as the ground gives them, before the copy)
+COOP_LOCAL(g_pond_polys, "scratch the pond's walls are read into before their copy in its arena");
 bool   g_pond_joined[coop::kMaxPlayers] = {}; // the board read just joined a pond: _INIT_FISH leaves its fish where they swim
+COOP_SHARED(g_pond_joined);
 // The ponds' own clock: one a town tick (CoopPondTick), every copy alike (the link tick stands still apart). A fisher's hook is the
 // pond's food on the tick it was given (their step comes before the tick's CoopPondTick).
 long long g_pond_clock = 0;
+COOP_SHARED(g_pond_clock);
 
 // This copy's frames that drew the ponds (presentation only, for the test's trace), and each fisher's catch drawn here.
 int g_pond_drawn_shown = 0;
+COOP_LOCAL(g_pond_drawn_shown, "this copy's frames that drew the ponds (a test's trace)");
 int g_catch_shown[coop::kMaxPlayers] = {};
+COOP_LOCAL(g_catch_shown, "each catch drawn on this copy (a test's trace)");
 int g_catch_hidden[coop::kMaxPlayers] = {};
+COOP_LOCAL(g_catch_hidden, "each catch drawn on this copy (a test's trace)");
 int g_catch_kind[coop::kMaxPlayers] = {-1, -1, -1, -1, -1, -1};
+COOP_LOCAL(g_catch_kind, "each catch drawn on this copy (a test's trace)");
 
 bool PondsOn() {
     return !Mutated("pond_own");
@@ -2912,6 +2967,7 @@ struct SignCircle {
     bool      closing = false;
 };
 SignCircle g_sign_circle[coop::kMaxPlayers];
+COOP_SHARED(g_sign_circle);
 
 void SignCircleExt(int index, const RS_STACKDATA *args, int count) {
     if (EdEventInfo.event_no != kSignEvent || MapNo != 0 || !CoopTownPlayerEventIsMap(kSignEvent)) {
@@ -3076,14 +3132,23 @@ void CoopEventSlotsApplied() {
 namespace {
 constexpr std::size_t kSysBytes = 128 * 1024;
 Range                 g_sys_ranges[32] = {};
+COOP_SHARED(g_sys_ranges);
 int                   g_sys_range_count = 0;
+COOP_SHARED(g_sys_range_count);
 std::size_t           g_sys_range_bytes = 0;
+COOP_SHARED(g_sys_range_bytes);
 alignas(16) unsigned char g_sys_slot[coop::kMaxPlayers][kSysBytes];
+COOP_SHARED(g_sys_slot);
 bool g_sys_made[coop::kMaxPlayers] = {};
+COOP_SHARED(g_sys_made);
 int  g_sys_live = 1;        // whose slot is live now (1 up; the game's player's at rest)
+COOP_SHARED(g_sys_live);
 bool g_sys_others = false;  // stepping or drawing another player's slot (the hooks in EdSystemMesStep/Draw then do nothing)
+COOP_SHARED(g_sys_others);
 int  g_sys_hidden_frames[coop::kMaxPlayers] = {};
+COOP_LOCAL(g_sys_hidden_frames, "this copy's draw counts (a test's line)");
 int  g_sys_shown_frames[coop::kMaxPlayers] = {};
+COOP_LOCAL(g_sys_shown_frames, "this copy's draw counts (a test's line)");
 
 void AddSysRange(void *at, std::size_t bytes, const char *name, void *) {
     if (g_sys_range_count >= 32 || g_sys_range_bytes + bytes > kSysBytes) {
@@ -3234,6 +3299,7 @@ struct HelpFrames {
     int  hidden = 0;
     bool was = false;
 } g_help_frames[coop::kMaxPlayers];
+COOP_LOCAL(g_help_frames, "each fisher's help bar frames on this copy (a test's trace)");
 
 void HelpFrame(int player, bool up, bool shown) {
     static const bool on = TestEnvOn("DC_COOP_TEST_FISH_TRACE");
@@ -3403,6 +3469,7 @@ struct EntryAt {
     sceVu0FVECTOR at, turn;
 };
 EntryAt g_entry_at[coop::kMaxPlayers]; // (one per body: a slot's own main character, the game's player's)
+COOP_SHARED(g_entry_at);
 // How far from the fishing area's walls a fisher entering it is kept: the walk holds a body 5.0 from a wall (4.98 measured, Norune).
 constexpr float kEntryClear = 6.0f;
 } // namespace

@@ -7,6 +7,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include "coop/coop_state.hpp"
 
 namespace dc::game {
 unsigned int PortRandState(); // port/src/runtime.cpp
@@ -17,7 +18,9 @@ namespace coop::present {
 namespace {
 
 long g_checked = 0;
+COOP_LOCAL(g_checked, "this copy's guard counts (a test's line)");
 long g_caught = 0;
+COOP_LOCAL(g_caught, "this copy's guard counts (a test's line)");
 
 bool GuardOn() {
     static const bool on = TestEnvOn("DC_COOP_PRESENT_GUARD") && !CoopMutate("present_guard_off");

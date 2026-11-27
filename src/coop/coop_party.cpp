@@ -80,6 +80,7 @@
 #include "coop/coop_interact.hpp"  // coop-openercam: DrawPartnerPresentation
 #include "coop/coop_town.hpp"     // towncrash: TownModelArenaTaken
 #include "coop/coop_wheel.hpp"     // coop-p2controls: CoopWheelBank
+#include "coop/coop_state.hpp"
 
 namespace dc::game {
 int keyCtrl(float x, float y, MOTION_INFO *motion);
@@ -1145,6 +1146,7 @@ struct DebugLoans {
     LoanMember member[6]; // each member's own data at the snapshot
 };
 DebugLoans g_debug_loans = {};
+COOP_SHARED(g_debug_loans);
 
 bool DebugUnlock() {
     // DC_COOP_MUTATE=debugunlock_always (the debug-off control's twin): lent with debug mode off too.

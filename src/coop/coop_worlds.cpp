@@ -93,6 +93,7 @@
 #include "gamepad.hpp"         // coop-gateflow: the floor menu's pad modes off at its Circle
 #include "quest/host.hpp"       // coop-pt1111e: QuestHostSetup (the quests registered before their progress is read)
 #include "quest/framework.hpp"  // coop-pt1111e: the quests' progress (SaveJson, LoadJson), a slot apart
+#include "coop/coop_state.hpp"
 
 namespace dc::game {
 extern int  EdInteriorFlag;  // editloop
@@ -2856,6 +2857,7 @@ struct FanSlot {
     std::uint8_t  bytes[slotsync::kMaxBytes];
 };
 FanSlot g_fan_slot[coop::kMaxPlayers] = {};
+COOP_SHARED(g_fan_slot);
 
 namespace slotsync {
 
@@ -4110,6 +4112,7 @@ struct FanWords {
     std::int32_t  got;
 };
 FanWords g_fan_progress[coop::kMaxPlayers] = {};
+COOP_SHARED(g_fan_progress);
 
 namespace {
 
@@ -14761,6 +14764,7 @@ static bool FloorRolesSwap(int partner_member, int member, sceVu0FVECTOR at, flo
 // change (held short of the crash, in CoopWorldsHoldStandInStory).
 namespace coop {
 StoryRole g_story_role;
+COOP_SHARED(g_story_role);
 }
 
 // coop-rc2 (swapcombo (A) x swapduel, b9arrive): non-zero only while the copies swap roles, who is the game's player and who the
@@ -15132,6 +15136,7 @@ struct ArrivalSeen {
     int  frames = 0;
 };
 ArrivalSeen g_arrival_seen;
+COOP_SHARED(g_arrival_seen);
 
 int VillagersDrawn() {
     int drawn = 0;
@@ -16386,6 +16391,7 @@ struct FloorEntrance {
     float pos[3] = {};
     float yaw = 0.0f;
 } g_floor_entrance;
+COOP_SHARED(g_floor_entrance);
 
 // coop-cutscenejoin (Jep's 2026-10-27 playtest: "P2 entered the dungeon while P1 was in the intro dungeon cutscene and got
 // a separate instance of the floor"): the other copy is on its way onto floor `floor` of this dungeon, that floor built
@@ -17081,6 +17087,7 @@ extern bool g_entry_hide;
 // (twin): the change at the merge and port 1 his, as before.
 namespace coop {
 SceneHandover g_scene_handover = {};
+COOP_SHARED(g_scene_handover);
 }
 
 // Her member the partner where she stands (at, facing her_yaw), player 1's the game's player at toan (facing yaw).

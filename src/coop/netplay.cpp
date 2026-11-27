@@ -1,5 +1,6 @@
 // netplay.cpp: the lockstep's core: the link and its settings, the pads, the commands, NetplayTick and the game's calls.
 #include "coop/netplay_internal.hpp"
+#include "coop/coop_state.hpp"
 
 std::chrono::steady_clock::time_point g_wait_began{}; // this tick's wait for the other copies' pads (NetplayTick), for StarWaitStep
 namespace netplay_internal {
@@ -460,11 +461,13 @@ constexpr std::uint8_t kOptCharaQuick = 8; // coop-dpadwheel: game.chara_quick_s
 } // namespace
 namespace netplay_internal {
 std::uint8_t           g_player_options[coop::kMaxPlayers] = {};
+COOP_SHARED(g_player_options);
 std::int64_t           g_own_options_sent = -1; // the link tick this copy last sent its row (this copy's own, not state)
 // coop-six5 U6 (Jep 11-22: the party rows name each player by profile): every player's profile name as every copy has it, each copy's own
 // sent to all (kCmdProfileName) as its options are, so a star copy knows the other joiners' too (it hears no hello but the host's). State
 // (snapshot-allow.txt): a join's or a resync's take carries it.
 char                   g_player_names[coop::kMaxPlayers][17] = {};
+COOP_SHARED(g_player_names);
 std::int64_t           g_own_name_sent = -1; // the link tick this copy last sent its name (this copy's own, not state)
 
 std::uint8_t OwnOptionBits() {

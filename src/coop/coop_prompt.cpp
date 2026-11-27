@@ -43,6 +43,7 @@
 #include "coop/coop_townmenu.hpp" // coop-townally: CoopTownMenuStepPlayer
 #include "coop/coop_worlds.hpp"   // coop-swapcombo: CoopWorldsApart, the trade across zones' records
 #include "coop/coop_zonechara.hpp" // coop-pt1111k
+#include "coop/coop_state.hpp"
 
 namespace dc::game {
 extern s32 gameTask;
@@ -55,6 +56,7 @@ namespace coop {
 // coop-floorscene: ChangePlayer's item-sheet reload waits for the floor's scene to end (a tick of play, StepPrompt). In the
 // state set (qa\netplay\snapshot-allow.txt), so a copy that took the state mid-scene reloads on the same tick.
 int g_icon_due = 0;
+COOP_SHARED(g_icon_due);
 
 namespace {
 
@@ -102,6 +104,7 @@ struct Prompt {
 };
 
 Prompt g_prompt;
+COOP_SHARED(g_prompt);
 
 // The player a question asks (1 up): its own word, else the other of the two (with two players the same).
 int AskedOf() {
@@ -381,6 +384,7 @@ bool ChangePlayer(int chara, MemberWhy why = MemberWhy::kChange) {
 // plays on each floor (coop_worlds' become). DC_COOP_MUTATE=member_reset_retail (twin): no restore, retail's reset stands.
 // coop-memberowner: the members themselves are coop_members.cpp's (g_member_of, written by SetMember alone).
 bool g_member_restore_due = false;
+COOP_SHARED(g_member_restore_due);
 
 // The game's player on this copy is which player's: together player 1's on every copy; apart this copy's own.
 int GamePlayerIndex() {
@@ -1022,6 +1026,7 @@ struct StarTradeOwn {
     bool          answered = false;
 };
 StarTrade    g_star_trade;     // every copy of the group alike (lockstep state)
+COOP_SHARED(g_star_trade);
 StarTradeOwn g_star_trade_own; // the asked copy's own hand, never state
 
 // coop-six wave 4 (the host-less group, b1): a group player's ask of the host apart (HostlessAskTakes, below), every copy alike

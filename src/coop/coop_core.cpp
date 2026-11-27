@@ -92,6 +92,7 @@
 #include "coop/coop_town.hpp"
 #include "coop/coop_georama.hpp"
 #include "coop/coop_worlds.hpp" // coop-worlds
+#include "coop/coop_state.hpp"
 
 namespace dc::game {
 int keyCtrl(float x, float y, MOTION_INFO *motion);
@@ -428,6 +429,7 @@ bool CoopDebug() {
 namespace coop {
 
 Partner  g_bodies[kMaxPlayers];
+COOP_SHARED(g_bodies);
 Partner *g_body = &g_bodies[kPartnerSlot]; // sixlint: the scope outside any (BodyScope's default)
 
 BodyScope::BodyScope(int slot) : body_(g_body), combat_(g_body_combat) {

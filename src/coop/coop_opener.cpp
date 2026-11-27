@@ -49,6 +49,7 @@
 #include "snd.hpp"
 #include "sysmes.hpp"
 #include "userstatus.hpp"
+#include "coop/coop_state.hpp"
 
 namespace dc::game {
 extern s32            iventActive;
@@ -108,6 +109,7 @@ struct Present {
 };
 
 Present g_present[kMaxPlayers];
+COOP_SHARED(g_present);
 
 // coop-bigchestp2 (Jep's 11-15 playtest: "Opening a big chest as P2 didn't prompt with the chest opening options, it just played
 // the non-cinematic chest opening animation and said that the sword was acquired without actually showing the sword"): whether

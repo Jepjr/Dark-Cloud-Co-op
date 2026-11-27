@@ -19,6 +19,7 @@
 #include "runscript.hpp"
 #include "runscript_opcodes.hpp"
 #include "userstatus.hpp"
+#include "coop/coop_state.hpp"
 
 // The monster script opcodes that read where the player stands, retail's (ps2/src/runscript_opcodes.cpp)
 // with CharaMain's position replaced by that of whichever co-op player the monster goes after. Without co-op, or
@@ -32,6 +33,7 @@ constexpr float kSwitchMargin = 15.0f;
 
 // Whom each monster goes after: 0 the player, 1 the partner; coop-six wave 2d: 2-5 the bodies of players 3-6 (test seats only).
 int g_target[16];
+COOP_SHARED(g_target);
 
 int GetStackInt(RS_STACKDATA *argument) {
     if (argument->type == RS_FLOAT) {

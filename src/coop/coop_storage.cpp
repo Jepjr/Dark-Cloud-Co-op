@@ -40,6 +40,7 @@
 #include "coop/netplay.hpp"
 #include "coop/netplay_cmd.hpp"
 #include "coop/netplay_socket.hpp"
+#include "coop/coop_state.hpp"
 
 using namespace coop;
 
@@ -391,6 +392,7 @@ void Ask(std::uint32_t op, int page, int slot, int expected, int purpose, const 
 // (kCmdStorageAsk: the record's non-zero words, then the ask itself), every copy of the group applies it for the asker on one tick, and the
 // host answers then (ApplyStarAsk). DC_COOP_MUTATE=star_storage_alone (twin): applied on the host's copy alone, as before.
 std::array<std::uint32_t, kMaxRecord / 4> g_stage_ask[kMaxPlayers + 1] = {}; // every copy: an ask's record words in flight, by asker (state set)
+COOP_SHARED(g_stage_ask);
 std::map<std::pair<std::uint32_t, std::uint32_t>, StorageMsg> g_star_pending; // the host: asks in its lockstep, not applied yet
 
 void StarAskQueue(const StorageMsg &ask) {

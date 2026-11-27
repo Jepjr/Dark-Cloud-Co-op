@@ -65,6 +65,7 @@
 #include "coop/netplay_cmd.hpp" // coop-bagsendlocal: kCmdGive
 #include "coop/coop_message.hpp" // coop-itemprompt
 #include "coop/coop_party.hpp" // save6: coop-party.dat in the slot self-test
+#include "coop/coop_state.hpp"
 
 namespace dc::game {
 extern s32        mode;
@@ -78,7 +79,9 @@ void              PortRandSetState(unsigned int state);
 namespace coop {
 
 P2Bag     g_bag;
+COOP_SHARED(g_bag);
 ITEM_PACK g_key_ring;
+COOP_SHARED(g_key_ring);
 
 namespace {
 
@@ -105,6 +108,7 @@ constexpr std::uint32_t kLayout = 3;             // 2 was coop-p2.dat's own vers
 constexpr std::size_t   kPrefixSize = 8 + sizeof(ITEM_PACK) + sizeof(std::int32_t) * 3 + 3 + sizeof(ITEM_PACK);
 constexpr std::size_t   kRecordSize = 2 + sizeof(ITEM_PACK) + sizeof(std::int32_t) * 3 + 2 + 1;
 P2Bag                      g_more[kMaxPlayers];      // players 3 up (index p: player p+1); 0 and 1 unused (the game's pack, g_bag)
+COOP_SHARED(g_more);
 std::vector<unsigned char> g_more_tail[kMaxPlayers]; // a later layout's bytes past a record's known ones, kept as read
 std::uint32_t              g_more_record = kRecordSize;
 
@@ -1929,6 +1933,7 @@ struct Drawn {
 };
 
 Drawn g_drawn;
+COOP_LOCAL(g_drawn, "this copy's HUD draw record (draw only)");
 int   g_icons[3] = {-2, -2, -2};
 bool  g_icons_again = false; // coop-keydoor: the HUD's cells to be filled again once the icon sheet is back (CoopHudIconsAgain)
 
@@ -3166,6 +3171,7 @@ struct JoinWords {
     std::int32_t  got;
 };
 JoinWords g_join_words[kMaxPlayers] = {};
+COOP_SHARED(g_join_words);
 
 bool ProfileBagsJoinWords(int player, const std::string &name, std::vector<std::pair<int, std::uint32_t>> &words, int &bytes) {
     std::vector<unsigned char> bag;
@@ -4139,6 +4145,7 @@ struct FishRecord {
 
 static_assert(16 + sizeof(ProfileBag) + sizeof(FishRecord) + 3 <= kJoinWordsMax, "a join bag's words fit their buffer");
 FishRecord                        g_fish_records[kMaxPlayers]; // every seated player's own, by player index (0: player 1)
+COOP_SHARED(g_fish_records);
 std::map<std::string, FishRecord> g_fish_kept;                 // the records of profiles not playing, by name (coop-bags.json)
 bool                              g_fish_saved_per_player = false; // the setting the slot's coop-bags.json was written under
 
@@ -4166,6 +4173,7 @@ struct FishPools {
     std::int8_t  view_who[64] = {};  // the view's log entry i: its seat (0-5), a kept name (kMaxPlayers + n), -1 none
 };
 FishPools g_fish_pools;
+COOP_SHARED(g_fish_pools);
 
 int g_exchange_open_point = 0; // this copy's own exchange's points at its open (FishExchangeOpens; only its own menu reads it)
 std::int64_t g_test_seed_tick = -1; // (tests: the link tick DC_COOP_TEST_FISH_POOLS set the records on, the hooks below count from it)

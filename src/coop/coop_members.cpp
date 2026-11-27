@@ -19,12 +19,14 @@
 #include "coop/coop_town.hpp"
 #include "coop/coop_worlds.hpp"
 #include "coop/netplay.hpp"
+#include "coop/coop_state.hpp"
 
 namespace coop {
 
 // Each player's member (per player, every copy alike while linked: the state set's by name, build\snapshot-allow.txt; the
 // checksum's; a resync's carried part "members"). Written by SetMember alone; a state load puts the whole set back as saved.
 int g_member_of[kMaxPlayers] = {-1, -1, -1, -1, -1, -1};
+COOP_SHARED(g_member_of);
 
 namespace {
 

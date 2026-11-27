@@ -1,6 +1,7 @@
 // netplay_title.cpp: the title's online rows, NAT codes, the lobby's calls and the NAT/Steam session.
 // (R0, Jep 11-26: out of netplay.cpp, no behaviour change.)
 #include "coop/netplay_internal.hpp"
+#include "coop/coop_state.hpp"
 
 namespace netplay_internal {
 void NatCodeWaitTick() {
@@ -70,8 +71,10 @@ void NatCodeWaitTick() {
     }
 }
 std::uint32_t g_floor_build_rand = 0; // coop-floorsnap: the random state the floor on this copy was built from (NetplayFloorBuilding)
+COOP_SHARED(g_floor_build_rand);
 int           g_floor_builds = 0;     // coop-cutscenejoin: floors built so far (NetplayFloorBuilds)
 int           g_floor_build_key = -1; // coop-localfix: selectMapNo * 256 + cur_floor of that build (NetplayFloorBuilt)
+COOP_SHARED(g_floor_build_key);
 // coop-floorrand: player 1's session of the last link that came up (both copies of that link hold the same word), for the
 // floor builds apart that neither copy has heard the other make (CoopWorldsAgreedFloorRand). Unset before any link.
 std::uint32_t g_link_floor_seed = 0;

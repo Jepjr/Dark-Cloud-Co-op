@@ -4,6 +4,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include "coop/coop_state.hpp"
 
 namespace coop {
 
@@ -13,6 +14,7 @@ namespace {
 // stand of its own (g_stand) beside players 3-6's, and the town's load took hers for whichever body was loading (a seat's load could
 // take player 2's stand). SpawnSetStand / SpawnTakeStand / SpawnStandNow / SpawnPeekStand / SpawnClearStand are player 2's entry.
 SpawnStand g_stands[kMaxPlayers];
+COOP_SHARED(g_stands);
 
 bool StandPlayer(int player) {
     return player >= 2 && player <= kMaxPlayers;

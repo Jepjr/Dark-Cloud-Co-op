@@ -75,6 +75,7 @@
 #include "coop/coop_worlds.hpp" // coop-kojoin: CoopWorldsApart
 #include "coop/netplay.hpp"     // coop-kojoin: NetplayPartnerLinked
 #include "coop/coop_message.hpp" // coop-itemprompt
+#include "coop/coop_state.hpp"
 
 namespace dc::game {
 extern CFrame *bombCursorFrame; // gameloop.cpp: retail's landing-point cursor of a thrown bomb (coop-p2throw)
@@ -85,6 +86,7 @@ extern s32     autoDemo; // gameloop.cpp: the title's demo play (coop-lockon1118
 namespace coop {
 
 Combat  g_combats[kMaxPlayers];
+COOP_SHARED(g_combats);
 Combat *g_body_combat = &g_combats[kPartnerSlot]; // sixlint: the scope outside any (BodyScope's default)
 
 // Where the partner's heal sparkle was last drawn (for the tests; draw-side only).
@@ -103,6 +105,7 @@ namespace {
 
 // The floor (dungeon and floor number) CheckFloor last saw.
 int g_floor_key = -1;
+COOP_SHARED(g_floor_key);
 
 // Ruby's ring magic for the partner: the effect BattleActionShotRuby launches from NowMainEffect, which
 // holds only the controlled character's, loaded here into an effect of the partner's own (its own

@@ -79,6 +79,7 @@
 #include "coop/coop_town.hpp"      // coop-wave3: CoopTownPartnerCameraAngle
 #include "coop/coop_georama.hpp"   // coop-integrate1118: CoopP2GeoramaCameraAngle (her Georama's steer row)
 #include "render/gs_state.hpp"
+#include "coop/coop_state.hpp"
 
 namespace dc::game {
 int keyCtrl(float x, float y, MOTION_INFO *motion);
@@ -113,6 +114,7 @@ CFrame *StairDoor(); // (coop-entrance2 round 7, below: the stairwell's door, in
 // 42 inside, before he walks on), else the stairwell's in_door (y). Its pieces in out (2 at most), the axis they slide on; 0 none.
 // g_door_script: the script's own value (a frame value other than the hold's last write is the script's), g_door_written the hold's.
 float g_door_script = 0.0f;
+COOP_SHARED(g_door_script);
 float g_door_written = 1e9f;
 // coop-entrance8 (Jep 11-12, temple clip e55: "the door animation is now worse than the game's own: it warps mid-animation and then
 // slides wrong afterwards; play the game's door close animation UNCHANGED, just started later"): the hold wrote the halves on the
@@ -122,8 +124,11 @@ float g_door_written = 1e9f;
 // the script began to shut it, it stands fully open (as retail has it before its close); then the script's own close, recorded tick
 // by tick, plays from its first frame in order, one a tick. DC_COOP_MUTATE=entrance_door_lead_only (twin): the game's door.
 float g_door_draw = 1e9f;
+COOP_LOCAL(g_door_draw, "the walk-in door's draw-only value");
 float g_door_kept[2][3] = {};
+COOP_LOCAL(g_door_kept, "the game's door kept over this copy's draw");
 int   g_door_kept_n = 0;
+COOP_LOCAL(g_door_kept_n, "the game's door kept over this copy's draw");
 // coop-entrance9 (Jep 11-12, clip e57: "the door STILL WARPS in the middle of the cutscene"): the two halves slide opposite ways
 // (in_door_r to +15, in_door_l to -15: probe e59d, the script's own positions 15.0/-15.0 open); the draw override put both at
 // +15, so the left half jumped onto the right's side the draw it began (draw 142: 15.0/-15.0 then 15.0/15.0). Each half now
@@ -139,6 +144,7 @@ struct DoorDrawn {
     int   reopened[2] = {0, 0};
     bool  closing[2] = {false, false};
 } g_door_drawn;
+COOP_LOCAL(g_door_drawn, "this copy's door draws (a test's line)");
 
 int EntranceDoors(CFrame **out, int *axis) {
     static char right[] = "in_door_r";
@@ -160,8 +166,11 @@ namespace coop {
 
 namespace {
 unsigned int g_draw_rng = 0x2f6b9d43u; // the draw stream's state (per copy; not in the state set or the checksum)
+COOP_SHARED(g_draw_rng);
 unsigned int g_draw_rng_step = 0;     // the lockstep generator's, while a draw holds the stream
+COOP_SHARED(g_draw_rng_step);
 int          g_draw_rng_depth = 0;
+COOP_SHARED(g_draw_rng_depth);
 } // namespace
 
 void DrawRngEnter() {
@@ -390,6 +399,7 @@ struct PartnerCamera {
 
 // coop-six wave 1: one per body (by slot, as g_bodies), CurCamera() the one CurBody() has.
 PartnerCamera g_cameras[kMaxPlayers];
+COOP_SHARED(g_cameras);
 PartnerCamera &CurCamera() {
     return g_cameras[CurSlot()];
 }
@@ -397,23 +407,38 @@ PartnerCamera &CurCamera() {
 // What DunMainDraw draws from this tick: the camera it found, and, for the floor's opening on the
 // partner's copy, that camera moved over onto the partner.
 bool           g_view_active = false;
+COOP_SHARED(g_view_active);
 bool           g_view_swapped = false;
+COOP_SHARED(g_view_swapped);
 CCameraFollow *g_view_shown = nullptr;
+COOP_SHARED(g_view_shown);
 CCameraFollow *g_view_moved = nullptr;
+COOP_SHARED(g_view_moved);
 CCameraFollow *g_view_scene = nullptr;  // coop-cutsceneview: the other copy's scene camera (CoopWorldsSceneView)
+COOP_SHARED(g_view_scene);
 CCameraFollow *g_view_eye = nullptr;     // coop-p2actions: her first-person view on her own copy (PartnerEyeView), draw only
+COOP_LOCAL(g_view_eye, "a player's first-person draw camera, on this copy's heap");
 bool           g_view_eye_on = false;    // this draw is from it (her body left out: CoopPartnerEyeDrawn)
+COOP_LOCAL(g_view_eye_on, "this draw is from the first-person camera (draw only)");
 int            g_view_eye_slot = -1;     // coop-six6: whose eye it is (the body left out: that one alone)
+COOP_LOCAL(g_view_eye_slot, "whose first-person camera this draw is from (draw only)");
 int            g_view_eye_others = 0;    // coop-six6: the other bodies' draws while it was on (the test's line)
+COOP_LOCAL(g_view_eye_others, "this copy's draws while the first-person camera was on (a test's line)");
 int            g_view_eye_skips = 0;     // the draws her body was left out of (the test's line)
+COOP_LOCAL(g_view_eye_skips, "this copy's draws a body was left out of (a test's line)");
 CCameraFollow *g_view_arrival = nullptr; // coop-arrivalcam: the arrival's own camera, for the arriver's walk (ArrivalWalkView)
+COOP_LOCAL(g_view_arrival, "the arriver's draw camera, on this copy's heap");
 bool           g_view_own_frame = false; // the floor drawn round this copy's player all the same
+COOP_SHARED(g_view_own_frame);
 bool           g_view_private = false;   // coop-gapmark: this draw is its player's own scene (ViewPrivateScene)
+COOP_SHARED(g_view_private);
 
 // Whether the floor's opening ran last tick (StandBesideArrival).
 bool g_opening = false;
+COOP_SHARED(g_opening);
 // Past the opening script's cut from the map's corner: the walk-in proper (ArrivalTrailTick; the bodies' and the far gate's span).
 bool g_walked_in = false;
+COOP_SHARED(g_walked_in);
 
 // coop-openercam: what player 1's presentation (retail's chest, Atla, gate key and attachment tasks) does to the screen,
 // put back on player 2's copy for its draw (Jep's 2026-10-27 playtest: "if P1 opens a chest, P2 has to watch the chest
@@ -429,6 +454,7 @@ struct OtherPresentation {
 };
 
 OtherPresentation g_other_pres;
+COOP_LOCAL(g_other_pres, "one draw's saved words, put back by its end");
 
 // coop-hischest (Jep, 2026-10-27: "Xiaos camera is still zoomed out while Toan is opening an Atla"): a presentation's motion
 // camera keys its field of view too (MOTION_KEY_CAMERA_FOV: MGSetProjection, the Atla's effect saget.chr), and the draw's one
@@ -443,6 +469,7 @@ struct ViewProjection {
 };
 
 ViewProjection g_view_projection;
+COOP_LOCAL(g_view_projection, "this copy's own play projection and one draw's saved one");
 
 // Player 1's presentation tasks (their INIT tick too).
 bool PresentationTask(int task) {
@@ -906,8 +933,11 @@ struct ForestSpot {
     float off = 0.0f;   // degrees off the opening camera's axis (180: behind it)
 };
 ForestSpot g_forest_spots[6];
+COOP_SHARED(g_forest_spots);
 int        g_forest_spot_n = -1; // -1 not chosen this opening
+COOP_SHARED(g_forest_spot_n);
 int        g_forest_lead_spot = 0; // the lead's (the last walker's: the first end)
+COOP_SHARED(g_forest_lead_spot);
 
 int ForestRoom(const float *at, float radius) {
     int room = 0;
@@ -1051,6 +1081,7 @@ void ForestChooseSpots(const float *start, float face) {
     }
 }
 bool            g_wait_hidden[2] = {false, false}; // (the lead, the partner: waiting for its start, not drawn; draw only)
+COOP_SHARED(g_wait_hidden);
 constexpr int   kArrivalWindow = 6;      // rule 3: ticks (0.1 s) after the first arrival
 constexpr int   kArrivalStep = 24;       // rule 3: ticks (0.4 s) between entrances by arrival order (the forest's kForestOrderStep)
 constexpr float kMoonRadius = 12.0f;     // inside the pad's ring
@@ -1212,9 +1243,11 @@ struct MoonClock {
     int  reveal = -1;
     int  length = 0;  // the beam motion's length in ticks
 } g_moon;
+COOP_SHARED(g_moon);
 
 // Rule 1: this floor's opening began with the partner beside the lead on this copy (both pulled in on one tick), floor key.
 int g_together = -1000;
+COOP_SHARED(g_together);
 
 // coop-entrance2 round 3, option C (Jep 11-12): together on a way the script walks the game's player along (the Temple, the cave), when
 // the partner's character comes first in the order, she plays the scripted walk-in (on his live way, the first at 0) and the
@@ -1229,6 +1262,7 @@ struct SwapStandIn {
     int   flags = 0;
     bool  waiting = false; // (at his way's first sample till his offset has passed: not drawn, EntranceSwapStandInWaiting)
 } g_swap_stand_in;
+COOP_SHARED(g_swap_stand_in);
 
 // coop-entrance2 round 3, the forest's end (Jep 11-12, option A: "her own walk-in curved over its last ~0.5 s to end beside Toan, no
 // hop"): her stairs motion carries her body from the niche as his carries his (the same walk-in, the same end), so over its last
@@ -1328,6 +1362,7 @@ struct ForestAfter {
     int   reversals[3] = {0, 0, 0};
     float step_most = 0.0f;
 } g_forest_after;
+COOP_LOCAL(g_forest_after, "the forest's draw tracker (a test's line)");
 
 void ForestAfterTick(bool opening) {
     ForestAfter &f = g_forest_after;
@@ -2300,6 +2335,7 @@ CCameraFollow *CoopCameraObject() {
 
 namespace {
 CCameraFollow *g_own_camera = nullptr; // this copy's object, across an apply
+COOP_LOCAL(g_own_camera, "this copy's camera object, across an apply");
 }
 
 void CoopCameraSnapshotBefore() {
@@ -2746,6 +2782,7 @@ struct ArrivalTrail {
 };
 
 ArrivalTrail g_arrival_trail;
+COOP_SHARED(g_arrival_trail);
 
 struct ArrivalWalk {
     int   player = 0; // the arriver (1 or 2) while its arrival plays, 0 none
@@ -2775,9 +2812,11 @@ CFrame *StairDoor() {
 }
 
 ArrivalWalk g_arrival_walk;
+COOP_SHARED(g_arrival_walk);
 
 // coop-latefall: one bit for each of the event script's chr packs (_LOAD_CHR_FILE's 16) that is not the stairwell's (ArrivalChrFile).
 unsigned g_scene_pack_bits = 0;
+COOP_SHARED(g_scene_pack_bits);
 
 int FloorKey() {
     return UserStatus != nullptr ? selectMapNo * 256 + UserStatus->cur_floor : -1000;
@@ -2970,6 +3009,7 @@ namespace coop {
 
 // This copy's own memory (outside the state set: a merge's state must not take it away) of an entrance window's join on this floor.
 int g_entrance_local_window = -1000;
+COOP_LOCAL(g_entrance_local_window, "this copy's memory of a window join on the floor (a merge must not clear it)");
 
 const float *ArrivalRecordEnd() {
     return g_arrival_trail.end;
@@ -3602,6 +3642,7 @@ bool ArrivalWalkPartner() {
 // player's arrival walk starts (as a cut one from its start: it plays), 60 link ticks after the last one ended, every copy alike: the same walk
 // by player 2 and by player 3 for a test to compare (DC_COOP_TEST_WALK_TRACE).
 static long long g_walks_ended = -1; // (the test's: the link tick its last walk ended, -1 before the first)
+COOP_LOCAL(g_walks_ended, "a test's: the link tick this copy's last walk ended");
 
 static void ArrivalWalksTestEnded() {
     if (g_walks_ended >= 0) {
@@ -3655,6 +3696,7 @@ static void ApplyArrivalWalk(int sender, const NetCommand &command, std::int64_t
 }
 
 [[maybe_unused]] static const bool g_arrival_walk_handler = (NetplaySetCommandHandler(kCmdArrivalWalk, ApplyArrivalWalk), true);
+COOP_SHARED(g_arrival_walk_handler);
 
 // Once a tick (CoopStep, both copies): the walk goes on, and at its end the arriver stands where play started.
 void ArrivalWalkTick() {
@@ -4429,6 +4471,7 @@ struct BeamModel {
     CDataAlloc2<1> arena;
     int            floor = -1000;
 } g_beam;
+COOP_LOCAL(g_beam, "Moon Sea's beam model, draw only, on this copy's heap");
 
 bool BeamReady() {
     const int floor = FloorKey();
@@ -4552,8 +4595,11 @@ void EntranceBeamsDraw() {
 // out of the black. The hold now goes by the view the frame was drawn from. Set by the floor draw (CoopViewChoose), cleared as
 // each tick starts (CoopViewTickStart, from NetplayFrameStart), so it is always the tick's own, up to the next one.
 static int g_view_drawn_from = -1;
+COOP_SHARED(g_view_drawn_from);
 static int g_view_his_black = -1; // (the black of the other's view this tick's draw took; -1 none)
+COOP_SHARED(g_view_his_black);
 static int g_view_black = 0;      // (this tick's floor draw's screen black, the other's curtain included)
+COOP_SHARED(g_view_black);
 
 // coop-six5 F0b: the floor's view presents this copy's own body: player 2's the partner slot (as before), players 3-6 their own slot
 // (ViewSlot), each its own camera. DC_COOP_MUTATE=view_partner_slot (twin): player 2's copy alone, the partner slot, as before.
@@ -4589,8 +4635,10 @@ int CoopScreenBlack() {
 
 // coop-menutpose: the point the last floor draw's camera looked at (her screen's view behind her menu: x-descent's row).
 static sceVu0FVECTOR g_view_drawn_ref = {};
+COOP_SHARED(g_view_drawn_ref);
 
 static int g_view_chosen = 0;
+COOP_SHARED(g_view_chosen);
 
 int CoopViewChosenWhy() {
     return g_view_chosen;
@@ -4949,6 +4997,7 @@ static void CameraSwitchCut(const CCameraFollow *drawn) {
 
 // coop-tripwires3: the opener's engine's own screen state through this copy's floor draw (coop_opener.cpp PresentScreenIn).
 static std::optional<PresentScreenIn> g_view_screen;
+COOP_SHARED_BYTES(g_view_screen, "the presentation's screen swap in force: its engaged flag and kept values are plain values (step 3: an IO block)");
 
 void CoopViewBegin() {
     BodyScope own(ViewSlot()); // (coop-six5 F0b)
@@ -5191,6 +5240,7 @@ bool CoopPlayerShown() {
 }
 
 static int g_player_screen[2] = {-1, -1};
+COOP_SHARED(g_player_screen);
 
 // coop-desync1116 (Jep's 0.1.6 playtest 11-16, OUT OF SYNC at tick 7560: the random generator alone apart, every other part alike):
 // the player's draw (Draw_MainUnit: CCharacter::Draw's place on the frame, then MGDraw's CFrameVu1::DrawVu1) leaves every frame of
@@ -5339,6 +5389,7 @@ void CoopDrawPlayer() {
 }
 
 static int g_screen_spots[8] = {-1, -1, -1, -1, -1, -1, -1, -1};
+COOP_SHARED(g_screen_spots);
 
 void CoopScreenSpots(int out[8]) {
     std::memcpy(out, g_screen_spots, sizeof g_screen_spots);

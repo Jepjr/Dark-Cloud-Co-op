@@ -102,9 +102,32 @@ def read_allow(path):
             negate = line.startswith('!')
             if negate:
                 line = line[1:].strip()
-            kind, pattern = ('obj', line[4:]) if line.startswith('obj:') else ('ps2', line[4:]) if line.startswith('ps2:') else ('sym', line[4:] if line.startswith('sym:') else line)
+            kind, pattern = next(((k, line[len(k) + 1:]) for k in ('obj', 'ps2', 'locals', 'sym') if line.startswith(k + ':')), ('sym', line))
             rules.append({'negate': negate, 'kind': kind, 'pattern': pattern, 'hits': 0})
     return rules
+
+
+def read_registry(src):
+    """R2 (src/coop/coop_state.hpp): the co-op statics' classes, from the COOP_SHARED(x) / COOP_LOCAL(x, why) / COOP_CONST(x, why)
+    lines of <src>/coop/*.cpp: {(file, name): 'shared' | 'local' | 'const'}."""
+    reg, d = {}, os.path.join(src, 'coop')
+    for name in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+        if name.endswith('.cpp'):
+            with open(os.path.join(d, name), 'r', errors='replace') as f:
+                for line in f:
+                    m = re.match(r'\s*COOP_(SHARED_BYTES|SHARED|LOCAL|CONST)\(\s*(\w+)', line)
+                    if m:
+                        reg[(name, m.group(2))] = 'shared' if m.group(1) == 'SHARED_BYTES' else m.group(1).lower()
+    return reg
+
+
+def coop_static(norm, label):
+    """A co-op module's namespace-scope static as the registry names it, (file, name), or None (another object, a function's
+    static, a guard variable, a registration's own object). A piece of a global the optimizer split ("g_moon (.0)") is its global."""
+    m = re.search(r'/src/coop/([^/]+\.cpp)\.obj$', norm)
+    if not m or label.startswith('guard_variable') or 'coop_state_reg_' in label or ')::' in label.replace('(anonymous_namespace)', ''):
+        return None
+    return m.group(1), re.sub(r'_\(\.\d+\)$', '', label).split('::')[-1]
 
 
 def main():
@@ -124,6 +147,13 @@ def main():
     names = sorted({sym for s in sections for sym in s[5]})
     plain = demangle(names, args.cxxfilt)
     rules = read_allow(args.allow)
+    registry = read_registry(args.src) if args.src else {}
+    baseline_path = os.path.join(os.path.dirname(os.path.abspath(args.allow)), 'statelint-baseline.txt')
+    baseline = set()
+    if os.path.exists(baseline_path):
+        with open(baseline_path, 'r') as f:
+            baseline = {l.split('#', 1)[0].strip() for l in f} - {''}
+    seen, by_allow, unclassified = set(), set(), set()
 
     ps2, port = [], []
     for out_section, obj, in_section, rva, size, symbols in sections:
@@ -131,7 +161,9 @@ def main():
         label = plain.get(symbols[0], symbols[0]) if symbols else in_section
         label = re.sub(r'\s+', '_', label)
         def hit(rule):
-            if rule['kind'] == 'obj':
+            if rule['kind'] in ('obj', 'locals'):   # (locals: that object's function-local statics alone)
+                if rule['kind'] == 'locals' and ')::' not in label.replace('(anonymous_namespace)', ''):
+                    return False
                 return fnmatch.fnmatch(norm, rule['pattern']) or fnmatch.fnmatch(norm, '*/' + rule['pattern'])
             def forms(s):
                 p = plain.get(s, s)
@@ -155,6 +187,15 @@ def main():
             if rule['kind'] != 'ps2' and hit(rule):
                 rule['hits'] += 1
                 wanted = not rule['negate']
+        # R2: a co-op namespace-scope static goes by its registration alone (the lint below: one, or the baseline)
+        if (key := coop_static(norm, label)) is not None and args.src:
+            cls = registry.get(key)
+            seen.add(key)
+            if cls is None and wanted:
+                by_allow.add(key)
+            elif cls is None and f'{key[0]}:{key[1]}' not in baseline:
+                unclassified.add(key)
+            wanted = cls == 'shared'
         if wanted:
             port.append((rva, size, label))
 
@@ -189,9 +230,28 @@ def main():
                     if (m := re.search(r'(\w+)\([^()]*(?:\([^()]*\)[^()]*)*\)::(\w+)$', label)) and (m.group(1), m.group(2)) in cached]
         for label in switches:
             print(f'  test switch in the state set (take it out with "!" in the allow list): {label}')
+    # R2's lint: every co-op namespace-scope static has a class (coop_state.hpp) or a baseline line; the baseline only shrinks.
+    refused = []
+    if args.src:
+        names = lambda keys: sorted(f'{f}:{n}' for f, n in keys)
+        refused += [f'the co-op static {k} is in no class: add COOP_SHARED({k.split(":")[1]}) or COOP_LOCAL/COOP_CONST({k.split(":")[1]}, "why") '
+                    f'beside it (src/coop/coop_state.hpp)' for k in names(unclassified)]
+        refused += [f'the co-op static {k} is in the state set by the allow list: register it (COOP_SHARED beside it) and drop the line' for k in names(by_allow)]
+        refused += [f'{k}: registered but no static of that name in that file (renamed? the line goes with it)' for k in names(set(registry) - seen)]
+        refused += [f'statelint-baseline.txt names {k}, which is {"registered" if tuple(k.split(":", 1)) in registry else "gone"}: delete the line'
+                    for k in sorted(baseline) if tuple(k.split(':', 1)) in registry or tuple(k.split(':', 1)) not in seen]
+        if os.environ.get('DCO_STATELINT_WRITE') == '1':   # (a baseline made again: every co-op static seen with no class, one a line)
+            with open(baseline_path, 'w', newline='\n') as f:
+                f.write('# R2 (src/coop/coop_state.hpp): co-op namespace-scope statics not yet classified, "<file>:<name>"; this list only shrinks\n')
+                f.writelines(f'{k}\n' for k in names(k for k in seen if k not in registry))
+            refused = []
+        for line in refused:
+            print(f'  REFUSED: {line}')
+        print(f'statelint: {len(registry)} co-op statics classed ({sum(v == "shared" for v in registry.values())} shared), '
+              f'{len(baseline)} in the baseline, {len(refused)} refused')
     print(f'snapregions: ps2 {len(ps2)} globals {sum(e[1] for e in ps2)} bytes, port {len(port)} globals {sum(e[1] for e in port)} bytes, '
           f'{len(unmatched)} allow patterns matched nothing, {len(switches)} test switches in the set, to {out_path}')
-    return 2 if switches or lost else 0
+    return 2 if switches or lost or refused else 0
 
 
 if __name__ == '__main__':

@@ -56,6 +56,7 @@
 #include "mathutil.hpp"
 #include "sysmes.hpp"
 #include "platform/input.hpp"
+#include "coop/coop_state.hpp"
 
 using namespace coop;
 
@@ -1209,6 +1210,7 @@ struct VillagersWatch {
 };
 void VillagersMoveBlocked();
 VillagersWatch g_villagers_watch{}; // (state set: a resync with a Georama open keeps it)
+COOP_SHARED(g_villagers_watch);
 std::uint32_t  g_villagers_test_drawn = 0; // DC_COOP_TEST_VILLAGERS_BLOCK's villagers drawn for the test (no house up in a fixture's Norune)
 int            g_villagers_say_in = -1;    // the test's look 120 town ticks after a Georama's end (coop-georama2: not the link tick, which stands apart)
 

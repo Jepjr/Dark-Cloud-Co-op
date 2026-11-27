@@ -99,6 +99,7 @@
 #include "coop/coop_menu.hpp"    // coop-hischest: MenusOn
 #include "coop/coop_fullmenu.hpp" // coop-townwheel: FullMenuOpenFor
 #include "coop/coop_prompt.hpp"   // coop-townwheel: the swap question
+#include "coop/coop_state.hpp"
 
 namespace dc::game {
 extern s32 gameTask;
@@ -192,6 +193,7 @@ struct Prompt {
 };
 
 Prompt        g_prompts[kMaxPlayers]; // coop-six: by player number - 1
+COOP_SHARED(g_prompts);
 
 // coop-wave2 (localaudit 3.5, Jep-approved Wave 2: prompts local): linked together, a prompt's hand (its cursor on a choice's rows or
 // the gate's) and the press that moves it on (a read message's Cross, a row's Cross, a Circle, the gate's pick, a town door's message
@@ -210,9 +212,13 @@ struct PromptOwn {
 };
 PromptOwn g_prompt_own[kMaxPlayers]; // this copy's own, never state
 std::uint16_t g_held_after[kMaxPlayers]; // coop-hischest: what the user held as the prompt closed, kept from the game until let go
+COOP_SHARED(g_held_after);
 std::uint16_t g_note_held_after[kMaxPlayers]; // coop-cavehold: and as a door's message closed in town
+COOP_SHARED(g_note_held_after);
 int           g_drawn[kMaxPlayers]; // frames each prompt was drawn on this copy (draw only, the test's line)
+COOP_LOCAL(g_drawn, "frames each prompt was drawn on this copy (draw only, a test's line)");
 int    g_who = 2;
+COOP_SHARED(g_who);
 int    g_escape_answer = 0; // the gate's escape window, answered already (1 the next floor, 2 back to town), once
 
 Prompt &Cur() {
