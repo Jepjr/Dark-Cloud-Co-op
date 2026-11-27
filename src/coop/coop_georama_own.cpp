@@ -221,6 +221,7 @@ gfx::TextureHandle g_hidden = gfx::kNullTexture;
 // swapped in around its own step; a copy draws its own player's (LocalRecord). DC_COOP_MUTATE=georama_partner_only (twin): player
 // 2's alone, as before.
 Own g_owns[coop::kMaxPlayers];
+COOP_CARRIED(g_owns, "her georama", "each builder's record, whole but its swapped flag (the editor out of the globals as taken)");
 int g_own_player = 2;
 
 Own &OwnOfScope() {
@@ -2813,6 +2814,7 @@ struct OwnSync {
     Own           own[coop::kMaxPlayers];
 };
 OwnSync g_own_sync;
+COOP_CARRIED(g_own_sync, "her georama", "every builder's record as the set is taken (CoopGeoramaSyncTake), put by CoopGeoramaSyncApply");
 } // namespace
 
 unsigned char *CoopGeoramaSyncBytes(std::size_t *size) {

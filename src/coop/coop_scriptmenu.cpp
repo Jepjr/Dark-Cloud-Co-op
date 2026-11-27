@@ -48,6 +48,7 @@
 #include "coop/coop_writeguard.hpp"
 #include "coop/netplay.hpp"
 #include "coop/netplay_cmd.hpp"
+#include "coop/coop_state.hpp"
 
 using namespace coop;
 
@@ -445,6 +446,7 @@ struct ScriptMenuSync {
     std::int32_t owner;
     std::int64_t opened;
 } g_menu_sync;
+COOP_CARRIED(g_menu_sync, "script menu", "a script's menu open, as the set is taken (CoopScriptMenuSyncTake), put by CoopScriptMenuSyncApply");
 
 } // namespace
 

@@ -1252,8 +1252,12 @@ void UsePromptToPartner() {
 // were outside the set (StateSetApplyCore calls these around the apply).
 namespace {
 Prompt        g_kept_prompts[kMaxPlayers];
+COOP_LOCAL(g_kept_prompts, "this copy's own prompt kept across an apply (the use prompt block's keep-own hooks)");
 std::uint16_t g_kept_held[kMaxPlayers], g_kept_note_held[kMaxPlayers];
+COOP_LOCAL(g_kept_held, "this copy's own prompt kept across an apply (the use prompt block's keep-own hooks)");
+COOP_LOCAL(g_kept_note_held, "this copy's own prompt kept across an apply (the use prompt block's keep-own hooks)");
 bool          g_kept = false;
+COOP_LOCAL(g_kept, "this copy's own prompt kept across an apply (the use prompt block's keep-own hooks)");
 } // namespace
 
 void UsePromptApplyBefore() {

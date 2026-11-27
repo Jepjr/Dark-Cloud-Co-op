@@ -1901,6 +1901,7 @@ struct RingsKept {
 };
 
 RingsKept g_rings_own;
+COOP_LOCAL(g_rings_own, "this copy's own wheel kept across an apply (the wheel block's keep-own hooks)");
 } // namespace
 
 // coop-seed324 (rc5 soak seed 20261123324): the rings' stepped state is lockstep state (player 1's ring holds the game port's

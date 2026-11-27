@@ -12264,6 +12264,7 @@ struct ReadyKeys {
 };
 
 ReadyKeys g_ready_keys;
+COOP_CARRIED(g_ready_keys, "ready", "the open ready check's keys (each player's held buttons, hands and ages)");
 
 // coop-hookpads (Jep's 3+3 playtest of 11-23: each resync of the loop asked the windmill's story start again, from nothing, as player 1
 // still stood on its part): an open story start's ready check (a part's scene) goes with a resync's state (the carried part "ready"),
@@ -12279,7 +12280,9 @@ struct ReadyCarried {
     ReadyKeys            keys{};
 };
 ReadyCarried g_ready_carried{};
+COOP_CARRIED(g_ready_carried, "ready", "the ready check as the resync put it, till its story start asks again");
 bool         g_ready_carried_held = false;
+COOP_CARRIED(g_ready_carried_held, "ready", "whether g_ready_carried holds one");
 
 void ReadyCarryRestore(int event_no, int starter) {
     if (!g_ready_carried_held || g_ready_carried.event != event_no || g_ready_carried.starter != starter || NetplayMutated("ready_reasked_fresh")) {

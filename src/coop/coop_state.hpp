@@ -18,6 +18,10 @@
 // from the source: the static of that name in that file); COOP_LOCAL(var, "why") and COOP_CONST(var, "why") keep it out. Every
 // co-op namespace-scope static is one of the three or listed in build\statelint-baseline.txt, or the build stops (the lint, in
 // snapregions.py). One macro a line, the name first. Shared raw blocks are not yet compared by the checksum (step 4).
+// Step 3: COOP_CARRIED(var, "block", "why") is a static a joiner gets through that block's take and put (an extra or a carried
+// part, registered with COOP_STATE("block", ...)), not as raw bytes: shared, out of the regions. The why says what of it the block
+// carries when that is not all of it (a record whose other fields are each copy's own: step 5 splits those). snapregions.py
+// refuses one naming no COOP_STATE block.
 // DC_COOP_TEST_STATE_LIST=1 (tests): the list said once, at its first use ("coop-state: block ..." lines, then a count).
 // DC_COOP_MUTATE=state_drop=<name> (twin; spaces in the name as "_"): that block left out of every walk.
 
@@ -46,6 +50,7 @@ struct Block {
     const char *why = nullptr; // Local, Const: the reason
     void       *at = nullptr;   // a raw block: the static (in the state set's regions when Shared)
     std::size_t size = 0;
+    const char *carried_by = nullptr; // a COOP_CARRIED static: the block whose take and put carry it (not a region)
 
     // The resync's carried part: its hash (read by the checksum's stage 1), its bytes out and in.
     std::uint32_t (*carried_hash)() = nullptr;
@@ -102,8 +107,7 @@ void CheckRaw(bool (*holds)(const void *pointer));
 #define COOP_SHARED(var)                                                                                                       \
     static_assert(std::is_trivially_copyable_v<std::remove_all_extents_t<decltype(var)>>, #var ": the state set copies it as bytes"); \
     COOP_STATE(#var, .order = 1000, .at = (void *) &(var), .size = sizeof(var))
-// COOP_SHARED_BYTES(var, "why"): copied as bytes though its type is not trivially copyable (a std::optional of a scope guard, as
-// the allow list carried it before R2); the reason says why its bytes are whole. Step 3 makes these IO blocks.
-#define COOP_SHARED_BYTES(var, reason) COOP_STATE(#var, .order = 1000, .why = reason, .at = (void *) &(var), .size = sizeof(var))
+#define COOP_CARRIED(var, block, reason)                                                                                       \
+    COOP_STATE(#var, .order = 1000, .why = reason, .at = (void *) &(var), .size = sizeof(var), .carried_by = block)
 #define COOP_LOCAL(var, reason) COOP_STATE(#var, .order = 1000, .cls = ::coop::state::Class::Local, .why = reason, .at = (void *) &(var), .size = sizeof(var))
 #define COOP_CONST(var, reason) COOP_STATE(#var, .order = 1000, .cls = ::coop::state::Class::Const, .why = reason, .at = (void *) &(var), .size = sizeof(var))

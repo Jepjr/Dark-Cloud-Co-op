@@ -56,6 +56,15 @@ const Sorted &AllSorted() {
             std::replace(twin.begin(), twin.end(), ' ', '_');
             out.twins.push_back(twin);
         }
+        for (const Block *b : out.blocks) { // (step 3: a carried static's block carries something: an extra or a resync part)
+            const auto by = b->carried_by == nullptr ? out.blocks.end() : std::find_if(out.blocks.begin(), out.blocks.end(), [b](const Block *o) {
+                return o->at == nullptr && std::strcmp(o->name, b->carried_by) == 0 && (o->extra != nullptr || o->carried_take != nullptr);
+            });
+
+            if (b->carried_by != nullptr && by == out.blocks.end()) {
+                std::fprintf(stderr, "coop-state: LINT: %s (%s) is carried by \"%s\", which is no extra or carried part\n", b->name, b->file, b->carried_by);
+            }
+        }
         if (TestEnv("DC_COOP_TEST_STATE_LIST") != nullptr) {
             std::size_t said = 0, statics = 0;
 
@@ -76,7 +85,8 @@ const Sorted &AllSorted() {
                 }
                 if (b->at != nullptr) { // a static (step 2): a line of its own, named with its file (two files' statics may share a name)
                     statics++;
-                    std::fprintf(stderr, "coop-state: static %s %s:%s %zu bytes\n", ClassName(b->cls), file, b->name, b->size);
+                    std::fprintf(stderr, "coop-state: static %s %s:%s %zu bytes%s%s\n", b->carried_by != nullptr ? "carried" : ClassName(b->cls), file, b->name, b->size,
+                                 b->carried_by != nullptr ? " by " : "", b->carried_by != nullptr ? b->carried_by : "");
                     continue;
                 }
                 std::fprintf(stderr, "coop-state: block %d \"%s\" %s %s: carried %d extra %llx take %d keep %d put %d sum %d\n", b->order, b->name,
@@ -137,7 +147,7 @@ void CheckRaw(bool (*holds)(const void *pointer)) {
     }
     checked = true;
     for (const Block *b : AllSorted().blocks) {
-        if (b->at == nullptr || b->cls != Class::Shared) {
+        if (b->at == nullptr || b->cls != Class::Shared || b->carried_by != nullptr) { // (a carried static goes by its block, not a region)
             continue;
         }
         raw++;

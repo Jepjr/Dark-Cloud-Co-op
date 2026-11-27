@@ -108,17 +108,21 @@ def read_allow(path):
 
 
 def read_registry(src):
-    """R2 (src/coop/coop_state.hpp): the co-op statics' classes, from the COOP_SHARED(x) / COOP_LOCAL(x, why) / COOP_CONST(x, why)
-    lines of <src>/coop/*.cpp: {(file, name): 'shared' | 'local' | 'const'}."""
-    reg, d = {}, os.path.join(src, 'coop')
+    """R2 (src/coop/coop_state.hpp): the co-op statics' classes, from the COOP_SHARED(x) / COOP_CARRIED(x, "block", why) /
+    COOP_LOCAL(x, why) / COOP_CONST(x, why) lines of <src>/coop/*.cpp: {(file, name): 'shared' | 'carried' | 'local' | 'const'},
+    and each carried static's block name, {(file, name): block}, with the COOP_STATE("block", ...) names: a set."""
+    reg, by, blocks, d = {}, {}, set(), os.path.join(src, 'coop')
     for name in sorted(os.listdir(d)) if os.path.isdir(d) else []:
         if name.endswith('.cpp'):
             with open(os.path.join(d, name), 'r', errors='replace') as f:
                 for line in f:
-                    m = re.match(r'\s*COOP_(SHARED_BYTES|SHARED|LOCAL|CONST)\(\s*(\w+)', line)
+                    m = re.match(r'\s*COOP_(SHARED|CARRIED|LOCAL|CONST)\(\s*(\w+)(?:\s*,\s*"([^"]*)")?', line)
                     if m:
-                        reg[(name, m.group(2))] = 'shared' if m.group(1) == 'SHARED_BYTES' else m.group(1).lower()
-    return reg
+                        reg[(name, m.group(2))] = m.group(1).lower()
+                        if m.group(1) == 'CARRIED':
+                            by[(name, m.group(2))] = m.group(3)
+                    blocks.update(re.findall(r'COOP_STATE\(\s*"([^"]+)"', line))
+    return reg, by, blocks
 
 
 def coop_static(norm, label):
@@ -147,7 +151,7 @@ def main():
     names = sorted({sym for s in sections for sym in s[5]})
     plain = demangle(names, args.cxxfilt)
     rules = read_allow(args.allow)
-    registry = read_registry(args.src) if args.src else {}
+    registry, carried_by, block_names = read_registry(args.src) if args.src else ({}, {}, set())
     baseline_path = os.path.join(os.path.dirname(os.path.abspath(args.allow)), 'statelint-baseline.txt')
     baseline = set()
     if os.path.exists(baseline_path):
@@ -237,6 +241,7 @@ def main():
         refused += [f'the co-op static {k} is in no class: add COOP_SHARED({k.split(":")[1]}) or COOP_LOCAL/COOP_CONST({k.split(":")[1]}, "why") '
                     f'beside it (src/coop/coop_state.hpp)' for k in names(unclassified)]
         refused += [f'the co-op static {k} is in the state set by the allow list: register it (COOP_SHARED beside it) and drop the line' for k in names(by_allow)]
+        refused += [f'{f}:{n} is carried by "{b}", which no COOP_STATE("{b}", ...) registers' for (f, n), b in sorted(carried_by.items()) if b not in block_names]
         refused += [f'{k}: registered but no static of that name in that file (renamed? the line goes with it)' for k in names(set(registry) - seen)]
         refused += [f'statelint-baseline.txt names {k}, which is {"registered" if tuple(k.split(":", 1)) in registry else "gone"}: delete the line'
                     for k in sorted(baseline) if tuple(k.split(':', 1)) in registry or tuple(k.split(':', 1)) not in seen]
@@ -247,7 +252,7 @@ def main():
             refused = []
         for line in refused:
             print(f'  REFUSED: {line}')
-        print(f'statelint: {len(registry)} co-op statics classed ({sum(v == "shared" for v in registry.values())} shared), '
+        print(f'statelint: {len(registry)} co-op statics classed ({sum(v == "shared" for v in registry.values())} shared, {sum(v == "carried" for v in registry.values())} carried), '
               f'{len(baseline)} in the baseline, {len(refused)} refused')
     print(f'snapregions: ps2 {len(ps2)} globals {sum(e[1] for e in ps2)} bytes, port {len(port)} globals {sum(e[1] for e in port)} bytes, '
           f'{len(unmatched)} allow patterns matched nothing, {len(switches)} test switches in the set, to {out_path}')

@@ -154,6 +154,7 @@ struct Own {
 // code below reads as g_own now (OwnFor; player 2's outside one). A copy runs its own player's engine; every copy keeps each
 // player's bit count and pad edge. DC_COOP_MUTATE=townmenu_partner_only (twin): player 2's alone, as before.
 Own g_owns[kMaxPlayers];
+COOP_CARRIED(g_owns, "town pause", "of each walker's record: pause, its ticks, let-go tick, map, menu count, pad edge (PauseSync); its engine (state, buffers, allocator, camera, pad) is each copy's own");
 int g_own_player = 2;
 
 Own &OwnOfScope() {
@@ -217,6 +218,7 @@ constexpr int kHisPlayer = 1;
 bool          HisHere() { return NetplayLocalPlayer() == kHisPlayer; }
 int           g_his_flag = 0;         // his engine's page state (BattleMenuFlag) as it last stepped, for the log
 int           g_his_bit_ticks = 0;    // ticks his town bit has been set (every copy alike)
+COOP_CARRIED(g_his_bit_ticks, "town pause", "whole: his menu's count");
 int           g_his_close_code = 0;   // his closed engine's close code for the command (jump + 1, 0 none; kRoomOut: the room left)
 int           g_his_jump = -1;        // his close command's map jump, every copy, till the town (or the room) takes it
 bool          g_his_room_out = false; // indoors: the room left with it (retail's SetInteriorOutFlag from the menu)
@@ -1293,6 +1295,7 @@ struct PauseSync {
     std::int32_t  his_bit_ticks;
 };
 PauseSync g_pause_sync;
+COOP_CARRIED(g_pause_sync, "town pause", "the walkers' pauses and menu counts as the set is taken (CoopP2TownPauseTake), put by CoopP2TownPauseApply");
 
 unsigned char *CoopP2TownPauseBytes(std::size_t *size) {
     *size = sizeof g_pause_sync;

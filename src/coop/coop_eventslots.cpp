@@ -2084,7 +2084,7 @@ bool CoopEventFishingStarts() {
 static bool                        g_walk_fishing = false;
 COOP_SHARED(g_walk_fishing);
 static std::optional<FishBuffersIn> g_walk_buffers;
-COOP_SHARED_BYTES(g_walk_buffers, "the walk-in fishing's town buffers swapped in: its engaged flag and kept buffers are plain values (step 3: an IO block)");
+COOP_LOCAL(g_walk_buffers, "the walk step's scope (CoopFishingWalkIn to WalkOut): engaged only inside one tick's step, never at a take or an apply");
 
 void CoopFishingWalkIn() {
     // A merge into retail's fishing (begun apart, where the copy was its player's alone, the world the merge took his): together the town

@@ -178,6 +178,7 @@ struct Town {
 // any BodyScope, as before; players 3-6's (test seats) in theirs.
 using TownWalker = Town; // (a name of its own: coop::Town is another)
 Town  g_towns[coop::kMaxPlayers];
+COOP_CARRIED(g_towns, "town place", "of each seat's record: its place, facing, marker, motion, standing and shown (TownSync seats); its loaded model, body and draw state are each copy's own");
 int   g_town_draws[coop::kMaxPlayers] = {}; // coop-samerules (TownTrace): frames each town body was drawn on this copy since its last trace
 Town &CurTown() {
     return g_towns[coop::CurSlot()];
@@ -201,6 +202,7 @@ struct Indoor {
 };
 
 Indoor g_indoor;
+COOP_CARRIED(g_indoor, "town place", "of the room record: whether her body last stepped indoors (indoor_was); the room camera pointer and the debug counts are each copy's own");
 
 // coop-six5 (indoor seats): whether the body in scope last stepped indoors: her town body's g_indoor.was, a seat's own (Town::indoor).
 static bool BodyIndoors() {
@@ -325,6 +327,7 @@ struct TalkSlot {
     int       end_npc_flags;
 };
 TalkSlot g_talks[coop::kMaxPlayers] = {};
+COOP_CARRIED(g_talks, "talks", "whole: every player's talk slot");
 
 // coop-wave2: this copy's own part of its own player's talk in retail's window, never state: its end sent and waiting for its
 // command's tick, the villager's talk flags its window set (held back from the save till that tick) and the shop it named.
@@ -647,13 +650,22 @@ bool BlockEmptyNow() {
 // The member's dungeon pack (only Toan has a town one) into the partner's arena and texture block,
 // which the dungeon reloads for itself when it next starts a floor.
 bool g_reload_in_place = false; // coop-localfix: CoopTownSnapshotApplied's load keeps her place (its blocks were emptied on purpose)
+COOP_LOCAL(g_reload_in_place, "this copy's reload after an apply keeps its place");
 bool  g_join_place = false;     // coop-joindesync: her copy's first load after a join keeps the state set's place and facing
+COOP_LOCAL(g_join_place, "this copy's first load after a join keeps the set's place: set by the town place's put, read by this copy's load");
 int   g_join_place_slot = 1;     // coop-stayer36b (step 3): the body slot it is of (the pair partner's at the apply)
+COOP_LOCAL(g_join_place_slot, "the body slot g_join_place is of (this copy's load after an apply)");
 float g_join_yaw = 0.0f;
+COOP_LOCAL(g_join_yaw, "the facing g_join_place keeps (this copy's load after an apply)");
 bool  g_file_load_due = false; // coop-townstand: a state file's partner to load right after its apply (CoopTownSnapshotApplied)
+COOP_LOCAL(g_file_load_due, "a state file's partner for this copy to load right after its apply");
 
 // jointake: the last TownLoad's time on the game thread, its file read and its pack's load apart (CoopTownSyncTake says them)
 double g_town_load_ms = 0.0, g_town_file_ms = 0.0, g_town_pack_ms = 0.0, g_town_weapon_ms = 0.0;
+COOP_LOCAL(g_town_load_ms, "this copy's load timings (the log's)");
+COOP_LOCAL(g_town_file_ms, "this copy's load timings (the log's)");
+COOP_LOCAL(g_town_pack_ms, "this copy's load timings (the log's)");
+COOP_LOCAL(g_town_weapon_ms, "this copy's load timings (the log's)");
 // towncrash: a floor partner's load wrote over the model the town body's frames lie in (TownModelArenaTaken), till its next load
 bool g_town_body_under = false;
 using LoadClock = std::chrono::steady_clock;
@@ -909,6 +921,7 @@ struct TownPreload {
 };
 TownPreload g_preload;
 bool        g_town_ahead = false; // the last TownLoad took up a model loaded ahead
+COOP_LOCAL(g_town_ahead, "whether this copy's last load took a model loaded ahead (the log's)");
 
 bool TownLoad(int chara) {
     const auto load_start = LoadClock::now();
@@ -7723,6 +7736,7 @@ unsigned char *CoopTownTalksBytes(std::size_t *size) {
 // (twin): the set's window taken, as before.
 namespace {
 std::optional<TalkSlot> g_talk_kept;
+COOP_LOCAL(g_talk_kept, "this copy's talk window kept across an apply (the talk window block's keep-own hooks)");
 }
 
 void CoopTownTalkKeepBefore() {
@@ -13623,6 +13637,7 @@ struct TownSync {
     std::int32_t partner;
 };
 TownSync g_town_sync;
+COOP_CARRIED(g_town_sync, "town place", "the town place as the set is taken (CoopTownSyncTake), put by CoopTownSyncApply");
 
 unsigned char *CoopTownSyncBytes(std::size_t *size) {
     *size = sizeof g_town_sync;
@@ -13780,6 +13795,7 @@ struct SwapDefer {
     float        yaw;
 };
 SwapDefer g_defer{};
+COOP_CARRIED(g_defer, "swap defer", "whole: her event's due swap");
 } // namespace
 
 unsigned char *CoopTownSwapDeferBytes(std::size_t *size) {

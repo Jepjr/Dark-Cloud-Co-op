@@ -31,6 +31,7 @@
 #include "coop/coop.hpp" // TestEnvInt, TestEnvOn
 #include "coop/coop_core.hpp"
 #include "coop/netplay.hpp"
+#include "coop/coop_state.hpp"
 
 namespace dc::game {
 extern float RandTbl[64];  // clsmes.cpp
@@ -67,6 +68,7 @@ std::uint32_t Hash(const std::vector<Part> &parts) {
 }
 
 std::uint32_t g_before = 0;
+COOP_LOCAL(g_before, "this copy's message look kept across an apply (the own look block's keep-own hooks)");
 
 } // namespace
 
@@ -129,6 +131,7 @@ void OwnLookFrame() {
 // coop-soundset: the special sound set.
 namespace {
 int g_sound_before = 0;
+COOP_LOCAL(g_sound_before, "this copy's special sound set kept across an apply (the own sound block's keep-own hooks)");
 } // namespace
 
 // The twin's regions (snapshot_state.cpp, DC_SNAPSHOT_MUTATE=sound_in_set).

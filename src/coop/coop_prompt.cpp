@@ -2320,7 +2320,9 @@ bool ReviveAsk(int reviver, int downed, bool near) {
 // the rings'. DC_COOP_MUTATE=question_not_carried (twin): this copy's own kept across the apply, as before.
 namespace {
 Prompt g_prompt_kept;
+COOP_LOCAL(g_prompt_kept, "this copy's question window kept across an apply (the question block's keep-own hooks)");
 bool   g_prompt_keep = false;
+COOP_LOCAL(g_prompt_keep, "this copy's question window kept across an apply (the question block's keep-own hooks)");
 } // namespace
 
 void QuestionApplyBefore() {

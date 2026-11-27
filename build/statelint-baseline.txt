@@ -113,8 +113,6 @@ coop_georama_own.cpp:g_his_parts_sent
 coop_georama_own.cpp:g_his_parts_shut
 coop_georama_own.cpp:g_his_parts_ticks
 coop_georama_own.cpp:g_own_player
-coop_georama_own.cpp:g_own_sync
-coop_georama_own.cpp:g_owns
 coop_georama_own.cpp:g_p1_placed
 coop_georama_own.cpp:g_parked
 coop_georama_own.cpp:g_part_glide
@@ -155,7 +153,6 @@ coop_interact.cpp:g_full_said
 coop_interact.cpp:g_fx
 coop_interact.cpp:g_gap_pack
 coop_interact.cpp:g_gap_rig
-coop_interact.cpp:g_gates
 coop_interact.cpp:g_item_scene_go
 coop_interact.cpp:g_key
 coop_interact.cpp:g_key_window_fresh
@@ -171,7 +168,6 @@ coop_interact.cpp:g_revive_tint
 coop_interact.cpp:g_seat_mark_frames
 coop_interact.cpp:g_seat_mark_shown
 coop_interact.cpp:g_ura_applied_build
-coop_interact.cpp:g_ura_open
 coop_interact.cpp:g_ura_saved
 coop_interact.cpp:g_ura_table
 coop_inventory.cpp:g_bag_owner
@@ -267,8 +263,6 @@ coop_opener.cpp:g_pose_arena
 coop_opener.cpp:g_reload_due
 coop_opener.cpp:g_screen_kept
 coop_opener.cpp:kAtlaPoseFile
-coop_ownlook.cpp:g_before
-coop_ownlook.cpp:g_sound_before
 coop_partnerlog.cpp:g_in
 coop_partnerlog.cpp:g_out
 coop_party.cpp:g_dormant_hidden
@@ -305,8 +299,6 @@ coop_prompt.cpp:g_apart_due
 coop_prompt.cpp:g_apart_traded
 coop_prompt.cpp:g_hostless_ask
 coop_prompt.cpp:g_player_chara
-coop_prompt.cpp:g_prompt_keep
-coop_prompt.cpp:g_prompt_kept
 coop_prompt.cpp:g_question_own
 coop_prompt.cpp:g_revive_held
 coop_prompt.cpp:g_revive_host
@@ -341,7 +333,6 @@ coop_scenepics.cpp:g_packs_version
 coop_scenepics.cpp:g_scene_packs
 coop_scenepics.cpp:g_sent_count
 coop_scenepics.cpp:g_sent_version
-coop_scriptmenu.cpp:g_menu_sync
 coop_scriptmenu.cpp:g_menus
 coop_spawn.cpp:g_toan
 coop_split.cpp:g_first_load_wanted
@@ -384,7 +375,6 @@ coop_town.cpp:g_catch_drawn
 coop_town.cpp:g_cave_door_ready
 coop_town.cpp:g_chars_frame
 coop_town.cpp:g_clock_before
-coop_town.cpp:g_defer
 coop_town.cpp:g_dialog_pad_slot
 coop_town.cpp:g_door_fade_hidden
 coop_town.cpp:g_door_prompt_armed
@@ -403,7 +393,6 @@ coop_town.cpp:g_edit_passes
 coop_town.cpp:g_fade_left_hidden
 coop_town.cpp:g_fade_left_owner
 coop_town.cpp:g_fade_left_shown
-coop_town.cpp:g_file_load_due
 coop_town.cpp:g_fish_drawn
 coop_town.cpp:g_fish_misses_before
 coop_town.cpp:g_fish_seen
@@ -416,10 +405,6 @@ coop_town.cpp:g_her_door
 coop_town.cpp:g_her_sys_token
 coop_town.cpp:g_herswing_began
 coop_town.cpp:g_his_cross_was
-coop_town.cpp:g_indoor
-coop_town.cpp:g_join_place
-coop_town.cpp:g_join_place_slot
-coop_town.cpp:g_join_yaw
 coop_town.cpp:g_lampglow
 coop_town.cpp:g_live_talker
 coop_town.cpp:g_merge_place
@@ -438,7 +423,6 @@ coop_town.cpp:g_partner_ground_event
 coop_town.cpp:g_partner_ground_kind
 coop_town.cpp:g_prejoin_toan
 coop_town.cpp:g_preload
-coop_town.cpp:g_reload_in_place
 coop_town.cpp:g_room_event_sound
 coop_town.cpp:g_room_events
 coop_town.cpp:g_room_menu_opened
@@ -458,32 +442,23 @@ coop_town.cpp:g_split_talk
 coop_town.cpp:g_stand_after_event
 coop_town.cpp:g_talk_eye_was
 coop_town.cpp:g_talk_hidden
-coop_town.cpp:g_talk_kept
 coop_town.cpp:g_talk_own
 coop_town.cpp:g_talk_pose
 coop_town.cpp:g_talk_previous
 coop_town.cpp:g_talk_view_set
 coop_town.cpp:g_talk_view_was
 coop_town.cpp:g_talker_scope
-coop_town.cpp:g_talks
 coop_town.cpp:g_toan_builds
-coop_town.cpp:g_town_ahead
 coop_town.cpp:g_town_body
 coop_town.cpp:g_town_body_under
 coop_town.cpp:g_town_cam_own
 coop_town.cpp:g_town_cams
 coop_town.cpp:g_town_draws
-coop_town.cpp:g_town_file_ms
-coop_town.cpp:g_town_load_ms
 coop_town.cpp:g_town_owner
-coop_town.cpp:g_town_pack_ms
 coop_town.cpp:g_town_skin
 coop_town.cpp:g_town_skin_said
-coop_town.cpp:g_town_sync
 coop_town.cpp:g_town_view
 coop_town.cpp:g_town_warp_ticks
-coop_town.cpp:g_town_weapon_ms
-coop_town.cpp:g_towns
 coop_town.cpp:g_vanish_logged
 coop_town.cpp:g_villager_fade
 coop_town.cpp:g_villager_model_finds
@@ -503,7 +478,6 @@ coop_townmenu.cpp:g_engine_player
 coop_townmenu.cpp:g_hidden
 coop_townmenu.cpp:g_hidden_on
 coop_townmenu.cpp:g_his
-coop_townmenu.cpp:g_his_bit_ticks
 coop_townmenu.cpp:g_his_close_code
 coop_townmenu.cpp:g_his_flag
 coop_townmenu.cpp:g_his_frame
@@ -512,8 +486,6 @@ coop_townmenu.cpp:g_his_room_out
 coop_townmenu.cpp:g_his_sound
 coop_townmenu.cpp:g_in_hers
 coop_townmenu.cpp:g_own_player
-coop_townmenu.cpp:g_owns
-coop_townmenu.cpp:g_pause_sync
 coop_townmenu.cpp:g_previous
 coop_townmenu.cpp:g_quest_shop_item
 coop_townmenu.cpp:g_reopen
@@ -527,10 +499,6 @@ coop_useprompt.cpp:g_gather_drawn
 coop_useprompt.cpp:g_gather_key
 coop_useprompt.cpp:g_gather_text
 coop_useprompt.cpp:g_gather_window
-coop_useprompt.cpp:g_kept
-coop_useprompt.cpp:g_kept_held
-coop_useprompt.cpp:g_kept_note_held
-coop_useprompt.cpp:g_kept_prompts
 coop_useprompt.cpp:g_popup_cursor
 coop_useprompt.cpp:g_prompt_own
 coop_useprompt.cpp:g_ready_text
@@ -550,7 +518,6 @@ coop_useprompt.cpp:g_wait_for
 coop_useprompt.cpp:g_windows
 coop_vpad.cpp:g_vpad
 coop_wheel.cpp:g_faces_file
-coop_wheel.cpp:g_rings_own
 coop_wheel.cpp:g_sheet
 coop_wheel.cpp:g_town_let_go_slot
 coop_whereis.cpp:g_draw_log
@@ -641,9 +608,6 @@ coop_worlds.cpp:g_prelink_spot
 coop_worlds.cpp:g_quest_slots
 coop_worlds.cpp:g_question
 coop_worlds.cpp:g_ready_alone
-coop_worlds.cpp:g_ready_carried
-coop_worlds.cpp:g_ready_carried_held
-coop_worlds.cpp:g_ready_keys
 coop_worlds.cpp:g_ready_scripted
 coop_worlds.cpp:g_reenter_building
 coop_worlds.cpp:g_reentering
@@ -883,9 +847,7 @@ netplay_statefile.cpp:g_state_file_tick
 netplay_statefile.cpp:g_state_read_settings
 netplay_stateset.cpp:g_shot_due
 netplay_stateset.cpp:g_shot_walk_after
-netplay_stateset.cpp:g_snap_dialog
 netplay_stateset.cpp:g_snap_pads
-netplay_stateset.cpp:g_snap_quests
 netplay_stateset.cpp:g_state_file_applying
 netplay_stateset.cpp:g_test_epoch
 netplay_stateset.cpp:g_test_epoch_resyncs

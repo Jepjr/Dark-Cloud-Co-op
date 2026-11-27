@@ -4997,7 +4997,7 @@ static void CameraSwitchCut(const CCameraFollow *drawn) {
 
 // coop-tripwires3: the opener's engine's own screen state through this copy's floor draw (coop_opener.cpp PresentScreenIn).
 static std::optional<PresentScreenIn> g_view_screen;
-COOP_SHARED_BYTES(g_view_screen, "the presentation's screen swap in force: its engaged flag and kept values are plain values (step 3: an IO block)");
+COOP_LOCAL(g_view_screen, "a draw's scope (CoopViewBegin to CoopViewEnd): engaged only inside one draw, never at a take or an apply");
 
 void CoopViewBegin() {
     BodyScope own(ViewSlot()); // (coop-six5 F0b)

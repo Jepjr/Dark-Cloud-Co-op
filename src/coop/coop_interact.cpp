@@ -4979,6 +4979,7 @@ struct UraOpen {
 };
 
 UraOpen g_ura_open{};
+COOP_CARRIED(g_ura_open, "ura open", "whole: the back halves unlocked");
 int     g_ura_applied_build = -1; // the floor build the unlock was last put on (or made on: UraUnlocked)
 
 bool UraSlotIn(int dungeon, int floor) {
@@ -6553,6 +6554,7 @@ struct OpenGates {
 };
 
 OpenGates g_gates{};
+COOP_CARRIED(g_gates, "open gates", "whole: the floors whose gate is open");
 
 bool GateSlot(int dungeon, int floor) {
     return dungeon >= 0 && dungeon < 8 && floor >= 0 && floor < 128;

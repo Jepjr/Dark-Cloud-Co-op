@@ -1317,6 +1317,7 @@ struct SnapPads {
 // Filled from this copy's own each time the list is made, so a set without it (an older state file) puts back what this copy had.
 // DC_NETPLAY_MUTATE=snap_quests_lost (twin, x-quest-apart -AtTake): not read back after the apply (the taker keeps its own).
 unsigned char g_snap_quests[16384];
+COOP_CARRIED(g_snap_quests, "quests", "the quests' progress as the set is taken (SnapQuestsFill), put back by SnapQuestsApply");
 
 void SnapQuestsFill() {
     std::vector<unsigned char> text;
@@ -1348,6 +1349,7 @@ void SnapQuestsApply() {
 // copy's own each time the list is made, as the quests'. DC_NETPLAY_MUTATE=dialog_session_not_carried (twin): not read back after
 // the apply (the taker keeps its own, as before: her talk's dialog open with no session).
 unsigned char g_snap_dialog[65536];
+COOP_CARRIED(g_snap_dialog, "dialog", "the dialog sessions, windows and quest shop as the set is taken (SnapDialogFill), put back by SnapDialogApply");
 
 void SnapDialogFill() {
     std::vector<uint8_t> sessions;
