@@ -2334,24 +2334,46 @@ CCameraFollow *CoopCameraObject() {
     return CurCamera().camera;
 }
 
+// R3 S2 (Jep 11-27; DCO-NEW-coop-r3-s2): every body's camera object is this copy's own across an apply, as its body's buffers are
+// (BodyBuffers, coop-six5): only the one in scope (slot 1, player 2's, outside any) was kept, so the others took the sender's heap
+// pointers. With player 3 the pair partner, player 2 joining onto the floor stepped player 3's camera through the host's pointer: an
+// access violation in its first cut (CCameraFollow::Step). DC_COOP_MUTATE=camera_partner_only (twin): the one in scope alone, as before.
 namespace {
-CCameraFollow *g_own_camera = nullptr; // this copy's object, across an apply
-COOP_LOCAL(g_own_camera, "this copy's camera object, across an apply");
+CCameraFollow *g_own_cameras[kMaxPlayers] = {}; // this copy's objects, across an apply
+COOP_LOCAL(g_own_cameras, "this copy's camera objects, across an apply");
 }
 
 void CoopCameraSnapshotBefore() {
-    g_own_camera = CoopCameraObject();
+    const int scoped = CurSlot();
+
+    CoopCameraObject(); // (the one in scope made first, as before)
+    for (int slot = 0; slot < kMaxPlayers; slot++) {
+        g_own_cameras[slot] = slot == scoped || !CoopMutate("camera_partner_only") ? g_cameras[slot].camera : nullptr;
+    }
 }
 
 void CoopCameraSnapshotAfter() {
-    CCameraFollow *host = CurCamera().camera; // the host's pointer, as its state had it
+    const int scoped = CurSlot();
 
-    CurCamera().camera = g_own_camera;
-    if (g_view_shown == host && host != nullptr) {
-        g_view_shown = g_own_camera;
-    }
-    if (g_view_moved == host && host != nullptr) {
-        g_view_moved = g_own_camera;
+    for (int slot = 0; slot < kMaxPlayers; slot++) {
+        if (slot != scoped && CoopMutate("camera_partner_only")) {
+            continue;
+        }
+        CCameraFollow *host = g_cameras[slot].camera; // the sender's pointer, as its state had it
+
+        if (g_own_cameras[slot] == nullptr && host != nullptr) {
+            // (none here yet, the sender's made: this copy's own, taken from the game's camera as a first follow takes it; its ready
+            // flag is the state set's, so nothing reads a null one)
+            g_own_cameras[slot] = new CCameraFollow(20.0f, 15.0f, 0.0f, 8.0f);
+            CopyCamera(g_own_cameras[slot], &MainCamera__4);
+        }
+        g_cameras[slot].camera = g_own_cameras[slot];
+        if (g_view_shown == host && host != nullptr) {
+            g_view_shown = g_own_cameras[slot];
+        }
+        if (g_view_moved == host && host != nullptr) {
+            g_view_moved = g_own_cameras[slot];
+        }
     }
 }
 

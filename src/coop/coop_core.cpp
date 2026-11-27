@@ -2248,6 +2248,39 @@ void SeatOpeningsStateSetApplied() {
 
 namespace {
 
+// R3 S2 (r3-design.md 4, Jep 11-27): a body's model stepped for its tick, the pair partner's and every seat's alike (one step for player p):
+// its frame where the body stands (on the box while it opens a chest, on the ball in its Atla pose: PartnerFramePlace), its motion, shadow and
+// cloth (Goro's cape hangs from it, as the game steps the player's each tick: CharaMain.ClothStep), shown or not, then its first-person hand.
+// The seats' step had only the first three: a seat opening a chest stood its frame 10 in front of the box (the opening carried it out to 19,
+// coop-openpos), a seat's cape was never stepped (a flat square on Goro's back, as the partner's was before coop-party) and its view's hand
+// never moved. The cloth is draw-only (no tick reads it). DC_COOP_MUTATE=seat_model_partner_only (twin): the seats' old three; =cloth: no
+// body's cloth stepped (the partner's old twin).
+void StepBodyModel(int player, bool shown) {
+    CCharacter   *body = CurBody().chara;
+    const bool    seat_old = player != NetplayPairPartner() && Mutated("seat_model_partner_only");
+    sceVu0FVECTOR rotation;
+    sceVu0FVECTOR place;
+
+    body->frame->GetRotation(rotation);
+    if (seat_old) {
+        sceVu0CopyVector(place, CurBody().pos);
+    } else {
+        PartnerFramePlace(place); // coop-openpos: on the box while it opens a chest
+    }
+    body->SetPosition(place);
+    body->SetRotation(rotation[0], rotation[1], rotation[2]);
+    SpotJumpPoseFor(player, body); // coop-xiaogap2, coop-six6: its jump at a character spot (a Xiao gap), its real motion (every copy)
+    body->Step();
+    body->ShadowStep();
+    if (!seat_old && !Mutated("cloth")) {
+        body->ClothStep(0);
+    }
+    CurBody().visible = shown;
+    if (!seat_old) {
+        PartnerHandStep(); // coop-p2eyehand (after visible: its view needs it shown)
+    }
+}
+
 void StepSeatBody(int player, bool playing) {
     BodyScope scope(player - 1);
 
@@ -2413,17 +2446,8 @@ void StepSeatBody(int player, bool playing) {
     // coop-six5 F0b: this copy's own player's body: its camera (each copy's own, as hers is on her copy), stepped below with the body
     const bool own_camera = player == NetplayLocalPlayer();
 
-    CCharacter   *body = CurBody().chara;
-    sceVu0FVECTOR rotation;
-
-    body->frame->GetRotation(rotation);
-    body->SetPosition(CurBody().pos);
-    body->SetRotation(rotation[0], rotation[1], rotation[2]);
-    SpotJumpPoseFor(player, body); // coop-six6: its jump at a character spot (a Xiao gap), its real motion (every copy), as hers
-    body->Step();
-    body->ShadowStep();
     // (coop-six6 C3: one waiting for its way in is not drawn; coop-samecam: nor its own walk held at its start, as the partner's)
-    CurBody().visible = (!opening || seat_shown) && !(walking && EntrancePartnerHidden());
+    StepBodyModel(player, (!opening || seat_shown) && !(walking && EntrancePartnerHidden()));
     SeatStealTest(); // coop-six6: test hook DC_COOP_TEST_SEAT_STEAL (a real steal's hit comes while the body is up: after its step)
     // coop-six6 test hook (DC_COOP_TEST_SEAT_OFFSET=right:along, frames of candidate spots for Jep's pick): once, at link tick 90 or after,
     // player 3's body put that far from player 1's body in his own frame (right of him, along his facing) and turned his way, every copy alike
@@ -2646,8 +2670,11 @@ void StepSeatBody(int player, bool playing) {
     }
 
     if (NetplayLinkTick() % 60 == 0) {
-        std::fprintf(stderr, "seats: tick %lld: player %d's body at (%.2f %.2f %.2f) motion %d\n", (long long) NetplayLinkTick(), player,
-                     CurBody().pos[0], CurBody().pos[1], CurBody().pos[2], CurBody().motion);
+        // (R3 S2: and where its frame stands, the model's place: on the box while it opens a chest, StepBodyModel)
+        const float *frame = CurBody().chara->frame->position;
+
+        std::fprintf(stderr, "seats: tick %lld: player %d's body at (%.2f %.2f %.2f) motion %d frame (%.2f %.2f %.2f) busy %d\n", (long long) NetplayLinkTick(),
+                     player, CurBody().pos[0], CurBody().pos[1], CurBody().pos[2], CurBody().motion, frame[0], frame[1], frame[2], CurBody().busy);
     }
 }
 
@@ -2676,7 +2703,11 @@ void StepSeatBodies(bool playing) {
             std::fprintf(stderr, "seats: test: the party is %d members at link tick %lld\n", (int) UserStatus->party_size, (long long) NetplayLinkTick());
         }
     }
-    for (int player = 3; player <= kMaxPlayers; player++) {
+    // R3 S2 (r3-design.md 4, Jep 11-27): every player stepped as a seat whom the copies play but the pair partner (NetplaySeatPlays),
+    // player 2 too when another player is the pair partner (a host alone linked player 3 first): the loop began at 3, and player 2's body
+    // was stepped only as "the partner" (the default scope's slot 1) whoever the pair partner was. DC_COOP_MUTATE=step_partner_default
+    // (twin): from player 3, as before.
+    for (int player = Mutated("step_partner_default") ? 3 : 2; player <= kMaxPlayers; player++) {
         if (NetplaySeatPlays(player)) {
             StepSeatBody(player, playing);
         }
@@ -2814,6 +2845,11 @@ void CoopTestDesyncKnock() {
 
 void CoopStep(bool playing) {
     CoopPerfScope perf(kCoopPerfStep); // coop: perf
+    // R3 S2 (r3-design.md 0R S-2, Jep 11-27): the floor's step is the pair partner's body's (its presence, pick, walk, hand and camera
+    // below), in that player's own scope: it ran in no scope, so its every body read took slot 1, player 2's, whoever the pair
+    // partner was (NetplayPairPartner: player 3 when a host alone linked it first). The seats open their own scopes inside it
+    // (StepSeatBodies). DC_COOP_MUTATE=step_partner_default (twin): slot 1, as before.
+    BodyScope pair(Mutated("step_partner_default") ? PlayerSlot(2) : PlayerSlot(NetplayPairPartner()));
     // coop-fpsound test hooks. DC_COOP_TEST_FP_TRACE=1: every 10 link ticks, player 1's view, down, lock, motion, heading and place,
     // player 2's place and swing, and whether her step runs (playing). DC_COOP_TEST_FP_FREEZE_AT=N[,N...]: player 1 frozen (his
     // AILMENT_FREEZE, 300 ticks, as a freezing item's) at each link tick N, every copy alike.
@@ -2975,8 +3011,6 @@ void CoopStep(bool playing) {
         }
     }
 
-    CCharacter *partner = CurBody().chara;
-
     // coop-menus: P2 has left the floor (her overlay's System page); not stepped, drawn or targeted.
     if (MenuPartnerAway()) {
         return;
@@ -2998,27 +3032,12 @@ void CoopStep(bool playing) {
         PlayMotion(0, 0);
     }
 
-    sceVu0FVECTOR rotation;
-
-    sceVu0FVECTOR place;
-
-    partner->frame->GetRotation(rotation);
-    PartnerFramePlace(place); // coop-openpos: on the box while she opens a chest
-    partner->SetPosition(place);
-    partner->SetRotation(rotation[0], rotation[1], rotation[2]);
-    SpotJumpPoseFor(2, partner); // coop-xiaogap2: her jump at a Xiao gap, its real motion (every copy)
-    partner->Step();
-    partner->ShadowStep();
-
-    // coop-party: the cloth the member wears (Goro's cape) hangs from its body, as the game steps the
-    // player's each tick (CharaMain.ClothStep). Never stepped, it stayed where it was made and drew as a
-    // flat square on Goro's back. DC_COOP_MUTATE=cloth leaves it unstepped for the test's twin.
-    if (!Mutated("cloth")) {
-        partner->ClothStep(0);
+    StepBodyModel(NetplayPairPartner(), true);
+    // (R3 S2 test line, DC_COOP_TEST_LIVES: whose body the pair partner's step stepped, every 60 ticks: test_pairstep)
+    if (static const bool lives = TestEnvOn("DC_COOP_TEST_LIVES"); lives && NetplayLinkTick() % 60 == 0) {
+        std::fprintf(stderr, "coop-step: tick %lld: the pair partner's step stepped player %d's body (the pair partner: player %d)\n",
+                     (long long) NetplayLinkTick(), BodyPlayer(), NetplayPairPartner());
     }
-
-    CurBody().visible = true;
-    PartnerHandStep(); // coop-p2eyehand (after visible: her view needs her shown)
     EntranceWalkDrawnTrace();   // candfix2b: the walker drawn at its start, said once
     StepPartnerCamera(playing); // coop: cameras
     CamTestTick();              // coop: cameras
