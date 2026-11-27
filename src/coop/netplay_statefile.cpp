@@ -53,6 +53,22 @@ void StatePartsLine(const char *what) {
                  p.stages[2], p.town_cam[0], p.town_cam[1], p.town_cam[2], p.town_cam[3], p.town_cam[4], p.town_cam[5], p.partner_chara, p.partner_down,
                  p.partner_choice, shown ? 1 : 0, outdoors[0], outdoors[1], outdoors[2],
                  UserStatus != nullptr ? (int) UserStatus->party_size : -1); // (coop-fixtures: the party a recipe made, fixture-recipe-proof)
+    // R3 S1 (r3-design.md 0R S-5): what each slot's sum reads (Checksum's per-slot loop), so a load's DIFFERENT names its slot and field
+    char line[512];
+    int  at = 0;
+
+    for (int slot = 0; slot < coop::kMaxPlayers && at < (int) sizeof line - 80; slot++) {
+        const coop::PlayerOwn &own = coop::g_own[slot];
+        const coop::Partner   &body = coop::g_bodies[slot];
+        int                    left = 0;
+
+        for (const int l : body.down_left) {
+            left = left * 31 + l;
+        }
+        at += std::snprintf(line + at, sizeof line - at, " p%d %08x (choice %d revive %d chara %d down %d left %08x)", slot + 1, p.slot_sums[slot], own.choice,
+                            own.revive, body.loaded_chara, body.down, (unsigned) left);
+    }
+    std::fprintf(stderr, "coop-state: %s slots:%s\n", what, line);
 }
 
 // coop-twinfix (atlasync's leftover, 2026-11-01): a state file is the catch-up's state set on disk, so what the join's take

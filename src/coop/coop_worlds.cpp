@@ -7,6 +7,7 @@
 #include "coop/netplay_session.hpp" // coop-session
 #include "coop/netplay_cmd.hpp" // coop-localmenu: recorded commands
 #include "coop/coop_members.hpp" // coop-six wave 4 (tests: DC_WORLDS_TEST_PICK_LINKED)
+#include "coop/coop_player.hpp"  // R3: ResidentHintTick
 
 #include <libvu0.h>
 
@@ -6159,6 +6160,8 @@ void CoopWorldsJoinedGroupApplied(std::int64_t tick) {
 
 void CoopWorldsTick(bool up, std::int64_t tick) {
     BoardForTest(NetplayLinkTick()); // coop-staleaudit (a test hook)
+    coop::ResidentTrace();            // R3 S1a (a test hook)
+    coop::ResidentHintTick();         // R3 S1: the body-read lint's hint
     g_alive_player = Player(); // coop-hostquit: for CoopWorldsKeepaliveApart, on the keepalive's thread
     g_alive_apart = On() && g_state.apart && !NetplayLinkUp();
     g_alive_tick_ms = AliveNowMs();
@@ -17162,25 +17165,25 @@ void CoopWorldsArriverStand() {
     if (!stood && g_floor_entrance.key != key) {
         return;
     }
-    coop::CurBody().arrive_floor = key;
-    coop::CurBody().arrive_pos[0] = stood ? her.pos[0] : g_floor_entrance.pos[0];
-    coop::CurBody().arrive_pos[1] = stood ? her.pos[1] : g_floor_entrance.pos[1];
-    coop::CurBody().arrive_pos[2] = stood ? her.pos[2] : g_floor_entrance.pos[2];
-    coop::CurBody().arrive_yaw = stood ? her.yaw : g_floor_entrance.yaw;
+    coop::CurOwn().arrive_floor = key;
+    coop::CurOwn().arrive_pos[0] = stood ? her.pos[0] : g_floor_entrance.pos[0];
+    coop::CurOwn().arrive_pos[1] = stood ? her.pos[1] : g_floor_entrance.pos[1];
+    coop::CurOwn().arrive_pos[2] = stood ? her.pos[2] : g_floor_entrance.pos[2];
+    coop::CurOwn().arrive_yaw = stood ? her.yaw : g_floor_entrance.yaw;
     // coop-b1lesson: a join in this copy's floor scene: her arrival ended where the scene stands his player (the floor's
     // entrance, B1's lesson): she stands beside him through it, not inside him. DC_WORLDS_MUTATE=lesson_inside (twin): on him.
-    if (CoopWorldsSceneJoining() == 1 && coop::SpawnOccupied(coop::CurBody().arrive_pos, CharaMain.pos) && !Mutated("lesson_inside")) {
+    if (CoopWorldsSceneJoining() == 1 && coop::SpawnOccupied(coop::CurOwn().arrive_pos, CharaMain.pos) && !Mutated("lesson_inside")) {
         sceVu0FVECTOR rotation;
         float         spot[3];
 
         CharaMain.GetRotation(rotation);
-        coop::SpawnSecondSpot(CharaMain.pos, rotation[1], coop::CurBody().arrive_pos, spot);
-        coop::CurBody().arrive_pos[0] = spot[0];
-        coop::CurBody().arrive_pos[1] = spot[1];
-        coop::CurBody().arrive_pos[2] = spot[2];
+        coop::SpawnSecondSpot(CharaMain.pos, rotation[1], coop::CurOwn().arrive_pos, spot);
+        coop::CurOwn().arrive_pos[0] = spot[0];
+        coop::CurOwn().arrive_pos[1] = spot[1];
+        coop::CurOwn().arrive_pos[2] = spot[2];
     }
     std::fprintf(stderr, "worlds: floor join: player 2 is to stand %s (%.0f %.0f %.0f)\n", stood ? "where she arrived" : "at the floor's entrance",
-                 coop::CurBody().arrive_pos[0], coop::CurBody().arrive_pos[1], coop::CurBody().arrive_pos[2]);
+                 coop::CurOwn().arrive_pos[0], coop::CurOwn().arrive_pos[1], coop::CurOwn().arrive_pos[2]);
     std::fflush(stderr);
 }
 

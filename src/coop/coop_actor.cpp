@@ -460,10 +460,6 @@ int ActorPresenting() {
     return g_swap.index >= 0 ? ActorNumber(g_swap.index) : 0;
 }
 
-int ActorOther(int index) {
-    return index == 0 ? 1 : 0;
-}
-
 void ActorFeedPad(int index, const InputPadState &now, const InputPadState &before) {
     if (index < 0 || index >= kMaxPlayers) {
         return;
@@ -487,14 +483,19 @@ bool ActorSwapIn(int index, const char *why) {
     g_swap.body = Body(index);
     g_swap.chara_frame = CharaFrame;
     g_swap.unit_now = nowUnitNow;
-    sceVu0CopyVector(g_swap.partner_pos, CurBody().pos);
-    sceVu0CopyVector(g_swap.partner_heading, CurBody().heading);
+    // R3 S1 (r3-design.md 0R, S-3): the swapped player's own record is the one that holds the old resident while the swap lasts
+    // (its CCharacter takes his body's bytes in the exchange below, its place and facing his): ResidentPlayer() names the swapped
+    // player meanwhile, and the old resident's body is this slot's. Every caller swaps in its own body's scope, so this is the
+    // record CurBody() named before; now by its slot.
+    Partner &other = g_bodies[index];
+
+    sceVu0CopyVector(g_swap.partner_pos, other.pos);
+    sceVu0CopyVector(g_swap.partner_heading, other.heading);
     g_swap.bags = OwnBags();
 
-    // The other one: the partner slot holds the resident (its place and facing as the resident's body has them).
     if (g_swap.body != nullptr) {
-        sceVu0CopyVector(CurBody().pos, CharaMain.pos);
-        CurBody().pos[3] = 1.0f;
+        sceVu0CopyVector(other.pos, CharaMain.pos);
+        other.pos[3] = 1.0f;
         ExchangeBodies(CharaMain, *g_swap.body);
         CharaFrame = reinterpret_cast<CFrameVu1 *>(CharaMain.frame);
     }
@@ -509,7 +510,7 @@ bool ActorSwapIn(int index, const char *why) {
         g_swap.status_max_hp = UserStatus->max_hp[chara];
         g_swap.status_next_hp = UserStatus->next_hp[chara];
         g_swap.status_life_step = UserStatus->life_step[chara];
-        g_swap.stand_in_life = CurBody().stand_in_life[chara];
+        g_swap.stand_in_life = other.stand_in_life[chara];
         // As coop_party's MaxLife and Life give a stand-in's (they read CurBody().loaded_chara, which holds the resident's now).
         const int most = UserStatus->max_hp[chara] > 0 ? UserStatus->max_hp[chara] : 70;
         const int life = g_swap.stand_in_life < 0 ? most : std::min(g_swap.stand_in_life, most);
@@ -572,7 +573,7 @@ void ActorSwapOut() {
         // what it was when nothing changed it.
         const s16 hp = UserStatus->life_step[chara] != 0 ? UserStatus->next_hp[chara] : UserStatus->hp[chara];
 
-        CurBody().stand_in_life[chara] = hp == g_swap.in_hp ? g_swap.stand_in_life : hp;
+        g_bodies[index].stand_in_life[chara] = hp == g_swap.in_hp ? g_swap.stand_in_life : hp;
         UserStatus->hp[chara] = g_swap.status_hp;
         UserStatus->max_hp[chara] = g_swap.status_max_hp;
         UserStatus->next_hp[chara] = g_swap.status_next_hp;
@@ -591,8 +592,8 @@ void ActorSwapOut() {
     }
 
     CharaFrame = g_swap.chara_frame;
-    sceVu0CopyVector(CurBody().pos, g_swap.partner_pos);
-    sceVu0CopyVector(CurBody().heading, g_swap.partner_heading);
+    sceVu0CopyVector(g_bodies[index].pos, g_swap.partner_pos);
+    sceVu0CopyVector(g_bodies[index].heading, g_swap.partner_heading);
     g_swap.index = -1;
     g_swap.body = nullptr;
 }

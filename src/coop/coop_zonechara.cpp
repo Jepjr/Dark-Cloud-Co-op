@@ -109,7 +109,7 @@ int ZoneMemberOf(int index) {
         return FullMenuViewPlayerChara(); // (inside her menu's view the globals hold her member)
     }
     if (index == 1 && CurBody().loaded_chara < 0) {
-        return CurBody().choice >= 0 && CurBody().choice < 6 ? CurBody().choice : -1; // the member she loads (PickPartner)
+        return CurOwn().choice >= 0 && CurOwn().choice < 6 ? CurOwn().choice : -1; // the member she loads (PickPartner)
     }
     return ActorChara(index);
 }
@@ -352,7 +352,7 @@ void LeaveFloorSwitch() {
     const int zone = ZoneForcedMember();
 
     // (Not while a pick is loading: a trade gives her z by her pick, which PickPartner loads after this step.)
-    const bool loading = CurBody().loaded_chara >= 0 && CurBody().choice >= 0 && CurBody().choice != CurBody().loaded_chara;
+    const bool loading = CurBody().loaded_chara >= 0 && CurOwn().choice >= 0 && CurOwn().choice != CurBody().loaded_chara;
 
     if (zone < 0 || !CoopPlainPlay() || BtEventMode != 0 || zone >= UserStatus->party_size || ZoneHolders(zone) > 0 ||
         PromptSwapOpen() || loading) {
@@ -362,7 +362,7 @@ void LeaveFloorSwitch() {
         if (!ZonePlayerOnFloor(i)) {
             continue;
         }
-        if (i == 1 && CurBody().choice == zone) {
+        if (i == 1 && CurOwn().choice == zone) {
             return; // already asked for, loading
         }
         if (Mutated("zone_noswitch")) {
@@ -497,7 +497,7 @@ void RunForce(int zone) {
 }
 
 bool Settled() {
-    return CoopPlainPlay() && !PromptSwapOpen() && (CurBody().choice < 0 || CurBody().choice == CurBody().loaded_chara);
+    return CoopPlainPlay() && !PromptSwapOpen() && (CurOwn().choice < 0 || CurOwn().choice == CurBody().loaded_chara);
 }
 
 void Report(const char *what) {
@@ -755,7 +755,7 @@ static void TestFloorForce() {
         return;
     }
     // (then once, linked together on it with the partner's body loaded: who plays what, both copies alike)
-    if (!CoopWorldsApart() && CurBody().loaded_chara >= 0 && (CurBody().choice < 0 || CurBody().choice == CurBody().loaded_chara)) {
+    if (!CoopWorldsApart() && CurBody().loaded_chara >= 0 && (CurOwn().choice < 0 || CurOwn().choice == CurBody().loaded_chara)) {
         done = true;
         std::fprintf(stderr, "coop-test: forcefloor: together on the fenced floor: p1 plays %d, p2 plays %d; the members' record p1 %d p2 %d at link tick %lld\n",
                      ActorChara(0), ActorChara(1), Member(0), Member(1), (long long) NetplayLinkTick());

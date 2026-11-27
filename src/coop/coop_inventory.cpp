@@ -3576,7 +3576,7 @@ using namespace coop;
 bool CoopInventorySave(const std::filesystem::path &save_directory) {
     // The host keeps the bag; a joiner's copy (players 2-6, coop-six5 F0b: was player 2's alone) writes none of its own.
     // DC_COOP_MUTATE=save_p2_only (twin, with CoopPartySave's): player 2's copy alone writes none, as before coop-six5.
-    if (!OwnBags() || (Mutated("save_p2_only") ? NetplayLocalPlayer() == 2 : PresentsOwnBody()) || Mutated("invsave")) {
+    if (!OwnBags() || (Mutated("save_p2_only") ? NetplayLocalPlayer() == 2 : ThisCopyJoins()) || Mutated("invsave")) {
         return true;
     }
     CoopSlotKeepOldLayout(save_directory); // save6: an older release's files kept once before the first write
@@ -5541,7 +5541,7 @@ void Save6SelfTest(const char *directory) {
     const bool       fish_saved_was = g_fish_saved_per_player;
     const FishPools  pools_was = g_fish_pools; // coop-fishpools
     const FishRecord save_was = SaveRecord();
-    const int        choice_was = CurBody().choice;
+    const int        choice_was = CurOwn().choice;
 
     for (int p = 0; p < kMaxPlayers; p++) {
         more_was[p] = g_more[p];

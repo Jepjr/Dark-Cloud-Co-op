@@ -347,14 +347,15 @@ std::uint32_t Checksum() {
     // The partner's member, pad 2's pick and its time lying down (each member's), and who has the
     // Georama editor: state the positions and life above miss until it moves someone.
     const coop::Partner &partner_state = coop::CurBody();
+    const coop::PlayerOwn &partner_own = coop::CurOwn(); // (R3 S1: the pick and the revive stand are the player's own record)
 
     g_parts.partner_chara = partner_state.loaded_chara;
     g_parts.partner_down = partner_state.down;
-    g_parts.partner_choice = partner_state.choice;
+    g_parts.partner_choice = partner_own.choice;
     g_parts.georama_two = CoopGeoramaPartnerHolds();
     hash.Add(partner_state.loaded_chara);
     hash.Add(partner_state.down);
-    hash.Add(partner_state.choice);
+    hash.Add(partner_own.choice);
     {
         // (coop-p2body: the members' ticks lying down, summed for the log; the cast said the array's address)
         Hash left;
@@ -362,9 +363,9 @@ std::uint32_t Checksum() {
         left.Add(partner_state.down_left);
         g_parts.partner_left = (int) left.value;
     }
-    g_parts.partner_revive = (int) partner_state.revive;
+    g_parts.partner_revive = (int) partner_own.revive;
     hash.Add(partner_state.down_left);
-    hash.Add(partner_state.revive);
+    hash.Add(partner_own.revive);
     // coop-p2eyehand: her view's hand, which her shot starts from and goes by (EyeShotStart, EyeHandClock): whether it holds her
     // weapon, its motion and its clock while her view steps it (out of the view it waits, hand_motion -1 on both copies).
     hash.Add(partner_state.held_out);
@@ -374,6 +375,32 @@ std::uint32_t Checksum() {
     if (partner_state.hand_motion >= 0 && partner_state.hand != nullptr) {
         hash.Add(partner_state.hand->motion_type.state.time);
         g_parts.hand_time = partner_state.hand->motion_type.state.time;
+    }
+    // R3 S1 (r3-design.md 0R S-5): every player's the same way, slot by slot, in slot order (the partner slot's again: its parts above
+    // name it in the report): it was the only one summed, so a seat's or player 1's own record could part unseen. All six, in play or
+    // not: both tables are in the state set whole, so a slot nobody plays holds the same on every copy, and the sum must not depend on
+    // who plays (a state file two copies made is loaded by three, and its saved sum is checked after the load). Player 1's slot (0)
+    // sums only his own record (his body is the game's, summed above). DC_NETPLAY_MUTATE=sum_one_body: slot 1's alone, as before
+    // (the golden trace's switch, against main's sums).
+    for (int slot = 0; slot < coop::kMaxPlayers; slot++) {
+        g_parts.slot_sums[slot] = 0;
+        if (NetplayMutated("sum_one_body")) {
+            continue;
+        }
+        const coop::PlayerOwn &own = coop::g_own[slot];
+        Hash                   one;
+
+        one.Add(own.choice);
+        one.Add(own.revive);
+        if (slot != 0) {
+            const coop::Partner &body = coop::g_bodies[slot];
+
+            one.Add(body.loaded_chara);
+            one.Add(body.down);
+            one.Add(body.down_left);
+        }
+        g_parts.slot_sums[slot] = one.value != 0 ? one.value : 1;
+        hash.Add(g_parts.slot_sums[slot]);
     }
     g_parts.stages[1] = hash.value; // after the partner
     hash.Add(g_parts.georama_two);
@@ -825,6 +852,9 @@ void CompareChecksum(std::int64_t frame, std::uint32_t theirs) {
                          parts.player[0], parts.player[1], parts.player[2], parts.partner[0], parts.partner[1], parts.partner[2]);
             std::fprintf(stderr, "netplay: this copy's partner at tick %lld: shown %.0f at (%.3f %.3f %.3f), down left %d, revive %d\n", (long long) frame, parts.partner_out[0], parts.partner_out[1], parts.partner_out[2],
                          parts.partner_out[3], parts.partner_left, parts.partner_revive);
+            std::fprintf(stderr, "netplay: this copy's player slots at tick %lld: %08x %08x %08x %08x %08x %08x\n",
+                         (long long) frame, parts.slot_sums[0], parts.slot_sums[1], parts.slot_sums[2], parts.slot_sums[3], parts.slot_sums[4],
+                         parts.slot_sums[5]);
             std::fprintf(stderr, "netplay: this copy's partner frame at tick %lld: sum %08x at (%.3f %.3f %.3f) turn (%.4f %.4f %.4f)\n", (long long) frame,
                          parts.partner_frame_sum, parts.partner_frame[0], parts.partner_frame[1], parts.partner_frame[2], parts.partner_frame[3],
                          parts.partner_frame[4], parts.partner_frame[5]);

@@ -382,7 +382,7 @@ bool ChangePlayer(int chara, MemberWhy why = MemberWhy::kChange) {
 // trade undone. Each player's member is kept here (per player, the state set's, every copy alike: kMaxPlayers, 3+ ready), written
 // where a member really changes (ChangePlayer for the game's player, his Characters page, a trade, a trade across zones), and at
 // each floor's first tick of play (the floor's opening scene played by retail's Toan, as retail's) player 1 becomes his kept
-// member again; a town stays retail's, Toan's model alone. Player 2's is her pick (CurBody().choice), which her copy apart already
+// member again; a town stays retail's, Toan's model alone. Player 2's is her pick (CurOwn().choice), which her copy apart already
 // plays on each floor (coop_worlds' become). DC_COOP_MUTATE=member_reset_retail (twin): no restore, retail's reset stands.
 // coop-memberowner: the members themselves are coop_members.cpp's (g_member_of, written by SetMember alone).
 bool g_member_restore_due = false;
@@ -432,9 +432,9 @@ void MemberRestoreTick() {
     }
     const int slot = UserStatus->equipped_weapon_slot[kept];
 
-    if (!MemberAvailable(UserStatus, kept) || slot < 0 || slot >= 11 || UserStatus->hp[kept] <= 0 || (CurBody().loaded_chara >= 0 && CurBody().choice == kept)) {
+    if (!MemberAvailable(UserStatus, kept) || slot < 0 || slot >= 11 || UserStatus->hp[kept] <= 0 || (CurBody().loaded_chara >= 0 && CurOwn().choice == kept)) {
         std::fprintf(stderr, "coop: player 1's kept member %d cannot play this floor (party %d, slot %d, life %d, her pick %d): he stays %d\n", kept,
-                     (int) UserStatus->party_size, slot, (int) UserStatus->hp[kept], CurBody().choice, (int) UserStatus->cur_chara);
+                     (int) UserStatus->party_size, slot, (int) UserStatus->hp[kept], CurOwn().choice, (int) UserStatus->cur_chara);
         return;
     }
     const int was = UserStatus->cur_chara;
@@ -870,10 +870,10 @@ void StepApartTrade() {
     static int linked_ticks = 0;
 
     linked_ticks = g_apart_traded && !CoopWorldsApart() && NetplayLinkUp() ? linked_ticks + 1 : 0; // (only after a trade across zones: the fidelity row's globals)
-    if (g_apart_traded && !said_together && linked_ticks >= 2 && CurBody().choice >= 0) {
+    if (g_apart_traded && !said_together && linked_ticks >= 2 && CurOwn().choice >= 0) {
         said_together = true;
         std::fprintf(stderr, "coop-test: apart trade: together again: player 1 plays %d, player 2 plays %d (picked %d), kept %d %d\n", (int) TradeStatus()->cur_chara,
-                     CurBody().loaded_chara, CurBody().choice, g_member_of[0], g_member_of[1]);
+                     CurBody().loaded_chara, CurOwn().choice, g_member_of[0], g_member_of[1]);
     }
     // coop-rc3misc (rc3 landing red, PC-02 loaded: 46 s, no 'together'): the escape goes to the town the other went to, after he is
     // heard there (his town loaded, its first visit's mark sent before that word). Escaping on her own clock, a slow town load of
@@ -1208,7 +1208,7 @@ void PromptApartTradeTick() {
     if (apart_ask && !apart_said && CoopWorldsApart()) {
         apart_said = true;
         std::fprintf(stderr, "coop-test: apart ask: apart here (player %d's copy, task %d, partner member %d, choice %d)\n", NetplayLocalPlayer(),
-                     (int) gameTask, CurBody().loaded_chara, CurBody().choice);
+                     (int) gameTask, CurBody().loaded_chara, CurOwn().choice);
     }
 
     // (coop-memberowner: no word of the other's member after 600 apart ticks, said once: the apart_other_unknown twin's stop)

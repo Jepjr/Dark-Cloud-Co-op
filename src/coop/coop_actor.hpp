@@ -20,9 +20,8 @@
 //     (hp, weapons, equipped slot, water) are then read for the swapped-in member, as the design wants them shared;
 //   - the pack, its quick-use slots' uses and the purse, while the players have a bag each (OwnBags);
 //   - the game pad (GamePad) with the entry's own CGamePad, fed from its agreed pad (ActorFeedPad);
-//   - the other one: while k is swapped in, the partner slot (CurBody(): pos, heading, its body and member) holds the
-//     resident, so retail and co-op code that reads "the partner" sees player 1 (with more than two players: the resident,
-//     until a rule for many is needed);
+//   - the other one: while k is swapped in, k's own record (g_bodies[k]: pos, heading, its body and member) holds the old
+//     resident, and ResidentPlayer() (coop_player.hpp) names k (R3 S1, r3-design.md 0R S-3);
 //   - the presenting player: a SoundOwner and a MessageBy for k's number live as long as the swap (cause 2's owners).
 // Story-flag writes stay with the session's one owner whoever is swapped in (review risk 6): nothing here changes that.
 //
@@ -95,7 +94,6 @@ bool ActorSwapIn(int index, const char *why);
 void ActorSwapOut();
 int  ActorSwapped();            // the entry swapped in, -1 for none
 int  ActorPresenting();         // the player number retail's presentation is for now: the swapped one, else 0 (everyone's)
-int  ActorOther(int index);     // whose actor the partner slot holds while index is swapped in
 
 // Feeds entry index's own game pad from the pad the copies agreed on this tick (now) and the tick before.
 void ActorFeedPad(int index, const InputPadState &now, const InputPadState &before);

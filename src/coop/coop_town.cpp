@@ -401,7 +401,7 @@ int TownMember() {
         return forced;
     }
 
-    // coop-memberstage4 (item 4): her town body is her member, the members' word (coop_members: Member(1)); CurBody().choice is the
+    // coop-memberstage4 (item 4): her town body is her member, the members' word (coop_members: Member(1)); CurOwn().choice is the
     // partner body's wish (a floor's role swap points it at player 1's member on her copy apart) and only stands in while no member
     // is kept for her (a state file's start). A town where the two differ says so once per pair (the measure that this read
     // changes nothing on screen where they agree). DC_COOP_MUTATE=town_body_pick (twin): the partner body's pick, as before.
@@ -409,7 +409,7 @@ int TownMember() {
     // body before its writes; before, a floor read the pick, which her page left behind and a bump on her copy apart points at
     // player 1's member)
     const int kept = Mutated("town_body_pick") ? -1 : Member(1);
-    const int wish = CurBody().choice;
+    const int wish = CurOwn().choice;
     static int said = -2;
 
     if (kept >= 0 && kept != wish && said != kept * 8 + (wish & 7)) {
@@ -15148,7 +15148,7 @@ int CoopTownDrawnMode(int mode) {
     }
 
     // Her own Georama, on her copy only.
-    if (coop::PresentsOwnBody() && CoopGeoramaWalkerBuilds(NetplayLocalPlayer())) { // (coop-six5 N5: players 2-6)
+    if (coop::ThisCopyJoins() && CoopGeoramaWalkerBuilds(NetplayLocalPlayer())) { // (coop-six5 N5: players 2-6)
         drawn = CoopP2DrawnMode() >= 0 ? CoopP2DrawnMode() : drawn;
     }
 

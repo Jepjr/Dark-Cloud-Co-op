@@ -127,17 +127,11 @@ struct Partner {
     int  invincible = 0;
     int  down = 0;
     int  stand_in_life[6] = {-1, -1, -1, -1, -1, -1}; // coop-party: each stand-in's life, -1 full
-    bool cross_held = false;
     Shot shots[kShots];
 
-    // coop-party: the member pad 2 last picked (-1 for none yet), whether its swap buttons were held
-    // last tick, each member's ticks left lying down (down is the loaded one's), and how long the
-    // player has stood still beside the downed partner, and where the player stood last tick.
-    int   choice = -1;
-    bool  swap_held = false;
+    // coop-party: each member's ticks left lying down (down is the loaded one's). (R3 S1: the pick, the swap buttons, the revive
+    // stand and the player's last place are PlayerOwn's.)
     int   down_left[6] = {};
-    int   revive = 0;
-    float player_last[3] = {};
 
     // coop-party: the partner's equipped weapon, held in its "weapon" frame.
     CCharacter *weapon = nullptr;
@@ -187,6 +181,20 @@ struct Partner {
     int            key_item = -1;
     int            key_stage = 0;
     int            key_message = -1;
+};
+
+// R3 S1 (r3-design.md 0R B1, Jep 11-27): what co-op keeps for EVERY player, the one in the game's globals included, by slot (player -
+// 1), beside the bodies (Partner: what the game's globals hold for that one, so a body is only the others'). CurOwn() is the scoped
+// player's, as CurBody() is. (These fields were the partner record's; outside a scope they were slot 1's, and still are until R3's
+// steps give each read its player.)
+struct PlayerOwn {
+    // coop-party: the member the player's pad last picked (-1 for none yet), whether its swap buttons were held last tick, how long
+    // the player has stood still beside a downed one, and where the player stood last tick; its Cross last tick.
+    int   choice = -1;
+    bool  swap_held = false;
+    bool  cross_held = false;
+    int   revive = 0;
+    float player_last[3] = {};
 
     // The camera distance DunMoveChara left, put back after motionDrive has stepped the camera.
     bool  camera_widened = false;
@@ -212,11 +220,13 @@ struct Partner {
     float arrive_pos[3] = {};
     float arrive_yaw = 0.0f;
 };
+extern PlayerOwn g_own[kMaxPlayers];
 
-// coop-six wave 1 (six-players.md D3: tables first, the actor swap after): a body per player, by player number - 1, instead of one
-// partner. The co-op code that steps, draws and loads a body works on CurBody(), the body a BodyScope points it at; outside any scope
-// that is slot 1, the partner body every copy has stepped so far (player 2's, or player 1's on her copy apart: PartnerPlayer()).
-// Slots 0 and 2-5 stay empty until a later wave runs their players (a 3rd may not join yet). The state set takes the whole table.
+// coop-six wave 1 (six-players.md D3) and R3 (r3-design.md 0R): a record per player, by player number - 1 (PlayerSlot): PlayerOwn
+// g_own[] what co-op keeps for every player, Partner g_bodies[] the bodies the step moves, for every player but the one in the game's
+// globals (the resident, coop_player.hpp ResidentPlayer: his body IS the globals). The code that steps, draws and loads a body works
+// on CurBody()/CurOwn(), the player a BodyScope names. Outside any scope there is none: such a read says its place once and, until
+// R3's last step, gets slot 1 as it always did (UnscopedBody). The state set takes both tables.
 extern Partner  g_bodies[kMaxPlayers];
 extern Partner *g_body;
 constexpr int   kPartnerSlot = 1; // sixlint: its definition (the slot outside any scope; player 2's, slot p - 1)
@@ -225,18 +235,29 @@ inline int BodySlotOf(int player) {
     return player - 1;
 }
 // R3 S0 (r3-design.md 2.1, Jep 11-27): outside any BodyScope g_body is null, and a read there goes through UnscopedBody: it says the
-// reading place once ("scope: LINT: ...", debuguild\scopelint.py --runs names its function) and gives slot 1, the partner's,
+// reading place once ("scope: LINT: ...", debug\build\scopelint.py --runs names its function) and gives slot 1, the partner's,
 // as every unscoped read had before. R3's steps open a scope at each place it lists; its last step (S11) takes the slot 1 away.
+// R3 S1 (0R B1): and a body read with the RESIDENT's slot in scope (the player in the game's globals has no body: his are the
+// globals) says its place once too ("scope: LINT: body read for the resident"); g_body_resident is set by the scope from the
+// resident's slot as the world's tick began (g_resident_slot_hint, coop_player.cpp: a lint's hint, not a rule).
 Partner &UnscopedBody();
+Partner &OddBody(); // (either case: said once per place; the body in scope, or slot 1 outside any)
+extern bool g_body_resident;
+extern int  g_resident_slot_hint;
 inline Partner &CurBody() {
-    if (g_body == nullptr) [[unlikely]] {
-        return UnscopedBody();
+    if (g_body == nullptr || g_body_resident) [[unlikely]] {
+        return OddBody();
     }
     return *g_body;
 }
-// The slot (0 up) CurBody() is now: what the per-body tables of other modules (her camera, voice, wheel ...) follow.
+// The slot (0 up) CurBody() is now: what the per-body tables of other modules (her camera, voice, wheel ...) follow. (Not a body
+// read: the resident's scope names his slot without a word.)
 inline int CurSlot() {
-    return (int) (&CurBody() - g_bodies);
+    return g_body != nullptr ? (int) (g_body - g_bodies) : (int) (&UnscopedBody() - g_bodies);
+}
+// R3 S1: the scoped player's own record (PlayerOwn).
+inline PlayerOwn &CurOwn() {
+    return g_own[CurSlot()];
 }
 // coop-six: the player number of the body in scope: the partner body's 2 (as its code has always named her), players 3-6 their own.
 // coop-six: a test seat's member: the one it keeps, -1 till the lockstep's tick gives it one (SeatMembersTick; coop_core.cpp).
@@ -253,6 +274,11 @@ int  PairBodySlot();              // coop-stayer36c: the stayer merge handover's
 inline int ScopeSlotOf(int player) {
     return player >= 2 && player <= kMaxPlayers ? player - 1 : kPartnerSlot; // sixlint: player 1's: the default scope (above)
 }
+// R3 S1 (r3-design.md 0R, S-6): player p's slot, players 1-6 (player 1's slot 0: his own record, g_own[0]). ScopeSlotOf keeps its old
+// meaning ("player 1 -> the partner slot") for its callers until each R3 step moves them here; S11 deletes it.
+constexpr int PlayerSlot(int player) {
+    return player - 1;
+}
 void SeatMembersTick(); // coop-six5: a seat's test member, in the lockstep's tick alone (coop_core.cpp)
 
 inline int BodyPlayer() {
@@ -265,6 +291,10 @@ inline int BodyPlayer() {
 // (what the presentation code asked as "NetplayLocalPlayer() == 2" before players 3-6 had copies of their own).
 int  OwnSlot();
 bool PresentsOwnBody();
+// R3 S1 (r3-design.md 0R B2, Jep 11-27): this copy is a joiner's (players 2-6: a pane or a joiner copy), together or apart: a
+// session fact, never a body fact. The save rule reads it (a joiner never saves). PresentsOwnBody() is the body/view fact, which R3
+// gives its own meaning ("this copy's player is not in the game's globals"); today both say OwnSlot() != 0.
+bool ThisCopyJoins();
 
 struct Combat;
 // Points CurBody() and CurCombat() at slot (0 up) for its lifetime, then back; nested scopes restore in turn. Never across a frame.
@@ -278,6 +308,7 @@ public:
 private:
     Partner *body_;
     Combat  *combat_;
+    bool     resident_;
 };
 
 bool Enabled();

@@ -197,7 +197,7 @@ void PartyTestHooks(bool apply) {
             PortWeaponFxSlotSet(std::atoi(slot));
             std::fprintf(stderr, "coop: party test hooks: weapon element slot %d\n", PortWeaponFxSlot());
         }
-        std::printf("coop: party test hooks applied: party %d, choice %d, player life %d/%d\n", (int) UserStatus->party_size, CurBody().choice,
+        std::printf("coop: party test hooks applied: party %d, choice %d, player life %d/%d\n", (int) UserStatus->party_size, CurOwn().choice,
                     (int) UserStatus->hp[UserStatus->cur_chara], (int) UserStatus->max_hp[UserStatus->cur_chara]);
     }
 }
@@ -217,9 +217,9 @@ int PickPartner() {
 
     // coop-pt1111k: her own pick (her ring, menu, L3) is taken here, on every copy on one tick: on a character-limited floor one
     // that would leave its member unplayed is refused on her screen and she keeps her member (ZonePickLegal; Jep 11-11).
-    if (CurBody().loaded_chara >= 0 && CurBody().choice >= 0 && CurBody().choice != CurBody().loaded_chara && CurBody().choice != UserStatus->cur_chara &&
-        CurBody().down == 0 && !ZonePickLegal(1, CurBody().choice)) {
-        ZonePickRefused(1, CurBody().choice, "her pick");
+    if (CurBody().loaded_chara >= 0 && CurOwn().choice >= 0 && CurOwn().choice != CurBody().loaded_chara && CurOwn().choice != UserStatus->cur_chara &&
+        CurBody().down == 0 && !ZonePickLegal(1, CurOwn().choice)) {
+        ZonePickRefused(1, CurOwn().choice, "her pick");
         SetPartnerPick(CurBody().loaded_chara, MemberWhy::kKeep);
     }
 
@@ -232,7 +232,7 @@ int PickPartner() {
             return loaded;
         }
 
-        return Pickable(CurBody().choice) ? CurBody().choice : current == CHARA_XIAO ? CHARA_TOAN : CHARA_XIAO;
+        return Pickable(CurOwn().choice) ? CurOwn().choice : current == CHARA_XIAO ? CHARA_TOAN : CHARA_XIAO;
     }
 
     if (CurBody().down > 0 && loaded >= 0 && loaded < party && loaded != current) {
@@ -241,15 +241,15 @@ int PickPartner() {
 
     // coop-swapcombo (A): the floor's start made player 1 Toan (retail's reset) and her pick is Toan, a trade's: his kept member comes
     // back at the floor's first tick of play (MemberRestoreTick), so her pick stands meanwhile (both Toan through the opening scene).
-    if (MemberRestorePending() && CurBody().choice == current && CurBody().choice >= 0) {
-        return CurBody().choice;
+    if (MemberRestorePending() && CurOwn().choice == current && CurOwn().choice >= 0) {
+        return CurOwn().choice;
     }
 
-    if (Pickable(CurBody().choice) || (Mutated("p1takes") && CurBody().choice >= 0)) {
-        return CurBody().choice;
+    if (Pickable(CurOwn().choice) || (Mutated("p1takes") && CurOwn().choice >= 0)) {
+        return CurOwn().choice;
     }
 
-    int start = CurBody().choice >= 0 ? CurBody().choice : current != CHARA_XIAO ? CHARA_XIAO : CHARA_TOAN;
+    int start = CurOwn().choice >= 0 ? CurOwn().choice : current != CHARA_XIAO ? CHARA_XIAO : CHARA_TOAN;
 
     for (int pass = 0; pass < 2; pass++) {
         for (int k = 0; k < 6; k++) {
@@ -276,9 +276,9 @@ void StepSwap(const InputPadState &pad) {
     SoundOwner sound(player); // coop-menuse: its player's swap
     bool l3 = (pad.buttons & kInputL3) != 0;
     int  step = !l3 || Mutated("swap") ? 0 : (pad.buttons & kInputSelect) != 0 ? -1 : 1;
-    bool pressed = step != 0 && !CurBody().swap_held;
+    bool pressed = step != 0 && !CurOwn().swap_held;
 
-    CurBody().swap_held = step != 0;
+    CurOwn().swap_held = step != 0;
 
     if (!pressed || CurBody().down > 0 || CurBody().attacking || CurBody().loaded_chara < 0) {
         return;
@@ -355,7 +355,7 @@ namespace {
 // pulse over 160 draws. DC_COOP_MUTATE=p2revive (twin): twice kInvincibleTicks (120) and no pulse, as before.
 void GetUp(int life) {
     CurBody().down = 0;
-    CurBody().revive = 0;
+    CurOwn().revive = 0;
     SetLife(std::max(1, life));
     if (Mutated("p2revive")) {
         CurBody().invincible = kInvincibleTicks * 2;
@@ -381,8 +381,8 @@ void PartnerUpToLeave(int life) {
 // counting and gets up the same way in debug mode. Everything here reads the shared simulation (positions, party status, the
 // agreed pads), so linked copies agree. True while the partner lies down.
 bool StepDown() {
-    CurBody().player_last[0] = CharaFrame->position[0];
-    CurBody().player_last[2] = CharaFrame->position[2];
+    CurOwn().player_last[0] = CharaFrame->position[0];
+    CurOwn().player_last[2] = CharaFrame->position[2];
 
     // coop-revive: test hook (DC_COOP_REVIVETEST=<case>). On the 60th tick of play the reviver gets one
     // Revive Powder (case p2revives: player 2's bag, nopowder: none, else player 1's pack); from tick 90 the partner is
@@ -493,19 +493,19 @@ bool StepDown() {
     if (party_dir != nullptr && !party_tested && CurBody().loaded_chara > 0) {
         party_tested = true;
 
-        int picked = CurBody().choice;
+        int picked = CurOwn().choice;
 
         CoopPartyDelete(party_dir); // nothing from an earlier run
 
         CoopPartySave(party_dir);
         SetPick(1, -1, MemberWhy::kTest);
         CoopPartyLoad(party_dir);
-        std::printf("coop-debug: party save test: picked %d, after load %d\n", picked, CurBody().choice);
+        std::printf("coop-debug: party save test: picked %d, after load %d\n", picked, CurOwn().choice);
 
         SetPick(1, UserStatus->cur_chara, MemberWhy::kTest);
         CoopPartySave(party_dir);
         CoopPartyLoad(party_dir);
-        std::printf("coop-debug: party save test: player's member saved, after load %d\n", CurBody().choice);
+        std::printf("coop-debug: party save test: player's member saved, after load %d\n", CurOwn().choice);
         SetPick(1, picked, MemberWhy::kTest);
     }
 
@@ -528,7 +528,7 @@ bool StepDown() {
             }
 
             CurBody().down = kDownTicks;
-            CurBody().revive = -1;
+            CurOwn().revive = -1;
         }
     }
 
@@ -556,7 +556,7 @@ bool StepDown() {
     };
 
     if (CurBody().down == 0) {
-        CurBody().revive = 0;
+        CurOwn().revive = 0;
         for (int r = 1; r <= kMaxPlayers; r++) {
             if (reviver_plays(r)) {
                 ReviveAsk(r, downed, false); // coop-revive: up some other way: no question left waiting
@@ -581,7 +581,7 @@ bool StepDown() {
         }
     }
 
-    CurBody().revive = near ? CurBody().revive + 1 : 0; // (ticks near, for the HUD's line)
+    CurOwn().revive = near ? CurOwn().revive + 1 : 0; // (ticks near, for the HUD's line)
 
     if (revived_by != 0) {
         GetUp(MaxLife() / 2);
@@ -1427,7 +1427,7 @@ void NewFloorCheck() {
 
     CurBody().floor = key;
     CurBody().down = 0;
-    CurBody().revive = 0;
+    CurOwn().revive = 0;
     CurBody().invincible = 0;
     for (int &life : CurBody().stand_in_life) {
         life = -1;
@@ -1542,7 +1542,7 @@ bool Load(int chara) {
 
         CurBody().down = CurBody().down_left[chara];
         CurBody().down_left[chara] = 0;
-        CurBody().revive = 0;
+        CurOwn().revive = 0;
     }
 
     CurBody().load_floor = selectMapNo * 256 + UserStatus->cur_floor;
@@ -1599,18 +1599,18 @@ bool Load(int chara) {
         partner->frame->SetRotation(0.0f, rotation[1], 0.0f);
         partner->SetPosition(CurBody().pos);
         partner->SetRotation(0.0f, rotation[1], 0.0f);
-    } else if (CurBody().arrive_floor == CurBody().load_floor) {
+    } else if (CurOwn().arrive_floor == CurBody().load_floor) {
         // coop-cutscenejoin: she joined his floor by his state: where she came onto it (CoopWorldsArriverStand), once.
-        CurBody().arrive_floor = -100;
-        CurBody().pos[0] = CurBody().arrive_pos[0];
-        CurBody().pos[1] = CurBody().arrive_pos[1];
-        CurBody().pos[2] = CurBody().arrive_pos[2];
+        CurOwn().arrive_floor = -100;
+        CurBody().pos[0] = CurOwn().arrive_pos[0];
+        CurBody().pos[1] = CurOwn().arrive_pos[1];
+        CurBody().pos[2] = CurOwn().arrive_pos[2];
         CurBody().pos[3] = 1.0f;
         CurBody().velocity[0] = CurBody().velocity[1] = CurBody().velocity[2] = 0.0f;
         partner->frame->SetPosition(CurBody().pos);
-        partner->frame->SetRotation(0.0f, CurBody().arrive_yaw, 0.0f);
+        partner->frame->SetRotation(0.0f, CurOwn().arrive_yaw, 0.0f);
         partner->SetPosition(CurBody().pos);
-        partner->SetRotation(0.0f, CurBody().arrive_yaw, 0.0f);
+        partner->SetRotation(0.0f, CurOwn().arrive_yaw, 0.0f);
         std::fprintf(stderr, "coop: P2 placed where she arrived at (%.0f %.0f %.0f)\n", CurBody().pos[0], CurBody().pos[1], CurBody().pos[2]);
     } else if (was_loaded >= 0 && was_floor == selectMapNo * 256 + UserStatus->cur_floor && NetplayGroupPastTwo() && !Mutated("group_reload_placed")) {
         // coop-six6 (C3, the floor rejoin): a body loaded again on the floor it already stands on (its block emptied, a member's change at a
@@ -2870,8 +2870,14 @@ void PartyResetForSession() {
     fresh.hand = CurBody().hand; // coop-p2eyehand (loaded again with the body)
     fresh.ex_pack = CurBody().ex_pack;
     fresh.ex_model = CurBody().ex_model;
-    fresh.choice = CurBody().choice;
     CurBody() = fresh;
+    {
+        PlayerOwn &own = CurOwn(); // (R3 S1: the pick is kept, the rest of the player's own record as a session starts)
+        const int  choice = own.choice;
+
+        own = PlayerOwn{};
+        own.choice = choice;
+    }
     SetPick(1, -1, MemberWhy::kNet); // coop-memberowner: no pick, through the members' writer (the host's follows with its state)
     std::printf("coop: party reset for the session\n");
 }
@@ -2905,7 +2911,7 @@ bool CoopPartyFileWrite(const std::filesystem::path &save_directory) {
     };
 
     put(kPartyMagic);
-    put((std::uint32_t) (coop::CurBody().choice >= 0 ? coop::CurBody().choice : 0xFF));
+    put((std::uint32_t) (coop::CurOwn().choice >= 0 ? coop::CurOwn().choice : 0xFF));
     put(kPartyMoreMagic);
     put(kPartyLayout);
     put((std::uint32_t) (coop::kMaxPlayers - 2));
@@ -2947,7 +2953,7 @@ int CoopPartyFileRead(const std::filesystem::path &save_directory, int picks[coo
 bool CoopPartySave(const std::filesystem::path &save_directory) {
     // The host writes it; a joiner's copy (players 2-6, coop-six5 F0b: was player 2's alone) writes none of its own.
     // DC_COOP_MUTATE=save_p2_only (twin): player 2's copy alone writes none, as before coop-six5.
-    const bool joiner = coop::Mutated("save_p2_only") ? NetplayLocalPlayer() == 2 : coop::PresentsOwnBody();
+    const bool joiner = coop::Mutated("save_p2_only") ? NetplayLocalPlayer() == 2 : coop::ThisCopyJoins();
 
     if (!coop::Enabled() || joiner || coop::Mutated("partysave")) {
         return true;
@@ -2958,7 +2964,7 @@ bool CoopPartySave(const std::filesystem::path &save_directory) {
         return false;
     }
 
-    std::printf("coop: pad 2's pick %d saved beside the slot\n", coop::CurBody().choice);
+    std::printf("coop: pad 2's pick %d saved beside the slot\n", coop::CurOwn().choice);
     return true;
 }
 
@@ -3051,7 +3057,7 @@ void CoopPartyLobbyPicks(int host, int guest, bool new_game) {
         coop::SetPick(1, guest, coop::MemberWhy::kLoad);
     }
     std::fprintf(stderr, "lobby: picks applied: player 1 plays %d (asked %d), player 2's pick %d (asked %d)\n", status != nullptr ? status->cur_chara : -1, host,
-                 coop::CurBody().choice, guest);
+                 coop::CurOwn().choice, guest);
 }
 
 namespace coop {

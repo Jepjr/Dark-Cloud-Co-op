@@ -1410,7 +1410,7 @@ bool ElementRingOpen(int player) {
 
 // Pad 2's wheel in town (coop_town, plain walking only, so never in Georama's build mode where R3
 // passes the cursor): the same ring, of the members pad 2 may play in town; a pick reloads the town
-// partner on the next tick (TownMember follows CurBody().choice). DC_COOP_MUTATE=townwheel keeps it
+// partner on the next tick (TownMember follows CurOwn().choice). DC_COOP_MUTATE=townwheel keeps it
 // shut (twin).
 bool TownWheelHoldsPad() {
     return (CurWheel().open && CurWheel().town) || (g_town_let_go == NetplayLinkTick() && g_town_let_go_slot == CurSlot());

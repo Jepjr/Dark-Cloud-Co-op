@@ -383,7 +383,7 @@ void JoinLoadApply() {
     g_adopt_note.clear();
     std::fprintf(stderr, "joinload: loaded in from player 1's game: town map %d as a save load (its start event), apart; player 1 in mode %d map %d floor %d; "
                          "save %08x, player 2 plays %d (%s), bag %s, %u quest bytes [t %lld]\n",
-                 town, host_mode, host_map, host_floor, SaveSum(nullptr), coop::CurBody().choice, name[0] != '\0' ? name : "no profile",
+                 town, host_mode, host_map, host_floor, SaveSum(nullptr), coop::CurOwn().choice, name[0] != '\0' ? name : "no profile",
                  pick_bag.empty() ? "the host's" : "its profile's", quests, LogMs());
 }
 } // namespace

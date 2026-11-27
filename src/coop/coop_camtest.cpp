@@ -1802,7 +1802,7 @@ void P2Atla() {
             }
 
             std::printf("camtest: p2atla %s: the player becomes %d, pad 2 takes %d (tick %ld)\n", kStep[g.atla_step + 1], chara,
-                        CurBody().choice, g.tick);
+                        CurOwn().choice, g.tick);
             break;
         }
         case 2:

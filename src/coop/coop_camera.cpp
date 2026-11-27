@@ -64,6 +64,7 @@
 #include "userstatus.hpp"
 
 #include "coop/coop_core.hpp"
+#include "coop/coop_player.hpp"
 #include "coop/coop_camera.hpp"
 #include "coop/coop_camtest.hpp"
 #include "coop/coop_combat.hpp"
@@ -328,18 +329,18 @@ void CoopBeforeMotion() {
     // The shift eases in while the player could walk straight to the partner, and back out when a tree
     // or a wall stands between them, so the look point never sits in one and neither player is hidden
     // behind one.
-    if (--CurBody().midpoint_wait <= 0) {
-        CurBody().midpoint_clear = PathClear(CharaFrame->position, CurBody().pos);
-        CurBody().midpoint_wait = 6;
+    if (--ResidentOwn().midpoint_wait <= 0) {
+        ResidentOwn().midpoint_clear = PathClear(CharaFrame->position, CurBody().pos);
+        ResidentOwn().midpoint_wait = 6;
     }
 
-    CurBody().camera_shift = std::clamp(CurBody().camera_shift + (CurBody().midpoint_clear ? 0.05f : -0.1f), 0.0f, 1.0f);
-    camera->follow[0] += 0.5f * dx * CurBody().camera_shift;
-    camera->follow[2] += 0.5f * dz * CurBody().camera_shift;
-    CurBody().camera_distance = camera->GetDistance();
-    CurBody().camera_widened = true;
+    ResidentOwn().camera_shift = std::clamp(ResidentOwn().camera_shift + (ResidentOwn().midpoint_clear ? 0.05f : -0.1f), 0.0f, 1.0f);
+    camera->follow[0] += 0.5f * dx * ResidentOwn().camera_shift;
+    camera->follow[2] += 0.5f * dz * ResidentOwn().camera_shift;
+    ResidentOwn().camera_distance = camera->GetDistance();
+    ResidentOwn().camera_widened = true;
 
-    float wanted = std::max(CurBody().camera_distance, CurBody().camera_distance + std::clamp(0.7f * (apart - 30.0f), 0.0f, 120.0f));
+    float wanted = std::max(ResidentOwn().camera_distance, ResidentOwn().camera_distance + std::clamp(0.7f * (apart - 30.0f), 0.0f, 120.0f));
 
     // Both go through the mouse zoom's wall test (camera_zoom.cpp): the eye, its look ray and the way
     // the camera eases there must clear the floor's walls. The distance comes in as far as they need;
@@ -360,16 +361,16 @@ void CoopBeforeMotion() {
     int   count = dc::input::MouseCameraPolys(*NowDngMap, box, polys);
     float allowed = count < 0 ? 0.0f : dc::input::MouseCameraClampDistance(*camera, wanted, polys.data(), count, 5.0f);
 
-    if (allowed < CurBody().camera_distance - 0.5f) {
+    if (allowed < ResidentOwn().camera_distance - 0.5f) {
         camera->follow[0] = follow_x;
         camera->follow[2] = follow_z;
-        allowed = CurBody().camera_distance;
+        allowed = ResidentOwn().camera_distance;
     }
 
     static int report = 0;
 
     if (allowed < wanted - 1.0f && --report <= 0 && CoopDebug()) {
-        std::printf("coop-debug: camera wants %.0f, walls allow %.0f (player's %.0f)%s\n", wanted, allowed, CurBody().camera_distance,
+        std::printf("coop-debug: camera wants %.0f, walls allow %.0f (player's %.0f)%s\n", wanted, allowed, ResidentOwn().camera_distance,
                     camera->follow[0] == follow_x && camera->follow[2] == follow_z ? ", on the player" : "");
         report = 30;
     }
@@ -2319,11 +2320,11 @@ void CameraResetForSession() {
     g_view_swapped = false;
     g_view_shown = nullptr;
     g_opening = false;
-    CurBody().camera_widened = false;
-    CurBody().camera_distance = 0.0f;
-    CurBody().camera_shift = 0.0f;
-    CurBody().midpoint_clear = false;
-    CurBody().midpoint_wait = 0;
+    ResidentOwn().camera_widened = false;
+    ResidentOwn().camera_distance = 0.0f;
+    ResidentOwn().camera_shift = 0.0f;
+    ResidentOwn().midpoint_clear = false;
+    ResidentOwn().midpoint_wait = 0;
 }
 
 CCameraFollow *CoopCameraObject() {
@@ -3989,11 +3990,11 @@ static void ArrivalStand(int player, float *end) {
         // coop-joinlate: her member not loaded yet at the lockstep (a join by the host's state, "the copies start apart": it loads
         // after, on both copies, and its first load put her beside him, 149 from the stairs): that load puts her here, once
         // (coop_party.cpp's arrive_floor, as a join from her own arrival does).
-        CurBody().arrive_floor = FloorKey();
-        CurBody().arrive_pos[0] = end[0];
-        CurBody().arrive_pos[1] = end[1];
-        CurBody().arrive_pos[2] = end[2];
-        CurBody().arrive_yaw = t.end_yaw;
+        CurOwn().arrive_floor = FloorKey();
+        CurOwn().arrive_pos[0] = end[0];
+        CurOwn().arrive_pos[1] = end[1];
+        CurOwn().arrive_pos[2] = end[2];
+        CurOwn().arrive_yaw = t.end_yaw;
         std::fprintf(stderr, "coop: arrival walk: player %d's member loads at (%.0f %.0f %.0f), where its arrival ended\n", player, end[0], end[1], end[2]);
     }
 }

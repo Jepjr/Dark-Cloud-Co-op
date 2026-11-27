@@ -1756,6 +1756,8 @@ struct Parts {
     std::uint32_t hits = 0; // coop-p2absent: the live hits (NowColData)
     float         partner_out[4] = {}; // coop-pt1108b: whether she is shown outdoors, and where; said with a desync
     int           partner_left = 0, partner_revive = 0;
+    // R3 S1 (r3-design.md 0R S-5): every player's own record and body, one hash a slot, said with a desync
+    std::uint32_t slot_sums[6] = {};
     std::uint32_t stages[3] = {}; // the checksum as it stood after the settings, the partner, pad 2
     // repin (Jep, 2026-11-10): what goes in between the first two stages besides the status, said with a desync (t-triangle-menu-menudown:
     // stage 2 alone parted): the event script's fields, motionDrive's counter, the weapon fx slot, the melt timer.

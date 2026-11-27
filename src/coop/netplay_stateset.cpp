@@ -599,7 +599,7 @@ std::vector<unsigned char> TakeState(bool keep_stands) {
     header.map_no = MapNo;
     header.local_map_no = LocalMapNo;
     header.select_map_no = selectMapNo;
-    header.partner_choice = coop::CurBody().choice;
+    header.partner_choice = coop::CurOwn().choice;
     header.debug_mode = DebugMode;
     std::snprintf(header.cause, sizeof header.cause, "%s", keep_stands ? g_link.resync_cause : "checkpoint"); // coop-stable1
     // coop-stable1: the town's clock in every state, not the building checkpoint's alone: a town resync (a join with no

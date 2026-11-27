@@ -71,6 +71,7 @@
 #include "userstatus.hpp"
 
 #include "coop/coop_core.hpp"
+#include "coop/coop_player.hpp"
 #include "coop/coop_ready.hpp" // coop-readyscreen: the table test
 #include "savedata.hpp" // coop-pt1109a: the floor hour hook
 #include "editloop.hpp"
@@ -430,6 +431,8 @@ namespace coop {
 
 Partner  g_bodies[kMaxPlayers];
 COOP_SHARED(g_bodies);
+PlayerOwn g_own[kMaxPlayers];
+COOP_SHARED(g_own);
 Partner *g_body = nullptr; // (R3 S0: no scope; CurBody() reads UnscopedBody())
 
 // R3 S0: a body or combat read outside any BodyScope: the reading place (its address in the exe, relative to the image, which
@@ -457,15 +460,35 @@ void SayUnscoped(const char *what, const void *from) {
     }
     if (g_unscoped_count < 512) {
         g_unscoped_said[g_unscoped_count++] = from;
-        std::fprintf(stderr, "scope: LINT: %s read outside a BodyScope at rva 0x%llx\n", what,
+        std::fprintf(stderr, "scope: LINT: %s read %s at rva 0x%llx\n", what, std::strcmp(what, "resident's body") == 0 ? "in its own scope" : "outside a BodyScope",
                      (unsigned long long) (reinterpret_cast<std::uintptr_t>(from) - base));
     }
 }
 } // namespace
 
+namespace {
+Partner &OutsideAnyScope() {
+    return g_bodies[kPartnerSlot]; // sixlint: the scope outside any, until R3 S11 (r3-design.md 2.1)
+}
+} // namespace
+
 __attribute__((noinline)) Partner &UnscopedBody() {
     SayUnscoped("body", __builtin_return_address(0));
-    return g_bodies[kPartnerSlot]; // sixlint: the scope outside any, until R3 S11 (r3-design.md 2.1)
+    return OutsideAnyScope();
+}
+
+bool g_body_resident = false;
+int  g_resident_slot_hint = -1;
+COOP_LOCAL(g_body_resident, "R3 S1: the scope's lint flag (set and put back by each BodyScope)");
+COOP_LOCAL(g_resident_slot_hint, "R3 S1: the lint's hint of the resident's slot, from the tick's start (ResidentHintTick)");
+
+__attribute__((noinline)) Partner &OddBody() {
+    if (g_body == nullptr) {
+        SayUnscoped("body", __builtin_return_address(0));
+        return OutsideAnyScope();
+    }
+    SayUnscoped("resident's body", __builtin_return_address(0));
+    return *g_body;
 }
 
 __attribute__((noinline)) Combat &UnscopedCombat() {
@@ -473,16 +496,18 @@ __attribute__((noinline)) Combat &UnscopedCombat() {
     return g_combats[kPartnerSlot]; // sixlint: the scope outside any, until R3 S11 (r3-design.md 2.1)
 }
 
-BodyScope::BodyScope(int slot) : body_(g_body), combat_(g_body_combat) {
+BodyScope::BodyScope(int slot) : body_(g_body), combat_(g_body_combat), resident_(g_body_resident) {
     const int k = slot >= 0 && slot < kMaxPlayers ? slot : kPartnerSlot; // sixlint: the scope outside any (BodyScope's default)
 
     g_body = &g_bodies[k];
     g_body_combat = &g_combats[k];
+    g_body_resident = k == g_resident_slot_hint;
 }
 
 BodyScope::~BodyScope() {
     g_body = body_;
     g_body_combat = combat_;
+    g_body_resident = resident_;
 }
 
 bool Enabled() {
@@ -1150,11 +1175,11 @@ void Walk() {
         CamTestStick(lx, ly); // coop-strafe: the strafe check's stick (DC_COOP_CAMTEST=strafe)
     }
     bool                 cross = (pad.buttons & kInputCross) != 0;
-    bool                 pressed = cross && !CurBody().cross_held;
+    bool                 pressed = cross && !CurOwn().cross_held;
     CCharacter          *partner = CurBody().chara;
     CFrameVu1           *frame = (CFrameVu1 *) partner->frame;
 
-    CurBody().cross_held = cross;
+    CurOwn().cross_held = cross;
 
     if (pressed && PlaceBesideChest()) { // test hook (DC_COOP_PLACE=chestside; coop-six: any body's Cross)
         pressed = false;
@@ -1625,8 +1650,8 @@ void WarpForTest() {
         return;
     }
 
-    CurBody().event_held = true;
-    sceVu0CopyVector(CurBody().event_from, CharaMain.pos);
+    ResidentOwn().event_held = true;
+    sceVu0CopyVector(ResidentOwn().event_from, CharaMain.pos);
     CharaMain.SetPosition(to);
     sceVu0CopyVector(CharaMain.pos, to);
     std::printf("coop: warp test moves p1 %.0f to (%.0f %.0f %.0f)\n", best, to[0], to[1], to[2]);
@@ -2058,10 +2083,10 @@ void PutBesidePlayer() {
 
 void FollowAfterEvent(bool in_event) {
     if (in_event) {
-        if (!CurBody().event_held) {
-            CurBody().event_held = true;
-            std::memcpy(CurBody().event_from, CharaMain.pos, sizeof CurBody().event_from);
-            std::memcpy(CurBody().event_last, CharaMain.pos, sizeof CurBody().event_last);
+        if (!ResidentOwn().event_held) {
+            ResidentOwn().event_held = true;
+            std::memcpy(ResidentOwn().event_from, CharaMain.pos, sizeof ResidentOwn().event_from);
+            std::memcpy(ResidentOwn().event_last, CharaMain.pos, sizeof ResidentOwn().event_last);
             return;
         }
 
@@ -2071,11 +2096,11 @@ void FollowAfterEvent(bool in_event) {
         // until the follow at its end. A cut (the player more than kEventFollow from his last tick's spot) while she stands
         // through the scene puts her beside him again. With a camera each the opening's own placing has her
         // (StandBesideArrival, FloorIntro), and this is not called. DC_COOP_MUTATE=scene_cut (twin): left where she was.
-        float dx = CharaMain.pos[0] - CurBody().event_last[0];
-        float dz = CharaMain.pos[2] - CurBody().event_last[2];
+        float dx = CharaMain.pos[0] - ResidentOwn().event_last[0];
+        float dz = CharaMain.pos[2] - ResidentOwn().event_last[2];
         float jump = sqrtf(dx * dx + dz * dz);
 
-        std::memcpy(CurBody().event_last, CharaMain.pos, sizeof CurBody().event_last);
+        std::memcpy(ResidentOwn().event_last, CharaMain.pos, sizeof ResidentOwn().event_last);
 
         if (jump > kEventFollow && CurBody().chara != nullptr && CoopWorldsPartnerStandsInScene() && !Mutated("scene_cut")) {
             PutBesidePlayer();
@@ -2091,13 +2116,13 @@ void FollowAfterEvent(bool in_event) {
     StaminaForTest(); // coop-hudicon
     HurtForTest();    // coop-p2hurt
 
-    if (!CurBody().event_held) {
+    if (!ResidentOwn().event_held) {
         return;
     }
 
-    CurBody().event_held = false;
-    float dx = CharaMain.pos[0] - CurBody().event_from[0];
-    float dz = CharaMain.pos[2] - CurBody().event_from[2];
+    ResidentOwn().event_held = false;
+    float dx = CharaMain.pos[0] - ResidentOwn().event_from[0];
+    float dz = CharaMain.pos[2] - ResidentOwn().event_from[2];
     float moved = sqrtf(dx * dx + dz * dz);
 
     if (moved <= kEventFollow || CurBody().chara == nullptr || Mutated("follow")) {
@@ -2816,9 +2841,9 @@ void CoopStep(bool playing) {
                      (int) CurBody().attacking, (int) playing);
     }
     // The camera stepped with the distance CoopBeforeMotion widened; DunMoveChara gets its own back.
-    if (CurBody().camera_widened) {
-        NowCamera__3->SetDistance(CurBody().camera_distance);
-        CurBody().camera_widened = false;
+    if (ResidentOwn().camera_widened) {
+        NowCamera__3->SetDistance(ResidentOwn().camera_distance);
+        ResidentOwn().camera_widened = false;
     }
 
     PresenceTrace("dungeon", CurBody().visible); // coop-p2absent
@@ -2918,7 +2943,7 @@ void CoopStep(bool playing) {
     if (reset_at != nullptr && playing && ++reset_ticks == std::atoi(reset_at)) {
         CoopResetForSession();
         std::printf("coop: session state loaded %d choice %d down %d revive %d busy %d wheel %d editor %d lives %d %d %d %d %d %d\n",
-                    CurBody().loaded_chara, CurBody().choice, CurBody().down, CurBody().revive, CurBody().busy, (int) WheelOpen(),
+                    CurBody().loaded_chara, CurOwn().choice, CurBody().down, CurOwn().revive, CurBody().busy, (int) WheelOpen(),
                     (int) CoopGeoramaPartnerHolds(), CurBody().stand_in_life[0], CurBody().stand_in_life[1], CurBody().stand_in_life[2],
                     CurBody().stand_in_life[3], CurBody().stand_in_life[4], CurBody().stand_in_life[5]);
     }
@@ -3096,7 +3121,7 @@ void CoopResetForSession(bool own_take) {
     CombatResetForSession(); // combat as a fresh boot has it (coop_combat.cpp, combat thread)
     CameraResetForSession(); // the cameras as they boot (coop_camera.cpp, cameras thread)
     MenuResetForSession();   // coop-menus: both overlays closed, P2 on the floor
-    CurBody().event_held = false; // no event under way (FollowAfterEvent, gaps2)
+    ResidentOwn().event_held = false; // no event under way (FollowAfterEvent, gaps2)
     // Audio (coop_audio.cpp): its reset, if it keeps any, goes here.
 }
 
@@ -3136,6 +3161,10 @@ int OwnSlot() {
 }
 
 bool PresentsOwnBody() {
+    return OwnSlot() != 0;
+}
+
+bool ThisCopyJoins() {
     return OwnSlot() != 0;
 }
 } // namespace coop
