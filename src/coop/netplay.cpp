@@ -1484,8 +1484,10 @@ void StripAnswerTaken() {
 } // namespace
 namespace netplay_internal {
 
-void Route() {
-    TestMenuPresses();
+void Route(bool presses_done) {
+    if (!presses_done) {
+        TestMenuPresses();
+    }
     for (int k = 0; k < coop::kMaxPlayers; k++) { // (coop-hookpads: an answer's buttons, let go: the game's again)
         if ((g_link.synced[k].buttons & g_answer_taken[k]) == 0) {
             g_answer_taken[k] = 0;
@@ -2887,11 +2889,22 @@ void NetplayTick() {
         }
     }
     SeatsTake(tick); // coop-six wave 2b (tests)
+    // coop-join120b (tests): the test's presses (DC_COOP_MENUPRESS: its presses, and player 1's script Cross taken off) are the agreed
+    // pads' own, so they go in before the recordings: a star joiner's replay routes the recorded pads with no presses of its own (its
+    // clock does not count through a catch-up), and the host's game had played them. Recorded before them, a joiner's replay got the
+    // script's Cross taps the host's game never saw: test_seed6 906, player 6 joined at 74 on a host clock from 45, its replay of 45..73
+    // pressed player 1's Cross, and its copy alone parted at 120 (player 1's parked slot, player 2's body). DC_NETPLAY_MUTATE=
+    // press_after_record (twin): after the recordings, in Route, as before.
+    const bool presses_first = !NetplayMutated("press_after_record");
+
+    if (presses_first) {
+        TestMenuPresses();
+    }
     StarJoinRecord(tick); // coop-six wave 4 (4f): a star join's recording of the group's pads, as a replay routes them (before Route, as SoloTick's)
     if (waited) {
         HoldRecordPlayed(tick, copies, commands); // coop-dropfreeze: the host keeps the lockstep as played (the pads after live gating)
     }
-    Route();
+    Route(presses_first);
     coop::CameraScrambleTick(tick); // coop-wave3 test hook
     // coop-localmenu: the tick's commands, player 1's first, on every copy alike.
     for (int p = 1; p <= coop::kMaxPlayers; p++) {

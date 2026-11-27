@@ -2085,7 +2085,7 @@ struct RecordedCommand {
 };
 extern std::vector<RecordedCommand> g_recorded_commands;
 void ApplyCommand(int player, const NetCommand &command, std::int64_t tick);
-void Route();
+void Route(bool presses_done = false); // (coop-join120b: the lockstep tick applies the test presses before its recordings)
 
 // DC_NETPLAY_TEST_PRESS_FRAMES=1 (load-input-drift): each button this copy's pad starts to press, with the frame it is
 // given to; a script's presses keep their spacing in frames whatever the delay did.
