@@ -107,6 +107,9 @@ bool TargetFor(int index, Target &out) {
     return CoopBodyTarget(index, out.position, out.heading, &out.since_attack, &out.chara);
 }
 
+bool g_probe_asks = false; // (TargetOpcodeCheck asking: its pick is put back, so no "goes after" line)
+COOP_LOCAL(g_probe_asks, "set and cleared inside one TargetOpcodeCheck call (a log switch)");
+
 // The player the current monster goes after: the nearest it can go after, held until another is nearer by kSwitchMargin (or the one
 // held can no longer be gone after).
 Target TargetOf(int monster_no) {
@@ -157,7 +160,7 @@ Target TargetOf(int monster_no) {
 
     if (held < 0 || held >= coop::kMaxPlayers || !can[held] || distance[nearest] + kSwitchMargin < distance[held]) {
         // Test hook (DC_COOP_TEST_TARGETS=1): each change of whom a monster goes after, by player number (index + 1).
-        if (static const bool said = TestEnvOn("DC_COOP_TEST_TARGETS"); said && held != nearest) {
+        if (static const bool said = TestEnvOn("DC_COOP_TEST_TARGETS"); said && held != nearest && !g_probe_asks) {
             std::fprintf(stderr, "coop-target: monster %d goes after player %d (was %d) at link tick %lld\n", monster_no, nearest + 1, held + 1,
                          (long long) NetplayLinkTick());
         }
@@ -604,9 +607,17 @@ int TargetsOnPartner() {
 
 // coop: gaps2 (the monster-script test, under DC_COOP_DEBUG once a second): for each awake monster
 // after the partner, what _GET_CHR_ID tells its script.
+// R1 (Jep 11-26, soak seed 20261124042: a monster went after player 1 on player 3's copy and after player 3 on the others from tick
+// ~2050): asking _GET_CHR_ID runs TargetOf, which holds the target it picks (g_target, with its switch margin). The probe's "once a
+// second" counts from each copy's own start, so each copy asked at a tick of its own, and a copy whose ask fell where the nearest
+// player was past the margin switched its monster's target there alone. A probe reads: each monster's held target is put back after.
+// DC_COOP_TEST_PROBE_EACH=1 (tests): the probe every tick on the copy that sets it, for every awake monster.
+// DC_COOP_MUTATE=probe_holds_target (twin): the probe's pick is kept, as before.
 void TargetOpcodeCheck() {
+    static const bool each = TestEnvOn("DC_COOP_TEST_PROBE_EACH");
+
     for (int i = 0; i < 16; i++) {
-        if (NowMonstorUnit->monster[i].state != 2 || g_target[i] != 1) {
+        if (NowMonstorUnit->monster[i].state != 2 || (g_target[i] != 1 && !each)) {
             continue;
         }
 
@@ -617,9 +628,20 @@ void TargetOpcodeCheck() {
         answer.type = RS_INT;
         slot.type = RS_PTR;
         slot.p = &answer;
+        const int  held = g_target[i];
+        const bool keeps = coop::Mutated("probe_holds_target");
+
+        g_probe_asks = !keeps;
         NowMonstorUnit->current_monster = i;
         _GET_CHR_ID(&slot, 1);
         NowMonstorUnit->current_monster = saved;
+        g_probe_asks = false;
+        if (!keeps) {
+            g_target[i] = held;
+        }
+        if (each) {
+            continue;
+        }
         std::printf("coop-debug: monster %d after p2 reads chr id %d (p2 member %d, p1 member %d)\n", i, answer.i, CurBody().loaded_chara,
                     (int) UserStatus->cur_chara);
     }

@@ -349,6 +349,7 @@ extern std::int64_t           g_own_name_sent;
 std::uint8_t OwnOptionBits();
 void KeepOwnOptions(const char *why);
 int FirstWaitMs();
+bool SplitSkippedInReplay(); // R1 step 4's twin (netplay_catchup.cpp)
 bool StartSetWait(); // R1 step 3: a joiner linked at the start waits for the host's start set before tick 0 (netplay_wire.cpp)
 constexpr int kLoadWaitMs = 120000;
 
@@ -434,10 +435,7 @@ struct Packet {
     // coop-six wave 3 (T11): the host's, to each joiner: the slowest round trip (ms) of the OTHER joiners in the lockstep, the leg
     // a joiner's pads take on from the host (0: none, a two-player link). The joiner's input delay covers its own and this.
     std::uint16_t relay_rtt_ms;
-    // coop-six wave 4 (4b, D2 groups): the host's group table, in every tick packet of its beside the copy set: for each player
-    // (player - 1) the leader of the group its copy plays in (its group's lowest player), 0 for a player not in the session. A
-    // group = the copies standing in one zone and playing one lockstep; this copy's lockstep is its own group's. Joiners say 0s.
-    std::uint8_t  group_of[coop::kMaxPlayers];
+    // (R1 step 5: no group table here: every copy makes its own from its schedule, GroupsMake)
     // coop-inputdelay2 (Jep 11-23): the link tick this copy sent on, and the longest trip (ticks) it saw each player's tick
     // packets take to it (by player number - 1) over its last kSlackBlock to 2 * kSlackBlock ticks (kSlackNone: none seen). A
     // packet sent on tick S and read on tick R took R - S, one more if this copy already waited on it (a stall). Its owner's
@@ -959,7 +957,7 @@ struct Link {
     // coop-six wave 4 (4b): the group table (Packet::group_of): each player's group's leader (player - 1; 0 not in the session).
     // The host makes it (GroupsMake), a joiner takes it from each of the host's tick packets (TakeGroups).
     std::uint8_t  group_of[coop::kMaxPlayers] = {};
-    bool          groups_heard = false; // a joiner: the host's table came on this link (said once)
+    bool          groups_heard = false; // this copy's table made from its schedule on this link (said once)
     std::int64_t  live_from[coop::kMaxPlayers] = {}; // coop-six wave 4 (4f): Packet::live_from, the host's (a joiner takes it)
     std::int64_t  leaver_rest[coop::kMaxPlayers] = {}; // coop-gatedesync: the tick a split's leaver plays at rest on every copy (0 none)
     std::uint8_t  star_left = 0; // coop-six wave 4 (4g): the host: the joiners a split took out of its lockstep (4e), till they are in it again
@@ -976,11 +974,11 @@ extern Link g_link;
 // (HostlessOutHeard: out past the last frame of it the host relayed).
 std::uint8_t MembersNow();        // the set in force
 std::int64_t MembersSince();      // ... the tick it holds from
-std::uint8_t MembersBefore();     // the set before its last change
 std::uint8_t MembersNext();       // the first change due (MembersNextFrom() >= 0)
 std::int64_t MembersNextFrom();   // ... its tick, -1 none due
 std::uint8_t MembersLatest();     // the first change due, else the set in force
 std::uint8_t MembersNowAndNext(); // the set in force and the first change due together
+extern std::int64_t g_test_split_tick; // (tests: the last star split's tick on this copy)
 void         MembersChange(std::uint8_t copies, std::int64_t from); // a whole set from a tick (those it takes out are out of later changes too)
 void         MembersMove(std::uint8_t in, std::uint8_t out, std::int64_t from); // players in and out from a tick, later changes alike
 void         MembersBegin(std::uint8_t copies); // a link's start: its own set from tick 0
@@ -988,6 +986,9 @@ void         MembersForgetDue();                // a link's start: nothing due
 void         MembersAddNow(int player);
 void         MembersTakeRecorded(const std::vector<std::pair<std::int64_t, std::uint8_t>> &entries, std::int64_t at);
 std::vector<std::pair<std::int64_t, std::uint8_t>> MembersEntries();
+void          CopySetTake(std::vector<unsigned char> &out, std::int64_t at); // R2 registry: the copy set block (netplay_members.cpp)
+void          CopySetPut(const unsigned char *data, std::size_t size, std::int64_t at);
+std::uint32_t CopySetSum();
 void MembersRecorded(const std::int32_t value[5]); // a star join's recorded kWhatHostCopies, on the joiner
 // kCmdMembers (step 2): the lockstep source's queue of them (taken before its player's own commands, one a frame), the command for a
 // player's join (in from the next tick, its own pads that many ticks on), and its application on every copy.
@@ -1016,6 +1017,7 @@ bool StarJoinerAllowed(int player); // (below, with ReceiveNext)
 void GroupsMake(std::uint8_t copies, std::uint8_t out[coop::kMaxPlayers]); // coop-six wave 4 (4b, below)
 bool Leads();
 void GroupsSet(const std::uint8_t group_of[coop::kMaxPlayers], const char *whose);
+std::string GroupsTextOf(const std::uint8_t group_of[coop::kMaxPlayers]); // "led by 1: 1 2; ..." (netplay_wire.cpp)
 
 // Points LinkPeer() at peer `peer` for its lifetime, then back (as coop's BodyScope does for bodies). Never across a frame.
 class PeerScope {
@@ -1740,6 +1742,7 @@ struct Parts {
     std::uint32_t in_menu = 0; // coop-localmenu
     std::uint32_t present = 0; // coop-opt7
     std::uint32_t seats = 0;   // coop-six wave 2b (tests): SeatsHash
+    std::uint32_t copyset = 0; // R1 (registry): the copy set at the tick and its changes due (CopySetSum)
     // coop-meltdesync2 (soak seed 20261118315: stage 1 alone parted, none of its printed parts): the rest of stage 1, said with a desync
     int           rot_count = 0, held_out = 0, hand_motion = -1;
     float         hand_time = 0.0f;

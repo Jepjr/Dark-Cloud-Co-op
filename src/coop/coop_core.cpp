@@ -1475,6 +1475,9 @@ void DebugLog() {
         deepest = std::max(deepest, into);
     }
 
+    if (static const bool each = TestEnvOn("DC_COOP_TEST_PROBE_EACH"); each) {
+        TargetOpcodeCheck(); // (tests: the target probe every tick, coop_target.cpp)
+    }
     if (--wait > 0) {
         return;
     }

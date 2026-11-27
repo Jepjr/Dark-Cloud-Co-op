@@ -322,6 +322,10 @@ std::string GroupsText(const std::uint8_t group_of[coop::kMaxPlayers]) {
 } // namespace
 namespace netplay_internal {
 
+std::string GroupsTextOf(const std::uint8_t group_of[coop::kMaxPlayers]) {
+    return GroupsText(group_of);
+}
+
 // The group table becomes group_of, said once a change ("netplay: groups: ...").
 void GroupsSet(const std::uint8_t group_of[coop::kMaxPlayers], const char *whose) {
     if (std::memcmp(g_link.group_of, group_of, sizeof g_link.group_of) == 0) {
@@ -334,25 +338,6 @@ void GroupsSet(const std::uint8_t group_of[coop::kMaxPlayers], const char *whose
 } // namespace netplay_internal
 namespace {
 
-// A joiner: the host's group table, as each of its tick packets comes. A packet with no table (all 0s: a host before wave 4)
-// leaves it as the copy set makes it.
-void TakeGroups(const Packet &packet) {
-    std::uint8_t none[coop::kMaxPlayers] = {};
-
-    if (std::memcmp(packet.group_of, none, sizeof none) == 0) {
-        std::uint8_t made[coop::kMaxPlayers];
-
-        GroupsMake(CopiesAt(g_link.tick), made);
-        GroupsSet(made, "made from the copies: the host sent no table");
-        return;
-    }
-    GroupsSet(packet.group_of, "the host's word");
-    if (!g_link.groups_heard) {
-        g_link.groups_heard = true;
-        std::fprintf(stderr, "netplay: groups: the host's table heard: %s; this copy (player %d) %s [link tick %lld]\n", GroupsText(packet.group_of).c_str(),
-                     g_link.player, Leads() ? "leads its group" : "is led by its group's leader", (long long) g_link.tick);
-    }
-}
 } // namespace
 namespace {
 
@@ -612,14 +597,20 @@ void Send(std::int64_t newest, Packet *kept) {
     // (R1 step 3: no word on the lockstep's copies or each player's first own tick in a tick packet: both are the schedule's, changed by
     // the source's command kCmdMembers on its tick or by the step itself, the same on every copy and in a joiner's replay)
     packet.link_copies = g_link.player == 1 && MembersSince() == 0 && !NetplayMutated("link_copies_unsaid") ? MembersNow() : 0;
-    // coop-six wave 4 (4b): the host's group table (as its copy set makes it, the set due next once one is due)
-    if (g_link.player == 1) {
+    // coop-six wave 4 (4b): the link's group table (the relays, the group's leader), as the copy set makes it, the set due next once one
+    // is due. R1 step 5 (Jep 11-26): every copy makes its own from its schedule (alike on every copy: changed only on a tick, by a command
+    // or the step), no longer the host's word in its tick packets, taken as they came. DC_NETPLAY_MUTATE=groups_unsaid (twin, re-pointed):
+    // a copy other than the host makes none (its link's start's table stays).
+    if (g_link.player == 1 || !NetplayMutated("groups_unsaid")) {
         std::uint8_t made[coop::kMaxPlayers];
 
         GroupsMake(MembersLatest(), made);
-        GroupsSet(made, "this host's");
-        if (!NetplayMutated("groups_unsaid")) {
-            std::memcpy(packet.group_of, g_link.group_of, sizeof packet.group_of);
+        GroupsSet(made, "made from the schedule");
+        if (!g_link.groups_heard) {
+            g_link.groups_heard = true;
+            std::fprintf(stderr, "netplay: groups: this copy's table made from its schedule: %s; this copy (player %d) %s [link tick %lld]\n",
+                         GroupsTextOf(g_link.group_of).c_str(), g_link.player, Leads() ? "leads its group" : "is led by its group's leader",
+                         (long long) g_link.tick);
         }
     }
 
@@ -1015,7 +1006,6 @@ void ReceiveTick(const Packet &packet) {
                          (unsigned) MembersNow());
             MembersBegin(packet.link_copies);
         }
-        TakeGroups(packet); // coop-six wave 4 (4b): the host's word on the groups
         g_link.relay_rtt_ms = NetplayMutated("star_delay_own") ? 0.0 : (double) packet.relay_rtt_ms; // (T11; its twin: its own trip alone)
     }
 

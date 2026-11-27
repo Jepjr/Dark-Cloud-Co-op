@@ -1508,7 +1508,24 @@ void StarJoinServeOne(StarJoin &sj) {
         }
         StarJoinPick(sj);
     } else if (CatchOutHeld() && tick - g_catch.sent_to >= 2) {
-        if (sj.join < 0 && !sj.members_asked && g_catch.caught >= 0 && tick - g_catch.caught <= kJoinGapTicks && MembersNextFrom() < 0 &&
+        // (tests, DC_NETPLAY_TEST_JOIN_AFTER_SPLIT=P on the host: player P's J waits for the group's first split, so a split made in its join's
+        // window, past its state set's tick (the test's presses start there), falls inside its S..J, its replay's to make; at most 30 s of ticks)
+        static std::int64_t split_wait_from = -1;
+        static const int    split_wait = TestEnvInt("DC_NETPLAY_TEST_JOIN_AFTER_SPLIT", 0);
+        bool                split_held = false;
+
+        if (split_wait == sj.player && sj.join < 0 && !sj.members_asked) {
+            split_wait_from = split_wait_from < 0 ? tick : split_wait_from;
+            split_held = g_test_split_tick < 0 && tick - split_wait_from < 1800;
+            if (!split_held) {
+                if (static bool said = false; !said) {
+                    said = true;
+                    std::fprintf(stderr, "netplay: test: player %d's J named after the split of tick %lld (held from tick %lld) [link tick %lld]\n", sj.player,
+                                 (long long) g_test_split_tick, (long long) split_wait_from, (long long) tick);
+                }
+            }
+        }
+        if (sj.join < 0 && !sj.members_asked && !split_held && g_catch.caught >= 0 && tick - g_catch.caught <= kJoinGapTicks && MembersNextFrom() < 0 &&
             !MembersCommandQueued()) {
             // R1 step 2: the join is the host's command, kCmdMembers, on its next own frame f: every copy of the group applies it on tick f,
             // and so does the joiner's replay (its recording has it), the joiner in from J = f + 1, its own pads from J + the slack

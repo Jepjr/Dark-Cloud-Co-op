@@ -15871,6 +15871,17 @@ bool CoopWorldsTestGateWarp(float *pos) {
     static const bool solo = TestEnvOn("DC_WORLDS_TEST_GATE_SOLO");
     static long long  solo_ticks = 0;
 
+    // (R1 step 4's split row: a copy whose first linked tick is past N, a joiner by a state set taken after it, holds the warp in that state
+    // already: it does none of its own, or it would put Toan back on its copy alone)
+    static long long first_up = -1;
+
+    if (first_up < 0 && g_state.up) {
+        first_up = g_state.tick;
+    }
+    if (!fired && at >= 0 && first_up > at) {
+        fired = true;
+        std::fprintf(stderr, "worlds: test: Toan's warp of link tick %lld is in this copy's state already (its first linked tick %lld)\n", at, first_up);
+    }
     if (!fired && solo && at >= 0 && Player() == 1 && !g_state.up && !g_state.apart && ++solo_ticks >= at) {
         fired = now = true;
         std::fprintf(stderr, "worlds: test: Toan to (%.0f %.0f) alone (no link yet), tick %lld\n", x, z, solo_ticks);

@@ -3464,17 +3464,10 @@ bool NetplayLinkUp() {
 }
 
 bool NetplayStarLeaverOut(int leaver) {
-    // (the set the split comes out of: a joiner may have the host's word already, the leaver out from this tick, before its own
-    // split runs on it; then the set before that word)
-    std::uint8_t copies = CopiesAt(g_link.tick);
-
-    if (leaver >= 1 && leaver <= coop::kMaxPlayers && (copies & CopyBit(leaver)) == 0) {
-        if (MembersNextFrom() >= 0 && (MembersNow() & CopyBit(leaver)) != 0) {
-            copies = MembersNow();
-        } else if (MembersSince() >= g_link.tick - 2 && (MembersBefore() & CopyBit(leaver)) != 0) {
-            copies = MembersBefore();
-        }
-    }
+    // (R1 step 4, Jep 11-26: the set the split comes out of is the schedule's at this tick, on every copy and in a joiner's replay alike: no
+    // host's word of the split comes to any copy any more (step 3), so none has it before its own split runs; the old reads of the set
+    // before that word went)
+    const std::uint8_t copies = CopiesAt(g_link.tick);
     const std::uint8_t left = (std::uint8_t) (copies & ~CopyBit(leaver));
     int                stay = 0;
 
@@ -3487,8 +3480,12 @@ bool NetplayStarLeaverOut(int leaver) {
     // (H4: a member leaving the host-less group by a split, two or more staying: the rest stay one group, as 4e's)
     const bool in_hostless = !hostless && g_link.hostless != 0 && (g_link.hostless & CopyBit(leaver)) != 0 && (g_link.hostless & CopyBit(g_link.player)) != 0;
 
-    if (!g_link.up || g_catch.active || leaver < 1 || leaver > coop::kMaxPlayers || leaver == g_link.player || (copies & CopyBit(leaver)) == 0 || stay < 2 ||
-        ((left & CopyBit(1)) == 0 && !hostless && !in_hostless) || (left & CopyBit(g_link.player)) == 0 || NetplayMutated("star_split_all")) {
+    // (R1 step 4: a joiner's replay makes the split as the group did, on its tick: no catch-up term, and no "this copy is in the set left"
+    // either: the leaver is never this copy (its own way out is its own), and a joiner is in no change of the schedule before its J's
+    // command, its replay's last. DC_NETPLAY_MUTATE=split_skipped_in_replay (twin): no split in a replay, as before; its set then comes
+    // only from the recording's realized set, MembersRecorded.)
+    if (!g_link.up || SplitSkippedInReplay() || leaver < 1 || leaver > coop::kMaxPlayers || leaver == g_link.player ||
+        (copies & CopyBit(leaver)) == 0 || stay < 2 || ((left & CopyBit(1)) == 0 && !hostless && !in_hostless) || NetplayMutated("star_split_all")) {
         return false;
     }
     if (hostless || in_hostless) {
@@ -3521,6 +3518,7 @@ bool NetplayStarLeaverOut(int leaver) {
     if (!next_tick) {
         g_link.leaver_rest[leaver - 1] = g_link.tick;
     }
+    g_test_split_tick = g_link.tick; // (tests: DC_NETPLAY_TEST_JOIN_AFTER_SPLIT, StarJoinTick)
     if (g_link.player == 1) {
         g_link.star_left |= CopyBit(leaver); // (4g: its progress apart comes to the host, the group's goes to it)
     }
@@ -3572,8 +3570,17 @@ bool NetplayHostRelaysOnly() {
     return g_link.up && g_link.player == 1 && g_link.hostless != 0 && (CopiesAt(g_link.tick) & ~CopyBit(1)) == 0;
 }
 
+// R1 step 5 (Jep 11-26): the group table at this tick, made from the schedule's set at it (GroupsMake), what the step reads (door and
+// host calls, the cross asks): the link's table (the relays) is made from the set due next, ahead of its tick, and a joiner took it
+// from the host's packets as they came (the set due next differs from the set at the tick for one tick, a command's own).
 int NetplayGroupLeader(int player) {
-    return g_link.up && player >= 1 && player <= coop::kMaxPlayers ? (int) g_link.group_of[player - 1] : 0;
+    if (!g_link.up || player < 1 || player > coop::kMaxPlayers) {
+        return 0;
+    }
+    std::uint8_t made[coop::kMaxPlayers];
+
+    GroupsMake(CopiesAt(g_link.tick), made);
+    return (int) made[player - 1];
 }
 
 bool NetplayLeadsGroup() {

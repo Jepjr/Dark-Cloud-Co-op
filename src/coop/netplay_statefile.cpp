@@ -83,7 +83,11 @@ void StateFileSave(StateFileSpec &spec) {
         return;
     }
     SnapshotPack(raw, packed);
+    // R1 (Jep 11-26): the file's checksums leave out what a link's copy set sums (the seats', the copyset's), as its load's do: a file
+    // is made with one copy set and loaded into another link's (g_sum_without_seats, coop-six wave 2b).
+    g_sum_without_seats = true;
     const std::uint32_t taken = Checksum();
+    g_sum_without_seats = false;
     StatePartsLine("taken");
     // coop-fixtures (2026-11-01, town-both): the checksum the file names is this copy's after putting the state set it took
     // back on itself, as a loading copy will (StateSetApplyCore, StateSetAfterApply). The apply's after-steps redo what no
@@ -95,7 +99,9 @@ void StateFileSave(StateFileSpec &spec) {
         std::string again_why;
         if (StateSetApplyCore(raw, again_why, nullptr, nullptr)) {
             StateSetAfterApply();
+            g_sum_without_seats = true;
             sum = Checksum();
+            g_sum_without_seats = false;
             StatePartsLine("saved");
         } else {
             std::fprintf(stderr, "coop-state: the taken state set did not go back on this copy (%s): the file names the taken checksum\n", again_why.c_str());

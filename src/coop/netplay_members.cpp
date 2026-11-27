@@ -3,6 +3,9 @@
 // (R1 step 1, Jep 11-26: the storage moved here from Link and netplay_wire.cpp. Step 2: one list of the changes due, in tick order, and a
 // join's change by the host's command kCmdMembers on one tick on every copy and in its joiner's replay. Step 3 takes the host's words away.)
 #include "coop/netplay_internal.hpp"
+#include "coop/coop_state.hpp"
+
+#include <cstring>
 
 namespace {
 struct Change {
@@ -12,7 +15,6 @@ struct Change {
 struct Members {
     std::uint8_t        now = 0;    // the players whose copies play in the lockstep (bit player - 1)
     std::int64_t        since = 0;  // the tick the set holds from
-    std::uint8_t        before = 0; // coop-six wave 4 (4e): the set before its last change (CopiesSet)
     std::vector<Change> due;        // the changes to come, each from its tick, in tick order (all past since)
 };
 Members g_members;
@@ -41,9 +43,6 @@ std::uint8_t MembersNow() {
 std::int64_t MembersSince() {
     return g_members.since;
 }
-std::uint8_t MembersBefore() {
-    return g_members.before;
-}
 std::uint8_t MembersNext() {
     return g_members.due.empty() ? 0 : g_members.due.front().copies;
 }
@@ -53,6 +52,8 @@ std::int64_t MembersNextFrom() {
 std::uint8_t MembersLatest() {
     return g_members.due.empty() ? g_members.now : g_members.due.front().copies;
 }
+std::int64_t g_test_split_tick = -1; // (tests: the last star split's tick on this copy, NetplayStarLeaverOut)
+COOP_LOCAL(g_test_split_tick, "tests: the host holds a join's J till a split (DC_NETPLAY_TEST_JOIN_AFTER_SPLIT), this copy's own");
 std::uint8_t MembersNowAndNext() {
     return (std::uint8_t) (g_members.now | MembersNext());
 }
@@ -108,7 +109,6 @@ void MembersTakeRecorded(const std::vector<std::pair<std::int64_t, std::uint8_t>
             heard.push_back(c);
         }
     }
-    g_members.before = g_members.now;
     g_members.now = entries.front().second;
     g_members.since = entries.front().first;
     g_members.due = heard;
@@ -170,9 +170,6 @@ void CopiesSet(std::uint8_t copies, std::int64_t since) {
         std::fprintf(stderr, "netplay: test: all six copies in one lockstep from link tick %lld\n", (long long) since);
     }
     g_link.star_left &= (std::uint8_t) ~copies; // (4g: one back in the lockstep is no longer apart from it)
-    if (g_members.now != copies) {
-        g_members.before = g_members.now; // (coop-six wave 4, 4e: the set a split came out of, NetplayStarLeaverOut)
-    }
     g_members.now = copies;
     g_members.since = since;
     while (!g_members.due.empty() && g_members.due.front().from <= since) {
@@ -272,3 +269,60 @@ bool StarCopiesAt(std::int64_t tick) {
     return (CopiesAt(tick) & ~(CopyBit(1) | CopyBit(2))) != 0;
 }
 } // namespace netplay_internal
+
+// R2's registry (Jep 11-26, r2-design 1.4): the copy set as one block, "copyset" (not "members": that is the party members' part).
+// CopySetTake: the schedule at tick at, the changes at or before it collapsed into the set in force (from at), then each change due past
+// it, as (from int64, copies byte) records. CopySetPut: R1's reader of those records (MembersTakeRecorded). A star join's recording
+// carries them today (StarJoinRecordCopies -> MembersRecorded); the state set's extra is R2's to move them into.
+// CopySetSum: what the step reads of it: the set at the checksum's tick and every change due past it (a parting names it as "copyset").
+namespace netplay_internal {
+void CopySetTake(std::vector<unsigned char> &out, std::int64_t at) {
+    std::vector<std::pair<std::int64_t, std::uint8_t>> entries{{at, CopiesAt(at)}};
+
+    for (const Change &c : g_members.due) {
+        if (c.from > at) {
+            entries.emplace_back(c.from, c.copies);
+        }
+    }
+    out.clear();
+    for (const auto &e : entries) {
+        const unsigned char *from = reinterpret_cast<const unsigned char *>(&e.first);
+
+        out.insert(out.end(), from, from + sizeof e.first);
+        out.push_back(e.second);
+    }
+}
+void CopySetPut(const unsigned char *data, std::size_t size, std::int64_t at) {
+    constexpr std::size_t                              kRecord = sizeof(std::int64_t) + 1;
+    std::vector<std::pair<std::int64_t, std::uint8_t>> entries;
+
+    for (std::size_t k = 0; k + kRecord <= size; k += kRecord) {
+        std::int64_t from = 0;
+
+        std::memcpy(&from, data + k, sizeof from);
+        entries.emplace_back(from, data[k + sizeof from]);
+    }
+    MembersTakeRecorded(entries, at);
+}
+std::uint32_t CopySetSum() {
+    const std::int64_t at = g_link.tick;
+    std::uint32_t      h = 2166136261u;
+    auto               fold = [&h](std::uint64_t v, int bytes) {
+        for (int k = 0; k < bytes; k++) {
+            h = (h ^ (std::uint32_t) ((v >> (8 * k)) & 0xFF)) * 16777619u;
+        }
+    };
+
+    fold(CopiesAt(at), 1);
+    for (const Change &c : g_members.due) {
+        if (c.from > at) {
+            fold((std::uint64_t) c.from, 8);
+            fold(c.copies, 1);
+        }
+    }
+    return h;
+}
+} // namespace netplay_internal
+// (a state file's checksum leaves it out, as the seats' part: a file is made with one copy set and loaded into another link's)
+COOP_STATE("copyset", .order = 280, .slot = coop::state::kSlotEvery, .sum_when = [] { return !netplay_internal::g_sum_without_seats; },
+           .sum = netplay_internal::CopySetSum, .part = &netplay_internal::g_parts.copyset);

@@ -2041,6 +2041,13 @@ bool NetplayHoldsJoinFrame() {
     return hold;
 }
 
+// R1 step 4's twin (DC_NETPLAY_MUTATE=split_skipped_in_replay): a joiner's replay makes no split (NetplayStarLeaverOut), as before step 4.
+namespace netplay_internal {
+bool SplitSkippedInReplay() {
+    return g_catch.active && NetplayMutated("split_skipped_in_replay");
+}
+} // namespace netplay_internal
+
 bool NetplayReplaying() {
     return g_catch.active && TakesState() && g_solo.on;
 }
