@@ -191,6 +191,8 @@ void CatchBlob(std::int64_t from, std::int64_t to, bool checkpoint, std::int64_t
     put(g_star_blob ? 1u | (std::uint32_t) blob_lanes << 16 : 0u, 4);
     // coop-presshook: a NEW word after the star words and the host's next copy set (the lanes' header bits stay theirs): the host's menu-press clock start for a star joiner
     put(g_star_blob && join >= 0 && g_test_press_start >= 0 ? (std::uint32_t) g_test_press_start : kNone, 4);
+    // coop-jointick: and the host's press clock's lockstep start (kNone: none, -1 there too), the joiner's after a resync (TestPressLockstepFrom)
+    put(g_star_blob && join >= 0 && TestPressLockstepFrom() >= 0 ? (std::uint32_t) TestPressLockstepFrom() : kNone, 4);
 
     // coop-localfix2: the sender's own pad (player 2's for her merge; the other's is at rest in a recording).
     const auto lane_pad = [](std::int64_t tick, int lane) -> const InputPadState & {
@@ -1038,6 +1040,7 @@ void CatchTake() {
     // coop-six wave 4 (4f): a star join's blob: both lanes (R1 step 2: the set at J and this copy's first own tick are the join's command's)
     const std::uint32_t lanes_word = get(4);
     const std::uint32_t star_press = get(4); // coop-presshook (CatchBlob)
+    const std::uint32_t star_press_lockstep = get(4); // coop-jointick (CatchBlob)
     const bool          both = (lanes_word & 1u) != 0;
 
     if (both && !g_catch.star_join) {
@@ -1048,6 +1051,7 @@ void CatchTake() {
     if (both && join != kNone) {
         g_catch.star_join_at = (std::int64_t) join;
         g_catch.star_press = star_press == kNone ? -1 : (std::int64_t) star_press;
+        g_catch.star_press_lockstep = star_press_lockstep == kNone ? -1 : (std::int64_t) star_press_lockstep;
         std::fprintf(stderr, "catchup: the last blob of a star join: J %lld\n", (long long) join);
     }
 

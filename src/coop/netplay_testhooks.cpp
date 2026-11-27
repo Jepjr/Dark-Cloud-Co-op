@@ -385,6 +385,8 @@ void TestMenuPresses() {
     // host's whole schedule on its copy alone, player 1's presses ~1440 ticks late there: OUT OF SYNC some 300 ticks after its join (wave 5's
     // test_sixperf_town_one_pc). Presses due before its J are past on that clock and never pressed there. DC_NETPLAY_MUTATE=presshook_own_anchor
     // (twin): its own start, as before.
+    const bool counted_before = start >= 0; // (coop-jointick: a clock started this tick spends the presses already past on it, below)
+
     if (start < 0 && g_test_press_adopt >= 0) {
         start = g_test_press_adopt;
         g_test_press_adopt = -1;
@@ -431,9 +433,15 @@ void TestMenuPresses() {
     if (static const bool from_six = TestEnvIs("DC_COOP_MENUPRESS_FROM_LOCKSTEP", "six"); start < 0 && from_six) {
         return;
     }
-    if (start < 0 && from_lockstep && g_test_lockstep_from >= 0) {
-        start = g_test_lockstep_from;
-        std::fprintf(stderr, "netplay: test: menu presses count from tick %lld (the lockstep)\n", (long long) start);
+    // coop-jointick: the group's lockstep start (a star joiner's is the host's, TestPressLockstepFrom), not this copy's own J: a resync
+    // starts the clock again on every copy, and a joiner that took its J there counted (J - the host's start) ticks behind the others
+    // (test_seed6 906: joins at 68/70/77/78 on a host clock from 46, a resync at 301, then every Cross 22-32 ticks late on players 3-6's
+    // copies, their town bodies and parked slots apart; 11-26's soak6-703 on main alike). A host with no catch-up lockstep (-1) counts
+    // from its plain play's first tick, and the joiner by the same rule.
+    if (const std::int64_t lockstep = TestPressLockstepFrom(); start < 0 && from_lockstep && lockstep >= 0) {
+        start = lockstep;
+        std::fprintf(stderr, "netplay: test: menu presses count from tick %lld (the lockstep%s)\n", (long long) start,
+                     g_test_press_lockstep != kPressLockstepOwn ? ", the host's" : "");
     }
     if (start < 0 && ((CoopPlainPlay() && CoopPartnerTarget(partner, nullptr, nullptr, nullptr)) || coop::MenuTownWalk())) {
         start = g_link.tick;
@@ -572,6 +580,15 @@ void TestMenuPresses() {
         if (parsed && since == when && bit != 0 && !replay && (!CoopWorldsApart() || NetplayMutated("press_spent_apart"))) {
             spent |= bit;
             spent_resyncs[index] = g_link.resyncs;
+        }
+        // coop-jointick: a clock that starts past a press (a star joiner on the host's clock: its J came after it) spends it too, as
+        // every copy that counted through it did: its first tick came, on the group's clock. Unspent, a resync's new clock pressed it
+        // again on the joiner's copy alone (test_presshook's early holds at 100/200 after the resync: OUT OF SYNC at the next compare).
+        // DC_NETPLAY_MUTATE=press_past_unspent (twin): unspent, as before.
+        if (parsed && !counted_before && when < since && bit != 0 && (spent & bit) == 0 && !CoopWorldsApart() && !NetplayMutated("press_past_unspent")) {
+            spent |= bit;
+            spent_resyncs[index] = g_link.resyncs;
+            std::fprintf(stderr, "netplay: test: player %d's %s at clock %ld came before this copy counted: spent\n", player, name, when);
         }
         if (parsed && since == when && replay) {
             std::fprintf(stderr, "netplay: test: player %d's %s at clock %ld came before the resync: not pressed again\n", player, name, when);
@@ -1850,6 +1867,10 @@ int NetplayTestEpoch() {
 
 std::int64_t NetplayTestSixFrom() {
     return g_test_six_from;
+}
+
+std::int64_t NetplayTestCopiesFrom(int n) {
+    return n >= 1 && n <= coop::kMaxPlayers ? g_test_copies_from[n] : -1;
 }
 
 std::int64_t NetplayTestLockstepFrom() {

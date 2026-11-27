@@ -7181,6 +7181,7 @@ static void SplitTalkCircleTick() {
 void CoopTalkIntoSlots() {
     GameBodyLoad(); // coop-p1body: the game's player's own member's body, loaded whatever the town's mode
     GameBodyEventTick();
+    CoopTestDesyncKnock(); // (test hook DC_NETPLAY_TEST_DESYNC_AT, coop-jointick: the town's tick too)
     // coop-ownbody: retail's own talk mode (apart, or alone; a linked talk walks from its slot, GameBodyStep): no walk steps him, so
     // his body follows the talk's player here (twin talk_body_toan: Toan stands in, GameBodyToanNeeded)
     if (Enabled() && (EdInteriorFlag == 0 ? ::GameMode == ED_MODE_TALK : g_indoor.mode == 3) && !Mutated("talk_body_toan")) {

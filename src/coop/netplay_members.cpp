@@ -5,6 +5,8 @@
 #include "coop/netplay_internal.hpp"
 #include "coop/coop_state.hpp"
 
+#include <bit>
+
 #include <cstring>
 
 namespace {
@@ -171,6 +173,10 @@ std::vector<MembersEntry> MembersEntries() {
 }
 
 std::int64_t g_test_six_from = -1; // (tests: the link tick all six copies first played in one lockstep, every copy alike; NetplayTestSixFrom)
+// coop-jointick (tests): the link tick the lockstep's set first held n copies (every copy alike: a joiner's J and its own set at J),
+// -1 not yet; DC_NETPLAY_TEST_DESYNC_AT=+N's anchor (CoopTestDesyncKnock)
+std::int64_t g_test_copies_from[coop::kMaxPlayers + 1] = {-1, -1, -1, -1, -1, -1, -1};
+COOP_LOCAL(g_test_copies_from, "tests: when the set first held n copies, this copy's own count of the agreed sets");
 
 // The lockstep's set becomes copies, holding from tick since (a copy that left it is at rest from that tick: the tick's take); a change due
 // for since or before is past.
@@ -179,6 +185,11 @@ void CopiesSet(std::uint8_t copies, std::int64_t since, int how) {
         const auto due = std::find_if(g_members.due.begin(), g_members.due.end(), [since](const Change &c) { return c.from == since; });
 
         how = due != g_members.due.end() ? due->how : 0;
+    }
+    for (int n = std::popcount(copies); n >= 1; n--) { // coop-jointick (NetplayTestCopiesFrom)
+        if (g_test_copies_from[n] < 0) {
+            g_test_copies_from[n] = since;
+        }
     }
     if (copies == 0x3F && g_test_six_from < 0) {
         g_test_six_from = since;

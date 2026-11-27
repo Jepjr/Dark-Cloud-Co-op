@@ -77,6 +77,7 @@ void CoopPartnerCameraTrace(long long tick); // coop-choosing: the partner camer
 // each tick after motionDrive; playing is whether the player is under control on the floor (no
 // pause, menu or event).
 void CoopStep(bool playing);
+void CoopTestDesyncKnock(); // (test hook DC_NETPLAY_TEST_DESYNC_AT: the dungeon's tick and the town's)
 
 // Draws the partner's shadow and model. DunMainDraw calls them beside the player's.
 void CoopDrawShadow();

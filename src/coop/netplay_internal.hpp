@@ -1250,6 +1250,7 @@ struct Catch {
     // coop-six wave 4 (4f): a star join's last blob (both lanes, StarJoinServe): J (R1 step 2: the set at J is the replay's own)
     std::int64_t                          star_join_at = -1; // coop-six6 (C3): J, from the last blob (NetplaySeatPlays: this copy's own body from J)
     std::int64_t                          star_press = -1; // coop-presshook: the host's menu-press clock start (DC_COOP_MENUPRESS), -1 none
+    std::int64_t                          star_press_lockstep = -1; // coop-jointick: the host's press clock's lockstep start, -1 none
     bool                                  star_lanes_said = false; // coop-six wave 4 (4g): the joiner said its blobs' lane count
     bool                                  star_join = false; // the joiner: its blobs are a star join's (both lanes: player 2 plays in them)
     // The joiner: the blob arriving, the last whole one (ids from 1), the pads held so far.
@@ -1848,6 +1849,7 @@ bool PadsHave(std::int64_t tick);
 void CopiesSet(std::uint8_t copies, std::int64_t since, int how = -1); // (below; how -1: the change due at since's, else none)
 bool TestStallOnPress(std::int64_t tick);
 extern std::int64_t g_test_six_from;
+extern std::int64_t g_test_copies_from[]; // coop-jointick (netplay_members.cpp)
 void CopiesCommit(std::int64_t tick);
 
 void CompareChecksum(std::int64_t frame, std::uint32_t theirs); // (below)
@@ -2025,6 +2027,9 @@ extern long        g_test_series_from;
 extern std::int64_t g_shot_due;
 extern int          g_shot_walk_after;
 extern std::int64_t g_test_lockstep_from;
+extern std::int64_t g_test_press_lockstep; // coop-jointick: the press clock's lockstep start (kPressLockstepOwn: this copy's own, g_test_lockstep_from)
+constexpr std::int64_t kPressLockstepOwn = -2;
+std::int64_t           TestPressLockstepFrom();
 
 bool StateFileLoadPending(); // coop-fixtures (below, with the state files)
 void TestMenuPresses();

@@ -1071,6 +1071,13 @@ void LeaveForState(const std::vector<unsigned char> &state, const char *cause, c
     int target = header.has_next ? header.leave_map : RestartTarget(header.mode, header.map_no, header.select_map_no);
 
     header.cause[sizeof header.cause - 1] = '\0';
+    // coop-jointick: a copy resynced for a desync it never saw itself (the host's compare came first: its resync reached this copy before
+    // the host's sum of that tick, so this copy's own compare never ran) says the desync too, from the host's word, as every copy that
+    // saw it does: each resynced copy's log has its OUT OF SYNC before its RESET, whichever compare ran first.
+    if (const char *oos = std::strstr(header.cause, "desync: OUT OF SYNC at tick "); cause == nullptr && oos != nullptr && g_link.desync_tick < 0) {
+        std::fprintf(stderr, "netplay: OUT OF SYNC at tick %lld (the host's word: %s)\n", std::atoll(oos + std::strlen("desync: OUT OF SYNC at tick ")),
+                     oos + std::strlen("desync: "));
+    }
     ZoneLeaveLog(target, cause != nullptr ? cause : header.cause[0] != '\0' ? header.cause : "(the host gave no cause)", site, false);
 
     // Both copies leave their mode on this tick, mid-frame, as the developer menu leaves it
@@ -1300,6 +1307,16 @@ long        g_test_series_from = -1;
 std::int64_t g_shot_due = -1;
 int          g_shot_walk_after = -1; // coop-joinlate: DC_COOP_SHOT_AFTER_WALK: the shot's N, due once the arrival walk has played out
 std::int64_t g_test_lockstep_from = -1; // coop-keydoor (tests): the tick the last catch-up's lockstep began on, -1 before one
+// coop-jointick (tests): DC_COOP_MENUPRESS_FROM_LOCKSTEP's lockstep start. The presses are the group's agreed input, so every copy
+// must count them from one start, again after every resync, by one rule on one input: a pair's catch-up starts both copies' lockstep
+// at its J alike (their own g_test_lockstep_from), but a star joiner's J is its own, the host's lockstep began elsewhere (or by no
+// catch-up at all, -1). So a star joiner takes the host's (CatchBlob), and its own J stays the other hooks' (NetplayTestLockstepFrom).
+std::int64_t g_test_press_lockstep = kPressLockstepOwn;
+COOP_LOCAL(g_test_press_lockstep, "tests: the press clock's lockstep start, the host's for a star joiner (CatchBlob); a state set must not put the host's 'own' on it");
+
+std::int64_t TestPressLockstepFrom() {
+    return g_test_press_lockstep == kPressLockstepOwn ? g_test_lockstep_from : g_test_press_lockstep;
+}
 } // namespace netplay_internal
 
 // coop-splashmove (Jep's 2026-10-26 case: Xiao walking about Norune while his copy showed its splash): the pads the link

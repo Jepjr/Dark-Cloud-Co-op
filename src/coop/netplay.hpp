@@ -100,6 +100,7 @@ int          NetplayTestEpoch(); // coop-resyncblack (tests)
 // frame to path at the end of the next frame (as DC_COOP_MENUSHOTS writes its frames).
 std::int64_t NetplayTestLockstepFrom();
 std::int64_t NetplayTestSixFrom(); // (tests: the link tick all six copies first played in one lockstep, -1 not yet)
+std::int64_t NetplayTestCopiesFrom(int n); // (tests, coop-jointick: the link tick the lockstep first held n copies, -1 not yet)
 void         NetplayTestShot(const char *path);
 // coop-houseoutframe (tests): a frame to a file is due at the end of this frame (its draws are the frame's).
 bool         NetplayTestShotPending();

@@ -715,6 +715,7 @@ void EnterLockstep(std::int64_t join) {
 
     g_link.tick = join;
     g_test_lockstep_from = join; // coop-keydoor (NetplayTestLockstepFrom)
+    g_test_press_lockstep = kPressLockstepOwn; // coop-jointick: a pair's J is both copies' (a star join's: the host's, below)
     g_link.floor_arrival = false; // coop-dungeonjoin: caught up (NetplayArrivalHold)
     // coop-arrivalfull: the arriver's arrival on the floor, from its start, on both copies (the one there first plays on).
     if (g_link.arrival_walk != 0) {
@@ -810,6 +811,10 @@ void EnterLockstep(std::int64_t join) {
         // coop-presshook: the menu presses' clock on the host's start (TestMenuPresses), not this copy's J
         g_test_press_adopt = NetplayMutated("presshook_own_anchor") ? -1 : g_catch.star_press;
         g_catch.star_press = -1;
+        // coop-jointick: and the press clock's lockstep start, the host's (its J is this copy's own: after a resync it counted from it,
+        // (J - the host's start) ticks behind every other copy: test_seed6 906). DC_NETPLAY_MUTATE=press_lockstep_own (twin): its own J.
+        g_test_press_lockstep = NetplayMutated("press_lockstep_own") ? kPressLockstepOwn : g_catch.star_press_lockstep;
+        g_catch.star_press_lockstep = -1;
     } else if (!g_catch.star_join) {
         // R1 step 7 (Jep 11-26): a pair's catch-up: no lockstep S..J (an empty set from the sender's catch-up start, Begin, and the taker's
         // first piece, CatchReceiveChunk), both copies from J, on both copies at the tick.

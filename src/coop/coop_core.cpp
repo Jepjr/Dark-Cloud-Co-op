@@ -2724,6 +2724,28 @@ void StepSeatBodies(bool playing) {
     }
 }
 
+// coop-entrance2 test hook (DC_NETPLAY_TEST_DESYNC_AT=N, the cave's desync path): copy 2's game random knocked once at link tick N,
+// so the next checksum parts the copies and the link resyncs as after a real desync (read each tick: no test switch in the state set).
+// coop-jointick: the town's tick asks too (CoopTalkIntoSlots; CoopStep is the dungeon's), once a tick whichever asks first.
+void CoopTestDesyncKnock() {
+    // (=+N, coop-jointick: N ticks after the lockstep first held three copies, a third's join, every copy's one tick: no wall time)
+    static const char *desync_at = TestEnv("DC_NETPLAY_TEST_DESYNC_AT");
+    static long long   knocked = -1;
+
+    if (desync_at == nullptr || NetplayLocalPlayer() <= 1) {
+        return;
+    }
+    const bool      after_three = desync_at[0] == '+';
+    const long long three = after_three ? (long long) NetplayTestCopiesFrom(3) : 0;
+    const long long at = std::atoll(desync_at + (after_three ? 1 : 0)) + three;
+
+    if ((!after_three || three >= 0) && (long long) NetplayLinkTick() == at && knocked != at) {
+        knocked = at;
+        PortRandSetState(PortRandState() ^ 0x5a5a5a5au);
+        std::fprintf(stderr, "netplay: test: copy 2's game random knocked at link tick %lld (a desync)\n", at);
+    }
+}
+
 void CoopStep(bool playing) {
     CoopPerfScope perf(kCoopPerfStep); // coop: perf
     // coop-fpsound test hooks. DC_COOP_TEST_FP_TRACE=1: every 10 link ticks, player 1's view, down, lock, motion, heading and place,
@@ -2792,13 +2814,7 @@ void CoopStep(bool playing) {
         was_event = event;
     }
 
-    // coop-entrance2 test hook (DC_NETPLAY_TEST_DESYNC_AT=N, the cave's desync path): copy 2's game random knocked once at link tick N,
-    // so the next checksum parts the copies and the link resyncs as after a real desync (read each tick: no test switch in the state set).
-    if (const char *desync_at = TestEnv("DC_NETPLAY_TEST_DESYNC_AT"); desync_at != nullptr && NetplayLocalPlayer() > 1 &&
-                                                                      NetplayLinkTick() == std::atoll(desync_at)) {
-        PortRandSetState(PortRandState() ^ 0x5a5a5a5au);
-        std::fprintf(stderr, "netplay: test: copy 2's game random knocked at link tick %s (a desync)\n", desync_at);
-    }
+    CoopTestDesyncKnock();
     StandInWeaponStep(); // coop: p2weapon
     ArrivalTrailTick();  // coop-arrivalfull: this copy's own arrival, recorded
     ArrivalWalkTick();   // coop-arrivalfull: the arriver's, played again
