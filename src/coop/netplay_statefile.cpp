@@ -1,6 +1,7 @@
 // netplay_statefile.cpp: state files and serve jobs (tests start at a saved moment).
 // (R0, Jep 11-26: out of netplay.cpp, no behaviour change.)
 #include "coop/netplay_internal.hpp"
+#include "coop/coop_state.hpp"
 
 namespace {
 
@@ -61,20 +62,12 @@ void StatePartsLine(const char *what) {
 // coop-atlasync carried here too, is her copy's engine now, never in the set.) DC_NETPLAY_MUTATE=file_motion_stale (twin): none.
 void StateFileTakeParts() {
     std::fprintf(stderr, "coop-state: the file's take at tick %lld (mode %d)\n", (long long) StateTick(), (int) mode);
-    if (mode == GAME_MODE_DUNGEON && !NetplayMutated("file_motion_stale")) {
-        coop::PartnerMotionTake();
-    }
     // coop-fx51c (housecam, 2026-11-04: on the town-door fixture her eye jumped 749 in a frame through his house-exit merge): in a
-    // town her place, camera and pause go with the state set as a merge's take has them (CoopTownSyncTake, CoopP2TownPauseTake).
-    // A file took none, so every town fixture's load put her away ("it had none") and placed her again beside Toan (town load:
-    // first), on the town-door fixture under the porch he stands on (y 50 against his 71), not where the file's copy had her.
-    // (Its twin, DC_NETPLAY_MUTATE=file_town_unplaced, drops them at the load: StateFileApply.)
-    if (mode == GAME_MODE_EDIT) {
-        CoopTownSyncTake();
-        CoopP2TownPauseTake();
-        CoopGeoramaSyncTake(); // coop-stage4 r4
-    }
-    CoopScriptMenuSyncTake(); // coop-small2 (a file takes none open: its record cleared)
+    // town her place, camera and pause go with the state set as a merge's take has them. A file took none, so every town fixture's
+    // load put her away ("it had none") and placed her again beside Toan, not where the file's copy had her. (Its twin,
+    // DC_NETPLAY_MUTATE=file_town_unplaced, drops them at the load.) R2: the registry's takes, a file's (coop_state.hpp: the town's
+    // parts in a town alone, the motion clock on a floor, a script's menu always).
+    coop::state::BeforeTake(coop::state::TakeFor::File);
 }
 
 void StateFileSave(StateFileSpec &spec) {

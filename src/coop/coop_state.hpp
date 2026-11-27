@@ -1,0 +1,89 @@
+#pragma once
+
+// coop_state.hpp: the co-op state registry (R2, Jep 11-26; debug\notes\r2-design.md).
+//
+// One registration per co-op state block, beside the block's code. What a joiner, a resync and a state file get from the co-op
+// modules, and what the lockstep's checksum compares of them, is read from this list and nowhere else:
+//   - the resync's carried parts (CarriedTake/Put/Hash/Say: the blocks with carried_*),
+//   - the state set's extras (SnapExtras: the blocks with extra),
+//   - the take hooks (a join's take and a state file's: take), the apply's keep-own and put hooks (before_apply, keep_after,
+//     put_after),
+//   - the checksum's co-op module parts (SumSlot: the blocks with sum, at their slot).
+// Each walk goes in (order, name) order, so a list's order is the blocks' order numbers. A block's hooks touch that block alone,
+// so the order between two blocks' hooks of one kind does not matter, but the wire's order (carried parts, extras) and the sum's
+// fold order do: those keep the order numbers they had as hand lists (step 1: no behaviour change).
+// Class: Shared (both copies must agree: carried and compared), Local (each copy's own: a keep-own hook puts it back after an
+// apply), Const (written once, alike everywhere). Raw blocks (a static's address and size, for the state set's regions and the
+// lint) come in step 2.
+// DC_COOP_TEST_STATE_LIST=1 (tests): the list said once, at its first use ("coop-state: block ..." lines, then a count).
+// DC_COOP_MUTATE=state_drop=<name> (twin; spaces in the name as "_"): that block left out of every walk.
+
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
+namespace coop::state {
+
+enum class Class : std::uint8_t { Shared, Local, Const };
+enum class TakeFor : std::uint8_t { Join, File }; // a join's (or a merge's) take of the state set, or a state file's
+enum Slot : std::uint8_t {
+    kSlotNone = 0,
+    kSlotBag,   // after the party's status: player 2's bag, the fish pools (in co-op with own bags)
+    kSlotMenus, // the co-op menus' glue (with the co-op menus on)
+    kSlotTown,  // in a town: its modes, the ponds
+    kSlotEvery, // every tick: the in-menu bits, the presentation, the test seats
+};
+
+struct Block {
+    const char *name = nullptr; // unique; a carried part's name is its wire name (15 characters at most)
+    const char *file = nullptr; // __FILE__
+    int         order = 0;
+    Class       cls = Class::Shared;
+    const char *why = nullptr; // Local, Const: the reason
+
+    // The resync's carried part: its hash (read by the checksum's stage 1), its bytes out and in.
+    std::uint32_t (*carried_hash)() = nullptr;
+    void (*carried_take)(std::vector<unsigned char> &out) = nullptr;
+    void (*carried_put)(const unsigned char *data, std::size_t size) = nullptr;
+
+    // The state set's extra: its id on the wire and its bytes (nullptr: not carried this time).
+    std::uint64_t extra_id = 0;
+    unsigned char *(*extra)(std::size_t *size) = nullptr;
+
+    // Before a take; around an apply: keep-own before and right after the set's bytes land, then the put (applied: the set read).
+    void (*take)(TakeFor kind) = nullptr;
+    void (*before_apply)() = nullptr;
+    void (*keep_after)() = nullptr;
+    void (*put_after)(bool applied) = nullptr;
+
+    // The checksum: at slot, when sum_when (or always), sum() is folded in and kept in *part (the desync report's field).
+    Slot slot = kSlotNone;
+    bool (*sum_when)() = nullptr;
+    std::uint32_t (*sum)() = nullptr;
+    std::uint32_t *part = nullptr;
+};
+
+struct Reg {
+    explicit Reg(const Block &block);
+};
+
+// Every block, in (order, name) order, those a twin dropped left out.
+const std::vector<const Block *> &Blocks();
+
+// Folds the checksum's parts of slot into value (FNV-1a over each part's 32 bits, as the hand list did).
+void SumSlot(std::uint32_t &value, Slot slot);
+
+void BeforeTake(TakeFor kind);
+void BeforeApply();
+void KeepAfter();
+void PutAfter(bool applied);
+
+} // namespace coop::state
+
+#define COOP_STATE_CAT2(a, b) a##b
+#define COOP_STATE_CAT(a, b) COOP_STATE_CAT2(a, b)
+// One block: COOP_STATE("name", .order = 10, .carried_hash = ...): the fields in Block's order (designated initializers).
+#define COOP_STATE(block_name, ...)                                                                                                \
+    static const ::coop::state::Reg COOP_STATE_CAT(coop_state_reg_, __LINE__) {                                                   \
+        ::coop::state::Block { .name = block_name, .file = __FILE__, __VA_ARGS__ }                                                   \
+    }

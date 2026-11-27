@@ -1,6 +1,7 @@
 // netplay_checksum.cpp: the lockstep's checksum, its parts and their compare.
 // (R0, Jep 11-26: out of netplay.cpp, no behaviour change.)
 #include "coop/netplay_internal.hpp"
+#include "coop/coop_state.hpp"
 
 namespace {
 
@@ -28,6 +29,32 @@ namespace netplay_internal {
 
 Parts g_parts;
 Parts g_parts_at[8];
+
+} // namespace netplay_internal
+namespace {
+
+bool InTown() {
+    return mode == GAME_MODE_EDIT;
+}
+
+// R2 (Jep 11-26): the checksum's co-op module parts, the registry's blocks with a sum (coop_state.hpp), folded at their slot in
+// their order, each kept in its Parts field for the desync's report. (The fish pools' part is registered with its carried part.)
+COOP_STATE("bag", .order = 75, .slot = coop::state::kSlotBag, .sum_when = coop::OwnBags, .sum = coop::InventoryHash, .part = &g_parts.p2_bag); // coop-inventory: player 2's bag and gilda
+COOP_STATE("menus", .order = 220, .slot = coop::state::kSlotMenus, .sum_when = coop::MenusOn, .sum = coop::MenuHash, .part = &g_parts.menus);
+// coop-town: the town's mode and each player's own pause, Georama and menus (CoopTownModeSum). The town's player stands still
+// through them, so a copy that alone paused or built (a press one copy lost) kept the rest in sync.
+COOP_STATE("town modes", .order = 230, .slot = coop::state::kSlotTown, .sum_when = InTown, .sum = CoopTownModeSum, .part = &g_parts.town_modes);
+COOP_STATE("pond", .order = 240, .slot = coop::state::kSlotTown, .sum_when = InTown, .sum = CoopPondHash, .part = &g_parts.pond); // coop-pondfish
+// coop-localmenu: every player's in-menu bits (the step reads them for standing still, the pause, the stand-aside).
+COOP_STATE("menu bits", .order = 250, .slot = coop::state::kSlotEvery, .sum = coop::ActorMenuBits, .part = &g_parts.in_menu);
+// coop-opt7: every player's own presentation (the step reads it: the opener stands still, out of harm, counts as paused).
+COOP_STATE("present", .order = 260, .slot = coop::state::kSlotEvery, .sum = coop::PresentHash, .part = &g_parts.present);
+// coop-six wave 2b (tests): the test seats' agreed pads, read only with seats (two players' sums as before).
+COOP_STATE("seats", .order = 270, .slot = coop::state::kSlotEvery,
+           .sum_when = [] { return (SeatsOn() || StarCopiesAt(g_link.tick)) && !g_sum_without_seats; }, .sum = SeatsHash, .part = &g_parts.seats);
+
+} // namespace
+namespace netplay_internal {
 
 // coop-p2body: every part of stage 2 (the partner) on this copy, field by field, so two copies' lines show which one parts.
 void ReplayStageTwoSay(std::int64_t tick, const char *how) {
@@ -259,19 +286,14 @@ std::uint32_t Checksum() {
 
     // coop-inventory: player 2's bag and gilda, which the party status does not hold; in the dump after
     // the status.
+    // R2: the registry's parts at kSlotBag: the bag (InventoryHash), the fish pools (coop-fishpools).
     if (coop::OwnBags()) {
-        g_parts.p2_bag = coop::InventoryHash();
-        hash.Add(g_parts.p2_bag);
         coop::InventoryBytes(g_status);
-        g_parts.fish_pools = coop::FishPoolsHash(); // coop-fishpools
-        hash.Add(g_parts.fish_pools);
     }
+    coop::state::SumSlot(hash.value, coop::state::kSlotBag);
 
-    // coop-menus: the co-op menus' glue (coop_menu.cpp MenuHash), in co-op.
-    if (coop::MenusOn()) {
-        g_parts.menus = coop::MenuHash();
-        hash.Add(g_parts.menus);
-    }
+    // coop-menus: the co-op menus' glue (coop_menu.cpp MenuHash), in co-op (R2: the registry's kSlotMenus).
+    coop::state::SumSlot(hash.value, coop::state::kSlotMenus);
 
     // In a town, where the dungeon's player and monsters stand still, the town's player.
     if (mode == GAME_MODE_EDIT && MainChara.frame != nullptr) {
@@ -316,24 +338,11 @@ std::uint32_t Checksum() {
 
     // coop-town: the town's mode and each player's own pause, Georama and menus (CoopTownModeSum). The town's player
     // stands still through them, so a copy that alone paused or built (a press one copy lost) kept the rest in sync.
-    if (mode == GAME_MODE_EDIT) {
-        g_parts.town_modes = CoopTownModeSum();
-        hash.Add(g_parts.town_modes);
-        g_parts.pond = CoopPondHash(); // coop-pondfish: the boards' ponds, one for every fisher at a board
-        hash.Add(g_parts.pond);
-    }
+    // (R2: the registry's kSlotTown: the town's modes, the ponds)
+    coop::state::SumSlot(hash.value, coop::state::kSlotTown);
 
-    // coop-localmenu: every player's in-menu bits (the step reads them for standing still, the pause, the stand-aside).
-    g_parts.in_menu = coop::ActorMenuBits();
-    hash.Add(g_parts.in_menu);
-    // coop-opt7: every player's own presentation (the step reads it: the opener stands still, out of harm, counts as paused).
-    g_parts.present = coop::PresentHash();
-    hash.Add(g_parts.present);
-    // coop-six wave 2b (tests): the test seats' agreed pads, read only with seats (two players' sums as before).
-    if ((SeatsOn() || StarCopiesAt(g_link.tick)) && !g_sum_without_seats) {
-        g_parts.seats = SeatsHash();
-        hash.Add(g_parts.seats);
-    }
+    // R2: the registry's kSlotEvery: every player's in-menu bits, the presentation, the test seats' pads.
+    coop::state::SumSlot(hash.value, coop::state::kSlotEvery);
 
     // The partner's member, pad 2's pick and its time lying down (each member's), and who has the
     // Georama editor: state the positions and life above miss until it moves someone.
