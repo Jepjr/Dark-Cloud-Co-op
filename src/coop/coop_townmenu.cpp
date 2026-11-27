@@ -266,7 +266,7 @@ bool Linked() {
     float at[3];
 
     return Enabled() && NetplayLocalPlayer() != 0 && mode == kTownMode && (EdInteriorFlag == 0 || (CoopTownIndoorPose(at) && !Mutated("no_indoor_menu"))) &&
-           (!CoopWorldsApart() || (NetplayCatchupStepsAlike() && !Mutated("catchupmenu_apart")));
+           (!CoopWorldsApart() || (NetplayStepsAlike() && !Mutated("catchupmenu_apart"))); // (R1 11-27: the schedule's window)
 }
 
 // The town (or the room) walks: player 1 is in none of his own modes, so her menu may open.

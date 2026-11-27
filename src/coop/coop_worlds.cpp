@@ -2745,7 +2745,7 @@ void Scan(std::chrono::steady_clock::time_point now) {
     // coop-catchuprace: nor once the catch-up's lockstep has begun (either copy, up to its merge tick): both copies play the
     // same ticks now, and her slots, the host's save, would go back as stale "changes" over a late record the lockstep applies.
     const bool catching_up = (Player() == 2 && NetplayNoLockstep()) || // (R1 step 6; the lockstep's own, LinkedByCatchup, step 7b's)
-                             (NetplayLinkedByCatchup() && !Mutated("late_slot_direct"));
+                             (NetplaySetByCatchup() && !Mutated("late_slot_direct")); // (R1 11-27: the schedule's)
 
     for (int r = 0; g_sync.on && !catching_up && r < kRegions; r++) {
         for (int i = 0; i < kRegionCount[r] && i < (int) g_sync.baseline[r].size(); i++) {
@@ -6052,6 +6052,111 @@ static void BoardForTest(std::int64_t tick) {
     }
 }
 
+// The merge: a link that came up while apart, together again (CoopWorldsTick's, and a star joiner's at its state set's apply).
+static void MergeTogether(std::int64_t tick, std::chrono::steady_clock::time_point now) {
+    char where[96];
+    char line[200];
+
+    // Test hook (DC_WORLDS_TEST_REFUSE_MERGES=N): this copy drops the first N merges' links at once, as a link that
+    // came up on one copy only does under a bad network (the harsh lag run, 2026-10-21): the other's merge does not hold.
+    static const int refuse = TestEnvInt("DC_WORLDS_TEST_REFUSE_MERGES", 0);
+    static int       refused = 0;
+
+    if (refused < refuse) {
+        refused++;
+        std::snprintf(line, sizeof line, "test: refusing merge %d of %d (the link is dropped at once)", refused, refuse);
+        Log(line);
+        OtherRow().peer_ready = false;
+        NetplayGoApart("test: a merge refused");
+        return;
+    }
+
+    // A test's floor hooks, run alone while apart, stop: they press pad 1 on this copy only.
+    NetplayTestFloorMerged();
+
+    PickJoinMerged(); // coop-cutscenejoin: a join from this copy's own arrival: its floor counts as started from here
+    Describe(Here(), where, sizeof where);
+    g_state.merges++;
+    g_state.merge_tick = tick; // coop-heldscene
+    // coop-pt1109a: and who started a door or exit is the pair's from here, whatever a copy kept from before (a link that dropped
+    // with her event just started, DropApart).
+    if (!Mutated("starter_kept_apart")) {
+        g_town_starter = 1;
+    }
+    std::snprintf(line, sizeof line, "merged at link tick %lld %s: together again (this copy player %d, the %s)", (long long) tick, where,
+                  Player(), g_state.stayer ? "one that stayed" : "one that left");
+    Log(line);
+    QuestStageAtMerge(); // coop-pt1111e (test hook)
+    slotsync::BagDump("merged");
+    g_merge_face_at = tick + 30;
+    // Merged inside a building: the merge's load puts both in the town outside, so both go back in on their
+    // first walk (CoopWorldsReenterBuilding). DC_WORLDS_MUTATE=no_reenter (twin): they stay outside.
+    const Zone merged_at = Here();
+
+    // coop-housemerge: a catch-up merge loads nothing (the host plays on inside, the joiner came in by his door), so
+    // both are inside already: going back in on their first walk out sent them in again (OUT OF SYNC, 2026-10-25).
+    // DC_WORLDS_MUTATE=reenter_after_catchup (twin): as before.
+    const bool loads = !NetplaySetByCatchup() || Mutated("reenter_after_catchup"); // (R1 11-27: the schedule's)
+
+    g_reenter_building = merged_at.mode == GAME_MODE_EDIT && merged_at.floor > 0 && loads && !Mutated("no_reenter") ? merged_at.floor : 0;
+
+    // coop-housemerge: a merge inside that holds without a load (a catch-up: the host plays on inside) has her placed in
+    // the room on both copies; a merge whose load follows places her again anyway.
+    // coop-houseenter (Jep, 2026-10-27: "the camera jump was when P1 entered the house"): not after a merge by her state
+    // (she was in the room first): she stands where she stood and her camera goes on as it was, on both copies (his took
+    // her place and her camera with her state set). Placing her again put her camera back on the room's, his Toan's.
+    if (merged_at.mode == GAME_MODE_EDIT && merged_at.floor > 0 && NetplayStayerMerge() && !Mutated("stayer_outdoors")) {
+        Log("merged inside by her state: she stays where she stood");
+        // coop-heldscene: a room's story arrival her copy held (coop-p2scene) is his: it plays on the first walk step
+        // (CoopWorldsArrivalAgain).
+        g_state.arrival_again = !Mutated("held_scene_lost");
+        g_state.arrival_again_zone = merged_at;
+    } else if (merged_at.mode == GAME_MODE_EDIT && merged_at.floor > 0 && NetplayJoinsRunningSet() && !coop::Mutated("seat_side_own")) { // (R1 11-27: the schedule's)
+        // coop-six6 (wave 4's door item: a mid-room join): a copy that joined a running group in a room (a star join) took every body's
+        // place and side of the door with the group's state set; the pair's room merge (TownMergedIndoors: her side reset, the merge's
+        // stand, which only the pair that merged has) placed player 2 again beside Toan on this copy alone: OUT OF SYNC.
+        // DC_COOP_MUTATE=seat_side_own (twin, coop_town's with it): as a pair's merge, as before.
+        Log("merged into the group in the room (a star join): every body stands as the group's state set has it");
+    } else if (merged_at.mode == GAME_MODE_EDIT && merged_at.floor > 0) {
+        coop::TownMergedIndoors();
+    } else if (merged_at.mode == GAME_MODE_EDIT && NetplayLinkedBySnapshot()) {
+        coop::TownMergedOutdoors();
+    }
+    g_state.apart = false;
+    g_state.dropped = false; // coop-apartsync
+    g_merge_state_in = false; // coop-localfix
+    FollowApart(); // coop-dungeonp2
+    g_state.merged_stayer = g_state.stayer;
+    g_state.stayer = false;
+    g_state.merged_first_here = g_state.first_here;
+    g_state.first_here = false;
+    g_state.status[0] = '\0';
+    g_state.merge_pending = true;
+    // A gate held for this merge stays held until the merge's reload takes this copy off the floor: a merge that does
+    // not hold (the other copy refused the link) must not let this copy's gate go on alone (harsh lag run, 2026-10-21).
+    // DC_WORLDS_MUTATE=release_hold lets it go at the merge, as before (w-world-split -Case next-floor -RefuseMerges 1 twin).
+    if (Mutated("release_hold")) {
+        g_state.floor_hold = false;
+    }
+    g_state.merged_at = now;
+}
+
+// R1 (Jep 11-27; coop-six6 C3, sixint round 9): a copy taking a running group's state set (a star join, a player back into its group) is in
+// the group's world from the set's apply: its worlds merge there, before its first replayed tick's step, not on its next worlds tick (that
+// frame's had run before the apply, so the first replayed tick played "apart": player 2's body unstepped and untargetable, her town body not
+// shown, on that copy alone). The merge alone, not the whole worlds tick (that replayed player 2's own pending door Cross on her copy).
+// DC_COOP_MUTATE=star_replay_partner_apart (twin, coop_core's and coop_town's reads both): on the next worlds tick, as before.
+void CoopWorldsJoinedGroupApplied(std::int64_t tick) {
+    if (!On() || Player() == 0 || !g_state.apart || !NetplayJoinsRunningSet() || NetplayHostRelaysOnly() || coop::Mutated("star_replay_partner_apart")) {
+        return;
+    }
+    g_state.up = true;
+    g_state.was_linked = NetplayPartnerLinked();
+    g_state.tick = tick;
+    Log("the group's state set applied: the worlds merge at its apply, before its first replayed tick");
+    MergeTogether(tick, std::chrono::steady_clock::now());
+}
+
 void CoopWorldsTick(bool up, std::int64_t tick) {
     BoardForTest(NetplayLinkTick()); // coop-staleaudit (a test hook)
     g_alive_player = Player(); // coop-hostquit: for CoopWorldsKeepaliveApart, on the keepalive's thread
@@ -6442,91 +6547,7 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
     // A link that came up while apart is the merge (CoopWorldsMayLink let it start): together again.
     // (coop-six wave 4, the host-less group H1: the host apart with its link up only to relay the joiners' group merges with no one by it)
     if (g_state.apart && up && !NetplayHostRelaysOnly()) {
-        char where[96];
-        char line[200];
-
-        // Test hook (DC_WORLDS_TEST_REFUSE_MERGES=N): this copy drops the first N merges' links at once, as a link that
-        // came up on one copy only does under a bad network (the harsh lag run, 2026-10-21): the other's merge does not hold.
-        static const int refuse = TestEnvInt("DC_WORLDS_TEST_REFUSE_MERGES", 0);
-        static int       refused = 0;
-
-        if (refused < refuse) {
-            refused++;
-            std::snprintf(line, sizeof line, "test: refusing merge %d of %d (the link is dropped at once)", refused, refuse);
-            Log(line);
-            OtherRow().peer_ready = false;
-            NetplayGoApart("test: a merge refused");
-            return;
-        }
-
-        // A test's floor hooks, run alone while apart, stop: they press pad 1 on this copy only.
-        NetplayTestFloorMerged();
-
-        PickJoinMerged(); // coop-cutscenejoin: a join from this copy's own arrival: its floor counts as started from here
-        Describe(Here(), where, sizeof where);
-        g_state.merges++;
-        g_state.merge_tick = tick; // coop-heldscene
-        // coop-pt1109a: and who started a door or exit is the pair's from here, whatever a copy kept from before (a link that dropped
-        // with her event just started, DropApart).
-        if (!Mutated("starter_kept_apart")) {
-            g_town_starter = 1;
-        }
-        std::snprintf(line, sizeof line, "merged at link tick %lld %s: together again (this copy player %d, the %s)", (long long) tick, where,
-                      Player(), g_state.stayer ? "one that stayed" : "one that left");
-        Log(line);
-        QuestStageAtMerge(); // coop-pt1111e (test hook)
-        slotsync::BagDump("merged");
-        g_merge_face_at = tick + 30;
-        // Merged inside a building: the merge's load puts both in the town outside, so both go back in on their
-        // first walk (CoopWorldsReenterBuilding). DC_WORLDS_MUTATE=no_reenter (twin): they stay outside.
-        const Zone merged_at = Here();
-
-        // coop-housemerge: a catch-up merge loads nothing (the host plays on inside, the joiner came in by his door), so
-        // both are inside already: going back in on their first walk out sent them in again (OUT OF SYNC, 2026-10-25).
-        // DC_WORLDS_MUTATE=reenter_after_catchup (twin): as before.
-        const bool loads = !NetplayLinkedByCatchup() || Mutated("reenter_after_catchup");
-
-        g_reenter_building = merged_at.mode == GAME_MODE_EDIT && merged_at.floor > 0 && loads && !Mutated("no_reenter") ? merged_at.floor : 0;
-
-        // coop-housemerge: a merge inside that holds without a load (a catch-up: the host plays on inside) has her placed in
-        // the room on both copies; a merge whose load follows places her again anyway.
-        // coop-houseenter (Jep, 2026-10-27: "the camera jump was when P1 entered the house"): not after a merge by her state
-        // (she was in the room first): she stands where she stood and her camera goes on as it was, on both copies (his took
-        // her place and her camera with her state set). Placing her again put her camera back on the room's, his Toan's.
-        if (merged_at.mode == GAME_MODE_EDIT && merged_at.floor > 0 && NetplayStayerMerge() && !Mutated("stayer_outdoors")) {
-            Log("merged inside by her state: she stays where she stood");
-            // coop-heldscene: a room's story arrival her copy held (coop-p2scene) is his: it plays on the first walk step
-            // (CoopWorldsArrivalAgain).
-            g_state.arrival_again = !Mutated("held_scene_lost");
-            g_state.arrival_again_zone = merged_at;
-        } else if (merged_at.mode == GAME_MODE_EDIT && merged_at.floor > 0 && NetplayLinkedByStarJoin() && !coop::Mutated("seat_side_own")) {
-            // coop-six6 (wave 4's door item: a mid-room join): a copy that joined a running group in a room (a star join) took every body's
-            // place and side of the door with the group's state set; the pair's room merge (TownMergedIndoors: her side reset, the merge's
-            // stand, which only the pair that merged has) placed player 2 again beside Toan on this copy alone: OUT OF SYNC.
-            // DC_COOP_MUTATE=seat_side_own (twin, coop_town's with it): as a pair's merge, as before.
-            Log("merged into the group in the room (a star join): every body stands as the group's state set has it");
-        } else if (merged_at.mode == GAME_MODE_EDIT && merged_at.floor > 0) {
-            coop::TownMergedIndoors();
-        } else if (merged_at.mode == GAME_MODE_EDIT && NetplayLinkedBySnapshot()) {
-            coop::TownMergedOutdoors();
-        }
-        g_state.apart = false;
-        g_state.dropped = false; // coop-apartsync
-        g_merge_state_in = false; // coop-localfix
-        FollowApart(); // coop-dungeonp2
-        g_state.merged_stayer = g_state.stayer;
-        g_state.stayer = false;
-        g_state.merged_first_here = g_state.first_here;
-        g_state.first_here = false;
-        g_state.status[0] = '\0';
-        g_state.merge_pending = true;
-        // A gate held for this merge stays held until the merge's reload takes this copy off the floor: a merge that does
-        // not hold (the other copy refused the link) must not let this copy's gate go on alone (harsh lag run, 2026-10-21).
-        // DC_WORLDS_MUTATE=release_hold lets it go at the merge, as before (w-world-split -Case next-floor -RefuseMerges 1 twin).
-        if (Mutated("release_hold")) {
-            g_state.floor_hold = false;
-        }
-        g_state.merged_at = now;
+        MergeTogether(tick, now);
         return;
     }
 
@@ -18003,21 +18024,20 @@ void CoopWorldsSimTick() {
     // play (her arrival held black), so it ran in the catch-up's replay of his recorded ticks, on her copy alone: her member the
     // game's player there, his state's Toan on his copy, OUT OF SYNC 40 ticks later. A copy taking the other's state replays the
     // other's play: its own arrival's change is not in it (the state set says who plays whom). Dropped, not held: once linked the
-    // pair is together and the change is apart play only. DC_WORLDS_MUTATE=become_in_catchup (twin): it runs, as before.
-    if (g_become_due && g_state.apart && NetplayReplaying() && !Mutated("become_in_catchup")) {
+    // pair is together and the change is apart play only.
+    // R1 (Jep 11-27): by the schedule, not this copy's role: a tick with no lockstep in a catch-up (S..J is an empty set on both copies,
+    // R1 step 7a) drops it; the taker's ticks before its apply are overwritten by the state set, so dropping there too changes nothing.
+    // (coop-b9arrive's guard below, the sender's, is this one now: one rule for both ends, one twin: DC_WORLDS_MUTATE=become_in_her_merge
+    // runs the change, as before; proved on test_entrance's her-walk-in row, OUT OF SYNC. become_in_catchup, the same switch, went 11-27:
+    // the gate pick's return row merges by his snapshot now, the change after the apply, so that row shows nothing.)
+    if (g_become_due && g_state.apart && NetplayNoLockstep() && !Mutated("become_in_her_merge")) {
         g_become_due = false;
-        std::fprintf(stderr, "worlds: arriving: this copy (player %d) takes the other's state: its own member change is dropped\n", Player());
+        std::fprintf(stderr, "worlds: arriving: this copy (player %d) is in a catch-up (no lockstep at this tick): its own member change is dropped\n", Player());
         std::fflush(stderr);
     }
-    // coop-b9arrive (Jep's rc1 B9): so too on the copy that SENT its state, her floor's start coming after her merge began (her
-    // walk-in ended inside the catch-up): her state set (taken mid-walk-in) says who plays whom (the handover above), which his copy
-    // replays without this change; run here alone it made her member the game's player again, his the partner. Dropped, as the
-    // taker's. DC_WORLDS_MUTATE=become_in_her_merge (twin): it runs, as before.
-    if (g_become_due && g_state.apart && g_merge_state_in && NetplayNoLockstep() && !Mutated("become_in_her_merge")) { // (R1 step 6)
-        g_become_due = false;
-        std::fprintf(stderr, "worlds: arriving: this copy (player %d) sent its state to the merge under way: its own member change is dropped\n", Player());
-        std::fflush(stderr);
-    }
+    // coop-b9arrive (Jep's rc1 B9): so too on the copy that SENT its state, her floor's start coming after her merge began (her walk-in ended
+    // inside the catch-up): her state set says who plays whom, which his copy replays without the change. R1 (Jep 11-27): the guard above
+    // (a tick with no lockstep) is this one too; DC_WORLDS_MUTATE=become_in_her_merge (twin) runs the change there, as before.
 
     // coop-menutpose (the developer's rc4 playtest: "if P1 leaves while P2 has the menu open, they get warped to the floor exit and stuck in a
     // T-pose; when they close the menu, they're right where they were"): the split with her own menu open leaves her stay waiting

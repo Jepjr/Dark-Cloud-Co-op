@@ -1835,6 +1835,9 @@ void SnapFrameStart() {
         std::chrono::steady_clock::now() - g_snap.due_at > std::chrono::milliseconds(scene_wait_ms)) {
         g_snap.take_due = false;
         g_snap.refused = true;
+        if (!g_solo.replay && !g_catch.star_join) {
+            MembersAlikeFrom(g_link.tick, g_link.source, "no quiet frame: the pads from tick 0");
+        }
         std::fprintf(stderr, "catchup: no quiet frame for %d ms (a scene under way: mode %d, task %d): the pads from tick 0 instead\n", scene_wait_ms,
                      (int) mode, (int) gameTask);
     }
@@ -1912,6 +1915,9 @@ void SnapFrameStart() {
 
         if (took) {
             g_snap.tick = g_link.tick;
+            if (!g_solo.replay && !g_catch.star_join) { // (R1 11-27: from the take's own tick, the taker's replay's first)
+                MembersAlikeFrom(g_snap.tick, g_link.source, "the state set's take");
+            }
             g_snap.deltas = (std::uint32_t) g_solo.deltas.size(); // coop-soakapart2: the recorded changes the set holds
             CoopPerfSayTick("the state set's take", SnapshotLastTake().check_ms); // jointake: the take's whole tick (the take, sim, draw)
             if (mode == GAME_MODE_EDIT) { // jointake: the texture slots as taken (the taker says its own after the apply)
@@ -1957,6 +1963,9 @@ void SnapFrameStart() {
             SnapJobStart(job);
         } else {
             g_snap.refused = true;
+            if (!g_solo.replay && !g_catch.star_join) {
+                MembersAlikeFrom(g_link.tick, g_link.source, "no snapshot: the pads from tick 0");
+            }
             std::fprintf(stderr, "catchup: no snapshot (%s): the pads from tick 0 instead\n", why.c_str());
         }
     }
@@ -2058,6 +2067,9 @@ void SnapFrameStart() {
         if (applied) {
             g_snap.applied = true;
             g_link.tick = g_snap.in_tick;
+            if (!g_catch.star_join) { // (R1 11-27: its replay steps the sender's ticks from the set's: alike on both)
+                MembersAlikeFrom(g_snap.in_tick, g_link.source, "the state set's apply");
+            }
             // coop-fx51b: DC_NETPLAY_MUTATE=snap_own_rand (twin of the catch-up joins from a fixture): the taker's generator one
             // draw on from the host's after the apply, as a joiner that kept part of its own state: the first checksum parts them.
             if (NetplayMutated("snap_own_rand")) {
@@ -2123,9 +2135,13 @@ void SnapFrameStart() {
             std::fprintf(stderr, "catchup: after the apply: task %d, event mode %d, script %d, scene flags 103 %d 100 %d\n", (int) gameTask, (int) BtEventMode,
                          (int) BtEventInfo.running_script_no, SaveData != nullptr ? (int) SaveData->GetGameFlag(103) : -1,
                          SaveData != nullptr ? (int) SaveData->GetGameFlag(100) : -1);
+            CoopWorldsJoinedGroupApplied(g_link.tick); // R1: a running group's set: its worlds merge here (none for a pair's: its J's)
         } else {
             std::fprintf(stderr, "catchup: the snapshot could not be applied (%s): asking for the pads from tick 0\n", why.c_str());
             g_snap.said_refused = true;
+            if (!g_catch.star_join) {
+                MembersAlikeFrom(0, g_link.source, "the state set refused: the pads from tick 0");
+            }
         }
         g_snap.in.clear();
         g_snap.in.shrink_to_fit();

@@ -953,6 +953,10 @@ void CatchTake() {
         g_solo.checkpoint.assign(in.begin() + (std::ptrdiff_t) at, in.begin() + (std::ptrdiff_t) (at + checkpoint));
         at += checkpoint;
     }
+    // (R1 11-27: no state set follows: its replay steps the sender's ticks from tick 0, alike on both)
+    if (checkpoint > 0 && !g_snap.expected && TakesState() && !g_catch.star_join) {
+        MembersAlikeFrom(0, g_link.source, "the checkpoint, no state set: the pads from tick 0");
+    }
 
     // Player 2's changes from apart this blob carries (all so far with the checkpoint, then the newer), on their ticks.
     const std::uint32_t added = get(4);

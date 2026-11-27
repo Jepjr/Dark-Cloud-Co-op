@@ -985,13 +985,26 @@ std::int64_t MembersNextFrom();   // ... its tick, -1 none due
 std::uint8_t MembersLatest();     // the first change due, else the set in force
 std::uint8_t MembersNowAndNext(); // the set in force and the first change due together
 extern std::int64_t g_test_split_tick; // (tests: the last star split's tick on this copy)
-void         MembersChange(std::uint8_t copies, std::int64_t from); // a whole set from a tick (those it takes out are out of later changes too)
-void         MembersMove(std::uint8_t in, std::uint8_t out, std::int64_t from); // players in and out from a tick, later changes alike
+// R1 (Jep 11-27): each set's how, a part of the schedule (recorded, summed): the players a join's command brought in (bits 0-5), a pair's
+// catch-up's J (kHowPair), by a snapshot (kHowSnap). The reads of "how did this link come up" ask the set at the tick (MembersHowAt).
+constexpr std::uint8_t kHowPair = 0x40;
+constexpr std::uint8_t kHowSnap = 0x80;
+std::uint8_t MembersHowAt(std::int64_t tick);
+// A pair's catch-up's ticks both copies step alike (no lockstep: the empty set, its how kHowPair and the sender's player): the sender's from
+// its state set's take (or the catch-up's start with none), the taker's as it replays them (from the set's tick, or tick 0 with none).
+void MembersAlikeFrom(std::int64_t from, int sender, const char *why);
+struct MembersEntry {
+    std::int64_t first;  // from
+    std::uint8_t second; // the copies
+    std::uint8_t how;
+};
+void         MembersChange(std::uint8_t copies, std::int64_t from, std::uint8_t how = 0); // a whole set from a tick (those it takes out are out of later changes too)
+void         MembersMove(std::uint8_t in, std::uint8_t out, std::int64_t from, std::uint8_t how = 0); // players in and out from a tick, later changes alike
 void         MembersBegin(std::uint8_t copies); // a link's start: its own set from tick 0
 void         MembersForgetDue();                // a link's start: nothing due
 void         MembersAddNow(int player);
-void         MembersTakeRecorded(const std::vector<std::pair<std::int64_t, std::uint8_t>> &entries, std::int64_t at);
-std::vector<std::pair<std::int64_t, std::uint8_t>> MembersEntries();
+void         MembersTakeRecorded(const std::vector<MembersEntry> &entries, std::int64_t at);
+std::vector<MembersEntry> MembersEntries();
 void          CopySetTake(std::vector<unsigned char> &out, std::int64_t at); // R2 registry: the copy set block (netplay_members.cpp)
 void          CopySetPut(const unsigned char *data, std::size_t size, std::int64_t at);
 std::uint32_t CopySetSum();
@@ -1832,7 +1845,7 @@ double StarSlowestRtt(int but);
 void HoldFilter(Packet &packet); // coop-dropfreeze (below, with LinkedCheckIn)
 bool PadsHave(std::int64_t tick);
 
-void CopiesSet(std::uint8_t copies, std::int64_t since); // (below)
+void CopiesSet(std::uint8_t copies, std::int64_t since, int how = -1); // (below; how -1: the change due at since's, else none)
 bool TestStallOnPress(std::int64_t tick);
 extern std::int64_t g_test_six_from;
 void CopiesCommit(std::int64_t tick);

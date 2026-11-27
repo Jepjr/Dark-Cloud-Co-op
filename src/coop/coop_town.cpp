@@ -223,9 +223,11 @@ static bool g_room_shown_before = false; // coop-housefade: she was shown in the
 // worlds' merge runs in the netplay tick, after the room's step of the snapshot's first tick, so that step played her as apart: not shown,
 // and the stand's free spot round Toan (SeatPlaceRound), on that same tick, skipped her and took the spot she stands on, on that copy alone.
 // The state set is the group's, with her in it, so the replay plays her as the group does (as the dungeon partner's step, NetplayStarReplaying
-// in coop_core). DC_COOP_MUTATE=star_replay_town_apart (twin): apart till the merge, as before.
+// in coop_core).
+// R1 (Jep 11-27): the joiner's worlds merge at the group's state set's apply now (CoopWorldsJoinedGroupApplied): not apart. Its one twin
+// there, DC_COOP_MUTATE=star_replay_partner_apart (this read's star_replay_town_apart was the same switch: gone).
 static bool PartnerApart() {
-    return CoopWorldsApart() && !NetplayStayerMerge() && !(NetplayStarReplaying() && !Mutated("star_replay_town_apart"));
+    return CoopWorldsApart() && !NetplayStayerMerge();
 }
 
 // coop-roomevent: her room event (CoopTownHerRoomEvent, below).
@@ -546,20 +548,18 @@ void PlaceAfterLoad(const char *reason) {
         g_merge_place.set = false;
     }
 
-    // coop-localfix (Jep's 2026-10-26 run: a reload as he came out of the mayor's door onto her): this runs in the town's load,
-    // which a merge by catch-up (a snapshot) has on the host's copy alone (hers lands where it stands, with no load): moving
-    // either player here put him (in the checksum) or her somewhere else on his copy only. Such a merge moves nobody: each
-    // stands where their own copy had them. DC_COOP_MUTATE=spawn_moves_toan (twin): the spot-2 move as before.
-    const bool one_copy_load = NetplayLinkedBySnapshot() && !Mutated("spawn_moves_toan");
+    // coop-localfix (Jep's 2026-10-26 run: a reload as he came out of the mayor's door onto her) kept a merge by catch-up (a snapshot)
+    // from moving anyone here (twin spawn_moves_toan). Gone 11-27 (R1): since coop-onher the host's town load comes before the merge's
+    // state set, so no load runs on a set a snapshot linked (green under the twin, even with merge_place_at_load: nothing reached it).
 
     // coop-stayer36 (v0.3 same rules): one rule for every body whose stand falls on another: a free spot round Toan (SeatPlaceRound, the
     // seats' rule at their stand word, ApplySeatStand), never moving Toan. It was player 2's spot 2 of her arrival, or Toan moved to his
     // when he arrived last. DC_COOP_MUTATE=spawn_spot_two (twin): the spot-2 rule, as before.
-    if (SpawnOccupied(toan, CurTown().pos) && !Mutated("spawn_one_spot") && !one_copy_load && !merge_placed && !Mutated("spawn_spot_two")) {
+    if (SpawnOccupied(toan, CurTown().pos) && !Mutated("spawn_one_spot") && !merge_placed && !Mutated("spawn_spot_two")) {
         ::SeatPlaceRound(player, stand.arriver == 1 ? "beside Toan: Toan arrived last on its stand" : "beside Toan: its stand fell on a body");
         yaw = rotation[1];
         moved = "its stand was on Toan: a free spot round him (Toan stays)";
-    } else if (hers && SpawnOccupied(toan, CurTown().pos) && !Mutated("spawn_one_spot") && !one_copy_load && !merge_placed) {
+    } else if (hers && SpawnOccupied(toan, CurTown().pos) && !Mutated("spawn_one_spot") && !merge_placed) {
         float spot[3];
 
         if (stand.arriver == 2 || stand.arriver == kSpawnAfterEvent) {

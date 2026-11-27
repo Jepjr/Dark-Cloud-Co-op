@@ -394,8 +394,10 @@ int GamePlayerIndex() {
     // set's apply, or tick 0 with none), whose game's player is the other's. The copies still count as apart there, so her copy
     // took her own index: his switch of character in her catch-up was written as hers on her copy alone (player 2's member Goro,
     // player 1's still Toan) and they met OUT OF SYNC. DC_COOP_MUTATE=change_replay_self (twin): this copy's own, as before.
-    if (CoopWorldsApart() && NetplayReplaying() && NetplayCatchupStepsAlike() && !Mutated("change_replay_self")) {
-        return CoopWorldsSelf() == 2 ? 0 : 1; // sixlint: the catch-up replays the other end of a two-copy link (wave 4's)
+    // R1 (Jep 11-27): by the schedule, one rule on both ends: in a pair's catch-up's ticks both step alike, the game's player is the player
+    // whose state they step (the sender's: on the sender its own, on the taker the other's), NetplayAlikeSource.
+    if (const int source = NetplayAlikeSource(); CoopWorldsApart() && source != 0 && !Mutated("change_replay_self")) {
+        return source - 1;
     }
     return CoopWorldsApart() ? std::max(0, NetplayOwnPlayer() - 1) : 0; // (coop-foldself: apart this copy's own player's index, players 2-6)
 }

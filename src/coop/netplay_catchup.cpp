@@ -813,7 +813,9 @@ void EnterLockstep(std::int64_t join) {
     } else if (!g_catch.star_join) {
         // R1 step 7 (Jep 11-26): a pair's catch-up: no lockstep S..J (an empty set from the sender's catch-up start, Begin, and the taker's
         // first piece, CatchReceiveChunk), both copies from J, on both copies at the tick.
-        CopiesSet(g_link.catch_copies != 0 ? g_link.catch_copies : MembersNow(), join); // (the link's own set, Begin's)
+        // (R1 11-27: the set's how says a pair's catch-up's J, by a snapshot if one was taken or applied: agreed on both, a part of the sum)
+        CopiesSet(g_link.catch_copies != 0 ? g_link.catch_copies : MembersNow(), join,
+                  kHowPair | (g_snap.taken || g_snap.applied ? kHowSnap : 0)); // (the link's own set, Begin's)
         std::fprintf(stderr, "netplay: members: the pair's lockstep from tick %lld: the copies %02x\n", (long long) join, (unsigned) MembersNow());
     }
     g_link.last_input = Neutral();
@@ -1300,6 +1302,10 @@ bool CatchHostTick() {
 
     if (g_catch.out_id == 0) {
         g_snap.on = SnapshotJoinOn() && SnapshotJoinHere();
+        // (R1 11-27: with no state set, the pads from tick 0: the whole catch-up steps alike, from here on this copy)
+        if (!g_snap.on && !g_solo.replay && !g_catch.star_join) {
+            MembersAlikeFrom(tick, g_link.source, "the pads from tick 0");
+        }
 
         if (g_snap.on) {
             CatchBlob(0, 0, true, -1, true); // the checkpoint alone: the place to land (coop-floorjoin2: the state set follows)
@@ -2100,24 +2106,7 @@ std::int64_t NetplayCatchupStateTick() {
     return SendsState() ? (g_snap.on && g_snap.tick >= 0 ? (std::int64_t) g_snap.tick : -1) : (g_snap.applied ? (std::int64_t) g_snap.in_tick : -1);
 }
 
-bool NetplayCatchupStepsAlike() {
-    // coop-soakapart (soak seed 1259: her copy's 0xC0000005 reading 0x38 in CommonIconDraw, his Georama parts menu's Atla page): a
-    // catch-up that ends in a worlds merge goes into the lockstep at J still apart, the merge placing at J+1 (EnterLockstep). The
-    // catch-up was over there (g_catch.active false), so for those ticks this said the copies did not step alike, the town's menus
-    // were not linked (coop_townmenu Linked), and his parts menu, open through the merge, stepped on her copy's engine too
-    // (CoopP1PartsMenuStep: retail's EditMenuLoop), whose Atla board pointers had never been made there (PerBoardPt null). The
-    // lockstep steps alike from J on, as the catch-up's ticks before it did. DC_NETPLAY_MUTATE=merge_lockstep_apart (twin): as before.
-    if (g_link.up && g_link.joined_at >= 0 && g_link.tick >= g_link.joined_at && !NetplayMutated("merge_lockstep_apart")) {
-        return true;
-    }
-    if (!g_link.up || !g_catch.active || !g_solo.on) {
-        return false;
-    }
-    if (SendsState()) {
-        return !g_solo.replay && (!g_snap.on || g_snap.taken || g_snap.refused);
-    }
-    return g_snap.applied || !g_snap.expected || g_snap.said_refused;
-}
+// (R1 11-27: NetplayCatchupStepsAlike went: the schedule's window, NetplayStepsAlike in netplay.cpp, MembersAlikeFrom)
 
 void NetplayFloorBuilding() {
     CoopWorldsFloorBuilding(); // coop-twinfix: player 2's copy apart hides the floor's Toan from its build
@@ -2432,10 +2421,7 @@ bool NetplayLinkedByCatchup() {
     return g_link.up && !g_catch.active && g_catch.join_tick >= 0;
 }
 
-// coop-six6 (wave 4's door item): this joiner's link is a star join into a running group (its catch-up's blobs were a star join's).
-bool NetplayLinkedByStarJoin() {
-    return g_link.up && g_link.player != 1 && g_catch.star_join;
-}
+// (R1 11-27: NetplayLinkedByStarJoin went: the schedule's, NetplayJoinsRunningSet)
 
 // coop-six6 (C3): a star joiner replaying the group's ticks from the host's state set (its worlds come up on its next worlds tick)
 bool NetplayStarReplaying() {

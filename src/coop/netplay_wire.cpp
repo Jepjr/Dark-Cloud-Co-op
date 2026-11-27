@@ -1741,6 +1741,9 @@ void ReceivePass(std::chrono::steady_clock::time_point pass_from) {
         } else if (magic == kSnapRefusedMagic && got == (int) sizeof(Busy)) {
             if (SendsState() && g_snap.on && !g_snap.refused) {
                 g_snap.refused = true;
+                if (!g_solo.replay && !g_catch.star_join) {
+                    MembersAlikeFrom(g_link.tick, g_link.source, "the joiner refused the state set");
+                }
                 std::fprintf(stderr, "catchup: the joiner refused the snapshot\n");
             }
         } else if (magic == kRestartMagic && got == (int) sizeof(Busy)) {

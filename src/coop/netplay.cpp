@@ -3947,8 +3947,55 @@ bool NetplayStayerMerge() {
     return g_link.up && g_link.stayer_merge && (CoopWorldsApart() || NetplayNoLockstep()); // (a join from her waiting walk: its catch-up; R1 step 6)
 }
 
+// R1 (Jep 11-27): how the lockstep's set at this tick came, from the schedule (MembersHowAt: recorded, summed, alike on every copy), not
+// from this copy's catch-up's history. By a catch-up: a pair's J, or a join's command that brought this copy's player in (a star join).
+static std::uint8_t HowNow() {
+    return g_link.up && CopiesAt(g_link.tick) != 0 ? MembersHowAt(g_link.tick) : 0; // (a lockstep's set; the empty set's is the window's below)
+}
+// coop-atlamenu, coop-mergeload: a pair's catch-up's ticks that both copies step alike, by the schedule (MembersAlikeFrom): the player whose
+// state they step (the sender's), 0 outside such a window.
+int NetplayAlikeSource() {
+    if (!g_link.up || CopiesAt(g_link.tick) != 0) {
+        return 0;
+    }
+    const std::uint8_t how = MembersHowAt(g_link.tick);
+
+    for (int p = 1; (how & kHowPair) != 0 && p <= coop::kMaxPlayers; p++) {
+        if ((how & CopyBit(p)) != 0) {
+            return p;
+        }
+    }
+    return 0;
+}
+// The ticks both copies of a link step alike while their worlds are still apart: a pair's catch-up's window, then the lockstep from J
+// (coop-soakapart: a catch-up that ends in a worlds merge goes into the lockstep at J still apart, the merge placing at J+1).
+// DC_NETPLAY_MUTATE=merge_lockstep_apart (twin): the lockstep's part not, as before.
+bool NetplayStepsAlike() {
+    if (g_link.up && g_link.joined_at >= 0 && g_link.tick >= g_link.joined_at && !NetplayMutated("merge_lockstep_apart")) {
+        return true;
+    }
+    return NetplayAlikeSource() != 0;
+}
+bool NetplaySetByCatchup() {
+    const std::uint8_t how = HowNow();
+
+    return (how & kHowPair) != 0 || (g_link.player >= 1 && (how & CopyBit(g_link.player)) != 0);
+}
+bool NetplaySetByMyJoin() {
+    return g_link.player >= 1 && (HowNow() & CopyBit(g_link.player)) != 0;
+}
+// A running lockstep without this copy's player at this tick (its set not empty): the group's schedule this copy took with the group's
+// state set (a star join, or a player back into its group), its own join's command still to come at J - 1.
+bool NetplayJoinsRunningSet() {
+    const std::uint8_t copies = g_link.up ? CopiesAt(g_link.tick) : 0;
+
+    return copies != 0 && g_link.player >= 1 && (copies & CopyBit(g_link.player)) == 0;
+}
 bool NetplayLinkedBySnapshot() {
-    return NetplayLinkedByCatchup() && (g_snap.taken || g_snap.applied);
+    const std::uint8_t how = HowNow();
+
+    // (a star join always goes by the group's state set)
+    return ((how & kHowPair) != 0 && (how & kHowSnap) != 0) || NetplaySetByMyJoin();
 }
 
 bool NetplayCatchupBuildingDoor(char *name, int name_size, int *entrance, int *jump, int *start_event) {

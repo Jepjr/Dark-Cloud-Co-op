@@ -11,22 +11,25 @@ namespace {
 struct Change {
     std::int64_t from;
     std::uint8_t copies;
+    std::uint8_t how; // (kHowPair, kHowSnap, the players a join brought in: netplay_internal.hpp)
 };
 struct Members {
     std::uint8_t        now = 0;    // the players whose copies play in the lockstep (bit player - 1)
     std::int64_t        since = 0;  // the tick the set holds from
+    std::uint8_t        how = 0;    // how the set in force came (R1, Jep 11-27)
     std::vector<Change> due;        // the changes to come, each from its tick, in tick order (all past since)
 };
 Members g_members;
 
 // A set from tick on: a change already due from that tick is this one; the changes after it stay.
-void DueAdd(std::int64_t from, std::uint8_t copies) {
+void DueAdd(std::int64_t from, std::uint8_t copies, std::uint8_t how) {
     auto at = std::find_if(g_members.due.begin(), g_members.due.end(), [from](const Change &c) { return c.from >= from; });
 
     if (at != g_members.due.end() && at->from == from) {
         at->copies = copies;
+        at->how = how;
     } else {
-        g_members.due.insert(at, Change{from, copies});
+        g_members.due.insert(at, Change{from, copies, how});
         if (g_members.due.size() >= 2) { // (tests: two joins' changes due on one copy at once, the case coop-joinnext and coop-join120 lost one in)
             std::fprintf(stderr, "netplay: members: %zu changes due at once: %02x from %lld, then %02x from %lld [link tick %lld]\n", g_members.due.size(),
                          (unsigned) g_members.due[0].copies, (long long) g_members.due[0].from, (unsigned) g_members.due[1].copies,
@@ -60,10 +63,10 @@ std::uint8_t MembersNowAndNext() {
 
 // R1 step 2: a set from tick from on, as a whole (a split, a drop, the host's word): the players it takes out are out of every change due
 // after it too (a join due later was named with them in).
-void MembersChange(std::uint8_t copies, std::int64_t from) {
+void MembersChange(std::uint8_t copies, std::int64_t from, std::uint8_t how) {
     const std::uint8_t out = (std::uint8_t) (CopiesAt(from) & ~copies);
 
-    DueAdd(from, copies);
+    DueAdd(from, copies, how);
     for (Change &c : g_members.due) {
         if (c.from > from) {
             c.copies &= (std::uint8_t) ~out;
@@ -73,8 +76,8 @@ void MembersChange(std::uint8_t copies, std::int64_t from) {
 
 // R1 step 2 (kCmdMembers): players in and out from tick from on, every change due after it with them (the command's own word, applied on
 // one tick on every copy and in a joiner's replay: the set from its tick is the set that was there then with these players in or out).
-void MembersMove(std::uint8_t in, std::uint8_t out, std::int64_t from) {
-    DueAdd(from, (std::uint8_t) ((CopiesAt(from) | in) & ~out));
+void MembersMove(std::uint8_t in, std::uint8_t out, std::int64_t from, std::uint8_t how) {
+    DueAdd(from, (std::uint8_t) ((CopiesAt(from) | in) & ~out), how);
     for (Change &c : g_members.due) {
         if (c.from > from) {
             c.copies = (std::uint8_t) ((c.copies | in) & ~out);
@@ -86,6 +89,7 @@ void MembersMove(std::uint8_t in, std::uint8_t out, std::int64_t from) {
 void MembersBegin(std::uint8_t copies) {
     g_members.now = copies;
     g_members.since = 0;
+    g_members.how = 0;
 }
 void MembersForgetDue() {
     g_members.due.clear();
@@ -98,7 +102,7 @@ void MembersAddNow(int player) {
 // R1 step 2: a star joiner's state set: the group's schedule at S, as the host's recording starts (StarJoinRecordCopies' first entries:
 // the set at S, then every change due past S), in place of its link's own {the host, itself}. A change past S this copy heard from the
 // host's tick packets in the meantime stays (the host's own word; step 3 takes those words away).
-void MembersTakeRecorded(const std::vector<std::pair<std::int64_t, std::uint8_t>> &entries, std::int64_t at) {
+void MembersTakeRecorded(const std::vector<MembersEntry> &entries, std::int64_t at) {
     if (entries.empty()) {
         return;
     }
@@ -111,9 +115,10 @@ void MembersTakeRecorded(const std::vector<std::pair<std::int64_t, std::uint8_t>
     }
     g_members.now = entries.front().second;
     g_members.since = entries.front().first;
+    g_members.how = entries.front().how;
     g_members.due = heard;
     for (std::size_t k = 1; k < entries.size(); k++) {
-        DueAdd(entries[k].first, entries[k].second);
+        DueAdd(entries[k].first, entries[k].second, entries[k].how);
     }
     // (R1 step 6: DC_NETPLAY_MUTATE=star_joiner_plays_early (twin, NetplaySeatPlays'): this copy's player in from the replay's start)
     if (NetplayMutated("star_joiner_plays_early")) {
@@ -126,9 +131,10 @@ void MembersTakeRecorded(const std::vector<std::pair<std::int64_t, std::uint8_t>
 // A star join's recording's kWhatHostCopies (the joiner): [1] the set, [2] its tick, [3] 1 for the schedule the recording starts with (taken
 // in place of the link's own: the run of them makes the group's schedule at S), 0 for a change as the group played it.
 void MembersRecorded(const std::int32_t value[5]) {
-    static std::vector<std::pair<std::int64_t, std::uint8_t>> start;
-    static std::int64_t                                       start_for = -2; // (the state set's tick the run is for: a new join's starts anew)
-    const std::pair<std::int64_t, std::uint8_t>               entry{(std::int64_t) value[2], (std::uint8_t) (value[1] & 0x3F)};
+    static std::vector<MembersEntry> start;
+    static std::int64_t              start_for = -2; // (the state set's tick the run is for: a new join's starts anew)
+    // ([1]: the set, its how in bits 8-15, R1 11-27)
+    const MembersEntry entry{(std::int64_t) value[2], (std::uint8_t) (value[1] & 0x3F), (std::uint8_t) ((value[1] >> 8) & 0xFF)};
 
     // (never on the host: one catching up to its host-less group keeps its own set, playing alone, till its J, H5, as before)
     if (g_link.player == 1) {
@@ -150,16 +156,16 @@ void MembersRecorded(const std::int32_t value[5]) {
         return;
     }
     if (CopiesAt(entry.first) != entry.second) {
-        MembersChange(entry.second, entry.first);
+        MembersChange(entry.second, entry.first, entry.how);
     }
 }
 
 // The schedule as the recording's first entries carry it: the set in force, then each change due (StarJoinRecordCopies).
-std::vector<std::pair<std::int64_t, std::uint8_t>> MembersEntries() {
-    std::vector<std::pair<std::int64_t, std::uint8_t>> out{{g_members.since, g_members.now}};
+std::vector<MembersEntry> MembersEntries() {
+    std::vector<MembersEntry> out{{g_members.since, g_members.now, g_members.how}};
 
     for (const Change &c : g_members.due) {
-        out.emplace_back(c.from, c.copies);
+        out.push_back(MembersEntry{c.from, c.copies, c.how});
     }
     return out;
 }
@@ -168,7 +174,12 @@ std::int64_t g_test_six_from = -1; // (tests: the link tick all six copies first
 
 // The lockstep's set becomes copies, holding from tick since (a copy that left it is at rest from that tick: the tick's take); a change due
 // for since or before is past.
-void CopiesSet(std::uint8_t copies, std::int64_t since) {
+void CopiesSet(std::uint8_t copies, std::int64_t since, int how) {
+    if (how < 0) {
+        const auto due = std::find_if(g_members.due.begin(), g_members.due.end(), [since](const Change &c) { return c.from == since; });
+
+        how = due != g_members.due.end() ? due->how : 0;
+    }
     if (copies == 0x3F && g_test_six_from < 0) {
         g_test_six_from = since;
         std::fprintf(stderr, "netplay: test: all six copies in one lockstep from link tick %lld\n", (long long) since);
@@ -176,6 +187,7 @@ void CopiesSet(std::uint8_t copies, std::int64_t since) {
     g_link.star_left &= (std::uint8_t) ~copies; // (4g: one back in the lockstep is no longer apart from it)
     g_members.now = copies;
     g_members.since = since;
+    g_members.how = (std::uint8_t) how;
     while (!g_members.due.empty() && g_members.due.front().from <= since) {
         g_members.due.erase(g_members.due.begin());
     }
@@ -244,7 +256,8 @@ void MembersCommandApply(int player, const NetCommand &command, std::int64_t tic
     const std::uint8_t out = (std::uint8_t) (command.b & 0x3F);
     const int          own = (command.b >> 12) & 7;
 
-    MembersMove(in, out, from);
+    // (a join's command, its player's own pads named: the set from its tick came by that join, every copy alike: MembersHowAt)
+    MembersMove(in, out, from, own >= 1 && own <= coop::kMaxPlayers ? in : 0);
     // (R1: a member out of the host-less group with it, on this tick on every member: HostlessOutHeard's stamped quit)
     for (int p = 2; g_link.hostless != 0 && p <= coop::kMaxPlayers; p++) {
         if ((out & CopyBit(p)) != 0 && (g_link.hostless & CopyBit(p)) != 0 && !HostlessMemberOut(p, "its source's command")) {
@@ -274,6 +287,34 @@ std::uint8_t CopiesAt(std::int64_t tick) {
     return copies;
 }
 
+// R1 (Jep 11-27): how the set in force at tick came (kHowPair, kHowSnap, the players a join's command brought in), as CopiesAt.
+std::uint8_t MembersHowAt(std::int64_t tick) {
+    std::uint8_t how = g_members.how;
+
+    for (const Change &c : g_members.due) {
+        if (c.from <= tick) {
+            how = c.how;
+        }
+    }
+    return how;
+}
+
+// (netplay_internal.hpp) Not summed (CopySetSum: an empty set's how): a copy stepping such ticks unlike the other parts in the step's own parts.
+void MembersAlikeFrom(std::int64_t from, int sender, const char *why) {
+    if (sender < 1 || sender > coop::kMaxPlayers || CopiesAt(from) != 0) {
+        return;
+    }
+    const std::uint8_t how = (std::uint8_t) (kHowPair | CopyBit(sender));
+
+    if (from <= g_members.since) {
+        g_members.how = how;
+    } else {
+        DueAdd(from, 0, how);
+    }
+    std::fprintf(stderr, "netplay: members: the pair's catch-up steps alike from tick %lld (player %d's state; %s) [link tick %lld]\n", (long long) from, sender,
+                 why, (long long) g_link.tick);
+}
+
 // More than two copies play (a star's lockstep), or are due to.
 bool StarCopies() {
     return ((g_members.now | MembersNext()) & ~(CopyBit(1) | CopyBit(2))) != 0;
@@ -292,11 +333,11 @@ bool StarCopiesAt(std::int64_t tick) {
 // CopySetSum: what the step reads of it: the set at the checksum's tick and every change due past it (a parting names it as "copyset").
 namespace netplay_internal {
 void CopySetTake(std::vector<unsigned char> &out, std::int64_t at) {
-    std::vector<std::pair<std::int64_t, std::uint8_t>> entries{{at, CopiesAt(at)}};
+    std::vector<MembersEntry> entries{{at, CopiesAt(at), MembersHowAt(at)}};
 
     for (const Change &c : g_members.due) {
         if (c.from > at) {
-            entries.emplace_back(c.from, c.copies);
+            entries.push_back(MembersEntry{c.from, c.copies, c.how});
         }
     }
     out.clear();
@@ -305,17 +346,18 @@ void CopySetTake(std::vector<unsigned char> &out, std::int64_t at) {
 
         out.insert(out.end(), from, from + sizeof e.first);
         out.push_back(e.second);
+        out.push_back(e.how);
     }
 }
 void CopySetPut(const unsigned char *data, std::size_t size, std::int64_t at) {
-    constexpr std::size_t                              kRecord = sizeof(std::int64_t) + 1;
-    std::vector<std::pair<std::int64_t, std::uint8_t>> entries;
+    constexpr std::size_t     kRecord = sizeof(std::int64_t) + 2;
+    std::vector<MembersEntry> entries;
 
     for (std::size_t k = 0; k + kRecord <= size; k += kRecord) {
         std::int64_t from = 0;
 
         std::memcpy(&from, data + k, sizeof from);
-        entries.emplace_back(from, data[k + sizeof from]);
+        entries.push_back(MembersEntry{from, data[k + sizeof from], data[k + sizeof from + 1]});
     }
     MembersTakeRecorded(entries, at);
 }
@@ -328,11 +370,14 @@ std::uint32_t CopySetSum() {
         }
     };
 
+    // (an empty set's how, a pair's catch-up's window, is not summed: each end marks it on its own tick of the window, MembersAlikeFrom)
     fold(CopiesAt(at), 1);
+    fold(CopiesAt(at) != 0 ? MembersHowAt(at) : 0, 1);
     for (const Change &c : g_members.due) {
         if (c.from > at) {
             fold((std::uint64_t) c.from, 8);
             fold(c.copies, 1);
+            fold(c.copies != 0 ? c.how : 0, 1);
         }
     }
     return h;

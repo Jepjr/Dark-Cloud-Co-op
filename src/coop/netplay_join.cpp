@@ -1234,12 +1234,12 @@ void StarJoinRecordCopies(std::int64_t tick) {
         sj.rec_copies = (int) CopiesAt(tick);
         delta.tick = tick - 1; // (taken at the replay of the netplay tick that counted on to it)
         delta.value[0] = kWhatHostCopies;
-        delta.value[1] = sj.rec_copies;
+        delta.value[1] = sj.rec_copies | (MembersHowAt(tick) << 8);
         delta.value[2] = (std::int32_t) tick; // (from this tick on)
         delta.value[3] = delta.value[4] = 0;
         if (first && !NetplayMutated("members_schedule_unrecorded")) {
             for (const auto &entry : MembersEntries()) {
-                delta.value[1] = entry.second;
+                delta.value[1] = entry.second | (entry.how << 8); // (R1 11-27: its how too)
                 delta.value[2] = (std::int32_t) entry.first;
                 delta.value[3] = 1;
                 sj.ctx->so.deltas.push_back(delta);

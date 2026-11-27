@@ -25,6 +25,7 @@
 // Each tick, from the link's tick (NetplayTick, before it listens or ticks): whether the link is up and
 // its tick. Read only: it sends and logs, and changes nothing the game simulates.
 void CoopWorldsTick(bool up, std::int64_t tick);
+void CoopWorldsJoinedGroupApplied(std::int64_t tick); // R1: a running group's state set applied here: the worlds merge at once
 void CoopWorldsGeoramaAfterStateSet(); // coop-staleaudit: every town's Georama copies take the save after a state set
 
 // The link's Receive hands every datagram from the other player here first: true when it was a worlds

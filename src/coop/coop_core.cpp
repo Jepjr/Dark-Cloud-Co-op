@@ -2837,14 +2837,12 @@ void CoopStep(bool playing) {
 
     ZoneTestFloorStep(); // coop-forcefloor: the test floor's force, at its start script, apart too
 
-    // coop-six6 (C3, the floor rejoin): a star joiner replaying the group's ticks plays them as the group: its worlds come up on its next
-    // worlds tick, which the frame of the state set's apply had run before the apply, so its first replayed tick read "apart" and stepped no
-    // partner: player 2's body untargetable on the joiner alone for a tick, a monster turning from her (OUT OF SYNC at its first compares).
-    // DC_COOP_MUTATE=star_replay_partner_apart (twin): not stepped there, as before.
-    const bool star_replay = NetplayStarReplaying() && !Mutated("star_replay_partner_apart");
+    // coop-six6 (C3, the floor rejoin): a star joiner's first replayed tick read "apart" and stepped no partner (player 2 untargetable on the
+    // joiner alone, OUT OF SYNC). R1 (Jep 11-27): its worlds merge at the group's state set's apply now (CoopWorldsJoinedGroupApplied), so
+    // the replay plays together from its first tick: no replay read here. Twin DC_COOP_MUTATE=star_replay_partner_apart: there.
 
     if (!Enabled() || BtAllDrawFlag == 0 || (BtEventMode != 0 && !FloorIntro() && !scene_stand) || NowDngMap == nullptr || CharaFrame == nullptr ||
-        (CoopWorldsApart() && !NetplayStayerMerge() && !star_replay) || her_scene) {
+        (CoopWorldsApart() && !NetplayStayerMerge()) || her_scene) {
         return;
     }
 

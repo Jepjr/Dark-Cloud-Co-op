@@ -61,7 +61,6 @@ bool NetplayStarHostLeaves(); // coop-six wave 4 (the host-less group, H1)
 bool NetplayHostRelaysOnly(); // coop-six wave 4 (the host-less group, H1)
 int  NetplayHostlessLeader(); // coop-six wave 4 (the host-less group): its lowest player, 0 none
 std::uint8_t NetplayHostlessCopies(); // coop-six4 (b2): the host-less group's players (bit player - 1), 0 none
-bool NetplayLinkedByStarJoin(); // coop-six6: this joiner joined a running group (a star join)
 bool NetplayGroupPastTwo();
 bool NetplayStarReplaying(); // coop-six6 (C3): a star joiner replays the group's ticks from the host's state set     // coop-six6 (C3): this copy's lockstep holds a player past player 2, or it joined a running group
 // coop-resyncmenu: the last mode end took a resync's state whose landing is a dungeon's floor menu (no floor to go on to), not yet
@@ -168,8 +167,6 @@ bool NetplayReplaying();
 // R1 step 6: the star_replay_lockstep twin's read (any replay steps a player's own halves by the lockstep, as before coop-seed071); false
 // without the twin.
 bool NetplayTwinReplayLockstep();
-// coop-atlamenu: a catch-up's ticks that step alike on both copies (the sender's from its state set's take, the taker's replay).
-bool NetplayCatchupStepsAlike();
 // coop-mergeload (tests): the link tick of the catch-up's state set on this copy (the host's take, the joiner's apply), -1 none yet.
 std::int64_t NetplayCatchupStateTick();
 // coop-floorsnap: a catch-up join under way on this copy, host or joiner (from the link's start to the lockstep).
@@ -286,7 +283,13 @@ bool NetplayCatchLastBlobGone();
 // coop-steamsplit: this copy plays with catch-up (game.netplay_catchup or DC_NETPLAY_CATCHUP), whoever sends.
 bool NetplayCatchupSetting();
 // coop-localfix: and the join went by the host's snapshot (the joiner landed where it stood, with no load of its own).
+// R1 (Jep 11-27): these three read the schedule's set at this tick (how it came: netplay_members.cpp MembersHowAt), alike on every copy.
 bool NetplayLinkedBySnapshot();
+bool NetplaySetByCatchup(); // the set at this tick came by a catch-up: a pair's J, or a join that brought this copy's player in
+bool NetplaySetByMyJoin();  // the set at this tick came by a join's command that brought this copy's player in (a star join)
+bool NetplayJoinsRunningSet(); // the set at this tick is a running lockstep without this copy's player (a star joiner's replay, its merge)
+int  NetplayAlikeSource();     // a pair's catch-up's window both copies step alike: the player whose state they step, else 0
+bool NetplayStepsAlike();      // that window, or the lockstep from a catch-up's J (the worlds still apart till its merge)
 // coop-drawtwice (tests): the lockstep checksum now (its parts on stderr with DC_SNAPSHOT_TRIP_PARTS), for the draw-twice self-test.
 std::uint32_t NetplayTestChecksum();
 
