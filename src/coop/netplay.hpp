@@ -125,6 +125,8 @@ int  NetplayMesPressPhase();
 
 // coop-fullmenu: the pad player (1 or 2) gave this tick, as the copies agreed on it; false while not linked.
 bool NetplayPlayerPad(int player, InputPadState &out);
+// coop-i269: the same, also for a host alone recording for a catch-up (no link up, its own tick routes the pads as a link's does).
+bool NetplayAgreedPad(int player, InputPadState &out);
 void NetplayTakeAnswerPress(int player, std::uint16_t buttons); // coop-hookpads: an answer's buttons kept from the game till let go
 // coop-six wave 2b: whether a test seat (DC_COOP_TEST_SEATS) plays player 3-6 in this link (linked, either copy); false otherwise.
 int  NetplayPairPartner(); // coop-stayer36b (step 3): the player the pair layer steps as its partner (2 unless another links first)

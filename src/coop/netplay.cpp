@@ -3389,6 +3389,22 @@ bool NetplayPlayerPad(int player, InputPadState &out) {
     return true;
 }
 
+// coop-i269 (GitHub #269, v0.2.3: hosting a lobby with no one joined, a chest's or an Atla's item message never closed): a host alone
+// recording for a catch-up (game.netplay_catchup) plays each tick as the link would (SoloTick: its own pad as player 1's agreed pad,
+// then Route), so a player in a presentation or a menu of their own has the world's pad at rest and their engine reads the agreed
+// pad, as linked; but NetplayPlayerPad gives none with no link up, so the engine read the world's pad at rest and never saw a press.
+// Here the agreed pad is the solo tick's too (as NetplaySteer reads its routed pads), so a group of one plays as a linked group does.
+bool NetplayAgreedPad(int player, InputPadState &out) {
+    if (g_link.up) {
+        return NetplayPlayerPad(player, out);
+    }
+    if (!g_solo.on || player < 1 || player > coop::kMaxPlayers) {
+        return false;
+    }
+    out = g_link.synced[player - 1];
+    return true;
+}
+
 std::int64_t NetplayLinkTick() {
     return g_link.tick;
 }

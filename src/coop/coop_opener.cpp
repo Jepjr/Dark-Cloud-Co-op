@@ -375,13 +375,22 @@ struct WorldKept {
     int           interpolate_;
 };
 
+// coop-i269 (GitHub #269, v0.2.3: hosting a lobby with no one joined, a chest's or an Atla's item message never closed): a host alone
+// recording for a catch-up routes his pads as a link does, so his pad reaches the world at rest while he presents; NetplayPlayerPad
+// gave none with no link up, so below he read that world pad, at rest: his engine never saw his Cross on its message and never ended.
+// His agreed pad is the solo tick's now (NetplayAgreedPad), so a group of one opens as a linked group does.
+// DC_COOP_MUTATE=opener_pad_solo_world (twin): the world's pad alone, as before.
+static bool EngineAgreedPad(int player, InputPadState &out) {
+    return Mutated("opener_pad_solo_world") ? NetplayPlayerPad(player, out) : NetplayAgreedPad(player, out);
+}
+
 // coop-bigchestp2: unlinked (apart, a host alone) the copy has no agreed pads (NetplayPlayerPad false: a zero pad, so her
 // engine never saw her Cross on its message and never ended). There the game's pad is the copy's own player's, as in retail:
 // the engine reads it as it is. DC_COOP_MUTATE=opener_pad_link_only (twin): the agreed pad alone, as before.
 void PadIn(Engine &e, int player) {
     InputPadState now{};
 
-    if (!NetplayPlayerPad(player, now)) {
+    if (!EngineAgreedPad(player, now)) {
         if (!Mutated("opener_pad_link_only")) {
             e.pad = GamePad;
             return;
@@ -519,7 +528,7 @@ void EngineTick(int player) {
         e.player = player;
         e.kind = p.kind;
         e.pad = GamePad;
-        NetplayPlayerPad(player, e.before);
+        EngineAgreedPad(player, e.before);
         EngineMesStart(); // coop-tripwires2
         EngineScreenStart(); // coop-tripwires3
     }
