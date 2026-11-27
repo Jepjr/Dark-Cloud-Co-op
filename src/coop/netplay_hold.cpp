@@ -903,6 +903,24 @@ static void HoldSend(int player) {
     }
 }
 
+// coop-stall015 test hook DC_NETPLAY_TEST_HOLD_BUNCHED=1: from the tick the host names a held player's release to that tick, the
+// once-a-tick pass (HoldsTick) sends it no record, as each pass of a loaded host's late ticks played back to back comes within 15 ms
+// of the last (HoldSend's limit). Said once a hold.
+static bool HoldBunchedTest(int player, std::int64_t tick) {
+    static const bool on = TestEnvInt("DC_NETPLAY_TEST_HOLD_BUNCHED", 0) != 0;
+    static std::int64_t said[coop::kMaxPlayers] = {-1, -1, -1, -1, -1, -1};
+
+    if (!on) {
+        return false;
+    }
+    if (said[player - 1] != g_holds[player - 1].from) {
+        said[player - 1] = g_holds[player - 1].from;
+        std::fprintf(stderr, "netplay: test: the hold's record to player %d not sent by the once-a-tick pass from tick %lld to its release\n", player,
+                     (long long) tick);
+    }
+    return true;
+}
+
 // The host, each tick (before its wait): every held player's check-in, the record to it, its rest relayed, and its release.
 // False when the link went down (a two-player link's held copy gone: Close).
 bool HoldsTick(std::int64_t tick) {
@@ -1004,10 +1022,11 @@ bool HoldsTick(std::int64_t tick) {
                 std::fprintf(stderr, "netplay: player %d plays in the lockstep again from tick %lld (held from tick %lld, %lld ticks; %lld hold packets sent)\n",
                              player, (long long) h.release, (long long) h.from, (long long) (h.release - h.from), h.packets);
             }
-            // (the record goes on to it till it holds every held tick: its replay may still lack some, and this copy now waits on it)
+            // (the record goes on to it till it holds every held tick: its replay may still lack some, and this copy now waits on it;
+            // the wait goes on sending it, HoldsServe)
             if (h.peer_have >= h.release - 1) {
                 h = SeatHold{};
-            } else {
+            } else if (!HoldBunchedTest(player, tick)) {
                 HoldSend(player);
             }
             continue;
@@ -1019,9 +1038,32 @@ bool HoldsTick(std::int64_t tick) {
                          (long long) h.peer_tick, (long long) tick, (long long) h.release);
         }
         HoldRelayRest(player, tick);
-        HoldSend(player);
+        if (h.release < 0 || !HoldBunchedTest(player, tick)) {
+            HoldSend(player);
+        }
     }
     return true;
+}
+
+// coop-stall015 (the 3-copy soak's seed 20261124015, a HANG under load on PC-02 11-27, and seed 40): from a held player's release
+// the host's tick waits on its pads, and HoldsTick sent the record only once a tick, before that wait. The held copy cannot reach the
+// release before it holds every held tick (HeldTick: the record of release - 1 at least, sent first by the release tick's own pass).
+// That pass sent nothing when it came within 15 ms of the last (HoldSend's limit; a loaded host plays its late ticks back to back),
+// and a lost datagram would do the same: the held copy waited on the record, the host on its pads, with no end (both talking, so
+// neither held nor dropped). Now the host's wait serves every hold's record on each pass (HoldSend's own limit and lead apply), so
+// a held copy always gets the ticks it lacks while anyone waits. DC_NETPLAY_MUTATE=hold_unserved_in_wait (twin): only HoldsTick's
+// pass, as before. Test hook DC_NETPLAY_TEST_HOLD_BUNCHED=1 (HoldBunchedTest).
+void HoldsServe() {
+    if (g_link.player != 1 || NetplayMutated("hold_unserved_in_wait")) {
+        return;
+    }
+    for (int player = 2; player <= coop::kMaxPlayers; player++) {
+        const SeatHold &h = g_holds[player - 1];
+
+        if (h.on && !h.dropping && (h.release < 0 || h.peer_have < h.release - 1)) {
+            HoldSend(player);
+        }
+    }
 }
 
 // A hold's packets (the held copy) and the held copy's reports (the host, from peer `from`).

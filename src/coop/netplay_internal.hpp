@@ -2338,6 +2338,7 @@ bool HostHolds(int player, std::int64_t tick);
 InputPadState HoldPadOf(const Entry &entry);
 void HoldRecordPlayed(std::int64_t tick, std::uint8_t copies, const NetCommand *commands);
 bool HoldsTick(std::int64_t tick);
+void HoldsServe();
 void HoldReceive(std::uint32_t magic, const unsigned char *buffer, int got, int from);
 bool HeldSkipsInput(std::int64_t frame);
 bool HeldTick(std::int64_t tick, bool &link_down);

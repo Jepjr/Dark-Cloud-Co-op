@@ -2640,6 +2640,7 @@ void NetplayTick() {
             Receive();
             g_slack.waiting = false;
 
+            HoldsServe(); // coop-stall015: a held copy gets the record it lacks while this copy waits (its release tick's pads)
             if (NetplayHeldReplaying() || g_held.cannot) { // coop-dropfreeze: the host held this copy while it waited
                 hold_play = 3;
                 break;
