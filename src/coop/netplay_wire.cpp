@@ -356,36 +356,6 @@ void TakeGroups(const Packet &packet) {
 } // namespace
 namespace {
 
-// A joiner: the host's word on the copies (Packet::copies), taken as each of its tick packets comes.
-void TakeCopies(const Packet &packet) {
-    if (packet.copies == 0) {
-        return;
-    }
-    const std::int64_t from = packet.copies_from == kNone ? 0 : (std::int64_t) packet.copies_from;
-
-    // coop-gatedesync: the host's packets in flight, sent before its own step of a split this copy has already run, carry the set as it was
-    // then: that word neither forgets the split still to come (it was CopiesSet's) nor puts back the set the split left (one older than the
-    // set's own tick): either way the leaver's pads played on here alone (test_groups' house: a second split two ticks on).
-    // DC_NETPLAY_MUTATE=split_next_tick (twin): taken as before.
-    if (!NetplayMutated("split_next_tick") && ((from <= g_link.tick && packet.copies == MembersNow() && MembersNextFrom() > g_link.tick) ||
-                                               (from < MembersSince() && packet.copies != MembersNow()))) {
-        return;
-    }
-    if (from <= g_link.tick) {
-        if (MembersNow() != packet.copies) {
-            std::fprintf(stderr, "netplay: star: the copies are %02x (were %02x) from tick %lld, the host's word [link tick %lld]\n", (unsigned) packet.copies,
-                         (unsigned) MembersNow(), (long long) from, (long long) g_link.tick);
-        }
-        CopiesSet(packet.copies, from);
-    } else if (CopiesAt(from) != packet.copies) {
-        // R1 step 2: one more change in the schedule, in tick order with the others (a join's change is the host's command now, on its tick:
-        // this word only repeats it; a drop's is still this word alone, till step 3). The one waiting slot and its later-words list
-        // (coop-joinnext, coop-join120) are gone with it.
-        MembersChange(packet.copies, from);
-        std::fprintf(stderr, "netplay: star: the copies will be %02x from tick %lld, the host's word [link tick %lld]\n", (unsigned) packet.copies,
-                     (long long) from, (long long) g_link.tick);
-    }
-}
 } // namespace
 namespace netplay_internal {
 
@@ -429,7 +399,6 @@ void CopiesCommit(std::int64_t tick) {
 }
 } // namespace netplay_internal
 namespace {
-void TakeCopies(const Packet &packet);                             // (below)
 
 // A joiner: another joiner's tick packet, relayed by the host, fills that player's ring (true); false for one that is not.
 bool RelayedReceive(const Packet &packet) {
@@ -459,17 +428,7 @@ bool RelayedReceive(const Packet &packet) {
         slot.pad.steer = entry.steer;
         slot.command = entry.command;
     }
-    // (the host-less group, H5: its leader's word on the copies (the host's join, named by it), relayed)
-    if ((g_link.hostless & CopyBit(p)) != 0 && p == NetplayHostlessLeader() && packet.copies != 0) {
-        TakeCopies(packet);
-        for (int q = 0; q < coop::kMaxPlayers; q++) {
-            if (q + 1 != g_link.player && packet.live_from[q] != 0 && g_link.live_from[q] != (std::int64_t) packet.live_from[q]) {
-                g_link.live_from[q] = (std::int64_t) packet.live_from[q];
-                std::fprintf(stderr, "netplay: star: player %d's pads are its own from tick %lld, the group's leader's word [link tick %lld]\n", q + 1,
-                             (long long) g_link.live_from[q], (long long) g_link.tick);
-            }
-        }
-    }
+    // (R1 step 3: the host-less group's changes of its copies are its leader's commands, kCmdMembers, in its relayed pads: no word here)
     // (the host-less group, H2: its leader's resync tick, relayed, as a joiner takes the host's)
     if ((g_link.hostless & CopyBit(p)) != 0 && p == NetplayHostlessLeader() && !Leads() && packet.resync_tick != kNone &&
         (std::int64_t) packet.resync_tick > g_link.resynced_at && g_link.resync_tick != (std::int64_t) packet.resync_tick) {
@@ -512,6 +471,12 @@ std::uint8_t RelayTargets(int sender) {
 // not the host. With the host in the group the host compares each joiner's sum itself, as before. Said once a change of who a
 // player's packets go to ("netplay: star: relay: ..."). DC_NETPLAY_MUTATE=star_no_relay (the relay test's twin): kept, as before
 // the star.
+} // namespace
+namespace netplay_internal {
+std::int64_t g_relayed_newest[coop::kMaxPlayers] = {-1, -1, -1, -1, -1, -1}; // (the host: each sender's newest frame relayed)
+} // namespace netplay_internal
+namespace {
+
 void RelayTick(const Packet &packet, int from_peer) {
     if (g_link.player != 1 || NetplayMutated("star_no_relay")) {
         return;
@@ -535,6 +500,12 @@ void RelayTick(const Packet &packet, int from_peer) {
     }
     const bool host_in = g_link.group_of[0] != 0 && g_link.group_of[0] == g_link.group_of[sender - 1];
     Packet     out = packet;
+
+    for (const Entry &entry : packet.entries) { // (R1 step 3: each sender's newest frame gone on, HostlessWatch's out tick)
+        if (entry.frame != kNone && (std::int64_t) entry.frame > g_relayed_newest[sender - 1]) {
+            g_relayed_newest[sender - 1] = (std::int64_t) entry.frame;
+        }
+    }
 
     out.session = g_link.session;
     if (host_in) {
@@ -638,28 +609,17 @@ void Send(std::int64_t newest, Packet *kept) {
     packet.checksum_frame = (std::uint32_t) g_link.last_checksum_frame;
     packet.checksum = g_link.last_checksum;
     packet.resync_tick = Leads() && g_link.resync_tick >= 0 ? (std::uint32_t) g_link.resync_tick : kNone;
-    // coop-six wave 3 (T5): the host's word on the lockstep's copies (the set due next, with its tick, once one is due)
-    // (the host-less group's leader says its group's, relayed to the others: H5, the host's join named by it)
-    const bool says_copies = g_link.player == 1 || (g_link.hostless != 0 && Leads());
-
-    packet.copies = says_copies ? MembersLatest() : 0;
-    packet.copies_from = !says_copies ? kNone : (std::uint32_t) (MembersNextFrom() >= 0 ? MembersNextFrom() : MembersSince());
-    if (g_link.player != 1 && says_copies) {
-        for (int p = 0; p < coop::kMaxPlayers; p++) {
-            packet.live_from[p] = (std::uint32_t) g_link.live_from[p];
-        }
-    }
+    // (R1 step 3: no word on the lockstep's copies or each player's first own tick in a tick packet: both are the schedule's, changed by
+    // the source's command kCmdMembers on its tick or by the step itself, the same on every copy and in a joiner's replay)
+    packet.link_copies = g_link.player == 1 && MembersSince() == 0 && !NetplayMutated("link_copies_unsaid") ? MembersNow() : 0;
     // coop-six wave 4 (4b): the host's group table (as its copy set makes it, the set due next once one is due)
     if (g_link.player == 1) {
         std::uint8_t made[coop::kMaxPlayers];
 
-        GroupsMake(packet.copies, made);
+        GroupsMake(MembersLatest(), made);
         GroupsSet(made, "this host's");
         if (!NetplayMutated("groups_unsaid")) {
             std::memcpy(packet.group_of, g_link.group_of, sizeof packet.group_of);
-        }
-        for (int p = 0; p < coop::kMaxPlayers; p++) {
-            packet.live_from[p] = (std::uint32_t) g_link.live_from[p]; // coop-six wave 4 (4f)
         }
     }
 
@@ -975,6 +935,61 @@ namespace netplay_internal {
 int SlackTrip() {
     return SlackOn() ? SlackOf(g_slack.told, g_link.tick) : kSlackNone;
 }
+
+// R1 step 3: a joiner linked at the start plays no tick 0 before the host's first tick packet (its start set: Link::start_heard). It
+// waits here as for a pad, the game thread held (a return let the game's frame run on: a split pane's random drew ahead of the
+// host's, OUT OF SYNC at 60 in test_sixsplit), up to the first wait's bound (a host that never sends: the wait at the input delay
+// gives up as before). DC_NETPLAY_MUTATE=start_set_unheard (twin): tick 0 at once, as 111a5764e.
+// True: tick 0 may play now (this copy is the host, or the set came, or none came within the first wait); false: the link went
+// down or a catch-up began while it waited (NetplayTick returns).
+bool StartSetWait() {
+    if (g_link.player == 1 || g_link.start_heard || NetplayMutated("start_set_unheard")) {
+        return true;
+    }
+    {
+        const auto began = std::chrono::steady_clock::now();
+        auto       pumped = began;
+
+        for (;;) {
+            Receive();
+            if (g_link.start_heard || !g_link.up || g_catch.active) { // (a join by catch-up: its set is its recording's, CatchJoinTick)
+                break;
+            }
+            const auto now = std::chrono::steady_clock::now();
+
+            if (now - began > std::chrono::milliseconds(FirstWaitMs())) {
+                g_link.start_heard = true;
+                std::fprintf(stderr, "netplay: members: no tick packet of the host's in %d ms: tick 0 on this link's own set %02x\n", FirstWaitMs(),
+                             (unsigned) MembersNow());
+                break;
+            }
+            if (now - pumped > std::chrono::milliseconds(100)) {
+                SDL_PumpEvents();
+                pumped = now;
+                if (SDL_HasEvent(SDL_EVENT_QUIT) || SplitQuitAsked()) {
+                    SayLeaving();
+                    Close("this copy is closing");
+                    return false;
+                }
+            }
+            if (QaStopInWait()) {
+                SayLeaving();
+                Close("this copy is stopping (the test's stop file)");
+                return false;
+            }
+            std::this_thread::sleep_for(std::chrono::microseconds(500));
+        }
+        if (!g_link.up || g_catch.active) {
+            return false;
+        }
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count();
+
+        if (ms >= 1.0) {
+            std::fprintf(stderr, "netplay: members: tick 0 waited %.0f ms for the host's start set\n", ms);
+        }
+    }
+    return true;
+}
 } // namespace netplay_internal
 namespace {
 
@@ -993,15 +1008,14 @@ void ReceiveTick(const Packet &packet) {
     }
     const bool hostless_member = g_link.player == 1 && (g_link.hostless & CopyBit((int) packet.player)) != 0; // (H5: its pads kept, no compare)
     if (g_link.player != 1) {
-        TakeCopies(packet); // coop-six wave 3 (T5): the host's word on the copies
-        TakeGroups(packet); // coop-six wave 4 (4b): and on the groups
-        for (int p = 0; p < coop::kMaxPlayers; p++) { // coop-six wave 4 (4f): and on each player's first own tick (a star join's slack)
-            if (p + 1 != g_link.player && g_link.live_from[p] != (std::int64_t) packet.live_from[p]) {
-                g_link.live_from[p] = (std::int64_t) packet.live_from[p];
-                std::fprintf(stderr, "netplay: star: player %d's pads are its own from tick %lld, the host's word [link tick %lld]\n", p + 1,
-                             (long long) g_link.live_from[p], (long long) g_link.tick);
-            }
+        g_link.start_heard = true; // (the host's packet: its start set heard, NetplayTick's tick 0 may play)
+        // (R1 step 3: the link's start set, before this copy plays tick 0, a copy linked at the start alone: a catch-up's set is its recording's)
+        if (packet.link_copies != 0 && g_link.tick == 0 && !g_catch.active && MembersSince() == 0 && MembersNow() != packet.link_copies) {
+            std::fprintf(stderr, "netplay: star: the copies are %02x from tick 0 (the link's start set, was %02x): the host's, before tick 0\n", (unsigned) packet.link_copies,
+                         (unsigned) MembersNow());
+            MembersBegin(packet.link_copies);
         }
+        TakeGroups(packet); // coop-six wave 4 (4b): the host's word on the groups
         g_link.relay_rtt_ms = NetplayMutated("star_delay_own") ? 0.0 : (double) packet.relay_rtt_ms; // (T11; its twin: its own trip alone)
     }
 
@@ -1514,7 +1528,7 @@ void ReceivePass(std::chrono::steady_clock::time_point pass_from) {
             Busy word;
 
             std::memcpy(&word, buffer, sizeof word);
-            HostlessOutHeard((int) (word.unused & 15), (std::int64_t) (word.unused >> 4) - 1);
+            HostlessOutHeard((int) (word.unused & 7), (std::int64_t) (word.unused >> 4) - 1, (word.unused & 8) != 0);
             continue;
         }
         if (magic == kStarWaitMagic && got == (int) sizeof(Busy) && g_link.player != 1 && from == 0) {

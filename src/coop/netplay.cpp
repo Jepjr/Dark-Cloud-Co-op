@@ -1374,6 +1374,11 @@ namespace {
 NetCommand TakeQueuedCommand(std::int64_t frame) {
     for (NetCommand members{}; MembersCommandTake(members);) {
         if (StarJoinMembersPlaced(members, frame)) {
+            for (int p = 2; p <= coop::kMaxPlayers; p++) { // (R1 step 3: a drop's hold at rest ends where its command puts it out)
+                if ((members.b & CopyBit(p)) != 0) {
+                    HoldDropPlaced(p, frame + 1);
+                }
+            }
             return members;
         }
     }
@@ -2300,6 +2305,11 @@ void NetplayTick() {
     }
 
     std::int64_t tick = g_link.tick;
+
+    // R1 step 3: a joiner linked at the start plays no tick 0 before the host's start set (StartSetWait, netplay_wire.cpp).
+    if (tick == 0 && !StartSetWait()) {
+        return;
+    }
 
     // The host holds a resync back while it is somewhere a resync cannot send both copies (the title,
     // the opening, a loading screen), deciding it early enough that the joiner hears before the tick.

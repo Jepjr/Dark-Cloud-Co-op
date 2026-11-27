@@ -130,6 +130,12 @@ void MembersRecorded(const std::int32_t value[5]) {
     if (g_link.player == 1) {
         return;
     }
+    if (value[3] == 2) { // (R1 step 3: a player's first own tick still to come at the recording's start)
+        if (value[1] >= 1 && value[1] <= coop::kMaxPlayers && value[1] != g_link.player) {
+            g_link.live_from[value[1] - 1] = (std::int64_t) value[2];
+        }
+        return;
+    }
     if (value[3] == 1) {
         if (start_for != (std::int64_t) g_snap.in_tick) {
             start.clear();
@@ -200,6 +206,14 @@ NetCommand MembersJoinCommand(int player, std::int64_t own_after) {
     command.a = CopyBit(player);
     command.b = (std::uint16_t) (player << 12);
     command.c = (std::uint32_t) own_after;
+    return command;
+}
+
+NetCommand MembersOutCommand(int player) {
+    NetCommand command;
+
+    command.kind = kCmdMembers;
+    command.b = CopyBit(player);
     return command;
 }
 

@@ -570,6 +570,7 @@ bool Begin(const NetplayHello &mine) {
     // coop-six wave 3 (T5): the lockstep's copies: this one and its peer (a star host adds its other joiners, BeginStar; a joiner
     // takes the host's word from its tick packets)
     MembersBegin((std::uint8_t) (CopyBit(g_link.player) | CopyBit(peer_player)));
+    g_link.start_heard = false; // (R1 step 3: the host's start set to hear before tick 0, NetplayTick)
     // (coop-stayer36c, part B's group re-forming: the host linking another player than its last pair partner (that one apart elsewhere, the
     // link given to the player in its zone, coop-stayer36b2): the last partner is a player apart from the new group, taken back by StarBack once
     // in its place, as a split of a group marks the leaver (NetplayGoApart leaves a pair's alone). Unmarked, the host read its Hello from town as a
@@ -595,6 +596,7 @@ bool Begin(const NetplayHello &mine) {
                           : LinkPeer().peer_hello.pair_partner >= 2 && LinkPeer().peer_hello.pair_partner <= coop::kMaxPlayers ? LinkPeer().peer_hello.pair_partner
                                                                                                                                 : g_link.player;
     MembersForgetDue(); // (coop-join120: the later words too)
+    std::fill(std::begin(g_relayed_newest), std::end(g_relayed_newest), -1); // (R1 step 3)
     std::fill(std::begin(g_link.live_from), std::end(g_link.live_from), 0); // coop-six wave 4 (4f): every player's own from the start
     {
         std::uint8_t made[coop::kMaxPlayers];

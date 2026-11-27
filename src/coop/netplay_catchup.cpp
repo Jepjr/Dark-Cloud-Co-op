@@ -1481,13 +1481,14 @@ static bool ReplayLastHolds(std::int64_t tick) {
     }
     const double waited = SinceMs(since);
 
-    if (!heard && waited < ms) {
-        return true;
-    }
+    // (R1 step 3: no host's word reaches a replay any more: a later change is in the schedule it replays, applied on its tick, or it is
+    // a command past J. A held replay applies nothing, so holding cannot bring one: the hook says which it is and holds no more, as a
+    // stall of 1.5 s here had the host hold a starved pane in test_sixsplit's game of six.)
+
     if (static std::int64_t said = -1; said != g_catch.star_join_at) {
         said = g_catch.star_join_at;
         std::fprintf(stderr, "catchup: test: the replay held before its last tick %lld (J %lld) %.0f ms: %s\n", (long long) tick,
-                     (long long) g_catch.star_join_at, waited, heard ? "the host's word of a later change came first" : "no later word");
+                     (long long) g_catch.star_join_at, waited, heard ? "a later change in its schedule already" : "no later change in its schedule");
     }
     return false;
 }

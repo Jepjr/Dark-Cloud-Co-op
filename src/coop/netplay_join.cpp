@@ -1244,6 +1244,15 @@ void StarJoinRecordCopies(std::int64_t tick) {
                 delta.value[3] = 1;
                 sj.ctx->so.deltas.push_back(delta);
             }
+            // (R1 step 3: and each player's first own tick still to come, [3] = 2: [1] the player, [2] the tick; no tick packet says it)
+            for (int p = 1; p <= coop::kMaxPlayers; p++) {
+                if (g_link.live_from[p - 1] > tick) {
+                    delta.value[1] = p;
+                    delta.value[2] = (std::int32_t) g_link.live_from[p - 1];
+                    delta.value[3] = 2;
+                    sj.ctx->so.deltas.push_back(delta);
+                }
+            }
             continue;
         }
         sj.ctx->so.deltas.push_back(delta);

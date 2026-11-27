@@ -349,6 +349,7 @@ extern std::int64_t           g_own_name_sent;
 std::uint8_t OwnOptionBits();
 void KeepOwnOptions(const char *why);
 int FirstWaitMs();
+bool StartSetWait(); // R1 step 3: a joiner linked at the start waits for the host's start set before tick 0 (netplay_wire.cpp)
 constexpr int kLoadWaitMs = 120000;
 
 // A resync starts this many ticks (beyond the input delay) after the host sees the copies part, so
@@ -425,11 +426,11 @@ struct Packet {
     std::uint32_t send_ms;     // this copy's clock as it sent, and the other's last as it came,
     std::uint32_t echo_ms;     // with how long ago it came: the round trip, for the diagnostics
     std::uint16_t echo_hold_ms;
-    // coop-six wave 3 (T5, the star; the protocol's one bump): the host's word, in every tick packet of its: the players whose copies
-    // play in the lockstep (bit player - 1), from tick copies_from on. A joiner cannot take a tick without the host's pad for it,
-    // and that pad comes with this word, so every copy's lockstep changes its set at one tick (a join's or a drop's). Joiners say 0.
-    std::uint8_t  copies;
-    std::uint32_t copies_from;
+    // (R1 step 3: no copy set and no first own ticks here: the membership schedule's, by kCmdMembers on its tick)
+    // R1 step 3: the host's set at the link's start, tick 0 (Begin + BeginStar: every copy linked then, none by catch-up), while it holds;
+    // 0 after. Fixed for the link, it rides the host's first frames, so a copy takes it before it plays tick 0 (it cannot play tick 0
+    // without them): player 2 linked before the others at the start, and a star joiner, learn every copy of the start. Joiners say 0.
+    std::uint8_t  link_copies;
     // coop-six wave 3 (T11): the host's, to each joiner: the slowest round trip (ms) of the OTHER joiners in the lockstep, the leg
     // a joiner's pads take on from the host (0: none, a two-player link). The joiner's input delay covers its own and this.
     std::uint16_t relay_rtt_ms;
@@ -437,10 +438,6 @@ struct Packet {
     // (player - 1) the leader of the group its copy plays in (its group's lowest player), 0 for a player not in the session. A
     // group = the copies standing in one zone and playing one lockstep; this copy's lockstep is its own group's. Joiners say 0s.
     std::uint8_t  group_of[coop::kMaxPlayers];
-    // coop-six wave 4 (4f): the host's word of the tick each player's pads are its own from (0: from the lockstep's start). A copy
-    // that joined a running group by catch-up is at rest by agreement on every copy from its join tick J up to this one (its
-    // slack: it plays its last replayed ticks and sends its first pads meanwhile, so the group never waits for it).
-    std::uint32_t live_from[coop::kMaxPlayers];
     // coop-inputdelay2 (Jep 11-23): the link tick this copy sent on, and the longest trip (ticks) it saw each player's tick
     // packets take to it (by player number - 1) over its last kSlackBlock to 2 * kSlackBlock ticks (kSlackNone: none seen). A
     // packet sent on tick S and read on tick R took R - S, one more if this copy already waited on it (a stall). Its owner's
@@ -917,6 +914,10 @@ struct Link {
     // reload, the host's town ran 9 ticks on her inputs from the loading screen, and the clocks parted (OUT OF SYNC at tick 60,
     // a second RESET; w-town-apart p2cave 2026-10-26). The keepalive's Busy keeps the other copy waiting (kLoadWaitMs).
     bool                       load_hold = false;
+    // R1 step 3 (Jep 11-26): a joiner linked at the link's start has heard the host's first tick packet (its start set, Packet::link_copies).
+    // It plays no tick 0 before it: the ticks below the input delay need no other copy's pads, so player 2, linked before the host's
+    // BeginStar took player 3, played tick 0 on {host, itself} (the gate of 111a5764e: OUT OF SYNC at 60 on every three-copy start).
+    bool                       start_heard = false;
 
     // Input delay: the session's first (inputs before it are released pads on both copies), the
     // least it may shrink to, whether it adapts to the round trip, the newest frame this copy has
@@ -971,8 +972,8 @@ struct Link {
 extern Link g_link;
 // R1 (debug/notes/r1-design.md): the lockstep's membership schedule (netplay_members.cpp), the one store of the copy set: the players
 // whose copies play in the lockstep (bit player - 1; this copy and its peer on a two-player link) and the changes due, each from its tick.
-// A join is the source's command kCmdMembers (step 2); a split the step's own; a drop still the host's word in its tick packets (TakeCopies,
-// till step 3).
+// A join or a drop is the source's command kCmdMembers (steps 2-3); a split the step's own; a host-less member gone the host's stamped word
+// (HostlessOutHeard: out past the last frame of it the host relayed).
 std::uint8_t MembersNow();        // the set in force
 std::int64_t MembersSince();      // ... the tick it holds from
 std::uint8_t MembersBefore();     // the set before its last change
@@ -994,6 +995,9 @@ void       MembersCommandQueue(const NetCommand &command);
 bool       MembersCommandQueued();
 bool       MembersCommandTake(NetCommand &command);
 NetCommand MembersJoinCommand(int player, std::int64_t own_after);
+NetCommand MembersOutCommand(int player);
+void       HoldDropPlaced(int player, std::int64_t release); // (netplay_hold.cpp: a drop's command went on frame release - 1)
+extern std::int64_t g_relayed_newest[coop::kMaxPlayers];
 void       MembersCommandApply(int player, const NetCommand &command, std::int64_t tick);
 Peer &LinkPeer();
 } // namespace netplay_internal
@@ -1703,7 +1707,7 @@ extern bool                   g_input_holds_read;
 void NetplayTestInputMark(const char *event);
 extern std::int64_t g_script_frame;
 
-void HostlessOutHeard(int p, std::int64_t at = -1); // coop-six wave 4 (the host-less group, H4; below)
+void HostlessOutHeard(int p, std::int64_t at = -1, bool drop = false); // coop-six wave 4 (the host-less group, H4; below)
 extern std::int64_t g_hostless_out_at[coop::kMaxPlayers]; // (below)
 void HostlessWatch();         // (ditto)
 namespace netplay_internal {
