@@ -870,7 +870,14 @@ void TakeState(const std::vector<unsigned char> &state, bool own) {
     if (state.size() > bag && !NetplayMutated("no_bag")) {
         coop::InventoryRead(state.data() + bag, (header.carried_at > bag ? header.carried_at : state.size()) - bag); // coop-carried
     }
-    PortRandSetState(header.rand);
+    // coop-stalestart (Jep 11-28, test_apart her_slot_change: OUT OF SYNC at 60 after a merge into Matataki): a mode end's checkpoint is
+    // taken before the host's load of the next place, and the load rolls the random state (a town's EditInit shuffles its villagers with
+    // it, EdCreateVillagerTable); its rand is the recording's tick 0's, put in after the load (SoloTick). A copy loading the place to
+    // replay those ticks loaded it from that later state: other villagers in Matataki's six places on her copy, the state's arena spans
+    // apart, until the next resync's reload. Its load now starts from the state the host's did (floor_rand; tick 0's comes at the
+    // replay's tick 0, CatchJoinTick). DC_NETPLAY_MUTATE=leave_load_tick0_rand (twin): tick 0's for the load too, as before.
+    PortRandSetState(header.has_next != 0 && header.floor < 0 && header.floor_rand != 0 && !NetplayMutated("leave_load_tick0_rand") ? header.floor_rand
+                                                                                                                              : header.rand);
     selectMapNo = header.select_map_no;
     DebugMode = header.debug_mode;
     GameClearFlag = header.game_clear;

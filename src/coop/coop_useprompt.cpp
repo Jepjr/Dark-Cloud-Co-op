@@ -221,7 +221,20 @@ COOP_SHARED(g_note_held_after);
 int           g_drawn[kMaxPlayers]; // frames each prompt was drawn on this copy (draw only, the test's line)
 COOP_LOCAL(g_drawn, "frames each prompt was drawn on this copy (draw only, a test's line)");
 int    g_who = 2;
-COOP_SHARED(g_who);
+// coop-readylast (Jep 11-28): the prompt helpers' user (Cur, Who, Close, Chosen, Harm, KeyPack, UserPos), set by each step and entry
+// before its call and put back by UsePromptEndForLeaver: a call's selector, its value between calls history. Apart one copy's ready box
+// or prompt set it (his: 1) and her catch-up into his ticks did not: test_arrivals' his arrival before her hello parted on it (OUT OF
+// SYNC at 180) once coop_ready's g_last no longer did. Carried as bytes still, summed as nothing. DC_COOP_MUTATE=prompt_who_summed
+// (twin): summed, as before.
+std::uint32_t WhoSum(int) {
+    state::Fnv sum;
+
+    if (Mutated("prompt_who_summed")) {
+        sum.Add(g_who);
+    }
+    return sum.value;
+}
+COOP_SHARED_SUM(g_who, WhoSum);
 int    g_escape_answer = 0; // the gate's escape window, answered already (1 the next floor, 2 back to town), once
 COOP_SHARED(g_escape_answer);
 

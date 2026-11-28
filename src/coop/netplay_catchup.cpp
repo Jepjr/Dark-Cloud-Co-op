@@ -109,7 +109,7 @@ void Checkpoint(int floor, bool building, bool place) {
     header.old_map_no = OldMapNo;
     header.leave_map = next;
     header.floor = floor;
-    header.floor_rand = floor >= 0 ? g_floor_build_rand : 0;
+    header.floor_rand = floor >= 0 ? g_floor_build_rand : header.rand; // (coop-stalestart: a mode end's, the next place's load's; tick 0 then puts its own in rand)
 
     if (building || (place && EdInteriorFlag != 0)) {
         header.building = CoopWorldsInteriorId(EdInteriorName);

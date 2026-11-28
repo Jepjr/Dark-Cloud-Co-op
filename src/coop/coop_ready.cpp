@@ -17,7 +17,21 @@ COOP_CARRIED(g_session, "ready", "an open story start's rows, questions and hand
 bool    g_open = false;
 COOP_CARRIED(g_open, "ready", "whether one is open (the carried part opens it)");
 Session g_last; // the last closed session's statuses (Accepted after Decide, for the caller's start)
-COOP_SHARED(g_last);
+bool    Mutated(const char *what);
+// coop-readylast (Jep 11-28, test_arrivals' his arrival before her hello: OUT OF SYNC at 120/180 on g_last alone): it is a close's hand-off,
+// read in the close's own call (ReadyStart, PartSceneStart: who goes along, copied into their own state) and drawn, never later. Apart a
+// check closes on one copy alone (her yes came by message), and her catch-up into his ticks replays the recorded release, not the close:
+// his kept the session, hers did not, and the checksum compared it as standing state. Carried as bytes still (harmless), summed as
+// nothing. DC_WORLDS_MUTATE=ready_last_summed (twin): its bytes summed, as before.
+std::uint32_t LastSum(int) {
+    state::Fnv sum;
+
+    if (Mutated("ready_last_summed")) {
+        sum.Bytes(&g_last, sizeof g_last);
+    }
+    return sum.value;
+}
+COOP_SHARED_SUM(g_last, LastSum);
 
 // DC_WORLDS_MUTATE (the twins'): ready_no_autostart (every accept does not start it by itself), ready_start_now_off (START NOW
 // takes nothing), ready_cancel_starts (CANCEL starts with the accepted, as a START NOW), ready_status_frozen (no answer changes a

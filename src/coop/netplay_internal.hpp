@@ -735,7 +735,9 @@ struct ResyncHeader {
     // coop-floorsnap: the random state the host built that floor from (NetplayFloorBuilding, the script's _SET_RANDOM_MAP).
     // The floor's layout, its monsters and its chests all roll from there, and the host builds the floor before this
     // checkpoint is taken, so a copy taking the state sets this state as it builds the floor, whatever its own way to the
-    // dungeon rolled (a joiner from the title or a town: n-debug-start-floor, q-p2-quickslot-p1menu). 0 with floor -1.
+    // dungeon rolled (a joiner from the title or a town: n-debug-start-floor, q-p2-quickslot-p1menu). With floor -1, a mode end's
+    // checkpoint (has_next): the random state as it was taken, the one the host's load of the next place starts from (coop-stalestart:
+    // the town's load shuffles its villagers, EditInit's EdCreateVillagerTable); a resync's: 0.
     std::uint32_t floor_rand;
     // coop-saveload: 1 when player 1 loaded a save from his menu (NetplayMenuLoadResync): this resync is the load's.
     std::int32_t  menu_load;

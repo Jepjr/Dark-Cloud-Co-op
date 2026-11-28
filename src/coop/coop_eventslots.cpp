@@ -1051,9 +1051,22 @@ COOP_SHARED(g_world_loaded);
 int                g_late_index = -1;  // the villager loaded or placed late now (the others left as they are)
 COOP_SHARED(g_late_index);
 const unsigned char *g_span_from[10] = {};
-COOP_SHARED(g_span_from);
 const unsigned char *g_span_to[10] = {};
-COOP_SHARED(g_span_to);
+// coop-readylast (Jep 11-28): where this copy's own arena holds each villager's data (EdLoadVillager's addresses, read back by PastSpans
+// for a late or kept load), raw pointers summed as state since R2's step 2: a copy whose own load put a villager there and a copy
+// that never loaded it (his town under his held arrival; her catch-up's load of it) parted on them (test_arrivals' his arrival
+// before her hello, OUT OF SYNC at 120/180). Carried as bytes still (as before), summed as nothing. DC_COOP_MUTATE=span_summed
+// (twin): their bytes summed, as before.
+std::uint32_t SpanSum(int k) {
+    coop::state::Fnv sum;
+
+    if (Mutated("span_summed")) {
+        sum.Add(g_span_from[k]), sum.Add(g_span_to[k]);
+    }
+    return sum.value;
+}
+COOP_SHARED_SUM(g_span_from, SpanSum);
+COOP_SHARED_SUM(g_span_to, SpanSum);
 
 CCameraFollow *WorldCamera() {
     return std::launder(reinterpret_cast<CCameraFollow *>(g_world_camera));

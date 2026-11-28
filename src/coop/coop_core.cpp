@@ -3190,6 +3190,13 @@ void CoopResetForSession(bool own_take) {
     CameraResetForSession(); // the cameras as they boot (coop_camera.cpp, cameras thread)
     MenuResetForSession();   // coop-menus: both overlays closed, P2 on the floor
     ResidentOwn().event_held = false; // no event under way (FollowAfterEvent, gaps2)
+    // coop-stalestart (Jep 11-28): the partner body's shown mark is written on a floor's tick only (CoopStep) and neither a resync nor a
+    // merge's checkpoint carries a raw block: a copy that left the floor apart kept its own last floor value into the town, the other
+    // its own, and the checksum compares it (OUT OF SYNC at 60 after the merge, again after every resync). A fresh session's: none.
+    // DC_COOP_MUTATE=floor_marks_kept (twin): each copy's own, as before.
+    if (!Mutated("floor_marks_kept")) {
+        g_partner_shown = false;
+    }
     // Audio (coop_audio.cpp): its reset, if it keeps any, goes here.
 }
 

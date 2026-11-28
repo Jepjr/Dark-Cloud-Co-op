@@ -6614,6 +6614,13 @@ void KeyPickResetForSession() {
         pick = KeyPick{};
     }
     g_cave_key_user = 0;
+    // coop-stalestart (Jep 11-28): whose Cross started the game's script is written on a floor's tick only (KeyDoorTick: the resident, a
+    // joiner's own player apart since S9c) and neither a resync nor a merge's checkpoint carries a raw block: her copy, back from the
+    // floor apart, kept 2 into the town while his said 1 (OUT OF SYNC at 60 after the merge, again after every resync). A fresh
+    // session's: player 1's. DC_COOP_MUTATE=floor_marks_kept (twin): each copy's own, as before.
+    if (!Mutated("floor_marks_kept")) {
+        g_script_starter = 1;
+    }
     for (int i = 0; i < 2; i++) {
         DoorRun &door = g_doors[i];
 
