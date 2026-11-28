@@ -319,11 +319,60 @@ Buffers g_town_buffers; // the town's, while a live own event uses a player's ar
 COOP_SHARED(g_town_buffers);
 Fishing g_fishing[coop::kMaxPlayers];
 // (its draw counts left out as a parked slot's: frames_hidden/_shown are this copy's pictures of their fishing)
+// Test hook (DC_COOP_TEST_FISH_SUMS=1): at each sum of a fishing set made, each of its ranges' own sum (one over 64 bytes a sum each
+// 64 bytes too), on one line, so two copies' lines name the range (the field) a parting set differs at.
+extern Range g_fish_ranges[64]; // (the fishing set's ranges, below)
+extern int   g_fish_range_count;
+void         FishRanges();
+void FishSumsForTest(int k) {
+    COOP_TEST_SWITCH(bool, on, TestEnvOn("DC_COOP_TEST_FISH_SUMS"));
+
+    if (!on || !g_fishing[k].set_made) {
+        return;
+    }
+    std::string line;
+    char        word[24];
+
+    for (int i = 0; i < g_fish_range_count; i++) {
+        const unsigned char *at = g_fishing[k].set + g_fish_ranges[i].offset;
+        coop::state::Fnv     whole;
+
+        whole.Bytes(at, g_fish_ranges[i].bytes);
+        std::snprintf(word, sizeof word, " %s=%08x", g_fish_ranges[i].name, whole.value);
+        line += word;
+        for (std::size_t from = 0; g_fish_ranges[i].bytes > 64 && from < g_fish_ranges[i].bytes; from += 64) {
+            coop::state::Fnv part;
+
+            part.Bytes(at + from, std::min<std::size_t>(64, g_fish_ranges[i].bytes - from));
+            std::snprintf(word, sizeof word, " +%zu:%08x", from, part.value);
+            line += word;
+        }
+    }
+    std::fprintf(stderr, "coop-eventslots: test: fishing set sums, player %d, link tick %lld:%s\n", k + 1, (long long) NetplayLinkTick(), line.c_str());
+}
+
 std::uint32_t FishingSum(int k) {
     const Fishing   &f = g_fishing[k];
     coop::state::Fnv sum;
 
-    sum.Add(f.on), sum.Add(f.set_made), sum.Add(f.window_made), sum.Add(f.tick), sum.Add(f.steps), sum.Add(f.pad), sum.Add(f.set), sum.Add(f.window);
+    FishSumsForTest(k);
+
+    sum.Add(f.on), sum.Add(f.set_made), sum.Add(f.window_made), sum.Add(f.tick), sum.Add(f.steps), sum.Add(f.pad), sum.Add(f.window);
+    if (Mutated("fish_float_frame_summed")) {
+        sum.Add(f.set);
+        return sum.value;
+    }
+    // R3 lane C (Jep, 11-27, the fishing rows under the registry's sum): the set's ranges but the float's draw frame. Retail's float
+    // draw (FishingDraw: UkiFrameTop.Initialize, SetTransMatrix, SetPosition(ukip[0])) makes that frame anew from the float's points
+    // each time it draws the float, and nothing else reads it, so it holds this copy's last picture: each copy draws its own fisher's
+    // float in sight (test_eventslots' his_fishing_runs_in_a_slot_of_its_own OUT OF SYNC at 300, its world, local and position the
+    // only bytes apart). The points it is made from (ukip) are summed. DC_COOP_MUTATE=fish_float_frame_summed (twin): the set whole.
+    FishRanges();
+    for (int i = 0; i < g_fish_range_count; i++) {
+        if (std::strcmp(g_fish_ranges[i].name, "UkiFrameTop") != 0) {
+            sum.Bytes(f.set + g_fish_ranges[i].offset, g_fish_ranges[i].bytes);
+        }
+    }
     return sum.value;
 }
 COOP_SHARED_SUM(g_fishing, FishingSum);
@@ -3067,7 +3116,15 @@ void CoopScriptExtTrace(const void *script, int index, const RS_STACKDATA *args,
 }
 
 namespace {
+// x made again as a static of its type is at boot: its bytes zeroed, then its constructor (a shared block is trivially copyable, so
+// trivially destroyed: nothing to end first).
+template <class T> void AsBooted(T &x) {
+    static_assert(std::is_trivially_copyable_v<T>);
+    std::memset(static_cast<void *>(&x), 0, sizeof x);
+    ::new (static_cast<void *>(&x)) T();
+}
 extern bool g_sys_made[coop::kMaxPlayers]; // (the message slots', below)
+void        EntriesReset();                   // (the event entries', below)
 } // namespace
 
 // A session reset (a resync: the host's state taken, the zone loaded again): as every talk and her room event (TownResetForSession),
@@ -3094,6 +3151,19 @@ void CoopEventSlotsSessionReset() {
             g_parked[k] = Parked{};
             g_parked[k].frames_hidden = hidden, g_parked[k].frames_shown = shown;
             g_sys_made[k] = false;
+            // R3 lane C (Jep, 11-28, test_pondfish's rejoin: his copy's fishing record against her fresh copy's, OUT OF SYNC at 60 and
+            // again after the resync it asked): each player's fishing and own-event records made fresh too, not their flags alone: the
+            // fishing's set, step count and pad, the event buffers, the clip point, the sign's choice and the fishing step face.
+            // Each made as a static is at boot, in zeroed bytes (AsBooted): a temporary's copy carries its stack's bytes (an event
+            // buffer's CDataAlloc2(-1) leaves its pointers unset; padding), each copy's own (test_sixsplit's seat-3 join, g_buffers).
+            const int fish_hidden = g_fishing[k].frames_hidden, fish_shown = g_fishing[k].frames_shown; // (this copy's draw counts)
+
+            AsBooted(g_fishing[k]);
+            g_fishing[k].frames_hidden = fish_hidden, g_fishing[k].frames_shown = fish_shown;
+            AsBooted(g_buffers[k]);
+            AsBooted(g_clip[k]);
+            AsBooted(g_sign_circle[k]);
+            g_fish_state_now[k] = -1;
         }
         g_parked[k].on = false;
         g_parked[k].queued = 0;
@@ -3114,6 +3184,7 @@ void CoopEventSlotsSessionReset() {
     }
     if (whole) {
         g_pond_clock = 0;
+        EntriesReset(); // (every fishing ends here: a new one's event keeps its start anew)
     }
     if (g_world.on) { // coop-daytrans: the zone loads again (its villagers with it)
         std::fprintf(stderr, "coop-daytrans: the session reset ends the time of day's event in its world slot at link tick %lld\n", (long long) NetplayLinkTick());
@@ -3507,44 +3578,87 @@ void FishSetsTripForTest() {
 // (their fishing sets). Replaces coop-fishspot's own spot per fisher. DC_COOP_MUTATE=fishing_entry_moved (twin): retail's move and turn.
 // The fishing area takes in where they stand (below); DC_COOP_MUTATE=fishing_area_as_retail (twin): retail's area as it is.
 namespace {
+// R3 lane C (Jep, 11-27): kept by the event's player, the slot the fishing step reads (CoopFishingSpot's: together the event's player,
+// g_event_player, every copy alike; apart or alone this copy's own player, on this copy alone), and no pointer kept. Together an
+// event starts on every copy alike (live or in a player's parked slot), so its start is the same step's state on each. Kept by body
+// pointer in the first free or matching slot, as it was, the summed bytes differed on every copy (a walker's body is this copy's own
+// heap object; only the game's player's, Chara's, stands at one address everywhere) and the slot a body took went by this copy's own
+// history of event starts: test_hertalk's closets-prompt talk OUT OF SYNC at 120, test_sixtown's Norune at 720. No play parted (the
+// reader matched the body it asked for). Kept by the body's player it parted too: a live event's main character is the game's
+// player, each copy's own (test_hertalk at 60: his copy's slot 1, hers 2, for the load's town event 128). An apart start is this
+// copy's alone (the other copies run their own world), so it is kept apart from the shared slots (g_entry_apart). The w lanes of
+// where they stood and faced are each copy's own too (the step reads x, y, z: a fishing row's entry parted with the pointer gone).
+// DC_COOP_MUTATE=entry_by_body (twin): the first free or matching slot, its body's pointer and the w lanes summed.
 struct EntryAt {
-    CCharacter   *body = nullptr;
     sceVu0FVECTOR at, turn;
+    std::int32_t  kept = 0, twin_body[3] = {}; // (twin_body: the twin's pointer bits alone, else zero)
 };
-EntryAt g_entry_at[coop::kMaxPlayers]; // (one per body: a slot's own main character, the game's player's)
+EntryAt g_entry_at[coop::kMaxPlayers];
 COOP_SHARED(g_entry_at);
+EntryAt g_entry_apart;
+COOP_LOCAL(g_entry_apart, "an apart event's start: this copy's own player's retail event, which no other copy runs");
+CCharacter *g_entry_twin[coop::kMaxPlayers] = {}; // (the twin's slot bodies)
+COOP_LOCAL(g_entry_twin, "the entry_by_body twin's slot bodies, this copy's heap");
+
+void EntriesReset() {
+    for (int k = 0; k < coop::kMaxPlayers; k++) {
+        g_entry_at[k] = EntryAt{};
+        g_entry_twin[k] = nullptr;
+    }
+    g_entry_apart = EntryAt{};
+}
+
+// The entry of the event starting or running now: together its player's slot (the live shared event's, no player's, is player 1's,
+// as its fishing is), apart this copy's own. The twin: the first slot free or the body's.
+EntryAt *EntryOf(CCharacter *body, bool starts) {
+    if (body == nullptr) {
+        return nullptr;
+    }
+    if (Mutated("entry_by_body")) {
+        int slot = -1;
+
+        for (int k = 0; k < coop::kMaxPlayers; k++) {
+            slot = slot < 0 && (g_entry_twin[k] == body || (starts && g_entry_twin[k] == nullptr)) ? k : slot;
+        }
+        for (int k = 0; k < coop::kMaxPlayers; k++) {
+            slot = g_entry_twin[k] == body ? k : slot;
+        }
+        slot = slot < 0 && starts ? 0 : slot;
+        if (slot >= 0 && starts) {
+            g_entry_twin[slot] = body;
+            std::memcpy(g_entry_at[slot].twin_body, &body, sizeof body);
+        }
+        return slot >= 0 ? &g_entry_at[slot] : nullptr;
+    }
+    if (!Together()) {
+        return &g_entry_apart;
+    }
+    return &g_entry_at[std::clamp(g_event_player - 1, 0, coop::kMaxPlayers - 1)];
+}
 // How far from the fishing area's walls a fisher entering it is kept: the walk holds a body 5.0 from a wall (4.98 measured, Norune).
 constexpr float kEntryClear = 6.0f;
 } // namespace
 
 void CoopEventStartsAt(CCharacter *main) {
-    if (main == nullptr) {
+    EntryAt *e = EntryOf(main, true);
+
+    if (e == nullptr) {
         return;
     }
-    EntryAt *slot = nullptr;
-
-    for (EntryAt &e : g_entry_at) {
-        slot = slot == nullptr && (e.body == main || e.body == nullptr) ? &e : slot;
+    e->kept = 1;
+    main->GetPosition(e->at);
+    main->GetRotation(e->turn);
+    if (!Mutated("entry_by_body")) {
+        e->at[3] = e->turn[3] = 0.0f; // (their w lanes are each copy's own: the step reads x, y and z alone)
     }
-    for (EntryAt &e : g_entry_at) {
-        slot = e.body == main ? &e : slot;
-    }
-    if (slot == nullptr) {
-        slot = &g_entry_at[0];
-    }
-    slot->body = main;
-    main->GetPosition(slot->at);
-    main->GetRotation(slot->turn);
 }
 
 void CoopFishingSpot(CCharacter *body) {
     // (whose: the event's player together; apart or alone, this copy's player)
     const int k = std::clamp(Together() ? g_event_player - 1 : NetplayOwnPlayer() - 1, 0, coop::kMaxPlayers - 1);
 
-    for (EntryAt &e : g_entry_at) {
-        if (e.body != body || body == nullptr) {
-            continue;
-        }
+    if (EntryAt *entry = EntryOf(body, false); entry != nullptr && entry->kept != 0) {
+        EntryAt &e = *entry;
         sceVu0FVECTOR put, turned;
         float         fade[4];
         CBoxVu0      *area = nullptr; // (the board's fishing area, _LOAD_FISHING_DATA's: its box's faces are the fishing walk's walls)
@@ -3557,7 +3671,9 @@ void CoopFishingSpot(CCharacter *body) {
             area = std::strcmp(g_fish_ranges[i].name, "fishing_rect") == 0 ? static_cast<CBoxVu0 *>(g_fish_ranges[i].at) : area;
         }
         if (!Mutated("fishing_entry_moved")) {
-            body->SetPosition(e.at);
+            sceVu0FVECTOR at = {e.at[0], e.at[1], e.at[2], put[3]}; // (the body's own w, as it is)
+
+            body->SetPosition(at);
             body->SetRotation(e.turn[0], e.turn[1], e.turn[2]);
             // The area's box (its faces are walls both ways: FishingPickUpPoly) takes in where they stand, a wall's clearance round
             // them, on this fisher's own fishing set (live now: their event's _LOAD_FISHING_DATA set it). Retail's spot is inside it;

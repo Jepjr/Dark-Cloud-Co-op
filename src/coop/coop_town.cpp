@@ -2701,6 +2701,21 @@ void TownResetForSession() {
         }
     }
     g_indoor.was = false; // coop-inbuild
+    // R3 lane C (Jep, 11-27: test_hertalk's closets-prompt talk, both copies crashed after a resync taken in the mayor's house): the
+    // room's parts go with the zone's load, so its record ends here too. Kept on, the first walk tick back in town (before the town
+    // step clears it) gathered the old room's parts for its ground (GroundAfterSceneTick's TownGroundAt, GatherTownPolys) and read a
+    // freed frame (CFrame::GetLWMatrix at -1). Retail's walk record (EdMoveCharaInfo: interior, its parts) ends here too: only a walk
+    // tick sets it (MoveChara outdoors, MoveCharacter in a room), and the load's town event (128) runs before the first walk, so its
+    // ticks read "in the room" with the old room's parts (CoopTownTownTalkTick's ground, PickUpNearPoly at -1: the row of a resync
+    // taken in the mayor's house). DC_COOP_MUTATE=reset_keeps_room (twin): both left on, pointing into the old load.
+    if (!Mutated("reset_keeps_room")) {
+        g_indoor.on = false;
+        g_indoor.parts = nullptr;
+        g_indoor.parts_count = 0;
+        EdMoveCharaInfo.interior = false;
+        EdMoveCharaInfo.parts = nullptr;
+        EdMoveCharaInfo.parts_count = 0;
+    }
     CurTown().marker = -1;
     // opt8 (the resync texture flood): her room event and every talk slot end too. A resync takes the host's state and loads the zone
     // again, which ends retail's own talk (its state is the zone's) and makes the message windows and the talk script anew; a talk kept
