@@ -2,7 +2,7 @@
 target port/src/data/data_read.cpp
 base port/src/data/data_read.cpp
 from 019ce30bd3f1935b98da815c4d0733bc30e87e1d
-to fcf1ed20080bfa3e8000f7324592e8c78cec2335
+to 3f6ea6adf505b69fbd6f4639a6360c803944107b
 @@ -12,0 +13,1
 +#include <future> // Jep (co-op), coop-wepmenu
 @@ -499,0 +501,73
@@ -91,7 +91,15 @@ to fcf1ed20080bfa3e8000f7324592e8c78cec2335
 +    } else {
 ~507 29dab11379f1f6f1|        |
 +    }
-@@ -828,0 +912,25
+@@ -508,0 +592,7
++    // Jep (co-op), coop-wepsplice: DC_DATA_TRACE_CRC=<part of a path>: each such file's CRC-32 as the game gets it, after the splice
++    // (a test's check that the bytes are the same with and without the rebuild).
++    if (static const char *trace = std::getenv("DC_DATA_TRACE_CRC"); trace != nullptr && IndexedPath(*file).find(trace) != std::string::npos) {
++        const auto bytes = std::span(static_cast<const std::uint8_t *>(buffer), static_cast<std::size_t>(*size));
++        std::fprintf(stderr, "data-read: %s %d bytes crc32 %08x, models.json %d\n", std::string(IndexedPath(*file)).c_str(), *size,
++                     ~dcdata::ZipCrcUpdate(0xFFFFFFFFu, bytes), DataFileExists("models.json") ? 1 : 0);
++    }
+@@ -828,0 +919,25
 +bool DataNtscRelease() {
 +    static const bool ntsc = [] {
 ~790 34f8db7acce2a7b9|        |

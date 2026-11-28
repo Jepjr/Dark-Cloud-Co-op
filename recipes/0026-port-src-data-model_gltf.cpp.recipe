@@ -1,0 +1,18 @@
+# port/src/data/model_gltf.cpp from Chronicle's port/src/data/model_gltf.cpp (build\sync-from-coop.ps1). Chronicle's lines appear only as hashes.
+target port/src/data/model_gltf.cpp
+base port/src/data/model_gltf.cpp
+from 645992eecf56073c5f092cd4585436cd7aa45720
+to ab2361bbe76fd1c8b5babc0c8ae5182850640984
+@@ -27,0 +28,2
++namespace coop { bool Mutated(const char *feature); } // Jep (co-op), coop-wepsplice (port/src/coop/coop_party.cpp)
++
+@@ -989,0 +992,9
++    // Jep (co-op), coop-wepsplice (Jep's v0.3 playtest, 11-28: "the first time a player opens the weapon menu, it seems to hang for
++    // maybe a quarter of a second"): the bytes here already are those the source was converted from (their CRC is the entry's), and
++    // whatever a rebuild puts here must have that CRC too (RebuildLocked refuses a model, weights or bind poses of another; a motion
++    // of another is kept out below), so a rebuild could only write the same bytes again. It is not made: on data that was not
++    // stripped every source's first read rebuilt it from its glTF on the game thread, commenu/c01wtes.chr's 41 weapons 728 ms on
++    // the weapons page's first open (once a run: the rebuilds are kept). DC_COOP_MUTATE=gltf_rebuild_same (twin): rebuilt, as before.
++    if (!emptied && entry.contains("crc32") && !coop::Mutated("gltf_rebuild_same")) {
++        return;
++    }
