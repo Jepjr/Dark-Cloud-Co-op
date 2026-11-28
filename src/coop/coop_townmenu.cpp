@@ -464,11 +464,16 @@ bool SaveScreenUp() {
            BattleMenuFlag == BTLMENU_STATE_SAVE_CLOSE;
 }
 
+// R3 lane C (Jep 11-28, test_six5's player 3 save red at tick 180): a row for every player, 1-6. It held two rows, and player 3's menu
+// (NoteSaveScreen(OwnPlayer())) wrote its row past them over the statics the link put next: coop_useprompt's g_who (a shared cursor, the
+// registry's sum since R2) took the save screen's mode, -1, on that copy alone, and g_script_choice the rest. (Only with DC_COOP_MENUDEBUG.)
 void NoteSaveScreen(int whose) {
     COOP_TEST_SWITCH(bool, debug, TestEnv("DC_COOP_MENUDEBUG") != nullptr);
-    static int        last[2][6] = {{-1, -1, -1, -1, -1, -1}, {-1, -1, -1, -1, -1, -1}};
+    static int        last[kMaxPlayers][6];
+    static const bool unset = [] { std::memset(last, 0xFF, sizeof last); return true; }(); // (every row -1: nothing logged yet)
 
-    if (!debug) {
+    (void) unset;
+    if (!debug || whose < 1 || whose > kMaxPlayers) {
         return;
     }
 
