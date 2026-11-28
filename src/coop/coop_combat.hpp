@@ -177,11 +177,6 @@ struct Combat {
     // The turn of Osmond's propeller.
     float propeller = 0.0f;
 
-    // The player down while the partner plays on: ticks left before it gets up, and how long the
-    // partner has stood still beside it.
-    int player_down = 0;
-    int player_revive = 0;
-
     // Counts the automated tests (coop_combat_test.cpp) read: blows and shots made and the last one's
     // damage, charge waves, shots that struck a monster, thrown items landed, hand models reloaded.
     int blows = 0;
@@ -302,7 +297,9 @@ int  Damage();
 
 // The partner's own ailments (its member's in the save), set as BtSetStatusErr sets the player's,
 // and whether it has one.
-void PartnerSetAilment(int status);
+void PartnerSetAilment(int player, int status); // (R3 S4: player p's member)
+bool PartnerAilment(int player, int status);
+void PartnerSetAilment(int status); // (the body in scope's)
 bool PartnerAilment(int status);
 
 // Event scripts 0xF and 0x10 (a trapped chest) are the partner's: their bomb and ailment go to it.
@@ -334,6 +331,8 @@ bool BothDown();
 // Retail never had a player lying down in play (its down is the game over), so its lock-on, its monsters' target and its menu never
 // asked; each asks this now.
 bool PlayerDown(int player);
+// R3 S3: whether player p's body (any player but the resident: BodyPlays) lies down; DownOf's body half (coop_player.cpp).
+bool BodyDown(int player);
 // coop-foldcombat (v0.3 same rules): whether player (2 up) has a body playing on this copy (player 2's partner body, players 3-6's own
 // bodies: a star copy's or a test seat's; its slot coop_core's BodySlotOf): the one rule the down, the revive and the down menu read.
 bool BodyPlays(int player);

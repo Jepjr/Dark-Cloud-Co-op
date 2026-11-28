@@ -78,6 +78,7 @@
 #include "userstatus.hpp"
 
 #include "coop/coop_core.hpp"
+#include "coop/coop_player.hpp" // R3 S3
 #include "coop/coop_camtest.hpp" // coop-dungeonp2
 #include "coop/coop_combat.hpp" // coop: combat
 #include "coop/coop_interact.hpp"
@@ -2757,7 +2758,7 @@ void PickUp() {
             // for the picker (CheckPosition's pickup_blocked, then DunMoveChara's checkErr: "can't carry" 0x48 for 0x78 ticks),
             // once, on her screen, until she walks off.
             if (own_full) {
-                if (const int refused = PartnerCheckItemGet(items->item_no[i]); refused != 0) {
+                if (const int refused = PartnerCheckItemGet(picker, items->item_no[i]); refused != 0) {
                     // (one slot: another player's message up for a key keeps it; hers comes once that is gone)
                     if (const int held = SystemMesFor(); SystemMesInputKey != 0 && held != 0 && held != picker) {
                         continue;
@@ -2773,15 +2774,15 @@ void PickUp() {
                                 items->item_no[i], refused, (long long) NetplayLinkTick());
                     continue;
                 }
-            } else if (g_full_said[me][i] == 0 && PartnerCheckItemGet(items->item_no[i]) != 0) {
+            } else if (g_full_said[me][i] == 0 && PartnerCheckItemGet(picker, items->item_no[i]) != 0) {
                 g_full_said[me][i] = 3; // (the twin: the old path says nothing; this line ends its row)
                 std::printf("coop-pickup: player %d has no room for item %d: not said (DC_COOP_MUTATE=fullbag_quiet)\n", picker, items->item_no[i]);
             }
 
             // coop-inventory: a bag item goes straight into P2's own bag, with its message; a full bag
             // leaves it lying. Story items and attachments still go to the party as below.
-            if (PartnerKeeps(items->item_no[i])) {
-                if (PartnerGetItem(items->item_no[i], -1, true)) {
+            if (PartnerKeeps(picker, items->item_no[i])) {
+                if (PartnerGetItem(picker, items->item_no[i], -1, true)) {
                     items->id[i] = -1;
                     std::printf("coop: player %d picks up item %d into their own bag\n", picker, items->item_no[i]);
                 }
@@ -2832,7 +2833,7 @@ void PickUp() {
     }
 
     if (gold > 0) {
-        PartnerGold(gold); // coop-inventory: P2's own purse, or the party's
+        PartnerGold(picker, gold); // coop-inventory: the picker's own purse, or the party's
     }
 }
 
@@ -2861,7 +2862,7 @@ void PartnerStealArrives() {
 
         const int item = StealItem.item[i];
 
-        if (PartnerGetItem(item, -1, true)) {
+        if (PartnerGetItem(who, item, -1, true)) {
             std::printf("coop-steal: player %d's stolen item %d into her bag on her own tick %lld (player %d's bag)\n", who, item, (long long) NetplayLinkTick(),
                         BodyBagOwner());
         } else if (!PickerGetsDrop(who, item)) {
@@ -3255,7 +3256,7 @@ ITEM_PACK &PickPack(bool shared) {
         return SharedRing();
     }
 
-    return shared || g_who == 1 ? UserStatus->item_pack : PartnerPack();
+    return shared ? UserStatus->item_pack : PartnerPack(g_who); // (R3 S4: the user's own, player 1's the party's)
 }
 
 // One of item out of pack, as the window's vanish takes it (the slot set to 0). False when none is left. coop-keyfloor:
@@ -5960,7 +5961,7 @@ bool OpenKeyPickFor(int player, CDungeonEventData *state) {
 
     COOP_TEST_SWITCH(const char *, door, TestEnv("DC_COOP_KEYDOOR")); // (coop-warmconvert WS7 round 4: a job switch)
     ITEM_PACK &party = PickPack(true); // coop-keyring: the ring
-    ITEM_PACK         &own = player == 1 ? UserStatus->item_pack : PartnerPack();
+    ITEM_PACK         &own = PartnerPack(player);
 
     Cur().count = 0;
     Cur().cursor = 0;
@@ -6041,7 +6042,7 @@ ITEM_PACK &TownRing(CDngStatusData *status) {
 }
 
 ITEM_PACK &TownOwnPack(CDngStatusData *status, int player) {
-    return player == 1 || CoopWorldsApart() ? status->item_pack : PartnerPack();
+    return player == 1 || CoopWorldsApart() ? status->item_pack : PartnerPack(player); // (player 1's bag is the status's own)
 }
 
 bool OpenTownDoorPickFor(int player) {
@@ -6367,7 +6368,7 @@ void ItemSceneTest() {
     }
     if (done == 1 && wanted > 0 && ++ticks % 60 == 0) {
         std::fprintf(stderr, "coop: test: item scene: player %d holds item %d: %d\n", user, wanted,
-                     Holds(shared ? SharedRing() : user == 1 ? UserStatus->item_pack : PartnerPack(), wanted) ? 1 : 0);
+                     Holds(shared ? SharedRing() : PartnerPack(user), wanted) ? 1 : 0);
         std::fflush(stderr);
     }
     if (done != 0 || !CoopPlainPlay()) {
@@ -6403,7 +6404,7 @@ void ItemSceneTest() {
         }
 
         shared = SharedItem(wanted);
-        ITEM_PACK &pack = shared ? SharedRing() : user == 1 ? UserStatus->item_pack : PartnerPack();
+        ITEM_PACK &pack = shared ? SharedRing() : PartnerPack(user);
 
         for (int i = 0; i < pack.num && i < 103; i++) {
             if (pack.item[i] <= 0) {
@@ -7608,7 +7609,7 @@ bool RevivePlayerDown(int player) {
 }
 
 bool RevivePlayerUp(int player) {
-    if (player == 1) {
+    if (player == ResidentPlayer()) { // (R3 S3: the game's player, whoever it is; it was player 1 by number)
         return !PlayerLiesDown() && UserStatus != nullptr && UserStatus->hp[(int) UserStatus->cur_chara] > 0;
     }
     if (!BodyPlays(player)) {

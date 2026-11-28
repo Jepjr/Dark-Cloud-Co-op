@@ -10,6 +10,7 @@
 #include "btactstatus.hpp"
 #include "coop/coop.hpp"
 #include "coop/coop_core.hpp"
+#include "coop/coop_player.hpp" // R3 S3
 #include "coop/coop_actor.hpp"  // coop-downmenu: kMaxPlayers
 #include "coop/coop_combat.hpp" // coop-downmenu: PlayerDown
 #include "coop/netplay.hpp"     // coop-downtarget: NetplayLinkTick
@@ -68,8 +69,20 @@ struct Target {
     float heading[4];
     int   since_attack;
     int   chara;
-    bool  partner;
+    bool  globals; // (the game's player: his swing timer is BtActStatus's, _GUARD_SEARCH writes it)
 };
+
+// Retail's one player, the game's globals (CharaMain): what every monster reads with no player it can go after.
+Target GlobalsTarget() {
+    Target out;
+
+    sceVu0CopyVector(out.position, CharaMain.pos);
+    sceVu0CopyVector(out.heading, BtActStatus.input_direction);
+    out.since_attack = BtActStatus.frames_since_attack;
+    out.chara = UserStatus->cur_chara;
+    out.globals = true;
+    return out;
+}
 
 // The body of player index + 1 as a monster's target: where it stands, its heading, its swing timer and member. False while it cannot be
 // gone after: no body on the floor (players 3-6: test seats only, coop-six), or lying down.
@@ -78,33 +91,17 @@ struct Target {
 // a body its blows cannot hurt, while she stood by untouched. Retail never had a player lying down in play (its down is the game over),
 // so its scripts never asked. Now a player lying down is no one's target; a revived one is again. With every player down the game's death
 // runs that tick (PlayerDownStep: the game over), and the monsters read player 1 as retail's do through it.
-// DC_COOP_MUTATE=target_down (twin): a downed player is a target as before (either one).
+// DC_COOP_MUTATE=target_down (twin): a downed player is a target as before (any one).
+// R3 S3 (r3-design.md 8, Lane A): one rule for player p = index + 1, the game's player (the resident) or a body alike (coop_player.cpp
+// TargetPoseOf). It was index 0 = the globals, 1 = slot 1 read outside any scope, 2-5 the seats: in a group apart without player 1
+// the game's player was named player 1 (a target gone after by the wrong number), and player 2's slot was read for whoever paired.
 bool TargetFor(int index, Target &out) {
-    if (index == 0) {
-        sceVu0CopyVector(out.position, CharaMain.pos);
-        sceVu0CopyVector(out.heading, BtActStatus.input_direction);
-        out.since_attack = BtActStatus.frames_since_attack;
-        out.chara = UserStatus->cur_chara;
-        out.partner = false;
-        return !coop::PlayerDown(1) || coop::Mutated("target_down");
+    const int player = index + 1;
+
+    if (!coop::TargetPoseOf(player, out.position, out.heading, &out.since_attack, &out.chara, &out.globals)) {
+        return false;
     }
-    if (index == 1) {
-        out.partner = true;
-        if (CoopPartnerTarget(out.position, out.heading, &out.since_attack, &out.chara)) {
-            return true;
-        }
-        if (!coop::Mutated("target_down") || !coop::PlayerDown(2)) {
-            return false;
-        }
-        sceVu0CopyVector(out.position, coop::CurBody().pos); // (the twin: down, still gone after)
-        sceVu0CopyVector(out.heading, coop::CurBody().heading);
-        out.since_attack = coop::CurBody().since_attack;
-        out.chara = coop::CurBody().loaded_chara;
-        return true;
-    }
-    // coop-six wave 2d: players 3-6's bodies (test seats only; CoopBodyTarget, in their own BodyScope)
-    out.partner = true;
-    return CoopBodyTarget(index, out.position, out.heading, &out.since_attack, &out.chara);
+    return !coop::PlayerDown(player) || coop::Mutated("target_down");
 }
 
 bool g_probe_asks = false; // (TargetOpcodeCheck asking: its pick is put back, so no "goes after" line)
@@ -136,11 +133,11 @@ Target TargetOf(int monster_no) {
     }
 
     if (monster_no < 0 || monster_no >= 16) {
-        return players[0];
+        return GlobalsTarget();
     }
     if (any == 0) { // every player down: retail's player (the game's death runs)
         g_target[monster_no] = 0;
-        return players[0];
+        return GlobalsTarget();
     }
 
     float monster_position[4];
@@ -340,7 +337,7 @@ int _GUARD_SEARCH(RS_STACKDATA *stack, int argc) {
     direction[3] = 1.0f;
     sceVu0Normalize(direction, direction);
 
-    if (target.partner) {
+    if (!target.globals) {
         if (sceVu0InnerProduct(target.heading, direction) >= 0.35) {
             target.since_attack = 3600;
         }
@@ -362,29 +359,25 @@ int _GUARD_SEARCH(RS_STACKDATA *stack, int argc) {
 namespace dc::game { // repin: was PORT_OVERRIDE; a recipe removes the game's own definition
 void CMonstorUnit::CheckViewLevel() {
     sceVu0FVECTOR player_position;
-    sceVu0FVECTOR partner_position;
     sceVu0FVECTOR monster_position;
     int           sorted[16];
     int           active[16];
     sceVu0CopyVector(player_position, CharaMain.pos);
-    // coop-dungeonp2: the partner counts while she is on the floor, standing or down. Waking only by a
-    // standing partner put the monsters round a downed one to sleep: they froze, and on her copy, far from
-    // the player, stopped drawing (Jep: "enemies freeze and vanish when P2 dies"). Monsters still go after
-    // her only while she stands (CoopPartnerTarget). DC_COOP_MUTATE=viewdown is the twin.
-    bool partner = CoopPartnerTarget(partner_position, nullptr, nullptr, nullptr);
-
-    if (!partner && coop::Enabled() && coop::CurBody().visible && coop::CurBody().down > 0 && !coop::Mutated("viewdown")) {
-        sceVu0CopyVector(partner_position, coop::CurBody().pos);
-        partner = true;
-    }
-
-    // coop-six wave 2d (Jep 11-17: anything that responds to a character responds to the nearest of all players): the bodies of
-    // players 3-6 wake monsters too (test seats only; none with two players).
+    // coop-dungeonp2: a body counts while it is on the floor, standing or down. Waking only by a standing
+    // partner put the monsters round a downed one to sleep: they froze, and on her copy, far from the player,
+    // stopped drawing (Jep: "enemies freeze and vanish when P2 dies"). Monsters still go after a player only
+    // while it stands (TargetFor). DC_COOP_MUTATE=viewdown is the twin (a body down wakes none).
+    // coop-six wave 2d (Jep 11-17: anything that responds to a character responds to the nearest of all players) and R3 S3: every
+    // player but the game's (the resident, CharaMain above) by its body alike (TargetPoseOf); it was slot 1 outside any scope, then
+    // the seats standing only.
     sceVu0FVECTOR more[coop::kMaxPlayers];
     int           more_count = 0;
 
-    for (int slot = 2; slot < coop::kMaxPlayers; slot++) {
-        if (CoopBodyTarget(slot, more[more_count], nullptr, nullptr, nullptr)) {
+    for (int player = 1; player <= coop::kMaxPlayers; player++) {
+        bool globals = true;
+
+        if (coop::TargetPoseOf(player, more[more_count], nullptr, nullptr, nullptr, &globals) && !globals &&
+            (!coop::PlayerDown(player) || !coop::Mutated("viewdown"))) {
             more[more_count++][3] = 1;
         }
     }
@@ -407,19 +400,15 @@ void CMonstorUnit::CheckViewLevel() {
         character->GetPosition(monster_position);
         monster_position[3] = 1;
         player_position[3] = 1;
-        partner_position[3] = 1;
         float distance = DistVector(player_position, monster_position);
 
-        bool  by_partner = false;
+        bool  by_partner = false; // (woken by a body, not the game's player)
 
-        if (partner) {
-            float to_partner = DistVector(partner_position, monster_position);
-
-            by_partner = to_partner < distance;
-            distance = std::min(distance, to_partner);
-        }
         for (int k = 0; k < more_count; k++) {
-            distance = std::min(distance, DistVector(more[k], monster_position));
+            const float to_body = DistVector(more[k], monster_position);
+
+            by_partner = by_partner || to_body < distance;
+            distance = std::min(distance, to_body);
         }
 
         monster[i].player_distance = distance;
@@ -540,12 +529,12 @@ void CMonstorUnit::MoveCheck2() {
 
     bool stopped = StepsInto(self, position, next_position, displacement, player_position);
 
-    if (!stopped && !coop::Mutated("monster_body") && CoopPartnerTarget(partner_position, nullptr, nullptr, nullptr)) {
-        stopped = StepsInto(self, position, next_position, displacement, partner_position);
-    }
-    // coop-six wave 2d: and into the bodies of players 3-6 (test seats only).
-    for (int slot = 2; !stopped && !coop::Mutated("monster_body") && slot < coop::kMaxPlayers; slot++) {
-        if (CoopBodyTarget(slot, partner_position, nullptr, nullptr, nullptr)) {
+    // coop-six wave 2d and R3 S3: and into every other player's body standing on the floor, by player (TargetPoseOf; it was slot 1
+    // outside any scope, then the seats).
+    for (int player = 1; !stopped && !coop::Mutated("monster_body") && player <= coop::kMaxPlayers; player++) {
+        bool globals = true;
+
+        if (coop::TargetPoseOf(player, partner_position, nullptr, nullptr, nullptr, &globals) && !globals && !coop::PlayerDown(player)) {
             stopped = StepsInto(self, position, next_position, displacement, partner_position);
         }
     }
@@ -642,7 +631,7 @@ void TargetOpcodeCheck() {
         if (each) {
             continue;
         }
-        std::printf("coop-debug: monster %d after p2 reads chr id %d (p2 member %d, p1 member %d)\n", i, answer.i, CurBody().loaded_chara,
+        std::printf("coop-debug: monster %d after p2 reads chr id %d (p2 member %d, p1 member %d)\n", i, answer.i, g_bodies[PlayerSlot(2)].loaded_chara,
                     (int) UserStatus->cur_chara);
     }
 }

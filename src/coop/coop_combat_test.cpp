@@ -38,6 +38,7 @@
 
 #include "coop/coop_combat.hpp"
 #include "coop/coop_core.hpp"
+#include "coop/coop_player.hpp" // R3 S3
 #include "coop/coop_actor.hpp" // coop-actorswap
 #include "coop/coop_audio.hpp" // coop-comboaudio: KeySoundsRead
 #include "coop/coop_party.hpp"
@@ -2745,7 +2746,7 @@ void P1Down() {
                 return;
             }
 
-            if (CurCombat().player_down > 0) {
+            if (ResidentOwn().down_ticks > 0) {
                 // p1still (Jep's 2026-10-20 playtest: down, Toan still spun with the stick): the script holds
                 // pad 1's stick over from tick 700, and the player lying down must not turn.
                 sceVu0FVECTOR rotation;
@@ -2763,7 +2764,7 @@ void P1Down() {
                 g_bot.value0 = 1;
             }
 
-            if (g_bot.value0 != 0 && CurCombat().player_down == 0 && UserStatus->hp[UserStatus->cur_chara] > 0) {
+            if (g_bot.value0 != 0 && ResidentOwn().down_ticks == 0 && UserStatus->hp[UserStatus->cur_chara] > 0) {
                 std::printf("coop-test: the player was down %d ticks and got up after %d ticks, life %d/%d\n", g_bot.seen, g_bot.t,
                             (int) UserStatus->hp[UserStatus->cur_chara], (int) UserStatus->max_hp[UserStatus->cur_chara]);
                 Finish(true, "");
@@ -2811,7 +2812,7 @@ void P1Fall() {
                 return;
             }
 
-            if (CurCombat().player_down <= 0) {
+            if (ResidentOwn().down_ticks <= 0) {
                 if (g_bot.value0 != 0) {
                     std::printf("coop-test: up after %d ticks down; furthest into the fall %.1f\n", g_bot.count0, g_bot.swing);
                     Fail("the player got up before its fall played");

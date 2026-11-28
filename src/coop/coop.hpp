@@ -128,8 +128,6 @@ void CoopDrawShots();
 // stands, the way it last moved, ticks since its last swing and which character it is. Any out
 // pointer but the first may be null.
 bool CoopPartnerTarget(float *out_position, float *out_heading, int *out_since_attack, int *out_chara);
-// coop-six wave 2d: CoopPartnerTarget for body slot (1 the partner body; 2-5 players 3-6's, only while a test seat plays them).
-bool CoopBodyTarget(int slot, float *out_position, float *out_heading, int *out_since_attack, int *out_chara);
 
 // WS5 (DC_COOP_TEST_FRAME_WATCH=<ms>, coop_crashlog.cpp): a frame was drawn; armed: sample the game thread when the next is late.
 void CoopFrameBeat(bool armed, long long link_tick);

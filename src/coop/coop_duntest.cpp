@@ -456,14 +456,14 @@ bool PlaceInScope() {
                 int   put = 0;
 
                 for (; put < 300; put++) {
-                    if (g_test.who == 1 ? status->CheckItemGet(ITEM_BREAD) != 0 : !PartnerGetItem(ITEM_BREAD, -1, false)) {
+                    if (g_test.who == 1 ? status->CheckItemGet(ITEM_BREAD) != 0 : !PartnerGetItem(g_test.who, ITEM_BREAD, -1, false)) {
                         break;
                     }
                     if (g_test.who == 1) {
                         status->GetItem(ITEM_BREAD, 0);
                     }
                 }
-                const int refused = g_test.who == 1 ? status->CheckItemGet(ITEM_BREAD) : PartnerCheckItemGet(ITEM_BREAD);
+                const int refused = PartnerCheckItemGet(g_test.who, ITEM_BREAD);
                 std::fprintf(stderr, "duntest: p%d's bag filled with item %d (%d put): %s\n", g_test.who, (int) ITEM_BREAD, put, refused != 0 ? "full" : "FAIL not full");
             }
         } else if (o == "map") {
@@ -659,14 +659,14 @@ bool PlaceInScope() {
             int   put = 0;
 
             for (; put < 300; put++) {
-                if (g_test.who == 1 ? status->CheckItemGet(g_test.item) != 0 : !PartnerGetItem(g_test.item, -1, false)) {
+                if (g_test.who == 1 ? status->CheckItemGet(g_test.item) != 0 : !PartnerGetItem(g_test.who, g_test.item, -1, false)) {
                     break;
                 }
                 if (g_test.who == 1) {
                     status->GetItem(g_test.item, 0);
                 }
             }
-            const int refused = g_test.who == 1 ? status->CheckItemGet(g_test.item) : PartnerCheckItemGet(g_test.item);
+            const int refused = PartnerCheckItemGet(g_test.who, g_test.item);
             std::fprintf(stderr, "duntest: p%d's bag filled with item %d (%d put): %s\n", g_test.who, g_test.item, put, refused != 0 ? "full" : "FAIL not full");
         }
         RandomItem->Set(at, 101, o == "gold" ? 50 : -1, o == "gold" ? -1 : g_test.item);

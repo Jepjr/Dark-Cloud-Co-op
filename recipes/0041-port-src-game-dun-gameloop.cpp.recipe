@@ -2,7 +2,7 @@
 target port/src/game/dun/gameloop.cpp
 base port/src/game/dun/gameloop.cpp
 from 0e33bf793f50f825f5113006e0b97828a65c8531
-to d508f78ae38d30bc97c3e90881f64561384442bf
+to d382a0d2f99c2774c8040d70f662b4b44ad05ef7
 @@ -0,0 +1,1
 +#include "coop/coop_transitions.hpp" // Jep (co-op, coop-transitions): the Transitions setting
 @@ -31,0 +33,12
@@ -1070,7 +1070,7 @@ to d508f78ae38d30bc97c3e90881f64561384442bf
 +    // death leaves this task, and lets go of the lock as it goes: LockOffTargte), so this never asked. The co-op down keeps him in play,
 +    // so each frame the monster nearest in front was made ready here (its marker drawn over it) and his Circle locked it (DunMoveChara's
 +    // Circle has no movement_locked check, L1 does). Lying down he has no lock and nothing ready. DC_COOP_MUTATE=down_lock (twin).
-+    if (coop::PlayerDown(1) && !coop::Mutated("down_lock")) {
++    if (coop::PlayerLiesDown() && !coop::Mutated("down_lock")) { // (R3 S3: the game's player, whoever it is: it read player 1)
 +        if (lockOnTargetFlag != 0 || lockOnTargetNo != -1) {
 +            std::printf("coop: player 1 is down: no lock-on (lock %d, ready %d let go)\n", lockOnTargetFlag != 0 ? (int) lockOnTargetNo : -1,
 +                        lockOnTargetFlag == 0 ? (int) lockOnTargetNo : -1);

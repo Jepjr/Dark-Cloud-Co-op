@@ -121,28 +121,36 @@ void CoopSlotKeepOldLayout(const std::filesystem::path &save_directory);
 void Save6SelfTest(const char *directory); // DC_COOP_TEST_SAVE6=<a scratch folder>: the slot's files for 6 players (x-eventslots save6)
 
 // The pack player 2's items come from and go to: its own while the bags are separate, else the party's.
-ITEM_PACK &PartnerPack();
+// R3 S4: player p's (player 1's the party's own pack; players 2-6 their own while the bags are separate).
+ITEM_PACK &PartnerPack(int player);
+ITEM_PACK &PartnerPack(); // (the body in scope's: BodyPlayer)
 
 // Player 2's purse: its own gilda while the bags are separate, else the party's money.
+int PartnerGilda(int player); // (R3 S4: player p's; player 1's the party's money)
 int PartnerGilda();
 
 // coop-actorswap: the uses left in player 2's quick-use slots (her own while the bags are separate, else the party's).
+std::int32_t *PartnerActiveItemVol(int player);
 std::int32_t *PartnerActiveItemVol();
 
 // Gold player 2 picks up: into its own purse, or the party's.
+void PartnerGold(int player, int amount);
 void PartnerGold(int amount);
 
 // coop: gaps2
 // Sets player 2's purse (its own gilda, or the party's money), held to 0 to 0xFFFF: a trap circle's
 // money up or down sprung by player 2.
+void PartnerSetGilda(int player, int gilda);
 void PartnerSetGilda(int gilda);
 
 // Whether an item player 2 takes goes into its own bag (a bag item that is not a story item, while the
 // bags are separate). Everything else goes where the game puts it for the party.
-bool PartnerKeeps(int item);
+bool PartnerKeeps(int player, int item); // (R3 S4: false for player 1: the party's pack is his)
+bool PartnerKeeps(int item);              // (the body in scope's, each of these: BodyPlayer)
 
 // As CDngStatusData::CheckItemGet, for an item player 2 takes: 0 when it fits, 1 when the bag it
 // goes into is full, 2 when the attachments are.
+int PartnerCheckItemGet(int player, int item);
 int PartnerCheckItemGet(int item);
 // coop-bagoverflow: a player's own bag's overflow flag (player 2 up; player 1's is the party status's own): set after a give
 // past its room, pending until that player's menu opens (taken there, as movechara takes player 1's).
@@ -153,6 +161,7 @@ void PartnerOverflowTake(int player);
 // Puts an item player 2 takes into its bag (with volume uses, -1 for the item's own), and with message
 // shows the item's get message and sound. False when the item is not one PartnerKeeps or the bag is
 // full; the caller then gives it to the party as before.
+bool PartnerGetItem(int player, int item, int volume, bool message);
 bool PartnerGetItem(int item, int volume, bool message);
 
 // coop-keypick: a story item or gate key, which stays in the party's pack for both players.
@@ -368,6 +377,7 @@ void ProfileBagsJoinWordsEnd(int player, int words, bool host);
 extern P2Bag     g_bag;
 // coop-six (G1): the bag of the body in scope's player (player 2's for the partner body, players 3-6 their own).
 P2Bag &BodyBag();
+P2Bag &BagOf(int player); // (R3 S4: players 2-6's own bag record by player)
 int    BodyBagOwner(); // (coop-six5 M5)
 extern ITEM_PACK g_key_ring; // coop-worldkeys: the party's key ring (103 slots, num 103)
 

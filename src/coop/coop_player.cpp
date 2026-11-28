@@ -1,10 +1,16 @@
 #include "coop/game_ns.hpp"
 #include "coop/coop_player.hpp"
+#include <libvu0.h>
+
+#include "btactstatus.hpp"
+#include "coop/coop.hpp"
+#include "userstatus.hpp"
 
 #include "dun/gameloop.hpp"
 #include "main.hpp"
 
 #include "coop/coop_actor.hpp"
+#include "coop/coop_combat.hpp"
 #include "coop/coop_core.hpp"
 #include "coop/coop_members.hpp"
 #include "coop/coop_town.hpp"
@@ -70,6 +76,61 @@ bool PosOf(int player, float *out) {
         out[i] = body.pos[i];
     }
     out[3] = 1.0f;
+    return true;
+}
+
+bool DownOf(int player) {
+    if (player >= 1 && player == ResidentPlayer()) {
+        return PlayerLiesDown();
+    }
+    return BodyDown(player);
+}
+
+bool TargetPoseOf(int player, float *pos, float *heading, int *since_attack, int *chara, bool *globals) {
+    if (player < 1 || player > kMaxPlayers) {
+        return false;
+    }
+    if (player == ResidentPlayer()) {
+        sceVu0CopyVector(pos, CharaMain.pos);
+        if (heading != nullptr) {
+            sceVu0CopyVector(heading, BtActStatus.input_direction);
+        }
+        if (since_attack != nullptr) {
+            *since_attack = BtActStatus.frames_since_attack;
+        }
+        if (chara != nullptr) {
+            *chara = UserStatus->cur_chara;
+        }
+        if (globals != nullptr) {
+            *globals = true;
+        }
+        return true;
+    }
+    if (globals != nullptr) {
+        *globals = false;
+    }
+    // (a body: playing here and on the floor, CoopPartnerTarget's test without its down; DC_COOP_MUTATE=bodies_two_only (test_six's
+    // twin): the seats' bodies never, as before wave 2d)
+    const int slot = PlayerSlot(player);
+
+    if (!Enabled() || !BodySlotPlays(slot) || (NetplaySeatPlays(player) && Mutated("bodies_two_only"))) {
+        return false;
+    }
+    const Partner &body = g_bodies[slot];
+
+    if (!body.visible) {
+        return false;
+    }
+    sceVu0CopyVector(pos, (float *) body.pos);
+    if (heading != nullptr) {
+        sceVu0CopyVector(heading, (float *) body.heading);
+    }
+    if (since_attack != nullptr) {
+        *since_attack = body.since_attack;
+    }
+    if (chara != nullptr) {
+        *chara = body.loaded_chara;
+    }
     return true;
 }
 

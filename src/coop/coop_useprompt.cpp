@@ -92,6 +92,7 @@
 #include "coop/coop_combat.hpp"
 #include "coop/coop_camera.hpp" // coop-drawrng: the prompt's window draws from the draw stream
 #include "coop/coop_core.hpp"
+#include "coop/coop_player.hpp" // R3 S4: ResidentPlayer
 #include "coop/coop_interact.hpp"
 #include "coop/coop_inventory.hpp"
 #include "coop/coop_worlds.hpp"
@@ -378,8 +379,9 @@ bool Holds(const ITEM_PACK &pack, int item) {
 
 // The user's own Treasure Key: her bag (or the party's pack) for player 2, the party's for player 1.
 ITEM_PACK *KeyPack() {
-    if (g_who == 2 && Holds(PartnerPack(), kTreasureKey)) {
-        return &PartnerPack();
+    // (R3 S4: any user but player 1 by its own bag, whose is the party's; DC_COOP_MUTATE=interact_partner_slot (twin): player 2 alone)
+    if ((Mutated("interact_partner_slot") ? g_who == 2 : g_who >= 2) && Holds(PartnerPack(g_who), kTreasureKey)) {
+        return &PartnerPack(g_who);
     }
 
     return Holds(UserStatus->item_pack, kTreasureKey) ? &UserStatus->item_pack : nullptr;
@@ -415,8 +417,10 @@ void Harm(Then then) {
 
     int ailment = then == Then::Poison ? AILMENT_POISON : AILMENT_CURSE;
 
-    if (g_who == 2) {
-        PartnerSetAilment(ailment);
+    // (R3 S4: the user's own member: the game's player by the game's rule, any other player by its body's; it was player 2 alone, so a
+    // player 3-6's trap ailed the game's player. DC_COOP_MUTATE=interact_partner_slot (twin): player 2 alone, as before.)
+    if (Mutated("interact_partner_slot") ? g_who == 2 : g_who != ResidentPlayer()) {
+        PartnerSetAilment(g_who, ailment);
     } else {
         BtSetStatusErr(ailment);
     }
@@ -424,9 +428,15 @@ void Harm(Then then) {
     pos[1] += 16.0f;
     NowColData->Set(pos, 2, 2, 5.0f, 0.0f, 1, 2, 0, 0);
 
-    char line[96];
+    char line[200];
 
-    std::snprintf(line, sizeof line, "the trap gives the user ailment %d", ailment);
+    // (R3 S4: and whose member it went to, the user's and the game's player's ailments after, for the rows)
+    const int user_member = g_who == ResidentPlayer() ? (int) UserStatus->cur_chara : g_bodies[PlayerSlot(g_who)].loaded_chara;
+    const int game_member = UserStatus->cur_chara;
+
+    std::snprintf(line, sizeof line, "the trap gives the user ailment %d: user's member %d ailments %#x, the game's player's member %d ailments %#x",
+                  ailment, user_member, user_member >= 0 && user_member < 6 ? (unsigned) UserStatus->ailments[user_member] : 0u, game_member,
+                  (unsigned) UserStatus->ailments[game_member]);
     Log(line);
 }
 
@@ -519,9 +529,9 @@ void Chosen(int row) {
         // DC_COOP_MUTATE=clown_no_room (twin): a full bag is refused with "There is no room for it." and the chest stays shut,
         // its next Cross a new roll, as before.
         auto      *status = (CDngStatusData *) UserStatus;
-        const bool hers = g_who != 1 && OwnBags() && PartnerKeeps(item);
+        const bool hers = PartnerKeeps(g_who, item);
 
-        if (Mutated("clown_no_room") && (hers ? PartnerCheckItemGet(item) : status->CheckItemGet(item)) != 0) {
+        if (Mutated("clown_no_room") && PartnerCheckItemGet(g_who, item) != 0) {
             Note("There is no room for it.");
             Close("no room");
             return;
@@ -566,7 +576,7 @@ void Chosen(int row) {
                 Log(line);
             }
             if (over) {
-                const ITEM_PACK &pack = hers ? PartnerPack() : status->item_pack;
+                const ITEM_PACK &pack = hers ? PartnerPack(g_who) : status->item_pack;
 
                 std::snprintf(line, sizeof line, "the clown's pick %d goes past the bag's room: overflow %d %d %d (bag of %d), the throw-away asked next (%s)", item,
                               (int) pack.item[pack.num], (int) pack.item[pack.num + 1], (int) pack.item[pack.num + 2], (int) pack.num,

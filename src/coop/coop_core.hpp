@@ -219,6 +219,11 @@ struct PlayerOwn {
     int   arrive_floor = -100;
     float arrive_pos[3] = {};
     float arrive_yaw = 0.0f;
+
+    // R3 S3 (r3-design.md 0R B1, R class): the co-op down of the player in the game's globals (PlayerGoesDown: lying down while
+    // another player stands): ticks left before a debug-mode get-up, 0 not down. A body's own down is its record's (Partner::down).
+    // (It was Combat::player_down, read outside any scope: player 2's record held player 1's down.)
+    int   down_ticks = 0;
 };
 extern PlayerOwn g_own[kMaxPlayers];
 

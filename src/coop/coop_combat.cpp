@@ -66,6 +66,7 @@
 #include "coop/coop_combat.hpp"
 #include "coop/coop_inventory.hpp" // coop-inventory
 #include "coop/coop_interact.hpp"
+#include "coop/coop_player.hpp" // R3 S3: ResidentPlayer, DownOf
 #include "coop/coop_lockhud.hpp" // coop-lockhud
 #include "coop/coop_party.hpp"
 #include "coop/coop_prompt.hpp" // coop-revive
@@ -1598,8 +1599,16 @@ int Damage() {
     return (int) ((float) damage * CurCombat().scale);
 }
 
-void PartnerSetAilment(int status) {
-    int chara = CurBody().loaded_chara;
+// R3 S4: player p's member (the game's player's own, or its body's loaded one).
+static int AilingMember(int player) {
+    if (player == ResidentPlayer()) {
+        return UserStatus->cur_chara;
+    }
+    return player >= 1 && player <= kMaxPlayers ? g_bodies[PlayerSlot(player)].loaded_chara : -1;
+}
+
+void PartnerSetAilment(int player, int status) {
+    int chara = AilingMember(player);
 
     if (chara < 0 || chara >= 6 || Mutated("ailment")) {
         return;
@@ -1643,13 +1652,22 @@ void PartnerSetAilment(int status) {
             break;
     }
 
-    std::printf("coop: P2 ailment %#x, now %#x\n", status, (unsigned) ailments);
+    std::printf("coop: P%d ailment %#x, now %#x\n", player, status, (unsigned) ailments);
+}
+
+bool PartnerAilment(int player, int status) {
+    int chara = AilingMember(player);
+
+    return chara >= 0 && chara < 6 && (UserStatus->ailments[chara] & status) != 0;
+}
+
+// (the body in scope's: BodyPlayer)
+void PartnerSetAilment(int status) {
+    PartnerSetAilment(BodyPlayer(), status);
 }
 
 bool PartnerAilment(int status) {
-    int chara = CurBody().loaded_chara;
-
-    return chara >= 0 && chara < 6 && (UserStatus->ailments[chara] & status) != 0;
+    return PartnerAilment(BodyPlayer(), status);
 }
 
 // coop-six wave 2d: a hit's owner is its maker's member, and no two players hold one member, so the member names the body: the
@@ -4436,14 +4454,43 @@ namespace coop {
 // until player 2 uses a Revive Powder on it (half its life; coop-revive2), or, in debug mode only, after kDownTicks
 // (3 s) with a quarter. When both are down the game's own death runs, to its game over
 // and out of the dungeon. A Revival Powder still works first, as the game's death would use it.
-bool PlayerGoesDown() {
-    // (the player lies down only while another player stands to revive him: player 2's body, or coop-six6 any of players 3-6's (B7: with
-    // player 2 down or gone but player 3 up, his fall was the game's death); DC_COOP_MUTATE=revive_two_only (twin): player 2's alone)
-    bool others_up = CurBody().visible && CurBody().loaded_chara >= 0 && CurBody().down == 0 && Life() > 0;
+namespace {
 
-    for (int p = 3; p <= kMaxPlayers && !others_up && !Mutated("revive_two_only"); p++) {
-        others_up = NetplaySeatPlays(p) && RevivePlayerStands(p);
+// R3 S3 (r3-design.md 8, Lane A): player r may revive the player in the game's globals (the resident, ResidentPlayer): any other
+// player whose body plays here, the pair partner or a seat. DC_COOP_MUTATE=revive_two_only (twin): the seats never (as before six6).
+bool ReviverPlays(int r) {
+    return r != ResidentPlayer() && (r == NetplayPairPartner() || (NetplaySeatPlays(r) && !Mutated("revive_two_only")));
+}
+
+// Whether a player who may revive the resident stands on this floor (RevivePlayerStands: its body up, with life).
+// R3 S3: it read player 2's body outside any scope (CurBody(), slot 1) and the seats from player 3: with player 3 the pair partner
+// (player 2 never linked, coop-stayer36b3) the resident's fall asked an empty slot and was the game's death while player 3 stood.
+// DC_COOP_MUTATE=reviver_slot_two (twin): the old reads (slot 1's body, then the seats 3-6).
+bool ReviverStands() {
+    if (Mutated("reviver_slot_two")) {
+        const Partner &two = g_bodies[PlayerSlot(2)]; // (the twin: player 2's body by number)
+        bool up = two.visible && two.down == 0;
+
+        for (int r = 3; r <= kMaxPlayers && !up; r++) {
+            up = NetplaySeatPlays(r) && !Mutated("revive_two_only") && RevivePlayerStands(r);
+        }
+        return up;
     }
+    for (int r = 1; r <= kMaxPlayers; r++) {
+        if (ReviverPlays(r) && RevivePlayerStands(r)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
+bool PlayerGoesDown() {
+    // (the player in the game's globals lies down only while another player stands to revive him, any of the others (coop-six6 B7:
+    // with player 2 down or gone but player 3 up, his fall was the game's death); ReviverStands)
+    const bool others_up = ReviverStands();
+
     if (!Enabled() || !others_up || Mutated("p1down")) {
         return false;
     }
@@ -4458,8 +4505,7 @@ bool PlayerGoesDown() {
     UserStatus->ailments[chara] = 0;
     UserStatus->ailment_frames[chara] = 0;
     LockOffTargte();
-    CurCombat().player_down = kDownTicks;
-    CurCombat().player_revive = 0;
+    ResidentOwn().down_ticks = kDownTicks;
     BtActStatus.movement_locked = 1;
     BtActStatus.can_act = 0;
     BtActStatus.action_on = 0;
@@ -4477,8 +4523,7 @@ void PlayerGetsUp(int life) {
     UserStatus->hp[chara] = (s16) std::max(1, life);
     UserStatus->next_hp[chara] = UserStatus->hp[chara];
     UserStatus->life_step[chara] = 0;
-    CurCombat().player_down = 0;
-    CurCombat().player_revive = 0;
+    ResidentOwn().down_ticks = 0;
     BtActStatus.movement_locked = 0;
     BtActStatus.can_act = 1;
     BtActStatus.motion_no = 0;
@@ -4493,13 +4538,14 @@ void PlayerGetsUp(int life) {
 } // namespace
 
 int PlayerDownStep() {
-    // coop-six6 (B7, D7): every player but player 1 whose body is on the floor may revive him (player 2 as before, players 3-6 by theirs).
-    const auto reviver_plays = [](int r) { return r == NetplayPairPartner() || (NetplaySeatPlays(r) && !Mutated("revive_two_only")); }; // (coop-stayer36c: the pair partner)
+    // coop-six6 (B7, D7): every player but the resident whose body is on the floor may revive him (ReviverPlays; R3 S3: the resident, not
+    // player 1 by number: in a group apart without player 1 the game's player is the group's).
+    const int resident = ResidentPlayer();
 
-    if (CurCombat().player_down <= 0) {
-        for (int r = 2; r <= kMaxPlayers; r++) {
-            if (reviver_plays(r)) {
-                ReviveAsk(r, 1, false); // coop-revive: up some other way: no question left waiting
+    if (ResidentOwn().down_ticks <= 0) {
+        for (int r = 1; r <= kMaxPlayers; r++) {
+            if (ReviverPlays(r)) {
+                ReviveAsk(r, resident, false); // coop-revive: up some other way: no question left waiting
             }
         }
         return 0;
@@ -4509,13 +4555,8 @@ int PlayerDownStep() {
 
     // Every player down: the game's own death, to its game over. (coop-six6: every player on the floor, players 3-6's bodies too; with two,
     // the partner down or gone as before.)
-    bool others_up = CurBody().visible && CurBody().down == 0;
-
-    for (int r = 3; r <= kMaxPlayers && !others_up; r++) {
-        others_up = reviver_plays(r) && RevivePlayerStands(r);
-    }
-    if (!others_up) {
-        CurCombat().player_down = 0;
+    if (!ReviverStands()) {
+        ResidentOwn().down_ticks = 0;
         BtActStatus.movement_locked = 0;
         BtActStatus.can_act = 1;
         std::printf("coop: both players are down\n");
@@ -4533,15 +4574,15 @@ int PlayerDownStep() {
     // coop-six6: any player near (players 3-6 too), one question at a time (the first to ask).
     int revived_by = 0;
 
-    for (int r = 2; r <= kMaxPlayers && revived_by == 0; r++) {
-        if (reviver_plays(r) && ReviveAsk(r, 1, ReviveOffered(r, 1))) {
+    for (int r = 1; r <= kMaxPlayers && revived_by == 0; r++) {
+        if (ReviverPlays(r) && ReviveAsk(r, resident, ReviveOffered(r, resident))) {
             revived_by = r;
         }
     }
     if (revived_by != 0) {
         PlayerGetsUp(UserStatus->max_hp[chara] / 2);
         std::printf("coop: P%d revives the player with a Revive Powder\n", revived_by);
-    } else if ((ReviveFreeGetUp() || Mutated("getup_base")) && --CurCombat().player_down == 0) {
+    } else if ((ReviveFreeGetUp() || Mutated("getup_base")) && --ResidentOwn().down_ticks == 0) {
         PlayerGetsUp(UserStatus->max_hp[chara] / 4);
     }
 
@@ -4549,7 +4590,7 @@ int PlayerDownStep() {
 }
 
 bool PlayerLiesDown() {
-    return CurCombat().player_down > 0 && !Mutated("p1spin");
+    return ResidentOwn().down_ticks > 0 && !Mutated("p1spin");
 }
 
 // coop-foldcombat (v0.3 same rules: one path for players 2-6): the down and the down menu asked player 2's body alone ("a player past 2
@@ -4559,32 +4600,35 @@ bool PlayerLiesDown() {
 // DC_COOP_MUTATE=down_two_only (twin): players 3-6 never down, as before (revive_two_only: neither revived nor reviving, as before).
 bool BodyPlays(int player) {
     // (coop-sixlintdown: by its body slot's one rule, BodySlotPlays; the twin's seats out)
-    return player >= 2 && player <= kMaxPlayers && BodySlotPlays(BodySlotOf(player)) && !(NetplaySeatPlays(player) && Mutated("revive_two_only"));
+    // (R3 S3: every player but the resident, whose body is the game's globals: it was players 2-6 by number)
+    return player >= 1 && player <= kMaxPlayers && player != ResidentPlayer() && BodySlotPlays(PlayerSlot(player)) &&
+           !(NetplaySeatPlays(player) && Mutated("revive_two_only"));
+}
+
+bool BodyDown(int player) {
+    if (!BodyPlays(player) || (player >= 3 && Mutated("down_two_only"))) {
+        return false;
+    }
+    const Partner &body = g_bodies[PlayerSlot(player)];
+
+    return body.chara != nullptr && body.loaded_chara >= 0 && body.down > 0;
 }
 
 bool PlayerDown(int player) {
     if (!Enabled()) {
         return false;
     }
-    if (player == 1) {
-        return PlayerLiesDown();
-    }
-    if (!BodyPlays(player) || (player >= 3 && Mutated("down_two_only"))) {
-        return false;
-    }
-    BodyScope body(BodySlotOf(player));
-
-    return CurBody().chara != nullptr && CurBody().loaded_chara >= 0 && CurBody().down > 0;
+    return DownOf(player); // (R3 S3: the resident by his co-op down, every other player by its body: coop_player.cpp)
 }
 
 void DownPlayerLeaves(int player) {
     if (!PlayerDown(player) || UserStatus == nullptr) {
         return;
     }
-    if (player == 1) {
+    if (player == ResidentPlayer()) {
         PlayerGetsUp(UserStatus->max_hp[(int) UserStatus->cur_chara] / 4);
     } else {
-        BodyScope body(BodySlotOf(player));
+        BodyScope body(PlayerSlot(player));
 
         PartnerUpToLeave(MaxLife() / 4);
     }
@@ -4609,12 +4653,12 @@ void DownTestTick() {
         if (std::sscanf(at, "%d:%ld", &who, &when) != 2 || now != when) {
             continue;
         }
-        if (who == 1 && !PlayerDown(1)) {
+        if (who == ResidentPlayer() && !PlayerDown(who)) { // (R3 S3: the game's player, whoever it is)
             UserStatus->hp[(int) UserStatus->cur_chara] = 0;
             BtActStatus.invincible_frames = 0;
-            std::printf("coop-downmenu: test: player 1 goes down at press clock %ld: %s\n", now, PlayerGoesDown() ? "down" : "refused");
-        } else if (who >= 2 && who <= kMaxPlayers && BodySlotPlays(BodySlotOf(who))) { // (coop-sixlintdown: players 2-6, each its own body)
-            BodyScope body(BodySlotOf(who));
+            std::printf("coop-downmenu: test: player %d goes down at press clock %ld: %s\n", who, now, PlayerGoesDown() ? "down" : "refused");
+        } else if (who >= 1 && who <= kMaxPlayers && who != ResidentPlayer() && BodySlotPlays(PlayerSlot(who))) { // (each its own body)
+            BodyScope body(PlayerSlot(who));
 
             if (CurBody().chara != nullptr && CurBody().down == 0) {
                 SetLife(0);
@@ -4628,13 +4672,13 @@ void DownTestTick() {
         return;
     }
     for (int player = 1; player <= kMaxPlayers; player++) {
-        BodyScope scope(ScopeSlotOf(player)); // (player 1's is the game's; the scope only names the others')
+        const bool resident = player == ResidentPlayer(); // (R3 S3: his lock is the game's; every other player's its own record)
 
-        if (player != 1 && !CurBody().visible) {
-            continue; // (no body on the floor: players 3-6 have one with test seats alone)
+        if (!resident && !g_bodies[PlayerSlot(player)].visible) {
+            continue; // (no body on the floor)
         }
-        const int lock = player == 1 ? (lockOnTargetFlag != 0 ? (int) lockOnTargetNo : -1) : CurCombat().lock;
-        const int ready = player == 1 && lockOnTargetFlag == 0 ? (int) lockOnTargetNo : -1;
+        const int lock = resident ? (lockOnTargetFlag != 0 ? (int) lockOnTargetNo : -1) : g_combats[PlayerSlot(player)].lock;
+        const int ready = resident && lockOnTargetFlag == 0 ? (int) lockOnTargetNo : -1;
         int       after = 0;
 
         for (int i = 0; i < 16; i++) {
@@ -4652,7 +4696,8 @@ void DownTestTick() {
 
         NowMonstorUnit->chara[i][0].GetPosition(at);
         std::printf("coop-downmenu: clock %ld monster %d after player %d, %.0f from player 1, %.0f from player 2 (wakes at %.0f)\n", now, i,
-                    CoopMonsterTarget(i) + 1, DistVector(at, CharaMain.pos), CurBody().visible ? DistVector(at, CurBody().pos) : -1.0f,
+                    CoopMonsterTarget(i) + 1, DistVector(at, CharaMain.pos),
+                    g_bodies[PlayerSlot(2)].visible ? DistVector(at, g_bodies[PlayerSlot(2)].pos) : -1.0f, // (the line's two by number)
                     NowMonstorUnit->monster[i].clip_distance);
     }
 }
@@ -4674,7 +4719,9 @@ bool CoopKnockoutEndsForPartner() {
     using namespace coop;
 
     if (!Enabled() || (gameTask != GAME_TASK_DEAD_CHANGE_CHARA && gameTask != GAME_TASK_CHARA_SELECT_LOOP) || UserStatus == nullptr ||
-        UserStatus->hp[UserStatus->cur_chara] > 0 || !NetplayConfigured() || CoopWorldsApart() || !NetplayPartnerLinked() || CurBody().down > 0 ||
+        UserStatus->hp[UserStatus->cur_chara] > 0 || !NetplayConfigured() || CoopWorldsApart() || !NetplayPartnerLinked() ||
+        // (R3 S3: the pair partner's body, by its slot: it read slot 1 outside any scope, player 2's whoever linked)
+        NetplayPairPartner() < 2 || NetplayPairPartner() > kMaxPlayers || g_bodies[PlayerSlot(NetplayPairPartner())].down > 0 ||
         Mutated("ko_stays")) {
         return false;
     }

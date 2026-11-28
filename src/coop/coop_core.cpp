@@ -3109,16 +3109,6 @@ bool CoopPartnerTarget(float *out_position, float *out_heading, int *out_since_a
     return true;
 }
 
-bool CoopBodyTarget(int slot, float *out_position, float *out_heading, int *out_since_attack, int *out_chara) {
-    // DC_COOP_MUTATE=bodies_two_only (test_six's twin): the monsters' rules see the two players alone, as before wave 2d.
-    if (slot < 1 || slot >= kMaxPlayers || !BodySlotPlays(slot) || (NetplaySeatPlays(slot + 1) && Mutated("bodies_two_only"))) {
-        return false;
-    }
-    BodyScope scope(slot);
-
-    return CoopPartnerTarget(out_position, out_heading, out_since_attack, out_chara);
-}
-
 void CoopResetForSession(bool own_take) {
     // Party (coop_party.cpp): the partner unloaded, no pick, nobody down, stand-in lives full.
     // The DC_COOP_MUTATE=sessionreset twin skips it, and its test must then fail.

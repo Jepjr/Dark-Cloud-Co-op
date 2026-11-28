@@ -35,6 +35,7 @@
 #include "coop/coop_actor.hpp"  // coop-swapcombo: kMaxPlayers
 #include "coop/coop_combat.hpp" // coop-swapcombo: CurCombat() (her charge and throw)
 #include "coop/coop_core.hpp"
+#include "coop/coop_player.hpp" // R3 S3
 #include "coop/coop_fullmenu.hpp" // coop-localmenu: FullMenuLocalPick
 #include "coop/coop_inventory.hpp"
 #include "coop/coop_interact.hpp" // coop-revivecross: ReviveOfferTrace
@@ -459,7 +460,7 @@ int TownAlliesPlays(int player); // (below: the member a player plays in town, a
 // DC_COOP_MUTATE=deadswap (twin): no such rule, as before (only the partner's fall dropped an open question).
 bool ActorDownForTrade(int index) {
     if (index == 0) {
-        return CurCombat().player_down > 0 || UserStatus->hp[UserStatus->cur_chara] <= 0;
+        return ResidentOwn().down_ticks > 0 || UserStatus->hp[UserStatus->cur_chara] <= 0; // (actor 0: the game's player, R3 S3)
     }
     if (index < 1 || index >= kMaxPlayers || (index >= 2 && Mutated("trade_two_only"))) {
         return false;

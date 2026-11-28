@@ -49,6 +49,17 @@ void ForEachBody(Fn &&fn) {
 // accessors (heading, member, life, down) as their rules need them, each one place that asks who is resident.
 bool PosOf(int player, float *out);
 
+// R3 S3 (r3-design.md 0R, the converting accessors): whether player p lies down now (the co-op down). The resident by his own record
+// (PlayerOwn::down_ticks, PlayerGoesDown; DC_COOP_MUTATE=p1spin, its twin: never, he turns), a body by its record while it plays here
+// (coop_combat.cpp BodyDown). PlayerDown(p) (coop_combat.hpp) is this with co-op on.
+bool DownOf(int player);
+
+// R3 S3: player p as the monsters see it on this floor here, down or not (coop_target.cpp reads the down apart): where it stands, its
+// heading, ticks since its last swing and its member (any out pointer may be null). False when p has no body on this floor here. The
+// resident's from the game's player (CharaMain, BtActStatus, UserStatus->cur_chara) and *globals true (its swing timer is the game's own,
+// _GUARD_SEARCH writes it); a body's from its record while it plays here and is shown (BodySlotPlays, visible).
+bool TargetPoseOf(int player, float *pos, float *heading, int *since_attack, int *chara, bool *globals);
+
 // Once a tick, from the world's tick: the lint's hint of the resident's slot (g_resident_slot_hint, coop_core.hpp CurBody).
 void ResidentHintTick();
 

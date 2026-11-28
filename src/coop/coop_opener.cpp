@@ -727,7 +727,7 @@ bool PresentStartFor(int player, int active) {
             p.item = ITEM_WEAPON_BONE_SLINGSHOT;
         }
     } else {
-        p.refusal = (std::int8_t) (resident ? status->CheckItemGet(p.item) : PartnerCheckItemGet(p.item)); // (coop-inventory: her own bag)
+        p.refusal = (std::int8_t) (resident ? status->CheckItemGet(p.item) : PartnerCheckItemGet(player, p.item)); // (coop-inventory: her own bag)
         if (p.refusal == 0) {
             if (p.item >= ITEM_ATTACH_START && ITEM_NAME_TBL_NEW[p.item - ITEM_ATTACH_START] == NULL) {
                 p.item = ITEM_ATTACH_PERIDOT;
@@ -756,7 +756,7 @@ bool PresentStartFor(int player, int active) {
             } else {
                 BtEquipMasuisyou = 1;
             }
-        } else if (resident || big || !PartnerGetItem(p.item, -1, false)) { // (coop-inventory: a bag item into her own bag)
+        } else if (resident || big || !PartnerGetItem(player, p.item, -1, false)) { // (coop-inventory: a bag item into her own bag)
             status->GetItem(p.item, big ? 0 : p.volume);
         }
         if (!resident) {

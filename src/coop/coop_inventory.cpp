@@ -630,12 +630,13 @@ CUserStatus *PartyStatus() {
 P2Bag &MoreBag(int p); // (below)
 P2Bag &BodyBag();
 
-ITEM_PACK &PartnerPack() {
-    if (!OwnBags() || Mutated("invuse")) {
+ITEM_PACK &PartnerPack(int player) {
+    // (R3 S4: player 1's bag is the party's own pack, as every caller spelled "player == 1 ? UserStatus->item_pack : PartnerPack()")
+    if (player <= 1 || player > kMaxPlayers || !OwnBags() || Mutated("invuse")) {
         return PartyStatus()->item_pack;
     }
 
-    return BodyBag().pack; // coop-six (G1): the body in scope's (player 2's for the partner body)
+    return BagOf(player).pack; // coop-six (G1): its own (player 2's g_bag, players 3-6 g_more)
 }
 
 // coop-six (G1): the bag of the body in scope (CurBody): the partner body's is player 2's (Bag), players 3-6's their own (g_more).
@@ -643,82 +644,125 @@ ITEM_PACK &PartnerPack() {
 // The player whose bag BodyBag is (player 2 for the partner body's, and under the twin), for the lines that say who got what.
 int BodyBagOwner();
 
-P2Bag &BodyBag() {
-    const int player = BodyPlayer();
-
+P2Bag &BagOf(int player) {
     // DC_COOP_MUTATE=bodybag_partner (test_six's twin): every body's into player 2's bag, as before.
     return player >= 3 && player <= kMaxPlayers && !Mutated("bodybag_partner") ? MoreBag(player - 1) : Bag();
+}
+
+// The player of the body in scope: the one place the scoped forms below ask (BodyBag, PartnerPack() ...).
+static int ScopePlayer() {
+    return BodyPlayer();
+}
+
+P2Bag &BodyBag() {
+    return BagOf(ScopePlayer());
 }
 
 int BodyBagOwner() {
     return &BodyBag() == &Bag() ? 2 : BodyPlayer();
 }
 
-int PartnerGilda() {
-    return OwnBags() ? BodyBag().gilda : PartyStatus()->money;
+// (R3 S4: each by player, player 1's the party's own purse and pack)
+int PartnerGilda(int player) {
+    return OwnBags() && player >= 2 && player <= kMaxPlayers ? BagOf(player).gilda : PartyStatus()->money;
 }
 
-std::int32_t *PartnerActiveItemVol() {
-    return OwnBags() ? BodyBag().active_item_vol : PartyStatus()->active_item_vol;
+std::int32_t *PartnerActiveItemVol(int player) {
+    return OwnBags() && player >= 2 && player <= kMaxPlayers ? BagOf(player).active_item_vol : PartyStatus()->active_item_vol;
 }
 
-void PartnerGold(int amount) {
+void PartnerGold(int player, int amount) {
     if (amount <= 0) {
         return;
     }
 
-    if (!OwnBags() || Mutated("invpickup")) {
+    if (!OwnBags() || Mutated("invpickup") || player < 2 || player > kMaxPlayers) {
         PartyStatus()->money = (u16) std::min(kMostGilda, PartyStatus()->money + amount);
         return;
     }
 
-    BodyBag().gilda = (std::uint16_t) std::min(kMostGilda, BodyBag().gilda + amount);
+    BagOf(player).gilda = (std::uint16_t) std::min(kMostGilda, BagOf(player).gilda + amount);
     std::printf("coop-inv: P%d gilda +%d = %d\n", BodyBagOwner(), amount, BodyBag().gilda);
 }
 
 // coop: gaps2
-void PartnerSetGilda(int gilda) {
+void PartnerSetGilda(int player, int gilda) {
     gilda = std::clamp(gilda, 0, kMostGilda);
 
-    if (!OwnBags()) {
+    if (!OwnBags() || player < 2 || player > kMaxPlayers) {
         PartyStatus()->money = (u16) gilda;
         return;
     }
 
-    BodyBag().gilda = (std::uint16_t) gilda;
+    BagOf(player).gilda = (std::uint16_t) gilda;
 }
 
-bool PartnerKeeps(int item) {
-    return OwnBags() && BagItem(item) && !StoryItem(item) && !Mutated("invpickup");
+bool PartnerKeeps(int player, int item) {
+    // (player 1 keeps nothing apart: his bag is the party's, where the game puts what he takes)
+    return player >= 2 && player <= kMaxPlayers && OwnBags() && BagItem(item) && !StoryItem(item) && !Mutated("invpickup");
 }
 
-int PartnerCheckItemGet(int item) {
-    if (PartnerKeeps(item)) {
-        return HasRoom(BodyBag().pack) ? 0 : 1;
+int PartnerCheckItemGet(int player, int item) {
+    if (PartnerKeeps(player, item)) {
+        return HasRoom(BagOf(player).pack) ? 0 : 1;
     }
 
     return ((CDngStatusData *) UserStatus)->CheckItemGet(item);
 }
 
-bool PartnerGetItem(int item, int volume, bool message) {
-    if (!PartnerKeeps(item) || Mutated("invchest") || !HasRoom(BodyBag().pack)) {
+bool PartnerGetItem(int player, int item, int volume, bool message) {
+    if (!PartnerKeeps(player, item) || Mutated("invchest") || !HasRoom(BagOf(player).pack)) {
         return false;
     }
+    P2Bag &bag = BagOf(player);
 
-    if (!Put(BodyBag().pack, item, volume >= 0 ? volume : ItemDataToHaveCopy(item))) {
+    if (!Put(bag.pack, item, volume >= 0 ? volume : ItemDataToHaveCopy(item))) {
         return false;
     }
 
     if (message) {
-        MessageBy by(BodyPlayer()); // coop-itemprompt: on her screen only (coop-six: the body's player's)
+        MessageBy by(player); // coop-itemprompt: on its own screen only
         ItemGetMes(item, -1, 0x96, 0);
         DngMessMan.hide_timer = 0x96;
         SndSePlay(SE_ITEM_GET, -1, 0);
     }
 
-    std::printf("coop-inv: P%d bag gets item %d, now %d of it, %d/%d carried\n", BodyBagOwner(), item, Held(BodyBag().pack, item),
-                Carried(BodyBag().pack), BodyBag().pack.num);
+    std::printf("coop-inv: P%d bag gets item %d, now %d of it, %d/%d carried\n", &bag == &Bag() ? 2 : player, item, Held(bag.pack, item),
+                Carried(bag.pack), bag.pack.num);
     return true;
+}
+
+// The body in scope's (BodyPlayer), for the callers inside its step (and coop_town.cpp's, until Lane C's S7): each the player's own above.
+ITEM_PACK &PartnerPack() {
+    return PartnerPack(ScopePlayer());
+}
+
+int PartnerGilda() {
+    return PartnerGilda(ScopePlayer());
+}
+
+std::int32_t *PartnerActiveItemVol() {
+    return PartnerActiveItemVol(ScopePlayer());
+}
+
+void PartnerGold(int amount) {
+    PartnerGold(ScopePlayer(), amount);
+}
+
+void PartnerSetGilda(int gilda) {
+    PartnerSetGilda(ScopePlayer(), gilda);
+}
+
+bool PartnerKeeps(int item) {
+    return PartnerKeeps(ScopePlayer(), item);
+}
+
+int PartnerCheckItemGet(int item) {
+    return PartnerCheckItemGet(ScopePlayer(), item);
+}
+
+bool PartnerGetItem(int item, int volume, bool message) {
+    return PartnerGetItem(ScopePlayer(), item, volume, message);
 }
 
 namespace {
@@ -1836,16 +1880,13 @@ bool SpendBoostFrame() {
 // coop-revive
 // (coop-six6: players 3-6 from their own bags, in their own BodyScope; player 2 the partner slot's as before)
 int RevivePowders(int player) {
-    BodyScope body(ScopeSlotOf(player));
-
-    return Held(player >= 2 ? PartnerPack() : UserStatus->item_pack, ITEM_REVIVAL_POWDER);
+    return Held(PartnerPack(player), ITEM_REVIVAL_POWDER); // (R3 S4: by player, no scope)
 }
 
 bool SpendRevivePowder(int player) {
-    BodyScope  body(ScopeSlotOf(player));
-    ITEM_PACK &pack = player >= 2 ? PartnerPack() : UserStatus->item_pack;
+    ITEM_PACK &pack = PartnerPack(player);
     bool       party = &pack == &UserStatus->item_pack;
-    int        left = Take(pack, party ? UserStatus->active_item_vol : BodyBag().active_item_vol, ITEM_REVIVAL_POWDER, party);
+    int        left = Take(pack, party ? UserStatus->active_item_vol : BagOf(player).active_item_vol, ITEM_REVIVAL_POWDER, party);
 
     if (player >= 3) {
         std::printf("coop-inv: P%d spends a Revive Powder from P%d's bag: %s, %d left\n", player, player, left >= 0 ? "spent" : "none", Held(pack, ITEM_REVIVAL_POWDER));
@@ -2346,8 +2387,7 @@ int StealRoomCheck(int owner, int item) {
     if (slot < 0) {
         return ((CDngStatusData *) UserStatus)->CheckItemGet(item);
     }
-    BodyScope body(slot); // (its own bag)
-    return PartnerCheckItemGet(item);
+    return PartnerCheckItemGet(slot + 1, item); // (its own bag)
 }
 
 void StealSet(float *position, int item, int owner) {
@@ -3916,8 +3956,7 @@ int CStealItem::checkEvent() {
 
         this->aux_state[i] = -1;
 
-        coop::BodyScope scope(coop::ScopeSlotOf(body + 1)); // (coop-six6: its own bag and message)
-        if (partners && coop::PartnerGetItem(this->item[i], -1, true)) {
+        if (partners && coop::PartnerGetItem(body + 1, this->item[i], -1, true)) { // (coop-six6: its own bag and message, by player)
             if (body == coop::kPartnerSlot) { // sixlint: her line's words, the tests' (test_six6's two-player steal)
                 std::printf("coop-inv: P2's stolen item %d into P2's bag\n", this->item[i]);
             } else {
@@ -4815,7 +4854,7 @@ void FishBaitTrace() {
         return;
     }
     int now[2] = {};
-    const ITEM_PACK *packs[2] = {&PartyStatus()->item_pack, &PartnerPack()};
+    const ITEM_PACK *packs[2] = {&PartyStatus()->item_pack, &PartnerPack(2)}; // (the trace's two: player 1's and player 2's)
 
     for (int k = 0; k < 2; k++) {
         for (int i = 0; i < packs[k]->num && i < 103; i++) {
