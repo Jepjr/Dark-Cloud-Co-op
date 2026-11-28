@@ -4718,8 +4718,9 @@ void DownTestTick() {
 }
 
 bool BothDown() {
-    // (R3 lane D, Jep 11-28: player 2's body record, slot 1, the one it always read. A gap, left for its own fix and row: with players 3-6
-    // the game over comes while player 3 still stands; on her copy apart slot 1 is her own record, she the resident.)
+    // (R3 lane D, Jep 11-28: player 2's body record, slot 1, the one it always read. Its readers run only once the game over is under
+    // way: the dead task, its message and its way out follow PlayerDownStep's ReviverStands, which counts every player, so with players
+    // 3-6 it decides nothing (coop-r3-gaps tried every body: its row stayed green with the old read).)
     const Partner &two = g_bodies[PlayerSlot(2)];
 
     return Enabled() && two.loaded_chara >= 0 && (two.down > 0 || !two.visible) && !Mutated("bothdown");

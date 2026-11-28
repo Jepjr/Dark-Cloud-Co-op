@@ -1607,6 +1607,10 @@ void LockHud() {
 // Toan: on her own copy (B) it must draw (CRandomItem::Draw, within 200 of the one the floor is drawn
 // round); on Toan's copy (A) it must not, as retail. Both copies drop it on the same tick.
 void DropsCheck() {
+    // (coop-r3-gaps: DC_COOP_CAMTEST_WHO=P, the player the drop is put beside, its body's scope; 2 by default, as before)
+    static const int who = TestEnvInt("DC_COOP_CAMTEST_WHO", 2);
+    BodyScope        body(who >= 2 && who <= kMaxPlayers ? PlayerSlot(who) : CurSlot());
+
     if (!CheckReady()) {
         return;
     }
@@ -1677,7 +1681,7 @@ void DropsCheck() {
     float player = DistXZ(g.drop, CharaMain.pos);
     float partner = DistXZ(g.drop, CurBody().pos);
     bool  pre = player > 200.0f && partner < 200.0f;
-    bool  own = NetplayLocalPlayer() == 2;
+    bool  own = NetplayLocalPlayer() == who;
     bool  pass = pre && (own ? g.drawn > 0 : g.drawn == 0);
 
     Verdict(pass, "%sitem %.0f from the player, %.0f from the partner, drawn on %d frames on copy %s (want %s)",

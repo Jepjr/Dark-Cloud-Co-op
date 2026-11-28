@@ -7508,6 +7508,10 @@ void CRandomItem::Draw() {
     // distance[], which the tick reads, is untouched. DC_COOP_MUTATE=dropview is the twin.
     bool          own_view = CoopViewFrame() != CharaFrame && !coop::Mutated("dropview");
     sceVu0FVECTOR viewer;
+    // coop-r3-gaps (Jep 11-28, same rules): the body this copy's floor is drawn round (ViewSlot: CoopViewFrame's), not player 2's: the
+    // cursor read out of any scope was slot 1's, so on player 3's copy its own items far from player 2 never drew. DC_COOP_MUTATE=
+    // drop_view_two (twin): player 2's body, as before.
+    coop::BodyScope view(coop::Mutated("drop_view_two") ? coop::PlayerSlot(2) : coop::ViewSlot());
     sceVu0CopyVector(viewer, coop::CurBody().pos);
     viewer[3] = 1.0f;
 
