@@ -1860,6 +1860,7 @@ bool TestStallOnPress(std::int64_t tick);
 extern std::int64_t g_test_six_from;
 extern std::int64_t g_test_state_set_from;
 extern std::int64_t g_test_copies_from[]; // coop-jointick (netplay_members.cpp)
+extern std::int64_t g_test_copies_back[]; // (netplay_members.cpp: NetplayTestCopiesBack)
 void CopiesCommit(std::int64_t tick);
 
 void CompareChecksum(std::int64_t frame, std::uint32_t theirs); // (below)

@@ -103,6 +103,7 @@ std::int64_t NetplayTestLockstepFrom();
 std::int64_t NetplayTestSixFrom(); // (tests: the link tick all six copies first played in one lockstep, -1 not yet)
 std::int64_t NetplayTestStateSetFrom(); // (tests: the tick every copy applied the host's word that DC_NETPLAY_TEST_JOIN_AFTER_SPLIT's join sent its state set, -1 none)
 std::int64_t NetplayTestCopiesFrom(int n); // (tests, coop-jointick: the link tick the lockstep first held n copies, -1 not yet)
+std::int64_t NetplayTestCopiesBack(int n); // (tests: the link tick the lockstep last grew to n copies, a rejoin's; -1 never)
 void         NetplayTestShot(const char *path);
 // coop-houseoutframe (tests): a frame to a file is due at the end of this frame (its draws are the frame's).
 bool         NetplayTestShotPending();

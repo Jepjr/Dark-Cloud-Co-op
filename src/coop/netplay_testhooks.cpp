@@ -1882,6 +1882,10 @@ std::int64_t NetplayTestCopiesFrom(int n) {
     return n >= 1 && n <= coop::kMaxPlayers ? g_test_copies_from[n] : -1;
 }
 
+std::int64_t NetplayTestCopiesBack(int n) {
+    return n >= 1 && n <= coop::kMaxPlayers ? g_test_copies_back[n] : -1;
+}
+
 std::int64_t NetplayTestLockstepFrom() {
     return g_test_lockstep_from;
 }

@@ -2879,15 +2879,16 @@ void StepSeatBodies(bool playing) {
 // so the next checksum parts the copies and the link resyncs as after a real desync (read each tick: no test switch in the state set).
 // coop-jointick: the town's tick asks too (CoopTalkIntoSlots; CoopStep is the dungeon's), once a tick whichever asks first.
 void CoopTestDesyncKnock() {
-    // (=+N, coop-jointick: N ticks after the lockstep first held three copies, a third's join, every copy's one tick: no wall time)
+    // (=+N, coop-jointick: N ticks after the lockstep first held three copies, a third's join, every copy's one tick: no wall time;
+    // =^N, R3 S7b item 3's row: N ticks after it last grew back to three, a third's rejoin)
     static const char *desync_at = TestEnv("DC_NETPLAY_TEST_DESYNC_AT");
     static long long   knocked = -1;
 
     if (desync_at == nullptr || NetplayLocalPlayer() <= 1) {
         return;
     }
-    const bool      after_three = desync_at[0] == '+';
-    const long long three = after_three ? (long long) NetplayTestCopiesFrom(3) : 0;
+    const bool      after_three = desync_at[0] == '+' || desync_at[0] == '^';
+    const long long three = !after_three ? 0 : (long long) (desync_at[0] == '^' ? NetplayTestCopiesBack(3) : NetplayTestCopiesFrom(3));
     const long long at = std::atoll(desync_at + (after_three ? 1 : 0)) + three;
 
     if ((!after_three || three >= 0) && (long long) NetplayLinkTick() == at && knocked != at) {
