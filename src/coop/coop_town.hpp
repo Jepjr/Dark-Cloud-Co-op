@@ -456,8 +456,17 @@ bool           CoopTownPreJoinHere(float *toan, float *yaw);
 void CoopTownTickView();
 bool CoopTownCameraView(float (*view)[4]);
 
-// coop-worlds: the town event player 2's partner stepped onto since the last call (a ground polygon's kind), else 0.
-int CoopTownPartnerGroundEvent();
+// coop-worlds: the town event a walker (players 2-6, R3 S7b) stepped onto since the last call (a ground polygon's kind) that it may start
+// (program: the town's script, CoopWorldsWalkerMayStart), else 0; *by its player.
+int CoopTownWalkerGroundEvent(int *by, const void *program);
+// R3 S7b: walker player's (2-6) town pose (both 4 floats) while its body is shown, as CoopTownPartnerPose for the body in scope.
+bool CoopTownWalkerPose(int player, float *pos, float *rot);
+// R3 S7b: walker player's door press this tick (its own Cross down, when it may start one), its place and facing (4 floats each).
+bool CoopTownWalkerDoorPress(int player, float *pos, float *rot);
+// R3 S7b: whether walker player's doors are its own (DC_COOP_MUTATE=town_exits_two_only, twin: player 2's alone, as before).
+bool CoopTownWalkerTakesDoors(int player);
+// R3 S7b: walker player's door found under player 1's menu or pause (CoopTownHerDoorTakesOver's, for players 2-6).
+bool CoopTownWalkerDoorTakesOver(int player, bool cave);
 
 // coop-worlds: player 2's partner's position and rotation (both 4 floats), when she is in town.
 bool CoopTownPartnerPose(float *pos, float *rot);

@@ -157,8 +157,6 @@ coop_town.cpp:g_own_event_from
 coop_town.cpp:g_own_event_no
 coop_town.cpp:g_own_event_reader
 coop_town.cpp:g_own_event_tick
-coop_town.cpp:g_partner_ground_event
-coop_town.cpp:g_partner_ground_kind
 coop_town.cpp:g_prejoin_toan
 coop_town.cpp:g_preload
 coop_town.cpp:g_room_event_sound
@@ -168,7 +166,6 @@ coop_town.cpp:g_room_runs
 coop_town.cpp:g_room_shown
 coop_town.cpp:g_room_stand
 coop_town.cpp:g_split_talk
-coop_town.cpp:g_stand_after_event
 coop_town.cpp:g_talk_own
 coop_town.cpp:g_talk_pose
 coop_town.cpp:g_talk_view_set

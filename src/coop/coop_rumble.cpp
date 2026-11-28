@@ -34,10 +34,10 @@ int           g_said_owner = 0;
 COOP_LOCAL(g_said_owner, "this copy's controller motors (IO)");
 
 // The player the game's own walker (Chara, CharaMain) is on this copy: player 1 together; apart, this copy's player;
-// while her town event runs on the game's pad (CoopWorldsP2Drives), player 2.
+// while her town event runs on the game's pad (CoopWorldsP2Drives), player 2 (R3 S7b: the event's starter, players 2-6).
 int WalkerPlayer(int local) {
     if (CoopWorldsP2Drives()) {
-        return 2;
+        return CoopWorldsEventPadPlayer();
     }
 
     return CoopWorldsApart() ? local : 1;

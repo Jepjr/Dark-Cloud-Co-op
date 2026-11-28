@@ -423,7 +423,6 @@ locals:*coop_camera.cpp*
 !ps2:*EditLoop(*)::event_next
 # (repin rebase onto train 56: in the set, coop-soakfix3 above) !ps2:*EditLoop(*)::old_mode
 !ps2:*EditLoop(*)::select
-!ps2:*PartnerDoor(*)::cross_was
 !ps2:*TownDoorScan(*)::done
 !ps2:*TownGroundEventScan(*)::done
 !ps2:*TownGroundEventScan(*)::polys
@@ -723,6 +722,8 @@ locals:*coop_camera.cpp*
 # buffers, fishing set and catch window, the slot cameras and the live own event's owner (coop_eventslots.cpp), so a merge or a
 # resync carries a running parked event or fishing. Out: this copy's render targets and its test switches and lines.
 locals:*coop_eventslots.cpp*
+# (R3 S7b: every walker's door press edge, coop_town.cpp: each copy reads it every tick from the agreed pads, as editloop's PartnerDoor did)
+!*CoopTownWalkerDoorPress(*)::cross_was
 !*CoopEventKeepsVillagers()::said
 !*TripForTest()::*
 !*FramesForTest(*)::on

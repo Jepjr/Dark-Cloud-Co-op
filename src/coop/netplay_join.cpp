@@ -73,7 +73,9 @@ int g_star_join_player = 0; // coop-six wave 4 (4f): the host serving a star joi
 namespace netplay_internal {
 
 int JoinerPlayer() {
-    return g_link.player > 1 ? g_link.player : g_star_join_player > 2 ? g_star_join_player : 2;
+    // (R3 S7b, Jep: the host's pair link names its joiner too, the pair partner, 2-6: it named player 2 whoever came, so a pair partner 3's card
+    // pick and bag were filed as player 2's on the host's copy alone, OUT OF SYNC at 120. DC_NETPLAY_MUTATE=joiner_pick_two_only (twin): 2.)
+    return g_link.player > 1 ? g_link.player : g_star_join_player > 2 ? g_star_join_player : NetplayMutated("joiner_pick_two_only") ? 2 : NetplayPairPartner();
 }
 
 // The host, on a Hello asking to join (kJoinAsks) once it is somewhere (Listen's waits for a place come first): true while
@@ -237,7 +239,7 @@ bool JoinLoadHostAnswers(const NetplayHello &mine) {
 
     // This copy's side of the pick now (she is apart: nothing of hers steps here until a merge, whose state set carries it).
     if (pick && member >= 0 && member < 6) {
-        coop::SetPick(1, member, coop::MemberWhy::kNet);
+        coop::SetPick((NetplayMutated("joiner_pick_two_only") ? 2 : JoinerPlayer()) - 1, member, coop::MemberWhy::kNet); // (R3 S7b: the joiner's own member, whoever joins)
     }
     if (pick && !bag.empty()) {
         coop::ProfileBagsJoinTake(JoinerPlayer(), name, bag, true);
@@ -361,7 +363,7 @@ void JoinLoadApply() {
     coop::SetPick(1, header.partner_choice, coop::MemberWhy::kNet);
     QuestsPartPut(quest_bytes, quests);
     if (member != kNone && member < 6) {
-        coop::SetPick(1, (int) member, coop::MemberWhy::kNet);
+        coop::SetPick((NetplayMutated("joiner_pick_two_only") ? 2 : JoinerPlayer()) - 1, (int) member, coop::MemberWhy::kNet); // (R3 S7b: the joiner's own member)
     }
     if (!pick_bag.empty()) {
         coop::ProfileBagsJoinTake(JoinerPlayer(), name, pick_bag, false);

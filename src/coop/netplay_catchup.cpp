@@ -741,13 +741,17 @@ void EnterLockstep(std::int64_t join) {
     // the choice, as the wheel's pick does) and her profile's bag (the host files the one she had: never dropped).
     if (g_catch.pick_set) {
         g_catch.pick_set = false;
+        // (R3 S7b, Jep: the joiner's own member, whoever joins: it was player 2's alone, so a pair partner 3 had none and its town walker never
+        // stepped (TownWalkerStep's member < 0). DC_NETPLAY_MUTATE=joiner_pick_two_only (twin): player 2's, as before.)
+        const int picker = NetplayMutated("joiner_pick_two_only") ? 2 : JoinerPlayer();
+
         if (g_catch.pick_member >= 0 && g_catch.pick_member < 6) {
-            coop::SetPick(1, g_catch.pick_member, coop::MemberWhy::kNet);
+            coop::SetPick(picker - 1, g_catch.pick_member, coop::MemberWhy::kNet);
         }
         if (!g_catch.pick_bag.empty()) {
             coop::ProfileBagsJoinTake(JoinerPlayer(), g_catch.pick_name, g_catch.pick_bag, !TakesState());
         }
-        std::fprintf(stderr, "catchup: the joiner's pick at tick %lld: player 2 plays %d (%s)\n", (long long) join, coop::g_own[coop::PlayerSlot(2)].choice,
+        std::fprintf(stderr, "catchup: the joiner's pick at tick %lld: player %d plays %d (%s)\n", (long long) join, picker, coop::Member(picker - 1),
                      g_catch.pick_name.empty() ? "no profile" : g_catch.pick_name.c_str());
         g_catch.pick_bag.clear();
     }

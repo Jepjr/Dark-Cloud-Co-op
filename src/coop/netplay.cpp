@@ -3288,11 +3288,26 @@ int NetplayCameraPortPlayer(int port) {
 // camera below). coop-fold-link made port 1 a player 3-6's own camera on its copy and read routed[1], player 2's pad, against player 3's
 // agreed one: the two differed whenever player 3's stick came agreed, so its camera stood held (it turned only within the input delay).
 // DC_NETPLAY_MUTATE=camera_routed_port (twin): the port's routed pad whoever's camera it is, as before.
+// (R3 S7b: player's routed pad, 1-6, one rule for its camera and its doors: NetplayRoutedPadOf)
+static const InputPadState &RoutedOf(int player) {
+    return player <= 2 ? g_link.routed[player - 1] : g_link.synced[player - 1]; // sixlint: the routing's two ports are players 1 and 2's
+}
+
 const InputPadState &CameraRouted(int port, int player) {
     if (player >= 1 && player <= coop::kMaxPlayers && !NetplayMutated("camera_routed_port")) {
-        return player <= 2 ? g_link.routed[player - 1] : g_link.synced[player - 1]; // sixlint: the routing's two ports are players 1 and 2's
+        return RoutedOf(player);
     }
     return g_link.routed[port];
+}
+
+// R3 S7b (Jep): player's routed pad (players 1 and 2: the routing's ports; 3-6: their agreed pads, as CameraRouted), for a walker's doors and
+// the game's pad while a town event it started runs; false while not linked.
+bool NetplayRoutedPadOf(int player, InputPadState &out) {
+    if (!g_link.up || player < 1 || player > coop::kMaxPlayers) {
+        return false;
+    }
+    out = RoutedOf(player);
+    return true;
 }
 
 bool CameraHeld(int port, int player) {

@@ -127,6 +127,8 @@ int  NetplayMesPressPhase();
 
 // coop-fullmenu: the pad player (1 or 2) gave this tick, as the copies agreed on it; false while not linked.
 bool NetplayPlayerPad(int player, InputPadState &out);
+// R3 S7b: player's routed pad this tick (1 and 2 the routing's ports, 3-6 their agreed pads); false while not linked.
+bool NetplayRoutedPadOf(int player, InputPadState &out);
 // coop-i269: the same, also for a host alone recording for a catch-up (no link up, its own tick routes the pads as a link's does).
 bool NetplayAgreedPad(int player, InputPadState &out);
 void NetplayTakeAnswerPress(int player, std::uint16_t buttons); // coop-hookpads: an answer's buttons kept from the game till let go

@@ -8167,6 +8167,10 @@ bool Gated() {
 
 // The player using a door: apart this copy's own; together the one who opened it (g_town_starter).
 int Asker() {
+    // (R3 S7b: the opener whoever it is, players 1-6: a walker's own door. DC_COOP_MUTATE=town_exits_two_only (twin): 1 or 2, as before)
+    if (!g_state.apart && g_town_starter >= 1 && g_town_starter <= coop::kMaxPlayers && !CoopMutateHas("town_exits_two_only")) {
+        return g_town_starter;
+    }
     return g_state.apart ? Player() : (g_town_starter == 2 ? 2 : 1);
 }
 
@@ -8844,6 +8848,11 @@ bool CoopWorldsLeaveBuildingBy(int player) {
 }
 
 bool CoopWorldsPartnerMayStart(const void *program, int event_no) {
+    return CoopWorldsWalkerMayStart(2, program, event_no);
+}
+
+// R3 S7b (Jep, same rules for everyone): walker player's (2-6) own question, picker, pad and door question; it was player 2's alone.
+bool CoopWorldsWalkerMayStart(int player, const void *program, int event_no) {
     // Player 2's partner on a town polygon whose event leaves the town by its script's own _MAP_JUMP (Norune's
     // entrance): she takes it, as Toan would (Jep's 2026-10-21 rule: player 2 can always use things, but for
     // character-locked content and story prompts). A door into a building (_GOTO_INTERIOR) stays Toan's: the copies
@@ -8857,7 +8866,7 @@ bool CoopWorldsPartnerMayStart(const void *program, int event_no) {
     // with her stick held she still went out of the mayor's room with her swap question up, and the split came under it (soak
     // seed 51117193). She waits in her box till the answer or her own Circle (the asker's cancel, read by the question itself).
     // DC_WORLDS_MUTATE=question_cross_starts (twin): her Cross starts things while held, as before.
-    if (CoopWorldsQuestionHolds(1) && !Mutated("question_cross_starts")) {
+    if (player < 2 || player > coop::kMaxPlayers || (CoopWorldsQuestionHolds(player - 1) && !Mutated("question_cross_starts"))) {
         return false;
     }
 
@@ -8865,7 +8874,8 @@ bool CoopWorldsPartnerMayStart(const void *program, int event_no) {
     // cave door open or closing this tick (its Cross is the picker's: as her door's it took both copies into the cave).
     // coop-menucross: nor while her menu, pause, Georama or wheel has her pad (CoopTownHerPadFree).
     if (program == nullptr) {
-        return (!coop::TownDoorPickHeldFor(2) || Mutated("door_pick_cross")) && CoopTownHerPadFree() && !CoopWorldsDoorAsks(2); // (coop-doorgate: her Cross answers it)
+        return (!coop::TownDoorPickHeldFor(player) || Mutated("door_pick_cross")) && CoopTownWalkerPadFree(player) &&
+               !CoopWorldsDoorAsks(player); // (coop-doorgate: her Cross answers it)
     }
 
     if (event_no <= 0 || Mutated("no_partner_exit")) {
@@ -8931,8 +8941,10 @@ bool CoopWorldsSplitForEvent(int player) {
 // a room, a room for the town, the town for a floor). Before, the pad stayed hers until the event was seen to end, and
 // indoors it was read from the town's mode (still there), so it never ended. DC_WORLDS_MUTATE=room_event_pad_kept (twin):
 // the old latch, its event read from the town's mode.
+// R3 S7b: the lease is the event's starter's, players 2-6 (player: whose pad port 0 reads); it was player 2's alone.
 struct HerPad {
     bool         on = false;
+    int          player = 2;
     bool         ran = false;
     std::int64_t from = 0;
     Zone         where;
@@ -8956,9 +8968,10 @@ void CoopWorldsTownEventBy(int player) {
     g_town_starter = player;
     g_town_starter_ran = false;
     g_her_pad = HerPad{};
-    // sixlint: her pad apart (wave 4's worlds layer: player 2's copy's own event pad)
-    if (player == 2) {
+    // (R3 S7b: every walker's event, players 2-6: its own pad. DC_COOP_MUTATE=town_exits_two_only (twin): player 2's alone, as before)
+    if (CoopTownWalkerTakesDoors(player) && player >= 2) {
         g_her_pad.on = true;
+        g_her_pad.player = player;
         g_her_pad.from = g_state.tick;
         g_her_pad.where = Here();
     }
@@ -9031,7 +9044,7 @@ bool CoopWorldsP2Drives() {
     }
 
     if (g_her_pad.ran) {
-        if (g_town_starter == 2) {
+        if (g_town_starter == g_her_pad.player) {
             g_town_starter = 1; // over, and it did not leave town
         }
         HerPadBack("her event is over");
@@ -9045,6 +9058,14 @@ bool CoopWorldsP2Drives() {
 
     return true;
 }
+bool CoopWorldsEventPadOf(InputPadState &out) {
+    return g_her_pad.on && NetplayRoutedPadOf(g_her_pad.player, out);
+}
+
+int CoopWorldsEventPadPlayer() {
+    return g_her_pad.on ? g_her_pad.player : 0;
+}
+
 // Player 2's copy, apart: its player becomes her member chara (a character change, which ends in play). A stand-in (a
 // member who has not joined: no weapon of her own) fights with her starting weapon as the partner; this copy is player
 // 2's own world now, so she gets it here, as joining the party gives it, and the player can become her (Jep,

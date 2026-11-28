@@ -156,6 +156,8 @@ bool CoopWorldsTakeScriptExit(int next_map);
 // Player 2's partner landed on a town polygon whose event is event_no (the ground's kind; program: the town's script):
 // whether she starts it (linked and together, an event that leaves by its own _MAP_JUMP and goes into no building).
 bool CoopWorldsPartnerMayStart(const void *program, int event_no);
+// R3 S7b: the same for walker player (2-6): its question, its picker, its pad, its door's question (CoopWorldsPartnerMayStart is player 2's).
+bool CoopWorldsWalkerMayStart(int player, const void *program, int event_no);
 
 // The town event just started is player N's (2: her partner's); its exit's split sends that player's copy and keeps the
 // other in town.
@@ -174,6 +176,9 @@ void CoopWorldsExitBy(int player);
 
 // While the town event player 2 started runs (coop-p2collide: or a room's): the town's pad (port 0) is hers, on both copies.
 bool CoopWorldsP2Drives();
+// R3 S7b: while CoopWorldsP2Drives, the pad of the player (2-6) whose town event holds the game's pad (its routed pad); false while not linked.
+bool CoopWorldsEventPadOf(InputPadState &out);
+int  CoopWorldsEventPadPlayer(); // (that player, 2-6, else 0)
 
 // A door into building name (GotoInterior, both copies): whether this copy goes in (the opener's does; the other stays
 // outside and the copies are apart until it comes back out).
