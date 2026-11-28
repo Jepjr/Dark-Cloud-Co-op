@@ -17303,7 +17303,7 @@ int g_group_resident_seen = 0; // (the leader the schedule named at the tick bef
 COOP_SHARED(g_group_resident_seen);
 } // namespace coop
 
-// R3 S9c (Jep, DCO-NEW-coop-r3-s9c): a copy apart is in no group: its globals play its own player (the stay's own body, a leaver its own
+// R3 S9c (Jep, DCO-433): a copy apart is in no group: its globals play its own player (the stay's own body, a leaver its own
 // member), not the leader of the group it left. The leader stayed named on every copy of a host-less group that split (player 2 taking
 // the gate, player 3 staying alone): player 3's copy, its own member the game's player, named player 2 as its game's player (its
 // self-test's FAIL), and a later merge took that stale leader into the new group's state. A catch-up joiner apart until its merge holds
@@ -17649,7 +17649,7 @@ int CoopWorldsEntryStandIn() {
     return g_entry_stand_in;
 }
 
-// R3 S9c (Jep, DCO-NEW-coop-r3-s9c): the member a joiner's copy apart on a floor plays: its own player's (the members' word). It was player
+// R3 S9c (Jep, DCO-433): the member a joiner's copy apart on a floor plays: its own player's (the members' word). It was player
 // 2's on every joiner copy (TownPlayerMember): player 3's copy going along alone onto the next floor arrived as player 2's member, its
 // own body named player 3's (its self-test's FAIL). DC_WORLDS_MUTATE=apart_member_two (twin): player 2's, as before.
 static int ApartOwnMember() {

@@ -296,6 +296,11 @@ inline int BodyPlayer() {
 // (what the presentation code asked as "NetplayLocalPlayer() == 2" before players 3-6 had copies of their own).
 int  OwnSlot();
 bool PresentsOwnBody();
+// R3 S5 (r3-design.md 8, Jep 11-27): the slot whose view this copy draws and hears (its camera, HUD, lock marks, listener), players
+// 1-6: its own player's while its own body is not the resident (OwnSlot), else the pair partner's (PairBodySlot: the body the step
+// steps beside the resident; apart, the copy's own player's). It replaces the "OwnSlot() > 0 ? OwnSlot() : CurSlot()" spellings, whose
+// fallback was slot 1 whoever the pair partner was (coop_camera.cpp).
+int ViewSlot();
 // R3 S1 (r3-design.md 0R B2, Jep 11-27): this copy is a joiner's (players 2-6: a pane or a joiner copy), together or apart: a
 // session fact, never a body fact. The save rule reads it (a joiner never saves). PresentsOwnBody() is the body/view fact, which R3
 // gives its own meaning ("this copy's player is not in the game's globals"); today both say OwnSlot() != 0.

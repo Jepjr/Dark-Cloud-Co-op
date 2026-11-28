@@ -73,7 +73,7 @@ bool NearOwnPlayer(int i) {
     return DistVector(position, LocalIsPartner() ? CurBody().pos : CharaMain.pos) < NowMonstorUnit->monster[i].lock_range;
 }
 
-void Log() {
+void LockHudLog() {
     static LockHudShown logged;
     static bool         any = false;
     const LockHudShown &s = g.last;
@@ -179,7 +179,7 @@ void LockHudBegin() {
     BodyScope own(HudSlot());
     g.last = g.shown;
     g.shown = LockHudShown{};
-    Log();
+    LockHudLog(); // (R3 S5: its own name: scopelint merges same-named functions, and every file's Log is not in a scope)
     g.frames++;
     // coop-areanotice (the developer 11-18 screenshot: the lock-on corners drawn over the "Starting a story scene" box's text): a lock marker is
     // a sprite of the game's 2D list, which lands over our modal's lettering whatever order the two are called in; while a box of ours
@@ -220,6 +220,7 @@ bool LockHudPlayerPreview() {
 }
 
 void LockHudEnd() {
+    BodyScope own(HudSlot()); // (R3 S5: the other's lock name is the view slot's, as Begin's: slot 1 outside any before)
     g.drawing_player = false;
 
     if (!g.swapped) {
@@ -301,6 +302,7 @@ using namespace coop;
 // gauge is not drawn there (LockHudBegin turned it off).
 namespace dc::game { // repin: was PORT_OVERRIDE; a recipe removes the game's own definition
 void DrawtargetCursor(float *world, float width, float height, float alpha) {
+    BodyScope own(HudSlot()); // (R3 S5: "near this copy's own player" in the view slot's scope, as LockHudPartnerCursor's)
     static int rate = (int) (16.0f * alpha);
     int        shown = rate;
 

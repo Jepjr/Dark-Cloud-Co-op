@@ -3,6 +3,7 @@
 #include "coop/coop_present.hpp" // coop-router
 #include "coop/coop_party.hpp"   // coop-entrance2: PlayerDrawnAt
 #include "coop/coop_actor.hpp"   // coop-farcull: ActorLocalIndex
+#include "coop/coop_player.hpp" // R3 S5: ForEachBody
 #include "snd.hpp"              // coop-pt1109c: SndBgmLoad, SndBgmPlay, SndBgmStop
 
 namespace dc::game {
@@ -222,7 +223,7 @@ bool PartnerOnFloor() {
 // This copy hears from the partner: player 2's copy while the cameras are independent.
 bool PartnerListens() {
     // (coop-six5 F0b: any copy whose own body is not the resident hears from it, in its own slot)
-    BodyScope own(OwnSlot() > 0 ? OwnSlot() : CurSlot());
+    BodyScope own(ViewSlot()); // (R3 S5: the view slot, coop_core.hpp)
     return PartnerOnFloor() && PresentsOwnBody() && IndependentCameras();
 }
 
@@ -548,6 +549,22 @@ float NearestMonster(const float *from) {
     return nearest;
 }
 
+// R3 S5 (Jep 11-27): the one copy (unlinked, every player on one screen) hears the monster nearest any player shown on the floor: *nearest
+// comes in as the player's and goes out the least of it and each shown body's; false when no body is shown. It read one body outside any
+// scope (slot 1, player 2's), so players 3-6 woke no music. (No twin: the one copy with three players has no row.)
+static bool OneCopyNearest(float *nearest) {
+    bool any = false;
+
+    ForEachBody([&](int player) {
+        BodyScope body(PlayerSlot(player));
+        if (PartnerOnFloor()) {
+            *nearest = std::min(*nearest, NearestMonster(CurBody().pos));
+            any = true;
+        }
+    });
+    return any;
+}
+
 // After retail's SetBattleStyle has stepped and set the game's volumes: this copy plays the mix of
 // its own player's nearest monster instead. retail_* are what the game set.
 void BattleMix(float player_distance, int preserve_bgm, float retail_field, float retail_battle) {
@@ -556,8 +573,8 @@ void BattleMix(float player_distance, int preserve_bgm, float retail_field, floa
         hear = player_distance;
     } else if (PresentsOwnBody() && g_bodies[OwnSlot()].visible && g_bodies[OwnSlot()].chara != nullptr) {
         hear = NearestMonster(g_bodies[OwnSlot()].pos); // (coop-six5 F0b: this copy's own body's nearest monster, players 2-6)
-    } else if (!NetplayHasPlayer() && PartnerOnFloor()) {
-        hear = std::min(player_distance, NearestMonster(CurBody().pos));
+    } else if (float nearest = player_distance; !NetplayHasPlayer() && OneCopyNearest(&nearest)) {
+        hear = nearest;
     } else {
         ReleaseMusic(true);
         return;
@@ -1047,8 +1064,10 @@ static bool MonsterSoundPlace(int se_no, float *at, float *near_dist, float *far
     }
     sceVu0FVECTOR own;
 
-    if (ActorLocalIndex() == 1) {
-        sceVu0CopyVector(own, CurBody().pos);
+    // R3 S5: this copy's own body wherever its player is not the resident (players 2-6 alike; ActorLocalIndex() == 1 before: player 2's
+    // copy alone, so players 3-6 heard monsters from player 1).
+    if (PresentsOwnBody()) {
+        sceVu0CopyVector(own, g_bodies[ViewSlot()].pos);
     } else {
         PlayerDrawnAt(own);
     }
@@ -1121,12 +1140,20 @@ int SoundOwnerPlayer() {
 
 // coop-warmreset (WS7): the partner voice's edge memory as a fresh copy has it, so the job's first step copies the partner's state
 // without sounding (a stale invincible, down or swing count fired or skipped a cue right after the load).
+// (R3 S5: every player's voice; slot 1's alone before, outside any scope)
 void AudioResetForJob() {
-    CurVoice() = Voice{};
+    for (Voice &voice : g_voices) {
+        voice = Voice{};
+    }
 }
 
 int VoiceJobChara() {
-    return CurVoice().chara;
+    int chara = -1;
+
+    for (const Voice &voice : g_voices) {
+        chara = std::max(chara, voice.chara);
+    }
+    return chara;
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -176,18 +176,20 @@ float *LocalPosition() {
     return NetplayLocalPlayer() == 2 ? CurBody().pos : CharaMain.pos;
 }
 
-bool Playing() {
+// (R3 S5: the checks' functions have names of their own, CheckPlaying/CheckReady/CheckLockable/DropsCheck: scopelint merges same-named functions, and
+// the recipes' Playing/Drops, other files' Ready and coop_combat's Lockable made these "unscoped". They run in CoopStep's pair-partner scope, CamTestTick.)
+bool CheckPlaying() {
     return CoopPlainPlay() && !FloorIntro() && CurBody().visible;
 }
 
 // coop-fx51d: a check's start, playing. On a state fixture (DC_STATE_LOAD_AT) that is the event itself, the fixture put
 // back (past the floor's opening and her arrival, the partner on the floor), and the copy says so once ("ready at tick",
 // the link tick: the shortest line's anchor); without one, two seconds of play as before (the arrival's lead-in, no anchor).
-bool Ready() {
+bool CheckReady() {
     static const bool fixture = TestEnv("DC_STATE_LOAD_AT") != nullptr;
     static bool       ready = false;
 
-    if (!Playing()) {
+    if (!CheckPlaying()) {
         return false;
     }
 
@@ -224,7 +226,7 @@ void PutPartner(const float *pos) {
 
 // Each tick a player's stick points: its step must go that way on the camera this copy drew.
 void Cameras() {
-    if (Playing()) {
+    if (CheckPlaying()) {
         InputPadState pad;
         float        *pos = LocalPosition();
 
@@ -261,7 +263,7 @@ void Cameras() {
 // The partner put more than 400 units from the player, on an event's spot (on the floor): it must stay.
 void Pullback() {
     if (g.placed < 0) {
-        if (!Ready()) {
+        if (!CheckReady()) {
             return;
         }
 
@@ -443,7 +445,7 @@ void Sfx() {
 // A sleeping monster the player is far from: the partner is put inside its wake distance, alone.
 void Wake() {
     if (g.monster < 0) {
-        if (!Ready()) {
+        if (!CheckReady()) {
             return;
         }
 
@@ -554,7 +556,7 @@ void Wake() {
 }
 
 // Whether the partner could lock the monster on (coop_combat's Lockable, at its own range).
-bool Lockable(int i) {
+bool CheckLockable(int i) {
     const MONSTOR &monster = NowMonstorUnit->monster[i];
     float          position[4];
 
@@ -657,7 +659,7 @@ void LockCam() {
             }
         }
 
-        if (!placed || !Lockable(g.monster)) {
+        if (!placed || !CheckLockable(g.monster)) {
             // (coop-fx51d: which of the two: on dun1-f1 both lockcam and lockpress stopped here at tick 121 on monster 3)
             Verdict(false, "precondition: no clear spot %.0f from monster %d (lock range %.0f) to lock it from (%s; state %d hp %d revealed %d lockon %d)",
                     away, g.monster, monster.lock_range, placed ? "placed, not lockable" : "no clear path", (int) monster.state, (int) monster.hp,
@@ -675,7 +677,7 @@ void LockCam() {
 
     // The lock held for the whole check (a lock let go by range is taken again while the monster can be).
     if (CurCombat().lock != g.monster) {
-        if (!Lockable(g.monster)) {
+        if (!CheckLockable(g.monster)) {
             Verdict(false, "precondition: monster %d no longer lockable %ld ticks after the lock", g.monster, g.tick - g.locked);
             return;
         }
@@ -776,7 +778,7 @@ void Strafe() {
                 PutPartner(spot);
                 CurBody().chara->frame->SetRotation(0.0f, yaw, 0.0f);
 
-                if (Lockable(g.monster)) {
+                if (CheckLockable(g.monster)) {
                     CurCombat().lock = g.monster;
                     g.locked = g.tick;
                     std::printf("camtest: strafe partner locked monster %d from %.0f\n", g.monster, away);
@@ -792,7 +794,7 @@ void Strafe() {
     }
 
     if (CurCombat().lock != g.monster) {
-        if (!Lockable(g.monster)) {
+        if (!CheckLockable(g.monster)) {
             Verdict(false, "precondition: monster %d no longer lockable %ld ticks after the lock", g.monster, g.tick - g.locked);
             return;
         }
@@ -902,7 +904,7 @@ void CircleCam() {
     float angle = 0.0f;
     float eye[4];
 
-    if (!Playing() || !CoopPartnerCamera(&angle, eye)) {
+    if (!CheckPlaying() || !CoopPartnerCamera(&angle, eye)) {
         g.ready_ticks = 0;
 
         if (g.tick > 3000) {
@@ -916,7 +918,7 @@ void CircleCam() {
         // Two seconds into play, the opening and her arrival over (coop-fx51d: on a state fixture, its load: Ready).
         static const bool fixture = TestEnv("DC_STATE_LOAD_AT") != nullptr;
 
-        if (fixture ? !Ready() : ++g.ready_ticks < 120) {
+        if (fixture ? !CheckReady() : ++g.ready_ticks < 120) {
             return;
         }
 
@@ -1172,7 +1174,7 @@ void CircleCam() {
         }
 
         for (int i = 0; i < 16; i++) {
-            if (Lockable(i)) {
+            if (CheckLockable(i)) {
                 Verdict(false, "precondition: monster %d is lockable by her, so Circle would lock on", i);
                 return;
             }
@@ -1302,7 +1304,7 @@ void LockPress() {
             }
         }
 
-        if (!placed || !Lockable(g.monster)) {
+        if (!placed || !CheckLockable(g.monster)) {
             // (coop-fx51d: which of the two: on dun1-f1 both lockcam and lockpress stopped here at tick 121 on monster 3)
             Verdict(false, "precondition: no clear spot %.0f from monster %d (lock range %.0f) to lock it from (%s; state %d hp %d revealed %d lockon %d)",
                     away, g.monster, monster.lock_range, placed ? "placed, not lockable" : "no clear path", (int) monster.state, (int) monster.hp,
@@ -1320,9 +1322,9 @@ void LockPress() {
             return;
         }
 
-        if (CurCombat().lock >= 0 || !Lockable(g.monster)) {
+        if (CurCombat().lock >= 0 || !CheckLockable(g.monster)) {
             Verdict(false, "precondition: before the press her lock is %d (needs none) and monster %d lockable %d", CurCombat().lock, g.monster,
-                    (int) Lockable(g.monster));
+                    (int) CheckLockable(g.monster));
             return;
         }
 
@@ -1451,7 +1453,7 @@ void LockHud() {
         PutPartner(spot);
         CurBody().chara->frame->SetRotation(0.0f, yaw, 0.0f);
 
-        if (!Lockable(g.monster)) {
+        if (!CheckLockable(g.monster)) {
             Verdict(false, "precondition: monster %d not lockable by the partner from %.0f", g.monster, away);
             return;
         }
@@ -1529,7 +1531,7 @@ void LockHud() {
     }
 
     // Both locks held to the end (a lock let go is taken again while it can be), on both copies alike.
-    if (CurCombat().lock != g.monster && Lockable(g.monster)) {
+    if (CurCombat().lock != g.monster && CheckLockable(g.monster)) {
         CurCombat().lock = g.monster;
         g.relocks++;
     }
@@ -1604,8 +1606,8 @@ void LockHud() {
 // coop-dungeonp2: drops. Xiao is put 190 from Toan and an item dropped 25 beyond her, over 200 from
 // Toan: on her own copy (B) it must draw (CRandomItem::Draw, within 200 of the one the floor is drawn
 // round); on Toan's copy (A) it must not, as retail. Both copies drop it on the same tick.
-void Drops() {
-    if (!Ready()) {
+void DropsCheck() {
+    if (!CheckReady()) {
         return;
     }
 
@@ -1753,7 +1755,7 @@ void P2Atla() {
 
     switch (g.atla_step) {
         case 0: {
-            if (!Ready()) {
+            if (!CheckReady()) {
                 return;
             }
 
@@ -1790,7 +1792,7 @@ void P2Atla() {
 
             // After Toan's take, 200 ticks of play (the swap's crash came as the presentation started). (coop-opt7 step 3: her
             // presentation is her copy's engine, held until her own close, the row's Crosses: the swap waits for its end.)
-            if (since < (g.atla_step == 1 ? 30 : 200) || !Playing() || PartnerPresenting()) {
+            if (since < (g.atla_step == 1 ? 30 : 200) || !CheckPlaying() || PartnerPresenting()) {
                 return;
             }
 
@@ -1817,7 +1819,7 @@ void P2Atla() {
                 return;
             }
 
-            if (!Playing() || CurBody().loaded_chara != partner || UserStatus->cur_chara == partner || since < 30) {
+            if (!CheckPlaying() || CurBody().loaded_chara != partner || UserStatus->cur_chara == partner || since < 30) {
                 return;
             }
 
@@ -1910,7 +1912,7 @@ void CamTestTick() {
     } else if (Is("wake") || Is("wakedown")) {
         Wake();
     } else if (Is("drops")) {
-        Drops();
+        DropsCheck();
     } else if (Is("resync")) {
         Resync();
     } else if (Is("lockcam")) {
@@ -1960,7 +1962,7 @@ void CamTestView(CCameraFollow *drawn, CCameraFollow *shown) {
         return;
     }
 
-    if (Is("cameras") && Playing()) {
+    if (Is("cameras") && CheckPlaying()) {
         float fx = drawn->ref[0] - drawn->pos[0];
         float fz = drawn->ref[2] - drawn->pos[2];
         float length = std::hypot(fx, fz);

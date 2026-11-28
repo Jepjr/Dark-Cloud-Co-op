@@ -103,9 +103,10 @@ bool LocalIsPartner() {
     return Enabled() && own && CurBody().visible && CurBody().loaded_chara >= 0 && !Mutated("weaponpanel");
 }
 
-// coop-six5 F0b: the slot the HUD's entry points run in: this copy's own body's (players 3-6 their own; player 2's the partner slot)
+// coop-six5 F0b: the slot the HUD's entry points run in: this copy's view slot (R3 S5: coop_core.hpp ViewSlot, players 1-6; its
+// fallback was slot 1 outside any scope). The twin's slot 1, as before.
 int HudSlot() {
-    return PresentsOwnBody() && !Mutated("hud_partner_slot") ? OwnSlot() : CurSlot();
+    return Mutated("hud_partner_slot") ? CurSlot() : ViewSlot(); // (the twin's: outside any scope, slot 1)
 }
 
 } // namespace coop
@@ -1137,8 +1138,12 @@ void CoopCharaWheelMark(int chara, float x, float y, int alpha) {
         return;
     }
 
+    // (R3 S5: the second mark is the pair partner's, by its number, read in its scope: slot 1's "2P" outside any before)
+    const int   partner = NetplayPairPartner();
+    BodyScope   pair(PlayerSlot(partner));
+    const char  partner_mark[3] = {(char) ('0' + partner), 'P', 0};
     const char *mark = chara == UserStatus->cur_chara                         ? "1P"
-                       : CurBody().visible && chara == CurBody().loaded_chara ? "2P"
+                       : CurBody().visible && chara == CurBody().loaded_chara ? partner_mark
                                                                               : nullptr;
 
     if (mark == nullptr) {
@@ -1151,7 +1156,7 @@ void CoopCharaWheelMark(int chara, float x, float y, int alpha) {
     style.status_font = false;
     style.edge_width = 1.5f;
 
-    if (mark[0] == '2') {
+    if (mark[0] != '1') { // (the other's mark: its lettering as before)
         style.fill[0] = 120;
         style.fill[1] = 200;
     }
@@ -1160,7 +1165,7 @@ void CoopCharaWheelMark(int chara, float x, float y, int alpha) {
 
     // Once per opening, each mark: what it marked.
     static int last[2] = {-100, -100};
-    int        who = mark[0] - '1';
+    int        who = mark[0] == '1' ? 0 : 1;
 
     (void) last_frame;
     if (++frame - last[who] > 60) {
@@ -1174,14 +1179,21 @@ void CoopCharaWheelMark(int chara, float x, float y, int alpha) {
 // floor, for the arrow (marker on the aerial map) the map draws for it beside the player's; and whether
 // this copy's own player is the partner (a linked copy B), so a map that follows its player follows it.
 // Draw only. DC_COOP_MUTATE=minimap: the player alone, as before.
-bool CoopMiniMapPartner(float *pos, float *yaw, bool *own) {
+// R3 S5 (Jep 11-27): "the partner" is the pair partner (NetplayPairPartner, the body the step steps beside the player; the seats' arrows are
+// CoopMiniMapBody's), read in its scope: it read slot 1 outside any, so with player 3 the pair partner (player 2 gone) no arrow
+// showed it anywhere. own: this copy's player is it; player: its number (the arrow's colour and note). DC_COOP_MUTATE=minimap_partner_slot (twin): slot 1, as before.
+bool CoopMiniMapPartner(float *pos, float *yaw, bool *own, int *player) {
+    const bool old = Mutated("minimap_partner_slot");
+    BodyScope  pair(PlayerSlot(old ? 2 : NetplayPairPartner())); // (by number, alike on every copy; the twin's: player 2's)
+
     if (!Enabled() || !CurBody().visible || CurBody().loaded_chara < 0 || CurBody().chara == nullptr || Mutated("minimap")) {
         return false;
     }
 
     sceVu0CopyVector(pos, CurBody().pos);
     *yaw = atan2f(CurBody().heading[0], CurBody().heading[2]);
-    *own = NetplayLocalPlayer() == 2;
+    *own = old ? NetplayLocalPlayer() == 2 : PresentsOwnBody() && OwnSlot() == CurSlot();
+    *player = BodyPlayer();
 
     static int log_wait = 0;
 

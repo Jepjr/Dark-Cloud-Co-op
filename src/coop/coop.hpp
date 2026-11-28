@@ -89,7 +89,7 @@ void CoopDrawHud(int y);
 // coop: gaps2
 // The mini-map's second player: false unless the partner is on the floor; else where it stands, the
 // way it faces, and whether it is this copy's own player (a linked copy B). Draw only.
-bool CoopMiniMapPartner(float *pos, float *yaw, bool *own);
+bool CoopMiniMapPartner(float *pos, float *yaw, bool *own, int *player);
 
 // coop: minimap
 // The other copy's player's arrow on the map (Jep's "different color minimap icons"): true and the vertex

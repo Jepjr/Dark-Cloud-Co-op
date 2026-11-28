@@ -313,14 +313,41 @@ void CoopBeforeMotion() {
     // Diagnostic (DC_COOP_CAMERA=player): the player's camera alone, as without co-op.
     static const bool player_camera = TestEnv("DC_COOP_CAMERA") != nullptr;
 
-    if (player_camera || !CurBody().visible || BtActStatus.camera_hold != 0 || lockOnTargetFlag != 0 || IndependentCameras()) {
+    if (player_camera || BtActStatus.camera_hold != 0 || lockOnTargetFlag != 0 || IndependentCameras()) {
+        return;
+    }
+    // R3 S5 (r3-design.md 8, Jep 11-27): the one shared camera (one copy, no camera each) looks between the player and EVERY player shown
+    // on the floor: the centre of them all, drawn back by the farthest. It read one body outside any scope (slot 1, player 2's), so
+    // with player 3 beside him it framed nobody, and with players 2 and 3 only player 2. With one other player the sums below are
+    // that player's own (the same bits as before). (No twin: the one copy with three players has no row; two players' frames are the
+    // same bits, proved by the golden trace.)
+    float sum_x = 0.0f, sum_z = 0.0f, apart = 0.0f;
+    int   shown = 0;
+    bool  clear = true;
+    const bool recheck = ResidentOwn().midpoint_wait <= 1; // (the path test below runs this tick)
+
+    ForEachBody([&](int player) {
+        BodyScope body(PlayerSlot(player));
+        if (!CurBody().visible) {
+            return;
+        }
+        const float bx = CurBody().pos[0] - CharaFrame->position[0];
+        const float bz = CurBody().pos[2] - CharaFrame->position[2];
+
+        sum_x += bx;
+        sum_z += bz;
+        apart = std::max(apart, sqrtf(bx * bx + bz * bz));
+        clear = clear && (!recheck || PathClear(CharaFrame->position, CurBody().pos));
+        shown++;
+    });
+    if (shown == 0) {
         return;
     }
 
     CCameraFollow *camera = NowCamera__3;
-    float          dx = CurBody().pos[0] - CharaFrame->position[0];
-    float          dz = CurBody().pos[2] - CharaFrame->position[2];
-    float          apart = sqrtf(dx * dx + dz * dz);
+    // (the centre of the player and the shown: the sum over shown + 1; for one, half its offset, as 0.5 * dx was)
+    float          dx = shown == 1 ? sum_x : 2.0f * sum_x / (float) (shown + 1);
+    float          dz = shown == 1 ? sum_z : 2.0f * sum_z / (float) (shown + 1);
     float          follow_x = camera->follow[0];
     float          follow_z = camera->follow[2];
 
@@ -330,7 +357,7 @@ void CoopBeforeMotion() {
     // or a wall stands between them, so the look point never sits in one and neither player is hidden
     // behind one.
     if (--ResidentOwn().midpoint_wait <= 0) {
-        ResidentOwn().midpoint_clear = PathClear(CharaFrame->position, CurBody().pos);
+        ResidentOwn().midpoint_clear = clear;
         ResidentOwn().midpoint_wait = 6;
     }
 
@@ -4588,8 +4615,13 @@ COOP_LOCAL(g_view_black, "this copy's floor draw's screen black (draw only)");
 static bool ViewOwn() {
     return CoopMutate("view_partner_slot") ? NetplayLocalPlayer() == 2 : PresentsOwnBody();
 }
-static int ViewSlot() {
-    return ViewOwn() && !CoopMutate("view_partner_slot") ? OwnSlot() : CurSlot();
+// (the camera's view slot: coop_core.hpp ViewSlot; the twin's slot 1, as before)
+static int CameraViewSlot() {
+    return CoopMutate("view_partner_slot") ? CurSlot() : ViewSlot(); // (the twin's: outside any scope, slot 1)
+}
+
+int coop::ViewSlot() {
+    return PresentsOwnBody() ? OwnSlot() : PairBodySlot();
 }
 
 int CoopViewDrewScene() {
@@ -4982,7 +5014,7 @@ static std::optional<PresentScreenIn> g_view_screen;
 COOP_LOCAL(g_view_screen, "a draw's scope (CoopViewBegin to CoopViewEnd): engaged only inside one draw, never at a take or an apply");
 
 void CoopViewBegin() {
-    BodyScope own(ViewSlot()); // (coop-six5 F0b)
+    BodyScope own(CameraViewSlot()); // (coop-six5 F0b; R3 S5: the view slot)
     g_view_screen.emplace(); // coop-tripwires3
     DrawRngEnter(); // coop-drawrng: every copy's floor draw, linked or not, cameras or not
     // coop-entrance8: the walk-in's door drawn later than the game has it (g_door_draw), put back in CoopViewEnd: draw only
@@ -5067,7 +5099,7 @@ static void ViewEnd();
 static void DrawTwiceCheck();
 
 void CoopViewEnd() {
-    BodyScope own(ViewSlot()); // (coop-six5 F0b)
+    BodyScope own(CameraViewSlot()); // (coop-six5 F0b; R3 S5: the view slot)
     // (coop-six5 test hook DC_COOP_TEST_VIEW_TRACE=1: each second the camera this copy drew from and its own player's body, the floor's)
     if (static const bool trace = TestEnvOn("DC_COOP_TEST_VIEW_TRACE"); trace && mode == GAME_MODE_DUNGEON && NowCamera__3 != nullptr && NetplayLinkTick() % 60 == 0) {
         const float *body = OwnSlot() > 0 && g_bodies[OwnSlot()].visible ? g_bodies[OwnSlot()].pos : CharaMain.pos; // (its own, whatever the scope)
@@ -5180,7 +5212,7 @@ static void DrawTwiceCheck() {
 }
 
 CFrameVu1 *CoopViewFrame() {
-    BodyScope own(ViewSlot()); // (coop-six5 F0b)
+    BodyScope own(CameraViewSlot()); // (coop-six5 F0b; R3 S5: the view slot)
     const bool partner = g_view_swapped && !g_view_own_frame;
     // (each change logged: whose frame this copy's floor is drawn round now)
     static int said = -1;
@@ -5216,7 +5248,9 @@ bool CoopPlayerShown() {
         return true;
     }
 
-    // His first-person look (InitEyeCamera hides him on both copies) on her copy, which shows her camera.
+    // His first-person look (InitEyeCamera hides him on both copies) on her copy, which shows her camera. (R3 S5: her body is the
+    // view slot's, read in its scope: it read slot 1 outside any.)
+    BodyScope view(CameraViewSlot());
     return CoopEyePlay() && IndependentCameras() && ViewOwn() && CurBody().visible && !CoopWorldsApart() &&
            !CoopMutate("fp_hidden");
 }
@@ -5393,7 +5427,8 @@ void CoopPlayerDrawReport(bool drawn) {
 
     coop::PlayerDrawnPlace(player_at, axis_x, axis_z);
 
-    const float *const at[2] = {player_at, CurBody().pos};
+    // (R3 S5: the second is the pair partner's body, by its number: it read slot 1 outside any scope)
+    const float *const at[2] = {player_at, g_bodies[PlayerSlot(NetplayPairPartner())].pos};
 
     for (int who = 0; who < 2; who++) {
         for (int part = 0; part < 2; part++) {
@@ -5421,6 +5456,7 @@ void CoopPlayerDrawReport(bool drawn) {
 
 // coop-choosing (a desync's hunt, DC_NETPLAY_TICK_TRACE): the partner camera's state each traced tick.
 void CoopPartnerCameraTrace(long long tick) {
+    BodyScope pair(PlayerSlot(NetplayPairPartner())); // (R3 S5: the pair partner's camera, alike on every copy: slot 1 outside any before)
     if (CurCamera().camera == nullptr) {
         return;
     }
@@ -5433,7 +5469,7 @@ void CoopPartnerCameraTrace(long long tick) {
 }
 
 bool CoopPartnerCamera(float *angle, float *pos) {
-    BodyScope own(ViewSlot()); // (coop-six5 F0b)
+    BodyScope own(CameraViewSlot()); // (coop-six5 F0b; R3 S5: the view slot)
     if (!IndependentCameras() || !CurCamera().ready) {
         return false;
     }

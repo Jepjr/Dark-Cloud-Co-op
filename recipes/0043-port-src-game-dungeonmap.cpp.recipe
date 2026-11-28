@@ -2,7 +2,7 @@
 target port/src/game/dungeonmap.cpp
 base port/src/game/dungeonmap.cpp
 from d84b3a671223705472239a7a06597bf57ff515d4
-to 14111138e420b839d9c26f0d349163804e064f7c
+to ff12f27317b724b90b2cb5e223c3bec070ea652c
 @@ -8,0 +9,1
 +#include <cstdint>
 @@ -9,0 +11,1
@@ -38,12 +38,13 @@ to 14111138e420b839d9c26f0d349163804e064f7c
 +} // namespace
 +
 +void CDungeonMap::DrawMiniMap(float *pos, float angle) {    int           status;
-@@ -642,0 +670,23
+@@ -642,0 +670,24
 +    // coop: gaps2 (the co-op partner's place and heading on this frame's map; own: the partner is this copy's player)
 +    float      partner_pos[4] = {};
 +    float      partner_yaw = 0.0f;
 +    bool       partner_own = false;
-+    const bool partner_mark = CoopMiniMapPartner(partner_pos, &partner_yaw, &partner_own);
++    int        partner_player = 2;
++    const bool partner_mark = CoopMiniMapPartner(partner_pos, &partner_yaw, &partner_own, &partner_player);
 +
 +    // coop-minimapfill: the seen cells and where retail's tiles for them go, and the alpha they take (the test's frame
 +    // check). DC_COOP_MUTATE=mapfill (its twin) draws them see-through (CoopMiniMapFillAlpha).
@@ -62,7 +63,7 @@ to 14111138e420b839d9c26f0d349163804e064f7c
 +        CoopMiniMapTiles(blue, seen, seen_count);
 +    }
 +
-@@ -688,1 +738,40
+@@ -688,1 +739,40
 - 5d6a1379423c1dc5
 +    // coop: gaps2, minimap
 +    // The co-op partner's arrow beside the player's, at its place and heading: the other copy's player is drawn first
@@ -96,7 +97,7 @@ to 14111138e420b839d9c26f0d349163804e064f7c
 +            if (partner && partner_mark) {
 +                x = static_cast<int>(partner_pos[0] * 0.1f + 380.0f + 8.0f);
 +                y = static_cast<int>(partner_pos[2] * 0.1f + 64.0f + 8.0f);
-+                DrawArrow(symbol_texture, x, y, partner_yaw, pass == 0, 2);
++                DrawArrow(symbol_texture, x, y, partner_yaw, pass == 0, partner_player); // (R3 S5: the pair partner's number)
 +            } else if (!partner) {
 +                x = player_dst.x;
 +                y = player_dst.y;
@@ -104,7 +105,7 @@ to 14111138e420b839d9c26f0d349163804e064f7c
 +            } else {
 +                continue;
 +            }
-@@ -689,0 +779,20
+@@ -689,0 +780,20
 +            arrows[pass][0] = x;
 +            arrows[pass][1] = y;
 +        }
@@ -125,7 +126,7 @@ to 14111138e420b839d9c26f0d349163804e064f7c
 +
 +        CoopMiniMapArrows(arrows[1][0], arrows[1][1], arrows[0][0], arrows[0][1]);
 +    }
-@@ -1338,0 +1448,10
+@@ -1338,0 +1449,10
 +// coop: netplay
 +// The map builder's grid with a guard of 20 cells either side. Retail reads the row above row 0 and the row
 +// below row 19 (setStair, setUnderDungeonStart) and writes a stair above a corridor in row 0, so it reaches past
@@ -136,7 +137,7 @@ to 14111138e420b839d9c26f0d349163804e064f7c
 +// Jep (co-op): a deliberate divergence from upstream, which places buildMapDat between scanRoomInfoWork and buildMapWork so the
 +// strays land where retail had them (Jep kept the guards, 2026-11-10): debug\notes\upstream-divergences.md, "floor builder".
 +__attribute__((section(".data$dcbuildmap_a"), used)) BUILD_MAP_INFO g_build_map_before[20] = {};
-@@ -1340,1 +1459,23
+@@ -1340,1 +1460,23
 - 07d46e2e11ec22c0
 +BUILD_MAP_INFO buildMapDat[400] __attribute__((section(".data$dcbuildmap_b"))) = {};
 +__attribute__((section(".data$dcbuildmap_c"), used)) BUILD_MAP_INFO g_build_map_after[20] = {};
@@ -161,12 +162,12 @@ to 14111138e420b839d9c26f0d349163804e064f7c
 +
 +    return before + sizeof g_build_map_before == grid && grid + sizeof buildMapDat == after;
 +}
-@@ -2230,1 +2371,3
+@@ -2230,1 +2372,3
 - 61315b2631c34e80
 +    // coop-herscreen: near this copy's own draw centre (her body on her screen), not player 1's (a circle she set off far from him
 +    // was never drawn on her screen). Unlinked, player 1 as retail.
 +    CoopDrawCentreAt(pos);
-@@ -2234,1 +2377,4
+@@ -2234,1 +2378,4
 - af2bdee946ce09e4
 +            const bool near = DistVector(this->trap_circle[i].pos, pos) <= 160.0f * this->draw_dist_scale;
 +

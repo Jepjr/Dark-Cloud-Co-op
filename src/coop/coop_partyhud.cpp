@@ -272,8 +272,8 @@ int Rows(Row *rows, int max) {
             where = g_test[p].where;
             where.together = g_test[p].here;
             where.room = g_test[p].here ? own.room : where.room;
-        // sixlint: the couch pair's second pad is player 2 (one copy, no link)
-        } else if (NetplaySeatPlays(p) || (NetplayCopyPlays(p) && NetplayCopyPlays(self) && !CoopWorldsApart()) || (local_pair && p == 2)) {
+        // (the couch pair's second pad is the pair partner's: one copy, no link; R3 S5: by its number, not 2)
+        } else if (NetplaySeatPlays(p) || (NetplayCopyPlays(p) && NetplayCopyPlays(self) && !CoopWorldsApart()) || (local_pair && p == NetplayPairPartner())) {
             // A player in the lockstep with this copy (a star copy, a test seat, or both linked copies together) is where this copy is: together
             // (the worlds' presence table, made for two copies apart, knows no star copy's players until wave 4's groups).
             where = own;
