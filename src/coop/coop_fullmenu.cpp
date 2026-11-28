@@ -2737,6 +2737,9 @@ bool FullMenuLiveScene() {
 }
 
 void FullMenuBegin() {
+    // R3 S6 (r3-design.md 8, Jep 11-27): retail's menu path is the pair's (one copy's second pad; linked play has local menus only): its body
+    // reads are the pair partner's, in its scope; it ran in none (slot 1, player 2's, whoever the pair partner was).
+    BodyScope pair(PlayerSlot(NetplayPairPartner()));
     g_full.live = false;
 
     const int owner = 1; // (coop-wave2: retail's menu is port 1's, player 1's; menu_owner retired)
@@ -2845,6 +2848,7 @@ void WeaponFrameTrace() {
 }
 
 int FullMenuGameLoop() {
+    BodyScope pair(PlayerSlot(NetplayPairPartner())); // (R3 S6: as FullMenuBegin's; a local menu opens its owner's scope inside)
     WeaponFrameTrace();
 
     // coop-localmenu: the tests' shelter (DC_COOP_TEST_MENU_SHELTER, below) for a player in a local menu, from the bit, so on
@@ -2854,7 +2858,7 @@ int FullMenuGameLoop() {
     if (local_shelter && PlayerInMenu(1, kActorMenuLocal)) {
         BtActStatus.invincible_frames = std::max<int>(BtActStatus.invincible_frames, 2);
     }
-    if (local_shelter && PlayerInMenu(2, kActorMenuLocal)) {
+    if (local_shelter && PlayerInMenu(NetplayPairPartner(), kActorMenuLocal)) { // (the body in scope's player)
         CurBody().invincible = std::max(CurBody().invincible, 2);
     }
 

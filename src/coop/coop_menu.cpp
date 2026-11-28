@@ -478,6 +478,10 @@ bool MenusOn() {
 }
 
 void MenuTick() {
+    // R3 S6 (r3-design.md 8, Jep 11-27): the menus' world step is the pair's (its second pad, Pad(1), the pair partner's: one copy, or the link's
+    // pair), in the pair partner's own scope, as CoopStep's (S2): it ran in no scope, so its body reads (the test hooks, the pause's, the
+    // debug line) took slot 1, player 2's, whoever the pair partner was. A player's own menus, prompts and rings open their own scopes inside.
+    BodyScope pair(PlayerSlot(NetplayPairPartner()));
     if (!MenusOn()) {
         StepElementRings(Pad(0), Pad(1)); // coop-p2controls3: each player's element ring (no pause rule without the co-op menus)
         VpadTick(); // the test's virtual gamepads also drive a copy without the co-op menus (mp-menu-pointer-pad)
@@ -882,6 +886,7 @@ int MenuOverflowOpens() {
 }
 
 void MenuDraw() {
+    BodyScope pair(PlayerSlot(NetplayPairPartner())); // (R3 S6: the couch pair's banner and the pause's names: the pair partner's, as MenuTick's)
     if (!MenusOn() || Status() == nullptr) {
         return;
     }
@@ -908,6 +913,7 @@ void MenuDraw() {
 }
 
 void MenuDrawGameMenuCover() {
+    BodyScope pair(PlayerSlot(NetplayPairPartner())); // (R3 S6: as MenuDraw's)
     int local = NetplayLocalPlayer();
     int owner = 1; // (coop-wave2: retail's menu is player 1's; menu_owner retired)
 

@@ -82,7 +82,6 @@ bool DngMesEnabledHere(); // coop-pt1109c: the game's DngMessMan.enabled as this
 // messages stepped each tick from her member's water (StepThirst), as CDngMessageMan::SetStatus_Dry steps his.
 int  DngMesDrawn();
 void PartnerDryStep(int chara, float water_max, float water_now);
-int  PartnerDryMessage();
 
 // coop_interact's PickUp: player 2 raised a pickup event for item (an attachment or story item), which the game's tick shows
 // as the player's own (BtGetAttach_Init): its message is hers.

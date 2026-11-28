@@ -846,20 +846,23 @@ int DngMesDrawn() {
     return drawn;
 }
 
-int PartnerDryMessage() {
-    return CurDry().message;
-}
-
 // coop-warmreset (WS7): the system message's owner tag and her thirst slot as a fresh copy has them (a job's thirst at its limit said
 // "thirst at its limit" only on entering it, so a job after one at the limit never said it; both copies reset alike).
 void MessageResetForJob() {
     g_sys = Tagged{};
-    CurDry() = Dry{};
+    for (Dry &dry : g_drys) { // (R3 S6: every player's thirst slot; slot 1's alone before, outside any scope)
+        dry = Dry{};
+    }
     g_arrival = ArrivalNotice{}; // coop-pt1111h
 }
 
 int MessageJobDry() {
-    return CurDry().message;
+    int message = -1;
+
+    for (const Dry &dry : g_drys) { // (any player's left over)
+        message = message != -1 ? message : dry.message;
+    }
+    return message;
 }
 
 } // namespace coop

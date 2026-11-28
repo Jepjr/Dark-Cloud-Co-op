@@ -81,10 +81,11 @@ bool OnFloor() {
 }
 
 bool Down(int player) {
-    if (player >= 3) { // coop-six wave 2d: players 3-6's bodies (test seats)
-        return player <= kMaxPlayers && g_bodies[player - 1].down > 0;
+    // (R3 S6: players 2-6 by one rule, each its own body; player 2's read the body in scope, slot 1 outside any)
+    if (player >= 2) {
+        return player <= kMaxPlayers && g_bodies[PlayerSlot(player)].down > 0;
     }
-    return player == 1 ? UserStatus != nullptr && UserStatus->hp[UserStatus->cur_chara] <= 0 : CurBody().down > 0;
+    return UserStatus != nullptr && UserStatus->hp[UserStatus->cur_chara] <= 0;
 }
 
 // coop-six wave 2d: whether players 3-6 are on this floor (a test seat's body here); players 1 and 2 as before.
