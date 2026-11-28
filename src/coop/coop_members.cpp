@@ -176,10 +176,21 @@ static bool HerOwnRoles() {
 }
 
 int GamePlayer() {
+    // R3 S9b (Jep): a group without player 1 on a floor, linked: its leader's (CoopWorldsGroupResident); a joiner's copy apart on a floor: its
+    // own player's (the stay makes its own body the game's player). It was player 2's on every joiner copy apart, player 3's copy alone too.
+    // DC_COOP_MUTATE=resident_two_apart (twin): player 2's, as before.
+    if (const int resident = CoopWorldsGroupResident(); resident >= 2) {
+        return resident - 1;
+    }
     if (!HerOwnRoles()) {
         return 0;
     }
-    return mode == GAME_MODE_DUNGEON ? 1 : -1;
+    if (mode != GAME_MODE_DUNGEON) {
+        return -1;
+    }
+    const int own = NetplayOwnPlayer();
+
+    return Mutated("resident_two_apart") || own < 2 || own > kMaxPlayers ? 1 : own - 1;
 }
 
 int PartnerPlayer() {

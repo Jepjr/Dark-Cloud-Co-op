@@ -9088,7 +9088,11 @@ void CoopWorldsStayOnFloor() {
         Log("stays on the floor as Toan where he stood (player 2 took the way out)");
         return;
     }
-
+    // R3 S9b (Jep; DCO-NEW-coop-r3-s9b): the stay makes this copy's own player's body the game's player, from its own slot. It read the
+    // default scope's (player 2's) on every joiner copy: player 3 staying alone took player 2's member where player 2 left it (the gate),
+    // and the game's player stayed player 1's member. DC_WORLDS_MUTATE=stay_body_two (twin): player 2's body, as before.
+    const int        own = NetplayLinkPlayer() >= 2 && !Mutated("stay_body_two") ? NetplayLinkPlayer() : 2;
+    coop::BodyScope  body(coop::PlayerSlot(own));
     int  chara = coop::CurBody().loaded_chara;
     float pos[4] = {coop::CurBody().pos[0], coop::CurBody().pos[1], coop::CurBody().pos[2], 1.0f};
     bool  placed = coop::CurBody().chara != nullptr && chara >= 0 && chara < 6;
@@ -9120,7 +9124,11 @@ void CoopWorldsStayMenuClosed(int player) {
     std::fprintf(stderr, "worlds: staying: player %d's menu closed at link tick %lld (%d of her menu's steps after the split): the stay runs now\n", player,
                  (long long) g_state.tick, g_stay.steps);
     std::fflush(stderr);
-    StayOnFloorNow(g_stay.chara, g_stay.pos, g_stay.placed);
+    {
+        coop::BodyScope body(coop::PlayerSlot(NetplayLinkPlayer() >= 2 && !Mutated("stay_body_two") ? NetplayLinkPlayer() : 2)); // (R3 S9b: as the stay's)
+
+        StayOnFloorNow(g_stay.chara, g_stay.pos, g_stay.placed);
+    }
     FollowApart(); // (her bag into the game's pack, now that she is its player)
 }
 
@@ -9184,8 +9192,8 @@ static void StayOnFloorNow(int chara, const float *at, bool placed) {
         }
     }
 
-    std::snprintf(line, sizeof line, "stays on the floor as chara %d (player 2's member %d) at (%.0f %.0f %.0f)%s", (int) UserStatus->cur_chara, chara,
-                  pos[0], pos[1], pos[2], placed ? "" : "; could not place player 2");
+    std::snprintf(line, sizeof line, "stays on the floor as chara %d (player %d's member %d) at (%.0f %.0f %.0f)%s", (int) UserStatus->cur_chara,
+                  std::max(2, NetplayLinkPlayer()), chara, pos[0], pos[1], pos[2], placed ? "" : "; could not place its player");
     Log(line);
 }
 
@@ -17256,6 +17264,81 @@ static bool FloorRolesSwap(int her, int member, sceVu0FVECTOR at, float her_yaw,
     return true;
 }
 
+// R3 S9b (Jep; r3-design.md 8.1, DCO-NEW-coop-r3-s9b): the player this group's game globals play on a floor, 0 player 1 (retail's). In the
+// state set (a copy joining or resynced takes it with the globals it names).
+namespace coop {
+int g_group_resident = 0;
+COOP_SHARED(g_group_resident);
+int g_group_resident_seen = 0; // (the leader the schedule named at the tick before: a change takes on its second tick)
+COOP_SHARED(g_group_resident_seen);
+} // namespace coop
+
+int CoopWorldsGroupResident() {
+    return mode == GAME_MODE_DUNGEON ? coop::g_group_resident : 0;
+}
+
+// R3 S9b (Jep): a group without player 1 on a floor (player 1 took a gate and the others stayed, linked: the host-less group) kept his
+// member as the game's player, standing where he left it, his pad at rest: every stayer's screen showed him there, and the floor's
+// monsters, its life and its camera were on him. On every copy of the group on the tick its schedule loses player 1 (or its leader, or
+// gets player 1 back), the game's player becomes the group's leader (NetplayGroupResident): the roles swap (FloorRolesSwap) as for a
+// scene's handover, the leader's member the game's player where its body stood (its camera the game's), its own body neither stepped
+// nor drawn while it is the game's player; and back, player 1's member the game's player beside the leader's place, the leader's body its
+// member where it stood. DC_COOP_MUTATE=hostless_no_resident (twin): no swap, as before.
+static void GroupResidentTick() {
+    int      &now = coop::g_group_resident;
+    const int named = CoopMutateHas("hostless_no_resident") ? 0 : NetplayGroupResident();
+    // (on every copy one tick after the schedule's change: a catch-up joiner loads the others' bodies on J itself, after this tick's turn)
+    const int want = named == coop::g_group_resident_seen ? named : now;
+
+    coop::g_group_resident_seen = named;
+
+    // (a copy apart plays its own player; a catch-up joiner, apart until its merge at J + 1, holds the group's state from J and swaps on J
+    // with every copy of the group: it swapped at J + 2, one tick on the leader's pad where the group had player 1's)
+    if (want == now || mode != GAME_MODE_DUNGEON || UserStatus == nullptr || CharaFrame == nullptr || BtEventMode != 0 ||
+        (g_state.apart && !NetplayJoiningAtMerge())) {
+        return;
+    }
+    sceVu0FVECTOR rotation;
+    sceVu0FVECTOR here = {CharaMain.pos[0], CharaMain.pos[1], CharaMain.pos[2], 1.0f};
+    const int     was = UserStatus->cur_chara;
+
+    CharaFrame->GetRotation(rotation);
+    if (want >= 2) {
+        coop::BodyScope body(coop::PlayerSlot(want));
+
+        if (coop::CurBody().chara == nullptr || coop::CurBody().chara->frame == nullptr || coop::CurBody().loaded_chara < 0) {
+            return; // (its body not loaded yet: the next tick)
+        }
+        sceVu0FVECTOR at = {coop::CurBody().pos[0], coop::CurBody().pos[1], coop::CurBody().pos[2], 1.0f};
+        sceVu0FVECTOR yaw;
+        const int     member = coop::CurBody().loaded_chara;
+
+        coop::CurBody().chara->frame->GetRotation(yaw);
+        coop::PlayerCameraFromPartner(); // (its camera goes on as the game's: no cut on its screen)
+        if (!FloorRolesSwap(was, member, here, rotation[1], at, yaw[1], false, "group resident", "")) {
+            return;
+        }
+        coop::CurBody().visible = false;
+    } else {
+        coop::BodyScope body(coop::PlayerSlot(now));
+        const int       member = coop::Member(0) >= 0 ? coop::Member(0) : CHARA_TOAN;
+        float           spot[3];
+        sceVu0FVECTOR   his = {here[0], here[1], here[2], 1.0f};
+
+        coop::SpawnSecondSpot(here, rotation[1], here, spot);
+        his[0] = spot[0];
+        his[1] = spot[1];
+        his[2] = spot[2];
+        if (!FloorRolesSwap(was, member, here, rotation[1], his, rotation[1], false, "group resident", "")) {
+            return;
+        }
+    }
+    std::fprintf(stderr, "worlds: group resident: player %d is the game's player of this group from link tick %lld (was player %d), member %d\n",
+                 want >= 2 ? want : 1, (long long) NetplayLinkTick(), now >= 2 ? now : 1, (int) UserStatus->cur_chara);
+    std::fflush(stderr);
+    now = want;
+}
+
 int CoopWorldsSceneOwner() {
     return coop::g_scene_handover.due != 0 && On() && !g_state.apart && mode == GAME_MODE_DUNGEON ? 2 : 0;
 }
@@ -17840,6 +17923,7 @@ void CoopWorldsSimTick() {
         g_group_going = 0;
     }
     coop::MemberRestoreTick(); // coop-swapcombo (A)
+    GroupResidentTick();       // R3 S9b
     WalkInTest(); // pt1111c
     static const std::int64_t exit_at = TestExitAt();
 

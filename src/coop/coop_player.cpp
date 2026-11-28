@@ -28,7 +28,7 @@ int ResidentPlayer() {
     if (const int owner = CoopWorldsStoryOwner(); owner != 0) {
         return owner;
     }
-    // (GamePlayer: 0 the roles of player 1's group; 1 a group apart without him, on a floor; -1 off a floor)
+    // (GamePlayer: 0 the roles of player 1's group; the leader of a group without him, or a joiner's own player apart, on a floor; -1 off a floor)
     const int game = GamePlayer();
 
     if (game == 0) {
@@ -37,11 +37,8 @@ int ResidentPlayer() {
     if (game < 0) {
         return 0;
     }
-    // S1a's probe (r3-design.md 0R): in a group apart without player 1 (players 2 and 3), BOTH copies hold player 2 in the globals
-    // (player 3's copy plays her member as the game's player): what the split's role swap makes ("player 2's copy stays with player 2
-    // as the game's own player"), and the group's leader. A group apart without player 2 (or a joiner alone) would also name player
-    // 2 here, absent: that two-player shape is S9b's (the worlds' roles), with its row; R3 S1 changes no behaviour.
-    return 2;
+    // R3 S9b: the player GamePlayer names (it was 2 for every group apart without player 1, player 3's copy alone too)
+    return game + 1;
 }
 
 PlayerOwn &ResidentOwn() {

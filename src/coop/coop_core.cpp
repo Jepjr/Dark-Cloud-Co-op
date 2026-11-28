@@ -2708,7 +2708,11 @@ void StepSeatBodies(bool playing) {
     // was stepped only as "the partner" (the default scope's slot 1) whoever the pair partner was. DC_COOP_MUTATE=step_partner_default
     // (twin): from player 3, as before.
     for (int player = Mutated("step_partner_default") ? 3 : 2; player <= kMaxPlayers; player++) {
-        if (NetplaySeatPlays(player)) {
+        if (NetplaySeatPlays(player) && player == CoopWorldsGroupResident()) {
+            BodyScope resident(PlayerSlot(player)); // (R3 S9b: the game's player of its group: its body in the globals, neither stepped nor drawn)
+
+            CurBody().visible = false;
+        } else if (NetplaySeatPlays(player)) {
             StepSeatBody(player, playing);
         }
     }
@@ -2986,6 +2990,11 @@ void CoopStep(bool playing) {
 
     NewFloorCheck();     // coop-party
     StepSeatBodies(playing); // coop-six wave 2c: players 3-6's bodies (test seats only)
+
+    // R3 S9b (Jep): the pair partner the game's player of its group (CoopWorldsGroupResident): its body is in the globals, not stepped or drawn
+    if (NetplayPairPartner() == CoopWorldsGroupResident()) {
+        return;
+    }
 
     // coop-party: no partner without a player 2 (solo, or an online host still waiting for its guest);
     // a pad or link that drops out for a moment changes nothing, and one who comes back after a real

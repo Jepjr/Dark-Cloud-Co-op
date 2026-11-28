@@ -1568,6 +1568,16 @@ void Route(bool presses_done) {
             (p == 0 ? pressed_one : pressed_two) = 0;
         }
     }
+    // R3 S9b (Jep): a group without player 1 on a floor plays its leader as the game's player (CoopWorldsGroupResident): the game's pad is its
+    // leader's, as a menu or presentation of its own leaves it at rest; player 1's (absent: at rest) reached the game's player, which stood
+    // where he left it for good. Its own pad stays its own too (its ready check and menus read it; its body is not stepped). DC_COOP_MUTATE=hostless_no_resident
+    // (twin): no swap, his pad the game's, as before.
+    if (const int r = CoopWorldsGroupResident(); r >= 2 && r <= coop::kMaxPlayers) {
+        const bool rests = coop::PlayerPresenting(r) || coop::PlayerInMenu(r, coop::kActorMenuLocal);
+
+        g_link.routed[0] = rests ? Neutral() : g_link.synced[r - 1];
+        g_game_pad_player = r; // coop-scriptmenus
+    }
     NetplayTestPad(g_link.tick, g_link.routed[0]);
     g_player_pressed[0] = pressed_one; // coop-atlacross
     g_player_pressed[1] = pressed_two;
@@ -3423,6 +3433,12 @@ std::int64_t NetplayLinkTick() {
     return g_link.tick;
 }
 
+// R3 S9b (Jep): this copy joined its group's lockstep by catch-up at J and is at J or J + 1 (apart until its worlds merge at J + 1, its
+// state already the group's)
+bool NetplayJoiningAtMerge() {
+    return g_link.up && g_link.joined_at >= 0 && g_link.tick >= g_link.joined_at && g_link.tick <= g_link.joined_at + 1;
+}
+
 int NetplayLocalPlayer() {
     // A host recording for a catch-up plays as linked player 1 does (independent cameras and the rest), so a joiner
     // replaying it linked, as player 2, steps alike.
@@ -3592,6 +3608,25 @@ std::uint8_t NetplayHostlessCopies() {
 }
 
 // coop-six wave 4 (the host-less group): its leader (its lowest player), 0 none.
+// R3 S9b (Jep): the player the game's globals of this copy's group play while player 1 is not in it: the group's lowest player, by the schedule
+// at this tick (the same on every copy of the group, a joiner's replay of the group's ticks too); 0 while player 1 is in it, unlinked.
+int NetplayGroupResident() {
+    if (!g_link.up) {
+        return 0;
+    }
+    const std::uint8_t copies = CopiesAt(g_link.tick);
+
+    if ((copies & CopyBit(1)) != 0) {
+        return 0;
+    }
+    for (int p = 2; p <= coop::kMaxPlayers; p++) {
+        if ((copies & CopyBit(p)) != 0) {
+            return p;
+        }
+    }
+    return 0;
+}
+
 int NetplayHostlessLeader() {
     for (int p = 2; p <= coop::kMaxPlayers; p++) {
         if ((g_link.hostless & CopyBit(p)) != 0) {

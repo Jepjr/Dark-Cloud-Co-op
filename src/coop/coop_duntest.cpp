@@ -1096,6 +1096,15 @@ void Descend(int floor) {
         return;
     }
 
+    // (R3 S9b, Jep: DC_COOP_DUNTEST_ONCE=1: the first gate alone. Its counts are per copy: a host back in a host-less group by catch-up
+    // starts them again at his merge, the group's copies not, and his copy alone put him on the gate again)
+    static const bool once = TestEnvOn("DC_COOP_DUNTEST_ONCE");
+    static bool       put_once = false;
+
+    if (once && put_once) {
+        return;
+    }
+    put_once = true;
     PutAt(g_test.who, out->pos);
     CoopWorldsTestGameFlags(); // coop-dunload: DC_WORLDS_TEST_GAME_FLAG, as a test's warp sets it (this tick is shared)
     std::fprintf(stderr, "duntest: descend: floor %d gate open, p%d put on %s (other %.0f away)\n", (int) UserStatus->cur_floor, g_test.who, out->event->name,

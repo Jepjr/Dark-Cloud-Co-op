@@ -60,6 +60,7 @@ bool NetplayStarLeaverOut(int leaver);
 bool NetplayStarHostLeaves(); // coop-six wave 4 (the host-less group, H1)
 bool NetplayHostRelaysOnly(); // coop-six wave 4 (the host-less group, H1)
 int  NetplayHostlessLeader(); // coop-six wave 4 (the host-less group): its lowest player, 0 none
+int  NetplayGroupResident();  // R3 S9b: the leader of this copy's group while player 1 is not in it (the schedule's), else 0
 std::uint8_t NetplayHostlessCopies(); // coop-six4 (b2): the host-less group's players (bit player - 1), 0 none
 bool NetplayGroupPastTwo();
 bool NetplayStarReplaying(); // coop-six6 (C3): a star joiner replays the group's ticks from the host's state set     // coop-six6 (C3): this copy's lockstep holds a player past player 2, or it joined a running group
@@ -106,6 +107,7 @@ void         NetplayTestShot(const char *path);
 bool         NetplayTestShotPending();
 // coop-localfix2 (test traces): the link's tick now.
 std::int64_t NetplayLinkTick();
+bool         NetplayJoiningAtMerge(); // R3 S9b: a catch-up joiner at J or J + 1 (apart until its worlds merge, its state the group's)
 // coop-gatekey52 (tests): whether a state file (DC_STATE_LOAD_AT's fixture, a serve job's) has been put back on this copy.
 bool         NetplayStateFileLoaded();
 // coop-warmconvert (WS7 round 4): whether a state file was put back since this job began on a warm pair (its fixture), or at

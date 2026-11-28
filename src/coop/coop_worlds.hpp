@@ -671,6 +671,10 @@ struct StoryRole {
 extern StoryRole g_story_role;
 } // namespace coop
 int CoopWorldsStoryOwner();
+// R3 S9b (Jep): on a floor, the player this copy's group's game globals play when player 1 is not in the group (its leader: the group's lowest
+// player, NetplayGroupResident), since the tick it took them (every copy of the group on one tick; in the state set), else 0. The game's pad is
+// that player's (NetplayRoute) and its own body is neither stepped nor drawn.
+int CoopWorldsGroupResident();
 // coop-rc2: true while the copies swap roles (FloorRolesSwap, a story event's role): ChangePlayer then records no member.
 bool CoopWorldsRolesSwapping();
 // swapduel: DunMoveChara's marker check (recipe 0036): the walk-in story marker that needs Toan another player on the floor
