@@ -1536,6 +1536,11 @@ int NetplayDatagramPlayer() {
     return LinkPeer().player; // (every peer is named: Open names peer 0's, a star host each joiner's)
 }
 
+// R3 S9a (Jep): the player at the other end of the worlds' pair layer, by its player: peer 0's (a host's pair partner, a joiner's host).
+int NetplayWorldsPeer() {
+    return g_link.peers[0].player; // (named at Open: a joiner's host, a host's first joiner; a pair partner past 2 by coop-stayer36b1)
+}
+
 // The host: a worlds message to player p's copy (its peer), false if none.
 bool NetplaySendToPlayer(int player, const void *data, std::size_t size) {
     // (coop-six wave 4, the host-less group H3: a joiner's player 1 is its peer 0, the host: its leader's progress and acknowledgements to it)

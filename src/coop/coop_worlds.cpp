@@ -685,19 +685,25 @@ bool Mutated(const char *feature) {
 }
 
 // This copy's player in the link (1 or 2), up or not: game.netplay, or DC_NETPLAY.
-// sixlint: its definition
-int PeerPlayer(); // coop-six (below Player)
+int WorldsPeer(); // R3 S9a (below Player)
+int Sender();
 
 int Player() {
     // sixlint: Player() is the copy's role on the worlds' pair link (its definition)
     return NetplayRole(); // game.netplay or DC_NETPLAY (one client: as it hosts or joins)
 }
 
-// coop-six (wave 0): the other copy's player (two copies link today; wave 4 gives each world's copies a table).
-// sixlint: its definition
-int PeerPlayer() {
-    // sixlint: its definition
-    return coop::OtherOf(Player());
+// R3 S9a (Jep): the player this copy's pair layer links with, by its player (its row is OtherRow): the link's own peer, peer 0's (a host's
+// pair partner, any player 2-6; a joiner's host). It was the other of the two roles, player 2 on the host whoever linked.
+// DC_WORLDS_MUTATE=sender_by_role (twin): both are the other of the two roles again, as before (a player 3 pair partner is player 2).
+int WorldsPeer() {
+    return Mutated("sender_by_role") ? coop::OtherOf(Player()) : NetplayWorldsPeer();
+}
+
+// R3 S9a: the player whose word this copy is reading, by the link (any player 1-6). A worlds word names its sender's role (every joiner
+// says 2), so a word is taken as its sender's, never as its role's: a pair partner past player 2 was taken as player 2.
+int Sender() {
+    return Mutated("sender_by_role") ? WorldsPeer() : NetplayDatagramPlayer();
 }
 
 // A building's number in a town's zone (its floor field, -1 outdoors): from its name ("i01h06"), the same on
@@ -1495,8 +1501,7 @@ std::string PlayersNamed(const bool *players) {
 
 void UpdateStatus() {
     char where[96];
-    // sixlint: the worlds' pair: the other copy of a two-copy link apart (wave 4's worlds layer)
-    int  other = PeerPlayer();
+    int  other = WorldsPeer();
 
     if (!OtherRow().peer_heard) {
         std::snprintf(g_state.status, sizeof g_state.status, "Apart: %s not heard from", NetplayShownName(other).c_str()); // (coop-samecalls: by name)
@@ -2786,7 +2791,7 @@ void Scan(std::chrono::steady_clock::time_point now) {
                 g_sync.owed[msg.id] = (std::uint8_t) (ApartFromMe() & (OwnBagRegion(r) ? 1u << 1 : 0xFFu));
             }
             std::fprintf(stderr, "worlds: sync: %s %d changed here (from version %u at tick %lld), record %u for player %d\n", kRegionNames[r], i,
-                         msg.base, (long long) msg.tick, msg.id, PeerPlayer()); // sixlint: the worlds' pair: the other copy of a two-copy link apart (wave 4's worlds layer)
+                         msg.base, (long long) msg.tick, msg.id, WorldsPeer());
         }
     }
 }
@@ -3024,12 +3029,12 @@ void Take(const SlotMsg &msg, int from) {
     // coop-six wave 4 (4g, W4): the host linked in a star (a copy past player 2 in its lockstep, or she apart from its group): hers is weighed
     // here as a pair's is, and goes to every copy of the group by the lockstep (StarSlotQueue); the pair's late way (her own record replayed)
     // does not reach a third copy.
-// sixlint: msg.player is the sender's role (Player() is NetplayRole: 2 on every joiner's copy), the player is `from`
-    const bool star = (Player() == 1 && from >= 2 && from <= coop::kMaxPlayers && msg.player == 2 && !g_state.apart && NetplayLinkUp() &&
+    // (`from` is the sender by the link, R3 S9a; msg.player is its role: every joiner says 2, the host 1)
+    const bool star = (Player() == 1 && from >= 2 && from <= coop::kMaxPlayers && !g_state.apart && NetplayLinkUp() &&
                        (NetplayStarLockstep() || StarHost()) && !Mutated("star_slots_off")) ||
                       (HostlessSlotHost() && from == 1 && msg.player == 1); // (coop-six wave 4, the host-less group H3: the host's, on its leader)
-// sixlint: the pair's late way (not a star: its one joiner is player 2, peer 0); a star's joiners take the star path above
-    const bool late = !star && Player() == 1 && msg.player == 2 && from == 2 && NetplayCatchLastBlobGone() && !Mutated("late_slot_direct");
+    // (the pair's late way: not a star, the link's own peer (peer 0); a star's joiners take the star path above)
+    const bool late = !star && Player() == 1 && from == WorldsPeer() && NetplayCatchLastBlobGone() && !Mutated("late_slot_direct");
 
     if ((!g_state.apart && !late && !star) || msg.region < 0 || msg.region >= kRegions || msg.index < 0 || msg.index >= kRegionCount[msg.region] ||
         msg.index >= (int) g_sync.baseline[msg.region].size() ||
@@ -3062,15 +3067,15 @@ void Take(const SlotMsg &msg, int from) {
         const bool mine_first = mine.tick + kTieTicks < msg.tick || (msg.tick + kTieTicks >= mine.tick && Player() == 1);
 
         theirs = !mine_first;
-        std::fprintf(stderr, "worlds: sync: clash on %s %d (this copy's at tick %lld, player %u's at %lld): %s wins\n", name, i,
-                     (long long) mine.tick, msg.player, (long long) msg.tick, mine_first ? "this copy's" : "theirs");
+        std::fprintf(stderr, "worlds: sync: clash on %s %d (this copy's at tick %lld, player %d's at %lld): %s wins\n", name, i,
+                     (long long) mine.tick, from, (long long) msg.tick, mine_first ? "this copy's" : "theirs");
 
         if (theirs && KeepClashed(r, i)) {
             // coop-apartstats: nothing lost, nobody to tell
         } else if (theirs) {
             char notice[96];
 
-            std::snprintf(notice, sizeof notice, "%s got there first (%s)", NetplayShownName(star ? from : (int) msg.player).c_str(), name);
+            std::snprintf(notice, sizeof notice, "%s got there first (%s)", NetplayShownName(from).c_str(), name);
             NetplayShowNotice(notice);
         }
     }
@@ -3089,8 +3094,8 @@ void Take(const SlotMsg &msg, int from) {
         command.kind = kCmdSlot;
         command.c = msg.id;
         g_sync.late[msg.id] = msg;
-        std::fprintf(stderr, "worlds: sync: %s %d from player %u (record %u) came after the catch-up's last blob: it goes by the lockstep\n", name, i,
-                     msg.player, msg.id);
+        std::fprintf(stderr, "worlds: sync: %s %d from player %d (record %u) came after the catch-up's last blob: it goes by the lockstep\n", name, i,
+                     from, msg.id);
         NetplayQueueCommand(command);
     } else if (theirs) {
         TakeTheirs(msg, true);
@@ -3161,8 +3166,8 @@ bool Receive(const void *data, int size) {
 
     std::memcpy(&msg, data, sizeof msg);
 
-    // sixlint: the worlds' pair: the other copy of a two-copy link apart (wave 4's worlds layer)
-    if (msg.magic != kSlotMagic || msg.player != (std::uint32_t) (PeerPlayer())) {
+    // (the pair's way: the link's own peer's words; a star joiner's come by StarReceive)
+    if (msg.magic != kSlotMagic || Sender() != WorldsPeer()) {
         return false;
     }
 
@@ -3173,9 +3178,9 @@ bool Receive(const void *data, int size) {
         return true;
     }
     if (msg.kind == kSlot) {
-        Take(msg, (int) msg.player);
+        Take(msg, Sender());
     } else if (msg.kind == kSlotAck) {
-        Acked((int) msg.player, msg.id);
+        Acked(Sender(), msg.id);
     }
 
     return true;
@@ -3190,8 +3195,7 @@ bool StarReceive(int player, const void *data, int size) {
     SlotMsg msg;
 
     std::memcpy(&msg, data, sizeof msg);
-    // sixlint: the worlds' pair's slot message (the joiner's, player 2 by role)
-    if (msg.magic != kSlotMagic || msg.player != 2) {
+    if (msg.magic != kSlotMagic || msg.player == (std::uint32_t) Player()) { // (a joiner's word: its role, not the host's)
         return false;
     }
     if (msg.kind == kSlot) {
@@ -3669,8 +3673,7 @@ void QueueProgressExcept(int except, std::int32_t what, std::int32_t a, std::int
     g_state.progress_out.push_back(progress);
     g_state.progress_sent[progress.id] = progress; // coop-catchuprace (ApplyLateProgress)
     g_state.progress_due = std::chrono::steady_clock::now();
-    // sixlint: the worlds' pair: the other copy of a two-copy link apart (wave 4's worlds layer)
-    const int to = PeerPlayer(); // (whom the log lines below name)
+    const int to = WorldsPeer(); // (whom the log lines below name)
     if (what == kWhatFlag) {
         char name[48];
 
@@ -3923,24 +3926,25 @@ bool OnFloor(int dungeon, int floor) {
 void TakeStarProgress(int player, const Progress &progress);
 
 void TakeProgress(const Progress &progress) {
+    // R3 S9a (Jep): the progress is its sender's, by the link (its word names its role: every joiner says 2, so a pair partner past player 2
+    // was called, answered and told as player 2). This is the link's own peer's channel; a star joiner's comes by CoopWorldsStarReceive.
+    const int from = Sender();
+
     // coop-six wave 4 (4g, W4): the host linked in a star (its lockstep holds a copy past player 2, or she is apart from its group by a split):
     // her progress goes to every copy of its group on one tick by the lockstep's commands, its words with them (TakeStarProgress); a pair's
     // ways (her own record replayed by kCmdProgress, or dropped while linked) do not reach a third copy.
-// sixlint: progress.player is the sender's role (a joiner's copy says 2); this is peer 0's channel (player 2), later players' progress comes by CoopWorldsStarReceive
-    if (Player() == 1 && progress.player == 2 && !g_state.apart && NetplayLinkUp() && (NetplayStarLockstep() || (NetplayApartFromHost() & PlayerBit(2)) != 0) &&
+    if (Player() == 1 && from != 1 && !g_state.apart && NetplayLinkUp() && (NetplayStarLockstep() || (NetplayApartFromHost() & PlayerBit(from)) != 0) &&
         !Mutated("star_progress_off")) {
-        TakeStarProgress(2, progress);
+        TakeStarProgress(from, progress);
         return;
     }
     // coop-catchuprace: her progress that reaches the host after its catch-up's last blob (it names J), or after its merge tick,
     // rides no blob to her replay: it goes by the lockstep (below), not dropped once he has merged (she took his state at the
     // lockstep, so dropped it was lost on both, and her copy resent it unacknowledged for good).
     // DC_WORLDS_MUTATE=late_progress_direct (twin): applied at once (or dropped once merged), as before.
-// sixlint: the pair's late way (its one joiner is player 2)
-    const bool late = Player() == 1 && progress.player == 2 && NetplayCatchLastBlobGone() && !Mutated("late_progress_direct");
+    const bool late = Player() == 1 && from == WorldsPeer() && NetplayCatchLastBlobGone() && !Mutated("late_progress_direct");
 
-    // sixlint: the worlds' pair: the other copy of a two-copy link apart (wave 4's worlds layer)
-    if (Player() == 0 || (!g_state.apart && !late) || progress.player != (std::uint32_t) (PeerPlayer())) {
+    if (Player() == 0 || (!g_state.apart && !late) || from != WorldsPeer()) {
         return; // only apart; a merge waits until neither copy has anything unacknowledged
     }
 
@@ -3996,15 +4000,15 @@ void TakeProgress(const Progress &progress) {
         command.kind = kCmdProgress;
         command.c = progress.id;
         g_state.progress_late[progress.id] = progress;
-        std::fprintf(stderr, "worlds: progress %u from player 2 (what %d) came after the catch-up's last blob: it goes by the lockstep\n", progress.id,
-                     progress.what);
+        std::fprintf(stderr, "worlds: progress %u from player %d (what %d) came after the catch-up's last blob: it goes by the lockstep\n", progress.id,
+                     from, progress.what);
         std::fflush(stderr);
         NetplayQueueCommand(command);
     } else if (!by_lockstep && !stale && g_state.progress_applied.insert(progress.id).second) {
         char               line[200];
         const std::int32_t delta[5] = {progress.what, progress.a, progress.b, progress.c, progress.d};
 
-        std::snprintf(line, sizeof line, "progress %u from player %u %s", progress.id, progress.player, ApplyProgress(delta));
+        std::snprintf(line, sizeof line, "progress %u from player %d %s", progress.id, from, ApplyProgress(delta));
         Log(line);
 
         if (Player() == 1 && progress.what != kWhatCall && progress.what != kWhatCallAnswer && progress.what != kWhatDoorCall &&
@@ -4016,10 +4020,10 @@ void TakeProgress(const Progress &progress) {
         // DC_WORLDS_MUTATE=gather_no_call (twin): never asked.
         // coop-gatepopup: b 1, the caller withdrew it (its Circle): the question closes here, its player told.
         if (progress.what == kWhatCall && progress.b == 1) {
-            CallWithdrawn((int) progress.player);
+            CallWithdrawn(from);
         } else if (progress.what == kWhatCall && !Mutated("gather_no_call")) {
             // coop-forcefloor: b kForceCallBase + the caller's member: the floor is fenced to a member this copy's player plays.
-            CallReceived((int) progress.player, progress.c, progress.a, progress.d, progress.b >= kForceCallBase ? progress.b - kForceCallBase : -1);
+            CallReceived(from, progress.c, progress.a, progress.d, progress.b >= kForceCallBase ? progress.b - kForceCallBase : -1);
         }
 
         if (progress.what == kWhatCallAnswer) {
@@ -4033,31 +4037,31 @@ void TakeProgress(const Progress &progress) {
         }
 
         if (progress.what == kWhatArrive) { // coop-firstvisit: a town's story arrival's gather
-            ArriveHeard((int) progress.player, progress.a, progress.b, progress.c, progress.d);
+            ArriveHeard(from, progress.a, progress.b, progress.c, progress.d);
         }
         if (progress.what == kWhatTrade) { // coop-swapcombo: the trade across zones, this copy's side
-            coop::PromptApartTradeHeard((int) progress.player, progress.d, progress.a, progress.b, progress.c);
+            coop::PromptApartTradeHeard(from, progress.d, progress.a, progress.b, progress.c);
         }
 
         // coop-doorgate: the other player's door that needs both did not open: come there. DC_WORLDS_MUTATE=door_no_call (twin):
         // no notice.
         // Asked in the game's window on this copy (DC_WORLDS_MUTATE=door_question_hud: a notice, as first built).
         if (progress.what == kWhatDoorCall && progress.c == 1) {
-            doorgate::Withdrawn((int) progress.player); // coop-gatepopup: the caller's Circle
+            doorgate::Withdrawn(from); // coop-gatepopup: the caller's Circle
         } else if (progress.what == kWhatDoorCall && !Mutated("door_no_call")) {
             if (Mutated("door_question_hud")) {
-                const char *notice = doorgate::CallText((int) progress.player, progress.a, progress.b != 0);
+                const char *notice = doorgate::CallText(from, progress.a, progress.b != 0);
 
                 NetplayShowNotice(notice);
                 std::fprintf(stderr, "worlds: doorgate: call on this copy (player %d): \"%s\"\n", Player(), notice);
                 std::fflush(stderr);
             } else {
-                doorgate::AskApart((int) progress.player, progress.a, progress.b != 0);
+                doorgate::AskApart(from, progress.a, progress.b != 0);
             }
         }
         if (progress.what == kWhatDoorAnswer) {
             // (coop-six wave 4, b3: from the host-less group's leader, d names the player who answered)
-            doorgate::Answered(progress.d >= 2 ? progress.d : (int) progress.player, progress.a, progress.b != 0, progress.c);
+            doorgate::Answered(progress.d >= 2 ? progress.d : from, progress.a, progress.b != 0, progress.c);
         }
 
         // coop-notices (Jep 11-18): another player's find, to this player if it is theirs to hear: an Atla (every player's), an item
@@ -4066,7 +4070,7 @@ void TakeProgress(const Progress &progress) {
         // a same-floor find never reaches a player apart on its floor.
         if (progress.what == kWhatAtla) {
             if (coop::AtlaAudience() == coop::Audience::Everyone || OnFloor(progress.c, progress.d)) {
-                coop::ApartNoticeHeard((int) progress.player, 0, progress.c, progress.a);
+                coop::ApartNoticeHeard(from, 0, progress.c, progress.a);
             }
             slotsync::BagDump("atla applied"); // coop-apartstats (DC_WORLDS_TEST_ATLADUMP)
         }
@@ -4074,10 +4078,10 @@ void TakeProgress(const Progress &progress) {
             const bool same = OnFloor(progress.c, progress.d) && !Mutated("apart_notice_floor_off");
 
             if (progress.b != 0 || same) {
-                coop::ApartNoticeHeard((int) progress.player, 1, progress.c, progress.a);
+                coop::ApartNoticeHeard(from, 1, progress.c, progress.a);
             } else {
-                std::fprintf(stderr, "worlds: notice: player %u's item %d (dungeon %d floor %d) is its floor's alone: this copy (player %d, %s) is not told\n",
-                             progress.player, progress.a, progress.c, progress.d, Player(), mode == GAME_MODE_DUNGEON ? "on another floor" : "off the floors");
+                std::fprintf(stderr, "worlds: notice: player %d's item %d (dungeon %d floor %d) is its floor's alone: this copy (player %d, %s) is not told\n",
+                             from, progress.a, progress.c, progress.d, Player(), mode == GAME_MODE_DUNGEON ? "on another floor" : "off the floors");
             }
         }
         // coop-saveload: DC_COOP_MUTATE=saveload_nonotice (twin): no notice.
@@ -4167,8 +4171,9 @@ void TakeStarProgress(int player, const Progress &progress) {
     Progress ack{kMagic, (std::uint32_t) Player(), kProgressAck, progress.id, 0, 0, 0, 0, 0};
 
     NetplaySendToPlayer(player, &ack, sizeof ack);
-// sixlint: player 2's ids share the pair path's table (TakeProgress), so one record reaching both paths is taken once; later players' are by player and id
-    const bool fresh = player == 2 ? g_state.progress_applied.insert(progress.id).second
+    // (the link's own peer's ids share the pair path's table (TakeProgress), so one record reaching both paths is taken once; a star joiner's are by
+    // player and id)
+    const bool fresh = player == WorldsPeer() ? g_state.progress_applied.insert(progress.id).second
                                    : g_state.star_applied.insert((std::uint64_t) player << 32 | progress.id).second;
 
     if (!fresh) {
@@ -4862,15 +4867,12 @@ bool Receive(const void *data, int size) {
     NowMsg msg;
 
     std::memcpy(&msg, data, sizeof msg);
-// sixlint: this receive is peer 0's channel (player 2: a joiner's role says 2); later players' come by CoopWorldsStarReceive with their number
-    if (msg.player == 2 && StarTake(2, msg)) { // coop-six wave 4 (4g): the host linked, player 2 apart from its group
+    // coop-six wave 4 (4g): the host linked, its pair partner apart from its group; (the host-less group H3): its leader, the host apart.
+    // R3 S9a: by its sender (the link's own peer; a star joiner's come by CoopWorldsStarReceive), not its word's role (every joiner says 2).
+    if (StarTake(Sender(), msg)) {
         return true;
     }
-    if (msg.player == 1 && StarTake(1, msg)) { // coop-six wave 4 (the host-less group H3): its leader, the host apart
-        return true;
-    }
-    // sixlint: the worlds' pair: the other copy of a two-copy link apart (wave 4's worlds layer)
-    if (msg.kind == kCharaNow && msg.player == (std::uint32_t) (PeerPlayer()) && (g_state.apart || g_state.merge_pending) &&
+    if (msg.kind == kCharaNow && Sender() == WorldsPeer() && (g_state.apart || g_state.merge_pending) &&
         (!g_stats.peer_set || msg.seq > g_stats.peer.seq)) {
         g_stats.peer = msg;
         g_stats.peer_set = true;
@@ -4934,7 +4936,7 @@ void Merge() {
 
         if (!take) {
             std::snprintf(line, sizeof line, "stats: character %d changed on both copies apart: this copy's stands (it plays %d, player %d plays %d)", c, here,
-                          PeerPlayer(), there); // sixlint: the worlds' pair: the other copy of a two-copy link apart (wave 4's worlds layer)
+                          WorldsPeer(), there);
             Log(line);
             continue;
         }
@@ -4951,7 +4953,7 @@ void Merge() {
             NetplayCatchupDelta(delta); // a catch-up joiner's replay puts them in on the same tick
         }
         std::snprintf(line, sizeof line, "stats: character %d's life %d (to %d), water %.1f, ailments 0x%x from player %d (it played them apart)%s", c,
-                      (int) now.hp, (int) now.next_hp, now.water_now, (unsigned) now.ailments, PeerPlayer(), both ? " (both changed: it plays them)" : ""); // sixlint: the worlds' pair: the other copy of a two-copy link apart (wave 4's worlds layer)
+                      (int) now.hp, (int) now.next_hp, now.water_now, (unsigned) now.ailments, WorldsPeer(), both ? " (both changed: it plays them)" : "");
         Log(line);
     }
 }
@@ -5604,8 +5606,7 @@ void ScenePoseTick() {
             CharaMain.GetRotation(saved.rotation);
             saved.motion = CharaMain.motion_no;
             saved.flags = CharaMain.motion_flags;
-            // sixlint: the worlds' pair: the other copy of a two-copy link apart (wave 4's worlds layer)
-            std::fprintf(stderr, "worlds: scene view: this copy's player stands in for player %d's in its scene (at %.0f %.0f %.0f)\n", PeerPlayer(),
+            std::fprintf(stderr, "worlds: scene view: this copy's player stands in for player %d's in its scene (at %.0f %.0f %.0f)\n", WorldsPeer(),
                          view.place[0], view.place[1], view.place[2]);
             std::fflush(stderr);
         }
@@ -5637,8 +5638,7 @@ bool CoopWorldsSceneView(float *eye, float *ref, float *roll) {
 
     if ((view != nullptr) != said) {
         said = view != nullptr;
-        // sixlint: the worlds' pair: the other copy of a two-copy link apart (wave 4's worlds layer)
-        std::fprintf(stderr, "worlds: scene view %s: player %d's opening scene of floor %d %s\n", said ? "on" : "off", PeerPlayer(),
+        std::fprintf(stderr, "worlds: scene view %s: player %d's opening scene of floor %d %s\n", said ? "on" : "off", WorldsPeer(),
                      UserStatus != nullptr ? (int) UserStatus->cur_floor + 1 : 0, said ? "shown on this copy, from its camera" : "no longer shown");
         std::fflush(stderr);
     }
@@ -5723,7 +5723,7 @@ void CoopWorldsJoinAsLoad(bool stays, int peer_mode, int peer_map, int peer_floo
     g_state.presence_due = std::chrono::steady_clock::now();
     g_joinload_landing = !stays;
     std::snprintf(line, sizeof line, "joinload: apart from the join on (no link): this copy (player %d) %s; player %d in mode %d map %d floor %d", Player(),
-                  stays ? "stays where it plays" : "loads in as a fresh load", PeerPlayer(), peer_mode, peer_map, peer_floor); // sixlint: the worlds' pair: the other copy of a two-copy link apart (wave 4's worlds layer)
+                  stays ? "stays where it plays" : "loads in as a fresh load", WorldsPeer(), peer_mode, peer_map, peer_floor);
     Log(line);
     // The deepest floors and the party as this copy holds them now (the joiner's: the host's save it just took), as a split does.
     if (CUserStatus *floors = UserStatus != nullptr ? UserStatus : SaveData != nullptr ? (CUserStatus *) SaveData->GetDngStatus() : nullptr) {
@@ -5789,8 +5789,7 @@ static void CheckInHeard(const char *what) {
     if (g_state.probes_sent > 0) {
         char line[160];
 
-        // sixlint: the worlds' pair: the other copy of a two-copy link apart (wave 4's worlds layer)
-        std::snprintf(line, sizeof line, "apart: player %d answered the check-in (%s) after %d probes: still here", PeerPlayer(), what, g_state.probes_sent);
+        std::snprintf(line, sizeof line, "apart: player %d answered the check-in (%s) after %d probes: still here", WorldsPeer(), what, g_state.probes_sent);
         Log(line);
     }
     g_state.quiet_ticks = 0;
@@ -5817,8 +5816,7 @@ static void QuietWatchTick(std::chrono::steady_clock::time_point now) {
     }
     g_state.quiet_ticks++;
 
-    // sixlint: the worlds' pair: the other copy of a two-copy link apart (wave 4's worlds layer)
-    const int  other = PeerPlayer();
+    const int  other = WorldsPeer();
     const long ms = (long) std::chrono::duration_cast<std::chrono::milliseconds>(now - g_state.quiet_since).count();
     char       line[240];
 
@@ -5911,8 +5909,6 @@ void CoopWorldsSayLeft(int ended, int how, int wait_ms) {
 
     const bool wait = !Mutated("left_unacked");
     const auto began = std::chrono::steady_clock::now();
-    // sixlint: the worlds' pair: the other copy of a two-copy link apart (wave 4's worlds layer)
-    const int  other = PeerPlayer();
     bool       acked = false;
     int        sends = 0;
 
@@ -5933,7 +5929,7 @@ void CoopWorldsSayLeft(int ended, int how, int wait_ms) {
                 Message message;
 
                 std::memcpy(&message, buffer, sizeof message);
-                acked = message.magic == kMagic && message.kind == kLeftAck && message.player == (std::uint32_t) other && message.seq == (std::uint32_t) how;
+                acked = message.magic == kMagic && message.kind == kLeftAck && message.player != (std::uint32_t) Player() && message.seq == (std::uint32_t) how; // (another copy's)
             } else if (got <= 0) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(2));
             }
@@ -6799,7 +6795,7 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
         Describe(here, mine, sizeof mine);
         Describe(OtherRow().peer, theirs, sizeof theirs);
         std::snprintf(line, sizeof line, "apart: this copy (player %d) is %s (mode %d map %d floor %d); player %d is %s (mode %d map %d floor %d)%s",
-                      Player(), mine, here.mode, here.map, here.floor, PeerPlayer(), theirs, OtherRow().peer.mode, OtherRow().peer.map, // sixlint: the worlds' pair: the other copy of a two-copy link apart (wave 4's worlds layer)
+                      Player(), mine, here.mode, here.map, here.floor, WorldsPeer(), theirs, OtherRow().peer.mode, OtherRow().peer.map,
                       OtherRow().peer.floor, OtherRow().peer_heard ? "" : " (not heard yet)");
         Log(line);
         g_state.logged_here = here;
@@ -6830,8 +6826,7 @@ bool CoopWorldsReceive(std::uint32_t magic, const void *data, int size) {
     }
 
     // coop-tutimages: the other's scene pictures (coop_scenepics.cpp; by size and kind).
-    // sixlint: the worlds' pair: the other copy of a two-copy link apart (wave 4's worlds layer)
-    if (CoopWorldsScenePicturesReceive(data, size, PeerPlayer())) {
+    if (CoopWorldsScenePicturesReceive(data, size, Sender())) {
         return true;
     }
 
@@ -6847,14 +6842,13 @@ bool CoopWorldsReceive(std::uint32_t magic, const void *data, int size) {
 
         if (progress.kind == kProgress) {
             TakeProgress(progress);
-        // sixlint: the worlds' pair: the other copy of a two-copy link apart (wave 4's worlds layer)
-        } else if (progress.kind == kProgressAck && progress.player == (std::uint32_t) (PeerPlayer())) {
+        } else if (progress.kind == kProgressAck && Sender() == WorldsPeer()) { // (R3 S9a: by its sender; a star joiner's by CoopWorldsStarReceive)
             if (Player() == 1) {
-                FanOutAcked(NetplayDatagramPlayer(), progress.id); // coop-six wave 4 (4g)
+                FanOutAcked(Sender(), progress.id); // coop-six wave 4 (4g)
             }
             for (auto it = g_state.progress_out.begin(); it != g_state.progress_out.end(); ++it) {
                 if (it->id == progress.id) {
-                    std::fprintf(stderr, "worlds: progress %u acknowledged by player %u\n", progress.id, progress.player);
+                    std::fprintf(stderr, "worlds: progress %u acknowledged by player %d\n", progress.id, Sender());
                     std::fflush(stderr);
                     g_state.progress_out.erase(it);
                     break;
@@ -6870,8 +6864,7 @@ bool CoopWorldsReceive(std::uint32_t magic, const void *data, int size) {
         SceneView view;
 
         std::memcpy(&view, data, sizeof view);
-        // sixlint: the worlds' pair: the other copy of a two-copy link apart (wave 4's worlds layer)
-        if (view.kind == kSceneView && view.player == (std::uint32_t) (PeerPlayer())) {
+        if (view.kind == kSceneView && Sender() == WorldsPeer()) { // (R3 S9a: the pair row's player's view, by its sender)
             g_scene_in.set = true;
             g_scene_in.view = view;
             g_scene_in.at = std::chrono::steady_clock::now();
@@ -6886,6 +6879,7 @@ bool CoopWorldsReceive(std::uint32_t magic, const void *data, int size) {
     Message message;
 
     std::memcpy(&message, data, sizeof message);
+    const int from = Sender(); // R3 S9a (Jep): the sender, by the link; message.player is its role (every joiner says 2)
 
     // coop-hostquit: another copy's leaving (acknowledged, whatever this copy makes of it), its keepalive's word, a probe of
     // the check-in (answered) or its answer (any player's: its number is the message's).
@@ -6900,7 +6894,7 @@ bool CoopWorldsReceive(std::uint32_t magic, const void *data, int size) {
             SendWord(kLeftAck, message.seq);
             if (static std::uint32_t said = 0; said != message.seq) { // (once per kind of leaving: its resends are acknowledged too)
                 said = message.seq;
-                std::fprintf(stderr, "worlds: player %u's leaving (%s) heard and acknowledged\n", message.player, message.seq == 2 ? "its game closed" : "its Quit Game");
+                std::fprintf(stderr, "worlds: player %d's leaving (%s) heard and acknowledged\n", from, message.seq == 2 ? "its game closed" : "its Quit Game");
                 std::fflush(stderr);
             }
         }
@@ -6911,13 +6905,13 @@ bool CoopWorldsReceive(std::uint32_t magic, const void *data, int size) {
 
         if (!g_state.apart) {
             if (message.kind == kQuit && NetplayLinkUp()) {
-                NetplayPeerLeftWord((int) message.player, (int) message.ready); // linked: as its Leave says
+                NetplayPeerLeftWord(from, (int) message.ready); // linked: as its Leave says
             } else if (message.kind == kQuit && g_state.quit_held_player == 0) {
-                g_state.quit_held_player = (int) message.player;
+                g_state.quit_held_player = from;
                 g_state.quit_held_ended = (int) message.ready;
                 g_state.quit_held_why = why;
                 g_state.quit_held_ticks = 0;
-                std::fprintf(stderr, "worlds: player %u's leaving heard before this copy's split: held till it is apart\n", message.player);
+                std::fprintf(stderr, "worlds: player %d's leaving heard before this copy's split: held till it is apart\n", from);
                 std::fflush(stderr);
             }
             return true;
@@ -6926,12 +6920,12 @@ bool CoopWorldsReceive(std::uint32_t magic, const void *data, int size) {
             return true;
         }
         if (message.kind == kAlive && g_state.alive_words++ == 0) {
-            std::fprintf(stderr, "worlds: player %u's keepalive heard apart (its game not ticking): still here\n", message.player);
+            std::fprintf(stderr, "worlds: player %d's keepalive heard apart (its game not ticking): still here\n", from);
             std::fflush(stderr);
         }
         CheckInHeard(message.kind == kQuit ? "its leaving" : message.kind == kAlive ? "its keepalive" : message.kind == kProbe ? "its own probe" : "a probe's answer");
         if (message.kind == kQuit) {
-            NetplayPeerQuitApart((int) message.player, (int) message.ready, why);
+            NetplayPeerQuitApart(from, (int) message.ready, why);
         }
         return true;
     }
@@ -6944,7 +6938,7 @@ bool CoopWorldsReceive(std::uint32_t magic, const void *data, int size) {
 
     if (message.kind == kPresence && message.ready != 0 && deafened < deaf && g_state.apart) {
         deafened++;
-        std::fprintf(stderr, "worlds: test: not hearing player %u's ready presence %d of %d\n", message.player, deafened, deaf);
+        std::fprintf(stderr, "worlds: test: not hearing player %d's ready presence %d of %d\n", from, deafened, deaf);
         std::fflush(stderr);
         return true;
     }
@@ -6956,14 +6950,14 @@ bool CoopWorldsReceive(std::uint32_t magic, const void *data, int size) {
 
     if (message.kind == kPresence && g_state.apart && deaf_first_n < deaf_first) {
         deaf_first_n++;
-        std::fprintf(stderr, "worlds: test: not hearing player %u's presence %d of %d after the split\n", message.player, deaf_first_n, deaf_first);
+        std::fprintf(stderr, "worlds: test: not hearing player %d's presence %d of %d after the split\n", from, deaf_first_n, deaf_first);
         std::fflush(stderr);
         return true;
     }
 
-    // coop-six wave 4 (4g): the host linked: player 2's presence apart from its group (a later player's comes by CoopWorldsStarReceive)
-// sixlint: (peer 0's channel, as above: player 2's row; later players' by CoopWorldsStarReceive)
-    if (message.kind == kPresence && message.player == 2 && StarRowTake(2, message)) {
+    // coop-six wave 4 (4g): the host linked: its pair partner's presence apart from its group, by its sender (R3 S9a; a star joiner's comes
+    // by CoopWorldsStarReceive)
+    if (message.kind == kPresence && StarRowTake(Sender(), message)) {
         return true;
     }
 
@@ -6976,8 +6970,8 @@ bool CoopWorldsReceive(std::uint32_t magic, const void *data, int size) {
             Log("there first: yes (the other copy changed zone)");
         }
         OtherRow().peer = Zone{message.mode, message.map, message.floor, message.half};
-        if (message.player >= 1 && message.player <= (std::uint32_t) coop::kMaxPlayers) { // coop-whereis
-            Heard &heard = g_heard[message.player - 1];
+        if (from >= 1 && from <= coop::kMaxPlayers) { // coop-whereis
+            Heard &heard = g_heard[from - 1];
 
             static const bool gaps = TestEnv("DC_COOP_TEST_WHEREIS") != nullptr; // coop-lastseen: each gap over a second (the test's)
 
@@ -6985,7 +6979,7 @@ bool CoopWorldsReceive(std::uint32_t magic, const void *data, int size) {
                 const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - heard.at).count();
 
                 if (ms > 1000) {
-                    std::fprintf(stderr, "coop-whereis: test: presence from p%u after %lld ms (seq %u, activity %d)\n", message.player, (long long) ms,
+                    std::fprintf(stderr, "coop-whereis: test: presence from p%d after %lld ms (seq %u, activity %d)\n", from, (long long) ms,
                                  message.seq, (int) message.activity);
                     std::fflush(stderr);
                 }
@@ -7012,7 +7006,7 @@ bool CoopWorldsReceive(std::uint32_t magic, const void *data, int size) {
         OtherRow().peer_at = std::chrono::steady_clock::now();
         CheckInHeard("a presence"); // coop-hostquit
         if (g_state.alive_words > 0) {
-            std::fprintf(stderr, "worlds: player %u's presence again after %d keepalive words\n", message.player, g_state.alive_words);
+            std::fprintf(stderr, "worlds: player %d's presence again after %d keepalive words\n", from, g_state.alive_words);
             std::fflush(stderr);
             g_state.alive_words = 0;
         }
@@ -7040,7 +7034,7 @@ bool CoopWorldsReceive(std::uint32_t magic, const void *data, int size) {
         const bool relaying = g_state.apart && Player() == 1 && NetplayHostRelaysOnly() && !CoopWorldsMutated("hostless_member_unheard");
 
         if ((g_state.apart && (!NetplayLinkUp() || relaying || CoopWorldsMutated("heard_member_merging"))) || CoopWorldsMutated("heard_member_linked")) {
-            coop::MembersHeard((int) message.player, message.member); // coop-memberstage4: the other's member, its copy's word
+            coop::MembersHeard(from, message.member); // coop-memberstage4: the other's member, its copy's word
         }
         // (b1: the host apart relaying: every player of the group, the leader's word)
         for (int p = 3; relaying && p <= coop::kMaxPlayers; p++) {
@@ -7069,7 +7063,7 @@ bool CoopWorldsReceive(std::uint32_t magic, const void *data, int size) {
         OtherRow().peer_walk_role = (int) message.walk_role;
         OtherRow().peer_walk_begun_ms = message.walk_begun_ms;
         OtherRow().peer_clock_delta = std::min(OtherRow().peer_clock_delta, ClockMs() - (long long) message.sent_ms);
-        OtherRow().peer_player = (int) message.player;
+        OtherRow().peer_player = from;
         if ((message.busy == 1 || message.busy == 4) && !OtherRow().peer_busy && !OtherRow().peer_talk) {
             NetplayTestInputMark("peer-busy"); // coop-p2toan: a held --input script goes on (DC_TEST_INPUT_HOLD; l-local-play -HisBusy talk)
         }
@@ -7110,14 +7104,12 @@ bool CoopWorldsMayLink() {
         if (stage == 0 && peer_linking) {
             stage = 1;
             lone = NetplayPeerHelloSession();
-            // sixlint: the worlds' pair: the other copy of a two-copy link apart (wave 4's worlds layer)
-            std::snprintf(line, sizeof line, "test: player %d links alone (session %08x): this copy holds back till it gives up", PeerPlayer(), (unsigned) lone);
+            std::snprintf(line, sizeof line, "test: player %d links alone (session %08x): this copy holds back till it gives up", WorldsPeer(), (unsigned) lone);
             Log(line);
         }
         if (stage == 1 && NetplayPeerHelloSession() != lone && NetplayPeerHelloSession() != 0) {
             stage = 2;
-            // sixlint: the worlds' pair: the other copy of a two-copy link apart (wave 4's worlds layer)
-            std::snprintf(line, sizeof line, "test: player %d gave its lone link up (Hello session %08x): this copy may link", PeerPlayer(),
+            std::snprintf(line, sizeof line, "test: player %d gave its lone link up (Hello session %08x): this copy may link", WorldsPeer(),
                           (unsigned) NetplayPeerHelloSession());
             Log(line);
         }
@@ -7146,8 +7138,7 @@ bool CoopWorldsMayLink() {
         } else if (fresh || now - g_state.fresh_wait_since > std::chrono::seconds(3)) {
             char line[160];
 
-            // sixlint: the worlds' pair: the other copy of a two-copy link apart (wave 4's worlds layer)
-            std::snprintf(line, sizeof line, "player %d came back as a new copy (%s): it joins from the host's state", PeerPlayer(),
+            std::snprintf(line, sizeof line, "player %d came back as a new copy (%s): it joins from the host's state", WorldsPeer(),
                           fresh ? "its Hello says it never linked" : "a Hello, no word of play apart");
             Log(line);
             NetSessionTo(NetSession::Rejoining, "a new copy of the other player");
@@ -7167,7 +7158,7 @@ bool CoopWorldsMayLink() {
 
         if (waits) {
             std::snprintf(line, sizeof line, "merge waits: player %d is in a talk or event in %s (room mode %d here): this copy plays the room on its own till it ends",
-                          BusyIndoors() ? Player() : PeerPlayer(), EdInteriorName, CoopTownIndoorMode()); // sixlint: the worlds' pair: the other copy of a two-copy link apart (wave 4's worlds layer)
+                          BusyIndoors() ? Player() : WorldsPeer(), EdInteriorName, CoopTownIndoorMode());
         } else {
             std::snprintf(line, sizeof line, "merge waits no longer: no talk or event in %s", EdInteriorName);
         }
@@ -7183,7 +7174,7 @@ bool CoopWorldsMayLink() {
             char line[200];
 
             std::snprintf(line, sizeof line, "merge into a scene: player %d is in a scene in %s (room mode %d here): the merge goes into it, both play the rest of it",
-                          SceneIndoors() ? Player() : PeerPlayer(), EdInteriorName, CoopTownIndoorMode()); // sixlint: the worlds' pair: the other copy of a two-copy link apart (wave 4's worlds layer)
+                          SceneIndoors() ? Player() : WorldsPeer(), EdInteriorName, CoopTownIndoorMode());
             Log(line);
         }
     }
@@ -7197,8 +7188,7 @@ bool CoopWorldsMayLink() {
 
         Describe(here, where, sizeof where);
         if (waits) {
-            // sixlint: the worlds' pair: the other copy of a two-copy link apart (wave 4's worlds layer)
-            const int busy_player = BusyOutdoors() ? Player() : PeerPlayer();
+            const int busy_player = BusyOutdoors() ? Player() : WorldsPeer();
 
             std::snprintf(line, sizeof line, "merge waits: player %d is in %s own event %s, apart (town mode %d here): this copy plays the town on its own till it ends",
                           busy_player, busy_player == 2 ? "her" : "his", where, (int) GameMode);
@@ -7218,7 +7208,7 @@ bool CoopWorldsMayLink() {
         Describe(here, where, sizeof where);
         std::snprintf(line, sizeof line, waits ? "merge waits: player %d builds apart %s (its Georama or menu): this copy walks the town on its own, not held black, till it closes"
                                                : "merge waits no longer: player %d builds no more %s",
-                      PeerPlayer(), where); // sixlint: the worlds' pair: the other copy of a two-copy link apart (wave 4's worlds layer)
+                      WorldsPeer(), where);
         Log(line);
     }
 
@@ -7233,7 +7223,7 @@ bool CoopWorldsMayLink() {
 
             Describe(here, where, sizeof where);
             std::snprintf(line, sizeof line, "merge into a town scene: player %d is in an event %s (town mode %d here): the merge goes into it, both play the rest of it",
-                          SceneOutdoors() ? Player() : PeerPlayer(), where, (int) GameMode); // sixlint: the worlds' pair: the other copy of a two-copy link apart (wave 4's worlds layer)
+                          SceneOutdoors() ? Player() : WorldsPeer(), where, (int) GameMode);
             Log(line);
         }
     }
@@ -7260,12 +7250,11 @@ bool CoopWorldsMayLink() {
 
             Describe(OtherRow().peer, peer, sizeof peer);
             std::snprintf(line, sizeof line, "merging for player 1's load: this copy %s, player %d %s: both take his loaded state, in his zone", where,
-                          PeerPlayer(), peer); // sixlint: the worlds' pair: the other copy of a two-copy link apart (wave 4's worlds layer)
+                          WorldsPeer(), peer);
             Log(line);
             return true;
         }
-        // sixlint: the worlds' pair: the other copy of a two-copy link apart (wave 4's worlds layer)
-        std::snprintf(line, sizeof line, "merging %s: player %d is here too", where, PeerPlayer());
+        std::snprintf(line, sizeof line, "merging %s: player %d is here too", where, WorldsPeer());
         Log(line);
         NetplayTiming("the merge starts");
         g_merging_split = g_state.split_tick;
@@ -7324,9 +7313,8 @@ bool CoopWorldsMayLink() {
                           : !slotsync::Idle() ? ": slot sync busy" : !OtherRow().peer_heard ? ": peer not heard" : here.mode == GAME_MODE_EDIT && ApartBuilds() && !CoopGeoramaCarries() && !Mutated("merge_in_georama") ? ": this copy builds (Georama)" : here.mode == GAME_MODE_EDIT && ApartHerMenu() && !CoopTownMenuCarries() ? ": her menu is open" : !(here == OtherRow().peer) ? ": not in the peer's place"
                           : !OtherRow().peer_sees_set || !(OtherRow().peer_sees == here) ? ": the peer does not see this place"
                           : here.mode == GAME_MODE_DUNGEON && !g_floor_played ? ": the floor has not played yet" : ": other";
-        // sixlint: the worlds' pair: the other copy of a two-copy link apart (wave 4's worlds layer)
-        std::snprintf(line, sizeof line, "held back a link: the copies are apart (player %d's Hello; this copy %s%s, player %d %s)", PeerPlayer(),
-                      MergeReady() ? "ready to merge" : "not ready", why, PeerPlayer(), OtherRow().peer_ready ? "ready" : "not ready"); // sixlint: the worlds' pair (above)
+        std::snprintf(line, sizeof line, "held back a link: the copies are apart (player %d's Hello; this copy %s%s, player %d %s)", WorldsPeer(),
+                      MergeReady() ? "ready to merge" : "not ready", why, WorldsPeer(), OtherRow().peer_ready ? "ready" : "not ready");
         Log(line);
     }
 
@@ -9534,8 +9522,7 @@ int ForceHolder(int map, int to, int *chara) {
     if (OtherRow().peer.mode == GAME_MODE_DUNGEON && OtherRow().peer.map == map && OtherRow().peer.floor == to) {
         return 0;
     }
-    // sixlint: the worlds' pair: the other copy of a two-copy link apart (wave 4's worlds layer)
-    return coop::PromptApartOtherMember() == *chara ? PeerPlayer() : 0;
+    return coop::PromptApartOtherMember() == *chara ? WorldsPeer() : 0;
 }
 
 // "Divine Beast Cave floor 2"
@@ -9619,21 +9606,18 @@ void ComingLapsed(const char *why) {
     char              line[160];
 
     if (c.map < 0) {
-        // sixlint: the worlds' pair: the other copy of a two-copy link apart (wave 4's worlds layer)
-        std::fprintf(stderr, "worlds: golapse: player %d %s, no go of its pending on this copy\n", PeerPlayer(), why);
+        std::fprintf(stderr, "worlds: golapse: player %d %s, no go of its pending on this copy\n", WorldsPeer(), why);
         std::fflush(stderr);
         return;
     }
     g_force_coming = ForceComing{};
-    // sixlint: the worlds' pair: the other copy of a two-copy link apart (wave 4's worlds layer)
-    std::fprintf(stderr, "worlds: golapse: player %d said go to %s but %s: this copy's player (player %d) is told and keeps %s\n", PeerPlayer(),
+    std::fprintf(stderr, "worlds: golapse: player %d said go to %s but %s: this copy's player (player %d) is told and keeps %s\n", WorldsPeer(),
                  FloorName(c.map, c.to), why, Player(), MemberName(coop::PromptApartOwnMember()));
     std::fflush(stderr);
     if (Mutated("go_lapse_silent")) {
         return;
     }
-    // sixlint: the worlds' pair: the other copy of a two-copy link apart (wave 4's worlds layer)
-    std::snprintf(line, sizeof line, "%s didn't make it to %s", NetplayShownName(PeerPlayer()).c_str(), FloorName(c.map, c.to));
+    std::snprintf(line, sizeof line, "%s didn't make it to %s", NetplayShownName(WorldsPeer()).c_str(), FloorName(c.map, c.to));
     SetGatherNote(Player(), line, true);
 }
 
@@ -9764,8 +9748,7 @@ void CallWithdrawn(int from) {
 
 void CallAnswered(int map, int to, int answer) {
     // (coop-samecalls: the player who answered, by name in each note: the call's answer comes from the apart peer, the protocol's row)
-    // sixlint: the worlds' pair: the other copy of a two-copy link apart (wave 4's worlds layer)
-    const int answerer = PeerPlayer();
+    const int answerer = WorldsPeer();
 
     if (answer == 5) { // coop-golapse: the holder's go given up on its way
         ComingLapsed("gave up on its way");
@@ -9954,8 +9937,7 @@ void CallTick() {
         const bool         on_floor = mode == GAME_MODE_DUNGEON && UserStatus != nullptr && selectMapNo == coming.map && UserStatus->cur_floor == coming.to;
 
         if (!g_state.apart) {
-            // sixlint: the worlds' pair: the other copy of a two-copy link apart (wave 4's worlds layer)
-            std::fprintf(stderr, "worlds: golapse: player %d, coming onto %s, is here (merged)\n", PeerPlayer(), FloorName(coming.map, coming.to));
+            std::fprintf(stderr, "worlds: golapse: player %d, coming onto %s, is here (merged)\n", WorldsPeer(), FloorName(coming.map, coming.to));
             std::fflush(stderr);
             g_force_coming = ForceComing{};
         } else if ((lapse_test && on_floor) || std::chrono::steady_clock::now() - coming.since > std::chrono::seconds(75)) {
@@ -10029,8 +10011,7 @@ void CallTick() {
         ++indoor_walk >= 30) {
         indoor_called = true;
         std::fprintf(stderr, "worlds: test: a call injected on this copy (player %d) walking inside %s\n", Player(), EdInteriorName);
-        // sixlint: the worlds' pair: the other copy of a two-copy link apart (wave 4's worlds layer)
-        CallReceived(PeerPlayer(), 0, 1, 0);
+        CallReceived(WorldsPeer(), 0, 1, 0);
     }
 
     // coop-atlaleave test hook DC_WORLDS_TEST_CALL_PRESENTING=1: this copy, apart on a floor, once gets a call as from the other
@@ -10087,8 +10068,7 @@ void CallTick() {
             g_call_follow = CallFollow{};
 
             if (there && (g_state.apart || star_follow)) {
-                // sixlint: the worlds' pair: the other copy of a two-copy link apart (wave 4's worlds layer)
-                std::fprintf(stderr, "worlds: gather: player %d is on %s%s: this copy follows straight onto it\n", PeerPlayer(), FloorName(f.map, f.to),
+                std::fprintf(stderr, "worlds: gather: player %d is on %s%s: this copy follows straight onto it\n", WorldsPeer(), FloorName(f.map, f.to),
                              opening ? " (its opening scene playing)" : "");
                 std::fflush(stderr);
                 NetplayGoToFloor(f.map, f.to);
@@ -10096,10 +10076,8 @@ void CallTick() {
         } else if (follow_giveup || std::chrono::steady_clock::now() - f.since > std::chrono::seconds(60)) {
             g_call_follow = CallFollow{};
             EdFadeIn(30, 0.0f, 0.0f, 0.0f);
-            // sixlint: the worlds' pair: the other copy of a two-copy link apart (wave 4's worlds layer)
-            SetGatherNote(Player(), (NetplayShownName(f.from != 0 ? f.from : PeerPlayer()) + " did not go on. You stay here").c_str(), true); // (coop-samecalls: the caller, by name)
-            // sixlint: the worlds' pair: the other copy of a two-copy link apart (wave 4's worlds layer)
-            std::fprintf(stderr, "worlds: gather: player %d never reached %s in %s: this copy stays\n", PeerPlayer(), FloorName(f.map, f.to),
+            SetGatherNote(Player(), (NetplayShownName(f.from != 0 ? f.from : WorldsPeer()) + " did not go on. You stay here").c_str(), true); // (coop-samecalls: the caller, by name)
+            std::fprintf(stderr, "worlds: gather: player %d never reached %s in %s: this copy stays\n", WorldsPeer(), FloorName(f.map, f.to),
                          follow_giveup ? "its wait (test: counted out)" : "60 s");
             std::fflush(stderr);
             // coop-golapse: the caller is told its go lapsed (answer 5). DC_WORLDS_MUTATE=go_giveup_unsent (twin): not told, as before.
@@ -10348,8 +10326,7 @@ void CallTick() {
 void PickRefuseApart(int to) {
     char line[200];
 
-    // sixlint: the worlds' pair: the other copy of a two-copy link apart (wave 4's worlds layer)
-    std::snprintf(line, sizeof line, "%s needs everyone here. %s has been asked to come", FloorName(selectMapNo, to), NetplayShownName(PeerPlayer()).c_str());
+    std::snprintf(line, sizeof line, "%s needs everyone here. %s has been asked to come", FloorName(selectMapNo, to), NetplayShownName(WorldsPeer()).c_str());
     SetGatherNote(Player(), line);
     std::snprintf(line, sizeof line, "apart: the floor menu's pick of %s does not take (it needs both players); player %d stays at the menu",
                   FloorName(selectMapNo, to), Player());
@@ -10374,8 +10351,7 @@ void GatherRefuseApart() {
     char                                         line[200];
 
     gameTask = GAME_TASK_PLAY;
-    // sixlint: the worlds' pair: the other copy of a two-copy link apart (wave 4's worlds layer)
-    std::snprintf(line, sizeof line, "%s needs everyone here. %s has been asked to come", FloorName(selectMapNo, to), NetplayShownName(PeerPlayer()).c_str());
+    std::snprintf(line, sizeof line, "%s needs everyone here. %s has been asked to come", FloorName(selectMapNo, to), NetplayShownName(WorldsPeer()).c_str());
     SetGatherNote(Player(), line);
     std::snprintf(line, sizeof line, "apart: the gate to %s does not open (it needs both players); player %d stays on floor %d", FloorName(selectMapNo, to),
                   Player(), to);
@@ -10879,8 +10855,7 @@ bool CoopWorldsTownArrivalHolds(const void *program, int event_no) {
 
     bool linked[coop::kMaxPlayers + 1] = {};
 
-    // sixlint: the worlds' pair: the other copy of a two-copy link apart (wave 4's worlds layer)
-    linked[PeerPlayer()] = true;
+    linked[WorldsPeer()] = true;
     if (coop::ready::IsOpen()) {
         coop::ready::Close("a story arrival opens");
     }
@@ -11040,8 +11015,7 @@ bool CoopWorldsHoldFloorChange(int script_no) {
         g_state.floor_hold_since = now;
         g_state.presence_due = now; // tell the other copy at once
         Describe(OtherRow().peer, where, sizeof where);
-        // sixlint: the worlds' pair: the other copy of a two-copy link apart (wave 4's worlds layer)
-        std::snprintf(line, sizeof line, "holding the floor change: player %d waits %s; both go in together from there", PeerPlayer(), where);
+        std::snprintf(line, sizeof line, "holding the floor change: player %d waits %s; both go in together from there", WorldsPeer(), where);
         Log(line);
         return true;
     }
@@ -12741,11 +12715,10 @@ bool CoopWorldsItemSceneAsk(int user, int slot, int item, bool shared) {
         if (!OtherRow().peer_heard && (Mutated("item_scene_unheard_alone") || !CoopWorldsSplitPeerAlive())) {
             return false; // nobody else in the game: the user alone is every player
         }
-        // sixlint: the worlds' pair: the other copy of a two-copy link apart (wave 4's worlds layer)
-        std::snprintf(line, sizeof line, "This scene needs every player. %s has been called", NetplayShownName(PeerPlayer()).c_str());
+        std::snprintf(line, sizeof line, "This scene needs every player. %s has been called", NetplayShownName(WorldsPeer()).c_str());
         SetGatherNote(Player(), line); // (apart: this copy's own player, whatever the picker calls it)
         std::snprintf(line, sizeof line, "item scene: player %d's item %d at script %d (game flag %d unset) apart: not used; player %d is called to %s", Player(),
-                      item, script, scene->flag, PeerPlayer(), FloorName(selectMapNo, UserStatus->cur_floor)); // sixlint: the worlds' pair: the other copy of a two-copy link apart (wave 4's worlds layer)
+                      item, script, scene->flag, WorldsPeer(), FloorName(selectMapNo, UserStatus->cur_floor));
         Log(line);
         QueueProgress(kWhatCall, UserStatus->cur_floor, 0, selectMapNo, UserStatus->cur_floor);
         doorgate::WaitForAnswer(true);
@@ -14347,8 +14320,7 @@ bool CoopWorldsWaitingFor(int *asked) {
         return false;
     }
     if (g_state.apart && doorgate::Waiting()) {
-        // sixlint: the worlds' pair: the other copy of a two-copy link apart (wave 4's worlds layer)
-        *asked = PeerPlayer();
+        *asked = WorldsPeer();
         return true;
     }
     return false;
@@ -14388,8 +14360,7 @@ const char *CoopWorldsStatus() {
     if (g_state.apart && doorgate::g_wait_answer != std::chrono::steady_clock::time_point{}) {
         static char waiting[64];
 
-        // sixlint: the worlds' pair: the other copy of a two-copy link apart (wave 4's worlds layer)
-        std::snprintf(waiting, sizeof waiting, "Waiting for %s...", NetplayShownName(PeerPlayer()).c_str());
+        std::snprintf(waiting, sizeof waiting, "Waiting for %s...", NetplayShownName(WorldsPeer()).c_str());
         return waiting;
     }
 
@@ -16729,7 +16700,7 @@ bool CoopWorldsHoldFloorStart() {
         w.on = true;
         w.since = now;
         std::snprintf(line, sizeof line, "floor start held: player %d plays floor %d's opening scene; this copy waits behind its arrival and joins after it",
-                      PeerPlayer(), (int) UserStatus->cur_floor + 1); // sixlint: the worlds' pair: the other copy of a two-copy link apart (wave 4's worlds layer)
+                      WorldsPeer(), (int) UserStatus->cur_floor + 1);
         Log(line);
         return true;
     }
@@ -17063,7 +17034,7 @@ int CoopWorldsSceneJoining() {
                   : walk_join            ? "entrance join: player %d walks in within this copy's walk-in of floor %d: its state goes mid-walk-in"
                   : held                 ? "scene join: this copy joins player %d's opening scene of floor %d: his state comes mid-scene"
                                          : "scene join: player %d joins this copy's opening scene of floor %d: its state goes mid-scene",
-                  OtherRow().peer_player != 0 ? OtherRow().peer_player : PeerPlayer(), (int) UserStatus->cur_floor + 1); // sixlint: the worlds' pair: the other copy of a two-copy link apart (wave 4's worlds layer)
+                  OtherRow().peer_player != 0 ? OtherRow().peer_player : WorldsPeer(), (int) UserStatus->cur_floor + 1);
     Log(line);
     return g_scene_join_role;
 }
@@ -17119,7 +17090,7 @@ bool CoopWorldsPickJoining() {
     char line[200];
 
     std::snprintf(line, sizeof line, "pick join: this copy's own arrival on floor %d is under way with player %d on it: it joins from here",
-                  (int) UserStatus->cur_floor + 1, PeerPlayer()); // sixlint: the worlds' pair: the other copy of a two-copy link apart (wave 4's worlds layer)
+                  (int) UserStatus->cur_floor + 1, WorldsPeer());
     Log(line);
     return true;
 }

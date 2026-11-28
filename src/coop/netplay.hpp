@@ -445,6 +445,7 @@ bool        NetplayPlayerTaken(int player); // coop-six wave 4 (4f, item 6): pla
 std::uint8_t NetplayApartFromHost();   // coop-six wave 4 (4g, W4): the host: the joiners playing apart from its copy (bit player - 1)
 bool        NetplayStarLockstep();    // coop-six wave 4 (4g): the lockstep holds a copy past player 2 now
 int         NetplayDatagramPlayer();  // coop-six wave 4 (4g): the player whose datagram is being read (by the link, not its worlds role)
+int         NetplayWorldsPeer();      // R3 S9a: the worlds' pair layer's other end by its player (peer 0's: a host's pair partner, a joiner's host)
 bool        NetplaySendToPlayer(int player, const void *data, std::size_t size); // coop-six wave 4 (4g): the host: to player p's copy
 bool        NetplayPlayerInCopies(int player); // coop-six wave 4 (S2): player p's copy plays in this copy's lockstep at its tick (every copy alike)
 // The lobby's start hands a Multi screen seat on this PC to its own window (Jep, 2026-11-01): once this copy hosts, a copy

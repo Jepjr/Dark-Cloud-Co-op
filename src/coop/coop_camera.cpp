@@ -2334,7 +2334,7 @@ CCameraFollow *CoopCameraObject() {
     return CurCamera().camera;
 }
 
-// R3 S2 (Jep 11-27; DCO-NEW-coop-r3-s2): every body's camera object is this copy's own across an apply, as its body's buffers are
+// R3 S2 (Jep 11-27; DCO-427): every body's camera object is this copy's own across an apply, as its body's buffers are
 // (BodyBuffers, coop-six5): only the one in scope (slot 1, player 2's, outside any) was kept, so the others took the sender's heap
 // pointers. With player 3 the pair partner, player 2 joining onto the floor stepped player 3's camera through the host's pointer: an
 // access violation in its first cut (CCameraFollow::Step). DC_COOP_MUTATE=camera_partner_only (twin): the one in scope alone, as before.
