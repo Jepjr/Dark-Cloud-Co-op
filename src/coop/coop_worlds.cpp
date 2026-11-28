@@ -15879,6 +15879,13 @@ float CoopWorldsTestGateYaw() {
     return g_gate_yaw;
 }
 
+// R3 lane C (Jep 11-28, tests): whether DC_WORLDS_TEST_GATE_WARP's warp together was made. Shared: a joiner's state set taken after the warp
+// carries it (it holds Toan there already), one taken before it does not (its replay makes the warp on the host's tick). R1 step 4 guessed it
+// from the copy's first linked tick past N, which a copy linked from the link's start also has when its worlds step first sees the link late
+// (test_roombox: both copies first linked at 5, past the warp's 0: no copy warped, no floor reached, no box to open).
+bool g_test_gate_warp_fired = false;
+COOP_SHARED(g_test_gate_warp_fired);
+
 bool CoopWorldsTestGateWarp(float *pos) {
     // coop-mergestand: Toan's stand after a town resync (the host's spot at the resync tick, in the resync's state): applied
     // here, the town's walk step, which both copies reach on the same tick; the town partner's load, which places her, can
@@ -15905,7 +15912,15 @@ bool CoopWorldsTestGateWarp(float *pos) {
     static const char *const spec = TestEnv("DC_WORLDS_TEST_GATE_WARP");
     static long long         at = -1;
     static float             x = 0.0f, z = 0.0f, y = 20.0f;
-    static bool              parsed = false, spec_ok = true, fired = false;
+    static bool              parsed = false, spec_ok = true;
+    static bool &            fired = g_test_gate_warp_fired;
+    static bool              file_seen = false;
+
+    // (a state file (a row's fixture) is a fresh start for the warp: the file holds the maker run's flag, made, and no copy warped after it)
+    if (!file_seen && NetplayStateFileLoaded()) {
+        file_seen = true;
+        fired = false;
+    }
     static float &           yaw = g_gate_yaw;
     static const int         apart_every = TestEnvInt("DC_WORLDS_TEST_GATE_APART", -1);
     // coop-p2toan: DC_WORLDS_TEST_GATE_APART_ON_BUSY=N: the apart walk-on once, as the other copy's player is heard in his Nth
@@ -16031,23 +16046,8 @@ bool CoopWorldsTestGateWarp(float *pos) {
     static const bool solo = TestEnvOn("DC_WORLDS_TEST_GATE_SOLO");
     static long long  solo_ticks = 0;
 
-    // (R1 step 4's split row: a copy whose first linked tick is past N, a joiner by a state set taken after it, holds the warp in that state
-    // already: it does none of its own, or it would put Toan back on its copy alone)
-    static long long first_up = -1;
-
-    if (first_up < 0 && g_state.up) {
-        first_up = g_state.tick;
-    }
-    if (!fired && at >= 0 && first_up > at) {
-        fired = true;
-        std::fprintf(stderr, "worlds: test: Toan's warp of link tick %lld is in this copy's state already (its first linked tick %lld)\n", at, first_up);
-    }
     const long long set_at = std::max(NetplayTestStateSetFrom() + lockstep_after, set_floor); // ("setof+K@N"'s tick)
 
-    if (!fired && at == -7 && NetplayTestStateSetFrom() >= 0 && first_up > set_at) {
-        fired = true; // (as N's: a joiner by a state set taken past "setof+K"'s tick holds the warp already)
-        std::fprintf(stderr, "worlds: test: Toan's warp of link tick %lld is in this copy's state already (its first linked tick %lld)\n", set_at, first_up);
-    }
     if (!fired && solo && at >= 0 && Player() == 1 && !g_state.up && !g_state.apart && ++solo_ticks >= at) {
         fired = now = true;
         std::fprintf(stderr, "worlds: test: Toan to (%.0f %.0f) alone (no link yet), tick %lld\n", x, z, solo_ticks);
