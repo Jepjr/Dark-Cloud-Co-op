@@ -49,6 +49,7 @@ void SpawnClearStand();
 void SpawnSetStandFor(int player, const SpawnStand &stand, const char *from);
 const SpawnStand &SpawnStandFor(int player);
 bool SpawnTakeStandFor(int player, int map, SpawnStand *out);
+void SpawnClearStandFor(int player);
 
 // coop-mergestand (Jep, 2026-10-25: "the game refreshed both players back to the town gate"): where player 1 (Toan) is to
 // stand after a town resync's load, the host's spot at the resync tick, carried in the resync's state with her stand,

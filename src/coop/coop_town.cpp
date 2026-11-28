@@ -3163,23 +3163,20 @@ bool CoopTownWalkerDoorPress(int player, float *pos, float *rot) {
     return pressed && CoopWorldsWalkerMayStart(player, nullptr, -1) && CoopTownWalkerPose(player, pos, rot);
 }
 
-// coop-mergestand: where both stand on this copy now, for a resync's state (the caller checks the town mode): false indoors
-// or without Toan's body loaded; partner_set when the town partner is shown (her spot and facing), else only Toan's.
 // coop-townstand: spot 2 beside spot as the town picks it (TownSecondSpot: on her ground, short of walls and off event
 // ground), for the host's join stand.
 void CoopTownSecondSpot(const float *spot, float yaw, const float *other, float *out) {
     TownSecondSpot(spot, yaw, other, out);
 }
 
-bool CoopTownStandsForResync(float *toan_pos, float *toan_yaw, bool *partner_set, float *partner_pos, float *partner_yaw) {
+// R3 S7b item 3 (Jep 11-28): Toan's spot for a resync's header, outdoors with his body loaded (players 2-6's: CoopTownStandForResync).
+bool CoopTownToanStandForResync(float *toan_pos, float *toan_yaw) {
     if (g_indoor.on || Chara == nullptr || Chara->frame == nullptr) {
         return false;
     }
 
     sceVu0FVECTOR at;
     sceVu0FVECTOR rotation;
-    float         pos[4];
-    float         rot[4];
 
     Chara->GetPosition(at);
     Chara->GetRotation(rotation);
@@ -3187,25 +3184,15 @@ bool CoopTownStandsForResync(float *toan_pos, float *toan_yaw, bool *partner_set
     toan_pos[1] = at[1];
     toan_pos[2] = at[2];
     *toan_yaw = rotation[1];
-    *partner_set = CoopTownPartnerPose(pos, rot);
-
-    if (*partner_set) {
-        partner_pos[0] = pos[0];
-        partner_pos[1] = pos[1];
-        partner_pos[2] = pos[2];
-        *partner_yaw = rot[1];
-    }
-
     return true;
 }
 
-// coop-samerules (the six-player game's desync, 11-24): player p's (3-6) town body where it stands on this copy now, for a resync's header,
-// as player 2's spot goes (CoopTownStandsForResync): a copy that joins then loads every body where the host has it, not beside Toan at its
-// own first load (the copies already playing had placed it on another tick, with other bodies standing round him). Outdoors, present by
-// its step's own mark (TownBodyPresent), as hers is carried when the host shows her.
-bool CoopTownSeatStandForResync(int player, float *pos, float *yaw) {
-    // sixlint: the resync header's layout: player 2's spot has fields of its own (CoopTownStandsForResync), this fills the seats' array
-    if (player < 3 || player > coop::kMaxPlayers || g_indoor.on || EdInteriorFlag != 0 || !TownBodyPresent(player - 1)) {
+// coop-samerules (the six-player game's desync, 11-24), R3 S7b item 3: player p's (2-6) town body where it stands on this copy now, for a
+// resync's header: a copy that joins then loads every body where the host has it, not beside Toan at its own first load (the copies
+// already playing had placed it on another tick, with other bodies standing round him). Outdoors, present by its step's own mark
+// (TownBodyPresent). One rule for players 2-6: player 2's was the town partner's shown flag in no body's scope (CoopTownPartnerPose).
+bool CoopTownStandForResync(int player, float *pos, float *yaw) {
+    if (player < 2 || player > coop::kMaxPlayers || g_indoor.on || EdInteriorFlag != 0 || !TownBodyPresent(player - 1)) {
         return false;
     }
     const TownWalker &walker = g_towns[player - 1];
@@ -14378,7 +14365,11 @@ void CoopTownSyncApply() {
     // coop-houseenter: her merge in a room, by her state: her side of the room and her camera's marker as hers.
     // coop-six6: and a copy of players 3-6 taking a join in a room: her body is another player's there, as the taker has it (it kept its own
     // "outdoors", saw her cross the door and placed her again beside Toan: OUT OF SYNC). DC_COOP_MUTATE=seat_side_own (twin): as before.
-    if (g_town_sync.indoor_set != 0 && (NetplayStayerMerge() || (NetplayLocalPlayer() >= 3 && !Mutated("seat_side_own")))) {
+    // R3 S7b (Jep 11-28, test_six6's door-opener row red 1 run in ~10 since 11-26): every copy but the pair partner's own, player 2's too when
+    // another player is the partner: player 2 split outside before player 3 (the partner) went in, took the group's join in the room, kept
+    // player 3's body "outdoors" and placed it again round Toan on its copy alone. DC_COOP_MUTATE=pair_side_two_only (twin): copies of 3-6 only.
+    const bool pair_side_taken = NetplayLocalPlayer() >= 3 || (NetplayLocalPlayer() != sync_partner && !Mutated("pair_side_two_only"));
+    if (g_town_sync.indoor_set != 0 && (NetplayStayerMerge() || (pair_side_taken && !Mutated("seat_side_own")))) {
         SetBodyIndoors(g_town_sync.indoor_was != 0);
         CurTown().marker = g_town_sync.indoor_marker;
         CurTown().marker_hold = g_town_sync.indoor_marker_hold;

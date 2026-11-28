@@ -477,12 +477,11 @@ bool CoopTownPlayerPos(int player, float *pos);
 // coop-joinwarp (tests): the ground under at (her walk's), for the story yes's line.
 bool CoopTownGroundUnder(const float *at, float *ground);
 
-// coop-mergestand: where both stand on this copy now, for a resync's state (netplay.cpp TakeState, in the town mode): false
-// indoors; partner_set when the town partner is shown (her 3 floats and yaw too), else Toan's 3 floats and yaw only.
 void CoopTownSecondSpot(const float *spot, float yaw, const float *other, float *out); // coop-townstand
-bool CoopTownStandsForResync(float *toan_pos, float *toan_yaw, bool *partner_set, float *partner_pos, float *partner_yaw);
-// coop-samerules: player p's (3-6) town body where it stands now, for a resync's header (as player 2's spot above); false when not shown.
-bool CoopTownSeatStandForResync(int player, float *pos, float *yaw);
+// R3 S7b item 3: where Toan and player p (2-6) stand on this copy now, for a resync's header (netplay_stateset.cpp TakeState, in the town
+// mode): false indoors, or (player p) when its body is not shown.
+bool CoopTownToanStandForResync(float *toan_pos, float *toan_yaw);
+bool CoopTownStandForResync(int player, float *pos, float *yaw);
 
 // coop-worlds: a test puts player 2's partner at pos (her collision lands it on the ground below), facing pos[3].
 void CoopTownPlacePartnerForTest(const float *pos);

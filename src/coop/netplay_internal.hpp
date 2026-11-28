@@ -672,6 +672,15 @@ struct CameraState {
     std::int32_t follow_on;
 };
 // What the host sends ahead of its SaveData (which holds the party status) when the copies resync.
+// R3 S7b item 3 (Jep 11-28): a player's stand in a resync's header, players 2-6 by one rule (ResyncHeader::stands, by player - 1).
+struct ResyncStand {
+    std::int32_t set;
+    std::int32_t map;
+    std::int32_t arriver;
+    float        pos[3];
+    float        yaw;
+};
+
 struct ResyncHeader {
     std::uint32_t rand;
     std::int32_t  mode;
@@ -712,15 +721,9 @@ struct ResyncHeader {
     std::int32_t  next_mode;
     std::int32_t  old_map_no;
     std::int32_t  leave_map;
-    // coop-spawn: where player 2 is to stand after a town merge (the host's SpawnStand), so both copies keep her there.
-    std::int32_t  stand_set;
-    std::int32_t  stand_map;
-    std::int32_t  stand_arriver;
-    float         stand_pos[3];
-    float         stand_yaw;
     // coop-mergestand: where player 1 (Toan) stood on the host at the resync tick, in a town outdoors, so a town resync
     // puts both copies' Toan back there instead of the town's arrival (0 for a checkpoint, a dungeon, indoors, or the
-    // spawn_no_stands twin). Her stand above is filled from the host's partner too when no merge set one (a desync's resync).
+    // spawn_no_stands twin).
     std::int32_t  p1_set;
     float         p1_pos[3];
     float         p1_yaw;
@@ -751,12 +754,10 @@ struct ResyncHeader {
     char          cause[160];
     // coop-carried: where the resync's carried parts begin in the state (CarriedTake), 0 when there are none.
     std::uint32_t carried_at;
-    // coop-six6 (wave 4's 4h, S3): players 3-6's stands (SpawnStandFor, by player - 1; players 1 and 2's are above), so a resync keeps each
-    // where the group put it. Added after every older word.
-    std::int32_t  seat_stand_set[coop::kMaxPlayers];
-    std::int32_t  seat_stand_map[coop::kMaxPlayers];
-    float         seat_stand_pos[coop::kMaxPlayers][3];
-    float         seat_stand_yaw[coop::kMaxPlayers];
+    // coop-spawn, coop-six6 (wave 4's 4h, S3), R3 S7b item 3: players 2-6's stands (SpawnStandFor, by player - 1; player 1's is p1_* above),
+    // where each is to stand after the resync, so every copy keeps each where the group put it or the host shows it. One array for players
+    // 2-6 since R3 (player 2's had fields of its own, stand_*, and a rule of its own).
+    ResyncStand   stands[coop::kMaxPlayers];
     // coop-matajoin: how the recording's own town arrival stood at its tick 0 (CoopWorldsArrivalHeldAs): 0 ran (or none), 1 held as a
     // joiner, 2 held as the starter (coop-arrivegather: its release's tick is recorded, kWhatArriveRelease); stamped at that tick 0, as rand. A word of the recording (how its tick 0 began, read only
     // by a copy loading this checkpoint, before its own tick 0), not game state: the arrival's live hold (arrive::g) is no state set

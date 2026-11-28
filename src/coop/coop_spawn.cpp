@@ -96,7 +96,14 @@ bool SpawnPeekStand(int map, SpawnStand *out) {
 }
 
 void SpawnClearStand() {
-    g_stands[1].set = false;
+    SpawnClearStandFor(2);
+}
+
+// R3 S7b item 3: none for that player, the whole record (it is summed: a cleared flag over a stale spot left the copies' records apart)
+void SpawnClearStandFor(int player) {
+    if (StandPlayer(player)) {
+        g_stands[player - 1] = SpawnStand{};
+    }
 }
 
 SpawnToan g_toan; // coop-mergestand

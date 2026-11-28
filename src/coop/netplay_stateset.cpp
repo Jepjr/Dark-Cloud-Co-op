@@ -609,40 +609,24 @@ std::vector<unsigned char> TakeState(bool keep_stands) {
     // RESET at 187, 2026-10-25). DC_NETPLAY_MUTATE=own_town_clock (twin): each copy keeps its own, as before.
     header.building_time = NowTime;
 
-    for (int p = 3; p <= coop::kMaxPlayers; p++) { // coop-six6 (4h, S3)
-        if (const coop::SpawnStand &seat = coop::SpawnStandFor(p); seat.set && !coop::Mutated("seat_stand_own")) {
-            header.seat_stand_set[p - 1] = 1;
-            header.seat_stand_map[p - 1] = seat.map;
-            std::memcpy(header.seat_stand_pos[p - 1], seat.pos, sizeof header.seat_stand_pos[p - 1]);
-            header.seat_stand_yaw[p - 1] = seat.yaw;
-        } else if (float at[3], yaw = 0.0f; keep_stands && mode == GAME_MODE_EDIT && !coop::Mutated("seat_stands_not_carried") &&
-                                              CoopTownSeatStandForResync(p, at, &yaw)) {
-            // coop-samerules: and where the host shows it now, as player 2's spot goes below (a joiner loads every body there).
-            // DC_COOP_MUTATE=seat_stands_not_carried (twin): only a stand already set, as before.
-            header.seat_stand_set[p - 1] = 1;
-            header.seat_stand_map[p - 1] = MapNo;
-            std::memcpy(header.seat_stand_pos[p - 1], at, sizeof header.seat_stand_pos[p - 1]);
-            header.seat_stand_yaw[p - 1] = yaw;
+    // R3 S7b item 3 (Jep 11-28): players 2-6's stands by one rule, one array (player 2's had fields and a rule of its own): the stand the group
+    // set (a merge's, a seat's word back into its group), then, in a resync of a town outdoors, where the host shows the body now over it
+    // (player 2's rule: the merge's word holds while the host is apart and shows nobody). DC_COOP_MUTATE=resync_stand_two_only (twin): players
+    // 3-6's shown spot only with no stand set (their rule before; coop-samerules' seat_stands_not_carried twin kept: none of it).
+    for (int p = 2; p <= coop::kMaxPlayers; p++) { // coop-six6 (4h, S3)
+        if (const coop::SpawnStand &stand = coop::SpawnStandFor(p); stand.set && !(p >= 3 && coop::Mutated("seat_stand_own"))) {
+            header.stands[p - 1] = ResyncStand{1, stand.map, stand.arriver, {stand.pos[0], stand.pos[1], stand.pos[2]}, stand.yaw};
         }
     }
-    if (const coop::SpawnStand &stand = coop::SpawnStandNow(); stand.set) {
-        header.stand_set = 1;
-        header.stand_map = stand.map;
-        header.stand_arriver = stand.arriver;
-        std::memcpy(header.stand_pos, stand.pos, sizeof header.stand_pos);
-        header.stand_yaw = stand.yaw;
-    }
 
-    // coop-mergestand: a resync in a town outdoors carries where both stand on the host now, so the town's reload puts both
-    // back: Toan always; her spot when the host shows her (a desync's resync, a join while a stand-in walks with him), over
-    // any stand, which is the merge's word when the host is apart and shows nobody. A checkpoint (keep_stands false) carries
-    // no spots: the host plays on from it, so a joiner's replay brings Toan where he is. DC_COOP_MUTATE=spawn_no_stands
-    // (twin): none, so both copies come back at the town's arrival, as before.
+    // coop-mergestand: a resync in a town outdoors carries where everyone stands on the host now, so the town's reload puts them all
+    // back: Toan always; players 2-6 where the host shows them (a desync's resync, a join while a stand-in walks with him), over any
+    // stand. A checkpoint (keep_stands false) carries no spots: the host plays on from it, so a joiner's replay brings everyone where they
+    // are. DC_COOP_MUTATE=spawn_no_stands (twin): none, so the copies come back at the town's arrival, as before.
     if (keep_stands && !coop::Mutated("spawn_no_stands")) {
-        float toan[3], toan_yaw, partner[3], partner_yaw;
-        bool  partner_set = false;
+        float toan[3], toan_yaw;
 
-        if (mode == GAME_MODE_EDIT && CoopTownStandsForResync(toan, &toan_yaw, &partner_set, partner, &partner_yaw)) {
+        if (mode == GAME_MODE_EDIT && CoopTownToanStandForResync(toan, &toan_yaw)) {
             header.p1_set = 1;
             std::memcpy(header.p1_pos, toan, sizeof header.p1_pos);
             header.p1_yaw = toan_yaw;
@@ -651,28 +635,28 @@ std::vector<unsigned char> TakeState(bool keep_stands) {
             // both in 5 ticks, then this stand put Toan back on the gate where the arrival had him mid-way, its ground event
             // fired, "town event 1 goes into a dungeon", and he left for the forest 10 ticks after the merge): a take inside a
             // town event carries no stand for Toan, so the event's own end places him on both copies, as the game's arrival
-            // does. Hers goes as before. DC_NETPLAY_MUTATE=stand_in_event (twin): his stand from inside the event, as before.
+            // does. The others' go as before. DC_NETPLAY_MUTATE=stand_in_event (twin): his stand from inside the event, as before.
             if (::GameMode == ED_MODE_EVENT && !NetplayMutated("stand_in_event")) {
                 header.p1_set = 0;
                 std::fprintf(stderr, "spawn: the state set is taken in a town event: no stand for Toan (the event's end places him)\n");
             }
+            for (int p = 2; p <= coop::kMaxPlayers; p++) {
+                ResyncStand &one = header.stands[p - 1];
+                float        at[3], yaw = 0.0f;
 
-            if (partner_set) {
-                header.stand_set = 1;
-                header.stand_map = MapNo;
-                header.stand_arriver = 2;
-                std::memcpy(header.stand_pos, partner, sizeof header.stand_pos);
-                header.stand_yaw = partner_yaw;
-            } else if (!header.stand_set && !CoopWorldsApart()) {
-                // A join with nobody shown and no stand yet (the host's town was still loading at the link's start): spot 2 of
-                // Toan's as he stands now, on both copies. coop-townstand: the town's pick (CoopTownSecondSpot: her ground, short
-                // of walls, off any town event's ground: Queens' and Matataki's dungeon entries lay 100 from Toan at a debug
-                // start, and her first step there took her copy into the dungeon alone).
-                header.stand_set = 1;
-                header.stand_map = MapNo;
-                header.stand_arriver = 2;
-                CoopTownSecondSpot(toan, toan_yaw, toan, header.stand_pos);
-                header.stand_yaw = toan_yaw;
+                if ((p >= 3 && one.set != 0 && coop::Mutated("resync_stand_two_only")) || (p >= 3 && coop::Mutated("seat_stands_not_carried")) ||
+                    !CoopTownStandForResync(p, at, &yaw)) {
+                    continue;
+                }
+                one = ResyncStand{1, MapNo, p, {at[0], at[1], at[2]}, yaw}; // (arriver: the player itself, as player 2's was 2)
+            }
+            // A join with player 2 nowhere and no stand yet (the host's town was still loading at the link's start): spot 2 of Toan's as he
+            // stands now, on every copy. coop-townstand: the town's pick (CoopTownSecondSpot: her ground, short of walls, off any town event's
+            // ground: Queens' and Matataki's dungeon entries lay 100 from Toan at a debug start, and her first step there took her copy into the
+            // dungeon alone). (sixlint: player 2's alone yet: its in-event wait and spot 2 at the load are PlaceAfterLoad's `hers`, S2b's)
+            if (ResyncStand &hers = header.stands[1]; hers.set == 0 && !CoopWorldsApart()) {
+                hers = ResyncStand{1, MapNo, 2, {0.0f, 0.0f, 0.0f}, toan_yaw};
+                CoopTownSecondSpot(toan, toan_yaw, toan, hers.pos);
                 // coop-soakfix3 (a join as he walked out of Wise Owl Forest into Matataki, his arrival a town event: her spot 2 was of his
                 // place mid-way, on the forest gate's ground, wider there than her spot's tries; she stood on it through the event and
                 // her first landing after it started town event 1, her copy off to the forest alone at link tick 40): inside a town event
@@ -681,15 +665,14 @@ std::vector<unsigned char> TakeState(bool keep_stands) {
                 // (DC_COOP_TEST_GATE_SPOT=1, test_join_in_arrival: the search from Toan's place mid-way, on the gate: where it lands)
                 if (TestEnvOn("DC_COOP_TEST_GATE_SPOT")) {
                     std::fprintf(stderr, "coop: test: gate spot in town %d: from Toan's (%.0f %.0f %.0f, ground event %d) to (%.0f %.0f %.0f), ground event %d\n", (int) MapNo,
-                                 toan[0], toan[1], toan[2], CoopTownGroundEventAt(toan), header.stand_pos[0], header.stand_pos[1], header.stand_pos[2],
-                                 CoopTownGroundEventAt(header.stand_pos));
+                                 toan[0], toan[1], toan[2], CoopTownGroundEventAt(toan), hers.pos[0], hers.pos[1], hers.pos[2], CoopTownGroundEventAt(hers.pos));
                 }
                 if (::GameMode == ED_MODE_EVENT && !NetplayMutated("her_stand_in_event")) {
-                    header.stand_arriver = coop::kSpawnAfterEvent;
+                    hers.arriver = coop::kSpawnAfterEvent;
                     std::fprintf(stderr, "spawn: a join in a town event: player 2's stand waits for its end (spot 2 of Toan's then)\n");
                 }
-                std::fprintf(stderr, "spawn: a join with no stand: player 2 is to stand at spot 2 of Toan's (%.0f %.0f %.0f)\n", header.stand_pos[0],
-                             header.stand_pos[1], header.stand_pos[2]);
+                std::fprintf(stderr, "spawn: a join with no stand: player 2 is to stand at spot 2 of Toan's (%.0f %.0f %.0f)\n", hers.pos[0], hers.pos[1],
+                             hers.pos[2]);
             }
         }
     }
@@ -1016,28 +999,19 @@ void TakeState(const std::vector<unsigned char> &state, bool own) {
     coop::SetPick(1, header.partner_choice, coop::MemberWhy::kNet);
 
     // coop-spawn: the host's stand for player 2 after the merge, or none (both copies alike).
-    for (int p = 3; p <= coop::kMaxPlayers; p++) { // coop-six6 (4h, S3): players 3-6's stands, or none (every copy alike)
-        coop::SpawnStand seat;
+    for (int p = 2; p <= coop::kMaxPlayers; p++) { // coop-six6 (4h, S3), R3 S7b item 3: players 2-6's stands, or none (every copy alike)
+        if (const ResyncStand &one = header.stands[p - 1]; one.set != 0) {
+            coop::SpawnStand stand;
 
-        if (header.seat_stand_set[p - 1] != 0) {
-            seat.set = true;
-            seat.map = header.seat_stand_map[p - 1];
-            std::memcpy(seat.pos, header.seat_stand_pos[p - 1], sizeof seat.pos);
-            seat.yaw = header.seat_stand_yaw[p - 1];
+            stand.set = true;
+            stand.map = one.map;
+            stand.arriver = one.arriver;
+            std::memcpy(stand.pos, one.pos, sizeof stand.pos);
+            stand.yaw = one.yaw;
+            coop::SpawnSetStandFor(p, stand, "the host's state");
+        } else {
+            coop::SpawnClearStandFor(p);
         }
-        coop::SpawnSetStandFor(p, seat, "the host's state");
-    }
-    if (header.stand_set) {
-        coop::SpawnStand stand;
-
-        stand.set = true;
-        stand.map = header.stand_map;
-        stand.arriver = header.stand_arriver;
-        std::memcpy(stand.pos, header.stand_pos, sizeof stand.pos);
-        stand.yaw = header.stand_yaw;
-        coop::SpawnSetStand(stand, "the host's state");
-    } else {
-        coop::SpawnClearStand();
     }
 
     // coop-mergestand: and Toan's spot, or none (both copies alike).
