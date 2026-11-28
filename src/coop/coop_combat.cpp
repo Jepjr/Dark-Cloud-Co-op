@@ -3513,7 +3513,10 @@ void RingJobLeftovers(int *loaded, int *shots, int *flashes) {
 }
 
 void CombatResetForSession() {
-    int lock = CurCombat().lock;
+    // (R3 lane D, Jep 11-28: player 2's combat record, slot 1, the one it always reset; players 3-6's are not reset here, as
+    // PartyResetForSession's bodies: a gap left with its own row)
+    BodyScope two(PlayerSlot(2));
+    int       lock = CurCombat().lock;
 
     g_heal.active = 0;
     g_trap_by_partner = false; // (R2 5c: shared, alike after a resync)
@@ -4457,12 +4460,6 @@ int _SET_STATUS_ERR(RS_STACKDATA *stack, int argument_count) {
 
 // coop-menus: player 2's overlay (coop_menu.cpp) uses an item and equips a weapon as the panel does.
 namespace coop {
-bool MenuPartnerUseItem(int item) {
-    int before = ItemCount(item);
-
-    UseItem(item);
-    return ItemCount(item) < before;
-}
 } // namespace coop
 
 namespace coop {
@@ -4721,7 +4718,11 @@ void DownTestTick() {
 }
 
 bool BothDown() {
-    return Enabled() && CurBody().loaded_chara >= 0 && (CurBody().down > 0 || !CurBody().visible) && !Mutated("bothdown");
+    // (R3 lane D, Jep 11-28: player 2's body record, slot 1, the one it always read. A gap, left for its own fix and row: with players 3-6
+    // the game over comes while player 3 still stands; on her copy apart slot 1 is her own record, she the resident.)
+    const Partner &two = g_bodies[PlayerSlot(2)];
+
+    return Enabled() && two.loaded_chara >= 0 && (two.down > 0 || !two.visible) && !Mutated("bothdown");
 }
 
 } // namespace coop

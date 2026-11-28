@@ -98,8 +98,3 @@ bool MenuGameHelp(int flag);
 void MenuGameHelpDrawn(int flag, int message);
 
 } // namespace coop
-
-// coop_combat.cpp: player 2's own item use and weapon equip.
-namespace coop {
-bool MenuPartnerUseItem(int item);
-} // namespace coop
