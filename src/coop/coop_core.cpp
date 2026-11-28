@@ -505,11 +505,19 @@ void SayUnscoped(const char *what, const void *from) {
     }
     if (g_unscoped_count < 512) {
         g_unscoped_said[g_unscoped_count++] = from;
-        std::fprintf(stderr, "scope: LINT: %s read %s at rva 0x%llx\n", what, std::strcmp(what, "resident's body") == 0 ? "in its own scope" : "outside a BodyScope",
-                     (unsigned long long) (reinterpret_cast<std::uintptr_t>(from) - base));
+        const char *where = std::strcmp(what, "resident's body") == 0 ? "in its own scope"
+                            : std::strstr(what, "talker") != nullptr     ? "outside a talker scope"
+                                                                         : "outside a BodyScope";
+        std::fprintf(stderr, "scope: LINT: %s read %s at rva 0x%llx\n", what, where, (unsigned long long) (reinterpret_cast<std::uintptr_t>(from) - base));
     }
 }
 } // namespace
+
+// R3 S7b item 4 (Jep 11-28): a town talker read outside any TalkerFor (coop_town.cpp Talker(), LiveTalker() with no live event): said
+// once per place, as a body read outside a BodyScope is, to find the reads that still take player 2 by default.
+__attribute__((noinline)) void SayUnscopedTalker(const char *what, const void *from) {
+    SayUnscoped(what, from);
+}
 
 namespace {
 Partner &OutsideAnyScope() {

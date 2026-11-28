@@ -246,6 +246,7 @@ inline int BodySlotOf(int player) {
 // globals) says its place once too ("scope: LINT: body read for the resident"); g_body_resident is set by the scope from the
 // resident's slot as the world's tick began (g_resident_slot_hint, coop_player.cpp: a lint's hint, not a rule).
 Partner &UnscopedBody();
+void SayUnscopedTalker(const char *what, const void *from); // R3 S7b item 4: a talker read outside a TalkerFor (coop_town.cpp)
 Partner &OddBody(); // (either case: said once per place; the body in scope, or slot 1 outside any)
 extern bool g_body_resident;
 extern int  g_resident_slot_hint;

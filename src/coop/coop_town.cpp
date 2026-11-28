@@ -272,8 +272,13 @@ RoomEvent g_room_events[coop::kMaxPlayers];
 int       g_talker_scope = 0;
 int       g_live_talker = 0; // the talker whose event the town's script engine runs now (0 none)
 
-int Talker() {
-    return g_talker_scope != 0 ? g_talker_scope : 2;
+// R3 S7b item 4 (Jep 11-28): outside a talker scope still player 2 (the record's default), said by the scope lint where it is read.
+__attribute__((noinline)) int Talker() {
+    if (g_talker_scope == 0) {
+        coop::SayUnscopedTalker("talker", __builtin_return_address(0));
+        return 2; // (the default talker, until R3 S7b item 4 folds the reads the lint names)
+    }
+    return g_talker_scope;
 }
 
 // R3 S7a (Jep): the player a town test hook moves or reads (its walk, its box, its talk spot, its trace): DC_COOP_TEST_HOOK_PLAYER, else
@@ -284,14 +289,29 @@ static int HookPlayer() {
     return named >= 1 && named <= coop::kMaxPlayers ? named : NetplayPairPartner();
 }
 
+// R3 S7b item 4 (Jep 11-28): the live event's talker, 0 with none: no default. Each reader says what "no live event" means (nothing of a
+// talker's runs, the game pad's player), where it took player 2's record before (her pad and bag tidied, her item put back on her hand,
+// every frame of an event of Toan's: no change seen, the record was off; the golden trace says so).
 int LiveTalker() {
-    return g_live_talker != 0 ? g_live_talker : 2;
+    return g_live_talker;
 }
+int g_stepped_talker = 0; // the talker whose pad and bag CoopTownLiveEventStepIn put in for this step (0 none): its StepOut's, though the event ends
+COOP_LOCAL(g_stepped_talker, "set by an event step's StepIn and cleared by its StepOut in the same call: never across a tick");
 
 RoomEvent &RoomEventOfScope() {
     return g_room_events[Talker() - 1];
 }
 #define g_room_event RoomEventOfScope()
+
+// R3 S7b item 4: whether any talker's room event (or talk from one) runs, players 2-6.
+bool AnyRoomEventOn() {
+    for (const RoomEvent &record : g_room_events) {
+        if (record.on) {
+            return true;
+        }
+    }
+    return false;
+}
 
 // A talker in scope, and its body (CurTown): players 3-6 their own slot, player 2's the partner slot.
 struct TalkerFor {
@@ -1704,7 +1724,7 @@ void TownCamStep(const InputPadState &pad) {
 
     // coop-pt1109b (Jep's 2026-11-09 playtest: "both outside: P2's camera doesn't move in when she talks to a villager, his does"): her
     // talk's camera (EdTalkMode, given hers) has her follow off and sits at the talk's offsets; it only steps (retail's TalkCamera Step(1)).
-    if (CoopTownHerTalkCamera() != nullptr) { // (stepped by her talk's own step: CoopTownHerTalkStepOut)
+    if (TalkerFor talker(coop::BodyPlayer()); CoopTownHerTalkCamera() != nullptr) { // (stepped by her talk's own step: CoopTownHerTalkStepOut; R3 S7b item 4: the walker's own talk: a talking walker is held, so meaning only)
         return;
     }
 
@@ -2199,7 +2219,7 @@ bool TownPlacePlayerAtPartner(float *out) {
             // its own talk camera, it takes the circle her camera walked with (its distance, height and angle: a talk leaves them) and stands
             // on it (SplitTalkCircleTick). The talk's end then cuts to the walking camera, as retail's does.
             // DC_COOP_MUTATE=split_talk_circle (twin): the talk's eye circle kept, as before.
-            g_split_talk.on = CoopTownHerTalkCamera() != nullptr && !Mutated("split_talk_circle");
+            g_split_talk.on = [] { TalkerFor talker(ViewTalker()); return CoopTownHerTalkCamera() != nullptr; }() && !Mutated("split_talk_circle"); // (R3 S7b item 4: this copy's own talk)
             g_split_talk.distance = hers->distance;
             g_split_talk.height = hers->height;
             g_split_talk.angle = hers->GetAngle();
@@ -2746,7 +2766,7 @@ void TownResetForSession() {
     // here drew its window from the old load's texture every frame ("gfx: a recorded draw names unavailable texture 0x1", about 100
     // times a tick on both copies, with her talk's state pointing into the old zone). DC_COOP_MUTATE=talk_kept_over_reset (twin): kept, as before.
     if (!Mutated("talk_kept_over_reset")) {
-        if (g_room_event.on || CoopTalkAny()) {
+        if (AnyRoomEventOn() || CoopTalkAny()) { // (R3 S7b item 4: any talker's, not player 2's alone)
             std::fprintf(stderr, "coop-talk: the session reset ends every talk and player 2's room event (the zone loads again)\n");
         }
         for (RoomEvent &record : g_room_events) { // (coop-six5 N2: every talker's)
@@ -4869,7 +4889,12 @@ static void IndoorHisClosetForTest() {
     static bool done = false;
     CCharacter *const toan = EdExchangeInfo.player;
 
-    if (after <= 0 || done || !g_room_event.on || !g_talks[TalkSlotOf()].on || NetplayLinkTick() - g_room_event.talk_tick < after || toan == nullptr || toan->frame == nullptr) {
+    if (after <= 0 || done) {
+        return;
+    }
+    TalkerFor talker(HookPlayer()); // (R3 S7b item 4: the hook player's talk, not player 2's by default)
+
+    if (!g_room_event.on || !g_talks[TalkSlotOf()].on || NetplayLinkTick() - g_room_event.talk_tick < after || toan == nullptr || toan->frame == nullptr) {
         return;
     }
     done = true;
@@ -5946,7 +5971,13 @@ void CoopTownEventInitOut(int player, bool started, bool talk) {
 bool CoopTownHerRoomEventOn() {
     // coop-six5 (houses prep): outside a talker's scope, the live event's talker's (a room's one script engine runs one walker's event at a
     // time: player 2's as before, players 3-6's once they stand in rooms; untestable until wave 4 takes their bodies indoors).
-    TalkerFor talker(g_talker_scope != 0 ? Talker() : LiveTalker());
+    // (R3 S7b item 4: with no live event and no talker in scope, none: no default talker)
+    const int who = g_talker_scope != 0 ? g_talker_scope : LiveTalker();
+
+    if (who == 0) {
+        return false;
+    }
+    TalkerFor talker(who);
 
     return g_room_event.on && !g_talks[TalkSlotOf()].on; // (coop-talks2: her talk is beside the room, not its script)
 }
@@ -5998,7 +6029,11 @@ static bool OwnMesHolds(int player) {
 static int g_her_sys_token = 0; // coop-eventslots: her message slot live around her own event's step
 
 void CoopTownLiveEventStepIn() {
-    TalkerFor live(LiveTalker()); // (coop-six5 N2: the live event's talker)
+    g_stepped_talker = LiveTalker(); // (R3 S7b item 4: none with no live event: an event of Toan's takes nobody's pad)
+    if (g_stepped_talker == 0) {
+        return;
+    }
+    TalkerFor live(g_stepped_talker); // (coop-six5 N2: the live event's talker)
     if (!g_room_event.on) {
         return;
     }
@@ -6023,7 +6058,14 @@ void CoopTownLiveEventStepIn() {
 }
 
 void CoopTownLiveEventStepOut() {
-    TalkerFor live(LiveTalker()); // (coop-six5 N2)
+    // (R3 S7b item 4: the talker StepIn put in, though its event ended in the step: its pad and bag back from the game's; nobody's with none)
+    const int stepped = g_stepped_talker;
+
+    g_stepped_talker = 0;
+    if (stepped == 0) {
+        return;
+    }
+    TalkerFor live(stepped); // (coop-six5 N2)
     RoomEventStepOut();
     CoopSysMesPlayerOut(g_her_sys_token); // coop-eventslots
     g_her_sys_token = 0;
@@ -6034,6 +6076,9 @@ void CoopTownLiveEventStepOut() {
 }
 
 void CoopTownLiveEventEnd(int result) {
+    if (LiveTalker() == 0) {
+        return; // (R3 S7b item 4: no live event of a talker's, nothing to end)
+    }
     TalkerFor live(LiveTalker()); // (coop-six5 N2)
     if (!g_room_event.on) {
         return;
@@ -6052,6 +6097,12 @@ void CoopTownLiveEventEnd(int result) {
 // window on her screen only (her copy lays it out from her own camera), and Toan walks on with his own camera (his events,
 // talks and doors wait, as through her room event: one talk at a time). The main character stays her body till it ends.
 bool CoopTownHerTalkFromEvent(int result) {
+    // (R3 S7b item 4: edit_in's room step asks it after the live event's step: that event's talker, not player 2 by default)
+    std::optional<TalkerFor> live;
+
+    if (g_talker_scope == 0 && LiveTalker() != 0) {
+        live.emplace(LiveTalker());
+    }
     if (!g_room_event.on || g_room_event.villager < 0 || result != ED_EVENT_RETURN_TALK) {
         return false;
     }
@@ -6093,6 +6144,12 @@ bool CoopTownEyeOnThisScreen() {
 }
 
 bool CoopTownHerTalkOn() {
+    // (R3 S7b item 4: outside a talker scope, the live event's talker's: edit_in's room step asks it after that event's step)
+    std::optional<TalkerFor> live;
+
+    if (g_talker_scope == 0 && LiveTalker() != 0) {
+        live.emplace(LiveTalker());
+    }
     return g_room_event.on && g_talks[TalkSlotOf()].on;
 }
 
@@ -6892,7 +6949,18 @@ bool CoopTownHerTalkPending() {
 
 // coop-talks2 twin DC_COOP_MUTATE=talks_one: his talk waits for hers (his walk sets none up), as coop-hertalk had it.
 bool CoopTownHisTalkWaits() {
-    return CoopTownHerTalkOn() && Mutated("talks_one");
+    // (R3 S7b item 4: any other talker's talk, players 2-6, not player 2's alone)
+    if (!Mutated("talks_one")) {
+        return false;
+    }
+    for (int p = 2; p <= coop::kMaxPlayers; p++) {
+        TalkerFor talker(p);
+
+        if (CoopTownHerTalkOn()) {
+            return true;
+        }
+    }
+    return false;
 }
 
 // Test hook (DC_COOP_TEST_HERTALK_SHOP=N, x-town-hershop): a plain talk's end as a keeper's: retail's shop result, shop N (no fixture has a keeper's talk at hand).
@@ -7911,6 +7979,8 @@ static void HerTalkAtTheSplit(bool walks) {
         }
         std::fflush(stderr);
     }
+    TalkerFor talker(ViewTalker()); // (R3 S7b item 4: this copy's own talk; player 1's copy drops player 2's, as before)
+
     if (!g_talks[TalkSlotOf()].on) {
         return;
     }
@@ -8063,9 +8133,13 @@ CCamera *CoopTownHerRoomEventCamera(CCamera *room) {
 
 const ED_EVENT_INFO *CoopTownRoomEventForToan(const ED_EVENT_INFO *event) {
     static ED_EVENT_INFO drawn;
-    TalkerFor            live(LiveTalker()); // (coop-six5 N2: the live event's talker's: Toan is not its player)
 
-    if (!CoopTownHerRoomEventOn() || event == nullptr) { // (coop-pt1108b: beside her talk the event is his, its player his)
+    if (LiveTalker() == 0 || event == nullptr) {
+        return event; // (R3 S7b item 4: no live event of a talker's: the event is Toan's own)
+    }
+    TalkerFor live(LiveTalker()); // (coop-six5 N2: the live event's talker's: Toan is not its player)
+
+    if (!CoopTownHerRoomEventOn()) { // (coop-pt1108b: beside her talk the event is his, its player his)
         return event;
     }
 
@@ -8268,10 +8342,10 @@ static void CaveDoorSquares() {
 // (twin): none.
 // coop-pt1108f (Jep's 11-09 playtest: no "!" over her head at the fishing sign, as he has at his): where her Cross would start one of the town's map events
 // as her own (HerTownEventAt's own test). DC_COOP_MUTATE=sign_nomark (twin): none.
-static bool HerSignMark(const ED_EVENT_PARAM &param) {
+static bool HerSignMark(const ED_EVENT_PARAM &param) { // (R3 S7b item 4: player 2's record by number, as the mark is hers: R5 folds the marks)
     static bool said = false;
-    const bool  there = !Mutated("sign_nomark") && !g_room_event.on && g_room_event.program != nullptr && param.kind == ED_EVENT_POINT_EVENT && param.point != nullptr &&
-                       param.point->side > 0 && !CoopWorldsApart() && CoopWorldsPartnerRoomEvent(g_room_event.program, param.point->side);
+    const bool  there = !Mutated("sign_nomark") && !g_room_events[kTownBodyPlayer - 1].on && g_room_events[kTownBodyPlayer - 1].program != nullptr && param.kind == ED_EVENT_POINT_EVENT && param.point != nullptr &&
+                       param.point->side > 0 && !CoopWorldsApart() && CoopWorldsPartnerRoomEvent(g_room_events[kTownBodyPlayer - 1].program, param.point->side);
 
     if (there && !said) {
         said = true;
@@ -8293,12 +8367,12 @@ void CoopTownDrawPartnerMark(CFrame *mark) {
                        (EdInteriorFlag == 0 ? EditMapInfo != nullptr && CoopTownPartnerPose(pos, rot) &&
                                                   EdGetEvent(EditMapInfo->work.events.points, EditMapInfo->event_count, &param, pos, rot, NowTime) != 0 &&
                                                   (AtCaveDoor(param) || HerSignMark(param))
-                                            : CoopTownIndoorWalks() && !g_room_event.on && !Mutated("roomevent_nomark") &&
-                                                  HerRoomPickupAt(g_room_event.program) >= 0 && CoopTownPartnerPose(pos, rot));
+                                            : CoopTownIndoorWalks() && !g_room_events[kTownBodyPlayer - 1].on && !Mutated("roomevent_nomark") &&
+                                                  HerRoomPickupAt(g_room_events[kTownBodyPlayer - 1].program) >= 0 && CoopTownPartnerPose(pos, rot));
 
     // (coop-xiaogap: the room's "!" said once per event it is over: x-room-cat's line)
     if (static int room_said = -1; drawn && EdInteriorFlag != 0) {
-        const int event = HerRoomPickupAt(g_room_event.program);
+        const int event = HerRoomPickupAt(g_room_events[kTownBodyPlayer - 1].program);
 
         if (event != room_said) {
             room_said = event;
@@ -9650,7 +9724,7 @@ void CoopTownStep() {
     // shown where it has her, as in a room (CoopTownInteriorStep). coop-eventslots: her own event in her parked slot too (its main character).
     // coop-daytrans: or held while she watches the time of day's scene (her body stood by its tick, CoopDayTransTick).
     // (coop-joinload, daytrans2's owed item, design for three: by the body's player, kTownBodyPlayer, not a literal index)
-    if ((g_room_event.on || CoopEventSlotParked(kTownBodyPlayer - 1) || CoopFishingOn(kTownBodyPlayer - 1) || CoopDayTransHoldsPlayer(kTownBodyPlayer)) && !CoopWorldsApart() &&
+    if ((g_room_events[kTownBodyPlayer - 1].on || CoopEventSlotParked(kTownBodyPlayer - 1) || CoopFishingOn(kTownBodyPlayer - 1) || CoopDayTransHoldsPlayer(kTownBodyPlayer)) && !CoopWorldsApart() &&
         CurTown().body != nullptr) {
         CoopFishingStepOthers(); // coop-eventslots: her own fishing, where her walk would run
         CurTown().body->GetPosition(CurTown().pos);
@@ -10279,14 +10353,23 @@ bool CoopTownRoomEventQueued(int event_no) {
 }
 
 void CoopTownTownEventStarts(int event_no) {
-    TalkerFor live(LiveTalker()); // (coop-six5 N2: the live event's talker)
+    // (R3 S7b item 4: with no talker's event live, nobody's in scope: the event is a talker's own only when it is that talker's live one)
+    std::optional<TalkerFor> live; // (coop-six5 N2: the live event's talker)
+
+    std::optional<coop::BodyScope> other; // (with none: player 1's event's other walker, OtherPlayerAt's, the pair partner)
+
+    if (LiveTalker() != 0) {
+        live.emplace(LiveTalker());
+    } else {
+        other.emplace(coop::PlayerSlot(NetplayPairPartner()));
+    }
     g_own_event_reader = 0;
     if (EdInteriorFlag != 0 || !Linked() || CoopWorldsApart() || EditMapInfo == nullptr || event_no <= 0 || !TownMapEvent(event_no) ||
         !CoopWorldsPartnerRoomEvent(EdEventData, event_no)) {
         return;
     }
 
-    const bool hers = g_room_event.on && !g_talks[TalkSlotOf()].on && g_room_event.event == event_no;
+    const bool hers = live.has_value() && g_room_event.on && !g_talks[TalkSlotOf()].on && g_room_event.event == event_no;
 
     if (!hers && Mutated("town_event_shared")) {
         return;
@@ -10512,6 +10595,9 @@ bool CoopTownOwnEventIsOthers() {
 int CoopTownEventPadPlayer() {
     if (const int parked = CoopEventSlotsStepPlayer(); parked > 0) { // coop-eventslots: a parked slot's event steps: its player's
         return parked;
+    }
+    if (LiveTalker() == 0) {
+        return NetplayGamePadPlayer(); // (R3 S7b item 4: no talker's event live: the game pad's player)
     }
     TalkerFor live(LiveTalker()); // (coop-six5 N2)
     if (g_room_event.pad_in && g_room_event.player > 0 && !Mutated("scriptmenu_owner_gamepad")) {
@@ -10822,12 +10908,37 @@ void CoopTownTownTalkTick() {
 // coop-roomevent: around a picture of her room event drawn on his copy (its sprites, item, windows, fade), out of sight.
 // coop-pt1108b (Jep's 11-08 playtest: P2 talking to the mayor, P1 opens the closet: no camera move on his screen, a black flash on hers): her talk is
 // beside the room, so a room event under it is his: its camera and pictures on his copy, out of sight on hers. DC_COOP_MUTATE=hisevent_as_hers (twin): as her event.
+// R3 S7b item 4 (Jep 11-28): this copy's own talker's talk (players 2-6 their own copy's; player 1's copy reads player 2's and hides nothing).
+// It read player 2's talk and hid on player 2's copy alone: player 3's copy drew Toan's closet over player 3's talk. (Twin below.)
+static int BesideTalkCopy() {
+    return Mutated("room_hide_pair_copies") ? 2 : ViewTalker();
+}
+
 static bool HisEventBesideHerTalk() {
+    TalkerFor talker(BesideTalkCopy());
+
     return g_room_event.on && g_talks[TalkSlotOf()].on && g_indoor.mode == 4 && !Mutated("hisevent_as_hers"); // ED_IN_MODE_EVENT
 }
 
-static bool RoomEventHide(int copy = 1) {
-    if (NetplayLocalPlayer() != copy || Mutated("roomevent_shown")) {
+// R3 S7b item 4 (Jep 11-28): another talker's room event (or talk from one) runs, one not this copy's own player's: its pictures out of sight
+// here. It read player 2's record and hid on player 1's copy alone, so player 3's copy drew player 2's event and player 3's event was hidden
+// on no copy. DC_COOP_MUTATE=room_hide_pair_copies (twin): player 2's alone, on player 1's copy alone, as before.
+static bool OthersRoomEventOn() {
+    const int local = NetplayLocalPlayer();
+
+    if (Mutated("room_hide_pair_copies")) {
+        return local == 1 && g_room_events[kTownBodyPlayer - 1].on;
+    }
+    for (int p = 2; p <= coop::kMaxPlayers; p++) {
+        if (p != local && g_room_events[p - 1].on) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool RoomEventHide(int copy = 0) { // (copy 0: any linked copy, the caller's rule names which)
+    if ((copy != 0 ? NetplayLocalPlayer() != copy : NetplayLocalPlayer() == 0) || Mutated("roomevent_shown")) {
         return false;
     }
 
@@ -10841,9 +10952,16 @@ static bool RoomEventHide(int copy = 1) {
 
 bool CoopTownRoomEventHiddenBegin() {
     if (HisEventBesideHerTalk()) {
-        return RoomEventHide(2);
+        const bool hidden = RoomEventHide(BesideTalkCopy());
+
+        if (static long long said = -1; hidden && said < 0) { // (test_six5's closet-beside-a-talk row reads it)
+            said = NetplayLinkTick();
+            std::fprintf(stderr, "coop-town: an event beside player %d's talk drawn out of sight on its copy at link tick %lld\n", BesideTalkCopy(), said);
+            std::fflush(stderr);
+        }
+        return hidden;
     }
-    return g_room_event.on && RoomEventHide();
+    return OthersRoomEventOn() && RoomEventHide();
 }
 
 // Her event's fade: from her event on, till the screen has cleared after it (its fade in runs on after the script ends).
@@ -10887,9 +11005,9 @@ bool CoopTownRoomFadeHiddenBegin() {
     his = HisEventBesideHerTalk() || (his && colour[3] > 0.0f);
     if (his) {
         hers = false;
-        return RoomEventHide(2);
+        return RoomEventHide(BesideTalkCopy());
     }
-    hers = g_room_event.on || (hers && colour[3] > 0.0f);
+    hers = OthersRoomEventOn() || (hers && colour[3] > 0.0f);
     return hers && RoomEventHide();
 }
 
@@ -10898,8 +11016,8 @@ void CoopTownRoomEventHiddenEnd(bool hidden, bool frame_end) {
         return;
     }
     gfx::SetRenderTarget(g_talk_previous);
-    if (frame_end) {
-        g_room_event.frames_hidden++;
+    if (const int live = LiveTalker(); frame_end && live != 0) {
+        g_room_events[live - 1].frames_hidden++; // (R3 S7b item 4: the live event's talker's count)
     }
 }
 
