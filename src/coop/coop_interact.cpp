@@ -3545,6 +3545,20 @@ bool DoorExt(int id) {
     }
 }
 
+// coop-v03-doorfix (Jep 11-28, test_xiaogap's his jump OUT OF SYNC at 180, red on the v0.3 pin): retail's CRunScript() leaves end, result,
+// frame, prog and code unset, and a run is made as DoorRun{} (a temporary on the stack): its result, summed in the shared g_doors
+// (DoorSum) until the script returns, was each copy's stack garbage (0 on his copy, 0x479a60 on hers). Made known here, every copy alike.
+CRunScript FreshRunScript() {
+    CRunScript vm;
+
+    vm.end = 0;
+    vm.result = 0;
+    vm.frame = nullptr;
+    vm.prog = nullptr;
+    vm.code = nullptr;
+    return vm;
+}
+
 struct DoorRun {
     bool           on = false;
     bool           started = false; // its first step ran (run); later ones resume
@@ -3556,7 +3570,7 @@ struct DoorRun {
     int            item = -1;
     bool           shared = false;
     int            ticks = 0;
-    CRunScript     vm;
+    CRunScript     vm = FreshRunScript();
     RS_STACKDATA   stack[kDoorStack] = {};
     RS_CALLDATA    call[kDoorCalls] = {};
     BT_OBJ_HANDLE  handles[32] = {};
@@ -5223,6 +5237,9 @@ bool CharaSpotStart(int player, CDungeonEventData *state, int member) {
     BodyScope user(ScopeSlotOf(player)); // (R3 lane D, Jep 11-28: the user's body through its run's first step, as the door's tick scopes it)
     DoorTables(std::min(EdEventScript.ext_func_num, kDoorExts));
     door = DoorRun{};
+    if (Mutated("door_result_unset")) { // (twin: each copy's own value in the unset result, as the stack's garbage was)
+        door.vm.result = NetplayLocalPlayer() * 0x10001;
+    }
     door.on = true;
     door.spot = true;
     door.member = member;
@@ -5590,7 +5607,10 @@ void BoneDoorTest() {
             CharaMain.SetPosition(door->pos);
             sceVu0CopyVector(CharaMain.pos, door->pos);
         }
-        std::fprintf(stderr, "coop-debug: bonedoor: clock %lld: key %d in the ring, player %d on event %s\n", (long long) clock, key, who, door->event->name);
+        // (coop-v03-bonedoorlog, Jep 11-28: DC_COOP_BONEDOOR_WHO unset, 0, is player 1; since 5c2e0ea84 the line said "player 0" and
+        // test_skeldoor's placement check never matched. DC_COOP_MUTATE=bonedoor_who_raw (twin): the raw value, as then.)
+        std::fprintf(stderr, "coop-debug: bonedoor: clock %lld: key %d in the ring, player %d on event %s\n", (long long) clock, key,
+                     who >= 1 || Mutated("bonedoor_who_raw") ? who : 1, door->event->name);
     } else if (clock == at + 50 && door != nullptr && !lock && who == 0) {
         sceVu0CopyVector(CurBody().pos, door->pos);
         std::fprintf(stderr, "coop-debug: bonedoor: clock %lld: partner on event %s\n", (long long) clock, door->event->name);
