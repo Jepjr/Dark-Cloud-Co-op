@@ -150,7 +150,7 @@ void Hold(bool hold) {
                  InOwnPrompt(p) ? std::string("in ") + own + " prompt" : InMenu(p) ? std::string("in ") + own + " menu" :
                  ElementRingOpen(p) ? std::string("in ") + own + " element ring" : CoopWorldsQuestionHolds(p - 1) ? "in a question" : "playing");
     }
-    std::fprintf(stderr, "coop-pause: the world %s (%s)\n", hold ? "holds" : "runs", line.c_str());
+    std::fprintf(stderr, "coop-pause: the world %s (%s) at link tick %lld\n", hold ? "holds" : "runs", line.c_str(), (long long) NetplayLinkTick());
 }
 
 // Test hook (DC_COOP_PAUSEHIT=P:T:DAMAGE): at T ticks of the menu presses' clock (netplay's test hook), a hit
@@ -449,8 +449,14 @@ bool PauseZoneHeld() {
     // world's own step, so with a menu carried across the join the hold kept it false and the hold stood: the joiner landed in a world held
     // till he closed it, the opener out of all harm. Linked in the lockstep a player whose body plays is here, on one tick on every copy.
     // DC_COOP_MUTATE=join_menu_holds_world (twin): as before.
-    const bool joined = NetplayLinkUp() && !CoopWorldsApart() && NetplayTestLockstepFrom() >= 0 && NetplayLinkTick() >= NetplayTestLockstepFrom() &&
-                        !Mutated("join_menu_holds_world");
+    // coop-v03-holdfix (soak seed 20261128417, Jep 11-28): "in the lockstep" was this copy's own catch-up lockstep (NetplayTestLockstepFrom), a
+    // fact of one copy: a star joiner's copy had one from its J, the host and a player 2 linked from the start none. With players 1 and 2 in
+    // their menus player 3 counted here (playing: the world runs) on its own copy alone, the world stepped there only and player 3's body
+    // parted. Now each player is in the lockstep by the copy set's schedule at this tick (NetplayInCopySet): its J, the same tick on every copy.
+    // DC_COOP_MUTATE=join_here_own_lockstep (twin): this copy's own lockstep, as before.
+    const bool own_lockstep = Mutated("join_here_own_lockstep");
+    const bool linked       = NetplayLinkUp() && !CoopWorldsApart() && !Mutated("join_menu_holds_world") &&
+                        (!own_lockstep || (NetplayTestLockstepFrom() >= 0 && NetplayLinkTick() >= NetplayTestLockstepFrom()));
     // coop-localfix (Jep, 2026-10-26: "both players being in the triangle menu didnt pause the game in the dungeon"): every player of
     // the zone in a menu holds it too, as one player's menu does in the game alone; a pause was needed before. DC_COOP_MUTATE=menus_run
     // (twin): menus alone never hold it, as before.
@@ -463,7 +469,8 @@ bool PauseZoneHeld() {
 
     for (int p = 1; p <= kMaxPlayers && held; p++) {
         const bool old_seat = p >= 3 && seats_only;
-        const bool here = InZone(p) || (!old_seat && joined && PlayerBodyPlays(p));
+        const bool joined = linked && (own_lockstep || NetplayInCopySet(p));
+        const bool here   = InZone(p) || (!old_seat && joined && PlayerBodyPlays(p));
 
         if (!here || (p >= 3 && Mutated("pause_two_only"))) { // (twin: as with two players)
             continue;

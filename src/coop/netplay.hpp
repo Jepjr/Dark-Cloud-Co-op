@@ -454,6 +454,7 @@ int         NetplayDatagramPlayer();  // coop-six wave 4 (4g): the player whose 
 int         NetplayWorldsPeer();      // R3 S9a: the worlds' pair layer's other end by its player (peer 0's: a host's pair partner, a joiner's host)
 bool        NetplaySendToPlayer(int player, const void *data, std::size_t size); // coop-six wave 4 (4g): the host: to player p's copy
 bool        NetplayPlayerInCopies(int player); // coop-six wave 4 (S2): player p's copy plays in this copy's lockstep at its tick (every copy alike)
+bool        NetplayInCopySet(int player); // coop-v03-holdfix: player p in the copy set by its schedule at this tick (every copy alike, no test switch)
 // The lobby's start hands a Multi screen seat on this PC to its own window (Jep, 2026-11-01): once this copy hosts, a copy
 // starts for that seat, joining as identity on controller pad alone; this copy keeps host_pad.
 void        NetplayLobbyHandOff(int seat, int host_pad, int pad, std::uint64_t identity);

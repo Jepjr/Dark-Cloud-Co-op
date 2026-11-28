@@ -352,6 +352,13 @@ bool StarCopiesAt(std::int64_t tick) {
 }
 } // namespace netplay_internal
 
+// coop-v03-holdfix (netplay.hpp): player's copy is in the lockstep's copy set at this tick by the schedule alone (CopiesAt), the same answer on
+// every copy at every tick (a joiner's from its J); false while unlinked.
+bool NetplayInCopySet(int player) {
+    using namespace netplay_internal;
+    return g_link.up && player >= 1 && player <= coop::kMaxPlayers && (CopiesAt(g_link.tick) & CopyBit(player)) != 0;
+}
+
 // R2's registry (Jep 11-26, r2-design 1.4): the copy set as one block, "copyset" (not "members": that is the party members' part).
 // CopySetTake: the schedule at tick at, the changes at or before it collapsed into the set in force (from at), then each change due past
 // it, as (from int64, copies byte) records. CopySetPut: R1's reader of those records (MembersTakeRecorded). A star join's recording
