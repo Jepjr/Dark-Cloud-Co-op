@@ -132,6 +132,66 @@ def read_registry(src):
     return reg, by, blocks
 
 
+# Game classes read and found plain data (no pointer, no constructor leaving a field unset): CGamePad (gamepad.hpp: ints and pad bytes).
+SAFE_GAME_CLASSES = ('CGamePad',)
+
+
+def raw_pointer_members(src):
+    """R2 5d (Jep 11-28): the COOP_SHARED(x) blocks (summed as raw bytes) whose type, a struct of src/coop, holds a pointer-typed member
+    (its own or a member struct's): an address is each copy's own (a heap object), a build's (a code or arena address) or set by one
+    copy's own load, never the meaning the copies share (g_span_*, g_door_exts, a CCharacter* parted copies on 11-28). Sum its
+    meaning (COOP_SHARED_SUM: an offset, an index, an identity) or make it LOCAL. A top-level pointer is refused at compile time."""
+    d = os.path.join(src, 'coop')
+    texts = {}
+    for name in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+        if name.endswith(('.cpp', '.hpp')):
+            with open(os.path.join(d, name), 'r', errors='replace') as f:
+                texts[name] = re.sub(r'//[^\n]*', '', f.read())
+    every = '\n'.join(texts.values())
+
+    def body(file, struct):  # (its definition in that file first, else any)
+        for text in (texts.get(file, ''), every):
+            m = re.search(r'\bstruct\s+' + struct + r'\s*(?::[^{;]*)?\{', text)
+            if m:
+                i, depth = m.end(), 1
+                while depth and i < len(text):
+                    depth += {'{': 1, '}': -1}.get(text[i], 0)
+                    i += 1
+                return text[m.end():i - 1]
+        return None
+
+    def pointers(file, struct, seen):
+        b = body(file, struct)
+        if b is None or struct in seen:
+            return []
+        out = []
+        for stmt in b.split(';'):
+            s = stmt.strip()
+            if '(' in s.split('=')[0] and not re.search(r'\(\s*\*', s):
+                continue  # (a member function)
+            if re.search(r'\*\s*\w+\s*(\[[^\]]*\])*\s*(=.*)?$', s, re.S) or re.search(r'\(\s*\*\s*\w+', s):
+                out.append(f'{struct}: {" ".join(s.split())[:80]}')
+            elif re.match(r'^(?:const\s+)?C[A-Z]\w*(?:<[^>]*>)?\s+\w', s) and not re.match(r'^(?:const\s+)?(?:' + '|'.join(SAFE_GAME_CLASSES) + r')\b', s):
+                # (a game class by value: CDataAlloc2's base, CRunScript's result: pointers, and fields its constructor leaves unset)
+                out.append(f'{struct}: {" ".join(s.split())[:80]} (a game class)')
+            else:
+                m = re.match(r'^(?:const\s+)?([A-Z]\w*)\s+\w+', s)
+                if m:
+                    out += pointers(file, m.group(1), seen | {struct})
+        return out
+
+    found = []
+    for file, text in texts.items():
+        for m in re.finditer(r'^\s*COOP_SHARED\((\w+)\)', text, re.M):
+            var = m.group(1)
+            decl = re.search(r'^\s*(?:static\s+|alignas\(\d+\)\s+)*(?:const\s+)?([A-Z]\w*)(<[^>]*>)?\s+' + var + r'\b', text, re.M)
+            if decl and re.match(r'C[A-Z]', decl.group(1)):
+                found.append(f'{file}:{var}: a game class by value ({decl.group(1)})')
+            elif decl:
+                found += [f'{file}:{var}: {p}' for p in pointers(file, decl.group(1), frozenset())]
+    return found
+
+
 def coop_static(norm, label):
     """A co-op module's namespace-scope static as the registry names it, (file, name), or None (another object, a function's
     static, a guard variable, a registration's own object). A piece of a global the optimizer split ("g_moon (.0)") is its global."""
@@ -250,6 +310,8 @@ def main():
         refused += [f'the co-op static {k} is in the state set by the allow list: register it (COOP_SHARED beside it) and drop the line' for k in names(by_allow)]
         refused += [f'{f}:{n} is carried by "{b}", which no COOP_STATE("{b}", ...) registers' for (f, n), b in sorted(carried_by.items()) if b not in block_names]
         refused += [f'{k}: registered but no static of that name in that file (renamed? the line goes with it)' for k in names(set(registry) - seen - DEV_ONLY)]   # (DEV_ONLY: not in a published build's link)
+        refused += [f'{p}: a pointer in a block summed as raw bytes (R2 5d): sum its meaning (COOP_SHARED_SUM) or make it LOCAL'
+                    for p in raw_pointer_members(args.src)]
         refused += [f'statelint-baseline.txt names {k}, which is {"registered" if tuple(k.split(":", 1)) in registry else "gone"}: delete the line'
                     for k in sorted(baseline) if tuple(k.split(':', 1)) in registry or tuple(k.split(':', 1)) not in seen]
         if os.environ.get('DCO_STATELINT_WRITE') == '1':   # (a baseline made again: every co-op static seen with no class, one a line)

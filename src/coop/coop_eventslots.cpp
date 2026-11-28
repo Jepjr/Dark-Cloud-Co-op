@@ -314,9 +314,31 @@ std::uint32_t ParkedSum(int k) {
 }
 COOP_SHARED_SUM(g_parked, ParkedSum);
 Buffers g_buffers[coop::kMaxPlayers];
-COOP_SHARED(g_buffers);
 Buffers g_town_buffers; // the town's, while a live own event uses a player's arena
-COOP_SHARED(g_town_buffers);
+// (R2 5d, Jep 11-28: an address is no meaning the copies share; DC_COOP_MUTATE=raw_pointer_sums (twin, the golden trace's switch): raw bytes, as before): an arena by what it holds (its use, its limit, where its base stands past its buffer), not where it is.
+void AllocAdd(coop::state::Fnv &sum, const CDataAlloc2<1> &a) {
+    sum.Add(a.base != nullptr), sum.Add(a.used), sum.Add(a.limit);
+    sum.Add(a.base != nullptr && a.buffer != nullptr ? (long long) (a.base - a.buffer) : -1LL);
+}
+std::uint32_t BuffersSum(const Buffers &b) {
+    coop::state::Fnv sum;
+
+    if (Mutated("raw_pointer_sums")) {
+        sum.Bytes(&b, sizeof b);
+        return sum.value;
+    }
+    sum.Add(b.valid);
+    AllocAdd(sum, b.villager), AllocAdd(sum, b.event), AllocAdd(sum, b.extra);
+    return sum.value;
+}
+std::uint32_t PlayerBuffersSum(int k) {
+    return BuffersSum(g_buffers[k]);
+}
+std::uint32_t TownBuffersSum(int) {
+    return BuffersSum(g_town_buffers);
+}
+COOP_SHARED_SUM(g_buffers, PlayerBuffersSum);
+COOP_SHARED_SUM(g_town_buffers, TownBuffersSum);
 Fishing g_fishing[coop::kMaxPlayers];
 // (its draw counts left out as a parked slot's: frames_hidden/_shown are this copy's pictures of their fishing)
 // Test hook (DC_COOP_TEST_FISH_SUMS=1): at each sum of a fishing set made, each of its ranges' own sum (one over 64 bytes a sum each
@@ -380,7 +402,17 @@ alignas(64) unsigned char g_parked_arena[coop::kMaxPlayers][kArenaBytes];
 COOP_SHARED(g_parked_arena);
 CDataAlloc2<1>            g_parked_alloc[coop::kMaxPlayers] = {CDataAlloc2<1>(-1), CDataAlloc2<1>(-1), CDataAlloc2<1>(-1),
                                                                CDataAlloc2<1>(-1), CDataAlloc2<1>(-1), CDataAlloc2<1>(-1)};
-COOP_SHARED(g_parked_alloc);
+std::uint32_t ParkedAllocSum(int k) { // (R2 5d, Jep 11-28: an address is no meaning the copies share; DC_COOP_MUTATE=raw_pointer_sums (twin, the golden trace's switch): raw bytes, as before)
+    coop::state::Fnv sum;
+
+    if (Mutated("raw_pointer_sums")) {
+        sum.Bytes(&g_parked_alloc[k], sizeof g_parked_alloc[k]);
+    } else {
+        AllocAdd(sum, g_parked_alloc[k]);
+    }
+    return sum.value;
+}
+COOP_SHARED_SUM(g_parked_alloc, ParkedAllocSum);
 alignas(16) unsigned char g_parked_camera[coop::kMaxPlayers][sizeof(CCameraFollow)];
 COOP_SHARED(g_parked_camera);
 int g_stepping = 0;     // the player (1 up) whose parked event steps or draws now
@@ -2353,9 +2385,23 @@ struct Pond {
     long long stepped = -1;
 };
 Pond g_ponds[kMostPonds];
-COOP_SHARED(g_ponds);
 alignas(64) unsigned char g_pond_arena[kMostPonds][kPondBytes];
 COOP_SHARED(g_pond_arena);
+// (R2 5d, Jep 11-28: an address is no meaning the copies share; DC_COOP_MUTATE=raw_pointer_sums (twin, the golden trace's switch): raw bytes, as before): its fish and walls by where they stand in its own arena.
+std::uint32_t PondSum(int k) {
+    coop::state::Fnv sum;
+    Pond             p = g_ponds[k];
+    const auto       at = [k](const void *q) { return q == nullptr ? -1LL : (long long) ((const unsigned char *) q - g_pond_arena[k]); };
+
+    if (!Mutated("raw_pointer_sums")) {
+        sum.Add(at(p.fish)), sum.Add(at(p.walls));
+        p.fish = nullptr;
+        p.walls = nullptr;
+    }
+    sum.Bytes(&p, sizeof p);
+    return sum.value;
+}
+COOP_SHARED_SUM(g_ponds, PondSum);
 CCPoly g_pond_polys[kPondMostWalls + 64]; // (scratch: the area's polygons as the ground gives them, before the copy)
 COOP_LOCAL(g_pond_polys, "scratch the pond's walls are read into before their copy in its arena");
 bool   g_pond_joined[coop::kMaxPlayers] = {}; // the board read just joined a pond: _INIT_FISH leaves its fish where they swim

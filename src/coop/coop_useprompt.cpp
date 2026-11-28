@@ -195,7 +195,19 @@ struct Prompt {
 };
 
 Prompt        g_prompts[kMaxPlayers]; // coop-six: by player number - 1
-COOP_SHARED(g_prompts);
+// (R2 5d, Jep 11-28: an address is no meaning the copies share; DC_COOP_MUTATE=raw_pointer_sums (twin, the golden trace's switch): raw bytes, as before): its map by whether it is the floor's (NowDngMap).
+std::uint32_t PromptSum(int k) {
+    state::Fnv sum;
+    Prompt     p = g_prompts[k];
+
+    if (!Mutated("raw_pointer_sums")) {
+        sum.Add(p.map == nullptr ? 0 : p.map == NowDngMap ? 1 : 2);
+        p.map = nullptr;
+    }
+    sum.Bytes(&p, sizeof p);
+    return sum.value;
+}
+COOP_SHARED_SUM(g_prompts, PromptSum);
 
 // coop-wave2 (localaudit 3.5, Jep-approved Wave 2: prompts local): linked together, a prompt's hand (its cursor on a choice's rows or
 // the gate's) and the press that moves it on (a read message's Cross, a row's Cross, a Circle, the gate's pick, a town door's message

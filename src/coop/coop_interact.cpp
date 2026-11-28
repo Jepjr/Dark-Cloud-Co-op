@@ -3217,9 +3217,32 @@ COOP_SHARED(g_cave_key_user);
 // item"): player 1's opens from DunMoveChara's Square at a slot that wants an item, steps on pad 1 in MenuTick, and
 // while open MenuFilterPort keeps his pad from the game (Toan stands). g_who names the one a call is about.
 KeyPick g_picks[kMaxPlayers]; // coop-six: by player number - 1
-COOP_SHARED(g_picks);
+// (R2 5d, Jep 11-28: an address is no meaning the copies share; DC_COOP_MUTATE=raw_pointer_sums (twin, the golden trace's switch): raw bytes, as before): its event by its script, as DoorSum's.
+std::uint32_t PickSum(int k) {
+    state::Fnv sum;
+    KeyPick    p = g_picks[k];
+
+    if (!Mutated("raw_pointer_sums")) {
+        sum.Add(p.event != nullptr ? p.event->script_no : -1);
+        p.event = nullptr;
+    }
+    sum.Bytes(&p, sizeof p);
+    return sum.value;
+}
+COOP_SHARED_SUM(g_picks, PickSum);
 int     g_who = 2;
-COOP_SHARED(g_who);
+// R2 5d (Jep 11-28): the door and picker helpers' user (a call's selector: each run, pick and answer sets it before its steps, as
+// coop_useprompt's g_who; its value between calls history, set on one copy alone apart). Carried, summed as nothing. Twin
+// raw_pointer_sums: summed, as before.
+std::uint32_t WhoSum(int) {
+    state::Fnv sum;
+
+    if (Mutated("raw_pointer_sums")) {
+        sum.Add(g_who);
+    }
+    return sum.value;
+}
+COOP_SHARED_SUM(g_who, WhoSum);
 
 KeyPick &Cur() {
     return g_picks[g_who - 1];
@@ -3681,8 +3704,7 @@ std::uint32_t DoorSum(int k) {
 COOP_SHARED_SUM(g_doors, DoorSum);
 void SpotJumpPlace(int player, const DoorRun &door); // coop-xiaogap2 (below)
 void SpotJumpPoseEnd(int player);
-int (*g_door_exts[kDoorExts])(RS_STACKDATA *, int) = {};
-COOP_SHARED(g_door_exts);
+int (*g_door_exts[kDoorExts])(RS_STACKDATA *, int) = {}; // (summed by DoorExtsSum, below kDoorWraps)
 bool g_door_refused = false;
 COOP_LOCAL(g_door_refused, "a call's: a door step's refusal, false again at each StepDoor");
 
@@ -3708,6 +3730,18 @@ constexpr std::array<int (*)(RS_STACKDATA *, int), sizeof...(N)> DoorWraps(std::
 }
 
 const auto kDoorWraps = DoorWraps(std::make_integer_sequence<int, kDoorExts>{});
+// (R2 5d, Jep 11-28: an address is no meaning the copies share; DC_COOP_MUTATE=raw_pointer_sums (twin, the golden trace's switch): raw bytes, as before): each slot by whether it holds its own wrapper (DoorTables), not the code address (a build's own).
+std::uint32_t DoorExtsSum(int k) {
+    state::Fnv sum;
+
+    if (Mutated("raw_pointer_sums")) {
+        sum.Add(g_door_exts[k]);
+    } else {
+        sum.Add(g_door_exts[k] == nullptr ? 0 : g_door_exts[k] == kDoorWraps[k] ? 1 : 2);
+    }
+    return sum.value;
+}
+COOP_SHARED_SUM(g_door_exts, DoorExtsSum);
 
 void DoorTable(int i, int (*fn)(RS_STACKDATA *, int)) {
     g_door_real[i] = fn;

@@ -198,6 +198,12 @@ namespace coop::state {
 namespace {
 
 // Step 4: the shared raw blocks the registry's sum reads (in walk order), and each one's element count and stride.
+// (A LOCAL or CONST block is never read here, nor its count: only Shared ones. But the sum depends on the build's layout: the raw
+// arena blocks (eventslots' g_slot_bytes, g_parked_arena, g_parked_camera, g_world_bytes, g_pond_arena, g_sys_slot, and the
+// fishing set and window g_fishing sums by bytes) hold game objects whose pointers point into those arenas at the image's fixed
+// addresses: alike on every copy of one build, moved by any static added anywhere (Jep 11-28, R2 5d: a COOP_LOCAL added alone
+// changed main's stage 1/3 sums from tick 60). So a golden sum trace across two builds compares blocks (the registry lines at a
+// knock), not whole sums.)
 bool RawSummed(const Block *b) {
     if (b->at == nullptr || b->cls != Class::Shared || b->carried_by != nullptr) {
         return false;

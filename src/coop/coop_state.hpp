@@ -144,6 +144,8 @@ struct Fnv {
 // A co-op static's class (one a line, after its definition, in its namespace; the name as the source names it).
 #define COOP_SHARED(var)                                                                                                       \
     static_assert(std::is_trivially_copyable_v<std::remove_all_extents_t<decltype(var)>>, #var ": the state set copies it as bytes"); \
+    static_assert(!std::is_pointer_v<std::remove_all_extents_t<decltype(var)>>,                                                   \
+                  #var ": an address summed as raw bytes (R2 5d): sum its meaning (COOP_SHARED_SUM) or make it COOP_LOCAL");          \
     COOP_STATE(#var, .order = 1000, .at = (void *) &(var), .size = sizeof(var), .count = (int) std::extent_v<decltype(var)>)
 // A shared raw block the checksum reads through fn (std::uint32_t fn(int element)): its other bytes are each copy's own (heap
 // pointers, staging), carried by the set all the same (their keep-own hooks put them back).
