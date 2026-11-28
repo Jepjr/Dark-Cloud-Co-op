@@ -3131,6 +3131,8 @@ void CombatTestTick() {
     if (test == nullptr) {
         return;
     }
+    // (R3 lane D, Jep 11-28: the combat bot plays player 2's body, slot 1, the one every check below always read: one scope for all)
+    BodyScope two(PlayerSlot(2));
 
     g_bot.test = test;
 
