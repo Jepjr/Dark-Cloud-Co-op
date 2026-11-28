@@ -103,6 +103,7 @@
 #include "coop/coop_interact.hpp"
 #include "coop/coop_inventory.hpp"
 #include "coop/coop_prompt.hpp" // coop-atlaswap: PromptTradeForTest
+#include "coop/coop_player.hpp" // R3 S9c: ResidentPlayer
 #include "coop/coop_worlds.hpp"
 #include "editpartsinfo.hpp" // coop-r265: the Georama board (a test hook)
 #include "memcard.hpp"       // coop-r265: BtEditPartsInfo, MenuAtoraSel
@@ -163,21 +164,43 @@ COOP_LOCAL(g_on_gate_near, "a test's hook or line (this copy's)");
 bool    g_on_gate_held = false;
 COOP_LOCAL(g_on_gate_held, "a test's hook or line (this copy's)");
 
-// The driver's other player (DC_COOP_DUNTEST_WHO names the user, players 1-6): player 2 beside player 1's run, else player 1.
+// The driver's other player (DC_COOP_DUNTEST_WHO names the user, players 1-6): player 2 beside player 1's run, else player 1; in a group
+// without player 1 (R3 S9c, Jep: the host-less group's own gate, DC_COOP_DUNTEST_THEN) the lowest other player of the group.
 // (coop-sixlintdown: the user any player; it was the pair's other, 1 or 2)
 int Other() {
+    if (g_test.who != 1 && NetplayGroupResident() >= 2) {
+        for (int p = 2; p <= kMaxPlayers; p++) {
+            if (p != g_test.who && NetplaySeatPlays(p)) {
+                return p;
+            }
+        }
+    }
     return g_test.who == 1 ? 2 : 1;
+}
+
+// R3 S9c (Jep): the player whose member the game's globals hold on this copy (player 1, or the leader of a group without him on a floor):
+// its place is the game's player's, every other player's its body's. It was player 1 alone: the host-less group's leader was put by its
+// hidden body, the game's player left where it stood.
+static bool InGlobals(int who) {
+    const int resident = ResidentPlayer();
+
+    return who == (resident >= 1 ? resident : 1);
 }
 
 // (coop-sixlintdown: player 1 the game's own, players 2-6 their own body)
 float *UserPos(int who) {
-    return who == 1 ? CharaMain.pos : g_bodies[BodySlotOf(std::clamp(who, 2, (int) kMaxPlayers))].pos;
+    return InGlobals(who) ? CharaMain.pos : g_bodies[PlayerSlot(std::clamp(who, 2, (int) kMaxPlayers))].pos;
+}
+
+// The pair's body the driver waits on (R3 S9c): the user's or the other's, whichever is not the game's player.
+static int PairBodyPlayer() {
+    return InGlobals(g_test.who) ? Other() : g_test.who;
 }
 
 void PutAt(int who, const float *at) {
-    BodyScope body(ScopeSlotOf(who));
+    BodyScope body(PlayerSlot(std::clamp(who, 1, (int) kMaxPlayers)));
 
-    if (who == 1) {
+    if (InGlobals(who)) {
         float to[4] = {at[0], at[1], at[2], 1.0f};
 
         CharaMain.SetPosition(to);
@@ -963,6 +986,18 @@ void Descend(int floor) {
         ticks = 0;
         ready_fired = false;
     }
+    // R3 S9c (Jep): DC_COOP_DUNTEST_THEN=P: once this copy's group plays without player 1 with P its leader the game's player (every copy of
+    // the group on one tick), P is the user and the gate is taken again (its next floor): the host-less group's own gate.
+    static const int then = TestEnvInt("DC_COOP_DUNTEST_THEN", 0);
+    static bool      then_done = false;
+
+    if (then >= 2 && !then_done && !apart && CoopWorldsGroupResident() == then) {
+        then_done = true;
+        g_test.who = then;
+        ready_fired = false;
+        std::fprintf(stderr, "duntest: descend: floor %d: the group without player 1, player %d the game's player: player %d takes the gate next\n",
+                     (int) UserStatus->cur_floor, then, then);
+    }
 
     if (!CoopPlainPlay()) {
         return;
@@ -1058,6 +1093,8 @@ void Descend(int floor) {
         // coop-dungeonreds (x-dungeon-descent-together-p2, menu-p2: floors 0 1 only): and past every arrival walk-in (a merge's
         // walker plays its own entrance in arrival order, 600+ ticks for the second): put on the gate while hers still played, she was
         // walked back to its way in and her Crosses there opened no gate.
+        BodyScope pair(PlayerSlot(PairBodyPlayer())); // (R3 S9c: the default scope's, player 2's, which is the game's player's in her group)
+
         if (ready_fired || FloorIntro() || CurBody().chara == nullptr || !CurBody().visible || NetplayStateLoadPending() ||
             (fixture && !NetplayStateFileLoaded()) || ZoneTestPending() || ArrivalWalkPlayer() != 0) {
             return;
@@ -1076,6 +1113,8 @@ void Descend(int floor) {
 
     CDungeonEventData *lock = SlotNamed("gatekey");
     CDungeonEventData *out = lock != nullptr ? WayOut(*lock) : SlotNamed("out");
+
+    BodyScope pair(PlayerSlot(PairBodyPlayer())); // (R3 S9c, as above)
 
     if (out == nullptr || (!apart && !alone && CurBody().chara == nullptr)) {
         std::fprintf(stderr, "duntest: descend: no way out on floor %d (partner %d)\n", (int) UserStatus->cur_floor, CurBody().chara != nullptr ? 1 : 0);

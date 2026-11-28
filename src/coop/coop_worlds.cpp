@@ -10233,9 +10233,18 @@ void CallTick() {
     const int rows = c.force >= 0 ? 3 : 2;
 
     if (test != nullptr) {
-        yes = c.shown == answer_at && std::strncmp(test, "yes", 3) == 0;
-        no = c.shown == answer_at && std::strncmp(test, "no", 2) == 0;
-        swap = c.shown == answer_at && c.force >= 0 && std::strncmp(test, "swap", 4) == 0;
+        // (R3 S9c, Jep: DC_WORLDS_TEST_CALL=a,P:b,...: a call from player P takes the answer after "P:", every other call the bare one)
+        const char *answer = test;
+
+        for (const char *t = test; t != nullptr && *t != 0; t = std::strchr(t, ',') != nullptr ? std::strchr(t, ',') + 1 : nullptr) {
+            if (t[0] >= '1' && t[0] <= '6' && t[1] == ':' && t[0] - '0' == c.from) {
+                answer = t + 2;
+                break;
+            }
+        }
+        yes = c.shown == answer_at && std::strncmp(answer, "yes", 3) == 0;
+        no = c.shown == answer_at && std::strncmp(answer, "no", 2) == 0;
+        swap = c.shown == answer_at && c.force >= 0 && std::strncmp(answer, "swap", 4) == 0;
     } else {
         coop::SoundOwner sound(Player());
 
@@ -17294,8 +17303,20 @@ int g_group_resident_seen = 0; // (the leader the schedule named at the tick bef
 COOP_SHARED(g_group_resident_seen);
 } // namespace coop
 
+// R3 S9c (Jep, DCO-NEW-coop-r3-s9c): a copy apart is in no group: its globals play its own player (the stay's own body, a leaver its own
+// member), not the leader of the group it left. The leader stayed named on every copy of a host-less group that split (player 2 taking
+// the gate, player 3 staying alone): player 3's copy, its own member the game's player, named player 2 as its game's player (its
+// self-test's FAIL), and a later merge took that stale leader into the new group's state. A catch-up joiner apart until its merge holds
+// the group's state from J (GroupResidentTick). A copy apart holding a merge's state in (g_merge_state_in: player 1 back on the floor
+// takes the host-less group's state, its leader in it) is the group's from that state on, and swaps with it at the merge's tick: reset
+// there, its copy alone kept the leader's member as the game's player at the merge (test_groups' player 1 back, OUT OF SYNC at 600).
+// DC_COOP_MUTATE=resident_kept_apart (twin): the leader stays named apart, as before.
+static bool GroupResidentApart() {
+    return g_state.apart && !NetplayJoiningAtMerge() && !g_merge_state_in && !CoopMutateHas("resident_kept_apart");
+}
+
 int CoopWorldsGroupResident() {
-    return mode == GAME_MODE_DUNGEON ? coop::g_group_resident : 0;
+    return mode == GAME_MODE_DUNGEON && !GroupResidentApart() ? coop::g_group_resident : 0;
 }
 
 // R3 S9b (Jep): a group without player 1 on a floor (player 1 took a gate and the others stayed, linked: the host-less group) kept his
@@ -17310,6 +17331,18 @@ static void GroupResidentTick() {
     const int named = CoopMutateHas("hostless_no_resident") ? 0 : NetplayGroupResident();
     // (on every copy one tick after the schedule's change: a catch-up joiner loads the others' bodies on J itself, after this tick's turn)
     const int want = named == coop::g_group_resident_seen ? named : now;
+
+    // R3 S9c: apart, the group's leader is over on this copy (above), no swap: the split's own way out set this copy's globals
+    if (GroupResidentApart()) {
+        if (now != 0 || coop::g_group_resident_seen != 0) {
+            std::fprintf(stderr, "worlds: group resident: this copy (player %d) went apart at link tick %lld: player %d is the game's player of no group here\n",
+                         NetplayOwnPlayer(), (long long) NetplayLinkTick(), now >= 2 ? now : 1);
+            std::fflush(stderr);
+        }
+        now = 0;
+        coop::g_group_resident_seen = 0;
+        return;
+    }
 
     coop::g_group_resident_seen = named;
 
@@ -17616,6 +17649,16 @@ int CoopWorldsEntryStandIn() {
     return g_entry_stand_in;
 }
 
+// R3 S9c (Jep, DCO-NEW-coop-r3-s9c): the member a joiner's copy apart on a floor plays: its own player's (the members' word). It was player
+// 2's on every joiner copy (TownPlayerMember): player 3's copy going along alone onto the next floor arrived as player 2's member, its
+// own body named player 3's (its self-test's FAIL). DC_WORLDS_MUTATE=apart_member_two (twin): player 2's, as before.
+static int ApartOwnMember() {
+    const int own = NetplayOwnPlayer();
+    const int kept = own >= 2 && own <= coop::kMaxPlayers && !Mutated("apart_member_two") ? coop::Member(own - 1) : -1;
+
+    return kept >= 0 ? kept : coop::TownPlayerMember();
+}
+
 bool CoopWorldsHideDungeonPlayer() {
     static int played = 0;
 
@@ -17657,7 +17700,7 @@ bool CoopWorldsHideDungeonPlayer() {
         return true;
     }
 
-    const int member = coop::TownPlayerMember();
+    const int member = ApartOwnMember();
 
     // Her member plays (the arriving change ran), or there is none to become, or the change did not happen in half a
     // second of play after it was due (never hidden for good): drawn from here.
@@ -18137,7 +18180,7 @@ void CoopWorldsSimTick() {
     if (g_become_due && g_state.apart && Player() == 2 && UserStatus != nullptr && CharaFrame != nullptr) {
         g_become_due = false;
 
-        const int chara = coop::TownPlayerMember();
+        const int chara = ApartOwnMember(); // (R3 S9c: its own player's)
         const int was = UserStatus->cur_chara;
 
         if (chara != was && !Mutated("no_become")) {

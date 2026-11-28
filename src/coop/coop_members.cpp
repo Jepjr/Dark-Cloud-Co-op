@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "btactstatus.hpp" // R3 S9c: the resident trace says whether the game's player is shown
 #include "dun/gameloop.hpp"
 #include "main.hpp"
 #include "menu_draw.hpp"
@@ -203,18 +204,29 @@ int PartnerPlayer() {
 void ResidentTrace() {
     COOP_TEST_SWITCH(bool, on, TestEnvOn("DC_COOP_TEST_RESIDENT")); // (per job: a warm copy runs many)
     COOP_TEST_SWITCH(const char *, dir, TestEnv("DC_COOP_TEST_RESIDENT_DIR"));
-    static char        last[200] = "";
+    static char        last[320] = "";
     static std::FILE  *file = nullptr;
     static const char *file_dir = nullptr;
 
     if (!on || UserStatus == nullptr) {
         return;
     }
-    char line[200];
-    std::snprintf(line, sizeof line, "resident %d own %d mode %d apart %d joins %d merge_in %d game_player %d partner_player %d cur_chara %d members %d %d %d %d %d %d",
+    char line[320];
+    // (R3 S9c, Jep: and what this copy draws: "shown" the game's player (BtActStatus.player_visible), "drawn" each slot's body by player 1-6,
+    // its member where it is drawn, else -1)
+    int drawn[kMaxPlayers];
+
+    for (int p = 1; p <= kMaxPlayers; p++) {
+        BodyScope body(PlayerSlot(p));
+
+        drawn[p - 1] = CurBody().chara != nullptr && CurBody().visible ? CurBody().loaded_chara : -1;
+    }
+    std::snprintf(line, sizeof line,
+                  "resident %d own %d mode %d apart %d joins %d merge_in %d game_player %d partner_player %d cur_chara %d members %d %d %d %d %d %d shown %d "
+                  "drawn %d %d %d %d %d %d",
                   ResidentPlayer(), NetplayLocalPlayer(), (int) mode, (int) CoopWorldsApart(), (int) NetplayJoins(), (int) CoopWorldsMergeStateInHere(), GamePlayer(),
                   PartnerPlayer(), (int) UserStatus->cur_chara, g_member_of[0], g_member_of[1], g_member_of[2], g_member_of[3], g_member_of[4],
-                  g_member_of[5]);
+                  g_member_of[5], (int) BtActStatus.player_visible, drawn[0], drawn[1], drawn[2], drawn[3], drawn[4], drawn[5]);
     if (std::strcmp(line, last) != 0) {
         std::snprintf(last, sizeof last, "%s", line);
         std::fprintf(stderr, "resident: at link tick %lld: %s\n", (long long) NetplayLinkTick(), line);

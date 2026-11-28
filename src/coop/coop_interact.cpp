@@ -123,7 +123,7 @@ namespace {
 
 bool g_her_script_start = false; // coop-skeldoor: the script starting now is her Cross's (Interact)
 COOP_SHARED(g_her_script_start);
-int  g_script_starter = 1;       // coop-samevote: whose Cross started the game's script now (1: player 1's own; a body's: its player)
+int  g_script_starter = 1;       // coop-samevote: whose Cross started the game's script now (the game's own: its resident's; a body's: its player)
 COOP_SHARED(g_script_starter);
 
 // The gate keys DunMoveChara gives through its "got the key" presentation (BtGetGateKey_Init).
@@ -5801,7 +5801,12 @@ void KeyDoorTick() {
 
     if (CoopPlainPlay()) {
         g_her_script_start = false;
-        g_script_starter = 1; // coop-samevote
+        // R3 S9c (Jep): the game's own Cross is the player whose member the game's globals hold (ResidentPlayer: player 1, or a group's leader
+        // without him): it was player 1's always, so the host-less group's leader taking a gate sent player 1, not there, to the floor menu
+        // on every copy of the group (each went apart, the group's link down). DC_COOP_MUTATE=starter_player_one (twin): player 1's, as before.
+        const int resident = ResidentPlayer();
+
+        g_script_starter = resident >= 1 && resident <= kMaxPlayers && !Mutated("starter_player_one") ? resident : 1; // coop-samevote
     }
 
     for (int player = 1; player <= kMaxPlayers; player++) {
