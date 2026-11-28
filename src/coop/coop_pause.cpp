@@ -88,20 +88,20 @@ bool Down(int player) {
     return UserStatus != nullptr && UserStatus->hp[UserStatus->cur_chara] <= 0;
 }
 
-// coop-six wave 2d: whether players 3-6 are on this floor (a test seat's body here); players 1 and 2 as before.
-bool SeatInZone(int player) {
-    return player >= 3 && player <= kMaxPlayers && NetplaySeatPlays(player) && g_bodies[player - 1].visible;
-}
-
-// Player 2 is in the zone while her character is on this floor.
-bool PartnerInZone() {
-    return CurBody().visible;
-}
-
 // coop-sixlintdown: whether a player is in this floor's zone, players 1-6 by one rule: player 1 always (the game's player), players 2-6
-// while their body plays here and is on this floor (player 2's the partner slot, PartnerInZone; players 3-6's, SeatInZone).
+// while their body plays here and is on this floor.
+// R3 S6b (r3-design.md 8.2, Jep 11-27): the pause's one rule for every player. It read player 2 as the body in scope (CurBody: slot 1
+// outside any) and players 3-6 as seats (NetplaySeatPlays: never the pair partner), so with player 3 the pair partner its Start was
+// never read and the world's hold waited on nobody for it. DC_COOP_MUTATE=pause_seats_only (twin): players 3-6 as seats alone, as before.
 bool InZone(int player) {
+    if (player >= 3 && Mutated("pause_seats_only")) {
+        return player <= kMaxPlayers && NetplaySeatPlays(player) && g_bodies[BodySlotOf(player)].visible;
+    }
     return player == 1 || (player >= 2 && player <= kMaxPlayers && BodySlotPlays(BodySlotOf(player)) && g_bodies[BodySlotOf(player)].visible);
+}
+
+bool AnyPaused() {
+    return std::any_of(std::begin(g_pause.paused), std::end(g_pause.paused), [](bool p) { return p; });
 }
 
 bool InMenu(int player) {
@@ -136,9 +136,21 @@ void Hold(bool hold) {
     CMonUnitHold = hold ? 1 : 0;
     CEffectHold = hold ? 1 : 0;
     PlayTimeCountFlag(hold ? 0 : 1);
-    std::fprintf(stderr, "coop-pause: the world %s (P1 %s, P2 %s)\n", hold ? "holds" : "runs",
-                 g_pause.paused[0] ? "paused" : PlayerPresenting(1) ? "in his chest" : InOwnPrompt(1) ? "in his prompt" : InMenu(1) ? "in his menu" : ElementRingOpen(1) ? "in his element ring" : CoopWorldsQuestionHolds(0) ? "in a question" : "playing",
-                 !PartnerInZone() ? "not here" : g_pause.paused[1] ? "paused" : PlayerPresenting(2) ? "in her chest" : InOwnPrompt(2) ? "in her prompt" : InMenu(2) ? "in her menu" : ElementRingOpen(2) ? "in her element ring" : CoopWorldsQuestionHolds(1) ? "in a question" : "playing");
+    // (R3 S6b: every player's state, players 1 and 2 always as before, players 3-6 while on this floor)
+    std::string line;
+
+    for (int p = 1; p <= kMaxPlayers; p++) {
+        if (p >= 3 && !InZone(p)) {
+            continue;
+        }
+        const char *own = p == 1 ? "his" : "her"; // (the log's old words)
+
+        line += std::string(line.empty() ? "" : ", ") + "P" + std::to_string(p) + " " +
+                (!InZone(p) ? "not here" : g_pause.paused[p - 1] ? "paused" : PlayerPresenting(p) ? std::string("in ") + own + " chest" :
+                 InOwnPrompt(p) ? std::string("in ") + own + " prompt" : InMenu(p) ? std::string("in ") + own + " menu" :
+                 ElementRingOpen(p) ? std::string("in ") + own + " element ring" : CoopWorldsQuestionHolds(p - 1) ? "in a question" : "playing");
+    }
+    std::fprintf(stderr, "coop-pause: the world %s (%s)\n", hold ? "holds" : "runs", line.c_str());
 }
 
 // Test hook (DC_COOP_PAUSEHIT=P:T:DAMAGE): at T ticks of the menu presses' clock (netplay's test hook), a hit
@@ -316,7 +328,7 @@ void TestMotionTrace() {
 // Once per pause: which picture it drew ("coop-pause: drew the retail|caption pause").
 void LogPauseDraw(const char *kind) {
     static int last = -1;
-    int        now = (int) (g_pause.paused[0] || g_pause.paused[1]);
+    int        now = (int) AnyPaused();
 
     if (last != now) {
         last = now;
@@ -343,7 +355,7 @@ void PauseTick(const InputPadState &one_in, const InputPadState &two_in) {
     for (int p = 3; p <= kMaxPlayers; p++) { // coop-six wave 2d: players 3-6's own Start (their agreed pads)
         InputPadState pad;
 
-        start[p - 1] = SeatInZone(p) && NetplayPlayerPad(p, pad) && (pad.buttons & kInputStart) != 0;
+        start[p - 1] = InZone(p) && NetplayPlayerPad(p, pad) && (pad.buttons & kInputStart) != 0;
     }
     for (int i = 0; i < kMaxPlayers; i++) {
         pressed[i] = start[i] && !g_pause.prev_start[i];
@@ -352,7 +364,7 @@ void PauseTick(const InputPadState &one_in, const InputPadState &two_in) {
 
     if (!OnFloor()) {
         // Off the floor (or the game's own tasks: a chest, an event, retail's menu) nobody is paused here.
-        if (std::any_of(std::begin(g_pause.paused), std::end(g_pause.paused), [](bool p) { return p; })) {
+        if (AnyPaused()) {
             std::printf("coop-pause: pauses end (mode %d task %d)\n", mode, (int) gameTask);
         }
         for (bool &p : g_pause.paused) {
@@ -366,7 +378,7 @@ void PauseTick(const InputPadState &one_in, const InputPadState &two_in) {
     for (int i = 0; i < kMaxPlayers; i++) {
         int player = i + 1;
 
-        if (player >= 3 && !g_pause.paused[i] && !SeatInZone(player)) {
+        if (player >= 3 && !g_pause.paused[i] && !InZone(player)) {
             continue; // (coop-six wave 2d: players 3-6 only while their bodies are on this floor)
         }
         if (g_pause.paused[i] && (Down(player) || InMenu(player) || !InZone(player))) {
@@ -425,7 +437,7 @@ bool PauseZoneHeld() {
     }
     // DC_COOP_MUTATE=pauseone (t-pause's twin): one player's pause holds the world, as retail's.
     if (Mutated("pauseone")) {
-        return g_pause.paused[0] || g_pause.paused[1];
+        return AnyPaused();
     }
 
     // coop-gatepopup (Jep, 2026-10-28): a player in a gate's question, asking or asked, counts as in a pause.
@@ -433,33 +445,39 @@ bool PauseZoneHeld() {
     // paused in any mix holds the world (his chest and her menu hold it; his chest while she walks does not). DC_COOP_MUTATE=
     // present_runs (twin): a presentation never counts.
     const bool presents_count = !Mutated("present_runs");
-    // coop-p2controls3 (Jep 11-17): a player's element ring is a menu of their own, so a pause state as their menu is.
-    bool       one = g_pause.paused[0] || InMenu(1) || CoopWorldsQuestionHolds(0) || (presents_count && PlayerPresenting(1)) || InOwnPrompt(1) ||
-               ElementRingOpen(1);
-    // coop-pt1106-lockup (Jep, 2026-11-06: a joiner is never made to wait; x-fixture-join-hostmenu-hit): CurBody().visible comes from the world's own
-    // step, so with a menu carried across the join the hold kept it false and the hold stood: the joiner landed in a world held till he closed
-    // it, the opener out of all harm. Linked in the lockstep the partner is here, on one tick on both copies. DC_COOP_MUTATE=join_menu_holds_world (twin): as before.
+    // coop-pt1106-lockup (Jep, 2026-11-06: a joiner is never made to wait; x-fixture-join-hostmenu-hit): a body's visible flag comes from the
+    // world's own step, so with a menu carried across the join the hold kept it false and the hold stood: the joiner landed in a world held
+    // till he closed it, the opener out of all harm. Linked in the lockstep a player whose body plays is here, on one tick on every copy.
+    // DC_COOP_MUTATE=join_menu_holds_world (twin): as before.
     const bool joined = NetplayLinkUp() && !CoopWorldsApart() && NetplayTestLockstepFrom() >= 0 && NetplayLinkTick() >= NetplayTestLockstepFrom() &&
                         !Mutated("join_menu_holds_world");
-    bool two = !(PartnerInZone() || joined) || g_pause.paused[1] || InMenu(2) || CoopWorldsQuestionHolds(1) || (presents_count && PlayerPresenting(2)) ||
-               InOwnPrompt(2) || ElementRingOpen(2);
+    // coop-localfix (Jep, 2026-10-26: "both players being in the triangle menu didnt pause the game in the dungeon"): every player of
+    // the zone in a menu holds it too, as one player's menu does in the game alone; a pause was needed before. DC_COOP_MUTATE=menus_run
+    // (twin): menus alone never hold it, as before.
+    // R3 S6b (Jep 11-27): one rule for players 1-6, each in a pause state of their own or not on this floor: paused, in their menu, a
+    // question, a presentation, a prompt or their element ring (coop-p2controls3: a menu of their own). Players 3-6 had only a pause, a
+    // presentation and the ring (their menu, question and prompt left the world running), and were here only as seats (never the pair
+    // partner). DC_COOP_MUTATE=pause_seats_only (twin, InZone): players 3-6 by the old shorter rule.
+    const bool seats_only = Mutated("pause_seats_only");
+    bool       held = true;
 
-    // coop-localfix (Jep, 2026-10-26: "both players being in the triangle menu didnt pause the game in the dungeon"):
-    // every player of the zone in a menu holds it too, as one player's menu does in the game alone; a pause was needed
-    // before. DC_COOP_MUTATE=menus_run (twin): menus alone never hold it, as before.
-    // coop-six wave 2d: and every other player on this floor (players 3-6: test seats) paused too; none while two play.
-    bool rest = true;
+    for (int p = 1; p <= kMaxPlayers && held; p++) {
+        const bool old_seat = p >= 3 && seats_only;
+        const bool here = InZone(p) || (!old_seat && joined && PlayerBodyPlays(p));
 
-    for (int p = 3; p <= kMaxPlayers; p++) {
-        // (coop-six6: a presentation of their own counts as for players 1 and 2: theirs run as P1's now)
-        // (coop-six6 wave 6 item 2: and their own element ring, a menu of theirs as for players 1 and 2; DC_COOP_MUTATE=wheel_two_only)
-        rest = rest && (!SeatInZone(p) || g_pause.paused[p - 1] || (presents_count && PlayerPresenting(p)) || (ElementRingOpen(p) && !Mutated("wheel_two_only")) ||
-                        Mutated("pause_two_only")); // (twin: as with two players)
+        if (!here || (p >= 3 && Mutated("pause_two_only"))) { // (twin: as with two players)
+            continue;
+        }
+        // (coop-six6 wave 6 item 2: players 3-6's element ring; DC_COOP_MUTATE=wheel_two_only)
+        const bool ring = ElementRingOpen(p) && !(p >= 3 && Mutated("wheel_two_only"));
+
+        held = g_pause.paused[p - 1] || (presents_count && PlayerPresenting(p)) || ring ||
+               (!old_seat && (InMenu(p) || CoopWorldsQuestionHolds(p - 1) || InOwnPrompt(p)));
     }
     if (Mutated("menus_run")) {
-        return one && two && rest && (g_pause.paused[0] || g_pause.paused[1]);
+        return held && AnyPaused();
     }
-    return one && two && rest;
+    return held;
 }
 
 void PauseFilterPort(PAD_STATUS *status) {
@@ -483,7 +501,8 @@ void PauseDraw() {
 
     int local = NetplayLocalPlayer();
 
-    for (int i = 0; i < 2; i++) {
+    // (R3 S6b: every player's own pause on its own copy, players 1-6: players 3-6's copies drew none)
+    for (int i = 0; i < kMaxPlayers; i++) {
         if (!g_pause.paused[i] || (local != 0 && local != i + 1)) {
             continue;
         }
@@ -506,10 +525,12 @@ void PauseDraw() {
             set2DSprite(Vif1Packet, TexManager.GetTexture((char *) "pause", -1), CRect_i_(0x100, 0xCC, 0x80, 0x28), 0, 0);
             LogPauseDraw("retail");
         } else {
-            int         chara = i == 0 ? (UserStatus != nullptr ? UserStatus->cur_chara : 0) : CurBody().loaded_chara;
+            // (one window, no link: a caption a player, two to a row)
+            int         chara = i == 0 ? (UserStatus != nullptr ? UserStatus->cur_chara : 0) : g_bodies[PlayerSlot(i + 1)].loaded_chara;
             std::string line = std::string(chara >= 0 && chara < 6 ? kNames[chara] : "Player") + " is paused";
 
-            dc::text::caption::DrawLine(line, i == 0 ? 160.0f : 480.0f, 60.0f, 12.0f, 1.0f, 300.0f, style, 1.0f, 1.0f, nullptr);
+            dc::text::caption::DrawLine(line, i % 2 == 0 ? 160.0f : 480.0f, 60.0f + 30.0f * (float) (i / 2), 12.0f, 1.0f, 300.0f, style, 1.0f, 1.0f,
+                                        nullptr);
         }
     }
 }
@@ -569,7 +590,13 @@ void PresentationWorldRuns() {
     const bool revive = gameTask == GAME_TASK_REVIVE_WAIT || gameTask == GAME_TASK_REVIVE_DONE;
     const bool drink = CoopPlainPlay() && BtActStatus.action_on == 3;
 
-    if (mode != kDungeonMode || BtEventMode != 0 || !(presentation || revive || drink) || !PartnerInZone() || g_pause.held ||
+    // (R3 S6b: any other player on this floor, players 2-6 alike; it read the body in scope, slot 1 outside any)
+    bool others = false;
+
+    for (int p = 2; p <= kMaxPlayers; p++) {
+        others = others || InZone(p);
+    }
+    if (mode != kDungeonMode || BtEventMode != 0 || !(presentation || revive || drink) || !others || g_pause.held ||
         Mutated("chestworld")) {
         said = -1;
         return;
@@ -588,11 +615,19 @@ void PresentationWorldRuns() {
 }
 
 std::uint32_t PauseHash() {
-    return (g_pause.paused[0] ? 1u : 0u) | (g_pause.paused[1] ? 2u : 0u) | (g_pause.held ? 4u : 0u);
+    // (bits 0 and 1 players 1 and 2, bit 2 the hold, bits 3-6 players 3-6: R3 S6b, the two-player hash as before)
+    std::uint32_t hash = g_pause.held ? 4u : 0u;
+
+    for (int i = 0; i < kMaxPlayers; i++) {
+        hash |= g_pause.paused[i] ? 1u << (i < 2 ? i : i + 1) : 0u;
+    }
+    return hash;
 }
 
 void PauseResetForSession() {
-    g_pause.paused[0] = g_pause.paused[1] = false;
+    for (bool &p : g_pause.paused) { // (R3 S6b: every player's)
+        p = false;
+    }
     Hold(false);
 }
 

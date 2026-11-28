@@ -166,10 +166,13 @@ bool InTown() {
            !CoopP2Building(); // coop-town: not while she builds at her own Georama
 }
 
-// The member player 2 plays: the partner loaded on the floor, else the first member who is not player 1's.
+// The member the pair partner plays (player 2 on the couch: pad 2): its body's loaded on the floor, else the first member who is not
+// player 1's. (R3 S6b, Jep 11-27: the pair partner's body by its number; it read the body in scope, slot 1 outside any.)
 int PartnerChara() {
-    if (CurBody().loaded_chara >= 0) {
-        return CurBody().loaded_chara;
+    const Partner &pair = g_bodies[PlayerSlot(NetplayPairPartner())];
+
+    if (pair.loaded_chara >= 0) {
+        return pair.loaded_chara;
     }
 
     for (int i = 0; Status() != nullptr && i < CoopPartyOpen(Status()) && i < 6; i++) {
@@ -904,9 +907,9 @@ void MenuDraw() {
         banner.fill[0] = 120;
         banner.fill[1] = 200;
 
-        // sixlint: the couch pair (one copy, two pads, no link): the handover between its two pads
-        std::string text = local == 2 ? std::string("You have control  -  Start: give it back")
-                                      : std::string(chara >= 0 ? kNames[chara] : "Player 2") + " has control  -  Start: take it back";
+        // (the couch pair, one copy, two pads: the handover between its two pads; pad 2 is the pair partner's, R3 S6b)
+        std::string text = local == NetplayPairPartner() ? std::string("You have control  -  Start: give it back")
+                                                         : std::string(chara >= 0 ? kNames[chara] : "Player 2") + " has control  -  Start: take it back";
 
         dc::text::caption::DrawLine(text, 320.0f, 30.0f, 9.0f, 1.0f, 300.0f, banner, 1.0f, 1.0f, nullptr);
     }

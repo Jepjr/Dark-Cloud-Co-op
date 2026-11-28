@@ -217,14 +217,19 @@ int OwnSlotFor(int player) {
 // loop steps and draws in one call, so it runs where his menu draws, over the town. Its writes go as pokes, the stock and the game
 // flags with the status (coop_fullmenu's LocalWrites). The menus a talk's script opens inside the talk (Use Item, names, the
 // world map, fishing) are the opener's copy's too, in the event's own step (coop_scriptmenu.cpp). DC_COOP_MUTATE=retailmenu_lockstep (twin): as before, retail's mode.
-Own           g_his;
 bool          IsShop(int kind) { return kind == ED_MENU_SHOP || kind == ED_MENU_UNK_4; }
 // The player whose engine it is, so a copy asks "is it mine" by the engine, not by a player number (the n-player lint).
 constexpr int kHisPlayer = 1;
+// R3 S6b (r3-design.md 8.2, Jep 11-27): his engine is his record, g_owns[0], beside every other player's (it was a record of its own,
+// g_his, with its count a global): one record per player, players 1-6, read by the same rules (CoopTownMenuRunsFor, RunsLocalHere,
+// the session's reset, the merge's park). Meaning only: player 1's record was unused.
+Own &HisRecord() {
+    return g_owns[PlayerSlot(kHisPlayer)];
+}
+#define g_his HisRecord()
+#define g_his_bit_ticks g_his.bit_ticks // ticks his town bit has been set (every copy alike: the state set's PauseSync carries it)
 bool          HisHere() { return NetplayLocalPlayer() == kHisPlayer; }
 int           g_his_flag = 0;         // his engine's page state (BattleMenuFlag) as it last stepped, for the log
-int           g_his_bit_ticks = 0;    // ticks his town bit has been set (every copy alike)
-COOP_CARRIED(g_his_bit_ticks, "town pause", "whole: his menu's count");
 int           g_his_close_code = 0;   // his closed engine's close code for the command (jump + 1, 0 none; kRoomOut: the room left)
 int           g_his_jump = -1;        // his close command's map jump, every copy, till the town (or the room) takes it
 bool          g_his_room_out = false; // indoors: the room left with it (retail's SetInteriorOutFlag from the menu)
@@ -534,6 +539,7 @@ bool HisLocalMenu() {
 
 void HisEnd(const char *why) {
     g_his.on = false;
+    g_his.local_engine = false;
     std::printf("coop-townmenu: player 1's menu closes (%s) after %d ticks\n", why, g_his.ticks);
 }
 
@@ -935,11 +941,12 @@ bool CoopP2TownMenuOn() {
 // coop-localmenu: each player's own town menu as this copy runs it (players past 2 have none of their own yet).
 bool CoopTownMenuRunsFor(int player) {
     // (coop-six5 N4: players 2-6 each by its record)
-    return player == kHisPlayer ? CoopTownP1Menu() || g_his.on : player >= 1 && player <= kMaxPlayers && g_owns[player - 1].on;
+    // (R3 S6b: every player's record by one rule; his retail-mode menu besides)
+    return (player == kHisPlayer && CoopTownP1Menu()) || (player >= 1 && player <= kMaxPlayers && g_owns[player - 1].on);
 }
 
 bool CoopTownMenuRunsLocalHere(int player) {
-    return player == kHisPlayer ? g_his.on : player >= 1 && player <= kMaxPlayers && g_owns[player - 1].on && g_owns[player - 1].local_engine;
+    return player >= 1 && player <= kMaxPlayers && g_owns[player - 1].on && g_owns[player - 1].local_engine; // (R3 S6b: his too)
 }
 
 int CoopTownMenuCloseJump(int player) {
@@ -1098,6 +1105,7 @@ static void HisEngineStart(int page) {
     FullMenuWritesEnd();
     EngineOut(g_his, 1);
     g_his.on = true;
+    g_his.local_engine = true; // (his engine runs on his copy alone, as every local engine: R3 S6b, one rule with the others')
     g_his.map = MapNo;
     g_his.ticks = 0;
     std::printf("coop-townmenu: player 1's menu opens at link tick %lld, its engine on this copy alone%s (menu %d, bag overflow %d)\n", (long long) NetplayLinkTick(),
@@ -1209,6 +1217,7 @@ void CoopTownMenuRetailToLocal(int player) {
     engine.map = MapNo;
     engine.ticks = 0;
     engine.page = MenuSelect[1];
+    engine.local_engine = true; // (R3 S6b: his too, his record's, as RunsLocalHere reads every player's)
     if (player == 1) {
         g_his_bit_ticks = 0;
         g_his_close_code = 0;
@@ -1240,7 +1249,7 @@ void CoopTownMenuParkCarriedForResync() {
     g_carried = false;
 
     const int player = NetplayLocalPlayer();
-    const Own &engine = player == 1 ? g_his : g_owns[std::clamp(player, 1, (int) kMaxPlayers) - 1]; // (coop-foldtalks: its own record)
+    const Own &engine = g_owns[std::clamp(player, 1, (int) kMaxPlayers) - 1]; // (coop-foldtalks: its own record; R3 S6b: his too)
 
     if (player >= 1 && player <= PlayersCarried() && engine.on && engine.kind == ED_MENU_BATTLE) {
         g_reopen[player - 1] = engine.page >= 0 ? engine.page : 0;
@@ -2021,7 +2030,7 @@ void CoopP2TownMenuResetForSession() {
         std::fprintf(stderr, "coop-townmenu: the session reset leaves the menu carried through the merge\n");
         return;
     }
-    for (int player = 2; player <= kMaxPlayers; player++) { // (coop-six5 N4: every player's record)
+    for (int player = 1; player <= kMaxPlayers; player++) { // (coop-six5 N4: every player's record; R3 S6b: his too)
         OwnFor own(player);
 
         g_own.on = false;
@@ -2039,11 +2048,7 @@ void CoopP2TownMenuResetForSession() {
     g_own.aside.clear();
     g_p1_menu = -1;
     g_p1_ticks = 0;
-    g_his.on = false; // coop-stage4 4b
-    g_his.state.clear();
-    g_his.aside.clear();
-    g_his_bit_ticks = 0;
-    g_his_close_code = 0;
+    g_his_close_code = 0; // coop-stage4 4b (his record's engine and count: the loop above)
     g_his_jump = -1;
     g_his_room_out = false;
 }

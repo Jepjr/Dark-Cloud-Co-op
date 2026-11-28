@@ -110,8 +110,11 @@ int ZoneMemberOf(int index) {
     if (index == 0 && FullMenuViewPlayerChara() >= 0) {
         return FullMenuViewPlayerChara(); // (inside her menu's view the globals hold her member)
     }
-    if (index == 1 && CurBody().loaded_chara < 0) {
-        return CurOwn().choice >= 0 && CurOwn().choice < 6 ? CurOwn().choice : -1; // the member she loads (PickPartner)
+    // (R3 S6b: player 2's records by its number, index 1; they read the body in scope, slot 1 outside any)
+    if (index == 1 && g_bodies[index].loaded_chara < 0) {
+        const int choice = g_own[index].choice;
+
+        return choice >= 0 && choice < 6 ? choice : -1; // the member she loads (PickPartner)
     }
     return ActorChara(index);
 }
@@ -241,16 +244,24 @@ bool ZoneNonHoldersSitOut() {
     return kNonHoldersSitOut || test_on || Mutated("zone_sitout");
 }
 
-bool ZoneSitsOut(int index) {
+namespace {
+
+bool SitsOutWith(int member) {
     const int zone = ZoneForcedMember();
 
-    if (zone < 0 || !ZoneNonHoldersSitOut() || index < 0 || index >= kMaxPlayers) {
-        return false;
-    }
-    // (Player 2 before her body loads is no holder, as SitsOutFightZone always had it; the others by the member they play.)
-    const int member = index == 1 ? CurBody().loaded_chara : ActorChara(index);
+    return zone >= 0 && ZoneNonHoldersSitOut() && member != zone;
+}
 
-    return member != zone;
+} // namespace
+
+bool ZoneSitsOut(int index) {
+    // (by the member each plays; a body not loaded yet is no holder. R3 S6b: index 1 is player 2 here too, by ActorChara as the others:
+    // the body in scope's question is ZoneSitsOutBody)
+    return index >= 0 && index < kMaxPlayers && SitsOutWith(ActorChara(index));
+}
+
+bool ZoneSitsOutBody() {
+    return SitsOutWith(CurBody().loaded_chara); // (before its body loads a player is no holder, as SitsOutFightZone always had it)
 }
 
 namespace {
@@ -271,14 +282,28 @@ bool PortPlayerSitsOut() {
 
 } // namespace
 
-void ZoneNoteSwing(int index) {
+namespace {
+
+void NoteSwing(int player, int member) {
     const int zone = ZoneForcedMember();
 
     // (The evidence the swing was taken where the rule is asked: a non-holder of the floor's member swinging, the switch off.)
-    if (zone >= 0 && !ZoneSitsOut(index) && (index == 1 ? CurBody().loaded_chara : ActorChara(index)) != zone) {
-        std::fprintf(stderr, "coop-zone: player %d (not on zone %d, %s) swings: nobody sits out here at link tick %lld\n", index + 1, zone, Name(zone),
+    if (zone >= 0 && !SitsOutWith(member) && member != zone) {
+        std::fprintf(stderr, "coop-zone: player %d (not on zone %d, %s) swings: nobody sits out here at link tick %lld\n", player, zone, Name(zone),
                      (long long) NetplayLinkTick());
     }
+}
+
+} // namespace
+
+void ZoneNoteSwing(int index) {
+    if (index >= 0 && index < kMaxPlayers) {
+        NoteSwing(index + 1, ActorChara(index));
+    }
+}
+
+void ZoneNoteBodySwing() {
+    NoteSwing(BodyPlayer(), CurBody().loaded_chara);
 }
 
 bool ZoneRefusesPortSwing(const char *what) {

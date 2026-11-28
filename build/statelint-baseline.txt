@@ -188,7 +188,6 @@ coop_town.cpp:g_villagers_let
 coop_town.cpp:g_walk_let
 coop_townmenu.cpp:g_carried
 coop_townmenu.cpp:g_engine_player
-coop_townmenu.cpp:g_his
 coop_townmenu.cpp:g_his_close_code
 coop_townmenu.cpp:g_his_flag
 coop_townmenu.cpp:g_his_jump

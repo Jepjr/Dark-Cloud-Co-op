@@ -59,11 +59,15 @@ bool ZoneNonHoldersSitOut();
 // Whether player index (0 up) sits out the floor's fights: the floor is character-limited to z, the switch is on and they play
 // another member (player 1 as much as player 2: pt1111n; the member player 2 loads is her loaded_chara, as SitsOutFightZone had it).
 bool ZoneSitsOut(int index);
+// R3 S6b (Jep 11-27): the same for the body in scope (its loaded member), the body step's own question (SitsOutFightZone); ZoneSitsOut(1)
+// meant it there and "player 2" elsewhere.
+bool ZoneSitsOutBody();
 // DunMoveChara's attack start (recipe 0031): the game's walker is a non-holder, so its swing is refused (refuse sound on its
 // screen, a log line); false when it may swing. DC_COOP_MUTATE=fightzone_p1 (twin): never refused.
 bool ZoneRefusesPortSwing(const char *what);
 // A swing taken by player index (0 up) on a floor it is not on z for, the sit-out off: a log line (the rows' evidence).
 void ZoneNoteSwing(int index);
+void ZoneNoteBodySwing(); // (R3 S6b: the body in scope's swing, its own player's)
 // MenuFilterPort(0): the same walker's Square (item, boost) and R2 (aim) held off the game's pad.
 void ZoneFilterPort(PAD_STATUS *status);
 // The Characters page (battlemenu recipe 0020): whether a pick of member chara by this page's owner would be refused now (it

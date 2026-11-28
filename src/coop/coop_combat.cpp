@@ -2996,8 +2996,9 @@ bool SitsOutFightZone() {
     int zone = UserStatus->res_limit_zone_current;
 
     // coop-pt1111k/n: the sit-out of a player not on the floor's member, one switch, off by Jep's 11-11 decision (ZoneNonHoldersSitOut): the same rule as player 1's (ZoneSitsOut).
-    // (coop-six6, v0.3 b: ZoneSitsOut(1) reads the body in scope's member, so players 3-6 sit out by their own, test_six6's zone row)
-    return zone >= RES_LIMIT_ZONE_TOAN && zone <= RES_LIMIT_ZONE_OSMOND && ZoneSitsOut(1) && !Mutated("fightzone");
+    // (coop-six6, v0.3 b: the body in scope's member, so players 3-6 sit out by their own, test_six6's zone row; R3 S6b: ZoneSitsOutBody,
+    // where ZoneSitsOut(1) spelled it)
+    return zone >= RES_LIMIT_ZONE_TOAN && zone <= RES_LIMIT_ZONE_OSMOND && ZoneSitsOutBody() && !Mutated("fightzone");
 }
 
 namespace {
@@ -3491,7 +3492,7 @@ bool CombatInput(const InputPadState &live_pad, bool live_cross_pressed) {
             } else if (eye_view && CurCombat().aiming && !Ranged(CurBody().loaded_chara)) {
                 // coop-p2actions: retail's view shoots for Xiao, Ruby and Osmond alone; the others only look
             } else if (AttackReady()) { // coop-xiaostamina: a shot waits for her full gauge
-                ZoneNoteSwing(BodyPlayer() - 1); // (coop-six6: every body's swing, its own player's)
+                ZoneNoteBodySwing(); // (coop-six6: every body's swing, its own player's)
                 StartAttack();
             }
         }
