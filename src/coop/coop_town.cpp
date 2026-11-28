@@ -407,42 +407,67 @@ bool TownPickable(int chara) {
 }
 
 
-// The member pad 2 plays in town: its pick from the dungeon, if that member has joined, else Xiao
-// (Toan is the town's player; a party of one gets Xiao standing in).
-int TownMember() {
-    // Test hook: DC_COOP_TOWN_MEMBER=n has pad 2 play member n in town (a --jump save has Toan alone).
-    static const int forced = TestEnvInt("DC_COOP_TOWN_MEMBER", -1);
+// R3 S7b (Jep, same rules for everyone): the member player p (2-6) plays in town, one rule for every player. Its member word (coop_members)
+// as it is: a player's choice persists, in town too (Jep 11-14's member rules); else its body's pick (PlayerOwn::choice: player 2's partner
+// body writes one; players 3-6 have none): Toan kept if a trade gave him, else that member if it has joined, else Xiao standing in; no word
+// and no pick: Xiao for player 2's partner body, none for the others (-1: each waits for its word; S2b). It was player
+// 2's alone (TownMember: her word too through the joined test, a word for a member not joined turned into Xiao) while players 3-6 read
+// SeatMember. (No twin: a word is a lobby's free member, joined or lent by debug, or a trade's, so no state reached plays otherwise.)
+int TownWalkerMember(int player) {
+    if (player < 2 || player > coop::kMaxPlayers) {
+        return -1;
+    }
+    // Test hook: DC_COOP_TOWN_MEMBER=n has player 2 play member n in town (a --jump save has Toan alone); "P:n,P:n" names any player.
+    if (const char *spec = TestEnv("DC_COOP_TOWN_MEMBER"); spec != nullptr) {
+        for (const char *at = spec; at != nullptr && *at != '\0'; at = std::strchr(at, ','), at = at != nullptr ? at + 1 : nullptr) {
+            int who = 2, chara = -1;
 
-    if (forced > 0 && forced < 6) {
-        return forced;
+            if ((std::strchr(at, ':') != nullptr && std::sscanf(at, "%d:%d", &who, &chara) == 2) || std::sscanf(at, "%d", &chara) == 1) {
+                if (who == player && chara > 0 && chara < 6) {
+                    return chara;
+                }
+            }
+        }
     }
 
-    // coop-memberstage4 (item 4): her town body is her member, the members' word (coop_members: Member(1)); CurOwn().choice is the
-    // partner body's wish (a floor's role swap points it at player 1's member on her copy apart) and only stands in while no member
-    // is kept for her (a state file's start). A town where the two differ says so once per pair (the measure that this read
-    // changes nothing on screen where they agree). DC_COOP_MUTATE=town_body_pick (twin): the partner body's pick, as before.
+    // coop-memberstage4 (item 4): the town body is the player's member, the members' word; its body's pick (player 2's partner body: a
+    // floor's role swap points it at player 1's member on her copy apart) only stands in while no member is kept (a state file's start).
+    // A town where the two differ says so once. DC_COOP_MUTATE=town_body_pick (twin): the partner body's pick, as before.
     // (coop-memberstage4: on a floor too: her page's change writes her pick with her member, and the apart trade's apply reads her
     // body before its writes; before, a floor read the pick, which her page left behind and a bump on her copy apart points at
     // player 1's member)
-    const int kept = Mutated("town_body_pick") ? -1 : Member(1);
-    const int wish = CurOwn().choice;
-    static int said = -2;
+    const int  kept = Mutated("town_body_pick") ? -1 : coop::SeatMember(player); // (the members' word: Member(player - 1))
+    const int  wish = coop::g_own[player - 1].choice;
+    static int said[coop::kMaxPlayers + 1] = {-2, -2, -2, -2, -2, -2, -2};
 
-    if (kept >= 0 && kept != wish && said != kept * 8 + (wish & 7)) {
-        said = kept * 8 + (wish & 7);
-        std::fprintf(stderr, "coop-member: town body: her member %d, the partner body's pick %d differ on player %d's copy%s at link tick %lld\n", kept, wish,
-                     CoopWorldsApart() ? NetplayOwnPlayer() : NetplayLocalPlayer(), CoopWorldsApart() ? " (apart)" : "", (long long) NetplayLinkTick());
+    if (kept >= 0 && wish >= 0 && kept != wish && said[player] != kept * 8 + (wish & 7)) {
+        said[player] = kept * 8 + (wish & 7);
+        std::fprintf(stderr, "coop-member: town body: player %d's member %d, its body's pick %d differ on player %d's copy%s at link tick %lld\n", player, kept,
+                     wish, CoopWorldsApart() ? NetplayOwnPlayer() : NetplayLocalPlayer(), CoopWorldsApart() ? " (apart)" : "", (long long) NetplayLinkTick());
+    }
+    if (kept >= 0 && !(kept == CHARA_TOAN && Mutated("traded_toan_xiao"))) { // (traded_toan_xiao: its twin's Xiao)
+        return kept;
     }
     const int pick = kept >= 0 ? kept : wish;
 
-    // coop-swapcombo (the b9arrive row x-entrwin-p2late-traded: a trade undone at a split): Toan is no town pick of hers (the town's
-    // player is Toan), but a trade gives him to her: her member stays him, apart and in town alike, not Xiao.
-    // DC_COOP_MUTATE=traded_toan_xiao (twin): Xiao, as before.
+    // (no word and no pick: player 2's partner body stands Xiao in, as it always had (test_house's rows: a state with no members, her walk
+    // never stepped and its indoor warp waited for good); every other player waits for its word (a seat's SeatMembersTick, a pair partner
+    // 3-6's at its J). Not the pair partner 3-6 yet: its walk runs from the link's start (StepTownWalkers' partner_walks), not after her
+    // prologue (PartnerStepOfPair), so a Xiao loaded mid-catch-up and the host crashed (test_stayerany, test_town's own-door row): S2b folds it.)
+    if (pick < 0 && player != 2) { // sixlint: player 2's partner body's stand-in till S2b folds her prologue
+        return -1;
+    }
+    // coop-swapcombo (the b9arrive row x-entrwin-p2late-traded: a trade undone at a split): Toan is no town pick (the town's player is
+    // Toan), but a trade gives him: the member stays him, apart and in town alike, not Xiao. DC_COOP_MUTATE=traded_toan_xiao (twin): Xiao.
     if (pick == CHARA_TOAN && !Mutated("traded_toan_xiao")) {
         return CHARA_TOAN;
     }
-
     return TownPickable(pick) ? pick : CHARA_XIAO;
+}
+
+// The member player 2 plays in town (her partner body's callers: her skin, her preload, the notices).
+int TownMember() {
+    return TownWalkerMember(2); // (player 2's partner body; S7b item 4: by the resident)
 }
 
 } // namespace
@@ -2299,7 +2324,7 @@ static bool TownBodyPresent(int slot) {
 // coop-samerules: the member town body slot (1-5) plays, by the members' table every copy steps alike (player 2's town member, players
 // 3-6's seat member), never by what this copy has loaded.
 static int TownBodyMember(int slot) {
-    return slot == coop::kPartnerSlot ? TownMember() : coop::SeatMember(slot + 1); // sixlint: player 2's member has its own reader (TownMember)
+    return TownWalkerMember(slot + 1); // R3 S7b: one member rule for every walker
 }
 
 // (a wall in the others' walks: present, and playing a member)
@@ -11074,7 +11099,7 @@ static int HerApartFisher() {
     }
     // (its own member: player 2's by TownMember, the members' word with its test hook and its stand-in; a player 3-6's its own word)
     const int player = OwnApartPlayer();
-    const int member = player == 2 ? TownMember() : coop::Member(player - 1); // sixlint: TownMember is player 2's word (its hook, its stand-in)
+    const int member = TownWalkerMember(player); // (R3 S7b: one member rule)
 
     return member > CHARA_TOAN && member < 6 ? member : -1;
 }
