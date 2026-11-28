@@ -1855,6 +1855,7 @@ bool PadsHave(std::int64_t tick);
 void CopiesSet(std::uint8_t copies, std::int64_t since, int how = -1); // (below; how -1: the change due at since's, else none)
 bool TestStallOnPress(std::int64_t tick);
 extern std::int64_t g_test_six_from;
+extern std::int64_t g_test_state_set_from;
 extern std::int64_t g_test_copies_from[]; // coop-jointick (netplay_members.cpp)
 void CopiesCommit(std::int64_t tick);
 

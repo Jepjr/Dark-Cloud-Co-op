@@ -173,6 +173,11 @@ std::vector<MembersEntry> MembersEntries() {
 }
 
 std::int64_t g_test_six_from = -1; // (tests: the link tick all six copies first played in one lockstep, every copy alike; NetplayTestSixFrom)
+// R3 lane C (Jep 11-28, tests): the link tick of the host's test command saying DC_NETPLAY_TEST_JOIN_AFTER_SPLIT's player's state set went
+// (every copy of the group and the joiner's replay apply it on one tick), -1 none: the gate warp's "setof+K" (NetplayTestStateSetFrom). Shared: a
+// later joiner's state set carries it, as it carries the warp once made.
+std::int64_t g_test_state_set_from = -1;
+COOP_SHARED(g_test_state_set_from);
 // coop-jointick (tests): the link tick the lockstep's set first held n copies (every copy alike: a joiner's J and its own set at J),
 // -1 not yet; DC_NETPLAY_TEST_DESYNC_AT=+N's anchor (CoopTestDesyncKnock)
 std::int64_t g_test_copies_from[coop::kMaxPlayers + 1] = {-1, -1, -1, -1, -1, -1, -1};

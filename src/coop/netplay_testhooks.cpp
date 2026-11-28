@@ -1873,6 +1873,10 @@ std::int64_t NetplayTestSixFrom() {
     return g_test_six_from;
 }
 
+std::int64_t NetplayTestStateSetFrom() {
+    return g_test_state_set_from;
+}
+
 std::int64_t NetplayTestCopiesFrom(int n) {
     return n >= 1 && n <= coop::kMaxPlayers ? g_test_copies_from[n] : -1;
 }

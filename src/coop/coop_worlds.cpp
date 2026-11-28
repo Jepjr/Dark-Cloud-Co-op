@@ -15929,6 +15929,7 @@ bool CoopWorldsTestGateWarp(float *pos) {
     }
     static int               apart_walked = 0;
     static long long         lockstep_after = 0; // coop-fx51e: "lockstep+K"'s K
+    static long long         set_floor = 0;      // "setof+K@N"'s N
 
     if (!parsed) {
         parsed = true;
@@ -15947,6 +15948,16 @@ bool CoopWorldsTestGateWarp(float *pos) {
             // coop-fx51c: N "never" (at -5): no warp together, the spot alone (the apart walk-on's, DC_WORLDS_TEST_GATE_APART)
             at = -5;
             spec_ok = std::sscanf(spec + 6, "%f:%f:%f:%f", &x, &z, &y, &yaw) >= 2;
+        } else if (spec != nullptr && std::strncmp(spec, "setof+", 6) == 0) {
+            // (R3 lane C, Jep 11-28: N "setof+K" (at -7): K ticks after the host's word that DC_NETPLAY_TEST_JOIN_AFTER_SPLIT's join sent its
+            // state set, NetplayTestStateSetFrom: one tick on every copy and in the joiner's replay; a fixed N raced the joins before it);
+            // "setof+K@N": and not before link tick N (the row's own scripted walks over)
+            char *end = nullptr;
+
+            at = -7;
+            lockstep_after = std::strtoll(spec + 6, &end, 10);
+            set_floor = end != nullptr && end[0] == '@' ? std::strtoll(end + 1, &end, 10) : 0;
+            spec_ok = end != nullptr && end[0] == ':' && std::sscanf(end + 1, "%f:%f:%f:%f", &x, &z, &y, &yaw) >= 2;
         } else if (spec != nullptr && std::strncmp(spec, "six+", 4) == 0) {
             // (coop-six4, the 3+3 family: N "six+K" (at -6): K ticks after all six copies first played in one lockstep, NetplayTestSixFrom)
             char *end = nullptr;
@@ -16031,6 +16042,12 @@ bool CoopWorldsTestGateWarp(float *pos) {
         fired = true;
         std::fprintf(stderr, "worlds: test: Toan's warp of link tick %lld is in this copy's state already (its first linked tick %lld)\n", at, first_up);
     }
+    const long long set_at = std::max(NetplayTestStateSetFrom() + lockstep_after, set_floor); // ("setof+K@N"'s tick)
+
+    if (!fired && at == -7 && NetplayTestStateSetFrom() >= 0 && first_up > set_at) {
+        fired = true; // (as N's: a joiner by a state set taken past "setof+K"'s tick holds the warp already)
+        std::fprintf(stderr, "worlds: test: Toan's warp of link tick %lld is in this copy's state already (its first linked tick %lld)\n", set_at, first_up);
+    }
     if (!fired && solo && at >= 0 && Player() == 1 && !g_state.up && !g_state.apart && ++solo_ticks >= at) {
         fired = now = true;
         std::fprintf(stderr, "worlds: test: Toan to (%.0f %.0f) alone (no link yet), tick %lld\n", x, z, solo_ticks);
@@ -16039,6 +16056,7 @@ bool CoopWorldsTestGateWarp(float *pos) {
                 : at == -2  ? g_stand_placed
                 : at == -3  ? NetplayStateFileLoaded()
                 : at == -6  ? NetplayTestSixFrom() >= 0 && g_state.tick >= NetplayTestSixFrom() + lockstep_after
+                : at == -7  ? NetplayTestStateSetFrom() >= 0 && g_state.tick >= set_at
                             : at == -4 && NetplayTestLockstepFrom() >= 0 && g_state.tick >= NetplayTestLockstepFrom() + lockstep_after) &&
                g_state.up && !g_state.apart && !NetplayStateLoadPending()) { // (coop-cavedoorfix: after a state file's load)
         // Linked and together: on link tick N, both copies (the same tick in each).

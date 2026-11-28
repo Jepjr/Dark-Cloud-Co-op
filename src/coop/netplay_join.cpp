@@ -1438,6 +1438,7 @@ void StarJoinServeOne(StarJoin &sj) {
     const char *end = nullptr; // (an end decided inside the join's scope: StarJoinEnd frees that scope's state, so after it)
     bool        joined = false;
     const char *test_clock = nullptr;
+    bool        test_state_set = false;
     int         walk_from = -1; // (coop-samewalk: the cut arrival's record tick, its word queued once out of the join's scope)
     bool        stand_now = false; // (coop-gatewalk: a held stand due at J, queued with it, out of the join's scope)
     {
@@ -1500,6 +1501,8 @@ void StarJoinServeOne(StarJoin &sj) {
             if (static const char *clock = TestEnv("DC_NETPLAY_TEST_STAR_JOIN_CLOCK"); clock != nullptr && mode == GAME_MODE_EDIT) {
                 test_clock = clock;
             }
+            // (tests, DC_NETPLAY_TEST_JOIN_AFTER_SPLIT=P on the host: P's state set went: the group's word of it, 0xC4, out of the join's scope too)
+            test_state_set = TestEnvInt("DC_NETPLAY_TEST_JOIN_AFTER_SPLIT", 0) == sj.player;
         }
     } else if (g_snap.refused) {
         end = "it could not take the state set";
@@ -1587,6 +1590,15 @@ void StarJoinServeOne(StarJoin &sj) {
         NetplayQueueCommand(command);
         std::fprintf(stderr, "netplay: star: player %d's arrival walks on from record tick %d on every copy (the join's J %lld) [link tick %lld]\n", sj.player,
                      walk_from, (long long) sj.join, (long long) tick);
+    }
+    if (test_state_set) {
+        NetCommand command;
+
+        command.kind = kCmdTest;
+        command.a = (std::uint8_t) sj.player;
+        command.b = 0xC4;
+        std::fprintf(stderr, "netplay: test: player %d's state set went: the group's word of it (tick %lld)\n", sj.player, (long long) tick);
+        NetplayQueueCommand(command);
     }
     if (test_clock != nullptr) {
         NetCommand command;

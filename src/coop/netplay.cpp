@@ -1523,6 +1523,14 @@ void ApplyCommand(int player, const NetCommand &command, std::int64_t tick) {
         std::fprintf(stderr, "netplay: test: the town's clock to %.4f at tick %lld (player %d's test command)\n", NowTime, (long long) tick, player);
         return;
     }
+    // (tests, DC_NETPLAY_TEST_JOIN_AFTER_SPLIT on the host: b 0xC4 says that join's state set went (a = its player), a command of the group's lockstep
+    // its replay applies too: every copy's gate warp "setof+K" counts from its tick, so the row's split comes past the state set's tick whatever the
+    // PC's load made of the joins before it; a fixed link tick raced them: test_sixsplit's split_inside_a_joiners_catch_up, red under load)
+    if (command.kind == kCmdTest && command.b == 0xC4) {
+        g_test_state_set_from = g_test_state_set_from < 0 ? tick : g_test_state_set_from;
+        std::fprintf(stderr, "netplay: test: player %d's state set went (the host's word) at tick %lld\n", (int) command.a, (long long) tick);
+        return;
+    }
     // (tests, DC_NETPLAY_TEST_STAR_J_COMMAND on the host: b 0xC3 moves the town's clock on by c / 10000, a command that parts a copy applying it
     // twice; the host puts it on a star join's J, StarJoinTestCommandAt)
     if (command.kind == kCmdTest && command.b == 0xC3 && mode == GAME_MODE_EDIT && SaveData != nullptr) {
