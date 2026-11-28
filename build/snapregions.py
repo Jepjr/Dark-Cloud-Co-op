@@ -107,6 +107,9 @@ def read_allow(path):
     return rules
 
 
+DEV_ONLY = set()   # (file, name) registrations under #ifdef DCO_QA_STAMP (debug\build\dev-include.cmake defines it; a published build has no such static)
+
+
 def read_registry(src):
     """R2 (src/coop/coop_state.hpp): the co-op statics' classes, from the COOP_SHARED(x) / COOP_SHARED_SUM(x, fn) / COOP_CARRIED(x, "block", why) /
     COOP_LOCAL(x, why) / COOP_CONST(x, why) lines of <src>/coop/*.cpp: {(file, name): 'shared' | 'carried' | 'local' | 'const'},
@@ -115,10 +118,14 @@ def read_registry(src):
     for name in sorted(os.listdir(d)) if os.path.isdir(d) else []:
         if name.endswith('.cpp'):
             with open(os.path.join(d, name), 'r', errors='replace') as f:
+                ifs = []   # the #if lines this line is inside: a registration under #ifdef DCO_QA_STAMP is the dev build's alone
                 for line in f:
+                    if re.match(r'\s*#\s*if', line): ifs.append('DCO_QA_STAMP' in line)
+                    elif re.match(r'\s*#\s*endif', line) and ifs: ifs.pop()
                     m = re.match(r'\s*COOP_(SHARED|SHARED_SUM|CARRIED|LOCAL|CONST)\(\s*(\w+)(?:\s*,\s*"([^"]*)")?', line)
                     if m:  # (COOP_SHARED_SUM: shared, the checksum reading it through its function)
                         reg[(name, m.group(2))] = 'shared' if m.group(1) == 'SHARED_SUM' else m.group(1).lower()
+                        if any(ifs): DEV_ONLY.add((name, m.group(2)))
                         if m.group(1) == 'CARRIED':
                             by[(name, m.group(2))] = m.group(3)
                     blocks.update(re.findall(r'COOP_STATE\(\s*"([^"]+)"', line))
@@ -242,7 +249,7 @@ def main():
                     f'beside it (src/coop/coop_state.hpp)' for k in names(unclassified)]
         refused += [f'the co-op static {k} is in the state set by the allow list: register it (COOP_SHARED beside it) and drop the line' for k in names(by_allow)]
         refused += [f'{f}:{n} is carried by "{b}", which no COOP_STATE("{b}", ...) registers' for (f, n), b in sorted(carried_by.items()) if b not in block_names]
-        refused += [f'{k}: registered but no static of that name in that file (renamed? the line goes with it)' for k in names(set(registry) - seen)]
+        refused += [f'{k}: registered but no static of that name in that file (renamed? the line goes with it)' for k in names(set(registry) - seen - DEV_ONLY)]   # (DEV_ONLY: not in a published build's link)
         refused += [f'statelint-baseline.txt names {k}, which is {"registered" if tuple(k.split(":", 1)) in registry else "gone"}: delete the line'
                     for k in sorted(baseline) if tuple(k.split(':', 1)) in registry or tuple(k.split(':', 1)) not in seen]
         if os.environ.get('DCO_STATELINT_WRITE') == '1':   # (a baseline made again: every co-op static seen with no class, one a line)
