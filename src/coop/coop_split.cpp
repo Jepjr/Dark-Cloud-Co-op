@@ -35,6 +35,7 @@
 #endif
 
 #include "coop/coop_ready.hpp" // coop-splitgather: the story gather
+#include "coop/coop_state.hpp" // R2: COOP_LOCAL
 namespace dc::game {
 extern int end_flag; // nowload.cpp: 0 while a load runs (coop-splitgather)
 extern int mode;     // main.cpp: the game's mode (coop-splitfirstload)
@@ -556,7 +557,9 @@ ViewBlock &V(int view) { return S().ring->H().views[view]; }
 #endif
 
 std::once_flag g_once;
+COOP_LOCAL(g_once, "this copy's split-screen windows (presentation)");
 std::atomic<int> g_view_now{-1};
+COOP_LOCAL(g_view_now, "this copy's split-screen windows (presentation)");
 
 bool ThisCopyHeadless(); // coop-splitname (below, beside SplitViewWindowMade)
 
@@ -704,11 +707,17 @@ void Start() {
 // ---- view: the ticks' lists kept for requests ----------------------------------------------------------------------------
 constexpr int             kKept = 16;
 std::mutex                g_kept_mutex;
+COOP_LOCAL(g_kept_mutex, "this copy's split-screen windows (presentation)");
 SplitTickFrame            g_kept[kKept];
+COOP_LOCAL(g_kept, "this copy's split-screen windows (presentation)");
 std::uint32_t             g_served[kSplitMaxViews] = {};
+COOP_LOCAL(g_served, "this copy's split-screen windows (presentation)");
 std::uint32_t             g_published[kSplitMaxViews] = {};
+COOP_LOCAL(g_published, "this copy's split-screen windows (presentation)");
 std::vector<std::uint8_t> g_readback;
+COOP_LOCAL(g_readback, "this copy's split-screen windows (presentation)");
 std::int64_t              g_newest_ns = 0; // the latest moment this copy's kept ticks reach (render thread)
+COOP_LOCAL(g_newest_ns, "this copy's split-screen windows (presentation)");
 
 // coop-sixperf: a pane frame drawn and its readback queued (gfx::QueueFrameReadback), waiting for the GPU: what its tag needs when it is
 // published (PublishPaneFrame), by the token its readback was queued with. Render thread only.
@@ -723,15 +732,23 @@ struct PaneFrame {
     bool           rendered = false;
 };
 std::vector<PaneFrame> g_pane_frames;
+COOP_LOCAL(g_pane_frames, "this copy's split-screen windows (presentation)");
 std::uint64_t          g_readback_token = 0;
+COOP_LOCAL(g_readback_token, "this copy's split-screen windows (presentation)");
 long                   g_unqueued = 0; // frames drawn whose readback found every slot still on the GPU (not published)
+COOP_LOCAL(g_unqueued, "this copy's split-screen windows (presentation)");
 
 // ---- the spanning top layer (view 0) ----
 std::atomic<bool>         g_span_tick{false}; // a SplitSpan lived this tick (the game thread)
+COOP_LOCAL(g_span_tick, "this copy's split-screen windows (presentation)");
 std::int64_t              g_span_drawn = -1;  // the tick whose layer the tiles hold (render thread)
+COOP_LOCAL(g_span_drawn, "this copy's split-screen windows (presentation)");
 bool                      g_span_was = false;
+COOP_LOCAL(g_span_was, "this copy's split-screen windows (presentation)");
 std::vector<std::uint8_t> g_span_black;
+COOP_LOCAL(g_span_black, "this copy's split-screen windows (presentation)");
 std::vector<std::uint8_t> g_span_white;
+COOP_LOCAL(g_span_white, "this copy's split-screen windows (presentation)");
 
 // View 0, after its pane's frame: the layer's tiles, once a tick while it has one (its 2D alone, each pane's part of the whole
 // window's layout, over black then white: premultiplied colour = over black, alpha = 255 - (over white - over black)).
@@ -897,6 +914,7 @@ bool SplitViewWindowSize(int &width, int &height) {
 
 namespace {
 bool g_view_headless = false; // coop-splitowner: this copy's window is a test's headless one (none to show again)
+COOP_LOCAL(g_view_headless, "this copy's split-screen windows (presentation)");
 
 [[maybe_unused]] bool ThisCopyHeadless() {
     return g_view_headless;
@@ -914,7 +932,9 @@ void SplitViewWindowMade(bool headless) {
 namespace {
 
 bool g_handover_pending = false; // view 0 to be: its window still shown, the owner not ready yet
+COOP_LOCAL(g_handover_pending, "this copy's split-screen windows (presentation)");
 bool g_handover_headless = false;
+COOP_LOCAL(g_handover_headless, "this copy's split-screen windows (presentation)");
 
 // The game's display settings, after a hand-over, are the owner's window's (platform/display.hpp's DisplayUseWindow).
 WindowModeResult ForwardSetMode(const WindowConfig &config) {
@@ -1119,6 +1139,7 @@ void HandOverNow() {
 #endif
 
 bool g_first_load_wanted = false; // coop-splitfirstload: the lobby's split start, its first load shared (taken at the hand-over)
+COOP_LOCAL(g_first_load_wanted, "this copy's split-screen windows (presentation)");
 
 bool SplitStartSession(int views, char *why, std::size_t why_size) {
 #if defined(_WIN32)
@@ -1428,6 +1449,7 @@ namespace {
 using dc::platform::Config;
 
 bool g_settings_applying = false;
+COOP_LOCAL(g_settings_applying, "this copy's split-screen windows (presentation)");
 
 void CopyDisplaySettings(Config &to, const Config &from) {
     to.present_mode = from.present_mode;

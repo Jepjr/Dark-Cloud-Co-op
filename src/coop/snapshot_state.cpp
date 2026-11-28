@@ -20,6 +20,7 @@
 #include "coop/coop_fullmenu.hpp" // coop-offthread: the twin's menu_in_set
 #include "coop/coop_opener.hpp" // coop-opt7: PresentSetScope
 #include "platform/arena.hpp"
+#include "coop/coop_state.hpp" // R2: COOP_LOCAL
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -477,6 +478,7 @@ struct Trip {
 };
 
 Trip g_trip;
+COOP_LOCAL(g_trip, "this copy's state set machinery (its take/apply buffers and stats)");
 
 bool SameArenas(const std::vector<Region> &regions) {
     std::vector<Region> arenas = Arenas();
@@ -854,6 +856,7 @@ void AddExtras(std::vector<Region> &regions, const std::vector<SnapshotExtra> &e
 
 namespace {
 SnapshotTakeStats g_take_stats; // coop-offthread
+COOP_LOCAL(g_take_stats, "this copy's state set machinery (its take/apply buffers and stats)");
 
 // jointake: a page of game memory all zero (64 bytes a branch).
 bool PageZero(const unsigned char *at, std::size_t length) {
@@ -950,7 +953,9 @@ struct TakePrep {
     std::atomic<unsigned>      touch_sum{0};
 };
 std::shared_ptr<TakePrep> g_prep;
+COOP_LOCAL(g_prep, "this copy's state set machinery (its take/apply buffers and stats)");
 std::size_t               g_room = 24u << 20; // the set's room (the largest set yet and 1 MB)
+COOP_LOCAL(g_room, "this copy's state set machinery (its take/apply buffers and stats)");
 constexpr unsigned        kScanThreads = 4;
 
 unsigned TakeHelpers() {
@@ -974,7 +979,9 @@ namespace {
 // only while no other has reset the watch since its own (a write between the two resets is named by neither). Its user holds
 // g_watch_reset_lock from that check through its own reads of the watch, so no reset comes between them.
 std::mutex            g_watch_reset_lock;
+COOP_LOCAL(g_watch_reset_lock, "this copy's threads and locks");
 std::atomic<unsigned> g_watch_resets{0};
+COOP_LOCAL(g_watch_resets, "this copy's threads and locks");
 
 bool PrepCurrent(const std::shared_ptr<TakePrep> &prep) {
     return prep && prep->done.load(std::memory_order_acquire) && prep->generation == g_watch_resets.load();
@@ -1069,6 +1076,7 @@ std::shared_ptr<TakePrep> PrepStart(std::size_t room_size, std::int64_t delay_ms
 }
 
 std::shared_ptr<TakePrep> g_apply_prep; // coop-firsttick: SnapshotApplyPrepare's, for the next apply
+COOP_LOCAL(g_apply_prep, "this copy's state set machinery (its take/apply buffers and stats)");
 } // namespace
 
 // coop-prepguard test hook (DC_SNAPSHOT_TEST_PREP_RACE=N): for N frames from the copy's 301st, preparations of every live arena back to
@@ -1128,6 +1136,7 @@ void SnapshotTestPrepRaceAfterFrame() {
 }
 
 static SnapshotApplyStats g_apply_stats;
+COOP_LOCAL(g_apply_stats, "this copy's state set machinery (its take/apply buffers and stats)");
 
 SnapshotApplyStats SnapshotLastApply() {
     return g_apply_stats;

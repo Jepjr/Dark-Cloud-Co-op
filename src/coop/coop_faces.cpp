@@ -26,6 +26,7 @@
 #include "texture.hpp"
 #include "tim2.hpp"
 #include "textureanime.hpp"
+#include "coop/coop_state.hpp" // R2: COOP_LOCAL
 
 // coop-faces (see coop_faces.hpp). Written by Jep.
 
@@ -107,7 +108,9 @@ struct MemberCache {
     bool        ok = false;
 };
 MemberCache g_cache[kMembers];
+COOP_LOCAL(g_cache, "this copy's face textures and their cache (presentation)");
 bool        g_prepared = false;
+COOP_LOCAL(g_prepared, "this copy's face textures and their cache (presentation)");
 
 // coop-faceeyes test hook (with DC_COOP_TEST_FACE_TEXELS): the keys (TBP0) the model draw bound for each member's face plate since the kit's build or
 // the probe's last read (render/draw3d_visual.cpp, CoopFacesNoteBind), so the probe says which picture the face was drawn with.
@@ -116,6 +119,7 @@ struct FaceBinds {
     int      count = 0;
 };
 FaceBinds g_face_binds[kMembers];
+COOP_LOCAL(g_face_binds, "this copy's face textures and their cache (presentation)");
 
 constexpr int kRecords = 192; // Ruby's e228 configuration is the longest (about 80 of the sheet's strips); Toan's two about 30
 constexpr int kKits = 20;     // six players' bodies, stand-ins, player 1's own; the lobby's six models and two scene models (coop-lobbycarousel)
@@ -137,7 +141,9 @@ struct Kit {
     unsigned long used = 0;
 };
 Kit          *g_kits = nullptr;
+COOP_LOCAL(g_kits, "this copy's face textures and their cache (presentation)");
 unsigned long g_use = 0;
+COOP_LOCAL(g_use, "this copy's face textures and their cache (presentation)");
 
 bool Test() {
     static const bool test = TestEnvOn("DC_COOP_TEST_FACES");
@@ -267,6 +273,7 @@ struct SceneFace {
     std::array<uint32_t, 256> table{};
 };
 SceneFace g_scene_face[kMembers];
+COOP_LOCAL(g_scene_face, "this copy's face textures and their cache (presentation)");
 
 float ColourGap(uint32_t a, uint32_t b) {
     float most = 0.0f;

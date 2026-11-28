@@ -20,6 +20,7 @@
 #include "coop/coop_combat.hpp"
 #include "coop/coop_core.hpp"
 #include "coop/netplay.hpp"
+#include "coop/coop_state.hpp" // R2: COOP_LOCAL
 
 namespace dc::game {
 // (ENEMY_LIFE_GAGE and EnemyLifeGage: game/dun/gameloop.hpp names them at 9418a550.)
@@ -54,6 +55,7 @@ struct State {
 };
 
 State g;
+COOP_LOCAL(g, "this copy's lock-on HUD (presentation)");
 
 bool Fixed() {
     return Enabled() && NetplayLocalPlayer() != 0 && !Mutated("lockhud");

@@ -23,6 +23,7 @@
 #include "coop/coop.hpp"
 #include "coop/coop_actor.hpp" // kMaxPlayers
 #include "coop/coop_core.hpp"
+#include "coop/coop_state.hpp" // R2: COOP_LOCAL
 
 using namespace coop;
 
@@ -730,7 +731,9 @@ bool ReadRig(Rig &rig, const char *path, const Role *map, bool hovers) {
 }
 
 Rig g_toan;    // Toan's fishing model
+COOP_LOCAL(g_toan, "this copy's fishing bodies' models and their solves (presentation)");
 Rig g_rigs[6]; // each member's own model
+COOP_LOCAL(g_rigs, "this copy's fishing bodies' models and their solves (presentation)");
 
 const Rig *Source() {
     if (!g_toan.read) {
@@ -821,6 +824,7 @@ struct Solved {
     std::vector<V3> pos, world_pos;
 };
 Solved g_solved[6];
+COOP_LOCAL(g_solved, "this copy's fishing bodies' models and their solves (presentation)");
 
 } // namespace
 
@@ -1174,6 +1178,7 @@ struct KeptBody {
     std::vector<Kept> frames;
 };
 KeptBody g_kept[kMaxPlayers];
+COOP_LOCAL(g_kept, "this copy's fishing bodies' models and their solves (presentation)");
 
 void Keep(KeptBody &kept, CFrame *frame) {
     Kept k;
@@ -1325,6 +1330,7 @@ struct Hidden {
     std::vector<Kept> frames; // the rod's, the float's and the hook's own transforms
 };
 Hidden g_hidden[kMaxPlayers];
+COOP_LOCAL(g_hidden, "this copy's fishing bodies' models and their solves (presentation)");
 
 Hidden *HiddenFor(CCharacter *fisher, bool make) {
     for (Hidden &h : g_hidden) {

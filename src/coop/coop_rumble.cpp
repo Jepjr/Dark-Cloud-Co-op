@@ -13,6 +13,7 @@
 #include <libpad.h>
 
 #include "platform/input.hpp"
+#include "coop/coop_state.hpp" // R2: COOP_LOCAL
 
 namespace {
 
@@ -22,10 +23,15 @@ struct Motors {
 };
 
 Motors        g_motors[coop::kMaxPlayers]; // each player's own motors but the walker's game pad (every copy alike; not game state)
+COOP_LOCAL(g_motors, "this copy's controller motors (IO)");
 int           g_device = -1;               // the controller this copy last shook, -1 none
+COOP_LOCAL(g_device, "this copy's controller motors (IO)");
 unsigned char g_said[2] = {0, 0};          // what the log last said was sent (and to which controller)
+COOP_LOCAL(g_said, "this copy's controller motors (IO)");
 int           g_said_device = -2;
+COOP_LOCAL(g_said_device, "this copy's controller motors (IO)");
 int           g_said_owner = 0;
+COOP_LOCAL(g_said_owner, "this copy's controller motors (IO)");
 
 // The player the game's own walker (Chara, CharaMain) is on this copy: player 1 together; apart, this copy's player;
 // while her town event runs on the game's pad (CoopWorldsP2Drives), player 2.

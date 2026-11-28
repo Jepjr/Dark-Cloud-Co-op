@@ -111,14 +111,20 @@ COOP_SHARED(g_p1_menu);
 int  g_p1_ticks = 0;  // ticks his battle menu has been open (its step's count)
 COOP_SHARED(g_p1_ticks);
 bool g_drawing_hers = false;
+COOP_LOCAL(g_drawing_hers, "this copy's drawing: what it drew and how (presentation)");
 bool g_drawing_his = false; // coop-menuanim: his menu's draw over the live town in progress
+COOP_LOCAL(g_drawing_his, "this copy's drawing: what it drew and how (presentation)");
 bool g_his_frame = false;   // coop-menuanim: this tick's frame draws his menu over the live town (the town drawn walking)
+COOP_LOCAL(g_his_frame, "this copy's drawing: what it drew and how (presentation)");
 // (coop-sixlintdown: her own town pause (Start), its ticks and the link tick her menu or pause last let go of her pad (coop-menucross) are
 // her record's, g_owns[1], as players 3-6's are theirs: PausedOf / PausedTicksOf / LetGoOf)
 bool g_hidden_on = false;
+COOP_LOCAL(g_hidden_on, "this copy's drawing: what it drew and how (presentation)");
 bool g_in_hers = false; // coop-saveload: her menu's globals are the ones in place (HerIn to HerOut)
 gfx::TextureHandle g_hidden = gfx::kNullTexture;
+COOP_LOCAL(g_hidden, "this copy's textures (presentation)");
 gfx::TextureHandle g_previous = gfx::kNullTexture;
+COOP_LOCAL(g_previous, "this copy's textures (presentation)");
 std::optional<SoundOwner> g_his_sound; // coop-menuse: around the town's menu step, its sounds are his
 
 struct Own {
@@ -417,6 +423,7 @@ bool BesideOk(bool other_open, int other_ticks) {
 
 // DC_COOP_MENUDEBUG (coop::Debug in coop_menu): the menu draws, shown on this copy or out of sight, each second.
 int g_draws[2][2] = {}; // [his, hers][shown, hidden]
+COOP_LOCAL(g_draws, "this copy's drawing: what it drew and how (presentation)");
 
 void CountDraw(int whose, bool hidden) {
     COOP_TEST_SWITCH(bool, debug, TestEnv("DC_COOP_MENUDEBUG") != nullptr);
@@ -473,6 +480,7 @@ void NoteSaveScreen(int whose) {
 }
 
 int g_save_draws[2][2] = {}; // [his, hers][shown, hidden]
+COOP_LOCAL(g_save_draws, "this copy's drawing: what it drew and how (presentation)");
 
 void CountSaveDraw(int whose, bool hidden) {
     COOP_TEST_SWITCH(bool, debug, TestEnv("DC_COOP_MENUDEBUG") != nullptr);
@@ -1589,6 +1597,7 @@ static void ReopenParked() {
 // =over:T the bag's overflow flag (an item past the bag); =shop:N:T shop N, as its keeper's talk ends with goto_menu; apart prefix
 // (apartover:0, apartshop:N:0): on this copy once apart (the merge's rows).
 static bool g_room_shop_test = false;
+COOP_LOCAL(g_room_shop_test, "a test's hook or line (this copy's)");
 
 bool CoopTownRoomShopTestOpen() {
     const bool open = g_room_shop_test;

@@ -38,6 +38,7 @@
 #include "savedata.hpp"
 #include "textureanime.hpp"
 #include "userstatus.hpp"
+#include "coop/coop_state.hpp" // R2: COOP_LOCAL
 
 namespace dc::game {
 extern s32 gameTask;
@@ -48,8 +49,10 @@ namespace {
 // Whether a floor change the hooks started is under way (from the gate key's script to the floor
 // after the gate), when NetplayTestPad answers its questions.
 bool g_driving = false;
+COOP_LOCAL(g_driving, "a test's hook or line (this copy's)");
 // The floor hooks' key script done, the gate next (FloorHooks).
 bool g_to_gate = false;
+COOP_LOCAL(g_to_gate, "a test's hook or line (this copy's)");
 
 // Test hook (DC_NETPLAY_FAKE_KEYS=FROM,TO): real SDL key-down events for D (the left stick's right) from link
 // tick FROM and its key-up at TO, as a hand on a keyboard would, so the link's keyboard filter decides
@@ -428,6 +431,7 @@ void NetplayTestPad(std::int64_t tick, InputPadState &pad) {
 // keepalive must keep the other copy waiting). coop-fx51b (no fixed tick waits): =synced:ms, on the first tick after this
 // copy's first in-sync compare (net-stall on a fixture: the pair compared alike after the load, then the stall).
 bool g_test_synced_once = false;
+COOP_LOCAL(g_test_synced_once, "a test's hook or line (this copy's)");
 
 void Stall(std::int64_t tick) {
     static const char *at = TestEnv("DC_NETPLAY_STALL");
@@ -442,6 +446,28 @@ void Stall(std::int64_t tick) {
     int ms = std::atoi(std::strchr(at, ':') + 1);
 
     std::fprintf(stderr, "netplay: test stall of %d ms at tick %lld\n", ms, (long long) tick);
+    std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+}
+
+// coop-paceslack (Jep 11-27): DC_NETPLAY_TEST_SLOW=from:every:ms: from that tick on, this copy stops for ms every `every` ticks, as a
+// loaded PC's copy runs behind its partner's pace (the other copy waits on its pads: a stall of its pace, not of the network).
+void Slow(std::int64_t tick) {
+    static const char *at = TestEnv("DC_NETPLAY_TEST_SLOW");
+    static int         from = -1, every = 0, ms = 0;
+
+    if (at == nullptr) {
+        return;
+    }
+    if (from < 0 && std::sscanf(at, "%d:%d:%d", &from, &every, &ms) != 3) {
+        at = nullptr;
+        return;
+    }
+    if (every <= 0 || tick < from || (tick - from) % every != 0) {
+        return;
+    }
+    if (tick == from) {
+        std::fprintf(stderr, "netplay: test: this copy stops %d ms every %d ticks from tick %lld\n", ms, every, (long long) tick);
+    }
     std::this_thread::sleep_for(std::chrono::milliseconds(ms));
 }
 
@@ -569,7 +595,9 @@ void NetplayTestResyncLeftovers() {
 // coop-fx51b (no fixed tick waits): =lockstep: once this copy's catch-up reached its lockstep and a compare after it was in
 // sync (so the join's own in-sync check comes before the junk), on the next link tick.
 std::int64_t g_test_lockstep_tick = -1;
+COOP_LOCAL(g_test_lockstep_tick, "a test's hook or line (this copy's)");
 bool         g_test_synced_after_lockstep = false;
+COOP_LOCAL(g_test_synced_after_lockstep, "a test's hook or line (this copy's)");
 
 void NetplayTestLockstep(std::int64_t tick) {
     g_test_lockstep_tick = tick;
@@ -734,6 +762,7 @@ void NetplayTestTick(std::int64_t tick) {
     PerturbFloor(tick); // coop: gaps2
     PerturbUnseen(tick);
     Stall(tick);
+    Slow(tick); // coop-paceslack
     FloorHooks(tick);
     EventHooks(tick);
     coop::DunTestTick(tick); // coop-dungeonsuite: the suite's driver (DC_COOP_DUNTEST)

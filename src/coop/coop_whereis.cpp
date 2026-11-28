@@ -26,6 +26,7 @@
 #include "text/caption_text.hpp"
 #include "dun/gameloop.hpp"
 #include "savedata.hpp" // coop-six5 U6: the save's name for Toan // coop-six5 U6: BtGetFloorLevel (the Gallery of Time's years)
+#include "coop/coop_state.hpp" // R2: COOP_LOCAL
 
 namespace dc::game {
 extern s32 mode; // (coop-six5 U6: the town draws the party rows here)
@@ -388,6 +389,7 @@ bool WhereIsSetting() {
 }
 
 int g_left_for_screen = 0; // coop-splitscreen: the lines WhereIsNow left out last (players on this split screen)
+COOP_LOCAL(g_left_for_screen, "this copy's where-is HUD lines (presentation)");
 
 int WhereIsNow(WhereLine *out, int max) {
     const int players = CoopWorldsPlayers();
@@ -443,6 +445,7 @@ struct DrawLog {
     std::string said;
 };
 DrawLog g_draw_log;
+COOP_LOCAL(g_draw_log, "this copy's where-is HUD lines (presentation)");
 
 void SayDrawn(const std::string &now) {
     static const bool log = TestEnv("DC_COOP_TEST_WHEREIS") != nullptr;
@@ -464,6 +467,7 @@ struct HudPass {
     int  seq = 0, list = 0, hud = 0;
 };
 HudPass g_pass;
+COOP_LOCAL(g_pass, "this copy's where-is HUD lines (presentation)");
 
 void SayPass() {
     static const bool log = TestEnv("DC_COOP_TEST_WHEREIS") != nullptr;

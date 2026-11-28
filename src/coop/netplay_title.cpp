@@ -73,25 +73,36 @@ void NatCodeWaitTick() {
 std::uint32_t g_floor_build_rand = 0; // coop-floorsnap: the random state the floor on this copy was built from (NetplayFloorBuilding)
 COOP_SHARED(g_floor_build_rand);
 int           g_floor_builds = 0;     // coop-cutscenejoin: floors built so far (NetplayFloorBuilds)
+COOP_LOCAL(g_floor_builds, "this copy's link: its title, session and quit machinery (agreed by the link's messages)");
 int           g_floor_build_key = -1; // coop-localfix: selectMapNo * 256 + cur_floor of that build (NetplayFloorBuilt)
 COOP_SHARED(g_floor_build_key);
 // coop-floorrand: player 1's session of the last link that came up (both copies of that link hold the same word), for the
 // floor builds apart that neither copy has heard the other make (CoopWorldsAgreedFloorRand). Unset before any link.
 std::uint32_t g_link_floor_seed = 0;
+COOP_LOCAL(g_link_floor_seed, "this copy's link: its title, session and quit machinery (agreed by the link's messages)");
 bool          g_link_floor_seed_set = false;
+COOP_LOCAL(g_link_floor_seed_set, "this copy's link: its title, session and quit machinery (agreed by the link's messages)");
 
 int  g_links_up = 0;      // links come up so far (DC_NETPLAY_TEST_LATE_JOIN)
+COOP_LOCAL(g_links_up, "this copy's link: its title, session and quit machinery (agreed by the link's messages)");
 bool g_went_down = false; // coop-quitown: the link went down and has not come up again (DC_NETPLAY_TEST_ALONE_LOG)
+COOP_LOCAL(g_went_down, "this copy's link: its title, session and quit machinery (agreed by the link's messages)");
 
 // coop-quittitle (ApplyQuit, NetplayTakeQuitToTitle): this copy leaves its session for the title at its frame's end; whether
 // it is the host's quit (the session over for every player); the title's line for it.
 bool        g_quit_title = false;
+COOP_LOCAL(g_quit_title, "this copy's link: its title, session and quit machinery (agreed by the link's messages)");
 bool        g_quit_ends = false;
+COOP_LOCAL(g_quit_ends, "this copy's link: its title, session and quit machinery (agreed by the link's messages)");
 std::int64_t g_quit_tick = -1; // the link tick the quit applied on (the take runs at that frame's end, the link's tick already the next)
+COOP_LOCAL(g_quit_tick, "this copy's link: its title, session and quit machinery (agreed by the link's messages)");
 // coop-savelocal (NetplayEndingReached): the host's ending heard, this copy to its own ending save screen; this copy's ending taken.
 bool        g_ending_due = false;
+COOP_LOCAL(g_ending_due, "this copy's link: its title, session and quit machinery (agreed by the link's messages)");
 bool        g_ending_taken = false;
+COOP_LOCAL(g_ending_taken, "this copy's link: its title, session and quit machinery (agreed by the link's messages)");
 std::filesystem::file_time_type g_ending_state_was{}; // (the state file's write time as the ending began: the log's 'written')
+COOP_LOCAL(g_ending_state_was, "this copy's link: its title, session and quit machinery (agreed by the link's messages)");
 } // namespace netplay_internal
 namespace {
 constexpr unsigned kNatPortSpan = 152;
@@ -770,6 +781,7 @@ namespace {
 // coop-pt1111p: this copy's run-only settings in one session (ConfigSetSession keeps one): the title's online ones (MenuOnline) and,
 // on a joiner, the host's it took (NetplayHelloAdopt). Each kept out of config.json by its restore.
 bool g_adopt_session = false;
+COOP_LOCAL(g_adopt_session, "this copy's link: its title, session and quit machinery (agreed by the link's messages)");
 
 // coop-soakjoin (soak seed 1545, a join's DESYNC at tick 1980): the shared settings (the adopted keys, which the checksum reads
 // as NetplaySettingsHash) change on every copy on one tick. Each player's menus are local (Jep 11-07), and a menu's Options page
@@ -780,9 +792,12 @@ bool g_adopt_session = false;
 // snaps back, as the resync made it, without the resync. DC_NETPLAY_MUTATE=settings_unshared (the fix-off): changed at once
 // on the changer's copy alone, as before.
 bool                 g_shared_session = false; // from the first link of a session to its end: the shared keys are kept
+COOP_LOCAL(g_shared_session, "this copy's link: its title, session and quit machinery (agreed by the link's messages)");
 enum SharedMode { kSharedChange, kSharedTake, kSharedKeep };
 SharedMode           g_shared_mode = kSharedChange; // take: a link's adopt or a command sets them; keep: the session's own set
+COOP_LOCAL(g_shared_mode, "this copy's link: its title, session and quit machinery (agreed by the link's messages)");
 bool                 g_shared_keep_file = false;    // another player's change: this copy's config.json keeps its own
+COOP_LOCAL(g_shared_keep_file, "another player's change: this copy's config.json keeps its own");
 
 void RunSession(dc::platform::Config &config) {
     if (g_menu_online) {

@@ -311,6 +311,7 @@ std::int64_t g_menu_sent_at[kMaxPlayers] = {};
 // A command sent waits its input delay before it applies; one not applied after this (a state load put other bits) goes again.
 constexpr std::int64_t kMenuResendTicks = 120;
 bool         g_menu_handler = false;
+COOP_CONST(g_menu_handler, "its command handler registered once (set at the first use, then true on every copy)");
 
 // The menus a player's own engine runs on this copy now.
 std::uint8_t MenusRunning(int player) {

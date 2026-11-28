@@ -26,6 +26,7 @@ constexpr int kIndoorStand = 0x80;
 
 struct SpawnStand {
     bool  set = false;
+    char  pad[3] = {}; // (R2 step 4: no padding: the checksum sums its bytes, and a copy from a stack's took its garbage along)
     int   map = -1;     // the town (MapNo) it is for
     int   arriver = 0;  // the player who arrived last there (1 or 2): it moves when the two stand on one spot; kSpawnAfterEvent: above
     float pos[3] = {};

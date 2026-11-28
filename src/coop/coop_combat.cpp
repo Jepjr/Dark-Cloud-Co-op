@@ -92,6 +92,7 @@ Combat *g_body_combat = nullptr; // (R3 S0: no scope; CurCombat() reads Unscoped
 
 // Where the partner's heal sparkle was last drawn (for the tests; draw-side only).
 float g_heal_drawn_at[3] = {0.0f, 0.0f, 0.0f};
+COOP_LOCAL(g_heal_drawn_at, "this copy's drawing: what it drew and how (presentation)");
 
 // The motions a tapped attack plays, as each character's key or battle action plays them, -1 past the
 // last: Toan's swing, Xiao's wind-up and throw, Goro's swing, Ruby's one cast (BattleActionPlay_Ruby's

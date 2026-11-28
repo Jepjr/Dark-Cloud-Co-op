@@ -55,6 +55,7 @@ int  SndCoopDriverBgmPlay();
 #include "platform/config.hpp"  // coop-splitscreen: ConfigGet (player 1's volume)
 #include "coop/coop_worlds.hpp" // coop-splitscreen: CoopWorldsApart
 #include "audio/mixer.hpp"      // coop-splitscreen: player 1's volume
+#include "coop/coop_state.hpp" // R2: COOP_LOCAL
 
 // snd.cpp's state that picks a sound's table row (GetSeInfo).
 namespace dc::game {
@@ -105,6 +106,7 @@ struct KeySounds {
     int list[kMaxPlayers][64] = {};
     int count[kMaxPlayers] = {};
 } g_key_sounds;
+COOP_LOCAL(g_key_sounds, "this copy's sound: what it plays and for whom (presentation)");
 
 bool KeySound(int se_no) {
     return (se_no >= SE_CHARA_ACTION && se_no <= SE_CHARA_ACTION_4) || (se_no >= SE_CHARA_SHOUT && se_no <= SE_CHARA_SHOUT_4) || se_no == SE_GORO_SMASH;
@@ -179,6 +181,7 @@ struct Owner {
     int  player = 0;
     bool menu_only = false;
 } g_owner;
+COOP_LOCAL(g_owner, "this copy's sound: what it plays and for whom (presentation)");
 
 // The menu's own sounds (ComMenuSePlay's) and the lock-on's.
 bool MenuSound(int se_no) {
@@ -494,6 +497,7 @@ struct Music {
     int   log_wait = 0;
     int   logged_flag = -1;
 } g_music;
+COOP_LOCAL(g_music, "this copy's sound: what it plays and for whom (presentation)");
 
 void MusicExcg(float distance, float *field, float *battle) {
     if (g_music.flag != 0) {
@@ -610,6 +614,7 @@ struct Voice {
 };
 // coop-six wave 1: one per body (by slot), CurVoice() the one CurBody() has.
 Voice g_voices[kMaxPlayers];
+COOP_LOCAL(g_voices, "this copy's sound: what it plays and for whom (presentation)");
 Voice &CurVoice() {
     return g_voices[CurSlot()];
 }
@@ -897,13 +902,16 @@ bool HerOwnVoiceSound(int se_no) {
 // DC_COOP_AUDIO_MUTATE=no_bgm_carry (twin of the moved case): the driver as it was. DC_COOP_AUDIO_MUTATE=bgm_follow_set (twin of the
 // kept case): the driver follows the set's words whatever the place, as before.
 bool g_snapshot_test_scene = false; // (DC_COOP_AUDIO_TEST_SET_WORDS ...:scene)
+COOP_LOCAL(g_snapshot_test_scene, "this copy's sound: what it plays and for whom (presentation)");
 bool g_snapshot_seen = false;       // a state set has landed on this copy (the join_driver_silent twin's hold ends there)
+COOP_LOCAL(g_snapshot_seen, "this copy's sound: what it plays and for whom (presentation)");
 
 struct SnapshotPlace {
     int mode = -1;
     int map = -1;
     int floor = -1;
 } g_snapshot_place;
+COOP_LOCAL(g_snapshot_place, "this copy's sound: what it plays and for whom (presentation)");
 
 void AudioSnapshotBefore() {
     CoopWorldsHereZone(&g_snapshot_place.mode, &g_snapshot_place.map, &g_snapshot_place.floor);
@@ -975,6 +983,7 @@ void PartnerSpecialSound(int set_no, int se_no) {
 
 namespace {
 const float *g_from = nullptr; // coop-soundpt: where the sounds played now come from (SoundFrom), nullptr: flat as retail's
+COOP_LOCAL(g_from, "this copy's sound: what it plays and for whom (presentation)");
 } // namespace
 
 SoundFrom::SoundFrom(const float *at) : at_(g_from) {
@@ -987,6 +996,7 @@ SoundFrom::~SoundFrom() {
 
 namespace {
 bool g_monster_step = false; // coop-farcull: inside motionDrive's monster step (MonsterSounds)
+COOP_LOCAL(g_monster_step, "this copy's sound: what it plays and for whom (presentation)");
 } // namespace
 
 MonsterSounds::MonsterSounds() : was_(g_monster_step) {
@@ -1177,6 +1187,7 @@ struct Director {
     bool        was_shared = false; // (the first answer after joining an output is taken at once: no 1.5 s of both musics)
     int         log_wait = 0;
 } g_dir;
+COOP_LOCAL(g_dir, "this copy's sound: what it plays and for whom (presentation)");
 
 bool FightWhy(const char *why) {
     return std::strcmp(why, "boss") == 0 || std::strcmp(why, "battle") == 0;
@@ -1345,6 +1356,7 @@ struct LoopSeen {
     int age = 0;
 };
 LoopSeen g_loops_seen[kBoardLoops];
+COOP_LOCAL(g_loops_seen, "this copy's sound: what it plays and for whom (presentation)");
 constexpr int kLoopKeepSteps = 10;
 
 struct StyleSeen {
@@ -1352,6 +1364,7 @@ struct StyleSeen {
     int floor = -1;
     int age = 1000;
 } g_style_seen;
+COOP_LOCAL(g_style_seen, "this copy's sound: what it plays and for whom (presentation)");
 
 void LoopSeenSet(int se_no, int level) {
     LoopSeen *slot = nullptr;
@@ -1390,6 +1403,7 @@ struct LoopGain {
     bool  here = false;
 };
 LoopGain g_loop_gain[17]; // se 50-66
+COOP_LOCAL(g_loop_gain, "this copy's sound: what it plays and for whom (presentation)");
 
 bool LoopHere(int se_no, int my_level) {
     if (AudioOutputStartWait() && !AudioMutated("onesound_all")) {
@@ -1506,6 +1520,7 @@ struct OneSound {
     int flat_held = 0; // thunder not played here
     int own = 0;       // other sounds played
 } g_one;
+COOP_LOCAL(g_one, "this copy's sound: what it plays and for whom (presentation)");
 
 } // namespace coop
 

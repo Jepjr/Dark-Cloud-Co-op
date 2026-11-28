@@ -175,11 +175,8 @@ void ArrivalChrFile(int index, const char *path);
 bool ArrivalScenePackLoaded();
 
 // coop-snapshot (two copies): the partner's camera object, made if none yet (it lives on this copy's heap, so a
-// snapshot carries its bytes as an extra region into this copy's own); and around an apply, the module's pointers to
-// it: Before keeps this copy's, After puts them back where the host's state named the host's object.
+// snapshot carries its bytes as an extra region into this copy's own).
 CCameraFollow *CoopCameraObject();
-void           CoopCameraSnapshotBefore();
-void           CoopCameraSnapshotAfter();
 
 // Puts the camera module back as it boots, for a linked session's reset (resync or reconnect): the
 // partner's camera starts again from the player's on the next tick, the opening and the couch camera's

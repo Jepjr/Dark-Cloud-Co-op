@@ -16,6 +16,7 @@
 #include "coop/netplay_socket.hpp"
 #include "coop/netplay_test.hpp"
 #include "platform/paths.hpp"
+#include "coop/coop_state.hpp" // R2: COOP_LOCAL
 
 #if defined(_WIN32)
 #  define WIN32_LEAN_AND_MEAN
@@ -81,6 +82,7 @@ struct Sender {
     bool                                  linked = false; // the link has been up once: there is a partner to send to
     std::chrono::steady_clock::time_point read_at{}, token_at{}, moved_at{}, heard_at{};
 } g_out;
+COOP_LOCAL(g_out, "this copy's partner log files");
 
 struct Receiver {
     bool          any = false;
@@ -89,6 +91,7 @@ struct Receiver {
     std::uint64_t written = 0; // coop-catchupdrop: bytes of the other copy's log written in this game, all runs (the give-up hook's)
     std::FILE    *file = nullptr;
 } g_in;
+COOP_LOCAL(g_in, "this copy's partner log files");
 
 #if defined(_WIN32)
 std::string Narrow(const wchar_t *text) {

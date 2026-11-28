@@ -1,6 +1,7 @@
 // netplay_pieces.cpp: the catch-up's state on the wire: its pieces, blobs and the receiver thread.
 // (R0, Jep 11-26: out of netplay.cpp, no behaviour change.)
 #include "coop/netplay_internal.hpp"
+#include "coop/coop_state.hpp" // R2: COOP_LOCAL
 
 namespace {
 
@@ -80,6 +81,7 @@ namespace netplay_internal {
 // The host: the next blob, its pads from..to (runs of one pad: count, buttons, sticks), the checkpoint first if asked,
 // and J if it is the last.
 bool         g_star_blob = false;       // coop-six wave 4 (4f): CatchBlob for a star join (StarJoinServe sets it in its scope)
+COOP_LOCAL(g_star_blob, "this copy's link: the pieces it receives (transport)");
 
 void CatchBlob(std::int64_t from, std::int64_t to, bool checkpoint, std::int64_t join, bool snap_follows) {
     std::vector<unsigned char> &out = g_catch.out;
@@ -1264,6 +1266,7 @@ bool CatchStallHolds(const Chunk &chunk, std::uint32_t id) {
 
 // The joiner: a piece of a blob. The host's first piece starts the catch-up here.
 std::vector<unsigned char> *g_catch_whole = nullptr; // coop-small1: CatchReceiveWhole's blob, while CatchReceiveChunk takes it (by swap)
+COOP_LOCAL(g_catch_whole, "this copy's link: the pieces it receives (transport)");
 
 void CatchReceiveChunk(const Chunk &chunk) {
     std::uint32_t id = chunk.tick & ~kCatchBit;
@@ -1838,6 +1841,7 @@ void CatchReceiverRun() {
 // it starts after, with the part of blob 1 they make (the receiver's start takes a part the game thread holds).
 // DC_NETPLAY_MUTATE=prelink_after_receiver (l-local-play-houseout-stall~prelate): the receiver starts inside, as before.
 bool g_prelink_taking = false;
+COOP_LOCAL(g_prelink_taking, "this copy's link: the pieces it receives (transport)");
 } // namespace
 namespace netplay_internal {
 
@@ -1978,4 +1982,5 @@ void CatchReceiveWhole(RxItem &item) {
 // coop-six wave 3 (T5): the peer the datagram ReceiveNext last gave came from: 0 for the catch-up receiver's queue (a joiner's,
 // whose one peer is the host), the socket's word for one read there (NetSocketSenderPeer, -1 a sender it does not know).
 int g_rx_from_peer = 0;
+COOP_LOCAL(g_rx_from_peer, "this copy's link: the pieces it receives (transport)");
 } // namespace netplay_internal

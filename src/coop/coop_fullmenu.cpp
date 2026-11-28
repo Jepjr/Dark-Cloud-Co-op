@@ -70,6 +70,7 @@
 #include "texture.hpp"
 #include "weaponlevelup.hpp"
 #include "platform/arena.hpp"
+#include "coop/coop_state.hpp" // R2: COOP_LOCAL
 
 namespace dc::game {
 extern s8              MenuTrushMark[100];
@@ -140,6 +141,7 @@ struct FullMenu {
 FullMenu g_full;
 
 gfx::TextureHandle g_hidden = gfx::kNullTexture;
+COOP_LOCAL(g_hidden, "this copy's textures (presentation)");
 
 // ---- the second menu (Jep, 2026-10-24: both players in the game menu at once) ----------------------------------------
 // The game has one menu, kept in globals. While one player's is open (the first, which the game opened its own way),
@@ -252,6 +254,7 @@ const std::vector<Region> &FileRegions() {
 // coop-ports2 (tests): the link tick of the last menu write applied (-1 before one), alike on every copy: the host-menu close hook waits
 // on it (DC_NETPLAY_TEST_HOST_MENU_CLOSE_AFTER_WRITE), so the order "the write, then the close" is the ticks', never the clock's.
 static std::int64_t g_test_write_tick = -1;
+COOP_LOCAL(g_test_write_tick, "a test's hook or line (this copy's)");
 std::int64_t        FullMenuTestWriteTick() { return g_test_write_tick; }
 
 // coop-offthread: the battle menu's working globals (MenuRegions, SaveRegions) against the state set: how many the set holds,
@@ -721,6 +724,7 @@ struct Poke {
 };
 
 std::vector<Poke> g_pokes; // this copy's own, sent and not yet applied
+COOP_LOCAL(g_pokes, "this copy's own, sent and not yet applied");
 
 std::uint32_t *StatusWords() {
     return reinterpret_cast<std::uint32_t *>(UserStatus);
@@ -820,6 +824,7 @@ struct Melt {
     std::uint32_t value;
 };
 std::vector<Melt> g_melts; // this copy's own menus' melts, sent and not yet applied
+COOP_LOCAL(g_melts, "this copy's own menus' melts, sent and not yet applied");
 
 bool MeltTimerLocal() {
     return !Mutated("melttimer_menu");

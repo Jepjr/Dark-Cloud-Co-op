@@ -15,6 +15,7 @@
 #include "coop/coop.hpp"
 #include "coop/netplay.hpp"
 #include "options/screen.hpp" // coop-padpick: the Options screen's row, for its rows
+#include "coop/coop_state.hpp" // R2: COOP_LOCAL
 
 namespace coop {
 
@@ -33,6 +34,7 @@ struct Vpad {
     std::vector<Step>         steps;
     long                      ticks = 0;
 } g_vpad;
+COOP_LOCAL(g_vpad, "this copy's virtual pads (IO)");
 
 int Axis(const char *what) {
     return std::strcmp(what, "lx") == 0 ? SDL_GAMEPAD_AXIS_LEFTX

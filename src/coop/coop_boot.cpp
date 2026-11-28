@@ -18,6 +18,7 @@
 #include "app/gameloop.hpp"
 #include "platform/config.hpp"
 #include "platform/input.hpp"
+#include "coop/coop_state.hpp" // R2: COOP_LOCAL
 
 // coop-boot: see coop_boot.hpp.
 
@@ -26,7 +27,9 @@ namespace {
 constexpr std::uint16_t kSkipButtons = kInputStart | kInputCross;
 
 InputScript g_script;
+COOP_LOCAL(g_script, "this copy's scripted test input and boot timing");
 bool        g_scripted = false;
+COOP_LOCAL(g_scripted, "this copy's scripted test input and boot timing");
 
 // The buttons the keyboard and the mouse hold through the bindings: the live ones and a script's.
 std::uint16_t KeyboardMouseButtons() {
@@ -136,6 +139,7 @@ struct AreaCardTimes {
 };
 
 AreaCardTimes g_card;
+COOP_LOCAL(g_card, "this copy's scripted test input and boot timing");
 
 std::int64_t CardNowMs() {
     return (std::int64_t) std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();

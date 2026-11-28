@@ -78,6 +78,7 @@
 #include "platform/imagefile.hpp" // coop-statusicons
 #include "text/textwipe.hpp"           // coop-statusicons
 #include "coop/coop_core.hpp" // coop-six: g_bodies (CoopMiniMapBody)
+#include "coop/coop_state.hpp" // R2: COOP_LOCAL
 
 namespace dc::game {
 int keyCtrl(float x, float y, MOTION_INFO *motion);
@@ -130,7 +131,9 @@ WEAPON_HAVE StandInWeapon(int chara) {
 }
 
 bool g_bars_only = false;
+COOP_LOCAL(g_bars_only, "this copy's HUD drawing (presentation)");
 int  g_other_bars = 0; // frames the other player's full bar was drawn (v-p2-bar)
+COOP_LOCAL(g_other_bars, "this copy's HUD drawing (presentation)");
 
 // coop-statusicons (Jep's 2026-10-27 ask): the ailments as Dark Cloud 2's status icons in place of their words, from
 // lang/coop/status/<name>.png beside the executable (the mod's own files, 22 by 22 RGBA), put in the caption font's atlas
@@ -804,6 +807,7 @@ bool StatusBarsOnly() {
 }
 
 WeaponPanelShown g_weapon_panel_shown;
+COOP_LOCAL(g_weapon_panel_shown, "this copy's HUD drawing (presentation)");
 
 } // namespace coop
 
@@ -827,8 +831,11 @@ namespace {
 constexpr int kIconTextureBlock = 0x43;
 
 std::vector<u_char> g_icon_file;
+COOP_LOCAL(g_icon_file, "this copy's HUD drawing (presentation)");
 int                 g_icon_wait = 0;
+COOP_LOCAL(g_icon_wait, "this copy's HUD drawing (presentation)");
 int                 g_icon_source = 0; // 1 itemlst.img (the HUD's palette), 2 allicon.img (the twin's)
+COOP_LOCAL(g_icon_source, "this copy's HUD drawing (presentation)");
 
 CTexture *IconSheet() {
     // The twin (DC_COOP_MUTATE=icon_sheet): allicon.img's sheet, the one the picture used to come from.
@@ -1030,6 +1037,7 @@ bool CoopDrawWeaponPanel(int alpha) {
 namespace coop {
 
 TopStatusShown g_top_status_shown;
+COOP_LOCAL(g_top_status_shown, "this copy's HUD drawing (presentation)");
 
 // coop-keydoor: DrawBlocksSnapshotApplied entered itemlst.img's sheets again at the table's keys after a join: the sheet this
 // copy now holds is the HUD's own (not to be loaded again over the HUD's cells while their copy is under way).
@@ -1293,7 +1301,9 @@ int CoopMiniMapOwnSlot() {
 // coop-six6 test hook (DC_COOP_TEST_MAP_ORDER=1): the order this frame's arrows were drawn in and each one's colour, once every 60th frame.
 namespace {
 char g_arrow_order[160];
+COOP_LOCAL(g_arrow_order, "this copy's HUD drawing (presentation)");
 int  g_arrow_order_len = 0;
+COOP_LOCAL(g_arrow_order_len, "this copy's HUD drawing (presentation)");
 } // namespace
 
 void CoopMiniMapArrowNote(int player) {

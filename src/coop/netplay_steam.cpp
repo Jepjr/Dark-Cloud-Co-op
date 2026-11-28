@@ -22,6 +22,7 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include "coop/coop_state.hpp" // R2: COOP_LOCAL
 
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
@@ -41,9 +42,13 @@ bool InProcess() {
 // opens; whether it listens; when a Steam datagram last came in (a friend's join still trading over Steam); the friend's
 // lobby the joiner picked.
 std::map<std::string, std::string>    g_lobby_keys;
+COOP_LOCAL(g_lobby_keys, "this copy's Steam helper and lobby keys (transport)");
 bool                                  g_listen = false;
+COOP_LOCAL(g_listen, "this copy's Steam helper and lobby keys (transport)");
 std::chrono::steady_clock::time_point g_heard{};
+COOP_LOCAL(g_heard, "this copy's Steam helper and lobby keys (transport)");
 std::uint64_t                         g_pick = 0;
+COOP_LOCAL(g_pick, "this copy's Steam helper and lobby keys (transport)");
 constexpr auto                        kSteamInUse = std::chrono::seconds(5);
 
 constexpr char kBase64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -108,9 +113,12 @@ struct Helper {
     std::uint64_t pick_told = 0;
     bool          listen_told = false;
 } g_helper;
+COOP_LOCAL(g_helper, "this copy's Steam helper and lobby keys (transport)");
 
 std::string g_status = "Steam not started";
+COOP_LOCAL(g_status, "this copy's Steam helper and lobby keys (transport)");
 std::string g_values; // the string a lobby key or name was last given back in (the caller copies it at once)
+COOP_LOCAL(g_values, "this copy's Steam helper and lobby keys (transport)");
 
 void Tell(char kind, const void *data, std::size_t size) {
     if (!g_helper.from_set) {

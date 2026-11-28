@@ -134,6 +134,7 @@ bool Pickable(int chara) {
 // state set carries them; a joiner taking that state spends them unapplied. (Its twin party_hook_late retired with
 // q-chest-face-xiao~partyhook, coop-fx51b 2026-11-05: the ordering exists only with a test-hook party.)
 int g_p1_chara_due = -1; // (coop-entrance2 test hook DC_COOP_TEST_P1_CHARA: the member whose model is still to load, -1 none)
+COOP_LOCAL(g_p1_chara_due, "a test's hook or line (this copy's)");
 
 void PartyTestHooks(bool apply) {
     static bool hooked = false;
@@ -691,7 +692,7 @@ void KeepApart(CCPoly *polys, int count) {
     }
 
     sceVu0FVECTOR push = {ux * (kApart - distance), 0.0f, uz * (kApart - distance), 0.0f};
-    sceVu0FVECTOR moved;
+    sceVu0FVECTOR moved = {0.0f, 0.0f, 0.0f, 1.0f}; // (w: MoveCheck leaves it; R2, see coop_core.cpp Walk)
     MoveCheckInfo info;
 
     MoveCheck(CurBody().pos, push, moved, &info, polys, count, 1);
@@ -731,7 +732,7 @@ void KeepApartBodies(CCPoly *polys, int count) {
         float ux = distance > 0.01f ? dx / distance : cosf((float) CurSlot());
         float uz = distance > 0.01f ? dz / distance : sinf((float) CurSlot());
         sceVu0FVECTOR push = {ux * (kApart - distance), 0.0f, uz * (kApart - distance), 0.0f};
-        sceVu0FVECTOR moved;
+        sceVu0FVECTOR moved = {0.0f, 0.0f, 0.0f, 1.0f}; // (w: MoveCheck leaves it; R2, see coop_core.cpp Walk)
         MoveCheckInfo info;
 
         MoveCheck(CurBody().pos, push, moved, &info, polys, count, 1);
@@ -3278,6 +3279,7 @@ void ViewCentreAt(float *own) {
 }
 
 bool g_dormant_hidden[16] = {}; // (this copy's own: which sleeping monsters this draw poses but does not draw)
+COOP_LOCAL(g_dormant_hidden, "(this copy's own: which sleeping monsters this draw poses but does not draw)");
 } // namespace
 
 // coop-drawwrite (localaudit 3.8 / Jep's 5.3: detail distance is each player's own): whether this copy draws sleeping monster i,

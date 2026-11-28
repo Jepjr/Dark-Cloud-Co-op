@@ -15,6 +15,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include "coop/coop_state.hpp" // R2: COOP_LOCAL
 
 #if defined(_WIN32)
 extern "C" {
@@ -164,56 +165,91 @@ struct Api {
 };
 
 Api         g_api{};
+COOP_LOCAL(g_api, "this copy's Steam API, lobby and input (transport and IO)");
 bool        g_tried = false;
+COOP_LOCAL(g_tried, "this copy's Steam API, lobby and input (transport and IO)");
 // coop-lobbysteam-retry: when Steam's start was last tried; the friend list tries again every kRetryStart while it is not up
 // (Steam started, or logged in, after the list opened).
 std::chrono::steady_clock::time_point g_tried_at{};
+COOP_LOCAL(g_tried_at, "this copy's Steam API, lobby and input (transport and IO)");
 constexpr auto                        kRetryStart = std::chrono::seconds(5);
 bool        g_up = false;
+COOP_LOCAL(g_up, "this copy's Steam API, lobby and input (transport and IO)");
 std::string g_status = "Steam not started";
+COOP_LOCAL(g_status, "this copy's Steam API, lobby and input (transport and IO)");
 void       *g_user = nullptr, *g_match = nullptr, *g_friends = nullptr, *g_messages = nullptr;
+COOP_LOCAL(g_friends, "this copy's Steam API, lobby and input (transport and IO)");
+COOP_LOCAL(g_match, "this copy's Steam API, lobby and input (transport and IO)");
+COOP_LOCAL(g_messages, "this copy's Steam API, lobby and input (transport and IO)");
+COOP_LOCAL(g_user, "this copy's Steam API, lobby and input (transport and IO)");
 std::int32_t g_pipe = 0;
+COOP_LOCAL(g_pipe, "this copy's Steam API, lobby and input (transport and IO)");
 u64         g_self = 0;
+COOP_LOCAL(g_self, "this copy's Steam API, lobby and input (transport and IO)");
 
 // Hosting: the lobby (0 until Steam made it) and the call that makes it.
 bool        g_hosting = false;
+COOP_LOCAL(g_hosting, "this copy's Steam API, lobby and input (transport and IO)");
 u64         g_lobby = 0;
+COOP_LOCAL(g_lobby, "this copy's Steam API, lobby and input (transport and IO)");
 u64         g_create_call = 0;
+COOP_LOCAL(g_create_call, "this copy's Steam API, lobby and input (transport and IO)");
 std::string g_tag;
+COOP_LOCAL(g_tag, "this copy's Steam API, lobby and input (transport and IO)");
 
 // Looking for a host: the lobby being joined and its call, the friend who owns it.
 int         g_find = 0; // 0 not yet, 1 joining, 2 in it, -1 none
+COOP_LOCAL(g_find, "this copy's Steam API, lobby and input (transport and IO)");
 u64         g_join_call = 0;
 u64         g_join_lobby = 0;
+COOP_LOCAL(g_join_lobby, "this copy's Steam API, lobby and input (transport and IO)");
 u64         g_join_owner = 0;
+COOP_LOCAL(g_join_owner, "this copy's Steam API, lobby and input (transport and IO)");
 std::string g_join_name;
+COOP_LOCAL(g_join_name, "this copy's Steam API, lobby and input (transport and IO)");
 
 // A Steam invite (the host's friends list "Invite to game", or the overlay's): its lobby and who sent it.
 u64 g_invite_lobby = 0;
+COOP_LOCAL(g_invite_lobby, "this copy's Steam API, lobby and input (transport and IO)");
 u64 g_invite_from = 0;
+COOP_LOCAL(g_invite_from, "this copy's Steam API, lobby and input (transport and IO)");
 
 // coop-lobbysteam: the host's lobby keys (its code, the seat table), set on each lobby it opens; the lobby's size; the
 // creation calls of lobbies closed while Steam was still making them (left once made); the call whose result Handle has
 // now (0 for a broadcast); whether this Steam session hosted at all (its friends' sessions are still taken after the lobby
 // closes: a friend who just joined it still trades the codes).
 std::map<std::string, std::string> g_lobby_keys;
+COOP_LOCAL(g_lobby_keys, "this copy's Steam API, lobby and input (transport and IO)");
 int                                g_members = 2;
+COOP_LOCAL(g_members, "this copy's Steam API, lobby and input (transport and IO)");
 std::set<u64>                      g_stale_calls;
+COOP_LOCAL(g_stale_calls, "this copy's Steam API, lobby and input (transport and IO)");
 u64                                g_result_call = 0;
+COOP_LOCAL(g_result_call, "this copy's Steam API, lobby and input (transport and IO)");
 bool                               g_hosted = false;
+COOP_LOCAL(g_hosted, "this copy's Steam API, lobby and input (transport and IO)");
 
 // The guest's list of friends hosting: the last whole one and the one being gathered (its lobby search asked for), looked
 // for again every few seconds while the list is shown; the friend's lobby picked from it (0: none yet).
 std::vector<SteamFriendHost>          g_hosts, g_scan;
+COOP_LOCAL(g_hosts, "this copy's Steam API, lobby and input (transport and IO)");
+COOP_LOCAL(g_scan, "this copy's Steam API, lobby and input (transport and IO)");
 int                                   g_list = 0; // 0 not gathered, 1 the lobby search asked for, 2 gathered
+COOP_LOCAL(g_list, "this copy's Steam API, lobby and input (transport and IO)");
 bool                                  g_listed = false;
+COOP_LOCAL(g_listed, "this copy's Steam API, lobby and input (transport and IO)");
 std::chrono::steady_clock::time_point g_list_at{};
+COOP_LOCAL(g_list_at, "this copy's Steam API, lobby and input (transport and IO)");
 std::string                           g_list_said;
+COOP_LOCAL(g_list_said, "this copy's Steam API, lobby and input (transport and IO)");
 u64                                   g_pick = 0;
+COOP_LOCAL(g_pick, "this copy's Steam API, lobby and input (transport and IO)");
 bool                                  g_pick_said = false;
+COOP_LOCAL(g_pick_said, "this copy's Steam API, lobby and input (transport and IO)");
 // coop-lobbysteam-deadpick: why the picked lobby would not take this copy ("" while it may): Steam refused it (the friend's
 // game closed meanwhile) or it says another build. Kept until the next pick, so no retry joins it again.
 std::string                           g_pick_refused;
+COOP_LOCAL(g_pick_refused, "this copy's Steam API, lobby and input (transport and IO)");
 constexpr auto                        kListAgain = std::chrono::seconds(3);
 constexpr auto                        kListGiveUp = std::chrono::seconds(10);
 
@@ -1083,11 +1119,18 @@ constexpr PadAction kPadActions[] = {{"cross", 0x0040}, {"circle", 0x0020}, {"sq
 constexpr int kPadActionCount = (int) (sizeof kPadActions / sizeof kPadActions[0]);
 
 bool  g_input_tried = false;
+COOP_LOCAL(g_input_tried, "this copy's Steam API, lobby and input (transport and IO)");
 void *g_input = nullptr;
+COOP_LOCAL(g_input, "this copy's Steam API, lobby and input (transport and IO)");
 u64   g_input_set = 0;
+COOP_LOCAL(g_input_set, "this copy's Steam API, lobby and input (transport and IO)");
 u64   g_input_digital[kPadActionCount] = {};
+COOP_LOCAL(g_input_digital, "this copy's Steam API, lobby and input (transport and IO)");
 u64   g_input_move = 0, g_input_camera = 0;
+COOP_LOCAL(g_input_camera, "this copy's Steam API, lobby and input (transport and IO)");
+COOP_LOCAL(g_input_move, "this copy's Steam API, lobby and input (transport and IO)");
 int   g_input_count = -1;
+COOP_LOCAL(g_input_count, "this copy's Steam API, lobby and input (transport and IO)");
 
 std::uint8_t Axis(float value, bool flip) {
     float v = 128.0f + (flip ? -value : value) * 127.0f;

@@ -2,6 +2,7 @@
 // llvm-addr2line can name the faulting line from a test log (lesson 28: a crash should leave a record).
 #ifdef _WIN32
 #include "coop/game_ns.hpp"
+#include "coop/coop_state.hpp" // R2: COOP_LOCAL
 #include <windows.h>
 
 #include <cstdio>
@@ -94,6 +95,7 @@ struct Install {
 // WS5 (DC_NETPLAY_TEST_STALL_WATCH): the game thread stopped for a moment from the watch's thread: where it is (the module and
 // offset of each frame of its call chain), for darkcloud.map.
 static HANDLE g_stall_thread = nullptr;
+COOP_LOCAL(g_stall_thread, "this copy's crash and stall log (its thread)");
 
 void CoopStallAdopt() {
     g_stall_thread = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, FALSE, GetCurrentThreadId());
@@ -185,8 +187,11 @@ void CoopStallSample(const char *where, bool inside, long long quiet_ms, long ti
 // 40 ms of the wait. Off unless the test switch is set: a player's copy starts no thread (l-local-play-houseout-slowreplay's
 // 250-280 ms on her screen, which no log line placed).
 static std::atomic<long long> g_frame_beat{0};
+COOP_LOCAL(g_frame_beat, "this copy's threads and locks");
 static std::atomic<long long> g_frame_tick{0};
+COOP_LOCAL(g_frame_tick, "this copy's threads and locks");
 static std::atomic<bool>      g_frame_armed{false};
+COOP_LOCAL(g_frame_armed, "this copy's threads and locks");
 
 static long long FrameNowMs() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();

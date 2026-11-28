@@ -4,10 +4,12 @@
 #include <cstdio>
 
 #include "coop/netplay_test.hpp"
+#include "coop/coop_state.hpp" // R2: COOP_LOCAL
 
 namespace {
 
 NetSession g_session = NetSession::Title;
+COOP_LOCAL(g_session, "this copy's session phase (title, lobby, game: each copy's own)");
 
 // The changes the link can make. A row is the state it leaves; true for each state it may go to.
 bool Allowed(NetSession from, NetSession to) {

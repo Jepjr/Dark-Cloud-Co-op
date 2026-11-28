@@ -167,11 +167,11 @@ namespace coop {
 
 namespace {
 unsigned int g_draw_rng = 0x2f6b9d43u; // the draw stream's state (per copy; not in the state set or the checksum)
-COOP_SHARED(g_draw_rng);
+COOP_LOCAL(g_draw_rng, "the draw stream: each copy draws what it shows (R2 step 4: it parted the dungeon seeds)");
 unsigned int g_draw_rng_step = 0;     // the lockstep generator's, while a draw holds the stream
-COOP_SHARED(g_draw_rng_step);
+COOP_LOCAL(g_draw_rng_step, "the lockstep generator parked inside one draw (nothing outside a draw reads it)");
 int          g_draw_rng_depth = 0;
-COOP_SHARED(g_draw_rng_depth);
+COOP_LOCAL(g_draw_rng_depth, "the draw stream's nesting, inside one draw");
 } // namespace
 
 void DrawRngEnter() {
@@ -400,7 +400,9 @@ struct PartnerCamera {
 
 // coop-six wave 1: one per body (by slot, as g_bodies), CurCamera() the one CurBody() has.
 PartnerCamera g_cameras[kMaxPlayers];
-COOP_SHARED(g_cameras);
+// (R2 step 4: players 3-6's cameras are stepped on their own copy alone (coop-six5 F0b), so a sum of them parted test_seed3: a camera is
+// each player's own, out of the sum since coop-wave3 (netplay_checksum.cpp), the stick read against its steer row, never a camera)
+COOP_LOCAL(g_cameras, "each player's camera, its own copy's (coop-wave3: steer rows carry the stick; no step reads a camera)");
 PartnerCamera &CurCamera() {
     return g_cameras[CurSlot()];
 }
@@ -408,15 +410,15 @@ PartnerCamera &CurCamera() {
 // What DunMainDraw draws from this tick: the camera it found, and, for the floor's opening on the
 // partner's copy, that camera moved over onto the partner.
 bool           g_view_active = false;
-COOP_SHARED(g_view_active);
+COOP_LOCAL(g_view_active, "set by the floor draw's choice (CoopViewChoose), false again at its end: one draw's, false outside it");
 bool           g_view_swapped = false;
-COOP_SHARED(g_view_swapped);
+COOP_LOCAL(g_view_swapped, "set by the floor draw's choice (CoopViewChoose), false again at its end: one draw's, false outside it");
 CCameraFollow *g_view_shown = nullptr;
-COOP_SHARED(g_view_shown);
+COOP_LOCAL(g_view_shown, "the floor draw's camera, on this copy's heap");
 CCameraFollow *g_view_moved = nullptr;
-COOP_SHARED(g_view_moved);
+COOP_LOCAL(g_view_moved, "the floor draw's moved camera, on this copy's heap");
 CCameraFollow *g_view_scene = nullptr;  // coop-cutsceneview: the other copy's scene camera (CoopWorldsSceneView)
-COOP_SHARED(g_view_scene);
+COOP_LOCAL(g_view_scene, "the other copy's scene camera as this copy draws it, on its heap");
 CCameraFollow *g_view_eye = nullptr;     // coop-p2actions: her first-person view on her own copy (PartnerEyeView), draw only
 COOP_LOCAL(g_view_eye, "a player's first-person draw camera, on this copy's heap");
 bool           g_view_eye_on = false;    // this draw is from it (her body left out: CoopPartnerEyeDrawn)
@@ -430,9 +432,9 @@ COOP_LOCAL(g_view_eye_skips, "this copy's draws a body was left out of (a test's
 CCameraFollow *g_view_arrival = nullptr; // coop-arrivalcam: the arrival's own camera, for the arriver's walk (ArrivalWalkView)
 COOP_LOCAL(g_view_arrival, "the arriver's draw camera, on this copy's heap");
 bool           g_view_own_frame = false; // the floor drawn round this copy's player all the same
-COOP_SHARED(g_view_own_frame);
+COOP_LOCAL(g_view_own_frame, "the floor draw's choice, by this copy's player (ViewOwn): left set past a draw with no view of its own (ViewEnd returns early), read only with g_view_swapped (false there)");
 bool           g_view_private = false;   // coop-gapmark: this draw is its player's own scene (ViewPrivateScene)
-COOP_SHARED(g_view_private);
+COOP_LOCAL(g_view_private, "set by the floor draw's choice (CoopViewChoose), false again at its end: one draw's, false outside it");
 
 // Whether the floor's opening ran last tick (StandBesideArrival).
 bool g_opening = false;
@@ -2332,49 +2334,6 @@ CCameraFollow *CoopCameraObject() {
         CurCamera().camera = new CCameraFollow(20.0f, 15.0f, 0.0f, 8.0f);
     }
     return CurCamera().camera;
-}
-
-// R3 S2 (Jep 11-27; DCO-427): every body's camera object is this copy's own across an apply, as its body's buffers are
-// (BodyBuffers, coop-six5): only the one in scope (slot 1, player 2's, outside any) was kept, so the others took the sender's heap
-// pointers. With player 3 the pair partner, player 2 joining onto the floor stepped player 3's camera through the host's pointer: an
-// access violation in its first cut (CCameraFollow::Step). DC_COOP_MUTATE=camera_partner_only (twin): the one in scope alone, as before.
-namespace {
-CCameraFollow *g_own_cameras[kMaxPlayers] = {}; // this copy's objects, across an apply
-COOP_LOCAL(g_own_cameras, "this copy's camera objects, across an apply");
-}
-
-void CoopCameraSnapshotBefore() {
-    const int scoped = CurSlot();
-
-    CoopCameraObject(); // (the one in scope made first, as before)
-    for (int slot = 0; slot < kMaxPlayers; slot++) {
-        g_own_cameras[slot] = slot == scoped || !CoopMutate("camera_partner_only") ? g_cameras[slot].camera : nullptr;
-    }
-}
-
-void CoopCameraSnapshotAfter() {
-    const int scoped = CurSlot();
-
-    for (int slot = 0; slot < kMaxPlayers; slot++) {
-        if (slot != scoped && CoopMutate("camera_partner_only")) {
-            continue;
-        }
-        CCameraFollow *host = g_cameras[slot].camera; // the sender's pointer, as its state had it
-
-        if (g_own_cameras[slot] == nullptr && host != nullptr) {
-            // (none here yet, the sender's made: this copy's own, taken from the game's camera as a first follow takes it; its ready
-            // flag is the state set's, so nothing reads a null one)
-            g_own_cameras[slot] = new CCameraFollow(20.0f, 15.0f, 0.0f, 8.0f);
-            CopyCamera(g_own_cameras[slot], &MainCamera__4);
-        }
-        g_cameras[slot].camera = g_own_cameras[slot];
-        if (g_view_shown == host && host != nullptr) {
-            g_view_shown = g_own_cameras[slot];
-        }
-        if (g_view_moved == host && host != nullptr) {
-            g_view_moved = g_own_cameras[slot];
-        }
-    }
 }
 
 std::int32_t SteerQuantize(float yaw) {
@@ -4618,11 +4577,11 @@ void EntranceBeamsDraw() {
 // out of the black. The hold now goes by the view the frame was drawn from. Set by the floor draw (CoopViewChoose), cleared as
 // each tick starts (CoopViewTickStart, from NetplayFrameStart), so it is always the tick's own, up to the next one.
 static int g_view_drawn_from = -1;
-COOP_SHARED(g_view_drawn_from);
+COOP_LOCAL(g_view_drawn_from, "what this copy's floor draw took this tick (its screen's hold; R2 step 4: it parted the 3-player seeds)");
 static int g_view_his_black = -1; // (the black of the other's view this tick's draw took; -1 none)
-COOP_SHARED(g_view_his_black);
+COOP_LOCAL(g_view_his_black, "the other's view's black this copy's draw took (draw only)");
 static int g_view_black = 0;      // (this tick's floor draw's screen black, the other's curtain included)
-COOP_SHARED(g_view_black);
+COOP_LOCAL(g_view_black, "this copy's floor draw's screen black (draw only)");
 
 // coop-six5 F0b: the floor's view presents this copy's own body: player 2's the partner slot (as before), players 3-6 their own slot
 // (ViewSlot), each its own camera. DC_COOP_MUTATE=view_partner_slot (twin): player 2's copy alone, the partner slot, as before.
@@ -4658,10 +4617,10 @@ int CoopScreenBlack() {
 
 // coop-menutpose: the point the last floor draw's camera looked at (her screen's view behind her menu: x-descent's row).
 static sceVu0FVECTOR g_view_drawn_ref = {};
-COOP_SHARED(g_view_drawn_ref);
+COOP_LOCAL(g_view_drawn_ref, "what this copy's last floor draw looked at (a test's line)");
 
 static int g_view_chosen = 0;
-COOP_SHARED(g_view_chosen);
+COOP_LOCAL(g_view_chosen, "why the floor draw chose its view (this copy's draw, R2 step 4: it parted the dungeon fixture)");
 
 int CoopViewChosenWhy() {
     return g_view_chosen;
@@ -5263,7 +5222,7 @@ bool CoopPlayerShown() {
 }
 
 static int g_player_screen[2] = {-1, -1};
-COOP_SHARED(g_player_screen);
+COOP_LOCAL(g_player_screen, "where this copy's draw put the player on its screen (a test's line)");
 
 // coop-desync1116 (Jep's 0.1.6 playtest 11-16, OUT OF SYNC at tick 7560: the random generator alone apart, every other part alike):
 // the player's draw (Draw_MainUnit: CCharacter::Draw's place on the frame, then MGDraw's CFrameVu1::DrawVu1) leaves every frame of
@@ -5412,7 +5371,7 @@ void CoopDrawPlayer() {
 }
 
 static int g_screen_spots[8] = {-1, -1, -1, -1, -1, -1, -1, -1};
-COOP_SHARED(g_screen_spots);
+COOP_LOCAL(g_screen_spots, "where this copy's draw put the bodies on its screen (a test's line)");
 
 void CoopScreenSpots(int out[8]) {
     std::memcpy(out, g_screen_spots, sizeof g_screen_spots);

@@ -30,6 +30,7 @@
 #include "platform/config.hpp"
 #include "platform/paths.hpp"
 #include "save/save_slots.hpp" // coop-indoorfps: DC_QA_SLOT_BULK
+#include "coop/coop_state.hpp" // R2: COOP_LOCAL
 
 // coop-buildid: the version this exe was made from, written into the staged tree by build\BuildVersion.ps1. A tree made
 // some other way (no build script) has none: such a copy proves its build by its exe's bytes alone.
@@ -197,8 +198,11 @@ const BuildVersion &Version() {
 }
 
 std::string       g_exe_sha;              // coop-buildid: the exe's SHA-256, from its thread
+COOP_LOCAL(g_exe_sha, "this copy's own exe's hash (the hello's)");
 std::atomic<bool> g_exe_sha_ready{false}; // ... once written
+COOP_LOCAL(g_exe_sha_ready, "this copy's threads and locks");
 std::thread       g_exe_sha_thread;        // coop-cand58: joined as the game ends (NetplayHelloStop), never left running
+COOP_LOCAL(g_exe_sha_thread, "this copy's threads and locks");
 
 void Differs(std::string &out, const char *name, bool differs) {
     if (differs) {

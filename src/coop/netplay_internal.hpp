@@ -1791,6 +1791,10 @@ struct Parts {
     std::uint32_t pond = 0;       // coop-pondfish: CoopPondHash
     float         town_cam[6] = {}; // coop-localfix: the town camera's eye and look (logged only, not summed)
     float         view_m[16] = {};  // coop-localfix: the view matrix summed as "view" (logged only)
+    // R2 step 4: the registry's sum of each shared raw block (an element each of a per-player one), in its walk order (SumRaw), said
+    // by name at a desync (SayRawParts)
+    std::uint32_t raw[640] = {};
+    std::size_t   raw_count = 0;
 };
 extern Parts g_parts;
 extern Parts g_parts_at[8];

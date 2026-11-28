@@ -10,16 +10,22 @@
 
 #include "platform/config.hpp"
 #include "platform/mouse.hpp"
+#include "coop/coop_state.hpp" // R2: COOP_LOCAL
 
 namespace {
 
 int g_logged = -1;
+COOP_LOCAL(g_logged, "this copy's log lines");
 // Where the system cursor was before InputInit: its capture on focus (dropped again right after for a linked
 // copy) leaves SDL's relative mode, which warps the cursor to the last position SDL saw, 0,0 at start-up.
 bool  g_have_start = false;
+COOP_LOCAL(g_have_start, "this copy's mouse camera (IO)");
 bool  g_restored = false;
+COOP_LOCAL(g_restored, "this copy's mouse camera (IO)");
 float g_start_x = 0.0f;
+COOP_LOCAL(g_start_x, "this copy's mouse camera (IO)");
 float g_start_y = 0.0f;
+COOP_LOCAL(g_start_y, "this copy's mouse camera (IO)");
 
 bool Twin() {
     return TestEnvOn("DC_COOP_MOUSE_TWIN");

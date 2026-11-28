@@ -28,7 +28,9 @@ struct Hash {
 namespace netplay_internal {
 
 Parts g_parts;
+COOP_LOCAL(g_parts, "this copy's checksum parts (the desync line's)");
 Parts g_parts_at[8];
+COOP_LOCAL(g_parts_at, "this copy's checksum parts (the desync line's)");
 
 } // namespace netplay_internal
 namespace {
@@ -343,6 +345,10 @@ std::uint32_t Checksum() {
 
     // R2: the registry's kSlotEvery: every player's in-menu bits, the presentation, the test seats' pads.
     coop::state::SumSlot(hash.value, coop::state::kSlotEvery);
+
+    // R2 step 4: every shared raw block, every player's slot of a per-player one (coop_state.hpp SumRaw)
+    coop::state::TestPokeRaw((long long) g_link.tick); // (tests: DC_COOP_TEST_REGISTRY_POKE)
+    g_parts.raw_count = coop::state::SumRaw(hash.value, g_parts.raw, sizeof g_parts.raw / sizeof g_parts.raw[0]);
 
     // The partner's member, pad 2's pick and its time lying down (each member's), and who has the
     // Georama editor: state the positions and life above miss until it moves someone.
@@ -704,6 +710,15 @@ std::uint32_t Checksum() {
         g_floor_text += g_hits_text.empty() ? std::string("hits none\n") : g_hits_text;
     }
 
+    // R2 step 4's measure (DC_COOP_TEST_REGISTRY_SUMS=1): every shared raw block's own sum at a checksum tick (coop_state.hpp); =T (over
+    // 1): at link tick T alone (each copy's line at one compare, short enough for a long run's logs)
+    if (static const std::int64_t raw_sums = TestEnvInt("DC_COOP_TEST_REGISTRY_SUMS", 0);
+        raw_sums > 0 && g_link.tick > 0 && g_link.tick % kChecksumTicks == 0 && (raw_sums == 1 || g_link.tick == raw_sums)) {
+        coop::state::SayRawSums((long long) g_link.tick, g_link.player);
+    }
+    if (g_link.tick > 0 && g_link.tick % kChecksumTicks == 0) { // (tests: DC_COOP_TEST_REGISTRY_DUMP, the named blocks' bytes)
+        coop::state::SayRawBytes((long long) g_link.tick, g_link.player);
+    }
     return hash.value;
 }
 } // namespace netplay_internal
@@ -755,6 +770,7 @@ namespace netplay_internal {
 
 // coop-menulocal: the latest frame whose checksums met (DC_COOP_MENUPRESS_EXIT_CLOSED=compare waits for one past the close).
 std::int64_t g_test_compared = -1;
+COOP_LOCAL(g_test_compared, "a test's hook or line (this copy's)");
 
 void CompareChecksum(std::int64_t frame, std::uint32_t theirs) {
     g_test_compared = std::max(g_test_compared, frame);
@@ -879,6 +895,12 @@ void CompareChecksum(std::int64_t frame, std::uint32_t theirs) {
                          parts.indoor[1], parts.indoor[2], parts.indoor[3], parts.town[0], parts.town[1], parts.town[2], parts.partner_out[0],
                          parts.partner_out[1], parts.partner_out[2], parts.partner_out[3]);
             CarriedSay((long long) frame, parts.carried);
+            {
+                char what[64];
+
+                std::snprintf(what, sizeof what, "netplay: this copy's (player %d) registry sums", g_link.player);
+                coop::state::SayRawParts(what, (long long) frame, parts.raw, parts.raw_count); // R2 step 4: by block
+            }
                 std::fprintf(stderr,
                              "netplay: this copy's view at tick %lld: rows (%.4f %.4f %.4f %.4f) (%.4f %.4f %.4f %.4f) (%.4f %.4f %.4f %.4f) (%.3f %.3f %.3f %.4f); "
                              "town camera eye (%.3f %.3f %.3f) look (%.3f %.3f %.3f)\n",

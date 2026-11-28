@@ -126,6 +126,7 @@ struct Event {
 };
 std::deque<Event> g_events;
 int               g_waiting = 0; // this copy's player's claims out, not landed
+COOP_LOCAL(g_waiting, "this copy's player's claims out, not landed");
 
 std::array<std::vector<std::uint32_t>, kMaxPlayers + 1> g_stage; // each player's staged words (together, every copy alike)
 

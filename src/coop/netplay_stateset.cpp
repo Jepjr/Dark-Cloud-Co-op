@@ -135,6 +135,7 @@ bool SnapshotJoinHere() {
 // from the title begins (the catch-up's start), runs the floor's system script N by the game's own debug-event way
 // (GAME_TASK_DEBUG_RUN_EVENT), so the join's state set comes while a scene is under way. Logs the scene's start and end.
 int g_test_scene_state = 0; // TestSceneAtJoin's: 0 waiting, 1 asked, 2 running, 3 done
+COOP_LOCAL(g_test_scene_state, "a test's hook or line (this copy's)");
 } // namespace netplay_internal
 namespace {
 
@@ -1290,23 +1291,36 @@ bool Resync() {
 // The menu presses' clock: both copies alike from a resync's state taken at the mode's end, or a catch-up's
 // lockstep start. g_test_epoch counts those starts; g_test_epoch_resyncs is the resync count at the last one.
 int g_test_epoch = 0;
+COOP_LOCAL(g_test_epoch, "a test's hook or line (this copy's)");
 int g_test_epoch_resyncs = -1;
+COOP_LOCAL(g_test_epoch_resyncs, "a test's hook or line (this copy's)");
 
 std::int64_t g_test_press_since = -1; // the clock's ticks so far (-1 before it starts), for coop_pause's test hit
+COOP_LOCAL(g_test_press_since, "a test's hook or line (this copy's)");
 // coop-presshook: the clock's start tick on this copy (-1 before it starts: CatchBlob sends the host's to a star joiner), and a star
 // joiner's adopted start (the host's, from its join's last blob; -1 none), taken as the clock's start once its lockstep counts.
 std::int64_t g_test_press_start = -1;
+COOP_LOCAL(g_test_press_start, "a test's hook or line (this copy's)");
 std::int64_t g_test_press_adopt = -1;
+COOP_LOCAL(g_test_press_adopt, "a test's hook or line (this copy's)");
 long        g_test_series_frame = 0;   // coop-herexit2: this copy's frames so far (DC_COOP_TEST_SHOT_SERIES)
+COOP_LOCAL(g_test_series_frame, "a test's hook or line (this copy's)");
 long        g_test_series_mark = -1;   // and the frame NetplayTestSeriesMark noted
+COOP_LOCAL(g_test_series_mark, "a test's hook or line (this copy's)");
 bool        g_test_series_moved = false;
+COOP_LOCAL(g_test_series_moved, "a test's hook or line (this copy's)");
 long        g_test_series_count = 0;   // the series' own frame count and its first frame (-1: its spec not read yet)
+COOP_LOCAL(g_test_series_count, "a test's hook or line (this copy's)");
 long        g_test_series_from = -1;
+COOP_LOCAL(g_test_series_from, "a test's hook or line (this copy's)");
 // coop-floorjoin2 (tests): DC_COOP_SHOT_AFTER_JOIN=N with DC_COOP_SHOT_PATH=<png>: the tick, N after the lockstep began from a
 // catch-up (EnterLockstep), whose frame goes to the path (NetplayFrameStart hands it to g_test_shot); -1 for none.
 std::int64_t g_shot_due = -1;
+COOP_LOCAL(g_shot_due, "this copy's state set machinery (its shots, pads and file applies)");
 int          g_shot_walk_after = -1; // coop-joinlate: DC_COOP_SHOT_AFTER_WALK: the shot's N, due once the arrival walk has played out
+COOP_LOCAL(g_shot_walk_after, "this copy's state set machinery (its shots, pads and file applies)");
 std::int64_t g_test_lockstep_from = -1; // coop-keydoor (tests): the tick the last catch-up's lockstep began on, -1 before one
+COOP_LOCAL(g_test_lockstep_from, "a test's hook or line (this copy's)");
 // coop-jointick (tests): DC_COOP_MENUPRESS_FROM_LOCKSTEP's lockstep start. The presses are the group's agreed input, so every copy
 // must count them from one start, again after every resync, by one rule on one input: a pair's catch-up starts both copies' lockstep
 // at its J alike (their own g_test_lockstep_from), but a star joiner's J is its own, the host's lockstep began elsewhere (or by no
@@ -1329,6 +1343,7 @@ struct SnapPads {
     InputPadState previous[coop::kMaxPlayers];
     InputPadState routed[coop::kMaxPlayers];
 } g_snap_pads;
+COOP_CARRIED(g_snap_pads, "link pads", "the link's pads as the set was taken (SnapPads)");
 
 // coop-pt1111e: the quests' progress with the state set (a merge's take, a state file): its text, its length in the first 4 bytes.
 // Filled from this copy's own each time the list is made, so a set without it (an older state file) puts back what this copy had.
@@ -1484,14 +1499,14 @@ COOP_STATE("dialog", .order = 110, .extra_id = kExtraDialog,
                    SnapDialogApply();
                }
            });
-// The partner's camera (the checksum reads its angle); its own parts kept across an apply (CoopCameraSnapshotBefore/After).
+// The current player's camera object's bytes, into this copy's own object (R2 step 5: the cameras and the draw's view pointers are
+// each copy's (COOP_LOCAL), so the apply leaves this copy's pointers as they were: no keep-own pair).
 COOP_STATE("partner camera", .order = 120, .extra_id = kExtraPartnerCamera,
            .extra = [](std::size_t *size) -> unsigned char * {
                CCameraFollow *camera = coop::CoopCameraObject();
                *size = sizeof *camera;
                return reinterpret_cast<unsigned char *>(camera);
-           },
-           .before_apply = coop::CoopCameraSnapshotBefore, .put_after = [](bool) { coop::CoopCameraSnapshotAfter(); });
+           });
 // coop-localfix: her town place, the host's. coop-fx51c: DC_NETPLAY_MUTATE=file_town_unplaced (twin of fixture-recipe-proof-towndoor):
 // a state file's town place, camera and pause for her left out, as no file took them before: she is put away and placed beside Toan.
 COOP_STATE("town place", .order = 130, .extra_id = kExtraTownPlace, .extra = CoopTownSyncBytes,
@@ -1603,6 +1618,7 @@ std::vector<SnapshotExtra> SnapExtras() {
 // and weapon are new'd, its packs and models loaded here): those pointers stay this copy's. The host had no partner loaded
 // while it recorded alone, so the objects' contents carry nothing (the lockstep's start loads her anew).
 bool g_state_file_applying = false; // coop-fx51c: a state file (a fixture) is being put back (StateFileApply)
+COOP_LOCAL(g_state_file_applying, "this copy's state set machinery (its shots, pads and file applies)");
 
 // A body's buffers as this copy made them: g_bodies is in the state set (its places, motions and members), but its pointers hold in this
 // copy alone (heap made here: the sender's would point into another process).

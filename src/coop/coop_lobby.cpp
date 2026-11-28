@@ -53,6 +53,7 @@
 #include "platform/input.hpp"
 #include "platform/paths.hpp"
 #include "ui/framework.hpp"
+#include "coop/coop_state.hpp" // R2: COOP_LOCAL
 
 #if __has_include("coop/coop_lobby_models.hpp")
 #include "coop/coop_lobby_models.hpp" // coop-lobbymodels: the 3D models in the wells (plan 4.9)
@@ -313,8 +314,10 @@ constexpr char kCodeLetters[] = "0123456789ACDEFGHJKMNPQRTUVWXY";
 constexpr int  kCodeLetterCount = 30;
 
 dc::ui::DialogBox g_dialog;
+COOP_LOCAL(g_dialog, "this copy's lobby screen and its join picks (before the link: each copy's own)");
 
 State g;
+COOP_LOCAL(g, "this copy's lobby screen and its join picks (before the link: each copy's own)");
 
 // This copy's identity in the lobby: game.netplay_player_id (made once, kept in its own config), as its Hello carries it.
 std::uint64_t Identity() {
@@ -328,7 +331,9 @@ struct Profile {
     std::vector<std::uint64_t> ids;       // the identities that used it (a returning player is matched by itself)
 };
 std::vector<Profile> g_profiles;
+COOP_LOCAL(g_profiles, "this copy's lobby screen and its join picks (before the link: each copy's own)");
 bool                 g_profiles_read = false;
+COOP_LOCAL(g_profiles_read, "this copy's lobby screen and its join picks (before the link: each copy's own)");
 
 std::filesystem::path ProfilesPath() {
     return PathsSaveRoot() / "netplay-profiles.json";
@@ -420,19 +425,29 @@ struct Remote {
     bool                                  name_refused = false;
 };
 Remote g_remote[kSeats];
+COOP_LOCAL(g_remote, "this copy's lobby screen and its join picks (before the link: each copy's own)");
 
 // coop-joinlobby: the joiner's link Hellos wait for its card (its pick accepted by the host's game, or the host's lobby
 // started: JoinHoldsHello); and the host's pick for the joiner at its link (LateJoin), carried by the catch-up's last blob
 // (JoinPickTake) and given on both copies at the lockstep.
 bool        g_join_go = false;
+COOP_LOCAL(g_join_go, "this copy's lobby screen and its join picks (before the link: each copy's own)");
 std::string g_taken_seat_name;          // coop-playnames: this copy's seat's name in the host's table, the seat taken with no card (OwnName)
+COOP_LOCAL(g_taken_seat_name, "this copy's lobby screen and its join picks (before the link: each copy's own)");
 Wire        g_last_table{};             // coop-reds1109: the host's last table, for DC_LOBBY_TEST_STALE_TABLE
+COOP_LOCAL(g_last_table, "this copy's lobby screen and its join picks (before the link: each copy's own)");
 bool        g_have_last_table = false;
+COOP_LOCAL(g_have_last_table, "this copy's lobby screen and its join picks (before the link: each copy's own)");
 bool        g_join_carded = false;      // coop-reds1109: this join went on from its card (the host took its seat)
+COOP_LOCAL(g_join_carded, "this copy's lobby screen and its join picks (before the link: each copy's own)");
 bool        g_stale_fed = false;        // coop-reds1109: DC_LOBBY_TEST_STALE_TABLE fed its one stale table
+COOP_LOCAL(g_stale_fed, "this copy's lobby screen and its join picks (before the link: each copy's own)");
 bool        g_join_pick_set = false;
+COOP_LOCAL(g_join_pick_set, "this copy's lobby screen and its join picks (before the link: each copy's own)");
 int         g_join_pick_member = -1;
+COOP_LOCAL(g_join_pick_member, "this copy's lobby screen and its join picks (before the link: each copy's own)");
 std::string g_join_pick_name;
+COOP_LOCAL(g_join_pick_name, "this copy's lobby screen and its join picks (before the link: each copy's own)");
 
 // coop-joinlobby step 3b: the players who left seat 2 of this host's game to another joiner (player id -> its profile and
 // member), for their rejoin with no card. The host's session (cleared when its lobby opens again), never saved.
@@ -441,6 +456,7 @@ struct Rejoin {
     std::string name;
 };
 std::map<std::uint64_t, Rejoin> g_rejoin;
+COOP_LOCAL(g_rejoin, "this copy's lobby screen and its join picks (before the link: each copy's own)");
 
 constexpr std::chrono::milliseconds kSendEvery{250};
 constexpr std::chrono::seconds      kSilence{10};
@@ -667,6 +683,7 @@ std::vector<std::string> FreeProfiles(int s) {
 // game frees the seat of a player its link calls gone, and keeps what the seat held under its owner's identity: while nobody else takes
 // the seat, the owner's copy saying Hello again takes it back as it was (no card), as before (SeatGone, HostReceive).
 Seat g_gone_seats[kSeats];
+COOP_LOCAL(g_gone_seats, "this copy's lobby screen and its join picks (before the link: each copy's own)");
 
 void TakeSeat(int s, bool local, std::uint64_t identity = 0) {
     Seat &seat = g.seats[s];
@@ -3799,6 +3816,7 @@ float Fitting(const std::string &text, int x, int room, float from) {
 
 // The screen's parts as drawn (coop-connpanel's in-game = pre-game check): "lobby: layout <screen>: <part> x,y wxh; ..." once a change.
 std::string g_layout_parts;
+COOP_LOCAL(g_layout_parts, "this copy's lobby screen and its join picks (before the link: each copy's own)");
 void LayoutPart(const std::string &part, int x, int y, int w, int h) {
     g_layout_parts += part + " " + std::to_string(x) + "," + std::to_string(y) + " " + std::to_string(w) + "x" + std::to_string(h) + "; ";
 }
@@ -5300,6 +5318,7 @@ struct Playing {
     int  frames = 0;
 };
 Playing g_play;
+COOP_LOCAL(g_play, "this copy's lobby screen and its join picks (before the link: each copy's own)");
 
 std::vector<PlayRow> PlayRows() {
     std::vector<PlayRow> rows;

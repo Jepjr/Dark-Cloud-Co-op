@@ -15,6 +15,7 @@
 #include "main.hpp"
 #include "platform/input.hpp"
 #include "userstatus.hpp"
+#include "coop/coop_state.hpp" // R2: COOP_LOCAL
 
 namespace coop {
 namespace {
@@ -33,7 +34,9 @@ struct Shown {
 };
 
 Shown g_shown[kInputPadCount];
+COOP_LOCAL(g_shown, "this copy's controller light bars (IO)");
 long  g_tick = 0;
+COOP_LOCAL(g_tick, "this copy's controller light bars (IO)");
 
 int Brightness(long tick) {
     const int phase = (int) (tick % kPulseTicks);

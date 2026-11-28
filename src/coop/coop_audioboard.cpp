@@ -20,6 +20,7 @@
 #include "coop/coop_worlds.hpp"
 #include "coop/netplay.hpp"
 #include "platform/config.hpp"
+#include "coop/coop_state.hpp" // R2: COOP_LOCAL
 
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
@@ -91,6 +92,7 @@ std::uint64_t NowMs() {
 // starter's in its environment; the first copy gives its own to the copies it starts. Read with the Win32 calls (the C
 // runtime's getenv has its own copy of the environment, taken at the start).
 std::string g_inherited_game;
+COOP_LOCAL(g_inherited_game, "this copy's audio output board (presentation)");
 struct GameTagAtStart {
     GameTagAtStart() {
         char value[128] = "";
@@ -125,10 +127,15 @@ std::string GameName() {
 
 // ---- coop-padspeaker (coop_audioboard.hpp's AudioOutputDeviceStep) ----
 char g_kept[128] = "";      // the device this copy keeps playing on ("" the system's default, followed)
+COOP_LOCAL(g_kept, "this copy's audio output board (presentation)");
 char g_last_default[128] = "";
+COOP_LOCAL(g_last_default, "this copy's audio output board (presentation)");
 char g_good[128] = "";      // the last default that was no controller's speaker
+COOP_LOCAL(g_good, "this copy's audio output board (presentation)");
 int  g_device_steps = 0;
+COOP_LOCAL(g_device_steps, "this copy's audio output board (presentation)");
 bool g_device_said = false;
+COOP_LOCAL(g_device_said, "this copy's audio output board (presentation)");
 
 bool PadSpeaker(const char *name) {
     std::string low;
@@ -277,6 +284,7 @@ struct State {
     HANDLE mapping = nullptr;
 #endif
 } g;
+COOP_LOCAL(g, "this copy's audio output board (presentation)");
 
 void Close() {
     if (g.board != nullptr && g.mine >= 0) {

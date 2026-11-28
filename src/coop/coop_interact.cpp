@@ -426,6 +426,7 @@ struct ChestGlow {
     bool  said = false;   // its first draw said
 };
 ChestGlow g_chest_glows[kMaxPlayers];
+COOP_LOCAL(g_chest_glows, "this copy's drawing: what it drew and how (presentation)");
 
 ChestGlow &GlowOf() {
     return g_chest_glows[CurSlot()];
@@ -2692,6 +2693,7 @@ static bool PickerGetsDrop(int picker, int item) {
 // "can't carry" is said, 0 again 8.5 away (CRandomItem::CheckPosition keeps player 1's in the item; the others' are here).
 // A global, so the snapshot's state set carries it to a joiner.
 int g_full_said[kMaxPlayers][32] = {};
+COOP_LOCAL(g_full_said, "this copy's log lines");
 
 // Gold and items on the floor come to the partner as they come to the player
 // (CRandomItem::CheckPosition, which only measures from the player): within 5 units, gold is taken
@@ -7019,6 +7021,7 @@ void KeyRingTest(bool lines_only) {
 // there (the text list then). DC_COOP_MUTATE=keypicktext (twin): the text list, as before.
 constexpr int kKeyWindowBlock = 0x45;
 short        *g_key_window_messages = nullptr; // coop-usebands2: eventmnu2.pak's eventuse.bin, the box's item messages
+COOP_LOCAL(g_key_window_messages, "this copy's key window's message file (presentation)");
 
 short *KeyWindowMessages() {
     return g_key_window_messages;
@@ -7481,9 +7484,13 @@ bool PartnerMarkHeld() {
 // With DC_COOP_DEBUG, once a second: how many of the last 60 frames drew it and where, for the test's frame check.
 namespace {
 int g_mark_frames = 0; // (DrawPartnerMarkAt's log window: frames and the ones that drew it)
+COOP_LOCAL(g_mark_frames, "this copy's drawing: what it drew and how (presentation)");
 int g_mark_shown = 0;
+COOP_LOCAL(g_mark_shown, "this copy's drawing: what it drew and how (presentation)");
 int g_seat_mark_frames[kMaxPlayers] = {}; // coop-six6: players 3-6's marks' log windows, by slot
+COOP_LOCAL(g_seat_mark_frames, "this copy's drawing: what it drew and how (presentation)");
 int g_seat_mark_shown[kMaxPlayers] = {};
+COOP_LOCAL(g_seat_mark_shown, "this copy's drawing: what it drew and how (presentation)");
 } // namespace
 
 void PartnerMarkLogReset() {
@@ -7627,6 +7634,7 @@ bool RevivePlayerUp(int player) {
 // was 1.0 / 0.12 / 0.12, 1/128 of that: the mark came out black. DC_COOP_MUTATE=revivemark_unit (twin): that scale again.
 constexpr float kReviveRed[4] = {128.0f, 16.0f, 16.0f, 128.0f};
 float           g_revive_tint[3] = {-1.0f, -1.0f, -1.0f}; // the colour the last drawn mark's frames carried into the draw (the log's)
+COOP_LOCAL(g_revive_tint, "this copy's drawing: what it drew and how (presentation)");
 
 void DrawRed(CFrame *frame) {
     struct Kept {
@@ -7668,8 +7676,11 @@ void DrawRed(CFrame *frame) {
 }
 
 int g_revive_mark_frames = 0;
+COOP_LOCAL(g_revive_mark_frames, "this copy's drawing: what it drew and how (presentation)");
 int g_revive_mark_shown[kMaxPlayers] = {};
+COOP_LOCAL(g_revive_mark_shown, "this copy's drawing: what it drew and how (presentation)");
 int g_revive_mark_screen[kMaxPlayers][2] = {};
+COOP_LOCAL(g_revive_mark_screen, "this copy's drawing: what it drew and how (presentation)");
 } // namespace
 
 float InteractTargetDistanceHere(int player); // (coop-six6, below: in the body in scope)

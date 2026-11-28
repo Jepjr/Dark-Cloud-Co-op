@@ -1,12 +1,14 @@
 // netplay_wire.cpp: the tick packets: seats and copies, Send, the acks and slack, Receive and ReceivePass.
 // (R0, Jep 11-26: out of netplay.cpp, no behaviour change.)
 #include "coop/netplay_internal.hpp"
+#include "coop/coop_state.hpp" // R2: COOP_LOCAL
 
 namespace {
 void SlackSay(Packet &packet); // coop-inputdelay2 (below, beside ReceiveTick)
 } // namespace
 namespace netplay_internal {
 Seats g_seats;
+COOP_LOCAL(g_seats, "this copy's link: its wire, acks and relays (transport)");
 } // namespace netplay_internal
 namespace {
 
@@ -479,6 +481,7 @@ std::uint8_t RelayTargets(int sender) {
 } // namespace
 namespace netplay_internal {
 std::int64_t g_relayed_newest[coop::kMaxPlayers] = {-1, -1, -1, -1, -1, -1}; // (the host: each sender's newest frame relayed)
+COOP_LOCAL(g_relayed_newest, "this copy's link: its wire, acks and relays (transport)");
 } // namespace netplay_internal
 namespace {
 
@@ -752,6 +755,7 @@ bool LingerAnswers(std::uint32_t session) {
 namespace netplay_internal {
 
 AckDue g_ack_due;
+COOP_LOCAL(g_ack_due, "this copy's link: its wire, acks and relays (transport)");
 
 void SendAckNow(std::uint32_t tick) {
     Ack ack{};
@@ -873,6 +877,7 @@ int SlackOf(const SlackBlock &b, std::int64_t tick) {
 } // namespace
 namespace netplay_internal {
 SlackState g_slack;
+COOP_LOCAL(g_slack, "this copy's link: its wire, acks and relays (transport)");
 } // namespace netplay_internal
 namespace {
 
@@ -1248,6 +1253,7 @@ struct ReceiveCost {
     double                                longest = 0.0;
 };
 ReceiveCost g_receive_cost;
+COOP_LOCAL(g_receive_cost, "this copy's link: its wire, acks and relays (transport)");
 
 void ReceiveCostOver() {
     ReceiveCost &c = g_receive_cost;

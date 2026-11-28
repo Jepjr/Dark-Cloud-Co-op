@@ -107,6 +107,7 @@
 #include "editpartsinfo.hpp" // coop-r265: the Georama board (a test hook)
 #include "memcard.hpp"       // coop-r265: BtEditPartsInfo, MenuAtoraSel
 #include "savedata.hpp"
+#include "coop/coop_state.hpp" // R2: COOP_LOCAL
 
 namespace dc::game {
 extern CWeaponElement CWeaponElFx[4]; // coop-pt1111b: a thunder hit's effect (gameloop.cpp)
@@ -154,9 +155,13 @@ struct DunTest {
 };
 
 DunTest g_test;
+COOP_LOCAL(g_test, "a test's hook or line (this copy's)");
 float   g_on_gate_user[4] = {};  // (coop-samevote: DC_COOP_DUNTEST_ON_GATE's places, held till the gate is taken)
+COOP_LOCAL(g_on_gate_user, "a test's hook or line (this copy's)");
 float   g_on_gate_near[4] = {};
+COOP_LOCAL(g_on_gate_near, "a test's hook or line (this copy's)");
 bool    g_on_gate_held = false;
+COOP_LOCAL(g_on_gate_held, "a test's hook or line (this copy's)");
 
 // The driver's other player (DC_COOP_DUNTEST_WHO names the user, players 1-6): player 2 beside player 1's run, else player 1.
 // (coop-sixlintdown: the user any player; it was the pair's other, 1 or 2)

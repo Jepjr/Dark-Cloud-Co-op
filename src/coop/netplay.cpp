@@ -3,8 +3,10 @@
 #include "coop/coop_state.hpp"
 
 std::chrono::steady_clock::time_point g_wait_began{}; // this tick's wait for the other copies' pads (NetplayTick), for StarWaitStep
+COOP_LOCAL(g_wait_began, "this copy's wall-clock timing");
 namespace netplay_internal {
 StallWatch g_stall_watch;
+COOP_LOCAL(g_stall_watch, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 } // namespace netplay_internal
 namespace {
 
@@ -18,6 +20,7 @@ struct TickParts {
     std::vector<std::pair<const char *, double>> window; // coop-apartfps: since the last NetplayTickPartsWindow (tick-stats)
 };
 TickParts g_tick_parts;
+COOP_LOCAL(g_tick_parts, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 
 void TickPart(const char *name) {
     const auto now = std::chrono::steady_clock::now();
@@ -74,32 +77,47 @@ bool StallWatchOn() {
 // loads a game is player 1, a host listening for anyone; one whose main menu's Join was picked, with an address
 // typed there (NetplayTitleJoin), is player 2 at that address. 0 until one or the other.
 int         g_role = 0;
+COOP_LOCAL(g_role, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 std::string g_join_peer;
+COOP_LOCAL(g_join_peer, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 // The title's Multi-player > Host (NetplayTitleHost): 0 not picked (a game started or loaded hosts both ways, as before),
 // 1 IP only (no Steam lobby; coop-upnp: the router asked to forward the port, netplay_upnp.hpp), 2 Steam, 3 Local (IP on
 // this PC; player 2's copy started by this one, netplay_local.hpp).
 int         g_host_via = 0;
+COOP_LOCAL(g_host_via, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 // coop-lobby: this copy hosts a lobby (its own Start-on-a-controller starts the players' windows, so Local's spawn at the
 // game's start stays out), and the lobby started a window for a player on this PC (this copy then keeps its own controller,
 // as Local's player 1 does).
 bool g_lobby_hosts = false;
+COOP_LOCAL(g_lobby_hosts, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 // coop-lobby: the address entry's Square asked for JOIN > STEAM's list (the title menu opens it: NetplayTitleTakeSteamList).
 bool g_entry_steam_list = false;
+COOP_LOCAL(g_entry_steam_list, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 bool g_lobby_spawned = false;
+COOP_LOCAL(g_lobby_spawned, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 int  g_lobby_pad = -1; // coop-lanpack7: the host's lobby's own controller (NetplayLobbyPinPad), or -1
+COOP_LOCAL(g_lobby_pad, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 std::vector<HandOff> g_handoffs;
+COOP_LOCAL(g_handoffs, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 int         g_local_pad = 0; // Local: player 1's controller, the one pressed on the title when Local was picked
+COOP_LOCAL(g_local_pad, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 // One client (Jep, 2026-10-21): a copy started with no online setting (Play Dark Cloud.cmd) is single player until the
 // title's Multi-player commits to a way (Host or Local Start/Continue, a Join); this run is then one client
 // (DC_NETPLAY=3) with the online launchers' settings for the session only (MenuOnline), and Back undoes it.
 bool        g_menu_online = false;
+COOP_LOCAL(g_menu_online, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 // NAT codes (Multi-player > Host or Join > NAT > Code; Jep, 2026-10-21): 1 hosting, 2 joining by a code; the host's
 // friend's mapped address ("a.b.c.d:port") it punches towards until the link is up (NetSocketPunch).
 int         g_nat = 0; // 1 hosting by code, 2 joining by code, 3 hosting by Steam, 4 joining by Steam
+COOP_LOCAL(g_nat, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 std::string g_nat_friend;
+COOP_LOCAL(g_nat_friend, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 std::uint64_t g_nat_steam_host = 0; // joining by Steam: the host, for the code and the fallback
+COOP_LOCAL(g_nat_steam_host, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 bool        g_nat_published = false; // hosting by Steam: this host's code is in its lobby
+COOP_LOCAL(g_nat_published, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 NatSteamTimes g_nat_times;
+COOP_LOCAL(g_nat_times, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 long long NatSince() {
     if (g_nat_times.picked == std::chrono::steady_clock::time_point{}) {
         g_nat_times.picked = std::chrono::steady_clock::now();
@@ -107,6 +125,7 @@ long long NatSince() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - g_nat_times.picked).count();
 }
 PunchLog g_punch;
+COOP_LOCAL(g_punch, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 
 // coop-natonly (Jep, 2026-10-29: Steam is the NAT handoff only, it never carries play): Steam's own ways in (Host > Steam,
 // Join > Steam, the address entry's Square, an invite taken) go by NAT > Steam: Steam finds the friend and the two swap
@@ -184,6 +203,7 @@ bool JoinMenu() {
 }
 
 bool g_join_picked = false;
+COOP_LOCAL(g_join_picked, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 } // namespace netplay_internal
 namespace {
 
@@ -463,12 +483,14 @@ namespace netplay_internal {
 std::uint8_t           g_player_options[coop::kMaxPlayers] = {};
 COOP_SHARED(g_player_options);
 std::int64_t           g_own_options_sent = -1; // the link tick this copy last sent its row (this copy's own, not state)
+COOP_LOCAL(g_own_options_sent, "the link tick this copy last sent its row (this copy's own, not state)");
 // coop-six5 U6 (Jep 11-22: the party rows name each player by profile): every player's profile name as every copy has it, each copy's own
 // sent to all (kCmdProfileName) as its options are, so a star copy knows the other joiners' too (it hears no hello but the host's). State
 // (snapshot-allow.txt): a join's or a resync's take carries it.
 char                   g_player_names[coop::kMaxPlayers][17] = {};
 COOP_SHARED(g_player_names);
 std::int64_t           g_own_name_sent = -1; // the link tick this copy last sent its name (this copy's own, not state)
+COOP_LOCAL(g_own_name_sent, "the link tick this copy last sent its name (this copy's own, not state)");
 
 std::uint8_t OwnOptionBits() {
     const dc::platform::Config &config = dc::platform::ConfigGet();
@@ -595,11 +617,15 @@ bool Latency(); // (below: DC_NETPLAY_LATENCY)
 // (twin): they run on, as before. DC_NETPLAY_TEST_EXIT_HOLD_MS (tests): the exit waits that long after it (the race window held
 // open: Keepalive's Busy is due 1 s after the last tick), and the atexit says how many sends those threads made after it.
 std::atomic<bool> g_exit_stop{false}; // the threads end their loops
+COOP_LOCAL(g_exit_stop, "this copy's threads and locks");
 std::atomic<bool> g_exit_past{false}; // NetplayStopThreads ran (the count runs in the twin too)
+COOP_LOCAL(g_exit_past, "this copy's threads and locks");
 std::atomic<int>  g_exit_sends{0};    // sends from netplay's threads after it
+COOP_LOCAL(g_exit_sends, "this copy's threads and locks");
 } // namespace
 namespace netplay_internal {
 std::atomic<int>  g_snap_threads{0};  // SnapJob threads still packing
+COOP_LOCAL(g_snap_threads, "this copy's threads and locks");
 
 void ExitCountSend() {
     if (g_exit_past.load()) {
@@ -619,6 +645,7 @@ namespace {
 namespace netplay_internal {
 
 Link g_link;
+COOP_LOCAL(g_link, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 
 
 // coop-six wave 3: the peer the link's code reads as "the other copy" now (peer 0 outside any PeerScope).
@@ -669,6 +696,7 @@ int CatcherPlayer() {
 }
 // coop-six wave 2b: the checksum without the test seats, for a state file's own check (its saved sum was taken with no seats).
 bool          g_sum_without_seats = false;
+COOP_LOCAL(g_sum_without_seats, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 
 // coop-six wave 2: every player's agreed pad (and the one before) at rest; with routed, the routed ones too.
 void LinkPadsRest(bool routed) {
@@ -682,6 +710,7 @@ void LinkPadsRest(bool routed) {
 } // namespace netplay_internal
 namespace {
 int  g_game_pad_player = 1; // coop-scriptmenus: whose agreed pad port 0 carries (NetplayGamePadPlayer)
+COOP_LOCAL(g_game_pad_player, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 } // namespace
 namespace netplay_internal {
 
@@ -707,6 +736,7 @@ int SourceLane() {
 }
 
 JoinHold g_join_hold;
+COOP_LOCAL(g_join_hold, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 
 void JoinStateTaken(std::int64_t tick) {
     if (TakesState() && g_join_hold.state_tick < 0) {
@@ -715,10 +745,15 @@ void JoinStateTaken(std::int64_t tick) {
 }
 
 Solo g_solo;
+COOP_LOCAL(g_solo, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 std::vector<HostSum> g_host_sums;
+COOP_LOCAL(g_host_sums, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 std::int64_t         g_host_sum_command_at = -1; // the last recorded command's tick the replay applied (the host's sum is before its tick's commands)
+COOP_LOCAL(g_host_sum_command_at, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 bool                 g_host_sum_parted = false;
+COOP_LOCAL(g_host_sum_parted, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 bool                 g_host_sum_said = false; // the window's first compare said (every window says one, alike or not)
+COOP_LOCAL(g_host_sum_said, "this copy's log lines");
 
 // coop-doublereset: a copy that takes the other's state drops what it kept of its own (its last catch-up's checkpoint); the
 // line is what o-opening-resync house-stay's taker check reads (its twin taker_keeps_solo says it keeps it instead).
@@ -729,14 +764,21 @@ void TakerDropsSolo() {
     g_solo = Solo{};
 }
 CloseWatch g_close_watch;
+COOP_LOCAL(g_close_watch, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 
 Catch g_catch;
+COOP_LOCAL(g_catch, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 int   g_catches_begun = 0; // coop-catchupdrop: catch-ups begun on this copy in this game (the give-up hook's N)
+COOP_LOCAL(g_catches_begun, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 std::int64_t g_tick0_made_up = 0; // coop-p2tick: CoopPerfMadeUp at the recording's tick 0
+COOP_LOCAL(g_tick0_made_up, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 
 Snap g_snap;
+COOP_LOCAL(g_snap, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 NetplayCostTotals g_costs; // coop-ws5left: where this copy's time went (NetplayCosts)
+COOP_LOCAL(g_costs, "coop-ws5left: where this copy's time went (NetplayCosts)");
 long long g_frames_drawn = 0; // coop-ws5left: frames this copy drew (NetplayTestShotAfterFrame), its own
+COOP_LOCAL(g_frames_drawn, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 
 // game.netplay_snapshot (the Online launchers set DC_NETPLAY_SNAPSHOT=1), a floor join, the link's start that found one, or
 // a floor-start checkpoint (the host on a floor, whoever joins: a joiner from the title or a town builds the floor its own
@@ -762,16 +804,22 @@ bool StayerMergeOn() {
 
 // What Keepalive reads from its own thread: whether the link is up, as whom, and when this copy last ticked.
 std::atomic<bool>          g_keepalive_on{false};
+COOP_LOCAL(g_keepalive_on, "this copy's threads and locks");
 std::atomic<std::uint32_t> g_keepalive_player{0};
+COOP_LOCAL(g_keepalive_player, "this copy's threads and locks");
 std::atomic<std::uint32_t> g_keepalive_session{0};
+COOP_LOCAL(g_keepalive_session, "this copy's threads and locks");
 std::atomic<std::int64_t>  g_last_tick_ms{0};
+COOP_LOCAL(g_last_tick_ms, "this copy's threads and locks");
 // coop-talkhold: this copy's game thread is in a lockstep wait for the other copies' pads (its Busy says so: kBusyWaitingLink)
 std::atomic<bool>          g_in_link_wait{false};
+COOP_LOCAL(g_in_link_wait, "this copy's threads and locks");
 
 std::int64_t NowMs() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 ArrivalStamps g_arrival;
+COOP_LOCAL(g_arrival, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 
 // coop-replayspeed: the "[t N]" stamp on a catch-up's lines: the machine's steady clock in ms (two copies on one PC read
 // the same clock), so a merge's stages can be timed across both logs.
@@ -785,14 +833,18 @@ namespace {
 // kBusyEveryMs keeps the other copy waiting for it.
 // coop-cand58: its wait ends at once as the game ends (NetplayStopThreads), and the thread is joined.
 std::mutex              g_keepalive_lock;
+COOP_LOCAL(g_keepalive_lock, "this copy's threads and locks");
 std::condition_variable g_keepalive_wake;
+COOP_LOCAL(g_keepalive_wake, "this copy's threads and locks");
 } // namespace
 namespace netplay_internal {
 std::thread             g_keepalive_thread;
+COOP_LOCAL(g_keepalive_thread, "this copy's threads and locks");
 
 // coop-falsedrop (test hook DC_NETPLAY_TEST_FREEZE): until this time (NowMs) the copy is frozen whole, as a starved or paging PC's
 // process is: its game thread sleeps and its keepalive says nothing either (FreezeTest).
 std::atomic<std::int64_t> g_test_frozen_until_ms{0};
+COOP_LOCAL(g_test_frozen_until_ms, "a test's hook or line (this copy's)");
 
 void Keepalive() {
     const bool off = NetplayMutated("no_keepalive");
@@ -893,6 +945,7 @@ struct MouseCam {
     std::int64_t said_tick = -1;
 };
 MouseCam g_mouse_cam;
+COOP_LOCAL(g_mouse_cam, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 
 bool MouseCamOn() {
     return !NetplayMutated("mouse_camera_off");
@@ -1047,6 +1100,10 @@ InputPadState OwnInput(int player) {
 InputPadState Neutral() {
     InputPadState pad;
     pad.connected = true;
+    // R2 step 4 (Jep): a neutral pad is the same on every copy, its steer row too. With none (kInputNoSteer) the step read this copy's own
+    // camera (coop::SteerAngle): a still stick by a camera's yaw is a zero whose sign each copy had its own (player 2's body's velocity,
+    // her menu running: test_seed3 seed 3). DC_NETPLAY_MUTATE=neutral_unsteered (twin): no row, as before.
+    pad.steer = NetplayMutated("neutral_unsteered") ? kInputNoSteer : 0;
     return pad;
 }
 
@@ -1096,6 +1153,7 @@ struct Notice {
 constexpr const char *kRowLeftArea = "Left Area";
 
 Notice g_notice;
+COOP_LOCAL(g_notice, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 } // namespace
 namespace netplay_internal {
 
@@ -1146,8 +1204,11 @@ std::string PeerName(const NetplayHello &peer) {
 // mover), the arriver at a merge (the copy that was not there first: the merge's source 2 or 3). A split or merge with no
 // mover known names the other player, as before. DC_NETPLAY_MUTATE=notice_names_other (twin): always the other player.
 int g_apart_mover = 0; // the player who left at this link's split (NetplayGoApart), 0 none known
+COOP_LOCAL(g_apart_mover, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 int g_merge_mover = 0; // coop-six wave 3: this link's arriver at a stayer's merge as Begin decided it (MergeArriver), 0 no stayer
+COOP_LOCAL(g_merge_mover, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 bool g_handed_title_pressed = false; // coop-pt1106-batch: the handed window's controller pressed on its title before its first link
+COOP_LOCAL(g_handed_title_pressed, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 
 // coop-p2boot: the lobby's Multi screen window (started by the host's copy with seat 2's controller handed over:
 // DC_NETPLAY_LOCAL_PAD), as against a friend's own copy or the plain Local one.
@@ -1190,6 +1251,7 @@ AreaLine AreaNotice(bool entered, int mover) {
 // coop-areanotice: each player's profile name as last heard (index player - 1), kept while the copies are apart (no link, so no
 // Hello of theirs on hand): what a box, question or notice names them by then. Filled from every Hello taken (RememberPeerName).
 std::string g_known_names[coop::kMaxPlayers];
+COOP_LOCAL(g_known_names, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 
 void RememberPeerName() {
     const int player = (int) LinkPeer().peer_hello.player;
@@ -1210,7 +1272,9 @@ void RememberPeerName() {
 }
 
 std::string g_adopt_note; // coop-pt1111o: the host's settings this joiner took, for the joined notice
+COOP_LOCAL(g_adopt_note, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 bool g_last_close_apart = false; // the link last went down by a split (its next coming up is a merge)
+COOP_LOCAL(g_last_close_apart, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 
 void SetNotice(const std::string &text) {
     g_notice.text = text;
@@ -1243,12 +1307,17 @@ void SetAreaNotice(const AreaLine &line) {
     g_notice.row = line.row;
 }
 std::string g_quit_note;
+COOP_LOCAL(g_quit_note, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 
 JoinLoad                          g_joinload;
+COOP_LOCAL(g_joinload, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 std::map<std::uint64_t, JoinDrop> g_join_drops; // the host: who dropped from which floor build (the rejoin exception)
+COOP_LOCAL(g_join_drops, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 
 Preload g_preload;
+COOP_LOCAL(g_preload, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 std::vector<unsigned char> g_preload_star_out; // (the checkpoint and the carried parts, one for every window past player 2)
+COOP_LOCAL(g_preload_star_out, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 
 // coop-replayload (train 48's red house-out merges: his copy read 31 of her checkpoint's first 32 pieces while still
 // listening, her link already up, and dropped them; she sent them again only once overdue, 1000 ms, and the "loss" backed
@@ -1256,6 +1325,7 @@ std::vector<unsigned char> g_preload_star_out; // (the checkpoint and the carrie
 // link with are kept until it links, then taken. DC_NETPLAY_MUTATE=pieces_before_link_dropped (twin,
 // l-local-play-houseout-stall~prelink): dropped, as before.
 std::vector<Chunk> g_prelink_pieces;
+COOP_LOCAL(g_prelink_pieces, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 } // namespace netplay_internal
 
 // coop-splitdigest: the parts of a SaveData copy each copy keeps for itself blanked (BlankOwnSaveParts), for netplay_hello's state digest.
@@ -1270,53 +1340,72 @@ namespace netplay_internal {
 // L3+R3 at host frame 3600 opened the picker on the host alone whenever the joiner was late (a RAM wait, a loaded PC;
 // red on the coop tip on 2026-10-21, the host had held 8710 frames for the join). Mutation no_input_link: boot frames.
 std::int64_t g_serve_input_base = -1; // coop-serve: the running job's start frame (its input script counts from it), or -1
+COOP_LOCAL(g_serve_input_base, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 std::vector<InputHold> g_input_holds;
+COOP_LOCAL(g_input_holds, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 bool                   g_input_holds_read = false;
+COOP_LOCAL(g_input_holds_read, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 } // namespace netplay_internal
 
 // The script frame the pump applied this frame (ScriptInputFor reads the script round it); -1 before the first.
 std::int64_t g_script_frame = -1;
+COOP_LOCAL(g_script_frame, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 namespace netplay_internal {
 
 // The party status as each checksum saw it, written out beside the parts when the copies part
 // (netplay-desync-p<player>-<tick>.bin in the save folder) so the two files show which bytes differ.
 std::vector<unsigned char> g_status_at[8];
+COOP_LOCAL(g_status_at, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 
 // The floor's slots as each checksum saw them, as text (chests, events, trap circles: every slot, in use or free), written
 // beside the status dump when the copies part (netplay-desync-floor-p<player>-<tick>.txt), so a floor-part desync
 // shows which slot differs.
 std::string g_floor_text;
+COOP_LOCAL(g_floor_text, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 std::string g_floor_at[8];
+COOP_LOCAL(g_floor_at, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 // coop-floorsnap: the SaveData as each checksum saw it (SaveSum's bytes, config and play time blanked), written out when
 // the copies part on the save part alone (netplay-desync-save-p<player>-<tick>.bin), so cmp names the field.
 std::vector<unsigned char> g_save_bytes;
+COOP_LOCAL(g_save_bytes, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 std::vector<unsigned char> g_save_at[8];
+COOP_LOCAL(g_save_at, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 // coop-floorsnap: the monsters as each checksum saw them (state, hp, where), appended to the floor text, so a desync in
 // the monsters part alone (w-world-split next-floor, 2026-10-24, one run in eight) names the monster that differs.
 std::string g_monsters_text;
+COOP_LOCAL(g_monsters_text, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 // coop-joindesync: the live hits (every active slot, as summed) and the settings stage's inputs at full precision, appended to
 // the floor text, so a hits-only or stage-0 desync on a floor (Jep's 2026-10-28e B1 ticks 23100, 25980) names its field.
 std::string g_hits_text;
+COOP_LOCAL(g_hits_text, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 std::vector<unsigned char> g_status;
+COOP_LOCAL(g_status, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 
 Linger g_linger;
+COOP_LOCAL(g_linger, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 
 CatchReceiver g_rx;
+COOP_LOCAL(g_rx, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 RxItem        g_rx_whole;
+COOP_LOCAL(g_rx_whole, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 
 // coop-six wave 3 (T10, the queue): the host, a Hello from a joiner past player 2 (peer from) whose copy is not in the lockstep while
 // the game runs: it waits, and is told so twice a second while its Hellos come (one catch-up at a time; a running game takes a third
 // copy with wave 4's per-group join). DC_NETPLAY_MUTATE=star_wait_unsaid (the queue test's twin): nothing said, as before.
 std::deque<int> g_star_queue; // coop-six wave 4 (4f): the peers told to wait, in the order they came (StarQueueNext takes the first in turn)
+COOP_LOCAL(g_star_queue, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 
 std::string g_test_shot; // coop-itemsend: DC_COOP_MENUSHOTS's next frame to write
+COOP_LOCAL(g_test_shot, "a test's hook or line (this copy's)");
 ShotWriter g_shots;
+COOP_LOCAL(g_shots, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 
 // The game thread's own shot lines ("series frame", "frame taken") while it replays: a test copy's stdout is unbuffered
 // (DC_QA_ONE_STREAM), so each line is a write to the harness's pipe, and through his catch-up they cost a tick about 7 ms
 // (run 5: 9.5 ms a tick outside the netplay tick with the captures at 1.4 ms, 2.8 with no series: 60 ticks a second). Held
 // here and said, in order, at the first frame after the replay.
 std::string g_replay_lines;
+COOP_LOCAL(g_replay_lines, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 } // namespace netplay_internal
 
 // coop-dranscheat (coop_inventory.hpp): each player's L1+R1 held, then Select+Triangle, on the agreed pads gives that player a Dran's
@@ -1328,7 +1417,9 @@ std::string g_replay_lines;
 // shoulders (the debug mode toggle), Select+L2 (the debug pad's modifier), L3+R3 (the debug start picker) and L3 (the town's debug
 // overlay, her member swap). DC_COOP_MUTATE=dranscheat_mask: Select, Triangle and Start go on to the game as before (twin).
 static bool g_cheat_chord[2] = {};
+COOP_LOCAL(g_cheat_chord, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 static bool g_cheat_mask[2] = {};
+COOP_LOCAL(g_cheat_mask, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 
 static void DransCheatPads() {
     if (!coop::DransCheatOn()) {
@@ -1364,12 +1455,15 @@ namespace netplay_internal {
 // game's state as the tick starts, the same in both copies.
 // ---- coop-localmenu: commands (netplay_cmd.hpp) ----------------------------------------------------------------------------
 std::vector<NetCommand> g_command_queue;           // this copy's own player's, not yet on a frame
+COOP_LOCAL(g_command_queue, "this copy's own player's, not yet on a frame");
 } // namespace netplay_internal
 namespace {
 NetCommandHandler       g_command_handlers[256] = {};
+COOP_LOCAL(g_command_handlers, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 } // namespace
 namespace netplay_internal {
 std::vector<RecordedCommand> g_recorded_commands;
+COOP_LOCAL(g_recorded_commands, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 } // namespace netplay_internal
 namespace {
 
@@ -1468,6 +1562,7 @@ namespace {
 // (NetplayPlayerPad); the agreed pads themselves (the lockstep's, a catch-up's record) are untouched. DC_NETPLAY_MUTATE=
 // answer_press_reaches_game (twin): it reaches the game, as before.
 std::uint16_t g_answer_taken[coop::kMaxPlayers] = {};
+COOP_LOCAL(g_answer_taken, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 
 void StripAnswerTaken() {
     if (NetplayMutated("answer_press_reaches_game")) {
@@ -1656,8 +1751,16 @@ void AdaptDelay() {
     int    want = std::clamp((int) std::ceil(rtt / 2.0 / tick_ms) + (Twin3() ? 2 : 1), g_link.least_delay, 30);
 
     if (trip != kSlackNone && !Twin3()) {
+        // coop-paceslack (Jep 11-27): a trip counts up to the round trip's half and one tick to spare, no more. A trip is ticks (the
+        // reader's tick less the sender's, one more when the reader waited), so it holds the copies' pace too: while this copy runs
+        // behind (a loaded PC), the reader runs ahead on the pads it has and waits at this copy's delay, a trip of the delay and one,
+        // and each wait grew the delay a tick with no end (player 2 at 13 ticks on a 3 ms round trip, test_chests under load). A
+        // longer delay cannot make up a slower pace, only the network's time. DC_NETPLAY_MUTATE=slack_pace_grows (twin): unbounded.
+        const int half = (int) std::ceil(rtt / 2.0 / tick_ms);
+        const int counted = NetplayMutated("slack_pace_grows") ? trip : std::min(trip, half + 1);
+
         // (DC_NETPLAY_MUTATE=slack_no_floor, the floor's twin: 1 tick whatever the trips and the round trip say)
-        want = NetplayMutated("slack_no_floor") ? 1 : std::clamp(std::max({trip, (int) std::ceil(rtt / 2.0 / tick_ms), 1}), 1, 30);
+        want = NetplayMutated("slack_no_floor") ? 1 : std::clamp(std::max({counted, half, 1}), 1, 30);
     }
 
     if (want > g_link.delay) {
@@ -1697,6 +1800,7 @@ bool ScriptReads() {
 } // namespace
 namespace netplay_internal {
 GlobalsDump g_globals;
+COOP_LOCAL(g_globals, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 } // namespace netplay_internal
 namespace {
 
@@ -1764,6 +1868,7 @@ namespace netplay_internal {
 // coop-fx51a (Jep, 2026-11-04: no fixed tick waits): DC_NETPLAY_SAVE_AT=loaded: the save on the first link tick after a
 // state fixture was put back (StateFileApply), so a test that starts on a fixture saves at its moment, not at a tick count.
 std::int64_t g_state_file_applied = -1; // the link tick a state file was last put back on (-1: none)
+COOP_LOCAL(g_state_file_applied, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 } // namespace netplay_internal
 namespace {
 
@@ -1889,8 +1994,10 @@ namespace netplay_internal {
 // catch-up beside the lockstep; only the naming of J goes one at a time, a copy set due at a time). DC_NETPLAY_MUTATE=star_joins_one (twin):
 // one join at a time, the rest in T10's queue, as before.
 StarJoin g_sjs[kNetSocketPeers];
+COOP_LOCAL(g_sjs, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 
 bool g_state_load_pending = TestEnv("DC_STATE_LOAD_AT") != nullptr; // coop-fixtures: a state file still to be put back
+COOP_LOCAL(g_state_load_pending, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 } // namespace netplay_internal
 
 void NetplayFrameStart() {
@@ -1977,14 +2084,19 @@ void NetplayFrameStart() {
 // The join from the title given up (Circle, or a NAT > Steam punch that never got through): back to the title's menu,
 // with a note under its line for a while when one is given.
 std::string                           g_title_note;
+COOP_LOCAL(g_title_note, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 std::chrono::steady_clock::time_point g_title_note_until{};
+COOP_LOCAL(g_title_note_until, "this copy's wall-clock timing");
 std::deque<PlayedTick>  g_played;                   // the host: the lockstep as played (kHoldBackTicks, all of it while held)
+COOP_LOCAL(g_played, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 LinkHeld g_held;
+COOP_LOCAL(g_held, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 
 // The lobby's seats on this PC: each one's copy started now, its controller handed over (a window of its own, or a split screen's
 // pane: SplitChildEnv). At the game's start (NetplayTick, as it begins hosting) and, mid-game, from the in-game lobby
 // (NetplayLobbyHandOffsNow).
 std::string g_spawn_join; // coop-sixseats: the address a joining PC's seat copies join (NetplayLocalJoinAddress)
+COOP_LOCAL(g_spawn_join, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 
 const char *NetplayLocalJoinAddress() {
     return g_spawn_join.empty() ? "127.0.0.1" : g_spawn_join.c_str();
@@ -3664,12 +3776,14 @@ bool NetplayStateLoadPending() {
 }
 
 static bool g_resync_at_menu = false; // coop-resyncmenu (NetplayResyncAtMenu)
+COOP_LOCAL(g_resync_at_menu, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 // coop-rc2 (resyncmenu x w-world-next-floor): a merge at a dungeon's entrance always goes by the resync (Begin: the host's floor play
 // cannot be replayed), landing both at the floor menu they met at. resyncmenu split every player to their own menu there, apart in
 // one place, so they merged again, by the resync again, endlessly (w-world-next-floor-refuse: 200 links). The split is for a
 // resync that left a floor (a desync, Jep's B9), not for the merge's own: that one lands together, the floor menu shared, as before.
 // Set alike on both copies at the link's Begin; taken (and cleared) where the resync lands.
 static bool g_resync_entrance_merge = false;
+COOP_LOCAL(g_resync_entrance_merge, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 
 void NetplayResyncEntranceMerge(bool merge) {
     g_resync_entrance_merge = merge;
@@ -3825,6 +3939,7 @@ bool ArrivalHoldNow() {
 // apply, the replay): the time the catch-up adds to the arriving copy's transition.
 // coop-pt1111h: the arrival's black as the last presented frame had it (NetplayArrivalHold), read only.
 static bool g_arrival_black = false;
+COOP_LOCAL(g_arrival_black, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 
 // coop-b4arrive: what this copy's own screen showed of its own arrival in a join over it (OwnArrivalPhase), by the record's ticks:
 // live before the state set (ArrivalOwnShown), its frame held to the lockstep, then the walk both copies play (ArrivalWalkRecordTick);
@@ -4341,9 +4456,12 @@ bool NetplayConfigured() {
 namespace netplay_internal {
 
 AddressEntry g_entry;
+COOP_LOCAL(g_entry, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 dc::platform::Config g_shared{};               // the shared keys as every copy runs them (the rest of it unused)
+COOP_LOCAL(g_shared, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 } // namespace netplay_internal
 std::vector<NatLater> g_nat_later;
+COOP_LOCAL(g_nat_later, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 
 // coop-six5 U6 (Jep 11-22, his A): a notice about player (a join, a leave, an area's), while it lasts: its words and its fade (its last
 // second), for that player's party row. False when none is, or the rows are off (the top left draws it, as before).

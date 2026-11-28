@@ -180,6 +180,7 @@ using TownWalker = Town; // (a name of its own: coop::Town is another)
 Town  g_towns[coop::kMaxPlayers];
 COOP_CARRIED(g_towns, "town place", "of each seat's record: its place, facing, marker, motion, standing and shown (TownSync seats); its loaded model, body and draw state are each copy's own");
 int   g_town_draws[coop::kMaxPlayers] = {}; // coop-samerules (TownTrace): frames each town body was drawn on this copy since its last trace
+COOP_LOCAL(g_town_draws, "this copy's log lines");
 Town &CurTown() {
     return g_towns[coop::CurSlot()];
 }
@@ -216,6 +217,7 @@ static void SetBodyIndoors(bool indoor) {
     }
 }
 static bool g_room_shown_before = false; // coop-housefade: she was shown in the room at the step before this one
+COOP_LOCAL(g_room_shown_before, "this copy's drawing: what it drew and how (presentation)");
 
 // Whether this copy's town partner is apart from it: the worlds apart, not her own merge's (coop-localfix2). coop-six6 (sixint round 9, the
 // door-follow test's player 3 at another place on its own copy, 3 runs in 6 once main's shorter input delay put the catch-up's snapshot on
@@ -371,7 +373,9 @@ struct TownView {
 
 TownView g_town_view;
 float    g_drawn_eye[3] = {}; // coop-pt1109e: the eye and view axis this copy last drew from
+COOP_LOCAL(g_drawn_eye, "this copy's drawing: what it drew and how (presentation)");
 float    g_drawn_ref[3] = {};
+COOP_LOCAL(g_drawn_ref, "this copy's drawing: what it drew and how (presentation)");
 
 // The town's draw takes the draw stream once a frame, however many of the view's branches hold it (coop-drawrng).
 void HoldDrawRng() {
@@ -2088,7 +2092,9 @@ void TownWarpForTest() {
 // coop-camjump: the game camera's walk steps since the split handed it her eye (CoopTownStep reports its first), and that eye.
 namespace {
 int           g_split_cam_check = 0;
+COOP_LOCAL(g_split_cam_check, "this copy's drawing: what it drew and how (presentation)");
 sceVu0FVECTOR g_split_cam_eye = {};
+COOP_LOCAL(g_split_cam_eye, "this copy's drawing: what it drew and how (presentation)");
 // coop-pt1111i: her talk ran at the split: the walking circle the game camera takes on the next town tick (SplitTalkCircleTick)
 struct SplitTalk {
     bool  on = false;
@@ -2244,6 +2250,7 @@ void TownPlacePartner(const float *at) {
 // town has only him), so he walks unseen and her model is drawn where he is, in his place. Drawing only.
 bool g_town_skin = false;
 bool g_town_skin_said = false; // its log line, once per time apart
+COOP_LOCAL(g_town_skin_said, "this copy's log lines");
 
 // coop-samerules: whether player n's (2-6) town body plays on this copy: player 2's whenever the town steps her (her own checks inside her
 // step: presence, apart), players 3-6's while they are in this lockstep (NetplaySeatPlays: its 3-6 boundary is the star catch-up's,
@@ -3848,6 +3855,7 @@ static bool CaveActPartnerStep(int player) {
 // coop-doorfade: player 1's copy, his door opening apart: she stands where she was (her pad is no longer this copy's to
 // know), at rest, drawn through the fade.
 static bool g_doorfade_stood = false; // said once a door
+COOP_LOCAL(g_doorfade_stood, "this copy's drawing: what it drew and how (presentation)");
 // coop-dunentry: how long her way out's fade runs on her screen, as his copy keeps her drawn (ED_MODE_DOOR_OPEN's 101 frames)
 constexpr long long kHerLeaveMs = 1700;
 
@@ -3985,7 +3993,7 @@ static void TownBodyMove(float lx, float ly, float move_x, float move_z, bool pa
 
     CCPoly       *polys;
     int           count = GatherTownPolys(CurTown().pos, &polys);
-    sceVu0FVECTOR moved;
+    sceVu0FVECTOR moved = {0.0f, 0.0f, 0.0f, 1.0f}; // (w: MoveCheck leaves it; R2, see coop_core.cpp Walk)
     MoveCheckInfo info;
 
     count += PartnerBodyPolys(CurTown().pos, CurTown().velocity[0] != 0.0f || CurTown().velocity[2] != 0.0f, &polys[count]); // coop-p2collide, coop-nopush
@@ -5684,6 +5692,7 @@ void ItemLetGo() {
 // event ends. DC_COOP_MUTATE=closetglow_off (twin): the glow left at her hand, as before.
 CFrame g_held_point;
 bool   g_glow_said = false;
+COOP_LOCAL(g_glow_said, "this copy's log lines");
 
 // Each event character's frame (and shadow) hung on `from` hung on `to` (none: let go, as _RELEASE_CHARA_CHARA does); how many.
 int RehangCharas(CFrame *from, CFrame *to) {
@@ -6023,6 +6032,7 @@ static int g_villagers_let = 0;
 static bool VillagersStand(); // (coop-daycrash, below)
 
 static long long g_walk_asks = 0; // (coop-daycrash's test trace: every ask, and those let run)
+COOP_LOCAL(g_walk_asks, "this copy's log lines");
 static long long g_walk_let = 0;
 
 void CoopTownVillagerWalkCounts(long long *asks, long long *let) {
@@ -6127,6 +6137,7 @@ struct VillagerFade {
     int   shadows[10] = {};
 };
 VillagerFade g_villager_fade; // (this copy's own, never the step's: not in the state set, never read by the step)
+COOP_LOCAL(g_villager_fade, "(this copy's own, never the step's: not in the state set, never read by the step)");
 
 void OwnTownAt(float *at) {
     if (NetplayLocalPlayer() == 2 && CurTown().visible && CurTown().body != nullptr) {
@@ -6175,6 +6186,7 @@ struct FootHeard {
     float     from[10] = {};
 };
 FootHeard g_foot; // (this copy's own: what its speakers play, never the step's)
+COOP_LOCAL(g_foot, "(this copy's own: what its speakers play, never the step's)");
 } // namespace
 
 void CoopTownFootHeardBegin(int villager) {
@@ -6589,7 +6601,9 @@ struct VillagerPack {
     std::vector<std::pair<std::uint32_t, unsigned *>> models; // (print, start) of every place a model could start
 };
 std::vector<VillagerPack> g_villager_packs;
+COOP_LOCAL(g_villager_packs, "this copy's villager model packs found for drawing (presentation cache)");
 int                       g_villager_model_finds = 0;
+COOP_LOCAL(g_villager_model_finds, "this copy's villager model packs found for drawing (presentation cache)");
 } // namespace
 
 namespace dc::game {
@@ -6675,6 +6689,7 @@ namespace {
 bool          g_talk_view_set = false; // her copy: the view set to her camera around the talk's step
 sceVu0FMATRIX g_talk_view_was;
 sceVu0FVECTOR g_talk_eye_was;
+COOP_LOCAL(g_talk_eye_was, "this copy's drawing: what it drew and how (presentation)");
 } // namespace
 
 void CoopTownHerTalkStepIn(CCamera *room) {
@@ -7024,6 +7039,7 @@ static bool VillagersStand() {
 // menus. Now with every player in the room (on this side of its door: TownPartnerShown; players 3 up by the actor table) in a menu, the
 // room's walk holds them; the first one out and they step again, that tick. The same twin (menus_world_runs) turns town and room off.
 static long long g_world_still_ticks = 0; // (the test's trace: the town's or room's ticks held)
+COOP_LOCAL(g_world_still_ticks, "this copy's log lines");
 
 // Player k (0 up) plays this area: the town's walkers outdoors; indoors those on the room's side of its door (her body as her last step
 // left it: asked at the room's tick start, before its first step puts her away for her own step to show her again).
@@ -7395,6 +7411,7 @@ static int TalkEndApplied(int k, CCamera *room, CCameraFollow *camera, int *choi
 // button goes), which presses it on every copy on its tick (ApplyDialogPick). So the session's selection, pages and choices change only
 // by commands. DC_COOP_MUTATE=dialog_pad_lockstep (twin): the agreed pad pressed on every copy, as before.
 static int g_dialog_pad_slot = -1; // the slot whose framework talk steps now, linked together; -1 none (this copy's own, never state)
+COOP_LOCAL(g_dialog_pad_slot, "the slot whose framework talk steps now, linked together; -1 none (this copy's own, never state)");
 
 static bool DialogPick(int choice, int pad_down);
 static bool DialogPad(int pad_down) {
@@ -7517,9 +7534,13 @@ int CoopTalkOver(int k, int result, int choice) {
 // DC_COOP_MUTATE=talk_shown (twin): shown on every copy (hertalk_shown: player 2's alone, the older twin).
 namespace {
 gfx::TextureHandle g_slot_hidden = gfx::kNullTexture;
+COOP_LOCAL(g_slot_hidden, "this copy's textures (presentation)");
 gfx::TextureHandle g_slot_previous = gfx::kNullTexture;
+COOP_LOCAL(g_slot_previous, "this copy's textures (presentation)");
 int                g_slot_hidden_frames[coop::kMaxPlayers] = {};
+COOP_LOCAL(g_slot_hidden_frames, "this copy's drawing: what it drew and how (presentation)");
 long long          g_slot_rect_said[coop::kMaxPlayers] = {-1, -1, -1, -1, -1, -1};
+COOP_LOCAL(g_slot_rect_said, "this copy's log lines");
 
 bool HideDraw() {
     if (g_slot_hidden == gfx::kNullTexture) {
@@ -7538,6 +7559,7 @@ bool HideDraw() {
 // a command (kCmdDialogPick) every copy applies on its tick (the pointer's own presses reach GamePad on its copy alone, past the
 // agreed pads). DC_COOP_MUTATE=dialog_hover_shared (twin): no hooks, the hover the selection and the click a local press.
 static int g_drawing_slot = -1; // the slot whose window draws now (CoopTalkDrawBegin to End), -1 none
+COOP_LOCAL(g_drawing_slot, "this copy's drawing: what it drew and how (presentation)");
 
 static bool DialogPick(int choice, int pad_down) {
     NetCommand command;
@@ -9236,6 +9258,7 @@ static void ApplySeatStand(int sender, const NetCommand &command, std::int64_t t
 
 // (coop-six6 C3: registered at start, not from the town's seat step: a session on a floor takes the host's word too)
 [[maybe_unused]] static const bool g_seat_stand_handler = (NetplaySetCommandHandler(kCmdSeatStand, ApplySeatStand), true);
+COOP_CONST(g_seat_stand_handler, "a message handler's id, set once at the start");
 
 // coop-foldwalk (Jep 11-24, same rules for everyone; review-1123-fold-fable: "fold player 2 INTO the seat loop", "PartnerStep's WALK half"):
 // one town walk for players 2-6, in the walker's own BodyScope: its member's body loaded, its side of a door, its pad and holds, its ring,
@@ -10030,7 +10053,9 @@ int CoopTownIndoorMode() {
 // DC_COOP_MUTATE=his_talk_shown (twin): drawn on her screen, as before.
 namespace {
 gfx::TextureHandle g_talk_hidden = gfx::kNullTexture;
+COOP_LOCAL(g_talk_hidden, "this copy's textures (presentation)");
 gfx::TextureHandle g_talk_previous = gfx::kNullTexture;
+COOP_LOCAL(g_talk_previous, "this copy's textures (presentation)");
 int                g_talk_hidden_frames = 0;
 bool               g_talk_rect_said = false;
 
@@ -10063,6 +10088,7 @@ int          g_own_event_no = 0;
 std::int64_t g_own_event_tick = 0;
 float        g_own_event_clock = 0.0f; // the clock as it began
 int          g_own_event_hidden = 0; // its windows' frames drawn out of sight on the other copy
+COOP_LOCAL(g_own_event_hidden, "this copy's drawing: what it drew and how (presentation)");
 int          g_own_event_end_reader = 0; // coop-pt1111b: whose own town event ended, and on which link tick (its last frame)
 std::int64_t g_own_event_end_tick = -1;
 float        g_own_event_from[3] = {}; // where the other player stood as it began
@@ -10207,8 +10233,11 @@ void CoopTownTownEventStarts(int event_no) {
 // player's own event leaves running stays theirs until it ends: it steps on every copy as before (CoopTownFadeStepped) and is
 // drawn out of sight on the others'. DC_COOP_MUTATE=event_fade_left_shown (twin): drawn on every copy, as before.
 static int g_fade_left_owner = 0;  // the player whose own event's closing fade still runs (0 none)
+COOP_LOCAL(g_fade_left_owner, "this copy's drawing: what it drew and how (presentation)");
 static int g_fade_left_shown = 0;  // frames this copy drew it in sight, and out of sight
+COOP_LOCAL(g_fade_left_shown, "this copy's drawing: what it drew and how (presentation)");
 static int g_fade_left_hidden = 0;
+COOP_LOCAL(g_fade_left_hidden, "this copy's drawing: what it drew and how (presentation)");
 
 int CoopTownOwnTownEvent() {
     return ::GameMode == ED_MODE_EVENT && EdInteriorFlag == 0 ? g_own_event_reader : 0;
@@ -10741,6 +10770,7 @@ bool CoopTownRoomEventHiddenBegin() {
 
 // Her event's fade: from her event on, till the screen has cleared after it (its fade in runs on after the script ends).
 static int g_door_fade_hidden = 0; // coop-pt1106-batch
+COOP_LOCAL(g_door_fade_hidden, "this copy's drawing: what it drew and how (presentation)");
 
 // Whether this copy is a linked player's other than that one (a door opening together: the copy that is not its leaver's).
 static bool CoopTownLocalIsNot(int player) {
@@ -10800,9 +10830,13 @@ static bool HidesPartner();
 // coop-doorfade: while Toan's door opens (the screen fading out on it), the frames she was drawn in and the first reason
 // she was not, said once the door's mode ends (stderr, DC_COOP_DEBUG; the door-fade test reads it).
 static int g_doorfade_drawn = 0;
+COOP_LOCAL(g_doorfade_drawn, "this copy's drawing: what it drew and how (presentation)");
 static int g_doorfade_skipped = 0;
+COOP_LOCAL(g_doorfade_skipped, "this copy's drawing: what it drew and how (presentation)");
 static int g_doorfade_why = 0;
+COOP_LOCAL(g_doorfade_why, "this copy's drawing: what it drew and how (presentation)");
 static bool g_doorfade_room = false; // coop-housefade: a room's door
+COOP_LOCAL(g_doorfade_room, "this copy's drawing: what it drew and how (presentation)");
 
 // coop-housefade: Toan's door opening on this copy, a town's (the town's mode) or a room's (ED_IN_MODE_DOOR_OPEN).
 static bool HisDoorOpens() {
@@ -10873,6 +10907,7 @@ constexpr int kTownBodySlotsKept = 24; // texture slots left free for the town's
 // coop-bodylight trace (DC_COOP_BODYLIGHT_TRACE=1): every 30th town tick, each lit body (and the game's player, retail's own) with
 // the area kind under it, its target colour (none: -1), its ambient tint and its fade now (1 full, retail's fade-out floor 0.7).
 static long g_bodylight_ticks = 0; // (town ticks lit: the trace's count, alone too)
+COOP_LOCAL(g_bodylight_ticks, "this copy's log lines");
 
 static void BodyLightTrace(const char *who, int player, CCharacter *body, int kind) {
     COOP_TEST_SWITCH(bool, on, TestEnv("DC_COOP_BODYLIGHT_TRACE") != nullptr);
@@ -11372,6 +11407,7 @@ struct FishBodySeen {
     bool said = false;
 };
 static FishBodySeen g_fish_seen[kMaxPlayers];
+COOP_LOCAL(g_fish_seen, "this copy's drawing: what it drew and how (presentation)");
 
 // Each town tick: a walker's fishing body loaded while they hold the fishing model (the game's player's is his town body, loaded
 // by GameBodyLoad), let go after. Test hook DC_COOP_TEST_FISHBODY_P1=<member>: the game's player plays that member (every copy,
@@ -11522,6 +11558,7 @@ struct FishDrawn {
     int   toan_count = 0;
 };
 static FishDrawn g_fish_drawn[kMaxPlayers];
+COOP_LOCAL(g_fish_drawn, "this copy's drawing: what it drew and how (presentation)");
 
 // coop-fishhold (tests): where each fisher's catch held up was drawn this frame (its model's own place: where the hook holds it),
 // from CoopFishingDraw, which draws it before the bodies; FishBodyDrawn holds it to the drawn left hand.
@@ -11532,6 +11569,7 @@ struct CatchDrawn {
     float     last_left[3] = {}, last_off = 0.0f;
 };
 static CatchDrawn g_catch_drawn[kMaxPlayers];
+COOP_LOCAL(g_catch_drawn, "this copy's drawing: what it drew and how (presentation)");
 
 void CoopFishCatchDrawnAt(int k, const float *at) {
     if (k >= 0 && k < kMaxPlayers) {
@@ -11582,6 +11620,7 @@ static void FishPropsEnd(int k) {
 
 // The member's body (model, placed where the fisher stands) takes the fisher's pose of this frame.
 static unsigned long g_fish_misses_before = 0;
+COOP_LOCAL(g_fish_misses_before, "this copy's drawing: what it drew and how (presentation)");
 
 static void FishBodyPose(int k, CCharacter *fisher, CCharacter *model) {
     g_fish_misses_before = dc::render::PortTextureMisses();
@@ -11809,7 +11848,9 @@ struct WarpLight {
     int             ticks = 0;
 };
 WarpLight g_warp_lights[kMaxPlayers];
+COOP_LOCAL(g_warp_lights, "this copy's drawing: what it drew and how (presentation)");
 int       g_warp_leaver = 0; // the player whose way out's light this copy shows (1 up), 0 none
+COOP_LOCAL(g_warp_leaver, "this copy's drawing: what it drew and how (presentation)");
 
 constexpr int kWarpPackBytes = 256 * 1024; // escape.chr: 168464 bytes
 constexpr int kWarpModelQuads = 0x10000;
@@ -11945,7 +11986,11 @@ static void TownWarpLightDraw() {
 
 // coop-warplight draw order (with the trace): which of the game's characters and player 2's body this frame drew first.
 static long long g_draw_frame = 0, g_chars_frame = -1, g_body_frame = -1;
+COOP_LOCAL(g_body_frame, "this copy's drawing: what it drew and how (presentation)");
+COOP_LOCAL(g_chars_frame, "this copy's drawing: what it drew and how (presentation)");
+COOP_LOCAL(g_draw_frame, "this copy's drawing: what it drew and how (presentation)");
 static int       g_order_said = 0;
+COOP_LOCAL(g_order_said, "this copy's log lines");
 
 static bool OwnWarpRuns() {
     return ::GameMode == ED_MODE_EVENT && EdEventInfo.event_no == 2 && NextMapNo >= 200 && EdEventInfo.npcs != nullptr && EdEventInfo.npc_count > 6;
@@ -12384,7 +12429,9 @@ void CoopTownInteriorStep() {
 // skin's state is this copy's own until a merge resyncs it. DC_COOP_MUTATE=door_toan (twin): Toan opens it, as before.
 // DC_COOP_DEBUG: the frames each was drawn, once the door has opened (the mayor test reads it).
 static int g_door_skins = 0;
+COOP_LOCAL(g_door_skins, "this copy's drawing: what it drew and how (presentation)");
 static int g_door_toans = 0;
+COOP_LOCAL(g_door_toans, "this copy's drawing: what it drew and how (presentation)");
 
 void CoopTownDoorOpenStep() {
     GameBodyStep(); // coop-p1body (a door's opening steps no walk)
@@ -12692,6 +12739,7 @@ void CoopTownListenerTick() {
 // how far the drawn eye is from Toan's.
 namespace {
 int g_frame_town_mode = -1; // the town's own mode of the frame being drawn (CoopTownView, before any swap)
+COOP_LOCAL(g_frame_town_mode, "this copy's drawing: what it drew and how (presentation)");
 }
 
 void CoopTownView(float (*view)[4], float *eye, bool walking) {
@@ -13280,6 +13328,7 @@ struct LampGlowFrame {
     float least = 1e9f;
 };
 LampGlowFrame g_lampglow;
+COOP_LOCAL(g_lampglow, "this copy's drawing: what it drew and how (presentation)");
 } // namespace
 
 void CoopTownFireNoted(const float *at, const float *pull) {
@@ -14881,6 +14930,7 @@ void CoopTownRoomMenuDrawn(bool drawn, float projection, float room_projection) 
 
 namespace {
 long long g_room_menu_opened = -1; // coop-roommenu test hook: the link tick his menu opened on, -1 before
+COOP_LOCAL(g_room_menu_opened, "a test's hook or line (this copy's)");
 } // namespace
 
 bool CoopTownRoomMenuTestOpen() {
@@ -15115,6 +15165,7 @@ void CoopTownWorldAsideTrace() {
 // builds. DC_COOP_MUTATE=georama_builders_shown: both drawn, as before (twin of t-p2-georama-both's vanish check).
 static bool g_toan_builds = false;
 static int  g_vanish_logged = -1;
+COOP_LOCAL(g_vanish_logged, "this copy's log lines");
 
 bool CoopTownHidesToan() {
     return g_toan_builds && !Mutated("georama_builders_shown");

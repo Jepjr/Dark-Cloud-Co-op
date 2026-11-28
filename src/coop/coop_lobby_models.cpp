@@ -44,6 +44,7 @@
 #include "coop/netplay.hpp"     // NetplayTestWritePng (the sheet)
 #include "coop/coop_faces.hpp"   // FacesDraw, FacesPrepare (coop-lobbycarousel: the lobby models blink)
 #include "coop/coop_core.hpp"   // kModelQuads, kPackBytes, CurBody() (its voice set, put back at Close)
+#include "coop/coop_state.hpp" // R2: COOP_LOCAL
 
 namespace dc::game {
 int keyCtrl(float x, float y, MOTION_INFO *motion);
@@ -67,7 +68,9 @@ constexpr int kBlocks[kMembers] = {0x3A, 0x3B, 0x3C, 0x3D, 0x3E, 0x3F};
 constexpr int kPlayBlocks[kMembers] = {142, 143, 144, 145, 146, 147};
 constexpr int kPlayShowBlocks[2] = {148, 149};
 bool          g_in_play = false;
+COOP_LOCAL(g_in_play, "this copy's lobby models (presentation)");
 bool          g_in_play_next = false; // (OpenInPlay's word to Open, past Open's own Close)
+COOP_LOCAL(g_in_play_next, "this copy's lobby models (presentation)");
 int Block(int chara) {
     return g_in_play ? kPlayBlocks[chara] : kBlocks[chara];
 }
@@ -147,6 +150,7 @@ HeroShot g_hero[6] = {
     {0, 0.50f, 2.356f, -0.25f, 0.0698f, 17, nullptr, 0.0f, "gedit/e03/chara/e228c05a.chr", 2, true, "neck", 0.26f, -0.03f, 128, 34},
     {0, 0.30f, 0.61f, -0.22f, -0.14f}, {0, 0.30f, 0.61f, -0.22f, -0.14f},
 };
+COOP_LOCAL(g_hero, "this copy's lobby models (presentation)");
 
 // Ticks of the lock's camera move and of the unlock's ease back (Jep: about half a second).
 constexpr float kEaseTicks = 30.0f;
@@ -253,6 +257,7 @@ struct LobbyModels {
     int    open = 0;
     int    voice_set = -1; // the voice set the lobby loaded into the partner's port, -1 none
 } g_lobby_models;
+COOP_LOCAL(g_lobby_models, "this copy's lobby models (presentation)");
 
 void RingReset(); // (coop-lobbycarousel: the ring placed again, every slot's camera on its member at once, at the next Open)
 
@@ -2458,6 +2463,7 @@ struct Ring {
     int      frame_models = 0, sum_models = 0, frames = 0, frame_slots = 0, sum_slots = 0;
     Pan      pans[kRingSlots];
 } g_ring;
+COOP_LOCAL(g_ring, "this copy's lobby models (presentation)");
 
 void RingReset() {
     g_ring = Ring{};
@@ -3023,6 +3029,7 @@ struct Demo {
     bool opened = false;
     int  tick = 0;
 } g_lobby_models_demo;
+COOP_LOCAL(g_lobby_models_demo, "this copy's lobby models (presentation)");
 
 } // namespace
 

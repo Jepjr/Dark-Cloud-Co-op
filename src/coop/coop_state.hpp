@@ -51,6 +51,10 @@ struct Block {
     void       *at = nullptr;   // a raw block: the static (in the state set's regions when Shared)
     std::size_t size = 0;
     const char *carried_by = nullptr; // a COOP_CARRIED static: the block whose take and put carry it (not a region)
+    int         count = 0;              // a raw block's array length (its first extent; 0 not an array): one sum each element (step 4)
+    // Step 4: a shared raw block holding what is each copy's own beside what the step reads (heap pointers, staging): what the checksum
+    // reads of element k (of an array of kMaxPlayers; 0 otherwise) instead of its bytes (COOP_SHARED_SUM).
+    std::uint32_t (*sum_raw)(int element) = nullptr;
 
     // The resync's carried part: its hash (read by the checksum's stage 1), its bytes out and in.
     std::uint32_t (*carried_hash)() = nullptr;
@@ -93,6 +97,40 @@ void PutAfter(bool applied);
 // "coop-state: LINT:" line (the source scan that put it there and the registration disagree).
 void CheckRaw(bool (*holds)(const void *pointer));
 
+// Step 4's measure (DC_COOP_TEST_REGISTRY_SUMS=1, tests): at a checksum tick, every shared raw block's FNV-1a, one an element for an
+// array of kMaxPlayers ("g_bodies[3]"), on one line, so the copies' lines can be set side by side (debug/build/rawsums.py): the
+// blocks that part while the checksum agrees are the ones step 4 must sum or make COOP_LOCAL. Once a tick.
+void SayRawSums(long long tick, int player);
+// Tests (DC_COOP_TEST_REGISTRY_DUMP=<name>+<name>...): at a checksum tick, those raw blocks' bytes in hex (64 KB at most), so two
+// copies' lines name the byte (the field) a parting block differs at.
+void SayRawBytes(long long tick, int player);
+
+// Step 4: the checksum's registry part, folded after kSlotEvery: every shared raw block (a COOP_SHARED static: not a carried one,
+// whose block sums it), one sum an element of an array of kMaxPlayers (every player's slot, players 1-6 alike), its bytes' FNV-1a or
+// its sum_raw. Blocks over 64 KB an element without a sum_raw are not read (the eventslots arenas: their live ranges, a later
+// step). Each sum is kept in parts[] (max of them), so an OUT OF SYNC can name the block (SayRawParts); returns how many.
+// DC_COOP_MUTATE=registry_skip_sum=<name> (twin): that block left out of the sum.
+std::size_t SumRaw(std::uint32_t &value, std::uint32_t *parts, std::size_t max);
+// The parts SumRaw kept, named ("coop_core.cpp:g_bodies[3]=..."), on one line (both copies say theirs at a desync).
+void SayRawParts(const char *what, long long tick, const std::uint32_t *parts, std::size_t count);
+// Test hook (DC_COOP_TEST_REGISTRY_POKE=<name>@<tick>, on one copy): at that tick's checksum this copy alone flips the first byte of
+// that shared raw block (a block summed by its bytes), once, so the compare parts on it alone (test_stateregistry's step 4 case).
+void TestPokeRaw(long long tick);
+
+// A sum_raw's hash: FNV-1a over each field it adds (field by field: no padding read).
+struct Fnv {
+    std::uint32_t value = 2166136261u;
+    void          Bytes(const void *data, std::size_t size) {
+        for (std::size_t i = 0; i < size; i++) {
+            value = (value ^ static_cast<const unsigned char *>(data)[i]) * 16777619u;
+        }
+    }
+    template <class T> void Add(const T &field) {
+        static_assert(std::is_trivially_copyable_v<T>);
+        Bytes(&field, sizeof field);
+    }
+};
+
 } // namespace coop::state
 
 #define COOP_STATE_CAT2(a, b) a##b
@@ -106,7 +144,12 @@ void CheckRaw(bool (*holds)(const void *pointer));
 // A co-op static's class (one a line, after its definition, in its namespace; the name as the source names it).
 #define COOP_SHARED(var)                                                                                                       \
     static_assert(std::is_trivially_copyable_v<std::remove_all_extents_t<decltype(var)>>, #var ": the state set copies it as bytes"); \
-    COOP_STATE(#var, .order = 1000, .at = (void *) &(var), .size = sizeof(var))
+    COOP_STATE(#var, .order = 1000, .at = (void *) &(var), .size = sizeof(var), .count = (int) std::extent_v<decltype(var)>)
+// A shared raw block the checksum reads through fn (std::uint32_t fn(int element)): its other bytes are each copy's own (heap
+// pointers, staging), carried by the set all the same (their keep-own hooks put them back).
+#define COOP_SHARED_SUM(var, fn)                                                                                               \
+    static_assert(std::is_trivially_copyable_v<std::remove_all_extents_t<decltype(var)>>, #var ": the state set copies it as bytes"); \
+    COOP_STATE(#var, .order = 1000, .at = (void *) &(var), .size = sizeof(var), .count = (int) std::extent_v<decltype(var)>, .sum_raw = fn)
 #define COOP_CARRIED(var, block, reason)                                                                                       \
     COOP_STATE(#var, .order = 1000, .why = reason, .at = (void *) &(var), .size = sizeof(var), .carried_by = block)
 #define COOP_LOCAL(var, reason) COOP_STATE(#var, .order = 1000, .cls = ::coop::state::Class::Local, .why = reason, .at = (void *) &(var), .size = sizeof(var))

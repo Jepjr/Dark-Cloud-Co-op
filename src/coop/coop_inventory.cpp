@@ -109,7 +109,6 @@ constexpr std::uint32_t kLayout = 3;             // 2 was coop-p2.dat's own vers
 constexpr std::size_t   kPrefixSize = 8 + sizeof(ITEM_PACK) + sizeof(std::int32_t) * 3 + 3 + sizeof(ITEM_PACK);
 constexpr std::size_t   kRecordSize = 2 + sizeof(ITEM_PACK) + sizeof(std::int32_t) * 3 + 2 + 1;
 P2Bag                      g_more[kMaxPlayers];      // players 3 up (index p: player p+1); 0 and 1 unused (the game's pack, g_bag)
-COOP_SHARED(g_more);
 std::vector<unsigned char> g_more_tail[kMaxPlayers]; // a later layout's bytes past a record's known ones, kept as read
 std::uint32_t              g_more_record = kRecordSize;
 
@@ -2167,6 +2166,7 @@ bool DrawnSlots(int items[3], int counts[3], int *selected) {
 
 // coop-dranscheat (coop_inventory.hpp)
 static int g_cheat_own_debug = -1; // this copy's own file value of game.debug_mode, noted before a joiner takes the host's (the twin's read)
+COOP_LOCAL(g_cheat_own_debug, "this copy's own file value of game.debug_mode, noted before a joiner takes the host's (the twin's read)");
 
 void DransCheatNoteOwnDebug(bool on) {
     if (g_cheat_own_debug < 0) {
@@ -2324,6 +2324,7 @@ void InventoryBytes(std::vector<unsigned char> &out) {
 }
 
 void MoreBagsHashBytes(std::vector<unsigned char> &bytes); // (below, with the profile bags)
+void MoreBagBytes(int p, std::vector<unsigned char> &bytes);
 
 std::uint32_t InventoryHash() {
     std::vector<unsigned char> bytes;
@@ -2493,6 +2494,7 @@ struct ProfileBag {
     ITEM_PACK     pack{};
     std::int32_t  active_item_vol[3] = {};
     std::uint16_t gilda = 0;
+    std::uint16_t pad = 0; // (R2 step 4, Jep 11-27: no padding: a join's words skip what equals the template, so the padding's garbage stood in a joiner's bag on each copy apart: g_join_words parted)
     std::int32_t  selected = 1;
     std::int32_t  overflow = 0; // coop-bagoverflow: past its room (its three slots past pack.num hold the rest), as P2Bag::overflow
 };
@@ -2727,27 +2729,47 @@ void MoreBagsHashBytes(std::vector<unsigned char> &bytes) {
     // used as the empty bag of the party's size (its storage seeds only once used, on the copies that use it). Unsummed, a star joiner's bag
     // could differ on one copy unseen. DC_COOP_MUTATE=more_bags_unsummed (twin): not summed, as before.
     for (int p = 2; p < kMaxPlayers && !Mutated("more_bags_unsummed"); p++) {
-        if (!NetplayPlayerInCopies(p + 1) || SaveData == nullptr) {
-            continue;
-        }
-        const P2Bag &more = g_more[p];
-        ProfileBag   bag = more.seeded ? BagOf(more.pack, more.active_item_vol, more.gilda, more.selected)
-                                       : EmptyBag(((CUserStatus *) SaveData->GetDngStatus())->item_pack.num);
-
-        bag.overflow = more.seeded ? more.overflow : 0;
-        // (by its fields: a struct's padding is no state)
-        const auto put = [&bytes](const void *at, std::size_t size) {
-            const auto *raw = static_cast<const unsigned char *>(at);
-
-            bytes.insert(bytes.end(), raw, raw + size);
-        };
-        put(&bag.pack, sizeof bag.pack);
-        put(bag.active_item_vol, sizeof bag.active_item_vol);
-        put(&bag.gilda, sizeof bag.gilda);
-        put(&bag.selected, sizeof bag.selected);
-        put(&bag.overflow, sizeof bag.overflow);
+        MoreBagBytes(p, bytes);
     }
 
+}
+
+// R2 step 4 (Jep): g_more's sum in the registry is the bag, as above (one never used is the empty bag of the party's size), never its
+// storage's bytes: MoreBag seeds the storage on its first use, on the copies that use it (a star joiner's own HUD and menu read its own
+// bag on its copy alone), so the raw bytes parted test_seed3 seeds 26 and 40 while the bags were the same.
+static std::uint32_t MoreSum(int p) {
+    std::vector<unsigned char> bytes;
+    coop::state::Fnv           sum;
+
+    if (p >= 2) {
+        MoreBagBytes(p, bytes);
+    }
+    sum.Bytes(bytes.data(), bytes.size());
+    return sum.value;
+}
+COOP_SHARED_SUM(g_more, MoreSum);
+
+// Player p+1's bag (p 2 up) as the checksum reads it, when its copy plays in the lockstep (the copy set at this tick, every copy's alike).
+void MoreBagBytes(int p, std::vector<unsigned char> &bytes) {
+    if (!NetplayPlayerInCopies(p + 1) || SaveData == nullptr) {
+        return;
+    }
+    const P2Bag &more = g_more[p];
+    ProfileBag   bag = more.seeded ? BagOf(more.pack, more.active_item_vol, more.gilda, more.selected)
+                                   : EmptyBag(((CUserStatus *) SaveData->GetDngStatus())->item_pack.num);
+
+    bag.overflow = more.seeded ? more.overflow : 0;
+    // (by its fields: a struct's padding is no state)
+    const auto put = [&bytes](const void *at, std::size_t size) {
+        const auto *raw = static_cast<const unsigned char *>(at);
+
+        bytes.insert(bytes.end(), raw, raw + size);
+    };
+    put(&bag.pack, sizeof bag.pack);
+    put(bag.active_item_vol, sizeof bag.active_item_vol);
+    put(&bag.gilda, sizeof bag.gilda);
+    put(&bag.selected, sizeof bag.selected);
+    put(&bag.overflow, sizeof bag.overflow);
 }
 
 bool HeldBag(int p, const CUserStatus &status, ProfileBag &out) {
@@ -4216,7 +4238,9 @@ FishPools g_fish_pools;
 COOP_SHARED(g_fish_pools);
 
 int g_exchange_open_point = 0; // this copy's own exchange's points at its open (FishExchangeOpens; only its own menu reads it)
+COOP_LOCAL(g_exchange_open_point, "this copy's own exchange's points at its open (FishExchangeOpens; only its own menu reads it)");
 std::int64_t g_test_seed_tick = -1; // (tests: the link tick DC_COOP_TEST_FISH_POOLS set the records on, the hooks below count from it)
+COOP_LOCAL(g_test_seed_tick, "a test's hook or line (this copy's)");
 
 FishRecord SaveRecord() {
     FishRecord r;
@@ -4823,6 +4847,7 @@ struct FishBuy {
     int  landed_item = -1;
 };
 FishBuy g_buy; // (this copy's own menu's: never in the state set)
+COOP_LOCAL(g_buy, "(this copy's own menu's: never in the state set)");
 
 void FishBuyQueue() {
     // (test hook DC_COOP_TEST_FISH_BUY_HOLD=N: the claim held N steps on its way, as a slow link would, so two are out at once)

@@ -12,6 +12,7 @@
 #include "coop/coop_core.hpp"   // Mutated, TestEnv
 #include "coop/coop_town.hpp"   // CoopTownPlayerPos
 #include "coop/coop_worlds.hpp" // CoopWorldsAsks, CoopWorldsApart
+#include "coop/coop_state.hpp" // R2: COOP_LOCAL
 
 // coop-bots (Jep, 11-23; Jep: a way to test, not a feature): the test hook DC_COOP_BOT=1 plays this copy's player (and the pane windows
 // it starts, which inherit it) with no controller, for a playtest with fewer controllers than seats. Each tick its pad is the first of:
@@ -49,6 +50,7 @@ struct Bot {
 };
 
 Bot g_bot;
+COOP_LOCAL(g_bot, "a test's bot (this copy's)");
 
 std::uint8_t Axis(float v) {
     return (std::uint8_t) std::clamp((int) std::lround(128.0f + v * 127.0f), 0, 255);

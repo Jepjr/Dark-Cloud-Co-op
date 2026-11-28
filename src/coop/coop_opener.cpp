@@ -90,6 +90,7 @@ namespace {
 
 // repin: the Atla's pose pack as upstream's BtAtraGetShort_Init names it (retail's BtAtraShortCharaFile, a global the old pin had).
 char kAtlaPoseFile[] = "dun/mainchara/c01d_ex00.chr";
+COOP_CONST(kAtlaPoseFile, "the Atla pose file's name");
 
 // The world half, per player (1 up = index + 1): in the state set (snapshot-allow.txt coop::*::g_present) and the checksum
 // (PresentHash), the same on every copy. refusal: a small chest's CheckItemGet (1 no room, 2 other), a large one's 1 (its
@@ -104,7 +105,9 @@ struct Present {
     std::int32_t  ticks = 0; // since the start, every copy alike
     float         turn = 0.0f; // an Atla: the effect's turn to a member who stands in its stance (posed)
     std::int8_t   posed = 0;
-    std::int8_t   named = 0;
+    // (R2, Jep 11-27: a "named" byte here, set on the copies that showed the Atla's name and read nowhere, parted the registry's
+    // sum: each copy's own notice is not world state; gone)
+    std::int8_t   pad1 = 0;
     std::int16_t  pad = 0;
 };
 
@@ -136,6 +139,7 @@ constexpr int         kPoseQuads = 0x10000;
 const char            kPosePackArena = 0;
 const char            kPoseModelArena = 0;
 CDataAlloc2<1>        g_pose_arena;
+COOP_LOCAL(g_pose_arena, "the opener's cinematic engine and screen, on the opener's copy alone (cinematic: world only)");
 
 const char *const kChestPacks[6] = {"dun/mainchara/c01d_ex00.chr", "dun/mainchara/c04b_ex00.chr", "dun/mainchara/c06b_ex00.chr",
                                     "dun/mainchara/c05a_ex00.chr", "dun/mainchara/c10b_ex00.chr", "dun/mainchara/c18a_ex00.chr"};
@@ -154,12 +158,17 @@ struct Engine {
 };
 
 Engine g_opener_engine;
+COOP_LOCAL(g_opener_engine, "the opener's cinematic engine and screen, on the opener's copy alone (cinematic: world only)");
 constexpr int kBoxSoundTick = 10;
 constexpr int kAtlaNameTick = 130;
 bool   g_in_engine = false;
+COOP_LOCAL(g_in_engine, "the opener's cinematic engine and screen, on the opener's copy alone (cinematic: world only)");
 bool   g_installed = false;
+COOP_LOCAL(g_installed, "the opener's cinematic engine and screen, on the opener's copy alone (cinematic: world only)");
 int    g_reload_due = 0; // the reload test hook's word (PresentTestStateDue)
+COOP_LOCAL(g_reload_due, "a test's hook or line (this copy's)");
 float  g_lit[kMaxPlayers] = {}; // the Atla light's rate each player's body was last drawn with on this copy (the test's line)
+COOP_LOCAL(g_lit, "the opener's cinematic engine and screen, on the opener's copy alone (cinematic: world only)");
 
 // The engine's screen state, as a state set's take or apply on its copy keeps it (PresentSetScope).
 struct ScreenKept {
@@ -167,6 +176,7 @@ struct ScreenKept {
     bool window = true;
 };
 ScreenKept g_screen_kept;
+COOP_LOCAL(g_screen_kept, "the opener's cinematic engine and screen, on the opener's copy alone (cinematic: world only)");
 
 void ScreenSave(ScreenKept &k) {
     k.small = itemOpenSmallFlag;
@@ -201,6 +211,7 @@ struct ScreenOwn {
     int        depth = 0;
 };
 ScreenOwn g_engine_screen;
+COOP_LOCAL(g_engine_screen, "the opener's cinematic engine and screen, on the opener's copy alone (cinematic: world only)");
 
 void EngineScreenSwap() {
     ScreenOwn &s = g_engine_screen;
@@ -431,10 +442,15 @@ struct MesRange {
 };
 constexpr std::size_t kMesBytes = 96 * 1024;
 MesRange              g_mes_ranges[16] = {};
+COOP_LOCAL(g_mes_ranges, "the opener's cinematic engine and screen, on the opener's copy alone (cinematic: world only)");
 int                   g_mes_range_count = 0;
+COOP_LOCAL(g_mes_range_count, "the opener's cinematic engine and screen, on the opener's copy alone (cinematic: world only)");
 std::size_t           g_mes_range_bytes = 0;
+COOP_LOCAL(g_mes_range_bytes, "the opener's cinematic engine and screen, on the opener's copy alone (cinematic: world only)");
 alignas(16) unsigned char g_engine_mes[kMesBytes];
+COOP_LOCAL(g_engine_mes, "the opener's cinematic engine and screen, on the opener's copy alone (cinematic: world only)");
 bool                  g_engine_mes_made = false;
+COOP_LOCAL(g_engine_mes_made, "the opener's cinematic engine and screen, on the opener's copy alone (cinematic: world only)");
 
 void AddMesRange(void *at, std::size_t bytes, const char *name, void *) {
     if (g_mes_range_count >= 16 || g_mes_range_bytes + bytes > kMesBytes) {
@@ -864,7 +880,6 @@ static bool StepWorld(int opener, bool resident) {
         // DC_COOP_MUTATE=atlaname_opener_only (twin): never.
         if (p.ticks == kAtlaNameTick && !here && !Mutated("atlaname_opener_only")) {
             OthersAtlaNotice(opener, selectMapNo, p.item);
-            p.named = 1;
         }
     } else if (held_up && !here) {
         // Where the opener's screen shows the item's message (retail's frame 79): a key item's on the others' too, fading.

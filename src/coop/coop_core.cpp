@@ -131,11 +131,13 @@ static void TestLogStreamsOnce() {
 }
 // At load, before main: the port's config loader prints on stderr before any TestEnv call.
 static const bool g_test_log_streams_at_load = (TestLogStreamsOnce(), true);
+COOP_LOCAL(g_test_log_streams_at_load, "a test's hook or line (this copy's)");
 #ifdef DCO_QA_STAMP
 // WS5 (a test's, DC_QA_LOG_COST_MS=N): each line the game thread writes on stdout or stderr costs it N ms more, as a write
 // does on a PC whose CPUs are pinned (l-local-play-houseout-slowreplay's red: his replay's pad blobs' log lines, some 10 ms
 // each beside a full PC, held the game thread in its first Receive for seconds). Taken here, before main, on the game thread.
 static const std::thread::id g_log_cost_thread = std::this_thread::get_id();
+COOP_LOCAL(g_log_cost_thread, "this copy's threads and locks");
 #endif
 
 namespace {
@@ -175,6 +177,7 @@ int TestJobGeneration() {
 
 namespace {
 std::atomic<long long> g_log_frame{0};
+COOP_LOCAL(g_log_frame, "this copy's threads and locks");
 }
 
 void TestLogFrame(long long frame) {
@@ -193,8 +196,11 @@ extern "C" int __stdio_common_vsprintf(unsigned long long options, char *buffer,
 // QaLogHold(false) writes them as one (l-local-play-houseout's 250-290 ms on her screen: his lockstep's dozen lines, some 10 ms
 // each beside a full PC, held his first ticks on the game thread, and she waits on his pads).
 static std::atomic<bool> g_log_held{false};
+COOP_LOCAL(g_log_held, "this copy's threads and locks");
 static std::string       g_log_held_text;
+COOP_LOCAL(g_log_held_text, "this copy's log lines");
 static std::mutex        g_log_held_lock;
+COOP_LOCAL(g_log_held_lock, "this copy's threads and locks");
 
 void QaLogHold(bool hold) {
     static const bool one_stream = [] {
@@ -220,9 +226,13 @@ void QaLogHold(bool hold) {
 // coop-small1b: the game thread's time in its log lines' writes (on stdout or stderr, the format included), and their
 // count, since the last QaLogCost: the long-frame line says it beside the netplay tick's parts.
 static double    g_log_cost_ms = 0.0;
+COOP_LOCAL(g_log_cost_ms, "this copy's wall-clock timing");
 static long long g_log_cost_lines = 0;
+COOP_LOCAL(g_log_cost_lines, "this copy's log lines");
 static double    g_log_total_ms = 0.0; // (and since the start: QaLogTotals)
+COOP_LOCAL(g_log_total_ms, "this copy's wall-clock timing");
 static long long g_log_total_lines = 0;
+COOP_LOCAL(g_log_total_lines, "this copy's log lines");
 
 void QaLogTotals(double *ms, long long *lines) {
     *ms = g_log_total_ms;
@@ -430,9 +440,38 @@ bool CoopDebug() {
 namespace coop {
 
 Partner  g_bodies[kMaxPlayers];
-COOP_SHARED(g_bodies);
+// R2 step 4 (Jep 11-27): what the step reads of a body, the same fields for every player's slot. Its loaded objects and arenas
+// (chara, pack, model, weapon, hand, ex_*: this copy's heap) and the motion clocks kept for a take (body_kept, hand_kept) are each
+// copy's own.
+static std::uint32_t BodySum(int slot) {
+    const Partner    &b = g_bodies[slot];
+    state::Fnv        sum;
+
+    sum.Add(b.loaded_chara), sum.Add(b.motion), sum.Add(b.visible), sum.Add(b.pos), sum.Add(b.velocity), sum.Add(b.heading);
+    sum.Add(b.attacking), sum.Add(b.attack_motion), sum.Add(b.attack_stage), sum.Add(b.attack_ticks), sum.Add(b.attack_hit);
+    sum.Add(b.since_attack), sum.Add(b.swings), sum.Add(b.invincible), sum.Add(b.down), sum.Add(b.stand_in_life);
+    for (const Shot &shot : b.shots) {
+        sum.Add(shot.pos), sum.Add(shot.vector), sum.Add(shot.damage), sum.Add(shot.life);
+    }
+    sum.Add(b.down_left);
+    sum.Add(b.hand_motion), sum.Add(b.held_out), sum.Add(b.floor), sum.Add(b.load_floor), sum.Add(b.ex_chara), sum.Add(b.busy);
+    sum.Add(b.open_tick), sum.Add(b.open_box), sum.Add(b.open_item), sum.Add(b.open_volume), sum.Add(b.open_big), sum.Add(b.open_hold);
+    sum.Add(b.open_buttons), sum.Add(b.open_message), sum.Add(b.key_item), sum.Add(b.key_stage), sum.Add(b.key_message);
+    return sum.value;
+}
+COOP_SHARED_SUM(g_bodies, BodySum);
 PlayerOwn g_own[kMaxPlayers];
-COOP_SHARED(g_own);
+// R2 step 4 over R3 S1's split (Jep 11-27): a player's own what the step reads, every slot alike; the camera's widening and shift
+// (camera_*, midpoint_*) are its draw's.
+static std::uint32_t OwnSum(int slot) {
+    const PlayerOwn &o = g_own[slot];
+    state::Fnv       sum;
+
+    sum.Add(o.choice), sum.Add(o.swap_held), sum.Add(o.cross_held), sum.Add(o.revive), sum.Add(o.player_last);
+    sum.Add(o.event_held), sum.Add(o.event_from), sum.Add(o.event_last), sum.Add(o.arrive_floor), sum.Add(o.arrive_pos), sum.Add(o.arrive_yaw);
+    return sum.value;
+}
+COOP_SHARED_SUM(g_own, OwnSum);
 Partner *g_body = nullptr; // (R3 S0: no scope; CurBody() reads UnscopedBody())
 
 // R3 S0: a body or combat read outside any BodyScope: the reading place (its address in the exe, relative to the image, which
@@ -1368,7 +1407,9 @@ void Walk() {
 
     CCPoly       *polys;
     int           count = GatherPolys(CurBody().pos, &polys);
-    sceVu0FVECTOR moved;
+    // R2 (Jep 11-27, test_six6's player_3_stops_at_player_2s_body under the registry's sum): retail's MoveCheck writes x, y, z of its
+    // out vector, never w, so a bare stack vector copied back into a body gave its pos[3] whatever the stack held, each copy its own.
+    sceVu0FVECTOR moved = {0.0f, 0.0f, 0.0f, 1.0f};
     MoveCheckInfo info;
 
     // coop-nopush: she stops at the player's body as he stops at hers (CoopBodyWalls); standing still she has no wall,
@@ -1812,7 +1853,7 @@ void HurtForTest() {
             for (int t = 0; t < 40 && !fell; t++) {
                 CCPoly       *polys;
                 int           count = GatherPolys(spot, &polys);
-                sceVu0FVECTOR moved;
+                sceVu0FVECTOR moved = {0.0f, 0.0f, 0.0f, 1.0f}; // (w: MoveCheck leaves it; R2, see Walk)
                 MoveCheckInfo info;
 
                 MoveCheck(spot, step, moved, &info, polys, count, 1);
@@ -1878,7 +1919,7 @@ void HurtForTest() {
                 for (int t = 0; t < 30 && !fell; t++) {
                     CCPoly       *polys;
                     int           count = GatherPolys(at, &polys);
-                    sceVu0FVECTOR moved;
+                    sceVu0FVECTOR moved = {0.0f, 0.0f, 0.0f, 1.0f}; // (w: MoveCheck leaves it; R2, see Walk)
                     MoveCheckInfo info;
 
                     MoveCheck(at, step, moved, &info, polys, count, 1);

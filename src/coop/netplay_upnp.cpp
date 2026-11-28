@@ -19,6 +19,7 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include "coop/coop_state.hpp" // R2: COOP_LOCAL
 
 #if defined(_WIN32)
 extern "C" {
@@ -474,18 +475,31 @@ const char *ErrorText(int error) {
 
 // The mapping, shared between the worker thread, the game (NetUpnpOutside) and the exit's removal.
 std::mutex          g_lock;           // held around every exchange with the router and the fields below
+COOP_LOCAL(g_lock, "this copy's router mapping (transport)");
 std::atomic<bool>   g_started{false};
+COOP_LOCAL(g_started, "this copy's router mapping (transport)");
 std::atomic<bool>   g_stopping{false};
+COOP_LOCAL(g_stopping, "this copy's router mapping (transport)");
 std::atomic<bool>   g_mapped{false};    // ours on the router, to renew and remove
+COOP_LOCAL(g_mapped, "this copy's router mapping (transport)");
 std::atomic<int>    g_state{kUpnpIdle};
+COOP_LOCAL(g_state, "this copy's router mapping (transport)");
 Gateway             g_gateway;
+COOP_LOCAL(g_gateway, "this copy's router mapping (transport)");
 std::string         g_internal;       // this PC's address on the router's side
+COOP_LOCAL(g_internal, "this copy's router mapping (transport)");
 std::string         g_outside;        // the router's outside address
+COOP_LOCAL(g_outside, "this copy's router mapping (transport)");
 int                 g_port = 0;       // this PC's port
+COOP_LOCAL(g_port, "this copy's router mapping (transport)");
 int                 g_outside_port = 0;
+COOP_LOCAL(g_outside_port, "this copy's router mapping (transport)");
 int                 g_lease = 0;      // seconds; 0 permanent
+COOP_LOCAL(g_lease, "this copy's router mapping (transport)");
 char                g_outside_text[24] = "";
+COOP_LOCAL(g_outside_text, "this copy's router mapping (transport)");
 char                g_why[96] = "";   // a failure, short, for the waiting line
+COOP_LOCAL(g_why, "this copy's router mapping (transport)");
 
 std::string MappingArguments(int outside_port, int lease) {
     return "<NewRemoteHost></NewRemoteHost><NewExternalPort>" + std::to_string(outside_port) +

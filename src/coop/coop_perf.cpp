@@ -18,6 +18,7 @@
 #include "platform/clock.hpp"
 #include "platform/load_work_profile.hpp" // coop-wepmenu
 #include "data/data_read.hpp"               // coop-wepmenu: DataReadLoadCounts
+#include "coop/coop_state.hpp" // R2: COOP_LOCAL
 
 namespace {
 
@@ -74,9 +75,13 @@ struct Perf {
 };
 
 Perf g_perf;
+COOP_LOCAL(g_perf, "this copy's pace and timings (perf)");
 double g_last_tick_ms = 0.0; // coop-six wave 4: the last tick's wall time (the perf log's, DC_PERF_LOG)
+COOP_LOCAL(g_last_tick_ms, "this copy's pace and timings (perf)");
 double g_last_net_ms = 0.0;  // coop-sixperf: and its parts: the lockstep's wait (NetplayTick) and the flip's wait for the tick boundary
+COOP_LOCAL(g_last_net_ms, "this copy's pace and timings (perf)");
 double g_last_flip_ms = 0.0;
+COOP_LOCAL(g_last_flip_ms, "this copy's pace and timings (perf)");
 
 double Ms(Clock::duration d) {
     return std::chrono::duration<double, std::milli>(d).count();
@@ -267,6 +272,7 @@ static void TestPhaseHit() {
 // again, once, at that tick's end, so the window a test reads is the copy's play apart alone, not the fixture's load and the split
 // before it (a whole window sooner: about 10 s a row).
 bool g_window_restart = false;
+COOP_LOCAL(g_window_restart, "this copy's pace and timings (perf)");
 
 static void TestWindowApart() {
     static const int n = TestEnvInt("DC_PERF_TEST_WINDOW_APART", 0);
@@ -299,7 +305,9 @@ void CoopPerfNetplayTick() {
 
 // jointake: a tick a hook asked about (CoopPerfSayTick): its time on the game thread before its flip, said at the flip.
 const char *g_say_tick = nullptr;
+COOP_LOCAL(g_say_tick, "this copy's pace and timings (perf)");
 double      g_say_less = 0.0;
+COOP_LOCAL(g_say_less, "this copy's pace and timings (perf)");
 
 void CoopPerfSayTick(const char *what, double less_ms) {
     g_say_tick = what;
@@ -465,10 +473,15 @@ struct PresentPace {
     int          skew = 0;     // coop-indoorfps test seam (DC_QA_PACE_SKEW_PCT): the learnt period made this much long, once
 };
 PresentPace               g_pace; // (the render thread's alone)
+COOP_LOCAL(g_pace, "this copy's pace and timings (perf)");
 std::atomic<std::int64_t> g_display_frames{0};
+COOP_LOCAL(g_display_frames, "this copy's pace and timings (perf)");
 std::atomic<double>       g_pace_period{0.0}; // coop-indoorfps: for tick-stats (the render thread writes them)
+COOP_LOCAL(g_pace_period, "this copy's pace and timings (perf)");
 std::atomic<int>          g_pace_cuts{0};
+COOP_LOCAL(g_pace_cuts, "this copy's pace and timings (perf)");
 std::atomic<double>       g_display_period{0.0}; // coop-indoorfps: ms between the screen's vblanks (0: unknown); the game thread's
+COOP_LOCAL(g_display_period, "this copy's pace and timings (perf)");
 
 double NsMs(std::int64_t ns) {
     return static_cast<double>(ns) / 1.0e6;
@@ -717,6 +730,7 @@ struct PerfLog {
     std::int64_t               last_frame_ns = 0;
 };
 PerfLog g_perf_log;
+COOP_LOCAL(g_perf_log, "this copy's pace and timings (perf)");
 
 double PerfLogMs() {
     return Ms(Clock::now() - g_perf_log.epoch);

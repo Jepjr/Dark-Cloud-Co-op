@@ -1,6 +1,7 @@
 // netplay_testhooks.cpp: test hooks: the Test* bots and switches (the menu-press bot, shots, probes, dumps).
 // (R0, Jep 11-26: out of netplay.cpp, no behaviour change.)
 #include "coop/netplay_internal.hpp"
+#include "coop/coop_state.hpp" // R2: COOP_LOCAL
 
 namespace netplay_internal {
 
@@ -1071,6 +1072,7 @@ void NetplayTestShotAfterFrame() {
 // no buttons: player 1's for ticks 0-119 of the probe, then none to 179, then player 2's for 180-299, none to 359. Whose
 // character walks shows who drives whom. NetplayPadProbePhase: 1 his stick, 2 hers, 3 a pause, 0 no probe.
 static std::int64_t g_pad_probe_from = -1;
+COOP_LOCAL(g_pad_probe_from, "a test's hook or line (this copy's)");
 
 void NetplayPadProbeArm() {
     static const char *const spec = TestEnv("DC_COOP_TEST_PAD_PROBE");
@@ -1105,6 +1107,7 @@ void PadProbe() {
 // coop-atlacross: each player's buttons pressed this tick on the agreed pads (down now, up on the tick before), taken in Route
 // before the tick's pads become the previous ones; the same on both copies (NetplayPlayerPressed).
 std::uint16_t g_player_pressed[coop::kMaxPlayers] = {}; // coop-six wave 2: by player number - 1
+COOP_LOCAL(g_player_pressed, "a test's hook or line (this copy's)");
 
 // coop-closetitem test hook (DC_COOP_TEST_MES_PRESSES=1, w-indoor -Case closetmes): from the tick after a system message that
 // waits for a button is set for player 2 (NetplayMesPressArm, the same tick on both copies), the agreed pads' Crosses are the
@@ -1113,6 +1116,7 @@ std::uint16_t g_player_pressed[coop::kMaxPlayers] = {}; // coop-six wave 2: by p
 // coop-closetglow (DC_COOP_TEST_MES_PRESSES=walk, w-indoor -Case closetwalk): his stick in place of his Crosses, a second each
 // way in turn for ticks 0-299 while her box is up (his walk through it), then centred; her Crosses as above.
 static std::int64_t g_mes_press_from = -1;
+COOP_LOCAL(g_mes_press_from, "a test's hook or line (this copy's)");
 
 void NetplayMesPressArm() {
     static const bool on = TestEnv("DC_COOP_TEST_MES_PRESSES") != nullptr;

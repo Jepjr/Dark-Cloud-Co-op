@@ -1,6 +1,7 @@
 // netplay_hold.cpp: drops and holds: a quit, the link's check-ins, a dropped seat and the host's hold of a silent copy.
 // (R0, Jep 11-26: out of netplay.cpp, no behaviour change.)
 #include "coop/netplay_internal.hpp"
+#include "coop/coop_state.hpp" // R2: COOP_LOCAL
 
 void JoinGiveUp(const char *how, const char *note) {
     std::fprintf(stderr, "netplay: join %s (%s) after %.0f s: no more Hellos, back to the title's menu%s%s\n", how,
@@ -128,6 +129,7 @@ void NetplayPeerGoneApart(int player, const char *why) {
 
 // coop-quittitle: set as this copy's session ended (NetplayTakeQuitToTitle); its first tick at the title says so, once.
 bool g_quit_at_title_due = false;
+COOP_LOCAL(g_quit_at_title_due, "this copy's link: the host's seat holds and their trips (lockstep machinery)");
 
 void QuitAtTitleTick() {
     // coop-savelocal: after the ending's save screen, retail's main menu (the attract movie, then the title), on this copy's own.
@@ -430,6 +432,7 @@ int HostlessPlayerCount(std::uint8_t set) {
 // or more left, their leader names the set without it from the tick it plays (the others take its word, relayed); this copy alone, its link
 // ends (it plays on apart, as a pair's copy whose other stopped answering).
 std::int64_t g_hostless_out_at[coop::kMaxPlayers] = {-1, -1, -1, -1, -1, -1}; // (an orderly leave heard ahead of its tick: applied after it)
+COOP_LOCAL(g_hostless_out_at, "this copy's link: the host's seat holds and their trips (lockstep machinery)");
 
 // The host-less group's lowest player of members (its leader, the lockstep's source), 0 none.
 int HostlessLowest(std::uint8_t members) {
@@ -574,6 +577,7 @@ void HostlessWatch() {
 // game or a load would; =command:MS: frozen whole MS on the tick this copy's first own command (a local menu's) was put on a frame,
 // before that frame goes out (the command's frame lies past the hold's tick).
 std::int64_t g_test_command_placed_tick = -1;
+COOP_LOCAL(g_test_command_placed_tick, "a test's hook or line (this copy's)");
 
 // coop-dropfreeze (the cross-PC test of 11-22: a joiner's copy killed on another PC stood the host's game 16 s, and ~37 s with no
 // return, since the PC there sends no word that its port is closed; on one PC, with that word, still 11.5 s of probes): the host's
@@ -622,8 +626,10 @@ struct SeatHold {
     long long                             packets = 0;
 };
 static SeatHold                g_holds[coop::kMaxPlayers]; // by player - 1 (the host's)
+COOP_LOCAL(g_holds, "this copy's link: the host's seat holds and their trips (lockstep machinery)");
 // coop-heldcmds: the host, each player's last hold's release: its packets sent before it (its freeze, its replay of the hold) are no trip
 static std::int64_t            g_hold_trips_from[coop::kMaxPlayers] = {-1, -1, -1, -1, -1, -1};
+COOP_LOCAL(g_hold_trips_from, "this copy's link: the host's seat holds and their trips (lockstep machinery)");
 
 // coop-heldcmds (test_netdrop's held-command test, a HANG on main since coop-inputdelay2-reland): the input delay follows the trips of
 // a copy's tick packets (Packet::send_tick, SlackTake), and a held copy's are no trips: it was frozen (its last packets read on the

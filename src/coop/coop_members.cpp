@@ -331,6 +331,7 @@ void MemberBreakForTest(int player, int chara) {
 
 namespace {
 int g_said_state[kMaxPlayers + 3] = {-2, -2, -2, -2, -2, -2, -2, -2, -2}; // (the last state said: DC_COOP_TEST_MEMBERS only)
+COOP_LOCAL(g_said_state, "a test's hook or line (this copy's)");
 }
 
 void MembersStateSetApplied() {

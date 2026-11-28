@@ -30,6 +30,7 @@
 #include "coop/netplay.hpp" // coop-tripwires2: NetplayPartnerLinked
 #include "coop/coop_core.hpp" // coop-tripwires2: Mutated
 #include "platform/paths.hpp"
+#include "coop/coop_state.hpp" // R2: COOP_LOCAL
 
 #ifdef _WIN32
 namespace dc::game {
@@ -74,6 +75,7 @@ struct Guard {
     std::set<std::pair<std::pair<int, std::uintptr_t>, std::pair<std::size_t, std::size_t>>> said;
 };
 Guard g_guard;
+COOP_LOCAL(g_guard, "this copy's write guard (a debug check)");
 
 std::uintptr_t ImageAt() {
 #ifdef _WIN32

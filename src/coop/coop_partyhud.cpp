@@ -48,6 +48,7 @@
 
 #include "texture.hpp"
 #include "userstatus.hpp"
+#include "coop/coop_state.hpp" // R2: COOP_LOCAL
 
 const char *CoopDrawStatusIconOf(unsigned ailments, float x, float top, float size); // coop_hud.cpp (the old HUD's small status icons)
 
@@ -109,7 +110,9 @@ struct TestPlayer {
     std::string name;    // its profile name (":name=X", last in the spec), "" none
 };
 TestPlayer g_test[kMaxPlayers + 1];
+COOP_LOCAL(g_test, "a test's hook or line (this copy's)");
 bool       g_test_read = false;
+COOP_LOCAL(g_test_read, "a test's hook or line (this copy's)");
 
 void ReadTest() {
     if (g_test_read) {
@@ -553,6 +556,7 @@ float NumbersWidth(int life, int most, float s) {
 }
 
 int g_status_bottom = -1; // the own status block's bottom this frame (the HUD's: PartyRowsStatusBottom), -1 none (a town)
+COOP_LOCAL(g_status_bottom, "this copy's party HUD (presentation)");
 
 } // namespace
 

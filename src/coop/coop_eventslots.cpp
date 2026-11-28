@@ -100,13 +100,13 @@ constexpr int         kMostRanges = 96;
 constexpr std::size_t kSlotBytes = 512 * 1024;
 
 Range       g_ranges[kMostRanges] = {};
-COOP_SHARED(g_ranges);
+COOP_LOCAL(g_ranges, "the event set's ranges: a cache of this copy's addresses, made at its first use (Ranges)");
 int         g_range_count = 0;
-COOP_SHARED(g_range_count);
+COOP_LOCAL(g_range_count, "the event set's ranges' count (a cache, Ranges)");
 std::size_t g_range_bytes = 0;
-COOP_SHARED(g_range_bytes);
+COOP_LOCAL(g_range_bytes, "the event set's ranges' bytes (a cache, Ranges)");
 bool        g_ranges_full = false; // the VM's stacks were there when the list was made (the town's first script load)
-COOP_SHARED(g_ranges_full);
+COOP_LOCAL(g_ranges_full, "the event set's ranges made whole (a cache, Ranges)");
 
 alignas(16) unsigned char g_slot_bytes[coop::kMaxPlayers][kSlotBytes] = {};
 COOP_SHARED(g_slot_bytes);
@@ -302,13 +302,31 @@ struct Fishing {
 };
 
 Parked  g_parked[coop::kMaxPlayers];
-COOP_SHARED(g_parked);
+// R2 step 4 (Jep): a parked slot's sum leaves out its draw counts (frames_hidden/_shown: this copy's pictures, out of sight or shown):
+// they parted test_seed6, each copy drawing its own player's event in sight.
+std::uint32_t ParkedSum(int k) {
+    const Parked    &p = g_parked[k];
+    coop::state::Fnv sum;
+
+    sum.Add(p.on), sum.Add(p.event), sum.Add(p.tick), sum.Add(p.pad), sum.Add(p.cross_was), sum.Add(p.camera_made), sum.Add(p.steps);
+    sum.Add(p.queued), sum.Add(p.pressed);
+    return sum.value;
+}
+COOP_SHARED_SUM(g_parked, ParkedSum);
 Buffers g_buffers[coop::kMaxPlayers];
 COOP_SHARED(g_buffers);
 Buffers g_town_buffers; // the town's, while a live own event uses a player's arena
 COOP_SHARED(g_town_buffers);
 Fishing g_fishing[coop::kMaxPlayers];
-COOP_SHARED(g_fishing);
+// (its draw counts left out as a parked slot's: frames_hidden/_shown are this copy's pictures of their fishing)
+std::uint32_t FishingSum(int k) {
+    const Fishing   &f = g_fishing[k];
+    coop::state::Fnv sum;
+
+    sum.Add(f.on), sum.Add(f.set_made), sum.Add(f.window_made), sum.Add(f.tick), sum.Add(f.steps), sum.Add(f.pad), sum.Add(f.set), sum.Add(f.window);
+    return sum.value;
+}
+COOP_SHARED_SUM(g_fishing, FishingSum);
 alignas(64) unsigned char g_parked_arena[coop::kMaxPlayers][kArenaBytes];
 COOP_SHARED(g_parked_arena);
 CDataAlloc2<1>            g_parked_alloc[coop::kMaxPlayers] = {CDataAlloc2<1>(-1), CDataAlloc2<1>(-1), CDataAlloc2<1>(-1),
@@ -348,11 +366,11 @@ void SysOut(int token);
 
 // The fishing set's ranges (fishing.cpp's globals, the step's counters).
 Range       g_fish_ranges[64] = {};
-COOP_SHARED(g_fish_ranges);
+COOP_LOCAL(g_fish_ranges, "the fishing set's ranges: a cache of this copy's addresses, made at its first use (FishRanges)");
 int         g_fish_range_count = 0;
-COOP_SHARED(g_fish_range_count);
+COOP_LOCAL(g_fish_range_count, "the fishing set's ranges' count (a cache, FishRanges)");
 std::size_t g_fish_range_bytes = 0;
-COOP_SHARED(g_fish_range_bytes);
+COOP_LOCAL(g_fish_range_bytes, "the fishing set's ranges' bytes (a cache, FishRanges)");
 
 void AddFishRange(void *at, std::size_t bytes, const char *name, void *) {
     if (g_fish_range_count >= 64 || g_fish_range_bytes + bytes > kFishBytes) {
@@ -1374,12 +1392,14 @@ bool CoopDayTransStart() {
         if (CCamera *own = CoopTownPlayerCamera(k); own != nullptr) {
             own->GetPos(g_world.own_pos[k]);
             own->GetRef(g_world.own_ref[k]);
+            g_world.own_pos[k][3] = g_world.own_ref[k][3] = 1.0f; // (R2 step 4: their points alone; a camera's w lane is each copy's own)
         }
         CCharacter *body = CoopTownPlayerBody(k, nullptr, nullptr);
 
         g_world.had_body[k] = body != nullptr;
         if (body != nullptr) {
             body->GetPosition(g_world.body_from[k]);
+            g_world.body_from[k][3] = 1.0f; // (its point alone, as the cameras' below)
         }
     }
     // The slot begins as a copy of the live engine, then retail's EdEventInit makes it event 0x84 on the town's work buffer (as retail's
@@ -1393,6 +1413,7 @@ bool CoopDayTransStart() {
     }
     MainCamera.GetPos(g_world.from_pos);
     MainCamera.GetRef(g_world.from_ref);
+    g_world.from_pos[3] = g_world.from_ref[3] = 1.0f; // (R2 step 4: the points alone; a camera's w lane is each copy's own)
     WorldCamera()->FollowOff();
     WorldCamera()->SetPos(g_world.from_pos);
     WorldCamera()->SetRef(g_world.from_ref);
@@ -1460,6 +1481,7 @@ void WorldPlayersNow() {
             if (CCamera *own = CoopTownPlayerCamera(k); own != nullptr) {
                 own->GetPos(g_world.own_pos[n - 1]);
                 own->GetRef(g_world.own_ref[n - 1]);
+                g_world.own_pos[n - 1][3] = g_world.own_ref[n - 1][3] = 1.0f; // (their points alone, as above)
             }
             std::fprintf(stderr, "coop-daytrans: player %d came into the scene (link tick %lld): %s%s%s\n", n, (long long) NetplayLinkTick(),
                          busy == nullptr ? "watches it" : "skips it (", busy == nullptr ? "" : busy, busy == nullptr ? "" : ")");
@@ -3044,6 +3066,10 @@ void CoopScriptExtTrace(const void *script, int index, const RS_STACKDATA *args,
     std::fprintf(stderr, "coop-eventslots: test: ext %d (%d args)%s at link tick %lld\n", index, count, text, (long long) NetplayLinkTick());
 }
 
+namespace {
+extern bool g_sys_made[coop::kMaxPlayers]; // (the message slots', below)
+} // namespace
+
 // A session reset (a resync: the host's state taken, the zone loaded again): as every talk and her room event (TownResetForSession),
 // every parked event and every player's fishing end; the zone's load makes the bodies, windows and pictures they pointed at anew.
 // DC_COOP_MUTATE=slots_kept_over_reset (twin): kept, pointing into the old load.
@@ -3053,8 +3079,22 @@ void CoopEventSlotsSessionReset() {
     }
     bool any = g_live_own != 0;
 
+    // R2 (Jep 11-27, test_join's a_dropped_player_comes_back under the registry's sum): a resync carries the save, not these
+    // blocks, and each copy came to it by its own history (the host's first session, the joiner fresh), so whatever the reset leaves
+    // stays apart: a parked slot's pad (the GamePad its last step swapped out), each player's message slot made (g_sys_made: made
+    // again from the live one, cleared, at its next use) and the ponds' clock (every pond ends here; a new one counts from 0).
+    // The session starts from the same values on every copy. DC_COOP_MUTATE=session_reset_partial (twin): left, as before.
+    const bool whole = !Mutated("session_reset_partial");
+
     for (int k = 0; k < coop::kMaxPlayers; k++) {
         any = any || g_parked[k].on || g_fishing[k].on;
+        if (whole) {
+            const int hidden = g_parked[k].frames_hidden, shown = g_parked[k].frames_shown; // (this copy's draw counts: its test lines')
+
+            g_parked[k] = Parked{};
+            g_parked[k].frames_hidden = hidden, g_parked[k].frames_shown = shown;
+            g_sys_made[k] = false;
+        }
         g_parked[k].on = false;
         g_parked[k].queued = 0;
         g_fishing[k].on = false;
@@ -3071,6 +3111,9 @@ void CoopEventSlotsSessionReset() {
             std::fprintf(stderr, "coop-pondfish: the session reset ends the pond %d at link tick %lld\n", j, (long long) NetplayLinkTick());
             g_ponds[j] = Pond{};
         }
+    }
+    if (whole) {
+        g_pond_clock = 0;
     }
     if (g_world.on) { // coop-daytrans: the zone loads again (its villagers with it)
         std::fprintf(stderr, "coop-daytrans: the session reset ends the time of day's event in its world slot at link tick %lld\n", (long long) NetplayLinkTick());
@@ -3132,11 +3175,11 @@ void CoopEventSlotsApplied() {
 namespace {
 constexpr std::size_t kSysBytes = 128 * 1024;
 Range                 g_sys_ranges[32] = {};
-COOP_SHARED(g_sys_ranges);
+COOP_LOCAL(g_sys_ranges, "the message set's ranges: a cache of this copy's addresses, made at its first use (SysRanges)");
 int                   g_sys_range_count = 0;
-COOP_SHARED(g_sys_range_count);
+COOP_LOCAL(g_sys_range_count, "the message set's ranges' count (a cache, SysRanges)");
 std::size_t           g_sys_range_bytes = 0;
-COOP_SHARED(g_sys_range_bytes);
+COOP_LOCAL(g_sys_range_bytes, "the message set's ranges' bytes (a cache, SysRanges)");
 alignas(16) unsigned char g_sys_slot[coop::kMaxPlayers][kSysBytes];
 COOP_SHARED(g_sys_slot);
 bool g_sys_made[coop::kMaxPlayers] = {};

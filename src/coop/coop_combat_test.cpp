@@ -46,6 +46,7 @@
 #include "coop/coop_prompt.hpp"   // coop-swapcombo
 #include "coop/coop_fullmenu.hpp" // coop-swapcombo
 #include "coop/netplay.hpp"
+#include "coop/coop_state.hpp" // R2: COOP_LOCAL
 
 namespace dc::game {
 extern CFrameVu1 *CharaFrame;
@@ -101,6 +102,7 @@ struct Bot {
 };
 
 Bot g_bot;
+COOP_LOCAL(g_bot, "a test's hook or line (this copy's)");
 
 void Next() {
     g_bot.step++;
@@ -296,6 +298,7 @@ struct ComboTrace {
 };
 
 ComboTrace g_trace[2];
+COOP_LOCAL(g_trace, "a test's hook or line (this copy's)");
 
 void TraceSounds(int player) {
     const int *list = nullptr;
@@ -1486,6 +1489,7 @@ std::vector<u_long> EffectTextures() {
 }
 
 std::vector<u_long> g_effect_textures;
+COOP_LOCAL(g_effect_textures, "a test's hook or line (this copy's)");
 
 void EffectBlock() {
     bool osmond = false;
@@ -1817,6 +1821,7 @@ void SwapSpeed() {
 // kind 3) on P2's body once the guard has held for 30 ticks, and again with R1 let go and the guard
 // down, which must hurt (so the blow is a real one). It fails on harm through the held guard.
 bool g_guard_held_hurt = false; // (P2Guard: the held guard's blow hurt, said after the guard-down blow)
+COOP_LOCAL(g_guard_held_hurt, "a test's hook or line (this copy's)");
 
 void P2Guard() {
     auto blow = []() {
@@ -2915,6 +2920,7 @@ constexpr int kDeathGoneTicks = 170;
 constexpr int kDeathPolys = 4096;
 
 CCPoly g_death_polys[kDeathPolys];
+COOP_LOCAL(g_death_polys, "a test's hook or line (this copy's)");
 
 bool IsBat(int i) {
     const MONSTOR &monster = NowMonstorUnit->monster[i];

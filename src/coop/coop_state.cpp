@@ -193,3 +193,216 @@ void PutAfter(bool applied) {
 }
 
 } // namespace coop::state
+
+namespace coop::state {
+namespace {
+
+// Step 4: the shared raw blocks the registry's sum reads (in walk order), and each one's element count and stride.
+bool RawSummed(const Block *b) {
+    if (b->at == nullptr || b->cls != Class::Shared || b->carried_by != nullptr) {
+        return false;
+    }
+    const int parts = b->count == coop::kMaxPlayers ? b->count : 1;
+
+    // (an arena over 64 KB an element: summed by its live ranges, not whole; its pinned pages need not all be readable)
+    return b->sum_raw != nullptr || b->size / (std::size_t) parts <= 64 * 1024;
+}
+
+int RawElements(const Block *b) {
+    return b->count == coop::kMaxPlayers ? b->count : 1;
+}
+
+std::uint32_t RawElementSum(const Block *b, int k) {
+    if (b->sum_raw != nullptr) {
+        return b->sum_raw(k);
+    }
+    const std::size_t stride = b->size / (std::size_t) RawElements(b);
+    Fnv               sum;
+
+    sum.Bytes(static_cast<const unsigned char *>(b->at) + stride * (std::size_t) k, stride);
+    return sum.value;
+}
+
+const char *BaseName(const char *path) {
+    const char *file = path;
+
+    for (const char *c = path; *c != '\0'; c++) {
+        if (*c == '/' || *c == '\\') {
+            file = c + 1;
+        }
+    }
+    return file;
+}
+
+void RawName(char *out, std::size_t size, const Block *b, int k) {
+    if (RawElements(b) > 1) {
+        std::snprintf(out, size, "%s:%s[%d]", BaseName(b->file), b->name, k);
+    } else {
+        std::snprintf(out, size, "%s:%s", BaseName(b->file), b->name);
+    }
+}
+
+// The twin's skip (DC_COOP_MUTATE=registry_skip_sum=<name>), read at each sum (a warm pair's next job may name another).
+bool SumSkipped(const Block *b) {
+    std::string twin = std::string("registry_skip_sum=") + b->name;
+
+    return coop::Mutated(twin.c_str());
+}
+
+} // namespace
+
+std::size_t SumRaw(std::uint32_t &value, std::uint32_t *parts, std::size_t max) {
+    std::size_t n = 0;
+
+    for (const Block *b : Blocks()) {
+        if (!RawSummed(b) || SumSkipped(b)) {
+            continue;
+        }
+        for (int k = 0; k < RawElements(b); k++) {
+            const std::uint32_t one = RawElementSum(b, k);
+            const auto         *bytes = reinterpret_cast<const unsigned char *>(&one);
+
+            for (std::size_t i = 0; i < sizeof one; i++) {
+                value = (value ^ bytes[i]) * 16777619u;
+            }
+            if (n < max) {
+                parts[n] = one;
+            }
+            n++;
+        }
+    }
+    return n < max ? n : max;
+}
+
+// A block list said in parts of kSayEntries entries a line: a test's patterns scan every line, and one starting with a free run
+// (a line's [^\n]*) is quadratic in a line's length: the six-player lines (12 KB) held the harness past its hang watch (test_seed6).
+constexpr std::size_t kSayEntries = 24;
+
+static void SayEntries(const char *head, const std::vector<std::string> &entries) {
+    const std::size_t parts = std::max<std::size_t>(1, (entries.size() + kSayEntries - 1) / kSayEntries);
+
+    for (std::size_t part = 0; part < parts; part++) {
+        std::string line;
+
+        for (std::size_t i = part * kSayEntries; i < std::min(entries.size(), (part + 1) * kSayEntries); i++) {
+            line += entries[i];
+        }
+        std::fprintf(stderr, "%s (part %zu of %zu):%s\n", head, part + 1, parts, line.c_str());
+    }
+}
+
+void SayRawParts(const char *what, long long tick, const std::uint32_t *parts, std::size_t count) {
+    std::vector<std::string> entries;
+    char                     name[96], one[128], head[160];
+    std::size_t              n = 0;
+
+    for (const Block *b : Blocks()) {
+        if (!RawSummed(b) || SumSkipped(b)) {
+            continue;
+        }
+        for (int k = 0; k < RawElements(b) && n < count; k++, n++) {
+            RawName(name, sizeof name, b, k);
+            std::snprintf(one, sizeof one, " %s=%08x", name, parts[n]);
+            entries.emplace_back(one);
+        }
+    }
+    std::snprintf(head, sizeof head, "%s at tick %lld", what, tick);
+    SayEntries(head, entries);
+}
+
+void TestPokeRaw(long long tick) {
+    static bool        read = false, done = false;
+    static std::string name;
+    static long long   at = -1;
+
+    if (!read) {
+        read = true;
+        if (const char *poke = TestEnv("DC_COOP_TEST_REGISTRY_POKE"); poke != nullptr && std::strchr(poke, '@') != nullptr) {
+            name.assign(poke, std::strchr(poke, '@'));
+            at = std::atoll(std::strchr(poke, '@') + 1);
+        }
+    }
+    if (done || at < 0 || tick != at) {
+        return;
+    }
+    done = true;
+    for (const Block *b : Blocks()) {
+        if (RawSummed(b) && b->sum_raw == nullptr && b->size > 0 && name == b->name) {
+            *static_cast<unsigned char *>(b->at) ^= 1u;
+            std::fprintf(stderr, "coop-state: test: poked %s:%s at tick %lld\n", BaseName(b->file), b->name, tick);
+            return;
+        }
+    }
+    std::fprintf(stderr, "coop-state: test: no shared raw block \"%s\" to poke\n", name.c_str());
+}
+
+void SayRawBytes(long long tick, int player) {
+    static long long said = -1;
+    static const char *want = TestEnv("DC_COOP_TEST_REGISTRY_DUMP");
+
+    if (want == nullptr || tick == said) {
+        return;
+    }
+    said = tick;
+    static const char hex[] = "0123456789abcdef";
+
+    for (const Block *b : AllSorted().blocks) {
+        if (b->at == nullptr || b->size > 64 * 1024) {
+            continue;
+        }
+        const std::size_t len = std::strlen(b->name);
+        bool              named = false;
+
+        for (const char *c = want; (c = std::strstr(c, b->name)) != nullptr; c += len) {
+            named = named || ((c == want || c[-1] == '+') && (c[len] == '\0' || c[len] == '+'));
+        }
+        if (!named) {
+            continue;
+        }
+        // (128 bytes a line, all-zero lines left out: a test's wait patterns scan every line, and one starting with \d+ is quadratic
+        // over a long run of digits: a 49 KB line of zeros held the harness past its hang watch)
+        const unsigned char *bytes = static_cast<const unsigned char *>(b->at);
+
+        for (std::size_t from = 0; from < b->size; from += 128) {
+            const std::size_t to = std::min(b->size, from + 128);
+            std::string       line;
+            bool              zero = true;
+
+            for (std::size_t i = from; i < to; i++) {
+                zero = zero && bytes[i] == 0;
+                line += hex[bytes[i] >> 4];
+                line += hex[bytes[i] & 15];
+            }
+            if (!zero) {
+                std::fprintf(stderr, "coop-state: test: bytes at tick %lld (player %d): %s:%s %zu +%zu %s\n", tick, player, BaseName(b->file), b->name, b->size,
+                             from, line.c_str());
+            }
+        }
+    }
+}
+
+void SayRawSums(long long tick, int player) {
+    static long long said = -1;
+
+    if (tick == said) {
+        return;
+    }
+    said = tick;
+    std::vector<std::string> entries;
+    char                     name[96], one[128], head[96];
+
+    for (const Block *b : AllSorted().blocks) {
+        if (!RawSummed(b)) {
+            continue;
+        }
+        for (int k = 0; k < RawElements(b); k++) {
+            RawName(name, sizeof name, b, k);
+            std::snprintf(one, sizeof one, " %s=%08x", name, RawElementSum(b, k));
+            entries.emplace_back(one);
+        }
+    }
+    std::snprintf(head, sizeof head, "coop-state: test: raw sums at tick %lld (player %d)", tick, player);
+    SayEntries(head, entries);
+}
+
+} // namespace coop::state

@@ -215,6 +215,7 @@ struct Own {
 };
 
 gfx::TextureHandle g_hidden = gfx::kNullTexture;
+COOP_LOCAL(g_hidden, "this copy's textures (presentation)");
 
 // coop-six5 (N5): each player's Georama record past the first (index p-1; [1] player 2's, the g_own before), and the player whose
 // record the code below reads as g_own now (OwnFor; player 2's outside one). Every copy steps every builder's editor alike, each
@@ -224,10 +225,26 @@ Own g_owns[coop::kMaxPlayers];
 COOP_CARRIED(g_owns, "her georama", "each builder's record, whole but its swapped flag (the editor out of the globals as taken)");
 int g_own_player = 2;
 
+// coop-r2 (Jep, 11-27: test_seed3 seed 27, player 3's rejoined copy's 0xC0000005 reading 0x38 in CommonIconDraw, PerBoardPt null in
+// DrawAtoraSelect): which opening of each builder's parts menu (its menu_opens) this copy made (EditMenuInit: its pages, textures, Atla
+// board), -1 none. Player 3's copy was dropped with its own parts menu open; the host's state set brought its record back open (menu 2),
+// and its new copy, the menu's own (PartsMenuHere), stepped a menu it never made. The same rule as player 1's (coop-soakapart,
+// g_his_parts_elsewhere), for every builder: a copy steps a parts menu only if it made it; the owner's copy that did not sends its close
+// (closed, nothing handed back), so every copy shuts it on one tick. A menu's making is this copy's (presentation, IO), never the set's.
+// DC_COOP_MUTATE=parts_unmade_stepped (twin): stepped all the same, as before.
+int g_parts_made[coop::kMaxPlayers] = {-1, -1, -1, -1, -1, -1};
+COOP_LOCAL(g_parts_made, "which opening of each builder's parts menu this copy made (its pages and textures: a menu's making is this copy's)");
+
 Own &OwnOfScope() {
     return g_owns[g_own_player - 1];
 }
 #define g_own OwnOfScope()
+
+// coop-r2: the record in scope's open parts menu was made on this copy (g_parts_made above; the twin: always).
+bool PartsMadeHere() {
+    static const bool stepped = coop::Mutated("parts_unmade_stepped");
+    return stepped || g_parts_made[g_own_player - 1] == g_own.menu_opens;
+}
 
 int OwnPlayer() {
     return g_own_player;
@@ -759,6 +776,7 @@ bool   g_draw_saved = false;
 sceVu0FVECTOR g_hand = {0.0f, 0.0f, 0.0f, 1.0f};
 bool          g_hand_valid = false;
 int           g_hand_frames = 0; // frames this copy's hand was drawn from its kept glide (for the test)
+COOP_LOCAL(g_hand_frames, "frames this copy's hand was drawn from its kept glide (for the test)");
 // coop-pt1108 (Jep's 11-08 playtest: moving a house, on the mover's own screen the red box and the house far behind the hand; right on the other's): the held part's glide
 // (DrawPartsCursor eases NowPartsCursorPos to the cursor as it draws) is drawing state too, put back with the editor after every frame, so it never got anywhere. Kept as the hand's;
 // a new part in hand starts from where the step put it, as the other's part does (CoopGeoramaDrawOtherCursor). DC_COOP_MUTATE=georama_part_reset (twin): put back each frame, as before.
@@ -1213,6 +1231,7 @@ void VillagersMoveBlocked();
 VillagersWatch g_villagers_watch{}; // (state set: a resync with a Georama open keeps it)
 COOP_SHARED(g_villagers_watch);
 std::uint32_t  g_villagers_test_drawn = 0; // DC_COOP_TEST_VILLAGERS_BLOCK's villagers drawn for the test (no house up in a fixture's Norune)
+COOP_LOCAL(g_villagers_test_drawn, "a test's hook or line (this copy's)");
 int            g_villagers_say_in = -1;    // the test's look 120 town ticks after a Georama's end (coop-georama2: not the link tick, which stands apart)
 
 bool VillagerOnShow(int i) {
@@ -2058,7 +2077,9 @@ int CoopP2DrawnMode() {
 // too, as player 1's copy does, only into a target nobody sees, so both copies step alike. (2026-10-21: her copy
 // drew only her menu while player 1's town played the dusk event, and the copies parted at tick 2100.)
 static gfx::TextureHandle g_town_hidden = gfx::kNullTexture;
+COOP_LOCAL(g_town_hidden, "this copy's textures (presentation)");
 static gfx::TextureHandle g_town_previous = gfx::kNullTexture;
+COOP_LOCAL(g_town_previous, "this copy's textures (presentation)");
 static bool               g_town_hiding = false;
 
 void CoopGeoramaTownFrameBegin() {
@@ -2490,7 +2511,8 @@ static void PlayerGeoramaTick(int player) {
                         (int) ItemVolumeStep.pending_volume, (int) ItemVolumeStep.enabled, (long long) NetplayLinkTick());
 
             // (coop-stage4: made on her copy alone when local; the other's waits for the close command)
-            if (!PartsMenuLocal() || PartsMenuHere()) {
+            const bool made = !PartsMenuLocal() || PartsMenuHere();
+            if (made) {
                 // coop-tripwires: made on her copy alone (local), the opening's melt runs first, as on the other copies below, and the
                 // making is inside the write guard's scope (DCO-123's site, unwatched before). The twin: EditMenuInit's melt alone, as before.
                 if (PartsMenuLocal() && !Mutated("p2partsinit_melt_here")) {
@@ -2511,6 +2533,9 @@ static void PlayerGeoramaTick(int player) {
             g_own.menu = 2;
             g_own.menu_sent = false;
             g_own.menu_opens++;
+            if (made) {
+                g_parts_made[OwnPlayer() - 1] = g_own.menu_opens; // (coop-r2: this opening made on this copy)
+            }
 
             // DC_COOP_P2GEORAMA_TEST_MENU_DUSK=1: the clock to just before dusk as her menu opens, so player 1's town
             // plays the time of day's event while it is open (both copies alike).
@@ -2523,7 +2548,19 @@ static void PlayerGeoramaTick(int player) {
         }
     } else if (PartsMenuLocal()) {
         // coop-stage4: her copy alone steps and draws it (PartsMenuLocal); its close is the command, shut on every copy on its tick.
-        if (PartsMenuHere() && !g_own.menu_sent) {
+        if (PartsMenuHere() && !g_own.menu_sent && !PartsMadeHere()) {
+            // coop-r2: her menu open in her record but never made on this copy (her copy dropped with it open, back by the state set):
+            // shut by its close command, closed and nothing handed back, as a drop in her menu leaves it.
+            NetCommand command;
+            command.kind = kCmdGeoMenu;
+            command.a = (std::uint8_t) -1;
+            command.b = 0;
+            command.c = 0;
+            NetplayQueueCommand(command);
+            g_own.menu_sent = true;
+            std::printf("coop-georama: player %d's parts menu, never made on this copy, shuts by its close command (link tick %lld)\n", OwnPlayer(),
+                        (long long) NetplayLinkTick());
+        } else if (PartsMenuHere() && !g_own.menu_sent) {
             int shut = 0;
             {
                 WriteGuardMenu guard("her parts menu", true, &GamePad); // coop-guard (a test's: DC_QA_WRITE_GUARD; GamePad is her own pad here, g_own.pad)
@@ -2550,6 +2587,9 @@ static void PlayerGeoramaTick(int player) {
                 std::printf("coop-georama: her local parts menu steps on her copy alone\n");
             }
         }
+    } else if (!PartsMadeHere()) {
+        // coop-r2: never made on this copy (a joiner's replay, its link not yet up, of a menu opened before the set was taken): it waits
+        // for the menu's close command, as the copies with the menu local do.
     } else {
         // The menu steps and draws in one call; player 1's copy draws it where nobody sees it.
         gfx::TextureHandle previous = gfx::kNullTexture;
@@ -2863,6 +2903,9 @@ void CoopGeoramaSyncApply() {
 void CoopP2GeoramaResetForSession() {
     for (Own &record : g_owns) { // (coop-six5 N5: every player's record)
         record = Own{};
+    }
+    for (int &made : g_parts_made) { // (coop-r2: the openings count from 0 again)
+        made = -1;
     }
     g_help_left = 0;
     p1_ticks = 0;

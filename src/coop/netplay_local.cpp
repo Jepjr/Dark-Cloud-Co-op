@@ -14,6 +14,7 @@
 
 #include "coop/netplay_test.hpp" // coop-p2config: NetplayMutated
 #include "platform/paths.hpp"
+#include "coop/coop_state.hpp" // R2: COOP_LOCAL
 
 #if defined(_WIN32)
 #  define WIN32_LEAN_AND_MEAN
@@ -29,6 +30,7 @@ struct Window {
     void         *process = nullptr;
 };
 std::vector<Window> g_windows;
+COOP_LOCAL(g_windows, "this copy's local seats and handed windows (before the link: each copy's own)");
 
 // Player 2's own keys: her window and its title, her controller and her copy's link settings (the Local spawn sets the link).
 bool OwnKey(const std::string &section, const std::string &key) {
@@ -99,9 +101,13 @@ std::filesystem::path PrepareFolder(int player) {
 // coop-lobby: the copy started for a lobby's seat (NetplayLocalSpawnToLobby), -1 the plain Local one; the controller and
 // identity a lobby's start hands a copy (NetplayLocalSpawnHanded), -1 and 0 none.
 int           g_lobby_seat = -1;
+COOP_LOCAL(g_lobby_seat, "this copy's local seats and handed windows (before the link: each copy's own)");
 int           g_handed_seat = -1; // (coop-panefolders: the handed copy's seat, 0 up)
+COOP_LOCAL(g_handed_seat, "this copy's local seats and handed windows (before the link: each copy's own)");
 int           g_handed_pad = -1;
+COOP_LOCAL(g_handed_pad, "this copy's local seats and handed windows (before the link: each copy's own)");
 std::uint64_t g_handed_id = 0;
+COOP_LOCAL(g_handed_id, "this copy's local seats and handed windows (before the link: each copy's own)");
 } // namespace
 
 unsigned long NetplayLocalSpawnToLobby(int player1_pad, int seat, char *why, unsigned long why_size) {

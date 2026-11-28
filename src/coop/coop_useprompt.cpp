@@ -212,6 +212,7 @@ struct PromptOwn {
     bool      sent = false; // its command on its way: no other press till it lands
 };
 PromptOwn g_prompt_own[kMaxPlayers]; // this copy's own, never state
+COOP_LOCAL(g_prompt_own, "this copy's own, never state");
 std::uint16_t g_held_after[kMaxPlayers]; // coop-hischest: what the user held as the prompt closed, kept from the game until let go
 COOP_SHARED(g_held_after);
 std::uint16_t g_note_held_after[kMaxPlayers]; // coop-cavehold: and as a door's message closed in town
@@ -1495,11 +1496,15 @@ struct Window {
 };
 
 Window g_windows[kMaxPlayers];
+COOP_LOCAL(g_windows, "this copy's prompt boxes, windows and their text (presentation)");
 
 // coop-keylook: the game's window for the mod's own text (DrawTextInGameWindow); DC_COOP_MUTATE=keylook_box (twin): our navy boxes.
 Window                 g_text_windows[4];
+COOP_LOCAL(g_text_windows, "this copy's prompt boxes, windows and their text (presentation)");
 dc::text::GameTextFile g_text_files[4];
+COOP_LOCAL(g_text_files, "this copy's prompt boxes, windows and their text (presentation)");
 std::string            g_text_laid[4];
+COOP_LOCAL(g_text_laid, "this copy's prompt boxes, windows and their text (presentation)");
 
 void PutWindow(Window &w, const Prompt &p, int player, int local) {
     if (w.made != p.mes) {
@@ -1601,10 +1606,15 @@ namespace {
 constexpr int kGatherHead = 3; // the question's lines above its two rows (the message window's)
 
 Window       g_gather_window;
+COOP_LOCAL(g_gather_window, "this copy's prompt boxes, windows and their text (presentation)");
 dc::text::GameTextFile g_gather_text;
+COOP_LOCAL(g_gather_text, "this copy's prompt boxes, windows and their text (presentation)");
 dc::ui::Cursor   g_popup_cursor; // the modal's hand (move_menu.cpp keeps one the same way)
+COOP_LOCAL(g_popup_cursor, "this copy's prompt boxes, windows and their text (presentation)");
 int          g_gather_key = -1; // the text laid out (asker, dungeon, floor, why), -1 none
+COOP_LOCAL(g_gather_key, "this copy's prompt boxes, windows and their text (presentation)");
 int          g_gather_drawn = 0;
+COOP_LOCAL(g_gather_drawn, "this copy's prompt boxes, windows and their text (presentation)");
 
 // coop-gatepopup (Jep, 2026-10-28: "the background should dim like it does when you actually press pause"): under a gate's
 // question or the asker's waiting box, the town pause's own dim (DrawSysGra: MGFillBox over the screen, black at 0x40), on
@@ -1836,8 +1846,11 @@ void QuestionHead(char *question, int size, const char *text) {
 // (dc::ui::DialogBox, as the gate's waiting box) with three rows, GO TO FLOOR, SWAP, CANCEL, the hand on the call's cursor.
 // Drawn only (CallTick steps its keys); asked only while this player is free (CallFree: no menu, scene or talk under it).
 dc::ui::DialogBox g_force_box;
+COOP_LOCAL(g_force_box, "this copy's prompt boxes, windows and their text (presentation)");
 std::string       g_force_text;
+COOP_LOCAL(g_force_text, "this copy's prompt boxes, windows and their text (presentation)");
 int               g_force_drawn = 0;
+COOP_LOCAL(g_force_drawn, "this copy's prompt boxes, windows and their text (presentation)");
 
 void DrawForceQuestion(int asker, int to, int chara, int theirs, int cursor) {
     static const char *const kNames[6] = {"Toan", "Xiao", "Goro", "Ruby", "Ungaga", "Osmond"};
@@ -2014,7 +2027,9 @@ namespace {
 // button (its Circle, shown as the controller's own), on the asker's copy while CoopWorldsWaitingFor. Drawn only: its Circle is stepped with the question
 // (coop_worlds: the agreed pad together, this copy's own apart).
 dc::ui::DialogBox g_wait_box;
+COOP_LOCAL(g_wait_box, "this copy's prompt boxes, windows and their text (presentation)");
 int           g_wait_for = 0; // the player the box names, 0 none
+COOP_LOCAL(g_wait_for, "this copy's prompt boxes, windows and their text (presentation)");
 
 void WaitText(char *text, int size, int asked) {
     // (Jep: "show the button prompt like it does in the inventory": GameText's {circle} token, drawn as the active controller's
@@ -2035,6 +2050,7 @@ std::string g_gate_wait_text;
 // the hand stepped with the check (coop_worlds ReadyBoxKeys). Laid out again when a row changes. Rows for every linked player:
 // three and more get a row each (design for three).
 std::string g_ready_text;
+COOP_LOCAL(g_ready_text, "this copy's prompt boxes, windows and their text (presentation)");
 
 const char *const kMemberNames[6] = {"Toan", "Xiao", "Goro", "Ruby", "Ungaga", "Osmond"};
 
@@ -2327,9 +2343,13 @@ bool PopupTour() {
 namespace {
 
 dc::ui::DialogBox g_swap_box;
+COOP_LOCAL(g_swap_box, "this copy's prompt boxes, windows and their text (presentation)");
 std::string   g_swap_text; // the popup's question as laid out, "" none
+COOP_LOCAL(g_swap_text, "this copy's prompt boxes, windows and their text (presentation)");
 int           g_swap_waiting = 0; // the player the box names, 0 none
+COOP_LOCAL(g_swap_waiting, "this copy's prompt boxes, windows and their text (presentation)");
 int           g_swap_drawn = 0;
+COOP_LOCAL(g_swap_drawn, "this copy's prompt boxes, windows and their text (presentation)");
 
 void SwapQuestionText(const PromptView &v, char *text, int size) {
     static const char *const kNames[6] = {"Toan", "Xiao", "Goro", "Ruby", "Ungaga", "Osmond"};
@@ -2374,8 +2394,11 @@ void SwapShot(int drawn, const char *what) {
 // screen alone (couch: the one screen) for a few seconds, gone by itself. Draw only (coop_prompt's frames, presentation).
 namespace {
 dc::ui::DialogBox g_revive_none_box;
+COOP_LOCAL(g_revive_none_box, "this copy's prompt boxes, windows and their text (presentation)");
 bool              g_revive_none_open = false;
+COOP_LOCAL(g_revive_none_open, "this copy's prompt boxes, windows and their text (presentation)");
 int               g_revive_none_drawn = 0;
+COOP_LOCAL(g_revive_none_drawn, "this copy's prompt boxes, windows and their text (presentation)");
 
 void DrawReviveNone() {
     const int local = CoopWorldsApart() ? NetplayOwnPlayer() : NetplayLocalPlayer(); // (coop-foldself: its own player apart)

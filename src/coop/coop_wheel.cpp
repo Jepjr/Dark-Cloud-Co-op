@@ -116,11 +116,13 @@ Wheel &CurWheel() {
 long long g_town_let_go = -1; // coop-menucross: the link tick her town wheel last closed
 COOP_SHARED(g_town_let_go);
 int       g_town_let_go_slot = 1; // coop-six6: whose (its body slot: players 3-6's town rings too; never state, read on its own tick)
+COOP_LOCAL(g_town_let_go_slot, "coop-six6: whose (its body slot: players 3-6's town rings too; never state, read on its own tick)");
 
 // The faces: quickchr.img (the player's wheel's own pictures, "quickchara", six 48 by 48 faces) in a
 // texture block of the partner's own, never the player's wheel's 0x17 nor P2's effect's 0x42. Loaded
 // again when the wheel next opens after anything has emptied it.
 std::vector<u_char> g_faces_file;
+COOP_LOCAL(g_faces_file, "this copy's wheel faces and sheet (presentation)");
 
 // The effectblock test's twin puts the faces back in P2's effect block (0x42), as they were.
 int WheelBlock() {
@@ -138,6 +140,7 @@ struct SheetHistory {
 };
 
 SheetHistory g_sheet;
+COOP_LOCAL(g_sheet, "this copy's wheel faces and sheet (presentation)");
 
 // The picture's pixel (x, y) of the wepicon sheet as colour and alpha, from the staged pixels the draw reads; false when they cannot be read.
 bool SheetTexel(const u_char *pixels, const u_char *clut, int bytes, bool swizzled, int x, int y, int *grey, int *alpha) {

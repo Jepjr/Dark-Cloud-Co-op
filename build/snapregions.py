@@ -108,7 +108,7 @@ def read_allow(path):
 
 
 def read_registry(src):
-    """R2 (src/coop/coop_state.hpp): the co-op statics' classes, from the COOP_SHARED(x) / COOP_CARRIED(x, "block", why) /
+    """R2 (src/coop/coop_state.hpp): the co-op statics' classes, from the COOP_SHARED(x) / COOP_SHARED_SUM(x, fn) / COOP_CARRIED(x, "block", why) /
     COOP_LOCAL(x, why) / COOP_CONST(x, why) lines of <src>/coop/*.cpp: {(file, name): 'shared' | 'carried' | 'local' | 'const'},
     and each carried static's block name, {(file, name): block}, with the COOP_STATE("block", ...) names: a set."""
     reg, by, blocks, d = {}, {}, set(), os.path.join(src, 'coop')
@@ -116,9 +116,9 @@ def read_registry(src):
         if name.endswith('.cpp'):
             with open(os.path.join(d, name), 'r', errors='replace') as f:
                 for line in f:
-                    m = re.match(r'\s*COOP_(SHARED|CARRIED|LOCAL|CONST)\(\s*(\w+)(?:\s*,\s*"([^"]*)")?', line)
-                    if m:
-                        reg[(name, m.group(2))] = m.group(1).lower()
+                    m = re.match(r'\s*COOP_(SHARED|SHARED_SUM|CARRIED|LOCAL|CONST)\(\s*(\w+)(?:\s*,\s*"([^"]*)")?', line)
+                    if m:  # (COOP_SHARED_SUM: shared, the checksum reading it through its function)
+                        reg[(name, m.group(2))] = 'shared' if m.group(1) == 'SHARED_SUM' else m.group(1).lower()
                         if m.group(1) == 'CARRIED':
                             by[(name, m.group(2))] = m.group(3)
                     blocks.update(re.findall(r'COOP_STATE\(\s*"([^"]+)"', line))

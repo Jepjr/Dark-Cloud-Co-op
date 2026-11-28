@@ -38,6 +38,7 @@
 #include "coop/coop_camera.hpp" // coop-latefall: ArrivalChrFile
 #include "coop/coop_core.hpp"   // coop-sceneactors: kModelQuads
 #include "coop/netplay_socket.hpp"
+#include "coop/coop_state.hpp" // R2: COOP_LOCAL
 
 namespace dc::game {
 ED_SPRITE    *EdEventSpriteAt(int index);   // ps2/src/editloop3.cpp (coop-tutimages)
@@ -115,22 +116,35 @@ static_assert(sizeof(ScenePicFiles) != sizeof(ScenePicSprites), "worlds messages
 
 // The sending copy: the packs its scene read (by _LOAD_CHR_FILE's index) and what each block was made of.
 std::string   g_chr_path[16];
+COOP_LOCAL(g_chr_path, "this copy's scene pictures and their packs (presentation)");
 ScenePicBlock g_made[kBlocks];
+COOP_LOCAL(g_made, "this copy's scene pictures and their packs (presentation)");
 unsigned      g_made_version = 0; // counts changes to g_made
+COOP_LOCAL(g_made_version, "this copy's scene pictures and their packs (presentation)");
 unsigned      g_sent_version = 0;
+COOP_LOCAL(g_sent_version, "this copy's scene pictures and their packs (presentation)");
 unsigned      g_sent_count = 0;
+COOP_LOCAL(g_sent_count, "this copy's scene pictures and their packs (presentation)");
 
 // coop-b1lesson: the sending copy's packs of the scene under way (CoopWorldsSceneChrFile), and the count it said last.
 std::vector<std::string> g_scene_packs;
+COOP_LOCAL(g_scene_packs, "this copy's scene pictures and their packs (presentation)");
 unsigned                 g_packs_version = 0, g_packs_sent_version = 0;
+COOP_LOCAL(g_packs_sent_version, "this copy's scene pictures and their packs (presentation)");
+COOP_LOCAL(g_packs_version, "this copy's scene pictures and their packs (presentation)");
 
 // coop-b1lesson: the joining copy: the packs the other's scene read, as it last said, and this copy's own reads of them
 // (its game data), with every place a model could start in them by its header's print (CoopWorldsSceneModel).
 std::vector<std::string>                      g_heard_packs;
+COOP_LOCAL(g_heard_packs, "this copy's scene pictures and their packs (presentation)");
 std::vector<std::vector<u_long128>>           g_pack_data;
+COOP_LOCAL(g_pack_data, "this copy's scene pictures and their packs (presentation)");
 std::vector<std::string>                      g_pack_read;
+COOP_LOCAL(g_pack_read, "this copy's scene pictures and their packs (presentation)");
 std::unordered_map<std::uint32_t, unsigned *> g_pack_models;
+COOP_LOCAL(g_pack_models, "this copy's scene pictures and their packs (presentation)");
 int                                           g_pack_finds = 0;
+COOP_LOCAL(g_pack_finds, "this copy's scene pictures and their packs (presentation)");
 
 // The showing copy: what the other said, when, and what this copy loaded into each block.
 struct Heard {
@@ -140,12 +154,14 @@ struct Heard {
     ScenePicSprites                       sprites{};
     std::chrono::steady_clock::time_point sprites_at{};
 } g_heard;
+COOP_LOCAL(g_heard, "this copy's scene pictures and their packs (presentation)");
 
 struct Loaded {
     bool                                on = false;
     ScenePicBlock                       made{};
     std::vector<std::vector<u_long128>> data; // the pack and its entries' copies: the block's textures point into these
 } g_loaded[kBlocks];
+COOP_LOCAL(g_loaded, "this copy's scene pictures and their packs (presentation)");
 
 bool NoPictures() {
     static const char *const mutate = TestEnv("DC_WORLDS_MUTATE");
@@ -666,7 +682,9 @@ static_assert(sizeof(SceneActors) <= 1088, "a worlds message fits one datagram")
 
 // The playing copy: what each NPC slot was made from (the pack's path and the entry), as _LOAD_CHARA loaded it.
 std::string g_npc_pack[kActors];
+COOP_LOCAL(g_npc_pack, "this copy's scene pictures and their packs (presentation)");
 std::string g_npc_cfg[kActors];
+COOP_LOCAL(g_npc_cfg, "this copy's scene pictures and their packs (presentation)");
 
 // The showing copy: the other's last, when, and its own actors.
 struct HeardActors {
@@ -674,6 +692,7 @@ struct HeardActors {
     SceneActors                           msg{};
     std::chrono::steady_clock::time_point at{};
 } g_heard_actors;
+COOP_LOCAL(g_heard_actors, "this copy's scene pictures and their packs (presentation)");
 
 struct Actor {
     CNPCharacter                       *body = nullptr;
@@ -686,6 +705,7 @@ struct Actor {
     std::vector<std::string>            textures; // the names it put in its block
     bool                                drawn = false;
 } g_actors[kActors];
+COOP_LOCAL(g_actors, "this copy's scene pictures and their packs (presentation)");
 
 bool NoActors() {
     static const char *const mutate = TestEnv("DC_WORLDS_MUTATE");

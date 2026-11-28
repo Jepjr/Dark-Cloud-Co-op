@@ -37,6 +37,7 @@
 #include "coop/coop_core.hpp"
 #include "coop/coop_party.hpp"
 #include "coop/netplay.hpp"
+#include "coop/coop_state.hpp" // R2: COOP_LOCAL
 
 namespace dc::game {
 extern CFrameVu1 *CharaFrame;
@@ -70,6 +71,7 @@ struct Bot {
 };
 
 Bot g_bot;
+COOP_LOCAL(g_bot, "a test's hook or line (this copy's)");
 
 int P1Count(int item) {
     return GetNowItemNum((short) item, &UserStatus->item_pack);

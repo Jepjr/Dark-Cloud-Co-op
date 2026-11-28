@@ -22,6 +22,7 @@
 #include "coop/coop_inventory.hpp"
 #include "coop/coop_worlds.hpp"
 #include "coop/netplay.hpp"
+#include "coop/coop_state.hpp" // R2: COOP_LOCAL
 
 // sysmes.cpp's system message state (repin: out of its anonymous namespace for coop).
 namespace dc::game {
@@ -58,9 +59,13 @@ Tagged g_sys;
 Tagged g_dng;              // DngMessMan's, as coop code last set it (message and its first inserted text)
 int    g_dng_insert = -1;  //   that text: the game's own next message differs in one or the other
 int    g_next_by = 0;      // MessageBy's player for the next SetSystemMes (0: none)
+COOP_LOCAL(g_next_by, "this copy's message boxes and what they show (presentation)");
 int    g_next_item = -1;   // ItemGetMes's item for it
+COOP_LOCAL(g_next_item, "this copy's message boxes and what they show (presentation)");
 int    g_pickups[8] = {-1, -1, -1, -1, -1, -1, -1, -1}; // her raised pickup events not yet shown
+COOP_LOCAL(g_pickups, "this copy's message boxes and what they show (presentation)");
 int    g_pickup_next = 0;
+COOP_LOCAL(g_pickup_next, "this copy's message boxes and what they show (presentation)");
 
 // A message the game sets by itself: player 1's, or hers where everything said is said to her (her town event, her own
 // world apart).
@@ -260,11 +265,17 @@ struct ApartFind {
     int waited = 0; // ticks queued before this player was free
 };
 ApartFind g_apart_finds[8];
+COOP_LOCAL(g_apart_finds, "this copy's message boxes and what they show (presentation)");
 int       g_apart_find_count = 0;
+COOP_LOCAL(g_apart_find_count, "this copy's message boxes and what they show (presentation)");
 bool      g_noticing = false; // showing another player's find: not this player's own to tell
+COOP_LOCAL(g_noticing, "this copy's message boxes and what they show (presentation)");
 int       g_apart_up = -1;    // the message the last one showed, while it is up
+COOP_LOCAL(g_apart_up, "this copy's message boxes and what they show (presentation)");
 int       g_apart_up_ticks = 0; // its ticks up
+COOP_LOCAL(g_apart_up_ticks, "this copy's message boxes and what they show (presentation)");
 bool      g_apart_up_key = false; // it waited for a key at any tick up
+COOP_LOCAL(g_apart_up_key, "this copy's message boxes and what they show (presentation)");
 } // namespace
 
 void ApartNoticeHeard(int finder, int kind, int map_no, int id) {
@@ -354,6 +365,7 @@ bool SystemMesNotice() {
 // coop-splitscreen: the system message said to everyone, by its number as set (the game sets a message again by paths that do not
 // tag it, which made it player 1's for a while): SystemMesForEveryone.
 int g_everyone_message = -1;
+COOP_LOCAL(g_everyone_message, "this copy's message boxes and what they show (presentation)");
 
 void SystemMesSet(int message_no) {
     int owner = g_next_by != 0 ? g_next_by : GameOwner();
@@ -589,6 +601,7 @@ struct UnderMenu {
 };
 
 UnderMenu g_under_menu;
+COOP_LOCAL(g_under_menu, "this copy's message boxes and what they show (presentation)");
 
 bool HiddenByOwnMenu() {
     const int local = NetplayLocalPlayer();
@@ -639,6 +652,7 @@ struct ArrivalNotice {
 };
 
 ArrivalNotice g_arrival;
+COOP_LOCAL(g_arrival, "this copy's message boxes and what they show (presentation)");
 
 bool ZoneMessage(int message) {
     return message == 0xB || message == 0xD || message == 0xE;
@@ -715,6 +729,7 @@ struct Dry {
 
 // coop-six wave 1: one per body (by slot), CurDry() the one CurBody() has.
 Dry g_drys[kMaxPlayers];
+COOP_LOCAL(g_drys, "this copy's message boxes and what they show (presentation)");
 Dry &CurDry() {
     return g_drys[CurSlot()];
 }

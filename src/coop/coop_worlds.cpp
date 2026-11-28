@@ -122,6 +122,7 @@ extern int   EdMoveCharaRotCount; // ebattle.cpp (coop-doorcam: the town walk's 
 
 void PickJoinMerged(); // coop-cutscenejoin (below)
 static bool g_prelink_drawn = false; // coop-localrace (CoopWorldsPrelinkSaid, below)
+COOP_LOCAL(g_prelink_drawn, "this copy's drawing: what it drew and how (presentation)");
 static bool g_prelink_spot = false;
 namespace dc::game {
 int  EdInSceneEvent(); // edit_in.cpp (coop-scenejoin)
@@ -203,6 +204,7 @@ struct FloorCounts {
 std::unordered_map<int, FloorCounts> g_floor_counts;
 std::uint32_t                        g_floor_counts_seed = 0; // the link word they count under (NetplayLinkFloorSeed)
 int                                  g_floor_build_count = 0; // this copy's present floor build's count (0 not built apart)
+COOP_LOCAL(g_floor_build_count, "this copy's present floor build's count (0 not built apart)");
 std::uint32_t                        g_floor_build_seed = 0;  // and the link word it counted under (a later link's floor is the pair's)
 
 // The counts belong to one link: a new link's word starts them afresh.
@@ -557,10 +559,12 @@ struct TestPeerEntrance {
     bool splash = false;
     bool menu = false;
 } g_test_peer_entrance;
+COOP_LOCAL(g_test_peer_entrance, "a test's hook or line (this copy's)");
 
 long long g_merge_face_at = -1; // coop-uiflash: the link tick of the merge's facing line (DC_COOP_DEBUG)
 std::int64_t g_merging_split = -1000; // coop-twinfix: the split (its tick) whose merge this copy has started ("merging ..."), for TestApartPresses
 bool  g_test_merge_started = false; // this copy has started a merge's link (CoopWorldsMayLink), for DC_WORLDS_TEST_SLOT_AT_MERGE
+COOP_LOCAL(g_test_merge_started, "a test's hook or line (this copy's)");
 
 // coop-worlds: live sync while apart (below).
 namespace slotsync {
@@ -1181,6 +1185,7 @@ struct StarRow {
 };
 StarRow                               g_star_rows[coop::kMaxPlayers];
 std::chrono::steady_clock::time_point g_star_presence_due{};
+COOP_LOCAL(g_star_presence_due, "this copy's wall-clock timing");
 
 // coop-six6 (C3): a stand's key for a dungeon's floor (apart from a town's map number and its kIndoorStand rooms)
 int FloorStandKey(int map, int floor) {
@@ -1283,6 +1288,7 @@ void HostlessRowReset() {
     g_host_away_seen = false;
 }
 std::chrono::steady_clock::time_point g_host_presence_due{};
+COOP_LOCAL(g_host_presence_due, "this copy's wall-clock timing");
 
 void HostlessPresenceSend(std::chrono::steady_clock::time_point now) {
     const int lead = NetplayHostlessLeader();
@@ -2629,6 +2635,7 @@ void Scan(std::chrono::steady_clock::time_point now);
 // CoopWorldsTestSlotOnCatch) and goes then, so it reaches the host after its checkpoint and its join every run, and a later
 // blob carries it back (w-world-split -LateChange on a fixture: sent at once, it reached the host before its join).
 bool g_test_hold_to_catch = false;
+COOP_LOCAL(g_test_hold_to_catch, "a test's hook or line (this copy's)");
 // coop-catchuprace: =lastblob holds it on till the host's last blob (it names J) is here, so it reaches the host after that
 // blob every run (train 54's race, which a quick catch-up hit now and then): no blob carries it, the lockstep does.
 bool TestHoldsToCatch() {
@@ -2996,6 +3003,7 @@ void ApplyFanSlot(int player, const NetCommand &command, std::int64_t tick) {
 }
 
 [[maybe_unused]] const bool g_fan_slot_handler = (NetplaySetCommandHandler(kCmdFanSlot, ApplyFanSlot), true);
+COOP_CONST(g_fan_slot_handler, "a message handler's id, set once at the start");
 
 // `from`: the player whose record it is (a pair's: the record's own; the host linked: the player apart it came from, by its peer).
 void Take(const SlotMsg &msg, int from) {
@@ -4163,6 +4171,7 @@ void ApplyFanCommand(int player, const NetCommand &command, std::int64_t tick) {
 }
 
 [[maybe_unused]] const bool g_fan_handler = (NetplaySetCommandHandler(kCmdFanProgress, ApplyFanCommand), true);
+COOP_CONST(g_fan_handler, "a message handler's id, set once at the start");
 
 // The host: player `player`'s progress from apart (player 2's by TakeProgress, a later player's by CoopWorldsStarReceive), acknowledged at
 // once, taken once by its player and id: linked, into its group's lockstep (five commands, every copy gives it on the last one's tick);
@@ -5766,8 +5775,11 @@ constexpr int kGoneTicksAtLeast = 300; // never gone before 5 s of this copy's p
 constexpr int kUnknownSilentMs = 30000;
 
 static std::atomic<bool>      g_alive_apart{false};
+COOP_LOCAL(g_alive_apart, "this copy's threads and locks");
 static std::atomic<int>       g_alive_player{0};
+COOP_LOCAL(g_alive_player, "this copy's threads and locks");
 static std::atomic<long long> g_alive_tick_ms{0};
+COOP_LOCAL(g_alive_tick_ms, "this copy's threads and locks");
 
 static long long AliveNowMs() {
     return (long long) std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -7342,6 +7354,7 @@ void CoopWorldsMenuWarp(bool on) {
 // coop-warplight test hook: the test warps of Toan (DC_WORLDS_TEST_GATE_WARP) and her (DC_WORLDS_TEST_PARTNER_WARP) done, each one
 // the copy runs with (both need the copies together: the warp-light tests' pick waits for them).
 static bool g_test_warped[2] = {};
+COOP_LOCAL(g_test_warped, "a test's hook or line (this copy's)");
 
 bool CoopWorldsTestWarpsDone() {
     return (TestEnv("DC_WORLDS_TEST_GATE_WARP") == nullptr || g_test_warped[0]) && (TestEnv("DC_WORLDS_TEST_PARTNER_WARP") == nullptr || g_test_warped[1]);
@@ -7646,6 +7659,7 @@ struct Note {
 };
 
 Note g_note[coop::kMaxPlayers]; // coop-six: by player number - 1
+COOP_LOCAL(g_note, "this copy's on-screen answer notices and their wall-clock end (presentation)");
 
 // coop-gatepopup (Jep, 2026-10-28: the asker of a no, an unanswered call or a busy player is told "in the same style as the player
 // connected / disconnected pop-up"): an answer as the join notice (netplay's SetNotice: the game's lettering at the top left, a
@@ -7754,6 +7768,7 @@ bool InGrace(int age) {
 // coop-gatepopup: apart, the asker of a call waits for its answer (held as in a pause, CoopWorldsQuestionHolds) until it comes
 // (coop-askwait: or its Circle withdraws it; no clock: the time point is only kept for the ask_lapse twin's old give-up).
 std::chrono::steady_clock::time_point g_wait_answer{};
+COOP_LOCAL(g_wait_answer, "this copy's wall-clock timing");
 
 // The call this copy sent apart and waits on (what and a to d as sent), its Circle's pad and age (WaitCircle).
 struct SentCall {
@@ -9088,7 +9103,7 @@ void CoopWorldsStayOnFloor() {
         Log("stays on the floor as Toan where he stood (player 2 took the way out)");
         return;
     }
-    // R3 S9b (Jep; DCO-NEW-coop-r3-s9b): the stay makes this copy's own player's body the game's player, from its own slot. It read the
+    // R3 S9b (Jep; DCO-430): the stay makes this copy's own player's body the game's player, from its own slot. It read the
     // default scope's (player 2's) on every joiner copy: player 3 staying alone took player 2's member where player 2 left it (the gate),
     // and the game's player stayed player 1's member. DC_WORLDS_MUTATE=stay_body_two (twin): player 2's body, as before.
     const int        own = NetplayLinkPlayer() >= 2 && !Mutated("stay_body_two") ? NetplayLinkPlayer() : 2;
@@ -9653,6 +9668,7 @@ struct CallGo {
 CallGo g_call_go;
 int    g_call_script = -1; // the caller's gate refused last (its script), for the yes to keep
 int    g_pick_pending = -1; // coop-gatepopup2: the floor this copy's refused floor-menu pick called for (0 up), -1 none
+COOP_LOCAL(g_pick_pending, "coop-gatepopup2: the floor this copy's refused floor-menu pick called for (0 up), -1 none");
 int    g_pick_go = -1;      // (its call answered coming: picked at the next step, CoopWorldsEntrancePad)
 
 // The called copy after its yes: the floor it follows the caller onto (0 up), once the caller's copy is there, its screen black
@@ -11078,6 +11094,7 @@ void CoopWorldsStateTaken(bool own) {
 // (her title Join), which sets the first pad every frame, so her presses go into the game's pad read instead
 // (CoopWorldsTestPadButtons, from MenuFilterPort).
 static std::uint16_t g_test_p2_buttons = 0;
+COOP_LOCAL(g_test_p2_buttons, "a test's hook or line (this copy's)");
 
 static void TestMergeInMenu() {
     static const char *spec = TestEnv("DC_WORLDS_TEST_MERGE_IN_MENU");
@@ -11859,6 +11876,7 @@ void SplitIntoBack(int user, int script, int slot) {
 }
 
 bool g_resync_menu_split = false; // coop-resyncmenu: this copy's menu was split off by a resync's landing (a test hook's: below)
+COOP_LOCAL(g_resync_menu_split, "a test's hook or line (this copy's)");
 // coop-readyscreen (A, Jep 11-13: "the decliner keeps playing"): an item scene started with START NOW while another player said no or
 // did not answer, on a floor every player shares, on every linked copy on one tick: the pair splits on this floor (as the back half's
 // door, SplitIntoBack, but into the same place): the user's copy stays and plays the scene; every other copy plays on in its own world
@@ -11920,6 +11938,7 @@ void ItemSceneSplit(int user, int slot, int item, bool shared) {
 }
 
 bool g_menu_from_gate = false; // coop-choosing: this copy's floor menu came of every player's yes at a gate (its Circle: back to town)
+COOP_LOCAL(g_menu_from_gate, "coop-choosing: this copy's floor menu came of every player's yes at a gate (its Circle: back to town)");
 
 // coop-resyncmenu: here, every copy already stands at the dungeon's floor menu (a resync's landing): no restart to it, and no floor
 // being left (g_floor_leaving: the menu's own pick of the same floor meets there).
@@ -12147,6 +12166,7 @@ void GroupLeaveToFloorMenu(int player) {
 }
 
 [[maybe_unused]] const bool g_go_along_handler = (NetplaySetCommandHandler(kCmdGoAlong, ApplyGoAlong), true);
+COOP_CONST(g_go_along_handler, "a message handler's id, set once at the start");
 
 void AskAlong(int leaver) {
     if (Mutated("along_off")) {
@@ -13615,6 +13635,7 @@ void ApplyHostlessCall(int sender, const NetCommand &command, std::int64_t tick)
 }
 
 [[maybe_unused]] const bool g_hostless_call_handler = (NetplaySetCommandHandler(kCmdHostlessCall, ApplyHostlessCall), true);
+COOP_CONST(g_hostless_call_handler, "a message handler's id, set once at the start");
 
 // Every copy of the group, each tick (its pad hook): the questions (the asked players' own agreed pads), the host's pick, the start.
 void HostCallGroupStep(int *buttons) {
@@ -17264,7 +17285,7 @@ static bool FloorRolesSwap(int her, int member, sceVu0FVECTOR at, float her_yaw,
     return true;
 }
 
-// R3 S9b (Jep; r3-design.md 8.1, DCO-NEW-coop-r3-s9b): the player this group's game globals play on a floor, 0 player 1 (retail's). In the
+// R3 S9b (Jep; r3-design.md 8.1, DCO-430): the player this group's game globals play on a floor, 0 player 1 (retail's). In the
 // state set (a copy joining or resynced takes it with the globals it names).
 namespace coop {
 int g_group_resident = 0;

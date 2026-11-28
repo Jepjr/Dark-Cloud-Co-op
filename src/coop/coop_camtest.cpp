@@ -39,6 +39,7 @@
 #include "coop/coop_opener.hpp"   // coop-camflash
 #include "coop/coop_prompt.hpp"   // coop-p2atla
 #include "coop/netplay.hpp"
+#include "coop/coop_state.hpp" // R2: COOP_LOCAL
 
 namespace dc::game {
 extern s32   gameTask;
@@ -153,6 +154,7 @@ struct State {
 };
 
 State g;
+COOP_LOCAL(g, "a test's hook or line (this copy's)");
 
 void Verdict(bool pass, const char *format, ...) {
     if (g.done) {
@@ -2037,7 +2039,9 @@ void coop::CamtestResetForJob() {
 // the player saw reads this word.
 // With it the meshes the tick's list draws (a frame of the world, or a blank or a card).
 static int g_camflash_shown = -1;
+COOP_LOCAL(g_camflash_shown, "a test's hook or line (this copy's)");
 static int g_camflash_meshes = -1;
+COOP_LOCAL(g_camflash_meshes, "a test's hook or line (this copy's)");
 
 bool CamFlashOn() {
     static const bool on = TestEnvOn("DC_COOP_TEST_CAMFLASH");

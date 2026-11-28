@@ -128,6 +128,7 @@ struct QuestionOwn {
     bool          answered = false; // this copy's player answered or withdrew: its command is on its way
 };
 QuestionOwn g_question_own; // this copy's own, never state
+COOP_LOCAL(g_question_own, "this copy's own, never state");
 
 // (coop-wave2: the revive question too, "Use Revive Powder?": the reviver's hand and answer on the reviver's copy, the same command)
 // (R1 step 6, Jep 11-26: no "replaying alone" term: a pair's catch-up replay is a tick whose copy set holds its sender alone, which
@@ -184,6 +185,7 @@ std::optional<bool> g_revive_host;
 // coop-revive2: the test hook's Cross per player (ReviveTestCross), and the copy's own Cross edges while unlinked (one copy:
 // solo, couch); the no-powder box's frames per player (presentation only, never read by the step).
 bool          g_revive_test_cross[kMaxPlayers] = {};
+COOP_LOCAL(g_revive_test_cross, "a test's hook or line (this copy's)");
 std::uint16_t g_revive_held[kMaxPlayers] = {};
 int           g_revive_none[kMaxPlayers] = {};
 
@@ -681,8 +683,10 @@ struct ApartTrade {
 
 ApartTrade g_apart;
 int        g_apart_due = -1;   // the member this copy's player becomes at its next tick of play between actions (on a floor)
+COOP_LOCAL(g_apart_due, "the member this copy's player becomes at its next tick of play between actions (on a floor)");
 bool       g_apart_traded = false; // (the tests' lines: a trade across zones applied here)
 bool       g_apart_changed = false; // (coop-memberstage4 test hook DC_COOP_TEST_APART_CHANGE: this copy's player changed member apart)
+COOP_LOCAL(g_apart_changed, "a test's hook or line (this copy's)");
 
 }  // namespace
 
@@ -1033,6 +1037,7 @@ struct StarTradeOwn {
 StarTrade    g_star_trade;     // every copy of the group alike (lockstep state)
 COOP_SHARED(g_star_trade);
 StarTradeOwn g_star_trade_own; // the asked copy's own hand, never state
+COOP_LOCAL(g_star_trade_own, "the asked copy's own hand, never state");
 
 // coop-six wave 4 (the host-less group, b1): a group player's ask of the host apart (HostlessAskTakes, below), every copy alike
 struct HostlessAsk {
@@ -1106,6 +1111,7 @@ void ApplyStarTrade(int player, const NetCommand &command, std::int64_t tick) {
 }
 
 [[maybe_unused]] const bool g_star_trade_handler = (NetplaySetCommandHandler(kCmdStarTrade, ApplyStarTrade), true);
+COOP_CONST(g_star_trade_handler, "a message handler's id, set once at the start");
 
 // coop-six wave 4 (the host-less group, b1): a group player asks for a member the host apart holds (D7: its holder answers). Every copy of the
 // group holds the ask alike (the asker waits; its Circle withdraws it; it never lapses: Jep's requests-don't-expire); the group's leader

@@ -42,6 +42,7 @@ void              ToanKey_On(); // charakey.cpp: Toan's Cross (coop-swapcombo's 
 #include "coop/coop_wheel.hpp"
 #include "coop/coop_worlds.hpp"
 #include "coop/netplay.hpp"
+#include "coop/coop_state.hpp" // R2: COOP_LOCAL
 
 namespace coop {
 
@@ -69,6 +70,7 @@ bool Is(const vmcode_t &code, int op, int arg1, int arg2) {
 
 // The test's own interpreter (DC_COOP_TEST_ZONE_FORCE), beside the floor's.
 CRunScript *g_test_script = nullptr;
+COOP_LOCAL(g_test_script, "a test's hook or line (this copy's)");
 
 // The interpreter whose operand stack holds stack (an external function's arguments lie on its caller's stack).
 CRunScript *ScriptOf(RS_STACKDATA *stack) {
@@ -416,6 +418,7 @@ struct ZoneTest {
 };
 
 ZoneTest g_test;
+COOP_LOCAL(g_test, "a test's hook or line (this copy's)");
 
 // coop-deadswap: player who goes down, every copy on this tick. Player 1: his life to 0, and the game's own check of it in his step
 // (movechara: CheckLife() <= 0, out of his hit-proof frames) takes him down the co-op way (PlayerGoesDown), as a monster's blow

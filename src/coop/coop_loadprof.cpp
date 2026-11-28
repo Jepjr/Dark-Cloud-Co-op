@@ -6,6 +6,7 @@
 #include <thread>
 
 #include "coop/coop.hpp"
+#include "coop/coop_state.hpp" // R2: COOP_LOCAL
 
 void CoopLoadMark(const char *what) {
     static const bool on = TestEnvOn("DC_COOP_TEST_LOAD_PROFILE");
@@ -22,7 +23,9 @@ void CoopLoadMark(const char *what) {
 
 namespace {
 bool g_load_ran = false;
+COOP_LOCAL(g_load_ran, "this copy's load timings (the log's)");
 bool g_place_changed = false; // (the watcher: a place changed since control last came back)
+COOP_LOCAL(g_place_changed, "this copy's load timings (the log's)");
 }
 
 void CoopLoadTickBegins() {

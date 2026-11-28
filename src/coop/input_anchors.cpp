@@ -19,17 +19,24 @@
 
 #include "coop/netplay.hpp"
 #include "platform/paths.hpp"
+#include "coop/coop_state.hpp" // R2: COOP_LOCAL
 
 bool NetplayMutated(const char *name); // netplay_test.cpp (its header holds game types)
 
 namespace {
 
 std::vector<InputAnchor> g_anchors;
+COOP_LOCAL(g_anchors, "this copy's scripted test input (a test's)");
 std::size_t              g_next = 0;     // the first anchor not yet happened
+COOP_LOCAL(g_next, "this copy's scripted test input (a test's)");
 std::int64_t             g_held = 0;     // script frames held so far
+COOP_LOCAL(g_held, "this copy's scripted test input (a test's)");
 bool                     g_said_wait = false;
+COOP_LOCAL(g_said_wait, "this copy's scripted test input (a test's)");
 int                      g_releases = 0;    // holds let go (CoopInputAnchorsReleases)
+COOP_LOCAL(g_releases, "this copy's scripted test input (a test's)");
 std::int64_t             g_wait_from = 0;   // the frame the anchor began to hold
+COOP_LOCAL(g_wait_from, "this copy's scripted test input (a test's)");
 
 std::string_view Trim(std::string_view text) {
     while (!text.empty() && (text.front() == ' ' || text.front() == '\t')) {
@@ -134,6 +141,7 @@ struct LogTail {
 };
 
 LogTail g_log;
+COOP_LOCAL(g_log, "this copy's scripted test input (a test's)");
 
 // DC_NETPLAY_MUTATE=anchor_hold_leak (input-anchors-tick~leak): the lines after an anchor on the hold's own frame and the
 // link's read ahead past it, as before the 2026-11-04 fix: a frame-0 line shows through the hold.
@@ -345,7 +353,9 @@ struct LogEvent {
 };
 
 LogTail               g_event_log;
+COOP_LOCAL(g_event_log, "this copy's scripted test input (a test's)");
 std::vector<LogEvent> g_events;
+COOP_LOCAL(g_events, "this copy's scripted test input (a test's)");
 
 } // namespace
 

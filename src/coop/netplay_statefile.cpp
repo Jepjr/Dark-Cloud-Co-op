@@ -136,10 +136,15 @@ void StateFileSave(StateFileSpec &spec) {
 
 // The file's header and packed bytes, or false (said why).
 bool          g_state_file_loaded = false; // coop-gatekey52: a state file was put back (NetplayStateFileLoaded)
+COOP_LOCAL(g_state_file_loaded, "this copy's state-file loads (the fixtures' machinery)");
 std::int64_t  g_state_file_tick = -1;      // coop-gatekey52: and the tick it was
+COOP_LOCAL(g_state_file_tick, "this copy's state-file loads (the fixtures' machinery)");
 int           g_state_file_loads = 0;      // coop-warmconvert (WS7 round 4): state files put back so far
+COOP_LOCAL(g_state_file_loads, "this copy's state-file loads (the fixtures' machinery)");
 int           g_state_file_loads_at_job = 0; // and how many before this job's (ServeResetForJob)
+COOP_LOCAL(g_state_file_loads_at_job, "this copy's state-file loads (the fixtures' machinery)");
 std::uint32_t g_state_read_settings = 0; // coop-fixtures: the settings hash the last read state file names (0: an older file)
+COOP_LOCAL(g_state_read_settings, "this copy's state-file loads (the fixtures' machinery)");
 
 bool StateFileRead(const std::string &path, std::string &place, std::uint32_t &sum, std::vector<unsigned char> &packed) {
     std::ifstream in(PathsFromUtf8(path.c_str()), std::ios::binary);
@@ -468,6 +473,7 @@ struct ServeAgree {
     std::int64_t  end_from = -1;            // the tick it ends on
 };
 ServeAgree g_serve_agree;
+COOP_LOCAL(g_serve_agree, "this copy's state-file loads (the fixtures' machinery)");
 
 void ApplyServeRead(int player, const NetCommand &command, std::int64_t tick) {
     // sixlint: the serve harness's pair (a test pair of copies)

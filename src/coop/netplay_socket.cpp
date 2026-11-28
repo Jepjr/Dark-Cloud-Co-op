@@ -21,6 +21,7 @@
 #include <random>
 #include <utility>
 #include <vector>
+#include "coop/coop_state.hpp" // R2: COOP_LOCAL
 
 #if defined(_WIN32)
 extern "C" {
@@ -60,6 +61,7 @@ namespace {
 // A NAT punch's bytes (NetSocketPunch).
 // The last NAT code a Steam guest sent (NetSocketNatHeard).
 std::string g_nat_heard;
+COOP_LOCAL(g_nat_heard, "this copy's sockets, peers and their counts (transport)");
 constexpr char kPunch[4] = {'D', 'C', 'N', 'P'};
 
 struct Address {
@@ -78,6 +80,7 @@ std::uintptr_t           g_socket = kNoSocket;
 constexpr int kNoSocket = -1;
 int           g_socket = kNoSocket;
 #endif
+COOP_LOCAL(g_socket, "this copy's sockets, peers and their counts (transport)");
 
 // coop-six wave 3 (T1, the star: six-players.md D1): a peer per other copy this one links with, by peer index. A joiner has
 // one (the host, peer 0); the host one per joiner. Peer 0 is the one peer every link had before: g_peer, g_peer_steam and
@@ -88,6 +91,7 @@ struct PeerAddr {
     char          text[32] = "";
 };
 PeerAddr g_peers[kNetSocketPeers];
+COOP_LOCAL(g_peers, "this copy's sockets, peers and their counts (transport)");
 
 Address       &g_peer = g_peers[0].udp;
 std::uint64_t &g_peer_steam = g_peers[0].steam;
@@ -96,18 +100,27 @@ char (&g_peer_text)[32] = g_peers[0].text;
 // With no peer given: the sender of the datagram just received, the one kept (a Hello's), and its
 // address as text.
 bool    g_learn = false;
+COOP_LOCAL(g_learn, "this copy's sockets, peers and their counts (transport)");
 Address g_from{};
+COOP_LOCAL(g_from, "this copy's sockets, peers and their counts (transport)");
 Address g_kept{};
+COOP_LOCAL(g_kept, "this copy's sockets, peers and their counts (transport)");
 
 // Over Steam: the sender's SteamID (0: it came by UDP).
 std::uint64_t g_from_steam = 0;
+COOP_LOCAL(g_from_steam, "this copy's sockets, peers and their counts (transport)");
 std::uint64_t g_kept_steam = 0;
+COOP_LOCAL(g_kept_steam, "this copy's sockets, peers and their counts (transport)");
 // coop-sixseats (three seats on one PC): the sender of the last LINK Hello (peer 0's), kept apart from g_kept, which any Hello sets (the
 // lobby's too: HostReceive keeps each lobby message's sender to answer it). NetSocketAnswerLinkHello answers this one.
 Address       g_kept_link{};
+COOP_LOCAL(g_kept_link, "this copy's sockets, peers and their counts (transport)");
 std::uint64_t g_kept_link_steam = 0;
+COOP_LOCAL(g_kept_link_steam, "this copy's sockets, peers and their counts (transport)");
 long          g_keeps = 0;      // (NetSocketKeepSender's calls, any)
+COOP_LOCAL(g_keeps, "this copy's sockets, peers and their counts (transport)");
 long          g_keeps_link = 0; // (and its count at the last link Hello's)
+COOP_LOCAL(g_keeps_link, "this copy's sockets, peers and their counts (transport)");
 
 bool PeerIndexOk(int peer) {
     return peer >= 0 && peer < kNetSocketPeers;
@@ -160,20 +173,28 @@ struct Impair {
 };
 
 Impair g_impair;
+COOP_LOCAL(g_impair, "this copy's sockets, peers and their counts (transport)");
 
 // coop-punchlog: UDP datagrams this socket sent (punches, Hellos, link data) and heard from anyone but the STUN server
 // (punches counted), and the last one's sender, for a NAT join's log (NetSocketUdpCounts).
 // DC_NETPLAY_TEST_NAT_BLOCK=1 (test hook): every datagram but STUN's dropped as it comes, as routers that never let
 // the other side's punch in (the fallback to Steam then carries the link).
 long long g_udp_sent = 0, g_udp_heard = 0;
+COOP_LOCAL(g_udp_heard, "this copy's sockets, peers and their counts (transport)");
+COOP_LOCAL(g_udp_sent, "this copy's sockets, peers and their counts (transport)");
 long long g_udp_resets = 0; // coop-hostquit: WSAECONNRESETs read (a send found the peer's port closed)
+COOP_LOCAL(g_udp_resets, "this copy's sockets, peers and their counts (transport)");
 Address   g_udp_from{};
+COOP_LOCAL(g_udp_from, "this copy's sockets, peers and their counts (transport)");
 // coop-pt1108s (Jep's 11-08 playtest: "port forward open (proven)" on any datagram): a datagram proves the port open only from an
 // address this socket never sent to (a reply to our own punch or Hello comes through the hole we made). g_udp_fresh counts those,
 // g_udp_fresh_from is the last one's sender. DC_NETPLAY_MUTATE=port_proof_any (twin): every datagram counts, as before.
 std::vector<std::pair<std::uint32_t, std::uint16_t>> g_sent_to;
+COOP_LOCAL(g_sent_to, "this copy's sockets, peers and their counts (transport)");
 long long g_udp_fresh = 0;
+COOP_LOCAL(g_udp_fresh, "this copy's sockets, peers and their counts (transport)");
 Address   g_udp_fresh_from{};
+COOP_LOCAL(g_udp_fresh_from, "this copy's sockets, peers and their counts (transport)");
 void NoteSentTo(const Address &to) {
     const auto key = std::make_pair((std::uint32_t) to.address, (std::uint16_t) to.port);
 
@@ -182,7 +203,9 @@ void NoteSentTo(const Address &to) {
     }
 }
 bool      g_test_cut = false; // coop-natonly: NetSocketTestCut, the same drop from a moment on (a link cut mid-play)
+COOP_LOCAL(g_test_cut, "this copy's sockets, peers and their counts (transport)");
 bool      g_steam_codes_only = false; // coop-natonly: NetSocketSteamCodesOnly
+COOP_LOCAL(g_steam_codes_only, "this copy's sockets, peers and their counts (transport)");
 
 // False only when Steam refused the datagram for a full send buffer (coop-steamrate).
 bool SendNow(int peer, const void *data, std::size_t size) {
@@ -222,10 +245,12 @@ namespace {
 // The port the socket is bound to: opened again on it (a NAT code's early open at the title, then the link), it keeps
 // the socket, so the router's mapping a STUN answer and a punch made stays the link's.
 int g_bound_port = 0;
+COOP_LOCAL(g_bound_port, "this copy's sockets, peers and their counts (transport)");
 } // namespace
 
 
 bool g_joiner_ports = false;
+COOP_LOCAL(g_joiner_ports, "this copy's sockets, peers and their counts (transport)");
 
 void NetSocketJoinerPorts(bool on) {
     g_joiner_ports = on;
@@ -378,6 +403,7 @@ namespace {
 
 // coop-apartsync: the end of a test's network blackout (NetSocketBlackout): nothing leaves this copy until then.
 std::atomic<long long> g_blackout_until_ms{0};
+COOP_LOCAL(g_blackout_until_ms, "this copy's sockets, peers and their counts (transport)");
 
 long long SteadyMs() {
     return (long long) std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -394,6 +420,7 @@ void NetSocketBlackout(int ms) {
 // The link's keepalive thread sends too, and the joiner's catch-up receiver sends and reads (netplay.cpp): the send path and the
 // test impairment's held datagrams (Release, from either path) under one lock.
 static std::mutex g_send_lock;
+COOP_LOCAL(g_send_lock, "this copy's sockets, peers and their counts (transport)");
 
 bool NetSocketSend(const void *data, std::size_t size) {
     return NetSocketSendTo(0, data, size);
@@ -606,13 +633,21 @@ namespace {
 // link's socket as it reads (NetSocketReceive), never handed to the link.
 constexpr std::uint32_t kStunCookie = 0x2112A442;
 std::atomic<int>        g_stun_state{0}; // 0 not asked, 1 asking, 2 answered, 3 no answer
+COOP_LOCAL(g_stun_state, "this copy's sockets, peers and their counts (transport)");
 Address                 g_stun_server{};
+COOP_LOCAL(g_stun_server, "this copy's sockets, peers and their counts (transport)");
 unsigned char           g_stun_id[12];
+COOP_LOCAL(g_stun_id, "this copy's sockets, peers and their counts (transport)");
 char                    g_wan[24] = "";
+COOP_LOCAL(g_wan, "this copy's sockets, peers and their counts (transport)");
 int                     g_wan_port = 0;
+COOP_LOCAL(g_wan_port, "this copy's sockets, peers and their counts (transport)");
 int                     g_local_port = 0;
+COOP_LOCAL(g_local_port, "this copy's sockets, peers and their counts (transport)");
 std::thread             g_stun_thread;          // coop-cand58: joined as the game ends (NetSocketStunStop)
+COOP_LOCAL(g_stun_thread, "this copy's sockets, peers and their counts (transport)");
 std::atomic<bool>       g_stun_stop{false};
+COOP_LOCAL(g_stun_stop, "this copy's sockets, peers and their counts (transport)");
 // (its waits, cut short by NetSocketStunStop)
 void StunWait(int ms) {
     for (int waited = 0; waited < ms && !g_stun_stop.load(); waited += 20) {
@@ -945,6 +980,7 @@ namespace {
 // A NAT code's host on this PC's own network (its internet address is this PC's): the LAN port its Hellos go to by
 // broadcast as well, 0 when not looking.
 int g_lan_port = 0;
+COOP_LOCAL(g_lan_port, "this copy's sockets, peers and their counts (transport)");
 } // namespace
 
 void NetSocketLanSearch(int port) {
