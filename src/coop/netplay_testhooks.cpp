@@ -444,7 +444,8 @@ void TestMenuPresses() {
         std::fprintf(stderr, "netplay: test: menu presses count from tick %lld (the lockstep%s)\n", (long long) start,
                      g_test_press_lockstep != kPressLockstepOwn ? ", the host's" : "");
     }
-    if (start < 0 && ((CoopPlainPlay() && CoopPartnerTarget(partner, nullptr, nullptr, nullptr)) || coop::MenuTownWalk())) {
+    if (coop::BodyScope two(coop::PlayerSlot(2)); // (R3 lane D, Jep 11-28: the presses count once player 2's body stands, slot 1, as always read)
+        start < 0 && ((CoopPlainPlay() && CoopPartnerTarget(partner, nullptr, nullptr, nullptr)) || coop::MenuTownWalk())) {
         start = g_link.tick;
         std::fprintf(stderr, "netplay: test: menu presses count from tick %lld\n", (long long) start);
         coop::InventoryTestSeed(); // coop-itemsend: DC_COOP_BAGSEED

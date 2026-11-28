@@ -766,7 +766,7 @@ void CloseWheel(const char *how) {
 }
 
 bool OwnWheels() {
-    return Enabled() && NetplayLocalPlayer() != 0 && CurBody().loaded_chara >= 0 && !CoopWorldsApart() && !Mutated("gamewheel");
+    return Enabled() && NetplayLocalPlayer() != 0 && g_bodies[PlayerSlot(2)].loaded_chara >= 0 && !CoopWorldsApart() && !Mutated("gamewheel"); // (R3 lane D, Jep 11-28: slot 1, as always read)
 }
 
 bool PlayerWheelOpen() {

@@ -1209,6 +1209,8 @@ void StepStarTrade() {
 } // namespace
 
 void PromptApartTradeTick() {
+    BodyScope two(PlayerSlot(2)); // (R3 lane D, Jep 11-28: the apart trade is player 1's and player 2's, her body slot 1, as always read; the star trade its own)
+
     StepApartTrade();
     StepStarTrade(); // coop-six wave 4 (4g)
     StepHostlessAsk(); // coop-six wave 4 (the host-less group, b1)
@@ -1402,6 +1404,8 @@ bool SwapSameZone() {
 // player's member kept. The knocked-out menu (mode 1, his life gone) takes no other player's member: refused. DC_COOP_MUTATE=
 // wheel_apart_plain (twin): the game's own pick, as before.
 int CharaWheelPick(int chara, int knocked_out) {
+    BodyScope two(PlayerSlot(2)); // (R3 lane D, Jep 11-28: the recipe's pick, out of any scope: player 2's body, slot 1, as always read)
+
     if (!Enabled() || UserStatus == nullptr || chara < 0 || chara > 5 || chara == UserStatus->cur_chara) {
         return 0;
     }
@@ -1809,6 +1813,7 @@ void StepSwapQuestion() {
 }
 
 bool MenuCharaAsks(int chara) {
+    BodyScope two(PlayerSlot(2)); // (R3 lane D, Jep 11-28: the recipe's ask, out of any scope: player 2's body, slot 1, as always read)
     // (her menu's view has her member in place, so her picks never name it)
     if (!Enabled() || UserStatus == nullptr || CurBody().loaded_chara < 0 || chara != CurBody().loaded_chara || Mutated("menu_takes_partner")) {
         return false;

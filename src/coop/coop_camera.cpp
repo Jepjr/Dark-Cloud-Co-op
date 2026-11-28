@@ -2336,6 +2336,8 @@ void StandBesideArrival() {
 }
 
 void CameraResetForSession() {
+    BodyScope two(PlayerSlot(2)); // (R3 lane D, Jep 11-28: player 2's camera, slot 1, the one it always reset)
+
     CurCamera().ready = false;
     CurCamera().intro = false;
     CurCamera().idle = 0;
@@ -2464,6 +2466,7 @@ float SteerAngle(int port, float camera) {
 // The cameras are each player's own (out of the checksum), so a step that still reads one parts the copies' world: the tripwire for
 // a step read of a camera (the test's red, DC_NETPLAY_MUTATE=steer_off: the stick read against the copy's own camera).
 void CameraScrambleTick(long long tick) {
+    BodyScope          two(PlayerSlot(2)); // (R3 lane D, Jep 11-28: a test's: player 2's camera, slot 1, as always read)
     static const char *value = TestEnv("DC_COOP_TEST_CAMERA_SCRAMBLE");
     static const bool  on = value != nullptr;
     static const bool  far = on && std::strcmp(value, "far") == 0;

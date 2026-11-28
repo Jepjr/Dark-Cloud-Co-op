@@ -2495,7 +2495,7 @@ bool FullMenuDownOnly() {
 
 bool FullMenuOpenLocal() {
     // Player 1's, from retail's opening on port 1 (port 1 is player 1's: coop-wave2 retired menu_owner).
-    if (!LocalMenusOn() || !CurBody().visible) {
+    if (!LocalMenusOn() || !g_bodies[PlayerSlot(2)].visible) { // (player 2's body, slot 1, as always read; R3 lane D, Jep 11-28)
         return false;
     }
 

@@ -155,8 +155,8 @@ bool SetPick(int player, int chara, MemberWhy why) {
         return false;
     }
     // (players past 2 have no body module of their own yet: their member alone)
-    if (player == 1) {
-        CurOwn().choice = chara;
+    if (player == 1) { // (0-based: player 2's own record; R3 lane D, Jep 11-28)
+        g_own[PlayerSlot(2)].choice = chara;
     }
     return true;
 }
@@ -258,7 +258,7 @@ int OwnBodyChara(int game_chara) {
     if (self == GamePlayer() || Mutated("presence_game_player")) {
         chara = game_chara;
     } else if (self == PartnerPlayer()) {
-        chara = CurBody().loaded_chara;
+        chara = g_bodies[PlayerSlot(2)].loaded_chara; // (the partner body, slot 1, as always read; R3 lane D, Jep 11-28)
     } else if (GamePlayer() < 0 && self == 1) {
         chara = TownPlayerMember(); // (her copy apart off a floor: the game's Toan stands in, her town body is co-op's)
     } else {
@@ -321,7 +321,7 @@ void MembersHeard(int player, int member) {
     }
     if (say) {
         std::fprintf(stderr, "coop-member: heard word written: player %d's member %d, the partner body's pick %d on player %d's copy\n", player, g_member_of[p],
-                     CurOwn().choice, self + 1);
+                     g_own[PlayerSlot(2)].choice, self + 1);
     }
 }
 
@@ -356,6 +356,7 @@ void MembersStateSetApplied() {
 }
 
 void MembersSelfTest() {
+    BodyScope         two(PlayerSlot(2)); // (R3 lane D, Jep 11-28: the partner body's pick and member below are player 2's, slot 1, as always read)
     static int        said_broken[kMaxPlayers + 1] = {-2, -2, -2, -2, -2, -2, -2};
     int *const        said_state = g_said_state;
     static const bool say_states = TestEnvOn("DC_COOP_TEST_MEMBERS");

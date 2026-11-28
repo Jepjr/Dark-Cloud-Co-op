@@ -1643,6 +1643,9 @@ static void FrameCacheLine(std::int64_t tick) {
 }
 
 void DunTestTick(std::int64_t tick) {
+    // (R3 lane D, Jep 11-28: the driver's partner reads below, the swap's and the tick line's, are player 2's body, slot 1, as always read; its user's
+    // own steps open its own scope, Place's)
+    BodyScope          two(PlayerSlot(2));
     static const char *object = TestEnv("DC_COOP_DUNTEST");
     static int         generation = TestJobGeneration();
 

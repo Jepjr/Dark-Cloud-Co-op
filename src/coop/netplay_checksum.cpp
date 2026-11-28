@@ -534,7 +534,7 @@ std::uint32_t Checksum() {
         hash.Add(CharaMain.pos[2]);
     }
 
-    if (CoopPartnerTarget(partner, nullptr, nullptr, nullptr)) {
+    if (coop::BodyScope pair_scope(pair); CoopPartnerTarget(partner, nullptr, nullptr, nullptr)) { // (R3 lane D, Jep 11-28: the pair partner's, as the parts above)
         std::memcpy(g_parts.partner, partner, sizeof g_parts.partner);
         hash.Add(partner[0]);
         hash.Add(partner[1]);

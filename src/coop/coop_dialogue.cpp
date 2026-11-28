@@ -53,7 +53,7 @@ int SpeakerMember() {
     if (CoopWorldsApart()) {
         return UserStatus != nullptr ? UserStatus->cur_chara : -1;
     }
-    return coop::CurBody().loaded_chara;
+    return coop::g_bodies[coop::PlayerSlot(2)].loaded_chara; // (player 2's body, slot 1, as always read; R3 lane D, Jep 11-28)
 }
 
 // text with Toan's name code as member's; whether it had any.
