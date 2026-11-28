@@ -4287,6 +4287,7 @@ int SpotExtWorldCoord(RS_STACKDATA *stack, int count) {
     if (!SpotRun()) {
         return DoorExtQuiet(stack, count);
     }
+    BodyScope user(ScopeSlotOf(g_who)); // (R3 lane D, Jep 11-28: a door run's handler, inside StepDoor: its user's body)
     DoorRun &door = g_doors[g_who - 1];
 
     if (count == 6) {
@@ -4332,6 +4333,7 @@ int SpotExtNpcPos(RS_STACKDATA *stack, int count) {
     if (!SpotRun() || count < 4 || (stack->type == RS_FLOAT ? (int) stack->f : stack->i) != -1) {
         return DoorExtRefused(stack, count);
     }
+    BodyScope user(ScopeSlotOf(g_who)); // (R3 lane D, Jep 11-28: a door run's handler, inside StepDoor: its user's body)
     DoorRun      &door = g_doors[g_who - 1];
     sceVu0FVECTOR at = {SpotFloat(stack + 1), SpotFloat(stack + 2), SpotFloat(stack + 3), 1.0f};
 
@@ -4365,6 +4367,7 @@ int SpotExtCamera(RS_STACKDATA *stack, int count) {
     if (!SpotRun()) {
         return DoorExtRefused(stack, count);
     }
+    BodyScope user(ScopeSlotOf(g_who)); // (R3 lane D, Jep 11-28: a door run's handler, inside StepDoor: its user's body)
     CCameraFollow *camera = g_who >= 2 ? CoopCameraObject() : &MainCamera__4;
     CCharacter    *body = g_who >= 2 ? (CCharacter *) CurBody().chara : &CharaMain;
     sceVu0FVECTOR  pos;
@@ -4610,6 +4613,8 @@ void SpotJumpPose(int player, CCharacter *body) {
 
 // The jump over (landed, or its run stopped): the body's own motion again, as the game picks it.
 void SpotJumpPoseEnd(int player) {
+    BodyScope user(ScopeSlotOf(player)); // (R3 lane D, Jep 11-28: the player's own body; every read below is a body's, player >= 2)
+
     if (Mutated("gap_arc")) {
         return;
     }
@@ -4674,6 +4679,7 @@ int SpotExtSceneStep(RS_STACKDATA *stack, int count) {
     if (!SpotRun()) {
         return DoorExtRefused(stack, count);
     }
+    BodyScope user(ScopeSlotOf(g_who)); // (R3 lane D, Jep 11-28: a door run's handler, inside StepDoor: its user's body)
     if (!GapScene()) {
         return DoorExtRest(stack, count);
     }
@@ -4839,6 +4845,7 @@ void DoorTables(int exts) {
 // A key door's script, beside the game, with the pick as its answer (see above).
 bool StartDoorBeside(const PickEntry &entry) {
     CDungeonEventData &state = NowEventMan->event[Cur().slot];
+    BodyScope          user(ScopeSlotOf(g_who)); // (R3 lane D, Jep 11-28: the picker's body, g_who, as KeyPickAnswer's scope names it)
 
     if (gameTask != GAME_TASK_PLAY || state.event != Cur().event || !state.enabled || state.hold == 0 || DoorOpening(Cur().slot)) {
         PickNote("Nothing to use it on now.");
@@ -5213,6 +5220,7 @@ bool CharaSpotStart(int player, CDungeonEventData *state, int member) {
     }
 
     g_who = player;
+    BodyScope user(ScopeSlotOf(player)); // (R3 lane D, Jep 11-28: the user's body through its run's first step, as the door's tick scopes it)
     DoorTables(std::min(EdEventScript.ext_func_num, kDoorExts));
     door = DoorRun{};
     door.on = true;
@@ -5305,6 +5313,7 @@ bool UraDoorStart(int player, CDungeonEventData *state) {
     const RS_PROG_HEADER *prog = DoorProg();
 
     g_who = player;
+    BodyScope user(ScopeSlotOf(player)); // (R3 lane D, Jep 11-28: the user's body through its run's first step, as the door's tick scopes it)
     DoorTables(std::min(EdEventScript.ext_func_num, kDoorExts));
     door = DoorRun{};
     door.on = true;
@@ -6000,6 +6009,7 @@ bool OpenKeyPickFor(int player, CDungeonEventData *state) {
     // coop-picksound (Jep's 2026-10-28 run: P1 heard her picker close at the cart): the picker's sounds are its player's,
     // heard on that player's copy only. DC_COOP_MUTATE=picksound (twin): nobody's, heard on both, as before.
     SoundOwner sound(Mutated("picksound") ? 0 : player);
+    BodyScope  user(ScopeSlotOf(player)); // (R3 lane D, Jep 11-28: the player's own body; every read below is a body's, player >= 2)
 
     if (Mutated("keypause") || Mutated("keydoor") || !CoopPlainPlay() || HisActionHolds(player) || NowEventMan == nullptr || NowDngMap == nullptr || UserStatus == nullptr) {
         return false;
@@ -6213,6 +6223,7 @@ std::uint16_t KeyPickHeldAfter(int player) {
 bool StepKeyPickBody(int player, const InputPadState &pad);
 
 bool StepKeyPickFor(int player, const InputPadState &pad) {
+    BodyScope  user(ScopeSlotOf(player)); // (R3 lane D, Jep 11-28: the player's own body; every read below is a body's, player >= 2)
     KeyPick   &pick = g_picks[player - 1];
     const bool was_open = pick.open;
 

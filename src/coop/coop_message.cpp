@@ -787,6 +787,7 @@ bool DngMesEnabledHere() {
 
         if (--wait <= 0) {
             wait = 20;
+            BodyScope  pair(PairBodySlot()); // (R3 lane D, Jep 11-28: "presenting" is the pair partner's, her copy's own thirst beside his)
             const int  drawn = on && DngMesShown() ? DngMesDrawn() : -1;
             std::fprintf(stderr, "coop-drymes: p%d clock %lld task %d presenting %d shown %d message %d\n", NetplayLocalPlayer(), (long long) NetplayTestPressClock(), MenuTaskNow(),
                          PartnerPresenting() ? 1 : 0, drawn == kDryLimit || drawn == kDryLow ? 1 : 0, drawn);

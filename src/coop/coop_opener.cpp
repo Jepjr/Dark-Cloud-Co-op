@@ -645,7 +645,8 @@ static bool StartAtla(int player, int active) {
         NowDngMap->atra[index].used = 0;
         NowDngMap->events[active].kind = DNG_EVENT_NONE;
         getAtraToSaveData(p.item, NowDngMap->atra[index].atra_no, SaveData, selectMapNo, UserStatus->cur_floor);
-        float turn = 0.0f;
+        float     turn = 0.0f;
+        BodyScope opener(BodySlotOf(player)); // (R3 lane D, Jep 11-28: the opener's body, as the caller's Interact scope named it)
 
         PartnerPresentAtla(index, NetplayLocalPlayer() != player, &turn);
         p.turn = turn;
@@ -783,6 +784,8 @@ bool PresentStartFor(int player, int active) {
         }
     }
     if (!resident) {
+        BodyScope opener(BodySlotOf(player)); // (R3 lane D: the opener's body, as the caller's Interact scope named it)
+
         PartnerPresentChest(entry, big, p.item, p.refusal == 0, NetplayLocalPlayer() != player);
     }
     std::fprintf(stderr, "coop-opener: player %d opens %s box %d at tick %lld: item %d x%d refusal %d\n", player, big ? "large" : "small", entry,
@@ -854,6 +857,8 @@ static bool StepWorld(int opener, bool resident) {
     bool held_up = false; // the opener holds the item up this tick (retail's frame 79)
 
     if (!resident) {
+        BodyScope body(BodySlotOf(opener)); // (R3 lane D: the opener's body, as PresentStepFor's caller's scope named it)
+
         held_up = PartnerPresentStep(p.kind, p.ticks, !here);
     } else if (p.kind == kPresentAtla) {
         // retail's step 1, its world part: Toan's reach held at its frame 129 (PAL's rule), a member's stance stepped
