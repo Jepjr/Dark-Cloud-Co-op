@@ -830,15 +830,15 @@ void OtherEditors(const Editor **others, bool one) {
     for (int p = 0; p <= coop::kMaxPlayers; p++) {
         others[p] = nullptr;
     }
-    // sixlint: one: the twins' old pair (georama_other_cursor_one, georama_other_hand_one), players 1 and 2 each other's
-    if (local >= 2 && g_own.swapped && g_own.town_mode == ED_MODE_GEORAMA && (local == 2 || !one)) {
+    // (one: the twins' old pair (georama_other_cursor_one, georama_other_hand_one), player 1 and the pair partner each other's)
+    if (local >= 2 && g_own.swapped && g_own.town_mode == ED_MODE_GEORAMA && (local == NetplayPairPartner() || !one)) {
         others[1] = &g_town_editor;
     }
     for (int p = 2; p <= coop::kMaxPlayers; p++) {
         const Own &rec = g_owns[p - 1];
 
-        // sixlint: one: the twins' old pair (above)
-        if (p != local && (!one || (local == 1 && p == 2)) && rec.on && !rec.swapped && !rec.paused && rec.menu == 0) {
+        // (one: the twins' old pair, above)
+        if (p != local && (!one || (local == 1 && p == NetplayPairPartner())) && rec.on && !rec.swapped && !rec.paused && rec.menu == 0) {
             others[p] = &rec.editor;
         }
     }
@@ -2842,7 +2842,7 @@ void CoopGeoramaSyncApply() {
     static const bool two_only = Mutated("georama_set_two_only");
 
     for (int player = 2; player <= coop::kMaxPlayers; player++) {
-        if (two_only && player != 2) { // sixlint: the twin's, player 2's record alone as before
+        if (two_only && player != NetplayPairPartner()) { // (the twin's: the pair partner's record alone, as before)
             continue;
         }
         Own       &record = g_owns[player - 1];
