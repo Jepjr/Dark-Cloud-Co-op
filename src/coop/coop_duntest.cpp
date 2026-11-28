@@ -1202,7 +1202,7 @@ void ApartAtla(int floor, std::int64_t tick) {
             return;
         }
 
-        PutAt(1, NowDngMap->events[event].pos);
+        PutAt(Mutated("apart_put_one") ? 1 : ResidentPlayer(), NowDngMap->events[event].pos); // (coop-chestcam2: the game's player, as above)
         std::fprintf(stderr, "duntest: apart atla: put player %d (chara %d) on atla event %d (ball %d), floor %d\n", NetplayOwnPlayer(),
                      (int) UserStatus->cur_chara, event, NowDngMap->events[event].index, (int) UserStatus->cur_floor);
     }
@@ -1714,7 +1714,10 @@ void DunTestTick(std::int64_t tick) {
             const int role = NetplayOwnPlayer();
 
             g_test.put = true;
-            g_test.who = 1; // (the game's player on this copy)
+            // (the game's player on this copy. coop-chestcam2, Jep 11-28: its resident, not player 1: apart on a floor a joiner's own player
+            // is the game's player (R3 S9b), so 1 put player 2's slot body by the chest and her Cross swung where she stood.
+            // Twin DC_COOP_MUTATE=apart_put_one: 1, as before.)
+            g_test.who = Mutated("apart_put_one") ? 1 : ResidentPlayer();
             const bool placed = Place();
 
             std::fprintf(stderr, "duntest: apart: player %d's copy puts its own player (chara %d) on %s, floor %d: %s\n", role,
