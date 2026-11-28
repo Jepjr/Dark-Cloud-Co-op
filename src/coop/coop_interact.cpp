@@ -3611,7 +3611,54 @@ constexpr int          kSpotJumpTicks = 186; // retail's cutscene for the gaps (
 constexpr float        kSpotJumpHeight = 20.0f;
 
 DoorRun g_doors[kMaxPlayers]; // coop-six: by player number - 1
-COOP_SHARED(g_doors);
+// coop-mainreds (Jep 11-28): a door run's sum, field by field. Summed as raw bytes it read its script stack's padding (RS_STACKDATA's
+// four bytes between type and value, written by the VM's by-value pushes from each copy's own C stack) and its pointers (the event,
+// the VM's prog/code/stack/call pointers, the call frames, the object handles' frames and characters): test_six6's gap jump (player 3's
+// spot run) parted the copies at its first checksum (OUT OF SYNC at 360 on g_doors[2]). Now its values alone: the live stack and call
+// entries (below sp and call_sp) by type, pointers as offsets into the run's own program and stack, a handle by its type and whether
+// it is set. DC_COOP_MUTATE=doors_raw_sum (twin): its raw bytes, as before.
+std::uint32_t DoorSum(int k) {
+    const DoorRun   &d = g_doors[k];
+    const CRunScript &vm = d.vm;
+    state::Fnv        sum;
+    const auto        off = [](const void *p, const void *base) -> long long {
+        return p == nullptr || base == nullptr ? -1 : (long long) ((const char *) p - (const char *) base);
+    };
+
+    sum.Add(d.on), sum.Add(d.started), sum.Add(d.held), sum.Add(d.refusing), sum.Add(d.shown), sum.Add(d.slot), sum.Add(d.item);
+    sum.Add(d.shared), sum.Add(d.ticks), sum.Add(d.on && d.event != nullptr ? d.event->script_no : -1); // (a run off keeps a stale event)
+    if (d.on) {
+        sum.Add(off(vm.sp, d.stack)), sum.Add(off(vm.call_sp, d.call)), sum.Add(off(vm.frame, d.stack)), sum.Add(off(vm.pc, vm.code));
+        sum.Add(vm.end), sum.Add(vm.skip_wait), sum.Add(vm.result);
+        for (const RS_STACKDATA *e = d.stack; vm.sp != nullptr && e < vm.sp && e < d.stack + kDoorStack; e++) {
+            sum.Add(e->type);
+            if (e->type == RS_INT || e->type == RS_FLOAT) {
+                sum.Add(e->i);
+            } else {
+                sum.Add(off(e->type == RS_STR ? (const void *) e->s : (const void *) e->p, e->type == RS_STR ? (const void *) vm.prog : (const void *) d.stack));
+            }
+        }
+        for (const RS_CALLDATA *c = d.call; vm.call_sp != nullptr && c < vm.call_sp && c < d.call + kDoorCalls; c++) {
+            sum.Add(off(c->ret, vm.code)), sum.Add(off(c->frame, d.stack));
+        }
+    }
+    for (const BT_OBJ_HANDLE &h : d.handles) {
+        sum.Add(h.type), sum.Add(h.frame != nullptr), sum.Add(h.character != nullptr);
+    }
+    sum.Add(d.ura), sum.Add(d.action), sum.Add(d.asking), sum.Add(d.down_sent), sum.Add(d.choice), sum.Add(d.committed);
+    sum.Add(d.spot), sum.Add(d.member), sum.Add(d.help), sum.Add(d.jumping), sum.Add(d.landed), sum.Add(d.wl), sum.Add(d.world_pos);
+    sum.Add(d.world_rot), sum.Add(d.world_local), sum.Add(d.arc), sum.Add(d.arc_tick), sum.Add(d.arc_from), sum.Add(d.arc_to);
+    sum.Add(d.scene_file), sum.Add(d.body_cfg), sum.Add(d.rig_cfg), sum.Add(d.motion), sum.Add(d.moving), sum.Add(d.cam), sum.Add(d.motion_tick);
+    sum.Add(d.body_pos), sum.Add(d.body_rot), sum.Add(d.scene_pos), sum.Add(d.scene_rot);
+    if (Mutated("doors_raw_sum")) {
+        state::Fnv raw;
+
+        raw.Bytes(&d, sizeof d);
+        return raw.value;
+    }
+    return sum.value;
+}
+COOP_SHARED_SUM(g_doors, DoorSum);
 void SpotJumpPlace(int player, const DoorRun &door); // coop-xiaogap2 (below)
 void SpotJumpPoseEnd(int player);
 int (*g_door_exts[kDoorExts])(RS_STACKDATA *, int) = {};

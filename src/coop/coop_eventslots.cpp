@@ -1003,7 +1003,24 @@ struct World {
 };
 
 World g_world;
-COOP_SHARED(g_world);
+// coop-mainreds (Jep 11-28): the slot's sum leaves out its cameras' points (from_pos/from_ref: this copy's walk camera as it began;
+// own_pos/own_ref: each watcher's own camera on this copy), and the world camera below is summed by nothing: every camera is each
+// copy's own and out of the checksum (coop-wave3), and these are copied from them as the slot starts. Summed as bytes they parted a
+// copy whose own cameras stood elsewhere (soak3 seed 1000: player 3's copy, back in with its own Georama open, OUT OF SYNC at the
+// change's first checksum). DC_COOP_MUTATE=world_cameras_summed (twin): its raw bytes and the camera's, as before.
+std::uint32_t WorldSum(int) {
+    const World     &w = g_world;
+    coop::state::Fnv sum;
+
+    if (Mutated("world_cameras_summed") && w.on) { // (while it runs: a state file's saved sum is the same either way)
+        sum.Bytes(&w, sizeof w);
+        return sum.value;
+    }
+    sum.Add(w.on), sum.Add(w.tick), sum.Add(w.steps), sum.Add(w.camera_made), sum.Add(w.viewer), sum.Add(w.decided), sum.Add(w.map);
+    sum.Add(w.body_from), sum.Add(w.had_body), sum.Add(w.kept), sum.Add(w.late), sum.Add(w.clock_from), sum.Add(w.held);
+    return sum.value;
+}
+COOP_SHARED_SUM(g_world, WorldSum);
 int   g_dt_frames_shown = 0; // (this copy's draw counts: the tests' lines; out of the state set)
 COOP_LOCAL(g_dt_frames_shown, "this copy's draw counts (a test's line)");
 int   g_dt_frames_hidden = 0;
@@ -1013,7 +1030,16 @@ COOP_LOCAL(g_dt_frames_view, "this copy's draw counts (a test's line)");
 alignas(16) unsigned char g_world_bytes[kSlotBytes] = {};
 COOP_SHARED(g_world_bytes);
 alignas(16) unsigned char g_world_camera[sizeof(CCameraFollow)];
-COOP_SHARED(g_world_camera);
+// (a camera: carried by the set, summed by nothing: WorldSum above)
+std::uint32_t WorldCameraSum(int) {
+    coop::state::Fnv sum;
+
+    if (Mutated("world_cameras_summed") && g_world.on) {
+        sum.Bytes(g_world_camera, sizeof g_world_camera);
+    }
+    return sum.value;
+}
+COOP_SHARED_SUM(g_world_camera, WorldCameraSum);
 alignas(16) unsigned char g_view_camera[sizeof(CCameraFollow)];
 COOP_LOCAL(g_view_camera, "a watcher's view camera made from this copy's camera (draw only)");
 bool               g_view_camera_made = false;
@@ -1419,6 +1445,16 @@ bool CoopDayTransStart() {
     if (EdEventData == nullptr) {
         return true;
     }
+    // Test hook (DC_COOP_TEST_DAYTRANS_OWN_CAMERA=1, coop-mainreds): on player 2's copy alone, its walk camera stands 25 aside as the slot
+    // starts (a copy's own camera elsewhere, as soak3 seed 1000's copy back in with its Georama open): the slot copies it as it begins.
+    if (TestEnvOn("DC_COOP_TEST_DAYTRANS_OWN_CAMERA") && NetplayLocalPlayer() == 2) {
+        sceVu0FVECTOR pos;
+
+        MainCamera.GetPos(pos);
+        pos[0] += 25.0f;
+        MainCamera.SetPos(pos);
+        std::fprintf(stderr, "coop-daytrans: test: this copy's walk camera stands 25 aside at link tick %lld\n", (long long) NetplayLinkTick());
+    }
     // Its watchers: the players here free on this tick.
     char said[256] = {};
     int  at = 0;
@@ -1557,7 +1593,7 @@ void CoopDayTransTick() {
                          (long long) NetplayLinkTick());
         }
     }
-    // Test hook (DC_COOP_TEST_DAYTRANS_ASK=busy:<n> | apart:<n> | question:<n> | clock:<n> | menus | free; coop-daytrans2, x-town-daytrans): once the state file is back, on the first tick player n
+    // Test hook (DC_COOP_TEST_DAYTRANS_ASK=busy:<n> | apart:<n> | question:<n> | clock:<n> | menus | free | free@<tick>; coop-daytrans2, x-town-daytrans): once the state file is back, on the first tick player n
     // (1 up) is busy with anything (CoopTownPlayerBusy: a talk, a shop, a chest's message ...), or every present player is free with two or more here,
     // the clock to just before dusk and the change asked for, every copy alike (anchored on that state, not a tick).
     if (static const char *const ask = TestEnv("DC_COOP_TEST_DAYTRANS_ASK"); ask != nullptr && *ask != '\0' && SaveData != nullptr &&
@@ -1592,7 +1628,8 @@ void CoopDayTransTick() {
                 }
             }
             why = here >= 2 && in == here ? "every player in a menu" : nullptr;
-        } else if (!asked && std::strcmp(ask, "free") == 0) {
+        } else if (!asked && std::strncmp(ask, "free", 4) == 0 && (ask[4] == '\0' || (ask[4] == '@' && NetplayStateFileLoaded() && NetplayLinkTick() >= std::atoll(ask + 5)))) {
+            // (free@<tick>: not before that link tick, a state file back (not in its making): coop-mainreds, a copy's own cameras turned first)
             int here = 0;
             int idle = 0;
 
