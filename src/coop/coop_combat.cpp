@@ -4714,15 +4714,15 @@ bool BothDown() {
 // and its menu's key step, CharaChangeKey): true ends it as a cancel does, and the game's own check of his life then takes
 // him down (coop::PlayerGoesDown). The same game state on both copies, so the same tick on both. Before this, her copy
 // showed his menu over black (the menu draws over a frame the game captured as it opened, and her copy never drew that
-// frame) and her Xiao never came. DC_COOP_MUTATE=ko_stays (twin): his menu stays, as before.
+// frame) and her Xiao never came. (R3, Jep 11-27: its twin ko_stays is gone: no row ever went red under it; the case needs player 1
+// knocked out alone, the game's member menu up, and then a join, which no fixture stages.)
 bool CoopKnockoutEndsForPartner() {
     using namespace coop;
 
     if (!Enabled() || (gameTask != GAME_TASK_DEAD_CHANGE_CHARA && gameTask != GAME_TASK_CHARA_SELECT_LOOP) || UserStatus == nullptr ||
         UserStatus->hp[UserStatus->cur_chara] > 0 || !NetplayConfigured() || CoopWorldsApart() || !NetplayPartnerLinked() ||
         // (R3 S3: the pair partner's body, by its slot: it read slot 1 outside any scope, player 2's whoever linked)
-        NetplayPairPartner() < 2 || NetplayPairPartner() > kMaxPlayers || g_bodies[PlayerSlot(NetplayPairPartner())].down > 0 ||
-        Mutated("ko_stays")) {
+        NetplayPairPartner() < 2 || NetplayPairPartner() > kMaxPlayers || g_bodies[PlayerSlot(NetplayPairPartner())].down > 0) {
         return false;
     }
 

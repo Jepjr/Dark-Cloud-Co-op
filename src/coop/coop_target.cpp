@@ -475,8 +475,8 @@ void CMonstorUnit::CheckViewLevel() {
 // coop: gaps2
 // Retail's, with the partner as a second body: a monster stepping into either player stops, so the
 // monsters crowd round the partner as they do round the player instead of walking through it. The
-// partner counts while it is on the floor and standing (CoopPartnerTarget). DC_COOP_MUTATE=monster_body
-// leaves the partner out, for the test's twin.
+// partner counts while it is on the floor and standing (TargetPoseOf). (R3, Jep 11-27: its twin monster_body is gone: no row ever
+// went red under it, and no log line says where a monster stopped; a twin no test proves claims a check nobody has.)
 namespace {
 
 // Whether the current monster's step from position by displacement runs into a player standing at
@@ -531,7 +531,7 @@ void CMonstorUnit::MoveCheck2() {
 
     // coop-six wave 2d and R3 S3: and into every other player's body standing on the floor, by player (TargetPoseOf; it was slot 1
     // outside any scope, then the seats).
-    for (int player = 1; !stopped && !coop::Mutated("monster_body") && player <= coop::kMaxPlayers; player++) {
+    for (int player = 1; !stopped && player <= coop::kMaxPlayers; player++) {
         bool globals = true;
 
         if (coop::TargetPoseOf(player, partner_position, nullptr, nullptr, nullptr, &globals) && !globals && !coop::PlayerDown(player)) {
