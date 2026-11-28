@@ -198,7 +198,7 @@ void PartyTestHooks(bool apply) {
             PortWeaponFxSlotSet(std::atoi(slot));
             std::fprintf(stderr, "coop: party test hooks: weapon element slot %d\n", PortWeaponFxSlot());
         }
-        std::printf("coop: party test hooks applied: party %d, choice %d, player life %d/%d\n", (int) UserStatus->party_size, CurOwn().choice,
+        std::printf("coop: party test hooks applied: party %d, choice %d, player life %d/%d\n", (int) UserStatus->party_size, g_own[PlayerSlot(2)].choice,
                     (int) UserStatus->hp[UserStatus->cur_chara], (int) UserStatus->max_hp[UserStatus->cur_chara]);
     }
 }
@@ -1373,6 +1373,8 @@ namespace coop {
 // fixture was taken with the grant in its save already, so without this a row starting from it (and its standin_weapon
 // twin, no grant) would see the maker's grant, not its own. The host alone, before its checkpoint: a joiner takes it.
 void StandInRegrantAfterLoad() {
+    BodyScope pair(PairBodySlot()); // (R3 lane D, Jep 11-28: the pair partner's stand-in, the body the test's state load gives one)
+
     if (!TestEnvOn("DC_COOP_TEST_STANDIN_REGRANT") || UserStatus == nullptr || CurBody().loaded_chara <= 0) {
         return;
     }
@@ -1652,6 +1654,8 @@ bool Load(int chara) {
 // pixels at her copy's addresses. As the town does (CoopTownSnapshotTexturesOut / Applied): those entries out before the
 // registry is made again, her model loaded again after it. DC_COOP_MUTATE=partner_stale_tex (twin): left as it was.
 void PartnerSnapshotTexturesOut() {
+    BodyScope two(PlayerSlot(2)); // (R3 lane D, Jep 11-28: player 2's body, slot 1: its blocks are the game's fixed 0x34/0x35)
+
     if (Mutated("partner_stale_tex") || CurBody().chara == nullptr) {
         return;
     }
@@ -2434,6 +2438,7 @@ void WalkInFarTrack(bool far) {
 } // namespace
 
 bool coop::OtherBeyondClip() {
+    BodyScope  two(PlayerSlot(2)); // (R3 lane D, Jep 11-28: player 2's body, the one CoopDraw draws outside its players 3-6 loop)
     const bool far = OtherBeyondClipDecide();
 
     WalkInFarTrack(far);
@@ -2583,7 +2588,8 @@ void CoopDrawShadow() {
         body->Draw();
     }
 
-    CoopPerfScope perf(kCoopPerfDraw); // coop: perf
+    CoopPerfScope   perf(kCoopPerfDraw); // coop: perf
+    coop::BodyScope two(coop::PlayerSlot(2)); // (R3 lane D, Jep 11-28: player 2's body's shadow, as CoopDraw draws her outside its players 3-6 loop)
     if (!CurBody().visible || BtActStatus.shadow_visible == 0 || (coop::ActorLocalIndex() == 0 && coop::OtherBeyondClip()) ||
         coop::EntrancePartnerHidden()) { // coop-pt1109b: past the draw distance; coop-entrance2: before her beam
         return;
@@ -2876,7 +2882,9 @@ namespace coop {
 // beside the player), no pick (choice -1), nobody lying down or getting up, each stand-in's life full,
 // no swing, shot, chest opening or swap button held. The wheel closes with WheelResetForSession.
 void PartyResetForSession() {
-    Partner fresh;
+    // (R3 lane D, Jep 11-28: player 2's record, slot 1, the one it always reset; players 3-6's are not reset here, a gap left with its own row)
+    BodyScope two(PlayerSlot(2));
+    Partner   fresh;
 
     fresh.chara = CurBody().chara;
     fresh.tex_anime = CurBody().tex_anime;
@@ -2928,7 +2936,9 @@ bool CoopPartyFileWrite(const std::filesystem::path &save_directory) {
     };
 
     put(kPartyMagic);
-    put((std::uint32_t) (coop::CurOwn().choice >= 0 ? coop::CurOwn().choice : 0xFF));
+    const int two = coop::g_own[coop::PlayerSlot(2)].choice; // (R3 lane D, Jep 11-28: player 2's pick first, players 3-6's below)
+
+    put((std::uint32_t) (two >= 0 ? two : 0xFF));
     put(kPartyMoreMagic);
     put(kPartyLayout);
     put((std::uint32_t) (coop::kMaxPlayers - 2));
@@ -2981,7 +2991,7 @@ bool CoopPartySave(const std::filesystem::path &save_directory) {
         return false;
     }
 
-    std::printf("coop: pad 2's pick %d saved beside the slot\n", coop::CurOwn().choice);
+    std::printf("coop: pad 2's pick %d saved beside the slot\n", coop::g_own[coop::PlayerSlot(2)].choice);
     return true;
 }
 
@@ -3076,7 +3086,7 @@ void CoopPartyLobbyPicks(int host, int guest, bool new_game) {
         coop::SetPick(1, guest, coop::MemberWhy::kLoad);
     }
     std::fprintf(stderr, "lobby: picks applied: player 1 plays %d (asked %d), player 2's pick %d (asked %d)\n", status != nullptr ? status->cur_chara : -1, host,
-                 coop::CurOwn().choice, guest);
+                 coop::g_own[coop::PlayerSlot(2)].choice, guest);
 }
 
 namespace coop {
@@ -3278,8 +3288,8 @@ bool CoopHitValueCulled(const void *slot, const float *world) {
 namespace {
 // coop-drawwrite: this copy's own player, as this copy draws the floor round it (her body on her copy).
 void OwnPlayerAt(float *own) {
-    if (coop::ActorLocalIndex() == 1) {
-        sceVu0CopyVector(own, coop::CurBody().pos);
+    if (coop::ActorLocalIndex() == 1) { // (player 2's copy: her body, slot 1; R3 lane D, Jep 11-28)
+        sceVu0CopyVector(own, coop::g_bodies[coop::PlayerSlot(2)].pos);
     } else {
         coop::PlayerDrawnAt(own);
     }
@@ -3373,7 +3383,7 @@ void CoopDormantTrace(int i, bool drawn) {
                  "coop-detail: monster %d asleep, %s on this copy, %.0f from this copy's player (detail %s%.0f), %.0f from player 1 and %.0f from player 2, motion %d "
                  "time %.3f, draw %d, link tick %lld\n",
                  i, drawn ? "drawn" : "hidden", DistVector(own, at), std::isinf(detail) ? "all, " : "", std::isinf(detail) ? 0.0f : detail, DistVector(CharaMain.pos, at),
-                 coop::CurBody().visible ? DistVector(coop::CurBody().pos, at) : -1.0f, chara.motion_no, motion != nullptr ? motion->state.time : -1.0f, ++draws,
+                 coop::g_bodies[coop::PlayerSlot(2)].visible ? DistVector(coop::g_bodies[coop::PlayerSlot(2)].pos, at) : -1.0f, chara.motion_no, motion != nullptr ? motion->state.time : -1.0f, ++draws,
                  (long long) NetplayLinkTick());
 }
 

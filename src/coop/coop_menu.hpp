@@ -102,5 +102,4 @@ void MenuGameHelpDrawn(int flag, int message);
 // coop_combat.cpp: player 2's own item use and weapon equip.
 namespace coop {
 bool MenuPartnerUseItem(int item);
-void MenuPartnerEquip(int slot);
 } // namespace coop

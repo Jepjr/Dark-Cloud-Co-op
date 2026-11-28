@@ -818,6 +818,8 @@ bool MenuPartnerAway() {
     }
 
     if (g_state.rejoin && !g_state.away) {
+        BodyScope two(PlayerSlot(2)); // (R3 lane D, Jep 11-28: this menu's leave and rejoin are player 2's, her body put back beside him)
+
         g_state.rejoin = false;
         PlaceBesidePlayer("menu: P2 rejoins the floor");
     }

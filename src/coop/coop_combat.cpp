@@ -4463,10 +4463,6 @@ bool MenuPartnerUseItem(int item) {
     UseItem(item);
     return ItemCount(item) < before;
 }
-
-void MenuPartnerEquip(int slot) {
-    Equip(slot);
-}
 } // namespace coop
 
 namespace coop {
