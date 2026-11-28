@@ -101,6 +101,7 @@ struct ScriptMenu {
 // the end command its sender. Two players' menus are open at once, each made and stepped on its own opener's copy.
 // DC_COOP_MUTATE=scriptmenu_one_record (twin): one record for everyone, as before.
 ScriptMenu g_menus[coop::kMaxPlayers];
+COOP_CARRIED(g_menus, "script menu", "a menu opened apart (local), the sender's; the rest is made and stepped on its opener's copy");
 
 ScriptMenu &MenuOf(int player) {
     if (Mutated("scriptmenu_one_record") || player < 1 || player > coop::kMaxPlayers) {

@@ -272,6 +272,7 @@ struct OpenPose {
 };
 
 OpenPose g_pose;
+COOP_LOCAL(g_pose, "a test's log line (LogPose): the opening's pose as drawn");
 
 // The skeleton's root (the partner frame's first child) in the world; false without one.
 bool BodyMatrix(sceVu0FMATRIX matrix) {
@@ -402,6 +403,7 @@ struct ChestItem {
     float          bob = -PI;
 };
 ChestItem g_chest_items[kMaxPlayers];
+COOP_LOCAL(g_chest_items, "this copy's held-up chest items (frames: presentation)");
 
 ChestItem &ItemOf() {
     return g_chest_items[Mutated("item_one_a_copy") ? kPartnerSlot : CurSlot()]; // sixlint: the twin's one item a copy (the partner slot's)
@@ -410,6 +412,7 @@ constexpr int kItemFileBytes = 1024 * 1024;
 constexpr int kItemQuads = 0x10000;
 
 OpeningFx *g_fx = nullptr;
+COOP_LOCAL(g_fx, "this copy's chest opening presentation (heap effects and models: presentation)");
 
 // coop-six6 (the others' copies, any number of openers at once): each opening's own glow and box state, by body slot; the models are
 // g_fx's, shared, posed for each opening as it is drawn (its effect kind, its effect frame, its box). Draw only, never in the state set.
@@ -865,6 +868,7 @@ constexpr int   kAtlaFadeTicks = 17;   // coop-atlacross: its fade after the ope
 constexpr float kAtlaFront = 9.4f; // coop-openpos: where retail's Atla pose stands the body, in front of the ball (TakeAtla)
 
 AtlaFx *g_atla = nullptr;
+COOP_LOCAL(g_atla, "this copy's Atla presentation (heap effects and models: presentation)");
 // coop-actorswap: the way she faces through her Atla, and the effect's turn toward her (radians about y), set by TakeAtla.
 // coop-six6 (B4: Atlas per player): every field of the partner's Atla pose below is one record per body slot (g_atla_poses, by slot;
 // AtlaOf(): the body in scope's), so players 3-6 take Atlas in their own bodies as player 2 does. Outside any scope the partner slot's,
@@ -1501,6 +1505,7 @@ struct KeyFx {
 };
 
 KeyFx *g_key = nullptr;
+COOP_LOCAL(g_key, "this copy's key presentation (heap frames and camera: presentation)");
 
 void FreeKeyModel() {
     if (g_key != nullptr && g_key->item != nullptr) {
@@ -3358,6 +3363,7 @@ bool UseGateKey(const PickEntry &entry) {
 
 int  ScriptWantedItem(int script_no); // (below)
 bool g_item_scene_go = false;        // pt1111c: StartPickedItemScene's own start (every player said yes)
+COOP_LOCAL(g_item_scene_go, "a call's: true only inside StartPickedItemScene");
 
 // Any other slot: its script in item mode, as InteractItem starts it, with her pick as the window's answer.
 bool StartWithAnswer(const PickEntry &entry) {
@@ -3664,13 +3670,17 @@ void SpotJumpPoseEnd(int player);
 int (*g_door_exts[kDoorExts])(RS_STACKDATA *, int) = {};
 COOP_SHARED(g_door_exts);
 bool g_door_refused = false;
+COOP_LOCAL(g_door_refused, "a call's: a door step's refusal, false again at each StepDoor");
 
 // coop-choosing: every door step goes through a wrapper (DoorWrap<N>) that does nothing once a back-half door's run has reached its
 // scene (g_door_mute), so none of the scene's steps run beside the game before the run stops at its next wait.
 int (*g_door_real[kDoorExts])(RS_STACKDATA *, int) = {};
+COOP_LOCAL(g_door_real, "this copy's code addresses (made at a run's start or its first step here; pointers are never summed)");
 bool g_door_mute = false;
+COOP_LOCAL(g_door_mute, "a call's: within one StepDoor, false after it");
 
 int g_door_ext_now = -1; // coop-xiaogap: the ext a step is in (the refusal's line names it)
+COOP_LOCAL(g_door_ext_now, "a call's: the ext a door step is in");
 
 template <int N>
 int DoorWrap(RS_STACKDATA *stack, int count) {
@@ -4425,6 +4435,7 @@ struct GapPack {
     char           file[64] = {};
 };
 GapPack g_gap_pack[kMaxPlayers + 1]; // [1] player 1's body (pinned), [2..6] players 2-6's bodies (heap; coop-six6), [0] the jumper's camera rig (heap)
+COOP_LOCAL(g_gap_pack, "this copy's loaded jump packs (heap models, the camera rig's: presentation)");
 
 bool GapPackRead(GapPack &p, const char *file, bool pinned) {
     if (p.pack == nullptr) {
@@ -5008,6 +5019,7 @@ bool ShowGateOpen(int slot) {
 }
 
 std::uint16_t g_bonedoor_buttons = 0; // coop-choosing: the bonedoor hook's presses on the game's pad (BoneDoorTestButtons)
+COOP_LOCAL(g_bonedoor_buttons, "a test's hook (the bonedoor presses)");
 
 // coop-choosing (Jep 11-12, ura: the back half of a floor). A floor's back half (UraDungeonMap, built with the floor) is reached by
 // its door (an "ura" slot: program 200, or Moon Sea's 201): its item unlocks it (d01-d07's program 200: the window, a message,
@@ -5031,6 +5043,7 @@ struct UraOpen {
 UraOpen g_ura_open{};
 COOP_CARRIED(g_ura_open, "ura open", "whole: the back halves unlocked");
 int     g_ura_applied_build = -1; // the floor build the unlock was last put on (or made on: UraUnlocked)
+COOP_LOCAL(g_ura_applied_build, "this copy's: the floor build it last put the unlock on (NetplayFloorBuilds counts this copy's builds)");
 
 bool UraSlotIn(int dungeon, int floor) {
     return dungeon >= 0 && dungeon < 8 && floor >= 0 && floor < 128;
@@ -5040,7 +5053,9 @@ bool UraSlotIn(int dungeon, int floor) {
 constexpr int kUraFaked[] = {kExtMesMake, kExtMesClose, kExtMesNextPage, kExtMesAutoSet, kExtMesTail, kExtMesPos, kExtMesSpeed,
                              kExtMesCursor, kExtMesComplete, kExtMesWait, kExtMesClosed, kExtPadDown, kExtPadOn, kExtApad};
 int (*g_ura_saved[std::size(kUraFaked)])(RS_STACKDATA *, int) = {};
+COOP_LOCAL(g_ura_saved, "this copy's code addresses (the ext table's own handlers kept aside)");
 int (**g_ura_table)(RS_STACKDATA *, int) = nullptr;
+COOP_LOCAL(g_ura_table, "a pointer to the ext table (this copy's address)");
 
 void UraAutoOff() {
     if (g_ura_table == nullptr) {
@@ -7141,6 +7156,7 @@ void KeyWindowColumn(CTexture *board, int x, int y, int width, int u, int u_widt
 
 // coop-keylook: each player's window starts again (the game's fade in) when it next opens.
 bool g_key_window_fresh[kMaxPlayers] = {true, true, true, true, true, true};
+COOP_LOCAL(g_key_window_fresh, "this copy's drawing: the key pick window's draw start (presentation)");
 
 bool DrawKeyWindow(const KeyPick &pick, int player, int local) {
     if (Mutated("keypicktext") || pick.count <= 0 || !LoadKeyWindow()) {
@@ -7812,6 +7828,7 @@ bool ReviveTakesCross(int player) {
 
 namespace {
 int g_revive_cross_word[kMaxPlayers] = {}; // 0 none, 1 the revive's, 2 the game's own (the press's tick)
+COOP_SHARED(g_revive_cross_word); // R2 5c (Jep 11-28): a Cross's word, set by the combat step and taken by the revive question's, every copy alike
 } // namespace
 
 void ReviveCrossDecided(int player, bool revive) {
@@ -8010,6 +8027,7 @@ struct GapRig {
     int            mark_after = 0; // (coop-gapmark: the trace's mark lines after the jump)
 };
 GapRig g_gap_rig;
+COOP_LOCAL(g_gap_rig, "this copy's jump camera rig (draw only)");
 
 bool GapRigLoad(const DoorRun &door) {
     GapRig &r = g_gap_rig;

@@ -1,6 +1,7 @@
 // coop-readyscreen: the one ready check for story starts and item scenes (see coop_ready.hpp).
 
 #include "coop/coop_ready.hpp"
+#include "coop/coop_state.hpp"
 
 #include "coop/coop.hpp" // TestEnv
 
@@ -12,8 +13,11 @@ namespace coop::ready {
 namespace {
 
 Session g_session;
+COOP_CARRIED(g_session, "ready", "an open story start's rows, questions and hand (while one is asked)");
 bool    g_open = false;
+COOP_CARRIED(g_open, "ready", "whether one is open (the carried part opens it)");
 Session g_last; // the last closed session's statuses (Accepted after Decide, for the caller's start)
+COOP_SHARED(g_last);
 
 // DC_WORLDS_MUTATE (the twins'): ready_no_autostart (every accept does not start it by itself), ready_start_now_off (START NOW
 // takes nothing), ready_cancel_starts (CANCEL starts with the accepted, as a START NOW), ready_status_frozen (no answer changes a

@@ -1,5 +1,6 @@
 #include "coop/game_ns.hpp"
 #include "coop/coop_dialogue.hpp"
+#include "coop/coop_state.hpp"
 
 #include <cstdio>
 #include <map>
@@ -41,6 +42,7 @@ struct Swapped {
 };
 
 std::map<std::pair<const ClsMes *, int>, Swapped> g_lines;
+COOP_LOCAL(g_lines, "a cache: each line made again from the file's text and her member when either changes");
 
 // Player 2's member: in a town or building the one pad 2 plays there; on a floor her copy's player while apart (she
 // became it), else her partner.

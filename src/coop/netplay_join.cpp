@@ -1,6 +1,7 @@
 // netplay_join.cpp: a joiner's way in: the join load and preload, and the star join the host serves.
 // (R0, Jep 11-26: out of netplay.cpp, no behaviour change.)
 #include "coop/netplay_internal.hpp"
+#include "coop/coop_state.hpp"
 
 namespace netplay_internal {
 
@@ -69,6 +70,7 @@ std::uint32_t GetWord(const std::vector<unsigned char> &in, std::size_t &at) {
 // is one pair today: the joiner is the copy that is not the host's, so the host's copy (player 1, or not yet linked) names its
 // one peer's seat, 2, and the joiner's copy itself. A join that names its seat (more players) gives it here.
 int g_star_join_player = 0; // coop-six wave 4 (4f): the host serving a star join: its joiner's player (StarJoinServe)
+COOP_LOCAL(g_star_join_player, "a scope's: the joiner a star join's serve is for");
 } // namespace
 namespace netplay_internal {
 
@@ -462,6 +464,7 @@ constexpr std::uint8_t  kJoinPreloads = 5;    // the host's Hello: take my check
 } // namespace
 namespace netplay_internal {
 std::int64_t g_mode_frames = 0; // coop-splitcard: this mode's frames begun (NetplayFrameStart), 0 again as a mode ends
+COOP_LOCAL(g_mode_frames, "this copy's frames in its mode (the link's machinery)");
 
 bool PreloadOn() {
     return !NetplayMutated("beside_after_card");
@@ -668,6 +671,7 @@ struct PreloadStar {
     PieceSender                           pieces;
 };
 PreloadStar                g_preload_star[kNetSocketPeers];
+COOP_LOCAL(g_preload_star, "the join's machinery: the host's preload sends to each joiner");
 
 void PreloadStarAck(const Ack &ack) {
     const int k = g_link.cur_peer;
@@ -1616,6 +1620,7 @@ void StarJoinServeOne(StarJoin &sj) {
 }
 
 int g_sj_swapped = 0; // (the peer whose join is swapped in for a datagram of its: StarJoinDatagram)
+COOP_LOCAL(g_sj_swapped, "a call's: the peer whose join is swapped in for a datagram");
 } // namespace
 namespace netplay_internal {
 

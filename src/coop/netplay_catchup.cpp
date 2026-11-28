@@ -1,6 +1,7 @@
 // netplay_catchup.cpp: catch-up and replay: the recording, checkpoints, the solo play, the lockstep's start and the catch ticks.
 // (R0, Jep 11-26: out of netplay.cpp, no behaviour change.)
 #include "coop/netplay_internal.hpp"
+#include "coop/coop_state.hpp"
 
 namespace netplay_internal {
 
@@ -77,6 +78,7 @@ bool CatchupArmed() {
 // coop-housemerge: a building's interior set up on this copy (NetplayInteriorStarted), not yet taken as a catch-up's tick 0:
 // the host as it took its building-start checkpoint, a joiner as it took that checkpoint's state again inside.
 bool g_building_started = false;
+COOP_LOCAL(g_building_started, "the catch-up's machinery: this copy is where the catch-up's tick 0 is (a building)");
 
 // coop-housemerge: building is the building-start checkpoint, taken as the host alone inside a town's building has its
 // interior set up (NetplayInteriorStarted): the state now, going to this town (leave_map, no event) and from there in by
@@ -201,6 +203,7 @@ int CheckpointBuilding(const std::vector<unsigned char> &state) {
 // coop-snapshot: a floor started on this copy ("go dungeon": the party is on the floor, under control), not yet taken as
 // a catch-up's tick 0.
 bool g_floor_started;
+COOP_LOCAL(g_floor_started, "the catch-up's machinery: this copy took the floor's checkpoint");
 } // namespace netplay_internal
 namespace {
 
@@ -669,6 +672,8 @@ void TripFrameStart() {
 // start, moved to J); the pads' routing (previous, the menu's owner) goes on as the catch-up left it, alike on both.
 // WS5: the tick and the time the held log lines of his lockstep go out (EnterLockstep); -1 none held.
 std::int64_t g_log_hold_tick = -1, g_log_hold_by = 0;
+COOP_LOCAL(g_log_hold_by, "a log's hold (wall clock)");
+COOP_LOCAL(g_log_hold_tick, "a log's hold: the tick the held lines go out");
 
 void LogHoldEnd() {
     if (g_log_hold_tick >= 0) {
@@ -2027,6 +2032,7 @@ bool NetplayCatchingUp() {
 // none of it was shown, so it is not shown from the middle: black through the sync, and both copies play it from its start
 // (its word 0). The floor's key, -1000 none (NetplayArrivalHold notes it).
 int g_own_black_key = -1000;
+COOP_LOCAL(g_own_black_key, "this copy's own floor arrival's black (presentation)");
 
 int OwnFloorKey() {
     return UserStatus != nullptr ? selectMapNo * 256 + UserStatus->cur_floor : -1000;

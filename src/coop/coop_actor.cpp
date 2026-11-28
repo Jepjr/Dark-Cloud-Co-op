@@ -97,6 +97,7 @@ struct Swapped {
     std::optional<SoundOwner> sound;
     std::optional<MessageBy>  message;
 } g_swap;
+COOP_LOCAL(g_swap, "one swap's: the resident's values, put back before the swap's call returns (nothing between ticks)");
 
 bool Leak() {
     static const bool leak = Mutated("actorswap_leak");
@@ -215,13 +216,16 @@ void ExchangePurse(int index) {
     PartnerSetGilda(resident);
 }
 
+// The sequences held (every copy alike: taken and released in the lockstep's step), as fixed records so the state set carries
+// them and the checksum compares them (R2 5c, Jep 11-27: a std::vector of std::string before, in neither).
 struct Waiting {
-    std::string sequence;
-    int         holder = -1;
-    int         waiter = -1;
+    char sequence[32] = {}; // (empty: the record is free)
+    int  holder = -1;
+    int  waiter = -1;
 };
 
-std::vector<Waiting> g_sequences;
+Waiting g_sequences[8];
+COOP_SHARED(g_sequences);
 
 } // namespace
 
@@ -307,7 +311,9 @@ namespace {
 
 // Per copy, never state: the kinds this copy last sent for each player it runs, and the link tick it sent them on.
 std::uint8_t g_menu_sent[kMaxPlayers] = {};
+COOP_LOCAL(g_menu_sent, "the kinds this copy last sent for each player it runs (per copy, never state)");
 std::int64_t g_menu_sent_at[kMaxPlayers] = {};
+COOP_LOCAL(g_menu_sent_at, "the link tick this copy sent them on (per copy, never state)");
 // A command sent waits its input delay before it applies; one not applied after this (a state load put other bits) goes again.
 constexpr std::int64_t kMenuResendTicks = 120;
 bool         g_menu_handler = false;
@@ -830,8 +836,14 @@ int ActorUseItem(int index, int item, bool quick) {
 }
 
 bool ActorSequenceTake(const char *sequence, int index) {
+    Waiting *free = nullptr;
+
     for (Waiting &w : g_sequences) {
-        if (w.sequence != sequence) {
+        if (w.sequence[0] == 0) {
+            free = free != nullptr ? free : &w;
+            continue;
+        }
+        if (std::strncmp(w.sequence, sequence, sizeof w.sequence) != 0) {
             continue;
         }
         if (w.holder == index) {
@@ -844,24 +856,32 @@ bool ActorSequenceTake(const char *sequence, int index) {
         return false;
     }
 
-    g_sequences.push_back({sequence, index, -1});
+    if (free == nullptr) { // (more held at once than records: refused, said)
+        std::fprintf(stderr, "actor: %s refused: every sequence record is held\n", sequence);
+        return false;
+    }
+    *free = Waiting{};
+    std::snprintf(free->sequence, sizeof free->sequence, "%s", sequence);
+    free->holder = index;
     return true;
 }
 
 void ActorSequenceRelease(const char *sequence, int index) {
-    for (std::size_t i = 0; i < g_sequences.size(); i++) {
-        if (g_sequences[i].sequence == sequence && g_sequences[i].holder == index) {
-            if (g_sequences[i].waiter >= 0) {
-                std::fprintf(stderr, "actor: %s free: player %d's wait ends\n", sequence, ActorNumber(g_sequences[i].waiter));
+    for (Waiting &w : g_sequences) {
+        if (w.sequence[0] != 0 && std::strncmp(w.sequence, sequence, sizeof w.sequence) == 0 && w.holder == index) {
+            if (w.waiter >= 0) {
+                std::fprintf(stderr, "actor: %s free: player %d's wait ends\n", sequence, ActorNumber(w.waiter));
             }
-            g_sequences.erase(g_sequences.begin() + (std::ptrdiff_t) i);
+            w = Waiting{};
             return;
         }
     }
 }
 
 void ActorSequencesReset() {
-    g_sequences.clear();
+    for (Waiting &w : g_sequences) {
+        w = Waiting{};
+    }
 }
 
 // The swap-roundtrip self-test (DC_COOP_TEST_SWAP_ROUNDTRIP=1,2,6): for each player number, the state set before a swap

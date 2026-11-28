@@ -1,6 +1,7 @@
 // netplay_link.cpp: starting a link: Begin, the hello and handshake, Listen, Open and Close.
 // (R0, Jep 11-26: out of netplay.cpp, no behaviour change.)
 #include "coop/netplay_internal.hpp"
+#include "coop/coop_state.hpp"
 
 namespace netplay_internal {
 
@@ -71,8 +72,11 @@ void Close(const char *why) {
     }
 }
 std::uint32_t      g_prelink_session = 0;
+COOP_LOCAL(g_prelink_session, "the link's machinery: the coming link's session");
 int                g_prelink_seen = 0; // pieces of the coming link read before it (the test hook's)
+COOP_LOCAL(g_prelink_seen, "a test's count (the coming link's pieces)");
 bool               g_hello_asked = false; // coop-areacard: a Hello asked for now (NetplayHelloNow), not on the clock
+COOP_LOCAL(g_hello_asked, "the link's machinery: a Hello asked for now");
 } // namespace netplay_internal
 namespace {
 
@@ -753,6 +757,7 @@ namespace netplay_internal {
 // so the host sends, and the host's state set is taken no sooner than link tick N (some 250-340 when it happens by itself).
 // coop-repinfix2 test hook (DC_NETPLAY_TEST_HOST_MENU=pretake, TestHostMenuFrame): the take waits for the host's menu to be open.
 bool g_test_take_held = false;
+COOP_LOCAL(g_test_take_held, "a test's hook (DC_NETPLAY_TEST_HOST_MENU)");
 
 NetplayHello HelloMake(bool fresh) {
     // coop-splitcard: a window standing still on the host's checkpoint is at its first ready tick: its Hellos fresh, with its digest

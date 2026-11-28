@@ -89,6 +89,7 @@ namespace coop {
 Combat  g_combats[kMaxPlayers];
 COOP_SHARED(g_combats);
 Combat *g_body_combat = nullptr; // (R3 S0: no scope; CurCombat() reads UnscopedCombat())
+COOP_LOCAL(g_body_combat, "a BodyScope's pointer into g_combats (shared), null outside one");
 
 // Where the partner's heal sparkle was last drawn (for the tests; draw-side only).
 float g_heal_drawn_at[3] = {0.0f, 0.0f, 0.0f};
@@ -494,6 +495,7 @@ struct LockSlip {
 };
 
 LockSlip g_slip;
+COOP_LOCAL(g_slip, "a test's hook (DC_COOP_TEST_LOCK_SLIP)");
 
 void Hold(int i, const float *from, float reach) {
     float at[4];
@@ -3238,6 +3240,7 @@ static bool EyeShotStart(float *start) {
 // coop-p2actions (x-skel-door herclose): the ticks her combat input took a new Circle, Triangle or Square press, counted for the
 // test's line alone (nothing reads it in play).
 int g_combat_presses = 0;
+COOP_LOCAL(g_combat_presses, "a test's count (this copy's)");
 
 int CombatPressCount() {
     return g_combat_presses;
@@ -3513,6 +3516,7 @@ void CombatResetForSession() {
     int lock = CurCombat().lock;
 
     g_heal.active = 0;
+    g_trap_by_partner = false; // (R2 5c: shared, alike after a resync)
 
     CurCombat() = Combat{};
     g_floor_key = -1;
@@ -3743,6 +3747,19 @@ bool InHealingWater(const float *pos) {
 }  // namespace
 
 CHealEffect g_heal;
+// R2 5c (Jep 11-28): the partner's heal sparkle. Not presentation alone: its Set draws rand() (160 numbers) and only when it is not
+// active, so whether it plays parts the game's random numbers. What the step reads, while it plays (its position is the draw's: it
+// follows the body there); a resync's session reset puts active to 0 alike, and a Set writes the rest again.
+std::uint32_t HealSum(int) {
+    state::Fnv sum;
+
+    sum.Add(g_heal.active);
+    if (g_heal.active != 0) {
+        sum.Add(g_heal.phase), sum.Add(g_heal.angle), sum.Add(g_heal.angular_velocity), sum.Add(g_heal.radius);
+    }
+    return sum.value;
+}
+COOP_SHARED_SUM(g_heal, HealSum);
 
 void PartnerSpringHeal() {
     int chara = CurBody().loaded_chara;
@@ -4278,6 +4295,9 @@ extern const std::array<s32, 6> defWeapon__6; // game/dun/gameloop.cpp: each mem
 namespace coop {
 
 bool g_trap_by_partner = false;
+// R2 5c (Jep 11-28): a trap the partner opened goes off at the partner: set by the box's step, read by the trap's script ticks later
+// (gameTask script), every copy alike.
+COOP_SHARED(g_trap_by_partner);
 
 void TrapOpenedByPartner() {
     g_trap_by_partner = !Mutated("trap");

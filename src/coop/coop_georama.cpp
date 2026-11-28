@@ -1,5 +1,6 @@
 #include "coop/game_ns.hpp"
 #include "coop/coop_georama.hpp"
+#include "coop/coop_state.hpp"
 
 #include <chrono>
 #include <cstdint>
@@ -34,6 +35,7 @@ struct Turn {
 };
 
 Turn g_turn;
+COOP_SHARED(g_turn);
 
 // What a player's controller holds this tick: the pad the linked copies agreed on, else the one
 // pad_button_read would read for that port.

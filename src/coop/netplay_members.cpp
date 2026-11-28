@@ -22,6 +22,7 @@ struct Members {
     std::vector<Change> due;        // the changes to come, each from its tick, in tick order (all past since)
 };
 Members g_members;
+COOP_LOCAL(g_members, "the link's machinery: the lockstep's membership schedule, kept alike by R1's commands (kCmdMembers), not game state");
 
 // A set from tick on: a change already due from that tick is this one; the changes after it stay.
 void DueAdd(std::int64_t from, std::uint8_t copies, std::uint8_t how) {
@@ -173,6 +174,7 @@ std::vector<MembersEntry> MembersEntries() {
 }
 
 std::int64_t g_test_six_from = -1; // (tests: the link tick all six copies first played in one lockstep, every copy alike; NetplayTestSixFrom)
+COOP_LOCAL(g_test_six_from, "a test's line (NetplayTestSixFrom)");
 // R3 lane C (Jep 11-28, tests): the link tick of the host's test command saying DC_NETPLAY_TEST_JOIN_AFTER_SPLIT's player's state set went
 // (every copy of the group and the joiner's replay apply it on one tick), -1 none: the gate warp's "setof+K" (NetplayTestStateSetFrom). Shared: a
 // later joiner's state set carries it, as it carries the warp once made.
@@ -211,6 +213,7 @@ void CopiesSet(std::uint8_t copies, std::int64_t since, int how) {
 
 namespace {
 std::vector<NetCommand> g_member_commands; // kCmdMembers this copy (the lockstep's source) is to put on its next frames, in order
+COOP_LOCAL(g_member_commands, "the link's machinery: the host's membership commands not yet sent");
 } // namespace
 
 void MembersCommandQueue(const NetCommand &command) {

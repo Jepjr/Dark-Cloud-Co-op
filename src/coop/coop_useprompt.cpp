@@ -167,6 +167,7 @@ struct Text {
 };
 
 int g_script_choice[kMaxPlayers] = {-1, -1, -1, -1, -1, -1}; // coop-choosing: each player's answer to a door script's question (-1: none yet)
+COOP_SHARED(g_script_choice);
 
 struct Prompt {
     Kind                     kind = Kind::None;
@@ -222,6 +223,7 @@ COOP_LOCAL(g_drawn, "frames each prompt was drawn on this copy (draw only, a tes
 int    g_who = 2;
 COOP_SHARED(g_who);
 int    g_escape_answer = 0; // the gate's escape window, answered already (1 the next floor, 2 back to town), once
+COOP_SHARED(g_escape_answer);
 
 Prompt &Cur() {
     return g_prompts[g_who - 1];

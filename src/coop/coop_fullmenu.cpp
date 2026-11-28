@@ -129,16 +129,30 @@ struct FullMenu {
     bool live = false;
     int  owner = 0; // the player whose pad steps the menu (1 for now)
     int  ticks = 0;
-    int  task_logged = -1;
     // Player 2's menu: the menu steps and draws with her member and bag in the party status.
     int  player_chara = -1;
     bool bag_swapped = false;
     InputPadState p1_before{};
-    bool view_logged = false;
     bool opening = false; // coop-menuleak: the opening tick draws the world (FullMenuBegin)
 };
 
 FullMenu g_full;
+// R2 5c (Jep 11-27): the lockstep's menu, stepped by its owner's pad on every copy: what the step reads (its logs' flags and the
+// pad kept aside are each copy's).
+std::uint32_t FullSum(int) {
+    state::Fnv sum;
+
+    sum.Add(g_full.live), sum.Add(g_full.owner), sum.Add(g_full.ticks), sum.Add(g_full.player_chara), sum.Add(g_full.bag_swapped);
+    sum.Add(g_full.opening);
+    return sum.value;
+}
+COOP_SHARED_SUM(g_full, FullSum);
+// R2 5c (Jep 11-28): its logs' flags, out of the record (a local menu's open on its owner's copy set one inside the shared block: the
+// write guard's floor tour named it).
+int  g_full_task_logged = -1;
+COOP_LOCAL(g_full_task_logged, "a log's: the world's task last said with the menu open (this copy's)");
+bool g_full_view_logged = false;
+COOP_LOCAL(g_full_view_logged, "a log's: the menu's member said once (this copy's)");
 
 gfx::TextureHandle g_hidden = gfx::kNullTexture;
 COOP_LOCAL(g_hidden, "this copy's textures (presentation)");
@@ -372,8 +386,10 @@ struct SecondMenu {
 SecondMenu g_second;
 
 int g_stepping = 0; // coop-quitown: the player whose menu BattleMenuCursor steps now (0: none named)
+COOP_LOCAL(g_stepping, "a call's: the player whose menu steps now, 0 again after it");
 
 u_long128 *g_second_arena = nullptr; // coop-invcrash: the second menu's work buffer, for MenuWeaponBuildTrace
+COOP_LOCAL(g_second_arena, "a pointer to this copy's work buffer (a trace's)");
 
 // GamePad's port 1 (pad[0] and previous_pad[0]) released: the owner's character, stepped by MoveChara
 // on the same pad the menu just read, stands. pad[1] (pad 2, couch) is left as it is.
@@ -430,6 +446,7 @@ struct LocalMenu {
 };
 
 LocalMenu g_local;
+COOP_LOCAL(g_local, "this copy's own local menu (its engine runs on its opener's copy alone)");
 
 // Whether that player's menu steps on a view of their own (OwnerViewBegin): every player but the world's first.
 bool OwnerHasView(int owner) {
@@ -455,8 +472,8 @@ void OwnerViewBegin(int owner) {
     g_full.player_chara = UserStatus->cur_chara;
     UserStatus->cur_chara = (s8) CurBody().loaded_chara;
     g_full.bag_swapped = MenuSwapP2Bag();
-    if (!g_full.view_logged) {
-        g_full.view_logged = true;
+    if (!g_full_view_logged) {
+        g_full_view_logged = true;
         std::printf("coop-fullmenu: player %d's menu shows member %d (her bag %s)\n", owner, CurBody().loaded_chara, g_full.bag_swapped ? "swapped in" : "shared");
     }
 }
@@ -2033,7 +2050,9 @@ u_char *PresentationBuffer(u_char *retail) {
 namespace {
 
 std::vector<unsigned char> g_kept_reads;
+COOP_LOCAL(g_kept_reads, "a presentation's: the read regions kept aside, put back after it");
 bool                       g_reads_kept = false;
+COOP_LOCAL(g_reads_kept, "a presentation's: whether g_kept_reads holds them");
 
 } // namespace
 
@@ -2105,8 +2124,11 @@ struct Watched {
 };
 
 Watched              g_pres_files;
+COOP_LOCAL(g_pres_files, "a test's watch (this copy's)");
 const unsigned char *g_pres_pending = nullptr;
+COOP_LOCAL(g_pres_pending, "a test's watch (this copy's)");
 Watched              g_menu_pack;
+COOP_LOCAL(g_menu_pack, "a test's watch (this copy's)");
 
 bool ChestMenuTest() {
     static const bool on = TestEnvOn("DC_COOP_TEST_CHESTMENU");
@@ -2220,7 +2242,9 @@ bool FullMenuLocalOnLinkUp() {
 
 namespace {
 std::optional<TownStatus>  g_town_status; // coop-stage4: a town menu's step or draw in progress
+COOP_LOCAL(g_town_status, "a call's: a town menu's step or draw in progress");
 std::optional<LocalWrites> g_town_writes;
+COOP_LOCAL(g_town_writes, "a call's: a town menu's writes in progress");
 } // namespace
 
 void FullMenuWritesBegin(bool collect) {
@@ -2761,7 +2785,7 @@ void FullMenuBegin() {
     g_full.owner = owner;
     NetplayPlayerPad(1, g_full.p1_before);
     g_full.ticks = 0;
-    g_full.task_logged = -1;
+    g_full_task_logged = -1;
     std::printf("coop-fullmenu: player %d's menu opens beside the running world\n", g_full.owner);
 
     // Jep's note 12 (2026-10-25: "If P1 opens the menu, P2s screen flashes blue"): this tick's GameLoop would draw
@@ -3114,8 +3138,8 @@ int FullMenuGameLoop() {
         return result;
     }
 
-    if (!CoopPlainPlay() && gameTask != g_full.task_logged) {
-        g_full.task_logged = gameTask;
+    if (!CoopPlainPlay() && gameTask != g_full_task_logged) {
+        g_full_task_logged = gameTask;
         std::printf("coop-fullmenu: the world went to task %#x with the menu open\n", gameTask);
     }
 
@@ -3209,6 +3233,7 @@ void FullMenuResetForSession(bool keep_own_local) {
     const LocalMenu kept = keep_own_local && g_local.live ? g_local : LocalMenu{};
 
     g_full = FullMenu{};
+    g_full_task_logged = -1, g_full_view_logged = false;
     g_second = SecondMenu{};
     g_select = ItemSelect{};
     g_local = kept;

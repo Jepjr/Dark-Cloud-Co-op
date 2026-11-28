@@ -125,10 +125,20 @@ struct Event {
     std::uint8_t data[kMaxRecord] = {};
 };
 std::deque<Event> g_events;
+COOP_LOCAL(g_events, "what lands for this copy's own player (its counter's next step takes it)");
 int               g_waiting = 0; // this copy's player's claims out, not landed
 COOP_LOCAL(g_waiting, "this copy's player's claims out, not landed");
 
-std::array<std::vector<std::uint32_t>, kMaxPlayers + 1> g_stage; // each player's staged words (together, every copy alike)
+// Each player's staged words (together, every copy alike), fixed records so the state set carries them and the checksum compares
+// them (R2 5c, Jep 11-27: vectors before, in neither). size: the words staged (the highest word staged, plus one).
+struct Stage {
+    std::uint32_t words[kMaxRecord / 4] = {};
+    int           size = 0;
+
+    void clear() { *this = Stage{}; }
+};
+Stage g_stage[kMaxPlayers + 1];
+COOP_SHARED(g_stage);
 
 void Said(const char *line) {
     std::fputs(line, stderr);
@@ -247,8 +257,8 @@ void ApplyMoveCommand(int player, const NetCommand &command, std::int64_t) {
 
     if (what == kMoveWord) {
         if (command.b < kMaxRecord / 4) {
-            stage.resize(std::max<std::size_t>(stage.size(), command.b + 1u));
-            stage[command.b] = command.c;
+            stage.size = std::max(stage.size, (int) command.b + 1);
+            stage.words[command.b] = command.c;
         }
         return;
     }
@@ -259,7 +269,7 @@ void ApplyMoveCommand(int player, const NetCommand &command, std::int64_t) {
     std::uint8_t data[kMaxRecord] = {};
 
     if ((command.a & 0x10) != 0) {
-        std::memcpy(data, stage.data(), std::min<std::size_t>(stage.size() * 4, (std::size_t) RecordSize(page)));
+        std::memcpy(data, stage.words, std::min<std::size_t>((std::size_t) stage.size * 4, (std::size_t) RecordSize(page)));
     } else {
         std::memcpy(data, &command.c, 4);
     }
@@ -277,7 +287,7 @@ void ApplyClaimCommand(int player, const NetCommand &command, std::int64_t) {
     std::uint8_t out[kMaxRecord] = {};
 
     if (swap) {
-        std::memcpy(staged, g_stage[player].data(), std::min<std::size_t>(g_stage[player].size() * 4, (std::size_t) RecordSize(page)));
+        std::memcpy(staged, g_stage[player].words, std::min<std::size_t>((std::size_t) g_stage[player].size * 4, (std::size_t) RecordSize(page)));
     }
     g_stage[player].clear();
     const bool granted = ApplyClaim(player, page, command.b, (std::int16_t) (command.c & 0xFFFF), purpose, swap ? staged : nullptr, out, "its lockstep command");
@@ -328,8 +338,11 @@ struct Asked {
     std::chrono::steady_clock::time_point sent;
 };
 std::map<std::uint32_t, Asked>                                         g_asks;    // the asker: its asks not answered
+COOP_LOCAL(g_asks, "the asker's asks on the link, not answered");
 std::map<std::pair<std::uint32_t, std::uint32_t>, StorageMsg>          g_answers; // the host: each ask's answer, sent again for a repeat
+COOP_LOCAL(g_answers, "the host's answers on the link, sent again for a repeat");
 std::uint32_t                                                          g_next_ask = 0;
+COOP_LOCAL(g_next_ask, "the asker's next ask id on the link");
 
 constexpr int kHost = 1;
 
@@ -395,6 +408,7 @@ void Ask(std::uint32_t op, int page, int slot, int expected, int purpose, const 
 std::array<std::uint32_t, kMaxRecord / 4> g_stage_ask[kMaxPlayers + 1] = {}; // every copy: an ask's record words in flight, by asker (state set)
 COOP_SHARED(g_stage_ask);
 std::map<std::pair<std::uint32_t, std::uint32_t>, StorageMsg> g_star_pending; // the host: asks in its lockstep, not applied yet
+COOP_LOCAL(g_star_pending, "the host's asks in its lockstep, not applied yet (its link's)");
 
 void StarAskQueue(const StorageMsg &ask) {
     const auto key = std::make_pair(ask.from, ask.id);

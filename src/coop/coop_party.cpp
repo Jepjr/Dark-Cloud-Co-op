@@ -307,6 +307,7 @@ struct Pulse {
     int   flag = 0;
 };
 Pulse g_pulse[kMaxPlayers];
+COOP_LOCAL(g_pulse, "a draw's: each player's hit pulse, stepped once a draw of them (PulseStep, presentation)");
 
 // Retail's routine on player's own state: swapped in, run, swapped out (player 1 runs on the statics themselves).
 template <typename Run> auto PulseRun(int player, Run run) {
@@ -2029,6 +2030,7 @@ struct StandIn {
     int            chara = -1;
     int            floor = -1000;
 } g_stand_in;
+COOP_LOCAL(g_stand_in, "this copy's loaded stand-in model (heap), made again for its member and floor");
 
 bool StandInReady(int chara) {
     const int floor = selectMapNo * 256 + UserStatus->cur_floor;
@@ -2093,7 +2095,9 @@ bool StandInReady(int chara) {
 // and the mean gap between the frames of one name in both trees. The shadow model's frames are its own, so a frame only
 // in one tree counts in its reach, not in the gap.
 EntryStandInPoseInfo g_stand_in_pose;
+COOP_LOCAL(g_stand_in_pose, "a test's measure (this copy's)");
 int                  g_stand_in_posed = 0; // poses since the start
+COOP_LOCAL(g_stand_in_posed, "a test's measure (this copy's)");
 
 struct PoseNode {
     std::string name;
@@ -2911,6 +2915,7 @@ constexpr std::uint32_t kPartyMoreMagic = 0x4E505043; // "CPPN" (save6)
 constexpr std::uint32_t kPartyLayout = 3;            // save6: coop-p2.dat's layout version, the same number
 const char *const       kPartyFile = "coop-party.dat";
 int                     g_more_picks[coop::kMaxPlayers] = {-1, -1, -1, -1, -1, -1}; // players 3 up (index p: player p+1); -1 none
+COOP_LOCAL(g_more_picks, "this copy's slot file's picks for players 3-6 (coop-party.dat), put into the members at its load");
 
 } // namespace
 
@@ -3029,7 +3034,9 @@ void CoopPartyDelete(const std::filesystem::path &save_directory) {
 namespace {
 // coop-lobby: the lobby's picks for a new game, applied once the new game's party is made (CoopPartyNewGame); -1 none.
 int g_lobby_host = -1;
+COOP_LOCAL(g_lobby_host, "this copy's lobby's picks, applied once its new game's party is made");
 int g_lobby_guest = -1;
+COOP_LOCAL(g_lobby_guest, "this copy's lobby's picks, applied once its new game's party is made");
 } // namespace
 
 void CoopPartyNewGame() {
@@ -3096,8 +3103,11 @@ namespace {
 constexpr int kAbsentTicks = 300; // 5 s
 
 int g_presence_was = -1;   // -1 never decided, else whether player 2 counted as there
+COOP_LOCAL(g_presence_was, "this copy's controllers and link (IO)");
 int g_presence_absent = 0; // calls in a row without a controller or link
+COOP_LOCAL(g_presence_absent, "this copy's controllers and link (IO)");
 int g_presence_calls = 0;
+COOP_LOCAL(g_presence_calls, "this copy's controllers and link (IO)");
 
 } // namespace
 

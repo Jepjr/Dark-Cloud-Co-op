@@ -124,6 +124,7 @@ bool CameraOperator() {
 }
 
 CCameraFollow g_camera_old{60.0f, 20.0f, 0.0f, 4.0f};
+COOP_LOCAL(g_camera_old, "a call's: EditCamera kept aside and put back by it");
 
 void CameraSave(unsigned char *to) {
     if (CameraOperator()) {
@@ -224,6 +225,7 @@ COOP_LOCAL(g_hidden, "this copy's textures (presentation)");
 Own g_owns[coop::kMaxPlayers];
 COOP_CARRIED(g_owns, "her georama", "each builder's record, whole but its swapped flag (the editor out of the globals as taken)");
 int g_own_player = 2;
+COOP_LOCAL(g_own_player, "a scope's (OwnFor): the record in scope, back at its end");
 
 // coop-r2 (Jep, 11-27: test_seed3 seed 27, player 3's rejoined copy's 0xC0000005 reading 0x38 in CommonIconDraw, PerBoardPt null in
 // DrawAtoraSelect): which opening of each builder's parts menu (its menu_opens) this copy made (EditMenuInit: its pages, textures, Atla
@@ -267,6 +269,7 @@ int LocalRecord() {
 }
 
 Editor g_town_editor; // player 1's editor while hers is swapped in
+COOP_LOCAL(g_town_editor, "a swap's: player 1's editor aside while this copy's own record is in the globals (back before a set is taken)");
 
 // DC_COOP_MUTATE=p2georama_shared_editor: her editor is the globals themselves, player 1's too (twin).
 bool SharedEditor() {
@@ -349,9 +352,13 @@ bool          HisPartsLocal() {
     return (PartsMenuLocal() || HisPartsLocalInCatchup()) && !coop::Mutated("p1parts_menu_lockstep") && CoopTownMenuLinked();
 }
 bool g_his_parts_sent = false; // his copy: shut here, its close command sent
+COOP_LOCAL(g_his_parts_sent, "his copy's: its close command sent");
 bool g_his_parts_shut = false; // every copy: its close command came, retail's close runs on this step
+COOP_SHARED(g_his_parts_shut);
 int  g_his_parts_ticks = 0;
+COOP_LOCAL(g_his_parts_ticks, "his copy's: a log line's count");
 bool g_his_parts_elsewhere = false; // coop-soakapart: his local parts menu open here, never made on this copy (not his)
+COOP_LOCAL(g_his_parts_elsewhere, "his local parts menu open on his copy, never made on this one");
 
 // His parts menu run in the lockstep (its fix-off twin p1parts_menu_lockstep) shares her copy's one engine with hers (its buffer and texture
 // blocks), so hers waits; local, its engine is never on her copy (DC_COOP_MUTATE=p1parts_one_at_a_time, twin: it waits, as before).
@@ -554,6 +561,7 @@ void PushOut(int player) {
 // one copy stays one. Both copies step both editors alike, so both count alike. DC_COOP_MUTATE=georama_no_reserve:
 // nothing counted, as before (twin).
 int g_reserved = -1; // the part counted for the other builder's step now, -1 for none
+COOP_LOCAL(g_reserved, "a step's: the part counted for the other builder's step, -1 again by its end");
 
 void Reserve(int part) {
     EDITPARTS_INFO *info = part >= 0 && part < 24 ? EditPartsInfo.GetPartsInfo(part) : nullptr;
@@ -579,10 +587,13 @@ void Unreserve() {
 }
 
 int g_p1_placed = -1; // the map's placed parts before player 1's step in his Georama
+COOP_LOCAL(g_p1_placed, "a step's: -1 again at its end");
 // What stands under the other player before a step (a river or lake can go down without the parts' count moving:
 // Jep fell through the map, 2026-10-21). DC_COOP_MUTATE=georama_countonly: the count alone, as before (twin).
 const CMapParts *g_walkers_under[coop::kMaxPlayers] = {}; // (coop-six5 N5: players 3-6 under player 1's step)
+COOP_LOCAL(g_walkers_under, "a step's: pointers into this copy's map");
 const CMapParts *g_under_before = nullptr;
+COOP_LOCAL(g_under_before, "a step's: a pointer into this copy's map, null again at its end");
 
 const CMapParts *UnderPlayer(int player) {
     float at[4] = {0.0f, 0.0f, 0.0f, 1.0f};
@@ -651,7 +662,9 @@ bool PutOn(int player, int placed_before, const CMapParts *under_before) {
 
 // The DC_COOP_TEST_P1_PLACE hook's count, reset with the session (a join's resync) so both copies pick on one tick.
 int  p1_ticks = 0;
+COOP_LOCAL(p1_ticks, "a test's hook (DC_COOP_TEST_P1_PLACE)");
 bool p1_done = false;
+COOP_LOCAL(p1_done, "a test's hook (DC_COOP_TEST_P1_PLACE)");
 
 void Begin() {
     sceVu0FVECTOR at = {0.0f, 0.0f, 0.0f, 1.0f};
@@ -692,6 +705,7 @@ void Begin() {
 // lives one more frame after her last step, until the town's frame counts it out. Player 1's copy hid it only while
 // she still built, so it drew that frame. Her bar is left out of his frames for this many frames after her close.
 int g_help_left = 0;
+COOP_LOCAL(g_help_left, "this copy's help bar's frames (presentation)");
 
 void End(const char *why) {
     if (g_own.menu == 2) {
@@ -767,22 +781,29 @@ bool CoopP2GeoramaHoldsP1() {
 // steps read them, so after every frame they are put back as they were, the same on both (2026-10-21: one copy's
 // drawing left player 1's editor otherwise than the other's, and the copies parted as he went into his Georama).
 Editor g_draw_editor;
+COOP_LOCAL(g_draw_editor, "a frame's: the editor as the step left it, put back after the draw");
 bool   g_draw_saved = false;
+COOP_LOCAL(g_draw_saved, "a frame's: whether g_draw_editor holds it");
 
 // The hand's glide (ParamDraw eases NowCursorPos to the cursor as it draws) is drawing state: the editor is put back
 // after every frame, so the glide started over from where the step left it each frame and the hand crept behind the
 // cursor and the camera (Jep, 2026-10-21). Each copy keeps its own player's hand here and the other's beside it,
 // never in the editor the steps read. DC_COOP_MUTATE=georama_hand_reset: the glide put back each frame (twin).
 sceVu0FVECTOR g_hand = {0.0f, 0.0f, 0.0f, 1.0f};
+COOP_LOCAL(g_hand, "this copy's hand's glide (drawing only)");
 bool          g_hand_valid = false;
+COOP_LOCAL(g_hand_valid, "this copy's hand's glide (drawing only)");
 int           g_hand_frames = 0; // frames this copy's hand was drawn from its kept glide (for the test)
 COOP_LOCAL(g_hand_frames, "frames this copy's hand was drawn from its kept glide (for the test)");
 // coop-pt1108 (Jep's 11-08 playtest: moving a house, on the mover's own screen the red box and the house far behind the hand; right on the other's): the held part's glide
 // (DrawPartsCursor eases NowPartsCursorPos to the cursor as it draws) is drawing state too, put back with the editor after every frame, so it never got anywhere. Kept as the hand's;
 // a new part in hand starts from where the step put it, as the other's part does (CoopGeoramaDrawOtherCursor). DC_COOP_MUTATE=georama_part_reset (twin): put back each frame, as before.
 float g_part_glide[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+COOP_LOCAL(g_part_glide, "this copy's held part's glide (drawing only)");
 int   g_part_held = -1;
+COOP_LOCAL(g_part_held, "this copy's held part's glide (drawing only)");
 bool  g_part_valid = false;
+COOP_LOCAL(g_part_valid, "this copy's held part's glide (drawing only)");
 
 void CoopGeoramaDrawEditorBegin() {
     OwnFor own(LocalRecord()); // (coop-six5 N5)
@@ -1079,6 +1100,7 @@ struct PartsPoke {
 };
 
 std::vector<PartsPoke> g_parts_pokes;
+COOP_LOCAL(g_parts_pokes, "the local menu's copy's pokes on their way (the world takes them on their tick)");
 
 // The save's Georama records and chip boards (georama[6], then elem_data, side by side in CSaveData), then the live parts' records.
 constexpr std::size_t kSaveWords = (6 * sizeof(SV_GEORAMA_DATA) + 6 * 128 * sizeof(s16)) / 4;
@@ -1167,6 +1189,7 @@ class PartsWrites {
 };
 
 std::optional<PartsWrites> g_parts_writes;
+COOP_LOCAL(g_parts_writes, "a local menu step's overlay on the menu's copy");
 
 void ApplyPartsPoke(int player, const NetCommand &command, std::int64_t tick) {
     if (SaveData == nullptr || command.b >= kSaveWords + kPartsWords) {
@@ -1233,6 +1256,7 @@ COOP_SHARED(g_villagers_watch);
 std::uint32_t  g_villagers_test_drawn = 0; // DC_COOP_TEST_VILLAGERS_BLOCK's villagers drawn for the test (no house up in a fixture's Norune)
 COOP_LOCAL(g_villagers_test_drawn, "a test's hook or line (this copy's)");
 int            g_villagers_say_in = -1;    // the test's look 120 town ticks after a Georama's end (coop-georama2: not the link tick, which stands apart)
+COOP_LOCAL(g_villagers_say_in, "a test's hook or line (this copy's)");
 
 bool VillagerOnShow(int i) {
     return EdVillager[i].initialized != 0 && EdVillager[i].draw_enabled != 0;
@@ -2081,6 +2105,7 @@ COOP_LOCAL(g_town_hidden, "this copy's textures (presentation)");
 static gfx::TextureHandle g_town_previous = gfx::kNullTexture;
 COOP_LOCAL(g_town_previous, "this copy's textures (presentation)");
 static bool               g_town_hiding = false;
+COOP_LOCAL(g_town_hiding, "this copy's textures (presentation)");
 
 void CoopGeoramaTownFrameBegin() {
     CoopEventClipDrawBegin(); // coop-dayhouses: this screen's own clip point (its player's scene's), for this frame alone
@@ -2693,7 +2718,9 @@ static void PlayerGeoramaTick(int player) {
 // as the link starts, as retail's Select leaves it, and opens again on its own Select once the copy has landed, from where the player
 // stands: every copy then steps it as any Georama of the linked town. DC_COOP_MUTATE=merge_georama_holds (twin): the merge waits, as before.
 static bool      g_parked = false;
+COOP_LOCAL(g_parked, "this copy's own Georama, parked across a merge until its player's Select");
 static long long g_press_until = -1;
+COOP_LOCAL(g_press_until, "this copy's own Georama's reopening press window");
 
 bool CoopGeoramaCarries() {
     return coop::Enabled() && !Mutated("merge_georama_holds") && mode == kTownMode && EdInteriorFlag == 0 && TownBuilds();

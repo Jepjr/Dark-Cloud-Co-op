@@ -110,11 +110,16 @@ constexpr std::size_t   kPrefixSize = 8 + sizeof(ITEM_PACK) + sizeof(std::int32_
 constexpr std::size_t   kRecordSize = 2 + sizeof(ITEM_PACK) + sizeof(std::int32_t) * 3 + 2 + 1;
 P2Bag                      g_more[kMaxPlayers];      // players 3 up (index p: player p+1); 0 and 1 unused (the game's pack, g_bag)
 std::vector<unsigned char> g_more_tail[kMaxPlayers]; // a later layout's bytes past a record's known ones, kept as read
+COOP_LOCAL(g_more_tail, "this copy's file's bytes past a record's known ones, as read");
 std::uint32_t              g_more_record = kRecordSize;
+COOP_LOCAL(g_more_record, "this copy's file's record layout, as read");
 
 std::string g_notice;
+COOP_LOCAL(g_notice, "this copy's notice line (presentation)");
 int         g_notice_ticks = 0;
+COOP_LOCAL(g_notice_ticks, "this copy's notice line's ticks (presentation)");
 int         g_ticks = 0; // ticks InventoryStep has run, for the send log (the same in linked copies)
+COOP_LOCAL(g_ticks, "a log line's count");
 
 // coop-keyring: the gate keys, as CDngStatusData::LostGateKey names them.
 bool GateKeyItem(int item) {
@@ -924,11 +929,14 @@ namespace {
 // was full and the cursor it was refused at. Each copy's own (the sender's screen), outside the state set; the Send line
 // comes back when the cursor moves.
 int g_full_to = 0;
+COOP_LOCAL(g_full_to, "the sender's screen's refused-send line");
 int g_full_cursor = -1;
+COOP_LOCAL(g_full_cursor, "the sender's screen's refused-send line");
 
 // coop-sendguard: a send's command on its way (the owner's copy alone): its slot, so a second Select on it before its tick
 // is refused at once rather than heard as a send.
 int g_give_slot = -1;
+COOP_LOCAL(g_give_slot, "the owner's copy's send on its way");
 
 // The bag a player keeps, as every copy holds it outside any menu's view (player 1's in the party status, or in g_bag while
 // player 2's is swapped in for her menu or her copy apart; player 2's the other one; a later player's g_more), or null.
@@ -1115,6 +1123,7 @@ struct SendList {
 };
 
 SendList g_list;
+COOP_LOCAL(g_list, "the send list on the menu's copy alone (draw and menu state; the send is a command)");
 
 bool RowFull(int player) {
     return !HasRoom(*ReceiverPack(player));
@@ -1330,6 +1339,7 @@ namespace {
 
 // coop-keypick: whether the help box has the shared line now (BagScreenHelpExtraLines grows the box by it).
 bool g_shared_line = false;
+COOP_LOCAL(g_shared_line, "this copy's help box's layout (presentation)");
 
 // "Shared: Red Berry, Map" for the shared keys and story items in the pack beside the one shown (Bag().pack while
 // hers is in the game's), each once; empty when there are none. DC_COOP_MUTATE=keysharedline: none (twin).
@@ -1976,7 +1986,9 @@ struct Drawn {
 Drawn g_drawn;
 COOP_LOCAL(g_drawn, "this copy's HUD draw record (draw only)");
 int   g_icons[3] = {-2, -2, -2};
+COOP_LOCAL(g_icons, "this copy's HUD's cells (draw only)");
 bool  g_icons_again = false; // coop-keydoor: the HUD's cells to be filled again once the icon sheet is back (CoopHudIconsAgain)
+COOP_LOCAL(g_icons_again, "this copy's HUD's cells (draw only)");
 
 // Player 2's own window: its linked copy, with separate bags. The invslotsdraw twin draws player 1's.
 bool PlayerTwoView() {
@@ -2518,12 +2530,17 @@ namespace {
 // two-player slot's file is byte for byte as before.
 constexpr int                     kBagSeats = 2;
 std::string                       g_bag_owner[kMaxPlayers]; // the profile each player's bag is ("" not known: a save from before)
+COOP_LOCAL(g_bag_owner, "this copy's slot file's owners (coop-bags.json: its own save)");
 std::map<std::string, ProfileBag> g_kept;                   // the bags of profiles not playing, by name
+COOP_LOCAL(g_kept, "this copy's slot file's bags of profiles not playing (coop-bags.json: its own save)");
 bool                              g_owners_for_new_game = false; // the lobby named the owners of the new game about to start
+COOP_LOCAL(g_owners_for_new_game, "this copy's lobby's start (its own save)");
 // The lobby's players, kept for the slot's own load after the lobby (Host > Continue reads the slot again as the game starts:
 // Jep's pack 7 log, 2026-11-03, P2's bag back from coop-p2.dat over her profile's), then given their bags again there.
 std::vector<std::string>          g_pending;
+COOP_LOCAL(g_pending, "this copy's lobby's players, for its own slot's load");
 bool                              g_pending_set = false;
+COOP_LOCAL(g_pending_set, "this copy's lobby's players, for its own slot's load");
 
 void OwnersClear() {
     for (auto &o : g_bag_owner) {
@@ -4209,7 +4226,9 @@ static_assert(16 + sizeof(ProfileBag) + sizeof(FishRecord) + 3 <= kJoinWordsMax,
 FishRecord                        g_fish_records[kMaxPlayers]; // every seated player's own, by player index (0: player 1)
 COOP_SHARED(g_fish_records);
 std::map<std::string, FishRecord> g_fish_kept;                 // the records of profiles not playing, by name (coop-bags.json)
+COOP_LOCAL(g_fish_kept, "this copy's slot file's fishing records of profiles not playing (its own save)");
 bool                              g_fish_saved_per_player = false; // the setting the slot's coop-bags.json was written under
+COOP_LOCAL(g_fish_saved_per_player, "the setting this copy's slot file was written under");
 
 struct FishPools {
     FishRecord   view;            // what FishPut last put in the save: a change to the save since is the game's (FishTake)

@@ -182,15 +182,19 @@ void QuestionHandlerOnce() {
 
 // coop-revive: the host's switch, once the link has adopted it; until then this copy's own.
 std::optional<bool> g_revive_host;
+COOP_LOCAL(g_revive_host, "the host's switch from its hello (the link's settings, not the set's; on the host its launcher's)");
 // coop-revive2: the test hook's Cross per player (ReviveTestCross), and the copy's own Cross edges while unlinked (one copy:
 // solo, couch); the no-powder box's frames per player (presentation only, never read by the step).
 bool          g_revive_test_cross[kMaxPlayers] = {};
 COOP_LOCAL(g_revive_test_cross, "a test's hook or line (this copy's)");
 std::uint16_t g_revive_held[kMaxPlayers] = {};
+COOP_LOCAL(g_revive_held, "one copy alone's pad edges (linked, the reviver's Cross is the lockstep's press)");
 int           g_revive_none[kMaxPlayers] = {};
+COOP_LOCAL(g_revive_none, "the no-powder box's frames (presentation only, never read by the step)");
 
 // The player's member as it last was on the floor (the menus overwrite cur_chara before they load).
 int g_player_chara = -1;
+COOP_SHARED(g_player_chara);
 
 InputPadState Pad(int port) {
     InputPadState linked;
@@ -682,9 +686,11 @@ struct ApartTrade {
 };
 
 ApartTrade g_apart;
+COOP_LOCAL(g_apart, "a trade across zones: this copy's player's side of it (asker or asked), each copy its own apart");
 int        g_apart_due = -1;   // the member this copy's player becomes at its next tick of play between actions (on a floor)
 COOP_LOCAL(g_apart_due, "the member this copy's player becomes at its next tick of play between actions (on a floor)");
 bool       g_apart_traded = false; // (the tests' lines: a trade across zones applied here)
+COOP_LOCAL(g_apart_traded, "a test's line (this copy's)");
 bool       g_apart_changed = false; // (coop-memberstage4 test hook DC_COOP_TEST_APART_CHANGE: this copy's player changed member apart)
 COOP_LOCAL(g_apart_changed, "a test's hook or line (this copy's)");
 
@@ -1048,6 +1054,7 @@ struct HostlessAsk {
     std::uint16_t held = 0xFFFF;
 };
 HostlessAsk g_hostless_ask;
+COOP_SHARED(g_hostless_ask);
 
 void ApplyStarTrade(int player, const NetCommand &command, std::int64_t tick) {
     // (coop-six wave 4, the host-less group b1: its leader opens and closes a trade the host apart asks of it, as the host does)

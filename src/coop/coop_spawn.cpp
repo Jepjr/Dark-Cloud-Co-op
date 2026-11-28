@@ -100,6 +100,7 @@ void SpawnClearStand() {
 }
 
 SpawnToan g_toan; // coop-mergestand
+COOP_LOCAL(g_toan, "an apply's: player 1's place from the host's state, taken at this copy's first town walk after it");
 
 void SpawnSetToan(const SpawnToan &stand, const char *from) {
     g_toan = stand;

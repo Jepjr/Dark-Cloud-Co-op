@@ -56,8 +56,11 @@ constexpr int kOthersTicks = 0x96;
 constexpr int kNoticeTicks = 0x78;
 
 Tagged g_sys;
+COOP_LOCAL(g_sys, "this copy's system message's tag (the others' notices are each copy's own message: its fades/notice/owner part the copies)");
 Tagged g_dng;              // DngMessMan's, as coop code last set it (message and its first inserted text)
+COOP_SHARED(g_dng);
 int    g_dng_insert = -1;  //   that text: the game's own next message differs in one or the other
+COOP_SHARED(g_dng_insert);
 int    g_next_by = 0;      // MessageBy's player for the next SetSystemMes (0: none)
 COOP_LOCAL(g_next_by, "this copy's message boxes and what they show (presentation)");
 int    g_next_item = -1;   // ItemGetMes's item for it

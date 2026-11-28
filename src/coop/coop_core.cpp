@@ -142,7 +142,9 @@ COOP_LOCAL(g_log_cost_thread, "this copy's threads and locks");
 
 namespace {
 std::vector<std::pair<std::string, std::string>> g_job_env; // coop-serve: the running job's switches
+COOP_LOCAL(g_job_env, "coop-serve: this process's running job's switches");
 int                                              g_job_generation = 0;
+COOP_LOCAL(g_job_generation, "coop-serve: this process's job count");
 }
 
 void TestEnvSetJob(const char *name, const char *value) {
@@ -380,15 +382,18 @@ const char *TestEnvOr(const char *name, const char *fallback) {
 // initializer), never given back, so every later heap allocation of this process lies elsewhere than in the copy that made the saved state
 // this one loads. A pointer the state set carries into the maker's heap (never made again here) then points at nothing on every run,
 // where it pointed at this copy's like buffer by chance before (the lobby models' texture hook's crash, coop-rekeyptrs). Test runs only.
+static volatile unsigned char *g_heap_shift_kept = nullptr; // (the megabytes taken, never given back)
+COOP_LOCAL(g_heap_shift_kept, "a test's hook (this copy's heap)");
 static const bool g_heap_shifted = [] {
     const char *mb = std::getenv("DC_COOP_TEST_HEAP_SHIFT");
     if (mb == nullptr || std::atoi(mb) <= 0) {
         return false;
     }
-    static volatile unsigned char *kept = new unsigned char[static_cast<std::size_t>(std::atoi(mb)) << 20];
-    kept[0] = 1;
+    g_heap_shift_kept = new unsigned char[static_cast<std::size_t>(std::atoi(mb)) << 20];
+    g_heap_shift_kept[0] = 1;
     return true;
 }();
+COOP_CONST(g_heap_shifted, "a test's hook, set once at start");
 
 int TestEnvInt(const char *name, int fallback) {
     const char *value = TestEnv(name);
@@ -473,6 +478,7 @@ static std::uint32_t OwnSum(int slot) {
 }
 COOP_SHARED_SUM(g_own, OwnSum);
 Partner *g_body = nullptr; // (R3 S0: no scope; CurBody() reads UnscopedBody())
+COOP_LOCAL(g_body, "the step's current body: a BodyScope's pointer (this process's address), restored as the scope ends");
 
 // R3 S0: a body or combat read outside any BodyScope: the reading place (its address in the exe, relative to the image, which
 // scopelint.py --runs looks up in the link map) said once per place, at most 512 places; then slot 1, as before.
@@ -559,6 +565,7 @@ float Stick(std::uint8_t axis) {
 
 // coop: gaps2 (the Atla test's measure: GatherPolys without the Atlas)
 bool g_skip_atla = false;
+COOP_LOCAL(g_skip_atla, "a test's measure (gaps2), set and cleared around one call");
 
 // The collision polygons around pos, gathered the way DunMoveChara gathers the player's.
 int GatherPolys(const float *pos, CCPoly **out) {
@@ -1103,6 +1110,7 @@ void MonsterWalkLog(float before, float after, const float *step) {
 // and never kept apart from her. Hers is what it was as her step began (one tick old at most, alike on every copy); the others' their own.
 // DC_COOP_MUTATE=wall_partner_only (twin): the draw mark alone, as before.
 bool g_partner_shown = false;
+COOP_SHARED(g_partner_shown);
 
 } // namespace
 
@@ -2265,6 +2273,7 @@ namespace {
 
 // coop-six6 (C3): whether this floor's opening together was on at the seat's last step (its end places the seat: StepSeatBody).
 bool g_seat_in_opening[kMaxPlayers + 1] = {};
+COOP_SHARED(g_seat_in_opening);
 
 } // namespace
 

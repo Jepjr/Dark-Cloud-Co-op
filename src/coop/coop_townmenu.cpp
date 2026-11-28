@@ -121,11 +121,13 @@ COOP_LOCAL(g_his_frame, "this copy's drawing: what it drew and how (presentation
 bool g_hidden_on = false;
 COOP_LOCAL(g_hidden_on, "this copy's drawing: what it drew and how (presentation)");
 bool g_in_hers = false; // coop-saveload: her menu's globals are the ones in place (HerIn to HerOut)
+COOP_LOCAL(g_in_hers, "a call's: her menu's globals in place (HerIn to HerOut)");
 gfx::TextureHandle g_hidden = gfx::kNullTexture;
 COOP_LOCAL(g_hidden, "this copy's textures (presentation)");
 gfx::TextureHandle g_previous = gfx::kNullTexture;
 COOP_LOCAL(g_previous, "this copy's textures (presentation)");
 std::optional<SoundOwner> g_his_sound; // coop-menuse: around the town's menu step, its sounds are his
+COOP_LOCAL(g_his_sound, "a call's: the sounds' owner around the town menu's step");
 
 struct Own {
     bool          on = false;
@@ -162,6 +164,7 @@ struct Own {
 Own g_owns[kMaxPlayers];
 COOP_CARRIED(g_owns, "town pause", "of each walker's record: pause, its ticks, let-go tick, map, menu count, pad edge (PauseSync); its engine (state, buffers, allocator, camera, pad) is each copy's own");
 int g_own_player = 2;
+COOP_LOCAL(g_own_player, "a scope's: the record OwnFor reads as g_own");
 
 Own &OwnOfScope() {
     return g_owns[g_own_player - 1];
@@ -230,9 +233,13 @@ Own &HisRecord() {
 #define g_his_bit_ticks g_his.bit_ticks // ticks his town bit has been set (every copy alike: the state set's PauseSync carries it)
 bool          HisHere() { return NetplayLocalPlayer() == kHisPlayer; }
 int           g_his_flag = 0;         // his engine's page state (BattleMenuFlag) as it last stepped, for the log
+COOP_LOCAL(g_his_flag, "a log's: his engine's page state as it last stepped (his copy's)");
 int           g_his_close_code = 0;   // his closed engine's close code for the command (jump + 1, 0 none; kRoomOut: the room left)
+COOP_LOCAL(g_his_close_code, "his copy's: his local engine's close code, till his close command carries it");
 int           g_his_jump = -1;        // his close command's map jump, every copy, till the town (or the room) takes it
+COOP_SHARED(g_his_jump); // R2 5c (Jep 11-28): set by his close command on every copy, taken by the town later
 bool          g_his_room_out = false; // indoors: the room left with it (retail's SetInteriorOutFlag from the menu)
+COOP_SHARED(g_his_room_out); // R2 5c: as g_his_jump
 constexpr int kRoomOut = 0x10000;
 constexpr int kClearOver = 0x20000; // coop-stage4 r6: his battle menu's close (retail's EdClearItemOverFlag)
 
@@ -250,7 +257,9 @@ constexpr int kClearOver = 0x20000; // coop-stage4 r6: his battle menu's close (
 // landed (g_reopen). DC_COOP_MUTATE=merge_menu_retail (twin): retail's mode holds the merge, as before.
 // (coop-foldtalks, v0.3 same rules: every player's, players 3-6's own engines by OwnFor; was players 1 and 2's alone)
 int  g_reopen[kMaxPlayers] = {-1, -1, -1, -1, -1, -1}; // the page each player's parked menu opens again on (-1 none)
+COOP_LOCAL(g_reopen, "this copy's own: its player's parked menu page (parked by its own link, opened again on its copy alone)");
 bool g_carried = false;      // a sender's menu goes on through the merge's own ticks (no session reset ends it)
+COOP_LOCAL(g_carried, "this copy's own: its local menu carried through a merge (the sender's copy alone)");
 
 bool LocalOn() {
     return FullMenuLocalOn() && !Mutated("townmenu_lockstep");
@@ -357,6 +366,7 @@ bool OwnSet() {
 // coop-stage4 4b: an engine's in and out, hers (g_own) or his (g_his): its globals, allocator and pad; her member and bag hers.
 // coop-townally: the player whose town menu engine is in place now (its step and draw), 0 none: the Allies page's picker.
 int g_engine_player = 0;
+COOP_LOCAL(g_engine_player, "a call's: the player whose engine steps now, 0 again after it");
 
 void EngineIn(Own &engine, int player) {
     g_engine_player = player;
@@ -959,6 +969,7 @@ int CoopTownMenuCloseJump(int player) {
 }
 
 static int g_quest_shop_item = -1; // coop-pt1111e: the open quest shop's first good (CoopTownMenuQuestShopTick), -1 none
+COOP_SHARED(g_quest_shop_item); // R2 5c (Jep 11-28): every copy each tick (the quest shop opens on every copy), read by its close command
 
 void CoopTownMenuQuestShopTick() {
     if (dc::quest::CustomShopActive()) {
