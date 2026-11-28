@@ -270,6 +270,14 @@ int Talker() {
     return g_talker_scope != 0 ? g_talker_scope : 2;
 }
 
+// R3 S7a (Jep): the player a town test hook moves or reads (its walk, its box, its talk spot, its trace): DC_COOP_TEST_HOOK_PLAYER, else
+// the pair partner, whom the hooks were written for (player 2 then). They named player 2 whoever the partner was.
+static int HookPlayer() {
+    static const int named = TestEnvInt("DC_COOP_TEST_HOOK_PLAYER", 0);
+
+    return named >= 1 && named <= coop::kMaxPlayers ? named : NetplayPairPartner();
+}
+
 int LiveTalker() {
     return g_live_talker != 0 ? g_live_talker : 2;
 }
@@ -2791,7 +2799,7 @@ int CoopTownPartnerWall(float *pos, const float *velocity, CCPoly *out) {
         return 0;
     }
     if (Mutated("town_wall_two_only")) {
-        return TownBodyWalls(coop::kPartnerSlot) ? TownBodyWallPolys(coop::kPartnerSlot, pos, out) : 0; // sixlint: the twin's old rule
+        return TownBodyWalls(coop::PairBodySlot()) ? TownBodyWallPolys(coop::PairBodySlot(), pos, out) : 0; // (the twin's old rule: the pair's body alone)
     }
     int count = 0;
 
@@ -3294,7 +3302,7 @@ static void WalkToDoorForTest(int player, float &lx, float &ly, float angle) {
 // the room (the merge's place, too), her stick points her at (X, Z), then at (X2, Z2), then back, round and round (the
 // next leg after 3 s when a wall holds her short of one), as a walk by hand (her own collision). Every 30 steps: where she is and the lowest she has been since the walk began.
 static void WalkToSpotForTest(int player, float &lx, float &ly, float angle) {
-    if (player != 2) { // sixlint: DC_COOP_INDOOR_WALK_TO names player 2 (coop-foldwalk: every walker's step calls it)
+    if (player != HookPlayer()) { // (coop-foldwalk: every walker's step calls it)
         return;
     }
     static const char *spec = TestEnv("DC_COOP_INDOOR_WALK_TO");
@@ -3357,7 +3365,7 @@ static void WalkToSpotForTest(int player, float &lx, float &ly, float angle) {
 // walk into them by hand. Every 30 steps (stderr): her flat distance to it, the nearest she has come, and its body's width
 // (the radius its wall stands at, CCharacter::PickUpPoly).
 static void WalkIntoForTest(int player, float &lx, float &ly, float angle) {
-    if (player != 2) { // sixlint: DC_COOP_INDOOR_WALK_INTO names player 2 (coop-foldwalk: every walker's step calls it)
+    if (player != HookPlayer()) { // (coop-foldwalk: every walker's step calls it)
         return;
     }
     static const char *spec = TestEnv("DC_COOP_INDOOR_WALK_INTO");
@@ -5043,8 +5051,8 @@ bool HerRoomBoxAt() {
 bool TalkerMayStart() {
     const int p = Talker();
 
-    // sixlint: player 2 starts hers by the worlds' rule (her copy apart plays her own, wave 4); 3-6 together alone
-    return p == 2 ? CoopWorldsPartnerMayStart(nullptr, -1)
+    // (R3 S7a: the pair partner by the worlds' pair rule, whoever it is (its copy apart plays its own, wave 4); every other player together alone)
+    return p == NetplayPairPartner() ? CoopWorldsPartnerMayStart(nullptr, -1)
                   : CoopWorldsLinkedTogether() && !coop::PlayerInMenu(p) && !CoopGeoramaWalkerBuilds(p);
 }
 
@@ -8564,7 +8572,7 @@ static void TownBoxWarpForTest() {
                  steps, who, spot[0], spot[1], spot[2], best_at[0], best_at[1], best_at[2], best_no, boxes, points[best_no].completion_flag,
                  finds ? "the game finds it from there" : "NOT found from there");
     // coop-bagoverflow (w-town-chest -Full): DC_COOP_TOWN_BOX_FULL=1 fills player 2's own bag with bread at the warp, both copies
-    if (TestEnvInt("DC_COOP_TOWN_BOX_FULL", 0) != 0 && who == 2) { // sixlint: a test hook's player 2
+    if (TestEnvInt("DC_COOP_TOWN_BOX_FULL", 0) != 0 && who == HookPlayer()) {
         int put = 0;
 
         while (put < 300 && coop::PartnerGetItem(ITEM_BREAD, -1, false)) {
@@ -9047,8 +9055,8 @@ static void TalkSpotForTest(int player) {
         steps[player]++;
     }
     const bool on_load = room_spot != nullptr && std::strcmp(room_spot, "loaded") == 0;
-    // sixlint: DC_COOP_INDOOR_TALK_SPOT is player 2's old spelling (DC_COOP_TEST_SEAT_TALK=P names any player)
-    const bool by_room = room_spot != nullptr && player == 2 && indoors && !room_done[player] &&
+    // (DC_COOP_INDOOR_TALK_SPOT: the hook player's, its old spelling; DC_COOP_TEST_SEAT_TALK=P names any player)
+    const bool by_room = room_spot != nullptr && player == HookPlayer() && indoors && !room_done[player] &&
                          (on_load ? NetplayStateFileLoaded() : steps[player] >= std::atoi(room_spot));
     const bool by_seat = want == player && !done[player] && indoors == want_room && (HooksAtSet() ? HooksDue() : NetplayStateFileLoaded()) && Linked() &&
                          (indoors ? CoopTownIndoorWalks() : ::GameMode == ED_MODE_WALK);
@@ -9391,8 +9399,8 @@ static void TownWalkerStep(int player, bool stand) {
         float facing[4] = {};
 
         CurTown().body->frame->GetRotation(facing);
-        // sixlint: the tests read player 2's line as "her-trace" (DC_COOP_TEST_HER_TRACE's old name)
-        std::fprintf(stderr, "%s: tick %lld pos %.3f %.3f %.3f stick %.3f %.3f angle %.5f cam %d linked %d air %d facing %.4f\n", player == 2 ? "her-trace" : "walker-trace",
+        // (the hook player's line is "her-trace", DC_COOP_TEST_HER_TRACE's old name, as the tests read it)
+        std::fprintf(stderr, "%s: tick %lld pos %.3f %.3f %.3f stick %.3f %.3f angle %.5f cam %d linked %d air %d facing %.4f\n", player == HookPlayer() ? "her-trace" : "walker-trace",
                      (long long) NetplayLinkTick(), CurTown().pos[0], CurTown().pos[1], CurTown().pos[2], walk_x, walk_y, angle, (int) g_town_cam.ready, (int) Linked(),
                      CurTown().airborne, facing[1]);
     }
@@ -10280,7 +10288,7 @@ bool CoopTownWalksThroughOwnEvent(int walker) {
     const int owner = CoopTownOwnTownEvent();
 
     if (walker == 1 && Mutated("talk_partner_only")) {
-        return owner == 2; // sixlint: the twin's old rule (talk_partner_only: player 2's alone)
+        return owner == NetplayPairPartner(); // (the twin's old rule: the pair partner's alone)
     }
     return owner > 0 && walker >= 1 && walker <= kMaxPlayers && owner != walker;
 }
@@ -15223,8 +15231,8 @@ bool CoopTownHidesBuildHelp() {
     bool hide = false;
 
     if (Mutated("help_bar_two_only")) {
-        // sixlint: the twin's old pair rule
-        hide = (local == 2 && OwnPauseAndGeorama() && InGeorama(g_frame_town_mode) && !CoopP2Building()) ||
+        // (the twin's old pair rule: the pair partner and player 1)
+        hide = (local == NetplayPairPartner() && OwnPauseAndGeorama() && InGeorama(g_frame_town_mode) && !CoopP2Building()) ||
                (local == 1 && (CoopP2Building() || left) && !InGeorama(g_frame_town_mode) && !Mutated("townpause_shared"));
     } else if (local >= 1) {
         const bool own = local == 1 ? InGeorama(g_frame_town_mode) : CoopGeoramaWalkerBuilds(local);
