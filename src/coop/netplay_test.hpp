@@ -80,6 +80,7 @@ bool NetplayMutated(const char *name);
 
 // coop-pilot: the unit layer's in-process cases (DC_UNIT=checksum), run once a floor plays; the copy then leaves.
 void NetplayUnitTick();
+void NetplayPerturbBodyFrame(std::int64_t tick); // R3 S10 (tests): DC_NETPLAY_PERTURB_FRAME, from Checksum
 
 // coop-pilot: a test seam (DC_QA_NO_DRAW=1): the game's ticks are not rendered (GameRenderTick, as a catching-up joiner's),
 // the draw code still runs; said once on stderr. Off in play.

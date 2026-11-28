@@ -600,7 +600,7 @@ std::vector<unsigned char> TakeState(bool keep_stands) {
     header.map_no = MapNo;
     header.local_map_no = LocalMapNo;
     header.select_map_no = selectMapNo;
-    header.partner_choice = coop::CurOwn().choice;
+    header.partner_choice = coop::g_own[coop::PlayerSlot(2)].choice; // (R3 S10: player 2's pick, as the apply's SetPick(1, ..) puts it)
     header.debug_mode = DebugMode;
     std::snprintf(header.cause, sizeof header.cause, "%s", keep_stands ? g_link.resync_cause : "checkpoint"); // coop-stable1
     // coop-stable1: the town's clock in every state, not the building checkpoint's alone: a town resync (a join with no
@@ -1614,7 +1614,7 @@ std::vector<SnapshotExtra> SnapExtras() {
 }
 
 // coop-snapshot stage 4: the state set put back over this copy (the catch-up's apply; coop-stateload's file load too).
-// The co-op partner (coop::CurBody(), in the state set for its fields) owns objects on this copy's C heap (its character
+// The co-op partner (its g_bodies slot, in the state set for its fields) owns objects on this copy's C heap (its character
 // and weapon are new'd, its packs and models loaded here): those pointers stay this copy's. The host had no partner loaded
 // while it recorded alone, so the objects' contents carry nothing (the lockstep's start loads her anew).
 bool g_state_file_applying = false; // coop-fx51c: a state file (a fixture) is being put back (StateFileApply)
@@ -1655,13 +1655,12 @@ bool StateSetApplyCore(const std::vector<unsigned char> &unpacked, std::string &
     // buffer): every body's own buffers across the apply, players 3-6's too, not the partner's alone. DC_NETPLAY_MUTATE=
     // state_set_partner_only (twin): the partner body's alone, as before.
     const bool    every = !NetplayMutated("state_set_partner_only");
-    coop::Partner &partner = coop::CurBody();
     BodyBuffers    own[coop::kMaxPlayers];
 
     for (int k = 0; k < coop::kMaxPlayers; k++) {
         own[k] = BodyBuffersOf(coop::g_bodies[k]);
     }
-    const int partner_slot = (int) (&partner - coop::g_bodies);
+    const int partner_slot = coop::PlayerSlot(2); // pair: the twin's old body (R3 S10: by its number; it was slot 1 outside any scope)
 
     coop::AudioSnapshotBefore(); // coop-pt1109c: the sound driver's track, before the set's words land
     PortTextureRebuildBefore(); // coop-floorjoin2

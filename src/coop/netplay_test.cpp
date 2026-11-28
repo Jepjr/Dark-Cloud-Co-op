@@ -483,12 +483,37 @@ void PerturbUnseen(std::int64_t tick) {
         std::fprintf(stderr, "netplay: test: SaveData's last byte changed at tick %lld\n", (long long) tick);
     }
 
-    coop::Shot &last = coop::CurBody().shots[coop::kShots - 1];
+    coop::Shot &last = coop::g_bodies[coop::PlayerSlot(NetplayPairPartner())].shots[coop::kShots - 1]; // (R3 S10: the pair partner's, by slot)
 
     if (shot != nullptr && tick == std::atoll(shot) && last.life == 0) {
         last.pos[0] += 1.0f;
         std::fprintf(stderr, "netplay: test: pad 2's last shot moved at tick %lld\n", (long long) tick);
     }
+}
+
+// R3 S10 (tests): DC_NETPLAY_PERTURB_FRAME=<player>@<tick>: on this copy alone, that player's body frame (its place) moves by 1, read by the
+// checksum on that tick (called from Checksum, before its per-slot sums: the next step puts the frame back from the body's place).
+void NetplayPerturbBodyFrame(std::int64_t tick) {
+    static const char *spec = TestEnv("DC_NETPLAY_PERTURB_FRAME");
+    static bool        done = false;
+
+    if (spec == nullptr || done || std::strchr(spec, '@') == nullptr || tick != std::atoll(std::strchr(spec, '@') + 1)) {
+        return;
+    }
+    const int player = std::atoi(spec);
+
+    if (player < 2 || player > coop::kMaxPlayers) {
+        return;
+    }
+    const coop::Partner &body = coop::g_bodies[coop::PlayerSlot(player)];
+
+    done = true;
+    if (body.chara == nullptr || body.chara->frame == nullptr) {
+        std::fprintf(stderr, "netplay: test: player %d has no body frame to move at tick %lld\n", player, (long long) tick);
+        return;
+    }
+    body.chara->frame->position[0] += 1.0f;
+    std::fprintf(stderr, "netplay: test: player %d's body frame moved at tick %lld\n", player, (long long) tick);
 }
 
 namespace dc::game {
@@ -860,7 +885,7 @@ void NetplayUnitTick() {
         return [&last] { last ^= 0x5A; };
     });
     run("shot", [] {
-        coop::Shot &shot = coop::CurBody().shots[coop::kShots - 1];
+        coop::Shot &shot = coop::g_bodies[coop::PlayerSlot(NetplayPairPartner())].shots[coop::kShots - 1]; // (R3 S10: the pair partner's)
         shot.pos[0] += 1.0f;
         return [&shot] { shot.pos[0] -= 1.0f; };
     });

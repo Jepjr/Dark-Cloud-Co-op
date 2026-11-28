@@ -1838,7 +1838,17 @@ static void HandMotionPut(CCharacter &c, const Partner::BodyKept &m) {
     state.blending = m.blending;
 }
 
+// R3 S10 (Jep 11-28): the pair partner's body (NetplayPairPartner, alike on every copy), here and in PartnerMotionTake: both ran in no
+// scope, so slot 1's (player 2's) whoever the pair partner was; with player 3 the pair partner a joiner's copy loaded its body again
+// facing its own old way (the sender's facing and motion clock never taken), and the frame's turn parted the copies (test_pairstep's
+// first row, OUT OF SYNC at its first checksum once every slot's frame is summed). DC_COOP_MUTATE=partner_motion_slot_two (twin):
+// player 2's, as before.
+static int PartnerMotionSlot() {
+    return Mutated("partner_motion_slot_two") ? PlayerSlot(2) : PlayerSlot(NetplayPairPartner()); // pair: the twin's old body
+}
+
 void PartnerSnapshotApplied() {
+    BodyScope pair(PartnerMotionSlot());
     const int chara = CurBody().loaded_chara;
 
     // Test hook (DC_COOP_TEST_NO_PARTNER_BODY=1; coop-stayerhello, x-floor-join-reverse-nobody): at its first state set this
@@ -1955,6 +1965,7 @@ void PartnerSnapshotApplied() {
 // coop-p1follows: as the state set is taken on a floor, the partner body's motion clock and facing into the set
 // (PartnerSnapshotApplied).
 void PartnerMotionTake() {
+    BodyScope          pair(PartnerMotionSlot()); // (R3 S10: the pair partner's, PartnerSnapshotApplied)
     Partner::BodyKept &m = CurBody().body_kept;
 
     m = Partner::BodyKept{};

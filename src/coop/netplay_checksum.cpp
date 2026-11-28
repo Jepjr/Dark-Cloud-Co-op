@@ -2,6 +2,7 @@
 // (R0, Jep 11-26: out of netplay.cpp, no behaviour change.)
 #include "coop/netplay_internal.hpp"
 #include "coop/coop_state.hpp"
+#include "coop/coop_player.hpp" // R3 S10: PlaysAsBody
 
 namespace {
 
@@ -24,6 +25,27 @@ struct Hash {
         Add(&item, sizeof item);
     }
 };
+
+// A body's frame, its place and turn (cand1112d: the step reads it), as one sum; said into `out` (6 floats) when given. (R3 S10: one
+// rule for every slot's body, the pair partner's report and the per-slot loop.)
+std::uint32_t FrameSum(CFrame *frame, float *out) {
+    float turn[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float said[6];
+    Hash  framed;
+
+    frame->GetRotation(turn);
+    said[0] = frame->position[0];
+    said[1] = frame->position[1];
+    said[2] = frame->position[2];
+    said[3] = turn[0];
+    said[4] = turn[1];
+    said[5] = turn[2];
+    framed.Add(said);
+    if (out != nullptr) {
+        std::memcpy(out, said, sizeof said);
+    }
+    return framed.value;
+}
 } // namespace
 namespace netplay_internal {
 
@@ -81,7 +103,7 @@ void ReplaySumCompare(std::int64_t tick, std::uint32_t sum) {
             continue;
         }
         const char *stage = host.stages[0] != g_parts.stages[0] ? "1 (the settings, Toan, the world's own)"
-                            : host.stages[1] != g_parts.stages[1] ? "2 (the partner: player 2's body)"
+                            : host.stages[1] != g_parts.stages[1] ? "2 (the pair partner, each slot's own record and body)"
                             : host.stages[2] != g_parts.stages[2] ? "3 (pad 2's fighting, the members, shots, the SaveData)"
                             : host.sum != sum                     ? "4 (after the SaveData: the floor, the town, the seats, the menus)"
                                                                   : nullptr;
@@ -348,12 +370,20 @@ std::uint32_t Checksum() {
 
     // R2 step 4: every shared raw block, every player's slot of a per-player one (coop_state.hpp SumRaw)
     coop::state::TestPokeRaw((long long) g_link.tick); // (tests: DC_COOP_TEST_REGISTRY_POKE)
+    NetplayPerturbBodyFrame(g_link.tick); // (tests: DC_NETPLAY_PERTURB_FRAME, a body's frame for the per-slot sums below)
     g_parts.raw_count = coop::state::SumRaw(hash.value, g_parts.raw, sizeof g_parts.raw / sizeof g_parts.raw[0]);
 
     // The partner's member, pad 2's pick and its time lying down (each member's), and who has the
     // Georama editor: state the positions and life above miss until it moves someone.
-    const coop::Partner &partner_state = coop::CurBody();
-    const coop::PlayerOwn &partner_own = coop::CurOwn(); // (R3 S1: the pick and the revive stand are the player's own record)
+    // R3 S10 (Jep 11-28): the pair partner's (NetplayPairPartner, alike on every copy), by its slot: these read slot 1 (player 2's) outside
+    // any scope. Every slot's body, own record and combat are in SumRaw above besides; what that misses (a body's frame and hand clock,
+    // on this copy's heap) is summed for every slot in the per-slot loop below. DC_NETPLAY_MUTATE=sum_one_body (twin, and the golden
+    // trace's switch against main's sums): the cursor's body as before (whatever scope the tick runs in), its frame and hand clock alone.
+    const bool             one_body = NetplayMutated("sum_one_body");
+    // (the twin's old read: the scope the tick runs in, else slot 1: CurBody()'s, said without the lint's line)
+    const int              pair = !one_body ? coop::PlayerSlot(NetplayPairPartner()) : coop::g_body != nullptr ? (int) (coop::g_body - coop::g_bodies) : coop::PlayerSlot(2);
+    const coop::Partner   &partner_state = coop::g_bodies[pair];
+    const coop::PlayerOwn &partner_own = coop::g_own[pair]; // (R3 S1: the pick and the revive stand are the player's own record)
 
     g_parts.partner_chara = partner_state.loaded_chara;
     g_parts.partner_down = partner_state.down;
@@ -379,20 +409,20 @@ std::uint32_t Checksum() {
     g_parts.held_out = partner_state.held_out ? 1 : 0;
     g_parts.hand_motion = partner_state.hand_motion;
     if (partner_state.hand_motion >= 0 && partner_state.hand != nullptr) {
-        hash.Add(partner_state.hand->motion_type.state.time);
+        if (one_body) {
+            hash.Add(partner_state.hand->motion_type.state.time);
+        }
         g_parts.hand_time = partner_state.hand->motion_type.state.time;
     }
     // R3 S1 (r3-design.md 0R S-5): every player's the same way, slot by slot, in slot order (the partner slot's again: its parts above
     // name it in the report): it was the only one summed, so a seat's or player 1's own record could part unseen. All six, in play or
     // not: both tables are in the state set whole, so a slot nobody plays holds the same on every copy, and the sum must not depend on
     // who plays (a state file two copies made is loaded by three, and its saved sum is checked after the load). Player 1's slot (0)
-    // sums only his own record (his body is the game's, summed above). DC_NETPLAY_MUTATE=sum_one_body: slot 1's alone, as before
-    // (the golden trace's switch, against main's sums).
+    // sums only his own record (his body is the game's, summed above). R3 S10: on a floor each body's frame (its place and turn, which
+    // the step reads) and its hand's clock too, every slot's: the pair partner's alone were summed, so a seat's frame one copy alone
+    // moved parted nothing (test_sync's seat frame row). Only a body in play (PlaysAsBody): a copy loads a body for a player not playing
+    // when it took its state as a partner's (a fixture's load: player 2's on the host's copy alone), and its frame is no one's.
     for (int slot = 0; slot < coop::kMaxPlayers; slot++) {
-        g_parts.slot_sums[slot] = 0;
-        if (NetplayMutated("sum_one_body")) {
-            continue;
-        }
         const coop::PlayerOwn &own = coop::g_own[slot];
         Hash                   one;
 
@@ -404,6 +434,15 @@ std::uint32_t Checksum() {
             one.Add(body.loaded_chara);
             one.Add(body.down);
             one.Add(body.down_left);
+            if (!one_body && coop::PlaysAsBody(slot + 1)) { // (a body in play: a copy loads a body nobody plays as it was its partner)
+                if (body.hand_motion >= 0 && body.hand != nullptr) {
+                    one.Add(body.hand->motion_type.state.time);
+                }
+                if (dungeon && body.chara != nullptr && body.chara->frame != nullptr && body.loaded_chara >= 0 &&
+                    !NetplayMutated("partner_frame_unsummed")) {
+                    one.Add(FrameSum(body.chara->frame, nullptr));
+                }
+            }
         }
         g_parts.slot_sums[slot] = one.value != 0 ? one.value : 1;
         hash.Add(g_parts.slot_sums[slot]);
@@ -412,7 +451,7 @@ std::uint32_t Checksum() {
     hash.Add(g_parts.georama_two);
 
     // Pad 2's fighting: its charge, lock-on, aim, item panel and throws (coop::CurCombat()), field by field.
-    const coop::Combat &combat = coop::CurCombat();
+    const coop::Combat &combat = coop::g_combats[pair]; // (R3 S10: the pair partner's by its slot)
 
     g_parts.combat_panel = combat.panel;
     g_parts.combat_lock = combat.lock;
@@ -506,22 +545,13 @@ std::uint32_t Checksum() {
     // takes her turn from it, autoCamTrial her facing when locked) apart from CurBody().pos above. A copy whose draw alone wrote
     // her frame (CCharacter::Draw, before candfix2) parted the copies there first; unsummed it showed only at her camera's lock
     // swing, ticks later and named as the camera. DC_NETPLAY_MUTATE=partner_frame_unsummed (twin): not summed, as before.
-    if (dungeon && coop::CurBody().chara != nullptr && coop::CurBody().chara->frame != nullptr && coop::CurBody().loaded_chara >= 0 &&
+    // (R3 S10: the pair partner's for the report; summed here only under sum_one_body, every slot's in the per-slot loop otherwise)
+    if (dungeon && partner_state.chara != nullptr && partner_state.chara->frame != nullptr && partner_state.loaded_chara >= 0 &&
         !NetplayMutated("partner_frame_unsummed")) {
-        CFrame *frame = coop::CurBody().chara->frame;
-        float   turn[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-        Hash    framed;
-
-        frame->GetRotation(turn);
-        g_parts.partner_frame[0] = frame->position[0];
-        g_parts.partner_frame[1] = frame->position[1];
-        g_parts.partner_frame[2] = frame->position[2];
-        g_parts.partner_frame[3] = turn[0];
-        g_parts.partner_frame[4] = turn[1];
-        g_parts.partner_frame[5] = turn[2];
-        framed.Add(g_parts.partner_frame);
-        g_parts.partner_frame_sum = framed.value;
-        hash.Add(framed.value);
+        g_parts.partner_frame_sum = FrameSum(partner_state.chara->frame, g_parts.partner_frame);
+        if (one_body) {
+            hash.Add(g_parts.partner_frame_sum);
+        }
     }
 
     Hash monsters;

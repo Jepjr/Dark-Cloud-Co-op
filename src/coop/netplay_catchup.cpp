@@ -747,7 +747,7 @@ void EnterLockstep(std::int64_t join) {
         if (!g_catch.pick_bag.empty()) {
             coop::ProfileBagsJoinTake(JoinerPlayer(), g_catch.pick_name, g_catch.pick_bag, !TakesState());
         }
-        std::fprintf(stderr, "catchup: the joiner's pick at tick %lld: player 2 plays %d (%s)\n", (long long) join, coop::CurOwn().choice,
+        std::fprintf(stderr, "catchup: the joiner's pick at tick %lld: player 2 plays %d (%s)\n", (long long) join, coop::g_own[coop::PlayerSlot(2)].choice,
                      g_catch.pick_name.empty() ? "no profile" : g_catch.pick_name.c_str());
         g_catch.pick_bag.clear();
     }
