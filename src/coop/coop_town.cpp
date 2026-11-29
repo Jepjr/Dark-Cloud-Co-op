@@ -3049,7 +3049,62 @@ static bool TownWalkIntoForTest(int player, const float *pos, float angle, float
     return true;
 }
 
+// coop-ledgeguard (Jep's v0.3 sixsplit clip, 11-28: Osmond fell through Norune's ground by its west edge, four times in 14 s): Norune's
+// own collision has an open edge, a strip of walkable ground (about x -795..-825, z -146..-282) whose west side drops onto no floor at
+// all, with no wall. Retail's walk (EdMoveChara) takes Toan off it too: he falls to -1000 and the game drops him back from +1000; a
+// town walker (players 2-6) fell till its rescue 300 below. Same rule for every player (retail bugs get fixed, Jep 11-28): the stick's
+// step (step_x, step_z: this tick's walk across the ground) is held, as a wall holds it, when the place it would take the walker has no
+// floor within 300 under it; any real drop (a porch, steps, a bank) has its floor under it and goes on as ever. Outdoors only (a room
+// stands on its floor at 0). Before the walk's own polygons are gathered (it gathers them itself: WorkBuffer). One log line a contact.
+// DC_COOP_MUTATE=town_ledge_open (twin): the step taken, as before.
+static bool TownLedgeHolds(int player, const float *pos, float step_x, float step_z) {
+    constexpr float kLedgeDrop = 300.0f;
+    static long long said[coop::kMaxPlayers + 1] = {-2, -2, -2, -2, -2, -2, -2}; // (the tick each player's step was last held: one line a contact)
+
+    if ((step_x == 0.0f && step_z == 0.0f) || g_indoor.on || EdMoveCharaInfo.interior != 0 || player < 1 || player > coop::kMaxPlayers ||
+        Mutated("town_ledge_open")) {
+        return false;
+    }
+    sceVu0FVECTOR probe = {pos[0] + step_x, pos[1] + 4.0f, pos[2] + step_z, 1.0f};
+    CCPoly       *polys;
+    const int     count = GatherTownPolys(probe, &polys);
+    sceVu0FVECTOR hit;
+    CCPoly        under{};
+
+    if (count > 0 && GetFootPoly(probe, kLedgeDrop + 4.0f, &under, hit, polys, count, 0) != 0) {
+        return false;
+    }
+    const long long tick = NetplayLinkTick();
+
+    if (said[player] != tick - 1) {
+        std::fprintf(stderr, "coop-ledge: player %d's step to (%.1f %.1f %.1f) held at (%.1f %.1f %.1f): no ground within %.0f under it, link tick %lld\n",
+                     player, probe[0], pos[1], probe[2], pos[0], pos[1], pos[2], kLedgeDrop, tick);
+    }
+    said[player] = tick;
+    return true;
+}
+
+static void ToanWalkIntoForTest(const float *pos, float angle, float *lx, float *ly); // (below: the test walk)
+
+// Retail's walk (EdMoveChara) hands this its stick, his place and his walk's angle each tick, before his step is made from them (the
+// ebattle.cpp recipe): the test walk (below), then coop-ledgeguard's hold, his step as EdMoveChara makes it from the stick (third person, outdoors: 1.6).
 void CoopTownToanWalkIntoForTest(const float *pos, float angle, float *lx, float *ly) {
+    ToanWalkIntoForTest(pos, angle, lx, ly);
+    if (viewMode == 0) {
+        const float step_x = 1.6f * (*lx * cosf(angle) + *ly * sinf(angle));
+        const float step_z = 1.6f * (*ly * cosf(angle) - *lx * sinf(angle));
+
+        if (TownLedgeHolds(1, pos, step_x, step_z)) {
+            *lx = *ly = 0.0f;
+        }
+    }
+}
+
+static void ToanWalkIntoForTest(const float *pos, float angle, float *lx, float *ly) {
+    // coop-ledgeguard test trace (DC_COOP_TEST_TOAN_TRACE=1): his place each tick of his walk (EdMoveChara calls this with it), as her-trace.
+    if (static const bool trace = TestEnvOn("DC_COOP_TEST_TOAN_TRACE"); trace) {
+        std::fprintf(stderr, "toan-trace: tick %lld pos %.3f %.3f %.3f\n", (long long) NetplayLinkTick(), pos[0], pos[1], pos[2]);
+    }
     if (TownWalkIntoForTest(1, pos, angle, *lx, *ly)) {
         return;
     }
@@ -4080,6 +4135,10 @@ void CoopTownEventStep() {
 // partner_body) as before, or a test seat's (players 3-6). Its ground events (its exits) are every walker's (R3 S7b); the debug lines hers.
 static void TownBodyMove(float lx, float ly, float move_x, float move_z, bool partner_body) {
     float speed = g_indoor.on || EdMoveCharaInfo.interior != 0 ? 1.0f : 1.6f;
+    // coop-ledgeguard: its step off a town's open edge held, as Toan's is (TownLedgeHolds)
+    if (TownLedgeHolds(coop::CurSlot() + 1, CurTown().pos, move_x * speed, move_z * speed)) {
+        lx = ly = move_x = move_z = 0.0f;
+    }
 
     CurTown().velocity[0] = move_x * speed;
     CurTown().velocity[2] = move_z * speed;
