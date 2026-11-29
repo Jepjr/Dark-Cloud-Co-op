@@ -535,6 +535,10 @@ void Report(const char *what) {
     Members(now, sizeof now);
     std::fprintf(stderr, "coop-test: zone %s: members %s, zone %d holders %d at link tick %lld\n", what, now, zone, zone >= 0 ? ZoneHolders(zone) : -1,
                  (long long) NetplayLinkTick());
+    // (R3 S2b: every player's body and member record, players 3-6 too)
+    std::fprintf(stderr, "coop-test: zone %s: bodies p1 %d p2 %d p3 %d p4 %d p5 %d p6 %d; members p1 %d p2 %d p3 %d p4 %d p5 %d p6 %d at link tick %lld\n",
+                 what, ActorChara(0), ActorChara(1), ActorChara(2), ActorChara(3), ActorChara(4), ActorChara(5), Member(0), Member(1), Member(2),
+                 Member(3), Member(4), Member(5), (long long) NetplayLinkTick());
 }
 
 // One op; true when it is done (its effect then settles before the next).
@@ -684,7 +688,9 @@ void StepTest() {
     static const int   force = TestEnvInt("DC_COOP_TEST_ZONE_FORCE", -1);
     static const char *picks = TestEnv("DC_COOP_TEST_ZONE_PICKS");
 
-    if (g_test.done || (force < 0 && picks == nullptr) || UserStatus == nullptr || !NetplayStateFileLoaded() || CurBody().loaded_chara < 0 ||
+    // (R3 S2b: a joiner copy too, one that caught up by the link's snapshot and loaded no state file: its replay is the group's ticks, so the
+    // ops come on their link ticks there as on the others)
+    if (g_test.done || (force < 0 && picks == nullptr) || UserStatus == nullptr || (!NetplayStateFileLoaded() && !NetplayJoins()) || CurBody().loaded_chara < 0 ||
         !CoopPlainPlay() || BtEventMode != 0) {
         return;
     }

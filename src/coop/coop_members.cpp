@@ -154,9 +154,11 @@ bool SetPick(int player, int chara, MemberWhy why) {
     if (!SetMember(player, chara, why)) {
         return false;
     }
-    // (players past 2 have no body module of their own yet: their member alone)
-    if (player == 1) { // (0-based: player 2's own record; R3 lane D, Jep 11-28)
-        g_own[PlayerSlot(2)].choice = chara;
+    // R3 S2b (Jep 11-28, same rules for everyone): the player's own pick, whoever it is (0-based player: its own record). It was player 2's
+    // alone, so a pair partner 3-6 (one that came to a lone host first) kept its body's pick when its member changed: its step
+    // (PickPartner) loaded the member before. DC_COOP_MUTATE=pick_two_only (twin): player 2's alone, as before.
+    if (player == 1 || (player > 1 && player < kMaxPlayers && !Mutated("pick_two_only"))) {
+        g_own[PlayerSlot(player + 1)].choice = chara;
     }
     return true;
 }
