@@ -4171,7 +4171,11 @@ static void DrawShotsOne();
 void CoopDrawShots() {
     CoopPerfScope perf(kCoopPerfDraw); // coop: perf
 
-    DrawEachBody([](bool, void *) { DrawShotsOne(); }, nullptr); // (R3 S11: every body in its own scope, coop_core.cpp)
+    DrawEachBody([](bool, void *) { // (R3 S11: every body in its own scope, coop_core.cpp; the game's player's are the game's)
+        if (!ScopeIsResident()) {
+            DrawShotsOne();
+        }
+    }, nullptr);
 }
 
 static void DrawShotsOne() {

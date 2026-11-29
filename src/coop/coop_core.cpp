@@ -2789,12 +2789,19 @@ void coop::DrawEachBody(void (*draw)(bool pair, void *with), void *with) {
         draw(true, with);
     }
     for (int player = old ? 3 : 2; player <= kMaxPlayers; player++) {
-        if (NetplaySeatPlays(player) && (old || player != CoopWorldsGroupResident())) {
+        if (NetplaySeatPlays(player) && (old || player != CoopWorldsGroupResident()) && (player != ResidentPlayer() || Mutated("resident_body_read"))) {
             BodyScope scope(PlayerSlot(player));
 
             draw(false, with);
         }
     }
+}
+
+// R3 S11 (Jep 11-29): coop_core.hpp. A joiner's copy apart plays its own player in the globals (ResidentPlayer() its own), and its view,
+// draws and voice still read that player's slot, a record no step keeps (the runtime scope lint's "resident's body", ~280 places:
+// its HUD, wheel, view, marks, shadow, voice, each frame apart).
+bool coop::ScopeIsResident() {
+    return CurSlot() == ResidentPlayer() - 1 && !Mutated("resident_body_read");
 }
 
 void StepSeatBodies(bool playing) {
@@ -3036,6 +3043,7 @@ static bool StepPairPartnerBody(bool playing, bool scene_stand, bool *zone_stepp
 
 void CoopStep(bool playing) {
     CoopPerfScope perf(kCoopPerfStep); // coop: perf
+    ResidentHintTick();                // (R3 S11: the lint's hint, the roles as they are now, before the pair's scope opens: coop_player.cpp)
     // R3 S2 (r3-design.md 0R S-2, Jep 11-27): the floor's step is the pair partner's body's (its presence, pick, walk, hand and camera
     // below), in that player's own scope: it ran in no scope, so its every body read took slot 1, player 2's, whoever the pair
     // partner was (NetplayPairPartner: player 3 when a host alone linked it first). The seats open their own scopes inside it
@@ -3073,7 +3081,9 @@ void CoopStep(bool playing) {
         ResidentOwn().camera_widened = false;
     }
 
-    PresenceTrace("dungeon", CurBody().visible); // coop-p2absent
+    // (R3 S11, Jep 11-29: the pair partner the game's player, a joiner's copy apart: no partner body shown, its slot not read)
+    const Partner *const pair_body = ScopeIsResident() ? nullptr : &CurBody();
+    PresenceTrace("dungeon", pair_body != nullptr && pair_body->visible); // coop-p2absent
     CoopBodyBudgetFloorTest();                    // coop-memberstage4 (test only: DC_COOP_TEST_BODY_BUDGET)
 
     // coop-floorjoin2 (DC_COOP_DEBUG): once a second of floor ticks, whether the last tick left the partner to be drawn and
@@ -3091,7 +3101,8 @@ void CoopStep(bool playing) {
 
     if (CoopDebug() && ++ticks % 60 == 0) {
         std::fprintf(stderr, "coop-debug: draw %d: partner %s at (%.0f %.0f %.0f), player at (%.0f %.0f %.0f), task %d, texture misses %lu\n", ticks,
-                    CurBody().visible ? "drawn" : "hidden", CurBody().pos[0], CurBody().pos[1], CurBody().pos[2], CharaMain.pos[0],
+                    pair_body != nullptr && pair_body->visible ? "drawn" : "hidden", pair_body != nullptr ? pair_body->pos[0] : CharaMain.pos[0],
+                    pair_body != nullptr ? pair_body->pos[1] : CharaMain.pos[1], pair_body != nullptr ? pair_body->pos[2] : CharaMain.pos[2], CharaMain.pos[0],
                     CharaMain.pos[1], CharaMain.pos[2], (int) gameTask, dc::render::PortTextureMisses());
     }
     if (CoopDebug() && event != was_event) {
@@ -3111,8 +3122,11 @@ void CoopStep(bool playing) {
     StandInWeaponStep(); // coop: p2weapon
     ArrivalTrailTick();  // coop-arrivalfull: this copy's own arrival, recorded
     ArrivalWalkTick();   // coop-arrivalfull: the arriver's, played again
-    g_partner_shown = CurBody().visible; // (coop-six6: BodyStands, for the seats that step before she is shown again)
-    CurBody().visible = false;
+    // (R3 S11: the pair partner the game's player, its body the globals: none shown, its slot not read)
+    g_partner_shown = !ScopeIsResident() && CurBody().visible; // (coop-six6: BodyStands, for the seats that step before she is shown again)
+    if (!ScopeIsResident()) {
+        CurBody().visible = false;
+    }
     PartnerCameraTick(); // coop: cameras
     CoopWorldsSimTick(); // coop-worlds: its test exit
     KeyRingTest();       // coop-keyring: its test hook, apart too

@@ -1808,14 +1808,6 @@ void CoopDrawWheel() {
     // coop-six6: players 3-6's too (each round its own body, on its own copy); DC_COOP_MUTATE=wheel_two_only (twin): players 1 and 2's.
     for (int player = 1; player <= (Mutated("wheel_two_only") ? 2 : kMaxPlayers); player++) {
         const Wheel &w = g_wheels[player - 1];
-        BodyScope    body(player <= 2 ? kPartnerSlot : player - 1); // sixlint: player 1's ring rounds Toan (no body slot): the partner slot's scope stands in
-        // Round its player: player 1's round Toan; pad 2's round the partner it was opened for (the dungeon's, or the town's).
-        float pos[3] = {CurBody().pos[0], CurBody().pos[1], CurBody().pos[2]};
-        bool  shown = player == 1 ? PlayerWheelOpen() : w.town ? TownPartnerShown(pos, nullptr) : CurBody().visible;
-
-        if (player == 1) {
-            std::copy(CharaMain.pos, CharaMain.pos + 3, pos);
-        }
         // coop-swapmenulook: retail's leaving after a pick (draw-only frames on this copy, kLeaveFrames of them)
         static int seen_picks[kMaxPlayers] = {};
         static int leave[kMaxPlayers] = {-1, -1, -1, -1, -1, -1};
@@ -1826,6 +1818,17 @@ void CoopDrawWheel() {
         }
         if (w.open) {
             leave[player - 1] = -1;
+        }
+        if (!w.open && leave[player - 1] < 0 && !Mutated("resident_body_read")) {
+            continue; // (R3 S11, Jep 11-29: a ring neither open nor leaving: nothing drawn, no body read; each frame apart read the game's player's slot)
+        }
+        BodyScope body(player <= 2 ? kPartnerSlot : player - 1); // sixlint: player 1's ring rounds Toan (no body slot): the partner slot's scope stands in
+        // Round its player: player 1's round Toan; pad 2's round the partner it was opened for (the dungeon's, or the town's).
+        float pos[3] = {CurBody().pos[0], CurBody().pos[1], CurBody().pos[2]};
+        bool  shown = player == 1 ? PlayerWheelOpen() : w.town ? TownPartnerShown(pos, nullptr) : CurBody().visible;
+
+        if (player == 1) {
+            std::copy(CharaMain.pos, CharaMain.pos + 3, pos);
         }
 
         // (coop-apartrings: apart in a town, slot 1 is this copy's own player's; coop-seed324: with the link up, player 1's: his copy draws it)

@@ -1636,7 +1636,9 @@ void CoopAudioStep() {
         }
         BodyScope body(BodySlotOf(player));
 
-        StepVoice();
+        if (!ScopeIsResident()) { // (R3 S11: the game's player's voice is the game's own)
+            StepVoice();
+        }
     }
     // coop-splitaudio test hook DC_COOP_AUDIO_TEST_SET_WORDS=<set>@<link tick>: at that tick this copy goes through a state set's
     // music as AudioSnapshotBefore/Applied see it, the set's words naming music set <set> playing and the copy's place unchanged (as

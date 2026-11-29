@@ -943,7 +943,9 @@ std::string State() {
 
     CDungeonEventData *lock = SlotNamed("gatekey");
     int                p1 = UserStatus->cur_chara;
-    int                p2 = CurBody().loaded_chara;
+    // (R3 S11, Jep 11-29: the pair partner the game's player, a joiner's copy apart: its member and state are the globals', its slot no body)
+    const bool         resident = ScopeIsResident();
+    int                p2 = resident ? p1 : CurBody().loaded_chara;
 
     // (coop-gatekeyrows: ring, the party's key ring wherever this copy keeps it; since coop-worldkeys a picked-up gate key goes
     // there, in neither player's bag, so the pack's count never moved for it)
@@ -953,7 +955,8 @@ std::string State() {
                   (int) gameTask, selectMapNo, (int) UserStatus->cur_floor, object.c_str(), (int) UserStatus->money, PartnerGilda(), g_test.item,
                   Count(UserStatus->item_pack, g_test.item), Count(PartnerPack(), g_test.item), RingCount(g_test.item), (int) BtEquipMap, (int) BtEquipMasuisyou,
                   lock != nullptr ? lock->switch_on : -1, UserStatus->water_now[p1], p2 >= 0 ? UserStatus->water_now[p2] : -1.0f,
-                  (int) UserStatus->hp[p1], p2 >= 0 ? (int) UserStatus->hp[p2] : -1, CurBody().busy, CurBody().down, (int) CoopWorldsApart(), SystemMesNo,
+                  (int) UserStatus->hp[p1], p2 >= 0 ? (int) UserStatus->hp[p2] : -1, resident ? 0 : CurBody().busy, resident ? 0 : CurBody().down,
+                  (int) CoopWorldsApart(), SystemMesNo,
                   (int) DngMessMan.message);
     return text;
 }
@@ -1878,7 +1881,8 @@ void DunTestTick(std::int64_t tick) {
 
     if (now != g_test.last || tick - g_test.last_tick >= 20) {
         std::fprintf(stderr, "duntest: tick %lld clock %lld p1 (%.0f %.0f) p2 (%.0f %.0f) %s\n", (long long) tick, (long long) clock, CharaMain.pos[0],
-                     CharaMain.pos[2], CurBody().pos[0], CurBody().pos[2], now.c_str());
+                     CharaMain.pos[2], ScopeIsResident() ? CharaMain.pos[0] : CurBody().pos[0], ScopeIsResident() ? CharaMain.pos[2] : CurBody().pos[2],
+                     now.c_str()); // (R3 S11: the pair partner the game's player: its place the globals')
         g_test.last = now;
         g_test.last_tick = tick;
     }

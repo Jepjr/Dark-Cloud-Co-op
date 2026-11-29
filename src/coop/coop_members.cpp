@@ -175,6 +175,11 @@ static bool HerOwnRoles() {
     if (!CoopWorldsApart() || !NetplayJoins()) { // (coop-foldself: any joiner copy apart)
         return false;
     }
+    // (R3 S11, Jep 11-29: not while her stay waits under her menu: the globals still play the leaver's member till her close's stay,
+    // CoopWorldsStayKeepsBody draws her own body where she stood. Twin resident_body_read: hers already, as before.)
+    if (CoopWorldsStayDeferred() && !Mutated("resident_body_read")) {
+        return false;
+    }
     return !CoopWorldsMergeStateInHere() || g_scene_handover.due != 0 || Mutated("merge_roles_apart");
 }
 
@@ -447,7 +452,7 @@ void MembersSelfTest() {
             std::memcpy(said_state, state, sizeof state);
             std::fprintf(stderr, "coop-member: state: members %d %d %d %d %d %d, the game's player %d, her pick %d (loaded %d), %s, %s, on player %d's copy at link tick %lld\n",
                          g_member_of[0], g_member_of[1], g_member_of[2], g_member_of[3], g_member_of[4], g_member_of[5], (int) UserStatus->cur_chara,
-                         CurOwn().choice, CurBody().loaded_chara, CoopWorldsApart() ? "apart" : "together", first >= 0 || pick_off ? "BROKEN" : "distinct",
+                         CurOwn().choice, ScopeIsResident() ? (int) UserStatus->cur_chara : CurBody().loaded_chara, CoopWorldsApart() ? "apart" : "together", first >= 0 || pick_off ? "BROKEN" : "distinct",
                          Copy(), (long long) NetplayLinkTick());
         }
     }

@@ -131,6 +131,9 @@ bool TargetPoseOf(int player, float *pos, float *heading, int *since_attack, int
     return true;
 }
 
+// (R3 S11, Jep 11-29: also at the motion's, the step's and the draw's starts: a stay, split or merge changes the roles inside the world's
+// tick, after its start, and the lint then named the new body scopes by the old resident: CoopBeforeMotion's every-body loop, which
+// skips the live resident, said "resident's body" for player 1's body the tick she became the game's player. A lint's hint, no rule.)
 void ResidentHintTick() {
     g_resident_slot_hint = ResidentPlayer() - 1;
 }

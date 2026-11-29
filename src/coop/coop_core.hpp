@@ -287,6 +287,9 @@ constexpr int PlayerSlot(int player) {
 }
 void SeatMembersTick(); // coop-six5: a seat's test member, in the lockstep's tick alone (coop_core.cpp)
 void DrawEachBody(void (*draw)(bool pair, void *with), void *with); // R3 S11: each body a floor's draw draws, in its scope (coop_core.cpp)
+// R3 S11 (Jep 11-29): the scope names the game's player (ResidentPlayer(): its body is the globals, its slot no body to read). Not a
+// body read itself. DC_COOP_MUTATE=resident_body_read (twin): never, the resident's slot read as a body, as before.
+bool ScopeIsResident();
 
 inline int BodyPlayer() {
     return CurSlot() + 1; // (the partner slot's, 1, is player 2: by number for every body)

@@ -3,6 +3,7 @@
 #include "coop/coop.hpp"
 #include "coop/coop_audio.hpp" // coop-menuse
 #include "coop/coop_perf.hpp"
+#include "coop/coop_player.hpp" // R3 S11: ResidentHintTick
 #include "coop/netplay.hpp"
 #include "coop/coop_combat.hpp" // coop: p2weapon (StarterWeapon, EquippedWeapon)
 #include "coop/coop_camera.hpp" // coop-joinvisuals: PlayerDrawnPlace
@@ -2590,7 +2591,7 @@ void CoopDrawShadow() {
 
     CoopPerfScope   perf(kCoopPerfDraw); // coop: perf
     coop::BodyScope two(coop::PlayerSlot(2)); // (R3 lane D, Jep 11-28: player 2's body's shadow, as CoopDraw draws her outside its players 3-6 loop)
-    if (!CurBody().visible || BtActStatus.shadow_visible == 0 || (coop::ActorLocalIndex() == 0 && coop::OtherBeyondClip()) ||
+    if (coop::ScopeIsResident() || !CurBody().visible || // (R3 S11: player 2 the game's player: the game draws her shadow, her slot not read) BtActStatus.shadow_visible == 0 || (coop::ActorLocalIndex() == 0 && coop::OtherBeyondClip()) ||
         coop::EntrancePartnerHidden()) { // coop-pt1109b: past the draw distance; coop-entrance2: before her beam
         return;
     }
@@ -2643,6 +2644,7 @@ static void DrawOneBody(bool shared, int *drawn);
 
 void CoopDraw() {
     CoopPerfScope perf(kCoopPerfDraw); // coop: perf
+    coop::ResidentHintTick();          // (R3 S11: the lint's hint, the roles as they are now: coop_player.cpp)
 
     // (R3 S11: every body in its own scope, the pair partner's with the shared parts: coop_core.cpp DrawEachBody)
     int drawn = 0;
@@ -2683,6 +2685,9 @@ static void DrawOneBody(bool shared, int *drawn) {
 
     if (shared) {
         CoopWorldsSceneActorsDraw(); // coop-sceneactors: the other's scene's actors in its view (its partner is not drawn then)
+    }
+    if (coop::ScopeIsResident()) { // (R3 S11: the pair partner the game's player: no body here, the game draws it)
+        return;
     }
 
     // coop-menutpose: her stay waiting under her menu draws her body where she stood (apart it is otherwise neither stepped nor drawn)

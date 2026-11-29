@@ -309,6 +309,7 @@ using namespace coop;
 
 void CoopBeforeMotion() {
     CoopPerfScope perf(kCoopPerfStep); // coop: perf
+    ResidentHintTick();                // (R3 S11: the lint's hint, the roles as they are now: coop_player.cpp)
     ArrivalWalkPlayerOne(); // coop-arrivalfull: player 1's arrival, played again once his catch-up is over
     // Diagnostic (DC_COOP_CAMERA=player): the player's camera alone, as without co-op.
     static const bool player_camera = TestEnv("DC_COOP_CAMERA") != nullptr;
@@ -4665,8 +4666,15 @@ static int CameraViewSlot() {
     return CoopMutate("view_partner_slot") ? PlayerSlot(2) : ViewSlot(); // (the twin's: slot 1, as outside any scope, by number: R3 S11)
 }
 
+// R3 S11 (Jep 11-29): a copy presenting the game's player views the pair's other player beside it: the pair partner's body, or, when the
+// pair partner is the game's player (a joiner's copy apart: its own player in the globals), player 1's record (not on this floor). It took
+// the game's player's own slot there, a record no step keeps (twin resident_body_read: as before).
 int coop::ViewSlot() {
-    return PresentsOwnBody() ? OwnSlot() : PairBodySlot();
+    const int pair = PairBodySlot();
+
+    return PresentsOwnBody()                                                         ? OwnSlot()
+           : pair == ResidentPlayer() - 1 && !CoopMutate("resident_body_read") ? PlayerSlot(1)
+                                                                                     : pair;
 }
 
 int CoopViewDrewScene() {

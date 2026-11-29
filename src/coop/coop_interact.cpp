@@ -7564,9 +7564,13 @@ void CRandomItem::Draw() {
     // coop-r3-gaps (Jep 11-28, same rules): the body this copy's floor is drawn round (ViewSlot: CoopViewFrame's), not player 2's: the
     // cursor read out of any scope was slot 1's, so on player 3's copy its own items far from player 2 never drew. DC_COOP_MUTATE=
     // drop_view_two (twin): player 2's body, as before.
-    coop::BodyScope view(coop::Mutated("drop_view_two") ? coop::PlayerSlot(2) : coop::ViewSlot());
-    sceVu0CopyVector(viewer, coop::CurBody().pos);
-    viewer[3] = 1.0f;
+    // (R3 S11, Jep 11-29: read only when the view is another body's: round the game's player the tick's distance[] serves, and a joiner's
+    // copy apart, its own player the game's, read its own slot, a record no step keeps)
+    if (own_view) {
+        coop::BodyScope view(coop::Mutated("drop_view_two") ? coop::PlayerSlot(2) : coop::ViewSlot());
+        sceVu0CopyVector(viewer, coop::CurBody().pos);
+        viewer[3] = 1.0f;
+    }
 
     for (int i = 0; i < 32; i++) {
         if (id[i] == -1 || (own_view ? DistVector(position[i], viewer) : distance[i]) > 200.0f) {
@@ -8056,7 +8060,8 @@ void CoopDrawBodyMarks(CFrame *mark) {
     // (R3 S11: every body in its own scope, coop_core.cpp DrawEachBody; the pair partner's bob its own, each seat's by its slot)
     DrawEachBody(
         [](bool pair, void *with) {
-            if (pair) {
+            if (ScopeIsResident()) { // (R3 S11: the game's player's mark is the game's own)
+            } else if (pair) {
                 DrawBodyMark(static_cast<CFrame *>(with), bob);
             } else if (!Mutated("mark_partner_only") && CurBody().chara != nullptr) {
                 DrawBodyMark(static_cast<CFrame *>(with), seat_bob[CurSlot()]);

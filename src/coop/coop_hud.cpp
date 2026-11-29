@@ -504,11 +504,13 @@ void CoopDrawHud(int y) {
 
     CoopPerfScope perf(kCoopPerfHud); // coop: perf
     DrawCallQuestion(); // coop-floorgate: the other player's call, apart (no partner drawn then)
-    if (!CurBody().visible && PartyRowsOn()) {
+    // (R3 S11, Jep 11-29: a joiner's copy apart views its own player, the game's: no other body shown, its own slot not read)
+    const bool other_shown = !ScopeIsResident() && CurBody().visible;
+    if (!other_shown && PartyRowsOn()) {
         PartyRowsStatusBottom(y - 10 + BtActStatus.hud_shake_y + 0x3C);
         DrawPartyRows((float) (y - 10 + BtActStatus.hud_shake_y + 0x3C + 2)); // (coop-six5 U6: under the own status, where the other bar was)
     }
-    if (!CurBody().visible) {
+    if (!other_shown) {
         // coop-gatepopup: the notice too, alone on a floor (a call's answer; the other copy's news apart): it was drawn only
         // beside the partner's bar. DC_WORLDS_MUTATE=answer_link_line is the answer's twin.
         NetplayDrawNotice();
@@ -1103,7 +1105,7 @@ void CoopTopStatusInfo(int y, int selected_item, int floor) {
 
 void CoopStatusErrDraw(int y) {
     BodyScope own(HudSlot()); // (coop-six5 F0b)
-    int chara = CurBody().loaded_chara;
+    int chara = ScopeIsResident() ? -1 : CurBody().loaded_chara; // (R3 S11: the game's player's member is the globals' cur_chara)
     s8  cur_chara = UserStatus->cur_chara;
     int whose = LocalIsPartner() && chara >= 0 && chara < 6 && !Mutated("errdraw_player") ? chara : cur_chara;
 
@@ -1186,7 +1188,8 @@ bool CoopMiniMapPartner(float *pos, float *yaw, bool *own, int *player) {
     const bool old = Mutated("minimap_partner_slot");
     BodyScope  pair(PlayerSlot(old ? 2 : NetplayPairPartner())); // (by number, alike on every copy; the twin's: player 2's)
 
-    if (!Enabled() || !CurBody().visible || CurBody().loaded_chara < 0 || CurBody().chara == nullptr || Mutated("minimap")) {
+    // (R3 S11, Jep 11-29: the pair partner the game's player, a joiner's copy apart: no second arrow; the map draws the game's player's own)
+    if (!Enabled() || ScopeIsResident() || !CurBody().visible || CurBody().loaded_chara < 0 || CurBody().chara == nullptr || Mutated("minimap")) {
         return false;
     }
 
