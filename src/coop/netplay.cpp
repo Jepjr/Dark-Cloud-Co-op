@@ -2841,6 +2841,7 @@ void NetplayTick() {
 
             auto now = std::chrono::steady_clock::now();
             auto ms = [&](auto since) { return std::chrono::duration_cast<std::chrono::milliseconds>(now - since).count(); };
+            auto heard_ms = [&](auto since) { return HeardQuietMs(since, now); }; // coop-r3-holdrace: as far as this copy listened
 
             // coop-falsedrop: a link the other copy has spoken in is never given up on silence alone (Jep's rule, 2026-11-17): a
             // check-in first (LinkedCheckIn), any word of its link ending it. One it never spoke in (coop-linkrace's lone link)
@@ -2850,7 +2851,7 @@ void NetplayTick() {
             const auto word = std::max({start, LinkPeer().peer_busy_at, old_rule ? start : LinkPeer().word_at});
             const int  after = tick == g_link.first_delay ? limit : kCheckInAfterMs;
             const bool too_long = ms(start) > std::max(limit, kLoadWaitMs);
-            const bool gone = old_rule ? ms(word) > limit || too_long : LinkedCheckIn(check, tick, ms(word), after) || (too_long && ms(word) <= after);
+            const bool gone = old_rule ? ms(word) > limit || too_long : LinkedCheckIn(check, tick, heard_ms(word), after) || (too_long && ms(word) <= after);
 
             // Gone once nothing came for limit, a Busy (the other copy loading) counting as word from it, up
             // to kLoadWaitMs in all. (coop-six wave 3: in a star, each joiner by itself: StarWaitStep)
@@ -2885,8 +2886,8 @@ void NetplayTick() {
 
             // coop-dropfreeze: quiet for kHoldAfterMs, this host plays on, the other player held (the check-in goes on beside its
             // play; a star's joiners: StarWaitStep). Its pad of this tick is then the hold's: the wait ends on the next pass.
-            if (!old_rule && !StarCopies() && HoldAllowed(LinkPeer().player, tick) && ms(word) > kHoldAfterMs) {
-                HoldBegin(LinkPeer().player, tick, ms(word), check);
+            if (!old_rule && !StarCopies() && HoldAllowed(LinkPeer().player, tick) && heard_ms(word) > kHoldAfterMs) {
+                HoldBegin(LinkPeer().player, tick, heard_ms(word), check);
                 check = LinkCheck{};
                 continue;
             }
@@ -2894,15 +2895,15 @@ void NetplayTick() {
             // the host's next tick, its pad for the host's tick 354 never came, and the host stood 49 s): a copy heard but whose pad for
             // this tick has not come within kHoldAfterMs, and which is not loading, is held the same way; its replay of the hold brings
             // it the host's pads it lacked. DC_NETPLAY_MUTATE=talking_wait (twin): held on silence alone, as before.
-            if (!old_rule && !StarCopies() && ms(start) > kHoldAfterMs && !PeerLoading() && !NetplayMutated("talking_wait") &&
+            if (!old_rule && !StarCopies() && heard_ms(start) > kHoldAfterMs && !PeerLoading() && !NetplayMutated("talking_wait") &&
                 HoldAllowed(LinkPeer().player, tick)) {
-                HoldBegin(LinkPeer().player, tick, ms(word), check, -1, ms(start));
+                HoldBegin(LinkPeer().player, tick, heard_ms(word), check, -1, heard_ms(start));
                 check = LinkCheck{};
                 continue;
             }
             // coop-dropfreeze2: a copy saying Busy all through a wait past the longest real load (kBusyHoldMs) is held the same way.
-            if (!old_rule && !StarCopies() && ms(start) > BusyHoldMs() && !NetplayMutated("busy_wait_long") && HoldAllowed(LinkPeer().player, tick)) {
-                HoldBegin(LinkPeer().player, tick, ms(word), check, ms(start));
+            if (!old_rule && !StarCopies() && heard_ms(start) > BusyHoldMs() && !NetplayMutated("busy_wait_long") && HoldAllowed(LinkPeer().player, tick)) {
+                HoldBegin(LinkPeer().player, tick, heard_ms(word), check, heard_ms(start));
                 check = LinkCheck{};
                 continue;
             }

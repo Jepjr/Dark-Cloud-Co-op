@@ -882,6 +882,9 @@ struct Link {
     // sent again while waiting, and where the next line is due.
     std::chrono::steady_clock::time_point epoch;
     std::chrono::steady_clock::time_point last_receive_at{}; // this copy's last read of the socket
+    // coop-r3-holdrace: when a receive pass last found the socket empty (every datagram sent before then taken). Silence is only
+    // known up to it: a pass cut short (kReceivePassMs) after a slow datagram left the rest unread, however long the pass took.
+    std::chrono::steady_clock::time_point heard_all_at{};
     long long                             stalls = 0;
     double                                stall_ms = 0.0;
     double                                stall_max_ms = 0.0;
@@ -2296,6 +2299,7 @@ bool LinkedCheckIn(LinkCheck &c, std::int64_t tick, long long quiet, int after);
 bool HoldAllowed(int player, std::int64_t tick);                                          // coop-dropfreeze (below)
 void HoldBegin(int player, std::int64_t tick, long long quiet, const LinkCheck &check, long long busy_ms = -1, long long talking_ms = -1); // (below)
 bool PeerLoading();
+long long HeardQuietMs(std::chrono::steady_clock::time_point since, std::chrono::steady_clock::time_point now);
 bool StarWaitStep(std::int64_t tick, LinkCheck *checks);
 extern std::int64_t g_hostless_out_at[coop::kMaxPlayers];
 extern std::int64_t g_test_command_placed_tick;

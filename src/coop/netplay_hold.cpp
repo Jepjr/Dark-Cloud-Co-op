@@ -363,6 +363,19 @@ void StarDrop(int player, std::int64_t tick, const char *why) {
 bool PeerLoading() {
     return std::chrono::steady_clock::now() - LinkPeer().peer_busy_at < std::chrono::milliseconds(500) && !LinkPeer().busy_waiting;
 }
+// coop-r3-holdrace: how long since this copy has heard nothing, as far as it knows: up to its last receive pass that emptied the socket
+// (heard_all_at), never past it. The host's own stall (a slow datagram's handling, then the pass cut at kReceivePassMs with the rest
+// unread) counted as the joiner's silence: test_town's talk row, player 3 held from tick 153 after 1212 ms "not heard" while its pads
+// sat in the host's socket (heard again 515 ms into the hold, 0 ms quiet), and its copy, already at 156, gave the link up.
+// DC_NETPLAY_MUTATE=hold_counts_own_stall (twin): up to now, as before.
+long long HeardQuietMs(std::chrono::steady_clock::time_point since, std::chrono::steady_clock::time_point now) {
+    // (A socket not emptied for kHeardAllCapMs, a flood of the others' datagrams, goes by now again: the check-in still asks first.)
+    constexpr int kHeardAllCapMs = 3000;
+    const bool    stale = now - g_link.heard_all_at > std::chrono::milliseconds(kHeardAllCapMs);
+    const auto    known = NetplayMutated("hold_counts_own_stall") || stale ? now : std::min(now, g_link.heard_all_at);
+
+    return std::max(0LL, (long long) std::chrono::duration_cast<std::chrono::milliseconds>(known - since).count());
+}
 bool StarWaitStep(std::int64_t tick, LinkCheck *checks) {
     if (g_link.player != 1 || !StarCopies()) {
         return false;
@@ -388,7 +401,7 @@ bool StarWaitStep(std::int64_t tick, LinkCheck *checks) {
             return true;
         }
         const auto      word = std::max(LinkPeer().peer_busy_at, LinkPeer().word_at);
-        const long long quiet = (long long) std::chrono::duration_cast<std::chrono::milliseconds>(now - word).count();
+        const long long quiet = HeardQuietMs(word, now);
 
         // coop-dropfreeze: quiet for kHoldAfterMs, it is held (the host and every other joiner play on; its check-in goes on in
         // HoldsTick): its pad of this tick is the hold's, so the wait looks again. DC_NETPLAY_MUTATE=star_hold_off (twin): as before.
@@ -398,14 +411,14 @@ bool StarWaitStep(std::int64_t tick, LinkCheck *checks) {
             return true;
         }
         // coop-talkhold: or heard with no pad for this tick through kHoldAfterMs of the wait, not loading (twin talking_wait)
-        if (const long long waited = (long long) std::chrono::duration_cast<std::chrono::milliseconds>(now - g_wait_began).count();
+        if (const long long waited = HeardQuietMs(g_wait_began, now); // (coop-r3-holdrace: the wait as far as this copy listened)
             waited > kHoldAfterMs && !PeerLoading() && !NetplayMutated("talking_wait") && !NetplayMutated("star_hold_off") && HoldAllowed(p, tick)) {
             HoldBegin(p, tick, quiet, checks[k], -1, waited);
             checks[k] = LinkCheck{};
             return true;
         }
         // coop-dropfreeze2: or saying Busy through a wait past the longest real load (kBusyHoldMs)
-        if (const long long waited = (long long) std::chrono::duration_cast<std::chrono::milliseconds>(now - g_wait_began).count();
+        if (const long long waited = HeardQuietMs(g_wait_began, now);
             waited > BusyHoldMs() && !NetplayMutated("busy_wait_long") && !NetplayMutated("star_hold_off") && HoldAllowed(p, tick)) {
             HoldBegin(p, tick, quiet, checks[k], waited);
             checks[k] = LinkCheck{};
@@ -535,7 +548,7 @@ void HostlessWatch() {
             at = NetplayMutated("hostless_out_at_once") ? -1 : LinkPeer().peer_apart_at;
         } else {
             const auto      word = std::max(LinkPeer().peer_busy_at, LinkPeer().word_at);
-            const long long quiet = (long long) std::chrono::duration_cast<std::chrono::milliseconds>(now - word).count();
+            const long long quiet = HeardQuietMs(word, now);
 
             if (LinkedCheckIn(checks[k], g_link.tick, quiet, kCheckInAfterMs)) {
                 why = "it answered none of the check-in's probes";

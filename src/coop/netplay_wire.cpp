@@ -1245,9 +1245,12 @@ int PeerSlotFor(int player) {
 // DC_NETPLAY_TEST_RECEIVE_COST=from:window:ms (load-receive-pass): from link tick from, for window ms of wall time, each
 // datagram this copy's Receive takes costs it ms more, as a dear log line per datagram did beside a full PC (WS5's
 // 18.5 s wait; kReceivePassMs). At the window's end one line: the datagrams taken, the longest pass, the passes cut.
+// coop-r3-holdrace: from:window:ms:log costs only the other copy's partner-log pieces (coop_partnerlog's "LGCD"), as its first piece's
+// file turn on a scanned disk did on PC-02 (1188 ms): a datagram that says nothing of the link (no word_at), then the pass cut.
+// :logwait: once, the first such piece taken while this copy already waits on a pad (a lockstep wait's later pass, g_slack.waiting).
 struct ReceiveCost {
     long long                             from = -1, window = 0, ms = 0;
-    bool                                  read = false, on = false, said = false;
+    bool                                  read = false, on = false, said = false, log_only = false, wait_once = false;
     std::chrono::steady_clock::time_point began;
     long long                             taken = 0, cuts_from = 0;
     double                                longest = 0.0;
@@ -1270,9 +1273,13 @@ bool ReceiveCostOn() {
         c.read = true;
         const char *at = TestEnv("DC_NETPLAY_TEST_RECEIVE_COST");
 
-        if (at == nullptr || std::sscanf(at, "%lld:%lld:%lld", &c.from, &c.window, &c.ms) < 3) {
+        char kind[8] = {};
+
+        if (at == nullptr || std::sscanf(at, "%lld:%lld:%lld:%7s", &c.from, &c.window, &c.ms, kind) < 3) {
             c.from = -1;
         }
+        c.wait_once = std::strcmp(kind, "logwait") == 0;
+        c.log_only = c.wait_once || std::strcmp(kind, "log") == 0;
     }
     if (c.from < 0 || c.said || !g_link.up || g_link.tick < c.from) {
         return false;
@@ -1350,17 +1357,26 @@ void ReceivePass(std::chrono::steady_clock::time_point pass_from) {
             continue;
         }
         if (got < 8) {
+            g_link.heard_all_at = std::chrono::steady_clock::now(); // coop-r3-holdrace: the socket emptied (or its read failed: nothing left to take)
             SendAcksDue();
             return;
         }
-        if (g_receive_cost.on && !g_receive_cost.said) {
+        std::uint32_t cost_magic = 0;
+
+        std::memcpy(&cost_magic, buffer, 4);
+        if (g_receive_cost.on && !g_receive_cost.said && (!g_receive_cost.log_only || cost_magic == 0x4443474Cu) &&
+            (!g_receive_cost.wait_once || g_slack.waiting)) {
             g_receive_cost.taken++;
             std::this_thread::sleep_for(std::chrono::milliseconds(g_receive_cost.ms));
+            if (g_receive_cost.wait_once) { // (once: the window ends with it)
+                g_receive_cost.longest = std::max(g_receive_cost.longest, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - pass_from).count());
+                ReceiveCostOver();
+            }
 
             // The window ends inside a pass too, so a pass that never returns (the twin's) still says its length.
             const auto at = std::chrono::steady_clock::now();
 
-            if (at - g_receive_cost.began > std::chrono::milliseconds(g_receive_cost.window)) {
+            if (!g_receive_cost.said && at - g_receive_cost.began > std::chrono::milliseconds(g_receive_cost.window)) {
                 g_receive_cost.longest = std::max(g_receive_cost.longest, std::chrono::duration<double, std::milli>(at - pass_from).count());
                 ReceiveCostOver();
             }
