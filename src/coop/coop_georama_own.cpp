@@ -561,30 +561,51 @@ void PushOut(int player) {
 // through the other builder's step: their menu shows it gone and their cursor cannot put it down (placed < stock), so
 // one copy stays one. Both copies step both editors alike, so both count alike. DC_COOP_MUTATE=georama_no_reserve:
 // nothing counted, as before (twin).
-int g_reserved = -1; // the part counted for the other builder's step now, -1 for none
-COOP_LOCAL(g_reserved, "a step's: the part counted for the other builder's step, -1 again by its end");
+// coop-sixfold (Jep 11-29, design for six): every part in another builder's hand, not one: the game's player's (his editor aside while
+// one is in) and each other builder's record, players 2-6. One slot held one part: the game's player's step counted player 2's record's
+// alone, and a builder's step the game's player's alone, so with three builders a part players 3-6 held was free to the others' steps
+// (picked from their menu again, or put down from stock while it was off the map in hand: a duplicate). DC_COOP_MUTATE=georama_reserve_one
+// (twin): one part, as before (the game's player's step player 2's, a builder's step the game's player's).
+int g_reserved[coop::kMaxPlayers] = {-1, -1, -1, -1, -1, -1}; // the parts counted for this step now
+COOP_LOCAL(g_reserved, "a step's: the parts counted for the other builders' step, none again by its end");
+int g_reserved_count = 0;
+COOP_LOCAL(g_reserved_count, "a step's: none again by its end");
 
 void Reserve(int part) {
     EDITPARTS_INFO *info = part >= 0 && part < 24 ? EditPartsInfo.GetPartsInfo(part) : nullptr;
 
-    if (g_reserved >= 0 || info == nullptr || Mutated("georama_no_reserve")) {
+    if (g_reserved_count >= coop::kMaxPlayers || info == nullptr || Mutated("georama_no_reserve")) {
         return;
     }
 
     info->placed++;
-    g_reserved = part;
+    g_reserved[g_reserved_count++] = part;
 }
 
 void Unreserve() {
-    if (g_reserved < 0) {
-        return;
+    while (g_reserved_count > 0) {
+        if (EDITPARTS_INFO *info = EditPartsInfo.GetPartsInfo(g_reserved[--g_reserved_count])) {
+            info->placed--;
+        }
+        g_reserved[g_reserved_count] = -1;
     }
+}
 
-    if (EDITPARTS_INFO *info = EditPartsInfo.GetPartsInfo(g_reserved)) {
-        info->placed--;
+// Each other builder's part in hand (players 2-6 by their records, the one stepping and the game's player left out: his is the globals'
+// or g_town_editor's, counted by the caller) counted placed through stepping's step.
+void ReserveBuildersHeld(int stepping) {
+    const int resident = coop::ResidentPlayer();
+
+    for (int builder = 2; builder <= coop::kMaxPlayers && EditPartsInfo.parts_max > 0; builder++) {
+        const Own &own = g_owns[builder - 1];
+
+        if (Mutated("georama_reserve_one") && (stepping != resident || builder != 2)) {
+            continue; // (the twin: the game's player's step counted player 2's record's alone, a builder's step none of the others')
+        }
+        if (builder != stepping && builder != resident && own.on && own.editor.select_parts >= 0) {
+            Reserve(own.editor.select_parts);
+        }
     }
-
-    g_reserved = -1;
 }
 
 int g_p1_placed = -1; // the map's placed parts before player 1's step in his Georama
@@ -1763,10 +1784,8 @@ void TownStepBegin() {
         UnderWalkers(1, g_walkers_under); // (coop-six5 N5: players 3-6 too)
     }
 
-    // Her part in hand counted placed through his step (her editor is never in the globals here).
-    if (g_own.on && g_own.editor.select_parts >= 0 && EditPartsInfo.parts_max > 0) {
-        Reserve(g_own.editor.select_parts);
-    }
+    // Every other builder's part in hand counted placed through his step (their editors are never in the globals here).
+    ReserveBuildersHeld(coop::ResidentPlayer());
 }
 
 void TownStepEnd() {
@@ -1824,8 +1843,8 @@ void TownStepEnd() {
 
 // coop-sixfold (R3 S8, Jep 11-29): the town's mode step's bracket, one entry (CoopGeoramaP1StepBegin and CoopGeoramaP1StepEnd folded):
 // after false, before the step (each town tick's start); true, after it. The Georama's part of it is the game's player's building (his
-// editor the globals): another builder's held part counted placed through his step, and every walker but him pushed out of a part he put
-// down. (Left for its own item: the held part counted is player 2's record's alone, Reserve's one slot; players 3-6's are not.)
+// editor the globals): every other builder's held part counted placed through his step, and every walker but him pushed out of a part he put
+// down.
 void CoopGeoramaTownStep(bool after) {
     if (after) {
         TownStepEnd();
@@ -2467,7 +2486,8 @@ static void PlayerGeoramaTick(int player) {
                 EditMenuStatus.mode = EDIT_MENU_MODE_PLACE;
                 EditMenuStatus.parts = i;
                 NowSelectParts = i;
-                std::printf("coop-georama: test: part %d (no %d) in stock and picked, %d placed\n", i, info->parts_no, info->placed);
+                std::printf("coop-georama: test: player %d's part %d (no %d) in stock and picked, %d placed\n", OwnPlayer(), i, info->parts_no,
+                            info->placed);
                 break;
             }
         }
@@ -2476,6 +2496,15 @@ static void PlayerGeoramaTick(int player) {
     // His part in hand counted placed through her step (his editor kept aside while hers is in).
     if (TownBuilds() && g_town_editor.select_parts >= 0) {
         Reserve(g_town_editor.select_parts);
+    }
+    ReserveBuildersHeld(OwnPlayer()); // (coop-sixfold: and every other builder's)
+    // (DC_COOP_P2GEORAMA_TEST_PLACE, the tick after the hook's pick: the part in this builder's hand placed as its step sees it, the other
+    // builders' parts in hand counted; test_six5's reserve row)
+    if (test_place != 0 && g_own.ticks == 61 && NowSelectParts >= 0) {
+        if (const EDITPARTS_INFO *info = EditPartsInfo.GetPartsInfo(NowSelectParts)) {
+            std::fprintf(stderr, "coop-georama: test: player %d's step sees its part %d placed %d (%d counted for the others' hands)\n", OwnPlayer(),
+                         NowSelectParts, info->placed, g_reserved_count);
+        }
     }
 
     GameMode = g_own.menu == 2 ? ED_MODE_GEORAMA_MENU : ED_MODE_GEORAMA;
