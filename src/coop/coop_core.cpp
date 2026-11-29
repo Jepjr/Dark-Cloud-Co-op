@@ -2906,6 +2906,73 @@ void CoopTestDesyncKnock() {
     }
 }
 
+// R3 S2b: the pair partner's body's step (CoopStep): true when it stepped through to its end (its camera, its test hooks).
+static bool StepPairPartnerBody(bool playing, bool scene_stand) {
+    // R3 S9b (Jep): the pair partner the game's player of its group (CoopWorldsGroupResident): its body is in the globals, not stepped or drawn
+    if (NetplayPairPartner() == CoopWorldsGroupResident()) {
+        return false;
+    }
+
+    // coop-party: no partner without a player 2 (solo, or an online host still waiting for its guest);
+    // a pad or link that drops out for a moment changes nothing, and one who comes back after a real
+    // absence finds the partner where it was left (StepPresence). Only the twin re-places it.
+    bool rejoined = false;
+
+    if (!StepPresence(&rejoined)) {
+        return false;
+    }
+
+    if (rejoined && CurBody().chara != nullptr && CurBody().loaded_chara >= 0) {
+        PlaceBesidePlayer("rejoin (twin)");
+    }
+
+    ZoneStep(); // coop-pt1111k: a character-limited floor's member kept played (and its test hooks)
+
+    int chara = EntranceWalkMember() >= 0 ? EntranceWalkMember() : PickPartner(); // coop-entrwin: his member, as a walker of her walk-in
+
+    if (CurBody().chara == nullptr || CurBody().loaded_chara != chara || BlockEmpty()) {
+        if (!Load(chara)) {
+            CurBody().loaded_chara = -1;
+            return false;
+        }
+    }
+
+    // coop-menus: P2 has left the floor (her overlay's System page); not stepped, drawn or targeted.
+    if (MenuPartnerAway()) {
+        return false;
+    }
+
+    StandBesideArrival(); // coop: cameras
+
+    if (ArrivalWalkPartner()) { // coop-arrivalfull: her arrival plays again after her catch-up
+    } else if (ForestTailOn()) { // coop-entrance2: her forest walk-in curving to its end past his (StandBesideArrival)
+    } else if (playing && !scene_stand) {
+        Walk();
+    } else if (!FloorIntro() && CurBody().down == 0 && !CurBody().attacking && CurBody().motion != 0 &&
+               (!PartnerPresenting() || Mutated("presreset"))) { // coop: cameras
+        // coop-atlachest (Jep's 2026-11-04 playtest: "P1 opened a atla while P2 was opening a chest and P2 got warped inside the
+        // chest"): his Cross on the Atla gives one tick of GAME_TASK_ATRA_GET_INIT (not played through), and this stood her
+        // still mid-opening: her chest's motion went to standing while her frame stays on the box (PartnerFramePlace), so
+        // her body stood in the box until her hold's motion. Her own presentation's motion (chest, Atla, gate key) is
+        // kept. DC_COOP_MUTATE=presreset (twin): stood still, as before.
+        PlayMotion(0, 0);
+    }
+
+    StepBodyModel(NetplayPairPartner(), true);
+    // (R3 S2 test line, DC_COOP_TEST_LIVES: whose body the pair partner's step stepped, every 60 ticks: test_pairstep)
+    if (static const bool lives = TestEnvOn("DC_COOP_TEST_LIVES"); lives && NetplayLinkTick() % 60 == 0) {
+        std::fprintf(stderr, "coop-step: tick %lld: the pair partner's step stepped player %d's body (the pair partner: player %d)\n",
+                     (long long) NetplayLinkTick(), BodyPlayer(), NetplayPairPartner());
+    }
+    EntranceWalkDrawnTrace();   // candfix2b: the walker drawn at its start, said once
+    StepPartnerCamera(playing); // coop: cameras
+    CamTestTick();              // coop: cameras
+    ActorTableTrace();          // coop-players: test hook
+    DebugLog();
+    ActorTestTick();            // coop-actorswap: the swap-roundtrip self-test
+    return true;
+}
+
 void CoopStep(bool playing) {
     CoopPerfScope perf(kCoopPerfStep); // coop: perf
     // R3 S2 (r3-design.md 0R S-2, Jep 11-27): the floor's step is the pair partner's body's (its presence, pick, walk, hand and camera
@@ -3050,69 +3117,13 @@ void CoopStep(bool playing) {
     NewFloorCheck();     // coop-party
     StepSeatBodies(playing); // coop-six wave 2c: players 3-6's bodies (test seats only)
 
-    // R3 S9b (Jep): the pair partner the game's player of its group (CoopWorldsGroupResident): its body is in the globals, not stepped or drawn
-    if (NetplayPairPartner() == CoopWorldsGroupResident()) {
-        return;
+    // R3 S2b (Jep 11-28, same rules for everyone): the pair partner's body's own step (its presence, pick, walk, hand and camera), then the
+    // floor's own inventory step. That ran at the end of the pair partner's step, so any of its early ends skipped it: with player 2 the
+    // game's player of a host-less group (R3 S9b) on every copy of the group, a send's notice never ended and the bag test hooks stopped.
+    // DC_COOP_MUTATE=inventory_step_partner_only (twin): only when the pair partner's body stepped through, as before.
+    if (StepPairPartnerBody(playing, scene_stand) || !Mutated("inventory_step_partner_only")) {
+        InventoryStep(playing); // coop-inventory: P1's send (R3) and its test bot
     }
-
-    // coop-party: no partner without a player 2 (solo, or an online host still waiting for its guest);
-    // a pad or link that drops out for a moment changes nothing, and one who comes back after a real
-    // absence finds the partner where it was left (StepPresence). Only the twin re-places it.
-    bool rejoined = false;
-
-    if (!StepPresence(&rejoined)) {
-        return;
-    }
-
-    if (rejoined && CurBody().chara != nullptr && CurBody().loaded_chara >= 0) {
-        PlaceBesidePlayer("rejoin (twin)");
-    }
-
-    ZoneStep(); // coop-pt1111k: a character-limited floor's member kept played (and its test hooks)
-
-    int chara = EntranceWalkMember() >= 0 ? EntranceWalkMember() : PickPartner(); // coop-entrwin: his member, as a walker of her walk-in
-
-    if (CurBody().chara == nullptr || CurBody().loaded_chara != chara || BlockEmpty()) {
-        if (!Load(chara)) {
-            CurBody().loaded_chara = -1;
-            return;
-        }
-    }
-
-    // coop-menus: P2 has left the floor (her overlay's System page); not stepped, drawn or targeted.
-    if (MenuPartnerAway()) {
-        return;
-    }
-
-    StandBesideArrival(); // coop: cameras
-
-    if (ArrivalWalkPartner()) { // coop-arrivalfull: her arrival plays again after her catch-up
-    } else if (ForestTailOn()) { // coop-entrance2: her forest walk-in curving to its end past his (StandBesideArrival)
-    } else if (playing && !scene_stand) {
-        Walk();
-    } else if (!FloorIntro() && CurBody().down == 0 && !CurBody().attacking && CurBody().motion != 0 &&
-               (!PartnerPresenting() || Mutated("presreset"))) { // coop: cameras
-        // coop-atlachest (Jep's 2026-11-04 playtest: "P1 opened a atla while P2 was opening a chest and P2 got warped inside the
-        // chest"): his Cross on the Atla gives one tick of GAME_TASK_ATRA_GET_INIT (not played through), and this stood her
-        // still mid-opening: her chest's motion went to standing while her frame stays on the box (PartnerFramePlace), so
-        // her body stood in the box until her hold's motion. Her own presentation's motion (chest, Atla, gate key) is
-        // kept. DC_COOP_MUTATE=presreset (twin): stood still, as before.
-        PlayMotion(0, 0);
-    }
-
-    StepBodyModel(NetplayPairPartner(), true);
-    // (R3 S2 test line, DC_COOP_TEST_LIVES: whose body the pair partner's step stepped, every 60 ticks: test_pairstep)
-    if (static const bool lives = TestEnvOn("DC_COOP_TEST_LIVES"); lives && NetplayLinkTick() % 60 == 0) {
-        std::fprintf(stderr, "coop-step: tick %lld: the pair partner's step stepped player %d's body (the pair partner: player %d)\n",
-                     (long long) NetplayLinkTick(), BodyPlayer(), NetplayPairPartner());
-    }
-    EntranceWalkDrawnTrace();   // candfix2b: the walker drawn at its start, said once
-    StepPartnerCamera(playing); // coop: cameras
-    CamTestTick();              // coop: cameras
-    ActorTableTrace();          // coop-players: test hook
-    InventoryStep(playing);     // coop-inventory: P1's send (R3) and its test bot
-    DebugLog();
-    ActorTestTick();            // coop-actorswap: the swap-roundtrip self-test
 }
 
 // coop-wave1a: his first-person view as his own row (coop.hpp). In the twin his view is retail's GAME_TASK_EYE_CAMERA again.

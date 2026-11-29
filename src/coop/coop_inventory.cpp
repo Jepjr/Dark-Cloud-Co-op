@@ -2294,8 +2294,9 @@ void InventoryStep(bool playing) {
         InventoryTestSeatSlot(2); // (coop-foldbags test hook: player 2's own quick slot, DC_COOP_TEST_SEAT_SLOT=2)
     }
 
-    if (g_notice_ticks > 0) {
-        g_notice_ticks--;
+    if (g_notice_ticks > 0 && --g_notice_ticks == 0) { // (R3 S2b: said, for the rows: a notice ends on every floor tick's count)
+        std::fprintf(stderr, "coop-inv: the notice '%s' ended on player %d's copy at link tick %lld\n", g_notice.c_str(), NetplayLocalPlayer(),
+                     (long long) NetplayLinkTick());
     }
 
     BagSizeTestTick(); // (no size copy here: the writers set it, see BagSizeTo's comment)
