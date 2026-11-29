@@ -2084,7 +2084,7 @@ extern std::vector<NetCommand> g_command_queue;
 // coop-stabfix1 (soak seed 1342, join: OUT OF SYNC at 660 on random and stages): the sender of a catch-up records a command
 // of its own on g_link.tick, which SoloTick has already moved on to the next tick as the game's step runs, and the joiner's
 // replay applies it as that next tick starts (SoloTick, before its step). Applied at once here, it took effect in the step
-// before: his local Georama parts menu, shut by his Circle mid catch-up (CoopP1PartsMenuStep: the close applied in his own
+// before: his local Georama parts menu, shut by his Circle mid catch-up (CoopGeoramaPartsMenuStep: the close applied in his own
 // step returns 1 there), closed the town's menu one tick sooner on his copy than on hers, and the close's drawing (random
 // draws a tick, from the town's mode 4 on) ran a tick apart; his next Triangle cut his run a draw longer: random 48bba50c
 // against 12205ac8. A recorded command now waits, on the sender too, for the start of the tick it is recorded on, as it

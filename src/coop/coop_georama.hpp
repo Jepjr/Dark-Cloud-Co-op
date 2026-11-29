@@ -51,35 +51,30 @@ bool CoopP2HelpLeftFrame();
 // Whether her parts menu is open or opening (the town's own menus wait meanwhile), and the mode her copy draws
 // the frame in while her Georama is open (-1 when it is shut).
 bool CoopP2MenuOpen();
-// coop-stage4: her parts menu open holds his walk's menu (one engine), unless what he opens (menu_no, ED_MENU_*) and hers both run local;
-// DC_COOP_MUTATE=p2georama_holds_his_menu (twin): any of his waits, as before.
-bool CoopP2MenuHoldsP1(int menu_no);
-// coop-p1parts: his parts menu run local (coop_georama_own.cpp). Whether her open parts menu holds his from opening; whether this copy leaves
-// his out (EdInitModeFinish); a parts menu of either open local (every copy keeps EditSave's state alike); shut here and its command on the way
-// (his copy draws his Georama meanwhile); his menu's step in the town's: 1 as it shuts on this copy's tick.
-bool CoopP2MenuHoldsParts();
+// coop-sixfold: whether another builder's Georama holds what the game's player opens (menu_no: ED_MENU_NONE his Georama, ED_MENU_EDIT his
+// parts menu, another his walk's menu): any builder's open parts menu unless both run local (coop-stage4, coop-p1parts).
+bool CoopGeoramaHolds(int menu_no);
+// coop-p1parts: his parts menu run local (coop_georama_own.cpp): a parts menu of either open local (every copy keeps EditSave's state
+// alike); shut here and its command on the way (his copy draws his Georama meanwhile).
 // coop-pt1111d: player 1's Georama (its edit or its parts menu, as ::GameMode has it) runs off her town menu's engine, so hers may open
 // beside it (false when his parts menu would share her copy's engine: HisPartsMenuOnHerEngine).
 bool CoopP1GeoramaBesideHerMenu();
 // coop-pt1108: a local menu's writes to the chip boards and the parts' records as pokes, around its step (collect) or draw (the overlay only).
 void CoopPartsWritesBegin(bool collect);
 void CoopPartsWritesEnd();
-bool CoopP1PartsMenuElsewhere();
-void CoopP1PartsMenuOpenElsewhere(); // coop-016: his parts menu's opening's melt, on the other copies
+// coop-sixfold: the game's player's parts menu, by its builder: its opening (null blocks: made on this copy? else the making) and its step.
+bool CoopGeoramaPartsMenuOpen(int *texture_blocks, int start_at_atora);
 bool CoopPartsMenuLocalOpen();
 bool CoopP1PartsMenuShutHere();
-int  CoopP1PartsMenuStep();
-bool CoopP1PartsMenuCloseFrame(); // coop-pt1108
+int  CoopGeoramaPartsMenuStep(); // (0 open, 1 shut, 2 shut drawing the town: coop-pt1108)
 // coop-stage4: sets the parts menu's close command's handler (kCmdGeoMenu), every copy (coop_fullmenu's FullMenuCommandHandlers).
 void CoopP2GeoramaCommandHandler();
-// Around the town's mode step: a part player 1 puts down on her puts her out of it.
-void CoopGeoramaP1StepBegin();
+// Around the town's mode step (after false: before it; true: after it): a part the game's player puts down on a walker puts them out of it
+// (coop-georamavillagers: and the villagers walk on through the town's Georama).
+void CoopGeoramaTownStep(bool after);
 void CoopGeoramaLeaveVillagers(float (*at)[4]); // coop-pt1109c: as a Georama ends, retail's placement for the villagers a new part blocks
-void CoopGeoramaP1StepEnd();     // (coop-georamavillagers: and the villagers walk on through the town's Georama)
 void CoopGeoramaDrawVillagers(); // coop-georamavillagers: the villagers in a Georama's frame (from CoopGeoramaDrawWalker)
 // Around the town's frame on her copy while her Georama is open: her editor in the globals for its drawing.
-// The twin's old rule (DC_COOP_MUTATE=p2georama_one_at_a_time): player 1's Select waits while her Georama is open.
-bool CoopP2GeoramaHoldsP1();
 // In a Georama frame, after this copy's own cursor (pass 1 and 2, as DrawPartsCursor): the other builder's hand cursor
 // and the part it holds, from that editor's state. Drawing only (Jep's playtest, 2026-10-21).
 void CoopGeoramaDrawOtherCursor(int pass);

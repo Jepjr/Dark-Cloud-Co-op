@@ -25,6 +25,7 @@
 #include <vector>
 #include "coop/coop_audio.hpp" // coop-menuse
 #include "coop/coop_core.hpp"
+#include "coop/coop_player.hpp" // coop-sixfold: ResidentPlayer (the game's player builds in the globals)
 #include "coop/coop_georama.hpp"
 #include "coop/coop_writeguard.hpp"
 #include "coop/coop_camera.hpp"   // coop-stage4: DrawRng (her local parts menu)
@@ -40,7 +41,7 @@
 #include "editloop.hpp"
 #include "editmapscript.hpp"
 #include "editmenu.hpp"
-#include "menuitemstep.hpp" // coop-016: the bag's melt timer (CoopP1PartsMenuOpenElsewhere)
+#include "menuitemstep.hpp" // coop-016: the bag's melt timer (CoopGeoramaPartsMenuOpen)
 #include "dun/gameloop.hpp"  // coop-016: ItemVolumeStep
 #include "editloop3.hpp"
 #include "editpartsinfo.hpp"
@@ -338,7 +339,7 @@ bool          PartsMenuHere() {
 // writes (its Save page's status) as pokes. What it hands back goes out as kCmdGeoMenu, for player 1, and every copy leaves the mode by
 // retail's own close on its tick. Apart it is retail's on the copy's own player; from the taken state set on (Linked) it is local, so an
 // open one goes on through a merge, the taker never stepping it. DC_COOP_MUTATE=p1parts_menu_lockstep (twin): stepped on every copy, as before.
-constexpr int kHisPlayer = 1;
+// (coop-sixfold, Jep 11-29: "his" is the game's player's, ResidentPlayer(): its builder, whose editor is the globals; kHisPlayer, 1, is gone)
 // coop-soakfix4 (soak seed 1078: the joiner's 0xC0000005 in options::FirstRow): and from the link's start, through a join's catch-up
 // too (Jep 11-10: his menus are his copy's; a join never affects him or waits). His parts menu open on its Option page as she
 // joined: the state set carried the menu's globals, her replay stepped his menu (the link not yet its players', LocalMenusOn
@@ -770,10 +771,6 @@ bool CoopP2HelpLeftFrame() {
 
     g_help_left--;
     return true;
-}
-
-bool CoopP2GeoramaHoldsP1() {
-    return g_own.on && Mutated("p2georama_one_at_a_time");
 }
 
 // The editor as it stood before the frame, on both copies: what a frame's drawing does to the editor's globals (its
@@ -1658,8 +1655,9 @@ void CoopGeoramaLeaveVillagers(float (*at)[4]) {
     g_villagers_say_in = 120;
 }
 
-// Around player 1's step in his own Georama (the town's mode step): his Cross with a part held off her cell.
-void CoopGeoramaP1StepBegin() {
+namespace {
+// Around the town's mode step (the game's player's, his own Georama's among them): his Cross with a part held off her cell.
+void TownStepBegin() {
     CoopDayTransTick();       // coop-daytrans: the time of day's event in its world slot, first thing each town tick
     CoopTownClockStepBegin(); // coop-pt1108c
     VillagersWatchStep();     // coop-pt1109c
@@ -1771,7 +1769,7 @@ void CoopGeoramaP1StepBegin() {
     }
 }
 
-void CoopGeoramaP1StepEnd() {
+void TownStepEnd() {
     Unreserve();
 
     // DC_COOP_DEBUG: player 1's edit camera (its eye) once a second while he builds, for the tests.
@@ -1822,6 +1820,19 @@ void CoopGeoramaP1StepEnd() {
         }
     }
 }
+} // namespace
+
+// coop-sixfold (R3 S8, Jep 11-29): the town's mode step's bracket, one entry (CoopGeoramaP1StepBegin and CoopGeoramaP1StepEnd folded):
+// after false, before the step (each town tick's start); true, after it. The Georama's part of it is the game's player's building (his
+// editor the globals): another builder's held part counted placed through his step, and every walker but him pushed out of a part he put
+// down. (Left for its own item: the held part counted is player 2's record's alone, Reserve's one slot; players 3-6's are not.)
+void CoopGeoramaTownStep(bool after) {
+    if (after) {
+        TownStepEnd();
+    } else {
+        TownStepBegin();
+    }
+}
 
 // coop-georamavillagers: the villagers drawn in a Georama's frame (any builder's: the town's on its copies, hers on her copy), where they
 // stand in the town's step, as the walk's frame draws them (each player's own detail distance: EdDrawCharacter's CoopTownVillagerDraw*).
@@ -1865,56 +1876,84 @@ bool CoopP2MenuOpen() {
     return g_own.on && g_own.menu != 0;
 }
 
-bool CoopP2MenuHoldsP1(int menu_no) {
-    if (!CoopP2MenuOpen()) {
-        return false;
-    }
-    // (both local: her parts menu on her copy alone, his menu on his alone; neither makes the other's on its copy)
-    return !(PartsMenuLocal() && CoopTownP1MenuRunsLocal(menu_no)) || Mutated("p2georama_holds_his_menu");
-}
+// coop-sixfold (R3 S8, Jep 11-29): whether another builder's Georama holds what the game's player opens: menu_no ED_MENU_NONE his Select's
+// Georama, ED_MENU_EDIT his parts menu (Triangle in his Georama), another ED_MENU_* his walk's menu. Every builder but the game's player
+// (players 2-6, each by its record) is asked; before, three entries asked player 2's record alone (CoopP2GeoramaHoldsP1,
+// CoopP2MenuHoldsParts, CoopP2MenuHoldsP1, folded here), so an open parts menu of players 3-6 held nothing. The rules, per builder:
+// - his Georama: never (each has an editor of its own); DC_COOP_MUTATE=p2georama_one_at_a_time (twin): while one is open, as before.
+// - coop-p1parts: his parts menu, while its parts menu is open, unless both run local (his copy's engine and its copy's apart);
+//   DC_COOP_MUTATE=p1parts_one_at_a_time (twin): always, as before.
+// - coop-stage4: his walk's menu, while its parts menu is open (one engine), unless what he opens and its menu both run local;
+//   DC_COOP_MUTATE=p2georama_holds_his_menu (twin): any of his waits, as before.
+// (No twin of its own: in play every menu these ask about runs local, so none holds; only the twins above show it.)
+bool CoopGeoramaHolds(int menu_no) {
+    const int resident = coop::ResidentPlayer();
 
-bool CoopP2MenuHoldsParts() {
-    return CoopP2MenuOpen() && (!PartsMenuLocal() || !HisPartsLocal() || Mutated("p1parts_one_at_a_time"));
+    for (int builder = 2; builder <= coop::kMaxPlayers; builder++) {
+        if (builder == resident) {
+            continue;
+        }
+        OwnFor own(builder);
+
+        if (menu_no == ED_MENU_NONE) {
+            if (g_own.on && Mutated("p2georama_one_at_a_time")) {
+                return true;
+            }
+            continue;
+        }
+        if (!g_own.on || g_own.menu == 0) {
+            continue;
+        }
+        const bool holds = menu_no == ED_MENU_EDIT ? !PartsMenuLocal() || !HisPartsLocal() || Mutated("p1parts_one_at_a_time")
+                                                   : !(PartsMenuLocal() && CoopTownP1MenuRunsLocal(menu_no)) || Mutated("p2georama_holds_his_menu");
+        if (holds) {
+            return true;
+        }
+    }
+    return false;
 }
 
 bool CoopP1GeoramaBesideHerMenu() {
     return TownBuilds() && !HisPartsMenuOnHerEngine((int) GameMode);
 }
 
-bool CoopP1PartsMenuElsewhere() {
-    return HisPartsLocal() && NetplayLocalPlayer() != kHisPlayer;
-}
-
 // coop-016 (t-p2-town-cam: OUT OF SYNC at tick 720, the carried melt timer 34 1 1 on player 2's copy against 0 0 1 on his): his parts
 // menu's opening on his copy (EdInitModeFinish -> EditMenuInit) melts the bag by the timer's counts (retail's CheckItemVolume: the ice
 // melts, the counts and the frame back to 0), but the other copies skip that opening (coop-p1parts: made on his copy alone), so the
 // timer, and a bag holding ice, parted. The melt is the world's, as the walk's timer is: every other copy does it on the same tick.
-// DC_COOP_MUTATE=partsinit_melt_here (twin): his copy alone, as before.
-void CoopP1PartsMenuOpenElsewhere() {
-    if (coop::Mutated("partsinit_melt_here")) {
-        return;
+// coop-tripwires: the making on his copy, linked made there alone, runs that melt first, as the others', and EditMenuInit's own melt
+// then finds nothing pending (CheckItemVolume acts only on pending seconds). What is left is his copy's own making, inside the write
+// guard's scope: before, the open was the one part of his menu no scope watched, the site of DCO-115.
+// coop-sixfold (R3 S8, Jep 11-29): the game's player's parts menu by its builder, the game's player (ResidentPlayer: his editor is the
+// globals), not "player 1"; one entry for the opening (CoopP1PartsMenuElsewhere, CoopP1PartsMenuOpenElsewhere, CoopP1PartsMenuOpenHere
+// folded). texture_blocks null: the opening's first question (EdInitModeFinish, before the still): true when this copy makes it; false
+// on the other copies of a local one, which then melt the bag as the world's and make nothing. Given: the making itself (EditMenuInit).
+// DC_COOP_MUTATE=partsinit_melt_here (twin): no melt but EditMenuInit's, the builder's copy alone, as before coop-016.
+bool CoopGeoramaPartsMenuOpen(int *texture_blocks, int start_at_atora) {
+    const bool own = NetplayLocalPlayer() == coop::ResidentPlayer();
+
+    if (texture_blocks == nullptr) {
+        if (!HisPartsLocal() || own) {
+            return true;
+        }
+        if (!coop::Mutated("partsinit_melt_here")) {
+            ItemVolumeStep.CheckItemVolume();
+            std::printf("coop-georama: his parts menu's opening melts the bag here too (link tick %lld)\n", (long long) NetplayLinkTick());
+        }
+        return false;
     }
-    ItemVolumeStep.CheckItemVolume();
-    std::printf("coop-georama: his parts menu's opening melts the bag here too (link tick %lld)\n", (long long) NetplayLinkTick());
-}
+    const bool made_here = HisPartsLocal() && own;
 
-// coop-tripwires: the making of his parts menu on his copy (EdInitModeFinish -> EditMenuInit), linked made there alone. The opening's
-// melt is the world's (the other copies do it on this tick, CoopP1PartsMenuOpenElsewhere), so it runs here first, as theirs, and
-// EditMenuInit's own melt then finds nothing pending (CheckItemVolume acts only on pending seconds). What is left is his copy's own
-// making, inside the write guard's scope: before, the open was the one part of his menu no scope watched, the site of DCO-115.
-// DC_COOP_MUTATE=partsinit_melt_here (twin): no melt but EditMenuInit's, his copy alone, as before coop-016.
-void CoopP1PartsMenuOpenHere(int *texture_blocks, int start_at_atora) {
-    const bool own = HisPartsLocal() && NetplayLocalPlayer() == kHisPlayer;
-
-    if (own) {
+    if (made_here) {
         std::printf("coop-georama: his parts menu opens with the melt timer at %d %d %d (link tick %lld)\n", (int) ItemVolumeStep.frame,
                     (int) ItemVolumeStep.pending_volume, (int) ItemVolumeStep.enabled, (long long) NetplayLinkTick());
     }
-    if (own && !coop::Mutated("partsinit_melt_here")) {
+    if (made_here && !coop::Mutated("partsinit_melt_here")) {
         ItemVolumeStep.CheckItemVolume();
     }
-    WriteGuardMenu guard("his parts menu open", own); // coop-tripwires (a test's: DC_QA_WRITE_GUARD)
+    WriteGuardMenu guard("his parts menu open", made_here); // coop-tripwires (a test's: DC_QA_WRITE_GUARD)
     EditMenuInit(texture_blocks, start_at_atora);
+    return true;
 }
 
 bool CoopPartsMenuLocalOpen() {
@@ -1925,17 +1964,12 @@ bool CoopP1PartsMenuShutHere() {
     return g_his_parts_sent && GameMode == ED_MODE_GEORAMA_MENU;
 }
 
-// coop-pt1108 (Jep's 11-08 playtest: "when P1 closes it, both players' screens flash"): the tick his local parts menu shuts on every copy, retail's step returned before
-// the draw (its menu had drawn that tick; local, nothing has): the frame draws the town. As coop-menuflash for his battle menu. DC_COOP_MUTATE=partsclose_flash (twin): nothing, as before.
-bool CoopP1PartsMenuCloseFrame() {
-    if (!HisPartsLocal() || coop::Mutated("partsclose_flash")) {
-        return false;
-    }
-    std::fprintf(stderr, "coop-georama: player 1's parts menu's close tick draws the town (link tick %lld)\n", (long long) NetplayLinkTick());
-    return true;
-}
-
-int CoopP1PartsMenuStep() {
+// The game's player's parts menu's step (coop-sixfold: CoopP1PartsMenuStep and CoopP1PartsMenuCloseFrame folded, by its builder, the game's
+// player): 0 open, 1 shut (retail's close follows), 2 shut on the tick its local menu drew nothing here (below).
+// coop-pt1108 (Jep's 11-08 playtest: "when P1 closes it, both players' screens flash"): the tick his local parts menu shuts on every copy,
+// retail's step returned before the draw (its menu had drawn that tick; local, nothing has): 2, the frame draws the town. As coop-menuflash
+// for his battle menu. DC_COOP_MUTATE=partsclose_flash (twin): 1, nothing drawn, as before.
+int CoopGeoramaPartsMenuStep() {
     if (!HisPartsLocal()) {
         // coop-soakapart (soak seed 1259's second crash, her copy's 0xC0000005 reading 0x38 in CommonIconDraw as player 1's copy left
         // with his parts menu on its Atla page): his local parts menu was never made on this copy (its pages, its Atla board), and with
@@ -1951,9 +1985,9 @@ int CoopP1PartsMenuStep() {
                          (long long) NetplayLinkTick());
             return 1;
         }
-        return EditMenuLoop();
+        return EditMenuLoop() != 0 ? 1 : 0;
     }
-    if (NetplayLocalPlayer() != kHisPlayer) {
+    if (NetplayLocalPlayer() != coop::ResidentPlayer()) {
         g_his_parts_elsewhere = true;
     }
     // DC_COOP_DEBUG: where she stands under it, every copy (the tests read her walk).
@@ -1963,7 +1997,7 @@ int CoopP1PartsMenuStep() {
     if (CoopDebug() && ++walk_ticks % 30 == 1 && coop::TownPartnerShown(at, nullptr)) {
         std::printf("coop-georama: his parts menu open, player 2 at (%.1f %.1f)\n", at[0], at[2]);
     }
-    if (NetplayLocalPlayer() == kHisPlayer && !g_his_parts_sent) {
+    if (NetplayLocalPlayer() == coop::ResidentPlayer() && !g_his_parts_sent) {
         int shut = 0;
         {
             WriteGuardMenu guard("his parts menu"); // coop-guard (a test's: DC_QA_WRITE_GUARD)
@@ -1975,7 +2009,7 @@ int CoopP1PartsMenuStep() {
             // runs on every copy with his close command (ApplyPartsMenuClose). DC_COOP_MUTATE=partspad_here (twin): his copy alone, as before.
             const CGamePad world_pad = GamePad;
 
-            FullMenuStepping(kHisPlayer);
+            FullMenuStepping(coop::ResidentPlayer());
             FullMenuWritesBegin(true);
             shut = EditMenuLoop();
             FullMenuWritesEnd();
@@ -2004,7 +2038,11 @@ int CoopP1PartsMenuStep() {
     g_his_parts_shut = false;
     g_his_parts_sent = false;
     g_his_parts_ticks = 0;
-    return 1;
+    if (coop::Mutated("partsclose_flash")) {
+        return 1;
+    }
+    std::fprintf(stderr, "coop-georama: player 1's parts menu's close tick draws the town (link tick %lld)\n", (long long) NetplayLinkTick());
+    return 2;
 }
 
 // coop-stage4: her local parts menu's close (kCmdGeoMenu), on every copy on its tick: what it handed back into her editor (on her
@@ -2026,8 +2064,8 @@ static int GamePadMenuThreshold() {
 }
 
 static void ApplyPartsMenuClose(int player, const NetCommand &command, std::int64_t tick) {
-    if (player == kHisPlayer) {
-        // coop-p1parts: his: what it handed back on this copy too; retail's close runs in the town's step.
+    if (player == coop::ResidentPlayer()) {
+        // coop-p1parts: his (coop-sixfold: the game's player's, its editor the globals): what it handed back on this copy too; retail's close runs in the town's step.
         if ((g_own.swapped ? g_own.town_mode : (int) GameMode) != ED_MODE_GEORAMA_MENU) {
             std::printf("coop-georama: player 1's parts menu close command at link tick %lld finds no menu open: dropped\n", (long long) tick);
             return;

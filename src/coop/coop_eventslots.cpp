@@ -1599,7 +1599,7 @@ bool CoopDayTransStart() {
     return true;
 }
 
-// Each town tick's start outdoors (CoopGeoramaP1StepBegin), every copy: the world slot's step, its watchers stood, kept villagers' late load.
+// Each town tick's start outdoors (CoopGeoramaTownStep(false)), every copy: the world slot's step, its watchers stood, kept villagers' late load.
 // coop-joinload (daytrans2's owed item, design for three): who watches follows who is here, by player number, each tick the slot runs
 // (every copy alike: presence is the town's table's). A player gone (a split, a dropped link, a door) watches no more, so no hold stays
 // on a player no longer here; a player come since the start (a merge into the scene) watches it unless busy, as the scene's own watchers

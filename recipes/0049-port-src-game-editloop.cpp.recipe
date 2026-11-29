@@ -2,7 +2,7 @@
 target port/src/game/editloop.cpp
 base port/src/game/editloop.cpp
 from 12cad0dd1306df365ece7c7fb15f367c6264a824
-to 248dc2fa018ba8f1603690cddb91a6ce972473b2
+to 575104004cd95398712758bab7ac55af8303ca5a
 @@ -64,0 +65,1
 +#include "main.hpp" // coop-worlds: NextMapNo
 @@ -90,0 +92,40
@@ -537,7 +537,7 @@ to 248dc2fa018ba8f1603690cddb91a6ce972473b2
 @@ -1409,0 +1896,1
 +            CoopLoadMark("exit: the town's rebuild done, its walk"); // coop-houseexit (test hook)
 @@ -1517,0 +2005,6
-+    CoopGeoramaP1StepBegin(); // coop-town: no part on player 2
++    CoopGeoramaTownStep(false); // coop-town: no part on a walker
 +
 +    if (mode != ED_MODE_EVENT) {
 +        g_event_parts_kept = false; // coop-dungeonp2: the next event keeps its parts afresh
@@ -741,7 +741,7 @@ to 248dc2fa018ba8f1603690cddb91a6ce972473b2
 +                CoopLoadMark("door: EditInInit done"); // coop-houseload
 @@ -1688,1 +2350,1
 - 52e255cdfba73bbd
-+            if (CoopP1PartsMenuStep() != 0) { // coop-p1parts: linked, on his copy alone, shut on every copy by its command
++            if (const int shut = CoopGeoramaPartsMenuStep(); shut != 0) { // coop-p1parts: linked, on his copy alone, shut on every copy by its command
 @@ -1700,1 +2362,5
 - 94f217f9ddc0d64e
 +                        // coop-doorgate: apart, its story needs both players; coop-storygaps: together, its scene is a story start (everyone asked)
@@ -750,7 +750,7 @@ to 248dc2fa018ba8f1603690cddb91a6ce972473b2
 ~1700 94f217f9ddc0d64e|                            |
 +                        }
 @@ -1706,0 +2373,4
-+                if (CoopP1PartsMenuCloseFrame()) { // coop-pt1108: linked, this return drew nothing: both copies showed a frame of the clear colour
++                if (shut == 2) { // coop-pt1108: linked, this return drew nothing: both copies showed a frame of the clear colour
 +                    close_frame = true;
 +                    goto town_frame;
 +                }
@@ -793,7 +793,7 @@ to 248dc2fa018ba8f1603690cddb91a6ce972473b2
 ~699 c0f1ce5027848bcb|                |
 +            }
 @@ -1808,0 +2502,112
-+    CoopGeoramaP1StepEnd(); // coop-town
++    CoopGeoramaTownStep(true); // coop-town
 +    CoopTownStepAside(); // coop-town: player 2 walks on through player 1's pause and Georama
 +    if (CoopTownHerDoorAside()) {
 +        PartnerDoor(); // coop-localfix: and her doors open under his menu or pause
@@ -964,7 +964,7 @@ to 248dc2fa018ba8f1603690cddb91a6ce972473b2
 @@ -1877,1 +2721,2
 - 1a823046e044c78f
 +    if ((EdDebugMoveFlag > 0 || MapNo < TOWN_COUNT) && EdPadDown(0x100, 2) != 0 && EdCheckViewMode() == 0 && change_time_event == 0 &&
-+        !CoopP2GeoramaHoldsP1() && !CoopTalkHoldsWalker()) { // opt8: no Georama through his talk // coop-town: each has an editor of their own
++        !CoopGeoramaHolds(ED_MENU_NONE) && !CoopTalkHoldsWalker()) { // opt8: no Georama through his talk // coop-town: each has an editor of their own
 @@ -1910,0 +2756,2
 +                // coop-wave3: the Georama's close puts Toan at its cursor (the cursor moved by the steer row's Georama view)
 +                std::fprintf(stderr, "coop-wave3: his Georama closes at link tick %lld: Toan put at (%a %a)\n", (long long) NetplayLinkTick(), at[0], at[2]);
@@ -980,12 +980,12 @@ to 248dc2fa018ba8f1603690cddb91a6ce972473b2
 +            CoopGeoramaLeaveVillagers(&at); // coop-pt1109c: retail's EdInitVilagerPosition for those a new part blocks
 @@ -1964,1 +2812,1
 - 2ebee95292049540
-+        if ((EdPadDown(0x10, 2) != 0 || EdPadDown(0x20, 2) != 0) && !CoopP2MenuHoldsParts() && EdInitMenu(ED_MENU_EDIT) != 0) { // coop-town: one parts menu at a time (coop-p1parts: unless both local)
++        if ((EdPadDown(0x10, 2) != 0 || EdPadDown(0x20, 2) != 0) && !CoopGeoramaHolds(ED_MENU_EDIT) && EdInitMenu(ED_MENU_EDIT) != 0) { // coop-town: one parts menu at a time (coop-p1parts: unless both local)
 @@ -1971,1 +2819,4
 - 41158c2cd0e35ccd
 +    // coop-town: his waits while her Georama's parts menu is open, and her own menu's first half second (coop-townmenus).
-+    // (coop-stage4: not a menu of his that runs local, each on its own copy: CoopP2MenuHoldsP1)
-+    if (GameMode == ED_MODE_WALK && !CoopP2TownMenuBlocksP1() && !CoopP2MenuHoldsP1(goto_menu != 0 ? goto_menu : ED_MENU_BATTLE) &&
++    // (coop-stage4: not a menu of his that runs local, each on its own copy: CoopGeoramaHolds)
++    if (GameMode == ED_MODE_WALK && !CoopP2TownMenuBlocksP1() && !CoopGeoramaHolds(goto_menu != 0 ? goto_menu : ED_MENU_BATTLE) &&
 +        ((EdPadDown(0x10, 1) != 0 && !CoopTalkHoldsWalker()) || goto_menu != 0 || (SystemMesCheck() == 0 && EdCheckItemOver() != 0))) { // opt8: no menu through his talk
 @@ -1979,0 +2831,2
 +            CoopTownNoteMenu(menu_no); // coop-town
