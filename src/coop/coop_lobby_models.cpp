@@ -2987,7 +2987,13 @@ void Draw(int member, float x, float y, float w, float h, int alpha, bool step, 
             // (Jep 11-21: nobody behind a locked-in card, silhouettes or not: each other member eased out with the lock's camera
             // move, back in with the unlock's. DC_LOBBY_MODELS_MUTATE=locked_others, the twin: they stay)
             static const bool kept = TestEnvIs("DC_LOBBY_MODELS_MUTATE", "locked_others");
-            const float   dark = (body.silhouette ? faint_dark + (1.0f - faint_dark) * k : 1.0f) * (kept || m == member ? 1.0f : 1.0f - well.eased);
+            // coop-lobbytaken (Jep, the v0.3 lobby clip 11-28: player 1 locked Toan in, and Toan, run and swung by him, still stood in
+            // player 2's card behind Ungaga): a member locked in is its player's, out of every other card's ring, eased out with its own
+            // lock's camera move (its well.eased), back in with its unlock; on its own card as before. DC_LOBBY_MODELS_MUTATE=taken_others
+            // (the twin): it stays.
+            static const bool taken_kept = TestEnvIs("DC_LOBBY_MODELS_MUTATE", "taken_others");
+            const float   dark = (body.silhouette ? faint_dark + (1.0f - faint_dark) * k : 1.0f) * (kept || m == member ? 1.0f : 1.0f - well.eased) *
+                               (taken_kept || m == member ? 1.0f : 1.0f - body.eased);
 
             if (dark <= 0.0f) {
                 continue; // (a silhouette behind, left out)
