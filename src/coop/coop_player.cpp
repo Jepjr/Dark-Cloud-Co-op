@@ -28,6 +28,13 @@ int ResidentPlayer() {
     if (const int owner = CoopWorldsStoryOwner(); owner != 0) {
         return owner;
     }
+    // R3 S11 (Jep 11-29): her floor's opening scene, joined, is hers to its end on every copy (coop-sceneowner: her pad, her member the
+    // game's player, the handover in the state set): his copy said player 1 there, hers 2, so the two read the pair's slots differently
+    // (her record a body on his copy, none on hers) and, once his walk-in was his own body, parted (g_bodies[1], test_descent). Twin
+    // walker_partner_slot: as before (his copy player 1).
+    if (CoopWorldsSceneOwner() == 2 && !Mutated("walker_partner_slot")) {
+        return 2;
+    }
     // (GamePlayer: 0 the roles of player 1's group; the leader of a group without him, or a joiner's own player apart, on a floor; -1 off a floor)
     const int game = GamePlayer();
 

@@ -3172,9 +3172,16 @@ static bool WalkerRefused(int player) {
     return player >= 3 && CoopMutate("walk_two_only"); // (the twin's: the old two-player bound)
 }
 
-// The walker is the body in scope (outside any scope the partner's: player 2's walk, as before).
+// The walker is the body in scope (outside any scope the partner's: player 2's walk, as before). R3 S11 (Jep 11-29): player 1 is a
+// walker body only as a walker of her walk-in (EntranceWalkByPartner), in his own slot (PairStepPlayer); else his walk is the game's
+// player's. Twin walker_partner_slot: his walker in the pair partner's slot, as before.
 bool WalkerIsBodyInScope() {
-    return g_arrival_walk.player != 1 && g_arrival_walk.player == BodyPlayer();
+    const ArrivalWalk &w = g_arrival_walk;
+
+    if (w.player != 1) {
+        return w.player == BodyPlayer();
+    }
+    return EntranceWalkByPartner() && (CoopMutate("walker_partner_slot") ? BodyPlayer() == NetplayPairPartner() : BodyPlayer() == 1);
 }
 
 // The walker's own stairs motion into its body's arena (players 2-6; player 1's is the game's own).
@@ -3383,14 +3390,14 @@ void EntranceWalkDrawnTrace() {
     if (!EntranceWalkOn() || w.drawn_said || (w.player == 1 && !EntranceWalkByPartner())) {
         return;
     }
-    BodyScope walker(ScopeSlotOf(w.player)); // (the walker's body; player 1's walker is the partner's, by_partner)
+    BodyScope walker(PlayerSlot(w.player == 1 ? PairStepPlayer() : w.player)); // (the walker's body; player 1's of her walk-in: the step's, R3 S11)
 
     if (!CurBody().visible || std::hypot(CurBody().pos[0] - w.start[0], CurBody().pos[2] - w.start[2]) > 1.0f) {
         return;
     }
     w.drawn_said = true;
-    std::fprintf(stderr, "coop: entrance walk: player %d drawn at its start (%.0f %.0f %.0f) on walk tick %d\n", w.player, CurBody().pos[0], CurBody().pos[1],
-                 CurBody().pos[2], w.tick);
+    std::fprintf(stderr, "coop: entrance walk: player %d drawn at its start (%.0f %.0f %.0f) on walk tick %d, player %d's body\n", w.player, CurBody().pos[0], CurBody().pos[1],
+                 CurBody().pos[2], w.tick, BodyPlayer());
 }
 
 // coop-entrwin: the entrance window for any number of players (design for three). The first to walk in leads (a tie: the lower
@@ -3606,9 +3613,9 @@ bool ArrivalWalkPartner() {
 
     // (coop-samecam: the body in scope's, any of players 2-6: the partner's step and each seat's ask it alike. Player 1's walker drawn by
     // the partner, by_partner, is the pair's walk-in handover: the partner body's alone)
-    const bool by_partner = CurSlot() == kPartnerSlot && EntranceWalkByPartner(); // sixlint: the pair's handover (player 1's walk drawn by her body)
+    const bool by_partner = w.player == 1 && WalkerIsBodyInScope(); // (R3 S11: the pair's handover, player 1's walk as his own body)
 
-    if ((w.player != BodyPlayer() && !by_partner) || CurBody().chara == nullptr || t.count <= 0) {
+    if (!WalkerIsBodyInScope() || CurBody().chara == nullptr || t.count <= 0) {
         return false;
     }
     const ArrivalSample &s = t.samples[WalkAt()];
@@ -4165,13 +4172,13 @@ int LeadBeamTick() {
     }
     // (R3 S11, Jep 11-28: the lead's place in the order beside the pair partner's member, as the pair partner's step reads it; it read the
     // body of no scope, slot 1, from the player's draw)
-    BodyScope pair(PlayerSlot(NetplayPairPartner()));
+    BodyScope pair(PlayerSlot(PairStepPlayer()));
 
     return clock - (EntranceTogether() ? EntranceTogetherOffset(EntranceLeadChara()) : 0);
 }
 
 int PartnerBeamTick() {
-    if (EntranceWalkOn() && (WalkerIsBodyInScope() || EntranceWalkByPartner())) {
+    if (EntranceWalkOn() && WalkerIsBodyInScope()) {
         return MoonWalkClock();
     }
     const int clock = MoonEntranceClock();
@@ -4212,7 +4219,7 @@ static bool EntranceBodyWaitHidden() {
         return false;
     }
     if (EntranceWalkHeld()) {
-        return WalkerIsBodyInScope() || EntranceWalkByPartner();
+        return WalkerIsBodyInScope(); // (R3 S11: his walker of her walk-in in his own scope)
     }
     return FloorIntro() && g_wait_hidden[1];
 }
@@ -4237,7 +4244,7 @@ bool EntrancePartnerHidden() {
     if (!MoonOpening()) {
         return false;
     }
-    if (EntranceWalkOn() && (WalkerIsBodyInScope() || EntranceWalkByPartner())) {
+    if (EntranceWalkOn() && WalkerIsBodyInScope()) {
         return BeamHides(MoonWalkClock());
     }
     return EntranceTogether() && BeamHides(PartnerBeamTick());
@@ -5481,7 +5488,7 @@ void CoopPlayerDrawReport(bool drawn) {
     coop::PlayerDrawnPlace(player_at, axis_x, axis_z);
 
     // (R3 S5: the second is the pair partner's body, by its number: it read slot 1 outside any scope)
-    const float *const at[2] = {player_at, g_bodies[PlayerSlot(NetplayPairPartner())].pos};
+    const float *const at[2] = {player_at, g_bodies[PlayerSlot(PairStepPlayer())].pos}; // (R3 S11: the step's pair body)
 
     for (int who = 0; who < 2; who++) {
         for (int part = 0; part < 2; part++) {
@@ -5509,7 +5516,7 @@ void CoopPlayerDrawReport(bool drawn) {
 
 // coop-choosing (a desync's hunt, DC_NETPLAY_TICK_TRACE): the partner camera's state each traced tick.
 void CoopPartnerCameraTrace(long long tick) {
-    BodyScope pair(PlayerSlot(NetplayPairPartner())); // (R3 S5: the pair partner's camera, alike on every copy: slot 1 outside any before)
+    BodyScope pair(PlayerSlot(PairStepPlayer())); // (R3 S5: the pair's camera the step steps, alike on every copy: slot 1 outside any before)
     if (CurCamera().camera == nullptr) {
         return;
     }

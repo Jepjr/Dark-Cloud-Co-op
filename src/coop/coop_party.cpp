@@ -1850,7 +1850,7 @@ static void HandMotionPut(CCharacter &c, const Partner::BodyKept &m) {
 // first row, OUT OF SYNC at its first checksum once every slot's frame is summed). DC_COOP_MUTATE=partner_motion_slot_two (twin):
 // player 2's, as before.
 static int PartnerMotionSlot() {
-    return Mutated("partner_motion_slot_two") ? PlayerSlot(2) : PlayerSlot(NetplayPairPartner()); // pair: the twin's old body
+    return Mutated("partner_motion_slot_two") ? PlayerSlot(2) : PlayerSlot(coop::PairStepPlayer()); // pair: the twin's old body (R3 S11: the step's)
 }
 
 void PartnerSnapshotApplied() {
@@ -2439,7 +2439,9 @@ void WalkInFarTrack(bool far) {
 } // namespace
 
 bool coop::OtherBeyondClip() {
-    BodyScope  two(PlayerSlot(2)); // (R3 lane D, Jep 11-28: player 2's body, the one CoopDraw draws outside its players 3-6 loop)
+    // (R3 lane D, Jep 11-28: the pair's body, the one DrawEachBody draws first. R3 S11, Jep 11-29: PairStepPlayer's, not player 2's by
+    // number: his walker of her walk-in is his own body, and her slot, the game's player's, read 1800 away hid him all down the cave stairs)
+    BodyScope  two(PlayerSlot(PairStepPlayer()));
     const bool far = OtherBeyondClipDecide();
 
     WalkInFarTrack(far);
@@ -2590,8 +2592,8 @@ void CoopDrawShadow() {
     }
 
     CoopPerfScope   perf(kCoopPerfDraw); // coop: perf
-    coop::BodyScope two(coop::PlayerSlot(2)); // (R3 lane D, Jep 11-28: player 2's body's shadow, as CoopDraw draws her outside its players 3-6 loop)
-    // (R3 S11: player 2 the game's player: the game draws her shadow, her slot not read)
+    coop::BodyScope two(coop::PlayerSlot(coop::PairStepPlayer())); // (R3 lane D, Jep 11-28: the pair body's shadow, as DrawEachBody draws it first; R3 S11: its step's)
+    // (R3 S11: the game's player: the game draws its shadow, its slot not read)
     if (coop::ScopeIsResident() || !CurBody().visible || BtActStatus.shadow_visible == 0 || (coop::ActorLocalIndex() == 0 && coop::OtherBeyondClip()) ||
         coop::EntrancePartnerHidden()) { // coop-pt1109b: past the draw distance; coop-entrance2: before her beam
         return;

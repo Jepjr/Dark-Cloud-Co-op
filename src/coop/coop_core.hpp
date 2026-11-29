@@ -274,6 +274,7 @@ bool BodyStands(int slot);
 // per-body loop reads (coop_core.cpp).
 bool BodySlotPlays(int slot);
 bool PlayerBodyPlays(int player); // coop-stayer36c: player 1, the pair partner or a seat in the copies
+int  PairStepPlayer();            // R3 S11: the pair's player whose body the floor's step and draw step (coop_core.cpp)
 int  PairBodySlot();              // coop-stayer36c: the stayer merge handover's body (a joiner's own, the host's pair partner's)
 // coop-sixlintdown: the body slot a player's scope takes, players 1-6: players 2-6 their own (p - 1); player 1 plays the resident's
 // globals and has no slot, so his is the scope outside any (the partner slot), as every caller spelled it.

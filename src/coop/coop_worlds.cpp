@@ -17534,6 +17534,13 @@ static void SceneHandoverTick() {
     sceVu0FVECTOR toan = {h.toan[0], h.toan[1], h.toan[2], 1.0f};
 
     CharaFrame->GetRotation(rotation);
+    // (R3 S11, Jep 11-29: his walker of her walk-in was his own slot's body, coop_core.cpp PairStepPlayer: it ends here, his walk goes on as
+    // the game's player's)
+    if (coop::PairStepPlayer() == 1) {
+        coop::BodyScope his(coop::PlayerSlot(1));
+
+        coop::CurBody().visible = false;
+    }
     h.due = 0;
     // (where the scene left her: his place beside her when it is hers now)
     if (coop::SpawnOccupied(toan, at)) {

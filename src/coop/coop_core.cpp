@@ -1164,7 +1164,7 @@ COOP_SHARED(g_partner_shown);
 // review-1123-fold-fable).
 bool coop::BodySlotPlays(int slot) {
     // (coop-stayer36c, same rules: the pair partner's body, whoever it is (coop-stayer36b3's NetplayPairPartner); every other player's by the copies)
-    return slot == BodySlotOf(NetplayPairPartner()) || NetplaySeatPlays(slot + 1);
+    return slot == BodySlotOf(PairStepPlayer()) || NetplaySeatPlays(slot + 1); // (R3 S11: player 1's walker of her walk-in too)
 }
 
 // coop-stayer36c: a player's body plays here: player 1, the pair partner (player 2 unless another linked first) or a seat in the copies.
@@ -1175,6 +1175,15 @@ bool coop::PlayerBodyPlays(int player) {
 // coop-stayer36c: the body a stayer merge's handover makes "the partner": a joiner's copy its own player's (the stayer is this copy), the host
 // the pair partner's (the same body: the stayer is the pair partner). It was slot 1 on every copy: player 3 staying, its handover (a floor's
 // roles swap, a carried event's end) wrote player 2's body on the host and its own on its copy.
+// R3 S11 (Jep 11-29): the pair's player whose body the floor's step and draw step: the pair partner, or player 1 while his walk-in is a
+// walker of her scene's (coop-entrwin, EntranceWalkByPartner: her member the game's player till her scene's end, his a body). His walker
+// was stepped and drawn in the pair partner's slot by number, player 2's (her own, while she is the game's player): his body in her
+// record, the runtime lint's "resident's body". Now in his own slot (0: its own blocks, BodyBlockPair). DC_COOP_MUTATE=walker_partner_slot
+// (twin): the pair partner's slot, as before.
+int coop::PairStepPlayer() {
+    return EntranceWalkByPartner() && !Mutated("walker_partner_slot") ? 1 : NetplayPairPartner();
+}
+
 int coop::PairBodySlot() {
     const int local = NetplayLocalPlayer();
 
@@ -2783,7 +2792,7 @@ void StepSeatBody(int player, bool playing) {
 void coop::DrawEachBody(void (*draw)(bool pair, void *with), void *with) {
     const bool old = Mutated("draw_partner_default");
 
-    if (const int pair = NetplayPairPartner(); old || pair != CoopWorldsGroupResident()) {
+    if (const int pair = PairStepPlayer(); old || pair != CoopWorldsGroupResident()) { // (R3 S11: his walker of her walk-in his own)
         BodyScope scope(old ? PlayerSlot(2) : PlayerSlot(pair));
 
         draw(true, with);
@@ -3048,7 +3057,7 @@ void CoopStep(bool playing) {
     // below), in that player's own scope: it ran in no scope, so its every body read took slot 1, player 2's, whoever the pair
     // partner was (NetplayPairPartner: player 3 when a host alone linked it first). The seats open their own scopes inside it
     // (StepSeatBodies). DC_COOP_MUTATE=step_partner_default (twin): slot 1, as before.
-    BodyScope pair(Mutated("step_partner_default") ? PlayerSlot(2) : PlayerSlot(NetplayPairPartner()));
+    BodyScope pair(Mutated("step_partner_default") ? PlayerSlot(2) : PlayerSlot(PairStepPlayer())); // (R3 S11: his walker of her walk-in his own)
     // coop-fpsound test hooks. DC_COOP_TEST_FP_TRACE=1: every 10 link ticks, player 1's view, down, lock, motion, heading and place,
     // player 2's place and swing, and whether her step runs (playing). DC_COOP_TEST_FP_FREEZE_AT=N[,N...]: player 1 frozen (his
     // AILMENT_FREEZE, 300 ticks, as a freezing item's) at each link tick N, every copy alike.
