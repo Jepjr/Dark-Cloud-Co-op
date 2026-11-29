@@ -2147,6 +2147,126 @@ bool SnapshotStateHolds(const void *pointer) {
     return next != globals.begin() && at < std::prev(next)->second;
 }
 
+namespace {
+std::uint32_t NameHash(const std::string &name) {
+    std::uint32_t value = 2166136261u;
+
+    for (const char c : name) {
+        value = (value ^ static_cast<unsigned char>(c)) * 16777619u;
+    }
+    return value;
+}
+
+struct Place {
+    std::uintptr_t start;
+    std::uintptr_t end;
+    std::uint32_t  name;
+    std::uint64_t  owner; // (an arena block's owner: its offset in its global, or in the image when it is in none)
+};
+
+const Place *FindPlace(const std::vector<Place> &places, std::uintptr_t at) {
+    auto next = std::upper_bound(places.begin(), places.end(), at, [](std::uintptr_t a, const Place &p) { return a < p.start; });
+
+    return next != places.begin() && at < std::prev(next)->end ? &*std::prev(next) : nullptr;
+}
+
+const std::vector<Place> &GlobalPlaces() {
+    static std::vector<Place> places;
+    static bool               read = false;
+
+    if (!read) {
+        read = true;
+        std::vector<Region> regions;
+
+        if (ReadGlobals(regions)) {
+            for (const Region &region : regions) {
+                const auto start = reinterpret_cast<std::uintptr_t>(region.start);
+                places.push_back({start, start + region.size, NameHash(region.name), 0});
+            }
+            std::sort(places.begin(), places.end(), [](const Place &a, const Place &b) { return a.start < b.start; });
+        }
+    }
+    return places;
+}
+
+std::vector<Place> &ArenaPlaces() {
+    static std::vector<Place> places;
+    return places;
+}
+
+std::uint64_t g_place_sum = 0;      // (one a Fnv::Placed call: SnapshotStatePlaceNewSum)
+COOP_LOCAL(g_place_sum, "this copy's checksum machinery (a count of its pointer-placing sums)");
+std::uint64_t g_place_read_sum = 0; // ...the one whose miss last read the arena's blocks again
+COOP_LOCAL(g_place_read_sum, "this copy's checksum machinery (the sum that last read the arena's block list)");
+
+void ReadArenaPlaces() {
+    std::vector<Place> &places = ArenaPlaces();
+
+    places.clear();
+    ArenaForEach(
+        [](const void *owner, unsigned char *start, std::size_t size, void *context) {
+            const auto     at = reinterpret_cast<std::uintptr_t>(owner);
+            const Place   *global = FindPlace(GlobalPlaces(), at);
+            const auto     from = reinterpret_cast<std::uintptr_t>(start);
+
+            static_cast<std::vector<Place> *>(context)->push_back(
+                {from, from + size, global != nullptr ? global->name : 0u, global != nullptr ? at - global->start : at - ImageBase()});
+        },
+        &places);
+    std::sort(places.begin(), places.end(), [](const Place &a, const Place &b) { return a.start < b.start; });
+}
+} // namespace
+
+bool SnapshotInImage(const void *pointer) {
+#ifdef _WIN32
+    static const std::uintptr_t base = ImageBase();
+    static const std::uintptr_t end = [] {
+        const auto *dos = reinterpret_cast<const IMAGE_DOS_HEADER *>(ImageBase());
+        const auto *nt = reinterpret_cast<const IMAGE_NT_HEADERS *>(ImageBase() + dos->e_lfanew);
+        return ImageBase() + nt->OptionalHeader.SizeOfImage;
+    }();
+    const auto at = reinterpret_cast<std::uintptr_t>(pointer);
+
+    return at >= base && at < end;
+#else
+    (void) pointer;
+    return false;
+#endif
+}
+
+void SnapshotStatePlaceNewSum() {
+    g_place_sum++;
+}
+
+bool SnapshotStatePlace(const void *pointer, std::uint32_t &name, std::uint64_t &offset) {
+    const auto at = reinterpret_cast<std::uintptr_t>(pointer);
+
+    if (SnapshotInImage(pointer)) {
+        const Place *global = FindPlace(GlobalPlaces(), at);
+
+        if (global == nullptr) {
+            return false;
+        }
+        name = global->name, offset = at - global->start;
+        return true;
+    }
+    if (!ArenaContains(pointer)) {
+        return false;
+    }
+    const Place *block = FindPlace(ArenaPlaces(), at);
+
+    if (block == nullptr && g_place_read_sum != g_place_sum) { // (a block carved since the list was read: read it again, once a sum,
+        g_place_read_sum = g_place_sum;                        // as a retired block's pointer misses on every read)
+        ReadArenaPlaces();
+        block = FindPlace(ArenaPlaces(), at);
+    }
+    if (block == nullptr) {
+        return false;
+    }
+    name = block->name ^ static_cast<std::uint32_t>(block->owner * 2654435761u), offset = at - block->start;
+    return true;
+}
+
 void *SnapshotTestForeignBuffer(const void *close_to, std::size_t size) {
 #ifdef _WIN32
     const auto at = reinterpret_cast<std::uintptr_t>(close_to);

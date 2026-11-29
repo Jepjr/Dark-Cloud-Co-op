@@ -129,6 +129,12 @@ struct Fnv {
         static_assert(std::is_trivially_copyable_v<T>);
         Bytes(&field, sizeof field);
     }
+    // R2 5d batch 2 (Jep 11-28): bytes holding game objects (a camera, the fishing set, a message window) whose pointers are no
+    // meaning the copies share by their value: each aligned word that points into a global or an arena block is summed by that
+    // place's name and its offset in it (SnapshotStatePlace), one into the rest of the image (code, a vtable, a constant) by its
+    // kind alone, everything else as bytes. So the sum stays across builds (any static added moves the image and its arenas) and
+    // two copies agree while what they point at is one place.
+    void Placed(const void *data, std::size_t size);
 };
 
 } // namespace coop::state

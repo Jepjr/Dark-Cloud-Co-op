@@ -379,9 +379,15 @@ std::uint32_t FishingSum(int k) {
 
     FishSumsForTest(k);
 
-    sum.Add(f.on), sum.Add(f.set_made), sum.Add(f.window_made), sum.Add(f.tick), sum.Add(f.steps), sum.Add(f.pad), sum.Add(f.window);
+    // (R2 5d batch 2, Jep 11-28: the window and the set hold the game's frames, models and textures by pointer: summed by where they
+    // point (Fnv::Placed), not their address. DC_COOP_MUTATE=raw_pointer_sums (twin): raw bytes, as before.)
+    const bool raw = Mutated("raw_pointer_sums");
+    const auto add = [&](const void *at, std::size_t bytes) { raw ? sum.Bytes(at, bytes) : sum.Placed(at, bytes); };
+
+    sum.Add(f.on), sum.Add(f.set_made), sum.Add(f.window_made), sum.Add(f.tick), sum.Add(f.steps), sum.Add(f.pad);
+    add(f.window, sizeof f.window);
     if (Mutated("fish_float_frame_summed")) {
-        sum.Add(f.set);
+        add(f.set, sizeof f.set);
         return sum.value;
     }
     // R3 lane C (Jep, 11-27, the fishing rows under the registry's sum): the set's ranges but the float's draw frame. Retail's float
@@ -392,7 +398,7 @@ std::uint32_t FishingSum(int k) {
     FishRanges();
     for (int i = 0; i < g_fish_range_count; i++) {
         if (std::strcmp(g_fish_ranges[i].name, "UkiFrameTop") != 0) {
-            sum.Bytes(f.set + g_fish_ranges[i].offset, g_fish_ranges[i].bytes);
+            add(f.set + g_fish_ranges[i].offset, g_fish_ranges[i].bytes);
         }
     }
     return sum.value;
@@ -414,7 +420,19 @@ std::uint32_t ParkedAllocSum(int k) { // (R2 5d, Jep 11-28: an address is no mea
 }
 COOP_SHARED_SUM(g_parked_alloc, ParkedAllocSum);
 alignas(16) unsigned char g_parked_camera[coop::kMaxPlayers][sizeof(CCameraFollow)];
-COOP_SHARED(g_parked_camera);
+// (R2 5d batch 2, Jep 11-28: the camera's frame holds pointers (its parent and children, its vtable): summed by where they point
+// (Fnv::Placed), not their address. DC_COOP_MUTATE=raw_pointer_sums (twin): raw bytes, as before.)
+std::uint32_t ParkedCameraSum(int k) {
+    coop::state::Fnv sum;
+
+    if (Mutated("raw_pointer_sums")) {
+        sum.Bytes(g_parked_camera[k], sizeof g_parked_camera[k]);
+    } else {
+        sum.Placed(g_parked_camera[k], sizeof g_parked_camera[k]);
+    }
+    return sum.value;
+}
+COOP_SHARED_SUM(g_parked_camera, ParkedCameraSum);
 int g_stepping = 0;     // the player (1 up) whose parked event steps or draws now
 COOP_SHARED(g_stepping);
 int g_event_player = 0; // the player (1 up) whose own event or fishing runs now (its arena, blocks, villagers kept)

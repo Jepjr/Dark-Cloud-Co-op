@@ -107,6 +107,16 @@ bool SnapshotPageRebuild(const std::vector<unsigned char> &list, const std::vect
 // global of <exe>.snapregions (ps2 or port). The texture rebuild after an apply decodes only such pixels.
 bool SnapshotStateHolds(const void *pointer);
 
+// R2 5d batch 2 (Jep 11-28): where a pointer points, by a name that stays across builds: a global of <exe>.snapregions (its
+// name's hash, the offset in it) or an arena block (its owner's name or offset in the image, the offset in the block). False for
+// anything else (code, constants, the heap, a non-pointer). The checksum's address-holding blocks sum their pointers so
+// (coop::state::Fnv::Placed): the image's layout moves with every static added, and the arenas with it.
+bool SnapshotStatePlace(const void *pointer, std::uint32_t &name, std::uint64_t &offset);
+// A new sum's start: a pointer into the arena but in no block listed reads the blocks again at most once a sum.
+void SnapshotStatePlaceNewSum();
+// Whether a pointer is in this executable's image (its code, constants or globals).
+bool SnapshotInImage(const void *pointer);
+
 // coop-joinfix (tests, DC_NETPLAY_TEST_FOREIGN_CLUT): a fresh buffer of size bytes within 1 GB of close_to and outside the state
 // set, as the host's heap buffer of item 37b was; nullptr when none could be had (not Windows, or no free range).
 void *SnapshotTestForeignBuffer(const void *close_to, std::size_t size);

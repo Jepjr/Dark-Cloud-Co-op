@@ -11,6 +11,42 @@
 #include <cstring>
 #include <string>
 
+bool SnapshotStatePlace(const void *pointer, std::uint32_t &name, std::uint64_t &offset);
+bool SnapshotInImage(const void *pointer);
+void SnapshotStatePlaceNewSum();
+
+namespace coop::state {
+
+void Fnv::Placed(const void *data, std::size_t size) {
+    const auto *at = static_cast<const unsigned char *>(data);
+    std::size_t i = 0;
+
+    SnapshotStatePlaceNewSum();
+    for (; i < size && reinterpret_cast<std::uintptr_t>(at + i) % 8 != 0; i++) {
+        Bytes(at + i, 1);
+    }
+    for (; i + 8 <= size; i += 8) {
+        std::uint64_t word;
+        std::uint32_t name = 0;
+        std::uint64_t offset = 0;
+
+        std::memcpy(&word, at + i, sizeof word);
+        const void *pointer = reinterpret_cast<const void *>(static_cast<std::uintptr_t>(word));
+        const bool  could = word >= 0x10000 && word < (std::uint64_t{1} << 47); // (a user-space address; floats and small counts are not)
+
+        if (could && SnapshotStatePlace(pointer, name, offset)) {
+            Add('P'), Add(name), Add(offset);
+        } else if (could && SnapshotInImage(pointer)) {
+            Add('C');
+        } else {
+            Add(word);
+        }
+    }
+    Bytes(at + i, size - i);
+}
+
+} // namespace coop::state
+
 namespace coop::state {
 namespace {
 
