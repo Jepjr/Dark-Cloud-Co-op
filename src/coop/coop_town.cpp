@@ -1044,6 +1044,7 @@ void BodyBudgetMeasure(const char *kind, int map, const char *place) {
 
 struct TownPreload {
     int      chara = -1;
+    int      slot = -1; // (R3 S11 town: the body slot it was loaded into, the pair partner's then: its blocks are emptied if it is let go)
     int      map = -1;
     double   ms = 0.0;
     ModelSet set; // the model loaded ahead (chara >= 0), else a spare one (the last swapped out), filled again next time
@@ -11229,7 +11230,7 @@ void CoopTownTownTalkTick() {
     TownTalkApartForTest(); // coop-stage4 r6
 
     static bool his_was = false;
-    const bool  his = HisTownTalkRuns() && g_talks[TalkSlotOf()].on;
+    const bool  his = HisTownTalkRuns() && g_talks[TownSlotOf(TownPairPlayer())].on; // (R3 S11 town: hers = the pair partner's talk; player 2's outside a scope)
 
     if (his != his_was) {
         his_was = his;
@@ -11261,6 +11262,7 @@ void CoopTownTownTalkTick() {
     static int       placed = -1; // the villager, once Toan is placed
     static long long his_from = -1; // his talk's start after that
     static bool      her_done = false;
+    TownScopeIf      hooked(HookPlayer()); // (R3 S11 town: the hook's player's body, as every town test hook; player 2's outside a scope)
 
     if (placed >= 0 && his_from < 0 && HisTownTalkRuns()) {
         his_from = NetplayLinkTick();
@@ -11722,7 +11724,10 @@ static const char *GameBodyToanNeeded() {
     }
     if (EdInteriorFlag != 0) {
         // (the room's own modes: 3 its talk, 4 its event; her own room event is hers, he walks beside it)
-        return g_room_event.on ? nullptr : g_indoor.mode == 3 && toan_talks ? "his talk" : g_indoor.mode == 4 ? "a room event" : nullptr;
+        // (R3 S11 town: any talker's, players 2-6; outside a talker scope it read player 2's alone)
+        const bool others = Mutated("town_reads_slot1") ? g_room_events[coop::PlayerSlot(2)].on : AnyRoomEventOn();
+
+        return others ? nullptr : g_indoor.mode == 3 && toan_talks ? "his talk" : g_indoor.mode == 4 ? "a room event" : nullptr;
     }
     switch (::GameMode) {
         case ED_MODE_TALK:
@@ -13418,7 +13423,8 @@ void CoopTownView(float (*view)[4], float *eye, bool walking) {
         std::fprintf(stderr, "eyetrace: p%d f%lld lt%lld apart %d mode %d now %s eye (%.1f %.1f %.1f) fwd (%.2f %.2f %.2f) hertalk %d defer %d skin %d own %d toan (%.1f %.1f %.1f) door (%.1f %.1f %.1f)\n",
                      NetplayLocalPlayer(), frame_no++, (long long) NetplayLinkTick(), CoopWorldsApart() ? 1 : 0, (int) ::GameMode,
                      NowCamera == (CCamera *) &MainCamera ? "main" : NowCamera == (CCamera *) &TalkCamera ? "talk" : "other", eye[0], eye[1], eye[2], view[0][2],
-                     view[1][2], view[2][2], g_room_event.on ? 1 : 0, CoopTownSwapDeferred() ? 1 : 0, g_town_skin ? 1 : 0, g_town_view.own ? 1 : 0,
+                     view[1][2], view[2][2], g_room_events[Mutated("town_reads_slot1") ? coop::PlayerSlot(2) : ViewTalker() - 1].on ? 1 : 0, CoopTownSwapDeferred() ? 1 : 0, g_town_skin ? 1 : 0,
+                     g_town_view.own ? 1 : 0, // (hertalk, R3 S11 town: the room event of the talker this screen shows)
                      toan[0], toan[1], toan[2], fix_camera_pos[0], fix_camera_pos[1], fix_camera_pos[2]);
     }
     // coop-pt1111b (item 4, DC_COOP_DEBUG): on a copy whose player is not the reader of the own town event running, the most its
@@ -14105,7 +14111,10 @@ void CoopTownSnapshotTexturesOut() {
     }
 
     // The host's partner textures, named in its texture table at its own addresses with this copy's pixels staged there:
-    // out before the registry is made again (her model loads its own after it).
+    // out before the registry is made again (her model loads its own after it). (R3 S11 town, Jep 11-29: the pair partner's blocks, the body
+    // the set's take loads, as CoopTownPreloadForTake's; outside a scope it emptied player 2's fixed 0x34/0x35 whoever the partner was.)
+    coop::BodyScope pair(Mutated("town_reads_slot1") ? coop::PlayerSlot(2) : PairTownSlot());
+
     TexManager.DeleteTextureBlock(PartnerTextureBlock());
     TexManager.DeleteTextureBlock(PartnerWeaponBlock());
     TexManager.CleanUpTextureList();
@@ -14138,6 +14147,7 @@ bool CoopTownPreloadForTake() {
         return false;
     }
     g_preload.chara = chara;
+    g_preload.slot = coop::CurSlot();
     g_preload.map = MapNo;
     g_preload.ms = LoadMsSince(start);
     std::printf("coop: her town partner's model loaded ahead of the state set's take, unused till then: %.2f ms (her file %.2f ms, its pack %.2f ms, "
@@ -14157,6 +14167,9 @@ void CoopTownPreloadDrop(const char *why) {
 
     g_preload.chara = -1;
     if (here) {
+        // (R3 S11 town: the blocks of the body it was loaded into; outside a scope it emptied player 2's)
+        coop::BodyScope body(g_preload.slot >= 0 && !Mutated("town_reads_slot1") ? g_preload.slot : coop::PlayerSlot(2));
+
         TexManager.DeleteTextureBlock(PartnerTextureBlock());
         TexManager.DeleteTextureBlock(PartnerWeaponBlock());
         TexManager.CleanUpBuffer();
@@ -14541,6 +14554,10 @@ void CoopTownSwapDefer(const float *toan, float yaw, int player) {
 // The talk on retail's own mode, her skin the game's player, moved to where her together talk lives (CoopTownHerTalkStartIn, without a new
 // start): its state and window to hers, retail's left closed and walking, her skin the partner, Toan the game's player.
 static void CarriedTalkBecomesHers() {
+    // (R3 S11 town, Jep 11-29: the carried talk is the stayer's whose it is, g_defer.player: its talker scope and body for every read below and
+    // CoopTownHerTalkBegin's; outside any it took player 2's. The twin town_reads_slot1: player 2's.)
+    TalkerIf talker(CoopTownSwapDeferredPlayer());
+
     g_room_event.main = EdEventInfo.main_character;
     g_room_event.anime = EdEventInfo.main_texture_animation;
     g_room_event.anime_count = EdEventInfo.main_texture_animation_count;
@@ -16283,7 +16300,17 @@ bool CoopTownEventBagSwap(int index) {
 
 // coop-eventslots: player index's own body's texture block (the game's player: retail's main character's, 8; a walker: its own).
 int CoopTownPlayerTextureBlock(int index) {
-    return index == 0 ? 8 : WalkerFor(index) != nullptr ? PartnerTextureBlock() : -1;
+    if (index == 0) {
+        return 8;
+    }
+    if (WalkerFor(index) == nullptr) {
+        return -1;
+    }
+    // (R3 S11 town, Jep 11-29: the walker's own body's block, slot index; outside a scope it read player 2's fixed 0x34 for every walker.
+    // The twin town_reads_slot1: player 2's.)
+    coop::BodyScope walker(Mutated("town_reads_slot1") ? coop::PlayerSlot(2) : index);
+
+    return PartnerTextureBlock();
 }
 
 // coop-eventslots: player index's own camera as a follow camera (the game's player's MainCamera, a walker's own).
