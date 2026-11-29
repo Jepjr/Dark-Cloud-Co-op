@@ -4000,7 +4000,7 @@ int CStealItem::checkEvent() {
         }
 
         if (partners) {
-            coop::PartnerPickupRaised(this->item[i]); // coop-itemprompt: his tick shows it, but it is hers
+            coop::PartnerPickupRaised(this->item[i], body + 1); // coop-itemprompt: his tick shows it, but it is its thief's player's
         }
 
         return this->item[i];

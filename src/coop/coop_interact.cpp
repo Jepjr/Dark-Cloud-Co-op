@@ -2680,7 +2680,8 @@ void PartnerFramePlace(float *at) {
 // False (the pickup event as before): DC_COOP_MUTATE=pickup_waits (twin), or the message slot holds another player's message
 // that waits for a key (his chest's "acquired"): one slot, so hers waits for his tick rather than wipe his.
 static bool PickerGetsDrop(int picker, int item) {
-    if (Mutated("pickup_waits")) {
+    // (R3 S11 test hook DC_COOP_TEST_PICKUP_WAITS=1: as the twin pickup_waits, for a row whose own proof is another switch)
+    if (static const bool waits = TestEnvOn("DC_COOP_TEST_PICKUP_WAITS"); Mutated("pickup_waits") || waits) {
         return false;
     }
     if (const int held = SystemMesFor(); SystemMesInputKey != 0 && held != 0 && held != picker) {
@@ -2831,7 +2832,7 @@ void PickUp() {
                     std::printf("coop: partner's gate key %d into the party's pack, no presentation\n", items->item_no[i]);
                 } else if (!PickerGetsDrop(picker, items->item_no[i])) {
                     items->pickup_event[i] = items->item_no[i];
-                    PartnerPickupRaised(items->item_no[i]); // coop-itemprompt: its message, shown by his tick, is hers
+                    PartnerPickupRaised(items->item_no[i], picker); // coop-itemprompt: its message, shown by his tick, is its picker's
                 }
             }
 

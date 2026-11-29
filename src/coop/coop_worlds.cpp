@@ -17391,6 +17391,15 @@ COOP_SHARED(g_scene_handover);
 static bool FloorRolesSwap(int her, int member, sceVu0FVECTOR at, float her_yaw, sceVu0FVECTOR toan, float yaw, bool in_scene, const char *why,
                            const char *note) {
     RolesSwapping swapping; // coop-rc2: the role swap's ChangePlayer records no member
+    // R3 S11 (Jep 11-29, the runtime scope lint): the body in scope is the one whose role this swap hands over (her member, the game's
+    // player until now, becomes the partner here): the tick's resident hint, taken before the swap, named it the resident's, and the lint
+    // said "resident's body" for each read below (test_town's her floor merge on her copy, resident 2). Read as the role changes hands, it is
+    // the swap's own body: the lint's flag off for the swap, put back after.
+    struct SwapBody {
+        bool was = coop::g_body_resident;
+        SwapBody() { coop::g_body_resident = false; }
+        ~SwapBody() { coop::g_body_resident = was; }
+    } swap_body;
     // Her member, the game's player until now, becomes the partner where she stands, facing as she faced; her camera goes
     // on from the player's as it is (no cut on her screen).
     coop::SetPartnerBody(her); // coop-memberowner: the partner body's member for the roles (no player's member changes)

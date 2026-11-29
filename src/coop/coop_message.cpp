@@ -66,14 +66,28 @@ COOP_LOCAL(g_next_by, "this copy's message boxes and what they show (presentatio
 int    g_next_item = -1;   // ItemGetMes's item for it
 COOP_LOCAL(g_next_item, "this copy's message boxes and what they show (presentation)");
 int    g_pickups[8] = {-1, -1, -1, -1, -1, -1, -1, -1}; // her raised pickup events not yet shown
+int    g_pickup_by[8] = {2, 2, 2, 2, 2, 2, 2, 2};       // (R3 S11: each one's picker, 2-6)
+COOP_LOCAL(g_pickup_by, "this copy's message boxes and what they show (presentation)");
 COOP_LOCAL(g_pickups, "this copy's message boxes and what they show (presentation)");
 int    g_pickup_next = 0;
 COOP_LOCAL(g_pickup_next, "this copy's message boxes and what they show (presentation)");
 
 // A message the game sets by itself: player 1's, or hers where everything said is said to her (her town event, her own
 // world apart).
+// R3 S11 (Jep 11-29, same rules for everyone): the player everything said is said to (CoopWorldsSpokenTo: apart this copy's own player; a
+// carried event's, a room event's or talk's talker, a joiner's town event's starter; else player 1), 1-6. It was 2 or 1 by
+// CoopWorldsPartnerSpeaks: player 3's room event or talk together put its message on player 2's screen, waiting for player 2's Cross; and
+// a pickup of player 3's raised for the game's tick (g_pickups) was player 2's. DC_COOP_MUTATE=mes_owner_two (twin): 2 or 1, as before.
 int GameOwner() {
-    return CoopWorldsPartnerSpeaks() ? 2 : 1;
+    if (Mutated("mes_owner_two")) {
+        return CoopWorldsPartnerSpeaks() ? 2 : 1;
+    }
+    return CoopWorldsSpokenTo();
+}
+
+// (R3 S11: a raised pickup's picker, players 2-6; player 2 under the twin, as before)
+int PickupOwner(int k) {
+    return Mutated("mes_owner_two") ? 2 : g_pickup_by[k];
 }
 
 // coop-pt1111b (Jep 11-11, item 20: "the other player sees a pickup notice ONLY for important items; ordinary drops/consumables
@@ -139,6 +153,7 @@ bool Shown(const Tagged &tag) {
     return local == 0 || tag.owner == 0 || tag.owner == local || others || (tag.scene && !Mutated("scene_mes_owner")) || CoopWorldsApart() || Mutated("mesboth");
 }
 
+const char *const kMesOwnerNames[] = {"both", "p1", "p2", "p3", "p4", "p5", "p6"}; // (a system message's owner, by number)
 // DC_COOP_DEBUG: each message this copy starts drawing or hiding, once (the itemprompt test's lines).
 void Trace(const char *kind, const Tagged &tag, bool shown, int *was_message, bool *was_shown) {
     static const bool debug = CoopDebug();
@@ -152,7 +167,7 @@ void Trace(const char *kind, const Tagged &tag, bool shown, int *was_message, bo
 
     if (tag.message > 0) {
         std::fprintf(stderr, "coop-mes: p%d %s %s message %d item %d for %s\n", NetplayLocalPlayer(), shown ? "draws" : "hides", kind, tag.message,
-                     tag.item, tag.owner == 0 ? "both" : tag.owner == 1 ? "p1" : "p2");
+                     tag.item, kMesOwnerNames[std::clamp(tag.owner, 0, 6)]); // (R3 S11: players 3-6 by their own number)
     }
 }
 
@@ -171,7 +186,6 @@ void SystemMesItem(int item) {
 }
 
 static int MesOwner(); // (below)
-static const char *const kMesOwnerNames[] = {"both", "p1", "p2", "p3", "p4", "p5", "p6"}; // (a system message's owner, by number)
 
 void OthersKeyItemMes(int player, int item, int volume) {
     if (!KeyMessage(item) || Mutated("keymes_opener_only")) {
@@ -374,10 +388,10 @@ void SystemMesSet(int message_no) {
     int owner = g_next_by != 0 ? g_next_by : GameOwner();
 
     // Her pickup of an attachment or story item: the game's tick shows it as the player's.
-    for (int &pending : g_pickups) {
-        if (g_next_by == 0 && g_next_item > 0 && pending == g_next_item) {
-            pending = -1;
-            owner = 2;
+    for (int k = 0; k < 8; k++) {
+        if (g_next_by == 0 && g_next_item > 0 && g_pickups[k] == g_next_item) {
+            g_pickups[k] = -1;
+            owner = PickupOwner(k);
             break;
         }
     }
@@ -708,8 +722,9 @@ int DngMesInsert1() {
     return g_arrival.message >= 0 ? g_arrival.insert : DngMessMan.insert_mes_1;
 }
 
-void PartnerPickupRaised(int item) {
+void PartnerPickupRaised(int item, int player) {
     g_pickups[g_pickup_next] = item;
+    g_pickup_by[g_pickup_next] = player >= 2 && player <= kMaxPlayers ? player : 2;
     g_pickup_next = (g_pickup_next + 1) % 8;
 }
 
@@ -906,9 +921,9 @@ void MessageTagClear() {
 int MessageOwnerNext() {
     int owner = g_next_by != 0 ? g_next_by : GameOwner();
 
-    for (const int pending : g_pickups) {
-        if (g_next_by == 0 && g_next_item > 0 && pending == g_next_item) {
-            owner = 2;
+    for (int k = 0; k < 8; k++) {
+        if (g_next_by == 0 && g_next_item > 0 && g_pickups[k] == g_next_item) {
+            owner = PickupOwner(k);
             break;
         }
     }
