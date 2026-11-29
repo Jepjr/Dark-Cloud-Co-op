@@ -2906,8 +2906,9 @@ void CoopTestDesyncKnock() {
     }
 }
 
-// R3 S2b: the pair partner's body's step (CoopStep): true when it stepped through to its end (its camera, its test hooks).
-static bool StepPairPartnerBody(bool playing, bool scene_stand) {
+// R3 S2b: the pair partner's body's step (CoopStep): true when it stepped through to its end (its camera, its test hooks); *zone_stepped
+// when the floor's zone step ran in it (at its place, before the pair partner's pick loads).
+static bool StepPairPartnerBody(bool playing, bool scene_stand, bool *zone_stepped) {
     // R3 S9b (Jep): the pair partner the game's player of its group (CoopWorldsGroupResident): its body is in the globals, not stepped or drawn
     if (NetplayPairPartner() == CoopWorldsGroupResident()) {
         return false;
@@ -2927,6 +2928,7 @@ static bool StepPairPartnerBody(bool playing, bool scene_stand) {
     }
 
     ZoneStep(); // coop-pt1111k: a character-limited floor's member kept played (and its test hooks)
+    *zone_stepped = true;
 
     int chara = EntranceWalkMember() >= 0 ? EntranceWalkMember() : PickPartner(); // coop-entrwin: his member, as a walker of her walk-in
 
@@ -3121,8 +3123,18 @@ void CoopStep(bool playing) {
     // floor's own inventory step. That ran at the end of the pair partner's step, so any of its early ends skipped it: with player 2 the
     // game's player of a host-less group (R3 S9b) on every copy of the group, a send's notice never ended and the bag test hooks stopped.
     // DC_COOP_MUTATE=inventory_step_partner_only (twin): only when the pair partner's body stepped through, as before.
-    if (StepPairPartnerBody(playing, scene_stand) || !Mutated("inventory_step_partner_only")) {
+    bool zone_stepped = false;
+
+    if (StepPairPartnerBody(playing, scene_stand, &zone_stepped) || !Mutated("inventory_step_partner_only")) {
         InventoryStep(playing); // coop-inventory: P1's send (R3) and its test bot
+    }
+    // R3 S2b (Jep 11-28): the floor's zone step (the leave-floor switch: nobody on the floor plays the floor's member, its lowest player is
+    // switched to it; the zone test hooks) is the floor's, not the pair partner's: it ran inside the pair partner's step, after its presence,
+    // so a group whose game's player is the pair partner (R3 S9b: player 2 leading the group left on the floor) never stepped it, nor a copy
+    // whose pair partner is absent. It runs every floor tick: at its old place when the pair partner's step reaches it (its pick loads after
+    // it), here otherwise. DC_COOP_MUTATE=zone_step_partner_only (twin): only inside the pair partner's step, as before.
+    if (!zone_stepped && !Mutated("zone_step_partner_only")) {
+        ZoneStep();
     }
 }
 
