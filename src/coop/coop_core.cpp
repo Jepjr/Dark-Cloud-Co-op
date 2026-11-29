@@ -2771,6 +2771,28 @@ void StepSeatBody(int player, bool playing) {
 
 } // namespace
 
+// R3 S11 (lane D, Jep 11-28): every body a floor's draw draws, each in its own scope, as CoopStep steps them: the pair partner's first
+// (pair: the once-a-frame parts go with it), then every other player the copies play as a seat (player 2 too when another is the pair
+// partner); the game's player of a group (CoopWorldsGroupResident: in the globals) is no body. The draws (CoopDraw, CoopDrawShots,
+// CoopDrawBodyMarks) drew "the partner" in no scope, slot 1, and the seats from player 3: a host alone that linked player 3 first drew
+// player 2's empty slot and never player 3. DC_COOP_MUTATE=draw_partner_default (twin): slot 1 and the seats from 3, as before.
+void coop::DrawEachBody(void (*draw)(bool pair, void *with), void *with) {
+    const bool old = Mutated("draw_partner_default");
+
+    if (const int pair = NetplayPairPartner(); old || pair != CoopWorldsGroupResident()) {
+        BodyScope scope(old ? PlayerSlot(2) : PlayerSlot(pair));
+
+        draw(true, with);
+    }
+    for (int player = old ? 3 : 2; player <= kMaxPlayers; player++) {
+        if (NetplaySeatPlays(player) && (old || player != CoopWorldsGroupResident())) {
+            BodyScope scope(PlayerSlot(player));
+
+            draw(false, with);
+        }
+    }
+}
+
 void StepSeatBodies(bool playing) {
     // coop-six6 test hook (DC_COOP_TEST_SEAT_PARTY=<n>): once the fixture is put back, the party is n members, each one joined so with its
     // starting weapon equipped (DC_COOP_PARTY's rule, which runs at a floor's start and so is undone by the fixture's load), every copy
@@ -2800,9 +2822,9 @@ void StepSeatBodies(bool playing) {
     // (twin): from player 3, as before.
     for (int player = Mutated("step_partner_default") ? 3 : 2; player <= kMaxPlayers; player++) {
         if (NetplaySeatPlays(player) && player == CoopWorldsGroupResident()) {
-            BodyScope resident(PlayerSlot(player)); // (R3 S9b: the game's player of its group: its body in the globals, neither stepped nor drawn)
-
-            CurBody().visible = false;
+            // (R3 S9b: the game's player of its group: its body in the globals, neither stepped nor drawn. Its slot's record by number, not in a
+            // scope: a scope of the resident's slot is the body-read lint's "resident's body", Jep 11-28)
+            g_bodies[PlayerSlot(player)].visible = false;
         } else if (NetplaySeatPlays(player)) {
             StepSeatBody(player, playing);
         }

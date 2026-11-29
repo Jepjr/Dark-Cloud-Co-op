@@ -1732,6 +1732,7 @@ void CoopAudioStep() {
     }
 
     static int log_wait = 0;
+    BodyScope  pair(PlayerSlot(NetplayPairPartner())); // (R3 S11, Jep 11-28: the log's partner is the pair partner: slot 1 outside any before)
     if (Logging() && PartnerOnFloor() && --log_wait <= 0) {
         log_wait = 60;
         // The floor music this copy plays, by the monster nearest its own player (both in couch co-op).

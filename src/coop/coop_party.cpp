@@ -2639,22 +2639,35 @@ static void DrawPartnerEyeHand() {
 }
 
 // coop-six wave 2c: one body's draw (CurBody); shared: the once-a-frame parts too (the beams, the other's scene actors).
-static void DrawOneBody(bool shared);
+static void DrawOneBody(bool shared, int *drawn);
 
 void CoopDraw() {
     CoopPerfScope perf(kCoopPerfDraw); // coop: perf
 
-    DrawOneBody(true);
-    for (int player = 3; player <= coop::kMaxPlayers; player++) { // coop-six wave 2c: players 3-6's bodies (test seats only)
-        if (NetplaySeatPlays(player)) {
-            coop::BodyScope scope(player - 1);
+    // (R3 S11: every body in its own scope, the pair partner's with the shared parts: coop_core.cpp DrawEachBody)
+    int drawn = 0;
 
-            DrawOneBody(false);
+    coop::DrawEachBody([](bool pair, void *with) { DrawOneBody(pair, static_cast<int *>(with)); }, &drawn);
+    // (R3 S11 test hook DC_COOP_TEST_BODIES_DRAWN=1: the players whose bodies the floor's draw drew, every 60 draws: test_pairstep)
+    if (static const bool said = TestEnvOn("DC_COOP_TEST_BODIES_DRAWN"); said) {
+        static int draws = 0;
+        static int seen = 0;
+        char       players[16] = "";
+
+        seen |= drawn;
+        if (++draws % 60 == 0) {
+            for (int player = 2; player <= coop::kMaxPlayers; player++) {
+                if ((seen & (1 << player)) != 0) {
+                    std::snprintf(players + std::strlen(players), sizeof players - std::strlen(players), " %d", player);
+                }
+            }
+            std::fprintf(stderr, "coop-draw: test: bodies drawn in 60 draws: players%s, copy of p%d\n", players[0] != 0 ? players : " none", NetplayLocalPlayer());
+            seen = 0;
         }
     }
 }
 
-static void DrawOneBody(bool shared) {
+static void DrawOneBody(bool shared, int *drawn) {
     // coop-entrance2: Moon Sea's pad, each character's own beam, drawn last (whatever this returns by): over the partner, as the
     // retail beam (an event actor, drawn after the player) is over the lead, so she shows inside her beam as he does in his
     // (drawn first, the beams under her, she popped in crisp while he came up through his glow: spots2 11-12).
@@ -2814,6 +2827,7 @@ static void DrawOneBody(bool shared) {
     CurBody().chara->TextureAnime(PartnerTextureBlock());
     coop::FacesDraw(CurBody().chara, PartnerTextureBlock(), -1, "the dungeon partner"); // coop-faces
     CurBody().chara->Draw();
+    *drawn |= 1 << coop::BodyPlayer();
 
     if (lit) {
         MGSetPLight(saved_light, saved_colour);

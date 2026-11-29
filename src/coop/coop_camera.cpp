@@ -2372,7 +2372,9 @@ std::int32_t SteerQuantize(float yaw) {
 float SteerOwnAngle(int port) {
     // coop-six5 F0b: the partner port's camera is this copy's own presented body's (player 2's copy: slot 1, as before; players 3-6's:
     // their own slot's). DC_COOP_MUTATE=steer_partner_slot (twin): slot 1's whatever the copy, as before.
-    BodyScope own(port != 0 && OwnSlot() > 0 && !CoopMutate("steer_partner_slot") ? OwnSlot() : CurSlot());
+    // (R3 S11, Jep 11-28: otherwise player 2's slot by number, the one it read outside any scope: port 0 reads no body, player 1's copy's
+    // port 1 is player 2's camera)
+    BodyScope own(port != 0 && OwnSlot() > 0 && !CoopMutate("steer_partner_slot") ? OwnSlot() : PlayerSlot(2));
     if (mode == GAME_MODE_DUNGEON && NowCamera__3 != nullptr) {
         return port == 0 ? NowCamera__3->GetAngleH() : PartnerCameraAngleH();
     }
@@ -4620,7 +4622,7 @@ static bool ViewOwn() {
 }
 // (the camera's view slot: coop_core.hpp ViewSlot; the twin's slot 1, as before)
 static int CameraViewSlot() {
-    return CoopMutate("view_partner_slot") ? CurSlot() : ViewSlot(); // (the twin's: outside any scope, slot 1)
+    return CoopMutate("view_partner_slot") ? PlayerSlot(2) : ViewSlot(); // (the twin's: slot 1, as outside any scope, by number: R3 S11)
 }
 
 int coop::ViewSlot() {

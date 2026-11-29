@@ -456,7 +456,8 @@ bool OwnerHasView(int owner) {
 // coop-six5 (M5): the body slot a menu's owner's view runs in: player 2's the partner slot, players 3-6 their own; player 1 none (the
 // resident). DC_COOP_MUTATE=menu_partner_slot (twin): the partner slot for every owner, as before.
 int MenuSlot(int owner) {
-    return owner > 1 && owner <= kMaxPlayers && !Mutated("menu_partner_slot") ? BodySlotOf(owner) : CurSlot();
+    // (R3 S11, Jep 11-28: otherwise player 2's slot by number, the one it read outside any scope: its callers open it in none)
+    return owner > 1 && owner <= kMaxPlayers && !Mutated("menu_partner_slot") ? BodySlotOf(owner) : PlayerSlot(2);
 }
 
 // Around the menu's step and draw for player 2: her member is the party's current one and her bag the
@@ -1227,7 +1228,9 @@ void ApplyPoke(int player, const NetCommand &command, std::int64_t tick) {
     // (coop-sixlintdown: player 2's view by the same rule, her own body's slot; the twins keep players 3-6 out)
     const bool other_view = player >= 2 && player <= kMaxPlayers &&
                             !(player >= 3 && ((mode == 2 && Mutated("town_view_p2_only")) || Mutated("poke_view_p2_only")));
-    BodyScope  view_body(other_view ? BodySlotOf(player) : CurSlot());
+    // (R3 S11, Jep 11-28: otherwise player 2's record by number, slot 1, the one it read outside any scope: player 1's own pokes and the
+    // twins' players 3-6 use no view, view_swapped below)
+    BodyScope  view_body(other_view ? BodySlotOf(player) : PlayerSlot(2));
 
     // coop-p1parts: in a town her member is the town's, not the floor's partner (no floor partner there: what her town menu or shop bought landed in his bag).
     // DC_COOP_MUTATE=townpoke_noview (twin): the floor's alone, as before.

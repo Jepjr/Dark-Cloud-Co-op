@@ -4171,14 +4171,7 @@ static void DrawShotsOne();
 void CoopDrawShots() {
     CoopPerfScope perf(kCoopPerfDraw); // coop: perf
 
-    DrawShotsOne();
-    for (int player = 3; player <= kMaxPlayers; player++) {
-        if (NetplaySeatPlays(player)) {
-            BodyScope scope(player - 1);
-
-            DrawShotsOne();
-        }
-    }
+    DrawEachBody([](bool, void *) { DrawShotsOne(); }, nullptr); // (R3 S11: every body in its own scope, coop_core.cpp)
 }
 
 static void DrawShotsOne() {

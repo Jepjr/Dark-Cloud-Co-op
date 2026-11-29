@@ -1091,17 +1091,19 @@ void AtlaPoseStart() {
 // coop-opt7 (others): her own presentation is her copy's engine; the other copies draw its effect alone (no chime or pose: her
 // pose is the world's, AtlaPoseStart). coop-opt7 step 4: no copy gives it a camera any more (coop-atlaopen's camera and zoom on
 // her copy, coop-openercam: her copy shows retail's own; unlinked, the one screen is player 1's, which never took it).
-void StartAtlaFx(const float *ball, bool others = false, const float *turn = nullptr) {
+// The effect itself, in the ball's place turned by turn: what every copy draws (R3 S11, Jep 11-28: apart from StartAtlaFx's presentation, which
+// is the body in scope's, so another player's effect started on the others' copies (OthersAtlaFxStart) reads no body). False: none to draw.
+static bool PlaceAtlaFx(const float *ball, float turn) {
     // (x-dungeon-p2 p2atla's camtwin, DC_COOP_MUTATE=atlacam, takes hers just before his: plain, so the twin's frames of his
     // presentation are not her own Atla's.)
     if (Mutated("atlacam") || !LoadAtlaFx()) {
-        return;
+        return false;
     }
 
     sceVu0FVECTOR at = {ball[0], ball[1], ball[2], 1.0f};
 
     g_atla->chara->SetPosition(at);
-    g_atla->chara->SetRotation(0.0f, turn != nullptr ? *turn : AtlaOf().turn, 0.0f);
+    g_atla->chara->SetRotation(0.0f, turn, 0.0f);
     g_atla->chara->SetMotion(0, 6);
     // (coop-atlaopen: the effect's motion carries a camera's zoom, MOTION_KEY_CAMERA_FOV, which sets the game's one projection:
     // with no camera it never moves anyone's view)
@@ -1111,6 +1113,14 @@ void StartAtlaFx(const float *ball, bool others = false, const float *turn = nul
     g_atla->said = -1;      // coop-atlalight
     g_atla->opener = 0;     // coop-pt1111b (the others' start says whose)
     g_atla->drawn = 0;
+    return true;
+}
+
+// The body in scope's Atla: its effect (turned as its stance set, AtlaOf), then, on its own copy, its chime and pose (others: the effect alone).
+void StartAtlaFx(const float *ball, bool others = false) {
+    if (!PlaceAtlaFx(ball, AtlaOf().turn)) {
+        return;
+    }
     if (others) {
         std::printf("coop: partner Atla effect drawn on this copy (her presentation is her copy's)\n");
         return;
@@ -2359,11 +2369,11 @@ int AtlaFlyBalls(CCharacter *fx, CFrame **balls) {
 // The opener's body on this copy (its skeleton's root, where retail's pose stands it), false when it has none here.
 bool AtlaOpenerBody(int opener, float *at) {
     // (coop-six6: players 3-6's own body slot)
-    const Partner *other = opener >= 3 && opener <= kMaxPlayers ? &g_bodies[opener - 1] : nullptr;
+    // (R3 S11, Jep 11-28: player 2's by number too: it read the scope's body, slot 1 outside any, where the others' effect steps it)
+    const Partner *other = opener >= 2 && opener <= kMaxPlayers ? &g_bodies[PlayerSlot(opener)] : nullptr;
     CFrame *body = opener == ActorNumber(0) ? (CFrame *) CharaFrame
-                   : other != nullptr ? (other->chara != nullptr ? other->chara->frame : nullptr)
-                   : opener == ActorNumber(1) && CurBody().chara != nullptr ? CurBody().chara->frame
-                                                                           : nullptr;
+                   : other != nullptr && other->chara != nullptr ? other->chara->frame
+                                                                 : nullptr;
 
     if (body == nullptr) {
         return false;
@@ -2454,7 +2464,9 @@ void OthersAtlaFxStart(int opener, int entry, float turn) {
         std::printf("coop: player %d's Atla effect not drawn on this copy: player %d's plays\n", opener, g_atla->opener);
         return;
     }
-    StartAtlaFx(NowDngMap->atra[entry].pos, true, &turn);
+    if (PlaceAtlaFx(NowDngMap->atra[entry].pos, turn)) { // (another player's effect: no body read, R3 S11)
+        std::printf("coop: partner Atla effect drawn on this copy (her presentation is her copy's)\n");
+    }
     if (g_atla != nullptr && g_atla->ticks > 0) {
         g_atla->opener = opener;
         std::printf("coop: player %d's Atla effect drawn on this copy from link tick %lld (its presentation is its opener's copy's)\n", opener,
@@ -7837,22 +7849,20 @@ bool HisActionHolds(int player) {
 }
 
 float InteractTargetDistance(int player) {
-    // (coop-six6: players 3-6 in their own bodies, as player 2's)
-    if (player >= 2 && player <= kMaxPlayers && BodyPlays(player)) {
-        BodyScope body(BodySlotOf(player));
-
-        return InteractTargetDistanceHere(player);
-    }
     return InteractTargetDistanceHere(player);
 }
 
+// (coop-six6: players 3-6 by their own bodies, as player 2's. R3 S11, Jep 11-28: each by its number: a body that did not play was read in no
+// scope, slot 1, player 2's body for any player; PartnerOnFloor's test on its own record)
 float InteractTargetDistanceHere(int player) {
+    Partner *const body = player >= 2 && player <= kMaxPlayers ? &g_bodies[PlayerSlot(player)] : nullptr;
+
     if (NowEventMan == nullptr || NowDngMap == nullptr || UserStatus == nullptr || player < 1 || player > kMaxPlayers ||
-        (player >= 2 && !PartnerOnFloor()) || (player == 1 && CharaFrame == nullptr)) {
+        (body != nullptr && (body->chara == nullptr || body->loaded_chara < 0)) || (player == 1 && CharaFrame == nullptr)) {
         return -1.0f;
     }
-    float    *pos = player == 1 ? CharaMain.pos : CurBody().pos;
-    const int member = player == 1 ? (int) UserStatus->cur_chara : CurBody().loaded_chara;
+    float    *pos = player == 1 ? CharaMain.pos : body->pos;
+    const int member = player == 1 ? (int) UserStatus->cur_chara : body->loaded_chara;
 
     // DunMoveChara's order: an event slot whose script the Cross starts, first
     CDungeonEventData *state = NowEventMan->SearchDataSlotPos2(pos);
@@ -7862,7 +7872,7 @@ float InteractTargetDistanceHere(int player) {
     }
 
     // else the map event in reach (GetActiveIvent: the first within its radius); hers as Interact acts on (chest, mimic, Atla)
-    const int active = NowDngMap->GetActiveIvent((CFrameVu1 *) (player == 1 ? CharaFrame : CurBody().chara->frame));
+    const int active = NowDngMap->GetActiveIvent((CFrameVu1 *) (player == 1 ? CharaFrame : body->chara->frame));
 
     if (active == -1) {
         return -1.0f;
@@ -7972,8 +7982,9 @@ void ReviveMarksDraw(CFrame *mark) {
     for (int downed = 1; mark != nullptr && Enabled() && gameTask == GAME_TASK_PLAY && downed <= kMaxPlayers; downed++) {
         float at[3];
 
-        // (the draw's: the partner body shown this frame; coop-six6: a player 3-6's own body)
-        const bool shown = downed >= 3 && downed <= kMaxPlayers ? g_bodies[downed - 1].visible : CurBody().visible;
+        // (the draw's: the partner body shown this frame; coop-six6: a player 3-6's own body. R3 S11, Jep 11-28: players 1 and 2 read player
+        // 2's body by number, slot 1, the one this read outside any scope after the marks' bodies)
+        const bool shown = downed >= 3 && downed <= kMaxPlayers ? g_bodies[downed - 1].visible : g_bodies[PlayerSlot(2)].visible;
 
         if (!RevivePlayerDown(downed) || !RevivePlayerAt(downed, at) || (asking && question.asker == downed && !all) || (!shown && !all)) {
             continue;
@@ -8042,14 +8053,16 @@ void CoopDrawBodyMarks(CFrame *mark) {
     static float seat_bob[kMaxPlayers] = {};
     COOP_TEST_JOB_RESET(bob, -PI_SHORT, "job_scratch_kept"); // (coop-warmreset, WS7: the mark's bob from its start each job)
 
-    DrawBodyMark(mark, bob);
-    for (int slot = 2; slot < kMaxPlayers && !Mutated("mark_partner_only"); slot++) {
-        if (NetplaySeatPlays(slot + 1) && g_bodies[slot].chara != nullptr) {
-            BodyScope body(slot);
-
-            DrawBodyMark(mark, seat_bob[slot]);
-        }
-    }
+    // (R3 S11: every body in its own scope, coop_core.cpp DrawEachBody; the pair partner's bob its own, each seat's by its slot)
+    DrawEachBody(
+        [](bool pair, void *with) {
+            if (pair) {
+                DrawBodyMark(static_cast<CFrame *>(with), bob);
+            } else if (!Mutated("mark_partner_only") && CurBody().chara != nullptr) {
+                DrawBodyMark(static_cast<CFrame *>(with), seat_bob[CurSlot()]);
+            }
+        },
+        mark);
     ReviveMarksDraw(mark); // coop-revive2: the red mark over a player lying down
 }
 

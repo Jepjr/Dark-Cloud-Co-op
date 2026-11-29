@@ -5619,7 +5619,7 @@ void Save6SelfTest(const char *directory) {
     const bool       fish_saved_was = g_fish_saved_per_player;
     const FishPools  pools_was = g_fish_pools; // coop-fishpools
     const FishRecord save_was = SaveRecord();
-    const int        choice_was = CurOwn().choice;
+    const int        choice_was = g_own[PlayerSlot(2)].choice; // (R3 S11: player 2's, as SetPick(1, ...) puts it back below: by number)
 
     for (int p = 0; p < kMaxPlayers; p++) {
         more_was[p] = g_more[p];

@@ -106,7 +106,7 @@ bool LocalIsPartner() {
 // coop-six5 F0b: the slot the HUD's entry points run in: this copy's view slot (R3 S5: coop_core.hpp ViewSlot, players 1-6; its
 // fallback was slot 1 outside any scope). The twin's slot 1, as before.
 int HudSlot() {
-    return Mutated("hud_partner_slot") ? CurSlot() : ViewSlot(); // (the twin's: outside any scope, slot 1)
+    return Mutated("hud_partner_slot") ? PlayerSlot(2) : ViewSlot(); // (the twin's: slot 1, as outside any scope, by number: R3 S11)
 }
 
 } // namespace coop
