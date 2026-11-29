@@ -16,6 +16,7 @@ class CCameraFollow;
 } // namespace dc::game
 
 namespace coop {
+struct Partner; // (coop_core.hpp)
 
 bool PathClear(const float *from, const float *to);
 bool CameraLineClear(const float *from, const float *to); // candfix2: a camera line past the floor's camera collision (camtest)
@@ -101,9 +102,13 @@ bool EntranceLeadHidden();
 bool EntrancePartnerHidden();
 // coop-six6 (C3): a player 3-6's body in this floor's opening together, walker `walker`: its place, facing, motion and whether it is drawn
 // (end: its spot beside the lead as the opening ends). False: no opening here.
-bool EntranceSeatPose(int walker, bool end, float *place, float *yaw, int *motion, bool *shown, bool *stays);
+// (R3 S2b slice A: by player; its walker rank is OpeningRank's, the line on OpeningPartner's body)
+bool EntranceSeatPose(int player, bool end, float *place, float *yaw, int *motion, bool *shown, bool *stays);
 // coop-six6 (C3, N8 on a floor): walker `walker`'s spot as this floor's entrance ends, beside the lead's walk-in's end. False: none recorded.
-bool EntranceArrivalSpot(int walker, float *place, float *yaw);
+bool EntranceArrivalSpot(int player, float *place, float *yaw);
+// R3 S2b slice A: a player's rank in a floor's opening line (2 = the pair partner's, second in line) and the body the line is drawn on.
+int            OpeningRank(int player);
+const Partner &OpeningPartner();
 // Wave 6: this map's opening has its own rules for players 3-6 (the cave's stairs, the forest's niche, the temple's door, Moon Sea's pad).
 bool SpecialOpening();
 const float *ArrivalRecordEnd(); // the floor's walk-in's end, as recorded (coop_camera.cpp)

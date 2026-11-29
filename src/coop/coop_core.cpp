@@ -2471,7 +2471,7 @@ void StepSeatBody(int player, bool playing) {
     }
 
     // coop-six6 (C3, N walkers): this floor's opening together: the seat walks in on its own lane beside the partner's way, with the partner's
-    // timing (EntranceSeatPose: walker = its player number), and stands at its spot beside the lead as the opening ends; its pad waits.
+    // timing (EntranceSeatPose: walker = its OpeningRank), and stands at its spot beside the lead as the opening ends; its pad waits.
     bool(&in_opening)[kMaxPlayers + 1] = g_seat_in_opening;
     static float opening_near[kMaxPlayers + 1][2] = {};
     float       seat_place[4] = {};
@@ -2490,7 +2490,7 @@ void StepSeatBody(int player, bool playing) {
         }
         if (!in_opening[player]) { // (on a map with its own opening rules, it takes no part: SpecialOpening)
             std::fprintf(stderr, "seats: player %d walks into the floor's opening as walker %d at (%.0f %.0f %.0f), on the partner's way, link tick %lld\n",
-                         player, player, seat_place[0], seat_place[1], seat_place[2], (long long) NetplayLinkTick());
+                         player, OpeningRank(player), seat_place[0], seat_place[1], seat_place[2], (long long) NetplayLinkTick());
         }
         sceVu0CopyVector(CurBody().pos, seat_place);
         CurBody().velocity[0] = CurBody().velocity[1] = CurBody().velocity[2] = 0.0f;
@@ -2514,7 +2514,7 @@ void StepSeatBody(int player, bool playing) {
         sceVu0FMATRIX mine;
 
         CurBody().chara->frame->child->GetLWMatrix(mine);
-        const Partner &partner = g_bodies[kPartnerSlot]; // sixlint: a floor's entrance: player 2 is second in line (retail's partner spot), 3-6 spread from it
+        const Partner &partner = OpeningPartner(); // (R3 S2b slice A: the pair partner is second in line)
 
         if (CharaMain.frame != nullptr && CharaMain.frame->child != nullptr && !EntranceLeadHidden()) {
             sceVu0FMATRIX his;

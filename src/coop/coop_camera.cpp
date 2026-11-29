@@ -4348,10 +4348,31 @@ bool SeatFormationSpot(int walker, const float *lead, float yaw, float *place, i
     return true;
 }
 
+// R3 S2b slice A (Jep 11-28, same rules for everyone): a floor's opening line. Second in line (retail's partner spot) is the pair partner,
+// whoever it is; the others follow by number from rank 3 (a player numbered below the pair partner one rank further back than its number:
+// with player 3 the pair partner, player 2 walks as a seat at rank 3). Before, the line was player 2's body and the ranks the numbers: with player 3 the pair partner, player 2
+// as a seat had no opening pose (walker 2 refused) and 4-6 lined up on player 2's body wherever it stood. With player 2 the pair partner:
+// unchanged. DC_COOP_MUTATE=seat_line_by_number (twin): by number on player 2's body, as before.
+int OpeningRank(int player) {
+    const int partner = NetplayPairPartner();
+
+    if (CoopMutate("seat_line_by_number") || partner < 3 || partner > kMaxPlayers) {
+        return player;
+    }
+    return player == partner ? 2 : player < partner ? player + 1 : player;
+}
+
+// The body the opening's line is drawn on: the pair partner's (player 2's with none, or the twin's).
+const Partner &OpeningPartner() {
+    const int partner = NetplayPairPartner();
+
+    return g_bodies[PlayerSlot(partner >= 2 && partner <= kMaxPlayers && !CoopMutate("seat_line_by_number") ? partner : 2)];
+}
+
 namespace {
 
-void FormationLog(int walker, const float *place, const float *lead, int nudges) {
-    const Partner &partner = g_bodies[kPartnerSlot]; // sixlint: a floor's entrance: player 2 is second in line (retail's partner spot), 3-6 spread from it
+void FormationLog(int player, int walker, const float *place, const float *lead, int nudges) {
+    const Partner &partner = OpeningPartner(); // (R3 S2b slice A: the pair partner is second in line)
     const bool     has = partner.chara != nullptr && partner.loaded_chara >= 0;
     float          ground = 0.0f;
     // (for a test: the spot as the walk sees it, whatever chose it: ground under its feet, and the lead's way to it clear of walls)
@@ -4359,19 +4380,21 @@ void FormationLog(int walker, const float *place, const float *lead, int nudges)
     const bool     reached = PathClear(lead, place);
 
     std::fprintf(stderr, "seats: player %d stands at its formation spot behind the lead on map %d at (%.0f %.0f %.0f), lead at (%.0f %.0f %.0f), partner at "
-                         "(%.0f %.0f), nudged %d, on ground %d, reached %d\n",
-                 walker, selectMapNo, place[0], place[1], place[2], lead[0], lead[1], lead[2], has ? partner.pos[0] : lead[0], has ? partner.pos[2] : lead[2], nudges,
-                 (int) on_ground, (int) reached);
+                         "(%.0f %.0f), nudged %d, on ground %d, reached %d (walker %d)\n",
+                 player, selectMapNo, place[0], place[1], place[2], lead[0], lead[1], lead[2], has ? partner.pos[0] : lead[0], has ? partner.pos[2] : lead[2], nudges,
+                 (int) on_ground, (int) reached, walker);
 }
 
 } // namespace
 
-bool EntranceSeatPose(int walker, bool end, float *place, float *yaw, int *motion, bool *shown, bool *stays) {
+bool EntranceSeatPose(int player, bool end, float *place, float *yaw, int *motion, bool *shown, bool *stays) {
+    const int walker = OpeningRank(player); // (R3 S2b slice A)
+
     *stays = false;
     if (CoopMutate("seat_opening_off") || walker < 3 || (!end && (!FloorIntro() || !EntranceTogether()))) {
         return false;
     }
-    const Partner &partner = g_bodies[kPartnerSlot]; // sixlint: a floor's entrance: player 2 is second in line (retail's partner spot), 3-6 spread from it
+    const Partner &partner = OpeningPartner(); // (R3 S2b slice A: the pair partner is second in line)
     const int      row = (walker - 2) / 2;
     const bool     mirrored = walker % 2 == 1;
     float          lead[4];
@@ -4389,7 +4412,7 @@ bool EntranceSeatPose(int walker, bool end, float *place, float *yaw, int *motio
             int nudges = 0;
 
             SeatFormationSpot(walker, lead, lead_yaw, place, &nudges);
-            FormationLog(walker, place, lead, nudges);
+            FormationLog(player, walker, place, lead, nudges);
         }
         return true;
     }
@@ -4433,8 +4456,9 @@ bool EntranceSeatPose(int walker, bool end, float *place, float *yaw, int *motio
 // with its own opening rules (SpecialOpening), its formation spot behind that end (SeatFormationSpot). A player who arrived apart and is
 // taken back into its group stood at that same end on its own copy, on top of the lead: it stands here instead. False: no walk-in of this
 // floor recorded.
-bool EntranceArrivalSpot(int walker, float *place, float *yaw) {
+bool EntranceArrivalSpot(int player, float *place, float *yaw) {
     const ArrivalTrail &t = g_arrival_trail;
+    const int           walker = OpeningRank(player); // (R3 S2b slice A)
 
     if (walker < 3 || t.key != FloorKey() || t.count <= 0) {
         return false;
@@ -4446,7 +4470,7 @@ bool EntranceArrivalSpot(int walker, float *place, float *yaw) {
 
         SeatFormationSpot(walker, at, t.end_yaw, place, &nudges);
         *yaw = t.end_yaw;
-        FormationLog(walker, place, at, nudges);
+        FormationLog(player, walker, place, at, nudges);
         return true;
     }
     const int row = (walker - 2) / 2;

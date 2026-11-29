@@ -1509,7 +1509,11 @@ void ApplyCommand(int player, const NetCommand &command, std::int64_t tick) {
         return;
     }
 
-    if (command.kind == kCmdJoinPick && player == 1 && command.a >= 3 && command.a <= coop::kMaxPlayers && command.b < 6) {
+    // R3 S2b (Jep 11-28, same rules for everyone): any joiner's, player 2 too: with player 3 the pair partner, player 2 joins as a star seat and
+    // its pick (sent: "player 2's pick 2 goes to every copy") was refused by the 3-6 bound, so it had no member: its town body stood Xiao in
+    // and on a floor its seat never loaded (no body, no place in the opening). DC_NETPLAY_MUTATE=star_pick_from_three (twin): 3-6, as before.
+    const int pick_from = NetplayMutated("star_pick_from_three") ? 3 : 2; // (the twin: the old bound)
+    if (command.kind == kCmdJoinPick && player == 1 && command.a >= pick_from && command.a <= coop::kMaxPlayers && command.b < 6) {
         const bool set = coop::SetPick(command.a - 1, command.b, coop::MemberWhy::kNet);
 
         std::fprintf(stderr, "netplay: star: player %d plays member %d from tick %lld, the host's word (its lobby pick)%s\n", (int) command.a, (int) command.b,

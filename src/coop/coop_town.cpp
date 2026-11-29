@@ -15780,13 +15780,20 @@ int CoopTownCaveKeyUsed(bool *walked) {
 // another entry here; nothing below names player 2.
 int g_town_owner = 1;
 
+// R3 S2b (Jep 11-28, same rules for everyone): every player who plays in this town walks its own town body, slot index, by its slot (not
+// the scope's: CurTown() inside another player's scope named that player's): player 2's as before, and the pair partner whoever it is. A pair
+// partner 3-6 had none (it is no seat): CoopTownPlayerPresent left it out, so with players 2 and 3 in town the host's way into the cave
+// counted one other and went in alone (GroupWayIn), and its fishing and own events found no body. DC_COOP_MUTATE=walker_seats_only (twin):
+// player 2's and the seats' alone, as before.
 TownWalker *WalkerFor(int index) {
     if (index > 0 && index == g_town_owner) {
-        return &CurTown();
+        return Mutated("walker_seats_only") ? &CurTown() : &g_towns[index];
     }
     // coop-six5 (N7): a player 3-6 in play (a star copy's or a test seat's) walks its own town body, slot index (player index + 1): its fishing
     // and its own events step on it. DC_COOP_MUTATE=fisher_seats_off (twin): none, as before.
-    if (index >= 2 && index < coop::kMaxPlayers && !Mutated("fisher_seats_off") && NetplaySeatPlays(index + 1) && g_towns[index].body != nullptr) {
+    const bool plays = Mutated("walker_seats_only") ? NetplaySeatPlays(index + 1) : TownBodyPlays(index + 1);
+
+    if (index >= 2 && index < coop::kMaxPlayers && !Mutated("fisher_seats_off") && plays && g_towns[index].body != nullptr) {
         return &g_towns[index];
     }
     return nullptr;
@@ -15796,7 +15803,7 @@ TownCam *WalkerCam(int index) {
     if (WalkerFor(index) == nullptr) {
         return nullptr;
     }
-    return index == g_town_owner ? &g_town_cam : &g_town_cams[index];
+    return index == g_town_owner && Mutated("walker_seats_only") ? &g_town_cam : &g_town_cams[index]; // (R3 S2b: by its slot)
 }
 
 // coop-daytrans (Jep 11-11: the time of day's scene plays only for players not busy): player k (0 up) plays in this town now.
