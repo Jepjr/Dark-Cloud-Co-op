@@ -2064,7 +2064,7 @@ int TownAlliesPlays(int player) {
     if (kept >= 0 || Mutated("town_allies_raw")) {
         return kept;
     }
-    return player == 0 ? CHARA_TOAN : player == 1 ? TownPlayerMember() : -1;
+    return player == 0 ? CHARA_TOAN : player == 1 ? TownMemberTwo() : -1;
 }
 
 } // namespace

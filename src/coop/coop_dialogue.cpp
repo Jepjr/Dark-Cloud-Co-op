@@ -48,7 +48,7 @@ COOP_LOCAL(g_lines, "a cache: each line made again from the file's text and her 
 // became it), else her partner.
 int SpeakerMember() {
     if (mode == GAME_MODE_EDIT) {
-        return coop::TownPlayerMember();
+        return coop::TownMemberTwo(); // (player 2's by number: her copy apart, her talk, her event)
     }
     if (CoopWorldsApart()) {
         return UserStatus != nullptr ? UserStatus->cur_chara : -1;

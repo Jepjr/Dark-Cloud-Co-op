@@ -14839,7 +14839,24 @@ void CoopBodyBudgetFloorTest() {
     BodyBudgetMeasure("dungeon", selectMapNo, place);
 }
 
+// R3 S2b (Jep 11-29, same rules for everyone): the member this copy's own player plays in town (its walker or skin's: the members' word,
+// else its body's pick), read by a copy apart for its own player (the trade across zones' offer, its body before a trade, a floor merge's
+// sender, the member a copy apart on a floor goes on as). It was player 2's on every copy: player 3's copy apart offered player 2's member
+// (Xiao standing in with no player 2) as its own in a trade's ask. With no word nor pick of its own yet, player 2's stand-in as before.
+// The places that mean player 2 by number (her talk's name, the town Allies page's player 2) read TownMemberTwo. DC_COOP_MUTATE=town_member_two
+// (twin): player 2's, as before.
 int TownPlayerMember() {
+    const int own = NetplayOwnPlayer();
+
+    if (own < 2 || own > coop::kMaxPlayers || Mutated("town_member_two")) {
+        return TownMember();
+    }
+    const int chara = TownWalkerMember(own);
+
+    return chara >= 0 ? chara : TownMember();
+}
+
+int TownMemberTwo() {
     return TownMember();
 }
 

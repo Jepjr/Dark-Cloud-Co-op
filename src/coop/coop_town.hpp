@@ -266,8 +266,9 @@ bool TownPartnerShown(float *pos, int *member);
 // Whether pad 2 may pick chara in town (never Toan; a member who has joined, or any in a party of one).
 bool TownMemberPickable(int chara);
 
-// The member player 2 plays (her pick, if that member has joined, else Xiao): coop-p2entry, her copy apart on a floor.
+// The member this copy's own player plays in town (R3 S2b; player 2's stand-in with none of its own): a copy apart's own player.
 int TownPlayerMember();
+int TownMemberTwo(); // player 2's town member by number (her talk's name, the Allies page's player 2)
 
 // coop-memberstage4 (item 5): the body budget measure on a dungeon floor (DC_COOP_TEST_BODY_BUDGET=1, once); called each floor tick.
 void CoopBodyBudgetFloorTest();
