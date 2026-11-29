@@ -42,6 +42,7 @@
 #include "menu_draw.hpp"
 #include "mglib.hpp"
 #include "rect.hpp"
+#include "render/draw2d.hpp" // coop-lobbyglyphs
 #include "save/save_slots.hpp" // coop-lobbyslots: DC_LOBBY_TEST_RELOAD_SLOT
 #include "snd.hpp"
 #include "sound.hpp"
@@ -49,7 +50,10 @@
 #include "texture.hpp"
 #include "title/scfader.hpp"
 #include "title/title.hpp"
+#include "text/glyph_draw.hpp" // coop-lobbyglyphs
+#include "text/textwipe.hpp"
 #include "platform/config.hpp"
+#include "platform/glyphs.hpp" // coop-lobbyglyphs: the hint box's button art
 #include "platform/input.hpp"
 #include "platform/paths.hpp"
 #include "ui/framework.hpp"
@@ -4354,7 +4358,122 @@ void DrawHand(int alpha) {
     setbilinear(1);
 }
 
+// coop-lobbyglyphs (Jep 11-29, Jep's lobby.webm: "SELECT"/"START" far too big, over the line's words and out of the box): the hint
+// box's button pictures. A token drawn as text takes its art's own width, and without Chronicle's pad art (input.glyphs "original",
+// or no glyphs\ folder) that is retail's font art: Select and Start there (GaijiDataTbl -0x300/-0x2FF, gameutil.cpp) are a bar AND
+// the word, 110 x 22 (8 cells), five times a round button's 22 x 22, so centred in the 30-wide cell they covered the words and left
+// the box. Every picture now goes in one round button's square (kGlyphSlot, the 22 x 22 the font gives Circle): the player's pad art
+// when Chronicle has it (input.glyphs "new", the pad in use or the one forced: glyphs::Find), drawn and sized as the game's text
+// draws it (GlyphDrawSlot); without it, Select and Start take the PS3 pad's plain bar and arrow (Chronicle's glyphs\ps3: the PS2
+// art's shapes without the word, sized like the round ones), the rest retail's own (22 x 22, as before). The words start after the
+// picture. DC_LOBBY_MUTATE=glyph_cell (twin): the token drawn as text, centred in the cell, as before.
+constexpr int kGlyph = 30;     // the picture's cell: every word starts at the same x (a wider key's after it)
+constexpr int kGlyphSlot = 22; // a round button's square in the message font
+
+struct HintBox {
+    int x = 0;
+    int y = 0;
+    int w = 0;
+    int h = 0;
+};
+
+bool HintButton(const std::string &name, glyphs::Button &out) {
+    static const std::pair<const char *, glyphs::Button> kButtons[] = {
+        {"select",      glyphs::Button::Select    },
+        {"start",       glyphs::Button::Start     },
+        {"circle",      glyphs::Button::Circle    },
+        {"cross",       glyphs::Button::Cross     },
+        {"triangle",    glyphs::Button::Triangle  },
+        {"square",      glyphs::Button::Square    },
+        {"dpad",        glyphs::Button::Dpad      },
+        {"dpad-updown", glyphs::Button::DpadUpDown},
+        {"dpad-sides",  glyphs::Button::DpadSides },
+        {"L1",          glyphs::Button::L1        },
+        {"R1",          glyphs::Button::R1        },
+        {"L2",          glyphs::Button::L2        },
+        {"R2",          glyphs::Button::R2        },
+    };
+    for (const auto &[token, button] : kButtons) {
+        if (name == token) {
+            out = button;
+            return true;
+        }
+    }
+    return false;
+}
+
+// Where GlyphDrawSlot (text/glyph_draw.cpp, grow 0: a symbol in text) puts an image in a slot: a round button 0.84 of the slot's
+// height by kReference (a key 0.92 by its own height), no wider than 0.96 of the slot (a key 1.7), centred.
+HintBox SymbolBox(const glyphs::Image &image, const HintBox &slot) {
+    const float scale = static_cast<float>(slot.h) * (image.key ? 0.92f : 0.84f) / (image.key ? image.height : glyphs::kReference);
+    const float reach = static_cast<float>(slot.w) * (image.key ? 1.7f : 0.96f);
+    float       w = image.width * scale;
+    float       h = image.height * scale;
+    if (w > reach) {
+        h *= reach / w;
+        w = reach;
+    }
+    return {slot.x + static_cast<int>(std::lround((static_cast<float>(slot.w) - w) / 2)),
+            slot.y + static_cast<int>(std::lround((static_cast<float>(slot.h) - h) / 2)), static_cast<int>(std::lround(w)),
+            static_cast<int>(std::lround(h))};
+}
+
+// An image of a named style (not the setting's) in its box, as GlyphDrawSlot draws one (no shadow: the font's art beside it has none).
+void DrawSymbol(const glyphs::Image &image, const HintBox &box, int alpha) {
+    const auto                       a = static_cast<u_char>(std::min(alpha, 0x80));
+    const float                      x0 = static_cast<float>(box.x);
+    const float                      y0 = static_cast<float>(box.y);
+    const float                      x1 = x0 + static_cast<float>(box.w);
+    const float                      y1 = y0 + static_cast<float>(box.h);
+    const std::vector<gfx::Vertex2D> quad = {
+        dc::render::draw2d::Vertex(x0, y0, 0.0f, image.u0, image.v0, 0x80, 0x80, 0x80, a),
+        dc::render::draw2d::Vertex(x1, y0, 0.0f, image.u1, image.v0, 0x80, 0x80, 0x80, a),
+        dc::render::draw2d::Vertex(x1, y1, 0.0f, image.u1, image.v1, 0x80, 0x80, 0x80, a),
+        dc::render::draw2d::Vertex(x0, y1, 0.0f, image.u0, image.v1, 0x80, 0x80, 0x80, a),
+    };
+    dc::text::textwipe::Draw2D(gfx::Primitive::Quads, quad, image.binding, dc::render::draw2d::SpriteState());
+    dc::render::draw2d::RestoreTestZbuf();
+}
+
+// Draws a hint's "{name}" in its cell (cell_x, on the row's middle); its drawn box.
+HintBox HintGlyph(const std::string &token, int cell_x, int mid, int alpha) {
+    const std::string name = token.size() > 2 ? token.substr(1, token.size() - 2) : std::string();
+    const HintBox     slot{cell_x + (kGlyph - kGlyphSlot) / 2, mid - kGlyphSlot / 2, kGlyphSlot, kGlyphSlot};
+    glyphs::Button    button{};
+    glyphs::Image     image;
+
+    if (!Mutated("glyph_cell") && HintButton(name, button)) {
+        if (glyphs::Find(button, image)) {
+            dc::text::GlyphDrawSlot(button, CRect_i_(slot.x, slot.y, slot.w, slot.h), alpha);
+            return SymbolBox(image, slot);
+        }
+        if ((button == glyphs::Button::Select || button == glyphs::Button::Start) && glyphs::FindNamed("ps3", name.c_str(), image)) {
+            const HintBox box = SymbolBox(image, slot);
+            DrawSymbol(image, box, alpha);
+            return box;
+        }
+    }
+    // Retail's font art at its own size (a round one 22 x 22), centred in the cell on the row's middle; one wider than the cell (no
+    // glyphs\ at all: a broken install) from the cell's left, so it stays in the box and the words follow it.
+    dc::ui::Label label(token, dc::ui::ColorWhite, dc::ui::Alignment::Center, true, 1.0f);
+    const int     w = label.GetWidth();
+    const int     left = Mutated("glyph_cell") || w <= kGlyph ? cell_x + kGlyph / 2 - w / 2 : cell_x;
+
+    label.Draw(left + w / 2, mid - 11, alpha);
+    return {left, mid - kGlyphSlot / 2, w, kGlyphSlot};
+}
+
 void DrawHints(int alpha) {
+    // Test hook DC_LOBBY_TEST_GLYPHS=original: Button Symbols "Original" (input.glyphs) from the lobby's first frame, as a player sets it in
+    // Options (the row's case where the token draws retail's font art).
+    if (static bool set = false; !set) {
+        set = true;
+        if (TestEnvIs("DC_LOBBY_TEST_GLYPHS", "original")) {
+            dc::platform::Config config = dc::platform::ConfigGet();
+            config.glyphs_new = false;
+            ConfigChange(config);
+        }
+    }
     MessageWindow(kHintX, kHintY, kHintW, kHintH, alpha);
     MenuTextureReload(0x1A);
 
@@ -4466,18 +4585,29 @@ void DrawHints(int alpha) {
     }
     LayoutPart("hints", kHintX, kHintY, kHintW, kHintH);
     constexpr int kRow = 22;
-    constexpr int kGlyph = 30; // the glyph's cell: every word starts at the same x
     const int     column = (kHintW - 36) / 2;
+    std::string   said;
 
     for (int i = 0; i < n; i++) {
-        // The glyph as the game draws it (a token draws at the message font's own size, so it goes alone, centred in its
-        // cell on the row's middle), then its words in the scaled lettering on the same middle.
+        // The button's picture in its cell on the row's middle (HintGlyph), then its words in the scaled lettering on the same
+        // middle, after the picture.
         const std::size_t close = lines[i].find('}');
         const int         x = kHintX + 18 + (i / 4) * column;
         const int         mid = kHintY + 22 + (i % 4) * kRow;
+        const std::string token = lines[i].substr(0, close + 1);
+        const HintBox     art = HintGlyph(token, x, mid, alpha);
+        const int         words = std::max(x + kGlyph, art.x + art.w + 2);
 
-        Text(lines[i].substr(0, close + 1), x + kGlyph / 2, mid - 11, alpha, 1.0f, dc::ui::Alignment::Center);
-        Text(lines[i].substr(close + 2), x + kGlyph, mid - 8, alpha, kBodySize);
+        Text(lines[i].substr(close + 2), words, mid - 8, alpha, kBodySize);
+        said += token + " " + std::to_string(art.x) + "," + std::to_string(art.y) + " " + std::to_string(art.w) + "x" + std::to_string(art.h) +
+                " words " + std::to_string(words) + " row " + std::to_string(mid - kRow / 2) + "+" + std::to_string(kRow) + "; ";
+    }
+    // The pictures' drawn boxes, once a change (the row's numbers: test_lobbyglyphs).
+    static std::string last;
+    if (said != last) {
+        last = said;
+        std::fprintf(stderr, "lobby: hint glyphs (box %d,%d %dx%d, style '%s'): %s\n", kHintX, kHintY, kHintW, kHintH,
+                     glyphs::CurrentStyle().c_str(), said.c_str());
     }
 }
 
