@@ -7153,8 +7153,22 @@ bool CoopTalkWorldHeld() {
     // coop-joinload: not together (apart, or alone after every other copy's Leave) under a world slot's scene begun together, this copy's
     // own watcher holds it, as retail's event mode holds the world for one (before, the clock ran under it once alone: x-town-daytrans-drop,
     // 11-12, "held 31 of 351 ticks; the clock 2.5000 -> 2.6776"). Talks apart are retail's own talk mode, as before.
+    // swapfix (Jep's v0.3 playtest 11-28: P2 alone in town apart, his trade's question up on her screen, and the time of day changed under it,
+    // its scene drawn over her question): apart, this zone's players (this copy's own) by the same rule as together's below: a question or a
+    // prompt of theirs holds the clock, as retail's menu (ED_MODE_MENU) stands its clock for its one player. Only the time of
+    // day's own scene did, so a co-op box (the trade's question or waiting box, a call's, a ready box, a use prompt) left the clock running
+    // with retail's mode still the walk. DC_COOP_MUTATE=apart_question_clock_runs (twin): the scene alone, as before.
     if (!Linked() || CoopWorldsApart()) {
-        return watch && !Mutated("world_never_held") && CoopDayTransHolds(0);
+        if (Mutated("world_never_held")) {
+            return false;
+        }
+        if (watch && CoopDayTransHolds(0)) {
+            return true;
+        }
+        // (a question or prompt only: a menu apart is retail's (ED_MODE_MENU stands its clock) or a co-op one whose hold here moved this copy's
+        // town on from the other's at a merge (test_stayermenu, his save chooser: OUT OF SYNC at 60); and not in a pair's catch-up ticks both
+        // copies step alike (NetplayAlikeSource), where this copy's own trade box is its own)
+        return !Mutated("apart_question_clock_runs") && NetplayAlikeSource() == 0 && InQuestion(0);
     }
     if (Mutated("world_never_held")) {
         return false;

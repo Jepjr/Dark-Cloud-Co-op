@@ -1662,7 +1662,9 @@ void CoopDayTransTick() {
     if (static const char *const ask = TestEnv("DC_COOP_TEST_DAYTRANS_ASK"); ask != nullptr && *ask != '\0' && SaveData != nullptr &&
         (TestEnv("DC_STATE_LOAD_AT") == nullptr || NetplayStateFileLoaded())) {
         static bool asked = false; // (every copy alike)
-        const bool  apart = std::strncmp(ask, "apart:", 6) == 0; // (apart:<n>: busy, and apart: the clock alone, below)
+        const bool  apartq = std::strncmp(ask, "apartq:", 7) == 0; // (swapfix: apartq:<n>: as apart:<n>, busy in a question alone)
+        const bool  inq = std::strncmp(ask, "inq:", 4) == 0;       // (swapfix: inq:<n>: player n in a question, together or apart, the clock alone)
+        const bool  apart = apartq || std::strncmp(ask, "apart:", 6) == 0; // (apart:<n>: busy, and apart: the clock alone, below)
         // (coop-daycrash: question:<n>: player n's story start question up; clock:<n>: the same, the clock just short of the period alone, its own step
         // to cross it or not, and the clock said every 60 ticks while the story start's box is open)
         // (menus: every present player in a menu, the clock just short of the period alone, and the clock and the villagers' walk said every 60
@@ -1670,8 +1672,8 @@ void CoopDayTransTick() {
         const bool  clock = std::strncmp(ask, "clock:", 6) == 0;
         const bool  menus = std::strcmp(ask, "menus") == 0;
         const bool  question = clock || std::strncmp(ask, "question:", 9) == 0;
-        const bool  short_of = apart || clock || menus;
-        const int   n = std::strncmp(ask, "busy:", 5) == 0 ? std::atoi(ask + 5) : apart || clock ? std::atoi(ask + 6) : question ? std::atoi(ask + 9) : 0;
+        const bool  short_of = apart || clock || menus || inq;
+        const int   n = std::strncmp(ask, "busy:", 5) == 0 ? std::atoi(ask + 5) : apartq ? std::atoi(ask + 7) : inq ? std::atoi(ask + 4) : apart || clock ? std::atoi(ask + 6) : question ? std::atoi(ask + 9) : 0;
         const char *why = nullptr;
 
         if (!asked && question) {
@@ -1680,6 +1682,9 @@ void CoopDayTransTick() {
             const int k = IndexOf(n);
 
             why = k >= 0 && CoopTownPlayerPresent(k) ? CoopTownPlayerBusy(k) : nullptr;
+            if ((apartq || inq) && why != nullptr && std::strcmp(why, "in a question") != 0) {
+                why = nullptr;
+            }
         } else if (!asked && menus) {
             int here = 0;
             int in = 0;

@@ -48,6 +48,7 @@
 
 namespace dc::game {
 extern s32 gameTask;
+extern s32 selectMapNo;   // game/dun/gameloop.cpp: the dungeon in play (swapfix's test hook)
 extern s16 charachangeid; // game/menu_misc.cpp: the member the Characters page loads next (its voice, CharaChangeInitToGL2)
 extern s32 mode;          // coop-swapcombo: the game's mode (3 a dungeon)
 } // namespace dc::game
@@ -1218,6 +1219,11 @@ void PromptApartTradeTick() {
     // coop-swapcombo test hook (DC_COOP_TEST_APART_ASK=1, set on player 1's copy alone: t-zonechara -Case apart-ask): once apart and he has
     // played 60 ticks on his own, his Characters page picks player 2's member on his copy, as Jep's did (MenuCharaChange first).
     static const bool apart_ask = TestEnvOn("DC_COOP_TEST_APART_ASK");
+    // (swapfix: DC_COOP_TEST_APART_ASK_PAGE=1 too: the ask by the Allies page's own Cross and load, as Jep's 11-28 was; player 1's floor copy)
+    static const bool page_ask = TestEnvOn("DC_COOP_TEST_APART_ASK_PAGE");
+    static int        page_load_in = 0;
+    static int        page_reads = 0;
+    static int        page_tick = 0;
     static int        apart_ticks = 0;
     static bool       apart_said = false;
 
@@ -1263,8 +1269,31 @@ void PromptApartTradeTick() {
     }
     const int ask_for = ask_member >= 0 ? held_elsewhere : ApartOtherMember();
 
+    // (swapfix: with the page's ask, on a floor where no other player's body is loaded, as Jep's was, floors after she left: her body stays on
+    // the floor she left, so his copy goes on alone to the next floor first, 30 ticks into its apart play)
+    static bool page_down = false;
+    static int  page_wait = 0;
+    bool        page_ready = !page_ask;
+
+    if (page_ask && apart_ticks >= 0 && UserStatus != nullptr && CoopWorldsApart() && mode == kDungeonMode && CoopPlainPlay()) {
+        int loaded = -1; // (another player's body loaded on this floor, any of players 2-6)
+
+        for (int q = 2; q <= kMaxPlayers && loaded < 0; q++) {
+            BodyScope body(BodySlotOf(q));
+
+            loaded = CurBody().loaded_chara;
+        }
+        if (loaded < 0) {
+            page_ready = true;
+        } else if (!page_down && ++page_wait >= 30) {
+            page_down = true;
+            std::fprintf(stderr, "coop-test: apart ask page: her body (%d) still loaded here: this copy goes on to floor %d alone at link tick %lld\n",
+                         loaded, (int) UserStatus->cur_floor + 2, (long long) NetplayLinkTick());
+            NetplayGoToFloor(selectMapNo, UserStatus->cur_floor + 1);
+        }
+    }
     if (apart_ask && apart_ticks >= 0 && TradeStatus() != nullptr && CoopWorldsApart() && ask_for >= 0 && (!change_first || g_apart_changed) &&
-        ++apart_ticks >= 60) {
+        page_ready && ++apart_ticks >= 60) {
         const int wanted = ask_for;
 
         apart_ticks = -1;
@@ -1274,9 +1303,42 @@ void PromptApartTradeTick() {
         // change there has no party status to trade from)
         if (NetplayJoins() || mode != kDungeonMode) { // (coop-foldself: any joiner copy)
             AskSwap(1, wanted);
+        } else if (page_ask) {
+            // (swapfix: the Allies page's Cross as battlemenu.cpp BattleMenuCharaKey takes it: retail's *active = chara unless the co-op
+            // asks (MenuCharaAsks), the change's id, then its load 21 ticks on, below)
+            if (!MenuCharaAsks(wanted)) {
+                UserStatus->cur_chara = (s8) wanted;
+            }
+            charachangeid = (s16) wanted;
+            page_load_in = 21;
+            std::fprintf(stderr, "coop-test: apart ask page: the Allies page's Cross on %d: cur_chara %d, member %d at link tick %lld\n", wanted,
+                         (int) UserStatus->cur_chara, Member(GamePlayerIndex()), (long long) NetplayLinkTick());
         } else if (MenuCharaChange(wanted) >= 0) {
             PromptChangePlayer(wanted);
         }
+    }
+    // (swapfix: the page's load step, BtMenuLoadChara: the co-op asked first; a change goes on as retail's, else nothing loads. Then every
+    // 60 ticks for 600 the game's character against the player's member and the voice set's id: one state)
+    if (page_load_in > 0 && --page_load_in == 0 && UserStatus != nullptr) {
+        const int id = charachangeid;
+        const int taken = MenuCharaChange(id);
+
+        if (taken >= 0) {
+            PromptChangePlayer(taken);
+        }
+        page_reads = 10;
+        std::fprintf(stderr, "coop-test: apart ask page: the page's load of %d: taken %d at link tick %lld\n", id, taken, (long long) NetplayLinkTick());
+    }
+    // (swapfix: an asker across zones, any player, every 60 ticks while its ask waits: where its body stands, as the game's player of this copy)
+    if (static int wait_tick = 0; apart_ask && apart_ticks < 0 && g_apart.role == 1 && mode == kDungeonMode && ++wait_tick % 60 == 0) {
+        std::fprintf(stderr, "coop-test: apart ask: waiting: player %d at %.2f %.2f at link tick %lld\n", NetplayOwnPlayer(), CharaMain.pos[0], CharaMain.pos[2],
+                     (long long) NetplayLinkTick());
+    }
+    if (page_reads > 0 && UserStatus != nullptr && ++page_tick % 60 == 0) {
+        page_reads--;
+        std::fprintf(stderr, "coop-test: apart ask page: read: cur_chara %d, member %d, voice id %d, asking %d, at %.2f %.2f at link tick %lld\n",
+                     (int) UserStatus->cur_chara, Member(GamePlayerIndex()), (int) charachangeid, (int) (g_apart.role == 1), CharaMain.pos[0], CharaMain.pos[2],
+                     (long long) NetplayLinkTick());
     }
 }
 
@@ -1812,10 +1874,44 @@ void StepSwapQuestion() {
     }
 }
 
+namespace {
+// swapfix (Jep 11-28): the Characters page's player's member by the members' word (the only writer, SetMember: a floor's rule and a trade
+// write it too), the character every keep of the page puts back. DC_COOP_MUTATE=page_keeps_stale (twin): g_player_chara, StepPrompt's copy
+// of cur_chara, as before. -1 with no word yet.
+int PageOwnMember() {
+    const int own = Member(GamePlayerIndex());
+
+    return own >= 0 && !Mutated("page_keeps_stale") ? own : g_player_chara;
+}
+
+// swapfix: another player than the page's holds chara: by the members' word, every player 1-6 (apart: what this copy heard of them), or
+// the partner body loaded here. DC_COOP_MUTATE=page_keeps_stale (twin): the partner body alone, as before.
+bool PageOtherHolds(int chara) {
+    if (CurBody().loaded_chara >= 0 && chara == CurBody().loaded_chara) {
+        return true;
+    }
+    if (Mutated("page_keeps_stale")) {
+        return false;
+    }
+    const int self = GamePlayerIndex();
+
+    for (int q = 0; q < kMaxPlayers; q++) {
+        if (q != self && Member(q) == chara) {
+            return true;
+        }
+    }
+    return false;
+}
+} // namespace
+
 bool MenuCharaAsks(int chara) {
     BodyScope two(PlayerSlot(2)); // (R3 lane D, Jep 11-28: the recipe's ask, out of any scope: player 2's body, slot 1, as always read)
     // (her menu's view has her member in place, so her picks never name it)
-    if (!Enabled() || UserStatus == nullptr || CurBody().loaded_chara < 0 || chara != CurBody().loaded_chara || Mutated("menu_takes_partner")) {
+    // swapfix (Jep's v0.3 playtest 11-28: "it doesn't prompt the other player, it just shows it as having swapped"): any other player's
+    // member by the members' word (PageOtherHolds: apart too, where no partner body is loaded here, and players 3-6), not only the partner
+    // body loaded on this copy: apart the Allies page's Cross wrote cur_chara = the wanted member (battlemenu's *active), so the load's ask
+    // saw it as no change and the wheel, the lobby card and the voice set took the member while the body, weapon and member stayed.
+    if (!Enabled() || UserStatus == nullptr || chara < 0 || chara > 5 || Mutated("menu_takes_partner") || !PageOtherHolds(chara)) {
         return false;
     }
     std::fprintf(stderr, "coop: the menu's Cross on the other player's member %d leaves the player's member %d in place\n", chara,
@@ -1829,6 +1925,10 @@ bool PromptHolds(int port) {
     return (g_prompt.active && g_prompt.shown && !g_prompt.revive && (port == g_prompt.asker || port == AskedOf() - 1) && !SwapHeldOff(port) &&
             !Mutated("swap_no_hold")) ||
            (g_apart.role == 2 && g_apart.shown && port == 0) ||
+           // swapfix (Jep's v0.3 playtest 11-28: "P1 can also still move around and interact with the world while waiting"; FEATURES: "While
+           // you wait for their answer you stay where you are, and Circle cancels"): the asker across zones stands too, as together's asker
+           // does (g_prompt); its Circle is read before any hold (CoopWorldsCallPadButtons). DC_COOP_MUTATE=apart_asker_walks (twin): it plays on.
+           (g_apart.role == 1 && CoopWorldsApart() && port == 0 && !Mutated("apart_asker_walks")) ||
            (g_star_trade.open && port == g_star_trade.asked - 1); // (coop-six wave 4 (4g): the group's trade: its asked player, every copy alike)
 }
 
@@ -1895,10 +1995,15 @@ int MenuCharaChange(int wanted) {
 
     if (taken >= 0 && !page_set) {
         MemberRefused(page_player, taken, MemberWhy::kPage);
-        if (UserStatus != nullptr && g_player_chara >= 0) {
-            UserStatus->cur_chara = (s8) g_player_chara;
+        if (UserStatus != nullptr && PageOwnMember() >= 0) {
+            UserStatus->cur_chara = (s8) PageOwnMember(); // (swapfix: the member's, never the step's copy of cur_chara)
         }
         taken = -1;
+    }
+    // swapfix: every path that keeps the player's member puts the game's character back on it (cur_chara: the wheel, the HUD, the lobby
+    // card; charachangeid below: the voice set the next step loads), one state with the body, weapon and member.
+    if (taken < 0 && UserStatus != nullptr && PageOwnMember() >= 0 && !Mutated("page_keeps_stale")) {
+        UserStatus->cur_chara = (s8) PageOwnMember();
     }
     if (taken < 0 && UserStatus != nullptr && !Mutated("menu_voice_wanted")) {
         charachangeid = (s16) UserStatus->cur_chara;
@@ -2064,13 +2169,23 @@ void TownAlliesApply(int player, int chara) {
 
 namespace {
 int MenuCharaChangeTaken(int wanted) {
-    int player = g_player_chara;
+    // swapfix: the player's member is the members' word (PageOwnMember), not g_player_chara: StepPrompt copies cur_chara into it every tick,
+    // so through the page's load wait (20 ticks) it held the wanted member retail's Cross had written, and every keep below put that back.
+    int player = PageOwnMember();
 
     // coop-swapcombo part 2: apart, the other player's member is asked for across zones (AskSwap's ApartAsk), wherever this copy is:
     // in a town the partner is not loaded, and the pick went through as his own change (both players then on one member).
-    if (Enabled() && UserStatus != nullptr && CoopWorldsApart() && wanted >= 0 && wanted == ApartOtherMember() && wanted != UserStatus->cur_chara &&
+    // swapfix: "a change" against the player's member, not cur_chara (retail's Cross may already have written it); asked as this copy's own
+    // player, as the game's wheel asks (CharaWheelPick); the game's character stays the member's.
+    const bool stale = Mutated("page_keeps_stale");
+    const int  own = stale ? (UserStatus != nullptr ? (int) UserStatus->cur_chara : -1) : player;
+
+    if (Enabled() && UserStatus != nullptr && CoopWorldsApart() && wanted >= 0 && wanted == ApartOtherMember() && wanted != own &&
         !Mutated("apart_trade_refused")) {
-        AskSwap(0, wanted);
+        AskSwap(stale ? 0 : std::max(0, ApartSelf() - 1), wanted);
+        if (!stale && player >= 0) {
+            UserStatus->cur_chara = (s8) player;
+        }
         return -1;
     }
 
