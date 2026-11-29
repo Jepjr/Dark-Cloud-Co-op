@@ -204,6 +204,10 @@ int CheckpointBuilding(const std::vector<unsigned char> &state) {
 // a catch-up's tick 0.
 bool g_floor_started;
 COOP_LOCAL(g_floor_started, "the catch-up's machinery: this copy took the floor's checkpoint");
+
+// swapfix2: each recording's or replay's tick 0 counted (NetplayCatchupStarts: a reader's per-recording state starts over there)
+int g_solo_starts;
+COOP_LOCAL(g_solo_starts, "the catch-up's machinery: how many recordings or replays this copy started");
 } // namespace netplay_internal
 namespace {
 
@@ -389,6 +393,7 @@ void SoloTick() {
 
         // Tick 0: the first tick in the checkpoint's new place (coop-snapshot: a floor-start checkpoint's floor).
         g_solo.on = true;
+        g_solo_starts++;
         g_floor_started = false;
         ControllersOnly();
         g_link.tick = 0;
@@ -1646,6 +1651,7 @@ bool CatchJoinTick() {
         }
 
         g_solo.on = true;
+        g_solo_starts++;
         g_floor_started = false;
         g_link.tick = 0;
         LinkPadsRest(false);
@@ -2089,6 +2095,20 @@ bool SplitSkippedInReplay() {
 
 bool NetplayReplaying() {
     return g_catch.active && TakesState() && g_solo.on;
+}
+
+// swapfix2: a checkpoint taken (or a replay due), its place's tick 0 not yet: the place's first frames, which every copy that takes the
+// checkpoint steps from it alike, before a recording or a replay has a tick to carry anything on
+bool NetplayCatchupBeforeTick0() {
+    return g_solo.due && !g_solo.on;
+}
+
+bool NetplayCatchupTicks() {
+    return g_solo.on; // (the taker's too, whose own catch-up switch may be off: its replay is the recording's)
+}
+
+int NetplayCatchupStarts() {
+    return g_solo_starts;
 }
 
 // coop-seed071 (the v0.3 release soak's 3-copy seed 20261124071, a load-only red, red on main: OUT OF SYNC at tick 1860 on player 3's copy):

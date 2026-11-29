@@ -155,6 +155,7 @@ bool CoopTalkAny();
 bool CoopTalkLocal();        // this copy's own player talks
 bool CoopTalkHoldsWalker();  // the game's player talks from its slot: its walk stands, its menu, pause and Georama stay shut
 bool CoopTalkWorldHeld();    // every present player in a talk or a menu
+void CoopTownClockHeldRecorded(bool held); // swapfix2: a catch-up recording's word on the lone town clock's hold (its replay's)
 void CoopTalkIntoSlots();    // once a tick before the town's or room's mode switch
 int  CoopTalkStep(int index, CCharacter *resident, CCamera *room, CCameraFollow *camera, int view_mode, int *choice);
 int  CoopTalkOver(int index, int result, int choice); // the result for retail's rule (the game's player's), else 0

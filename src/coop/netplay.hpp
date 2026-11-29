@@ -171,6 +171,9 @@ bool NetplayCatchingUp();
 bool NetplayStateSetDue();
 // A joiner replaying the host's pads, from the replay's tick 0 to the lockstep (waits for the next blob included).
 bool NetplayReplaying();
+bool NetplayCatchupBeforeTick0(); // swapfix2: a checkpoint's place, its recording's (or replay's) tick 0 not yet
+bool NetplayCatchupTicks();       // swapfix2: this place's ticks are a catch-up recording's or its replay's (tick 0 to J, alike on both)
+int  NetplayCatchupStarts();      // swapfix2: how many recordings or replays this copy started (each one's tick 0)
 // R1 step 6: the star_replay_lockstep twin's read (any replay steps a player's own halves by the lockstep, as before coop-seed071); false
 // without the twin.
 bool NetplayTwinReplayLockstep();
@@ -403,7 +406,7 @@ void NetplayEndingReached();
 // the recording keeps it at this tick, so a joiner's replay applies it on the same tick (CoopWorldsApplyProgress).
 // (tick: the recorded tick, for a change made in the game's step, which reads the link tick already counted on: its step's is one less;
 // -1 the link tick now)
-void NetplayCatchupDelta(const std::int32_t delta[5], std::int64_t tick = -1);
+bool NetplayCatchupDelta(const std::int32_t delta[5], std::int64_t tick = -1); // (swapfix2: true when this copy recorded it)
 
 // The join or leave notice at the top left, if one is showing (draw only; the town's and the floor's HUD call it).
 void NetplayDrawNotice();

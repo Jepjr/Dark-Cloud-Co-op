@@ -355,6 +355,7 @@ bool CoopWorldsTownSceneTakeOk();
 bool CoopWorldsTownArrivalHolds(const void *program, int event_no);
 int  CoopWorldsArrivalHeldAs(); // (0 not held, 1 held as a joiner, 2 as the starter: the recording's tick 0 stamps it, coop-matajoin)
 int  CoopWorldsArrivalRelease();
+bool CoopWorldsRecordClockHeld(bool held, long long tick); // swapfix2: the lone town clock's hold into a catch-up's recording (kWhatClockHeld): recorded
 bool CoopWorldsArrivalBlack();
 void CoopWorldsBagsHers();        // coop-stage4 4e part 2: her bag in the party's place (CoopWorldsBagsBack undoes it)
 // coop-splitaudio: a town scene runs on this copy now (a room's event, or the town's outdoors: SceneIndoors / SceneOutdoors), as the

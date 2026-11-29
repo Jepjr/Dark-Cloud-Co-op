@@ -4934,10 +4934,10 @@ void NetplayApplyRecordedCommand(const std::int32_t delta[5]) {
     ApplyCommand(delta[1] & 0xFF, command, g_link.tick);
 }
 
-void NetplayCatchupDelta(const std::int32_t delta[5], std::int64_t tick) {
+bool NetplayCatchupDelta(const std::int32_t delta[5], std::int64_t tick) {
     // The no_catchup_deltas twin: the recording leaves the change out (the old order), so the joiner's replay lacks it.
     if (!SendsState() || g_solo.replay || g_solo.checkpoint.empty() || !Catchup() || NetplayMutated("no_catchup_deltas")) {
-        return;
+        return false;
     }
 
     Solo::Delta entry{!g_solo.on ? 0 : tick >= 0 ? tick : g_link.tick, {}};
@@ -4950,6 +4950,7 @@ void NetplayCatchupDelta(const std::int32_t delta[5], std::int64_t tick) {
     if (TestEnvOn("DC_NETPLAY_TEST_CLOSE_ON_DELTA") && g_catch.out_id >= 1 && g_catch.join_tick < 0) {
         g_catch.test_close_at = entry.tick;
     }
+    return true;
 }
 
 // coop-lobbyslots: a controller's device as SDL names it, the same in every copy on this PC (pad numbers are each copy's

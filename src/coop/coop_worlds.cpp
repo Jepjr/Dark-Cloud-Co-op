@@ -183,6 +183,8 @@ enum What : std::int32_t {
                      // asker applied it (a, b the ask's), 3 the asker withdrew it. A question, no state: each copy applies its own side
     kWhatArriveRelease = 20, // coop-arrivegather (a catch-up's recording only): the recording's held town arrival ran on this tick: a its
                              // event, b 1 when the starter's box took this tick's buttons (its START NOW Cross) before it ran
+    kWhatClockHeld = 21, // swapfix2 (a catch-up's recording only): the lone town clock's hold from this tick on (a 1 held, 0 runs), the recording
+                         // copy's own box's (coop_town ApartClockQuestionHeld)
     kWhatNotice = 19, // coop-notices: the sender's player found an item others hear of: a the item, b 1 every player (0 the find's floor
                       // alone), c dungeon, d floor (c -1 off a floor). A notice only, as kWhatDoorCall
 };
@@ -3935,6 +3937,9 @@ const char *ApplyProgress(const std::int32_t delta[5]) {
         std::snprintf(line, sizeof line, "applied: a call from %s (a notice only)", delta[2] != 0 ? "the cave door" : "a room's door");
     } else if (delta[0] == kWhatDoorAnswer) {
         std::snprintf(line, sizeof line, "applied: the door call's answer %d (a note only)", delta[3]);
+    } else if (delta[0] == kWhatClockHeld) {
+        CoopTownClockHeldRecorded(delta[1] != 0);
+        std::snprintf(line, sizeof line, "applied: the recording's town clock %s from this tick", delta[1] != 0 ? "held" : "running");
     } else if (delta[0] == kWhatArriveRelease) {
         ArriveReleaseRecorded(delta[1], delta[2] != 0);
         std::snprintf(line, sizeof line, "applied: the recording's held town arrival (event %d) runs on this tick", delta[1]);
@@ -10987,6 +10992,17 @@ int CoopWorldsArrivalRelease() {
     g.taken = 0;
     g.taken_zeroed = false;
     return event;
+}
+
+// swapfix2: the lone town clock's hold into this copy's catch-up recording, if it records one (its replay holds by it: kWhatClockHeld)
+bool CoopWorldsRecordClockHeld(bool held, long long tick) {
+    const std::int32_t delta[5] = {kWhatClockHeld, held ? 1 : 0, 0, 0, 0};
+
+    if (!NetplayCatchupDelta(delta, tick)) {
+        return false;
+    }
+    std::fprintf(stderr, "worlds: the lone town clock %s from tick %lld in this copy's recording\n", held ? "held" : "runs", tick);
+    return true;
 }
 
 // coop-arrivegather: the recording's release of its held arrival (kWhatArriveRelease), on its tick, for the arrival this load took held

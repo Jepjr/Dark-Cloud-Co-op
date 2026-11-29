@@ -7209,6 +7209,63 @@ static bool InQuestion(int k) {
     return CoopWorldsQuestionHolds(k) || (k < 2 && coop::UsePromptOpen(k + 1)); // (the use prompts are kept for two players: coop_useprompt)
 }
 
+// swapfix2 (Jep 11-29, the v0.3 blocker: test_arrivals' her-hello row OUT OF SYNC at 120-180 since swapfix, the save's town clock 0x1D0 apart by
+// the ticks his ready box stood up): a copy alone in a place records its ticks from the place's tick 0 for a joiner's catch-up (every copy apart,
+// with the game's catch-up on), and the lone town's question hold above asks this copy's own box. His copy held his clock under his arrival's
+// ready box (ticks 0-63, and the town's first frame before tick 0); her replay of those ticks, no box of his there, ran hers. The hold is the
+// recording's word: every copy offers its own hold to the recording once a step, on the recording's first tick and at each change (a word of
+// it, kWhatClockHeld, on the step's own tick, as the arrival's release); the copy that records keeps its word, a replay takes the recording's
+// (the catch-up applies it on its tick), and with a word for the place's recording or replay the hold is that word, the same on both copies;
+// with none (no catch-up) the copy's own hold, as before. On the place's first frames before tick 0, which every copy taking the checkpoint
+// steps from it before there is a tick to record on, no copy's own box holds it. No read of this copy's role: the word is data.
+// DC_COOP_MUTATE=apart_clock_unrecorded (twin): this copy's own box on every tick, as swapfix had it.
+namespace {
+struct ApartClockRecord {
+    int       starts = -1; // the recording or replay this is for (NetplayCatchupStarts)
+    long long tick = -1;   // the link tick its hold was offered on (once a step: every read of the step the same)
+    int       word = -1;   // the recording's word: 1 held, 0 runs, -1 none (the copy's own hold)
+};
+ApartClockRecord g_apart_clock;
+COOP_LOCAL(g_apart_clock, "the lone town clock's hold as this place's catch-up recording or replay says it (each copy's own machinery)");
+} // namespace
+
+// (a new recording or replay starts over: no word from its tick 0 till its first)
+static void ApartClockRecordFor() {
+    if (g_apart_clock.starts != NetplayCatchupStarts()) {
+        g_apart_clock = ApartClockRecord{};
+        g_apart_clock.starts = NetplayCatchupStarts();
+    }
+}
+
+static bool ApartClockQuestionHeld(bool own) {
+    if (Mutated("apart_clock_unrecorded")) {
+        return own;
+    }
+    if (NetplayCatchupBeforeTick0()) {
+        return false;
+    }
+    if (!NetplayCatchupTicks()) { // (no recording or replay of this place's ticks going: the copy's own; a word of an old one never holds it)
+        return own;
+    }
+    ApartClockRecordFor();
+    const long long tick = NetplayLinkTick();
+
+    if (g_apart_clock.tick != tick) {
+        g_apart_clock.tick = tick;
+        // (the step's own tick: the link tick it reads is counted on before it; recorded only on the copy that records)
+        if ((g_apart_clock.word < 0 || own != (g_apart_clock.word != 0)) && CoopWorldsRecordClockHeld(own, std::max<long long>(0, tick - 1))) {
+            g_apart_clock.word = own ? 1 : 0;
+        }
+    }
+    return g_apart_clock.word >= 0 ? g_apart_clock.word != 0 : own;
+}
+
+// swapfix2: the recording's word on the lone town clock's hold (kWhatClockHeld), on its tick, for this copy's replay of it
+void CoopTownClockHeldRecorded(bool held) {
+    ApartClockRecordFor(); // (its tick 0's word comes before the tick's first read)
+    g_apart_clock.word = held ? 1 : 0;
+}
+
 bool CoopTalkWorldHeld() {
     const bool watch = !Mutated("daytrans_world_runs");
 
@@ -7230,7 +7287,7 @@ bool CoopTalkWorldHeld() {
         // (a question or prompt only: a menu apart is retail's (ED_MODE_MENU stands its clock) or a co-op one whose hold here moved this copy's
         // town on from the other's at a merge (test_stayermenu, his save chooser: OUT OF SYNC at 60); and not in a pair's catch-up ticks both
         // copies step alike (NetplayAlikeSource), where this copy's own trade box is its own)
-        return !Mutated("apart_question_clock_runs") && NetplayAlikeSource() == 0 && InQuestion(0);
+        return ApartClockQuestionHeld(!Mutated("apart_question_clock_runs") && NetplayAlikeSource() == 0 && InQuestion(0));
     }
     if (Mutated("world_never_held")) {
         return false;
