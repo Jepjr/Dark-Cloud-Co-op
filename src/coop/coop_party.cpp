@@ -2591,7 +2591,8 @@ void CoopDrawShadow() {
 
     CoopPerfScope   perf(kCoopPerfDraw); // coop: perf
     coop::BodyScope two(coop::PlayerSlot(2)); // (R3 lane D, Jep 11-28: player 2's body's shadow, as CoopDraw draws her outside its players 3-6 loop)
-    if (coop::ScopeIsResident() || !CurBody().visible || // (R3 S11: player 2 the game's player: the game draws her shadow, her slot not read) BtActStatus.shadow_visible == 0 || (coop::ActorLocalIndex() == 0 && coop::OtherBeyondClip()) ||
+    // (R3 S11: player 2 the game's player: the game draws her shadow, her slot not read)
+    if (coop::ScopeIsResident() || !CurBody().visible || BtActStatus.shadow_visible == 0 || (coop::ActorLocalIndex() == 0 && coop::OtherBeyondClip()) ||
         coop::EntrancePartnerHidden()) { // coop-pt1109b: past the draw distance; coop-entrance2: before her beam
         return;
     }

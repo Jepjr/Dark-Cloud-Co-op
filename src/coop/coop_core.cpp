@@ -3127,6 +3127,14 @@ void CoopStep(bool playing) {
     if (!ScopeIsResident()) {
         CurBody().visible = false;
     }
+    // R3 S11 (Jep 11-29): the game's player's slot shows no body, every player alike (players 1-6): its body is the globals, its slot a
+    // record no step keeps. The pair step's hide above (each tick, its slot) skips the game's player since coop-r3-ownbody (DCO-463), so a
+    // joiner's copy apart kept its own player's last "shown" there: the pause counted a second player 2 on her floor, playing, and her
+    // apart question never held her world (test_zonechara, DCO-454's row). Its state, by number (not a body read). DC_COOP_MUTATE=
+    // resident_shown_kept (twin): kept, as since DCO-463.
+    if (const int resident = ResidentPlayer(); resident >= 1 && resident <= kMaxPlayers && !Mutated("resident_shown_kept")) {
+        g_bodies[PlayerSlot(resident)].visible = false;
+    }
     PartnerCameraTick(); // coop: cameras
     CoopWorldsSimTick(); // coop-worlds: its test exit
     KeyRingTest();       // coop-keyring: its test hook, apart too
