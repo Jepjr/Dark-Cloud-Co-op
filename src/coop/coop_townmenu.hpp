@@ -31,7 +31,6 @@ bool CoopTownShopOpensFor(int player, int kind); // coop-six5 (N2): the same for
 bool CoopTownHerShopOpens(int kind); // coop-p1parts: her keeper's talk ended on every copy: her own shop (ED_MENU_*) next; false: not hers (fix off)
 bool CoopTownMenuLinked();    // coop-p1parts: this copy steps the linked town (together, or a catch-up's alike ticks)
 bool CoopTownP1MenuRunsLocal(int menu_no); // coop-p1parts: the menu retail would open for him (ED_MENU_*) runs on his copy alone
-int  CoopTownP1MenuTakeJump();
 bool CoopTownP1MenuTakeRoomOut();
 bool CoopTownP1MenuLocal();
 // coop-stage4 4c: this copy's player has retail's battle menu open apart, which a merge carries (no gate holds the merge for it); as the
@@ -56,9 +55,9 @@ void CoopTownMenusTick();
 void CoopTownMenusDraw();
 void CoopP2TownMenuResetForSession();
 
-// coop-townmenus: her menu open, and not yet half a second (his Triangle waits for that, or for good with the twin
-// townmenuboth_off); her menu's draw in progress (BattleMenuDraw leaves out its still frame: hers is over the live town).
-bool CoopP2TownMenuBlocksP1();
+// coop-townmenus: a walker's own menu open (players 2-6), and not yet half a second (player 1's Triangle waits for that, or for good
+// with the twin townmenuboth_off), or player 1's local menu open (R3 S11 town: one rule for players 2-6; it was player 2's alone).
+bool CoopTownMenuOpeningHolds();
 bool CoopTownRoomShopTestOpen(); // coop-stage4 r6: test hook DC_COOP_TEST_TOWN_RETAILMENU's shop in a room, once
 // coop-menuanim: his battle menu over the live town (linked, player 2 in the town): its step leaves out its draw, which
 // comes after the town's frame (EditMainDraw, beside hers; dimmed on his copy, out of sight on hers); its draw in progress.
@@ -86,9 +85,10 @@ void           CoopP2TownPauseApply();
 bool CoopP2TownMenuHoldsPad();
 bool CoopTownWalkerMenuHoldsPad(int player); // coop-sixlintdown: players 2-6
 
-// The map her menu chose to leave town for as it closed (its "go to the dungeon"), once, else -1 (editloop takes it
-// as soon as the town walks).
-int CoopP2TownMenuTakeJump();
+// The map a town menu chose to leave town for as it closed (its "go to the dungeon"), once, else -1 (editloop takes it as soon as the
+// town walks): player 1's by his close command, players 2-6's each its own, that player starting the town's event (its copy leaves).
+// (R3 S11 town: one entry for every player; it was player 2's and player 1's apart, and players 3-6's picks were never taken)
+int CoopTownMenuTakeJump();
 
 // coop-saveload (Jep's note 14, 2026-10-25: his save screen answered her pad, she saw it, and he could not load while
 // she was in her menu): the ring's Load in her menu in a linked town is refused (the host's game is both copies');

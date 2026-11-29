@@ -804,9 +804,15 @@ bool Start(int k, int event, bool cross = false) {
     CTexAnimeData *anime = nullptr;
     int            anime_count = 0;
     CCharacter    *body = CoopTownPlayerBody(k, &anime, &anime_count);
-    CCamera       *from = CoopTownPlayerCamera(k);
+    // R3 S11 town (Jep 11-29): the slot's camera starts from the player's body, never from its camera. Cameras are each copy's own
+    // (coop-wave3; players 3-6's town camera steps on their own copy alone, and stands where it was made on the others), but the slot's
+    // event writes its camera into the game's buffers the checksum reads: player 3's reading beside the host's went OUT OF SYNC on
+    // its next tick (its camera at the board on its own copy, at its spawn on the others). Every player alike: behind its body as it
+    // faces, the town camera's distance and height. DC_COOP_MUTATE=slot_camera_own (twin): from the player's own camera, as before.
+    const bool     own_camera = Mutated("slot_camera_own");
+    CCamera       *from = own_camera ? CoopTownPlayerCamera(k) : nullptr;
 
-    if (body == nullptr || from == nullptr || !Ranges()) {
+    if (body == nullptr || (own_camera && from == nullptr) || !Ranges()) {
         return false;
     }
     Parked &slot = g_parked[k];
@@ -823,8 +829,25 @@ bool Start(int k, int event, bool cross = false) {
     sceVu0FVECTOR pos;
     sceVu0FVECTOR ref;
 
-    from->GetPos(pos);
-    from->GetRef(ref);
+    if (own_camera) {
+        from->GetPos(pos);
+        from->GetRef(ref);
+    } else {
+        constexpr float kBehind = 70.0f; // (the town camera's distance; its eye 19 up, its look 14 up: retail's town follow)
+        sceVu0FVECTOR   at;
+        sceVu0FVECTOR   rotation;
+
+        body->GetPosition(at);
+        body->GetRotation(rotation);
+        ref[0] = at[0];
+        ref[1] = at[1] + 14.0f;
+        ref[2] = at[2];
+        ref[3] = 1.0f;
+        pos[0] = at[0] - kBehind * sinf(rotation[1]);
+        pos[1] = at[1] + 19.0f;
+        pos[2] = at[2] - kBehind * cosf(rotation[1]);
+        pos[3] = 1.0f;
+    }
     SlotCamera(k)->FollowOff();
     SlotCamera(k)->SetPos(pos);
     SlotCamera(k)->SetRef(ref);

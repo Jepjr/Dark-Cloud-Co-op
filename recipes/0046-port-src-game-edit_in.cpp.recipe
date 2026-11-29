@@ -2,7 +2,7 @@
 target port/src/game/edit_in.cpp
 base port/src/game/edit_in.cpp
 from be08e56b263225baf469f5c95f5b205a5d38d1fd
-to ecb36989ca17d949aa28ee73ae278ab40a953b64
+to 385da3f95c4c891251131b97a313d1181d633d4d
 @@ -59,0 +60,11
 +#include "coop/coop_loadprof.hpp" // coop-houseload: a load's parts timed (test hook)
 +#include "coop/coop_worlds.hpp" // coop-worlds: the story guard
@@ -402,8 +402,8 @@ to ecb36989ca17d949aa28ee73ae278ab40a953b64
 ~735 9133d8cbbd7e5f66|        |
 +    }
 +
-+    // coop-inbuild: as in town, his waits while player 2's own is opening (CoopP2TownMenuBlocksP1).
-+    if (GameMode == EdInMode::WALK && !CoopP2TownMenuBlocksP1() &&
++    // coop-inbuild: as in town, his waits while another player's own is opening (CoopTownMenuOpeningHolds).
++    if (GameMode == EdInMode::WALK && !CoopTownMenuOpeningHolds() &&
 +        ((EdPadDown(0x10, 1) != 0 && EdIn_loop_counter >= 2 && !CoopTalkHoldsWalker()) || EdIn_goto_menu != 0 || (SystemMesCheck() == 0 && EdCheckItemOver() != 0))) { // opt8: no menu through his talk
 @@ -832,0 +1149,1
 +            coop::SoundOwner sound(1); // coop-menuse: his room's menu opening sounds on his copy

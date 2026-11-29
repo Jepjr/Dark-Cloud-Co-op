@@ -1493,6 +1493,19 @@ void SendPresence() {
 // alike: the joiner takes it from the catch-up's recording or the resync's state), and whoever arrived last moves if the
 // two stand on one spot. Player 1 arrived last when his copy left at the split. DC_COOP_MUTATE=spawn_reset_stayer (twin):
 // none, so she is put beside Toan as before.
+// The merge's stand of a recording's delta (StandForMerge's): its player in the top bits (none: player 2's, an older recording), the stand
+// below as SpawnPack packs it. Returns the player.
+constexpr int kStandPlayerShift = 24;
+
+static int TakeStand(const std::int32_t delta[5], const char *from) {
+    std::int32_t stand[5] = {delta[0], delta[1], delta[2], delta[3], delta[4] & ((1 << kStandPlayerShift) - 1)};
+    const int    named = (delta[4] >> kStandPlayerShift) & 0x7;
+    const int    player = named >= 2 ? named : 2;
+
+    coop::SpawnSetStandFor(player, coop::SpawnUnpack(stand), from);
+    return player;
+}
+
 void StandForMerge() {
     const int stand_map = Here().floor > 0 ? (MapNo | coop::kIndoorStand) : MapNo; // coop-localfix: a room's stand is its own
 
@@ -1507,7 +1520,13 @@ void StandForMerge() {
 
     stand.arriver = g_state.stayer ? 2 : 1;
     coop::SpawnPack(stand, kWhatStand, delta);
-    coop::SpawnSetStand(coop::SpawnUnpack(delta), "the host, as the merge starts");
+    // R3 S11 town (Jep 11-29): the stand is the merging peer's (players 2-6: the peer's row it came from), carried in the recording's
+    // top bits. It was player 2's whoever merged: with player 3 merging into the host's room, player 3's body loaded as its own (R3 S11
+    // town's scopes) found no stand and was put on Toan's spot. DC_COOP_MUTATE=stand_for_two (twin): player 2's, as before.
+    const int peer = coop::Mutated("stand_for_two") ? 2 : WorldsPeer();
+
+    delta[4] |= (std::int32_t) (peer & 0x7) << kStandPlayerShift;
+    TakeStand(delta, "the host, as the merge starts");
     NetplayCatchupDelta(delta); // a catch-up joiner's replay sets it on the same tick
 }
 
@@ -3944,8 +3963,9 @@ const char *ApplyProgress(const std::int32_t delta[5]) {
         ArriveReleaseRecorded(delta[1], delta[2] != 0);
         std::snprintf(line, sizeof line, "applied: the recording's held town arrival (event %d) runs on this tick", delta[1]);
     } else if (delta[0] == kWhatStand) {
-        coop::SpawnSetStand(coop::SpawnUnpack(delta), "the catch-up's recording");
-        std::snprintf(line, sizeof line, "applied: player 2's stand for the merge");
+        const int player = TakeStand(delta, "the catch-up's recording");
+
+        std::snprintf(line, sizeof line, "applied: player %d's stand for the merge", player);
     } else {
         std::snprintf(line, sizeof line, "nothing to apply (what %d)", delta[0]);
     }

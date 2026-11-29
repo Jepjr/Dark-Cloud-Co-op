@@ -820,15 +820,23 @@ bool CoopTownRoomMenuProjection() {
     return CoopTownDrawsRoomUnderMenu() && !CoopTownP1MenuLive() && !Mutated("roommenu_zoom");
 }
 
-bool CoopP2TownMenuBlocksP1() {
+bool CoopTownMenuOpeningHolds() {
     // coop-stage4 r6: his local menu open: the walk opens nothing more (the overflow's flag stays set till its close).
     if (HisLocalMenu()) {
         return true;
     }
-    if (LocalOn()) {
-        return PlayerInMenu(2, kActorMenuTown) && !BesideOk(true, g_bit_ticks);
+    // R3 S11 town (Jep 11-29): every walker's menu in its first half second, players 2-6 by their own records; it read player 2's
+    // alone (the default scope). DC_COOP_MUTATE=menu_opening_two_only (twin): player 2's alone, as before.
+    const int last = Mutated("menu_opening_two_only") ? kMenuPlayer : kMaxPlayers;
+
+    for (int player = kMenuPlayer; player <= last; ++player) {
+        OwnFor own(player);
+
+        if (LocalOn() ? PlayerInMenu(player, kActorMenuTown) && !BesideOk(true, g_bit_ticks) : g_own.on && !BesideOk(true, g_own.ticks)) {
+            return true;
+        }
     }
-    return g_own.on && !BesideOk(true, g_own.ticks);
+    return false;
 }
 
 bool CoopP2TownMenuDrawing() {
@@ -1129,7 +1137,7 @@ static void HisEngineStart(int page) {
                 HerMenuOpen() ? ", beside player 2's" : "", g_his.kind, EdCheckItemOver() != 0 ? 1 : 0);
 }
 
-int CoopTownP1MenuTakeJump() {
+static int HisMenuTakeJump() {
     if (g_his_jump < 0 || g_his_room_out) {
         return -1;
     }
@@ -1816,7 +1824,8 @@ static void PlayerTownTick(int player) {
 // takes it on every copy (CoopTownMenuClosedByCommand), on the first town-walk tick after a state file's load (one link tick on all)
 // and the test warps the copy runs with (CoopWorldsTestWarpsDone).
 // =<map>:apart: player 1's own pick first (his close command: his copy leaves, hers stays), then hers on her copy once it walks
-// apart (retail's own menu there, its TownMapJump). =<map>:p1: his pick alone. The menu's pages are not what the warp-light rows check.
+// apart (retail's own menu there, its TownMapJump). =<map>:p1: his pick alone. =<map>:p<N>, N 3-6: that player's pick, its close command's
+// on every copy (R3 S11 town). The menu's pages are not what the warp-light rows check.
 static void TestP2Warp() {
     COOP_TEST_SWITCH(const char *, spec, TestEnv("DC_COOP_TEST_P2_WARP"));
     static int phase = 0; // 0 waits for the load, 1 his pick made (apart), 2 done
@@ -1841,18 +1850,44 @@ static void TestP2Warp() {
         return;
     }
     phase = 2;
+    const char *of = std::strstr(spec, ":p");
+    int         player = kMenuPlayer;
+
+    if (of == nullptr || std::sscanf(of + 2, "%d", &player) != 1 || player < kMenuPlayer || player > kMaxPlayers) {
+        player = kMenuPlayer;
+    }
+    OwnFor own(player);
+
     g_own.jump = map;
     g_own.map = MapNo;
-    std::fprintf(stderr, "coop-townmenu: test: player 2's pick of map %d (%s) at link tick %lld\n", map, apart ? "her copy apart" : "her close command",
+    std::fprintf(stderr, "coop-townmenu: test: player %d's pick of map %d (%s) at link tick %lld\n", player, map, apart ? "her copy apart" : "her close command",
                  (long long) NetplayLinkTick());
     std::fflush(stderr);
 }
 
-int CoopP2TownMenuTakeJump() {
+// R3 S11 town (Jep 11-29): every player's menu way out of town, one entry. Players 2-6 each by its own record (it read player 2's alone,
+// the default scope: player 3's "go to the dungeon" was kept and never taken), each starting the town's event as its own (its copy
+// leaves, the rest stay); then player 1's (his close command, retail's TownMapJump), last as before: the last pick taken wins.
+// DC_COOP_MUTATE=menu_jump_two_only (twin): player 2's and player 1's alone, as before.
+int CoopTownMenuTakeJump() {
     TestP2Warp();
-    const int map = MapNo == g_own.map ? g_own.jump : -1; // a town left meanwhile drops it
+    const int last = Mutated("menu_jump_two_only") ? kMenuPlayer : kMaxPlayers;
+    int       map = -1;
 
-    g_own.jump = -1;
+    for (int player = kMenuPlayer; player <= last; ++player) {
+        OwnFor    own(player);
+        const int jump = MapNo == g_own.map ? g_own.jump : -1; // a town left meanwhile drops it
+
+        g_own.jump = -1;
+        if (jump >= 0) {
+            CoopWorldsTownEventBy(player);
+            std::fprintf(stderr, "coop-townmenu: player %d's menu way out of town to map %d taken at link tick %lld\n", player, jump, (long long) NetplayLinkTick());
+            map = jump;
+        }
+    }
+    if (const int his = HisMenuTakeJump(); his >= 0) {
+        map = his;
+    }
     return map;
 }
 
