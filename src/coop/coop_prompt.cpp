@@ -749,12 +749,24 @@ int ApartOwnMember() {
 // coop-memberowner stage 3: the other player's member is the members' word (Member: kept alike while linked, a trade across zones
 // writes both, the asker's word in its ask), not a copy of its own; on player 2's copy the other's floor presence, when heard, says
 // the body he plays there now. DC_COOP_MUTATE=apart_other_unknown (twin): no word, every ask across zones refused.
+// R3 S11 (Jep 11-29, the trade across zones for 3+ copies): the player at the other end of this copy's worlds link (its pair layer's peer:
+// a joiner's host, a host's pair partner), any of 1-6. It was the other of a pair by number (OtherOf): player 3's copy apart had no
+// other (player 0): no word of its member, so no ask, and an ask for a member held elsewhere named player 0 and wrote player 2's pick.
+// DC_COOP_MUTATE=apart_trade_pair (twin): the pair by number, as before.
+int TradePeer() {
+    const int peer = NetplayWorldsPeer();
+
+    return peer >= 1 && peer <= kMaxPlayers && peer != ApartSelf() && !Mutated("apart_trade_pair") ? peer : coop::OtherOf(ApartSelf()); // sixlint: the twin's: the pair's other
+}
+
 int ApartOtherMember() {
     if (Mutated("apart_other_unknown")) {
         return -1;
     }
     // (coop-memberstage4: the other's presence writes its member into Members, MembersHeard: no read of the heard body here)
-    return Member(2 - ApartSelf());
+    const int other = TradePeer();
+
+    return other >= 1 && other <= kMaxPlayers ? Member(other - 1) : -1;
 }
 
 void ApartClose() {
@@ -765,7 +777,7 @@ void ApartClose() {
 }
 
 // This copy's side of a done trade: its player becomes own, the other other.
-void ApartApply(int own, int other) {
+void ApartApply(int own, int other, int with) {
     // (the model changes at once only on a floor in play; anywhere else, a floor being left among them, the member is set now, so
     // the state a merge sends right after already has it)
     const bool on_floor = mode == kDungeonMode && CoopPlainPlay();
@@ -774,9 +786,13 @@ void ApartApply(int own, int other) {
     const int member_before = TownPlayerMember();
 
     // coop-memberowner: both players' members first (a trade: each takes the other's), then this copy's bodies.
+    // (R3 S11: the other end's own member and pick, whoever it is: `with`, 1-6. It was player 2's pick from player 1's copy, player 1's
+    // member from every other copy; the twin apart_trade_pair keeps those)
+    const bool pair = Mutated("apart_trade_pair") || with < 1 || with > kMaxPlayers;
+
     SetMember(ApartSelf() - 1, own, MemberWhy::kApartTrade);
     if (ApartSelf() == 1) {
-        SetPick(1, other, MemberWhy::kApartTrade);
+        SetPick(pair ? 1 : with - 1, other, MemberWhy::kApartTrade);
         if (on_floor) {
             g_apart_due = own;
         } else {
@@ -785,8 +801,11 @@ void ApartApply(int own, int other) {
     } else {
         const bool played = on_floor && TradeStatus()->cur_chara == member_before;
 
-        SetPick(1, own, MemberWhy::kApartTrade);
-        SetMember(0, other, MemberWhy::kApartTrade);
+        SetPick(pair ? 1 : ApartSelf() - 1, own, MemberWhy::kApartTrade);
+        SetMember(pair ? 0 : with - 1, other, MemberWhy::kApartTrade);
+        if (!pair && with >= 2) {
+            SetPick(with - 1, other, MemberWhy::kApartTrade); // (its body's pick, as player 1's copy writes the other's)
+        }
         if (played) {
             g_apart_due = own;
         } else {
@@ -795,8 +814,8 @@ void ApartApply(int own, int other) {
     }
     g_apart_traded = true;
     std::fprintf(stderr, "coop: apart trade applied on this copy (player %d): it plays %d (%s), player %d plays %d (%s)%s\n", ApartSelf(), own,
-                 // sixlint: the two copies apart (g_apart.other's, below)
-                 kNames[own], coop::OtherOf(ApartSelf()), other, kNames[other], g_apart_due >= 0 ? "; its change at its next tick of play" : "");
+                 // sixlint: the twin's pair
+                 kNames[own], pair ? coop::OtherOf(ApartSelf()) : with, other, kNames[other], g_apart_due >= 0 ? "; its change at its next tick of play" : "");
     char line[96];
 
     std::snprintf(line, sizeof line, "Traded: you are now %s", kNames[own]);
@@ -809,9 +828,13 @@ void ApartAsk(int wanted) {
     // (coop-six wave 4, the host-less group b1: any other player's member this copy knows of, not the pair's other alone: the group's
     // leader takes it to its holder. DC_COOP_MUTATE=apart_ask_pair_only (twin): the pair's other's alone, as before)
     bool held_elsewhere = false;
+    int  holder = TradePeer(); // (R3 S11: the ask's other end: the member's holder, else the link's peer)
 
     for (int q = 0; q < kMaxPlayers && !Mutated("apart_ask_pair_only"); q++) {
-        held_elsewhere = held_elsewhere || (q != ApartSelf() - 1 && wanted >= 0 && Member(q) == wanted);
+        if (!held_elsewhere && q != ApartSelf() - 1 && wanted >= 0 && Member(q) == wanted) {
+            held_elsewhere = true;
+            holder = Mutated("apart_trade_pair") ? holder : q + 1;
+        }
     }
     const int theirs = held_elsewhere ? wanted : ApartOtherMember();
 
@@ -829,7 +852,7 @@ void ApartAsk(int wanted) {
     }
     g_apart = ApartTrade{};
     g_apart.role = 1;
-    g_apart.other = coop::OtherOf(ApartSelf()); // sixlint: a trade across zones is between the two copies apart (wave 4's worlds)
+    g_apart.other = holder;
     g_apart.mine = mine;
     g_apart.theirs = theirs;
     g_apart.asker_held = CoopWorldsCallPadButtons();
@@ -1007,9 +1030,11 @@ void StepApartTrade() {
             ApartClose();
             return;
         }
+        const int asker = g_apart.other; // (R3 S11: the asker, before the close)
+
         ApartAnswer(1);
         ApartClose();
-        ApartApply(own, other);
+        ApartApply(own, other, asker);
         return;
     }
     // (coop-askwait: up till answered or withdrawn; DC_COOP_MUTATE=ask_lapse, twin: kAnswerTicks unanswered answers "no answer", as before)
@@ -1373,7 +1398,7 @@ void PromptApartTradeHeard(int from, int step, int a, int b, int c) {
                 if (ours) {
                     ApartClose();
                 }
-                ApartApply(c, a);
+                ApartApply(c, a, from);
                 return;
             }
             if (ours) {
@@ -1451,7 +1476,7 @@ int PromptApartOtherMember() {
 
 void PromptApartApply(int own, int other) {
     if (TradeStatus() != nullptr) {
-        ApartApply(own, other);
+        ApartApply(own, other, TradePeer()); // (coop-forcefloor: the call's other end, the link's peer)
     }
 }
 
@@ -2144,7 +2169,7 @@ void TownAlliesApply(int player, int chara) {
     if (CoopWorldsApart() ? chara == ApartOtherMember() : holder >= 0) {
         if (CoopWorldsApart() || (p <= 1 && holder <= 1) || !Mutated("trade_two_only")) { // (coop-six6: players 3-6 too)
             std::fprintf(stderr, "coop-allies: player %d asks for member %d (%s), player %d's, in town: a trade\n", player, chara, kNames[chara],
-                         CoopWorldsApart() ? coop::OtherOf(CoopWorldsSelf()) : holder + 1); // sixlint: apart the other end of the two-copy trade (wave 4's)
+                         CoopWorldsApart() ? TradePeer() : holder + 1);
             AskSwap(p, chara);
             return;
         }

@@ -4277,6 +4277,15 @@ void TakeStarProgress(int player, const Progress &progress) {
         }
         return;
     }
+    // R3 S11 (Jep 11-29, the trade across zones for 3+ copies): the host apart, its pair partner's trade across zones (ask, answer,
+    // withdrawal). A pair partner past player 2 has its worlds words come this way (its word names role 2, its link player 3-6: coop-mainreds),
+    // not the pair's (TakeProgress), and a trade was dropped here as a question for the pair alone: player 3's ask from the mayor's house
+    // never reached the host, its copy waited till the merge closed it. Now taken as the pair's way takes it (its answer goes back on the
+    // pair's queue, to that same peer). DC_WORLDS_MUTATE=peer_trade_dropped (twin): dropped, as before.
+    if (progress.what == kWhatTrade && Player() == 1 && g_state.apart && player == WorldsPeer() && !Mutated("peer_trade_dropped")) {
+        coop::PromptApartTradeHeard(player, progress.d, progress.a, progress.b, progress.c);
+        return;
+    }
     // (coop-six4, the last parked gap: the host apart, called by a player past player 2 that is apart too (it left by a gate or a door;
     // not one of a host-less group this host relays): asked here as player 2's call is on the pair's path; before, dropped as a question
     // for the pair alone, and the caller waited for good. DC_WORLDS_MUTATE=apart_host_calls_dropped (twin): dropped, as before.)
