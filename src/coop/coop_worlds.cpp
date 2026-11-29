@@ -15049,9 +15049,18 @@ COOP_SHARED(g_story_role);
 // Always 0 between ticks.
 int g_roles_swapping = 0;
 COOP_LOCAL(g_roles_swapping, "a call's: 0 between ticks");
+// (R3 S11 lane D, Jep 11-29: and the body lint's hint names no resident through the swap: its reads are the swap's own, the body it makes
+// of the game's player's member and the one it takes into the globals, while the roles' own state - the group's leader, the scene's
+// hand-over - changes around it; the hint is the roles as they are after it. A lint's hint, no rule.)
 struct RolesSwapping {
-    RolesSwapping() { g_roles_swapping++; }
-    ~RolesSwapping() { g_roles_swapping--; }
+    RolesSwapping() {
+        g_roles_swapping++;
+        coop::g_resident_slot_hint = -1;
+    }
+    ~RolesSwapping() {
+        g_roles_swapping--;
+        coop::ResidentHintTick();
+    }
     RolesSwapping(const RolesSwapping &) = delete;
     RolesSwapping &operator=(const RolesSwapping &) = delete;
 };
@@ -15158,6 +15167,7 @@ void StoryRoleTick() {
     const int was = role.p1_member;
 
     role.due = 0;
+    coop::ResidentHintTick(); // (R3 S11: the lint's hint, the roles as they are now: the story no longer its owner's)
     // sixlint: the story role's swap (wave 4's worlds layer: player 1's story played by player 2)
     if (owner == 2 && !g_state.apart && coop::CurBody().chara != nullptr) {
         sceVu0FVECTOR rotation;
@@ -17414,12 +17424,8 @@ static bool FloorRolesSwap(int her, int member, sceVu0FVECTOR at, float her_yaw,
     // R3 S11 (Jep 11-29, the runtime scope lint): the body in scope is the one whose role this swap hands over (her member, the game's
     // player until now, becomes the partner here): the tick's resident hint, taken before the swap, named it the resident's, and the lint
     // said "resident's body" for each read below (test_town's her floor merge on her copy, resident 2). Read as the role changes hands, it is
-    // the swap's own body: the lint's flag off for the swap, put back after.
-    struct SwapBody {
-        bool was = coop::g_body_resident;
-        SwapBody() { coop::g_body_resident = false; }
-        ~SwapBody() { coop::g_body_resident = was; }
-    } swap_body;
+    // the swap's own body: RolesSwapping above names no resident for the lint through the swap (R3 S11 lane D: the hint -1, each read
+    // against it; the scope's own flag gone), put back after.
     // Her member, the game's player until now, becomes the partner where she stands, facing as she faced; her camera goes
     // on from the player's as it is (no cut on her screen).
     coop::SetPartnerBody(her); // coop-memberowner: the partner body's member for the roles (no player's member changes)
@@ -17573,6 +17579,7 @@ static void GroupResidentTick() {
                  want >= 2 ? want : 1, (long long) NetplayLinkTick(), now >= 2 ? now : 1, (int) UserStatus->cur_chara);
     std::fflush(stderr);
     now = want;
+    coop::ResidentHintTick(); // (R3 S11: the lint's hint, the roles as they are now: the group's new game's player)
 }
 
 // R3 S11 (Jep 11-29): a copy linked is not apart for her scene: a merge under way (its catch-up, then its lockstep from J, which goes in
@@ -17624,6 +17631,7 @@ static void SceneHandoverTick() {
         coop::CurBody().visible = false;
     }
     h.due = 0;
+    coop::ResidentHintTick(); // (R3 S11: the lint's hint, the roles as they are now: her scene no longer hers)
     // (where the scene left her: his place beside her when it is hers now)
     if (coop::SpawnOccupied(toan, at)) {
         float spot[3];

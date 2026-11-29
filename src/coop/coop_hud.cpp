@@ -101,7 +101,8 @@ bool LocalIsPartner() {
     // coop-six5 F0b: any copy whose own body is not the resident (players 2-6), in its own slot (HudSlot). DC_COOP_MUTATE=hud_partner_slot
     // (twin): player 2's copy alone, the partner slot, as before.
     const bool own = Mutated("hud_partner_slot") ? NetplayLocalPlayer() == 2 : PresentsOwnBody();
-    return Enabled() && own && CurBody().visible && CurBody().loaded_chara >= 0 && !Mutated("weaponpanel");
+    // (R3 S11, lane D, Jep 11-29: not the game's player's own slot, its body the globals: CoopStep hides it each tick; not read)
+    return Enabled() && own && !ScopeIsResident() && CurBody().visible && CurBody().loaded_chara >= 0 && !Mutated("weaponpanel");
 }
 
 // coop-six5 F0b: the slot the HUD's entry points run in: this copy's view slot (R3 S5: coop_core.hpp ViewSlot, players 1-6; its

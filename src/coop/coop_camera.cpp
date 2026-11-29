@@ -3839,8 +3839,11 @@ void ArrivalWalkTick() {
         walk_near_tick = walk_close_tick = -1;
     }
     BodyScope walker_body(ScopeSlotOf(w.player)); // (coop-samecam: the walker's body; for player 1's, the partner's)
+    LintSite  site("camera arrival walk");
 
-    if (w.entrance && CurBody().chara != nullptr && CurBody().chara->frame != nullptr && CurBody().chara->frame->child != nullptr &&
+    // (R3 S11, Jep 11-29: no measure while the walker is the game's player (her own walk-in in her floor's scene): its body is the globals,
+    // the game's player's here too; its slot a record no step keeps. A test measure: nothing else reads it.)
+    if (w.entrance && !ScopeIsResident() && CurBody().chara != nullptr && CurBody().chara->frame != nullptr && CurBody().chara->frame->child != nullptr &&
         CharaMain.frame != nullptr && CharaMain.frame->child != nullptr && !EntranceLeadHidden() && !EntrancePartnerHidden()) {
         sceVu0FMATRIX his;
         sceVu0FMATRIX hers;
@@ -4665,8 +4668,11 @@ COOP_LOCAL(g_view_black, "this copy's floor draw's screen black (draw only)");
 
 // coop-six5 F0b: the floor's view presents this copy's own body: player 2's the partner slot (as before), players 3-6 their own slot
 // (ViewSlot), each its own camera. DC_COOP_MUTATE=view_partner_slot (twin): player 2's copy alone, the partner slot, as before.
+// R3 S11 (Jep 11-29): and not while this copy's own player is the game's player (ResidentPlayer(): a joiner's copy apart, or in her floor's
+// scene): its body is the globals, the floor's own view and frame retail's; its slot is a record no step keeps (read in the view's scope,
+// CameraViewSlot: the runtime lint's "resident's body"). DC_COOP_MUTATE=resident_body_read (twin): its slot's, as before.
 static bool ViewOwn() {
-    return CoopMutate("view_partner_slot") ? NetplayLocalPlayer() == 2 : PresentsOwnBody();
+    return CoopMutate("view_partner_slot") ? NetplayLocalPlayer() == 2 : PresentsOwnBody() && !ScopeIsResident();
 }
 // (the camera's view slot: coop_core.hpp ViewSlot; the twin's slot 1, as before)
 static int CameraViewSlot() {
@@ -4757,6 +4763,7 @@ static void SceneViewCurtain() {
 }
 
 static void CoopViewChoose() {
+    LintSite site("camera view"); // (R3 S11: its reads named on the lint's lines)
     // coop-cutsceneview: this copy's floor start held for the other's opening scene of it: that scene's camera, as the
     // other copy draws it, on this copy's build of the same floor (its player stands in for the other's: ScenePoseTick).
     // Apart, the link down: not only with a camera each.

@@ -17,6 +17,7 @@
 #include "coop/coop_core.hpp"
 #include "coop/coop_members.hpp"
 #include "coop/coop_party.hpp"
+#include "coop/coop_player.hpp" // R3 S11: ResidentPlayer
 #include "coop/coop_partyhud.hpp"
 #include "coop/coop_split.hpp"
 #include "coop/coop_town.hpp" // TownPartnerShown
@@ -190,8 +191,13 @@ void LifeOf(int player, int member, int *life, int *max, bool *down) {
     if (status == nullptr) {
         return;
     }
-    if (player == 1 || mode == 2) {
-        const int chara = player == 1 && mode != 2 ? status->cur_chara : member;
+    // (R3 S11, Jep 11-29: the game's player's life is the game's own, whoever that player is (ResidentPlayer(): player 2 on her copy apart,
+    // or in her floor's scene); the others' their bodies, player 1's too there (slot 0). It took player 1 for the game's player: her own
+    // life from her slot, a record no step keeps, and player 1's from her member. DC_COOP_MUTATE=resident_body_read (twin): as before.)
+    const int game = Mutated("resident_body_read") || ResidentPlayer() < 1 ? 1 : ResidentPlayer();
+
+    if (player == game || mode == 2) {
+        const int chara = player == game && mode != 2 ? status->cur_chara : member;
 
         if (chara >= 0 && chara < 6) {
             *life = status->hp[chara];
@@ -201,6 +207,7 @@ void LifeOf(int player, int member, int *life, int *max, bool *down) {
         return;
     }
     BodyScope body(BodySlotOf(player));
+    LintSite  site("partyhud life");
 
     *life = Life();
     *max = std::max(1, MaxLife());

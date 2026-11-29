@@ -224,7 +224,10 @@ bool PartnerOnFloor() {
 bool PartnerListens() {
     // (coop-six5 F0b: any copy whose own body is not the resident hears from it, in its own slot)
     BodyScope own(ViewSlot()); // (R3 S5: the view slot, coop_core.hpp)
-    return PartnerOnFloor() && PresentsOwnBody() && IndependentCameras();
+    LintSite  site("audio");
+    // (R3 S11, Jep 11-29: a copy whose own player is the game's player (a joiner's copy apart) hears as the game, from the globals: its slot
+    // is a record no step keeps. DC_COOP_MUTATE=resident_body_read (twin): its slot read, as before.)
+    return !ScopeIsResident() && PartnerOnFloor() && PresentsOwnBody() && IndependentCameras();
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -557,7 +560,8 @@ static bool OneCopyNearest(float *nearest) {
 
     ForEachBody([&](int player) {
         BodyScope body(PlayerSlot(player));
-        if (PartnerOnFloor()) {
+        LintSite  site("audio");
+        if (!ScopeIsResident() && PartnerOnFloor()) { // (R3 S11: the game's player's place is the caller's, the globals')
             *nearest = std::min(*nearest, NearestMonster(CurBody().pos));
             any = true;
         }
@@ -1735,7 +1739,7 @@ void CoopAudioStep() {
 
     static int log_wait = 0;
     BodyScope  pair(PlayerSlot(PairStepPlayer())); // (R3 S11, Jep 11-28: the log's partner is the pair's body the step steps: slot 1 outside any before)
-    if (Logging() && PartnerOnFloor() && --log_wait <= 0) {
+    if (Logging() && !ScopeIsResident() && PartnerOnFloor() && --log_wait <= 0) { // (R3 S11: none for the game's player: no body)
         log_wait = 60;
         // The floor music this copy plays, by the monster nearest its own player (both in couch co-op).
         float near = 10000.0f;

@@ -378,8 +378,11 @@ namespace {
 void LeaveFloorSwitch() {
     const int zone = ZoneForcedMember();
 
-    // (Not while a pick is loading: a trade gives her z by her pick, which PickPartner loads after this step.)
-    const bool loading = CurBody().loaded_chara >= 0 && CurOwn().choice >= 0 && CurOwn().choice != CurBody().loaded_chara;
+    // (Not while a pick is loading: a trade gives her z by her pick, which PickPartner loads after this step.) R3 S11 (lane D, Jep 11-29):
+    // the pair scope's body only when it is one: the game's player's own slot (ResidentPlayer(), a host-less group's player 2) is a record
+    // no step keeps, its pick the game's (the runtime scope lint: LeaveFloorSwitch at the group gate).
+    const bool body = !ScopeIsResident();
+    const bool loading = body && CurBody().loaded_chara >= 0 && CurOwn().choice >= 0 && CurOwn().choice != CurBody().loaded_chara;
 
     if (zone < 0 || !CoopPlainPlay() || BtEventMode != 0 || zone >= UserStatus->party_size || ZoneHolders(zone) > 0 ||
         PromptSwapOpen() || loading) {
@@ -389,7 +392,7 @@ void LeaveFloorSwitch() {
         if (!ZonePlayerOnFloor(i)) {
             continue;
         }
-        if (i == 1 && CurOwn().choice == zone) {
+        if (i == 1 && body && CurOwn().choice == zone) {
             return; // already asked for, loading
         }
         if (Mutated("zone_noswitch")) {

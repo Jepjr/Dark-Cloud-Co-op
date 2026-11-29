@@ -2542,12 +2542,32 @@ static void OpenOneLocal(int player);
 
 // coop-six5 (M5): each player but the world's first whose own copy plays (2; 3-6 with a copy of their own, a star copy: a test seat's
 // menu has no copy to run on), in their own body's scope. DC_COOP_MUTATE=menu_partner_slot (twin): player 2's alone, as before.
+// R3 S11 (Jep 11-29): one rule for players 2-6: each in play with a copy of its own (the pair partner or a seat), in its own body's scope,
+// none for the game's player (its Triangle the game's own). Player 2's ran in the scope it was called in, the pair partner's (player 3's body
+// when player 3 came first: its down kept player 2's menu shut), and players 3-6 were asked as seats alone, so a pair partner 3-6 had no
+// menu. DC_COOP_MUTATE=menu_scope_pair (twin): as before.
+static bool OpensOwnMenu(int player) {
+    return (player == NetplayPairPartner() || NetplaySeatPlays(player)) && NetplayCopyPlays(player);
+}
+
 static void OpenOthersLocal() {
-    OpenOneLocal(2);
-    for (int player = 3; player <= kMaxPlayers && !Mutated("menu_partner_slot"); player++) {
-        if (NetplaySeatPlays(player) && NetplayCopyPlays(player)) {
-            BodyScope scope(player - 1);
-            OpenOneLocal(player);
+    if (Mutated("menu_scope_pair") || Mutated("menu_partner_slot")) {
+        OpenOneLocal(2);
+        for (int player = 3; player <= kMaxPlayers && !Mutated("menu_partner_slot"); player++) {
+            if (NetplaySeatPlays(player) && NetplayCopyPlays(player)) {
+                BodyScope scope(player - 1);
+                OpenOneLocal(player);
+            }
+        }
+        return;
+    }
+    for (int player = 2; player <= kMaxPlayers; player++) {
+        if (OpensOwnMenu(player)) {
+            BodyScope scope(PlayerSlot(player));
+
+            if (!ScopeIsResident()) {
+                OpenOneLocal(player);
+            }
         }
     }
 }
@@ -2560,7 +2580,8 @@ static void OpenOneLocal(int player) {
         return;
     }
 
-    if (!LocalMenusOn() || !world_task_ok || BtEventMode != 0 || !CurBody().visible || CurBody().loaded_chara < 0 ||
+    // (R3 S11, lane D, Jep 11-29: the game's player's own slot is no body (its menu the game's): CoopStep hides it each tick; not read)
+    if (!LocalMenusOn() || !world_task_ok || BtEventMode != 0 || ScopeIsResident() || !CurBody().visible || CurBody().loaded_chara < 0 ||
         (CurBody().down > 0 && !FullMenuDownOpens(player)) || PausePlayer(player) || PlayerInMenu(player)) {
         return;
     }
@@ -2778,12 +2799,14 @@ void FullMenuBegin() {
     // desync family (DCO-136, DCO-141). Said on every copy alike (the world's task is the lockstep's).
     if (NetplayPartnerLinked()) {
         std::printf("coop-menuaudit: retail's dungeon menu opens while linked at link tick %lld (owner %d, local menus %d, partner shown %d, in menu %d/%d, hp %d, locked %d)\n",
-                    (long long) NetplayLinkTick(), owner, LocalMenusOn() ? 1 : 0, CurBody().visible ? 1 : 0, PlayerInMenu(1) ? 1 : 0, PlayerInMenu(2) ? 1 : 0,
+                    (long long) NetplayLinkTick(), owner, LocalMenusOn() ? 1 : 0, !ScopeIsResident() && CurBody().visible ? 1 : 0, PlayerInMenu(1) ? 1 : 0, PlayerInMenu(2) ? 1 : 0,
                     UserStatus != nullptr ? (int) UserStatus->hp[UserStatus->cur_chara] : -1, (int) BtActStatus.movement_locked);
     }
 
-    // Player 2's needs the link (her own copy shows it); on one screen her Start still opens the pausing one.
-    if (!Enabled() || !MenusOn() || !CurBody().visible || Mutated("fullmenufreeze")) {
+    // Player 2's needs the link (her own copy shows it); on one screen her Start still opens the pausing one. (R3 S11, Jep 11-29: a pair
+    // partner who is the game's player (a joiner's copy apart) is no body beside it: the pausing one, as for a partner not shown; it read
+    // that player's own slot.)
+    if (!Enabled() || !MenusOn() || ScopeIsResident() || !CurBody().visible || Mutated("fullmenufreeze")) {
         return;
     }
 

@@ -243,15 +243,16 @@ inline int BodySlotOf(int player) {
 // reading place once ("scope: LINT: ...", debug\build\scopelint.py --runs names its function) and gives slot 1, the partner's,
 // as every unscoped read had before. R3's steps open a scope at each place it lists; its last step (S11) takes the slot 1 away.
 // R3 S1 (0R B1): and a body read with the RESIDENT's slot in scope (the player in the game's globals has no body: his are the
-// globals) says its place once too ("scope: LINT: body read for the resident"); g_body_resident is set by the scope from the
-// resident's slot as the world's tick began (g_resident_slot_hint, coop_player.cpp: a lint's hint, not a rule).
+// globals) says its place once too ("scope: LINT: body read for the resident"): the scope's slot against the resident's as the
+// roles last were (g_resident_slot_hint, coop_player.cpp: a lint's hint, not a rule), at each read. (R3 S11 lane D, Jep 11-29: it was
+// the scope's flag from its open, so a scope open as the roles changed inside it - CoopStep's pair scope at her scene's hand-over,
+// CoopWorldsSimTick - named the new partner's every read "resident's body": ~220 places a copy, test_entrance's her walk-in rows.)
 Partner &UnscopedBody();
 void SayUnscopedTalker(const char *what, const void *from); // R3 S7b item 4: a talker read outside a TalkerFor (coop_town.cpp)
 Partner &OddBody(); // (either case: said once per place; the body in scope, or slot 1 outside any)
-extern bool g_body_resident;
-extern int  g_resident_slot_hint;
+extern int g_resident_slot_hint;
 inline Partner &CurBody() {
-    if (g_body == nullptr || g_body_resident) [[unlikely]] {
+    if (g_body == nullptr || g_body - g_bodies == g_resident_slot_hint) [[unlikely]] {
         return OddBody();
     }
     return *g_body;
@@ -291,6 +292,18 @@ void DrawEachBody(void (*draw)(bool pair, void *with), void *with); // R3 S11: e
 // R3 S11 (Jep 11-29): the scope names the game's player (ResidentPlayer(): its body is the globals, its slot no body to read). Not a
 // body read itself. DC_COOP_MUTATE=resident_body_read (twin): never, the resident's slot read as a body, as before.
 bool ScopeIsResident();
+// R3 S11 (Jep 11-29): a reader's name on the runtime lint's lines while it runs (" in <site>"), so a row can ask about one reader's body
+// reads among the others' (the lint names a place by its address alone). Its name only: nothing read or stepped changes.
+class LintSite {
+public:
+    explicit LintSite(const char *site);
+    ~LintSite();
+    LintSite(const LintSite &) = delete;
+    LintSite &operator=(const LintSite &) = delete;
+
+private:
+    const char *was_;
+};
 
 inline int BodyPlayer() {
     return CurSlot() + 1; // (the partner slot's, 1, is player 2: by number for every body)
@@ -324,7 +337,6 @@ public:
 private:
     Partner *body_;
     Combat  *combat_;
-    bool     resident_;
 };
 
 bool Enabled();

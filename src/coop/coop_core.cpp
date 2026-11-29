@@ -487,6 +487,8 @@ COOP_LOCAL(g_body, "the step's current body: a BodyScope's pointer (this process
 extern "C" char __ImageBase; // (the linker's: the exe's own load address)
 #endif
 namespace {
+const char *g_lint_site = nullptr; // the reader running now (LintSite), named on its lint lines
+COOP_LOCAL(g_lint_site, "R3 S11: the lint's reader name, set and put back by each LintSite (a call's own)");
 const void *g_unscoped_said[512] = {}; // the places said so far (per copy: a log's own memory)
 int         g_unscoped_count = 0;
 COOP_LOCAL(g_unscoped_said, "R3 S0: the unscoped reads this copy has said (its log)");
@@ -537,14 +539,19 @@ void SayUnscoped(const char *what, const void *from) {
         const char *where = std::strcmp(what, "resident's body") == 0 ? "in its own scope"
                             : std::strstr(what, "talker") != nullptr     ? "outside a talker scope"
                                                                          : "outside a BodyScope";
-        char line[160];
+        char line[224];
+        char site[64] = "";
 
-        std::snprintf(line, sizeof line, "scope: LINT: %s read %s at rva 0x%llx\n", what, where, (unsigned long long) (reinterpret_cast<std::uintptr_t>(from) - base));
+        if (g_lint_site != nullptr) { // (R3 S11, Jep 11-29: the reader's name, LintSite)
+            std::snprintf(site, sizeof site, " in %s", g_lint_site);
+        }
+        std::snprintf(line, sizeof line, "scope: LINT: %s read %s at rva 0x%llx%s\n", what, where, (unsigned long long) (reinterpret_cast<std::uintptr_t>(from) - base),
+                      site);
         std::fputs(line, stderr);
         // (R3 S11, Jep 11-29: the lint folder's line also says when, the link tick and whom the game's globals hold: a place read once, at
         // a moment a green run's log no longer shows)
-        std::snprintf(line + std::strlen(line) - 1, sizeof line - std::strlen(line) + 1, " at link tick %lld, resident %d\n",
-                      (long long) NetplayLinkTick(), ResidentPlayer());
+        std::snprintf(line, sizeof line, "scope: LINT: %s read %s at rva 0x%llx at link tick %lld, resident %d%s\n", what, where,
+                      (unsigned long long) (reinterpret_cast<std::uintptr_t>(from) - base), (long long) NetplayLinkTick(), ResidentPlayer(), site);
         LintLog(line);
     }
 }
@@ -567,10 +574,8 @@ __attribute__((noinline)) Partner &UnscopedBody() {
     return OutsideAnyScope();
 }
 
-bool g_body_resident = false;
-int  g_resident_slot_hint = -1;
-COOP_LOCAL(g_body_resident, "R3 S1: the scope's lint flag (set and put back by each BodyScope)");
-COOP_LOCAL(g_resident_slot_hint, "R3 S1: the lint's hint of the resident's slot, from the tick's start (ResidentHintTick)");
+int g_resident_slot_hint = -1;
+COOP_LOCAL(g_resident_slot_hint, "R3 S1: the lint's hint of the resident's slot, as the roles last were (ResidentHintTick)");
 
 __attribute__((noinline)) Partner &OddBody() {
     if (g_body == nullptr) {
@@ -586,18 +591,16 @@ __attribute__((noinline)) Combat &UnscopedCombat() {
     return g_combats[kPartnerSlot]; // sixlint: the scope outside any, until R3 S11 (r3-design.md 2.1)
 }
 
-BodyScope::BodyScope(int slot) : body_(g_body), combat_(g_body_combat), resident_(g_body_resident) {
+BodyScope::BodyScope(int slot) : body_(g_body), combat_(g_body_combat) {
     const int k = slot >= 0 && slot < kMaxPlayers ? slot : kPartnerSlot; // sixlint: the scope outside any (BodyScope's default)
 
     g_body = &g_bodies[k];
     g_body_combat = &g_combats[k];
-    g_body_resident = k == g_resident_slot_hint;
 }
 
 BodyScope::~BodyScope() {
     g_body = body_;
     g_body_combat = combat_;
-    g_body_resident = resident_;
 }
 
 bool Enabled() {
@@ -2185,6 +2188,14 @@ void PutBesidePlayer() {
 }
 
 void FollowAfterEvent(bool in_event) {
+    // R3 S11 (lane D, Jep 11-29): the body that follows is the pair scope's, never the game's player's own slot (ResidentPlayer(), by
+    // number: a joiner's copy apart, or her own floor's scene, its pair partner its own player): that slot is a record no step keeps, and
+    // an event's end put it beside the player (the runtime scope lint: PutBesidePlayer's places, the group and her-floor rows). The
+    // event's own record (ResidentOwn) is kept as before. DC_COOP_MUTATE=follow_resident (twin): followed, as before.
+    const bool  own_slot = CurSlot() == ResidentPlayer() - 1;
+    const bool  body_follows = !own_slot || Mutated("follow_resident");
+    const char *own_note = own_slot ? " (the game's player's own slot)" : "";
+
     if (in_event) {
         if (!ResidentOwn().event_held) {
             ResidentOwn().event_held = true;
@@ -2205,10 +2216,10 @@ void FollowAfterEvent(bool in_event) {
 
         std::memcpy(ResidentOwn().event_last, CharaMain.pos, sizeof ResidentOwn().event_last);
 
-        if (jump > kEventFollow && CurBody().chara != nullptr && CoopWorldsPartnerStandsInScene() && !Mutated("scene_cut")) {
+        if (jump > kEventFollow && body_follows && CurBody().chara != nullptr && CoopWorldsPartnerStandsInScene() && !Mutated("scene_cut")) {
             PutBesidePlayer();
-            std::fprintf(stderr, "coop: the scene cut the player %.0f; p2 stands beside him at (%.0f %.0f %.0f)\n", jump, CurBody().pos[0],
-                         CurBody().pos[1], CurBody().pos[2]);
+            std::fprintf(stderr, "coop: the scene cut the player %.0f; p2 stands beside him at (%.0f %.0f %.0f)%s\n", jump, CurBody().pos[0],
+                         CurBody().pos[1], CurBody().pos[2], own_note);
         }
 
         return;
@@ -2228,13 +2239,13 @@ void FollowAfterEvent(bool in_event) {
     float dz = CharaMain.pos[2] - ResidentOwn().event_from[2];
     float moved = sqrtf(dx * dx + dz * dz);
 
-    if (moved <= kEventFollow || CurBody().chara == nullptr || Mutated("follow")) {
+    if (moved <= kEventFollow || !body_follows || CurBody().chara == nullptr || Mutated("follow")) {
         return;
     }
 
     PutBesidePlayer();
-    std::printf("coop: the player moved %.0f in an event; p2 follows to (%.0f %.0f %.0f)\n", moved, CurBody().pos[0],
-                CurBody().pos[1], CurBody().pos[2]);
+    std::printf("coop: the player moved %.0f in an event; p2 follows to (%.0f %.0f %.0f)%s\n", moved, CurBody().pos[0],
+                CurBody().pos[1], CurBody().pos[2], own_note);
 }
 
 } // namespace
@@ -2809,6 +2820,14 @@ void coop::DrawEachBody(void (*draw)(bool pair, void *with), void *with) {
 // R3 S11 (Jep 11-29): coop_core.hpp. A joiner's copy apart plays its own player in the globals (ResidentPlayer() its own), and its view,
 // draws and voice still read that player's slot, a record no step keeps (the runtime scope lint's "resident's body", ~280 places:
 // its HUD, wheel, view, marks, shadow, voice, each frame apart).
+coop::LintSite::LintSite(const char *site) : was_(g_lint_site) {
+    g_lint_site = site;
+}
+
+coop::LintSite::~LintSite() {
+    g_lint_site = was_;
+}
+
 bool coop::ScopeIsResident() {
     return CurSlot() == ResidentPlayer() - 1 && !Mutated("resident_body_read");
 }
@@ -2987,6 +3006,20 @@ static bool StepPairPartnerBody(bool playing, bool scene_stand, bool *zone_stepp
     // R3 S9b (Jep): the pair partner the game's player of its group (CoopWorldsGroupResident): its body is in the globals, not stepped or drawn
     if (NetplayPairPartner() == CoopWorldsGroupResident()) {
         return false;
+    }
+    // R3 S11 (lane D, Jep 11-29): nor when its scope is the game's player's own slot (ResidentPlayer(), by number: its body the globals, its
+    // slot a record no step keeps). Her scene's hand-over runs inside this tick's pair scope (CoopWorldsSimTick): his walker of her walk-in
+    // (PairStepPlayer() 1) became the game's player there, and the rest of the tick loaded, walked and pointed the camera at his slot as a
+    // body (the runtime scope lint: ~200 places on two copies, test_six6's taken-back rows). DC_COOP_MUTATE=pair_step_resident (twin):
+    // stepped, as before.
+    if (CurSlot() == ResidentPlayer() - 1) {
+        if (!Mutated("pair_step_resident")) {
+            return false;
+        }
+        if (static const bool lives = TestEnvOn("DC_COOP_TEST_LIVES"); lives) {
+            std::fprintf(stderr, "coop-step: tick %lld: the pair partner's step steps player %d's body, the game's player\n", (long long) NetplayLinkTick(),
+                         BodyPlayer());
+        }
     }
 
     // coop-party: no partner without a player 2 (solo, or an online host still waiting for its guest);
@@ -3277,7 +3310,8 @@ int CoopEyeTask() {
 }
 
 bool CoopPartnerTarget(float *out_position, float *out_heading, int *out_since_attack, int *out_chara) {
-    if (!Enabled() || !CurBody().visible || CurBody().down > 0) {
+    // (R3 S11, lane D, Jep 11-29: the game's player's own slot is no target body: CoopStep hides it each tick, by number; not read)
+    if (!Enabled() || ScopeIsResident() || !CurBody().visible || CurBody().down > 0) {
         return false;
     }
 

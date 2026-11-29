@@ -5857,8 +5857,13 @@ void BoneDoorTest() {
             }
         }
         if (clock >= at && (clock - at) % 20 == 0) {
+            // (R3 S11, Jep 11-29: "p2" is player 2's place, in its own scope; player 2 the game's player (her copy apart), the globals'. It
+            // read the scope it ran in: her own slot apart, a record no step keeps.)
+            BodyScope    two(PlayerSlot(2));
+            const float *p2 = ScopeIsResident() ? CharaMain.pos : CurBody().pos;
+
             std::fprintf(stderr, "coop-debug: bonedoor: clock %lld places: task %d p1 (%.0f %.0f) p2 (%.0f %.0f) half %d\n", (long long) clock, (int) gameTask,
-                         CharaMain.pos[0], CharaMain.pos[2], CurBody().pos[0], CurBody().pos[2], (int) BtUraDongeon);
+                         CharaMain.pos[0], CharaMain.pos[2], p2[0], p2[2], (int) BtUraDongeon);
         }
     }
 

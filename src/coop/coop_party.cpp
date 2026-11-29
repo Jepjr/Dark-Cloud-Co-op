@@ -1420,6 +1420,16 @@ void NewFloorCheck() {
     if (Mutated("floor")) {
         return;
     }
+    // R3 S11 (lane D, Jep 11-29): not on the game's player's own slot (ResidentPlayer(), by number: a host-less group's copies, player 2
+    // the game's player and the pair partner on each; a joiner's copy apart): its body is the globals, its slot a record no step keeps,
+    // and the game's own floor start stands its member up. Its stale record read as a new floor and could top up the game's player's
+    // member from it (the runtime scope lint: NewFloorCheck, Life, MaxLife at the group gate). DC_COOP_MUTATE=floor_check_resident (twin):
+    // checked, as before.
+    const bool own_slot = coop::ScopeIsResident();
+
+    if (own_slot && !Mutated("floor_check_resident")) {
+        return;
+    }
 
     int key = selectMapNo * 256 + UserStatus->cur_floor;
 
@@ -1454,7 +1464,8 @@ void NewFloorCheck() {
         PlayMotion(0, 0);
     }
 
-    std::printf("coop: floor %d, partner standing%s, life %d/%d\n", (int) UserStatus->cur_floor, was_down ? " (was down)" : "", Life(), MaxLife());
+    std::printf("coop: floor %d, partner standing%s, life %d/%d%s\n", (int) UserStatus->cur_floor, was_down ? " (was down)" : "", Life(), MaxLife(),
+                own_slot ? " (the game's player's own slot)" : "");
 }
 
 // Loads the partner's pack into its own arena and texture block, as LoadChara2 loads the player's
@@ -1854,6 +1865,7 @@ static int PartnerMotionSlot() {
 }
 
 void PartnerSnapshotApplied() {
+    coop::ResidentHintTick(); // (R3 S11: the lint's hint, the roles as the state set just applied has them: a joiner's merge)
     BodyScope pair(PartnerMotionSlot());
     const int chara = CurBody().loaded_chara;
 
@@ -2454,7 +2466,8 @@ bool OtherBeyondClipDecide() {
     static bool far_now = false;
     static bool said = false; // (the first decision on a floor is said too, drawn or hidden)
 
-    if (mode != GAME_MODE_DUNGEON || !NetplayHasPlayer() || !CurBody().visible) {
+    // (R3 S11, lane D, Jep 11-29: the game's player's own slot is no body to measure: CoopStep hides it each tick, by number; not read)
+    if (mode != GAME_MODE_DUNGEON || !NetplayHasPlayer() || coop::ScopeIsResident() || !CurBody().visible) {
         far_now = false;
         said = false;
         return false;

@@ -397,12 +397,18 @@ void DebugLog() {
         MainChara.GetPosition(town);
     }
 
+    // (R3 S11, Jep 11-29: "p2" is the pair's body the floor's step steps, in its own scope; when that player is the game's player (a
+    // joiner's copy apart), its place is the globals' and its slot a record no step keeps: shown as the globals', vis 1. It read whatever
+    // scope the menu step ran in before: the resident's own slot apart.)
+    BodyScope   pair(PlayerSlot(PairStepPlayer()));
+    const bool  resident = ScopeIsResident();
+    const float *p2 = resident ? CharaMain.pos : CurBody().pos;
+
     std::printf("coop-menu: tick %d mode %d task %d p1 (%.1f %.1f %.1f) p2 (%.1f %.1f %.1f) away %d cover %d "
                 "owner %d local %d hash %08x floor %d prompt %d vis %d town (%.1f %.1f)\n",
-                ticks, (int) mode, (int) gameTask, CharaMain.pos[0], CharaMain.pos[1], CharaMain.pos[2], CurBody().pos[0], CurBody().pos[1],
-                CurBody().pos[2], (int) g_state.away,
+                ticks, (int) mode, (int) gameTask, CharaMain.pos[0], CharaMain.pos[1], CharaMain.pos[2], p2[0], p2[1], p2[2], (int) g_state.away,
                 g_cover_drawn, 1, NetplayLocalPlayer(), MenuHash(), (int) Status()->cur_floor,
-                (int) g_state.prompt, (int) CurBody().visible, town[0], town[2]);
+                (int) g_state.prompt, resident ? 1 : (int) CurBody().visible, town[0], town[2]);
 }
 
 // Test hooks, once, the first tick on a floor with the partner loaded (both copies on the same tick):
