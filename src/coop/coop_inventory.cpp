@@ -3889,18 +3889,12 @@ void CoopInventoryNewGame() {
 namespace dc::game { // repin: was PORT_OVERRIDE; a recipe removes the game's own definition
 void CStealItem::Step() {
     sceVu0FVECTOR player;
-    sceVu0FVECTOR partner;
     sceVu0FVECTOR direction;
 
     sceVu0CopyVector(player, CharaMain.pos);
     player[1] = 15.0f;
-    sceVu0CopyVector(partner, player);
 
-    if (coop::CurBody().visible) {
-        partner[0] = coop::CurBody().pos[0];
-        partner[2] = coop::CurBody().pos[2];
-    }
-
+    // (R3 lane D, Jep 11-28: the partner's own target, read outside any scope and used by nothing since coop-sixlintdown's loop, gone.)
     // coop-six6: players 3-6's steals home onto their own bodies (while on the floor), as hers onto hers
     sceVu0FVECTOR bodies[coop::kMaxPlayers];
 

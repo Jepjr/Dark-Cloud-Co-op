@@ -214,7 +214,12 @@ int  TownCaveKeyUsed();
 // coop-p2marks: her "!" off (DC_COOP_MUTATE=nomarks, or the test's DC_COOP_P2MARK_OFF ticks); drawing it at a point (drawn
 // false: nothing drawn this frame), with the once-a-second debug line. Town and dungeon (CoopTownDrawPartnerMark, CoopDrawBodyMarks).
 bool PartnerMarkHeld();
-void DrawPartnerMarkAt(CFrame *mark, const float *at, bool drawn);
+// R3 lane D (Jep 11-28): player's mark (1-6, the line by their slot); the town's (CoopTownDrawPartnerMark) is player 2's by number,
+// as its record is (R5 folds the town's marks).
+void DrawPartnerMarkAt(CFrame *mark, const float *at, bool drawn, int player);
+inline void DrawPartnerMarkAt(CFrame *mark, const float *at, bool drawn) {
+    DrawPartnerMarkAt(mark, at, drawn, 2);
+}
 // coop-fx51a: its log window starts again (a state file's load, coop_worlds CoopWorldsStateFileLoaded).
 void PartnerMarkLogReset();
 // coop-revive2: the red mark over a player lying down, on near alive players' screens (CoopDrawBodyMarks draws it).

@@ -74,6 +74,8 @@ void MenuDrawGameMenuCover();
 // coop-fullmenu: with separate bags, swaps player 2's bag and gilda into the party status and back (each call
 // swaps), so the game's menu she opened shows and changes her own. False when there is nothing to swap.
 bool MenuSwapP2Bag();
+// R3 lane D (Jep 11-28): the same for player's bag (2-6) by number, no scope read.
+bool MenuSwapBag(int player);
 // coop-localmenu 3c: player 1's hand (member chara's equipped weapon) loaded afresh from the weapon folder.
 bool MenuReloadPlayerWeapon(int chara);
 // coop-itemsend: whether it has player 2's bag in the party status now (an odd number of swaps).

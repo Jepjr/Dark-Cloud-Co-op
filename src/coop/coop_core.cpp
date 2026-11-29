@@ -22,6 +22,7 @@
 #include <thread>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <new>
 #ifdef _WIN32
 #include <io.h>
@@ -491,6 +492,34 @@ int         g_unscoped_count = 0;
 COOP_LOCAL(g_unscoped_said, "R3 S0: the unscoped reads this copy has said (its log)");
 COOP_LOCAL(g_unscoped_count, "R3 S0: the unscoped reads this copy has said (its log)");
 
+// R3 S11's clock (Jep 11-28): DC_SCOPE_LINT_LOG=<folder> also writes each LINT line to <folder>\<thread>-<time>.txt (made at its
+// first line; its first line is this copy's working folder: the run and copy), so a green run's lines outlive its run folder
+// (dcq drops a green run's logs): the nightly sets it, and scopelint.py --runs <folder> reads them. Off unless set.
+void LintLog(const char *line) {
+    static const char *dir = std::getenv("DC_SCOPE_LINT_LOG");
+    static std::FILE  *file = nullptr;
+    static bool        tried = false;
+
+    if (dir == nullptr || *dir == 0) {
+        return;
+    }
+    if (!tried) {
+        tried = true;
+        std::error_code ec;
+        std::filesystem::create_directories(dir, ec);
+        const std::string path = std::string(dir) + "/" + std::to_string((unsigned long) SDL_GetCurrentThreadID()) + "-" +
+                                 std::to_string((long long) std::chrono::steady_clock::now().time_since_epoch().count()) + ".txt";
+        file = std::fopen(path.c_str(), "w");
+        if (file != nullptr) {
+            std::fprintf(file, "%s\n", std::filesystem::current_path(ec).string().c_str());
+        }
+    }
+    if (file != nullptr) {
+        std::fputs(line, file);
+        std::fflush(file);
+    }
+}
+
 void SayUnscoped(const char *what, const void *from) {
 #ifdef _WIN32
     const auto base = reinterpret_cast<std::uintptr_t>(&__ImageBase);
@@ -508,7 +537,11 @@ void SayUnscoped(const char *what, const void *from) {
         const char *where = std::strcmp(what, "resident's body") == 0 ? "in its own scope"
                             : std::strstr(what, "talker") != nullptr     ? "outside a talker scope"
                                                                          : "outside a BodyScope";
-        std::fprintf(stderr, "scope: LINT: %s read %s at rva 0x%llx\n", what, where, (unsigned long long) (reinterpret_cast<std::uintptr_t>(from) - base));
+        char line[160];
+
+        std::snprintf(line, sizeof line, "scope: LINT: %s read %s at rva 0x%llx\n", what, where, (unsigned long long) (reinterpret_cast<std::uintptr_t>(from) - base));
+        std::fputs(line, stderr);
+        LintLog(line);
     }
 }
 } // namespace

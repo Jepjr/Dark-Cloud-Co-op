@@ -7645,10 +7645,11 @@ void PartnerMarkLogReset() {
     }
 }
 
-void DrawPartnerMarkAt(CFrame *mark, const float *at, bool drawn) {
-    const bool seat = CurSlot() >= 2; // (coop-six6: players 3-6's marks keep their own log window, their own line)
-    int        &frames = seat ? g_seat_mark_frames[CurSlot()] : g_mark_frames;
-    int        &shown = seat ? g_seat_mark_shown[CurSlot()] : g_mark_shown;
+void DrawPartnerMarkAt(CFrame *mark, const float *at, bool drawn, int player) {
+    const int   slot = PlayerSlot(player);
+    const bool  seat = slot >= 2; // (coop-six6: players 3-6's marks keep their own log window, their own line)
+    int        &frames = seat ? g_seat_mark_frames[slot] : g_mark_frames;
+    int        &shown = seat ? g_seat_mark_shown[slot] : g_mark_shown;
     static int screen_at[2] = {-1, -1};
 
     if (drawn && mark != nullptr && InteractMarkShown("partner")) { // (coop-gapmark: none in this copy's player's own scene)
@@ -7671,7 +7672,7 @@ void DrawPartnerMarkAt(CFrame *mark, const float *at, bool drawn) {
     }
 
     if (seat) {
-        std::fprintf(stderr, "coop-marks: player %d's mark drawn %d/60 frames, copy of p%d, at link tick %lld\n", BodyPlayer(), shown, NetplayLocalPlayer(),
+        std::fprintf(stderr, "coop-marks: player %d's mark drawn %d/60 frames, copy of p%d, at link tick %lld\n", player, shown, NetplayLocalPlayer(),
                      (long long) NetplayLinkTick());
     } else {
         std::fprintf(stderr, "coop-p2marks: her mark drawn %d/60 frames, copy of p%d, at (%d %d) clock %lld\n", shown, NetplayLocalPlayer() == 2 ? 2 : 1,
@@ -8070,7 +8071,7 @@ static void DrawBodyMark(CFrame *mark, float &bob) {
         at[1] += 7.0f + kMemberHeight[member] + 0.5f * sinf(bob);
     }
 
-    DrawPartnerMarkAt(mark, at, drawn);
+    DrawPartnerMarkAt(mark, at, drawn, BodyPlayer());
 }
 
 namespace coop {

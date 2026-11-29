@@ -662,7 +662,9 @@ void MenuShopBegin() {
         return;
     }
 
-    ITEM_PACK    &bag = PartnerPack();
+    // (R3 lane D, Jep 11-28: the shop's buyer is player 2, the menu's driver (g_state.driver 2), outside any scope: her pack by number,
+    // beside her bag's purse below, as it always read.)
+    ITEM_PACK    &bag = PartnerPack(2);
     P2Bag        &mine = g_bag;
     std::uint16_t money = status->money;
 
@@ -695,7 +697,8 @@ bool MenuReloadPlayerWeapon(int chara) {
     return ReloadPlayerWeapon(chara);
 }
 
-bool MenuSwapP2Bag() {
+namespace {
+bool SwapBagIn(P2Bag &g_bag, ITEM_PACK &pack, int owner) {
     CUserStatus *status = Status();
 
     if (!OwnBags() || status == nullptr) {
@@ -703,11 +706,8 @@ bool MenuSwapP2Bag() {
     }
 
     std::uint16_t money = status->money;
-    // coop-six5 (M5): the bag of the body in scope, all of it (players 3-6 their own; the partner body's player 2's, as before). Before, the
-    // pack was the body's (PartnerPack) and the rest player 2's. DC_COOP_MUTATE=bodybag_partner (the twin of BodyBag): player 2's.
-    P2Bag &g_bag = BodyBag();
 
-    std::swap(status->item_pack, PartnerPack());
+    std::swap(status->item_pack, pack);
     std::swap(status->active_item_vol, g_bag.active_item_vol);
     // coop-bagoverflow: her overflow flag with her bag: retail's menu sets and clears the status's own on its throw-away page
     // (BattleMenuInit, Btl_InitItemMode, the throw), which with her bag in is hers; the party's waits beside it.
@@ -715,8 +715,21 @@ bool MenuSwapP2Bag() {
     status->money = g_bag.gilda;
     g_bag.gilda = money;
     g_p2_bag_in_pack = !g_p2_bag_in_pack;
-    g_bag_in_pack_player = g_p2_bag_in_pack ? BodyBagOwner() : 0;
+    g_bag_in_pack_player = g_p2_bag_in_pack ? owner : 0;
     return true;
+}
+} // namespace
+
+bool MenuSwapP2Bag() {
+    // coop-six5 (M5): the bag of the body in scope, all of it (players 3-6 their own; the partner body's player 2's, as before). Before, the
+    // pack was the body's (PartnerPack) and the rest player 2's. DC_COOP_MUTATE=bodybag_partner (the twin of BodyBag): player 2's.
+    return OwnBags() && Status() != nullptr && SwapBagIn(BodyBag(), PartnerPack(), BodyBagOwner());
+}
+
+bool MenuSwapBag(int player) {
+    P2Bag &bag = BagOf(player);
+
+    return SwapBagIn(bag, PartnerPack(player), &bag == &BagOf(2) ? 2 : player);
 }
 
 bool MenuP2BagInPack() {

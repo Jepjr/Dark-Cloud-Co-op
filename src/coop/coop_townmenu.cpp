@@ -340,7 +340,7 @@ void ViewBegin() {
     }
     g_own.chara = status->cur_chara;
     status->cur_chara = (s8) member;
-    g_own.bag_swapped = MenuSwapP2Bag();
+    g_own.bag_swapped = MenuSwapBag(2); // (R3 lane D, Jep 11-28: her menu's, player 2's bag by number, as PartnerMember is hers)
 }
 
 void ViewEnd() {
@@ -351,7 +351,7 @@ void ViewEnd() {
     }
     status->cur_chara = (s8) g_own.chara;
     if (g_own.bag_swapped) {
-        MenuSwapP2Bag();
+        MenuSwapBag(2);
         g_own.bag_swapped = false;
     }
     g_own.chara = -1;

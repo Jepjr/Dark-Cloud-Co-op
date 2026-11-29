@@ -1231,7 +1231,9 @@ AreaLine AreaNotice(bool entered, int mover) {
     if (who == 1) {
         chara = mode == GAME_MODE_DUNGEON && UserStatus != nullptr ? (int) UserStatus->cur_chara : 0;
     } else {
-        chara = mode == GAME_MODE_DUNGEON ? coop::CurBody().loaded_chara : CoopTownPartnerMember();
+        // (R3 lane D, Jep 11-28: player 2's body record by number, slot 1, the one it always read, outside any scope. A gap, left for
+        // its own fix and row: a notice of players 3-6 in a dungeon names player 2's member, not their own slot's.)
+        chara = mode == GAME_MODE_DUNGEON ? coop::g_bodies[coop::PlayerSlot(2)].loaded_chara : CoopTownPartnerMember();
     }
 
     const std::string name = NetplayShownName(who);

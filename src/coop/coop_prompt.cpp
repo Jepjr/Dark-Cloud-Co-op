@@ -2197,7 +2197,11 @@ int MenuCharaChangeTaken(int wanted) {
         }
     }
 
-    if (!Enabled() || CurBody().loaded_chara < 0 || player < 0) {
+    // (R3 lane D, Jep 11-28: the menu is retail's, his page's, run by the game outside any scope: "the partner's" member below is
+    // player 2's body record, slot 1, the one it always read; players 3-6's are TradeHolder's.)
+    const Partner &two = g_bodies[PlayerSlot(2)];
+
+    if (!Enabled() || two.loaded_chara < 0 || player < 0) {
         return wanted;
     }
 
@@ -2205,7 +2209,7 @@ int MenuCharaChangeTaken(int wanted) {
     // (FullMenuLocalPick). coop-sametrade (Jep 11-24, same rules for everyone): his of any other player's member (2-6), not player 2's
     // alone: a member players 3-6 held was asked from his local menu on his copy alone (AskSwap below), the question open on one copy.
     // DC_COOP_MUTATE=pick_seat_holder_here (twin): asked here, as before.
-    const bool other_holds = wanted != player && (wanted == CurBody().loaded_chara || (TradeHolder(wanted, 0) >= 2 && !Mutated("pick_seat_holder_here")));
+    const bool other_holds = wanted != player && (wanted == two.loaded_chara || (TradeHolder(wanted, 0) >= 2 && !Mutated("pick_seat_holder_here")));
 
     if (FullMenuLocalPick(2, wanted) || (other_holds && FullMenuLocalPick(1, wanted))) {
         UserStatus->cur_chara = (s8) player;
@@ -2215,7 +2219,7 @@ int MenuCharaChangeTaken(int wanted) {
     // (coop-wave2: "the menus player 2 holds" (menu_owner 2, her claim of retail's menu) are retired: her menu is her own local one,
     // whose pick is FullMenuLocalPick's above.)
 
-    if (wanted == CurBody().loaded_chara && !Mutated("samechara")) {
+    if (wanted == two.loaded_chara && !Mutated("samechara")) {
         UserStatus->cur_chara = (s8) player;
         AskSwap(0, wanted);
         std::printf("coop: 1P's menu asks for the partner's %d; the player stays %d\n", wanted, player);
