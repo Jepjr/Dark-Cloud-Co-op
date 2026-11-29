@@ -726,16 +726,19 @@ bool SwapBagIn(P2Bag &g_bag, ITEM_PACK &pack, int owner) {
 }
 } // namespace
 
-bool MenuSwapP2Bag() {
-    // coop-six5 (M5): the bag of the body in scope, all of it (players 3-6 their own; the partner body's player 2's, as before). Before, the
-    // pack was the body's (PartnerPack) and the rest player 2's. DC_COOP_MUTATE=bodybag_partner (the twin of BodyBag): player 2's.
-    return OwnBags() && Status() != nullptr && SwapBagIn(BodyBag(), PartnerPack(), BodyBagOwner());
-}
-
+// coop-six5 (M5): player's bag, all of it (players 3-6 their own, player 2's). DC_COOP_MUTATE=bodybag_partner (the twin of BodyBag):
+// player 2's. R3 S11 (Jep 11-29): every caller names the player (MenuSwapP2Bag took the bag of the body in scope, whoever the scope was).
 bool MenuSwapBag(int player) {
+    if (player < 2 || player > kMaxPlayers) {
+        return false;
+    }
     P2Bag &bag = BagOf(player);
 
     return SwapBagIn(bag, PartnerPack(player), &bag == &BagOf(2) ? 2 : player);
+}
+
+bool MenuSwapBagBack() {
+    return MenuSwapBag(g_bag_in_pack_player);
 }
 
 bool MenuP2BagInPack() {

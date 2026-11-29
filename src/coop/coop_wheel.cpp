@@ -1432,8 +1432,11 @@ bool TownRingOpenFor(int player) {
 // passes the cursor): the same ring, of the members pad 2 may play in town; a pick reloads the town
 // partner on the next tick (TownMember follows CurOwn().choice). DC_COOP_MUTATE=townwheel keeps it
 // shut (twin).
-bool TownWheelHoldsPad() {
-    return (CurWheel().open && CurWheel().town) || (g_town_let_go == NetplayLinkTick() && g_town_let_go_slot == CurSlot());
+// R3 S11 (Jep 11-29): by the walker's number, not the scope's (its callers' town scopes, TownScopeIf, ask for the same player).
+bool TownWheelHoldsPad(int player) {
+    const Wheel &wheel = g_wheels[PlayerSlot(player)];
+
+    return (wheel.open && wheel.town) || (g_town_let_go == NetplayLinkTick() && g_town_let_go_slot == PlayerSlot(player));
 }
 
 // coop-six6 (wave 6 leftovers): the body in scope's town walker's, players 3-6's too (their town step, StepSeatTownBodies).

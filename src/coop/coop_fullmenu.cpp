@@ -472,7 +472,7 @@ void OwnerViewBegin(int owner) {
 
     g_full.player_chara = UserStatus->cur_chara;
     UserStatus->cur_chara = (s8) CurBody().loaded_chara;
-    g_full.bag_swapped = MenuSwapP2Bag();
+    g_full.bag_swapped = MenuSwapBag(owner);
     if (!g_full_view_logged) {
         g_full_view_logged = true;
         std::printf("coop-fullmenu: player %d's menu shows member %d (her bag %s)\n", owner, CurBody().loaded_chara, g_full.bag_swapped ? "swapped in" : "shared");
@@ -488,7 +488,7 @@ void OwnerViewEnd() {
 
     UserStatus->cur_chara = (s8) g_full.player_chara;
     if (g_full.bag_swapped) {
-        MenuSwapP2Bag();
+        MenuSwapBagBack();
         g_full.bag_swapped = false;
     }
     if (picked != CurBody().loaded_chara) {
@@ -1254,7 +1254,7 @@ void ApplyPoke(int player, const NetCommand &command, std::int64_t tick) {
         // pack; swapping again put his there and wrote her word over it, on her copy alone (his replay applied it outside any view).
         // DC_COOP_MUTATE=poke_view_swaps_again (twin): swapped whatever is in the pack, as before.
         if (MenuP2BagInPack() == CoopWorldsBagsSwapped() || Mutated("poke_view_swaps_again")) {
-            bag = MenuSwapP2Bag();
+            bag = MenuSwapBag(player);
         }
     }
 
@@ -1275,7 +1275,7 @@ void ApplyPoke(int player, const NetCommand &command, std::int64_t tick) {
 
     if (view_swapped) {
         if (bag) {
-            MenuSwapP2Bag();
+            MenuSwapBagBack();
         }
         UserStatus->cur_chara = chara;
     }

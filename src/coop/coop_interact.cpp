@@ -1894,8 +1894,11 @@ CCameraFollow *OpeningCamera() {
 
 bool PartnerPresenting() {
     // (coop-opt7: her effect on the others' copies is draw only; the world's is her presentation's kind)
-    return CurBody().busy > 0 || PresentKindOf(BodyPlayer()) != kPresentNone || (!PresentLocalOn() && g_atla != nullptr && g_atla->ticks > 0) ||
-           CurBody().key_stage > 0;
+    // (R3 S11, Jep 11-29: the game's player's own slot is no body: its presentation the kind's and the world's alone)
+    const bool body = !ScopeIsResident();
+
+    return (body && CurBody().busy > 0) || PresentKindOf(BodyPlayer()) != kPresentNone || (!PresentLocalOn() && g_atla != nullptr && g_atla->ticks > 0) ||
+           (body && CurBody().key_stage > 0);
 }
 
 // Her Atla's effect, and her chest's (its glow, retail's itemOpenSmallFx / itemOpenBigFx, and the item she holds up), on her

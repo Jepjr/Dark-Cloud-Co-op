@@ -693,7 +693,7 @@ void StepTest() {
 
     // (R3 S2b: a joiner copy too, one that caught up by the link's snapshot and loaded no state file: its replay is the group's ticks, so the
     // ops come on their link ticks there as on the others)
-    if (g_test.done || (force < 0 && picks == nullptr) || UserStatus == nullptr || (!NetplayStateFileLoaded() && !NetplayJoins()) || CurBody().loaded_chara < 0 ||
+    if (g_test.done || (force < 0 && picks == nullptr) || UserStatus == nullptr || (!NetplayStateFileLoaded() && !NetplayJoins()) || (ScopeIsResident() ? UserStatus->cur_chara < 0 : CurBody().loaded_chara < 0) ||
         !CoopPlainPlay() || BtEventMode != 0) {
         return;
     }

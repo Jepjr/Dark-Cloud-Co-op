@@ -1748,7 +1748,7 @@ void DunTestTick(std::int64_t tick) {
 
         std::fprintf(stderr, "duntest: swap at tick %lld: player %d, partner %d (%s)\n", (long long) tick, g_test.swap_player, g_test.swap_partner,
                      traded ? "traded" : "refused");
-    } else if (!g_test.put && clock >= g_test.at && CoopPlainPlay() && CurBody().chara != nullptr && g_test.floor == floor &&
+    } else if (!g_test.put && clock >= g_test.at && CoopPlainPlay() && !ScopeIsResident() && CurBody().chara != nullptr && g_test.floor == floor &&
                (!TestEnvOn("DC_COOP_DUNTEST_SWAP") ||
                 (g_test.swapped && UserStatus->cur_chara == g_test.swap_player && CurBody().loaded_chara == g_test.swap_partner))) {
         g_test.put = true;

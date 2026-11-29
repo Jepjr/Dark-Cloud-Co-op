@@ -83,7 +83,7 @@
 #include "coop/coop_wheel.hpp"
 #include "coop/coop_spawn.hpp"
 #include "coop/coop_interact.hpp" // coop-doorprompt: the picker at the cave door
-#include "coop/coop_menu.hpp"     // coop-roomevent: MenuSwapP2Bag
+#include "coop/coop_menu.hpp"     // coop-roomevent: MenuSwapBag
 #include "gamepad.hpp"       // coop-roomevent: PadUpdateFrom
 #include "mathutil.hpp"           // coop-doorfix: AngleInterpolate
 #include "menu_draw.hpp"          // coop-doorfix: set2DSpriteC4 (the user's fade)
@@ -5403,7 +5403,7 @@ std::optional<coop::SoundOwner> g_room_event_sound;
 
 void RoomEventStepIn() {
     std::swap(GamePad, g_room_event.pad);
-    g_room_event.bag_in = MenuSwapP2Bag();
+    g_room_event.bag_in = MenuSwapBag(g_room_event.player); // (R3 S11: the event's player's, by number)
     g_room_event.pad_in = true;
     if (!Mutated("hertalk_sound_everyone")) {
         g_room_event_sound.emplace(g_room_event.player, true); // coop-small2: the event's player's
@@ -5415,7 +5415,7 @@ void RoomEventStepOut() {
         return;
     }
     if (g_room_event.bag_in) {
-        MenuSwapP2Bag();
+        MenuSwapBagBack();
         g_room_event.bag_in = false;
     }
     std::swap(GamePad, g_room_event.pad);
@@ -8819,7 +8819,7 @@ bool CoopTownWalkerPadFree(int player) {
     }
     coop::BodyScope body(coop::BodySlotOf(player));
 
-    return !CoopTownWalkerMenuHoldsPad(player) && !CoopGeoramaWalkerBuilds(player) && !coop::TownWheelHoldsPad() && !CoopTownCaveActs(player) &&
+    return !CoopTownWalkerMenuHoldsPad(player) && !CoopGeoramaWalkerBuilds(player) && !coop::TownWheelHoldsPad(player) && !CoopTownCaveActs(player) &&
            !CoopSysMesHolds(player) && !coop::TownNoteHolds(player) && (coop::TownNoteHeldAfter(player) & kInputCross) == 0;
 }
 
@@ -8836,7 +8836,7 @@ bool CoopTownHerPadFree() {
         return true;
     }
 
-    return !CoopP2TownMenuHoldsPad() && !CoopP2Building() && !coop::TownWheelHoldsPad() && !CoopTownCaveActs(2) && // (coop-doorfix: nor her act)
+    return !CoopP2TownMenuHoldsPad() && !CoopP2Building() && !coop::TownWheelHoldsPad(2) && !CoopTownCaveActs(2) && // (coop-doorfix: nor her act)
            !CoopSysMesHolds(2) &&                                                                          // (coop-eventslots: nor her own message)
            !coop::TownNoteHolds(2) && (coop::TownNoteHeldAfter(2) & kInputCross) == 0; // (coop-cavehold: nor her door message, nor its Cross)
 }
@@ -8858,7 +8858,7 @@ static void HerHeldCrossTrace() {
 
     std::fprintf(stderr, "coop-town: player 2's Cross kept from the world at link tick %lld (menu %d pause %d georama %d wheel %d picker %d)\n",
                  (long long) NetplayLinkTick(), (int) CoopP2TownMenuOn(), (int) CoopP2TownPaused(), (int) CoopP2Building(),
-                 (int) coop::TownWheelHoldsPad(), (int) coop::TownDoorPickHeldFor(2));
+                 (int) coop::TownWheelHoldsPad(2), (int) coop::TownDoorPickHeldFor(2));
     std::fflush(stderr);
 }
 
@@ -9936,7 +9936,7 @@ static void TownWalkerStep(int player, bool stand) {
             ring_pad.connected = true;
         }
         coop::StepTownWheel(ring_pad, CurTown().loaded);
-        if (coop::TownWheelHoldsPad()) {
+        if (coop::TownWheelHoldsPad(player)) {
             pad.buttons = 0;
             pad.left_x = pad.left_y = 128;
         }
@@ -16295,7 +16295,7 @@ int CoopTownPlayerEventAt(int index) {
 // The bag the running event's script reads (its rod check): player index's own (coop_menu's swap with the game's pack, for the player
 // whose bag P2Bag keeps), the game's for the game's player. Returns whether it was swapped (swap back with the same call).
 bool CoopTownEventBagSwap(int index) {
-    return index > 0 && index == coop::OwnBagPlayer() - 1 ? MenuSwapP2Bag() : false;
+    return index > 0 && index == coop::OwnBagPlayer() - 1 ? MenuSwapBag(index + 1) : false;
 }
 
 // coop-eventslots: player index's own body's texture block (the game's player: retail's main character's, 8; a walker: its own).

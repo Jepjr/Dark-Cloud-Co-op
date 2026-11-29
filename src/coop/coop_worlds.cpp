@@ -19,6 +19,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <optional>
 #include <unordered_map>
 #include <string>
 #include <unordered_set>
@@ -15192,24 +15193,37 @@ void StoryRoleTick() {
 // its auto-start markers for the game's player alone, so player 2 could walk past floor 8's duel. Any player on the floor
 // starts it now (Jep 11-13: whoever reaches the duel's trigger first). DC_WORLDS_MUTATE=story_trigger_p1 (twin): the game's
 // player alone, as retail.
+// R3 S11 (Jep 11-29, same rules for everyone): every player on the floor but the game's player, each in its own body's scope, lowest
+// number first (every copy alike). It asked player 2's body alone (the partner slot by number): players 3-6 walked past the duel, and on a
+// copy whose game's player is player 2 it read that player's own slot (no body: the runtime lint's "resident's body"). DC_WORLDS_MUTATE=
+// story_marker_p2 (twin): player 2's alone, as before.
 CDungeonEventData *CoopWorldsStoryMarkerByOther() {
-    coop::BodyScope two(coop::PlayerSlot(2)); // (R3 lane D, Jep 11-28: the partner slot, player 2's, as it always read out of any scope)
-
-    if (!On() || g_state.apart || mode != GAME_MODE_DUNGEON || NowEventMan == nullptr || coop::CurBody().chara == nullptr || !coop::ZonePlayerOnFloor(1) ||
-        Mutated("story_trigger_p1")) {
+    if (!On() || g_state.apart || mode != GAME_MODE_DUNGEON || NowEventMan == nullptr || Mutated("story_trigger_p1")) {
         return nullptr;
     }
+    const bool twin = Mutated("story_marker_p2"); // (the twin's players: 2 to 2)
 
-    sceVu0FVECTOR      at = {coop::CurBody().pos[0], coop::CurBody().pos[1], coop::CurBody().pos[2], 1.0f};
-    CDungeonEventData *state = NowEventMan->SearchDataSlotPos2(at);
+    for (int player = twin ? 2 : 1; player <= (twin ? 2 : coop::kMaxPlayers); player++) {
+        if (!twin && (player == coop::ResidentPlayer() || !coop::PlayerBodyPlays(player))) {
+            continue;
+        }
+        coop::BodyScope body(coop::PlayerSlot(player));
 
-    if (state == nullptr || state->event == nullptr || state->event->fade == 0 || state->event->script_no < 0 || !StoryNeedsToan(state->event->script_no)) {
-        return nullptr;
+        if ((!twin && coop::ScopeIsResident()) || coop::CurBody().chara == nullptr || !coop::ZonePlayerOnFloor(player - 1)) {
+            continue;
+        }
+        sceVu0FVECTOR      at = {coop::CurBody().pos[0], coop::CurBody().pos[1], coop::CurBody().pos[2], 1.0f};
+        CDungeonEventData *state = NowEventMan->SearchDataSlotPos2(at);
+
+        if (state == nullptr || state->event == nullptr || state->event->fade == 0 || state->event->script_no < 0 || !StoryNeedsToan(state->event->script_no)) {
+            continue;
+        }
+        std::fprintf(stderr, "worlds: story marker %d (%s) reached by player %d at (%.0f %.0f %.0f): it starts\n", state->event->script_no,
+                     state->event->name, player, at[0], at[1], at[2]);
+        std::fflush(stderr);
+        return state;
     }
-    std::fprintf(stderr, "worlds: story marker %d (%s) reached by player 2 at (%.0f %.0f %.0f): it starts\n", state->event->script_no, state->event->name, at[0],
-                 at[1], at[2]);
-    std::fflush(stderr);
-    return state;
+    return nullptr;
 }
 
 // pt1111c (Jep's 11-11 playtest, item 19: the tester's copy crashed as Seda's duel began on Divine Beast Cave floor 8). Cause, from
@@ -17713,7 +17727,9 @@ bool CoopWorldsFloorBecomePartner() {
         return true;
     }
     // (coop-stayer36c: the stayer's own body becomes the partner, its slot on every copy: player 3 staying on a floor wrote player 2's)
-    coop::BodyScope pair(!Mutated("floor_partner_slot_two") ? coop::PairBodySlot() : coop::CurSlot());
+    // (R3 S11, Jep 11-29: the twin's slot named, player 2's: called outside any scope (the link's handshake), its CurSlot() read
+    // the slot an unscoped read gives, slot 1)
+    coop::BodyScope pair(!Mutated("floor_partner_slot_two") ? coop::PairBodySlot() : coop::PlayerSlot(2));
 
     if (!FloorRolesSwap(her, member, at, rotation[1], toan, yaw, in_scene, "her floor merge", known ? "" : " (his place not heard: beside her)")) {
         return false;
@@ -18106,9 +18122,22 @@ static void WalkInTest() {
     const bool apart = std::strcmp(who, "apart") == 0;
     const bool trade = std::strcmp(who, "trade") == 0;
     const bool partner = std::strcmp(who, "partner") == 0;
+    // (R3 S11, Jep 11-29: partner:<flag>:<link tick>:<player>: that player's body on the marker, players 2-6 (2 when left out), in its
+    // own scope; the trade's pair reads player 2's, the fixture's Xiao)
+    int on_marker = 2;
+
+    if (std::sscanf(spec, "%*[a-z]:%*d:%*d:%d", &on_marker) != 1 || on_marker < 2 || on_marker > coop::kMaxPlayers) {
+        on_marker = 2;
+    }
+    std::optional<coop::BodyScope> pair_body; // (the pair's hooks alone: the others' BecomeMember outside any, as before)
+
+    if (trade || partner) {
+        pair_body.emplace(coop::PlayerSlot(partner ? on_marker : 2));
+    }
+
     if (stage == 0 && (trade || partner) &&
-        (coop::CurBody().chara == nullptr || coop::CurBody().loaded_chara != CHARA_XIAO || UserStatus->cur_chara != CHARA_TOAN)) {
-        return; // (the fixture's pair: Toan and her Xiao, both up)
+        (coop::CurBody().chara == nullptr || (coop::CurBody().loaded_chara != CHARA_XIAO && on_marker == 2) || UserStatus->cur_chara != CHARA_TOAN)) {
+        return; // (the fixture's pair: Toan and her Xiao, both up; another player's body up)
     }
 
     if (stage == 0 && apart && !(g_state.apart && UserStatus->cur_chara != CHARA_TOAN)) {
@@ -18172,8 +18201,8 @@ static void WalkInTest() {
             sceVu0CopyVector(coop::CurBody().pos, her);
             coop::CurBody().chara->frame->SetPosition(her);
             coop::CurBody().chara->SetPosition(her);
-            std::fprintf(stderr, "worlds: test: walk-in: player 2 (chara %d) put on event %d's marker at (%.0f %.0f), player 1 (chara %d) away at (%.0f %.0f)\n",
-                         coop::CurBody().loaded_chara, (int) slot->event->script_no, slot->pos[0], slot->pos[2], (int) UserStatus->cur_chara, away[0], away[2]);
+            std::fprintf(stderr, "worlds: test: walk-in: player %d (chara %d) put on event %d's marker at (%.0f %.0f), player 1 (chara %d) away at (%.0f %.0f)\n",
+                         on_marker, coop::CurBody().loaded_chara, (int) slot->event->script_no, slot->pos[0], slot->pos[2], (int) UserStatus->cur_chara, away[0], away[2]);
             std::fflush(stderr);
             stage = 3;
             return;

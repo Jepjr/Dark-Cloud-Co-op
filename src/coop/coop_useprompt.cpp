@@ -575,7 +575,7 @@ void Chosen(int row) {
             MessageBy by(g_who); // coop-itemprompt: on the user's screen only
             // (her bag swapped in brings her overflow flag with it; a party item of hers (a weapon, an attachment) keeps the
             // party's flag aside, so a pick of hers past the room opens her menu, not player 1's)
-            const bool swapped = hers && MenuSwapP2Bag();
+            const bool swapped = hers && MenuSwapBag(g_who);
             // DC_COOP_MUTATE=shared_overflow_party_flag (twin): her pick of a party item past the room sets the party's flag, so
             // player 1's menu opens for it.
             const bool aside = g_who != 1 && !swapped && !Mutated("shared_overflow_party_flag");
@@ -591,7 +591,7 @@ void Chosen(int row) {
                 status->overflow_flag = kept;
             }
             if (swapped) {
-                MenuSwapP2Bag();
+                MenuSwapBagBack();
             }
             if (g_who != 1 && over && (swapped || aside)) {
                 PartnerOverflowSet(g_who);

@@ -226,7 +226,7 @@ void ResidentTrace() {
     for (int p = 1; p <= kMaxPlayers; p++) {
         BodyScope body(PlayerSlot(p));
 
-        drawn[p - 1] = CurBody().chara != nullptr && CurBody().visible ? CurBody().loaded_chara : -1;
+        drawn[p - 1] = !ScopeIsResident() && CurBody().chara != nullptr && CurBody().visible ? CurBody().loaded_chara : -1; // (R3 S11, Jep 11-29: the game's player's own slot is no body: -1)
     }
     std::snprintf(line, sizeof line,
                   "resident %d own %d mode %d apart %d joins %d merge_in %d game_player %d partner_player %d cur_chara %d members %d %d %d %d %d %d shown %d "

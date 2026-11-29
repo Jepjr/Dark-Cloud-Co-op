@@ -1255,7 +1255,7 @@ void PromptApartTradeTick() {
     if (apart_ask && !apart_said && CoopWorldsApart()) {
         apart_said = true;
         std::fprintf(stderr, "coop-test: apart ask: apart here (player %d's copy, task %d, partner member %d, choice %d)\n", NetplayLocalPlayer(),
-                     (int) gameTask, CurBody().loaded_chara, CurOwn().choice);
+                     (int) gameTask, !ScopeIsResident() ? CurBody().loaded_chara : UserStatus != nullptr ? (int) UserStatus->cur_chara : -1, CurOwn().choice); // (R3 S11, Jep 11-29: the game's player's own slot is no body: its member the game's)
     }
 
     // (coop-memberowner: no word of the other's member after 600 apart ticks, said once: the apart_other_unknown twin's stop)

@@ -26,7 +26,7 @@ void CloseWheel(const char *how = "closed"); // how: for its log line (coop-whee
 // Pad 2's wheel in town: coop_town calls it each tick of walking with the town partner's member.
 bool StepTownWheel(const InputPadState &pad, int loaded);
 // coop-menucross: her town wheel has her pad (open, or closed on this link tick: its Cross or Circle is the wheel's).
-bool TownWheelHoldsPad();
+bool TownWheelHoldsPad(int player); // (R3 S11: the walker's, players 2-6, by number)
 
 // Session reset (CoopResetForSession): closed, as at the start of a session.
 void WheelResetForSession();
