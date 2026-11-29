@@ -1484,7 +1484,8 @@ COOP_STATE("dialog", .order = 110, .extra_id = kExtraDialog,
 // each copy's (COOP_LOCAL), so the apply leaves this copy's pointers as they were: no keep-own pair).
 COOP_STATE("partner camera", .order = 120, .extra_id = kExtraPartnerCamera,
            .extra = [](std::size_t *size) -> unsigned char * {
-               CCameraFollow *camera = coop::CoopCameraObject();
+               coop::BodyScope two(coop::PlayerSlot(2)); // (R3 S11, Jep 11-28: player 2's camera by number, slot 1, the one it read in no scope)
+               CCameraFollow  *camera = coop::CoopCameraObject();
                *size = sizeof *camera;
                return reinterpret_cast<unsigned char *>(camera);
            });

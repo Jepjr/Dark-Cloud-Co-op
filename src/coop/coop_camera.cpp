@@ -4162,6 +4162,10 @@ int LeadBeamTick() {
     if (clock < 0) {
         return -1;
     }
+    // (R3 S11, Jep 11-28: the lead's place in the order beside the pair partner's member, as the pair partner's step reads it; it read the
+    // body of no scope, slot 1, from the player's draw)
+    BodyScope pair(PlayerSlot(NetplayPairPartner()));
+
     return clock - (EntranceTogether() ? EntranceTogetherOffset(EntranceLeadChara()) : 0);
 }
 
@@ -4186,22 +4190,34 @@ bool BeamHides(int beam_tick) {
 
 // coop-entrance2 (the forest's step, kForestOrderStep): one waiting for its own start is not drawn: together, the lead or the partner
 // held before its stairs motion (StandBesideArrival's g_wait_hidden); a walker in the entrance window held at its start (rule 3's
-// shift). DC_COOP_MUTATE=entrance_wait_drawn (twin): drawn while waiting, as before.
-bool EntranceWaitHidden(bool lead) {
+// shift). DC_COOP_MUTATE=entrance_wait_drawn (twin): drawn while waiting, as before. (R3 S11, Jep 11-28: the lead's and the body in scope's
+// as two: the lead's is asked from the player's draw, in no scope, and reads no body.)
+static bool EntranceWalkHeld() {
+    return EntranceWalkOn() && (g_arrival_walk.tick <= EntranceWalkDelay() || !g_arrival_walk.stepped); // (round 6: and held at its start)
+}
+
+static bool EntranceLeadWaitHidden() {
     if (CoopMutate("entrance_wait_drawn")) {
         return false;
     }
-    if (EntranceWalkOn() && (g_arrival_walk.tick <= EntranceWalkDelay() || !g_arrival_walk.stepped)) { // (round 6: and held at its start)
-        const bool walker_partner = WalkerIsBodyInScope() || EntranceWalkByPartner();
-
-        // (the lead held is player 1's walk alone: a seat's walk held at its start hides that seat, never him)
-        return lead ? g_arrival_walk.player == 1 && !EntranceWalkByPartner() : walker_partner;
+    if (EntranceWalkHeld()) {
+        return g_arrival_walk.player == 1 && !EntranceWalkByPartner(); // (the lead held is player 1's walk alone: a seat's hides that seat)
     }
-    return FloorIntro() && g_wait_hidden[lead ? 0 : 1];
+    return FloorIntro() && g_wait_hidden[0];
+}
+
+static bool EntranceBodyWaitHidden() {
+    if (CoopMutate("entrance_wait_drawn")) {
+        return false;
+    }
+    if (EntranceWalkHeld()) {
+        return WalkerIsBodyInScope() || EntranceWalkByPartner();
+    }
+    return FloorIntro() && g_wait_hidden[1];
 }
 
 bool EntranceLeadHidden() {
-    if (EntranceWaitHidden(true)) {
+    if (EntranceLeadWaitHidden()) {
         return true;
     }
     if (!MoonOpening()) {
@@ -4214,7 +4230,7 @@ bool EntranceLeadHidden() {
 }
 
 bool EntrancePartnerHidden() {
-    if (EntranceWaitHidden(false)) {
+    if (EntranceBodyWaitHidden()) {
         return true;
     }
     if (!MoonOpening()) {

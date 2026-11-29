@@ -529,8 +529,9 @@ void ApplyPick(int player, const NetCommand &command, std::int64_t tick) {
     const int his = g_full.player_chara >= 0 ? g_full.player_chara : UserStatus->cur_chara;
 
     if (player == 1) {
-        // (coop-sametrade: a member any other player holds is asked of them, as player 2's was)
-        if (picked != CurBody().loaded_chara && PromptTradeHolder(picked, 0) < 1) {
+        // (coop-sametrade: a member any other player holds is asked of them, as player 2's was. R3 S11, Jep 11-28: player 2's member by
+        // number, the one this read in no scope: a command's handler runs in none)
+        if (picked != g_bodies[PlayerSlot(2)].loaded_chara && PromptTradeHolder(picked, 0) < 1) {
             std::printf("coop-localmenu: player 1's pick of member %d: not carried by a command yet\n", picked);
             return;
         }
@@ -549,6 +550,8 @@ void ApplyPick(int player, const NetCommand &command, std::int64_t tick) {
     // plays, that player asked (his by the member his menu's view kept); else Pickable and free, taken (SetPick), or refused out loud.
     // DC_COOP_MUTATE=pick_paths_two (twin): player 2's pick by its old path, as before.
     if (player == 2 && Mutated("pick_paths_two")) { // sixlint: the twin's old path, player 2's alone
+        BodyScope two(PlayerSlot(2)); // (R3 S11: player 2's body, as the default scope gave it)
+
         if (picked != CurBody().loaded_chara) {
             if (picked == his || PromptTradeHolder(picked, 1) >= 2) {
                 AskSwap(1, picked);

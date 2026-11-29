@@ -541,6 +541,10 @@ void SayUnscoped(const char *what, const void *from) {
 
         std::snprintf(line, sizeof line, "scope: LINT: %s read %s at rva 0x%llx\n", what, where, (unsigned long long) (reinterpret_cast<std::uintptr_t>(from) - base));
         std::fputs(line, stderr);
+        // (R3 S11, Jep 11-29: the lint folder's line also says when, the link tick and whom the game's globals hold: a place read once, at
+        // a moment a green run's log no longer shows)
+        std::snprintf(line + std::strlen(line) - 1, sizeof line - std::strlen(line) + 1, " at link tick %lld, resident %d\n",
+                      (long long) NetplayLinkTick(), ResidentPlayer());
         LintLog(line);
     }
 }
