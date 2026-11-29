@@ -86,23 +86,18 @@ void CoopDraw();
 // Draws the partner's life bar and name under the player's status; y is the status panel's slide-in.
 void CoopDrawHud(int y);
 
-// coop: gaps2
-// The mini-map's second player: false unless the partner is on the floor; else where it stands, the
-// way it faces, and whether it is this copy's own player (a linked copy B). Draw only.
-bool CoopMiniMapPartner(float *pos, float *yaw, bool *own, int *player);
-
 // coop: minimap
 // The other copy's player's arrow on the map (Jep's "different color minimap icons"): true and the vertex
 // colour it takes; this copy's own keeps retail's. DC_COOP_MUTATE=maparrows: false, one colour for both.
 bool CoopMiniMapOtherColour(unsigned char *red, unsigned char *green, unsigned char *blue);
 bool CoopMiniMapArrowColour(bool other, unsigned char *red, unsigned char *green, unsigned char *blue); // coop-uinotice
-// coop-six wave 2d: body slot's place, heading and its player's colour for the floor map's arrow (slots 2-5: players 3-6, only
-// while a test seat plays them and their body is on the floor); false otherwise.
-bool CoopMiniMapBody(int slot, float *pos, float *yaw, unsigned char *red, unsigned char *green, unsigned char *blue);
+// coop-six wave 2d, coop-sixfold: player p's arrow on the floor map (slot p - 1, players 2-6): its body's place and heading while it
+// plays on this floor and is not the game's player (whose arrow is retail's); false otherwise. Draw only.
+bool CoopMiniMapBody(int slot, float *pos, float *yaw);
 // With DC_COOP_MAPARROWS, every frame the map draws: where its arrows went (logical 640x480, -1 for
 // none), this copy's own and the other's, for the minimap test's frame check.
 void CoopMiniMapArrows(int own_x, int own_y, int other_x, int other_y);
-// coop-six6 (Jep's player-colour rule): an arrow's colour by its own player; this copy's own slot when it plays 3-6 (its arrow last);
+// coop-six6 (Jep's player-colour rule): an arrow's colour by its own player; this copy's own body's slot, players 2-6 (its arrow last);
 // the draw order's test line (DC_COOP_TEST_MAP_ORDER).
 bool CoopMiniMapArrowColourOf(int player, bool other, unsigned char *red, unsigned char *green, unsigned char *blue);
 int  CoopMiniMapOwnSlot();

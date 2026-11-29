@@ -7,6 +7,7 @@
 #include "coop/coop_perf.hpp"
 #include "coop/coop_split.hpp" // coop-splitscreen: SplitSameScreen (the party blocks)
 #include "coop/coop_partyhud.hpp" // coop-six5 U6: the party rows (Jep's A2)
+#include "coop/coop_player.hpp" // coop-sixfold: ResidentPlayer (the game's player's arrow is retail's)
 #include <cstdint>
 #include "coop/netplay.hpp"
 
@@ -1177,37 +1178,6 @@ void CoopCharaWheelMark(int chara, float x, float y, int alpha) {
 }
 
 // coop: gaps2
-// The mini-map's second player: where the partner stands and the way it faces, while it is on the
-// floor, for the arrow (marker on the aerial map) the map draws for it beside the player's; and whether
-// this copy's own player is the partner (a linked copy B), so a map that follows its player follows it.
-// Draw only. DC_COOP_MUTATE=minimap: the player alone, as before.
-// R3 S5 (Jep 11-27): "the partner" is the pair partner (NetplayPairPartner, the body the step steps beside the player; the seats' arrows are
-// CoopMiniMapBody's), read in its scope: it read slot 1 outside any, so with player 3 the pair partner (player 2 gone) no arrow
-// showed it anywhere. own: this copy's player is it; player: its number (the arrow's colour and note). DC_COOP_MUTATE=minimap_partner_slot (twin): slot 1, as before.
-bool CoopMiniMapPartner(float *pos, float *yaw, bool *own, int *player) {
-    const bool old = Mutated("minimap_partner_slot");
-    BodyScope  pair(PlayerSlot(old ? 2 : NetplayPairPartner())); // (by number, alike on every copy; the twin's: player 2's)
-
-    // (R3 S11, Jep 11-29: the pair partner the game's player, a joiner's copy apart: no second arrow; the map draws the game's player's own)
-    if (!Enabled() || ScopeIsResident() || !CurBody().visible || CurBody().loaded_chara < 0 || CurBody().chara == nullptr || Mutated("minimap")) {
-        return false;
-    }
-
-    sceVu0CopyVector(pos, CurBody().pos);
-    *yaw = atan2f(CurBody().heading[0], CurBody().heading[2]);
-    *own = old ? NetplayLocalPlayer() == 2 : PresentsOwnBody() && OwnSlot() == CurSlot();
-    *player = BodyPlayer();
-
-    static int log_wait = 0;
-
-    if (TestEnv("DC_COOP_DEBUG") != nullptr && --log_wait <= 0) {
-        log_wait = 60;
-        std::printf("coop-debug: minimap marks p2 at (%.0f %.0f)%s\n", pos[0], pos[2], *own ? ", its own" : "");
-    }
-
-    return true;
-}
-
 // coop: minimap
 // Teal: retail's pink arrow (about 244 142 226) comes out near 30 255 255, far from it and from the
 // monsters' red dots. Draw only, the same on both copies.
@@ -1226,31 +1196,39 @@ bool CoopMiniMapOtherColour(unsigned char *red, unsigned char *green, unsigned c
 
 // coop-uinotice (Jep's 2026-10-30 playtest, item 18: fixed colours per player on both screens): player 1's arrow keeps retail's
 // pink and player 2's is teal (CoopMiniMapOtherColour's) over its dot, on either copy, so each player is one colour to both.
-// other: the arrow is the other copy's player's. True when the arrow takes the teal (and r, g, b are set). DC_COOP_MUTATE=
-// arrows_by_viewer (twin): the other copy's arrow teal, each copy's own pink, as before.
-bool CoopMiniMapBody(int slot, float *pos, float *yaw, unsigned char *red, unsigned char *green, unsigned char *blue) {
-    if (slot < 2 || slot >= coop::kMaxPlayers || !NetplaySeatPlays(slot + 1) || Mutated("maparrows")) {
+// coop-sixfold (R3 goal 3, Jep 11-29): player p's arrow on the floor map (slot p - 1, players 2-6), all by the one rule: where its body
+// stands and the way it faces, while it plays on this floor (the pair partner, or a seat: NetplaySeatPlays) and is not the game's player
+// (whose arrow is retail's own, at player_dst). The floor map draws every player's in one loop, its own player's last, on top
+// (CoopMiniMapOwnSlot), each in its player's colour (DrawArrow: CoopMiniMapArrowColourOf). It folds the pair partner's entry
+// (CoopMiniMapPartner, R3 S5's: the pair partner's body in its scope) and players 3-6's (this one, slots 2-5 alone). Draw only.
+// DC_COOP_MUTATE=minimap (twin): no body's arrow, the game's player's alone, as before; maparrows: the same (the seats' twin);
+// minimap_partner_slot: player 2 taken as the pair partner, as before (player 3 the pair partner: no arrow).
+bool CoopMiniMapBody(int slot, float *pos, float *yaw) {
+    const int player = slot + 1;
+    const int pair = Mutated("minimap_partner_slot") ? 2 : NetplayPairPartner(); // (NetplaySeatPlays leaves the pair partner out)
+
+    if (!Enabled() || slot < 1 || slot >= coop::kMaxPlayers || (player != pair && !NetplaySeatPlays(player)) || Mutated("minimap") ||
+        Mutated("maparrows")) {
         return false;
     }
-    const coop::Partner &body = coop::g_bodies[slot];
+    BodyScope scope(slot);
 
-    if (!body.visible || body.chara == nullptr) {
+    if (ScopeIsResident() || !CurBody().visible || CurBody().loaded_chara < 0 || CurBody().chara == nullptr) {
         return false;
     }
     float rotation[4];
 
-    body.chara->frame->GetRotation(rotation);
-    std::memcpy(pos, body.pos, sizeof(float) * 4);
+    CurBody().chara->frame->GetRotation(rotation);
+    std::memcpy(pos, CurBody().pos, sizeof(float) * 4);
     *yaw = rotation[1];
-    const coop::PlayerRgb colour = coop::PlayerColour(slot + 1);
-
-    *red = colour.r;
-    *green = colour.g;
-    *blue = colour.b;
+    if (static int log_wait[coop::kMaxPlayers] = {}; TestEnv("DC_COOP_DEBUG") != nullptr && --log_wait[slot] <= 0) {
+        log_wait[slot] = 60;
+        std::printf("coop-debug: minimap marks p%d at (%.0f %.0f)\n", player, pos[0], pos[2]);
+    }
     // (every 60th frame it is drawn: where the arrow stood, for the test)
     if (static int drawn[coop::kMaxPlayers] = {}; TestEnvOn("DC_COOP_TEST_MAP_BODIES") && drawn[slot]++ % 60 == 0) {
-        std::fprintf(stderr, "coop-hud: player %d's arrow on the floor map at (%.0f %.0f), %s\n", slot + 1, pos[0], pos[2],
-                     coop::PlayerColourName(slot + 1));
+        std::fprintf(stderr, "coop-hud: player %d's arrow on the floor map at (%.0f %.0f), %s\n", player, pos[0], pos[2],
+                     coop::PlayerColourName(player));
     }
     return true;
 }
@@ -1306,11 +1284,13 @@ bool CoopMiniMapArrowColourOf(int player, bool other, unsigned char *red, unsign
     return true;
 }
 
-// coop-six6: this copy's own body slot when it plays players 3-6 (its arrow drawn last, on top), -1 else.
+// coop-six6: this copy's own player's body slot while its body is not the game's player (players 2-6 on their copy: its arrow drawn last,
+// on top), -1 else (the game's player's arrow, retail's, is then its own). coop-sixfold: player 2's copy too (the pair entry's "own").
+// DC_COOP_MUTATE=arrows_own_under (twin): -1, its own arrow drawn under the others', as before.
 int CoopMiniMapOwnSlot() {
-    const int own = NetplayLocalPlayer();
+    const int own = coop::OwnSlot();
 
-    return own >= 3 && own <= coop::kMaxPlayers && !Mutated("arrows_own_under") ? own - 1 : -1;
+    return own > 0 && own != coop::ResidentPlayer() - 1 && !Mutated("arrows_own_under") ? own : -1;
 }
 
 // coop-six6 test hook (DC_COOP_TEST_MAP_ORDER=1): the order this frame's arrows were drawn in and each one's colour, once every 60th frame.
