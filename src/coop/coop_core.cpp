@@ -3175,6 +3175,14 @@ void CoopStep(bool playing) {
                     CurBody().stand_in_life[3], CurBody().stand_in_life[4], CurBody().stand_in_life[5]);
     }
 
+    // (R3 S11 test line, DC_COOP_TEST_LIVES: the pair partner's step about to step the game's player's own record, its member the globals'
+    // (no swap, no story role, no walk-in of his in her scene - coop-entrwin's EntranceWalkByPartner, his member loaded there - which put
+    // another player's body in its slot): test_descent's scene handover row)
+    if (static const bool lives = TestEnvOn("DC_COOP_TEST_LIVES");
+        lives && NetplayPairPartner() == ResidentPlayer() && ActorSwapped() < 0 && CoopWorldsStoryOwner() == 0 && !EntranceWalkByPartner()) {
+        std::fprintf(stderr, "coop-step: tick %lld: the pair partner's step steps player %d's body, the game's player\n", (long long) NetplayLinkTick(),
+                     NetplayPairPartner());
+    }
     NewFloorCheck();     // coop-party
     StepSeatBodies(playing); // coop-six wave 2c: players 3-6's bodies (test seats only)
 

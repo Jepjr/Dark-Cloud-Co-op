@@ -17477,8 +17477,16 @@ static void GroupResidentTick() {
     now = want;
 }
 
+// R3 S11 (Jep 11-29): a copy linked is not apart for her scene: a merge under way (its catch-up, then its lockstep from J, which goes in
+// still apart, the merge placing at J+1: coop-soakapart) runs with the link up; a split takes it down. The copy that stayed on the floor
+// is "apart" until the worlds merge, and there her scene was not hers, so its floor step stepped the pair partner's body, her own record
+// while her member is the game's player (Load, its place beside the player, its new-floor reset, its arrival camera) through the
+// merge's ticks, where the other copy, taking her state set, held it. (Her merge's state-in flag alone, coop-b9arrive's, clears at the
+// lockstep: J and J+1 still stepped.) DC_WORLDS_MUTATE=scene_owner_merging_apart (twin): apart until the worlds merge, as before.
 int CoopWorldsSceneOwner() {
-    return coop::g_scene_handover.due != 0 && On() && !g_state.apart && mode == GAME_MODE_DUNGEON ? 2 : 0;
+    const bool apart = g_state.apart && (!NetplayLinkUp() || Mutated("scene_owner_merging_apart"));
+
+    return coop::g_scene_handover.due != 0 && On() && !apart && mode == GAME_MODE_DUNGEON ? 2 : 0;
 }
 
 // At her scene's end (a tick of play, the event over), on both copies alike: the change her floor merge held. Split apart in
