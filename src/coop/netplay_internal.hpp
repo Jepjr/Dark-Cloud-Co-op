@@ -2193,6 +2193,7 @@ constexpr std::uint64_t kExtraTalks = 0xC0000008u;      // opt8: every player's 
 constexpr std::uint64_t kExtraScriptMenu = 0xC0000009u; // coop-small2 (9 in train 56: opt8 has 8): a script's menu open, carried local (CoopScriptMenuSyncBytes)
 constexpr std::uint64_t kExtraQuests = 0xC000000Au;     // coop-pt1111e: the quests' progress (QuestsPartTake's text, its length first)
 constexpr std::uint64_t kExtraDialog = 0xC000000Bu;     // coop-pt1111e: the dialog framework's sessions and windows (SnapDialogFill)
+constexpr std::uint64_t kExtraClockWord = 0xC000000Du;  // boxclock: the lone town clock's recording word as the set was taken (CoopTownClockWordBytes)
 constexpr std::uint64_t kExtraUraOpen = 0xC000000Cu;    // coop-choosing: the floors whose back half is unlocked (coop::UraOpenBytes)
 std::vector<SnapshotExtra> SnapExtras();
 extern bool g_state_file_applying;

@@ -1554,6 +1554,9 @@ COOP_STATE("open gates", .order = 200, .extra_id = kExtraOpenGates, .extra = [](
 });
 // coop-choosing: the back halves unlocked, as the open gates.
 COOP_STATE("ura open", .order = 210, .extra_id = kExtraUraOpen, .extra = coop::UraOpenBytes);
+// boxclock: the lone town clock's recording word as the set was taken (a join by the set replays from its tick: its first tick holds by it).
+COOP_STATE("clock word", .order = 215, .extra_id = kExtraClockWord, .extra = CoopTownClockWordBytes, .take = [](TakeFor) { CoopTownClockWordTake(); },
+           .put_after = [](bool applied) { CoopTownClockWordApply(applied); });
 
 // Each copy's own across an apply (the set carries their globals; these put this copy's back).
 COOP_STATE("use prompt", .order = 300, .cls = coop::state::Class::Local, .why = "this copy's own prompt (coop-clownchest)",

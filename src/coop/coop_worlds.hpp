@@ -619,6 +619,9 @@ void CoopWorldsSimTick();
 // Player 2's progress from apart (what, a, b, c, d) applied to this copy's save: the host as it takes it, and a
 // catch-up joiner as its replay reaches the tick the host took it on (NetplayCatchupDelta).
 void CoopWorldsApplyProgress(const std::int32_t delta[5]);
+// boxclock: a recorded change a replay's state set holds (SnapDeltasSkip): the lone town clock's word (kWhatClockHeld) still sets the replay's
+// hold, true when it was one (its other kinds are the state set's, skipped)
+bool CoopWorldsDeltaPastStateSet(const std::int32_t delta[5]);
 // coop-dungeonp2: player 2's copy apart with separate bags plays from her bag (the game's pack holds it there);
 // a link's state, sent or taken, carries each bag in its own place, so both calls put them back first.
 void CoopWorldsBagsBack();

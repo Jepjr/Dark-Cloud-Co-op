@@ -44,6 +44,8 @@ bool OwnWheels();
 // theirs), stepped from the menu tick on the agreed pads; whether player's is open.
 void StepElementRings(const InputPadState &one, const InputPadState &two);
 bool ElementRingOpen(int player);
+// boxclock: whether player's (1 up) ring is open in a town, character or element (by the slots' players: apart slot 1 is the copy's own)
+bool TownRingOpenFor(int player);
 unsigned char *CoopWheelBank(); // coop-p2controls: retail's quick change bank (quickchr.pac's quickchr.img: faces, element icons) in the ring's buffer
 void CoopWheelSheetNote(const char *what); // coop-ringlog: the element sheet was just read, loaded or re-keyed by `what` (the ring's open line names the last)
 

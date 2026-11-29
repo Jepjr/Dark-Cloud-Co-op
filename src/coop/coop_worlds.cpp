@@ -10994,6 +10994,20 @@ int CoopWorldsArrivalRelease() {
     return event;
 }
 
+// boxclock (Jep 11-29: test_stayermenu's save chooser row OUT OF SYNC at 60 once a co-op menu held the clock apart): a join by the host's state
+// set replays from the set's tick, and the changes recorded before it are the set's (SnapDeltasSkip). The lone town clock's word is no part of
+// the set (each copy's own machinery, g_apart_clock), so his "held from tick 0" was skipped with them: her replay of ticks 2-19 had no word and
+// held by her own boxes (none: it ran) while his chooser held his. The word skipped still sets the replay's hold (the last one wins), as the
+// group's set does past it (kWhatHostCopies). DC_COOP_MUTATE=clock_word_skipped (twin): skipped with the rest, as before.
+bool CoopWorldsDeltaPastStateSet(const std::int32_t delta[5]) {
+    if (delta[0] != kWhatClockHeld || Mutated("clock_word_skipped")) {
+        return false;
+    }
+    CoopTownClockHeldRecorded(delta[1] != 0);
+    std::fprintf(stderr, "worlds: the recording's town clock %s (its word before the state set, kept past it)\n", delta[1] != 0 ? "held" : "running");
+    return true;
+}
+
 // swapfix2: the lone town clock's hold into this copy's catch-up recording, if it records one (its replay holds by it: kWhatClockHeld)
 bool CoopWorldsRecordClockHeld(bool held, long long tick) {
     const std::int32_t delta[5] = {kWhatClockHeld, held ? 1 : 0, 0, 0, 0};

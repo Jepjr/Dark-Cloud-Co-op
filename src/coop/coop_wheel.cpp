@@ -1411,6 +1411,23 @@ bool ElementRingOpen(int player) {
     return player >= 1 && player <= kMaxPlayers && g_wheels[player - 1].open && g_wheels[player - 1].elements;
 }
 
+// boxclock (Jep 11-29, v0.4): a ring is a co-op-only box, a menu of its player's as retail's own menus are (ED_MODE_MENU stands the clock and
+// no period's change starts under it): whether player's (1 up) ring, character or element, is open in a town, by the ring slots' players
+// (SlotPlayer: apart in a town slot 1 alone, the copy's own player with the link down, player 1 on every copy while linked).
+bool TownRingOpenFor(int player) {
+    if (mode != GAME_MODE_EDIT || player < 1 || player > kMaxPlayers) {
+        return false;
+    }
+    const int slots = TownApartSelf() > 0 ? 1 : kMaxPlayers;
+
+    for (int slot = 1; slot <= slots; slot++) {
+        if (g_wheels[slot - 1].open && SlotPlayer(slot) == player) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // Pad 2's wheel in town (coop_town, plain walking only, so never in Georama's build mode where R3
 // passes the cursor): the same ring, of the members pad 2 may play in town; a pick reloads the town
 // partner on the next tick (TownMember follows CurOwn().choice). DC_COOP_MUTATE=townwheel keeps it

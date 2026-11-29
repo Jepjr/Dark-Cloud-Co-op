@@ -1529,7 +1529,7 @@ bool CoopDayTransStart() {
         if (!CoopTownPlayerPresent(k)) {
             continue;
         }
-        const char *busy = CoopTownPlayerBusy(k);
+        const char *busy = CoopTownPlayerSkipsScene(k); // (boxclock: a ring of theirs too)
 
         g_world.decided[k] = true;
         g_world.viewer[k] = busy == nullptr;
@@ -1622,7 +1622,7 @@ void WorldPlayersNow() {
             g_world.viewer[n - 1] = false;
             std::fprintf(stderr, "coop-daytrans: player %d is no longer here: it watches the scene no more (link tick %lld)\n", n, (long long) NetplayLinkTick());
         } else if (here && !g_world.decided[n - 1]) {
-            const char *busy = CoopTownPlayerBusy(k);
+            const char *busy = CoopTownPlayerSkipsScene(k); // (boxclock: a ring of theirs too)
 
             g_world.decided[n - 1] = true;
             g_world.viewer[n - 1] = busy == nullptr;
@@ -1656,7 +1656,7 @@ void CoopDayTransTick() {
                          (long long) NetplayLinkTick());
         }
     }
-    // Test hook (DC_COOP_TEST_DAYTRANS_ASK=busy:<n> | apart:<n> | question:<n> | clock:<n> | menus | free | free@<tick>; coop-daytrans2, x-town-daytrans): once the state file is back, on the first tick player n
+    // Test hook (DC_COOP_TEST_DAYTRANS_ASK=busy:<n> | apart:<n> | apartbox:<n> | question:<n> | clock:<n> | menus | free | free@<tick>; coop-daytrans2, x-town-daytrans): once the state file is back, on the first tick player n
     // (1 up) is busy with anything (CoopTownPlayerBusy: a talk, a shop, a chest's message ...), or every present player is free with two or more here,
     // the clock to just before dusk and the change asked for, every copy alike (anchored on that state, not a tick).
     if (static const char *const ask = TestEnv("DC_COOP_TEST_DAYTRANS_ASK"); ask != nullptr && *ask != '\0' && SaveData != nullptr &&
@@ -1664,7 +1664,8 @@ void CoopDayTransTick() {
         static bool asked = false; // (every copy alike)
         const bool  apartq = std::strncmp(ask, "apartq:", 7) == 0; // (swapfix: apartq:<n>: as apart:<n>, busy in a question alone)
         const bool  inq = std::strncmp(ask, "inq:", 4) == 0;       // (swapfix: inq:<n>: player n in a question, together or apart, the clock alone)
-        const bool  apart = apartq || std::strncmp(ask, "apart:", 6) == 0; // (apart:<n>: busy, and apart: the clock alone, below)
+        const bool  apartbox = std::strncmp(ask, "apartbox:", 9) == 0; // (boxclock: apartbox:<n>: as apart:<n>, in a ring of theirs alone)
+        const bool  apart = apartq || apartbox || std::strncmp(ask, "apart:", 6) == 0; // (apart:<n>: busy, and apart: the clock alone, below)
         // (coop-daycrash: question:<n>: player n's story start question up; clock:<n>: the same, the clock just short of the period alone, its own step
         // to cross it or not, and the clock said every 60 ticks while the story start's box is open)
         // (menus: every present player in a menu, the clock just short of the period alone, and the clock and the villagers' walk said every 60
@@ -1673,7 +1674,7 @@ void CoopDayTransTick() {
         const bool  menus = std::strcmp(ask, "menus") == 0;
         const bool  question = clock || std::strncmp(ask, "question:", 9) == 0;
         const bool  short_of = apart || clock || menus || inq;
-        const int   n = std::strncmp(ask, "busy:", 5) == 0 ? std::atoi(ask + 5) : apartq ? std::atoi(ask + 7) : inq ? std::atoi(ask + 4) : apart || clock ? std::atoi(ask + 6) : question ? std::atoi(ask + 9) : 0;
+        const int   n = std::strncmp(ask, "busy:", 5) == 0 ? std::atoi(ask + 5) : apartq ? std::atoi(ask + 7) : apartbox ? std::atoi(ask + 9) : inq ? std::atoi(ask + 4) : apart || clock ? std::atoi(ask + 6) : question ? std::atoi(ask + 9) : 0;
         const char *why = nullptr;
 
         if (!asked && question) {
@@ -1681,8 +1682,11 @@ void CoopDayTransTick() {
         } else if (!asked && n > 0 && (!apart || CoopWorldsApart())) {
             const int k = IndexOf(n);
 
-            why = k >= 0 && CoopTownPlayerPresent(k) ? CoopTownPlayerBusy(k) : nullptr;
+            why = k >= 0 && CoopTownPlayerPresent(k) ? (apartbox ? CoopTownPlayerSkipsScene(k) : CoopTownPlayerBusy(k)) : nullptr;
             if ((apartq || inq) && why != nullptr && std::strcmp(why, "in a question") != 0) {
+                why = nullptr;
+            }
+            if (apartbox && why != nullptr && std::strcmp(why, "in a ring") != 0) {
                 why = nullptr;
             }
         } else if (!asked && menus) {

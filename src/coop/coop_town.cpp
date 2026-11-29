@@ -7224,6 +7224,9 @@ struct ApartClockRecord {
     int       starts = -1; // the recording or replay this is for (NetplayCatchupStarts)
     long long tick = -1;   // the link tick its hold was offered on (once a step: every read of the step the same)
     int       word = -1;   // the recording's word: 1 held, 0 runs, -1 none (the copy's own hold)
+    int       pending = -1;      // boxclock: the recorder's change, recorded on its read's tick, in force from the next (-1 none)
+    long long pending_tick = -1; // the link tick it was recorded on
+    long long taken_tick = -1;   // boxclock: the link tick this copy's state set was taken on (CoopTownClockWordTake), -1 none
 };
 ApartClockRecord g_apart_clock;
 COOP_LOCAL(g_apart_clock, "the lone town clock's hold as this place's catch-up recording or replay says it (each copy's own machinery)");
@@ -7241,6 +7244,13 @@ static bool ApartClockQuestionHeld(bool own) {
     if (Mutated("apart_clock_unrecorded")) {
         return own;
     }
+    // boxclock: in a merge's lockstep from its catch-up's J, the worlds still apart (NetplayStepsAlike off the recorded ticks), the hold is
+    // read from the stepped player's state, alike on every copy: it is that. (The joiner's catch-up stays due past its replay's end, so
+    // NetplayCatchupBeforeTick0 said "the place's first frames" there on the joiner alone: test_stayermenu's chooser row, her clock ran
+    // at J+1 while his held, OUT OF SYNC at 60.)
+    if (NetplayLinkUp() && !NetplayCatchupTicks() && NetplayStepsAlike() && !Mutated("clock_alike_as_tick0")) {
+        return own;
+    }
     if (NetplayCatchupBeforeTick0()) {
         return false;
     }
@@ -7252,9 +7262,24 @@ static bool ApartClockQuestionHeld(bool own) {
 
     if (g_apart_clock.tick != tick) {
         g_apart_clock.tick = tick;
-        // (the step's own tick: the link tick it reads is counted on before it; recorded only on the copy that records)
-        if ((g_apart_clock.word < 0 || own != (g_apart_clock.word != 0)) && CoopWorldsRecordClockHeld(own, std::max<long long>(0, tick - 1))) {
-            g_apart_clock.word = own ? 1 : 0;
+        // boxclock (Jep 11-29: test_wheel's ring-held-at-her-return row OUT OF SYNC at 60): a change is recorded on the step's own tick (a tick
+        // back of the link tick it reads) and in force at once on the recorder, which a replay from before it has in time. But on the read
+        // just after the recorder's state set was taken (his ring shut there) that tick is before the set's, and the change is not in the set:
+        // a join by it had it a tick late. There the change is recorded on the read's own tick and holds from the next read on every copy, the
+        // recorder's too, as a recorded command applies as its tick starts. DC_COOP_MUTATE=clock_word_now (twin): at once there too, as before.
+        if (g_apart_clock.pending >= 0 && tick > g_apart_clock.pending_tick) {
+            g_apart_clock.word = g_apart_clock.pending;
+            g_apart_clock.pending = -1;
+        }
+        const int  want = own ? 1 : 0;
+        const bool now = g_apart_clock.word < 0 || g_apart_clock.taken_tick != tick || Mutated("clock_word_now");
+
+        // (recorded only on the copy that records)
+        if (now && g_apart_clock.pending < 0 && want != g_apart_clock.word && CoopWorldsRecordClockHeld(own, std::max<long long>(0, tick - 1))) {
+            g_apart_clock.word = want;
+        } else if (!now && want != (g_apart_clock.pending >= 0 ? g_apart_clock.pending : g_apart_clock.word) && CoopWorldsRecordClockHeld(own, tick)) {
+            g_apart_clock.pending = want;
+            g_apart_clock.pending_tick = tick;
         }
     }
     return g_apart_clock.word >= 0 ? g_apart_clock.word != 0 : own;
@@ -7264,6 +7289,62 @@ static bool ApartClockQuestionHeld(bool own) {
 void CoopTownClockHeldRecorded(bool held) {
     ApartClockRecordFor(); // (its tick 0's word comes before the tick's first read)
     g_apart_clock.word = held ? 1 : 0;
+    g_apart_clock.pending = -1;
+}
+
+// boxclock: apart, this copy's own player's number (coop_eventslots' OwnNo apart: its role's, 1 unconfigured)
+static int ApartOwnNo() {
+    return NetplayConfigured() ? NetplayOwnPlayer() : 1;
+}
+
+// boxclock (Jep 11-29, v0.4): apart, the player whose state this copy steps now. In a merge's lockstep from its catch-up's J, the worlds still
+// apart till it places (NetplayStepsAlike off the recorded ticks), every copy steps the game pad's player's (NetplayGamePadPlayer: agreed on
+// every copy); on a catch-up's recorded ticks the recorder steps its own player and a replay holds by the recording's word
+// (ApartClockQuestionHeld), so its own player is the recorder's; otherwise (the link down, or a copy apart from its group) its own. Before,
+// the apart rule asked this copy's own number on every tick.
+static int ApartSteppedPlayer() {
+    if (NetplayLinkUp() && !NetplayCatchupTicks() && NetplayStepsAlike() && !Mutated("apart_clock_own_player")) {
+        const int pad = NetplayGamePadPlayer();
+
+        return pad >= 1 && pad <= coop::kMaxPlayers ? pad : ApartOwnNo();
+    }
+    return ApartOwnNo();
+}
+
+// boxclock: player's (1 up) co-op-only box: a co-op menu of theirs (the full or town menu, the in-game lobby's hold: PlayerInMenu's bits, the
+// step's on every copy) or a town ring of theirs (TownRingOpenFor), the same for players 1-6.
+static bool InCoopBox(int player) {
+    return coop::PlayerInMenu(player) || coop::TownRingOpenFor(player);
+}
+
+// boxclock (Jep 11-29: test_stayermenu's chooser row, her copy's first replayed tick after his state set ran the clock his chooser held: OUT OF
+// SYNC at 60): a join by the host's state set replays from the set's tick, and its recording's word (g_apart_clock, each copy's own machinery)
+// came only with the changes after it, a tick late. The set carries the recording's word as it was taken; the taker's replay holds by it from
+// its first tick. DC_COOP_MUTATE=clock_word_skipped (twin): not carried, as before.
+namespace {
+std::int32_t g_clock_word_set = -1;
+COOP_CARRIED(g_clock_word_set, "clock word", "the lone town clock's recording word as the set was taken (CoopTownClockWordTake), put by CoopTownClockWordApply");
+} // namespace
+
+unsigned char *CoopTownClockWordBytes(std::size_t *size) {
+    *size = sizeof g_clock_word_set;
+    return reinterpret_cast<unsigned char *>(&g_clock_word_set);
+}
+
+void CoopTownClockWordTake() {
+    g_apart_clock.taken_tick = NetplayLinkTick(); // (its next read's change holds from the read after: ApartClockQuestionHeld)
+    // (a change recorded but not yet in force is the word the taker's replay reads from: it is recorded before the set's tick)
+    g_clock_word_set = NetplayCatchupTicks() && g_apart_clock.starts == NetplayCatchupStarts() && !Mutated("clock_word_skipped")
+                           ? (g_apart_clock.pending >= 0 ? g_apart_clock.pending : g_apart_clock.word)
+                           : -1;
+}
+
+void CoopTownClockWordApply(bool applied) {
+    if (!applied || g_clock_word_set < 0 || Mutated("clock_word_skipped")) {
+        return;
+    }
+    CoopTownClockHeldRecorded(g_clock_word_set != 0);
+    std::fprintf(stderr, "coop-talk: the state set carries the recording's town clock word: %s\n", g_clock_word_set != 0 ? "held" : "running");
 }
 
 bool CoopTalkWorldHeld() {
@@ -7277,17 +7358,44 @@ bool CoopTalkWorldHeld() {
     // prompt of theirs holds the clock, as retail's menu (ED_MODE_MENU) stands its clock for its one player. Only the time of
     // day's own scene did, so a co-op box (the trade's question or waiting box, a call's, a ready box, a use prompt) left the clock running
     // with retail's mode still the walk. DC_COOP_MUTATE=apart_question_clock_runs (twin): the scene alone, as before.
+    // boxclock (Jep 11-29, v0.4): apart by the player this copy steps (ApartSteppedPlayer), not its own number, and every pause state of
+    // theirs: the time of day's scene, a question or prompt, and a co-op-only box (a co-op menu, the in-game lobby's hold: PlayerInMenu; a
+    // town ring: TownRingOpenFor), as retail's menus (ED_MODE_MENU) stand the clock and no period's change starts under them. All of it is the
+    // copy's own hold, which on a catch-up's ticks is the recording's word (kWhatClockHeld: ApartClockQuestionHeld), so a replay of another
+    // player's place holds by that player's boxes, never its own (swapfix's lesson: test_stayermenu's save chooser counted here put the merge
+    // OUT OF SYNC at 60 before the word; the scene's watch was this copy's own number too, CoopDayTransHolds(0)). Before, a co-op box apart
+    // left the clock running under it and the period's change (its scene) came over it. DC_COOP_MUTATE=apart_boxes_clock_runs (twin): no co-op
+    // box counts apart, as before.
     if (!Linked() || CoopWorldsApart()) {
         if (Mutated("world_never_held")) {
             return false;
         }
-        if (watch && CoopDayTransHolds(0)) {
-            return true;
+        const int  stepped = ApartSteppedPlayer();
+        const bool watching = watch && CoopDayTransHoldsPlayer(stepped);
+        // (a question apart is its copy's own box, port 0: it counts on the ticks this copy's own player is stepped, not in a merge's alike lockstep,
+        // where another copy steps the same ticks without it)
+        const bool asked = !Mutated("apart_question_clock_runs") && stepped == ApartOwnNo() && !(NetplayLinkUp() && !NetplayCatchupTicks() && NetplayStepsAlike()) &&
+                           InQuestion(0);
+        const bool boxed = !Mutated("apart_boxes_clock_runs") && InCoopBox(stepped);
+
+        if (Mutated("apart_clock_own_player")) { // (twin of the stepped player: the scene by this copy's own number, outside the word, as before)
+            if (watch && CoopDayTransHolds(0)) {
+                return true;
+            }
+            return ApartClockQuestionHeld(asked || boxed);
         }
-        // (a question or prompt only: a menu apart is retail's (ED_MODE_MENU stands its clock) or a co-op one whose hold here moved this copy's
-        // town on from the other's at a merge (test_stayermenu, his save chooser: OUT OF SYNC at 60); and not in a pair's catch-up ticks both
-        // copies step alike (NetplayAlikeSource), where this copy's own trade box is its own)
-        return ApartClockQuestionHeld(!Mutated("apart_question_clock_runs") && NetplayAlikeSource() == 0 && InQuestion(0));
+        const bool held = ApartClockQuestionHeld(watching || asked || boxed);
+
+        // (the rule's terms, said as they change: whose state, how it is stepped, which term holds, the recording's word)
+        if (static long long said = -1; said != (((long long) stepped << 8) | (NetplayLinkUp() << 7) | (NetplayCatchupTicks() << 6) | (NetplayStepsAlike() << 5) |
+                                                   (boxed << 4) | (watching << 3) | (asked << 2) | (held << 1))) {
+            said = ((long long) stepped << 8) | (NetplayLinkUp() << 7) | (NetplayCatchupTicks() << 6) | (NetplayStepsAlike() << 5) | (boxed << 4) | (watching << 3) |
+                   (asked << 2) | (held << 1);
+            std::fprintf(stderr, "coop-talk: apart clock by player %d (link %d, recorded ticks %d, alike %d): box %d scene %d question %d -> %s (word %d) at link tick %lld\n",
+                         stepped, (int) NetplayLinkUp(), (int) NetplayCatchupTicks(), (int) NetplayStepsAlike(), (int) boxed, (int) watching, (int) asked,
+                         held ? "held" : "runs", g_apart_clock.word, (long long) NetplayLinkTick());
+        }
+        return held;
     }
     if (Mutated("world_never_held")) {
         return false;
@@ -7309,11 +7417,13 @@ bool CoopTalkWorldHeld() {
         }
         const bool watching = watch && CoopDayTransHolds(k);
         const bool asked = InQuestion(k);
+        // (boxclock: a co-op-only box of theirs, their ring too, as a menu; DC_COOP_MUTATE=apart_boxes_clock_runs (twin): their menu alone, as before)
+        const bool boxed = Mutated("apart_boxes_clock_runs") ? coop::PlayerInMenu(k + 1) : InCoopBox(k + 1);
 
-        if (!g_talks[k].on && !coop::PlayerInMenu(k + 1) && !watching && !asked) {
+        if (!g_talks[k].on && !boxed && !watching && !asked) {
             return false;
         }
-        any = any || g_talks[k].on || watching || (Mutated("menus_alone_clock_runs") ? false : coop::PlayerInMenu(k + 1) || asked);
+        any = any || g_talks[k].on || watching || (Mutated("menus_alone_clock_runs") ? false : boxed || asked);
     }
     return any;
 }
@@ -15960,6 +16070,18 @@ const char *CoopTownPlayerBusy(int k) {
         return "in a menu or paused";
     }
     return nullptr;
+}
+
+// boxclock (Jep 11-29, v0.4): whether player k skips the time of day's scene as it starts: busy (CoopTownPlayerBusy), or in a ring of theirs,
+// a co-op-only box, as their menu (a ring is no busy state of the walk's own: the ring itself shuts for one, ApartWalkerBusy). By player number,
+// players 1-6 alike (apart index 0 is the copy's stepped player). DC_COOP_MUTATE=apart_boxes_clock_runs (twin): busy alone, as before.
+const char *CoopTownPlayerSkipsScene(int k) {
+    if (const char *busy = CoopTownPlayerBusy(k); busy != nullptr) {
+        return busy;
+    }
+    const int player = Linked() && !CoopWorldsApart() ? k + 1 : k == 0 ? ApartSteppedPlayer() : 0;
+
+    return !Mutated("apart_boxes_clock_runs") && player > 0 && coop::TownRingOpenFor(player) ? "in a ring" : nullptr;
 }
 
 CCharacter *CoopTownPlayerBody(int index, CTexAnimeData **anime, int *anime_count) {

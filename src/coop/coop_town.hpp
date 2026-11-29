@@ -155,6 +155,9 @@ bool CoopTalkAny();
 bool CoopTalkLocal();        // this copy's own player talks
 bool CoopTalkHoldsWalker();  // the game's player talks from its slot: its walk stands, its menu, pause and Georama stay shut
 bool CoopTalkWorldHeld();    // every present player in a talk or a menu
+unsigned char *CoopTownClockWordBytes(std::size_t *size); // boxclock: the clock word's state-set carrier (kExtraClockWord)
+void CoopTownClockWordTake();
+void CoopTownClockWordApply(bool applied);
 void CoopTownClockHeldRecorded(bool held); // swapfix2: a catch-up recording's word on the lone town clock's hold (its replay's)
 void CoopTalkIntoSlots();    // once a tick before the town's or room's mode switch
 int  CoopTalkStep(int index, CCharacter *resident, CCamera *room, CCameraFollow *camera, int view_mode, int *choice);
@@ -388,6 +391,7 @@ int         CoopTalkVillager(int k);       // coop-daytrans: the villager (EdVil
 bool        CoopTownPlayerPresent(int k);  // coop-daytrans: player k (0 up) plays in this town now
 bool        CoopTownSeatPlace(int slot, float *pos); // coop-six wave 5: a test seat's town walker's place (slots 2-5), false off a town walk
 const char *CoopTownPlayerBusy(int k);     // coop-daytrans: what player k is busy with, nullptr when free
+const char *CoopTownPlayerSkipsScene(int k); // boxclock: busy, or in a ring of theirs (a co-op box): they skip the time of day's scene
 bool        CoopTownPlayerStandsAt(int k, float *at); // coop-storygaps: where player k's (1 up) own body stands, true when they play here
 int         CoopTownBodyPlayerNo();    // coop-storygaps: the player whose Cross starts the town's other body's events
 void CoopTownDayChangeStarted(); // coop-pt1109c: said as its event starts

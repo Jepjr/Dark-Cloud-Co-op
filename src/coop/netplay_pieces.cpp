@@ -2,6 +2,7 @@
 // (R0, Jep 11-26: out of netplay.cpp, no behaviour change.)
 #include "coop/netplay_internal.hpp"
 #include "coop/coop_state.hpp" // R2: COOP_LOCAL
+#include "coop/coop_worlds.hpp" // boxclock: CoopWorldsDeltaPastStateSet
 
 namespace {
 
@@ -261,6 +262,7 @@ void SnapDeltasSkip(const char *when) {
             MembersRecorded(g_solo.deltas[g_solo.next_delta++].value);
             continue;
         }
+        CoopWorldsDeltaPastStateSet(g_solo.deltas[g_solo.next_delta].value); // (boxclock: the lone town clock's word holds on past it)
         std::fprintf(stderr, "catchup: change %zu (recorded at tick %lld) %s: in the state set of tick %lld (it holds %u), skipped\n", g_solo.next_delta,
                      (long long) g_solo.deltas[g_solo.next_delta].tick, when, (long long) g_snap.in_tick, g_snap.in_deltas);
         g_solo.next_delta++;
