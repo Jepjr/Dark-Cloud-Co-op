@@ -44,16 +44,22 @@ struct Swapped {
 std::map<std::pair<const ClsMes *, int>, Swapped> g_lines;
 COOP_LOCAL(g_lines, "a cache: each line made again from the file's text and her member when either changes");
 
-// Player 2's member: in a town or building the one pad 2 plays there; on a floor her copy's player while apart (she
-// became it), else her partner.
-int SpeakerMember() {
+// R3 S2b (Jep 11-29): the member of the player a line is said to (CoopWorldsSpokenTo, 2-6): in a town or building its town body's (apart this
+// copy's own player's, a talk's its talker's); on a floor apart its copy's player (it became it), together its body's. Player 1 is the story's
+// Toan: no change of name (-1). It was player 2's whoever was talked to (DC_COOP_MUTATE=spoken_to_two, the twin, says 2 as before).
+int SpeakerMember(int to) {
+    if (to < 2 || to > coop::kMaxPlayers) {
+        return -1;
+    }
     if (mode == GAME_MODE_EDIT) {
-        return coop::TownMemberTwo(); // (player 2's by number: her copy apart, her talk, her event)
+        const int chara = coop::TownMemberOfPlayer(to);
+
+        return chara >= 0 ? chara : coop::TownMemberTwo(); // (no word nor pick yet: player 2's stand-in, as before)
     }
     if (CoopWorldsApart()) {
         return UserStatus != nullptr ? UserStatus->cur_chara : -1;
     }
-    return coop::g_bodies[coop::PlayerSlot(2)].loaded_chara; // (player 2's body, slot 1, as always read; R3 lane D, Jep 11-28)
+    return coop::g_bodies[coop::PlayerSlot(to)].loaded_chara; // (its body's)
 }
 
 // text with Toan's name code as member's; whether it had any.
@@ -141,11 +147,13 @@ short *CoopDialogueLine(const ClsMes *mes, int line, short *text) {
         return result;
     };
 
-    if (!CoopWorldsPartnerSpeaks()) {
+    const int to = CoopWorldsSpokenTo(); // (R3 S2b: the player talked to, 1-6)
+
+    if (to < 2) {
         return const_cast<short *>(logged(text));
     }
 
-    const int member = SpeakerMember();
+    const int member = SpeakerMember(to);
     if (member <= 0 || member >= 6) {
         return const_cast<short *>(logged(text));
     }
@@ -158,7 +166,7 @@ short *CoopDialogueLine(const ClsMes *mes, int line, short *text) {
         swapped.changed = Swap(text, member, swapped.text);
 
         if (CoopDebug()) {
-            std::fprintf(stderr, "coop-dlgname: line %d said by player 2 (%s)%s: %s\n", line, kNames[member],
+            std::fprintf(stderr, "coop-dlgname: line %d said to player %d (%s)%s: %s\n", line, to, kNames[member],
                          swapped.changed ? ", her name for the player's" : "", dc::text::GameTextDecode(swapped.text.data()).c_str());
         }
     }

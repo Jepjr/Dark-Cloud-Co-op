@@ -11731,6 +11731,36 @@ bool CoopWorldsSendsMerge() {
            !CoopWorldsLoadPull() && !NetplayMutated("host_always_sends");
 }
 
+// R3 S2b (Jep 11-29, same rules for everyone): the player everything said in town is said to (1-6): apart, this copy's own player; her event
+// carried through a merge, its player's; a room event or a talk with a villager, its talker's; a town event, the one who started it; else
+// player 1 (the game's Toan). It was player 2 or none (CoopWorldsPartnerSpeaks by the copy's link role, 2 on every joiner): player 3's copy
+// apart had a villager call it by player 2's member (Xiao standing in with no player 2). DC_COOP_MUTATE=spoken_to_two (twin): as before.
+int CoopWorldsSpokenTo() {
+    if (!On()) {
+        return 1;
+    }
+    if (CoopMutateHas("spoken_to_two")) {
+        return CoopWorldsPartnerSpeaks() ? 2 : 1;
+    }
+    const int own = NetplayOwnPlayer();
+
+    if (g_state.apart) {
+        return own >= 1 && own <= coop::kMaxPlayers ? own : 1;
+    }
+    if (const int carried = coop::CoopTownSwapDeferredPlayer(); carried != 0) {
+        return carried;
+    }
+    if (mode == GAME_MODE_EDIT && ((CoopTownHerRoomEventOn() && EdInteriorFlag != 0) || CoopTownHerTalkOn())) {
+        const int talker = coop::CoopTownTalkPlayer();
+
+        return talker >= 1 && talker <= coop::kMaxPlayers ? talker : 1;
+    }
+    if (mode == GAME_MODE_EDIT && g_town_starter <= coop::kMaxPlayers && g_her_pad.on && g_state.up && TownEventRuns(false)) {
+        return g_town_starter >= 2 ? g_town_starter : 2; // (her pad drives it: a joiner's event)
+    }
+    return 1;
+}
+
 bool CoopWorldsPartnerSpeaks() {
     if (!On()) {
         return false;

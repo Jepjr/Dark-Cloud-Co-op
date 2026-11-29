@@ -14860,6 +14860,20 @@ int TownMemberTwo() {
     return TownMember();
 }
 
+// R3 S2b (Jep 11-29, the speaker's name by the player talked to): player p's town member (2-6; -1 for player 1, whose town body is the game's
+// Toan), the talk's player (in a talker's scope, else the live event's: 0 with none) and the player whose event a merge carried (0 none).
+int TownMemberOfPlayer(int player) {
+    return player >= 2 && player <= coop::kMaxPlayers ? TownWalkerMember(player) : -1;
+}
+
+int CoopTownTalkPlayer() {
+    return g_talker_scope != 0 ? g_talker_scope : LiveTalker();
+}
+
+int CoopTownSwapDeferredPlayer() {
+    return g_defer.on != 0 && g_defer.player >= 1 && g_defer.player <= coop::kMaxPlayers ? g_defer.player : 0;
+}
+
 } // namespace coop
 
 // coop-bagapart (Jep's 2026-10-27 playtest: "P2 has P1's inventory when P1 isn't in the area"): player 2's copy apart in a

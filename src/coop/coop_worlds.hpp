@@ -554,6 +554,7 @@ bool CoopWorldsFloorBecomePartner();
 // coop-dlgname: whether the game's dialogue on this copy is player 2's (her copy apart, or the town event she started
 // while together, on both copies alike). Read only.
 bool CoopWorldsPartnerSpeaks();
+int  CoopWorldsSpokenTo(); // R3 S2b: the player everything said in town is said to (1-6)
 
 // coop-floorsnap: the next CoopWorldsSimTick logs the floor layout line again (the snapshot put another copy's floor here).
 void CoopWorldsFloorLayoutAgain();

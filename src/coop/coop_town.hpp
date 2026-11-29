@@ -269,6 +269,9 @@ bool TownMemberPickable(int chara);
 // The member this copy's own player plays in town (R3 S2b; player 2's stand-in with none of its own): a copy apart's own player.
 int TownPlayerMember();
 int TownMemberTwo(); // player 2's town member by number (her talk's name, the Allies page's player 2)
+int TownMemberOfPlayer(int player); // player p's town member (2-6), -1 for player 1
+int CoopTownTalkPlayer();         // the talk's player: a talker's scope, else the live event's (0 none)
+int CoopTownSwapDeferredPlayer(); // the player whose event a merge carried (0 none)
 
 // coop-memberstage4 (item 5): the body budget measure on a dungeon floor (DC_COOP_TEST_BODY_BUDGET=1, once); called each floor tick.
 void CoopBodyBudgetFloorTest();
