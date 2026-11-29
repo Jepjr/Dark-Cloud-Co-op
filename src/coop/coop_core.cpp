@@ -3328,6 +3328,21 @@ void CoopResetForSession(bool own_take) {
         g_partner_shown = false;
     }
     // Audio (coop_audio.cpp): its reset, if it keeps any, goes here.
+
+    // coop-r3-resets test hook (DC_COOP_TEST_RESETTRACE=1): each body player's record (players 2-6) as the reset leaves it: the next session
+    // starts from these (test_downmenu's session-end row).
+    if (static const bool trace = TestEnvOn("DC_COOP_TEST_RESETTRACE"); trace) {
+        for (int player = 2; player <= kMaxPlayers; player++) {
+            const int slot = PlayerSlot(player);
+            int       downs = 0;
+
+            for (const int left : g_bodies[slot].down_left) {
+                downs += left > 0 ? 1 : 0;
+            }
+            std::printf("coop: session reset: player %d down %d members down %d revive %d lock %d swings %d\n", player, g_bodies[slot].down, downs,
+                        g_own[slot].revive, g_combats[slot].lock, g_bodies[slot].swings);
+        }
+    }
 }
 
 void CoopResetForJob() {

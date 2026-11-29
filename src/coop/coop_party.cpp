@@ -2904,20 +2904,26 @@ namespace coop {
 // beside the player), no pick (choice -1), nobody lying down or getting up, each stand-in's life full,
 // no swing, shot, chest opening or swap button held. The wheel closes with WheelResetForSession.
 void PartyResetForSession() {
-    // (R3 lane D, Jep 11-28: player 2's record, slot 1, the one it always reset; players 3-6's are not reset here, a gap left with its own row)
-    BodyScope two(PlayerSlot(2));
-    Partner   fresh;
+    // coop-r3-resets (Jep 11-28, same rules): every body player's record, players 2-6, as a session starts (it reset player 2's alone: a
+    // player 3 down as a session ended kept its down, its members' downs and its own record into the next, where its body's load took
+    // them back up). Each keeps its own heap objects. DC_COOP_MUTATE=reset_two_only (twin): player 2's alone, as before.
+    for (int player = 2; player <= kMaxPlayers; player++) {
+        if (player >= 3 && Mutated("reset_two_only")) {
+            break;
+        }
+        BodyScope body(PlayerSlot(player));
+        Partner   fresh;
 
-    fresh.chara = CurBody().chara;
-    fresh.tex_anime = CurBody().tex_anime;
-    fresh.pack = CurBody().pack;
-    fresh.model = CurBody().model;
-    fresh.weapon = CurBody().weapon;
-    fresh.hand = CurBody().hand; // coop-p2eyehand (loaded again with the body)
-    fresh.ex_pack = CurBody().ex_pack;
-    fresh.ex_model = CurBody().ex_model;
-    CurBody() = fresh;
-    {
+        fresh.chara = CurBody().chara;
+        fresh.tex_anime = CurBody().tex_anime;
+        fresh.pack = CurBody().pack;
+        fresh.model = CurBody().model;
+        fresh.weapon = CurBody().weapon;
+        fresh.hand = CurBody().hand; // coop-p2eyehand (loaded again with the body)
+        fresh.ex_pack = CurBody().ex_pack;
+        fresh.ex_model = CurBody().ex_model;
+        CurBody() = fresh;
+
         PlayerOwn &own = CurOwn(); // (R3 S1: the pick is kept, the rest of the player's own record as a session starts)
         const int  choice = own.choice;
 

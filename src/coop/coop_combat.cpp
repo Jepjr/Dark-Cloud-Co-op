@@ -3513,10 +3513,13 @@ void RingJobLeftovers(int *loaded, int *shots, int *flashes) {
 }
 
 void CombatResetForSession() {
-    // (R3 lane D, Jep 11-28: player 2's combat record, slot 1, the one it always reset; players 3-6's are not reset here, as
-    // PartyResetForSession's bodies: a gap left with its own row)
+    // (coop-r3-resets, Jep 11-28: every body player's combat record, players 2-6, as PartyResetForSession's bodies; twin reset_two_only)
     BodyScope two(PlayerSlot(2));
     int       lock = CurCombat().lock;
+
+    for (int player = 3; player <= kMaxPlayers && !Mutated("reset_two_only"); player++) {
+        g_combats[PlayerSlot(player)] = Combat{};
+    }
 
     g_heal.active = 0;
     g_trap_by_partner = false; // (R2 5c: shared, alike after a resync)
