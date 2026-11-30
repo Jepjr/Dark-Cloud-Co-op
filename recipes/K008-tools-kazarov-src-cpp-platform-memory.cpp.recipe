@@ -2,7 +2,7 @@
 target tools/kazarov/src/cpp/platform/memory.cpp
 base tools/kazarov/src/cpp/platform/memory.cpp
 from cdd28a1cd2650fd423c065c9d0856c77f777fb18
-to dc7146833d452bd2ad032ac11069b8e80ff83379
+to ccb24ee32e7a729e266c23ee8854d0936e577899
 @@ -29,1 +29,3
 - d1a63e0420d13bac
 +    // jointake (Jep): write-watched, so a co-op state set's take tests only the pages written since the block was mapped
@@ -57,3 +57,9 @@ to dc7146833d452bd2ad032ac11069b8e80ff83379
 +        return {};
 +    }
 +    return Finish(map, map_size, capacity, lead, true);
+@@ -95,0 +128,5
++#ifdef _WIN32
++    // coop-zeroarena (Jep): the block's pages are zero and not resident again, so its write watch starts again too: a page it
++    // names from here on was written (or brought in) since this zeroing. Whether a decommit keeps the old marks is not said.
++    ResetWriteWatch(memory.map, usable);
++#endif

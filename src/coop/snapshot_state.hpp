@@ -80,6 +80,8 @@ void SnapshotApplyPrepare();
 // coop-prepguard test hook (DC_SNAPSHOT_TEST_PREP_RACE=N frames), after each frame: preparations read the arenas while the game
 // thread remaps and zeroes a block (snapshot_state.cpp).
 void SnapshotTestPrepRaceAfterFrame();
+// coop-zeroarena test hook (DC_SNAPSHOT_TEST_RESIDENT=N frames): this copy's arena pages in memory and how many hold only zeros.
+void SnapshotTestResidentAfterFrame();
 struct SnapshotApplyStats {
     bool        prepared = false;  // a preparation done in time
     std::size_t left_zero = 0;     // the bytes of zero pages left as they were

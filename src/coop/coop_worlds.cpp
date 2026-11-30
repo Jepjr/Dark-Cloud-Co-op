@@ -5535,6 +5535,7 @@ void CoopWorldsAfterFrame() {
     ShotsAfterSplit();
     GroundTrace();
     SnapshotTestPrepRaceAfterFrame(); // coop-prepguard test hook
+    SnapshotTestResidentAfterFrame(); // coop-zeroarena test hook
 }
 
 static void TestApartPresses(); // coop-saveload (below)

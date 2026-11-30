@@ -2,7 +2,7 @@
 target tools/kazarov/include/platform/arena.hpp
 base tools/kazarov/include/platform/arena.hpp
 from a78be3f4f4c1a47cac3df6f5df34d3aaef95323e
-to e22935f5779eafd2233765ab81d063185c8b59ba
+to cc4ef7b70a685e49cadf7752ff2aa515d845a8f5
 @@ -4,0 +5,1
 +#include <shared_mutex>
 @@ -19,0 +21,18
@@ -24,7 +24,7 @@ to e22935f5779eafd2233765ab81d063185c8b59ba
 +// Every live block: its owner, its first usable byte (the lead included) and its usable size.
 +void ArenaForEach(void (*visit)(const void *owner, unsigned char *start, std::size_t size, void *context), void *context);
 +
-@@ -21,0 +41,7
+@@ -21,0 +41,12
 +// Zeroes one owner's block, as ArenaClearAll zeroes each.
 +void ArenaClear(const void *owner);
 +
@@ -32,3 +32,8 @@ to e22935f5779eafd2233765ab81d063185c8b59ba
 +// outgrown block is unmapped before its new one is mapped): a thread that reads arena pages beside the game's (a snapshot's
 +// preparation) holds it shared while it reads, so it never reads a page in that moment.
 +std::shared_mutex &ArenaMapGuard();
++
++// coop-zeroarena (Jep): the block starting at `start` (ArenaForEach's start): a number that changes each time its pages are all
++// zero again (mapped, zeroed by ArenaClear/ArenaClearAll, or mapped again when outgrown), its write watch reset with them;
++// 0 for no block there. Read it under ArenaMapGuard (shared) together with the watch.
++std::uint64_t ArenaZeroStamp(const unsigned char *start);

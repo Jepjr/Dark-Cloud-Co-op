@@ -26,6 +26,7 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#include <psapi.h> // coop-zeroarena: QueryWorkingSetEx (the test hook's)
 #endif
 
 // runscript.cpp: the script VM's heap blocks.
@@ -942,6 +943,7 @@ struct TakePrep {
         std::size_t                size = 0;
         bool                       watched = false;
         std::vector<unsigned char> nonzero; // a kPage each
+        std::vector<unsigned char> named;   // coop-zeroarena: a kPage each, named since the block was zeroed (empty: all)
     };
     std::vector<Arena>         arenas;
     std::vector<unsigned char> room;
@@ -983,6 +985,80 @@ COOP_LOCAL(g_watch_reset_lock, "this copy's threads and locks");
 std::atomic<unsigned> g_watch_resets{0};
 COOP_LOCAL(g_watch_resets, "this copy's threads and locks");
 
+// coop-zeroarena (Jep 11-30, split screen memory: in a game of six each view held 312 MB of arena pages, 298 MB of them zeros): an
+// arena page never written (nor brought in) since its block was last zeroed is a demand-zero page: it reads as zero and costs no
+// memory until something reads it. The preparation read every arena page (its touch, coop-firsttick, then its zero test) and an apply
+// put a zero into every page its set lists as zero, so every page of every arena became a resident zero page on each copy that took
+// or applied a set (every pane's copy and the copy it joined). Now each block keeps the pages its write watch has named since the
+// block was last zeroed (Kazarov's ArenaZeroStamp; the watch is reset at that zeroing, recipe K008): a page never named is known
+// zero and is neither read nor put. Every reset of the watch goes through TouchSync, which takes the names and resets in one call
+// (GetWriteWatch's WRITE_WATCH_FLAG_RESET: a write between the two cannot be lost), so no name is ever dropped; it runs under
+// ArenaMapGuard (shared), so a zeroing (exclusive) never comes between the stamp and the watch. The bytes taken and put are the same.
+// DC_SNAPSHOT_MUTATE=prep_touch_all (twin): every arena page read and every zero put, as before.
+struct Touch {
+    const unsigned char       *start = nullptr;
+    std::size_t                size = 0;
+    std::uint64_t              stamp = 0;
+    std::vector<unsigned char> named; // a kPage each: 1 = written or brought in since the block was zeroed
+};
+std::vector<Touch> g_touch; // (under g_watch_reset_lock)
+COOP_LOCAL(g_touch, "this copy's state set machinery (its arenas' pages touched since zeroed)");
+
+bool TouchAll() {
+    static const bool on = Mutated("prep_touch_all");
+    return on;
+}
+
+// The block's pages named since it was zeroed, its watch read (and reset with reset) now. Under g_watch_reset_lock and ArenaMapGuard
+// (shared). False (every page counted named) where the watch cannot be read.
+const std::vector<unsigned char> &TouchSync(const unsigned char *start, std::size_t size, bool reset, bool &read) {
+    const std::size_t   count = (size + kPage - 1) / kPage;
+    const std::uint64_t stamp = ArenaZeroStamp(start);
+    Touch              *touch = nullptr;
+    for (Touch &t : g_touch) {
+        if (t.start == start) {
+            touch = &t;
+            break;
+        }
+    }
+    if (touch == nullptr) {
+        g_touch.push_back(Touch{start, 0, 0, {}});
+        touch = &g_touch.back();
+    }
+    if (touch->size != size || touch->stamp != stamp || touch->named.size() != count) {
+        touch->size = size, touch->stamp = stamp; // (zeroed since: what the watch names from its reset on is all)
+        touch->named.assign(count, 0);
+    }
+    read = false;
+#ifdef _WIN32
+    const std::uintptr_t os_page = OsPage();
+    const auto           from = reinterpret_cast<std::uintptr_t>(start) & ~(os_page - 1);
+    const auto           to = (reinterpret_cast<std::uintptr_t>(start) + size + os_page - 1) & ~(os_page - 1);
+    thread_local std::vector<void *> names;
+    ULONG_PTR                        got = (to - from) / os_page;
+    DWORD                            granularity = 0;
+    names.resize(got);
+    if (stamp != 0 && to > from &&
+        GetWriteWatch(reset ? WRITE_WATCH_FLAG_RESET : 0, reinterpret_cast<void *>(from), to - from, names.data(), &got, &granularity) == 0 &&
+        granularity != 0) {
+        const auto base = reinterpret_cast<std::uintptr_t>(start);
+        for (ULONG_PTR k = 0; k < got; k++) {
+            const auto at = reinterpret_cast<std::uintptr_t>(names[k]);
+            const auto lo = std::max(at, base) - base;
+            const auto hi = std::min<std::uintptr_t>(at + granularity, base + size) - base;
+            for (std::size_t i = lo / kPage; hi > lo && i <= (hi - 1) / kPage && i < count; i++) {
+                touch->named[i] = 1;
+            }
+        }
+        read = true;
+    }
+#endif
+    if (!read) {
+        std::fill(touch->named.begin(), touch->named.end(), (unsigned char) 1);
+    }
+    return touch->named;
+}
+
 bool PrepCurrent(const std::shared_ptr<TakePrep> &prep) {
     return prep && prep->done.load(std::memory_order_acquire) && prep->generation == g_watch_resets.load();
 }
@@ -1017,7 +1093,7 @@ void PrepRun(const std::shared_ptr<TakePrep> &prep, std::int64_t delay_ms) {
         fn();
         other.join();
     };
-    if (!Mutated("prep_touch_after")) {
+    if (TouchAll() && !Mutated("prep_touch_after")) { // (coop-zeroarena: the twin's touch, as before)
         std::atomic<std::size_t> next{0};
         auto                     touch = [&]() {
             unsigned char sum = 0;
@@ -1037,7 +1113,19 @@ void PrepRun(const std::shared_ptr<TakePrep> &prep, std::int64_t delay_ms) {
         std::lock_guard<std::mutex> lock(g_watch_reset_lock);
         const auto                  held = PrepHold();
         for (TakePrep::Arena &arena : prep->arenas) {
-            arena.watched = ArenaWatch(arena.start, arena.size, nullptr, 0, true);
+            if (TouchAll()) {
+                arena.watched = ArenaWatch(arena.start, arena.size, nullptr, 0, true);
+                continue;
+            }
+            // coop-zeroarena: the names so far kept and the watch reset in one call; the test below reads only the pages named
+            // (each brought in already, so the read adds no name), a page never named is zero without a read. (prep_touch_after,
+            // coop-firsttick's twin: every page read after the reset, as before its touch: each one named again.)
+            bool read = false;
+            arena.named = TouchSync(arena.start, arena.size, true, read);
+            arena.watched = read;
+            if (Mutated("prep_touch_after")) {
+                std::fill(arena.named.begin(), arena.named.end(), (unsigned char) 1);
+            }
         }
         prep->generation = ++g_watch_resets;
     }
@@ -1051,6 +1139,10 @@ void PrepRun(const std::shared_ptr<TakePrep> &prep, std::int64_t delay_ms) {
             }
             const auto held = PrepHold();
             for (std::size_t i = chunks[c].second; i < std::min(arena.nonzero.size(), chunks[c].second + 256); i++) {
+                if (!arena.named.empty() && arena.named[i] == 0) {
+                    arena.nonzero[i] = 0; // (coop-zeroarena: never named since zeroed: zero, and left unread)
+                    continue;
+                }
                 arena.nonzero[i] = PageZero(arena.start + i * kPage, std::min(kPage, arena.size - i * kPage)) ? 0 : 1;
             }
         }
@@ -1085,6 +1177,48 @@ COOP_LOCAL(g_apply_prep, "this copy's state set machinery (its take/apply buffer
 // 256 MB slot, then zeroes it once a frame (ArenaClear: a load's ArenaClearAll does the same to each block): then "snapshot: test:
 // prep race: P preparations read the arenas over N frames beside R remaps and C clears of a block". A read in a moment
 // a block's pages are away is the crash (c0000005), the copy gone before the line.
+// coop-zeroarena test hook (DC_SNAPSHOT_TEST_RESIDENT=N frames), after each frame: every N frames, this copy's arenas as memory:
+// "snapshot: test: resident: pid P arenas A MB, in memory R MB, of it zero Z MB, process commit C MB". Only the pages in memory
+// are read (QueryWorkingSetEx says which), so the count brings no page in.
+void SnapshotTestResidentAfterFrame() {
+#ifdef _WIN32
+    static const std::int64_t every = TestEnvInt("DC_SNAPSHOT_TEST_RESIDENT", 0);
+    static std::int64_t       frame = 0;
+    if (every <= 0 || ++frame % every != 0) {
+        return;
+    }
+    std::size_t total = 0, resident = 0, zero = 0;
+    {
+        const std::shared_lock<std::shared_mutex> held(ArenaMapGuard());
+        std::vector<PSAPI_WORKING_SET_EX_INFORMATION> info;
+        const std::uintptr_t                          os_page = OsPage();
+        for (const Region &region : Arenas()) {
+            const auto from = reinterpret_cast<std::uintptr_t>(region.start) & ~(os_page - 1);
+            const auto to = (reinterpret_cast<std::uintptr_t>(region.start) + region.size + os_page - 1) & ~(os_page - 1);
+            info.assign((to - from) / os_page, PSAPI_WORKING_SET_EX_INFORMATION{});
+            for (std::size_t k = 0; k < info.size(); k++) {
+                info[k].VirtualAddress = reinterpret_cast<void *>(from + k * os_page);
+            }
+            total += to - from;
+            if (info.empty() || !QueryWorkingSetEx(GetCurrentProcess(), info.data(), (DWORD) (info.size() * sizeof(info[0])))) {
+                continue;
+            }
+            for (std::size_t k = 0; k < info.size(); k++) {
+                if (info[k].VirtualAttributes.Valid) {
+                    resident += os_page;
+                    zero += PageZero(reinterpret_cast<const unsigned char *>(from + k * os_page), os_page) ? os_page : 0;
+                }
+            }
+        }
+    }
+    PROCESS_MEMORY_COUNTERS_EX counters{};
+    counters.cb = sizeof(counters);
+    GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS *>(&counters), sizeof(counters));
+    std::fprintf(stderr, "snapshot: test: resident: pid %lu arenas %zu MB, in memory %zu MB, of it zero %zu MB, process commit %zu MB\n",
+                 GetCurrentProcessId(), total >> 20, resident >> 20, zero >> 20, (std::size_t) (counters.PrivateUsage >> 20));
+#endif
+}
+
 void SnapshotTestPrepRaceAfterFrame() {
     static const std::int64_t frames_for = TestEnvInt("DC_SNAPSHOT_TEST_PREP_RACE", 0);
     static std::int64_t       frame = 0, waited = 0;
@@ -1263,6 +1397,19 @@ bool SnapshotTakeBytes(std::vector<unsigned char> &out, std::string &why, const 
             }
         }
         g_take_stats.watch_ms = std::chrono::duration<double, std::milli>(Clock::now() - watch_start).count();
+    } else if (watch && !TouchAll()) {
+        // coop-zeroarena: unprepared, an arena page is tested only if its watch has named it since its block was zeroed
+        const std::shared_lock<std::shared_mutex> held(ArenaMapGuard());
+        for (std::size_t r = 0; r < regions.size(); r++) {
+            if (regions[r].kind != kArena) {
+                continue;
+            }
+            bool        read = false;
+            const auto &named = TouchSync(regions[r].start, regions[r].size, false, read);
+            for (std::size_t i = 0; read && i < first[r + 1] - first[r] && i < named.size(); i++) {
+                test[first[r] + i] = named[i];
+            }
+        }
     }
     watch_lock.unlock();
     const unsigned helpers = one_thread ? 0 : TakeHelpers();
@@ -1661,6 +1808,29 @@ bool SnapshotApplyBytes(const unsigned char *data, std::size_t size, std::string
                 break;
             }
         }
+        // coop-zeroarena: an arena page its watch has never named since its block was zeroed is zero already: left as it is, so it
+        // stays a page that costs no memory (prepared or not).
+        if (!TouchAll()) {
+            const std::shared_lock<std::shared_mutex> held(ArenaMapGuard());
+            for (std::size_t r = 0; r < regions.size(); r++) {
+                const Region &region = regions[r];
+                if (region.kind != kArena) {
+                    continue;
+                }
+                const std::size_t count = (region.size + kPage - 1) / kPage;
+                bool              read = false;
+                const auto       &named = TouchSync(region.start, region.size, false, read);
+                if (!read || named.size() != count) {
+                    continue;
+                }
+                if (known_zero[r].empty()) {
+                    known_zero[r].assign(count, 0);
+                }
+                for (std::size_t i = 0; i < count; i++) {
+                    known_zero[r][i] |= named[i] == 0 ? 1 : 0;
+                }
+            }
+        }
         watch_lock.unlock();
         struct Run {
             std::size_t part;        // in parts
@@ -1718,7 +1888,14 @@ bool SnapshotApplyBytes(const unsigned char *data, std::size_t size, std::string
                 std::size_t bytes_at = part.at + (std::size_t) part.pages * 4 + next * kPage; // (only a region's last page is short)
 
                 if (run.first == 0 && region.size > part.src_size) {
-                    std::memset(region.start + part.src_size, 0, region.size - part.src_size); // the block's tail past the taker's
+                    // the block's tail past the taker's (coop-zeroarena: a page of it known zero left as it is)
+                    for (std::size_t at = part.src_size; at < region.size;) {
+                        const std::size_t page = at / kPage, end = std::min(region.size, (page + 1) * kPage);
+                        if (known_zero[part.index].empty() || known_zero[part.index][page] == 0) {
+                            std::memset(region.start + at, 0, end - at);
+                        }
+                        at = end;
+                    }
                 }
                 for (std::size_t page = run.first; page < run.end; page++) {
                     const std::size_t length = std::min(kPage, part.src_size - page * kPage);

@@ -2,12 +2,16 @@
 target tools/kazarov/src/cpp/platform/arena.cpp
 base tools/kazarov/src/cpp/platform/arena.cpp
 from 2990abc8443e88b3ecc0be6b3720fc85420c84ca
-to 70525fbff7ae8c6e3e976405daa5db6aa57c894d
+to d1aada83fab3ec6f8afb38d0b1fdca04d7f5f9a3
 @@ -4,0 +5,1
 +#include <unordered_map>
-@@ -14,0 +16,1
+@@ -14,0 +16,2
 +    int         probe = -1; // the candidate slot it is pinned at (-1: not pinned)
-@@ -22,1 +24,45
++    std::uint64_t zeroed = 0; // coop-zeroarena: ArenaZeroStamp's number
+@@ -16,0 +20,2
++std::uint64_t g_zero_stamps = 0;
++
+@@ -22,1 +27,45
 - bb4023edae9999d3
 +// ArenaPinLayout: the image's address, or 0. Each owner gets one of kPinSlots slots of 256 MiB from kPinBase on (16 to
 +// 80 TiB), picked by a hash of its offset in the image: owners a byte apart (CarvePackets' keys) land far apart, and the
@@ -54,7 +58,7 @@ to 70525fbff7ae8c6e3e976405daa5db6aa57c894d
 +        std::fprintf(stderr, "arena: the block of owner image+0x%llx (%zu bytes) could not be pinned\n",
 +                     static_cast<unsigned long long>(at - g_pin_image), bytes);
 +    }
-@@ -59,3 +105,13
+@@ -59,3 +108,14
 - e07b392fe52c485f
 - 624ca08891bece23
 - df93396458ef9f0a
@@ -71,7 +75,18 @@ to 70525fbff7ae8c6e3e976405daa5db6aa57c894d
 ~60 624ca08891bece23|            |
 +        }
 +        block = MapBlock(owner, bytes, lead, probe); // (its slot again: a pinned owner keeps its address)
-@@ -69,0 +126,30
++        block.zeroed = ++g_zero_stamps;
+@@ -65,1 +125,7
+- 0f4815fab4ba8213
++    Block fresh = MapBlock(owner, bytes, lead);
++    {
++        // coop-zeroarena: the list grows under the guard, so ArenaZeroStamp (a preparation's thread) never reads it mid-move
++        std::unique_lock<std::shared_mutex> grow(ArenaMapGuard());
++        fresh.zeroed = ++g_zero_stamps;
++        g_blocks.push_back(fresh);
++    }
+@@ -70,1 +136,11
+- e04f2a06bf065f2f
 +void ArenaPinLayout(std::uintptr_t image) { g_pin_image = image; }
 +
 +std::size_t ArenaUnpinned() { return g_unpinned; }
@@ -83,9 +98,18 @@ to 70525fbff7ae8c6e3e976405daa5db6aa57c894d
 +std::size_t ArenaProbed() { return g_probed; }
 +
 +void ArenaForEach(void (*visit)(const void *owner, unsigned char *start, std::size_t size, void *context), void *context) {
-=42 85403552f6edb450
+@@ -71,0 +148,31
 +        visit(block.owner, block.memory.base - block.memory.lead, block.memory.lead + block.memory.capacity, context);
 +    }
++}
++
++std::uint64_t ArenaZeroStamp(const unsigned char *start) {
+=42 85403552f6edb450
++        if (block.memory.base - block.memory.lead == start) {
++            return block.zeroed;
++        }
++    }
++    return 0;
 +}
 +
 +std::shared_mutex &ArenaMapGuard() {
@@ -95,12 +119,16 @@ to 70525fbff7ae8c6e3e976405daa5db6aa57c894d
 +
 +void ArenaClear(const void *owner) {
 +    std::unique_lock<std::shared_mutex> away(ArenaMapGuard());
-=42 85403552f6edb450
+=52 37dfc64b0cf54e23
 +        if (block.owner == owner) {
 ~59 e07b392fe52c485f|            |
++            block.zeroed = ++g_zero_stamps;
 +        }
 +    }
 +}
 +
-@@ -70,0 +157,1
+=70 e04f2a06bf065f2f
 +    std::unique_lock<std::shared_mutex> away(ArenaMapGuard()); // (each block's pages decommitted, then committed again)
+=52 37dfc64b0cf54e23
+@@ -72,0 +180,1
++        block.zeroed = ++g_zero_stamps;
