@@ -9212,6 +9212,19 @@ void CoopWorldsStayOnFloor() {
         Log("stays on the floor as Toan where he stood (player 2 took the way out)");
         return;
     }
+    // coop-dun0three (the v0.3 desync: 3 players on a floor, player 2 leaves): a copy that stays in its group, linked (the group's
+    // lockstep goes on: NetplayStarLeaverOut), keeps the group's game player; nothing of the stay alone is its own. Player 3's copy took
+    // this as "player 2's copy staying alone" (Player() is the link's role: every joiner says 2), made its body the game's player there
+    // and gave its member a starting weapon, on its copy alone: player 3's combat record parted from the host's (OUT OF SYNC, its held
+    // weapon). DC_WORLDS_MUTATE=group_stayer_stays_alone (twin): the alone stay, as before.
+    if (g_state.up && !g_state.apart && NetplayLinkUp() && !Mutated("group_stayer_stays_alone")) {
+        char line[160];
+
+        std::snprintf(line, sizeof line, "stays on the floor in its group, linked: player %d plays on as it is (the game's player stays player %d)",
+                      NetplayLinkPlayer(), coop::ResidentPlayer());
+        Log(line);
+        return;
+    }
     // R3 S9b (Jep; DCO-430): the stay makes this copy's own player's body the game's player, from its own slot. It read the
     // default scope's (player 2's) on every joiner copy: player 3 staying alone took player 2's member where player 2 left it (the gate),
     // and the game's player stayed player 1's member. DC_WORLDS_MUTATE=stay_body_two (twin): player 2's body, as before.
