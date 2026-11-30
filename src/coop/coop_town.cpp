@@ -4281,8 +4281,19 @@ static void TownBodyMove(float lx, float ly, float move_x, float move_z, bool pa
 
     CCharacter *body = CurTown().body;
 
+    // coop-v03pt2-g12 (Jep's v0.3 playtest 2, item 17: split screen, player 2 as Ruby: "when ruby starts running, her bangles appear in
+    // midair in front of her for 1 frame", never on player 1's screen). Its facing turns toward the stick as retail's EdMoveChara turns
+    // the game's player in town: AngleInterpolate, at most 0.2 a tick (the game's player 1 turns so on every copy). It was put on the
+    // stick's way in one tick: a run start from standing the other way turned her whole body up to half a turn between two ticks, her
+    // hands swapped sides (each hand part 20-25 from its last place), and the frames drawn between the ticks (frame interpolation,
+    // each part on its own from its last place to its new) carried her bangles across in front of her. Every walker 2-6 alike.
+    // DC_COOP_MUTATE=walker_turn_snap (twin): the stick's way in one tick, as before.
     if (move_x != 0.0f || move_z != 0.0f) {
-        body->frame->SetRotation(0.0f, atan2f(move_x, move_z), 0.0f);
+        sceVu0FVECTOR facing;
+
+        body->frame->GetRotation(facing);
+        body->frame->SetRotation(0.0f, Mutated("walker_turn_snap") ? atan2f(move_x, move_z) : AngleInterpolate(facing[1], atan2f(move_x, move_z), 0.2f, INTERPOLATE_STEP),
+                                 0.0f);
     }
 
     CCPoly       *polys;
@@ -13193,6 +13204,65 @@ static bool TownPartnerDraw() {
 // fishing in its own member's body (the fishing model's rod, float and hook in its hand, no weapon); else its shadow (as EdDrawCharacter
 // draws Toan's), its face, its model and its weapon. Player 2's draw notes and frame-test lines stay hers (their tests read player 2).
 // DC_COOP_MUTATE=town_draw_two_paths (twin): players 3-6 drawn as their own draw did (no hiding, no face).
+// (test hook DC_COOP_TEST_WALKER_PARTS=1, coop-v03pt2-g12's row: each walker 2-6's drawn tick, its facing and the farthest any of its parts
+// moved in the world since its last drawn tick: what the frames drawn between the two ticks carry each part across. A part tree's frames
+// in their own world places (GetLWMatrix), after the body's draw.)
+static void WalkerPartsForTest(int slot, CCharacter *body) {
+    static const bool on = TestEnvOn("DC_COOP_TEST_WALKER_PARTS");
+    constexpr int     kParts = 160;
+    struct Seen {
+        const CCharacter *body = nullptr;
+        long long         tick = -1;
+        int               n = 0;
+        float             at[kParts][3] = {};
+    };
+    static Seen seen[coop::kMaxPlayers];
+
+    if (!on || body == nullptr || body->frame == nullptr || slot < 0 || slot >= coop::kMaxPlayers || seen[slot].tick == NetplayLinkTick()) {
+        return;
+    }
+    Seen         &s = seen[slot];
+    CFrame       *stack[kParts];
+    int           depth = 0, n = 0;
+    float         farthest = 0.0f;
+    const char   *which = "-";
+    const bool    fresh = s.body != body || s.tick != NetplayLinkTick() - 1;
+    sceVu0FVECTOR facing;
+
+    for (CFrame *part = body->frame->child; part != nullptr || depth > 0;) {
+        if (part == nullptr) {
+            part = stack[--depth];
+            continue;
+        }
+        if (n < kParts) {
+            sceVu0FMATRIX m;
+
+            part->GetLWMatrix(m);
+            if (!fresh && n < s.n) {
+                const float d = std::hypot(m[3][0] - s.at[n][0], m[3][1] - s.at[n][1], m[3][2] - s.at[n][2]);
+
+                if (d > farthest) {
+                    farthest = d;
+                    which = part->name;
+                }
+            }
+            std::copy(m[3], m[3] + 3, s.at[n]);
+            n++;
+        }
+        if (part->brother != nullptr && depth < kParts) {
+            stack[depth++] = part->brother;
+        }
+        part = part->child;
+    }
+    body->frame->GetRotation(facing);
+    std::fprintf(stderr, "coop-walkerparts: p%d player %d's body (member %d) at link tick %lld: facing %.3f, motion %d, farthest part move %.2f (%s)%s\n",
+                 NetplayLocalPlayer(), slot + 1, CurTown().loaded, (long long) NetplayLinkTick(), facing[1], body->motion_no, farthest, which,
+                 fresh ? ", first" : "");
+    s.body = body;
+    s.tick = NetplayLinkTick();
+    s.n = n;
+}
+
 static bool DrawTownBody(int slot) {
     coop::BodyScope scope(slot);
     const int       player = slot + 1;
@@ -13359,6 +13429,7 @@ static bool DrawTownBody(int slot) {
         CurBody().weapon->Draw();
         g_fish_seen[slot].weapon++;
     }
+    WalkerPartsForTest(slot, CurTown().body);
     return true;
 }
 
