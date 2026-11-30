@@ -3998,7 +3998,7 @@ void SeatKindSaid(int s) {
     const std::string  line = SeatLine(s);
     if (on && shown[s] != line) {
         shown[s] = line;
-        std::fprintf(stderr, "lobby: in-game: seat %d drawn as '%s' (player %d's copy)\n", s + 1, line.c_str(), std::max(1, NetplayLocalPlayer()));
+        std::fprintf(stderr, "lobby: in-game: seat %d drawn as '%s' (player %d's copy)\n", s + 1, line.c_str(), std::max(1, NetplayOwnPlayer()));
     }
 }
 
@@ -5512,7 +5512,7 @@ void LayoutStep(int step) {
     i = (i + (step > 0 ? 1 : static_cast<int>(offered.size()) - 1)) % static_cast<int>(offered.size());
     if (SplitSetLayout(offered[static_cast<std::size_t>(i)])) {
         SoundMove();
-        std::fprintf(stderr, "lobby: in-game: player %d picks the layout %s (%s)\n", std::max(1, NetplayLocalPlayer()),
+        std::fprintf(stderr, "lobby: in-game: player %d picks the layout %s (%s)\n", std::max(1, NetplayOwnPlayer()),
                      SplitLayoutKey(offered[static_cast<std::size_t>(i)]), LayoutName(offered[static_cast<std::size_t>(i)], players).c_str());
     }
 }
@@ -5866,7 +5866,7 @@ bool PlayingOpen() {
 #endif
     int       players[kSplitMaxViews] = {};
     const int split = SplitPanePlayers(players);
-    std::fprintf(stderr, "lobby: in-game lobby opened by player %d (mode %d, %s, rows %zu)\n", std::max(1, NetplayLocalPlayer()), (int) mode,
+    std::fprintf(stderr, "lobby: in-game lobby opened by player %d (mode %d, %s, rows %zu)\n", std::max(1, NetplayOwnPlayer()), (int) mode,
                  split > 0 ? ("split screen of " + std::to_string(split)).c_str() : "its own window", PlayRows().size());
     std::fprintf(stderr, "lobby: in-game open took %.1f ms on the game thread\n",
                  std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - pressed).count());
@@ -5971,7 +5971,7 @@ void PlayingStep() {
             return;
         }
         if (pad.Down(PAD_CIRCLE)) {
-            PlayingClose(mates != 0 && (mates & kLobbyCircle) != 0 ? from : std::max(1, NetplayLocalPlayer()));
+            PlayingClose(mates != 0 && (mates & kLobbyCircle) != 0 ? from : std::max(1, NetplayOwnPlayer()));
         }
         return;
     }
@@ -5986,7 +5986,7 @@ void PlayingStep() {
     const int     split = SplitPanePlayers(players);
 
     if (pad.Down(PAD_CIRCLE) || (pad.Down(PAD_CROSS) && row == PlayRow::Close)) {
-        PlayingClose(mates != 0 && (mates & kLobbyCircle) != 0 ? from : std::max(1, NetplayLocalPlayer()));
+        PlayingClose(mates != 0 && (mates & kLobbyCircle) != 0 ? from : std::max(1, NetplayOwnPlayer()));
         return;
     }
     if (pad.Down(PAD_UP) || pad.Down(PAD_DOWN)) {
@@ -6001,7 +6001,7 @@ void PlayingStep() {
         i = (i + (pad.Down(PAD_RIGHT) ? 1 : static_cast<int>(offered.size()) - 1)) % static_cast<int>(offered.size());
         if (SplitSetLayout(offered[static_cast<std::size_t>(i)])) {
             SoundMove();
-            std::fprintf(stderr, "lobby: in-game: player %d picks the layout %s (%s)\n", std::max(1, NetplayLocalPlayer()),
+            std::fprintf(stderr, "lobby: in-game: player %d picks the layout %s (%s)\n", std::max(1, NetplayOwnPlayer()),
                          SplitLayoutKey(offered[static_cast<std::size_t>(i)]), LayoutName(offered[static_cast<std::size_t>(i)], players).c_str());
         }
         return;

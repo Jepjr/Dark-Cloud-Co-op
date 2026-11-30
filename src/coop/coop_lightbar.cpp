@@ -49,6 +49,12 @@ bool Logging() {
     return TestEnv("DC_COOP_TEST_LIGHTBAR") != nullptr;
 }
 
+// This copy's player: the link's, still its own while it plays on alone, recording or not (coop-rumblepad); 0 single player.
+// DC_COOP_MUTATE=lightbar_alone_lights_first_pad (the twin): NetplayLocalPlayer, as before (0 once the link is down).
+int CopyPlayer() {
+    return Mutated("lightbar_alone_lights_first_pad") ? NetplayLocalPlayer() : NetplayOwnPlayer();
+}
+
 // Sets one pad's light bar and, for the test, says what it shows when that changes.
 void Show(int pad, int player, bool pulse, LightbarRgb colour, LightbarRgb at_full, long tick) {
     InputSetLightbar(pad, colour.r, colour.g, colour.b);
@@ -60,17 +66,28 @@ void Show(int pad, int player, bool pulse, LightbarRgb colour, LightbarRgb at_fu
     Shown     &was = g_shown[pad];
     const bool changed = was.local != NetplayLocalPlayer() || was.player != player || was.pulse != pulse || std::memcmp(&was.at_full, &at_full, sizeof at_full) != 0;
 
-    if (changed) {
+    // (coop-rumblepad: the link up or down says every pad's again, so a pad lit alike before the link and after it goes down, pad 0
+    // as player 1 on a copy that is not, is said again)
+    static int said_link = -1;
+
+    if (said_link != NetplayLocalPlayer()) {
+        said_link = NetplayLocalPlayer();
+
+        for (Shown &s : g_shown) {
+            s.local = -1;
+        }
+    }
+    if (changed || was.local == -1) {
         was.local = NetplayLocalPlayer();
         was.player = player;
         was.pulse = pulse;
         was.at_full = at_full;
-        std::fprintf(stderr, "coop-lightbar: copy of p%d: pad %d shows player %d colour %d %d %d %s\n", NetplayLocalPlayer(), pad, player, at_full.r,
+        std::fprintf(stderr, "coop-lightbar: copy of p%d: pad %d shows player %d colour %d %d %d %s\n", CopyPlayer(), pad, player, at_full.r,
                      at_full.g, at_full.b, pulse ? "pulsing" : "steady");
     }
 
     if (pulse && std::strcmp(TestEnv("DC_COOP_TEST_LIGHTBAR"), "ticks") == 0) {
-        std::fprintf(stderr, "coop-lightbar: copy of p%d: pad %d tick %ld sends %d %d %d\n", NetplayLocalPlayer(), pad, tick, colour.r, colour.g, colour.b);
+        std::fprintf(stderr, "coop-lightbar: copy of p%d: pad %d tick %ld sends %d %d %d\n", CopyPlayer(), pad, tick, colour.r, colour.g, colour.b);
     }
 }
 
@@ -192,7 +209,13 @@ bool LightbarUpdate() {
         }
     }
 
-    const int local = NetplayLocalPlayer();
+    // coop-rumblepad (the pad-0 class, after Jep's v0.3 split screen report 8): a copy whose link went down (apart, "plays on alone")
+    // is still its own player on its own controller. It read as not linked and lit pad 0 as one copy for everyone: this process's
+    // first controller, player 1's in a split screen (every copy opens every controller), in player 1's colour and player 1's life,
+    // her own controller left as it was; and out of play every copy rested pad 0. Now the copy's player (NetplayOwnPlayer: the link's,
+    // kept past it going down) on its own controller, and a copy rests its own. DC_COOP_MUTATE=lightbar_alone_lights_first_pad (the twin): as before.
+    const int local = CopyPlayer();
+    const int rest = local > 0 && !Mutated("lightbar_alone_lights_first_pad") ? NetplayOwnPad() : 0;
 
     // The lobby: a taken seat's controller shows the seat's player; the others rest at idle blue.
     if (lobby::Active()) {
@@ -212,7 +235,9 @@ bool LightbarUpdate() {
     const bool in_dungeon = mode == GAME_MODE_DUNGEON;
 
     if (!in_dungeon && mode != GAME_MODE_EDIT && mode != GAME_MODE_LOADER) {
-        Show(0, 0, false, kIdle, kIdle, tick);
+        if (rest >= 0) {
+            Show(rest, 0, false, kIdle, kIdle, tick);
+        }
         return true;
     }
 

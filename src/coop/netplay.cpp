@@ -3569,12 +3569,24 @@ bool NetplayPlayerPad(int player, InputPadState &out) {
 // then Route), so a player in a presentation or a menu of their own has the world's pad at rest and their engine reads the agreed
 // pad, as linked; but NetplayPlayerPad gives none with no link up, so the engine read the world's pad at rest and never saw a press.
 // Here the agreed pad is the solo tick's too (as NetplaySteer reads its routed pads), so a group of one plays as a linked group does.
+// coop-rumblepad (class B, "who am I while unlinked", the round 1 review 11-30): and a copy whose link is down and that is not recording
+// (apart, playing on alone: players 2-6's copies, which never record) has its own player's pad as that player's agreed pad: its own
+// controller as this copy reads it (OwnInput), nobody else to agree with. Every other player has none there. (It was false: the
+// caller fell back to the game's routed port, emptied while that player's own menu or ring holds it, and froze it: report 5.)
+// DC_NETPLAY_MUTATE=agreed_pad_apart_none (twin): none, as before.
 bool NetplayAgreedPad(int player, InputPadState &out) {
     if (g_link.up) {
         return NetplayPlayerPad(player, out);
     }
-    if (!g_solo.on || player < 1 || player > coop::kMaxPlayers) {
+    if (player < 1 || player > coop::kMaxPlayers) {
         return false;
+    }
+    if (!g_solo.on) {
+        if (player != NetplayOwnPlayer() || NetplayMutated("agreed_pad_apart_none")) {
+            return false;
+        }
+        out = OwnInput(player);
+        return true;
     }
     out = g_link.synced[player - 1];
     return true;

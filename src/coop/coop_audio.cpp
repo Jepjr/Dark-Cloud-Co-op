@@ -278,7 +278,7 @@ const float *PlayerStands(int p) {
 
 int NearestPlayer(const float *at) {
     if (CoopWorldsApart()) { // apart: this copy's world holds its own player alone
-        return std::max(1, NetplayLocalPlayer());
+        return std::max(1, NetplayOwnPlayer());
     }
     int   best = 0;
     float best_d = 0.0f;
@@ -307,7 +307,7 @@ bool SplitHears(const float *at, int se_no, const char *kind) {
         return true;
     }
     const int  nearest = at != nullptr ? NearestPlayer(at) : AudioOutputLowest();
-    const bool here = nearest == std::max(1, NetplayLocalPlayer()) || AudioMutated("split_all");
+    const bool here = nearest == std::max(1, NetplayOwnPlayer()) || AudioMutated("split_all");
     if (SplitSoundLogging()) {
         std::printf("split-sound: %s %d tick %lld: %s (nearest player %d)\n", kind, se_no, (long long) NetplayLinkTick(), here ? "played" : "left",
                     nearest);
@@ -329,7 +329,7 @@ bool SplitFlat(int se_no, const char *kind) {
     const bool apart = !before && CoopWorldsApart();
     // (coop-splitaudio: player 1's copy is the output's lowest player; an owner on another output has its own copy play it there,
     // and this output's lowest plays it here)
-    const int  me = std::max(1, NetplayLocalPlayer());
+    const int  me = std::max(1, NetplayOwnPlayer());
     const int  lowest = AudioOutputLowest();
     const bool here = AudioMutated("split_all") ||
                       (before || (!apart && owner == 0) ? me == lowest : apart || me == (AudioOnOutput(owner) ? owner : lowest));

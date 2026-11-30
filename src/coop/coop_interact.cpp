@@ -2526,7 +2526,7 @@ void LogAtlaFly(int opener, bool here, int tick) {
     const float sz = body[1] - fx->pos[2];
 
     std::fprintf(stderr, "coop-atlafly: player %d's Atla on p%d (%s) tick %d frame %.1f light (%.1f %.1f %.1f) body (%.1f %.1f) %.1f from the ball: light to body %.1f, from ball %.1f\n",
-                 opener, std::max(1, NetplayLocalPlayer()), here ? "opener" : "other", tick, fx->motion_type.state.time, at[3][0], at[3][1], at[3][2],
+                 opener, std::max(1, NetplayOwnPlayer()), here ? "opener" : "other", tick, fx->motion_type.state.time, at[3][0], at[3][1], at[3][2],
                  body[0], body[1], sqrtf(sx * sx + sz * sz), sqrtf(dx * dx + dz * dz), sqrtf(bx * bx + bz * bz));
 }
 

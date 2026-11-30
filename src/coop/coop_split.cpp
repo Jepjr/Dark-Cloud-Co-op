@@ -1250,7 +1250,7 @@ bool SplitStartSession(int views, char *why, std::size_t why_size) {
     }
     V(0).provider_pid.store(GetCurrentProcessId());
     // coop-sixseats: view 0 is this PC's first player: the host's player 1, or on a joining PC its own player (the lobby's seat)
-    V(0).player.store(static_cast<std::uint32_t>(std::max(1, NetplayLocalPlayer())));
+    V(0).player.store(static_cast<std::uint32_t>(std::max(1, NetplayOwnPlayer())));
     V(0).shown.store(1); // (this copy's window is up until the swap)
     c.handover_ns[kHandoverSwap].store(NowNs());
     c.handover.store(kHandoverSwap);

@@ -1239,7 +1239,7 @@ bool CoopMiniMapArrowColour(bool other, unsigned char *red, unsigned char *green
         return other && CoopMiniMapOtherColour(red, green, blue);
     }
 
-    const int local = std::max(1, NetplayLocalPlayer()); // (unlinked: 0, player 1's screen)
+    const int local = std::max(1, NetplayOwnPlayer()); // (single player: player 1's screen; apart: its own player's)
     const int player = other ? coop::OtherOf(local) : local; // sixlint: the old by-viewer colours (the twins arrows_own_under/by_viewer, uinotice's test line)
 
     return player == 2 && CoopMiniMapOtherColour(red, green, blue); // sixlint: the old by-viewer colours' twins (above)
@@ -1307,7 +1307,7 @@ void CoopMiniMapArrowNote(int player) {
         return;
     }
     unsigned char r = 0, g = 0, b = 0;
-    const bool    coloured = player == 1 ? false : CoopMiniMapArrowColourOf(player, player != std::max(1, NetplayLocalPlayer()), &r, &g, &b);
+    const bool    coloured = player == 1 ? false : CoopMiniMapArrowColourOf(player, player != std::max(1, NetplayOwnPlayer()), &r, &g, &b);
     const char   *name = player == 1 || !coloured ? "pink" : coop::PlayerColourName(player);
 
     g_arrow_order_len += std::snprintf(g_arrow_order + g_arrow_order_len, sizeof g_arrow_order - g_arrow_order_len, " %d:%s", player, name);
@@ -1318,7 +1318,7 @@ void CoopMiniMapArrows(int own_x, int own_y, int other_x, int other_y) {
     static const bool log = TestEnv("DC_COOP_MAPARROWS") != nullptr;
 
     if (static int frames = 0; g_arrow_order_len > 0 && frames++ % 60 == 0) {
-        std::fprintf(stderr, "coop-hud: map arrows drawn in order (last on top):%s, copy of p%d\n", g_arrow_order, std::max(1, NetplayLocalPlayer()));
+        std::fprintf(stderr, "coop-hud: map arrows drawn in order (last on top):%s, copy of p%d\n", g_arrow_order, std::max(1, NetplayOwnPlayer()));
     }
     g_arrow_order_len = 0;
     g_arrow_order[0] = 0;
@@ -1330,6 +1330,6 @@ void CoopMiniMapArrows(int own_x, int own_y, int other_x, int other_y) {
         const bool    own_teal = CoopMiniMapArrowColour(false, &r, &g, &bl);
         const bool    other_teal = CoopMiniMapArrowColour(true, &r, &g, &bl);
         std::printf("coop-debug: minimap arrows own (%d %d), other (%d %d), copy of p%d, own %s, other %s\n", own_x, own_y, other_x,
-                    other_y, std::max(1, NetplayLocalPlayer()), own_teal ? "teal" : "pink", other_teal ? "teal" : "pink");
+                    other_y, std::max(1, NetplayOwnPlayer()), own_teal ? "teal" : "pink", other_teal ? "teal" : "pink");
     }
 }

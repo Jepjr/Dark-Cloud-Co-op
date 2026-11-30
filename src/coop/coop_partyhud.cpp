@@ -242,7 +242,7 @@ int MemberFor(int player) {
 int Rows(Row *rows, int max) {
     ReadTest();
     // (this copy's own player by the link: CoopWorldsSelf says 2 for any joiner, a star copy 3-6 too)
-    const int self = NetplayLocalPlayer() > 0 ? NetplayLocalPlayer() : 1;
+    const int self = std::max(1, NetplayOwnPlayer());
     int       players = CoopWorldsPlayers();
 
     for (int p = 3; p <= kMaxPlayers; p++) {
@@ -617,7 +617,7 @@ int DrawPartyRows(float top_f) {
     Row         rows[kMaxPlayers];
     const int   count = Rows(rows, kMaxPlayers);
     const int   top = (int) top_f;
-    const int   self = NetplayLocalPlayer() > 0 ? NetplayLocalPlayer() : 1;
+    const int   self = std::max(1, NetplayOwnPlayer());
     const int   limit = OwnStatusRight(self);
     const float text_x = (float) (kLeft + kText);
     CTexture   *icons = nullptr;

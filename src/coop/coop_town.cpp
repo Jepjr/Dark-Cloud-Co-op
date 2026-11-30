@@ -6404,7 +6404,7 @@ bool CoopTownVillagersHeld() {
 // body are the step's). DC_COOP_MUTATE=villagers_stop_for_builder (twin): a builder's hidden body counts, as before.
 bool CoopTownBodyStands(int player, float *pos) {
     const bool together = Linked() && !CoopWorldsApart();
-    const int  game_player = !together && NetplayLocalPlayer() > 0 ? NetplayLocalPlayer() : 1;
+    const int  game_player = !together ? std::max(1, NetplayOwnPlayer()) : 1; // (coop-rumblepad: its own player apart, recording or not)
     const bool builder_counts = Mutated("villagers_stop_for_builder");
 
     if (player == game_player) {
@@ -6448,7 +6448,7 @@ float CoopTownNearestPlayer(const float *villager, float from_game_player) {
         return from_game_player;
     }
     const bool together = Linked() && !CoopWorldsApart();
-    const int  game_player = !together && NetplayLocalPlayer() > 0 ? NetplayLocalPlayer() : 1;
+    const int  game_player = !together ? std::max(1, NetplayOwnPlayer()) : 1; // (coop-rumblepad: its own player apart, recording or not)
     float      nearest = std::numeric_limits<float>::infinity();
 
     for (int player = 1; player <= coop::kMaxPlayers; player++) {

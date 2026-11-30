@@ -4,6 +4,7 @@
 
 #include "coop/coop_actor.hpp"
 #include "coop/coop_audio.hpp"
+#include "coop/coop.hpp"
 #include "coop/coop_core.hpp"
 #include "coop/coop_worlds.hpp"
 #include "coop/netplay.hpp"
@@ -13,6 +14,7 @@
 #include <libpad.h>
 
 #include "platform/input.hpp"
+#include "gamepad.hpp" // coop-rumblepad's test: GamePad
 #include "coop/coop_state.hpp" // R2: COOP_LOCAL
 
 namespace {
@@ -54,6 +56,36 @@ void Say(int local, int device, int owner, const unsigned char *sent) {
     g_said_owner = owner;
     std::fprintf(stderr, "coop-rumble: copy of p%d: player %d's motors (%d %d) to controller %d at link tick %lld\n", local, owner, sent[0], sent[1],
                  device + 1, (long long) NetplayLinkTick());
+}
+
+// coop-rumblepad's test (DC_COOP_TEST_RUMBLE_ALONE=N): every N sends while this copy's link is down (playing on alone, recording for a
+// catch-up or not), the game pad's big motor as retail's BtCheckDamageProc sets it for a blow (CGamePad::SetVibration(1, 0xE6, 0x16)).
+// Its line names the link's answer (NetplayLocalPlayer: 0 alone, 1 recording) so a row sees both.
+void CoopRumbleTestStep(bool linked, int local) {
+    struct Test {
+        int  job = -1;
+        int  every = 0;
+        bool was_linked = false;
+        int  alone = 0;
+    };
+    static Test t;
+
+    if (t.job != TestJobGeneration()) { // (a warm pair's job: its own switch, counted afresh)
+        t = Test{TestJobGeneration(), TestEnvInt("DC_COOP_TEST_RUMBLE_ALONE", 0)};
+    }
+    if (t.every <= 0) {
+        return;
+    }
+    if (linked) {
+        t.was_linked = true;
+        return;
+    }
+    if (!t.was_linked || local == 0 || ++t.alone % t.every != 0) {
+        return;
+    }
+    std::fprintf(stderr, "coop-rumble: test: copy of p%d, %d sends after its link went down (the link's answer %d): the game pad's blow (1 230 22) at link tick %lld\n",
+                 local, t.alone, NetplayLocalPlayer(), (long long) NetplayLinkTick());
+    GamePad.SetVibration(1, 0xE6, 0x16);
 }
 
 } // namespace
@@ -102,15 +134,30 @@ void CoopRumbleSend(const unsigned char *game, int enabled) {
         }
     }
 
-    const int local = NetplayLocalPlayer();
+    // coop-rumblepad (Jep's v0.3 split screen playtest 11-30: "when P2 gets hit in splitscreen, P1s controller vibrates"): a copy
+    // whose link went down (the pair apart: she went into the Divine Beast Cave alone, "link down ... this copy plays on alone") is
+    // still its own player, the game's walker on it, on its own controller. It read NetplayLocalPlayer(), which is 0 there (and 1 on
+    // any copy recording for a catch-up), and sent retail's way, to pad 0: this process's first controller, which in a split screen
+    // (every copy on one PC, each opening every controller) is player 1's, so her hits shook his controller. Now this copy's player
+    // (NetplayOwnPlayer: the link's player, kept through the link going down, recording or not) on its own controller. Only single
+    // player (no player at all) sends to pad 0. DC_COOP_MUTATE=rumble_alone_first (the twin): a copy whose link is down sends to pad 0.
+    const bool up = NetplayLinkUp();
+    const int  local = NetplayOwnPlayer();
 
-    // Not linked (single player, a copy waiting for its partner): one player, the game's walker, as retail.
-    if (local == 0) {
+    CoopRumbleTestStep(up, local);
+
+    // Single player: one player, the game's walker, as retail.
+    if (local == 0 || (!up && coop::Mutated("rumble_alone_first"))) {
+        if (local != 0) {
+            Say(local, 0, local, game);
+            g_device = 0;
+        }
         scePadSetActDirect(0, 0, const_cast<unsigned char *>(game));
         return;
     }
 
-    const int walker = WalkerPlayer(local);
+    // Its link down, this copy is its own game's walker.
+    const int walker = up ? WalkerPlayer(local) : local;
 
     if (coop::Mutated("rumble_retail")) {
         Say(local, 0, walker, game);

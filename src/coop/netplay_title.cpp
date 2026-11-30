@@ -1170,7 +1170,9 @@ int NetplayActivePad() {
 }
 
 int NetplayOwnPad() {
-    const int player = NetplayLocalPlayer();
+    // coop-rumblepad: this copy's player (NetplayOwnPlayer: the link's, kept while it plays on alone, recording or not), never
+    // NetplayLocalPlayer's 0 (link down) or 1 (any copy recording for a catch-up).
+    const int player = NetplayOwnPlayer();
 
     if (player != 0 && InputPadsMerged()) {
         return ActivePad(); // coop-padpick: a lone player's rumble goes to the controller in hand

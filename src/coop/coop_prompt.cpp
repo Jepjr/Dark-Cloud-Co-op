@@ -2068,7 +2068,7 @@ int TownAlliesPicker() {
             }
         }
     }
-    return CoopWorldsApart() ? NetplayOwnPlayer() : std::max(1, NetplayLocalPlayer()); // (a copy with no link: player 1; coop-foldself: its own player apart)
+    return std::max(1, NetplayOwnPlayer()); // (single player: player 1; coop-foldself, coop-rumblepad: its own player linked, apart, recording or not)
 }
 
 // A member with a weapon of its own equipped (its body and weapon load from it), as the Select ring's PlayerPickable asks.
