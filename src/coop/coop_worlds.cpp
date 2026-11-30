@@ -12275,33 +12275,8 @@ int FloorSplit(int asker, bool to_picker = false, bool all = false, bool here = 
         return 0;
     }
 
-    // Player 2 going on: its copy's player becomes player 2's member (a character change, which ends in play), and
-    // the gate's script starts again once it has (CoopWorldsSimTick), from the gate.
-    if (goes && leaver == 2) {
-        g_gate_again.script = BtEventInfo.script_no;
-        g_gate_again.ext = BtEventInfo.ext_memory;
-        sceVu0CopyVector(g_gate_again.position, BtEventInfo.position);
-        sceVu0CopyVector(g_gate_again.direction, BtEventInfo.direction);
-        CoopWorldsStayOnFloor();
-
-        if (CharaFrame != nullptr) {
-            float at[4] = {g_gate_again.position[0], g_gate_again.position[1], g_gate_again.position[2], 1.0f};
-
-            sceVu0CopyVector(CharaMain.pos, at);
-            CharaFrame->SetPosition(at);
-        }
-
-        return 2; // not this tick: the change runs first
-    }
-
-    // coop-floorexit (Jep's 2026-10-27 run: Toan left the floor anyway, and Xiao, who had said no, became Toan at the exit):
-    // player 2's copy staying plays on as her member where she stood, as it does when he leaves by a script's way out
-    // (CoopWorldsStayOnFloor), not as the game's player, Toan, at the gate he left by. DC_WORLDS_MUTATE=stay_as_toan (twin):
-    // as before.
-    if (!goes && !Mutated("stay_as_toan")) {
-        CoopWorldsStayOnFloor();
-    }
-
+    // (coop-backhalf, the role sweep: every caller asks for the floor menu (to_picker; the gate picker is always on since
+    // coop-gatherpicker), so the gate's old "player 2 going on" path and the stay after it were never reached: gone)
     return goes ? 1 : 0;
 }
 
