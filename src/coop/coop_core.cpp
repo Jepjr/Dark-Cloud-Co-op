@@ -570,11 +570,36 @@ __attribute__((noinline)) void SayUnscopedTalker(const char *what, const void *f
     SayUnscoped(what, from);
 }
 
+// R3 S12 (r3-design.md 8.1, Jep 11-29): outside any scope there is no body: a read there gets a zeroed record (its chara null, which
+// every reader checks), made afresh at each such read so nothing written to it is read back; no player's slot (until S12 slot 1's,
+// player 2's, whoever asked). Its line (SayUnscoped) is said as before.
+Partner g_no_body;
+Combat  g_no_combat;
+COOP_LOCAL(g_no_body, "R3 S12: the zeroed record a read outside any BodyScope gets (made afresh at each)");
+COOP_LOCAL(g_no_combat, "R3 S12: the zeroed record a combat read outside any BodyScope gets (made afresh at each)");
+
 namespace {
 Partner &OutsideAnyScope() {
-    return g_bodies[PlayerSlot(2)]; // (the logged fallback: slot 1, as every unscoped read had; R3 S12 gives a zeroed record)
+    g_no_body = Partner{};
+    return g_no_body;
 }
 } // namespace
+
+PlayerOwn g_no_own;
+COOP_LOCAL(g_no_own, "R3 S12: the zeroed record a CurOwn() read outside any BodyScope gets (made afresh at each)");
+
+__attribute__((noinline)) PlayerOwn &UnscopedOwn() {
+    SayUnscoped("body", __builtin_return_address(0));
+    g_no_own = PlayerOwn{};
+    return g_no_own;
+}
+
+// R3 S12: the per-body tables' index outside any scope (CurSlot(): her camera, voice, wheel ... by slot): said once as a body read is;
+// slot 1 still, a table's index, not a record (no read of a body's own fields goes through it).
+__attribute__((noinline)) int UnscopedSlot() {
+    SayUnscoped("body", __builtin_return_address(0));
+    return PlayerSlot(2);
+}
 
 __attribute__((noinline)) Partner &UnscopedBody() {
     SayUnscoped("body", __builtin_return_address(0));
@@ -603,14 +628,15 @@ __attribute__((noinline)) Partner &OddBody() {
 
 __attribute__((noinline)) Combat &UnscopedCombat() {
     SayUnscoped("combat", __builtin_return_address(0));
-    return g_combats[PlayerSlot(2)]; // (the logged fallback, as OutsideAnyScope's; R3 S12 gives a zeroed record)
+    g_no_combat = Combat{}; // (R3 S12: no player's, as OutsideAnyScope's)
+    return g_no_combat;
 }
 
 BodyScope::BodyScope(int slot) : body_(g_body), combat_(g_body_combat) {
-    const int k = slot >= 0 && slot < kMaxPlayers ? slot : PlayerSlot(2); // (a slot out of range: the logged fallback's, slot 1)
+    const bool in = slot >= 0 && slot < kMaxPlayers; // (R3 S12: a slot out of range is no scope: its reads are said and get no body)
 
-    g_body = &g_bodies[k];
-    g_body_combat = &g_combats[k];
+    g_body = in ? &g_bodies[slot] : nullptr;
+    g_body_combat = in ? &g_combats[slot] : nullptr;
 }
 
 BodyScope::~BodyScope() {

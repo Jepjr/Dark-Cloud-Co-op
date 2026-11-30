@@ -195,7 +195,7 @@ struct Combat {
 // that a BodyScope points at (R3 S0: none outside one: UnscopedCombat).
 extern Combat  g_combats[kMaxPlayers];
 extern Combat *g_body_combat;
-Combat &UnscopedCombat(); // R3 S0 (coop_core.cpp): a read outside any BodyScope, said once; slot 1's until S11
+Combat &UnscopedCombat(); // R3 S0 (coop_core.cpp): a read outside any BodyScope, said once; a zeroed record (R3 S12)
 inline Combat &CurCombat() {
     if (g_body_combat == nullptr) [[unlikely]] {
         return UnscopedCombat();

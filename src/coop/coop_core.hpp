@@ -185,8 +185,8 @@ struct Partner {
 
 // R3 S1 (r3-design.md 0R B1, Jep 11-27): what co-op keeps for EVERY player, the one in the game's globals included, by slot (player -
 // 1), beside the bodies (Partner: what the game's globals hold for that one, so a body is only the others'). CurOwn() is the scoped
-// player's, as CurBody() is. (These fields were the partner record's; outside a scope they were slot 1's, and still are until R3's
-// steps give each read its player.)
+// player's, as CurBody() is. (These fields were the partner record's; outside a scope they were slot 1's; R3 S12: outside any scope
+// a read is said and gets a zeroed record, UnscopedOwn.)
 struct PlayerOwn {
     // coop-party: the member the player's pad last picked (-1 for none yet), whether its swap buttons were held last tick, how long
     // the player has stood still beside a downed one, and where the player stood last tick; its Cross last tick.
@@ -231,7 +231,7 @@ extern PlayerOwn g_own[kMaxPlayers];
 // g_own[] what co-op keeps for every player, Partner g_bodies[] the bodies the step moves, for every player but the one in the game's
 // globals (the resident, coop_player.hpp ResidentPlayer: his body IS the globals). The code that steps, draws and loads a body works
 // on CurBody()/CurOwn(), the player a BodyScope names. Outside any scope there is none: such a read says its place once and, until
-// R3's last step (S12), gets slot 1 as it always did (UnscopedBody). The state set takes both tables.
+// R3 S12, gets a zeroed record, no player's (UnscopedBody; slot 1's until S12). The state set takes both tables.
 extern Partner  g_bodies[kMaxPlayers];
 extern Partner *g_body;
 // coop-six5: player p's body slot, players 2-6: p - 1 (player 2's slot 1, the partner slot; player 1 plays the resident's globals).
@@ -239,16 +239,17 @@ inline int BodySlotOf(int player) {
     return player - 1;
 }
 // R3 S0 (r3-design.md 2.1, Jep 11-27): outside any BodyScope g_body is null, and a read there goes through UnscopedBody: it says the
-// reading place once ("scope: LINT: ...", debug\build\scopelint.py --runs names its function) and gives slot 1, the partner's,
-// as every unscoped read had before. R3's steps open a scope at each place it lists; S11 makes the line an assertion's under the tests, S12 takes the slot 1 away.
+// reading place once ("scope: LINT: ...", debug\build\scopelint.py --runs names its function) and gives a zeroed record
+// (R3 S12; it was slot 1, the partner's). R3's steps opened a scope at each place it listed; S11 made the line an assertion's under the tests.
 // R3 S1 (0R B1): and a body read with the RESIDENT's slot in scope (the player in the game's globals has no body: his are the
 // globals) says its place once too ("scope: LINT: body read for the resident"): the scope's slot against the resident's as the
 // roles last were (g_resident_slot_hint, coop_player.cpp: a lint's hint, not a rule), at each read. (R3 S11 lane D, Jep 11-29: it was
 // the scope's flag from its open, so a scope open as the roles changed inside it - CoopStep's pair scope at her scene's hand-over,
 // CoopWorldsSimTick - named the new partner's every read "resident's body": ~220 places a copy, test_entrance's her walk-in rows.)
 Partner &UnscopedBody();
+int      UnscopedSlot(); // R3 S12: CurSlot() outside any scope (said once; slot 1, a table's index: coop_core.cpp)
 void SayUnscopedTalker(const char *what, const void *from); // R3 S7b item 4: a talker read outside a TalkerFor (coop_town.cpp)
-Partner &OddBody(); // (either case: said once per place; the body in scope, or slot 1 outside any)
+Partner &OddBody(); // (either case: said once per place; the body in scope, or the zeroed record outside any)
 extern int g_resident_slot_hint;
 inline Partner &CurBody() {
     if (g_body == nullptr || g_body - g_bodies == g_resident_slot_hint) [[unlikely]] {
@@ -259,11 +260,12 @@ inline Partner &CurBody() {
 // The slot (0 up) CurBody() is now: what the per-body tables of other modules (her camera, voice, wheel ...) follow. (Not a body
 // read: the resident's scope names his slot without a word.)
 inline int CurSlot() {
-    return g_body != nullptr ? (int) (g_body - g_bodies) : (int) (&UnscopedBody() - g_bodies);
+    return g_body != nullptr ? (int) (g_body - g_bodies) : UnscopedSlot();
 }
 // R3 S1: the scoped player's own record (PlayerOwn).
+PlayerOwn &UnscopedOwn(); // R3 S12: CurOwn() outside any scope: said once, a zeroed record (coop_core.cpp)
 inline PlayerOwn &CurOwn() {
-    return g_own[CurSlot()];
+    return g_body != nullptr ? g_own[CurSlot()] : UnscopedOwn();
 }
 // coop-six: the player number of the body in scope: the partner body's 2 (as its code has always named her), players 3-6 their own.
 // coop-six: a test seat's member: the one it keeps, -1 till the lockstep's tick gives it one (SeatMembersTick; coop_core.cpp).
