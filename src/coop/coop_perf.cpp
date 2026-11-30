@@ -18,6 +18,7 @@
 #include "platform/clock.hpp"
 #include "platform/load_work_profile.hpp" // coop-wepmenu
 #include "data/data_read.hpp"               // coop-wepmenu: DataReadLoadCounts
+#include "text/captionfont.hpp" // coop-firstopen: the glyphs a long tick made
 #include "coop/coop_state.hpp" // R2: COOP_LOCAL
 
 namespace {
@@ -309,6 +310,27 @@ COOP_LOCAL(g_say_tick, "this copy's pace and timings (perf)");
 double      g_say_less = 0.0;
 COOP_LOCAL(g_say_less, "this copy's pace and timings (perf)");
 
+namespace {
+bool PartsTimed() {
+    static const bool on = TestEnvInt("DC_COOP_TEST_LONGFRAMES", 0) > 0;
+    return on;
+}
+std::int64_t NowUs() {
+    return std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+} // namespace
+
+CoopPerfTimedPart::CoopPerfTimedPart(const char *what) : what(what), began_us(PartsTimed() ? NowUs() : -1) {}
+
+CoopPerfTimedPart::~CoopPerfTimedPart() {
+    if (began_us < 0) {
+        return;
+    }
+    if (const double ms = static_cast<double>(NowUs() - began_us) / 1000.0; ms > 4.0) {
+        std::fprintf(stderr, "frame-part: link tick %lld %s took %.1f ms\n", static_cast<long long>(NetplayLinkTick()), what, ms);
+    }
+}
+
 void CoopPerfSayTick(const char *what, double less_ms) {
     g_say_tick = what;
     g_say_less = less_ms;
@@ -397,6 +419,18 @@ void CoopPerfFlipEnd() {
     if (tick >= kSlowTickMs) {
         std::fprintf(stderr, "slowtick: tick %lld (link tick %lld) took %.1f ms (netplay wait %.1f, flip %.1f)\n",
                      static_cast<long long>(g_perf.total), static_cast<long long>(NetplayLinkTick()), tick, g_perf.tick_net, flip);
+    }
+    // coop-firstopen (tests): DC_COOP_TEST_LONGFRAMES=<ms>: each tick past ms on its own line, with its link tick and its parts: the game's
+    // step before the flip, and the flip (the frame's render and present, and the pace's wait) (a menu's first open, timed by numbers)
+    if (static const int long_ms = TestEnvInt("DC_COOP_TEST_LONGFRAMES", 0); long_ms > 0) {
+        int    glyphs = 0; // (and the font's glyphs made this tick: a first size or outline rasterized)
+        double glyph_ms = 0.0;
+        dc::text::capfont::TakeNewGlyphs(glyphs, glyph_ms);
+        if (tick > long_ms) {
+            std::fprintf(stderr, "frame-time: link tick %lld frame %lld took %.1f ms (game %.1f, netplay wait %.1f, flip %.1f; %d glyphs made in %.1f ms)\n",
+                         static_cast<long long>(NetplayLinkTick()), static_cast<long long>(g_perf.total), tick, tick - flip - g_perf.tick_net, g_perf.tick_net,
+                         flip, glyphs, glyph_ms);
+        }
     }
     if (tick > w.worst) {
         w.worst = tick;

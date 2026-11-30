@@ -1,0 +1,12 @@
+# port/src/ui/framework/surfaces.hpp from Chronicle's port/src/ui/framework/surfaces.hpp (build\sync-from-coop.ps1). Chronicle's lines appear only as hashes.
+target port/src/ui/framework/surfaces.hpp
+base port/src/ui/framework/surfaces.hpp
+from 2c4672a0e05d1a3eef65f3811f5b65c928912145
+to f86eedebe44df6c3803bdd2ce6c3a961f1f19d75
+@@ -88,0 +89,6
++    /**
++     * Jep (co-op), coop-firstopen: builds the procedural base surfaces on a thread of their own (call once at boot), so
++     * the first window drawn never builds them in its frame.
++     */
++    static void PrebuildSurfaces();
++

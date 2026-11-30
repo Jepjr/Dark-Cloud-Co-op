@@ -1,0 +1,11 @@
+# port/src/text/captionfont.hpp from Chronicle's port/src/text/captionfont.hpp (build\sync-from-coop.ps1). Chronicle's lines appear only as hashes.
+target port/src/text/captionfont.hpp
+base port/src/text/captionfont.hpp
+from 327c005f5cf715778a42e10012083254b04504d2
+to 603195dd0176bbca88464830facd5c70ee737600
+@@ -181,0 +182,5
++/**
++ * Jep (co-op), coop-firstopen: the glyphs made (rasterized into the atlas) since the last call, and their time; both reset.
++ */
++void TakeNewGlyphs(int &count, double &ms);
++

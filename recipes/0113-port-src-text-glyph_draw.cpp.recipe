@@ -1,0 +1,15 @@
+# port/src/text/glyph_draw.cpp from Chronicle's port/src/text/glyph_draw.cpp (build\sync-from-coop.ps1). Chronicle's lines appear only as hashes.
+target port/src/text/glyph_draw.cpp
+base port/src/text/glyph_draw.cpp
+from 18e0e78c66d06715119469cc6b7f6e79fafcd5a6
+to 3d7c84923bbe317c58e7d59dcebb345d626dd3c0
+@@ -1,0 +2,1
++#include "text/glyph_prebuild.hpp" // Jep (co-op), coop-firstopen
+@@ -169,0 +171,7
++// Jep (co-op), coop-firstopen: see glyph_prebuild.hpp.
++void GlyphPrebuild(bool &style, bool &ps3) {
+=67 63cdfc7da1b377ea
++    style = glyphs::Find(glyphs::Button::Cross, image);
++    ps3 = glyphs::FindNamed("ps3", "select", image);
++}
++

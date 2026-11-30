@@ -21,6 +21,17 @@ void CoopPerfFlipBegin();
 // jointake: this tick's time on the game thread before its flip (the take and the tick's sim and draw), said at its flip as
 // "tick-stats: <what>: this tick held the game thread N ms before its flip".
 void CoopPerfSayTick(const char *what, double less_ms = 0.0); // (less_ms: a test's own work on that tick, left out)
+
+// coop-firstopen (tests, DC_COOP_TEST_LONGFRAMES): a part of a tick past 4 ms said on its own line with its link tick ("frame-part:"),
+// the long-frame line's breakdown (a menu's step, its draw). Nothing timed without the switch.
+struct CoopPerfTimedPart {
+    explicit CoopPerfTimedPart(const char *what);
+    ~CoopPerfTimedPart();
+    CoopPerfTimedPart(const CoopPerfTimedPart &) = delete;
+    CoopPerfTimedPart &operator=(const CoopPerfTimedPart &) = delete;
+    const char   *what;
+    std::int64_t  began_us = -1;
+};
 void CoopPerfFlipEnd();
 
 // Whether this tick ends without waiting for the next boundary because the game is behind the clock.

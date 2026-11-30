@@ -73,6 +73,7 @@
 #include "coop/coop_menu.hpp"
 #include "coop/coop_town.hpp"
 #include "coop/coop_townmenu.hpp"
+#include "coop/coop_perf.hpp" // coop-firstopen
 #include "coop/coop_writeguard.hpp" // coop-guard
 #include "coop/coop_worlds.hpp"
 #include "coop/coop_whereis.hpp" // coop-whereis
@@ -640,6 +641,7 @@ void HisTick() {
     MenuMapJumpMode = -1; // (retail's menu step, editloop)
     FullMenuStepping(1);
     FullMenuWritesBegin(true);
+    CoopPerfTimedPart step_part("the town menu's step"); // coop-firstopen
     int open = BattleMenuCursor();
     FullMenuWritesEnd();
     FullMenuStepping(0);
@@ -781,6 +783,7 @@ void HisDraw() {
     CountSaveDraw(0, false); // (its save screen's state is the engine's own)
     FullMenuWritesBegin(false); // the draw shows its own edits too
     g_drawing_his = true;
+    CoopPerfTimedPart draw_part("the town menu's draw"); // coop-firstopen
     BattleMenuDraw();
     g_drawing_his = false;
     ModelDrawTally();
@@ -1016,6 +1019,7 @@ void CoopTownP1MenuDraw() {
     CountDraw(0, g_hidden_on);
     CountSaveDraw(0, g_hidden_on);
     g_drawing_his = true;
+    CoopPerfTimedPart draw_part("the town menu's draw"); // coop-firstopen
     BattleMenuDraw();
     g_drawing_his = false;
     HiddenEnd();
@@ -1599,6 +1603,7 @@ static void HerEngineStep(const InputPadState &agreed) {
     if (g_local_engine) {
         FullMenuWritesBegin(true);
     }
+    CoopPerfTimedPart step_part("the town menu's step"); // coop-firstopen
     int open = BattleMenuCursor();
     if (g_local_engine) {
         FullMenuWritesEnd();
@@ -2076,6 +2081,7 @@ void CoopTownMenusDraw() {
         MenuOverWorldDepth(whose); // coop-menudepth (as his, CoopTownP1MenuDraw)
     }
     CountSaveDraw(1, g_hidden_on);
+    CoopPerfTimedPart draw_part("the town menu's draw"); // coop-firstopen
     BattleMenuDraw();
     if (g_local_engine) {
         FullMenuWritesEnd();

@@ -1,5 +1,6 @@
 #include "coop/game_ns.hpp"
 #include "coop/coop_lobby.hpp"
+#include "coop/coop_perf.hpp" // coop-firstopen
 
 #include <SDL3/SDL.h>
 
@@ -4599,10 +4600,16 @@ void DrawHints(int alpha) {
         const int         x = kHintX + 18 + (i / 4) * column;
         const int         mid = kHintY + 22 + (i % 4) * kRow;
         const std::string token = lines[i].substr(0, close + 1);
-        const HintBox     art = HintGlyph(token, x, mid, alpha);
-        const int         words = std::max(x + kGlyph, art.x + art.w + 2);
-
-        Text(lines[i].substr(close + 2), words, mid - 8, alpha, kBodySize);
+        HintBox art;
+        {
+            CoopPerfTimedPart part("a lobby hint's picture"); // coop-firstopen
+            art = HintGlyph(token, x, mid, alpha);
+        }
+        const int words = std::max(x + kGlyph, art.x + art.w + 2);
+        {
+            CoopPerfTimedPart part("a lobby hint's words"); // coop-firstopen
+            Text(lines[i].substr(close + 2), words, mid - 8, alpha, kBodySize);
+        }
         said += token + " " + std::to_string(art.x) + "," + std::to_string(art.y) + " " + std::to_string(art.w) + "x" + std::to_string(art.h) +
                 " words " + std::to_string(words) + " row " + std::to_string(mid - kRow / 2) + "+" + std::to_string(kRow) + "; ";
     }

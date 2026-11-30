@@ -1,0 +1,27 @@
+# port/src/text/captionfont.cpp from Chronicle's port/src/text/captionfont.cpp (build\sync-from-coop.ps1). Chronicle's lines appear only as hashes.
+target port/src/text/captionfont.cpp
+base port/src/text/captionfont.cpp
+from be67042e280f0655257d98c96c3a2e9e787284f7
+to 7b6fdfc2015a50e2796731433289e573116bec77
+@@ -3,0 +4,1
++#include <chrono>
+@@ -53,0 +55,2
++int                          g_new_glyphs = 0;    // Jep (co-op), coop-firstopen: glyphs made since TakeNewGlyphs
++double                       g_new_glyph_ms = 0.0;
+@@ -602,0 +606,8
++    // Jep (co-op), coop-firstopen: each glyph made here (a size or outline first drawn), counted and timed for the frame's line
++    struct NewGlyphTimer {
++        std::chrono::steady_clock::time_point t = std::chrono::steady_clock::now();
++        ~NewGlyphTimer() {
++            g_new_glyphs++;
++            g_new_glyph_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
++        }
++    } timed;
+@@ -1141,0 +1153,7
++void TakeNewGlyphs(int &count, double &ms) {
++    count = g_new_glyphs;
++    ms = g_new_glyph_ms;
++    g_new_glyphs = 0;
++    g_new_glyph_ms = 0.0;
++}
++

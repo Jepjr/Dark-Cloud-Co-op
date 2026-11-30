@@ -1,0 +1,160 @@
+# port/src/ui/framework/buttons.cpp from Chronicle's port/src/ui/framework/buttons.cpp (build\sync-from-coop.ps1). Chronicle's lines appear only as hashes.
+target port/src/ui/framework/buttons.cpp
+base port/src/ui/framework/buttons.cpp
+from b8fab49857a589de36328d2b18385c8d80e67cad
+to 285a37fd4074cd14d97b52602c8428b93869b1dc
+@@ -3,0 +4,2
++#include <cstdio>
++#include <chrono>
+@@ -6,0 +9,1
++#include <mutex>
+@@ -8,0 +12,1
++#include <thread>
+@@ -19,0 +24,2
++bool NetplayMutated(const char *name); // Jep (co-op), coop-swapbtn: coop/netplay_test.cpp (the twin's switch)
++
+@@ -73,2 +79,3
+- c55944f49735e64e
+- 4a3acafbdfc6619e
++    CTexture      tex{};     /**< Engine texture descriptor. */
++    unsigned      tbp = 0;   /**< Host texture key. */
++    std::uint64_t stamp = 0; /**< Jep (co-op), coop-swapbtn: the registry's stamp of the entry made at tbp. */
+@@ -335,1 +342,3
+- 13bd2d89e93bc3d4
++ * Jep (co-op), coop-firstopen: a preset's slot (as surfaces.cpp's window surfaces): its base surface built once, by the thread
++ * BevelButton::PrebuildSurfaces starts at boot or by the first draw, which then waits for that build. Built on the first draw
++ * alone, as before, it held that frame ~15-25 ms (the floor menu's Move page, the in-game lobby, 11-30).
+@@ -337,3 +346,7
+- 371bc3ce24606868
+- 0a6e6cc74f2ac218
+- 5ce7edfbec9d3349
++struct ButtonSurfaceSlot {
++    std::once_flag    once;
++    ButtonBaseSurface data;
++};
++std::array<ButtonSurfaceSlot, 4> g_button_surfaces;
++
++size_t ButtonSlotIndex(ButtonPreset preset) {
+@@ -342,2 +355,1
+- b1ac34894e25d1d1
+- 4db5ea8a8ef990da
++            return 1;
+@@ -345,2 +357,1
+- 98aa6c729e013afb
+- 4db5ea8a8ef990da
++            return 2;
+@@ -348,2 +359,1
+- aded0c6302cc0e42
+- 4db5ea8a8ef990da
++            return 3;
+@@ -352,6 +362,1
+- 4db5ea8a8ef990da
+- 28d86778615f6af4
+- ec27c6e008e6d96d
+- e3b0c44298fc1c14
+- 82b4f5a8ea6d5fdf
+- a8ecee20d730ac1c
++            return 0;
+@@ -358,0 +364,1
++}
+@@ -359,0 +366,4
++/**
++ * Builds the 256x256 base surface for the given button preset (custom_png: its plate PNG, if the language has one).
++ */
++void BuildButtonBaseSurface(ButtonPreset preset, const std::filesystem::path &custom_png, ButtonBaseSurface &out) {
+@@ -361,1 +370,0
+- d4b0b58e023a0cb4
+@@ -370,1 +379,1
+- a8ecee20d730ac1c
++        return;
+@@ -461,1 +470,36
+- 8006a438d7b9b81e
++}
++
++/**
+=335 13bd2d89e93bc3d4
++ */
+=337 371bc3ce24606868
++    ButtonSurfaceSlot &slot = g_button_surfaces[ButtonSlotIndex(preset)];
++
++    std::call_once(slot.once, [&] {
++        // Jep (co-op), coop-firstopen: built here, in a draw, only when the boot's thread never ran (said: the frame it holds)
++        const auto began = std::chrono::steady_clock::now();
++        BuildButtonBaseSurface(preset, LocalizeFindFile(GetButtonSpec(preset).plate_path), slot.data);
++        std::fprintf(stderr, "ui: button surface (preset %d) built in a draw, %.1f ms\n", static_cast<int>(preset),
++                     std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count());
++    });
++    return slot.data;
++}
++
++/**
++ * Jep (co-op), coop-firstopen: the boot's builder thread, joined at exit (after the slots it writes, so joined before they go).
++ */
++struct ButtonSurfaceBuilder {
++    std::thread thread;
++    ~ButtonSurfaceBuilder() {
++        if (thread.joinable()) {
++            thread.join();
++        }
++    }
++} g_button_builder;
++
++// Jep (co-op), coop-swapbtn: the plates made, at namespace scope for TestButtonPlate.
++using ButtonCacheKey = std::tuple<int, int, int, int, int, int>;
++
++std::map<ButtonCacheKey, CachedButtonTex> &ButtonCache() {
++    static std::map<ButtonCacheKey, CachedButtonTex> cache;
++    return cache;
+@@ -469,2 +513,2
+- 54d57768a1836670
+- 944b79f5b0561b25
++    using CacheKey = ButtonCacheKey;
++    auto &cache = ButtonCache();
+@@ -475,1 +519,7
+- 221c2d77be8fc122
++    // Jep (co-op), coop-swapbtn (Jep's 11-16 playtest: the swap question's YES plate drew a font sheet's glyphs): the plate is
++    // this cache's while its key holds the entry it made (the stamp), not merely while something lives there: a state set's
++    // texture rebuild puts the table's sheets at the table's keys, over this plate's. DC_NETPLAY_MUTATE=plate_key_live (twin):
++    // any live entry taken, as before.
++    static const bool key_live = NetplayMutated("plate_key_live");
++    if (it != cache.end() && it->second.tbp != 0 &&
++        (key_live ? PortKeyLive(it->second.tbp) : PortKeyStamp(it->second.tbp) == it->second.stamp)) {
+@@ -584,0 +635,1
++    entry.stamp = PortKeyStamp(tbp); // coop-swapbtn
+@@ -599,0 +651,18
++void BevelButton::PrebuildSurfaces() {
++    if (g_button_builder.thread.joinable()) {
++        return;
++    }
++    // (the plate files looked up here, on the caller's thread: the builder only builds)
++    constexpr ButtonPreset kPresets[4] = {ButtonPreset::Terracotta, ButtonPreset::AmberGold, ButtonPreset::StoneGreen, ButtonPreset::SlateBlue};
++    std::array<std::filesystem::path, 4> plates;
++    for (size_t i = 0; i < 4; i++) {
++        plates[i] = LocalizeFindFile(GetButtonSpec(kPresets[i]).plate_path);
++    }
++    g_button_builder.thread = std::thread([plates = std::move(plates), kPresets] {
++        for (size_t i = 0; i < 4; i++) {
++            ButtonSurfaceSlot &slot = g_button_surfaces[ButtonSlotIndex(kPresets[i])];
++            std::call_once(slot.once, [&] { BuildButtonBaseSurface(kPresets[i], plates[i], slot.data); });
++        }
++    });
++}
++
+@@ -810,0 +880,17
++// Jep (co-op), coop-swapbtn (tests, DrawYesNoPopup's probe and plant in the mod): the plate BevelButton::Draw takes
++// for this box and style, made first when make (as a draw makes it), else the cache's own; nullptr when it holds none.
++// *made_stamp: the registry's stamp of the entry it was made as.
++CTexture *TestButtonPlate(const Rect &box, const ButtonStyle &style, bool make, std::uint64_t *made_stamp) {
++    const int seed_variant = (box.y / 13) + (box.x / 17) * 3; // (as BevelButton::Draw)
++    if (make) {
++        GetProceduralButtonTex(box.w, box.h, style.preset, style.rounded, seed_variant, style.pressed);
++    }
++    const ButtonCacheKey key{box.w, box.h, static_cast<int>(style.preset), style.rounded ? 1 : 0, seed_variant & 15, style.pressed ? 1 : 0};
++    const auto           it = ButtonCache().find(key);
++    if (it == ButtonCache().end() || it->second.tbp == 0) {
+=580 78757b23d6c7f9ec
++    }
++    *made_stamp = it->second.stamp;
+~476 828ca0d2cd83382f|    |
++}
++

@@ -2,6 +2,7 @@
 #include "coop/game_ns.hpp"
 #include "coop/coop_opener.hpp" // coop-opt7
 #include "coop/coop_fullmenu.hpp"
+#include "coop/coop_perf.hpp" // coop-firstopen
 #include "coop/coop_combat.hpp" // coop-downmenu: PlayerDown, DownPlayerLeaves
 #include "coop/coop_deathmenu.hpp" // coop-downrevive: DeathMenuOn
 #include "coop/coop_scriptmenu.hpp" // coop-scriptmenus
@@ -1451,7 +1452,10 @@ int LocalGameLoop() {
                 std::printf("coop-localmenu: test: player %d's menu adds 7 gilda (%d)\n", g_local.owner, (int) UserStatus->money);
                 UserStatus->money = (u16) (UserStatus->money + 7);
             }
-            open = BattleMenuCursor();
+            {
+                CoopPerfTimedPart part("the floor menu's step"); // coop-firstopen
+                open = BattleMenuCursor();
+            }
             // coop-six5 M5 test hook (DC_COOP_TEST_MENU_PICK=<player>:<member>): at its 30th tick that player's menu picks the member,
             // through the Members page's own hook (MenuCharaChange), as its Cross on a member does.
             // (coop-foldmenus: P:M,P:M,... each player's own pick)
@@ -1543,6 +1547,7 @@ int LocalGameLoop() {
         {
             PartsWritesScope parts_writes(false); // coop-pt1108
             LocalWrites writes(false); // the draw shows the menu's own edits too
+            CoopPerfTimedPart part("the floor menu's draw"); // coop-firstopen
             BattleMenuDraw();
             LocalModelTally();
         }

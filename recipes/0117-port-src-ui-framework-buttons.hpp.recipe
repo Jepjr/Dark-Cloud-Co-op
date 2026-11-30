@@ -1,0 +1,12 @@
+# port/src/ui/framework/buttons.hpp from Chronicle's port/src/ui/framework/buttons.hpp (build\sync-from-coop.ps1). Chronicle's lines appear only as hashes.
+target port/src/ui/framework/buttons.hpp
+base port/src/ui/framework/buttons.hpp
+from 8665e3bad7a1ffde4045094add0ab3f9ff638410
+to 74d1a9fcc24e54631d181142d60166f0f45854e6
+@@ -84,0 +85,6
++    /**
++     * Jep (co-op), coop-firstopen: builds the presets' procedural base surfaces on a thread of their own (call once at boot),
++     * so the first button drawn never builds them in its frame.
++     */
++    static void PrebuildSurfaces();
++

@@ -1,0 +1,115 @@
+# port/src/ui/framework/surfaces.cpp from Chronicle's port/src/ui/framework/surfaces.cpp (build\sync-from-coop.ps1). Chronicle's lines appear only as hashes.
+target port/src/ui/framework/surfaces.cpp
+base port/src/ui/framework/surfaces.cpp
+from 5ef216793c39f8bee9aed3a0285bb458decaecb6
+to c2fd125bf7475de02dc5c02a1f5421cba3c0788d
+@@ -2,0 +3,1
++#include <chrono>
+@@ -3,0 +5,1
++#include <cstdio>
+@@ -6,0 +9,1
++#include <mutex>
+@@ -8,0 +12,1
++#include <thread>
+@@ -18,0 +23,2
++bool NetplayMutated(const char *name); // Jep (co-op), coop-swapbtn: coop/netplay_test.cpp (the twin's switch)
++
+@@ -69,2 +75,3
+- c55944f49735e64e
+- 4a3acafbdfc6619e
++    CTexture      tex{};     /**< Engine texture descriptor. */
++    unsigned      tbp = 0;   /**< Host texture key. */
++    std::uint64_t stamp = 0; /**< Jep (co-op), coop-swapbtn: the registry's stamp of the entry made at tbp. */
+@@ -265,1 +272,3
+- 92d36dcbe30ea7f4
++ * Jep (co-op), coop-firstopen: the base surface built once, by whichever comes first: the thread
++ * TrackerWindow::PrebuildSurfaces starts at boot, or the first draw (which then waits for that thread's build, never doing
++ * it twice). Built on the first draw alone, as before, it held that frame ~95 ms (the in-game lobby's first open, 11-30).
+@@ -267,8 +276,5
+- 7523e02da937dd84
+- a30ffd07182fc20e
+- 1261c75d2b5c3a89
+- 57de60a8ef926955
+- e3b0c44298fc1c14
+- 82b4f5a8ea6d5fdf
+- a8ecee20d730ac1c
+- 28d86778615f6af4
++struct BaseSurfaceSlot {
++    std::once_flag  once;
++    BaseSurfaceData data;
++};
++std::array<BaseSurfaceSlot, 2> g_base_surfaces;
+@@ -275,0 +282,4
++/**
++ * Builds the 512x512 tileable base surface for a window preset (custom_png: its plate PNG, if the language has one).
++ */
++void BuildBaseSurface(WindowPreset preset, const std::filesystem::path &custom_png, BaseSurfaceData &out) {
+@@ -277,1 +286,0
+- fef91c49c162090e
+@@ -285,1 +294,1
+- a8ecee20d730ac1c
++        return;
+@@ -369,0 +379,1
++}
+@@ -371,1 +381,14
+- 8006a438d7b9b81e
++/**
+=265 92d36dcbe30ea7f4
++ */
+=267 7523e02da937dd84
++    BaseSurfaceSlot &slot = g_base_surfaces[(preset == WindowPreset::Paper) ? 1 : 0];
++
++    std::call_once(slot.once, [&] {
++        // Jep (co-op), coop-firstopen: built here, in a draw, only when the boot's thread never ran (said: the frame it holds)
++        const auto began = std::chrono::steady_clock::now();
++        BuildBaseSurface(preset, LocalizeFindFile(GetSurfaceSpec(preset).plate_path), slot.data);
++        std::fprintf(stderr, "ui: window surface (preset %d) built in a draw, %.1f ms\n", static_cast<int>(preset),
++                     std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count());
++    });
++    return slot.data;
+@@ -373,0 +397,13
++/**
++ * Jep (co-op), coop-firstopen: the boot's builder thread, joined at exit (declared after the slots it writes, so it is
++ * joined before they go).
++ */
++struct SurfaceBuilder {
++    std::thread thread;
++    ~SurfaceBuilder() {
++        if (thread.joinable()) {
++            thread.join();
++        }
++    }
++} g_surface_builder;
++
+@@ -383,1 +419,4
+- 221c2d77be8fc122
++    // Jep (co-op), coop-swapbtn: the window's picture while its key holds the entry it made (buttons.cpp's plates, likewise).
++    static const bool key_live = NetplayMutated("plate_key_live");
++    if (it != cache.end() && it->second.tbp != 0 &&
++        (key_live ? PortKeyLive(it->second.tbp) : PortKeyStamp(it->second.tbp) == it->second.stamp)) {
+@@ -386,0 +426,1
++    const auto             began = std::chrono::steady_clock::now(); // Jep (co-op), coop-firstopen: how long a new size takes
+@@ -478,0 +519,1
++    const auto     made = std::chrono::steady_clock::now();
+@@ -479,0 +521,5
++    // Jep (co-op), coop-firstopen: a window size's first draw, timed (its pixels, then its texture made)
++    std::fprintf(stderr, "ui: window %dx%d (preset %d) made in %.1f ms (pixels %.1f, texture %.1f)\n", width_px, height_px, static_cast<int>(preset),
++                 std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count(),
++                 std::chrono::duration<double, std::milli>(made - began).count(),
++                 std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - made).count());
+@@ -485,0 +532,1
++    entry.stamp = PortKeyStamp(tbp); // coop-swapbtn
+@@ -499,0 +547,13
++void TrackerWindow::PrebuildSurfaces() {
++    if (g_surface_builder.thread.joinable()) {
++        return;
++    }
++    // (the plate files looked up here, on the caller's thread: the builder only builds)
++    std::filesystem::path stone = LocalizeFindFile(GetSurfaceSpec(WindowPreset::BlueStone).plate_path);
++    std::filesystem::path paper = LocalizeFindFile(GetSurfaceSpec(WindowPreset::Paper).plate_path);
++    g_surface_builder.thread = std::thread([stone = std::move(stone), paper = std::move(paper)] {
++        std::call_once(g_base_surfaces[0].once, [&] { BuildBaseSurface(WindowPreset::BlueStone, stone, g_base_surfaces[0].data); });
++        std::call_once(g_base_surfaces[1].once, [&] { BuildBaseSurface(WindowPreset::Paper, paper, g_base_surfaces[1].data); });
++    });
++}
++
