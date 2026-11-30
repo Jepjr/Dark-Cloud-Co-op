@@ -66,6 +66,7 @@
 #include "coop/coop_inventory.hpp" // coop-dungeonp2: the bags apart
 #include "coop/coop_party.hpp" // coop-dungeonjoin: her member loaded as the partner
 #include "coop/coop_actor.hpp" // pt1111c: kMaxPlayers
+#include "coop/coop_wheel.hpp" // v03pt2 G9: OwnRingOpen
 #include "coop/coop_zonechara.hpp" // swapduel: ZonePlayerOnFloor, ZoneMemberOf
 #include "coop/coop_interact.hpp" // coop-keyring: KeyRingTest's lines
 #include "coop/coop_menu.hpp"     // coop-p2prompt: MenuNotePrompt
@@ -10021,6 +10022,15 @@ bool CallFree() {
     // first line): a talk's message window is up while the room (or the town) still reads walk. DC_WORLDS_MUTATE=talk_not_busy
     // (twin): a talk does not count, as before.
     if (mode == GAME_MODE_EDIT && EdSystemMesCheck() != 0 && !Mutated("talk_not_busy")) {
+        return false;
+    }
+
+    // v03pt2 G9 (item 9 as one rule: someone else's doing never closes a player's own menu, pause or ring): apart, the leaver's call to
+    // follow it waits while this copy's own player is in its own town menu, pause or character ring, as for a talk. Its question came
+    // up over them: the ring closed under it ("dropped": its walker busy with the question), the pause and the menu went under its box.
+    // DC_WORLDS_MUTATE=call_over_own_ui (twin): asked over them, as before.
+    if (mode == GAME_MODE_EDIT && g_state.apart && !Mutated("call_over_own_ui") &&
+        (coop::PlayerInMenu(Self()) || CoopTownWalkerPaused(Self()) || coop::OwnRingOpen(Self()))) {
         return false;
     }
 

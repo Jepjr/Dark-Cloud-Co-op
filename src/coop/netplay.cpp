@@ -1861,9 +1861,20 @@ void ScriptPressTrace(const InputPadState &pad, std::int64_t at, std::int64_t ti
     last_stick = stick;
 }
 
+// coop-v03pt2-g9 (Jep 11-30): the script frame a read gives never goes back past one already given. Under an anchor's hold the
+// script frame stands still while the link's delay moves, so a shrink below the delay of the last release (script_delay) read
+// the frames before the hold again: a press that ended there came back for as long as the shrink lasted (test_daytrans' 17- and
+// 23-tick Cross on her pad at a 2 -> 1 shrink in the hold, her talk closed before the day's load; players have no script).
+// DC_NETPLAY_MUTATE=script_reads_back (the twin): the frame as the delay puts it, back too.
 InputPadState ScriptInputFor(std::int64_t at, std::int64_t tick) {
     // (never past an anchor not yet happened: the lines after it wait for it, coop-anchors)
-    InputScriptApply(std::min(g_script_frame + (at - tick) - g_link.script_delay, CoopInputAnchorsLimit()));
+    std::int64_t read = std::min(g_script_frame + (at - tick) - g_link.script_delay, CoopInputAnchorsLimit());
+
+    if (static const bool back = NetplayMutated("script_reads_back"); !back) {
+        read = std::max(read, g_link.script_read);
+        g_link.script_read = read;
+    }
+    InputScriptApply(read);
 
     InputPadState input = OwnInput(g_link.player);
 
@@ -3190,10 +3201,10 @@ bool NetplayPad(int port, InputPadState &out) {
         return true;
     }
 
-    // coop-menustays: his town menu running on alone (the link went down under it, coop_townmenu HisAlone) takes his controller
-    // (NetplayAloneMenuPad): the world's pad is at rest under it, as linked (Route), so a press there never walks him.
+    // coop-menustays: his town menu running on alone (the link went down under it, coop_townmenu GoesOnAlone: any player's menu or pause
+    // since G9) takes his controller (NetplayAgreedPad): the world's pad is at rest under it, as linked (Route), so a press there never walks him.
     // DC_NETPLAY_MUTATE=alone_menu_walks (twin): his controller's, as before.
-    if (!g_link.up && !g_solo.on && CoopTownP1MenuAlone() && !NetplayMutated("alone_menu_walks")) {
+    if (!g_link.up && !g_solo.on && CoopTownOwnMenuAlone() && !NetplayMutated("alone_menu_walks")) {
         out = Neutral();
         out.connected = port == 0;
         return true;

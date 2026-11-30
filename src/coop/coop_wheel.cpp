@@ -1393,6 +1393,34 @@ void StepPlayerTownWheel(const InputPadState &pad) {
 }
 } // namespace
 
+namespace {
+// v03pt2 G9 (item 9 as one rule: someone else leaving never closes a player's own ring): apart in a town (TownApartSelf), this copy's own
+// player's rings are slot 1's (SlotPlayer), not its walker's slot any more. A ring its walker had open as the others left (her character
+// ring when he went into the cave: the split made her copy's game player hers) was left in the walker's slot, never stepped, drawn or
+// closed again. It goes on in slot 1 now, as her town menu and pause go on (coop_townmenu GoesOnAlone), till her own Circle, Cross or
+// leaving. DC_COOP_MUTATE=apart_ring_left (twin): left in the walker's slot, as before.
+void OwnRingGoesOn(const InputPadState &pad) {
+    const int self = TownApartSelf();
+
+    if (self < 2 || self > kMaxPlayers || g_wheels[0].open || Mutated("apart_ring_left")) {
+        return;
+    }
+    Wheel &walker = g_wheels[PlayerSlot(self)];
+
+    if (!walker.open || !walker.town || walker.elements) {
+        return;
+    }
+    g_wheels[0] = walker;
+    g_wheels[0].stepped = NetplayLinkTick();
+    g_wheels[0].mask = 0xFFFF;
+    g_town_p1_held = pad.buttons; // (what is down now is no new press for it)
+    walker.open = false;
+    walker.turn = 0;
+    std::fprintf(stderr, "coop-wheel: player %d's ring goes on as this copy's own player's (the others left) at link tick %lld\n", self,
+                 (long long) NetplayLinkTick());
+}
+} // namespace
+
 void StepElementRings(const InputPadState &one_in, const InputPadState &two_in) {
     // Each player's own agreed pad, as the pauses read theirs (the game's port has his ring's mask on it).
     InputPadState one = one_in, two = two_in;
@@ -1433,6 +1461,7 @@ void StepElementRings(const InputPadState &one_in, const InputPadState &two_in) 
         w.mask = Mutated("herringhold") ? 0 : w.open ? 0xFFFF : (std::uint16_t) (w.mask & pad.buttons);
     }
     if (mode == GAME_MODE_EDIT) {
+        OwnRingGoesOn(one);
         StepPlayerTownWheel(one); // coop-townrings: his character ring in town
     }
 
@@ -1479,6 +1508,14 @@ bool TownRingOpenFor(int player) {
 // partner on the next tick (TownMember follows CurOwn().choice). DC_COOP_MUTATE=townwheel keeps it
 // shut (twin).
 // R3 S11 (Jep 11-29): by the walker's number, not the scope's (its callers' town scopes, TownScopeIf, ask for the same player).
+// v03pt2 G9: a player's own character ring is open: apart in a town, slot 1's (this copy's own player's, SlotPlayer), else its own slot's.
+bool OwnRingOpen(int player) {
+    if (player < 1 || player > kMaxPlayers) {
+        return false;
+    }
+    return TownApartSelf() == player ? g_wheels[0].open : g_wheels[PlayerSlot(player)].open;
+}
+
 bool TownWheelHoldsPad(int player) {
     const Wheel &wheel = g_wheels[PlayerSlot(player)];
 

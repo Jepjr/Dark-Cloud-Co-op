@@ -576,6 +576,7 @@ bool Begin(const NetplayHello &mine) {
     g_link.first_delay = g_link.delay;
     SlackReset(); // coop-inputdelay2: a link's start
     g_link.script_delay = g_link.delay;
+    g_link.script_read = -1;
     g_link.newest = g_link.delay - 1;
     g_link.last_input = Neutral();
     g_link.shrink_wait = 0;

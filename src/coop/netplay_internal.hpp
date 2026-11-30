@@ -939,6 +939,7 @@ struct Link {
     std::uint16_t carry = 0; // coop-inputdelay2: buttons first pressed on a tick a shrink skipped, for the next read
     int           shrink_wait = 0;
     int           script_delay = 3; // coop-loadcause: the delay the link started with (ScriptInputFor)
+    std::int64_t  script_read = -1; // coop-v03pt2-g9: the furthest script frame a read gave (ScriptInputFor never goes back past it)
     std::int64_t  drop_tick = -1; // DC_NETPLAY_DROP_GROWTH: the tick whose packets are not sent
     // DC_NETPLAY_LATENCY: presses (a button down that was up) read for a frame, logged as the game gets
     // them: the tick read, the frame they are for, and when.

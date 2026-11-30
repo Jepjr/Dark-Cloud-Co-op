@@ -241,19 +241,25 @@ Own &HisRecord() {
 // local engine open on his copy as the link goes down (the other player quit, closed, dropped or left town): it runs on, alone, his own
 // controller its pads, the world's pad at rest under it (NetplayPad), its close as alone commands apply. Before, HisTick ended it ("the town
 // changed") and he lost the page he was on. DC_COOP_MUTATE=his_menu_ends_alone (twin): ended, as before.
+// v03pt2 G9 (item 9 as one rule, the round-2 review): someone else leaving never ends a player's own town menu or pause. When the link
+// goes down under it on its own copy (the others left the town, quit or dropped), a player's open local engine or its pause goes on
+// alone, its own controller its pad (NetplayAgreedPad: the copy's own player's pad with no link, the solo tick's while it records), till
+// its own Circle or Start, its own map change or its own leaving. One predicate for players 1-6 (it was HisAlone for player 1's menu and
+// PlayerAlone for players 2-6's menus, and no pause at all: her pause stayed paused with no pad to end it).
+// DC_COOP_MUTATE=his_menu_ends_alone / her_menu_ends_alone (twins): ended, as before, for player 1 / players 2-6.
+bool GoesOnAlone(int player) {
+    if (player < 1 || player > kMaxPlayers) {
+        return false;
+    }
+    const Own &own = g_owns[player - 1];
+
+    return ((own.on && own.local_engine) || own.paused) && !NetplayLinkUp() && NetplayOwnPlayer() == player && mode == kTownMode &&
+           MapNo == own.map && !Mutated(player == kHisPlayer ? "his_menu_ends_alone" : "her_menu_ends_alone");
+}
 bool HisAlone() {
-    return g_his.on && g_his.local_engine && !NetplayLinkUp() && NetplayOwnPlayer() == kHisPlayer && mode == kTownMode && MapNo == g_his.map &&
-           !Mutated("his_menu_ends_alone");
+    return GoesOnAlone(kHisPlayer);
 }
 bool          HisHere() { return NetplayLocalPlayer() == kHisPlayer || HisAlone(); }
-// v03pt2 item 9 (Jep 11-30: "P1 going into the dungeon closed P2s menu"): menustays was player 1's alone (HisAlone). Every player's
-// town menu now goes on alone the same way when the link goes down under it on its own copy (the other left the town, quit or dropped):
-// its engine steps from this copy's own controller (NetplayAloneMenuPad) till its own Circle. Before, PlayerTownTick read no agreed pad
-// and ended it ("no player"). DC_COOP_MUTATE=her_menu_ends_alone (twin): ended, as before.
-bool PlayerAlone(int player) {
-    return player > kHisPlayer && player <= kMaxPlayers && g_owns[player - 1].on && g_owns[player - 1].local_engine && !NetplayLinkUp() &&
-           NetplayOwnPlayer() == player && mode == kTownMode && MapNo == g_owns[player - 1].map && !Mutated("her_menu_ends_alone");
-}
 int           g_his_flag = 0;         // his engine's page state (BattleMenuFlag) as it last stepped, for the log
 bool          g_his_was_alone = false; // coop-menustays: his engine last stepped alone (for its line)
 COOP_LOCAL(g_his_was_alone, "a log's: his engine last stepped alone (his copy's)");
@@ -674,7 +680,7 @@ void HisTick() {
 
     InputPadState pad;
 
-    if (!NetplayMenuPad(1, pad) && !(alone && NetplayAloneMenuPad(1, pad))) {
+    if (!NetplayMenuPad(1, pad) && !(alone && NetplayAgreedPad(1, pad))) {
         HisEnd("no player 1");
         return;
     }
@@ -1287,8 +1293,8 @@ bool CoopTownP1MenuLocal() {
     return HisLocalMenu();
 }
 
-bool CoopTownP1MenuAlone() {
-    return HisAlone();
+bool CoopTownOwnMenuAlone() {
+    return GoesOnAlone(NetplayOwnPlayer());
 }
 
 // coop-foldtalks (v0.3 same rules): the players whose retail town menu parks or goes on through a merge: every player (players 3-6 by
@@ -1843,9 +1849,9 @@ static void PlayerTownTick(int player) {
     SoundOwner    sound(player); // coop-menuse: her menu's and her pause's sounds are hers
     InputPadState pad;
 
-    const bool alone = PlayerAlone(player); // (v03pt2 item 9)
+    const bool alone = GoesOnAlone(player); // (v03pt2 item 9, G9: menus and pauses, players 1-6)
 
-    if (!NetplayPlayerPad(player, pad) && !(alone && NetplayAloneMenuPad(player, pad))) {
+    if (!NetplayPlayerPad(player, pad) && !(alone && NetplayAgreedPad(player, pad))) {
         if (g_own.on) {
             End("no player");
         }
@@ -1874,7 +1880,7 @@ static void PlayerTownTick(int player) {
     // Her pause: Start in her walk (not in her menu or her Georama), Start again to end it.
     if (PauseFor(player) && PausedOf(player)) { // (coop-six5 N4 tail: each walker's own pause; player 2's in its globals)
         PausedTicksOf(player)++;
-        if (!Allowed() || MapNo != g_own.map || (player == kMenuPlayer && CoopP2Building()) || (pressed & kInputStart) != 0) {
+        if ((!Allowed() && !alone) || MapNo != g_own.map || (player == kMenuPlayer && CoopP2Building()) || (pressed & kInputStart) != 0) {
             PausedOf(player) = false;
             LetGoOf(player) = NetplayLinkTick(); // coop-menucross
             std::printf("coop-townmenu: player %d resumes after %d ticks%s at link tick %lld\n", player, PausedTicksOf(player),

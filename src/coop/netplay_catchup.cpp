@@ -783,6 +783,7 @@ void EnterLockstep(std::int64_t join) {
     g_link.first_delay = join + g_link.delay;
     SlackReset(); // coop-inputdelay2: a join's lockstep
     g_link.script_delay = g_link.delay;
+    g_link.script_read = -1;
     g_link.newest = join + g_link.delay - 1;
     // coop-six wave 4 (4f): a star join (the host served this copy beside its running lockstep): the group's copies from J, the
     // others' pads from J (their live packets, held since the host named J), this copy's own at rest by agreement until its first
