@@ -169,6 +169,7 @@ struct ViewBlock {
     std::uint32_t              pane_w;
     std::uint32_t              pane_h;
     std::int32_t               pane_x, pane_y; // its place in the window (the top layer's tiles)
+    std::atomic<std::uint32_t> shown_fps_milli; // coop-splitfps: its pane's new frames a second (x1000), the window's last second
     // view -> owner
     std::atomic<std::uint32_t> provider_pid;
     std::atomic<std::uint32_t> player;   // the player it shows (1..)
@@ -1720,9 +1721,9 @@ bool SplitViewPump() {
     return true;
 }
 
-void SplitGameTick(const SplitTickFrame &frame) {
+double SplitGameTick(const SplitTickFrame &frame) {
     if (!SplitView()) {
-        return;
+        return -1.0;
     }
 #if defined(_WIN32)
     Session &s = S();
@@ -1751,6 +1752,10 @@ void SplitGameTick(const SplitTickFrame &frame) {
         c.clock_length_ns = frame.length_ns;
         c.clock_lock.fetch_add(1);
     }
+    // coop-splitfps: its pane's new frames a second as the window showed them (the owner's last second), the view's FPS counter's
+    return static_cast<double>(V(s.view).shown_fps_milli.load()) / 1000.0;
+#else
+    return -1.0;
 #endif
 }
 
@@ -1789,6 +1794,20 @@ bool PublishPaneFrame(Session &s, const PaneFrame &frame, std::uint32_t w, std::
                                                   tag.seq == static_cast<std::uint32_t>(EnvInt("DC_SPLIT_DUMP_SEQ", 600))) {
         gfx::WritePng(dump, g_readback.data(), w, h);
         SplitLog("split-v: frame %u (tick %lld) written to %s\n", tag.seq, static_cast<long long>(tag.tick), dump);
+    }
+    // coop-splitfps (DC_SPLIT_VERIFY, each 60th frame of a pane): its FPS counter by the numbers: the text the frame was drawn with
+    // and the white pixels in its top left corner (the counter's: white letters on a dark backdrop; a scene seldom has pure white).
+    if (Verify() && tag.seq % 60 == 0) {
+        const std::uint32_t cw = std::min<std::uint32_t>(w, w / 2), ch = std::min<std::uint32_t>(h, 64);
+        int                 white = 0;
+        for (std::uint32_t y = 0; y < ch; y++) {
+            const std::uint8_t *row = g_readback.data() + static_cast<std::size_t>(y) * w * 4;
+            for (std::uint32_t x = 0; x < cw; x++) {
+                white += row[x * 4] >= 0xF8 && row[x * 4 + 1] >= 0xF8 && row[x * 4 + 2] >= 0xF8 ? 1 : 0;
+            }
+        }
+        SplitLog("split-fps: v %d seq %u counter %s '%s': %d white pixels in its corner (%ux%u of %ux%u)\n", v, tag.seq,
+                 chosen.fps && !SplitMutated("fps_left_out") ? "drawn" : "none", chosen.fps ? chosen.fps_text.c_str() : "", white, cw, ch, w, h);
     }
     static const bool frame_trace = EnvInt("DC_SPLIT_FRAME_TRACE", 1) != 0; // (coop-sixperf: off in a measurement, as the owner's)
     if (frame_trace) {
@@ -1932,7 +1951,8 @@ int SplitViewService() {
                 gfx::RenderOptions options;
                 options.previous = chosen.previous.get();
                 options.present = true;
-                options.overlay = chosen.overlay.get();
+                // (coop-splitfps: the FPS counter, in this pane as on a window of its own; DC_SPLIT_MUTATE=fps_left_out, the twin: none, as before)
+                options.overlay = SplitMutated("fps_left_out") ? nullptr : chosen.fps.get();
                 // the top layer is not the pane's (DC_SPLIT_MUTATE=span_in_panes, the twin: it is, in every pane)
                 options.suppressed_2d_key = SplitMutated("span_in_panes") ? 0 : kSplitSpanKey;
                 rendered = gfx::RenderList(*chosen.list, alpha, options);
@@ -1942,6 +1962,7 @@ int SplitViewService() {
             } else { // (not the canonical image itself: it holds the top layer, which no pane shows)
                 gfx::RenderOptions options;
                 options.present = true;
+                options.overlay = SplitMutated("fps_left_out") ? nullptr : chosen.fps.get(); // (coop-splitfps)
                 options.suppressed_2d_key = SplitMutated("span_in_panes") ? 0 : kSplitSpanKey;
                 rendered = gfx::RenderList(*chosen.list, 1.0f, options);
                 alpha = 1.0f;
@@ -2804,10 +2825,15 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
                 views[v].lag_window = 0;
             }
         }
-        // The request for the next display frame: the moment it shows (one display period after this one's), whatever each
-        // view's ticks are (apart, the link's tick stands still).
+        // The request for the next display frame, by time whatever each view's ticks are (apart, the link's tick stands still).
+        // coop-splitsmooth (Jep's v0.3 playtest 11-30: "make sure smooth motion is also working"): the moment asked for is now, as
+        // a window of the view's own draws its frame (presentation.cpp's alpha at the render): the newest moment its game has (its
+        // newest tick began on time and ends about now), so the frame lies between its last two ticks. It asked for the moment the
+        // frame shows (one display period after this one's), always past the newest tick's end: alpha clamped to 1, the tick's own
+        // frame (his log: 85% of the pane frames at alpha 1 at 144 Hz; at 60 Hz every one), the motion in whole ticks.
+        // DC_SPLIT_MUTATE=request_shown_moment (twin): the moment it shows, as before.
         {
-            const std::int64_t next_ns = display_ns + static_cast<std::int64_t>(period * 1e9);
+            const std::int64_t next_ns = SplitMutated("request_shown_moment") ? display_ns + static_cast<std::int64_t>(period * 1e9) : NowNs();
             for (int v = 0; v < panes_n; v++) {
                 if (views[v].gone || panes[v].w <= 0) {
                     continue; // (a gone view is asked for nothing: a hung copy's render thread rests; a quit one has no pane)
@@ -2904,6 +2930,7 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
                                   v, V(v).player.load(), pw.fresh[v] / seconds, pw.worst_gap_ms[v], pw.render_sum[v] / n, pw.render_max[v],
                                   pw.readback_sum[v] / n, pw.readback_max[v], pw.copy_sum[v] / n, pw.latency_sum[v] / n, pw.latency_max[v], pw.late[v]);
                     pw.latency_sum[v] = pw.latency_max[v] = 0.0, pw.late[v] = 0;
+                    V(v).shown_fps_milli.store(static_cast<std::uint32_t>(pw.fresh[v] / seconds * 1000.0)); // (coop-splitfps: its FPS counter's)
                     panes_said += one;
                     pw.fresh[v] = 0;
                     pw.worst_gap_ms[v] = 0.0;
@@ -3001,8 +3028,22 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
             break;
         }
         (void) handover_logged;
+        // coop-splitsmooth test hook DC_SPLIT_TEST_FIFO_PAIRS=1 (a headless owner): its present as Jep's 144 Hz FIFO gave his (11-30):
+        // in pairs, every other frame held to the next vblank of a grid two display periods apart and the next one at once. The
+        // owner then paces as a real window does (the present's own wait), not by the fake vblank.
+        static const bool fifo_pairs = EnvInt("DC_SPLIT_TEST_FIFO_PAIRS", 0) == 1 && (settings.headless || settings.offscreen);
+        if (fifo_pairs && frames % 2 == 0) {
+            const std::int64_t grid = static_cast<std::int64_t>(2.0 * period * 1e9);
+            const std::int64_t until = (NowNs() / grid + 1) * grid;
+            while (NowNs() < until - 1'000'000) {
+                std::this_thread::sleep_for(std::chrono::microseconds(500));
+            }
+            while (NowNs() < until) {
+                std::this_thread::yield();
+            }
+        }
         // Pace: a real window's FIFO present already waited for the display; headless, the fake vblank (DC_QA_FAKE_VSYNC_HZ).
-        if (settings.headless || settings.offscreen || pace_hz > 0) {
+        if ((settings.headless || settings.offscreen || pace_hz > 0) && !fifo_pairs) {
             next_due += static_cast<std::int64_t>(period * 1e9);
             const std::int64_t now = NowNs();
             if (next_due < now - static_cast<std::int64_t>(period * 1e9)) {
@@ -3013,6 +3054,40 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
             }
             while (NowNs() < next_due) {
                 std::this_thread::yield();
+            }
+        } else if (!SplitMutated("frames_in_pairs")) {
+            // coop-splitsmooth (Jep's v0.3 playtest 11-30, 2560x1440 at 144 Hz, FIFO): the present waits for the display on average
+            // only: it gave the frames in pairs, ~12 ms then ~2 ms (his log: a fresh pane frame's age at the read 6-8 or 12-15 ms, the
+            // pair's second frame read 2 ms after the first). A view answers a request in ~1-4 ms, so the pair's second read found
+            // nothing new: each pane 72 new frames a second of the window's 144, every one shown twice. The next frame now starts
+            // once every pane's view has answered its newest request, or 0.95 of a display period after this one began, whichever
+            // is first (the present still holds the rate: a frame early waits in it). A fixed 0.8 of a period was not enough where
+            // the views answer in ~5-6 ms at 144 Hz (PC-02: 80% new frames). DC_SPLIT_MUTATE=frames_in_pairs (twin): as the present
+            // gives them, as before.
+            const std::int64_t latest = loop_ns + static_cast<std::int64_t>(0.95 * period * 1e9);
+            const auto         answered = [&] {
+                for (int v = 0; v < panes_n; v++) {
+                    if (views[v].gone || panes[v].w <= 0) {
+                        continue;
+                    }
+                    SplitFrameTag       tag;
+                    const std::uint8_t *pixels = nullptr;
+                    if (!s.ring->BeginRead(v, views[v].composed_seq, tag, pixels)) {
+                        return false; // (nothing newer than the frame it shows)
+                    }
+                    s.ring->EndRead(v);
+                    if (tag.request != requests[v]) {
+                        return false; // (a newer frame, but an answer to an older request)
+                    }
+                }
+                return true;
+            };
+            while (NowNs() < latest && !answered()) {
+                if (latest - NowNs() > 1'000'000) {
+                    std::this_thread::sleep_for(std::chrono::microseconds(200));
+                } else {
+                    std::this_thread::yield();
+                }
             }
         }
     }

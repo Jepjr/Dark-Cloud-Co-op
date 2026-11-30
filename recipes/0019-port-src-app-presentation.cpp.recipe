@@ -2,7 +2,7 @@
 target port/src/app/presentation.cpp
 base port/src/app/presentation.cpp
 from c4048c904f0fdb6fce5c548ce5da2349cbe8d72c
-to c322fbacab874f058189fedaa9d6edbbbaa23182
+to 42e42c28370123f1e9fc65b1011d878976612b53
 @@ -19,0 +20,9
 +#include "character.hpp"   // coop: DC_SCREENSHOT_ALPHA's player position
 +#include "editloop.hpp"    // coop: (Chara)
@@ -57,9 +57,16 @@ to c322fbacab874f058189fedaa9d6edbbbaa23182
 +    return shown;
 +}
 +
-@@ -388,0 +437,22
+@@ -383,0 +432,4
++    // coop-splitfps: DC_TEST_SHOW_FPS=1 (tests): the counter on in a headless copy too (as --show-fps, which a test's copy is not given)
++    if (const char *on = std::getenv("DC_TEST_SHOW_FPS"); on != nullptr && on[0] == '1') {
++        g_fps.on = true;
++    }
+@@ -388,0 +441,24
 +// coop-pilot: the newest tick's list was kept but not rendered (DC_QA_NO_DRAW).
 +static bool g_list_unrendered = false;
++// coop-splitfps: a split view's pane's new frames a second as the window showed them (SplitGameTick's answer; -1: not a view)
++static std::atomic<double> g_split_pane_fps{-1.0};
 +
 +// coop-faceeyes (DCO-299): a tick's list that is never rendered still applies its texture uploads and mesh updates, as
 +// rendering it would. A texture made during a tick is filled by its list (gfx.hpp, UpdateTextureNow), so a list dropped
@@ -80,7 +87,7 @@ to c322fbacab874f058189fedaa9d6edbbbaa23182
 +    }
 +}
 +
-@@ -389,0 +460,43
+@@ -389,0 +466,43
 +    // coop: netplay: a joiner catching up to the host (game.netplay_catchup) neither renders nor shows the ticks it
 +    // replays: its window holds the loading screen it came from, and the replay runs as fast as the game's own code
 +    // allows (drawing never feeds the simulation: drawrand.ps1). The show_catchup mutation renders them. Nothing is
@@ -124,7 +131,7 @@ to c322fbacab874f058189fedaa9d6edbbbaa23182
 +    if (CamFlashOn()) { // coop-camflash2 (test hook): black under the arrival's hold, else this tick's picture
 +        CamFlashShown(NetplayArrivalHold() ? 2 : 1, (int) gfx::ListStats(*list).mesh_draws);
 +    }
-@@ -439,0 +553,7
+@@ -439,0 +559,7
 +    // coop: netplay: the draw_rand mutation (drawrand.ps1's twin) rolls the simulation's rand from what was drawn, as a
 +    // draw-time rand call would, so two runs drawn at different sizes part.
 +    if (NetplayMutated("draw_rand")) {
@@ -132,24 +139,28 @@ to c322fbacab874f058189fedaa9d6edbbbaa23182
 +            rand();
 +        }
 +    }
-@@ -469,0 +590,6
+@@ -469,0 +596,6
 +            // coop-localfix2: the arriving copy's held door fade (GamePresentBetweenTicks' black frame, for the
 +            // render thread): the black list as the tick's one non-interpolated frame.
 +            if (NetplayArrivalHold() && BlackList()) {
 +                g_published.overlay = BlackList();
 +                g_published.settings.interpolation = false;
 +            }
-@@ -482,0 +609,9
+@@ -482,0 +615,13
 +        if (SplitView()) { // coop-splitscreen: the tick's frame kept for the window owner's requests (view 0: the clock)
 +            const auto ns = [](PresentClock::time_point t) {
 +                return std::chrono::duration_cast<std::chrono::nanoseconds>(t.time_since_epoch()).count();
 +            };
-+            SplitGameTick({.tick = NetplayLinkTick(), .list = g_list, .previous = g_previous_list,
++            g_split_pane_fps = SplitGameTick({.tick = NetplayLinkTick(), .list = g_list, .previous = g_previous_list,
 +                           .overlay = NetplayArrivalHold() && BlackList() ? BlackList() : gfx::DisplayListRef(),
++                           // coop-splitfps (Jep's v0.3 playtest 11-30: "fps counter doesnt work in splitscreen"): the counter, as this
++                           // copy's own window draws it over each frame (g_published.overlay); a pane drew none
++                           .fps = g_fps.on && !NetplayArrivalHold() ? g_fps.list : gfx::DisplayListRef(),
++                           .fps_text = g_fps.text,
 +                           .interpolation = !(NetplayArrivalHold() && BlackList()) && g_present.interpolation,
 +                           .start_ns = ns(PresentClock::now() - elapsed), .length_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(length).count()});
 +        }
-@@ -498,0 +634,11
+@@ -498,0 +644,11
 +    // coop-localfix2 (Jep, 2026-10-26: "the catch up time is entirely hidden by the zone transition"): the copy arriving in a
 +    // town where the other stayed shows its door's fade (black) until it has taken her state and caught up, not its own
 +    // town for a moment and then its last list drawn again (the sky alone, l-local-play -HostSeries).
@@ -161,14 +172,21 @@ to c322fbacab874f058189fedaa9d6edbbbaa23182
 +        }
 +        return false;
 +    }
-@@ -535,0 +682,6
+@@ -535,0 +692,6
 +    if (NetplayArrivalHold()) { // coop-localfix2 (GamePresentBetweenTicks)
 +        PresentBlackFrame();
 ~522 f7bc250d9d5dd410|        |
 ~502 2fc19d9d75f9828b|        |
 +        return;
 +    }
-@@ -586,0 +739,28
+@@ -574,1 +736,5
+- ddb058c983056c1d
++    // coop-splitfps: a split view's frames are its pane's, the new ones the window showed of it (its render thread presents none)
++    const double pane = g_split_pane_fps.load();
++    std::string text = std::format("FPS {:.1f}", pane >= 0.0      ? pane
++                                                 : PresentAsync() ? g_async_fps.load()
++                                                                  : g_fps.frames.PerSecond());
+@@ -586,0 +753,28
 +    // coop-pilot: under DC_QA_NO_DRAW the tick's list is rendered here, once and on demand, so a captured frame is the tick's own.
 +    if (g_list_unrendered && g_list) {
 +        gfx::RenderList(*g_list, 1.0f, {.canonical = true});
@@ -197,7 +215,7 @@ to c322fbacab874f058189fedaa9d6edbbbaa23182
 +        return gfx::RenderList(*g_list, std::strtof(alpha, nullptr), {.previous = g_previous_list.get(), .present = true}) &&
 ~593 5ba6bc6a1ee794c3|               |
 +    }
-@@ -590,0 +771,9
+@@ -590,0 +785,9
 +    // coop-owed1112 (GameScreenshot's two traps, coop-pilot's and coop-basereds'): under DC_QA_NO_DRAW the tick's list was never
 +    // rendered, and ReadbackFrame reads the display image only after a presented list, else the game's own last frame, so the
 +    // overlay rendered unpresented was never read. The tick rendered on demand, then the overlay presented over it, as the
@@ -207,6 +225,6 @@ to c322fbacab874f058189fedaa9d6edbbbaa23182
 +        gfx::RenderList(*g_list, 1.0f, {.canonical = true});
 +        g_list_unrendered = false;
 +    }
-@@ -592,1 +781,1
+@@ -592,1 +795,1
 - 2d431c6e4a224f66
 +    return overlay != nullptr && gfx::RenderList(*overlay, 1.0f, {.present = !before, .host = true}) &&

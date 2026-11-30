@@ -18,6 +18,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "gfx/gfx.hpp"
@@ -176,12 +177,16 @@ struct SplitTickFrame {
     gfx::DisplayListRef list;
     gfx::DisplayListRef previous;
     gfx::DisplayListRef overlay;
+    gfx::DisplayListRef fps;      // coop-splitfps: the FPS counter (Options' FPS Counter on), drawn over each frame of the pane
+    std::string         fps_text; // (its text: the tests' numbers)
     bool                interpolation = true;
     std::int64_t        start_ns = 0;
     std::int64_t        length_ns = 0;
     std::int64_t        serial = 0; // (coop_split's own count of kept frames: the link tick stands still apart)
 };
-void SplitGameTick(const SplitTickFrame &frame);
+// Returns (coop-splitfps) the view's pane's new frames a second as the window showed them (its FPS counter's number, as a window's
+// own presents are its counter's); -1 when this copy is not a view.
+double SplitGameTick(const SplitTickFrame &frame);
 // Render thread (the idle hook), view: serves the newest request, never blocking. Returns how long the hook may sleep (us).
 int SplitViewService();
 
