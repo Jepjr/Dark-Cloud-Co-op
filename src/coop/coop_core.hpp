@@ -98,6 +98,7 @@ struct Partner {
     u_char        *model = nullptr;
     int            loaded_chara = -1;
     int            motion = -1;
+    sceVu0FVECTOR  ground = {0.0f, 0.0f, 0.0f, 0.0f}; // v03-cavefall: where it last landed (w 1 once known), where a fall off the floor puts it back
     // coop-p1follows: the body's motion clock and facing as the state set was taken (the body is each copy's own, not in the
     // set), so the taking copy's body, loaded again, goes on from them (PartnerMotionTake, PartnerSnapshotApplied).
     struct BodyKept {

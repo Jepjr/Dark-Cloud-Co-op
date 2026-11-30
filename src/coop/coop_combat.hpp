@@ -131,7 +131,6 @@ struct Combat {
     // point walked with the stick), 2 throwing (motion 27 up to the release frame), 3 the throw's tail. Locked on, it starts at 2.
     // v03pt-effects: her field drink as retail's (motion 0x1C, BattleActionDrink): the item being drunk (-1 none), the motion's
     // clock last tick.
-    int   water_drain = 0; // v03pt-fx2: the cave's water's life still to drain, 4 a tick (retail's AddNowLife -40, ratio 10)
     int   drink_item = -1;
     float drink_time = 0.0f;
     int   drink_stage = 0; // 1 its sound played, 2 its glow

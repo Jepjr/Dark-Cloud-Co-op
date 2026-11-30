@@ -455,7 +455,7 @@ static std::uint32_t BodySum(int slot) {
 
     sum.Add(b.loaded_chara), sum.Add(b.motion), sum.Add(b.visible), sum.Add(b.pos), sum.Add(b.velocity), sum.Add(b.heading);
     sum.Add(b.attacking), sum.Add(b.attack_motion), sum.Add(b.attack_stage), sum.Add(b.attack_ticks), sum.Add(b.attack_hit);
-    sum.Add(b.since_attack), sum.Add(b.swings), sum.Add(b.invincible), sum.Add(b.down), sum.Add(b.stand_in_life);
+    sum.Add(b.since_attack), sum.Add(b.swings), sum.Add(b.invincible), sum.Add(b.down), sum.Add(b.stand_in_life), sum.Add(b.ground);
     for (const Shot &shot : b.shots) {
         sum.Add(shot.pos), sum.Add(shot.vector), sum.Add(shot.damage), sum.Add(shot.life);
     }
@@ -1592,6 +1592,8 @@ void Walk() {
 
     if (info.landed != 0) {
         CurBody().velocity[1] = 0.0f;
+        sceVu0CopyVector(CurBody().ground, CurBody().pos); // v03-cavefall: its last ground (w 1: one is known)
+        CurBody().ground[3] = 1.0f;
         partner->SetFootSoundID(info.poly.attr.foot_sound);
     }
 
@@ -1606,42 +1608,34 @@ void Walk() {
     // The cameras' twin (pullback) puts the old leash back.
     bool leashed = !placed && CoopMutate("pullback");
 
-    // v03pt-effects (classes review C'): the Divine Beast Cave's water, as DunMoveChara's for the player (movechara.cpp: at or below
-    // -30 there, 40 life off, a red flash over 120 draws, the floor's script puts him back): a body stood in it untouched. Here 40 off
-    // its life (a body left at none goes down, as from a blow), its own red flash, put back beside player 1 as a fall off the floor
-    // is. DC_COOP_MUTATE=water_off (twin): untouched, as before.
-    // (test hook DC_COOP_TEST_WATER=<player>:<n>: on that body's nth walk step it is put at -35, the water's depth, where it stands)
-    if (static const char *water = TestEnv("DC_COOP_TEST_WATER"); water != nullptr && std::atoi(water) == BodyPlayer()) {
+    // v03-cavefall (Jep 11-30, same rules for everyone): a body that falls off the floor (below -100) is put back on the last ground it
+    // stood on (Partner::ground: where it last landed), not beside player 1, who may be far off. (The Divine Beast Cave's "water" rule
+    // that stood here is gone: retail's pos <= -30 test there is its fell-below-the-floor handling, script 5, which normal walking never
+    // reaches: the one such spot, floor 12's Xiao-only key passage drop, is walled off for every body as for the game's player.)
+    // DC_COOP_MUTATE=fall_beside_player (twin): beside player 1, as before. Test hook DC_COOP_TEST_FALL=<player>:<n>: on that body's
+    // nth walk step it is dropped to -150, below the floor.
+    if (static const char *fall = TestEnv("DC_COOP_TEST_FALL"); fall != nullptr && std::atoi(fall) == BodyPlayer() && std::strchr(fall, ':') != nullptr) {
         static int steps = 0;
-        const char *colon = std::strchr(water, ':');
 
-        if (colon != nullptr && ++steps == std::atoi(colon + 1)) {
-            CurBody().pos[1] = -35.0f;
-            std::printf("coop: test: P%d put at the water's depth (map %d) at link tick %lld\n", BodyPlayer(), (int) selectMapNo, (long long) NetplayLinkTick());
+        if (++steps == std::atoi(std::strchr(fall, ':') + 1)) {
+            std::printf("coop: test: P%d dropped below the floor from (%.1f %.1f %.1f), its last ground (%.1f %.1f %.1f)\n", BodyPlayer(), CurBody().pos[0],
+                        CurBody().pos[1], CurBody().pos[2], CurBody().ground[0], CurBody().ground[1], CurBody().ground[2]);
+            CurBody().pos[1] = -150.0f;
         }
     }
-    // v03pt-fx2: the water's 40 drained as retail's (AddNowLife(chara, -40, 10.0f): life_step 10 x -40 / 100 = 4 a tick, 10 ticks; the
-    // status's own step takes it), 4 a tick off this body's life till the 40 are gone. DC_COOP_MUTATE=water_at_once (twin): all 40 at once.
-    if (CurCombat().water_drain > 0) {
-        const int take = std::min(CurCombat().water_drain, Mutated("water_at_once") ? 40 : 4);
+    const bool fell = CurBody().pos[1] < -100.0f;
 
-        CurCombat().water_drain -= take;
-        SetLife(std::max(0, Life() - take));
-        std::printf("coop: P%d's water drain: %d off, life %d/%d, %d to go\n", BodyPlayer(), take, Life(), MaxLife(), CurCombat().water_drain);
-        if (Life() <= 0) {
-            CurCombat().water_drain = 0;
-            PartnerFalls("the cave's water");
+    if (fell && CurBody().ground[3] != 0.0f && !Mutated("fall_beside_player")) {
+        sceVu0CopyVector(CurBody().pos, CurBody().ground);
+        CurBody().pos[3] = 1.0f;
+        CurBody().velocity[0] = CurBody().velocity[1] = CurBody().velocity[2] = 0.0f;
+        CurBody().attacking = false;
+        if (CurBody().down == 0) {
+            motion = 0;
         }
-    }
-    if (selectMapNo == 0 /* DUNGEON_DIVINE_BEAST_CAVE */ && CurBody().pos[1] <= -30.0f && CurBody().down == 0 && !Mutated("water_off")) {
-        CurCombat().water_drain = 40;
-        PulseSet(PulseOwner(), 120.0f, 1.0f, 255.0f, 0.0f, 0.0f);
-        std::printf("coop: P%d in the cave's water at (%.0f %.0f %.0f): life %d/%d, put back beside player 1 (40 to drain)\n", BodyPlayer(), CurBody().pos[0],
-                    CurBody().pos[1], CurBody().pos[2], Life(), MaxLife());
-        PlaceBesidePlayer();
-    }
-
-    if (CurBody().pos[1] < -100.0f || (leashed && dx * dx + dz * dz > kLeashDistance * kLeashDistance)) {
+        std::printf("coop: P%d fell off the floor: back on its last ground at (%.1f %.1f %.1f)\n", BodyPlayer(), CurBody().pos[0], CurBody().pos[1],
+                    CurBody().pos[2]);
+    } else if (fell || (leashed && dx * dx + dz * dz > kLeashDistance * kLeashDistance)) {
         PlaceBesidePlayer();
         CurBody().attacking = false;
 

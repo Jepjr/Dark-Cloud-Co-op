@@ -1693,6 +1693,9 @@ bool Load(int chara) {
     }
 
     CurBody().load_floor = selectMapNo * 256 + UserStatus->cur_floor;
+    if (CurBody().load_floor != was_floor) {
+        CurBody().ground[3] = 0.0f; // v03-cavefall: a new floor: no ground known on it yet
+    }
     CurBody().loaded_chara = chara;
     CurBody().ex_chara = -1;
     CurBody().busy = 0;
