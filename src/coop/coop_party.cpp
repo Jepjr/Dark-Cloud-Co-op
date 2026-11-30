@@ -339,6 +339,98 @@ int PulseOwner() {
     return Mutated("pulse_player_two") ? 2 : BodyPlayer();
 }
 
+// v03pt-fx2 (retail's swap, every player's): retail's change of character draws its sparkle model (ceffe_s, NewChangeFx: motion 0
+// from 1.0, stepped once a tick, drawn at the game's player till 0.3 before its end, gameloop.cpp) at the game's player alone; a body's
+// swap had its flash and sound (v03pt-effects) but no sparkle. Here each body that swaps keeps its own sparkle motion: on its draw the one
+// model is given that body's motion state, stepped by the ticks gone since its last draw (held still for a second pane's draw, motion
+// flag 1), drawn at the body, and retail's own state put back, so the game's player's sparkle runs on untouched. Drawing only: this
+// copy's own (the step does not read it). DC_COOP_MUTATE=sparkle_model_off (twin): none drawn, as before. DC_COOP_TEST_SPARKLE=1:
+// "coop: test: P<n>'s sparkle model drawn at (X Z), time T of E, stepped S".
+namespace {
+struct BodySparkle {
+    bool         on = false;
+    MOTION_STATE state{};
+    int          flags = 6; // (retail's 6: its restart (4) taken by the first step, then 2)
+    long long    ticks = 0, stepped = 0;
+};
+BodySparkle g_sparkles[kMaxPlayers + 1];
+COOP_LOCAL(g_sparkles, "this copy's drawing: each body's swap sparkle (presentation)");
+} // namespace
+
+void SparkleStart(int player) {
+    if (player < 1 || player > kMaxPlayers || NewChangeFx.motion_type.motion_info == nullptr || Mutated("sparkle_model_off")) {
+        return;
+    }
+    BodySparkle &s = g_sparkles[player];
+
+    s = BodySparkle{};
+    s.on = true;
+    s.state = NewChangeFx.motion_type.state;
+    s.state.time = 1.0f; // (as GAME_TASK_CHARA_CHANGED starts the game's player's)
+}
+
+void SparkleTick(int player) {
+    if (player >= 1 && player <= kMaxPlayers && g_sparkles[player].on) {
+        g_sparkles[player].ticks++;
+    }
+}
+
+void DrawSwapSparkle() {
+    const int player = BodyPlayer();
+
+    if (player < 1 || player > kMaxPlayers || !g_sparkles[player].on || CurBody().chara == nullptr || NewChangeFx.motion_type.motion_info == nullptr) {
+        return;
+    }
+    BodySparkle &s = g_sparkles[player];
+    // (retail's own sparkle state, put back after)
+    const MOTION_STATE saved_state = NewChangeFx.motion_type.state;
+    const int          saved_no = NewChangeFx.motion_no, saved_flags = NewChangeFx.motion_flags, saved_motion_state = NewChangeFx.motion_state;
+    const float        saved_speed = NewChangeFx.motion_speed;
+    sceVu0FVECTOR      saved_pos, saved_rot, pos, rot;
+
+    NewChangeFx.GetPosition(saved_pos);
+    NewChangeFx.GetRotation(saved_rot);
+    NewChangeFx.motion_type.state = s.state;
+    NewChangeFx.motion_no = 0;
+    NewChangeFx.motion_speed = -1.0f;
+    const long long due = std::min<long long>(s.ticks - s.stepped, 3);
+
+    if (due > 0) {
+        NewChangeFx.motion_flags = s.flags;
+        for (long long i = 0; i < due; i++) {
+            NewChangeFx.Step();
+        }
+        s.flags = NewChangeFx.motion_flags;
+    } else {
+        NewChangeFx.motion_flags = (s.flags & ~4) | 1; // (a second draw this tick: posed, not moved on)
+        NewChangeFx.Step();
+    }
+    s.stepped = s.ticks;
+    s.state = NewChangeFx.motion_type.state;
+    const float end = static_cast<float>(NewChangeFx.motion_type.motion_info[0].end);
+
+    sceVu0CopyVector(pos, CurBody().pos);
+    CurBody().chara->GetRotation(rot);
+    TexManager.ReloadTexture(Vif1Packet, 0xB);
+    NewChangeFx.SetPosition(pos);
+    NewChangeFx.SetRotation(rot);
+    NewChangeFx.Draw();
+    if (static const bool trace = TestEnvOn("DC_COOP_TEST_SPARKLE"); trace) {
+        std::fprintf(stderr, "coop: test: P%d's sparkle model drawn at (%.0f %.0f), time %.1f of %.0f, stepped %lld\n", player, pos[0], pos[2], s.state.time, end,
+                     due);
+    }
+    if (s.state.time >= end - 0.3f) {
+        s.on = false;
+    }
+    NewChangeFx.motion_type.state = saved_state;
+    NewChangeFx.motion_no = saved_no;
+    NewChangeFx.motion_flags = saved_flags;
+    NewChangeFx.motion_state = saved_motion_state;
+    NewChangeFx.motion_speed = saved_speed;
+    NewChangeFx.SetPosition(saved_pos);
+    NewChangeFx.SetRotation(saved_rot);
+}
+
 void PulseSet(int player, float speed, float time, float red, float green, float blue) {
     PulseRun(player, [&] {
         setUnitAmbientAnime(speed, time, red, green, blue);
@@ -1663,6 +1755,7 @@ bool Load(int chara) {
             PulseSet(PulseOwner(), 90.0f, 1.0f, 250.0f, 250.0f, 250.0f);
             SndSePlay(SE_SPARKLE, -1, 0);
             std::printf("coop: P%d's swap sparkle, member %d -> %d\n", BodyPlayer(), was_loaded, chara);
+            SparkleStart(BodyPlayer()); // v03pt-fx2: and retail's sparkle model at the body
         }
     } else if (CurOwn().arrive_floor == CurBody().load_floor) {
         // coop-cutscenejoin: she joined his floor by his state: where she came onto it (CoopWorldsArriverStand), once.
@@ -3043,6 +3136,7 @@ static void DrawOneBody(bool shared, int *drawn) {
         CurBody().weapon->Draw();
     }
 
+    coop::DrawSwapSparkle(); // v03pt-fx2
     MGSetAmbient(saved_ambient);
     DrawPartnerPresentation(); // coop-openercam
 }

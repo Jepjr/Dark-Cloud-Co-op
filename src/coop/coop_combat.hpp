@@ -131,6 +131,7 @@ struct Combat {
     // point walked with the stick), 2 throwing (motion 27 up to the release frame), 3 the throw's tail. Locked on, it starts at 2.
     // v03pt-effects: her field drink as retail's (motion 0x1C, BattleActionDrink): the item being drunk (-1 none), the motion's
     // clock last tick.
+    int   water_drain = 0; // v03pt-fx2: the cave's water's life still to drain, 4 a tick (retail's AddNowLife -40, ratio 10)
     int   drink_item = -1;
     float drink_time = 0.0f;
     int   drink_stage = 0; // 1 its sound played, 2 its glow
@@ -377,6 +378,9 @@ void BeginHurt(int hurt, int kind); // coop-p2hurt: her hurt motion from CurComb
 // lit to a colour and back over `speed` draws, `time` times; unitAmbientAnime steps it each draw). Player 1's is retail's own; each
 // other player's body runs that same routine on its own state (coop_party.cpp, UnitAmbientAnimeExchange). Draw-only, not game
 // state. Player is 1 up.
+void SparkleStart(int player); // v03pt-fx2: a body's swap sparkle model (coop_party.cpp)
+void SparkleTick(int player);
+void DrawSwapSparkle();
 int  PulseOwner(); // v03pt-b: the pulse of the body in scope: its own player's (coop_party.cpp)
 void PulseSet(int player, float speed, float time, float red, float green, float blue);
 bool PulseStep(int player, float *colour); // the draw's ambient while it runs (true)

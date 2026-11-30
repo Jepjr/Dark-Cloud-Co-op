@@ -2856,6 +2856,7 @@ void StepAttack() {
 void StepShots() {
     CheckFloor();
     StepChargeLight(); // v03pt-b
+    SparkleTick(BodyPlayer()); // v03pt-fx2: its swap sparkle's ticks (drawn in its draw)
     // v03pt-effects: a drink a hit or a fall broke off (her action over, or another motion) is dropped, its item kept
     if (CurCombat().drink_item >= 0 && (!CurBody().attacking || CurBody().motion != kDrinkMotion)) {
         std::printf("coop: P%d's drink of item %d broken off at link tick %lld\n", BodyPlayer(), CurCombat().drink_item, (long long) NetplayLinkTick());

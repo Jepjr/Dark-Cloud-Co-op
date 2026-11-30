@@ -1620,15 +1620,25 @@ void Walk() {
             std::printf("coop: test: P%d put at the water's depth (map %d) at link tick %lld\n", BodyPlayer(), (int) selectMapNo, (long long) NetplayLinkTick());
         }
     }
-    if (selectMapNo == 0 /* DUNGEON_DIVINE_BEAST_CAVE */ && CurBody().pos[1] <= -30.0f && CurBody().down == 0 && !Mutated("water_off")) {
-        SetLife(std::max(0, Life() - 40));
-        PulseSet(PulseOwner(), 120.0f, 1.0f, 255.0f, 0.0f, 0.0f);
-        std::printf("coop: P%d in the cave's water at (%.0f %.0f %.0f): life %d/%d, put back beside player 1\n", BodyPlayer(), CurBody().pos[0],
-                    CurBody().pos[1], CurBody().pos[2], Life(), MaxLife());
-        PlaceBesidePlayer();
+    // v03pt-fx2: the water's 40 drained as retail's (AddNowLife(chara, -40, 10.0f): life_step 10 x -40 / 100 = 4 a tick, 10 ticks; the
+    // status's own step takes it), 4 a tick off this body's life till the 40 are gone. DC_COOP_MUTATE=water_at_once (twin): all 40 at once.
+    if (CurCombat().water_drain > 0) {
+        const int take = std::min(CurCombat().water_drain, Mutated("water_at_once") ? 40 : 4);
+
+        CurCombat().water_drain -= take;
+        SetLife(std::max(0, Life() - take));
+        std::printf("coop: P%d's water drain: %d off, life %d/%d, %d to go\n", BodyPlayer(), take, Life(), MaxLife(), CurCombat().water_drain);
         if (Life() <= 0) {
+            CurCombat().water_drain = 0;
             PartnerFalls("the cave's water");
         }
+    }
+    if (selectMapNo == 0 /* DUNGEON_DIVINE_BEAST_CAVE */ && CurBody().pos[1] <= -30.0f && CurBody().down == 0 && !Mutated("water_off")) {
+        CurCombat().water_drain = 40;
+        PulseSet(PulseOwner(), 120.0f, 1.0f, 255.0f, 0.0f, 0.0f);
+        std::printf("coop: P%d in the cave's water at (%.0f %.0f %.0f): life %d/%d, put back beside player 1 (40 to drain)\n", BodyPlayer(), CurBody().pos[0],
+                    CurBody().pos[1], CurBody().pos[2], Life(), MaxLife());
+        PlaceBesidePlayer();
     }
 
     if (CurBody().pos[1] < -100.0f || (leashed && dx * dx + dz * dz > kLeashDistance * kLeashDistance)) {
