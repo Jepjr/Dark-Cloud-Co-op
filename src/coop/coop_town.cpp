@@ -6662,6 +6662,32 @@ void CoopTownFootHeardBegin(int villager) {
 }
 
 void CoopTownFootHeardEnd() {
+    // v03pt2-g5 (Jep's playtest 2 #8: villagers posed differently on each split pane): DC_COOP_VILMO_TRACE=1, once a tick after the last
+    // villager's step, each villager's motion and its time (motion_no:time) on this copy, for a test to compare copy by copy.
+    if (static const bool trace = TestEnvOn("DC_COOP_VILMO_TRACE"); trace && g_foot.villager >= 0) {
+        static std::string line;
+        if (g_foot.villager == 0) {
+            line.clear();
+        }
+        // (the playing motion's own time: GetMotionParam's, as CCharacter::Step advances it; motion_type's own state stood at 10.000;
+        // with its near_camera, its fade alpha and its place, x/z and facing)
+        CNPCharacter &v = EdVillager[g_foot.villager];
+        char          part[128];
+        if (v.initialized != 0 && v.frame != nullptr && v.motion_no >= 0) {
+            int             index = -1, set = 0;
+            tagMOTION_TYPE *m = v.GetMotionParam(v.motion_no, &index, nullptr, nullptr, &set);
+            float           at[4] = {};
+            v.GetPosition(at);
+            std::snprintf(part, sizeof part, " %d:%d:%.3f:n%d:a%.0f:%.2f,%.2f,%.3f", g_foot.villager, v.motion_no, m != nullptr ? m->state.time : -1.0f,
+                          v.near_camera, v.ambient_offset[3], at[0], at[2], v.rotation.y);
+        } else {
+            std::snprintf(part, sizeof part, " %d:-9", g_foot.villager);
+        }
+        line += part;
+        if (g_foot.villager == 9) {
+            std::fprintf(stderr, "coop-vilmo: link tick %lld:%s\n", (long long) NetplayLinkTick(), line.c_str());
+        }
+    }
     g_foot.villager = -1;
 }
 
