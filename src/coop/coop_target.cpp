@@ -13,6 +13,7 @@
 #include "coop/coop_player.hpp" // R3 S3
 #include "coop/coop_actor.hpp"  // coop-downmenu: kMaxPlayers
 #include "coop/coop_combat.hpp" // coop-downmenu: PlayerDown
+#include "coop/coop_opener.hpp" // coop-v03pt2-chests: PlayerPresenting
 #include "coop/netplay.hpp"     // coop-downtarget: NetplayLinkTick
 #include "dun/gameloop.hpp"
 #include "mathutil.hpp"
@@ -95,13 +96,39 @@ Target GlobalsTarget() {
 // R3 S3 (r3-design.md 8, Lane A): one rule for player p = index + 1, the game's player (the resident) or a body alike (coop_player.cpp
 // TargetPoseOf). It was index 0 = the globals, 1 = slot 1 read outside any scope, 2-5 the seats: in a group apart without player 1
 // the game's player was named player 1 (a target gone after by the wrong number), and player 2's slot was read for whoever paired.
-bool TargetFor(int index, Target &out) {
+// coop-v03pt2-chests (Jep's v0.3 playtest 2, items 10/10b): an opener stays unhurt through its chest's or Atla's presentation (Jep's
+// rule), and a monster kept that player as its target and stood over it, so another player walking up was left alone ("enemies can be
+// cheesed"). Now a player in its own presentation (PlayerPresenting: the world's, alike on every copy) is no target while another
+// player can be one; the rest is the rules above and below unchanged: the nearest target by distance, and a monster with no target
+// within its wake reach idles (CoopMonsterIdles, coop-downtarget: never a chase across the floor). With no other player to go after
+// (alone, or every other down or presenting) the monsters read the opener as before. DC_COOP_MUTATE=opener_targeted (twin): the opener
+// a target throughout, as before.
+bool Presents(int player) {
+    return coop::PlayerPresenting(player) && !coop::Mutated("opener_targeted");
+}
+
+bool TargetFor(int index, Target &out, bool openers = true) {
     const int player = index + 1;
 
     if (!coop::TargetPoseOf(player, out.position, out.heading, &out.since_attack, &out.chara, &out.globals)) {
         return false;
     }
+    if (!openers && Presents(player)) {
+        return false;
+    }
     return !coop::PlayerDown(player) || coop::Mutated("target_down");
+}
+
+// Whether an opener in its presentation is a target now: only while no other player is (coop-v03pt2-chests).
+bool OpenersTargeted() {
+    Target any;
+
+    for (int i = 0; i < coop::kMaxPlayers; i++) {
+        if (TargetFor(i, any, false)) {
+            return false;
+        }
+    }
+    return true;
 }
 
 bool g_probe_asks = false; // (TargetOpcodeCheck asking: its pick is put back, so no "goes after" line)
@@ -115,8 +142,10 @@ Target TargetOf(int monster_no) {
     float  distance[coop::kMaxPlayers] = {};
     int    any = 0;
 
+    const bool openers = OpenersTargeted(); // (coop-v03pt2-chests)
+
     for (int i = 0; i < coop::kMaxPlayers; i++) {
-        can[i] = TargetFor(i, players[i]);
+        can[i] = TargetFor(i, players[i], openers);
         any += can[i] ? 1 : 0;
     }
     // (DC_COOP_TEST_TARGETS: and each change of whether a player can be gone after at all, with where it stands, by link tick)
@@ -196,12 +225,13 @@ bool CoopMonsterIdles(int monster_no) {
         float at[4];
 
         NowMonstorUnit->chara[monster_no][0].GetPosition(at);
-        bool near = false;
+        bool       near = false;
+        const bool openers = OpenersTargeted(); // (coop-v03pt2-chests: an opener in its presentation keeps none up while another can be gone after)
 
         for (int i = 0; i < coop::kMaxPlayers && !near; i++) {
             Target player;
 
-            near = TargetFor(i, player) && DistVector(at, player.position) <= 10.0f + monster.clip_distance;
+            near = TargetFor(i, player, openers) && DistVector(at, player.position) <= 10.0f + monster.clip_distance;
         }
         now = !near;
     }

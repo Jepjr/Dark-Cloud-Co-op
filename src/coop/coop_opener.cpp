@@ -306,6 +306,9 @@ void EndWorld(int player, std::int64_t tick) {
 
         PartnerPresentEnd(p.kind, p.posed != 0);
     }
+    if (p.kind != kPresentAtla) {
+        OthersResidentChestEnd(player); // coop-v03pt2-chests (draw only, the others' copies; none started: nothing)
+    }
     std::fprintf(stderr, "coop-opener: player %d's %s ends at tick %lld after %d ticks\n", player,
                  p.kind == kPresentAtla ? "Atla" : p.kind == kPresentBig ? "large chest" : "small chest",
                  (long long) tick, (int) p.ticks);
@@ -787,6 +790,8 @@ bool PresentStartFor(int player, int active) {
         BodyScope opener(BodySlotOf(player)); // (R3 lane D: the opener's body, as the caller's Interact scope named it)
 
         PartnerPresentChest(entry, big, p.item, p.refusal == 0, NetplayLocalPlayer() != player);
+    } else if (p.refusal == 0 && !OpenerHere(player)) { // coop-v03pt2-chests: the game's player's glow and item on the others' copies
+        OthersResidentChestStart(player, entry, big, p.item);
     }
     std::fprintf(stderr, "coop-opener: player %d opens %s box %d at tick %lld: item %d x%d refusal %d\n", player, big ? "large" : "small", entry,
                  (long long) NetplayLinkTick(), p.item, p.volume, (int) p.refusal);
@@ -876,6 +881,9 @@ static bool StepWorld(int opener, bool resident) {
         if (p.refusal == 0 && BtActStatus.motion_no == opening && CharaMain.GetNowTime() >= 79.0f) {
             BtActStatus.motion_no = opening + 1;
             held_up = true;
+        }
+        if (!here) {
+            OthersResidentChestStep(opener); // coop-v03pt2-chests (draw only)
         }
     }
     if (p.kind == kPresentAtla) {

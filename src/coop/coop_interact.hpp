@@ -270,6 +270,15 @@ void LogAtlaFly(int opener, bool here, int tick); // coop-atlafly test hook (DC_
 // against the opener's body as retail's do against Toan's (no change under retail's own pose). opener: the player number (0 none).
 void AtlaFlyToOpener(dc::game::CCharacter *fx, int opener);
 void OthersAtlaFxEnd(int opener);
+// coop-v03pt2-chests (Jep's v0.3 playtest 2, 11/11b: "If P1 has a chest open and has an item floating, P2 can't see it"): the game's
+// player's chest (the resident's: CharaMain, retail's presentation as the engine on its own copy) on every other copy: its glow, the
+// opening box and the item rising and floating over it, draw only, as coop-chestseen draws a table body's (players 2-6). Start at the
+// world's press, Step each world tick (its frame), End with the world half. DrawOthersResidentChest: the floor's draw (CoopDraw), once.
+// DC_COOP_MUTATE=resident_chest_unseen (twin): nothing on the others' copies, as before.
+void OthersResidentChestStart(int opener, int entry, bool big, int item);
+void OthersResidentChestStep(int opener);
+void OthersResidentChestEnd(int opener);
+void DrawOthersResidentChest();
 bool PartnerPresentStep(int kind, int ticks, bool others); // true on the tick she holds the item up
 void PartnerPresentEnd(int kind, bool posed);
 bool StepBusy(const InputPadState &pad);

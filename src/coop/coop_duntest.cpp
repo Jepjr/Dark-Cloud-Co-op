@@ -568,6 +568,45 @@ bool PlaceInScope() {
                          DistVector(event.pos, UserPos(other)), g_test.who, DistVector(event.pos, UserPos(g_test.who)),
                          DistVector(UserPos(other), UserPos(g_test.who)), knocked ? "down" : "FAIL not down");
         }
+        // coop-v03pt2-chests: DC_COOP_DUNTEST_MONSTER=<d>: the floor's living monster nearest the chest is put d along x from it (the
+        // monster's own wake and chase then meet the opener there), "duntest: monster N put d from the chest".
+        if (const int d = TestEnvInt("DC_COOP_DUNTEST_MONSTER", 0); d != 0 && NowMonstorUnit != nullptr) {
+            float best = 1.0e9f;
+            int   nearest = -1;
+
+            for (int i = 0; i < 16; i++) {
+                float at[4];
+
+                if (NowMonstorUnit->monster[i].state < 1 || NowMonstorUnit->monster[i].hp <= 0) {
+                    continue;
+                }
+                NowMonstorUnit->chara[i][0].GetPosition(at);
+                if (const float far = DistVector(at, event.pos); far < best) {
+                    best = far;
+                    nearest = i;
+                }
+            }
+            if (nearest >= 0) {
+                sceVu0FVECTOR at;
+
+                sceVu0CopyVector(at, event.pos);
+                at[0] += (float) d;
+                NowMonstorUnit->chara[nearest][0].SetPosition(at);
+                std::fprintf(stderr, "duntest: monster %d put %d from the chest (was %.0f)\n", nearest, d, best);
+                // (=<d>:<o>: and the other player o the other way along x, farther from the monster than the user but in its reach)
+                if (const char *colon = std::strchr(TestEnv("DC_COOP_DUNTEST_MONSTER"), ':'); colon != nullptr) {
+                    sceVu0FVECTOR other_at;
+
+                    sceVu0CopyVector(other_at, event.pos);
+                    other_at[0] -= (float) std::atof(colon + 1);
+                    PutAt(Other(), other_at);
+                    std::fprintf(stderr, "duntest: p%d put %.0f from the monster, p%d %.0f\n", Other(), DistVector(other_at, at), g_test.who,
+                                 DistVector(event.pos, at));
+                }
+            } else {
+                std::fprintf(stderr, "duntest: no living monster to put by the chest\n");
+            }
+        }
         std::fprintf(stderr, "duntest: put p%d on %s chest event %d (box %d, kind %d, trap %d, item %d, reach %.0f), other %.0f away\n", g_test.who, what,
                      chosen, event.index, box.kind, box.trap_no, box.item_no, event.radius, DistVector(event.pos, UserPos(Other())));
         return true;

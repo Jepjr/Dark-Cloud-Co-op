@@ -6230,6 +6230,45 @@ static bool OwnMesHolds(int player) {
     }
     return EdSystemMesCheck() != 0 && coop::SystemMesFor() == player;
 }
+// coop-v03pt2-chests (Jep's v0.3 playtest 2, item 4: "When P1 opened a red chest, P2 lost their clock UI", split screen, town): retail
+// hides the clock while a system message is up (EdSetFlag: key_lock from run_event_check), and that lock is the game's walker's on
+// every copy (CoopTownMesLocksWalker: player 1's message, or one for everyone), so his chest's message took the clock off her screen
+// too. A screen hides it for a message that holds its own player (OwnMesHolds, as retail's for its walker), never for another's: the
+// clock EdDrawClock draws (through CoopTownOwnEventIsOthers, the recipe's existing call: no new recipe entry, R3). draw_clock is
+// editloop.hpp's. DC_COOP_MUTATE=others_mes_hides_clock (twin): the game's walker's lock on every screen, as before.
+static int ClockFor(int flag);
+
+static int ClockShownFor(int flag) {
+    const int shown = ClockFor(flag);
+
+    // (test hook DC_COOP_TEST_CLOCK=1: each drawn frame with a system message up, whether this screen draws its clock: the rows' line)
+    if (static const bool trace = TestEnvOn("DC_COOP_TEST_CLOCK"); trace && SystemMesNo > 0) {
+        std::fprintf(stderr, "coop-clock: test: p%d frame clock %d message %d for p%d link tick %lld\n", NetplayLocalPlayer(), shown != 0 ? 1 : 0, SystemMesNo,
+                     coop::SystemMesFor(), (long long) NetplayLinkTick());
+    }
+    return shown;
+}
+
+static int ClockFor(int flag) {
+    const int local = NetplayLocalPlayer();
+
+    if (local == 0 || CoopWorldsApart() || EdInteriorFlag != 0 || ::GameMode != ED_MODE_WALK || EdSystemMesCheck() == 0 || SaveData == nullptr ||
+        Mutated("others_mes_hides_clock")) {
+        return flag;
+    }
+    if (static_cast<EDIT_CONFIG_VIEW *>(SaveData->GetConfigData())->clock_hidden != 0) {
+        return 0;
+    }
+    const int shown = OwnMesHolds(local) ? 0 : 1;
+
+    if (static int said = -1; said != shown && CoopDebug()) {
+        said = shown;
+        std::fprintf(stderr, "coop-clock: p%d's screen %s its clock under system message %d for p%d\n", local, shown ? "keeps" : "hides", SystemMesNo,
+                     coop::SystemMesFor());
+    }
+    return shown;
+}
+
 static int g_her_sys_token = 0; // coop-eventslots: her message slot live around her own event's step
 
 void CoopTownLiveEventStepIn() {
@@ -11105,7 +11144,11 @@ bool CoopTownOwnEventIsOthers() {
     const int reader = CoopTownOwnTownEvent();
     const int local = NetplayLocalPlayer();
 
-    return reader != 0 && local != 0 && local != reader;
+    if (reader != 0 && local != 0 && local != reader) {
+        return true;
+    }
+    // coop-v03pt2-chests (item 4): nor under another player's message (the clock retail's lock took off: ClockShownFor, above)
+    return dc::game::draw_clock == 0 && ClockShownFor(dc::game::draw_clock) != 0;
 }
 
 // coop-scriptmenus: the player whose pad the running event reads (its script's menus are theirs): a room or town event of a

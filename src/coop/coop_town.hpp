@@ -131,7 +131,7 @@ bool CoopTownHisTalkWaits();
 bool CoopTownTalkTarget(int villager); // coop-playfix: the villager this screen's player could talk to (its name, red cursor)
 void        CoopTownHerTalkBegin();
 bool        CoopTownHerTalkOn();
-bool        CoopTownOwnEventIsOthers(); // coop-pt1108f: the running own town event is another player's (this copy's player walks on, its clock shown)
+bool        CoopTownOwnEventIsOthers(); // coop-pt1108f: the running own town event is another player's (this copy's player walks on, its clock shown); coop-v03pt2-chests: or another's message took retail's clock
 int         CoopTownEventPadPlayer();   // coop-scriptmenus: the player whose pad the running event reads (its script's menus are theirs)
 bool        CoopTownEyeOnThisScreen(); // coop-pt1108f: the town's first-person look (retail's viewMode, his) is what this copy's screen shows
 CCharacter *CoopTownHerTalkBody();

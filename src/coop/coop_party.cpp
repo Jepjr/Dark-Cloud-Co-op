@@ -2924,6 +2924,9 @@ void CoopDraw() {
     int drawn = 0;
 
     coop::DrawEachBody([](bool pair, void *with) { DrawOneBody(pair, static_cast<int *>(with)); }, &drawn);
+    if (mode == GAME_MODE_DUNGEON) {
+        coop::DrawOthersResidentChest(); // coop-v03pt2-chests: the game's player's chest on the others' copies (his body is the game's)
+    }
     // (R3 S11 test hook DC_COOP_TEST_BODIES_DRAWN=1: the players whose bodies the floor's draw drew, every 60 draws: test_pairstep)
     if (static const bool said = TestEnvOn("DC_COOP_TEST_BODIES_DRAWN"); said) {
         static int draws = 0;

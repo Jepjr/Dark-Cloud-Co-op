@@ -413,8 +413,14 @@ void SystemMesSet(int message_no) {
     g_sys.set = NetplayLinkTick();
     // coop-splitscreen: a clear (0) or the same message set again (the game clears and sets it again each tick, as its own, not
     // tagged) keeps it; another message decides anew
+    // coop-v03pt2-chests (Jep's v0.3 playtest 2, item 12: the opener's '"Magical Crystal" acquired' box ran across both panes): a find's
+    // message (an item's: the finder's own presentation box on the finder's copy, each other player's own notice on theirs, OthersKeyItemMes)
+    // is that player's, in its own pane, even when everyone hears of the find (owner 0); only an item-less word to everyone (the game over's)
+    // and a scene watched together are the spanning layer. DC_COOP_MUTATE=find_spans (twin): a find said to everyone spans, as before.
     if (message_no > 0 && message_no != g_everyone_message) {
-        g_everyone_message = g_sys.owner == 0 || g_sys.scene ? message_no : -1;
+        const bool find = g_sys.item > 0 && !Mutated("find_spans");
+
+        g_everyone_message = (g_sys.owner == 0 && !find) || g_sys.scene ? message_no : -1;
     }
     // coop-notices: apart, a find of this copy's player that others hear of goes out on the progress channel (an Atla goes by its own
     // progress, kWhatAtla). Never another player's find shown here.

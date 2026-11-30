@@ -388,7 +388,14 @@ constexpr int kItemBlock = 0x3D; // (no other user on a floor: the Atla's is 0x3
 // has pictures of its own (one copy draws at most five other openers: player 1's chest is retail's presentation on his own copy).
 constexpr int kMoreItemBlocks = 160;
 
+// coop-v03pt2-chests: slot 0's (player 1's, drawn on the others' copies: OthersResidentChestStart) block 164, its own, so player 1's
+// item and player 2's show at once on a third copy.
+constexpr int kSlot0ItemBlock = 164;
+
 int ItemBlockOf(int slot) {
+    if (slot == 0 && !Mutated("item_one_a_copy")) {
+        return kSlot0ItemBlock;
+    }
     return slot >= 2 && slot < kMaxPlayers && !Mutated("item_one_a_copy") ? kMoreItemBlocks + slot - 2 : kItemBlock;
 }
 
@@ -427,6 +434,7 @@ struct ChestGlow {
     float glow_drawn = 0.0f;
     float item_drawn = 0.0f;
     bool  said = false;   // its first draw said
+    int   resident_box = -1; // coop-v03pt2-chests: the game's player's opening (no body record): the box it opens, -1 a body's
 };
 ChestGlow g_chest_glows[kMaxPlayers];
 COOP_LOCAL(g_chest_glows, "this copy's drawing: what it drew and how (presentation)");
@@ -1901,6 +1909,8 @@ bool PartnerPresenting() {
            (body && CurBody().key_stage > 0);
 }
 
+static void DrawChestOpening();
+
 // Her Atla's effect, and her chest's (its glow, retail's itemOpenSmallFx / itemOpenBigFx, and the item she holds up), on her
 // copy (CoopDraw).
 void DrawPartnerPresentation() {
@@ -1934,11 +1944,16 @@ void DrawPartnerPresentation() {
 
     // coop-atlaopen: as DrawDungeon draws the player's (itemOpenSmallFlag, itemOpenBigFlag): the glow, then the item, grown
     // from the effect's frame 50 to 55 and bobbing.
-    ChestGlow &glow = GlowOf(); // (coop-six6: the body in scope's opening, its own state on the shared models)
-
-    if (g_fx == nullptr || glow.playing < 0 || CurBody().busy == 0 || CurBody().open_tick < 0) {
+    if (g_fx == nullptr || GlowOf().playing < 0 || CurBody().busy == 0 || CurBody().open_tick < 0) {
         return;
     }
+    DrawChestOpening();
+}
+
+// The slot in scope's chest opening on this copy (its glow, the opening box, the item grown and bobbing): a table body's (above), or the
+// game's player's on the others' copies (DrawOthersResidentChest: no body record read, his slot names no body).
+static void DrawChestOpening() {
+    ChestGlow &glow = GlowOf(); // (coop-six6: the body in scope's opening, its own state on the shared models)
 
     CMotionModel *fx = g_fx->fx[glow.playing];
     bool          big = glow.playing == 1;
@@ -2038,14 +2053,16 @@ void PartnerBoxDrawBegin() {
             continue;
         }
         BodyScope opener(slot);
+        // (coop-v03pt2-chests: the game's player's opening reads no body record: its own box)
+        const int entry = glow.resident_box >= 0 ? glow.resident_box : CurBody().open_tick < 0 ? -1 : CurBody().open_box;
 
-        if (CurBody().open_tick < 0 || CurBody().open_box < 0 || !ShowsPartnerChest() || Mutated("chestlid") || g_fx->box[glow.playing] == nullptr) {
+        if (entry < 0 || !ShowsPartnerChest() || Mutated("chestlid") || g_fx->box[glow.playing] == nullptr) {
             continue;
         }
 
-        TREASURE_BOX &box = NowDngMap->boxes[CurBody().open_box];
+        TREASURE_BOX &box = NowDngMap->boxes[entry];
 
-        glow.hidden_box = CurBody().open_box;
+        glow.hidden_box = entry;
         glow.hidden_used = box.used;
         box.used = 0;
     }
@@ -2538,6 +2555,61 @@ void OthersAtlaFxEnd(int opener) {
                 (long long) NetplayLinkTick(), g_atla->ticks, g_atla->drawn);
     g_atla->ticks = 0;
     g_atla->opener = 0;
+}
+
+// coop-v03pt2-chests (Jep's v0.3 playtest 2, 11/11b): the game's player's chest on every other copy. Retail's presentation runs on
+// his copy alone (coop-opt7), and coop-chestseen drew an opening's glow, box and item on the others' copies for a table body's
+// (PartnerPresentChest, players 2-6) only: the resident's (CharaMain's) chest showed there as a bare open box. Now his too, from the
+// world half's press (coop_opener PresentStartFor), in his own slot's glow and item (no body record read: his slot names no body).
+void OthersResidentChestStart(int opener, int entry, bool big, int item) {
+    if (Mutated("resident_chest_unseen") || NowDngMap == nullptr || entry < 0 || opener < 1 || opener > kMaxPlayers) {
+        return;
+    }
+    const float *at = NowDngMap->boxes[entry].pos;
+    BodyScope    scope(PlayerSlot(opener));
+
+    StartOpeningFx(at, big);
+    if (GlowOf().playing < 0) {
+        return;
+    }
+    GlowOf().resident_box = entry;
+    LoadOpeningItem(at, big, item); // ("coop: partner chest item <its model>")
+    std::printf("coop: player %d's chest %d drawn on this copy from link tick %lld: item %d (the game's player's, his presentation is his copy's)\n",
+                opener, entry, (long long) NetplayLinkTick(), item);
+}
+
+void OthersResidentChestStep(int opener) {
+    if (opener < 1 || opener > kMaxPlayers || g_chest_glows[PlayerSlot(opener)].resident_box < 0) {
+        return;
+    }
+    BodyScope scope(PlayerSlot(opener));
+
+    StepOpeningFx(); // (it stops itself at 79 and holds, as the opener's)
+}
+
+void OthersResidentChestEnd(int opener) {
+    if (opener < 1 || opener > kMaxPlayers || g_chest_glows[PlayerSlot(opener)].resident_box < 0) {
+        return;
+    }
+    BodyScope scope(PlayerSlot(opener));
+
+    FreeOpeningItem();
+    EndOpeningGlow();
+    GlowOf().resident_box = -1;
+    std::printf("coop: player %d's chest drawn on this copy ends at link tick %lld\n", opener, (long long) NetplayLinkTick());
+}
+
+void DrawOthersResidentChest() {
+    for (int slot = 0; g_fx != nullptr && NowDngMap != nullptr && slot < kMaxPlayers; slot++) {
+        if (g_chest_glows[slot].resident_box < 0 || g_chest_glows[slot].playing < 0) {
+            continue;
+        }
+        BodyScope scope(slot);
+
+        if (ShowsPartnerChest()) {
+            DrawChestOpening();
+        }
+    }
 }
 
 void PartnerPresentAtla(int entry, bool others, float *turn) {
