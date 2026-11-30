@@ -5105,7 +5105,7 @@ static void IndoorHisClosetForTest() {
 // (1 Toan, 2 her) is put where the game's own search finds the room's nearest shut item box (its red chest), the other left where the
 // fixture stood them, in the room; once. Both linked copies step it alike. (A line anchors the test's press.)
 static void RoomBoxForTest() {
-    TownScopeIf hook(HookPlayer()); // (R3 S11 town: the hook's player)
+    coop::BodyScope hook(TownSlotOf(HookPlayer())); // (R3 S11 town: the hook's player, always: its caller's scope is the pair partner's)
     COOP_TEST_SWITCH(int, who, TestEnvInt("DC_COOP_TEST_ROOM_BOX", 0));
     static bool done = false;
     CCharacter *const toan = EdExchangeInfo.player; // (the room's Toan, as IndoorHisClosetForTest)
@@ -5116,7 +5116,8 @@ static void RoomBoxForTest() {
         std::fflush(stderr);
         box_flag = -1;
     }
-    if (who <= 0 || done || !NetplayStateFileLoaded() || EdInInfo == nullptr || g_indoor.mode != 0 || CurTown().body == nullptr || toan == nullptr || toan->frame == nullptr || CoopWorldsApart()) {
+    if (who <= 0 || done || !NetplayStateFileLoaded() || EdInInfo == nullptr || g_indoor.mode != 0 || CurTown().body == nullptr || toan == nullptr || toan->frame == nullptr || CoopWorldsApart() ||
+        (who != 1 && !BodyIndoors())) { // (R3 S11 town: a walker's once its body is in the room: a seat comes in at its first step there)
         return;
     }
     done = true;
@@ -5163,10 +5164,7 @@ static void RoomBoxForTest() {
         toan->frame->SetRotation(0.0f, yaw, 0.0f);
         toan->Step();
     } else {
-        sceVu0CopyVector(CurTown().pos, pos);
-        CurTown().velocity[0] = CurTown().velocity[1] = CurTown().velocity[2] = 0.0f;
-        CurTown().body->frame->SetRotation(0.0f, yaw, 0.0f);
-        CurTown().body->SetRotation(0.0f, yaw, 0.0f);
+        BodyToStand(pos, yaw); // (R3 S11 town: its place, frame and model, the one apply: a seat's step reads its frame)
     }
     {
         sceVu0FVECTOR  face = {0.0f, yaw, 0.0f, 0.0f};
@@ -5176,7 +5174,7 @@ static void RoomBoxForTest() {
             box_flag = param.point->completion_flag;
         }
     }
-    std::fprintf(stderr, "coop: test: room box (flag %d): %s to (%.1f %.1f %.1f) facing %.2f in %s at link tick %lld\n", box_flag, who == 1 ? "Toan" : "player 2", pos[0], pos[1], pos[2], yaw,
+    std::fprintf(stderr, "coop: test: room box (flag %d): %s to (%.1f %.1f %.1f) facing %.2f in %s at link tick %lld\n", box_flag, who == 1 ? "Toan" : (std::string("player ") + std::to_string(HookPlayer())).c_str(), pos[0], pos[1], pos[2], yaw,
                  EdInteriorName, (long long) NetplayLinkTick());
     std::fflush(stderr);
 }
@@ -5264,7 +5262,7 @@ static void IndoorTalkSpotForTest() {
     // (coop-foldhooks: her talk spot, DC_COOP_INDOOR_TALK_SPOT, is TalkSpotForTest's, every walker's: PartnerStep and the seats' steps)
 }
 
-static bool PartnerOpenBox(const ED_EVENT_PARAM &param); // (coop-pt1111a: a room's item box, HerRoomBoxAt)
+static bool PartnerOpenBox(const ED_EVENT_PARAM &param, int player); // (coop-pt1111a: a room's item box, HerRoomBoxAt)
 
 // coop-roomevent (Jep's 2026-10-27 playtest of main 52fe4b4: with P1 in the mayor's house P2 saw no "!" at the closet; her
 // Cross there warped Toan to it, the item's scene played on his screen, both screens faded, and then her pad drove Toan):
@@ -5335,9 +5333,9 @@ bool HerRoomBoxAt() {
     if (EdGetEvent(EdInInfo->event_points, 32, &param, CurTown().pos, rotation, NowTime) == 0 || param.kind != ED_EVENT_POINT_ITEM_BOX) {
         return false;
     }
-    std::fprintf(stderr, "worlds: player 2's Cross at the room's item box (item %d, flag %d) at link tick %lld\n", param.point != nullptr ? param.point->side : -1,
+    std::fprintf(stderr, "worlds: player %d's Cross at the room's item box (item %d, flag %d) at link tick %lld\n", Talker(), param.point != nullptr ? param.point->side : -1,
                  param.point != nullptr ? param.point->completion_flag : -1, (long long) NetplayLinkTick());
-    return PartnerOpenBox(param);
+    return PartnerOpenBox(param, Talker());
 }
 
 // coop-pt1106-batch (Jep's 2026-11-06 playtest, item 3: "P2 can only use the fishing board sign while P1 is out of the area"):
@@ -6135,7 +6133,12 @@ int CoopTownTalkers() {
 }
 
 int CoopTownTalkCross(int player, const void *program, int room_mode) {
-    TalkerFor talker(player);
+    // R3 S11 town (Jep 11-29, the nightly's LINT: the red chest's bag reads outside any BodyScope): each talker in its own body too, as the
+    // loop's note says. It set the talk alone, so the body was the pair partner's (CoopTownHerRoomEvent's TownScopeIf): player 3's Cross in a
+    // room was searched from player 2's pose, and a box it opened went into player 2's bag. DC_COOP_MUTATE=talk_cross_pair_body (twin):
+    // player 2's body, as an unscoped read had it (the pair partner's was player 3's when its copy linked first).
+    TownScopeIf body(Mutated("talk_cross_pair_body") ? 2 : player);
+    TalkerFor   talker(player);
     return CoopTownHerRoomEvent(program, room_mode);
 }
 
@@ -8940,18 +8943,29 @@ int CoopTownPartnerMember() {
 // where the game's own search from her pose finds a shut box opens it as Toan's walk does: the box's flag, its item into her
 // own bag (the party's when hers keeps no such item), the lid and its sound. Its message is hers and timed (Toan's waits for a
 // Cross, which would hold her pad). DC_COOP_MUTATE=no_partner_box (twin): her Cross opens nothing, as before.
-static bool PartnerOpenBox(const ED_EVENT_PARAM &param) {
+// The box's messages on its opener's screen (R3 S11 town: players 2-6; they were player 2's). DC_COOP_MUTATE=box_mes_for_two (twin): player 2's, as before.
+static int MesOwner(int player) {
+    return Mutated("box_mes_for_two") ? 2 : player;
+}
+
+// R3 S11 town: player's box (2-6), its messages on that player's screen and its bag that player's by number (Jep 11-29, the nightly's
+// LINT: its bag reads asked the body in scope, ScopePlayer, and her Cross outdoors opened none: player 2's by the scope outside any).
+// DC_COOP_MUTATE=townbox_bag_by_scope (twin): the bag asked of the body in scope and her Cross outdoors in no scope of its own, as before.
+static bool PartnerOpenBox(const ED_EVENT_PARAM &param, int player) {
     if (param.kind != ED_EVENT_POINT_ITEM_BOX || param.point == nullptr || Mutated("no_partner_box")) {
         return false;
     }
+
+    const coop::LintSite site("townbox"); // (the row asks for no body read in it)
+    const bool           by_scope = Mutated("townbox_bag_by_scope"); // (the twin: the scoped forms, ScopePlayer's)
 
     const int     item = param.point->side;
     const int     item_no = TransWepNo(item);
     // coop-bagoverflow: retail's box refuses a full bag (EdCheckGetItem, DontGetItemMes: ebattle.cpp's walk); hers by her own bag's room.
     // DC_COOP_MUTATE=townbox_no_room_check (twin): no check for her bag, and a bag item that does not fit went on into the party's
     // pack (player 1's bag), as the fallback below did before.
-    const bool    keeps = coop::PartnerKeeps(item_no);
-    const int     refused = keeps ? (Mutated("townbox_no_room_check") ? 0 : coop::PartnerCheckItemGet(item_no)) : EdCheckGetItem(item);
+    const bool    keeps = by_scope ? coop::PartnerKeeps(item_no) : coop::PartnerKeeps(player, item_no);
+    const int     refused = keeps ? (Mutated("townbox_no_room_check") ? 0 : (by_scope ? coop::PartnerCheckItemGet(item_no) : coop::PartnerCheckItemGet(player, item_no))) : EdCheckGetItem(item);
     sceVu0FVECTOR at = {param.position[0], param.position[1], param.position[2], 1.0f};
 
     {
@@ -8960,7 +8974,7 @@ static bool PartnerOpenBox(const ED_EVENT_PARAM &param) {
     }
 
     if (refused != 0) {
-        const coop::present::Scope hers(coop::present::For{2}, COOP_PRESENT_HERE);
+        const coop::present::Scope hers(coop::present::For{MesOwner(player)}, COOP_PRESENT_HERE);
         SetSystemMes(refused == 1 ? 0x48 : 0x51, 0x96, MES_POS_BOTTOM, 0, nullptr, nullptr); // DontGetItemMes's, timed
         std::fprintf(stderr, "coop: partner's item box refused item %d (%d)\n", item, refused);
         std::fflush(stderr);
@@ -8976,7 +8990,7 @@ static bool PartnerOpenBox(const ED_EVENT_PARAM &param) {
 
     // (coop-bagoverflow: a bag item of hers goes into her bag only, never on into player 1's; story items, weapons and
     // attachments are the party's, by retail's own give)
-    const bool bag = attach <= 0 && coop::PartnerGetItem(item_no, -1, false);
+    const bool bag = attach <= 0 && (by_scope ? coop::PartnerGetItem(item_no, -1, false) : coop::PartnerGetItem(player, item_no, -1, false));
 
     if (!bag && (!keeps || attach > 0 || Mutated("townbox_no_room_check"))) {
         EdGetItem(item, param.point->linked_value, attach);
@@ -8985,7 +8999,7 @@ static bool PartnerOpenBox(const ED_EVENT_PARAM &param) {
     {
         // coop-pt1111d: hers waits for her Cross as Toan's does (EdItemGetMes: 40 frames, then the button; SystemMesCross reads her
         // agreed pad), and holds her meanwhile (OwnMesHolds); the timed one (0x96, no button) stays the twin's.
-        const coop::present::Scope hers(coop::present::For{2}, COOP_PRESENT_HERE);
+        const coop::present::Scope hers(coop::present::For{MesOwner(player)}, COOP_PRESENT_HERE);
         const bool                 own_wait = !Mutated("townbox_mes_shared");
 
         ItemGetMes(item, attach, own_wait ? 40 : 0x96, own_wait ? 1 : 0);
@@ -8994,14 +9008,19 @@ static bool PartnerOpenBox(const ED_EVENT_PARAM &param) {
     sceVu0FVECTOR rotation = {param.rotation[0], param.rotation[1], param.rotation[2], param.rotation[3]};
 
     EdSetOpenItemBox(at, rotation);
-    std::fprintf(stderr, "coop: partner opens the item box at (%.0f %.0f %.0f): item %d into %s, flag %d set\n", at[0], at[1], at[2], item,
-                 bag ? "her bag" : "the party's", param.point->completion_flag);
+    std::fprintf(stderr, "coop: partner opens the item box at (%.0f %.0f %.0f): item %d into %s, flag %d set (player %d's box, %s)\n", at[0], at[1], at[2], item,
+                 bag ? "her bag" : "the party's", param.point->completion_flag, player, bag ? "its own bag" : "no bag");
     std::fflush(stderr);
     return true;
 }
 
 // Her Cross outdoors in town, linked and together, nothing of hers holding her pad.
 static void PartnerTownBox() {
+    std::optional<TownScopeIf> body; // (R3 S11 town: player 2's Cross outdoors, its body: its pose; none in the twin, PartnerOpenBox's)
+
+    if (!Mutated("townbox_bag_by_scope")) {
+        body.emplace(2);
+    }
     static bool   cross_was = false;
     InputPadState pad;
     sceVu0FVECTOR pos;
@@ -9022,7 +9041,7 @@ static void PartnerTownBox() {
     ED_EVENT_PARAM param;
 
     if (EdGetEvent(EditMapInfo->work.events.points, EditMapInfo->event_count, &param, pos, rot, NowTime) != 0) {
-        PartnerOpenBox(param);
+        PartnerOpenBox(param, 2);
     }
 }
 
@@ -9163,11 +9182,11 @@ static void TownBoxWarpForTest() {
     if (TestEnvInt("DC_COOP_TOWN_BOX_FULL", 0) != 0 && who == HookPlayer()) {
         int put = 0;
 
-        while (put < 300 && coop::PartnerGetItem(ITEM_BREAD, -1, false)) {
+        while (put < 300 && coop::PartnerGetItem(who, ITEM_BREAD, -1, false)) {
             put++;
         }
         std::fprintf(stderr, "coop: test: player 2's bag filled with item %d (%d put): %s\n", (int) ITEM_BREAD, put,
-                     coop::PartnerCheckItemGet(ITEM_BREAD) != 0 ? "full" : "FAIL not full");
+                     coop::PartnerCheckItemGet(who, ITEM_BREAD) != 0 ? "full" : "FAIL not full");
     }
     std::fflush(stderr);
 }
@@ -10608,6 +10627,7 @@ bool CoopTownInteriorStep(CMapParts *parts, int parts_count, CCameraFollow *room
     IndoorEventForTest(); // coop-p2collide
     IndoorTalkSpotForTest(); // coop-hertalk
     RoomBoxForTest(); // coop-pt1111a
+    MesHoldTraceForTest(); // (R3 S11 town: whose message is up, in a room too)
     return IndoorPartnerDoor();
 }
 
