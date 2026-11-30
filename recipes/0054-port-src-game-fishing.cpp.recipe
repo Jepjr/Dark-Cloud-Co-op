@@ -2,7 +2,7 @@
 target port/src/game/fishing.cpp
 base port/src/game/fishing.cpp
 from 6a44be31c3cb0ccf358434ed2429aacc721678ef
-to baf7a0b284b93c6f5f86e035d064d0b9cdda7980
+to e876c9a0101fae1b857271cac16ccb3705f61b76
 @@ -30,0 +31,11
 +// coop-pondfish (the developer 11-19: the fish in the pond synced): in a co-op game each town's pond is one shared pond of 6 or 7 fish, always
 +// in the water, every fisher fishing it (port/src/coop/coop_eventslots.cpp, CoopPond*).
@@ -15,9 +15,15 @@ to baf7a0b284b93c6f5f86e035d064d0b9cdda7980
 +bool CoopPondSteps();               // FishingStepFish: the pond steps its own fish once a tick (true: not here)
 +bool CoopPondDrawsFish();           // FishingDrawFish: the pond draws its own fish on every screen (true: not here)
 +
-@@ -99,0 +111,1
+@@ -99,0 +111,7
 +int           FishSlots = 6; // coop-pondfish: the fish slots of Fish (retail's 6; a co-op pond's 8)
-@@ -141,23 +153,3
++// coop-fishline (Jep 11-30): the line has been stepped since FishLineInit. _GOTO_FISHING inits it where the fishing model's sao
++// frame stands then: at the fisher's feet when the model was loaded that tick and is not posed yet (the fishing's start, 30-35
++// under the drawn tip), at Toan's hidden tip when the bait's event enters it again (0.7-4.0 off another member's); the step puts it at
++// the drawn tip, and the draw came first, for one frame (retail's too: Toan's line from his feet). Not drawn until it is stepped
++// (DC_COOP_MUTATE=fishline_draw_unstepped, the twin: coop_eventslots.cpp CoopFishingDraw sets it before its draws).
++int           LineStepped = 0;
+@@ -141,23 +159,3
 - a386b4c4ba8d1b1c
 - 4a68d5792531b03e
 - e3b0c44298fc1c14
@@ -44,7 +50,7 @@ to baf7a0b284b93c6f5f86e035d064d0b9cdda7980
 +// coop-pondfish: retail's roll of one fish's kind for a fishing spot (FishingLoadFish's, its rand calls in its order), also a co-op
 +// pond's fish rolled again in its slot.
 +int FishingRollKind(int spot) {
-@@ -183,29 +175,2
+@@ -183,29 +181,2
 - 62b0f76066047947
 - cdadde9d83e1a657
 - e3b0c44298fc1c14
@@ -76,13 +82,13 @@ to baf7a0b284b93c6f5f86e035d064d0b9cdda7980
 - 664c7c3a6d1e0e89
 +    int kind = -1;
 ~188 d839078236e88101|    |
-@@ -213,1 +178,4
+@@ -213,1 +184,4
 - 1d46a3d93b4c7c72
 ~190 850071e3ab56cac4|    |
 +        case 0:
 ~192 e91ab75adb058935|            |
 +                case 0:
-@@ -215,7 +183,13
+@@ -215,7 +189,13
 - 7b29b1444d394998
 - b03f05f3815dc28f
 - 5ca11e7a958c709c
@@ -103,7 +109,7 @@ to baf7a0b284b93c6f5f86e035d064d0b9cdda7980
 +                default:
 +                    break;
 +            }
-@@ -223,1 +197,12
+@@ -223,1 +203,12
 - 140fd7dfb9862915
 +            break;
 +        case 1: {
@@ -117,7 +123,7 @@ to baf7a0b284b93c6f5f86e035d064d0b9cdda7980
 +                kind = 9;
 ~219 4c1f83601ff06db2|            |
 +                kind = 10;
-@@ -225,7 +210,7
+@@ -225,7 +216,7
 - 600f8fd1f1dcdc5e
 - 9e433db8ff86a691
 - b1ef57210e9a4a82
@@ -132,35 +138,35 @@ to baf7a0b284b93c6f5f86e035d064d0b9cdda7980
 ~226 9e433db8ff86a691|            |
 ~227 b1ef57210e9a4a82|                |
 +                    kind = 17;
-@@ -233,1 +218,4
+@@ -233,1 +224,4
 - 59dee0c68729defd
 +                    kind = 5;
 +                }
 +            } else {
 ~233 59dee0c68729defd|                |
-@@ -235,3 +223,3
+@@ -235,3 +229,3
 - 19ac63a39026ee6d
 - a14f9e94a66aab8f
 - b8d1918176757f79
 ~235 19ac63a39026ee6d|                |
 +                    kind = 2;
 +                }
-@@ -239,3 +227,3
+@@ -239,3 +233,3
 - ce8e89a471de11b2
 - 6d6ff38445ec8a13
 - b8d1918176757f79
 ~239 ce8e89a471de11b2|                |
 +                    kind = 4;
 +                }
-@@ -243,3 +231,2
+@@ -243,3 +237,2
 - 0b8ff61d28effbc1
 - 0c91b565d4ec3ed6
 - b8d1918176757f79
 ~243 0b8ff61d28effbc1|                |
 +                    kind = 6;
-@@ -246,0 +234,1
+@@ -246,0 +240,1
 +            }
-@@ -248,3 +236,15
+@@ -248,3 +242,15
 - 140fd7dfb9862915
 - 8d2b661aada6cb30
 - 39090b87f0b62729
@@ -179,7 +185,7 @@ to baf7a0b284b93c6f5f86e035d064d0b9cdda7980
 +            } else {
 +                kind = 13;
 +            }
-@@ -252,8 +252,6
+@@ -252,8 +258,6
 - decaf77beba9ef60
 - fc3413e32a81b9f0
 - 10c025aee222a798
@@ -194,13 +200,13 @@ to baf7a0b284b93c6f5f86e035d064d0b9cdda7980
 ~226 9e433db8ff86a691|            |
 ~227 b1ef57210e9a4a82|                |
 +                    kind = 17;
-@@ -261,1 +259,1
+@@ -261,1 +265,1
 - 2dc99d92648ba029
 +                    kind = 5;
-@@ -262,0 +261,2
+@@ -262,0 +267,2
 +            } else {
 =250 39090b87f0b62729
-@@ -264,19 +264,6
+@@ -264,19 +270,6
 - 140fd7dfb9862915
 - 86afdf70a95436e8
 - e4fe47e218a72bac
@@ -226,9 +232,9 @@ to baf7a0b284b93c6f5f86e035d064d0b9cdda7980
 +                    kind = 15;
 =219 4c1f83601ff06db2
 +                    kind = 16;
-@@ -283,0 +271,1
+@@ -283,0 +277,1
 +            }
-@@ -285,4 +273,37
+@@ -285,4 +279,37
 - 140fd7dfb9862915
 - d1cc337d9eec6b74
 - 140fd7dfb9862915
@@ -270,68 +276,76 @@ to baf7a0b284b93c6f5f86e035d064d0b9cdda7980
 +
 =186 11adb25796dac689
 +        int kind = FishingRollKind(spot);
-@@ -353,0 +375,1
+@@ -353,0 +381,1
 +    FishSlots = 6; // coop-pondfish
-@@ -365,2 +387,4
+@@ -365,2 +393,4
 - d1a5aaa3aeeb1ee8
 - c91245b56eae9b5f
 +    if (!CoopPondExit()) { // coop-pondfish: the pond's fish stay in the water
 +        for (int i = 0; i < FishSlots; i++) {
 ~366 c91245b56eae9b5f|            |
 +        }
-@@ -448,0 +473,4
+@@ -448,0 +479,4
 +    if (CoopPondKeepsFish()) { // coop-pondfish: the pond's fish swim on where they are
 +        return;
 +    }
 +
-@@ -465,1 +493,1
+@@ -465,1 +499,1
 - d1a5aaa3aeeb1ee8
 +    for (int i = 0; i < FishSlots; i++) {
-@@ -469,0 +498,4
+@@ -469,0 +504,4
 +        if (!CoopPondFishMine(i)) { // coop-pondfish: a bite at another fisher's hook, or a fish on another's line
 +            continue;
 +        }
 +
-@@ -491,1 +523,1
+@@ -491,1 +529,1
 - 1d3db4ff1bf26419
 +    if (fish_no >= 0 && fish_no < FishSlots && CoopPondFishMine(fish_no)) { // coop-pondfish
-@@ -496,0 +529,1
+@@ -496,0 +535,1
 +            CoopPondOnLine(fish_no); // coop-pondfish
-@@ -529,1 +562,1
+@@ -529,1 +568,1
 - 1d3db4ff1bf26419
 +    if (fish_no >= 0 && fish_no < FishSlots && CoopPondFishMine(fish_no)) { // coop-pondfish
-@@ -535,0 +569,1
+@@ -535,0 +575,1
 +            CoopPondOnLine(fish_no); // coop-pondfish
-@@ -553,1 +587,5
+@@ -553,1 +593,5
 - de9062d02467e6b6
 +        for (int i = 0; i < FishSlots; i++) {
 +            if (!CoopPondFishReset(i)) { // coop-pondfish: a fish not on this fisher's line keeps what it does
 +                continue;
 +            }
 +
-@@ -577,0 +616,6
+@@ -577,0 +622,6
 +    {
 +        const int food = (esa_type < 0 || EsaFrame == nullptr) ? -1 : esa_type;
 +
 +        CoopPondRecord(hook, food, food < 0 ? 0.0f : (DebugMode ? 100000000.0f : esa_info[esa_type].radius)); // coop-pondfish
 +    }
 +
-@@ -583,1 +627,5
+@@ -583,1 +633,5
 - d1a5aaa3aeeb1ee8
 +    if (CoopPondSteps()) { // coop-pondfish: the pond steps them once a tick, for every fisher's hook
 +        return;
 +    }
 +
 +    for (int i = 0; i < FishSlots; i++) {
-@@ -606,0 +655,4
+@@ -606,0 +661,4
 +    if (AngleFish == nullptr && CoopPondDrawsFish()) { // coop-pondfish: the pond draws its fish on every screen
 +        return;
 +    }
 +
-@@ -620,1 +672,1
+@@ -620,1 +678,1
 - ae330f07b19dca92
 +            for (int i = 0; i < FishSlots; i++) {
-@@ -1171,0 +1224,49
+@@ -629,0 +688,1
++    LineStepped = 0; // coop-fishline
+@@ -992,0 +1052,1
++    LineStepped = 1; // coop-fishline
+@@ -1013,0 +1074,3
++    if (LineStepped == 0) { // coop-fishline: not before its first step
++        return;
++    }
+@@ -1171,0 +1235,50
 +
 +// coop-eventslots (Jep's 11-11 item 1: each player fishes on their own): every global of the one fishing (the line, hook and float,
 +// the bait, the fish, the rod), as ranges, so each fisher's set is exchanged with the live one around their step and draw
@@ -377,6 +391,7 @@ to baf7a0b284b93c6f5f86e035d064d0b9cdda7980
 +    add(static_cast<void *>(&ukiv), sizeof(ukiv), "ukiv", context);
 +    add(static_cast<void *>(&uki_dist), sizeof(uki_dist), "uki_dist", context);
 +    add(static_cast<void *>(&rod_top), sizeof(rod_top), "rod_top", context);
++    add(static_cast<void *>(&LineStepped), sizeof(LineStepped), "LineStepped", context); // coop-fishline
 +    add(static_cast<void *>(&fishhook), sizeof(fishhook), "fishhook", context);
 +    add(static_cast<void *>(&uki), sizeof(uki), "uki", context);
 +}

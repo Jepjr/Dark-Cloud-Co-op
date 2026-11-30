@@ -12220,6 +12220,7 @@ void CoopFishBodyLine(CCharacter *chara, float *rod, float *float_pos, float *ho
 struct FishDrawn {
     bool  on = false;
     float rod_hold[4] = {}, rod_axis[3] = {};
+    float rod_tip[4] = {}; // coop-fishline: the drawn rod's tip (its "sao" frame), where the line must start
     char  toan_parts[320] = "";
     int   toan_count = 0;
 };
@@ -12276,6 +12277,12 @@ static void FishPropsEnd(int k) {
                 drawn.rod_hold[i] = m[3][i] + drawn.rod_axis[i] * coop::fishbody::HoldAlong();
             }
             drawn.rod_hold[3] = 1.0f;
+            if (CFrame *tip = fisher->frame->SearchFrame((char *) "sao"); tip != nullptr) {
+                sceVu0FVECTOR origin = {0.0f, 0.0f, 0.0f, 1.0f};
+
+                tip->GetWorldPosition(drawn.rod_tip, origin);
+            }
+            drawn.rod_tip[3] = 1.0f;
             drawn.toan_count = coop::fishbody::DrawnParts(fisher, &names);
             std::snprintf(drawn.toan_parts, sizeof drawn.toan_parts, "%s", names);
             drawn.on = true;
@@ -12365,6 +12372,40 @@ static void FishBodyDrawn(int k, CCharacter *fisher, CCharacter *model) {
                          NetplayLocalPlayer(), FisherNumber(k), member, pose_off, rod_off, pixels, in_hand[0], in_hand[1], in_hand[2], drawn.toan_count, drawn.toan_parts, own_count,
                          dc::render::PortTextureMisses() - g_fish_misses_before, seen.own > 1 ? seen.weapon - seen.weapon_then : 0, seen_toan, seen_here ? 1 : 0,
                          across(at_hand), down(at_hand), fisher->motion_no, fisher->motion_type.state.time, (long long) NetplayLinkTick());
+            // coop-fishline (Jep's v0.3 playtest: "the rod in the fishing animation has the string misaligned and the left hand not
+            // aligned", Ruby): where the line is tied on (rod_top; its first point beside: retail's passes pull it toward the next) against the drawn rod's tip, in the
+            // world and on the screen; the drawn left hand's holding point against the drawn rod's line, and the solve's left wrist
+            // against it beside Toan's own (where his hand is on the rod).
+            {
+                sceVu0FVECTOR left_hold = {};
+                CFrame       *lgrip = model->frame->SearchFrame(const_cast<char *>(coop::fishbody::LeftGrip(member)));
+                const float  *tip = drawn.rod_tip;
+                sceVu0FVECTOR line0 = {0.0f, 0.0f, 0.0f, 1.0f}, first = {0.0f, 0.0f, 0.0f, 1.0f};
+                bool          line_drawn = false;
+                const bool    line = CoopFishLineStartForTest(k, line0, first, &line_drawn);
+                const float   line_off = line ? std::hypot(line0[0] - tip[0], line0[1] - tip[1], line0[2] - tip[2]) : -1.0f;
+                const float   first_off = line ? std::hypot(first[0] - tip[0], first[1] - tip[1], first[2] - tip[2]) : -1.0f;
+                int           at_tip[4] = {}, at_line[4] = {};
+                const bool    both = line && MGRotTransPers(at_tip, const_cast<float *>(tip), 0) != 0 && MGRotTransPers(at_line, line0, 0) != 0;
+                const float   line_px = both ? std::hypot((across(at_tip) - across(at_line)) * 1280.0f, (down(at_tip) - down(at_line)) * 960.0f) : -1.0f;
+                float         lhold_off = -1.0f;
+
+                if (lgrip != nullptr) {
+                    lgrip->GetWorldPosition(left_hold, origin);
+                    float to[3], along = 0.0f;
+
+                    for (int i = 0; i < 3; i++) {
+                        to[i] = left_hold[i] - drawn.rod_hold[i];
+                        along += to[i] * drawn.rod_axis[i];
+                    }
+                    lhold_off = std::hypot(to[0] - along * drawn.rod_axis[0], to[1] - along * drawn.rod_axis[1], to[2] - along * drawn.rod_axis[2]);
+                }
+                std::fprintf(stderr,
+                             "coop-fishline: test: p%d draws player %d as member %d: line tied on %.4f from the drawn rod tip (%.2f pixels; its first point %.4f; drawn %d), left hold %.4f from the "
+                             "drawn rod's line (Toan's item point %.4f from his, his hand on it %.2f), left wrist %.4f (Toan's %.4f), motion %d time %.3f at link tick %lld\n",
+                             NetplayLocalPlayer(), FisherNumber(k), member, line_off, line_px, first_off, line_drawn ? 1 : 0, lhold_off, n.left_hold_toan, n.left_held, n.left_rod, n.left_rod_toan, fisher->motion_no,
+                             fisher->motion_type.state.time, (long long) NetplayLinkTick());
+            }
             // coop-fishhold: the catch held up in the drawn left hand: its place (where the hook holds it) against the drawn left
             // hand's holding point, read from the drawn model's own frame; retail's own (the hook from Toan's item point) beside it.
             coop::fishbody::Rod held;

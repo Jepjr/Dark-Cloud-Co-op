@@ -82,6 +82,9 @@ int  EdVillagerLoadOne(int i, CDataAlloc2<1> *arena); // editloop3.cpp (coop-day
 void EdVillagerPlaceOne(int i, CEditGround *ground);  // editloop3.cpp (coop-daytrans: and placed)
 void EdSysMesStateRanges(void (*add)(void *at, std::size_t bytes, const char *name, void *context), void *context); // edit.cpp (coop-eventslots)
 extern int FishSlots;            // fishing.cpp (coop-pondfish: a fishing set's fish slots)
+extern sceVu0FVECTOR point[24]; // fishing.cpp: the line's points (coop-fishline's test line: its first, where it is drawn from)
+extern sceVu0FVECTOR rod_top;   // fishing.cpp: where FishLineStep ties the line on (coop-fishline's test line)
+extern int           LineStepped; // fishing.cpp (coop-fishline): the line stepped since FishLineInit
 int        FishingRollKind(int spot); // fishing.cpp (coop-pondfish: retail's roll of one fish's kind for a spot)
 } // namespace dc::game
 
@@ -2921,6 +2924,32 @@ bool CoopPondDrawsFish() {
     return PondsOn() && PondOfFish(Fish) >= 0;
 }
 
+// coop-fishline (fishing.cpp FishLineDraw draws a line only once it is stepped since FishLineInit: LineStepped): before player k's
+// line's draws, their set swapped in. DC_COOP_MUTATE=fishline_draw_unstepped (twin): drawn before its first step, as before. Test
+// line (DC_COOP_TEST_FISHBODY): a line not drawn, and for player 1 how far it stands from the fishing model's own tip as drawn now
+// (Toan's drawn rod, retail's).
+static void FishLineBeforeDraw(int k) {
+    if (LineStepped != 0) {
+        return;
+    }
+    if (Mutated("fishline_draw_unstepped")) {
+        LineStepped = 1;
+        return;
+    }
+    if (TestEnvOn("DC_COOP_TEST_FISHBODY")) { // (read each time: only on a frame a line is not drawn)
+        float far = -1.0f;
+
+        if (CFrame *sao = k == 0 && Chara != nullptr && Chara->frame != nullptr ? Chara->frame->SearchFrame((char *) "sao") : nullptr; sao != nullptr) {
+            sceVu0FVECTOR origin = {0.0f, 0.0f, 0.0f, 1.0f}, at;
+
+            sao->GetWorldPosition(at, origin);
+            far = std::hypot(rod_top[0] - at[0], rod_top[1] - at[1], rod_top[2] - at[2]);
+        }
+        std::fprintf(stderr, "coop-fishline: test: p%d player %d's line not drawn: not stepped since it was set (%.4f from the fishing model's tip) at link tick %lld\n",
+                     NetplayLocalPlayer(), k + 1, far, (long long) NetplayLinkTick());
+    }
+}
+
 // The sync check's read (netplay.cpp Checksum, in the town): each pond's slots (kind, action, place but a held catch's, the hook it
 // goes for, its line, its refill).
 std::uint32_t CoopPondHash() {
@@ -2984,6 +3013,7 @@ void CoopFishingDraw(int pass) {
 
         g_event_player = k + 1;
         FishSwap(k, false);
+        FishLineBeforeDraw(k); // coop-fishline
         const int pond = PondOfFish(Fish); // coop-pondfish: their fish the pond's (PondsDraw, every screen)
 
         if (pass == 0 && pond >= 0) {
@@ -3021,6 +3051,22 @@ void CoopFishingDraw(int pass) {
         FishSwap(k, false);
         g_event_player = player_was;
     }
+}
+
+// coop-fishline (tests): where player k's fishing line is tied on (rod_top: FishLineStep puts its first point there before each of
+// its 16 passes, the rod's tip it was given) and where its first point ends (each pass pulls it toward the next point, as retail's),
+// whether it is drawn (FishLineDraw: stepped since it was set),
+// their set swapped in and back out as CoopFishingDraw does. False when their line is not drawn (not together, not fishing).
+bool CoopFishLineStartForTest(int k, float *tied, float *first, bool *drawn) {
+    if (!Together() || k < 0 || k >= coop::kMaxPlayers || !g_fishing[k].on) {
+        return false;
+    }
+    FishSwap(k, false);
+    std::memcpy(tied, rod_top, 3 * sizeof(float));
+    std::memcpy(first, point[0], 3 * sizeof(float));
+    *drawn = LineStepped != 0 || Mutated("fishline_draw_unstepped"); // (as FishLineDraw decides, FishLineBeforeDraw's twin with it)
+    FishSwap(k, false);
+    return true;
 }
 
 // editloop's event mode (after the live event's step) and the town's walk, every copy alike: the live own event's end (the town's

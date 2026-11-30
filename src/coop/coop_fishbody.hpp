@@ -32,6 +32,7 @@ struct Numbers {
     float hand_world[3];    // the right wrist in the world (what a draw's frames are held to)
     float palm, palm_toan;  // the right palm to the rod's line, theirs and Toan's
     float left_rod, left_rod_toan; // the left wrist to the rod's line
+    float left_hold, left_hold_toan, left_held; // coop-fishline: the left hand's holding point to the rod's line, Toan's item point to his; how much his left hand holds the rod (HeldOn)
     float ankle_rise[2];    // each ankle's height against Toan's scaled (right, left)
     float ankle_slide[2];   // and its drift across the ground against Toan's scaled
     float floor;            // the lowest foot joint against where it rests (negative: into the ground)

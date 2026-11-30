@@ -398,6 +398,14 @@ float HeldBy(float far) {
     return std::min(1.0f, std::max(0.0f, (6.0f - far) / 4.0f));
 }
 
+// coop-fishline: how much Toan's left hand holds the rod, his item point this far from his right hand's weapon point: all within
+// kLeftNear, none past kLeftFar (wide: his hand comes off the rod fast, and a placed arm's difference from his is eased over it).
+constexpr float kLeftNear = 1.0f, kLeftFar = 8.0f;
+
+float HeldOn(float far) {
+    return std::min(1.0f, std::max(0.0f, (kLeftFar - far) / (kLeftFar - kLeftNear)));
+}
+
 // ---- a model as its pack has it: the frames' names, parents and rest places
 struct Bone {
     char name[32];
@@ -1011,7 +1019,8 @@ bool Solve(CCharacter *fisher, int member, Rod *rod_out, Numbers *numbers) {
     // Each leg's thigh and shin, once its foot is placed (below): their turns in the model's space.
     M3   held[kRoles];
     bool is_held[kRoles] = {};
-
+    // (a pass over every bone; coop-fishline: run again once the left arm is placed on the rod, below)
+    const auto pose_bones = [&]() {
     for (int i = 0; i < count; i++) {
         const Bone &bone = d.bones[i];
         M3          r = bone.rot;
@@ -1067,18 +1076,111 @@ bool Solve(CCharacter *fisher, int member, Rod *rod_out, Numbers *numbers) {
         out.world_rot[i] = top ? r : Mul(out.world_rot[bone.parent], r);
         out.world_pos[i] = top ? p : Add(out.world_pos[bone.parent], Apply(out.world_rot[bone.parent], p));
     }
+    };
+
+    pose_bones();
     out.on = true;
     // The rod hangs on the drawn body's right hand (Jep 11-16: "the fishing pole isn't in Xiao's hand and it doesn't move in
     // relation to her hand"; the first cut carried it beside Toan's hidden hand, moved by the wrists' difference): its line runs
     // through the hand's holding point and it turns with the hand, rigid in it as Toan's is in his weapon point; its origin as far
     // down its line from the hold as from Toan's palm.
     const V3 hand = out.world_pos[d.of[kRightHand]];
-    const V3 at_left = out.world_pos[d.of[kLeftHand]];
     const M3 turn = Mul(grip_rot, s.rod_in_grip);
     const V3 axis = Apply(turn, {{0.0f, 1.0f, 0.0f}});
     const V3 hold = Add(hand, Apply(out.world_rot[d.of[kRightHand]], d.hold_off));
     const V3 root = Sub(hold, Scale(axis, s.hold_along));
-    const V3 tip = Add(root, Apply(turn, s.tip_pos));
+    // coop-fishline (Jep's v0.3 playtest 11-30, Ruby: "the string misaligned"): the motions key the rod's tip frame (sao) in the
+    // rod's frame (226 keys: the rod bends, e.g. (-10.2 19.1 0) against its rest (0 26.4 0) as a fish pulls), and the drawn rod bends
+    // with it: the tip where this frame's key has it, as the draw composes it (the rod's place given, the tip's local kept), not
+    // where it rests (the line started up to 10 off the drawn tip). DC_COOP_MUTATE=fishline_rest_tip (twin): the rest place, as before.
+    V3 tip_local = s.tip_pos;
+
+    if (!Mutated("fishline_rest_tip")) {
+        sceVu0FMATRIX rod_m, tip_m;
+
+        frames[s.rod].GetLWMatrix(rod_m);
+        frames[s.tip].GetLWMatrix(tip_m);
+        const V3 off = {{tip_m[3][0] - rod_m[3][0], tip_m[3][1] - rod_m[3][1], tip_m[3][2] - rod_m[3][2]}};
+
+        for (int c = 0; c < 3; c++) { // (each of the rod frame's axes, its length kept: the tip's local as the frame composes it)
+            const V3    axis_c = {{rod_m[c][0], rod_m[c][1], rod_m[c][2]}};
+            const float n = Dot(axis_c, axis_c);
+
+            tip_local.v[c] = n > 0.0f ? Dot(off, axis_c) / n : s.tip_pos.v[c];
+        }
+    }
+    const V3 tip = Add(root, Apply(turn, tip_local));
+
+    // coop-fishline (Jep's v0.3 playtest 11-30, Ruby: "the left hand not aligned"): Toan's arm turns put another member's left hand
+    // beside the rod (1.5 to 3.5 off it: their shoulders stand elsewhere against the rod in their right hand). Where Toan's left hand
+    // holds the rod, near his right hand (his item point within kLeftNear of his weapon point: all of it, none past kLeftFar), the
+    // left arm reaches (two bones, its elbow on the side Toan's bends it to) so the left hand's holding point is where his item point
+    // is against his rod, on theirs (the same turn: theirs is his moved to their hand). Out of the arm's reach (Goro's short arms), the
+    // place slides down the rod toward the shoulder as far as the reach needs. The hand keeps Toan's turn. Then every bone again.
+    // DC_COOP_MUTATE=fishbody_left_free (twin): the left arm takes Toan's turns alone, as before.
+    if (!Mutated("fishbody_left_free")) {
+        M3 lw;
+        V3 his_item;
+
+        World(frames[s.lgrip], lw, his_item);
+        his_item = Apply(into, Sub(his_item, root_pos));
+        const float near = HeldOn(Length(Sub(his_item, grip_pos)));
+        const int   arm = d.of[kLeftArm], fore = d.of[kLeftFore], wrist = d.of[kLeftHand];
+
+        if (near > 0.0f) {
+            const V3    shoulder = out.world_pos[arm], elbow0 = out.world_pos[fore], wrist0 = out.world_pos[wrist];
+            const V3    in_hand = Apply(out.world_rot[wrist], d.left_off); // (the holding point from the wrist, the hand's turn kept)
+            const float l1 = Length(Sub(elbow0, shoulder)), l2 = Length(Sub(wrist0, elbow0));
+            const float most = (l1 + l2) * 0.97f;
+            const V3    now = Add(wrist0, in_hand);
+            V3          want = Add(his_item, Sub(root, grip_pos));
+
+            want = Add(now, Scale(Sub(want, now), near));
+            const auto reach_of = [&](float t) { return Length(Sub(Sub(Add(want, Scale(axis, t)), in_hand), shoulder)); };
+
+            if (reach_of(0.0f) > most) {
+                const float toward = Dot(Sub(Add(shoulder, in_hand), want), axis); // (along the rod to its point nearest the shoulder)
+                float       lo = 0.0f, hi = 1.0f;
+
+                if (reach_of(toward) >= most) {
+                    hi = 1.0f;
+                } else {
+                    for (int step = 0; step < 20; step++) {
+                        const float mid = 0.5f * (lo + hi);
+
+                        (reach_of(toward * mid) > most ? lo : hi) = mid;
+                    }
+                }
+                want = Add(want, Scale(axis, toward * hi));
+            }
+            const V3    target = Sub(want, in_hand);
+            const V3    to = Sub(target, shoulder);
+            const float reach = SoftReach(std::max(Length(to), std::fabs(l1 - l2) + 0.01f), l1 + l2);
+            const V3    along = Unit(to);
+            const float x = (l1 * l1 - l2 * l2 + reach * reach) / (2.0f * reach);
+            const float y = std::sqrt(std::max(0.0f, l1 * l1 - x * x));
+            const V3    straight = Unit(Sub(wrist0, shoulder));
+            const V3    off = Sub(elbow0, shoulder);
+            V3          pole = Sub(off, Scale(straight, Dot(off, straight))); // (the side Toan's arm bends to)
+
+            if (Length(pole) < 1.0e-3f) {
+                pole = off;
+            }
+            const V3 bend = Sub(pole, Scale(along, Dot(pole, along)));
+
+            if (Length(bend) >= 1.0e-4f) {
+                const V3 elbow = Add(shoulder, Add(Scale(along, x), Scale(Unit(bend), y)));
+                const M3 first = Between(off, Sub(elbow, shoulder));
+                const M3 second = Between(Apply(first, Sub(wrist0, elbow0)), Sub(Add(shoulder, Scale(along, reach)), elbow));
+
+                held[kLeftArm] = Mul(first, out.world_rot[arm]);
+                held[kLeftFore] = Mul(second, Mul(first, out.world_rot[fore]));
+                is_held[kLeftArm] = is_held[kLeftFore] = true;
+                pose_bones();
+            }
+        }
+    }
+    const V3 at_left = out.world_pos[d.of[kLeftHand]];
 
     if (rod_out != nullptr) {
         Rod     &rod = *rod_out;
@@ -1144,6 +1246,16 @@ bool Solve(CCharacter *fisher, int member, Rod *rod_out, Numbers *numbers) {
         n.palm = OffLine(Scale(Add(hand, d_end), 0.5f), root, axis);
         n.left_rod_toan = OffLine(pos[kLeftHand], grip_pos, axis);
         n.left_rod = OffLine(at(kLeftHand), root, axis);
+        {
+            M3 lw;
+            V3 his_item;
+
+            World(frames[s.lgrip], lw, his_item);
+            his_item = Apply(into, Sub(his_item, root_pos));
+            n.left_hold = OffLine(Add(at(kLeftHand), Apply(out.world_rot[d.of[kLeftHand]], d.left_off)), root, axis);
+            n.left_hold_toan = OffLine(his_item, grip_pos, axis);
+            n.left_held = HeldOn(Length(Sub(his_item, grip_pos)));
+        }
         n.floor = 1.0e9f;
         for (int side = 0; side < 2; side++) {
             const int foot = side == 0 ? kRightFoot : kLeftFoot, toe = side == 0 ? kRightToe : kLeftToe;

@@ -28,6 +28,7 @@ void CoopTownStep();
 void CoopTownFishingModeStep();
 // coop-fishhold (tests): where player k's catch held up is drawn this frame (CoopFishingDraw, before the bodies: their draw holds it to the hand).
 void CoopFishCatchDrawnAt(int k, const float *at);
+bool CoopFishLineStartForTest(int k, float *tied, float *first, bool *drawn); // coop-fishline (coop_eventslots.cpp)
 float CoopTownPartnerCameraAngle(); // coop-wave3: the yaw her town stick is read against now (her own camera; the steer row's)
 void CoopTownEventStep(); // coop-cavewalk: editloop's event mode, after the event's step: the drawn player follows the game's on an apart copy
 void CoopEventSlotsStep(); // coop-eventslots (coop_eventslots.cpp): once a town walk tick

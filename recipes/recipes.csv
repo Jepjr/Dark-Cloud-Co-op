@@ -52,7 +52,7 @@
 "0051-port-src-game-editmenu.cpp.recipe","port/src/game/editmenu.cpp","port/src/game/editmenu.cpp","1","22","0","0"
 "0052-port-src-game-effectmacro.cpp.recipe","port/src/game/effectmacro.cpp","port/src/game/effectmacro.cpp","5","21","0","1"
 "0053-port-src-game-fireomni.cpp.recipe","port/src/game/fireomni.cpp","port/src/game/fireomni.cpp","9","26","0","0"
-"0054-port-src-game-fishing.cpp.recipe","port/src/game/fishing.cpp","port/src/game/fishing.cpp","35","184","38","121"
+"0054-port-src-game-fishing.cpp.recipe","port/src/game/fishing.cpp","port/src/game/fishing.cpp","38","196","38","121"
 "0055-port-src-game-gamepad.cpp.recipe","port/src/game/gamepad.cpp","port/src/game/gamepad.cpp","19","103","5","8"
 "0056-port-src-game-hitvalue.cpp.recipe","port/src/game/hitvalue.cpp","port/src/game/hitvalue.cpp","2","6","0","0"
 "0057-port-src-game-main.cpp.recipe","port/src/game/main.cpp","port/src/game/main.cpp","2","3","0","2"
