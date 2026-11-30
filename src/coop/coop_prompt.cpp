@@ -453,10 +453,29 @@ void MemberRestoreTick() {
         return;
     }
     const int slot = UserStatus->equipped_weapon_slot[kept];
+    // v03pt2 G9c (same rules: the game's player is whoever the globals play, coop-p12sweep2): another player's pick of the kept member keeps
+    // it from him. It read the body in scope as "hers", player 2's when the game's player was always player 1; with a group's leader in the
+    // globals (GamePlayerIndex: player 2 or 3) the scope was his own slot, which has no body (his are the globals): the scope LINT's
+    // "resident's body read in its own scope" (test_six6's Moon Sea pad, player 3 taken back). Now every other player's own body and pick,
+    // each in its own scope. DC_COOP_MUTATE=restore_pick_scope (twin): the body in scope, as before.
+    int picked_by = 0;
 
-    if (!MemberAvailable(UserStatus, kept) || slot < 0 || slot >= 11 || UserStatus->hp[kept] <= 0 || (CurBody().loaded_chara >= 0 && CurOwn().choice == kept)) {
-        std::fprintf(stderr, "coop: player 1's kept member %d cannot play this floor (party %d, slot %d, life %d, her pick %d): he stays %d\n", kept,
-                     (int) UserStatus->party_size, slot, (int) UserStatus->hp[kept], CurOwn().choice, (int) UserStatus->cur_chara);
+    if (Mutated("restore_pick_scope")) {
+        picked_by = CurBody().loaded_chara >= 0 && CurOwn().choice == kept ? 2 : 0;
+    } else {
+        for (int player = 1; player <= kMaxPlayers && picked_by == 0; player++) {
+            if (player == index + 1 || !PlayerBodyPlays(player)) {
+                continue;
+            }
+            BodyScope body(PlayerSlot(player));
+
+            picked_by = CurBody().loaded_chara >= 0 && CurOwn().choice == kept ? player : 0;
+        }
+    }
+
+    if (!MemberAvailable(UserStatus, kept) || slot < 0 || slot >= 11 || UserStatus->hp[kept] <= 0 || picked_by != 0) {
+        std::fprintf(stderr, "coop: player %d's kept member %d cannot play this floor (party %d, slot %d, life %d, picked by player %d): stays %d\n",
+                     index + 1, kept, (int) UserStatus->party_size, slot, (int) UserStatus->hp[kept], picked_by, (int) UserStatus->cur_chara);
         return;
     }
     const int was = UserStatus->cur_chara;
