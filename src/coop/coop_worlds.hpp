@@ -658,6 +658,7 @@ struct CoopSaveBagsHome {
 bool CoopWorldsHideDungeonPlayer();
 // coop-joinvisuals: the member player 2's copy draws in the hidden player's place this floor frame (her entrance), -1 none.
 int CoopWorldsEntryStandIn();
+const char *CoopWorldsHideWhy(); // coop-notoan (DC_COOP_TEST_DRAWN_MEMBERS): why this frame's game's player is hidden or shown
 // coop-sceneowner: her floor merge in her own floor's opening scene holds its change of players until the scene's end
 // (coop_worlds.cpp, CoopWorldsFloorBecomePartner); in the state set. CoopWorldsSceneOwner: 2 while it holds (linked, on
 // the floor): the game's pad is hers (NetplayRoute), else 0.

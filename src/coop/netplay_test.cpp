@@ -21,6 +21,7 @@
 #include "coop/netplay.hpp"
 #include "coop/netplay_cmd.hpp" // coop-localmenu
 #include "coop/coop_prompt.hpp" // coop-mergeload: PromptChangePlayer
+#include "coop/coop_members.hpp" // coop-notoan: SetMember
 #include "coop/netplay_hello.hpp"  // coop-joinfix: NetplayTestSettingFlip
 #include "camera.hpp"
 #include "character.hpp"
@@ -781,10 +782,17 @@ void NetplayTestMemberAt(std::int64_t tick) {
     long long          at = 0;
     int                member = 0;
 
-    if (spec == nullptr || done || std::sscanf(spec, "%lld:%d", &at, &member) != 2 || tick < at || BtEventMode != 0 || UserStatus == nullptr) {
+    if (spec == nullptr || done || std::sscanf(spec, "%lld:%d", &at, &member) != 2 || tick < at || BtEventMode != 0) {
         return;
     }
     done = true;
+    // (coop-notoan: in a town, no dungeon status: his member word alone, as his Characters page there writes it)
+    if (UserStatus == nullptr) {
+        const bool took = coop::SetMember(0, member, coop::MemberWhy::kTest);
+
+        std::fprintf(stderr, "coop: test: player 1 changes to member %d at link tick %lld: %s (in town)\n", member, (long long) tick, took ? "taken" : "refused");
+        return;
+    }
     const bool took = coop::PromptChangePlayer(member);
 
     std::fprintf(stderr, "coop: test: player 1 changes to member %d at link tick %lld: %s, the game's player %d\n", member, (long long) tick,

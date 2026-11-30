@@ -83,6 +83,11 @@ void LoadWeapon(int chara, CCharacter *body = nullptr);
 void LoadWeaponInto(int chara, CCharacter *holder, u_int *pack, CDataAlloc2<1> &arena, CCharacter *&weapon, int weapon_mark, int block, bool &loaded,
                     const char *whose, bool shared_block = false);
 bool ReloadWeapon();
+// (test hook DC_COOP_TEST_DRAWN_MEMBERS: the members drawn on this copy's screen each frame, said as they change)
+void DrawnMembersPlayer(bool drawn);
+void DrawnMembersBody(int player, int member);
+void DrawnMembersStandIn(int member);
+void DrawnMembersReport();
 void GrantStandInWeapon(int chara);
 // coop-fx51b (tests): DC_COOP_TEST_STANDIN_REGRANT=1, after a state fixture was put back (netplay.cpp's StateFileFrameStart).
 void StandInRegrantAfterLoad();

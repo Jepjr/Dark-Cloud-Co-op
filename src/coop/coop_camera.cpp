@@ -5573,6 +5573,8 @@ void CoopPlayerDrawReport(bool drawn) {
     static int frames = 0;
     static int shown = 0;
 
+    coop::DrawnMembersPlayer(drawn); // (DC_COOP_TEST_DRAWN_MEMBERS)
+
     if (!CoopDebug()) {
         return;
     }

@@ -131,6 +131,7 @@ namespace dc::game {
 int  EdInSceneEvent(); // edit_in.cpp (coop-scenejoin)
 extern CRunScript EdEventScript; // editloop3.cpp (coop-arrivalwait: the town event's place, in the call's diagnostic)
 } // namespace dc::game
+static int PlaysMember(int player); // coop-notoan (global, below CoopWorldsHideDungeonPlayer)
 
 extern bool g_become_due; // coop-p2entry (below): her member at the floor's next tick of play, apart
 bool CoopWorldsPartSceneAlone(); // coop-windmill (CoopWorldsTakeInterior's neighbours)
@@ -1440,7 +1441,12 @@ void SendPresence() {
     // is drawn as on a floor stands for it, as the heard floor body did before (t-zonechara-apart-trade-p2: her ask across zones).
     message.member = coop::Member(Player() - 1);
     if (message.member < 0 && UserStatus != nullptr && mode == GAME_MODE_DUNGEON && !coop::Mutated("heard_member_unseeded")) {
-        message.member = coop::OwnBodyChara(UserStatus->cur_chara);
+        // coop-notoan (Jep 11-30: nobody sees Toan unless playing him): the member this copy's own player plays (its town body's, the
+        // walk-in stand-in's), not the game's player's model: through her walk-in that is the hidden Toan, and the other copy took Toan
+        // as her member and drew her body as Toan at the merge. DC_WORLDS_MUTATE=heard_member_toan (twin): the model, as before.
+        const int plays = PlaysMember(NetplayOwnPlayer());
+
+        message.member = plays >= 0 && !Mutated("heard_member_toan") ? plays : coop::OwnBodyChara(UserStatus->cur_chara);
     }
 
     // coop-dungeonjoin: on a floor, where this copy's player stands and who it is (a merge by her state puts player 1's
@@ -17972,6 +17978,52 @@ static int ApartOwnMember() {
     return kept >= 0 ? kept : coop::TownPlayerMember();
 }
 
+// coop-notoan (Jep 11-30, firm: "nobody should ever see toan unless theyre playing him"): on a dungeon floor, through its walk-in and
+// opening scene too, the game's player is retail's Toan whenever a dungeon loads (dun/gameloop.cpp LoadData: cur_chara = 0) until the
+// member change at the floor's first tick of play (coop_prompt.cpp MemberRestoreTick, coop_worlds' arriving become), and for good where
+// that change cannot happen. While the game's player is Toan and the player it belongs to (GamePlayer, any of 1-6) plays another member,
+// Toan is hidden and that member is drawn in his place (coop_party.cpp's stand-in: his motions, the scene's included, on the member's
+// own model), on every copy, as player 2's own walk-in apart already was. True when it stands in (g_entry_stand_in set).
+// DC_WORLDS_MUTATE=toan_shown (twin): Toan drawn, as before.
+// The member player (1-6) plays: the members' word, else (none kept: a fixture's or a lobby's start) the member its town body plays,
+// as the walk-in's own stand-in reads it (ApartOwnMember). -1 none.
+static int PlaysMember(int player) {
+    if (player < 1 || player > coop::kMaxPlayers) {
+        return -1;
+    }
+    const int kept = coop::Member(player - 1);
+
+    return kept >= 0 || player == 1 ? kept : coop::TownMemberOfPlayer(player);
+}
+
+const char *g_hide_why = "";
+COOP_LOCAL(g_hide_why, "a test's line: why this frame's game's player is hidden or shown (presentation)");
+
+const char *CoopWorldsHideWhy() {
+    return g_hide_why;
+}
+
+static char g_toan_why[96] = "";
+COOP_LOCAL(g_toan_why, "a test's line: what the Toan rule read (presentation)");
+
+static bool CoopWorldsToanStandsIn() {
+    if (mode != GAME_MODE_DUNGEON || UserStatus == nullptr || UserStatus->cur_chara != CHARA_TOAN || Mutated("toan_shown")) {
+        std::snprintf(g_toan_why, sizeof g_toan_why, "the game's player shown (mode %d, game's player %d)", (int) mode,
+                      UserStatus != nullptr ? (int) UserStatus->cur_chara : -9);
+        return false;
+    }
+    const int owner = coop::GamePlayer();
+    const int member = PlaysMember(owner + 1);
+
+    if (member <= CHARA_TOAN || member >= 6) {
+        std::snprintf(g_toan_why, sizeof g_toan_why, "the game's player shown (its player %d plays %d, word %d)", owner + 1, member,
+                      coop::Member(owner));
+        return false;
+    }
+    g_entry_stand_in = member;
+    return true;
+}
+
 bool CoopWorldsHideDungeonPlayer() {
     static int played = 0;
 
@@ -17982,9 +18034,18 @@ bool CoopWorldsHideDungeonPlayer() {
     if (CoopWorldsSceneView(nullptr, nullptr, nullptr)) {
         const bool other = CoopWorldsSceneShowsOther();
 
+        // coop-notoan: the other's player posed on this copy's game's player (ScenePoseTick), its model this copy's Toan: the other's
+        // member in its place (the other at this copy's link's other end, any of 1-6). DC_WORLDS_MUTATE=toan_shown (twin): Toan, as before.
+        if (const int theirs = PlaysMember(WorldsPeer()); other && UserStatus != nullptr && UserStatus->cur_chara == CHARA_TOAN && theirs > CHARA_TOAN &&
+                                                          theirs < 6 && !Mutated("toan_shown")) {
+            g_entry_stand_in = theirs;
+            g_hide_why = "the other's scene, their member stands in";
+            return true;
+        }
         if (Player() == 2) {
             CoopWorldsIdentity(-1, other ? "player 1's scene, his player shown" : "player 1's scene");
         }
+        g_hide_why = other ? "the other's scene, its player shown" : "the other's scene, none shown";
         return !other;
     }
 
@@ -18000,16 +18061,21 @@ bool CoopWorldsHideDungeonPlayer() {
         if (Player() == 2) {
             CoopWorldsIdentity(g_entry_stand_in >= 0 ? g_entry_stand_in : hide ? -1 : UserStatus->cur_chara, "her floor's scene, joined");
         }
+        g_hide_why = "her floor's scene, joined";
         return hide;
     }
 
     if (!On() || !g_state.apart || Player() != 2 || mode != GAME_MODE_DUNGEON || UserStatus == nullptr || g_merge_state_in) {
-        return false;
+        const bool in = CoopWorldsToanStandsIn();
+
+        g_hide_why = in ? "Toan's place, the game's player's member" : g_toan_why;
+        return in;
     }
 
     // coop-menutpose: her stay waits under her menu: the one who left is not drawn; her own body is, where she stood (CoopDraw).
     if (CoopWorldsStayKeepsBody()) {
         CoopWorldsIdentity(g_stay.chara, "her own body where she stood, under her menu");
+        g_hide_why = "her stay";
         return true;
     }
 
@@ -18026,6 +18092,12 @@ bool CoopWorldsHideDungeonPlayer() {
     }
 
     const bool hide = g_entry_hide && !Mutated("toan_entry");
+
+    if (!hide && CoopWorldsToanStandsIn()) { // (coop-notoan: her walk-in over, Toan still the game's player: her member in his place)
+        CoopWorldsIdentity(g_entry_stand_in, "Toan's place, not hers to show (coop-notoan)");
+        g_hide_why = "Toan's place, her member (walk-in over)";
+        return true;
+    }
 
     // coop-joinvisuals (Jep's 2026-10-27 run: "when P2 enters B1 she is invisible during the entrance animation"): the game's
     // player (Toan) stays hidden and plays the entrance (its scenes play his own motions on him: her model as the player
@@ -18072,6 +18144,7 @@ bool CoopWorldsHideDungeonPlayer() {
             }
         }
     }
+    g_hide_why = hide ? "her walk-in, her member stands in" : "the game's player shown (her copy)";
     return hide;
 }
 

@@ -10,6 +10,7 @@
 #include "coop/coop_combat.hpp" // coop: p2weapon (StarterWeapon, EquippedWeapon)
 #include "coop/coop_camera.hpp" // coop-joinvisuals: PlayerDrawnPlace
 #include "coop/coop_worlds.hpp" // coop-joinvisuals: CoopWorldsEntryStandIn
+#include "coop/coop_members.hpp" // (DC_COOP_TEST_DRAWN_MEMBERS: GamePlayer)
 #include "coop/coop_faces.hpp"  // coop-faces
 
 #include <SDL3/SDL.h>
@@ -2848,6 +2849,7 @@ void CoopDrawShadow() {
         body->TextureAnime(kStandInBlock);
         coop::FacesDraw(body, kStandInBlock, -1, "the stand-in"); // coop-faces
         body->Draw();
+        coop::DrawnMembersStandIn(g_stand_in.chara); // (DC_COOP_TEST_DRAWN_MEMBERS)
         if (CCharacter *weapon = StandInWeapon(); weapon != nullptr) {
             weapon->Draw(); // coop-standinweapon (its textures are the stand-in's block's, reloaded above)
             StandInDrawCount(true);
@@ -2936,7 +2938,69 @@ void CoopDraw() {
             seen = 0;
         }
     }
+    coop::DrawnMembersReport(); // (DC_COOP_TEST_DRAWN_MEMBERS)
 }
+
+namespace coop {
+namespace {
+// (test hook DC_COOP_TEST_DRAWN_MEMBERS=1, Jep 11-30 "if P2 is playing Xiao and walks down the stairs, will P2 see Toan?": on this copy's
+// screen, the member each body is drawn as this frame: the game's player (its model, cur_chara), the stand-in in its place, each other
+// player's body; said when it changes, with the frame's phase: the opening's scene or play)
+struct DrawnMembers {
+    bool player = false;
+    int  stand_in = -1;
+    int  body[kMaxPlayers + 1] = {-1, -1, -1, -1, -1, -1, -1};
+};
+DrawnMembers g_drawn_now;
+COOP_LOCAL(g_drawn_now, "a test's line: this frame's drawn members (presentation)");
+} // namespace
+
+void DrawnMembersPlayer(bool drawn) {
+    g_drawn_now.player = drawn;
+}
+
+void DrawnMembersBody(int player, int member) {
+    if (player >= 1 && player <= kMaxPlayers) {
+        g_drawn_now.body[player] = member;
+    }
+}
+
+void DrawnMembersStandIn(int member) {
+    g_drawn_now.stand_in = member;
+}
+
+void DrawnMembersReport() {
+    static const bool on = TestEnvOn("DC_COOP_TEST_DRAWN_MEMBERS");
+    static char       said[256] = "";
+    static long long  frames = 0;
+
+    if (!on || UserStatus == nullptr) {
+        g_drawn_now = DrawnMembers{};
+        return;
+    }
+    char line[160];
+    int  n = std::snprintf(line, sizeof line, "game's player (player %d's) %d, stand-in %d,", GamePlayer() + 1,
+                           g_drawn_now.player ? (int) UserStatus->cur_chara : -1, g_drawn_now.stand_in);
+
+    for (int p = 1; p <= kMaxPlayers && n > 0 && n < (int) sizeof line; p++) {
+        if (g_drawn_now.body[p] >= 0) {
+            n += std::snprintf(line + n, sizeof line - n, " player %d's body %d,", p, g_drawn_now.body[p]);
+        }
+    }
+    const char *phase = BtEventMode != 0 ? (BtEventInfo.running_script_no == 100 ? "opening" : "scene") : CoopPlainPlay() ? "play" : "other";
+    char        with[256];
+
+    std::snprintf(with, sizeof with, "%s %s why: %s", phase, line, CoopWorldsHideWhy());
+    ++frames;
+    if (std::strcmp(with, said) != 0) {
+        std::fprintf(stderr, "drawn-members: p%d screen from link tick %lld (floor %d, apart %d, %lld frames before): %s\n", NetplayOwnPlayer(),
+                     (long long) NetplayLinkTick(), (int) UserStatus->cur_floor, CoopWorldsApart() ? 1 : 0, frames, with);
+        std::snprintf(said, sizeof said, "%s", with);
+        frames = 0;
+    }
+    g_drawn_now = DrawnMembers{};
+}
+} // namespace coop
 
 static void DrawOneBody(bool shared, int *drawn) {
     // coop-entrance2: Moon Sea's pad, each character's own beam, drawn last (whatever this returns by): over the partner, as the
@@ -3108,6 +3172,7 @@ static void DrawOneBody(bool shared, int *drawn) {
     coop::FacesDraw(CurBody().chara, PartnerTextureBlock(), -1, "the dungeon partner"); // coop-faces
     CurBody().chara->Draw();
     *drawn |= 1 << coop::BodyPlayer();
+    coop::DrawnMembersBody(coop::BodyPlayer(), CurBody().loaded_chara); // (DC_COOP_TEST_DRAWN_MEMBERS)
 
     if (lit) {
         MGSetPLight(saved_light, saved_colour);
