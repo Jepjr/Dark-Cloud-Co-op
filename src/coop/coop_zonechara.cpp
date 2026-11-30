@@ -527,8 +527,15 @@ void RunForce(int zone) {
                  before, after, (int) UserStatus->res_limit_zone_current, ZoneHolders(zone), (long long) NetplayLinkTick());
 }
 
+// The ops' settling: the pick of the scope's player (the pair partner's step's, or the floor's zone step's) is in its body. R3 S11 (Jep 11-29):
+// not for the game's player (its scope its own slot, ResidentPlayer(): a record no step keeps): its pick is the game's change, at once
+// (PromptChangePlayer), with no body to load it, so settled. It read that slot's last body (a group's leader, R3 S9b: the body it had before
+// it led), so a pick of the leader's own after it led never settled (the zone hook waited on). DC_COOP_MUTATE=settled_resident_body (twin):
+// the slot's body read, as before.
 bool Settled() {
-    return CoopPlainPlay() && !PromptSwapOpen() && (CurOwn().choice < 0 || CurOwn().choice == CurBody().loaded_chara);
+    const bool body = !ScopeIsResident() || Mutated("settled_resident_body");
+
+    return CoopPlainPlay() && !PromptSwapOpen() && (!body || CurOwn().choice < 0 || CurOwn().choice == CurBody().loaded_chara);
 }
 
 void Report(const char *what) {
