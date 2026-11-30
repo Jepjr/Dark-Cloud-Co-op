@@ -11736,6 +11736,20 @@ static int FisherNumber(int k) {
     return k == 0 && HerCopyApart() ? OwnApartPlayer() : k + 1;
 }
 
+// A joiner's copy (players 2-6) whose game's player is its own: apart, or waiting to join. Not once a merge makes the game's player player
+// 1's: her copy takes the host's state (CoopWorldsMergeStateInHere), or a stayer merge's catch-up runs (NetplayStayerMerge), as
+// CoopTownSkinsToan's hide reads it. v0.3 playtest 2 item 14 (Jep 11-30: "When P1 left the dungeon and joined P2 in the town, they showed
+// as toan for a few frames before loading xiao"; never-see-Toan): she stayed in Norune, he came back as Xiao; her copy's game's player was
+// his Toan from the merge's start (the Toan hide ends there), but his member's body waited for the copies to count as merged (link tick 33
+// of the catch-up: "her copy's own player" till then), so her screen drew his Toan for those ticks. Now his body loads and stands for him
+// from the merge's start. DC_COOP_MUTATE=arrival_toan (twin): her copy's own player till merged, as before.
+static bool JoinerPlaysOwnGame() {
+    if (!NetplayJoins() || (!CoopWorldsApart() && NetplayLinkUp())) {
+        return false;
+    }
+    return Mutated("arrival_toan") || (!CoopWorldsMergeStateInHere() && !NetplayStayerMerge());
+}
+
 // The member the game's player's body shows on this copy now, or -1 with why not.
 static int GameBodyMember(const char **why) {
     // coop-foldself test hook (DC_COOP_TEST_SELF_TRACE=1): apart, every 120th ask, the player this copy's own rules name (its role says 2
@@ -11756,7 +11770,7 @@ static int GameBodyMember(const char **why) {
         return her;
     }
     // (player 2's copy apart, or waiting to join: its game's player is hers, drawn by her skin, TownSkinStep)
-    if ((CoopWorldsApart() && NetplayJoins()) || g_town_skin || (NetplayJoins() && !NetplayLinkUp())) { // (coop-foldself: any joiner copy apart)
+    if (JoinerPlaysOwnGame() || g_town_skin) { // (coop-foldself: any joiner copy apart)
         *why = "her copy's own player";
         return -1;
     }
@@ -12034,6 +12048,9 @@ bool GameBodyEventStep(float *pos, int *member, int *motion) {
 
 // The town's and a room's draw of the game's player: whether Toan's own model is left out this frame (his body drawn in his
 // place, or nobody while it loads).
+static int g_game_body_drawn_state = 0;
+COOP_LOCAL(g_game_body_drawn_state, "a test's line: the game's player's last draw state (presentation)");
+
 static bool GameBodyDrawn() {
     TownBody  &body = g_town_body[0];
 
@@ -12050,6 +12067,7 @@ static bool GameBodyDrawn() {
     const int state = GameBodyState();
 
     (state == 1 ? body.draws : state == 2 ? body.none_draws : body.toan_draws)++;
+    g_game_body_drawn_state = state; // (DC_COOP_TEST_DRAWN_MEMBERS: TownDrawnSay)
     return state != 0;
 }
 
@@ -12091,7 +12109,7 @@ static int FishMember(int k) {
             return her;
         }
         // (as GameBodyMember, without its draw-only twin: the line's step is every copy's alike)
-        if (Mutated("p1body_off") || (CoopWorldsApart() && NetplayJoins()) || g_town_skin || (NetplayJoins() && !NetplayLinkUp())) {
+        if (Mutated("p1body_off") || JoinerPlaysOwnGame() || g_town_skin) { // (v0.3 playtest 2 item 14: GameBodyMember's one rule)
             return -1;
         }
         const int member = coop::Member(0);
@@ -13126,7 +13144,43 @@ static bool DrawTownBody(int slot) {
     return true;
 }
 
+// (test hook DC_COOP_TEST_DRAWN_MEMBERS=1, the town's side of coop_party's DrawnMembersReport, v0.3 playtest 2 item 14 (never-see-Toan):
+// what this copy's town or room draw shows for the game's player: Toan's own model (0), his body or her skin (its member), or nobody
+// (-1); said when it changes, in the floor's line format (floor -1, phase "town"), so test_notoan reads both alike.)
+static void TownDrawnSay(int shown) {
+    static const bool on = TestEnvOn("DC_COOP_TEST_DRAWN_MEMBERS");
+    static int        said = -2;
+    static bool       said_apart = false;
+    static long long  frames = 0;
+
+    if (!on) {
+        return;
+    }
+    ++frames;
+    if (shown == said && said_apart == CoopWorldsApart()) {
+        return;
+    }
+    std::fprintf(stderr, "drawn-members: p%d screen from link tick %lld (floor -1, apart %d, %lld frames before): town game's player (player %d's) %d, stand-in -1, why: %s\n",
+                 NetplayOwnPlayer(), (long long) NetplayLinkTick(), CoopWorldsApart() ? 1 : 0, frames, coop::GamePlayer() + 1, shown,
+                 EdInteriorFlag != 0 ? "a room" : "the town");
+    said = shown;
+    said_apart = CoopWorldsApart();
+    frames = 0;
+}
+
+static bool SkinsToan();
+
 bool CoopTownSkinsToan() {
+    const bool skins = SkinsToan();
+    const int  body = g_town_body[0].loaded;
+
+    // (his body's fishing draws Toan's fishing model for its rod alone: his body all the same)
+    TownDrawnSay(g_game_body_drawn_state == 1 ? body : !skins ? CHARA_TOAN : g_town_skin && g_towns[SkinSlot()].visible ? TownSkinMember() : -1);
+    return skins;
+}
+
+static bool SkinsToan() {
+    g_game_body_drawn_state = 0;
     // coop-p1body: the game's player's own member is drawn in Toan's place (his body: GameBodyDraw, from CoopTownDraw)
     if (GameBodyDrawn()) {
         // coop-xiaofish: his fishing in his member's body: Toan's fishing model is drawn after all, with only its rod, float and hook
@@ -15247,8 +15301,7 @@ int TownMemberTwo() {
 // (coop-p1body, coop-ownbody). DC_COOP_MUTATE=spoken_to_p1_toan (twin): -1, as before.
 int TownMemberOfPlayer(int player) {
     if (player == 1) {
-        if (Mutated("spoken_to_p1_toan") || !Enabled() || Mutated("p1body_off") || (CoopWorldsApart() && NetplayJoins()) || g_town_skin ||
-            (NetplayJoins() && !NetplayLinkUp()) || GameBodyToanNeeded() != nullptr) {
+        if (Mutated("spoken_to_p1_toan") || !Enabled() || Mutated("p1body_off") || JoinerPlaysOwnGame() || g_town_skin || GameBodyToanNeeded() != nullptr) {
             return -1;
         }
         const int member = coop::Member(0);
@@ -15282,12 +15335,28 @@ void CoopTownApartMenuBegin() {
     static bool  said = false;
 
     g_apart_menu_chara = -1;
-    if (!Enabled() || !CoopWorldsApart() || !NetplayJoins() || NetplayLinkUp() || status == nullptr || Mutated("apart_menu_toan")) {
+    if (!Enabled() || status == nullptr) {
+        return;
+    }
+    // v0.3 playtest 2 item 7 (Jep 11-30, never-see-Toan; same rules for players 1-6): player 1's copy running retail's own town menu
+    // (alone, or apart) showed Toan's pages while he played another member: the swap below was a joiner's alone. Now his own member too
+    // (TownMemberOf(0), none while he plays Toan), as his linked engine's (coop_townmenu's ViewBegin). DC_COOP_MUTATE=p1menu_toan (twin):
+    // the game's player (Toan in town), as before.
+    const bool joiner_apart = CoopWorldsApart() && NetplayJoins() && !NetplayLinkUp();
+    int        member = -1;
+
+    if (joiner_apart && !Mutated("apart_menu_toan")) {
+        member = TownSkinMember(); // (R3 S2b: this copy's own player's member, as its skin)
+    } else if (!NetplayJoins() && !NetplayLinkUp() && !Mutated("p1menu_toan")) { // (his copy alone: linked, his engine)
+        member = coop::TownMemberOf(0);
+        member = member > CHARA_TOAN && member < 6 ? member : -1;
+    }
+    if (member < 0 || member == status->cur_chara) {
         return;
     }
 
     g_apart_menu_chara = status->cur_chara;
-    status->cur_chara = (s8) TownSkinMember(); // (R3 S2b: this copy's own player's member, as its skin)
+    status->cur_chara = (s8) member;
     if (!said) {
         said = true;
         std::fprintf(stderr, "coop-town: player %d's menu apart shows member %d (the game's player is %d)\n", NetplayOwnPlayer(), (int) status->cur_chara, g_apart_menu_chara);

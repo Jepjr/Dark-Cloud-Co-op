@@ -3976,7 +3976,13 @@ static void ArrivalStand(int player, float *end) {
     // The other player may stand at or near where play starts (the one there first, not moved since its own arrival): the arriver ends
     // beside it, at its right hand or else its left (the way clear), not inside or behind it (x-floor-join -JoinVisuals: Toan hidden
     // under Xiao, then behind her camera, on her screen).
-    const float *other = player == 1 ? g_bodies[PlayerSlot(2)].pos : CharaMain.pos; // (R3 S11, by number: player 1 ends beside the pair's partner)
+    // v0.3 playtest 2 (G2, Jep 11-30; R3 S11's one rule): the game's player here is the copy's resident (ResidentPlayer()), not player 1
+    // by number: his game closed while her own entrance walk played on her copy, which went apart and made her the resident; the walk's
+    // end then placed her by her slot (no body: "scope: LINT: resident's body read in its own scope ... in camera arrival walk", PC-02
+    // run 20261130-115638). Now the resident stands by the globals (her own body and camera), every other player by its slot.
+    // DC_COOP_MUTATE=stand_player1_globals (twin): player 1 by number, as before.
+    const bool   game = CoopMutate("stand_player1_globals") ? player == 1 : player == ResidentPlayer();
+    const float *other = game ? g_bodies[PlayerSlot(player == 1 ? 2 : 1)].pos : CharaMain.pos; // (by number: the game's player ends beside the pair's partner)
 
     if (std::hypot(other[0] - end[0], other[2] - end[2]) < (entrance ? 0.5f : 2.5f) * kSpawnDistance) {
         const float side[2] = {cosf(t.end_yaw), -sinf(t.end_yaw)};
@@ -3991,7 +3997,7 @@ static void ArrivalStand(int player, float *end) {
         }
     }
 
-    if (player == 1 && CharaFrame != nullptr) {
+    if (game && CharaFrame != nullptr) {
         CharaFrame->SetPosition(end);
         CharaFrame->SetRotation(0.0f, end_yaw, 0.0f);
         CharaMain.SetPosition(end);
@@ -3999,7 +4005,7 @@ static void ArrivalStand(int player, float *end) {
         ResetArrivalCamera(&MainCamera__4, end, end_yaw); // coop-arrivalcam: on both copies (his camera is game state)
         return;
     }
-    if (player == 1) {
+    if (game) {
         return;
     }
     BodyScope walker(BodySlotOf(player)); // (coop-samecam: any of players 2-6, the walker's own body and camera)

@@ -74,6 +74,7 @@
 #include "coop/coop_town.hpp"
 #include "coop/coop_townmenu.hpp"
 #include "coop/coop_perf.hpp" // coop-firstopen
+#include "coop/coop_prompt.hpp" // v0.3 playtest 2 item 7: TownMemberOf (player 1's menu member)
 #include "coop/coop_writeguard.hpp" // coop-guard
 #include "coop/coop_worlds.hpp"
 #include "coop/coop_whereis.hpp" // coop-whereis
@@ -346,32 +347,53 @@ int PartnerMember() {
     return TownPartnerShown(nullptr, &member) ? member : -1;
 }
 
-// Around her menu's step and draw: her member is the party's current one and her bag the party's.
-void ViewBegin() {
-    CUserStatus *status = Status();
-    int          member = PartnerMember();
+// Around a town menu engine's step and draw: its player's member is the party's current one (the menu's character pages, portrait and
+// model read cur_chara), and players 2-6's bag the party's.
+// v0.3 playtest 2 item 7 (Jep 11-30: "P1s inventory screen is showing toan even though P1 chose ruby on the lobby screen"; never-see-Toan):
+// retail's town init makes the game's player Toan (editloop.cpp: cur_chara = 0), and only players 2-6's engines put their member in place,
+// so player 1's engine opened on Toan's pages while he played Ruby. Now one rule for players 1-6: player 1's is his own member
+// (TownMemberOf(0): the one he plays, Toan when none); his bag is the game's pack already. DC_COOP_MUTATE=p1menu_toan (twin): player 1's
+// engine shows the game's player (Toan in town), as before.
+int ViewMember(int player) {
+    if (player != kHisPlayer) {
+        return PartnerMember();
+    }
+    const int member = Mutated("p1menu_toan") ? -1 : TownMemberOf(0);
 
-    g_own.chara = -1;
+    return member > CHARA_TOAN && member < 6 ? member : -1;
+}
+
+void ViewBegin(Own &engine, int player) {
+    CUserStatus *status = Status();
+    const int    member = ViewMember(player);
+
+    engine.chara = -1;
     if (status == nullptr || member < 0) {
         return;
     }
-    g_own.chara = status->cur_chara;
+    engine.chara = status->cur_chara;
     status->cur_chara = (s8) member;
-    g_own.bag_swapped = MenuSwapBag(2); // (R3 lane D, Jep 11-28: her menu's, player 2's bag by number, as PartnerMember is hers)
+    if (player != kHisPlayer) {
+        engine.bag_swapped = MenuSwapBag(2); // (R3 lane D, Jep 11-28: her menu's, player 2's bag by number, as PartnerMember is hers)
+    }
+    if (static bool said[kMaxPlayers] = {}; player >= 1 && player <= kMaxPlayers && !said[player - 1]) {
+        said[player - 1] = true;
+        std::fprintf(stderr, "coop-townmenu: player %d's menu shows member %d (the game's player is %d)\n", player, member, engine.chara);
+    }
 }
 
-void ViewEnd() {
+void ViewEnd(Own &engine) {
     CUserStatus *status = Status();
 
-    if (g_own.chara < 0 || status == nullptr) {
+    if (engine.chara < 0 || status == nullptr) {
         return;
     }
-    status->cur_chara = (s8) g_own.chara;
-    if (g_own.bag_swapped) {
+    status->cur_chara = (s8) engine.chara;
+    if (engine.bag_swapped) {
         MenuSwapBag(2);
-        g_own.bag_swapped = false;
+        engine.bag_swapped = false;
     }
-    g_own.chara = -1;
+    engine.chara = -1;
 }
 
 bool OwnSet() {
@@ -394,8 +416,8 @@ void EngineIn(Own &engine, int player) {
     std::swap(EdMenuBuffer, engine.alloc);
     std::swap(GamePad, engine.pad);
     MenuCameraSwap(engine.camera); // coop-stabfix2: its pages' camera its own, the world's kept
+    ViewBegin(engine, player); // (v0.3 playtest 2 item 7: every player's, 1-6)
     if (player != kHisPlayer) { // (coop-six5 N4: players 2-6)
-        ViewBegin();
         g_in_hers = true;
     }
 }
@@ -404,8 +426,8 @@ void EngineOut(Own &engine, int player) {
     g_engine_player = 0;
     if (player != kHisPlayer) {
         g_in_hers = false;
-        ViewEnd();
     }
+    ViewEnd(engine);
     MenuCameraSwap(engine.camera);
     std::swap(GamePad, engine.pad);
     std::swap(EdMenuBuffer, engine.alloc);
