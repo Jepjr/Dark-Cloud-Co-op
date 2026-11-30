@@ -593,7 +593,7 @@ bool RingLostGateKey(CDngStatusData *status) {
         }
 
         std::fprintf(stderr, "coop-keyring: this copy (player %d) keeps the floor keys: player %d is on map %d floor %d (%d of other floors dropped)\n",
-                     NetplayOwnPlayer(), coop::OtherOf(NetplayRole()), map, floor, lost); // sixlint: the other end of the two-copy key exchange (the role's peer)
+                     NetplayOwnPlayer(), coop::OtherOf(LinkRoleWire(NetplayRole())), map, floor, lost); // sixlint: the other end of the two-copy key exchange (the role's peer)
         return true;
     }
 

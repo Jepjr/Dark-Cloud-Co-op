@@ -149,7 +149,7 @@ bool SteamAsNat(int nat, const char *way) {
 
 // coop-apartfps (Jep's rc1 playtest: alone in the mayor's house after a split, player 1's copy ran 40.9 tps with "netplay wait 20.01" ms a
 // tick, 144 fps down to 20): the environment's switches here are read once a job (COOP_TEST_SWITCH), not on every call. Each getenv scans
-// the process's environment under the CRT's lock, and NetplayRole (worlds' Player(), the storage's Me()) is a whole Settings(): eight of them
+// the process's environment under the CRT's lock, and NetplayRole (worlds' MyRole() and Self(), the storage's Me()) is a whole Settings(): eight of them
 // a call, 10-20 us. The apart slot scan asked it for each of the storage's 120 slots every tick: 2.3 ms a tick on the host's copy apart and
 // 4.4 on the other's on the x-apart-fps fixture (headless, no draw; tick-stats' netplay tick's parts), more where the environment is larger.
 // A player's environment never changes these in a run (netplay_local's SetEnvironmentVariableA, for a child, is not the CRT's getenv).
@@ -4490,8 +4490,8 @@ void NetplayPadHints() {
 }
 
 // sixlint: its definition
-int NetplayRole() {
-    return Settings().netplay;
+LinkRole NetplayRole() {
+    return static_cast<LinkRole>(Settings().netplay); // (one client's 3 before its pick is neither role, as before)
 }
 
 int NetplayOwnPlayer() {

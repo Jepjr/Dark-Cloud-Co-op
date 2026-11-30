@@ -2,7 +2,7 @@
 target port/src/game/edit_in.cpp
 base port/src/game/edit_in.cpp
 from be08e56b263225baf469f5c95f5b205a5d38d1fd
-to 385da3f95c4c891251131b97a313d1181d633d4d
+to 15e9ddd01d069f5761bcf939ed49cc284194ff4c
 @@ -59,0 +60,11
 +#include "coop/coop_loadprof.hpp" // coop-houseload: a load's parts timed (test hook)
 +#include "coop/coop_worlds.hpp" // coop-worlds: the story guard
@@ -131,7 +131,7 @@ to 385da3f95c4c891251131b97a313d1181d633d4d
 +        const long bytes = std::strtol(shift, &rest, 0);
 +        const int  role  = rest != nullptr && *rest == ':' ? std::atoi(rest + 1) : 2;
 +
-+        if (bytes > 0 && NetplayRole() == role) {
++        if (bytes > 0 && LinkRoleWire(NetplayRole()) == role) {
 +            static bool said = false;
 +
 +            if (!said) {
