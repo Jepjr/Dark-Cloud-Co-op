@@ -109,6 +109,8 @@ extern int start_event_no; // editloop.cpp: the town's queued map event (DC_COOP
 extern const std::array<const char *, 6> charaNameTbl; // btitem.cpp: each member's .chr pack
 void EdGetFadeColor(float *colour); // editloop3: the editor fade (coop-roomevent)
 extern s32 gameTask; // dun/gameloop.cpp (coop-localfix: CoopTownStep)
+extern float RandTbl[64];  // clsmes.cpp (v03pt2 item 5: a talk's bubble wobble, each slot's own)
+extern float RandTbl2[64];
 extern s32 mode;      // main.cpp (coop-doorfix: the cave door's acts are the town's)
 extern int chara_mode; // ebattle.cpp (coop-doorfix: EdMoveChara keeps off an act's motion)
 extern float camera_near_dist; // ebattle.cpp (coop-housecam)
@@ -421,6 +423,19 @@ struct TalkOwn {
     int       villager_motion = 0; // the motion the window last asked of its villager (3 talking while a message shows): drawn only
 };
 TalkOwn g_talk_own[coop::kMaxPlayers];
+
+// v0.3 playtest 2 item 5 (Jep 11-30: "if either player has a dialog open, and another player also opens a dialog with a different NPC, the
+// shape of the dialog box changes"): a talk's speech bubble is drawn each frame from retail's wobble tables (clsmes.cpp RandTbl, RandTbl2:
+// MakeFukidashi_sub, DrawMaru), one pair for every window, rolled anew by each message a window lays out (ClsMes MakeRandTbl). A slot
+// swapped its window (TalkSwap) but not those, so the second talk's first message re-rolled the first talk's bubble. Each slot now keeps
+// its own pair, swapped with its window: presentation, this copy's own (as the message look, coop_ownlook.cpp: out of the state set, so
+// local, not carried). DC_COOP_MUTATE=talk_look_shared (twin): one pair for all, as before.
+struct TalkLook {
+    float rand[64] = {};
+    float rand2[64] = {};
+};
+TalkLook g_talk_look[coop::kMaxPlayers];
+COOP_LOCAL(g_talk_look, "this copy's own: each talk's speech bubble wobble (presentation, the message look's, coop_ownlook)");
 
 int  GatherTownPolys(const float *pos, CCPoly **out);
 
@@ -5618,6 +5633,8 @@ namespace {
 void TalkFresh(int k) {
     std::memcpy(g_talks[k].window, static_cast<void *>(&EditMes1), sizeof(ClsMes));
     std::memset(g_talks[k].state, 0, sizeof g_talks[k].state);
+    std::memcpy(g_talk_look[k].rand, dc::game::RandTbl, sizeof g_talk_look[k].rand); // (v03pt2 item 5: the live wobble, as the window)
+    std::memcpy(g_talk_look[k].rand2, dc::game::RandTbl2, sizeof g_talk_look[k].rand2);
 }
 
 // opt8: slot k's talk state and window exchanged with retail's live ones (twice puts everything back).
@@ -5632,6 +5649,11 @@ void TalkSwap(int k) {
 
     for (std::size_t i = 0; i < sizeof(ClsMes); i++) {
         std::swap(live[i], g_talks[k].window[i]);
+    }
+    // v03pt2 item 5: the window's bubble wobble with it (g_talk_look). DC_COOP_MUTATE=talk_look_shared (twin): one pair for all.
+    if (!Mutated("talk_look_shared")) {
+        std::swap(dc::game::RandTbl, g_talk_look[k].rand);
+        std::swap(dc::game::RandTbl2, g_talk_look[k].rand2);
     }
     // coop-pt1111e (design for three): the slot's dialog framework session and its window too (a quest's choices: the mayor's
     // supplies), each talker's own; one global session made two framework talks at once one conversation. The window's text is this
@@ -8344,6 +8366,32 @@ void CoopTalkDrawEnd(int k, bool hidden) {
 
 // Each tick: a slot's talk over says how long its window was drawn out of sight on this copy (the tests' line).
 static void TalkHiddenSaid() {
+    // Test hook (DC_COOP_TEST_TALK_LOOK=1, v03pt2 item 5): each talk's bubble wobble (the tables its window draws with: its own, or the one pair
+    // in the twin) as it changes, every copy alike.
+    if (static const bool look = TestEnvOn("DC_COOP_TEST_TALK_LOOK"); look) {
+        static std::uint32_t said[coop::kMaxPlayers] = {};
+
+        for (int k = 0; k < coop::kMaxPlayers; k++) {
+            if (!g_talks[k].on) {
+                said[k] = 0;
+                continue;
+            }
+            const bool           shared = Mutated("talk_look_shared");
+            const unsigned char *a = reinterpret_cast<const unsigned char *>(shared ? dc::game::RandTbl : g_talk_look[k].rand);
+            const unsigned char *b = reinterpret_cast<const unsigned char *>(shared ? dc::game::RandTbl2 : g_talk_look[k].rand2);
+            std::uint32_t        hash = 2166136261u;
+
+            for (std::size_t i = 0; i < sizeof g_talk_look[k].rand; i++) {
+                hash = (hash ^ a[i]) * 16777619u;
+                hash = (hash ^ b[i]) * 16777619u;
+            }
+            if (hash != said[k]) {
+                said[k] = hash;
+                std::fprintf(stderr, "coop-talk: test: player %d's talk bubble wobble %08x at link tick %lld on player %d's copy\n", k + 1, hash,
+                             (long long) NetplayLinkTick(), NetplayLocalPlayer());
+            }
+        }
+    }
     for (int k = 0; k < coop::kMaxPlayers; k++) {
         if (!g_talks[k].on && g_slot_hidden_frames[k] > 0) {
             std::fprintf(stderr, "coop-talk: player %d's talk window drawn out of sight on player %d's copy for %d frames\n", k + 1, NetplayLocalPlayer(),

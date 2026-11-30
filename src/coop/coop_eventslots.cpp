@@ -1667,6 +1667,24 @@ void CoopDayTransTick() {
     if (EdInteriorFlag != 0) {
         return;
     }
+    // Test hook (DC_COOP_TEST_DAYTRANS_TALKER=1, v03pt2 item 6): every 20 link ticks, each talk's villager (every copy alike): where it stands,
+    // whether it draws, and its villager row (the period's: placed, its motion, its place).
+    if (static const bool talker = TestEnvOn("DC_COOP_TEST_DAYTRANS_TALKER"); talker && NetplayLinkTick() % 20 == 0) {
+        for (int k = 0; k < coop::kMaxPlayers; k++) {
+            if (const int v = CoopTalkVillager(k); v >= 0) {
+                CNPCharacter        &npc = EdVillager[v];
+                const VILLAGER_INFO &row = EdVillagerInfo[v];
+                float                at[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+
+                npc.GetPosition(at); // (its body's place: pos is not kept up; drawn = placed with its model, as a headless copy draws nothing)
+
+                std::fprintf(stderr, "coop-daytrans: test: talk %d's villager %d (%s) at link tick %lld: at (%.1f %.1f %.1f), drawn %d, enabled %d, "
+                             "late %d; its row %s placed %d motion %d part %d at (%.1f %.1f %.1f)\n", k + 1, v, npc.resource_name, (long long) NetplayLinkTick(),
+                             at[0], at[1], at[2], npc.initialized != 0 && npc.villager_id >= 0 ? 1 : 0, npc.draw_enabled, g_world.late[v] ? 1 : 0,
+                             row.name, row.placed ? 1 : 0, (int) row.initial_motion, (int) row.character_no, row.position[0], row.position[1], row.position[2]);
+            }
+        }
+    }
     // Test hook (DC_COOP_TEST_DAYTRANS_ON_MENU=<player>, x-town-daytrans menu): on the tick that player's menu is open (their bit, every copy
     // alike), the clock to dusk (coop-daytrans2: the period itself, not just short of it: a world that runs crossed it again under the scene and
     // asked a second one) and the change asked for (as DC_COOP_TEST_DUSK_AT, anchored on the menu, not a tick).

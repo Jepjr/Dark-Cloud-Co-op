@@ -18,6 +18,7 @@
 
 #include "character.hpp"
 #include "data/data_read.hpp"
+#include "dataalloc.hpp"
 #include "dataread.hpp"
 #include "ebattle.hpp"
 #include "platform/config.hpp"
@@ -100,6 +101,9 @@ const MemberFace kFaces[kMembers] = {
 struct Sheet {
     u_char *img = nullptr;
     int     img_size = 0;
+    // v03pt2 item 3 (Jep 11-30: "I dont see ruby blinking in town either"): the arena the copy lies in, as the data reader's copied sources are
+    // kept (DataReadRegisterCopiedSource takes the arena that holds the copy; a plain buffer was refused, so the copy had no disc identity).
+    CDataAlloc2<1> *arena = nullptr;
 };
 struct MemberCache {
     Sheet       sheet, look_sheet;
@@ -624,9 +628,19 @@ void FacesPrepare() {
         into.img = new (std::align_val_t{64}) u_char[static_cast<size_t>(size) + 64];
         into.img_size = size;
         std::memcpy(into.img, img, static_cast<size_t>(size));
-        if (has_source) {
-            dc::data::DataReadRegisterCopiedSource(into.img, static_cast<std::size_t>(size), into.img, source);
-        }
+        // v03pt2 item 3: registered with the arena that holds it (its disc identity, so the texture loads from it as the body's own do: on
+        // baked data both colour pictures, and the blink's copies onto the face reach it). Before, the buffer itself was passed as the arena:
+        // refused, the sheet decoded from its bytes as a palette picture, and every copy onto a baked (colour) face failed ("move between a
+        // palette and an image"): Xiao, Goro, Ruby and Ungaga kept a still face on baked data. DC_COOP_MUTATE=faces_sheet_unsourced (twin).
+        into.arena = new CDataAlloc2<1>(-1);
+        into.arena->base = into.img;
+        into.arena->buffer = into.img;
+        into.arena->limit = (size + 64) / 16;
+        into.arena->used = (size + 15) / 16;
+        const bool registered = has_source && !Mutated("faces_sheet_unsourced") &&
+                                dc::data::DataReadRegisterCopiedSource(into.img, static_cast<std::size_t>(size), into.arena, source);
+        std::fprintf(stderr, "coop-faces: sheet %s copied (%d bytes): %s\n", img_name.c_str(), size,
+                     registered ? "its disc identity kept" : has_source ? "its disc identity not kept: decoded from its bytes" : "no disc identity: decoded from its bytes");
         return true;
     };
     for (int m = 0; m < kMembers; m++) {

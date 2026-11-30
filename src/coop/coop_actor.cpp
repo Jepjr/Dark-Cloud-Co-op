@@ -430,7 +430,10 @@ void ActorMenuSync() {
             continue;
         }
 
-        const std::uint8_t now = local > 0 || ActorPresent(i) ? MenusRunning(player) : 0;
+        // (v03pt2 item 9: apart, local 0, this copy's own player's menus are its own engine's: player 2-6 has no body entry here then, and
+        // its menu read 'none' and closed at the split. DC_COOP_MUTATE=her_menu_ends_alone (twin): none, as before.)
+        const bool         own = local == 0 && player == NetplayOwnPlayer() && !Mutated("her_menu_ends_alone");
+        const std::uint8_t now = local > 0 || ActorPresent(i) || own ? MenusRunning(player) : 0;
         const std::int64_t tick = NetplayLinkTick();
 
         // A state load (a merge, a resync) can bring bits other than the last sent: the command goes again when the bits

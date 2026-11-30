@@ -2,7 +2,7 @@
 target port/src/game/editloop3.cpp
 base port/src/game/editloop3.cpp
 from f0d923fc37435cf55550ee702eb6b9d93e5168a4
-to 9e839fd6b91ecd4bcaa62059d8aed16c47fb283b
+to fdf44523bb100cfe130d2d39b0c3dd7700edc659
 @@ -0,0 +1,1
 +#include "coop/coop_transitions.hpp" // Jep (co-op, coop-transitions): the Transitions setting
 @@ -10,0 +12,1
@@ -229,6 +229,14 @@ to 9e839fd6b91ecd4bcaa62059d8aed16c47fb283b
 +        return 1;
 +    }
 +    EdVillagerBuffer.used = CoopVillagerLoadFrom(); // coop-daytrans: 0, or past a villager kept in a talk
+@@ -4203,0 +4350,3
++    if (npc >= EdVillager && npc < EdVillager + 10 && CoopVillagerLeftAsIs(static_cast<int>(npc - EdVillager)) && !NetplayMutated("daytrans_script_clears_talker")) {
++        return 1; // coop-daytrans (v03pt2 item 6): a villager kept in a talk through the scene stays, model and texture
++    }
+@@ -4215,0 +4365,3
++        if (npc >= EdVillager && npc < EdVillager + 10 && CoopVillagerLeftAsIs(static_cast<int>(npc - EdVillager)) && !NetplayMutated("daytrans_script_clears_talker")) {
++            continue; // coop-daytrans (v03pt2 item 6): a villager kept in a talk through the scene stays
++        }
 @@ -4439,1 +4585,1
 - 214a994063200182
 +    textures[0].block_no = CoopEventTexBlock(40); // coop-eventslots
@@ -291,8 +299,16 @@ to 9e839fd6b91ecd4bcaa62059d8aed16c47fb283b
 @@ -8506,1 +8673,1
 - 266c3fd661a5ff0a
 +        TexManager.DeleteTextureBlock(CoopEventTexBlock(i)); // coop-eventslots
+@@ -8556,0 +8720,3
++        if (&EdEventInfo.npcs[i] >= EdVillager && &EdEventInfo.npcs[i] < EdVillager + 10 && CoopVillagerLeftAsIs(static_cast<int>(&EdEventInfo.npcs[i] - EdVillager)) && !NetplayMutated("daytrans_script_clears_talker")) {
++            continue; // coop-daytrans (v03pt2 item 6): the time of day's scene's _INITIALIZE leaves a villager kept in a talk, model and texture
++        }
 @@ -8577,0 +8745,1
 +    CoopEventStartsAt(GetChara(-1)); // coop-fishing3: kept for _GOTO_FISHING (CoopFishingSpot)
+@@ -8719,0 +8890,3
++        if (npc >= EdVillager && npc < EdVillager + 10 && CoopVillagerLeftAsIs(static_cast<int>(npc - EdVillager)) && !NetplayMutated("daytrans_script_clears_talker")) {
++            continue; // coop-daytrans (v03pt2 item 6): a villager kept in a talk through the scene stays
++        }
 @@ -8768,2 +8936,6
 - 91d52f1810bcc510
 - 4d1420f086134eee

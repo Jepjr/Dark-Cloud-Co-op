@@ -246,6 +246,14 @@ bool HisAlone() {
            !Mutated("his_menu_ends_alone");
 }
 bool          HisHere() { return NetplayLocalPlayer() == kHisPlayer || HisAlone(); }
+// v03pt2 item 9 (Jep 11-30: "P1 going into the dungeon closed P2s menu"): menustays was player 1's alone (HisAlone). Every player's
+// town menu now goes on alone the same way when the link goes down under it on its own copy (the other left the town, quit or dropped):
+// its engine steps from this copy's own controller (NetplayAloneMenuPad) till its own Circle. Before, PlayerTownTick read no agreed pad
+// and ended it ("no player"). DC_COOP_MUTATE=her_menu_ends_alone (twin): ended, as before.
+bool PlayerAlone(int player) {
+    return player > kHisPlayer && player <= kMaxPlayers && g_owns[player - 1].on && g_owns[player - 1].local_engine && !NetplayLinkUp() &&
+           NetplayOwnPlayer() == player && mode == kTownMode && MapNo == g_owns[player - 1].map && !Mutated("her_menu_ends_alone");
+}
 int           g_his_flag = 0;         // his engine's page state (BattleMenuFlag) as it last stepped, for the log
 bool          g_his_was_alone = false; // coop-menustays: his engine last stepped alone (for its line)
 COOP_LOCAL(g_his_was_alone, "a log's: his engine last stepped alone (his copy's)");
@@ -374,7 +382,9 @@ void ViewBegin(Own &engine, int player) {
     engine.chara = status->cur_chara;
     status->cur_chara = (s8) member;
     if (player != kHisPlayer) {
-        engine.bag_swapped = MenuSwapBag(2); // (R3 lane D, Jep 11-28: her menu's, player 2's bag by number, as PartnerMember is hers)
+        // (v03pt2 item 9: apart on her own copy the split already put her bag in the game's pack (CoopWorldsBagsSwapped): not swapped again,
+        // as the floor's menus read it, coop_fullmenu's poke view)
+        engine.bag_swapped = MenuP2BagInPack() == CoopWorldsBagsSwapped() || Mutated("her_menu_ends_alone") ? MenuSwapBag(2) : false; // (R3 lane D, Jep 11-28: her menu's, player 2's bag by number, as PartnerMember is hers)
     }
     if (static bool said[kMaxPlayers] = {}; player >= 1 && player <= kMaxPlayers && !said[player - 1]) {
         said[player - 1] = true;
@@ -1812,11 +1822,18 @@ static void PlayerTownTick(int player) {
     SoundOwner    sound(player); // coop-menuse: her menu's and her pause's sounds are hers
     InputPadState pad;
 
-    if (!NetplayPlayerPad(player, pad)) {
+    const bool alone = PlayerAlone(player); // (v03pt2 item 9)
+
+    if (!NetplayPlayerPad(player, pad) && !(alone && NetplayAloneMenuPad(player, pad))) {
         if (g_own.on) {
             End("no player");
         }
         return;
+    }
+    if (static bool said[kMaxPlayers] = {}; alone != said[player - 1]) {
+        said[player - 1] = alone;
+        std::printf("coop-townmenu: player %d's menu goes on %s at page %d after %d ticks\n", player, alone ? "alone (the link is down)" : "linked again",
+                    g_own.page, g_own.ticks);
     }
     if (HerShopDue(pad)) { // coop-p1parts
         g_own.before = pad;
@@ -1828,7 +1845,7 @@ static void PlayerTownTick(int player) {
     g_own.prev = pad.buttons;
     g_bit_ticks = PlayerInMenu(player, kActorMenuTown) ? g_bit_ticks + 1 : 0;
 
-    if (g_own.on && ((!Allowed() && !(g_local_engine && MergeUnderWay())) || MapNo != g_own.map)) {
+    if (g_own.on && ((!Allowed() && !(g_local_engine && MergeUnderWay()) && !alone) || MapNo != g_own.map)) {
         End("the town changed");
         return;
     }
