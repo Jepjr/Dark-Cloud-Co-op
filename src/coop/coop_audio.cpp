@@ -1639,6 +1639,7 @@ void CoopAudioStep() {
             continue;
         }
         BodyScope body(BodySlotOf(player));
+        LintSite  site("voice"); // (R3 S11: the reader's name on the runtime lint's lines)
 
         if (!ScopeIsResident()) { // (R3 S11: the game's player's voice is the game's own)
             StepVoice();

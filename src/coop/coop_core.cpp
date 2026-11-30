@@ -582,6 +582,14 @@ __attribute__((noinline)) Partner &OddBody() {
         SayUnscoped("body", __builtin_return_address(0));
         return OutsideAnyScope();
     }
+    // R3 S11 (lane D, Jep 11-29): the hint only finds the read; the roles as they are at it say whether it is the game's player's slot
+    // (ResidentPlayer(), as ScopeIsResident reads them). Roles that changed in the tick after the hint was taken (a link's drop, a floor
+    // left for a town, a merge's start) said a reader that already goes by the new roles was reading the old ones: the hint taken again
+    // here. DC_COOP_MUTATE=lint_hint_unverified (twin): the hint alone, as before.
+    if (g_body - g_bodies != ResidentPlayer() - 1 && !Mutated("lint_hint_unverified")) {
+        ResidentHintTick();
+        return *g_body;
+    }
     SayUnscoped("resident's body", __builtin_return_address(0));
     return *g_body;
 }
@@ -2968,9 +2976,16 @@ void StepSeatBodies(bool playing) {
 
         for (int slot = 1; slot < kMaxPlayers && at < (int) sizeof line - 16; slot++) {
             if (g_bodies[slot].chara != nullptr && g_bodies[slot].loaded_chara >= 0) {
-                BodyScope body(slot);
-
-                at += std::snprintf(line + at, sizeof line - at, " p%d %d", BodyPlayer(), Life());
+                // (R3 S11, Jep 11-29: each player's own record, by its slot: in her floor's opening scene she is the game's player but the
+                // globals' status is still player 1's member's, her life her record's. DC_COOP_MUTATE=lives_by_scope (twin): read in its
+                // scope, as before: the runtime lint's "resident's body" there.)
+                if (Mutated("lives_by_scope")) {
+                    BodyScope body(slot);
+                    LintSite  site("lives");
+                    at += std::snprintf(line + at, sizeof line - at, " p%d %d", BodyPlayer(), Life());
+                } else {
+                    at += std::snprintf(line + at, sizeof line - at, " p%d %d", slot + 1, LifeOf(g_bodies[slot]));
+                }
             }
         }
         std::fprintf(stderr, "coop-lives: tick %lld %s\n", (long long) NetplayLinkTick(), line);

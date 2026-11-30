@@ -15,6 +15,7 @@ class CCharacter;
 } // namespace dc::game
 
 namespace coop {
+struct Partner; // (coop_core.hpp)
 
 // coop-debugunlock (coop_party.cpp): the session's debug mode lends the members not yet joined (DC_COOP_MUTATE=debugunlock_off:
 // not). DebugLoaned: chara is lent now (not joined, not the party of one's stand-in Xiao). MemberAvailable: joined or lent.
@@ -39,6 +40,8 @@ bool StepDown();
 void PartnerUpToLeave(int life);
 bool OwnLife(int chara);
 int  Life();
+int  LifeOf(const Partner &record);    // (R3 S11: by a record given, not the scope's)
+int  MaxLifeOf(const Partner &record);
 void SetLife(int life);
 int  MaxLife();
 void PlayMotion(int motion, int flags);

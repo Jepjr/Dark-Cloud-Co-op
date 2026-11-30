@@ -615,8 +615,11 @@ bool OwnLife(int chara) {
     return chara >= 0 && chara < 6 && MemberAvailable(UserStatus, chara) && UserStatus->max_hp[chara] > 0; // (coop-debugunlock: a loan's own)
 }
 
-int MaxLife() {
-    int chara = CurBody().loaded_chara;
+// R3 S11 (lane D, Jep 11-29): a player's life by that player's own record (its member, its stand-in lives), given: Life() and MaxLife()
+// are the body in scope's. A record is a body's or, for the game's player in her floor's opening scene (the globals still the party's
+// status, cur_chara player 1's member, till the scene's hand-over), the one that still names her member: the six6 lives line read hers there.
+int MaxLifeOf(const Partner &record) {
+    const int chara = record.loaded_chara;
 
     if (chara < 0 || chara >= 6) {
         return 1;
@@ -625,8 +628,8 @@ int MaxLife() {
     return Mutated("standin") ? 70 : UserStatus->max_hp[chara] > 0 ? UserStatus->max_hp[chara] : 70;
 }
 
-int Life() {
-    int chara = CurBody().loaded_chara;
+int LifeOf(const Partner &record) {
+    const int chara = record.loaded_chara;
 
     if (OwnLife(chara)) {
         return UserStatus->hp[chara];
@@ -636,7 +639,15 @@ int Life() {
         return 0;
     }
 
-    return CurBody().stand_in_life[chara] < 0 ? MaxLife() : std::min(CurBody().stand_in_life[chara], MaxLife());
+    return record.stand_in_life[chara] < 0 ? MaxLifeOf(record) : std::min(record.stand_in_life[chara], MaxLifeOf(record));
+}
+
+int MaxLife() {
+    return MaxLifeOf(CurBody());
+}
+
+int Life() {
+    return LifeOf(CurBody());
 }
 
 void SetLife(int life) {
@@ -1417,6 +1428,8 @@ int StarterCopies(int chara) {
 // party status still has at no life (the game refills it on the way out; this is the backstop) gets up
 // with a quarter, as the timer would give it. CoopStep calls it each tick before PickPartner.
 void NewFloorCheck() {
+    LintSite site("floor check"); // (R3 S11: the reader's name on the runtime lint's lines)
+
     if (Mutated("floor")) {
         return;
     }
@@ -1867,6 +1880,16 @@ static int PartnerMotionSlot() {
 void PartnerSnapshotApplied() {
     coop::ResidentHintTick(); // (R3 S11: the lint's hint, the roles as the state set just applied has them: a joiner's merge)
     BodyScope pair(PartnerMotionSlot());
+    LintSite  site("snapshot"); // (R3 S11: the reader's name on the runtime lint's lines)
+
+    // R3 S11 (lane D, Jep 11-29): the pair partner the game's player as the set has the roles (her floor's scene, joined: hers on every
+    // copy, ResidentPlayer()): her body is the globals the set brought, her slot a record no step keeps and no sum reads (PlaysAsBody).
+    // It loaded a body for that slot from its stale record (her copy's: the motion PartnerMotionTake took from it too). The sender takes
+    // nothing for it either (PartnerMotionTake). DC_COOP_MUTATE=snapshot_resident_load (twin): loaded, as before.
+    if (ScopeIsResident() && !Mutated("snapshot_resident_load")) {
+        std::printf("coop: the state set's pair partner (player %d) is the game's player: no body loaded in its slot\n", BodyPlayer());
+        return;
+    }
     const int chara = CurBody().loaded_chara;
 
     // Test hook (DC_COOP_TEST_NO_PARTNER_BODY=1; coop-stayerhello, x-floor-join-reverse-nobody): at its first state set this
@@ -1984,6 +2007,15 @@ void PartnerSnapshotApplied() {
 // (PartnerSnapshotApplied).
 void PartnerMotionTake() {
     BodyScope          pair(PartnerMotionSlot()); // (R3 S10: the pair partner's, PartnerSnapshotApplied)
+    LintSite           site("snapshot");          // (R3 S11: the reader's name on the runtime lint's lines)
+
+    // (R3 S11, lane D: nothing of the game's player's own slot, its body the globals: PartnerSnapshotApplied loads none for it; the set's
+    // record of it says nothing taken, by its slot. Twin snapshot_resident_load: taken from the slot's stale body, as before.)
+    if (ScopeIsResident() && !Mutated("snapshot_resident_load")) {
+        g_bodies[CurSlot()].body_kept = Partner::BodyKept{};
+        g_bodies[CurSlot()].hand_kept = Partner::HandKept{};
+        return;
+    }
     Partner::BodyKept &m = CurBody().body_kept;
 
     m = Partner::BodyKept{};
