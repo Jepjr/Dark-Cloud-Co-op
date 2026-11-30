@@ -5747,6 +5747,20 @@ bool CoopTownTalkTarget(int villager) {
     }
     // opt8: no name or arrow on a talker's own screen (retail's talk mode draws none), whoever talks: his talk from its slot too.
     // DC_COOP_MUTATE=name_over_talk (twin): as before.
+    // G11 (Jep's v0.3 playtest 2 #20: 'Alnet' over the swap question): a question of ours holding this screen's player (the swap
+    // question asked or waited on, a gate's or a call's: CoopWorldsQuestionHolds) leaves it no talk, so no name or arrow either, as a
+    // talk's own. DC_COOP_MUTATE=name_over_question (twin): drawn, as before.
+    // (the screen's player by port: apart port 0 is this copy's own, as the holds read it; together its player's number less one)
+    const int screen_port = CoopWorldsApart() ? 0 : std::max(0, NetplayOwnPlayer() - 1);
+
+    if (CoopWorldsQuestionHolds(screen_port) && !Mutated("name_over_question")) {
+        static int held_said = 0;
+
+        if (held_said++ % 60 == 0) {
+            std::fprintf(stderr, "coop-talk: p%d held by a question: no name or arrow over villager %d on its screen\n", NetplayOwnPlayer(), villager);
+        }
+        return false;
+    }
     if (CoopTalkLocal() && !Mutated("name_over_talk")) {
         static bool hidden_said = false;
 
@@ -13179,10 +13193,40 @@ static bool TownPartnerDrawSaid() {
     return drawn;
 }
 
+// G11 (Jep's v0.3 playtest 2 #20, 11-30: a villager in front of the camera stood over the swap question's box and its YES/NO): the
+// prompts, pickers and rings were drawn here, among the town's 3D characters (before the villagers when this copy's body draws
+// first: CoopTownSkinDrawsFirst), so any body nearer the camera covered them. They are UI, as the game's own message windows: they
+// are only made due here and drawn with the town's late 2D, after every character (CoopTownMenusDraw -> CoopTownOwnUiLateDraw), as
+// coop-gatepopup3 moved the call's question. DC_COOP_MUTATE=prompt_under_world (twin): drawn here, as before.
+static bool g_own_ui_due = false, g_own_ui_partner = false;
+COOP_LOCAL(g_own_ui_due, "this copy's drawing: its own UI due for the late 2D");
+COOP_LOCAL(g_own_ui_partner, "this copy's drawing: its own UI due for the late 2D");
+
 void CoopTownDraw() {
     const bool drawn = TownPartnerDrawSaid(); // (every other player's body: coop-samerules)
 
-    TownOwnUiDraw(drawn);
+    if (Mutated("prompt_under_world")) {
+        TownOwnUiDraw(drawn);
+        return;
+    }
+    g_own_ui_due = true;
+    g_own_ui_partner = drawn;
+}
+
+void CoopTownOwnUiLateDraw() {
+    if (!g_own_ui_due) {
+        return;
+    }
+    g_own_ui_due = false;
+    // (the row's numbers: while a swap question is up, each 60th frame says whether this frame's characters were drawn before it)
+    static int said = 0;
+    coop::PromptView view;
+
+    if (coop::PromptQuestion(&view) && said++ % 60 == 0) {
+        std::fprintf(stderr, "coop-town: p%d own prompts drawn with the town's late 2D at draw frame %lld, the characters drawn at %lld\n", NetplayOwnPlayer(),
+                     g_draw_frame, g_chars_frame);
+    }
+    TownOwnUiDraw(g_own_ui_partner);
 }
 
 // The other player's model in town (and the game's player's own member: GameBodyDraw); false when nobody was drawn beside him.

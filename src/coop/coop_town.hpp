@@ -79,6 +79,8 @@ void                  CoopTownTownEventStarts(int event_no);
 
 // Draws the partner. EditMainDraw calls it after the town's characters (and the interior's MainDraw after Toan).
 void CoopTownDraw();
+// G11 (playtest 2 #20): this copy's own prompts, pickers and rings, due from CoopTownDraw, drawn with the town's late 2D (CoopTownMenusDraw).
+void CoopTownOwnUiLateDraw();
 
 // coop-fixtures (tests): the link tick DC_COOP_DOORPROMPT's cave door test armed on, -1 before (the press clock of
 // DC_COOP_MENUPRESS_FROM_DOOR counts from it).

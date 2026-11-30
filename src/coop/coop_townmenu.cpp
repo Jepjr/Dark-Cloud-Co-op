@@ -2073,6 +2073,7 @@ void CoopTownMenusDraw() {
             MGFillBox(CRect_i_(0, 0, 0x2800, SCREEN_HALF_HEIGHT << 4), 0, 0, 0, 0x80);
         }
         DrawCallQuestion();
+        CoopTownOwnUiLateDraw(); // G11 (#20): this player's prompts and rings over the characters too
 
         // (once a call: the test's line that it went with the late 2D, after the town's characters)
         static bool said = false;

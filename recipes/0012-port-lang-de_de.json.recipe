@@ -2,7 +2,7 @@
 target port/lang/de_de.json
 base port/lang/de_de.json
 from 693c0b457d3f56ad51f0e5f19b72dd9c8d2119f9
-to bb3bb51830ac2e31979cf92626478f7fbfcfb256
+to 2907be70c5abb06d9dcac46cc00cc93612e9728d
 @@ -6,0 +7,1
 +    "options.help.host_sets": "Spieler 1 legt das\nim Koop fest.",
 @@ -46,0 +48,4
@@ -13,8 +13,8 @@ to bb3bb51830ac2e31979cf92626478f7fbfcfb256
 @@ -167,0 +173,10
 +    "options.page.co-op": "Koop",
 +    "options.page.co-op.help": "\"Koop\"\nGemeinsam spielen.",
-+    "options.game.coop_swap_same_zone.label": "Tausch nur zusammen",
-+    "options.game.coop_swap_same_zone.help": "\"Tausch nur zusammen\"\nFiguren nur tauschen,\nwenn beide Spieler am\nselben Ort sind.",
++    "options.game.coop_swap_same_zone.label": "Charaktertausch nur zusammen",
++    "options.game.coop_swap_same_zone.help": "\"Charaktertausch nur zusammen\"\nCharaktere nur tauschen,\nwenn beide Spieler am\nselben Ort sind.",
 +    "options.game.coop_swap_same_zone.choice.0": "An",
 +    "options.game.coop_swap_same_zone.choice.1": "Aus",
 +    "options.game.coop_revive_anywhere.label": "Wiederbeleben überall",

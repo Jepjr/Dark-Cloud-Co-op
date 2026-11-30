@@ -2,7 +2,7 @@
 target port/lang/fr_fr.json
 base port/lang/fr_fr.json
 from 3596beb85f1b6c4dbdb2ae41a270bddef968d671
-to 95e04cc58318c669cc9cc2bc8a330d8c98905ace
+to 68d730ac691f818f4343472f66865758423ba8ed
 @@ -6,0 +7,1
 +    "options.help.host_sets": "Le joueur 1 règle\nceci en coopération.",
 @@ -46,0 +48,4
@@ -13,8 +13,8 @@ to 95e04cc58318c669cc9cc2bc8a330d8c98905ace
 @@ -167,0 +173,10
 +    "options.page.co-op": "Coop",
 +    "options.page.co-op.help": "\"Coop\"\nJouer ensemble.",
-+    "options.game.coop_swap_same_zone.label": "Échange ensemble",
-+    "options.game.coop_swap_same_zone.help": "\"Échange ensemble\"\nÉchanger de personnage\nseulement si les deux\njoueurs sont au\nmême endroit.",
++    "options.game.coop_swap_same_zone.label": "Échange personnage ensemble",
++    "options.game.coop_swap_same_zone.help": "\"Échange personnage ensemble\"\nÉchanger de personnage\nseulement si les deux\njoueurs sont au\nmême endroit.",
 +    "options.game.coop_swap_same_zone.choice.0": "Activé",
 +    "options.game.coop_swap_same_zone.choice.1": "Désactivé",
 +    "options.game.coop_revive_anywhere.label": "Ranimer de partout",

@@ -1341,7 +1341,9 @@ void PromptApartTradeTick() {
         // (coop-six wave 4, the host-less group b1: player 1's copy in town asks as its pick would reach AskSwap too: the Characters page's
         // change there has no party status to trade from)
         if (NetplayJoins() || mode != kDungeonMode) { // (coop-foldself: any joiner copy)
-            AskSwap(1, wanted);
+            // (G11, Jep 11-30: a joiner asks as its own player, players 3-6 too; it was always player 2, so player 3's ask for player 2's
+            // member named nobody as its holder. The host's copy keeps the ask as player 2's, as the host-less group's rows have it.)
+            AskSwap(NetplayJoins() ? NetplayOwnPlayer() - 1 : 1, wanted);
         } else if (page_ask) {
             // (swapfix: the Allies page's Cross as battlemenu.cpp BattleMenuCharaKey takes it: retail's *active = chara unless the co-op
             // asks (MenuCharaAsks), the change's id, then its load 21 ticks on, below)

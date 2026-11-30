@@ -2,7 +2,7 @@
 target port/lang/it_it.json
 base port/lang/it_it.json
 from a914df226b67138d668783d2a70769abcfa7a219
-to 03dc7bb045719d0b501d08c034777dc2a4a68891
+to fc2232159b80bd8fc2992145eb61ef0c04ed977d
 @@ -6,0 +7,1
 +    "options.help.host_sets": "Il giocatore 1 lo\nimposta in co-op.",
 @@ -46,0 +48,4
@@ -13,8 +13,8 @@ to 03dc7bb045719d0b501d08c034777dc2a4a68891
 @@ -167,0 +173,10
 +    "options.page.co-op": "Co-op",
 +    "options.page.co-op.help": "\"Co-op\"\nGiocare insieme.",
-+    "options.game.coop_swap_same_zone.label": "Scambi solo insieme",
-+    "options.game.coop_swap_same_zone.help": "\"Scambi solo insieme\"\nScambi di personaggio\nsolo se entrambi i\ngiocatori sono nello\nstesso posto.",
++    "options.game.coop_swap_same_zone.label": "Cambio personaggio insieme",
++    "options.game.coop_swap_same_zone.help": "\"Cambio personaggio insieme\"\nCambi di personaggio\nsolo se entrambi i\ngiocatori sono nello\nstesso posto.",
 +    "options.game.coop_swap_same_zone.choice.0": "Sì",
 +    "options.game.coop_swap_same_zone.choice.1": "No",
 +    "options.game.coop_revive_anywhere.label": "Rianima ovunque",

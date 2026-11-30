@@ -300,11 +300,11 @@ The area name card when you go somewhere new can be shown in full, shortened, or
 
 ## Settings
 
-Co-op settings live in `save\config.json` in the mod folder, under `"game"` unless a row says otherwise. Close the game before you edit the file. The game's own OPTION menu (screen, sound, controls) is Chronicle's: see its docs. Its **Co-op** page has the settings you can change while you play: **Trade Only Together** (`coop_swap_same_zone`) and **Transitions** (`coop_fast_transitions`), both player 1's: dimmed on the other players' page. The rest below are only in the file.
+Co-op settings live in `save\config.json` in the mod folder, under `"game"` unless a row says otherwise. Close the game before you edit the file. The game's own OPTION menu (screen, sound, controls) is Chronicle's: see its docs. Its **Co-op** page has the settings you can change while you play: **Character Swap Only Together** (`coop_swap_same_zone`) and **Transitions** (`coop_fast_transitions`), both player 1's: dimmed on the other players' page. The rest below are only in the file.
 
 When you join someone, you play by the **host's** value for the settings marked *host's* for that session. Your own file isn't changed.
 
-In the game's own Options page, each player keeps their own Clock, Dungeon Map, damage numbers, detail distance, Element Quick Select, Character Quick Select, Swap Keeps Lock-On, Always Win QTEs and Message Speed (your own talks show text at your speed; scenes everyone watches use player 1's). Time Speed, Trade Only Together and Transitions are player 1's for everyone, so they're dimmed on the other players' Options page.
+In the game's own Options page, each player keeps their own Clock, Dungeon Map, damage numbers, detail distance, Element Quick Select, Character Quick Select, Swap Keeps Lock-On, Always Win QTEs and Message Speed (your own talks show text at your speed; scenes everyone watches use player 1's). Time Speed, Character Swap Only Together and Transitions are player 1's for everyone, so they're dimmed on the other players' Options page.
 
 In co-op every player always has their own item bag and gilda, their own camera and their own menus, a floor or room whose story is unseen is entered together, a floor's exit gate opens the floor menu and asks the others to come along, and while linked the keyboard plays your controller and the mouse only turns your own camera. Older files' `coop_own_bags`, `coop_independent_cameras`, `coop_menus`, `coop_menu_panel`, `netplay_keyboard`, `netplay_controller_only`, `netplay_delay`, `area_card_coop_only`, `coop_story_gather`, `coop_gate_picker` and `coop_whereis` (where everyone is lives in [the party rows](#the-party-under-your-status) now) are no longer used: the game skips them and leaves them out the next time it saves.
 
@@ -312,7 +312,7 @@ In co-op every player always has their own item bag and gilda, their own camera 
 
 | Setting | Default | What it does |
 |---|---|---|
-| `coop_swap_same_zone` *(host's; Options > Co-op > Trade Only Together)* | `false` | `true`: you can only trade characters while you're both in the same area; asking from another area is refused with a note on your screen. `false`: trade from anywhere. |
+| `coop_swap_same_zone` *(host's; Options > Co-op > Character Swap Only Together)* | `false` | `true`: you can only trade characters while you're both in the same area; asking from another area is refused with a note on your screen. `false`: trade from anywhere. |
 | `coop_fast_transitions` *(host's; Options > Co-op > Transitions)* | `false` | `true` (**Fast**): house doors, area cards and the other fades and black screens between places are as short as they can be. Character and world animations, like walking into a dungeon floor, keep their length. `false` (**Normal**): as the game has them. Single player too. |
 | `debug_mode` *(host's)* | `false` | `true`: turns on the game's debug features: its developer menu, the **debug start picker** (L3 and R3 together on player 1's pad: pick any town or dungeon floor to start in; saving stays off after a start from it) and the **Dran's Feather cheat** (hold L1 and R1, then press Select and Triangle: you get a Dran's Feather in quick slot 1). Meant for testing: leave it `false` for normal play. |
 
