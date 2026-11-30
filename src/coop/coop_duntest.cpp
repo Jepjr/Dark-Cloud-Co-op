@@ -416,6 +416,27 @@ void Kept(std::int64_t clock) {
 
 bool PlaceInScope(); // (below)
 
+// coop-revivecross-red (test_revive's two chest rows, red on main 29554631): the other player knocked down where it stands, the game's
+// player by the co-op down (PlayerGoesDown), any other by its own body's fall in its own scope. The driver steps in its user's scope
+// (Place), and the fall was called there, in "the default scope" that R3 S12 took away: with player 1 the user it read the resident's
+// own record (the scope LINT's "resident's body read in its own scope", then an access violation in PartnerFalls). It also asked
+// "player 1" by number for the game's player. DC_COOP_MUTATE=duntest_down_unscoped (twin): called in the user's scope, as before.
+static bool KnockOtherDown() {
+    const int other = Other();
+
+    if (InGlobals(other)) {
+        return PlayerGoesDown();
+    }
+    if (Mutated("duntest_down_unscoped")) {
+        PartnerFalls("duntest");
+        return true;
+    }
+    BodyScope body(PlayerSlot(other));
+
+    PartnerFalls("duntest");
+    return true;
+}
+
 // (coop-sixlintdown: the driver's step in its user's own body scope; R3 S11, Jep 11-29: player 1's his own slot too, not slot 1)
 bool Place() {
     BodyScope user(PlayerSlot(g_test.who));
@@ -541,7 +562,7 @@ bool PlaceInScope() {
                 PutAt(other, body);
                 PutAt(g_test.who, user_at);
             }
-            const bool knocked = Other() == 1 ? PlayerGoesDown() : (PartnerFalls("duntest"), true); // (the other: player 1, or player 2 in the default scope)
+            const bool knocked = KnockOtherDown(); // (coop-revivecross-red: the other in its own scope)
 
             std::fprintf(stderr, "duntest: p%d knocked down %.0f from the chest, p%d %.0f from it and %.0f from the body: %s\n", other,
                          DistVector(event.pos, UserPos(other)), g_test.who, DistVector(event.pos, UserPos(g_test.who)),
@@ -679,7 +700,7 @@ bool PlaceInScope() {
         // coop-pickup (Jep's rc1 B11 playtest): DC_COOP_DUNTEST_DOWN=1 knocks the other player down as the drop falls (his down held
         // her attachment's message until he got up): player 1 by his co-op down (PlayerGoesDown), the partner by her fall.
         if (TestEnvInt("DC_COOP_DUNTEST_DOWN", 0) != 0) {
-            const bool down = Other() == 1 ? PlayerGoesDown() : (PartnerFalls("duntest"), true); // (the other, as above)
+            const bool down = KnockOtherDown(); // (as above)
             std::fprintf(stderr, "duntest: p%d knocked down as the drop falls: %s\n", Other(), down ? "down" : "FAIL not down");
         }
         // coop-stealback: DC_COOP_DUNTEST_FULL=1 fills the getter's bag with the item first (player 1's the party's pack, retail's
@@ -715,7 +736,7 @@ bool PlaceInScope() {
         at[1] += 10.0f;
         g_test.item = TestEnvInt("DC_COOP_DUNTEST_ITEM", (int) ITEM_BREAD);
         if (TestEnvInt("DC_COOP_DUNTEST_DOWN", 0) != 0) {
-            const bool down = Other() == 1 ? PlayerGoesDown() : (PartnerFalls("duntest"), true); // (the other, as above)
+            const bool down = KnockOtherDown(); // (as above)
             std::fprintf(stderr, "duntest: p%d knocked down as the drop falls: %s\n", Other(), down ? "down" : "FAIL not down");
         }
         StealSet(at, g_test.item, hitter);
