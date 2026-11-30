@@ -73,6 +73,7 @@
 #include "texture.hpp"
 #include "weaponlevelup.hpp"
 #include "platform/arena.hpp"
+#include "coop/coop_members.hpp" // v0.3 playtest 2 item 7: ShownMember
 #include "coop/coop_state.hpp" // R2: COOP_LOCAL
 
 namespace dc::game {
@@ -1251,7 +1252,13 @@ void ApplyPoke(int player, const NetCommand &command, std::int64_t tick) {
 
     if (mode == 2 && !Mutated("townpoke_noview")) {
         view_member = -1;
-        TownPartnerShown(nullptr, &view_member);
+        // (v0.3 playtest 2 item 7's one rule: the member the writing player plays, the members' word every copy holds alike; it was the
+        // pair partner's town body as this copy shows it, player 2's for a player 3-6's write. DC_COOP_MUTATE=shown_member_game (twin): as before.)
+        if (Mutated("shown_member_game")) {
+            TownPartnerShown(nullptr, &view_member);
+        } else {
+            view_member = ShownMember(player);
+        }
     }
     const bool view_swapped = other_view && view_member >= 0;
     const s8   chara = UserStatus->cur_chara;

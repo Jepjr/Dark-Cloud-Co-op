@@ -79,6 +79,7 @@
 #include "coop/coop_worlds.hpp"
 #include "coop/coop_whereis.hpp" // coop-whereis
 #include "coop/netplay.hpp"
+#include "coop/coop_members.hpp" // v0.3 playtest 2 item 7: ShownMember
 #include "coop/coop_state.hpp"
 
 using namespace coop;
@@ -377,17 +378,13 @@ static bool BagTwo() {
 }
 
 int ViewMember(int player) {
-    if (player != kHisPlayer) {
-        if (BagTwo()) {
-            return PartnerMember();
-        }
-        const int member = TownMemberOf(player - 1);
-
-        return member >= 0 && member < 6 ? member : -1;
+    if (player != kHisPlayer && BagTwo()) {
+        return PartnerMember();
     }
-    const int member = Mutated("p1menu_toan") ? -1 : TownMemberOf(0);
-
-    return member > CHARA_TOAN && member < 6 ? member : -1;
+    if (player == kHisPlayer && Mutated("p1menu_toan")) {
+        return -1;
+    }
+    return ShownMember(player); // (v0.3 playtest 2 item 7's one rule, players 1-6: the member it plays, Toan only when played)
 }
 
 void ViewBegin(Own &engine, int player) {

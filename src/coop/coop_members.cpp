@@ -15,6 +15,7 @@
 #include "menu_draw.hpp"
 #include "snd.hpp"
 #include "userstatus.hpp"
+#include "savedata.hpp" // v0.3 playtest 2 item 7: SaveData (ShownMember's twin: the game's status)
 
 #include "coop/coop_actor.hpp"
 #include "coop/coop_core.hpp"
@@ -106,6 +107,30 @@ void Say(int player, int was, int chara, const char *why) {
 
 int Member(int player) {
     return player >= 0 && player < kMaxPlayers ? g_member_of[player] : -1;
+}
+
+int ShownMember(int player) {
+    if (player < 1 || player > kMaxPlayers) {
+        return -1;
+    }
+    // (the twin: player 1 the game's own current member, as the game's status holds it: Toan in a town whoever plays)
+    if (const CUserStatus *game = SaveData != nullptr ? (const CUserStatus *) SaveData->GetDngStatus() : nullptr; player == 1 && game != nullptr && Mutated("shown_member_game")) {
+        return game->cur_chara;
+    }
+    const int word = Member(player - 1);
+
+    if (word >= 0 && word < 6) {
+        return word;
+    }
+    if (mode != GAME_MODE_DUNGEON) {
+        return TownMemberOf(player - 1); // (none kept in a town: player 1 Toan, the others their town bodies')
+    }
+    if (player == ResidentPlayer()) {
+        return UserStatus != nullptr ? (int) UserStatus->cur_chara : -1; // (the resident's body is the game's globals)
+    }
+    BodyScope body(BodySlotOf(player));
+
+    return CurBody().loaded_chara >= 0 && CurBody().loaded_chara < 6 ? CurBody().loaded_chara : -1;
 }
 
 bool MemberFree(int player, int chara, MemberWhy why) {

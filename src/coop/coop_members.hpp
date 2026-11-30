@@ -25,6 +25,12 @@ enum class MemberWhy {
 
 // Player index's member (0 player 1), -1 none kept yet.
 int Member(int player);
+// v0.3 playtest 2 item 7 (Jep 11-30, the one rule; never-see-Toan): the member player (1-6) plays as every screen draws it (a menu's pages,
+// portrait and model, a ring, a caption, a party row's face): the members' word; with none kept, a floor's game's player its own (the
+// game's cur_chara, on the resident alone), else that player's town or floor body's. Never the game's cur_chara for anyone else, nor in a
+// town, where retail's init makes the game's player Toan whoever plays. -1 none. Menu and page code reads this, not cur_chara (sixlint's
+// game_chara_shown). DC_COOP_MUTATE=shown_member_game (twin): player 1 the game's cur_chara everywhere, as before.
+int ShownMember(int player);
 
 // Whether player may take chara for why: no other player holds it, or why is one the rule exempts (a trade, a floor's rule,
 // another copy's word, a load, a test hook).

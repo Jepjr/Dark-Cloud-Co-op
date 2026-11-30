@@ -221,7 +221,9 @@ int MemberFor(int player) {
         return (player - 1) % 6;
     }
     if (player == 1) {
-        return UserStatus != nullptr ? UserStatus->cur_chara : Member(0);
+        // (v0.3 playtest 2 item 7's one rule: his face the member he plays; the game's cur_chara is Toan in town whoever he plays.
+        // DC_COOP_MUTATE=shown_member_game (twin): the game's, as before)
+        return ShownMember(1);
     }
     if (mode == 2) { // (in town the member its town body is: the town walker's)
         BodyScope body(BodySlotOf(player));

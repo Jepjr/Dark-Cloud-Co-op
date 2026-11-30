@@ -38,6 +38,7 @@
 #include "coop/coop_wheel.hpp" // coop-pausewheel
 #include "coop/coop_worlds.hpp" // coop-gatepopup: CoopWorldsQuestionHolds
 #include "coop/netplay.hpp"
+#include "coop/coop_members.hpp" // v0.3 playtest 2 item 7: ShownMember
 #include "coop/coop_state.hpp"
 
 namespace dc::game {
@@ -571,7 +572,7 @@ void PauseDraw() {
             LogPauseDraw("retail");
         } else {
             // (one window, no link: a caption a player, two to a row)
-            int         chara = i == 0 ? (UserStatus != nullptr ? UserStatus->cur_chara : 0) : g_bodies[PlayerSlot(i + 1)].loaded_chara;
+            int         chara = ShownMember(i + 1); // (v0.3 playtest 2 item 7's one rule: was the game's cur_chara for player 1, Toan in town)
             std::string line = std::string(chara >= 0 && chara < 6 ? kNames[chara] : "Player") + " is paused";
 
             dc::text::caption::DrawLine(line, i % 2 == 0 ? 160.0f : 480.0f, 60.0f + 30.0f * (float) (i / 2), 12.0f, 1.0f, 300.0f, style, 1.0f, 1.0f,

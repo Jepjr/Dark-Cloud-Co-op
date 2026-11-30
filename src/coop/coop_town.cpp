@@ -2223,6 +2223,7 @@ void TownWarpForTest() {
     }
 
     std::printf("coop: town warp test at tick %d: Toan to (%.0f %.0f)\n", at, x, z);
+    CoopWorldsTestGameFlags(); // (DC_WORLDS_TEST_GAME_FLAG, as the other test warps set it: test_notoan's lobby row, 103 floor 1's story seen)
 }
 
 } // namespace
@@ -15696,15 +15697,12 @@ void CoopTownApartMenuBegin() {
     // (alone, or apart) showed Toan's pages while he played another member: the swap below was a joiner's alone. Now his own member too
     // (TownMemberOf(0), none while he plays Toan), as his linked engine's (coop_townmenu's ViewBegin). DC_COOP_MUTATE=p1menu_toan (twin):
     // the game's player (Toan in town), as before.
-    const bool joiner_apart = CoopWorldsApart() && NetplayJoins() && !NetplayLinkUp();
-    int        member = -1;
+    // (one rule, players 1-6, the review's: retail's own town menu runs on a copy that is not linked (alone, or apart): its player is this
+    // copy's own, its pages that player's member, ShownMember's. It was two: a joiner apart its skin's member, player 1's copy alone his.)
+    const int own = std::max(1, NetplayOwnPlayer());
+    const bool twin = own == 1 ? Mutated("p1menu_toan") : Mutated("apart_menu_toan");
+    const int  member = NetplayLinkUp() || twin ? -1 : coop::ShownMember(own);
 
-    if (joiner_apart && !Mutated("apart_menu_toan")) {
-        member = TownSkinMember(); // (R3 S2b: this copy's own player's member, as its skin)
-    } else if (!NetplayJoins() && !NetplayLinkUp() && !Mutated("p1menu_toan")) { // (his copy alone: linked, his engine)
-        member = coop::TownMemberOf(0);
-        member = member > CHARA_TOAN && member < 6 ? member : -1;
-    }
     if (member < 0 || member == status->cur_chara) {
         return;
     }

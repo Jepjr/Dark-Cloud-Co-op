@@ -61,6 +61,7 @@
 #include "coop/copies.hpp"
 #include "coop/coop_town.hpp" // coop-townmenus: TownPartnerShown
 #include "coop/netplay.hpp"
+#include "coop/coop_members.hpp" // v0.3 playtest 2 item 7: ShownMember
 #include "coop/coop_state.hpp"
 
 namespace dc::game {
@@ -186,7 +187,9 @@ int PartnerChara() {
 }
 
 int CharaOf(int player) {
-    return player == 0 ? (Status() != nullptr ? (int) Status()->cur_chara : -1) : PartnerChara();
+    // (v0.3 playtest 2 item 7's one rule: the member player + 1 plays as the screens draw it; it was the game's cur_chara for player 1,
+    // Toan in town whoever he played, and the pair partner's for any other. DC_COOP_MUTATE=shown_member_game (twin): as before.)
+    return Mutated("shown_member_game") ? (player == 0 ? (Status() != nullptr ? (int) Status()->cur_chara : -1) : PartnerChara()) : ShownMember(player + 1);
 }
 
 WEAPON_HAVE *EquippedOf(int player) {
@@ -974,7 +977,7 @@ void MenuDrawGameMenuCover() {
 
     set2DSpriteC4(Vif1Packet, CRect_i_(0, 0, 640, 448), (spRGBA *) &kCover, (spRGBA *) &kCover, (spRGBA *) &kCover, (spRGBA *) &kCover);
 
-    int         chara = owner == 1 ? (int) Status()->cur_chara : PartnerChara();
+    int         chara = CharaOf(owner - 1); // (item 7's one rule)
     std::string line = std::string(chara >= 0 ? kNames[chara] : "Your partner") + " is in the menu";
 
     dc::text::caption::LineStyle style;
