@@ -406,7 +406,7 @@ ChestItem g_chest_items[kMaxPlayers];
 COOP_LOCAL(g_chest_items, "this copy's held-up chest items (frames: presentation)");
 
 ChestItem &ItemOf() {
-    return g_chest_items[Mutated("item_one_a_copy") ? kPartnerSlot : CurSlot()]; // sixlint: the twin's one item a copy (the partner slot's)
+    return g_chest_items[Mutated("item_one_a_copy") ? PlayerSlot(2) : CurSlot()]; // (R3 S11, by number: the twin's one item a copy (the partner slot's))
 }
 constexpr int kItemFileBytes = 1024 * 1024;
 constexpr int kItemQuads = 0x10000;
@@ -4351,7 +4351,7 @@ int SpotExtWorldCoord(RS_STACKDATA *stack, int count) {
     if (!SpotRun()) {
         return DoorExtQuiet(stack, count);
     }
-    BodyScope user(ScopeSlotOf(g_who)); // (R3 lane D, Jep 11-28: a door run's handler, inside StepDoor: its user's body)
+    BodyScope user(PlayerSlot(g_who)); // (R3 lane D, Jep 11-28: a door run's handler, inside StepDoor: its user's body)
     DoorRun &door = g_doors[g_who - 1];
 
     if (count == 6) {
@@ -4397,7 +4397,7 @@ int SpotExtNpcPos(RS_STACKDATA *stack, int count) {
     if (!SpotRun() || count < 4 || (stack->type == RS_FLOAT ? (int) stack->f : stack->i) != -1) {
         return DoorExtRefused(stack, count);
     }
-    BodyScope user(ScopeSlotOf(g_who)); // (R3 lane D, Jep 11-28: a door run's handler, inside StepDoor: its user's body)
+    BodyScope user(PlayerSlot(g_who)); // (R3 lane D, Jep 11-28: a door run's handler, inside StepDoor: its user's body)
     DoorRun      &door = g_doors[g_who - 1];
     sceVu0FVECTOR at = {SpotFloat(stack + 1), SpotFloat(stack + 2), SpotFloat(stack + 3), 1.0f};
 
@@ -4431,7 +4431,7 @@ int SpotExtCamera(RS_STACKDATA *stack, int count) {
     if (!SpotRun()) {
         return DoorExtRefused(stack, count);
     }
-    BodyScope user(ScopeSlotOf(g_who)); // (R3 lane D, Jep 11-28: a door run's handler, inside StepDoor: its user's body)
+    BodyScope user(PlayerSlot(g_who)); // (R3 lane D, Jep 11-28: a door run's handler, inside StepDoor: its user's body)
     CCameraFollow *camera = g_who >= 2 ? CoopCameraObject() : &MainCamera__4;
     CCharacter    *body = g_who >= 2 ? (CCharacter *) CurBody().chara : &CharaMain;
     sceVu0FVECTOR  pos;
@@ -4677,7 +4677,7 @@ void SpotJumpPose(int player, CCharacter *body) {
 
 // The jump over (landed, or its run stopped): the body's own motion again, as the game picks it.
 void SpotJumpPoseEnd(int player) {
-    BodyScope user(ScopeSlotOf(player)); // (R3 lane D, Jep 11-28: the player's own body; every read below is a body's, player >= 2)
+    BodyScope user(PlayerSlot(player)); // (R3 lane D, Jep 11-28: the player's own body; every read below is a body's, player >= 2)
 
     if (Mutated("gap_arc")) {
         return;
@@ -4743,7 +4743,7 @@ int SpotExtSceneStep(RS_STACKDATA *stack, int count) {
     if (!SpotRun()) {
         return DoorExtRefused(stack, count);
     }
-    BodyScope user(ScopeSlotOf(g_who)); // (R3 lane D, Jep 11-28: a door run's handler, inside StepDoor: its user's body)
+    BodyScope user(PlayerSlot(g_who)); // (R3 lane D, Jep 11-28: a door run's handler, inside StepDoor: its user's body)
     if (!GapScene()) {
         return DoorExtRest(stack, count);
     }
@@ -4909,7 +4909,7 @@ void DoorTables(int exts) {
 // A key door's script, beside the game, with the pick as its answer (see above).
 bool StartDoorBeside(const PickEntry &entry) {
     CDungeonEventData &state = NowEventMan->event[Cur().slot];
-    BodyScope          user(ScopeSlotOf(g_who)); // (R3 lane D, Jep 11-28: the picker's body, g_who, as KeyPickAnswer's scope names it)
+    BodyScope          user(PlayerSlot(g_who)); // (R3 lane D, Jep 11-28: the picker's body, g_who, as KeyPickAnswer's scope names it)
 
     if (gameTask != GAME_TASK_PLAY || state.event != Cur().event || !state.enabled || state.hold == 0 || DoorOpening(Cur().slot)) {
         PickNote("Nothing to use it on now.");
@@ -5284,7 +5284,7 @@ bool CharaSpotStart(int player, CDungeonEventData *state, int member) {
     }
 
     g_who = player;
-    BodyScope user(ScopeSlotOf(player)); // (R3 lane D, Jep 11-28: the user's body through its run's first step, as the door's tick scopes it)
+    BodyScope user(PlayerSlot(player)); // (R3 lane D, Jep 11-28: the user's body through its run's first step, as the door's tick scopes it)
     DoorTables(std::min(EdEventScript.ext_func_num, kDoorExts));
     door = DoorRun{};
     if (Mutated("door_result_unset")) { // (twin: each copy's own value in the unset result, as the stack's garbage was)
@@ -5380,7 +5380,7 @@ bool UraDoorStart(int player, CDungeonEventData *state) {
     const RS_PROG_HEADER *prog = DoorProg();
 
     g_who = player;
-    BodyScope user(ScopeSlotOf(player)); // (R3 lane D, Jep 11-28: the user's body through its run's first step, as the door's tick scopes it)
+    BodyScope user(PlayerSlot(player)); // (R3 lane D, Jep 11-28: the user's body through its run's first step, as the door's tick scopes it)
     DoorTables(std::min(EdEventScript.ext_func_num, kDoorExts));
     door = DoorRun{};
     door.on = true;
@@ -5963,8 +5963,8 @@ void KeyDoorTick() {
         }
 
         g_who = player;
-        // coop-six6: the user's body in scope through its run (players 3-6's own slot; player 2's the partner slot, as outside any scope)
-        BodyScope user(ScopeSlotOf(player));
+        // coop-six6: the user's body in scope through its run, each player's own slot (R3 S11, Jep 11-29: player 1's his own, slot 0, not slot 1)
+        BodyScope user(PlayerSlot(player));
 
         if (NowEventMan == nullptr || door.slot < 0 || NowEventMan->event[door.slot].event != door.event) {
             EndDoor(door, "left behind (a new floor)");
@@ -6084,7 +6084,7 @@ bool OpenKeyPickFor(int player, CDungeonEventData *state) {
     // coop-picksound (Jep's 2026-10-28 run: P1 heard her picker close at the cart): the picker's sounds are its player's,
     // heard on that player's copy only. DC_COOP_MUTATE=picksound (twin): nobody's, heard on both, as before.
     SoundOwner sound(Mutated("picksound") ? 0 : player);
-    BodyScope  user(ScopeSlotOf(player)); // (R3 lane D, Jep 11-28: the player's own body; every read below is a body's, player >= 2)
+    BodyScope  user(PlayerSlot(player)); // (R3 lane D, Jep 11-28: the player's own body; every read below is a body's, player >= 2)
 
     if (Mutated("keypause") || Mutated("keydoor") || !CoopPlainPlay() || HisActionHolds(player) || NowEventMan == nullptr || NowDngMap == nullptr || UserStatus == nullptr) {
         return false;
@@ -6298,7 +6298,7 @@ std::uint16_t KeyPickHeldAfter(int player) {
 bool StepKeyPickBody(int player, const InputPadState &pad);
 
 bool StepKeyPickFor(int player, const InputPadState &pad) {
-    BodyScope  user(ScopeSlotOf(player)); // (R3 lane D, Jep 11-28: the player's own body; every read below is a body's, player >= 2)
+    BodyScope  user(PlayerSlot(player)); // (R3 lane D, Jep 11-28: the player's own body; every read below is a body's, player >= 2)
     KeyPick   &pick = g_picks[player - 1];
     const bool was_open = pick.open;
 
@@ -6599,7 +6599,7 @@ bool StartPickedItemScene(int player, int slot, int item, bool shared) {
         return false;
     }
 
-    BodyScope user(ScopeSlotOf(player)); // (coop-six6: a player 3-6's own items in its own bag; out of any scope here)
+    BodyScope user(PlayerSlot(player)); // (coop-six6: a player 3-6's own items in its own bag; out of any scope here)
 
     g_who = player;
     Cur().slot = slot;
@@ -6623,7 +6623,7 @@ bool KeyPickAnswer() {
     if (Cur().answer < 0) {
         return false;
     }
-    BodyScope picker(ScopeSlotOf(g_who));
+    BodyScope picker(PlayerSlot(g_who));
 
     int  item = Cur().answer;
     bool accepted = false;
@@ -6653,7 +6653,7 @@ bool KeyPickAnswer() {
 // coop-xiaogap2: the session over (this copy back to its title): nothing of it goes on, player 1's run either.
 void KeyPickEndRunsForQuit() {
     for (int i = 0; i < kMaxPlayers; i++) { // (coop-six6: every player's)
-        BodyScope user(ScopeSlotOf(i + 1));
+        BodyScope user(PlayerSlot(i + 1));
 
         if (g_doors[i].on && g_doors[i].moving) {
             SpotJumpPoseEnd(i + 1);

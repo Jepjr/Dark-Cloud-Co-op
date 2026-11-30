@@ -560,7 +560,7 @@ void Trade() {
             std::fprintf(stderr, "coop: town trade dropped: members %d and %d\n", ma, mb);
             return;
         }
-        BodyScope partner_body(kPartnerSlot); // sixlint: player 2's pick is her body's record (SetPick(1)): the members' fold's
+        BodyScope partner_body(PlayerSlot(2)); // (R3 S11, by number: player 2's pick is her body's record (SetPick(1)): the members' fold's)
 
         (a == 1 ? SetPick(1, mb, MemberWhy::kTrade) : SetMember(a, mb, MemberWhy::kTrade));
         (b == 1 ? SetPick(1, ma, MemberWhy::kTrade) : SetMember(b, ma, MemberWhy::kTrade));
@@ -581,7 +581,7 @@ void Trade() {
                      kNames[Member(1)], (long long) NetplayLinkTick());
         return;
     }
-    BodyScope partner_body(kPartnerSlot); // sixlint: player 2's pick is her body's record (SetPick(1)): the members' fold's // (coop-six6: the partner's pick is its body's, whatever a caller has in scope)
+    BodyScope partner_body(PlayerSlot(2)); // (R3 S11, by number: player 2's pick is her body's record (SetPick(1)): the members' fold's // (coop-six6: the partner's pick is its body's, whatever a caller has in scope))
 
     if (const int a = g_prompt.asker, b = AskedOf() - 1; !((a == 0 && b == 1) || (a == 1 && b == 0))) {
         TradeAmong(a, b); // coop-six6: a trade with or between players 3-6
@@ -630,7 +630,7 @@ bool PromptTradeForTest() {
 }
 
 int PromptTradeHolder(int chara, int except) {
-    BodyScope partner_body(kPartnerSlot); // sixlint: player 2's pick is her body's record (SetPick(1)): the members' fold's
+    BodyScope partner_body(PlayerSlot(2)); // (R3 S11, by number: player 2's pick is her body's record (SetPick(1)): the members' fold's)
 
     return TradeHolder(chara, except);
 }
@@ -1523,8 +1523,8 @@ void AskSwap(int asker, int wanted, int spot) {
     if (wanted < 0 || wanted > 5 || asker < 0 || asker >= kMaxPlayers) {
         return;
     }
-    // sixlint: player 2's pick is her body's record (SetPick(1)): the members' fold's
-    BodyScope partner_body(kPartnerSlot); // (coop-six6: asked from a body's own step, a ring of players 3-6: the partner's rows by its slot)
+    // (R3 S11: player 2 by number) player 2's pick is her body's record (SetPick(1)): the members' fold's
+    BodyScope partner_body(PlayerSlot(2)); // (coop-six6: asked from a body's own step, a ring of players 3-6: the partner's rows by its slot)
     // coop-swapcombo part 2: apart, the ask goes to the other copy as a trade across zones (ApartAsk, above). Before it (Jep's rc1
     // playtest: an ask while apart held his world a while, nobody was asked and it ran out), the stopgap refused it with a notice:
     // DC_COOP_MUTATE=apart_trade_refused (the trade rows' twin) is that. (coop-rc2: the stopgap row's twin apart_ask_held went

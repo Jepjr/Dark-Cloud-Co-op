@@ -2418,7 +2418,7 @@ void StealSet(float *position, int item, int owner) {
 
     if (slot != -1 && body >= 0 && !Mutated("invsteal")) {
         StealItem.aux_state[slot] = StealCodeFlying(body);
-        if (body == kPartnerSlot) { // sixlint: her line's words, the tests' (test_six6's two-player steal)
+        if (body == PlayerSlot(2)) { // (R3 S11, by number: her line's words, the tests' (test_six6's two-player steal))
             std::printf("coop-inv: P2 steals item %d (slot %d)\n", item, slot);
         } else {
             std::printf("coop-inv: player %d steals item %d (slot %d)\n", body + 1, item, slot);
@@ -3991,7 +3991,7 @@ int CStealItem::checkEvent() {
         this->aux_state[i] = -1;
 
         if (partners && coop::PartnerGetItem(body + 1, this->item[i], -1, true)) { // (coop-six6: its own bag and message, by player)
-            if (body == coop::kPartnerSlot) { // sixlint: her line's words, the tests' (test_six6's two-player steal)
+            if (body == coop::PlayerSlot(2)) { // (R3 S11, by number: her line's words, the tests' (test_six6's two-player steal))
                 std::printf("coop-inv: P2's stolen item %d into P2's bag\n", this->item[i]);
             } else {
                 std::printf("coop-inv: player %d's stolen item %d into its own bag\n", body + 1, this->item[i]);

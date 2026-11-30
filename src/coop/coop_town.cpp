@@ -2419,10 +2419,10 @@ static bool TownBodyPresent(int slot) {
     }
     // (coop-walls6: not by the copy set, NetplayCopyPlays: a star pane's copy set leaves out its own PC's main copy, player 2, while the
     // other copies count it: the traces of 11-24 showed it read 0 on two copies and 1 on the rest; the step's own mark below agrees on all)
-    if ((slot == SkinSlot() && g_town_skin) || (slot == coop::kPartnerSlot && PartnerApart())) { // sixlint: PartnerApart is player 2's (R3 S2b: the skin, its player's)
+    if ((slot == SkinSlot() && g_town_skin) || (slot == coop::PlayerSlot(2) && PartnerApart())) { // (R3 S11, by number: PartnerApart is player 2's (R3 S2b: the skin, its player's))
         return false;
     }
-    if (Mutated("town_wall_visible") && slot != coop::kPartnerSlot) { // sixlint: the twin's old seat rule
+    if (Mutated("town_wall_visible") && slot != coop::PlayerSlot(2)) { // (R3 S11, by number: the twin's old seat rule)
         return walker.visible && walker.body != nullptr && walker.body->frame != nullptr;
     }
     return walker.stood;
@@ -4393,7 +4393,7 @@ static bool PartnerStepOfPair() {
     if (NetplayPairPartner() != 2) { // pair: PartnerStep is player 2's prologue (her skin, her pre-join place)
         // (player 2's body, a seat's now, put away on every copy while player 2 does not play: the host had it loaded from the game's start
         // when it was the partner, player 3's copy none, so at player 2's join one kept a stale place and the other loaded it afresh)
-        coop::BodyScope two(coop::kPartnerSlot); // sixlint: player 2's slot 1, a seat's while another is the partner
+        coop::BodyScope two(coop::PlayerSlot(2)); // (R3 S11, by number: player 2's slot 1, a seat's while another is the partner)
         if (!NetplaySeatPlays(2) && (CurTown().loaded >= 0 || CurTown().visible)) { // pair: (above)
             std::printf("coop: player 2's town body put away: player %d is the pair partner, player 2 plays no seat here\n", NetplayPairPartner());
             CurTown().loaded = -1;
@@ -10023,8 +10023,8 @@ static void TownWalkerStep(int player, bool stand) {
                      (long long) NetplayLinkTick(), CurTown().pos[0], CurTown().pos[1], CurTown().pos[2], walk_x, walk_y, angle, (int) g_town_cam.ready, (int) Linked(),
                      CurTown().airborne, facing[1]);
     }
-    TownBodyMove(walk_x, walk_y, move_x, move_z, slot == coop::kPartnerSlot); // sixlint: TownBodyMove's debug line (TownDebugLog) is player 2's
-    if (slot == coop::kPartnerSlot && indoors) { // sixlint: her room's step count and debug line (g_indoor's: the warps' tests)
+    TownBodyMove(walk_x, walk_y, move_x, move_z, slot == coop::PlayerSlot(2)); // (R3 S11, by number: TownBodyMove's debug line (TownDebugLog) is player 2's)
+    if (slot == coop::PlayerSlot(2) && indoors) { // (R3 S11, by number: her room's step count and debug line (g_indoor's: the warps' tests))
         if (g_indoor.mode != 4) { // the warps count ticks out of the room's events (an event moves Toan as it likes)
             g_indoor.ticks++;
         }
@@ -12864,7 +12864,7 @@ static bool TownPartnerDraw() {
 static bool DrawTownBody(int slot) {
     coop::BodyScope scope(slot);
     const int       player = slot + 1;
-    const bool      hers = slot == coop::kPartnerSlot; // sixlint: her draw notes (DoorFadeNote, frame and texture lines: their tests read player 2)
+    const bool      hers = slot == coop::PlayerSlot(2); // (R3 S11, by number: her draw notes (DoorFadeNote, frame and texture lines: their tests read player 2))
     const bool      before = !hers && Mutated("town_draw_two_paths");
     const bool      builds = CoopGeoramaWalkerBuilds(player) && !Mutated("georama_builders_shown");
     const bool      side = TownBodyIndoor(slot) == (EdInteriorFlag != 0);

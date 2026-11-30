@@ -768,7 +768,7 @@ bool HerCopyTogether() {
 Dry &OwnDry() {
     const int own = NetplayLocalPlayer();
 
-    return g_drys[ScopeSlotOf(own)];
+    return g_drys[PlayerSlot(own >= 1 && own <= kMaxPlayers ? own : 1)]; // (R3 S11: player 1's his own; apart a copy's own is 0, its game's player)
 }
 
 // coop-pt1109c (Jep's 11-09 playtest 1i: "thirst limit" over the big chest's screen): retail shuts his message window through his own presentation
@@ -778,7 +778,7 @@ bool HerDryShown() {
     bool      presenting = false;
 
     if (HerCopyTogether() && OwnDry().message != -1) {
-        BodyScope body(ScopeSlotOf(own));
+        BodyScope body(PlayerSlot(own));
 
         presenting = PartnerPresenting();
     }

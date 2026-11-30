@@ -1842,7 +1842,7 @@ void CoopDrawWheel() {
         if (!w.open && leave[player - 1] < 0 && !Mutated("resident_body_read")) {
             continue; // (R3 S11, Jep 11-29: a ring neither open nor leaving: nothing drawn, no body read; each frame apart read the game's player's slot)
         }
-        BodyScope body(player <= 2 ? kPartnerSlot : player - 1); // sixlint: player 1's ring rounds Toan (no body slot): the partner slot's scope stands in
+        BodyScope body(PlayerSlot(player <= 2 ? 2 : player)); // sixlint: player 1's ring rounds Toan (no body slot): the partner slot's scope stands in
         // Round its player: player 1's round Toan; pad 2's round the partner it was opened for (the dungeon's, or the town's).
         float pos[3] = {CurBody().pos[0], CurBody().pos[1], CurBody().pos[2]};
         bool  shown = player == 1 ? PlayerWheelOpen() : w.town ? TownPartnerShown(pos, nullptr) : CurBody().visible;

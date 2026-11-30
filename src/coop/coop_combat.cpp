@@ -2641,7 +2641,7 @@ void StepShots() {
     StepThrows();
     StepKills();
 
-    if (g_ring.loaded && CurSlot() == kPartnerSlot) { // sixlint: once a tick (the one ring effect, on the first body's step)
+    if (g_ring.loaded && BodyPlayer() == 2) { // sixlint: once a tick (the one ring effect, on the first body's step)
         g_ring.effect.Step();
     }
 
@@ -3251,7 +3251,7 @@ int CombatPressCount() {
 // send and key pick, the panel, Cross on a chest or door, the test bots) stays the partner body's until bags are per player.
 bool CombatInput(const InputPadState &live_pad, bool live_cross_pressed) {
     // sixlint: the partner body's own port things: its test bots, the old panel, its key picker (players 3-6 open theirs by OpenKeyPickFor)
-    const bool partner_body = CurSlot() == kPartnerSlot;
+    const bool partner_body = BodyPlayer() == 2;
     CurCombat().boost = false; // coop-p2feather: set again below while her Square holds the feather
 
     // coop-menuse: her pad's refuse, confirm and lock-on sounds are hers (Jep's 2026-10-25 "Xiao pressing square or

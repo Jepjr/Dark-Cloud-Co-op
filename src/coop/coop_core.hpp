@@ -231,17 +231,16 @@ extern PlayerOwn g_own[kMaxPlayers];
 // g_own[] what co-op keeps for every player, Partner g_bodies[] the bodies the step moves, for every player but the one in the game's
 // globals (the resident, coop_player.hpp ResidentPlayer: his body IS the globals). The code that steps, draws and loads a body works
 // on CurBody()/CurOwn(), the player a BodyScope names. Outside any scope there is none: such a read says its place once and, until
-// R3's last step, gets slot 1 as it always did (UnscopedBody). The state set takes both tables.
+// R3's last step (S12), gets slot 1 as it always did (UnscopedBody). The state set takes both tables.
 extern Partner  g_bodies[kMaxPlayers];
 extern Partner *g_body;
-constexpr int   kPartnerSlot = 1; // sixlint: its definition (the slot outside any scope; player 2's, slot p - 1)
 // coop-six5: player p's body slot, players 2-6: p - 1 (player 2's slot 1, the partner slot; player 1 plays the resident's globals).
 inline int BodySlotOf(int player) {
     return player - 1;
 }
 // R3 S0 (r3-design.md 2.1, Jep 11-27): outside any BodyScope g_body is null, and a read there goes through UnscopedBody: it says the
 // reading place once ("scope: LINT: ...", debug\build\scopelint.py --runs names its function) and gives slot 1, the partner's,
-// as every unscoped read had before. R3's steps open a scope at each place it lists; its last step (S11) takes the slot 1 away.
+// as every unscoped read had before. R3's steps open a scope at each place it lists; S11 makes the line an assertion's under the tests, S12 takes the slot 1 away.
 // R3 S1 (0R B1): and a body read with the RESIDENT's slot in scope (the player in the game's globals has no body: his are the
 // globals) says its place once too ("scope: LINT: body read for the resident"): the scope's slot against the resident's as the
 // roles last were (g_resident_slot_hint, coop_player.cpp: a lint's hint, not a rule), at each read. (R3 S11 lane D, Jep 11-29: it was
@@ -277,13 +276,8 @@ bool BodySlotPlays(int slot);
 bool PlayerBodyPlays(int player); // coop-stayer36c: player 1, the pair partner or a seat in the copies
 int  PairStepPlayer();            // R3 S11: the pair's player whose body the floor's step and draw step (coop_core.cpp)
 int  PairBodySlot();              // coop-stayer36c: the stayer merge handover's body (a joiner's own, the host's pair partner's)
-// coop-sixlintdown: the body slot a player's scope takes, players 1-6: players 2-6 their own (p - 1); player 1 plays the resident's
-// globals and has no slot, so his is the scope outside any (the partner slot), as every caller spelled it.
-inline int ScopeSlotOf(int player) {
-    return player >= 2 && player <= kMaxPlayers ? player - 1 : kPartnerSlot; // sixlint: player 1's: the default scope (above)
-}
-// R3 S1 (r3-design.md 0R, S-6): player p's slot, players 1-6 (player 1's slot 0: his own record, g_own[0]). ScopeSlotOf keeps its old
-// meaning ("player 1 -> the partner slot") for its callers until each R3 step moves them here; S11 deletes it.
+// R3 S1 (r3-design.md 0R, S-6): player p's slot, players 1-6 (player 1's slot 0: his own record, g_own[0]). (R3 S11, Jep 11-29: the
+// one mapping now; ScopeSlotOf, "player 1 -> slot 1", and the partner slot's name are gone.)
 constexpr int PlayerSlot(int player) {
     return player - 1;
 }

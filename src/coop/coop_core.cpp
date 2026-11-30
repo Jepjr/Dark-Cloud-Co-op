@@ -547,7 +547,14 @@ void SayUnscoped(const char *what, const void *from) {
         }
         std::snprintf(line, sizeof line, "scope: LINT: %s read %s at rva 0x%llx%s\n", what, where, (unsigned long long) (reinterpret_cast<std::uintptr_t>(from) - base),
                       site);
-        std::fputs(line, stderr);
+        // R3 S11 (r3-design.md 0R S-9, Jep 11-29): under the test harness (every dcq copy has DC_QA_STOP_FILE) the line is an assertion's, so
+        // dcq's CRASH pattern makes the run red with no harness line; the shipped exe says it as before and takes the logged fallback (S12
+        // takes that away). The lint folder's line (LintLog, below) is the plain one either way.
+        static const bool asserts = TestEnv("DC_QA_STOP_FILE") != nullptr;
+        char              said[256];
+
+        std::snprintf(said, sizeof said, "%s%s", asserts ? "assertion failed: " : "", line);
+        std::fputs(said, stderr);
         // (R3 S11, Jep 11-29: the lint folder's line also says when, the link tick and whom the game's globals hold: a place read once, at
         // a moment a green run's log no longer shows)
         std::snprintf(line, sizeof line, "scope: LINT: %s read %s at rva 0x%llx at link tick %lld, resident %d%s\n", what, where,
@@ -565,7 +572,7 @@ __attribute__((noinline)) void SayUnscopedTalker(const char *what, const void *f
 
 namespace {
 Partner &OutsideAnyScope() {
-    return g_bodies[kPartnerSlot]; // sixlint: the scope outside any, until R3 S11 (r3-design.md 2.1)
+    return g_bodies[PlayerSlot(2)]; // (the logged fallback: slot 1, as every unscoped read had; R3 S12 gives a zeroed record)
 }
 } // namespace
 
@@ -596,11 +603,11 @@ __attribute__((noinline)) Partner &OddBody() {
 
 __attribute__((noinline)) Combat &UnscopedCombat() {
     SayUnscoped("combat", __builtin_return_address(0));
-    return g_combats[kPartnerSlot]; // sixlint: the scope outside any, until R3 S11 (r3-design.md 2.1)
+    return g_combats[PlayerSlot(2)]; // (the logged fallback, as OutsideAnyScope's; R3 S12 gives a zeroed record)
 }
 
 BodyScope::BodyScope(int slot) : body_(g_body), combat_(g_body_combat) {
-    const int k = slot >= 0 && slot < kMaxPlayers ? slot : kPartnerSlot; // sixlint: the scope outside any (BodyScope's default)
+    const int k = slot >= 0 && slot < kMaxPlayers ? slot : PlayerSlot(2); // (a slot out of range: the logged fallback's, slot 1)
 
     g_body = &g_bodies[k];
     g_body_combat = &g_combats[k];
@@ -1204,8 +1211,8 @@ int coop::PairBodySlot() {
 bool coop::BodyStands(int slot) {
     const Partner &body = g_bodies[slot];
 
-    // sixlint: player 2's body is shown by her own step's flag (g_partner_shown, set before her step: the floor's step runs hers first)
-    return body.chara != nullptr && (body.visible || (slot == kPartnerSlot && g_partner_shown && !Mutated("wall_partner_only")));
+    // (R3 S11: player 2 by number) player 2's body is shown by her own step's flag (g_partner_shown, set before her step: the floor's step runs hers first)
+    return body.chara != nullptr && (body.visible || (slot == PlayerSlot(2) && g_partner_shown && !Mutated("wall_partner_only")));
 }
 
 namespace {
@@ -1259,7 +1266,7 @@ void SeatWalkIntoForTest(float angle, float &lx, float &ly) {
 // What runs once a tick whoever walks (player 1's ring, the prompt step, the test hooks) runs with the partner body alone; what
 // players 3-6 do not do yet (fight, pick up, key picks, their wheel, a steal's arrival) waits for those modules' own per-player waves.
 void Walk() {
-    const bool partner_body = CurSlot() == kPartnerSlot; // sixlint: once a tick (the ring, the prompt step, the test hooks: with the first body)
+    const bool partner_body = BodyPlayer() == 2; // sixlint: once a tick (the ring, the prompt step, the test hooks: with the first body)
     const int  me = BodyPlayer();
     SoundFrom sound_from(CurBody().pos); // coop-soundpt: her step's sounds come from where she stands
     if (partner_body) {
@@ -2703,7 +2710,7 @@ void StepSeatBody(int player, bool playing) {
         static int  put = -1;
         static bool said = false;
         const auto  ailments = [] {
-            const int m1 = UserStatus->cur_chara, m2 = g_bodies[kPartnerSlot].loaded_chara, m3 = g_bodies[2].loaded_chara; // sixlint: a test hook's log (players 1-3's members)
+            const int m1 = UserStatus->cur_chara, m2 = g_bodies[PlayerSlot(2)].loaded_chara, m3 = g_bodies[2].loaded_chara; // (R3 S11, by number: a test hook's log (players 1-3's members))
             char      line[96];
 
             std::snprintf(line, sizeof line, "ailments P1 %d P2 %d P3 %d", (int) UserStatus->ailments[m1], m2 >= 0 ? (int) UserStatus->ailments[m2] : -1,
@@ -2772,7 +2779,7 @@ void StepSeatBody(int player, bool playing) {
     if (static const char *wear = TestEnv("DC_COOP_TEST_SEAT_WEAR"); wear != nullptr && std::atoi(wear) == player && NetplayStateFileLoaded() &&
                                                                      !NetplayStateLoadPending() && UserStatus != nullptr && CurBody().loaded_chara >= 0) {
         static bool done = false;
-        const int   chara = CurBody().loaded_chara, hers = g_bodies[kPartnerSlot].loaded_chara; // sixlint: a test hook's log (player 2's weapon beside the seat's)
+        const int   chara = CurBody().loaded_chara, hers = g_bodies[PlayerSlot(2)].loaded_chara; // (R3 S11, by number: a test hook's log (player 2's weapon beside the seat's))
 
         if (!done && UserStatus->equipped_weapon_slot[chara] >= 0 && hers >= 0 && UserStatus->equipped_weapon_slot[hers] >= 0) {
             done = true;

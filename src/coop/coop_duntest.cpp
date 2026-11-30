@@ -416,9 +416,9 @@ void Kept(std::int64_t clock) {
 
 bool PlaceInScope(); // (below)
 
-// (coop-sixlintdown: the driver's step in its user's own body scope, players 2-6; player 1's run the scope outside any, as before)
+// (coop-sixlintdown: the driver's step in its user's own body scope; R3 S11, Jep 11-29: player 1's his own slot too, not slot 1)
 bool Place() {
-    BodyScope user(ScopeSlotOf(g_test.who));
+    BodyScope user(PlayerSlot(g_test.who));
 
     return PlaceInScope();
 }
@@ -610,7 +610,7 @@ bool PlaceInScope() {
             PutAt(other, there);
             if (other == 1) {
                 CharaMain.SetRotation(0.0f, face, 0.0f);
-            } else if (CurBody().chara != nullptr) {
+            } else if (BodyScope watcher(PlayerSlot(other)); CurBody().chara != nullptr) { // (R3 S11, Jep 11-29: the watcher's own body, by number, as PutAt's)
                 CurBody().chara->frame->SetRotation(0.0f, face, 0.0f);
                 CurBody().heading[0] = sinf(face);
                 CurBody().heading[1] = 0.0f;
@@ -640,6 +640,8 @@ bool PlaceInScope() {
             ahead[0] = sinf(yaw);
             ahead[2] = cosf(yaw);
         } else {
+            BodyScope watcher(PlayerSlot(other)); // (R3 S11, Jep 11-29: the other's own body and camera, by number, as PutAt's)
+
             sceVu0CopyVector(ahead, CurBody().heading);
             // Her camera (independent cameras) need not face along her heading: the way she looks is from her camera's eye to her.
             if (float angle = 0.0f, eye[4] = {0.0f, 0.0f, 0.0f, 1.0f}; CoopPartnerCamera(&angle, eye)) {
@@ -777,7 +779,7 @@ bool PlaceInScope() {
             g_on_gate_held = true;
 
             PutAt(g_test.who, user_at);
-            // (coop-mainreds2: by its own number, PutAt's own scope (ScopeSlotOf): put as "player 2" inside player P's scope, the put took player
+            // (coop-mainreds2: by its own number, PutAt's own scope (PlayerSlot): put as "player 2" inside player P's scope, the put took player
             // 2's slot once PutAt scoped by number (coop-sixlintdown), and player 2 stood on the gate in player 3's place)
             PutAt(on_gate, near_at);
             std::fprintf(stderr, "duntest: player %d stands on gate %s at (%.0f %.0f), the user %.0f from it\n", on_gate, spot->event->name, spot->pos[0],

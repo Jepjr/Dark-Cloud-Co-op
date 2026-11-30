@@ -3838,7 +3838,7 @@ void ArrivalWalkTick() {
         walk_near = 1e9f;
         walk_near_tick = walk_close_tick = -1;
     }
-    BodyScope walker_body(ScopeSlotOf(w.player)); // (coop-samecam: the walker's body; for player 1's, the partner's)
+    BodyScope walker_body(PlayerSlot(w.player)); // (coop-samecam: the walker's body; R3 S11: player 1's walker his own slot, PairStepPlayer's)
     LintSite  site("camera arrival walk");
 
     // (R3 S11, Jep 11-29: no measure while the walker is the game's player (her own walk-in in her floor's scene): its body is the globals,
@@ -3878,7 +3878,7 @@ void ArrivalWalkTick() {
         sceVu0FVECTOR next;
 
         SamplePlace(t.samples[std::min(WalkAt() + 1, t.count - 1)], next);
-        const float *other = w.player != 1 || EntranceWalkByPartner() ? CharaMain.pos : CurBody().pos;
+        const float *other = w.player != 1 || EntranceWalkByPartner() ? CharaMain.pos : g_bodies[PlayerSlot(2)].pos; // (R3 S11, Jep 11-29: player 1's walker holds back from the pair's partner, by number; not his own walker slot)
 
         w.shift += std::hypot(next[0] - other[0], next[2] - other[2]) < kWalkHoldBack ? 1 : 0;
     } else if (w.entrance && holds_back && !recording && !CoopMutate("entrance_trail_close") && w.tick > EntranceWalkDelay() && t.count > 0) {
@@ -3887,7 +3887,7 @@ void ArrivalWalkTick() {
         sceVu0FVECTOR next;
 
         SamplePlace(t.samples[std::min(WalkAt() + 1, t.count - 1)], next);
-        const float *other = w.player != 1 || EntranceWalkByPartner() ? CharaMain.pos : CurBody().pos;
+        const float *other = w.player != 1 || EntranceWalkByPartner() ? CharaMain.pos : g_bodies[PlayerSlot(2)].pos; // (R3 S11, Jep 11-29: player 1's walker holds back from the pair's partner, by number; not his own walker slot)
 
         if (std::hypot(next[0] - other[0], next[2] - other[2]) < kWalkHoldBack) {
             w.tick = t.count + EntranceWalkDelay() - 1;
@@ -3976,7 +3976,7 @@ static void ArrivalStand(int player, float *end) {
     // The other player may stand at or near where play starts (the one there first, not moved since its own arrival): the arriver ends
     // beside it, at its right hand or else its left (the way clear), not inside or behind it (x-floor-join -JoinVisuals: Toan hidden
     // under Xiao, then behind her camera, on her screen).
-    const float *other = player == 1 ? g_bodies[kPartnerSlot].pos : CharaMain.pos; // sixlint: player 1 ends beside the pair's partner
+    const float *other = player == 1 ? g_bodies[PlayerSlot(2)].pos : CharaMain.pos; // (R3 S11, by number: player 1 ends beside the pair's partner)
 
     if (std::hypot(other[0] - end[0], other[2] - end[2]) < (entrance ? 0.5f : 2.5f) * kSpawnDistance) {
         const float side[2] = {cosf(t.end_yaw), -sinf(t.end_yaw)};
@@ -4306,7 +4306,7 @@ bool SeatFormationSpot(int walker, const float *lead, float yaw, float *place, i
     static const float kRight[4] = {-9.0f, 9.0f, -27.0f, 27.0f}; // (his right hand +: walkers 3 to 6)
     float              taken[kMaxPlayers + 1][2] = {};
     int                count = 0;
-    const Partner     &partner = g_bodies[kPartnerSlot]; // sixlint: a floor's entrance: player 2 is second in line (retail's partner spot), 3-6 spread from it
+    const Partner     &partner = g_bodies[PlayerSlot(2)]; // (R3 S11, by number: a floor's entrance: player 2 is second in line (retail's partner spot), 3-6 spread from it)
     const bool         raw = CoopMutate("seat_formation_raw");
 
     taken[count][0] = lead[0];
