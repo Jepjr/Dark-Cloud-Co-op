@@ -71,6 +71,44 @@ bool          g_in_play = false;
 COOP_LOCAL(g_in_play, "this copy's lobby models (presentation)");
 bool          g_in_play_next = false; // (OpenInPlay's word to Open, past Open's own Close)
 COOP_LOCAL(g_in_play_next, "this copy's lobby models (presentation)");
+// coop-lobbystall (Jep's v0.3 playtest 11-30, report 13: "a hiccup when you select the multiplayer lobby from in the game"): where an
+// open's time goes on the game thread, by numbers: the disc reads and the packs' loads (their textures made) of each member.
+struct LoadClock {
+    double disk = 0.0;  // LoadFile, ms
+    double packs = 0.0; // LoadPackData2/3, ms
+};
+LoadClock g_load_clock;
+COOP_LOCAL(g_load_clock, "this copy's lobby models (presentation)");
+double MsSince(std::chrono::steady_clock::time_point t) {
+    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
+}
+int TimedLoadFile(const char *path, u_int *buffer, int *size) {
+    const auto t = std::chrono::steady_clock::now();
+    const int  ok = LoadFile(const_cast<char *>(path), buffer, size);
+    g_load_clock.disk += MsSince(t);
+    return ok;
+}
+// coop-lobbystall: the members still to load. In play, one a game frame (LoadNext from the lobby's step), the lobby's screen up at the
+// press and each well its member's portrait till its model is in; on the title all in the open's frame, as before.
+struct Queue {
+    int    members[kMembers] = {};
+    int    weapons[kMembers] = {};
+    bool   weapon_asked[kMembers] = {};
+    int    count = 0, next = 0, asked = 0, frames = 0;
+    bool   at_once = false; // (the title's, and the twin's: all in one frame)
+    char   list[64] = "";
+    double longest = 0.0; // (the longest one frame's load, ms)
+    int    free_slots = 0, free_staging = 0;
+    std::chrono::steady_clock::time_point opened{};
+};
+Queue g_queue;
+COOP_LOCAL(g_queue, "this copy's lobby models (presentation)");
+int FreeSlots(); // (below, with the in-game open)
+struct PackTimer {
+    std::chrono::steady_clock::time_point t = std::chrono::steady_clock::now();
+    ~PackTimer() { g_load_clock.packs += MsSince(t); }
+};
+
 int Block(int chara) {
     return g_in_play ? kPlayBlocks[chara] : kBlocks[chara];
 }
@@ -367,7 +405,7 @@ void LoadWeapon(Well &well, int chara, const int *asked) {
     BtGetWeaponNamePath2(name, cfg, chara, model_no);
     std::snprintf(path, sizeof path, "commenu/weapon/%s", name);
 
-    if (LoadFile(path, g_lobby_models.pack, &size) == 0 || size <= 0 || size > kPackBytes) {
+    if (TimedLoadFile(path, g_lobby_models.pack, &size) == 0 || size <= 0 || size > kPackBytes) {
         std::fprintf(stderr, "lobby-models: member %d cannot load weapon %s\n", chara, path);
         return;
     }
@@ -375,7 +413,10 @@ void LoadWeapon(Well &well, int chara, const int *asked) {
     CFrame *hand = well.body->frame->SearchFrame((char *) "weapon");
 
     well.weapon->Initialize();
-    well.weapon->LoadPackData3(g_lobby_models.pack, cfg, &well.arena, Block(chara), &well.arena, 1, 0);
+    {
+        PackTimer timed;
+        well.weapon->LoadPackData3(g_lobby_models.pack, cfg, &well.arena, Block(chara), &well.arena, 1, 0);
+    }
 
     if (well.weapon->frame == nullptr || hand == nullptr) {
         std::fprintf(stderr, "lobby-models: member %d (%s) cannot hold %s\n", chara, charaNameTbl[chara], path);
@@ -1147,6 +1188,8 @@ const char *SceneConfig(const char *path) {
 // As coop_party's Load: the member's pack into its own arena and texture block, then its weapon.
 bool Load(int chara, const int *weapon_item) {
     Well &well = g_lobby_models.wells[chara];
+    const auto      started = std::chrono::steady_clock::now();
+    const LoadClock before = g_load_clock;
 
     if (well.body == nullptr) {
         well.body = new CCharacter();
@@ -1176,7 +1219,7 @@ bool Load(int chara, const int *weapon_item) {
         at = std::strchr(at, ';');
         at = at != nullptr ? at + 1 : nullptr;
     }
-    if (LoadFile((char *) path, g_lobby_models.pack, &size) == 0 || size <= 0 || size > kPackBytes) {
+    if (TimedLoadFile(path, g_lobby_models.pack, &size) == 0 || size <= 0 || size > kPackBytes) {
         std::fprintf(stderr, "lobby-models: cannot load %s\n", path);
         return false;
     }
@@ -1202,7 +1245,10 @@ bool Load(int chara, const int *weapon_item) {
     }
     body->InitializeTexAnime(well.tex_anime, 64);
     // The dungeon packs name their configuration base.cfg, a story scene's copy as SceneConfig finds (gedit/<scene>/chara).
-    body->LoadPackData2(g_lobby_models.pack, (char *) (path == charaNameTbl[chara] ? "base.cfg" : SceneConfig(path)), &well.arena, block, &well.arena, 0);
+    {
+        PackTimer timed;
+        body->LoadPackData2(g_lobby_models.pack, (char *) (path == charaNameTbl[chara] ? "base.cfg" : SceneConfig(path)), &well.arena, block, &well.arena, 0);
+    }
 
     if (body->frame == nullptr) {
         std::fprintf(stderr, "lobby-models: %s has no model\n", path);
@@ -1226,8 +1272,11 @@ bool Load(int chara, const int *weapon_item) {
     // the file's IMG textures into the body's block, its motions numbered on from 100 by their set.
     if (const HeroShot &hero = g_hero[chara]; hero.moves != nullptr && hero.moves_cfg != nullptr) {
         size = 0;
-        if (LoadFile((char *) hero.moves, g_lobby_models.pack, &size) != 0 && size > 0 && size <= kPackBytes) {
+        if (TimedLoadFile(hero.moves, g_lobby_models.pack, &size) != 0 && size > 0 && size <= kPackBytes) {
+            {
+            PackTimer timed;
             body->LoadPackData2(g_lobby_models.pack, (char *) hero.moves_cfg, &well.arena, block, &well.arena, 0);
+        }
         }
         const MOTION_INFO *info = hero.motion >= 0 ? body->GetMotionInfo(hero.motion) : nullptr;
 
@@ -1252,7 +1301,7 @@ bool Load(int chara, const int *weapon_item) {
         well.pose_arena.used = 0;
         well.pose_arena.limit = kModelQuads;
         size = 0;
-        if (LoadFile((char *) pose_path, g_lobby_models.pack, &size) != 0 && size > 0 && size <= kPackBytes) {
+        if (TimedLoadFile(pose_path, g_lobby_models.pack, &size) != 0 && size > 0 && size <= kPackBytes) {
             // Into the body's own block: the scene model's face sheet (its eyes' and mouth's frames) joins the body's textures,
             // and its face animations write into the face texture both share by name. Its other textures go unused.
             well.pose->Initialize();
@@ -1269,7 +1318,10 @@ bool Load(int chara, const int *weapon_item) {
             if (show) {
                 EmptyBlock(ShowBlock(chara));
             }
-            well.pose->LoadPackData2(g_lobby_models.pack, (char *) SceneConfig(pose_path), &well.pose_arena, pose_block, &well.pose_arena, 0);
+            {
+                PackTimer timed;
+                well.pose->LoadPackData2(g_lobby_models.pack, (char *) SceneConfig(pose_path), &well.pose_arena, pose_block, &well.pose_arena, 0);
+            }
             if (pose_block != block && !show) {
                 EmptyBlock(pose_block);
             }
@@ -1341,6 +1393,8 @@ bool Load(int chara, const int *weapon_item) {
 
     std::fprintf(stderr, "lobby-models: member %d (%s) loaded: block %#x, %d textures, arena %d of %d quadwords, height %.1f\n", chara,
                  path, block, BlockTextures(block), well.arena.used, kModelQuads, well.height); // (the body's own file: its runs' and swings' motions)
+    std::fprintf(stderr, "lobby-models: member %d took %.1f ms (disc reads %.1f, packs %.1f)\n", chara, MsSince(started),
+                 g_load_clock.disk - before.disk, g_load_clock.packs - before.packs);
     return true;
 }
 
@@ -1713,7 +1767,10 @@ void DrawOrb(const Well &well, const HeroShot &hero, const sceVu0FMATRIX view, c
 
 } // namespace
 
-bool Open(const int members[], int count, const int weapon_items[]) {
+namespace {
+// Open's first part: the old models closed, the dev looks read, the members queued (LoadNext loads them, one a call).
+void OpenBegin(const int members[], int count, const int weapon_items[]) {
+    const auto opened = std::chrono::steady_clock::now();
     Close();
     coop::FacesPrepare(); // (the face sheets read with the models' loads, once: a draw never waits on the disc)
     g_in_play = g_in_play_next; // (in play: the blocks of its own; the title's lobby: the title's)
@@ -1804,22 +1861,20 @@ bool Open(const int members[], int count, const int weapon_items[]) {
         g_lobby_models.pack = reinterpret_cast<u_int *>(new (std::align_val_t{64}) u_char[kPackBytes]);
     }
 
-    int  loaded = 0;
-    char list[64] = "";
-
+    g_load_clock = LoadClock{};
+    g_queue = Queue{};
+    g_queue.opened = opened;
+    g_queue.asked = count;
     for (int i = 0; i < count && i < kMembers; i++) {
-        const int chara = members[i];
-
-        if (chara < 0 || chara >= kMembers || g_lobby_models.wells[chara].loaded) {
-            std::fprintf(stderr, "lobby-models: member %d left out (out of range or twice)\n", chara);
-            continue;
-        }
-        if (Load(chara, weapon_items != nullptr ? &weapon_items[i] : nullptr)) {
-            loaded++;
-            std::snprintf(list + std::strlen(list), sizeof list - std::strlen(list), "%s%d", loaded > 1 ? " " : "", chara);
-        }
+        g_queue.members[g_queue.count] = members[i];
+        g_queue.weapons[g_queue.count] = weapon_items != nullptr ? weapon_items[i] : -1;
+        g_queue.weapon_asked[g_queue.count] = weapon_items != nullptr;
+        g_queue.count++;
     }
+}
 
+// The queue's last load done: the textures counted and the open said (in play, the room it took).
+void OpenSaid() {
     int used = 0;
 
     for (const CTexture &texture : TexManager.textures) {
@@ -1829,10 +1884,52 @@ bool Open(const int members[], int count, const int weapon_items[]) {
             std::fprintf(stderr, "lobby-models: texture %s block %d\n", texture.name, texture.block);
         }
     }
-    g_lobby_models.open = loaded;
-    std::fprintf(stderr, "lobby-models: open %d of %d members (%s), texture slots %d of %d, staging %d of %d quadwords\n", loaded,
-                 count, list, used, kTextureCount, TexManager.buffer_used, TexManager.buffer_size);
-    return loaded > 0;
+    std::fprintf(stderr, "lobby-models: open %d of %d members (%s), texture slots %d of %d, staging %d of %d quadwords\n", g_lobby_models.open,
+                 g_queue.asked, g_queue.list, used, kTextureCount, TexManager.buffer_used, TexManager.buffer_size);
+    std::fprintf(stderr, "lobby-models: open took %.1f ms over %d frames (disc reads %.1f, packs %.1f; the longest frame's load %.1f)\n", MsSince(g_queue.opened),
+                 g_queue.at_once ? 1 : g_queue.frames, g_load_clock.disk, g_load_clock.packs, g_queue.longest);
+    if (g_in_play) {
+        std::fprintf(stderr, "lobby-models: in play: %d models in blocks %s; texture slots free %d -> %d, staging free %d -> %d quadwords\n",
+                     g_lobby_models.open, "142-149", g_queue.free_slots, FreeSlots(), g_queue.free_staging, TexManager.buffer_size - TexManager.buffer_used);
+    }
+}
+} // namespace
+
+int LoadNext() {
+    if (g_queue.next >= g_queue.count) {
+        return -1;
+    }
+    const auto t = std::chrono::steady_clock::now();
+    const int  i = g_queue.next++;
+    const int  chara = g_queue.members[i];
+    int        shown = -1;
+
+    if (chara < 0 || chara >= kMembers || g_lobby_models.wells[chara].loaded) {
+        std::fprintf(stderr, "lobby-models: member %d left out (out of range or twice)\n", chara);
+    } else if (Load(chara, g_queue.weapon_asked[i] ? &g_queue.weapons[i] : nullptr)) {
+        g_lobby_models.open++;
+        std::snprintf(g_queue.list + std::strlen(g_queue.list), sizeof g_queue.list - std::strlen(g_queue.list), "%s%d", g_lobby_models.open > 1 ? " " : "", chara);
+        shown = chara;
+    }
+    g_queue.frames++;
+    g_queue.longest = std::max(g_queue.longest, MsSince(t));
+    if (g_queue.next == g_queue.count) {
+        OpenSaid();
+    }
+    return shown;
+}
+
+bool Loading() {
+    return g_queue.next < g_queue.count;
+}
+
+bool Open(const int members[], int count, const int weapon_items[]) {
+    OpenBegin(members, count, weapon_items);
+    g_queue.at_once = true;
+    while (Loading()) {
+        LoadNext();
+    }
+    return g_lobby_models.open > 0;
 }
 
 void Close() {
@@ -1869,6 +1966,7 @@ void Close() {
         std::fprintf(stderr, "lobby-models: closed %d models\n", closed);
     }
     g_lobby_models.open = 0;
+    g_queue = Queue{}; // (a queue still loading: dropped with the models)
     g_in_play = false;
     RingReset();
 }
@@ -1917,23 +2015,39 @@ bool OpenInPlay(const int members[], int count, std::string &why) {
         }
     }
     g_in_play_next = !TestEnvIs("DC_LOBBY_MUTATE", "play_models_title_blocks");
-    const bool ok = Open(members, count);
-    std::fprintf(stderr, "lobby-models: in play: %d models in blocks %s; texture slots free %d -> %d, staging free %d -> %d quadwords\n",
-                 g_lobby_models.open, g_in_play ? "142-149" : "0x3A-0x3F (the twin's: the title's)", free_slots, FreeSlots(), free_staging,
-                 TexManager.buffer_size - TexManager.buffer_used);
-    if (!ok) {
-        why = "no model loaded";
-        Close();
+    // coop-lobbystall (Jep's v0.3 playtest 11-30, report 13: the lobby "stalls for a split second before opening"): the six models are
+    // queued and loaded one a game frame from the lobby's step (LoadNext), the screen up at the press, each well its member's portrait
+    // till its model is in. Loaded all in the press's frame, that frame held ~175 ms on his PC (each member 3-45 ms: its packs, their
+    // textures made, and its disc reads), every time he opened it. DC_LOBBY_MUTATE=play_models_at_once (the twin): all in the press's
+    // frame, as before.
+    OpenBegin(members, count, nullptr);
+    g_queue.free_slots = free_slots;
+    g_queue.free_staging = free_staging;
+    if (TestEnvIs("DC_LOBBY_MUTATE", "play_models_at_once") || !g_in_play) {
+        g_queue.at_once = true;
+        while (Loading()) {
+            LoadNext();
+        }
+        if (!g_in_play) { // (the twin's title blocks: said as before)
+            std::fprintf(stderr, "lobby-models: in play: %d models in blocks %s; texture slots free %d -> %d, staging free %d -> %d quadwords\n",
+                         g_lobby_models.open, "0x3A-0x3F (the twin's: the title's)", free_slots, FreeSlots(), free_staging,
+                         TexManager.buffer_size - TexManager.buffer_used);
+        }
+        if (g_lobby_models.open == 0) {
+            why = "no model loaded";
+            Close();
+            return false;
+        }
     }
-    return ok;
+    return true;
 }
 
 bool InPlay() {
-    return g_lobby_models.open > 0;
+    return g_lobby_models.open > 0 || Loading();
 }
 
 void DropStateGhosts() {
-    if (g_lobby_models.open > 0 && g_in_play) {
+    if ((g_lobby_models.open > 0 || Loading()) && g_in_play) {
         return;
     }
     int dropped = 0;
@@ -2216,7 +2330,11 @@ void LobbyFace(const Well &well, CCharacter *model, int block, bool first) {
     static const bool off = TestEnvIs("DC_LOBBY_MODELS_MUTATE", "faces_off");
 
     if (first && !off && !well.silhouette) {
+        const auto t = std::chrono::steady_clock::now();
         coop::FacesDraw(model, block, -1, block == ShowBlock(Chara(well)) ? "a lobby scene model" : "a lobby model");
+        if (const double ms = MsSince(t); ms > 5.0) {
+            std::fprintf(stderr, "lobby-models: member %d's face drawn in %.1f ms\n", Chara(well), ms);
+        }
     }
 }
 

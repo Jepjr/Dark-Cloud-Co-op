@@ -5446,6 +5446,11 @@ struct Playing {
     std::string models_why;
     int  row = 0;
     int  frames = 0;
+    std::chrono::steady_clock::time_point pressed{}; // coop-lobbystall: the open's press (its first frames timed from it)
+    std::chrono::steady_clock::time_point drawn{};   // (the last frame's draw)
+    double longest = 0.0;                            // (the longest frame-to-frame gap of the first frames, ms)
+    int    draws = 0;
+    double draw_ms = 0.0;
 };
 Playing g_play;
 COOP_LOCAL(g_play, "this copy's lobby screen and its join picks (before the link: each copy's own)");
@@ -5821,8 +5826,10 @@ bool PlayingOpen() {
     if (Active() || g_play.on || Mutated("ingame_lobby_off")) { // (DC_LOBBY_MUTATE=ingame_lobby_off, the row's twin: nothing opens)
         return false;
     }
+    const auto pressed = std::chrono::steady_clock::now();
     g_play = Playing{};
     g_play.on = true;
+    g_play.pressed = pressed;
     g_play.shared = SplitLobbySpanBegin(); // (a split screen's: the shared screen across the window, the pane-mates held)
     for (int pad = 0; pad < kInputPadCount; pad++) {
         g_play.pad_last[pad] = static_cast<std::uint16_t>(InputGetPad(pad).buttons);
@@ -5831,12 +5838,23 @@ bool PlayingOpen() {
     // the members' models, in the lobby's own blocks, where there is room (else portraits); each seated player's model locked in
     lobbymodels::GameTexturesSaid("before the lobby's models");
     {
-        int members[kSeats];
+        // (coop-lobbystall: loaded one a frame after the press, the seated players' members first: their wells fill first)
+        int  members[kSeats];
+        int  queued = 0;
+        bool taken[kSeats] = {};
+        for (int pass = 0; pass < 2; pass++) {
+            for (int m = 0; m < kSeats; m++) {
+                const bool seated = std::any_of(std::begin(g.seats), std::end(g.seats), [m](const Seat &seat) { return seat.present && seat.pick == m; });
+                if (!taken[m] && (pass == 1 || seated)) {
+                    taken[m] = true;
+                    members[queued++] = m;
+                }
+            }
+        }
         for (int m = 0; m < kSeats; m++) {
-            members[m] = m;
             g.card_state[m] = -1;
         }
-        g_play.models = !Mutated("play_models_off") && lobbymodels::OpenInPlay(members, kSeats, g_play.models_why);
+        g_play.models = !Mutated("play_models_off") && lobbymodels::OpenInPlay(members, queued, g_play.models_why);
         for (int s = 0; s < kSeats && g_play.models; s++) {
             if (g.seats[s].present && g.seats[s].pick >= 0) {
                 lobbymodels::SetLocked(g.seats[s].pick, true);
@@ -5850,6 +5868,8 @@ bool PlayingOpen() {
     const int split = SplitPanePlayers(players);
     std::fprintf(stderr, "lobby: in-game lobby opened by player %d (mode %d, %s, rows %zu)\n", std::max(1, NetplayLocalPlayer()), (int) mode,
                  split > 0 ? ("split screen of " + std::to_string(split)).c_str() : "its own window", PlayRows().size());
+    std::fprintf(stderr, "lobby: in-game open took %.1f ms on the game thread\n",
+                 std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - pressed).count());
     return true;
 }
 
@@ -5894,6 +5914,19 @@ void PlayingStep() {
         return;
     }
     g_play.frames++;
+#if DC_LOBBY_MODELS
+    // coop-lobbystall: the next member's model, one a frame; a seated player's member locked in as it comes
+    if (g_play.models) {
+        if (const int m = lobbymodels::LoadNext(); m >= 0) {
+            for (const Seat &seat : g.seats) {
+                if (seat.present && seat.pick == m) {
+                    lobbymodels::SetLocked(m, true);
+                    break;
+                }
+            }
+        }
+    }
+#endif
     if (g_play.frames == 1) {
         g.note.clear();
         g.note_frames = 0;
@@ -5998,6 +6031,27 @@ void PlayingDraw() {
     if (!g_play.on) {
         return;
     }
+    // coop-lobbystall: the open's stall, by numbers: the press to the screen's first frame, and the longest gap between its first 30 frames
+    // (the press's own frame and the faces built at the first draws included)
+    if (const auto now = std::chrono::steady_clock::now(); g_play.draws < 30) {
+        const double since = std::chrono::duration<double, std::milli>(now - (g_play.draws == 0 ? g_play.pressed : g_play.drawn)).count();
+        g_play.longest = std::max(g_play.longest, since);
+        if (since > 34.0) { // (past a 30 Hz frame: which frame, and how much of it the lobby's own draw before it took)
+            std::fprintf(stderr, "lobby: in-game open: frame %d after the press took %.1f ms (the lobby's draw before it %.1f ms)\n", g_play.draws, since,
+                         g_play.draw_ms);
+        }
+        if (g_play.draws == 0) {
+            std::fprintf(stderr, "lobby: in-game first frame %.1f ms after the press\n", since);
+        }
+        g_play.drawn = now;
+        if (++g_play.draws == 30) {
+            std::fprintf(stderr, "lobby: in-game open: longest frame %.1f ms from the press through its first 30 frames\n", g_play.longest);
+        }
+    }
+    struct DrawTimer { // (this draw's own time, for the next frame's line)
+        std::chrono::steady_clock::time_point t = std::chrono::steady_clock::now();
+        ~DrawTimer() { g_play.draw_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count(); }
+    } draw_timer;
     const std::vector<PlayRow> rows = PlayRows();
     int                        players[kSplitMaxViews] = {};
     SplitPanePlayers(players);
@@ -6008,6 +6062,11 @@ void PlayingDraw() {
     PlayingSeatHere();
     const int alpha = 128;
 
+    const auto part_at = [] { return std::chrono::steady_clock::now(); };
+    const auto part_ms = [](std::chrono::steady_clock::time_point a, std::chrono::steady_clock::time_point b) {
+        return std::chrono::duration<double, std::milli>(b - a).count();
+    };
+    const auto t0 = part_at();
     setbilinear(1);
     Fill(-400, -40, 1440, 560, kBlack, 128); // (the view replaced, the widest window's too: the game and its menu are under it)
     if ((g.guest || g.local_only) && ConnOld()) {
@@ -6018,9 +6077,11 @@ void PlayingDraw() {
     } else {
         DrawHeader(alpha);
     }
+    const auto t1 = part_at();
     for (int s = 0; s < kSeats; s++) {
         DrawSeat(s, alpha);
     }
+    const auto t2 = part_at();
     bool stepped[kSeats] = {};
     for (int s = 0; s < kSeats; s++) {
         const int  member = SlotMember(s);
@@ -6030,11 +6091,16 @@ void PlayingDraw() {
         }
         DrawSlot(s, alpha, step);
     }
+    const auto t3 = part_at();
     if (!ConnOld()) {
         // coop-connpanel (Jep 11-21: "mimics the pre-game lobby almost exactly"): its hints and note windows, the code window
         DrawHints(alpha);
         DrawNote(alpha);
         DrawCodePopup(alpha);
+        if (const auto t4 = part_at(); part_ms(t0, t4) > 10.0 && g_play.draws <= 30) {
+            std::fprintf(stderr, "lobby: in-game draw %.1f ms: header %.1f, seats %.1f, slots %.1f, hints %.1f\n", part_ms(t0, t4), part_ms(t0, t1),
+                         part_ms(t1, t2), part_ms(t2, t3), part_ms(t3, t4));
+        }
         for (int s = 0; s < kSeats; s++) {
             LayoutPart("seat" + std::to_string(s + 1), kLeft + s * kPitch, kSeatY, kColumn, kSeatH);
         }

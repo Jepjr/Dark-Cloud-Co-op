@@ -60,7 +60,11 @@ void DemoDraw(int fade);
 void DemoClose();
 // coop-ingamelobby stage 2: the in-game lobby's models, in blocks of their own (142-149), opened only where the texture table and the
 // staging buffer hold them beside the game's (false: why said, each well its member's portrait); Close empties them. InPlay: open now.
+// coop-lobbystall: in play the members are queued in the order given (the seated players' members first) and loaded one a call of
+// LoadNext (the lobby's step, once a game frame): it returns the member loaded (-1: none this call); Loading while any is left.
 bool OpenInPlay(const int members[], int count, std::string &why);
+int  LoadNext();
+bool Loading();
 bool InPlay();
 // After a state another copy sent was applied (its texture rebuild): an in-game lobby's textures of that copy's dropped here.
 void DropStateGhosts();
