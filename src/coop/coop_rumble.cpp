@@ -6,6 +6,7 @@
 #include "coop/coop_audio.hpp"
 #include "coop/coop.hpp"
 #include "coop/coop_core.hpp"
+#include "coop/coop_player.hpp" // coop-p12sweep4: ResidentPlayer
 #include "coop/coop_worlds.hpp"
 #include "coop/netplay.hpp"
 
@@ -37,12 +38,20 @@ COOP_LOCAL(g_said_owner, "this copy's controller motors (IO)");
 
 // The player the game's own walker (Chara, CharaMain) is on this copy: player 1 together; apart, this copy's player;
 // while her town event runs on the game's pad (CoopWorldsP2Drives), player 2 (R3 S7b: the event's starter, players 2-6).
+// coop-p12sweep4 (the class "the game's player is player 1", GamePlayerIndex's rule): together it was player 1 on every copy, so in a group
+// player 2 leads (player 1 gone from the floor) the game's own blows on the game's player (retail's BtCheckDamageProc on the game pad) shook
+// nobody: the leader's copy took them for player 1's, who was not there. Now the player the game's globals play (ResidentPlayer: player 1, a
+// group's leader, a story taker). DC_COOP_MUTATE=rumble_walker_one (twin): player 1, as before.
 int WalkerPlayer(int local) {
     if (CoopWorldsP2Drives()) {
         return CoopWorldsEventPadPlayer();
     }
+    if (CoopWorldsApart()) {
+        return local;
+    }
+    const int resident = coop::ResidentPlayer();
 
-    return CoopWorldsApart() ? local : 1;
+    return resident >= 1 && resident <= coop::kMaxPlayers && !coop::Mutated("rumble_walker_one") ? resident : 1;
 }
 
 // The send's line, when what goes out (or where) changes.
@@ -72,6 +81,14 @@ void CoopRumbleTestStep(bool linked, int local) {
 
     if (t.job != TestJobGeneration()) { // (a warm pair's job: its own switch, counted afresh)
         t = Test{TestJobGeneration(), TestEnvInt("DC_COOP_TEST_RUMBLE_ALONE", 0)};
+    }
+    // (coop-p12sweep4: DC_COOP_TEST_RUMBLE_LINKED=N: every N sends while linked, the same blow on the game pad, every copy alike)
+    static const int linked_every = TestEnvInt("DC_COOP_TEST_RUMBLE_LINKED", 0);
+    static int       linked_sends = 0;
+
+    if (linked && linked_every > 0 && ++linked_sends % linked_every == 0) {
+        std::fprintf(stderr, "coop-rumble: test: copy of p%d, linked, the game pad's blow (1 230 22) at link tick %lld\n", local, (long long) NetplayLinkTick());
+        GamePad.SetVibration(1, 0xE6, 0x16);
     }
     if (t.every <= 0) {
         return;

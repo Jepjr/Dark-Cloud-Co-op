@@ -21,6 +21,7 @@
 #include "coop/netplay.hpp"
 #include "coop/netplay_cmd.hpp" // coop-localmenu
 #include "coop/coop_prompt.hpp" // coop-mergeload: PromptChangePlayer
+#include "coop/coop_player.hpp" // coop-p12sweep4: ResidentPlayer
 #include "coop/coop_members.hpp" // coop-notoan: SetMember
 #include "coop/netplay_hello.hpp"  // coop-joinfix: NetplayTestSettingFlip
 #include "camera.hpp"
@@ -799,8 +800,29 @@ void NetplayTestMemberAt(std::int64_t tick) {
                  took ? "taken" : "refused", (int) UserStatus->cur_chara);
 }
 
+// coop-p12sweep4 test hook (DC_COOP_TEST_PAGE_PICK=T:M): at lockstep link tick T (once), on a floor out of any event, the game's player's
+// Characters page Cross on member M, as battlemenu's BattleMenuCharaKey takes it: the co-op asks first (MenuCharaAsks: another player holds M,
+// a trade asked, the member kept), else the change, as the page's load makes it (PromptChangePlayer). Every copy that has it, alike.
+void NetplayTestPagePick(std::int64_t tick) {
+    static const char *spec = TestEnv("DC_COOP_TEST_PAGE_PICK");
+    static bool        done = false;
+    long long          at = 0;
+    int                member = 0;
+
+    if (spec == nullptr || done || std::sscanf(spec, "%lld:%d", &at, &member) != 2 || tick < at || BtEventMode != 0 || UserStatus == nullptr) {
+        return;
+    }
+    done = true;
+    const bool asks = coop::MenuCharaAsks(member);
+    const bool took = !asks && coop::PromptChangePlayer(member);
+
+    std::fprintf(stderr, "coop: test: the game's player's Characters page picks member %d at link tick %lld: %s, the game's player %d (player %d)\n", member,
+                 (long long) tick, asks ? "asked of its holder" : took ? "taken" : "refused", (int) UserStatus->cur_chara, coop::ResidentPlayer());
+}
+
 void NetplayTestTick(std::int64_t tick) {
     NetplayTestMemberAt(tick); // coop-p1toan
+    NetplayTestPagePick(tick); // coop-p12sweep4
     TestCommands(tick);
     PoisonAt(tick);
     MapItemDrop(tick); // coop-itemdot

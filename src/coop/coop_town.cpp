@@ -13119,9 +13119,9 @@ static void WarpLightTrace() {
     const char *as = "hidden";
     float       body[3] = {toan[0], toan[1], toan[2]};
 
-    if (leaver == NetplayOwnPlayer() && !(leaver == 2 && CoopTownSkinsToan())) {
+    if (leaver == NetplayOwnPlayer() && !(leaver >= 2 && CoopTownSkinsToan())) { // (coop-p12sweep4: any joiner, players 2-6)
         as = "toan";
-    } else if (CCharacter *b = leaver == 2 ? WarpLeaverBody(2) : nullptr; b != nullptr) {
+    } else if (CCharacter *b = leaver >= 2 ? WarpLeaverBody(leaver) : nullptr; b != nullptr) {
         sceVu0FVECTOR at;
 
         b->GetPosition(at);

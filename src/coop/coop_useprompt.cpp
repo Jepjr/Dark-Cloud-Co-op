@@ -1103,7 +1103,28 @@ std::uint16_t UsePromptHeldAfter(int player) {
     return g_held_after[player - 1];
 }
 
+// coop-p12sweep4 test hook (DC_COOP_TEST_HOLD_PROMPT=P:T): at link tick T or after, once, player P's own prompt opens with the floor's first
+// message (as a door's script shows one beside the game: ScriptMessagePrompt), on every copy alike in P's own step, and stays up until P's
+// Cross: a row's "one player's question held" while the world plays on (the hit and ailment step's rule).
+static void HoldPromptTest(int player) {
+    static const char *const spec = TestEnv("DC_COOP_TEST_HOLD_PROMPT");
+    static bool              done = false;
+    int                      who = 0;
+    long long                at = 0;
+
+    if (spec == nullptr || done || std::sscanf(spec, "%d:%lld", &who, &at) != 2 || who != player || NetplayLinkTick() < at) {
+        return;
+    }
+    for (int mes = 0; mes < 200 && !done; mes++) {
+        if (!Message(mes).empty() && ScriptMessagePrompt(player, mes)) {
+            done = true;
+            std::fprintf(stderr, "coop: test: player %d's prompt held open (message %d) at link tick %lld\n", player, mes, (long long) NetplayLinkTick());
+        }
+    }
+}
+
 bool StepUsePrompt(int player, const InputPadState &pad) {
+    HoldPromptTest(player);
     g_who = player;
 
     std::uint16_t pressed = pad.buttons & ~Cur().held;

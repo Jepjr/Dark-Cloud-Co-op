@@ -10,6 +10,7 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <optional> // coop-p12sweep4: the wear hook's body scope
 #include <cstring>
 
 #include "mainselect.hpp" // coop-gameover: DebugMode (the test hook)
@@ -1287,8 +1288,20 @@ void WearParityTick() {
     up = -1;
 
     for (const auto &[name, fraction] : {std::pair{"tenth", 0.1f}, std::pair{"twentieth", 0.05f}, std::pair{"break", 0.0f}}) {
-        for (int player = 1; player <= 2; player++) { // sixlint: a test hook's pair (player 1 and the partner body in scope)
-            const int    chara = player == 1 ? UserStatus->cur_chara : CurBody().loaded_chara;
+        // (coop-p12sweep4: every player 1-6: the game's player's (ResidentPlayer) by retail's wear, each other player whose body plays here by
+        // its body's, in its own scope; it was player 1 and the body in scope)
+        for (int player = 1; player <= kMaxPlayers; player++) {
+            const bool resident = player == ResidentPlayer();
+
+            if (!resident && !(PlayerBodyPlays(player) && g_bodies[PlayerSlot(player)].loaded_chara >= 0)) {
+                continue;
+            }
+            std::optional<BodyScope> body;
+
+            if (!resident) {
+                body.emplace(PlayerSlot(player));
+            }
+            const int    chara = resident ? UserStatus->cur_chara : CurBody().loaded_chara;
             WEAPON_HAVE *weapon = &UserStatus->chara_weapons[chara][(int) UserStatus->equipped_weapon_slot[chara]];
             const WEAPON_HAVE kept = *weapon;
             const s8          slot = UserStatus->equipped_weapon_slot[chara];
@@ -1299,7 +1312,7 @@ void WearParityTick() {
             const int   item = weapon->item_no;
 
             DngMessMan.message = 0;
-            const int result = player == 1 ? BattleSubWeaponDmg(1.0f, 0) : PartnerWeaponWear(1.0f, 0);
+            const int result = resident ? BattleSubWeaponDmg(1.0f, 0) : PartnerWeaponWear(1.0f, 0);
             const WEAPON_HAVE &now = UserStatus->chara_weapons[chara][(int) UserStatus->equipped_weapon_slot[chara]];
 
             std::fprintf(stderr, "coop-parity: wear %s player %d (member %d): result %d, message %d, durability %.2f -> %.2f, item %d -> %d\n", name,
