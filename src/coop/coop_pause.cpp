@@ -347,7 +347,13 @@ void PauseTick(const InputPadState &one_in, const InputPadState &two_in) {
     // Linked: each player's own agreed pad (the menus' routed pads hand port 1 to player 2 while her menu is open).
     InputPadState one = one_in, two = two_in;
 
-    NetplayPlayerPad(1, one);
+    // v03pt2 G9b: apart with no link, player 1's place is this copy's own player's (it stayed: see the pause's move below), so its pad is
+    // that player's own agreed pad (NetplayAgreedPad: its controller, or the solo tick's while it records). It read the game's routed port,
+    // which gives nothing on a copy apart that is not recording: a stayer's Start never reached its pause. DC_COOP_MUTATE=apart_pause_pad_none
+    // (twin): the routed port, as before.
+    if (!NetplayPlayerPad(1, one) && !Mutated("apart_pause_pad_none")) {
+        NetplayAgreedPad(CoopWorldsApart() && NetplayOwnPlayer() >= 1 ? NetplayOwnPlayer() : 1, one);
+    }
     NetplayPlayerPad(2, two);
 
     bool start[kMaxPlayers] = {(one.buttons & kInputStart) != 0, (two.buttons & kInputStart) != 0};
@@ -368,6 +374,28 @@ void PauseTick(const InputPadState &one_in, const InputPadState &two_in) {
         DeathMenuStep();
     }
 
+    // v03pt2 G9b (item 9 on floors): apart with no link (it stayed: the split made its own player this copy's game player), this copy's own player's pause is player
+    // 1's place here (its pad is the game's port, its body the game's player): a pause it had in its own place (players 2-6's) goes on
+    // there. It was left in a place no body is in ("leaves the pause (away)") and its Start never reached it. DC_COOP_MUTATE=apart_pause_left
+    // (twin): left, as before.
+    if (const int own = NetplayOwnPlayer(); own >= 2 && own <= kMaxPlayers && g_pause.paused[own - 1] && !NetplayLinkUp() && CoopWorldsApart() &&
+                                            !Mutated("apart_pause_left")) {
+        g_pause.paused[0] = true;
+        g_pause.prev_start[0] = g_pause.prev_start[own - 1];
+        g_pause.paused[own - 1] = false;
+        std::printf("coop-pause: P%d's pause goes on as this copy's own player's (apart)\n", own);
+    }
+
+    // v03pt2 G9b (item 9 on floors: someone else's doing never ends a player's own pause). A game task on the floor (the other's Escape or
+    // exit fade, the tick or two before the split on every linked copy; the stay's own change of player after it; a chest, an event) is no
+    // pause of anyone's own: the pauses stay, the world simply not held through it. It ended every pause ("pauses end"), so a stayer came
+    // back unpaused under the other's leaving. Off the floor (this copy left it) they end, as before. DC_COOP_MUTATE=floor_task_ends_pauses
+    // (twin): any task ended them, as before.
+    if (mode == kDungeonMode && !OnFloor() && AnyPaused() && !Mutated("floor_task_ends_pauses")) {
+        Hold(false);
+        PresentTestTick(false);
+        return;
+    }
     if (!OnFloor()) {
         // Off the floor (or the game's own tasks: a chest, an event, retail's menu) nobody is paused here.
         if (AnyPaused()) {
