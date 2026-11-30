@@ -508,16 +508,24 @@ bool Begin(const NetplayHello &mine) {
     const bool rejoin = (NetSessionNow() == NetSession::Rejoining || (LinkPeer().peer_hello.first_link != 0 && g_links_up >= 1)) &&
                         !NetplayMutated("rejoin_by_resync");
 
+    // coop-v03pt2-g1b: in every mode the stayer plays in: on a dungeon floor too (not only her floor merge, floor_join), a new copy
+    // lands on his floor by a checkpoint of it and his state set, as stayer_floor's merge does. Before, with no checkpoint left from
+    // the drop (he was in a menu or a question as she went: the leave checkpoint takes plain play only), it went by the plain resync
+    // and parted at every checksum after. DC_NETPLAY_MUTATE=rejoin_floor_by_resync (twin): the town alone, as before.
+    const bool rejoin_floor = rejoin && mode == GAME_MODE_DUNGEON && UserStatus != nullptr && !NetplayMutated("rejoin_floor_by_resync");
+
     if (rejoin) {
-        std::fprintf(stderr, "catchup: player %d came back as a new copy: the link goes by a place checkpoint and this game's state set\n", peer_player);
+        std::fprintf(stderr, "catchup: player %d came back as a new copy: the link goes by a %s checkpoint and this game's state set\n", peer_player,
+                     rejoin_floor ? "floor" : "place");
     }
     if (scene_send && g_solo.on) {
         g_solo = Solo{}; // (a checkpoint of an earlier floor: not where the scene is)
     }
-    if (SendsState() && !g_solo.on && !g_solo.replay && (CoopWorldsApart() || SourceIsJoiner() || rejoin) &&(mode == GAME_MODE_EDIT || her_floor || stayer_floor || scene_send) &&
-        (CoopPlainPlay() || g_link.source != 1 || scene_send || stayer_floor) && Catchup() && SnapshotJoinOn() && SnapshotJoinHere() && !NetplayMutated("no_place_checkpoint") &&
+    if (SendsState() && !g_solo.on && !g_solo.replay && (CoopWorldsApart() || SourceIsJoiner() || rejoin) &&
+        (mode == GAME_MODE_EDIT || her_floor || stayer_floor || scene_send || rejoin_floor) &&
+        (CoopPlainPlay() || g_link.source != 1 || scene_send || stayer_floor || rejoin_floor) && Catchup() && SnapshotJoinOn() && SnapshotJoinHere() && !NetplayMutated("no_place_checkpoint") &&
         !NetplayMutated("no_catchup")) {
-        Checkpoint(her_floor || stayer_floor || scene_send ? UserStatus->cur_floor : -1, false, true);
+        Checkpoint(her_floor || stayer_floor || scene_send || rejoin_floor ? UserStatus->cur_floor : -1, false, true);
         if (g_solo.due) {
             g_solo.on = true;
             g_link.tick = 0;

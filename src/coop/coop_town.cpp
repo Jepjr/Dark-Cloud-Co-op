@@ -10385,9 +10385,30 @@ static void TownTraceAll() {
     }
 }
 
+// coop-v03pt2-g1b test hook (DC_COOP_TEST_TOWN_MEMBER=<player>:<member>@<link tick>, players 1-6): at that link tick in a town, on every
+// copy alike, that player holds that member, as a change on a floor (his ring, a trade) leaves it when the players come back to a town:
+// the members' record keeps it while the town's game player stays retail's Toan (coop_prompt's member restore). Once.
+void TownMemberForTest() {
+    static const char *spec = TestEnv("DC_COOP_TEST_TOWN_MEMBER");
+    static bool        done = false;
+
+    if (spec == nullptr || done || std::strchr(spec, ':') == nullptr || std::strchr(spec, '@') == nullptr ||
+        NetplayLinkTick() < std::atoll(std::strchr(spec, '@') + 1)) {
+        return;
+    }
+    done = true;
+    const int  player = std::atoi(spec);
+    const int  member = std::atoi(std::strchr(spec, ':') + 1);
+    const bool took = coop::SetMember(player - 1, member, coop::MemberWhy::kTest);
+
+    std::fprintf(stderr, "coop-town: test: player %d holds member %d in town at link tick %lld: %s\n", player, member, (long long) NetplayLinkTick(),
+                 took ? "taken" : "refused");
+}
+
 void CoopTownStep() {
     struct TraceAfter { ~TraceAfter() { TownTraceAll(); } } trace_after; // coop-samerules (every way out of the step)
     BodiesGroundLightAtEnd lit; // coop-bodylight
+    TownMemberForTest(); // coop-v03pt2-g1b (tests)
     coop::BagSizeStep(); // coop-bags
     coop::FishPoolsStep(); // coop-fishpools: the save's fishing record as the setting and the players in the game are now
     EventPointsForTest(); // coop-pt1106-batch

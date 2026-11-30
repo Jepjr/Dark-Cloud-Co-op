@@ -116,7 +116,7 @@ void SayRawParts(const char *what, long long tick, const std::uint32_t *parts, s
 // Test hook (DC_COOP_TEST_REGISTRY_POKE=<name>@<tick>, on one copy): at that tick's checksum this copy alone flips the first byte of
 // that shared raw block (a block summed by its bytes), once, so the compare parts on it alone (test_stateregistry's step 4 case).
 // "<name>@down": at this copy's link going down instead (called with tick -2): the copy's play alone moved the block on, as a
-// rejoining new copy finds it (test_playseatfree's DCO-528).
+// rejoining new copy finds it (test_playseatfree's DCO-554).
 void TestPokeRaw(long long tick);
 
 // A sum_raw's hash: FNV-1a over each field it adds (field by field: no padding read).
