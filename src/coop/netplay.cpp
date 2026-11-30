@@ -1648,8 +1648,8 @@ void Route(bool presses_done) {
     // player) is hers, and his reaches nothing while he watches (there is no partner of his on the floor yet).
     // (The handover is in the state set: the same on both copies, a catch-up's replay included.)
     // (coop-stage4 4e part 2: so too her own talk or event carried through her merge, till its swap)
-    // swapduel: so too a Toan story scene she plays for player 1 (CoopWorldsStoryOwner: the roles swapped for it).
-    if ((CoopWorldsSceneOwner() == 2 || CoopTownSwapDeferred() || CoopWorldsStoryOwner() == 2)) {
+    // (a Toan story scene another player plays for the game's player: below, for any player)
+    if (CoopWorldsSceneOwner() == 2 || CoopTownSwapDeferred()) {
         g_link.routed[0] = two;
         g_game_pad_player = 2; // coop-scriptmenus
         g_link.routed[1] = Neutral();
@@ -1658,12 +1658,6 @@ void Route(bool presses_done) {
         if (defer_cross && CoopTownSwapDeferred() && !CoopWorldsApart() && g_link.tick % 30 < 4) { // (read through once together: apart it would only start her talk again)
             g_link.routed[0].buttons |= kInputCross;
         }
-    }
-    // swapduel test hook (DC_WORLDS_TEST_STORY_CROSS=1, x-story-role, both copies alike): a Cross every 8 ticks on the game's pad while
-    // a dungeon event plays (its text; game.qte_always_win wins its duel), so a row's scene reaches its end.
-    static const bool story_cross = TestEnvOn("DC_WORLDS_TEST_STORY_CROSS");
-    if (story_cross && mode == GAME_MODE_DUNGEON && BtEventMode != 0 && g_link.tick % 8 < 3) {
-        g_link.routed[0].buttons |= kInputCross;
     }
     // coop-localmenu stage 3a: a player in a menu of their own copy (the bit, the same on every copy) reaches the world with
     // nothing; the menu's engine reads their agreed pad itself.
@@ -1686,6 +1680,25 @@ void Route(bool presses_done) {
 
         g_link.routed[0] = rests ? Neutral() : g_link.synced[r - 1];
         g_game_pad_player = r; // coop-scriptmenus
+    }
+    // swapduel: a Toan story scene another player plays for the game's player (CoopWorldsStoryTaker: the roles swapped for it): the game's
+    // pad is that player's, its own port (player 2's) at rest; players 3-6's bodies are held by Walk.
+    // coop-p12sweep: any player (it was player 2's alone: CoopWorldsStoryOwner() == 2), after a group's leader's routing (the scene's taker
+    // plays the game's player in its place), a menu or presentation of its own at rest as the leader's.
+    if (const int s = CoopWorldsStoryTaker(); s >= 2 && s <= coop::kMaxPlayers) {
+        const bool rests = coop::PlayerPresenting(s) || coop::PlayerInMenu(s, coop::kActorMenuLocal);
+
+        g_link.routed[0] = rests ? Neutral() : g_link.synced[s - 1];
+        g_game_pad_player = s; // coop-scriptmenus
+        if (s == 2) { // (port 1 routes player 2's pad alone)
+            g_link.routed[1] = Neutral();
+        }
+    }
+    // swapduel test hook (DC_WORLDS_TEST_STORY_CROSS=1, x-story-role, both copies alike): a Cross every 8 ticks on the game's pad while
+    // a dungeon event plays (its text; game.qte_always_win wins its duel), so a row's scene reaches its end.
+    static const bool story_cross = TestEnvOn("DC_WORLDS_TEST_STORY_CROSS");
+    if (story_cross && mode == GAME_MODE_DUNGEON && BtEventMode != 0 && g_link.tick % 8 < 3) {
+        g_link.routed[0].buttons |= kInputCross;
     }
     NetplayTestPad(g_link.tick, g_link.routed[0]);
     g_player_pressed[0] = pressed_one; // coop-atlacross

@@ -409,7 +409,8 @@ void MembersSelfTest() {
     if (expected >= 0 && scope == nullptr && nowUnitNow != body) {
         shadow = 100 + nowUnitNow;
     }
-    for (int p = 2; p < kMaxPlayers && shadow == -2; p++) {
+    // (coop-p12sweep: not through a role swap: a Toan story scene's taker 3-6 holds the old game's player's member in its body for it)
+    for (int p = 2; p < kMaxPlayers && shadow == -2 && !roles; p++) {
         if (g_member_of[p] >= 0 && ActorChara(p) >= 0 && ActorChara(p) != g_member_of[p]) {
             shadow = p * 10 + ActorChara(p);
         }

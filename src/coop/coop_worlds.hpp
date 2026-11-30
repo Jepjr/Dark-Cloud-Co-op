@@ -547,8 +547,9 @@ bool CoopWorldsPartnerStandsInScene();
 bool CoopWorldsArrivingApart();
 
 // coop-cutscenejoin: player 1's copy, as a join by its state begins on a floor player 2 arrived on: she is to stand where
-// her copy last said she stands (her arrival's end), not beside him (coop::Partner::arrive_floor).
-void CoopWorldsArriverStand();
+// her copy last said she stands (her arrival's end), not beside him (coop::Partner::arrive_floor). coop-p12sweep: arriver, the player
+// the join brings in (CatcherPlayer: 2-6; its own slot's record, its own presence's stand).
+void CoopWorldsArriverStand(int arriver);
 
 // coop-dungeonjoin: player 2's copy, as a floor merge by its state begins (it was on the floor first): her member, the game's
 // player, becomes the partner where she stands (her camera kept), player 1's member the player where his copy last said he
@@ -679,13 +680,17 @@ int CoopWorldsSceneOwner();
 namespace coop {
 struct StoryRole {
     int due;       // 1 while the scene plays
-    int owner;     // the player who plays Toan for it (1: player 1 switched)
-    int p1_member; // player 1's member before it
+    int owner;     // the player who plays Toan for it (from: the game's player switched)
+    int p1_member; // the game's player's member before it (the owner's body holds it while the roles are swapped)
     int script;    // the event
+    int from;      // coop-p12sweep: the game's player before it (ResidentPlayer: player 1, or its group's leader)
 };
 extern StoryRole g_story_role;
 } // namespace coop
 int CoopWorldsStoryOwner();
+// coop-p12sweep: the story owner while the roles are swapped for it (another player than the game's player before it took Toan: its pad the
+// game's, its own body the old game's player's member, held), else 0.
+int CoopWorldsStoryTaker();
 // R3 S9b (Jep): on a floor, the player this copy's group's game globals play when player 1 is not in the group (its leader: the group's lowest
 // player, NetplayGroupResident), since the tick it took them (every copy of the group on one tick; in the state set), else 0. The game's pad is
 // that player's (NetplayRoute) and its own body is neither stepped nor drawn.

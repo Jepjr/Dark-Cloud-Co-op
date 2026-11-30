@@ -482,6 +482,7 @@ struct State {
         float pos[3] = {};
         float yaw = 0.0f;
         int   chara = -1;
+        int   player = 0; // coop-p12sweep: whose presence said it (the sender)
     } peer_floor_stand;
     bool                                  sent_ready = false;
 
@@ -7131,6 +7132,7 @@ bool CoopWorldsReceive(std::uint32_t magic, const void *data, int size) {
         OtherRow().peer_stand.set = message.has_pos == 1;
         g_state.peer_floor_stand.set = message.has_pos == 2; // coop-dungeonjoin
         g_state.peer_floor_stand.zone = OtherRow().peer;
+        g_state.peer_floor_stand.player = from;
         g_state.peer_floor_stand.pos[0] = message.pos[0];
         g_state.peer_floor_stand.pos[1] = message.pos[1];
         g_state.peer_floor_stand.pos[2] = message.pos[2];
@@ -15113,9 +15115,13 @@ static bool FloorRolesSwap(int partner_member, int member, sceVu0FVECTOR at, flo
 //     game's pad is that player's (NetplayRoute, CoopWorldsStoryOwner) until the scene is over; then the roles swap back,
 //     each character where the scene left it;
 //   - nobody plays Toan: player 1 is switched to Toan for the scene (the character-limited rule's), and back after.
-// The partner slot (CurBody()) is player 2's alone today: a third player who plays Toan is found by the table (ZoneMemberOf),
-// logged, and the switch is used for them until the slot is per player. DC_WORLDS_MUTATE=story_role_off (twin): no role
-// change (held short of the crash, in CoopWorldsHoldStandInStory).
+// DC_WORLDS_MUTATE=story_role_off (twin): no role change (held short of the crash, in CoopWorldsHoldStandInStory).
+// coop-p12sweep (the class coop-menuresident listed: "the other player is player 2's slot"): the swap was player 2's body's alone and the
+// game's player always player 1. A player 3-6 who played Toan was logged and player 1 switched to Toan as well: two Toans on the floor, the
+// scene's Toan not the player who plays him. Now the game's player is whoever it is (ResidentPlayer: player 1, or a group's leader), the
+// holder any other player on the floor, by its own body (its slot, PlayerSlot(holder)); its pad the game's (NetplayRoute), its body the old
+// game's player's member, held where it stood (SeatMember, Walk). DC_WORLDS_MUTATE=story_role_slot_two (twin): player 2's body alone, the
+// game's player switched for any other holder, as before.
 namespace coop {
 StoryRole g_story_role;
 COOP_SHARED(g_story_role);
@@ -15152,6 +15158,12 @@ int CoopWorldsStoryOwner() {
     return coop::g_story_role.due != 0 && On() && mode == GAME_MODE_DUNGEON ? coop::g_story_role.owner : 0;
 }
 
+int CoopWorldsStoryTaker() {
+    const int owner = CoopWorldsStoryOwner();
+
+    return owner != 0 && owner != coop::g_story_role.from ? owner : 0;
+}
+
 namespace {
 
 bool StoryNeedsToan(int script_no) {
@@ -15170,21 +15182,22 @@ bool StoryNeedsToan(int script_no) {
 // The roles change for story event script_no that needs Toan while the game's player is another member. True: done (the event
 // starts with Toan as the game's player); false: it could not be done (logged).
 bool StoryTakeToan(int script_no) {
-    // (R3 lane D, Jep 11-28: the story role's swap is player 2's, the partner slot (the note above: "player 2's alone today"); its FloorRolesSwap and
-    // its reads run in that body's scope, as they did out of any)
-    coop::BodyScope two(coop::PlayerSlot(2));
     auto     &role = coop::g_story_role;
     const int was = UserStatus->cur_chara;
-    int       holder = -1;
+    const int from = coop::ResidentPlayer() >= 1 ? coop::ResidentPlayer() : 1;
+    int       holder = 0; // (a player's number: the lowest on the floor but the game's player who plays Toan)
 
-    for (int i = 1; i < coop::kMaxPlayers; i++) {
-        if (coop::ZonePlayerOnFloor(i) && coop::ZoneMemberOf(i) == CHARA_TOAN) {
-            holder = i;
-            break;
+    for (int player = 2; player <= coop::kMaxPlayers && holder == 0; player++) {
+        if (player != from && coop::ZonePlayerOnFloor(coop::PlayerSlot(player)) && coop::ZoneMemberOf(coop::PlayerSlot(player)) == CHARA_TOAN) {
+            holder = player;
         }
     }
+    const bool slot_two = Mutated("story_role_slot_two"); // (the twin: player 2's body alone, as before)
+    // (the swap and its reads in the holder's body's scope: player 2's under the twin, as it read)
+    coop::BodyScope body(coop::PlayerSlot(slot_two || holder == 0 ? 2 : holder));
 
-    if (holder == 1 && !g_state.apart && coop::CurBody().chara != nullptr && coop::CurBody().loaded_chara == CHARA_TOAN && CharaFrame != nullptr) {
+    if (holder >= 2 && (!slot_two || holder == 2) && !g_state.apart && coop::CurBody().chara != nullptr && coop::CurBody().loaded_chara == CHARA_TOAN &&
+        CharaFrame != nullptr) {
         sceVu0FVECTOR rotation;
         sceVu0FVECTOR partner_rot;
         sceVu0FVECTOR his = {CharaMain.pos[0], CharaMain.pos[1], CharaMain.pos[2], 1.0f};
@@ -15197,37 +15210,36 @@ bool StoryTakeToan(int script_no) {
             std::fprintf(stderr, "worlds: story role: event %d: the roles could not swap\n", script_no);
             return false;
         }
-        role = {1, 2, was, script_no};
+        role = {1, holder, was, script_no, from};
     } else {
-        if (holder > 1) {
-            std::fprintf(stderr, "worlds: story role: player %d plays Toan but has no partner slot here: player 1 is switched\n", holder + 1);
+        if (holder >= 2) {
+            std::fprintf(stderr, "worlds: story role: player %d plays Toan but its body is not taken (twin or not loaded): player %d is switched\n", holder, from);
         }
         const int  task = gameTask;
         const auto visible = BtActStatus.player_visible;
 
         bool changed = false;
         {
-            RolesSwapping swapping; // (player 1 switched for the event: a role, not his member)
+            RolesSwapping swapping; // (the game's player switched for the event: a role, not its member)
             changed = coop::PromptChangePlayer(CHARA_TOAN);
         }
         if (!changed) {
-            std::fprintf(stderr, "worlds: story role: event %d: player 1 could not become Toan\n", script_no);
+            std::fprintf(stderr, "worlds: story role: event %d: player %d could not become Toan\n", script_no, from);
             return false;
         }
         gameTask = task; // (the event's start goes on: ChangePlayer's GAME_TASK_CHARA_CHANGED would take it)
         BtActStatus.player_visible = visible;
-        role = {1, 1, was, script_no};
+        role = {1, from, was, script_no, from};
     }
 
-    std::fprintf(stderr, "worlds: story role: event %d needs Toan; the game's player was %d: player %d plays Toan for it (%s)\n", script_no, was, role.owner,
-                 role.owner == 1 ? "player 1 switched" : "roles swapped, that player's pad drives it");
+    std::fprintf(stderr, "worlds: story role: event %d needs Toan; the game's player was %d: player %d plays Toan for it (%s, the game's player before it %d)\n",
+                 script_no, was, role.owner, role.owner == from ? "switched" : "roles swapped, that player's pad drives it", from);
     std::fflush(stderr);
     return true;
 }
 
 // Each tick of play on every copy (CoopWorldsSimTick): the scene over, each player back to their own member.
 void StoryRoleTick() {
-    coop::BodyScope two(coop::PlayerSlot(2)); // (R3 lane D, Jep 11-28: the partner slot, player 2's, as it always read out of any scope)
     auto &role = coop::g_story_role;
 
     if (role.due == 0) {
@@ -15244,11 +15256,13 @@ void StoryRoleTick() {
 
     const int owner = role.owner;
     const int was = role.p1_member;
+    const int from = role.from >= 1 ? role.from : 1;
+    // (the taker's body, the old game's player's member while it played: its own member again where it stands; player 2's otherwise, as read)
+    coop::BodyScope body(coop::PlayerSlot(owner >= 2 && owner != from ? owner : 2));
 
     role.due = 0;
     coop::ResidentHintTick(); // (R3 S11: the lint's hint, the roles as they are now: the story no longer its owner's)
-    // sixlint: the story role's swap (wave 4's worlds layer: player 1's story played by player 2)
-    if (owner == 2 && !g_state.apart && coop::CurBody().chara != nullptr) {
+    if (owner != from && !g_state.apart && coop::CurBody().chara != nullptr) {
         sceVu0FVECTOR rotation;
         sceVu0FVECTOR partner_rot;
         sceVu0FVECTOR toan = {CharaMain.pos[0], CharaMain.pos[1], CharaMain.pos[2], 1.0f};
@@ -15260,8 +15274,8 @@ void StoryRoleTick() {
     } else if (was != UserStatus->cur_chara) {
         coop::PromptChangePlayer(was);
     }
-    std::fprintf(stderr, "worlds: story role over (event %d): the game's player is %d again, the partner %d\n", role.script, (int) UserStatus->cur_chara,
-                 coop::CurBody().loaded_chara);
+    std::fprintf(stderr, "worlds: story role over (event %d): the game's player is %d again, player %d's body %d\n", role.script, (int) UserStatus->cur_chara,
+                 owner >= 2 && owner != from ? owner : 2, coop::CurBody().loaded_chara);
     std::fflush(stderr);
 }
 
@@ -17432,8 +17446,18 @@ int CoopWorldsPeerOpeningFloor() {
     return PeerOpensFloor(OtherRow().peer_floor_rand_floor) ? OtherRow().peer_floor_rand_floor : -1;
 }
 
-void CoopWorldsArriverStand() {
-    coop::BodyScope two(coop::PlayerSlot(2)); // (R3 lane D, Jep 11-28: the partner slot, player 2's, as it always read out of any scope)
+// coop-p12sweep (the class coop-menuresident listed: "the other player is player 2's slot"): the arrival's stand went into player 2's record
+// whoever joined, so a player 3-6 joining a floor by the host's state was placed beside player 1 (its own record had none), and player 2, on
+// another floor or not there, got a stand of a floor it never reached (her next load there put her at it). Now the arriver's own record, from
+// its own presence's stand (the last one heard may be another player's). DC_WORLDS_MUTATE=arriver_slot_two (twin): player 2's record, any
+// player's stand, as before.
+void CoopWorldsArriverStand(int arriver) {
+    const bool slot_two = Mutated("arriver_slot_two");
+
+    if (slot_two || arriver < 2 || arriver > coop::kMaxPlayers) {
+        arriver = 2;
+    }
+    coop::BodyScope body(coop::PlayerSlot(arriver));
     const auto &her = g_state.peer_floor_stand;
 
     // DC_WORLDS_MUTATE=join_beside (twin): beside player 1, as before.
@@ -17442,7 +17466,7 @@ void CoopWorldsArriverStand() {
     }
 
     const int  key = selectMapNo * 256 + UserStatus->cur_floor;
-    const bool stood = her.set && her.zone == Here();
+    const bool stood = her.set && her.zone == Here() && (slot_two || her.player == arriver);
 
     // Her own arrival still under way (a join from it: her presence carries no stand yet): the floor's entrance, where his
     // own arrival ended.
@@ -17466,7 +17490,7 @@ void CoopWorldsArriverStand() {
         coop::CurOwn().arrive_pos[1] = spot[1];
         coop::CurOwn().arrive_pos[2] = spot[2];
     }
-    std::fprintf(stderr, "worlds: floor join: player 2 is to stand %s (%.0f %.0f %.0f)\n", stood ? "where she arrived" : "at the floor's entrance",
+    std::fprintf(stderr, "worlds: floor join: player %d is to stand %s (%.0f %.0f %.0f)\n", arriver, stood ? "where it arrived" : "at the floor's entrance",
                  coop::CurOwn().arrive_pos[0], coop::CurOwn().arrive_pos[1], coop::CurOwn().arrive_pos[2]);
     std::fflush(stderr);
 }
@@ -18258,7 +18282,8 @@ void CoopWorldsStateFileLoaded() {
 // pt1111c test hook (DC_WORLDS_TEST_WALKIN=<who>:<flag>, x-standin-story): once the floor plays, game flag <flag> is cleared
 // on this copy and the floor's marker whose script writes it is switched on (as the floor's start does while the story is
 // unseen: the cave's floor 8, 25 and its marker 300); who standin: the player becomes the first member who has not joined (as
-// a copy staying apart does, BecomeMember), toan: stays Toan; then the player is put on that marker, so retail's walk check
+// a copy staying apart does, BecomeMember), toan: stays Toan, self (coop-p12sweep): keeps the member it plays (its <link tick> after the
+// other hooks' members); then the player is put on that marker, so retail's walk check
 // starts its event (or the guard holds it). It says what the floor gate makes of the floor now (GatherFor).
 static void WalkInTest() {
     static const char *const spec = TestEnv("DC_WORLDS_TEST_WALKIN");
@@ -18331,7 +18356,7 @@ static void WalkInTest() {
                      (int) slot->event->script_no, FloorName(selectMapNo, UserStatus->cur_floor),
                      gather == kGatherScene ? "a story floor" : gather == kGatherBoss ? "a boss floor" : "no gathered floor",
                      NetplayFloorStoryFlag(selectMapNo, UserStatus->cur_floor));
-        want = apart ? (int) UserStatus->cur_chara : std::strcmp(who, "standin") == 0 ? (int) UserStatus->party_size : trade ? CHARA_XIAO : CHARA_TOAN;
+        want = apart || std::strcmp(who, "self") == 0 ? (int) UserStatus->cur_chara : std::strcmp(who, "standin") == 0 ? (int) UserStatus->party_size : trade ? CHARA_XIAO : CHARA_TOAN;
         if (trade) {
             const int was = UserStatus->cur_chara;
             const int her = coop::CurBody().loaded_chara;

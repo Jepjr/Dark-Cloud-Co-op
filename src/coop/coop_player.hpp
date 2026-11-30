@@ -20,6 +20,10 @@ namespace coop {
 //   - a story event's role (CoopWorldsStoryOwner: the player who plays Toan for it) while it plays;
 //   - an actor swap (ActorSwapIn): the swapped player while it lasts.
 int ResidentPlayer();
+// coop-p12sweep: the player whose slot holds no body (its member in the globals, or nowhere): the resident, except while another player plays
+// a Toan story scene for it (CoopWorldsStoryTaker): then the game's player before it; the taker's own slot holds that player's member as a
+// body meanwhile (StoryTakeToan's swap), stepped and drawn as one.
+int ResidentSlotPlayer();
 
 // R3 S1 (r3-design.md 0R, B1/R class): the resident's own record (g_own[ResidentPlayer() - 1]; with nobody resident, player 1's
 // slot): where the fields about "the player" live that the default scope had filed in the partner slot (the game camera's widening

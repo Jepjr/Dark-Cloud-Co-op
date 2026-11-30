@@ -449,7 +449,7 @@ bool Begin(const NetplayHello &mine) {
         // coop-cutscenejoin: her arrival on his floor: she is to stand where she came onto it (the floor's entrance), not
         // beside him; his state set, taken after this, carries it to her copy.
         if (SendsState() && g_link.player == 1 && floor_join) {
-            CoopWorldsArriverStand();
+            CoopWorldsArriverStand(CatcherPlayer());
         }
     }
     // coop-dungeonjoin: this copy arrived on the other's floor and takes its state: its window stays black until its lockstep

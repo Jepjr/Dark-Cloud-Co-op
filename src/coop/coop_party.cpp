@@ -1773,7 +1773,7 @@ bool Load(int chara) {
         partner->frame->SetRotation(0.0f, CurOwn().arrive_yaw, 0.0f);
         partner->SetPosition(CurBody().pos);
         partner->SetRotation(0.0f, CurOwn().arrive_yaw, 0.0f);
-        std::fprintf(stderr, "coop: P2 placed where she arrived at (%.0f %.0f %.0f)\n", CurBody().pos[0], CurBody().pos[1], CurBody().pos[2]);
+        std::fprintf(stderr, "coop: P%d placed where it arrived at (%.0f %.0f %.0f)\n", BodyPlayer(), CurBody().pos[0], CurBody().pos[1], CurBody().pos[2]);
     } else if (was_loaded >= 0 && was_floor == selectMapNo * 256 + UserStatus->cur_floor && NetplayGroupPastTwo() && !Mutated("group_reload_placed")) {
         // coop-six6 (C3, the floor rejoin): a body loaded again on the floor it already stands on (its block emptied, a member's change at a
         // player's rejoin) keeps its place, the group's state set's, on every copy. Placed beside player 1 again, each copy put it where its own

@@ -2336,18 +2336,31 @@ void StandBesideArrival() {
     }
 }
 
+// coop-p12sweep (the class coop-menuresident listed: "the other player is player 2's slot"): a session reset (a resync, a state taken) reset
+// player 2's body camera alone: a player 3-6's camera on its own copy went on from where it was before the state (ready, its last place), no
+// fresh start behind its body as player 2's had. Now every body camera but the game's player's (its camera is the game's own). DC_COOP_MUTATE=
+// camera_reset_slot_two (twin): player 2's alone, as before.
 void CameraResetForSession() {
-    BodyScope two(PlayerSlot(2)); // (R3 lane D, Jep 11-28: player 2's camera, slot 1, the one it always reset)
+    const bool slot_two = Mutated("camera_reset_slot_two");
+    const int  resident = ResidentPlayer();
+    const int  twin_slot = PlayerSlot(2); // (the twin's: player 2's camera alone, as before)
 
-    CurCamera().ready = false;
-    CurCamera().intro = false;
-    CurCamera().idle = 0;
+    for (int player = 1; player <= kMaxPlayers; player++) {
+        if (slot_two ? PlayerSlot(player) != twin_slot : player == resident) {
+            continue;
+        }
+        BodyScope body(PlayerSlot(player));
 
-    for (float &axis : CurCamera().last) {
-        axis = 0.0f;
+        CurCamera().ready = false;
+        CurCamera().intro = false;
+        CurCamera().idle = 0;
+
+        for (float &axis : CurCamera().last) {
+            axis = 0.0f;
+        }
+
+        CurCamera().last[3] = 1.0f;
     }
-
-    CurCamera().last[3] = 1.0f;
     g_view_active = false;
     g_view_swapped = false;
     g_view_shown = nullptr;
@@ -2626,6 +2639,8 @@ void StepPartnerCamera(bool playing) {
         PartnerCameraClearStart(camera);
         CurCamera().ready = true;
         cut = true;
+        // (coop-p12sweep: a row's word that a body camera started fresh, a session reset's included)
+        std::fprintf(stderr, "camera: player %d's body camera starts fresh from the game's at link tick %lld\n", BodyPlayer(), (long long) NetplayLinkTick());
     }
 
     // Back from an event or a floor change, or put back beside the player: the camera cuts to the

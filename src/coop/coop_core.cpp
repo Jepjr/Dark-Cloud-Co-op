@@ -1308,7 +1308,10 @@ void Walk() {
     // coop-six6: a question that holds players 3-6 (the trade question asking or asked: CoopWorldsQuestionHolds) holds their body as it
     // holds hers (MenuHoldsPartner): it stands, its combat let go. DC_COOP_MUTATE=trade_two_only (twin): never.
     // coop-six6 (wave 6 leftovers): and their own pause, as hers holds her (it walked on paused). DC_COOP_MUTATE=seat_pause_walks (twin).
-    if (!partner_body && ((CoopWorldsQuestionHolds(me - 1) && !Mutated("trade_two_only")) || (PausePlayer(me) && !Mutated("seat_pause_walks")))) {
+    // coop-p12sweep: and a Toan story scene it plays as the game's player (CoopWorldsStoryTaker): its body, the old game's player's member,
+    // stands where it stood (player 2's port is at rest for it in NetplayRoute; players 3-6's agreed pads drove it on).
+    if (!partner_body && ((CoopWorldsQuestionHolds(me - 1) && !Mutated("trade_two_only")) || (PausePlayer(me) && !Mutated("seat_pause_walks")) ||
+                          me == CoopWorldsStoryTaker())) {
         CombatCancel(pad.buttons);
         pad = InputPadState{};
         pad.connected = true;
@@ -2398,6 +2401,11 @@ void coop::SeatMembersTick() {
 }
 
 int coop::SeatMember(int player) {
+    // coop-p12sweep: a player 3-6 who plays a Toan story scene as the game's player (CoopWorldsStoryTaker) has the old game's player's member in
+    // its body for it (StoryTakeToan's swap), not its own (the swap's Toan is the globals'): its step would load its own member again, two Toans.
+    if (player >= 1 && player == CoopWorldsStoryTaker() && g_story_role.p1_member >= 0) {
+        return g_story_role.p1_member;
+    }
     if (const int kept = Member(player - 1); kept >= 0 || !Mutated("seat_member_on_step")) {
         return kept;
     }
@@ -2899,7 +2907,7 @@ coop::LintSite::~LintSite() {
 }
 
 bool coop::ScopeIsResident() {
-    return CurSlot() == ResidentPlayer() - 1 && !Mutated("resident_body_read");
+    return CurSlot() == ResidentSlotPlayer() - 1 && !Mutated("resident_body_read"); // (coop-p12sweep: a story taker's slot is a body)
 }
 
 void StepSeatBodies(bool playing) {

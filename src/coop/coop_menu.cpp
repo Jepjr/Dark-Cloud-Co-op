@@ -3,6 +3,7 @@
 #include "coop/game_ns.hpp"
 #include "coop/coop_opener.hpp" // coop-opt7
 #include "coop/coop_menu.hpp"
+#include "coop/coop_player.hpp" // coop-p12sweep: ResidentPlayer
 #include "coop/coop_audio.hpp" // coop-menuse
 #include "coop/coop_combat.hpp" // coop-comboaudio: CombatTestP1Buttons
 #include "coop/coop_georama.hpp" // coop-town: her own Georama
@@ -853,6 +854,13 @@ bool MenuTownWalk() {
     return InTown();
 }
 
+// coop-p12sweep: the player whose pad is port 1's, the game's own menu's player: the game's player (player 1 with none named).
+static int GameMenuPlayer() {
+    const int resident = ResidentPlayer();
+
+    return resident >= 1 ? resident : 1;
+}
+
 bool MenuOpensGameMenu() {
     // Triangle. DC_COOP_MUTATE=trianglemenu (t-triangle-menu's twin): Start, and Triangle taken off the floor's pad
     // (MenuFilterPort), as before. Not while the game's menu is already open beside the world: the world's
@@ -861,7 +869,8 @@ bool MenuOpensGameMenu() {
 
     const bool pressed = MenusOn() && !FullMenuLive() && GamePad.Down(button) != 0;
     // coop-downmenu: lying down, his Triangle opens his own menu for the dungeon's way out alone (FullMenuDownOpens).
-    const bool opens = pressed && (Status()->hp[Status()->cur_chara] > 0 || FullMenuDownOpens(1));
+    // (coop-p12sweep: the game's player's down, whoever it is: GameMenuPlayer; it asked player 1's)
+    const bool opens = pressed && (Status()->hp[Status()->cur_chara] > 0 || FullMenuDownOpens(Mutated("menu_open_slot_two") ? 1 : GameMenuPlayer()));
 
     // coop-soakfloor (release soak seed 1244, dun1-f1: OUT OF SYNC at tick 1020, the melt timer and the stages apart): down
     // (life 0, lying in his knockout) his Triangle opens no menu here, but retail's standing Triangle below opens one for a
@@ -897,7 +906,7 @@ int MenuOverflowOpens() {
     if (!MenusOn() || status == nullptr || Mutated("overflow_retail_open")) {
         return 0;
     }
-    if (FullMenuLive() || PlayerInMenu(1)) {
+    if (FullMenuLive() || PlayerInMenu(Mutated("menu_open_slot_two") ? 1 : GameMenuPlayer())) { // (coop-p12sweep: the game's player's)
         return 1;
     }
 
@@ -905,7 +914,8 @@ int MenuOverflowOpens() {
 
     status->overflow_flag = false;
     if (FullMenuOpenLocal()) {
-        std::printf("coop-localmenu: player 1's bag is past its room: his menu opens for the throw-away at link tick %lld\n", (long long) NetplayLinkTick());
+        std::printf("coop-localmenu: player %d's bag is past its room: his menu opens for the throw-away at link tick %lld\n", GameMenuPlayer(),
+                    (long long) NetplayLinkTick());
         return 2;
     }
     status->overflow_flag = flag;

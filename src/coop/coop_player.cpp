@@ -142,7 +142,15 @@ bool TargetPoseOf(int player, float *pos, float *heading, int *since_attack, int
 // tick, after its start, and the lint then named the new body scopes by the old resident: CoopBeforeMotion's every-body loop, which
 // skips the live resident, said "resident's body" for player 1's body the tick she became the game's player. A lint's hint, no rule.)
 void ResidentHintTick() {
-    g_resident_slot_hint = ResidentPlayer() - 1;
+    g_resident_slot_hint = ResidentSlotPlayer() - 1;
+}
+
+int ResidentSlotPlayer() {
+    // (DC_WORLDS_MUTATE=story_role_slot_two, the story's twin, gives no taker but player 2)
+    if (CoopWorldsStoryTaker() >= 2 && g_story_role.from >= 1) {
+        return g_story_role.from;
+    }
+    return ResidentPlayer();
 }
 
 bool PlaysAsBody(int player) {

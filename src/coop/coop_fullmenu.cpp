@@ -2525,13 +2525,29 @@ bool FullMenuDownOnly() {
     return g_local.live && g_local.down_only && g_stepping == g_local.owner;
 }
 
+// The game's player's own menu, from retail's opening on port 1 (port 1 is the game's player's pad: NetplayRoute), local whenever another
+// player's body plays beside it here.
+// coop-p12sweep (the class coop-menuresident listed: "the game's player is player 1 / the other is player 2's slot"): it opened for player 1
+// and only with player 2's body shown. A host linked to player 3 alone (player 2 never came) opened retail's menu beside the running world on
+// every copy (the coop-menuaudit desync family); a group without player 1 on a floor (R3 S9b: its leader the game's player, its slot the hidden
+// one) opened retail's pausing menu, which stopped the world for everyone in it. Now: the game's player (ResidentPlayer), any other player
+// whose body plays here. DC_COOP_MUTATE=menu_open_slot_two (twin): player 1's, by player 2's body, as before.
 bool FullMenuOpenLocal() {
-    // Player 1's, from retail's opening on port 1 (port 1 is player 1's: coop-wave2 retired menu_owner).
-    if (!LocalMenusOn() || !g_bodies[PlayerSlot(2)].visible) { // (player 2's body, slot 1, as always read; R3 lane D, Jep 11-28)
+    if (!LocalMenusOn()) {
+        return false;
+    }
+    const bool twin = Mutated("menu_open_slot_two");
+    const int  resident = twin || ResidentPlayer() < 1 ? 1 : ResidentPlayer();
+    bool       beside = twin && g_bodies[PlayerSlot(2)].visible; // (the twin's old body)
+
+    for (int player = 1; player <= kMaxPlayers && !twin && !beside; player++) {
+        beside = player != resident && PlayerBodyPlays(player) && g_bodies[PlayerSlot(player)].visible && g_bodies[PlayerSlot(player)].loaded_chara >= 0;
+    }
+    if (!beside) {
         return false;
     }
 
-    OpenLocalFor(1);
+    OpenLocalFor(resident);
     return true;
 }
 
