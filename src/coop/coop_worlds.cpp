@@ -17687,7 +17687,18 @@ bool CoopWorldsFloorBecomePartner() {
     // Player 1's member where his copy has him (his last presence on this floor), else Toan beside her.
     const auto &his = g_state.peer_floor_stand;
     const bool  known = his.set && his.zone == here;
-    const int   member = known && his.chara >= 0 && his.chara < 6 && his.chara != her ? his.chara : her == CHARA_TOAN ? CHARA_XIAO : CHARA_TOAN;
+    // coop-p1toan (Jep's v0.3 playtest 11-30, report 10: "P1 just entered the dungeon as ungaga and it swapped him to toan as he entered
+    // the level"): with his place on this floor not heard yet (he walks in as she plays on), his member here was a guess, Toan (Xiao if
+    // she plays Toan), though the members' own word (coop_members: alike on every copy, his presence writes it apart) names it: his
+    // Ungaga became Toan at her merge, every copy taking her state. Now the members' word first, his heard body next, the guess last.
+    // DC_WORLDS_MUTATE=merge_member_guess (twin): his heard body, else the guess, as before.
+    // (R3 S9a: the arriver is this copy's pair peer, any player 1-6: player 1 with two players, whose member the game's player is together)
+    const int   arriver = WorldsPeer() >= 1 && WorldsPeer() <= coop::kMaxPlayers ? WorldsPeer() : 1;
+    const int   word = !Mutated("merge_member_guess") ? coop::Member(arriver - 1) : -1;
+    const int   member = word >= 0 && word < 6 && word != her                            ? word
+                         : known && his.chara >= 0 && his.chara < 6 && his.chara != her ? his.chara
+                         : her == CHARA_TOAN                                            ? CHARA_XIAO
+                                                                                        : CHARA_TOAN;
     // coop-cutscenejoin: his own arrival still under way (a join from it: no stand heard yet): the floor's entrance.
     const bool    entrance = !known && g_floor_entrance.key == selectMapNo * 256 + UserStatus->cur_floor && !Mutated("join_beside");
     const float  *from = known ? his.pos : entrance ? g_floor_entrance.pos : at;

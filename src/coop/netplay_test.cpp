@@ -773,7 +773,26 @@ void NetplayTestSwapInCatchup(std::int64_t tick) {
     }
 }
 
+// coop-p1toan test hook (DC_COOP_TEST_P1_MEMBER_AT=T:M, test_descent's his member through her floor merge): at lockstep link tick T
+// (once), on a floor out of any event, player 1 changes to member M as the party menu's change does, on both copies on that tick.
+void NetplayTestMemberAt(std::int64_t tick) {
+    static const char *spec = TestEnv("DC_COOP_TEST_P1_MEMBER_AT");
+    static bool        done = false;
+    long long          at = 0;
+    int                member = 0;
+
+    if (spec == nullptr || done || std::sscanf(spec, "%lld:%d", &at, &member) != 2 || tick < at || BtEventMode != 0 || UserStatus == nullptr) {
+        return;
+    }
+    done = true;
+    const bool took = coop::PromptChangePlayer(member);
+
+    std::fprintf(stderr, "coop: test: player 1 changes to member %d at link tick %lld: %s, the game's player %d\n", member, (long long) tick,
+                 took ? "taken" : "refused", (int) UserStatus->cur_chara);
+}
+
 void NetplayTestTick(std::int64_t tick) {
+    NetplayTestMemberAt(tick); // coop-p1toan
     TestCommands(tick);
     PoisonAt(tick);
     MapItemDrop(tick); // coop-itemdot
