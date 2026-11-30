@@ -2,10 +2,12 @@
 target port/src/game/shot_freefuncs.cpp
 base port/src/game/shot_freefuncs.cpp
 from 73f3aac271118b970e0fe2988791a9926669f7eb
-to 45263c9013aff36b6162808394a9f02b6471e824
-@@ -33,0 +34,1
+to 7ee5cbedde5ecb4d780677045debdd386329af10
+@@ -33,0 +34,3
 +#include "coop/coop_inventory.hpp" // coop-inventory
-@@ -49,0 +51,13
++#include "coop/coop_combat.hpp"    // coop-downrevive: PlayerLiesDown
++#include "coop/coop_core.hpp"      // coop-downrevive: Mutated
+@@ -49,0 +53,13
 +// Jep (co-op): these two have external linkage: coop/coop_interact.cpp reads the floor's map name and
 +// coop/netplay.cpp keeps both copies' poison clocks alike.
 +
@@ -19,19 +21,26 @@ to 45263c9013aff36b6162808394a9f02b6471e824
 + */
 =111 4907d9a8ae174d9e
 +
-@@ -72,5 +85,0
+@@ -72,5 +87,0
 - 8d64a30d9de151b6
 - cd8e8583e8ff7fdf
 - 533a9f1155720e5e
 - 24ef73e737044fbe
 - e3b0c44298fc1c14
-@@ -108,5 +116,0
+@@ -108,5 +118,0
 - 8d64a30d9de151b6
 - 5b967a815e504f6a
 - 533a9f1155720e5e
 - 4907d9a8ae174d9e
 - e3b0c44298fc1c14
-@@ -361,42 +365,1
+@@ -243,0 +250,6
++    // coop-downrevive (Jep): the game's player lying down (co-op's down: retail had no player down in play) is not healed by the floor's
++    // spring, as retail never heals a fallen member; the life it gave was a revive (a life above 0 while down gets him up).
++    // DC_COOP_MUTATE=spring_heals_down (twin): healed, as before.
++    if (coop::PlayerLiesDown() && !coop::Mutated("spring_heals_down")) {
++        return;
++    }
+@@ -361,42 +373,1
 - be85091f4db36637
 - db35d2dc437590ce
 - 040cf71419fea68c
@@ -75,29 +84,29 @@ to 45263c9013aff36b6162808394a9f02b6471e824
 - 09d0d6175f96b909
 - d10b36aa74a59bcf
 +// Jep (co-op): defined in src/coop/coop_audio.cpp, which replaces this function.
-@@ -536,0 +500,1
+@@ -536,0 +508,1
 +    // Jep (co-op, Jep 11-22): the numbers and their slash centred on their bars, the life row's and the weapon's (retail's sat 5 lower, y + 7 and y + 0x18)
-@@ -538,3 +502,3
+@@ -538,3 +510,3
 - b1b4ed2932b49c3c
 - 6c9da7bc7be41088
 - e64531778f1f1754
 +    cells += ValuePrint(cells, y + 2, static_cast<int>(life), 0, alpha) * 10;
 +    set2DSprite(Vif1Packet, frame, CRect_i_(cells, y + 2, 0xC, 0xC), CRect_i_(0x78, 0xB0, 0xC, 0xC), alpha);
 +    ValuePrint(cells + 10, y + 2, static_cast<int>(life_max), 0, alpha);
-@@ -591,3 +555,3
+@@ -591,3 +563,3
 - 5c500b84f15192ac
 - 5bc65eab07cb5bdf
 - bf18627368b04770
 +    cells += ValuePrint(cells, y + 0x13, shown, 0, alpha) * 10;
 +    set2DSprite(Vif1Packet, frame, CRect_i_(cells, y + 0x13, 0xC, 0xC), CRect_i_(0x78, 0xB0, 0xC, 0xC), alpha);
 +    ValuePrint(cells + 10, y + 0x13, static_cast<int>(durability_max), 0, alpha);
-@@ -626,0 +591,5
+@@ -626,0 +599,5
 +    // coop: the other player's bar is this one's life, weapon and water rows alone (coop_hud.cpp).
 +    if (coop::StatusBarsOnly()) {
 +        return;
 +    }
 +
-@@ -641,1 +610,2
+@@ -641,1 +618,2
 - b187832227c5d0cb
 +    // coop-inventory: player 2's own window shows player 2's quick-use slots and selection.
 +    ITEM_PACK *pack = coop::CoopTopSlots(&UserStatus->item_pack, &selected_item);

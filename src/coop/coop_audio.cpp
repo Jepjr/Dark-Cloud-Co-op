@@ -859,6 +859,68 @@ void StepVoice() {
 
 } // namespace
 
+// coop-downrevive (Jep 11-30): a downed player's call for help, heard on this copy: one sound of the caller's own member's voice set
+// (deathrules::kRequestSound, its first attack shout), flat at its table's volume (deathrules::kRequestFlat: heard across the floor,
+// not placed). The game's player's from the game's voice set (his member's); every other player's from its body's own set. This copy
+// alone (the caller decides which copies hear it); false when the set holds no such sound.
+// The same for a member whose player plays in another world (a call heard from apart): the game's voice set when it is that member's,
+// else a body here playing it, else its set loaded for the call (kept until a call needs another set).
+int g_help_set = -1;
+COOP_LOCAL(g_help_set, "this copy's voice set loaded for a call heard from apart (presentation)");
+
+bool HelpCallMemberSound(int member, int se_no) {
+    if (member < 0 || member > 5 || se_no < 400 || se_no >= 500) {
+        return false;
+    }
+    if (now_voice_set == member) {
+        SndSePlay(se_no, -1, 0);
+        std::printf("coop-audio: a call for help heard from apart: voice %d from the game's voice set %d on player %d's copy\n", se_no, member, NetplayLocalPlayer());
+        return true;
+    }
+    if (g_help_set != member) {
+        if (g_help_set >= 0) {
+            SoundCoopReleaseVoice(g_help_set);
+            g_help_set = -1;
+        }
+        if (!SoundCoopLoadVoice(member)) {
+            std::printf("coop-audio: a call for help heard from apart: voice set %d could not load\n", member);
+            return false;
+        }
+        g_help_set = member;
+    }
+    const SND_SE_INFO *table = voice_info[member];
+    const SND_SE_INFO *info = table != nullptr ? &table[se_no - 400] : nullptr;
+
+    if (info == nullptr || info->bank < 0) {
+        return false;
+    }
+    SoundCoopVoice(member, info->bank, info->prog, HardwarePan(0.0f), Level(info, -1, 1.0f));
+    std::printf("coop-audio: a call for help heard from apart: voice %d from voice set %d on player %d's copy\n", se_no, member, NetplayLocalPlayer());
+    return true;
+}
+
+bool HelpCallSound(int player, int se_no) {
+    if (player == ResidentPlayer()) {
+        SndSePlay(se_no, -1, 0);
+        std::printf("coop-audio: player %d's call for help: voice %d from the game's voice set %d on player %d's copy at link tick %lld\n", player, se_no,
+                    now_voice_set, NetplayLocalPlayer(), (long long) NetplayLinkTick());
+        return true;
+    }
+    BodyScope          body(BodySlotOf(player));
+    const int          set_no = CurVoice().loaded ? CurVoice().chara : -1;
+    const SND_SE_INFO *table = set_no >= 0 ? voice_info[set_no] : nullptr;
+    const SND_SE_INFO *info = table != nullptr && se_no >= 400 && se_no < 500 ? &table[se_no - 400] : nullptr;
+
+    if (info == nullptr || info->bank < 0) {
+        std::printf("coop-audio: player %d's call for help: voice set %d has no sound %d\n", player, set_no, se_no);
+        return false;
+    }
+    SoundCoopVoice(set_no, info->bank, info->prog, HardwarePan(0.0f), Level(info, -1, 1.0f));
+    std::printf("coop-audio: player %d's call for help: voice %d from voice set %d on player %d's copy at link tick %lld\n", player, se_no, set_no,
+                NetplayLocalPlayer(), (long long) NetplayLinkTick());
+    return true;
+}
+
 // coop-wellsound (Jep's rc4 playtest: "P2 on Xiao hears Toan's sound effect when entering the well", the floor's healing fountain):
 // her own recover voice. Retail's HealingWater and usedActiveItem play SE_CHARA_RECOVER (440) with SndSePlay, which takes a
 // 400-499 sound from the game's voice set (now_voice_set): the controlled member's, so Xiao's when player 1 plays Xiao. Her

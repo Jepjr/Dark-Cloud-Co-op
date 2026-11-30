@@ -2,11 +2,11 @@
 target port/src/options/rows.cpp
 base port/src/options/rows.cpp
 from 61ef167b25d5033e7fb7ac19ae1cb4cc532ea4ac
-to 922d7482414bd05aa0d09de38a14b5170074a50d
+to 3a2db508e097342978c73938cf2a4ccc819f647b
 @@ -616,0 +617,2
 +    OnOffRow<&Config::chara_quick_select>("game.chara_quick_select", "Character Quick Select", // coop-dpadwheel
 +                                          "\"Character Quick Select\"\nD-pad Down opens the\ncharacter ring."),
-@@ -741,0 +744,11
+@@ -741,0 +744,13
 +// coopoptions (Jep 11-17): the co-op settings a player changes in the game. Trade Only Together is the pair's, player 1's to change while
 +// linked (the screen dims it on the others' copies: CoopOptionRowHostSet). (coop-six5 U6, Jep 11-22: Where Is Everyone is gone, its list
 +// the party rows.) The rest of the co-op keys stay in config.json (port/src/platform/config.hpp).
@@ -16,7 +16,9 @@ to 922d7482414bd05aa0d09de38a14b5170074a50d
 +                                             "Normal|Fast"),
 +    OnOffRow<&Config::coop_swap_same_zone>("game.coop_swap_same_zone", "Trade Only Together",
 +                                           "\"Trade Only Together\"\nCharacter trades only\nwhile both players are\nin the same place."),
++    OnOffRow<&Config::coop_revive_anywhere>("game.coop_revive_anywhere", "Revive From Anywhere", // coop-downrevive (Jep 11-30)
++                                            "\"Revive From Anywhere\"\nOff: only players on the\nsame floor hear a call\nfor help and can revive."),
 +};
 +
-@@ -879,0 +893,1
+@@ -879,0 +895,1
 +        {"Co-op",         "\"Co-op\"\nPlaying together.",                            kCoopRows         }, // coopoptions

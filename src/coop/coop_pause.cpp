@@ -3,6 +3,7 @@
 #include "coop/game_ns.hpp"
 #include "coop/coop_pause.hpp"
 #include "coop/coop_combat.hpp" // coop-downmenu: DownTestTick
+#include "coop/coop_deathmenu.hpp" // coop-downrevive: the death menu's step, its pause
 
 #include <algorithm>
 #include <cmath>
@@ -146,7 +147,7 @@ void Hold(bool hold) {
         const char *own = p == 1 ? "his" : "her"; // (the log's old words)
 
         line += std::string(line.empty() ? "" : ", ") + "P" + std::to_string(p) + " " +
-                (!InZone(p) ? "not here" : g_pause.paused[p - 1] ? "paused" : PlayerPresenting(p) ? std::string("in ") + own + " chest" :
+                (!InZone(p) ? "not here" : g_pause.paused[p - 1] ? "paused" : DeathMenuUp(p) ? "in a death menu" : PlayerPresenting(p) ? std::string("in ") + own + " chest" :
                  InOwnPrompt(p) ? std::string("in ") + own + " prompt" : InMenu(p) ? std::string("in ") + own + " menu" :
                  ElementRingOpen(p) ? std::string("in ") + own + " element ring" : CoopWorldsQuestionHolds(p - 1) ? "in a question" : "playing");
     }
@@ -362,6 +363,11 @@ void PauseTick(const InputPadState &one_in, const InputPadState &two_in) {
         g_pause.prev_start[i] = start[i];
     }
 
+    // coop-downrevive: each downed player's death menu, on a floor whatever the game's task (its game over closes them), every copy alike.
+    if (mode == kDungeonMode) {
+        DeathMenuStep();
+    }
+
     if (!OnFloor()) {
         // Off the floor (or the game's own tasks: a chest, an event, retail's menu) nobody is paused here.
         if (AnyPaused()) {
@@ -478,7 +484,11 @@ bool PauseZoneHeld() {
         // (coop-six6 wave 6 item 2: players 3-6's element ring; DC_COOP_MUTATE=wheel_two_only)
         const bool ring = ElementRingOpen(p) && !(p >= 3 && Mutated("wheel_two_only"));
 
-        held = g_pause.paused[p - 1] || (presents_count && PlayerPresenting(p)) || ring ||
+        // coop-downrevive (Jep 11-30: "the person who is down counts as being in a pause state"): a player in its death menu counts as
+        // paused. DC_COOP_MUTATE=down_runs_world (twin): it never counts, the world runs on beside it as before.
+        const bool down_paused = deathrules::kDownCountsAsPause && DeathMenuUp(p) && !Mutated("down_runs_world");
+
+        held = g_pause.paused[p - 1] || down_paused || (presents_count && PlayerPresenting(p)) || ring ||
                (!old_seat && (InMenu(p) || CoopWorldsQuestionHolds(p - 1) || InOwnPrompt(p)));
     }
     if (Mutated("menus_run")) {

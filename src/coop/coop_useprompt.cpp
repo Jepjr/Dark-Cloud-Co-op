@@ -73,6 +73,7 @@
 #include "gfx/gfx.hpp"   // coop-callanchor: UiAnchorScope
 #include "localize/localize.hpp" // coop-floorgate: the modal's YES and NO
 #include "ui/framework/dialogs.hpp" // coop-gatepopup: the asker's waiting box
+#include "coop/coop_deathmenu.hpp" // coop-downrevive: the death menu's draw
 #include "ui/framework/buttons.hpp" // coop-swapbtn: the plates' style (PlateProbe)
 #include "ui/framework/text.hpp"    // coop-gatepopup: the popup's line widths
 #include "app/gameloop.hpp"
@@ -1920,6 +1921,66 @@ void DrawForceQuestion(int asker, int to, int chara, int theirs, int cursor) {
     }
 }
 
+// coop-downrevive (Jep 11-30): the death menu of this copy's player while it lies down (coop_deathmenu): the game UI's option box with
+// retail's two rows and co-op's third (Stand-in Powder greyed where retail greys it, Request help greyed while it waits), the title
+// retail's "<name> is nearly destroyed.", the purse and the Stand-in Powders under it as retail's window shows them, and the last
+// refusal's words. Over the dimmed live world (the world goes on for the others), on this screen alone.
+dc::ui::DialogBox g_death_box;
+COOP_LOCAL(g_death_box, "this copy's prompt boxes, windows and their text (presentation)");
+std::string       g_death_text;
+COOP_LOCAL(g_death_text, "this copy's prompt boxes, windows and their text (presentation)");
+int               g_death_drawn = 0;
+COOP_LOCAL(g_death_drawn, "this copy's prompt boxes, windows and their text (presentation)");
+
+void DrawDeathMenu(int local) {
+    int         cursor = 0, gilda = 0, powders = 0;
+    bool        grey = false, waits = false;
+    const char *note = nullptr;
+
+    if (local == 0 || !DeathMenuView(local, &cursor, &grey, &waits, &note, &gilda, &powders)) {
+        g_death_text.clear();
+        g_death_drawn = 0;
+        return;
+    }
+    static const char *const kNames[6] = {"Toan", "Xiao", "Goro", "Ruby", "Ungaga", "Osmond"};
+    const int                member = UserStatus == nullptr ? -1 : local == ResidentPlayer() ? (int) UserStatus->cur_chara : g_bodies[PlayerSlot(local)].loaded_chara;
+    char                     title[96];
+    char                     lines[200];
+
+    std::snprintf(title, sizeof title, "%s is nearly destroyed.", member >= 0 && member < 6 ? kNames[member] : "?");
+    std::snprintf(lines, sizeof lines, "%d Gilda    Stand-in Powder x%d%s%s", gilda, powders, note != nullptr ? "\n" : "", note != nullptr ? note : "");
+
+    const std::string text = std::string(title) + "\n" + lines + (grey ? "/g" : "") + (waits ? "/w" : "");
+
+    DrawRngEnter();
+    if (text != g_death_text) {
+        dc::ui::DialogStyle style;
+        dc::ui::DialogOption stand{"Use Stand-in Powder."};
+        dc::ui::DialogOption help{deathrules::kRowRequest};
+
+        stand.enabled = !grey;
+        help.enabled = !waits;
+        style.button_width = 160;
+        g_death_box.Configure(title, lines, {stand, dc::ui::DialogOption{"Leave (1/2 the $)"}, help}, {}, style);
+        g_death_box.Open(cursor);
+        if (g_death_text.empty()) {
+            std::string line = std::string(title) + "/" + lines;
+
+            std::replace(line.begin(), line.end(), '\n', '/');
+            std::fprintf(stderr, "coop-deathmenu: laid out on this copy (player %d's screen): %s; Use Stand-in Powder.%s / Leave (1/2 the $) / %s%s\n", local,
+                         line.c_str(), grey ? " (greyed)" : "", deathrules::kRowRequest, waits ? " (waits)" : "");
+        }
+        g_death_text = text;
+    }
+    g_death_box.SetSelectedIndex(cursor);
+    DimForQuestion();
+    g_death_box.Draw(0x80);
+    DrawRngLeave();
+    if (g_death_drawn++ % 60 == 0) {
+        std::fprintf(stderr, "coop-deathmenu: drawn on player %d's screen, hand on row %d, %d frames\n", local, cursor, g_death_drawn);
+    }
+}
+
 void DrawGatherQuestion(int local, bool call) {
     // coop-gatepopup2 (Jep's 2026-10-28 log: apart her popup was laid out again every frame, its hand snapped back each time):
     // apart only the call's path draws (DrawCallQuestion), together only the prompts' (DrawUsePrompts); the other path, also
@@ -2594,6 +2655,7 @@ void DrawUsePrompts() {
     }
     DrawWaitingBox(); // coop-gatepopup: the asker's box (together)
     DrawGatherQuestion(local, false); // coop-floorgate: the gate's question (together)
+    DrawDeathMenu(local);             // coop-downrevive: this copy's player's death menu
 
     for (int player = 1; player <= kMaxPlayers; player++) {
         Prompt &p = g_prompts[player - 1];

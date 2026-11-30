@@ -3116,6 +3116,7 @@ void BeginHurt(int hurt, int kind) {
 }
 
 void PartnerFalls(const char *why) {
+    SetLife(0); // (coop-downrevive: a fall is no life, whoever calls it: a life above 0 while down is a revive)
     CurBody().down = kDownTicks;
     CurBody().attacking = false;
     CurCombat().charging = false;
@@ -4110,7 +4111,8 @@ void StepThirst() {
 
     if (CurCombat().heal_wait > 0) {
         CurCombat().heal_wait--;
-    } else if (!Mutated("spring") && InHealingWater(CurBody().pos)) {
+    } else if (!Mutated("spring") && InHealingWater(CurBody().pos) && (CurBody().down == 0 || Mutated("spring_heals_down"))) {
+        // (coop-downrevive: a body lying down is not healed by the spring, as the game's player is not: its life back would be a revive)
         PartnerSpringHeal();
     }
 
@@ -4802,6 +4804,23 @@ int PlayerDownStep() {
         BtActStatus.can_act = 1;
         std::printf("coop: both players are down\n");
         return 2;
+    }
+
+    // coop-downrevive (DCO-NEW-coop-downrevive-bagrevive): a life given back while he lies down (another player's Revival Powder from its
+    // Items page on his member: retail's ItemUseFunc, half the life) gets him up with it; the down's hold below set it back to 0 every
+    // tick. DC_COOP_MUTATE=menurevive_down (twin): set back, as before.
+    if (UserStatus->hp[chara] > 0 && !Mutated("menurevive_down")) {
+        const int life = UserStatus->hp[chara];
+
+        PlayerGetsUp(life);
+        std::printf("coop-downrevive: player %d gets up: its life came back while down (life %d/%d)\n", resident, (int) UserStatus->hp[chara],
+                    (int) UserStatus->max_hp[chara]);
+        for (int r = 1; r <= kMaxPlayers; r++) {
+            if (ReviverPlays(r)) {
+                ReviveAsk(r, resident, false); // (no question left waiting)
+            }
+        }
+        return 0;
     }
 
     UserStatus->hp[chara] = 0;

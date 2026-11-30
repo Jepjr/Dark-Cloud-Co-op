@@ -1906,6 +1906,22 @@ bool SpendRevivePowder(int player) {
     return left >= 0;
 }
 
+// coop-downrevive: how many of an item player's own bag holds (the party's pack for player 1, or while the bags are shared), and one
+// spent from it (the death menu's Stand-in Powder), said in one line; false when there was none.
+int BagHeld(int player, int item) {
+    return Held(PartnerPack(player), item);
+}
+
+bool SpendBagItem(int player, int item) {
+    ITEM_PACK &pack = PartnerPack(player);
+    const bool party = &pack == &UserStatus->item_pack;
+    const int  left = Take(pack, party ? UserStatus->active_item_vol : BagOf(player).active_item_vol, item, party);
+
+    std::printf("coop-inv: P%d spends item %d from %s: %s, %d left\n", player, item, party ? "the party's pack" : "its own bag", left >= 0 ? "spent" : "none",
+                Held(pack, item));
+    return left >= 0;
+}
+
 void PartnerSlotAssign(int item) {
     P2Bag &bag = Bag();
     int    k = bag.selected - 1;

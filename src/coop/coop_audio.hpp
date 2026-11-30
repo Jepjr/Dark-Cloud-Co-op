@@ -138,6 +138,9 @@ void PartnerWeaponWarning();
 // coop-wellsound: a voice sound of player 2's own (400-499: her recover at a healing spring, her items' recover), from her
 // member's voice set at where she stands, on every copy; the game's SndSePlay takes it from player 1's member's set.
 void PartnerVoiceSound(int se_no);
+// coop-downrevive: a downed player's call for help heard on this copy (coop_deathmenu): its member's voice, flat; false: no such sound.
+bool HelpCallSound(int player, int se_no);
+bool HelpCallMemberSound(int member, int se_no); // (a call heard from apart: by its member, flat)
 
 // coop-atlaopen: player 2's chest and Atla presentations' special sounds (retail's SndSPSePlay: the acquired jingle,
 // the Atla's chime), from her own special set on kCoopSpecialPort, so player 1's (the game's MIDI_PORT_SE_SPECIAL set)

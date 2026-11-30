@@ -2,7 +2,7 @@
 target port/lang/it_it.json
 base port/lang/it_it.json
 from a914df226b67138d668783d2a70769abcfa7a219
-to 21ddbdc75197f4464c8e7a4eacd5987aa756a12b
+to 03dc7bb045719d0b501d08c034777dc2a4a68891
 @@ -6,0 +7,1
 +    "options.help.host_sets": "Il giocatore 1 lo\nimposta in co-op.",
 @@ -46,0 +48,4
@@ -10,12 +10,16 @@ to 21ddbdc75197f4464c8e7a4eacd5987aa756a12b
 +    "options.game.chara_quick_select.help": "\"Selezione rapida\"\nGiù sulla croce\napre l'anello dei\npersonaggi.",
 +    "options.game.chara_quick_select.choice.0": "Sì",
 +    "options.game.chara_quick_select.choice.1": "No",
-@@ -167,0 +173,6
+@@ -167,0 +173,10
 +    "options.page.co-op": "Co-op",
 +    "options.page.co-op.help": "\"Co-op\"\nGiocare insieme.",
 +    "options.game.coop_swap_same_zone.label": "Scambi solo insieme",
 +    "options.game.coop_swap_same_zone.help": "\"Scambi solo insieme\"\nScambi di personaggio\nsolo se entrambi i\ngiocatori sono nello\nstesso posto.",
 +    "options.game.coop_swap_same_zone.choice.0": "Sì",
 +    "options.game.coop_swap_same_zone.choice.1": "No",
-@@ -316,0 +328,1
++    "options.game.coop_revive_anywhere.label": "Rianima ovunque",
++    "options.game.coop_revive_anywhere.help": "\"Rianima ovunque\"\nNo: solo i giocatori\nsullo stesso piano\nsentono la chiamata e\npossono rianimare.",
++    "options.game.coop_revive_anywhere.choice.0": "Sì",
++    "options.game.coop_revive_anywhere.choice.1": "No",
+@@ -316,0 +332,1
 +    "title.menu.multiplayer": "MULTIGIOCATORE",

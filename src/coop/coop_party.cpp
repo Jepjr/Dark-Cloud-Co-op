@@ -1,3 +1,4 @@
+#include "coop/coop_deathmenu.hpp" // coop-downrevive: DeathMenuStandInFor
 #include "coop/coop_zonechara.hpp" // coop-pt1111k
 #include "coop/game_ns.hpp"
 #include "coop/coop.hpp"
@@ -238,6 +239,10 @@ int PickPartner() {
         return Pickable(CurOwn().choice) ? CurOwn().choice : current == CHARA_XIAO ? CHARA_TOAN : CHARA_XIAO;
     }
 
+    // (coop-downrevive: a Stand-in from its death menu is loaded though it lies down; DC_COOP_MUTATE=standin_waits, the twin: kept)
+    if (const int stand_in = DeathMenuStandInFor(BodyPlayer()); stand_in >= 0 && !Mutated("standin_waits")) {
+        return stand_in;
+    }
     if (CurBody().down > 0 && loaded >= 0 && loaded < party && loaded != current) {
         return loaded;
     }
@@ -565,6 +570,16 @@ bool StepDown() {
         return r != downed && (r == 1 || r == NetplayPairPartner() || NetplaySeatPlays(r)) && (r == 1 || r == NetplayPairPartner() || !Mutated("revive_two_only")) &&
                (downed <= 2 || !Mutated("revive_two_only"));
     };
+
+    // coop-downrevive (DCO-NEW-coop-downrevive-bagrevive): a life given back while it lies down (a Revival Powder from a player's Items
+    // page on its member: retail's ItemUseFunc, half the life, menu_misc.cpp) gets it up with that life, as the Cross question's powder
+    // does. It lay on with its life back. DC_COOP_MUTATE=menurevive_down (twin): it lies on, as before.
+    if (CurBody().down > 0 && Life() > 0 && !Mutated("menurevive_down")) {
+        const int life = Life();
+
+        GetUp(life);
+        std::printf("coop-downrevive: player %d gets up: its life came back while down (life %d/%d)\n", downed, Life(), MaxLife());
+    }
 
     if (CurBody().down == 0) {
         CurOwn().revive = 0;

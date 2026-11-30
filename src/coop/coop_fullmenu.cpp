@@ -3,6 +3,7 @@
 #include "coop/coop_opener.hpp" // coop-opt7
 #include "coop/coop_fullmenu.hpp"
 #include "coop/coop_combat.hpp" // coop-downmenu: PlayerDown, DownPlayerLeaves
+#include "coop/coop_deathmenu.hpp" // coop-downrevive: DeathMenuOn
 #include "coop/coop_scriptmenu.hpp" // coop-scriptmenus
 #include "coop/coop_storage.hpp"    // coop-small2
 #include "coop/coop_writeguard.hpp" // coop-guard
@@ -1393,6 +1394,7 @@ int LocalGameLoop() {
         BodyScope own(MenuSlot(g_local.owner)); // (coop-six5 M5)
         g_stepping = g_local.owner;
         OwnerViewBegin(g_local.owner);
+        ApartReviveViewBegin(g_local.owner); // coop-downrevive: the members played apart, as the Items page's Revival Powder may reach them
         {
             PartsWritesScope parts_writes(true); // coop-pt1108
             LocalWrites writes(true);
@@ -1420,13 +1422,16 @@ int LocalGameLoop() {
                             (int) UserStatus->chara_weapons[member][next].item_no);
                 UserStatus->equipped_weapon_slot[member] = (decltype(UserStatus->equipped_weapon_slot[member])) next;
             }
-            // coop-six6 test hook (DC_COOP_TEST_MENU_USE=<player>:<item>): at its 30th tick that player's menu uses the item from the bag
+            // coop-six6 test hook (DC_COOP_TEST_MENU_USE=<player>:<item>[:<member>]): at its 30th tick that player's menu uses the item from the bag
             // in its view on the member it shows, as the Items page's drop on the portrait does (retail's ItemUseFunc, ITEM_USE_ON_CHARA,
             // then the bag's one taken), so its writes go out as the menu's own.
             if (static const char *use = TestEnv("DC_COOP_TEST_MENU_USE"); use != nullptr && std::atoi(use) == g_local.owner && g_local.ticks == 30 &&
                                                                           UserStatus != nullptr && std::strchr(use, ':') != nullptr) {
-                const int item = std::atoi(std::strchr(use, ':') + 1);
-                const int member = UserStatus->cur_chara;
+                const char *item_at = std::strchr(use, ':') + 1;
+                const int   item = std::atoi(item_at);
+                // (coop-downrevive: <player>:<item>:<member> uses it on that member instead, as the page's portrait does once turned to it)
+                const char *member_at = std::strchr(item_at, ':');
+                const int   member = member_at != nullptr ? std::atoi(member_at + 1) : (int) UserStatus->cur_chara;
                 int       slot = -1;
 
                 for (int i = 0; i < UserStatus->item_pack.num && i < 103 && slot < 0; i++) {
@@ -1467,7 +1472,9 @@ int LocalGameLoop() {
                 g_local.down_cursor = true;
                 MenuSelect[1] = 4;
             }
+            ApartReviveViewCheck(g_local.owner); // coop-downrevive: a powder used on one goes to its world; no write of its life here
         }
+        ApartReviveViewEnd();
         OwnerViewEnd();
         g_stepping = 0;
     }
@@ -2492,7 +2499,8 @@ void FullToLocal(int owner, const char *when) {
 } // namespace
 
 bool FullMenuDownOpens(int player) {
-    return LocalMenusOn() && PlayerDown(player) && !Mutated("downmenu_shut");
+    // (coop-downrevive: the death menu takes its place, its Leave the way out; DC_COOP_MUTATE=deathmenu_off, the twin: this menu as before)
+    return LocalMenusOn() && PlayerDown(player) && !Mutated("downmenu_shut") && !DeathMenuOn();
 }
 
 bool FullMenuDownOnly() {

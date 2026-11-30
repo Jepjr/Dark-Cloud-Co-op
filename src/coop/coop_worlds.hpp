@@ -257,6 +257,10 @@ void CoopWorldsVoteHeldStep();
 bool CoopWorldsPlayerFree();
 // coop-notices: apart, this copy's player found an item others hear of (everyone: every player, else the find's floor alone).
 void CoopWorldsPickupNotice(int item, bool everyone);
+// coop-downrevive: a downed player's Request help to the players apart (its count de-duplicates; anywhere: game.coop_revive_anywhere).
+void CoopWorldsHelpCall(int caller, int member, int count, bool anywhere);
+// coop-downrevive: a Revival Powder from this copy's player for downed player apart (revive from anywhere).
+void CoopWorldsReviveSend(int downed, int reviver);
 
 // coop-readyscreen: whether player (1 up) is asked an item scene's question beside the running game now (coop-samevote: the one question
 // beside the game; a gate's went with the gate picker).

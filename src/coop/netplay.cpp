@@ -3069,6 +3069,11 @@ void NetplayShowNotice(const char *text) {
     SetNotice(text);
 }
 
+// coop-downrevive: a notice about one player, shown in that player's party row (row's words in place of its name), text the log's.
+void NetplayShowPlayerNotice(int player, const char *text, const char *row) {
+    SetPlayerNotice(player, text, row);
+}
+
 // coop-saveload: player 1's load from his menu (both copies step it; the host's own save is the one that counts): the
 // host takes both copies to its state now, as DC_NETPLAY_LOAD_AT does, the resync marked as the load's.
 // DC_COOP_MUTATE=saveload_noresync (twin): no resync, each copy keeps what its own load gave it.

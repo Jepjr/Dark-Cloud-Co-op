@@ -1,4 +1,5 @@
 #include <nlohmann/json.hpp> // coop-pt1111e: the quests' progress slots (first: a game header's macro breaks it after)
+#include "coop/coop_deathmenu.hpp" // coop-downrevive: DeathMenuHelpHeardApart
 #include "coop/coop_opener.hpp" // coop-atlaleave: AnyPresenting
 #include "coop/game_ns.hpp"
 #include "coop/coop_worlds.hpp"
@@ -188,6 +189,10 @@ enum What : std::int32_t {
                          // copy's own box's (coop_town ApartClockQuestionHeld)
     kWhatNotice = 19, // coop-notices: the sender's player found an item others hear of: a the item, b 1 every player (0 the find's floor
                       // alone), c dungeon, d floor (c -1 off a floor). A notice only, as kWhatDoorCall
+    kWhatRevive = 23, // coop-downrevive: a Revival Powder from a player apart for a downed player (revive from anywhere): a the downed player,
+                      // b the reviver. State: the downed player's world gets it up (DeathMenuReviveFromApart)
+    kWhatHelp = 22, // coop-downrevive: a downed player's Request help: a its player + its call's count << 4 + its member << 12, b 1 every
+                    // player hears (game.coop_revive_anywhere; 0 its floor alone), c dungeon, d floor. A notice only, as kWhatNotice
 };
 
 // coop-forcefloor: kWhatCall's b for a fenced floor's call: kForceCallBase + the caller's member (0 a story call, 1 a withdrawal);
@@ -3611,7 +3616,7 @@ const char *FlagName(std::int32_t kind, std::int32_t flag, std::int32_t map, cha
 // arrival's gather) and a save's load are a pair's alone for now: kept from groups.
 bool FannedWhat(std::int32_t what) {
     return what == kWhatFlag || what == kWhatAtla || what == kWhatFloor || what == kWhatParty || what == kWhatGate || what == kWhatUra || what == kWhatGain ||
-           what == kWhatNotice;
+           what == kWhatNotice || what == kWhatHelp || what == kWhatRevive;
 }
 
 constexpr std::uint8_t PlayerBit(int player) {
@@ -3754,6 +3759,11 @@ void QueueProgressExcept(int except, std::int32_t what, std::int32_t a, std::int
     } else if (what == kWhatNotice) {
         std::fprintf(stderr, "worlds: progress %u for player %d: player %d found item %d (%s, dungeon %d floor %d) (clock %lld ms)\n", progress.id, to,
                      Player(), a, b != 0 ? "every player hears" : "its floor hears", c, d, ClockMs());
+    } else if (what == kWhatRevive) {
+        std::fprintf(stderr, "worlds: progress %u for player %d: player %d's Revival Powder for player %d (clock %lld ms)\n", progress.id, to, b, a, ClockMs());
+    } else if (what == kWhatHelp) {
+        std::fprintf(stderr, "worlds: progress %u for player %d: player %d calls for help (%s, dungeon %d floor %d) (clock %lld ms)\n", progress.id, to,
+                     a & 15, b != 0 ? "every player hears" : "its floor hears", c, d, ClockMs());
     } else if (what == kWhatTrade) {
         std::fprintf(stderr, "worlds: progress %u for player %d: trade step %d (%d %d %d) (clock %lld ms)\n", progress.id, to, d, a, b, c, ClockMs());
     } else if (what == kWhatDoorCall) {
@@ -3951,6 +3961,11 @@ const char *ApplyProgress(const std::int32_t delta[5]) {
                       delta[3], delta[4]);
     } else if (delta[0] == kWhatNotice) {
         std::snprintf(line, sizeof line, "applied: item %d found (a notice only)", delta[1]);
+    } else if (delta[0] == kWhatRevive) {
+        coop::DeathMenuReviveFromApart(delta[1], delta[2]);
+        std::snprintf(line, sizeof line, "applied: player %d's Revival Powder for player %d", delta[2], delta[1]);
+    } else if (delta[0] == kWhatHelp) {
+        std::snprintf(line, sizeof line, "applied: player %d's call for help (a notice only)", delta[1] & 15);
     } else if (delta[0] == kWhatTrade) {
         std::snprintf(line, sizeof line, "applied: trade step %d (%d %d %d) (a question, this copy's side)", delta[4], delta[1], delta[2], delta[3]);
     } else if (delta[0] == kWhatDoorCall) {
@@ -4049,7 +4064,7 @@ void TakeProgress(const Progress &progress) {
     // his command and both copies apply it on that command's tick (hers from her own, progress_sent). Nobody waits: the command
     // rides his next input frame, and it is acknowledged at once. A call or a door call is a question, no state: as before.
     const bool state = progress.what != kWhatCall && progress.what != kWhatCallAnswer && progress.what != kWhatDoorCall && progress.what != kWhatDoorAnswer &&
-                       progress.what != kWhatTrade && progress.what != kWhatArrive && progress.what != kWhatNotice; // coop-swapcombo; coop-firstvisit; coop-notices
+                       progress.what != kWhatTrade && progress.what != kWhatArrive && progress.what != kWhatNotice && progress.what != kWhatHelp; // coop-swapcombo; coop-firstvisit; coop-notices; coop-downrevive
     const bool by_lockstep = !stale && late && state;
 
     if (by_lockstep && g_state.progress_applied.insert(progress.id).second) {
@@ -4070,7 +4085,8 @@ void TakeProgress(const Progress &progress) {
         Log(line);
 
         if (Player() == 1 && progress.what != kWhatCall && progress.what != kWhatCallAnswer && progress.what != kWhatDoorCall &&
-            progress.what != kWhatDoorAnswer && progress.what != kWhatTrade && progress.what != kWhatArrive && progress.what != kWhatNotice) {
+            progress.what != kWhatDoorAnswer && progress.what != kWhatTrade && progress.what != kWhatArrive && progress.what != kWhatNotice &&
+            progress.what != kWhatHelp) {
             NetplayCatchupDelta(delta); // a catch-up's recording keeps it, so a joiner's replay has it too
         }
 
@@ -4132,6 +4148,9 @@ void TakeProgress(const Progress &progress) {
             }
             slotsync::BagDump("atla applied"); // coop-apartstats (DC_WORLDS_TEST_ATLADUMP)
         }
+        if (progress.what == kWhatHelp) { // coop-downrevive: every player's (anywhere), or its floor's (a player apart on its other half)
+            coop::DeathMenuHelpHeardApart(progress.a & 15, (progress.a >> 12) & 15, (progress.a >> 4) & 255, progress.b != 0, OnFloor(progress.c, progress.d));
+        }
         if (progress.what == kWhatNotice) {
             const bool same = OnFloor(progress.c, progress.d) && !Mutated("apart_notice_floor_off");
 
@@ -4165,6 +4184,9 @@ void ApplyStarProgress(int player, const std::int32_t delta[5]) {
     }
     if (delta[0] == kWhatNotice && (delta[2] != 0 || OnFloor(delta[3], delta[4]))) {
         coop::ApartNoticeHeard(player, 1, delta[3], delta[1]);
+    }
+    if (delta[0] == kWhatHelp) { // coop-downrevive
+        coop::DeathMenuHelpHeardApart(delta[1] & 15, (delta[1] >> 12) & 15, (delta[1] >> 4) & 255, delta[2] != 0, OnFloor(delta[3], delta[4]));
     }
     if (Player() == 1) {
         QueueProgressExcept(player, delta[0], delta[1], delta[2], delta[3], delta[4]);
@@ -11646,6 +11668,25 @@ void CoopWorldsPickupNotice(int item, bool everyone) {
     std::fprintf(stderr, "worlds: notice: this copy's player %d found item %d apart (dungeon %d floor %d): %s\n", Player(), item, dungeon, at,
                  everyone ? "every player hears" : "its floor hears");
     QueueProgress(kWhatNotice, item, everyone ? 1 : 0, dungeon, at);
+}
+
+// coop-downrevive: a downed player's Request help, for the players apart (another world: a floor's other half, a town, another floor): told
+// on the progress channel with where it was made; each copy hears it by game.coop_revive_anywhere (every player) or its floor
+// (DeathMenuHelpHeardApart). Every copy of the caller's world may queue it (the one apart from a player sends it); its count makes the
+// heard copy keep one. Nothing to send while nobody is apart.
+void CoopWorldsHelpCall(int caller, int member, int count, bool anywhere) {
+    if (!On() || Player() == 0 || CatchupUnderWay() || UserStatus == nullptr || mode != GAME_MODE_DUNGEON) {
+        return;
+    }
+    QueueProgress(kWhatHelp, (caller & 15) | ((count & 255) << 4) | ((member & 15) << 12), anywhere ? 1 : 0, selectMapNo, (int) UserStatus->cur_floor);
+}
+
+// coop-downrevive: a Revival Powder for a downed player apart (revive from anywhere), to its world (kWhatRevive, state: applied there).
+void CoopWorldsReviveSend(int downed, int reviver) {
+    if (!On() || Player() == 0 || CatchupUnderWay()) {
+        return;
+    }
+    QueueProgress(kWhatRevive, downed, reviver, 0, 0);
 }
 
 int CoopWorldsPeerMember() {

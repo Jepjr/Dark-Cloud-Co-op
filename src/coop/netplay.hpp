@@ -511,6 +511,7 @@ bool        NetplayQaStopSeen();
 void        NetplayLobbyLeaveJoin(const char *note);
 // coop-worlds: show text as that notice (the other player's news while apart).
 void NetplayShowNotice(const char *text);
+void NetplayShowPlayerNotice(int player, const char *text, const char *row); // coop-downrevive: in that player's party row
 // coop-swapcombo part 4 (tests): this frame to path once it ends (the menu shots' writer).
 void NetplayTestShotRequest(const char *path);
 // coop-floorgate: the game flag floor `floor` (0 up) of dungeon `map` sets as its opening scene plays (MarkFloorScenesSeen's

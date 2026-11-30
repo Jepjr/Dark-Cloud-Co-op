@@ -285,6 +285,9 @@ void PartnerSlotAssign(int item);
 // "coop-inv: P<n> spends a Revive Powder ..." and is false when there was none.
 int  RevivePowders(int player);
 bool SpendRevivePowder(int player);
+// coop-downrevive: any item in player's own bag (the party's pack for player 1): its count, and one spent.
+int  BagHeld(int player, int item);
+bool SpendBagItem(int player, int item);
 
 // coop-dranscheat (Jep, 2026-11-01): a test cheat, on only while DC_QA_CHEATS is on, which the harness's Start-Copy sets on every
 // test copy and no launcher a player runs sets (Playtest.cmd, Play Dark Cloud Co-op.exe, the LAN pack). A player who holds

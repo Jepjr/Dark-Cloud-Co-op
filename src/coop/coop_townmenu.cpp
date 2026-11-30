@@ -26,16 +26,19 @@
 // townmenu_rawpad: her pad copied in as before (no stick mode, no repeats); townmenu_nodim: no dim under hers;
 // townmenuboth_off: one menu at a time, as before; townmenu_oneset: hers on the globals in place (his, if open).
 
+#include "coop/coop_deathmenu.hpp" // coop-downrevive: ApartReviveView*
 #include "coop/game_ns.hpp"
 #include <algorithm>
 #include <cstdint>
 #include <optional>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <utility>
 #include <vector>
 
 #include "battlemenu.hpp"
+#include "menu_misc.hpp" // coop-downrevive: ItemUseFunc (a test hook)
 #include "platform/arena.hpp" // coop-crashmenuchar: the menu work area
 #include "dataread.hpp" // coop-crashmenuchar: read_buffer
 #include "dun/gameloop.hpp"
@@ -865,6 +868,8 @@ bool CoopP2TownMenuDrawing() {
 }
 
 void CoopTownMenuStepBegin() {
+    // coop-downrevive: the Items page's Revival Powder on a member played apart (another world), as the local menus' step has it
+    ApartReviveViewBegin(CoopTownMenuStepPlayer() > 0 ? CoopTownMenuStepPlayer() : NetplayLinkPlayer());
     g_his_sound.emplace(1);
     // DC_COOP_DEBUG: where player 2 stands while his menu is open, every 30 ticks (the tests read her walk).
     static int ticks = 0;
@@ -888,7 +893,44 @@ void CoopTownMenuStepBegin() {
     }
 }
 
+// coop-downrevive test hook (DC_COOP_TEST_MENU_USE=<player>:<item>:<member>, as a local menu's): at the 30th step of that player's town menu
+// (a player alone in its world: the game's own menu), the item from its bag on that member, as the Items page's portrait does (retail's
+// ItemUseFunc, the bag's one taken when used). Once a process.
+static void TestTownMenuUse(int owner) {
+    static const char *use = TestEnv("DC_COOP_TEST_MENU_USE");
+    static int         steps = 0;
+
+    if (use == nullptr || std::atoi(use) != owner || UserStatus == nullptr || ++steps != 30) {
+        return;
+    }
+    const char *item_at = std::strchr(use, ':');
+    const char *member_at = item_at != nullptr ? std::strchr(item_at + 1, ':') : nullptr;
+
+    if (item_at == nullptr || member_at == nullptr) {
+        return;
+    }
+    const int item = std::atoi(item_at + 1);
+    const int member = std::atoi(member_at + 1);
+    int       slot = -1;
+
+    for (int i = 0; i < UserStatus->item_pack.num && i < 103 && slot < 0; i++) {
+        slot = UserStatus->item_pack.item[i] == item ? i : -1;
+    }
+    const int before = UserStatus->hp[member];
+    const int result = slot >= 0 ? ItemUseFunc(UserStatus, item, member, ITEM_USE_ON_CHARA, nullptr) : -1;
+
+    if (result > 0 && result < 4) {
+        UserStatus->item_pack.item[slot] = -1;
+        UserStatus->item_pack.item_vol[slot] = 0;
+    }
+    std::printf("coop-localmenu: test: player %d's menu uses item %d (bag slot %d) on member %d: result %d, life %d -> %d (its town menu)\n", owner,
+                item, slot, member, result, before, (int) UserStatus->hp[member]);
+}
+
 void CoopTownMenuStepEnd() {
+    TestTownMenuUse(CoopTownMenuStepPlayer() > 0 ? CoopTownMenuStepPlayer() : NetplayLinkPlayer()); // coop-downrevive (a test's)
+    ApartReviveViewCheck(CoopTownMenuStepPlayer() > 0 ? CoopTownMenuStepPlayer() : NetplayLinkPlayer()); // coop-downrevive
+    ApartReviveViewEnd();
     HiddenEnd();
     g_his_sound.reset();
     if (CoopTownP1Menu()) {
