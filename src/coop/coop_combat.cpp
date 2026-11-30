@@ -40,6 +40,7 @@
 #include "itembombeffect.hpp"
 #include "itemdata.hpp"
 #include "mainitemmodel.hpp" // coop-actorswap: the throw parity rows
+#include "coop/coop_present.hpp" // v03pt-b: the eat/drink glow's sounds, its user's
 #include "motionmodel.hpp"
 #include "menu_draw.hpp"
 #include "menu_inventory.hpp"
@@ -287,6 +288,63 @@ bool ShootRing(const float *from, const float *direction) {
     g_ring.effect.SetDmg(Damage());
     g_ring.shots++;
     return true;
+}
+
+// v03pt-b (Jep 11-30, Jep's playtest 1 report 11: "rubys charge attack light stopped showing up" after his swap made Ruby
+// player 2's): retail lights Ruby's ring while she charges, BattleActionPlay_Ruby's NowMainEffect->Set(pos, aim, 3, element, 0,
+// the "item" frame, 0) + SetLoop(1) as motion 14 starts, put out as the charged cast lets go (its frame 216, 216.5 short); the
+// partner's charge never set it: only the game's player had the light. Here every body's Ruby sets it in the partner ring
+// effect (the effect her shots use), on her own hand's frame, and puts it out once she is no longer charging nor casting it.
+// DC_COOP_MUTATE=ruby_charge_light_off (twin): no light, as before.
+void ChargeLightOn(CCharacter *body) {
+    const WEAPON_HAVE *weapon = EquippedWeapon(CHARA_RUBY);
+    const int          element = weapon != nullptr ? weapon->best_elem : 0;
+    CFrame            *hand = body != nullptr && body->frame != nullptr ? body->frame->SearchFrame((char *) "item") : nullptr;
+
+    if (Mutated("ruby_charge_light_off") || CurCombat().charge_light >= 0 || hand == nullptr || !RingReady(element)) {
+        return;
+    }
+    sceVu0FVECTOR position = {0.0f, 0.0f, 0.0f, 1.0f};
+    sceVu0FVECTOR target = {0.0f, 0.0f, 1.0f, 1.0f};
+    const int     slot = g_ring.effect.Set(position, target, 3, element, 0, hand, 0);
+
+    if (slot >= 0) {
+        g_ring.effect.SetLoop(1);
+        CurCombat().charge_light = slot;
+        std::printf("coop: P%d Ruby's charge light on (ring slot %d, element %d) at link tick %lld\n", BodyPlayer(), slot, element,
+                    (long long) NetplayLinkTick());
+    }
+}
+
+void ChargeLightOff(const char *why) {
+    const int slot = CurCombat().charge_light;
+
+    if (slot < 0) {
+        return;
+    }
+    CurCombat().charge_light = -1;
+    if (slot < 8 && g_ring.loaded && g_ring.effect.active[slot] != 0 && g_ring.effect.loop[slot] == 1) {
+        g_ring.effect.OffEffect(slot);
+    }
+    const CCharacter *body = CurBody().chara;
+    std::printf("coop: P%d Ruby's charge light off (%s) at motion %d frame %.1f, charge_time %d, link tick %lld\n", BodyPlayer(), why, CurBody().motion,
+                body != nullptr ? body->motion_type.state.time : -1.0f, CurCombat().ruby_charge_time, (long long) NetplayLinkTick());
+}
+
+// Each tick: the light lasts while she charges and through her charged cast up to retail's moment (frame 216 after a full
+// charge, 216.5 after a short one), never past the cast, a hit that stops it or a member change.
+void StepChargeLight() {
+    if (CurCombat().charge_light < 0) {
+        return;
+    }
+    const CCharacter *body = CurBody().chara;
+    const bool        ruby = CurBody().loaded_chara == CHARA_RUBY && body != nullptr;
+    const bool        casting = ruby && CurBody().attacking && CurBody().attack_motion == kRubyChargedCast && CurBody().motion == kRubyChargedCast &&
+                         body->motion_type.state.time < (CurCombat().ruby_charge_time >= 60 ? 216.0f : 216.5f);
+
+    if (!(ruby && CurCombat().charging && CurBody().attacking) && !casting) {
+        ChargeLightOff(ruby && CurBody().motion == kRubyChargedCast ? "her charged cast lets go" : "her charge ended");
+    }
 }
 
 // Charging, as ToanKey_Play charges the player's sword: the ticks to each level (charge_time from 1.0
@@ -966,6 +1024,114 @@ void StepThrowAction() {
     }
 }
 
+// v03pt-b (classes review C': retail's player feedback missing on co-op bodies): retail's eat and drink glow the user blue and
+// chime, the eat at the field Square's press (movechara.cpp:932, ACTIVE_ITEM_EAT), the drink at its drink motion's frame + 10 after
+// SE_DRINK (gameloop.cpp BattleActionDrink; CActiveItemPack::CheckStatusType's lists); a menu's use neither. The partner's swapped-in
+// use played only the recover voice. Here on the body's own pulse, the sounds the user's (its present scope). DC_COOP_MUTATE=
+// eat_glow_off (twin): none, as before.
+bool DrinkItem(int item) {
+    return item == ITEM_REGULAR_WATER || item == ITEM_TASTY_WATER || item == ITEM_PREMIUM_WATER || item == ITEM_STAMINA_DRINK || item == ITEM_ANTIDOTE_DRINK;
+}
+
+bool EatItem(int item) {
+    return item == ITEM_BREAD || item == ITEM_PREMIUM_CHICKEN || item == ITEM_SOAP || item == ITEM_MIGHTY_HEALING || item == ITEM_CHEESE ||
+           item == ITEM_MELLOW_BANANA;
+}
+
+void EatDrinkGlow(int item, bool drink_sound) {
+    if (Mutated("eat_glow_off")) {
+        return;
+    }
+    present::Scope user(present::For{BodyPlayer()}, COOP_PRESENT_HERE);
+    user.MayStep();
+    if (drink_sound) {
+        SndSePlay(SE_DRINK, -1, 0);
+    }
+    PulseSet(PulseOwner(), 64.0f, 1.0f, 0.0f, 122.0f, 208.0f);
+    SndSePlay(SE_EFFECT_CHIME, -1, 0);
+    std::printf("coop: P%d %s glow, item %d\n", BodyPlayer(), DrinkItem(item) ? "drink" : "eat", item);
+}
+
+// The use itself, by retail's own rule with the body's member swapped in (coop-actorswap): false when refused.
+bool ActorUse(int item, bool quick) {
+    // coop-six (G1): the body in scope's entry. coop-six6: DC_COOP_MUTATE=items_partner_slot (twin): entry 1 for every body (a use by
+    // player 3 on player 2's member), the mistake the throws had.
+    const bool used = ActorUseItem(Mutated("items_partner_slot") ? 1 : CurSlot(), item, quick) == 1;
+
+    if (!used) {
+        std::printf("coop: P%d item %d refused by retail's rule\n", BodyPlayer(), item);
+        return false;
+    }
+    SpendItem(item);
+    CurCombat().item_wait = 30;
+    std::printf("coop: P%d used item %d (retail, swapped in), %d left, life %d/%d\n", BodyPlayer(), item, ItemCount(item), Life(), MaxLife());
+    return true;
+}
+
+// v03pt-effects (classes review C'): a drink from the field Square as retail's (DunMoveChara's ACTIVE_ITEM_DRINK: action 3; gameloop.cpp
+// BattleActionDrink): motion 0x1C from its start, SE_DRINK at the member's drink frame (628 Toan, 474, 285 Goro, 474...), the glow and
+// chime 10 later, the drink used at the motion's end; a full gauge refuses at the press, as checkItemUsed does. A hit or a fall that
+// ends her action drops the drink, its item kept. Her drink was instant. DC_COOP_MUTATE=drink_instant (twin): instant, as before.
+// (Retail holds the monsters while the player drinks, CMonUnitHold: not here, a world every player shares.)
+constexpr int                  kDrinkMotion = 0x1C;
+constexpr std::array<float, 6> kDrinkFrame = {628.0f, 474.0f, 285.0f, 474.0f, 474.0f, 474.0f};
+
+bool DrinkAnimated(int item) {
+    return DrinkItem(item) && HasMotion(kDrinkMotion) && !Mutated("drink_instant");
+}
+
+void BeginDrink(int item) {
+    CurCombat().drink_item = item;
+    CurCombat().drink_time = 0.0f;
+    CurCombat().drink_stage = 0;
+    CurBody().attacking = true;
+    CurBody().attack_hit = false;
+    CurBody().attack_ticks = 0;
+    ThrowMotion(kDrinkMotion, 4);
+    CurCombat().drink_time = CurBody().chara->motion_type.state.time;
+    std::printf("coop: P%d drinks item %d (retail's drink motion) at link tick %lld\n", BodyPlayer(), item, (long long) NetplayLinkTick());
+}
+
+void EndDrink(const char *why) {
+    if (CurCombat().drink_item < 0) {
+        return;
+    }
+    std::printf("coop: P%d's drink of item %d ends (%s) at link tick %lld\n", BodyPlayer(), CurCombat().drink_item, why, (long long) NetplayLinkTick());
+    CurCombat().drink_item = -1;
+    CurBody().attacking = false;
+    PlayMotion(0, 0);
+}
+
+void StepDrink() {
+    const CCharacter  *body = CurBody().chara;
+    const int          chara = CurBody().loaded_chara;
+    const MOTION_INFO &info = body->motion_type.motion_info[kDrinkMotion];
+    const float        now = body->motion_type.state.time;
+    const float        frame = chara >= 0 && chara < 6 ? kDrinkFrame[chara] : 474.0f;
+    const int          item = CurCombat().drink_item;
+
+    // (by stage, as the motion reaches each frame: its first tick may already stand past the drink frame)
+    CurCombat().drink_time = now;
+    CurBody().attack_ticks++;
+    if (CurCombat().drink_stage == 0 && now >= frame) {
+        CurCombat().drink_stage = 1;
+        present::Scope user(present::For{BodyPlayer()}, COOP_PRESENT_HERE);
+        user.MayStep();
+        SndSePlay(SE_DRINK, -1, 0);
+        std::printf("coop: P%d's drink sound at frame %.1f (motion %d-%d)\n", BodyPlayer(), now, (int) info.start, (int) info.end);
+    }
+    if (CurCombat().drink_stage == 1 && now >= frame + 10.0f) {
+        CurCombat().drink_stage = 2;
+        EatDrinkGlow(item, false);
+    }
+    if (now >= (float) info.end - 1.0f || CurBody().attack_ticks >= 600) {
+        if (item >= 0 && ItemCount(item) > 0) {
+            ActorUse(item, true);
+        }
+        EndDrink("its motion's end");
+    }
+}
+
 void UseItem(int item, bool quick = false) {
     ItemUse use = UseOf(item);
 
@@ -986,18 +1152,21 @@ void UseItem(int item, bool quick = false) {
     // coop-actorswap: food, water and cures by retail's own rule and use with her swapped in as the main character
     // (ActorUseItem). DC_COOP_MUTATE=actorswap_items_off: the cases below (twin).
     if ((use == ITEM_USE_HEAL || use == ITEM_USE_DRINK || use == ITEM_USE_CURE) && ActorPorted("items") && !Mutated("item")) {
-        // coop-six (G1): the body in scope's entry. coop-six6: DC_COOP_MUTATE=items_partner_slot (twin): entry 1 for every body (a use by
-        // player 3 on player 2's member), the mistake the throws had.
-        const bool used = ActorUseItem(Mutated("items_partner_slot") ? 1 : CurSlot(), item, quick) == 1;
-
-        if (!used) {
-            std::printf("coop: P%d item %d refused by retail's rule\n", BodyPlayer(), item);
+        if (quick && DrinkAnimated(item)) {
+            // (a full gauge refuses at the press, checkItemUsed's rule for water)
+            const int chara = CurBody().loaded_chara;
+            const bool water = item == ITEM_REGULAR_WATER || item == ITEM_TASTY_WATER || item == ITEM_PREMIUM_WATER;
+            if (water && !(0.2f + UserStatus->water_now[chara] < UserStatus->water_max[chara])) {
+                Refuse(quick);
+                std::printf("coop: P%d item %d refused at full water\n", BodyPlayer(), item);
+                return;
+            }
+            BeginDrink(item);
             return;
         }
-
-        SpendItem(item);
-        CurCombat().item_wait = 30;
-        std::printf("coop: P%d used item %d (retail, swapped in), %d left, life %d/%d\n", BodyPlayer(), item, ItemCount(item), Life(), MaxLife());
+        if (ActorUse(item, quick) && quick && (EatItem(item) || DrinkItem(item))) {
+            EatDrinkGlow(item, DrinkItem(item)); // (a drink with no motion of its own: its sound and glow at the use)
+        }
         return;
     }
 
@@ -1440,6 +1609,15 @@ void StepCharge() {
 
     CurCombat().charge_ticks = std::min(CurCombat().charge_ticks + 1, kChargeMost);
 
+    // v03pt-b: Ruby's charge counts as BattleActionPlay_Ruby's charge_time (to 60); at 58 her model glows blue, retail's
+    // setUnitAmbientAnime(15, 1, 0, 122, 208), on this body's own pulse.
+    if (chara == CHARA_RUBY && CurBody().motion == kRubyChargeMotion) {
+        CurCombat().ruby_charge_time = std::min(CurCombat().ruby_charge_time + 1, 60);
+        if (CurCombat().ruby_charge_time == 58 && !Mutated("ruby_charge_light_off")) {
+            PulseSet(PulseOwner(), 15.0f, 1.0f, 0.0f, 122.0f, 208.0f);
+        }
+    }
+
     if (CurCombat().charge_level == 0 && CurCombat().charge_ticks >= kChargeLevel1) {
         CurCombat().charge_level = 1;
         SndSePlay(SE_LOCK_ON, -1, 0);
@@ -1522,6 +1700,8 @@ void StartCharge() {
         PlayMotion(kXiaoHoldMotion, 0);
     } else if (chara == CHARA_RUBY && HasMotion(kRubyChargeMotion)) {
         PlayMotion(kRubyChargeMotion, 0);
+        CurCombat().ruby_charge_time = 0;
+        ChargeLightOn(CurBody().chara);
     } else if (!Ranged(chara) && HasMotion(kChargeMotion)) {
         PlayMotion(kChargeMotion, 0);
     }
@@ -2166,6 +2346,16 @@ bool PlayRelease(const MeleeRule &rule, int index) {
     return false;
 }
 
+// v03pt-b (the class of report 11: a charge's light only the game's player had): the blue glow retail's keys give a charge level,
+// ToanKey_Play's at both levels (charakey.cpp:420, 425), GoroKey_Play's at his wind-up's 45 (1060; his one level), UngagaKey_Play's
+// none: setUnitAmbientAnime(15, 1, 0, 122, 208) on this body's own pulse. DC_COOP_MUTATE=charge_glow_off (twin): none.
+void MeleeChargeGlow(int chara, int level) {
+    if ((chara == CHARA_TOAN || (chara == CHARA_GORO && level == 1)) && !Mutated("charge_glow_off")) {
+        PulseSet(PulseOwner(), 15.0f, 1.0f, 0.0f, 122.0f, 208.0f);
+        std::printf("coop: P%d charge glow, member %d level %d\n", BodyPlayer(), chara, level);
+    }
+}
+
 void StepMeleeCharge(const MeleeRule &rule) {
     CCharacter *partner = CurBody().chara;
     int         chara = CurBody().loaded_chara;
@@ -2190,12 +2380,14 @@ void StepMeleeCharge(const MeleeRule &rule) {
         CurCombat().charge_level = 1;
         SndSePlay(SE_LOCK_ON, -1, 0); // present: everyone (her charge level, as StepCharge's: a fight sound on every screen)
         std::printf("coop: P2 charge level 1\n");
+        MeleeChargeGlow(chara, 1);
     }
 
     if (CurCombat().charge_level == 1 && CurCombat().charge_ticks >= kChargeLevel2 && UserStatus->skill_owned[chara] != 0) {
         CurCombat().charge_level = 2;
         SndSePlay(SE_LOCK_ON, -1, 0); // present: everyone (her charge level, as StepCharge's: a fight sound on every screen)
         std::printf("coop: P2 charge level 2\n");
+        MeleeChargeGlow(chara, 2);
     }
 
     if (CurCombat().held) {
@@ -2566,6 +2758,10 @@ void Shoot() {
 // hit's owner is -1, as an item's: no member's weapon wears or levels from it. Cross held past a
 // stage's end charges (StepCharge) before the next stage, or before a second, charged blow.
 void StepAttack() {
+    if (CurCombat().drink_item >= 0) { // v03pt-effects: her drink, as retail's
+        StepDrink();
+        return;
+    }
     if (CurCombat().throw_stage != 0) { // coop-p2throw
         StepThrowAction();
         return;
@@ -2659,6 +2855,12 @@ void StepAttack() {
 // two units round), then a hit where one strikes. Its thrown items fly here too.
 void StepShots() {
     CheckFloor();
+    StepChargeLight(); // v03pt-b
+    // v03pt-effects: a drink a hit or a fall broke off (her action over, or another motion) is dropped, its item kept
+    if (CurCombat().drink_item >= 0 && (!CurBody().attacking || CurBody().motion != kDrinkMotion)) {
+        std::printf("coop: P%d's drink of item %d broken off at link tick %lld\n", BodyPlayer(), CurCombat().drink_item, (long long) NetplayLinkTick());
+        CurCombat().drink_item = -1;
+    }
     StepThrows();
     StepKills();
 
@@ -2836,7 +3038,7 @@ void TakeHits() {
     // coop-p2hurt2 (p2-like-p1): her model's red pulse after a hit that lands, BtCheckDamageProc's setUnitAmbientAnime for the
     // player: over 160 draws after a blow, 80 after kind 2, 10 after kind 4. DC_COOP_MUTATE=p2blink (twin): none, as before.
     if (!Mutated("p2blink") && hit->kind >= 2 && hit->kind <= 4) {
-        PulseSet(2, hit->kind == 3 ? 160.0f : hit->kind == 4 ? 10.0f : 80.0f, 1.0f, 255.0f, 0.0f, 0.0f);
+        PulseSet(PulseOwner(), hit->kind == 3 ? 160.0f : hit->kind == 4 ? 10.0f : 80.0f, 1.0f, 255.0f, 0.0f, 0.0f);
     }
     sceVu0CopyVector(mark, CurBody().pos);
     mark[1] += kHeight[chara];
@@ -3685,6 +3887,9 @@ void CombatCancel(std::uint16_t buttons) {
 
     CurCombat().guard = 0; // coop-swapfix
 
+    if (CurCombat().drink_item >= 0) { // v03pt-effects: a drink not finished is dropped, its item kept
+        EndDrink("dropped");
+    }
     if (CurCombat().throw_stage != 0) { // coop-p2throw: a throw wound up and not let go is dropped, its item kept
         CurCombat().throw_stage = 0;
         CurCombat().throw_item = -1;

@@ -1606,6 +1606,31 @@ void Walk() {
     // The cameras' twin (pullback) puts the old leash back.
     bool leashed = !placed && CoopMutate("pullback");
 
+    // v03pt-effects (classes review C'): the Divine Beast Cave's water, as DunMoveChara's for the player (movechara.cpp: at or below
+    // -30 there, 40 life off, a red flash over 120 draws, the floor's script puts him back): a body stood in it untouched. Here 40 off
+    // its life (a body left at none goes down, as from a blow), its own red flash, put back beside player 1 as a fall off the floor
+    // is. DC_COOP_MUTATE=water_off (twin): untouched, as before.
+    // (test hook DC_COOP_TEST_WATER=<player>:<n>: on that body's nth walk step it is put at -35, the water's depth, where it stands)
+    if (static const char *water = TestEnv("DC_COOP_TEST_WATER"); water != nullptr && std::atoi(water) == BodyPlayer()) {
+        static int steps = 0;
+        const char *colon = std::strchr(water, ':');
+
+        if (colon != nullptr && ++steps == std::atoi(colon + 1)) {
+            CurBody().pos[1] = -35.0f;
+            std::printf("coop: test: P%d put at the water's depth (map %d) at link tick %lld\n", BodyPlayer(), (int) selectMapNo, (long long) NetplayLinkTick());
+        }
+    }
+    if (selectMapNo == 0 /* DUNGEON_DIVINE_BEAST_CAVE */ && CurBody().pos[1] <= -30.0f && CurBody().down == 0 && !Mutated("water_off")) {
+        SetLife(std::max(0, Life() - 40));
+        PulseSet(PulseOwner(), 120.0f, 1.0f, 255.0f, 0.0f, 0.0f);
+        std::printf("coop: P%d in the cave's water at (%.0f %.0f %.0f): life %d/%d, put back beside player 1\n", BodyPlayer(), CurBody().pos[0],
+                    CurBody().pos[1], CurBody().pos[2], Life(), MaxLife());
+        PlaceBesidePlayer();
+        if (Life() <= 0) {
+            PartnerFalls("the cave's water");
+        }
+    }
+
     if (CurBody().pos[1] < -100.0f || (leashed && dx * dx + dz * dz > kLeashDistance * kLeashDistance)) {
         PlaceBesidePlayer();
         CurBody().attacking = false;

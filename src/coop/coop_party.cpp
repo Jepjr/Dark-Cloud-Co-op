@@ -1,6 +1,7 @@
 #include "coop/coop_zonechara.hpp" // coop-pt1111k
 #include "coop/game_ns.hpp"
 #include "coop/coop.hpp"
+#include "coop/coop_present.hpp" // v03pt-effects: the swap sparkle's sound, its player's
 #include "coop/coop_audio.hpp" // coop-menuse
 #include "coop/coop_perf.hpp"
 #include "coop/coop_player.hpp" // R3 S11: ResidentHintTick
@@ -326,6 +327,13 @@ template <typename Run> auto PulseRun(int player, Run run) {
 
 } // namespace
 
+// v03pt-b (classes review F, same rules for players 2-6): the pulse of the body in scope is its own player's: a hit, a get-up
+// and a charge glow on player 3's body pulsed player 2's (set by 2, stepped by 2 for every body drawn), so player 3-6 never
+// showed one. DC_COOP_MUTATE=pulse_player_two (twin): player 2's, as before.
+int PulseOwner() {
+    return Mutated("pulse_player_two") ? 2 : BodyPlayer();
+}
+
 void PulseSet(int player, float speed, float time, float red, float green, float blue) {
     PulseRun(player, [&] {
         setUnitAmbientAnime(speed, time, red, green, blue);
@@ -364,9 +372,9 @@ void GetUp(int life) {
         CurBody().invincible = kInvincibleTicks * 2;
     } else {
         CurBody().invincible = kReviveInvincible;
-        PulseSet(2, 160.0f, 1.0f, 255.0f, 0.0f, 0.0f);
+        PulseSet(PulseOwner(), 160.0f, 1.0f, 255.0f, 0.0f, 0.0f); // (v03pt-b: the body's own player's, players 2-6)
     }
-    std::fprintf(stderr, "coop-p2hurt2: player 2 up: invincible %d\n", CurBody().invincible);
+    std::fprintf(stderr, "coop-p2hurt2: player %d up: invincible %d\n", BodyPlayer(), CurBody().invincible);
     PlayMotion(0, 0);
 }
 
@@ -1630,6 +1638,17 @@ bool Load(int chara) {
         partner->frame->SetRotation(0.0f, rotation[1], 0.0f);
         partner->SetPosition(CurBody().pos);
         partner->SetRotation(0.0f, rotation[1], 0.0f);
+        // v03pt-effects (classes review C'): retail's change of character ends with a white flash and its sparkle sound
+        // (movechara.cpp GAME_TASK_CHARA_CHANGED: setUnitAmbientAnime(90, 1, 250, 250, 250) + SE_SPARKLE); a body's swap had
+        // neither. On its own pulse, the sound its player's. (Retail's ceffe_s sparkle model, NewChangeFx, is one model drawn
+        // at the game's player: not drawn at a body.) DC_COOP_MUTATE=swap_sparkle_off (twin): none, as before.
+        if (!Mutated("swap_sparkle_off")) {
+            present::Scope swapper(present::For{BodyPlayer()}, COOP_PRESENT_HERE);
+            swapper.MayStep();
+            PulseSet(PulseOwner(), 90.0f, 1.0f, 250.0f, 250.0f, 250.0f);
+            SndSePlay(SE_SPARKLE, -1, 0);
+            std::printf("coop: P%d's swap sparkle, member %d -> %d\n", BodyPlayer(), was_loaded, chara);
+        }
     } else if (CurOwn().arrive_floor == CurBody().load_floor) {
         // coop-cutscenejoin: she joined his floor by his state: where she came onto it (CoopWorldsArriverStand), once.
         CurOwn().arrive_floor = -100;
@@ -2921,18 +2940,24 @@ static void DrawOneBody(bool shared, int *drawn) {
 
     // coop-p2hurt2: her pulse after a hit or a revive, last over the boost and tint as Draw_MainUnit's unitAmbientAnime is, and
     // stepped once a draw of her as his is once a draw of him. (Test hook DC_COOP_TEST_PULSE=1: each draw, both players' pulses.)
-    if (BtEventMode == 0 && !presenting && PulseStep(2, ambient)) {
+    // (v03pt-b: each body its own player's pulse, PulseOwner: player 2's stepped for every body drawn before)
+    if (BtEventMode == 0 && !presenting && PulseStep(PulseOwner(), ambient)) {
         MGSetAmbient(ambient);
     }
     if (static const bool pulses = TestEnvOn("DC_COOP_TEST_PULSE"); pulses) {
-        int   flag[2];
-        int   timer[2];
-        float count[2];
+        int   flag[3];
+        int   timer[3];
+        float count[3];
 
         PulseRead(1, &flag[0], &timer[0], &count[0]);
         PulseRead(2, &flag[1], &timer[1], &count[1]);
+        PulseRead(BodyPlayer(), &flag[2], &timer[2], &count[2]);
         if (flag[0] != 0 || flag[1] != 0) {
             std::fprintf(stderr, "coop-p2hurt2: pulse draw: p1 %d %.3f, p2 %d %.3f\n", flag[0], count[0], flag[1], count[1]);
+        }
+        // (v03pt-b: the drawn body's own player's pulse beside player 2's, players 3-6's bodies too)
+        if (flag[1] != 0 || flag[2] != 0) {
+            std::fprintf(stderr, "coop-p2hurt2: body pulse draw: player %d's body, its pulse %d, player 2's %d\n", BodyPlayer(), flag[2], flag[1]);
         }
     }
 

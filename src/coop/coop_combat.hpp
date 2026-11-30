@@ -69,6 +69,10 @@ struct Combat {
     bool  charged_blow = false;
     float scale = 1.0f;
     int   charges = 0;
+    // v03pt-b (Jep's playtest 1, report 11): Ruby's charge light, as BattleActionPlay_Ruby sets it on her ring hand when
+    // her charge (motion 14) starts: the ring effect's slot it holds (-1 none), and charge_time as retail counts it (to 60).
+    int   charge_light = -1;
+    int   ruby_charge_time = 0;
 
     // coop-swapcombo: a melee member's chain and charge as its retail key runs them (MeleeRule, coop_combat.cpp): a press
     // in a stage queues the next; the stages that hit in the chain under way and in the last one ended; the charge's
@@ -125,6 +129,11 @@ struct Combat {
 
     // coop-p2throw: her quick-slot throw as retail's (BattleActionThlow): 0 none, 1 aiming (Square held, motion 26, the landing
     // point walked with the stick), 2 throwing (motion 27 up to the release frame), 3 the throw's tail. Locked on, it starts at 2.
+    // v03pt-effects: her field drink as retail's (motion 0x1C, BattleActionDrink): the item being drunk (-1 none), the motion's
+    // clock last tick.
+    int   drink_item = -1;
+    float drink_time = 0.0f;
+    int   drink_stage = 0; // 1 its sound played, 2 its glow
     int   throw_stage = 0;
     int   throw_item = -1;
     int   throw_ticks = 0;
@@ -368,6 +377,7 @@ void BeginHurt(int hurt, int kind); // coop-p2hurt: her hurt motion from CurComb
 // lit to a colour and back over `speed` draws, `time` times; unitAmbientAnime steps it each draw). Player 1's is retail's own; each
 // other player's body runs that same routine on its own state (coop_party.cpp, UnitAmbientAnimeExchange). Draw-only, not game
 // state. Player is 1 up.
+int  PulseOwner(); // v03pt-b: the pulse of the body in scope: its own player's (coop_party.cpp)
 void PulseSet(int player, float speed, float time, float red, float green, float blue);
 bool PulseStep(int player, float *colour); // the draw's ambient while it runs (true)
 void PulseRead(int player, int *flag, int *timer, float *count); // its state now (tests)
