@@ -11,7 +11,7 @@
 //                         player stands up as that member with its own life, the powder spent.
 //   Leave (1/2 the $)     retail's death exit: half the player's own purse, always (no Escape Powder spent, not free on a cleared floor);
 //                         the player leaves alone (CoopWorldsExitBy), the others play on.
-//   Request help          the menu stays open; the others hear the player's member's voice (its first attack shout) and see "Needs
+//   Request help          (Jep's B: a prompt under retail's box, its Triangle; not a row) the menu stays open; the others hear the player's member's voice (its first attack shout) and see "Needs
 //                         Revive" in its party row; again only after kRequestWaitTicks.
 //                         Local only (game.coop_revive_anywhere off, the default): the players on its floor; anywhere: every player.
 // The menu closes when the player is up (revived by a Cross question, a bag's Revival Powder, a Stand-in), leaves, or every player is
@@ -56,6 +56,8 @@ bool ReviveAnywhere();
 // anywhere: the call's game.coop_revive_anywhere; on_floor: this copy's player on its floor (its other half). Anywhere, the caller is
 // remembered as down apart (its member) for a minute or until revived: the Items page's Revival Powder may reach it (RevivePowderReach).
 void DeathMenuHelpHeardApart(int caller, int member, int count, bool anywhere, bool on_floor);
+// Whether this copy has heard a call for help from a player apart (anywhere) it may still answer (the tests' menu-use hook).
+bool DeathMenuCallHeardApart();
 // A local menu's step (coop_fullmenu LocalGameLoop), on its owner's copy, around its writes: the Items page's Revival Powder on a member
 // another player plays apart (this world's copy of its life is stale: life is not synced across worlds). Begin, before the step's
 // writes are taken: each such member's life in the menu's view is 0 when a revive may go to it (revive from anywhere, and its player
@@ -71,6 +73,13 @@ void ApartReviveViewEnd();
 // A revive from apart (coop_worlds' kWhatRevive), on each copy of the downed player's world: half its life, as retail's powder; the
 // down's own rule (a life above 0 while down) gets it up.
 void DeathMenuReviveFromApart(int downed, int reviver);
+// coop-deathmenub (Jep's B): the menu drawn as retail's own (coop_deathlook.cpp: the member change's mode 1, its ring, window, hand and
+// panels) with the prompt "[Triangle] Request help" under it, never a row; false when its pictures or messages will not load (the
+// option box then, as before). DC_COOP_MUTATE=deathmenu_box (twin): the option box with Request help as a third row, as before.
+bool DrawDeathMenuRetail(int local, int cursor, bool grey, bool waits, int gilda, int powders);
+void DrawDeathMenuRetailReset();
+// Whether the menu has retail's two rows and Triangle's prompt (Jep's B), or the third row (the twin).
+bool DeathMenuRetailLook();
 // The session over, a state set laid over this copy: every menu closed.
 void DeathMenuReset();
 

@@ -275,13 +275,24 @@ void StepOne(int player) {
         }
         return;
     }
-    // The menu: Up and Down move the hand (three rows, round), Cross takes the row, Circle is refused (retail: it cannot be closed).
+    // The menu: Up and Down move the hand (retail's two rows; the twin's three), Cross takes the row, Triangle asks for help (Jep's B: the
+    // prompt under the box, not a row), Circle is refused (retail: it cannot be closed).
     const int was = d.cursor;
+    const int rows = DeathMenuRetailLook() ? 2 : 3;
 
+    if (DeathMenuRetailLook() && Pressed(player, kInputTriangle)) {
+        std::printf("coop-deathmenu: player %d's Triangle (Request help) at link tick %lld\n", player, (long long) NetplayLinkTick());
+        const int row = d.cursor;
+
+        d.cursor = 2; // (Request's refusal names the request)
+        Request(player, d);
+        d.cursor = row;
+        return;
+    }
     if (Pressed(player, kInputUp)) {
-        d.cursor = (d.cursor + 2) % 3;
+        d.cursor = (d.cursor + rows - 1) % rows;
     } else if (Pressed(player, kInputDown)) {
-        d.cursor = (d.cursor + 1) % 3;
+        d.cursor = (d.cursor + 1) % rows;
     }
     if (d.cursor != was) {
         d.note = kNoNote;
@@ -334,7 +345,8 @@ long long NowMs() {
 // The player apart (not on this world's floor) who plays chara, 0 none.
 int ApartPlayerOf(int chara) {
     for (int p = 1; p <= kMaxPlayers; p++) {
-        if (Member(p - 1) == chara && !Here(p) && NetplayLinkUp()) {
+        // (not NetplayLinkUp: a copy apart has its link down; a copy alone with no co-op never gets here, DeathMenuOn)
+        if (Member(p - 1) == chara && !Here(p) && p != ResidentPlayer()) {
             return p;
         }
     }
@@ -342,6 +354,15 @@ int ApartPlayerOf(int chara) {
 }
 
 } // namespace
+
+bool DeathMenuCallHeardApart() {
+    for (const RemoteDown &r : g_remote_down) {
+        if (r.member >= 0 && NowMs() - r.called_ms < 60000) {
+            return true;
+        }
+    }
+    return false;
+}
 
 void DeathMenuHelpHeardApart(int caller, int member, int count, bool anywhere, bool on_floor) {
     const int  local = NetplayLinkPlayer(); // (apart the link is down: this copy's own player by its link)
@@ -437,7 +458,7 @@ void ApartReviveViewCheck(int owner) {
         if (reach == 1 && g_apart_view.shown[chara] == 0 && UserStatus->hp[chara] > 0 && p != 0) {
             g_remote_down[p - 1] = RemoteDown{};
             CoopWorldsReviveSend(p, owner);
-            std::printf("coop-deathmenu: player %d's Revival Powder goes to player %d apart (member %d) at link tick %lld\n", owner, p, chara,
+            std::fprintf(stderr, "coop-deathmenu: player %d's Revival Powder goes to player %d apart (member %d) at link tick %lld\n", owner, p, chara,
                         (long long) NetplayLinkTick());
         }
         UserStatus->hp[chara] = g_apart_view.shown[chara];
@@ -482,6 +503,10 @@ void DeathMenuReviveFromApart(int downed, int reviver) {
 
 bool DeathMenuOn() {
     return Enabled() && !Mutated("deathmenu_off");
+}
+
+bool DeathMenuRetailLook() {
+    return !Mutated("deathmenu_box");
 }
 
 int DeathMenuStandInFor(int player) {

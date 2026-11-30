@@ -724,6 +724,25 @@ void PickElement(const Wheel &w, int player) {
 
 } // namespace
 
+// coop-deathmenub (Jep 11-30, B: retail's death menu as it is): the member change's own pictures for the death menu's ring and panels,
+// quickchara in the wheel's block (loaded when it is not), and that block; and its messages, qchr.mes, out of the quickchr.pac the
+// bank's read leaves in the ring's buffer (read again when the buffer is empty). Null when either will not load.
+CTexture *CoopWheelFacesTexture(int *block) {
+    LoadFaces();
+    *block = WheelBlock();
+    return TexManager.GetTexture((char *) "quickchara", WheelBlock());
+}
+
+short *CoopQuickChrMes() {
+    if (g_faces_file.empty() && CoopWheelBank() == nullptr) {
+        return nullptr;
+    }
+    u_char *data = g_faces_file.data() + ((64 - reinterpret_cast<std::uintptr_t>(g_faces_file.data()) % 64) % 64);
+    char    mes[] = "qchr.mes";
+
+    return reinterpret_cast<short *>(GetPackFile(reinterpret_cast<u_int *>(data), mes, nullptr));
+}
+
 bool WheelOpen() {
     // A swap question to player 2 takes the same buttons (its Cross and Circle answer it).
     // (coop-lintdown, same rules for everyone: a question asking this body's player, any of 2-6; the question's own pause holds the one

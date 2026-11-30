@@ -1940,6 +1940,12 @@ void DrawDeathMenu(int local) {
     if (local == 0 || !DeathMenuView(local, &cursor, &grey, &waits, &note, &gilda, &powders)) {
         g_death_text.clear();
         g_death_drawn = 0;
+        DrawDeathMenuRetailReset();
+        return;
+    }
+    // coop-deathmenub (Jep's B): retail's own death menu and the prompt under it; the option box below only when its pictures or messages
+    // will not load, or under the twin.
+    if (DeathMenuRetailLook() && DrawDeathMenuRetail(local, cursor, grey, waits, gilda, powders)) {
         return;
     }
     static const char *const kNames[6] = {"Toan", "Xiao", "Goro", "Ruby", "Ungaga", "Osmond"};

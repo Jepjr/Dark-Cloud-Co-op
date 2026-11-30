@@ -903,7 +903,10 @@ static void TestTownMenuUse(int owner) {
     static const char *use = TestEnv("DC_COOP_TEST_MENU_USE");
     static int         steps = 0;
 
-    if (use == nullptr || std::atoi(use) != owner || UserStatus == nullptr || ++steps != 30) {
+    // (":call" at its end: its steps count only once a call for help from apart has been heard here, so a copy apart, at its own pace,
+    // uses it after the call it answers, whenever that comes)
+    if (use == nullptr || std::atoi(use) != owner || UserStatus == nullptr || (std::strstr(use, ":call") != nullptr && !DeathMenuCallHeardApart()) ||
+        ++steps != 30) {
         return;
     }
     const char *item_at = std::strchr(use, ':');
@@ -926,7 +929,7 @@ static void TestTownMenuUse(int owner) {
         UserStatus->item_pack.item[slot] = -1;
         UserStatus->item_pack.item_vol[slot] = 0;
     }
-    std::printf("coop-localmenu: test: player %d's menu uses item %d (bag slot %d) on member %d: result %d, life %d -> %d (its town menu)\n", owner,
+    std::fprintf(stderr, "coop-localmenu: test: player %d's menu uses item %d (bag slot %d) on member %d: result %d, life %d -> %d (its town menu)\n", owner,
                 item, slot, member, result, before, (int) UserStatus->hp[member]);
 }
 

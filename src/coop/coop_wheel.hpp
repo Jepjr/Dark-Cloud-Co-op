@@ -6,6 +6,10 @@
 
 #include "platform/input.hpp"
 
+namespace dc::game {
+class CTexture; // coop-deathmenub
+}
+
 // Pad 2's character wheel: R3 opens a ring of the members pad 2 may play (its own at the top), the
 // D-pad turns it, Cross takes the one at the top, Circle (or R3 again) closes it. Only on a dungeon
 // floor in normal play (Walk calls it), never while the partner lies down; the game and the player go
@@ -46,6 +50,9 @@ void StepElementRings(const InputPadState &one, const InputPadState &two);
 bool ElementRingOpen(int player);
 // boxclock: whether player's (1 up) ring is open in a town, character or element (by the slots' players: apart slot 1 is the copy's own)
 bool TownRingOpenFor(int player);
+// coop-deathmenub: the member change's pictures (quickchara, in *block) and its messages (qchr.mes), for the death menu; null: none.
+dc::game::CTexture *CoopWheelFacesTexture(int *block);
+short              *CoopQuickChrMes();
 unsigned char *CoopWheelBank(); // coop-p2controls: retail's quick change bank (quickchr.pac's quickchr.img: faces, element icons) in the ring's buffer
 void CoopWheelSheetNote(const char *what); // coop-ringlog: the element sheet was just read, loaded or re-keyed by `what` (the ring's open line names the last)
 
