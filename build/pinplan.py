@@ -12,12 +12,24 @@
 #   py -3 pinplan.py <darkcloud.map> -o <darkcloud.pinplan> [--check]
 # --check: write nothing; compare with the -o file and fail if it differs (the gate: the bin's plan is its map's).
 # Exit 1, "pinplan: FAIL ...", when an owner finds no free slot in its probes. PINPLAN_MUTATE=no_probe (the self-test's twin):
-# probe 0 only, so any two owners sharing a slot fail, as the old fallback left them.
+# probe 0 only, so any two owners sharing a slot fail, as the old fallback left them. PINPLAN_MUTATE=eight_probes (twin): the
+# old cap of 8.
+#
+# coop-pinplan (Jep 11-30): the probe list has no small cap. With 8, a build failed whenever one owner's 8 slots were all
+# held, which hung on nothing but where the link put the symbols: every data symbol start counts (~45,700 of them in
+# 262,144 slots), so about 3,700 owners probe, each next slot is held with odds near 1 in 6, and some layout ~1 in 100 left
+# one owner with all 7 later probes held (11-28/11-30: CoopWorldsStoryStartHeld's how, RoomName's out, g_scene_join_role;
+# any 8-byte shift of a section cleared it). Now an owner takes its first free probe however far down the list (open
+# addressing in a table under a fifth full: past probe 8 in about 1 layout in 100, past 16 never seen). Probe values are
+# the same as before for every owner that found its slot within 8, so a layout that built before has the same plan byte
+# for byte; the game reads any probe from the plan (snapshot.cpp), and both copies of one build read the same plan.
 import argparse, os, re, sys
 
 M = (1 << 64) - 1
 SLOTS = (64 << 40) >> 28
-PROBES = 8
+# Probe values 0..4095 give distinct slots (probe << 52 stays inside 64 bits); every one of them held cannot happen while
+# there are fewer owners than slots, so this cap is never what fails a build.
+PROBES = 4096
 
 
 def slot(offset, probe=0):
@@ -77,7 +89,7 @@ def main():
     ap.add_argument('-o', required=True)
     ap.add_argument('--check', action='store_true')
     a = ap.parse_args()
-    probes = 1 if os.environ.get('PINPLAN_MUTATE') == 'no_probe' else PROBES
+    probes = {'no_probe': 1, 'eight_probes': 8}.get(os.environ.get('PINPLAN_MUTATE', ''), PROBES)
     found = owners(a.map)
     out, failed, shared = plan(found, probes)
     text = '# pinplan.py: arena owners whose pin slot is not their first (offset hex, probe)\n' + ''.join(
