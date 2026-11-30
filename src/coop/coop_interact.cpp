@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <array>
+#include <optional> // coop-p12sweep3: the item scene hook's user body
 #include <cstdint>
 #include <filesystem> // coop-keyhide: the keyring hook's go file
 #include <string>
@@ -5614,12 +5615,14 @@ void BoneDoorTest() {
     static const bool away = TestEnvOn("DC_COOP_BONEDOOR_AWAY");
     static const int  self_at = TestEnvInt("DC_COOP_BONEDOOR_SELF", -1);
     static const int  who_env = TestEnvInt("DC_COOP_BONEDOOR_WHO", 0);
+    // (coop-p12sweep3: DC_COOP_BONEDOOR_AWAY_BY=P, the player who leaves, any 1-6; by default the pair's other one, as before)
+    static const int  away_by = TestEnvInt("DC_COOP_BONEDOOR_AWAY_BY", coop::OtherOf(who_env)); // sixlint: a test hook's default (the pair's other)
     static long long  local = -1;
     static bool       away_sent = false;
 
     if (away && !away_sent && clock == 20 && !CoopWorldsApart()) {
         away_sent = true;
-        CoopWorldsTestAway(coop::OtherOf(who_env)); // sixlint: a test hook's pair
+        CoopWorldsTestAway(away_by);
     }
     if (away && away_sent && CoopWorldsApart() && NetplayOwnPlayer() == who_env) {
         clock = ++local;
@@ -6619,8 +6622,14 @@ void ItemSceneTest() {
     }
     done = 1;
     user = apart ? 1 : std::atoi(spec); // (apart: the game's player is this copy's own, the picker's player 1)
-    if (user != 1 && user != 2) { // sixlint: a test hook's pair
+    // coop-p12sweep3: any player 1-6 (it was players 1 and 2: a test hook's pair); a player 2-6's own body, in its own scope, on the slot
+    if (user < 1 || user > kMaxPlayers) {
         return;
+    }
+    std::optional<BodyScope> body;
+
+    if (user >= 2) {
+        body.emplace(PlayerSlot(user));
     }
 
     for (int slot = 0; slot < 96; slot++) {

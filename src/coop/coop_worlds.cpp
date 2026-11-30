@@ -10454,6 +10454,20 @@ void CallTick() {
         std::fprintf(stderr, "worlds: back half: this copy (player %d) %s player %d into the back half\n", Self(), yes ? "goes along with" : "stays: not going with",
                      asked.from);
         std::fflush(stderr);
+        // coop-p12sweep3: a stayer still linked in its group (the back half's split took only its user out): its yes is the group's to know, a
+        // command (kCmdGoAlong, b = 1) every copy splits it out into the back half by on one tick (ApplyGoAlong). DC_WORLDS_MUTATE=back_split_all
+        // (twin): never linked here.
+        if (yes && !g_state.apart && NetplayLinkUp() && !Mutated("back_split_all")) {
+            NetCommand command;
+
+            command.kind = kCmdGoAlong;
+            command.a = (std::uint8_t) NetplayLocalPlayer();
+            command.b = 1; // (the back half's along)
+            NetplayQueueCommand(command);
+            std::fprintf(stderr, "worlds: back half: this copy (player %d) goes along: its word to its group (a command)\n", NetplayLocalPlayer());
+            std::fflush(stderr);
+            return;
+        }
         if (yes) {
             coop::UraEnterAgain(g_along_back.script, g_along_back.slot);
         }
@@ -11350,13 +11364,15 @@ static void TestApartDoor() {
     static bool        talk_heard = false;
     float              x = 0.0f, z = 0.0f, y = 0.0f, yaw = 0.0f;
 
-    // sixlint: a test hook's pair (DC_WORLDS_TEST_APART_DOOR: player 1 or 2)
-    if (after_talk && !talk_heard && spec != nullptr && Self() == who && (who == 1 || who == 2) && g_state.apart) {
-        const Heard &other = g_heard[2 - who];
+    // (coop-p12sweep3: any player 1-6 at the door, any other player's talk heard; it was players 1 and 2, the other by 2 - who)
+    if (after_talk && !talk_heard && spec != nullptr && Self() == who && who >= 1 && who <= coop::kMaxPlayers && g_state.apart) {
+        for (int p = 1; p <= coop::kMaxPlayers && !talk_heard; p++) {
+            const Heard &other = g_heard[p - 1];
 
-        if (other.set && other.activity == coop::kWhereTalk) {
-            talk_heard = true;
-            std::fprintf(stderr, "worlds: test: the other player's talk is heard: this copy's walk to the door counts from here\n");
+            if (p != who && other.set && other.activity == coop::kWhereTalk) {
+                talk_heard = true;
+                std::fprintf(stderr, "worlds: test: player %d's talk is heard: this copy's walk to the door counts from here\n", p);
+            }
         }
     }
 
@@ -12102,10 +12118,32 @@ static bool UserBecomesMember(int user, int resident) {
     return Mutated("split_user_two") ? user == 2 : user >= 2 && user != resident;
 }
 
-void SplitIntoBack(int user, int script, int slot) {
+// coop-p12sweep3 (Jep, HIGH: three copies on a floor, player 3 through the back-half door, player 2 staying: players 1 and 2 met OUT OF SYNC at
+// their re-merge): the back half's split took the whole lockstep down, as the floor gate's did before C3: every copy apart, the two stayers each
+// on its own floor (player 2's copy staying alone as its own member), merging again by state with what each had played meanwhile. Now, as the
+// gate (FloorSplit, NetplayStarLeaverOut), the user leaves its group alone: the rest stay one group, linked, at this tick, each asked to go along;
+// a linked yes is a command (kCmdGoAlong, b = 1) by which every copy splits that player out into the back half on one tick. ask: whether the
+// stayers are asked (a go-along's own split asks nobody again). DC_WORLDS_MUTATE=back_split_all (twin): the whole group splits, as before.
+void SplitIntoBack(int user, int script, int slot, bool ask = true) {
     const bool goes = NetplayLocalPlayer() == user;
     const int  resident = coop::ResidentPlayer();
     char       line[200];
+
+    if (!goes && !Mutated("back_split_all") && NetplayStarLeaverOut(user)) {
+        std::snprintf(line, sizeof line, "back half: split at tick %lld: player %d goes into floor %d's back half; this copy (player %d) stays in its group, linked",
+                      (long long) g_state.tick, user, UserStatus != nullptr ? (int) UserStatus->cur_floor + 1 : 0, NetplayLocalPlayer());
+        Log(line);
+        g_star_stayed_tick = g_state.tick;
+        if (user == 1) {
+            HostlessRowReset(); // (the host-less group begins)
+        }
+        slotsync::StarLeft(user);
+        coop::UsePromptEndForLeaver(user);
+        if (ask) {
+            AskAlongBack(user, script, slot);
+        }
+        return;
+    }
 
     g_state.apart = true;
     FollowApart();
@@ -12135,7 +12173,12 @@ void SplitIntoBack(int user, int script, int slot) {
     Log(line);
     g_ura_leaving = goes;
     g_ura_from = BtUraDongeon;
-    NetplayGoApart(goes ? "this copy went into the floor's back half" : "the other player went into the floor's back half", user);
+    // (coop-p12sweep3: the host going in from a group of two joiners or more keeps its link up, relaying their group, as the gate's: FloorSplit)
+    if (goes && user == 1 && MyRole() == LinkRole::Host && !Mutated("back_split_all") && NetplayStarHostLeaves()) {
+        Log("back half: this copy (player 1) goes in apart linked: the joiners play on as a group of their own, relayed");
+    } else {
+        NetplayGoApart(goes ? "this copy went into the floor's back half" : "the other player went into the floor's back half", user);
+    }
     slotsync::Begin();
     slotsync::BagDump("split");
 
@@ -12154,7 +12197,9 @@ void SplitIntoBack(int user, int script, int slot) {
     if (MyRole() == LinkRole::Joiner) {
         CoopWorldsStayOnFloor(); // (her copy staying plays on as her member, as at a floor's split)
     }
-    AskAlongBack(user, script, slot);
+    if (ask) {
+        AskAlongBack(user, script, slot);
+    }
 }
 
 bool g_resync_menu_split = false; // coop-resyncmenu: this copy's menu was split off by a resync's landing (a test hook's: below)
@@ -12166,10 +12211,26 @@ COOP_LOCAL(g_resync_menu_split, "a test's hook or line (this copy's)");
 // (g_item_scene_hold, MergeReady), and the merge then goes by its state (it stayed: the scene's flag and its world), the others
 // placed where they walked. Player 2 as the user: her copy's player becomes her member first (a character change, as at a floor's
 // split), then her pick starts the scene (g_gate_again, CoopWorldsSimTick).
+// coop-p12sweep3 (as SplitIntoBack's, the gate's C3): with three copies or more the user's copy leaves its group alone; the players left out
+// stay one group, linked, playing on together (it took the whole lockstep down: each left-out copy apart on the same floor, merging again by
+// state with what each had played). DC_WORLDS_MUTATE=back_split_all (twin, the back half's): the whole group splits, as before.
 void ItemSceneSplit(int user, int slot, int item, bool shared) {
     const bool scene = NetplayLocalPlayer() == user;
     const int  resident = coop::ResidentPlayer();
     char       line[200];
+
+    if (!scene && !Mutated("back_split_all") && NetplayStarLeaverOut(user)) {
+        std::snprintf(line, sizeof line, "item scene: split at tick %lld on floor %d: player %d plays the scene; this copy (player %d) stays in its group, linked",
+                      (long long) g_state.tick, UserStatus != nullptr ? (int) UserStatus->cur_floor + 1 : -1, user, NetplayLocalPlayer());
+        Log(line);
+        g_star_stayed_tick = g_state.tick;
+        if (user == 1) {
+            HostlessRowReset(); // (the host-less group begins)
+        }
+        slotsync::StarLeft(user);
+        coop::UsePromptEndForLeaver(user);
+        return;
+    }
 
     g_state.apart = true;
     FollowApart();
@@ -12197,7 +12258,12 @@ void ItemSceneSplit(int user, int slot, int item, bool shared) {
     g_item_scene_hold = scene ? 1 : 0;
     g_item_scene_script = slot >= 0 && slot < 96 && NowEventMan != nullptr && NowEventMan->event[slot].event != nullptr ? NowEventMan->event[slot].event->script_no : -1;
     g_item_left = !scene;
-    NetplayGoApart(scene ? "this copy plays the item scene the other player was left out of" : "the other player plays an item scene this copy was left out of", user);
+    // (coop-p12sweep3: the host playing it from a group of two joiners or more keeps its link up, relaying their group, as the gate's)
+    if (scene && user == 1 && MyRole() == LinkRole::Host && !Mutated("back_split_all") && NetplayStarHostLeaves()) {
+        Log("item scene: this copy (player 1) plays it apart linked: the joiners play on as a group of their own, relayed");
+    } else {
+        NetplayGoApart(scene ? "this copy plays the item scene the other player was left out of" : "the other player plays an item scene this copy was left out of", user);
+    }
     slotsync::Begin();
     slotsync::BagDump("split");
 
@@ -12396,6 +12462,17 @@ void ApplyGoAlong(int sender, const NetCommand &command, std::int64_t tick) {
     const int player = command.a;
 
     if (player < 1 || player > coop::kMaxPlayers || player != sender || mode != GAME_MODE_DUNGEON || UserStatus == nullptr) {
+        return;
+    }
+    // (coop-p12sweep3: b = 1, the back half's along: every copy splits that player out into the floor's back half, by the door's script and slot
+    // of the stayers' own question, asking nobody again; a copy already apart has no group to leave)
+    if (command.b == 1) {
+        std::fprintf(stderr, "worlds: back half: player %d goes along at link tick %lld: it leaves its group for the back half (this copy player %d%s)\n", player,
+                     (long long) tick, NetplayLocalPlayer(), g_state.apart ? ", apart" : "");
+        std::fflush(stderr);
+        if (!g_state.apart && NetplayLinkUp()) {
+            SplitIntoBack(player, g_along_back.script, g_along_back.slot, false);
+        }
         return;
     }
     std::fprintf(stderr, "worlds: gateflow: player %d goes along at link tick %lld: it leaves its group for the floor menu (this copy player %d%s)\n", player,

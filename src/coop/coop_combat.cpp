@@ -2916,6 +2916,19 @@ static int RecoilTicks(int kind) {
 // Takes the monsters' hits as BtCheckDamageProc takes the player's: the hit's damage less the
 // partner's own defence (a stand-in's is its character's starting one, CDngStatusData::Initialize), then its recoil by the hit's kind (RecoilTicks). A hit the partner takes is spent, as the
 // player's are, so one blow does not land on both. Ailments and money drain stay the player's.
+// coop-p12sweep3 (Jep's round 1 report: "when P2 gets hit, P1's controller vibrates"; the class "the other player is player 2's"): a body's blows
+// and ailments are its own player's. Every body's step ran these with player 2's use prompt (UsePromptOpen(2): a player 3-6 in its own chest or
+// gate question took blows, and player 2's question spared every body) and shook the pair partner's motors (PartnerPlayer() + 1: player 3's
+// blow shook player 2's controller). Now the body's own player (BodyPlayer). DC_COOP_MUTATE=hit_body_two (twin): player 2's and the pair
+// partner's, as before.
+static int HitPromptPlayer() {
+    return Mutated("hit_body_two") ? 2 : BodyPlayer();
+}
+
+static int HitRumblePlayer() {
+    return Mutated("hit_body_two") ? coop::PartnerPlayer() + 1 : BodyPlayer();
+}
+
 void TakeHits() {
     if (CurBody().invincible > 0) {
         return;
@@ -2925,7 +2938,7 @@ void TakeHits() {
     // a cutscene for its opener, so she takes no blow until control comes back. PartnerPresenting is game state on both
     // copies, so they agree. DC_COOP_MUTATE=openhurt (twin): the blows land as before.
     // coop-pt1111d: and in her own prompt at a chest or gate (its questions are her opening: coop_pause.cpp, InOwnPrompt).
-    if ((PartnerPresenting() || (UsePromptOpen(2) && !Mutated("prompt_runs"))) && !Mutated("openhurt")) {
+    if ((PartnerPresenting() || (UsePromptOpen(HitPromptPlayer()) && !Mutated("prompt_runs"))) && !Mutated("openhurt")) {
         return;
     }
 
@@ -2939,10 +2952,12 @@ void TakeHits() {
     COLLISION_HIT *hit = &NowColData->hit[hit_no];
 
     // coop-rumble: her controller shakes as BtCheckDamageProc shakes the player's, a guarded blow too (coop_rumble.hpp).
-    if (hit->kind == 3) {
-        CoopRumbleFor(coop::PartnerPlayer() + 1, 1, 0xE6, 0x16);
-    } else if (hit->kind == 2 || hit->kind == 4) {
-        CoopRumbleFor(coop::PartnerPlayer() + 1, 1, 0xDC, 0xC);
+    if (hit->kind == 2 || hit->kind == 3 || hit->kind == 4) {
+        const int shaken = HitRumblePlayer();
+
+        CoopRumbleFor(shaken, 1, hit->kind == 3 ? 0xE6 : 0xDC, hit->kind == 3 ? 0x16 : 0xC);
+        std::fprintf(stderr, "coop-rumble: a blow (kind %d) on player %d's body shakes player %d's motors at link tick %lld\n", (int) hit->kind, BodyPlayer(),
+                     shaken, (long long) NetplayLinkTick());
     }
 
     // coop-swapfix: a blow (kind 3) on the held guard does no harm and spends the hit, as
@@ -4069,7 +4084,7 @@ void StepThirst() {
         s32 &ailments = UserStatus->ailments[chara];
 
         // Jep's rule: no poison bite through her own presentation either (its clock waits, as for blows in TakeHits).
-        bool opening = (PartnerPresenting() || (UsePromptOpen(2) && !Mutated("prompt_runs"))) && !Mutated("openhurt");
+        bool opening = (PartnerPresenting() || (UsePromptOpen(HitPromptPlayer()) && !Mutated("prompt_runs"))) && !Mutated("openhurt");
 
         if ((ailments & AILMENT_POISON) != 0 && !opening && ++CurCombat().poison_ticks >= 180) {
             CurCombat().poison_ticks = 0;

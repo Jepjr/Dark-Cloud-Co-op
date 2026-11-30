@@ -1943,8 +1943,33 @@ bool PageOtherHolds(int chara) {
 }
 } // namespace
 
+// coop-p12sweep3 (the class "the other player is player 2's"): it asked player 2's body first (PageOtherHolds' loaded member, in slot 1's scope),
+// then the members' word. Inside a player's own menu view that body is the owner's own (its member, the view's cur_chara, never a pick), and
+// outside one the members' word already names player 2's member; but with player 2 the game's player (a group's leader, a story taker) slot 1
+// is the game's player's hidden record, still loaded with the member it held before (player 1's, as he left): read as a body (the runtime
+// lint's "resident's body"), a pick of that member, free since, was asked of nobody and left undone. Now the members' word alone, every other
+// player but the game's (GamePlayerIndex, the resident's together). DC_COOP_MUTATE=menu_asks_slot_two (twin): player 2's body first, as before.
+static bool MembersOtherHold(int chara) {
+    const int self = GamePlayerIndex();
+
+    for (int q = 0; q < kMaxPlayers; q++) {
+        if (q != self && Member(q) == chara) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool MenuCharaAsks(int chara) {
-    BodyScope two(PlayerSlot(2)); // (R3 lane D, Jep 11-28: the recipe's ask, out of any scope: player 2's body, slot 1, as always read)
+    if (!Mutated("menu_asks_slot_two")) {
+        if (!Enabled() || UserStatus == nullptr || chara < 0 || chara > 5 || Mutated("menu_takes_partner") || !MembersOtherHold(chara)) {
+            return false;
+        }
+        std::fprintf(stderr, "coop: the menu's Cross on the other player's member %d leaves the player's member %d in place\n", chara,
+                     (int) UserStatus->cur_chara);
+        return true;
+    }
+    BodyScope two(PlayerSlot(2)); // (the twin: player 2's body, slot 1, as it read)
     // (her menu's view has her member in place, so her picks never name it)
     // swapfix (Jep's v0.3 playtest 11-28: "it doesn't prompt the other player, it just shows it as having swapped"): any other player's
     // member by the members' word (PageOtherHolds: apart too, where no partner body is loaded here, and players 3-6), not only the partner
