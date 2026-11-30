@@ -7447,19 +7447,23 @@ bool CoopWorldsTestWarpsDone() {
 }
 
 static void LeaveTownAsMember(int leaver) {
-    if (leaver != 2 || Player() != 2) {
+    // coop-leavetown (the dun0three class, Jep 11-30: Player() is the link's role, 2 for every joiner): every leaver but player 1, on its own
+    // copy (the caller's: it leaves), the same rule player 2's had: its copy's player becomes its member where it stood
+    // (TownPlacePlayerAtPartner takes this copy's own player). It read "leaver 2 on a copy of role 2", so a player 3-6 leaving by its town
+    // menu left as Toan where Toan stood. DC_WORLDS_MUTATE=leave_town_two_only (twin): player 2's alone, as before.
+    if (leaver < 2 || (Mutated("leave_town_two_only") && (leaver != 2 || Player() != 2))) {
         return;
     }
     if (Mutated("warplight_toan")) {
-        std::fprintf(stderr, "worlds: test: warplight_toan: player 2's copy leaves town as Toan where he stood, as before\n");
+        std::fprintf(stderr, "worlds: test: warplight_toan: player %d's copy leaves town as Toan where he stood, as before\n", leaver);
         std::fflush(stderr);
         return;
     }
     float at[3] = {};
     const bool placed = coop::TownPlacePlayerAtPartner(at);
 
-    std::fprintf(stderr, "worlds: leaving: player 2's copy leaves town as her member at (%.0f %.0f %.0f)%s\n", at[0], at[1], at[2],
-                 placed ? " (where she stood: the way out's light is hers)" : "; she was not in town, Toan stays put");
+    std::fprintf(stderr, "worlds: leaving: player %d's copy leaves town as its member at (%.0f %.0f %.0f)%s\n", leaver, at[0], at[1], at[2],
+                 placed ? " (where it stood: the way out's light is its own)" : "; it was not in town, Toan stays put");
     std::fflush(stderr);
 }
 
