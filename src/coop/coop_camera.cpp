@@ -4494,6 +4494,17 @@ bool EntranceArrivalSpot(int player, float *place, float *yaw) {
     return true;
 }
 
+// v0.3 playtest 1 follow-up (Jep 11-30, the S11 assert in test_six6's Moon Sea row): the body beside the lead on the pad, the pair's other
+// player: the pair step's (PairStepPlayer), or player 1's while that is the game's player (her floor's opening scene before his walk-in is a
+// walker: ResidentPlayer() 2, the pair partner 2), as ViewSlot. The beams and the shown line read "the partner" in their caller's scope, the
+// pair's, which was the game's player's own slot there: a record no step keeps (the runtime lint's "resident's body", rva of
+// EntranceBeamsDraw and MoonShownTick). DC_COOP_MUTATE=resident_body_read (twin): the caller's scope, as before.
+static int MoonPartnerSlot() {
+    const int pair = PairStepPlayer();
+
+    return pair == ResidentPlayer() && !CoopMutate("resident_body_read") ? PlayerSlot(1) : PlayerSlot(pair);
+}
+
 // Every tick (ArrivalTrailTick): each character's showing on the pad, on stderr (x-entrance's moon cases read it): who, as the
 // lead or the partner, at which beam clock, from which spot.
 void MoonShownTick() {
@@ -4507,8 +4518,11 @@ void MoonShownTick() {
         key = g_moon.key;
         shown[0] = shown[1] = false;
     }
-    const int   chara[2] = {EntranceLeadChara(), CurBody().loaded_chara};
-    const bool  hidden[2] = {EntranceLeadHidden(), EntrancePartnerHidden()};
+    const int   lead_chara = EntranceLeadChara();
+    const bool  lead_hidden = EntranceLeadHidden();
+    BodyScope   partner(MoonPartnerSlot()); // (the pair's other body: MoonPartnerSlot)
+    const int   chara[2] = {lead_chara, CurBody().loaded_chara};
+    const bool  hidden[2] = {lead_hidden, EntrancePartnerHidden()};
     const char *role[2] = {"lead", "partner"};
 
     for (int i = 0; i < 2; i++) {
@@ -4630,7 +4644,7 @@ void EntranceBeamsDraw() {
     int n = 0;
 
     beams[n++] = {EntranceLeadChara(), EntranceWalkOn() && g_arrival_walk.player == 1 && !EntranceWalkByPartner() ? MoonWalkClock() : LeadBeamTick()};
-    if (CurBody().chara != nullptr && CurBody().loaded_chara >= 0) {
+    if (BodyScope partner(MoonPartnerSlot()); CurBody().chara != nullptr && CurBody().loaded_chara >= 0) { // (the pair's other body: MoonPartnerSlot)
         beams[n++] = {CurBody().loaded_chara, PartnerBeamTick()};
     }
     bool any = false;
