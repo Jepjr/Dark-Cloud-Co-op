@@ -1369,10 +1369,14 @@ void Walk() {
     }
     bool picking = false;
 
-    if (partner_body) {
+    // coop-p12sweep2: player 1's own ring steps once a tick with the pair partner's walk, whoever the pair partner is (it was player 2's body's
+    // alone: with player 3 the host's pair partner his ring never stepped, his Select opened nothing). DC_COOP_MUTATE=ownwheels_slot_two (twin).
+    if (Mutated("ownwheels_slot_two") ? partner_body : me == NetplayPairPartner()) {
         if (InputPadState one; NetplayPlayerPad(1, one)) {
             StepPlayerWheel(one); // coop-wheelcrash: player 1's own ring (his Select, linked)
         }
+    }
+    if (partner_body) {
         picking = StepKeyPick(pad); // coop-keypick: her key picker at a gate's lock holds her, the game plays on
     } else {
         picking = StepKeyPickFor(me, pad); // coop-six6: players 3-6's own pickers, as hers (opened only for a player with a copy of its own)

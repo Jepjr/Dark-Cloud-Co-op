@@ -12078,8 +12078,17 @@ void AskAlongBack(int leaver, int script, int slot);
 // on every linked copy on one tick, nothing of its scene run yet): the user goes into the floor's back half alone, a place of its
 // own (Zone::half); every other player plays on where it is and is asked to come along (AskAlongBack), as at a floor's exit.
 // Alone (unlinked or apart) this copy just goes in. DC_COOP_MUTATE=ura_task (twin, coop_interact): no back-half run at all.
+// coop-p12sweep2 (review round 2, the class "the other player is player 2's"): the user's copy becomes its member first (a character change)
+// when the user is not the game's player there (a joiner's together, players 2-6; not a group's leader already playing it): it was player 2
+// alone, so player 3-6 went into the back half (or played its item scene below) as the game's player's member. The game's player taken before
+// the split (apart, every copy's is its own). DC_WORLDS_MUTATE=split_user_two (twin): player 2 alone, as before.
+static bool UserBecomesMember(int user, int resident) {
+    return Mutated("split_user_two") ? user == 2 : user >= 2 && user != resident;
+}
+
 void SplitIntoBack(int user, int script, int slot) {
     const bool goes = NetplayLocalPlayer() == user;
+    const int  resident = coop::ResidentPlayer();
     char       line[200];
 
     g_state.apart = true;
@@ -12114,7 +12123,7 @@ void SplitIntoBack(int user, int script, int slot) {
     slotsync::Begin();
     slotsync::BagDump("split");
 
-    if (goes && user == 2) {
+    if (goes && UserBecomesMember(user, resident)) {
         // Player 2 going on: its copy's player becomes her member first (a character change), then her door again (CoopWorldsSimTick).
         g_gate_again = GateAgain{};
         g_gate_again.script = script;
@@ -12143,6 +12152,7 @@ COOP_LOCAL(g_resync_menu_split, "a test's hook or line (this copy's)");
 // split), then her pick starts the scene (g_gate_again, CoopWorldsSimTick).
 void ItemSceneSplit(int user, int slot, int item, bool shared) {
     const bool scene = NetplayLocalPlayer() == user;
+    const int  resident = coop::ResidentPlayer();
     char       line[200];
 
     g_state.apart = true;
@@ -12175,7 +12185,7 @@ void ItemSceneSplit(int user, int slot, int item, bool shared) {
     slotsync::Begin();
     slotsync::BagDump("split");
 
-    if (scene && user == 2) {
+    if (scene && UserBecomesMember(user, resident)) {
         g_gate_again = GateAgain{};
         g_gate_again.item_slot = slot;
         g_gate_again.item = item;
@@ -18539,7 +18549,7 @@ void CoopWorldsSimTick() {
         const GateAgain again = g_gate_again;
 
         g_gate_again = GateAgain{};
-        std::fprintf(stderr, "worlds: item scene: player 2's scene starts on its copy (slot %d, item %d): %s\n", again.item_slot, again.item,
+        std::fprintf(stderr, "worlds: item scene: player %d's scene starts on its copy (slot %d, item %d): %s\n", Self(), again.item_slot, again.item,
                      coop::StartPickedItemScene(1, again.item_slot, again.item, again.item_shared) ? "started" : "could not start");
         std::fflush(stderr);
         return;
@@ -18547,7 +18557,7 @@ void CoopWorldsSimTick() {
 
     // Player 2 left anyway: its change of member has run, so the gate's script starts, as its Cross at the gate does.
     if (g_gate_again.script >= 0 && g_gate_again.ura_slot >= 0 && g_state.apart) {
-        std::fprintf(stderr, "worlds: back half: player 2 goes through its door (script %d)\n", g_gate_again.script);
+        std::fprintf(stderr, "worlds: back half: player %d goes through its door (script %d)\n", Self(), g_gate_again.script);
         std::fflush(stderr);
         coop::UraEnterAgain(g_gate_again.script, g_gate_again.ura_slot);
         g_gate_again = GateAgain{};

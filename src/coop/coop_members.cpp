@@ -201,8 +201,18 @@ int GamePlayer() {
     return Mutated("resident_two_apart") || own < 2 || own > kMaxPlayers ? 1 : own - 1;
 }
 
+// coop-p12sweep2 (the class "the other player is player 2's"): it was player 2's whoever the pair partner was. With player 3 the host's pair
+// partner (a lone host linked player 3 first), the members' word heard for player 3 (MembersHeard) never reached its body's pick (SetPick only
+// for the partner player), so its body went on playing the pick it had (Xiao, the fixture's) while its member was Goro (the members' SELF-TEST
+// FAIL at its join); and its body's own pick (SetPartnerPick's bump) was written as player 2's member, who was not there. Now the pair
+// partner's own number (NetplayPairPartner). DC_COOP_MUTATE=partner_player_two (twin): player 2's, as before.
 int PartnerPlayer() {
-    return HerOwnRoles() ? 0 : 1;
+    if (HerOwnRoles()) {
+        return 0;
+    }
+    const int pair = NetplayPairPartner();
+
+    return pair >= 2 && pair <= kMaxPlayers && !Mutated("partner_player_two") ? pair - 1 : 1;
 }
 
 // R3 S1a (r3-design.md 0R, Jep 11-27) test hook (DC_COOP_TEST_RESIDENT=1): whom this copy's game globals hold, said each time the answer
@@ -265,7 +275,7 @@ int OwnBodyChara(int game_chara) {
     if (self == GamePlayer() || Mutated("presence_game_player")) {
         chara = game_chara;
     } else if (self == PartnerPlayer()) {
-        chara = g_bodies[PlayerSlot(2)].loaded_chara; // (the partner body, slot 1, as always read; R3 lane D, Jep 11-28)
+        chara = g_bodies[PlayerSlot(self + 1)].loaded_chara; // (the partner body, its own slot: coop-p12sweep2)
     } else if (GamePlayer() < 0 && self == 1) {
         chara = TownPlayerMember(); // (her copy apart off a floor: the game's Toan stands in, her town body is co-op's)
     } else {
@@ -288,8 +298,8 @@ int OwnBodyChara(int game_chara) {
 bool SetPartnerPick(int chara, MemberWhy why) {
     // DC_COOP_MUTATE=partner_pick_hers (t-memberowner's twin): her member written for the body on her copy apart, as stage 2 had
     // it (her bump refused every tick through her floor merge's opening, x-entrwin-p2late-traded's OUT OF SYNC).
-    if (PartnerPlayer() == 1 || Mutated("partner_pick_hers")) {
-        return SetPick(1, chara, why);
+    if (const int partner = PartnerPlayer(); partner >= 1 || Mutated("partner_pick_hers")) {
+        return SetPick(partner >= 1 ? partner : 1, chara, why); // (the pair partner's own pick, players 2-6: coop-p12sweep2)
     }
     SetPartnerBody(chara);
     return true;

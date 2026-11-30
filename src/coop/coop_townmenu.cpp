@@ -362,9 +362,22 @@ int PartnerMember() {
 // so player 1's engine opened on Toan's pages while he played Ruby. Now one rule for players 1-6: player 1's is his own member
 // (TownMemberOf(0): the one he plays, Toan when none); his bag is the game's pack already. DC_COOP_MUTATE=p1menu_toan (twin): player 1's
 // engine shows the game's player (Toan in town), as before.
+// coop-p12sweep2 (review round 2, the class "the other player is player 2's"): players 2-6's member was the pair partner's town body's
+// (PartnerMember) and their bag player 2's by number (MenuSwapBag(2)): player 3's Items page opened on player 2's bag (its uses and throws
+// on hers). Now the engine's own player's member (TownMemberOf, the members' word) and bag. DC_COOP_MUTATE=townmenu_bag_two (twin): the pair
+// partner's member and player 2's bag, as before.
+static bool BagTwo() {
+    return Mutated("townmenu_bag_two");
+}
+
 int ViewMember(int player) {
     if (player != kHisPlayer) {
-        return PartnerMember();
+        if (BagTwo()) {
+            return PartnerMember();
+        }
+        const int member = TownMemberOf(player - 1);
+
+        return member >= 0 && member < 6 ? member : -1;
     }
     const int member = Mutated("p1menu_toan") ? -1 : TownMemberOf(0);
 
@@ -384,7 +397,15 @@ void ViewBegin(Own &engine, int player) {
     if (player != kHisPlayer) {
         // (v03pt2 item 9: apart on her own copy the split already put her bag in the game's pack (CoopWorldsBagsSwapped): not swapped again,
         // as the floor's menus read it, coop_fullmenu's poke view)
-        engine.bag_swapped = MenuP2BagInPack() == CoopWorldsBagsSwapped() || Mutated("her_menu_ends_alone") ? MenuSwapBag(2) : false; // (R3 lane D, Jep 11-28: her menu's, player 2's bag by number, as PartnerMember is hers)
+        engine.bag_swapped = MenuP2BagInPack() == CoopWorldsBagsSwapped() || Mutated("her_menu_ends_alone") ? MenuSwapBag(BagTwo() ? 2 : player) : false; // (the twin: player 2's bag by number)
+        // (a row's word: whose bag this menu's pack holds, once an open)
+        static int said_bag[kMaxPlayers] = {};
+        const int  holds = engine.bag_swapped ? MenuBagInPackPlayer() : CoopWorldsBagsSwapped() ? NetplayLinkPlayer() : 1;
+
+        if (player >= 1 && player <= kMaxPlayers && said_bag[player - 1] != holds) {
+            said_bag[player - 1] = holds;
+            std::fprintf(stderr, "coop-townmenu: player %d's menu has player %d's bag in the pack at link tick %lld\n", player, holds, (long long) NetplayLinkTick());
+        }
     }
     if (static bool said[kMaxPlayers] = {}; player >= 1 && player <= kMaxPlayers && !said[player - 1]) {
         said[player - 1] = true;
@@ -400,7 +421,7 @@ void ViewEnd(Own &engine) {
     }
     status->cur_chara = (s8) engine.chara;
     if (engine.bag_swapped) {
-        MenuSwapBag(2);
+        MenuSwapBagBack(); // (the bag ViewBegin put in: its player's)
         engine.bag_swapped = false;
     }
     engine.chara = -1;

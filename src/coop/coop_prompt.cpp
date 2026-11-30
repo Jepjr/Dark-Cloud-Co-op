@@ -407,13 +407,26 @@ int GamePlayerIndex() {
     if (const int source = NetplayAlikeSource(); CoopWorldsApart() && source != 0 && !Mutated("change_replay_self")) {
         return source - 1;
     }
-    return CoopWorldsApart() ? std::max(0, NetplayOwnPlayer() - 1) : 0; // (coop-foldself: apart this copy's own player's index, players 2-6)
+    if (CoopWorldsApart()) {
+        return std::max(0, NetplayOwnPlayer() - 1); // (coop-foldself: apart this copy's own player's index, players 2-6)
+    }
+    // coop-p12sweep2 (the class "the game's player is player 1"): together it was player 1's on every copy. A group without player 1 (R3 S9b)
+    // plays its leader in the globals: the leader's Characters page change was written as player 1's member (away on another floor), its
+    // menu's and wheel's "another player holds it" skipped player 1's member and counted the leader's own, and each new floor gave the group's
+    // game's player player 1's kept member (MemberRestoreTick). So too for a story taker or a scene owner. Now the player the globals play
+    // (ResidentPlayer). DC_COOP_MUTATE=game_index_one (twin): player 1's, as before.
+    const int resident = coop::ResidentPlayer();
+
+    return resident >= 2 && resident <= kMaxPlayers && !Mutated("game_index_one") ? resident - 1 : 0;
 }
 
 bool MemberRestorePending() {
     // (not only once the floor started: the dungeon's entrance loads the partner first, retail's reset already made)
-    return mode == 3 && !Mutated("member_reset_retail") && UserStatus != nullptr && GamePlayerIndex() == 0 && g_member_of[0] >= 0 &&
-           g_member_of[0] != UserStatus->cur_chara;
+    // (coop-p12sweep2: the game's player's own kept member, together a group's leader's too; apart player 1's copy alone, as before)
+    const int index = GamePlayerIndex();
+
+    return mode == 3 && !Mutated("member_reset_retail") && UserStatus != nullptr && (index == 0 || !CoopWorldsApart()) && g_member_of[index] >= 0 &&
+           g_member_of[index] != UserStatus->cur_chara;
 }
 
 void MemberFloorStarted() {
@@ -428,9 +441,10 @@ void MemberRestoreTick() {
     }
     g_member_restore_due = false;
 
-    const int kept = g_member_of[0];
+    const int index = GamePlayerIndex(); // (coop-p12sweep2: the game's player's, a group's leader's too; apart player 1's copy alone)
+    const int kept = g_member_of[index];
 
-    if (GamePlayerIndex() != 0 || kept < 0 || kept == UserStatus->cur_chara) {
+    if ((index != 0 && CoopWorldsApart()) || kept < 0 || kept == UserStatus->cur_chara) {
         return;
     }
     if (Mutated("member_reset_retail")) {

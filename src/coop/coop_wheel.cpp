@@ -54,6 +54,7 @@ void CoopCharaWheelMark(int chara, float x, float y, int alpha); // coop_hud.cpp
 #include "coop/coop_interact.hpp" // coop-keypick
 #include "coop/coop_party.hpp"
 #include "coop/coop_pause.hpp" // coop-pausewheel
+#include "coop/coop_player.hpp" // coop-p12sweep2: ResidentSlotPlayer
 #include "coop/coop_prompt.hpp"
 #include "coop/coop_town.hpp"
 #include "coop/coop_townmenu.hpp" // coop-townrings: his and her town menus and her pause
@@ -784,8 +785,22 @@ void CloseWheel(const char *how) {
     CurWheel().turn = 0;
 }
 
+// coop-p12sweep2 (the class "the other player is player 2's"): each player's own ring while another player's body plays beside the game's
+// player. It read player 2's body (slot 1) alone: a host linked to player 3 alone (player 3 the pair partner) got the game's own wheel, whose
+// pick took player 3's member plainly. Now any other player's body loaded here. DC_COOP_MUTATE=ownwheels_slot_two (twin): slot 1's, as before.
 bool OwnWheels() {
-    return Enabled() && NetplayLocalPlayer() != 0 && g_bodies[PlayerSlot(2)].loaded_chara >= 0 && !CoopWorldsApart() && !Mutated("gamewheel"); // (R3 lane D, Jep 11-28: slot 1, as always read)
+    if (!Enabled() || NetplayLocalPlayer() == 0 || CoopWorldsApart() || Mutated("gamewheel")) {
+        return false;
+    }
+    if (Mutated("ownwheels_slot_two")) {
+        return g_bodies[PlayerSlot(2)].loaded_chara >= 0; // (the twin: slot 1, as before)
+    }
+    for (int player = 1; player <= kMaxPlayers; player++) {
+        if (player != ResidentSlotPlayer() && PlayerBodyPlays(player) && g_bodies[PlayerSlot(player)].loaded_chara >= 0) {
+            return true;
+        }
+    }
+    return false;
 }
 
 bool PlayerWheelOpen() {
