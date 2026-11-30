@@ -214,6 +214,45 @@ void OwnOptionsPartPut(const unsigned char *data, std::size_t size) {
     }
 }
 
+// coop-p3join (test_p3join's rejoin: OUT OF SYNC at tick 60, the registry's one difference netplay.cpp:g_player_names[0]): every player's
+// profile name (g_player_names, kCmdProfileName), as every copy shows them. Each copy sends its own name only while the table's differs from
+// it, so a fresh copy joining by a resync (a pair's rejoin after a quit or a drop) never heard the host's: the host's own row was set by an
+// earlier link. A resync carries the save and these parts, never the state set's raw blocks: carried now, as the own options are.
+// DC_NETPLAY_MUTATE=names_not_carried (twin): not carried, as before.
+std::uint32_t ProfileNamesPartHash() {
+    std::uint32_t hash = 2166136261u;
+
+    if (NetplayMutated("names_not_carried")) {
+        return hash;
+    }
+    for (const auto &row : g_player_names) {
+        for (const char c : row) {
+            hash = (hash ^ (unsigned char) c) * 16777619u;
+        }
+    }
+    return hash;
+}
+void ProfileNamesPartTake(std::vector<unsigned char> &out) {
+    if (NetplayMutated("names_not_carried")) {
+        return;
+    }
+    const auto *bytes = reinterpret_cast<const unsigned char *>(g_player_names);
+
+    out.insert(out.end(), bytes, bytes + sizeof g_player_names);
+}
+void ProfileNamesPartPut(const unsigned char *data, std::size_t size) {
+    if (size != sizeof g_player_names) {
+        return;
+    }
+    std::memcpy(g_player_names, data, size);
+    for (int p = 0; p < coop::kMaxPlayers; p++) {
+        g_player_names[p][16] = '\0';
+        if (g_player_names[p][0] != '\0' && !NetplayMutated("names_from_hello")) {
+            g_known_names[p] = g_player_names[p]; // (kept for while apart, as ApplyProfileName keeps them)
+        }
+    }
+}
+
 // The place inside a town: the building both stand in (the save's load is the town's), gone back into on the first walk.
 std::uint32_t PlacePartHash() {
     return mode == GAME_MODE_EDIT && EdInteriorFlag != 0 ? (std::uint32_t) CoopWorldsInteriorId(EdInteriorName) : 0u;
@@ -1466,6 +1505,7 @@ COOP_STATE("melt timer", .order = 70, .carried_hash = MeltPartHash, .carried_tak
 COOP_STATE("fish pools", .order = 80, .carried_hash = coop::FishPoolsHash, .carried_take = coop::FishPoolsTake, .carried_put = coop::FishPoolsPut,
            .slot = coop::state::kSlotBag, .sum_when = coop::OwnBags, .sum = coop::FishPoolsHash, .part = &g_parts.fish_pools);
 COOP_STATE("own options", .order = 90, .carried_hash = OwnOptionsPartHash, .carried_take = OwnOptionsPartTake, .carried_put = OwnOptionsPartPut); // coop-settings
+COOP_STATE("profile names", .order = 95, .carried_hash = ProfileNamesPartHash, .carried_take = ProfileNamesPartTake, .carried_put = ProfileNamesPartPut); // coop-p3join
 // coop-hookpads: an open story start's ready check.
 COOP_STATE("ready", .order = 100, .carried_hash = CoopWorldsReadyCarryHash, .carried_take = CoopWorldsReadyCarryTake, .carried_put = CoopWorldsReadyCarryPut);
 // coop-pt1111e: the dialog framework's sessions, windows and quest shop (SnapDialogFill).

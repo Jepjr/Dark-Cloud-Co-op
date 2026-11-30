@@ -1593,7 +1593,10 @@ int JoinSeat(std::uint64_t identity) {
     for (int s = 1; s < LinkSeats(); s++) {
         // (coop-six wave 4, 4f item 6: in play, nor a seat whose player the host's game already plays: a game not started from the lobby
         // has no seat table for its players)
-        if (!g.seats[s].present && !(NetplayLinkUp() && NetplayPlayerTaken(s + 1) && !Mutated("play_seats_two"))) {
+        // (coop-p3join: the seats the link can take now, NetplayLinkTakesJoiner, the one rule: unlinked, seat 2 alone; twin as before)
+        const bool takes = Mutated("play_seats_two") ? true
+                         : Mutated("unlinked_seats_past_two") ? !(NetplayLinkUp() && NetplayPlayerTaken(s + 1)) : NetplayLinkTakesJoiner(s + 1);
+        if (!g.seats[s].present && takes) {
             return s;
         }
     }
@@ -5609,8 +5612,10 @@ int PlayingFreeSeat() {
     if (Mutated("play_seats_two")) {
         return g.seats[1].present ? -1 : 1;
     }
+    // coop-p3join: a seat the link can take now (NetplayLinkTakesJoiner, the one rule); before, any seat not "taken", where nobody is taken
+    // while unlinked: seat 3 given with seat 2 held, its copy black for good. DC_LOBBY_MUTATE=unlinked_seats_past_two (twin): as before.
     for (int s = 1; s < LinkSeats(); s++) {
-        if (!g.seats[s].present && !NetplayPlayerTaken(s + 1)) {
+        if (!g.seats[s].present && (Mutated("unlinked_seats_past_two") ? !NetplayPlayerTaken(s + 1) : NetplayLinkTakesJoiner(s + 1))) {
             return s;
         }
     }
@@ -5648,7 +5653,11 @@ void StepPlayingSeats() {
             const int free = PlayingFreeSeat();
             if (free < 0) {
                 SoundRefuse();
-                Note("No open seat");
+                // (coop-p3join: unlinked, seats 3-6 open once player 2 plays with him again)
+                const bool waits_link = !NetplayLinkUp() && !Mutated("unlinked_seats_past_two");
+                Note(waits_link ? "No open seat until player 2 plays with you again" : "No open seat");
+                std::fprintf(stderr, "lobby: in-game: controller %d gets no seat%s\n", pad + 1,
+                             waits_link ? ": this game plays unlinked and seat 2 is held, and seats 3-6 join only a linked game" : "");
                 continue;
             }
             SoundPick();

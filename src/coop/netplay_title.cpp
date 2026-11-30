@@ -1578,6 +1578,22 @@ bool NetplayPlayerTaken(int player) {
     return k >= 0 && k < kNetSocketPeers && (g_sjs[k].on || g_sjs[k].want || (g_joinload.sending && g_joinload.to_peer == k));
 }
 
+// coop-p3join (Jep's v0.3 playtest 1, report 16: a split seat taken in play after player 2 quit, black on 'Joining player 1...' for good): the
+// one rule for which player a NEW joiner can be, read by every seat the lobby offers (PlayingFreeSeat, JoinSeat): the player numbers this
+// host's link can take now. Linked, a joiner past the pair comes in by the star join (StarJoinWant's own rule: allowed, not playing, not
+// joining, not a split's player that left); unlinked, by the pair's own link alone, as its partner (NetplayPairPartner: a lone host's Begin is with peer 0; the
+// star join and its queue need the link up, and LinkPartnerFromAnyPeer gives peer 0 only to a player it already knows). Before, the lobby
+// read "taken" (NetplayPlayerTaken: false for everyone while unlinked) and gave seat 3 whenever seat 2 was held: a join the link never took.
+bool NetplayLinkTakesJoiner(int player) {
+    if (player < 2 || player > coop::kMaxPlayers || player > NetplayLinkPlayers() || g_link.player > 1) {
+        return false;
+    }
+    if (!g_link.up) {
+        return player == NetplayPairPartner(); // (unlinked: the pair's partner, peer 0's player, the one a lone host's Begin links with)
+    }
+    return StarJoinerAllowed(player) && !NetplayPlayerTaken(player) && (g_link.star_left & CopyBit(player)) == 0;
+}
+
 bool NetplayLobbyServesJoin() {
     return g_link.started && !g_link.up && g_link.listening && g_link.player == 1 && mode != GAME_MODE_TITLE;
 }

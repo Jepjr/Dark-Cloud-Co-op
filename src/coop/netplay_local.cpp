@@ -202,8 +202,19 @@ unsigned long NetplayLocalSpawn(int player1_pad, char *why, unsigned long why_si
                  handed_device.empty() ? "no device name" : handed_device.c_str(), player1_pad + 1, claim_device.empty() ? "no device name" : claim_device.c_str());
     // Test hook DC_NETPLAY_LOCAL_CHILD_ENV="K=V;K=V": more variables for player 2's copy alone (its virtual pads).
     std::vector<std::pair<std::string, std::string>> extra;
+    // coop-p3join test hook: DC_NETPLAY_LOCAL_CHILD_ENV_PAD<n>="K=V;K=V" more for the copy handed controller n (1 up) alone, after the shared
+    // list (seat 2's first copy quits; the next controller's copy, given that seat again, plays on).
+    const std::string pad_key = g_handed_pad >= 0 ? "DC_NETPLAY_LOCAL_CHILD_ENV_PAD" + std::to_string(g_handed_pad + 1) : std::string();
+    std::string       lists;
     if (const char *more = std::getenv("DC_NETPLAY_LOCAL_CHILD_ENV")) {
-        std::string list = more;
+        lists = more;
+    }
+    if (const char *own = !pad_key.empty() ? std::getenv(pad_key.c_str()) : nullptr) {
+        lists += lists.empty() ? own : ";" + std::string(own);
+        std::fprintf(stderr, "netplay: local: test: %s for the copy on controller %d\n", pad_key.c_str(), g_handed_pad + 1);
+    }
+    if (!lists.empty()) {
+        std::string list = lists;
         std::size_t at = 0;
 
         while (at < list.size()) {

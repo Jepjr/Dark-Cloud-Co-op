@@ -457,6 +457,7 @@ void        NetplayLobbyStartedWindow(int host_pad);
 // this copy cannot take a player now (not hosting, a player in already, not listening).
 bool        NetplayLobbyHandOffsNow(char *why, unsigned long why_size);
 bool        NetplayPlayerTaken(int player); // coop-six wave 4 (4f, item 6): player p plays, is due to, or is joining (the host's link)
+bool        NetplayLinkTakesJoiner(int player); // coop-p3join: a new joiner can be player p now (the one rule the lobby's seats read)
 std::uint8_t NetplayApartFromHost();   // coop-six wave 4 (4g, W4): the host: the joiners playing apart from its copy (bit player - 1)
 bool        NetplayStarLockstep();    // coop-six wave 4 (4g): the lockstep holds a copy past player 2 now
 int         NetplayDatagramPlayer();  // coop-six wave 4 (4g): the player whose datagram is being read (by the link, not its worlds role)
