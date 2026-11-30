@@ -1830,6 +1830,8 @@ void TableTakeInPlay(const Wire &wire) {
     }
 }
 
+int PlayingSeatMember(int s); // (below, by the in-game seats)
+
 void PlayingReceive(const Wire &wire) {
     const auto now = std::chrono::steady_clock::now();
 
@@ -1852,7 +1854,7 @@ void PlayingReceive(const Wire &wire) {
     }
     host.naming = false;
     if (UserStatus != nullptr) {
-        host.pick = UserStatus->cur_chara;
+        host.pick = PlayingSeatMember(0);
     }
     if (UserStatus != nullptr) {
         g.party = std::clamp<int>(UserStatus->party_size, 1, kSeats);
@@ -5508,9 +5510,12 @@ struct Playing {
     double longest = 0.0;                            // (the longest frame-to-frame gap of the first frames, ms)
     int    draws = 0;
     double draw_ms = 0.0;
+    bool   seats_said = false; // (coop-v03pt2-g1: each present seat's member said once an open)
 };
 Playing g_play;
 COOP_LOCAL(g_play, "this copy's lobby screen and its join picks (before the link: each copy's own)");
+int g_play_opens = 0; // (tests: DC_LOBBY_TEST_INGAME_PAD's "/k": this copy's in-game lobby opens so far)
+COOP_LOCAL(g_play_opens, "a test hook's count of this copy's own lobby opens");
 
 std::vector<PlayRow> PlayRows() {
     std::vector<PlayRow> rows;
@@ -5597,6 +5602,11 @@ std::uint16_t PlayingTestPadPress(int pad) {
         const std::string item = all.substr(at, end == std::string::npos ? std::string::npos : end - at);
         at = end == std::string::npos ? all.size() : end + 1;
         if (index++ < g_play.test_done) {
+            continue;
+        }
+        // (coop-v03pt2-g1: "N:what@frame/k" is made at the k-th open of this copy's in-game lobby alone (1 up), skipped at the others)
+        if (const std::size_t slash = item.find('/'); slash != std::string::npos && std::atoi(item.c_str() + slash + 1) != g_play_opens) {
+            g_play.test_done++;
             continue;
         }
         const int         item_pad = std::atoi(item.c_str()) - 1;
@@ -5862,6 +5872,33 @@ bool PlayingShown() {
     return g_play.on && !Mutated("ingame_box");
 }
 
+// The member seat s's player holds now (coop_members), else -1; this copy's own seat falls back on the game's player (a game with no member
+// record yet). DC_LOBBY_MUTATE=play_seat_game_player (twin): this copy's seat the game's player, the others their lobby picks, as before.
+int PlayingSeatMember(int s) {
+    const bool own = s == (g.guest ? g.me : 0);
+    if (const int holds = coop::Member(s); holds >= 0 && !Mutated("play_seat_game_player")) {
+        return holds;
+    }
+    return own && UserStatus != nullptr ? UserStatus->cur_chara : -1;
+}
+
+// coop-v03pt2-g1 (Jep's v0.3 playtest 2, report 19: he played Xiao (a swap), his in-game lobby showed his seat as Toan, so her rejoining card
+// locked Xiao; the host's late join gave her Goro while her copy had locked Xiao): a seat in play shows the member its player holds now (the
+// members' own record, coop_members: a swap, a trade or a forced member sticks; the lobby is the start only), never its lobby pick nor the
+// game's player (cur_chara: Toan for player 1 since R3, whoever he plays). Every present seat, each draw, players 1-6 alike.
+void PlayingSeatsHold() {
+    for (int s = 0; s < kSeats; s++) {
+        Seat &seat = g.seats[s];
+        if (!seat.present || seat.naming || seat.leaving) {
+            continue;
+        }
+        if (const int holds = PlayingSeatMember(s); holds >= 0 && holds != seat.pick) {
+            std::fprintf(stderr, "lobby: in-game: seat %d shows %s, the member its player holds now (its pick was %d)\n", s + 1, kMembers[holds], seat.pick);
+            seat.pick = holds;
+        }
+    }
+}
+
 // A game not started from the lobby has no seat table: this copy's own player takes seat 1 (the host) or its own seat, as
 // PlayingReceive seats the host for a joiner's card.
 void PlayingSeatHere() {
@@ -5879,7 +5916,7 @@ void PlayingSeatHere() {
         mine.name = profile->name;
     }
     if (UserStatus != nullptr) {
-        mine.pick = UserStatus->cur_chara;
+        mine.pick = PlayingSeatMember(g.guest ? g.me : 0);
     }
     std::fprintf(stderr, "lobby: in-game: seat %d is this copy's own player (a game not started from the lobby)\n", (g.guest ? g.me : 0) + 1);
 }
@@ -5892,6 +5929,7 @@ bool PlayingOpen() {
     const auto pressed = std::chrono::steady_clock::now();
     g_play = Playing{};
     g_play.on = true;
+    g_play_opens++;
     g_play.pressed = pressed;
     g_play.stepped = static_cast<std::int64_t>(dc::app::GameFrameCount());
     g_play.shared = SplitLobbySpanBegin(); // (a split screen's: the shared screen across the window, the pane-mates held)
@@ -6148,6 +6186,15 @@ void PlayingDraw() {
         return;
     }
     PlayingSeatHere();
+    PlayingSeatsHold();
+    if (!g_play.seats_said) {
+        g_play.seats_said = true;
+        for (int s = 0; s < kSeats; s++) {
+            if (g.seats[s].present && g.seats[s].pick >= 0 && g.seats[s].pick < 6) {
+                std::fprintf(stderr, "lobby: in-game: seat %d shows %s\n", s + 1, kMembers[g.seats[s].pick]);
+            }
+        }
+    }
     const int alpha = 128;
 
     const auto part_at = [] { return std::chrono::steady_clock::now(); };

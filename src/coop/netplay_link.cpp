@@ -60,6 +60,7 @@ void Close(const char *why) {
     std::fprintf(stderr, "netplay: link down at tick %lld: %s; this copy plays on alone and waits for player %d\n", (long long) g_link.tick,
                  // sixlint: the link's other end (a link joins two copies)
                  why, LinkPeerPlayer());
+    coop::state::TestPokeRaw(-2); // (tests: DC_COOP_TEST_REGISTRY_POKE=<name>@down)
     g_link.up = false;
     g_keepalive_on = false;
     g_link.listening = true;
@@ -495,10 +496,25 @@ bool Begin(const NetplayHello &mine) {
     // none, as before (the resync).
     const bool stayer_floor = mode == GAME_MODE_DUNGEON && floor_join && UserStatus != nullptr && !NetplayMutated("floor_stayer_no_checkpoint");
 
+    // coop-v03pt2-g1 (Jep's v0.3 playtest 2, report 19: player 2 quit, came back through his in-game lobby as a new copy, and the pair
+    // went OUT OF SYNC every 180 ticks for good): a copy that came back new (its Hello says it never linked; coop_worlds' fresh rejoin
+    // takes the session to Rejoining when it sees it first, but a link may come before that: the session Dropped -> Linked) has
+    // nothing of this game but its boot. Neither path took a place checkpoint (the fresh rejoin clears apart, and a pair no longer
+    // apart had none), so the link went by the plain resync, which carries the save and the carried parts but none of the co-op
+    // modules' shared raw blocks (g_doors, g_town_arena, g_debug_loans, ...: the host's held its play, the new copy's its boot), so
+    // every checksum after it parted and every resync left it so. A new copy linking with a copy that linked before joins as any join
+    // into a game under way does: by a place checkpoint and the host's state set. Every player 2-6 (a star joiner's join takes its own
+    // checkpoint, BeginStar). DC_NETPLAY_MUTATE=rejoin_by_resync (twin): the resync, as before.
+    const bool rejoin = (NetSessionNow() == NetSession::Rejoining || (LinkPeer().peer_hello.first_link != 0 && g_links_up >= 1)) &&
+                        !NetplayMutated("rejoin_by_resync");
+
+    if (rejoin) {
+        std::fprintf(stderr, "catchup: player %d came back as a new copy: the link goes by a place checkpoint and this game's state set\n", peer_player);
+    }
     if (scene_send && g_solo.on) {
         g_solo = Solo{}; // (a checkpoint of an earlier floor: not where the scene is)
     }
-    if (SendsState() && !g_solo.on && !g_solo.replay && (CoopWorldsApart() || SourceIsJoiner()) && (mode == GAME_MODE_EDIT || her_floor || stayer_floor || scene_send) &&
+    if (SendsState() && !g_solo.on && !g_solo.replay && (CoopWorldsApart() || SourceIsJoiner() || rejoin) &&(mode == GAME_MODE_EDIT || her_floor || stayer_floor || scene_send) &&
         (CoopPlainPlay() || g_link.source != 1 || scene_send || stayer_floor) && Catchup() && SnapshotJoinOn() && SnapshotJoinHere() && !NetplayMutated("no_place_checkpoint") &&
         !NetplayMutated("no_catchup")) {
         Checkpoint(her_floor || stayer_floor || scene_send ? UserStatus->cur_floor : -1, false, true);
@@ -756,6 +772,14 @@ bool Begin(const NetplayHello &mine) {
         TestSceneAtJoin(true);
     }
 
+    // coop-v03pt2-g1 (Jep's v0.3 playtest 2, report 19: player 2 quit her split pane, came back through his in-game lobby, and her new pane
+    // showed PLAYER 2 DISCONNECTED for good): a player's split drop and Leave bits, set as it went (SplitPlayerGone), were cleared by a
+    // join-as-load alone (JoinLoadHostAnswers); a link by the host's state or a catch-up left them, so the window owner took the new pane's
+    // player as dropped at once. Every link clears its peer's bits (players 3-6: their star link). A leave/rejoin path that did not finish.
+    // DC_NETPLAY_MUTATE=split_back_on_load_only (twin): as before.
+    if (!NetplayMutated("split_back_on_load_only")) {
+        SplitPlayerBack((int) LinkPeer().peer_hello.player);
+    }
     NetplayTiming("linked");
     g_arrival.link = NowMs(); // coop-offthread
     std::fprintf(stderr, "netplay: linked with session %08x%s\n", LinkPeer().peer_hello.session,
@@ -1011,6 +1035,9 @@ bool BeginStar(const NetplayHello &mine, bool still_only) {
         g_link.star_hello.cut_walk = 0;
         for (int i = 0; i < 5; i++) {
             LinkSend(&g_link.star_hello, sizeof g_link.star_hello);
+        }
+        if (!NetplayMutated("split_back_on_load_only")) {
+            SplitPlayerBack(p); // coop-v03pt2-g1: as the pair's link (NetplayTiming("linked") below): its pane shows its play again
         }
         std::fprintf(stderr, "netplay: star: player %d linked (peer %d, session %08x): the lockstep's copies %02x\n", p, k,
                      (unsigned) LinkPeer().peer_hello.session, (unsigned) MembersNow());

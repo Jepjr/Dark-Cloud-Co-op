@@ -361,10 +361,11 @@ void TestPokeRaw(long long tick) {
         read = true;
         if (const char *poke = TestEnv("DC_COOP_TEST_REGISTRY_POKE"); poke != nullptr && std::strchr(poke, '@') != nullptr) {
             name.assign(poke, std::strchr(poke, '@'));
-            at = std::atoll(std::strchr(poke, '@') + 1);
+            // ("<name>@down": at this copy's link going down, tick -2 (NetplayLinkDown): its play alone moved the block on)
+            at = std::strcmp(std::strchr(poke, '@') + 1, "down") == 0 ? -2 : std::atoll(std::strchr(poke, '@') + 1);
         }
     }
-    if (done || at < 0 || tick != at) {
+    if (done || at == -1 || tick != at) {
         return;
     }
     done = true;
