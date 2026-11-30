@@ -1363,7 +1363,19 @@ void StepElementRings(const InputPadState &one_in, const InputPadState &two_in) 
     // Each player's own agreed pad, as the pauses read theirs (the game's port has his ring's mask on it).
     InputPadState one = one_in, two = two_in;
 
-    NetplayPlayerPad(1, one);
+    // pt1c (Jep's v0.3 playtest 11-30: "pressing down on the dpad opens the character select but doesnt let you interact with it so its
+    // just stuck on the screen"; split screen, player 1 apart alone in a house): slot 1's pad is its player's agreed pad, the solo
+    // tick's too. Cause: apart, the host records for a catch-up (SoloTick), so the link is down and NetplayPlayerPad gave nothing; the
+    // ring then read the game's port (Pad(0): the routed pad, NetplayPad), off which Route takes the ring's own buttons (PlayerWheelMask,
+    // 0xFFFF while open). Down opened it (mask 0 then); afterwards it saw no press, no turn, Cross or Circle, and held every button off
+    // the game too, till the merge dropped it. (As coop-i269's NetplayAgreedPad for a group of one.) Apart, slot 1 is the copy's own
+    // player (SlotPlayer), whose pad a recording copy's solo tick fills; with the link up, player 1's, as before.
+    // DC_COOP_MUTATE=apartringpad (twin): the linked pad alone, as before.
+    if (Mutated("apartringpad")) {
+        NetplayPlayerPad(1, one);
+    } else {
+        NetplayAgreedPad(SlotPlayer(1), one);
+    }
     NetplayPlayerPad(2, two);
     TestWeaponElements(); // coop-p2controls (coop-townrings: from here, in town too)
     StepElementRing(1, one);
