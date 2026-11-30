@@ -2,7 +2,7 @@
 target port/src/game/editloop.cpp
 base port/src/game/editloop.cpp
 from 12cad0dd1306df365ece7c7fb15f367c6264a824
-to ea930a26f50c19d8fc0abbb2cd537ba6a347ab47
+to 1d9f12b5965636d5148de2aaaa07ece4b97fa1df
 @@ -64,0 +65,1
 +#include "main.hpp" // coop-worlds: NextMapNo
 @@ -90,0 +92,40
@@ -1226,6 +1226,9 @@ to ea930a26f50c19d8fc0abbb2cd537ba6a347ab47
 +        const bool own_event_fade_hidden = GameMode == ED_MODE_EVENT ? CoopTownOwnEventHiddenBegin(false) : CoopTownEventFadeLeftHiddenBegin(); // (coop-fishing3: and the fade it leaves running)
 @@ -2772,0 +3789,1
 +        CoopTownHisTalkHiddenEnd(own_event_fade_hidden);
+@@ -2877,1 +3894,1
+- e5d972efa9a67f6c
++    for (int i = 0; i < 10 && CoopTownOverlayShown(draw_npc_cursor, GameMode == ED_MODE_WALK, 1) != 0; i++) { // coop-v03pt2-chests2: its own player's lock
 @@ -2885,1 +3902,4
 - fae42edd0ca2c2f8
 +            // coop-playfix: the talk target this screen's own player has (hers on her screen together).
@@ -1250,7 +1253,7 @@ to ea930a26f50c19d8fc0abbb2cd537ba6a347ab47
 +            (GameMode == ED_MODE_RETURN_MENU_WALK || GameMode == ED_MODE_RETURN_MENU_GEORAMA || EdPauseFlag != 0) && !CoopTownHidesPause()) { // coop-town
 @@ -3302,1 +4326,1
 - 4eead965c42e73ea
-+    if ((draw_clock != 0 || CoopTownOwnEventIsOthers()) && EditMapInfo->time_stop == 0) { // coop-pt1108f: nor the clock
++    if (CoopTownOverlayShown(draw_clock, static_cast<EDIT_CONFIG_VIEW *>(SaveData->GetConfigData())->clock_hidden == 0, 0) != 0 && EditMapInfo->time_stop == 0) { // coop-v03pt2-chests2: a screen's clock follows its own player's lock
 @@ -3407,1 +4431,7
 - d1dea216720fb2d3
 +    // coop-townpause (Jep 11-21): every player in the town in a menu: the water, the wind, the map's motions and object animations hold, as

@@ -2,6 +2,7 @@
 // (R0, Jep 11-26: out of netplay.cpp, no behaviour change.)
 #include "coop/netplay_internal.hpp"
 #include "coop/coop_state.hpp"
+#include "render/gs_state.hpp" // coop-v03pt2-chests2: MGPortCutInterpolation
 
 namespace netplay_internal {
 
@@ -1728,6 +1729,14 @@ bool StateSetApplyCore(const std::vector<unsigned char> &unpacked, std::string &
 // registry as it was. coop-localfix (Jep's 2026-10-26: "Xiao is still invisible on P2s screen but visible on P1s"): the
 // sender's partner textures out of the table before the registry is made again, and her town model loaded again after it.
 void StateSetAfterApply() {
+    // coop-v03pt2-chests2 (G3's item-13 probe, 11-30: a 633-unit, 146-degree camera sweep across every pane frame of the tick after the
+    // fixture's apply): the apply puts the world, its camera and mglib's last tick view (g_tick_view, a state-set global) where the sender had
+    // them, so the renderer's distance test (CheckCameraCut) compares the new camera with itself, and the next tick's list was blended from the
+    // last one drawn before the apply. A join's, a resync's or a load's apply is a cut: the next tick's list is drawn whole, as Chronicle's own
+    // loads cut theirs (MGPortCutInterpolation). DC_NETPLAY_MUTATE=apply_blends (twin): blended, as before.
+    if (!NetplayMutated("apply_blends")) {
+        dc::render::MGPortCutInterpolation();
+    }
     if (mode == GAME_MODE_EDIT) {
         CoopTownSnapshotTexturesOut();
     } else if (mode == GAME_MODE_DUNGEON) {

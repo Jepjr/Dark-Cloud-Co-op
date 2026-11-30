@@ -1,5 +1,6 @@
 // netplay_link.cpp: starting a link: Begin, the hello and handshake, Listen, Open and Close.
 // (R0, Jep 11-26: out of netplay.cpp, no behaviour change.)
+#include "coop/coop_opener.hpp" // coop-v03pt2-chests2: PresentPlayerGone
 #include "coop/netplay_internal.hpp"
 #include "coop/coop_state.hpp"
 
@@ -33,6 +34,11 @@ void Close(const char *why) {
     // below takes the members. A drop (no word) keeps it for their return. DC_NETPLAY_MUTATE=leave_as_drop (twin): kept, as a drop's, as before.
     const int gone = (int) LinkPeer().peer_hello.player; // (the player whose link this is: the notice's below)
 
+    // coop-v03pt2-chests2: the gone player's opening ends here, any player (the game's player 1 too) and any going (a drop as a Leave):
+    // no end command of theirs comes now, and this copy plays on alone (nothing to keep alike). (Their member's rules stay below.)
+    if (std::strncmp(why, "went apart", 10) != 0) {
+        coop::PresentPlayerGone(gone, why);
+    }
     if (std::strncmp(why, "went apart", 10) != 0 && gone >= 2 && gone <= coop::kMaxPlayers && !NetplayMutated("leave_as_drop") &&
         (LinkPeer().peer_left || NetplayPlayerQuit(gone))) {
         g_quit_out |= CopyBit(gone);

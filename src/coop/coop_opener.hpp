@@ -146,6 +146,8 @@ int PresentTestStateDue();
 std::uint32_t PresentHash();
 void          PresentInstall();
 void          PresentResetForSession();
+// coop-v03pt2-chests2: player p gone (quit, leave, drop) with a presentation running: it ends here as their end command would.
+void          PresentPlayerGone(int player, const char *why);
 // coop-atlaleave: a floor's mode end: every presentation on it ends with it, the engine stops (none left to step on the next floor).
 void          PresentFloorEnded();
 

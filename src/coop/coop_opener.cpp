@@ -1433,10 +1433,30 @@ void PresentFloorEnded() {
     EngineClear("the floor ended");
 }
 
+// coop-v03pt2-chests2 (round-2 review: the opener's chest glow on the watchers' copies did not end when the opener left): a presentation
+// ended on the other copies only by its opener's own end command (ApplyEnd: a copy speaks for its own player alone) or its floor's end
+// (PresentFloorEnded). A player gone mid-opening (their Quit Game, their Leave, a drop) never sent it, so their world half stayed on every
+// copy left: the box held open, their glow and item drawn (OthersResidentChestStart, or a body's PartnerPresentChest) for good. The rule:
+// a player gone ends their presentation on each copy left as their end command would (EndWorld), where each of them applies the going
+// alike (netplay_hold.cpp ReleaseGoneMember); a session's reset (player 1 gone: the session over) ends what each copy drew of the others'
+// before it clears them. DC_COOP_MUTATE=present_gone_kept (twin): kept, as before.
+void PresentPlayerGone(int player, const char *why) {
+    if (player < 1 || player > kMaxPlayers || g_present[player - 1].kind == kPresentNone || Mutated("present_gone_kept")) {
+        return;
+    }
+    std::fprintf(stderr, "coop-opener: player %d is gone (%s) with their %s still presenting: ended on this copy at link tick %lld\n", player, why,
+                 g_present[player - 1].kind == kPresentAtla ? "Atla" : "chest", (long long) NetplayLinkTick());
+    EndWorld(player, NetplayLinkTick());
+}
+
 void PresentResetForSession() {
     EngineClear("session reset");
-    for (Present &p : g_present) {
-        p = Present{};
+    for (int player = 1; player <= kMaxPlayers; player++) {
+        if (g_present[player - 1].kind != kPresentNone && !Mutated("present_gone_kept")) {
+            OthersAtlaFxEnd(player);        // (what this copy drew of it: draw only, no world left to end)
+            OthersResidentChestEnd(player);
+        }
+        g_present[player - 1] = Present{};
     }
 }
 

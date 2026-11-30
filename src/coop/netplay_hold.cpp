@@ -2,6 +2,7 @@
 // (R0, Jep 11-26: out of netplay.cpp, no behaviour change.)
 #include "coop/netplay_internal.hpp"
 #include "coop/coop_state.hpp" // R2: COOP_LOCAL
+#include "coop/coop_opener.hpp" // coop-v03pt2-chests2: PresentPlayerGone
 
 void JoinGiveUp(const char *how, const char *note) {
     std::fprintf(stderr, "netplay: join %s (%s) after %.0f s: no more Hellos, back to the title's menu%s%s\n", how,
@@ -97,6 +98,7 @@ bool NetplayPartnerGone() {
 // taken" otherwise), their pick none. Called where every copy left does it alike: a pair's host alone (Close), the lockstep's own change of the
 // copies (MembersCommandApply), a copy alone apart (NetplayPeerGoneApart). DC_NETPLAY_MUTATE=quit_member_kept (twin): kept, as before.
 void ReleaseGoneMember(int player, const char *how) {
+    coop::PresentPlayerGone(player, how); // coop-v03pt2-chests2: their opening ends with them (before their member goes)
     if (player < 2 || player > coop::kMaxPlayers || NetplayMutated("quit_member_kept")) {
         return;
     }
