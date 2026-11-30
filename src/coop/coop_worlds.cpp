@@ -11802,6 +11802,18 @@ int CoopWorldsSpokenTo() {
     if (mode == GAME_MODE_EDIT && g_town_starter <= coop::kMaxPlayers && g_her_pad.on && g_state.up && TownEventRuns(false)) {
         return g_town_starter >= 2 ? g_town_starter : 2; // (her pad drives it: a joiner's event)
     }
+    // v0.3 playtest 1 follow-up (Jep 11-30, same rules for everyone): on a floor together the game's own messages are raised by the game's
+    // player's routines (its thirst, its pickups, its events), so they are said to the player the game's player is (ResidentPlayer: player 1,
+    // or her floor's scene's player 2, a story's role, an actor swap's player, a group's leader without player 1), on every copy alike. It
+    // was player 1 whoever that was: with player 2 the game's player of the group left on a floor, her own thirst went to player 1's screen
+    // and Cross. DC_COOP_MUTATE=spoken_to_floor_one (twin): player 1, as before.
+    if (mode == GAME_MODE_DUNGEON && !CoopMutateHas("spoken_to_floor_one")) {
+        const int resident = coop::ResidentPlayer();
+
+        if (resident >= 1 && resident <= coop::kMaxPlayers) {
+            return resident;
+        }
+    }
     return 1;
 }
 
@@ -17594,6 +17606,13 @@ static void GroupResidentTick() {
     std::fflush(stderr);
     now = want;
     coop::ResidentHintTick(); // (R3 S11: the lint's hint, the roles as they are now: the group's new game's player)
+    // v0.3 playtest 1 follow-up test hook (DC_COOP_TEST_RESIDENT_DRY=1): at the swap to a leader, the new game's player's water to 0 on every
+    // copy of the group (this tick alike), so retail's own thirst message is raised for it (test_groups: whose message it is).
+    if (static const bool dry = TestEnvOn("DC_COOP_TEST_RESIDENT_DRY"); dry && want >= 2 && UserStatus != nullptr) {
+        UserStatus->water_now[UserStatus->cur_chara] = 0.0f;
+        std::fprintf(stderr, "worlds: test: the group's game's player (player %d, member %d) has no water at link tick %lld\n", want, (int) UserStatus->cur_chara,
+                     (long long) NetplayLinkTick());
+    }
 }
 
 // R3 S11 (Jep 11-29): a copy linked is not apart for her scene: a merge under way (its catch-up, then its lockstep from J, which goes in

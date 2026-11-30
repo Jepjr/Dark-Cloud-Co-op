@@ -1856,6 +1856,27 @@ void StepKills() {
         return;
     }
 
+    // v0.3 follow-up test hook (DC_COOP_TEST_SEAT_BUILDUP=<player>): once the fixture is back, that body's weapon one point short of its
+    // build-up and the floor's live monsters at 1 life, in its own kill step on every copy alike: its next kill reaches the build-up.
+    if (static const int buildup = TestEnvInt("DC_COOP_TEST_SEAT_BUILDUP", 0); buildup == BodyPlayer() && NetplayStateFileLoaded() && !NetplayStateLoadPending()) {
+        static bool done = false;
+        const int   slot = UserStatus->equipped_weapon_slot[chara];
+
+        if (!done && slot >= 0 && slot < 11 && UserStatus->chara_weapons[chara][slot].item_no > 0) {
+            done = true;
+            WEAPON_HAVE &weapon = UserStatus->chara_weapons[chara][slot];
+
+            weapon.experience = (s16) std::max(0, GetWeaponMaxExp(&weapon) - 1);
+            for (int i = 0; i < 16; i++) {
+                if (NowMonstorUnit->monster[i].hp > 1) {
+                    NowMonstorUnit->monster[i].hp = 1;
+                }
+            }
+            std::fprintf(stderr, "seats: test: player %d's weapon %d at %d of %d ABS, the monsters at 1 life, at link tick %lld\n", BodyPlayer(), weapon.item_no,
+                         (int) weapon.experience, GetWeaponMaxExp(&weapon), (long long) NetplayLinkTick());
+        }
+    }
+
     for (int i = 0; i < 16; i++) {
         MONSTOR &monster = NowMonstorUnit->monster[i];
 
@@ -1904,7 +1925,7 @@ void StepKills() {
                     DngMessMan.message = 150;
                     DngMessMan.timer = 480;
                     DngMessMan.steev_window = false;
-                    DngMesBy(2); // coop-itemprompt: on her screen only
+                    DngMesBy(Mutated("buildup_mes_two") ? 2 : BodyPlayer()); // coop-itemprompt: on its player's screen only (v0.3 class A: it was player 2's by number; twin buildup_mes_two)
                 }
             }
         }
