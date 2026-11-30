@@ -33,6 +33,7 @@ bool CoopTownMenuLinked();    // coop-p1parts: this copy steps the linked town (
 bool CoopTownP1MenuRunsLocal(int menu_no); // coop-p1parts: the menu retail would open for him (ED_MENU_*) runs on his copy alone
 bool CoopTownP1MenuTakeRoomOut();
 bool CoopTownP1MenuLocal();
+bool CoopTownP1MenuAlone(); // coop-menustays: his local menu runs on alone (the link down under it): the world's pad at rest (NetplayPad)
 // coop-stage4 4c: this copy's player has retail's battle menu open apart, which a merge carries (no gate holds the merge for it); as the
 // merge's link starts the sender's goes on as a local menu, the taker's parks and opens again once landed.
 bool CoopTownMenuCarries();

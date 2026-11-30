@@ -3172,6 +3172,15 @@ bool NetplayPad(int port, InputPadState &out) {
         return true;
     }
 
+    // coop-menustays: his town menu running on alone (the link went down under it, coop_townmenu HisAlone) takes his controller
+    // (NetplayAloneMenuPad): the world's pad is at rest under it, as linked (Route), so a press there never walks him.
+    // DC_NETPLAY_MUTATE=alone_menu_walks (twin): his controller's, as before.
+    if (!g_link.up && !g_solo.on && CoopTownP1MenuAlone() && !NetplayMutated("alone_menu_walks")) {
+        out = Neutral();
+        out.connected = port == 0;
+        return true;
+    }
+
     // One client hosting alone (not linked, no catch-up recording): its own controller, the one last pressed
     // (ActivePad), as at the title. Retail's read took the first pad, which on Jep's PC is not his (2026-10-21: the
     // controller worked on the menu and not in the game). DC_NETPLAY_MUTATE=host_first_pad (the test's twin): as before.

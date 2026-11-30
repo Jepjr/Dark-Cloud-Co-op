@@ -232,8 +232,20 @@ Own &HisRecord() {
 }
 #define g_his HisRecord()
 #define g_his_bit_ticks g_his.bit_ticks // ticks his town bit has been set (every copy alike: the state set's PauseSync carries it)
-bool          HisHere() { return NetplayLocalPlayer() == kHisPlayer; }
+// coop-menustays (Jep's rule, merge-no-wait mirrored for leaving: someone else coming or going never touches the player who is there): his
+// local engine open on his copy as the link goes down (the other player quit, closed, dropped or left town): it runs on, alone, his own
+// controller its pads, the world's pad at rest under it (NetplayPad), its close as alone commands apply. Before, HisTick ended it ("the town
+// changed") and he lost the page he was on. DC_COOP_MUTATE=his_menu_ends_alone (twin): ended, as before.
+bool HisAlone() {
+    return g_his.on && g_his.local_engine && !NetplayLinkUp() && NetplayOwnPlayer() == kHisPlayer && mode == kTownMode && MapNo == g_his.map &&
+           !Mutated("his_menu_ends_alone");
+}
+bool          HisHere() { return NetplayLocalPlayer() == kHisPlayer || HisAlone(); }
 int           g_his_flag = 0;         // his engine's page state (BattleMenuFlag) as it last stepped, for the log
+bool          g_his_was_alone = false; // coop-menustays: his engine last stepped alone (for its line)
+COOP_LOCAL(g_his_was_alone, "a log's: his engine last stepped alone (his copy's)");
+bool          g_his_ran_alone = false; // coop-menustays: his engine open has run alone since it opened (parked at a join's resync, as a carried one)
+COOP_LOCAL(g_his_ran_alone, "his copy's: his local engine ran alone since it opened, till it closes");
 COOP_LOCAL(g_his_flag, "a log's: his engine's page state as it last stepped (his copy's)");
 int           g_his_close_code = 0;   // his closed engine's close code for the command (jump + 1, 0 none; kRoomOut: the room left)
 COOP_LOCAL(g_his_close_code, "his copy's: his local engine's close code, till his close command carries it");
@@ -556,6 +568,7 @@ bool HisLocalMenu() {
 void HisEnd(const char *why) {
     g_his.on = false;
     g_his.local_engine = false;
+    g_his_ran_alone = false;
     std::printf("coop-townmenu: player 1's menu closes (%s) after %d ticks\n", why, g_his.ticks);
 }
 
@@ -589,14 +602,22 @@ void HisTick() {
     if (!g_his.on) {
         return;
     }
-    if ((!Linked() && !MergeUnderWay()) || MapNo != g_his.map) {
+    const bool alone = HisAlone();
+
+    if ((!Linked() && !MergeUnderWay() && !alone) || MapNo != g_his.map) {
         HisEnd("the town changed");
         return;
+    }
+    g_his_ran_alone = g_his_ran_alone || alone;
+    if (alone != g_his_was_alone) {
+        g_his_was_alone = alone;
+        std::printf("coop-townmenu: player 1's menu goes on %s at page %d after %d ticks\n", alone ? "alone (the link is down)" : "linked again", g_his.page,
+                    g_his.ticks);
     }
 
     InputPadState pad;
 
-    if (!NetplayMenuPad(1, pad)) {
+    if (!NetplayMenuPad(1, pad) && !(alone && NetplayAloneMenuPad(1, pad))) {
         HisEnd("no player 1");
         return;
     }
@@ -1164,6 +1185,10 @@ bool CoopTownP1MenuLocal() {
     return HisLocalMenu();
 }
 
+bool CoopTownP1MenuAlone() {
+    return HisAlone();
+}
+
 // coop-foldtalks (v0.3 same rules): the players whose retail town menu parks or goes on through a merge: every player (players 3-6 by
 // their own engine records, g_owns). It was players 1 and 2: a player 3-6's menu open as its merge came was neither parked nor
 // carried. DC_COOP_MUTATE=menupark_two_only (twin): players 1 and 2 alone, as before.
@@ -1268,9 +1293,15 @@ void CoopTownMenuRetailToLocal(int player) {
 // and opens again on its page once landed (ReopenParked), and the session reset after this closes its engine.
 // DC_COOP_MUTATE=resync_keeps_carried (twin): the carried menu goes on through the resync's load, as before.
 void CoopTownMenuParkCarriedForResync() {
-    if (!g_carried || Mutated("resync_keeps_carried")) {
+    // coop-menustays: his menu that ran alone (the other player left under it) and is still open as their join's resync loads the town: parked
+    // and opened again on its page as the join lands, as a menu carried through a merge. Before, the resync took it away with no close.
+    // DC_COOP_MUTATE=his_menu_ends_alone (twin): not parked, as before.
+    const bool his_alone = g_his_ran_alone && g_his.on && !Mutated("his_menu_ends_alone");
+
+    if ((!g_carried && !his_alone) || Mutated("resync_keeps_carried")) {
         return;
     }
+    g_his_ran_alone = false;
     g_carried = false;
 
     const int player = NetplayLocalPlayer();
