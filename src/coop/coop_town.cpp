@@ -6604,8 +6604,63 @@ void CoopTownFootHeardEnd() {
     g_foot.villager = -1;
 }
 
+// v03pt-steps (Jep 11-30, Jep's playtest 1 report 4: "i can hear footsteps as ruby in a house when shes running against a wall but not
+// able to move"; retail does the same: CCharacter::Step plays a foot sound off its motion's frames, moving or not, and retail bugs get
+// fixed): a foot sound is played only by a body that moved since its last one. SndPlayFootSound (snd.cpp's recipe) asks here for
+// every character's foot sound alike (every player's body, the game's player, villagers): it gives no character, so by its place: a
+// foot sound within kFootMoved (floor plane) of one played or held back here within kFootHeld is a body held in place (a walking
+// body's next step falls metres on, a held one's on the very spot), silent. The step, its clock, foot_sound_wait and the motion stay
+// retail's: only what this copy's speakers play hangs on it (local, wall-clock timed), so linked copies stay alike. DC_COOP_MUTATE=
+// foot_unmoved (twin): every one played, as retail. DC_COOP_TEST_FOOT_TRACE=1: "coop-foot: a foot sound at (X Z), D from the nearest
+// recent: played|silent, link tick T".
+namespace {
+constexpr float  kFootMoved = 0.5f;
+constexpr double kFootHeld = 1.0; // seconds: a held body's steps come every quarter second or so
+struct FootPlace {
+    float  x = 0.0f, z = 0.0f;
+    double at = -1.0e9;
+};
+FootPlace g_foot_places[32];
+int       g_foot_next = 0;
+COOP_LOCAL(g_foot_places, "(this copy's own: which foot sounds its speakers play, never the step's)");
+COOP_LOCAL(g_foot_next, "(this copy's own: which foot sounds its speakers play, never the step's)");
+
+bool FootMoved(const float *position) {
+    static const bool trace = TestEnvOn("DC_COOP_TEST_FOOT_TRACE");
+    const double      now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    FootPlace        *near = nullptr;
+    float             best = 1.0e9f;
+
+    for (FootPlace &p : g_foot_places) {
+        const float dx = position[0] - p.x, dz = position[2] - p.z, d = std::sqrt(dx * dx + dz * dz);
+        if (now - p.at <= kFootHeld && d < best) {
+            best = d;
+            near = &p;
+        }
+    }
+    const bool moved = near == nullptr || best > kFootMoved || Mutated("foot_unmoved");
+
+    if (near != nullptr && best <= kFootMoved) {
+        near->at = now; // (held on the spot: the spot stays fresh while it is)
+    } else {
+        FootPlace &p = g_foot_places[g_foot_next];
+        g_foot_next = (g_foot_next + 1) % static_cast<int>(sizeof g_foot_places / sizeof g_foot_places[0]);
+        p.x = position[0];
+        p.z = position[2];
+        p.at = now;
+    }
+    if (trace) {
+        std::fprintf(stderr, "coop-foot: a foot sound at (%.1f %.1f), %.2f from the nearest recent: %s, link tick %lld\n", position[0], position[2],
+                     near != nullptr ? best : -1.0f, moved ? "played" : "silent", (long long) NetplayLinkTick());
+    }
+    return moved;
+}
+} // namespace
+
 bool CoopFootSoundHeard(const float *position) {
-    (void) position;
+    if (position != nullptr && !FootMoved(position)) {
+        return false;
+    }
     if (g_foot.villager < 0) {
         return true;
     }
