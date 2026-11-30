@@ -78,9 +78,10 @@ void KeepApartBodies(CCPoly *polys, int count); // coop-six wave 2d: from every 
 void PlaceBesidePlayer(const char *reason = "walk: fell or leash");
 void LoadWeapon(int chara, CCharacter *body = nullptr);
 // coop-p1body: the same load into any body's own set (pack buffer, arena rewound to weapon_mark, weapon model, texture block); loaded says
-// whether it is in holder's hand; whose names the body in the log line ("partner", "player 1's body").
+// whether it is in holder's hand; whose names the body in the log line ("partner", "player 1's body"). shared_block: the block is the
+// body's own too (the entrance stand-in's, as the lobby's models), so it is not emptied first.
 void LoadWeaponInto(int chara, CCharacter *holder, u_int *pack, CDataAlloc2<1> &arena, CCharacter *&weapon, int weapon_mark, int block, bool &loaded,
-                    const char *whose);
+                    const char *whose, bool shared_block = false);
 bool ReloadWeapon();
 void GrantStandInWeapon(int chara);
 // coop-fx51b (tests): DC_COOP_TEST_STANDIN_REGRANT=1, after a state fixture was put back (netplay.cpp's StateFileFrameStart).

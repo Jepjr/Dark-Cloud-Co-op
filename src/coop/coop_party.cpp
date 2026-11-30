@@ -787,7 +787,7 @@ void LoadWeapon(int chara, CCharacter *body) {
 // weapon into that set's pack buffer, arena (rewound to weapon_mark, just above its body) and texture block, held by holder's
 // "weapon" frame. loaded says whether it is in hand. One routine for every player's body (Jep's rule: P2 like P1, design for 6).
 void LoadWeaponInto(int chara, CCharacter *holder, u_int *pack, CDataAlloc2<1> &arena, CCharacter *&weapon, int weapon_mark, int block, bool &loaded,
-                    const char *whose) {
+                    const char *whose, bool shared_block) {
     static const int first[6] = {ITEM_WEAPON_DAGGER_BROKEN,     ITEM_WEAPON_WOODENSLINGSHOT_BROKEN, ITEM_WEAPON_MALLET_BROKEN,
                                  ITEM_WEAPON_GOLD_RING_BROKEN, ITEM_WEAPON_FIGHTING_STICK_BROKEN,  ITEM_WEAPON_MACHINE_GUN_BROKEN};
 
@@ -797,9 +797,11 @@ void LoadWeaponInto(int chara, CCharacter *holder, u_int *pack, CDataAlloc2<1> &
     if (!Mutated("reload")) {
         arena.used = weapon_mark;
     }
-    TexManager.DeleteTextureBlock(block);
-    TexManager.CleanUpBuffer();
-    TexManager.CleanUpTextureList();
+    if (!shared_block) {
+        TexManager.DeleteTextureBlock(block);
+        TexManager.CleanUpBuffer();
+        TexManager.CleanUpTextureList();
+    }
 
     if (weapon == nullptr) {
         weapon = new CCharacter();
@@ -2072,6 +2074,14 @@ constexpr int kStandInBlock = 0x3C; // (no other user on a floor: the partner's 
 
 struct StandIn {
     CCharacter    *body = nullptr;
+    CCharacter    *weapon = nullptr; // coop-standinweapon: its member's weapon in its "weapon" frame, in the stand-in's block
+    bool           weapon_loaded = false;
+    int            drawn = 0;        // coop-standinweapon: frames the body was drawn since it was loaded,
+    int            weapon_drawn = 0; // and its weapon with it (the put-away's line)
+    float          grip_off = 0.0f;  // coop-standingrip: the worst drawn frame's weapon grip (its root) from the hand's weapon point,
+    float          grip_turn = 0.0f; // its turn off the point's (largest axis difference), and the point from the hand bone it hangs on
+    float          hand_off = 0.0f;
+    const char    *hand_bone = nullptr; // (its frame's name: the body's, kept while the stand-in is)
     CTexAnimeData *tex_anime = nullptr;
     u_int         *pack = nullptr;
     u_char        *model = nullptr;
@@ -2133,6 +2143,25 @@ bool StandInReady(int chara) {
     body->frame->SetAttr(attr, 1, 4);
     body->FootSoundEnable(0);
     body->EventEnable(0);
+    // coop-standinweapon (Jep's v0.3 playtest 11-30, report 6: "ungaga isnt holding his weapon during the level start animation in divine
+    // beast cave"): the stand-in was its member's body alone, so every member other than Toan walked a floor's entrance empty-handed,
+    // where retail's player walks in with his weapon (the game's own weapon goes with the hidden Toan). Its member's equipped weapon in
+    // its hand now, as the partner's (LoadWeaponInto), in the stand-in's own block beside its body, as the lobby's models hold theirs.
+    // DC_COOP_MUTATE=standin_unarmed (twin): no weapon, as before.
+    g_stand_in.weapon_loaded = false;
+    g_stand_in.drawn = 0;
+    g_stand_in.weapon_drawn = 0;
+    g_stand_in.grip_off = g_stand_in.grip_turn = g_stand_in.hand_off = 0.0f;
+    g_stand_in.hand_bone = nullptr;
+    if (!Mutated("standin_unarmed")) {
+        LoadWeaponInto(chara, body, g_stand_in.pack, g_stand_in.arena, g_stand_in.weapon, g_stand_in.arena.used, kStandInBlock,
+                       g_stand_in.weapon_loaded, "the stand-in's", true);
+        // (DC_COOP_MUTATE=standin_weapon_root, coop-standingrip's twin: the weapon held from the body's root, not the hand's weapon point:
+        // drawn, but off the hand)
+        if (g_stand_in.weapon_loaded && Mutated("standin_weapon_root")) {
+            g_stand_in.weapon->frame->SetReference(body->frame);
+        }
+    }
     g_stand_in.chara = chara;
     g_stand_in.floor = floor;
     std::printf("coop: her member %d (%s) loaded to stand in for the hidden player through the floor's entrance\n", chara, charaNameTbl[chara]);
@@ -2278,8 +2307,59 @@ CCharacter *StandInPosed() {
     if (!Mutated("entry_shadow_bind")) {
         body->ShadowStep();
     }
+    if (g_stand_in.weapon_loaded) {
+        g_stand_in.weapon->Step(); // coop-standinweapon: follows the hand the body's Step posed
+    }
     StandInPoseMeasure(body, place);
     return body;
+}
+
+// coop-standinweapon: the stand-in's weapon, drawn after its body (StandInPosed stepped it), null when it holds none.
+CCharacter *StandInWeapon() {
+    return g_stand_in.weapon_loaded && g_stand_in.body != nullptr ? g_stand_in.weapon : nullptr;
+}
+
+void StandInDrawCount(bool with_weapon) {
+    g_stand_in.drawn++;
+    g_stand_in.weapon_drawn += with_weapon ? 1 : 0;
+}
+
+// coop-standingrip (Jep 11-30: a weapon drawn but floating off the hand would be the next playtest report): on each drawn frame, the
+// drawn weapon's grip (its root frame, which the game's weapon models hold at the hand) against the body's "weapon" point, where the
+// game's own players hold theirs, in place and turn, and that point against the hand bone it hangs from. The worst of each goes in the
+// put-away line.
+void StandInGripMeasure() {
+    CCharacter *weapon = g_stand_in.weapon;
+    CFrame     *point = g_stand_in.body != nullptr && g_stand_in.body->frame != nullptr ? g_stand_in.body->frame->SearchFrame((char *) "weapon") : nullptr;
+
+    if (weapon == nullptr || weapon->frame == nullptr || point == nullptr) {
+        g_stand_in.grip_off = 1e9f; // (nothing to hold it: as far off as can be)
+        return;
+    }
+    const auto distance = [](const sceVu0FMATRIX a, const sceVu0FMATRIX b) {
+        return std::sqrt((a[3][0] - b[3][0]) * (a[3][0] - b[3][0]) + (a[3][1] - b[3][1]) * (a[3][1] - b[3][1]) + (a[3][2] - b[3][2]) * (a[3][2] - b[3][2]));
+    };
+    // (its turn: retail's EquipWeaponFrame holds the weapon at the point with no turn of its own, so its root is the point's turn times
+    // the root's own (frame.cpp's MulFrameMatrix: each row of the root's local carried by the point's world), on this frame's hand)
+    sceVu0FMATRIX held;
+    float         turn = 0.0f;
+
+    for (int r = 0; r < 4; r++) {
+        sceVu0ApplyMatrix(held[r], point->world, weapon->frame->local[r]);
+    }
+    for (int r = 0; r < 3; r++) {
+        const float length = std::sqrt(held[r][0] * held[r][0] + held[r][1] * held[r][1] + held[r][2] * held[r][2]);
+
+        for (int c = 0; c < 3 && length > 0.0f; c++) {
+            turn = std::max(turn, std::fabs(weapon->frame->world[r][c] - held[r][c]) / length);
+        }
+    }
+    g_stand_in.grip_off = std::max({g_stand_in.grip_off, distance(weapon->frame->world, point->world), distance(weapon->frame->world, held)});
+    g_stand_in.grip_turn = std::max(g_stand_in.grip_turn, turn);
+    if (point->parent != nullptr) {
+        g_stand_in.hand_off = std::max(g_stand_in.hand_off, distance(point->world, point->parent->world));
+        g_stand_in.hand_bone = point->parent->name;
+    }
 }
 
 } // namespace
@@ -2341,6 +2421,13 @@ void EntryStandInTick() {
     if (chara >= 0 && UserStatus != nullptr && CoopWorldsHereFloor() != -1000) { // (on a floor)
         StandInReady(chara);
     } else if (g_stand_in.chara >= 0) {
+        // (coop-standinweapon: what it drew, the test's numbers)
+        std::printf("coop: the stand-in (member %d) put away: its body drawn %d frames, its weapon in its hand on %d\n",
+                    g_stand_in.chara, g_stand_in.drawn, g_stand_in.weapon_drawn);
+        // (coop-standingrip: the worst drawn frame, the test's numbers)
+        std::printf("coop: the stand-in (member %d) grip: weapon root at most %.4f from the hand's weapon point, turned at most %.4f off the hand's turn; "
+                    "the point at most %.3f from its bone %s\n",
+                    g_stand_in.chara, g_stand_in.grip_off, g_stand_in.grip_turn, g_stand_in.hand_off, g_stand_in.hand_bone != nullptr ? g_stand_in.hand_bone : "(none)");
         g_stand_in.chara = -1;
         TexManager.DeleteTextureBlock(kStandInBlock);
         TexManager.CleanUpTextureList();
@@ -2634,6 +2721,13 @@ void CoopDrawShadow() {
         body->TextureAnime(kStandInBlock);
         coop::FacesDraw(body, kStandInBlock, -1, "the stand-in"); // coop-faces
         body->Draw();
+        if (CCharacter *weapon = StandInWeapon(); weapon != nullptr) {
+            weapon->Draw(); // coop-standinweapon (its textures are the stand-in's block's, reloaded above)
+            StandInDrawCount(true);
+            StandInGripMeasure(); // coop-standingrip
+        } else {
+            StandInDrawCount(false);
+        }
     }
 
     CoopPerfScope   perf(kCoopPerfDraw); // coop: perf
