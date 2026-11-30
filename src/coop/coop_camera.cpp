@@ -4398,6 +4398,8 @@ void FormationLog(int player, int walker, const float *place, const float *lead,
 
 } // namespace
 
+static int MoonSeatBeamTick(); // (below)
+
 bool EntranceSeatPose(int player, bool end, float *place, float *yaw, int *motion, bool *shown, bool *stays) {
     const int walker = OpeningRank(player); // (R3 S2b slice A)
 
@@ -4414,6 +4416,21 @@ bool EntranceSeatPose(int player, bool end, float *place, float *yaw, int *motio
     PlayerDrawnPlace(lead, axis_x, axis_z);
     const float lead_yaw = atan2f(axis_z[0], axis_z[1]);
 
+    // v0.3 follow-up (Jep 11-30, same rules for everyone): Moon Sea's pad has no walk-in, only each character's beam at its own spot round
+    // the pad (MoonSpot: six spots, one a member): a seat stands at its member's spot and is shown as its beam reveals it, at the partner's
+    // beam timing, and its beam is drawn as the partner's (EntranceBeamsDraw, MoonShownTick), as the lead and the partner are. Wave 6's
+    // "keep it simple" formation (Jep 11-23) stays for the openings with a walk-in (the cave's stairs, the forest's niche, the temple's door).
+    // DC_COOP_MUTATE=moon_seats_formation (twin): the formation at the end, hidden through the beams, as before.
+    if (float moon_yaw = 0.0f; SpecialOpening() && MoonEntrance() && !CoopMutate("moon_seats_formation") && CurBody().loaded_chara >= 0 &&
+                               MoonSpot(CurBody().loaded_chara, place, &moon_yaw)) {
+        const int tick = MoonSeatBeamTick();
+
+        *stays = false;
+        *yaw = moon_yaw;
+        *motion = 0;
+        *shown = end || !BeamHides(tick);
+        return true;
+    }
     if (SpecialOpening()) {
         *stays = !end;
         *yaw = lead_yaw;
@@ -4476,6 +4493,15 @@ bool EntranceArrivalSpot(int player, float *place, float *yaw) {
     }
     const float at[4] = {t.end[0], t.end[1], t.end[2], 1.0f};
 
+    // v0.3 follow-up (same rules): on Moon Sea's pad a player taken back stands at its own member's spot round the pad, where its own copy's
+    // beam put it (its own entrance there: the lead's spot is its member's, MoonEntranceTick), as the lead and the partner stand at theirs.
+    // It was the formation spot behind the lead (the walk-in openings' rule), a jump from where its own copy had it. Twin moon_seats_formation.
+    if (const int member = g_bodies[PlayerSlot(player)].loaded_chara; MoonEntrance() && !CoopMutate("moon_seats_formation") && member >= 0 &&
+                                                                     MoonSpot(member, place, yaw)) {
+        std::fprintf(stderr, "seats: player %d stands at its own spot on Moon Sea's pad (%.0f %.0f %.0f), member %d (%s)\n", player, place[0], place[1], place[2], member,
+                     EntranceCharaName(member));
+        return true;
+    }
     if (SpecialOpening() && !CoopMutate("seat_opening_off")) {
         int nudges = 0;
 
@@ -4503,6 +4529,19 @@ static int MoonPartnerSlot() {
     const int pair = PairStepPlayer();
 
     return pair == ResidentPlayer() && !CoopMutate("resident_body_read") ? PlayerSlot(1) : PlayerSlot(pair);
+}
+
+// v0.3 follow-up: a seat's beam on Moon Sea's pad plays at the partner's (the pair's other body's) beam clock; -1 none.
+static int MoonSeatBeamTick() {
+    BodyScope partner(MoonPartnerSlot());
+
+    return PartnerBeamTick();
+}
+
+// The seats (players 3-6 neither the game's player nor the pair's) whose beams Moon Sea's pad plays.
+static bool MoonSeat(int player) {
+    return player >= 3 && player <= kMaxPlayers && NetplaySeatPlays(player) && player != ResidentPlayer() && player != PairStepPlayer() &&
+           OpeningRank(player) >= 3 && !CoopMutate("moon_seats_formation");
 }
 
 // Every tick (ArrivalTrailTick): each character's showing on the pad, on stderr (x-entrance's moon cases read it): who, as the
@@ -4533,6 +4572,31 @@ void MoonShownTick() {
             shown[i] = true;
             std::fprintf(stderr, "coop: moon entrance: %s %s shown at beam clock %d (the script's reveal %d), its spot (%.1f %.1f %.1f)\n", role[i],
                          EntranceCharaName(chara[i]), MoonEntranceClock(), g_moon.reveal, spot[0], spot[1], spot[2]);
+        }
+    }
+    // (v0.3 follow-up: each seat on the pad too, as its beam reveals it, at the partner's beam clock)
+    static int  seat_key = -1000;
+    static bool seat_shown[kMaxPlayers + 1] = {};
+
+    if (seat_key != g_moon.key) {
+        seat_key = g_moon.key;
+        std::fill(std::begin(seat_shown), std::end(seat_shown), false);
+    }
+    const int tick = MoonSeatBeamTick();
+
+    for (int player = 3; player <= kMaxPlayers; player++) {
+        if (seat_shown[player] || !MoonSeat(player) || BeamHides(tick)) {
+            continue;
+        }
+        BodyScope     seat(PlayerSlot(player));
+        sceVu0FVECTOR spot;
+        float         yaw = 0.0f;
+
+        if (CurBody().chara != nullptr && CurBody().loaded_chara >= 0 && MoonSpot(CurBody().loaded_chara, spot, &yaw)) {
+            seat_shown[player] = true;
+            std::fprintf(stderr, "coop: moon entrance: player %d %s shown at beam clock %d (the script's reveal %d), its spot (%.1f %.1f %.1f), stands at (%.1f %.1f %.1f)\n",
+                         player, EntranceCharaName(CurBody().loaded_chara), MoonEntranceClock(), g_moon.reveal, spot[0], spot[1], spot[2], CurBody().pos[0],
+                         CurBody().pos[1], CurBody().pos[2]);
         }
     }
 }
@@ -4640,12 +4704,25 @@ void EntranceBeamsDraw() {
     struct Beam {
         int chara;
         int tick;
-    } beams[3];
+    } beams[2 + kMaxPlayers];
     int n = 0;
 
     beams[n++] = {EntranceLeadChara(), EntranceWalkOn() && g_arrival_walk.player == 1 && !EntranceWalkByPartner() ? MoonWalkClock() : LeadBeamTick()};
     if (BodyScope partner(MoonPartnerSlot()); CurBody().chara != nullptr && CurBody().loaded_chara >= 0) { // (the pair's other body: MoonPartnerSlot)
         beams[n++] = {CurBody().loaded_chara, PartnerBeamTick()};
+    }
+    // (v0.3 follow-up: each seat's own beam at its member's spot, at the partner's beam clock)
+    if (const int seat_tick = MoonSeatBeamTick(); seat_tick >= 0) {
+        for (int player = 3; player <= kMaxPlayers; player++) {
+            if (!MoonSeat(player)) {
+                continue;
+            }
+            BodyScope seat(PlayerSlot(player));
+
+            if (CurBody().chara != nullptr && CurBody().loaded_chara >= 0) {
+                beams[n++] = {CurBody().loaded_chara, seat_tick};
+            }
+        }
     }
     bool any = false;
 
