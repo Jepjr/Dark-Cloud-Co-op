@@ -1142,13 +1142,40 @@ void CoopCharaWheelMark(int chara, float x, float y, int alpha) {
         return;
     }
 
-    // (R3 S5: the second mark is the pair partner's, by its number, read in its scope: slot 1's "2P" outside any before)
-    const int   partner = NetplayPairPartner();
-    BodyScope   pair(PlayerSlot(partner));
-    const char  partner_mark[3] = {(char) ('0' + partner), 'P', 0};
-    const char *mark = chara == UserStatus->cur_chara                         ? "1P"
-                       : CurBody().visible && chara == CurBody().loaded_chara ? partner_mark
-                                                                              : nullptr;
+    // coop-menuresident (the v0.3 re-cut's soak, seed3[12] past its menu): the mark is the number of the player who plays that member, for
+    // players 1-6: the game's player (ResidentPlayer; player 1 with none named) by the game's own member, each other player by its own
+    // body. It was "1P" on the game's member and the pair partner's number on the body in its scope: a copy split off (player 3 apart,
+    // the game's player itself) read its own slot as the partner's body (the scope lint's "resident's body read in its own scope"), and
+    // a group led by player 2 marked her "1P". DC_COOP_MUTATE=wheel_marks_pair (twin): as before.
+    char        number[3] = {0, 'P', 0};
+    const char *mark = nullptr;
+
+    if (Mutated("wheel_marks_pair")) {
+        // (R3 S5: the second mark is the pair partner's, by its number, read in its scope: slot 1's "2P" outside any before)
+        const int partner = NetplayPairPartner();
+        BodyScope pair(PlayerSlot(partner));
+
+        number[0] = (char) ('0' + partner);
+        mark = chara == UserStatus->cur_chara ? "1P" : CurBody().visible && chara == CurBody().loaded_chara ? number : nullptr;
+    } else {
+        const int resident = ResidentPlayer() >= 1 ? ResidentPlayer() : 1;
+
+        for (int p = 1; p <= kMaxPlayers && mark == nullptr; p++) {
+            bool plays = false;
+
+            if (p == resident) {
+                plays = chara == UserStatus->cur_chara;
+            } else if (PlaysAsBody(p)) {
+                BodyScope its(PlayerSlot(p));
+
+                plays = CurBody().visible && chara == CurBody().loaded_chara;
+            }
+            if (plays) {
+                number[0] = (char) ('0' + p);
+                mark = number;
+            }
+        }
+    }
 
     if (mark == nullptr) {
         return;

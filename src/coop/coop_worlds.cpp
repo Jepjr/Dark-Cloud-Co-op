@@ -9367,18 +9367,30 @@ static void StayOnFloorNow(int chara, const float *at, bool placed) {
 // GAME_TASK_CHARA_CHANGED and its flash): the Escape's task goes on as it was. An exit's fade (GAME_TASK_EXIT_FADE_WAIT)
 // splits at its black end and the map jump follows on that tick, so only the Escape's start has frames to draw.
 // DC_WORLDS_MUTATE=leave_as_toan (twin): Toan plays her Escape, as before.
+// coop-menuresident (Jep, the v0.3 re-cut's release soak, seed3[12]): the leaver is this copy's own player (players 2-6), its body in
+// its own slot; it read player 2's slot for every joiner (player 3's Escape played player 2's member), and with this copy's player the
+// game's player of a group without player 1 (R3 S9b) its slot holds the hidden member that was the game's player: the scope lint's
+// "resident's body read in its own scope". That group's game's player (g_group_resident, as the group last had it: a copy that split
+// off names its own player resident at once, before this change) already plays its own member: nothing to change.
+// DC_WORLDS_MUTATE=leave_slot_two (twin): player 2's slot, always, as before.
+namespace coop {
+extern int g_group_resident; // (R3 S9b, defined below with GroupResidentTick: the group's game's player, 0 player 1)
+}
 static void LeaveFloorAsMember() {
-    coop::BodyScope two(coop::PlayerSlot(2)); // (R3 lane D, Jep 11-28: the partner slot, player 2's, as it always read out of any scope)
+    const bool slot_two = Mutated("leave_slot_two");
+    const int  own = slot_two ? 2 : NetplayOwnPlayer();
 
     if (MyRole() != LinkRole::Joiner || mode != GAME_MODE_DUNGEON || gameTask != GAME_TASK_ESCAPE_INIT || UserStatus == nullptr || CharaFrame == nullptr ||
-        Mutated("leave_as_toan")) {
+        own < 2 || (!slot_two && own == coop::g_group_resident) || Mutated("leave_as_toan")) {
+        std::fprintf(stderr, "worlds: leaving: player %d's copy keeps the game's player (task %d, the group's game's player %d)\n", own, (int) gameTask, coop::g_group_resident);
         return;
     }
+    coop::BodyScope body(coop::PlayerSlot(own));
 
     const int chara = coop::CurBody().loaded_chara;
 
     if (coop::CurBody().chara == nullptr || coop::CurBody().chara->frame == nullptr || chara < 0 || chara >= 6 || chara == UserStatus->cur_chara) {
-        std::fprintf(stderr, "worlds: leaving: player 2's copy leaves the floor as chara %d (partner %d)\n", (int) UserStatus->cur_chara, chara);
+        std::fprintf(stderr, "worlds: leaving: player %d's copy leaves the floor as chara %d (its body %d)\n", own, (int) UserStatus->cur_chara, chara);
         std::fflush(stderr);
         return;
     }
@@ -9397,7 +9409,7 @@ static void LeaveFloorAsMember() {
     CharaMain.SetRotation(rotation[0], rotation[1], rotation[2]);
     CharaFrame->SetRotation(rotation[0], rotation[1], rotation[2]);
     coop::PlayerCameraFromPartner();
-    std::fprintf(stderr, "worlds: leaving: player 2's copy plays her member %d out of floor %d at (%.0f %.0f %.0f)\n", chara,
+    std::fprintf(stderr, "worlds: leaving: player %d's copy plays its member %d out of floor %d at (%.0f %.0f %.0f)\n", own, chara,
                  (int) UserStatus->cur_floor + 1, pos[0], pos[1], pos[2]);
     std::fflush(stderr);
 }
@@ -18701,11 +18713,12 @@ void CoopWorldsSimTick() {
     // DC_WORLDS_EXIT_BY=escape: by an Escape (the item's way out: GAME_TASK_ESCAPE_INIT, its effect and fade), as
     // Jep's Toan left on 2026-10-20, instead of the exit's fade alone.
     static const char *const by = TestEnv("DC_WORLDS_EXIT_BY");
-    const bool               escape2 = by != nullptr && std::strcmp(by, "escape2") == 0; // coop-dungeonp2: player 2's menu Escape
-    const bool               escape = escape2 || (by != nullptr && std::strcmp(by, "escape") == 0);
+    // coop-dungeonp2: escape2, player 2's menu Escape; coop-menuresident: escapeN, player N's (2-6), each leaving as its own member
+    const int  leaver = by != nullptr && std::strncmp(by, "escape", 6) == 0 && by[6] >= '2' && by[6] <= '6' && by[7] == 0 ? by[6] - '0' : 0;
+    const bool escape = leaver != 0 || (by != nullptr && std::strcmp(by, "escape") == 0);
 
-    if (escape2) {
-        CoopWorldsExitBy(2);
+    if (leaver != 0) {
+        CoopWorldsExitBy(leaver);
     }
 
     gameTask = escape ? GAME_TASK_ESCAPE_INIT : GAME_TASK_EXIT_FADE_START;

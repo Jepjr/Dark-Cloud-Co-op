@@ -380,8 +380,9 @@ void MembersSelfTest() {
         }
     }
     // Player 2's pick is her member: together (apart, her copy's player is the game's own and its pick waits for the merge) and
-    // outside a role swap (the partner body is then another's for the scene).
-    const bool roles = CoopWorldsRolesSwapping() || g_scene_handover.due != 0;
+    // outside a role swap (the partner body is then another's for the scene). coop-menuresident: nor while player 2 is the game's
+    // player of a group without player 1 (R3 S9b): her slot then holds the member that was the game's player, hidden, as apart.
+    const bool roles = CoopWorldsRolesSwapping() || g_scene_handover.due != 0 || (ResidentPlayer() == 2 && !Mutated("menu_view_player_one"));
     const bool pick_off = !CoopWorldsApart() && !roles && g_member_of[1] >= 0 && CurOwn().choice != g_member_of[1];
 
     // Outside a scoped window, the game's player on a floor in play is its member (MemberBodyExpected). Said once a body and member.

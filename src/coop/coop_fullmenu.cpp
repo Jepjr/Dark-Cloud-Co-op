@@ -36,6 +36,7 @@
 #include "coop/coop_menu.hpp"
 #include "coop/coop_pause.hpp"
 #include "coop/coop_party.hpp"
+#include "coop/coop_player.hpp" // coop-menuresident: ResidentPlayer, DownOf
 #include "itemdata.hpp" // coop-localmenu: the equip hook's Baselard
 #include "coop/coop_prompt.hpp"
 #include "coop/coop_wheel.hpp" // coop-wheelcrash
@@ -450,9 +451,16 @@ struct LocalMenu {
 LocalMenu g_local;
 COOP_LOCAL(g_local, "this copy's own local menu (its engine runs on its opener's copy alone)");
 
-// Whether that player's menu steps on a view of their own (OwnerViewBegin): every player but the world's first.
+// Whether that player's menu steps on a view of their own (OwnerViewBegin): every player but the one the game's globals play.
+// coop-menuresident (Jep, the v0.3 re-cut's release soak, seed3[12]): that was "player 1", but in a group without player 1 on a floor
+// (R3 S9b: player 1 left, the group's leader the game's player) the owner of a menu open as the roles changed was the game's player
+// itself: her view put her slot's body (the hidden member that was the game's player) in the globals, and the scope lint said
+// "resident's body read in its own scope" (OwnerViewBegin/End, the down check in LocalGameLoop). Now the game's player of this copy's
+// group (ResidentPlayer; player 1 with none named). DC_COOP_MUTATE=menu_view_player_one (twin): player 1, as before.
 bool OwnerHasView(int owner) {
-    return owner != 1;
+    const int resident = ResidentPlayer();
+
+    return owner != (Mutated("menu_view_player_one") ? 1 : resident >= 1 ? resident : 1);
 }
 
 // coop-six5 (M5): the body slot a menu's owner's view runs in: player 2's the partner slot, players 3-6 their own; player 1 none (the
@@ -467,7 +475,7 @@ int MenuSlot(int owner) {
 // player 1 for his.
 void OwnerViewBegin(int owner) {
     // (coop-six5 M5: players 2-6, each in its own slot: MenuSlot; was player 2's alone)
-    if (owner < 2 || (!NetplayPlayerHasPort(owner) && Mutated("menu_partner_slot")) || UserStatus == nullptr || CurBody().loaded_chara < 0 || Mutated("fullmenuview")) {
+    if (!OwnerHasView(owner) || (!NetplayPlayerHasPort(owner) && Mutated("menu_partner_slot")) || UserStatus == nullptr || CurBody().loaded_chara < 0 || Mutated("fullmenuview")) {
         g_full.player_chara = -1;
         return;
     }
@@ -1506,7 +1514,11 @@ int LocalGameLoop() {
 
     // The owner went down in the world's step: the menu ends the game's own way (coop-deadstick: ExitBattleMenu, so the pad
     // leaves the menu's stick mode); its close command follows. DC_COOP_MUTATE=menudown: it stays (the lockstep menu's twin too).
-    const bool down = g_local.owner == 1 ? UserStatus != nullptr && UserStatus->hp[UserStatus->cur_chara] <= 0 : CurBody().down > 0;
+    // (coop-menuresident: the owner's own down, whoever the game's player is: DownOf; it read the game's player's life for player 1 and
+    // CurBody(), outside any scope, for the others. The twin menu_view_player_one: as before.)
+    const bool down = !Mutated("menu_view_player_one") ? DownOf(g_local.owner)
+                      : g_local.owner == 1         ? UserStatus != nullptr && UserStatus->hp[UserStatus->cur_chara] <= 0
+                                                   : CurBody().down > 0;
 
     if (g_local.live && down && !g_local.down_only && !Mutated("menudown")) { // (coop-downmenu: a downed player's own menu stays)
         {
@@ -2293,7 +2305,8 @@ void FullMenuCommandHandlers() {
 static void OpenLocalFor(int owner) {
     const bool here = NetplayLocalPlayer() == owner;
 
-    if (owner == 1) {
+    // (coop-menuresident: the game's player's menu, whoever it is: its press came through port one; it was player 1's alone)
+    if (!OwnerHasView(owner)) {
         ReleasePortOne(GamePad); // the press is the menu's: none of the tick's later checks (the pause, a standing Triangle) see it
         oldUnitNow = nowUnitNow; // retail's menu start keeps it for its close's member check
     }
@@ -2921,11 +2934,28 @@ int FullMenuGameLoop() {
     // every copy alike.
     const bool local_shelter = TestEnvOn("DC_COOP_TEST_MENU_SHELTER") || Mutated("menuguard");
 
-    if (local_shelter && PlayerInMenu(1, kActorMenuLocal)) {
-        BtActStatus.invincible_frames = std::max<int>(BtActStatus.invincible_frames, 2);
-    }
-    if (local_shelter && PlayerInMenu(NetplayPairPartner(), kActorMenuLocal)) { // (the body in scope's player)
-        CurBody().invincible = std::max(CurBody().invincible, 2);
+    // (coop-menuresident: each player in a local menu, the game's player by the game's own status, the others by their own bodies; it was
+    // player 1 by the status and the pair partner by the body in scope, which is the game's player's own slot once player 2 leads a group
+    // without player 1. Twin menu_view_player_one: as before.)
+    if (local_shelter && Mutated("menu_view_player_one")) {
+        if (PlayerInMenu(1, kActorMenuLocal)) {
+            BtActStatus.invincible_frames = std::max<int>(BtActStatus.invincible_frames, 2);
+        }
+        if (PlayerInMenu(NetplayPairPartner(), kActorMenuLocal)) { // (the body in scope's player)
+            CurBody().invincible = std::max(CurBody().invincible, 2);
+        }
+    } else if (local_shelter) {
+        for (int p = 1; p <= kMaxPlayers; p++) {
+            if (!PlayerInMenu(p, kActorMenuLocal)) {
+                continue;
+            }
+            if (p == ResidentPlayer()) {
+                BtActStatus.invincible_frames = std::max<int>(BtActStatus.invincible_frames, 2);
+            } else if (PlaysAsBody(p)) {
+                BodyScope its(PlayerSlot(p));
+                CurBody().invincible = std::max(CurBody().invincible, 2);
+            }
+        }
     }
 
     OpenOthersLocal(); // coop-localmenu 3b
