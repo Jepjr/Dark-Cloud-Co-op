@@ -1,5 +1,6 @@
 #include "coop/game_ns.hpp"
 #include "coop/coop_actor.hpp" // coop-six: OtherOf
+#include "main.hpp" // coop-v03pt2-ringmarks: mode (a town ring's marks)
 #include "coop/coop.hpp"
 #include "coop/coop_worlds.hpp" // coop-worlds
 #include "coop/coop_whereis.hpp" // coop-whereis
@@ -1123,6 +1124,43 @@ void CoopStatusErrDraw(int y) {
     }
 }
 
+// coop-v03pt2-ringmarks (Jep's v0.3 playtest 2, item 21: the town character ring, Ruby indoors, showed the six faces and no player marks): the
+// player (1-6) who plays member chara where this ring is open, 0 none. The marks read the floor's own (the game's player's cur_chara, each other
+// player's body) and returned with no floor's status (UserStatus: none in a town or its houses), so every town ring went unmarked. One rule,
+// by where the ring is: on a floor as before; in a town (and its houses) the Allies page's word (TownMemberHolder: each player's town member),
+// the same the town rings offer trades by. DC_COOP_MUTATE=ring_marks_floor_only (twin): the town's none, as before.
+static int WheelMarkHolder(int chara) {
+    if (chara < 0 || chara > 5) {
+        return 0;
+    }
+    if (UserStatus == nullptr || mode == GAME_MODE_EDIT) {
+        if (Mutated("ring_marks_floor_only")) {
+            return 0;
+        }
+        const int port = TownMemberHolder(chara, -1);
+
+        return port >= 0 ? port + 1 : 0;
+    }
+    // coop-menuresident (the v0.3 re-cut's soak, seed3[12] past its menu): the mark is the number of the player who plays that member, for
+    // players 1-6: the game's player (ResidentPlayer; player 1 with none named) by the game's own member, each other player by its own body.
+    const int resident = ResidentPlayer() >= 1 ? ResidentPlayer() : 1;
+
+    for (int p = 1; p <= kMaxPlayers; p++) {
+        if (p == resident) {
+            if (chara == UserStatus->cur_chara) {
+                return p;
+            }
+        } else if (PlaysAsBody(p)) {
+            BodyScope its(PlayerSlot(p));
+
+            if (CurBody().visible && chara == CurBody().loaded_chara) {
+                return p;
+            }
+        }
+    }
+    return 0;
+}
+
 // The game's character wheel (Select; CharaChangeDraw calls this for each portrait): a "1P" or "2P" on the member
 // each player plays (Jep, 2026-10-21). Draw only. DC_COOP_MUTATE=wheel_marks_off: no marks (twin of v-wheel-marks).
 void CoopCharaWheelMark(int chara, float x, float y, int alpha) {
@@ -1131,7 +1169,7 @@ void CoopCharaWheelMark(int chara, float x, float y, int alpha) {
 
     static int open_seen = -100;
 
-    if (!Enabled() || UserStatus == nullptr) {
+    if (!Enabled()) {
         return;
     }
     if (frame - open_seen > 60) {
@@ -1151,32 +1189,19 @@ void CoopCharaWheelMark(int chara, float x, float y, int alpha) {
     const char *mark = nullptr;
 
     if (Mutated("wheel_marks_pair")) {
+        if (UserStatus == nullptr) {
+            return;
+        }
         // (R3 S5: the second mark is the pair partner's, by its number, read in its scope: slot 1's "2P" outside any before)
         const int partner = NetplayPairPartner();
         BodyScope pair(PlayerSlot(partner));
 
         number[0] = (char) ('0' + partner);
         mark = chara == UserStatus->cur_chara ? "1P" : CurBody().visible && chara == CurBody().loaded_chara ? number : nullptr;
-    } else {
-        const int resident = ResidentPlayer() >= 1 ? ResidentPlayer() : 1;
-
-        for (int p = 1; p <= kMaxPlayers && mark == nullptr; p++) {
-            bool plays = false;
-
-            if (p == resident) {
-                plays = chara == UserStatus->cur_chara;
-            } else if (PlaysAsBody(p)) {
-                BodyScope its(PlayerSlot(p));
-
-                plays = CurBody().visible && chara == CurBody().loaded_chara;
-            }
-            if (plays) {
-                number[0] = (char) ('0' + p);
-                mark = number;
-            }
-        }
+    } else if (const int holder = WheelMarkHolder(chara); holder >= 1) {
+        number[0] = (char) ('0' + holder);
+        mark = number;
     }
-
     if (mark == nullptr) {
         return;
     }
@@ -1187,9 +1212,26 @@ void CoopCharaWheelMark(int chara, float x, float y, int alpha) {
     style.status_font = false;
     style.edge_width = 1.5f;
 
-    if (mark[0] != '1') { // (the other's mark: its lettering as before)
-        style.fill[0] = 120;
-        style.fill[1] = 200;
+    // coop-v03pt2-ringmarks: each mark in its player's own colour (coop-six's player colours: 1 pink, 2 teal, 3 yellow, 4 green, 5 orange,
+    // 6 violet), as the map arrows and lock-on corners. It was white for "1P" and one light blue for every other player.
+    // DC_COOP_MUTATE=ring_marks_two_colours (twin): as before.
+    const int marked = mark[0] - '0';
+
+    if (Mutated("ring_marks_two_colours")) {
+        if (mark[0] != '1') {
+            style.fill[0] = 120;
+            style.fill[1] = 200;
+        }
+    } else {
+        const PlayerRgb colour = PlayerColour(marked);
+
+        style.fill[0] = colour.r;
+        style.fill[1] = colour.g;
+        style.fill[2] = colour.b;
+    }
+    if (static const bool trace = TestEnvOn("DC_COOP_WHEEL_TRACE"); trace) {
+        std::fprintf(stderr, "coop-wheel: draw: mark %s on member %d colour %d,%d,%d at %d,%d on player %d's copy%s\n", mark, chara, style.fill[0], style.fill[1],
+                     style.fill[2], (int) x, (int) y, NetplayLocalPlayer(), UserStatus == nullptr ? " (town)" : "");
     }
 
     dc::text::caption::DrawLine(mark, x + 12.0f, y + 40.0f, 13.0f, 1.0f, 40.0f, style, (float) alpha / 128.0f, 1.0f, nullptr);
