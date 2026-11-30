@@ -39,6 +39,9 @@ void JoinGiveUp(const char *how, const char *note) {
 // dropped) the command applies at once on this copy, which leaves its session for the title. Per player, for any number.
 // DC_NETPLAY_MUTATE=quit_host_alone (net-quit-host's twin): the host's quit is any player's (only the host's copy leaves, the
 // others are left hanging); quit_ends_all (net-quit-p2's twin): anyone's ends the session for all.
+std::uint8_t g_quit_out = 0; // coop-quitgone: the players whose Quit Game this copy applied, or whose Leave closed its link (bit player - 1), till they link again
+COOP_LOCAL(g_quit_out, "the link's machinery: the players who quit (a command every copy applies on one tick), till they link again");
+
 void ApplyQuit(int player, const NetCommand &, std::int64_t tick) {
     const int  local = g_link.player > 0 ? g_link.player : 1;
     const bool ends = (player == 1 && !NetplayMutated("quit_host_alone")) || NetplayMutated("quit_ends_all");
@@ -60,8 +63,54 @@ void ApplyQuit(int player, const NetCommand &, std::int64_t tick) {
     } else {
         std::fprintf(stderr, "netplay: quit: player %d quit at link tick %lld: their copy leaves the session; this copy (player %d) plays on\n", player,
                      (long long) tick, local);
+        // coop-quitgone (Jep's v0.3 playtest 1, reports 12/14/15: "P2 sticks around for 5 seconds after they quit", then the lobby still
+        // showed P2's seat taken and P2's controller got seat 3): a Quit Game is that player's word that they are gone, not a drop. Every
+        // copy applies it on this tick, so each marks the player out here (NetplayPlayerQuit: no presence latch keeps their body, coop_party
+        // StepPresence) and the host's lobby frees their seat outright (the next controller's Start takes the first free seat: theirs again).
+        // Before, the quit was heard only as its Leave, a link down like a drop's: the host's floor checkpoint gave the partner body back its
+        // member, the 5 s presence latch (kAbsentTicks) loaded it again beside him, and nothing freed a pair partner's seat (Close: a star
+        // drop keeps it for its owner to take back). DC_NETPLAY_MUTATE=quit_as_drop (twin): not marked, the seat kept, as before.
+        if (player >= 2 && player <= coop::kMaxPlayers && !NetplayMutated("quit_as_drop")) {
+            g_quit_out |= CopyBit(player);
+            if (local == 1) {
+                coop::lobby::SeatFreed(player, false, "its player quit (Quit Game)");
+            }
+        }
     }
     std::fflush(stderr);
+}
+
+bool NetplayPlayerQuit(int player) {
+    return player >= 2 && player <= coop::kMaxPlayers && (g_quit_out & CopyBit(player)) != 0;
+}
+
+bool NetplayPartnerGone() {
+    // coop-quitgone: the pair partner said they are gone, or this copy's link went down for real (not a split): a link down is never a link
+    // flag that blinks for a tick, the presence latch's case (coop_party StepPresence). DC_NETPLAY_MUTATE=gone_latched (twin): latched, as before.
+    if (NetplayMutated("gone_latched")) {
+        return false;
+    }
+    return NetplayPlayerQuit(NetplayPairPartner()) || (!g_link.up && g_went_down && !g_last_close_apart);
+}
+
+// coop-quitgone: player p (2-6) said they are gone (their Quit Game, or their Leave): their member is free for the others to pick (Jep: "Ruby is
+// taken" otherwise), their pick none. Called where every copy left does it alike: a pair's host alone (Close), the lockstep's own change of the
+// copies (MembersCommandApply), a copy alone apart (NetplayPeerGoneApart). DC_NETPLAY_MUTATE=quit_member_kept (twin): kept, as before.
+void ReleaseGoneMember(int player, const char *how) {
+    if (player < 2 || player > coop::kMaxPlayers || NetplayMutated("quit_member_kept")) {
+        return;
+    }
+    // (their member record, or only their body's pick: a town body plays its pick with no member recorded)
+    const int was = coop::Member(player - 1);
+    const int pick = coop::g_own[coop::PlayerSlot(player)].choice;
+
+    if (was < 0 && pick < 0) {
+        return;
+    }
+    coop::SetPick(player - 1, -1, coop::MemberWhy::kNet);
+    coop::g_own[coop::PlayerSlot(player)].choice = -1; // (SetPick's own write, also where no member changed)
+    std::fprintf(stderr, "netplay: player %d is gone (%s): their member %d is free (pick %d) (link tick %lld)\n", player, how, was >= 0 ? was : pick, pick,
+                 (long long) g_link.tick);
 }
 
 // coop-hostquit: netplay.hpp. The host's quit as Close takes a Leave that says it ended the session (kLeaveEnded); another
@@ -115,6 +164,20 @@ void NetplayPeerQuitApart(int player, int ended, const char *why) {
 void NetplayPeerGoneApart(int player, const char *why) {
     if (g_link.up) {
         return;
+    }
+    // coop-quitgone (the same rules as beside him, Close and ApplyQuit): their seat freed on the host (outright for a Quit Game, else kept for
+    // them to take back), and a player who said they left (quit or closed) is gone: member free. This copy plays alone here (no link).
+    // DC_NETPLAY_MUTATE=apart_gone_kept (twin): neither, as before.
+    if (!NetplayMutated("apart_gone_kept")) {
+        const bool quit = std::strcmp(why, "quit their game") == 0;
+
+        if (quit || std::strcmp(why, "closed their game") == 0) {
+            g_quit_out |= CopyBit(player);
+            ReleaseGoneMember(player, why);
+        }
+        if (g_link.player == 1) {
+            coop::lobby::SeatFreed(player, !quit, why);
+        }
     }
     SetPlayerNotice((int) LinkPeer().peer_hello.player, PeerName(LinkPeer().peer_hello) + " has left", kRowLeftGame);
     SplitPlayerGone(player, why, LinkPeer().peer_left); // coop-splitscreen

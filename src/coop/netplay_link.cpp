@@ -28,11 +28,27 @@ void Close(const char *why) {
                              "(player %d) goes to its own ending save screen\n", (long long) g_link.tick, (int) mode, g_link.player);
     }
     g_last_close_apart = std::strncmp(why, "went apart", 10) == 0 && !NetplayMutated("notice_area_as_link");
+    // coop-quitgone: a Leave heard (its game closed, or its Quit Game's Leave), not a split's, is that player's word they are gone, as their
+    // Quit Game is (ApplyQuit): their member is free (this copy plays on alone: no other copy to keep alike), before the floor's checkpoint
+    // below takes the members. A drop (no word) keeps it for their return. DC_NETPLAY_MUTATE=leave_as_drop (twin): kept, as a drop's, as before.
+    const int gone = (int) LinkPeer().peer_hello.player; // (the player whose link this is: the notice's below)
+
+    if (std::strncmp(why, "went apart", 10) != 0 && gone >= 2 && gone <= coop::kMaxPlayers && !NetplayMutated("leave_as_drop") &&
+        (LinkPeer().peer_left || NetplayPlayerQuit(gone))) {
+        g_quit_out |= CopyBit(gone);
+        ReleaseGoneMember(gone, LinkPeer().peer_left ? "its Leave" : "its Quit Game");
+    }
     if (g_last_close_apart) {
         SetAreaNotice(AreaNotice(false, g_apart_mover));
     } else {
         SetPlayerNotice((int) LinkPeer().peer_hello.player, PeerName(LinkPeer().peer_hello) + " has left", kRowLeftGame);
         SplitPlayerGone((int) LinkPeer().peer_hello.player, why, LinkPeer().peer_left); // coop-splitscreen: the link's own word (its Leave, or its drop detection)
+        // coop-quitgone (same rules as a star joiner's drop, StarDrop): the host's lobby frees the pair partner's seat, kept for its player to take
+        // back while free (a Quit Game freed it outright already: ApplyQuit). Before, a pair partner gone kept its seat 'Locked in' for good, and
+        // its controller's Start took the next seat. DC_NETPLAY_MUTATE=pair_drop_seat_kept (twin): kept, as before.
+        if (g_link.player == 1 && !NetplayMutated("pair_drop_seat_kept")) {
+            coop::lobby::SeatFreed(gone, true, why);
+        }
     }
     g_apart_mover = 0;
     std::fprintf(stderr, "netplay: link down at tick %lld: %s; this copy plays on alone and waits for player %d\n", (long long) g_link.tick,
@@ -623,6 +639,7 @@ bool Begin(const NetplayHello &mine) {
     g_link_floor_seed_set = true;
     NetplaySharedSettingsLinked(); // coop-soakjoin
     g_went_down = false;
+    g_quit_out &= (std::uint8_t) ~MembersNow(); // coop-quitgone: the players of this link are back
     NetSessionTo(NetSession::Linked, g_links_up == 1 ? "the first link" : "linked again"); // coop-session
     if (g_links_up == 1) {
         NetplayTestInputMark("linked"); // (a test's held --input script goes on: DC_TEST_INPUT_HOLD)
@@ -977,6 +994,7 @@ bool BeginStar(const NetplayHello &mine, bool still_only) {
         LinkPeer().peer_left = LinkPeer().peer_left_done = LinkPeer().peer_gave_up = LinkPeer().peer_ended = LinkPeer().peer_ending = false;
         LinkPeer().peer_apart_at = -1;
         LinkPeer().apart_heard = false;
+        g_quit_out &= (std::uint8_t) ~CopyBit(p); // coop-quitgone: back
         MembersAddNow(p);
         // (the Hello the host linked with, for this joiner: the host's state as at any link, no stayer, no entrance or cut walk)
         g_link.star_hello = g_link.my_hello;

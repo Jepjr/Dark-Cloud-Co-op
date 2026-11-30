@@ -284,6 +284,13 @@ void MembersCommandApply(int player, const NetCommand &command, std::int64_t tic
 
     // (a join's command, its player's own pads named: the set from its tick came by that join, every copy alike: MembersHowAt)
     MembersMove(in, out, from, own >= 1 && own <= coop::kMaxPlayers ? in : 0);
+    // coop-quitgone: a player out who quit (their Quit Game, applied on every copy on its own tick: NetplayPlayerQuit) is gone: their member
+    // free on every copy on this command's tick, alike (ReleaseGoneMember). A drop's member stays theirs for their return.
+    for (int p = 2; p <= coop::kMaxPlayers; p++) {
+        if ((out & CopyBit(p)) != 0 && NetplayPlayerQuit(p)) {
+            ReleaseGoneMember(p, "its Quit Game, out of the lockstep");
+        }
+    }
     // (R1: a member out of the host-less group with it, on this tick on every member: HostlessOutHeard's stamped quit)
     for (int p = 2; g_link.hostless != 0 && p <= coop::kMaxPlayers; p++) {
         if ((out & CopyBit(p)) != 0 && (g_link.hostless & CopyBit(p)) != 0 && !HostlessMemberOut(p, "its source's command")) {

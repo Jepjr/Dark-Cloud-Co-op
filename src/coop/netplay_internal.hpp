@@ -2268,6 +2268,8 @@ bool NetplayStateFileChecked();
 extern std::string                           g_title_note;
 extern std::chrono::steady_clock::time_point g_title_note_until;
 void ApplyQuit(int player, const NetCommand &, std::int64_t tick);
+extern std::uint8_t g_quit_out; // coop-quitgone (netplay_hold.cpp)
+void ReleaseGoneMember(int player, const char *how); // coop-quitgone (netplay_hold.cpp)
 extern bool g_quit_at_title_due;
 void QuitAtTitleTick();
 void JoinCancelTick();

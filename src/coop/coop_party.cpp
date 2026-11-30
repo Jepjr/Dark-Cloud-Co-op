@@ -571,7 +571,7 @@ bool StepDown() {
                (downed <= 2 || !Mutated("revive_two_only"));
     };
 
-    // coop-downrevive (DCO-NEW-coop-downrevive-bagrevive): a life given back while it lies down (a Revival Powder from a player's Items
+    // coop-downrevive (DCO-513): a life given back while it lies down (a Revival Powder from a player's Items
     // page on its member: retail's ItemUseFunc, half the life, menu_misc.cpp) gets it up with that life, as the Cross question's powder
     // does. It lay on with its life back. DC_COOP_MUTATE=menurevive_down (twin): it lies on, as before.
     if (CurBody().down > 0 && Life() > 0 && !Mutated("menurevive_down")) {
@@ -3379,7 +3379,12 @@ bool StepPresence(bool *rejoined) {
         present = false;
     }
 
-    bool latch = !Mutated("blip");
+    // coop-quitgone (Jep's v0.3 playtest 1, report 12: "P2 sticks around for 5 seconds after they quit"): the latch is for a pad or a link
+    // flag that blinks, never for a player who quit (their Quit Game, applied on every copy on one tick): gone at once. Before, the host's
+    // session reset unloaded her body as the link went down, the latch still counted her for kAbsentTicks, and the next step loaded her
+    // again beside him (by her pick, the floor checkpoint's) for 5 s. Her Leave (a closed game) and a drop the same: a link down is no blink.
+    // DC_NETPLAY_MUTATE=gone_latched (twin): latched, as before.
+    bool latch = !Mutated("blip") && !(NetplayConfigured() && NetplayPartnerGone());
 
     g_presence_absent = present ? 0 : g_presence_absent + 1;
 

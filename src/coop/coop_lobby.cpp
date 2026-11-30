@@ -28,6 +28,7 @@
 #include "coop/coop_split.hpp" // coop-splitscreen: a Split screen seat's pane
 #include "coop/coop_wheel.hpp" // coop-ingamelobby: a portrait where no model
 #include "coop/coop_loadprof.hpp" // coop-splitcard: the load guard's start mark
+#include "app/gameloop.hpp" // (coop-quitgone: GameFrameCount)
 #include "coop/input_anchors.hpp" // coop-sixticks: the test presses' "@event" anchors
 #include "coop/netplay_socket.hpp"
 #include "coop/netplay_steam.hpp"
@@ -5441,6 +5442,7 @@ struct Playing {
     bool on = false;
     std::uint16_t pad_last[kInputPadCount] = {}; // coop-ingamelobby stage 4: each controller's buttons last frame (a seat's Start)
     std::size_t   test_done = 0;                 // (DC_LOBBY_TEST_INGAME_PAD's presses made)
+    std::int64_t  stepped = 0;                   // coop-quitgone: the game frame its menu last stepped it (PlayingStep)
     bool shared = false; // coop-ingamelobby stage 3: the split screen's shared screen (this copy opened it)
     bool        models = false; // coop-ingamelobby stage 2: the members' 3D models in the wells (else their portraits: models_why)
     std::string models_why;
@@ -5830,6 +5832,7 @@ bool PlayingOpen() {
     g_play = Playing{};
     g_play.on = true;
     g_play.pressed = pressed;
+    g_play.stepped = static_cast<std::int64_t>(dc::app::GameFrameCount());
     g_play.shared = SplitLobbySpanBegin(); // (a split screen's: the shared screen across the window, the pane-mates held)
     for (int pad = 0; pad < kInputPadCount; pad++) {
         g_play.pad_last[pad] = static_cast<std::uint16_t>(InputGetPad(pad).buttons);
@@ -5873,8 +5876,10 @@ bool PlayingOpen() {
     return true;
 }
 
+bool PlayingOutlived();
+
 bool PlayingHidesHud(const char *what) {
-    if (!g_play.on || Mutated("hud_over_lobby")) {
+    if (PlayingOutlived() || !g_play.on || Mutated("hud_over_lobby")) {
         return false;
     }
     static std::string said;
@@ -5886,12 +5891,12 @@ bool PlayingHidesHud(const char *what) {
 }
 
 bool PlayingActive() {
+    PlayingOutlived();
     return g_play.on;
 }
 
-// The in-game screen closes (Circle): its models given back, the split screen's shared screen ended.
-void PlayingClose(int by) {
-    SoundMove();
+// The in-game screen ends: its models given back, the split screen's shared screen ended.
+void PlayingShut() {
     g_play.on = false;
     g.conn = -1;
     g.on_layout = false;
@@ -5906,13 +5911,35 @@ void PlayingClose(int by) {
         lobbymodels::GameTexturesSaid("after the lobby's models closed");
     }
 #endif
+}
+
+// The in-game screen closes (Circle).
+void PlayingClose(int by) {
+    SoundMove();
+    PlayingShut();
     std::fprintf(stderr, "lobby: in-game lobby closed by player %d\n", by);
+}
+
+// coop-quitgone (the sweep of Jep's playtest 1): the screen lives only while the menu it lies over steps it (the ring's step, PlayingStep).
+// A menu closed under it (player 2 left his linked town: his town menu's local engine ends, coop_townmenu HisEnd "the town changed") left it
+// on: it hid the party rows and notices for good and kept its models' texture blocks, and his next ring showed it again instead of his menu.
+// Ended here once its menu has not stepped it for more than 2 frames. DC_LOBBY_MUTATE=lobby_outlives_menu (twin): kept on, as before.
+bool PlayingOutlived() {
+    const std::int64_t now = static_cast<std::int64_t>(dc::app::GameFrameCount());
+
+    if (!g_play.on || now - g_play.stepped <= 2 || Mutated("lobby_outlives_menu")) {
+        return false;
+    }
+    std::fprintf(stderr, "lobby: in-game lobby closed: the menu under it closed (%lld frames unstepped)\n", static_cast<long long>(now - g_play.stepped));
+    PlayingShut();
+    return true;
 }
 
 void PlayingStep() {
     if (!g_play.on) {
         return;
     }
+    g_play.stepped = static_cast<std::int64_t>(dc::app::GameFrameCount());
     g_play.frames++;
 #if DC_LOBBY_MODELS
     // coop-lobbystall: the next member's model, one a frame; a seated player's member locked in as it comes
@@ -6028,7 +6055,7 @@ void PlayingStep() {
 static void PlayingDrawBox(const std::vector<PlayRow> &rows, const int players[kSplitMaxViews]);
 
 void PlayingDraw() {
-    if (!g_play.on) {
+    if (PlayingOutlived() || !g_play.on) {
         return;
     }
     // coop-lobbystall: the open's stall, by numbers: the press to the screen's first frame, and the longest gap between its first 30 frames

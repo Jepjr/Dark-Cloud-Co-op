@@ -4806,7 +4806,7 @@ int PlayerDownStep() {
         return 2;
     }
 
-    // coop-downrevive (DCO-NEW-coop-downrevive-bagrevive): a life given back while he lies down (another player's Revival Powder from its
+    // coop-downrevive (DCO-513): a life given back while he lies down (another player's Revival Powder from its
     // Items page on his member: retail's ItemUseFunc, half the life) gets him up with it; the down's hold below set it back to 0 every
     // tick. DC_COOP_MUTATE=menurevive_down (twin): set back, as before.
     if (UserStatus->hp[chara] > 0 && !Mutated("menurevive_down")) {

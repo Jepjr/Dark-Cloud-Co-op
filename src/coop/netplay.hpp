@@ -307,6 +307,12 @@ std::uint32_t NetplayTestChecksum();
 // the lockstep, on both copies alike: she plays as the partner from her place checkpoint on.
 bool NetplayStayerMerge();
 
+// coop-quitgone: player p (2-6) said they are gone (their Quit Game, the command every copy applies on one tick, or their Leave closing this
+// copy's link) and has not linked again: no drop.
+bool NetplayPlayerQuit(int player);
+// coop-quitgone: the pair partner is gone for real (said so, or this copy's link went down not by a split): no presence latch keeps their body.
+bool NetplayPartnerGone();
+
 // coop-ws5left (t-p2-houseout-view's merge-frame waits): running totals of where this copy's time went, in ms (the netplay
 // tick, its wait for the other's pads, the state set's take, the catch-up host's tick, the sends). coop-town says a long
 // frame wait's share of each beside its stamp; the rest is the game's own frame.
