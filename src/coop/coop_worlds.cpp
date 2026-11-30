@@ -5573,6 +5573,12 @@ void CoopFacesProbeAfterFrame(); // coop-faceeyes test hook (coop_faces.cpp)
 } // namespace coop
 
 void CoopWorldsAfterFrame() {
+    // v0.3 playtest 2 item 7b (G2, Jep 11-30): the stand-in readied after every frame too (no draw under way: its texture table's
+    // cleanup is safe), so the frame whose load ends readies it for the floor's first draw (CoopWorldsStandInAhead). DC_WORLDS_MUTATE=
+    // standin_tick_only (twin): on the tick alone, for the last draw's member, as before.
+    if (mode == GAME_MODE_DUNGEON && !Mutated("standin_tick_only")) {
+        coop::EntryStandInTick();
+    }
     NetplayTestShotAfterFrame();
     coop::CoopFacesProbeAfterFrame();
     DoorFadeShots(); // coop-doorfade
@@ -18067,6 +18073,20 @@ static bool CoopWorldsToanStandsIn() {
     }
     g_entry_stand_in = member;
     return true;
+}
+
+// v0.3 playtest 2 item 7b (G2, Jep 11-30: "the character flashed" entering the dungeon; never-see-Toan): the stand-in was loaded for the
+// member the last draw stood in (g_entry_stand_in, set by CoopWorldsHideDungeonPlayer), so the floor's first frame (its opening's) hid
+// Toan with no stand-in loaded yet: nobody drawn for him that frame (test_notoan's lobby row, his screen t167). The Toan rule's member
+// read ahead of any draw (CoopWorldsToanStandsIn's rule, no side effects): the stand-in loads from the floor's load on (EntryStandInTick,
+// on the tick and after each frame). DC_WORLDS_MUTATE=standin_tick_only (twin): -1, as before.
+int CoopWorldsStandInAhead() {
+    if (Mutated("standin_tick_only") || mode != GAME_MODE_DUNGEON || UserStatus == nullptr || UserStatus->cur_chara != CHARA_TOAN || Mutated("toan_shown")) {
+        return -1;
+    }
+    const int member = PlaysMember(coop::GamePlayer() + 1);
+
+    return member > CHARA_TOAN && member < 6 ? member : -1;
 }
 
 bool CoopWorldsHideDungeonPlayer() {

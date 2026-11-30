@@ -2540,6 +2540,10 @@ bool EntryStandInPose(EntryStandInPoseInfo *out) {
 
 void EntryStandInTick() {
     int   chara = CoopWorldsEntryStandIn();
+
+    if (chara < 0) {
+        chara = CoopWorldsStandInAhead(); // (v0.3 playtest 2 7b: loaded before the floor's first draw stands it in)
+    }
     float swap_place[4];
     float swap_yaw = 0.0f;
     int   swap_motion = 0;

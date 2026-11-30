@@ -210,6 +210,7 @@ void NetplayOwnOptionsTick(std::int64_t tick); // (netplay.cpp's link tick: this
 bool NetplayCatchMoving();
 // coop-floorsnap: this copy is a joiner that has put the host's snapshot in and replays from its tick (until the lockstep).
 bool NetplaySnapshotApplied();
+bool NetplaySnapshotAwaited(); // (a snapshot joiner on the checkpoint, its state set not taken yet)
 // coop-floorsnap: whether a join by snapshot is possible on this copy (a fixed-layout build, its arenas pinned: see
 // SnapshotLayoutPinned). Off it, the worlds module merges on no floor and a join catches up as before.
 bool NetplaySnapshotAvailable();

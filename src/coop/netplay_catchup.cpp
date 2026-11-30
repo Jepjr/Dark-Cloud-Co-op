@@ -1894,6 +1894,12 @@ bool NetplaySnapshotApplied() {
     return TakesState() && g_catch.active && g_snap.applied;
 }
 
+// v0.3 playtest 2 (G2, Jep 11-30; never-see-Toan): a snapshot joiner running the host's checkpoint, the state set not taken yet: the
+// checkpoint holds the save's story, not the members' words, so what the game's player plays is not known on this copy till the take.
+bool NetplaySnapshotAwaited() {
+    return TakesState() && g_catch.active && g_snap.expected && !g_snap.applied;
+}
+
 bool NetplaySnapshotAvailable() {
     return SnapshotLayoutPinned() && !NetplayMutated("no_snapshot");
 }

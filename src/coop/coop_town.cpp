@@ -11973,6 +11973,14 @@ static int GameBodyState() {
     const int   member = GameBodyMember(&why);
     int         state = 0;
 
+    // v0.3 playtest 2 (G2, Jep 11-30; never-see-Toan, Jep's rule): her copy joining from the lobby drew the town from the host's checkpoint
+    // first (the save's story, no members' words: "he plays Toan") for the ticks till the state set's take (29 on PC-02, test_notoan's
+    // lobby row), so his Toan stood there before his Ruby. Till the take, nobody stands for him, as while his body loads.
+    // DC_COOP_MUTATE=checkpoint_toan (twin): Toan, as before.
+    if (member < 0 && !g_town_skin && !JoinerPlaysOwnGame() && NetplaySnapshotAwaited() && !Mutated("checkpoint_toan")) {
+        GameBodySay(body, member, 2, "his member comes with the state set (a join's checkpoint)");
+        return 2;
+    }
     if (member >= 0) {
         const bool loaded = GameBodyLoadedNow(body) && body.loaded == member;
 
