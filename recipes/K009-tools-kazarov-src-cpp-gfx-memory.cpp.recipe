@@ -2,10 +2,25 @@
 target tools/kazarov/src/cpp/gfx/memory.cpp
 base tools/kazarov/src/cpp/gfx/memory.cpp
 from ab953cfd59094d80ff253c2dc6f2d6fdaff9be3d
-to 83e208afb4c4f994b34a114a7259d0056f394da6
+to 965c8be58902b995240c71fb69d16639d3e546bc
 @@ -1,0 +2,1
 +#include <cstdio>
-@@ -68,1 +69,6
+@@ -20,0 +22,12
++// coop-stagingring (Jep, Jep 11-30 split screen memory): host-visible memory comes in blocks of its own size, 16 MB: since the ring's
++// chunks are allocations of their own, the host-visible blocks hold only small buffers (readbacks), and a 64 MB block of host
++// memory the driver zeroes and keeps resident cost every copy ~50 MB it never used.
++constexpr VkDeviceSize kHostBlockSize = 16ull << 20;
++// DC_GFX_MUTATE=ring_kept (twin): the ring and its blocks as before coop-stagingring (below).
++bool RingKeptMutated() {
++    static const bool on = [] {
++        const char *v = std::getenv("DC_GFX_MUTATE");
++        return v != nullptr && std::strstr(v, "ring_kept") != nullptr;
++    }();
++    return on;
++}
+@@ -28,0 +42,1
++    VkDeviceSize       size = 0; // coop-stagingring: kBlockSize, or kHostBlockSize (or the request's) for host-visible memory
+@@ -68,1 +82,6
 - 3257e8ce93e7f231
 +// coop-gatelost (Jep): transient chunks (each frame slot's vertices, indices and constant records, written by the CPU) use
 +// host memory unless KZ_TRANSIENT_MEMORY is "device" (device-local host-visible memory, Kazarov's own default). On PC-01's
@@ -13,14 +28,56 @@ to 83e208afb4c4f994b34a114a7259d0056f394da6
 +// gate's split (vkQueueSubmit2 -4) in 2 of 5 runs on the device path and 0 of 10 in host memory; no misuse was found
 +// (validation with GPU-AV 0, every immediate mesh's indices inside its vertices). PC-02's GTX 1080 (no ReBAR: a 214 MiB
 +// heap) never lost it either way. Which memory the chunks take is said once, at the first chunk.
-@@ -72,1 +78,5
+@@ -72,1 +91,5
 - 5a2ceddfc2b21ac0
 +        const bool  device = setting && std::strcmp(setting, "device") == 0;
 +        kz::Log(kz::LogLevel::Info, "gfx",
 +                device ? "transient chunks: device-local memory asked (KZ_TRANSIENT_MEMORY=device)"
 +                       : "transient chunks in host memory (KZ_TRANSIENT_MEMORY=device for device-local)");
 +        return device;
-@@ -322,0 +333,50
+@@ -227,2 +250,3
+- 9207af4de0d44287
+- f9431b3cb33085ee
++    block.size = IsHostVisible(type) && !RingKeptMutated() ? std::max(kHostBlockSize, AlignUp(requirements.size, 1 << 20)) : kBlockSize;
++    block.memory = AllocateRaw(block.size, type, &block.mapped);
++    block.free.push_back(Range{0, block.size});
+@@ -319,1 +343,9
+- f44b6b400caaae68
++// coop-stagingring (Jep, Jep 11-30: split screen memory; DC_GFX_TEST_MEMORY's count on a split view in town): the ring kept 2 staging
++// chunks of 32 MB and up to 8 transient chunks of 8 MB a frame slot, 3 slots (128 MB of staging and a 64 MB host-visible block on
++// every copy, the window owner's too), host memory the driver zeroes and keeps resident, while a frame used at most 259 KB of
++// staging (8 MB in a load) and 900 KB of transients. Now a staging chunk is 8 MB, every chunk an allocation of its own (transient
++// ones too: none holds a host-visible block), and a kept chunk its slot has not used for kIdleResets resets in a row (about 3 s)
++// goes back to the driver; a load's chunks are still kept while it uploads. DC_GFX_MUTATE=ring_kept (twin): 32 MB staging chunks,
++// transient chunks in blocks, nothing idle given back, as before.
++constexpr VkDeviceSize kStagingChunkSize = 8ull << 20;
++constexpr VkDeviceSize kKeptStagingChunkSizeBefore = kDedicatedThreshold;
+@@ -321,0 +354,59
++constexpr uint32_t     kIdleResets = 60;
++
++VkDeviceSize StagingChunkSize() {
++    return RingKeptMutated() ? kKeptStagingChunkSizeBefore : kStagingChunkSize;
++}
++
++// A host-visible chunk in an allocation of its own (coop-stagingring), so it goes back to the driver when the ring lets it go.
++Buffer CreateOwnHostBuffer(VkDeviceSize size, VkBufferUsageFlags usage) {
++    if (RingKeptMutated()) {
++        return CreateBuffer(size, usage, true);
++    }
++    Buffer buffer;
+=264 064b653c2df0bbcc
+=266 a6527c3991e35db0
+=267 31af17dbccba2e25
++    const uint32_t type = FindMemoryType(requirements.memoryTypeBits,
++                                         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
++                                         VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
+=365 892933fab1adfa63
++    buffer.memory.memory = AllocateRaw(requirements.size, type, &buffer.memory.mapped);
++    Check(vkBindBufferMemory(g.device, buffer.buffer, buffer.memory.memory, 0), "vkBindBufferMemory");
+=277 dfe73788373c76c7
++    return buffer;
++}
++
 +// coop-gfxleak (Jep), ported to Kazarov b619d1aa's chunk lists: the chunks every frame slot holds, transient and staging. A
 +// new peak past the ring's bound is said on stderr, so a test can read that the slots' chunks (and the constant records'
 +// descriptor sets among them) stay flat over thousands of ticks.
@@ -55,7 +112,7 @@ to 83e208afb4c4f994b34a114a7259d0056f394da6
 +    }
 +    return true;
 +}
-+
+@@ -322,0 +414,15
 +// coop-gfxleak (Jep): only a frame advances the slot ring (AdvanceSlot), and only that returns a slot's chunks. Uploads made
 +// outside any frame (UpdateTextureNow, UpdateMeshVertices and loads with no frame drawn: a no-draw copy's every tick; a
 +// catch-up's replay) grew the current slot by a chunk per allocation past the kept ones, never given back (PC-01 cand57's
@@ -71,15 +128,87 @@ to 83e208afb4c4f994b34a114a7259d0056f394da6
 +    SubmitUploadsAndWait();
 +    return true;
 +}
-@@ -394,0 +455,1
+@@ -391,1 +497,1
+- 952f714758773080
++        chunk.buffer = CreateOwnHostBuffer(bytes, usage);
+@@ -394,0 +501,1
 +    CountChunks(1);
-@@ -399,0 +461,1
+@@ -399,0 +507,1
 +    CountChunks(-1);
-@@ -428,0 +491,3
+@@ -412,1 +520,3
+- 2bdb305d6c2b9861
++        chunks[i].idle = chunks[i].used != 0 ? 0 : chunks[i].idle + 1;
++        const bool idle = !RingKeptMutated() && chunks[i].idle > kIdleResets; // (coop-stagingring: unused ~3 s: back to the driver)
++        if (chunks[i].buffer.size > chunk_size || i >= kept || idle) {
+@@ -428,0 +539,3
 +    if (FlushOutsideFrame(frame.chunks, frame.chunk, kKeptChunks, size, alignment)) {
 +        return AllocateTransient(size, alignment);
 +    }
-@@ -450,0 +516,3
+@@ -451,1 +564,4
+- 519cbb484c5b196b
 +    if (FlushOutsideFrame(frame.staging_chunks, frame.staging_chunk, kKeptStagingChunks, size, 16)) {
 +        return AllocateStaging(size);
 +    }
++    return AllocateFromChunks(frame.staging_chunks, frame.staging_chunk, size, 16, StagingChunkSize(),
+@@ -454,0 +571,56
++namespace {
++// coop-stagingring test hook (DC_GFX_TEST_MEMORY=N): every N frame-slot resets, the host memory the transient and staging rings
++// hold, and the most any frame used of each since the last line (each slot's chunks' used bytes, read before its reset).
++void ReportRingMemory(const Frame &frame) {
++    static const long every = [] {
++        const char *v = std::getenv("DC_GFX_TEST_MEMORY");
++        return v != nullptr ? std::atol(v) : 0L;
++    }();
++    static long         resets = 0;
++    static VkDeviceSize staging_peak = 0, transient_peak = 0;
++    if (every <= 0) {
++        return;
++    }
++    VkDeviceSize staging_used = 0, transient_used = 0;
++    for (const TransientChunk &chunk : frame.staging_chunks) {
++        staging_used += chunk.used;
++    }
++    for (const TransientChunk &chunk : frame.chunks) {
++        transient_used += chunk.used;
++    }
++    staging_peak = std::max(staging_peak, staging_used);
++    transient_peak = std::max(transient_peak, transient_used);
++    if (++resets % every != 0) {
++        return;
++    }
++    size_t       staging_count = 0, transient_count = 0, blocks = 0;
++    VkDeviceSize staging_bytes = 0, transient_bytes = 0, block_bytes = 0, block_free = 0;
++    for (const Frame &slot : g.frames) {
++        for (const TransientChunk &chunk : slot.staging_chunks) {
++            staging_count++, staging_bytes += chunk.buffer.memory.size;
++        }
++        for (const TransientChunk &chunk : slot.chunks) {
++            transient_count++, transient_bytes += chunk.buffer.memory.size;
++        }
++    }
++    for (const Pool &pool : g_pools) {
++        if (!IsHostVisible(pool.type)) {
++            continue;
++        }
++        for (const Block &block : pool.blocks) {
++            blocks++, block_bytes += block.size;
++            for (const Range &range : block.free) {
++                block_free += range.size;
++            }
++        }
++    }
++    std::fprintf(stderr,
++                 "gfx: host memory: staging %zu chunks %llu MB (a frame used at most %llu KB), transient %zu chunks %llu MB "
++                 "(a frame used at most %llu KB), host-visible pool blocks %zu of %llu MB (%llu MB free)\n",
++                 staging_count, (unsigned long long) (staging_bytes >> 20), (unsigned long long) (staging_peak >> 10), transient_count,
++                 (unsigned long long) (transient_bytes >> 20), (unsigned long long) (transient_peak >> 10), blocks,
++                 (unsigned long long) (block_bytes >> 20), (unsigned long long) (block_free >> 20));
++    staging_peak = transient_peak = 0;
++}
++} // namespace
++
+@@ -456,0 +629,1
++    ReportRingMemory(frame);
+@@ -458,1 +631,1
+- b7e612c2370d2602
++    ResetChunks(frame.staging_chunks, frame.staging_chunk, StagingChunkSize(), kKeptStagingChunks);
