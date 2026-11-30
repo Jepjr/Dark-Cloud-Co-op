@@ -410,6 +410,10 @@ struct TalkSlot {
     int       end_choice;
     int       end_shop;
     int       end_npc_flags;
+    // v03pt2-g10 (Jep's playtest 2 #8): the motion the talker's window asks of the talked villager, from its command's tick (kCmdTalkMotion),
+    // for the talk that began on motion_talk (another talk's reads as 0, standing): the villager plays it in the world on every copy.
+    int       motion;
+    long long motion_talk;
 };
 TalkSlot g_talks[coop::kMaxPlayers] = {};
 COOP_CARRIED(g_talks, "talks", "whole: every player's talk slot");
@@ -420,7 +424,8 @@ struct TalkOwn {
     bool      sent = false;
     long long talk = -1; // the slot's tick (which talk)
     int       npc_flags = 0;
-    int       villager_motion = 0; // the motion the window last asked of its villager (3 talking while a message shows): drawn only
+    int       villager_motion = 0; // the motion the window last asked of its villager (3 talking while a message shows)
+    int       motion_sent = 0;     // v03pt2-g10: the last of them sent (kCmdTalkMotion); a talk starts standing
 };
 TalkOwn g_talk_own[coop::kMaxPlayers];
 
@@ -6732,6 +6737,16 @@ bool CoopFootSoundHeard(const float *position) {
 // window shows a message. The pose is set on a draw-only clock just before the villagers draw and their frames and motion state put back
 // after (TalkPoseEnd), so nothing of it is world state or summed. DC_COOP_MUTATE=talk_pose_off (twin): no talking drawn on the
 // watchers' copies.
+// v03pt2-g10 (Jep's playtest 2 #8, his screenshot alnet-talk-split.png: P1 talking to Alnet, her hands clasped on his pane while his
+// choice was up, on P2's pane her talking gesture): that pose went by what each copy knew. A watcher's copy posed the talking motion for
+// the whole talk, the talker's only while its own window showed the villager's words (retail's motion 0, standing, at a choice), and
+// each on its own per-draw clock (a pane's frame rate, not the tick). Now the window's motion goes out as a command whenever it changes
+// (kCmdTalkMotion) and the villager plays it in the world on every copy from that tick (CoopTalkStep), stepped as any motion is, so
+// every copy shows the same motion and frame on the same tick, for any talker. Nothing is posed for the draw any more.
+// DC_COOP_MUTATE=talk_motion_local (twin): the world stands and the talking is posed per copy, as before.
+static bool TalkMotionLocal() {
+    return Mutated("talk_motion_local");
+}
 static bool TalkLocalFor(int k);
 int         CoopTalkVillager(int k);
 namespace {
@@ -6773,7 +6788,7 @@ void SaveFrames(CFrame *frame, std::vector<FrameSaved> &out) {
 void TalkPoseBegin(int k) {
     const bool own = k == coop::ActorLocalIndex();
 
-    if (!CoopTalkOn(k) || !TalkLocalFor(k) || (own ? g_talk_own[k].villager_motion != kTalkMotion : Mutated("talk_pose_off"))) {
+    if (!TalkMotionLocal() || !CoopTalkOn(k) || !TalkLocalFor(k) || (own ? g_talk_own[k].villager_motion != kTalkMotion : Mutated("talk_pose_off"))) {
         return;
     }
     const int index = CoopTalkVillager(k);
@@ -6857,14 +6872,79 @@ void TalkPoseEnd() {
 
 namespace {
 bool InGeorama(int mode); // (below)
+
+// v03pt2-g10 (G5's report, difference 1; Jep's log "p1's walk frame drew villager N's shadow without its body (alpha 0 ...)"): retail's
+// shadow pass (EdDrawCharacters, edit.cpp) draws a villager's shadow by its draw mask alone, while its body draws only with an alpha above 0
+// (CNPCharacter::CheckDraw): a villager fading in after a load (its alpha up from 0 by its step) or faded out on one screen by that screen's
+// own detail distance (VillagerDrawFade) left its shadow on the ground with no one above it. Now, for the draw alone, a villager whose body
+// this screen does not draw has no shadow frame (CCharacter::DrawShadow draws none), put back after (CoopTownVillagerDrawEnd).
+// DC_COOP_MUTATE=villager_shadow_alone (twin): by the mask alone, as before.
+struct ShadowHidden {
+    CNPCharacter *npc;
+    CFrame       *frame;
+};
+std::vector<ShadowHidden> g_shadow_hidden; // (this copy's own, the draw's alone: put back after it)
+COOP_LOCAL(g_shadow_hidden, "(this copy's own, the draw's alone: put back after it)");
+
+void ShadowsWithBodies(CNPCharacter *npcs, int count) {
+    g_shadow_hidden.clear();
+    if (npcs == nullptr || Mutated("villager_shadow_alone")) {
+        return;
+    }
+    for (int i = 0; i < count; i++) {
+        CNPCharacter &v = npcs[i];
+
+        if (v.initialized != 0 && v.frame != nullptr && v.shadow_frame != nullptr && v.CheckDraw() == 0) {
+            g_shadow_hidden.push_back({&v, v.shadow_frame});
+            v.shadow_frame = nullptr;
+        }
+    }
+}
+
+void ShadowsBack() {
+    for (const ShadowHidden &hidden : g_shadow_hidden) {
+        hidden.npc->shadow_frame = hidden.frame;
+    }
+    g_shadow_hidden.clear();
+}
+
+void VillagerDrawFade(CNPCharacter *npcs, int count);
 } // namespace
 
 void CoopTownVillagerDrawBegin(CNPCharacter *npcs, int count) {
+    VillagerDrawFade(npcs, count);
+    ShadowsWithBodies(npcs, count); // (after this screen's fade: by the alpha this screen draws)
+}
+
+namespace {
+void VillagerDrawFade(CNPCharacter *npcs, int count) {
     VillagerFade &f = g_villager_fade;
 
     if (npcs == EdVillager) { // coop-wave2: one talk's villager posed a draw (the first talk with one; two talks with one villager share it)
         for (int k = 0; k < coop::kMaxPlayers && !g_talk_pose.on; k++) {
             TalkPoseBegin(k);
+        }
+        // v03pt2-g10 test hook (DC_COOP_TEST_TALK_MOTION_TRACE=1): the first draw of each link tick, each talk's villager as this copy draws it:
+        // "coop-talkmo: player K's talk villager V drawn motion M time T on player P's copy, link tick X" (the pose's when one is set).
+        if (static const bool trace = TestEnvOn("DC_COOP_TEST_TALK_MOTION_TRACE"); trace) {
+            static long long said = -1;
+            const long long  tick = NetplayLinkTick();
+
+            for (int k = 0; k < coop::kMaxPlayers && said != tick; k++) {
+                const int index = CoopTalkOn(k) ? CoopTalkVillager(k) : -1;
+
+                if (index < 0 || EdVillager[index].initialized == 0 || EdVillager[index].frame == nullptr) {
+                    continue;
+                }
+                CNPCharacter   &v = EdVillager[index];
+                const bool      posed = g_talk_pose.on && g_talk_pose.villager == &v;
+                int             at = -1, set = 0;
+                tagMOTION_TYPE *m = posed ? g_talk_pose.motion : v.motion_no >= 0 ? v.GetMotionParam(v.motion_no, &at, nullptr, nullptr, &set) : nullptr;
+
+                std::fprintf(stderr, "coop-talkmo: player %d's talk villager %d drawn motion %d time %.3f on player %d's copy, link tick %lld\n", k + 1, index,
+                             posed ? kTalkMotion : v.motion_no, m != nullptr ? m->state.time : -1.0f, NetplayLocalPlayer(), tick);
+            }
+            said = tick;
         }
     }
     f.swapped = false;
@@ -6930,6 +7010,7 @@ void CoopTownVillagerDrawBegin(CNPCharacter *npcs, int count) {
     }
     f.swapped = true;
 }
+} // namespace
 
 namespace dc::game {
 int Draw3DVisualMeshState(CVisualVu1 *visual, unsigned *why, bool ensure); // port/src/game/visualvu1.cpp (coop-villagerinvis)
@@ -6990,13 +7071,15 @@ void VillagerMeshTrace() {
 
 void CoopTownVillagerDrew(CNPCharacter *npcs, int i, int what) {
     VillagerFade &f = g_villager_fade;
-    if (npcs == EdVillager && i >= 0 && i < 10) {
+    if (npcs == EdVillager && i >= 0 && i < 10 && (what == 1 || npcs[i].shadow_frame != nullptr)) { // (v03pt2-g10: a shadow with no frame draws nothing)
         (what == 1 ? f.models : f.shadows)[i]++;
     }
 }
 
 void CoopTownVillagerDrawEnd(CNPCharacter *npcs, int count) {
     VillagerFade &f = g_villager_fade;
+
+    ShadowsBack(); // v03pt2-g10
 
     // coop-georamashadow test hook (DC_COOP_TEST_VILLAGER_DRAWS=1): every 15th villagers' draw, what this screen drew of each villager on show:
     // "coop-villagers: pN's <georama|walk> frame drew villager I model M shadow S, ..., link tick T".
@@ -8028,6 +8111,20 @@ static void ApplyTalkEnd(int player, const NetCommand &command, std::int64_t tic
                  talk.end_result, talk.end_choice, talk.end_shop, talk.end_npc_flags, NetplayLocalPlayer(), (long long) tick);
 }
 
+// v03pt2-g10: the talker's window asked its villager for another motion: every copy plays it from this tick (CoopTalkStep's stand).
+static void ApplyTalkMotion(int player, const NetCommand &command, std::int64_t tick) {
+    const int slot = player - 1;
+
+    if (slot < 0 || slot >= coop::kMaxPlayers || !g_talks[slot].on) {
+        std::fprintf(stderr, "coop-talk: player %d's talk motion %d at link tick %lld finds no talk of theirs: ignored\n", player, command.a, (long long) tick);
+        return;
+    }
+    g_talks[slot].motion = command.a;
+    g_talks[slot].motion_talk = g_talks[slot].tick;
+    std::fprintf(stderr, "coop-talk: player %d's talk villager plays motion %d on player %d's copy from link tick %lld\n", player, command.a,
+                 NetplayLocalPlayer(), (long long) tick);
+}
+
 // Every copy, the end command's tick: what EdTalkMode's ending did on the talker's copy, on every copy, then its result to the caller.
 static int TalkEndApplied(int k, CCamera *room, CCameraFollow *camera, int *choice) {
     TalkSlot                &talk = g_talks[k];
@@ -8104,14 +8201,22 @@ int CoopTalkStep(int k, CCharacter *resident, CCamera *room, CCameraFollow *came
         own = TalkOwn{};
         own.talk = g_talks[k].tick;
     }
-    // coop-wave2: the villager stands in the world on every copy alike through a local talk; its talking is drawn only (TalkPoseBegin).
+    // coop-wave2: the villager plays in the world on every copy alike through a local talk (v03pt2-g10: the motion its talker's window
+    // asked, from that command's tick; under the twin talk_motion_local it stands and its talking is drawn only, TalkPoseBegin).
     TalkSwap(k);
     CNPCharacter *const villager = EdNowTalkChara();
     TalkSwap(k);
     const auto stand = [&] {
-        if (villager != nullptr && !Mutated("talk_pose_off")) {
-            villager->SetMotion(0, 0);
+        if (villager == nullptr) {
+            return;
         }
+        if (TalkMotionLocal()) {
+            if (!Mutated("talk_pose_off")) {
+                villager->SetMotion(0, 0);
+            }
+            return;
+        }
+        villager->SetMotion(g_talks[k].motion_talk == g_talks[k].tick ? g_talks[k].motion : 0, 0);
     };
 
     if (k != coop::ActorLocalIndex() || own.sent) {
@@ -8140,8 +8245,16 @@ int CoopTalkStep(int k, CCharacter *resident, CCamera *room, CCameraFollow *came
     const int result = TalkStepRun(k, resident, room, camera, view_mode, choice);
     EdTalkEndDefer(false);
 
-    if (villager != nullptr) { // coop-wave2: what the window asked of the villager is drawn only; the world's villager stands
+    if (villager != nullptr) { // coop-wave2: what the window asked of the villager reaches the world only by its command (v03pt2-g10)
         own.villager_motion = villager->motion_no;
+        if (!TalkMotionLocal() && own.villager_motion != own.motion_sent && own.villager_motion >= 0 && own.villager_motion < 256) {
+            NetCommand motion;
+
+            motion.kind = kCmdTalkMotion;
+            motion.a = (std::uint8_t) own.villager_motion;
+            NetplayQueueCommand(motion);
+            own.motion_sent = own.villager_motion;
+        }
         stand();
     }
     if (npc != nullptr && npc->flags != flags_before) {
@@ -8278,6 +8391,7 @@ static void DialogHooksOnce() {
     NetplaySetCommandHandler(kCmdDialogPick, ApplyDialogPick);
     dc::dialog::DialogNpcSetPadHook(DialogPad); // coop-wave2
     NetplaySetCommandHandler(kCmdTalkEnd, ApplyTalkEnd); // coop-wave2
+    NetplaySetCommandHandler(kCmdTalkMotion, ApplyTalkMotion); // v03pt2-g10
     if (!Mutated("dialog_hover_shared")) {
         dc::dialog::DialogNpcSetCoopHooks(DialogPick, DialogWithOwn, DialogOwns);
     }
