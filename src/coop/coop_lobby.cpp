@@ -3841,6 +3841,39 @@ void LayoutSaid(const char *screen) {
 
 int WordWidth(const std::string &text, float scale);
 
+// coop-v03pt2-lobby: a header's text rows against its plate, by numbers (DC_LOBBY_TEST_ROWS=1): "lobby: rows <screen>: <row> Y0..Y1; ...
+// (box T..B[, PAST IT])", once a change. A row's letters span the label's cap line (ui text.cpp Label::Draw: y + 3 + (14.5 - cap) / 2)
+// to its descenders (a third of the cap height below it).
+struct RowAt {
+    const char *name;
+    int         y;
+    float       scale;
+};
+void RowsSaid(const char *screen, std::initializer_list<RowAt> rows, int top, int bottom) {
+    static const bool                         on = TestEnvOn("DC_LOBBY_TEST_ROWS");
+    static std::map<std::string, std::string> said;
+    if (!on) {
+        return;
+    }
+    std::string line;
+    bool        past = false;
+    char        part[96];
+    for (const RowAt &row : rows) {
+        const float cap = 14.5f * row.scale;
+        const int   y0 = static_cast<int>(std::floor(row.y + 3.0f + (14.5f - cap) * 0.5f));
+        const int   y1 = static_cast<int>(std::ceil(y0 + cap * 4.0f / 3.0f));
+        past = past || y0 < top || y1 > bottom;
+        std::snprintf(part, sizeof part, "%s %d..%d; ", row.name, y0, y1);
+        line += part;
+    }
+    std::snprintf(part, sizeof part, "(box %d..%d%s)", top, bottom, past ? ", PAST IT" : "");
+    line += part;
+    if (said[screen] != line) {
+        said[screen] = line;
+        std::fprintf(stderr, "lobby: rows %s: %s\n", screen, line.c_str());
+    }
+}
+
 void DrawPanel(int alpha) {
     const int kTop = PanelY();
     const int right = kLeft + kSeats * kPitch - 4 - 10;
@@ -3849,18 +3882,29 @@ void DrawPanel(int alpha) {
     DrawVersion(alpha);
     if (g.guest) {
         // A guest's: whose game; its link and round trip; what it waits on. Never how it got in (Jep).
+        // coop-v03pt2-lobby (Jep's v0.3 playtest 2, 11-30, report 18: the guest's third line, "Waiting for the host to start", ran
+        // under the panel's foot over the seat cards): its rows as the host's (the title, the cells' row, the router's row), each
+        // inside the panel. DC_LOBBY_MUTATE=guest_rows_old (twin): the rows as before (LINK at +34, the wait line at +52).
+        const bool        old_rows = Mutated("guest_rows_old");
+        const int         link_y = old_rows ? kTop + 33 : kTop + 22, wait_y = old_rows ? kTop + 52 : kTop + 38;
+        const std::string wait = g.starting ? "The host is starting the game..." : PlayingShown() ? "Playing" : "Waiting for the host to start";
         TextColour(SeatName(0) + "'s game", kLeft + 18, kTop + 4, dc::ui::ColorGold, alpha, kTitleSize);
-        Text("LINK", kLeft + 18, kTop + 34, alpha, kSmallSize);
+        Text("LINK", kLeft + 18, link_y + 1, alpha, kSmallSize);
         const std::string link = g.rtt_ms >= 0 ? "connected, " + std::to_string(g.rtt_ms) + " ms" : "connected";
-        Text(link, kLeft + 110, kTop + 33, alpha, kBodySize);
+        Text(link, kLeft + 110, link_y, alpha, kBodySize);
         RowSaid("guest-link", g.rtt_ms >= 0 ? "connected, N ms" : link, kLeft + 110, kBodySize, right);
-        Text(g.starting ? "The host is starting the game..." : PlayingShown() ? "Playing" : "Waiting for the host to start", kLeft + 18, kTop + 52, alpha, kBodySize);
-        LayoutPart("link", kLeft + 18, kTop + 34, 0, 0);
+        Text(wait, kLeft + 18, wait_y, alpha, kBodySize);
+        RowSaid("guest-wait", wait, kLeft + 18, kBodySize, right);
+        RowsSaid("guest", {{"title", kTop + 4, kTitleSize}, {"link", link_y, kBodySize}, {"wait", wait_y, kBodySize}}, kTop, kTop + PanelH());
+        LayoutPart("link", kLeft + 18, link_y + 1, 0, 0);
         return;
     }
     if (g.local_only || NetplayLocalPlayer() > 1) {
+        const std::string line = g.local_only ? "Everyone plays on this PC" : "The host's network settings are on the host's screen";
         TextColour(g.local_only ? "Local game" : "MULTIPLAYER", kLeft + 18, kTop + 4, dc::ui::ColorGold, alpha, kTitleSize);
-        Text(g.local_only ? "Everyone plays on this PC" : "The host's network settings are on the host's screen", kLeft + 18, kTop + 40, alpha, kBodySize);
+        Text(line, kLeft + 18, kTop + 40, alpha, kBodySize);
+        RowSaid(g.local_only ? "local-line" : "seat-line", line, kLeft + 18, kBodySize, right);
+        RowsSaid(g.local_only ? "local" : "seat", {{"title", kTop + 4, kTitleSize}, {"line", kTop + 40, kBodySize}}, kTop, kTop + PanelH());
         return;
     }
     // the title row: Hosting, the NAT code (hyphenated), the version (DrawVersion)
@@ -3934,6 +3978,7 @@ void DrawPanel(int alpha) {
     const int   x2 = x1 + WordWidth(lines.first, s1) + 14;
     const float s2 = Fitting(lines.second, x2, right, kSmallSize);
     TextRgb(lines.second, x2, y + 1, kDim, alpha, s2);
+    RowsSaid("host", {{"title", kTop + 4, kTitleSize}, {"cells", kTop + 26, kSmallSize}, {"router", y + 1, std::min(s1, s2)}}, kTop, kTop + PanelH());
     RowSaid("router", lines.first, x1, s1, x1 + 210);
     RowSaid("friends", lines.second, x2, s2, right);
     LayoutPart("router", kLeft + 18, y, 0, 0);

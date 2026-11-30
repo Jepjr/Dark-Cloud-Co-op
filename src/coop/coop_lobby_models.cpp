@@ -287,6 +287,12 @@ struct Well {
     bool scene = false;
     bool ever_posed = false; // (stepped at least once: a lock before its first draw has no pose on screen to blend from)
     bool scene_matches = false; // coop-lobbyruby: its scene model's frames are the body's, frame for frame (SceneSkeletonMatches)
+    // coop-v03pt2-lobby: each model's skinned frames as its last step left them (remake_pending), for its later draws before the
+    // next step (DrawModel): the body, the scene model, the weapon.
+    std::vector<std::pair<CFrame *, int>> remake[3];
+    // coop-v03pt2-lobby: a scene model not the body's skeleton (CopySceneWorld): the body's own locals before the hand-over, and
+    // what the blend last wrote, so a frame its motion does not key eases back to its own local, not stays in the scene's.
+    std::vector<std::array<float, 16>> blend_own, blend_last;
 };
 
 struct LobbyModels {
@@ -875,8 +881,34 @@ void CopyScene(CFrame *frame, CFrame *pose_root, float weight, const float *offs
     }
 }
 
+// The body put in the shown scene model's pose by the world: each frame below the root that the scene model also has (by name) is
+// placed where that frame stands, its local taken from its own parent's world as already placed (top down), blended in at weight.
+// A frame the scene model lacks keeps its local under its moved parent. For a scene model that is not the body's skeleton (Ruby's
+// e228c05a: her frames' names, another tree).
+void CopySceneWorld(CFrame *frame, CFrame *pose_root, float weight) {
+    for (; frame != nullptr; frame = frame->brother) {
+        if (CFrame *from = pose_root->SearchFrame(frame->name); from != nullptr && frame->parent != nullptr) {
+            sceVu0FMATRIX want_world, parent_world, parent_inverse, want;
+
+            from->GetLWMatrix(want_world);
+            frame->parent->GetLWMatrix(parent_world);
+            sceVu0InversMatrix(parent_inverse, parent_world);
+            Mul(want, parent_inverse, want_world); // (world = parent's world x local)
+            BlendLocal(frame->local, frame->local, want, weight);
+            frame->world_valid = false;
+        }
+        CopySceneWorld(frame->child, pose_root, weight);
+    }
+}
+
 void TakeScenePose(Well &well, float weight) {
     sceVu0FMATRIX body_root, scene_root;
+
+    if (!well.scene_matches && !TestEnvIs("DC_LOBBY_MODELS_MUTATE", "scene_skeleton_assumed")) {
+        well.pose->frame->world_valid = false; // (its frames as its last step left them)
+        CopySceneWorld(well.body->frame->child, well.pose->frame, weight);
+        return;
+    }
 
     well.body->frame->GetLWMatrix(body_root);
     well.pose->frame->GetLWMatrix(scene_root);
@@ -907,8 +939,17 @@ bool LockCut() {
 // A member whose scene model is not its body's skeleton crosses the two over by their fades at a lock and an unlock, the lock's
 // other way (as lock_cut has every member). DC_LOBBY_MODELS_MUTATE=scene_skeleton_assumed (twin): every scene model taken as the
 // body's skeleton, as before.
+// coop-v03pt2-lobby (Jep's v0.3 playtest 2, 11-30, report 1: Ruby "doesnt have the smooth transition that everyone else has when
+// selecting her"): such a member's hand-over now puts each body frame where the scene model's frame of its name stands in the world
+// (CopySceneWorld: its local from its own parent's world, whatever the scene model's tree), so it blends like everyone's; the cut is
+// left only for the twins. DC_LOBBY_MODELS_MUTATE=scene_cut (twin): such a member crossed over by fades, as before.
+bool SceneCut() {
+    static const bool cut = TestEnvIs("DC_LOBBY_MODELS_MUTATE", "scene_cut");
+    return cut;
+}
+
 bool LockCut(const Well &well) {
-    return LockCut() || (well.posed && !well.scene_matches && !TestEnvIs("DC_LOBBY_MODELS_MUTATE", "scene_skeleton_assumed"));
+    return LockCut() || (well.posed && !well.scene_matches && SceneCut() && !TestEnvIs("DC_LOBBY_MODELS_MUTATE", "scene_skeleton_assumed"));
 }
 
 // Whether every frame of the body the scene model also has (by name) hangs there under a parent of the same name: the one skeleton
@@ -1060,12 +1101,27 @@ void BlendIn(Well &well) {
     well.blend_tick++;
     const float t = Smooth(static_cast<float>(well.blend_tick) / kBlendTicks);
 
-    for (auto &[frame, from] : well.blend_from) {
-        sceVu0FMATRIX was;
+    const bool own = well.blend_own.size() == well.blend_from.size() && well.blend_last.size() == well.blend_from.size();
+
+    for (std::size_t i = 0; i < well.blend_from.size(); i++) {
+        auto &[frame, from] = well.blend_from[i];
+        sceVu0FMATRIX was, to;
 
         std::memcpy(was, from.data(), sizeof was);
-        BlendLocal(frame->local, was, frame->local, t);
+        std::memcpy(to, frame->local, sizeof to);
+        // (a turn or a place its motion does not key holds what the blend last wrote: that part eases to the body's own local, so
+        // the other skeleton's bone lengths and turns the hand-over gave it are gone by the blend's end - DCO-364)
+        if (own && std::memcmp(frame->local, well.blend_last[i].data(), sizeof(float) * 12) == 0) {
+            std::memcpy(to, well.blend_own[i].data(), sizeof(float) * 12);
+        }
+        if (own && std::memcmp(frame->local[3], well.blend_last[i].data() + 12, sizeof(float) * 3) == 0) {
+            std::memcpy(to[3], well.blend_own[i].data() + 12, sizeof(float) * 3);
+        }
+        BlendLocal(frame->local, was, to, t);
         frame->world_valid = false;
+        if (own) {
+            std::memcpy(well.blend_last[i].data(), frame->local, sizeof to);
+        }
     }
     if (well.blend_tick >= kBlendTicks) {
         well.blend_tick = -1;
@@ -1097,12 +1153,27 @@ void BlendStart(Well &well) {
         well.scene = well.scene && !well.locked; // (nothing on screen yet: the motion as it comes)
         return;
     }
+    well.blend_own.clear();
+    well.blend_last.clear();
+    const bool world_copy = well.scene && well.posed && !well.scene_matches && !TestEnvIs("DC_LOBBY_MODELS_MUTATE", "scene_skeleton_assumed");
+    if (world_copy) {
+        std::vector<std::pair<CFrame *, std::array<float, 16>>> own;
+        CollectLocals(well.body->frame->child, own);
+        for (auto &entry : own) {
+            well.blend_own.push_back(entry.second);
+        }
+    }
     if (well.scene && well.posed) {
         TakeScenePose(well, 1.0f);
     }
     well.scene = false;
     well.blend_from.clear();
     CollectLocals(well.body->frame->child, well.blend_from);
+    if (world_copy) {
+        for (auto &entry : well.blend_from) {
+            well.blend_last.push_back(entry.second); // (the hand-over's pose: a frame still holding it after a step is not keyed)
+        }
+    }
     well.blend_tick = 0;
     std::fprintf(stderr, "lobby-models: member %d blends from the pose on screen (%zu bones, %d ticks)\n", Chara(well), well.blend_from.size(), kBlendTicks);
 }
@@ -2338,6 +2409,90 @@ void LobbyFace(const Well &well, CCharacter *model, int block, bool first) {
     }
 }
 
+// coop-v03pt2-lobby (Jep's v0.3 playtest 2, 11-30, report 1: "rubys body is invisible for P2"): a skinned frame's mesh is bent in its
+// model's step, which flags the frame remake_pending; CFrameVu1::DrawVu1 then draws it whatever its bound says (its bound is the
+// rest pose's, not the bent mesh's) and clears the flag. A model drawn again before its next step (the same member on a second
+// card, or standing behind another card's member on the ring) had its skinned frames culled by that rest bound: Ruby's card is
+// her story scene's model (e228c05a), whose skinned body's rest bound lies off the shot, so on every card after the first her body
+// was culled and only her rigid parts (head piece, sleeves, bangles) drew, the ring behind showing through. Class: a model stepped
+// once and drawn more than once a frame. Each model's draw now takes its frames' flags as its last step left them.
+// DC_LOBBY_MODELS_MUTATE=redraw_culled (twin): a later draw as the game leaves it, as before.
+// DC_LOBBY_MODELS_SKIN_TRACE=1 (tests): each slot's draw of its member, its skinned frames drawn ("lobby-models: slot S member M
+// <model> skinned frames drawn D of K").
+void CollectRemake(CFrame *frame, std::vector<std::pair<CFrame *, int>> &out) {
+    if (frame == nullptr) {
+        return;
+    }
+    if (frame->attr.remake_pending != 0) {
+        out.emplace_back(frame, frame->attr.remake_pending);
+    }
+    for (CFrame *child = frame->child; child != nullptr; child = child->brother) {
+        CollectRemake(child, out);
+    }
+}
+
+int g_skin_slot = -1; // (the slot whose card Draw is drawing, for the trace; -1 none)
+COOP_LOCAL(g_skin_slot, "this copy's lobby models (presentation)");
+
+void DrawModel(Well &well, int which, CCharacter *model, int member) {
+    static const bool kept_culled = TestEnvIs("DC_LOBBY_MODELS_MUTATE", "redraw_culled");
+    static const bool trace = TestEnvOn("DC_LOBBY_MODELS_SKIN_TRACE");
+    std::vector<std::pair<CFrame *, int>> now;
+    auto &last = well.remake[which];
+
+    CollectRemake(model->frame, now);
+    if (!now.empty()) {
+        last = now; // (stepped since its last draw: these are this step's)
+    } else if (!kept_culled) {
+        for (auto &[frame, pending] : last) {
+            frame->attr.remake_pending = pending;
+        }
+    }
+    std::vector<char> forced;
+    if (trace) {
+        for (auto &entry : last) {
+            forced.push_back(entry.first->attr.remake_pending != 0 ? 1 : 0); // (flagged: drawn whatever its bound says)
+        }
+    }
+    model->Draw();
+    if (trace && g_skin_slot >= 0 && !last.empty()) {
+        // A frame not flagged is drawn only where its bound passes DrawVu1's cull: that test again here, by its world matrix as the
+        // draw left it (its corners through the view, over the depth, against the target's half extent).
+        const dc::render::Draw3DExtent extent = dc::render::Draw3DVisibleExtent();
+        const float                    inv_scale = 1.0f / mgRenderInfo.scale[0];
+        int                            drawn = 0;
+
+        for (size_t i = 0; i < last.size(); i++) {
+            const CFrame *frame = last[i].first;
+            float         hi[3] = {-1e30f, -1e30f, -1e30f}, lo[3] = {1e30f, 1e30f, 1e30f};
+
+            for (int c = 0; c < 8; c++) {
+                float w[4], s[4];
+                for (int j = 0; j < 4; j++) {
+                    w[j] = frame->corner[c][0] * frame->world[0][j] + frame->corner[c][1] * frame->world[1][j] + frame->corner[c][2] * frame->world[2][j] +
+                           frame->world[3][j];
+                }
+                for (int j = 0; j < 4; j++) {
+                    s[j] = w[0] * mgRenderInfo.view_scaled[0][j] + w[1] * mgRenderInfo.view_scaled[1][j] + w[2] * mgRenderInfo.view_scaled[2][j] +
+                           mgRenderInfo.view_scaled[3][j];
+                }
+                const float inv_depth = 1.0f / std::max(1e-6f, std::fabs(s[2]));
+                const float p[3] = {s[0] * inv_depth, s[1] * inv_depth, s[2]};
+                for (int j = 0; j < 3; j++) {
+                    hi[j] = std::max(hi[j], p[j]);
+                    lo[j] = std::min(lo[j], p[j]);
+                }
+            }
+            const float half_w = extent.half_width * inv_scale, half_h = extent.half_height * inv_scale;
+            const bool  in_view = lo[0] <= half_w && hi[0] >= -half_w && lo[1] <= half_h && hi[1] >= -half_h && hi[2] >= mgRenderInfo.near[2];
+
+            drawn += forced[i] != 0 || in_view ? 1 : 0;
+        }
+        std::fprintf(stderr, "lobby-models: slot %d member %d %s skinned frames drawn %d of %zu\n", g_skin_slot + 1, member,
+                     which == 0 ? "body" : which == 1 ? "scene model" : "weapon", drawn, last.size());
+    }
+}
+
 // One member's model (the shown scene model, the body, its weapon, its orb) with the view already set: its lights at
 // shade (0 black .. 1 full; a silhouette black), faded by alpha (0 .. 0x80). step_weapon: the weapon follows the hand the
 // body's Step posed this frame.
@@ -2388,7 +2543,7 @@ void DrawBody(Well &well, int member, const sceVu0FMATRIX view, const float *eye
             TexManager.ReloadTexture(Vif1Packet, ShowBlock(member));
             well.pose->TextureAnime(ShowBlock(member));
             LobbyFace(well, well.pose, ShowBlock(member), step_weapon);
-            well.pose->Draw();
+            DrawModel(well, 1, well.pose, member);
         } else {
             TexManager.ReloadTexture(Vif1Packet, Block(member));
             well.body->TextureAnime(Block(member));
@@ -2396,12 +2551,12 @@ void DrawBody(Well &well, int member, const sceVu0FMATRIX view, const float *eye
             if (well.posed && hero.face >= 0 && s < 0.5f && !shows) {
                 well.pose->TextureAnime(Block(member)); // the scene's face (a wink) while the hero shot shows
             }
-            well.body->Draw();
+            DrawModel(well, 0, well.body, member);
             if (well.weapon_loaded) {
                 if (step_weapon) {
                     well.weapon->Step(); // follows the hand the body's Step posed
                 }
-                well.weapon->Draw();
+                DrawModel(well, 2, well.weapon, member);
             }
         }
         if (orb) {
@@ -2423,7 +2578,7 @@ void DrawBody(Well &well, int member, const sceVu0FMATRIX view, const float *eye
         if (!faceless) {
             LobbyFace(well, well.pose, ShowBlock(member), step_weapon);
         }
-        well.pose->Draw();
+        DrawModel(well, 1, well.pose, member);
     }
     if (!shows || s > 0.0f) {
         ambient[3] = shows ? fade * std::min(1.0f, 2.0f * s) : fade;
@@ -2436,12 +2591,12 @@ void DrawBody(Well &well, int member, const sceVu0FMATRIX view, const float *eye
         if (well.posed && hero.face >= 0 && s < 0.5f && !shows) {
             well.pose->TextureAnime(Block(member)); // the scene's face (a wink) while the hero shot shows
         }
-        well.body->Draw();
+        DrawModel(well, 0, well.body, member);
         if (well.weapon_loaded) {
             if (step_weapon) {
                 well.weapon->Step(); // follows the hand the body's Step posed
             }
-            well.weapon->Draw();
+            DrawModel(well, 2, well.weapon, member);
         }
     }
     if (orb) {
@@ -2459,10 +2614,24 @@ struct BoneSeen {
     float at[3];
 };
 
-void CollectBones(CFrame *frame, std::vector<BoneSeen> &out) {
+// A skinned mesh's own frame (its step flags it remake_pending: the frames DrawModel keeps): its mesh is bent by the bones, and each model
+// hangs it its own way (Ruby's scene model e228c05a and her body put "skin" 2.8 of her height apart), so its place is no point of the body.
+bool SkinHolder(const Well &well, const CFrame *frame) {
+    for (const auto &list : well.remake) {
+        for (const auto &entry : list) {
+            if (entry.first == frame) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+void CollectBones(const Well &well, CFrame *frame, std::vector<BoneSeen> &out) {
     for (; frame != nullptr; frame = frame->brother) {
-        // (the effect points, "eff..": a spell's or a hit's place, no part of the body drawn, and placed by each model its own way)
-        if (frame->name[0] != 0 && std::strncmp(frame->name, "eff", 3) != 0) {
+        // (the effect points, "eff..": a spell's or a hit's place, no part of the body drawn, and placed by each model its own way;
+        // a skinned mesh's holder, SkinHolder)
+        if (frame->name[0] != 0 && std::strncmp(frame->name, "eff", 3) != 0 && !SkinHolder(well, frame)) {
             sceVu0FMATRIX world;
             BoneSeen      seen = {};
 
@@ -2473,7 +2642,7 @@ void CollectBones(CFrame *frame, std::vector<BoneSeen> &out) {
             seen.at[2] = world[3][2];
             out.push_back(seen);
         }
-        CollectBones(frame->child, out);
+        CollectBones(well, frame->child, out);
     }
 }
 
@@ -2500,7 +2669,7 @@ void BoneTrace(Well &well, int member, long frame) {
     } else if (traced_frame[member] == frame) {
         return; // (a second slot showing it this frame)
     }
-    CollectBones((scene ? well.pose : well.body)->frame, now);
+    CollectBones(well, (scene ? well.pose : well.body)->frame, now);
     float       moved = 0.0f;
     const char *most = "-";
 
@@ -2943,6 +3112,10 @@ void Draw(int member, float x, float y, float w, float h, int alpha, bool step, 
         RingFrame(slot);
         g_ring.frame_slots++;
     }
+    g_skin_slot = slot;
+    struct SkinSlotEnd {
+        ~SkinSlotEnd() { g_skin_slot = -1; }
+    } skin_slot_end;
 
     if (!ring) {
         // Each slot its member alone, in its own space (the demo, the sheet, the twin).
