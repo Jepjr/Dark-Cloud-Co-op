@@ -2083,13 +2083,20 @@ bool TownAlliesArmed(int chara) {
 // raw word let player 1 take Xiao while she played her: no question). The town's reads of it: player 1's none is Toan (the town's
 // player, coop-p1body's GameBodyMember), player 2's is her town body (TownMember: kept, else her body's pick, else Xiao), a third's
 // is kept. DC_COOP_MUTATE=town_allies_raw (twin): the kept word alone, as before.
+// v0.3 playtest 1 class A (Jep 11-30, same rules for everyone): players 2-6 by one rule, each one's own town body (TownMemberOfPlayer:
+// TownWalkerMember's kept, else its body's pick; player 2's Xiao stand-in), as the town draws them; it was player 2's by number and none for
+// 3-6 whatever their pick. Player 1's none stays Toan: the town's own player is his body then (GameBodyMember "he plays Toan").
+// DC_COOP_MUTATE=allies_two_only (twin): player 2 alone by its body, as before.
 int TownAlliesPlays(int player) {
     const int kept = Member(player);
 
     if (kept >= 0 || Mutated("town_allies_raw")) {
         return kept;
     }
-    return player == 0 ? CHARA_TOAN : player == 1 ? TownMemberTwo() : -1;
+    if (player == 0) {
+        return CHARA_TOAN;
+    }
+    return player == 1 || (player > 1 && player < kMaxPlayers && !Mutated("allies_two_only")) ? TownMemberOfPlayer(player + 1) : -1;
 }
 
 } // namespace

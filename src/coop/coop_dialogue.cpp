@@ -17,6 +17,8 @@
 
 #include "coop/coop.hpp"
 #include "coop/coop_core.hpp"
+#include "coop/coop_player.hpp"
+#include "coop/netplay.hpp"
 #include "coop/coop_town.hpp"
 #include "coop/coop_worlds.hpp"
 
@@ -44,20 +46,26 @@ struct Swapped {
 std::map<std::pair<const ClsMes *, int>, Swapped> g_lines;
 COOP_LOCAL(g_lines, "a cache: each line made again from the file's text and her member when either changes");
 
-// R3 S2b (Jep 11-29): the member of the player a line is said to (CoopWorldsSpokenTo, 2-6): in a town or building its town body's (apart this
-// copy's own player's, a talk's its talker's); on a floor apart its copy's player (it became it), together its body's. Player 1 is the story's
-// Toan: no change of name (-1). It was player 2's whoever was talked to (DC_COOP_MUTATE=spoken_to_two, the twin, says 2 as before).
+// R3 S2b (Jep 11-29): the member of the player a line is said to (CoopWorldsSpokenTo, 1-6): in a town or building its town body's (apart this
+// copy's own player's, a talk's its talker's); on a floor apart its copy's player (it became it), together its body's, the game's player's
+// for the resident. It was player 2's whoever was talked to (DC_COOP_MUTATE=spoken_to_two, the twin, says 2 as before).
+// v0.3 playtest 1 item 9 (Jep 11-30, "villagers still refer to ungaga as toan"): player 1 too, by the same rule (his members' word; Toan's
+// name while a story scene draws Toan for him). Player 1 was left out as "the story's Toan" (-1) from before he kept his own member's body
+// in town and in talks (coop-p1body, coop-ownbody). DC_COOP_MUTATE=spoken_to_p1_toan (twin): player 1 Toan, as before.
 int SpeakerMember(int to) {
-    if (to < 2 || to > coop::kMaxPlayers) {
+    if (to < 1 || to > coop::kMaxPlayers || (to == 1 && coop::Mutated("spoken_to_p1_toan"))) {
         return -1;
     }
     if (mode == GAME_MODE_EDIT) {
         const int chara = coop::TownMemberOfPlayer(to);
 
-        return chara >= 0 ? chara : coop::TownMemberTwo(); // (no word nor pick yet: player 2's stand-in, as before)
+        // (no word nor pick yet: none, the file's own name; player 2 always has one, her Xiao stand-in. It was player 2's member for a 3-6 with
+        // no word, class A of the playtest review: DC_COOP_MUTATE=spoken_to_two_none, the twin, player 2's as before.)
+        return chara >= 0 || to < 3 || !coop::Mutated("spoken_to_two_none") ? chara : coop::TownMemberTwo();
     }
-    if (CoopWorldsApart()) {
-        return UserStatus != nullptr ? UserStatus->cur_chara : -1;
+    if (CoopWorldsApart() || to == coop::ResidentPlayer()) {
+        // (the game's player: its body is the globals, its slot none; a plain game's alone, with no co-op player, keeps retail's Toan)
+        return UserStatus != nullptr && (CoopWorldsApart() || NetplayHasPlayer()) ? UserStatus->cur_chara : -1;
     }
     return coop::g_bodies[coop::PlayerSlot(to)].loaded_chara; // (its body's)
 }
@@ -149,7 +157,7 @@ short *CoopDialogueLine(const ClsMes *mes, int line, short *text) {
 
     const int to = CoopWorldsSpokenTo(); // (R3 S2b: the player talked to, 1-6)
 
-    if (to < 2) {
+    if (to < 1) {
         return const_cast<short *>(logged(text));
     }
 

@@ -15142,9 +15142,23 @@ int TownMemberTwo() {
     return TownMember();
 }
 
-// R3 S2b (Jep 11-29, the speaker's name by the player talked to): player p's town member (2-6; -1 for player 1, whose town body is the game's
-// Toan), the talk's player (in a talker's scope, else the live event's: 0 with none) and the player whose event a merge carried (0 none).
+// R3 S2b (Jep 11-29, the speaker's name by the player talked to): player p's town member (1-6), the talk's player (in a talker's scope, else
+// the live event's: 0 with none) and the player whose event a merge carried (0 none).
+// v0.3 playtest 1 item 9 (Jep 11-30: Jep's player 1 as Ungaga was called Toan by the villagers): player 1's is the members' word too
+// (the member his town body shows, the members' word Member(0), by GameBodyMember's rule without its draw-only twin, as FishMember: every
+// copy's line alike), -1 while Toan himself stands for him (he plays Toan; the stand-in rule's story scene: GameBodyToanNeeded), so a line
+// names who is on screen. It was -1 always ("the game's Toan"), from before player 1 kept his own member's body in town and through talks
+// (coop-p1body, coop-ownbody). DC_COOP_MUTATE=spoken_to_p1_toan (twin): -1, as before.
 int TownMemberOfPlayer(int player) {
+    if (player == 1) {
+        if (Mutated("spoken_to_p1_toan") || !Enabled() || Mutated("p1body_off") || (CoopWorldsApart() && NetplayJoins()) || g_town_skin ||
+            (NetplayJoins() && !NetplayLinkUp()) || GameBodyToanNeeded() != nullptr) {
+            return -1;
+        }
+        const int member = coop::Member(0);
+
+        return member > CHARA_TOAN && member < 6 && !WalkerShowsMember(member) ? member : -1;
+    }
     return player >= 2 && player <= coop::kMaxPlayers ? TownWalkerMember(player) : -1;
 }
 
