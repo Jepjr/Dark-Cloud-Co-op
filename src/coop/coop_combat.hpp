@@ -360,7 +360,12 @@ int  HitBodySlot(int owner); // coop-six wave 2d: the body slot whose member own
 // all); 1 or 2 when it broke, as that returns.
 int PartnerWeaponWear(float amount, int kind);
 // Gives one of the partner's hit records its weapon's element and monster bonuses.
-void MarkHit(int hit);
+// G11b: what a co-op body's hit is, for its tags (MarkHit): a plain blow, its charged special (the wave), a shot
+enum class HitKind { Melee, Special, Shot };
+void MarkHit(int hit, HitKind kind);
+// G11b: a hit's owner as its member (a co-op body's blow is tagged kBodyMeleeOwner + its member: MarkHit); -1 none
+constexpr int kBodyMeleeOwner = 100;
+int           HitMember(int owner);
 bool Ranged(int chara);
 void StartStage(int stage);
 // coop-xiaostamina: whether the partner may start an attack now (Xiao's and Ruby's shot waits for a

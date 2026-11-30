@@ -1660,7 +1660,7 @@ void StepCharge() {
     CurBody().attack_ticks = 0;
 
     if (CurCombat().charge_level == 2) {
-        MarkHit(NowColData->Set(CurBody().pos, Damage(), 1, kWaveRadius, 0.0f, 2, 2, 0, 0));
+        MarkHit(NowColData->Set(CurBody().pos, Damage(), 1, kWaveRadius, 0.0f, 2, 2, 0, 0), HitKind::Special);
         CurCombat().waves++;
         CurCombat().last_wave_damage = Damage();
         std::printf("coop: P2 charge wave, %d damage\n", Damage());
@@ -2014,15 +2014,37 @@ int PartnerWeaponWear(float amount, int kind) {
 // weapon the ABS. attack_no stays -1, so no weapon wears from it (CheckDmg wears the controlled
 // character's on attack 0); the water-on-kill flag (0x10) is left to StepKills, since the game's own
 // kill code would give the water to the controlled character.
-void MarkHit(int hit) {
-    const WEAPON_HAVE *weapon = EquippedWeapon(CurBody().loaded_chara);
+// G11b (same rules for everyone, found by G11's #16 reading 11-30): tagged as retail tags the game's player's: a member's switch
+// (dungeoneventman.cpp CheckCollisionDataHit: hit.owner == its member, and its attack when it names one) opens only to that member's
+// own special or shot, never a plain blow (retail's blows carry owner -1). Every co-op blow carried owner = its member, so player 2 as
+// Goro opened Goro's switches with a plain swing, and no attack number, so players 2-6 as Ungaga never opened Ungaga's (its attack 2,
+// his special's shot). Now a blow is kBodyMeleeOwner + its member (no switch's member; HitMember reads it back for the kill's credit,
+// the ABS, a steal and the wear), its special and its shot the member with retail's numbers where a switch reads one (Ungaga's special
+// 2; Xiao's shot 0, Ruby's her weapon's element, Osmond's 6; else -1, so no weapon wears more than before). DC_COOP_MUTATE=hit_tags_plain
+// (twin): every hit the member with attack -1, as before.
+int HitMember(int owner) {
+    return owner >= kBodyMeleeOwner && owner < kBodyMeleeOwner + 6 ? owner - kBodyMeleeOwner : owner;
+}
+
+void MarkHit(int hit, HitKind kind) {
+    const int          chara = CurBody().loaded_chara;
+    const WEAPON_HAVE *weapon = EquippedWeapon(chara);
 
     if (hit < 0 || hit >= 96) {
         return;
     }
 
     if (!Mutated("abs")) {
-        NowColData->hit[hit].owner = CurBody().loaded_chara;
+        const bool plain = Mutated("hit_tags_plain") || chara < 0 || chara > 5;
+        int        attack = -1;
+
+        if (!plain && kind == HitKind::Special && chara == CHARA_UNGAGA) {
+            attack = 2;
+        } else if (!plain && kind == HitKind::Shot) {
+            attack = chara == CHARA_XIAO ? 0 : chara == CHARA_RUBY ? (weapon != nullptr ? weapon->best_elem : 0) : chara == CHARA_OSMOND ? 6 : -1;
+        }
+        NowColData->hit[hit].owner = !plain && kind == HitKind::Melee ? kBodyMeleeOwner + chara : chara;
+        NowColData->hit[hit].attack_no = attack;
     }
 
     if (weapon == nullptr) {
@@ -2244,7 +2266,7 @@ void MeleeBlow(float scale) {
 
     int hit = NowColData->Set(at, Damage(), 1, 7.0f * reach, 0.0f, 2, 2, 0, 0);
 
-    MarkHit(hit);
+    MarkHit(hit, HitKind::Melee);
     NowColData->SetKickBack(CurBody().pos, 1.5f * scale, 0.3f, 2);
     std::printf("coop: attack %d hit record %d, %d damage\n", CurBody().swings, hit, Damage());
     CurCombat().scale = keep;
@@ -2431,7 +2453,7 @@ void StepMeleeCharge(const MeleeRule &rule) {
     CurBody().since_attack = 0;
 
     if (CurCombat().charge_level == 2) {
-        MarkHit(NowColData->Set(CurBody().pos, Damage(), 1, kWaveRadius, 0.0f, 2, 2, 0, 0));
+        MarkHit(NowColData->Set(CurBody().pos, Damage(), 1, kWaveRadius, 0.0f, 2, 2, 0, 0), HitKind::Special);
         CurCombat().waves++;
         CurCombat().last_wave_damage = Damage();
         std::printf("coop: P2 charge wave, %d damage\n", Damage());
@@ -2839,7 +2861,7 @@ void StepAttack() {
 
             int hit = NowColData->Set(at, Damage(), 1, 7.0f * reach, 0.0f, 2, 2, 0, 0);
 
-            MarkHit(hit);
+            MarkHit(hit, HitKind::Melee);
 
             NowColData->SetKickBack(CurBody().pos, 1.5f * CurCombat().scale, 0.3f, 2);
             std::printf("coop: attack %d hit record %d, %d damage\n", CurBody().swings, hit, Damage());
@@ -2900,7 +2922,7 @@ void StepShots() {
             shot.pos[2] += shot.vector[2];
             shot.life--;
         } else {
-            MarkHit(NowColData->Set(shot.pos, shot.damage, 1, 3.0f, 0.0f, 2, 2, 0, 0));
+            MarkHit(NowColData->Set(shot.pos, shot.damage, 1, 3.0f, 0.0f, 2, 2, 0, 0), HitKind::Shot);
             shot.life = 0;
 
             if (CurBody().loaded_chara == CHARA_OSMOND) {

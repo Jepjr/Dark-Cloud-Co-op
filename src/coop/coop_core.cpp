@@ -790,6 +790,47 @@ void LogPads() {
     }
 }
 
+// G11b test hook (DC_COOP_TEST_SWITCH_HIT=T:kind:prefix, kind melee|special|shot): at link tick T, linked (every copy of the lockstep
+// alike, the body in scope: player 2's), one hit of that kind of this body's lands on the first event whose name starts with prefix (a
+// member's switch: chr2_ Goro's, chr3_ Ruby's, chr4_ Ungaga's), tagged by MarkHit as its blows, waves and shots are; then every 30 ticks
+// for 600 that event's state: retail's own switch test (CheckCollisionDataHit, run by the game's slot search) opens it or not.
+void SwitchHitTest() {
+    COOP_TEST_SWITCH(const char *, spec, TestEnv("DC_COOP_TEST_SWITCH_HIT"));
+    static long long at = -1;
+    static char      kind[16] = {}, prefix[16] = {};
+    static int       said = 0;
+
+    if (spec == nullptr || NowEventMan == nullptr || !NetplayLinkUp()) {
+        return;
+    }
+    if (at < 0 && std::sscanf(spec, "%lld:%15[a-z]:%15s", &at, kind, prefix) != 3) {
+        at = 1LL << 40;
+        return;
+    }
+    const long long tick = NetplayLinkTick();
+
+    for (CDungeonEventData &data : NowEventMan->event) {
+        if (data.event == nullptr || !data.enabled || std::strncmp(data.event->name, prefix, std::strlen(prefix)) != 0) {
+            continue;
+        }
+        if (tick == at) {
+            float      position[4] = {data.pos[0], data.pos[1] + 4.0f, data.pos[2], 1.0f};
+            const auto how = std::strcmp(kind, "special") == 0 ? HitKind::Special : std::strcmp(kind, "shot") == 0 ? HitKind::Shot : HitKind::Melee;
+            const int  hit = NowColData->Set(position, 1, 1, 4.0f, 0.0f, 2, 2, 0, 0);
+
+            MarkHit(hit, how);
+            std::fprintf(stderr, "coop-test: switch hit: player 2 (member %d) lands a %s on %s (script %d, its member %d, key %d): owner %d attack %d at link tick %lld\n",
+                         CurBody().loaded_chara, kind, data.event->name, data.event->script_no, data.event->chara_no, data.event->key_id,
+                         hit >= 0 ? NowColData->hit[hit].owner : -9, hit >= 0 ? NowColData->hit[hit].attack_no : -9, tick);
+        }
+        if (tick > at && tick <= at + 600 && (tick - at) % 30 == 0 && said++ < 40) {
+            std::fprintf(stderr, "coop-test: switch %s: switch_on %d enabled %d hold %d, %lld ticks after the hit\n", data.event->name, (int) data.switch_on,
+                         (int) data.enabled, (int) data.hold, tick - at);
+        }
+        return;
+    }
+}
+
 // Test hook (DC_COOP_PLACE=wake): once, puts the partner on the line from the player to the nearest
 // monster still asleep, 40 units inside the distance it wakes at, when that is within the leash, to
 // show the partner waking a monster the player is too far from to wake.
@@ -1297,6 +1338,7 @@ void Walk() {
     SoundFrom sound_from(CurBody().pos); // coop-soundpt: her step's sounds come from where she stands
     if (partner_body) {
         PlaceForWakeTest();
+        SwitchHitTest(); // G11b
         KeyDoorTest(); // coop-p2keys
     } else {
         SeatGateKeyTest(); // coop-six6: test hook DC_COOP_TEST_SEAT_GATEKEY (players 3-6 at the gate's lock)

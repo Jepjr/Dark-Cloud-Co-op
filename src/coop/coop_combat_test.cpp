@@ -2113,7 +2113,7 @@ void Abs() {
                 int hit = NowColData->Set(position, 5, 1, 12.0f, 0.0f, 2, 2, 0, 0);
 
                 if (g_bot.first == chara) {
-                    MarkHit(hit);
+                    MarkHit(hit, HitKind::Melee);
                 } else if (hit >= 0) {
                     NowColData->hit[hit].owner = player;
                 }
@@ -2234,7 +2234,7 @@ void Wear() {
 
                 NowMonstorUnit->chara[g_bot.target][0].GetPosition(position);
                 position[1] += 8.0f;
-                MarkHit(NowColData->Set(position, 1, 1, 12.0f, 0.0f, 2, 2, 0, 0));
+                MarkHit(NowColData->Set(position, 1, 1, 12.0f, 0.0f, 2, 2, 0, 0), HitKind::Melee);
             }
 
             if (g_bot.t == 90) {
@@ -2294,7 +2294,7 @@ void Wear() {
 
                 NowMonstorUnit->chara[g_bot.target][0].GetPosition(position);
                 position[1] += 8.0f;
-                MarkHit(NowColData->Set(position, 1, 1, 12.0f, 0.0f, 2, 2, 0, 0));
+                MarkHit(NowColData->Set(position, 1, 1, 12.0f, 0.0f, 2, 2, 0, 0), HitKind::Melee);
             }
 
             if (CurCombat().breaks > g_bot.value0 && g_bot.tries++ == 20) {

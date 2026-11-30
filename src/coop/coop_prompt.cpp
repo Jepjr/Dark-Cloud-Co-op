@@ -1301,15 +1301,19 @@ void PromptApartTradeTick() {
     // this copy's player picks member c on the Characters page (her own change where she is: the other copy hears it).
     static const int apart_change = TestEnvInt("DC_COOP_TEST_APART_CHANGE", -1);
     static int       change_ticks = 0;
+    // (G11b: "c:town" (TestEnvInt reads the c), in town too: player 3 apart in the mayor's house picks its member, the group outside hears it)
+    static const bool change_town = [] { const char *spec = TestEnv("DC_COOP_TEST_APART_CHANGE"); return spec != nullptr && std::strstr(spec, ":town") != nullptr; }();
 
-    if (apart_change >= 0 && change_ticks >= 0 && TradeStatus() != nullptr && CoopWorldsApart() && mode == kDungeonMode && CoopPlainPlay() &&
+    if (apart_change >= 0 && change_ticks >= 0 && TradeStatus() != nullptr && CoopWorldsApart() && (mode == kDungeonMode || change_town) && CoopPlainPlay() &&
         ++change_ticks >= (Mutated("apart_escape_unordered") ? 1 : 60)) { // (twin apart_escape_unordered: at once)
         change_ticks = -1;
-        const int taken = MenuCharaChange(apart_change);
+        // (G11b: in town the Allies page's own apply, TownAlliesApply: the Characters page's change and its model load are a floor's)
+        const bool town_page = change_town && mode != kDungeonMode;
+        const int  taken = town_page ? (TownAlliesApply(NetplayOwnPlayer(), apart_change), Member(NetplayOwnPlayer() - 1)) : MenuCharaChange(apart_change);
 
         std::fprintf(stderr, "coop-test: apart change: player %d picks %d on the Characters page (taken %d) at link tick %lld\n", NetplayOwnPlayer(), apart_change,
                      taken, (long long) NetplayLinkTick());
-        if (taken >= 0) {
+        if (taken >= 0 && !town_page) {
             PromptChangePlayer(taken);
             g_apart_changed = true; // (DC_COOP_TEST_APART_ESCAPE: she escapes to his town next, the merge carries his copy's word)
         }

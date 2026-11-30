@@ -196,6 +196,8 @@ enum What : std::int32_t {
                       // b the reviver. State: the downed player's world gets it up (DeathMenuReviveFromApart)
     kWhatHelp = 22, // coop-downrevive: a downed player's Request help: a its player + its call's count << 4 + its member << 12, b 1 every
                     // player hears (game.coop_revive_anywhere; 0 its floor alone), c dungeon, d floor. A notice only, as kWhatNotice
+    kWhatMember = 24, // G11b: a player's member changed in the sender's world while a player is apart from it: a the player (1-6), b its member
+                      // (MemberWordsTick). State: linked, by the group's lockstep (SetPick); apart, the heard word (MembersHeard)
 };
 
 // coop-forcefloor: kWhatCall's b for a fenced floor's call: kForceCallBase + the caller's member (0 a story call, 1 a withdrawal);
@@ -1294,6 +1296,41 @@ bool StarHostReady() {
     const bool floor_quiet = mode != GAME_MODE_DUNGEON || Mutated("star_back_in_walk") || (coop::ArrivalWalkPlayer() == 0 && !coop::FloorIntro());
 
     return !SceneHere() && !BusyHere() && (mode != GAME_MODE_EDIT || walks) && floor_quiet;
+}
+
+// G11b (found by G11's 3-copy rows, 11-30): a member changed in one world while a player is apart from it was never told to that player's
+// copy, nor the other way round: a copy apart heard only the pair's own player's member (a presence's `member`), so player 3 in the mayor's
+// house never learned player 2's pick in the host's group outside (Member(1) stayed -1 there: its trade asks named nobody), and the host's
+// group never learned player 3's pick in the house. Now each change goes as a progress (kWhatMember; acknowledged, resent): the host linked
+// tells its group's changes (every player of it, players 1-6) to the players apart from it, a copy apart its own player's change, which the
+// host takes into its group's lockstep and passes on to the others apart (FannedWhat). The values a split begins from need no word: the
+// state set had them. DC_WORLDS_MUTATE=member_words_off (twin): none, as before.
+int g_member_told[coop::kMaxPlayers] = {-2, -2, -2, -2, -2, -2};
+COOP_LOCAL(g_member_told, "the zones' link: the members this copy last told the players apart from it (-2: not yet looked at)");
+
+void QueueProgress(std::int32_t what, std::int32_t a, std::int32_t b, std::int32_t c, std::int32_t d);
+
+void MemberWordsTick() {
+    const bool    host_linked = MyRole() == LinkRole::Host && !g_state.apart && NetplayLinkUp();
+    const uint8_t apart = host_linked ? NetplayApartFromHost() : 0;
+    const int     own = g_state.apart ? NetplayOwnPlayer() : 0;
+
+    for (int p = 1; p <= coop::kMaxPlayers; p++) {
+        const bool tells = On() && !Mutated("member_words_off") && ((host_linked && apart != 0 && (apart & (1u << (p - 1))) == 0) || p == own);
+        const int  member = coop::Member(p - 1);
+        int       &told = g_member_told[p - 1];
+
+        if (!tells) {
+            told = -2;
+            continue;
+        }
+        if (told != -2 && member != told && member >= 0) {
+            QueueProgress(kWhatMember, p, member, 0, 0);
+            std::fprintf(stderr, "worlds: members: player %d's member %d told to the players apart from this copy (player %d) [link tick %lld]\n", p, member,
+                         NetplayLinkPlayer(), (long long) NetplayLinkTick());
+        }
+        told = member;
+    }
 }
 
 void StarPresenceSend(std::chrono::steady_clock::time_point now) {
@@ -3639,7 +3676,7 @@ const char *FlagName(std::int32_t kind, std::int32_t flag, std::int32_t map, cha
 // arrival's gather) and a save's load are a pair's alone for now: kept from groups.
 bool FannedWhat(std::int32_t what) {
     return what == kWhatFlag || what == kWhatAtla || what == kWhatFloor || what == kWhatParty || what == kWhatGate || what == kWhatUra || what == kWhatGain ||
-           what == kWhatNotice || what == kWhatHelp || what == kWhatRevive;
+           what == kWhatNotice || what == kWhatHelp || what == kWhatRevive || what == kWhatMember;
 }
 
 constexpr std::uint8_t PlayerBit(int player) {
@@ -3989,6 +4026,15 @@ const char *ApplyProgress(const std::int32_t delta[5]) {
         std::snprintf(line, sizeof line, "applied: player %d's Revival Powder for player %d", delta[2], delta[1]);
     } else if (delta[0] == kWhatHelp) {
         std::snprintf(line, sizeof line, "applied: player %d's call for help (a notice only)", delta[1] & 15);
+    } else if (delta[0] == kWhatMember && delta[1] >= 1 && delta[1] <= coop::kMaxPlayers && delta[2] >= 0 && delta[2] < 6) {
+        // G11b: linked (the host's group, by its lockstep: every copy of it on one tick) the member as said; apart, this copy's heard word (its
+        // own player's member is its own: never another copy's word)
+        if (!g_state.apart && NetplayLinkUp()) {
+            coop::SetPick(delta[1] - 1, delta[2], coop::MemberWhy::kNet);
+        } else if (delta[1] != NetplayOwnPlayer()) {
+            coop::MembersHeard(delta[1], delta[2]);
+        }
+        std::snprintf(line, sizeof line, "applied: player %d's member %d", delta[1], delta[2]);
     } else if (delta[0] == kWhatTrade) {
         std::snprintf(line, sizeof line, "applied: trade step %d (%d %d %d) (a question, this copy's side)", delta[4], delta[1], delta[2], delta[3]);
     } else if (delta[0] == kWhatDoorCall) {
@@ -6720,6 +6766,7 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
         statsync::Tick(); // coop-six wave 4 (4g): the host linked: its group's gains to the players apart from it
     }
     SendFanOut(now); // coop-six wave 4 (4g): the host's, linked or apart
+    MemberWordsTick(); // G11b
     StarPresenceSend(now); // coop-six wave 4 (4g, the rejoin)
     HostlessPresenceSend(now); // coop-six wave 4 (the host-less group, H5)
     if (static const int dump_every = TestEnvInt("DC_WORLDS_TEST_DUMP_EVERY", 0); dump_every > 0 && g_state.tick % dump_every == 0) {

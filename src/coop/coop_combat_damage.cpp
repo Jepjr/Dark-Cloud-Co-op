@@ -267,7 +267,7 @@ MonsterDamageResult CMonstorUnit::CheckDmg() {
                                     monster[current_monster].knockback[1] = 1.5f * record->knockback_decay * monster[current_monster].knockback[2];
                                 }
 
-                                int owner = NowColData->hit[hit].owner;
+                                int owner = coop::HitMember(NowColData->hit[hit].owner); // (G11b: a blow's tag read back)
 
                                 if (NowColData->hit[hit].attack_no == 0 && (owner == 0 || owner == 2 || owner == 4)) { // sixlint: owner is a member here (Toan 0, Goro 2, Ruby 4), not a player
                                     // coop: combat (the partner's hit wears the partner's weapon)
@@ -311,6 +311,7 @@ MonsterDamageResult CMonstorUnit::CheckDmg() {
                     }
 
                     monster[current_monster].last_hit_id = hit_id;
+                    owner = coop::HitMember(owner); // (G11b: a co-op blow's tag, its own id above, read back as its member from here)
                     effect[current_monster].hit_attributes = NowColData->hit[hit].weapon_flags;
                     int element_flags = NowColData->GetFlags(hit);
                     printf("element = %d\n", element_flags);
@@ -339,14 +340,14 @@ MonsterDamageResult CMonstorUnit::CheckDmg() {
 
                     monster[current_monster].hit_element = element;
 
-                    if (monster[current_monster].steal_item != -1 && (effect[current_monster].hit_attributes & 0x80) && (int) (100.0f * (float) rand() / 2147483648.0f) < 10 && (item = monster[current_monster].steal_item, coop::StealRoomCheck(NowColData->hit[hit].owner, item)) == 0) { // coop-inventory: P2's bag for P2's hits
+                    if (monster[current_monster].steal_item != -1 && (effect[current_monster].hit_attributes & 0x80) && (int) (100.0f * (float) rand() / 2147483648.0f) < 10 && (item = monster[current_monster].steal_item, coop::StealRoomCheck(coop::HitMember(NowColData->hit[hit].owner), item)) == 0) { // coop-inventory: P2's bag for P2's hits
                         chara[current_monster][0].GetPosition(steal_position);
                         steal_position[1] += 12.0f;
-                        coop::StealSet(steal_position, monster[current_monster].steal_item, NowColData->hit[hit].owner); // coop-inventory: records P2's steal
+                        coop::StealSet(steal_position, monster[current_monster].steal_item, coop::HitMember(NowColData->hit[hit].owner)); // coop-inventory: records P2's steal
                         monster[current_monster].steal_item = -1;
                     }
 
-                    int attacker = NowColData->hit[hit].owner;
+                    int attacker = coop::HitMember(NowColData->hit[hit].owner); // (G11b)
 
                     if (attacker == 0 || attacker == 2 || attacker == 4) {
                         // coop: combat (the partner's hit wears the partner's weapon)
@@ -619,7 +620,7 @@ MonsterDamageResult CMonstorUnit::CheckDmg() {
                     monster[current_monster].hp -= amount;
 
                     if (monster[current_monster].hp <= 0) {
-                        monster[current_monster].last_attacker = owner;
+                        monster[current_monster].last_attacker = coop::HitMember(owner); // (G11b: a blow's tag read back)
                         monster[current_monster].hp = 0;
                         alive_count--;
                         result = MonsterDamageResult::Killed;
