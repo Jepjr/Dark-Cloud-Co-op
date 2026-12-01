@@ -34,6 +34,9 @@ int  PickPartner();
 // coop-chestsync: the party test hooks (DC_COOP_PARTY, DC_COOP_PARTNER), once per process: at the first floor start
 // (NetplayFloorStarted), else at the first pick. apply false spends them unapplied (a copy taking the host's game).
 void PartyTestHooks(bool apply);
+// coop-gaprejoin: the party test hooks' progress in the state set (an extra); a test's state file keeps this copy's own
+unsigned char *PartyHooksBytes(std::size_t *size);
+void           PartyHooksKeep(bool before, bool state_file);
 void StepSwap(const InputPadState &pad);
 bool StepDown();
 // coop-downmenu: the partner, lying down, gets up with that life as she leaves the dungeon by her menu's way out (DownPlayerLeaves).

@@ -2199,6 +2199,7 @@ constexpr std::uint64_t kExtraQuests = 0xC000000Au;     // coop-pt1111e: the que
 constexpr std::uint64_t kExtraDialog = 0xC000000Bu;     // coop-pt1111e: the dialog framework's sessions and windows (SnapDialogFill)
 constexpr std::uint64_t kExtraClockWord = 0xC000000Du;  // boxclock: the lone town clock's recording word as the set was taken (CoopTownClockWordBytes)
 constexpr std::uint64_t kExtraUraOpen = 0xC000000Cu;    // coop-choosing: the floors whose back half is unlocked (coop::UraOpenBytes)
+constexpr std::uint64_t kExtraPartyHooks = 0xC000000Eu; // coop-gaprejoin: the party test hooks' progress (coop::PartyHooksBytes)
 std::vector<SnapshotExtra> SnapExtras();
 extern bool g_state_file_applying;
 namespace coop {

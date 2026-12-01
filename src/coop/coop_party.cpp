@@ -137,11 +137,43 @@ bool Pickable(int chara) {
 // save and choice parted at tick 1980). Now at the floor's start, before the host's checkpoint and recording, so its
 // state set carries them; a joiner taking that state spends them unapplied. (Its twin party_hook_late retired with
 // q-chest-face-xiao~partyhook, coop-fx51b 2026-11-05: the ordering exists only with a test-hook party.)
-int g_p1_chara_due = -1; // (coop-entrance2 test hook DC_COOP_TEST_P1_CHARA: the member whose model is still to load, -1 none)
-COOP_LOCAL(g_p1_chara_due, "a test's hook or line (this copy's)");
+// coop-gaprejoin (Jep 12-01; test_gapscene's drop and rejoin mid-jump, OUT OF SYNC at 120 on main 3 runs in 5): the party test hooks'
+// progress is the game's: whether they were taken (hooked: applied, or passed over by a copy taking the host's game), the member
+// DC_COOP_TEST_P1_CHARA has still to load (due, -1 none) and the calm ticks counted towards it. Each copy kept its own, so a copy that
+// came in by a catch-up's state set had them unhooked: its first partner pick (PickPartner) applied them inside the lockstep on that copy
+// alone, and 60 calm ticks on its game player changed (gameTask CHARA_CHANGED a tick) where the host's did not; on the host's Cross's
+// tick (3 runs in 5) his gap's script started there and not on the joiner. Now a catch-up's state set carries the host's (an extra, not
+// summed), so a joiner does what the host still has to do, on the same tick (a host that has not taken them yet takes them with it, as
+// test_pairstep's row does); a test's state file keeps this copy's own (its env's hooks apply after the load, as before).
+// DC_COOP_MUTATE=party_hooks_after_join (twin): a joiner keeps its own, as before.
+struct PartyHooks {
+    bool hooked = false;
+    int  due = -1;
+    int  calm = 0;
+};
+PartyHooks g_party_hooks;
+COOP_CARRIED(g_party_hooks, "party hooks", "the party test hooks' progress (taken, the member due, its calm count): a catch-up joiner takes the host's");
+PartyHooks g_party_hooks_own; // (this copy's across a state file's apply)
+COOP_LOCAL(g_party_hooks_own, "this copy's party test hooks' progress, kept across a test's state file apply");
+
+unsigned char *PartyHooksBytes(std::size_t *size) {
+    *size = sizeof g_party_hooks;
+    return reinterpret_cast<unsigned char *>(&g_party_hooks);
+}
+
+void PartyHooksKeep(bool before, bool state_file) {
+    if (!state_file && !Mutated("party_hooks_after_join")) {
+        return; // (a catch-up's set: the host's progress, this copy's own goes)
+    }
+    if (before) {
+        g_party_hooks_own = g_party_hooks;
+    } else {
+        g_party_hooks = g_party_hooks_own;
+    }
+}
 
 void PartyTestHooks(bool apply) {
-    static bool hooked = false;
+    bool &hooked = g_party_hooks.hooked;
 
     if (!hooked) {
         hooked = true;
@@ -178,11 +210,11 @@ void PartyTestHooks(bool apply) {
         // (taken inside the floor's opening, a jump start's first partner tick: his member now, its model once the opening is over: a
         // model reloaded under the running script broke the Temple's and the cave's walk-ins)
         if (const char *p1 = TestEnv("DC_COOP_TEST_P1_CHARA")) {
-            g_p1_chara_due = std::clamp(std::atoi(p1), 0, CoopPartyOpen(UserStatus) - 1); // (coop-debugunlock: a loan too)
-            UserStatus->cur_chara = (s8) g_p1_chara_due;
+            g_party_hooks.due = std::clamp(std::atoi(p1), 0, CoopPartyOpen(UserStatus) - 1); // (coop-debugunlock: a loan too)
+            UserStatus->cur_chara = (s8) g_party_hooks.due;
             // coop-statefix: his member with it, as the lobby's pick seeds it (CoopPartyLobbyPicks): the jump seeded the save's
             // Toan, and her bump off this member then found Toan held and was refused (dun0-f1-xiao came out Toan and Xiao).
-            MemberSeed(g_p1_chara_due);
+            MemberSeed(g_party_hooks.due);
         }
 
         // DC_COOP_TEST_P1_LIFE=N: the player's member starts with N life of N (coop-chestsync: a catch-up host waiting
@@ -212,12 +244,12 @@ int PickPartner() {
     // (a second after the opening's end: at its very end the cave's last camera pan still ran, and the swap there left its view black)
     // cand1112d (x-fixture-fidelity-globals: the loader's calm unlike the maker's after the dun1-f1 load): counted only while the
     // hook's member is still due, so it is 0 on every copy otherwise and a load leaves nothing of a copy's own count behind.
-    static int calm = 0;
+    int &calm = g_party_hooks.calm; // (coop-gaprejoin: carried with the hooks' progress)
 
-    calm = g_p1_chara_due >= 0 && BtEventMode == 0 ? calm + 1 : 0;
-    if (g_p1_chara_due >= 0 && calm > 60) {
-        PromptChangePlayer(g_p1_chara_due); // (the test hook's member, as the party menu's change: model and all)
-        g_p1_chara_due = -1;
+    calm = g_party_hooks.due >= 0 && BtEventMode == 0 ? calm + 1 : 0;
+    if (g_party_hooks.due >= 0 && calm > 60) {
+        PromptChangePlayer(g_party_hooks.due); // (the test hook's member, as the party menu's change: model and all)
+        g_party_hooks.due = -1;
     }
 
     // coop-pt1111k: her own pick (her ring, menu, L3) is taken here, on every copy on one tick: on a character-limited floor one

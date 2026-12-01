@@ -1595,6 +1595,9 @@ COOP_STATE("open gates", .order = 200, .extra_id = kExtraOpenGates, .extra = [](
 });
 // coop-choosing: the back halves unlocked, as the open gates.
 COOP_STATE("ura open", .order = 210, .extra_id = kExtraUraOpen, .extra = coop::UraOpenBytes);
+// coop-gaprejoin: the party test hooks' progress (coop_party.cpp g_party_hooks): a catch-up joiner takes the host's; a state file keeps its own.
+COOP_STATE("party hooks", .order = 212, .extra_id = kExtraPartyHooks, .extra = coop::PartyHooksBytes,
+           .before_apply = [] { coop::PartyHooksKeep(true, g_state_file_applying); }, .keep_after = [] { coop::PartyHooksKeep(false, g_state_file_applying); });
 // boxclock: the lone town clock's recording word as the set was taken (a join by the set replays from its tick: its first tick holds by it).
 COOP_STATE("clock word", .order = 215, .extra_id = kExtraClockWord, .extra = CoopTownClockWordBytes, .take = [](TakeFor) { CoopTownClockWordTake(); },
            .put_after = [](bool applied) { CoopTownClockWordApply(applied); });
