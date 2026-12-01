@@ -11434,7 +11434,7 @@ static void TestMergeInMenu() {
 // put once at a door (its own Cross then takes it), after 120 ticks of its walk there (the room's menu up on the other copy by then).
 static void TestApartDoor() {
     static const char *spec = TestEnv("DC_WORLDS_TEST_APART_DOOR");
-    static const int   who = TestEnvInt("DC_WORLDS_TEST_APART_DOOR_PLAYER", 2); // (coop-stage4 4e part 2: =1 his copy, she stays in the room)
+    static const int   who = TestEnvPlayer("DC_WORLDS_TEST_APART_DOOR_PLAYER", 2); // (coop-stage4 4e part 2: =1 his copy, she stays in the room)
     static int         walks = 0;
     // (coop-ports2: DC_WORLDS_TEST_APART_DOOR_AFTER_TALK=1: its 120 walk ticks count only from the tick the other player's talk is heard (its
     // presence says so), so the order "his talk open, then her Cross at the door" is the ticks', never the wall clock's under load.)
@@ -16061,7 +16061,7 @@ static void HerRoomForTest() {
         }
         EditPartsInfo.SetCompEvent(part, 0);
         // coop-joinwarp: DC_WORLDS_TEST_HER_ROOM_ASKER=1: his door instead (player 1 asks, player 2 is asked: the developer's 11-18 case).
-        static const int asker = TestEnvInt("DC_WORLDS_TEST_HER_ROOM_ASKER", 2) == 1 ? 1 : 2;
+        static const int asker = TestEnvInt("DC_WORLDS_TEST_HER_ROOM_ASKER", 2) == 1 ? 1 : TestJoinerPlayer(); // (coop-seatswap: the joiner at its seat)
 
         std::fprintf(stderr, "worlds: test: part %d complete, its scene unseen; %s door into %s at link tick %lld\n", part, asker == 1 ? "his" : "her", room,
                      (long long) g_state.tick);
@@ -17384,7 +17384,7 @@ void WalkInTick() {
         // milliseconds measured. (coop-followtick: it slept G ms before, which only set the order when the other copy's word came
         // within them: on a loaded PC the order and gap were the scheduler's, and the test's "24 ticks after the lead" went red.)
         static const char *const late = TestEnv("DC_WORLDS_TEST_WALKIN_LATE");
-        const bool               late_here = late != nullptr && std::atoi(late) == Self() && std::strchr(late, ':') != nullptr;
+        const bool               late_here = late != nullptr && TestSeatOf(std::atoi(late)) == Self() && std::strchr(late, ':') != nullptr;
 
         static int               late_waited = 0; // (the ticks it waited for that word)
 

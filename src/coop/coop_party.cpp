@@ -203,7 +203,7 @@ void PartyTestHooks(bool apply) {
         }
 
         if (const char *chosen = TestEnv("DC_COOP_PARTNER")) {
-            SetPick(1, std::clamp(std::atoi(chosen), 0, 5), MemberWhy::kTest);
+            SetPick(TestJoinerPlayer() - 1, std::clamp(std::atoi(chosen), 0, 5), MemberWhy::kTest); // (coop-seatswap: the joiner's, at its seat)
         }
         // coop-entrance2: DC_COOP_TEST_P1_CHARA=n: player 1 plays member n (a party member: DC_COOP_PARTY), for the entrance rows
         // with another lead than Toan (each character's own delay and spot: Xiao leading, Toan beside her).

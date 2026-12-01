@@ -133,7 +133,7 @@ InputPadState Decide(int player, long long tick) {
     }
 
     float            me[4] = {}, lead[4] = {};
-    static const int leader = std::clamp(TestEnvInt("DC_COOP_BOT_LEADER", 1), 1, kMaxPlayers);
+    static const int leader = std::clamp(TestEnvPlayer("DC_COOP_BOT_LEADER", 1), 1, kMaxPlayers);
 
     if (leader == player || !PlayerPos(player, me) || !PlayerPos(leader, lead)) {
         Doing(player, "waits (its leader is not here)");
@@ -190,7 +190,7 @@ InputPadState BotPad(int player, long long tick) {
     if (!g_bot.started || tick != g_bot.key) {
         if (!g_bot.started) {
             std::fprintf(stderr, "coop-bot: player %d is a bot (leader player %d) from link tick %lld\n", player,
-                         std::clamp(TestEnvInt("DC_COOP_BOT_LEADER", 1), 1, kMaxPlayers), tick);
+                         std::clamp(TestEnvPlayer("DC_COOP_BOT_LEADER", 1), 1, kMaxPlayers), tick);
         }
         g_bot.started = true;
         g_bot.key = tick;

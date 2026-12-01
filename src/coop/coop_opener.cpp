@@ -1324,7 +1324,7 @@ bool PresentLight(int player, const float *stood, float light[4][4], float colou
 }
 
 void PresentTestTick(bool held) {
-    static const int  opener = TestEnvInt("DC_COOP_TEST_OPENER", 0); // (1: player 1's; else the player under test)
+    static const int  opener = TestEnvPlayer("DC_COOP_TEST_OPENER", 0); // (1: player 1's; else the player under test)
     static long long  last = -1;
     const long long   clock = NetplayTestPressClock();
 

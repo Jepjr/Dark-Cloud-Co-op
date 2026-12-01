@@ -1738,7 +1738,7 @@ void DunTestTick(std::int64_t tick) {
 
     if (g_test.object.empty()) {
         g_test.object = object;
-        g_test.who = std::clamp(TestEnvInt("DC_COOP_DUNTEST_WHO", 2), 1, (int) kMaxPlayers); // (coop-sixlintdown: players 1-6)
+        g_test.who = std::clamp(TestEnvPlayer("DC_COOP_DUNTEST_WHO", 2), 1, (int) kMaxPlayers); // (coop-sixlintdown: players 1-6)
         g_test.at = TestEnvInt("DC_COOP_DUNTEST_AT", 20);
         g_test.both = TestEnvOn("DC_COOP_DUNTEST_BOTH");
     }

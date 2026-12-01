@@ -402,6 +402,19 @@ int TestEnvInt(const char *name, int fallback) {
     return value != nullptr ? std::atoi(value) : fallback;
 }
 
+int TestJoinerPlayer() {
+    static const int seat = TestEnvInt("DC_NETPLAY_TEST_SEAT", 0);
+    return seat >= 3 && seat <= coop::kMaxPlayers ? seat : 2;
+}
+
+int TestSeatOf(int named) {
+    return named == 2 ? TestJoinerPlayer() : named;
+}
+
+int TestEnvPlayer(const char *name, int fallback) {
+    return TestSeatOf(TestEnvInt(name, fallback));
+}
+
 bool TestEnvOn(const char *name) {
     const char *value = TestEnv(name);
     return value != nullptr && *value != '0';

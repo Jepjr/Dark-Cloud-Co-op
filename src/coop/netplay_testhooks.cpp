@@ -275,7 +275,7 @@ void TestMenuPresses() {
     static const int host_menu_after_write = TestEnvInt("DC_NETPLAY_TEST_HOST_MENU_CLOSE_AFTER_WRITE", -1);
 
     // DC_NETPLAY_TEST_MENU_PLAYER=P: player P's menu and pad, not player 1's (x-floor-hermenu).
-    static const int host_menu_player = TestEnvInt("DC_NETPLAY_TEST_MENU_PLAYER", 1);
+    static const int host_menu_player = TestEnvPlayer("DC_NETPLAY_TEST_MENU_PLAYER", 1);
 
     // (coop-pt1109d: with DC_NETPLAY_TEST_HOST_MENU_AGAIN the next menu stays up: these Circles are for the first)
     static const bool host_menu_once = TestEnvOn("DC_NETPLAY_TEST_HOST_MENU_AGAIN");
@@ -455,7 +455,7 @@ void TestMenuPresses() {
         std::fprintf(stderr, "netplay: test: menu presses count from tick %lld (the lockstep%s)\n", (long long) start,
                      g_test_press_lockstep != kPressLockstepOwn ? ", the host's" : "");
     }
-    if (coop::BodyScope two(coop::PlayerSlot(2)); // (R3 lane D, Jep 11-28: the presses count once player 2's body stands, slot 1, as always read)
+    if (coop::BodyScope two(coop::PlayerSlot(TestJoinerPlayer())); // (R3 lane D, Jep 11-28: the presses count once the joiner's body stands; coop-seatswap: its seat)
         start < 0 && ((CoopPlainPlay() && CoopPartnerTarget(partner, nullptr, nullptr, nullptr)) || coop::MenuTownWalk())) {
         start = g_link.tick;
         std::fprintf(stderr, "netplay: test: menu presses count from tick %lld\n", (long long) start);
@@ -578,7 +578,7 @@ void TestMenuPresses() {
     int index = 0;
 
     for (const char *at = spec; at != nullptr && *at != '\0'; index++) {
-        int  player = std::atoi(at);
+        int  player = TestSeatOf(std::atoi(at)); // (coop-seatswap: a press spec's player 2 is the joiner, at its seat)
         char name[16] = {};
         long when = -1;
         const bool          parsed = std::sscanf(at, "%*d:%15[a-z0-9]:%ld", name, &when) == 2;

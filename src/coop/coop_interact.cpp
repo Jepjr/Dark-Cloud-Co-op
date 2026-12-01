@@ -5615,7 +5615,7 @@ void BoneDoorTest() {
     // "ita"), however its script is routed; DC_COOP_BONEDOOR_WHO=N: player N alone uses it: at T the item in the ring and N put on
     // the slot, at T+10 N's picker opens, at T+40 N's Cross picks the item; and each 20 ticks from T both players' places.
     static const char *const event_name = TestEnv("DC_COOP_BONEDOOR_EVENT");
-    static const int         who = TestEnvInt("DC_COOP_BONEDOOR_WHO", 0);
+    static const int         who = TestEnvPlayer("DC_COOP_BONEDOOR_WHO", 0);
 
     if (at < 0 || NowEventMan == nullptr || NowDngMap == nullptr || UserStatus == nullptr) {
         return;
@@ -5651,7 +5651,7 @@ void BoneDoorTest() {
     // door's is closed by the hook (its user's Cross: ScriptPromptTestAnswer).
     static const bool away = TestEnvOn("DC_COOP_BONEDOOR_AWAY");
     static const int  self_at = TestEnvInt("DC_COOP_BONEDOOR_SELF", -1);
-    static const int  who_env = TestEnvInt("DC_COOP_BONEDOOR_WHO", 0);
+    static const int  who_env = TestEnvPlayer("DC_COOP_BONEDOOR_WHO", 0);
     // (coop-p12sweep3: DC_COOP_BONEDOOR_AWAY_BY=P, the player who leaves, any 1-6; by default the pair's other one, as before)
     static const int  away_by = TestEnvInt("DC_COOP_BONEDOOR_AWAY_BY", coop::OtherOf(who_env)); // sixlint: a test hook's default (the pair's other)
     static long long  local = -1;

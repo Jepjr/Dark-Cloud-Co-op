@@ -286,7 +286,7 @@ __attribute__((noinline)) int Talker() {
 // R3 S7a (Jep): the player a town test hook moves or reads (its walk, its box, its talk spot, its trace): DC_COOP_TEST_HOOK_PLAYER, else
 // the pair partner, whom the hooks were written for (player 2 then). They named player 2 whoever the partner was.
 static int HookPlayer() {
-    static const int named = TestEnvInt("DC_COOP_TEST_HOOK_PLAYER", 0);
+    static const int named = TestEnvPlayer("DC_COOP_TEST_HOOK_PLAYER", 0);
 
     return named >= 1 && named <= coop::kMaxPlayers ? named : NetplayPairPartner();
 }
@@ -549,7 +549,15 @@ int TownWalkerMember(int player) {
     // never stepped and its indoor warp waited for good); every other player waits for its word (a seat's SeatMembersTick, a pair partner
     // 3-6's at its J). Not the pair partner 3-6 yet: its walk runs from the link's start (StepTownWalkers' partner_walks), not after her
     // prologue (PartnerStepOfPair), so a Xiao loaded mid-catch-up and the host crashed (test_stayerany, test_town's own-door row): S2b folds it.)
-    if (pick < 0 && player != 2) { // sixlint: player 2's partner body's stand-in till S2b folds her prologue
+    // coop-seatswap (player-type B, Jep 12-01, same rules for every player): the stand-in is the PAIR PARTNER's, whoever it is (2-6): its
+    // prologue walks it since S2b (PartnerStepOfPair, StepTownWalkers' her_walk), so the old reason to keep it player 2's is gone. Player 2
+    // alone had it: a pair of players 1 and 3 with no member word (a start with no lobby) left player 3's town body unloaded and hidden on
+    // every copy. Never Toan (the pick rules below). Player 2 keeps its own stand-in as a seat beside another pair partner (test_stayerany's
+    // player 2 back into the house as a seat, no member word in its fixture): what a seat with no word should show is A3's (players-3-6 seats
+    // wait for their word). DC_COOP_MUTATE=standin_two_only (twin): player 2's alone, as before.
+    const bool partner = player == NetplayPairPartner() && !Mutated("standin_two_only");
+    const bool standin = partner || player == 2; // sixlint: player 2's old stand-in, kept as a seat (above)
+    if (pick < 0 && !standin) {
         return -1;
     }
     // coop-swapcombo (the b9arrive row x-entrwin-p2late-traded: a trade undone at a split): Toan is no town pick (the town's player is
@@ -3424,7 +3432,7 @@ void CoopTownPlacePartnerForTest(const float *pos) {
     // door). It took the talk hooks' player (DC_COOP_TEST_HOOK_PLAYER, else the pair partner), so with player 3 the hooks' (or the pair
     // partner, a copy that linked first) player 3 was warped and player 2 stayed where it stood: the door then split instead of taking
     // the group in together. DC_COOP_MUTATE=partner_warp_hook (twin): the hooks' player, as before.
-    static const int warped = TestEnvInt("DC_WORLDS_TEST_PARTNER_WARP_PLAYER", 2);
+    static const int warped = TestEnvPlayer("DC_WORLDS_TEST_PARTNER_WARP_PLAYER", 2);
     TownScopeIf      hook(Mutated("partner_warp_hook") ? HookPlayer() : warped);
     sceVu0FVECTOR to = {pos[0], pos[1], pos[2], 1.0f};
 
@@ -3562,7 +3570,7 @@ static void WalkToDoorForTest(int player, float &lx, float &ly, float angle) {
     float                    rot = 0.0f;
 
     if (spec == nullptr || std::sscanf(spec, "%d:%d", &who, &at) != 2) {
-        who = old_at > 0 ? 2 : 0; // pair: DC_COOP_INDOOR_WALK_DOOR is player 2's old spelling (DC_COOP_TEST_WALK_DOOR=P:K names any player)
+        who = old_at > 0 ? TestJoinerPlayer() : 0; // pair: DC_COOP_INDOOR_WALK_DOOR is the joiner's old spelling (coop-seatswap: its seat) (DC_COOP_TEST_WALK_DOOR=P:K names any player)
         at = old_at;
     }
     if (who != player || at <= 0 || player < 2 || player > coop::kMaxPlayers || EdInteriorFlag == 0) {
@@ -9367,7 +9375,7 @@ static void TownBoxWarpForTest() {
     // (DC_COOP_TOWN_WARP_PRESS=1: K on the press clock instead, alike on both copies after a fixture's load)
     static const bool on_press = TestEnvOn("DC_COOP_TOWN_WARP_PRESS");
     // (coop-pt1111d: DC_COOP_TOWN_BOX_WHO=1: Toan is put by the box instead, his Cross then retail's own open)
-    static const int  who = TestEnvInt("DC_COOP_TOWN_BOX_WHO", 2) == 1 ? 1 : 2;
+    static const int  who = TestEnvInt("DC_COOP_TOWN_BOX_WHO", 2) == 1 ? 1 : TestJoinerPlayer(); // (coop-seatswap: the joiner at its seat)
     static int        steps = 0;
     static bool       done = false;
 

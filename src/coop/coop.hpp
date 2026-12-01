@@ -208,6 +208,13 @@ bool TestMutateMatches(const char *value, const char *what, TestMutateMatch how)
 const char *TestEnvOr(const char *name, const char *fallback);
 // The value as a number (atoi), or fallback when it is unset or empty.
 int TestEnvInt(const char *name, int fallback);
+// coop-seatswap (player-type B, Jep 12-01): the player a two-copy test's joiner plays: DC_NETPLAY_TEST_SEAT (3-6, a seat-swap run), else 2.
+// A test hook that means "the joiner" (its old "player 2's" spellings) reads this, so the same row runs at any seat.
+int TestJoinerPlayer();
+// A test spec's player number at this run's seats: 2 (the joiner's old number) is TestJoinerPlayer(), any other as it is.
+int TestSeatOf(int named);
+// A switch naming a player by number, read at this run's seats (TestSeatOf of TestEnvInt).
+int TestEnvPlayer(const char *name, int fallback);
 // Whether a switch is on: set, not empty and not starting with '0' (DC_PERF_TWIN=1, DC_COOP_MOUSE_TWIN=1).
 bool TestEnvOn(const char *name);
 // Whether the variable is exactly value (DC_COOP_TEST_UNHURT=p2).

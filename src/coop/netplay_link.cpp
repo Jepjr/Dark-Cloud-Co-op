@@ -1696,6 +1696,18 @@ bool Open() {
         std::fprintf(stderr, "netplay: test: this joiner's copy is player %d (DC_NETPLAY_TEST_PLAYER)\n", g_link.player);
     }
     g_link.peers[0].player = g_link.player == 1 ? 2 : 1;
+    // coop-seatswap (B of player-type, Jep 12-01, tests only): DC_NETPLAY_TEST_SEAT=3..6 on both copies of a two-copy run seats its
+    // joiner as that player and nobody as player 2 (a row's same flow at another seat: the outcome must not change). The joiner's copy is
+    // that player (as DC_NETPLAY_TEST_PLAYER); the host's first link is with that player (its peer 0), as a group whose player 2 left.
+    // DC_NETPLAY_MUTATE=seat_swap_off (the seat rows' twin): player 2 as ever, so the harness's seat check goes red.
+    if (static const int seat = TestEnvInt("DC_NETPLAY_TEST_SEAT", 0); seat >= 3 && seat <= coop::kMaxPlayers && g_link.player != 0 && !NetplayMutated("seat_swap_off")) {
+        if (g_link.player == 1) {
+            g_link.peers[0].player = seat;
+        } else {
+            g_link.player = seat;
+        }
+        std::fprintf(stderr, "netplay: test: seat swap: the joiner is player %d, nobody player 2 (DC_NETPLAY_TEST_SEAT)\n", seat);
+    }
     g_link.delay = config.delay;
     g_link.least_delay = config.delay;
     if (Twin3() && std::getenv("DC_NETPLAY_DELAY") == nullptr) { // coop-inputdelay's twin: the floor of 3, as before

@@ -1608,7 +1608,7 @@ void LockHud() {
 // round); on Toan's copy (A) it must not, as retail. Both copies drop it on the same tick.
 void DropsCheck() {
     // (coop-r3-gaps: DC_COOP_CAMTEST_WHO=P, the player the drop is put beside, its body's scope; 2 by default, as before)
-    static const int who = TestEnvInt("DC_COOP_CAMTEST_WHO", 2);
+    static const int who = TestEnvPlayer("DC_COOP_CAMTEST_WHO", 2);
     BodyScope        body(who >= 2 && who <= kMaxPlayers ? PlayerSlot(who) : CurSlot());
 
     if (!CheckReady()) {
