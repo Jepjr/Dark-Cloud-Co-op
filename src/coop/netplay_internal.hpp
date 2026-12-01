@@ -174,6 +174,7 @@ extern int        effect_count; // effectmacro.cpp: the effects' clock (a resync
 
 // WS5: coop_crashlog.cpp, the game thread sampled from the stall watch (DC_NETPLAY_TEST_STALL_WATCH).
 void CoopStallAdopt();
+std::string CoopPinGlDriver(); // coop-exitcrash (coop_crashlog.cpp): the GL driver and opengl32 pinned before the exit's teardown
 void CoopStallSample(const char *where, bool inside, long long quiet_ms, long ticks, long long calls);
 
 // coop-dropfreeze (below, with LinkedCheckIn): the host's hold of a silent copy and the held copy's play of it.

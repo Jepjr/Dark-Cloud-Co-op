@@ -281,7 +281,47 @@ void CoopFrameBeat(bool armed, long long link_tick) {
     g_frame_beat = FrameNowMs();
     g_frame_armed = armed;
 }
+
+// coop-exitcrash (Jep 12-01; PC-02 CRASHes at a copy's exit, after its stop, test_scenes' house exit 12-01 06:59 and test_sixsplit's 3+3
+// 11-30: "access violation ... fault module: UNLOADED nvoglv64.dll"): the exit's teardown (RendererShutdown, then WindowShutdown's
+// SDL_Quit) frees the GL library, and opengl32 frees the GL driver it loaded (the ICD: NVIDIA's nvoglv64.dll) while a thread of the
+// driver's own (its threaded optimization's worker) still runs in it: that thread steps into unmapped code. A race with the driver's
+// thread, so a row now and then. Before the teardown, the GL driver and opengl32 are pinned: nothing can unload them, and the process's
+// end stops every thread before any module goes. Any vendor's: a driver is the module that exports DrvCreateContext. Returns the modules
+// pinned. (Twin, from the caller: DC_NETPLAY_MUTATE=gl_driver_unpinned: not pinned, as before.)
+#include <tlhelp32.h>
+#include <string>
+
+std::string CoopPinGlDriver() {
+    std::string pinned;
+    HANDLE      snap = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, GetCurrentProcessId());
+
+    if (snap == INVALID_HANDLE_VALUE) {
+        return "(no module list)";
+    }
+    MODULEENTRY32W entry{};
+
+    entry.dwSize = sizeof entry;
+    for (BOOL more = Module32FirstW(snap, &entry); more; more = Module32NextW(snap, &entry)) {
+        const bool icd = GetProcAddress(entry.hModule, "DrvCreateContext") != nullptr;
+        const bool gl = _wcsicmp(entry.szModule, L"opengl32.dll") == 0;
+        HMODULE    held = nullptr;
+
+        if ((icd || gl) && GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+                                              reinterpret_cast<LPCWSTR>(entry.modBaseAddr), &held)) {
+            char name[260];
+
+            std::snprintf(name, sizeof name, "%ls", entry.szModule);
+            pinned += (pinned.empty() ? "" : ", ") + std::string(name);
+        }
+    }
+    CloseHandle(snap);
+    return pinned.empty() ? "none loaded" : pinned;
+}
 #else
+std::string CoopPinGlDriver() {
+    return "none (not Windows)";
+}
 void CoopStallAdopt() {}
 void CoopStallSample(const char *, bool, long long, long, long long) {}
 void CoopFrameBeat(bool, long long) {}

@@ -4504,6 +4504,13 @@ void NetplayStopThreads() {
         }
         std::fprintf(stderr, "netplay: exit: netplay's threads stopped and joined before the teardown: %s\n", stopped.empty() ? "none ran" : stopped.c_str());
     }
+    // coop-exitcrash: the GL driver pinned before the teardown frees the GL library (coop_crashlog.cpp CoopPinGlDriver: its own thread ran on
+    // in it once unloaded). DC_NETPLAY_MUTATE=gl_driver_unpinned (twin): not pinned, as before.
+    if (NetplayMutated("gl_driver_unpinned")) {
+        std::fprintf(stderr, "netplay: exit: the GL driver left unpinned (gl_driver_unpinned)\n");
+    } else {
+        std::fprintf(stderr, "netplay: exit: the GL driver pinned before the teardown: %s\n", CoopPinGlDriver().c_str());
+    }
     std::fflush(stderr);
     static const int hold_ms = TestEnvInt("DC_NETPLAY_TEST_EXIT_HOLD_MS", 0);
 
