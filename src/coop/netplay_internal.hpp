@@ -1072,6 +1072,8 @@ extern bool          g_sum_without_seats;
 std::uint32_t SeatsHash();
 bool          StarCopiesAt(std::int64_t tick); // coop-six wave 3 (below)
 std::uint8_t  CopiesAt(std::int64_t tick);     // (below)
+std::uint8_t  MembersGone();                   // coop-starleave: the players out by a members command (a leave, a drop, a quit), not back
+void          MembersGoneTake(std::uint8_t gone); // coop-starleave: a star joiner's, the group's with the town's state set
 void LinkPadsRest(bool routed);
 bool SendsState();
 bool TakesState();

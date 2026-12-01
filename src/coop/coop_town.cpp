@@ -2421,7 +2421,7 @@ static int SkinSlot() {
 // review-1123-fold-fable). The one test every per-body loop of the town reads.
 static bool TownBodyPlays(int player) {
     // (coop-stayer36b step 3: the pair partner's body, player 2's unless another linked first; every other player's by the copies)
-    return player == NetplayPairPartner() || NetplaySeatPlays(player);
+    return (player == NetplayPairPartner() && NetplayPairPartnerIn()) || NetplaySeatPlays(player); // (coop-starleave: out of the set, gone)
 }
 
 // coop-samerules: the side of a door town body slot (1-5) last stepped on, its walker's own (Town::indoor; R3 S7b: player 2's
@@ -14916,6 +14916,7 @@ struct TownSync {
     // coop-stayer36b (step 3): the pair partner the fields above are of (NetplayPairPartner on the taker): a star joiner's apply comes before
     // its replay knows the group's copy set, and its own link's set named itself the partner (its replay parted at stage 2 on the set's tick).
     std::int32_t partner;
+    std::int32_t gone; // coop-starleave: the players gone from the link's game on the taker (MembersGone): a joiner's pair partner gone stays gone
 };
 TownSync g_town_sync;
 COOP_CARRIED(g_town_sync, "town place", "the town place as the set is taken (CoopTownSyncTake), put by CoopTownSyncApply");
@@ -14962,6 +14963,7 @@ void CoopTownSyncTake() {
     coop::BodyScope pair(coop::BodySlotOf(partner));
     g_town_sync = TownSync{};
     g_town_sync.partner = partner;
+    g_town_sync.gone = NetplayGone(); // coop-starleave
     PresenceGet(&g_town_sync.presence_was, &g_town_sync.presence_absent);
     g_town_sync.stood = CurTown().stood ? 1 : 0; // coop-nopush
     // coop-localfix (Jep's 2026-10-26 retest: "P1 leaves the house, P2 ... becomes invisible"): a host with no partner in town
@@ -15381,6 +15383,7 @@ void CoopTownSyncApply() {
     // player 2's slot 1, unloaded now player 2 is no partner there (an access violation in its model set's load)
     if (g_town_sync.partner >= 2 && g_town_sync.partner <= coop::kMaxPlayers) {
         NetplayPairPartnerTake(g_town_sync.partner); // (a star joiner's: the host's partner for the link's life)
+        NetplayGoneTake((std::uint8_t) g_town_sync.gone); // coop-starleave: and who is gone
     }
     coop::BodyScope pair(coop::BodySlotOf(g_town_sync.partner >= 2 && g_town_sync.partner <= coop::kMaxPlayers ? g_town_sync.partner : NetplayPairPartner()));
 

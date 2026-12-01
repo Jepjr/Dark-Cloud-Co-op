@@ -1286,12 +1286,14 @@ COOP_SHARED(g_partner_shown);
 // review-1123-fold-fable).
 bool coop::BodySlotPlays(int slot) {
     // (coop-stayer36c, same rules: the pair partner's body, whoever it is (coop-stayer36b3's NetplayPairPartner); every other player's by the copies)
-    return slot == BodySlotOf(PairStepPlayer()) || NetplaySeatPlays(slot + 1); // (R3 S11: player 1's walker of her walk-in too)
+    // (coop-starleave: the pair partner's body while its copy is in the set: a leaver's goes, as a seat's)
+    return (slot == BodySlotOf(PairStepPlayer()) && (PairStepPlayer() != NetplayPairPartner() || NetplayPairPartnerIn())) ||
+           NetplaySeatPlays(slot + 1); // (R3 S11: player 1's walker of her walk-in too)
 }
 
 // coop-stayer36c: a player's body plays here: player 1, the pair partner (player 2 unless another linked first) or a seat in the copies.
 bool coop::PlayerBodyPlays(int player) {
-    return player == 1 || player == NetplayPairPartner() || NetplaySeatPlays(player);
+    return player == 1 || (player == NetplayPairPartner() && NetplayPairPartnerIn()) || NetplaySeatPlays(player); // (coop-starleave)
 }
 
 // coop-stayer36c: the body a stayer merge's handover makes "the partner": a joiner's copy its own player's (the stayer is this copy), the host

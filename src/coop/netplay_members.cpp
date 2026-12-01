@@ -20,6 +20,9 @@ struct Members {
     std::int64_t        since = 0;  // the tick the set holds from
     std::uint8_t        how = 0;    // how the set in force came (R1, Jep 11-27)
     std::vector<Change> due;        // the changes to come, each from its tick, in tick order (all past since)
+    // coop-starleave: the players a members command took out (a leave, a drop, a quit: the host's or the group's source's command, applied on
+    // its tick on every copy alike; never a split, which moves the set without one), till one brings them in again
+    std::uint8_t        gone = 0;
 };
 Members g_members;
 COOP_LOCAL(g_members, "the link's machinery: the lockstep's membership schedule, kept alike by R1's commands (kCmdMembers), not game state");
@@ -299,6 +302,7 @@ void MembersCommandApply(int player, const NetCommand &command, std::int64_t tic
 
     // (a join's command, its player's own pads named: the set from its tick came by that join, every copy alike: MembersHowAt)
     MembersMove(in, out, from, own >= 1 && own <= coop::kMaxPlayers ? in : 0);
+    g_members.gone = (std::uint8_t) ((g_members.gone | out) & ~in); // coop-starleave (MembersGone)
     // coop-quitgone: a player out who quit (their Quit Game, applied on every copy on its own tick: NetplayPlayerQuit) is gone: their member
     // free on every copy on this command's tick, alike (ReleaseGoneMember). A drop's member stays theirs for their return.
     for (int p = 2; p <= coop::kMaxPlayers; p++) {
@@ -321,6 +325,20 @@ void MembersCommandApply(int player, const NetCommand &command, std::int64_t tic
     if (own >= 1 && own <= coop::kMaxPlayers) {
         std::fprintf(stderr, "netplay: members: player %d's own pads from tick %lld\n", own, (long long) g_link.live_from[own - 1]);
     }
+}
+
+// coop-starleave: the players gone from the link's game (out by a members command, not back): their bodies play nowhere. A star joiner
+// takes the group's with the town's state set (MembersGoneTake).
+std::uint8_t MembersGone() {
+    return g_members.gone;
+}
+
+void MembersGoneTake(std::uint8_t gone) {
+    if (gone != g_members.gone) {
+        std::fprintf(stderr, "netplay: members: the players gone %02x, the state set's (was %02x) [link tick %lld]\n", (unsigned) gone, (unsigned) g_members.gone,
+                     (long long) g_link.tick);
+    }
+    g_members.gone = gone;
 }
 
 // coop-six wave 3 (T5, the star): the players whose copies play in the lockstep at tick (bit player - 1).

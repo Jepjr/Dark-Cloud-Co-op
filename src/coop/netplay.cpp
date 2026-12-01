@@ -3538,6 +3538,25 @@ int NetplayPairPartner() {
     return g_link.pair_partner;
 }
 
+// coop-starleave (Jep 12-01; G17's 3-copy town row: player 2 quit with player 3 in the star, the host heard it, "player 2 is gone (it left)",
+// and player 2's town body stood shown and drawn on the host's and player 3's copies to the end): the pair partner stays the pair partner
+// for the link's life (above), and the bodies' rules (TownBodyPlays, BodySlotPlays, PlayerBodyPlays) played it for that reason alone, while
+// a seat's body (players 3-6) plays only while its copy is in the lockstep's set. With a star the link outlives the pair partner's leave or
+// drop, so its body played on. Now: its body plays unless it is gone (MembersGone: out by a members command, a leave, a drop or a quit, on
+// its tick on every copy alike; a split out of the group is not gone: its body plays on apart, its trade and member as before, test_town's
+// apart-trade rows). A plain pair's end (the link down) is as before. DC_NETPLAY_MUTATE=pair_partner_out_plays (twin): it plays on, as before.
+bool NetplayPairPartnerIn() {
+    return (MembersGone() & CopyBit(NetplayPairPartner())) == 0 || NetplayMutated("pair_partner_out_plays");
+}
+
+std::uint8_t NetplayGone() {
+    return MembersGone();
+}
+
+void NetplayGoneTake(std::uint8_t gone) {
+    MembersGoneTake(gone);
+}
+
 // A star joiner taking the host's state set: the pair partner the host's town sync was taken with.
 void NetplayPairPartnerTake(int player) {
     if (player >= 2 && player <= coop::kMaxPlayers && g_link.player != 1 && player != g_link.pair_partner) {
