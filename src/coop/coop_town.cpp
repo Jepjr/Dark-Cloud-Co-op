@@ -500,11 +500,9 @@ bool TownPickable(int chara) {
 // and no pick: Xiao for player 2's partner body, none for the others (-1: each waits for its word; S2b). It was player
 // 2's alone (TownMember: her word too through the joined test, a word for a member not joined turned into Xiao) while players 3-6 read
 // SeatMember. (No twin: a word is a lobby's free member, joined or lent by debug, or a trade's, so no state reached plays otherwise.)
-int TownWalkerMember(int player) {
-    if (player < 2 || player > coop::kMaxPlayers) {
-        return -1;
-    }
-    // Test hook: DC_COOP_TOWN_MEMBER=n has player 2 play member n in town (a --jump save has Toan alone); "P:n,P:n" names any player.
+// Test hook: DC_COOP_TOWN_MEMBER=n has player 2 play member n in town (a --jump save has Toan alone); "P:n,P:n" names any player. -1: none.
+// (coop-mainred-trade: a joiner's lobby pick reads it too, LateJoin through TownMemberHook, so its members' word is that member as its town body is)
+int TownMemberHookOf(int player) {
     if (const char *spec = TestEnv("DC_COOP_TOWN_MEMBER"); spec != nullptr) {
         for (const char *at = spec; at != nullptr && *at != '\0'; at = std::strchr(at, ','), at = at != nullptr ? at + 1 : nullptr) {
             int who = 2, chara = -1;
@@ -515,6 +513,16 @@ int TownWalkerMember(int player) {
                 }
             }
         }
+    }
+    return -1;
+}
+
+int TownWalkerMember(int player) {
+    if (player < 2 || player > coop::kMaxPlayers) {
+        return -1;
+    }
+    if (const int hook = TownMemberHookOf(player); hook >= 0) {
+        return hook;
     }
 
     // coop-memberstage4 (item 4): the town body is the player's member, the members' word; its body's pick (player 2's partner body: a
@@ -15660,6 +15668,10 @@ int TownPlayerMember() {
     const int chara = TownWalkerMember(own);
 
     return chara >= 0 ? chara : TownMember();
+}
+
+int TownMemberHook(int player) {
+    return TownMemberHookOf(player);
 }
 
 int TownMemberTwo() {

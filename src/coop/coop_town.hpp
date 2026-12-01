@@ -274,6 +274,7 @@ bool TownMemberPickable(int chara);
 
 // The member this copy's own player plays in town (R3 S2b; player 2's stand-in with none of its own): a copy apart's own player.
 int TownPlayerMember();
+int TownMemberHook(int player); // tests: DC_COOP_TOWN_MEMBER's member for player p (2-6), -1 none (coop-mainred-trade: a joiner's lobby pick too)
 int TownMemberTwo(); // player 2's town member by number (her talk's name, the Allies page's player 2)
 int TownMemberOfPlayer(int player); // player p's town member (1-6; player 1: -1 while a story scene draws Toan)
 int CoopTownTalkPlayer();         // the talk's player: a talker's scope, else the live event's (0 none)

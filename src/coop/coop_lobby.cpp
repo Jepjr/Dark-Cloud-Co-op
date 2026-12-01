@@ -23,6 +23,7 @@
 #include "coop/coop_actor.hpp" // (kMaxPlayers)
 #include "coop/coop_members.hpp" // coop-tram: a seat back plays the member its player holds
 #include "coop/coop_party.hpp"
+#include "coop/coop_town.hpp" // coop-mainred-trade: TownMemberHook (a test's join pick)
 #include "coop/netplay.hpp"
 #include "coop/netplay_hello.hpp" // version-scheme: NetplayHelloRelease
 #include "coop/netplay_local.hpp"
@@ -5352,6 +5353,14 @@ int LateJoin(std::uint64_t identity, int player) {
         g.seats[seat].present = true;
     }
 
+    // coop-mainred-trade (test_town's two player-3 apart-trade rows, red since coop-g2toan2): a test's DC_COOP_TOWN_MEMBER (player p plays member
+    // n in town) is the joiner's pick, as a lobby card's pick of n is, so the members' word is n on every copy. It set the town body alone
+    // (TownWalkerMember): the word stayed the first free member (Xiao), and since g2toan2 a copy apart offers its word in a trade across zones
+    // (ApartOwnMember: ShownMember), so player 3 drawn as Goro offered Xiao. DC_LOBBY_MUTATE=join_pick_town_body_only (twin): the body alone, as before.
+    if (const int test = Mutated("join_pick_town_body_only") ? -1 : coop::TownMemberHook(seat + 1); member < 0 && test >= 0 && Free(test, seat) && !held(test)) {
+        member = test;
+        std::fprintf(stderr, "lobby: late join: test: seat %d's pick is its town member %d (%s), DC_COOP_TOWN_MEMBER\n", seat + 1, test, kMembers[test]);
+    }
     if (member < 0 && was >= 0 && Free(was, seat) && !held(was) && (UserStatus == nullptr || was != UserStatus->cur_chara)) {
         member = was;
     }
