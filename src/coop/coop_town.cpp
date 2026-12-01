@@ -1033,8 +1033,23 @@ void BodyBudgetMeasure(const char *kind, int map, const char *place) {
     int             blocks[12] = {};
     int             found = 0;
 
+    // coop-mainred-data (test_p1body's budget row, red since R3 S11 made a body read outside a BodyScope an assertion under the harness): the
+    // blocks every player's body keeps (each slot's pair, read in that body's scope), not the body in no scope's (player 2's by default).
+    // DC_COOP_MUTATE=budget_unscoped (twin): the unscoped read, as before.
+    bool kept[kTextureBlockCount] = {};
+
+    for (int slot = 0; slot < coop::kMaxPlayers && !Mutated("budget_unscoped"); slot++) {
+        BodyScope scope(slot);
+
+        for (const int block : {PartnerTextureBlock(), PartnerWeaponBlock()}) {
+            if (block >= 0 && block < kTextureBlockCount) {
+                kept[block] = true;
+            }
+        }
+    }
     for (int block = 71; block > 0 && found < 12; block--) {
-        if (block_slots(block) == 0 && TexManager.blocks[block].buffer == nullptr && block != PartnerTextureBlock() && block != PartnerWeaponBlock()) {
+        if (block_slots(block) == 0 && TexManager.blocks[block].buffer == nullptr && !kept[block] &&
+            (!Mutated("budget_unscoped") || (block != PartnerTextureBlock() && block != PartnerWeaponBlock()))) {
             blocks[found++] = block;
         }
     }

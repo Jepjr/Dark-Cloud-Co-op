@@ -2,8 +2,19 @@
 target port/src/game/dataread.cpp
 base port/src/game/dataread.cpp
 from 370281e3fc9368763f1ead1ed900483c300ba48d
-to a5209fba5b19335a0b7c5374d83d0b90f660231a
-@@ -108,0 +109,6
+to 01f1d051aca439f09cdf7bad89412f4c5c246d9e
+@@ -68,0 +69,4
++// coop-mainred-data: true only when an EARLIER member has the same name, as the data's baker (Kazarov textures.rs: the first
++// of a name keeps its plain key, the later ones "#entry:N") names them. Before, the first of two same-named members was
++// "#entry:N" too, a texture document the baker never writes: e03.chr's two c01d01an.img (members 12 and 16) stopped the
++// game in Toan's first return to Norune with an Atla (event 128) on baked data, single player as well.
+@@ -72,1 +76,1
+- 3d341b82ab36c0b0
++        if (candidate == nullptr || candidate == entry) {
+@@ -75,1 +79,1
+- 6b7a4bf217a1abf2
++        if (std::strncmp(candidate->name, entry->name, sizeof(entry->name)) == 0) {
+@@ -108,0 +113,6
 +// coop-invcrash: the read slots, which coop_fullmenu keeps per menu with the menu's other globals, so a second menu's
 +// read (its StartReadBG clears every slot) neither ends nor stands in for the first's.
 +void ReadBGRegions(void (*add)(void *at, std::size_t size)) {

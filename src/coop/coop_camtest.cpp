@@ -518,6 +518,11 @@ void Wake() {
     // the same tick); the monster must still be up 200 ticks later, the player still far.
     if (Is("wakedown") && g.knocked < 0 && NowMonstorUnit->monster[g.monster].state == 2) {
         CurBody().down = kDownTicks;
+        // (coop-mainred-data: and her life 0, as a real knock-down's: since coop-downrevive a life above 0 while down gets her up at once, so
+        // the hook's knock-down with her life full lasted a tick)
+        if (const int chara = CurBody().loaded_chara; UserStatus != nullptr && chara >= 0 && chara < 6 && !Mutated("wakedown_life_kept")) {
+            UserStatus->hp[chara] = 0;
+        }
         g.knocked = g.tick;
         std::printf("camtest: wakedown partner knocked down beside monster %d at tick %ld, y %.1f\n", g.monster, g.tick, CurBody().pos[1]);
         return;
