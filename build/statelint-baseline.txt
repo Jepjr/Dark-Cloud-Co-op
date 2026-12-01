@@ -24,14 +24,6 @@ coop_town.cpp:g_his_cross_was
 coop_town.cpp:g_live_talker
 coop_town.cpp:g_merge_place
 coop_town.cpp:g_now_before
-coop_town.cpp:g_own_event_clock
-coop_town.cpp:g_own_event_end_reader
-coop_town.cpp:g_own_event_end_tick
-coop_town.cpp:g_own_event_far
-coop_town.cpp:g_own_event_from
-coop_town.cpp:g_own_event_no
-coop_town.cpp:g_own_event_reader
-coop_town.cpp:g_own_event_tick
 coop_town.cpp:g_prejoin_toan
 coop_town.cpp:g_preload
 coop_town.cpp:g_room_event_sound

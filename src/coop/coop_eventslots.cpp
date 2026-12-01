@@ -84,6 +84,8 @@ void EdSysMesStateRanges(void (*add)(void *at, std::size_t bytes, const char *na
 extern int FishSlots;            // fishing.cpp (coop-pondfish: a fishing set's fish slots)
 extern sceVu0FVECTOR point[24]; // fishing.cpp: the line's points (coop-fishline's test line: its first, where it is drawn from)
 extern sceVu0FVECTOR rod_top;   // fishing.cpp: where FishLineStep ties the line on (coop-fishline's test line)
+extern sceVu0FVECTOR ukip[4];   // fishing.cpp: the float's points (coop-desync's test line)
+extern sceVu0FVECTOR hookp[3];  // fishing.cpp: the hook's points (coop-desync's test line)
 extern int           LineStepped; // fishing.cpp (coop-fishline): the line stepped since FishLineInit
 int        FishingRollKind(int spot); // fishing.cpp (coop-pondfish: retail's roll of one fish's kind for a spot)
 } // namespace dc::game
@@ -2378,6 +2380,37 @@ void CoopFishingWalkOut() {
         return;
     }
     FishTrace(0);
+    // Test hook (DC_COOP_TEST_FISH_TICKS=<from>-<to>; coop-desync): player 1's fishing step at each link tick of the range, every copy, so a
+    // rejoined copy's lines and the host's name the first tick and field their fishing parts on.
+    // (numbers, not the variable's text: a test switch rides in the state set, and a pointer into the host's environment is not this copy's)
+    const auto bound = [](int which) {
+        long long from = 0, to = -1;
+        const char *range = TestEnv("DC_COOP_TEST_FISH_TICKS");
+
+        return range != nullptr && std::sscanf(range, "%lld-%lld", &from, &to) == 2 ? (which == 0 ? from : to) : -1LL;
+    };
+    COOP_TEST_SWITCH(long long, fish_from, bound(0));
+    COOP_TEST_SWITCH(long long, fish_to, bound(1));
+    {
+        if (fish_to >= 0 && NetplayLinkTick() >= fish_from && NetplayLinkTick() <= fish_to) {
+            sceVu0FVECTOR at = {}, turn = {};
+
+            if (Chara != nullptr) {
+                Chara->GetPosition(at);
+                Chara->GetRotation(turn);
+            }
+            std::fprintf(stderr, "coop-eventslots: test: fish tick %lld: state %d rod_top %a %a %a point0 %a %a %a point5 %a %a %a ukip0 %a %a %a hookp0 %a %a %a "
+                                 "toan %a %a %a turn %a motion %d frame %a\n",
+                         (long long) NetplayLinkTick(), chara_fishing, rod_top[0], rod_top[1], rod_top[2], point[0][0], point[0][1], point[0][2], point[5][0],
+                         point[5][1], point[5][2], ukip[0][0], ukip[0][1], ukip[0][2], hookp[0][0], hookp[0][1], hookp[0][2], at[0], at[1], at[2], turn[1],
+                         Chara != nullptr ? Chara->motion_no : -1, Chara != nullptr ? (double) Chara->motion_state : 0.0);
+            std::fprintf(stderr, "coop-eventslots: test: fish window tick %lld: made %d len %d at %a no %d from %d page %d waiting %d wait %d rate %a lines %d blink %d "
+                                 "fade %a in %d\n",
+                         (long long) NetplayLinkTick(), EditMes1.mes_made, EditMes1.text_len, EditMes1.text_at, EditMes1.text_no, EditMes1.text_from,
+                         EditMes1.page_from, EditMes1.waiting, EditMes1.wait, EditMes1.text_rate, EditMes1.win_line_num, EditMes1.blink, EditMes1.fade,
+                         EditMes1.fade_in);
+        }
+    }
     g_walk_buffers.reset();
     FishSwap(0, true);
     g_event_player = 0;

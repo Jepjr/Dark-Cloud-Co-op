@@ -11064,6 +11064,18 @@ int          g_own_event_end_reader = 0; // coop-pt1111b: whose own town event e
 std::int64_t g_own_event_end_tick = -1;
 float        g_own_event_from[3] = {}; // where the other player stood as it began
 float        g_own_event_far = 0.0f;   // and the furthest they walked from there through it
+// coop-desync (Jep 12-01, test_ownbody's 3-copy sign row: player 3 joined during his sign's own event, its replay parted at stage 2 on
+// coop_eventslots' g_live_own from its first tick): whose own town event runs is the group's, stepped alike on every copy, so it rides in
+// the state set. Unclassed, a joiner taking the set inside the event read none (CoopTownOwnTownEvent 0) and ended the live own event the
+// host's copies still ran. DC_COOP_MUTATE=own_event_unshared (twin, CoopTownSnapshotApplied): the reader dropped at the apply, as before.
+COOP_SHARED(g_own_event_reader);
+COOP_SHARED(g_own_event_no);
+COOP_SHARED(g_own_event_tick);
+COOP_SHARED(g_own_event_clock);
+COOP_SHARED(g_own_event_end_reader);
+COOP_SHARED(g_own_event_end_tick);
+COOP_SHARED(g_own_event_from);
+COOP_SHARED(g_own_event_far);
 
 bool TownMapEvent(int event_no) {
     const ED_EVENT_POINT *points = EditMapInfo != nullptr ? EditMapInfo->work.events.points : nullptr;
@@ -14809,6 +14821,9 @@ std::uint32_t CoopTownTextureSlotsHash() {
 }
 
 void CoopTownSnapshotApplied() {
+    if (Mutated("own_event_unshared")) { // coop-desync (twin): a joiner's reader of the running own event none, as before it was shared
+        g_own_event_reader = 0;
+    }
     CoopEventSlotsApplied(); // coop-eventslots
     // coop-p1body: the game's player's body, its blocks emptied before the apply (GameBodyTexturesOut), loaded again at once (as her
     // town partner below): left to his next walking tick, Toan stood there for the ticks between on the copy that took the set.
