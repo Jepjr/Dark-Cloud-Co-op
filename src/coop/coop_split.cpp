@@ -2797,7 +2797,16 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
         // the answered-wait's 0.95 of a period, so two answers fell in one window frame and the older was never shown: town (more to
         // draw) 115 new frames a second in P1's pane, a floor 137 (PC-02, 144 Hz FIFO pairs, 2560x1440); asked first, 141 and 144.
         // DC_SPLIT_MUTATE=request_after_reads (twin): asked after the reads, as before.
-        const bool request_early = !SplitMutated("request_after_reads");
+        // coop-v03pt2-g14 (Jep, main's pacing rows red after g5: test_split's two/four panes "a frame shown again" 182 and 53/55 of
+        // ~1200, the 60 Hz fake vblank): asked first only where the owner then waits for the answers (the answered-wait below: a real
+        // window's present, the FIFO pairs). Paced by the clock instead (headless, offscreen, DC_SPLIT_PACE_HZ) nothing waits, and an
+        // answer asked at the start came back (~5.5 ms) in the middle of the same frame's reads (pane 1 read ~6 ms in, after pane 0's
+        // upload): taken in some frames and not in others, so a pane showed one frame twice and then two answers fell in one frame.
+        // There the request goes out after the reads, as before g5: its answer has the whole period. DC_SPLIT_MUTATE=request_early_paced
+        // (twin): asked first there too, as g5 had it.
+        const bool paced = (settings.headless || settings.offscreen || pace_hz > 0) &&
+                           !(EnvInt("DC_SPLIT_TEST_FIFO_PAIRS", 0) == 1 && (settings.headless || settings.offscreen)); // (the pace below)
+        const bool request_early = !SplitMutated("request_after_reads") && (!paced || SplitMutated("request_early_paced"));
         const auto ask = [&] {
             const std::int64_t next_ns = SplitMutated("request_shown_moment") ? display_ns + static_cast<std::int64_t>(period * 1e9) : NowNs();
             for (int v = 0; v < panes_n; v++) {
