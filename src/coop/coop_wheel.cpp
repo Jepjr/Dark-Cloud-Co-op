@@ -623,22 +623,14 @@ int SlotPlayer(int slot) {
     return self > 0 ? self : slot;
 }
 
-// Her town walker's member (the town's own), -1 none.
-int HerTownMember() {
-    int member = -1;
+// A ring slot's player's member in town (G2 round 3, Jep 11-30; same rules for players 1-6): the members' word for that player, else
+// its town body's (TownMemberOf: player 1 Toan when none). It was two: "his" (player 1's word) and "hers" (the pair partner's town
+// walker as TownPartnerShown read it, right for players 3-6 only while the caller had their body in scope). coop-apartrings: apart, slot
+// 1 is this copy's own player (SlotPlayer). DC_COOP_MUTATE=townring_member_two (twin): players 2-6 player 2's, the old names' rule.
+int TownRingMember(int slot) {
+    const int player = Mutated("townring_member_two") && slot >= 2 ? 2 : SlotPlayer(slot);
 
-    return TownApartSelf() == 0 && TownPartnerShown(nullptr, &member) ? member : -1;
-}
-
-// His member in town: the members' word for player 1 (a trade's, his ring's), Toan when none. coop-apartrings: apart, this copy's
-// own player's (the Allies page's word, TownMemberOf).
-int HisTownMember() {
-    if (const int self = TownApartSelf(); self > 0) {
-        return TownMemberOf(self - 1);
-    }
-    const int member = Member(0);
-
-    return member >= 0 && member < 6 ? member : CHARA_TOAN;
+    return TownMemberOf(player - 1);
 }
 
 // coop-p2controls (Jep 11-17: her D-pad Up cycled her weapons, a holdover from pad 2's first combat): retail's element quick select,
@@ -1122,9 +1114,9 @@ COOP_SHARED(g_ring_held);
 
 int RingMember(int player) {
     if (TownRingPlace()) {
-        return player == 1 ? HisTownMember() : HerTownMember(); // coop-townrings
+        return TownRingMember(player); // coop-townrings (one rule, players 1-6)
     }
-    return player == 1 ? (UserStatus != nullptr ? (int) UserStatus->cur_chara : -1) : CurBody().loaded_chara;
+    return BodyMember(player); // (the resident's the game's cur_chara, every other player's its body's: G2 round 3)
 }
 
 // coop-townrings: whether the player may open a ring in town now: none of their menus, pause, Georama or ring open.
@@ -1210,7 +1202,7 @@ void StepElementRing(int player, const InputPadState &pad) {
     }
 
     // Gone from play (a floor change, an event, a menu of theirs), down, or their member changed under it: it closes.
-    const bool down = player == 1 ? UserStatus == nullptr || UserStatus->hp[UserStatus->cur_chara] <= 0 : CurBody().down > 0;
+    const bool down = DownOf(player); // (G2 round 3: coop_player's one rule, the resident's down or its body's)
 
     // coop-townrings: in town, gone from the town's walk or into a menu of theirs
     const bool gone = w.town ? !TownRingPlace() || (TownApartSelf() > 0 ? ApartWalkerBusy() // (coop-apartrings)
@@ -1268,12 +1260,12 @@ COOP_SHARED(g_town_p1_held);
 bool TownP1Pickable(int chara) {
     CUserStatus *status = PartyStatus();
 
-    return status != nullptr && MemberAvailable(status, chara) && chara != HerTownMember();
+    return status != nullptr && MemberAvailable(status, chara) && TownMemberHolder(chara, SlotPlayer(1) - 1) < 0; // (nobody else's: any of 2-6)
 }
 
 void OpenPlayerTown() {
     Wheel    &w = g_wheels[0];
-    const int his = HisTownMember();
+    const int his = TownRingMember(1);
 
     w.count = 0;
     w.members[w.count++] = his;
@@ -1347,7 +1339,7 @@ void StepPlayerTownWheel(const InputPadState &pad) {
     };
 
     if (!TownRingPlace() || (TownApartSelf() > 0 ? ApartWalkerBusy() : CoopTownP1MenuLocal() || PlayerInMenu(1, kActorMenuTown)) ||
-        w.members[0] != HisTownMember()) {
+        w.members[0] != TownRingMember(1)) {
         close("dropped");
         return;
     }

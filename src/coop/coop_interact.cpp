@@ -94,6 +94,7 @@
 #include "coop/coop_town.hpp"    // coop-doorfix: CoopTownCaveRefusal
 #include "edit.hpp"              // coop-skeldoor: EdEventInfo (the refusal's character and camera)
 #include "coop/coop_state.hpp"
+#include "coop/coop_members.hpp" // G2 round 3: BodyMember, BodyDown
 
 namespace dc::game {
 int keyCtrl(float x, float y, MOTION_INFO *motion);
@@ -7949,14 +7950,17 @@ float InteractTargetDistance(int player) {
 // (coop-six6: players 3-6 by their own bodies, as player 2's. R3 S11, Jep 11-28: each by its number: a body that did not play was read in no
 // scope, slot 1, player 2's body for any player; PartnerOnFloor's test on its own record)
 float InteractTargetDistanceHere(int player) {
-    Partner *const body = player >= 2 && player <= kMaxPlayers ? &g_bodies[PlayerSlot(player)] : nullptr;
+    // (G2 round 3, Jep 11-30: the game's player by who is resident here, not player 1 by number (a group led by player 2: player 2's place
+    // and member are the globals', player 1's its body's). DC_COOP_MUTATE=body_member_player1 (twin): player 1 by number, as before.)
+    const bool     game = BodyIsGlobals(player);
+    Partner *const body = !game && player >= 1 && player <= kMaxPlayers ? &g_bodies[PlayerSlot(player)] : nullptr;
 
     if (NowEventMan == nullptr || NowDngMap == nullptr || UserStatus == nullptr || player < 1 || player > kMaxPlayers ||
-        (body != nullptr && (body->chara == nullptr || body->loaded_chara < 0)) || (player == 1 && CharaFrame == nullptr)) {
+        (body != nullptr && (body->chara == nullptr || body->loaded_chara < 0)) || (game && CharaFrame == nullptr)) {
         return -1.0f;
     }
-    float    *pos = player == 1 ? CharaMain.pos : body->pos;
-    const int member = player == 1 ? (int) UserStatus->cur_chara : body->loaded_chara;
+    float    *pos = game ? CharaMain.pos : body->pos;
+    const int member = BodyMember(player);
 
     // DunMoveChara's order: an event slot whose script the Cross starts, first
     CDungeonEventData *state = NowEventMan->SearchDataSlotPos2(pos);

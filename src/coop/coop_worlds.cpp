@@ -18541,7 +18541,7 @@ static void WalkInTest() {
                      (int) slot->event->script_no, FloorName(selectMapNo, UserStatus->cur_floor),
                      gather == kGatherScene ? "a story floor" : gather == kGatherBoss ? "a boss floor" : "no gathered floor",
                      NetplayFloorStoryFlag(selectMapNo, UserStatus->cur_floor));
-        want = apart || std::strcmp(who, "self") == 0 ? (int) UserStatus->cur_chara : std::strcmp(who, "standin") == 0 ? (int) UserStatus->party_size : trade ? CHARA_XIAO : CHARA_TOAN;
+        want = apart || !std::strcmp(who, "self") ? (int) UserStatus->cur_chara : std::strcmp(who, "standin") == 0 ? (int) UserStatus->party_size : trade ? CHARA_XIAO : CHARA_TOAN;
         if (trade) {
             const int was = UserStatus->cur_chara;
             const int her = coop::CurBody().loaded_chara;

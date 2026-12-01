@@ -109,6 +109,7 @@
 #include "memcard.hpp"       // coop-r265: BtEditPartsInfo, MenuAtoraSel
 #include "savedata.hpp"
 #include "coop/coop_state.hpp" // R2: COOP_LOCAL
+#include "coop/coop_members.hpp" // G2 round 3: BodyMember
 
 namespace dc::game {
 extern CWeaponElement CWeaponElFx[4]; // coop-pt1111b: a thunder hit's effect (gameloop.cpp)
@@ -768,7 +769,7 @@ bool PlaceInScope() {
 
     if (o == "steal") {
         sceVu0FVECTOR at;
-        const int     hitter = g_test.who == 1 ? (int) UserStatus->cur_chara : CurBody().loaded_chara;
+        const int     hitter = BodyMember(g_test.who); // (G2 round 3: coop_members' one rule)
 
         sceVu0CopyVector(at, user);
         at[0] += 30.0f;
@@ -915,7 +916,7 @@ bool PlaceInScope() {
     }
 
     if (o == "break") {
-        const int    chara = g_test.who == 1 ? (int) UserStatus->cur_chara : CurBody().loaded_chara;
+        const int    chara = BodyMember(g_test.who); // (G2 round 3: coop_members' one rule)
         WEAPON_HAVE &weapon = UserStatus->chara_weapons[chara][(int) UserStatus->equipped_weapon_slot[chara]];
         const int    was = weapon.item_no;
 
@@ -1846,7 +1847,7 @@ void DunTestTick(std::int64_t tick) {
         }
 
         if (placed && TestEnvOn("DC_COOP_DUNTEST_POISON")) {
-            const int chara = g_test.who == 1 ? (int) UserStatus->cur_chara : CurBody().loaded_chara;
+            const int chara = BodyMember(g_test.who); // (G2 round 3: coop_members' one rule)
 
             UserStatus->ailments[chara] |= AILMENT_POISON;
             std::fprintf(stderr, "duntest: p%d poisoned at tick %lld (member %d)\n", g_test.who, (long long) tick, chara);

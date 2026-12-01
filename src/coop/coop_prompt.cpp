@@ -45,6 +45,7 @@
 #include "coop/coop_worlds.hpp"   // coop-swapcombo: CoopWorldsApart, the trade across zones' records
 #include "coop/coop_zonechara.hpp" // coop-pt1111k
 #include "coop/coop_state.hpp"
+#include "coop/coop_members.hpp" // G2 round 3: BodyMember, BodyDown
 
 namespace dc::game {
 extern s32 gameTask;
@@ -532,7 +533,7 @@ int TradeMemberOf(int index) {
     if (UserStatus == nullptr) {
         return -1;
     }
-    return index == 0 ? (int) UserStatus->cur_chara : ActorChara(index); // (coop-sixlintdown: player 2's by the actors' rule, as 3-6's)
+    return BodyMember(index + 1); // (G2 round 3: the resident's the game's, every other player's its body's; it was player 1 by number)
 }
 
 // coop-six6 (wave 6 item 2, the trade question over N): the player (0 up) other than except who plays chara on this floor together,
@@ -776,7 +777,10 @@ int ApartOwnMember() {
     if (ApartSelf() == 1 && mode != kDungeonMode && Member(0) >= 0 && !Mutated("town_apart_own_status")) {
         return Member(0);
     }
-    return ApartSelf() == 1 ? (int) TradeStatus()->cur_chara : TownPlayerMember();
+    // (G2 round 3, same rules: on a floor apart this copy's own player is the game's player, any of 1-6 (BodyMember: the globals); in a town
+    // its member is the members' word or its town body's (ShownMember). It was player 1 the game's status, the others their town body's
+    // even on a floor. DC_COOP_MUTATE=body_member_player1 (twin): as before.)
+    return Mutated("body_member_player1") ? (ApartSelf() == 1 ? (int) TradeStatus()->cur_chara : TownPlayerMember()) : mode == kDungeonMode ? BodyMember(ApartSelf()) : ShownMember(ApartSelf());
 }
 
 // coop-memberowner stage 3: the other player's member is the members' word (Member: kept alike while linked, a trade across zones

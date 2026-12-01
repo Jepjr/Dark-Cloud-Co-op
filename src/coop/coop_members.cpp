@@ -109,6 +109,29 @@ int Member(int player) {
     return player >= 0 && player < kMaxPlayers ? g_member_of[player] : -1;
 }
 
+namespace {
+int GlobalsPlayer() {
+    return Mutated("body_member_player1") ? 1 : ResidentPlayer();
+}
+} // namespace
+
+bool BodyIsGlobals(int player) {
+    return player >= 1 && player == GlobalsPlayer();
+}
+
+int BodyMember(int player) {
+    if (player < 1 || player > kMaxPlayers) {
+        return -1;
+    }
+    if (player == GlobalsPlayer()) {
+        return UserStatus != nullptr ? (int) UserStatus->cur_chara : -1;
+    }
+    const int chara = g_bodies[PlayerSlot(player)].loaded_chara;
+
+    return chara >= 0 && chara < 6 ? chara : -1;
+}
+
+
 int ShownMember(int player) {
     if (player < 1 || player > kMaxPlayers) {
         return -1;

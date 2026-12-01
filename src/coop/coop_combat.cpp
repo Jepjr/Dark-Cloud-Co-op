@@ -663,7 +663,7 @@ void TestLockSlip() {
                          p + 1, after);
             continue;
         }
-        const float rate = p == 0 ? LockRangeRateOf(UserStatus->cur_chara) : LockRangeRateOf(CurBody().loaded_chara);
+        const float rate = LockRangeRateOf(std::max(0, BodyMember(p + 1))); // (G2 round 3: coop_members' one rule)
 
         Hold(i, p == 0 ? CharaMain.pos : CurBody().pos, (float) factor / 100.0f * NowMonstorUnit->monster[i].lock_range * rate);
     }

@@ -102,6 +102,7 @@
 #include "coop/coop_fullmenu.hpp" // coop-townwheel: FullMenuOpenFor
 #include "coop/coop_prompt.hpp"   // coop-townwheel: the swap question
 #include "coop/coop_state.hpp"
+#include "coop/coop_members.hpp" // G2 round 3: BodyMember, BodyDown
 
 namespace dc::game {
 extern s32 gameTask;
@@ -460,7 +461,7 @@ void Harm(Then then) {
     char line[200];
 
     // (R3 S4: and whose member it went to, the user's and the game's player's ailments after, for the rows)
-    const int user_member = g_who == ResidentPlayer() ? (int) UserStatus->cur_chara : g_bodies[PlayerSlot(g_who)].loaded_chara;
+    const int user_member = BodyMember(g_who); // (coop_members' one rule: the resident's the game's)
     const int game_member = UserStatus->cur_chara;
 
     std::snprintf(line, sizeof line, "the trap gives the user ailment %d: user's member %d ailments %#x, the game's player's member %d ailments %#x",
@@ -1970,7 +1971,7 @@ void DrawDeathMenu(int local) {
         return;
     }
     static const char *const kNames[6] = {"Toan", "Xiao", "Goro", "Ruby", "Ungaga", "Osmond"};
-    const int                member = UserStatus == nullptr ? -1 : local == ResidentPlayer() ? (int) UserStatus->cur_chara : g_bodies[PlayerSlot(local)].loaded_chara;
+    const int                member = BodyMember(local); // (coop_members' one rule: the resident's the game's)
     char                     title[96];
     char                     lines[200];
 

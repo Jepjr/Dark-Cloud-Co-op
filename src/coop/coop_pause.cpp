@@ -205,7 +205,7 @@ void TestHit() {
     // coop-menuflake: a scripted hit is sometimes not taken (the target's hit test did not meet it that tick), so until the target's
     // life has dropped it is set again every 10 ticks for 120 ticks (the first one logs, as before).
     static int first_life = -1;
-    const int  life_now = player == 1 ? (UserStatus != nullptr ? (int) UserStatus->hp[UserStatus->cur_chara] : -1) : (CurBody().loaded_chara >= 0 ? Life() : -1);
+    const int  life_now = BodyIsGlobals(player) ? (UserStatus != nullptr ? (int) UserStatus->hp[UserStatus->cur_chara] : -1) : (CurBody().loaded_chara >= 0 ? Life() : -1); // (G2 round 3)
     const long retry = NetplayTestPressClock() - when;
 
     if (retry > 0 && retry <= 120 && retry % 10 == 0 && first_life >= 0 && life_now >= first_life) {

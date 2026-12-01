@@ -11,6 +11,7 @@
 #include "coop/coop_state.hpp"   // COOP_LOCAL
 #include "coop/coop_wheel.hpp" // CoopWheelFacesTexture, CoopQuickChrMes
 #include "coop/netplay.hpp"
+#include "coop/coop_members.hpp" // G2 round 3: BodyMember, BodyDown
 
 #include <algorithm>
 #include <cmath>
@@ -131,7 +132,7 @@ bool DrawDeathMenuRetail(int local, int cursor, bool grey, bool waits, int gilda
 
     // The ring: each party member's portrait round the fallen one at the front (retail's turn 0: the menu opens on its own member).
     MenuTextureReload(block);
-    const int   member = local == ResidentPlayer() ? (int) UserStatus->cur_chara : g_bodies[PlayerSlot(local)].loaded_chara;
+    const int   member = BodyMember(local); // (the resident's the game's, the others' their bodies': coop_members' one rule)
     const int   party = std::max<int>(1, UserStatus->party_size);
     const float step = TWO_PI / party;
 

@@ -31,6 +31,13 @@ int Member(int player);
 // town, where retail's init makes the game's player Toan whoever plays. -1 none. Menu and page code reads this, not cur_chara (sixlint's
 // game_chara_shown). DC_COOP_MUTATE=shown_member_game (twin): player 1 the game's cur_chara everywhere, as before.
 int ShownMember(int player);
+// v0.3 playtest 2 (G2 round 3, Jep 11-30; same rules for players 1-6, R3 S11's who-is-resident): the member player's body is on this
+// copy now: the resident's (the game's player here: ResidentPlayer()) from the game's globals (cur_chara), every other player's from its
+// own body slot (whether it is down: coop_player's DownOf, the same rule). Not "player 1 by number": player 1 is a body on a copy whose resident is another
+// (her copy apart, a group led by player 2, her floor's scene). DC_COOP_MUTATE=body_member_player1 (twin): player 1 the globals' by
+// number, as before.
+bool BodyIsGlobals(int player); // (whether player is the one whose body is the game's globals here: the resident)
+int  BodyMember(int player);
 
 // Whether player may take chara for why: no other player holds it, or why is one the rule exempts (a trade, a floor's rule,
 // another copy's word, a load, a test hook).
