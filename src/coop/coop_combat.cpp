@@ -71,6 +71,8 @@
 #include "coop/coop_player.hpp" // R3 S3: ResidentPlayer, DownOf
 #include "coop/coop_lockhud.hpp" // coop-lockhud
 #include "coop/coop_party.hpp"
+#include "platform/config.hpp" // G15: game.coop_member_spots_any
+#include "dungeoneventman.hpp" // G15: SearchDataSlotPosAny
 #include "coop/coop_prompt.hpp" // coop-revive
 #include "coop/coop_rumble.hpp"
 #include "coop/coop_members.hpp" // coop-p2rumble: PartnerPlayer
@@ -2024,6 +2026,84 @@ int PartnerWeaponWear(float amount, int kind) {
 // (twin): every hit the member with attack -1, as before.
 int HitMember(int owner) {
     return owner >= kBodyMeleeOwner && owner < kBodyMeleeOwner + 6 ? owner - kBodyMeleeOwner : owner;
+}
+
+// G15 (Jep 12-01, playtest 2 #16, design G11-estimate16.md "the rule per spot"): game.coop_member_spots_any (the host's, shared by the
+// Hello and kCmdSetting, default off). Retail's member switches open only to that member's own tagged hits (owner its member: retail's
+// plain blows carry -1, a co-op body's kBodyMeleeOwner + its member, MarkHit; specials and shots their member). With the option on and
+// the switch's member joined, any player's tagged hit opens it by that member's rule, the rest of retail's test as it is (the radius,
+// the switch's own state): Ruby's (chara 3, key = the floor's element BtRubyDoorKey) a hit carrying that element (its weapon's best
+// element, hit.flags, as retail tags every special and shot); Goro's (chara 2, key -1) any special or shot; Ungaga's (chara 4, key 2, his
+// held special's shot) any ranged shot: Xiao's (1), Ruby's (3), Osmond's (5) and Ungaga's own (4, attack 2). Every copy runs the same
+// test on the same lockstep state, so the switch opens on one tick everywhere; a hit never carries the player who dealt it, so players
+// 1-6 alike. DC_COOP_MUTATE=spots_any_off (twin): retail's rule with the option on; spots_any_element_ignored (twin): Ruby's open to
+// any tagged hit; spots_any_always (twin): the rule with the option off.
+bool MemberSpotsAny(int member) {
+    const bool on = Mutated("spots_any_always") || dc::platform::ConfigGet().coop_member_spots_any;
+
+    if (!on || !Enabled() || Mutated("spots_any_off")) {
+        return false;
+    }
+    return member == -2 || (member >= 0 && member < 6 && UserStatus != nullptr && MemberAvailable(UserStatus, member)); // (-2: the option alone)
+}
+
+bool MemberSwitchHitAny(int chara_no, int key_id, const COLLISION_HIT &hit) {
+    const int owner = hit.owner; // (-1 a plain blow, kBodyMeleeOwner + member a co-op body's, 200 up a monster's)
+
+    if (owner < 0 || owner > 5 || !MemberSpotsAny(chara_no)) {
+        return false;
+    }
+    if (owner == chara_no && (key_id == -1 || hit.attack_no == key_id)) {
+        return false; // (retail's own: its test took it)
+    }
+    if (chara_no == CHARA_RUBY && key_id >= 0) {
+        return Mutated("spots_any_element_ignored") || hit.flags == GetWeaponElementAttr(key_id);
+    }
+    if (chara_no == CHARA_GORO && key_id == -1) {
+        return true;
+    }
+    if (chara_no == CHARA_UNGAGA) {
+        return owner == CHARA_XIAO || owner == CHARA_RUBY || owner == CHARA_OSMOND || (owner == CHARA_UNGAGA && hit.attack_no == 2);
+    }
+    return false;
+}
+
+CDungeonEventData *SearchDataSlotPosAny(float *pos) {
+    CDungeonEventData *found = NowEventMan->SearchDataSlotPos(pos);
+
+    if (found != nullptr || !MemberSpotsAny(-2) || NowColData == nullptr) {
+        return found;
+    }
+    for (CDungeonEventData &data : NowEventMan->event) {
+        if (data.CheckSwitch() == 0 || data.event->chara_no == -1) {
+            continue;
+        }
+        for (int i = 0; i < (int) std::size(NowColData->active); i++) {
+            if (NowColData->active[i] != 0 && MemberSwitchHitAny(data.event->chara_no, data.event->key_id, NowColData->hit[i]) &&
+                DistVector(NowColData->hit[i].pos, data.pos) <= data.event->radius) {
+                std::fprintf(stderr, "coop: member %d's switch %s (script %d, key %d) opens to member %d's hit (attack %d, element bits %d) by game.coop_member_spots_any at link tick %lld\n",
+                             data.event->chara_no, data.event->name, data.event->script_no, data.event->key_id, NowColData->hit[i].owner,
+                             NowColData->hit[i].attack_no, NowColData->hit[i].flags, NetplayLinkTick());
+                return &data;
+            }
+        }
+    }
+    return nullptr;
+}
+
+int MemberSpotMember(int script_no) {
+    return script_no == 360 || script_no == 361 ? CHARA_GORO : script_no == 365 || script_no == 366 ? CHARA_RUBY
+         : script_no == 370                     ? CHARA_UNGAGA : script_no == 375 ? CHARA_OSMOND : -1;
+}
+
+int MemberSpotUser(int script_no, int user) {
+    const int member = MemberSpotMember(script_no);
+
+    if (member < 0 || member == user || !MemberSpotsAny(member)) {
+        return user;
+    }
+    std::fprintf(stderr, "coop: spot script %d answers its user (member %d) as member %d by game.coop_member_spots_any\n", script_no, user, member);
+    return member;
 }
 
 void MarkHit(int hit, HitKind kind) {

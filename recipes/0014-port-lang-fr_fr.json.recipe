@@ -2,7 +2,7 @@
 target port/lang/fr_fr.json
 base port/lang/fr_fr.json
 from 3596beb85f1b6c4dbdb2ae41a270bddef968d671
-to 68d730ac691f818f4343472f66865758423ba8ed
+to ea6fc7387c96247f95a3252c8138fa7773abf7cc
 @@ -6,0 +7,1
 +    "options.help.host_sets": "Le joueur 1 règle\nceci en coopération.",
 @@ -46,0 +48,4
@@ -10,7 +10,7 @@ to 68d730ac691f818f4343472f66865758423ba8ed
 +    "options.game.chara_quick_select.help": "\"Sélection rapide personnage\"\nBas sur la croix\nouvre l'anneau des\npersonnages.",
 +    "options.game.chara_quick_select.choice.0": "Activé",
 +    "options.game.chara_quick_select.choice.1": "Désactivé",
-@@ -167,0 +173,10
+@@ -167,0 +173,14
 +    "options.page.co-op": "Coop",
 +    "options.page.co-op.help": "\"Coop\"\nJouer ensemble.",
 +    "options.game.coop_swap_same_zone.label": "Échange personnage ensemble",
@@ -21,5 +21,9 @@ to 68d730ac691f818f4343472f66865758423ba8ed
 +    "options.game.coop_revive_anywhere.help": "\"Ranimer de partout\"\nDésactivé : seuls les\njoueurs du même étage\nentendent l'appel et\npeuvent ranimer.",
 +    "options.game.coop_revive_anywhere.choice.0": "Activé",
 +    "options.game.coop_revive_anywhere.choice.1": "Désactivé",
-@@ -316,0 +332,1
++    "options.game.coop_member_spots_any.label": "Points de membre : tous",
++    "options.game.coop_member_spots_any.help": "\"Points de membre : tous\"\nLes interrupteurs d'un\nmembre marchent pour\ntous une fois qu'il a\nrejoint le groupe.",
++    "options.game.coop_member_spots_any.choice.0": "Activé",
++    "options.game.coop_member_spots_any.choice.1": "Désactivé",
+@@ -316,0 +336,1
 +    "title.menu.multiplayer": "MULTIJOUEUR",

@@ -2,11 +2,11 @@
 target port/src/options/rows.cpp
 base port/src/options/rows.cpp
 from 61ef167b25d5033e7fb7ac19ae1cb4cc532ea4ac
-to 6478a5769dafe3e8542ff28237f3040b2f28eb4d
+to 38cee813d35e15dec8fba6473269f8d9b9840b7b
 @@ -616,0 +617,2
 +    OnOffRow<&Config::chara_quick_select>("game.chara_quick_select", "Character Quick Select", // coop-dpadwheel
 +                                          "\"Character Quick Select\"\nD-pad Down opens the\ncharacter ring."),
-@@ -741,0 +744,13
+@@ -741,0 +744,15
 +// coopoptions (Jep 11-17): the co-op settings a player changes in the game. Character Swap Only Together is the pair's, player 1's to change while
 +// linked (the screen dims it on the others' copies: CoopOptionRowHostSet). (coop-six5 U6, Jep 11-22: Where Is Everyone is gone, its list
 +// the party rows.) The rest of the co-op keys stay in config.json (port/src/platform/config.hpp).
@@ -18,7 +18,9 @@ to 6478a5769dafe3e8542ff28237f3040b2f28eb4d
 +                                           "\"Character Swap Only Together\"\nCharacter swaps only\nwhile both players are\nin the same place."),
 +    OnOffRow<&Config::coop_revive_anywhere>("game.coop_revive_anywhere", "Revive From Anywhere", // coop-downrevive (Jep 11-30)
 +                                            "\"Revive From Anywhere\"\nOff: only players on the\nsame floor hear a call\nfor help and can revive."),
++    OnOffRow<&Config::coop_member_spots_any>("game.coop_member_spots_any", "Member Spots For All", // G15 (Jep 12-01, #16)
++                                             "\"Member Spots For All\"\nA member's switches and\nspots work for anyone\nonce that member has\njoined the party."),
 +};
 +
-@@ -879,0 +895,1
+@@ -879,0 +897,1
 +        {"Co-op",         "\"Co-op\"\nPlaying together.",                            kCoopRows         }, // coopoptions

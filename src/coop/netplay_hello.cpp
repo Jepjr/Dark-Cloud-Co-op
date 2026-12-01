@@ -271,6 +271,7 @@ void PutSettings(NetplayHello &hello) {
     hello.story_gather |= config.coop_swap_same_zone ? 32 : 0; // trade3: game.coop_swap_same_zone in bit 5
     hello.story_gather |= config.coop_fast_transitions ? 64 : 0; // coop-transitions: game.coop_fast_transitions in bit 6
     hello.story_gather |= config.coop_revive_anywhere ? 128 : 0; // coop-downrevive: game.coop_revive_anywhere in bit 7
+    hello.story_gather |= config.coop_member_spots_any ? 1 : 0; // G15: game.coop_member_spots_any in bit 0 (retired story gather's, free since)
 }
 
 } // namespace
@@ -579,6 +580,7 @@ std::string NetplayHelloCompare(const NetplayHello &mine, const NetplayHello &th
     Differs(out, "game.coop_swap_same_zone", (theirs.story_gather & 32) != (mine.story_gather & 32)); // trade3
     Differs(out, "game.coop_fast_transitions", (theirs.story_gather & 64) != (mine.story_gather & 64)); // coop-transitions
     Differs(out, "game.coop_revive_anywhere", (theirs.story_gather & 128) != (mine.story_gather & 128)); // coop-downrevive
+    Differs(out, "game.coop_member_spots_any", (theirs.story_gather & 1) != (mine.story_gather & 1)); // G15
 
     return out.empty() ? out : "settings differ: " + out;
 }
@@ -596,6 +598,7 @@ std::string NetplayHelloAdoptNote(const NetplayHello &mine, const NetplayHello &
     say("game.coop_swap_same_zone", (host.story_gather & 32) != 0, (mine.story_gather & 32) != 0); // trade3
     say("game.coop_fast_transitions", (host.story_gather & 64) != 0, (mine.story_gather & 64) != 0); // coop-transitions
     say("game.coop_revive_anywhere", (host.story_gather & 128) != 0, (mine.story_gather & 128) != 0); // coop-downrevive
+    say("game.coop_member_spots_any", (host.story_gather & 1) != 0, (mine.story_gather & 1) != 0); // G15
     return out;
 }
 
@@ -615,6 +618,7 @@ void NetplayHelloAdoptedKeys(dc::platform::Config &to, const dc::platform::Confi
     to.coop_swap_same_zone = from.coop_swap_same_zone; // trade3
     to.coop_fast_transitions = from.coop_fast_transitions; // coop-transitions
     to.coop_revive_anywhere = from.coop_revive_anywhere; // coop-downrevive
+    to.coop_member_spots_any = from.coop_member_spots_any; // G15
 }
 
 // coop-soakjoin (soak seed 1545): the shared settings one key at a time, as a change made while linked rides the lockstep
@@ -647,6 +651,7 @@ const SharedKey kSharedKeys[] = {
     {"game.coop_swap_same_zone", [](const C &c) { return (std::uint32_t) c.coop_swap_same_zone; }, [](C &c, std::uint32_t v) { c.coop_swap_same_zone = v != 0; }},
     {"game.coop_fast_transitions", [](const C &c) { return (std::uint32_t) c.coop_fast_transitions; }, [](C &c, std::uint32_t v) { c.coop_fast_transitions = v != 0; }},
     {"game.coop_revive_anywhere", [](const C &c) { return (std::uint32_t) c.coop_revive_anywhere; }, [](C &c, std::uint32_t v) { c.coop_revive_anywhere = v != 0; }},
+    {"game.coop_member_spots_any", [](const C &c) { return (std::uint32_t) c.coop_member_spots_any; }, [](C &c, std::uint32_t v) { c.coop_member_spots_any = v != 0; }}, // G15
 };
 } // namespace
 
@@ -691,6 +696,7 @@ void NetplayHelloAdopt(const NetplayHello &host) {
     config.coop_swap_same_zone = (host.story_gather & 32) != 0; // trade3
     config.coop_fast_transitions = (host.story_gather & 64) != 0; // coop-transitions
     config.coop_revive_anywhere = (host.story_gather & 128) != 0; // coop-downrevive
+    config.coop_member_spots_any = (host.story_gather & 1) != 0; // G15
     NetplaySharedSettingsTaking(true); // coop-soakjoin: the host's, no change of this copy's player's
     ConfigChange(config);
     NetplaySharedSettingsTaking(false);

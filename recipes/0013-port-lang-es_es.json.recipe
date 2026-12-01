@@ -2,7 +2,7 @@
 target port/lang/es_es.json
 base port/lang/es_es.json
 from ec974d09f92ea25544f6f37d83827cd399be12b0
-to ebc6439671c933ce530d3655c91dad4160d0f8fa
+to d5531cd3d62fa262c09a40dd01ba32e95475da5f
 @@ -6,0 +7,1
 +    "options.help.host_sets": "El jugador 1 elige\nesto en cooperativo.",
 @@ -46,0 +48,4
@@ -10,7 +10,7 @@ to ebc6439671c933ce530d3655c91dad4160d0f8fa
 +    "options.game.chara_quick_select.help": "\"Selección rápida\"\nAbajo en la cruceta\nabre el anillo de\npersonajes.",
 +    "options.game.chara_quick_select.choice.0": "Sí",
 +    "options.game.chara_quick_select.choice.1": "No",
-@@ -167,0 +173,10
+@@ -167,0 +173,14
 +    "options.page.co-op": "Cooperativo",
 +    "options.page.co-op.help": "\"Cooperativo\"\nJugar juntos.",
 +    "options.game.coop_swap_same_zone.label": "Cambio de personaje juntos",
@@ -21,5 +21,9 @@ to ebc6439671c933ce530d3655c91dad4160d0f8fa
 +    "options.game.coop_revive_anywhere.help": "\"Revivir desde lejos\"\nNo: solo los jugadores\ndel mismo piso oyen la\nllamada y pueden revivir.",
 +    "options.game.coop_revive_anywhere.choice.0": "Sí",
 +    "options.game.coop_revive_anywhere.choice.1": "No",
-@@ -316,0 +332,1
++    "options.game.coop_member_spots_any.label": "Puntos de miembro: todos",
++    "options.game.coop_member_spots_any.help": "\"Puntos de miembro: todos\"\nLos interruptores de un\nmiembro sirven a todos\ncuando se ha unido.",
++    "options.game.coop_member_spots_any.choice.0": "Sí",
++    "options.game.coop_member_spots_any.choice.1": "No",
+@@ -316,0 +336,1
 +    "title.menu.multiplayer": "MULTIJUGADOR",

@@ -35,6 +35,8 @@ namespace dc::game {
 class CCharacter;
 
 struct WEAPON_HAVE;
+struct COLLISION_HIT; // G15: MemberSwitchHitAny
+class CDungeonEventData;
 // coop-p2hurt2 (recipe, game/dun/gameloop.cpp): retail's ambient pulse state exchanged with a body's own (PulseRun).
 void UnitAmbientAnimeExchange(float *rgb, float *count, float *speed, int *timer, int *flag);
 } // namespace dc::game
@@ -366,6 +368,20 @@ void MarkHit(int hit, HitKind kind);
 // G11b: a hit's owner as its member (a co-op body's blow is tagged kBodyMeleeOwner + its member: MarkHit); -1 none
 constexpr int kBodyMeleeOwner = 100;
 int           HitMember(int owner);
+// G15 (Jep 12-01, playtest 2 #16: game.coop_member_spots_any, the host's, default off): member's spots for every player.
+// MemberSpotsAny: the option is on and member (0-5) has joined the party (MemberAvailable; the game's debug mode lends every one).
+bool MemberSpotsAny(int member);
+// A member's hit switch (dungeoneventman.cpp CheckCollisionDataHit: chara_no its member, key_id its attack or element) and a hit
+// retail's own test refused (not the member's, or not its attack): whether it opens by the option's rule for that member.
+bool MemberSwitchHitAny(int chara_no, int key_id, const dc::game::COLLISION_HIT &hit);
+// The game's event search at pos (CDungeonEventMan::SearchDataSlotPos, the dungeon loop's two calls in movechara.cpp); when it finds
+// nothing, the first switch (on, a member's) a live hit opens by MemberSwitchHitAny within its radius, as retail's own hit test.
+dc::game::CDungeonEventData *SearchDataSlotPosAny(float *pos);
+// The member a spot's program (360-375: Goro's, Ruby's, Ungaga's switches, Osmond's spots) is told it is used by
+// (_GET_NOW_USER_ID), user being the user's own: the spot's member while MemberSpotsAny holds for it; user otherwise (Xiao's gaps
+// 300-302/350/351 untouched: their scene is G16's).
+int  MemberSpotUser(int script_no, int user);
+int  MemberSpotMember(int script_no); // the member a spot program (360-375) is (Goro's, Ruby's, Ungaga's, Osmond's); -1 another
 bool Ranged(int chara);
 void StartStage(int stage);
 // coop-xiaostamina: whether the partner may start an attack now (Xiao's and Ruby's shot waits for a

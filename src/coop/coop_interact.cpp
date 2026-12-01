@@ -4405,7 +4405,11 @@ int SpotExtUserId(RS_STACKDATA *stack, int count) {
     }
     // DC_COOP_MUTATE=spot_member_game (twin, x-xiao-gap -Case goro): the game's player's member, retail's read, as before.
     if (count > 0) {
-        DoorSetInt(stack, Mutated("spot_member_game") && UserStatus != nullptr ? UserStatus->cur_chara : g_doors[g_who - 1].member);
+        // G15: a member's switch or spot answers as that member for anyone by game.coop_member_spots_any (coop_combat.cpp MemberSpotUser).
+        const DoorRun &door = g_doors[g_who - 1];
+
+        DoorSetInt(stack, Mutated("spot_member_game") && UserStatus != nullptr ? UserStatus->cur_chara
+                                                                               : MemberSpotUser(door.event != nullptr ? door.event->script_no : -1, door.member));
     }
     return 1;
 }

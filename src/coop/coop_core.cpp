@@ -48,6 +48,7 @@
 #include "dataset.hpp" // WorkBuffer (WorkBuffer__2 at 6ec3b808 was its alias)
 #include "dranmapfield.hpp"
 #include "dun/gameloop.hpp"
+#include "motionmodel.hpp" // G15: GetWeaponElementAttr (the switch hit hook)
 #include "dngmessageman.hpp"
 #include "dungeoneventdata.hpp"
 #include "dungeoneventman.hpp"
@@ -794,33 +795,69 @@ void LogPads() {
 // alike, the body in scope: player 2's), one hit of that kind of this body's lands on the first event whose name starts with prefix (a
 // member's switch: chr2_ Goro's, chr3_ Ruby's, chr4_ Ungaga's), tagged by MarkHit as its blows, waves and shots are; then every 30 ticks
 // for 600 that event's state: retail's own switch test (CheckCollisionDataHit, run by the game's slot search) opens it or not.
+// G15: T:kind:prefix:who:elem, who p1 (the game's player's hit, tagged as retail's charakey.cpp basic_damage and shot_effect.cpp tag his:
+// a blow owner -1, a special or shot his member with retail's attack numbers, his weapon's element bits) or p2 (as above); elem right or
+// wrong: first the hitter's weapon's best element set to the floor's Ruby element (BtRubyDoorKey) or the next one (every copy alike, on
+// the lockstep's tick), - unchanged.
 void SwitchHitTest() {
     COOP_TEST_SWITCH(const char *, spec, TestEnv("DC_COOP_TEST_SWITCH_HIT"));
     static long long at = -1;
-    static char      kind[16] = {}, prefix[16] = {};
+    static char      kind[16] = {}, prefix[16] = {}, who[8] = {}, elem[8] = {};
     static int       said = 0;
 
     if (spec == nullptr || NowEventMan == nullptr || !NetplayLinkUp()) {
         return;
     }
-    if (at < 0 && std::sscanf(spec, "%lld:%15[a-z]:%15s", &at, kind, prefix) != 3) {
-        at = 1LL << 40;
-        return;
+    if (at < 0) {
+        const int got = std::sscanf(spec, "%lld:%15[a-z]:%15[^:]:%7[a-z0-9]:%7[a-z-]", &at, kind, prefix, who, elem);
+
+        if (got < 3) {
+            at = 1LL << 40;
+            return;
+        }
+        if (got < 4) {
+            std::strcpy(who, "p2");
+        }
     }
     const long long tick = NetplayLinkTick();
+    const bool      p1 = std::strcmp(who, "p1") == 0;
 
     for (CDungeonEventData &data : NowEventMan->event) {
         if (data.event == nullptr || !data.enabled || std::strncmp(data.event->name, prefix, std::strlen(prefix)) != 0) {
             continue;
         }
         if (tick == at) {
-            float      position[4] = {data.pos[0], data.pos[1] + 4.0f, data.pos[2], 1.0f};
+            const int  member = p1 ? (UserStatus != nullptr ? (int) UserStatus->cur_chara : -1) : CurBody().loaded_chara;
             const auto how = std::strcmp(kind, "special") == 0 ? HitKind::Special : std::strcmp(kind, "shot") == 0 ? HitKind::Shot : HitKind::Melee;
-            const int  hit = NowColData->Set(position, 1, 1, 4.0f, 0.0f, 2, 2, 0, 0);
 
-            MarkHit(hit, how);
-            std::fprintf(stderr, "coop-test: switch hit: player 2 (member %d) lands a %s on %s (script %d, its member %d, key %d): owner %d attack %d at link tick %lld\n",
-                         CurBody().loaded_chara, kind, data.event->name, data.event->script_no, data.event->chara_no, data.event->key_id,
+            if ((std::strcmp(elem, "right") == 0 || std::strcmp(elem, "wrong") == 0) && member >= 0 && member < 6 && EquippedWeapon(member) != nullptr) {
+                auto *weapon = const_cast<WEAPON_HAVE *>(EquippedWeapon(member));
+
+                weapon->best_elem = (s8) ((BtRubyDoorKey + (std::strcmp(elem, "right") == 0 ? 0 : 1)) % 5);
+                std::fprintf(stderr, "coop-test: switch hit: member %d's weapon's best element set to %d (the floor's Ruby element %d, %s)\n", member,
+                             (int) weapon->best_elem, BtRubyDoorKey, elem);
+            }
+            float     position[4] = {data.pos[0], data.pos[1] + std::min(4.0f, data.event->radius * 0.5f), data.pos[2], 1.0f}; // (G15: inside Ruby's 3.0 too)
+            const int hit = NowColData->Set(position, 1, 1, 4.0f, 0.0f, 2, 2, 0, 0);
+
+            if (!p1) {
+                MarkHit(hit, how);
+            } else if (hit >= 0) {
+                const WEAPON_HAVE *weapon = EquippedWeapon(member);
+                int                attack = -1;
+
+                if (how == HitKind::Special) {
+                    attack = member == CHARA_UNGAGA ? 2 : member == CHARA_GORO ? 1 : 0;
+                } else if (how == HitKind::Shot) {
+                    attack = member == CHARA_XIAO ? 0 : member == CHARA_RUBY ? (weapon != nullptr ? weapon->best_elem : 0) : member == CHARA_OSMOND ? 6
+                           : member == CHARA_UNGAGA ? 2 : -1;
+                }
+                NowColData->hit[hit].owner = how == HitKind::Melee ? -1 : member;
+                NowColData->hit[hit].attack_no = how == HitKind::Melee ? -1 : attack;
+                NowColData->hit[hit].flags = GetWeaponElementAttr(weapon != nullptr ? weapon->best_elem : -1);
+            }
+            std::fprintf(stderr, "coop-test: switch hit: player %d (member %d) lands a %s on %s (script %d, its member %d, key %d): owner %d attack %d at link tick %lld\n",
+                         p1 ? 1 : 2, member, kind, data.event->name, data.event->script_no, data.event->chara_no, data.event->key_id,
                          hit >= 0 ? NowColData->hit[hit].owner : -9, hit >= 0 ? NowColData->hit[hit].attack_no : -9, tick);
         }
         if (tick > at && tick <= at + 600 && (tick - at) % 30 == 0 && said++ < 40) {

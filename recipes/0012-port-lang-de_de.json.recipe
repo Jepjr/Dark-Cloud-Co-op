@@ -2,7 +2,7 @@
 target port/lang/de_de.json
 base port/lang/de_de.json
 from 693c0b457d3f56ad51f0e5f19b72dd9c8d2119f9
-to 2907be70c5abb06d9dcac46cc00cc93612e9728d
+to 7e71d1a4f7d658ea551255d0f9dbb8f703f61506
 @@ -6,0 +7,1
 +    "options.help.host_sets": "Spieler 1 legt das\nim Koop fest.",
 @@ -46,0 +48,4
@@ -10,7 +10,7 @@ to 2907be70c5abb06d9dcac46cc00cc93612e9728d
 +    "options.game.chara_quick_select.help": "\"Charakter-Schnellwahl\"\nSteuerkreuz unten\nöffnet den\nCharakterring.",
 +    "options.game.chara_quick_select.choice.0": "An",
 +    "options.game.chara_quick_select.choice.1": "Aus",
-@@ -167,0 +173,10
+@@ -167,0 +173,14
 +    "options.page.co-op": "Koop",
 +    "options.page.co-op.help": "\"Koop\"\nGemeinsam spielen.",
 +    "options.game.coop_swap_same_zone.label": "Charaktertausch nur zusammen",
@@ -21,5 +21,9 @@ to 2907be70c5abb06d9dcac46cc00cc93612e9728d
 +    "options.game.coop_revive_anywhere.help": "\"Wiederbeleben überall\"\nAus: nur Spieler auf\nderselben Ebene hören\nden Hilferuf und können\nwiederbeleben.",
 +    "options.game.coop_revive_anywhere.choice.0": "An",
 +    "options.game.coop_revive_anywhere.choice.1": "Aus",
-@@ -316,0 +332,1
++    "options.game.coop_member_spots_any.label": "Mitgliedsorte für alle",
++    "options.game.coop_member_spots_any.help": "\"Mitgliedsorte für alle\"\nSchalter eines Mitglieds\nfür alle, sobald es der\nGruppe beigetreten ist.",
++    "options.game.coop_member_spots_any.choice.0": "An",
++    "options.game.coop_member_spots_any.choice.1": "Aus",
+@@ -316,0 +336,1
 +    "title.menu.multiplayer": "MEHRSPIELER",

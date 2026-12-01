@@ -2,7 +2,7 @@
 target port/src/game/dun/movechara.cpp
 base port/src/game/dun/movechara.cpp
 from f0d0e889df26e7fd443c1596e41561a6084363f1
-to 2f5e9bfd1791ba2ab4af8d29d582736281ad2dc0
+to 85edbc5b0bfd432ad4aa44cd960e4070777625c0
 @@ -2,0 +3,1
 +#include "coop/coop_transitions.hpp" // Jep (co-op, coop-transitions): the Transitions setting
 @@ -26,0 +28,13
@@ -271,6 +271,9 @@ to 2f5e9bfd1791ba2ab4af8d29d582736281ad2dc0
 +                                                    // (player 1 as player 2): no swing starts.
 @@ -811,0 +1004,1
 +                                                    coop::NoteSwing(1); // coop-revivecross: the test's word that his Cross swung
+@@ -988,1 +1181,1
+- 65deb2fd9c112601
++                                                    CDungeonEventData *state = coop::SearchDataSlotPosAny(pos); // Jep (co-op), G15: retail's, then the option's switch rule
 @@ -1096,1 +1289,3
 - f0fc0be1768bdc4c
 +                                                        if (UserStatus->CheckLife() <= 0 && BtActStatus.invincible_frames == 0 && BtActStatus.action_on != 5 &&
@@ -453,6 +456,9 @@ to 2f5e9bfd1791ba2ab4af8d29d582736281ad2dc0
 +                    if (ok != 0 && coop::MenuEyeOpensLocal()) {
 =2247 9d61dfdeb6be28f5
 +                    } else if (ok != 0) {
+@@ -2252,1 +2509,1
+- bc44a4187104d6dd
++                    CDungeonEventData *state = coop::SearchDataSlotPosAny(pos); // Jep (co-op), G15: retail's, then the option's switch rule
 @@ -2324,1 +2581,5
 - 52aa2e197b91439b
 +                    if (UserStatus->CheckLife() <= 0 && BtActStatus.invincible_frames == 0 &&

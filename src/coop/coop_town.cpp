@@ -6138,8 +6138,27 @@ static void HerItemHeldUp() {
 // knock-back), and the dungeon has no got-item motion either (its chest scripts leave the player standing): she stands.
 // *over: the motion is done at once (a sequence would wait for the end of one she never plays).
 // DC_COOP_MUTATE=roomevent_motion_raw (twin): Toan's numbers played on her body, an empty one over at once (as before).
+// G15 (Jep 12-01, playtest 2 #16; found by its rows): *over on the way in true = a scene's action sequence asks (editloop3.cpp
+// asq_motion_play), false = the NPC motion ext. A sequence's motion: a member's switch scene that poses the game's player (Ungaga's,
+// program 370: _ASQ_SYNC_CHARA onto him, _ASQ_MOTION_PLAY 14, his shot's pose) asks for that member's motion whoever the game's player
+// is. Retail: only Ungaga ever opens it. In co-op another player as Ungaga opens it too (G11b), and anyone with Member Spots For All:
+// the game's player plays Ungaga's motion 14 by his own numbers (Toan a wrong pose; Osmond's motion list has none, and both copies
+// crashed in MotionProc on the next step). So a member's switch scene's pose on another member's body is not played: he stands where
+// he is, the scene's parts and camera as they are. DC_COOP_MUTATE=switch_pose_raw (twin): played, as before.
 int CoopTownEventMotion(CCharacter *character, int motion, bool *over) {
+    const bool sequence = *over;
+
     *over = false;
+    if (sequence) {
+        const int member = coop::MemberSpotMember(BtEventInfo.running_script_no); // (the scene's member; -1 none)
+
+        if (member >= 0 && character == &CharaMain && UserStatus != nullptr && UserStatus->cur_chara != member && !Mutated("switch_pose_raw")) {
+            std::fprintf(stderr, "coop: member %d's switch scene (script %d) asks the game's player (member %d) for motion %d: he stands at link tick %lld\n", member,
+                         BtEventInfo.running_script_no, (int) UserStatus->cur_chara, motion, (long long) NetplayLinkTick());
+            *over = true;
+        }
+        return motion;
+    }
     // (R3 S11 town: outside a talker's scope, the talker whose body the event moves: its room event's)
     std::optional<TalkerFor> owner;
 

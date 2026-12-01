@@ -2,7 +2,7 @@
 target port/lang/it_it.json
 base port/lang/it_it.json
 from a914df226b67138d668783d2a70769abcfa7a219
-to fc2232159b80bd8fc2992145eb61ef0c04ed977d
+to c4a52983213ef639648ffd9b4c0ebb28d6622e4e
 @@ -6,0 +7,1
 +    "options.help.host_sets": "Il giocatore 1 lo\nimposta in co-op.",
 @@ -46,0 +48,4
@@ -10,7 +10,7 @@ to fc2232159b80bd8fc2992145eb61ef0c04ed977d
 +    "options.game.chara_quick_select.help": "\"Selezione rapida\"\nGiù sulla croce\napre l'anello dei\npersonaggi.",
 +    "options.game.chara_quick_select.choice.0": "Sì",
 +    "options.game.chara_quick_select.choice.1": "No",
-@@ -167,0 +173,10
+@@ -167,0 +173,14
 +    "options.page.co-op": "Co-op",
 +    "options.page.co-op.help": "\"Co-op\"\nGiocare insieme.",
 +    "options.game.coop_swap_same_zone.label": "Cambio personaggio insieme",
@@ -21,5 +21,9 @@ to fc2232159b80bd8fc2992145eb61ef0c04ed977d
 +    "options.game.coop_revive_anywhere.help": "\"Rianima ovunque\"\nNo: solo i giocatori\nsullo stesso piano\nsentono la chiamata e\npossono rianimare.",
 +    "options.game.coop_revive_anywhere.choice.0": "Sì",
 +    "options.game.coop_revive_anywhere.choice.1": "No",
-@@ -316,0 +332,1
++    "options.game.coop_member_spots_any.label": "Punti membro per tutti",
++    "options.game.coop_member_spots_any.help": "\"Punti membro per tutti\"\nGli interruttori di un\nmembro valgono per tutti\nquando si è unito.",
++    "options.game.coop_member_spots_any.choice.0": "Sì",
++    "options.game.coop_member_spots_any.choice.1": "No",
+@@ -316,0 +336,1
 +    "title.menu.multiplayer": "MULTIGIOCATORE",

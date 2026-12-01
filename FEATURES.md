@@ -300,7 +300,7 @@ The area name card when you go somewhere new can be shown in full, shortened, or
 
 ## Settings
 
-Co-op settings live in `save\config.json` in the mod folder, under `"game"` unless a row says otherwise. Close the game before you edit the file. The game's own OPTION menu (screen, sound, controls) is Chronicle's: see its docs. Its **Co-op** page has the settings you can change while you play: **Character Swap Only Together** (`coop_swap_same_zone`) and **Transitions** (`coop_fast_transitions`), both player 1's: dimmed on the other players' page. The rest below are only in the file.
+Co-op settings live in `save\config.json` in the mod folder, under `"game"` unless a row says otherwise. Close the game before you edit the file. The game's own OPTION menu (screen, sound, controls) is Chronicle's: see its docs. Its **Co-op** page has the settings you can change while you play: **Character Swap Only Together** (`coop_swap_same_zone`), **Revive From Anywhere** (`coop_revive_anywhere`), **Member Spots For All** (`coop_member_spots_any`) and **Transitions** (`coop_fast_transitions`), all player 1's: dimmed on the other players' page. The rest below are only in the file.
 
 When you join someone, you play by the **host's** value for the settings marked *host's* for that session. Your own file isn't changed.
 
@@ -313,6 +313,7 @@ In co-op every player always has their own item bag and gilda, their own camera 
 | Setting | Default | What it does |
 |---|---|---|
 | `coop_swap_same_zone` *(host's; Options > Co-op > Character Swap Only Together)* | `false` | `true`: you can only trade characters while you're both in the same area; asking from another area is refused with a note on your screen. `false`: trade from anywhere. |
+| `coop_member_spots_any` *(host's; Options > Co-op > Member Spots For All)* | `false` | `true`: a member's switches open for anyone once that member has joined the party: Ruby's to any special or shot of her floor's element (the weapon's strongest element), Goro's to any special or shot, Ungaga's to any ranged shot (Xiao's, Ruby's, Osmond's or his own); their hints read as that member's. `false`: only the member opens them, as in the game. |
 | `coop_fast_transitions` *(host's; Options > Co-op > Transitions)* | `false` | `true` (**Fast**): house doors, area cards and the other fades and black screens between places are as short as they can be. Character and world animations, like walking into a dungeon floor, keep their length. `false` (**Normal**): as the game has them. Single player too. |
 | `debug_mode` *(host's)* | `false` | `true`: turns on the game's debug features: its developer menu, the **debug start picker** (L3 and R3 together on player 1's pad: pick any town or dungeon floor to start in; saving stays off after a start from it) and the **Dran's Feather cheat** (hold L1 and R1, then press Select and Triangle: you get a Dran's Feather in quick slot 1). Meant for testing: leave it `false` for normal play. |
 

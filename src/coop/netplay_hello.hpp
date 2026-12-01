@@ -73,7 +73,7 @@ struct NetplayHello {
     std::uint8_t  player_damage;
     std::uint8_t  own_bags; // (retired by coopoptions: always 0, every player's bag their own)
     std::uint8_t  revive_powder; // coop-revive: the Revive Powder rule as it is in effect (DC_COOP_REVIVE_POWDER)
-    std::uint8_t  story_gather;  // bits 0 and 1 retired (coop-gatherpicker; were story gather, gate picker); coop-eventslots: not game.coop_fishing_shared (bit 2); bits 3 and 4 retired (coopoptions); trade3: game.coop_swap_same_zone (bit 5)
+    std::uint8_t  story_gather;  // bits 0 and 1 retired (coop-gatherpicker; were story gather, gate picker); coop-eventslots: not game.coop_fishing_shared (bit 2); bits 3 and 4 retired (coopoptions); trade3: game.coop_swap_same_zone (bit 5); coop-transitions bit 6; coop-downrevive bit 7; G15: game.coop_member_spots_any (bit 0)
     // coop-lobby: this copy's lobby identity (game.netplay_player_id), so a rejoin gets its seat back (protocol 12).
     std::uint64_t player_id;
     // release2 (protocol 21, train 56's one bump): the disc release this copy's game data comes from (NetplayHelloRegion).
