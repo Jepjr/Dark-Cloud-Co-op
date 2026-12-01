@@ -78,6 +78,7 @@ COOP_STATE("seats", .order = 270, .slot = coop::state::kSlotEvery,
            .sum_when = [] { return (SeatsOn() || StarCopiesAt(g_link.tick)) && !g_sum_without_seats; }, .sum = SeatsHash, .part = &g_parts.seats);
 
 } // namespace
+void CoopEventSlotsTestSay(long long tick, const char *how, int player); // coop_eventslots.cpp (tests)
 namespace netplay_internal {
 
 // coop-p2body: every part of stage 2 (the partner) on this copy, field by field, so two copies' lines show which one parts.
@@ -88,6 +89,17 @@ void ReplayStageTwoSay(std::int64_t tick, const char *how) {
                  g_parts.partner[1], g_parts.partner[2], g_parts.partner_chara, g_parts.partner_down, g_parts.partner_choice, (unsigned) g_parts.partner_left,
                  g_parts.partner_revive, g_parts.held_out, g_parts.hand_motion, g_parts.hand_time, g_parts.town_modes, g_parts.pond, g_parts.in_menu,
                  g_parts.present, g_parts.seats);
+    // coop-replayself (tests): each slot's own sum and every registry block's, so a replay's line and the host's lockstep line at one tick
+    // name the block stage 2 parts on
+    std::fprintf(stderr, "catchup: replay sum at tick %lld (%s, player %d), slot sums %08x %08x %08x %08x %08x %08x indoors %g (%a %a %a) town (%a %a %a)\n",
+                 (long long) tick, how, g_link.player, g_parts.slot_sums[0], g_parts.slot_sums[1], g_parts.slot_sums[2], g_parts.slot_sums[3],
+                 g_parts.slot_sums[4], g_parts.slot_sums[5], g_parts.indoor[0], g_parts.indoor[1], g_parts.indoor[2], g_parts.indoor[3], g_parts.town[0],
+                 g_parts.town[1], g_parts.town[2]);
+    char what[96];
+
+    std::snprintf(what, sizeof what, "catchup: replay sum (%s, player %d) registry sums", how, g_link.player);
+    coop::state::SayRawParts(what, (long long) tick, g_parts.raw, g_parts.raw_count);
+    CoopEventSlotsTestSay((long long) tick, how, g_link.player);
 }
 
 // The joiner's replay, at its checksum of tick: the host's of the same tick, if the recording has it: alike, or the first stage that differs.

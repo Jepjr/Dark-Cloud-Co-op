@@ -316,6 +316,29 @@ std::uint32_t ParkedSum(int k) {
     return sum.value;
 }
 COOP_SHARED_SUM(g_parked, ParkedSum);
+} // namespace
+
+// coop-replayself (tests: the parts lines, DC_NETPLAY_TEST_PARTS_TICKS): each player's parked record field by field, its pad as bytes, so a
+// replay's line and the host's at one tick name the field that parts (ParkedSum's)
+void CoopEventSlotsTestSay(long long tick, const char *how, int player) {
+    for (int k = 0; k < coop::kMaxPlayers; k++) {
+        const Parked        &p = g_parked[k];
+        const unsigned char *pad = reinterpret_cast<const unsigned char *>(&p.pad);
+        std::string          bytes;
+
+        for (std::size_t i = 0; i < sizeof p.pad; i++) {
+            static const char hex[] = "0123456789abcdef";
+            bytes += hex[pad[i] >> 4];
+            bytes += hex[pad[i] & 15];
+        }
+        std::fprintf(stderr, "coop-eventslots: test: parked at tick %lld (%s, player %d): slot %d on %d event %d tick %lld cross %d camera %d steps %d "
+                             "queued %d pressed %lld pad %s\n",
+                     tick, how, player, k + 1, p.on ? 1 : 0, p.event, p.tick, p.cross_was ? 1 : 0, p.camera_made ? 1 : 0, p.steps, p.queued, p.pressed,
+                     bytes.c_str());
+    }
+}
+
+namespace {
 Buffers g_buffers[coop::kMaxPlayers];
 Buffers g_town_buffers; // the town's, while a live own event uses a player's arena
 // (R2 5d, Jep 11-28: an address is no meaning the copies share; DC_COOP_MUTATE=raw_pointer_sums (twin, the golden trace's switch): raw bytes, as before): an arena by what it holds (its use, its limit, where its base stands past its buffer), not where it is.

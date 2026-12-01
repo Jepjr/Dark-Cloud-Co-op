@@ -6322,7 +6322,21 @@ static void MergeTogether(std::int64_t tick, std::chrono::steady_clock::time_poi
 // shown, on that copy alone). The merge alone, not the whole worlds tick (that replayed player 2's own pending door Cross on her copy).
 // DC_COOP_MUTATE=star_replay_partner_apart (twin, coop_core's and coop_town's reads both): on the next worlds tick, as before.
 void CoopWorldsJoinedGroupApplied(std::int64_t tick) {
-    if (!On() || MyRole() == LinkRole::None || !g_state.apart || !NetplayJoinsRunningSet() || NetplayHostRelaysOnly() || coop::Mutated("star_replay_partner_apart")) {
+    if (!On() || MyRole() == LinkRole::None || !NetplayJoinsRunningSet() || NetplayHostRelaysOnly() || coop::Mutated("star_replay_partner_apart")) {
+        return;
+    }
+    // coop-replayself (test_sixsplit's split-in-join row: players 5 and 6's replays parted at their state set's own tick, in player 1's parked
+    // record): a joiner not apart (a fresh copy, never split from anyone) came here down too, and its worlds came up only at its first
+    // NetplayTick, after the apply frame's step: that step (the set's tick, which the group stepped linked together) ran "not together" on
+    // the joiner alone, and every rule kept for together skipped it there (the parked step: player 1's held Cross let go and read again a
+    // tick late, stamped T + 1; its per-player checks' message slots, g_sys_made, not made). Up from the apply, as an apart joiner's merge is. DC_WORLDS_MUTATE=star_apply_up_late (twin): up at its first tick, as before.
+    if (!g_state.apart) {
+        if (!g_state.up && !Mutated("star_apply_up_late")) {
+            g_state.up = true;
+            g_state.was_linked = NetplayPartnerLinked();
+            g_state.tick = tick;
+            Log("the group's state set applied: this copy's worlds up at its apply, before its first replayed tick's step");
+        }
         return;
     }
     g_state.up = true;
