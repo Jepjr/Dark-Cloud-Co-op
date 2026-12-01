@@ -8,6 +8,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
+#include <string>
 #include <array>
 #include <chrono>
 #include <new>
@@ -2150,7 +2152,9 @@ void GameTexturesSaid(const char *when) {
     int           count = 0, blocks_seen = 0;
     bool          seen[kTextureBlockCount] = {};
     for (const CTexture &texture : TexManager.textures) {
-        if (texture.name[0] == 0 || PlayBlock(texture.block)) {
+        // (coop-lobbytex: "itempack" left out: the HUD's item cells, a page the game itself fills again with the quick slots' icons as a
+        // menu closes (BtItemListCashFlag); G13's Norune row moved with it, with the lobby closed as well as open)
+        if (texture.name[0] == 0 || PlayBlock(texture.block) || std::strcmp(texture.name, "itempack") == 0) {
             continue;
         }
         std::uint64_t h = 0xcbf29ce484222325ull;
@@ -2164,6 +2168,14 @@ void GameTexturesSaid(const char *when) {
         // (all: without the palettes: a floor's own palettes cycle as it plays (Seda's floor, 11-21: its hash moved with no lobby open);
         // the item cache's and the Atla's with them: nothing there cycles)
         mix(all, &h, sizeof h);
+        // (coop-lobbytex: the one that moved since the last read, by name: a test's red says which texture, not a hash alone)
+        static std::map<std::string, std::uint64_t> last;
+        const std::string key = std::string(texture.name, strnlen(texture.name, sizeof texture.name)) + "@" + std::to_string(texture.block);
+        if (const auto it = last.find(key); it != last.end() && it->second != h) {
+            std::fprintf(stderr, "lobby-models: the game's texture %s (block %d, %dx%d) changed since the last read (%s)\n", texture.name, texture.block,
+                         texture.width, texture.height, when);
+        }
+        last[key] = h;
         const std::size_t clut = texture.bpp == 4 ? 16 * 4 : texture.bpp == 8 ? 256 * 4 : 0;
         if (texture.clut != nullptr && clut > 0) {
             mix(h, texture.clut, clut);
