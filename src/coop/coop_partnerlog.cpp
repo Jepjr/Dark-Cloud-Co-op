@@ -3,6 +3,9 @@
 
 #include <algorithm>
 #include <chrono>
+#include <condition_variable>
+#include <mutex>
+#include <thread>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
@@ -27,6 +30,8 @@
 #  include <sys/stat.h>
 #  include <unistd.h>
 #endif
+
+int TestEnvInt(const char *name, int fallback); // coop_core.cpp
 
 namespace {
 
@@ -89,7 +94,6 @@ struct Receiver {
     std::uint32_t run = 0;
     std::uint64_t held = 0;
     std::uint64_t written = 0; // coop-catchupdrop: bytes of the other copy's log written in this game, all runs (the give-up hook's)
-    std::FILE    *file = nullptr;
 } g_in;
 COOP_LOCAL(g_in, "this copy's partner log files");
 
@@ -239,25 +243,86 @@ void SendAck(std::uint32_t run) {
     NetSocketSend(&ack, sizeof ack);
 }
 
-void Write(const char *text, std::size_t size) {
-    if (g_in.file == nullptr) {
+// v03pt2 G9d (test_groups' story door, 1 in ~7 on PC-02: player 2 never asked): the other copy's log goes to its file on a thread of its
+// own. The game thread wrote it in its receive pass, the first piece making the file (the earlier games' files moved up, then a fresh
+// one): on PC-02's scanned disk that turn took 3 s (1188 ms in DCO-474's case), player 2's tick stood still under it, the host held it from
+// a tick its copy had played past, and its copy gave the link up and joined again by catch-up after the door's ask. Now the receive pass
+// only queues the bytes; the writer makes the file and writes and flushes them (at once: a crash keeps what came), and netplay's exit
+// stops it before the teardown (PartnerLogStop). DC_NETPLAY_MUTATE=partnerlog_writes_inline (twin): on the game thread, as before.
+// (DC_NETPLAY_TEST_PARTNERLOG_OPEN_MS=N, tests: the file's making takes N ms more, as the scanned disk's did.)
+struct Writer {
+    std::mutex              lock;
+    std::condition_variable wake;
+    std::string             pending;
+    bool                    stop = false;
+    std::thread             thread;
+    std::FILE              *file = nullptr;
+} g_writer;
+COOP_LOCAL(g_writer, "this copy's partner log files (its writer thread)");
+
+void WriteNow(const char *text, std::size_t size) {
+    if (g_writer.file == nullptr) {
         // The first lines this game takes: the earlier games' files move up one (partner-log.1.txt the last one's).
         namespace fs = std::filesystem;
         const fs::path  folder = PathsSaveRoot();
         std::error_code error;
 
+        if (static const int slow = TestEnvInt("DC_NETPLAY_TEST_PARTNERLOG_OPEN_MS", 0); slow > 0) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(slow));
+        }
         fs::remove(folder / ("partner-log." + std::to_string(kKeepFiles) + ".txt"), error);
         for (int i = kKeepFiles - 1; i >= 1; i--) {
             fs::rename(folder / ("partner-log." + std::to_string(i) + ".txt"), folder / ("partner-log." + std::to_string(i + 1) + ".txt"), error);
         }
         fs::rename(folder / "partner-log.txt", folder / "partner-log.1.txt", error);
-        g_in.file = std::fopen((folder / "partner-log.txt").string().c_str(), "wb");
-        if (g_in.file == nullptr) {
+        g_writer.file = std::fopen((folder / "partner-log.txt").string().c_str(), "wb");
+        if (g_writer.file == nullptr) {
             return;
         }
     }
-    std::fwrite(text, 1, size, g_in.file);
+    std::fwrite(text, 1, size, g_writer.file);
+    std::fflush(g_writer.file); // on disk at once: a crash of this copy keeps what came
+}
+
+void WriterMain() {
+    std::string batch;
+
+    for (;;) {
+        {
+            std::unique_lock<std::mutex> hold(g_writer.lock);
+
+            g_writer.wake.wait(hold, [] { return g_writer.stop || !g_writer.pending.empty(); });
+            if (g_writer.pending.empty() && g_writer.stop) {
+                return;
+            }
+            batch.swap(g_writer.pending);
+        }
+        WriteNow(batch.data(), batch.size());
+        batch.clear();
+    }
+}
+
+bool Inline() {
+    static const bool inline_writes = NetplayMutated("partnerlog_writes_inline");
+    return inline_writes;
+}
+
+void Write(const char *text, std::size_t size) {
     g_in.written += size;
+    if (Inline()) {
+        WriteNow(text, size);
+        return;
+    }
+    std::lock_guard<std::mutex> hold(g_writer.lock);
+
+    if (g_writer.stop) {
+        return; // (past netplay's exit: nothing more is written)
+    }
+    g_writer.pending.append(text, size);
+    if (!g_writer.thread.joinable()) {
+        g_writer.thread = std::thread(WriterMain);
+    }
+    g_writer.wake.notify_one();
 }
 
 void TakeData(const Data &data) {
@@ -294,9 +359,6 @@ void TakeData(const Data &data) {
 
         Write(reinterpret_cast<const char *>(data.bytes) + skip, (std::size_t) (data.length - skip));
         g_in.held = data.offset + data.length;
-        if (g_in.file != nullptr) {
-            std::fflush(g_in.file); // on disk at once: a crash of this copy keeps what came
-        }
     }
     SendAck(data.run);
 }
@@ -396,6 +458,24 @@ void PartnerLogTick() {
         g_out.tokens -= data.length;
         g_out.next += data.length;
     }
+}
+
+bool PartnerLogStop() {
+    {
+        std::lock_guard<std::mutex> hold(g_writer.lock);
+
+        g_writer.stop = true;
+    }
+    g_writer.wake.notify_one();
+    if (!g_writer.thread.joinable()) {
+        return false;
+    }
+    g_writer.thread.join();
+    if (g_writer.file != nullptr) {
+        std::fclose(g_writer.file);
+        g_writer.file = nullptr;
+    }
+    return true;
 }
 
 std::uint64_t PartnerLogTakenBytes() {

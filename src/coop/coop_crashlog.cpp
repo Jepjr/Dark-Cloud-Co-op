@@ -44,11 +44,54 @@ LONG CALLBACK CrashLog(EXCEPTION_POINTERS *info) {
     }
     // The faulting thread's own stack (CaptureStackBackTrace walks the handler's, which stops at the dispatcher): words on
     // it that point into the exe, the return addresses among them (the first is a leaf function's caller).
+    // v03pt2 G9d (an exit's access violation at a system DLL address, no exe frame: test_six6's bread row): the module the address is in,
+    // loaded or one unloaded already (ntdll's unload trace: a thread run on in a DLL its owner freed), and the thread's start.
+    std::fprintf(stderr, "\ncrashlog: fault module: ");
+    {
+        HMODULE module = nullptr;
+        char    name[260] = "";
+
+        if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<const char *>(address),
+                               &module) &&
+            GetModuleFileNameA(module, name, sizeof name) > 0) {
+            std::fprintf(stderr, "loaded %s+0x%llx", name, (unsigned long long) (address - reinterpret_cast<ULONG_PTR>(module)));
+        } else {
+            struct UnloadEvent {
+                PVOID  base;
+                SIZE_T size;
+                ULONG  sequence, stamp, checksum;
+                WCHAR  image[32];
+                ULONG  version[2];
+            };
+            using TraceFn = UnloadEvent *(NTAPI *) ();
+            const auto trace = reinterpret_cast<TraceFn>(reinterpret_cast<void *>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetUnloadEventTrace")));
+            const UnloadEvent *events = trace != nullptr ? trace() : nullptr;
+            bool               named = false;
+
+            for (int i = 0; events != nullptr && i < 64 && events[i].base != nullptr; i++) {
+                const auto at = reinterpret_cast<ULONG_PTR>(events[i].base);
+
+                if (address >= at && address - at < events[i].size) {
+                    std::fprintf(stderr, "UNLOADED %ls+0x%llx (unload #%lu)", events[i].image, (unsigned long long) (address - at), events[i].sequence);
+                    named = true;
+                }
+            }
+            if (!named) {
+                std::fprintf(stderr, "none known (unloads:");
+                for (int i = 0; events != nullptr && i < 64 && events[i].base != nullptr; i++) {
+                    std::fprintf(stderr, " %ls", events[i].image);
+                }
+                std::fprintf(stderr, ")");
+            }
+        }
+    }
     std::fprintf(stderr, "\ncrashlog: exe words on the stack:");
     const auto *stack = reinterpret_cast<const ULONG_PTR *>(info->ContextRecord->Rsp);
+    // (only up to the thread's stack base: a short worker stack read past its end faulted inside this handler, test_six6 11-30)
+    const auto  stack_base = reinterpret_cast<ULONG_PTR>(reinterpret_cast<NT_TIB *>(NtCurrentTeb())->StackBase);
     int         found = 0;
 
-    for (int i = 0; i < 512 && found < 24; i++) {
+    for (int i = 0; i < 512 && found < 24 && reinterpret_cast<ULONG_PTR>(stack + i + 1) <= stack_base; i++) {
         if (stack[i] >= base + 0x1000 && stack[i] - base < 0x400000) {
             std::fprintf(stderr, " +0x%llx", (unsigned long long) (stack[i] - base));
             found++;

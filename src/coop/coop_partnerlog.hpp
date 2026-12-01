@@ -22,3 +22,6 @@ bool PartnerLogReceive(std::uint32_t magic, const void *data, int size);
 
 // coop-catchupdrop: the bytes of the other copy's log written to partner-log.txt in this game so far.
 std::uint64_t PartnerLogTakenBytes();
+
+// v03pt2 G9d: netplay's exit (NetplayStopThreads): the partner log's writer thread flushes, stops and is joined; true if it ran.
+bool PartnerLogStop();

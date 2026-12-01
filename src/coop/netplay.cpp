@@ -4478,6 +4478,9 @@ void NetplayStopThreads() {
         if (NetplayHelloStop()) {
             say("exe hasher");
         }
+        if (PartnerLogStop()) {
+            say("partner log writer");
+        }
         std::fprintf(stderr, "netplay: exit: netplay's threads stopped and joined before the teardown: %s\n", stopped.empty() ? "none ran" : stopped.c_str());
     }
     std::fflush(stderr);
