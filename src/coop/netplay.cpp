@@ -4745,10 +4745,12 @@ void NetplayGoApart(const char *why, int mover) {
     }
     // (the guard: a joiner's replay never goes apart itself, its sender's split giving its join up first; said if one ever does: once a
     // link, its close below takes the link down)
+    // coop-replayguard: a LINT line, as the scope's (coop_core.cpp, R3 S11): under the test harness (DC_QA_STOP_FILE, every dcq copy) it is an
+    // assertion's, so dcq's CRASH pattern makes whatever row hits it red; the shipped exe says it plain.
     if (g_catch.active && g_solo.replay) {
-        std::fprintf(stderr, "netplay: REPLAY APART: this copy (player %d) goes apart inside its catch-up's replay (%s) at link tick %lld: its own "
+        std::fprintf(stderr, "%snetplay: LINT: REPLAY APART: this copy (player %d) goes apart inside its catch-up's replay (%s) at link tick %lld: its own "
                              "player's apart rules would step its sender's world\n",
-                     g_link.player, why, (long long) g_link.tick);
+                     TestEnv("DC_QA_STOP_FILE") != nullptr ? "assertion failed: " : "", g_link.player, why, (long long) g_link.tick);
     }
     g_apart_mover = mover;
     NetSessionTo(NetSession::Apart, why); // coop-session
