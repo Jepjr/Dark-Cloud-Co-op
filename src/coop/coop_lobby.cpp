@@ -980,6 +980,25 @@ void StepGuestLocalPads() {
                 SendLocal(kBye, k);
                 l = State::GuestLocal{};
             } else if (down & kInputCross) {
+                // coop-v03pt2-g13e (same rules on every PC): a joining PC's Multiwindow pick opens its window now, as the host's PC's
+                // does (PickScreen): its own lobby joining the host, this seat given back for it to take. DC_LOBBY_MUTATE=window_at_start (twin).
+                if (l.screen_multi && !PlayingShown() && !Mutated("window_at_start")) {
+                    char                why[128] = "";
+                    const unsigned long pid = NetplayLobbyGuestOpenWindowPc(pad, l.identity, why, sizeof why);
+                    if (pid == 0) {
+                        SoundRefuse();
+                        Note(std::string("No window: ") + why);
+                        std::fprintf(stderr, "lobby: seat %d (this joining PC)'s Multiwindow: its window did not start: %s\n", l.seat + 1, why);
+                        continue;
+                    }
+                    SoundPick();
+                    std::fprintf(stderr, "lobby: seat %d (this joining PC)'s Multiwindow opens its window now (controller %d, pid %lu): a PC of its "
+                                         "own joins the host's lobby; the seat is given back\n", l.seat + 1, pad + 1, pid);
+                    SplitPadRelease(pad);
+                    SendLocal(kBye, k);
+                    l = State::GuestLocal{};
+                    continue;
+                }
                 SoundPick();
                 l.screen_ask = false;
                 l.hover = NextFree(l.seat, 0, 1);

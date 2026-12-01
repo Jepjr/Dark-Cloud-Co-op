@@ -481,6 +481,7 @@ void        NetplayLobbyHandOff(int seat, int host_pad, int pad, std::uint64_t i
 // coop-splitscreen (a test's hang): this copy's keepalive says nothing for ms from now, as a copy frozen whole.
 void        NetplayTestFreezeKeepalive(int ms);
 void        NetplayLobbyHandOffSplit(int seat, int host_pad, int pad, std::uint64_t identity, const char *session, int view);
+unsigned long NetplayLobbyGuestOpenWindowPc(int pad, std::uint64_t identity, char *why, unsigned long why_size); // coop-v03pt2-g13e
 const char *NetplayLobbyCode();
 int         NetplayLobbyPort();
 bool        NetplayLobbyUpnpWanted();

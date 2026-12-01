@@ -5050,6 +5050,19 @@ int NetplayPadOfDevice(const std::string &device) {
 // that hosts (player 1) while it plays alone (no link up), listening for its joiner.
 // coop-sixseats (step 4): a joining PC's local seats' copies: started as the host's are, each joining the host this copy joins (not
 // 127.0.0.1). Refused on the host (its own NetplayLobbyHandOffsNow) and on a copy not joining.
+// coop-v03pt2-g13e (same rules on every PC): a joining PC's Multiwindow pick opens its window now, joining the host this copy joined
+// (NetplayLocalSpawnWindowPc, as the host's PC's pick does).
+unsigned long NetplayLobbyGuestOpenWindowPc(int pad, std::uint64_t identity, char *why, unsigned long why_size) {
+    if (g_role != 2 || g_join_peer.empty()) {
+        std::snprintf(why, why_size, "%s", g_role != 2 ? "this copy is not a joiner" : "no host address to join");
+        return 0;
+    }
+    g_spawn_join = g_join_peer;
+    const unsigned long pid = NetplayLocalSpawnWindowPc(NetplayActivePad(), pad, identity, why, why_size);
+    g_spawn_join.clear();
+    return pid;
+}
+
 bool NetplayLobbyGuestHandOffsNow(char *why, unsigned long why_size) {
     if (g_role != 2 || g_join_peer.empty()) {
         std::snprintf(why, why_size, "%s", g_role != 2 ? "this copy is not a joiner" : "no host address to join");

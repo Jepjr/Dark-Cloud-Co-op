@@ -215,7 +215,9 @@ unsigned long NetplayLocalSpawn(int player1_pad, char *why, unsigned long why_si
 
     vars[7].value = !handed_device.empty() ? handed_device.c_str() : nullptr;
     vars[8].value = !claim_device.empty() ? claim_device.c_str() : nullptr;
-    const std::string window_pc = "w" + std::to_string(g_handed_pad + 1);
+    // (coop-v03pt2-g13e: named under this copy's own PC's name, so a joining PC's windows are its own: never another PC's window's)
+    const char       *own_pc = std::getenv("DC_LOBBY_WINDOW_PC") != nullptr ? std::getenv("DC_LOBBY_WINDOW_PC") : std::getenv("DC_LOBBY_TEST_PC");
+    const std::string window_pc = (own_pc != nullptr ? std::string(own_pc) + "_" : std::string()) + "w" + std::to_string(g_handed_pad + 1);
     vars[10].value = g_window_pc ? window_pc.c_str() : nullptr;
     std::fprintf(stderr, "netplay: local: player 2's copy gets controller %d (%s), player 1 keeps controller %d (%s)\n", g_handed_pad + 1,
                  handed_device.empty() ? "no device name" : handed_device.c_str(), player1_pad + 1, claim_device.empty() ? "no device name" : claim_device.c_str());
