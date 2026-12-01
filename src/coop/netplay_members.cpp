@@ -205,7 +205,12 @@ void CopiesSet(std::uint8_t copies, std::int64_t since, int how) {
         }
     }
     g_test_copies_back[0] = std::popcount(copies);
-    if (copies == 0x3F && g_test_six_from < 0) {
+    // (coop-sixrows, Jep 12-01: "six" is all the run's copies, DC_NETPLAY_TEST_PLAYERS of them, six by default: the 3+3 family's rows at
+    // fewer copies anchor on their own whole set)
+    static const int  all_players = std::clamp(TestEnvInt("DC_NETPLAY_TEST_PLAYERS", 6), 2, 6);
+    static const auto all_copies = (std::uint8_t) ((1u << all_players) - 1u);
+
+    if (copies == all_copies && g_test_six_from < 0) {
         g_test_six_from = since;
         std::fprintf(stderr, "netplay: test: all six copies in one lockstep from link tick %lld\n", (long long) since);
     }
