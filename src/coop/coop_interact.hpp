@@ -137,6 +137,19 @@ bool CharaSpotHis(int script_no); // coop-xiaogap: player 1's Cross at a charact
 void           SpotJumpPoseFor(int player, CCharacter *body);
 CCameraFollow *SpotJumpCamera();
 bool           SpotJumpCameraOn();
+// coop-v03pt2-g16 (#16): Xiao's gap jumped by a player who is not Xiao (game.coop_member_spots_any): a Xiao stand-in plays the jump
+// (coop_party.cpp GapStandInTick/GapStandInDraw), posed from the run (SpotStandInPose); the user's body hidden till the landing.
+struct SpotStandIn {
+    char  scene_file[64];
+    char  body_cfg[24];
+    bool  moving;
+    int   motion;
+    int   tick;
+    float pos[4];
+    float yaw;
+};
+bool SpotBodyHidden(int player);
+bool SpotStandInPose(int player, SpotStandIn *out);
 void           SpotJumpViewEnd();
 int            SpotJumpHudY(int y, bool map_shown); // the HUD's place for this draw (coop_fullmenu.cpp FullMenuHudY)
 // coop-gapmark: whether an interaction mark ("!", which: whose, for the trace) is drawn on this copy now: none through this copy's

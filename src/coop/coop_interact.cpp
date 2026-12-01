@@ -3733,6 +3733,11 @@ struct DoorRun {
     float         body_rot = 0.0f;
     sceVu0FVECTOR scene_pos = {};
     float         scene_rot = 0.0f;
+    // coop-v03pt2-g16 (#16, Jep 12-01): Xiao's gap jumped by a player who is not Xiao (game.coop_member_spots_any, Xiao joined): the run
+    // answers as Xiao (member 1), user_member the user's own; the user's body hidden on every copy and moved across unseen while a Xiao
+    // stand-in (each copy's own model, posed from this run alone: SpotStandInPose) plays the jump, shown again where Xiao lands.
+    bool          stand_in = false;
+    int           user_member = -1;
 };
 
 // coop-xiaogap: how a spot's jump looks beside the game, while the cutscene (the game's one scene engine) is not played (Jep's call,
@@ -3783,6 +3788,7 @@ std::uint32_t DoorSum(int k) {
     sum.Add(d.world_rot), sum.Add(d.world_local), sum.Add(d.arc), sum.Add(d.arc_tick), sum.Add(d.arc_from), sum.Add(d.arc_to);
     sum.Add(d.scene_file), sum.Add(d.body_cfg), sum.Add(d.rig_cfg), sum.Add(d.motion), sum.Add(d.moving), sum.Add(d.cam), sum.Add(d.motion_tick);
     sum.Add(d.body_pos), sum.Add(d.body_rot), sum.Add(d.scene_pos), sum.Add(d.scene_rot);
+    sum.Add(d.stand_in), sum.Add(d.user_member); // coop-v03pt2-g16
     if (Mutated("doors_raw_sum")) {
         state::Fnv raw;
 
@@ -4646,6 +4652,9 @@ bool LoadGapMotions(int player, const DoorRun &door) {
     if (body == nullptr || body->frame == nullptr || door.body_cfg[0] == '\0' || player < 1 || player > kMaxPlayers) {
         return false;
     }
+    if (door.stand_in) { // coop-v03pt2-g16: Xiao's motions go on her stand-in (coop_party.cpp GapStandIn), never on another member's body
+        return true;
+    }
 
     GapPack &p = g_gap_pack[player];
 
@@ -4687,6 +4696,10 @@ void SpotJumpPose(int player, CCharacter *body) {
                          body->motion_no);
             SpotJumpPoseEnd(player);
         }
+        return;
+    }
+
+    if (door.stand_in) { // coop-v03pt2-g16: the user's own body keeps its own motion, hidden (the stand-in plays the jump)
         return;
     }
 
@@ -5338,6 +5351,16 @@ bool XiaoGapGated(const CDungeonEventData *state, int member, int player) {
     return true;
 }
 
+// coop-v03pt2-g16 (#16, Jep 12-01 'start #16'; design G11-estimate16.md B): with the host's game.coop_member_spots_any on, a player who is
+// not Xiao jumps Xiao's gap once Xiao has joined the story (game flag 18): the gap's own program runs as Xiao's (its _GET_NOW_USER_ID
+// answers 1), Xiao's own jump plays on a Xiao stand-in in the user's place, the user's body hidden through it (every copy, from shared
+// state: the option is the host's, the flag the game's). Before Xiao joins, or with the option off: retail's refusal, as before.
+// DC_COOP_MUTATE=gap_standin_off (twin): never, retail's refusal.
+static bool GapStandInApplies(const CDungeonEventData *state, int member) {
+    return state != nullptr && state->event != nullptr && std::strncmp(state->event->name, "chr1_", 5) == 0 && member >= 0 && member != 1 &&
+           MemberSpotsAny(1) && SaveData != nullptr && SaveData->GetGameFlag(kXiaoJoinedFlag) != 0 && !Mutated("gap_standin_off");
+}
+
 // Player's Cross at a character spot: its program beside the game, as its user (member); nobody else held or moved. True when it
 // took the Cross (started, or the user's run already on).
 // coop-six6: players 3-6 too (any body's, in its BodyScope: Interact's), as player 2's. DC_COOP_MUTATE=spot_p2_only (twin): players 1 and 2 alone.
@@ -5355,6 +5378,7 @@ bool CharaSpotStart(int player, CDungeonEventData *state, int member) {
 
     DoorRun              &door = g_doors[player - 1];
     const RS_PROG_HEADER *prog = DoorProg();
+    const bool            stand_in = GapStandInApplies(state, member); // coop-v03pt2-g16
 
     // A switch's Cross (a hit marker's help): retail marks it done for its own member (Cross again then does nothing for that member).
     if (state->event->chara_no != -1 && member == state->event->chara_no) {
@@ -5370,7 +5394,9 @@ bool CharaSpotStart(int player, CDungeonEventData *state, int member) {
     }
     door.on = true;
     door.spot = true;
-    door.member = member;
+    door.member = stand_in ? 1 : member; // (coop-v03pt2-g16: the gap's program asks for Xiao)
+    door.stand_in = stand_in;
+    door.user_member = member;
     door.help = true; // (a Cross: retail's chara_help)
     door.action = 1;
     door.slot = (int) (state - NowEventMan->event);
@@ -5386,7 +5412,11 @@ bool CharaSpotStart(int player, CDungeonEventData *state, int member) {
     door.vm.prog = const_cast<RS_PROG_HEADER *>(prog);
     door.vm.code = reinterpret_cast<char *>(door.vm.prog) + prog->code;
     std::fprintf(stderr, "coop: player %d's Cross at character spot %s (script %d) as member %d: its script beside the game (task %d)\n", player,
-                 state->event->name, state->event->script_no, member, (int) gameTask);
+                 state->event->name, state->event->script_no, door.member, (int) gameTask);
+    if (stand_in) {
+        std::fprintf(stderr, "coop: player %d (member %d) jumps Xiao's gap %s as Xiao: a Xiao stand-in plays the jump, their body hidden till the landing\n",
+                     player, member, state->event->name);
+    }
     std::fflush(stderr);
 
     const char *why = nullptr;
@@ -5428,7 +5458,9 @@ bool CharaSpotHis(int script_no) {
         gameTask = GAME_TASK_PLAY;
         return true;
     }
-    if (Mutated("p1_jump_task") || !CoopWorldsTogether() || !NetplayHasPlayer()) {
+    // coop-v03pt2-g16: a stand-in jump is never retail's script task (it would play Xiao's jump on his own member's body): beside the game
+    // alone or apart too.
+    if ((Mutated("p1_jump_task") || !CoopWorldsTogether() || !NetplayHasPlayer()) && !GapStandInApplies(best, UserStatus->cur_chara)) {
         return false; // (alone, or apart: retail's own script task holds nobody else)
     }
     gameTask = GAME_TASK_PLAY;
@@ -8387,6 +8419,55 @@ int SpotJumpHudY(int y, bool map_shown) {
 
 void SpotJumpPoseFor(int player, CCharacter *body) {
     SpotJumpPose(player, body);
+}
+
+// coop-v03pt2-g16: the player's run is a stand-in jump not landed yet: their body is drawn nowhere (body, weapon, shadow), every copy.
+// DC_COOP_MUTATE=gap_body_shown (twin): drawn as ever.
+static bool StandInRunOn(int player) {
+    if (player < 1 || player > kMaxPlayers) {
+        return false;
+    }
+    const DoorRun &door = g_doors[player - 1];
+
+    return door.on && door.spot && door.stand_in && !door.landed;
+}
+
+bool SpotBodyHidden(int player) {
+    return StandInRunOn(player) && !Mutated("gap_body_shown");
+}
+
+// coop-v03pt2-g16: the Xiao stand-in's pose for the player's stand-in jump, a function of the shared run alone (so a join mid-jump, or a
+// copy that loaded the stand-in late, poses it alike): before the jump's motion, where the user stands, as the user turns, standing (motion
+// 0); through it, where the sequence put the body (_ASQ_SET_POS/_ASQ_SET_ROT), the jump's motion at the run's motion tick. False when
+// the player has none.
+bool SpotStandInPose(int player, SpotStandIn *out) {
+    if (!StandInRunOn(player)) {
+        return false;
+    }
+    const DoorRun &door = g_doors[player - 1];
+
+    std::snprintf(out->scene_file, sizeof out->scene_file, "%s", door.scene_file);
+    std::snprintf(out->body_cfg, sizeof out->body_cfg, "%s", door.body_cfg);
+    out->moving = door.moving && door.motion >= 0;
+    out->motion = out->moving ? door.motion : 0;
+    out->tick = door.motion_tick;
+    if (out->moving) {
+        std::memcpy(out->pos, door.body_pos, sizeof out->pos);
+        out->yaw = door.body_rot;
+    } else {
+        BodyScope   user(PlayerSlot(player));
+        CCharacter *body = SpotBody(player);
+        sceVu0FVECTOR rot = {};
+
+        if (body == nullptr) {
+            return false;
+        }
+        body->GetPosition(out->pos);
+        body->GetRotation(rot);
+        out->yaw = rot[1];
+    }
+    out->pos[3] = 1.0f;
+    return true;
 }
 
 // coop-gapmark (the developer's rc4 playtest: "when Xiao jumps across a gap, she can still see the interact exclamation point hovering in

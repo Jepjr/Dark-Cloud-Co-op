@@ -5418,6 +5418,9 @@ bool CoopPlayerShown() {
     if (EntranceLeadHidden() || (g_swap_stand_in.on && FloorIntro())) { // (option C: his stand-in drawn in his place on his lagged way)
         return false;
     }
+    if (SpotBodyHidden(1)) { // coop-v03pt2-g16: his Xiao stand-in jumps Xiao's gap in his place (body and shadow hidden, every copy)
+        return false;
+    }
     if (BtActStatus.player_visible != 0) {
         return true;
     }

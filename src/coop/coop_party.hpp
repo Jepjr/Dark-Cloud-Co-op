@@ -87,6 +87,7 @@ bool ReloadWeapon();
 void DrawnMembersPlayer(bool drawn);
 void DrawnMembersBody(int player, int member);
 void DrawnMembersStandIn(int member);
+void DrawnMembersGapStandIn(int player); // coop-v03pt2-g16: a stand-in gap jump's Xiao drawn in that player's place
 void DrawnMembersReport();
 void GrantStandInWeapon(int chara);
 // coop-fx51b (tests): DC_COOP_TEST_STANDIN_REGRANT=1, after a state fixture was put back (netplay.cpp's StateFileFrameStart).
@@ -107,6 +108,11 @@ void SeatOpeningsStateSetApplied();
 void DrawBlocksSnapshotApplied();
 // coop-joinvisuals: on the tick, her member's stand-in model loaded for her floor's entrance, or put away after it.
 void EntryStandInTick();
+// coop-v03pt2-g16 (#16): the Xiao stand-in of a stand-in gap jump (coop_interact.cpp SpotStandInPose): loaded and put away on the tick,
+// drawn in each jumper's place (CoopDrawShadow), its block out at a state set's apply.
+void GapStandInTick();
+void GapStandInDraw();
+void GapStandInSnapshotOut();
 // coop-entryshadow test measure (with DC_WORLDS_TEST_ENTRY_SHOT): the entrance stand-in's body and shadow as last posed.
 struct EntryStandInPoseInfo {
     int   frame = -1;          // its count among the stand-in's poses, -1 never

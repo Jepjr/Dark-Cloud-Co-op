@@ -1812,6 +1812,7 @@ bool Load(int chara) {
 // pixels at her copy's addresses. As the town does (CoopTownSnapshotTexturesOut / Applied): those entries out before the
 // registry is made again, her model loaded again after it. DC_COOP_MUTATE=partner_stale_tex (twin): left as it was.
 void PartnerSnapshotTexturesOut() {
+    GapStandInSnapshotOut(); // coop-v03pt2-g16
     BodyScope two(PlayerSlot(2)); // (R3 lane D, Jep 11-28: player 2's body, slot 1: its blocks are the game's fixed 0x34/0x35)
 
     if (Mutated("partner_stale_tex") || CurBody().chara == nullptr) {
@@ -2567,6 +2568,305 @@ void EntryStandInTick() {
         TexManager.DeleteTextureBlock(kStandInBlock);
         TexManager.CleanUpTextureList();
     }
+    GapStandInTick(); // coop-v03pt2-g16
+}
+
+// coop-v03pt2-g16 (#16, Jep 12-01; G11-estimate16.md B2): the Xiao stand-in of a stand-in jump at Xiao's gap (coop_interact.cpp
+// SpotStandInPose): Xiao's own body (base.cfg) with her weapon and the gap's jump motions (the run's _LOAD_CHARA pack, c04bjump), a model
+// of each copy's own (heap, its own texture block 165), loaded on the tick while any player's stand-in jump runs on this floor and put
+// away after. Nothing of it is game state: its pose is read each draw from the shared run alone (the run's tick), so every copy draws the
+// same jump, a copy joined mid-jump too (it loads the model on its first tick). Never Toan: it is always Xiao. One model serves every
+// jumper on the floor (posed and drawn for each in turn).
+namespace {
+
+constexpr int         kGapStandInBlock = 165; // (texture.hpp's kTextureBlockCount note)
+constexpr std::size_t kGapJumpBytes = 384u * 1024;
+constexpr int         kGapJumpQuads = 0x10000;
+
+struct GapStandIn {
+    CCharacter    *body = nullptr;
+    CCharacter    *weapon = nullptr;
+    bool           weapon_loaded = false;
+    CTexAnimeData *tex_anime = nullptr;
+    u_int         *pack = nullptr;
+    u_char        *model = nullptr;
+    CDataAlloc2<1> arena;
+    u_char        *jump_pack = nullptr;
+    u_char        *jump_model = nullptr;
+    CDataAlloc2<1> jump_arena;
+    bool           loaded = false;     // (Xiao's body, weapon and textures in its block)
+    char           jump[96] = {};      // (the jump pack and cfg its motions came from, "" none yet)
+    int            floor = -1000;
+    int            drawn = 0;
+    int            said_tick[kMaxPlayers + 1] = {};
+} g_gap_stand_in;
+COOP_LOCAL(g_gap_stand_in, "this copy's Xiao stand-in for a stand-in gap jump (heap model, drawn from the shared run)");
+
+bool GapStandInLoad() {
+    GapStandIn &g = g_gap_stand_in;
+
+    if (g.body == nullptr) {
+        g.body = new CCharacter();
+        g.tex_anime = new CTexAnimeData[64];
+        g.pack = reinterpret_cast<u_int *>(new (std::align_val_t{64}) u_char[kPackBytes]);
+        g.model = new (std::align_val_t{64}) u_char[static_cast<size_t>(kModelQuads) * 16];
+        g.jump_pack = new (std::align_val_t{64}) u_char[kGapJumpBytes];
+        g.jump_model = new (std::align_val_t{64}) u_char[static_cast<size_t>(kGapJumpQuads) * 16];
+    }
+    g.loaded = false;
+    g.jump[0] = '\0';
+
+    int size = 0;
+
+    if (LoadFile(const_cast<char *>(charaNameTbl[1]), g.pack, &size) == 0 || size <= 0 || size > kPackBytes) {
+        std::fprintf(stderr, "coop-gapstandin: cannot load %s\n", charaNameTbl[1]);
+        return false;
+    }
+    TexManager.DeleteTextureBlock(kGapStandInBlock);
+    TexManager.CleanUpBuffer();
+    TexManager.CleanUpTextureList();
+    g.arena.base = g.model;
+    g.arena.buffer = g.model;
+    g.arena.used = 0;
+    g.arena.limit = kModelQuads;
+
+    CCharacter *body = g.body;
+
+    body->Initialize();
+    for (int i = 0; i < 64; i++) {
+        g.tex_anime[i].Initialize();
+    }
+    body->InitializeTexAnime(g.tex_anime, 64);
+    body->LoadPackData2(g.pack, (char *) "base.cfg", &g.arena, kGapStandInBlock, &g.arena, 0);
+    coop::FacesPrepare(); // coop-faces
+    if (body->frame == nullptr) {
+        return false;
+    }
+
+    CFrameAttr attr;
+
+    attr.fog_enable = true;
+    attr.clip_enable = false;
+    attr.program_option = 0;
+    body->frame->SetAttr(attr, 1, 4);
+    body->FootSoundEnable(0);
+    body->EventEnable(0);
+    LoadWeaponInto(1, body, g.pack, g.arena, g.weapon, g.arena.used, kGapStandInBlock, g.weapon_loaded, "the gap stand-in's", true);
+    g.loaded = true;
+
+    int pictures = 0;
+
+    for (const CTexture &texture : TexManager.textures) {
+        pictures += texture.name[0] != 0 && texture.block == kGapStandInBlock ? 1 : 0;
+    }
+    std::fprintf(stderr, "coop-gapstandin: Xiao's stand-in loaded for a gap jump (block %d: %d pictures, weapon %s)\n", kGapStandInBlock, pictures,
+                 g.weapon_loaded ? "in hand" : "none");
+    return true;
+}
+
+// The run's jump motions (its _LOAD_CHARA(-1) cfg of its pack) put on the stand-in, as LoadGapMotions puts them on Xiao's own body.
+bool GapStandInJump(const SpotStandIn &pose) {
+    GapStandIn &g = g_gap_stand_in;
+    char        want[96];
+
+    if (pose.scene_file[0] == '\0' || pose.body_cfg[0] == '\0') {
+        return false;
+    }
+    std::snprintf(want, sizeof want, "%s|%s", pose.scene_file, pose.body_cfg);
+    if (std::strcmp(want, g.jump) == 0) {
+        return true;
+    }
+
+    int size = 0;
+
+    if (LoadFile(const_cast<char *>(pose.scene_file), reinterpret_cast<u_int *>(g.jump_pack), &size) == 0 || size <= 0 || size > (int) kGapJumpBytes) {
+        std::fprintf(stderr, "coop-gapstandin: cannot load %s\n", pose.scene_file);
+        return false;
+    }
+    g.jump_arena.base = g.jump_model;
+    g.jump_arena.buffer = g.jump_model;
+    g.jump_arena.used = 0;
+    g.jump_arena.limit = kGapJumpQuads;
+    g.body->LoadPackData(reinterpret_cast<u_int *>(g.jump_pack), const_cast<char *>(pose.body_cfg), &g.jump_arena, &g.jump_arena);
+    for (tagMOTION_TYPE *set : g.body->motion) { // (a body's motion never moves a camera)
+        if (set != nullptr && set != &g.body->motion_type) {
+            set->state.camera = nullptr;
+        }
+    }
+    std::snprintf(g.jump, sizeof g.jump, "%s", want);
+    std::fprintf(stderr, "coop-gapstandin: the stand-in takes %s of %s (%d quadwords)\n", pose.body_cfg, pose.scene_file, g.jump_arena.used);
+    return true;
+}
+
+void GapStandInPutAway() {
+    GapStandIn &g = g_gap_stand_in;
+
+    if (!g.loaded) {
+        return;
+    }
+    std::fprintf(stderr, "coop-gapstandin: Xiao's stand-in put away (drawn %d times)\n", g.drawn);
+    g.loaded = false;
+    g.jump[0] = '\0';
+    g.drawn = 0;
+    TexManager.DeleteTextureBlock(kGapStandInBlock);
+    TexManager.CleanUpTextureList();
+}
+
+// The stand-in posed for one jumper (before its draw): place, turn, the run's motion at its tick (as SpotJumpPose poses Xiao's own body).
+bool GapStandInPose(int player, const SpotStandIn &pose) {
+    GapStandIn &g = g_gap_stand_in;
+    CCharacter *body = g.body;
+
+    if (pose.moving && !GapStandInJump(pose)) {
+        return false;
+    }
+    body->frame->SetPosition(const_cast<float *>(pose.pos));
+    body->frame->SetRotation(0.0f, pose.yaw, 0.0f);
+    body->SetPosition(const_cast<float *>(pose.pos));
+    body->SetRotation(0.0f, pose.yaw, 0.0f);
+
+    int             index = -1;
+    tagMOTION_TYPE *set = body->GetMotionParam(pose.motion, &index, nullptr, nullptr, nullptr);
+
+    if (set == nullptr || set->motion_info == nullptr || index < 0) {
+        return false;
+    }
+    const MOTION_INFO &info = set->motion_info[index];
+    const float        time = pose.moving ? std::min((float) info.start + info.speed * (float) pose.tick, (float) info.end - 0.01f) : (float) info.start;
+
+    body->motion_no = pose.motion;
+    body->motion_flags = 2;
+    body->motion_speed = -1.0f;
+    set->state.motion_no = index;
+    set->state.playing_no = index;
+    set->state.blending = 0;
+    set->state.blend = 0.0f;
+    set->state.time = time;
+    body->Step();
+    for (int i = 0; body->cloth != nullptr && i < 8 && body->cloth[i] != nullptr; i++) {
+        body->cloth[i]->Clear(); // (one model for every jumper: its cloth put on at rest for each)
+    }
+    body->ClothStep(0);
+    body->ShadowStep();
+    if (g.weapon_loaded) {
+        g.weapon->Step();
+    }
+
+    // Test line (DC_COOP_TEST_GAP_TRACE): once a tick a jumper, the stand-in's pose: its frame, place, turn and the centre of its bones.
+    if (static const bool trace = TestEnvOn("DC_COOP_TEST_GAP_TRACE"); trace && pose.moving && g.said_tick[player] != pose.tick + 1) {
+        g.said_tick[player] = pose.tick + 1;
+
+        sceVu0FVECTOR at = {0.0f, 0.0f, 0.0f, 1.0f};
+        sceVu0FVECTOR zero = {0.0f, 0.0f, 0.0f, 1.0f};
+        CFrame       *stack[256];
+        int           n = 0;
+        int           bones = 0;
+
+        stack[n++] = body->frame->child;
+        while (n > 0) {
+            CFrame *f = stack[--n];
+
+            if (f == nullptr) {
+                continue;
+            }
+            sceVu0FVECTOR w;
+
+            f->GetWorldPosition(w, zero);
+            for (int k = 0; k < 3; k++) {
+                at[k] += w[k];
+            }
+            bones++;
+            if (n < 254) {
+                stack[n++] = f->brother;
+                stack[n++] = f->child;
+            }
+        }
+        for (int k = 0; k < 3 && bones > 0; k++) {
+            at[k] /= (float) bones;
+        }
+        std::fprintf(stderr, "coop-gapstandin: player %d tick %d motion %d time %.2f at (%.1f %.1f %.1f) turn %.3f bone (%.1f %.1f %.1f)\n", player, pose.tick,
+                     pose.motion, time, pose.pos[0], pose.pos[1], pose.pos[2], pose.yaw, at[0], at[1], at[2]);
+    }
+    return true;
+}
+
+} // namespace
+
+void GapStandInTick() {
+    bool        any = false;
+    SpotStandIn pose{};
+
+    for (int player = 1; player <= kMaxPlayers && !any; player++) {
+        any = SpotStandInPose(player, &pose);
+    }
+    if (!any || UserStatus == nullptr || CoopWorldsHereFloor() == -1000) {
+        GapStandInPutAway();
+        return;
+    }
+    const int floor = selectMapNo * 256 + UserStatus->cur_floor;
+    bool      block_there = false;
+
+    for (const CTexture &texture : TexManager.textures) {
+        block_there = block_there || (texture.name[0] != 0 && texture.block == kGapStandInBlock);
+    }
+    if (!g_gap_stand_in.loaded || !block_there || g_gap_stand_in.floor != floor) {
+        g_gap_stand_in.floor = floor;
+        GapStandInLoad();
+    }
+}
+
+// A state set's apply: its texture table is the sender's, so the stand-in's block goes and is loaded again on the next tick.
+void GapStandInSnapshotOut() {
+    if (g_gap_stand_in.loaded) {
+        g_gap_stand_in.loaded = false;
+        g_gap_stand_in.jump[0] = '\0';
+        TexManager.DeleteTextureBlock(kGapStandInBlock);
+        TexManager.CleanUpTextureList();
+    }
+}
+
+// Each copy's draw (CoopDrawShadow): the stand-in in every stand-in jumper's place, shadow and body (and her weapon).
+void GapStandInDraw() {
+    GapStandIn &g = g_gap_stand_in;
+
+    if (!g.loaded || g.body == nullptr || g.body->frame == nullptr) {
+        return;
+    }
+    for (int player = 1; player <= kMaxPlayers; player++) {
+        SpotStandIn pose{};
+
+        if (!SpotStandInPose(player, &pose) || !GapStandInPose(player, pose)) {
+            continue;
+        }
+        CCharacter *body = g.body;
+
+        if (BtActStatus.shadow_visible != 0) {
+            float light[4][4];
+            float colour[4][4];
+            float saved[4][4];
+
+            MGGetPLight(light, colour);
+            sceVu0CopyMatrix(saved, light);
+            light[0][0] *= 0.2f;
+            light[2][0] *= 0.2f;
+            MGSetPLight(light, colour);
+            TexManager.ReloadTexture(Vif1Packet, 15);
+            MGBeginDrawShadow(*(sceGsTex0 *) &TexManager.GetTexture((char *) "shadow_buf", -1)->tex0);
+            body->DrawShadow();
+            MGEndDrawShadow(0x40);
+            sceVu0CopyMatrix(light, saved);
+            MGSetPLight(light, colour);
+        }
+        TexManager.ReloadTexture(Vif1Packet, kGapStandInBlock);
+        body->TextureAnime(kGapStandInBlock);
+        coop::FacesDraw(body, kGapStandInBlock, -1, "the gap stand-in"); // coop-faces
+        body->Draw();
+        if (g.weapon_loaded) {
+            g.weapon->Draw();
+        }
+        g.drawn++;
+        DrawnMembersGapStandIn(player); // (DC_COOP_TEST_DRAWN_MEMBERS)
+    }
 }
 
 } // namespace coop
@@ -2825,6 +3125,7 @@ bool coop::BeyondFloorDraw(const float *at, FloorCull *out) {
 }
 
 void CoopDrawShadow() {
+    coop::GapStandInDraw(); // coop-v03pt2-g16: a stand-in jump's Xiao in its jumper's place
     // coop-joinvisuals: her member in the hidden player's place, its shadow and body (the partner's draw is off apart).
     CCharacter *body = StandInPosed();
 
@@ -2870,7 +3171,7 @@ void CoopDrawShadow() {
     coop::BodyScope two(coop::PlayerSlot(coop::PairStepPlayer())); // (R3 lane D, Jep 11-28: the pair body's shadow, as DrawEachBody draws it first; R3 S11: its step's)
     // (R3 S11: the game's player: the game draws its shadow, its slot not read)
     if (coop::ScopeIsResident() || !CurBody().visible || BtActStatus.shadow_visible == 0 || (coop::ActorLocalIndex() == 0 && coop::OtherBeyondClip()) ||
-        coop::EntrancePartnerHidden()) { // coop-pt1109b: past the draw distance; coop-entrance2: before her beam
+        coop::EntrancePartnerHidden() || coop::SpotBodyHidden(coop::BodyPlayer())) { // coop-pt1109b: past the draw distance; coop-entrance2: before her beam; coop-v03pt2-g16: her Xiao stand-in in her place
         return;
     }
 
@@ -2960,6 +3261,7 @@ struct DrawnMembers {
     bool player = false;
     int  stand_in = -1;
     int  body[kMaxPlayers + 1] = {-1, -1, -1, -1, -1, -1, -1};
+    bool gap[kMaxPlayers + 1] = {}; // coop-v03pt2-g16: Xiao's gap stand-in drawn in that player's place
 };
 DrawnMembers g_drawn_now;
 COOP_LOCAL(g_drawn_now, "a test's line: this frame's drawn members (presentation)");
@@ -2979,16 +3281,22 @@ void DrawnMembersStandIn(int member) {
     g_drawn_now.stand_in = member;
 }
 
+void DrawnMembersGapStandIn(int player) {
+    if (player >= 1 && player <= kMaxPlayers) {
+        g_drawn_now.gap[player] = true;
+    }
+}
+
 void DrawnMembersReport() {
     static const bool on = TestEnvOn("DC_COOP_TEST_DRAWN_MEMBERS");
-    static char       said[256] = "";
+    static char       said[384] = "";
     static long long  frames = 0;
 
     if (!on || UserStatus == nullptr) {
         g_drawn_now = DrawnMembers{};
         return;
     }
-    char line[160];
+    char line[256];
     int  n = std::snprintf(line, sizeof line, "game's player (player %d's) %d, stand-in %d,", GamePlayer() + 1,
                            g_drawn_now.player ? (int) UserStatus->cur_chara : -1, g_drawn_now.stand_in);
 
@@ -2996,9 +3304,12 @@ void DrawnMembersReport() {
         if (g_drawn_now.body[p] >= 0) {
             n += std::snprintf(line + n, sizeof line - n, " player %d's body %d,", p, g_drawn_now.body[p]);
         }
+        if (g_drawn_now.gap[p] && n > 0 && n < (int) sizeof line) {
+            n += std::snprintf(line + n, sizeof line - n, " player %d's gap stand-in 1,", p);
+        }
     }
     const char *phase = BtEventMode != 0 ? (BtEventInfo.running_script_no == 100 ? "opening" : "scene") : CoopPlainPlay() ? "play" : "other";
-    char        with[256];
+    char        with[384];
 
     std::snprintf(with, sizeof with, "%s %s why: %s", phase, line, CoopWorldsHideWhy());
     ++frames;
@@ -3035,6 +3346,9 @@ static void DrawOneBody(bool shared, int *drawn) {
 
     // coop-menutpose: her stay waiting under her menu draws her body where she stood (apart it is otherwise neither stepped nor drawn)
     if ((!CurBody().visible && !CoopWorldsStayKeepsBody()) || coop::EntrancePartnerHidden()) { // coop-entrance2: not drawn before her beam
+        return;
+    }
+    if (coop::SpotBodyHidden(coop::BodyPlayer())) { // coop-v03pt2-g16: her Xiao stand-in jumps Xiao's gap in her place (body, weapon, shadow hidden)
         return;
     }
 

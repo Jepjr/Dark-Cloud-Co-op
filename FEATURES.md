@@ -174,7 +174,7 @@ A trade lasts through new floors and trips to town, and in town each player look
 
 If someone is mid-attack, the question still shows at once; their swing plays out and the answer counts once it's over.
 
-Each player uses their own character's skills: whoever is Xiao jumps her gaps (once Xiao has joined the story), and anyone else gets the game's own "can't" message, without stopping the others. The one who jumps sees the game's own jump cutscene on their screen; everyone else watches Xiao make the real jump in the world.
+Each player uses their own character's skills: whoever is Xiao jumps her gaps (once Xiao has joined the story), and anyone else gets the game's own "can't" message, without stopping the others (with **Member Spots For All** on, anyone jumps them: Xiao's own jump plays in their place and they land where she would). The one who jumps sees the game's own jump cutscene on their screen; everyone else watches Xiao make the real jump in the world.
 
 ### Character-limited floors
 
@@ -313,7 +313,7 @@ In co-op every player always has their own item bag and gilda, their own camera 
 | Setting | Default | What it does |
 |---|---|---|
 | `coop_swap_same_zone` *(host's; Options > Co-op > Character Swap Only Together)* | `false` | `true`: you can only trade characters while you're both in the same area; asking from another area is refused with a note on your screen. `false`: trade from anywhere. |
-| `coop_member_spots_any` *(host's; Options > Co-op > Member Spots For All)* | `false` | `true`: a member's switches open for anyone once that member has joined the party: Ruby's to any special or shot of her floor's element (the weapon's strongest element), Goro's to any special or shot, Ungaga's to any ranged shot (Xiao's, Ruby's, Osmond's or his own); their hints read as that member's. `false`: only the member opens them, as in the game. |
+| `coop_member_spots_any` *(host's; Options > Co-op > Member Spots For All)* | `false` | `true`: a member's switches open for anyone once that member has joined the party: Ruby's to any special or shot of her floor's element (the weapon's strongest element), Goro's to any special or shot, Ungaga's to any ranged shot (Xiao's, Ruby's, Osmond's or his own); their hints read as that member's. Xiao's gaps: anyone jumps them, seen by everyone as Xiao's own jump in their place, landing where she would. `false`: only the member opens them, as in the game. |
 | `coop_fast_transitions` *(host's; Options > Co-op > Transitions)* | `false` | `true` (**Fast**): house doors, area cards and the other fades and black screens between places are as short as they can be. Character and world animations, like walking into a dungeon floor, keep their length. `false` (**Normal**): as the game has them. Single player too. |
 | `debug_mode` *(host's)* | `false` | `true`: turns on the game's debug features: its developer menu, the **debug start picker** (L3 and R3 together on player 1's pad: pick any town or dungeon floor to start in; saving stays off after a start from it) and the **Dran's Feather cheat** (hold L1 and R1, then press Select and Triangle: you get a Dran's Feather in quick slot 1). Meant for testing: leave it `false` for normal play. |
 
