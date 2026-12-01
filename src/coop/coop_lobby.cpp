@@ -781,12 +781,27 @@ void SplitRoomCheck(int s, bool &multi) {
 // has no desktop: always. DC_LOBBY_TEST_FOCUS=other (tests): another window in front (other_in_play: in play only). DC_LOBBY_MUTATE=start_any_window (twin): any focus.
 bool PlayingShown();
 
+// coop-v03pt2-g13d: this copy's own player's controller is its window's (the host's, or a Multiwindow window's handed one): claimed once seen.
+void ClaimOwnPad(int pad) {
+    static int claimed = -1;
+    if (pad >= 0 && pad != claimed && SplitPadClaim(pad)) {
+        claimed = pad;
+    }
+}
+
 bool StartTakesSeatHere(int pad) {
     if (Mutated("start_any_window")) {
         return true;
     }
     bool focused = true;
-    if (const char *test = TestEnv("DC_LOBBY_TEST_FOCUS"); test != nullptr) {
+    // (DC_LOBBY_TEST_FOCUS=pads:N,M (coop-v03pt2-g13d): this window is in front for those controllers' Starts alone, as a player turns to
+    // the window they play on)
+    if (const char *test = TestEnv("DC_LOBBY_TEST_FOCUS"); test != nullptr && std::strncmp(test, "pads:", 5) == 0) {
+        focused = false;
+        for (const char *at = test + 5; *at != '\0'; at = std::strchr(at, ',') != nullptr ? std::strchr(at, ',') + 1 : at + std::strlen(at)) {
+            focused = focused || std::atoi(at) == pad + 1;
+        }
+    } else if (test != nullptr) {
         focused = std::strcmp(test, "other") != 0 && !(std::strcmp(test, "other_in_play") == 0 && PlayingShown());
     } else if (SplitCopyHeadless()) {
         focused = true;
@@ -798,8 +813,15 @@ bool StartTakesSeatHere(int pad) {
     }
     if (!focused) {
         std::fprintf(stderr, "lobby: controller %d's Start: another window has the focus: no seat in this one\n", pad + 1);
+        return false;
     }
-    return focused;
+    // coop-v03pt2-g13d: one controller, one seat, across the PC's windows (each a lobby of its own): a controller another window seated is
+    // that window's (the PC's claims, SplitPadClaim)
+    if (!SplitPadClaim(pad)) {
+        std::fprintf(stderr, "lobby: controller %d's Start: another window of this PC has it: no seat in this one\n", pad + 1);
+        return false;
+    }
+    return true;
 }
 
 void TakeLocalSeat(int s, int pad) {
@@ -867,7 +889,9 @@ Pad OwnPad() {
 // This copy is a guest that may seat its own other controllers: not a seat's copy a PC started (handed: its one controller is its
 // seat's). DC_LOBBY_MUTATE=guest_locals_off (twin): never, as before (a joining PC had no local seats).
 bool GuestLocalsOn() {
-    static const bool handed = std::getenv("DC_NETPLAY_LOCAL_PAD") != nullptr || std::getenv("DC_NETPLAY_PLAYER_ID") != nullptr;
+    // (coop-v03pt2-g13d: a Multiwindow pick's window, DC_LOBBY_WINDOW_PC, is a PC of its own: its controllers' Starts take its seats)
+    static const bool handed = std::getenv("DC_LOBBY_WINDOW_PC") == nullptr &&
+                               (std::getenv("DC_NETPLAY_LOCAL_PAD") != nullptr || std::getenv("DC_NETPLAY_PLAYER_ID") != nullptr);
     return g.guest && !handed && !Mutated("guest_locals_off");
 }
 
@@ -908,6 +932,7 @@ void StepGuestLocalPads() {
         return;
     }
     static const int own = std::max(0, NetplayActivePad());
+    ClaimOwnPad(own); // (coop-v03pt2-g13d: this window's own player's controller)
     for (int pad = 0; pad < kInputPadCount; pad++) {
         InputPadState       state = InputGetPad(pad);
         const std::uint16_t test = TestPadPress(pad);
@@ -951,7 +976,7 @@ void StepGuestLocalPads() {
                 SplitRoomCheck(l.seat, l.screen_multi);
             } else if (down & kInputCircle) {
                 SoundMove();
-                std::fprintf(stderr, "lobby: controller %d gave seat %d back\n", pad + 1, l.seat + 1);
+                std::fprintf(stderr, "lobby: controller %d gave seat %d back\n", pad + 1, l.seat + 1); SplitPadRelease(pad); // (coop-v03pt2-g13d: free for any window again)
                 SendLocal(kBye, k);
                 l = State::GuestLocal{};
             } else if (down & kInputCross) {
@@ -2886,6 +2911,28 @@ void PickScreen(int s) {
         std::fprintf(stderr, "lobby: seat %d split screen: coming later\n", s + 1);
         return;
     }
+    // coop-v03pt2-g13d (Jep 11-30: "given a player chooses multiwindow, all players that press start on that window get a splitscreen on that
+    // window"): in the lobby before the start, Multiwindow opens that player's window now: a copy that is a PC of its own on this one,
+    // joining this lobby over loopback with its own lobby view, its own seat taken by its own Start (this seat given back), and its own
+    // window's seats after it (its controllers' Starts while it is in front, their Split Screen its own panes). DC_LOBBY_MUTATE=window_at_start
+    // (twin): the window opens at the start, the seat this lobby's, as before.
+    if (seat.screen_multi && !PlayingShown() && !g.guest && !Mutated("window_at_start")) {
+        char                why[128] = "";
+        const int           pad = seat.pad;
+        const unsigned long pid = NetplayLocalSpawnWindowPc(g.host_pad, pad, seat.identity, why, sizeof why);
+        if (pid == 0) {
+            SoundRefuse();
+            Note(std::string("No window: ") + why);
+            std::fprintf(stderr, "lobby: seat %d's Multiwindow: its window did not start: %s\n", s + 1, why);
+            return;
+        }
+        SoundPick();
+        std::fprintf(stderr, "lobby: seat %d's Multiwindow opens its window now (controller %d, pid %lu): a PC of its own joins this lobby; the seat "
+                             "is given back\n", s + 1, pad + 1, pid);
+        SplitPadRelease(pad); // (its window claims it as it joins)
+        g.seats[s] = Seat{};
+        return;
+    }
     SoundPick();
     seat.screen_ask = false;
     if (seat.screen_multi) {
@@ -3021,6 +3068,7 @@ std::uint16_t TestPadPress(int pad) {
 }
 
 void StepLocalPads() {
+    ClaimOwnPad(g.host_pad); // (coop-v03pt2-g13d: the host's own controller)
     for (int pad = 0; pad < kInputPadCount; pad++) {
         InputPadState state = InputGetPad(pad);
 
@@ -3104,7 +3152,7 @@ void StepLocalPads() {
             SplitRoomCheck(s, seat.screen_multi);
         } else if (down & kInputCircle) {
             SoundMove();
-            std::fprintf(stderr, "lobby: controller %d gave seat %d back\n", pad + 1, s + 1);
+            std::fprintf(stderr, "lobby: controller %d gave seat %d back\n", pad + 1, s + 1); SplitPadRelease(pad); // (coop-v03pt2-g13d: free for any window again)
             g.seats[s] = Seat{};
         } else if (down & kInputCross) {
             PickScreen(s);
@@ -5818,7 +5866,7 @@ void StepPlayingSeats() {
             SoundMove();
         } else if (down & kInputCircle) {
             SoundMove();
-            std::fprintf(stderr, "lobby: in-game: controller %d gave seat %d back\n", pad + 1, s + 1);
+            std::fprintf(stderr, "lobby: in-game: controller %d gave seat %d back\n", pad + 1, s + 1); SplitPadRelease(pad); // (coop-v03pt2-g13d: free for any window again)
             seat = Seat{};
             NetplayLobbyPinPad(-1);
         } else if (down & kInputCross) {
@@ -5915,7 +5963,7 @@ void StepPlayingGuestSeats() {
             SoundMove();
         } else if (down & kInputCircle) {
             SoundMove();
-            std::fprintf(stderr, "lobby: in-game: controller %d gave seat %d back (this joining PC)\n", pad + 1, l.seat + 1);
+            std::fprintf(stderr, "lobby: in-game: controller %d gave seat %d back (this joining PC)\n", pad + 1, l.seat + 1); SplitPadRelease(pad); // (coop-v03pt2-g13d: free for any window again)
             SendLocal(kBye, k);
             l = State::GuestLocal{};
         } else if (down & kInputCross) {

@@ -22,6 +22,10 @@ unsigned long NetplayLocalSpawnToLobby(int player1_pad, int seat, char *why, uns
 // and as the seat's identity (DC_NETPLAY_PLAYER_ID: its profile and member, the lobby's LateJoin).
 // seat (0 up): its copy's folder is local-p<seat + 1> (coop-panefolders).
 unsigned long NetplayLocalSpawnHanded(int player1_pad, int seat, int pad, std::uint64_t identity, char *why, unsigned long why_size);
+// coop-v03pt2-g13d (Jep 11-30: "given a player chooses multiwindow, all players that press start on that window get a splitscreen on that window"):
+// a lobby's Multiwindow pick opens its window now: a copy that is a PC of its own on this one (its own PC id, DC_LOBBY_WINDOW_PC), joining
+// the host's lobby over loopback as a joining PC does (its own lobby view, its own seat by its own Start), on controller pad.
+unsigned long NetplayLocalSpawnWindowPc(int player1_pad, int pad, std::uint64_t identity, char *why, unsigned long why_size);
 
 // coop-rehost (Jep's rc3 playtest, 2026-11-13): every window this copy started for a player on this PC (the three above), closed
 // now if it still runs: the host's session ended (its Quit Game), and with it the seats its lobby handed out; a later lobby

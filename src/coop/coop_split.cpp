@@ -635,7 +635,10 @@ std::string SessionName(const char *value) {
         // the config's, as before.
         const int env_port = EnvInt("DC_NETPLAY_PORT", 0);
 
-        return "port" + std::to_string(env_port > 0 && !SplitMutated("session_config_port") ? env_port : dc::platform::ConfigGet().netplay_port);
+        // (coop-v03pt2-g13d: a Multiwindow pick's window links on the host's run port too: its own window's session is named for it as well)
+        const char *window_pc = Env("DC_LOBBY_WINDOW_PC");
+        return "port" + std::to_string(env_port > 0 && !SplitMutated("session_config_port") ? env_port : dc::platform::ConfigGet().netplay_port) +
+               (window_pc != nullptr ? std::string("_") + window_pc : std::string());
     }
     return value != nullptr ? value : "";
 }
@@ -950,6 +953,91 @@ COOP_LOCAL(g_view_headless, "this copy's split-screen windows (presentation)");
 }
 } // namespace
 
+namespace {
+struct PadClaims {
+    std::atomic<std::uint32_t> owner[8]; // the claiming copy's pid, 0 none
+};
+
+PadClaims *Claims() {
+#if defined(_WIN32)
+    static PadClaims *claims = [] {
+        char name[96] = "";
+        if (const char *given = Env("DC_LOBBY_PADS_BLOCK"); given != nullptr && given[0] != '\0') {
+            std::snprintf(name, sizeof name, "%s", given);
+        } else {
+            std::snprintf(name, sizeof name, "dc_coop_pads_%lu", GetCurrentProcessId());
+            SetEnvironmentVariableA("DC_LOBBY_PADS_BLOCK", name); // (every copy this one starts reads the same block)
+        }
+        const std::string map_name = std::string("Local\\") + name;
+        HANDLE            map = CreateFileMappingA(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(PadClaims), map_name.c_str());
+        auto *block = map != nullptr ? static_cast<PadClaims *>(MapViewOfFile(map, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(PadClaims))) : nullptr;
+        SplitLog("split: the PC's controller claims in %s%s\n", map_name.c_str(), block != nullptr ? "" : " (not made: every copy its own)");
+        return block; // (kept open for the copy's life)
+    }();
+    return claims;
+#else
+    return nullptr;
+#endif
+}
+
+bool PidAlive(std::uint32_t pid) {
+#if defined(_WIN32)
+    HANDLE process = OpenProcess(SYNCHRONIZE, FALSE, pid);
+    if (process == nullptr) {
+        return false;
+    }
+    const bool alive = WaitForSingleObject(process, 0) == WAIT_TIMEOUT;
+    CloseHandle(process);
+    return alive;
+#else
+    (void) pid;
+    return false;
+#endif
+}
+} // namespace
+
+bool SplitPadClaim(int pad) {
+#if defined(_WIN32)
+    PadClaims *claims = Claims();
+    if (claims == nullptr || pad < 0 || pad >= 8 || SplitMutated("pads_per_window")) { // (DC_SPLIT_MUTATE=pads_per_window, twin: no claims)
+        return true;
+    }
+    const std::uint32_t me = GetCurrentProcessId();
+    for (;;) {
+        std::uint32_t owner = claims->owner[pad].load();
+        if (owner == me) {
+            return true;
+        }
+        if (owner != 0 && PidAlive(owner)) {
+            SplitLog("split: controller %d is another window's (pid %u): no seat here\n", pad + 1, owner);
+            return false;
+        }
+        if (claims->owner[pad].compare_exchange_strong(owner, me)) {
+            SplitLog("split: controller %d claimed by this window (pid %u)\n", pad + 1, me);
+            return true;
+        }
+    }
+#else
+    (void) pad;
+    return true;
+#endif
+}
+
+void SplitPadRelease(int pad) {
+#if defined(_WIN32)
+    PadClaims *claims = Claims();
+    if (claims == nullptr || pad < 0 || pad >= 8) {
+        return;
+    }
+    std::uint32_t me = GetCurrentProcessId();
+    if (claims->owner[pad].compare_exchange_strong(me, 0u)) {
+        SplitLog("split: controller %d given back by this window\n", pad + 1);
+    }
+#else
+    (void) pad;
+#endif
+}
+
 bool SplitCopyHeadless() {
     return ThisCopyHeadless();
 }
@@ -1253,7 +1341,9 @@ bool SplitStartSession(int views, char *why, std::size_t why_size) {
         c.dropped_bits.store(0); // coop-drop33: as the Leave bits (the block's maker starts it afresh as well, Open)
     }
     std::atexit([] {
-        if (SplitView() && S().view == 0 && !SplitMutated("host_exit_waits")) {
+        // (coop-v03pt2-g13d: player 1's view 0 alone: another window's first player is one of its panes, its exit closes nothing)
+        if (SplitView() && S().view == 0 && !SplitMutated("host_exit_waits") &&
+            (V(0).player.load() <= 1 || SplitMutated("first_player_closes_window"))) {
             // (DC_SPLIT_TEST_HOST_EXIT_LATE_MS=N: this word N ms late, as a loaded PC's exit: his Leave reaches the others first)
             if (const int late = EnvInt("DC_SPLIT_TEST_HOST_EXIT_LATE_MS", 0); late > 0) {
                 SplitLog("split: test: view 0's exit word %d ms late\n", late);
@@ -1714,7 +1804,9 @@ bool SplitViewPump() {
             }
         }
     }
-    if (const int me = NetplayLocalPlayer(); me > 0 && V(s.view).player.load() != static_cast<std::uint32_t>(me)) {
+    // (coop-v03pt2-g13d: a view whose player quit keeps its number: at its title the link's answer is no player of the game's, and view 0 read as
+    // player 1 closed its window as his game's end)
+    if (const int me = NetplayLocalPlayer(); me > 0 && V(s.view).left.load() == 0 && V(s.view).player.load() != static_cast<std::uint32_t>(me)) {
         V(s.view).player.store(static_cast<std::uint32_t>(me)); // (its netplay number: the lobby's seat order may differ)
     }
     // Test hook DC_SPLIT_TEST_HANG=<link tick>: a view's copy freezes there for good, its game thread and its keepalive (its render
@@ -2729,7 +2821,10 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
                 // black for about 5 s): view 0 is player 1's game, the session's own; its process gone (closed, or ended) closes the
                 // window at once, as his own window would close with it; his seats' copies end with him (netplay_local's job).
                 // DC_SPLIT_MUTATE=host_exit_waits (twin): his pane's drop like any other, the 3 s wait after every view, as before.
-                if (v == 0 && !SplitMutated("host_exit_waits")) {
+                // coop-v03pt2-g13d (Jep 11-30: "whatever player starts the multiwindow needs no such consideration"): only player 1's game is the
+                // session's; another window's first player is one of its panes (its quit's pane left, the window laid out for the rest; the
+                // window closes with its last player). DC_SPLIT_MUTATE=first_player_closes_window (twin): its view 0 closes it, as before.
+                if (v == 0 && !SplitMutated("host_exit_waits") && (V(0).player.load() <= 1 || SplitMutated("first_player_closes_window"))) {
                     host_exited = true;
                 }
             }
@@ -2737,6 +2832,7 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
             // Leave (his game closed): the window closes with it now, never his pane dropped. DC_SPLIT_MUTATE=left_as_drop (twin): a
             // Leave taken as a drop, as before.
             if (const std::uint32_t player = V(v).player.load(); v == 0 && !host_exited && !SplitMutated("host_exit_waits") &&
+                                                                 (player <= 1 || SplitMutated("first_player_closes_window")) &&
                                                                  !SplitMutated("left_as_drop") && player < 32 && (c.left_bits.load() & (1u << player)) != 0) {
                 host_exited = true;
                 SplitLog("split-h: view 0's player %u said Leave (his game closed): the window closes with it\n", player);
@@ -3134,8 +3230,8 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
         if (!SplitMutated("host_exit_waits") && !host_exited) {
             DWORD code = STILL_ACTIVE;
             host_exited = c.host_closing.load() != 0 ||
-                          (views[0].process != nullptr && (WaitForSingleObject(views[0].process, 0) == WAIT_OBJECT_0 ||
-                                                           (GetExitCodeProcess(views[0].process, &code) && code != STILL_ACTIVE)));
+                          ((V(0).player.load() <= 1 || SplitMutated("first_player_closes_window")) && views[0].process != nullptr &&
+                           (WaitForSingleObject(views[0].process, 0) == WAIT_OBJECT_0 || (GetExitCodeProcess(views[0].process, &code) && code != STILL_ACTIVE)));
         }
         if (host_exited) {
             SplitLog("split-h: player 1's game (view 0) ended: the window closes with it, frame %llu\n", static_cast<unsigned long long>(frames));
@@ -3478,7 +3574,8 @@ void SplitMusicNote(int port, const char *track, int played_volume) {
 
 void SplitViewQuits() {
 #if defined(_WIN32)
-    if (!SplitView() || S().view == 0) {
+    // (coop-v03pt2-g13d: view 0 of another player's window is a pane like the others: only player 1's view 0 holds the session)
+    if (!SplitView() || (S().view == 0 && (NetplayOwnPlayer() <= 1 || SplitMutated("first_player_closes_window")))) {
         return;
     }
     Session  &s = S();
@@ -3590,7 +3687,9 @@ std::uint64_t ThisPcId() {
         while (mine == 0) {
             mine = (static_cast<std::uint64_t>(random()) << 32) ^ random();
         }
-        const char       *test = std::getenv("DC_LOBBY_TEST_PC");
+        // (coop-v03pt2-g13d: a Multiwindow pick's window is a PC of its own on this one, DC_LOBBY_WINDOW_PC)
+        const char       *window_pc = std::getenv("DC_LOBBY_WINDOW_PC");
+        const char       *test = window_pc != nullptr ? window_pc : std::getenv("DC_LOBBY_TEST_PC");
         const std::string name = std::string("Local\\dc_coop_pc") + (test != nullptr ? std::string("_") + test : std::string());
         // (kept open for the copy's life: the number lives while any copy on this PC does)
         HANDLE map = CreateFileMappingA(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(std::uint64_t), name.c_str());

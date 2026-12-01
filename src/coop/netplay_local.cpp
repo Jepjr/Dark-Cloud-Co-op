@@ -130,6 +130,21 @@ unsigned long NetplayLocalSpawnHanded(int player1_pad, int seat, int pad, std::u
     return pid;
 }
 
+bool g_window_pc = false; // coop-v03pt2-g13d: the copy started is a Multiwindow pick's window, a PC of its own (NetplayLocalSpawnWindowPc)
+COOP_LOCAL(g_window_pc, "this copy's spawn of its seats' copies (a parameter of the spawn, never state)");
+
+unsigned long NetplayLocalSpawnWindowPc(int player1_pad, int pad, std::uint64_t identity, char *why, unsigned long why_size) {
+    g_window_pc = true;
+    g_handed_pad = pad;
+    g_handed_id = identity; // (its own player id: a copy's config is made from player 1's, his id in it)
+    const unsigned long pid = NetplayLocalSpawn(player1_pad, why, why_size);
+
+    g_window_pc = false;
+    g_handed_pad = -1;
+    g_handed_id = 0;
+    return pid;
+}
+
 unsigned long NetplayLocalSpawn(int player1_pad, char *why, unsigned long why_size) {
 #if defined(_WIN32)
     wchar_t exe[1024];
@@ -141,7 +156,8 @@ unsigned long NetplayLocalSpawn(int player1_pad, char *why, unsigned long why_si
 
     // (the seat's player: a handed seat's or a lobby seat's, 0 up; Local's plain copy player 2)
     const int                   seat_index = g_handed_seat >= 0 ? g_handed_seat : g_lobby_seat;
-    const int                   player = seat_index >= 1 && !NetplayMutated("seats_share_p2") ? seat_index + 1 : 2;
+    // (a Multiwindow pick's window: a folder of its own by its controller, local-p11.. : its seat is its own lobby's to give)
+    const int                   player = g_window_pc ? 11 + g_handed_pad : seat_index >= 1 && !NetplayMutated("seats_share_p2") ? seat_index + 1 : 2;
     const std::filesystem::path folder = PrepareFolder(player);
     std::fprintf(stderr, "netplay: local: player %d's copy saves in %s\n", player, folder.filename().string().c_str());
     std::wstring line = L"\"" + std::wstring(exe) + L"\" --data \"" + PathsDataRoot().wstring() + L"\" --save \"" + folder.wstring() + L"\"";
@@ -180,6 +196,7 @@ unsigned long NetplayLocalSpawn(int player1_pad, char *why, unsigned long why_si
         // coop-fx51e: the title's test pick (front-local-seed's Local > Continue) is player 1's alone: in hers it picked Local
         // again and took her controller for a player 1.
         {"DC_TITLE_MP_TEST_HOST", nullptr, {}, false},
+        {"DC_LOBBY_WINDOW_PC", nullptr, {}, false}, // (coop-v03pt2-g13d: a Multiwindow pick's window, a PC of its own)
     };
 
     const std::string claim = std::to_string(player1_pad);
@@ -198,6 +215,8 @@ unsigned long NetplayLocalSpawn(int player1_pad, char *why, unsigned long why_si
 
     vars[7].value = !handed_device.empty() ? handed_device.c_str() : nullptr;
     vars[8].value = !claim_device.empty() ? claim_device.c_str() : nullptr;
+    const std::string window_pc = "w" + std::to_string(g_handed_pad + 1);
+    vars[10].value = g_window_pc ? window_pc.c_str() : nullptr;
     std::fprintf(stderr, "netplay: local: player 2's copy gets controller %d (%s), player 1 keeps controller %d (%s)\n", g_handed_pad + 1,
                  handed_device.empty() ? "no device name" : handed_device.c_str(), player1_pad + 1, claim_device.empty() ? "no device name" : claim_device.c_str());
     // Test hook DC_NETPLAY_LOCAL_CHILD_ENV="K=V;K=V": more variables for player 2's copy alone (its virtual pads).
@@ -292,7 +311,12 @@ unsigned long NetplayLocalSpawn(int player1_pad, char *why, unsigned long why_si
     }
 
     // Closes with this copy: a job that kills what it holds once its last handle (this process's) goes.
-    static HANDLE job = CreateJobObjectW(nullptr, nullptr);
+    // coop-v03pt2-g13d (Jep 11-30: "if P4-5-6 are all in window 2, it shouldnt matter which one quits, the other two should still keep the
+    // window"): a Multiwindow pick's window (DC_LOBBY_WINDOW_PC) holds its panes' copies in no job of its own: they stay in the host's (every
+    // copy it starts is in it), so its own player's quit leaves them playing, and they end with the host. DC_NETPLAY_MUTATE=window_panes_with_it
+    // (twin): in a job of the window's own, as every spawner's.
+    static const bool in_window_pc = std::getenv("DC_LOBBY_WINDOW_PC") != nullptr && !NetplayMutated("window_panes_with_it");
+    static HANDLE     job = in_window_pc ? nullptr : CreateJobObjectW(nullptr, nullptr);
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
 
     limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
