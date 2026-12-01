@@ -199,7 +199,7 @@ void Leave(int player, Death &d) {
 
 // The call for help, presented on this copy: its player hears and sees it when on this floor and not the caller.
 void HelpHeard(int caller) {
-    const int  local = NetplayLocalPlayer();
+    const int  local = coop::LinkPlayer().n();
     const bool hears = local != 0 && local != caller && Here(local);
     const std::string name = NetplayShownName(caller);
 
@@ -365,7 +365,7 @@ bool DeathMenuCallHeardApart() {
 }
 
 void DeathMenuHelpHeardApart(int caller, int member, int count, bool anywhere, bool on_floor) {
-    const int  local = NetplayLinkPlayer(); // (apart the link is down: this copy's own player by its link)
+    const int  local = coop::LinkedAs().n(); // (apart the link is down: this copy's own player by its link)
     const bool hears = anywhere || on_floor;
 
     if (caller >= 1 && caller <= kMaxPlayers && anywhere) {

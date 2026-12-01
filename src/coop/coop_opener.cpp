@@ -123,7 +123,7 @@ COOP_SHARED(g_present);
 // engine, the others' notice, and no end (she stayed posed in it). DC_COOP_MUTATE=opener_local_only (twin): the link's player
 // alone, as before.
 bool OpenerHere(int opener) {
-    const int local = NetplayLocalPlayer();
+    const int local = coop::LinkPlayer().n();
 
     if (local != 0 || Mutated("opener_local_only")) {
         return local == opener;
@@ -651,7 +651,7 @@ static bool StartAtla(int player, int active) {
         float     turn = 0.0f;
         BodyScope opener(BodySlotOf(player)); // (R3 lane D, Jep 11-28: the opener's body, as the caller's Interact scope named it)
 
-        PartnerPresentAtla(index, NetplayLocalPlayer() != player, &turn);
+        PartnerPresentAtla(index, coop::LinkPlayer().n() != player, &turn);
         p.turn = turn;
         p.posed = 1;
         std::fprintf(stderr, "coop-opener: player %d takes Atla %d (ball %d) at tick %lld: posed %d\n", player, p.item, index,
@@ -789,7 +789,7 @@ bool PresentStartFor(int player, int active) {
     if (!resident) {
         BodyScope opener(BodySlotOf(player)); // (R3 lane D: the opener's body, as the caller's Interact scope named it)
 
-        PartnerPresentChest(entry, big, p.item, p.refusal == 0, NetplayLocalPlayer() != player);
+        PartnerPresentChest(entry, big, p.item, p.refusal == 0, coop::LinkPlayer().n() != player);
     } else if (p.refusal == 0 && !OpenerHere(player)) { // coop-v03pt2-chests: the game's player's glow and item on the others' copies
         OthersResidentChestStart(player, entry, big, p.item);
     }
@@ -1344,7 +1344,7 @@ void PresentTestTick(bool held) {
         }
     }
     const PresentScreenIn screen; // coop-tripwires3: the opener's own screen state, as its screen has it
-    std::fprintf(stderr, "coop-opener: test: p%d clock %lld task %d presenting %d engine %d mesoff %d motion %d held %d atla %d lit %s\n", NetplayLocalPlayer(), clock,
+    std::fprintf(stderr, "coop-opener: test: p%d clock %lld task %d presenting %d engine %d mesoff %d motion %d held %d atla %d lit %s\n", coop::LinkPlayer().n(), clock,
                  (int) gameTask, (int) g_present[opener - 1].kind, g_opener_engine.player != 0 && !g_opener_engine.done ? 1 : 0, DngMessMan.enabled ? 0 : 1,
                  motion, held ? 1 : 0, (int) atraGetStatus, at > 0 ? lit : "0");
 }

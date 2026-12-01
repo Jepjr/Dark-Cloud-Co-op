@@ -192,7 +192,7 @@ bool MenuSound(int se_no) {
 // Whether the sound belongs on the other player's copy, not this one. Logged (DC_COOP_AUDIO_LOG) for every owned
 // sound and for every menu sound nobody owns while linked, so a test reads each copy's.
 bool OthersSound(int se_no) {
-    const int  local = NetplayLocalPlayer();
+    const int  local = coop::LinkPlayer().n();
     const bool owned = g_owner.player != 0 && (!g_owner.menu_only || MenuSound(se_no));
 
     if (!owned) {
@@ -278,7 +278,7 @@ const float *PlayerStands(int p) {
 
 int NearestPlayer(const float *at) {
     if (CoopWorldsApart()) { // apart: this copy's world holds its own player alone
-        return std::max(1, NetplayOwnPlayer());
+        return coop::OwnPlayer().or_host().n();
     }
     int   best = 0;
     float best_d = 0.0f;
@@ -307,7 +307,7 @@ bool SplitHears(const float *at, int se_no, const char *kind) {
         return true;
     }
     const int  nearest = at != nullptr ? NearestPlayer(at) : AudioOutputLowest();
-    const bool here = nearest == std::max(1, NetplayOwnPlayer()) || AudioMutated("split_all");
+    const bool here = nearest == coop::OwnPlayer().or_host().n() || AudioMutated("split_all");
     if (SplitSoundLogging()) {
         std::printf("split-sound: %s %d tick %lld: %s (nearest player %d)\n", kind, se_no, (long long) NetplayLinkTick(), here ? "played" : "left",
                     nearest);
@@ -329,7 +329,7 @@ bool SplitFlat(int se_no, const char *kind) {
     const bool apart = !before && CoopWorldsApart();
     // (coop-splitaudio: player 1's copy is the output's lowest player; an owner on another output has its own copy play it there,
     // and this output's lowest plays it here)
-    const int  me = std::max(1, NetplayOwnPlayer());
+    const int  me = coop::OwnPlayer().or_host().n();
     const int  lowest = AudioOutputLowest();
     const bool here = AudioMutated("split_all") ||
                       (before || (!apart && owner == 0) ? me == lowest : apart || me == (AudioOnOutput(owner) ? owner : lowest));
@@ -613,7 +613,7 @@ void BattleMix(float player_distance, int preserve_bgm, float retail_field, floa
         g_music.log_wait = 60;
         g_music.logged_flag = g_music.flag;
         std::printf("coop-audio: music player %d hear %.1f field %.2f battle %.2f bgm %d amb %d (game: player %.1f field %.2f battle %.2f)\n",
-                    NetplayLocalPlayer(), hear, field, battle, SoundCoopPlayedVolume(MIDI_PORT_BGM),
+                    coop::LinkPlayer().n(), hear, field, battle, SoundCoopPlayedVolume(MIDI_PORT_BGM),
                     SoundCoopPlayedVolume(MIDI_PORT_AMBIENT), player_distance, retail_field, retail_battle);
     }
 }
@@ -721,7 +721,7 @@ constexpr int kStrikeCue[6][2] = {
 // Plays one sound of the partner's at where it stands: its voice set's from the partner's port, the
 // rest as any placed sound.
 void PartnerSound(int se_no) {
-    KeySoundRecord(BodyPlayer(), se_no); // coop-comboaudio (the tests'; coop-foldaudio: the body's own player)
+    KeySoundRecord(coop::BodyPlayerNo().n(), se_no); // coop-comboaudio (the tests'; coop-foldaudio: the body's own player)
     if (!OwnedNow(se_no) && !SplitHears(CurBody().pos, se_no, "partner")) { // coop-splitscreen
         return;
     }
@@ -746,7 +746,7 @@ void PartnerSound(int se_no) {
         SoundCoopVoice(set_no, info->bank, info->prog, HardwarePan(pan), level);
         // coop-foldaudio test hook (DC_COOP_AUDIO_TEST_VOICES=1): each body's voice cue, by its player, set and port
         if (static const bool said = TestEnvOn("DC_COOP_AUDIO_TEST_VOICES"); said) {
-            std::printf("coop-audio: player %d's voice %d from set %d on port %d at link tick %lld\n", BodyPlayer(), se_no, set_no,
+            std::printf("coop-audio: player %d's voice %d from set %d on port %d at link tick %lld\n", coop::BodyPlayerNo().n(), se_no, set_no,
                         SoundCoopVoicePort(set_no), (long long) NetplayLinkTick());
         }
         if (Logging()) {
@@ -874,7 +874,7 @@ bool HelpCallMemberSound(int member, int se_no) {
     }
     if (now_voice_set == member) {
         SndSePlay(se_no, -1, 0);
-        std::printf("coop-audio: a call for help heard from apart: voice %d from the game's voice set %d on player %d's copy\n", se_no, member, NetplayLocalPlayer());
+        std::printf("coop-audio: a call for help heard from apart: voice %d from the game's voice set %d on player %d's copy\n", se_no, member, coop::LinkPlayer().n());
         return true;
     }
     if (g_help_set != member) {
@@ -895,7 +895,7 @@ bool HelpCallMemberSound(int member, int se_no) {
         return false;
     }
     SoundCoopVoice(member, info->bank, info->prog, HardwarePan(0.0f), Level(info, -1, 1.0f));
-    std::printf("coop-audio: a call for help heard from apart: voice %d from voice set %d on player %d's copy\n", se_no, member, NetplayLocalPlayer());
+    std::printf("coop-audio: a call for help heard from apart: voice %d from voice set %d on player %d's copy\n", se_no, member, coop::LinkPlayer().n());
     return true;
 }
 
@@ -903,7 +903,7 @@ bool HelpCallSound(int player, int se_no) {
     if (player == ResidentPlayer()) {
         SndSePlay(se_no, -1, 0);
         std::printf("coop-audio: player %d's call for help: voice %d from the game's voice set %d on player %d's copy at link tick %lld\n", player, se_no,
-                    now_voice_set, NetplayLocalPlayer(), (long long) NetplayLinkTick());
+                    now_voice_set, coop::LinkPlayer().n(), (long long) NetplayLinkTick());
         return true;
     }
     BodyScope          body(BodySlotOf(player));
@@ -917,7 +917,7 @@ bool HelpCallSound(int player, int se_no) {
     }
     SoundCoopVoice(set_no, info->bank, info->prog, HardwarePan(0.0f), Level(info, -1, 1.0f));
     std::printf("coop-audio: player %d's call for help: voice %d from voice set %d on player %d's copy at link tick %lld\n", player, se_no, set_no,
-                NetplayLocalPlayer(), (long long) NetplayLinkTick());
+                coop::LinkPlayer().n(), (long long) NetplayLinkTick());
     return true;
 }
 
@@ -933,7 +933,7 @@ void PartnerVoiceSound(int se_no) {
     const int set_no = game ? now_voice_set : CurVoice().loaded ? CurVoice().chara : -1;
 
     std::fprintf(stderr, "coop-audio: player %d's voice sound %d from voice set %d (her member %d, the game's set %d) on player %d's copy at link tick %lld\n",
-                 BodyPlayer(), se_no, set_no, CurBody().loaded_chara, now_voice_set, NetplayLocalPlayer(), (long long) NetplayLinkTick());
+                 coop::BodyPlayerNo().n(), se_no, set_no, CurBody().loaded_chara, now_voice_set, coop::LinkPlayer().n(), (long long) NetplayLinkTick());
     if (game) {
         SndSePlay(se_no, -1, 0);
         return;
@@ -964,7 +964,7 @@ bool HerOwnVoiceSound(int se_no) {
 
     std::fprintf(stderr, "coop-audio: player %d's own voice sound %d from voice set %d (her member %d, the game's set %d) on player %d's copy at link tick %lld\n",
                  owner, se_no, game ? now_voice_set : CurVoice().loaded ? CurVoice().chara : -1, CurBody().loaded_chara, now_voice_set,
-                 NetplayLocalPlayer(), (long long) NetplayLinkTick());
+                 coop::LinkPlayer().n(), (long long) NetplayLinkTick());
     if (game) {
         return false;
     }
@@ -1027,8 +1027,8 @@ namespace {
 // copy (and the couch's one copy): the body in scope's player, players 2-6 (player 2's copy alone before). Today each presentation
 // plays on its own copy's engine (retail's sounds, SndSPSePlay), so this path is not reached; one rule for when it is.
 bool HearsPartnerPresentation() {
-    const int local = NetplayLocalPlayer();
-    const int opener = BodyPlayer();
+    const int local = coop::LinkPlayer().n();
+    const int opener = coop::BodyPlayerNo().n();
 
     return local == 0 || local == opener;
 }
@@ -1043,7 +1043,7 @@ void PartnerSpecialLoad(int set_no) {
 }
 
 void PartnerSpecialSound(int set_no, int se_no) {
-    const int local = NetplayLocalPlayer();
+    const int local = coop::LinkPlayer().n();
 
     if (AudioMutated("specialse") || !HearsPartnerPresentation()) {
         if (Logging()) {
@@ -1123,7 +1123,7 @@ static bool MonsterSoundPlace(int se_no, float *at, float *near_dist, float *far
     }
     if (AudioMutated("monsterflat")) { // (the twin's: said, so its row ends on it)
         if (Logging()) {
-            std::printf("coop-audio: monster %d's sound %d flat on player %d's copy (monsterflat), %s\n", i, se_no, NetplayLocalPlayer(),
+            std::printf("coop-audio: monster %d's sound %d flat on player %d's copy (monsterflat), %s\n", i, se_no, coop::LinkPlayer().n(),
                         *motion ? "its motion's" : "a flat one");
         }
         return false;
@@ -1148,7 +1148,7 @@ static bool MonsterSoundPlace(int se_no, float *at, float *near_dist, float *far
 
     if (!placed && Logging()) {
         std::printf("coop-audio: monster %d's sound flat as retail's, %.0f from this copy's player (wakes within %.0f) on player %d's copy\n", i, *from_own,
-                    *wake, NetplayLocalPlayer());
+                    *wake, coop::LinkPlayer().n());
     }
     return placed;
 }
@@ -1181,7 +1181,7 @@ void PartnerWeaponWarning() {
 
     // coop-router: her beep is hers (present::For forwards SoundOwner). Test hook (DC_COOP_TEST_PRESENT_ROLL=1, x-dungeon-p2
     // -Case guard): the beep rolls the generator once, as a presentation that wrote the step's state would, for the guard.
-    const present::Scope hers(present::For{BodyPlayer()}, COOP_PRESENT_HERE);
+    const present::Scope hers(present::For{coop::BodyPlayerNo().n()}, COOP_PRESENT_HERE);
 
     if (static const bool roll = TestEnvOn("DC_COOP_TEST_PRESENT_ROLL"); roll) {
         rand();
@@ -1600,7 +1600,7 @@ void LogBoardReads() {
         at += std::snprintf(line + at, sizeof line - at, "; bgm %d %d battle %d boss %d heard %d]", m.music.bgm_no, m.music.bgm_playing ? 1 : 0,
                             m.music.battle, m.music.boss ? 1 : 0, m.music.heard ? 1 : 0);
     }
-    std::fprintf(stderr, "coop-audioboard: player %d tick %lld reads%s\n", NetplayLocalPlayer(), (long long) NetplayLinkTick(), line);
+    std::fprintf(stderr, "coop-audioboard: player %d tick %lld reads%s\n", coop::LinkPlayer().n(), (long long) NetplayLinkTick(), line);
 }
 
 // What this copy did with its shared and own sounds since its last line (DC_COOP_AUDIO_LOG).
@@ -1775,7 +1775,7 @@ void CoopAudioStep() {
     const bool  hold = MusicElsewhere();
     if (hold != shared_held) {
         shared_held = hold;
-        std::printf("coop-onesound: this copy (player %d) %s at link tick %lld\n", NetplayLocalPlayer(),
+        std::printf("coop-onesound: this copy (player %d) %s at link tick %lld\n", coop::LinkPlayer().n(),
                     hold ? "shares its audio output with a lower player's copy: its music and background loops play from there"
                          : "plays its own music and background loops again (alone on its audio output, or the copy heard on it)",
                     (long long) NetplayLinkTick());
@@ -1785,7 +1785,7 @@ void CoopAudioStep() {
         one_wait = 60;
         std::printf("coop-onesound: player %d tick %lld: shared %s; loops %d (loudest se %d at %d), held at 0 %d; thunder held %d; "
                     "music ports played %d %d %d; other sounds played %d; loops heard %d\n",
-                    NetplayLocalPlayer(), (long long) NetplayLinkTick(), SharedSoundsElsewhere() ? "elsewhere" : "here", g_one.loops, g_one.loop_se, g_one.loops_top,
+                    coop::LinkPlayer().n(), (long long) NetplayLinkTick(), SharedSoundsElsewhere() ? "elsewhere" : "here", g_one.loops, g_one.loop_se, g_one.loops_top,
                     g_one.held, g_one.flat_held, SoundCoopPlayedVolume(MIDI_PORT_BGM), SoundCoopPlayedVolume(MIDI_PORT_AMBIENT),
                     SoundCoopPlayedVolume(MIDI_PORT_UNK_2), g_one.own, g_one.loops_heard);
         g_one = OneSound{};
@@ -1807,17 +1807,17 @@ void CoopAudioStep() {
         // The floor music this copy plays, by the monster nearest its own player (both in couch co-op).
         float near = 10000.0f;
         if (NowMonstorUnit != nullptr) {
-            const int player = NetplayLocalPlayer();
+            const int player = coop::LinkPlayer().n();
             // (coop-sixlintdown: players 2-6 by their own body)
             near = player >= 2 && player <= kMaxPlayers ? NearestMonster(g_bodies[BodySlotOf(player)].pos) : NearestMonster(CharaMain.pos);
             if (player == 0) {
                 near = std::min(near, NearestMonster(CurBody().pos));
             }
         }
-        std::printf("coop-audio: bgm player %d near %.1f playing %d played %d\n", NetplayLocalPlayer(), near,
+        std::printf("coop-audio: bgm player %d near %.1f playing %d played %d\n", coop::LinkPlayer().n(), near,
                     SoundCoopPlaying(MIDI_PORT_BGM) ? 1 : 0, SoundCoopPlayedVolume(MIDI_PORT_BGM));
         std::printf("coop-audio: listener player %d partner_listens %d at %.1f %.1f, player %.1f %.1f, partner %.1f %.1f\n",
-                    NetplayLocalPlayer(), PartnerListens() ? 1 : 0, camera_pos[0], camera_pos[2], CharaMain.pos[0],
+                    coop::LinkPlayer().n(), PartnerListens() ? 1 : 0, camera_pos[0], camera_pos[2], CharaMain.pos[0],
                     CharaMain.pos[2], CurBody().pos[0], CurBody().pos[2]);
     }
 }
@@ -1879,7 +1879,7 @@ void SndSePlay(int se_no, int vol, int voice) {
         CSnd.SE_Play(coop::PortOf(info), info->bank, info->prog, coop::HardwarePan(pan), 127, level, voice);
         if (coop::Logging()) {
             std::printf("coop-audio: partner-placed sound %d vol %d pan %d, %.0f from the listener on player %d's copy\n", se_no, level,
-                        coop::HardwarePan(pan), DistVector(camera_pos, const_cast<float *>(coop::g_from)), NetplayLocalPlayer());
+                        coop::HardwarePan(pan), DistVector(camera_pos, const_cast<float *>(coop::g_from)), coop::LinkPlayer().n());
         }
         return;
     }
@@ -1904,7 +1904,7 @@ void SndSePlay(int se_no, int vol, int voice) {
             CSnd.SE_Play(coop::PortOf(info), info->bank, info->prog, coop::HardwarePan(pan), 127, level, voice);
             if (coop::Logging()) {
                 std::printf("coop-audio: monster %d's sound %d placed vol %d pan %d, %.0f from the listener, %.0f from this copy's player (wakes within %.0f) on player %d's copy, %s\n",
-                            NowMonstorUnit->current_monster, se_no, level, coop::HardwarePan(pan), DistVector(camera_pos, at), from_own, wake, NetplayLocalPlayer(),
+                            NowMonstorUnit->current_monster, se_no, level, coop::HardwarePan(pan), DistVector(camera_pos, at), from_own, wake, coop::LinkPlayer().n(),
                             motion ? "its motion's" : "a flat one");
             }
             return;
@@ -1936,7 +1936,7 @@ void SndSePlay(int se_no, int vol, int voice) {
     }
 
     if (coop::Logging() && coop::PresentationSound(se_no)) { // coop-chestsound
-        std::printf("coop-audio: sound %d flat on player %d's copy\n", se_no, NetplayLocalPlayer());
+        std::printf("coop-audio: sound %d flat on player %d's copy\n", se_no, coop::LinkPlayer().n());
     }
     // coop-splitscreen: flat. A monster's own (inside its wake distance of this copy's player) is the monster's place's; the
     // player's own fighting sounds his; the rest player 1's copy's.
@@ -1996,7 +1996,7 @@ void SndSPSePlay(int se_no, int vol) {
     }
 
     if (coop::Logging() && coop::PlayerPresenting()) {
-        std::printf("coop-audio: special sound %d flat on player %d's copy\n", se_no, NetplayLocalPlayer());
+        std::printf("coop-audio: special sound %d flat on player %d's copy\n", se_no, coop::LinkPlayer().n());
     }
     if (!coop::OwnedNow(se_no) && !(coop::PlayerPresenting() ? coop::SplitHears(CharaMain.pos, se_no, "specialflat") : coop::SplitFlat(se_no, "specialflat"))) {
         return; // coop-splitscreen
@@ -2095,7 +2095,8 @@ void SndSetCamera(float *position, float *rotation) {
     static int said = 0;
     float      her[4] = {0.0f, 0.0f, 0.0f, 1.0f};
 
-    if (coop::Logging() && mode == 2 && NetplayLocalPlayer() == 2 && Chara != nullptr && coop::TownPartnerShown(her, nullptr) && ++said % 60 == 1) {
+    // sixlint: a test hook's or log's player 2 (copy B), not a player rule
+    if (coop::Logging() && mode == 2 && coop::LinkPlayer() == coop::PlayerNum{2} && Chara != nullptr && coop::TownPartnerShown(her, nullptr) && ++said % 60 == 1) {
         sceVu0FVECTOR toan;
 
         Chara->GetPosition(toan);

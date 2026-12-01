@@ -254,7 +254,7 @@ bool SheetIn(const char *name, const Sheet &sheet, int block, int in_use, const 
     }
     // (a full table stops the game: texture.cpp TextureSlotTaken; the town's own loads keep 24 slots, coop_town's kTownBodySlotsKept)
     if (PortTextureSlotsLimit() - in_use <= 24) {
-        std::fprintf(stderr, "coop-faces: p%d %s (member %d) keeps a still face: the texture table is too full for %s (%d of %d slots)\n", NetplayLocalPlayer(), whose,
+        std::fprintf(stderr, "coop-faces: p%d %s (member %d) keeps a still face: the texture table is too full for %s (%d of %d slots)\n", coop::LinkPlayer().n(), whose,
                      member, name, in_use, PortTextureSlotsLimit());
         return false;
     }
@@ -361,7 +361,7 @@ void SceneFaceFor(Kit &kit, const MemberCache &cache, const MemberFace &face, co
 
     // (coop-mainred-faces: a key no longer the scene face's own is made again. DC_COOP_MUTATE=faces_scene_key_kept (twin): kept, as before.)
     if (scene.key != 0 && !SceneFaceLive(scene) && !Mutated("faces_scene_key_kept")) {
-        std::fprintf(stderr, "coop-faces: p%d member %d's scene face key %u is no longer its own (a texture rebuild took it): made again\n", NetplayLocalPlayer(),
+        std::fprintf(stderr, "coop-faces: p%d member %d's scene face key %u is no longer its own (a texture rebuild took it): made again\n", coop::LinkPlayer().n(),
                      kit.member, scene.key);
         scene = SceneFace{};
     }
@@ -383,7 +383,7 @@ void SceneFaceFor(Kit &kit, const MemberCache &cache, const MemberFace &face, co
 
     std::fprintf(stderr, "coop-faces: p%d %s (member %d): its sheet %s has another colour table than its face: shown %s; copied raw: error mean %.1f (99%% %.0f); "
                          "the face's table the sheet's now %d\n",
-                 NetplayLocalPlayer(), whose, kit.member, face.sheet, kit.scene_face ? "on the scene's own face" : "raw", raw.empty() ? 0.0 : sum / raw.size(),
+                 coop::LinkPlayer().n(), whose, kit.member, face.sheet, kit.scene_face ? "on the scene's own face" : "raw", raw.empty() ? 0.0 : sum / raw.size(),
                  raw.empty() ? 0.0f : raw[raw.size() * 99 / 100], same ? 1 : 0);
 }
 
@@ -410,7 +410,7 @@ constexpr int kRetryDraws = 60;
 
 void Failed(Kit &kit, const char *whose, const char *why) {
     if (kit.failed != why) {
-        std::fprintf(stderr, "coop-faces: p%d %s (member %d) face kit not built in block %d: %s (tried again in %d draws), link tick %lld\n", NetplayLocalPlayer(),
+        std::fprintf(stderr, "coop-faces: p%d %s (member %d) face kit not built in block %d: %s (tried again in %d draws), link tick %lld\n", coop::LinkPlayer().n(),
                      whose, kit.member, kit.block, why, kRetryDraws, (long long) NetplayLinkTick());
     }
     kit.failed = why;
@@ -492,7 +492,7 @@ void Build(Kit &kit, bool fisher, const char *whose) {
     g_face_binds[kit.member].count = 0; // coop-faceeyes test hook: the binds of the plate before this build are not this face's
     std::fprintf(stderr, "coop-faces: p%d %s (member %d) face kit built in block %d: %d records%s, plate slot %d (block %d), sheet slot %d (block %d), %d same-named "
                          "plates elsewhere, blink group %d\n",
-                 NetplayLocalPlayer(), whose, kit.member, kit.block, kit.count, kit.looks ? " (with the fishing looks' sheet)" : "", kit.plate_slot,
+                 coop::LinkPlayer().n(), whose, kit.member, kit.block, kit.count, kit.looks ? " (with the fishing looks' sheet)" : "", kit.plate_slot,
                  TexManager.textures[kit.plate_slot].block, kit.sheet_slot, TexManager.textures[kit.sheet_slot].block, OtherPlates(face.plate, kit.block), face.blink);
 }
 
@@ -679,7 +679,7 @@ void FacesPrepare() {
             cache.look_sheet = Sheet{};
         }
     }
-    std::fprintf(stderr, "coop-faces: p%d face sheets ready: Toan %d (fishing looks %d), Xiao %d, Goro %d, Ruby %d, Ungaga %d\n", NetplayLocalPlayer(),
+    std::fprintf(stderr, "coop-faces: p%d face sheets ready: Toan %d (fishing looks %d), Xiao %d, Goro %d, Ruby %d, Ungaga %d\n", coop::LinkPlayer().n(),
                  g_cache[0].ok ? 1 : 0, g_cache[0].look_sheet.img != nullptr ? 1 : 0, g_cache[1].ok ? 1 : 0, g_cache[2].ok ? 1 : 0, g_cache[3].ok ? 1 : 0,
                  g_cache[4].ok ? 1 : 0);
 }
@@ -698,7 +698,7 @@ void FacesDraw(CCharacter *body, int block, int fisher, const char *whose) {
     }
     if (own != 0) {
         if (static long long said = 0; Test() && ++said % 30 == 1) {
-            std::fprintf(stderr, "coop-faces: test: p%d %s keeps its own face animation (groups %#x) at link tick %lld\n", NetplayLocalPlayer(), whose, own,
+            std::fprintf(stderr, "coop-faces: test: p%d %s keeps its own face animation (groups %#x) at link tick %lld\n", coop::LinkPlayer().n(), whose, own,
                          (long long) NetplayLinkTick());
         }
         return;
@@ -759,7 +759,7 @@ void FacesDraw(CCharacter *body, int block, int fisher, const char *whose) {
     if (look != kit->look && kit->anime.first[look] != nullptr) {
         if (Test()) {
             std::fprintf(stderr, "coop-faces: test: p%d %s member %d shows look %d (was %d) for Toan's fishing look %d (fishing state %d) at link tick %lld\n",
-                         NetplayLocalPlayer(), whose, kit->member, look, kit->look, toan_look, state, (long long) NetplayLinkTick());
+                         coop::LinkPlayer().n(), whose, kit->member, look, kit->look, toan_look, state, (long long) NetplayLinkTick());
         }
         kit->anime.DisableAll();
         Stamp(*kit, kit->looks || face.stamp == 0 ? face.stamp : 0);
@@ -776,7 +776,7 @@ void FacesDraw(CCharacter *body, int block, int fisher, const char *whose) {
 
         std::fprintf(stderr, "coop-faces: test: p%d %s member %d block %d: group %d record %d of %d, sheet slot %d block %d, plate slot %d block %d, same-named plates "
                              "elsewhere %d (highest slot %d), look %d from Toan's %d (fishing state %d, looks' sheet slot %d block %d), draw %lld at link tick %lld\n",
-                     NetplayLocalPlayer(), whose, kit->member, block, kit->look, RecordAt(*kit, kit->look), RecordsIn(*kit, kit->look), kit->sheet_slot,
+                     coop::LinkPlayer().n(), whose, kit->member, block, kit->look, RecordAt(*kit, kit->look), RecordsIn(*kit, kit->look), kit->sheet_slot,
                      TexManager.textures[kit->sheet_slot].block, kit->plate_slot, TexManager.textures[kit->plate_slot].block, others, other_slot, kit->look,
                      toan_look, state, kit->look_slot, kit->looks ? TexManager.textures[kit->look_slot].block : -1, kit->draws, (long long) NetplayLinkTick());
     }
@@ -836,7 +836,7 @@ void CoopFacesProbeAfterFrame() {
             for (std::size_t i = 0; i < gpu.size(); i++) {
                 same += (gpu[i] & 0xffffff) == (own.palette[own.levels[0][i]] & 0xffffff) ? 1 : 0;
             }
-            std::fprintf(stderr, "coop-faces: texels: p%d %s (slot %d, block %d): %d of %d as its pixels, link tick %lld\n", NetplayLocalPlayer(), of, slot,
+            std::fprintf(stderr, "coop-faces: texels: p%d %s (slot %d, block %d): %d of %d as its pixels, link tick %lld\n", coop::LinkPlayer().n(), of, slot,
                          (int) tex->block, same, static_cast<int>(gpu.size()), (long long) NetplayLinkTick());
         }
     }
@@ -884,7 +884,7 @@ void CoopFacesProbeAfterFrame() {
         }
         std::fprintf(stderr, "coop-faces: texels: p%d kit %d member %d eye band %dx%d at (%d %d): %d of %d as the sheet's, %d as the disc's picture, mean %.0f (the "
                              "picture's strip %.0f); the sheet %d of %d texels as its picture, sheet slot %d %s, link tick %lld\n",
-                     NetplayLocalPlayer(), k, kit.member, w, h, record->dest_x, record->dest_y, same, total, has_picture ? as_picture : -1, total > 0 ? lum / total : 0.0,
+                     coop::LinkPlayer().n(), k, kit.member, w, h, record->dest_x, record->dest_y, same, total, has_picture ? as_picture : -1, total > 0 ? lum / total : 0.0,
                      has_picture && total > 0 ? lum_picture / total : -1.0, has_picture ? sheet_same : -1, static_cast<int>(sheet.size()), kit.sheet_slot,
                      TexManager.textures[kit.sheet_slot].name, (long long) NetplayLinkTick());
         // (the face as drawn: every key the model draw bound for this member's plate since the last read, against the plate's own)
@@ -893,7 +893,7 @@ void CoopFacesProbeAfterFrame() {
         for (int i = 0, at = 0; i < binds.count && at < static_cast<int>(sizeof keys) - 8; i++) {
             at += std::snprintf(keys + at, sizeof keys - static_cast<std::size_t>(at), "%s%u", i > 0 ? "," : "", binds.keys[i]);
         }
-        std::fprintf(stderr, "coop-faces: texels: p%d kit %d member %d face drawn with key %s, the plate's key %u, link tick %lld\n", NetplayLocalPlayer(), k, kit.member,
+        std::fprintf(stderr, "coop-faces: texels: p%d kit %d member %d face drawn with key %s, the plate's key %u, link tick %lld\n", coop::LinkPlayer().n(), k, kit.member,
                      keys, static_cast<unsigned>(TexManager.textures[kit.plate_slot].tex0 & 0x3FFF), (long long) NetplayLinkTick());
     }
     for (FaceBinds &binds : g_face_binds) {

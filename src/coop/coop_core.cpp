@@ -1322,7 +1322,7 @@ int coop::PairStepPlayer() {
 }
 
 int coop::PairBodySlot() {
-    const int local = NetplayLocalPlayer();
+    const int local = coop::LinkPlayer().n();
 
     return BodySlotOf(local >= 2 && local <= kMaxPlayers ? local : NetplayPairPartner());
 }
@@ -1342,7 +1342,7 @@ namespace {
 void SeatWalkIntoForTest(float angle, float &lx, float &ly) {
     static const char *spec = TestEnv("DC_COOP_TEST_SEAT_WALK_INTO");
 
-    if (spec == nullptr || BodyPlayer() != std::atoi(spec) || std::strchr(spec, ':') == nullptr || !NetplayStateFileLoaded() || NetplayStateLoadPending()) {
+    if (spec == nullptr || coop::BodyPlayerNo().n() != std::atoi(spec) || std::strchr(spec, ':') == nullptr || !NetplayStateFileLoaded() || NetplayStateLoadPending()) {
         return;
     }
     const int   q = std::atoi(std::strchr(spec, ':') + 1);
@@ -1351,7 +1351,7 @@ void SeatWalkIntoForTest(float angle, float &lx, float &ly) {
     static int  ticks = 0;
     static float nearest = 0.0f;
 
-    if (q < 2 || q > kMaxPlayers || q == BodyPlayer()) {
+    if (q < 2 || q > kMaxPlayers || q == coop::BodyPlayerNo().n()) {
         return;
     }
     const Partner &other = g_bodies[BodySlotOf(q)];
@@ -1366,7 +1366,7 @@ void SeatWalkIntoForTest(float angle, float &lx, float &ly) {
     nearest = steps <= 60 ? flat : std::min(nearest, flat);
     if (steps % 30 == 0) {
         std::fprintf(stderr, "seats: test: player %d walks into player %d at step %d: it at (%.1f %.1f %.1f), they at (%.1f %.1f %.1f), %.1f flat, nearest %.1f, their width %.1f\n",
-                     BodyPlayer(), q, steps, CurBody().pos[0], CurBody().pos[1], CurBody().pos[2], other.pos[0], other.pos[1], other.pos[2], flat, nearest,
+                     coop::BodyPlayerNo().n(), q, steps, CurBody().pos[0], CurBody().pos[1], CurBody().pos[2], other.pos[0], other.pos[1], other.pos[2], flat, nearest,
                      other.chara->body_width);
     }
     if (flat < 0.5f) {
@@ -1385,8 +1385,8 @@ void SeatWalkIntoForTest(float angle, float &lx, float &ly) {
 // What runs once a tick whoever walks (player 1's ring, the prompt step, the test hooks) runs with the partner body alone; what
 // players 3-6 do not do yet (fight, pick up, key picks, their wheel, a steal's arrival) waits for those modules' own per-player waves.
 void Walk() {
-    const bool partner_body = BodyPlayer() == 2; // sixlint: once a tick (the ring, the prompt step, the test hooks: with the first body)
-    const int  me = BodyPlayer();
+    const bool partner_body = coop::BodyPlayerNo() == coop::PlayerNum{2}; // sixlint: once a tick (the ring, the prompt step, the test hooks: with the first body)
+    const int  me = coop::BodyPlayerNo().n();
     SoundFrom sound_from(CurBody().pos); // coop-soundpt: her step's sounds come from where she stands
     if (partner_body) {
         PlaceForWakeTest();
@@ -1715,11 +1715,11 @@ void Walk() {
     // reaches: the one such spot, floor 12's Xiao-only key passage drop, is walled off for every body as for the game's player.)
     // DC_COOP_MUTATE=fall_beside_player (twin): beside player 1, as before. Test hook DC_COOP_TEST_FALL=<player>:<n>: on that body's
     // nth walk step it is dropped to -150, below the floor.
-    if (static const char *fall = TestEnv("DC_COOP_TEST_FALL"); fall != nullptr && std::atoi(fall) == BodyPlayer() && std::strchr(fall, ':') != nullptr) {
+    if (static const char *fall = TestEnv("DC_COOP_TEST_FALL"); fall != nullptr && std::atoi(fall) == coop::BodyPlayerNo().n() && std::strchr(fall, ':') != nullptr) {
         static int steps = 0;
 
         if (++steps == std::atoi(std::strchr(fall, ':') + 1)) {
-            std::printf("coop: test: P%d dropped below the floor from (%.1f %.1f %.1f), its last ground (%.1f %.1f %.1f)\n", BodyPlayer(), CurBody().pos[0],
+            std::printf("coop: test: P%d dropped below the floor from (%.1f %.1f %.1f), its last ground (%.1f %.1f %.1f)\n", coop::BodyPlayerNo().n(), CurBody().pos[0],
                         CurBody().pos[1], CurBody().pos[2], CurBody().ground[0], CurBody().ground[1], CurBody().ground[2]);
             CurBody().pos[1] = -150.0f;
         }
@@ -1734,7 +1734,7 @@ void Walk() {
         if (CurBody().down == 0) {
             motion = 0;
         }
-        std::printf("coop: P%d fell off the floor: back on its last ground at (%.1f %.1f %.1f)\n", BodyPlayer(), CurBody().pos[0], CurBody().pos[1],
+        std::printf("coop: P%d fell off the floor: back on its last ground at (%.1f %.1f %.1f)\n", coop::BodyPlayerNo().n(), CurBody().pos[0], CurBody().pos[1],
                     CurBody().pos[2]);
     } else if (fell || (leashed && dx * dx + dz * dz > kLeashDistance * kLeashDistance)) {
         PlaceBesidePlayer();
@@ -2739,7 +2739,7 @@ void StepSeatBody(int player, bool playing) {
         Walk(); // coop-six wave 2d: the partner body's own walk, for this body (its pad, its hits, its fall, its motions)
     }
     // coop-six5 F0b: this copy's own player's body: its camera (each copy's own, as hers is on her copy), stepped below with the body
-    const bool own_camera = player == NetplayLocalPlayer();
+    const bool own_camera = player == coop::LinkPlayer().n();
 
     // (coop-six6 C3: one waiting for its way in is not drawn; coop-samecam: nor its own walk held at its start, as the partner's)
     StepBodyModel(player, (!opening || seat_shown) && !(walking && EntrancePartnerHidden()));
@@ -3166,7 +3166,7 @@ void StepSeatBodies(bool playing) {
                 if (Mutated("lives_by_scope")) {
                     BodyScope body(slot);
                     LintSite  site("lives");
-                    at += std::snprintf(line + at, sizeof line - at, " p%d %d", BodyPlayer(), Life());
+                    at += std::snprintf(line + at, sizeof line - at, " p%d %d", coop::BodyPlayerNo().n(), Life());
                 } else {
                     at += std::snprintf(line + at, sizeof line - at, " p%d %d", slot + 1, LifeOf(g_bodies[slot]));
                 }
@@ -3185,7 +3185,7 @@ void CoopTestDesyncKnock() {
     static const char *desync_at = TestEnv("DC_NETPLAY_TEST_DESYNC_AT");
     static long long   knocked = -1;
 
-    if (desync_at == nullptr || NetplayLocalPlayer() <= 1) {
+    if (desync_at == nullptr || !coop::LinkPlayer().joiner()) {
         return;
     }
     const bool      after_three = desync_at[0] == '+' || desync_at[0] == '^';
@@ -3217,7 +3217,7 @@ static bool StepPairPartnerBody(bool playing, bool scene_stand, bool *zone_stepp
         }
         if (static const bool lives = TestEnvOn("DC_COOP_TEST_LIVES"); lives) {
             std::fprintf(stderr, "coop-step: tick %lld: the pair partner's step steps player %d's body, the game's player\n", (long long) NetplayLinkTick(),
-                         BodyPlayer());
+                         coop::BodyPlayerNo().n());
         }
     }
 
@@ -3271,7 +3271,7 @@ static bool StepPairPartnerBody(bool playing, bool scene_stand, bool *zone_stepp
     // (R3 S2 test line, DC_COOP_TEST_LIVES: whose body the pair partner's step stepped, every 60 ticks: test_pairstep)
     if (static const bool lives = TestEnvOn("DC_COOP_TEST_LIVES"); lives && NetplayLinkTick() % 60 == 0) {
         std::fprintf(stderr, "coop-step: tick %lld: the pair partner's step stepped player %d's body (the pair partner: player %d)\n",
-                     (long long) NetplayLinkTick(), BodyPlayer(), NetplayPairPartner());
+                     (long long) NetplayLinkTick(), coop::BodyPlayerNo().n(), NetplayPairPartner());
     }
     EntranceWalkDrawnTrace();   // candfix2b: the walker drawn at its start, said once
     StepPartnerCamera(playing); // coop: cameras
@@ -3492,7 +3492,7 @@ bool CoopEyePlay() {
 // coop-six6 (wave 6 #5): a copy of players 3-6 its own player's (their body's R2 view, PartnerFirstPerson in their slot), as hers.
 // DC_COOP_MUTATE=eye_partner_only (twin): player 2's copy alone; a copy of players 3-6 read player 1's view, as before.
 bool CoopOwnFirstPerson(bool dungeon, bool town_view) {
-    const int  own = NetplayLocalPlayer();
+    const int  own = coop::LinkPlayer().n();
     const bool hers = own >= 2 && own <= kMaxPlayers && !(own >= 3 && Mutated("eye_partner_only")) && !CoopWorldsApart() && !Mutated("look_left_shared");
     bool       body_view = false;
 
@@ -3617,7 +3617,7 @@ std::string CoopJobLeftovers() {
 // coop-six5 F0b: coop_core.hpp.
 namespace coop {
 int OwnSlot() {
-    const int me = NetplayLocalPlayer();
+    const int me = coop::LinkPlayer().n();
     return me >= 2 && me <= kMaxPlayers ? me - 1 : 0; // (player 2: me - 1 is the partner slot)
 }
 

@@ -146,7 +146,7 @@ bool KeyMessage(int item) {
 }
 
 bool Shown(const Tagged &tag) {
-    const int local = NetplayLocalPlayer();
+    const int local = coop::LinkPlayer().n();
 
     const bool others = tag.fades && NetplayLinkTick() - tag.set < kOthersTicks && !Mutated("atlaname_others");
 
@@ -166,7 +166,7 @@ void Trace(const char *kind, const Tagged &tag, bool shown, int *was_message, bo
     *was_shown = shown;
 
     if (tag.message > 0) {
-        std::fprintf(stderr, "coop-mes: p%d %s %s message %d item %d for %s\n", NetplayLocalPlayer(), shown ? "draws" : "hides", kind, tag.message,
+        std::fprintf(stderr, "coop-mes: p%d %s %s message %d item %d for %s\n", coop::LinkPlayer().n(), shown ? "draws" : "hides", kind, tag.message,
                      tag.item, kMesOwnerNames[std::clamp(tag.owner, 0, 6)]); // (R3 S11: players 3-6 by their own number)
     }
 }
@@ -196,7 +196,7 @@ void OthersKeyItemMes(int player, int item, int volume) {
         ItemGetMes(item, volume != 0 ? volume : -1, kNoticeTicks, 0); // (coop-pt1111b: an item drop's time, as an Atla's notice)
     }
     g_sys.fades = true;
-    std::fprintf(stderr, "coop-mes: p%d shows player %d's key item %d from his presentation, fading\n", NetplayLocalPlayer(), player, item);
+    std::fprintf(stderr, "coop-mes: p%d shows player %d's key item %d from his presentation, fading\n", coop::LinkPlayer().n(), player, item);
 }
 
 // coop-pt1111b (Jep's 11-11 playtest, items 10 and 10b; his choice B): the opener's Atla name is retail's, on the opener's screen
@@ -206,7 +206,7 @@ void OthersKeyItemMes(int player, int item, int volume) {
 // it held the others' message slot until the opener confirmed. A message this copy's own player must answer (one waiting for a
 // key) is never taken for it. DC_COOP_MUTATE=atlanotice_waits (twin): the opener's waiting message, as before.
 void OthersAtlaNotice(int opener, int map_no, int atla) {
-    const int local = NetplayLocalPlayer();
+    const int local = coop::LinkPlayer().n();
 
     if (!OthersSee(Notice::AtlaFind)) {
         return;
@@ -296,7 +296,7 @@ COOP_LOCAL(g_apart_up_key, "this copy's message boxes and what they show (presen
 } // namespace
 
 void ApartNoticeHeard(int finder, int kind, int map_no, int id) {
-    const int local = NetplayOwnPlayer(); // (the session's player number: the link's local player reads 0 apart)
+    const int local = coop::OwnPlayer().n(); // (the session's player number: the link's local player reads 0 apart)
 
     if (kind == 0 && Mutated("apart_atla_hud")) {
         char line[64];
@@ -325,7 +325,7 @@ void ApartNoticeTick(bool free) {
             static const bool debug = CoopDebug();
 
             if (debug) {
-                std::fprintf(stderr, "coop-mes: p%d's find notice (message %d) went after %d ticks, it waited for a key %d\n", NetplayOwnPlayer(), g_apart_up,
+                std::fprintf(stderr, "coop-mes: p%d's find notice (message %d) went after %d ticks, it waited for a key %d\n", coop::OwnPlayer().n(), g_apart_up,
                              g_apart_up_ticks, g_apart_up_key ? 1 : 0);
             }
             g_apart_up = -1;
@@ -334,7 +334,7 @@ void ApartNoticeTick(bool free) {
     if (g_apart_find_count == 0) {
         return;
     }
-    const int local = NetplayOwnPlayer(); // (as above)
+    const int local = coop::OwnPlayer().n(); // (as above)
 
     if (!CoopWorldsApart()) {
         std::fprintf(stderr, "coop-mes: p%d together again: %d find notice(s) heard apart not shown\n", local, g_apart_find_count);
@@ -453,7 +453,7 @@ void SystemMesSet(int message_no) {
 // player pressed this tick, whoever holds the menus), where this read the game's routed ports through a tracker of its own.
 // The player a system message is for (its own tag, else the game's owner now), or 0 unlinked or apart (the game pad's).
 static int MesOwner() {
-    if (NetplayLocalPlayer() == 0 || CoopWorldsApart()) {
+    if (coop::LinkPlayer().none() || CoopWorldsApart()) {
         return 0;
     }
     return g_sys.owner != 0 && SystemMesNo == g_sys.message ? g_sys.owner : GameOwner();
@@ -477,7 +477,7 @@ bool SystemMesCross(bool game_pad) {
     static const bool debug = CoopDebug();
 
     if (debug && SystemMesNo > 0 && SystemMesInputKey != 0 && SystemMesCount == 2 && (pressed || game_pad)) {
-        std::fprintf(stderr, "coop-mes: p%d system message %d for p%d: %s's Cross at link tick %lld %s\n", NetplayLocalPlayer(), SystemMesNo, owner,
+        std::fprintf(stderr, "coop-mes: p%d system message %d for p%d: %s's Cross at link tick %lld %s\n", coop::LinkPlayer().n(), SystemMesNo, owner,
                      pressed ? "its owner" : "the game pad", (long long) now, closes ? "closes it" : "leaves it up");
     }
 
@@ -487,7 +487,7 @@ bool SystemMesCross(bool game_pad) {
     const int  up = SystemMesNo > 0 && SystemMesInputKey != 0 ? SystemMesNo : -1;
 
     if (debug && up_was > 0 && up != up_was) {
-        std::fprintf(stderr, "coop-mes: p%d system message %d for p%d gone at link tick %lld, its owner's Cross %s\n", NetplayLocalPlayer(), up_was, owner_was,
+        std::fprintf(stderr, "coop-mes: p%d system message %d for p%d gone at link tick %lld, its owner's Cross %s\n", coop::LinkPlayer().n(), up_was, owner_was,
                      (long long) now, NetplayPlayerPressed(owner_was, kInputCross) ? "pressed on it" : "not pressed");
     }
     up_was = up;
@@ -498,7 +498,7 @@ bool SystemMesCross(bool game_pad) {
     static int any_was = -1, key_was = 0, for_was = 0;
     COOP_TEST_TRACE_RESET(any_was, -1); // (put back at each warm-pair job, as a fresh copy has it)
     if (debug && any_was > 0 && SystemMesNo != any_was) {
-        std::fprintf(stderr, "coop-mes: p%d message %d for p%d ended at link tick %lld, it waited for a key %d\n", NetplayLocalPlayer(), any_was, for_was,
+        std::fprintf(stderr, "coop-mes: p%d message %d for p%d ended at link tick %lld, it waited for a key %d\n", coop::LinkPlayer().n(), any_was, for_was,
                      (long long) now, key_was);
     }
     any_was = SystemMesNo;
@@ -515,11 +515,11 @@ int SystemMesFor() {
 // coop-splitscreen: the system message up now is said on every player's screen at once (a find everyone hears of; a scene's, said
 // to all who watch it): in split screen it is the spanning top layer's, drawn once across the window (SplitSpan).
 bool SystemMesForEveryone() {
-    const bool everyone = SystemMesNo > 0 && SystemMesNo == g_everyone_message && NetplayLocalPlayer() != 0 && !CoopWorldsApart();
+    const bool everyone = SystemMesNo > 0 && SystemMesNo == g_everyone_message && coop::LinkPlayer().has() && !CoopWorldsApart();
     static int said = -2;
     if (CoopDebug() && (everyone ? SystemMesNo : -SystemMesNo - 1) != said) {
         said = everyone ? SystemMesNo : -SystemMesNo - 1;
-        std::fprintf(stderr, "coop-mes: p%d system message %d drawn %s (said to everyone: message %d) at link tick %lld\n", NetplayLocalPlayer(), SystemMesNo,
+        std::fprintf(stderr, "coop-mes: p%d system message %d drawn %s (said to everyone: message %d) at link tick %lld\n", coop::LinkPlayer().n(), SystemMesNo,
                      everyone ? "as the top layer" : "as this copy's own", g_everyone_message, (long long) NetplayLinkTick());
     }
     return everyone;
@@ -627,7 +627,7 @@ UnderMenu g_under_menu;
 COOP_LOCAL(g_under_menu, "this copy's message boxes and what they show (presentation)");
 
 bool HiddenByOwnMenu() {
-    const int local = NetplayLocalPlayer();
+    const int local = coop::LinkPlayer().n();
 
     if (local <= 0 || Mutated("dngmes_under_menu")) {
         return false;
@@ -682,7 +682,7 @@ bool ZoneMessage(int message) {
 }
 
 void ArrivalNoticeStep() {
-    const int local = NetplayLocalPlayer();
+    const int local = coop::LinkPlayer().n();
     const int floor = CoopWorldsHereFloor();
     const int key = UserStatus != nullptr && floor >= 0 ? (UserStatus->cur_georama << 8 | floor) : -1;
 
@@ -765,14 +765,14 @@ bool DryMessage(int message) {
 // Her copy, linked and together (apart, her world's own messages are hers already). coop-six6 (wave 6 leftovers): a copy of players
 // 3-6 too, its own player's (their bodies' thirst was stepped and never shown). DC_COOP_MUTATE=dry_partner_only (twin): player 2's alone.
 bool HerCopyTogether() {
-    const int own = NetplayLocalPlayer();
+    const int own = coop::LinkPlayer().n();
 
     return own >= 2 && own <= kMaxPlayers && !(own >= 3 && Mutated("dry_partner_only")) && !CoopWorldsApart() && !Mutated("drymes");
 }
 
 // The thirst slot of this copy's own player (the draw's: whatever body a caller has in scope).
 Dry &OwnDry() {
-    const int own = NetplayLocalPlayer();
+    const int own = coop::LinkPlayer().n();
 
     return g_drys[PlayerSlot(own >= 1 && own <= kMaxPlayers ? own : 1)]; // (R3 S11: player 1's his own; apart a copy's own is 0, its game's player)
 }
@@ -780,7 +780,7 @@ Dry &OwnDry() {
 // coop-pt1109c (Jep's 11-09 playtest 1i: "thirst limit" over the big chest's screen): retail shuts his message window through his own presentation
 // (DngMessMan.enabled = false in its Init); hers had no such close through hers, and came back when it ends. DC_COOP_MUTATE=dry_over_her_chest (twin): over it, as before.
 bool HerDryShown() {
-    const int own = NetplayLocalPlayer();
+    const int own = coop::LinkPlayer().n();
     bool      presenting = false;
 
     if (HerCopyTogether() && OwnDry().message != -1) {
@@ -810,7 +810,7 @@ bool DngMesEnabledHere() {
             wait = 20;
             BodyScope  pair(PairBodySlot()); // (R3 lane D, Jep 11-28: "presenting" is the pair partner's, her copy's own thirst beside his)
             const int  drawn = on && DngMesShown() ? DngMesDrawn() : -1;
-            std::fprintf(stderr, "coop-drymes: p%d clock %lld task %d presenting %d shown %d message %d\n", NetplayLocalPlayer(), (long long) NetplayTestPressClock(), MenuTaskNow(),
+            std::fprintf(stderr, "coop-drymes: p%d clock %lld task %d presenting %d shown %d message %d\n", coop::LinkPlayer().n(), (long long) NetplayTestPressClock(), MenuTaskNow(),
                          PartnerPresenting() ? 1 : 0, drawn == kDryLimit || drawn == kDryLow ? 1 : 0, drawn);
         }
     }
@@ -864,7 +864,7 @@ int DngMesDrawn() {
     // Test hook (x-p2-hurt -Case thirst): what the dungeon's message draw shows, every 30th draw.
     if (static int wait = 0; TestEnv("DC_COOP_TEST_P2HURT") != nullptr && --wait <= 0) {
         wait = 30;
-        std::fprintf(stderr, "coop-drymes: p%d draws dungeon message %d (the game's %d, hers %d)\n", NetplayLocalPlayer(), drawn,
+        std::fprintf(stderr, "coop-drymes: p%d draws dungeon message %d (the game's %d, hers %d)\n", coop::LinkPlayer().n(), drawn,
                      DngMessMan.message, OwnDry().message);
     }
 

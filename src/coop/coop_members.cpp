@@ -36,7 +36,7 @@ namespace {
 
 // This copy's player (apart the link's number is none: the worlds' own).
 int Copy() {
-    return CoopWorldsApart() ? NetplayOwnPlayer() : NetplayLocalPlayer(); // (coop-foldself: its own player apart)
+    return CoopWorldsApart() ? coop::OwnPlayer().n() : coop::LinkPlayer().n(); // (coop-foldself: its own player apart)
 }
 
 const char *const kMemberNames[6] = {"Toan", "Xiao", "Goro", "Ruby", "Ungaga", "Osmond"};
@@ -244,7 +244,7 @@ int GamePlayer() {
     if (mode != GAME_MODE_DUNGEON) {
         return -1;
     }
-    const int own = NetplayOwnPlayer();
+    const int own = coop::OwnPlayer().n();
 
     return Mutated("resident_two_apart") || own < 2 || own > kMaxPlayers ? 1 : own - 1;
 }
@@ -289,7 +289,7 @@ void ResidentTrace() {
     std::snprintf(line, sizeof line,
                   "resident %d own %d mode %d apart %d joins %d merge_in %d game_player %d partner_player %d cur_chara %d members %d %d %d %d %d %d shown %d "
                   "drawn %d %d %d %d %d %d",
-                  ResidentPlayer(), NetplayLocalPlayer(), (int) mode, (int) CoopWorldsApart(), (int) NetplayJoins(), (int) CoopWorldsMergeStateInHere(), GamePlayer(),
+                  ResidentPlayer(), coop::LinkPlayer().n(), (int) mode, (int) CoopWorldsApart(), (int) NetplayJoins(), (int) CoopWorldsMergeStateInHere(), GamePlayer(),
                   PartnerPlayer(), (int) UserStatus->cur_chara, g_member_of[0], g_member_of[1], g_member_of[2], g_member_of[3], g_member_of[4],
                   g_member_of[5], (int) BtActStatus.player_visible, drawn[0], drawn[1], drawn[2], drawn[3], drawn[4], drawn[5]);
     if (std::strcmp(line, last) != 0) {
@@ -300,7 +300,7 @@ void ResidentTrace() {
         if (dir != nullptr) {
             if (file == nullptr || file_dir != dir) {
                 char path[512];
-                std::snprintf(path, sizeof path, "%s\\resident-%d-%lu.txt", dir, NetplayOwnPlayer(),
+                std::snprintf(path, sizeof path, "%s\\resident-%d-%lu.txt", dir, coop::OwnPlayer().n(),
                               (unsigned long) (std::chrono::system_clock::now().time_since_epoch().count() % 1000000007));
                 file = std::fopen(path, "a");
                 file_dir = dir;

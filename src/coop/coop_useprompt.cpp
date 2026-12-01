@@ -685,7 +685,7 @@ PromptOwn &OwnPrompt(int player) {
 
 // The cursor a prompt shows on this copy: its player's own hand there, linked together.
 int ShownCursor(int player, const Prompt &p) {
-    return PromptLocal() && player == NetplayLocalPlayer() ? OwnPrompt(player).cursor : p.cursor;
+    return PromptLocal() && player == coop::LinkPlayer().n() ? OwnPrompt(player).cursor : p.cursor;
 }
 
 void PromptSend(int player, int act, int row) {
@@ -1049,7 +1049,7 @@ bool StepTownNote(int player, const InputPadState &pad, bool in_town) {
 
     Cur().held = pad.buttons;
     Cur().due = 0;
-    if (local && why == nullptr && (pressed & kInputCross) != 0 && player == NetplayLocalPlayer() && !OwnPrompt(player).sent) {
+    if (local && why == nullptr && (pressed & kInputCross) != 0 && player == coop::LinkPlayer().n() && !OwnPrompt(player).sent) {
         PromptSend(player, kActNoteClose, 0);
     }
     if (why == nullptr) {
@@ -1166,7 +1166,7 @@ bool StepUsePrompt(int player, const InputPadState &pad) {
         act = Cur().due;
         row = Cur().due_row;
         Cur().due = 0;
-        if (act == kActNone && (player != NetplayLocalPlayer() || OwnPrompt(player).sent)) {
+        if (act == kActNone && (player != coop::LinkPlayer().n() || OwnPrompt(player).sent)) {
             pressed = 0;
         }
     }
@@ -1927,7 +1927,7 @@ void DrawForceQuestion(int asker, int to, int chara, int theirs, int cursor) {
         std::string line = text; // (one log line)
 
         std::replace(line.begin(), line.end(), '\n', '/');
-        std::fprintf(stderr, "coop: forcefloor question laid out on this copy (player %d's screen): %s; GO TO FLOOR / SWAP / CANCEL\n", NetplayLocalPlayer(),
+        std::fprintf(stderr, "coop: forcefloor question laid out on this copy (player %d's screen): %s; GO TO FLOOR / SWAP / CANCEL\n", coop::LinkPlayer().n(),
                      line.c_str());
         PopupFit(text.c_str());
     }
@@ -2246,7 +2246,7 @@ bool DrawReadyBox() {
         std::string line = text;
 
         std::replace(line.begin(), line.end(), '\n', '/');
-        std::fprintf(stderr, "coop: ready box laid out on this copy (player %d): %s; %s\n", NetplayLocalPlayer(), line.c_str(), buttons.c_str());
+        std::fprintf(stderr, "coop: ready box laid out on this copy (player %d): %s; %s\n", coop::LinkPlayer().n(), line.c_str(), buttons.c_str());
 
         // Its fit, against its own wrap (the modal wraps at its widest less 48): each row on one line, so each face sits beside its row.
         int widest_row = 0;
@@ -2347,7 +2347,7 @@ bool DrawWaitingBox() {
         g_wait_box.Configure(lines.empty() ? "" : lines[0], description, {});
         g_wait_box.Open(0);
         g_wait_for = asked;
-        std::fprintf(stderr, "coop: waiting box laid out on this copy (player %d): %s\n", NetplayHasPlayer() ? NetplayLocalPlayer() : 0, text);
+        std::fprintf(stderr, "coop: waiting box laid out on this copy (player %d): %s\n", NetplayHasPlayer() ? coop::LinkPlayer().n() : 0, text);
         PopupFit(text);
     }
     DimForQuestion();
@@ -2517,7 +2517,7 @@ int               g_revive_none_drawn = 0;
 COOP_LOCAL(g_revive_none_drawn, "this copy's prompt boxes, windows and their text (presentation)");
 
 void DrawReviveNone() {
-    const int local = CoopWorldsApart() ? NetplayOwnPlayer() : NetplayLocalPlayer(); // (coop-foldself: its own player apart)
+    const int local = CoopWorldsApart() ? coop::OwnPlayer().n() : coop::LinkPlayer().n(); // (coop-foldself: its own player apart)
     bool      show = false;
 
     for (int p = 1; p <= kMaxPlayers; p++) {
@@ -2552,7 +2552,7 @@ void DrawSwapQuestion() {
 
     DrawReviveNone(); // coop-revive2
     // (coop-swapcombo: apart each copy is its own player's, the trade across zones' popup or box)
-    const int  local = CoopWorldsApart() ? NetplayOwnPlayer() : NetplayLocalPlayer(); // (coop-foldself)
+    const int  local = CoopWorldsApart() ? coop::OwnPlayer().n() : coop::LinkPlayer().n(); // (coop-foldself)
 
     if (!PromptQuestion(&v)) {
         CloseSwapBox();
@@ -2651,7 +2651,7 @@ void DrawCallQuestion() {
         }
 
         DrawWaitingBox(); // coop-gatepopup: the asker's box (apart)
-        DrawGatherQuestion(NetplayLocalPlayer(), true);
+        DrawGatherQuestion(coop::LinkPlayer().n(), true);
         DrawSwapQuestion(); // coop-swapcombo part 2: a trade across zones, as together's
     }
 }
@@ -2676,7 +2676,7 @@ void DrawEntranceOverlays() {
 // The user's prompt, on that player's copy only (couch: both; his on the left, hers on the right), and its last line for a
 // while after. DC_COOP_MUTATE=promptboth draws them on both copies (a twin for the screens' check).
 void DrawUsePrompts() {
-    const int local = NetplayLocalPlayer();
+    const int local = coop::LinkPlayer().n();
 
     if (PopupTour()) { // coop-gatepopup: a test's tour of the popup's questions
         return;

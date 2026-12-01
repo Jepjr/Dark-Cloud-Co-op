@@ -1833,7 +1833,7 @@ void SnapFrameStart() {
         const long  value = std::strtol(task, &rest, 0);
         const int   role = rest != nullptr && *rest == ':' ? std::atoi(rest + 1) : 2; // (V:R: the copy of role R, 2 unless said)
 
-        if (!done && mode == GAME_MODE_EDIT && CoopWorldsApart() && NetplayOwnPlayer() == role) {
+        if (!done && mode == GAME_MODE_EDIT && CoopWorldsApart() && coop::OwnPlayer().n() == role) {
             done = true;
             gameTask = (decltype(gameTask)) value;
             std::fprintf(stderr, "netplay: test: apart in town, the dungeon's task is now %#x\n", (unsigned) gameTask);

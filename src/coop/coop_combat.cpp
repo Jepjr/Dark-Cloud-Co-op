@@ -314,7 +314,7 @@ void ChargeLightOn(CCharacter *body) {
     if (slot >= 0) {
         g_ring.effect.SetLoop(1);
         CurCombat().charge_light = slot;
-        std::printf("coop: P%d Ruby's charge light on (ring slot %d, element %d) at link tick %lld\n", BodyPlayer(), slot, element,
+        std::printf("coop: P%d Ruby's charge light on (ring slot %d, element %d) at link tick %lld\n", coop::BodyPlayerNo().n(), slot, element,
                     (long long) NetplayLinkTick());
     }
 }
@@ -330,7 +330,7 @@ void ChargeLightOff(const char *why) {
         g_ring.effect.OffEffect(slot);
     }
     const CCharacter *body = CurBody().chara;
-    std::printf("coop: P%d Ruby's charge light off (%s) at motion %d frame %.1f, charge_time %d, link tick %lld\n", BodyPlayer(), why, CurBody().motion,
+    std::printf("coop: P%d Ruby's charge light off (%s) at motion %d frame %.1f, charge_time %d, link tick %lld\n", coop::BodyPlayerNo().n(), why, CurBody().motion,
                 body != nullptr ? body->motion_type.state.time : -1.0f, CurCombat().ruby_charge_time, (long long) NetplayLinkTick());
 }
 
@@ -531,7 +531,7 @@ void HerLockL1() {
 // with Swap Keeps Lock-On it comes back while its monster can still be locked on, which Lockable checks every tick). Her lock
 // stayed through every swap whatever her setting.
 void PartnerSwapLock(bool keep) {
-    std::fprintf(stderr, "coop: player %d's swap: her lock-on %s (monster %d; her Swap Keeps Lock-On %s) at link tick %lld\n", BodyPlayer(),
+    std::fprintf(stderr, "coop: player %d's swap: her lock-on %s (monster %d; her Swap Keeps Lock-On %s) at link tick %lld\n", coop::BodyPlayerNo().n(),
                  CurCombat().lock < 0 ? "none" : keep ? "kept" : "dropped", CurCombat().lock, keep ? "on" : "off", (long long) NetplayLinkTick());
     if (!keep) {
         ReleaseLock("dropped by the swap");
@@ -979,7 +979,7 @@ void ReleaseThrow() {
         CurCombat().item_wait = 30;
         std::fprintf(stderr, "coop-p2throw: release item %d at link tick %lld, to (%.0f %.0f), %.0f from her%s\n", item, (long long) NetplayLinkTick(), to[0], to[2],
                      DistVector(to, CurBody().pos), locked ? ", locked" : "");
-        std::printf("coop: P%d used item %d (throw, retail's wind-up), %d left, life %d/%d\n", BodyPlayer(), item, ItemCount(item), Life(), MaxLife());
+        std::printf("coop: P%d used item %d (throw, retail's wind-up), %d left, life %d/%d\n", coop::BodyPlayerNo().n(), item, ItemCount(item), Life(), MaxLife());
     }
 }
 
@@ -1045,14 +1045,14 @@ void EatDrinkGlow(int item, bool drink_sound) {
     if (Mutated("eat_glow_off")) {
         return;
     }
-    present::Scope user(present::For{BodyPlayer()}, COOP_PRESENT_HERE);
+    present::Scope user(present::For{coop::BodyPlayerNo().n()}, COOP_PRESENT_HERE);
     user.MayStep();
     if (drink_sound) {
         SndSePlay(SE_DRINK, -1, 0);
     }
     PulseSet(PulseOwner(), 64.0f, 1.0f, 0.0f, 122.0f, 208.0f);
     SndSePlay(SE_EFFECT_CHIME, -1, 0);
-    std::printf("coop: P%d %s glow, item %d\n", BodyPlayer(), DrinkItem(item) ? "drink" : "eat", item);
+    std::printf("coop: P%d %s glow, item %d\n", coop::BodyPlayerNo().n(), DrinkItem(item) ? "drink" : "eat", item);
 }
 
 // The use itself, by retail's own rule with the body's member swapped in (coop-actorswap): false when refused.
@@ -1062,12 +1062,12 @@ bool ActorUse(int item, bool quick) {
     const bool used = ActorUseItem(Mutated("items_partner_slot") ? 1 : CurSlot(), item, quick) == 1;
 
     if (!used) {
-        std::printf("coop: P%d item %d refused by retail's rule\n", BodyPlayer(), item);
+        std::printf("coop: P%d item %d refused by retail's rule\n", coop::BodyPlayerNo().n(), item);
         return false;
     }
     SpendItem(item);
     CurCombat().item_wait = 30;
-    std::printf("coop: P%d used item %d (retail, swapped in), %d left, life %d/%d\n", BodyPlayer(), item, ItemCount(item), Life(), MaxLife());
+    std::printf("coop: P%d used item %d (retail, swapped in), %d left, life %d/%d\n", coop::BodyPlayerNo().n(), item, ItemCount(item), Life(), MaxLife());
     return true;
 }
 
@@ -1092,14 +1092,14 @@ void BeginDrink(int item) {
     CurBody().attack_ticks = 0;
     ThrowMotion(kDrinkMotion, 4);
     CurCombat().drink_time = CurBody().chara->motion_type.state.time;
-    std::printf("coop: P%d drinks item %d (retail's drink motion) at link tick %lld\n", BodyPlayer(), item, (long long) NetplayLinkTick());
+    std::printf("coop: P%d drinks item %d (retail's drink motion) at link tick %lld\n", coop::BodyPlayerNo().n(), item, (long long) NetplayLinkTick());
 }
 
 void EndDrink(const char *why) {
     if (CurCombat().drink_item < 0) {
         return;
     }
-    std::printf("coop: P%d's drink of item %d ends (%s) at link tick %lld\n", BodyPlayer(), CurCombat().drink_item, why, (long long) NetplayLinkTick());
+    std::printf("coop: P%d's drink of item %d ends (%s) at link tick %lld\n", coop::BodyPlayerNo().n(), CurCombat().drink_item, why, (long long) NetplayLinkTick());
     CurCombat().drink_item = -1;
     CurBody().attacking = false;
     PlayMotion(0, 0);
@@ -1118,10 +1118,10 @@ void StepDrink() {
     CurBody().attack_ticks++;
     if (CurCombat().drink_stage == 0 && now >= frame) {
         CurCombat().drink_stage = 1;
-        present::Scope user(present::For{BodyPlayer()}, COOP_PRESENT_HERE);
+        present::Scope user(present::For{coop::BodyPlayerNo().n()}, COOP_PRESENT_HERE);
         user.MayStep();
         SndSePlay(SE_DRINK, -1, 0);
-        std::printf("coop: P%d's drink sound at frame %.1f (motion %d-%d)\n", BodyPlayer(), now, (int) info.start, (int) info.end);
+        std::printf("coop: P%d's drink sound at frame %.1f (motion %d-%d)\n", coop::BodyPlayerNo().n(), now, (int) info.start, (int) info.end);
     }
     if (CurCombat().drink_stage == 1 && now >= frame + 10.0f) {
         CurCombat().drink_stage = 2;
@@ -1161,7 +1161,7 @@ void UseItem(int item, bool quick = false) {
             const bool water = item == ITEM_REGULAR_WATER || item == ITEM_TASTY_WATER || item == ITEM_PREMIUM_WATER;
             if (water && !(0.2f + UserStatus->water_now[chara] < UserStatus->water_max[chara])) {
                 Refuse(quick);
-                std::printf("coop: P%d item %d refused at full water\n", BodyPlayer(), item);
+                std::printf("coop: P%d item %d refused at full water\n", coop::BodyPlayerNo().n(), item);
                 return;
             }
             BeginDrink(item);
@@ -1861,11 +1861,11 @@ bool PartnerAilment(int player, int status) {
 
 // (the body in scope's: BodyPlayer)
 void PartnerSetAilment(int status) {
-    PartnerSetAilment(BodyPlayer(), status);
+    PartnerSetAilment(coop::BodyPlayerNo().n(), status);
 }
 
 bool PartnerAilment(int status) {
-    return PartnerAilment(BodyPlayer(), status);
+    return PartnerAilment(coop::BodyPlayerNo().n(), status);
 }
 
 // coop-six wave 2d: a hit's owner is its maker's member, and no two players hold one member, so the member names the body: the
@@ -1917,7 +1917,7 @@ int PartnerWeaponWear(float amount, int kind) {
         }
         if (broke != 0) {
             CurCombat().breaks++;
-            std::printf("coop: P%d's weapon %d broke\n", BodyPlayer(), item);
+            std::printf("coop: P%d's weapon %d broke\n", coop::BodyPlayerNo().n(), item);
         }
 
         return broke;
@@ -1954,7 +1954,7 @@ int PartnerWeaponWear(float amount, int kind) {
             DngMessMan.message = 0xBC;
             DngMessMan.timer = 0xF0;
             DngMessMan.steev_window = false;
-            DngMesBy(BodyPlayer()); // coop-itemprompt: on its player's screen only
+            DngMesBy(coop::BodyPlayerNo().n()); // coop-itemprompt: on its player's screen only
             SndSePlay(SE_WEAPON_REPAIR, -1, 0);
             return 0;
         }
@@ -1969,7 +1969,7 @@ int PartnerWeaponWear(float amount, int kind) {
     weapon->durability_f = 0.0f;
     SndSePlay(SE_WEAPON_BREAK, -1, 0);
     CurCombat().breaks++;
-    std::printf("coop: P%d's weapon %d broke\n", BodyPlayer(), weapon->item_no);
+    std::printf("coop: P%d's weapon %d broke\n", coop::BodyPlayerNo().n(), weapon->item_no);
 
     if (weapon->item_no == default_weapon + 1) {
         DngMessMan.insert_mes_1 = GetCommonItemDataSystemMsg(weapon->item_no);
@@ -1977,7 +1977,7 @@ int PartnerWeaponWear(float amount, int kind) {
         DngMessMan.message = 0xA1;
         DngMessMan.timer = 0x1E0;
         DngMessMan.steev_window = false;
-        DngMesBy(BodyPlayer()); // coop-itemprompt: on its player's screen only
+        DngMesBy(coop::BodyPlayerNo().n()); // coop-itemprompt: on its player's screen only
         WepDataListToHaveCopy(default_weapon, weapon);
         weapon->durability_f = 0.0f;
         return 1;
@@ -1995,7 +1995,7 @@ int PartnerWeaponWear(float amount, int kind) {
             DngMessMan.message = 0xA0;
             DngMessMan.timer = 0x1E0;
             DngMessMan.steev_window = false;
-            DngMesBy(BodyPlayer()); // coop-itemprompt: on its player's screen only
+            DngMesBy(coop::BodyPlayerNo().n()); // coop-itemprompt: on its player's screen only
 
             if (chara == CHARA_RUBY && replacement->item_no == default_weapon + 1) {
                 replacement->best_elem = 0;
@@ -2153,7 +2153,7 @@ void StepKills() {
 
     // v0.3 follow-up test hook (DC_COOP_TEST_SEAT_BUILDUP=<player>): once the fixture is back, that body's weapon one point short of its
     // build-up and the floor's live monsters at 1 life, in its own kill step on every copy alike: its next kill reaches the build-up.
-    if (static const int buildup = TestEnvInt("DC_COOP_TEST_SEAT_BUILDUP", 0); buildup == BodyPlayer() && NetplayStateFileLoaded() && !NetplayStateLoadPending()) {
+    if (static const int buildup = TestEnvInt("DC_COOP_TEST_SEAT_BUILDUP", 0); buildup == coop::BodyPlayerNo().n() && NetplayStateFileLoaded() && !NetplayStateLoadPending()) {
         static bool done = false;
         const int   slot = UserStatus->equipped_weapon_slot[chara];
 
@@ -2167,7 +2167,7 @@ void StepKills() {
                     NowMonstorUnit->monster[i].hp = 1;
                 }
             }
-            std::fprintf(stderr, "seats: test: player %d's weapon %d at %d of %d ABS, the monsters at 1 life, at link tick %lld\n", BodyPlayer(), weapon.item_no,
+            std::fprintf(stderr, "seats: test: player %d's weapon %d at %d of %d ABS, the monsters at 1 life, at link tick %lld\n", coop::BodyPlayerNo().n(), weapon.item_no,
                          (int) weapon.experience, GetWeaponMaxExp(&weapon), (long long) NetplayLinkTick());
         }
     }
@@ -2220,7 +2220,7 @@ void StepKills() {
                     DngMessMan.message = 150;
                     DngMessMan.timer = 480;
                     DngMessMan.steev_window = false;
-                    DngMesBy(Mutated("buildup_mes_two") ? 2 : BodyPlayer()); // coop-itemprompt: on its player's screen only (v0.3 class A: it was player 2's by number; twin buildup_mes_two)
+                    DngMesBy(Mutated("buildup_mes_two") ? 2 : coop::BodyPlayerNo().n()); // coop-itemprompt: on its player's screen only (v0.3 class A: it was player 2's by number; twin buildup_mes_two)
                 }
             }
         }
@@ -2467,7 +2467,7 @@ bool PlayRelease(const MeleeRule &rule, int index) {
 void MeleeChargeGlow(int chara, int level) {
     if ((chara == CHARA_TOAN || (chara == CHARA_GORO && level == 1)) && !Mutated("charge_glow_off")) {
         PulseSet(PulseOwner(), 15.0f, 1.0f, 0.0f, 122.0f, 208.0f);
-        std::printf("coop: P%d charge glow, member %d level %d\n", BodyPlayer(), chara, level);
+        std::printf("coop: P%d charge glow, member %d level %d\n", coop::BodyPlayerNo().n(), chara, level);
     }
 }
 
@@ -2753,7 +2753,7 @@ void StartAttack() {
     CurBody().since_attack = 0;
     CurBody().swings++;
     if (CoopDebug()) {
-        std::printf("coop: P%d starts swing %d\n", BodyPlayer(), CurBody().swings); // coop-revivecross (the revive test reads it)
+        std::printf("coop: P%d starts swing %d\n", coop::BodyPlayerNo().n(), CurBody().swings); // coop-revivecross (the revive test reads it)
     }
     CurCombat().held = true;
     CurCombat().charging = false;
@@ -2977,10 +2977,10 @@ void RingEffectStep() {
 void StepShots() {
     CheckFloor();
     StepChargeLight(); // v03pt-b
-    SparkleTick(BodyPlayer()); // v03pt-fx2: its swap sparkle's ticks (drawn in its draw)
+    SparkleTick(coop::BodyPlayerNo().n()); // v03pt-fx2: its swap sparkle's ticks (drawn in its draw)
     // v03pt-effects: a drink a hit or a fall broke off (her action over, or another motion) is dropped, its item kept
     if (CurCombat().drink_item >= 0 && (!CurBody().attacking || CurBody().motion != kDrinkMotion)) {
-        std::printf("coop: P%d's drink of item %d broken off at link tick %lld\n", BodyPlayer(), CurCombat().drink_item, (long long) NetplayLinkTick());
+        std::printf("coop: P%d's drink of item %d broken off at link tick %lld\n", coop::BodyPlayerNo().n(), CurCombat().drink_item, (long long) NetplayLinkTick());
         CurCombat().drink_item = -1;
     }
     StepThrows();
@@ -2988,7 +2988,7 @@ void StepShots() {
 
     // (coop-p12sweep5: the one ring effect steps once a floor tick in CoopStep, RingEffectStep; the twin once_on_body_two: here, on player 2's
     // body's step alone, as before)
-    if (g_ring.loaded && Mutated("once_on_body_two") && BodyPlayer() == 2) {
+    if (g_ring.loaded && Mutated("once_on_body_two") && coop::BodyPlayerNo() == coop::PlayerNum{2}) {
         g_ring.effect.Step();
     }
 
@@ -3045,11 +3045,11 @@ static int RecoilTicks(int kind) {
 // blow shook player 2's controller). Now the body's own player (BodyPlayer). DC_COOP_MUTATE=hit_body_two (twin): player 2's and the pair
 // partner's, as before.
 static int HitPromptPlayer() {
-    return Mutated("hit_body_two") ? 2 : BodyPlayer();
+    return Mutated("hit_body_two") ? 2 : coop::BodyPlayerNo().n();
 }
 
 static int HitRumblePlayer() {
-    return Mutated("hit_body_two") ? coop::PartnerPlayer() + 1 : BodyPlayer();
+    return Mutated("hit_body_two") ? coop::PartnerPlayer() + 1 : coop::BodyPlayerNo().n();
 }
 
 void TakeHits() {
@@ -3079,7 +3079,7 @@ void TakeHits() {
         const int shaken = HitRumblePlayer();
 
         CoopRumbleFor(shaken, 1, hit->kind == 3 ? 0xE6 : 0xDC, hit->kind == 3 ? 0x16 : 0xC);
-        std::fprintf(stderr, "coop-rumble: a blow (kind %d) on player %d's body shakes player %d's motors at link tick %lld\n", (int) hit->kind, BodyPlayer(),
+        std::fprintf(stderr, "coop-rumble: a blow (kind %d) on player %d's body shakes player %d's motors at link tick %lld\n", (int) hit->kind, coop::BodyPlayerNo().n(),
                      shaken, (long long) NetplayLinkTick());
     }
 
@@ -3281,7 +3281,7 @@ void PartnerFalls(const char *why) {
         UserStatus->ailments[chara] = 0;
         UserStatus->ailment_frames[chara] = 0;
     }
-    std::fprintf(stderr, "coop: P%d is down (%s), life %d/%d, ailments %#x cleared\n", BodyPlayer(), why, Life(), MaxLife(), was); // (coop-six6: the body's player)
+    std::fprintf(stderr, "coop: P%d is down (%s), life %d/%d, ailments %#x cleared\n", coop::BodyPlayerNo().n(), why, Life(), MaxLife(), was); // (coop-six6: the body's player)
 }
 
 bool StepHurt() {
@@ -3614,12 +3614,12 @@ int CombatPressCount() {
 // send and key pick, the panel, Cross on a chest or door, the test bots) stays the partner body's until bags are per player.
 bool CombatInput(const InputPadState &live_pad, bool live_cross_pressed) {
     // sixlint: the partner body's own port things: its test bots, the old panel, its key picker (players 3-6 open theirs by OpenKeyPickFor)
-    const bool partner_body = BodyPlayer() == 2;
+    const bool partner_body = coop::BodyPlayerNo() == coop::PlayerNum{2};
     CurCombat().boost = false; // coop-p2feather: set again below while her Square holds the feather
 
     // coop-menuse: her pad's refuse, confirm and lock-on sounds are hers (Jep's 2026-10-25 "Xiao pressing square or
     // circle in the dungeon plays the menu cancel noise and p1 can hear it"); her swings and items stay everyone's.
-    SoundOwner sound(BodyPlayer(), true); // (coop-lintdown: every body's player, by number)
+    SoundOwner sound(coop::BodyPlayerNo().n(), true); // (coop-lintdown: every body's player, by number)
 
     g_trap_by_partner = false;
 
@@ -3729,7 +3729,7 @@ bool CombatInput(const InputPadState &live_pad, bool live_cross_pressed) {
         eye_left = true;
         CurCombat().circle_ticks = kLockReleaseTicks; // (a Circle that left the view is spent: its release locks nothing)
         PartnerCameraBehind(); // (retail's camera follows again from behind the heading the view left her on)
-        std::fprintf(stderr, "coop: P%d first-person view off (her %s) at link tick %lld, heading %.2f\n", BodyPlayer(),
+        std::fprintf(stderr, "coop: P%d first-person view off (her %s) at link tick %lld, heading %.2f\n", coop::BodyPlayerNo().n(),
                      (pressed & kInputR2) != 0 ? "R2" : (pressed & kInputL1) != 0 ? "L1" : "Circle", (long long) NetplayLinkTick(), CurCombat().aim_yaw);
     }
 
@@ -3756,7 +3756,7 @@ bool CombatInput(const InputPadState &live_pad, bool live_cross_pressed) {
 
     if (sitting_out && (pressed & (kInputSquare | kInputR2)) != 0) {
         SndSePlay(MENU_SOUND_REFUSE, -1, 0);
-        std::printf("coop: P%d sits out this floor (zone %d)\n", BodyPlayer(), (int) UserStatus->res_limit_zone_current);
+        std::printf("coop: P%d sits out this floor (zone %d)\n", coop::BodyPlayerNo().n(), (int) UserStatus->res_limit_zone_current);
     }
 
     if (eye_view) {
@@ -3768,7 +3768,7 @@ bool CombatInput(const InputPadState &live_pad, bool live_cross_pressed) {
             if (CurCombat().lock >= 0) {
                 ReleaseLock("first person"); // (retail's LockOffTargte)
             }
-            std::fprintf(stderr, "coop: P%d first-person view on at link tick %lld, heading %.2f\n", BodyPlayer(), (long long) NetplayLinkTick(), CurCombat().aim_yaw);
+            std::fprintf(stderr, "coop: P%d first-person view on at link tick %lld, heading %.2f\n", coop::BodyPlayerNo().n(), (long long) NetplayLinkTick(), CurCombat().aim_yaw);
         }
         if (CurCombat().aiming && !Mutated("aim")) {
             CurCombat().aim_yaw += 0.02f * Stick(pad.left_x);
@@ -3802,7 +3802,7 @@ bool CombatInput(const InputPadState &live_pad, bool live_cross_pressed) {
             if (!partner_body) {
                 // coop-six6 (B4: keys as P1's): a player 3-6 with a copy of its own (where its picker is drawn) opens its own key picker at a
                 // slot that wants an item, as hers; else its quick-use item. DC_COOP_MUTATE=keypick_p2_only (twin): the item, as before.
-                const int me = BodyPlayer();
+                const int me = coop::BodyPlayerNo().n();
 
                 // coop-six6 (wave 6): with Select held, its Square sends the item to player 1 from its own bag, as hers does (SendItem).
                 // DC_COOP_MUTATE=send_partner_only (twin): its item used instead, as before.
@@ -3812,7 +3812,7 @@ bool CombatInput(const InputPadState &live_pad, bool live_cross_pressed) {
                     UseItem(CurCombat().item, true);
                 }
             } else if ((buttons & kInputSelect) != 0 && OwnBags()) {
-                SendItem(BodyPlayer(), CurCombat().item); // coop-foldbags: its own number, as players 3-6's (the partner body's: 2)
+                SendItem(coop::BodyPlayerNo().n(), CurCombat().item); // coop-foldbags: its own number, as players 3-6's (the partner body's: 2)
             } else if (OpenKeyPick()) { // coop-keypick: her own picker at a gate's lock, the game plays on
                 return true;
             } else if (const int task_before = MenuTaskNow(); MenuNotePrompt(InteractItem(), task_before)) { // coop-p2keys: a gate's lock that wants an item
@@ -3843,9 +3843,9 @@ bool CombatInput(const InputPadState &live_pad, bool live_cross_pressed) {
 
         // coop-revivecross: as retail's Cross takes the interaction in reach instead of a swing, a player lying down that is
         // offered to her (ReviveOffered: nearer than any chest or door) takes it: the revive's question (PlayerDownStep).
-        const bool revive = !CurCombat().aiming && ReviveTakesCross(BodyPlayer()); // (coop-six6: the body's own player's, players 3-6 too)
+        const bool revive = !CurCombat().aiming && ReviveTakesCross(coop::BodyPlayerNo().n()); // (coop-six6: the body's own player's, players 3-6 too)
 
-        ReviveCrossDecided(BodyPlayer(), revive); // one Cross, one action
+        ReviveCrossDecided(coop::BodyPlayerNo().n(), revive); // one Cross, one action
         if (revive) {
             return true;
         }
@@ -3854,7 +3854,7 @@ bool CombatInput(const InputPadState &live_pad, bool live_cross_pressed) {
         if (CurCombat().aiming || !MenuNotePrompt(Interact(), task_before)) { // coop-menus: her prompt (coop-six G1: any body's Cross)
             if (sitting_out) { // coop: gaps2
                 SndSePlay(MENU_SOUND_REFUSE, -1, 0);
-                std::printf("coop: P%d sits out this floor (zone %d)\n", BodyPlayer(), (int) UserStatus->res_limit_zone_current);
+                std::printf("coop: P%d sits out this floor (zone %d)\n", coop::BodyPlayerNo().n(), (int) UserStatus->res_limit_zone_current);
             } else if (eye_view && CurCombat().aiming && !Ranged(CurBody().loaded_chara)) {
                 // coop-p2actions: retail's view shoots for Xiao, Ruby and Osmond alone; the others only look
             } else if (AttackReady()) { // coop-xiaostamina: a shot waits for her full gauge
@@ -4641,7 +4641,7 @@ static void DrawShotsOne() {
         const float count = CurCombat().lock_cursor;
 
         // coop-six: tinted in the body's player's colour (the partner body's player as its code names it, 2; players 3-6 their own)
-        const int tint = !LockHudP2Teal() ? 1 : BodyPlayer();
+        const int tint = !LockHudP2Teal() ? 1 : coop::BodyPlayerNo().n();
 
         DrawLockCorners(at, (12.0f + count) * NowMonstorUnit->monster[CurCombat().lock].lockon_scale_x,
                         (6.0f + count / 2.0f) * NowMonstorUnit->monster[CurCombat().lock].lockon_scale_y, alpha, tint);
@@ -4763,13 +4763,13 @@ void PartnerTrapCircle() {
 
     SndSePlay(se, -1, 0);
     {
-        MessageBy by(BodyPlayer()); // coop-itemprompt: on its player's screen only (coop-six6: players 3-6's too)
+        MessageBy by(coop::BodyPlayerNo().n()); // coop-itemprompt: on its player's screen only (coop-six6: players 3-6's too)
         SetSystemMes(kind + 0x12C, 0x96, MES_POS_BOTTOM, 0, NULL, NULL);
     }
     DngMessMan.hide_timer = 0x96;
-    std::printf("coop: P%d springs trap circle kind %d (as %d) at (%.0f %.0f %.0f)\n", BodyPlayer(), trap->kind, kind, trap->pos[0], trap->pos[1],
+    std::printf("coop: P%d springs trap circle kind %d (as %d) at (%.0f %.0f %.0f)\n", coop::BodyPlayerNo().n(), trap->kind, kind, trap->pos[0], trap->pos[1],
                 trap->pos[2]);
-    std::fprintf(stderr, "coop: P%d springs trap circle %d kind %d (as %d) at link tick %lld\n", BodyPlayer(), (int) (trap - NowDngMap->trap_circle), trap->kind,
+    std::fprintf(stderr, "coop: P%d springs trap circle %d kind %d (as %d) at link tick %lld\n", coop::BodyPlayerNo().n(), (int) (trap - NowDngMap->trap_circle), trap->kind,
                  kind, (long long) NetplayLinkTick());
 }
 
@@ -5152,7 +5152,7 @@ void ElementBoltsDrawn(int kind, int drawn, int behind, int behind_drawn, const 
     behind_drawn_total += behind_drawn;
     if (frames == 1 || frames % 30 == 0) {
         std::fprintf(stderr, "coop-fx: p%d element %d bolts at (%.0f %.0f %.0f) over %d frames: drawn %d, an end behind the view %d, of those drawn %d\n",
-                     NetplayLocalPlayer(), kind, at[0], at[1], at[2], frames, total, behind_total, behind_drawn_total);
+                     coop::LinkPlayer().n(), kind, at[0], at[1], at[2], frames, total, behind_total, behind_drawn_total);
     }
 }
 

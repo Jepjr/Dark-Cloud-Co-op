@@ -982,7 +982,7 @@ gfx::TextureHandle g_es_previous = gfx::kNullTexture;
 COOP_LOCAL(g_es_previous, "the render target this copy drew into before");
 
 bool HideBegin(int k) {
-    if (NetplayLocalPlayer() == k + 1 || Mutated("parked_shown")) {
+    if (coop::LinkPlayer().n() == k + 1 || Mutated("parked_shown")) {
         return false;
     }
     if (g_es_hidden == gfx::kNullTexture) {
@@ -1177,17 +1177,17 @@ CCameraFollow *WorldCamera() {
 // when the link's is 0) its role, as apart. Before, alone it was 0: the watcher here lost its own scene (drawn out of sight: x-town-daytrans-drop,
 // 11-12: "shown 31 frames, out of sight 319" after the Leave).
 int OwnNo() {
-    const int linked = NetplayLocalPlayer();
+    const int linked = coop::LinkPlayer().n();
 
-    return linked != 0 && Together() ? linked : NetplayConfigured() ? NetplayOwnPlayer() : 1;
+    return linked != 0 && Together() ? linked : NetplayConfigured() ? coop::OwnPlayer().n() : 1;
 }
 
 // The world slot's watchers are kept by player number: this copy's own player's slot in them.
 int LocalIndex() {
-    return Mutated("daytrans_index_fixed") ? NetplayLocalPlayer() - 1 : OwnNo() - 1;
+    return Mutated("daytrans_index_fixed") ? coop::LinkPlayer().n() - 1 : OwnNo() - 1;
 }
 
-int PlayerNo(int k) {
+int IndexPlayer(int k) {
     return k + 1;
 }
 
@@ -1459,7 +1459,7 @@ void DayTransViewSay(const float *eye, const float (*view)[4]) {
 
     if (on && (g_dt_frames_view % 10) == 1 && k >= 0 && k < coop::kMaxPlayers) {
         std::fprintf(stderr, "coop-daytrans: test: player %d watches from eye (%.1f %.1f %.1f) up %.2f, their own camera's eye then (%.1f %.1f %.1f), at link tick %lld\n",
-                     PlayerNo(k), eye[0], eye[1], eye[2], view[1][2], g_world.own_pos[k][0], g_world.own_pos[k][1], g_world.own_pos[k][2], (long long) NetplayLinkTick());
+                     IndexPlayer(k), eye[0], eye[1], eye[2], view[1][2], g_world.own_pos[k][0], g_world.own_pos[k][1], g_world.own_pos[k][2], (long long) NetplayLinkTick());
     }
 }
 } // namespace
@@ -1559,7 +1559,8 @@ bool CoopDayTransStart() {
     }
     // Test hook (DC_COOP_TEST_DAYTRANS_OWN_CAMERA=1, coop-mainreds): on player 2's copy alone, its walk camera stands 25 aside as the slot
     // starts (a copy's own camera elsewhere, as soak3 seed 1000's copy back in with its Georama open): the slot copies it as it begins.
-    if (TestEnvOn("DC_COOP_TEST_DAYTRANS_OWN_CAMERA") && NetplayLocalPlayer() == 2) {
+    // sixlint: a test hook's or log's player 2 (copy B), not a player rule
+    if (TestEnvOn("DC_COOP_TEST_DAYTRANS_OWN_CAMERA") && coop::LinkPlayer() == coop::PlayerNum{2}) {
         sceVu0FVECTOR pos;
 
         MainCamera.GetPos(pos);
@@ -1583,7 +1584,7 @@ bool CoopDayTransStart() {
         g_world.decided[k] = true;
         g_world.viewer[k] = busy == nullptr;
         if (at < (int) sizeof said - 64) {
-            at += std::snprintf(said + at, sizeof said - at, "%splayer %d %s%s%s", at > 0 ? ", " : "", PlayerNo(k), busy == nullptr ? "watches" : "skips it (",
+            at += std::snprintf(said + at, sizeof said - at, "%splayer %d %s%s%s", at > 0 ? ", " : "", IndexPlayer(k), busy == nullptr ? "watches" : "skips it (",
                                 busy == nullptr ? "" : busy, busy == nullptr ? "" : ")");
         }
         if (CCamera *own = CoopTownPlayerCamera(k); own != nullptr) {
@@ -1763,7 +1764,7 @@ void CoopDayTransTick() {
             for (int k = 0; k < coop::kMaxPlayers; k++) {
                 if (CoopTownPlayerPresent(k)) {
                     here++;
-                    in += coop::PlayerInMenu(PlayerNo(k)) ? 1 : 0;
+                    in += coop::PlayerInMenu(IndexPlayer(k)) ? 1 : 0;
                 }
             }
             why = here >= 2 && in == here ? "every player in a menu" : nullptr;
@@ -1851,7 +1852,7 @@ void CoopDayTransTick() {
         bool all_menus = menus;
 
         for (int k = 0; all_menus && k < coop::kMaxPlayers; k++) {
-            all_menus = !CoopTownPlayerPresent(k) || coop::PlayerInMenu(PlayerNo(k));
+            all_menus = !CoopTownPlayerPresent(k) || coop::PlayerInMenu(IndexPlayer(k));
         }
         const bool box = clock && coop::ready::IsOpen();
 
@@ -2086,7 +2087,7 @@ void PartsSay() {
         }
     }
     std::fprintf(stderr, "coop-dayhouses: test: player %d's screen draws the town's parts %d of %d (area hidden %d, clip hidden %d; clip point (%.1f %.1f %.1f) radius %.1f) at link tick %lld\n",
-                 NetplayLocalPlayer(), placed - area_hidden - clip_hidden, placed, area_hidden, clip_hidden, g.clip_plane[0], g.clip_plane[1], g.clip_plane[2],
+                 coop::LinkPlayer().n(), placed - area_hidden - clip_hidden, placed, area_hidden, clip_hidden, g.clip_plane[0], g.clip_plane[1], g.clip_plane[2],
                  g.clip_plane[3], (long long) NetplayLinkTick());
 }
 } // namespace
@@ -2113,7 +2114,7 @@ bool CoopEventClipPoint(const float *point, float radius) {
 void CoopEventClipDrawBegin() {
     g_clip_in = false;
     if (pEditGround != nullptr && Together() && EdInteriorFlag == 0) {
-        const int        n = NetplayLocalPlayer();
+        const int        n = coop::LinkPlayer().n();
         const ClipPoint *c = n >= 1 && n <= coop::kMaxPlayers && g_clip[n - 1].on ? &g_clip[n - 1] : g_world_clip.on && CoopDayTransHoldsPlayer(n) ? &g_world_clip : nullptr;
 
         if (c != nullptr) {
@@ -2147,7 +2148,7 @@ static void ClipsOver(bool together) {
 }
 
 bool CoopFishingHere() {
-    return CoopFishingOn(NetplayLocalPlayer() - 1);
+    return CoopFishingOn(coop::LinkPlayer().n() - 1);
 }
 
 // The town's texture block for one an event or its fishing names, while player p's own event or fishing runs together: p's own
@@ -2372,7 +2373,7 @@ void CoopFishingWalkIn() {
 void CoopFishingWalkOut() {
     if (!g_walk_fishing) {
         if (::GameMode == ED_MODE_FISHING && CoopWorldsApart()) {
-            FishTrace(std::clamp(NetplayOwnPlayer() - 1, 0, coop::kMaxPlayers - 1)); // (coop-fishing3: apart, this copy's player's fishing, traced)
+            FishTrace(std::clamp(coop::OwnPlayer().n() - 1, 0, coop::kMaxPlayers - 1)); // (coop-fishing3: apart, this copy's player's fishing, traced)
         }
         return;
     }
@@ -2755,7 +2756,7 @@ void PondTrace(int j) {
     }
     std::fprintf(stderr, "coop-pondfish: test: the pond %d (spot %d) at link tick %lld: %d fish [%s]\n", j, p.spot, (long long) NetplayLinkTick(), p.num, fish.c_str());
     if (j == 0) {
-        std::fprintf(stderr, "coop-pondfish: test: the ponds drawn on player %d's copy by link tick %lld: %d frames in sight\n", NetplayLocalPlayer(),
+        std::fprintf(stderr, "coop-pondfish: test: the ponds drawn on player %d's copy by link tick %lld: %d frames in sight\n", coop::LinkPlayer().n(),
                      (long long) NetplayLinkTick(), g_pond_drawn_shown);
         g_pond_drawn_shown = 0;
     }
@@ -2767,7 +2768,7 @@ void CatchDrawnSay(int k) {
 
     if (g_catch_shown[k] + g_catch_hidden[k] > 0 && on) {
         std::fprintf(stderr, "coop-pondfish: test: player %d's catch (kind %d) drawn on player %d's copy: %d frames in sight, %d out of sight, by link tick %lld\n", k + 1,
-                     g_catch_kind[k], NetplayLocalPlayer(), g_catch_shown[k], g_catch_hidden[k], (long long) NetplayLinkTick());
+                     g_catch_kind[k], coop::LinkPlayer().n(), g_catch_shown[k], g_catch_hidden[k], (long long) NetplayLinkTick());
     }
     g_catch_shown[k] = 0;
     g_catch_hidden[k] = 0;
@@ -2987,7 +2988,7 @@ static void FishLineBeforeDraw(int k) {
             far = std::hypot(rod_top[0] - at[0], rod_top[1] - at[1], rod_top[2] - at[2]);
         }
         std::fprintf(stderr, "coop-fishline: test: p%d player %d's line not drawn: not stepped since it was set (%.4f from the fishing model's tip) at link tick %lld\n",
-                     NetplayLocalPlayer(), k + 1, far, (long long) NetplayLinkTick());
+                     coop::LinkPlayer().n(), k + 1, far, (long long) NetplayLinkTick());
     }
 }
 
@@ -3061,7 +3062,7 @@ void CoopFishingDraw(int pass) {
             CatchDrawnForTest(k);
             // Their catch held up, on every screen (the fisher's own pose and line with it). DC_COOP_MUTATE=catch_hidden (twin): theirs alone.
             if (AngleFish != nullptr) {
-                const bool hidden = NetplayLocalPlayer() != k + 1 && Mutated("catch_hidden") && HideBegin(k);
+                const bool hidden = coop::LinkPlayer().n() != k + 1 && Mutated("catch_hidden") && HideBegin(k);
 
                 FishingDrawFish();
                 HideEnd(hidden);
@@ -3074,7 +3075,7 @@ void CoopFishingDraw(int pass) {
             FishLineDraw(0);
         } else if (pass == 0) {
             CatchDrawnForTest(k);
-            const bool hidden = NetplayLocalPlayer() != k + 1 && !Mutated("fish_shown") && HideBegin(k);
+            const bool hidden = coop::LinkPlayer().n() != k + 1 && !Mutated("fish_shown") && HideBegin(k);
 
             FishingDrawFish();
             HideEnd(hidden);
@@ -3235,7 +3236,7 @@ void CoopEventSlotsDraw() {
 
 // This copy's player's parked event: the frame drawn from its camera. DC_COOP_MUTATE=parked_view_walk (twin): from the walk's.
 bool CoopEventSlotsView(float (*view)[4], float *eye) {
-    const int k = NetplayLocalPlayer() - 1;
+    const int k = coop::LinkPlayer().n() - 1;
 
     if (k < 0 || k >= coop::kMaxPlayers || !g_parked[k].on || Mutated("parked_view_walk")) {
         return false;
@@ -3659,7 +3660,7 @@ void HelpFrame(int player, bool up, bool shown) {
         h.was = false;
         if (on) {
             std::fprintf(stderr, "coop-fishhud: test: player %d's fishing help bar went down: %d frames drawn on player %d's copy, %d left out, at link tick %lld\n", player,
-                         h.shown, NetplayLocalPlayer(), h.hidden, (long long) NetplayLinkTick());
+                         h.shown, coop::LinkPlayer().n(), h.hidden, (long long) NetplayLinkTick());
         }
         h = HelpFrames{};
     }
@@ -3668,7 +3669,7 @@ void HelpFrame(int player, bool up, bool shown) {
 
 // The town's draw, every frame: whether the live slot's help bar is left out on this copy (coop_town's CoopTownHidesBuildHelp).
 bool CoopFishingHidesLiveHelp() {
-    const int  local = NetplayLocalPlayer();
+    const int  local = coop::LinkPlayer().n();
     const bool fishes = Together() && g_fishing[0].on && local != 0;
 
     if (!fishes || CoopP2Building()) {
@@ -3888,7 +3889,7 @@ void CoopEventStartsAt(CCharacter *main) {
 
 void CoopFishingSpot(CCharacter *body) {
     // (whose: the event's player together; apart or alone, this copy's player)
-    const int k = std::clamp(Together() ? g_event_player - 1 : NetplayOwnPlayer() - 1, 0, coop::kMaxPlayers - 1);
+    const int k = std::clamp(Together() ? g_event_player - 1 : coop::OwnPlayer().n() - 1, 0, coop::kMaxPlayers - 1);
 
     if (EntryAt *entry = EntryOf(body, false); entry != nullptr && entry->kept != 0) {
         EntryAt &e = *entry;

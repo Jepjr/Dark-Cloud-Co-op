@@ -81,7 +81,7 @@ void CoopGeoramaTick() {
         g_turn.holder = 0;
         g_turn.held = 0;
     } else if (GameMode == ED_MODE_GEORAMA && pass[g_turn.holder] && !g_turn.pass_held[g_turn.holder] &&
-               pads[1 - g_turn.holder].connected && (NetplayLocalPlayer() == 0 || coop::Mutated("townpause_shared"))) {
+               pads[1 - g_turn.holder].connected && (coop::LinkPlayer().none() || coop::Mutated("townpause_shared"))) {
         // Linked, player 1's Georama is his own (player 2 walks on and never sees it), so R3 passes it only on one
         // screen (coop-town, CoopTownDrawnMode).
         // Only at the cursor, not in a menu: the menu the holder opened is theirs to close.
@@ -131,13 +131,13 @@ void CoopGeoramaDraw() {
         const auto                                   now = std::chrono::steady_clock::now();
 
         if (now - last > std::chrono::milliseconds(250)) {
-            std::fprintf(stderr, "coop-georama: p%d draws the Georama bar (link tick %lld)\n", NetplayLocalPlayer(), (long long) NetplayLinkTick());
+            std::fprintf(stderr, "coop-georama: p%d draws the Georama bar (link tick %lld)\n", coop::LinkPlayer().n(), (long long) NetplayLinkTick());
         }
         last = now;
     }
 
     // coop-town: her own Georama has no turns to show, and linked R3 passes nothing.
-    if (!Building() || CoopP2Building() || (NetplayLocalPlayer() != 0 && !coop::Mutated("townpause_shared"))) {
+    if (!Building() || CoopP2Building() || (coop::LinkPlayer().has() && !coop::Mutated("townpause_shared"))) {
         return;
     }
 
@@ -156,7 +156,7 @@ void CoopGeoramaDraw() {
         const auto                                   now = std::chrono::steady_clock::now();
 
         if (now - last > std::chrono::milliseconds(250)) {
-            std::fprintf(stderr, "coop-debug: p%d georama hand-over caption %s (holder %d)\n", NetplayLocalPlayer(),
+            std::fprintf(stderr, "coop-debug: p%d georama hand-over caption %s (holder %d)\n", coop::LinkPlayer().n(),
                          draw ? "drawn" : "left out", g_turn.holder + 1);
         }
         last = now;
@@ -168,7 +168,7 @@ void CoopGeoramaDraw() {
 
     static bool said = false;
 
-    if (debug && !said && NetplayLocalPlayer() != 0) {
+    if (debug && !said && coop::LinkPlayer().has()) {
         said = true;
         std::fprintf(stderr, "coop-debug: georama caption drawn while linked\n");
     }

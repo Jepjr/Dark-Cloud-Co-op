@@ -195,7 +195,7 @@ bool KeysTabPage(int step) {
 
     PerBoardPt->page = kPages[(IndexOf(from) + step + 4) % 4];
     std::fprintf(stderr, "coop-keytab: page %d -> %d (%s, %d keys; copy of player %d)\n", from, PerBoardPt->page, step < 0 ? "L1" : "R1",
-                 KeysTabCount(), NetplayOwnPlayer());
+                 KeysTabCount(), coop::OwnPlayer().n());
     return true;
 }
 
@@ -238,7 +238,7 @@ bool KeysTabTagDraw(int tag, int x, int y, CTexture *texture, int alpha) {
         COOP_TEST_TRACE_RESET(said, false);
         if (!said) { // once a job (a test's line)
             said = true;
-            std::fprintf(stderr, "coop-keytab: weapon Attach board: four tabs, Keys dimmed (copy of player %d)\n", NetplayOwnPlayer());
+            std::fprintf(stderr, "coop-keytab: weapon Attach board: four tabs, Keys dimmed (copy of player %d)\n", coop::OwnPlayer().n());
         }
     }
     const int top = y - 0x30 + 2;

@@ -149,7 +149,7 @@ InputPadState KeyPickPad(int player) {
 
 // The player the game's pad (port 0) walks: player 1, or apart in a town this copy's player.
 int GamePadPlayer() {
-    return KeyPickPort(2) == 0 ? NetplayOwnPlayer() : 1;
+    return KeyPickPort(2) == 0 ? coop::OwnPlayer().n() : 1;
 }
 
 int FloorKey() {
@@ -290,7 +290,7 @@ void StepTownDriver(const InputPadState &one, const InputPadState &two) {
     if (GameMode == kWalkMode && !Mutated("menutown") && !CoopP2Building()) { // coop-town: her Georama
         // coop-townmenus: linked, her Start is her own pause (coop_townmenu), not Toan's walk (Jep, 2026-10-24: Start is
         // each player's pause). DC_COOP_MUTATE=townstart_handover: the walk handed over, as before (twin).
-        const bool own_pause = NetplayLocalPlayer() != 0 && TownPartnerShown(nullptr, nullptr) && !Mutated("townstart_handover");
+        const bool own_pause = coop::LinkPlayer().has() && TownPartnerShown(nullptr, nullptr) && !Mutated("townstart_handover");
 
         if (g_state.driver == 1 && pressed[1] && !pressed[0] && !own_pause) {
             g_state.driver = 2;
@@ -411,7 +411,7 @@ void DebugLog() {
     std::printf("coop-menu: tick %d mode %d task %d p1 (%.1f %.1f %.1f) p2 (%.1f %.1f %.1f) away %d cover %d "
                 "owner %d local %d hash %08x floor %d prompt %d vis %d town (%.1f %.1f)\n",
                 ticks, (int) mode, (int) gameTask, CharaMain.pos[0], CharaMain.pos[1], CharaMain.pos[2], p2[0], p2[1], p2[2], (int) g_state.away,
-                g_cover_drawn, 1, NetplayLocalPlayer(), MenuHash(), (int) Status()->cur_floor,
+                g_cover_drawn, 1, coop::LinkPlayer().n(), MenuHash(), (int) Status()->cur_floor,
                 (int) g_state.prompt, resident ? 1 : (int) CurBody().visible, town[0], town[2]);
 }
 
@@ -933,7 +933,7 @@ void MenuDraw() {
 
     PauseDraw(); // coop-pause
 
-    int local = NetplayLocalPlayer();
+    int local = coop::LinkPlayer().n();
 
     if (mode == kTownMode && g_state.driver == 2) {
         dc::text::caption::LineStyle banner;
@@ -954,7 +954,7 @@ void MenuDraw() {
 
 void MenuDrawGameMenuCover() {
     BodyScope pair(PlayerSlot(NetplayPairPartner())); // (R3 S6: as MenuDraw's)
-    int local = NetplayLocalPlayer();
+    int local = coop::LinkPlayer().n();
     int owner = 1; // (coop-wave2: retail's menu is player 1's; menu_owner retired)
 
     if (!MenusOn() || local == 0 || local == owner || Status() == nullptr || Mutated("menucover")) {
@@ -1048,7 +1048,7 @@ void MenuGameHelpDrawn(int flag, int message) {
         last = message;
         last_mode = WepMenu.mode;
         std::fprintf(stderr, "coop-attachhelp: the game's help window shows message %d (menu state %d, weapon mode %d, copy of player %d)\n",
-                     message, flag, (int) WepMenu.mode, NetplayOwnPlayer());
+                     message, flag, (int) WepMenu.mode, coop::OwnPlayer().n());
     }
 }
 

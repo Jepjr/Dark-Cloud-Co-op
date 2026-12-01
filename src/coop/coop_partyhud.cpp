@@ -244,7 +244,7 @@ int MemberFor(int player) {
 int Rows(Row *rows, int max) {
     ReadTest();
     // (this copy's own player by the link: CoopWorldsSelf says 2 for any joiner, a star copy 3-6 too)
-    const int self = std::max(1, NetplayOwnPlayer());
+    const int self = coop::OwnPlayer().or_host().n();
     int       players = CoopWorldsPlayers();
 
     for (int p = 3; p <= kMaxPlayers; p++) {
@@ -255,7 +255,7 @@ int Rows(Row *rows, int max) {
         players = g_test[p].set ? std::max(players, p) : players;
     }
     // (one PC, two pads, no link: player 2 plays the partner body beside player 1, together)
-    const bool local_pair = players < 2 && NetplayLocalPlayer() == 0 && g_bodies[BodySlotOf(2)].visible; // (the couch's second pad: player 2)
+    const bool local_pair = players < 2 && coop::LinkPlayer().none() && g_bodies[BodySlotOf(2)].visible; // (the couch's second pad: player 2)
 
     const int notice_player = NetplayRowNoticePlayer(); // (coop-six5 U6, Jep's A: the player a join, leave or area notice is about)
 
@@ -592,7 +592,7 @@ int DrawPartyRows(float top_f) {
 
     if (static int was = -1; TestEnv("DC_COOP_TEST_PARTYHUD") != nullptr && was != (hidden ? 1 : 0)) {
         was = hidden ? 1 : 0;
-        std::fprintf(stderr, "coop-partyhud: copy of p%d rows %s at link tick %lld\n", NetplayLocalPlayer(),
+        std::fprintf(stderr, "coop-partyhud: copy of p%d rows %s at link tick %lld\n", coop::LinkPlayer().n(),
                      hidden ? "hidden (its player's game UI is up)" : "shown", NetplayLinkTick());
     }
     if (hidden) {
@@ -606,7 +606,7 @@ int DrawPartyRows(float top_f) {
 
         said = std::lround(visible.x);
         std::fprintf(stderr, "coop-partyhud: copy of p%d rows anchored %s: the frame's visible left %.0f, the rows' left %.0f from the window's left edge\n",
-                     NetplayLocalPlayer(), Mutated("partyrows_unanchored") ? "no" : "left and top", visible.x,
+                     coop::LinkPlayer().n(), Mutated("partyrows_unanchored") ? "no" : "left and top", visible.x,
                      Mutated("partyrows_unanchored") ? (float) kLeft - visible.x : (float) kLeft);
     }
     // (test_faces, Ruby's face: the rows' first draws in a town load the wheel's face sheet, the status sheets and the mark's into the
@@ -619,7 +619,7 @@ int DrawPartyRows(float top_f) {
     Row         rows[kMaxPlayers];
     const int   count = Rows(rows, kMaxPlayers);
     const int   top = (int) top_f;
-    const int   self = std::max(1, NetplayOwnPlayer());
+    const int   self = coop::OwnPlayer().or_host().n();
     const int   limit = OwnStatusRight(self);
     const float text_x = (float) (kLeft + kText);
     CTexture   *icons = nullptr;
@@ -690,7 +690,7 @@ int DrawPartyRows(float top_f) {
             if (noticed) {
                 shown[row.player]++;
             } else if (shown[row.player] > 0) {
-                std::fprintf(stderr, "coop-partyhud: copy of p%d: player %d's row showed its notice %d frames\n", NetplayLocalPlayer(), row.player, shown[row.player]);
+                std::fprintf(stderr, "coop-partyhud: copy of p%d: player %d's row showed its notice %d frames\n", coop::LinkPlayer().n(), row.player, shown[row.player]);
                 shown[row.player] = 0;
             }
         }
@@ -769,7 +769,7 @@ int DrawPartyRows(float top_f) {
         static int draws = 0;
 
         if (draws++ % 30 == 0) { // (often: the last line the HUD settled, past its slide in)
-            std::fprintf(stderr, "coop-partyhud: copy of p%d rows %d from y %d pitch %d height %d status bottom %d%s\n", NetplayLocalPlayer(), count, top, kPitch,
+            std::fprintf(stderr, "coop-partyhud: copy of p%d rows %d from y %d pitch %d height %d status bottom %d%s\n", coop::LinkPlayer().n(), count, top, kPitch,
                          kRowH, g_status_bottom, said.c_str());
         }
     }
@@ -789,9 +789,9 @@ int DrawPartyRows(float top_f) {
             std::error_code made;
 
             std::filesystem::create_directories(std::string(shot, colon), made);
-            std::snprintf(path, sizeof path, "%.*s/partyhud-p%d.png", (int) (colon - shot), shot, NetplayLocalPlayer());
+            std::snprintf(path, sizeof path, "%.*s/partyhud-p%d.png", (int) (colon - shot), shot, coop::LinkPlayer().n());
             NetplayTestShotTo(path);
-            std::fprintf(stderr, "coop-partyhud: copy of p%d frame to %s at link tick %lld\n", NetplayLocalPlayer(), path, NetplayLinkTick());
+            std::fprintf(stderr, "coop-partyhud: copy of p%d frame to %s at link tick %lld\n", coop::LinkPlayer().n(), path, NetplayLinkTick());
             // (beside it, its rows' line and where the cap lands, to read with the picture)
             std::string text_path = path;
             text_path.replace(text_path.size() - 4, 4, ".txt");

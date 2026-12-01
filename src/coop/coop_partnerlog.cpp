@@ -237,7 +237,7 @@ void SendAck(std::uint32_t run) {
     Ack ack{};
 
     ack.magic = kAckMagic;
-    ack.player = (std::uint32_t) NetplayLinkPlayer();
+    ack.player = (std::uint32_t) coop::LinkedAs().n();
     ack.run = run;
     ack.held = g_in.held;
     NetSocketSend(&ack, sizeof ack);
@@ -380,7 +380,7 @@ void TakeAck(const Ack &ack) {
 
 void PartnerLogTick() {
     // Only once the link has begun (this copy knows which player it is): before, a solo game has no partner.
-    if (NetplayLinkPlayer() == 0) {
+    if (coop::LinkedAs().none()) {
         return;
     }
     if (!g_out.started) {
@@ -447,7 +447,7 @@ void PartnerLogTick() {
             break;
         }
         data.magic = kDataMagic;
-        data.player = (std::uint32_t) NetplayLinkPlayer();
+        data.player = (std::uint32_t) coop::LinkedAs().n();
         data.run = g_out.run;
         data.offset = g_out.next;
         data.base = g_out.base;

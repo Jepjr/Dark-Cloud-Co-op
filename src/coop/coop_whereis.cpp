@@ -454,7 +454,7 @@ void SayDrawn(const std::string &now) {
         return;
     }
     g_draw_log.said = now;
-    std::fprintf(stderr, "coop-whereis: copy of p%d %s\n", NetplayOwnPlayer(), now.c_str());
+    std::fprintf(stderr, "coop-whereis: copy of p%d %s\n", coop::OwnPlayer().n(), now.c_str());
     std::fflush(stderr);
 }
 
@@ -479,7 +479,7 @@ void SayPass() {
     if (!log) {
         return;
     }
-    std::fprintf(stderr, "coop-whereis: copy of p%d draw order: list %d, game HUD %d: %s\n", NetplayOwnPlayer(), g_pass.list, g_pass.hud,
+    std::fprintf(stderr, "coop-whereis: copy of p%d draw order: list %d, game HUD %d: %s\n", coop::OwnPlayer().n(), g_pass.list, g_pass.hud,
                  g_pass.list < g_pass.hud ? "UNDER" : "OVER");
     std::fflush(stderr);
 }
@@ -523,7 +523,7 @@ void DrawWhereIs() {
         // (the test's: each change of whether this copy's town rows are drawn, and why not)
         if (static std::string said = "?"; town && TestEnv("DC_COOP_TEST_PARTYHUD") != nullptr && said != (shown ? std::string("drawn") : std::string(why))) {
             said = shown ? "drawn" : why;
-            std::fprintf(stderr, "coop-partyhud: copy of p%d town rows %s%s at link tick %lld\n", NetplayLocalPlayer(), shown ? "drawn" : "not drawn: ",
+            std::fprintf(stderr, "coop-partyhud: copy of p%d town rows %s%s at link tick %lld\n", coop::LinkPlayer().n(), shown ? "drawn" : "not drawn: ",
                          shown ? "" : why, NetplayLinkTick());
         }
         return;
@@ -734,11 +734,11 @@ void WhereIsFrame() {
             said = now;
             since = std::chrono::steady_clock::now();
             held_said = false;
-            std::fprintf(stderr, "coop-whereis: copy of p%d holds: %s\n", NetplayOwnPlayer(), now.c_str());
+            std::fprintf(stderr, "coop-whereis: copy of p%d holds: %s\n", coop::OwnPlayer().n(), now.c_str());
             std::fflush(stderr);
         } else if (!held_said && std::chrono::steady_clock::now() - since > std::chrono::milliseconds(stale_ms)) {
             held_said = true;
-            std::fprintf(stderr, "coop-whereis: copy of p%d held past the stale time (%d ms): %s\n", NetplayOwnPlayer(), stale_ms, now.c_str());
+            std::fprintf(stderr, "coop-whereis: copy of p%d held past the stale time (%d ms): %s\n", coop::OwnPlayer().n(), stale_ms, now.c_str());
             std::fflush(stderr);
         }
     }

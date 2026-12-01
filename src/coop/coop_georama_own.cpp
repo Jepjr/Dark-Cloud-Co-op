@@ -249,7 +249,7 @@ bool PartsMadeHere() {
     return stepped || g_parts_made[g_own_player - 1] == g_own.menu_opens;
 }
 
-int OwnPlayer() {
+int GeoramaStepPlayer() {
     return g_own_player;
 }
 
@@ -264,7 +264,7 @@ struct OwnFor {
 // The record this copy draws and steers its own player by: players 2-6 their own; player 1's copy player 2's (the other builder
 // it shows, as before).
 int LocalRecord() {
-    const int local = NetplayLocalPlayer();
+    const int local = coop::LinkPlayer().n();
 
     return local > 1 && local <= coop::kMaxPlayers ? local : 2; // (players 2-6 their own; player 1's copy shows player 2's)
 }
@@ -283,7 +283,7 @@ bool SharedEditor() {
 // player 2's copy read its record: players 3-6's copies read the game's mode, which their own Georama never sets, so their own hand
 // and held part never glided. DC_COOP_MUTATE=georama_building_two (twin): player 2's copy alone by its record, as before.
 bool OwnBuilds() {
-    const int local = NetplayLocalPlayer();
+    const int local = coop::LinkPlayer().n();
 
     return local >= 2 && !(local >= 3 && Mutated("georama_building_two")) ? g_own.on : GameMode == ED_MODE_GEORAMA;
 }
@@ -309,7 +309,7 @@ void SwapOut() {
 }
 
 bool Allowed() {
-    return coop::Enabled() && NetplayLocalPlayer() != 0 && !coop::Mutated("p2georama_off") && mode == kTownMode && EdInteriorFlag == 0 &&
+    return coop::Enabled() && coop::LinkPlayer().has() && !coop::Mutated("p2georama_off") && mode == kTownMode && EdInteriorFlag == 0 &&
            !CoopWorldsApart() && coop::TownPartnerShown(nullptr, nullptr);
 }
 
@@ -330,7 +330,7 @@ bool PartsMenuLocal() {
 // This copy is the one her menu runs on (the owner's: player 2, the Georama's own player).
 constexpr int kOwnPlayer = 2;
 bool          PartsMenuHere() {
-    return NetplayLocalPlayer() == OwnPlayer(); // (coop-six5 N5: the record's player)
+    return coop::LinkPlayer().n() == GeoramaStepPlayer(); // (coop-six5 N5: the record's player)
 }
 
 // coop-p1parts (Jep 11-07: menus local for every player): his parts menu as hers above. Linked, the town's mode goes through retail's
@@ -422,7 +422,7 @@ void Log(const char *what) {
         Chara->GetPosition(toan);
     }
 
-    std::printf("coop-georama: player %d's own Georama %s at tick %d, cursor (%.0f %.0f), Toan (%.0f %.0f) mode %d, placed %d\n", OwnPlayer(), what, g_own.ticks,
+    std::printf("coop-georama: player %d's own Georama %s at tick %d, cursor (%.0f %.0f), Toan (%.0f %.0f) mode %d, placed %d\n", GeoramaStepPlayer(), what, g_own.ticks,
                 Cursor()[0], Cursor()[2], toan[0], toan[2],
                 GameMode == ED_MODE_GEORAMA && g_own.town_mode >= 0 ? g_own.town_mode : GameMode, PlacedParts());
 }
@@ -441,7 +441,7 @@ void Queue(int event_no, int level, const char *why) {
 
     g_own.event = event_no;
     g_own.event_level = level;
-    std::printf("coop-georama: player %d's Georama event %d (%s) waits until player 1 walks\n", OwnPlayer(), event_no, why);
+    std::printf("coop-georama: player %d's Georama event %d (%s) waits until player 1 walks\n", GeoramaStepPlayer(), event_no, why);
 }
 
 // Her way out with Select: the events retail's way out starts (the town complete, Matataki's request 16), and the
@@ -731,7 +731,7 @@ COOP_LOCAL(g_help_left, "this copy's help bar's frames (presentation)");
 
 void End(const char *why) {
     if (g_own.menu == 2) {
-        std::printf("coop-georama: player %d's parts menu shut with her Georama\n", OwnPlayer());
+        std::printf("coop-georama: player %d's parts menu shut with her Georama\n", GeoramaStepPlayer());
     }
 
     g_own.menu = 0;
@@ -762,7 +762,7 @@ bool CoopGeoramaWalkerBuilds(int player) {
 // from her kept editor (its camera bytes over a copy of EditCamera, as CameraLoad puts them).
 // coop-six5 (N5): the player whose own editor steps now (its step's port is the partner's, 1), 0 none: SteerAngle reads players 3-6's own row.
 int CoopGeoramaStepPlayer() {
-    return g_own.swapped && !Mutated("georama_steer_port1") ? OwnPlayer() : 0;
+    return g_own.swapped && !Mutated("georama_steer_port1") ? GeoramaStepPlayer() : 0;
 }
 
 int CoopGeoramaStepPort() {
@@ -825,14 +825,14 @@ COOP_LOCAL(g_part_valid, "this copy's held part's glide (drawing only)");
 
 void CoopGeoramaDrawEditorBegin() {
     OwnFor own(LocalRecord()); // (coop-six5 N5)
-    g_draw_saved = NetplayLocalPlayer() != 0 && !CameraOperator() && ECursorFrame != nullptr && !Mutated("georama_draw_kept");
+    g_draw_saved = coop::LinkPlayer().has() && !CameraOperator() && ECursorFrame != nullptr && !Mutated("georama_draw_kept");
 
     if (g_draw_saved) {
         SaveEditor(g_draw_editor);
     }
 
     // Her copy draws her Georama from her editor (its camera, cursor and selection), player 1's put back after.
-    if (NetplayLocalPlayer() == OwnPlayer() && g_own.on && !Mutated("georama_no_draw_swap")) {
+    if (coop::LinkPlayer().n() == GeoramaStepPlayer() && g_own.on && !Mutated("georama_no_draw_swap")) {
         SwapIn();
 
         // But the edit camera stays player 1's through the frame: the town's drawing steps and culls its effects from
@@ -855,7 +855,7 @@ void CoopGeoramaDrawEditorBegin() {
 
         if (now != said || ++calls % 60 == 0) { // (on each change, and once a second for the tests that read what stays)
             said = now;
-            std::fprintf(stderr, "coop-georama: p%d draws name label %d (%d columns), its own focus part %d, link tick %lld\n", NetplayLocalPlayer(),
+            std::fprintf(stderr, "coop-georama: p%d draws name label %d (%d columns), its own focus part %d, link tick %lld\n", coop::LinkPlayer().n(),
                          EditNameMes.mes_made, EditNameMes.text_columns, focus, (long long) NetplayLinkTick());
         }
     }
@@ -871,7 +871,7 @@ void CoopGeoramaDrawEditorBegin() {
         g_hand_frames++;
         // DC_COOP_DEBUG: every 60 frames of this copy's own hand (t-p2-georama-pause -Case his, hermenu).
         if (CoopDebug() && g_hand_frames % 60 == 1) {
-            std::printf("coop-georama: p%d draws its own hand, glided %d frames\n", NetplayLocalPlayer(), g_hand_frames);
+            std::printf("coop-georama: p%d draws its own hand, glided %d frames\n", coop::LinkPlayer().n(), g_hand_frames);
         }
     }
 }
@@ -882,7 +882,7 @@ void CoopGeoramaDrawEditorBegin() {
 // the hand was player 1's copy's for player 2 and player 2's copy's for player 1 alone. one: the one other, as before (players 1
 // and 2 each other's; the cursor's twin georama_other_cursor_one, the hand's georama_other_hand_one).
 void OtherEditors(const Editor **others, bool one) {
-    const int local = NetplayLocalPlayer();
+    const int local = coop::LinkPlayer().n();
 
     for (int p = 0; p <= coop::kMaxPlayers; p++) {
         others[p] = nullptr;
@@ -912,7 +912,7 @@ void CoopGeoramaDrawOtherHand() {
     static bool          glidings[coop::kMaxPlayers + 1] = {};
     static int           drawns[coop::kMaxPlayers + 1] = {};
     const Editor        *others[coop::kMaxPlayers + 1];
-    const int            local = NetplayLocalPlayer();
+    const int            local = coop::LinkPlayer().n();
 
     OtherEditors(others, Mutated("georama_other_hand_one"));
     for (int p = 1; p <= coop::kMaxPlayers; p++) {
@@ -971,7 +971,7 @@ void CoopGeoramaDrawOtherCursor(int pass) {
     if (Mutated("georama_no_other_cursor")) {
         return;
     }
-    const int local = NetplayLocalPlayer();
+    const int local = coop::LinkPlayer().n();
 
     // coop-six5 N5 tail: every other builder's cursor and held part on this copy, not one "other": players 2-6's own Georamas from their
     // records (stepped alike on every copy), player 1's (the town's editor, aside in g_town_editor while this copy's own is swapped in).
@@ -1027,7 +1027,7 @@ void CoopGeoramaDrawOtherCursor(int pass) {
 
 bool CoopP2DrawCamera(float (*view)[4], float *eye) {
     OwnFor own(LocalRecord()); // (coop-six5 N5)
-    if (NetplayLocalPlayer() != OwnPlayer() || !g_own.on) {
+    if (coop::LinkPlayer().n() != GeoramaStepPlayer() || !g_own.on) {
         return false;
     }
 
@@ -1045,7 +1045,7 @@ bool CoopP2DrawCamera(float (*view)[4], float *eye) {
 void CoopGeoramaDrawEditorEnd() {
     OwnFor own(LocalRecord()); // (coop-six5 N5)
     // Her menu's still, once her fourth opening frame is drawn (her copy, her screen).
-    if (NetplayLocalPlayer() == OwnPlayer() && g_own.still_wanted && !g_own.still_kept && !Mutated("p2georama_early_still")) {
+    if (coop::LinkPlayer().n() == GeoramaStepPlayer() && g_own.still_wanted && !g_own.still_kept && !Mutated("p2georama_early_still")) {
         if (CTexture *still = TexManager.GetTexture("frame_image", -1)) {
             EdSaveFrameImage(*still);
             g_own.still_kept = true;
@@ -1070,7 +1070,7 @@ void CoopGeoramaDrawEditorEnd() {
         if (NowSelectParts >= 0 && CoopDebug() && ++part_frames % 30 == 1) {
             const float dx = NowPartsCursorPos[0] - ECursorFrame->position[0], dz = NowPartsCursorPos[2] - ECursorFrame->position[2];
 
-            std::fprintf(stderr, "coop-georama: p%d's held part %.0f from its cursor (link tick %lld)\n", NetplayLocalPlayer(), std::sqrt(dx * dx + dz * dz), (long long) NetplayLinkTick());
+            std::fprintf(stderr, "coop-georama: p%d's held part %.0f from its cursor (link tick %lld)\n", coop::LinkPlayer().n(), std::sqrt(dx * dx + dz * dz), (long long) NetplayLinkTick());
         }
     } else {
         g_part_valid = false;
@@ -1214,7 +1214,7 @@ void ApplyPartsPoke(int player, const NetCommand &command, std::int64_t tick) {
         return;
     }
     PartsPokeOn(PartsWord(command.b), command.a, command.c);
-    if (player == NetplayLocalPlayer()) {
+    if (player == coop::LinkPlayer().n()) {
         auto it = std::find_if(g_parts_pokes.begin(), g_parts_pokes.end(), [&](const PartsPoke &p) { return p.word == command.b && p.bytes == command.a && p.value == command.c; });
 
         if (it != g_parts_pokes.end()) {
@@ -1760,7 +1760,7 @@ void TownStepBegin() {
         }
         std::fprintf(stderr, "coop-georama: test: chip %d on the board, a part in stock at link tick %lld\n", chip, (long long) NetplayLinkTick());
     }
-    if (GameMode != ED_MODE_GEORAMA_MENU && !(g_own.on && g_own.menu == 2) && !coop::PlayerInMenu(NetplayLocalPlayer(), coop::kActorMenuLocal)) {
+    if (GameMode != ED_MODE_GEORAMA_MENU && !(g_own.on && g_own.menu == 2) && !coop::PlayerInMenu(coop::LinkPlayer().n(), coop::kActorMenuLocal)) {
         g_parts_pokes.clear(); // coop-pt1108: no menu open here (a resync's lost ones with it)
     }
     if (GameMode != ED_MODE_GEORAMA_MENU) {
@@ -1802,7 +1802,7 @@ void TownStepEnd() {
     }
 
     // A part player 1 put down in his own Georama: her character out of it.
-    if (g_p1_placed >= 0 && NetplayLocalPlayer() != 0) {
+    if (g_p1_placed >= 0 && coop::LinkPlayer().has()) {
         const CMapParts *seats_under[coop::kMaxPlayers] = {};
 
         for (int p = 3; p <= coop::kMaxPlayers; p++) {
@@ -1817,7 +1817,7 @@ void TownStepEnd() {
             }
         }
     }
-    if (g_p1_placed >= 0 && PutOn(2, g_p1_placed, g_under_before) && NetplayLocalPlayer() != 0) {
+    if (g_p1_placed >= 0 && PutOn(2, g_p1_placed, g_under_before) && coop::LinkPlayer().has()) {
         PushOut(2);
     }
 
@@ -1884,7 +1884,7 @@ void CoopGeoramaDrawVillagers() {
                 sceVu0FVECTOR at;
 
                 EdVillager[i].GetPosition(at);
-                std::printf("coop-georama: p%d's Georama drew villager %d at (%.1f %.1f) walks %d, link tick %lld\n", NetplayLocalPlayer(), i, at[0], at[2],
+                std::printf("coop-georama: p%d's Georama drew villager %d at (%.1f %.1f) walks %d, link tick %lld\n", coop::LinkPlayer().n(), i, at[0], at[2],
                             (int) EdVillager[i].event_status, (long long) NetplayLinkTick());
             }
         }
@@ -1949,7 +1949,7 @@ bool CoopP1GeoramaBesideHerMenu() {
 // on the other copies of a local one, which then melt the bag as the world's and make nothing. Given: the making itself (EditMenuInit).
 // DC_COOP_MUTATE=partsinit_melt_here (twin): no melt but EditMenuInit's, the builder's copy alone, as before coop-016.
 bool CoopGeoramaPartsMenuOpen(int *texture_blocks, int start_at_atora) {
-    const bool own = NetplayLocalPlayer() == coop::ResidentPlayer();
+    const bool own = coop::LinkPlayer().n() == coop::ResidentPlayer();
 
     if (texture_blocks == nullptr) {
         if (!HisPartsLocal() || own) {
@@ -2006,7 +2006,7 @@ int CoopGeoramaPartsMenuStep() {
         }
         return EditMenuLoop() != 0 ? 1 : 0;
     }
-    if (NetplayLocalPlayer() != coop::ResidentPlayer()) {
+    if (coop::LinkPlayer().n() != coop::ResidentPlayer()) {
         g_his_parts_elsewhere = true;
     }
     // DC_COOP_DEBUG: where she stands under it, every copy (the tests read her walk).
@@ -2016,7 +2016,7 @@ int CoopGeoramaPartsMenuStep() {
     if (CoopDebug() && ++walk_ticks % 30 == 1 && coop::TownPartnerShown(at, nullptr)) {
         std::printf("coop-georama: his parts menu open, player 2 at (%.1f %.1f)\n", at[0], at[2]);
     }
-    if (NetplayLocalPlayer() == coop::ResidentPlayer() && !g_his_parts_sent) {
+    if (coop::LinkPlayer().n() == coop::ResidentPlayer() && !g_his_parts_sent) {
         int shut = 0;
         {
             WriteGuardMenu guard("his parts menu"); // coop-guard (a test's: DC_QA_WRITE_GUARD)
@@ -2167,7 +2167,7 @@ COOP_LOCAL(g_town_hiding, "this copy's textures (presentation)");
 void CoopGeoramaTownFrameBegin() {
     CoopEventClipDrawBegin(); // coop-dayhouses: this screen's own clip point (its player's scene's), for this frame alone
     OwnFor own(LocalRecord()); // (coop-six5 N5)
-    g_town_hiding = NetplayLocalPlayer() == OwnPlayer() && g_own.on && g_own.menu == 2 && !g_own.menu_sent && !Mutated("p2georama_menu_town_frame");
+    g_town_hiding = coop::LinkPlayer().n() == GeoramaStepPlayer() && g_own.on && g_own.menu == 2 && !g_own.menu_sent && !Mutated("p2georama_menu_town_frame");
 
     if (!g_town_hiding) {
         return;
@@ -2232,7 +2232,8 @@ static void PlacePartTestTick() {
         if (at < 0 || done || !NetplayStateFileLoaded() || pEditGround == nullptr || GameMode != ED_MODE_WALK) {
             return;
         }
-    } else if (at < 0 || done || (NetplayLinkUp() && NetplayLinkPlayer() == 2) || pEditGround == nullptr || GameMode != ED_MODE_WALK || ++ticks < at) {
+    // sixlint: a test hook's or log's player 2 (copy B), not a player rule
+    } else if (at < 0 || done || (NetplayLinkUp() && coop::LinkedAs() == coop::PlayerNum{2}) || pEditGround == nullptr || GameMode != ED_MODE_WALK || ++ticks < at) {
         return;
     }
     done = true;
@@ -2345,7 +2346,7 @@ static void PlayerGeoramaTick(int player) {
 
     // coop-georamasplit: the worlds split under her Georama (any way out of his: a door, the cave's walk-in, a menu warp): on her copy,
     // staying, it goes on as the game's (CoopGeoramaOwnToGame); on his it closes below as before (no player 2).
-    if (OwnPlayer() == kOwnPlayer && g_own.on && !g_own.merge_hold && CoopWorldsApart() && NetplayJoins()) { // (her copy: its local player reads 0 apart)
+    if (GeoramaStepPlayer() == kOwnPlayer && g_own.on && !g_own.merge_hold && CoopWorldsApart() && NetplayJoins()) { // (her copy: its local player reads 0 apart)
         CoopGeoramaOwnToGame();
         if (!g_own.on) {
             return;
@@ -2364,11 +2365,11 @@ static void PlayerGeoramaTick(int player) {
             return;
         }
         g_own.merge_hold = false;
-        std::printf("coop-georama: player %d's carried Georama steps again at link tick %lld: cursor (%.0f %.0f), part in hand %d\n", OwnPlayer(), NetplayLinkTick(),
+        std::printf("coop-georama: player %d's carried Georama steps again at link tick %lld: cursor (%.0f %.0f), part in hand %d\n", GeoramaStepPlayer(), NetplayLinkTick(),
                     g_own.editor.frame_pos[0], g_own.editor.frame_pos[2], g_own.editor.select_parts);
     }
 
-    if (!NetplayPlayerPad(OwnPlayer(), pad)) {
+    if (!NetplayPlayerPad(GeoramaStepPlayer(), pad)) {
         if (g_own.on) {
             End("closes (no player)");
         }
@@ -2377,15 +2378,15 @@ static void PlayerGeoramaTick(int player) {
     }
 
     // coop-georamaring: what her ring holds is the ring's (its Select that shut it, her presses under it), never her Georama's
-    std::uint16_t pressed = pad.buttons & ~g_own.prev & ~coop::RingHold(OwnPlayer());
+    std::uint16_t pressed = pad.buttons & ~g_own.prev & ~coop::RingHold(GeoramaStepPlayer());
 
     g_own.prev = pad.buttons;
 
     // DC_COOP_TEST_P1_PLACE=1: on player 1's 30th tick in his Georama with player 2 in town, the first part of the
     // map's catalogue in stock and picked in his editor (the globals), for the test that he places it on her.
-    p1_ticks = OwnPlayer() != kOwnPlayer ? p1_ticks : TownBuilds() ? p1_ticks + 1 : 0; // (once a tick: in player 2's)
+    p1_ticks = GeoramaStepPlayer() != kOwnPlayer ? p1_ticks : TownBuilds() ? p1_ticks + 1 : 0; // (once a tick: in player 2's)
 
-    if (OwnPlayer() == kOwnPlayer && !p1_done && p1_ticks == 30 && TestEnvInt("DC_COOP_TEST_P1_PLACE", 0) != 0 && coop::TownPartnerShown(nullptr, nullptr)) {
+    if (GeoramaStepPlayer() == kOwnPlayer && !p1_done && p1_ticks == 30 && TestEnvInt("DC_COOP_TEST_P1_PLACE", 0) != 0 && coop::TownPartnerShown(nullptr, nullptr)) {
         for (int i = 0; i < EditPartsInfo.parts_max && i < 24; i++) {
             EDITPARTS_INFO *info = EditPartsInfo.GetPartsInfo(i);
 
@@ -2413,10 +2414,10 @@ static void PlayerGeoramaTick(int player) {
         }
 
         // coop-storygaps: together her pick (or her close's scene) is a story start: her box, everyone asked (it waits, held, if not yet)
-        int taken = CoopWorldsStoryFadeHeld(g_own.event, g_own.event_level, OwnPlayer(), "her Georama's Event pick") ? 0
+        int taken = CoopWorldsStoryFadeHeld(g_own.event, g_own.event_level, GeoramaStepPlayer(), "her Georama's Event pick") ? 0
                                                                                                                   : FadeOutToEvent(g_own.event, g_own.event_level);
 
-        std::printf("coop-georama: player %d's Georama event %d starts (the town took it: %d)\n", OwnPlayer(), g_own.event, taken);
+        std::printf("coop-georama: player %d's Georama event %d starts (the town took it: %d)\n", GeoramaStepPlayer(), g_own.event, taken);
         g_own.event = 0;
         g_own.event_level = 0;
         g_own.before = pad;
@@ -2431,8 +2432,8 @@ static void PlayerGeoramaTick(int player) {
     if (!g_own.on) {
         // Beside player 1's Georama too (each has an editor of their own); DC_COOP_MUTATE=p2georama_one_at_a_time: not while he builds.
         if ((pressed & kInputSelect) != 0 && Allowed() && (!TownBuilds() || !Mutated("p2georama_one_at_a_time")) &&
-            !(OwnPlayer() == kOwnPlayer ? CoopP2TownMenuOn() : coop::PlayerInMenu(OwnPlayer(), coop::kActorMenuTown)) && // (coop-six5 N5: its own)
-            change_time_event == 0 && !CoopDayTransHoldsPlayer(OwnPlayer())) { // not over her own menu (coop-daytrans: nor while she watches the time of day's scene; coop-joinload: by its player, design for three)
+            !(GeoramaStepPlayer() == kOwnPlayer ? CoopP2TownMenuOn() : coop::PlayerInMenu(GeoramaStepPlayer(), coop::kActorMenuTown)) && // (coop-six5 N5: its own)
+            change_time_event == 0 && !CoopDayTransHoldsPlayer(GeoramaStepPlayer())) { // not over her own menu (coop-daytrans: nor while she watches the time of day's scene; coop-joinload: by its player, design for three)
             Begin();
         }
 
@@ -2449,7 +2450,7 @@ static void PlayerGeoramaTick(int player) {
     if (shot_dir != nullptr && g_own.ticks == 200) {
         static char shot[512];
 
-        std::snprintf(shot, sizeof shot, "%s/open-p%d.png", shot_dir, NetplayLocalPlayer());
+        std::snprintf(shot, sizeof shot, "%s/open-p%d.png", shot_dir, coop::LinkPlayer().n());
         NetplayTestShotTo(shot);
     }
 
@@ -2486,7 +2487,7 @@ static void PlayerGeoramaTick(int player) {
                 EditMenuStatus.mode = EDIT_MENU_MODE_PLACE;
                 EditMenuStatus.parts = i;
                 NowSelectParts = i;
-                std::printf("coop-georama: test: player %d's part %d (no %d) in stock and picked, %d placed\n", OwnPlayer(), i, info->parts_no,
+                std::printf("coop-georama: test: player %d's part %d (no %d) in stock and picked, %d placed\n", GeoramaStepPlayer(), i, info->parts_no,
                             info->placed);
                 break;
             }
@@ -2497,12 +2498,12 @@ static void PlayerGeoramaTick(int player) {
     if (TownBuilds() && g_town_editor.select_parts >= 0) {
         Reserve(g_town_editor.select_parts);
     }
-    ReserveBuildersHeld(OwnPlayer()); // (coop-sixfold: and every other builder's)
+    ReserveBuildersHeld(GeoramaStepPlayer()); // (coop-sixfold: and every other builder's)
     // (DC_COOP_P2GEORAMA_TEST_PLACE, the tick after the hook's pick: the part in this builder's hand placed as its step sees it, the other
     // builders' parts in hand counted; test_six5's reserve row)
     if (test_place != 0 && g_own.ticks == 61 && NowSelectParts >= 0) {
         if (const EDITPARTS_INFO *info = EditPartsInfo.GetPartsInfo(NowSelectParts)) {
-            std::fprintf(stderr, "coop-georama: test: player %d's step sees its part %d placed %d (%d counted for the others' hands)\n", OwnPlayer(),
+            std::fprintf(stderr, "coop-georama: test: player %d's step sees its part %d placed %d (%d counted for the others' hands)\n", GeoramaStepPlayer(),
                          NowSelectParts, info->placed, g_reserved_count);
         }
     }
@@ -2529,7 +2530,7 @@ static void PlayerGeoramaTick(int player) {
         const CMapParts *under_before = UnderPlayer(1);
         const CMapParts *walkers_under[coop::kMaxPlayers] = {};
 
-        UnderWalkers(OwnPlayer(), walkers_under); // (coop-six5 N5)
+        UnderWalkers(GeoramaStepPlayer(), walkers_under); // (coop-six5 N5)
 
         { // coop-pt1109c: test hook (her cursor is the globals' here)
             static int builder_placed_b = -1;
@@ -2551,7 +2552,7 @@ static void PlayerGeoramaTick(int player) {
                         ECursorFrame->position[2]);
         }
 
-        PushOutWalkers(OwnPlayer(), placed_before, walkers_under); // (coop-six5 N5: the other walkers, players 2-6)
+        PushOutWalkers(GeoramaStepPlayer(), placed_before, walkers_under); // (coop-six5 N5: the other walkers, players 2-6)
         if (PutOn(1, placed_before, under_before)) {
             if (town_mode != ED_MODE_GEORAMA && town_mode != ED_MODE_GEORAMA_MENU_INIT && town_mode != ED_MODE_GEORAMA_MENU &&
                 town_mode != ED_MODE_RETURN_MENU_GEORAMA) {
@@ -2587,7 +2588,7 @@ static void PlayerGeoramaTick(int player) {
             g_own.still_kept = false;
 
             // DC_COOP_MUTATE=p2georama_early_still: kept in the tick, before her frame (as before; twin).
-            if (Mutated("p2georama_early_still") && NetplayLocalPlayer() == OwnPlayer()) {
+            if (Mutated("p2georama_early_still") && coop::LinkPlayer().n() == GeoramaStepPlayer()) {
                 if (CTexture *still = TexManager.GetTexture("frame_image", -1)) {
                     EdSaveFrameImage(*still);
                     std::printf("coop-georama: her menu's still kept in the tick (early)\n");
@@ -2626,7 +2627,7 @@ static void PlayerGeoramaTick(int player) {
             g_own.menu_sent = false;
             g_own.menu_opens++;
             if (made) {
-                g_parts_made[OwnPlayer() - 1] = g_own.menu_opens; // (coop-r2: this opening made on this copy)
+                g_parts_made[GeoramaStepPlayer() - 1] = g_own.menu_opens; // (coop-r2: this opening made on this copy)
             }
 
             // DC_COOP_P2GEORAMA_TEST_MENU_DUSK=1: the clock to just before dusk as her menu opens, so player 1's town
@@ -2650,7 +2651,7 @@ static void PlayerGeoramaTick(int player) {
             command.c = 0;
             NetplayQueueCommand(command);
             g_own.menu_sent = true;
-            std::printf("coop-georama: player %d's parts menu, never made on this copy, shuts by its close command (link tick %lld)\n", OwnPlayer(),
+            std::printf("coop-georama: player %d's parts menu, never made on this copy, shuts by its close command (link tick %lld)\n", GeoramaStepPlayer(),
                         (long long) NetplayLinkTick());
         } else if (PartsMenuHere() && !g_own.menu_sent) {
             int shut = 0;
@@ -2658,7 +2659,7 @@ static void PlayerGeoramaTick(int player) {
                 WriteGuardMenu guard("her parts menu", true, &GamePad); // coop-guard (a test's: DC_QA_WRITE_GUARD; GamePad is her own pad here, g_own.pad)
                 DrawRng        rng; // its random numbers her copy's own
 
-                FullMenuStepping(OwnPlayer()); // (coop-p1parts: its Save page's writes as pokes, as his)
+                FullMenuStepping(GeoramaStepPlayer()); // (coop-p1parts: its Save page's writes as pokes, as his)
                 FullMenuWritesBegin(true);
                 shut = EditMenuLoop();
                 FullMenuWritesEnd();
@@ -2686,7 +2687,7 @@ static void PlayerGeoramaTick(int player) {
         // The menu steps and draws in one call; player 1's copy draws it where nobody sees it.
         gfx::TextureHandle previous = gfx::kNullTexture;
 
-        if (NetplayLocalPlayer() != OwnPlayer()) {
+        if (coop::LinkPlayer().n() != GeoramaStepPlayer()) {
             if (g_hidden == gfx::kNullTexture) {
                 g_hidden = gfx::CreateRenderTarget(640, 480, true);
             }
@@ -2697,7 +2698,7 @@ static void PlayerGeoramaTick(int player) {
 
         int shut = EditMenuLoop();
 
-        if (NetplayLocalPlayer() != OwnPlayer()) {
+        if (coop::LinkPlayer().n() != GeoramaStepPlayer()) {
             gfx::SetRenderTarget(previous);
         }
 
@@ -2710,7 +2711,7 @@ static void PlayerGeoramaTick(int player) {
             if (EditMenuStatus.mode == EDIT_MENU_MODE_EVENT) {
                 Queue(EditMenuStatus.event_no + 0xC8, 0, "her menu");
             } else {
-                std::printf("coop-georama: player %d's parts menu shuts, mode %d, part %d\n", OwnPlayer(), EditMenuStatus.mode, NowSelectParts);
+                std::printf("coop-georama: player %d's parts menu shuts, mode %d, part %d\n", GeoramaStepPlayer(), EditMenuStatus.mode, NowSelectParts);
             }
         }
     }

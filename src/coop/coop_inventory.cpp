@@ -543,7 +543,7 @@ int KeyFloorTag(int item, int volume) {
     }
 
     std::fprintf(stderr, "coop-keyfloor: key %d found on map %d floor %d (player %d's copy)\n", item, (here >> 8) & 0x3F, here & 0xFF,
-                 NetplayOwnPlayer());
+                 coop::OwnPlayer().n());
     return here;
 }
 
@@ -593,7 +593,7 @@ bool RingLostGateKey(CDngStatusData *status) {
         }
 
         std::fprintf(stderr, "coop-keyring: this copy (player %d) keeps the floor keys: player %d is on map %d floor %d (%d of other floors dropped)\n",
-                     NetplayOwnPlayer(), coop::OtherOf(LinkRoleWire(NetplayRole())), map, floor, lost); // sixlint: the other end of the two-copy key exchange (the role's peer)
+                     coop::OwnPlayer().n(), coop::OtherOf(LinkRoleWire(NetplayRole())), map, floor, lost); // sixlint: the other end of the two-copy key exchange (the role's peer)
         return true;
     }
 
@@ -604,7 +604,7 @@ bool RingLostGateKey(CDngStatusData *status) {
         lost += LoseFloorKeys(status->item_pack);
     }
 
-    std::fprintf(stderr, "coop-keyring: this copy (player %d) drops the floor keys (%d)\n", NetplayOwnPlayer(), lost);
+    std::fprintf(stderr, "coop-keyring: this copy (player %d) drops the floor keys (%d)\n", coop::OwnPlayer().n(), lost);
     return true;
 }
 
@@ -655,7 +655,7 @@ P2Bag &BagOf(int player) {
 
 // The player of the body in scope: the one place the scoped forms below ask (BodyBag, PartnerPack() ...).
 static int ScopePlayer() {
-    return BodyPlayer();
+    return coop::BodyPlayerNo().n();
 }
 
 P2Bag &BodyBag() {
@@ -663,7 +663,7 @@ P2Bag &BodyBag() {
 }
 
 int BodyBagOwner() {
-    return &BodyBag() == &Bag() ? 2 : BodyPlayer();
+    return &BodyBag() == &Bag() ? 2 : coop::BodyPlayerNo().n();
 }
 
 // (R3 S4: each by player, player 1's the party's own purse and pack)
@@ -908,7 +908,7 @@ Send SendItem(int from, int item) {
 
     // The invdesync twin: player 2's copy alone gives one more, which only the bag's part of the
     // checksum sees.
-    if (Mutated("invdesync") && NetplayLocalPlayer() == 2 && from == 1) {
+    if (Mutated("invdesync") && coop::LinkPlayer() == coop::PlayerNum{2} && from == 1) {
         Put(target, item, volume);
     }
 
@@ -1047,7 +1047,7 @@ ITEM_PACK *ReceiverPack(int receiver) {
 // The send itself, to the receiver chosen (the other player with two; the list's pick with more).
 bool SendTo(ITEM_PACK *pack, int slot, int item, int receiver) {
     ITEM_PACK *other = ReceiverPack(receiver);
-    const bool local = (FullMenuRunsLocalFor(NetplayLocalPlayer()) || CoopTownMenuRunsLocalHere(NetplayLocalPlayer())) && !Mutated("bagsend_here");
+    const bool local = (FullMenuRunsLocalFor(coop::LinkPlayer().n()) || CoopTownMenuRunsLocalHere(coop::LinkPlayer().n())) && !Mutated("bagsend_here");
 
     // A full bag refuses before anything leaves the sender, as retail's pickup does (CDngStatusData::CheckItemGet: the bag's
     // count against its room, whatever it already holds of the item). Said in the menu's own help box (coop-sendguard: the
@@ -1132,7 +1132,7 @@ bool RowFull(int player) {
 void ListClose(const char *why) {
     if (g_list.open) {
         g_list.open = false;
-        std::fprintf(stderr, "coop-inv: send list closed: %s (copy of player %d)\n", why, NetplayOwnPlayer());
+        std::fprintf(stderr, "coop-inv: send list closed: %s (copy of player %d)\n", why, coop::OwnPlayer().n());
         std::fflush(stderr);
     }
 }
@@ -1189,7 +1189,7 @@ bool BagScreenSend(ITEM_PACK *pack, int slot) {
                 (RowFull(g_list.players[i]) ? " (full)" : "");
     }
     std::fprintf(stderr, "coop-inv: send list opened for item %d from slot %d by player %d: %s; cursor on player %d (copy of player %d)\n", item, slot,
-                 sender, rows.c_str(), g_list.players[g_list.cursor], NetplayOwnPlayer());
+                 sender, rows.c_str(), g_list.players[g_list.cursor], coop::OwnPlayer().n());
     std::fflush(stderr);
     return true;
 }
@@ -1208,7 +1208,7 @@ int BagScreenTargetsStep(int pressed, int *sound) {
     if ((pressed & (kTargetsUp | kTargetsDown)) != 0) {
         g_list.cursor = (g_list.cursor + ((pressed & kTargetsUp) != 0 ? g_list.count - 1 : 1)) % g_list.count;
         *sound = MENU_SOUND_CURSOR;
-        std::fprintf(stderr, "coop-inv: send list cursor on player %d (copy of player %d)\n", g_list.players[g_list.cursor], NetplayOwnPlayer());
+        std::fprintf(stderr, "coop-inv: send list cursor on player %d (copy of player %d)\n", g_list.players[g_list.cursor], coop::OwnPlayer().n());
         return 1;
     }
     if ((pressed & kTargetsCancel) != 0) {
@@ -1221,7 +1221,7 @@ int BagScreenTargetsStep(int pressed, int *sound) {
 
         if (RowFull(receiver)) {
             *sound = MENU_SOUND_REFUSE;
-            std::fprintf(stderr, "coop-inv: send list: player %d's bag is full, its row greyed: refused (copy of player %d)\n", receiver, NetplayOwnPlayer());
+            std::fprintf(stderr, "coop-inv: send list: player %d's bag is full, its row greyed: refused (copy of player %d)\n", receiver, coop::OwnPlayer().n());
             return 1;
         }
         ListClose("Cross");
@@ -1263,7 +1263,7 @@ void InventoryApplyGive(int player, const NetCommand &command, std::int64_t tick
     ITEM_PACK &p1 = *PlayerPack(status, 1);
     ITEM_PACK &p2 = *PlayerPack(status, 2);
 
-    if (player == NetplayLocalPlayer()) {
+    if (player == coop::LinkPlayer().n()) {
         g_give_slot = -1;
     }
     if (from == nullptr || to == nullptr || from == to) {
@@ -1287,7 +1287,7 @@ void InventoryApplyGive(int player, const NetCommand &command, std::int64_t tick
         from->item[slot] = -1;
         from->item_vol[slot] = 0;
         Put(*to, item, uses);
-    } else if (player == NetplayLocalPlayer()) {
+    } else if (player == coop::LinkPlayer().n()) {
         SoundOwner sound(player);
 
         SndSePlay(MENU_SOUND_REFUSE, -1, 0);
@@ -1392,7 +1392,7 @@ void BagScreenTrace() {
     }
     last = line;
     std::fprintf(stderr, "coop-inv: bag screen shows items=%s (copy of player %d, apart %d, swapped %d, her menu %d)\n", line.c_str(),
-                 NetplayOwnPlayer(), (int) CoopWorldsApart(), (int) CoopWorldsBagsSwapped(), (int) MenuP2BagInPack());
+                 coop::OwnPlayer().n(), (int) CoopWorldsApart(), (int) CoopWorldsBagsSwapped(), (int) MenuP2BagInPack());
 }
 
 namespace {
@@ -1471,7 +1471,7 @@ bool BagScreenHelp(ClsMes &mes, int retail_id) {
                 said.replace(at, 1, " / ");
             }
             std::fprintf(stderr, "coop-inv: send list in the help box: \"%s\", %d rows, greyed: %s(copy of player %d)\n", said.c_str(), g_list.count,
-                         greyed.empty() ? "none " : greyed.c_str(), NetplayOwnPlayer());
+                         greyed.empty() ? "none " : greyed.c_str(), coop::OwnPlayer().n());
         }
         mes.cursor_row = 1 + g_list.cursor;
         if (!made_list) {
@@ -1496,7 +1496,7 @@ bool BagScreenHelp(ClsMes &mes, int retail_id) {
     if (CursorOnSharedItem() != on_key) {
         on_key = !on_key;
         std::fprintf(stderr, "coop-inv: bag screen help: %s (cursor %d, copy of player %d)\n", on_key ? "no Send line over a shared key" : "Send line back",
-                     ItemMenuMode.board.cursor, NetplayOwnPlayer());
+                     ItemMenuMode.board.cursor, coop::OwnPlayer().n());
     }
 
     if (on_key) {
@@ -1519,10 +1519,10 @@ bool BagScreenHelp(ClsMes &mes, int retail_id) {
     if (full != 0) {
         full_frames++;
         if (full_frames == 1) {
-            std::fprintf(stderr, "coop-inv: bag screen help says player %d's bag is full (cursor %d, copy of player %d)\n", full, g_full_cursor, NetplayOwnPlayer());
+            std::fprintf(stderr, "coop-inv: bag screen help says player %d's bag is full (cursor %d, copy of player %d)\n", full, g_full_cursor, coop::OwnPlayer().n());
         }
     } else if (full_frames > 0) {
-        std::fprintf(stderr, "coop-inv: bag screen help: the Send line back after %d frames of the full line (copy of player %d)\n", full_frames, NetplayOwnPlayer());
+        std::fprintf(stderr, "coop-inv: bag screen help: the Send line back after %d frames of the full line (copy of player %d)\n", full_frames, coop::OwnPlayer().n());
         full_frames = 0;
     }
     // coop-keypick (Jep, 2026-10-25: "the keys should show up in the inventory"): her bag shown, the party's shared
@@ -1634,7 +1634,7 @@ void BagScreenSharedDraw() {
     if (!Mutated("sharedbox_drawn")) {
         if (last != "off") {
             last = "off";
-            std::fprintf(stderr, "coop-inv: shared box off: the corner is the item description's (copy of player %d)\n", NetplayOwnPlayer());
+            std::fprintf(stderr, "coop-inv: shared box off: the corner is the item description's (copy of player %d)\n", coop::OwnPlayer().n());
         }
         return;
     }
@@ -1656,7 +1656,7 @@ void BagScreenSharedDraw() {
 
     if (names != last) {
         last = names;
-        std::fprintf(stderr, "coop-inv: shared box shows \"%s\" (copy of player %d, her bag shown %d)\n", names.c_str(), NetplayOwnPlayer(), (int) hers);
+        std::fprintf(stderr, "coop-inv: shared box shows \"%s\" (copy of player %d, her bag shown %d)\n", names.c_str(), coop::OwnPlayer().n(), (int) hers);
     }
 
     if (names.empty()) {
@@ -2011,7 +2011,7 @@ bool PlayerTwoView() {
     // coop-dungeonp2: apart, her copy plays from the game's own pack, which holds her bag there (CoopWorldsBagsBack).
     // coop-six5 (M5 tail): a copy whose own player is 3-6 shows its own bag's quick slots too (OwnBagOf), not player 1's.
     // DC_COOP_MUTATE=quickslots_p2_only (twin): player 2's copy alone, as before.
-    const int  local = NetplayLocalPlayer();
+    const int  local = coop::LinkPlayer().n();
     const bool own = local >= 2 && local <= kMaxPlayers && !(local >= 3 && (Mutated("quickslots_p2_only") || OwnBagOf(local) == nullptr));
 
     return OwnBags() && own && !CoopWorldsApart() && !Mutated("invslotsdraw");
@@ -2019,7 +2019,7 @@ bool PlayerTwoView() {
 
 // The bag this copy's HUD cells show while PlayerTwoView: its own player's (player 2's Bag(), players 3-6's OwnBagOf).
 P2Bag &ViewBag() {
-    const int local = NetplayLocalPlayer();
+    const int local = coop::LinkPlayer().n();
     P2Bag    *own = local >= 3 && local <= kMaxPlayers ? OwnBagOf(local) : nullptr;
 
     return own != nullptr ? *own : Bag();
@@ -2108,7 +2108,7 @@ ITEM_PACK *CoopTopSlots(ITEM_PACK *players, int *selected) {
 
         static const bool trace = TestEnv("DC_COOP_INVTRACE") != nullptr;
         if (trace) {
-            std::fprintf(stderr, "coop-inv: top slots P%d %d %d %d sel %d\n", NetplayLocalPlayer(), pack->quick_item_slot[0], pack->quick_item_slot[1],
+            std::fprintf(stderr, "coop-inv: top slots P%d %d %d %d sel %d\n", coop::LinkPlayer().n(), pack->quick_item_slot[0], pack->quick_item_slot[1],
                          pack->quick_item_slot[2], *selected);
         }
 
@@ -2293,7 +2293,7 @@ void BagSizesSay(const char *label) {
     CUserStatus *status = UserStatus != nullptr ? UserStatus : SaveData != nullptr ? (CUserStatus *) SaveData->GetDngStatus() : nullptr;
 
     if (status != nullptr) {
-        std::fprintf(stderr, "coop-inv: bag sizes %s (player %d's copy): the game's pack %d, the other bag %d\n", label, NetplayLocalPlayer(),
+        std::fprintf(stderr, "coop-inv: bag sizes %s (player %d's copy): the game's pack %d, the other bag %d\n", label, coop::LinkPlayer().n(),
                      (int) status->item_pack.num, (int) Bag().pack.num);
     }
 }
@@ -2311,7 +2311,7 @@ void InventoryStep(bool playing) {
     }
 
     if (g_notice_ticks > 0 && --g_notice_ticks == 0) { // (R3 S2b: said, for the rows: a notice ends on every floor tick's count)
-        std::fprintf(stderr, "coop-inv: the notice '%s' ended on player %d's copy at link tick %lld\n", g_notice.c_str(), NetplayLocalPlayer(),
+        std::fprintf(stderr, "coop-inv: the notice '%s' ended on player %d's copy at link tick %lld\n", g_notice.c_str(), coop::LinkPlayer().n(),
                      (long long) NetplayLinkTick());
     }
 
@@ -3029,10 +3029,10 @@ void BagSizeTestTick() {
         each(up, [&](const std::string &item) {
             int p = 0, n = 0;
 
-            if (std::sscanf(item.c_str(), "%*d:%d:%d", &p, &n) == 2 && (p == 0 || p == NetplayLocalPlayer())) {
+            if (std::sscanf(item.c_str(), "%*d:%d:%d", &p, &n) == 2 && (p == 0 || p == coop::LinkPlayer().n())) {
                 const int got = EdAddMaxItem(n);
 
-                std::fprintf(stderr, "coop-inv: test: EdAddMaxItem(%d) on player %d's copy at link tick %lld: the pack holds %d\n", n, NetplayLocalPlayer(), now, got);
+                std::fprintf(stderr, "coop-inv: test: EdAddMaxItem(%d) on player %d's copy at link tick %lld: the pack holds %d\n", n, coop::LinkPlayer().n(), now, got);
                 BagSizesSay("in the tick of the upgrade"); // (the second bag read at once, g_bag itself, no accessor)
             }
         });
@@ -3051,7 +3051,7 @@ void BagSizeTestTick() {
             fs::create_directories(dir, made);
             const bool written = CoopInventorySave(dir) && CoopPartySave(dir);
 
-            std::fprintf(stderr, "coop-inv: test: the autosave written on this copy (player %d) at link tick %lld: %d\n", NetplayLocalPlayer(), now, (int) written);
+            std::fprintf(stderr, "coop-inv: test: the autosave written on this copy (player %d) at link tick %lld: %d\n", coop::LinkPlayer().n(), now, (int) written);
         });
     }
     static const char *give = TestEnv("DC_COOP_BAGGIVE");
@@ -3082,14 +3082,14 @@ void BagSizeTestTick() {
                 const ITEM_PACK &p2 = *PlayerPack(status, 2);
 
                 std::fprintf(stderr, "coop-inv: test: at link tick %lld (player %d's copy) item %d: P1 holds %d (%d/%d), P2 holds %d (%d/%d)\n", now,
-                             NetplayLocalPlayer(), id, Held(p1, id), Carried(p1), p1.num, Held(p2, id), Carried(p2), p2.num);
+                             coop::LinkPlayer().n(), id, Held(p1, id), Carried(p1), p1.num, Held(p2, id), Carried(p2), p2.num);
                 for (int p = 3; p <= kMaxPlayers; p++) { // coop-sendtarget, coop-six: every test seat's bag too
                     if (!NetplaySeatInSession(p) && !NetplayCopyPlays(p)) { // (coop-six5 M5: a star copy's too)
                         continue;
                     }
                     const ITEM_PACK &pn = *PlayerPack(status, p);
 
-                    std::fprintf(stderr, "coop-inv: test: at link tick %lld (player %d's copy) item %d: P%d holds %d (%d/%d)\n", now, NetplayLocalPlayer(), id,
+                    std::fprintf(stderr, "coop-inv: test: at link tick %lld (player %d's copy) item %d: P%d holds %d (%d/%d)\n", now, coop::LinkPlayer().n(), id,
                                  p, Held(pn, id), Carried(pn), pn.num);
                 }
             }
@@ -3119,7 +3119,7 @@ void BagSizeTestTick() {
             if (colon == std::string::npos) {
                 return;
             }
-            const fs::path dir = fs::path(item.substr(colon + 1)) / ("p" + std::to_string(NetplayLocalPlayer()));
+            const fs::path dir = fs::path(item.substr(colon + 1)) / ("p" + std::to_string(coop::LinkPlayer().n()));
             std::error_code error;
             fs::create_directories(dir, error);
             g_bag.pack.num = 50;
@@ -3150,7 +3150,7 @@ void BagSizeTestTick() {
             for (const auto &entry : g_kept) {
                 kept += " " + entry.first + "=" + std::to_string((int) entry.second.pack.num);
             }
-            std::fprintf(stderr, "coop-inv: bag sizes at link tick %lld (player %d's copy): the game's pack %d, the other bag %d, kept:%s\n", now, NetplayLocalPlayer(),
+            std::fprintf(stderr, "coop-inv: bag sizes at link tick %lld (player %d's copy): the game's pack %d, the other bag %d, kept:%s\n", now, coop::LinkPlayer().n(),
                          (int) status->item_pack.num, (int) Bag().pack.num, kept.empty() ? " none" : kept.c_str());
         });
     }
@@ -3383,7 +3383,7 @@ void OverflowTestTick() {
         return;
     }
     done = true;
-    if (desync && NetplayLocalPlayer() > 1) {
+    if (desync && coop::LinkPlayer().joiner()) {
         PortRandSetState(PortRandState() ^ 0x5a5a5a5au);
         std::fprintf(stderr, "netplay: test: copy 2's game random knocked with her throw-away pending at link tick %lld (a desync)\n",
                      (long long) NetplayLinkTick());
@@ -3672,7 +3672,7 @@ using namespace coop;
 bool CoopInventorySave(const std::filesystem::path &save_directory) {
     // The host keeps the bag; a joiner's copy (players 2-6, coop-six5 F0b: was player 2's alone) writes none of its own.
     // DC_COOP_MUTATE=save_p2_only (twin, with CoopPartySave's): player 2's copy alone writes none, as before coop-six5.
-    if (!OwnBags() || (Mutated("save_p2_only") ? NetplayLocalPlayer() == 2 : ThisCopyJoins()) || Mutated("invsave")) {
+    if (!OwnBags() || (Mutated("save_p2_only") ? coop::LinkPlayer() == coop::PlayerNum{2} : ThisCopyJoins()) || Mutated("invsave")) {
         return true;
     }
     CoopSlotKeepOldLayout(save_directory); // save6: an older release's files kept once before the first write
@@ -4042,7 +4042,7 @@ void SlotTrace() {
     if (now[0] != was[0] || now[1] != was[1] || ticks % 120 == 0) {
         InputPadState local = InputGetPad(0);
         std::printf("coop-slot: tick %d P1 slot %d P2 slot %d local %d pad0 buttons %04x stick %d %d menu mode %d at %.0f %.0f task %#x mode %d\n", ticks,
-                    now[0], now[1], NetplayLocalPlayer(), (unsigned) local.buttons, (int) local.left_x, (int) local.left_y, PadMenuThreshold(),
+                    now[0], now[1], coop::LinkPlayer().n(), (unsigned) local.buttons, (int) local.left_x, (int) local.left_y, PadMenuThreshold(),
                     CharaMain.pos[0], CharaMain.pos[2], (unsigned) gameTask, BtGameModeFlag);
         was[0] = now[0];
         was[1] = now[1];
@@ -4074,7 +4074,7 @@ bool CoopRingSearch(int item, int *slot) {
         *slot = ring.item[i] == item ? i : -1;
     }
     if (item == ITEM_FISHING_ROD) { // coop-rodring: a fishing board's script (and anything else) asking for the rod
-        std::fprintf(stderr, "coop-ring: the fishing rod asked for at link tick %lld (player %d's copy): %s\n", (long long) NetplayLinkTick(), NetplayOwnPlayer(),
+        std::fprintf(stderr, "coop-ring: the fishing rod asked for at link tick %lld (player %d's copy): %s\n", (long long) NetplayLinkTick(), coop::OwnPlayer().n(),
                      *slot >= 0 ? "on the ring" : "not on the ring");
     }
     return true;
@@ -4189,7 +4189,7 @@ bool CoopRingGet(int item, int *slot) {
             ring.item[i] = (s16) item;
             ring.item_vol[i] = (s16) coop::KeyFloorTag(item, ItemDataToHaveCopy(item));
             *slot = i;
-            std::fprintf(stderr, "coop-ring: item %d into the ring (slot %d, player %d's copy)\n", item, i, NetplayOwnPlayer());
+            std::fprintf(stderr, "coop-ring: item %d into the ring (slot %d, player %d's copy)\n", item, i, coop::OwnPlayer().n());
             return true;
         }
     }
@@ -4626,7 +4626,7 @@ int DefaultOwner() {
     if (!ApartHere()) {
         return 0;
     }
-    return std::clamp(Mutated("fish_owner_own") ? NetplayOwnPlayer() - 1 : GamePlayerIndex(), 0, kMaxPlayers - 1);
+    return std::clamp(Mutated("fish_owner_own") ? coop::OwnPlayer().n() - 1 : GamePlayerIndex(), 0, kMaxPlayers - 1);
 }
 
 void FishTakeView();
@@ -4817,7 +4817,7 @@ void FishPoolsTestHooks() {
     }
     const std::int64_t since = ++g_test_seed_tick; // (this copy's own steps since the seed: the link tick stops apart)
 
-    for (const char *f = flips; f != nullptr && *f != 0 && NetplayLocalPlayer() <= 1;
+    for (const char *f = flips; f != nullptr && *f != 0 && !coop::LinkPlayer().joiner();
          f = std::strchr(f, '/') != nullptr ? std::strchr(f, '/') + 1 : f + std::strlen(f)) {
         if (std::atoi(f) == since) {
             dc::platform::Config config = dc::platform::ConfigGet();
@@ -5029,14 +5029,14 @@ void FishLogNamesDraw(int board_x, int board_y, int alpha, int top, int cursor) 
     }
     if (test && now != said) {
         said = now;
-        std::fprintf(stderr, "coop-fishlog: test: rows %d..%d: %s (p%d's copy) at link tick %lld\n", top + 1, top + 5, now.c_str(), NetplayLocalPlayer(),
+        std::fprintf(stderr, "coop-fishlog: test: rows %d..%d: %s (p%d's copy) at link tick %lld\n", top + 1, top + 5, now.c_str(), coop::LinkPlayer().n(),
                      (long long) NetplayLinkTick());
         std::fprintf(stderr, "coop-fishlog: test: board (%d %d)-(%d %d), cursor row %d, headers RANK %d..%d NAME %d..%d FISH %d..%d SIZE %d..%d (y %d..%d), cm %d..%d, "
                      "rows:%s (p%d's copy) at link tick %lld\n",
                      board_x, board_y, board_x + kBoardW, board_y + kBoardH, cursor + 1, board_x + kHeadRankX, board_x + kHeadRankX + kHeadW,
                      board_x + kHeadNameX, board_x + kHeadNameX + kHeadW, board_x + kHeadFishX, board_x + kHeadFishX + kFishCapW + kFishWordW, board_x + kHeadSizeX,
                      board_x + kHeadSizeX + kSizeHeadW, board_y - 0xE, board_y - 0xE + 0x1B, board_x + kSizeX, board_x + kSizeX + 2 * kDigitW, rects.c_str(),
-                     NetplayLocalPlayer(), (long long) NetplayLinkTick());
+                     coop::LinkPlayer().n(), (long long) NetplayLinkTick());
     }
 }
 
@@ -5144,7 +5144,7 @@ void FishBuyClaim(int item, int price) {
     g_buy.price = price;
     g_buy.due = true;
     g_buy.landed = 0;
-    std::fprintf(stderr, "coop-fishpools: player %d claims item %d for %d fishing points at link tick %lld\n", NetplayLocalPlayer(), item, price,
+    std::fprintf(stderr, "coop-fishpools: player %d claims item %d for %d fishing points at link tick %lld\n", coop::LinkPlayer().n(), item, price,
                  (long long) NetplayLinkTick());
 }
 
@@ -5191,7 +5191,7 @@ void FishBuyApply(int player, const NetCommand &command, std::int64_t tick) {
     FishRecordSwap(player - 1);
     std::fprintf(stderr, "coop-fishpools: player %d's buy of item %d for %d fishing points %s at link tick %lld (%d shown to them)\n", player,
                  (int) command.b, price, granted ? "granted" : "REFUSED: not enough points", (long long) tick, shown);
-    if (player == NetplayLocalPlayer() && g_buy.waiting) {
+    if (player == coop::LinkPlayer().n() && g_buy.waiting) {
         g_buy.waiting = false;
         g_buy.landed = granted ? 1 : -1;
         g_buy.landed_item = (int) command.b;
@@ -5406,7 +5406,7 @@ void FishJoinTake(int p, const std::string &name, const unsigned char *bytes, st
             who += (i > 0 ? " | " : "") + FishLogWho(i);
         }
         std::fprintf(stderr, "coop-fishlog: test: after the join (P%d %s) the log's first catchers: %s (p%d's copy) at link tick %lld\n", p + 1, name.c_str(),
-                     who.c_str(), NetplayLocalPlayer(), (long long) NetplayLinkTick());
+                     who.c_str(), coop::LinkPlayer().n(), (long long) NetplayLinkTick());
     }
 }
 
@@ -5509,7 +5509,7 @@ void ProfileBagsFileSelfTest(const char *save_directory) {
     if (save_directory == nullptr || SaveData == nullptr) {
         return;
     }
-    const std::filesystem::path dir = std::filesystem::path(save_directory) / ("bags-file-test-p" + std::to_string(NetplayLocalPlayer())); // (each copy its own)
+    const std::filesystem::path dir = std::filesystem::path(save_directory) / ("bags-file-test-p" + std::to_string(coop::LinkPlayer().n())); // (each copy its own)
     std::error_code             error;
     std::string                 owners_was[kMaxPlayers];
 
@@ -5613,7 +5613,7 @@ void Save6SelfTest(const char *directory) {
     }
     done = true;
     CUserStatus     &status = *(CUserStatus *) SaveData->GetDngStatus();
-    const fs::path   dir = fs::path(directory) / ("save6-test-p" + std::to_string(NetplayLocalPlayer())); // (each copy its own)
+    const fs::path   dir = fs::path(directory) / ("save6-test-p" + std::to_string(coop::LinkPlayer().n())); // (each copy its own)
     const char      *old_from = TestEnv("DC_COOP_TEST_SAVE6_OLD");
     std::error_code  error;
     const char      *files[3] = {kFileName, kBagsFile, "coop-party.dat"};

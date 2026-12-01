@@ -92,7 +92,7 @@ void OwnLookApplyAfter() {
     const std::uint32_t after = OwnLookHash();
 
     std::fprintf(stderr, "coop-ownlook: the message look across the state set's apply on player %d's copy: %08x before, %08x after (%s)\n",
-                 NetplayLocalPlayer(), g_before, after, g_before == after ? "this copy's own" : "taken from the set");
+                 coop::LinkPlayer().n(), g_before, after, g_before == after ? "this copy's own" : "taken from the set");
 }
 
 // Each frame (NetplayFrameStart). Test hooks: DC_COOP_TEST_LOOK_SCRAMBLE=T, at this copy's link tick T (alone or linked) its message look made other
@@ -112,7 +112,7 @@ void OwnLookFrame() {
         for (int i = 0; i < 256; i++) {
             dc::game::MesWinClut[i] = (dc::game::MesWinClut[i] & 0xFF000000u) | ((dc::game::MesWinClut[i] + 0x00203040u) & 0x00FFFFFFu);
         }
-        std::fprintf(stderr, "coop-ownlook: test: the message look scrambled on player %d's copy at frame %lld, link tick %lld: %08x\n", NetplayLocalPlayer(),
+        std::fprintf(stderr, "coop-ownlook: test: the message look scrambled on player %d's copy at frame %lld, link tick %lld: %08x\n", coop::LinkPlayer().n(),
                      (long long) dc::app::GameFrameCount(), (long long) NetplayLinkTick(), OwnLookHash());
     }
     if (trace && NetplayLinkUp()) {
@@ -122,7 +122,7 @@ void OwnLookFrame() {
         if (tick >= 0 && tick % 60 == 0 && tick != said) {
             said = tick;
             // (and the palette alone: the game never writes it again, so a scramble's change stays; the wobble re-rolls with each message)
-            std::fprintf(stderr, "coop-ownlook: the message look on player %d's copy at link tick %lld: %08x, palette %08x\n", NetplayLocalPlayer(), tick,
+            std::fprintf(stderr, "coop-ownlook: the message look on player %d's copy at link tick %lld: %08x, palette %08x\n", coop::LinkPlayer().n(), tick,
                          OwnLookHash(), Hash({{dc::game::MesWinClut, sizeof dc::game::MesWinClut}}));
         }
     }
@@ -148,7 +148,7 @@ void OwnSoundApplyAfter() {
     const int sound = dc::game::CoopSndSpecialNow();
 
     std::fprintf(stderr, "coop-ownlook: the special sound set across the state set's apply on player %d's copy: %d before, %d after (%s)\n",
-                 NetplayLocalPlayer(), g_sound_before, sound, g_sound_before == sound ? "this copy's own" : "taken from the set");
+                 coop::LinkPlayer().n(), g_sound_before, sound, g_sound_before == sound ? "this copy's own" : "taken from the set");
 }
 
 // Each frame (NetplayFrameStart). Test hooks: DC_COOP_TEST_SOUND_LOAD=S, at link tick 60 this copy alone loads special sound set S, as
@@ -160,7 +160,7 @@ void OwnSoundFrame() {
         if (!loaded && NetplayLinkTick() >= 60) {
             loaded = true;
             dc::game::SndSPSeLoad(sound_load);
-            std::fprintf(stderr, "coop-ownlook: test: special sound set %d loaded on player %d's copy alone at link tick %lld\n", sound_load, NetplayLocalPlayer(),
+            std::fprintf(stderr, "coop-ownlook: test: special sound set %d loaded on player %d's copy alone at link tick %lld\n", sound_load, coop::LinkPlayer().n(),
                          (long long) NetplayLinkTick());
         }
     }
@@ -169,7 +169,7 @@ void OwnSoundFrame() {
 
         if (const int now = dc::game::CoopSndSpecialNow(); now != said) {
             said = now;
-            std::fprintf(stderr, "coop-ownlook: player %d's copy's special sound set is %d at link tick %lld\n", NetplayLocalPlayer(), now,
+            std::fprintf(stderr, "coop-ownlook: player %d's copy's special sound set is %d at link tick %lld\n", coop::LinkPlayer().n(), now,
                          (long long) NetplayLinkTick());
         }
     }

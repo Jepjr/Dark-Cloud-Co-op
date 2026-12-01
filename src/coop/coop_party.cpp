@@ -273,7 +273,7 @@ int PickPartner() {
     }
 
     // (coop-downrevive: a Stand-in from its death menu is loaded though it lies down; DC_COOP_MUTATE=standin_waits, the twin: kept)
-    if (const int stand_in = DeathMenuStandInFor(BodyPlayer()); stand_in >= 0 && !Mutated("standin_waits")) {
+    if (const int stand_in = DeathMenuStandInFor(coop::BodyPlayerNo().n()); stand_in >= 0 && !Mutated("standin_waits")) {
         return stand_in;
     }
     if (CurBody().down > 0 && loaded >= 0 && loaded < party && loaded != current) {
@@ -313,7 +313,7 @@ int PickPartner() {
 // answer changes).
 // coop-six6 (wave 6 item 2): the body in scope's, players 3-6's too (their member by their own number, SetPick).
 void StepSwap(const InputPadState &pad) {
-    const int  player = BodyPlayer();
+    const int  player = coop::BodyPlayerNo().n();
     SoundOwner sound(player); // coop-menuse: its player's swap
     bool l3 = (pad.buttons & kInputL3) != 0;
     int  step = !l3 || Mutated("swap") ? 0 : (pad.buttons & kInputSelect) != 0 ? -1 : 1;
@@ -369,7 +369,7 @@ template <typename Run> auto PulseRun(int player, Run run) {
 // and a charge glow on player 3's body pulsed player 2's (set by 2, stepped by 2 for every body drawn), so player 3-6 never
 // showed one. DC_COOP_MUTATE=pulse_player_two (twin): player 2's, as before.
 int PulseOwner() {
-    return Mutated("pulse_player_two") ? 2 : BodyPlayer();
+    return Mutated("pulse_player_two") ? 2 : coop::BodyPlayerNo().n();
 }
 
 // v03pt-fx2 (retail's swap, every player's): retail's change of character draws its sparkle model (ceffe_s, NewChangeFx: motion 0
@@ -409,7 +409,7 @@ void SparkleTick(int player) {
 }
 
 void DrawSwapSparkle() {
-    const int player = BodyPlayer();
+    const int player = coop::BodyPlayerNo().n();
 
     if (player < 1 || player > kMaxPlayers || !g_sparkles[player].on || CurBody().chara == nullptr || NewChangeFx.motion_type.motion_info == nullptr) {
         return;
@@ -504,7 +504,7 @@ void GetUp(int life) {
         CurBody().invincible = kReviveInvincible;
         PulseSet(PulseOwner(), 160.0f, 1.0f, 255.0f, 0.0f, 0.0f); // (v03pt-b: the body's own player's, players 2-6)
     }
-    std::fprintf(stderr, "coop-p2hurt2: player %d up: invincible %d\n", BodyPlayer(), CurBody().invincible);
+    std::fprintf(stderr, "coop-p2hurt2: player %d up: invincible %d\n", coop::BodyPlayerNo().n(), CurBody().invincible);
     PlayMotion(0, 0);
 }
 
@@ -689,7 +689,7 @@ bool StepDown() {
 
     // coop-six6 (B7, D7): the body in scope's player (2, or 3-6), and every other player whose body is on the floor may revive it: player 1,
     // player 2 (for players 3-6), players 3-6 by theirs. With two players: player 1 for player 2, as before.
-    const int  downed = BodyPlayer();
+    const int  downed = coop::BodyPlayerNo().n();
     const auto reviver_plays = [&](int r) {
         // pair: players 1 and 2 are the pair's, always on the floor; 3-6 by NetplaySeatPlays (netplay's 3-6 boundary)
         return r != downed && (r == 1 || r == NetplayPairPartner() || NetplaySeatPlays(r)) && (r == 1 || r == NetplayPairPartner() || !Mutated("revive_two_only")) &&
@@ -1786,12 +1786,12 @@ bool Load(int chara) {
         // neither. On its own pulse, the sound its player's. (Retail's ceffe_s sparkle model, NewChangeFx, is one model drawn
         // at the game's player: not drawn at a body.) DC_COOP_MUTATE=swap_sparkle_off (twin): none, as before.
         if (!Mutated("swap_sparkle_off")) {
-            present::Scope swapper(present::For{BodyPlayer()}, COOP_PRESENT_HERE);
+            present::Scope swapper(present::For{coop::BodyPlayerNo().n()}, COOP_PRESENT_HERE);
             swapper.MayStep();
             PulseSet(PulseOwner(), 90.0f, 1.0f, 250.0f, 250.0f, 250.0f);
             SndSePlay(SE_SPARKLE, -1, 0);
-            std::printf("coop: P%d's swap sparkle, member %d -> %d\n", BodyPlayer(), was_loaded, chara);
-            SparkleStart(BodyPlayer()); // v03pt-fx2: and retail's sparkle model at the body
+            std::printf("coop: P%d's swap sparkle, member %d -> %d\n", coop::BodyPlayerNo().n(), was_loaded, chara);
+            SparkleStart(coop::BodyPlayerNo().n()); // v03pt-fx2: and retail's sparkle model at the body
         }
     } else if (CurOwn().arrive_floor == CurBody().load_floor) {
         // coop-cutscenejoin: she joined his floor by his state: where she came onto it (CoopWorldsArriverStand), once.
@@ -1805,7 +1805,7 @@ bool Load(int chara) {
         partner->frame->SetRotation(0.0f, CurOwn().arrive_yaw, 0.0f);
         partner->SetPosition(CurBody().pos);
         partner->SetRotation(0.0f, CurOwn().arrive_yaw, 0.0f);
-        std::fprintf(stderr, "coop: P%d placed where it arrived at (%.0f %.0f %.0f)\n", BodyPlayer(), CurBody().pos[0], CurBody().pos[1], CurBody().pos[2]);
+        std::fprintf(stderr, "coop: P%d placed where it arrived at (%.0f %.0f %.0f)\n", coop::BodyPlayerNo().n(), CurBody().pos[0], CurBody().pos[1], CurBody().pos[2]);
     } else if (was_loaded >= 0 && was_floor == selectMapNo * 256 + UserStatus->cur_floor && NetplayGroupPastTwo() && !Mutated("group_reload_placed")) {
         // coop-six6 (C3, the floor rejoin): a body loaded again on the floor it already stands on (its block emptied, a member's change at a
         // player's rejoin) keeps its place, the group's state set's, on every copy. Placed beside player 1 again, each copy put it where its own
@@ -1813,7 +1813,7 @@ bool Load(int chara) {
         // A pair keeps the floor rule as before. DC_COOP_MUTATE=group_reload_placed (twin): placed beside player 1, as before.
         partner->frame->SetPosition(CurBody().pos);
         partner->SetPosition(CurBody().pos);
-        std::fprintf(stderr, "coop: player %d's body loaded again on its floor: it stays at (%.0f %.0f %.0f)\n", BodyPlayer(), CurBody().pos[0], CurBody().pos[1],
+        std::fprintf(stderr, "coop: player %d's body loaded again on its floor: it stays at (%.0f %.0f %.0f)\n", coop::BodyPlayerNo().n(), CurBody().pos[0], CurBody().pos[1],
                      CurBody().pos[2]);
     } else {
         PlaceBesidePlayer(was_loaded < 0 ? "load: first" : floor_load ? "load: new floor" : "load: floor changed");
@@ -2053,7 +2053,7 @@ void PartnerSnapshotApplied() {
     // It loaded a body for that slot from its stale record (her copy's: the motion PartnerMotionTake took from it too). The sender takes
     // nothing for it either (PartnerMotionTake). DC_COOP_MUTATE=snapshot_resident_load (twin): loaded, as before.
     if (ScopeIsResident() && !Mutated("snapshot_resident_load")) {
-        std::printf("coop: the state set's pair partner (player %d) is the game's player: no body loaded in its slot\n", BodyPlayer());
+        std::printf("coop: the state set's pair partner (player %d) is the game's player: no body loaded in its slot\n", coop::BodyPlayerNo().n());
         return;
     }
     const int chara = CurBody().loaded_chara;
@@ -3203,7 +3203,7 @@ void CoopDrawShadow() {
     coop::BodyScope two(coop::PlayerSlot(coop::PairStepPlayer())); // (R3 lane D, Jep 11-28: the pair body's shadow, as DrawEachBody draws it first; R3 S11: its step's)
     // (R3 S11: the game's player: the game draws its shadow, its slot not read)
     if (coop::ScopeIsResident() || !CurBody().visible || BtActStatus.shadow_visible == 0 || (coop::ActorLocalIndex() == 0 && coop::OtherBeyondClip()) ||
-        coop::EntrancePartnerHidden() || coop::SpotBodyHidden(coop::BodyPlayer())) { // coop-pt1109b: past the draw distance; coop-entrance2: before her beam; coop-v03pt2-g16: her Xiao stand-in in her place
+        coop::EntrancePartnerHidden() || coop::SpotBodyHidden(coop::BodyPlayerNo().n())) { // coop-pt1109b: past the draw distance; coop-entrance2: before her beam; coop-v03pt2-g16: her Xiao stand-in in her place
         return;
     }
 
@@ -3277,7 +3277,7 @@ void CoopDraw() {
                     std::snprintf(players + std::strlen(players), sizeof players - std::strlen(players), " %d", player);
                 }
             }
-            std::fprintf(stderr, "coop-draw: test: bodies drawn in 60 draws: players%s, copy of p%d\n", players[0] != 0 ? players : " none", NetplayLocalPlayer());
+            std::fprintf(stderr, "coop-draw: test: bodies drawn in 60 draws: players%s, copy of p%d\n", players[0] != 0 ? players : " none", coop::LinkPlayer().n());
             seen = 0;
         }
     }
@@ -3346,7 +3346,7 @@ void DrawnMembersReport() {
     std::snprintf(with, sizeof with, "%s %s why: %s", phase, line, CoopWorldsHideWhy());
     ++frames;
     if (std::strcmp(with, said) != 0) {
-        std::fprintf(stderr, "drawn-members: p%d screen from link tick %lld (floor %d, apart %d, %lld frames before): %s\n", NetplayOwnPlayer(),
+        std::fprintf(stderr, "drawn-members: p%d screen from link tick %lld (floor %d, apart %d, %lld frames before): %s\n", coop::OwnPlayer().n(),
                      (long long) NetplayLinkTick(), (int) UserStatus->cur_floor, CoopWorldsApart() ? 1 : 0, frames, with);
         std::snprintf(said, sizeof said, "%s", with);
         frames = 0;
@@ -3380,7 +3380,7 @@ static void DrawOneBody(bool shared, int *drawn) {
     if ((!CurBody().visible && !CoopWorldsStayKeepsBody()) || coop::EntrancePartnerHidden()) { // coop-entrance2: not drawn before her beam
         return;
     }
-    if (coop::SpotBodyHidden(coop::BodyPlayer())) { // coop-v03pt2-g16: her Xiao stand-in jumps Xiao's gap in her place (body, weapon, shadow hidden)
+    if (coop::SpotBodyHidden(coop::BodyPlayerNo().n())) { // coop-v03pt2-g16: her Xiao stand-in jumps Xiao's gap in her place (body, weapon, shadow hidden)
         return;
     }
 
@@ -3479,13 +3479,13 @@ static void DrawOneBody(bool shared, int *drawn) {
 
         PulseRead(1, &flag[0], &timer[0], &count[0]);
         PulseRead(2, &flag[1], &timer[1], &count[1]);
-        PulseRead(BodyPlayer(), &flag[2], &timer[2], &count[2]);
+        PulseRead(coop::BodyPlayerNo().n(), &flag[2], &timer[2], &count[2]);
         if (flag[0] != 0 || flag[1] != 0) {
             std::fprintf(stderr, "coop-p2hurt2: pulse draw: p1 %d %.3f, p2 %d %.3f\n", flag[0], count[0], flag[1], count[1]);
         }
         // (v03pt-b: the drawn body's own player's pulse beside player 2's, players 3-6's bodies too)
         if (flag[1] != 0 || flag[2] != 0) {
-            std::fprintf(stderr, "coop-p2hurt2: body pulse draw: player %d's body, its pulse %d, player 2's %d\n", BodyPlayer(), flag[2], flag[1]);
+            std::fprintf(stderr, "coop-p2hurt2: body pulse draw: player %d's body, its pulse %d, player 2's %d\n", coop::BodyPlayerNo().n(), flag[2], flag[1]);
         }
     }
 
@@ -3527,8 +3527,8 @@ static void DrawOneBody(bool shared, int *drawn) {
     CurBody().chara->TextureAnime(PartnerTextureBlock());
     coop::FacesDraw(CurBody().chara, PartnerTextureBlock(), -1, "the dungeon partner"); // coop-faces
     CurBody().chara->Draw();
-    *drawn |= 1 << coop::BodyPlayer();
-    coop::DrawnMembersBody(coop::BodyPlayer(), CurBody().loaded_chara); // (DC_COOP_TEST_DRAWN_MEMBERS)
+    *drawn |= 1 << coop::BodyPlayerNo().n();
+    coop::DrawnMembersBody(coop::BodyPlayerNo().n(), CurBody().loaded_chara); // (DC_COOP_TEST_DRAWN_MEMBERS)
 
     if (lit) {
         MGSetPLight(saved_light, saved_colour);
@@ -3576,12 +3576,12 @@ int BodyBlockPair() {
 
 int PartnerTextureBlock() {
     static const int block = Mutated("oldblock") ? 0x40 : 0x34;
-    return BodyPlayer() == 2 ? block : BodyBlockPair(); // sixlint: the partner slot's blocks are the game's fixed 0x34/0x35
+    return coop::BodyPlayerNo() == coop::PlayerNum{2} ? block : BodyBlockPair(); // sixlint: the partner slot's blocks are the game's fixed 0x34/0x35
 }
 
 int PartnerWeaponBlock() {
     static const int block = Mutated("oldblock") ? 0x41 : 0x35;
-    return BodyPlayer() == 2 ? block : BodyBlockPair() + 1; // sixlint: (as above)
+    return coop::BodyPlayerNo() == coop::PlayerNum{2} ? block : BodyBlockPair() + 1; // sixlint: (as above)
 }
 
 bool Mutated(const char *feature) {
@@ -3702,7 +3702,7 @@ int CoopPartyFileRead(const std::filesystem::path &save_directory, int picks[coo
 bool CoopPartySave(const std::filesystem::path &save_directory) {
     // The host writes it; a joiner's copy (players 2-6, coop-six5 F0b: was player 2's alone) writes none of its own.
     // DC_COOP_MUTATE=save_p2_only (twin): player 2's copy alone writes none, as before coop-six5.
-    const bool joiner = coop::Mutated("save_p2_only") ? NetplayLocalPlayer() == 2 : coop::ThisCopyJoins();
+    const bool joiner = coop::Mutated("save_p2_only") ? coop::LinkPlayer() == coop::PlayerNum{2} : coop::ThisCopyJoins();
 
     if (!coop::Enabled() || joiner || coop::Mutated("partysave")) {
         return true;
@@ -3864,7 +3864,7 @@ bool StepPresence(bool *rejoined) {
         // before anyone joined). DC_COOP_MUTATE=presence_pad is that old reading, for the test's twin.
         // coop-xiaoback: nor while a catch-up host records its solo play (NetplayLocalPlayer reads 1 then, e25c5592:
         // Xiao stood beside the lone host again). DC_COOP_MUTATE=presence_catchup is that reading, for the twin.
-        present = Mutated("presence_catchup") ? NetplayLocalPlayer() != 0 : NetplayPartnerLinked() || NetplayStayerMerge(); // coop-localfix2
+        present = Mutated("presence_catchup") ? coop::LinkPlayer().has() : NetplayPartnerLinked() || NetplayStayerMerge(); // coop-localfix2
     } else if (NetplayOwnsPads()) {
         InputPadState state;
 
@@ -3931,7 +3931,7 @@ void PresenceTrace(const char *where, bool drawn) {
         return;
     }
 
-    std::printf("coop-presence: %s call %d link %d counted %d drawn %d\n", where, calls, NetplayPartnerLinked() ? NetplayLocalPlayer() : 0, g_presence_was, (int) drawn);
+    std::printf("coop-presence: %s call %d link %d counted %d drawn %d\n", where, calls, NetplayPartnerLinked() ? coop::LinkPlayer().n() : 0, g_presence_was, (int) drawn);
     std::fflush(stdout); // the tests stop an online host by its PID
 }
 
@@ -4066,7 +4066,7 @@ void CoopDormantHide(int i, bool hide) {
 // coop-herscreen: where this copy's floor draw measures "near" from: its draw centre (her body on her copy while it shows her view),
 // player 1 unlinked as retail. DC_COOP_MUTATE=herscreen_p1 (twin): player 1 on every copy, as before.
 void CoopDrawCentreAt(float *out) {
-    if (NetplayLocalPlayer() != 0 && !coop::Mutated("herscreen_p1")) {
+    if (coop::LinkPlayer().has() && !coop::Mutated("herscreen_p1")) {
         ViewCentreAt(out);
     } else {
         sceVu0CopyVector(out, CharaMain.pos);

@@ -2432,7 +2432,7 @@ bool SteamScreenOpen() {
     if (g.guest || g.local_only) {
         return false;
     }
-    return (Active() && g.phase != Phase::FadeOut) || (PlayingActive() && NetplayLocalPlayer() <= 1);
+    return (Active() && g.phase != Phase::FadeOut) || (PlayingActive() && !coop::LinkPlayer().joiner());
 }
 
 Invites SteamInvitesNow();
@@ -3241,7 +3241,7 @@ bool ConnOld() {
 
 // The host's own panel: never a guest's (its header says its link), never a local-only lobby (nothing network).
 bool ConnPanel() {
-    return !ConnOld() && !g.guest && !g.local_only && NetplayLocalPlayer() <= 1;
+    return !ConnOld() && !g.guest && !g.local_only && !coop::LinkPlayer().joiner();
 }
 
 enum class Conn { Ip, Steam, Friend };
@@ -4048,7 +4048,7 @@ void DrawPanel(int alpha) {
         LayoutPart("link", kLeft + 18, link_y + 1, 0, 0);
         return;
     }
-    if (g.local_only || NetplayLocalPlayer() > 1) {
+    if (g.local_only || coop::LinkPlayer().joiner()) {
         const std::string line = g.local_only ? "Everyone plays on this PC" : "The host's network settings are on the host's screen";
         TextColour(g.local_only ? "Local game" : "MULTIPLAYER", kLeft + 18, kTop + 4, dc::ui::ColorGold, alpha, kTitleSize);
         Text(line, kLeft + 18, kTop + 40, alpha, kBodySize);
@@ -4197,7 +4197,7 @@ void SeatKindSaid(int s) {
     const std::string  line = SeatLine(s);
     if (on && shown[s] != line) {
         shown[s] = line;
-        std::fprintf(stderr, "lobby: in-game: seat %d drawn as '%s' (player %d's copy)\n", s + 1, line.c_str(), std::max(1, NetplayOwnPlayer()));
+        std::fprintf(stderr, "lobby: in-game: seat %d drawn as '%s' (player %d's copy)\n", s + 1, line.c_str(), coop::OwnPlayer().or_host().n());
     }
 }
 
@@ -4748,7 +4748,7 @@ void DrawHints(int alpha) {
             kept[k++] = "{circle} Back";
         } else if (PlayingShown()) {
             // in play: the host plays his member (no lock or profile to change here); a free controller's Start takes a seat
-            if (!g.guest && !NetplayLinkUp() && NetplayLocalPlayer() <= 1 && !SplitView() && !g.seats[1].present) {
+            if (!g.guest && !NetplayLinkUp() && !coop::LinkPlayer().joiner() && !SplitView() && !g.seats[1].present) {
                 kept[k++] = "{start} New player";
             }
             if (ConnPanel()) {
@@ -5681,7 +5681,7 @@ std::vector<PlayRow> PlayRows() {
     if (split >= 2 && SplitLayoutsFor(split).size() > 1) {
         rows.push_back(PlayRow::Layout); // (a split screen's players alone: never a multi-screen or online player's)
     }
-    if (!g.guest && !g.local_only && NetplayLocalPlayer() <= 1) {
+    if (!g.guest && !g.local_only && !coop::LinkPlayer().joiner()) {
         rows.push_back(PlayRow::MyCode);
         rows.push_back(PlayRow::FriendCode);
         rows.push_back(PlayRow::Steam);
@@ -5731,7 +5731,7 @@ void LayoutStep(int step) {
     i = (i + (step > 0 ? 1 : static_cast<int>(offered.size()) - 1)) % static_cast<int>(offered.size());
     if (SplitSetLayout(offered[static_cast<std::size_t>(i)])) {
         SoundMove();
-        std::fprintf(stderr, "lobby: in-game: player %d picks the layout %s (%s)\n", std::max(1, NetplayOwnPlayer()),
+        std::fprintf(stderr, "lobby: in-game: player %d picks the layout %s (%s)\n", coop::OwnPlayer().or_host().n(),
                      SplitLayoutKey(offered[static_cast<std::size_t>(i)]), LayoutName(offered[static_cast<std::size_t>(i)], players).c_str());
     }
 }
@@ -5850,7 +5850,7 @@ void StepPlayingSeats() {
     }
     const bool linked_ok = NetplayLobbyServesSeatJoin() && !Mutated("play_seats_two");
     const bool split_ok = SplitView() && SplitViewIndex() == 0 && !Mutated("play_seats_two");
-    if (Mutated("ingame_seats_off") || g.guest || (NetplayLinkUp() && !linked_ok) || NetplayLocalPlayer() > 1 || (SplitView() && !split_ok)) {
+    if (Mutated("ingame_seats_off") || g.guest || (NetplayLinkUp() && !linked_ok) || coop::LinkPlayer().joiner() || (SplitView() && !split_ok)) {
         return;
     }
     if (g.host_pad < 0) {
@@ -6125,7 +6125,7 @@ bool PlayingOpen() {
 #endif
     int       players[kSplitMaxViews] = {};
     const int split = SplitPanePlayers(players);
-    std::fprintf(stderr, "lobby: in-game lobby opened by player %d (mode %d, %s, rows %zu)\n", std::max(1, NetplayOwnPlayer()), (int) mode,
+    std::fprintf(stderr, "lobby: in-game lobby opened by player %d (mode %d, %s, rows %zu)\n", coop::OwnPlayer().or_host().n(), (int) mode,
                  split > 0 ? ("split screen of " + std::to_string(split)).c_str() : "its own window", PlayRows().size());
     std::fprintf(stderr, "lobby: in-game open took %.1f ms on the game thread\n",
                  std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - pressed).count());
@@ -6254,7 +6254,7 @@ void PlayingStep() {
             return;
         }
         if (pad.Down(PAD_CIRCLE)) {
-            PlayingClose(mates != 0 && (mates & kLobbyCircle) != 0 ? from : std::max(1, NetplayOwnPlayer()));
+            PlayingClose(mates != 0 && (mates & kLobbyCircle) != 0 ? from : coop::OwnPlayer().or_host().n());
         }
         return;
     }
@@ -6269,7 +6269,7 @@ void PlayingStep() {
     const int     split = SplitPanePlayers(players);
 
     if (pad.Down(PAD_CIRCLE) || (pad.Down(PAD_CROSS) && row == PlayRow::Close)) {
-        PlayingClose(mates != 0 && (mates & kLobbyCircle) != 0 ? from : std::max(1, NetplayOwnPlayer()));
+        PlayingClose(mates != 0 && (mates & kLobbyCircle) != 0 ? from : coop::OwnPlayer().or_host().n());
         return;
     }
     if (pad.Down(PAD_UP) || pad.Down(PAD_DOWN)) {
@@ -6284,7 +6284,7 @@ void PlayingStep() {
         i = (i + (pad.Down(PAD_RIGHT) ? 1 : static_cast<int>(offered.size()) - 1)) % static_cast<int>(offered.size());
         if (SplitSetLayout(offered[static_cast<std::size_t>(i)])) {
             SoundMove();
-            std::fprintf(stderr, "lobby: in-game: player %d picks the layout %s (%s)\n", std::max(1, NetplayOwnPlayer()),
+            std::fprintf(stderr, "lobby: in-game: player %d picks the layout %s (%s)\n", coop::OwnPlayer().or_host().n(),
                          SplitLayoutKey(offered[static_cast<std::size_t>(i)]), LayoutName(offered[static_cast<std::size_t>(i)], players).c_str());
         }
         return;

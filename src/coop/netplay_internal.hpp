@@ -2389,6 +2389,7 @@ void NetplayGoToTown(int map);
 void NetplayStopThreads();
 void NetplayExitSaySends();
 int NetplayOwnPlayer();
+int NetplayLinkPlayer(); // (coop-whoami: co-op code reads coop::LinkedAs())
 namespace netplay_internal {
 
 // One client's address entry on the main menu (SELECT opens it): Up/Down change the last character

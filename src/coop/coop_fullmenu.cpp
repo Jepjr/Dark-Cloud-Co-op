@@ -614,7 +614,7 @@ bool LocalPick(int player, int wanted) {
 
 // Whether this copy shows the menu: the owner's copy, or the one screen of couch co-op.
 bool ShownHere() {
-    int local = NetplayLocalPlayer();
+    int local = coop::LinkPlayer().n();
 
     return local == 0 || local == g_full.owner;
 }
@@ -990,7 +990,7 @@ class LocalWrites {
             return;
         }
         on_ = true;
-        timer_.emplace(collect_, g_local.live ? g_local.owner : NetplayLocalPlayer()); // coop-guard
+        timer_.emplace(collect_, g_local.live ? g_local.owner : coop::LinkPlayer().n()); // coop-guard
         std::uint32_t *words = StatusWords();
 
         live_.assign(words, words + kStatusWords);
@@ -1167,7 +1167,7 @@ void ApplyPoke(int player, const NetCommand &command, std::int64_t tick) {
     TownStatus town;
 
     if (command.b >= kTimerBase && command.b <= kMeltWord) { // coop-guard: the melt timer, the world's: no view of a player's
-        const bool own = player == g_local.owner || player == NetplayLocalPlayer();
+        const bool own = player == g_local.owner || player == coop::LinkPlayer().n();
 
         if (command.b == kMeltWord) {
             ApplyMelt(command.c);
@@ -1219,7 +1219,7 @@ void ApplyPoke(int player, const NetCommand &command, std::int64_t tick) {
                 FishRecordSwap(player - 1);
             }
         }
-        if (player == g_local.owner || player == NetplayLocalPlayer()) {
+        if (player == g_local.owner || player == coop::LinkPlayer().n()) {
             const std::uint32_t value = command.a == kPokeDelta ? (command.c & 0xFFFFu) : command.c; // (coop-fishpools: the overlay's word is the after)
             auto it = std::find_if(g_pokes.begin(), g_pokes.end(), [&](const Poke &p) { return p.word == command.b && p.value == value; });
 
@@ -1308,7 +1308,7 @@ void ApplyPoke(int player, const NetCommand &command, std::int64_t tick) {
                      was, now, (long long) tick);
     }
 
-    if (player == g_local.owner || player == NetplayLocalPlayer()) { // this copy's own (its engine ran that player's menu; coop-stage4: or its town menu)
+    if (player == g_local.owner || player == coop::LinkPlayer().n()) { // this copy's own (its engine ran that player's menu; coop-stage4: or its town menu)
         auto it = std::find_if(g_pokes.begin(), g_pokes.end(), [&](const Poke &p) { return p.word == command.b && p.value == command.c; });
 
         if (it != g_pokes.end()) {
@@ -1578,7 +1578,7 @@ int LocalGameLoop() {
 }
 
 void Draw() {
-    int  local = NetplayLocalPlayer();
+    int  local = coop::LinkPlayer().n();
     bool first_here = FirstOpen() && ShownHere();
     bool second_here = g_second.live && local == g_second.owner;
 
@@ -1634,7 +1634,7 @@ void TrySecondOpen() {
 
     bool down = DownOf(other); // (G2 round 3: coop_player's one rule, the resident's down or its body's)
 
-    if (g_second.live || g_second.first_closed || (pressed & kInputTriangle) == 0 || NetplayLocalPlayer() == 0 || Mutated("menuboth_off") ||
+    if (g_second.live || g_second.first_closed || (pressed & kInputTriangle) == 0 || coop::LinkPlayer().none() || Mutated("menuboth_off") ||
         down || PausePlayer(other) || (other == 2 && !CurBody().visible) || g_full.ticks < 30 || MenuMapJumpMode > 0) {
         return;
     }
@@ -1780,7 +1780,7 @@ void StepSelect() {
         return;
     }
 
-    const int local = NetplayLocalPlayer();
+    const int local = coop::LinkPlayer().n();
     const bool shown = local == 0 || local == g_select.owner;
     gfx::TextureHandle previous = gfx::CurrentRenderTarget();
 
@@ -1940,7 +1940,7 @@ void MenuCameraSwap(MenuCameraOwn &own) {
 // a target nobody sees on the others, which draw the world instead (DunMainDraw, its draw-only randoms aside, as a menu's
 // copy draws the world behind it). DC_COOP_MUTATE=itemselect_everywhere is the twin (on every copy, as train 49 brought in).
 int ItemSelectLoop() {
-    const int local = NetplayLocalPlayer();
+    const int local = coop::LinkPlayer().n();
     const int owner = 1; // (coop-wave2: port 1 is player 1's, menu_owner retired)
 
     if (local == 0 || local == owner || Mutated("itemselect_everywhere")) {
@@ -2308,7 +2308,7 @@ void FullMenuCommandHandlers() {
 }
 
 static void OpenLocalFor(int owner) {
-    const bool here = NetplayLocalPlayer() == owner;
+    const bool here = coop::LinkPlayer().n() == owner;
 
     // (coop-menuresident: the game's player's menu, whoever it is: its press came through port one; it was player 1's alone)
     if (!OwnerHasView(owner)) {
@@ -2375,7 +2375,7 @@ static void OpenLocalFor(int owner) {
 // as it links, CoopWorldsFloorBecomePartner, and the swap's character change takes the task from under the menu, so it goes on as a local one first,
 // her member and bag from then on OwnerViewBegin's). DC_COOP_MUTATE=retail_menu_holds_join (twin): the take waits, as before.
 bool FullMenuRetailToLocal(int stayer) {
-    const int owner = stayer != 0 ? stayer : NetplayLocalPlayer();
+    const int owner = stayer != 0 ? stayer : coop::LinkPlayer().n();
 
     if ((OwnerHasView(owner) && stayer == 0) || BtGameModeFlag != BT_GAME_MODE_BATTLE_MENU || gameTask != GAME_TASK_MENU_CLOSE || g_full.live ||
         g_local.live || BtlMenuReadEndFlag == 0 || MenuMapJumpMode != 0 || Mutated("retail_menu_holds_join")) {
@@ -2431,7 +2431,7 @@ bool FullMenuFullToLocal() {
             std::printf("coop-localmenu: player %d's retail menu stays so into the lockstep\n", owner);
             return false;
         }
-        const bool here = NetplayLocalPlayer() == owner;
+        const bool here = coop::LinkPlayer().n() == owner;
 
         if (here) {
             g_local = LocalMenu{};
@@ -2496,7 +2496,7 @@ namespace {
 
 // The menu beside the world (g_full) on as owner's local menu (FullMenuFullToLocal, FullMenuFullAtTake).
 void FullToLocal(int owner, const char *when) {
-    const bool here = NetplayLocalPlayer() == owner;
+    const bool here = coop::LinkPlayer().n() == owner;
 
     g_full.live = false;
     g_full.opening = false;
@@ -2693,7 +2693,7 @@ int FullMenuSteppingPlayer() {
 }
 
 bool FullMenuQuitHere() {
-    const int local = NetplayLocalPlayer();
+    const int local = coop::LinkPlayer().n();
     const int owner = g_stepping != 0 ? g_stepping : 1;
 
     if (local == 0) {
@@ -2717,7 +2717,7 @@ bool FullMenuQuitSent() {
     NetCommand command;
 
     command.kind = kCmdQuit;
-    std::printf("coop-quit: player %d's Quit Game goes to every copy as a command at link tick %lld\n", NetplayLinkPlayer() > 0 ? NetplayLinkPlayer() : 1,
+    std::printf("coop-quit: player %d's Quit Game goes to every copy as a command at link tick %lld\n", coop::LinkedAs().has() ? coop::LinkedAs().n() : 1,
                 (long long) NetplayLinkTick());
     std::fflush(stdout);
     NetplayQueueCommand(command);
@@ -2738,7 +2738,7 @@ bool FullMenuHoldsPartner() {
 // the opening (infoMapOld: a hide since then, an event's, still hides it), from the opening's first tick to the close.
 // DC_COOP_MUTATE=menumap (twin): hidden on both, as before.
 bool FullMenuMapKept() {
-    const int local = NetplayLocalPlayer();
+    const int local = coop::LinkPlayer().n();
 
     if (local == 0 || !Enabled() || infoMap != 0 || infoMapOld == 0 || Mutated("menumap")) {
         return false;
@@ -2773,7 +2773,7 @@ int FullMenuHudY(int y) {
 }
 
 static int FullMenuHudYOwn(int y) {
-    const int local = NetplayLocalPlayer();
+    const int local = coop::LinkPlayer().n();
 
     if (local == 0 || !Enabled() || Mutated("hudblink")) {
         return y;
@@ -3397,8 +3397,8 @@ bool FullMenuSaveHere() {
     const int owner = coop::g_stepping != 0 ? coop::g_stepping : 1;
 
     if (coop::Mutated("save_both")) {
-        std::printf("coop-save: player %d's save written on this copy (player %d)\n", NetplayPartnerLinked() ? owner : NetplayLocalPlayer(),
-                    NetplayLocalPlayer());
+        std::printf("coop-save: player %d's save written on this copy (player %d)\n", NetplayPartnerLinked() ? owner : coop::LinkPlayer().n(),
+                    coop::LinkPlayer().n());
         std::fflush(stdout);
         return true;
     }
@@ -3407,14 +3407,14 @@ bool FullMenuSaveHere() {
         std::fflush(stdout);
         return false;
     }
-    if (!NetplayPartnerLinked() || owner == NetplayLocalPlayer()) {
+    if (!NetplayPartnerLinked() || owner == coop::LinkPlayer().n()) {
         // (coop-savelocal: into this PC's own save folder, whoever's game it is: the folder's name for the log)
-        std::printf("coop-save: player %d's save written on this copy (player %d) in its folder '%s'\n", NetplayPartnerLinked() ? owner : NetplayLocalPlayer(),
-                    NetplayLocalPlayer(), std::filesystem::relative(dc::save::SaveSlotsRoot(), PathsSaveRoot()).generic_string().c_str());
+        std::printf("coop-save: player %d's save written on this copy (player %d) in its folder '%s'\n", NetplayPartnerLinked() ? owner : coop::LinkPlayer().n(),
+                    coop::LinkPlayer().n(), std::filesystem::relative(dc::save::SaveSlotsRoot(), PathsSaveRoot()).generic_string().c_str());
         std::fflush(stdout);
         return true;
     }
-    std::printf("coop-save: player %d's save is written on their own copy; this copy (player %d) writes none\n", owner, NetplayLocalPlayer());
+    std::printf("coop-save: player %d's save is written on their own copy; this copy (player %d) writes none\n", owner, coop::LinkPlayer().n());
     std::fflush(stdout);
     return false;
 }

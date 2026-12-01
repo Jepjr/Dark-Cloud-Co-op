@@ -445,7 +445,7 @@ int PadMembers(int loaded, bool town, int *out, int port) {
 }
 
 void Open(int loaded, bool town) {
-    const int player = BodyPlayer(); // (coop-six6: players 3-6's own, on a floor and in town; the partner body's 2)
+    const int player = coop::BodyPlayerNo().n(); // (coop-six6: players 3-6's own, on a floor and in town; the partner body's 2)
 
     std::printf("coop-wheel: opened\n");
     CurWheel().count = 0;
@@ -596,7 +596,7 @@ int TownApartSelf() {
     if (!Enabled() || mode != GAME_MODE_EDIT || !CoopWorldsApart() || Mutated("apartrings")) {
         return 0;
     }
-    return NetplayLinkUp() && !Mutated("slotown") ? 1 : NetplayOwnPlayer(); // (coop-foldself: its own player apart)
+    return NetplayLinkUp() && !Mutated("slotown") ? 1 : coop::OwnPlayer().n(); // (coop-foldself: its own player apart)
 }
 
 // coop-townrings (Jep 11-17: "both rings selectable in town too"): linked and together in a town's walk outdoors, where her town
@@ -607,7 +607,7 @@ bool TownRingPlace() {
     // (a building's walk is the room's own mode, ED_IN_MODE_WALK: the town's GameMode stays 12 there, its map jump)
     // coop-apartrings: apart, this copy's own player's (TownApartSelf), alone in the town or a building.
     return Enabled() && mode == GAME_MODE_EDIT && (EdInteriorFlag == 0 ? ::GameMode == ED_MODE_WALK : CoopTownIndoorWalks() && !Mutated("ringsoutdoors")) &&
-           (TownApartSelf() > 0 || (NetplayLocalPlayer() != 0 && !CoopWorldsApart() && TownPartnerShown(nullptr, nullptr)));
+           (TownApartSelf() > 0 || (coop::LinkPlayer().has() && !CoopWorldsApart() && TownPartnerShown(nullptr, nullptr)));
 }
 
 // coop-apartrings: apart, the copy's game walker (its own player) is in something of its own: in a building its walk is the room's own
@@ -740,7 +740,7 @@ bool WheelOpen() {
     // A swap question to player 2 takes the same buttons (its Cross and Circle answer it).
     // (coop-lintdown, same rules for everyone: a question asking this body's player, any of 2-6; the question's own pause holds the one
     // asked as well, so this was player 2's spelling of the same hold)
-    return CurWheel().open || PromptAsks(BodyPlayer());
+    return CurWheel().open || PromptAsks(coop::BodyPlayerNo().n());
 }
 
 int WheelJobOpens() {
@@ -771,7 +771,7 @@ void WheelResetForSession() {
 
 void CloseWheel(const char *how) {
     if (CurWheel().open && !CurWheel().town) {
-        LogClose(CurWheel(), BodyPlayer(), how);
+        LogClose(CurWheel(), coop::BodyPlayerNo().n(), how);
     }
     CurWheel().open = false;
     CurWheel().turn = 0;
@@ -781,7 +781,7 @@ void CloseWheel(const char *how) {
 // player. It read player 2's body (slot 1) alone: a host linked to player 3 alone (player 3 the pair partner) got the game's own wheel, whose
 // pick took player 3's member plainly. Now any other player's body loaded here. DC_COOP_MUTATE=ownwheels_slot_two (twin): slot 1's, as before.
 bool OwnWheels() {
-    if (!Enabled() || NetplayLocalPlayer() == 0 || CoopWorldsApart() || Mutated("gamewheel")) {
+    if (!Enabled() || coop::LinkPlayer().none() || CoopWorldsApart() || Mutated("gamewheel")) {
         return false;
     }
     if (Mutated("ownwheels_slot_two")) {
@@ -1018,7 +1018,7 @@ void TestWeaponElementsOf(const char *spec) {
 // coop-six6 (wave 6 item 2): the body in scope's ring, the partner body's (player 2) as before or players 3-6's own (each its own Wheel,
 // g_wheels[player - 1]; its own agreed pad, options, windows and member), stepped in its walk on every copy alike.
 bool StepWheel(const InputPadState &pad) {
-    const int  player = BodyPlayer();
+    const int  player = coop::BodyPlayerNo().n();
     SoundOwner sound(player); // coop-menuse: its player's wheel
 
     std::uint16_t pressed = pad.buttons & ~CurWheel().held;
@@ -1122,7 +1122,7 @@ int RingMember(int player) {
         if (said[player] != rule * 16 + member + 1) {
             said[player] = rule * 16 + member + 1;
             std::fprintf(stderr, "coop-wheel: test: player %d's ring member %d by the %s rule (mode %d, apart self %d, link player %d, apart %d) at link tick %lld\n",
-                         player, member, rule != 0 ? "town ring" : "body", (int) mode, TownApartSelf(), NetplayLocalPlayer(), CoopWorldsApart() ? 1 : 0,
+                         player, member, rule != 0 ? "town ring" : "body", (int) mode, TownApartSelf(), coop::LinkPlayer().n(), CoopWorldsApart() ? 1 : 0,
                          (long long) NetplayLinkTick());
         }
     }
@@ -1529,7 +1529,7 @@ bool TownWheelHoldsPad(int player) {
 
 // coop-six6 (wave 6 leftovers): the body in scope's town walker's, players 3-6's too (their town step, StepSeatTownBodies).
 bool StepTownWheel(const InputPadState &pad, int loaded) {
-    const int     player = BodyPlayer(), port = player - 1;
+    const int     player = coop::BodyPlayerNo().n(), port = player - 1;
     SoundOwner    sound(player); // coop-menuse
     std::uint16_t pressed = pad.buttons & ~CurWheel().held;
 
@@ -1940,7 +1940,7 @@ void CoopDrawWheel() {
         }
 
         // (coop-apartrings: apart in a town, slot 1 is this copy's own player's; coop-seed324: with the link up, player 1's: his copy draws it)
-        const bool here = NetplayLocalPlayer() == 0 || NetplayLocalPlayer() == SlotPlayer(player) || (player == 1 && TownApartSelf() > 0 && !NetplayLinkUp()) ||
+        const bool here = coop::LinkPlayer().none() || coop::LinkPlayer().n() == SlotPlayer(player) || (player == 1 && TownApartSelf() > 0 && !NetplayLinkUp()) ||
                           Mutated("wheelboth");
 
         if (!w.open && leave[player - 1] >= 0) {
@@ -1961,7 +1961,7 @@ void CoopDrawWheel() {
         if (logged[player - 1] != w.opens) {
             logged[player - 1] = w.opens;
             std::fprintf(stderr, "coop-wheel: player %d's wheel %s on this copy (player %d)\n", SlotPlayer(player), here ? "drawn" : "kept off the screen",
-                         NetplayLocalPlayer());
+                         coop::LinkPlayer().n());
         }
         if (!here) {
             continue;

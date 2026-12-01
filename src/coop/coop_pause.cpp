@@ -353,7 +353,7 @@ void PauseTick(const InputPadState &one_in, const InputPadState &two_in) {
     // which gives nothing on a copy apart that is not recording: a stayer's Start never reached its pause. DC_COOP_MUTATE=apart_pause_pad_none
     // (twin): the routed port, as before.
     if (!NetplayPlayerPad(1, one) && !Mutated("apart_pause_pad_none")) {
-        NetplayAgreedPad(CoopWorldsApart() && NetplayOwnPlayer() >= 1 ? NetplayOwnPlayer() : 1, one);
+        NetplayAgreedPad(CoopWorldsApart() && coop::OwnPlayer().has() ? coop::OwnPlayer().n() : 1, one);
     }
     NetplayPlayerPad(2, two);
 
@@ -379,7 +379,7 @@ void PauseTick(const InputPadState &one_in, const InputPadState &two_in) {
     // 1's place here (its pad is the game's port, its body the game's player): a pause it had in its own place (players 2-6's) goes on
     // there. It was left in a place no body is in ("leaves the pause (away)") and its Start never reached it. DC_COOP_MUTATE=apart_pause_left
     // (twin): left, as before.
-    if (const int own = NetplayOwnPlayer(); own >= 2 && own <= kMaxPlayers && g_pause.paused[own - 1] && !NetplayLinkUp() && CoopWorldsApart() &&
+    if (const int own = coop::OwnPlayer().n(); own >= 2 && own <= kMaxPlayers && g_pause.paused[own - 1] && !NetplayLinkUp() && CoopWorldsApart() &&
                                             !Mutated("apart_pause_left")) {
         g_pause.paused[0] = true;
         g_pause.prev_start[0] = g_pause.prev_start[own - 1];
@@ -545,7 +545,7 @@ void PauseDraw() {
         return;
     }
 
-    int local = NetplayLocalPlayer();
+    int local = coop::LinkPlayer().n();
 
     // (R3 S6b: every player's own pause on its own copy, players 1-6: players 3-6's copies drew none)
     for (int i = 0; i < kMaxPlayers; i++) {

@@ -303,7 +303,7 @@ void ZoneNoteSwing(int index) {
 }
 
 void ZoneNoteBodySwing() {
-    NoteSwing(BodyPlayer(), CurBody().loaded_chara);
+    NoteSwing(coop::BodyPlayerNo().n(), CurBody().loaded_chara);
 }
 
 bool ZoneRefusesPortSwing(const char *what) {
@@ -792,7 +792,7 @@ static void TestFloorForce() {
     if (!forced) {
         forced = true;
         std::fprintf(stderr, "coop-test: forcefloor: on the test's fenced floor (map %d floor %d): its zone force runs (%s), player %d plays %d\n", map, floor,
-                     start_script ? "the start script" : "first play", CoopWorldsApart() ? NetplayOwnPlayer() : 1, (int) UserStatus->cur_chara);
+                     start_script ? "the start script" : "first play", CoopWorldsApart() ? coop::OwnPlayer().n() : 1, (int) UserStatus->cur_chara);
         RunForce(zone);
         std::fprintf(stderr, "coop-test: forcefloor: after the force: this copy's player plays %d; the members' record p1 %d p2 %d at link tick %lld\n",
                      (int) UserStatus->cur_chara, Member(0), Member(1), (long long) NetplayLinkTick());

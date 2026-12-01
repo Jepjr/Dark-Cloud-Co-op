@@ -168,12 +168,13 @@ void Verdict(bool pass, const char *format, ...) {
     std::vsnprintf(detail, sizeof detail, format, args);
     va_end(args);
     g.done = true;
-    std::printf("camtest: %s %s %s (player %d, tick %ld)\n", Test(), pass ? "PASS" : "FAIL", detail, NetplayLocalPlayer(), g.tick);
+    std::printf("camtest: %s %s %s (player %d, tick %ld)\n", Test(), pass ? "PASS" : "FAIL", detail, coop::LinkPlayer().n(), g.tick);
     std::fflush(stdout);
 }
 
 float *LocalPosition() {
-    return NetplayLocalPlayer() == 2 ? CurBody().pos : CharaMain.pos;
+    // sixlint: a test hook's or log's player 2 (copy B), not a player rule
+    return coop::LinkPlayer() == coop::PlayerNum{2} ? CurBody().pos : CharaMain.pos;
 }
 
 // (R3 S5: the checks' functions have names of their own, CheckPlaying/CheckReady/CheckLockable/DropsCheck: scopelint merges same-named functions, and
@@ -230,7 +231,7 @@ void Cameras() {
         InputPadState pad;
         float        *pos = LocalPosition();
 
-        if (NetplayPad(NetplayLocalPlayer() - 1, pad) && g.have_last && g.have_forward) {
+        if (NetplayPad(coop::LinkPlayer().n() - 1, pad) && g.have_last && g.have_forward) {
             float lx = Stick(pad.left_x);
             float ly = Stick(pad.left_y);
             float dx = pos[0] - g.last[0];
@@ -413,7 +414,8 @@ void Intro() {
 
     if (g.opening) {
         bool pre = selectMapNo == map && CurBody().loaded_chara == CHARA_XIAO && g.opening_ticks >= 30 && (map != 0 || g.referenced >= 30);
-        bool view = NetplayLocalPlayer() != 2 || (g.moved_n >= 30 && g.moved_ok * 20 >= g.moved_n * 19);
+        // sixlint: a test hook's or log's player 2 (copy B), not a player rule
+        bool view = coop::LinkPlayer() != coop::PlayerNum{2} || (g.moved_n >= 30 && g.moved_ok * 20 >= g.moved_n * 19);
         bool arrival = map != 1 || g.arrival_ticks * 2 >= g.opening_ticks;
         bool beside = g.beside * 20 >= g.opening_ticks * 19 && g.jumps == 0;
         bool path = g.path_checked == 0 || g.on_path * 20 >= g.path_checked * 19;
@@ -1544,7 +1546,8 @@ void LockHud() {
 
     // What this copy drew last frame, from two seconds after his lock.
     if (g.tick >= g.locked2 + 120) {
-        bool                    own_p2 = NetplayLocalPlayer() == 2;
+        // sixlint: a test hook's or log's player 2 (copy B), not a player rule
+        bool                    own_p2 = coop::LinkPlayer() == coop::PlayerNum{2};
         int                     own = own_p2 ? CurCombat().lock : lockOnTargetFlag != 0 ? lockOnTargetNo : -1;
         int                     other = own_p2 ? (lockOnTargetFlag != 0 ? lockOnTargetNo : -1) : CurCombat().lock;
         const LockHudShown     &s = LockHudLastShown();
@@ -1681,7 +1684,7 @@ void DropsCheck() {
     float player = DistXZ(g.drop, CharaMain.pos);
     float partner = DistXZ(g.drop, CurBody().pos);
     bool  pre = player > 200.0f && partner < 200.0f;
-    bool  own = NetplayLocalPlayer() == who;
+    bool  own = coop::LinkPlayer().n() == who;
     bool  pass = pre && (own ? g.drawn > 0 : g.drawn == 0);
 
     Verdict(pass, "%sitem %.0f from the player, %.0f from the partner, drawn on %d frames on copy %s (want %s)",
@@ -1707,7 +1710,8 @@ void Resync() {
             return;
         }
 
-        if (NetplayLocalPlayer() == 2) {
+        // sixlint: a test hook's or log's player 2 (copy B), not a player rule
+        if (coop::LinkPlayer() == coop::PlayerNum{2}) {
             CameraResetForSession();
         }
 
@@ -1853,7 +1857,8 @@ void P2Atla() {
                 return;
             }
 
-            bool own = NetplayLocalPlayer() == 2;
+            // sixlint: a test hook's or log's player 2 (copy B), not a player rule
+            bool own = coop::LinkPlayer() == coop::PlayerNum{2};
             bool pass = g.scene_frames >= 100 && (!own || (g.scene_hers == g.scene_frames && g.take_hers == g.take_frames && g.take_frames >= 25));
 
             Verdict(pass, "Xiao and Toan took theirs; copy %s drew %d of %d frames of her take and %d of %d of his presentation from her camera%s",
@@ -1890,7 +1895,7 @@ void CamTestTick() {
     // the join: the check starts then, and the test's own timeout covers a join that never comes.
     static const bool online = TestEnv("DC_NETPLAY") != nullptr;
 
-    if (NetplayLocalPlayer() == 0 && online) {
+    if (coop::LinkPlayer().none() && online) {
         return;
     }
 
@@ -1900,7 +1905,7 @@ void CamTestTick() {
     const dc::platform::Config &config = dc::platform::ConfigGet();
 
     // pullback's own result tells a camera each (no leash) from a shared camera, so it runs either way.
-    if (NetplayLocalPlayer() == 0 || !config.coop) {
+    if (coop::LinkPlayer().none() || !config.coop) {
         Verdict(false, "precondition: not linked with independent cameras on");
         return;
     }
@@ -1962,7 +1967,7 @@ void CamTestStick(float &lx, float &ly) {
 }
 
 void CamTestView(CCameraFollow *drawn, CCameraFollow *shown) {
-    if (Test() == nullptr || g.done || NetplayLocalPlayer() == 0 || !CurBody().visible) {
+    if (Test() == nullptr || g.done || coop::LinkPlayer().none() || !CurBody().visible) {
         return;
     }
 
@@ -1986,7 +1991,8 @@ void CamTestView(CCameraFollow *drawn, CCameraFollow *shown) {
     // coop-p2atla: whose camera copy B draws from (its own, when the drawn one is not the shown one) through her
     // first take and through his presentation; copy A counts his presentation's frames.
     if (Is("p2atla")) {
-        bool hers = NetplayLocalPlayer() == 2 && drawn != shown;
+        // sixlint: a test hook's or log's player 2 (copy B), not a player rule
+        bool hers = coop::LinkPlayer() == coop::PlayerNum{2} && drawn != shown;
 
         if (g.atla_step == 1 && g.tick - g.atla_at <= 30) {
             g.take_frames++;
@@ -1999,7 +2005,8 @@ void CamTestView(CCameraFollow *drawn, CCameraFollow *shown) {
 
     // Copy B shows the opening as the shown camera moved by where the partner stands from the player, so
     // it frames the partner as copy A frames the player.
-    if (Is("intro") && FloorIntro() && NetplayLocalPlayer() == 2) {
+    // sixlint: a test hook's or log's player 2 (copy B), not a player rule
+    if (Is("intro") && FloorIntro() && coop::LinkPlayer() == coop::PlayerNum{2}) {
         float error = 0.0f;
         float shift = 0.0f;
         float player[4];
@@ -2150,7 +2157,7 @@ void CamFlashTick(const float *view, bool camera_cut, bool list_cut) {
     std::fprintf(stderr,
                  "camflash: p%d tick %lld map %d task %d event %d sled %d box %d/%d engine %d cam %s eye (%.2f %.2f %.2f) dir (%.3f %.3f %.3f) "
                  "jump %.2f turn %.2f cut %d listcut %d fade %.0f dfade %d:%.0f shown %d meshes %d from %d black %d his %d\n",
-                 NetplayLocalPlayer(), (long long) NetplayLinkTick(), MapNo, (int) gameTask, (int) BtEventMode, BtGetTreasurebox_Sled,
+                 coop::LinkPlayer().n(), (long long) NetplayLinkTick(), MapNo, (int) gameTask, (int) BtEventMode, BtGetTreasurebox_Sled,
                  (int) itemOpenSmallFlag, (int) itemOpenBigFlag, PresentEngineCamera() != nullptr ? 1 : 0, name, eye[0], eye[1], eye[2],
                  dir[0], dir[1], dir[2], jump, turn, camera_cut ? 1 : 0, list_cut ? 1 : 0, fade[3], (int) DispFade__3.mode,
                  DispFade__3.rate, shown, meshes, CoopViewDrewScene(), black, his);

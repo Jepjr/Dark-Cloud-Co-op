@@ -1,6 +1,7 @@
 #pragma once
 
 #include "coop/game_ns.hpp"
+#include "coop/player_no.hpp" // coop-whoami (A2): PlayerNum, MaybePlayer, LinkPlayer / OwnPlayer / LinkedAs
 
 #include "platform/input.hpp"
 
@@ -32,7 +33,8 @@ void NetplayFrameStart();
 bool NetplayPad(int port, InputPadState &out);
 
 // coop: cameras
-// The player this copy plays while the link is up (1 or 2), else 0.
+// The player this copy plays while the link is up (1-6), else 0. coop-whoami (A2, Jep 12-01): the recipes' entry (C ABI, unchanged);
+// co-op code reads coop::LinkPlayer() (player_no.hpp: a MaybePlayer, no compare with a bare int). sixlint raw_who counts other reads.
 int NetplayLocalPlayer();
 // coop-soundpt (N players): whether this copy plays as one of the players (NetplayLocalPlayer() not 0: linked, or a host
 // recording for a catch-up), whichever player that is.
@@ -74,8 +76,8 @@ void NetplayResyncEntranceMerge(bool merge); // coop-rc2: the link's merge at a 
 bool NetplayJoinLoaded();
 bool NetplayStateLoadPending(); // coop-cavedoorfix: a state file still to be put back (the test hooks wait for it)
 
-// coop-partnerlog: the player this copy linked as (1 or 2) since its link first began, linked or apart; 0 before.
-int NetplayLinkPlayer();
+// coop-partnerlog: the player this copy linked as since its link first began, linked or apart; nobody before: coop::LinkedAs()
+// (player_no.hpp; coop-whoami A2: the int entry is netplay's own, netplay_internal.hpp).
 
 // coop-sendtarget: the profile name a player's lobby shows, by player number (1 up), "" none (draw only).
 std::string NetplayPlayerName(int player);
@@ -364,8 +366,7 @@ constexpr int LinkRoleWire(LinkRole role) {
 // sixlint: its declaration (role_read names its callers)
 LinkRole NetplayRole();
 // coop-foldself: this copy's own player number, 1-6, linked or apart (the session's player: the link's local player reads 0 while
-// the link is down), 0 with no netplay.
-int NetplayOwnPlayer();
+// the link is down), nobody with no netplay: coop::OwnPlayer() (player_no.hpp; coop-whoami A2: the int entry is netplay's own).
 bool NetplayHosts(); // this copy is the host (role 1)
 bool NetplayJoins(); // this copy is a joiner (role 2: any player 2-6's copy)
 

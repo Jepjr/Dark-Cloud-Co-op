@@ -557,7 +557,7 @@ void Slots() {
     switch (g_bot.step) {
         case 0:
             if (g_bot.t >= 60 && !CurBody().attacking) {
-                if (NetplayLocalPlayer() == 0) {
+                if (coop::LinkPlayer().none()) {
                     Fail("mode: not linked");
                     return;
                 }
@@ -585,7 +585,7 @@ void Slots() {
             int counts[3];
             int selected = 0;
             bool drawn = DrawnSlots(items, counts, &selected);
-            int player = NetplayLocalPlayer();
+            int player = coop::LinkPlayer().n();
             // sixlint: a test hook's bags (player 2's own beside his)
             const ITEM_PACK &own = player == 2 ? g_bag.pack : UserStatus->item_pack;
             // sixlint: a test hook's bags (player 2's own beside his)
@@ -731,7 +731,7 @@ void InventoryTestTick() {
         g_bot.mode = true;
         std::printf("coop-invtest: mode dungeon %d floor %d, task %d, P2 chara %d, own bags %d, link player %d, test %s, mutation %s\n",
                     (int) selectMapNo, (int) UserStatus->cur_floor, (int) gameTask, CurBody().loaded_chara, (int) OwnBags(),
-                    NetplayLocalPlayer(), test, TestEnvOr("DC_COOP_MUTATE", "none"));
+                    coop::LinkPlayer().n(), test, TestEnvOr("DC_COOP_MUTATE", "none"));
 
         if (!OwnBags()) {
             Fail("mode: not in co-op (no bag of her own)");

@@ -367,7 +367,7 @@ void AudioOutputDeviceStep() {
 void AudioBoardStep() {
     // (the player this copy linked as, linked or apart: apart NetplayLocalPlayer says 0, and the copy still plays into the same
     // speakers as the others)
-    const int me = NetplayLinkPlayer();
+    const int me = coop::LinkedAs().n();
     const std::uint64_t now = NowMs();
     g.self = me;
     // a split screen view other than view 0 shares its window's output from its start, before its pane-mates are on the board

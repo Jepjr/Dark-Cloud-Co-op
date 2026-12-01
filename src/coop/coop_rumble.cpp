@@ -101,7 +101,7 @@ void CoopRumbleTestStep(bool linked, int local) {
         return;
     }
     std::fprintf(stderr, "coop-rumble: test: copy of p%d, %d sends after its link went down (the link's answer %d): the game pad's blow (1 230 22) at link tick %lld\n",
-                 local, t.alone, NetplayLocalPlayer(), (long long) NetplayLinkTick());
+                 local, t.alone, coop::LinkPlayer().n(), (long long) NetplayLinkTick());
     GamePad.SetVibration(1, 0xE6, 0x16);
 }
 
@@ -159,7 +159,7 @@ void CoopRumbleSend(const unsigned char *game, int enabled) {
     // (NetplayOwnPlayer: the link's player, kept through the link going down, recording or not) on its own controller. Only single
     // player (no player at all) sends to pad 0. DC_COOP_MUTATE=rumble_alone_first (the twin): a copy whose link is down sends to pad 0.
     const bool up = NetplayLinkUp();
-    const int  local = NetplayOwnPlayer();
+    const int  local = coop::OwnPlayer().n();
 
     CoopRumbleTestStep(up, local);
 

@@ -567,7 +567,7 @@ void TestMenuPresses() {
             if (std::atoll(at) == since) {
                 char path[512];
 
-                std::snprintf(path, sizeof path, "%.*s/p%d-%lld.png", (int) (ticks - shots), shots, NetplayLocalPlayer(), (long long) since);
+                std::snprintf(path, sizeof path, "%.*s/p%d-%lld.png", (int) (ticks - shots), shots, coop::LinkPlayer().n(), (long long) since);
                 g_test_shot = path;
             }
             at = std::strchr(at, ',');

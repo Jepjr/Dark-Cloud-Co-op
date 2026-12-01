@@ -281,7 +281,7 @@ int ActorChara(int index) {
 }
 
 int ActorLocalIndex() {
-    const int local = NetplayLocalPlayer();
+    const int local = coop::LinkPlayer().n();
 
     return local > 0 && !Mutated("players_local_fixed") ? local - 1 : 0;
 }
@@ -323,7 +323,7 @@ COOP_CONST(g_menu_handler, "its command handler registered once (set at the firs
 std::uint8_t MenusRunning(int player) {
     return (std::uint8_t) ((FullMenuRunsFor(player) ? kActorMenuFull : 0) | (CoopTownMenuRunsFor(player) ? kActorMenuTown : 0) |
                            (FullMenuRunsLocalFor(player) || CoopTownMenuRunsLocalHere(player) ? kActorMenuLocal : 0) |
-                           (player == NetplayLocalPlayer() && SplitHeldByLobby() ? kActorMenuHeld : 0)); // (coop-ingamelobby: the pause rule)
+                           (player == coop::LinkPlayer().n() && SplitHeldByLobby() ? kActorMenuHeld : 0)); // (coop-ingamelobby: the pause rule)
 }
 
 // kCmdMenu: a = the kinds open, b = the player (1 up). Linked, a copy speaks for its own player alone.
@@ -420,7 +420,7 @@ void ActorMenuSync() {
         g_menu_handler = true;
     }
 
-    const int local = NetplayLocalPlayer();
+    const int local = coop::LinkPlayer().n();
 
     for (int i = 0; i < kMaxPlayers; i++) {
         const int player = ActorNumber(i);
@@ -432,7 +432,7 @@ void ActorMenuSync() {
 
         // (v03pt2 item 9: apart, local 0, this copy's own player's menus are its own engine's: player 2-6 has no body entry here then, and
         // its menu read 'none' and closed at the split. DC_COOP_MUTATE=her_menu_ends_alone (twin): none, as before.)
-        const bool         own = local == 0 && player == NetplayOwnPlayer() && !Mutated("her_menu_ends_alone");
+        const bool         own = local == 0 && player == coop::OwnPlayer().n() && !Mutated("her_menu_ends_alone");
         const std::uint8_t now = local > 0 || ActorPresent(i) || own ? MenusRunning(player) : 0;
         const std::int64_t tick = NetplayLinkTick();
 

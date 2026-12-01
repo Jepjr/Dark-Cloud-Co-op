@@ -1172,7 +1172,7 @@ int NetplayActivePad() {
 int NetplayOwnPad() {
     // coop-rumblepad: this copy's player (NetplayOwnPlayer: the link's, kept while it plays on alone, recording or not), never
     // NetplayLocalPlayer's 0 (link down) or 1 (any copy recording for a catch-up).
-    const int player = NetplayOwnPlayer();
+    const int player = coop::OwnPlayer().n();
 
     if (player != 0 && InputPadsMerged()) {
         return ActivePad(); // coop-padpick: a lone player's rumble goes to the controller in hand
@@ -1197,7 +1197,7 @@ InputPadState NetplayScreenPad() {
     if (InputPadsMerged() || NetplayMutated("screen_first_pad")) {
         return InputGetPad(0);
     }
-    const int     linked = NetplayLocalPlayer();
+    const int     linked = coop::LinkPlayer().n();
     const int     player = linked != 0 ? linked : std::max(1, Settings().netplay);
     const int     pad = OwnPad(player);
     InputPadState state = pad >= 0 ? InputGetPad(pad) : Neutral();

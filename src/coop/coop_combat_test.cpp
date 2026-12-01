@@ -1564,7 +1564,7 @@ void EffectBlock() {
 // player's. Both copies hold the same pad 2 buttons, so they stay in step. A stand-in with no weapon
 // equipped (a party of one) shows its character's starting weapon.
 void WeaponPanel() {
-    int                local = NetplayLocalPlayer();
+    int                local = coop::LinkPlayer().n();
     WEAPON_HAVE        starter{};
     const WEAPON_HAVE *weapon = EquippedWeapon(CurBody().loaded_chara);
 
@@ -1666,7 +1666,7 @@ void WeaponPanel() {
 // buttons, so they stay in step; player 1's copy checks only that it never draws P2's panel.
 void SwapIcon() {
     constexpr int kHudSheet = 1; // itemlst.img's (g_weapon_panel_shown.icon_sheet)
-    int           local = NetplayLocalPlayer();
+    int           local = coop::LinkPlayer().n();
     int           chara = CurBody().loaded_chara;
     int           want = EquippedWeapon(chara) != nullptr ? EquippedWeapon(chara)->item_no : StarterWeapon(chara);
     const auto   &shown = g_weapon_panel_shown;
@@ -1731,7 +1731,7 @@ void SwapIcon() {
 // (Jep's playtest note 31), then Xiao's shot spent none (Jep's 2026-10-27 playtest, coop-xiaostamina).
 // Both copies hold the same pad 2 buttons and read only the shared simulation, so they stay in step.
 void SwapSpeed() {
-    int local = NetplayLocalPlayer();
+    int local = coop::LinkPlayer().n();
     int chara = CurBody().loaded_chara;
 
     switch (g_bot.step) {

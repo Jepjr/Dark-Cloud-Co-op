@@ -752,7 +752,7 @@ void CoopPlayCameraBack() {
 namespace coop {
 
 bool IndependentCameras() {
-    return Enabled() && NetplayLocalPlayer() != 0;
+    return Enabled() && coop::LinkPlayer().has();
 }
 
 bool FloorIntro() {
@@ -798,7 +798,7 @@ void LoadArrival() {
     loaded_used[slot] = CurBody().arena.used;
     loaded_chara[slot] = chara;
     loaded_map[slot] = selectMapNo;
-    std::printf("coop: player %d's arrival %s, %d quadwords\n", BodyPlayer(), path, CurBody().arena.used);
+    std::printf("coop: player %d's arrival %s, %d quadwords\n", coop::BodyPlayerNo().n(), path, CurBody().arena.used);
 }
 
 // Where the player is drawn, and its own x and z axes on the ground (x, z), unit long. Under a scene's
@@ -2420,7 +2420,7 @@ void CameraTurnTrace(int port, float rx) {
     static bool       said = false;
     const int         player = NetplayCameraPortPlayer(port); // (coop-foldlink: the one map)
 
-    if (on && !said && rx != 0.0f && player == NetplayLocalPlayer()) {
+    if (on && !said && rx != 0.0f && player == coop::LinkPlayer().n()) {
         said = true;
         std::fprintf(stderr, "coop-wave3: test: player %d's camera turns by the right stick at link tick %lld\n", player, (long long) NetplayLinkTick());
     }
@@ -2461,10 +2461,10 @@ int CameraOn(int port, int game, CameraButton button) {
 
 float BodySteerAngle(float camera) {
     // sixlint: player 2's body reads the partner port (port 1: its routed pad, the unlinked two-pad mode, a Georama builder's route); 3-6 have no port
-    if (BodyPlayer() == 2) {
+    if (coop::BodyPlayerNo() == coop::PlayerNum{2}) {
         return SteerAngle(1, camera);
     }
-    const std::int32_t steer = CoopMutate("seat_axes") ? kInputNoSteer : NetplayPlayerSteer(BodyPlayer());
+    const std::int32_t steer = CoopMutate("seat_axes") ? kInputNoSteer : NetplayPlayerSteer(coop::BodyPlayerNo().n());
     return steer == kInputNoSteer ? 0.0f : (float) steer * (2.0f * PI / 65536.0f);
 }
 
@@ -2491,14 +2491,16 @@ void CameraScrambleTick(long long tick) {
     // DC_COOP_TEST_CAMERA_SCRAMBLE=far: instead, every tick his camera on her copy stands 500 back from him (the cells' distances
     // her copy puts back after its draw are from it): a step that picks his collision's cells near the camera loses his own cell
     // there (the test's red: DC_COOP_MUTATE=collision_cells_camera).
-    if (far && NetplayLocalPlayer() == 2 && mode == GAME_MODE_DUNGEON) {
+    // sixlint: a test hook's or log's player 2 (copy B), not a player rule
+    if (far && coop::LinkPlayer() == coop::PlayerNum{2} && mode == GAME_MODE_DUNGEON) {
         MainCamera__4.distance = 500.0f;
         if (turned++ == 0) {
             std::fprintf(stderr, "coop-wave3: test: his camera stands 500 back on this copy alone from link tick %lld\n", tick);
         }
         return;
     }
-    if (!on || far || NetplayLocalPlayer() != 2 || tick % 90 != 45) {
+    // sixlint: a test hook's or log's player 2 (copy B), not a player rule
+    if (!on || far || coop::LinkPlayer() != coop::PlayerNum{2} || tick % 90 != 45) {
         return;
     }
     // coop-localrest: and the Georama view (EditCamera: his editor's, or hers while it is swapped in), each copy's own too
@@ -2620,7 +2622,7 @@ void StepPartnerCamera(bool playing) {
 
     if (CurCamera().camera == nullptr) {
         CurCamera().camera = new CCameraFollow(20.0f, 15.0f, 0.0f, 8.0f);
-        std::printf("coop: independent cameras on (player %d)\n", NetplayLocalPlayer());
+        std::printf("coop: independent cameras on (player %d)\n", coop::LinkPlayer().n());
     }
 
     CCameraFollow *camera = CurCamera().camera;
@@ -2640,7 +2642,7 @@ void StepPartnerCamera(bool playing) {
         CurCamera().ready = true;
         cut = true;
         // (coop-p12sweep: a row's word that a body camera started fresh, a session reset's included)
-        std::fprintf(stderr, "camera: player %d's body camera starts fresh from the game's at link tick %lld\n", BodyPlayer(), (long long) NetplayLinkTick());
+        std::fprintf(stderr, "camera: player %d's body camera starts fresh from the game's at link tick %lld\n", coop::BodyPlayerNo().n(), (long long) NetplayLinkTick());
     }
 
     // Back from an event or a floor change, or put back beside the player: the camera cuts to the
@@ -3194,9 +3196,9 @@ bool WalkerIsBodyInScope() {
     const ArrivalWalk &w = g_arrival_walk;
 
     if (w.player != 1) {
-        return w.player == BodyPlayer();
+        return w.player == coop::BodyPlayerNo().n();
     }
-    return EntranceWalkByPartner() && (CoopMutate("walker_partner_slot") ? BodyPlayer() == NetplayPairPartner() : BodyPlayer() == 1);
+    return EntranceWalkByPartner() && (CoopMutate("walker_partner_slot") ? coop::BodyPlayerNo().n() == NetplayPairPartner() : coop::BodyPlayerNo().host());
 }
 
 // The walker's own stairs motion into its body's arena (players 2-6; player 1's is the game's own).
@@ -3412,7 +3414,7 @@ void EntranceWalkDrawnTrace() {
     }
     w.drawn_said = true;
     std::fprintf(stderr, "coop: entrance walk: player %d drawn at its start (%.0f %.0f %.0f) on walk tick %d, player %d's body\n", w.player, CurBody().pos[0], CurBody().pos[1],
-                 CurBody().pos[2], w.tick, BodyPlayer());
+                 CurBody().pos[2], w.tick, coop::BodyPlayerNo().n());
 }
 
 // coop-entrwin: the entrance window for any number of players (design for three). The first to walk in leads (a tie: the lower
@@ -3671,7 +3673,7 @@ bool ArrivalWalkPartner() {
         PlayMotion(motion, 4);
     }
     WalkMotionHeld(CurBody().chara, motion);
-    WalkTrace(BodyPlayer(), CurBody().pos, SampleYaw(s), motion);
+    WalkTrace(coop::BodyPlayerNo().n(), CurBody().pos, SampleYaw(s), motion);
     return true;
 }
 
@@ -3915,14 +3917,14 @@ void ArrivalWalkTick() {
     // coop-b9arrive test hook (DC_COOP_TEST_DESYNC_IN_WALK=1, x-entrwin -Case resyncwalk): 100 ticks into a walker's entrance (past the catch-up's first sync),
     // every copy but the walker's own takes a point of its player's life (DC_NETPLAY_PERTURB's own desync), once: the checksum's OUT OF SYNC
     // and the resync come while the walk plays, as on Jep's rc1 B9.
-    if (static bool desync_done = false; !desync_done && w.entrance && w.tick == 100 && NetplayHasPlayer() && NetplayLocalPlayer() != w.player && UserStatus != nullptr &&
+    if (static bool desync_done = false; !desync_done && w.entrance && w.tick == 100 && NetplayHasPlayer() && coop::LinkPlayer().n() != w.player && UserStatus != nullptr &&
                                          TestEnv("DC_COOP_TEST_DESYNC_IN_WALK") != nullptr) {
         desync_done = true;
         UserStatus->hp[UserStatus->cur_chara] -= 1;
-        std::fprintf(stderr, "coop: test: a desync in player %d's entrance walk (player %d's copy alone)\n", w.player, NetplayLocalPlayer());
+        std::fprintf(stderr, "coop: test: a desync in player %d's entrance walk (player %d's copy alone)\n", w.player, coop::LinkPlayer().n());
     }
     // coop-b4arrive: what the arriver's own screen showed a second into its cut arrival (its rows read it: shown, not black).
-    if (w.cut && w.tick == 60 && w.player == NetplayLocalPlayer()) {
+    if (w.cut && w.tick == 60 && w.player == coop::LinkPlayer().n()) {
         std::fprintf(stderr, "coop: arrival walk: player %d's own screen at walk tick 60: %s\n", w.player, NetplayArrivalBlack() ? "black" : "shown");
     }
     if (++w.tick < t.count + (w.entrance ? EntranceWalkDelay() : 0)) {
@@ -3952,7 +3954,7 @@ void ArrivalWalkTick() {
     // coop-b4arrive: a cut arrival's end is where the floor's start ("go dungeon", movechara's) puts up the floor's title and slides the
     // HUD in, which the other's state had taken the arriver's copy past: its own screen gets them now (draw-only counters, which no
     // checksum reads; the other copy's screen keeps its own, its title long over). DC_NETPLAY_MUTATE=cut_arrival_no_title (twin): none.
-    if (w.cut && w.player == NetplayLocalPlayer() && !NetplayMutated("cut_arrival_no_title")) {
+    if (w.cut && w.player == coop::LinkPlayer().n() && !NetplayMutated("cut_arrival_no_title")) {
         FloorTitleOn();
         std::fprintf(stderr, "coop: arrival walk: player %d's floor title up on its own screen (floor %d)\n", w.player,
                      UserStatus != nullptr ? UserStatus->cur_floor + 1 : -1);
@@ -4050,7 +4052,7 @@ bool ArrivalWalkView(float *eye, float *ref) {
     const ArrivalTrail &t = g_arrival_trail;
     const ArrivalWalk  &w = g_arrival_walk;
 
-    if (w.player == 0 || w.player != NetplayLocalPlayer() || t.count <= 0 || NetplayMutated("arrival_follow_cam")) {
+    if (w.player == 0 || w.player != coop::LinkPlayer().n() || t.count <= 0 || NetplayMutated("arrival_follow_cam")) {
         return false;
     }
     const ArrivalSample &s = t.samples[WalkAt()];
@@ -4087,7 +4089,7 @@ void ArrivalViewLog(CCameraFollow *camera) {
     camera->GetPos(eye);
     camera->GetRef(ref);
     std::fprintf(stderr, "coop: arrival view %d p%d of p%d eye (%.1f %.1f %.1f) ref (%.1f %.1f %.1f) drawn (%.1f %.1f %.1f)\n", w.tick,
-                 NetplayLocalPlayer(), w.player, eye[0], eye[1], eye[2], ref[0], ref[1], ref[2], drawn[0], drawn[1], drawn[2]);
+                 coop::LinkPlayer().n(), w.player, eye[0], eye[1], eye[2], ref[0], ref[1], ref[2], drawn[0], drawn[1], drawn[2]);
 }
 
 // coop-entrance2: the character the floor's lead is drawn as (the game's player: his, or hers while her walk-in is hers or her copy
@@ -4784,7 +4786,7 @@ COOP_LOCAL(g_view_black, "this copy's floor draw's screen black (draw only)");
 // scene): its body is the globals, the floor's own view and frame retail's; its slot is a record no step keeps (read in the view's scope,
 // CameraViewSlot: the runtime lint's "resident's body"). DC_COOP_MUTATE=resident_body_read (twin): its slot's, as before.
 static bool ViewOwn() {
-    return CoopMutate("view_partner_slot") ? NetplayLocalPlayer() == 2 : PresentsOwnBody() && !ScopeIsResident();
+    return CoopMutate("view_partner_slot") ? coop::LinkPlayer() == coop::PlayerNum{2} : PresentsOwnBody() && !ScopeIsResident();
 }
 // (the camera's view slot: coop_core.hpp ViewSlot; the twin's slot 1, as before)
 static int CameraViewSlot() {
@@ -5050,7 +5052,7 @@ static void CoopViewChoose() {
             if (draws++ % 10 == 0) {
                 std::fprintf(stderr, "coop: test: p2 eye: her copy draws from her eye (%.1f %.1f %.1f) to (%.1f %.1f %.1f), her at (%.1f %.1f %.1f), her body left out of %d draws, other bodies drawn %d (player %d's view)\n",
                              eye_at[0], eye_at[1], eye_at[2], eye_ref[0], eye_ref[1], eye_ref[2], CurBody().pos[0], CurBody().pos[1], CurBody().pos[2], g_view_eye_skips,
-                             g_view_eye_others, BodyPlayer());
+                             g_view_eye_others, coop::BodyPlayerNo().n());
             }
         }
         CamTestView(NowCamera__3, g_view_shown);
@@ -5141,7 +5143,7 @@ static void LogOpenerView() {
     std::fprintf(stderr, "coop-debug: opener view clock %lld p%d task 0x%x opening %d camera %s monsters %s fade %d proj %.1f item %.2f "
                  "hold %d her (%.1f %.1f) turn %.2f light %.0f frame (%.1f %.1f) body (%.1f %.1f) his (%.1f %.1f) his body (%.1f %.1f) "
                  "box %.1f curtain %.0f glow %.1f opener_pres %d\n",
-                 (long long) NetplayTestPressClock(), NetplayLocalPlayer(), (unsigned) gameTask, PartnerPresenting() ? 1 : 0,
+                 (long long) NetplayTestPressClock(), coop::LinkPlayer().n(), (unsigned) gameTask, PartnerPresenting() ? 1 : 0,
                  camera, CMonUnitHyde == 0 && CEffectHyde == 0 ? "shown" : "hidden", fade.mode == DispFadeMode::FadeOut || fade.mode == DispFadeMode::FadeIn ? (int) fade.rate : 0,
                  MGGetProjection(), PartnerItemDrawn(), CurBody().open_hold ? 1 : 0, CurBody().pos[0], CurBody().pos[2], turn[1],
                  PartnerLightDrawn(), frame_at[0], frame_at[1], body_at[0], body_at[1], his_at[0], his_at[1], his_body[0], his_body[1], PartnerBoxDrawn(),
@@ -5157,7 +5159,7 @@ static void LogOpenerView() {
         CharaFrame->GetRotation(his_turn);
         std::fprintf(stderr, "coop-debug: opener camera clock %lld p%d task 0x%x camera %s eye (%.2f %.2f %.2f) at (%.2f %.2f %.2f) proj %.1f "
                      "his (%.2f %.2f %.2f) his body (%.2f %.2f) her body (%.2f %.2f) turn %.3f member %d engine %d\n",
-                     (long long) NetplayTestPressClock(), NetplayLocalPlayer(), (unsigned) gameTask, camera, NowCamera__3->pos[0],
+                     (long long) NetplayTestPressClock(), coop::LinkPlayer().n(), (unsigned) gameTask, camera, NowCamera__3->pos[0],
                      NowCamera__3->pos[1], NowCamera__3->pos[2], NowCamera__3->ref[0], NowCamera__3->ref[1], NowCamera__3->ref[2], MGGetProjection(),
                      CharaFrame->position[0], CharaFrame->position[1], CharaFrame->position[2], his_body[0], his_body[1], body_at[0], body_at[1], his_turn[1],
                      UserStatus != nullptr ? (int) UserStatus->cur_chara : -1, PresentEngineCamera() != nullptr ? 1 : 0);
@@ -5283,7 +5285,7 @@ void CoopViewEnd() {
     if (static const bool trace = TestEnvOn("DC_COOP_TEST_VIEW_TRACE"); trace && mode == GAME_MODE_DUNGEON && NowCamera__3 != nullptr && NetplayLinkTick() % 60 == 0) {
         const float *body = OwnSlot() > 0 && g_bodies[OwnSlot()].visible ? g_bodies[OwnSlot()].pos : CharaMain.pos; // (its own, whatever the scope)
         std::fprintf(stderr, "coop-view: tick %lld: player %d's copy draws from eye (%.1f %.1f), its own body at (%.1f %.1f)\n", (long long) NetplayLinkTick(),
-                     NetplayLocalPlayer(), NowCamera__3->pos[0], NowCamera__3->pos[2], body[0], body[2]);
+                     coop::LinkPlayer().n(), NowCamera__3->pos[0], NowCamera__3->pos[2], body[0], body[2]);
     }
     if (g_door_kept_n > 0) { // (coop-entrance8: the game's own door back)
         CFrame *pieces[2] = {nullptr, nullptr};
@@ -5369,7 +5371,7 @@ static void DrawTwiceCheck() {
     static long      checked = 0;
     static long      changed = 0;
 
-    if (every <= 0 || inside || NetplayLocalPlayer() == 0 || ++frames % every != 0) {
+    if (every <= 0 || inside || coop::LinkPlayer().none() || ++frames % every != 0) {
         return;
     }
 
@@ -5397,7 +5399,7 @@ CFrameVu1 *CoopViewFrame() {
     static int said = -1;
     if (const int now = partner ? 2 : 1; now != said) {
         said = now;
-        std::fprintf(stderr, "coop-view: player %d's copy draws the floor round %s frame (link tick %lld)\n", NetplayLocalPlayer(),
+        std::fprintf(stderr, "coop-view: player %d's copy draws the floor round %s frame (link tick %lld)\n", coop::LinkPlayer().n(),
                      partner ? "the partner's" : "its own player's", (long long) NetplayLinkTick());
     }
     return partner ? (CFrameVu1 *) CurBody().chara->frame : CharaFrame;
@@ -5632,7 +5634,7 @@ void CoopPlayerDrawReport(bool drawn) {
     if (++frames >= 60) {
         // Where on screen (640x480) this frame drew him, for the test's frame check.
         std::fprintf(stderr, "coop-debug: floor player drawn %d/60 frames, first person %d, copy of p%d, at (%d %d)\n", shown,
-                     CoopEyePlay() ? 1 : 0, NetplayLocalPlayer(), drawn ? g_player_screen[0] : -1,
+                     CoopEyePlay() ? 1 : 0, coop::LinkPlayer().n(), drawn ? g_player_screen[0] : -1,
                      drawn ? g_player_screen[1] : -1);
         frames = shown = 0;
     }

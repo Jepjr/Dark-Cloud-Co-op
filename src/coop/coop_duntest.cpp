@@ -283,7 +283,7 @@ void FloorLines() {
 
     std::fprintf(stderr, "duntest: floor map %d floor %d (player %d%s): small chests %d, large %d, trapped %d, mimics %d, atla %d, heal parts %d, "
                          "water parts %d, trap circles %d, gate key %d\n",
-                 selectMapNo, (int) UserStatus->cur_floor, NetplayLocalPlayer(), CoopWorldsApart() ? ", apart" : "", small, large, trapped, mimics, atla,
+                 selectMapNo, (int) UserStatus->cur_floor, coop::LinkPlayer().n(), CoopWorldsApart() ? ", apart" : "", small, large, trapped, mimics, atla,
                  heal, water, circles, NowDngMap->gate_key_no);
 
     std::string list;
@@ -1173,7 +1173,7 @@ void Descend(int floor) {
     }
 
     if (UserStatus->cur_floor + 1 >= floors) {
-        std::fprintf(stderr, "duntest: descend: floor %d is the last (player %d)\n", (int) UserStatus->cur_floor, NetplayLocalPlayer());
+        std::fprintf(stderr, "duntest: descend: floor %d is the last (player %d)\n", (int) UserStatus->cur_floor, coop::LinkPlayer().n());
         return;
     }
 
@@ -1202,7 +1202,7 @@ void Descend(int floor) {
         sceVu0CopyVector(BtEventInfo.direction, out->dir);
         gameTask = GAME_TASK_SCRIPT_START;
         std::fprintf(stderr, "duntest: descend: floor %d, apart: this copy's player (player %d) takes gate %s\n", (int) UserStatus->cur_floor,
-                     NetplayLocalPlayer(), out->event->name);
+                     coop::LinkPlayer().n(), out->event->name);
         return;
     }
 
@@ -1269,7 +1269,7 @@ void ApartAtla(int floor, std::int64_t tick) {
         }
 
         PutAt(Mutated("apart_put_one") ? 1 : ResidentPlayer(), NowDngMap->events[event].pos); // (coop-chestcam2: the game's player, as above)
-        std::fprintf(stderr, "duntest: apart atla: put player %d (chara %d) on atla event %d (ball %d), floor %d\n", NetplayOwnPlayer(),
+        std::fprintf(stderr, "duntest: apart atla: put player %d (chara %d) on atla event %d (ball %d), floor %d\n", coop::OwnPlayer().n(),
                      (int) UserStatus->cur_chara, event, NowDngMap->events[event].index, (int) UserStatus->cur_floor);
     }
 
@@ -1328,7 +1328,7 @@ void GeoramaBoardForTest(std::int64_t tick) {
     };
     if (tick % 60 == 0) {
         std::fprintf(stderr, "duntest: board: tick %lld: town %d parts held %06x, elements waiting %d (player %d)\n", (long long) tick, (int) selectMapNo,
-                     mask(selectMapNo), elements(selectMapNo), NetplayOwnPlayer());
+                     mask(selectMapNo), elements(selectMapNo), coop::OwnPlayer().n());
     }
     if (!NetplayHosts() || state == 2) {
         return;
@@ -1403,7 +1403,7 @@ void ApartPiero(int floor, std::int64_t tick) {
         }
 
         std::fprintf(stderr, "duntest: apart piero: floor %d: the first chest is box %d, player %d's copy\n", (int) UserStatus->cur_floor, index,
-                     NetplayOwnPlayer());
+                     coop::OwnPlayer().n());
     }
 
     if (index < 0) {
@@ -1421,7 +1421,7 @@ void ApartPiero(int floor, std::int64_t tick) {
 
     TREASURE_BOX &box = NowDngMap->boxes[index];
 
-    if (!put && CoopWorldsApart() && NetplayOwnPlayer() == g_test.who && CoopPlainPlay() && ++ticks == at && event >= 0 && box.closed != 0) {
+    if (!put && CoopWorldsApart() && coop::OwnPlayer().n() == g_test.who && CoopPlainPlay() && ++ticks == at && event >= 0 && box.closed != 0) {
         // coop-bigchestp2: DC_COOP_DUNTEST_APART_TRAP=0 makes it a plain large chest instead (retail's BOX_BIG task, no prompt), and
         // DC_COOP_DUNTEST_APART_ITEM=N puts item N in it (x-bigchest-apart: Jep's 11-15 Baselard, 259).
         static const int trap = TestEnvInt("DC_COOP_DUNTEST_APART_TRAP", 5);
@@ -1453,7 +1453,7 @@ void ApartPiero(int floor, std::int64_t tick) {
             }
         }
         PutAt(1, spot);
-        std::fprintf(stderr, "duntest: apart piero: put player %d on %s chest event %d (box %d), floor %d, item %d (spot %d, reach %.0f)\n", NetplayOwnPlayer(),
+        std::fprintf(stderr, "duntest: apart piero: put player %d on %s chest event %d (box %d), floor %d, item %d (spot %d, reach %.0f)\n", coop::OwnPlayer().n(),
                      trap == 5 ? "clown" : trap == 0 ? "large" : "trapped", event, index, (int) UserStatus->cur_floor, (int) box.item_no, ring,
                      chest.radius);
         // coop-bagoverflow (x-clown-apart -Full): DC_COOP_DUNTEST_FULL=1 fills its player's bag (the game's pack on its own copy
@@ -1465,7 +1465,7 @@ void ApartPiero(int floor, std::int64_t tick) {
             for (; filled < 300 && status->CheckItemGet(ITEM_BREAD) == 0; filled++) {
                 status->GetItem(ITEM_BREAD, 0);
             }
-            std::fprintf(stderr, "duntest: apart piero: player %d's bag filled with item %d (%d put): %s\n", NetplayOwnPlayer(), (int) ITEM_BREAD, filled,
+            std::fprintf(stderr, "duntest: apart piero: player %d's bag filled with item %d (%d put): %s\n", coop::OwnPlayer().n(), (int) ITEM_BREAD, filled,
                          status->CheckItemGet(ITEM_BREAD) != 0 ? "full" : "FAIL not full");
         }
     }
@@ -1779,8 +1779,8 @@ void DunTestTick(std::int64_t tick) {
     if (static const int apart_at = TestEnvInt("DC_COOP_DUNTEST_APART", -1); apart_at >= 0 && g_test.object != "descend") {
         static int apart_ticks = 0;
 
-        if (!g_test.put && CoopWorldsApart() && NetplayOwnPlayer() == g_test.who && CoopPlainPlay() && ++apart_ticks == apart_at) {
-            const int role = NetplayOwnPlayer();
+        if (!g_test.put && CoopWorldsApart() && coop::OwnPlayer().n() == g_test.who && CoopPlainPlay() && ++apart_ticks == apart_at) {
+            const int role = coop::OwnPlayer().n();
 
             g_test.put = true;
             // (the game's player on this copy. coop-chestcam2, Jep 11-28: its resident, not player 1: apart on a floor a joiner's own player

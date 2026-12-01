@@ -101,7 +101,7 @@ namespace coop {
 bool LocalIsPartner() {
     // coop-six5 F0b: any copy whose own body is not the resident (players 2-6), in its own slot (HudSlot). DC_COOP_MUTATE=hud_partner_slot
     // (twin): player 2's copy alone, the partner slot, as before.
-    const bool own = Mutated("hud_partner_slot") ? NetplayLocalPlayer() == 2 : PresentsOwnBody();
+    const bool own = Mutated("hud_partner_slot") ? coop::LinkPlayer() == coop::PlayerNum{2} : PresentsOwnBody();
     // (R3 S11, lane D, Jep 11-29: not the game's player's own slot, its body the globals: CoopStep hides it each tick; not read)
     return Enabled() && own && !ScopeIsResident() && CurBody().visible && CurBody().loaded_chara >= 0 && !Mutated("weaponpanel");
 }
@@ -312,7 +312,7 @@ void DrawOtherBar(int chara, int y) {
     load_pending = NetplayStateLoadPending();
     if (--log_wait <= 0) {
         log_wait = 300;
-        std::printf("coop-hud: p%d drew %s's full bar (member %d), %d frames\n", NetplayLocalPlayer(), chara >= 0 ? "player 2" : "player 1",
+        std::printf("coop-hud: p%d drew %s's full bar (member %d), %d frames\n", coop::LinkPlayer().n(), chara >= 0 ? "player 2" : "player 1",
                     whose, g_other_bars);
     }
 }
@@ -613,7 +613,7 @@ void CoopDrawHud(int y) {
 
             if (said++ % 60 == 0) {
                 std::fprintf(stderr, "coop-hudface: own %d at (%d %d) %d, the party rows under it from y %d, size %d, copy of p%d\n", own_chara, 0x20 - 31,
-                             y - 0x3C + 0x1B - 15, own_face ? 1 : 0, y + 2, 30, NetplayLocalPlayer());
+                             y - 0x3C + 0x1B - 15, own_face ? 1 : 0, y + 2, 30, coop::LinkPlayer().n());
             }
         }
         // (Jep 11-22: retail's own status art only) the own block's ailment is retail's own HUD plate, BtStatusErrDraw's top right
@@ -672,7 +672,7 @@ void CoopDrawHud(int y) {
 
             if (TestEnv("DC_COOP_HUDFACE") != nullptr) {
                 std::fprintf(stderr, "coop-hudface: own %d at (%d %d) %d, other %d at (%d %d) %d, size %d, copy of p%d\n", own, face_x, own_y,
-                             own_drawn ? 1 : 0, whose, face_x, other_y, other_drawn ? 1 : 0, kFace, NetplayLocalPlayer());
+                             own_drawn ? 1 : 0, whose, face_x, other_y, other_drawn ? 1 : 0, kFace, coop::LinkPlayer().n());
             }
         }
 
@@ -693,7 +693,7 @@ void CoopDrawHud(int y) {
                              "coop-statusicons: own %d ailments %#x icons %d at (%.0f %.0f), other %d ailments %#x icons %d at (%.0f %.0f), size %d, "
                              "copy of p%d\n",
                              own, own >= 0 ? (unsigned) UserStatus->ailments[own] : 0u, own_icons, kIconX, own_y, whose,
-                             (unsigned) UserStatus->ailments[whose], other_icons, kIconX, other_y, kStatusIconSize, NetplayLocalPlayer());
+                             (unsigned) UserStatus->ailments[whose], other_icons, kIconX, other_y, kStatusIconSize, coop::LinkPlayer().n());
             }
         }
 
@@ -977,7 +977,7 @@ static void SpeedIconReport() {
     shots[kind]++;
     std::snprintf(path, sizeof path, "%s/speedicon-%06ld.png", dir, frame);
     NetplayTestShotTo(path);
-    std::printf("coop-speedicon: shot %s, copy of p%d, %s\n", path, NetplayLocalPlayer(), now);
+    std::printf("coop-speedicon: shot %s, copy of p%d, %s\n", path, coop::LinkPlayer().n(), now);
     std::fflush(stdout);
 }
 
@@ -1120,7 +1120,7 @@ void CoopStatusErrDraw(int y) {
     if (static int wait = 0; TestEnv("DC_COOP_STATUSICONS") != nullptr && --wait <= 0) {
         wait = 30;
         std::fprintf(stderr, "coop-p2hurt: corner icon for member %d ailments %#x, copy of p%d\n", whose, (unsigned) UserStatus->ailments[whose],
-                     NetplayLocalPlayer());
+                     coop::LinkPlayer().n());
     }
 }
 
@@ -1231,7 +1231,7 @@ void CoopCharaWheelMark(int chara, float x, float y, int alpha) {
     }
     if (static const bool trace = TestEnvOn("DC_COOP_WHEEL_TRACE"); trace) {
         std::fprintf(stderr, "coop-wheel: draw: mark %s on member %d colour %d,%d,%d at %d,%d on player %d's copy%s\n", mark, chara, style.fill[0], style.fill[1],
-                     style.fill[2], (int) x, (int) y, NetplayLocalPlayer(), UserStatus == nullptr ? " (town)" : "");
+                     style.fill[2], (int) x, (int) y, coop::LinkPlayer().n(), UserStatus == nullptr ? " (town)" : "");
     }
 
     dc::text::caption::DrawLine(mark, x + 12.0f, y + 40.0f, 13.0f, 1.0f, 40.0f, style, (float) alpha / 128.0f, 1.0f, nullptr);
@@ -1308,7 +1308,7 @@ bool CoopMiniMapArrowColour(bool other, unsigned char *red, unsigned char *green
         return other && CoopMiniMapOtherColour(red, green, blue);
     }
 
-    const int local = std::max(1, NetplayOwnPlayer()); // (single player: player 1's screen; apart: its own player's)
+    const int local = coop::OwnPlayer().or_host().n(); // (single player: player 1's screen; apart: its own player's)
     const int player = other ? coop::OtherOf(local) : local; // sixlint: the old by-viewer colours (the twins arrows_own_under/by_viewer, uinotice's test line)
 
     return player == 2 && CoopMiniMapOtherColour(red, green, blue); // sixlint: the old by-viewer colours' twins (above)
@@ -1333,7 +1333,7 @@ void CoopMiniMapTiles(int alpha, const int *places, int count) {
     }
 
     std::printf("coop-debug: minimap tiles, alpha %d, seen %d:%s, copy of p%d\n", alpha, count, list.c_str(),
-                NetplayLocalPlayer());
+                coop::LinkPlayer().n());
 }
 // coop-six6 (wave 6, v0.3 c; Jep's player-colour rule): each arrow in its own player's colour, whoever's copy draws it: player 1's
 // retail's pink, players 2-6 theirs (PlayerColour). It went by "this copy's own" and "the other copy's" (two copies): on a copy of
@@ -1376,7 +1376,7 @@ void CoopMiniMapArrowNote(int player) {
         return;
     }
     unsigned char r = 0, g = 0, b = 0;
-    const bool    coloured = player == 1 ? false : CoopMiniMapArrowColourOf(player, player != std::max(1, NetplayOwnPlayer()), &r, &g, &b);
+    const bool    coloured = player == 1 ? false : CoopMiniMapArrowColourOf(player, player != coop::OwnPlayer().or_host().n(), &r, &g, &b);
     const char   *name = player == 1 || !coloured ? "pink" : coop::PlayerColourName(player);
 
     g_arrow_order_len += std::snprintf(g_arrow_order + g_arrow_order_len, sizeof g_arrow_order - g_arrow_order_len, " %d:%s", player, name);
@@ -1387,7 +1387,7 @@ void CoopMiniMapArrows(int own_x, int own_y, int other_x, int other_y) {
     static const bool log = TestEnv("DC_COOP_MAPARROWS") != nullptr;
 
     if (static int frames = 0; g_arrow_order_len > 0 && frames++ % 60 == 0) {
-        std::fprintf(stderr, "coop-hud: map arrows drawn in order (last on top):%s, copy of p%d\n", g_arrow_order, std::max(1, NetplayOwnPlayer()));
+        std::fprintf(stderr, "coop-hud: map arrows drawn in order (last on top):%s, copy of p%d\n", g_arrow_order, coop::OwnPlayer().or_host().n());
     }
     g_arrow_order_len = 0;
     g_arrow_order[0] = 0;
@@ -1399,6 +1399,6 @@ void CoopMiniMapArrows(int own_x, int own_y, int other_x, int other_y) {
         const bool    own_teal = CoopMiniMapArrowColour(false, &r, &g, &bl);
         const bool    other_teal = CoopMiniMapArrowColour(true, &r, &g, &bl);
         std::printf("coop-debug: minimap arrows own (%d %d), other (%d %d), copy of p%d, own %s, other %s\n", own_x, own_y, other_x,
-                    other_y, std::max(1, NetplayOwnPlayer()), own_teal ? "teal" : "pink", other_teal ? "teal" : "pink");
+                    other_y, coop::OwnPlayer().or_host().n(), own_teal ? "teal" : "pink", other_teal ? "teal" : "pink");
     }
 }

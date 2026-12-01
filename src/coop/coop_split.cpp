@@ -1380,7 +1380,7 @@ bool SplitStartSession(int views, char *why, std::size_t why_size) {
     }
     V(0).provider_pid.store(GetCurrentProcessId());
     // coop-sixseats: view 0 is this PC's first player: the host's player 1, or on a joining PC its own player (the lobby's seat)
-    V(0).player.store(static_cast<std::uint32_t>(std::max(1, NetplayOwnPlayer())));
+    V(0).player.store(static_cast<std::uint32_t>(coop::OwnPlayer().or_host().n()));
     V(0).shown.store(1); // (this copy's window is up until the swap)
     c.handover_ns[kHandoverSwap].store(NowNs());
     c.handover.store(kHandoverSwap);
@@ -1533,7 +1533,7 @@ void GatherPump() {
     static std::int64_t closed_at = -1;
     Session            &s = S();
     Control            &c = C();
-    const int           me = NetplayLocalPlayer();
+    const int           me = coop::LinkPlayer().n();
     const std::int64_t  tick = NetplayLinkTick();
     const int           views = static_cast<int>(std::clamp<std::uint32_t>(c.views.load(), 1, kSplitMaxViews));
     // (open now, or closed since the last pump: an answer that completes the gather starts it on the same tick, the box never seen
@@ -1806,7 +1806,7 @@ bool SplitViewPump() {
     }
     // (coop-v03pt2-g13d: a view whose player quit keeps its number: at its title the link's answer is no player of the game's, and view 0 read as
     // player 1 closed its window as his game's end)
-    if (const int me = NetplayLocalPlayer(); me > 0 && V(s.view).left.load() == 0 && V(s.view).player.load() != static_cast<std::uint32_t>(me)) {
+    if (const int me = coop::LinkPlayer().n(); me > 0 && V(s.view).left.load() == 0 && V(s.view).player.load() != static_cast<std::uint32_t>(me)) {
         V(s.view).player.store(static_cast<std::uint32_t>(me)); // (its netplay number: the lobby's seat order may differ)
     }
     // Test hook DC_SPLIT_TEST_HANG=<link tick>: a view's copy freezes there for good, its game thread and its keepalive (its render
@@ -3575,7 +3575,7 @@ void SplitMusicNote(int port, const char *track, int played_volume) {
 void SplitViewQuits() {
 #if defined(_WIN32)
     // (coop-v03pt2-g13d: view 0 of another player's window is a pane like the others: only player 1's view 0 holds the session)
-    if (!SplitView() || (S().view == 0 && (NetplayOwnPlayer() <= 1 || SplitMutated("first_player_closes_window")))) {
+    if (!SplitView() || (S().view == 0 && (!coop::OwnPlayer().joiner() || SplitMutated("first_player_closes_window")))) {
         return;
     }
     Session  &s = S();

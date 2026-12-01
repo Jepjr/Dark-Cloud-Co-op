@@ -52,7 +52,7 @@ bool Logging() {
 // This copy's player: the link's, still its own while it plays on alone, recording or not (coop-rumblepad); 0 single player.
 // DC_COOP_MUTATE=lightbar_alone_lights_first_pad (the twin): NetplayLocalPlayer, as before (0 once the link is down).
 int CopyPlayer() {
-    return Mutated("lightbar_alone_lights_first_pad") ? NetplayLocalPlayer() : NetplayOwnPlayer();
+    return Mutated("lightbar_alone_lights_first_pad") ? coop::LinkPlayer().n() : coop::OwnPlayer().n();
 }
 
 // Sets one pad's light bar and, for the test, says what it shows when that changes.
@@ -64,21 +64,21 @@ void Show(int pad, int player, bool pulse, LightbarRgb colour, LightbarRgb at_fu
     }
 
     Shown     &was = g_shown[pad];
-    const bool changed = was.local != NetplayLocalPlayer() || was.player != player || was.pulse != pulse || std::memcmp(&was.at_full, &at_full, sizeof at_full) != 0;
+    const bool changed = was.local != coop::LinkPlayer().n() || was.player != player || was.pulse != pulse || std::memcmp(&was.at_full, &at_full, sizeof at_full) != 0;
 
     // (coop-rumblepad: the link up or down says every pad's again, so a pad lit alike before the link and after it goes down, pad 0
     // as player 1 on a copy that is not, is said again)
     static int said_link = -1;
 
-    if (said_link != NetplayLocalPlayer()) {
-        said_link = NetplayLocalPlayer();
+    if (said_link != coop::LinkPlayer().n()) {
+        said_link = coop::LinkPlayer().n();
 
         for (Shown &s : g_shown) {
             s.local = -1;
         }
     }
     if (changed || was.local == -1) {
-        was.local = NetplayLocalPlayer();
+        was.local = coop::LinkPlayer().n();
         was.player = player;
         was.pulse = pulse;
         was.at_full = at_full;

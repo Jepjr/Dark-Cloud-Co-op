@@ -58,7 +58,7 @@ State g;
 COOP_LOCAL(g, "this copy's lock-on HUD (presentation)");
 
 bool Fixed() {
-    return Enabled() && NetplayLocalPlayer() != 0 && !Mutated("lockhud");
+    return Enabled() && coop::LinkPlayer().has() && !Mutated("lockhud");
 }
 
 // Whether monster i stands within its lock range of where this copy's own player stands.
@@ -88,7 +88,7 @@ void LockHudLog() {
     logged = s;
     std::printf("coop-lockhud: player %d hud name %d bar %d, corners p1 %d p2 %d, preview %d (p1 lock %d, p2 lock %d); colours bar %s, "
                 "corners p1 %s p2 %s\n",
-                NetplayLocalPlayer(), s.name, s.bar, s.player_marker, s.partner_marker, s.preview, lockOnTargetFlag != 0 ? (int) lockOnTargetNo : -1,
+                coop::LinkPlayer().n(), s.name, s.bar, s.player_marker, s.partner_marker, s.preview, lockOnTargetFlag != 0 ? (int) lockOnTargetNo : -1,
                 (int) CurCombat().lock, s.bar < 0 ? "-" : s.bar_teal ? "teal" : "retail", s.player_marker < 0 ? "-" : s.player_teal ? "teal" : "retail",
                 s.partner_marker < 0 ? "-" : s.partner_teal ? "teal" : "retail");
 }

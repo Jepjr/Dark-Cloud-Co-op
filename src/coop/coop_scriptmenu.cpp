@@ -129,7 +129,7 @@ ScriptMenu &CurrentMenu() {
 #define g_menu (CurrentMenu())
 
 bool OwnerHere() {
-    return g_menu.local && NetplayLocalPlayer() == g_menu.owner;
+    return g_menu.local && coop::LinkPlayer().n() == g_menu.owner;
 }
 
 // coop-storywarp (Jep's rc1 playtest 11-13, the Xiao scene in Toan's house: P2 watched it but not its name entry; the coordinator's
@@ -193,7 +193,7 @@ void ApplyEnd(int player, const NetCommand &command, std::int64_t tick) {
     if (menu.watch) { // coop-storywarp: the watcher's name screen goes as the opener's does, its world drawn again
         menu.watch = false;
         EdDrawOnAll();
-        std::fprintf(stderr, "coop-scriptmenu: player %d's names read-only on player %d's copy over: %d draws\n", player, NetplayLocalPlayer(), menu.watch_draws);
+        std::fprintf(stderr, "coop-scriptmenu: player %d's names read-only on player %d's copy over: %d draws\n", player, coop::LinkPlayer().n(), menu.watch_draws);
     }
     std::fprintf(stderr, "coop-scriptmenu: player %d's %s ends with %d on every copy at link tick %lld (%lld ticks open)\n", player, KindName(menu.kind),
                  menu.result, (long long) tick, (long long) (tick - menu.opened));
@@ -252,7 +252,7 @@ int CoopScriptMenuInit(CCamera *camera) {
                 g_menu.watch = true;
                 g_menu.watch_made = true;
                 std::fprintf(stderr, "coop-scriptmenu: player %d's names shown read-only on player %d's copy (the opener's pad, a scratch name) from link tick %lld\n",
-                             g_menu.owner, NetplayLocalPlayer(), (long long) NetplayLinkTick());
+                             g_menu.owner, coop::LinkPlayer().n(), (long long) NetplayLinkTick());
                 std::fflush(stderr);
             }
         }
@@ -327,7 +327,7 @@ int CoopScriptMenuStep() {
                 }
                 if (g_menu.watch_draws++ % 120 == 0) { // (the rows' line)
                     std::fprintf(stderr, "coop-scriptmenu: player %d's names drawn read-only on player %d's copy (link tick %lld, the name's first letter %d)\n", g_menu.owner,
-                                 NetplayLocalPlayer(), (long long) NetplayLinkTick(), (int) g_menu.watch_names[1][0]);
+                                 coop::LinkPlayer().n(), (long long) NetplayLinkTick(), (int) g_menu.watch_names[1][0]);
                 }
             }
             return 0;
@@ -424,7 +424,7 @@ void CoopScriptMenuOver() {
 
 bool CoopScriptMenuOpenHere() {
     for (const ScriptMenu &menu : g_menus) { // coop-eventslots: any player's (this copy's own, or a retail one)
-        if (menu.on && (!menu.local || (NetplayLocalPlayer() == menu.owner))) {
+        if (menu.on && (!menu.local || (coop::LinkPlayer().n() == menu.owner))) {
             return true;
         }
     }
@@ -455,7 +455,7 @@ void CoopScriptMenuRetailToLocal() {
     if (!g_menu.on || g_menu.local || g_menu.landed || Mutated("scriptmenu_merge_retail")) {
         return;
     }
-    const int here = NetplayLocalPlayer() != 0 ? NetplayLocalPlayer() : NetplayOwnPlayer(); // (the merge's link not up yet: its role)
+    const int here = coop::LinkPlayer().has() ? coop::LinkPlayer().n() : coop::OwnPlayer().n(); // (the merge's link not up yet: its role)
 
     // coop-pt1111m: apart a copy records its play as player 1 (NetplayLocalPlayer: the solo host, so a catch-up replays it alike), so
     // a menu her script opened apart named player 1 as its opener on player 2's copy: "not this copy's player's", it stayed retail's
@@ -535,7 +535,7 @@ void CoopScriptMenuSyncApply() {
     menu.opened = g_menu_sync.opened;
     menu.carried = true;
     g_menu_sync = ScriptMenuSync{};
-    if (menu.local && NetplayLocalPlayer() == menu.owner) {
+    if (menu.local && coop::LinkPlayer().n() == menu.owner) {
         std::fprintf(stderr, "coop-scriptmenu: the state set brings this copy's own %s open: not this copy's to make (said, left waiting)\n", KindName(menu.kind));
     }
     EdDrawOnAll(); // (the world on this screen: the menu is the opener's)

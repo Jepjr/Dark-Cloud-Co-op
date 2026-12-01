@@ -344,7 +344,7 @@ COOP_LOCAL(g_answers, "the host's answers on the link, sent again for a repeat")
 std::uint32_t                                                          g_next_ask = 0;
 COOP_LOCAL(g_next_ask, "the asker's next ask id on the link");
 
-constexpr int kHost = 1;
+constexpr int kHostPlayer = 1;
 
 bool Apart() {
     return CoopWorldsApart();
@@ -352,12 +352,12 @@ bool Apart() {
 
 // This copy's player: linked, the link's; apart (the link down), its role (the host 1, a joiner its number).
 int Me() {
-    return Apart() ? NetplayOwnPlayer() : NetplayLocalPlayer();
+    return Apart() ? coop::OwnPlayer().n() : coop::LinkPlayer().n();
 }
 
 // (the host linked, coop-six wave 4 4g: an answer to the asker's own copy, apart from its group; the socket's first peer is not it)
 bool StarHost() {
-    return !Apart() && Me() == kHost && NetplayLinkUp() && !Mutated("star_storage_alone");
+    return !Apart() && Me() == kHostPlayer && NetplayLinkUp() && !Mutated("star_storage_alone");
 }
 
 void SendMsg(const StorageMsg &msg) {
@@ -375,7 +375,7 @@ void Ask(std::uint32_t op, int page, int slot, int expected, int purpose, const 
     msg.tag = kStorageTag;
     msg.kind = kAsk;
     msg.from = (std::uint32_t) Me();
-    msg.to = kHost;
+    msg.to = kHostPlayer;
     msg.id = ++g_next_ask;
     msg.op = op;
     msg.page = page;
@@ -447,7 +447,7 @@ StorageMsg Answer(const StorageMsg &ask, const char *how);
 void ApplyStarAsk(int player, const NetCommand &command, std::int64_t tick) {
     const int asker = command.a >> 4;
 
-    if (player != kHost || asker < 1 || asker > kMaxPlayers) {
+    if (player != kHostPlayer || asker < 1 || asker > kMaxPlayers) {
         return;
     }
     auto &stage = g_stage_ask[asker];
@@ -464,7 +464,7 @@ void ApplyStarAsk(int player, const NetCommand &command, std::int64_t tick) {
     ask.tag = kStorageTag;
     ask.kind = kAsk;
     ask.from = (std::uint32_t) asker;
-    ask.to = kHost;
+    ask.to = kHostPlayer;
     ask.page = command.b & 3;
     ask.op = (command.b >> 2) & 3;
     ask.swap = (command.b >> 4) & 1;
@@ -479,8 +479,8 @@ void ApplyStarAsk(int player, const NetCommand &command, std::int64_t tick) {
     char                how[64];
 
     std::snprintf(how, sizeof how, "for player %d apart, its lockstep command", asker);
-    std::fprintf(stderr, "coop-storage: player %d's ask (apart) applied on this copy (player %d) [link tick %lld]\n", asker, NetplayLocalPlayer(), (long long) tick);
-    if (Me() != kHost) {
+    std::fprintf(stderr, "coop-storage: player %d's ask (apart) applied on this copy (player %d) [link tick %lld]\n", asker, coop::LinkPlayer().n(), (long long) tick);
+    if (Me() != kHostPlayer) {
         (void) Answer(ask, how);
         return;
     }
@@ -522,7 +522,7 @@ StorageMsg Answer(const StorageMsg &ask, const char *how) {
     StorageMsg answer = ask;
 
     answer.kind = kAnswer;
-    answer.from = kHost;
+    answer.from = kHostPlayer;
     answer.to = ask.from;
     answer.len = 0;
     const int player = (int) ask.from;
@@ -597,13 +597,13 @@ bool CoopStorageOn() {
     if (Apart()) {
         return true;
     }
-    return CoopWorldsLinkedTogether() && FullMenuLocalOn() && CoopTownMenuRunsLocalHere(NetplayLocalPlayer());
+    return CoopWorldsLinkedTogether() && FullMenuLocalOn() && CoopTownMenuRunsLocalHere(coop::LinkPlayer().n());
 }
 
 void CoopStoragePut(int page, int slot, const void *data, int size) {
     if (Apart()) {
-        if (Me() == kHost) {
-            ApplyPut(kHost, page, slot, data, "the host's own apart");
+        if (Me() == kHostPlayer) {
+            ApplyPut(kHostPlayer, page, slot, data, "the host's own apart");
         } else {
             Ask(kOpPut, page, slot, -1, 0, data, size, false);
         }
@@ -626,11 +626,11 @@ void CoopStoragePut(int page, int slot, const void *data, int size) {
 void CoopStorageClaim(int page, int slot, int expected, int purpose, const void *swap, int swap_size) {
     g_waiting++;
     if (Apart()) {
-        if (Me() == kHost) {
+        if (Me() == kHostPlayer) {
             std::uint8_t out[kMaxRecord] = {};
-            const bool   granted = ApplyClaim(kHost, page, slot, expected, purpose, swap, out, "the host's own apart");
+            const bool   granted = ApplyClaim(kHostPlayer, page, slot, expected, purpose, swap, out, "the host's own apart");
 
-            Landed(kHost, granted, page, slot, purpose, granted ? out : nullptr);
+            Landed(kHostPlayer, granted, page, slot, purpose, granted ? out : nullptr);
         } else {
             Ask(kOpClaim, page, slot, expected, purpose, swap, swap != nullptr ? swap_size : 0, swap != nullptr);
         }
@@ -656,8 +656,8 @@ void CoopStorageClaim(int page, int slot, int expected, int purpose, const void 
 
 void CoopStorageSort(int page) {
     if (Apart()) {
-        if (Me() == kHost) {
-            ApplySort(kHost, page, "the host's own apart");
+        if (Me() == kHostPlayer) {
+            ApplySort(kHostPlayer, page, "the host's own apart");
         } else {
             Ask(kOpSort, page, -1, -1, 0, nullptr, 0, false);
         }
@@ -751,10 +751,10 @@ bool CoopStorageReceive(const void *data, int size) {
     if (msg.magic != kStorageMagic || msg.tag != kStorageTag) {
         return false;
     }
-    if (msg.to != (std::uint32_t) Me() && !(msg.kind == kAsk && Me() == kHost)) {
+    if (msg.to != (std::uint32_t) Me() && !(msg.kind == kAsk && Me() == kHostPlayer)) {
         return true; // (another player's)
     }
-    if (msg.kind == kAsk && Me() == kHost) {
+    if (msg.kind == kAsk && Me() == kHostPlayer) {
         HostTakes(msg);
     } else if (msg.kind == kAnswer) {
         AnswerLands(msg);

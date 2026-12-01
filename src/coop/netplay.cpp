@@ -3149,7 +3149,7 @@ void NetplayLoadPull() {
 // (NetplayLoadPull): a join or merge from here takes the next checkpoint (a mode's end) or the link's place checkpoint.
 // DC_NETPLAY_MUTATE=savescreen_recorded (twin): the recording goes on through the screen, as before.
 void NetplaySaveScreenOpens(int mode) {
-    std::printf("coop-savelocal: a save screen opens on this copy (mode %d, player %d, link tick %lld)\n", mode, NetplayLocalPlayer(),
+    std::printf("coop-savelocal: a save screen opens on this copy (mode %d, player %d, link tick %lld)\n", mode, coop::LinkPlayer().n(),
                 (long long) g_link.tick);
     // (the saves it lists, and where: the tests read whose saves each copy's screen shows)
     std::printf("coop-savelocal: its list: %s, in '%s'\n", NetplaySlotsList().c_str(), dc::save::SaveSlotsRoot().string().c_str());
@@ -3255,7 +3255,7 @@ bool NetplayPlayerPressed(int player, std::uint16_t buttons) {
 // coop-scriptmenus: the player whose agreed pad is the game's (port 0) this tick, as the routing above set it (every copy alike): what an
 // event's script reads, so whose its menus are.
 int NetplayGamePadPlayer() {
-    return g_link.up ? g_game_pad_player : NetplayHasPlayer() ? NetplayLocalPlayer() : 1;
+    return g_link.up ? g_game_pad_player : NetplayHasPlayer() ? coop::LinkPlayer().n() : 1;
 }
 
 // coop-settings: one of the per-player options (Element Quick Select, Swap Keeps Lock-On, QTE Always Win) as the step reads it: the
@@ -3317,7 +3317,7 @@ bool CoopSharedMessagesFast(bool own) {
     return (g_player_options[0] & kOptFastMessages) != 0;
 }
 int CoopOptionPlayer() {
-    return g_link.up && !CoopWorldsApart() ? g_game_pad_player : NetplayHasPlayer() ? NetplayLocalPlayer() : 1;
+    return g_link.up && !CoopWorldsApart() ? g_game_pad_player : NetplayHasPlayer() ? coop::LinkPlayer().n() : 1;
 }
 
 // coop-wave3 part 2: the camera pad. A camera whose player plays on this copy turns by that player's controller as read now (the
@@ -3567,7 +3567,7 @@ void NetplayPairPartnerTake(int player) {
 
 // coop-six6reds: netplay.hpp
 bool NetplayCopyMakesPad(int player) {
-    return player == NetplayLocalPlayer() || (SeatsOn() && player >= 3 && player <= coop::kMaxPlayers && g_seats.owner[player] == g_link.player);
+    return player == coop::LinkPlayer().n() || (SeatsOn() && player >= 3 && player <= coop::kMaxPlayers && g_seats.owner[player] == g_link.player);
 }
 
 bool NetplaySeatPlays(int player) {
@@ -3649,7 +3649,7 @@ bool NetplayAgreedPad(int player, InputPadState &out) {
         return false;
     }
     if (!g_solo.on) {
-        if (player != NetplayOwnPlayer() || NetplayMutated("agreed_pad_apart_none")) {
+        if (player != coop::OwnPlayer().n() || NetplayMutated("agreed_pad_apart_none")) {
             return false;
         }
         out = OwnInput(player);
@@ -3675,8 +3675,21 @@ int NetplayLocalPlayer() {
     return g_link.up ? g_link.player : g_solo.on ? 1 : 0;
 }
 
+// coop-whoami (A2, Jep 12-01): the typed answers (player_no.hpp); the int entries above stay for the recipes.
+coop::MaybePlayer coop::LinkPlayer() {
+    return MaybePlayer{NetplayLocalPlayer()};
+}
+
+coop::MaybePlayer coop::OwnPlayer() {
+    return MaybePlayer{NetplayOwnPlayer()};
+}
+
+coop::MaybePlayer coop::LinkedAs() {
+    return MaybePlayer{NetplayLinkPlayer()};
+}
+
 bool NetplayHasPlayer() {
-    return NetplayLocalPlayer() != 0;
+    return coop::LinkPlayer().has();
 }
 
 // The same on both copies: the host stops recording and the joiner stops replaying at the join tick (EnterLockstep).
@@ -3992,7 +4005,7 @@ bool ArrivalHoldNow() {
     // (coop-entrwin: not the walker's own entrance in a floor's entrance window: its screen shows it, from its start.)
     // (coop-b4arrive: nor an arrival the merge landed over on the arriver's own copy: its screen goes on with it from where it was.
     // DC_NETPLAY_MUTATE=cut_arrival_black (twin): held black as any other.)
-    if (g_link.up && coop::ArrivalWalkPlayer() != 0 && coop::ArrivalWalkPlayer() == NetplayLocalPlayer() && !coop::EntranceWalkOn() &&
+    if (g_link.up && coop::ArrivalWalkPlayer() != 0 && coop::ArrivalWalkPlayer() == coop::LinkPlayer().n() && !coop::EntranceWalkOn() &&
         !(coop::ArrivalWalkCut() && !NetplayMutated("cut_arrival_black"))) {
         return true;
     }
@@ -4072,7 +4085,7 @@ static void OwnArrivalTrace(bool hold) {
     };
     static Trace s;
     const int    phase = OwnArrivalPhase();
-    const bool   walking = coop::ArrivalWalkCut() && coop::ArrivalWalkPlayer() == NetplayLocalPlayer();
+    const bool   walking = coop::ArrivalWalkCut() && coop::ArrivalWalkPlayer() == coop::LinkPlayer().n();
 
     const int    rec = coop::ArrivalOwnShown();
 
