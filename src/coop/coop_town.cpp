@@ -7540,9 +7540,16 @@ int CoopTalkVillager(int k) {
 // while it is up on their screen), a door or gate call's question (asker and asked), the swap question, and a chest/gate/door prompt of
 // their own. By player (k: index, player k + 1), every present player alike (design for six). DC_COOP_MUTATE=question_clock_runs (twin):
 // none counts, as before (the town's clock and villagers ran on under a call both players had up).
-// (who plays this town: the game's player, the second walker while she is shown in it; the floor's actor table for more)
+// (who plays this town: the game's player, and every other player whose own town walker is shown in it: CoopTownPlayerPresent)
+// townclock36 (G16 on coop-starleave, 12-01): players 3-6 were read off the floor's actor table (coop::ActorPresent: a floor body, none in
+// town), so a player 3-6 free in town never counted: with every other present player in a pause state the clock, the villagers and the
+// town stood under that player's walk. Now one rule for players 2-6: their own town walker, shown (the day's scene's and the events' rule).
+// DC_COOP_MUTATE=clock_floor_table (twin): player 2's walker, players 3-6 off the floor's table, as before.
 static bool TownPlayerPresent(int k) {
-    return k == 0 || (k == 1 ? TownOf(2).visible && TownOf(2).body != nullptr : coop::ActorPresent(k)); // (R3 S11 town: index 1, player 2's body)
+    if (Mutated("clock_floor_table")) {
+        return k == 0 || (k == 1 ? TownOf(2).visible && TownOf(2).body != nullptr : coop::ActorPresent(k));
+    }
+    return CoopTownPlayerPresent(k);
 }
 
 static bool InQuestion(int k) {
@@ -7834,8 +7841,16 @@ COOP_LOCAL(g_world_still_ticks, "this copy's log lines");
 
 // Player k (0 up) plays this area: the town's walkers outdoors; indoors those on the room's side of its door (her body as her last step
 // left it: asked at the room's tick start, before its first step puts her away for her own step to show her again).
+// townclock36: indoors every player's own walker on this side of the door (it was the pair partner's for index 1 and players 3-6 by the
+// floor's table, whichever side they stood on). (Twin clock_floor_table: as before.)
 static bool AreaPlayerPresent(int k) {
-    return EdInteriorFlag == 0 || k != 1 ? TownPlayerPresent(k) : coop::TownPartnerShown(nullptr, nullptr) && TownOf(2).body != nullptr; // (R3 S11 town: player 2's)
+    if (Mutated("clock_floor_table")) {
+        return EdInteriorFlag == 0 || k != 1 ? TownPlayerPresent(k) : coop::TownPartnerShown(nullptr, nullptr) && TownOf(2).body != nullptr;
+    }
+    if (EdInteriorFlag == 0 || k == 0) {
+        return TownPlayerPresent(k);
+    }
+    return TownPlayerPresent(k) && TownBodyIndoor(coop::PlayerSlot(k + 1));
 }
 
 // Whether every player in this area is in a menu (two or more of them) with the area in its walk: the one decision for town and room.
@@ -15849,10 +15864,29 @@ static void ToanIdleInMenu() {
 static float g_clock_before = 0.0f;
 static float g_now_before = 0.0f;
 
+// townclock36 (12-01): every other present player (TownPlayerPresent: each one's own town walker), not player 2 alone: with players 1 and 2 in
+// menus the clock was put back after each step while player 3 walked free. Each in a menu state of theirs (InMenuState), the pair partner's own
+// Georama menu too (CoopP2MenuOpen: that walker's record). DC_COOP_MUTATE=clock_floor_table (twin): player 2's alone, as before.
 static bool EveryoneInMenus() {
     // coop-townrings: each player's element ring in town is a menu of theirs, as on a floor (coop_wheel.cpp)
-    return OwnPauseAndGeorama() && !CoopWorldsApart() && TownOf(2).visible && ::GameMode == ED_MODE_WALK && (CoopTownP1MenuLocal() || coop::ElementRingOpen(1)) &&
-           (coop::PlayerInMenu(2, coop::kActorMenuTown) || CoopP2TownPaused() || CoopP2MenuOpen() || coop::ElementRingOpen(2)) && !Mutated("menus_clock_runs");
+    if (!OwnPauseAndGeorama() || CoopWorldsApart() || ::GameMode != ED_MODE_WALK || !(CoopTownP1MenuLocal() || coop::ElementRingOpen(1)) || Mutated("menus_clock_runs")) {
+        return false;
+    }
+    if (Mutated("clock_floor_table")) {
+        return TownOf(2).visible && (coop::PlayerInMenu(2, coop::kActorMenuTown) || CoopP2TownPaused() || CoopP2MenuOpen() || coop::ElementRingOpen(2));
+    }
+    int others = 0;
+
+    for (int k = 1; k < coop::kMaxPlayers; k++) {
+        if (!TownPlayerPresent(k)) {
+            continue;
+        }
+        if (!InMenuState(k) && !(k + 1 == TownPairPlayer() && CoopP2MenuOpen())) {
+            return false;
+        }
+        others++;
+    }
+    return others > 0;
 }
 
 // coop-pt1109c (Jep 11-09, playtest items 1b, 1c): retail's clock (MainEditMode) steps only in the town's walk, so his talk stood the clock on
