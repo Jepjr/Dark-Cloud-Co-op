@@ -4734,6 +4734,22 @@ void NetplayGoApart(const char *why, int mover) {
                          (unsigned) CopiesAt(g_link.tick), (unsigned) g_link.star_left);
         }
     }
+    // coop-replayown (G11's class, test_groups' pair split row: player 2's door inside player 3's catch-up of the pair): a split that leaves no
+    // group of two behind (NetplayStarLeaverOut) takes every copy apart, the host's too, and a star join still catching up had its recording
+    // and replay of the pair's lockstep up to here: its replay made the split as the host did and went apart itself (its own player's apart
+    // rules, not the host's, and its own link closed), alone for good. Given up here, as the host's leave from a group of joiners gives it up
+    // (StarJoinsRestartForHostLeave): its next Hello is a fresh join to this copy where it is. DC_NETPLAY_MUTATE=join_kept_through_host_apart
+    // (twin): the join goes on, as before.
+    if (g_link.player == 1 && !NetplayMutated("join_kept_through_host_apart")) {
+        StarJoinsRestartForHostLeave("went apart from its lockstep");
+    }
+    // (the guard: a joiner's replay never goes apart itself, its sender's split giving its join up first; said if one ever does: once a
+    // link, its close below takes the link down)
+    if (g_catch.active && g_solo.replay) {
+        std::fprintf(stderr, "netplay: REPLAY APART: this copy (player %d) goes apart inside its catch-up's replay (%s) at link tick %lld: its own "
+                             "player's apart rules would step its sender's world\n",
+                     g_link.player, why, (long long) g_link.tick);
+    }
     g_apart_mover = mover;
     NetSessionTo(NetSession::Apart, why); // coop-session
 

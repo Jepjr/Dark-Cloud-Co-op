@@ -1299,7 +1299,7 @@ extern Catch g_catch;
 bool StarJoinWant(int from);
 void StarJoinRecord(std::int64_t tick);
 void StarJoinServe();
-void StarJoinsRestartForHostLeave(); // coop-joinreroute
+void StarJoinsRestartForHostLeave(const char *how = "left its group"); // coop-joinreroute (coop-replayown: and its copy going apart)
 void StarJoinFrameStart();
 void StarJoinRecordCommand(int player, const NetCommand &command, std::int64_t tick);
 bool StarJoinSwapIn(int from);

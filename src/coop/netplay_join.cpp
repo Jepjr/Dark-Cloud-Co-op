@@ -1404,7 +1404,7 @@ namespace netplay_internal {
 // its copy closes the catch-up, as any given up), and its next Hello is a fresh join, served from his lone lockstep where he is, as a join
 // begun a moment later is. Only the joiner waits (its join again, a few seconds); nobody already playing does. DC_NETPLAY_MUTATE=
 // join_kept_through_host_leave (twin): the join goes on into his lone lockstep, as before.
-void StarJoinsRestartForHostLeave() {
+void StarJoinsRestartForHostLeave(const char *how) {
     if (g_link.player != 1 || NetplayMutated("join_kept_through_host_leave")) {
         return;
     }
@@ -1422,8 +1422,8 @@ void StarJoinsRestartForHostLeave() {
                 LinkSend(&leave, sizeof leave);
             }
         }
-        std::fprintf(stderr, "netplay: star: player %d's join was still catching up as this copy (player 1) left its group: given up, it joins again "
-                             "from this copy's lockstep [link tick %lld]\n", player, (long long) g_link.tick);
+        std::fprintf(stderr, "netplay: star: player %d's join was still catching up as this copy (player 1) %s: given up, it joins again "
+                             "from this copy's lockstep [link tick %lld]\n", player, how, (long long) g_link.tick);
         StarJoinEnd(sj, "the host left its group in its catch-up: it joins again", false);
     }
 }
