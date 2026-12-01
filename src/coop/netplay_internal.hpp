@@ -2300,7 +2300,8 @@ bool LinkedCheckIn(LinkCheck &c, std::int64_t tick, long long quiet, int after);
 // The host's wait for a tick in a star: each copy whose pad has not come is checked on by itself, in its own scope (its Leave,
 // its silence and the check-in's probes, as the one peer's are below). True when one is gone (the set changed: look again).
 bool HoldAllowed(int player, std::int64_t tick);                                          // coop-dropfreeze (below)
-void HoldBegin(int player, std::int64_t tick, long long quiet, const LinkCheck &check, long long busy_ms = -1, long long talking_ms = -1); // (below)
+void HoldBegin(int player, std::int64_t tick, long long quiet, const LinkCheck &check, long long busy_ms = -1, long long talking_ms = -1,
+               long long own_paused_ms = 0); // (below; v03pt2 G9e: own_paused_ms, this copy's own pauses in the wait)
 bool PeerLoading();
 long long HeardQuietMs(std::chrono::steady_clock::time_point since, std::chrono::steady_clock::time_point now);
 bool StarWaitStep(std::int64_t tick, LinkCheck *checks);

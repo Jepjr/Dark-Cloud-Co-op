@@ -2793,10 +2793,20 @@ void NetplayTick() {
         LinkCheck &check = wait_check;
         LinkCheck star_checks[kNetSocketPeers]; // coop-six wave 3 (T9): each star joiner's
         bool      first_pass = true;              // coop-inputdelay2: a pad read after the first pass stalled this tick
+        // v03pt2 G9e: this copy's own pauses in this wait (a look at the socket more than 20 ms after the last: its thread not run, a loaded
+        // PC), for the talking hold's line, so a reader tells its own stall from the other's silence.
+        auto      looked = start;
+        long long own_paused_ms = 0;
 
         for (;;) {
             g_slack.waiting = !first_pass;
             first_pass = false;
+            if (const auto at = std::chrono::steady_clock::now(); at - looked > std::chrono::milliseconds(20)) {
+                own_paused_ms += std::chrono::duration_cast<std::chrono::milliseconds>(at - looked).count();
+                looked = at;
+            } else {
+                looked = at;
+            }
             Receive();
             g_slack.waiting = false;
 
@@ -2921,7 +2931,7 @@ void NetplayTick() {
             // it the host's pads it lacked. DC_NETPLAY_MUTATE=talking_wait (twin): held on silence alone, as before.
             if (!old_rule && !StarCopies() && heard_ms(start) > kHoldAfterMs && !PeerLoading() && !NetplayMutated("talking_wait") &&
                 HoldAllowed(LinkPeer().player, tick)) {
-                HoldBegin(LinkPeer().player, tick, heard_ms(word), check, -1, heard_ms(start));
+                HoldBegin(LinkPeer().player, tick, heard_ms(word), check, -1, heard_ms(start), own_paused_ms);
                 check = LinkCheck{};
                 continue;
             }

@@ -832,7 +832,7 @@ bool HoldAllowed(int player, std::int64_t tick) {
 }
 
 // The host begins player's hold at tick (LinkPeer() its peer's scope).
-void HoldBegin(int player, std::int64_t tick, long long quiet, const LinkCheck &check, long long busy_ms, long long talking_ms) {
+void HoldBegin(int player, std::int64_t tick, long long quiet, const LinkCheck &check, long long busy_ms, long long talking_ms, long long own_paused_ms) {
     SeatHold &h = g_holds[player - 1];
 
     h = SeatHold{};
@@ -844,8 +844,8 @@ void HoldBegin(int player, std::int64_t tick, long long quiet, const LinkCheck &
     h.busy = busy_ms >= 0;
     if (talking_ms >= 0) {
         std::fprintf(stderr, "netplay: player %d has talked (its last word %lld ms ago) but sent no pad for tick %lld in %lld ms of the wait, its game not loading: "
-                             "this copy plays on, player %d held from tick %lld (its pads at rest, its body stands)\n",
-                     player, quiet, (long long) tick, talking_ms, player, (long long) tick);
+                             "this copy plays on, player %d held from tick %lld (its pads at rest, its body stands; this copy's own pauses %lld ms)\n",
+                     player, quiet, (long long) tick, talking_ms, player, (long long) tick, own_paused_ms);
         return;
     }
     if (h.busy) {
