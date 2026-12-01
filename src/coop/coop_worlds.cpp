@@ -8870,6 +8870,15 @@ static bool CoopWorldsTakeInteriorDecide(const char *name) {
         }
         const int by = at != nullptr ? std::atoi(at) : 0;
 
+        // (coop-sixflake, Jep 11-30: an 'x' entry keeps that door shut on every copy, as a refused door: a row whose scripted presses go
+        // on past its one split (test_sixsplit's split-in-join) no longer walks player 1 in after it, which took the host out of its group
+        // in the middle of a joiner's catch-up, 3 reds in 52)
+        if (at != nullptr && *at == 'x') { // (and every door after it: the list stays on it)
+            std::fprintf(stderr, "worlds: test: this door stays shut (DC_WORLDS_TEST_DOOR_BY)\n");
+            doorgate::g_refused = true;
+            g_town_starter = 1;
+            return false;
+        }
         if (by >= 1 && by <= coop::kMaxPlayers) {
             used++;
             g_town_starter = by;
