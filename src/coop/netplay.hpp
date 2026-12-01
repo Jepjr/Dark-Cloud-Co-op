@@ -140,6 +140,7 @@ void NetplayTakeAnswerPress(int player, std::uint16_t buttons); // coop-hookpads
 int  NetplayPairPartner(); // coop-stayer36b (step 3): the player the pair layer steps as its partner (2 unless another links first)
 std::uint8_t NetplayGone();               // coop-starleave: the players out by a members command (a leave, a drop, a quit), not back
 void NetplayGoneTake(std::uint8_t gone); // coop-starleave: a star joiner's, with the town's state set
+bool NetplayStarJoiner();    // B seat runs, G2: a joiner whose link's pair partner is another player (its way back the host's star take-back)
 bool NetplayPairPartnerIn(); // coop-starleave: the pair partner's copy still in the lockstep's set (a leaver's body goes, as a seat's)
 void NetplayPairPartnerTake(int player); // coop-stayer36b (step 3): a star joiner: the host's word with its state set
 bool NetplaySeatPlays(int player);

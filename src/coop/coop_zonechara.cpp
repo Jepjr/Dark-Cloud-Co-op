@@ -195,7 +195,7 @@ bool ZoneForceMetByOther(RS_STACKDATA *stack, int chara) {
                      (int) UserStatus->cur_floor, chara, Name(chara), table, table == chara ? "agree" : "DIFFER");
     }
     if (others > 0 && CoopWorldsApart() && PromptApartOtherMember() == chara) {
-        std::fprintf(stderr, "coop-zone: forcefloor: player %d plays %d (%s) elsewhere%s: it counts as playing it here\n", coop::OtherOf(CoopWorldsSelf()), // sixlint: apart the other end of the two-copy link (wave 4's)
+        std::fprintf(stderr, "coop-zone: forcefloor: player %d plays %d (%s) elsewhere%s: it counts as playing it here\n", NetplayWorldsPeer(), // (apart: the link's other end, any player 1-6; OtherOf said 2)
                      chara,
                      Name(chara), CoopWorldsForceComing() == chara ? " (on its way onto this floor)" : "");
     }
@@ -468,7 +468,7 @@ void TestDown(int who, const char *op) {
 }
 
 void Members(char *out, size_t size) {
-    std::snprintf(out, size, "p1 %d p2 %d", ActorChara(0), ActorChara(1));
+    std::snprintf(out, size, "p1 %d p2 %d", ActorChara(0), ActorChara(TestJoinerPlayer() - 1)); // (test lines: p2 is the joiner, any seat)
 }
 
 void RunForce(int zone) {
@@ -557,7 +557,7 @@ bool RunOp(const std::string &op) {
     char path[16] = {};
     int  chara = -1;
 
-    if (std::sscanf(op.c_str(), "p%d:%15[a-z]:%d", &player, path, &chara) == 3) {
+    if (std::sscanf(op.c_str(), "p%d:%15[a-z]:%d", &player, path, &chara) == 3 && (player = TestSeatOf(player)) > 0) { // (B seat runs: at this run's seats)
         std::fprintf(stderr, "coop-test: zone op %s: player %d's %s pick of %d (%s) at link tick %lld\n", op.c_str(), player, path, chara, Name(chara),
                      (long long) NetplayLinkTick());
         if (std::strcmp(path, "radial") == 0) {
@@ -625,7 +625,7 @@ bool RunOp(const std::string &op) {
     }
     // coop-swapcombo part 3: swing:<N> starts player N's attack on every copy on this tick (player 1's as his Cross does,
     // ToanKey_On for Toan; player 2's as her Cross does, StartAttack), so the next op asks mid-swing.
-    if (std::sscanf(op.c_str(), "swing:%d", &player) == 1) {
+    if (std::sscanf(op.c_str(), "swing:%d", &player) == 1 && (player = TestSeatOf(player)) > 0) { // (at this run's seats)
         if (player == 1 && UserStatus->cur_chara == CHARA_TOAN) {
             ToanKey_On();
         } else if (player == 2) { // sixlint: the zone test's ops name players 1 and 2
@@ -669,11 +669,11 @@ bool RunOp(const std::string &op) {
         }
         return true;
     }
-    if (std::sscanf(op.c_str(), "down:%d", &player) == 1) {
+    if (std::sscanf(op.c_str(), "down:%d", &player) == 1 && (player = TestSeatOf(player)) > 0) {
         TestDown(player, op.c_str());
         return true;
     }
-    if (std::sscanf(op.c_str(), "downasked:%d:%d", &player, &chara) == 2) {
+    if (std::sscanf(op.c_str(), "downasked:%d:%d", &player, &chara) == 2 && (player = TestSeatOf(player)) > 0) {
         g_test.down_who = player;
         g_test.down_after = chara;
         g_test.down_up = -1;
@@ -795,14 +795,14 @@ static void TestFloorForce() {
                      start_script ? "the start script" : "first play", CoopWorldsApart() ? coop::OwnPlayer().n() : 1, (int) UserStatus->cur_chara);
         RunForce(zone);
         std::fprintf(stderr, "coop-test: forcefloor: after the force: this copy's player plays %d; the members' record p1 %d p2 %d at link tick %lld\n",
-                     (int) UserStatus->cur_chara, Member(0), Member(1), (long long) NetplayLinkTick());
+                     (int) UserStatus->cur_chara, Member(0), Member(TestJoinerPlayer() - 1), (long long) NetplayLinkTick()); // (p2: the joiner, any seat)
         return;
     }
     // (then once, linked together on it with the partner's body loaded: who plays what, both copies alike)
     if (!CoopWorldsApart() && CurBody().loaded_chara >= 0 && (CurOwn().choice < 0 || CurOwn().choice == CurBody().loaded_chara)) {
         done = true;
         std::fprintf(stderr, "coop-test: forcefloor: together on the fenced floor: p1 plays %d, p2 plays %d; the members' record p1 %d p2 %d at link tick %lld\n",
-                     ActorChara(0), ActorChara(1), Member(0), Member(1), (long long) NetplayLinkTick());
+                     ActorChara(0), ActorChara(TestJoinerPlayer() - 1), Member(0), Member(TestJoinerPlayer() - 1), (long long) NetplayLinkTick()); // (p2: the joiner)
     }
 }
 

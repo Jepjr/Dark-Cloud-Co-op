@@ -324,8 +324,11 @@ int OwnBodyChara(int game_chara) {
         chara = game_chara;
     } else if (self == PartnerPlayer()) {
         chara = g_bodies[PlayerSlot(self + 1)].loaded_chara; // (the partner body, its own slot: coop-p12sweep2)
-    } else if (GamePlayer() < 0 && self == 1) {
-        chara = TownPlayerMember(); // (her copy apart off a floor: the game's Toan stands in, her town body is co-op's)
+    } else if (GamePlayer() < 0 && (Mutated("presence_town_two_only") ? self == 1 : self >= 1)) {
+        // (her copy apart off a floor: the game's Toan stands in, her town body is co-op's. B seat runs, G2: any joiner's copy, players 2-6 (its own
+        // town member, TownPlayerMember); it was player 2's alone, so player 3 apart in town told the others its stale actor entry: drawn as the
+        // member it had before its pick. DC_COOP_MUTATE=presence_town_two_only (twin): player 2's alone, as before.)
+        chara = TownPlayerMember();
     } else {
         chara = ActorChara(self);
     }
@@ -386,7 +389,7 @@ void MembersHeard(int player, int member) {
     }
     if (say) {
         std::fprintf(stderr, "coop-member: heard word written: player %d's member %d, the partner body's pick %d on player %d's copy\n", player, g_member_of[p],
-                     g_own[PlayerSlot(2)].choice, self + 1);
+                     g_own[PlayerSlot(player)].choice, self + 1); // (its own pick, any player 2-6)
     }
 }
 
@@ -421,7 +424,10 @@ void MembersStateSetApplied() {
 }
 
 void MembersSelfTest() {
-    BodyScope         two(PlayerSlot(2)); // (R3 lane D, Jep 11-28: the partner body's pick and member below are player 2's, slot 1, as always read)
+    // (R3 lane D, Jep 11-28: the partner body's pick and member below are the pair partner's: B seat runs, any player 2-6; they were player 2's by
+    // number, so with the pair partner at 3 the check and its state line read an empty seat's pick)
+    const int         pair = NetplayPairPartner();
+    BodyScope         two(PlayerSlot(pair));
     static int        said_broken[kMaxPlayers + 1] = {-2, -2, -2, -2, -2, -2, -2};
     int *const        said_state = g_said_state;
     static const bool say_states = TestEnvOn("DC_COOP_TEST_MEMBERS");
@@ -440,8 +446,8 @@ void MembersSelfTest() {
     // Player 2's pick is her member: together (apart, her copy's player is the game's own and its pick waits for the merge) and
     // outside a role swap (the partner body is then another's for the scene). coop-menuresident: nor while player 2 is the game's
     // player of a group without player 1 (R3 S9b): her slot then holds the member that was the game's player, hidden, as apart.
-    const bool roles = CoopWorldsRolesSwapping() || g_scene_handover.due != 0 || (ResidentPlayer() == 2 && !Mutated("menu_view_player_one"));
-    const bool pick_off = !CoopWorldsApart() && !roles && g_member_of[1] >= 0 && CurOwn().choice != g_member_of[1];
+    const bool roles = CoopWorldsRolesSwapping() || g_scene_handover.due != 0 || (ResidentPlayer() == pair && !Mutated("menu_view_player_one"));
+    const bool pick_off = !CoopWorldsApart() && !roles && g_member_of[pair - 1] >= 0 && CurOwn().choice != g_member_of[pair - 1];
 
     // Outside a scoped window, the game's player on a floor in play is its member (MemberBodyExpected). Said once a body and member.
     const char *scope = nullptr;
@@ -468,8 +474,9 @@ void MembersSelfTest() {
         shadow = 100 + nowUnitNow;
     }
     // (coop-p12sweep: not through a role swap: a Toan story scene's taker 3-6 holds the old game's player's member in its body for it)
-    for (int p = 2; p < kMaxPlayers && shadow == -2 && !roles; p++) {
-        if (g_member_of[p] >= 0 && ActorChara(p) >= 0 && ActorChara(p) != g_member_of[p]) {
+    // (B seat runs: not the pair partner's, any player 2-6: its body is the partner body's, its pick checked above; it skipped player 2's by number)
+    for (int p = 1; p < kMaxPlayers && shadow == -2 && !roles; p++) {
+        if (p != pair - 1 && g_member_of[p] >= 0 && ActorChara(p) >= 0 && ActorChara(p) != g_member_of[p]) {
             shadow = p * 10 + ActorChara(p);
         }
     }
@@ -497,8 +504,8 @@ void MembersSelfTest() {
                          (long long) NetplayLinkTick());
         }
         if (pick_off) {
-            std::fprintf(stderr, "coop-member: SELF-TEST FAIL player 2's pick %d (%s) is not her member %d (%s) on player %d's copy at link tick %lld\n",
-                         CurOwn().choice, Name(CurOwn().choice), g_member_of[1], Name(g_member_of[1]), Copy(), (long long) NetplayLinkTick());
+            std::fprintf(stderr, "coop-member: SELF-TEST FAIL player %d's pick %d (%s) is not her member %d (%s) on player %d's copy at link tick %lld\n", pair,
+                         CurOwn().choice, Name(CurOwn().choice), g_member_of[pair - 1], Name(g_member_of[pair - 1]), Copy(), (long long) NetplayLinkTick());
         }
     }
     if (say_states && UserStatus != nullptr) {

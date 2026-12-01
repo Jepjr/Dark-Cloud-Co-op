@@ -942,10 +942,16 @@ void StepApartTrade() {
     static int linked_ticks = 0;
 
     linked_ticks = g_apart_traded && !CoopWorldsApart() && NetplayLinkUp() ? linked_ticks + 1 : 0; // (only after a trade across zones: the fidelity row's globals)
-    if (g_apart_traded && !said_together && linked_ticks >= 2 && CurOwn().choice >= 0) {
-        said_together = true;
-        std::fprintf(stderr, "coop-test: apart trade: together again: player 1 plays %d, player 2 plays %d (picked %d), kept %d %d\n", (int) TradeStatus()->cur_chara,
-                     CurBody().loaded_chara, CurOwn().choice, g_member_of[0], g_member_of[1]);
+    if (g_apart_traded && !said_together && linked_ticks >= 2) {
+        // (its "player 2": the joiner, any seat (TestJoinerPlayer); it read player 2's slot and member by number)
+        const int joiner = TestJoinerPlayer();
+        BodyScope body(PlayerSlot(joiner));
+
+        if (CurOwn().choice >= 0) {
+            said_together = true;
+            std::fprintf(stderr, "coop-test: apart trade: together again: player 1 plays %d, player %d plays %d (picked %d), kept %d %d\n",
+                         (int) TradeStatus()->cur_chara, joiner, CurBody().loaded_chara, CurOwn().choice, g_member_of[0], g_member_of[joiner - 1]);
+        }
     }
     // coop-rc3misc (rc3 landing red, PC-02 loaded: 46 s, no 'together'): the escape goes to the town the other went to, after he is
     // heard there (his town loaded, its first visit's mark sent before that word). Escaping on her own clock, a slow town load of

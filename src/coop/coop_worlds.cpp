@@ -1438,8 +1438,7 @@ void SendPresence() {
     // coop-six6 (C3, the floor rejoin): a player past 2 is taken back into its group's running lockstep (the host's star join), which no pick
     // join cuts in on: its own entrance on the floor plays out first (it was taken back 274 ticks into its 285, the rest under the join's black,
     // so its entrance ran longer than anyone's). DC_WORLDS_MUTATE=star_back_mid_arrival (twin): ready in it, as before.
-    // sixlint: the link's star join (players past the pair join's player 2: netplay_link peers)
-    if (ready && coop::LinkedAs().n() >= 3 && mode == GAME_MODE_DUNGEON && coop::ArrivalOwnShown() > 0 && !Mutated("star_back_mid_arrival")) {
+    if (ready && NetplayStarJoiner() && mode == GAME_MODE_DUNGEON && coop::ArrivalOwnShown() > 0 && !Mutated("star_back_mid_arrival")) {
         ready = false;
     }
     // coop-samewalk (same rules, group 6; Jep: one rule for every player): a player past 2 whose own arrival on the group's floor is under way
@@ -1449,8 +1448,7 @@ void SendPresence() {
     // own floor is quiet, as before. DC_NETPLAY_MUTATE=star_back_cut_stands (twin): not ready till its arrival ends, as C3 had it.
     // (under way: its own screen is showing it now, ArrivalOwnShown; the latch stays after the arrival ends, and one that has played out is
     // stood at its walker spot as before)
-    // sixlint: the link's star join (players past the pair join's player 2: netplay_link peers)
-    const bool pick_joining = coop::LinkedAs().n() >= 3 && mode == GAME_MODE_DUNGEON && CoopWorldsArrivalCut() && coop::ArrivalOwnShown() > 0 &&
+    const bool pick_joining = NetplayStarJoiner() && mode == GAME_MODE_DUNGEON && CoopWorldsArrivalCut() && coop::ArrivalOwnShown() > 0 &&
                               !NetplayMutated("star_back_cut_stands");
 
     if (pick_joining) {
@@ -3708,7 +3706,11 @@ std::uint8_t StarTargets(std::int32_t what, int except) {
     std::uint8_t to = NetplayApartFromHost();
 
     if (g_state.apart) {
-        to &= (std::uint8_t) ~PlayerBit(2); // (hers goes in the pair's queue, as before)
+        // (the pair's own peer's goes in the pair's queue: any player 2-6, WorldsPeer. B seat runs, G2: it was player 2's bit by number, so a pair
+        // partner past player 2 got each progress twice, by the queue and the fan-out. DC_WORLDS_MUTATE=pair_peer_as_two (twin): player 2's, as before)
+        const int pair_peer = Mutated("pair_peer_as_two") ? 2 : WorldsPeer();
+
+        to &= pair_peer >= 2 && pair_peer <= coop::kMaxPlayers ? (std::uint8_t) ~PlayerBit(pair_peer) : to;
     }
     if (except >= 1 && except <= coop::kMaxPlayers) {
         to &= (std::uint8_t) ~PlayerBit(except);
@@ -4671,6 +4673,14 @@ bool CoopWorldsStarReceive(int player, std::uint32_t magic, const void *data, in
         }
     }
     if (magic != kMagic || size != (int) sizeof(Progress) || !On() || MyRole() != LinkRole::Host || Mutated("star_progress_off")) {
+        return false;
+    }
+    // (B seat runs, G2: the pair's own peer, any player 2-6 (WorldsPeer: peer 0's), has its progress and acknowledgements go the pair's way, as
+    // player 2's do: TakeProgress (by its sender since R3 S9a; a linked host's star case it hands to TakeStarProgress itself) and the pair's
+    // acknowledgement, which clears the pair's queue and the fan-out both. Taken here, a pair partner past player 2 apart with the host (player 2
+    // quit, or the lobby seated it at 3) had its acknowledgements clear only the fan-out: the host's pair queue never emptied and their merge was
+    // held for good ("progress unacknowledged"). DC_WORLDS_MUTATE=pair_peer_as_two (twin): taken here, as before.)
+    if (player == WorldsPeer() && !Mutated("pair_peer_as_two")) {
         return false;
     }
     Progress progress;
@@ -7427,8 +7437,7 @@ bool CoopWorldsMayLink() {
     // coop-samewalk (same rules, group 6): a player past 2 pick joining over its own arrival (its presence said so: ready 2) links once the
     // host has started the link (its state comes in), as player 2's pick join does; the rest of its arrival then plays on every copy from
     // where its screen was (kCmdArrivalWalk). DC_NETPLAY_MUTATE=star_back_cut_stands (twin): MergeReady's rule alone, as before.
-    // sixlint: the link's star join (players past the pair join's player 2: netplay_link peers)
-    const bool star_pick = peer_linking && coop::LinkedAs().n() >= 3 && mode == GAME_MODE_DUNGEON && CoopWorldsArrivalCut() && coop::ArrivalOwnShown() > 0 &&
+    const bool star_pick = peer_linking && NetplayStarJoiner() && mode == GAME_MODE_DUNGEON && CoopWorldsArrivalCut() && coop::ArrivalOwnShown() > 0 &&
                            !NetplayMutated("star_back_cut_stands");
 
     // coop-apartstats: and a word of the other's characters heard (its next presence brings one), unless it has linked.
@@ -12658,7 +12667,20 @@ bool GateToPicker(int script_no) {
     gameTask = GAME_TASK_PLAY;
     g_vote = Vote{};
 
-    if (g_state.apart || !g_state.up || !NetplayConfigured() || coop::g_bodies[coop::PlayerSlot(2)].chara == nullptr) { // (slot 1, as always read; R3 lane D, Jep 11-28)
+    // (B seat runs, G2: alone when no other player's body is on the floor, any player 2-6. It read player 2's body slot alone, so player 1's gate with
+    // player 3 beside him (player 2 quit, or the lobby seated the joiner at 3) went alone: player 3 was never asked to go along. Every copy alike:
+    // the bodies a floor's lockstep steps. DC_WORLDS_MUTATE=gate_alone_two_only (twin): player 2's slot alone, as before.)
+    bool others = false;
+
+    if (Mutated("gate_alone_two_only")) {
+        others = coop::g_bodies[coop::PlayerSlot(2)].chara != nullptr;
+    }
+    for (int p = 2; p <= coop::kMaxPlayers && !others && !Mutated("gate_alone_two_only"); p++) {
+        const int slot = coop::BodySlotOf(p);
+
+        others = coop::g_bodies[slot].chara != nullptr && coop::BodySlotPlays(slot);
+    }
+    if (g_state.apart || !g_state.up || !NetplayConfigured() || !others) {
         std::fprintf(stderr, "worlds: gateflow: this copy (player %d) takes the gate on floor %d alone: to the floor menu\n", Self(),
                      (int) UserStatus->cur_floor + 1);
         std::fflush(stderr);
@@ -16300,6 +16322,7 @@ static bool DoorAfterMergeForTest(int who, float *pos) {
         if (spec == nullptr || std::sscanf(spec, "%d:p%d:%f:%f:%f:%f", &after, &player, &x, &z, &y, &yaw) < 4) {
             after = -1;
         }
+        player = TestSeatOf(player); // (B seat runs: at this run's seats)
     }
     if (after < 0 || fired || who != player || !On() || !g_state.up || g_state.apart || g_state.merges < 1 || g_state.merge_tick < 0 ||
         g_state.tick < g_state.merge_tick + after) {
@@ -16573,7 +16596,7 @@ bool CoopWorldsTestPartnerWarp(float *pos) {
     // coop-warmconvert (WS7 round 4, t-p2-house-cam as warm jobs): a job switch, once a job (its "loaded" on the job's own
     // fixture load, NetplayJobStateFileLoaded). DC_COOP_MUTATE=partnerwarp_job_kept (warm-repeat-selftest -Group mutations-misc
     // -CoopTwin partnerwarp_job_kept): once a process, as before.
-    if (DoorAfterMergeForTest(2, pos)) { // coop-pt1111j
+    if (DoorAfterMergeForTest(TestJoinerPlayer(), pos)) { // coop-pt1111j (the partner: the joiner, any seat)
         return true;
     }
 
@@ -18955,7 +18978,7 @@ void CoopWorldsSimTick() {
     // Jep's Toan left on 2026-10-20, instead of the exit's fade alone.
     static const char *const by = TestEnv("DC_WORLDS_EXIT_BY");
     // coop-dungeonp2: escape2, player 2's menu Escape; coop-menuresident: escapeN, player N's (2-6), each leaving as its own member
-    const int  leaver = by != nullptr && std::strncmp(by, "escape", 6) == 0 && by[6] >= '2' && by[6] <= '6' && by[7] == 0 ? by[6] - '0' : 0;
+    const int  leaver = by != nullptr && std::strncmp(by, "escape", 6) == 0 && by[6] >= '2' && by[6] <= '6' && by[7] == 0 ? TestSeatOf(by[6] - '0') : 0; // (B seat runs: at this run's seats)
     const bool escape = leaver != 0 || (by != nullptr && std::strcmp(by, "escape") == 0);
 
     if (leaver != 0) {

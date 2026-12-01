@@ -4726,7 +4726,7 @@ static void ApartDoorForTest(int mode) {
     const int  at = TestEnvInt("DC_COOP_INDOOR_DOOR_APART", 0);
     const char *spec = TestEnv("DC_COOP_INDOOR_DOOR_APART");
     const char *role_at = spec != nullptr ? std::strstr(spec, ":p") : nullptr;
-    const int  role = role_at != nullptr ? std::atoi(role_at + 2) : 2;
+    const int  role = TestSeatOf(role_at != nullptr ? std::atoi(role_at + 2) : 2); // (B seat runs: at this run's seats)
 
     if (at <= 0 || coop::OwnPlayer().n() != role || Chara == nullptr || Chara->frame == nullptr) {
         return;

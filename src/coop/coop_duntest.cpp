@@ -176,7 +176,7 @@ int Other() {
             }
         }
     }
-    return g_test.who == 1 ? 2 : 1;
+    return g_test.who == 1 ? NetplayPairPartner() : 1; // (B seat runs: player 1's other is its pair partner, any player 2-6; was 2 by number)
 }
 
 // R3 S9c (Jep): the player whose member the game's globals hold on this copy (player 1, or the leader of a group without him on a floor):
@@ -1711,7 +1711,7 @@ static void FrameCacheLine(std::int64_t tick) {
 void DunTestTick(std::int64_t tick) {
     // (R3 lane D, Jep 11-28: the driver's partner reads below, the swap's and the tick line's, are player 2's body, slot 1, as always read; its user's
     // own steps open its own scope, Place's)
-    BodyScope          two(PlayerSlot(2));
+    BodyScope          two(PlayerSlot(TestJoinerPlayer())); // (B seat runs: the joiner's, any seat; 2 without --seat)
     static const char *object = TestEnv("DC_COOP_DUNTEST");
     static int         generation = TestJobGeneration();
 

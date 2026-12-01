@@ -2201,10 +2201,17 @@ bool DrawReadyBox() {
         // (each player's member from the player table; in town player 2's is the town's partner member, which the table has not)
         int member = coop::ActorChara(players[i] - 1);
 
-        if (member < 0 && mode == 2 && players[i] == 2) { // (2: a town, as DrawEntranceOverlays reads 3 a floor)
+        // (B seat runs, G2: the town's partner member is the pair partner's, any player 2-6, and a player with no body here (apart) has the
+        // members' record. It read player 2 alone: a pair partner seated at 3, apart on a floor, was "Player 3 (?)" with no face in the host's
+        // story-arrival box. DC_COOP_MUTATE=ready_row_two_only (twin): player 2's alone, as before)
+        const bool two_only = Mutated("ready_row_two_only");
+
+        if (member < 0 && mode == 2 && players[i] == (two_only ? 2 : NetplayPairPartner())) { // (2: a town, as DrawEntranceOverlays reads 3 a floor)
             member = CoopTownPartnerMember();
         } else if (member < 0 && players[i] == 1) {
             member = mode == 2 || UserStatus == nullptr ? 0 : UserStatus->cur_chara; // (a town's walker is Toan)
+        } else if (member < 0 && !two_only) {
+            member = coop::Member(players[i] - 1);
         }
 
         members[i] = member;

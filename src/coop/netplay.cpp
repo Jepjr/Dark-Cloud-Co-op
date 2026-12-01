@@ -3538,6 +3538,19 @@ int NetplayPairPartner() {
     return g_link.pair_partner;
 }
 
+// B seat runs, G2 (Jep 12-01): whether this copy is a star joiner: a joiner whose link's pair partner is another player (the host's group runs
+// on with it, and its way back is the host's star take-back). The pair partner itself, any player 2-6 (the lobby seated the joiner at 3, or
+// player 2 left first), comes back by the pair's own link, as player 2 does. Apart (the link down) the last link's word stands. It was read
+// by number (player 3 or more): a pair partner at 3 held its ready word through its whole entrance on a floor ("not ready mid-arrival", the
+// star take-back's rule), and the entrance window closed before the merge (test_entrance's follower row at seat 3).
+// DC_NETPLAY_MUTATE=star_joiner_by_number (twin): player 3 or more, as before.
+bool NetplayStarJoiner() {
+    if (NetplayMutated("star_joiner_by_number")) {
+        return g_link.player >= 3; // (the twin: past player 2 by number, as before)
+    }
+    return g_link.player >= 2 && g_link.player <= coop::kMaxPlayers && g_link.pair_partner != g_link.player;
+}
+
 // coop-starleave (Jep 12-01; G17's 3-copy town row: player 2 quit with player 3 in the star, the host heard it, "player 2 is gone (it left)",
 // and player 2's town body stood shown and drawn on the host's and player 3's copies to the end): the pair partner stays the pair partner
 // for the link's life (above), and the bodies' rules (TownBodyPlays, BodySlotPlays, PlayerBodyPlays) played it for that reason alone, while
