@@ -903,10 +903,20 @@ bool CoopTownRoomMenuProjection() {
     return CoopTownDrawsRoomUnderMenu() && !CoopTownP1MenuLive() && !Mutated("roommenu_zoom");
 }
 
+static bool HisMenuRunsLocal(int menu_no); // (below: CoopTownP1MenuOpensLocal's rule)
+
 bool CoopTownMenuOpeningHolds() {
     // coop-stage4 r6: his local menu open: the walk opens nothing more (the overflow's flag stays set till its close).
     if (HisLocalMenu()) {
         return true;
+    }
+    // town36b (12-01: with players 1 and 2 or 3 pressing Triangle on one tick, his menu never opened: the walkers' menus step first, so
+    // theirs had opened that tick and his press, a one-tick edge, was refused here and lost): the half second is for a menu that opens in
+    // the lockstep beside another (its pictures loading alike on every copy). A menu of his that runs local is his copy's own, as each
+    // walker's is theirs, and a walker's opens beside his local one at once (PlayerTownTick's beside): his opens beside theirs the same.
+    // DC_COOP_MUTATE=his_local_menu_waits (twin): it waits (and the press is lost), as before.
+    if (!Mutated("his_local_menu_waits") && HisMenuRunsLocal(goto_menu != 0 ? goto_menu : ED_MENU_BATTLE)) {
+        return false;
     }
     // R3 S11 town (Jep 11-29): every walker's menu in its first half second, players 2-6 by their own records; it read player 2's
     // alone (the default scope). DC_COOP_MUTATE=menu_opening_two_only (twin): player 2's alone, as before.
@@ -1180,15 +1190,20 @@ bool CoopTownShopOpensFor(int player, int kind) {
     return CoopTownHerShopOpens(kind);
 }
 
+// Whether his walk's menu menu_no opens as his copy's own (local), not retail's in the lockstep. (town36b: the opening hold's rule too)
+static bool HisMenuRunsLocal(int menu_no) {
+    const bool retail_only = Mutated("retailmenu_lockstep");
+
+    return !((menu_no != ED_MENU_BATTLE && (!IsShop(menu_no) || retail_only)) || (EdCheckItemOver() != 0 && retail_only) || !HisLocalOn() || !Allowed() || PlayerInMenu(1));
+}
+
 bool CoopTownP1MenuOpensLocal(int menu_no) {
     // coop-p1parts: a keeper's talk of hers the merge carried: her shop, not his (its goto_menu runs in the town's own walk on every copy).
     if (IsShop(menu_no) && CoopTownSwapDeferred() && CoopTownHerShopOpens(menu_no)) {
         std::printf("coop-townmenu: the carried talk's shop is hers: it waits for the swap\n");
         return true;
     }
-    const bool retail_only = Mutated("retailmenu_lockstep");
-
-    if ((menu_no != ED_MENU_BATTLE && (!IsShop(menu_no) || retail_only)) || (EdCheckItemOver() != 0 && retail_only) || !HisLocalOn() || !Allowed() || PlayerInMenu(1)) {
+    if (!HisMenuRunsLocal(menu_no)) {
         // coop-menuaudit (diagnostic): retail's town menu while linked (the lockstep's, beside local menus)
         if (NetplayPartnerLinked()) {
             std::printf("coop-menuaudit: retail's town menu %d opens while linked at link tick %lld (linked %d, allowed %d, local %d, in menu %d/%d, overflow %d, indoors %d)\n",
