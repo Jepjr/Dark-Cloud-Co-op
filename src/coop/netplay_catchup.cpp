@@ -1053,6 +1053,13 @@ bool CatchLost() {
         return false;
     }
 
+    // coop-joinreroute (Jep 12-01): a star join the host gave up (its leave from its group, StarJoinsRestartForHostLeave) is taken again under the
+    // host's same session (his link never went down): this copy forgets that session as the one it last linked with, or the pieces of its join again
+    // were dropped as that link's lingering ones ("a piece dropped unread: Hello not heard", 400+ ticks, the join never done).
+    // DC_NETPLAY_MUTATE=gave_up_session_kept (twin): kept, as before.
+    if (LinkPeer().peer_gave_up && g_link.player != 1 && !NetplayMutated("gave_up_session_kept")) {
+        LinkPeer().last_peer_session = 0;
+    }
     Close(LinkPeer().peer_gave_up ? "the other copy gave up the catch-up" : LinkPeer().peer_left ? "the other copy left during the catch-up"
                                                                                         : "the other copy stopped answering during the catch-up");
     g_catch.active = false;

@@ -3807,6 +3807,8 @@ bool NetplayStarHostLeaves() {
     }
     g_link.hostless = left;
     MembersChange(CopyBit(1), g_link.tick);
+    g_test_split_tick = g_link.tick; // (tests, coop-joinreroute: the host's own leave is a split for DC_NETPLAY_TEST_JOIN_AFTER_SPLIT too)
+    StarJoinsRestartForHostLeave(); // coop-joinreroute: a join still catching up starts again, from his lone lockstep
     std::fprintf(stderr, "netplay: star: this copy (player 1) left its group (a split): it plays on alone from tick %lld, linked, relaying the copies "
                          "%02x as a group of their own [link tick %lld]\n",
                  (long long) g_link.tick, (unsigned) left, (long long) g_link.tick);

@@ -1298,6 +1298,7 @@ extern Catch g_catch;
 bool StarJoinWant(int from);
 void StarJoinRecord(std::int64_t tick);
 void StarJoinServe();
+void StarJoinsRestartForHostLeave(); // coop-joinreroute
 void StarJoinFrameStart();
 void StarJoinRecordCommand(int player, const NetCommand &command, std::int64_t tick);
 bool StarJoinSwapIn(int from);

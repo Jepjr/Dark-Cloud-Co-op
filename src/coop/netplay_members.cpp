@@ -264,7 +264,17 @@ NetCommand MembersOutCommand(int player) {
 // lockstep's source alone (player 1, or the host-less group's leader). DC_NETPLAY_MUTATE=members_any_sender (twin): from anyone.
 void MembersCommandApply(int player, const NetCommand &command, std::int64_t tick) {
     // (the host-less group's: its lowest player once the players this takes out are out (R1: a member's quit, stamped by its next source))
-    const int source = g_link.hostless != 0 ? HostlessLowest((std::uint8_t) (g_link.hostless & ~(command.b & 0x3F))) : 1;
+    // coop-joinreroute (Jep 12-01): the host's own lone lockstep beside his host-less group (his set at this tick holds him and none of the group)
+    // has him as its source. It took the group's leader there too: once his group left him (his door), his lone lockstep's join command (a joiner
+    // taken in after it) was refused on his copy and taken on the joiner's, which waited for his pads for good. DC_NETPLAY_MUTATE=
+    // members_source_group (twin): the group's leader there too, as before.
+    const std::uint8_t set = CopiesAt(tick);
+    // (as before: with a host-less group the group's leader, else player 1; the one exception: the host's lone lockstep beside that group, player
+    // 1 in its set and no member of the group: player 1)
+    const bool         host_alone = g_link.hostless != 0 && (set & CopyBit(1)) != 0 && (set & g_link.hostless) == 0 && !NetplayMutated("members_source_group");
+    // (only his own commands there: the group's leader's command that takes him back into the group, met on his copy while its set is still
+    // his alone, stays the leader's)
+    const int          source = g_link.hostless != 0 && !(host_alone && player == 1) ? HostlessLowest((std::uint8_t) (g_link.hostless & ~(command.b & 0x3F))) : 1;
 
     if (player != source && !NetplayMutated("members_any_sender")) {
         std::fprintf(stderr, "netplay: members: player %d's change of the copies at tick %lld is not the source's (player %d): not taken\n", player,

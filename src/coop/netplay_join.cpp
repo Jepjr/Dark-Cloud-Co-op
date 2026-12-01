@@ -893,7 +893,7 @@ bool StarJoinWant(int from) {
         bool                all_in = true;
 
         for (int q = 3; q <= std::atoi(after); q++) {
-            all_in = all_in && (MembersNow() & CopyBit(q)) != 0;
+            all_in = all_in && ((MembersNow() | g_link.hostless) & CopyBit(q)) != 0; // (coop-joinreroute: or in the host-less group he relays)
         }
         in_from = !all_in ? -1 : in_from >= 0 ? in_from : g_link.tick;
         static int said = 0;
@@ -919,6 +919,17 @@ bool StarJoinWant(int from) {
     }
     if (!(StarJoinerAllowed(p) || back) || (MembersNowAndNext() & CopyBit(p)) != 0 || (StarJoinAny() && NetplayMutated("star_joins_one")) ||
         g_catch.active || g_link.resync_tick >= 0 || !NetplayCatchupSetting() || !SnapshotJoinHere() || NetplayMutated("star_join_waits")) {
+        // (coop-joinreroute: which of these holds a join back, said once each time it changes)
+        static int said[coop::kMaxPlayers + 1] = {};
+        const int  why = (!(StarJoinerAllowed(p) || back) ? 1 : 0) | ((MembersNowAndNext() & CopyBit(p)) != 0 ? 2 : 0) | (g_catch.active ? 4 : 0) |
+                        (g_link.resync_tick >= 0 ? 8 : 0) | (!NetplayCatchupSetting() ? 16 : 0) | (!SnapshotJoinHere() ? 32 : 0);
+
+        if (p >= 1 && p <= coop::kMaxPlayers && said[p] != why + 1) {
+            said[p] = why + 1;
+            std::fprintf(stderr, "netplay: star: player %d's join not taken now (not allowed %d, in the set %d, a catch-up here %d, a resync %d, catch-up off %d, "
+                                 "no snapshot here %d) [link tick %lld]\n", p, why & 1, (why >> 1) & 1, (why >> 2) & 1, (why >> 3) & 1, (why >> 4) & 1,
+                         (why >> 5) & 1, (long long) g_link.tick);
+        }
         return false;
     }
     g_sjs[from].want = true;
@@ -1385,6 +1396,38 @@ void StarJoinServeOne(StarJoin &sj);
 namespace netplay_internal {
 
 // After each lockstep tick (the host): each join begun, served, closed.
+// coop-joinreroute (Jep 12-01; test_sixsplit's split-in-join reds 20:22/20:53): the host leaving its group (his door, a floor's gate: NetplayStarHostLeaves)
+// while a star join is still catching up gives that join up and has it start again at once. Its recording and replay were of the group's lockstep
+// he was in; from his leave they are his lone lockstep's, which the joiner's replay cannot step alike (its copy apart with its own player, every
+// apart rule that reads it parting from his: the joinreroute notes), and he named its J into that lone lockstep while its replay took the
+// host-less group's leader as the source: the joiner stood alone for good. Now it is told the catch-up was given up (the Leave's kLeaveGaveUp:
+// its copy closes the catch-up, as any given up), and its next Hello is a fresh join, served from his lone lockstep where he is, as a join
+// begun a moment later is. Only the joiner waits (its join again, a few seconds); nobody already playing does. DC_NETPLAY_MUTATE=
+// join_kept_through_host_leave (twin): the join goes on into his lone lockstep, as before.
+void StarJoinsRestartForHostLeave() {
+    if (g_link.player != 1 || NetplayMutated("join_kept_through_host_leave")) {
+        return;
+    }
+    for (StarJoin &sj : g_sjs) {
+        if (!sj.on || sj.ctx == nullptr || sj.last_sent || sj.back) {
+            continue;
+        }
+        const int player = sj.player;
+        {
+            PeerScope  peer(sj.peer);
+            CatchScope scope(*sj.ctx);
+            Busy       leave{kLeaveMagic, (std::uint32_t) g_link.player, g_link.session, kLeaveGaveUp};
+
+            for (int i = 0; i < 3; i++) {
+                LinkSend(&leave, sizeof leave);
+            }
+        }
+        std::fprintf(stderr, "netplay: star: player %d's join was still catching up as this copy (player 1) left its group: given up, it joins again "
+                             "from this copy's lockstep [link tick %lld]\n", player, (long long) g_link.tick);
+        StarJoinEnd(sj, "the host left its group in its catch-up: it joins again", false);
+    }
+}
+
 void StarJoinServe() {
     if (g_link.player == 1 && g_link.hostless != 0) {
         HostlessWatch(); // coop-six wave 4 (the host-less group, H4)
