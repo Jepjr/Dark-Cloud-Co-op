@@ -1414,6 +1414,24 @@ void ReceivePass(std::chrono::steady_clock::time_point pass_from) {
             continue;
         }
 
+        // coop-v03pt2-g13c (G13, HIGH: "any player 3-6 quitting drops player 2"): the host read every datagram from a sender the socket does not
+        // know as peer 0's, player 2's (the one peer a link had before the star). A player 3-6 closing its game says its Leave (the star lets it
+        // go, its address with it), then its leaving on the worlds channel, resent for a second: those came from an address no peer had any
+        // more and were player 2's "leaving": the host dropped player 2, who played on. Once peer 0's address is set, a datagram from an
+        // address none of the host's peers has names no player: dropped (said once a sender). A Hello still comes in: it is how a player
+        // joins or comes back from a new address (the star's slot, or peer 0's answer learns it), and the lobby's messages above keep their
+        // own senders. A joiner hears only the host (peer 0) and is as before. DC_NETPLAY_MUTATE=stranger_as_peer0 (twin): read as peer 0's.
+        if (g_link.player == 1 && g_rx_from_peer < 0 && NetSocketPeerSet(0) && magic != kNetplayHelloMagic && !NetplayMutated("stranger_as_peer0")) {
+            static std::string said;
+            const std::string  sender = NetSocketSenderText();
+            if (said != sender) {
+                said = sender;
+                std::fprintf(stderr, "netplay: a datagram from %s, which no player has (magic %08x): it names nobody, dropped [link tick %lld]\n",
+                             sender.c_str(), (unsigned) magic, (long long) g_link.tick);
+            }
+            continue;
+        }
+
         // coop-six wave 4 (4g, W4): the host: a worlds progress (or its acknowledgement) from a joiner past player 2, whose worlds layer names
         // itself by its role (player 2: Settings().netplay) where the link names it by its player: taken as that player's (CoopWorldsStarReceive).
         // (coop-mainreds: peer 0 too, since coop-stayer36b2 gives it to a player past 2 apart where player 2 plays elsewhere: player 3's call from

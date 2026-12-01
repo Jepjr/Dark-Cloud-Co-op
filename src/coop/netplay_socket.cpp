@@ -529,6 +529,21 @@ const char *NetSocketPeerTextOf(int peer) {
 }
 
 // coop-six wave 3: which peer the datagram NetSocketReceive last gave came from (its address, or its SteamID), -1 none of them.
+bool NetSocketPeerSet(int peer) {
+    return PeerIndexOk(peer) && (g_peers[peer].steam != 0 || g_peers[peer].udp.address != 0);
+}
+
+const char *NetSocketSenderText() {
+    static char text[40];
+    if (g_from_steam != 0) {
+        std::snprintf(text, sizeof text, "steam:%llu", (unsigned long long) g_from_steam);
+    } else {
+        const auto *bytes = (const unsigned char *) &g_from.address;
+        std::snprintf(text, sizeof text, "%u.%u.%u.%u:%u", bytes[0], bytes[1], bytes[2], bytes[3], (unsigned) NetOrder(g_from.port));
+    }
+    return text;
+}
+
 int NetSocketSenderPeer() {
     for (int i = 0; i < kNetSocketPeers; i++) {
         const PeerAddr &p = g_peers[i];

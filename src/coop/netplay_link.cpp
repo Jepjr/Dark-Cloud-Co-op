@@ -1746,6 +1746,13 @@ bool Open() {
             // resent till acknowledged (at most 1 s), so a copy apart hears it as a linked one hears the Leave above.
             // (Not a test's end on its --frames budget: no player left there.)
             if (g_link.started && (g_link.up || CoopWorldsApart()) && !dc::app::GameFrameBudgetSpent()) {
+                // coop-v03pt2-g13c test hook (DC_NETPLAY_TEST_WORLDS_LEFT_LATE_MS=N): the worlds' word N ms after the Leave, as a loaded PC's
+                // came: the host has let this copy go and forgotten its address by then, so every word of it is a stranger's there
+                if (const int late = TestEnvInt("DC_NETPLAY_TEST_WORLDS_LEFT_LATE_MS", 0); late > 0) {
+                    std::fprintf(stderr, "netplay: test: this copy's worlds leaving word waits %d ms after its Leave\n", late);
+                    std::fflush(stderr);
+                    std::this_thread::sleep_for(std::chrono::milliseconds(late));
+                }
                 CoopWorldsSayLeft(false, 2, 1000);
             }
             CatchReceiverStopAtExit(); // coop-quitcrash

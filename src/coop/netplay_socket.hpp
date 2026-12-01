@@ -41,6 +41,9 @@ const char *NetSocketPeerTextOf(int peer);
 // coop-six wave 3: the peer the datagram NetSocketReceive last gave came from (by its address or SteamID), -1 none of
 // this socket's peers (a Hello from a copy not yet learnt, a STUN or Steam code's sender).
 int NetSocketSenderPeer();
+// coop-v03pt2-g13c: peer's address is set (a UDP address or a Steam id); the last datagram's sender as text (its address or Steam id)
+bool        NetSocketPeerSet(int peer);
+const char *NetSocketSenderText();
 
 // coop-six wave 3 (T5): the sender of the datagram NetSocketReceive last gave becomes peer `peer` (1 up: a star host's joiner
 // past the first, learnt by its Hello whether peer 0 was named or learnt). Its address as text.
