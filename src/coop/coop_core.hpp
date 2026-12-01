@@ -273,6 +273,8 @@ inline PlayerOwn &CurOwn() {
 int SeatMember(int player);
 // coop-six6: whether body slot stands on this floor for the others' walls and keep-apart (the partner's as her step began)
 bool BodyStands(int slot);
+// coop-p12sweep5: the one ring effect's step, once a floor tick (CoopStep; coop_combat.cpp).
+void RingEffectStep();
 // coop-sixlintdown (Jep 11-24, same rules for everyone): whether body slot (1-5: players 2-6) plays on this copy: the one test every
 // per-body loop reads (coop_core.cpp).
 bool BodySlotPlays(int slot);

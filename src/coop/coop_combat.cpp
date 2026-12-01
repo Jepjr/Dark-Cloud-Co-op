@@ -2888,6 +2888,12 @@ void StepAttack() {
 
 // Flies the partner's shots: CSHOT::step's flight and test (checkCollision against monsters and walls,
 // two units round), then a hit where one strikes. Its thrown items fly here too.
+void RingEffectStep() {
+    if (g_ring.loaded) {
+        g_ring.effect.Step();
+    }
+}
+
 void StepShots() {
     CheckFloor();
     StepChargeLight(); // v03pt-b
@@ -2900,7 +2906,9 @@ void StepShots() {
     StepThrows();
     StepKills();
 
-    if (g_ring.loaded && BodyPlayer() == 2) { // sixlint: once a tick (the one ring effect, on the first body's step)
+    // (coop-p12sweep5: the one ring effect steps once a floor tick in CoopStep, RingEffectStep; the twin once_on_body_two: here, on player 2's
+    // body's step alone, as before)
+    if (g_ring.loaded && Mutated("once_on_body_two") && BodyPlayer() == 2) {
         g_ring.effect.Step();
     }
 

@@ -1425,11 +1425,11 @@ void Walk() {
     }
     picking = StepUsePrompt(me, pad) || picking; // coop-p2prompt: her chest's or gate's prompt holds her, the game plays on (coop-six: any body's)
     picking = DoorRefusing(me) || picking;       // coop-skeldoor: her wrong item's refusal at a key door holds her
-    if (partner_body) {
-        StepPrompt();   // coop-party: the player's member as on the floor (the swap question steps in MenuTick)
-        StepSwap(pad);  // coop-party
-    } else if (!Mutated("wheel_two_only")) {
-        StepSwap(pad); // coop-six6: players 3-6's L3 swap, as hers (StepPrompt is the tick's, once: the partner body's walk)
+    if (partner_body && Mutated("once_on_body_two")) {
+        StepPrompt(); // (the twin: on player 2's body's walk alone, as before: CoopStep steps it now)
+    }
+    if (partner_body || !Mutated("wheel_two_only")) {
+        StepSwap(pad); // coop-party (coop-six6: players 3-6's L3 swap, as hers)
     }
 
     bool hurt = StepHurt(); // coop-p2hurt: a blow's flinch or knockdown holds her until it has played
@@ -3380,6 +3380,14 @@ void CoopStep(bool playing) {
     }
     NewFloorCheck();     // coop-party
     StepSeatBodies(playing); // coop-six wave 2c: players 3-6's bodies (test seats only)
+    // coop-p12sweep5 (the class "player 2's body alone"): what is the floor tick's own, once (StepPrompt: the game's player's member and the item
+    // sheet's reload after a scene; the one ring effect's step), on every copy every tick of play, whatever bodies walk: it ran inside player 2's
+    // body's walk alone (with player 3 the host's pair partner, or player 2 off the floor, the reload never came and a ring player 3 cast stood
+    // still). DC_COOP_MUTATE=once_on_body_two (twin): player 2's body's walk alone, as before.
+    if (playing && UserStatus != nullptr && !Mutated("once_on_body_two")) {
+        StepPrompt();
+        RingEffectStep();
+    }
 
     // R3 S2b (Jep 11-28, same rules for everyone): the pair partner's body's own step (its presence, pick, walk, hand and camera), then the
     // floor's own inventory step. That ran at the end of the pair partner's step, so any of its early ends skipped it: with player 2 the
