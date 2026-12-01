@@ -2557,6 +2557,10 @@ void StepBodyModel(int player, bool shown) {
     }
 }
 
+// coop-pairdesync: the seat whose copy comes into the lockstep this step (its body loads afresh on every copy: StepSeatBodies), else 0
+int g_seat_enters = 0;
+COOP_LOCAL(g_seat_enters, "a call's: the seat entering during its own step, 0 after it");
+
 void StepSeatBody(int player, bool playing) {
     BodyScope scope(player - 1);
 
@@ -2584,7 +2588,7 @@ void StepSeatBody(int player, bool playing) {
     }
     static int loads[kMaxPlayers + 1] = {};
 
-    if (CurBody().chara == nullptr || CurBody().loaded_chara != chara || BlockEmpty()) {
+    if (CurBody().chara == nullptr || CurBody().loaded_chara != chara || BlockEmpty() || g_seat_enters == player) {
         if (!Load(chara)) {
             CurBody().loaded_chara = -1;
             return;
@@ -3026,7 +3030,19 @@ void StepSeatBodies(bool playing) {
             // scope: a scope of the resident's slot is the body-read lint's "resident's body", Jep 11-28)
             g_bodies[PlayerSlot(player)].visible = false;
         } else if (NetplaySeatPlays(player)) {
+            // coop-pairdesync (DCO-484's OUT OF SYNC, and every star join of a seat into a slot that held a body before): a seat coming into
+            // the lockstep loads its body on the copies that had none in its slot (the joiner's, the others that never stepped it), but the
+            // host of a pair's state kept the body its slot held (a fixture's partner, a player who left): no load there, its record went on
+            // (its motion, its down) where every other copy's started fresh, and they parted within the first compare. Now every copy loads
+            // it afresh on the tick the schedule brings it in. DC_COOP_MUTATE=seat_entry_keeps_body (twin): the held body kept, as before.
+            // (its record's member kept: the load's own place rule, "loaded again on its floor", is then every copy's alike)
+            if (NetplaySeatEnters(player) && !Mutated("seat_entry_keeps_body")) {
+                g_seat_enters = player;
+                std::fprintf(stderr, "seats: player %d comes into the lockstep at link tick %lld: its body loads afresh on every copy\n", player,
+                             (long long) NetplayLinkTick());
+            }
             StepSeatBody(player, playing);
+            g_seat_enters = 0;
         }
     }
     // coop-six6 test hook (DC_COOP_TEST_SEAT_HURT=<player>:<life>[,<player>:<life>...]): once, at link tick 120 or after, each named player's

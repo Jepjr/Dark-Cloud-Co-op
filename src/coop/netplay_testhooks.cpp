@@ -378,6 +378,17 @@ void TestMenuPresses() {
     // a press at clock 10 opened her menu before it and the loaded game was not the saved one: town-both, 2026-11-01).
     if (g_test_epoch == 0 || g_test_epoch_resyncs != g_link.resyncs || g_catch.active || StateFileLoadPending()) {
         start = -1;
+        // coop-pairdesync (DCO-484's OUT OF SYNC, 1 in 6 on main: player 2's star join while player 3 lay down by the row's DC_COOP_TEST_DOWN): with
+        // DC_COOP_MENUPRESS_FROM_LOCKSTEP=link the clock is the link's own tick numbers, every copy's alike, and a star joiner's replay steps
+        // the host's ticks by those numbers; but here it stood at -1 through the replay, so every test hook keyed on it that changes the game
+        // (a body knocked down, water to 0, a monster put by a body) fired on the host's copies and never in the joiner's replay: the join's
+        // state set covered what came before its own tick, and a hook's tick between it and J was the joiner's alone to miss (player 3 down
+        // at 780 on the group's copies, up on the joiner's: stage 2 parted from 781). The replay counts the clock by its replayed tick now;
+        // its presses stay unpressed (they are in the recorded pads). DC_NETPLAY_MUTATE=press_clock_stops_in_replay (twin): -1, as before.
+        if (static const bool from_link = TestEnvIs("DC_COOP_MENUPRESS_FROM_LOCKSTEP", "link");
+            from_link && g_catch.active && NetplayReplaying() && !NetplayMutated("press_clock_stops_in_replay")) {
+            g_test_press_since = g_link.tick;
+        }
         return;
     }
     // coop-presshook: a star joiner (it joined the group's running lockstep by catch-up, its own EnterLockstep at its J) counts on the

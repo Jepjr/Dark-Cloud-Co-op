@@ -138,6 +138,7 @@ void NetplayTakeAnswerPress(int player, std::uint16_t buttons); // coop-hookpads
 int  NetplayPairPartner(); // coop-stayer36b (step 3): the player the pair layer steps as its partner (2 unless another links first)
 void NetplayPairPartnerTake(int player); // coop-stayer36b (step 3): a star joiner: the host's word with its state set
 bool NetplaySeatPlays(int player);
+bool NetplaySeatEnters(int player); // coop-pairdesync: player's copy comes into the lockstep at this tick (the schedule's, every copy alike)
 // coop-six6reds: this copy makes player's pad (its own player, or a test seat it plays: DC_COOP_TEST_SEATS), the pad the lockstep carries
 bool NetplayCopyMakesPad(int player);
 // coop-six5 F0b: player p's steer row (its own copy's camera yaw as its stick was read), as the copies agreed on it; kInputNoSteer: none.

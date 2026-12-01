@@ -3574,6 +3574,15 @@ bool NetplaySeatPlays(int player) {
     return SeatsOn() && g_seats.owner[player] != 0;
 }
 
+// coop-pairdesync: player's copy comes into the lockstep's copies at this tick (it was not in them at the tick before), by the schedule: every
+// copy alike, a joiner's replay too (its set is the group's: MembersTakeRecorded).
+bool NetplaySeatEnters(int player) {
+    if (!g_link.up || player < 2 || player > coop::kMaxPlayers) {
+        return false;
+    }
+    return (CopiesAt(g_link.tick) & CopyBit(player)) != 0 && (CopiesAt(g_link.tick - 1) & CopyBit(player)) == 0;
+}
+
 // coop-menushut: netplay.hpp. Its controller as read now (OwnInput), not the recording's routed pad: a catch-up recording alone
 // (the leave checkpoint's) records the world's ticks, and under a held world's menu its routed pad is not this tick's.
 bool NetplayAloneMenuPad(int player, InputPadState &out) {
