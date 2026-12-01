@@ -2,13 +2,13 @@
 target tools/kazarov/include/platform/input.hpp
 base tools/kazarov/include/platform/input.hpp
 from 3a686a9eb43590719f91ad5dbd470ee65e3ecfc2
-to ac2c34f6ca8758aee642f2d45e1532597dc1d944
+to 204c3ddfff4b668552641a21d337128dbf11661a
 @@ -24,1 +24,4
 - e37c841482ad482d
-+// Jep (co-op): four slots, not two: a third controller was never opened (Jep's PC, 2026-11-12: an Azeron keypad and two
-+// Xbox pads, the second Xbox pad dead). The game reads ports 0 and 1; the others are for a lone player's merged pad 0
-+// (InputSetPadsMerged) and for handing controllers to players on this PC.
-+constexpr int kInputPadCount = 4;
++// Jep (co-op): six slots, not two (coop-v03pt2-g13, 11-30: up to six players on one PC; four since 2026-11-12, when a third pad
++// was never opened). Xbox pads come through SDL's HIDAPI/RawInput (NetplayPadHints), not XInput's four. The game reads ports 0 and 1;
++// the others are for a lone player's merged pad 0 (InputSetPadsMerged) and for handing controllers to players on this PC.
++constexpr int kInputPadCount = 6;
 @@ -62,0 +66,4
 +    // Jep (co-op), coop-wave3: the camera yaw this pad's left stick is read against (each player's camera is its own copy's;
 +    // the yaw goes with the pad so every copy steps the same move), in 65536ths of a turn. kInputNoSteer: none (the game

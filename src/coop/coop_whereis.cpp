@@ -512,11 +512,19 @@ void DrawWhereIs() {
     // coop-six5 U6 (Jep's A2): the box goes away, its places in the party rows: on a floor the HUD draws them under the status
     // (CoopDrawHud); in a town, where retail draws no status, here at its top left. DC_COOP_MUTATE=hud_rows_off (twin): the box.
     if (PartyRowsOn()) {
-        if (dc::game::mode == 2 && Shown(&why, false)) { // (the setting hides the place rows alone: the bars stay, PartyRows)
+        const bool town = dc::game::mode == 2;
+        const bool shown = town && Shown(&why, false);
+        if (shown) { // (the setting hides the place rows alone: the bars stay, PartyRows)
             gfx::UiAnchorScope whole{gfx::UiAnchor{}};
 
             PartyRowsStatusBottom(-1);
             DrawPartyRows(44.0f); // (under the join notice's line at the top left)
+        }
+        // (the test's: each change of whether this copy's town rows are drawn, and why not)
+        if (static std::string said = "?"; town && TestEnv("DC_COOP_TEST_PARTYHUD") != nullptr && said != (shown ? std::string("drawn") : std::string(why))) {
+            said = shown ? "drawn" : why;
+            std::fprintf(stderr, "coop-partyhud: copy of p%d town rows %s%s at link tick %lld\n", NetplayLocalPlayer(), shown ? "drawn" : "not drawn: ",
+                         shown ? "" : why, NetplayLinkTick());
         }
         return;
     }

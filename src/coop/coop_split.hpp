@@ -144,6 +144,9 @@ const char *SplitSessionName();
 // coop-six wave 4 (4f, item 6): view 0 of a running session (in play: the in-game lobby's split seat) lays out one more pane: its index,
 // or -1 (not view 0 of a session, or kSplitMaxViews panes already; why: a few words). The owner lays the panes out again at once.
 int SplitAddView(char *why, std::size_t why_size);
+// coop-v03pt2-g13: this copy runs headless (a test's: no desktop, no focus); and this split view's window (the owner's) has the keyboard focus.
+bool SplitCopyHeadless();
+bool SplitWindowFocused();
 
 // ---- main.cpp ----
 // This process is the window owner (DC_SPLIT_WINDOW set): main.cpp asks before the config loads (a view's session is read

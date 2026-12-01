@@ -27,6 +27,7 @@
 #include "coop/netplay_hello.hpp" // version-scheme: NetplayHelloRelease
 #include "coop/netplay_local.hpp"
 #include "coop/coop_split.hpp" // coop-splitscreen: a Split screen seat's pane
+#include "platform/window.hpp" // coop-v03pt2-g13: WindowHandle (a new controller's Start takes a seat in the focused window only)
 #include "coop/coop_wheel.hpp" // coop-ingamelobby: a portrait where no model
 #include "coop/coop_loadprof.hpp" // coop-splitcard: the load guard's start mark
 #include "app/gameloop.hpp" // (coop-quitgone: GameFrameCount)
@@ -730,6 +731,77 @@ bool CardMultiFirst() {
     return Mutated("card_multi_first");
 }
 
+// coop-v03pt2-g13 (Jep 11-30: "do not do a 6 player in one window screen, if they want to do 5 people on one device, they need to also use
+// multiwindow"): one PC's split window holds at most kSplitMaxViews (4) panes: player 1's (or a joining PC's own player's) and three Split
+// seats. A seat's card past that offers Multiwindow alone: its hand on it, Split Screen drawn dim and refused. Before, a fifth Split seat
+// was taken and lost at the start (no pane, no window). Counted on this PC: the host's own seats, or a joining PC's own locals; in play
+// the panes the window has already. DC_LOBBY_MUTATE=split_past_four (twin): Split Screen offered on every card, as before.
+bool PlayingShown();
+
+bool SplitRoomFor(int s) {
+    if (Mutated("split_past_four")) {
+        return true;
+    }
+    int panes = 1;
+    if (g.guest) {
+        if (std::none_of(std::begin(g.locals), std::end(g.locals), [s](const auto &l) { return l.seat == s; })) {
+            return true; // (another PC's seat: its own window's count)
+        }
+        for (const auto &l : g.locals) {
+            panes += l.pad >= 0 && l.seat >= 0 && l.seat != s && !l.screen_ask && !l.screen_multi ? 1 : 0;
+        }
+    } else {
+        if (s < 0 || s >= kSeats || !g.seats[s].local) {
+            return true;
+        }
+        for (int o = 1; o < kSeats; o++) {
+            const Seat &seat = g.seats[o];
+            panes += o != s && seat.present && seat.local && !seat.screen_ask && !seat.screen_multi && seat.pad >= 0 ? 1 : 0;
+        }
+    }
+    if (PlayingShown()) {
+        int players[kSplitMaxViews] = {};
+        panes = std::max(panes, SplitPanePlayers(players)); // (view 0's among them)
+    }
+    return panes < kSplitMaxViews;
+}
+
+// The card's hand goes to Multiwindow when the window has no pane left (said once a card).
+void SplitRoomCheck(int s, bool &multi) {
+    if (!multi && !SplitRoomFor(s)) {
+        multi = true;
+        std::fprintf(stderr, "lobby: seat %d's card: the split window has %d panes: Multiwindow only\n", s + 1, kSplitMaxViews);
+    }
+}
+
+// coop-v03pt2-g13 (Jep 11-30: "make sure a start button after a multi window doesnt open the controller for both windows. Maybe whichever
+// window is active"): one copy on a PC takes its new controllers' seats (the host's own copy, or a joining PC's: a Multiwindow seat's copy
+// never does, GuestLocalsOn), and only while its window has the focus: its own window, or its split screen's (the owner's, SplitWindowFocused).
+// A Start pressed while another window is in front (another seat's Multiwindow window, or another program) takes no seat. A headless test copy
+// has no desktop: always. DC_LOBBY_TEST_FOCUS=other (tests): another window in front (other_in_play: in play only). DC_LOBBY_MUTATE=start_any_window (twin): any focus.
+bool PlayingShown();
+
+bool StartTakesSeatHere(int pad) {
+    if (Mutated("start_any_window")) {
+        return true;
+    }
+    bool focused = true;
+    if (const char *test = TestEnv("DC_LOBBY_TEST_FOCUS"); test != nullptr) {
+        focused = std::strcmp(test, "other") != 0 && !(std::strcmp(test, "other_in_play") == 0 && PlayingShown());
+    } else if (SplitCopyHeadless()) {
+        focused = true;
+    } else if (SplitView()) {
+        focused = SplitWindowFocused();
+    } else {
+        SDL_Window *window = WindowHandle();
+        focused = window != nullptr && SDL_GetKeyboardFocus() == window;
+    }
+    if (!focused) {
+        std::fprintf(stderr, "lobby: controller %d's Start: another window has the focus: no seat in this one\n", pad + 1);
+    }
+    return focused;
+}
+
 void TakeLocalSeat(int s, int pad) {
     TakeSeat(s, true);
 
@@ -740,6 +812,7 @@ void TakeLocalSeat(int s, int pad) {
     seat.active = true;
     seat.screen_ask = true;
     seat.screen_multi = CardMultiFirst();
+    SplitRoomCheck(s, seat.screen_multi);
 }
 
 // One seat's controller this frame (Jep's playtest, 2026-10-31: P2's presses reached P1's hand and P1's Leave?): the host's
@@ -850,7 +923,7 @@ void StepGuestLocalPads() {
             k = g.locals[i].pad == pad ? i : k;
         }
         if (k < 0) {
-            if ((down & kInputStart) == 0) {
+            if ((down & kInputStart) == 0 || !StartTakesSeatHere(pad)) {
                 continue;
             }
             for (int i = 0; i < kSeats && k < 0; i++) {
@@ -871,9 +944,11 @@ void StepGuestLocalPads() {
             continue; // (the host's table names its seat)
         }
         if (l.screen_ask) {
+            SplitRoomCheck(l.seat, l.screen_multi);
             if (down & (kInputLeft | kInputRight | kInputUp | kInputDown)) {
                 l.screen_multi = !l.screen_multi;
                 SoundMove();
+                SplitRoomCheck(l.seat, l.screen_multi);
             } else if (down & kInputCircle) {
                 SoundMove();
                 std::fprintf(stderr, "lobby: controller %d gave seat %d back\n", pad + 1, l.seat + 1);
@@ -2804,6 +2879,7 @@ void SayChecks() {
 void PickScreen(int s) {
     Seat &seat = g.seats[s];
 
+    SplitRoomCheck(s, seat.screen_multi);
     if (!seat.screen_multi && Mutated("split_refused")) {
         SoundRefuse();
         Note("Split screen is coming later");
@@ -2988,7 +3064,7 @@ void StepLocalPads() {
         }
 
         if (s < 0) {
-            if ((down & kInputStart) == 0) {
+            if ((down & kInputStart) == 0 || !StartTakesSeatHere(pad)) {
                 continue;
             }
             if (Local() == LocalShape::Separate && !g.local_only) {
@@ -3025,6 +3101,7 @@ void StepLocalPads() {
         if (down & choose) {
             seat.screen_multi = !seat.screen_multi;
             SoundMove();
+            SplitRoomCheck(s, seat.screen_multi);
         } else if (down & kInputCircle) {
             SoundMove();
             std::fprintf(stderr, "lobby: controller %d gave seat %d back\n", pad + 1, s + 1);
@@ -3070,7 +3147,9 @@ void HandOffLocalSeats() {
             view++;
             continue;
         }
-        if (seat.present && seat.local && !seat.screen_ask && seat.pad >= 0 && (seat.screen_multi || !split_on)) {
+        // coop-v03pt2-g13 (Jep): a Split Screen seat with no pane left (the window holds kSplitMaxViews) takes a window of its own,
+        // as a refused split does: never no copy at all (it was lost at the start: neither branch took it).
+        if (seat.present && seat.local && !seat.screen_ask && seat.pad >= 0) {
             // DC_LOBBY_MUTATE=handoff_unpaired (l-lobby -Case local's twin): the window gets no controller (it waits for a
             // press to claim one, as Local's plain window did).
             NetplayLobbyHandOff(s, g.host_pad, Mutated("handoff_unpaired") ? -1 : seat.pad, seat.identity);
@@ -4096,7 +4175,9 @@ void DrawSeat(int s, int alpha) {
                 break;
             }
         }
-        TextColour("Split Screen", x + kWordX, kSeatY + 9, seat.screen_multi ? dc::ui::ColorWhite : dc::ui::ColorYellow, alpha, size);
+        // (coop-v03pt2-g13: no pane left on this PC's window: Split Screen dim, as the lobby's closed seats)
+        const bool split_room = SplitRoomFor(s);
+        TextColour("Split Screen", x + kWordX, kSeatY + 9, seat.screen_multi ? dc::ui::ColorWhite : dc::ui::ColorYellow, split_room ? alpha : alpha / 3, size);
         TextColour("Multiwindow", x + kWordX, kSeatY + 27, seat.screen_multi ? dc::ui::ColorYellow : dc::ui::ColorWhite, alpha, size);
         CardWordsSaid(s, {{"Split Screen", x + kWordX, size}, {"Multiwindow", x + kWordX, size}}, x);
         return;
@@ -5709,7 +5790,7 @@ void StepPlayingSeats() {
         }
         const int s = SeatOfPad(pad);
         if (s < 0) {
-            if ((down & kInputStart) == 0) {
+            if ((down & kInputStart) == 0 || !StartTakesSeatHere(pad)) {
                 continue;
             }
             const int free = PlayingFreeSeat();
@@ -5806,7 +5887,7 @@ void StepPlayingGuestSeats() {
             continue;
         }
         if (k < 0) {
-            if ((down & kInputStart) == 0) {
+            if ((down & kInputStart) == 0 || !StartTakesSeatHere(pad)) {
                 continue;
             }
             for (int i = 0; i < kSeats && k < 0; i++) {

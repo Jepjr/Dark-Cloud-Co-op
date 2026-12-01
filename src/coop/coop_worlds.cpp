@@ -731,6 +731,11 @@ std::uint32_t RoleWire() {
 // This copy's own player number, 1-6, linked or apart (NetplayOwnPlayer); 0 with no netplay. What the old Player read where a player was
 // meant (its logs, its menus, notes, calls and asks): a joiner past player 2 was taken as player 2.
 int Self() {
+    // DC_WORLDS_MUTATE=self_by_role (coop-v03pt2-g13's twin, #22): the link's role number as before linkrole (1 the host, 2 any joiner): a
+    // player 3-6 read player 2's menus as its own, so player 2 held under another window's lobby hid its party rows
+    if (Mutated("self_by_role")) {
+        return (int) RoleWire();
+    }
     return NetplayOwnPlayer();
 }
 

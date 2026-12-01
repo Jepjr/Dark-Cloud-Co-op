@@ -143,7 +143,7 @@ std::uint64_t HashRgb(const std::uint8_t *rgba, std::uint32_t stride_px, std::ui
 
 // ---- the shared mapping: a control block, then per view a request/answer block and a triple buffer of frames -----------
 constexpr std::uint32_t kMagic = 0x53504c32; // 'SPL2'
-constexpr std::uint32_t kVersion = 10; // (10: first_load and in_play, coop-splitfirstload) // (9: left_bits, coop-splitclose) // (8: lobby_view and lobby_pad, coop-ingamelobby's shared screen) // (6: solo_view, coop-splitgather) // (3: the mouse, coop-splitmouse; 4: the display settings, coop-splitsettings)
+constexpr std::uint32_t kVersion = 11; // (11: owner_focus, coop-v03pt2-g13) // (10: first_load and in_play, coop-splitfirstload) // (9: left_bits, coop-splitclose) // (8: lobby_view and lobby_pad, coop-ingamelobby's shared screen) // (6: solo_view, coop-splitgather) // (3: the mouse, coop-splitmouse; 4: the display settings, coop-splitsettings)
 constexpr int           kSlots = 3;          // triple buffer: one being written, one newest, one being read
 
 // Hand-over (coop_split.hpp, D3 in debug\scratch\splitscreen\NOTES.md): the window owner's window replaces view 0's.
@@ -246,6 +246,8 @@ struct Control {
     // a view -> every view and the owner (coop-ingamelobby): the view whose in-game lobby is open as the shared screen (across the
     // window), every other split player held under it; -1 none. Set and cleared by that view's copy.
     std::atomic<std::int32_t> lobby_view;
+    // owner -> view 0 (coop-v03pt2-g13): the window has the keyboard focus (a new controller's Start takes a seat only in the focused window)
+    std::atomic<std::uint32_t> owner_focus;
 };
 
 // view 0 -> owner: the top layer's piece over one pane (premultiplied RGBA, the pane's size; only its box is meaningful)
@@ -947,6 +949,18 @@ COOP_LOCAL(g_view_headless, "this copy's split-screen windows (presentation)");
     return g_view_headless;
 }
 } // namespace
+
+bool SplitCopyHeadless() {
+    return ThisCopyHeadless();
+}
+
+bool SplitWindowFocused() {
+#if defined(_WIN32)
+    return SplitView() && C().owner_focus.load() != 0;
+#else
+    return false;
+#endif
+}
 
 void SplitViewWindowMade(bool headless) {
     g_view_headless = headless;
@@ -2546,6 +2560,7 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
             cursor_hidden = hide;
             hide ? SDL_HideCursor() : SDL_ShowCursor();
         }
+        c.owner_focus.store(SDL_GetKeyboardFocus() == window ? 1u : 0u); // (coop-v03pt2-g13: the lobby's new seats, SplitWindowFocused)
         // The keyboard (view 0's copy has no focus): the keys held while this window has it.
         {
             std::uint32_t bits[16] = {};
