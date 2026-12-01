@@ -1113,6 +1113,19 @@ std::uint16_t g_ring_held[kMaxPlayers]; // the agreed buttons each player's elem
 COOP_SHARED(g_ring_held);
 
 int RingMember(int player) {
+    // (test hook DC_COOP_TEST_RING_RULE=1, G2 round 5: which rule a ring's member is read by, said when it changes per player)
+    if (static const bool trace = TestEnvOn("DC_COOP_TEST_RING_RULE"); trace && player >= 1 && player <= kMaxPlayers) {
+        static int said[kMaxPlayers + 1] = {-9, -9, -9, -9, -9, -9, -9};
+        const int  rule = TownRingPlace() ? 1 : 0;
+        const int  member = rule != 0 ? TownRingMember(player) : BodyMember(player);
+
+        if (said[player] != rule * 16 + member + 1) {
+            said[player] = rule * 16 + member + 1;
+            std::fprintf(stderr, "coop-wheel: test: player %d's ring member %d by the %s rule (mode %d, apart self %d, link player %d, apart %d) at link tick %lld\n",
+                         player, member, rule != 0 ? "town ring" : "body", (int) mode, TownApartSelf(), NetplayLocalPlayer(), CoopWorldsApart() ? 1 : 0,
+                         (long long) NetplayLinkTick());
+        }
+    }
     if (TownRingPlace()) {
         return TownRingMember(player); // coop-townrings (one rule, players 1-6)
     }
