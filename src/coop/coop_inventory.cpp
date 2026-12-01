@@ -2742,6 +2742,19 @@ P2Bag &MoreBag(int p) {
     return bag;
 }
 
+// B seat runs, G3 (Jep 12-01): every player past 2 who plays in the lockstep has its bag made on every copy on one tick, before any
+// local scope runs (a town tick, every copy). A bag is made on its first use (MoreBag), and a pair partner seated at 3 with no join's bag
+// first used its bag inside its own town menu, on its own copy alone: the write guard's red (the checksum reads an unmade bag as the
+// empty one it becomes, so it never parted the copies). Player 2's bag is made by the town's readers every tick. DC_COOP_MUTATE=bags_made_at_use
+// (twin): made at first use, as before.
+void MoreBagsMadeForPlaying() {
+    for (int p = 2; p < kMaxPlayers && !Mutated("bags_made_at_use"); p++) {
+        if (!g_more[p].seeded && NetplayPlayerInCopies(p + 1) && SaveData != nullptr) {
+            MoreBag(p);
+        }
+    }
+}
+
 void GiveMore(int p, const ProfileBag &bag) {
     P2Bag &more = g_more[p];
 

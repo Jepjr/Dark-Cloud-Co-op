@@ -1417,14 +1417,14 @@ int LocalGameLoop() {
             TestMenuEscape(g_local.owner, g_local.ticks); // coop-localmenu 3d: the escape rows' hook, on the menu's own copy
             // coop-localmenu 3c test hook (DC_COOP_TEST_MENU_WRITE=<player>): at that player's menu's 30th tick its step adds 7
             // gilda, as a commit in the menu would write the party status.
-            COOP_TEST_SWITCH(int, writer, TestEnvInt("DC_COOP_TEST_MENU_WRITE", 0));
+            COOP_TEST_SWITCH(int, writer, TestEnvPlayer("DC_COOP_TEST_MENU_WRITE", 0)); // (at this run's seats)
             // coop-pt1106-lockup: DC_COOP_TEST_MENU_WRITE_LOCKSTEP=N: N ticks after the lockstep, not its 30th tick.
             COOP_TEST_SWITCH(int, write_after, TestEnvInt("DC_COOP_TEST_MENU_WRITE_LOCKSTEP", -1));
             const bool write_due = write_after >= 0 ? NetplayTestLockstepFrom() >= 0 && NetplayLinkTick() == NetplayTestLockstepFrom() + write_after : g_local.ticks == 30;
 
             // DC_COOP_TEST_MENU_EQUIP=<player>: at its 30th tick that player's menu equips the member's next weapon slot (a
             // Baselard put there first when the slot is empty), as the Weapons page's equip writes it.
-            COOP_TEST_SWITCH(int, equipper, TestEnvInt("DC_COOP_TEST_MENU_EQUIP", 0));
+            COOP_TEST_SWITCH(int, equipper, TestEnvPlayer("DC_COOP_TEST_MENU_EQUIP", 0)); // (at this run's seats)
 
             if (equipper == g_local.owner && g_local.ticks == 30 && UserStatus != nullptr) {
                 const int member = UserStatus->cur_chara;

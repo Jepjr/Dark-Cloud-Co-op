@@ -14423,8 +14423,8 @@ void CoopTownView(float (*view)[4], float *eye, bool walking) {
     static int        mode_was = -1;
     static int        wait = 0;
 
-    // sixlint: a test hook's or log's player 2 (copy B), not a player rule
-    if (!debug || coop::LinkPlayer() != coop::PlayerNum{2} || !CurTown().visible || (::GameMode == mode_was && --wait > 0)) {
+    // (copy B's log: the joiner's copy, any seat; B seat runs, G3: it was player 2's copy by number)
+    if (!debug || !coop::LinkPlayer().joiner() || !CurTown().visible || (::GameMode == mode_was && --wait > 0)) {
         return;
     }
 

@@ -2328,9 +2328,14 @@ void CoopGeoramaBuildersTick() {
     HoverTestTick();
     // pair: player 2 is the link's own partner, in play whenever linked; players 3-6 are the star's seats (NetplaySeatPlays is netplay's
     // 3-6 boundary: a seat's catch-up branch). One editor step for all (PlayerGeoramaTick).
-    PlayerGeoramaTick(kOwnPlayer);
-    for (int player = 3; player <= coop::kMaxPlayers && !Mutated("georama_partner_only"); player++) {
-        if (NetplaySeatPlays(player) && NetplayCopyPlays(player)) {
+    // (B seat runs, G3, Jep 12-01: the pair partner's editor at its own number, any player 2-6, and every other seat beside it; it was player 2's
+    // by number and the seats' from 3, so a pair partner seated at 3 had no Georama: its Select never opened one (test_sync's local menu row at
+    // seat 3). DC_COOP_MUTATE=georama_pair_two (twin): player 2's, as before.)
+    const int pair = Mutated("georama_pair_two") ? kOwnPlayer : NetplayPairPartner();
+
+    PlayerGeoramaTick(pair);
+    for (int player = kOwnPlayer; player <= coop::kMaxPlayers && !Mutated("georama_partner_only"); player++) {
+        if (player != pair && NetplaySeatPlays(player) && NetplayCopyPlays(player)) {
             PlayerGeoramaTick(player);
         }
     }

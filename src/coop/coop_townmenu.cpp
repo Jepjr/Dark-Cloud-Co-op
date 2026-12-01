@@ -1834,6 +1834,9 @@ static void TestRetailMenu() {
 }
 
 static void PlayerTownTick(int player); // (coop-six5 N4, below)
+namespace coop {
+void MoreBagsMadeForPlaying(); // coop_inventory.cpp
+}
 
 void CoopTownMenusTick() {
     if (g_carried && !MergeUnderWay()) {
@@ -1842,11 +1845,17 @@ void CoopTownMenusTick() {
     TestRetailMenu();
     CoopTownSwapDeferTick(); // coop-stage4 4e part 2
     ReopenParked();
+    coop::MoreBagsMadeForPlaying(); // (B seat runs, G3: every playing seat's bag made on every copy, before a local menu's scope)
     HisTick(); // coop-stage4 4b: his local menu (every copy its bit, his its engine)
 
-    PlayerTownTick(kMenuPlayer);
-    for (int player = 3; player <= kMaxPlayers && LocalOn() && !Mutated("townmenu_partner_only"); player++) {
-        if (NetplaySeatPlays(player) && NetplayCopyPlays(player)) {
+    // (B seat runs, G3, Jep 12-01: the pair partner's tick at its own number, any player 2-6, and every other seat beside it. It was player 2's
+    // tick by number and the seats' from 3, so a pair partner seated at 3 (no player 2) had none: its Start, its Triangle and its menu never
+    // stepped (test_trianglemenu's rows at seat 3). DC_COOP_MUTATE=townmenu_pair_two (twin): player 2's, as before.)
+    const int pair = Mutated("townmenu_pair_two") ? kMenuPlayer : NetplayPairPartner();
+
+    PlayerTownTick(pair);
+    for (int player = kMenuPlayer; player <= kMaxPlayers && LocalOn() && !Mutated("townmenu_partner_only"); player++) {
+        if (player != pair && NetplaySeatPlays(player) && NetplayCopyPlays(player)) {
             PlayerTownTick(player);
         }
     }
@@ -1897,11 +1906,11 @@ static void PlayerTownTick(int player) {
             LetGoOf(player) = NetplayLinkTick(); // coop-menucross
             std::printf("coop-townmenu: player %d resumes after %d ticks%s at link tick %lld\n", player, PausedTicksOf(player),
                         (pressed & kInputStart) != 0 ? "" : " (the town changed)", (long long) NetplayLinkTick());
-        } else if (CoopDebug() && PausedTicksOf(2) % 30 == 1) {
+        } else if (CoopDebug() && PausedTicksOf(player) % 30 == 1) { // (B seat runs, G3: its own count; it read player 2's)
             float at[4] = {0.0f, 0.0f, 0.0f, 1.0f};
 
             TownPartnerShown(at, nullptr);
-            std::printf("coop-townmenu: player 2 paused %d ticks, player 2 at (%.1f %.1f)\n", PausedTicksOf(2), at[0], at[2]);
+            std::printf("coop-townmenu: player %d paused %d ticks, player %d at (%.1f %.1f)\n", player, PausedTicksOf(player), player, at[0], at[2]);
         }
         g_own.before = pad;
         return;
