@@ -273,13 +273,21 @@ bool SheetIn(const char *name, const Sheet &sheet, int block, int in_use, const 
 // 255 a channel). It is laid again whenever the face's table is not the scene's (the body's block built again, a texture rebuild).
 // Said at the kit's build: the error the raw copy would show through the face's table (mean, 99th percentile). The scene's face is a
 // private renderer texture, outside the texture table and the state set. DC_COOP_MUTATE=faces_no_translate (twin): copied raw.
+// coop-mainred-faces: the keys' stamps (PortKeyStamp, coop-swapbtn's rule for a holder of a PortCreateTexture key): a load's texture rebuild
+// puts the table's entries at their keys and drops whatever sat there, so the key held across the fixture's state load named another
+// picture (a colour image) and every lay after it failed ("move between a palette and an image"): her face copied raw from then on.
 struct SceneFace {
     unsigned                  key = 0, palette = 0;
+    std::uint64_t             key_stamp = 0, palette_stamp = 0;
     unsigned                  width = 0, height = 0;
     std::array<uint32_t, 256> table{};
 };
 SceneFace g_scene_face[kMembers];
 COOP_LOCAL(g_scene_face, "this copy's face textures and their cache (presentation)");
+
+bool SceneFaceLive(const SceneFace &scene) {
+    return scene.key != 0 && dc::render::PortKeyStamp(scene.key) == scene.key_stamp && (scene.palette == 0 || dc::render::PortKeyStamp(scene.palette) == scene.palette_stamp);
+}
 
 float ColourGap(uint32_t a, uint32_t b) {
     float most = 0.0f;
@@ -351,6 +359,12 @@ void SceneFaceFor(Kit &kit, const MemberCache &cache, const MemberFace &face, co
     const bool  on = !Mutated("faces_no_translate");
     SceneFace  &scene = g_scene_face[kit.member];
 
+    // (coop-mainred-faces: a key no longer the scene face's own is made again. DC_COOP_MUTATE=faces_scene_key_kept (twin): kept, as before.)
+    if (scene.key != 0 && !SceneFaceLive(scene) && !Mutated("faces_scene_key_kept")) {
+        std::fprintf(stderr, "coop-faces: p%d member %d's scene face key %u is no longer its own (a texture rebuild took it): made again\n", NetplayLocalPlayer(),
+                     kit.member, scene.key);
+        scene = SceneFace{};
+    }
     if (on && scene.key == 0) {
         dc::render::PortDecodedTexture decoded;
 
@@ -359,6 +373,8 @@ void SceneFaceFor(Kit &kit, const MemberCache &cache, const MemberFace &face, co
             scene.height = decoded.height;
             scene.table = decoded.palette;
             scene.key = dc::render::PortCreateTexture(decoded, dc::render::PortTextureOwner::Other, &scene.palette);
+            scene.key_stamp = scene.key != 0 ? dc::render::PortKeyStamp(scene.key) : 0;
+            scene.palette_stamp = scene.palette != 0 ? dc::render::PortKeyStamp(scene.palette) : 0;
         }
     }
     kit.scene_face = on && scene.key != 0 && LayFace(scene, plate);
@@ -377,7 +393,8 @@ void SceneFaceKept(const Kit &kit) {
     const CTexture           &plate = TexManager.textures[kit.plate_slot];
     const SceneFace          &scene = g_scene_face[kit.member];
 
-    if (kit.scene_face && dc::render::PortPaletteEntries(reinterpret_cast<const sceGsTex0 *>(&plate.tex0)->CBP, now.data()) && now != scene.table) {
+    if (kit.scene_face && (SceneFaceLive(scene) || Mutated("faces_scene_key_kept")) && dc::render::PortPaletteEntries(reinterpret_cast<const sceGsTex0 *>(&plate.tex0)->CBP, now.data()) &&
+        now != scene.table) {
         LayFace(scene, &plate);
     }
 }
