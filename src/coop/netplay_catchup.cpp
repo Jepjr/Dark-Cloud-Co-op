@@ -2479,7 +2479,7 @@ bool NetplayStarReplaying() {
 
 // coop-six6 (C3): this copy's lockstep holds a player past player 2 (now, or from its next copy set), or this copy joined a running group
 bool NetplayGroupPastTwo() {
-    const std::uint8_t pair = (std::uint8_t) (CopyBit(1) | CopyBit(2));
+    const std::uint8_t pair = PairCopies(); // (G4: the pair partner at any number)
 
     // (and a host whose group has players past 2 apart from it, or serves one back in: the reloads of its rejoin come before its copy set)
     // (coop-replayseats, review S3: not the star join's own word inside its replay, where CopiesAt is the group's set at the tick: the first

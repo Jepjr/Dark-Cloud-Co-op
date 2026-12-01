@@ -381,14 +381,24 @@ void MembersAlikeFrom(std::int64_t from, int sender, const char *why) {
                  why, (long long) g_link.tick);
 }
 
-// More than two copies play (a star's lockstep), or are due to.
-bool StarCopies() {
-    return ((g_members.now | MembersNext()) & ~(CopyBit(1) | CopyBit(2))) != 0;
+// B seat runs, G4 (Jep 12-01): the pair's two copies, the host's and the pair partner's (NetplayPairPartner: alike on every copy for the link's
+// life), any player 2-6. A star is a copy past these. It was players 1 and 2 by number, so a pair of the host and player 3 (the lobby seated
+// the joiner at 3, or player 3 linked first) read as a star: player 3's quit was a star drop with the link kept up (no "player 3 left", her
+// copy never told the host quit or closed: test_netdrop's rows at seat 3). DC_NETPLAY_MUTATE=pair_copies_two (twin): players 1 and 2, as before.
+std::uint8_t PairCopies() {
+    const int partner = NetplayMutated("pair_copies_two") ? 2 : NetplayPairPartner(); // pair: the twin's old pair
+
+    return (std::uint8_t) (CopyBit(1) | CopyBit(partner));
 }
 
-// Whether a star's copies past player 2 play at tick (the checksum's star part: alike on every copy at every tick).
+// More than two copies play (a star's lockstep), or are due to.
+bool StarCopies() {
+    return ((g_members.now | MembersNext()) & ~PairCopies()) != 0;
+}
+
+// Whether a star's copies past the pair's play at tick (the checksum's star part: alike on every copy at every tick).
 bool StarCopiesAt(std::int64_t tick) {
-    return (CopiesAt(tick) & ~(CopyBit(1) | CopyBit(2))) != 0;
+    return (CopiesAt(tick) & ~PairCopies()) != 0;
 }
 } // namespace netplay_internal
 

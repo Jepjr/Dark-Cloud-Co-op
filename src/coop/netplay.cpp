@@ -4772,7 +4772,7 @@ void NetplayGoApart(const char *why, int mover) {
     if (g_link.player == 1 && !NetplayMutated("star_left_forgotten")) {
         const std::uint8_t others = (std::uint8_t) (CopiesAt(g_link.tick) & ~CopyBit(1));
 
-        if ((others & ~CopyBit(2)) != 0) { // (a lockstep of the pair alone: as before)
+        if ((others & ~PairCopies()) != 0) { // (a lockstep of the pair alone: as before; G4: the pair partner at any number)
             g_link.star_left |= others;
             std::fprintf(stderr, "netplay: star: this host goes apart from its lockstep (copies %02x): every other player of it is apart from the host's "
                                  "group, taken back when in its place (star_left %02x)\n",

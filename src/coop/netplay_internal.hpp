@@ -1856,6 +1856,7 @@ void SeatsFill(std::int64_t at);
 bool SeatsHave(std::int64_t tick);
 void SeatsTake(std::int64_t tick);
 bool StarCopies();
+std::uint8_t PairCopies(); // B seat runs, G4: the host's and the pair partner's copy bits (netplay_members.cpp)
 bool StarHostWaits();
 const Slot &PadSlot(int player, std::int64_t tick);
 double StarSlowestRtt(int but);
