@@ -4025,9 +4025,17 @@ bool CoopHitValueCulled(const void *slot, const float *world) {
 // which parts the copies). DC_COOP_MUTATE=farcull_monster_drawn (twin): every monster drawn, as before, and said.
 namespace {
 // coop-drawwrite: this copy's own player, as this copy draws the floor round it (her body on her copy).
+// B seat runs, G8 (Jep 12-01): a joiner's copy, any player 2-6 linked, measures from its own player's body; the host's copy and a copy apart
+// from the game's player, as before. It was player 2's copy by number (ActorLocalIndex() == 1), so players 3-6 measured from player 1's place:
+// a monster he woke across the floor was drawn floating in the dark on their screens (test_farcull's mirror row at seat 3).
+// DC_COOP_MUTATE=farcull_own_two (twin): player 2's copy by number, as before.
 void OwnPlayerAt(float *own) {
-    if (coop::ActorLocalIndex() == 1) { // (player 2's copy: her body, slot 1; R3 lane D, Jep 11-28)
-        sceVu0CopyVector(own, coop::g_bodies[coop::PlayerSlot(2)].pos);
+    const coop::MaybePlayer me = coop::LinkPlayer();
+
+    if (coop::Mutated("farcull_own_two") ? coop::ActorLocalIndex() == 1 : me.joiner()) {
+        const int slot = coop::Mutated("farcull_own_two") ? coop::PlayerSlot(2) : me.get().slot(); // pair: the twin's old body
+
+        sceVu0CopyVector(own, coop::g_bodies[slot].pos);
     } else {
         coop::PlayerDrawnAt(own);
     }
