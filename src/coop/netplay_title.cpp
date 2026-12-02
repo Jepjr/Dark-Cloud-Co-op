@@ -1488,9 +1488,10 @@ bool NetplayLobbyJoining() {
 // "Joining player 1...". Her controller already reached nothing there (coop-pt1106-batch's NetplayPad); the title looked
 // live and waited for presses all the same. A friend's own copy is as before (its menu's Join). DC_NETPLAY_MUTATE=
 // handed_live_title (twin): its title runs as before.
-// coop-p2boot part 2 (coop_boot's CoopAreaCardWaited): UnderCardTick.
+// coop-p2boot part 2 (coop_boot's CoopAreaCardWaited): UnderCardTick; pt4-areasplash: the hub's relay (HubUnderLoadTick).
 void NetplayUnderCard() {
     UnderCardTick();
+    HubUnderLoadTick();
 }
 
 bool NetplayHandedTitleHeld() {

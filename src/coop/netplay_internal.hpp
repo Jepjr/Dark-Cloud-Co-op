@@ -1723,6 +1723,7 @@ void Listen();            // (below)
 bool AtCheckpointPlace(); // (below)
 void PreloadStandStill();
 void UnderCardTick();
+void HubUnderLoadTick(); // (pt4-areasplash: the host-less group's relay under the hub's own load)
 void HoldBudgetForJoin();
 extern std::int64_t g_serve_input_base;
 

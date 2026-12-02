@@ -1644,6 +1644,26 @@ void UnderCardTick() {
     LinkPeer().peer_hello_got = false; // (Listen hears the next one; nothing links here)
 }
 
+// pt4-areasplash (Jep's playtest 4 #7, 12-02: "P2 and P3's screen still freezes when P1 has an area splash"): the host is the host-less
+// group's hub (every member's pads reach the others by its RelayTick, inside Receive), and Receive ran only from its game's ticks; its own
+// load apart (the Divine Beast Cave's card, 6.6 s) yields to the card many times a second but never read the socket, so players 2 and 3
+// waited for each other's pads the whole load (P2's log: "the wait for tick 34308: player 3's pad not here", 6779 ms). Each yield of a
+// load (coop_boot's CoopAreaCardWaited) now reads and relays as its tick would; nothing of its own lockstep (none: it plays alone).
+// DC_NETPLAY_MUTATE=relay_under_load_off (twin): nothing under its load, as before.
+void HubUnderLoadTick() {
+    if (g_link.player != 1 || !g_link.up || g_link.dead || g_link.hostless == 0 || NetplayMutated("relay_under_load_off")) {
+        return;
+    }
+    static std::int64_t said_at = -1;
+
+    if (said_at != g_link.tick) {
+        said_at = g_link.tick;
+        std::fprintf(stderr, "netplay: star: this copy (player 1) relays the host-less group %02x under its own load (mode %d map %d) [link tick %lld]\n",
+                     (unsigned) g_link.hostless, (int) mode, (int) MapNo, (long long) g_link.tick);
+    }
+    Receive();
+}
+
 void HoldBudgetForJoin() {
     static const int wait_s = TestEnvInt("DC_NETPLAY_TEST_JOIN_WAIT_S", 0);
     static bool      done = false;
