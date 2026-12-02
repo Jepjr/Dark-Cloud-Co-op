@@ -14,7 +14,7 @@
 "0013-port-lang-es_es.json.recipe","port/lang/es_es.json","port/lang/es_es.json","4","20","0","0"
 "0014-port-lang-fr_fr.json.recipe","port/lang/fr_fr.json","port/lang/fr_fr.json","4","20","0","0"
 "0015-port-lang-it_it.json.recipe","port/lang/it_it.json","port/lang/it_it.json","4","20","0","0"
-"0016-port-src-app-gameloop.cpp.recipe","port/src/app/gameloop.cpp","port/src/app/gameloop.cpp","39","278","6","16"
+"0016-port-src-app-gameloop.cpp.recipe","port/src/app/gameloop.cpp","port/src/app/gameloop.cpp","39","276","6","16"
 "0017-port-src-app-gameloop.hpp.recipe","port/src/app/gameloop.hpp","port/src/app/gameloop.hpp","4","11","0","4"
 "0018-port-src-app-presence.cpp.recipe","port/src/app/presence.cpp","port/src/app/presence.cpp","1","163","0","161"
 "0019-port-src-app-presentation.cpp.recipe","port/src/app/presentation.cpp","port/src/app/presentation.cpp","18","193","12","2"

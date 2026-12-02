@@ -2,7 +2,7 @@
 target port/src/app/gameloop.cpp
 base port/src/app/gameloop.cpp
 from 3fb86052c81c0d3f4787ea22e2185ee63b0c22ff
-to bbf363515ecaf8832691dca5cea6f064d7b24536
+to a47168b26c55fdce3295cb50fa503e16fbbcdf73
 @@ -10,0 +11,1
 +#include <span>
 @@ -41,0 +43,1
@@ -85,7 +85,7 @@ to bbf363515ecaf8832691dca5cea6f064d7b24536
 +        return error == std::errc{} && end == digits.data() + digits.size() && out >= 0;
 +    };
 +    Jump jump;
-@@ -630,5 +691,2
+@@ -630,5 +691,5
 - 45a9364551b06aaf
 - 12d17e63240148bb
 - e00df813fcf19f04
@@ -93,12 +93,12 @@ to bbf363515ecaf8832691dca5cea6f064d7b24536
 - 2a44168318e224e1
 +    if (!rest.empty() && !parse(number, jump.map)) {
 +        return false;
-@@ -636,2 +694,5
-- 2e1463312c82d723
-- 448358293dcce488
++    }
 +    if (number.size() < rest.size() && (name != "dungeon" || !parse(second, jump.floor))) {
 +        return false;
-+    }
+@@ -636,2 +697,2
+- 2e1463312c82d723
+- 448358293dcce488
 +    bool numbered = name == "edit" || name == "town" || name == "dungeon";
 +    if (!numbered && !rest.empty()) {
 @@ -650,1 +711,7
@@ -315,14 +315,12 @@ to bbf363515ecaf8832691dca5cea6f064d7b24536
 +            DebugStartTraceWhere(); // debug start: DC_DEBUG_START_TRACE's place lines for the tests
 +            // coop-wave1a: this copy's own player's first-person view (local input), not the world's one-player modes
 +            InputSetLookOnLeftStick(CoopOwnFirstPerson(mode == GAME_MODE_DUNGEON, mode == GAME_MODE_EDIT && viewMode != 0 && EdInteriorFlag == 0));
-@@ -983,0 +1230,4
-+            // coop-splitcard: a split screen's first load still waiting for a pane after this copy's load: its area card stays up
-+            if (SplitFirstLoadCardHeld()) {
-+                now_loading_draw_held_card();
-+            }
-@@ -985,0 +1236,1
+@@ -983,0 +1230,2
++            // coop-splitcard, coop-pt4lobbyshape: a split view's own end of frame (its held area card, view 0's window lobby)
++            SplitFrameEnd();
+@@ -985,0 +1234,1
 +            CoopWorldsAfterFrame(); // coop-worlds: the tests' screen checks after a split
-@@ -992,0 +1244,15
+@@ -992,0 +1242,15
 +            // debug start: pad 1's L3+R3, from the lockstep's pads when linked, so both copies open the picker
 +            // on the same tick and its choice takes both there.
 +            if (GameDebugStartRequested()) {
@@ -338,7 +336,7 @@ to bbf363515ecaf8832691dca5cea6f064d7b24536
 +                std::fill(std::begin(g_where_last), std::end(g_where_last), -2); // debug start: the place again after it
 +                break;
 +            }
-@@ -993,0 +1260,1
+@@ -993,0 +1258,1
 +        NetplayModeEnded(); // coop: netplay
-@@ -997,0 +1265,1
+@@ -997,0 +1263,1
 +        CoopWorldsCheckTownLeave(old_main_mode, NextMapNo); // coop-worlds: a town exit that did not split

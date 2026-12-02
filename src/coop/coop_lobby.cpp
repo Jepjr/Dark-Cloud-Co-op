@@ -5789,6 +5789,7 @@ int SeatOfPad(int pad) {
 // ---- coop-ingamelobby: the playing mode (coop_lobby.hpp). The pre-game lobby's own screen is not reused: its fade is the game's
 // (CFade), its window textures are read into the game's read buffer and its boards load the members' models, none of which a running
 // game can give up; this mode draws with fills and text alone and keeps the seat table (g) as the game's start left it.
+void PlayingShut();
 namespace {
 enum class PlayRow { Layout, MyCode, FriendCode, Steam, Close };
 
@@ -5808,6 +5809,8 @@ struct Playing {
     int    draws = 0;
     double draw_ms = 0.0;
     bool   seats_said = false; // (coop-v03pt2-g1: each present seat's member said once an open)
+    int    for_view = -1;      // (coop-pt4lobbyshape: view 0's lobby opened on that pane-mate's ask; -1 its own player's)
+    std::int64_t drawn_frame = -1; // (the game frame it was last drawn: PlayingFrame draws it once a frame)
 };
 Playing g_play;
 COOP_LOCAL(g_play, "this copy's lobby screen and its join picks (before the link: each copy's own)");
@@ -5932,6 +5935,17 @@ void PlayingSpanYields(int s) {
     }
     SplitLobbySpanEnd();
     g_play.shared = false;
+    // coop-pt4lobbyshape: a lobby view 0 opened on a pane-mate's ask is that window's shared screen alone: no menu of view 0's own player lies
+    // under it (he plays on), and its asker's presses reach it only while held. Its shared screen over, it closes (the asker back on its ring,
+    // the seat's card on its pane), as the asker's own Circle would. DC_LOBBY_MUTATE=mate_lobby_stays (twin): left up in view 0's pane over
+    // his free play, its asker no longer driving it.
+    if (g_play.for_view > 0 && !Mutated("mate_lobby_stays")) {
+        const int asker = g_play.for_view;
+        PlayingShut();
+        std::fprintf(stderr, "lobby: in-game lobby closed: seat %d's pane runs its own card, and this lobby was view %d's ask (its shared screen alone)\n",
+                     s + 1, asker);
+        return;
+    }
     std::fprintf(stderr, "lobby: in-game: seat %d's pane runs its own card: the shared screen ends, this lobby in its own pane\n", s + 1);
 }
 
@@ -6236,17 +6250,23 @@ void PlayingSeatHere() {
 }
 } // namespace
 
-bool PlayingOpen() {
-    if (Active() || g_play.on || Mutated("ingame_lobby_off")) { // (DC_LOBBY_MUTATE=ingame_lobby_off, the row's twin: nothing opens)
-        return false;
-    }
+namespace {
+// The lobby's screen opens on this copy: by its own player's MULTIPLAYER (for_view -1), or, on a split window's view 0, for the pane-mate
+// of that view who asked (coop-pt4lobbyshape: player `for_player`).
+bool PlayingOpenHere(int for_view, int for_player) {
     const auto pressed = std::chrono::steady_clock::now();
     g_play = Playing{};
     g_play.on = true;
+    g_play.for_view = for_view;
     g_play_opens++;
     g_play.pressed = pressed;
     g_play.stepped = static_cast<std::int64_t>(dc::app::GameFrameCount());
-    g_play.shared = SplitLobbySpanBegin(); // (a split screen's: the shared screen across the window, the pane-mates held)
+    g_play.shared = SplitLobbySpanBegin(for_view); // (a split screen's: the shared screen across the window, the pane-mates held)
+    if (for_view > 0 && !g_play.shared) {
+        g_play.on = false;
+        std::fprintf(stderr, "lobby: in-game: player %d's ask for this window's lobby dropped: its shared screen did not begin\n", for_player);
+        return false;
+    }
     for (int pad = 0; pad < kInputPadCount; pad++) {
         g_play.pad_last[pad] = static_cast<std::uint16_t>(InputGetPad(pad).buttons);
     }
@@ -6282,11 +6302,65 @@ bool PlayingOpen() {
 #endif
     int       players[kSplitMaxViews] = {};
     const int split = SplitPanePlayers(players);
-    std::fprintf(stderr, "lobby: in-game lobby opened by player %d (mode %d, %s, rows %zu)\n", coop::OwnPlayer().or_host().n(), (int) mode,
-                 split > 0 ? ("split screen of " + std::to_string(split)).c_str() : "its own window", PlayRows().size());
+    std::fprintf(stderr, "lobby: in-game lobby opened by player %d (mode %d, %s, rows %zu)\n", for_view > 0 ? for_player : coop::OwnPlayer().or_host().n(),
+                 (int) mode, split > 0 ? ("split screen of " + std::to_string(split)).c_str() : "its own window", PlayRows().size());
+    if (for_view > 0) {
+        std::fprintf(stderr, "lobby: in-game: the window's lobby is this copy's (view 0, %s): opened on view %d's ask\n",
+                     g.guest || coop::LinkPlayer().joiner() ? "a joined PC's guest lobby" : "the host's full lobby", for_view);
+    }
     std::fprintf(stderr, "lobby: in-game open took %.1f ms on the game thread\n",
                  std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - pressed).count());
     return true;
+}
+} // namespace
+
+bool PlayingOpen() {
+    if (Active() || g_play.on || Mutated("ingame_lobby_off")) { // (DC_LOBBY_MUTATE=ingame_lobby_off, the row's twin: nothing opens)
+        return false;
+    }
+    // coop-pt4lobbyshape (Jep's playtest 4 #3, 12-02: player 2 split with player 1 opened a guest's lobby on her own copy, where player 3
+    // could not join and the layout did not change; "the people in the splitscreen session should open up the same lobby since they all
+    // control it together"): the lobby is the window's, chosen by the window, never by a player's number: on a split window it is view 0's
+    // (the window's lead copy: on the host's PC the host's full lobby, on a joined PC that PC's guest lobby), whichever pane opens it. A view
+    // past 0 asks view 0 (PlayingFrame there opens it, this copy held under it as a pane-mate). A Multiwindow window is a PC of its own
+    // (its own copy's simplified lobby, as before). DC_LOBBY_MUTATE=lobby_opener_copy (twin): the opener's own copy's lobby, as before.
+    if (SplitView() && SplitViewIndex() != 0 && !Mutated("lobby_opener_copy")) {
+        const bool asked = SplitLobbyAsk();
+        std::fprintf(stderr, "lobby: in-game: view %d's player %s\n", SplitViewIndex(),
+                     asked ? "asks this window's lead copy (view 0) for the window's lobby" : "gets no lobby: view 0 cannot take an ask now");
+        return asked;
+    }
+    return PlayingOpenHere(-1, 0);
+}
+
+bool PlayingOutlived();
+
+// coop-pt4lobbyshape: each frame on a split window's view 0 (the game loop, after the mode's frame): a pane-mate's ask opens the window's
+// lobby here, in play; one opened so is stepped and drawn here each frame its own menu (if open) did not already.
+void PlayingFrame() {
+    if (!SplitView() || SplitViewIndex() != 0) {
+        return;
+    }
+    int player = 0;
+    if (const int view = SplitLobbyTakeAsk(&player); view > 0) {
+        const bool in_play = mode == GAME_MODE_EDIT || mode == GAME_MODE_DUNGEON;
+        if (!in_play || Active() || g_play.on) {
+            std::fprintf(stderr, "lobby: in-game: player %d's ask for this window's lobby dropped (%s)\n", player,
+                         !in_play ? "this copy is not in play" : g_play.on ? "its lobby is open already" : "the pre-game lobby is up");
+        } else {
+            PlayingOpenHere(view, player);
+        }
+    }
+    if (!g_play.on || g_play.for_view <= 0 || PlayingOutlived()) {
+        return;
+    }
+    const std::int64_t now = static_cast<std::int64_t>(dc::app::GameFrameCount());
+    if (g_play.stepped != now) {
+        PlayingStep();
+    }
+    if (g_play.on && g_play.drawn_frame != now) {
+        PlayingDraw();
+    }
 }
 
 bool PlayingOutlived();
@@ -6471,6 +6545,7 @@ void PlayingDraw() {
     if (PlayingOutlived() || !g_play.on) {
         return;
     }
+    g_play.drawn_frame = static_cast<std::int64_t>(dc::app::GameFrameCount());
     // coop-lobbystall: the open's stall, by numbers: the press to the screen's first frame, and the longest gap between its first 30 frames
     // (the press's own frame and the faces built at the first draws included)
     if (const auto now = std::chrono::steady_clock::now(); g_play.draws < 30) {

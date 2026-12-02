@@ -45,12 +45,17 @@ void SplitTestForwardKey(int scancode, bool down);
 // its view across the window) and ends it; every other split copy is held while it is open (its player in a menu, its own game given no
 // press) and sends its player's presses for it (SplitLobbyPad bits), which the opener's lobby takes as its own.
 enum SplitLobbyPad : std::uint32_t { kLobbyUp = 1, kLobbyDown = 2, kLobbyLeft = 4, kLobbyRight = 8, kLobbyCross = 16, kLobbyCircle = 32 };
-bool          SplitLobbySpanBegin();
+bool          SplitLobbySpanBegin(int for_view = -1); // (for_view: the pane-mate whose ask view 0 answers, coop-pt4lobbyshape)
 void          SplitLobbySpanEnd();
 bool          SplitHeldByLobby();
+void          SplitFrameEnd(); // (the game loop's, each frame before it is shown: the held card, view 0's window lobby)
 bool          SplitFirstLoadCardHeld(); // coop-splitcard: view 0's card held over its first play till every pane plays (its pad at rest)
 void          SplitLobbyForward(std::uint32_t pressed);
 std::uint32_t SplitLobbyTakeForwarded(int *player);
+// coop-pt4lobbyshape: a split window's lobby is view 0's whoever opens it: a view past 0 asks (held till it opens), view 0 takes the ask
+// (the asking view, its player in *player; -1 none).
+bool          SplitLobbyAsk();
+int           SplitLobbyTakeAsk(int *player);
 // This copy is a view now (a lobby hand-over makes player 1's copy one at run time).
 int SplitViewIndex();
 

@@ -34,6 +34,9 @@ bool PlayingActive();
 bool PlayingHidesHud(const char *what);
 void PlayingStep();
 void PlayingDraw();
+// coop-pt4lobbyshape: each game frame (the game loop, after the mode's frame): on a split window's view 0, a pane-mate's ask opens the
+// window's lobby here, and one opened so is stepped and drawn (its asker's menu is on another copy).
+void PlayingFrame();
 
 constexpr int kSeats = 6;
 // The link's capacity: seats past it are dimmed "coming later" until the N-player link exists (plan 4.6).

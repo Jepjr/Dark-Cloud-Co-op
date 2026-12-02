@@ -38,6 +38,8 @@
 
 #include "coop/coop_ready.hpp" // coop-splitgather: the story gather
 #include "coop/coop_state.hpp" // R2: COOP_LOCAL
+#include "coop/coop_lobby.hpp" // coop-pt4lobbyshape: the window's lobby (PlayingFrame)
+#include "nowload.hpp"           // coop-splitcard: the held area card
 namespace dc::game {
 extern int end_flag; // nowload.cpp: 0 while a load runs (coop-splitgather)
 extern int mode;     // main.cpp: the game's mode (coop-splitfirstload)
@@ -145,7 +147,7 @@ std::uint64_t HashRgb(const std::uint8_t *rgba, std::uint32_t stride_px, std::ui
 
 // ---- the shared mapping: a control block, then per view a request/answer block and a triple buffer of frames -----------
 constexpr std::uint32_t kMagic = 0x53504c32; // 'SPL2'
-constexpr std::uint32_t kVersion = 12; // (12: taken, coop-pt3-split4fps) // (11: owner_focus, coop-v03pt2-g13) // (10: first_load and in_play, coop-splitfirstload) // (9: left_bits, coop-splitclose) // (8: lobby_view and lobby_pad, coop-ingamelobby's shared screen) // (6: solo_view, coop-splitgather) // (3: the mouse, coop-splitmouse; 4: the display settings, coop-splitsettings)
+constexpr std::uint32_t kVersion = 13; // (13: lobby_ask and lobby_for, coop-pt4lobbyshape) // (12: taken, coop-pt3-split4fps) // (11: owner_focus, coop-v03pt2-g13) // (10: first_load and in_play, coop-splitfirstload) // (9: left_bits, coop-splitclose) // (8: lobby_view and lobby_pad, coop-ingamelobby's shared screen) // (6: solo_view, coop-splitgather) // (3: the mouse, coop-splitmouse; 4: the display settings, coop-splitsettings)
 constexpr int           kSlots = 3;          // triple buffer: one being written, one newest, one being read
 
 // Hand-over (coop_split.hpp, D3 in debug\scratch\splitscreen\NOTES.md): the window owner's window replaces view 0's.
@@ -251,6 +253,11 @@ struct Control {
     std::atomic<std::int32_t> lobby_view;
     // owner -> view 0 (coop-v03pt2-g13): the window has the keyboard focus (a new controller's Start takes a seat only in the focused window)
     std::atomic<std::uint32_t> owner_focus;
+    // a view -> view 0 (coop-pt4lobbyshape): that view's player picked MULTIPLAYER; the window's lobby is view 0's (the window's lead copy:
+    // the host's full lobby on the host's PC, a joined PC's own lobby there), which takes the ask; -1 none
+    std::atomic<std::int32_t> lobby_ask;
+    // view 0 -> every view: the view whose ask the open lobby answers (its own player held under it too); -1 none (opened by view 0's own)
+    std::atomic<std::int32_t> lobby_for;
 };
 
 // view 0 -> owner: the top layer's piece over one pane (premultiplied RGBA, the pane's size; only its box is meaningful)
@@ -702,6 +709,8 @@ void Start() {
         c.layout.store(static_cast<std::uint32_t>(SplitFirstLayout()));
         c.solo_view.store(-1);
         c.lobby_view.store(-1);
+        c.lobby_ask.store(-1);
+        c.lobby_for.store(-1);
         // Started as a view: no window of its own to hand over; the owner shows its own as soon as it is ready.
         c.handover_ns[kHandoverWindowless].store(NowNs());
         c.handover.store(kHandoverWindowless);
@@ -1417,6 +1426,8 @@ bool SplitStartSession(int views, char *why, std::size_t why_size) {
     c.layout.store(static_cast<std::uint32_t>(SplitFirstLayout()));
     c.solo_view.store(-1);
     c.lobby_view.store(-1);
+    c.lobby_ask.store(-1);
+    c.lobby_for.store(-1);
     // coop-splitfirstload (the developer 11-21): the lobby's start loads everyone together: view 0's load across the window, the panes once
     // every pane's game is in play (FirstLoadPump). DC_SPLIT_MUTATE=first_load_per_pane (twin): each pane its own load, as before.
     c.first_load.store(g_first_load_wanted ? 1u : 0u);
@@ -4015,7 +4026,7 @@ std::uint64_t ThisPcId() {
 // coop-ingamelobby part 2, stage 3 (the developer, 11-20: "for split screen it is the shared spanning screen: opener's view across the window,
 // every pane-mate held under the pause rule, any pane-mate can close it or change the layout"). DC_SPLIT_MUTATE=lobby_per_pane (twin):
 // the lobby in its opener's pane alone, the others playing on, as before.
-bool SplitLobbySpanBegin() {
+bool SplitLobbySpanBegin(int for_view) {
 #if defined(_WIN32)
     if (!SplitView() || SplitMutated("lobby_per_pane")) {
         return false;
@@ -4044,6 +4055,7 @@ bool SplitLobbySpanBegin() {
     for (int v = 0; v < views; v++) {
         V(v).lobby_pad.store(0);
     }
+    c.lobby_for.store(for_view);
     std::int32_t free = -1;
     c.solo_view.compare_exchange_strong(free, s.view);
     SplitLog("split: view %d's lobby is the shared screen: across the window, %d pane-mate(s) held, link tick %lld\n", s.view, others,
@@ -4067,6 +4079,7 @@ void SplitLobbySpanEnd() {
     }
     mine = s.view;
     c.solo_view.compare_exchange_strong(mine, -1);
+    c.lobby_for.store(-1);
     SplitLog("split: view %d's shared lobby closed: the panes again, link tick %lld\n", s.view, static_cast<long long>(NetplayLinkTick()));
 #endif
 }
@@ -4107,6 +4120,15 @@ bool SplitFirstLoadCardHeld() {
     return false;
 }
 
+// The game loop's one call at a frame's end, before it is shown (coop-splitcard; coop-pt4lobbyshape): view 0's window lobby opened on a
+// pane-mate's ask, stepped and drawn (coop::lobby::PlayingFrame, every copy: it returns at once off a split view 0), then the held area card.
+void SplitFrameEnd() {
+    coop::lobby::PlayingFrame();
+    if (SplitFirstLoadCardHeld()) {
+        now_loading_draw_held_card();
+    }
+}
+
 bool SplitHeldByLobby() {
 #if defined(_WIN32)
     if (!SplitView()) {
@@ -4114,9 +4136,18 @@ bool SplitHeldByLobby() {
     }
     const Session &s = S();
     const int      at = C().lobby_view.load();
+    // coop-pt4lobbyshape: a view that asked view 0 for the window's lobby takes no press till it opens (view 0 there: an ask view 0 cannot
+    // answer it drops); view 0 itself is held under a lobby it opened on a pane-mate's ask, its presses that lobby's as any pane-mate's
+    if (at < 0 && C().lobby_ask.load() == s.view && s.view != 0 && V(0).left.load() == 0) {
+        return true;
+    }
+    if (at == s.view) {
+        const int asker = C().lobby_for.load();
+        return asker >= 0 && asker != s.view && V(s.view).left.load() == 0;
+    }
     // (an opener that quit or closed holds nobody)
     // (coop-pt4joinflow: a view not in play yet runs its own card: never held; DC_SPLIT_MUTATE=span_holds_joiner, the twin: held, as before)
-    return at >= 0 && at < static_cast<int>(kSplitMaxViews) && at != s.view && V(s.view).left.load() == 0 && V(at).left.load() == 0 &&
+    return at >= 0 && at < static_cast<int>(kSplitMaxViews) && V(s.view).left.load() == 0 && V(at).left.load() == 0 &&
            (V(s.view).in_play.load() != 0 || SplitMutated("span_holds_joiner"));
 #else
     return false;
@@ -4139,10 +4170,7 @@ std::uint32_t SplitLobbyTakeForwarded(int *player) {
         return 0;
     }
     std::uint32_t pressed = 0;
-    for (int v = 0; v < static_cast<int>(kSplitMaxViews); v++) {
-        if (v == S().view) {
-            continue;
-        }
+    for (int v = 0; v < static_cast<int>(kSplitMaxViews); v++) { // (its own view's too: held under a pane-mate's ask, coop-pt4lobbyshape)
         if (const std::uint32_t got = V(v).lobby_pad.exchange(0); got != 0) {
             pressed |= got;
             if (player != nullptr) {
@@ -4154,6 +4182,44 @@ std::uint32_t SplitLobbyTakeForwarded(int *player) {
 #else
     (void) player;
     return 0;
+#endif
+}
+
+// coop-pt4lobbyshape (Jep's playtest 4 #3, 12-02: "the people in the splitscreen session should open up the same lobby since they all control
+// it together"): a split window's lobby is its lead copy's, view 0's (player 1's on the host's PC: the host's full lobby, where a new
+// controller joins as player 3; a joined PC's lead: that PC's guest lobby), whichever pane's player picks MULTIPLAYER. A view past 0 asks.
+bool SplitLobbyAsk() {
+#if defined(_WIN32)
+    if (!SplitView() || S().view == 0 || C().lobby_view.load() >= 0 || V(0).left.load() != 0) {
+        return false;
+    }
+    std::int32_t none = -1;
+    if (!C().lobby_ask.compare_exchange_strong(none, S().view)) {
+        return false;
+    }
+    for (int v = 0; v < static_cast<int>(kSplitMaxViews); v++) {
+        V(v).lobby_pad.store(0);
+    }
+    SplitLog("split: view %d asks view 0 for the window's lobby, link tick %lld\n", S().view, static_cast<long long>(NetplayLinkTick()));
+    return true;
+#else
+    return false;
+#endif
+}
+
+int SplitLobbyTakeAsk(int *player) {
+#if defined(_WIN32)
+    if (!SplitView() || S().view != 0) {
+        return -1;
+    }
+    const int view = C().lobby_ask.exchange(-1);
+    if (view > 0 && view < static_cast<int>(kSplitMaxViews) && player != nullptr) {
+        *player = static_cast<int>(V(view).player.load());
+    }
+    return view > 0 && view < static_cast<int>(kSplitMaxViews) ? view : -1;
+#else
+    (void) player;
+    return -1;
 #endif
 }
 
