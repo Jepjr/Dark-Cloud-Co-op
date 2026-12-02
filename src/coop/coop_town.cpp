@@ -7340,6 +7340,18 @@ unsigned int *CoopTownVillagerModel(std::uint32_t print) {
     return nullptr;
 }
 
+// coop-villseed (test hook, DC_COOP_TEST_VILLAGER_LOAD_SEED=<n>): each mode's load on this copy starts from rand state n (called at the
+// load's start, CoopAreaCardLoadStart: no rand is drawn before a town's EditInit shuffles its villagers, EdCreateVillagerTable).
+// test_villagers' row needs the joiner's own load to have drawn other villagers than the host's town; by chance (each copy's own rand)
+// about one run in fifteen both loads picked the same ones and the row had nothing to test (nightlies 11-25, 11-29). Its two copies
+// now load from two seeds that pick different villagers.
+void CoopTownVillagerLoadSeed() {
+    if (static const int seed = TestEnvInt("DC_COOP_TEST_VILLAGER_LOAD_SEED", 0); seed != 0) {
+        dc::game::PortRandSetState((unsigned int) seed);
+        std::fprintf(stderr, "coop-villagers: test: this load starts from rand state %d\n", seed);
+    }
+}
+
 CCameraFollow *CoopTownHerTalkCamera() {
     if (EdInteriorFlag != 0 || g_indoor.on || !g_talks[TalkSlotOf()].on || !g_town_cam.ready || g_town_cam.camera == nullptr || Mutated("hertalk_nocam")) {
         return nullptr;
