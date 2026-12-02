@@ -464,6 +464,8 @@ int         NetplayOwnPad();
 InputPadState NetplayLobbyOwnPad();
 // coop-optionspad: the controller this copy's own screens read (Options, the menu pointer): its player's own, with this window's keys.
 InputPadState NetplayScreenPad();
+// coop-padart: that controller's number (its button art follows it): the player's own, a lone player's last pressed; -1 none yet.
+int           NetplayScreenPadIndex();
 // The host's lobby keeps this copy on one controller (pad, from its open), not the one client's controller last pressed,
 // which another local seat's controller took in the lobby (LAN pack 7, 2026-11-01); -1 (the lobby closed back to the menu)
 // hands it back. A started game keeps it.

@@ -2,7 +2,7 @@
 target tools/kazarov/include/platform/input.hpp
 base tools/kazarov/include/platform/input.hpp
 from 3a686a9eb43590719f91ad5dbd470ee65e3ecfc2
-to 204c3ddfff4b668552641a21d337128dbf11661a
+to cd9599fb8ec091cd835d8c3bb7ae311470855d81
 @@ -24,1 +24,4
 - e37c841482ad482d
 +// Jep (co-op): six slots, not two (coop-v03pt2-g13, 11-30: up to six players on one PC; four since 2026-11-12, when a third pad
@@ -16,10 +16,14 @@ to 204c3ddfff4b668552641a21d337128dbf11661a
 +    std::int32_t steer = INT32_MIN;
 @@ -63,0 +71,1
 +constexpr std::int32_t kInputNoSteer = INT32_MIN; // Jep (co-op), coop-wave3
-@@ -143,0 +152,6
+@@ -143,0 +152,10
 +// Jep (co-op): one player on this PC with no controller handed to anyone else: pad 0 reads every connected
 +// controller at once (buttons added, each stick from the pad pushing it furthest) with the keyboard and mouse, so
 +// every screen that reads pad 0 takes them all. Off (the default) reads pad 0 alone.
 +void InputSetPadsMerged(bool on);
 +bool InputPadsMerged();
++// Jep (co-op), coop-padart: the controller whose make the button art (InputActiveGlyphFamily) and the binding names follow,
++// with only its presses taking the art back from the keyboard: this copy's own player's. -1 (the default): the first one
++// open, any controller's presses.
++void InputSetGlyphPad(int pad);
 +

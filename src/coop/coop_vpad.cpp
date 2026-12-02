@@ -74,6 +74,24 @@ void Attach(int count, const char *spec) {
             desc.product_id = 0x7010;
             desc.name = "Controller (Test Keypad - XInput)";
         }
+        // coop-padart (DC_TEST_VPAD_KINDS=ps5,xbox,...): pad i's make, as its USB ids tell it (Sony's DualSense, Microsoft's Xbox
+        // One pad: the two of Jep's 12-01 playtest), so a test sees which make's button art each player gets.
+        if (const char *kinds = TestEnv("DC_TEST_VPAD_KINDS")) {
+            const char *kind = kinds;
+            for (int k = 0; k < i && kind != nullptr; k++) {
+                kind = std::strchr(kind, ',');
+                kind = kind != nullptr ? kind + 1 : nullptr;
+            }
+            if (kind != nullptr && std::strncmp(kind, "ps5", 3) == 0) {
+                desc.vendor_id = 0x054C;
+                desc.product_id = 0x0CE6;
+                desc.name = "DualSense Wireless Controller (test)";
+            } else if (kind != nullptr && std::strncmp(kind, "xbox", 4) == 0) {
+                desc.vendor_id = 0x045E;
+                desc.product_id = 0x02EA;
+                desc.name = "Xbox One Controller (test)";
+            }
+        }
         SDL_JoystickID id = SDL_AttachVirtualJoystick(&desc);
         SDL_Joystick  *joystick = id != 0 ? SDL_OpenJoystick(id) : nullptr;
         g_vpad.pads.push_back(joystick);

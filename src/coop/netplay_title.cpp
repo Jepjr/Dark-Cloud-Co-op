@@ -1181,6 +1181,19 @@ int NetplayOwnPad() {
     return player != 0 ? OwnPad(player) : -1;
 }
 
+// The controller this copy's screens read (NetplayScreenPad; coop-padart: its button art): its player's own (OwnPad); a lone player's,
+// the one last pressed (pad 0 is every controller); -1 none yet.
+namespace {
+int ScreenPlayer() {
+    const int linked = coop::LinkPlayer().n();
+    return linked != 0 ? linked : std::max(1, Settings().netplay);
+}
+} // namespace
+
+int NetplayScreenPadIndex() {
+    return InputPadsMerged() ? ActivePad() : OwnPad(ScreenPlayer());
+}
+
 InputPadState NetplayLobbyOwnPad() {
     return OwnInput(2);
 }
@@ -1197,9 +1210,8 @@ InputPadState NetplayScreenPad() {
     if (InputPadsMerged() || NetplayMutated("screen_first_pad")) {
         return InputGetPad(0);
     }
-    const int     linked = coop::LinkPlayer().n();
-    const int     player = linked != 0 ? linked : std::max(1, Settings().netplay);
-    const int     pad = OwnPad(player);
+    const int     player = ScreenPlayer();
+    const int     pad = NetplayScreenPadIndex();
     InputPadState state = pad >= 0 ? InputGetPad(pad) : Neutral();
 
     if (pad != 0) {

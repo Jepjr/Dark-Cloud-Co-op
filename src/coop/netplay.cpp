@@ -1,6 +1,7 @@
 // netplay.cpp: the lockstep's core: the link and its settings, the pads, the commands, NetplayTick and the game's calls.
 #include "coop/netplay_internal.hpp"
 #include "coop/coop_state.hpp"
+#include "platform/glyphs.hpp" // coop-padart: the style the art takes (logged)
 
 std::chrono::steady_clock::time_point g_wait_began{}; // this tick's wait for the other copies' pads (NetplayTick), for StarWaitStep
 COOP_LOCAL(g_wait_began, "this copy's wall-clock timing");
@@ -330,6 +331,26 @@ const char *PadsHandedOut() {
     return nullptr;
 }
 
+// coop-padart (Jep's 12-01 split playtest: "showing PS5 controls despite player one being xbox one controller. A PS4/5 controller is
+// plugged in though"): the button art (Chronicle's glyphs::Find, Kazarov's InputActiveGlyphFamily) followed the first controller this
+// process opened (Kazarov's pad 0), the same in every copy on the PC, whoever played it. Each copy's art now follows its own player's
+// controller (the one its screens read, NetplayScreenPadIndex; a lone player's, the one last pressed), so in split every pane and in
+// multi screen every window shows its own player's pad. DC_NETPLAY_MUTATE=padart_first_pad (twin): the first one opened, as before.
+void GlyphPadTick() {
+    const int          pad = NetplayMutated("padart_first_pad") ? -1 : NetplayScreenPadIndex();
+    const std::string  style = glyphs::CurrentStyle(); // (the style the last poll found: the pad set a tick ago)
+    static int         said = -2;
+    static std::string said_style;
+
+    InputSetGlyphPad(pad);
+    if (pad != said || style != said_style) {
+        said = pad;
+        said_style = style;
+        std::fprintf(stderr, "netplay: pads: the button art follows controller %d (%s): style '%s'\n", pad + 1,
+                     pad < 0 ? "the first one opened" : "this copy's own player's", style.c_str());
+    }
+}
+
 // Each tick, before the pads are read (NetplayPad): merged while lone.
 void PadsMergeTick() {
     const char *why = PadsHandedOut();
@@ -339,6 +360,7 @@ void PadsMergeTick() {
     if (why == nullptr) {
         ActivePad(); // (still followed: a lone player's rumble, and the lobby's host seat when one opens)
     }
+    GlyphPadTick();
     if (said != (why == nullptr ? 1 : 0)) {
         said = why == nullptr ? 1 : 0;
         if (why == nullptr) {

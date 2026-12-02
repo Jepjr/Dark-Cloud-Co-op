@@ -2,19 +2,35 @@
 target tools/kazarov/src/cpp/platform/input.cpp
 base tools/kazarov/src/cpp/platform/input.cpp
 from 3562cb805aa1467ddffcc83b4c86ebbeb9f8cf26
-to 270bf0446b1dfd8c8a471a873776a4eded00b932
+to 15ba3617490d8fbbf1ed5aeeb34ea4da06af50a5
 @@ -185,1 +185,2
 - c525849e06ec3311
 +// used, and false again once any open gamepad is (not only the first: a player may play controller 2),
 +// and the make of the first gamepad once one is open.
-@@ -1081,1 +1082,1
+@@ -193,0 +195,3
++// Jep (co-op), coop-padart: the controller whose make the art and the binding names follow (InputSetGlyphPad): this
++// copy's own player's, or -1 for the first one open (and any open gamepad takes the art back from the keyboard).
++int g_glyph_pad = -1;
+@@ -1067,3 +1071,6
+- a5fd417017338cf0
+- 73b8c7f3a6857daa
+- b45adad8ecb3a52e
++    // Jep (co-op), coop-padart: the art pad's make, not the first one opened's (Jep's 12-01 split playtest: player 1's Xbox
++    // pad drew the PS5 art of the DualSense opened first).
++    const int art = g_glyph_pad >= 0 && g_glyph_pad < kInputPadCount && g_slots[g_glyph_pad].gamepad != nullptr ? g_glyph_pad : 0;
++    if (g_slots[art].gamepad != nullptr) {
++        g_pad_family = GamepadFamily(g_slots[art].gamepad);
++        g_pad_type = SDL_GetGamepadType(g_slots[art].gamepad);
+@@ -1081,1 +1088,1
 - f62c9d807e951f64
-+        if (g_slots[pad].gamepad != nullptr && (state.buttons != 0 || Deflected(state.left_x) || Deflected(state.left_y) || Deflected(state.right_x) || Deflected(state.right_y))) {
-@@ -1332,0 +1334,34
++        if (g_slots[pad].gamepad != nullptr && (g_glyph_pad < 0 || pad == art) && (state.buttons != 0 || Deflected(state.left_x) || Deflected(state.left_y) || Deflected(state.right_x) || Deflected(state.right_y))) {
+@@ -1332,0 +1340,36
 +// Jep (co-op): InputSetPadsMerged.
 +bool g_pads_merged = false;
 +
 +void InputSetPadsMerged(bool on) { g_pads_merged = on; }
++
++void InputSetGlyphPad(int pad) { g_glyph_pad = pad; } // Jep (co-op), coop-padart
 +
 +bool InputPadsMerged() { return g_pads_merged; }
 +
@@ -45,7 +61,7 @@ to 270bf0446b1dfd8c8a471a873776a4eded00b932
 +
 +} // namespace
 +
-@@ -1338,0 +1374,3
+@@ -1338,0 +1382,3
 +    if (pad == 0 && g_pads_merged) {
 +        MergeOtherPads(g_view[0]);
 +    }
