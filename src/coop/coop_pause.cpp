@@ -179,6 +179,7 @@ void TestHit() {
     if (spec == nullptr || NowColData == nullptr || std::sscanf(spec, "%d:%ld:%d", &player, &when, &damage) != 3) {
         return;
     }
+    player = TestSeatOf(player); // (P at this run's seats: B seat runs, G5)
     // coop-menuflake: until the hit both players' lives are full and neither is invincible, so what the test shows is the hit and
     // not how long the floor's monsters worked on them first (the host stands alone on the floor for as long as the joiner's
     // boot takes, thousands of ticks on a loaded PC: Toan was at 35, 18 or 0 life, or still invincible, when it came).

@@ -656,10 +656,18 @@ bool PromptChangePlayer(int chara, MemberWhy why) {
     return ChangePlayer(chara, why);
 }
 
+// (B seat runs, G5: the hook's trade is player 1's with the joiner at its seat, as a question asked of it would set; with no question
+// AskedOf() read player 2 by number, so at seat 3 the trade was with player 2's empty body and refused: test_openerview's swapped Atla row.)
 bool PromptTradeForTest() {
-    const int partner = CurBody().loaded_chara;
+    const int  partner = CurBody().loaded_chara;
+    const auto asker = g_prompt.asker;
+    const auto asked = g_prompt.asked;
 
+    g_prompt.asker = 0;
+    g_prompt.asked = TestJoinerPlayer();
     Trade();
+    g_prompt.asker = asker;
+    g_prompt.asked = asked;
     return UserStatus->cur_chara == partner;
 }
 
