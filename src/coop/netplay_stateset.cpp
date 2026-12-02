@@ -878,6 +878,19 @@ void TakeState(const std::vector<unsigned char> &state, bool own) {
     ResyncHeader header;
 
     NetplayTestResyncLeftovers();
+    if (!own) {
+        coop::state::TestPokeRaw(-3); // (tests: DC_COOP_TEST_REGISTRY_POKE=<name>@resync, wr-resync)
+    }
+    // wr-resync: the host's raw blocks, on every copy (the host's too: its own may have moved on since it took them), before the session
+    // reset and the reload below make theirs again
+    if (ResyncHeader raw{}; !own && state.size() >= sizeof raw) {
+        std::memcpy(&raw, state.data(), sizeof raw);
+        if (raw.raw_at != 0 && raw.raw_at < state.size()) {
+            const std::size_t end = raw.carried_at > raw.raw_at ? raw.carried_at : state.size();
+
+            coop::state::RawPut(state.data() + raw.raw_at, end - raw.raw_at);
+        }
+    }
     CoopWorldsBagsBack(); // coop-dungeonp2
 
     if (!NetplayMutated("poison_phase")) {
@@ -1167,6 +1180,14 @@ bool Resync() {
 
     if (sends) {
         g_link.resync_state = TakeState();
+        // wr-resync: the raw blocks the checksum sums, after the bags (InventoryRead stops at its own end), before the carried parts
+        // (DC_NETPLAY_MUTATE=resync_raw_off: none, as before)
+        if (!NetplayMutated("resync_raw_off") && g_link.resync_state.size() >= sizeof(ResyncHeader)) {
+            const std::uint32_t raw_at = (std::uint32_t) g_link.resync_state.size();
+
+            coop::state::RawTake(g_link.resync_state);
+            std::memcpy(g_link.resync_state.data() + offsetof(ResyncHeader, raw_at), &raw_at, sizeof raw_at);
+        }
         ForCopyPeers([](int) { std::memset(LinkPeer().resync_held, 0, sizeof LinkPeer().resync_held); });
 
         CarriedTake(g_link.resync_state); // coop-carried: every checked part the save does not hold

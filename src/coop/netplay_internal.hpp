@@ -766,6 +766,9 @@ struct ResyncHeader {
     // by a copy loading this checkpoint, before its own tick 0), not game state: the arrival's live hold (arrive::g) is no state set
     // part, as its gather ends at any merge. Added after every older word.
     std::int32_t  arrival_held;
+    // wr-resync (week review 12-02): where the resync's raw blocks begin (coop::state::RawTake: every shared raw block the checksum sums by
+    // its bytes, the host's as it took the state), 0 for none (a checkpoint's, a preload's). Added after every older word.
+    std::uint32_t raw_at;
 };
 } // namespace netplay_internal
 namespace {

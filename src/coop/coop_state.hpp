@@ -124,6 +124,14 @@ void SayRawParts(const char *what, long long tick, const std::uint32_t *parts, s
 // "<name>@down": at this copy's link going down instead (called with tick -2): the copy's play alone moved the block on, as a
 // rejoining new copy finds it (test_playseatfree's DCO-554).
 void TestPokeRaw(long long tick);
+// wr-resync (week review 12-02, bandaid 4: DCO-656's class): a resync carried the save, the bags and the carried parts, never a shared raw
+// block the checksum sums, so one the reload and the session reset do not make again stayed as each copy had it (78 of 124 in a town
+// resync, test_stateregistry's poke row), and a desync of one of them came back at every compare: a resync loop. RawTake appends every
+// shared raw block summed by its bytes (name, size, bytes; the host's as it takes the resync's state); RawPut writes them back on every
+// copy as it takes that state (TakeState, before the session reset and the reload, which make theirs again from alike values).
+// DC_NETPLAY_MUTATE=resync_raw_off (twin): none carried, as before.
+void RawTake(std::vector<unsigned char> &out);
+void RawPut(const unsigned char *data, std::size_t size);
 
 // A sum_raw's hash: FNV-1a over each field it adds (field by field: no padding read).
 struct Fnv {

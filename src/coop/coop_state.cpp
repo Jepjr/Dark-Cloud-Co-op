@@ -369,6 +369,60 @@ void SayRawParts(const char *what, long long tick, const std::uint32_t *parts, s
     SayEntries(head, entries);
 }
 
+void RawTake(std::vector<unsigned char> &out) {
+    int         blocks = 0;
+    std::size_t bytes = 0;
+
+    for (const Block *b : Blocks()) {
+        if (!RawSummed(b) || b->sum_raw != nullptr || b->size == 0) {
+            continue;
+        }
+        char                name[48] = {};
+        const std::uint32_t size = (std::uint32_t) b->size;
+
+        std::snprintf(name, sizeof name, "%s:%s", BaseName(b->file), b->name);
+        out.insert(out.end(), name, name + sizeof name);
+        out.insert(out.end(), reinterpret_cast<const unsigned char *>(&size), reinterpret_cast<const unsigned char *>(&size) + sizeof size);
+        out.insert(out.end(), static_cast<const unsigned char *>(b->at), static_cast<const unsigned char *>(b->at) + b->size);
+        blocks++;
+        bytes += b->size;
+    }
+    std::fprintf(stderr, "coop-state: the resync carries %d raw blocks (%zu bytes)\n", blocks, bytes);
+}
+
+void RawPut(const unsigned char *data, std::size_t size) {
+    std::size_t at = 0;
+    int         put = 0, unknown = 0;
+
+    while (at + 48 + 4 <= size) {
+        char          name[49] = {};
+        std::uint32_t length = 0;
+
+        std::memcpy(name, data + at, 48);
+        std::memcpy(&length, data + at + 48, sizeof length);
+        at += 48 + 4;
+        if (at + length > size) {
+            break;
+        }
+        bool found = false;
+
+        for (const Block *b : Blocks()) {
+            char mine[48] = {};
+
+            std::snprintf(mine, sizeof mine, "%s:%s", BaseName(b->file), b->name);
+            if (b->at != nullptr && b->size == length && std::strcmp(mine, name) == 0) {
+                std::memcpy(b->at, data + at, length);
+                found = true;
+                break;
+            }
+        }
+        put += found ? 1 : 0;
+        unknown += found ? 0 : 1;
+        at += length;
+    }
+    std::fprintf(stderr, "coop-state: the resync's raw blocks put: %d (%d not this build's)\n", put, unknown);
+}
+
 void TestPokeRaw(long long tick) {
     static bool        read = false, done = false;
     static std::string name;
@@ -378,14 +432,37 @@ void TestPokeRaw(long long tick) {
         read = true;
         if (const char *poke = TestEnv("DC_COOP_TEST_REGISTRY_POKE"); poke != nullptr && std::strchr(poke, '@') != nullptr) {
             name.assign(poke, std::strchr(poke, '@'));
-            // ("<name>@down": at this copy's link going down, tick -2 (NetplayLinkDown): its play alone moved the block on)
-            at = std::strcmp(std::strchr(poke, '@') + 1, "down") == 0 ? -2 : std::atoll(std::strchr(poke, '@') + 1);
+            // ("<name>@down": at this copy's link going down, tick -2 (NetplayLinkDown): its play alone moved the block on; "@resync": as this
+            // copy takes a resync's state, tick -3 (TakeState): the old mode is over, so what the reload and the session reset do not make
+            // again stays poked)
+            const char *when = std::strchr(poke, '@') + 1;
+
+            at = std::strcmp(when, "down") == 0 ? -2 : std::strcmp(when, "resync") == 0 ? -3 : std::atoll(when);
         }
     }
     if (done || at == -1 || tick != at) {
         return;
     }
     done = true;
+    // wr-resync (week review 12-02, bandaid 4): "*" pokes every shared raw block summed by its bytes (the first byte of each element), so
+    // the resync must make each alike again (carry it, or its reload or session reset rebuild it); one it leaves as it was
+    // parts the next compare again, named by the desync's registry parts (a resync loop, as Wise Owl Forest's walk-on ends looped).
+    if (name == "*") {
+        int poked = 0;
+
+        for (const Block *b : Blocks()) {
+            if (RawSummed(b) && b->sum_raw == nullptr && b->size > 0 && !SumSkipped(b)) {
+                const std::size_t stride = b->size / (std::size_t) RawElements(b);
+
+                for (int k = 0; k < RawElements(b); k++) {
+                    static_cast<unsigned char *>(b->at)[stride * (std::size_t) k] ^= 1u;
+                }
+                poked++;
+            }
+        }
+        std::fprintf(stderr, "coop-state: test: poked every shared raw block summed by its bytes (%d) at tick %lld\n", poked, tick);
+        return;
+    }
     for (const Block *b : Blocks()) {
         if (RawSummed(b) && b->sum_raw == nullptr && b->size > 0 && name == b->name) {
             *static_cast<unsigned char *>(b->at) ^= 1u;
