@@ -15854,6 +15854,20 @@ bool TownPartnerShown(float *pos, int *member) {
     return true;
 }
 
+bool TownWalkerShown(coop::PlayerNum player) {
+    if (player == coop::kHost) {
+        for (const coop::PlayerNum p : coop::Joiners()) {
+            if (TownWalkerShown(p)) {
+                return true;
+            }
+        }
+        return false;
+    }
+    const Town &walker = g_towns[player.slot()];
+
+    return walker.visible && TownBodyIndoor(player.slot()) == (EdInteriorFlag != 0); // (TownPartnerShown's own test, for this player's walker)
+}
+
 bool TownMemberPickable(int chara) {
     return TownPickable(chara);
 }

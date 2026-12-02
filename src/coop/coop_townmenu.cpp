@@ -345,8 +345,14 @@ bool HisGeorama() {
             ::GameMode == ED_MODE_RETURN_MENU_GEORAMA);
 }
 
-bool Allowed() {
-    return Linked() && MenusOn() && !Mutated("p2townmenu_off") && TownPartnerShown(nullptr, nullptr);
+// A town menu of player's may open or go on: linked in town, menus on, and its own player's walker shown on this side of a door (player 1's: any
+// other player's, TownWalkerShown). coop-a3-townmenu (same rules, found by A3's typing): it read the link's pair partner's body (player 2's)
+// whoever's menu it was, by the scope it was called in: player 1's had none, so with player 2 gone (quit) or in a house his Triangle in a
+// town of three opened retail's menu in the lockstep, on player 3's copy too, and player 3's own Triangle opened nothing (test_townpause's
+// gone-partner row). DC_COOP_MUTATE=townmenu_pair_body (twin): the pair partner's body, as before.
+bool Allowed(coop::MaybePlayer player) {
+    return Linked() && MenusOn() && !Mutated("p2townmenu_off") &&
+           (Mutated("townmenu_pair_body") ? TownPartnerShown(nullptr, nullptr) : player.has() && TownWalkerShown(player.get()));
 }
 
 // Her pad on the game pad's first port, as it is now and as it was the tick before (Down reads the change).
@@ -1178,7 +1184,7 @@ void CoopTownMenuClosedByCommand(int player, int code, long long tick) {
 }
 
 bool CoopTownP1MenuLocalOn() {
-    return HisLocalOn() && Allowed();
+    return HisLocalOn() && Allowed(coop::kHost);
 }
 
 bool CoopTownMenuLinked() {
@@ -1204,7 +1210,7 @@ bool CoopTownShopOpensFor(int player, int kind) {
 static bool HisMenuRunsLocal(int menu_no) {
     const bool retail_only = Mutated("retailmenu_lockstep");
 
-    return !((menu_no != ED_MENU_BATTLE && (!IsShop(menu_no) || retail_only)) || (EdCheckItemOver() != 0 && retail_only) || !HisLocalOn() || !Allowed() || PlayerInMenu(1));
+    return !((menu_no != ED_MENU_BATTLE && (!IsShop(menu_no) || retail_only)) || (EdCheckItemOver() != 0 && retail_only) || !HisLocalOn() || !Allowed(coop::kHost) || PlayerInMenu(1));
 }
 
 bool CoopTownP1MenuOpensLocal(int menu_no) {
@@ -1217,7 +1223,7 @@ bool CoopTownP1MenuOpensLocal(int menu_no) {
         // coop-menuaudit (diagnostic): retail's town menu while linked (the lockstep's, beside local menus)
         if (NetplayPartnerLinked()) {
             std::printf("coop-menuaudit: retail's town menu %d opens while linked at link tick %lld (linked %d, allowed %d, local %d, in menu %d/%d, overflow %d, indoors %d)\n",
-                        menu_no, (long long) NetplayLinkTick(), Linked() ? 1 : 0, Allowed() ? 1 : 0, HisLocalOn() ? 1 : 0, PlayerInMenu(1) ? 1 : 0,
+                        menu_no, (long long) NetplayLinkTick(), Linked() ? 1 : 0, Allowed(coop::kHost) ? 1 : 0, HisLocalOn() ? 1 : 0, PlayerInMenu(1) ? 1 : 0,
                         PlayerInMenu(2) ? 1 : 0, EdCheckItemOver() != 0 ? 1 : 0, EdInteriorFlag != 0 ? 1 : 0);
         }
         return false;
@@ -1591,7 +1597,7 @@ static bool HerShopDue(const InputPadState &pad) {
         g_her_shop = 0;
         return false;
     }
-    if (CoopTownSwapDeferred() || CoopWorldsApart() || !Allowed() || HerMenuOpen() || (PausedOf(2) && MenuOwnPlayer() == kMenuPlayer)) {
+    if (CoopTownSwapDeferred() || CoopWorldsApart() || !Allowed(coop::PlayerFromWire(MenuOwnPlayer())) || HerMenuOpen() || (PausedOf(2) && MenuOwnPlayer() == kMenuPlayer)) {
         return false;
     }
     const int kind = g_her_shop;
@@ -1770,7 +1776,7 @@ static void ReopenParked() {
     // the parked Georama's press waits, CoopGeoramaParkedPress): a player taken back into its group's lockstep is out of apart from its
     // link's start (the worlds' merge at Begin), so its menu opened again at link tick 1, before the group's state set came, and the set
     // landed over its engine. DC_COOP_MUTATE=reopen_in_catchup (twin): as soon as not apart, as before.
-    if (player < 1 || player > PlayersCarried() || g_reopen[player - 1] < 0 || !Allowed() || !TownWalks() || CoopWorldsApart() || PlayerInMenu(player) ||
+    if (player < 1 || player > PlayersCarried() || g_reopen[player - 1] < 0 || !Allowed(coop::LinkPlayer()) || !TownWalks() || CoopWorldsApart() || PlayerInMenu(player) ||
         ((NetplayArrivingNow() || (NetplayLinkUp() && !NetplayCopyPlays(coop::PlayerFromWire(player)))) && !Mutated("reopen_in_catchup"))) { // (R1 step 6: not in the set at the tick yet)
         return;
     }
@@ -1890,7 +1896,9 @@ static void PlayerTownTick(int player) {
 
     const bool alone = GoesOnAlone(player); // (v03pt2 item 9, G9: menus and pauses, players 1-6)
 
-    if (!NetplayPlayerPad(coop::PlayerFromWire(player), pad) && !(alone && NetplayAgreedPad(coop::PlayerFromWire(player), pad))) {
+    const coop::MaybePlayer who = coop::PlayerFromWire(player); // (its typed player, for the calls below)
+
+    if (!NetplayPlayerPad(who, pad) && !(alone && NetplayAgreedPad(who, pad))) {
         if (g_own.on) {
             End("no player");
         }
@@ -1911,7 +1919,7 @@ static void PlayerTownTick(int player) {
     g_own.prev = pad.buttons;
     g_bit_ticks = PlayerInMenu(player, kActorMenuTown) ? g_bit_ticks + 1 : 0;
 
-    if (g_own.on && ((!Allowed() && !(g_local_engine && MergeUnderWay()) && !alone) || MapNo != g_own.map)) {
+    if (g_own.on && ((!Allowed(who) && !(g_local_engine && MergeUnderWay()) && !alone) || MapNo != g_own.map)) {
         End("the town changed");
         return;
     }
@@ -1919,7 +1927,7 @@ static void PlayerTownTick(int player) {
     // Her pause: Start in her walk (not in her menu or her Georama), Start again to end it.
     if (PauseFor(player) && PausedOf(player)) { // (coop-six5 N4 tail: each walker's own pause; player 2's in its globals)
         PausedTicksOf(player)++;
-        if ((!Allowed() && !alone) || MapNo != g_own.map || (player == kMenuPlayer && CoopP2Building()) || (pressed & kInputStart) != 0) {
+        if ((!Allowed(who) && !alone) || MapNo != g_own.map || (player == kMenuPlayer && CoopP2Building()) || (pressed & kInputStart) != 0) {
             PausedOf(player) = false;
             LetGoOf(player) = NetplayLinkTick(); // coop-menucross
             std::printf("coop-townmenu: player %d resumes after %d ticks%s at link tick %lld\n", player, PausedTicksOf(player),
@@ -1933,7 +1941,7 @@ static void PlayerTownTick(int player) {
         g_own.before = pad;
         return;
     }
-    if (PauseFor(player) && !HerMenuOpen() && (pressed & kInputStart) != 0 && Allowed() && !Mutated("townstart_handover") &&
+    if (PauseFor(player) && !HerMenuOpen() && (pressed & kInputStart) != 0 && Allowed(who) && !Mutated("townstart_handover") &&
         !(player == kMenuPlayer && CoopP2Building()) && !(player > kMenuPlayer && CoopGeoramaWalkerBuilds(player)) && change_time_event == 0 &&
         !CoopDayTransHoldsPlayer(player) && // (coop-daytrans)
         (TownWalks() || CoopTownP1Menu() || ::GameMode == ED_MODE_RETURN_MENU_WALK || HisGeorama())) { // coop-inbuild: TownWalks
@@ -1963,7 +1971,7 @@ static void PlayerTownTick(int player) {
         // Outdoors only (a room has no Georama). DC_COOP_MUTATE=townmenu_notingeorama (twin): as before.
         const bool p1_georama = EdInteriorFlag == 0 && CoopP1GeoramaBesideHerMenu() && !Mutated("townmenu_notingeorama");
 
-        if ((pressed & kInputTriangle) != 0 && Allowed() && (walk || beside || p1_georama) && !CoopP2Building() && change_time_event == 0 && !CoopDayTransHoldsPlayer(kMenuPlayer) && // (coop-daytrans)
+        if ((pressed & kInputTriangle) != 0 && Allowed(who) && (walk || beside || p1_georama) && !CoopP2Building() && change_time_event == 0 && !CoopDayTransHoldsPlayer(kMenuPlayer) && // (coop-daytrans)
             !(HisLocalMenu() && Mutated("townmenuboth_off"))) { // (coop-stage4 4b: the twin's one at a time beside his local menu too)
             // coop-stage4: local, the bit on every copy now and the engine on hers alone.
             const bool local = LocalOn();

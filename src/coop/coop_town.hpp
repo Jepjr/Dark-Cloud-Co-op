@@ -1,6 +1,7 @@
 #pragma once
 
 #include "coop/game_ns.hpp"
+#include "coop/player_no.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -268,6 +269,9 @@ void TownMergePlaceDrop();
 // Whether the town partner is shown, and if so where it stands and which member it is (either may
 // be null). Pad 2's wheel reads it in town.
 bool TownPartnerShown(float *pos, int *member);
+// coop-a3-townmenu: whether player p's own town walker (2-6) is shown on this copy's side of a door; for player 1 (no walker: the game's own),
+// whether any other player's is. Whose body a town menu is allowed by, read by the menu's player, not the pair partner's.
+bool TownWalkerShown(coop::PlayerNum player);
 
 // Whether pad 2 may pick chara in town (never Toan; a member who has joined, or any in a party of one).
 bool TownMemberPickable(int chara);
