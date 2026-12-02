@@ -6541,11 +6541,30 @@ bool CoopTownBodyStands(int player, float *pos) {
     }
     const TownWalker &walker = TownOf(player);
 
-    if (!walker.visible || walker.body == nullptr || (CoopGeoramaWalkerBuilds(player) && !builder_counts)) {
+    if (CoopGeoramaWalkerBuilds(player) && !builder_counts) {
+        return false;
+    }
+    // coop-bodystands (joinflow's listed sweep, the class of DCO-NEW-coop-pt4-joinflow: a copy-local body load read by a lockstep decision):
+    // its presence and place are the walker's own, carried by the state set (CoopTownPlayerPresent, Town::pos), not this copy's loaded body.
+    // A star joiner's copy loads the other bodies on its first walker step, after the town's first decisions on the set's tick: there every
+    // other player 2-6 counted as not standing on its copy alone, so a villager within reach of one walked a step there only (the stop,
+    // the walker spot's avoid list). DC_COOP_MUTATE=stands_by_body (twin): the loaded body and its place, as before.
+    if (Mutated("stands_by_body")) {
+        if (!walker.visible || walker.body == nullptr) {
+            return false;
+        }
+        if (pos != nullptr) {
+            walker.body->GetPosition(pos);
+        }
+        return true;
+    }
+    if (!CoopTownPlayerPresent(TownSlotOf(player))) {
         return false;
     }
     if (pos != nullptr) {
-        walker.body->GetPosition(pos);
+        pos[0] = walker.pos[0];
+        pos[1] = walker.pos[1];
+        pos[2] = walker.pos[2];
     }
     return true;
 }
@@ -6562,6 +6581,7 @@ float CoopTownNearestPlayer(const float *villager, float from_game_player) {
     const bool together = Linked() && !CoopWorldsApart();
     const int  game_player = !together ? coop::OwnPlayer().or_host().n() : 1; // (coop-rumblepad: its own player apart, recording or not)
     float      nearest = std::numeric_limits<float>::infinity();
+    int        standing = 0; // (the test trace's: who stands, a bit a player)
 
     for (int player = 1; player <= coop::kMaxPlayers; player++) {
         sceVu0FVECTOR at;
@@ -6569,6 +6589,7 @@ float CoopTownNearestPlayer(const float *villager, float from_game_player) {
         if (!CoopTownBodyStands(player, at)) {
             continue;
         }
+        standing |= 1 << (player - 1);
         // (the game's player: retail's own measure, as passed)
         const float far = player == game_player ? from_game_player
                                                 : std::sqrt((at[0] - villager[0]) * (at[0] - villager[0]) + (at[1] - villager[1]) * (at[1] - villager[1]) +
@@ -6584,6 +6605,16 @@ float CoopTownNearestPlayer(const float *villager, float from_game_player) {
             }
         }
         nearest = std::min(nearest, far);
+    }
+    // (test trace, DC_COOP_TEST_BODY_STANDS=<this copy's label>: the players whose body the villagers stop for (CoopTownBodyStands), each
+    // time it changes on this copy: the copies agree at every tick)
+    COOP_TEST_SWITCH(const char *, label, TestEnv("DC_COOP_TEST_BODY_STANDS")); // (a served copy takes its job's switches after its first tick)
+    if (label != nullptr) {
+        if (static long long said = -1; standing != said) {
+            said = standing;
+            std::fprintf(stderr, "coop: test: copy %s: bodies standing %d at link tick %lld\n", label, standing, (long long) NetplayLinkTick());
+            std::fflush(stderr);
+        }
     }
     return nearest;
 }
