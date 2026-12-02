@@ -3,10 +3,17 @@
 
 #include <chrono>
 #include <cstdio>
+#include <memory>
 #include <thread>
 
 #include "coop/coop.hpp"
+#include "coop/coop_perf.hpp" // CoopLoadStepTimer
 #include "coop/coop_state.hpp" // R2: COOP_LOCAL
+
+namespace {
+long long g_load_tick = 0; // (coop-loadbase: CoopLoadControlTick's count, a mark's " tick N": the loads' ticks, noise-free)
+COOP_LOCAL(g_load_tick, "this copy's load timings (the log's)");
+}
 
 void CoopLoadMark(const char *what) {
     static const bool on = TestEnvOn("DC_COOP_TEST_LOAD_PROFILE");
@@ -17,7 +24,7 @@ void CoopLoadMark(const char *what) {
     static const Clock::time_point start = Clock::now();
     static double                  last = 0.0;
     const double                   now = std::chrono::duration<double, std::milli>(Clock::now() - start).count();
-    std::fprintf(stderr, "houseload: %s at %.1f ms (+%.1f)\n", what, now, now - last);
+    std::fprintf(stderr, "houseload: %s at %.1f ms (+%.1f) tick %lld\n", what, now, now - last, g_load_tick);
     last = now;
 }
 
@@ -26,6 +33,21 @@ bool g_load_ran = false;
 COOP_LOCAL(g_load_ran, "this copy's load timings (the log's)");
 bool g_place_changed = false; // (the watcher: a place changed since control last came back)
 COOP_LOCAL(g_place_changed, "this copy's load timings (the log's)");
+// coop-loadbase: under DC_COOP_TEST_LOAD_PROFILE a zone's load and then its ticks to control, each timed by Chronicle's load
+// profile (CoopLoadStepTimer's "coop-wepmenu: <what> held the game thread ..." line: reads, png, textures, visual, mesh)
+std::unique_ptr<CoopLoadStepTimer> g_load_step;
+COOP_LOCAL(g_load_step, "this copy's load timings (the log's)");
+bool LoadProfileOn() {
+    static const bool on = TestEnvOn("DC_COOP_TEST_LOAD_PROFILE");
+    return on;
+}
+}
+
+void CoopLoadStepStart() {
+    if (LoadProfileOn()) {
+        g_load_step.reset();
+        g_load_step = std::make_unique<CoopLoadStepTimer>("loadstep: a zone's load");
+    }
 }
 
 void CoopLoadTickBegins() {
@@ -35,6 +57,10 @@ void CoopLoadTickBegins() {
 void CoopLoadNoteLoadRan() {
     g_load_ran = true;
     CoopLoadMark("load: a zone's load done"); // (test hook)
+    if (g_load_step) {
+        g_load_step.reset(); // (its line)
+        g_load_step = std::make_unique<CoopLoadStepTimer>("loadstep: the load's end to control");
+    }
 }
 
 bool CoopLoadRanThisTick() {
@@ -56,6 +82,7 @@ void CoopLoadControlTick(bool control, int mode, int task, unsigned buttons, int
     static int               last_mode = -1;
     const Clock::time_point  now = Clock::now();
     char                     line[96];
+    g_load_tick++;
     if (last != Clock::time_point{}) {
         const double ms = std::chrono::duration<double, std::milli>(now - last).count();
         if (ms > 25.0) {
@@ -96,6 +123,7 @@ void CoopLoadControlTick(bool control, int mode, int task, unsigned buttons, int
         }
         if (control) {
             g_place_changed = false;
+            g_load_step.reset(); // (coop-loadbase: its line, the load's end to control)
         }
         last_control = control ? 1 : 0;
         std::snprintf(line, sizeof line, "control %s (mode %d task %d)", control ? "on" : "off", mode, task);

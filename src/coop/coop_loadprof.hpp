@@ -20,6 +20,8 @@ void SndBgmFadeOutStopSoon(); // snd.cpp (recipe 0072): SndBgmFadeOutStop's fade
 // CoopLoadTickBegins, clears it): what a load tick need not also do waits for the next (the ready box's first layout).
 void CoopLoadTickBegins();
 void CoopLoadNoteLoadRan();
+// coop-loadbase (DC_COOP_TEST_LOAD_PROFILE): a zone's load starts: its work and then its ticks to control are said by parts.
+void CoopLoadStepStart();
 bool CoopLoadRanThisTick();
 
 // buttons: this copy's player's pad this tick ("press" marks each new button down).

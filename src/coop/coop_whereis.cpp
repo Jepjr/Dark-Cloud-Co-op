@@ -7,6 +7,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -86,6 +87,23 @@ std::string GeoramaPartName(short *georama, int town, int part) {
     return atra != nullptr ? FirstLine(dc::battlemenu::detail::DecodeMesFromBuffer(georama, 1000 + 200 * town + atra->msg_no)) : std::string();
 }
 
+// coop-loadbase: a data file read whole into a buffer of its size (whole 2048-byte sectors and one more, as the town's mapinfo.cfg
+// below), not zero-filled; nullptr when it is not there or past cap. DC_COOP_MUTATE=houses_zero_fill (twin): cap's bytes, zero-filled.
+std::unique_ptr<char[]> ReadWhole(const char *path, std::size_t cap, int *got) {
+    const std::uintmax_t size = Mutated("houses_zero_fill") ? cap - 4096 : dc::data::DataFileSize(path);
+
+    if (size == 0 || size > cap - 4096) {
+        return nullptr;
+    }
+    const std::size_t       bytes = ((std::size_t) size / 2048 + 2) * 2048;
+    std::unique_ptr<char[]> buffer = Mutated("houses_zero_fill") ? std::make_unique<char[]>(bytes) : std::unique_ptr<char[]>(new char[bytes]);
+
+    if (LoadFile2((char *) path, buffer.get(), got, 0) == 0) {
+        return nullptr;
+    }
+    return buffer;
+}
+
 std::vector<HouseName> &Houses() {
     static std::vector<HouseName> houses;
     static bool                   built = false;
@@ -96,20 +114,22 @@ std::vector<HouseName> &Houses() {
     built = true;
 
     // The villagers' names (the mayor's room): editsys.bin; the Georama's part names: atrames.bin in the menu pack of the
-    // game's language (the dir a_eng here).
-    std::vector<short> system((16u << 20) / sizeof(short));
-    int                got = 0;
-    const bool         have_names = LoadFile2("gedit/system/editsys.bin", system.data(), &got, 0) != 0;
-    const char *const        kLanguageDirs[] = {"a_jpn", "a_usa", "a_eng", "a_fre", "a_ger", "a_ita", "a_spa"};
-    std::vector<u_int>       pack((8u << 20) / sizeof(u_int));
-    short                   *georama = nullptr;
+    // game's language (the dir a_eng here). coop-loadbase: each read into a buffer of its own file's size (34 KB, 0.6 MB), not
+    // 16 + 8 MB zero-filled: built on the rows' first draw of a player in a house (the tick after a door out apart), that fill
+    // was 8-10 ms of the door's last press to control with two copies (none alone: no rows). DC_COOP_MUTATE=houses_zero_fill (twin): as before.
+    int                     got = 0;
+    std::unique_ptr<char[]> system = ReadWhole("gedit/system/editsys.bin", 16u << 20, &got);
+    const bool              have_names = system != nullptr;
+    const char *const       kLanguageDirs[] = {"a_jpn", "a_usa", "a_eng", "a_fre", "a_ger", "a_ita", "a_spa"};
+    std::unique_ptr<char[]> pack;
+    short                  *georama = nullptr;
 
     for (const char *dir : {LanguageCode >= 0 && LanguageCode < 7 ? kLanguageDirs[LanguageCode] : "a_eng", "a_eng"}) {
         char path[64];
 
         std::snprintf(path, sizeof path, "commenu/%s/emenu.pak", dir);
-        if (LoadFile2(path, pack.data(), &got, 0) != 0) {
-            georama = reinterpret_cast<short *>(GetPackFile(pack.data(), (char *) "atrames.bin", nullptr));
+        if ((pack = ReadWhole(path, 8u << 20, &got)) != nullptr) {
+            georama = reinterpret_cast<short *>(GetPackFile(reinterpret_cast<u_int *>(pack.get()), (char *) "atrames.bin", nullptr));
             if (georama != nullptr) {
                 break;
             }
@@ -174,7 +194,7 @@ std::vector<HouseName> &Houses() {
                 if (part >= 0 && georama != nullptr) {
                     h.name = GeoramaPartName(georama, town, part);
                 } else if (part < 0 && have_names && std::strcmp(room, "i01h06") == 0) {
-                    h.name = dc::battlemenu::detail::DecodeMesFromBuffer(system.data(), 1013) + "'s House"; // villager 13, "Mayor"
+                    h.name = dc::battlemenu::detail::DecodeMesFromBuffer(reinterpret_cast<short *>(system.get()), 1013) + "'s House"; // villager 13, "Mayor"
                 }
                 for (const Hand &hand : kHand) {
                     if (std::strcmp(hand.room, room) == 0) {

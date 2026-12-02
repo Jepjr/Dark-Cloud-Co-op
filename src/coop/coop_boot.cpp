@@ -175,6 +175,7 @@ void CoopAreaCardLoadStart(int map_no) {
     g_card = AreaCardTimes{};
     g_card.map_no = map_no;
     g_card.load_at = CardNowMs();
+    CoopLoadStepStart(); // coop-loadbase: the load's parts, for the load rows' log
     CoopPerfLogLoad(true); // coop-six wave 4 (the measurement step): the perf log's load edge, from the game's own load
 }
 

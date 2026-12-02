@@ -1783,6 +1783,18 @@ void StateSetAfterApply() {
     coop::DrawBlocksSnapshotApplied(); // coop-keydoor: the mod's own draw blocks load again from this copy's files
     if (mode == GAME_MODE_EDIT) {
         CoopTownSnapshotApplied();
+        // coop-loadbase (tests, DC_COOP_TEST_VILLAGER_SEED=<n>): the town's villager tables shuffled again from rand state n (the game's
+        // own EdCreateVillagerTable; this copy's rand put back after), so states taken on other paths (the load rows' alone and
+        // together states: house-solo, house-both) pick the same villagers when the town is built again: like for like, the first
+        // decode of a villager's pictures paid in both or neither. Every copy alike at its apply: no copy differs from another.
+        if (static const int seed = TestEnvInt("DC_COOP_TEST_VILLAGER_SEED", 0); seed != 0 && EditMapInfo != nullptr) {
+            const unsigned int rand_was = PortRandState();
+
+            PortRandSetState((unsigned int) seed);
+            EdCreateVillagerTable(EditMapInfo);
+            PortRandSetState(rand_was);
+            std::fprintf(stderr, "coop: test: the town's villager tables shuffled from seed %d (this copy's rand kept)\n", seed);
+        }
         // jointake: the texture slots after the apply and her model's load again (as the sender's at its take)
         std::fprintf(stderr, "catchup: the texture slots after the state set's apply %08x\n", CoopTownTextureSlotsHash());
     } else if (mode == GAME_MODE_DUNGEON) {
