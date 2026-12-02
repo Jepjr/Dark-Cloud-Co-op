@@ -158,6 +158,7 @@ enum Kind : std::uint32_t {
     kProbe = 8,    // apart, the other has been quiet: are you there? (seq the probe's number)
     kProbeAck = 9, // the answer
     kLeftAck = 10, // a kQuit heard (seq its how): the leaver stops resending
+    kWhereAll = 11, // pt4-twoosmond: the host's every player's place (WhereAll), twice a second to every other copy
 };
 
 // What a progress message carries.
@@ -405,6 +406,27 @@ struct Heard {
 };
 Heard g_heard[coop::kMaxPlayers];
 COOP_LOCAL(g_heard, "the zones' link: what this copy heard of each other copy and when (wall clock)");
+
+// pt4-twoosmond (Jep 12-02, v0.3 six-player where-is, memory six-hud: player 3 in town read player 2 as "?"): g_heard is the pair's (the
+// presence of the one other copy), and copies past the host's send only to the host, so a copy apart from two others never heard where
+// the third was. Every place this copy hears, from any word (a presence by its sender, the host's star rows, a host-less group leader's
+// for its group, the host's relay), by player; the host relays its table to every copy (WhereAllSend). DC_WORLDS_MUTATE=whereall_off
+// (twin): none kept or relayed, the pair's alone, as before.
+Heard g_where_seen[coop::kMaxPlayers];
+COOP_LOCAL(g_where_seen, "the where-is list: each player's place as this copy last heard it from any word (wall clock)");
+
+bool Mutated(const char *feature); // (below: DC_WORLDS_MUTATE)
+
+void WhereSeenPut(int player, const Zone &zone, int activity, std::chrono::steady_clock::time_point at) {
+    if (player < 1 || player > coop::kMaxPlayers || Mutated("whereall_off")) {
+        return;
+    }
+    Heard &seen = g_where_seen[player - 1];
+
+    if (!seen.set || at >= seen.at) {
+        seen = Heard{true, zone, activity, at};
+    }
+}
 
 // coop-six wave 4 (4a, W1): what this copy knows of another copy apart from it, a row per player (State::peer_rows); every read
 // of "the other copy" goes through OtherRow(): the row of the one other copy of a two-player game, so two players read the same
@@ -1275,6 +1297,7 @@ bool StarRowTake(int player, const Message &message) {
         Log(line);
     }
     row.zone = zone;
+    WhereSeenPut(player, zone, message.activity, std::chrono::steady_clock::now()); // pt4-twoosmond: the where-is relay's
     // (coop-six6 C3: on a floor too, where its player stands there: has_pos 2, keyed by the floor, FloorStandKey)
     row.stand.set = message.has_pos == 1 || message.has_pos == 2;
     row.stand.map = message.has_pos == 2 ? FloorStandKey((int) message.map, (int) message.floor)
@@ -1339,6 +1362,91 @@ void MemberWordsTick() {
         }
         told = member;
     }
+}
+
+// pt4-twoosmond: the host's relay of every player's place (kWhereAll): known, the zone, what it does there and how long ago it was heard.
+#pragma pack(push, 1)
+struct WhereAllEntry {
+    std::int8_t   known;
+    std::int8_t   mode;
+    std::int8_t   half;
+    std::int8_t   activity;
+    std::int32_t  map;
+    std::int32_t  floor;
+    std::uint16_t age_ds; // tenths of a second since the host heard it (0 its own lockstep's)
+    std::uint16_t pad;
+};
+struct WhereAll {
+    std::uint32_t magic;
+    std::uint32_t player;
+    std::uint32_t kind; // kWhereAll
+    std::uint32_t seq;
+    WhereAllEntry entry[coop::kMaxPlayers]; // entry k: player k + 1
+};
+#pragma pack(pop)
+static_assert(sizeof(WhereAll) != sizeof(Message) && sizeof(WhereAll) != sizeof(Progress) && sizeof(WhereAll) != sizeof(SceneView), "WhereAll is told by its size");
+
+std::chrono::steady_clock::time_point g_whereall_due{};
+COOP_LOCAL(g_whereall_due, "this copy's wall-clock timing");
+
+void WhereAllSend(std::chrono::steady_clock::time_point now) {
+    if (MyRole() != LinkRole::Host || now < g_whereall_due || Mutated("whereall_off")) {
+        return;
+    }
+    g_whereall_due = now + std::chrono::milliseconds(500);
+    WhereAll all{kMagic, 1u, kWhereAll, ++g_state.seq, {}};
+    const bool in_link = NetplayLinkUp() && !g_state.apart;
+
+    for (int p = 1; p <= coop::kMaxPlayers; p++) {
+        WhereAllEntry &e = all.entry[p - 1];
+        Zone           zone;
+        int            activity = 0;
+        long long      ds = 0;
+
+        if (p == 1 || (in_link && ((NetplayCopyPlays(p) && NetplayCopyPlays(1)) || NetplaySeatPlays(p)))) {
+            zone = Here(); // (its own and its lockstep's: where the host is)
+            activity = p == 1 ? CoopWorldsOwnActivity() : SceneHere() ? coop::kWhereScene : 0;
+        } else if (g_where_seen[p - 1].set) {
+            zone = g_where_seen[p - 1].zone;
+            activity = g_where_seen[p - 1].activity;
+            ds = std::chrono::duration_cast<std::chrono::milliseconds>(now - g_where_seen[p - 1].at).count() / 100;
+        } else {
+            continue;
+        }
+        e.known = 1;
+        e.mode = (std::int8_t) zone.mode;
+        e.half = (std::int8_t) zone.half;
+        e.activity = (std::int8_t) activity;
+        e.map = zone.map;
+        e.floor = zone.floor;
+        e.age_ds = (std::uint16_t) std::min<long long>(ds, 65535);
+    }
+    for (int p = 2; p <= coop::kMaxPlayers; p++) {
+        NetplaySendToPlayer(p, &all, sizeof all); // (false where no copy plays p)
+    }
+}
+
+// A copy past the host: the host's relay, each other player's place (never this copy's own, which it knows).
+bool WhereAllTake(const void *data, int size) {
+    WhereAll all;
+
+    if (size != (int) sizeof all) {
+        return false;
+    }
+    std::memcpy(&all, data, sizeof all);
+    if (all.kind != kWhereAll || all.player != 1u) {
+        return false;
+    }
+    const auto now = std::chrono::steady_clock::now();
+
+    for (int p = 1; p <= coop::kMaxPlayers; p++) {
+        const WhereAllEntry &e = all.entry[p - 1];
+
+        if (e.known != 0 && !(coop::OwnPlayer() == coop::PlayerNum(p))) {
+            WhereSeenPut(p, Zone{e.mode, e.map, e.floor, e.half}, e.activity, now - std::chrono::milliseconds(100 * (int) e.age_ds));
+        }
+    }
+    return true;
 }
 
 void StarPresenceSend(std::chrono::steady_clock::time_point now) {
@@ -6809,6 +6917,7 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
     SendFanOut(now); // coop-six wave 4 (4g): the host's, linked or apart
     MemberWordsTick(); // G11b
     StarPresenceSend(now); // coop-six wave 4 (4g, the rejoin)
+    WhereAllSend(now); // pt4-twoosmond: every player's place, to every copy
     HostlessPresenceSend(now); // coop-six wave 4 (the host-less group, H5)
     if (static const int dump_every = TestEnvInt("DC_WORLDS_TEST_DUMP_EVERY", 0); dump_every > 0 && g_state.tick % dump_every == 0) {
         slotsync::TestDump(g_state.tick);
@@ -7087,6 +7196,10 @@ bool CoopWorldsReceive(std::uint32_t magic, const void *data, int size) {
         return true;
     }
 
+    if (WhereAllTake(data, size)) { // pt4-twoosmond: the host's relay of every player's place
+        return true;
+    }
+
     if (size != (int) sizeof(Message)) {
         return true;
     }
@@ -7095,6 +7208,19 @@ bool CoopWorldsReceive(std::uint32_t magic, const void *data, int size) {
 
     std::memcpy(&message, data, sizeof message);
     const int from = Sender(); // R3 S9a (Jep): the sender, by the link; message.player is its role (every joiner says 2)
+
+    // pt4-twoosmond: any presence names its sender's place; the host-less group leader's to the host apart, its whole group's (members, -2 not in it)
+    if (message.kind == kPresence) {
+        const Zone heard{message.mode, message.map, message.floor, message.half};
+        const auto now = std::chrono::steady_clock::now();
+
+        WhereSeenPut(from, heard, message.activity, now);
+        for (int p = 2; MyRole() == LinkRole::Host && from == NetplayHostlessLeader() && p <= coop::kMaxPlayers; p++) {
+            if (p != from && message.members[p - 1] != -2) {
+                WhereSeenPut(p, heard, 0, now);
+            }
+        }
+    }
 
     // coop-hostquit: another copy's leaving (acknowledged, whatever this copy makes of it), its keepalive's word, a probe of
     // the check-in (answered) or its answer (any player's: its number is the message's).
@@ -19040,7 +19166,13 @@ bool CoopWorldsPartnerOnFloor(int *map, int *floor) {
 // coop-whereis (coop_whereis.hpp): the players' places as this copy knows them.
 int CoopWorldsPlayers() {
     // (a link holds two copies today; the list and its record are per player, kMaxPlayers, for more)
-    return On() && MyRole() != LinkRole::None && (g_state.up || g_state.apart) ? 2 : 1;
+    int players = On() && MyRole() != LinkRole::None && (g_state.up || g_state.apart) ? 2 : 1;
+
+    // pt4-twoosmond: and every player past 2 heard of (its place, the host's relay) or in this copy's lockstep: the list's rows to 6
+    for (int p = 3; players >= 2 && p <= coop::kMaxPlayers; p++) {
+        players = g_where_seen[p - 1].set || NetplayCopyPlays(p) || NetplaySeatPlays(p) ? p : players;
+    }
+    return players;
 }
 
 // sixlint: its definition (the copy's role apart)
@@ -19097,19 +19229,27 @@ bool CoopWorldsWhere(int player, coop::Where *out) {
     if (player > CoopWorldsPlayers()) {
         return false;
     }
-    if (!g_state.apart) {
+    // (pt4-twoosmond: together only with a player in this copy's lockstep: a group without the host, or a player apart from the host's group,
+    // is elsewhere; DC_WORLDS_MUTATE=whereall_off: every player together while this copy is linked, as before)
+    if (!g_state.apart && (NetplayCopyPlays(player) || Mutated("whereall_off") || !NetplayLinkUp())) {
         // Together: on this copy's map, in lockstep; what that player does there from the state both copies simulate alike.
         WhereOfZone(Here(), out);
         out->together = true;
         out->activity = SceneHere() ? coop::kWhereScene : CoopFishingOn(player - 1) ? coop::kWhereFishing : coop::kWhereNone;
         return true;
     }
-    // Apart: that player's own presence, once heard since the split (before it: Unknown, "?").
-    const Heard &heard = g_heard[player - 1];
+    // Apart: that player's own presence, once heard since the split (before it: Unknown, "?"), or its place as any word since named it
+    // (pt4-twoosmond: the host's relay, a star row, a group leader's), the newer.
+    const Heard &pair = g_heard[player - 1];
+    const Heard &seen = g_where_seen[player - 1];
+    const bool   pair_ok = pair.set && pair.at >= g_state.split_at;
+    const bool   seen_ok = seen.set && (seen.at >= g_state.split_at || g_state.apart == false);
 
-    if (!heard.set || heard.at < g_state.split_at) {
+    if (!pair_ok && !seen_ok) {
         return true;
     }
+    const Heard &heard = pair_ok && (!seen_ok || pair.at >= seen.at) ? pair : seen;
+
     WhereOfZone(heard.zone, out);
     out->activity = heard.activity;
     // (a test's seam, DC_COOP_TEST_WHEREIS_STALE_MS: a shorter silence than 30 s counts, so a row needs no 30 s wait)
