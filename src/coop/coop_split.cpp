@@ -31,6 +31,8 @@
 
 #if defined(_WIN32)
 #include <windows.h>
+#define VK_NO_PROTOTYPES
+#include <vulkan/vulkan.h> // (the GPU-burn test hook only)
 #undef DrawState // (wingdi.h's, not gfx::DrawState)
 #endif
 
@@ -143,7 +145,7 @@ std::uint64_t HashRgb(const std::uint8_t *rgba, std::uint32_t stride_px, std::ui
 
 // ---- the shared mapping: a control block, then per view a request/answer block and a triple buffer of frames -----------
 constexpr std::uint32_t kMagic = 0x53504c32; // 'SPL2'
-constexpr std::uint32_t kVersion = 11; // (11: owner_focus, coop-v03pt2-g13) // (10: first_load and in_play, coop-splitfirstload) // (9: left_bits, coop-splitclose) // (8: lobby_view and lobby_pad, coop-ingamelobby's shared screen) // (6: solo_view, coop-splitgather) // (3: the mouse, coop-splitmouse; 4: the display settings, coop-splitsettings)
+constexpr std::uint32_t kVersion = 12; // (12: taken, coop-pt3-split4fps) // (11: owner_focus, coop-v03pt2-g13) // (10: first_load and in_play, coop-splitfirstload) // (9: left_bits, coop-splitclose) // (8: lobby_view and lobby_pad, coop-ingamelobby's shared screen) // (6: solo_view, coop-splitgather) // (3: the mouse, coop-splitmouse; 4: the display settings, coop-splitsettings)
 constexpr int           kSlots = 3;          // triple buffer: one being written, one newest, one being read
 
 // Hand-over (coop_split.hpp, D3 in debug\scratch\splitscreen\NOTES.md): the window owner's window replaces view 0's.
@@ -170,6 +172,7 @@ struct ViewBlock {
     std::uint32_t              pane_h;
     std::int32_t               pane_x, pane_y; // its place in the window (the top layer's tiles)
     std::atomic<std::uint32_t> shown_fps_milli; // coop-splitfps: its pane's new frames a second (x1000), the window's last second
+    std::atomic<std::uint32_t> taken;           // coop-pt3-split4fps: the seq of the newest frame the window has read of it
     // view -> owner
     std::atomic<std::uint32_t> provider_pid;
     std::atomic<std::uint32_t> player;   // the player it shows (1..)
@@ -744,6 +747,22 @@ struct PaneFrame {
 };
 std::vector<PaneFrame> g_pane_frames;
 COOP_LOCAL(g_pane_frames, "this copy's split-screen windows (presentation)");
+// coop-pt3-split4fps (Jep's playtest 3 #5: four split panes ~60 new frames a second with another program drawing beside them, World of
+// Warcraft): a pane frame finished while the window has not yet read the one before it waits here (one a pane, a newer one replacing it),
+// published once the window has read that one. Published at once, a frame finished late landed in the same window frame as the next and
+// only the newer was shown: PC-02 with a fixed GPU load (DC_GFX_TEST_GPU_BURN=8:60), every copy made all 144 frames a second, 4 panes showed
+// 96-100 of them (single player under the same load: 144). At most one display period later on screen, and only while frames come late.
+// DC_SPLIT_MUTATE=publish_all (twin): each finished frame published at once, as before.
+struct HeldFrame {
+    bool                      on = false;
+    PaneFrame                 frame;
+    std::vector<std::uint8_t> pixels;
+    std::uint32_t             w = 0, h = 0;
+};
+HeldFrame g_held[kSplitMaxViews];
+COOP_LOCAL(g_held, "this copy's split-screen windows (presentation)");
+long g_held_replaced = 0; // (held frames a newer one replaced before the window read: dropped, as the ring's newest-only did)
+COOP_LOCAL(g_held_replaced, "this copy's split-screen windows (presentation)");
 std::uint64_t          g_readback_token = 0;
 COOP_LOCAL(g_readback_token, "this copy's split-screen windows (presentation)");
 long                   g_unqueued = 0; // frames drawn whose readback found every slot still on the GPU (not published)
@@ -763,6 +782,10 @@ ServeStats   g_serve_stats[8];
 COOP_LOCAL(g_serve_stats, "this copy's split-screen windows (presentation)");
 double       g_serve_gap_max = 0.0;
 COOP_LOCAL(g_serve_gap_max, "this copy's split-screen windows (presentation)");
+double       g_serve_gap_long = 0.0; // (the gaps between two hook calls over 3 ms: their sum, and their count below)
+COOP_LOCAL(g_serve_gap_long, "this copy's split-screen windows (presentation)");
+long         g_serve_gaps_long = 0;
+COOP_LOCAL(g_serve_gaps_long, "this copy's split-screen windows (presentation)");
 std::int64_t g_serve_last_call = 0;
 COOP_LOCAL(g_serve_last_call, "this copy's split-screen windows (presentation)");
 bool ServeStatsOn() {
@@ -1796,8 +1819,205 @@ void SettingsPump() {
 } // namespace
 #endif
 
+// coop-pt3-split4fps test hook DC_GFX_TEST_GPU_BURN=<ms>:<hz> (Jep's playtest 3 #5: another program drawing, World of Warcraft, beside his split
+// screen): this copy opens a Vulkan device of its own on a thread of its own (to the GPU another program: a context of its own) and, <hz> times a
+// second, submits clears of a 4096x4096 image calibrated at its start to take about <ms> of GPU time, waiting for each. Fixed work, so every
+// run of a comparison has the same load beside it. Says "gpuburn:" lines (its calibration, then each second's bursts and their GPU time).
+void GpuBurnTestStart() {
+    static bool started = false;
+    const char *spec = Env("DC_GFX_TEST_GPU_BURN");
+    if (started || spec == nullptr) {
+        return;
+    }
+    started = true;
+    const double burn_ms = std::atof(spec);
+    const char  *colon = std::strchr(spec, ':');
+    const int    hz = colon != nullptr ? std::max(1, std::atoi(colon + 1)) : 60;
+    // (one burner: the copies this one starts later, a split seat's, inherit its environment)
+    SetEnvironmentVariableW(L"DC_GFX_TEST_GPU_BURN", nullptr);
+    std::thread([burn_ms, hz] {
+        const HMODULE lib = LoadLibraryW(L"vulkan-1.dll");
+        const auto gipa = lib != nullptr ? reinterpret_cast<PFN_vkGetInstanceProcAddr>(reinterpret_cast<void *>(GetProcAddress(lib, "vkGetInstanceProcAddr"))) : nullptr;
+        if (gipa == nullptr) {
+            SplitLog("gpuburn: no Vulkan loader\n");
+            return;
+        }
+#define DC_VK(name) const auto name = reinterpret_cast<PFN_##name>(gipa(instance, #name))
+        VkInstance instance = VK_NULL_HANDLE;
+        DC_VK(vkCreateInstance);
+        VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
+        app.apiVersion = VK_API_VERSION_1_1;
+        VkInstanceCreateInfo ici{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
+        ici.pApplicationInfo = &app;
+        if (vkCreateInstance(&ici, nullptr, &instance) != VK_SUCCESS) {
+            SplitLog("gpuburn: no instance\n");
+            return;
+        }
+        DC_VK(vkEnumeratePhysicalDevices);
+        DC_VK(vkGetPhysicalDeviceProperties);
+        DC_VK(vkGetPhysicalDeviceQueueFamilyProperties);
+        DC_VK(vkGetPhysicalDeviceMemoryProperties);
+        DC_VK(vkCreateDevice);
+        DC_VK(vkGetDeviceProcAddr);
+        std::uint32_t count = 0;
+        vkEnumeratePhysicalDevices(instance, &count, nullptr);
+        std::vector<VkPhysicalDevice> phys(count);
+        vkEnumeratePhysicalDevices(instance, &count, phys.data());
+        VkPhysicalDevice           gpu = VK_NULL_HANDLE;
+        VkPhysicalDeviceProperties props{};
+        for (VkPhysicalDevice d : phys) { // (the discrete one, as the game picks)
+            vkGetPhysicalDeviceProperties(d, &props);
+            if (props.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU) {
+                gpu = d;
+                break;
+            }
+        }
+        if (gpu == VK_NULL_HANDLE) {
+            SplitLog("gpuburn: no discrete GPU\n");
+            return;
+        }
+        std::uint32_t families = 0;
+        vkGetPhysicalDeviceQueueFamilyProperties(gpu, &families, nullptr);
+        std::vector<VkQueueFamilyProperties> fam(families);
+        vkGetPhysicalDeviceQueueFamilyProperties(gpu, &families, fam.data());
+        std::uint32_t family = 0;
+        while (family < families && (fam[family].queueFlags & VK_QUEUE_GRAPHICS_BIT) == 0) {
+            family++;
+        }
+        const float             priority = 1.0f;
+        VkDeviceQueueCreateInfo qci{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
+        qci.queueFamilyIndex = family;
+        qci.queueCount = 1;
+        qci.pQueuePriorities = &priority;
+        VkDeviceCreateInfo dci{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
+        dci.queueCreateInfoCount = 1;
+        dci.pQueueCreateInfos = &qci;
+        VkDevice device = VK_NULL_HANDLE;
+        if (vkCreateDevice(gpu, &dci, nullptr, &device) != VK_SUCCESS) {
+            SplitLog("gpuburn: no device\n");
+            return;
+        }
+#define DC_VKD(name) const auto name = reinterpret_cast<PFN_##name>(vkGetDeviceProcAddr(device, #name))
+        DC_VKD(vkGetDeviceQueue);
+        DC_VKD(vkCreateImage);
+        DC_VKD(vkGetImageMemoryRequirements);
+        DC_VKD(vkAllocateMemory);
+        DC_VKD(vkBindImageMemory);
+        DC_VKD(vkCreateCommandPool);
+        DC_VKD(vkAllocateCommandBuffers);
+        DC_VKD(vkBeginCommandBuffer);
+        DC_VKD(vkEndCommandBuffer);
+        DC_VKD(vkResetCommandBuffer);
+        DC_VKD(vkCmdPipelineBarrier);
+        DC_VKD(vkCmdClearColorImage);
+        DC_VKD(vkCreateFence);
+        DC_VKD(vkResetFences);
+        DC_VKD(vkWaitForFences);
+        DC_VKD(vkQueueSubmit);
+        VkQueue queue = VK_NULL_HANDLE;
+        vkGetDeviceQueue(device, family, 0, &queue);
+        VkImageCreateInfo img{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+        img.imageType = VK_IMAGE_TYPE_2D;
+        img.format = VK_FORMAT_R16G16B16A16_SFLOAT;
+        img.extent = {4096, 4096, 1};
+        img.mipLevels = 1;
+        img.arrayLayers = 1;
+        img.samples = VK_SAMPLE_COUNT_1_BIT;
+        img.tiling = VK_IMAGE_TILING_OPTIMAL;
+        img.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+        VkImage image = VK_NULL_HANDLE;
+        vkCreateImage(device, &img, nullptr, &image);
+        VkMemoryRequirements req{};
+        vkGetImageMemoryRequirements(device, image, &req);
+        VkPhysicalDeviceMemoryProperties mem{};
+        vkGetPhysicalDeviceMemoryProperties(gpu, &mem);
+        std::uint32_t type = 0;
+        while (type < mem.memoryTypeCount && !((req.memoryTypeBits >> type & 1u) && (mem.memoryTypes[type].propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT))) {
+            type++;
+        }
+        VkMemoryAllocateInfo mai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+        mai.allocationSize = req.size;
+        mai.memoryTypeIndex = type;
+        VkDeviceMemory memory = VK_NULL_HANDLE;
+        vkAllocateMemory(device, &mai, nullptr, &memory);
+        vkBindImageMemory(device, image, memory, 0);
+        VkCommandPoolCreateInfo pci{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
+        pci.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
+        pci.queueFamilyIndex = family;
+        VkCommandPool pool = VK_NULL_HANDLE;
+        vkCreateCommandPool(device, &pci, nullptr, &pool);
+        VkCommandBufferAllocateInfo cai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+        cai.commandPool = pool;
+        cai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+        cai.commandBufferCount = 1;
+        VkCommandBuffer cmd = VK_NULL_HANDLE;
+        vkAllocateCommandBuffers(device, &cai, &cmd);
+        VkFenceCreateInfo fci{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+        VkFence fence = VK_NULL_HANDLE;
+        vkCreateFence(device, &fci, nullptr, &fence);
+        const VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        // one burst: `clears` clears of the image, submitted and waited for; its GPU time back in ms
+        const auto burst = [&](int clears) {
+            vkResetCommandBuffer(cmd, 0);
+            VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+            vkBeginCommandBuffer(cmd, &begin);
+            VkImageMemoryBarrier barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+            barrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+            barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+            barrier.srcQueueFamilyIndex = barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            barrier.image = image;
+            barrier.subresourceRange = range;
+            barrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+            vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &barrier);
+            for (int i = 0; i < clears; i++) {
+                const VkClearColorValue color{{static_cast<float>(i & 1), 0.5f, 0.25f, 1.0f}};
+                vkCmdClearColorImage(cmd, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &color, 1, &range);
+                barrier.oldLayout = barrier.newLayout;
+                barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+                vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &barrier);
+            }
+            vkEndCommandBuffer(cmd);
+            vkResetFences(device, 1, &fence);
+            VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+            submit.commandBufferCount = 1;
+            submit.pCommandBuffers = &cmd;
+            const auto start = Clock::now();
+            vkQueueSubmit(queue, 1, &submit, fence);
+            vkWaitForFences(device, 1, &fence, VK_TRUE, UINT64_MAX);
+            return MsSince(start);
+        };
+        // calibration: the least of 5 bursts of 20 clears is one clear's GPU time x 20 (the game's own start beside it, so the least)
+        double twenty = 1e9;
+        for (int i = 0; i < 5; i++) {
+            twenty = std::min(twenty, burst(20));
+        }
+        const int clears = std::max(1, static_cast<int>(burn_ms / (twenty / 20.0) + 0.5));
+        SplitLog("gpuburn: %s: one clear %.3f ms: %d clears a burst (~%.1f ms of GPU), %d a second\n", props.deviceName, twenty / 20.0, clears, burn_ms, hz);
+        const auto   period = std::chrono::nanoseconds(1'000'000'000 / hz);
+        auto         next = Clock::now();
+        auto         said = Clock::now();
+        int          bursts = 0;
+        double       sum = 0.0;
+        for (;;) {
+            sum += burst(clears);
+            bursts++;
+            if (MsSince(said) >= 1000.0) {
+                SplitLog("gpuburn: %d bursts, %.1f ms each from submit to done\n", bursts, sum / bursts);
+                said = Clock::now(), bursts = 0, sum = 0.0;
+            }
+            next += period;
+            while (Clock::now() < next) {
+                std::this_thread::sleep_for(std::chrono::microseconds(500));
+            }
+        }
+#undef DC_VK
+#undef DC_VKD
+    }).detach();
+}
+
 bool SplitViewPump() {
 #if defined(_WIN32)
+    GpuBurnTestStart(); // (a test's other program drawing beside the game)
     // Test hook DC_SPLIT_TEST_HANDOVER=<link tick>: this copy (not a view yet) starts a session of DC_SPLIT_VIEWS panes at that
     // tick, as the lobby's start does, and hands its window over (tests/test_split.py's hand-over).
     // (unlinked, a lone windowed copy: its pumps count instead of the link's ticks)
@@ -2036,6 +2256,14 @@ bool PublishPaneFrame(Session &s, const PaneFrame &frame, std::uint32_t w, std::
 // serve several panes: each its own frames, in order; the ring keeps a pane's newest, so an older one published just before it is never
 // shown after it). Waits for nothing.
 void PublishFinishedPaneFrames(Session &s) {
+    const auto window_took = [&](int v) { return V(v).taken.load() >= g_published[v] || SplitMutated("publish_all"); };
+    for (const int v : s.served) { // (a held frame, once the window has read the one before it)
+        if (HeldFrame &held = g_held[v]; held.on && window_took(v)) {
+            held.on = false;
+            g_readback.swap(held.pixels);
+            PublishPaneFrame(s, held.frame, held.w, held.h);
+        }
+    }
     while (!g_pane_frames.empty()) {
         const auto         take_start = Clock::now();
         const std::int64_t take_ns = NowNs();
@@ -2053,7 +2281,14 @@ void PublishFinishedPaneFrames(Session &s) {
         g_pane_frames.erase(it);
         frame.queue_ms += take_ms;
         frame.taken_ns = take_ns, frame.take_ms = take_ms;
-        PublishPaneFrame(s, frame, w, h);
+        if (frame.v < 0 || frame.v >= kSplitMaxViews || (!g_held[frame.v].on && window_took(frame.v))) {
+            PublishPaneFrame(s, frame, w, h);
+            continue;
+        }
+        HeldFrame &held = g_held[frame.v];
+        g_held_replaced += held.on ? 1 : 0;
+        held.on = true, held.frame = frame, held.w = w, held.h = h;
+        held.pixels.swap(g_readback); // (the readback buffer refilled by the next take)
     }
 }
 #endif
@@ -2093,7 +2328,9 @@ int SplitViewService() {
     if (ServeStatsOn()) {
         const std::int64_t now = NowNs();
         if (g_serve_last_call != 0) {
-            g_serve_gap_max = std::max(g_serve_gap_max, static_cast<double>(now - g_serve_last_call) / 1e6);
+            const double gap = static_cast<double>(now - g_serve_last_call) / 1e6;
+            g_serve_gap_max = std::max(g_serve_gap_max, gap);
+            g_serve_gap_long += gap > 3.0 ? gap : 0.0, g_serve_gaps_long += gap > 3.0 ? 1 : 0;
         }
         g_serve_last_call = now;
         for (const int v : s.served) {
@@ -2102,22 +2339,22 @@ int SplitViewService() {
                 st.from = now;
             } else if (now - st.from >= 1'000'000'000) {
                 const double n = static_cast<double>(std::max(1L, st.served)), p = static_cast<double>(std::max(1L, st.published));
-                SplitLog("split-vserve: v %d: %ld served, %ld overwritten, %ld in a load's frame, %ld published (%ld over 6.94 ms); pickup %.2f ms "
-                         "(worst %.2f), draw %.2f (worst %.2f), gpu %.2f (worst %.2f), request to publish %.2f (worst %.2f); hook gap worst %.2f ms; "
+                SplitLog("split-vserve: v %d: %ld served, %ld overwritten, %ld in a load's frame, %ld published (%ld over 6.94 ms), %ld held replaced; pickup %.2f ms "
+                         "(worst %.2f), draw %.2f (worst %.2f), gpu %.2f (worst %.2f), request to publish %.2f (worst %.2f); hook gap worst %.2f ms, %ld over 3 ms (%.0f ms); "
                          "of the gpu: queue %.2f (worst %.2f), fence wait %.2f (worst %.2f), take %.2f (worst %.2f), publish %.2f (worst %.2f)\n",
-                         v, st.served, st.overwritten, st.in_frame, st.published, st.late, st.pickup / n, st.pickup_max, st.render / n, st.render_max,
-                         st.gpu / p, st.gpu_max, st.total / p, st.total_max, g_serve_gap_max, st.queue / p, st.queue_max, st.wait / p, st.wait_max,
+                         v, st.served, st.overwritten, st.in_frame, st.published, st.late, g_held_replaced, st.pickup / n, st.pickup_max, st.render / n, st.render_max,
+                         st.gpu / p, st.gpu_max, st.total / p, st.total_max, g_serve_gap_max, g_serve_gaps_long, g_serve_gap_long, st.queue / p, st.queue_max, st.wait / p, st.wait_max,
                          st.take / p, st.take_max, st.pub / p, st.pub_max);
                 st = ServeStats{};
                 st.from = now;
-                g_serve_gap_max = 0.0;
+                g_serve_gap_max = 0.0, g_serve_gap_long = 0.0, g_serve_gaps_long = 0;
             }
         }
     }
     if (!SplitMutated("sync_readback")) {
         PublishFinishedPaneFrames(s); // (coop-sixperf: the frames queued by earlier calls, once the GPU has them)
-        if (!g_pane_frames.empty()) {
-            sleep_us = 100; // (a readback on the GPU: look again in 0.1 ms, not the idle 0.25)
+        if (!g_pane_frames.empty() || std::any_of(std::begin(g_held), std::end(g_held), [](const HeldFrame &h) { return h.on; })) {
+            sleep_us = 100; // (a readback on the GPU or a frame held for the window: look again in 0.1 ms, not the idle 0.25)
         }
     }
     for (const int v : s.served) {
@@ -3045,6 +3282,7 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
             }
             if (!(SplitMutated("stale") && frames % 2 == 0) && s.ring->BeginRead(v, o.composed_seq, tag, pixels)) {
                 const auto start = Clock::now();
+                V(v).taken.store(tag.seq); // (read, shown or not: its view publishes the frame it holds next, coop-pt3-split4fps)
                 if ((tag.width != o.tex_w || tag.height != o.tex_h) && !o.size_said) {
                     o.size_said = true;
                     SplitLog("split-h: view %d's frame is %ux%u, its pane's texture %ux%u: left out until they agree\n", v, tag.width, tag.height,
