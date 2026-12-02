@@ -1,0 +1,14 @@
+# port/src/platform/load_work_profile.hpp from Chronicle's port/src/platform/load_work_profile.hpp (build\sync-from-coop.ps1). Chronicle's lines appear only as hashes.
+target port/src/platform/load_work_profile.hpp
+base port/src/platform/load_work_profile.hpp
+from ee1034a13c7cc2caa1b2d3eb85cbeed4dd28fc1a
+to 63c75b80463a7e70a376f005398b70f2ef7a034b
+@@ -35,0 +36,4
++// Jep (co-op, pre6-hitches): called as each span of this thread's loading work ends, profiled or not (null: nothing). The game
++// thread's is set by the co-op netplay: a long load's work units are where it reads and relays the link (netplay_link.cpp).
++inline thread_local void (*span_done)() = nullptr;
++
+@@ -67,0 +72,3
++        if (span_done != nullptr) { // Jep (co-op, pre6-hitches)
++            span_done();
++        }

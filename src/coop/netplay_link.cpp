@@ -3,6 +3,7 @@
 #include "coop/coop_opener.hpp" // coop-v03pt2-chests2: PresentPlayerGone
 #include "coop/netplay_internal.hpp"
 #include "coop/coop_state.hpp"
+#include "platform/load_work_profile.hpp" // pre6-hitches: span_done
 
 namespace netplay_internal {
 
@@ -1726,6 +1727,33 @@ void HubUnderLoadTick() {
     Receive();
 }
 
+// pre6-hitches (Jep's no-hitches rule, playtest 4's split log: player 1 into a house alone, players 2 and 3 a host-less group in Norune;
+// his room's load is one tick of the game's (EditInInit: the town's textures let go, the room's script and textures loaded: 86 ms on
+// PC-01, 16 display frames on his pane), and their panes stood 11 frames on their next tick, each waiting for the other's pads his
+// relay holds): a load with no card yields (a house, a room) read nothing either. Each unit of loading work on the game thread (Chronicle's
+// load_profile spans: a file read, a png, a texture, a visual, a mesh) ends here; once the tick has run kHubWorkAfterMs, the hub reads
+// and relays as its tick would (HubUnderLoadTick), at most every kHubWorkEveryMs. Any long tick of the hub's made of loading work is
+// covered, a house's or any other. DC_NETPLAY_MUTATE=relay_under_work_off (twin): nothing inside a tick, as before.
+void HubUnderLoadWork() {
+    constexpr std::int64_t kHubWorkAfterMs = 8;
+    constexpr std::int64_t kHubWorkEveryMs = 4;
+    static bool            inside = false;
+    static std::int64_t    last = 0;
+
+    if (inside || !g_link.player.host() || g_link.hostless == 0 || NetplayMutated("relay_under_work_off")) {
+        return;
+    }
+    const std::int64_t now = NowMs();
+
+    if (now - g_last_tick_ms.load() < kHubWorkAfterMs || now - last < kHubWorkEveryMs) {
+        return;
+    }
+    inside = true; // (Receive's own work never comes back in here)
+    last = now;
+    HubUnderLoadTick();
+    inside = false;
+}
+
 void HoldBudgetForJoin() {
     static const int wait_s = TestEnvInt("DC_NETPLAY_TEST_JOIN_WAIT_S", 0);
     static bool      done = false;
@@ -1825,6 +1853,7 @@ bool Open() {
     if (!keepalive) {
         keepalive = true;
         g_keepalive_thread = std::thread(Keepalive); // (coop-cand58: joined by NetplayStopThreads)
+        dc::platform::load_profile::span_done = HubUnderLoadWork; // pre6-hitches: the game thread's loading work relays as the hub (its thread only)
         std::atexit([] {
             NetplayStopThreads(); // coop-cand58: (done in main as RunGame returns; this for an exit that skips it)
             // coop-leaveheld test hook (DC_NETPLAY_TEST_SLOW_EXIT_MS=N): the exit's teardown takes N ms more before the Leave goes,
