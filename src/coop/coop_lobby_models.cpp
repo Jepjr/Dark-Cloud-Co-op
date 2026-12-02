@@ -3100,6 +3100,16 @@ void StepOnce(Well &well, int m, float w, float h, float title_scale) {
     }
 }
 
+// coop-pt4carousel: how much a member seen at o (its half reach on the card ho) hides one seen at s (hs, height tall): the share of the
+// smaller one's box the two cover together on the card, across times up, eased, times how far it stands nearer than that one's centre
+// (eased over that one's reach, 0.35 of its height). 0 beside it or behind it, 1 well in front and over it; smooth in both.
+float Hides(const float *o, const float *ho, const float *s, const float *hs, float height, float scale) {
+    const float at_s = scale / s[2], at_o = scale / o[2];
+    const float across = std::clamp((hs[0] + ho[0] - std::fabs(o[0] * at_o - s[0] * at_s)) / (2.0f * std::min(hs[0], ho[0])), 0.0f, 1.0f);
+    const float up = std::clamp((hs[1] + ho[1] - std::fabs(o[1] * at_o - s[1] * at_s)) / (2.0f * std::min(hs[1], ho[1])), 0.0f, 1.0f);
+    return Smooth(across * up) * Smooth((s[2] - o[2]) / (0.35f * height));
+}
+
 } // namespace
 
 void Draw(int member, float x, float y, float w, float h, int alpha, bool step, int slot) {
@@ -3229,49 +3239,95 @@ void Draw(int member, float x, float y, float w, float h, int alpha, bool step, 
         LookAt(view, eye, target, side, cam.roll);
         OpenWell(rect, cam.scale);
 
-        // The members to draw: the slot's own, and each other whose centre stands behind the target point and inside the
-        // well; far ones first. Each one's weight: 1 where the camera's target is on it, 0 a place round (60 degrees) on.
+        // The members to draw: the slot's own, and each other one at its strength on the card (below); far ones first. Each one's
+        // weight: 1 where the camera's target is on it, 0 a place round (60 degrees) on.
+        // coop-pt4carousel (Jep's playtest 4, 12-02: "they still flicker when you're moving between characters"; "when Ungaga is
+        // hovered, you can't see the other characters behind him"): a member's strength, 1 whole .. 0 left out, follows the camera
+        // and the poses smoothly, never cut on one frame. The well's scissor clips each member to the card exactly (one off it draws
+        // nothing), so being outside the well takes no test of its own; and a member fades out only where it would hide the slot's
+        // member: as it stands nearer than his centre (by up to his own reach) and covers him on the card. Before, a member was cut
+        // outright when a reach guessed from its height put it outside the well (arms, a weapon or a big body still in the card), or
+        // when its centre stood nearer than the camera's target point by any amount: a target and a centre lie off the member's ring
+        // place (Ungaga's shot looks at a point 7 behind him), so his neighbours level beside him were cut, and a member crossing
+        // either line in a pan, an idle sway or the pan's last frame (the member left lost its pass then) blinked out and back.
+        // DC_LOBBY_MODELS_MUTATE=cut_cull (the twin): the cuts as before.
+        static const bool cut = TestEnvIs("DC_LOBBY_MODELS_MUTATE", "cut_cull");
         struct Drawn {
             int   m;
             float depth;
             float weight;
+            float strength;
         } drawn[kMembers];
         int         count = 0;
         const float target_depth = view[0][2] * target[0] + view[1][2] * target[1] + view[2][2] * target[2] + view[3][2];
+        float       seen[kMembers][3] = {}, half[kMembers][2] = {}; // (each one's centre seen, its half reach across and up on the card)
+        bool        inside[kMembers] = {};                              // (its reach into the card: the trace's)
 
+        for (int m = 0; m < kMembers; m++) {
+            if (Well *other = Find(m); other != nullptr) {
+                float centre[3];
+
+                ToRing(m, other->centre, centre);
+                for (int r = 0; r < 3; r++) {
+                    seen[m][r] = view[0][r] * centre[0] + view[1][r] * centre[1] + view[2][r] * centre[2] + view[3][r];
+                }
+                // (a member's reach about its centre: half its height up and down, a third across for arms and a weapon)
+                const float at = cam.scale / std::max(seen[m][2], 1.0f);
+                half[m][0] = 0.35f * other->height * at;
+                half[m][1] = 0.6f * other->height * at;
+                inside[m] = seen[m][2] > 1.0f && std::fabs(seen[m][0]) * at - half[m][0] < 0.5f * w && std::fabs(seen[m][1]) * at - half[m][1] < 0.5f * h;
+            }
+        }
+        float looked[kMembers] = {}, looked_sum = 0.0f; // (each member's share of the camera's look: its weight, below)
+
+        for (int m = 0; m < kMembers; m++) {
+            if (Find(m) != nullptr) {
+                looked[m] = Smooth(1.0f - std::fabs(Wrap(static_cast<float>(m) * kRingStep - cam.target_angle)) / kRingStep);
+                looked_sum += looked[m];
+            }
+        }
+        looked_sum = std::max(looked_sum, 1.0e-6f);
         for (int m = 0; m < kMembers; m++) {
             Well *other = Find(m);
 
             if (other == nullptr) {
                 continue;
             }
-            float centre[3], seen[3];
-
-            ToRing(m, other->centre, centre);
-            for (int r = 0; r < 3; r++) {
-                seen[r] = view[0][r] * centre[0] + view[1][r] * centre[1] + view[2][r] * centre[2] + view[3][r];
-            }
             const float weight = Smooth(1.0f - std::fabs(Wrap(static_cast<float>(m) * kRingStep - cam.target_angle)) / kRingStep);
-            // (a member's reach about its centre: half its height up and down, a third across for arms and a weapon)
-            const float reach_x = 0.35f * other->height, reach_y = 0.6f * other->height;
+            float       strength = 1.0f;
 
-            if (m != member && !(pan.active && m == pan.from)) {
-                if (seen[2] <= target_depth || seen[2] <= 1.0f) {
+            if (cut && m != member && !(pan.active && m == pan.from)) {
+                const float reach_x = 0.35f * other->height, reach_y = 0.6f * other->height;
+
+                if (seen[m][2] <= target_depth || seen[m][2] <= 1.0f) {
                     continue; // (in front of the slot's member, or behind the eye)
                 }
-                if ((std::fabs(seen[0]) - reach_x) * cam.scale / seen[2] > 0.5f * w || (std::fabs(seen[1]) - reach_y) * cam.scale / seen[2] > 0.5f * h) {
+                if ((std::fabs(seen[m][0]) - reach_x) * cam.scale / seen[m][2] > 0.5f * w || (std::fabs(seen[m][1]) - reach_y) * cam.scale / seen[m][2] > 0.5f * h) {
                     continue; // (outside the well)
                 }
+            } else if (!cut) {
+                if (seen[m][2] <= 1.0f) {
+                    continue; // (behind the eye: the camera stands outside the ring, so none is)
+                }
+                // (how much it hides each member the camera looks at, by that one's share of the look: on the slot's member at rest;
+                // the one left and the one come to, eased over, through a pan: no one judged anew on a press's frame)
+                for (int j = 0; j < kMembers; j++) {
+                    if (j != m && looked[j] > 0.0f && seen[j][2] > 1.0f) {
+                        strength -= looked[j] / looked_sum * Hides(seen[m], half[m], seen[j], half[j], Find(j)->height, cam.scale);
+                    }
+                }
+                strength = std::max(strength, 0.0f);
             }
-            drawn[count++] = {m, seen[2], m == member && !pan.active ? 1.0f : weight};
+            drawn[count++] = {m, seen[m][2], m == member && !pan.active ? 1.0f : weight, strength};
         }
         std::sort(drawn, drawn + count, [](const Drawn &a, const Drawn &b) { return a.depth > b.depth; });
 
         float faint_shade, faint_fade, faint_dark;
 
         Faint(faint_shade, faint_fade, faint_dark);
-        char list[64] = "";
-        int  used = 0;
+        char  list[64] = "";
+        int   used = 0;
+        float strengths[kMembers] = {}; // (each one's share of the slot's alpha as drawn: the trace's)
 
         for (int i = 0; i < count; i++) {
             const int     m = drawn[i].m;
@@ -3298,10 +3354,13 @@ void Draw(int member, float x, float y, float w, float h, int alpha, bool step, 
             const float   dark = (body.silhouette ? faint_dark + (1.0f - faint_dark) * k : 1.0f) * (kept || m == member ? 1.0f : 1.0f - well.eased) *
                                (taken_kept || m == member ? 1.0f : 1.0f - body.eased);
 
-            if (dark <= 0.0f) {
-                continue; // (a silhouette behind, left out)
+            const float strong = (faint_fade + (1.0f - faint_fade) * k) * dark * drawn[i].strength;
+
+            if (strong <= 0.0f) {
+                continue; // (a silhouette behind, or one covering the slot's member, left out)
             }
-            DrawBody(body, m, seen_from, own_eye, rect, cam.scale, (int) ((float) alpha * (faint_fade + (1.0f - faint_fade) * k) * dark),
+            strengths[m] = strong;
+            DrawBody(body, m, seen_from, own_eye, rect, cam.scale, (int) ((float) alpha * strong),
                      well.shade * (faint_shade + (1.0f - faint_shade) * k), weapon, m == member);
             if (m == member) {
                 BoneTrace(body, m, g_ring.frame);
@@ -3312,10 +3371,15 @@ void Draw(int member, float x, float y, float w, float h, int alpha, bool step, 
 
         // DC_LOBBY_CAROUSEL_TRACE=1 (tests): the slot's camera each frame: its member, the ring angle its target stands at
         // (a member's place: m x 60), the eye's angle, distance out and height, the lens, the members drawn far to near.
+        // (strengths: each member's share as drawn, 0 left out, and '+' where its reach comes into the card)
         if (static const bool trace = TestEnvOn("DC_LOBBY_CAROUSEL_TRACE"); trace) {
-            std::fprintf(stderr, "lobby-carousel: slot %d frame %ld member %d pan %d/%d target at %.2f eye at %.2f out %.2f y %.2f lens %.1f drawn %s flourish %d eye (%.3f %.3f %.3f) target (%.3f %.3f %.3f) roll %.3f\n", slot + 1,
+            char shown[96] = "";
+            for (int m = 0, at = 0; m < kMembers; m++) {
+                at += std::snprintf(shown + at, sizeof shown - at, "%s%.2f%s", m > 0 ? "," : "", strengths[m], inside[m] ? "+" : "");
+            }
+            std::fprintf(stderr, "lobby-carousel: slot %d frame %ld member %d pan %d/%d target at %.2f eye at %.2f out %.2f y %.2f lens %.1f drawn %s flourish %d eye (%.3f %.3f %.3f) target (%.3f %.3f %.3f) roll %.3f strengths %s\n", slot + 1,
                          g_ring.frame, member, pan.active ? pan.tick : 0, PanTicks(), Wrap(cam.target_angle) * 57.29578f, Wrap(cam.eye_angle) * 57.29578f,
-                         cam.eye_out, cam.eye_y, cam.scale, list, pan.flourish, eye[0], eye[1], eye[2], target[0], target[1], target[2], cam.roll);
+                         cam.eye_out, cam.eye_y, cam.scale, list, pan.flourish, eye[0], eye[1], eye[2], target[0], target[1], target[2], cam.roll, shown);
         }
     }
 
