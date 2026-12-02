@@ -952,6 +952,88 @@ void PartnerVoiceSound(int se_no) {
     PartnerSound(se_no);
 }
 
+// coop-osmondhum (same rules, found by coop-pt4-osmondsound, DCO-622): Osmond's propeller hum, every player's alike. Retail's play step
+// (MoveChara's GAME_TASK_PLAY path, movechara.cpp) counts its ticks while Osmond plays and every 5th starts sound 460 (his voice set's
+// row 60) for 5 ticks on the next of voices 0-9 (SndSeSeqPlayStop). It ran for the game's player alone: a player 2-6's Osmond body
+// (Walk, coop_core.cpp) never hummed, on any copy. Now every other body's walk steps its own count (PropellerStep, retail's numbers; the game's player keeps
+// retail's own count in the play step, a recipe call R3 refuses); the game's player's plays through the game's sequence as retail's, another body's from its own
+// member's voice set, placed where it stands (as its other voices, PartnerSound), and stopped after its 5 ticks (PropellerStops, the
+// audio step, as SndSeSeqStep stops the game's). Both stand while the world holds (the walk, as the play step, does not run then).
+// DC_COOP_AUDIO_MUTATE=hum_game_only (twin): the game's player's alone, as before.
+namespace {
+constexpr int kHumSe = 0x1CC;  // movechara.cpp's SndSeSeqPlayStop(0x1CC, 5, id_cnt)
+constexpr int kHumEvery = 5;   // its snd_cnt
+constexpr int kHumLength = 5;  // its length
+constexpr int kHumVoices = 10; // its id_cnt, 0-9
+
+struct Propeller {
+    int count = 0;
+    int voice = 0;
+    int port = -1;
+    int bank = 0;
+    int prog = 0;
+    int left[kHumVoices] = {};
+};
+Propeller g_propellers[kMaxPlayers];
+COOP_LOCAL(g_propellers, "this copy's sound: what it plays and for whom (presentation)");
+} // namespace
+
+int PropellerStep(int slot) {
+    Propeller &hum = g_propellers[std::clamp(slot, 0, kMaxPlayers - 1)];
+
+    if (++hum.count < kHumEvery) {
+        return -1;
+    }
+    hum.count = 0;
+    const int voice = hum.voice;
+    hum.voice = (hum.voice + 1) % kHumVoices;
+    return voice;
+}
+
+void PropellerHum() {
+    if (CurBody().chara == nullptr || CurBody().loaded_chara != CHARA_OSMOND || AudioMutated("hum_game_only")) {
+        return;
+    }
+    const int voice = PropellerStep(CurSlot());
+
+    if (voice < 0 || !CurVoice().loaded || CurVoice().chara != CHARA_OSMOND) {
+        return;
+    }
+    const SND_SE_INFO *info = voice_info[CHARA_OSMOND] != nullptr ? &voice_info[CHARA_OSMOND][kHumSe - 400] : nullptr;
+    const int          port = SoundCoopVoicePort(CHARA_OSMOND);
+
+    if (info == nullptr || info->bank < 0 || port < 0 || (!OwnedNow(kHumSe) && !SplitHears(CurBody().pos, kHumSe, "hum"))) {
+        return;
+    }
+    float volume;
+    float pan;
+    PlacedVolPan(kHumSe, &volume, &pan, CurBody().pos, kNear, kFar);
+    Propeller &hum = g_propellers[CurSlot()];
+    if (hum.left[voice] > 0 && hum.port >= 0) { // (its last start on this voice still sounding: stopped first, as the game's sequence restarts it)
+        CSnd.SE_Stop(hum.port, hum.bank, hum.prog, voice);
+    }
+    hum.port = port;
+    hum.bank = info->bank;
+    hum.prog = info->prog;
+    hum.left[voice] = kHumLength;
+    CSnd.SE_Play(port, info->bank, info->prog, HardwarePan(pan), 127, Level(info, -1, volume), voice);
+    // (the pt4-osmondsound trace, DC_COOP_TEST_SE_TRACE=1: the game's own starts say "coop-se: sound N started ...")
+    if (static const bool se_trace = TestEnvOn("DC_COOP_TEST_SE_TRACE"); se_trace) {
+        std::fprintf(stderr, "coop-se: body slot %d's sound %d started on this copy at link tick %lld\n", CurSlot(), kHumSe,
+                     (long long) NetplayLinkTick());
+    }
+}
+
+void PropellerStops() {
+    for (Propeller &hum : g_propellers) {
+        for (int voice = 0; voice < kHumVoices; voice++) {
+            if (hum.left[voice] > 0 && --hum.left[voice] == 0 && hum.port >= 0) {
+                CSnd.SE_Stop(hum.port, hum.bank, hum.prog, voice);
+            }
+        }
+    }
+}
+
 // coop-gapvoice (the developer's playtest 3: "xiao jumping over the xiao-only jumping pits plays toan's attacking noise"): a sound of player 2's
 // own (a SoundOwner's: her gap jump's program, which runs beside the game in her name, its _PLAY_SE) that is a voice (400-499) came
 // through retail's SndSePlay, which takes every voice from the game's voice set: player 1's member's on every copy, Toan's for Xiao.
@@ -1778,6 +1860,7 @@ void CoopAudioStep() {
     if (g_music.held && ++g_music.idle >= kMusicIdleSteps) {
         ReleaseMusic(true);
     }
+    coop::PropellerStops(); // coop-osmondhum: every other body's propeller hum ends after its 5 ticks (as SndSeSeqStep's)
     // coop-foldaudio (v0.3 same rules): every body's voice, each from its own member's set (player 2's partner body, players 3-6's
     // own: a star copy's or a test seat's). Only player 2's stepped: players 3-6 swung, were hurt and fell without a voice, and
     // there was one co-op voice bank. DC_COOP_AUDIO_MUTATE=voice_two_only (twin): player 2's alone, as before.

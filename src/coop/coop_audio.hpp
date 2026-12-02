@@ -138,6 +138,12 @@ void PartnerWeaponWarning();
 // coop-wellsound: a voice sound of player 2's own (400-499: her recover at a healing spring, her items' recover), from her
 // member's voice set at where she stands, on every copy; the game's SndSePlay takes it from player 1's member's set.
 void PartnerVoiceSound(int se_no);
+// coop-osmondhum (same rules): Osmond's propeller hum, one count per player (body slot 0-5). PropellerStep: a play tick of that player's
+// Osmond, the voice (0-9) whose 5-tick hum starts now, -1 none (retail's MoveChara count). PropellerHum: the body in scope's (Walk), from its own voice set, placed where it stands.
+// PropellerStops: the audio step's, each body's hum ended after its 5 ticks.
+int  PropellerStep(int slot);
+void PropellerHum();
+void PropellerStops();
 // coop-downrevive: a downed player's call for help heard on this copy (coop_deathmenu): its member's voice, flat; false: no such sound.
 bool HelpCallSound(int player, int se_no);
 bool HelpCallMemberSound(int member, int se_no); // (a call heard from apart: by its member, flat)

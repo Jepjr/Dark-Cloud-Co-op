@@ -1775,6 +1775,7 @@ void Walk() {
     if (!Mutated("minimap") && CurBody().pos[0] > -80.0f && CurBody().pos[2] > -80.0f && cell_x < 20 && cell_z < 20) {
         NowDngMap->checkMask(CurBody().pos[0], CurBody().pos[2]);
     }
+    PropellerHum(); // coop-osmondhum: its Osmond's propeller, as the game's player's play step hums his (coop_audio.cpp)
 }
 
 // With DC_COOP_DEBUG set, once a second: where the two stand, the partner's life, and each monster
