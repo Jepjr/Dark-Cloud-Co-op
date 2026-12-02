@@ -1613,8 +1613,12 @@ void ReceivePass(std::chrono::steady_clock::time_point pass_from) {
                 LinkPeer().player == NetplayHostlessLeader()) {
                 if (g_link.source != LinkPeer().player) {
                     g_link.source = LinkPeer().player;
+                    // pt4-dungeon-tps (DCO-623) / coop-pt4-serveend: the host back into its host-less group keeps its link, so its join is a
+                    // catch-up of its own only by starting one here, as Begin does: the catch-up, the state set and the join's hold afresh.
+                    // DC_NETPLAY_MUTATE=hostless_catch_kept (twin): kept, as before.
                     if (!g_catch.active && !NetplayMutated("hostless_catch_kept")) {
-                        CatchTakeFresh(); // pt4-dungeon-tps: his join is a catch-up of its own, not the last one's
+                        CatchTakeFresh();
+                        g_join_hold = JoinHold{};
                     }
                     std::fprintf(stderr, "netplay: star: player %d (the host-less group's leader) serves this copy's join into its group's lockstep: "
                                          "this copy takes its state [link tick %lld]\n",

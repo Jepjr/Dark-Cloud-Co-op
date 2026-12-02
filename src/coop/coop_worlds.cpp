@@ -1271,9 +1271,19 @@ int FloorStandKey(int map, int floor) {
     return 0x4000 | (map & 0xFF) << 6 | (floor & 0x3F);
 }
 
+// coop-pt4-lonehost (Jep's playtest 4, 12-02: after the group without him ended, player 1 and player 3 took the same dungeon floor and
+// stayed on two floors): the host with no link takes every player's presence apart, not only while linked. A lone host links with peer
+// 0's player (the last pair partner) unless another player is heard in its own place (CoopWorldsPairElsewhereStarHere, the stayer36b
+// rule); that place came only from presence taken while the host was linked, so a player that reached the host's place after the host's
+// link went down was never heard there: player 2 kept saying Hello from town, and player 3 on the host's floor never linked.
+// DC_WORLDS_MUTATE=star_rows_linked_only (twin): only while linked, as before.
 bool StarRowTake(int player, const Message &message) {
-    if (player < 2 || player > coop::kMaxPlayers || MyRole() != LinkRole::Host || g_state.apart || !NetplayLinkUp() || (NetplayApartFromHost() & (1u << (player - 1))) == 0 ||
-        message.kind != kPresence) {
+    // (unlinked: every player the host knows is apart from it; the pair peer's own (WorldsPeer: peer 0's, the one it links with next) goes
+    // the pair's way, its pair row, which its merge reads)
+    const bool lone = !NetplayLinkUp() && player != WorldsPeer() && !Mutated("star_rows_linked_only");
+
+    if (player < 2 || player > coop::kMaxPlayers || MyRole() != LinkRole::Host || (!lone && (g_state.apart || !NetplayLinkUp())) ||
+        (NetplayApartFromHost() & (1u << (player - 1))) == 0 || message.kind != kPresence) {
         return false;
     }
     StarRow &row = g_star_rows[player - 1];
@@ -4622,8 +4632,15 @@ bool CoopWorldsStarThereFirst(int player) {
 // coop-stayer36b (step 2, R2): the host apart: the link's own other copy (the pair row's, peer 0's player) is heard in another zone than this
 // copy's, and player p apart from the group was last heard in this one: p is the one to link with here (its merge the stayer's).
 bool CoopWorldsPairElsewhereStarHere(int player) {
-    return player >= 2 && player <= coop::kMaxPlayers && On() && MyRole() == LinkRole::Host && OtherRow().peer_heard && !(OtherRow().peer == Here()) &&
-           g_star_rows[player - 1].heard && g_star_rows[player - 1].zone == Here();
+    // (coop-pt4-lonehost: heard now, its presence taken unlinked too (StarRowTake): a row from before that player left this place, or quit,
+    // is no player here)
+    if (player < 2 || player > coop::kMaxPlayers) {
+        return false;
+    }
+    const bool fresh = Mutated("star_rows_linked_only") || std::chrono::steady_clock::now() - g_star_rows[player - 1].at < std::chrono::seconds(3);
+
+    return On() && MyRole() == LinkRole::Host && OtherRow().peer_heard && !(OtherRow().peer == Here()) && g_star_rows[player - 1].heard &&
+           g_star_rows[player - 1].zone == Here() && fresh;
 }
 
 // The pair row takes player p's copy (it takes the link's own peer): its zone from p's star row, so its next presence is no zone change (a
@@ -6451,8 +6468,16 @@ static void MergeTogether(std::int64_t tick, std::chrono::steady_clock::time_poi
 // frame's had run before the apply, so the first replayed tick played "apart": player 2's body unstepped and untargetable, her town body not
 // shown, on that copy alone). The merge alone, not the whole worlds tick (that replayed player 2's own pending door Cross on her copy).
 // DC_COOP_MUTATE=star_replay_partner_apart (twin, coop_core's and coop_town's reads both): on the next worlds tick, as before.
+// coop-pt4-replayapart (p2rot90's repro, 12-02, OUT OF SYNC at tick 420 on the host alone: player 2's Cross at the cave door at tick 334, inside
+// the host's replay of its host-less group's ticks (its state set of tick 332, J 360), walked her in on players 2 and 3 and not on the host): the
+// host taking its host-less group's state (H5) is such a copy too, its replay the group's ticks, but its worlds merged only at J + 1 (the group's
+// end), so it replayed them apart (the C3 class, here for the host alone: no rule of "together" ran on its copy, her walk-in among them). Now
+// it merges at the apply as every joiner does. DC_WORLDS_MUTATE=hostless_replay_apart (twin): at J + 1, as before.
 void CoopWorldsJoinedGroupApplied(std::int64_t tick) {
-    if (!On() || MyRole() == LinkRole::None || !NetplayJoinsRunningSet() || NetplayHostRelaysOnly() || coop::Mutated("star_replay_partner_apart")) {
+    const bool host_back = NetplayHostTakesGroupState() && !Mutated("hostless_replay_apart");
+
+    if (!On() || MyRole() == LinkRole::None || (!host_back && (!NetplayJoinsRunningSet() || NetplayHostRelaysOnly())) ||
+        coop::Mutated("star_replay_partner_apart")) {
         return;
     }
     // coop-replayself (test_sixsplit's split-in-join row: players 5 and 6's replays parted at their state set's own tick, in player 1's parked

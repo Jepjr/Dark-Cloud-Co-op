@@ -536,7 +536,7 @@ bool HostlessMemberOut(int p, const char *whose) {
         char why[96];
 
         std::snprintf(why, sizeof why, "player %d is gone: the host-less group is this copy alone", p);
-        Close(why);
+        CloseGroupOver(why); // coop-pt4-p2drop: the host, this link's peer, is not gone: every player apart
         return false;
     }
     return true;
@@ -609,6 +609,7 @@ void HostlessWatch() {
         PeerScope   scope(k);
         const char  *why = nullptr;
         std::int64_t at = -1; // (an orderly leave's own tick, its split's: the rest take it out there, as their own split does)
+        bool         gone = false; // coop-pt4-p2drop: its copy found gone (the check-in), not apart
 
         if (LinkPeer().peer_left) {
             why = "its copy left";
@@ -621,10 +622,19 @@ void HostlessWatch() {
 
             if (LinkedCheckIn(checks[k], g_link.tick, quiet, kCheckInAfterMs)) {
                 why = "it answered none of the check-in's probes";
+                gone = true;
             }
         }
         if (why == nullptr) {
             continue;
+        }
+        // coop-pt4-p2drop: a member found gone is named here, by its own number, as a star joiner's drop is (StarDrop): its notice, its
+        // opening ended, its seat free for its player to take back. A split's leaver, or a held member heard again, is apart: nobody's gone.
+        // (Before, only the group's end named anyone, and named the host's peer 0, player 2, whoever it was: CloseGroupOver.)
+        if (gone && !NetplayMutated("group_over_as_drop")) {
+            SetPlayerNotice(p, PeerName(LinkPeer().peer_hello) + " has left", kRowLeftGame);
+            coop::PresentPlayerGone(p, why);
+            coop::lobby::SeatFreed(p, true, why);
         }
         checks[k] = LinkCheck{};
         g_link.hostless &= (std::uint8_t) ~CopyBit(p);
@@ -648,7 +658,7 @@ void HostlessWatch() {
     }
     if (HostlessPlayerCount(g_link.hostless) < 2) {
         g_link.hostless = 0;
-        Close("the host-less group is over: every player apart");
+        CloseGroupOver("the host-less group is over: every player apart"); // coop-pt4-p2drop (not peer 0's drop)
     }
 }
 

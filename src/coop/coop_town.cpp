@@ -15594,6 +15594,14 @@ void CoopTownSyncApply() {
         SetBodyIndoors(g_town_sync.indoor_was != 0);
         CurTown().marker = g_town_sync.indoor_marker;
         CurTown().marker_hold = g_town_sync.indoor_marker_hold;
+    } else if (g_town_sync.indoor_set == 0 && (NetplayStayerMerge() || (pair_side_taken && !Mutated("seat_side_own"))) &&
+               !Mutated("pair_side_outdoors_own")) {
+        // coop-pt4-replayapart (p2rot90's repro, 12-02: player 1 back into the group without him from the mayor's house, OUT OF SYNC at its J):
+        // taken outdoors, the pair partner's side is outdoors too (one zone, the taker's), and was never said: the taker's copy kept its own,
+        // "in the room" from its time inside, and its next step of her body saw her cross a door and placed her round Toan on that copy alone
+        // (SeatPlaceRound), off the cave door she was walking into. Players 3-6 carry their side every time (seats, above). DC_COOP_MUTATE=
+        // pair_side_outdoors_own (twin): kept, as before.
+        SetBodyIndoors(false);
     }
 
     // The host had no partner in town (she had not joined yet on its tick): none here either, so both load her on one tick

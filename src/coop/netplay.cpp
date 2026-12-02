@@ -3945,6 +3945,12 @@ bool NetplayHostRelaysOnly() {
     return g_link.up && g_link.player == 1 && g_link.hostless != 0 && (CopiesAt(g_link.tick) & ~CopyBit(1)) == 0;
 }
 
+// coop-pt4-replayapart: the host taking its host-less group's state (H5: the group's leader serves its join), a running group's state set
+// it joins as any joiner does (NetplayJoinsRunningSet's, though it keeps its own copy set through it).
+bool NetplayHostTakesGroupState() {
+    return g_link.up && g_link.player == 1 && g_link.hostless != 0 && g_link.source == NetplayHostlessLeader() && g_link.source >= 2;
+}
+
 // R1 step 5 (Jep 11-26): the group table at this tick, made from the schedule's set at it (GroupsMake), what the step reads (door and
 // host calls, the cross asks): the link's table (the relays) is made from the set due next, ahead of its tick, and a joiner took it
 // from the host's packets as they came (the set due next differs from the set at the tick for one tick, a command's own).

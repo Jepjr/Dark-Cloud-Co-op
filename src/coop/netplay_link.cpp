@@ -6,10 +6,32 @@
 
 namespace netplay_internal {
 
+// coop-pt4-p2drop (Jep's playtest 4, 12-02: three split panes, player 1 at the dungeon gate apart, players 2 and 3 a host-less group; player 3
+// took the cave alone and player 2's pane showed PLAYER 2 DISCONNECTED, the copy alive, its member and seat freed): a host-less group's
+// end (under two members left) closes a link that no player of it went down on: the host's relay, a member's group of itself. Its members
+// went apart, as every player was before the group. Close read any why not "went apart ..." as its peer 0's drop and named that peer gone:
+// player 2 on the host (whoever left the group, however), player 1 on a member. Now the group's end closes as apart (no one named gone,
+// no area notice: nobody of this link moved here; the session Apart); a member found gone is named by HostlessWatch itself, by its own
+// number. DC_NETPLAY_MUTATE=group_over_as_drop (twin): Close as a drop, as before.
+static bool g_closing_group_over = false;
+COOP_LOCAL(g_closing_group_over, "this copy's link: the close under way is a host-less group's end");
+
+void CloseGroupOver(const char *why) {
+    if (!NetplayMutated("group_over_as_drop")) {
+        NetSessionTo(NetSession::Apart, why); // coop-session (as a split's: NetplayGoApart)
+        g_closing_group_over = true;
+    }
+    Close(why);
+}
+
 void Close(const char *why) {
+    const bool group_over = g_closing_group_over;   // coop-pt4-p2drop
+    const bool apart = group_over || std::strncmp(why, "went apart", 10) == 0;
+
+    g_closing_group_over = false;
     HoldReset(); // coop-dropfreeze
     SayGaveUp(); // coop-catchupdrop: under this link's session, before the new one below
-    JoinLoadNoteDrop(std::strncmp(why, "went apart", 10) == 0); // coop-joinload: the rejoin exception's floor
+    JoinLoadNoteDrop(apart); // coop-joinload: the rejoin exception's floor
     g_went_down = true;
     // coop-quittitle: the host's Leave said its Quit Game ended the session (a copy that missed the quit's tick: still in its
     // catch-up, or the host's last pads lost on the way): this copy goes to the title too, as the quit's tick would take it.
@@ -28,7 +50,7 @@ void Close(const char *why) {
         std::fprintf(stderr, "netplay: ending: the host's Leave says his game reached the ending (heard at tick %lld, this copy in mode %d): this copy "
                              "(player %d) goes to its own ending save screen\n", (long long) g_link.tick, (int) mode, g_link.player);
     }
-    g_last_close_apart = std::strncmp(why, "went apart", 10) == 0 && !NetplayMutated("notice_area_as_link");
+    g_last_close_apart = apart && !NetplayMutated("notice_area_as_link");
     // coop-quitgone: a Leave heard (its game closed, or its Quit Game's Leave), not a split's, is that player's word they are gone, as their
     // Quit Game is (ApplyQuit): their member is free (this copy plays on alone: no other copy to keep alike), before the floor's checkpoint
     // below takes the members. A drop (no word) keeps it for their return. DC_NETPLAY_MUTATE=leave_as_drop (twin): kept, as a drop's, as before.
@@ -36,16 +58,18 @@ void Close(const char *why) {
 
     // coop-v03pt2-chests2: the gone player's opening ends here, any player (the game's player 1 too) and any going (a drop as a Leave):
     // no end command of theirs comes now, and this copy plays on alone (nothing to keep alike). (Their member's rules stay below.)
-    if (std::strncmp(why, "went apart", 10) != 0) {
+    if (!apart) {
         coop::PresentPlayerGone(gone, why);
     }
-    if (std::strncmp(why, "went apart", 10) != 0 && gone >= 2 && gone <= coop::kMaxPlayers && !NetplayMutated("leave_as_drop") &&
+    if (!apart && gone >= 2 && gone <= coop::kMaxPlayers && !NetplayMutated("leave_as_drop") &&
         (LinkPeer().peer_left || NetplayPlayerQuit(gone))) {
         g_quit_out |= CopyBit(gone);
         ReleaseGoneMember(gone, LinkPeer().peer_left ? "its Leave" : "its Quit Game");
     }
     if (g_last_close_apart) {
-        SetAreaNotice(AreaNotice(false, g_apart_mover));
+        if (!group_over) {
+            SetAreaNotice(AreaNotice(false, g_apart_mover));
+        }
     } else {
         SetPlayerNotice((int) LinkPeer().peer_hello.player, PeerName(LinkPeer().peer_hello) + " has left", kRowLeftGame);
         SplitPlayerGone((int) LinkPeer().peer_hello.player, why, LinkPeer().peer_left); // coop-splitscreen: the link's own word (its Leave, or its drop detection)

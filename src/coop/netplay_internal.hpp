@@ -1693,6 +1693,7 @@ extern std::vector<unsigned char> g_preload_star_out;
 void PreloadStarTick();
 std::uint8_t JoinLoadHelloWord();
 void Close(const char *why);
+void CloseGroupOver(const char *why); // coop-pt4-p2drop: a host-less group's end: apart, no player gone
 
 void Receive();
 void CatchReceiverTick(); // coop-joinbudget (below, with Receive)

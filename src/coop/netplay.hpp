@@ -61,6 +61,7 @@ bool NetplayLeadsGroup();
 bool NetplayStarLeaverOut(int leaver);
 bool NetplayStarHostLeaves(); // coop-six wave 4 (the host-less group, H1)
 bool NetplayHostRelaysOnly(); // coop-six wave 4 (the host-less group, H1)
+bool NetplayHostTakesGroupState(); // coop-pt4-replayapart: the host taking its host-less group's state (H5)
 int  NetplayHostlessLeader(); // coop-six wave 4 (the host-less group): its lowest player, 0 none
 int  NetplayGroupResident();  // R3 S9b: the leader of this copy's group while player 1 is not in it (the schedule's), else 0
 std::uint8_t NetplayHostlessCopies(); // coop-six4 (b2): the host-less group's players (bit player - 1), 0 none
