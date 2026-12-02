@@ -39,13 +39,10 @@ struct SpawnStand {
 void SpawnPack(const SpawnStand &stand, std::int32_t what, std::int32_t delta[5]);
 SpawnStand SpawnUnpack(const std::int32_t delta[5]);
 
-// Where player 2 is to stand after the merge (both copies alike), and taking it once (a town's partner load on that map).
-void SpawnSetStand(const SpawnStand &stand, const char *from);
-const SpawnStand &SpawnStandNow();
-bool SpawnTakeStand(int map, SpawnStand *out);
-// coop-localfix: the same without taking it (a merge's placing on both copies, before the town load takes it).
-bool SpawnPeekStand(int map, SpawnStand *out);
-void SpawnClearStand();
+// coop-localfix: a player's stand without taking it (a merge's placing on both copies, before the town load takes it).
+// (coop-playerno-a3: player 2's own wrappers went: SpawnSetStand / SpawnStandNow / SpawnTakeStand / SpawnPeekStand / SpawnClearStand
+// named player 2 for the merge's other player, whoever it was; every caller names its player.)
+bool SpawnPeekStandFor(coop::MaybePlayer player, int map, SpawnStand *out);
 // coop-six6 (wave 4's 4h, N8/S3): players 3-6's own stands (player 2's above), each where its own copy had its body as it came back into a
 // group (kCmdSeatStand) or a resync's header said; a seat's town (re)load on that map takes it.
 void SpawnSetStandFor(coop::MaybePlayer player, const SpawnStand &stand, const char *from);

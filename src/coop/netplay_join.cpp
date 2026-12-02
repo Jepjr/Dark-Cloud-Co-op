@@ -371,7 +371,7 @@ void JoinLoadApply() {
         coop::ProfileBagsJoinTake(JoinerPlayer(), name, pick_bag, false);
     }
     SaveData->SetMapNo(town); // (the save names the town it loads in, as one made there does)
-    coop::SpawnClearStand();
+    coop::SpawnClearStandFor(coop::PlayerFromWire(JoinerPlayer())); // (the joiner's own: coop-playerno-a3)
     coop::SpawnClearToan();
 
     g_joinload.loaded = true;

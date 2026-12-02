@@ -107,6 +107,15 @@ s16 *PortGetItemShopList(int shop_no);
 
 namespace {
 
+// coop-playerno-a3 (same rules): "her copy", the copy of any player 2-6, which shows its own town body from its own camera (F0b's rule,
+// PresentsOwnBody). These town and menu reads said player 2's copy by number: a joiner seated at 3-6 got the host's view of its talk window,
+// merge window, Georama sky, drawn mode and pause, and no "loaded a save" notice. DC_COOP_MUTATE=town_copy_two_only (twin): player 2's
+// copy alone, as before.
+static bool HerCopy() {
+    return coop::Mutated("town_copy_two_only") ? coop::LinkPlayer() == coop::PlayerNum{2} : coop::PresentsOwnBody();
+}
+
+
 constexpr int kTownMode = 2; // GAME_MODE_EDIT
 // coop-joinload (daytrans2's owed item, design for three): the player whose own town menu this file runs (player 2's today); read by
 // number where its player is asked of (CoopDayTransHolds), not a literal index.
@@ -879,7 +888,7 @@ void CoopTownNoteMenu(int menu_no) {
 // coop-menubackdrop: his menu opening beside hers keeps no still on her copy (it would be her open menu, under his
 // hidden one); hers stays. DC_COOP_MUTATE=menubackdrop_his (twin): his kept there as before.
 bool CoopTownMenuStillHere() {
-    if (g_own.on && coop::LinkPlayer() == coop::PlayerNum{2} && Linked() && !Mutated("menubackdrop_his")) {
+    if (g_own.on && HerCopy() && Linked() && !Mutated("menubackdrop_his")) {
         std::fprintf(stderr, "coop-townmenu: player 1's menu keeps no still on player 2's copy (her menu open)\n");
         return false;
     }
@@ -892,7 +901,7 @@ bool CoopTownP1Menu() {
 }
 
 bool CoopTownDrawsRoomUnderMenu() {
-    return EdInteriorFlag != 0 && coop::LinkPlayer() == coop::PlayerNum{2} && CoopTownP1Menu();
+    return EdInteriorFlag != 0 && HerCopy() && CoopTownP1Menu();
 }
 
 // coop-roommenu: his menu stepped with its draw in a room (not over the live room: she is in her own menu or pause), and
@@ -953,7 +962,7 @@ void CoopTownMenuStepBegin() {
     if (CoopTownP1MenuLive()) {
         return;
     }
-    if (coop::LinkPlayer() == coop::PlayerNum{2} && CoopTownP1Menu()) {
+    if (HerCopy() && CoopTownP1Menu()) {
         HiddenBegin();
     }
     if (CoopTownP1Menu()) {
@@ -2235,7 +2244,7 @@ void CoopTownMenuClosedByLoad() {
     if (g_his.on) {
         HisEnd("player 1 loaded a save"); // coop-stage4 4b
     }
-    if (coop::LinkPlayer() == coop::PlayerNum{2} && !Mutated("saveload_nonotice")) {
+    if (HerCopy() && !Mutated("saveload_nonotice")) {
         NetplayShowNotice((NetplayShownName(coop::kHost) + " loaded a save").c_str());
         std::printf("coop-saveload: notice on player 2's copy: player 1 loaded a save\n");
     }

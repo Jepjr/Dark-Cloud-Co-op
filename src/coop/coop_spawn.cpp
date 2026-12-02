@@ -75,28 +75,12 @@ SpawnStand SpawnUnpack(const std::int32_t delta[5]) {
     return stand;
 }
 
-void SpawnSetStand(const SpawnStand &stand, const char *from) {
-    SpawnSetStandFor(coop::PlayerNum{2}, stand, from);
-}
-
-const SpawnStand &SpawnStandNow() {
-    return SpawnStandFor(coop::PlayerNum{2});
-}
-
-bool SpawnTakeStand(int map, SpawnStand *out) {
-    return SpawnTakeStandFor(coop::PlayerNum{2}, map, out);
-}
-
-bool SpawnPeekStand(int map, SpawnStand *out) {
-    if (!SpawnStandFor(coop::PlayerNum{2}).set || SpawnStandFor(coop::PlayerNum{2}).map != map) {
+bool SpawnPeekStandFor(coop::MaybePlayer player, int map, SpawnStand *out) {
+    if (!StandPlayer(player) || !SpawnStandFor(player).set || SpawnStandFor(player).map != map) {
         return false;
     }
-    *out = SpawnStandFor(coop::PlayerNum{2});
+    *out = SpawnStandFor(player);
     return true;
-}
-
-void SpawnClearStand() {
-    SpawnClearStandFor(coop::PlayerNum{2});
 }
 
 // R3 S7b item 3: none for that player, the whole record (it is summed: a cleared flag over a stale spot left the copies' records apart)

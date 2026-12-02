@@ -1703,7 +1703,7 @@ void StandForMerge() {
 
     if (MyRole() != LinkRole::Host || Here().mode != GAME_MODE_EDIT || !OtherRow().peer_stand.set || OtherRow().peer_stand.map != stand_map ||
         coop::Mutated("spawn_reset_stayer") || coop::Mutated("spawn_no_stands")) {
-        coop::SpawnClearStand();
+        coop::SpawnClearStandFor(coop::PlayerFromWire(coop::Mutated("stand_for_two") ? 2 : WorldsPeer())); // (the merging peer's, as below)
         return;
     }
 

@@ -327,6 +327,14 @@ struct TalkerFor {
     TalkerFor &operator=(const TalkerFor &) = delete;
 };
 
+// coop-playerno-a3 (same rules): "her copy", the copy of any player 2-6, which shows its own town body from its own camera (F0b's rule,
+// PresentsOwnBody). These town and menu reads said player 2's copy by number: a joiner seated at 3-6 got the host's view of its talk window,
+// merge window, Georama sky, drawn mode and pause, and no "loaded a save" notice. DC_COOP_MUTATE=town_copy_two_only (twin): player 2's
+// copy alone, as before.
+static bool HerCopy() {
+    return coop::Mutated("town_copy_two_only") ? coop::LinkPlayer() == coop::PlayerNum{2} : coop::PresentsOwnBody();
+}
+
 // R3 S11 town (Jep 11-29, the runtime LINT list): the player a town read means when its caller named none, each place by its meaning (the
 // pair partner's body, this copy's own player's, a test hook's player, a talk's talker). Outside any scope those reads took slot 1, player
 // 2's, whoever was meant: with player 3 the pair partner they read an empty record. A caller's own scope stands (a walker's step, a talker's).
@@ -673,7 +681,7 @@ void PlaceAfterLoad(const char *reason) {
     const int  player = coop::CurSlot() + 1;
     const bool hers = player == 2; // sixlint: player 2's merge place and spot-2 rule below (her merge's arriver: wave 4's)
 
-    if (!(Mutated("stand_two_only") ? SpawnTakeStand(MapNo, &stand) : SpawnTakeStandFor(coop::PlayerFromWire(player), MapNo, &stand))) {
+    if (!(Mutated("stand_two_only") ? SpawnTakeStandFor(coop::PlayerNum{2}, MapNo, &stand) : SpawnTakeStandFor(coop::PlayerFromWire(player), MapNo, &stand))) {
         PlaceBesideToan(reason);
         return;
     }
@@ -2787,7 +2795,7 @@ void TownMergedOutdoors() {
     }
 
     g_merge_place.set = false;
-    if (Mutated("merge_place_at_load") || Chara == nullptr || !SpawnPeekStand(MapNo, &stand)) {
+    if (Mutated("merge_place_at_load") || Chara == nullptr || !SpawnPeekStandFor(coop::PlayerFromWire(TownPairPlayer()), MapNo, &stand)) { // (the pair partner's, whoever: coop-playerno-a3)
         return;
     }
 
@@ -2869,7 +2877,7 @@ void TownMergedIndoors() {
 
     // coop-localfix: and where her copy had her in the room (the merge's stand, set alike on both copies), for her placing.
     g_room_stand.set = false;
-    SpawnTakeStand(MapNo | kIndoorStand, &g_room_stand);
+    SpawnTakeStandFor(coop::PlayerFromWire(TownPairPlayer()), MapNo | kIndoorStand, &g_room_stand); // (the pair partner's, whoever: coop-playerno-a3)
 }
 
 static void CaveActsResetForSession(); // coop-escapecave (below, with the acts)
@@ -7348,7 +7356,7 @@ void CoopTownHerTalkStepIn(CCamera *room) {
 
     // Her copy lays the window out where her screen shows the villager and her (the talk step reads the view).
     g_talk_view_set = false;
-    if (coop::LinkPlayer() == coop::PlayerNum{2} && g_town_cam.ready && g_town_cam.camera != nullptr && room != nullptr && !Mutated("hertalk_shown")) {
+    if (HerCopy() && g_town_cam.ready && g_town_cam.camera != nullptr && room != nullptr && !Mutated("hertalk_shown")) {
         sceVu0FMATRIX view;
         sceVu0FVECTOR eye;
 
@@ -13807,14 +13815,14 @@ void OwnTownView(float (*view)[4], float *eye, bool walking) {
     // landing on her copy and the merge itself (its catch-up's replay, about a second), she is drawn by nobody yet, and her
     // screen fell back to the game's camera: his Toan's, at his door. Her own camera holds where it was instead.
     // DC_COOP_MUTATE=merge_view_his (twin): his camera then, as before.
-    const bool merge_window = coop::LinkPlayer() == coop::PlayerNum{2} && (CoopWorldsMergeStateInHere() || (CoopWorldsApart() && !Mutated("split_cam_his"))) && g_town_cam.ready &&
+    const bool merge_window = HerCopy() && (CoopWorldsMergeStateInHere() || (CoopWorldsApart() && !Mutated("split_cam_his"))) && g_town_cam.ready &&
                               !Mutated("merge_view_his");
 
     // Its frames, once it ends: how many were drawn from her camera and how many from his (the tests read it).
     static int  window_own = 0, window_his = 0;
     static bool in_window = false;
 
-    if (coop::LinkPlayer() == coop::PlayerNum{2} && CoopWorldsMergeStateInHere()) {
+    if (HerCopy() && CoopWorldsMergeStateInHere()) {
         in_window = true;
         (merge_window || CurTown().visible ? window_own : window_his)++;
     } else if (in_window) {
@@ -13876,7 +13884,7 @@ void OwnTownView(float (*view)[4], float *eye, bool walking) {
             }
             return;
         }
-        if (coop::LinkPlayer() == coop::PlayerNum{2} || g_indoor.room == nullptr || HisEventBesideHerTalk()) { // (coop-pt1108b: his event, on his screen)
+        if (HerCopy() || g_indoor.room == nullptr || HisEventBesideHerTalk()) { // (coop-pt1108b: his event, on his screen)
             g_room_event.view = "event";
             return;
         }
@@ -14460,7 +14468,7 @@ CCamera *CoopTownSkyCamera(CCamera *camera) {
     TownScopeIf pair(TownPairPlayer()); // (R3 S11 town: the pair partner's camera)
     CCamera *sky = camera;
 
-    if (coop::LinkPlayer() == coop::PlayerNum{2} && g_town_view.active && g_town_view.own && g_town_cam.camera != nullptr && !Mutated("georama_sky_his_camera")) {
+    if (HerCopy() && g_town_view.active && g_town_view.own && g_town_cam.camera != nullptr && !Mutated("georama_sky_his_camera")) {
         sky = g_town_cam.camera;
     }
 
@@ -15684,7 +15692,7 @@ bool CoopTownCameraNow(float *eye, float *look) {
 }
 
 bool CoopTownDrawnEye(float *eye, float *over) {
-    if (!g_town_view.own || coop::LinkPlayer() != coop::PlayerNum{2}) {
+    if (!g_town_view.own || !HerCopy()) {
         return false;
     }
 
@@ -16594,10 +16602,10 @@ static void LogVanish() {
 int CoopTownDrawnMode(int mode) {
     int drawn = mode;
 
-    g_toan_builds = coop::LinkPlayer() == coop::PlayerNum{2} && InGeorama(mode);
+    g_toan_builds = HerCopy() && InGeorama(mode);
     LogVanish();
 
-    if (coop::LinkPlayer() == coop::PlayerNum{2} && OwnPauseAndGeorama() && (InGeorama(mode) || CoopTownP1Menu()) && TownOf(2).visible) { // (R3 S11 town: player 2's copy, its body) // coop-town: and his menu
+    if (HerCopy() && OwnPauseAndGeorama() && (InGeorama(mode) || CoopTownP1Menu()) && TownOf(2).visible) { // (R3 S11 town: player 2's copy, its body) // coop-town: and his menu
         drawn = ED_MODE_WALK;
     }
     // coop-menuanim: his menu over the live town, on both copies (each draws it after the town's frame, in walk mode: the
@@ -16779,7 +16787,7 @@ void CoopTownTraceSystemMes() {
 }
 
 bool CoopTownHidesPause() {
-    return coop::LinkPlayer() == coop::PlayerNum{2} && OwnPauseAndGeorama() && PausedFromWalking();
+    return HerCopy() && OwnPauseAndGeorama() && PausedFromWalking();
 }
 
 // coop-doorprompt: the cave key picked at the cave door (coop_interact's town picker), both copies on the same tick: the
