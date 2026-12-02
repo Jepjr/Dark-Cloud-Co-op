@@ -41,7 +41,7 @@
 "0040-port-src-game-dngmessageman.cpp.recipe","port/src/game/dngmessageman.cpp","port/src/game/dngmessageman.cpp","1","3","0","1"
 "0041-port-src-game-dngstatusdata.cpp.recipe","port/src/game/dngstatusdata.cpp","port/src/game/dngstatusdata.cpp","7","31","0","1"
 "0042-port-src-game-dun-gameloop.cpp.recipe","port/src/game/dun/gameloop.cpp","port/src/game/dun/gameloop.cpp","99","307","41","673"
-"0043-port-src-game-dun-movechara.cpp.recipe","port/src/game/dun/movechara.cpp","port/src/game/dun/movechara.cpp","77","331","78","86"
+"0043-port-src-game-dun-movechara.cpp.recipe","port/src/game/dun/movechara.cpp","port/src/game/dun/movechara.cpp","75","326","77","83"
 "0044-port-src-game-dungeonmap.cpp.recipe","port/src/game/dungeonmap.cpp","port/src/game/dungeonmap.cpp","15","154","4","10"
 "0045-port-src-game-ebattle.cpp.recipe","port/src/game/ebattle.cpp","port/src/game/ebattle.cpp","216","400","661","932"
 "0046-port-src-game-edit_in.cpp.recipe","port/src/game/edit_in.cpp","port/src/game/edit_in.cpp","71","612","78","31"

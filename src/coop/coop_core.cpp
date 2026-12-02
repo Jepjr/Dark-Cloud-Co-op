@@ -1426,16 +1426,6 @@ void Walk() {
     if (pressed && PlaceBesideChest()) { // test hook (DC_COOP_PLACE=chestside; coop-six: any body's Cross)
         pressed = false;
     }
-    CurBody().since_attack = std::min(CurBody().since_attack + 1, 3600);
-
-    // coop-recoilhold (same rules): its invincible frames stand while the world holds, as player 1's (PauseWorldHolds). A presentation's
-    // hold leaves driveStepHold off, so the walk runs under it for a paused player beside the opener.
-    // DC_COOP_MUTATE=held_frames_run (twin): they count down under the hold, as before.
-    if (CurBody().invincible > 0 && (!PauseWorldHolds() || Mutated("held_frames_run"))) {
-        CurBody().invincible--;
-    }
-
-    StepShots();
     StepHerLock(); // coop-lockon1118: her lock-on kept or let go by player 1's rule, every tick (whatever holds her)
     if (partner_body) {
         PartnerWeaponWarning(); // coop-soundpt: her weapon about to break, on her copy
@@ -1486,6 +1476,20 @@ void Walk() {
     if (partner_body || !Mutated("wheel_two_only")) {
         StepSwap(pad); // coop-party (coop-six6: players 3-6's L3 swap, as hers)
     }
+
+    // coop-wr-hold (same rules): the world's hold stands this body's play step as it stands player 1's (movechara: retail's pause runs
+    // none of the play step). A presentation's hold leaves driveStepHold off, so the walk runs under it for every body, the opener's
+    // for its presentation; a body held beside it (paused, in a menu, a question, a prompt or a ring) steps only what is its own
+    // above (its ring, picker, prompt) and stands: its counts (invincible frames, its shots, its flinch) with it. Its invincible frames
+    // were stood alone (coop-recoilhold) and the rest ran on. DC_COOP_MUTATE=held_play_step (twin): its step runs on, as before.
+    if (PauseWorldHolds() && !PartnerPresenting() && !Mutated("held_play_step")) {
+        return;
+    }
+    CurBody().since_attack = std::min(CurBody().since_attack + 1, 3600);
+    if (CurBody().invincible > 0) {
+        CurBody().invincible--;
+    }
+    StepShots();
 
     bool hurt = StepHurt(); // coop-p2hurt: a blow's flinch or knockdown holds her until it has played
 

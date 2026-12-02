@@ -262,6 +262,7 @@ void TestAtla() {
 // Test hook (coop-recoilhold, DC_COOP_TEST_IFRAMES=T:F): at link tick T player 1's recoil and invincible frames and every other
 // player's body's invincible frames on this floor are set to F, as a hit leaves them (the same tick on every copy); from there every 10
 // ticks for 400 each copy writes them, with the hold: "coop-pause: frames at link tick N: held H, P1 recoil R invincible I, body slot 1 J ...".
+// (coop-wr-hold: and a knock-back's push on player 1, retail's move_power, F hundredths spent a hundredth a tick: ", P1 push P", hundredths.)
 void TestFrames() {
     static const char *spec = TestEnv("DC_COOP_TEST_IFRAMES");
     long               when = -1;
@@ -275,6 +276,8 @@ void TestFrames() {
     if (since == 0) {
         BtActStatus.recoil_frames = frames;
         BtActStatus.invincible_frames = frames;
+        BtActStatus.move_power = 0.01f * (float) frames;
+        BtActStatus.move_power_decay = 0.01f;
     }
     std::string line;
 
@@ -293,8 +296,8 @@ void TestFrames() {
         line += one;
     }
     if (since >= 0 && since <= 400 && since % 10 == 0) {
-        std::printf("coop-pause: frames at link tick %lld: held %d, P1 recoil %d invincible %d%s\n", (long long) NetplayLinkTick(), (int) g_pause.held,
-                    (int) BtActStatus.recoil_frames, (int) BtActStatus.invincible_frames, line.c_str());
+        std::printf("coop-pause: frames at link tick %lld: held %d, P1 recoil %d invincible %d%s, P1 push %d\n", (long long) NetplayLinkTick(), (int) g_pause.held,
+                    (int) BtActStatus.recoil_frames, (int) BtActStatus.invincible_frames, line.c_str(), (int) std::lround(100.0f * BtActStatus.move_power));
     }
 }
 
@@ -702,9 +705,9 @@ void PresentationWorldRuns() {
     CEffectHyde = 0;
 }
 
-// coop-recoilhold: retail's pause stops the play step (GAME_TASK_PAUSE), and with it everything that step counts (each player's recoil
-// and invincible frames, Osmond's propeller hum); this module's hold is retail's pause flags with the task left at play, so the step
-// (movechara) and the bodies' walk read this to stand them as retail's pause does.
+// coop-recoilhold, coop-wr-hold: retail's pause stops the play step (GAME_TASK_PAUSE), and with it everything that step counts; this
+// module's hold is retail's pause flags with the task left at play, so player 1's play step (movechara) and each held body's walk
+// (coop_core Walk) read this one rule and stand whole, as retail's pause does (no count stood one by one).
 bool PauseWorldHolds() {
     return g_pause.held;
 }
