@@ -178,6 +178,13 @@ bool SetMember(int player, int chara, MemberWhy why) {
         g_member_of[holder] = -1;
         Say(holder, chara, -1, "moved off it");
     }
+    // pt4-twoosmond (Jep 12-02, playtest 4 #11): a trade's member is its player's pick too, players 2-6 alike (SetPick's record), in the
+    // one writer. The host-less group's yes from player 1 apart wrote player 2's member alone (SetMember): her pick stayed Osmond, the
+    // member she gave him, and her next state set (her split into the dungeon) put that pick back as her member (TakeState's
+    // SetPick(1, partner_choice)): two Osmonds, hers drawn over Toan's motions. DC_COOP_MUTATE=trade_member_only (twin): member alone.
+    if (why == MemberWhy::kTrade && player >= 1 && !Mutated("trade_member_only")) {
+        g_own[PlayerSlot(player + 1)].choice = chara;
+    }
     if (was == chara) {
         return true; // (nothing changes: nothing said)
     }
@@ -447,7 +454,21 @@ void MembersSelfTest() {
     // outside a role swap (the partner body is then another's for the scene). coop-menuresident: nor while player 2 is the game's
     // player of a group without player 1 (R3 S9b): her slot then holds the member that was the game's player, hidden, as apart.
     const bool roles = CoopWorldsRolesSwapping() || g_scene_handover.due != 0 || (ResidentPlayer() == pair && !Mutated("menu_view_player_one"));
-    const bool pick_off = !CoopWorldsApart() && !roles && g_member_of[pair - 1] >= 0 && CurOwn().choice != g_member_of[pair - 1];
+    // pt4-twoosmond (same rules): every seated player 2-6's pick is their member, not the pair partner's alone (a trade wrote player 2's
+    // member without her pick in the host-less group, and the next state set gave her the traded member back). The game's player of a
+    // group without player 1 (its slot the hidden member, as above) is left out. DC_COOP_MUTATE=pick_check_pair_only (twin): the partner's alone.
+    int pick_player = 0, pick_seen = -1;
+
+    for (int p = 1; p < kMaxPlayers && pick_player == 0 && !CoopWorldsApart() && !roles; p++) {
+        const int choice = p == pair - 1 ? CurOwn().choice : g_own[PlayerSlot(p + 1)].choice;
+        const bool checked = p == pair - 1 || (ResidentPlayer() != p + 1 && !Mutated("pick_check_pair_only"));
+
+        if (checked && g_member_of[p] >= 0 && choice != g_member_of[p]) {
+            pick_player = p + 1;
+            pick_seen = choice;
+        }
+    }
+    const bool pick_off = pick_player != 0;
 
     // Outside a scoped window, the game's player on a floor in play is its member (MemberBodyExpected). Said once a body and member.
     const char *scope = nullptr;
@@ -494,7 +515,7 @@ void MembersSelfTest() {
     int broken[kMaxPlayers + 1];
 
     std::memcpy(broken, g_member_of, sizeof g_member_of);
-    broken[kMaxPlayers] = CurOwn().choice;
+    broken[kMaxPlayers] = pick_player * 8 + pick_seen;
     if ((first >= 0 || pick_off) && std::memcmp(said_broken, broken, sizeof broken) != 0) {
         std::memcpy(said_broken, broken, sizeof broken);
         if (first >= 0) {
@@ -504,8 +525,8 @@ void MembersSelfTest() {
                          (long long) NetplayLinkTick());
         }
         if (pick_off) {
-            std::fprintf(stderr, "coop-member: SELF-TEST FAIL player %d's pick %d (%s) is not her member %d (%s) on player %d's copy at link tick %lld\n", pair,
-                         CurOwn().choice, Name(CurOwn().choice), g_member_of[pair - 1], Name(g_member_of[pair - 1]), Copy(), (long long) NetplayLinkTick());
+            std::fprintf(stderr, "coop-member: SELF-TEST FAIL player %d's pick %d (%s) is not her member %d (%s) on player %d's copy at link tick %lld\n", pick_player,
+                         pick_seen, Name(pick_seen), g_member_of[pick_player - 1], Name(g_member_of[pick_player - 1]), Copy(), (long long) NetplayLinkTick());
         }
     }
     if (say_states && UserStatus != nullptr) {

@@ -10483,7 +10483,7 @@ void TownMemberForTest() {
     done = true;
     const int  player = std::atoi(spec);
     const int  member = std::atoi(std::strchr(spec, ':') + 1);
-    const bool took = coop::SetMember(player - 1, member, coop::MemberWhy::kTest);
+    const bool took = coop::SetPick(player - 1, member, coop::MemberWhy::kTest);
 
     std::fprintf(stderr, "coop-town: test: player %d holds member %d in town at link tick %lld: %s\n", player, member, (long long) NetplayLinkTick(),
                  took ? "taken" : "refused");

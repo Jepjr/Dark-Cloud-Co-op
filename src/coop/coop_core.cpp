@@ -2458,7 +2458,7 @@ static int SeatDefaultMember(int player, const char *where) {
     for (int k = 0; k < count; k++) {
         const int chara = candidates[(start + k) % count];
 
-        if (MemberFree(player - 1, chara, MemberWhy::kPick) && SetMember(player - 1, chara, MemberWhy::kTest)) {
+        if (MemberFree(player - 1, chara, MemberWhy::kPick) && SetPick(player - 1, chara, MemberWhy::kTest)) {
             std::fprintf(stderr, "seats: player %d's member %d set on link tick %lld, %s%s\n", player, chara, (long long) NetplayLinkTick(), where,
                          k == 0 || first_free ? "" : " (its own was held: the next free)");
             return chara;
@@ -2589,7 +2589,7 @@ void StepSeatBody(int player, bool playing) {
         if (!given && NetplayStateFileLoaded() && !NetplayStateLoadPending()) {
             given = true;
             const int member = std::atoi(std::strchr(give, ':') + 1);
-            const bool took = SetMember(player - 1, member, MemberWhy::kTest);
+            const bool took = SetPick(player - 1, member, MemberWhy::kTest);
 
             std::fprintf(stderr, "seats: test: player %d takes member %d at link tick %lld: %s\n", player, member, (long long) NetplayLinkTick(),
                          took ? "taken" : "refused");
