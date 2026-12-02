@@ -529,7 +529,7 @@ void ApplyPick(int player, const NetCommand &command, std::int64_t tick) {
 
     // coop-townally: in a town a local menu's pick is its Allies page's (TownAlliesPick), taken by the town's rules on every copy.
     if (mode == 2) { // (GAME_MODE_EDIT)
-        TownAlliesApply(player, picked);
+        TownAlliesApply(coop::PlayerFromWire(player), picked);
         std::printf("coop-localmenu: player %d's town pick of member %d applied at link tick %lld\n", player, picked, (long long) tick);
         return;
     }

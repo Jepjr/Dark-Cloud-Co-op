@@ -1,6 +1,7 @@
 #pragma once
 
 #include "coop/game_ns.hpp"
+#include "coop/player_no.hpp"
 #include "coop/coop_members.hpp" // coop-memberowner: Member, SetMember
 
 // The same-character rule: the player and the partner are never the same member. When one asks for
@@ -15,12 +16,12 @@ namespace coop {
 // Whether a question is waiting for player 2's answer (pad 2's Cross and Circle are then its).
 bool PromptAsksPartner();
 // coop-lintdown: whether a question waits for player's answer (1 up, any of 1-6): its Cross and Circle are the question's.
-bool PromptAsks(int player);
+bool PromptAsks(coop::MaybePlayer player);
 // coop-pt1111k: whether a swap question (not the revive one) is open now.
 bool PromptSwapOpen();
 // coop-dpadmenus: whether the question open now (the swap question or the revive one, shown or still waiting) names this player as its
 // asker or the one asked (players 1 to kMaxPlayers): its answer is theirs, and no ring of theirs opens over it.
-bool PromptQuestionOf(int player);
+bool PromptQuestionOf(coop::MaybePlayer player);
 // coop-dpadmenus: the player (0-based) other than `except` who plays member chara in town now (TownAlliesPlays, the Allies page's word),
 // -1 none: the town rings offer that member as a trade, as the floor's ring and the Allies page do.
 int TownMemberHolder(int chara, int except);
@@ -67,7 +68,7 @@ int  TownAlliesPick(int chara);
 // player, which in a town is Toan's body on every copy: apart his cursor started on Toan, not the member he plays). In town the member
 // that player plays (TownAlliesPlays); on a floor cur_chara, which is the copy's player's member there. cur: the game's start.
 int  AlliesCursorStart(int cur);
-void TownAlliesApply(int player, int chara);
+void TownAlliesApply(coop::MaybePlayer player, int chara);
 
 // coop-worlds: the player becomes chara at once, as the party menus' change does it.
 bool PromptChangePlayer(int chara, MemberWhy why = MemberWhy::kChange);
@@ -125,9 +126,9 @@ bool ReviveFreeGetUp();
 // near (kReviveDistance, alive): its Cross (as every copy agrees it) asks. True on the tick its YES spends a powder.
 bool ReviveAsk(int reviver, int downed, bool near);
 // The revive test hook (DC_COOP_REVIVETEST, coop_party.cpp): player's Cross pressed on the next ReviveAsk, every copy alike.
-void ReviveTestCross(int player);
+void ReviveTestCross(coop::MaybePlayer player);
 // The no-powder box's frames left for player (1 up): presentation only, drawn on that player's screen (coop_useprompt.cpp).
-int  ReviveNoneFrames(int player);
+int  ReviveNoneFrames(coop::MaybePlayer player);
 void ReviveNoneTick();
 
 // Session reset (CoopResetForSession): no question waiting, the player's pad unlocked.

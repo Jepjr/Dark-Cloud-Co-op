@@ -1,6 +1,7 @@
 #pragma once
 
 #include "coop/game_ns.hpp"
+#include "coop/player_no.hpp"
 
 #include <cstdint>
 
@@ -103,11 +104,11 @@ bool EntrancePartnerHidden();
 // coop-six6 (C3): a player 3-6's body in this floor's opening together, walker `walker`: its place, facing, motion and whether it is drawn
 // (end: its spot beside the lead as the opening ends). False: no opening here.
 // (R3 S2b slice A: by player; its walker rank is OpeningRank's, the line on OpeningPartner's body)
-bool EntranceSeatPose(int player, bool end, float *place, float *yaw, int *motion, bool *shown, bool *stays);
+bool EntranceSeatPose(coop::MaybePlayer player, bool end, float *place, float *yaw, int *motion, bool *shown, bool *stays);
 // coop-six6 (C3, N8 on a floor): walker `walker`'s spot as this floor's entrance ends, beside the lead's walk-in's end. False: none recorded.
-bool EntranceArrivalSpot(int player, float *place, float *yaw);
+bool EntranceArrivalSpot(coop::MaybePlayer player, float *place, float *yaw);
 // R3 S2b slice A: a player's rank in a floor's opening line (2 = the pair partner's, second in line) and the body the line is drawn on.
-int            OpeningRank(int player);
+int            OpeningRank(coop::MaybePlayer player); // (0 nobody)
 const Partner &OpeningPartner();
 // Wave 6: this map's opening has its own rules for players 3-6 (the cave's stairs, the forest's niche, the temple's door, Moon Sea's pad).
 bool SpecialOpening();
@@ -136,11 +137,11 @@ void ArrivalTrailTick();
 // goes on from record tick `from` (what its screen had shown, ArrivalOwnShown, the host's word), not the stand coop-joinlate gives an
 // arriver that had its arrival, shown on its own screen (ArrivalWalkCut), the floor's title at its end on that screen.
 // ArrivalOwnShown: this copy's own arrival on its floor as far as it has played (record ticks), 0 none.
-void ArrivalWalkStart(int player, bool cut, int from);
+void ArrivalWalkStart(coop::MaybePlayer player, bool cut, int from);
 bool ArrivalWalkCut();
 int  ArrivalOwnShown();
 int  ArrivalWalkRecordTick(); // the record's tick the walk stands at, -1 none
-int  ArrivalWalkPlayer();
+coop::MaybePlayer ArrivalWalkPlayer();
 void ArrivalWalkEndAtResync(); // coop-b9arrive: a resync leaves the floor: no walk goes on into the entrance's floor menu
 void ArrivalWalkPlayerOne();
 // The walk of the body in scope (any of players 2-6; outside a scope the partner's), played on it this tick: false when it walks none.
@@ -154,7 +155,7 @@ void ArrivalWalkTick();
 // where the lead's walk-in ended moved by the spot. EntranceWalkOn: such a walk plays now.
 // gap: the ticks the walker's walk-in began after the lead's (the walker's estimate, said in its Hello; -1 not known): arrivals
 // within the arrival window go by arrival order (EntranceArrivalOffsets).
-void EntranceWalkStart(int player, int walker, int gap, int lead); // (lead: the one the window named, coop-lintdown)
+void EntranceWalkStart(coop::MaybePlayer player, int walker, int gap, coop::MaybePlayer lead); // (lead: the one the window named, coop-lintdown)
 // coop-entrwin: player 1's entrance drawn by the partner while player 2's walk-in is still hers (coop-sceneowner), and the member
 // the partner then is (his), -1 otherwise.
 bool EntranceWalkByPartner();

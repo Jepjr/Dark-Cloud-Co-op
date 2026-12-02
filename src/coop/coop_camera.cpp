@@ -2342,14 +2342,15 @@ void StandBesideArrival() {
 // camera_reset_slot_two (twin): player 2's alone, as before.
 void CameraResetForSession() {
     const bool slot_two = Mutated("camera_reset_slot_two");
-    const int  resident = ResidentPlayer();
-    const int  twin_slot = PlayerSlot(2); // (the twin's: player 2's camera alone, as before)
+    const coop::MaybePlayer resident = coop::PlayerFromWire(ResidentPlayer());
+    const int               twin_slot = PlayerSlot(2); // (the twin's: player 2's camera alone, as before)
 
-    for (int player = 1; player <= kMaxPlayers; player++) {
-        if (slot_two ? PlayerSlot(player) != twin_slot : player == resident) {
+    for (coop::PlayerNum player : coop::Players()) {
+        if (slot_two ? player.slot() != twin_slot : resident == player) {
             continue;
         }
-        BodyScope body(PlayerSlot(player));
+        BodyScope body(player.slot());
+
 
         CurCamera().ready = false;
         CurCamera().intro = false;
@@ -2817,7 +2818,7 @@ ArrivalTrail g_arrival_trail;
 COOP_SHARED(g_arrival_trail);
 
 struct ArrivalWalk {
-    int   player = 0; // the arriver (1 or 2) while its arrival plays, 0 none
+    coop::MaybePlayer player; // the arriver (any of 1-6) while its arrival plays, nobody none
     int   tick = 0;
     bool  entrance = false; // coop-entrwin: a walker's own entrance in a floor's entrance window (EntranceWalkStart)
     int   walker = 2;       // and its walker number (EntranceSpotFor)
@@ -3094,7 +3095,7 @@ void ArrivalTrailTick() {
     MoonShownTick();
     ArrivalTrail &t = g_arrival_trail;
     const bool    intro = BtEventMode != 0 && BtEventInfo.running_script_no == 100 && mode == GAME_MODE_DUNGEON && UserStatus != nullptr &&
-                       CharaFrame != nullptr && CharaMain.frame != nullptr && (g_arrival_walk.player == 0 || g_arrival_walk.entrance);
+                       CharaFrame != nullptr && CharaMain.frame != nullptr && (g_arrival_walk.player.none() || g_arrival_walk.entrance);
     // (coop-entrwin: a walker's own entrance plays the lead's walk-in as it is recorded, behind it: the record goes on.)
 
     if (intro) {
@@ -3180,13 +3181,13 @@ void ArrivalTrailTick() {
     }
 }
 
-static void ArrivalStand(int player, float *end); // (below)
+static void ArrivalStand(coop::PlayerNum player, float *end); // (below)
 
 // coop-samecam (same rules, group 6: one walk for every walker): an arrival or entrance walk is any player's, 1-6: player 1's moves the game's
 // player, players 2-6's their own body (its BodySlotOf), each by the same steps (the partner's step and each seat's ask ArrivalWalkPartner
 // alike). DC_COOP_MUTATE=walk_two_only (twin): players 1 and 2 alone, as before (a 3-6 walker refused: it stands where it was).
-static bool WalkerRefused(int player) {
-    return player >= 3 && CoopMutate("walk_two_only"); // (the twin's: the old two-player bound)
+static bool WalkerRefused(coop::PlayerNum player) {
+    return player.joiner() && player != coop::PlayerNum{2} && CoopMutate("walk_two_only"); // (the twin's: the old two-player bound)
 }
 
 // The walker is the body in scope (outside any scope the partner's: player 2's walk, as before). R3 S11 (Jep 11-29): player 1 is a
@@ -3195,18 +3196,18 @@ static bool WalkerRefused(int player) {
 bool WalkerIsBodyInScope() {
     const ArrivalWalk &w = g_arrival_walk;
 
-    if (w.player != 1) {
-        return w.player == coop::BodyPlayerNo().n();
+    if (w.player != coop::kHost) {
+        return w.player == coop::BodyPlayerNo();
     }
     return EntranceWalkByPartner() && (CoopMutate("walker_partner_slot") ? coop::BodyPlayerNo().n() == NetplayPairPartner() : coop::BodyPlayerNo().host());
 }
 
 // The walker's own stairs motion into its body's arena (players 2-6; player 1's is the game's own).
-static void WalkerLoadArrival(int player) {
-    if (player < 2 || player > kMaxPlayers) {
+static void WalkerLoadArrival(coop::PlayerNum player) {
+    if (!player.joiner()) {
         return;
     }
-    BodyScope walker(BodySlotOf(player));
+    BodyScope walker(player.slot()); // (players 2-6: BodySlotOf's slot)
 
     if (CurBody().chara != nullptr) {
         LoadArrival();
@@ -3215,31 +3216,32 @@ static void WalkerLoadArrival(int player) {
 
 // coop-samecam test trace (DC_COOP_TEST_WALK_TRACE=1; review-1123-fold-fable: a per-tick trace of one format, as TownTrace's): each tick of a
 // walk, the walker's place, facing and motion, the same words for every player, so a test compares player 2's walk with player 3's by numbers.
-void WalkTrace(int player, const float *pos, float facing, int motion) {
+void WalkTrace(coop::PlayerNum player, const float *pos, float facing, int motion) {
     if (static const bool on = TestEnvOn("DC_COOP_TEST_WALK_TRACE"); !on) {
         return;
     }
-    std::fprintf(stderr, "walk-trace: tick %lld player %d walk tick %d %s at (%.2f %.2f %.2f) facing %.3f motion %d\n", (long long) NetplayLinkTick(), player,
+    std::fprintf(stderr, "walk-trace: tick %lld player %d walk tick %d %s at (%.2f %.2f %.2f) facing %.3f motion %d\n", (long long) NetplayLinkTick(), player.n(),
                  g_arrival_walk.tick, g_arrival_walk.entrance ? "entrance" : "arrival", pos[0], pos[1], pos[2], facing, motion);
 }
 
-void ArrivalWalkStart(int player, bool cut, int from) {
+void ArrivalWalkStart(coop::MaybePlayer who, bool cut, int from) {
     const ArrivalTrail &t = g_arrival_trail;
 
     if (NetplayMutated("arrival_skipped")) {
-        std::fprintf(stderr, "coop: arrival walk: none for player %d (arrival_skipped)\n", player);
+        std::fprintf(stderr, "coop: arrival walk: none for player %d (arrival_skipped)\n", who.n());
         return;
     }
-    if (mode != GAME_MODE_DUNGEON || t.key != FloorKey() || t.count <= 0 || player < 1 || player > kMaxPlayers || WalkerRefused(player)) {
-        std::fprintf(stderr, "coop: arrival walk: none for player %d (no arrival of this floor recorded: here %d, recorded %d)\n", player, FloorKey(), t.key);
+    if (mode != GAME_MODE_DUNGEON || t.key != FloorKey() || t.count <= 0 || who.none() || WalkerRefused(who.get())) {
+        std::fprintf(stderr, "coop: arrival walk: none for player %d (no arrival of this floor recorded: here %d, recorded %d)\n", who.n(), FloorKey(), t.key);
         return;
     }
+    const coop::PlayerNum player = who.get();
     // coop-backmerge (x-back-half -Away: player 1 came back to the floor, went in by the back-half door, and merged there): the
     // record is the floor's front arrival (its opening, script 100); in the back half it put him on the front's entrance spot,
     // over the back half's water, and the cave's fall took him to the floor's start. Merged in the other half, the arriver came by
     // that door's own scene and stands where it left him. DC_NETPLAY_MUTATE=arrival_any_half (twin): the record, as before.
     if (t.half != BtUraDongeon && !NetplayMutated("arrival_any_half")) {
-        std::fprintf(stderr, "coop: arrival walk: none for player %d (its floor's arrival was in the other half: it stands where it came in)\n", player);
+        std::fprintf(stderr, "coop: arrival walk: none for player %d (its floor's arrival was in the other half: it stands where it came in)\n", player.n());
         return;
     }
     // coop-joinlate (Jep, 2026-11-02, on the walk coop-arrivalonce hid: "i wanted it not to happen, xiao already walked down the
@@ -3255,7 +3257,7 @@ void ArrivalWalkStart(int player, bool cut, int from) {
         sceVu0FVECTOR end;
 
         ArrivalStand(player, end);
-        std::fprintf(stderr, "coop: arrival walk: none again for player %d (its own copy had its arrival): it stands at (%.0f %.0f %.0f)\n", player,
+        std::fprintf(stderr, "coop: arrival walk: none again for player %d (its own copy had its arrival): it stands at (%.0f %.0f %.0f)\n", player.n(),
                      end[0], end[1], end[2]);
         return;
     }
@@ -3281,11 +3283,11 @@ void ArrivalWalkStart(int player, bool cut, int from) {
         std::fprintf(stderr, "coop: arrival walk: the stairwell door as recorded, from %.1f (at %.1f till now) down to %.1f\n", t.samples[g_arrival_walk.tick].door,
                      g_arrival_walk.door_before, lowest);
     }
-    std::fprintf(stderr, "coop: arrival walk: player %d arrives from the stairs on both copies, %d ticks, from (%.0f %.0f %.0f)\n", player, t.count,
+    std::fprintf(stderr, "coop: arrival walk: player %d arrives from the stairs on both copies, %d ticks, from (%.0f %.0f %.0f)\n", player.n(), t.count,
                  t.samples[0].place[0], t.samples[0].place[1], t.samples[0].place[2]);
     if (cut) {
         std::fprintf(stderr, "coop: arrival walk: player %d's own arrival goes on from record tick %d (its screen showed %d before the state set), on its own screen too\n",
-                     player, g_arrival_walk.tick, from);
+                     player.n(), g_arrival_walk.tick, from);
     }
 }
 
@@ -3298,14 +3300,14 @@ int ArrivalOwnShown() {
 }
 
 bool ArrivalWalkCut() {
-    return g_arrival_walk.player != 0 && g_arrival_walk.cut;
+    return g_arrival_walk.player.has() && g_arrival_walk.cut;
 }
 
 int ArrivalWalkRecordTick() {
-    return g_arrival_walk.player != 0 ? WalkAt() : -1;
+    return g_arrival_walk.player.has() ? WalkAt() : -1;
 }
 
-int ArrivalWalkPlayer() {
+coop::MaybePlayer ArrivalWalkPlayer() {
     return g_arrival_walk.player;
 }
 
@@ -3316,34 +3318,35 @@ int ArrivalWalkPlayer() {
 // good, and the menu answered nobody. Ended here on both copies alike, as the state is taken. DC_COOP_MUTATE=walk_past_resync
 // (twin): it goes on, as before.
 void ArrivalWalkEndAtResync() {
-    if (g_arrival_walk.player == 0) {
+    if (g_arrival_walk.player.none()) {
         return;
     }
     if (CoopMutate("walk_past_resync")) {
         std::fprintf(stderr, "coop: %s walk: player %d's goes on past the resync (walk_past_resync)\n", g_arrival_walk.entrance ? "entrance" : "arrival",
-                     g_arrival_walk.player);
+                     g_arrival_walk.player.n());
         return;
     }
     std::fprintf(stderr, "coop: %s walk: player %d's ended by the resync (at its tick %d): the resync leaves the floor\n",
-                 g_arrival_walk.entrance ? "entrance" : "arrival", g_arrival_walk.player, g_arrival_walk.tick);
+                 g_arrival_walk.entrance ? "entrance" : "arrival", g_arrival_walk.player.n(), g_arrival_walk.tick);
     g_arrival_walk = ArrivalWalk{};
 }
 
-void EntranceWalkStart(int player, int walker, int gap, int lead) {
+void EntranceWalkStart(coop::MaybePlayer who, int walker, int gap, coop::MaybePlayer lead) {
     const ArrivalTrail &t = g_arrival_trail;
     const int           key = FloorKey();
     const bool          recording = t.recording == key;
 
-    if (mode != GAME_MODE_DUNGEON || (t.key != key && !recording) || t.count <= 0 || player < 1 || player > kMaxPlayers || WalkerRefused(player)) {
-        std::fprintf(stderr, "coop: entrance walk: none for player %d (no walk-in of this floor recorded: here %d, recorded %d, recording %d)\n", player, key,
+    if (mode != GAME_MODE_DUNGEON || (t.key != key && !recording) || t.count <= 0 || who.none() || WalkerRefused(who.get())) {
+        std::fprintf(stderr, "coop: entrance walk: none for player %d (no walk-in of this floor recorded: here %d, recorded %d, recording %d)\n", who.n(), key,
                      t.key, t.recording);
-        if (t.key == key && player >= 1 && player <= kMaxPlayers && !WalkerRefused(player)) {
+        if (t.key == key && who.has() && !WalkerRefused(who.get())) {
             sceVu0FVECTOR end;
 
-            ArrivalStand(player, end);
+            ArrivalStand(who.get(), end);
         }
         return;
     }
+    const coop::PlayerNum player = who.get();
     g_arrival_walk = ArrivalWalk{};
     g_arrival_walk.player = player;
     g_arrival_walk.tick = 0;
@@ -3353,7 +3356,7 @@ void EntranceWalkStart(int player, int walker, int gap, int lead) {
     // gap after it. Within the window the walker's entrance starts its arrival-order offset after the lead's: held at its start
     // till then, or begun that far in already (the merge's black took longer). Outside it, from its start now, as before.
     {
-        int at[2] = {0, EntranceWalkerOffset(player, lead, gap)}; // (cand1112c: the window's lead first on a tie)
+        int at[2] = {0, EntranceWalkerOffset(player.n(), lead.n(), gap)}; // (cand1112c: the window's lead first on a tie)
         const bool staggered = recording && at[1] >= 0 && gap <= kArrivalWindow && !CoopMutate("entrance_arrivals_unstaggered");
 
         // coop-entrance2 round 6 (Jep 11-12, "no clipping anywhere"; x-entrwin-late on the forest: 6.3 apart, her held first frame on
@@ -3363,10 +3366,10 @@ void EntranceWalkStart(int player, int walker, int gap, int lead) {
         const bool spaced = !staggered && recording && t.count < step && !CoopMutate("entrance_late_unspaced") && !CoopMutate("entrance_arrivals_unstaggered");
 
         g_arrival_walk.shift = staggered ? at[1] - t.count : spaced ? step - t.count : 0;
-        std::fprintf(stderr, "coop: entrance walk: player %d arrived %d ticks after the lead (window %d): %s, the lead %d ticks in: %s %d\n", player, gap,
+        std::fprintf(stderr, "coop: entrance walk: player %d arrived %d ticks after the lead (window %d): %s, the lead %d ticks in: %s %d\n", player.n(), gap,
                      kArrivalWindow, staggered ? "by arrival order" : spaced ? "spaced to the floor's step" : "as it arrived", t.count,
                      g_arrival_walk.shift >= 0 ? "held at its start" : "begun into it", std::abs(g_arrival_walk.shift));
-        std::fprintf(stderr, "coop: entrance walk: player %d's entrance starts %d ticks after the lead's\n", player, t.count + g_arrival_walk.shift);
+        std::fprintf(stderr, "coop: entrance walk: player %d's entrance starts %d ticks after the lead's\n", player.n(), t.count + g_arrival_walk.shift);
     }
     WalkerLoadArrival(player); // its own stairs motion, where its member has one
     // (The stairwell's door: the lead's walk-in, still under way, slides it as its script does; a record already ended, as the
@@ -3386,16 +3389,16 @@ void EntranceWalkStart(int player, int walker, int gap, int lead) {
     }
     std::fprintf(stderr, "coop: entrance walk: player %d walks in from its start as walker %d on both copies, at (%.0f %.0f %.0f), the lead's way "
                          "from (%.0f %.0f %.0f), %d ticks of it recorded (the lead %s)\n",
-                 player, walker, place[0], place[1], place[2], t.samples[0].place[0], t.samples[0].place[1], t.samples[0].place[2], t.count,
+                 player.n(), walker, place[0], place[1], place[2], t.samples[0].place[0], t.samples[0].place[1], t.samples[0].place[2], t.count,
                  recording ? "still walking in" : "walked in already");
     // coop-entrance2, rule 1: a separate arrival's entrance takes no character delay (rule 3's order instead).
-    std::fprintf(stderr, "coop: entrance walk: player %d as %s, a separate arrival: delay %d\n", player, EntranceCharaName(EntranceWalkChara()),
+    std::fprintf(stderr, "coop: entrance walk: player %d as %s, a separate arrival: delay %d\n", player.n(), EntranceCharaName(EntranceWalkChara()),
                  EntranceWalkDelay() - g_arrival_walk.shift);
     std::fflush(stderr);
 }
 
 bool EntranceWalkOn() {
-    return g_arrival_walk.player != 0 && g_arrival_walk.entrance;
+    return g_arrival_walk.player.has() && g_arrival_walk.entrance;
 }
 
 // candfix2b (x-entrwin-p2near-temple, red 1 run in 4: "draws the walker at its spot"): the first tick a walker the partner draws
@@ -3404,16 +3407,16 @@ bool EntranceWalkOn() {
 void EntranceWalkDrawnTrace() {
     ArrivalWalk &w = g_arrival_walk;
 
-    if (!EntranceWalkOn() || w.drawn_said || (w.player == 1 && !EntranceWalkByPartner())) {
+    if (!EntranceWalkOn() || w.drawn_said || (w.player == coop::kHost && !EntranceWalkByPartner())) {
         return;
     }
-    BodyScope walker(PlayerSlot(w.player == 1 ? PairStepPlayer() : w.player)); // (the walker's body; player 1's of her walk-in: the step's, R3 S11)
+    BodyScope walker(w.player == coop::kHost ? PlayerSlot(PairStepPlayer()) : w.player.get().slot()); // (the walker's body; player 1's of her walk-in: the step's, R3 S11)
 
     if (!CurBody().visible || std::hypot(CurBody().pos[0] - w.start[0], CurBody().pos[2] - w.start[2]) > 1.0f) {
         return;
     }
     w.drawn_said = true;
-    std::fprintf(stderr, "coop: entrance walk: player %d drawn at its start (%.0f %.0f %.0f) on walk tick %d, player %d's body\n", w.player, CurBody().pos[0], CurBody().pos[1],
+    std::fprintf(stderr, "coop: entrance walk: player %d drawn at its start (%.0f %.0f %.0f) on walk tick %d, player %d's body\n", w.player.n(), CurBody().pos[0], CurBody().pos[1],
                  CurBody().pos[2], w.tick, coop::BodyPlayerNo().n());
 }
 
@@ -3594,7 +3597,7 @@ bool ArrivalScenePackLoaded() {
 bool EntranceWalkByPartner() {
     const bool handed_scene = CoopMutate("entrance_owner_late") ? CoopWorldsSceneOwner() == 2 : g_scene_handover.due != 0 && mode == GAME_MODE_DUNGEON;
 
-    return g_arrival_walk.player == 1 && g_arrival_walk.entrance && handed_scene && !CoopMutate("entrance_his_as_player");
+    return g_arrival_walk.player == coop::kHost && g_arrival_walk.entrance && handed_scene && !CoopMutate("entrance_his_as_player");
 }
 
 int EntranceWalkMember() {
@@ -3606,7 +3609,7 @@ void ArrivalWalkPlayerOne() {
     const ArrivalTrail &t = g_arrival_trail;
     const ArrivalWalk  &w = g_arrival_walk;
 
-    if (w.player != 1 || CharaFrame == nullptr || t.count <= 0 || EntranceWalkByPartner()) {
+    if (w.player != coop::kHost || CharaFrame == nullptr || t.count <= 0 || EntranceWalkByPartner()) {
         return;
     }
     const ArrivalSample &s = t.samples[WalkAt()];
@@ -3617,7 +3620,7 @@ void ArrivalWalkPlayerOne() {
     CharaFrame->SetRotation(0.0f, SampleYaw(s), 0.0f);
     CharaMain.SetPosition(place);
     BtActStatus.motion_no = WalkMotion(&CharaMain, s.motion, SampleMoves(WalkAt()));
-    WalkTrace(1, place, SampleYaw(s), BtActStatus.motion_no);
+    WalkTrace(coop::kHost, place, SampleYaw(s), BtActStatus.motion_no);
     if (CoopWorldsSceneOwner() != 2) { // (the game's player his: under entrance_his_as_player it is hers, her walk-in's motion her own)
         WalkMotionHeld(&CharaMain, BtActStatus.motion_no);
     }
@@ -3630,7 +3633,7 @@ bool ArrivalWalkPartner() {
 
     // (coop-samecam: the body in scope's, any of players 2-6: the partner's step and each seat's ask it alike. Player 1's walker drawn by
     // the partner, by_partner, is the pair's walk-in handover: the partner body's alone)
-    const bool by_partner = w.player == 1 && WalkerIsBodyInScope(); // (R3 S11: the pair's handover, player 1's walk as his own body)
+    const bool by_partner = w.player == coop::kHost && WalkerIsBodyInScope(); // (R3 S11: the pair's handover, player 1's walk as his own body)
 
     if (!WalkerIsBodyInScope() || CurBody().chara == nullptr || t.count <= 0) {
         return false;
@@ -3673,7 +3676,7 @@ bool ArrivalWalkPartner() {
         PlayMotion(motion, 4);
     }
     WalkMotionHeld(CurBody().chara, motion);
-    WalkTrace(coop::BodyPlayerNo().n(), CurBody().pos, SampleYaw(s), motion);
+    WalkTrace(coop::BodyPlayerNo(), CurBody().pos, SampleYaw(s), motion);
     return true;
 }
 
@@ -3713,23 +3716,23 @@ static void ArrivalWalksTest() {
     if (at == std::string::npos || at >= all.size() || NetplayLinkTick() < ended + 60) {
         return;
     }
-    const int player = std::atoi(all.c_str() + at);
+    const coop::MaybePlayer player = coop::PlayerFromWire(std::atoi(all.c_str() + at)); // (a test's setting)
 
     next++;
-    std::fprintf(stderr, "coop: test: player %d's arrival walk starts at link tick %lld\n", player, (long long) NetplayLinkTick());
+    std::fprintf(stderr, "coop: test: player %d's arrival walk starts at link tick %lld\n", player.n(), (long long) NetplayLinkTick());
     ArrivalWalkStart(player, true, 0);
-    ended = g_arrival_walk.player == 0 ? NetplayLinkTick() : 1LL << 60; // (refused: the next one 60 on; else after its end)
+    ended = g_arrival_walk.player.none() ? NetplayLinkTick() : 1LL << 60; // (refused: the next one 60 on; else after its end)
 }
 
 // coop-samewalk: kCmdArrivalWalk (the host's word, netplay's star join): player a's own arrival, cut by its join back into its group, goes on
 // from record tick c on every copy alike, as a pair's cut arrival does at its lockstep (ArrivalWalkStart's cut).
 static void ApplyArrivalWalk(int sender, const NetCommand &command, std::int64_t tick) {
-    const int player = command.a;
+    const coop::MaybePlayer player = coop::PlayerFromWire(command.a); // (the wire's)
 
-    if (sender != 1 || player < 2 || player > kMaxPlayers) {
+    if (sender != 1 || !player.joiner()) {
         return;
     }
-    std::fprintf(stderr, "coop: arrival walk: player %d's cut arrival goes on from record tick %u (the host's word) at link tick %lld\n", player, command.c,
+    std::fprintf(stderr, "coop: arrival walk: player %d's cut arrival goes on from record tick %u (the host's word) at link tick %lld\n", player.n(), command.c,
                  (long long) tick);
     ArrivalWalkStart(player, true, (int) command.c);
 }
@@ -3742,7 +3745,7 @@ void ArrivalWalkTick() {
     const ArrivalTrail &t = g_arrival_trail;
     ArrivalWalk        &w = g_arrival_walk;
 
-    if (w.player == 0) {
+    if (w.player.none()) {
         ArrivalWalksTest();
         return;
     }
@@ -3750,7 +3753,7 @@ void ArrivalWalkTick() {
     const bool recording = w.entrance && t.recording == FloorKey();
 
     if (mode != GAME_MODE_DUNGEON || (t.key != FloorKey() && !recording)) {
-        std::fprintf(stderr, "coop: arrival walk: player %d's ended early (left the floor)\n", w.player);
+        std::fprintf(stderr, "coop: arrival walk: player %d's ended early (left the floor)\n", w.player.n());
         w = ArrivalWalk{};
         return;
     }
@@ -3855,7 +3858,7 @@ void ArrivalWalkTick() {
         walk_near = 1e9f;
         walk_near_tick = walk_close_tick = -1;
     }
-    BodyScope walker_body(PlayerSlot(w.player)); // (coop-samecam: the walker's body; R3 S11: player 1's walker his own slot, PairStepPlayer's)
+    BodyScope walker_body(w.player.get().slot()); // (coop-samecam: the walker's body; R3 S11: player 1's walker his own slot, PairStepPlayer's)
     LintSite  site("camera arrival walk");
 
     // (R3 S11, Jep 11-29: no measure while the walker is the game's player (her own walk-in in her floor's scene): its body is the globals,
@@ -3895,7 +3898,7 @@ void ArrivalWalkTick() {
         sceVu0FVECTOR next;
 
         SamplePlace(t.samples[std::min(WalkAt() + 1, t.count - 1)], next);
-        const float *other = w.player != 1 || EntranceWalkByPartner() ? CharaMain.pos : g_bodies[PlayerSlot(2)].pos; // (R3 S11, Jep 11-29: player 1's walker holds back from the pair's partner, by number; not his own walker slot)
+        const float *other = w.player != coop::kHost || EntranceWalkByPartner() ? CharaMain.pos : g_bodies[PlayerSlot(2)].pos; // (R3 S11, Jep 11-29: player 1's walker holds back from the pair's partner, by number; not his own walker slot)
 
         w.shift += std::hypot(next[0] - other[0], next[2] - other[2]) < kWalkHoldBack ? 1 : 0;
     } else if (w.entrance && holds_back && !recording && !CoopMutate("entrance_trail_close") && w.tick > EntranceWalkDelay() && t.count > 0) {
@@ -3904,7 +3907,7 @@ void ArrivalWalkTick() {
         sceVu0FVECTOR next;
 
         SamplePlace(t.samples[std::min(WalkAt() + 1, t.count - 1)], next);
-        const float *other = w.player != 1 || EntranceWalkByPartner() ? CharaMain.pos : g_bodies[PlayerSlot(2)].pos; // (R3 S11, Jep 11-29: player 1's walker holds back from the pair's partner, by number; not his own walker slot)
+        const float *other = w.player != coop::kHost || EntranceWalkByPartner() ? CharaMain.pos : g_bodies[PlayerSlot(2)].pos; // (R3 S11, Jep 11-29: player 1's walker holds back from the pair's partner, by number; not his own walker slot)
 
         if (std::hypot(next[0] - other[0], next[2] - other[2]) < kWalkHoldBack) {
             w.tick = t.count + EntranceWalkDelay() - 1;
@@ -3917,15 +3920,15 @@ void ArrivalWalkTick() {
     // coop-b9arrive test hook (DC_COOP_TEST_DESYNC_IN_WALK=1, x-entrwin -Case resyncwalk): 100 ticks into a walker's entrance (past the catch-up's first sync),
     // every copy but the walker's own takes a point of its player's life (DC_NETPLAY_PERTURB's own desync), once: the checksum's OUT OF SYNC
     // and the resync come while the walk plays, as on Jep's rc1 B9.
-    if (static bool desync_done = false; !desync_done && w.entrance && w.tick == 100 && NetplayHasPlayer() && coop::LinkPlayer().n() != w.player && UserStatus != nullptr &&
+    if (static bool desync_done = false; !desync_done && w.entrance && w.tick == 100 && NetplayHasPlayer() && coop::LinkPlayer() != w.player && UserStatus != nullptr &&
                                          TestEnv("DC_COOP_TEST_DESYNC_IN_WALK") != nullptr) {
         desync_done = true;
         UserStatus->hp[UserStatus->cur_chara] -= 1;
-        std::fprintf(stderr, "coop: test: a desync in player %d's entrance walk (player %d's copy alone)\n", w.player, coop::LinkPlayer().n());
+        std::fprintf(stderr, "coop: test: a desync in player %d's entrance walk (player %d's copy alone)\n", w.player.n(), coop::LinkPlayer().n());
     }
     // coop-b4arrive: what the arriver's own screen showed a second into its cut arrival (its rows read it: shown, not black).
-    if (w.cut && w.tick == 60 && w.player == coop::LinkPlayer().n()) {
-        std::fprintf(stderr, "coop: arrival walk: player %d's own screen at walk tick 60: %s\n", w.player, NetplayArrivalBlack() ? "black" : "shown");
+    if (w.cut && w.tick == 60 && w.player == coop::LinkPlayer()) {
+        std::fprintf(stderr, "coop: arrival walk: player %d's own screen at walk tick 60: %s\n", w.player.n(), NetplayArrivalBlack() ? "black" : "shown");
     }
     if (++w.tick < t.count + (w.entrance ? EntranceWalkDelay() : 0)) {
         if (door != nullptr) {
@@ -3934,7 +3937,7 @@ void ArrivalWalkTick() {
         if (CoopDebug() && w.tick % 30 == 0) {
             const ArrivalSample &s = t.samples[WalkAt()];
 
-            std::fprintf(stderr, "coop: arrival walk: player %d tick %d at (%.0f %.0f %.0f) motion %d door %.1f\n", w.player, w.tick, s.place[0],
+            std::fprintf(stderr, "coop: arrival walk: player %d tick %d at (%.0f %.0f %.0f) motion %d door %.1f\n", w.player.n(), w.tick, s.place[0],
                          s.place[1], s.place[2], s.motion, StairDoor() != nullptr ? StairDoor()->position[1] : -999.0f);
         }
         return;
@@ -3944,19 +3947,19 @@ void ArrivalWalkTick() {
     }
     sceVu0FVECTOR end;
 
-    ArrivalStand(w.player, end);
-    std::fprintf(stderr, "coop: %s walk: player %d's %s played out (%d ticks): at (%.0f %.0f %.0f)\n", w.entrance ? "entrance" : "arrival", w.player,
+    ArrivalStand(w.player.get(), end);
+    std::fprintf(stderr, "coop: %s walk: player %d's %s played out (%d ticks): at (%.0f %.0f %.0f)\n", w.entrance ? "entrance" : "arrival", w.player.n(),
                  w.entrance ? "own entrance" : "arrival", w.tick, end[0], end[1], end[2]);
-    if (!w.entrance && w.player != 1) { // coop-joinentrance: its stairs motion as its body played it on this copy
-        std::fprintf(stderr, "coop: arrival walk: player %d's body played its stairs motion on %d of the walk's %d stairs ticks\n", w.player, w.stairs_played,
+    if (!w.entrance && w.player != coop::kHost) { // coop-joinentrance: its stairs motion as its body played it on this copy
+        std::fprintf(stderr, "coop: arrival walk: player %d's body played its stairs motion on %d of the walk's %d stairs ticks\n", w.player.n(), w.stairs_played,
                      w.stairs_want);
     }
     // coop-b4arrive: a cut arrival's end is where the floor's start ("go dungeon", movechara's) puts up the floor's title and slides the
     // HUD in, which the other's state had taken the arriver's copy past: its own screen gets them now (draw-only counters, which no
     // checksum reads; the other copy's screen keeps its own, its title long over). DC_NETPLAY_MUTATE=cut_arrival_no_title (twin): none.
-    if (w.cut && w.player == coop::LinkPlayer().n() && !NetplayMutated("cut_arrival_no_title")) {
+    if (w.cut && w.player == coop::LinkPlayer() && !NetplayMutated("cut_arrival_no_title")) {
         FloorTitleOn();
-        std::fprintf(stderr, "coop: arrival walk: player %d's floor title up on its own screen (floor %d)\n", w.player,
+        std::fprintf(stderr, "coop: arrival walk: player %d's floor title up on its own screen (floor %d)\n", w.player.n(),
                      UserStatus != nullptr ? UserStatus->cur_floor + 1 : -1);
     }
     if (w.entrance && walk_near_tick >= 0) {
@@ -3970,7 +3973,7 @@ void ArrivalWalkTick() {
 
 // The arriver where its arrival ends (end: where): where play started on the floor, beside the other player when that one stands
 // there, with its camera reset behind it.
-static void ArrivalStand(int player, float *end) {
+static void ArrivalStand(coop::PlayerNum player, float *end) {
     const ArrivalTrail &t = g_arrival_trail;
 
     end[0] = t.end[0];
@@ -3998,8 +4001,8 @@ static void ArrivalStand(int player, float *end) {
     // end then placed her by her slot (no body: "scope: LINT: resident's body read in its own scope ... in camera arrival walk", PC-02
     // run 20261130-115638). Now the resident stands by the globals (her own body and camera), every other player by its slot.
     // DC_COOP_MUTATE=stand_player1_globals (twin): player 1 by number, as before.
-    const bool   game = CoopMutate("stand_player1_globals") ? player == 1 : player == ResidentPlayer();
-    const float *other = game ? g_bodies[PlayerSlot(player == 1 ? 2 : 1)].pos : CharaMain.pos; // (by number: the game's player ends beside the pair's partner)
+    const bool   game = CoopMutate("stand_player1_globals") ? player.host() : player == coop::PlayerFromWire(ResidentPlayer());
+    const float *other = game ? g_bodies[PlayerSlot(player.host() ? 2 : 1)].pos : CharaMain.pos; // (by number: the game's player ends beside the pair's partner)
 
     if (std::hypot(other[0] - end[0], other[2] - end[2]) < (entrance ? 0.5f : 2.5f) * kSpawnDistance) {
         const float side[2] = {cosf(t.end_yaw), -sinf(t.end_yaw)};
@@ -4025,7 +4028,7 @@ static void ArrivalStand(int player, float *end) {
     if (game) {
         return;
     }
-    BodyScope walker(BodySlotOf(player)); // (coop-samecam: any of players 2-6, the walker's own body and camera)
+    BodyScope walker(player.slot()); // (coop-samecam: any of players 2-6, the walker's own body and camera)
 
     if (CurBody().chara != nullptr) {
         sceVu0CopyVector(CurBody().pos, end);
@@ -4042,7 +4045,7 @@ static void ArrivalStand(int player, float *end) {
         CurOwn().arrive_pos[1] = end[1];
         CurOwn().arrive_pos[2] = end[2];
         CurOwn().arrive_yaw = t.end_yaw;
-        std::fprintf(stderr, "coop: arrival walk: player %d's member loads at (%.0f %.0f %.0f), where its arrival ended\n", player, end[0], end[1], end[2]);
+        std::fprintf(stderr, "coop: arrival walk: player %d's member loads at (%.0f %.0f %.0f), where its arrival ended\n", player.n(), end[0], end[1], end[2]);
     }
 }
 
@@ -4052,7 +4055,7 @@ bool ArrivalWalkView(float *eye, float *ref) {
     const ArrivalTrail &t = g_arrival_trail;
     const ArrivalWalk  &w = g_arrival_walk;
 
-    if (w.player == 0 || w.player != coop::LinkPlayer().n() || t.count <= 0 || NetplayMutated("arrival_follow_cam")) {
+    if (w.player.none() || w.player != coop::LinkPlayer() || t.count <= 0 || NetplayMutated("arrival_follow_cam")) {
         return false;
     }
     const ArrivalSample &s = t.samples[WalkAt()];
@@ -4077,19 +4080,19 @@ void ArrivalViewLog(CCameraFollow *camera) {
     static int         logged = -1;
     const ArrivalWalk &w = g_arrival_walk;
 
-    if (TestEnv("DC_COOP_TEST_ARRIVAL_VIEW") == nullptr || w.player == 0 || camera == nullptr || w.tick % 10 != 0 || w.tick == logged) {
+    if (TestEnv("DC_COOP_TEST_ARRIVAL_VIEW") == nullptr || w.player.none() || camera == nullptr || w.tick % 10 != 0 || w.tick == logged) {
         return;
     }
     logged = w.tick;
 
     sceVu0FVECTOR eye;
     sceVu0FVECTOR ref;
-    const float  *drawn = w.player == 1 ? CharaMain.pos : CurBody().pos;
+    const float  *drawn = w.player == coop::kHost ? CharaMain.pos : CurBody().pos;
 
     camera->GetPos(eye);
     camera->GetRef(ref);
     std::fprintf(stderr, "coop: arrival view %d p%d of p%d eye (%.1f %.1f %.1f) ref (%.1f %.1f %.1f) drawn (%.1f %.1f %.1f)\n", w.tick,
-                 coop::LinkPlayer().n(), w.player, eye[0], eye[1], eye[2], ref[0], ref[1], ref[2], drawn[0], drawn[1], drawn[2]);
+                 coop::LinkPlayer().n(), w.player.n(), eye[0], eye[1], eye[2], ref[0], ref[1], ref[2], drawn[0], drawn[1], drawn[2]);
 }
 
 // coop-entrance2: the character the floor's lead is drawn as (the game's player: his, or hers while her walk-in is hers or her copy
@@ -4107,8 +4110,9 @@ int EntranceLeadChara() {
 int EntranceWalkChara() {
     const ArrivalWalk &w = g_arrival_walk;
 
-    if (w.player != 1) {
-        return g_bodies[BodySlotOf(w.player)].loaded_chara;
+    if (w.player != coop::kHost) {
+        return g_bodies[w.player.get().slot()].loaded_chara; // (players 2-6: BodySlotOf's slot)
+
     }
     if (EntranceWalkByPartner()) {
         return g_scene_handover.member;
@@ -4176,7 +4180,7 @@ void MoonEntranceTick() {
     sceVu0FVECTOR place;
     float         yaw = 0.0f;
 
-    if (script && g_moon.clock >= 0 && !(EntranceWalkOn() && g_arrival_walk.player == 1 && !EntranceWalkByPartner()) && CharaFrame != nullptr &&
+    if (script && g_moon.clock >= 0 && !(EntranceWalkOn() && g_arrival_walk.player == coop::kHost && !EntranceWalkByPartner()) && CharaFrame != nullptr &&
         MoonSpot(EntranceLeadChara(), place, &yaw)) {
         CharaFrame->SetPosition(place);
         CharaFrame->SetRotation(0.0f, yaw, 0.0f);
@@ -4235,7 +4239,7 @@ static bool EntranceLeadWaitHidden() {
         return false;
     }
     if (EntranceWalkHeld()) {
-        return g_arrival_walk.player == 1 && !EntranceWalkByPartner(); // (the lead held is player 1's walk alone: a seat's hides that seat)
+        return g_arrival_walk.player == coop::kHost && !EntranceWalkByPartner(); // (the lead held is player 1's walk alone: a seat's hides that seat)
     }
     return FloorIntro() && g_wait_hidden[0];
 }
@@ -4257,7 +4261,7 @@ bool EntranceLeadHidden() {
     if (!MoonOpening()) {
         return false;
     }
-    if (EntranceWalkOn() && g_arrival_walk.player == 1 && !EntranceWalkByPartner()) {
+    if (EntranceWalkOn() && g_arrival_walk.player == coop::kHost && !EntranceWalkByPartner()) {
         return BeamHides(MoonWalkClock()); // (he walks in as a walker of hers on his own: the game's player)
     }
     return BtEventMode != 0 || MoonEntranceClock() >= 0 ? BeamHides(LeadBeamTick()) && MoonEntranceClock() >= 0 : false;
@@ -4387,13 +4391,16 @@ bool SeatFormationSpot(int walker, const float *lead, float yaw, float *place, i
 // with player 3 the pair partner, player 2 walks as a seat at rank 3). Before, the line was player 2's body and the ranks the numbers: with player 3 the pair partner, player 2
 // as a seat had no opening pose (walker 2 refused) and 4-6 lined up on player 2's body wherever it stood. With player 2 the pair partner:
 // unchanged. DC_COOP_MUTATE=seat_line_by_number (twin): by number on player 2's body, as before.
-int OpeningRank(int player) {
-    const int partner = NetplayPairPartner();
+int OpeningRank(coop::MaybePlayer player) {
+    const coop::MaybePlayer partner = coop::PlayerFromWire(NetplayPairPartner());
+    const int               rank = player.n(), past = partner.n(); // (a rank in line counts from the numbers: 0 nobody)
 
-    if (CoopMutate("seat_line_by_number") || partner < 3 || partner > kMaxPlayers) {
-        return player;
+    const bool by_number = !partner.joiner() || partner == coop::PlayerNum{2}; // sixlint: player 2 the pair partner (or none): the line is by number
+
+    if (CoopMutate("seat_line_by_number") || by_number) {
+        return rank;
     }
-    return player == partner ? 2 : player < partner ? player + 1 : player;
+    return player == partner ? 2 : rank < past ? rank + 1 : rank;
 }
 
 // The body the opening's line is drawn on: the pair partner's (player 2's with none, or the twin's).
@@ -4405,7 +4412,7 @@ const Partner &OpeningPartner() {
 
 namespace {
 
-void FormationLog(int player, int walker, const float *place, const float *lead, int nudges) {
+void FormationLog(coop::PlayerNum player, int walker, const float *place, const float *lead, int nudges) {
     const Partner &partner = OpeningPartner(); // (R3 S2b slice A: the pair partner is second in line)
     const bool     has = partner.chara != nullptr && partner.loaded_chara >= 0;
     float          ground = 0.0f;
@@ -4415,7 +4422,7 @@ void FormationLog(int player, int walker, const float *place, const float *lead,
 
     std::fprintf(stderr, "seats: player %d stands at its formation spot behind the lead on map %d at (%.0f %.0f %.0f), lead at (%.0f %.0f %.0f), partner at "
                          "(%.0f %.0f), nudged %d, on ground %d, reached %d (walker %d)\n",
-                 player, selectMapNo, place[0], place[1], place[2], lead[0], lead[1], lead[2], has ? partner.pos[0] : lead[0], has ? partner.pos[2] : lead[2], nudges,
+                 player.n(), selectMapNo, place[0], place[1], place[2], lead[0], lead[1], lead[2], has ? partner.pos[0] : lead[0], has ? partner.pos[2] : lead[2], nudges,
                  (int) on_ground, (int) reached, walker);
 }
 
@@ -4423,13 +4430,14 @@ void FormationLog(int player, int walker, const float *place, const float *lead,
 
 static int MoonSeatBeamTick(); // (below)
 
-bool EntranceSeatPose(int player, bool end, float *place, float *yaw, int *motion, bool *shown, bool *stays) {
-    const int walker = OpeningRank(player); // (R3 S2b slice A)
+bool EntranceSeatPose(coop::MaybePlayer who, bool end, float *place, float *yaw, int *motion, bool *shown, bool *stays) {
+    const int walker = OpeningRank(who); // (R3 S2b slice A; 0 nobody)
 
     *stays = false;
     if (CoopMutate("seat_opening_off") || walker < 3 || (!end && (!FloorIntro() || !EntranceTogether()))) {
         return false;
     }
+    const coop::PlayerNum player = who.get(); // (rank 3 up: a player)
     const Partner &partner = OpeningPartner(); // (R3 S2b slice A: the pair partner is second in line)
     const int      row = (walker - 2) / 2;
     const bool     mirrored = walker % 2 == 1;
@@ -4507,21 +4515,22 @@ bool EntranceSeatPose(int player, bool end, float *place, float *yaw, int *motio
 // with its own opening rules (SpecialOpening), its formation spot behind that end (SeatFormationSpot). A player who arrived apart and is
 // taken back into its group stood at that same end on its own copy, on top of the lead: it stands here instead. False: no walk-in of this
 // floor recorded.
-bool EntranceArrivalSpot(int player, float *place, float *yaw) {
+bool EntranceArrivalSpot(coop::MaybePlayer who, float *place, float *yaw) {
     const ArrivalTrail &t = g_arrival_trail;
-    const int           walker = OpeningRank(player); // (R3 S2b slice A)
+    const int           walker = OpeningRank(who); // (R3 S2b slice A; 0 nobody)
 
     if (walker < 3 || t.key != FloorKey() || t.count <= 0) {
         return false;
     }
+    const coop::PlayerNum player = who.get(); // (rank 3 up: a player)
     const float at[4] = {t.end[0], t.end[1], t.end[2], 1.0f};
 
     // v0.3 follow-up (same rules): on Moon Sea's pad a player taken back stands at its own member's spot round the pad, where its own copy's
     // beam put it (its own entrance there: the lead's spot is its member's, MoonEntranceTick), as the lead and the partner stand at theirs.
     // It was the formation spot behind the lead (the walk-in openings' rule), a jump from where its own copy had it. Twin moon_seats_formation.
-    if (const int member = g_bodies[PlayerSlot(player)].loaded_chara; MoonEntrance() && !CoopMutate("moon_seats_formation") && member >= 0 &&
+    if (const int member = g_bodies[player.slot()].loaded_chara; MoonEntrance() && !CoopMutate("moon_seats_formation") && member >= 0 &&
                                                                      MoonSpot(member, place, yaw)) {
-        std::fprintf(stderr, "seats: player %d stands at its own spot on Moon Sea's pad (%.0f %.0f %.0f), member %d (%s)\n", player, place[0], place[1], place[2], member,
+        std::fprintf(stderr, "seats: player %d stands at its own spot on Moon Sea's pad (%.0f %.0f %.0f), member %d (%s)\n", player.n(), place[0], place[1], place[2], member,
                      EntranceCharaName(member));
         return true;
     }
@@ -4562,9 +4571,13 @@ static int MoonSeatBeamTick() {
 }
 
 // The seats (players 3-6 neither the game's player nor the pair's) whose beams Moon Sea's pad plays.
-static bool MoonSeat(int player) {
-    return player >= 3 && player <= kMaxPlayers && NetplaySeatPlays(coop::PlayerFromWire(player)) && player != ResidentPlayer() && player != PairStepPlayer() &&
+// (coop-playerno-a3: players 3-6 by number, kept: a player 2 seat at rank 3 behind a pair partner 3 has no pad beam here, G17's list)
+static bool MoonSeat(coop::PlayerNum player) {
+    const bool seat = player.joiner() && player != coop::PlayerNum{2}; // sixlint: players 3-6 by number (above)
+
+    return seat && NetplaySeatPlays(player) && player != coop::PlayerFromWire(ResidentPlayer()) && player != coop::PlayerFromWire(PairStepPlayer()) &&
            OpeningRank(player) >= 3 && !CoopMutate("moon_seats_formation");
+
 }
 
 // Every tick (ArrivalTrailTick): each character's showing on the pad, on stderr (x-entrance's moon cases read it): who, as the
@@ -4599,7 +4612,7 @@ void MoonShownTick() {
     }
     // (v0.3 follow-up: each seat on the pad too, as its beam reveals it, at the partner's beam clock)
     static int  seat_key = -1000;
-    static bool seat_shown[kMaxPlayers + 1] = {};
+    static bool seat_shown[kMaxPlayers] = {};
 
     if (seat_key != g_moon.key) {
         seat_key = g_moon.key;
@@ -4607,18 +4620,18 @@ void MoonShownTick() {
     }
     const int tick = MoonSeatBeamTick();
 
-    for (int player = 3; player <= kMaxPlayers; player++) {
-        if (seat_shown[player] || !MoonSeat(player) || BeamHides(tick)) {
+    for (coop::PlayerNum player : coop::Joiners()) { // (MoonSeat: players 3-6)
+        if (seat_shown[player.slot()] || !MoonSeat(player) || BeamHides(tick)) {
             continue;
         }
-        BodyScope     seat(PlayerSlot(player));
+        BodyScope     seat(player.slot());
         sceVu0FVECTOR spot;
         float         yaw = 0.0f;
 
         if (CurBody().chara != nullptr && CurBody().loaded_chara >= 0 && MoonSpot(CurBody().loaded_chara, spot, &yaw)) {
-            seat_shown[player] = true;
+            seat_shown[player.slot()] = true;
             std::fprintf(stderr, "coop: moon entrance: player %d %s shown at beam clock %d (the script's reveal %d), its spot (%.1f %.1f %.1f), stands at (%.1f %.1f %.1f)\n",
-                         player, EntranceCharaName(CurBody().loaded_chara), MoonEntranceClock(), g_moon.reveal, spot[0], spot[1], spot[2], CurBody().pos[0],
+                         player.n(), EntranceCharaName(CurBody().loaded_chara), MoonEntranceClock(), g_moon.reveal, spot[0], spot[1], spot[2], CurBody().pos[0],
                          CurBody().pos[1], CurBody().pos[2]);
         }
     }
@@ -4730,17 +4743,17 @@ void EntranceBeamsDraw() {
     } beams[2 + kMaxPlayers];
     int n = 0;
 
-    beams[n++] = {EntranceLeadChara(), EntranceWalkOn() && g_arrival_walk.player == 1 && !EntranceWalkByPartner() ? MoonWalkClock() : LeadBeamTick()};
+    beams[n++] = {EntranceLeadChara(), EntranceWalkOn() && g_arrival_walk.player == coop::kHost && !EntranceWalkByPartner() ? MoonWalkClock() : LeadBeamTick()};
     if (BodyScope partner(MoonPartnerSlot()); CurBody().chara != nullptr && CurBody().loaded_chara >= 0) { // (the pair's other body: MoonPartnerSlot)
         beams[n++] = {CurBody().loaded_chara, PartnerBeamTick()};
     }
     // (v0.3 follow-up: each seat's own beam at its member's spot, at the partner's beam clock)
     if (const int seat_tick = MoonSeatBeamTick(); seat_tick >= 0) {
-        for (int player = 3; player <= kMaxPlayers; player++) {
+        for (coop::PlayerNum player : coop::Joiners()) { // (MoonSeat: players 3-6)
             if (!MoonSeat(player)) {
                 continue;
             }
-            BodyScope seat(PlayerSlot(player));
+            BodyScope seat(player.slot());
 
             if (CurBody().chara != nullptr && CurBody().loaded_chara >= 0) {
                 beams[n++] = {CurBody().loaded_chara, seat_tick};

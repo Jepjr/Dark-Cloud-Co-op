@@ -2673,14 +2673,15 @@ void StepSeatBody(int player, bool playing) {
     // coop-six6 (C3, N walkers): this floor's opening together: the seat walks in on its own lane beside the partner's way, with the partner's
     // timing (EntranceSeatPose: walker = its OpeningRank), and stands at its spot beside the lead as the opening ends; its pad waits.
     bool(&in_opening)[kMaxPlayers + 1] = g_seat_in_opening;
+    const coop::MaybePlayer seat_player = coop::PlayerFromWire(player); // (StepSeatBody's int player: A3's next family)
     static float opening_near[kMaxPlayers + 1][2] = {};
     float       seat_place[4] = {};
     float       seat_yaw = 0.0f;
     int         seat_motion = 0;
     bool        seat_shown = true;
     bool        seat_stays = false; // (wave 6: on a map with its own opening rules it waits hidden where it is, EntranceSeatPose)
-    const bool  opening = EntranceSeatPose(player, false, seat_place, &seat_yaw, &seat_motion, &seat_shown, &seat_stays);
-    const bool  opening_end = !opening && in_opening[player] && EntranceSeatPose(player, true, seat_place, &seat_yaw, &seat_motion, &seat_shown, &seat_stays);
+    const bool  opening = EntranceSeatPose(seat_player, false, seat_place, &seat_yaw, &seat_motion, &seat_shown, &seat_stays);
+    const bool  opening_end = !opening && in_opening[player] && EntranceSeatPose(seat_player, true, seat_place, &seat_yaw, &seat_motion, &seat_shown, &seat_stays);
 
     if ((opening || opening_end) && !seat_stays) {
         int index = -1;
@@ -2690,7 +2691,7 @@ void StepSeatBody(int player, bool playing) {
         }
         if (!in_opening[player]) { // (on a map with its own opening rules, it takes no part: SpecialOpening)
             std::fprintf(stderr, "seats: player %d walks into the floor's opening as walker %d at (%.0f %.0f %.0f), on the partner's way, link tick %lld\n",
-                         player, OpeningRank(player), seat_place[0], seat_place[1], seat_place[2], (long long) NetplayLinkTick());
+                         player, OpeningRank(seat_player), seat_place[0], seat_place[1], seat_place[2], (long long) NetplayLinkTick());
         }
         sceVu0CopyVector(CurBody().pos, seat_place);
         CurBody().velocity[0] = CurBody().velocity[1] = CurBody().velocity[2] = 0.0f;
@@ -3148,7 +3149,7 @@ void StepSeatBodies(bool playing) {
             std::fprintf(stderr, "seats: test: revive: P%d goes down at link tick %lld\n", downed, (long long) NetplayLinkTick());
         }
         if (t == 180) {
-            ReviveTestCross(reviver);
+            ReviveTestCross(coop::PlayerFromWire(reviver)); // (the seat test's setting)
             std::fprintf(stderr, "seats: test: revive: P%d presses Cross\n", reviver);
         }
     }

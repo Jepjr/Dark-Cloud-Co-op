@@ -7696,7 +7696,7 @@ static int ApartSteppedPlayer() {
 // boxclock: player's (1 up) co-op-only box: a co-op menu of theirs (the full or town menu, the in-game lobby's hold: PlayerInMenu's bits, the
 // step's on every copy) or a town ring of theirs (TownRingOpenFor), the same for players 1-6.
 static bool InCoopBox(int player) {
-    return coop::PlayerInMenu(player) || coop::TownRingOpenFor(player);
+    return coop::PlayerInMenu(player) || coop::TownRingOpenFor(coop::PlayerFromWire(player));
 }
 
 // boxclock (Jep 11-29: test_stayermenu's chooser row, her copy's first replayed tick after his state set ran the clock his chooser held: OUT OF
@@ -7815,7 +7815,7 @@ bool CoopTalkWorldHeld() {
 // or town menu (CoopTownWalkerPaused) or their element ring (a menu of theirs, coop-townrings). Every copy alike: the menu bits and the walkers'
 // pauses are the step's (coop-menuclock's audit 11-20: lockstep).
 static bool InMenuState(int k) {
-    return coop::PlayerInMenu(k + 1) || CoopTownWalkerPaused(k + 1) || coop::ElementRingOpen(k + 1);
+    return coop::PlayerInMenu(k + 1) || CoopTownWalkerPaused(k + 1) || coop::ElementRingOpen(coop::PlayerFromWire(k + 1));
 }
 
 // coop-daycrash (the developer 11-18): the town's villagers stand only while every present player talks or watches the time of day's scene (retail's
@@ -9165,7 +9165,7 @@ bool CoopTownWalkerPadFree(int player) {
     }
     coop::BodyScope body(coop::BodySlotOf(player));
 
-    return !CoopTownWalkerMenuHoldsPad(player) && !CoopGeoramaWalkerBuilds(player) && !coop::TownWheelHoldsPad(player) && !CoopTownCaveActs(player) &&
+    return !CoopTownWalkerMenuHoldsPad(player) && !CoopGeoramaWalkerBuilds(player) && !coop::TownWheelHoldsPad(coop::PlayerFromWire(player)) && !CoopTownCaveActs(player) &&
            !CoopSysMesHolds(player) && !coop::TownNoteHolds(player) && (coop::TownNoteHeldAfter(player) & kInputCross) == 0;
 }
 
@@ -9182,7 +9182,7 @@ bool CoopTownHerPadFree() {
         return true;
     }
 
-    return !CoopP2TownMenuHoldsPad() && !CoopP2Building() && !coop::TownWheelHoldsPad(2) && !CoopTownCaveActs(2) && // (coop-doorfix: nor her act)
+    return !CoopP2TownMenuHoldsPad() && !CoopP2Building() && !coop::TownWheelHoldsPad(coop::PlayerNum{2}) && !CoopTownCaveActs(2) && // sixlint: player 2's own town pad rule (CoopP2*; coop-doorfix: nor her act)
            !CoopSysMesHolds(2) &&                                                                          // (coop-eventslots: nor her own message)
            !coop::TownNoteHolds(2) && (coop::TownNoteHeldAfter(2) & kInputCross) == 0; // (coop-cavehold: nor her door message, nor its Cross)
 }
@@ -9204,7 +9204,7 @@ static void HerHeldCrossTrace() {
 
     std::fprintf(stderr, "coop-town: player 2's Cross kept from the world at link tick %lld (menu %d pause %d georama %d wheel %d picker %d)\n",
                  (long long) NetplayLinkTick(), (int) CoopP2TownMenuOn(), (int) CoopP2TownPaused(), (int) CoopP2Building(),
-                 (int) coop::TownWheelHoldsPad(2), (int) coop::TownDoorPickHeldFor(2));
+                 (int) coop::TownWheelHoldsPad(coop::PlayerNum{2}), (int) coop::TownDoorPickHeldFor(2)); // sixlint: player 2's own town pad rule (CoopP2*)
     std::fflush(stderr);
 }
 
@@ -10298,7 +10298,7 @@ static void TownWalkerStep(int player, bool stand) {
             ring_pad.connected = true;
         }
         coop::StepTownWheel(ring_pad, CurTown().loaded);
-        if (coop::TownWheelHoldsPad(player)) {
+        if (coop::TownWheelHoldsPad(coop::PlayerFromWire(player))) {
             pad.buttons = 0;
             pad.left_x = pad.left_y = 128;
         }
@@ -15946,11 +15946,11 @@ static float g_now_before = 0.0f;
 // Georama menu too (CoopP2MenuOpen: that walker's record). DC_COOP_MUTATE=clock_floor_table (twin): player 2's alone, as before.
 static bool EveryoneInMenus() {
     // coop-townrings: each player's element ring in town is a menu of theirs, as on a floor (coop_wheel.cpp)
-    if (!OwnPauseAndGeorama() || CoopWorldsApart() || ::GameMode != ED_MODE_WALK || !(CoopTownP1MenuLocal() || coop::ElementRingOpen(1)) || Mutated("menus_clock_runs")) {
+    if (!OwnPauseAndGeorama() || CoopWorldsApart() || ::GameMode != ED_MODE_WALK || !(CoopTownP1MenuLocal() || coop::ElementRingOpen(coop::kHost)) || Mutated("menus_clock_runs")) {
         return false;
     }
     if (Mutated("clock_floor_table")) {
-        return TownOf(2).visible && (coop::PlayerInMenu(2, coop::kActorMenuTown) || CoopP2TownPaused() || CoopP2MenuOpen() || coop::ElementRingOpen(2));
+        return TownOf(2).visible && (coop::PlayerInMenu(2, coop::kActorMenuTown) || CoopP2TownPaused() || CoopP2MenuOpen() || coop::ElementRingOpen(coop::PlayerNum{2})); // sixlint: player 2's town walker's own menus (CoopP2*)
     }
     int others = 0;
 
@@ -16942,7 +16942,7 @@ const char *CoopTownPlayerSkipsScene(int k) {
     }
     const int player = Linked() && !CoopWorldsApart() ? k + 1 : k == 0 ? ApartSteppedPlayer() : 0;
 
-    return !Mutated("apart_boxes_clock_runs") && player > 0 && coop::TownRingOpenFor(player) ? "in a ring" : nullptr;
+    return !Mutated("apart_boxes_clock_runs") && player > 0 && coop::TownRingOpenFor(coop::PlayerFromWire(player)) ? "in a ring" : nullptr;
 }
 
 CCharacter *CoopTownPlayerBody(int index, CTexAnimeData **anime, int *anime_count) {

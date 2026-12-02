@@ -1010,7 +1010,7 @@ void StarJoinStart(int k) {
     // (coop-six6 C3, N8 on a floor: a player that came in by the floor's entrance apart stands, on its own copy, where the entrance ends, on
     // the lead: its walker spot beside it instead, as the together opening's seats; one that walked on from there, where it is)
     // (R3 S2b slice A: a walker of rank 3 up, player 2 as a seat too, not the pair partner: OpeningRank)
-    if (float spot[4] = {}, spot_yaw = 0.0f; back && coop::OpeningRank(p) >= 3 && mode == GAME_MODE_DUNGEON && coop::EntranceArrivalSpot(p, spot, &spot_yaw) &&
+    if (float spot[4] = {}, spot_yaw = 0.0f; back && coop::OpeningRank(coop::PlayerFromWire(p)) >= 3 && mode == GAME_MODE_DUNGEON && coop::EntranceArrivalSpot(coop::PlayerFromWire(p), spot, &spot_yaw) &&
                                              !coop::Mutated("seat_floor_spot_off")) {
         const float *end = coop::ArrivalRecordEnd();
 

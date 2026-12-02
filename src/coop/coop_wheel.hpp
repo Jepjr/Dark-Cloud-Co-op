@@ -4,6 +4,7 @@
 
 #include <cstdint>
 
+#include "coop/player_no.hpp"
 #include "platform/input.hpp"
 
 namespace dc::game {
@@ -30,8 +31,8 @@ void CloseWheel(const char *how = "closed"); // how: for its log line (coop-whee
 // Pad 2's wheel in town: coop_town calls it each tick of walking with the town partner's member.
 bool StepTownWheel(const InputPadState &pad, int loaded);
 // coop-menucross: her town wheel has her pad (open, or closed on this link tick: its Cross or Circle is the wheel's).
-bool TownWheelHoldsPad(int player); // (R3 S11: the walker's, players 2-6, by number)
-bool OwnRingOpen(int player); // v03pt2 G9: the player's own character ring open (apart in a town: slot 1's)
+bool TownWheelHoldsPad(coop::MaybePlayer player); // (R3 S11: the walker's, players 2-6, by number)
+bool OwnRingOpen(coop::MaybePlayer player); // v03pt2 G9: the player's own character ring open (apart in a town: slot 1's)
 
 // Session reset (CoopResetForSession): closed, as at the start of a session.
 void WheelResetForSession();
@@ -48,9 +49,9 @@ bool OwnWheels();
 // coop-p2controls3: each player's element ring (their D-pad Up, the game's element picker as a menu of their own and a pause state of
 // theirs), stepped from the menu tick on the agreed pads; whether player's is open.
 void StepElementRings(const InputPadState &one, const InputPadState &two);
-bool ElementRingOpen(int player);
+bool ElementRingOpen(coop::MaybePlayer player);
 // boxclock: whether player's (1 up) ring is open in a town, character or element (by the slots' players: apart slot 1 is the copy's own)
-bool TownRingOpenFor(int player);
+bool TownRingOpenFor(coop::MaybePlayer player);
 // coop-deathmenub: the member change's pictures (quickchara, in *block) and its messages (qchr.mes), for the death menu; null: none.
 dc::game::CTexture *CoopWheelFacesTexture(int *block);
 short              *CoopQuickChrMes();
@@ -66,11 +67,11 @@ bool          PlayerWheelOpen();
 std::uint16_t PlayerWheelMask();
 // coop-georamaring: the buttons a player's ring holds off their own windows (his: PlayerWheelMask; hers: all while one of her rings is
 // open, and after it closes what was still down till let go).
-std::uint16_t RingHold(int player);
+std::uint16_t RingHold(coop::MaybePlayer player);
 
 // coop-pausewheel: a player's own pause closes that player's ring as it starts (coop_pause calls it; the rings' steps do not
 // run while the world holds, so they cannot close it themselves).
-void CloseWheelForPause(int player);
+void CloseWheelForPause(coop::MaybePlayer player);
 
 // coop-pt1111k: a ring's Cross on chosen for player index (0 up), as it is taken: a trade asked, or that player's own pick checked
 // against a character-limited floor's rule (refused on their screen when it would leave the floor's member unplayed).

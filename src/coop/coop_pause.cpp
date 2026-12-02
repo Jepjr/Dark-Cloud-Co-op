@@ -150,7 +150,7 @@ void Hold(bool hold) {
         line += std::string(line.empty() ? "" : ", ") + "P" + std::to_string(p) + " " +
                 (!InZone(p) ? "not here" : g_pause.paused[p - 1] ? "paused" : DeathMenuUp(p) ? "in a death menu" : PlayerPresenting(p) ? std::string("in ") + own + " chest" :
                  InOwnPrompt(p) ? std::string("in ") + own + " prompt" : InMenu(p) ? std::string("in ") + own + " menu" :
-                 ElementRingOpen(p) ? std::string("in ") + own + " element ring" : CoopWorldsQuestionHolds(p - 1) ? "in a question" : "playing");
+                 ElementRingOpen(coop::PlayerFromWire(p)) ? std::string("in ") + own + " element ring" : CoopWorldsQuestionHolds(p - 1) ? "in a question" : "playing");
     }
     std::fprintf(stderr, "coop-pause: the world %s (%s) at link tick %lld\n", hold ? "holds" : "runs", line.c_str(), (long long) NetplayLinkTick());
 }
@@ -430,7 +430,7 @@ void PauseTick(const InputPadState &one_in, const InputPadState &two_in) {
             SndSePlay(MENU_SOUND_CONFIRM, -1, 0);
             std::printf("coop-pause: P%d %s\n", player, g_pause.paused[i] ? "paused" : "resumes");
             if (g_pause.paused[i]) {
-                CloseWheelForPause(player); // coop-pausewheel: one's own ring shuts under one's own pause
+                CloseWheelForPause(coop::PlayerFromWire(player)); // coop-pausewheel: one's own ring shuts under one's own pause
             }
         }
     }
@@ -513,7 +513,7 @@ bool PauseZoneHeld() {
             continue;
         }
         // (coop-six6 wave 6 item 2: players 3-6's element ring; DC_COOP_MUTATE=wheel_two_only)
-        const bool ring = ElementRingOpen(p) && !(p >= 3 && Mutated("wheel_two_only"));
+        const bool ring = ElementRingOpen(coop::PlayerFromWire(p)) && !(p >= 3 && Mutated("wheel_two_only"));
 
         // coop-downrevive (Jep 11-30: "the person who is down counts as being in a pause state"): a player in its death menu counts as
         // paused. DC_COOP_MUTATE=down_runs_world (twin): it never counts, the world runs on beside it as before.

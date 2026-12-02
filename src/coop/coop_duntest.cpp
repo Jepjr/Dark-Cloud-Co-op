@@ -1162,7 +1162,7 @@ void Descend(int floor) {
         BodyScope pair(PlayerSlot(PairBodyPlayer())); // (R3 S9c: the default scope's, player 2's, which is the game's player's in her group)
 
         if (ready_fired || FloorIntro() || CurBody().chara == nullptr || !CurBody().visible || NetplayStateLoadPending() ||
-            (fixture && !NetplayStateFileLoaded()) || ZoneTestPending() || ArrivalWalkPlayer() != 0) {
+            (fixture && !NetplayStateFileLoaded()) || ZoneTestPending() || ArrivalWalkPlayer().has()) {
             return;
         }
         ready_fired = true;

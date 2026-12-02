@@ -2524,11 +2524,11 @@ int               g_revive_none_drawn = 0;
 COOP_LOCAL(g_revive_none_drawn, "this copy's prompt boxes, windows and their text (presentation)");
 
 void DrawReviveNone() {
-    const int local = CoopWorldsApart() ? coop::OwnPlayer().n() : coop::LinkPlayer().n(); // (coop-foldself: its own player apart)
-    bool      show = false;
+    const coop::MaybePlayer local = CoopWorldsApart() ? coop::OwnPlayer() : coop::LinkPlayer(); // (coop-foldself: its own player apart)
+    bool                    show = false;
 
-    for (int p = 1; p <= kMaxPlayers; p++) {
-        show = show || (ReviveNoneFrames(p) > 0 && (local == 0 || local == p));
+    for (coop::PlayerNum p : coop::Players()) {
+        show = show || (ReviveNoneFrames(p) > 0 && (local.none() || local == p));
     }
     ReviveNoneTick();
     if (!show) {
@@ -2543,13 +2543,14 @@ void DrawReviveNone() {
         g_revive_none_box.Open(0);
         g_revive_none_open = true;
         g_revive_none_drawn = 0;
-        std::fprintf(stderr, "coop-revive: no-powder box laid out on P%d's screen\n", local);
+        std::fprintf(stderr, "coop-revive: no-powder box laid out on P%d's screen\n", local.n());
     }
     DrawRngEnter(); // coop-drawrng: the draw stream
     g_revive_none_box.Draw(0x80);
     DrawRngLeave();
     if (g_revive_none_drawn++ % 60 == 0) {
-        std::fprintf(stderr, "coop-revive: no-powder box drawn on P%d's screen, %d frames\n", local, g_revive_none_drawn);
+        std::fprintf(stderr, "coop-revive: no-powder box drawn on P%d's screen, %d frames\n", local.n(), g_revive_none_drawn);
+
     }
 }
 } // namespace

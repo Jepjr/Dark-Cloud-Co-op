@@ -1636,8 +1636,8 @@ void Route(bool presses_done) {
     // fullmenu_owner go with it.)
     // coop-arrivalfull: the arriver's pad, while its arrival plays again (coop::ArrivalWalkPlayer), is neutral on both copies.
     // (coop-samewalk: any walker's, players 1-6: the pads of the lockstep are every player's)
-    if (const int walker = coop::ArrivalWalkPlayer(); walker >= 1 && walker <= coop::kMaxPlayers) {
-        g_link.synced[walker - 1] = Neutral();
+    if (const coop::MaybePlayer walker = coop::ArrivalWalkPlayer(); walker.has()) {
+        g_link.synced[walker.get().slot()] = Neutral();
     }
     // coop-hookpads (b3's host door call: as the call closed, every copy of the host-less group took player 1's body in by the mayor's door
     // and the group ended): a copy of the host-less group takes no ticks of the host's, so player 1's agreed pad kept its last value from
@@ -1658,7 +1658,7 @@ void Route(bool presses_done) {
     g_link.routed[0] = one;
     g_game_pad_player = 1; // coop-scriptmenus
     g_link.routed[0].buttons &= ~coop::PlayerWheelMask(); // coop-wheelcrash: his ring's buttons are the ring's
-    if (coop::ElementRingOpen(1)) {
+    if (coop::ElementRingOpen(coop::kHost)) {
         // coop-p2controls3: his element ring is a menu of his: he stands while it is open, as in his own menu
         const InputPadState still = Neutral();
 
@@ -2112,7 +2112,7 @@ void NetplayFrameStart() {
     StarJoinFrameStart(); // coop-six wave 4 (4f): a star join's state set, in its own scope
 
     // coop-floorjoin2 (tests): the frame after the join (NetplayTestShotAfterFrame writes it, outside the frame).
-    if (g_shot_walk_after >= 0 && coop::ArrivalWalkPlayer() == 0) {
+    if (g_shot_walk_after >= 0 && coop::ArrivalWalkPlayer().none()) {
         g_shot_due = g_link.tick + g_shot_walk_after;
         std::fprintf(stderr, "netplay: test: the arrival walk played out by tick %lld: the frame after the join is due at tick %lld\n",
                      (long long) g_link.tick, (long long) g_shot_due);
@@ -3410,7 +3410,7 @@ bool CameraHeld(int port, int player) {
     const InputPadState    &agreed = g_link.synced[player - 1];
 
     return routed.right_x != agreed.right_x || routed.right_y != agreed.right_y || (routed.buttons & kCamera) != (agreed.buttons & kCamera) ||
-           coop::FullMenuOpenFor(player) || coop::ElementRingOpen(player) || coop::PlayerInMenu(player);
+           coop::FullMenuOpenFor(player) || coop::ElementRingOpen(coop::PlayerFromWire(player)) || coop::PlayerInMenu(player);
 }
 
 bool NetplayCameraPad(int port, InputPadState &out) {
@@ -4071,7 +4071,7 @@ bool ArrivalHoldNow() {
     // (coop-entrwin: not the walker's own entrance in a floor's entrance window: its screen shows it, from its start.)
     // (coop-b4arrive: nor an arrival the merge landed over on the arriver's own copy: its screen goes on with it from where it was.
     // DC_NETPLAY_MUTATE=cut_arrival_black (twin): held black as any other.)
-    if (g_link.up && coop::ArrivalWalkPlayer() != 0 && coop::ArrivalWalkPlayer() == coop::LinkPlayer().n() && !coop::EntranceWalkOn() &&
+    if (g_link.up && coop::ArrivalWalkPlayer().has() && coop::ArrivalWalkPlayer() == coop::LinkPlayer() && !coop::EntranceWalkOn() &&
         !(coop::ArrivalWalkCut() && !NetplayMutated("cut_arrival_black"))) {
         return true;
     }
@@ -4151,7 +4151,7 @@ static void OwnArrivalTrace(bool hold) {
     };
     static Trace s;
     const int    phase = OwnArrivalPhase();
-    const bool   walking = coop::ArrivalWalkCut() && coop::ArrivalWalkPlayer() == coop::LinkPlayer().n();
+    const bool   walking = coop::ArrivalWalkCut() && coop::ArrivalWalkPlayer() == coop::LinkPlayer();
 
     const int    rec = coop::ArrivalOwnShown();
 

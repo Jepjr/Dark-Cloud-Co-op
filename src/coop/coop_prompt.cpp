@@ -114,6 +114,11 @@ int AskedOf() {
     return g_prompt.asked > 0 ? g_prompt.asked : 2 - g_prompt.asker;
 }
 
+// coop-playerno-a3: the same, as a player (nobody when no number fits).
+coop::MaybePlayer AskedPlayer() {
+    return coop::PlayerFromWire(AskedOf());
+}
+
 // coop-wave2 (localaudit 3.5, Jep-approved Wave 2): linked together, the swap question's hand (YES/NO) and the buttons that answer or
 // withdraw it are this copy's own: the asked player's copy moves its hand and takes its answer from that player's agreed pad, the
 // asker's copy takes the asker's Circle, and the answer or the withdrawal goes out as one command (kCmdQuestion), which every copy
@@ -682,18 +687,17 @@ bool PromptAsksPartner() {
 }
 
 // coop-lintdown (Jep 11-23, same rules for everyone): whether a question waits for this player's answer (any of 1-6).
-bool PromptAsks(int player) {
-    return g_prompt.active && AskedOf() == player;
+bool PromptAsks(coop::MaybePlayer player) {
+    return g_prompt.active && player.has() && AskedPlayer() == player;
 }
 
 bool PromptSwapOpen() {
     return g_prompt.active && !g_prompt.revive;
 }
 
-bool PromptQuestionOf(int player) {
-    const int port = player - 1;
-
-    return g_prompt.active && (port == g_prompt.asker || player == AskedOf()); // (the one asked: StepSwapQuestion's target; coop-six6: any of 1-6)
+bool PromptQuestionOf(coop::MaybePlayer player) {
+    return g_prompt.active && player.has() &&
+           (player.get().slot() == g_prompt.asker || player == AskedPlayer()); // (the one asked: StepSwapQuestion's target; coop-six6: any of 1-6)
 }
 
 // coop-swapcombo part 2 (Jep's rc1 playtest 2026-11-12, and his rule: players must be able to trade between zones, for the
@@ -1333,7 +1337,7 @@ void PromptApartTradeTick() {
         change_ticks = -1;
         // (G11b: in town the Allies page's own apply, TownAlliesApply: the Characters page's change and its model load are a floor's)
         const bool town_page = change_town && mode != kDungeonMode;
-        const int  taken = town_page ? (TownAlliesApply(coop::OwnPlayer().n(), apart_change), Member(coop::OwnPlayer().n() - 1)) : MenuCharaChange(apart_change);
+        const int  taken = town_page ? (TownAlliesApply(coop::OwnPlayer(), apart_change), Member(coop::OwnPlayer().n() - 1)) : MenuCharaChange(apart_change);
 
         std::fprintf(stderr, "coop-test: apart change: player %d picks %d on the Characters page (taken %d) at link tick %lld\n", coop::OwnPlayer().n(), apart_change,
                      taken, (long long) NetplayLinkTick());
@@ -2137,26 +2141,24 @@ CUserStatus *PartyStatus() {
     return UserStatus != nullptr ? UserStatus : SaveData != nullptr ? (CUserStatus *) SaveData->GetDngStatus() : nullptr;
 }
 
-int TownAlliesPicker() {
-    const int stepping = CoopTownMenuStepPlayer();
-
-    if (stepping > 0) {
-        return stepping;
+coop::PlayerNum TownAlliesPicker() {
+    if (const coop::MaybePlayer stepping = coop::PlayerFromWire(CoopTownMenuStepPlayer()); stepping.has()) {
+        return stepping.get();
     }
     // coop-016 (t-triangle-menu-p1allies-lockstep: player 2's copy named his Allies page hers): on a floor, the menu's own player.
     // A lockstep menu (DC_COOP_MUTATE=fullmenu_lockstep, the old way) steps player 1's menu on every copy; a local one, its player's.
     // DC_COOP_MUTATE=allies_picker_local (twin t-triangle-menu-p1allies-lockstep~picker): the copy's own player, as before.
     if (mode == kDungeonMode && !CoopWorldsApart() && !Mutated("allies_picker_local")) {
-        if (FullMenuOwner() > 0) {
-            return FullMenuOwner();
+        if (const coop::MaybePlayer owner = coop::PlayerFromWire(FullMenuOwner()); owner.has()) {
+            return owner.get();
         }
-        for (int player = 1; player <= kMaxPlayers; player++) {
-            if (FullMenuRunsLocalFor(player)) {
+        for (coop::PlayerNum player : coop::Players()) {
+            if (FullMenuRunsLocalFor(player.n())) {
                 return player;
             }
         }
     }
-    return coop::OwnPlayer().or_host().n(); // (single player: player 1; coop-foldself, coop-rumblepad: its own player linked, apart, recording or not)
+    return coop::OwnPlayer().or_host(); // (single player: player 1; coop-foldself, coop-rumblepad: its own player linked, apart, recording or not)
 }
 
 // A member with a weapon of its own equipped (its body and weapon load from it), as the Select ring's PlayerPickable asks.
@@ -2208,23 +2210,23 @@ bool TownAlliesOn() {
 }
 
 int TownAlliesPick(int chara) {
-    const int player = TownAlliesPicker();
+    const coop::PlayerNum player = TownAlliesPicker();
 
-    if (player < 1 || player > kMaxPlayers || chara < 0 || chara > 5) {
+    if (chara < 0 || chara > 5) {
         return 0;
     }
-    if (chara == TownAlliesPlays(player - 1)) {
+    if (chara == TownAlliesPlays(player.slot())) {
         return 0; // (the dungeon's Cross on the member already played: nothing)
     }
-    std::fprintf(stderr, "coop-allies: player %d's Allies pick %d (%s) in town (member %d) on player %d's copy%s at link tick %lld\n", player, chara, kNames[chara],
-                 Member(player - 1), CoopWorldsApart() ? coop::OwnPlayer().n() : coop::LinkPlayer().n(), CoopWorldsApart() ? " (apart)" : "",
+    std::fprintf(stderr, "coop-allies: player %d's Allies pick %d (%s) in town (member %d) on player %d's copy%s at link tick %lld\n", player.n(), chara, kNames[chara],
+                 Member(player.slot()), CoopWorldsApart() ? coop::OwnPlayer().n() : coop::LinkPlayer().n(), CoopWorldsApart() ? " (apart)" : "",
                  (long long) NetplayLinkTick());
     // DC_COOP_MUTATE=town_allies_refused (twin): retail's refusal, as before.
     if (Mutated("town_allies_refused")) {
         return -1;
     }
     // (a local menu's pick goes to every copy as a command, applied on one tick: ApplyPick -> TownAlliesApply)
-    if (FullMenuLocalPick(player, chara)) {
+    if (FullMenuLocalPick(player.n(), chara)) {
         return 1;
     }
     TownAlliesApply(player, chara);
@@ -2235,25 +2237,26 @@ int AlliesCursorStart(int cur) {
     if (!Enabled() || (!NetplayConfigured() && !CoopWorldsApart())) {
         return cur; // (alone: retail's)
     }
-    const int  player = TownAlliesPicker();
-    const bool town = mode != kDungeonMode;
-    const int  plays = town ? TownAlliesPlays(player - 1) : cur;
+    const coop::PlayerNum player = TownAlliesPicker();
+    const bool            town = mode != kDungeonMode;
+    const int             plays = town ? TownAlliesPlays(player.slot()) : cur;
     // DC_COOP_MUTATE=allies_cursor_game (twin): the game's cur_chara, as before (Toan in a town).
     const int  start = plays >= 0 && plays <= 5 && !Mutated("allies_cursor_game") ? plays : cur;
 
     std::fprintf(stderr, "coop-allies: player %d's Allies page opens on member %d (%s) (the game's %d), player %d's member %d, in %s, on player %d's copy%s at link tick %lld\n",
-                 player, start, start >= 0 && start <= 5 ? kNames[start] : "none", cur, player, Member(player - 1), town ? "town" : "a dungeon",
+                 player.n(), start, start >= 0 && start <= 5 ? kNames[start] : "none", cur, player.n(), Member(player.slot()), town ? "town" : "a dungeon",
                  CoopWorldsApart() ? coop::OwnPlayer().n() : coop::LinkPlayer().n(), CoopWorldsApart() ? " (apart)" : "", (long long) NetplayLinkTick());
     return start;
 }
 
-void TownAlliesApply(int player, int chara) {
-    const int  p = player - 1;
-    SoundOwner sound(player);
-
-    if (p < 0 || p >= kMaxPlayers || chara < 0 || chara > 5) {
+void TownAlliesApply(coop::MaybePlayer who, int chara) {
+    if (who.none() || chara < 0 || chara > 5) {
         return;
     }
+    const coop::PlayerNum player = who.get();
+    const int             p = player.slot();
+    SoundOwner            sound(player.n());
+
     // The member another player holds is asked for (a trade), as the Select ring and the dungeon's page ask: apart across zones
     // (ApartAsk), together in the game's Yes/No popup (StepSwapQuestion, in a town too).
     int holder = -1;
@@ -2263,18 +2266,18 @@ void TownAlliesApply(int player, int chara) {
     }
     if (CoopWorldsApart() ? chara == ApartOtherMember() : holder >= 0) {
         if (CoopWorldsApart() || (p <= 1 && holder <= 1) || !Mutated("trade_two_only")) { // (coop-six6: players 3-6 too)
-            std::fprintf(stderr, "coop-allies: player %d asks for member %d (%s), player %d's, in town: a trade\n", player, chara, kNames[chara],
+            std::fprintf(stderr, "coop-allies: player %d asks for member %d (%s), player %d's, in town: a trade\n", player.n(), chara, kNames[chara],
                          CoopWorldsApart() ? TradePeer() : holder + 1);
             AskSwap(p, chara);
             return;
         }
         // (players past 2 have no trade question of their own yet: the members' refusal, said)
-        std::fprintf(stderr, "coop-allies: player %d's pick of member %d refused: player %d holds it (no trade with them yet)\n", player, chara, holder + 1);
+        std::fprintf(stderr, "coop-allies: player %d's pick of member %d refused: player %d holds it (no trade with them yet)\n", player.n(), chara, holder + 1);
         MemberRefused(p, chara, MemberWhy::kPage);
         return;
     }
     if (!TownAlliesArmed(chara)) {
-        std::fprintf(stderr, "coop-allies: player %d's pick of member %d refused: no weapon equipped\n", player, chara);
+        std::fprintf(stderr, "coop-allies: player %d's pick of member %d refused: no weapon equipped\n", player.n(), chara);
         MemberRefused(p, chara, MemberWhy::kPage);
         return;
     }
@@ -2284,7 +2287,7 @@ void TownAlliesApply(int player, int chara) {
         MemberRefused(p, chara, MemberWhy::kPage);
         return;
     }
-    std::fprintf(stderr, "coop-allies: player %d plays member %d (%s) in town at link tick %lld\n", player, chara, kNames[chara], (long long) NetplayLinkTick());
+    std::fprintf(stderr, "coop-allies: player %d plays member %d (%s) in town at link tick %lld\n", player.n(), chara, kNames[chara], (long long) NetplayLinkTick());
 }
 
 namespace {
@@ -2380,15 +2383,16 @@ bool ReviveFreeGetUp() {
     return dc::platform::ConfigGet().debug_mode || Mutated("getup_always");
 }
 
-void ReviveTestCross(int player) {
-    if (player >= 1 && player <= kMaxPlayers) {
-        g_revive_test_cross[player - 1] = true;
+void ReviveTestCross(coop::MaybePlayer player) {
+    if (player.has()) {
+        g_revive_test_cross[player.get().slot()] = true;
     }
 }
 
-int ReviveNoneFrames(int player) {
-    return player >= 1 && player <= kMaxPlayers ? g_revive_none[player - 1] : 0;
+int ReviveNoneFrames(coop::MaybePlayer player) {
+    return player.has() ? g_revive_none[player.get().slot()] : 0;
 }
+
 
 void ReviveNoneTick() {
     for (int &frames : g_revive_none) {

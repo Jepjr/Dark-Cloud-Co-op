@@ -557,7 +557,7 @@ bool StepDown() {
         }
 
         if (tick == 180) { // coop-revive2: the reviver's Cross, 30 ticks after the down
-            ReviveTestCross(p2 ? 2 : 1);
+            ReviveTestCross(p2 ? coop::PlayerNum{2} : coop::kHost); // sixlint: the revive test hook's two players (DC_COOP_REVIVETEST: 1P or 2P)
             std::printf("coop-debug: revivetest: %dP presses Cross\n", p2 ? 2 : 1);
         }
 

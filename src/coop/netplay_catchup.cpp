@@ -732,7 +732,7 @@ void EnterLockstep(std::int64_t join) {
     // coop-arrivalfull: the arriver's arrival on the floor, from its start, on both copies (the one there first plays on).
     if (g_link.arrival_walk.has()) {
         // (coop-b4arrive: a cut one goes on from the last blob's word, alike on both copies)
-        coop::ArrivalWalkStart(g_link.arrival_walk.n(), g_link.arrival_cut, std::max(g_catch.entrance_from, 0));
+        coop::ArrivalWalkStart(g_link.arrival_walk, g_link.arrival_cut, std::max(g_catch.entrance_from, 0));
         g_link.arrival_walk = coop::MaybePlayer{};
         g_link.arrival_cut = false;
     }
@@ -744,7 +744,7 @@ void EnterLockstep(std::int64_t join) {
         int                         plan[2] = {0, 0};
 
         coop::EntrancePlan(arrivals, 2, 2, plan);
-        coop::EntranceWalkStart(g_link.entrance_walk.n(), plan[1] >= 2 ? plan[1] : 2, g_link.entrance_gap, g_link.source.n());
+        coop::EntranceWalkStart(g_link.entrance_walk, plan[1] >= 2 ? plan[1] : 2, g_link.entrance_gap, g_link.source);
         g_link.entrance_walk = coop::MaybePlayer{};
     }
     JoinStateTaken(join); // coop-p2skin: a catch-up join's replay showed nothing (NetplayCatchingUp)
@@ -776,7 +776,7 @@ void EnterLockstep(std::int64_t join) {
         // its own screen is black through it), on both copies on one tick (the walk ends on the same link tick); no walk: from here.
         static const bool after_walk = TestEnv("DC_COOP_SHOT_AFTER_WALK") != nullptr;
 
-        if (after_walk && coop::ArrivalWalkPlayer() != 0) {
+        if (after_walk && coop::ArrivalWalkPlayer().has()) {
             g_shot_walk_after = shot_after;
         } else {
             g_shot_due = join + shot_after;

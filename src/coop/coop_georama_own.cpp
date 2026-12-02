@@ -2383,7 +2383,7 @@ static void PlayerGeoramaTick(int player) {
     }
 
     // coop-georamaring: what her ring holds is the ring's (its Select that shut it, her presses under it), never her Georama's
-    std::uint16_t pressed = pad.buttons & ~g_own.prev & ~coop::RingHold(GeoramaStepPlayer());
+    std::uint16_t pressed = pad.buttons & ~g_own.prev & ~coop::RingHold(coop::PlayerFromWire(GeoramaStepPlayer()));
 
     g_own.prev = pad.buttons;
 

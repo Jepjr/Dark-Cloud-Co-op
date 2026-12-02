@@ -1334,7 +1334,7 @@ bool StarHostReady() {
     // memory of the record (not in the state set), so a player taken back in it had none and the copies parted (OUT OF SYNC 33 ticks after
     // its join, player 1's walk-in still playing on the group's copies). Its own entrance it played on its own copy as it arrived; it is
     // taken back as the floor's entrance is over. DC_WORLDS_MUTATE=star_back_in_walk (twin): during them, as before.
-    const bool floor_quiet = mode != GAME_MODE_DUNGEON || Mutated("star_back_in_walk") || (coop::ArrivalWalkPlayer() == 0 && !coop::FloorIntro());
+    const bool floor_quiet = mode != GAME_MODE_DUNGEON || Mutated("star_back_in_walk") || (coop::ArrivalWalkPlayer().none() && !coop::FloorIntro());
 
     return !SceneHere() && !BusyHere() && (mode != GAME_MODE_EDIT || walks) && floor_quiet;
 }
@@ -10498,7 +10498,7 @@ bool CallFree() {
     // box. (Apart its pause and floor ring are player 1's places on its copy, coop_pause, coop_wheel.) DC_WORLDS_MUTATE=call_over_own_ui
     // (twin): asked over them, as before.
     if (g_state.apart && !Mutated("call_over_own_ui") &&
-        (coop::PlayerInMenu(Self()) || CoopTownWalkerPaused(Self()) || coop::OwnRingOpen(Self()) || coop::PausePlayer(1) || coop::PausePlayer(Self()) ||
+        (coop::PlayerInMenu(Self()) || CoopTownWalkerPaused(Self()) || coop::OwnRingOpen(coop::PlayerFromWire(Self())) || coop::PausePlayer(1) || coop::PausePlayer(Self()) ||
          (mode == GAME_MODE_DUNGEON && coop::PlayerWheelOpen()))) {
         return false;
     }
@@ -13440,7 +13440,7 @@ bool ReadyPlayerFree(int player, const char **why) {
             *why = "a pause";
             return false;
         }
-        if (coop::OwnRingOpen(player)) {
+        if (coop::OwnRingOpen(coop::PlayerFromWire(player))) {
             *why = "a ring";
             return false;
         }
