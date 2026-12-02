@@ -117,7 +117,7 @@ bool TargetPoseOf(int player, float *pos, float *heading, int *since_attack, int
     // twin): the seats' bodies never, as before wave 2d)
     const int slot = PlayerSlot(player);
 
-    if (!Enabled() || !BodySlotPlays(slot) || (NetplaySeatPlays(player) && Mutated("bodies_two_only"))) {
+    if (!Enabled() || !BodySlotPlays(slot) || (NetplaySeatPlays(coop::PlayerFromWire(player)) && Mutated("bodies_two_only"))) {
         return false;
     }
     const Partner &body = g_bodies[slot];

@@ -1495,7 +1495,7 @@ void ReceiveAck(const Ack &ack) {
         // member holds it)
         const int p = (int) ack.player;
 
-        if (!g_link.player.host() && g_link.hostless != 0 && p >= 2 && p <= coop::kMaxPlayers && (g_link.hostless & CopyBit(p)) != 0) {
+        if (!g_link.player.host() && g_link.hostless != 0 && p >= 2 && p <= coop::kMaxPlayers && (g_link.hostless & CopyBit(coop::PlayerFromWire(p))) != 0) {
             for (int i = 0; i < kChunks / 32; i++) {
                 std::uint32_t all = ~0u;
 

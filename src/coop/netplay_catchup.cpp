@@ -811,7 +811,7 @@ void EnterLockstep(std::int64_t join) {
         }
 
         // (the host back into its host-less group, H5: the group and itself; it played alone through its catch-up, its own set)
-        CopiesSet(g_link.player.host() && hostless_back != 0 ? (std::uint8_t) (hostless_back | CopyBit(1)) : CopiesAt(join), join);
+        CopiesSet(g_link.player.host() && hostless_back != 0 ? (std::uint8_t) (hostless_back | CopyBit(coop::kHost)) : CopiesAt(join), join);
         // (twin DC_NETPLAY_MUTATE=members_due_dropped_at_j: the changes due past J forgotten, as the last blob's one word missed them)
         if (NetplayMutated("members_due_dropped_at_j")) {
             MembersForgetDue();
@@ -821,7 +821,7 @@ void EnterLockstep(std::int64_t join) {
         g_link.newest = live - 1;
         std::fprintf(stderr, "netplay: star: this copy (player %d) joins the group's lockstep at tick %lld by catch-up: the copies %02x, its own pads from tick %lld\n",
                      g_link.player.n(), (long long) join, (unsigned) MembersNow(), (long long) live);
-        if ((MembersNow() & CopyBit(g_link.player.n())) == 0) {
+        if ((MembersNow() & CopyBit(g_link.player)) == 0) {
             std::fprintf(stderr, "netplay: members: this copy (player %d) is not in the set at its J %lld (%02x): its join's command never came in its replay\n",
                          g_link.player.n(), (long long) join, (unsigned) MembersNow());
         }
@@ -969,7 +969,7 @@ void EnterLockstep(std::int64_t join) {
     }
     CoopWorldsBagDump("lockstep"); // coop-p2toan: whose bags the join left (DC_WORLDS_TEST_BAGDUMP)
     NetplayTestLockstep(join);     // coop-fx51b (tests)
-    std::snprintf(g_link.status, sizeof g_link.status, "Linked as %s (player %d)", NetplayShownName(g_link.player.n()).c_str(), g_link.player.n());
+    std::snprintf(g_link.status, sizeof g_link.status, "Linked as %s (player %d)", NetplayShownName(g_link.player).c_str(), g_link.player.n());
     g_link.source = coop::kHost; // coop-localfix2: the catch-up is done; the host's again (both copies alike, on this tick)
     g_link.arriving = false;
     // coop-replayseats: the replay's copy set ends with the replay; the live set from here (it stayed the last recorded one, the joiner's

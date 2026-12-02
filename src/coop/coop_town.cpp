@@ -381,7 +381,7 @@ int TalkSlotOf() {
 
 // A talker's agreed pad: player 2's by its port (as before), players 3-6 by their number.
 bool TalkerPad(int player, InputPadState &out) {
-    return NetplayPlayerHasPort(player) ? NetplayPad(player - 1, out) : NetplayPlayerPad(player, out);
+    return NetplayPlayerHasPort(coop::PlayerFromWire(player)) ? NetplayPad(player - 1, out) : NetplayPlayerPad(coop::PlayerFromWire(player), out);
 }
 
 // The record this copy's own screen shows (its view and talk camera): players 3-6 their own, else player 2's.
@@ -2109,7 +2109,7 @@ void IndoorDebugLog() {
     InputPadState routed = Pad2();
     InputPadState synced = {};
 
-    NetplayPlayerPad(2, synced);
+    NetplayPlayerPad(coop::PlayerNum{2}, synced);
     std::printf("coop-debug: drawn eye (%.0f %.0f %.0f) ref (%.0f %.0f %.0f) from %s\n", g_drawn_eye[0], g_drawn_eye[1], g_drawn_eye[2], g_drawn_ref[0], g_drawn_ref[1], g_drawn_ref[2], g_town_view.own ? "her camera" : "the game's");
     std::printf("coop-debug: indoors %s p1 (%.1f %.1f %.1f) p2 (%.1f %.1f %.1f) motion %d stick (%.2f %.2f) pad %d %d synced %d %d room mode %d marker %d eye (%.0f %.0f %.0f)\n",
                 EdInteriorName, toan[0], toan[1], toan[2], CurTown().pos[0], CurTown().pos[1], CurTown().pos[2], CurTown().motion, g_indoor.stick[0], g_indoor.stick[1],
@@ -2444,7 +2444,7 @@ static int SkinSlot() {
 // review-1123-fold-fable). The one test every per-body loop of the town reads.
 static bool TownBodyPlays(int player) {
     // (coop-stayer36b step 3: the pair partner's body, player 2's unless another linked first; every other player's by the copies)
-    return (player == NetplayPairPartner() && NetplayPairPartnerIn()) || NetplaySeatPlays(player); // (coop-starleave: out of the set, gone)
+    return (player == NetplayPairPartner() && NetplayPairPartnerIn()) || NetplaySeatPlays(coop::PlayerFromWire(player)); // (coop-starleave: out of the set, gone)
 }
 
 // coop-samerules: the side of a door town body slot (1-5) last stepped on, its walker's own (Town::indoor; R3 S7b: player 2's
@@ -3380,7 +3380,7 @@ bool CoopTownWalkerTakesDoors(int player) {
 static bool CoopTownWalkerDoorPad(int player, InputPadState &pad) {
     // (a walker in play here: the pair partner, or a seat the copies play; player 2's door read the link's port 1 whatever played, its pad at
     // rest when she was not there)
-    return CoopTownWalkerTakesDoors(player) && player >= 2 && TownBodyPlays(player) && NetplayRoutedPadOf(player, pad);
+    return CoopTownWalkerTakesDoors(player) && player >= 2 && TownBodyPlays(player) && NetplayRoutedPadOf(coop::PlayerFromWire(player), pad);
 }
 
 // R3 S7b: walker player's door press this tick (its own pad's Cross going down), when it may start one (CoopWorldsWalkerMayStart), with its
@@ -4457,7 +4457,7 @@ static bool PartnerStepOfPair() {
         // (player 2's body, a seat's now, put away on every copy while player 2 does not play: the host had it loaded from the game's start
         // when it was the partner, player 3's copy none, so at player 2's join one kept a stale place and the other loaded it afresh)
         coop::BodyScope two(coop::PlayerSlot(2)); // (R3 S11, by number: player 2's slot 1, a seat's while another is the partner)
-        if (!NetplaySeatPlays(2) && (CurTown().loaded >= 0 || CurTown().visible)) { // pair: (above)
+        if (!NetplaySeatPlays(coop::PlayerNum{2}) && (CurTown().loaded >= 0 || CurTown().visible)) { // pair: (above)
             std::printf("coop: player 2's town body put away: player %d is the pair partner, player 2 plays no seat here\n", NetplayPairPartner());
             CurTown().loaded = -1;
             CurTown().visible = false;
@@ -5722,7 +5722,7 @@ void HerTalkStateFresh() {
 // CoopMessagesFastFor). The room's or town's window it was made from runs at the shared speed (player 1's). A window showing its text
 // whole for now (rate 0, a Cross or a choice prompt) keeps that till retail sets it back from the rate set here.
 void TalkWindowRate(ClsMes &window, int player) {
-    const float rate = CoopMessagesFastFor(player) ? 0.6f : 0.3f;
+    const float rate = CoopMessagesFastFor(coop::PlayerFromWire(player)) ? 0.6f : 0.3f;
 
     if (window.text_rate == window.text_rate_set) {
         window.text_rate = rate;
@@ -6228,7 +6228,7 @@ int CoopTownEventMotion(CCharacter *character, int motion, bool *over) {
 // are player 2's (edit_in's rooms: players 3-6 have none till wave 4).
 bool CoopTownTalkerPlays(int player) {
     // (coop-foldwalk: every walker whose town body plays here, TownBodyPlays; one in the lockstep's seats while its copy plays too)
-    return TownBodyPlays(player) && (!NetplaySeatPlays(player) || (!Mutated("talk_partner_only") && NetplayCopyPlays(player)));
+    return TownBodyPlays(player) && (!NetplaySeatPlays(coop::PlayerFromWire(player)) || (!Mutated("talk_partner_only") && NetplayCopyPlays(coop::PlayerFromWire(player))));
 }
 
 int CoopTownTalkers() {
@@ -9248,9 +9248,9 @@ static void DoorNotesStep() {
     for (int player = 1; player <= kMaxPlayers; player++) {
         InputPadState pad{};
 
-        if (NetplayPlayerHasPort(player)) {
+        if (NetplayPlayerHasPort(coop::PlayerFromWire(player))) {
             NetplayPad(player - 1, pad);
-        } else if (!NetplayPlayerPad(player, pad)) {
+        } else if (!NetplayPlayerPad(coop::PlayerFromWire(player), pad)) {
             continue;
         }
         coop::StepTownNote(player, pad, true);
@@ -10201,7 +10201,7 @@ static void TownWalkerStep(int player, bool stand) {
     coop::BodyScope scope(player - 1);
     const int       slot = player - 1;
     const int       chara = TownBodyMember(slot); // (coop-foldwalk: the members' table, player 2's TownMember too)
-    const bool      port = NetplayPlayerHasPort(player); // (a game port's walker: player 2, the routed pad 1 and its camera, couch too)
+    const bool      port = NetplayPlayerHasPort(coop::PlayerFromWire(player)); // (a game port's walker: player 2, the routed pad 1 and its camera, couch too)
 
     CurTown().visible = false;
     CurTown().stood = false; // coop-samerules: its presence is its step's own mark (TownBodyPresent), as player 2's
@@ -10250,7 +10250,7 @@ static void TownWalkerStep(int player, bool stand) {
     if (port) {
         pad = Pad2(); // pair: the second game port's pad (NetplayPlayerHasPort)
     } else {
-        NetplayPlayerPad(player, pad);
+        NetplayPlayerPad(coop::PlayerFromWire(player), pad);
     }
     // coop-gatepopup test hook (DC_WORLDS_TEST_QUESTION_STICK=1, every copy): its stick held right while a door's call is open (coop-foldwalk:
     // every walker's).
@@ -10388,7 +10388,7 @@ static void StepTownWalkers(bool stand = false, bool her_walk = false) {
         // (R3 S2b: every pair partner by its prologue; pair_prologue_two_only's twin: past player 2 by the link, as before)
         const bool partner_walks = player == partner && (partner == 2 ? her_walk
                                        : (!Mutated("pair_prologue_two_only") ? her_walk : NetplayLinkUp()) && !NetplayMutated("pair_partner_stands")); // pair: (PartnerStep's)
-        if (!TownBodyPlays(player) || !(NetplaySeatPlays(player) || (partner_walks && !Mutated("walk_fold_skip_two")))) {
+        if (!TownBodyPlays(player) || !(NetplaySeatPlays(coop::PlayerFromWire(player)) || (partner_walks && !Mutated("walk_fold_skip_two")))) {
             continue;
         }
         TownWalkerStep(player, stand);
@@ -10432,7 +10432,7 @@ static void TownTrace(int player) {
     std::fprintf(stderr, "town-trace: tick %lld player %d shown %d at (%.2f %.2f %.2f) facing %.3f motion %d indoor %d drawn %d present %d stood %d copyset %d copy p%d loaded %d map %d seatplays %d\n",
                  (long long) NetplayLinkTick(), player, walker.visible ? 1 : 0, walker.pos[0], walker.pos[1], walker.pos[2], facing[1],
                  walker.body != nullptr ? walker.body->motion_no : -1, TownBodyIndoor(slot) ? 1 : 0, g_town_draws[slot], TownBodyPresent(slot) ? 1 : 0,
-                 walker.stood ? 1 : 0, NetplayCopyPlays(player) ? 1 : 0, coop::LinkPlayer().n(), walker.loaded, walker.map, TownBodyPlays(player) ? 1 : 0);
+                 walker.stood ? 1 : 0, NetplayCopyPlays(coop::PlayerFromWire(player)) ? 1 : 0, coop::LinkPlayer().n(), walker.loaded, walker.map, TownBodyPlays(player) ? 1 : 0);
     g_town_draws[slot] = 0;
 }
 
@@ -12441,7 +12441,7 @@ static TownWalker *FisherWalker(int k) {
     if (k == g_town_owner) {
         return k >= 1 ? &TownOf(k + 1) : &CurTown(); // (R3 S11 town: the owner's own walker, player k + 1)
     }
-    if (k >= 2 && k < kMaxPlayers && !Mutated("fisher_props_seats_off") && NetplaySeatPlays(k + 1) && g_towns[k].body != nullptr) {
+    if (k >= 2 && k < kMaxPlayers && !Mutated("fisher_props_seats_off") && NetplaySeatPlays(coop::PlayerFromWire(k + 1)) && g_towns[k].body != nullptr) {
         return &g_towns[k];
     }
     return nullptr;
@@ -15449,8 +15449,8 @@ bool CoopTownBecomePartner(const float *toan, float yaw) {
 void CoopTownSyncApply() {
     // coop-stayer36b (step 3): the pair partner's body, whoever it is (its own slot): a stayer merge from player 3 loaded "her" partner into
     // player 2's slot 1, unloaded now player 2 is no partner there (an access violation in its model set's load)
-    if (g_town_sync.partner >= 2 && g_town_sync.partner <= coop::kMaxPlayers) {
-        NetplayPairPartnerTake(g_town_sync.partner); // (a star joiner's: the host's partner for the link's life)
+    if (const coop::MaybePlayer partner = coop::PlayerFromWire(g_town_sync.partner); partner.joiner()) {
+        NetplayPairPartnerTake(partner); // (a star joiner's: the host's partner for the link's life)
         NetplayGoneTake((std::uint8_t) g_town_sync.gone); // coop-starleave: and who is gone
     }
     coop::BodyScope pair(coop::BodySlotOf(g_town_sync.partner >= 2 && g_town_sync.partner <= coop::kMaxPlayers ? g_town_sync.partner : NetplayPairPartner()));
@@ -16832,7 +16832,7 @@ TownWalker *WalkerFor(int index) {
     }
     // coop-six5 (N7): a player 3-6 in play (a star copy's or a test seat's) walks its own town body, slot index (player index + 1): its fishing
     // and its own events step on it. DC_COOP_MUTATE=fisher_seats_off (twin): none, as before.
-    const bool plays = Mutated("walker_seats_only") ? NetplaySeatPlays(index + 1) : TownBodyPlays(index + 1);
+    const bool plays = Mutated("walker_seats_only") ? NetplaySeatPlays(coop::PlayerFromWire(index + 1)) : TownBodyPlays(index + 1);
 
     if (index >= 2 && index < coop::kMaxPlayers && !Mutated("fisher_seats_off") && plays && g_towns[index].body != nullptr) {
         return &g_towns[index];

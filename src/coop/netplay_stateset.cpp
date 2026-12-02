@@ -1140,7 +1140,7 @@ template <class F> void ForCopyPeers(F fn) {
     for (int k = 0; k < kNetSocketPeers; k++) {
         const int player = g_link.peers[k].player.n();
 
-        if (k == 0 || (player != 0 && (MembersNow() & CopyBit(player)) != 0)) {
+        if (k == 0 || (player != 0 && (MembersNow() & CopyBit(coop::PlayerFromWire(player))) != 0)) {
             PeerScope scope(k);
 
             fn(k);
@@ -1714,7 +1714,7 @@ bool StateSetApplyCore(const std::vector<unsigned char> &unpacked, std::string &
         if (every || k == partner_slot) {
             BodyBuffersPut(coop::g_bodies[k], own[k]);
         }
-        if (k >= 2 && NetplaySeatPlays(k + 1)) { // (the 3+3 test reads it: each seat's buffers this copy's own after the set)
+        if (k >= 2 && NetplaySeatPlays(coop::PlayerFromWire(k + 1))) { // (the 3+3 test reads it: each seat's buffers this copy's own after the set)
             const bool kept = coop::g_bodies[k].pack == own[k].pack && coop::g_bodies[k].model == own[k].model && coop::g_bodies[k].chara == own[k].chara;
 
             std::fprintf(stderr, "netplay: state set at tick %lld: player %d's body buffers %s\n", (long long) g_link.tick, k + 1,

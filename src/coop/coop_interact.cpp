@@ -1176,7 +1176,7 @@ bool StepAtlaFx() {
         // holds the opener kAtlaFadeTicks more, so the press, and its release, never reach her walk, where Circle locks on and
         // turns her as it is let go)
         if (!hang && g_atla->fading == 0) {
-            if (NetplayLinkUp() && !NetplayPlayerPressed(2, kInputCross | kInputCircle)) {
+            if (NetplayLinkUp() && !NetplayPlayerPressed(coop::PlayerNum{2}, kInputCross | kInputCircle)) {
                 return true;
             }
             g_atla->fading = kAtlaFadeTicks;

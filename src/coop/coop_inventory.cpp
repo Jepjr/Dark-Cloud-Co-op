@@ -858,7 +858,7 @@ bool Elsewhere(int player);
 Send SendItem(int from, int item) {
     SoundOwner  sound(from); // coop-menuse: the sender's refuse
     const int   to = SendReceiver(from);
-    std::string to_name = Mutated("send_two_names") ? kPlayerNames[from == 1 ? 1 : 0] : NetplayShownName(to);
+    std::string to_name = Mutated("send_two_names") ? kPlayerNames[from == 1 ? 1 : 0] : NetplayShownName(coop::PlayerFromWire(to));
 
     if (!OwnBags() || from < 1 || from > kMaxPlayers) {
         return Send::kOff;
@@ -873,7 +873,7 @@ Send SendItem(int from, int item) {
 
     if (!BagItem(item) || StoryItem(item)) {
         SndSePlay(MENU_SOUND_REFUSE, -1, 0);
-        Notice(Name(item) + " stays with " + NetplayShownName(1)); // (D8: the story's owner, player 1, by name)
+        Notice(Name(item) + " stays with " + NetplayShownName(coop::kHost)); // (D8: the story's owner, player 1, by name)
         std::printf("coop-inv: send P%d->P%d item %d refused: a story item\n", from, to, item);
         return Send::kStory;
     }
@@ -1012,7 +1012,7 @@ int SendReceiver(int sender) {
 // that view, which the apart slot sync carries for players 1 and 2 alone (a later player's bag only from its own copy): player 1's send to
 // player 3 apart never reached player 3. DC_COOP_MUTATE=give_elsewhere_mirror (twin): written here, as before.
 bool Elsewhere(int player) {
-    return (NetplayLinkUp() || CoopWorldsApart()) && coop::LinkPlayer() != coop::PlayerFromWire(player) && !NetplayCopyPlays(player) && !NetplaySeatInSession(player) &&
+    return (NetplayLinkUp() || CoopWorldsApart()) && coop::LinkPlayer() != coop::PlayerFromWire(player) && !NetplayCopyPlays(coop::PlayerFromWire(player)) && !NetplaySeatInSession(coop::PlayerFromWire(player)) &&
            !Mutated("give_elsewhere_mirror");
 }
 
@@ -1032,11 +1032,11 @@ int SessionPlayers(int out[kMaxPlayers]) {
     for (int p = 1; p <= kMaxPlayers; p++) {
         // coop-six: every test seat in the session; coop-six5 (M5): and every player 3-6 with a copy of its own in the lockstep (a star copy).
         // DC_COOP_MUTATE=session_seats_only (twin): the test seats alone, as before.
-        const bool before = NetplayPlayerHasPort(p) || NetplaySeatInSession(p) || (NetplayCopyPlays(p) && !Mutated("session_seats_only")); // (unlinked: the game's two ports)
+        const bool before = NetplayPlayerHasPort(coop::PlayerFromWire(p)) || NetplaySeatInSession(coop::PlayerFromWire(p)) || (NetplayCopyPlays(coop::PlayerFromWire(p)) && !Mutated("session_seats_only")); // (unlinked: the game's two ports)
 
-        const bool joined = NetplayPlayerInGame(p) && (NetplayPlayerHasPort(p) || !Mutated("session_seats_only")); // (its twin: players past the ports none)
+        const bool joined = NetplayPlayerInGame(coop::PlayerFromWire(p)) && (NetplayPlayerHasPort(coop::PlayerFromWire(p)) || !Mutated("session_seats_only")); // (its twin: players past the ports none)
 
-        if (game ? joined || NetplaySeatInSession(p) : before) {
+        if (game ? joined || NetplaySeatInSession(coop::PlayerFromWire(p)) : before) {
             out[count++] = p;
         }
     }
@@ -1057,7 +1057,7 @@ int SessionPlayers(int out[kMaxPlayers]) {
 
 // The name a player's profile shows (the lobby's, as the join notices name it), "P<n>" when it has none: draw only.
 std::string ShownName(int player) {
-    std::string name = NetplayPlayerName(player); // (coop-samerules: the one name rule, test seats too)
+    std::string name = NetplayPlayerName(coop::PlayerFromWire(player)); // (coop-samerules: the one name rule, test seats too)
 
     return name.empty() ? "P" + std::to_string(player) : name;
 }
@@ -1785,7 +1785,7 @@ void InventoryTestSeatSlot(int player) {
             item = colon != nullptr && (comma == nullptr || colon < comma) ? std::atoi(colon + 1) : (int) ITEM_BREAD;
         }
     }
-    if (item < 0 || (player >= 2 && player != NetplayPairPartner() && !NetplaySeatPlays(player)) || OwnBagOf(player) == nullptr) { // (coop-stayer36c)
+    if (item < 0 || (player >= 2 && player != NetplayPairPartner() && !NetplaySeatPlays(coop::PlayerFromWire(player))) || OwnBagOf(player) == nullptr) { // (coop-stayer36c)
         return;
     }
     P2Bag &bag = *OwnBagOf(player);
@@ -1808,10 +1808,10 @@ void InventoryTestSeed() {
 
     // coop-sendtarget: the test seat's bag (DC_COOP_TEST_SEATS), every copy alike: the party's size, empty or full of Bread.
     for (int p = 3; p <= kMaxPlayers && status != nullptr; p++) { // coop-six: every test seat's
-        if (!NetplaySeatInSession(p)) {
+        if (!NetplaySeatInSession(coop::PlayerFromWire(p))) {
             continue;
         }
-        const bool full = NetplaySeatFull(p);
+        const bool full = NetplaySeatFull(coop::PlayerFromWire(p));
         P2Bag     &bag = g_more[p - 1];
 
         bag = P2Bag{};
@@ -2840,7 +2840,7 @@ P2Bag &MoreBag(int p) {
 // (twin): made at first use, as before.
 void MoreBagsMadeForPlaying() {
     for (int p = 2; p < kMaxPlayers && !Mutated("bags_made_at_use"); p++) {
-        if (!g_more[p].seeded && NetplayPlayerInCopies(p + 1) && SaveData != nullptr) {
+        if (!g_more[p].seeded && NetplayPlayerInCopies(coop::PlayerFromWire(p + 1)) && SaveData != nullptr) {
             MoreBag(p);
         }
     }
@@ -2889,7 +2889,7 @@ COOP_SHARED_SUM(g_more, MoreSum);
 
 // Player p+1's bag (p 2 up) as the checksum reads it, when its copy plays in the lockstep (the copy set at this tick, every copy's alike).
 void MoreBagBytes(int p, std::vector<unsigned char> &bytes) {
-    if (!NetplayPlayerInCopies(p + 1) || SaveData == nullptr) {
+    if (!NetplayPlayerInCopies(coop::PlayerFromWire(p + 1)) || SaveData == nullptr) {
         return;
     }
     const P2Bag &more = g_more[p];
@@ -3191,7 +3191,7 @@ void BagSizeTestTick() {
                 std::fprintf(stderr, "coop-inv: test: at link tick %lld (player %d's copy) item %d: P1 holds %d (%d/%d), P2 holds %d (%d/%d)\n", now,
                              coop::LinkPlayer().n(), id, Held(p1, id), Carried(p1), p1.num, Held(p2, id), Carried(p2), p2.num);
                 for (int p = 3; p <= kMaxPlayers; p++) { // coop-sendtarget, coop-six: every test seat's bag too
-                    if (!NetplaySeatInSession(p) && !NetplayCopyPlays(p)) { // (coop-six5 M5: a star copy's too)
+                    if (!NetplaySeatInSession(coop::PlayerFromWire(p)) && !NetplayCopyPlays(coop::PlayerFromWire(p))) { // (coop-six5 M5: a star copy's too)
                         continue;
                     }
                     const ITEM_PACK &pn = *PlayerPack(status, p);
@@ -4693,7 +4693,7 @@ int FishPresent() {
         int bits = 0;
 
         for (int p = 1; p <= kMaxPlayers; p++) {
-            bits |= NetplayCopyPlays(p) ? 1 << (p - 1) : 0;
+            bits |= NetplayCopyPlays(coop::PlayerFromWire(p)) ? 1 << (p - 1) : 0;
         }
         if (bits != 0) {
             return bits;

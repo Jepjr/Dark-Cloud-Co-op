@@ -772,7 +772,7 @@ void FishTrace(int k) {
 // coop-six5 (N7): player k's agreed pad: players 1 and 2 by their port, as before; players 3-6 by their number (a port has two).
 // DC_COOP_MUTATE=slot_pad_ports (twin): by port alone, as before (players 3-6 read none).
 bool SlotPad(int k, InputPadState &out) {
-    return k >= 2 && !Mutated("slot_pad_ports") ? NetplayPlayerPad(k + 1, out) : NetplayPad(k, out);
+    return k >= 2 && !Mutated("slot_pad_ports") ? NetplayPlayerPad(coop::PlayerFromWire(k + 1), out) : NetplayPad(k, out);
 }
 
 // Player k's agreed pad into a pad of theirs (as the game's own is updated each tick).

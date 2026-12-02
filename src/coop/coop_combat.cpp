@@ -1878,7 +1878,7 @@ int HitBodySlot(int owner) {
     for (int slot = 1; slot < kMaxPlayers; slot++) {
         const Partner &body = g_bodies[slot];
 
-        if (body.visible && body.loaded_chara == owner && BodySlotPlays(slot) && !(NetplaySeatPlays(slot + 1) && Mutated("bodies_two_only"))) {
+        if (body.visible && body.loaded_chara == owner && BodySlotPlays(slot) && !(NetplaySeatPlays(coop::PlayerFromWire(slot + 1)) && Mutated("bodies_two_only"))) {
             return slot;
         }
     }
@@ -3808,7 +3808,7 @@ bool CombatInput(const InputPadState &live_pad, bool live_cross_pressed) {
                 // DC_COOP_MUTATE=send_partner_only (twin): its item used instead, as before.
                 if ((buttons & kInputSelect) != 0 && OwnBags() && !Mutated("send_partner_only")) {
                     SendItem(me, CurCombat().item);
-                } else if (!(NetplayCopyPlays(me) && !Mutated("keypick_p2_only") && OpenKeyPickFor(me, nullptr))) {
+                } else if (!(NetplayCopyPlays(coop::PlayerFromWire(me)) && !Mutated("keypick_p2_only") && OpenKeyPickFor(me, nullptr))) {
                     UseItem(CurCombat().item, true);
                 }
             } else if ((buttons & kInputSelect) != 0 && OwnBags()) {
@@ -4841,7 +4841,7 @@ namespace {
 // R3 S3 (r3-design.md 8, Lane A): player r may revive the player in the game's globals (the resident, ResidentPlayer): any other
 // player whose body plays here, the pair partner or a seat. DC_COOP_MUTATE=revive_two_only (twin): the seats never (as before six6).
 bool ReviverPlays(int r) {
-    return r != ResidentPlayer() && (r == NetplayPairPartner() || (NetplaySeatPlays(r) && !Mutated("revive_two_only")));
+    return r != ResidentPlayer() && (r == NetplayPairPartner() || (NetplaySeatPlays(coop::PlayerFromWire(r)) && !Mutated("revive_two_only")));
 }
 
 // Whether a player who may revive the resident stands on this floor (RevivePlayerStands: its body up, with life).
@@ -4854,7 +4854,7 @@ bool ReviverStands() {
         bool up = two.visible && two.down == 0;
 
         for (int r = 3; r <= kMaxPlayers && !up; r++) {
-            up = NetplaySeatPlays(r) && !Mutated("revive_two_only") && RevivePlayerStands(r);
+            up = NetplaySeatPlays(coop::PlayerFromWire(r)) && !Mutated("revive_two_only") && RevivePlayerStands(r);
         }
         return up;
     }
@@ -5001,7 +5001,7 @@ bool BodyPlays(int player) {
     // (coop-sixlintdown: by its body slot's one rule, BodySlotPlays; the twin's seats out)
     // (R3 S3: every player but the resident, whose body is the game's globals: it was players 2-6 by number)
     return player >= 1 && player <= kMaxPlayers && player != ResidentPlayer() && BodySlotPlays(PlayerSlot(player)) &&
-           !(NetplaySeatPlays(player) && Mutated("revive_two_only"));
+           !(NetplaySeatPlays(coop::PlayerFromWire(player)) && Mutated("revive_two_only"));
 }
 
 bool BodyDown(int player) {

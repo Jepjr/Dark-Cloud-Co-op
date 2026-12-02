@@ -395,7 +395,7 @@ struct WorldKept {
 // His agreed pad is the solo tick's now (NetplayAgreedPad), so a group of one opens as a linked group does.
 // DC_COOP_MUTATE=opener_pad_solo_world (twin): the world's pad alone, as before.
 static bool EngineAgreedPad(int player, InputPadState &out) {
-    return Mutated("opener_pad_solo_world") ? NetplayPlayerPad(player, out) : NetplayAgreedPad(player, out);
+    return Mutated("opener_pad_solo_world") ? NetplayPlayerPad(coop::PlayerFromWire(player), out) : NetplayAgreedPad(coop::PlayerFromWire(player), out);
 }
 
 // coop-bigchestp2: unlinked (apart, a host alone) the copy has no agreed pads (NetplayPlayerPad false: a zero pad, so her
@@ -706,7 +706,7 @@ static bool PresentRunsFor(int player, int active) {
     if (player == 1 || player == 2) { // sixlint: players 1 and 2 always have a copy (the pair's, or this one unlinked); 3-6 their star copy
         return true;
     }
-    return player >= 3 && player <= kMaxPlayers && NetplayCopyPlays(player) && !Mutated("present_p2_only") &&
+    return player >= 3 && player <= kMaxPlayers && NetplayCopyPlays(coop::PlayerFromWire(player)) && !Mutated("present_p2_only") &&
            (NowDngMap->events[active].kind != DNG_EVENT_ATRA || !Mutated("atla_p2_only")); // (coop-six6: Atlas too; twin atla_p2_only)
 }
 

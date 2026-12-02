@@ -1301,12 +1301,12 @@ bool coop::BodySlotPlays(int slot) {
     // (coop-stayer36c, same rules: the pair partner's body, whoever it is (coop-stayer36b3's NetplayPairPartner); every other player's by the copies)
     // (coop-starleave: the pair partner's body while its copy is in the set: a leaver's goes, as a seat's)
     return (slot == BodySlotOf(PairStepPlayer()) && (PairStepPlayer() != NetplayPairPartner() || NetplayPairPartnerIn())) ||
-           NetplaySeatPlays(slot + 1); // (R3 S11: player 1's walker of her walk-in too)
+           NetplaySeatPlays(coop::PlayerFromWire(slot + 1)); // (R3 S11: player 1's walker of her walk-in too)
 }
 
 // coop-stayer36c: a player's body plays here: player 1, the pair partner (player 2 unless another linked first) or a seat in the copies.
 bool coop::PlayerBodyPlays(int player) {
-    return player == 1 || (player == NetplayPairPartner() && NetplayPairPartnerIn()) || NetplaySeatPlays(player); // (coop-starleave)
+    return player == 1 || (player == NetplayPairPartner() && NetplayPairPartnerIn()) || NetplaySeatPlays(coop::PlayerFromWire(player)); // (coop-starleave)
 }
 
 // coop-stayer36c: the body a stayer merge's handover makes "the partner": a joiner's copy its own player's (the stayer is this copy), the host
@@ -1397,7 +1397,7 @@ void Walk() {
     }
     // Linked copies (game.netplay) both read the second player's pad as the two agreed on it.
     InputPadState linked;
-    InputPadState        pad = !partner_body ? (NetplayPlayerPad(me, linked) ? linked : InputPadState{}) : NetplayPad(1, linked) ? linked : InputGetPad(1);
+    InputPadState        pad = !partner_body ? (NetplayPlayerPad(coop::PlayerFromWire(me), linked) ? linked : InputPadState{}) : NetplayPad(1, linked) ? linked : InputGetPad(1);
     bool                 menu = partner_body && MenuHoldsPartner(pad); // coop-menus: P2's overlay holds the partner
     // coop-six6: a question that holds players 3-6 (the trade question asking or asked: CoopWorldsQuestionHolds) holds their body as it
     // holds hers (MenuHoldsPartner): it stands, its combat let go. DC_COOP_MUTATE=trade_two_only (twin): never.
@@ -1466,7 +1466,7 @@ void Walk() {
     // coop-p12sweep2: player 1's own ring steps once a tick with the pair partner's walk, whoever the pair partner is (it was player 2's body's
     // alone: with player 3 the host's pair partner his ring never stepped, his Select opened nothing). DC_COOP_MUTATE=ownwheels_slot_two (twin).
     if (Mutated("ownwheels_slot_two") ? partner_body : me == NetplayPairPartner()) {
-        if (InputPadState one; NetplayPlayerPad(1, one)) {
+        if (InputPadState one; NetplayPlayerPad(coop::kHost, one)) {
             StepPlayerWheel(one); // coop-wheelcrash: player 1's own ring (his Select, linked)
         }
     }
@@ -2492,7 +2492,7 @@ void coop::SeatMembersTick() {
     for (int k = 0; k < kMaxPlayers - 2; k++) {
         const int player = reverse ? kMaxPlayers - k : 3 + k;
 
-        if (NetplaySeatPlays(player) && Member(player - 1) < 0) {
+        if (NetplaySeatPlays(coop::PlayerFromWire(player)) && Member(player - 1) < 0) {
             SeatDefaultMember(player, "the lockstep's tick");
         }
     }
@@ -2989,7 +2989,7 @@ void coop::DrawEachBody(void (*draw)(bool pair, void *with), void *with) {
         draw(true, with);
     }
     for (int player = old ? 3 : 2; player <= kMaxPlayers; player++) {
-        if (NetplaySeatPlays(player) && (old || player != CoopWorldsGroupResident()) && (player != ResidentPlayer() || Mutated("resident_body_read"))) {
+        if (NetplaySeatPlays(coop::PlayerFromWire(player)) && (old || player != CoopWorldsGroupResident()) && (player != ResidentPlayer() || Mutated("resident_body_read"))) {
             BodyScope scope(PlayerSlot(player));
 
             draw(false, with);
@@ -3040,18 +3040,18 @@ void StepSeatBodies(bool playing) {
     // was stepped only as "the partner" (the default scope's slot 1) whoever the pair partner was. DC_COOP_MUTATE=step_partner_default
     // (twin): from player 3, as before.
     for (int player = Mutated("step_partner_default") ? 3 : 2; player <= kMaxPlayers; player++) {
-        if (NetplaySeatPlays(player) && player == CoopWorldsGroupResident()) {
+        if (NetplaySeatPlays(coop::PlayerFromWire(player)) && player == CoopWorldsGroupResident()) {
             // (R3 S9b: the game's player of its group: its body in the globals, neither stepped nor drawn. Its slot's record by number, not in a
             // scope: a scope of the resident's slot is the body-read lint's "resident's body", Jep 11-28)
             g_bodies[PlayerSlot(player)].visible = false;
-        } else if (NetplaySeatPlays(player)) {
+        } else if (NetplaySeatPlays(coop::PlayerFromWire(player))) {
             // coop-pairdesync (DCO-484's OUT OF SYNC, and every star join of a seat into a slot that held a body before): a seat coming into
             // the lockstep loads its body on the copies that had none in its slot (the joiner's, the others that never stepped it), but the
             // host of a pair's state kept the body its slot held (a fixture's partner, a player who left): no load there, its record went on
             // (its motion, its down) where every other copy's started fresh, and they parted within the first compare. Now every copy loads
             // it afresh on the tick the schedule brings it in. DC_COOP_MUTATE=seat_entry_keeps_body (twin): the held body kept, as before.
             // (its record's member kept: the load's own place rule, "loaded again on its floor", is then every copy's alike)
-            if (NetplaySeatEnters(player) && !Mutated("seat_entry_keeps_body")) {
+            if (NetplaySeatEnters(coop::PlayerFromWire(player)) && !Mutated("seat_entry_keeps_body")) {
                 g_seat_enters = player;
                 std::fprintf(stderr, "seats: player %d comes into the lockstep at link tick %lld: its body loads afresh on every copy\n", player,
                              (long long) NetplayLinkTick());

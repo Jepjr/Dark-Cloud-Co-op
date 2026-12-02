@@ -648,7 +648,7 @@ bool WalkerPushed(int player, int builder) {
         return false;
     }
     // pair: player 2 is in play whenever linked; players 3-6 by NetplaySeatPlays (netplay's 3-6 boundary, a seat's catch-up branch)
-    return player == NetplayPairPartner() || (!Mutated("georama_push_seats_off") && NetplaySeatPlays(player)); // (coop-stayer36c: the pair partner, not player 2 alone)
+    return player == NetplayPairPartner() || (!Mutated("georama_push_seats_off") && NetplaySeatPlays(coop::PlayerFromWire(player))); // (coop-stayer36c: the pair partner, not player 2 alone)
 }
 
 void UnderWalkers(int builder, const CMapParts **under) {
@@ -2335,7 +2335,7 @@ void CoopGeoramaBuildersTick() {
 
     PlayerGeoramaTick(pair);
     for (int player = kOwnPlayer; player <= coop::kMaxPlayers && !Mutated("georama_partner_only"); player++) {
-        if (player != pair && NetplaySeatPlays(player) && NetplayCopyPlays(player)) {
+        if (player != pair && NetplaySeatPlays(coop::PlayerFromWire(player)) && NetplayCopyPlays(coop::PlayerFromWire(player))) {
             PlayerGeoramaTick(player);
         }
     }
@@ -2374,7 +2374,7 @@ static void PlayerGeoramaTick(int player) {
                     g_own.editor.frame_pos[0], g_own.editor.frame_pos[2], g_own.editor.select_parts);
     }
 
-    if (!NetplayPlayerPad(GeoramaStepPlayer(), pad)) {
+    if (!NetplayPlayerPad(coop::PlayerFromWire(GeoramaStepPlayer()), pad)) {
         if (g_own.on) {
             End("closes (no player)");
         }

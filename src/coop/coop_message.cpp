@@ -301,7 +301,7 @@ void ApartNoticeHeard(int finder, int kind, int map_no, int id) {
     if (kind == 0 && Mutated("apart_atla_hud")) {
         char line[64];
 
-        std::snprintf(line, sizeof line, "%s found an Atla", NetplayShownName(finder).c_str()); // (main's line, naming the player)
+        std::snprintf(line, sizeof line, "%s found an Atla", NetplayShownName(coop::PlayerFromWire(finder)).c_str()); // (main's line, naming the player)
         NetplayShowNotice(line);
         std::fprintf(stderr, "coop-mes: p%d hears player %d's Atla %d apart: the top-left line (apart_atla_hud)\n", local, finder, id);
         return;
@@ -470,7 +470,7 @@ bool SystemMesCross(bool game_pad) {
     // coop-sixlintdown: its owner's Cross, players 1-6: a message of players 3-6's waited for player 1's (owner 2 or else 1).
     // DC_COOP_MUTATE=sysmes_owner_two (twin): player 2's or else player 1's, as before.
     const int  presser = Mutated("sysmes_owner_two") ? (owner == 2 ? 2 : 1) : owner; // sixlint: the twin's old pair
-    const bool pressed = NetplayPlayerPressed(presser, kInputCross);
+    const bool pressed = NetplayPlayerPressed(coop::PlayerFromWire(presser), kInputCross);
     const bool closes = Mutated("sysmes_gamepad") ? game_pad : pressed;
 
     // (DC_COOP_DEBUG: each Cross of either kind on a message that waits for one, and what it did; the closetmes test's lines)
@@ -488,7 +488,7 @@ bool SystemMesCross(bool game_pad) {
 
     if (debug && up_was > 0 && up != up_was) {
         std::fprintf(stderr, "coop-mes: p%d system message %d for p%d gone at link tick %lld, its owner's Cross %s\n", coop::LinkPlayer().n(), up_was, owner_was,
-                     (long long) now, NetplayPlayerPressed(owner_was, kInputCross) ? "pressed on it" : "not pressed");
+                     (long long) now, NetplayPlayerPressed(coop::PlayerFromWire(owner_was), kInputCross) ? "pressed on it" : "not pressed");
     }
     up_was = up;
     owner_was = owner;

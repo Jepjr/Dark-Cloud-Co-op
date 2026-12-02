@@ -1858,7 +1858,7 @@ void GatherText(char *text, int size, int asker, int gather, int to) {
         CoopWorldsReadyQuestionText(asker, text, size);
         return;
     }
-    std::snprintf(text, size, "%s is heading to\nFloor %d's %s.\nGo down together?\nGo together\nNot yet", NetplayShownName((int) asker).c_str(), to + 1,
+    std::snprintf(text, size, "%s is heading to\nFloor %d's %s.\nGo down together?\nGo together\nNot yet", NetplayShownName(coop::PlayerFromWire((int) asker)).c_str(), to + 1,
                   gather == 2 ? "boss fight" : "story scene");
 }
 
@@ -1870,15 +1870,15 @@ void CallText(char *text, int size, int asker, int to) {
     }
     // coop-gateflow: the go-along question of a gate taken to the floor menu (coop_worlds' AskAlong: to -3).
     if (to == -3) {
-        std::snprintf(text, size, "%s left the floor\nfor the floor menu.\nGo with them?\nGo now\nStay here", NetplayShownName((int) asker).c_str());
+        std::snprintf(text, size, "%s left the floor\nfor the floor menu.\nGo with them?\nGo now\nStay here", NetplayShownName(coop::PlayerFromWire((int) asker)).c_str());
         return;
     }
     // coop-choosing: a floor's back half (AskAlongBack: to -4).
     if (to == -4) {
-        std::snprintf(text, size, "%s went through\nthe back half's door.\nGo with them?\nGo now\nStay here", NetplayShownName((int) asker).c_str());
+        std::snprintf(text, size, "%s went through\nthe back half's door.\nGo with them?\nGo now\nStay here", NetplayShownName(coop::PlayerFromWire((int) asker)).c_str());
         return;
     }
-    std::snprintf(text, size, "%s is heading\ndown to Floor %d.\nJoin them there?\nGo now\nNot now", NetplayShownName((int) asker).c_str(), to + 1);
+    std::snprintf(text, size, "%s is heading\ndown to Floor %d.\nJoin them there?\nGo now\nNot now", NetplayShownName(coop::PlayerFromWire((int) asker)).c_str(), to + 1);
 }
 
 // The first kGatherHead lines of a question's text (the popup's; the rows after are the bubble twin's).
@@ -1909,7 +1909,7 @@ void DrawForceQuestion(int asker, int to, int chara, int theirs, int cursor) {
     char                     title[96];
     char                     lines[200];
 
-    std::snprintf(title, sizeof title, "%s is heading to Floor %d", NetplayShownName((int) asker).c_str(), to + 1);
+    std::snprintf(title, sizeof title, "%s is heading to Floor %d", NetplayShownName(coop::PlayerFromWire((int) asker)).c_str(), to + 1);
     std::snprintf(lines, sizeof lines, "Only %s can go there,\nand you play %s.\nA swap makes you %s.", floor_member, floor_member, offer);
 
     const std::string text = std::string(title) + "\n" + lines;
@@ -2150,7 +2150,7 @@ COOP_LOCAL(g_wait_for, "this copy's prompt boxes, windows and their text (presen
 void WaitText(char *text, int size, int asked) {
     // (Jep: "show the button prompt like it does in the inventory": GameText's {circle} token, drawn as the active controller's
     // own button, as the journal's "{circle} Return")
-    std::snprintf(text, size, "Waiting for %s\nto answer the invite.\n{circle} Cancel", NetplayShownName((int) asked).c_str());
+    std::snprintf(text, size, "Waiting for %s\nto answer the invite.\n{circle} Cancel", NetplayShownName(coop::PlayerFromWire((int) asked)).c_str());
 }
 
 // coop-gatevote (Jep, 2026-11-02): a gate's asker waits in the same box with a ready line for every player and two buttons, LEAVE
@@ -2215,7 +2215,7 @@ bool DrawReadyBox() {
         }
 
         members[i] = member;
-        lines += std::string(i != 0 ? "\n" : "") + NetplayShownName(players[i]) + " (" +
+        lines += std::string(i != 0 ? "\n" : "") + NetplayShownName(coop::PlayerFromWire(players[i])) + " (" +
                  (member >= 0 && member < 6 ? kMemberNames[member] : "?") + "): " + ready::StatusText(session.status[players[i]]);
     }
 
@@ -2224,7 +2224,7 @@ bool DrawReadyBox() {
     // coop-firstvisit: a story arrival's box has no CANCEL (the arrival cannot be undone), and START NOW only while it is offered
     // (a box waiting on player 1 shows WAITING FOR PLAYER 1 instead, a button that takes nothing).
     // coop-areanotice: the player waited on by the name the rows show, in the buttons' capitals.
-    std::string waiting = "WAITING FOR " + NetplayShownName(1);
+    std::string waiting = "WAITING FOR " + NetplayShownName(coop::kHost);
 
     std::transform(waiting.begin(), waiting.end(), waiting.begin(), [](unsigned char c) { return (char) std::toupper(c); });
 
@@ -2482,7 +2482,7 @@ void SwapQuestionText(const PromptView &v, char *text, int size) {
     } else if (v.spot >= 0) {
         std::snprintf(text, size, "This is %s's spot.\nSwap to %s?", kNames[v.spot], kNames[v.spot]);
     } else {
-        std::snprintf(text, size, "%s wants %s.\nSwap %s for %s?", NetplayShownName((int) v.asker).c_str(), kNames[v.wanted], kNames[v.wanted], kNames[v.own]);
+        std::snprintf(text, size, "%s wants %s.\nSwap %s for %s?", NetplayShownName(coop::PlayerFromWire((int) v.asker)).c_str(), kNames[v.wanted], kNames[v.wanted], kNames[v.own]);
     }
 }
 
@@ -2618,7 +2618,7 @@ void DrawSwapQuestion() {
     if (g_swap_waiting != v.asked) {
         char wait[160];
 
-        std::snprintf(wait, sizeof wait, "Waiting for %s\nto answer the swap.\n{circle} Cancel", NetplayShownName((int) v.asked).c_str());
+        std::snprintf(wait, sizeof wait, "Waiting for %s\nto answer the swap.\n{circle} Cancel", NetplayShownName(coop::PlayerFromWire((int) v.asked)).c_str());
 
         const std::vector<std::string> lines = Lines(wait);
         std::string                    description;

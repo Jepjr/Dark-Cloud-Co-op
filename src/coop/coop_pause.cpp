@@ -97,7 +97,7 @@ bool Down(int player) {
 // never read and the world's hold waited on nobody for it. DC_COOP_MUTATE=pause_seats_only (twin): players 3-6 as seats alone, as before.
 bool InZone(int player) {
     if (player >= 3 && Mutated("pause_seats_only")) {
-        return player <= kMaxPlayers && NetplaySeatPlays(player) && g_bodies[BodySlotOf(player)].visible;
+        return player <= kMaxPlayers && NetplaySeatPlays(coop::PlayerFromWire(player)) && g_bodies[BodySlotOf(player)].visible;
     }
     return player == 1 || (player >= 2 && player <= kMaxPlayers && BodySlotPlays(BodySlotOf(player)) && g_bodies[BodySlotOf(player)].visible);
 }
@@ -353,10 +353,10 @@ void PauseTick(const InputPadState &one_in, const InputPadState &two_in) {
     // that player's own agreed pad (NetplayAgreedPad: its controller, or the solo tick's while it records). It read the game's routed port,
     // which gives nothing on a copy apart that is not recording: a stayer's Start never reached its pause. DC_COOP_MUTATE=apart_pause_pad_none
     // (twin): the routed port, as before.
-    if (!NetplayPlayerPad(1, one) && !Mutated("apart_pause_pad_none")) {
-        NetplayAgreedPad(CoopWorldsApart() && coop::OwnPlayer().has() ? coop::OwnPlayer().n() : 1, one);
+    if (!NetplayPlayerPad(coop::kHost, one) && !Mutated("apart_pause_pad_none")) {
+        NetplayAgreedPad(coop::PlayerFromWire(CoopWorldsApart() && coop::OwnPlayer().has() ? coop::OwnPlayer().n() : 1), one);
     }
-    NetplayPlayerPad(2, two);
+    NetplayPlayerPad(coop::PlayerNum{2}, two);
 
     bool start[kMaxPlayers] = {(one.buttons & kInputStart) != 0, (two.buttons & kInputStart) != 0};
     bool pressed[kMaxPlayers];
@@ -364,7 +364,7 @@ void PauseTick(const InputPadState &one_in, const InputPadState &two_in) {
     for (int p = 3; p <= kMaxPlayers; p++) { // coop-six wave 2d: players 3-6's own Start (their agreed pads)
         InputPadState pad;
 
-        start[p - 1] = InZone(p) && NetplayPlayerPad(p, pad) && (pad.buttons & kInputStart) != 0;
+        start[p - 1] = InZone(p) && NetplayPlayerPad(coop::PlayerFromWire(p), pad) && (pad.buttons & kInputStart) != 0;
     }
     for (int i = 0; i < kMaxPlayers; i++) {
         pressed[i] = start[i] && !g_pause.prev_start[i];
@@ -505,7 +505,7 @@ bool PauseZoneHeld() {
 
     for (int p = 1; p <= kMaxPlayers && held; p++) {
         const bool old_seat = p >= 3 && seats_only;
-        const bool joined = linked && (own_lockstep || NetplayInCopySet(p));
+        const bool joined = linked && (own_lockstep || NetplayInCopySet(coop::PlayerFromWire(p)));
         const bool here   = InZone(p) || (!old_seat && joined && PlayerBodyPlays(p));
 
         if (!here || (p >= 3 && Mutated("pause_two_only"))) { // (twin: as with two players)

@@ -204,7 +204,7 @@ InputPadState Pad(int port) {
     // coop-charaswap (Jep's 2026-10-28 run): each player answers with their own pad. Port 1 as the link routes it is the
     // menu owner's, so while her menu was open her Cross answered the swap she had just asked of player 1.
     // DC_COOP_MUTATE=promptpad (twin): the routed port, as before.
-    if (!Mutated("promptpad") && NetplayPlayerPad(port + 1, linked)) {
+    if (!Mutated("promptpad") && NetplayPlayerPad(coop::PlayerFromWire(port + 1), linked)) {
         return linked;
     }
     return NetplayPad(port, linked) ? linked : InputGetPad(port);
@@ -547,7 +547,7 @@ int TradeHolder(int chara, int except) {
         return -1;
     }
     for (int index = 0; index < kMaxPlayers; index++) {
-        const bool here = index < 2 || ((town ? NetplaySeatPlays(index + 1) : ActorPresent(index)) && !Mutated("trade_two_only"));
+        const bool here = index < 2 || ((town ? NetplaySeatPlays(coop::PlayerFromWire(index + 1)) : ActorPresent(index)) && !Mutated("trade_two_only"));
 
         if (index != except && here && (town ? TownAlliesPlays(index) : TradeMemberOf(index)) == chara) {
             return index;
@@ -1210,7 +1210,7 @@ COOP_CONST(g_star_trade_handler, "a message handler's id, set once at the start"
 bool HostlessAskTakes(int asker, int wanted) {
     const int lead = NetplayHostlessLeader();
 
-    if (lead == 0 || NetplayGroupLeader(asker + 1) != lead || wanted < 0 || wanted > 5 || Member(0) != wanted || Mutated("hostless_cross_ask_off")) {
+    if (lead == 0 || NetplayGroupLeader(coop::PlayerFromWire(asker + 1)) != lead || wanted < 0 || wanted > 5 || Member(0) != wanted || Mutated("hostless_cross_ask_off")) {
         return false;
     }
     if (g_hostless_ask.open || Member(asker) < 0) {
@@ -1223,7 +1223,7 @@ bool HostlessAskTakes(int asker, int wanted) {
     }
     InputPadState pad;
 
-    g_hostless_ask = HostlessAsk{true, asker + 1, wanted, Member(asker), NetplayPlayerPad(asker + 1, pad) ? pad.buttons : (std::uint16_t) 0xFFFF};
+    g_hostless_ask = HostlessAsk{true, asker + 1, wanted, Member(asker), NetplayPlayerPad(coop::PlayerFromWire(asker + 1), pad) ? pad.buttons : (std::uint16_t) 0xFFFF};
     std::fprintf(stderr, "coop: hostless trade: player %d asks player 1 (apart) for %d (%s), offering %d (%s): open on this copy (player %d) [link tick %lld]\n",
                  asker + 1, wanted, kNames[wanted], g_hostless_ask.offer, kNames[g_hostless_ask.offer], coop::LinkedAs().n(), (long long) NetplayLinkTick());
     if (coop::LinkedAs().n() == lead) {
@@ -1236,7 +1236,7 @@ bool HostlessAskTakes(int asker, int wanted) {
 void StepHostlessAsk() {
     InputPadState pad;
 
-    if (!g_hostless_ask.open || !NetplayPlayerPad(g_hostless_ask.asker, pad)) {
+    if (!g_hostless_ask.open || !NetplayPlayerPad(coop::PlayerFromWire(g_hostless_ask.asker), pad)) {
         return;
     }
     const std::uint16_t pressed = pad.buttons & ~g_hostless_ask.held;
@@ -1258,7 +1258,7 @@ void StepStarTrade() {
     StarTradeOwn &own = g_star_trade_own;
     InputPadState pad;
 
-    if (!g_star_trade.open || own.answered || coop::LinkedAs().n() != g_star_trade.asked || !NetplayPlayerPad(g_star_trade.asked, pad)) {
+    if (!g_star_trade.open || own.answered || coop::LinkedAs().n() != g_star_trade.asked || !NetplayPlayerPad(coop::PlayerFromWire(g_star_trade.asked), pad)) {
         return;
     }
     own.up++;
@@ -1472,7 +1472,7 @@ void PromptApartTradeHeard(int from, int step, int a, int b, int c) {
                 }
                 char line[96];
 
-                std::snprintf(line, sizeof line, b == 0 ? "%s said no" : b == 3 ? "%s didn't answer" : "%s can't trade now", NetplayShownName(from).c_str());
+                std::snprintf(line, sizeof line, b == 0 ? "%s said no" : b == 3 ? "%s didn't answer" : "%s can't trade now", NetplayShownName(coop::PlayerFromWire(from)).c_str());
                 NetplayShowNotice(line);
             }
             std::fprintf(stderr, "coop: apart trade: player %d's answer %d: nothing changes\n", from, b);
@@ -1611,7 +1611,7 @@ void AskSwap(int asker, int wanted, int spot) {
         for (int p = 0; p < kMaxPlayers && holder == 0; p++) {
             holder = p != asker && coop::Member(p) == wanted ? p + 1 : 0;
         }
-        const std::string who = holder != 0 ? NetplayShownName(holder) : std::string("the other player");
+        const std::string who = holder != 0 ? NetplayShownName(coop::PlayerFromWire(holder)) : std::string("the other player");
         const std::string text = "Trading needs " + who + " in the same area" + (same_zone ? "" : " for now");
 
         NetplayShowNotice(text.c_str());
@@ -2407,7 +2407,7 @@ bool ReviveCrossRead(int player) {
 
     g_revive_held[k] = buttons;
     g_revive_test_cross[k] = false;
-    return test || (NetplayLinkUp() ? NetplayPlayerPressed(player, kInputCross) : edge);
+    return test || (NetplayLinkUp() ? NetplayPlayerPressed(coop::PlayerFromWire(player), kInputCross) : edge);
 }
 
 // coop-six6: read once a tick for each reviver, every ReviveAsk of that tick seeing the same press (with more than one player down, the

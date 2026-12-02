@@ -677,7 +677,7 @@ void HisTick() {
 
     InputPadState pad;
 
-    if (!NetplayMenuPad(1, pad) && !(alone && NetplayAgreedPad(1, pad))) {
+    if (!NetplayMenuPad(coop::kHost, pad) && !(alone && NetplayAgreedPad(coop::kHost, pad))) {
         HisEnd("no player 1");
         return;
     }
@@ -1238,7 +1238,7 @@ static void HisEngineStart(int page) {
     int texture_block[5] = {16, 17, 18, 25, 32};
 #endif
 
-    NetplayPlayerPad(1, pad);
+    NetplayPlayerPad(coop::kHost, pad);
     g_his.pad = GamePad;
     g_his.pad.AutoRepeatOff();
     g_his.before = pad;
@@ -1378,7 +1378,7 @@ void CoopTownMenuRetailToLocal(int player) {
 
     engine.kind = g_p1_menu; // (coop-stage4 r6: the battle menu or a shop)
     engine.pad = GamePad;
-    NetplayMenuPad(player, engine.before);
+    NetplayMenuPad(coop::PlayerFromWire(player), engine.before);
     engine.alloc = EdMenuBuffer;
     if (OwnSet()) {
         MenuStateSave(engine.state);
@@ -1659,7 +1659,7 @@ int TownAlliesPick(int chara); // coop_prompt.cpp (coop-six6: the town Allies te
 static void HerEngineStep(const InputPadState &agreed) {
     InputPadState pad = agreed;
 
-    NetplayMenuPad(MenuOwnPlayer(), pad); // (coop-stage4 4c: through a merge's own ticks, her own controller)
+    NetplayMenuPad(coop::PlayerFromWire(MenuOwnPlayer()), pad); // (coop-stage4 4c: through a merge's own ticks, her own controller)
     g_own.ticks++;
 
     WriteGuardMenu         guard("her town menu step", g_local_engine); // coop-guard (a test's: DC_QA_WRITE_GUARD)
@@ -1753,7 +1753,7 @@ static void ReopenParked() {
     // link's start (the worlds' merge at Begin), so its menu opened again at link tick 1, before the group's state set came, and the set
     // landed over its engine. DC_COOP_MUTATE=reopen_in_catchup (twin): as soon as not apart, as before.
     if (player < 1 || player > PlayersCarried() || g_reopen[player - 1] < 0 || !Allowed() || !TownWalks() || CoopWorldsApart() || PlayerInMenu(player) ||
-        ((NetplayArrivingNow() || (NetplayLinkUp() && !NetplayCopyPlays(player))) && !Mutated("reopen_in_catchup"))) { // (R1 step 6: not in the set at the tick yet)
+        ((NetplayArrivingNow() || (NetplayLinkUp() && !NetplayCopyPlays(coop::PlayerFromWire(player)))) && !Mutated("reopen_in_catchup"))) { // (R1 step 6: not in the set at the tick yet)
         return;
     }
     const int page = g_reopen[player - 1];
@@ -1774,7 +1774,7 @@ static void ReopenParked() {
     OwnFor        scope(player); // (coop-foldtalks: its own record and pad, players 2-6 alike)
 
     g_close_jump = -1;
-    if (NetplayPlayerPad(player, pad)) {
+    if (NetplayPlayerPad(coop::PlayerFromWire(player), pad)) {
         HerEngineStart(pad, true, false, page);
     }
 }
@@ -1855,7 +1855,7 @@ void CoopTownMenusTick() {
 
     PlayerTownTick(pair);
     for (int player = kMenuPlayer; player <= kMaxPlayers && LocalOn() && !Mutated("townmenu_partner_only"); player++) {
-        if (player != pair && NetplaySeatPlays(player) && NetplayCopyPlays(player)) {
+        if (player != pair && NetplaySeatPlays(coop::PlayerFromWire(player)) && NetplayCopyPlays(coop::PlayerFromWire(player))) {
             PlayerTownTick(player);
         }
     }
@@ -1872,7 +1872,7 @@ static void PlayerTownTick(int player) {
 
     const bool alone = GoesOnAlone(player); // (v03pt2 item 9, G9: menus and pauses, players 1-6)
 
-    if (!NetplayPlayerPad(player, pad) && !(alone && NetplayAgreedPad(player, pad))) {
+    if (!NetplayPlayerPad(coop::PlayerFromWire(player), pad) && !(alone && NetplayAgreedPad(coop::PlayerFromWire(player), pad))) {
         if (g_own.on) {
             End("no player");
         }
@@ -2236,7 +2236,7 @@ void CoopTownMenuClosedByLoad() {
         HisEnd("player 1 loaded a save"); // coop-stage4 4b
     }
     if (coop::LinkPlayer() == coop::PlayerNum{2} && !Mutated("saveload_nonotice")) {
-        NetplayShowNotice((NetplayShownName(1) + " loaded a save").c_str());
+        NetplayShowNotice((NetplayShownName(coop::kHost) + " loaded a save").c_str());
         std::printf("coop-saveload: notice on player 2's copy: player 1 loaded a save\n");
     }
 }

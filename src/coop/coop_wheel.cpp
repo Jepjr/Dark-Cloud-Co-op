@@ -492,7 +492,7 @@ bool DownOpens(std::uint16_t pressed, const InputPadState &pad, int player) {
     if ((pressed & kInputDown) == 0 || (pad.buttons & kInputSelect) != 0) {
         return false;
     }
-    const bool on = CoopCharaQuickSelectOnFor(player);
+    const bool on = CoopCharaQuickSelectOnFor(coop::PlayerFromWire(player));
 
     std::fprintf(stderr, "coop-wheel: player %d's D-pad Down read with their character quick select %s at link tick %lld\n", player,
                  on ? "on" : "off", (long long) NetplayLinkTick());
@@ -959,7 +959,7 @@ void TestWeaponElements() {
                 any = true;
                 BodyScope body(player - 1); // (in town its walker's member, RingMember)
 
-                ready = ready && NetplaySeatPlays(player) && (mode == GAME_MODE_DUNGEON ? g_bodies[player - 1].loaded_chara >= 0 : RingMember(player) >= 0);
+                ready = ready && NetplaySeatPlays(coop::PlayerFromWire(player)) && (mode == GAME_MODE_DUNGEON ? g_bodies[player - 1].loaded_chara >= 0 : RingMember(player) >= 0);
             }
         }
         if (any && ready) {
@@ -1190,7 +1190,7 @@ void StepElementRing(int player, const InputPadState &pad) {
         if ((pressed & kInputUp) == 0 || (pad.buttons & kInputSelect) != 0 || !RingFree(player)) {
             return;
         }
-        const bool on = CoopQuickSelectOnFor(SlotPlayer(player)); // (coop-apartrings: apart, the copy's own player's)
+        const bool on = CoopQuickSelectOnFor(coop::PlayerFromWire(SlotPlayer(player))); // (coop-apartrings: apart, the copy's own player's)
 
         std::fprintf(stderr, "coop-wheel: player %d's D-pad Up read with their element quick select %s at link tick %lld\n", SlotPlayer(player), on ? "on" : "off",
                      (long long) NetplayLinkTick());
@@ -1439,11 +1439,11 @@ void StepElementRings(const InputPadState &one_in, const InputPadState &two_in) 
     // player (SlotPlayer), whose pad a recording copy's solo tick fills; with the link up, player 1's, as before.
     // DC_COOP_MUTATE=apartringpad (twin): the linked pad alone, as before.
     if (Mutated("apartringpad")) {
-        NetplayPlayerPad(1, one);
+        NetplayPlayerPad(coop::kHost, one);
     } else {
-        NetplayAgreedPad(SlotPlayer(1), one);
+        NetplayAgreedPad(coop::PlayerFromWire(SlotPlayer(1)), one);
     }
-    NetplayPlayerPad(2, two);
+    NetplayPlayerPad(coop::PlayerNum{2}, two);
     TestWeaponElements(); // coop-p2controls (coop-townrings: from here, in town too)
     StepElementRing(1, one);
     StepElementRing(2, two);
@@ -1455,7 +1455,7 @@ void StepElementRings(const InputPadState &one_in, const InputPadState &two_in) 
     for (int player = 3; player <= kMaxPlayers && (mode == GAME_MODE_DUNGEON || town_rings) && !Mutated("wheel_two_only"); player++) {
         InputPadState pad;
 
-        if (!NetplaySeatPlays(player) || (mode == GAME_MODE_DUNGEON && g_bodies[player - 1].chara == nullptr) || !NetplayPlayerPad(player, pad)) {
+        if (!NetplaySeatPlays(coop::PlayerFromWire(player)) || (mode == GAME_MODE_DUNGEON && g_bodies[player - 1].chara == nullptr) || !NetplayPlayerPad(coop::PlayerFromWire(player), pad)) {
             continue;
         }
         BodyScope body(player - 1);
@@ -1800,7 +1800,7 @@ void WheelConfirm(int index, int chosen) {
             std::fprintf(stderr, "coop-wheel: player 1 picks %d on his wheel\n", chosen);
             // coop-p2controls: retail's quick change around the change (which drops the lock-on, LockOffTargte): kept with his own
             // Swap Keeps Lock-On, as DunMoveChara's ring does. His swaps always dropped it.
-            const bool keep = CoopSwapKeepsLockOnFor(1);
+            const bool keep = CoopSwapKeepsLockOnFor(coop::kHost);
             const bool locked = lockOnTargetFlag != 0;
 
             QuickChangeKeepLockOn(keep);
@@ -1828,7 +1828,7 @@ void WheelConfirm(int index, int chosen) {
         }
         SndSePlay(MENU_SOUND_CONFIRM, -1, 0);
         std::printf("coop: pad %d picks %d on the wheel\n", index + 1, chosen);
-        PartnerSwapLock(CoopSwapKeepsLockOnFor(index + 1)); // coop-p2controls: retail's quick change lock-on, its player's own setting
+        PartnerSwapLock(CoopSwapKeepsLockOnFor(coop::PlayerFromWire(index + 1))); // coop-p2controls: retail's quick change lock-on, its player's own setting
     }
 }
 

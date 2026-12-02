@@ -1277,7 +1277,7 @@ bool CoopMiniMapBody(int slot, float *pos, float *yaw) {
     const int player = slot + 1;
     const int pair = Mutated("minimap_partner_slot") ? 2 : NetplayPairPartner(); // (NetplaySeatPlays leaves the pair partner out)
 
-    if (!Enabled() || slot < 1 || slot >= coop::kMaxPlayers || (player != pair && !NetplaySeatPlays(player)) || Mutated("minimap") ||
+    if (!Enabled() || slot < 1 || slot >= coop::kMaxPlayers || (player != pair && !NetplaySeatPlays(coop::PlayerFromWire(player))) || Mutated("minimap") ||
         Mutated("maparrows")) {
         return false;
     }

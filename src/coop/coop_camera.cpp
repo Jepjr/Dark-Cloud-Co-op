@@ -2472,7 +2472,7 @@ float SteerAngle(int port, float camera) {
     // coop-six5 (N5): a Georama editor of players 3-6 steps on the partner's port; its row is that player's own.
     // DC_COOP_MUTATE=georama_steer_partner (twin): the partner's row for every editor on that port, player 2's camera, as before N5.
     const int          builder = port == 1 && !CoopMutate("georama_steer_partner") ? CoopGeoramaStepPlayer() : 0;
-    const std::int32_t steer = builder > 0 && !NetplayPlayerHasPort(builder) ? NetplayPlayerSteer(builder) : NetplaySteer(port);
+    const std::int32_t steer = builder > 0 && !NetplayPlayerHasPort(coop::PlayerFromWire(builder)) ? NetplayPlayerSteer(builder) : NetplaySteer(port);
 
     return steer == kInputNoSteer ? camera : (float) steer * (2.0f * PI / 65536.0f);
 }
@@ -4563,7 +4563,7 @@ static int MoonSeatBeamTick() {
 
 // The seats (players 3-6 neither the game's player nor the pair's) whose beams Moon Sea's pad plays.
 static bool MoonSeat(int player) {
-    return player >= 3 && player <= kMaxPlayers && NetplaySeatPlays(player) && player != ResidentPlayer() && player != PairStepPlayer() &&
+    return player >= 3 && player <= kMaxPlayers && NetplaySeatPlays(coop::PlayerFromWire(player)) && player != ResidentPlayer() && player != PairStepPlayer() &&
            OpeningRank(player) >= 3 && !CoopMutate("moon_seats_formation");
 }
 

@@ -848,7 +848,7 @@ bool StarJoinServing(int from) {
 // coop-six wave 4 (4g, the rejoin): the host: player p left its group by a split (4e), is apart from it, and its copy says it is back in the
 // group's zone and ready (CoopWorldsStarBackReady: its presence). Its Hello is then a join into the running lockstep, peer 0 (player 2) too.
 bool StarBack(int p) {
-    return g_link.player.host() && g_link.up && p >= 2 && p <= coop::kMaxPlayers && (g_link.star_left & CopyBit(p)) != 0 && CoopWorldsStarBackReady(p) &&
+    return g_link.player.host() && g_link.up && p >= 2 && p <= coop::kMaxPlayers && (g_link.star_left & CopyBit(coop::PlayerFromWire(p))) != 0 && CoopWorldsStarBackReady(p) &&
            !NetplayMutated("star_rejoin_off");
 }
 } // namespace
@@ -878,7 +878,7 @@ bool StarJoinWant(int from) {
     // (a player a split took out of the group (4e) joins again only as one coming back (in the group's zone, ready): its Hellos apart were
     // taken as a new join at once, the catch-up begun while it played inside a building, never taken there, the join hung for good.
     // DC_NETPLAY_MUTATE=star_left_joins (twin): as before)
-    if ((g_link.star_left & CopyBit(p)) != 0 && !back && !NetplayMutated("star_left_joins")) {
+    if ((g_link.star_left & CopyBit(coop::PlayerFromWire(p))) != 0 && !back && !NetplayMutated("star_left_joins")) {
         return false;
     }
 
@@ -893,7 +893,7 @@ bool StarJoinWant(int from) {
         bool                all_in = true;
 
         for (int q = 3; q <= std::atoi(after); q++) {
-            all_in = all_in && ((MembersNow() | g_link.hostless) & CopyBit(q)) != 0; // (coop-joinreroute: or in the host-less group he relays)
+            all_in = all_in && ((MembersNow() | g_link.hostless) & CopyBit(coop::PlayerFromWire(q))) != 0; // (coop-joinreroute: or in the host-less group he relays)
         }
         in_from = !all_in ? -1 : in_from >= 0 ? in_from : g_link.tick;
         static int said = 0;
@@ -917,11 +917,11 @@ bool StarJoinWant(int from) {
         g_joinload.star_wait = 0;
         std::fprintf(stderr, "netplay: star: player %d has loaded in: its star join goes on [link tick %lld]\n", p, (long long) g_link.tick);
     }
-    if (!(StarJoinerAllowed(coop::PlayerFromWire(p)) || back) || (MembersNowAndNext() & CopyBit(p)) != 0 || (StarJoinAny() && NetplayMutated("star_joins_one")) ||
+    if (!(StarJoinerAllowed(coop::PlayerFromWire(p)) || back) || (MembersNowAndNext() & CopyBit(coop::PlayerFromWire(p))) != 0 || (StarJoinAny() && NetplayMutated("star_joins_one")) ||
         g_catch.active || g_link.resync_tick >= 0 || !NetplayCatchupSetting() || !SnapshotJoinHere() || NetplayMutated("star_join_waits")) {
         // (coop-joinreroute: which of these holds a join back, said once each time it changes)
         static int said[coop::kMaxPlayers + 1] = {};
-        const int  why = (!(StarJoinerAllowed(coop::PlayerFromWire(p)) || back) ? 1 : 0) | ((MembersNowAndNext() & CopyBit(p)) != 0 ? 2 : 0) | (g_catch.active ? 4 : 0) |
+        const int  why = (!(StarJoinerAllowed(coop::PlayerFromWire(p)) || back) ? 1 : 0) | ((MembersNowAndNext() & CopyBit(coop::PlayerFromWire(p))) != 0 ? 2 : 0) | (g_catch.active ? 4 : 0) |
                         (g_link.resync_tick >= 0 ? 8 : 0) | (!NetplayCatchupSetting() ? 16 : 0) | (!SnapshotJoinHere() ? 32 : 0);
 
         if (p >= 1 && p <= coop::kMaxPlayers && said[p] != why + 1) {
@@ -1118,7 +1118,7 @@ void StarJoinStart(int k) {
     // (its profile's bag: the host's words to every copy of the group from here, in the lockstep's commands and so in the join's recording,
     // given on every copy on the last one's tick; out of the join's scope: in it a command is the join's alone)
     // (its profile: its lobby seat's, else the one its Hello names, as the join notice does)
-    const std::string bag_name = !sj.pick_name.empty() ? sj.pick_name : NetplayPlayerName(p);
+    const std::string bag_name = !sj.pick_name.empty() ? sj.pick_name : NetplayPlayerName(coop::PlayerFromWire(p));
 
     if (std::vector<std::pair<int, std::uint32_t>> words; !back && !bag_name.empty() && !NetplayMutated("star_bag_unsent") &&
                                                           coop::ProfileBagsJoinWords(p, bag_name, words, sj.bag_bytes)) {
@@ -1377,7 +1377,7 @@ void StarQueueNext() {
 
         g_star_queue.pop_front();
         if (k <= 0 || k >= kNetSocketPeers || g_link.peers[k].player.none() || !g_link.peers[k].peer_hello_got ||
-            (MembersNowAndNext() & CopyBit(g_link.peers[k].player.n())) != 0) {
+            (MembersNowAndNext() & CopyBit(g_link.peers[k].player)) != 0) {
             continue;
         }
         PeerScope scope(k);

@@ -476,7 +476,7 @@ int MenuSlot(int owner) {
 // player 1 for his.
 void OwnerViewBegin(int owner) {
     // (coop-six5 M5: players 2-6, each in its own slot: MenuSlot; was player 2's alone)
-    if (!OwnerHasView(owner) || (!NetplayPlayerHasPort(owner) && Mutated("menu_partner_slot")) || UserStatus == nullptr || CurBody().loaded_chara < 0 || Mutated("fullmenuview")) {
+    if (!OwnerHasView(owner) || (!NetplayPlayerHasPort(coop::PlayerFromWire(owner)) && Mutated("menu_partner_slot")) || UserStatus == nullptr || CurBody().loaded_chara < 0 || Mutated("fullmenuview")) {
         g_full.player_chara = -1;
         return;
     }
@@ -672,9 +672,9 @@ void PlayerPadIn(CGamePad &pad, int player, InputPadState &before) {
 
     // coop-016 (option A): apart with her stay waiting (no link: no agreed pads), her menu reads this copy's own pad
     // (her menu's own engine: apart NetplayLocalPlayer names the solo recording's player, not hers)
-    if (!NetplayPlayerPad(player, now) && CoopWorldsStayDeferred() && player == g_local.owner) {
+    if (!NetplayPlayerPad(coop::PlayerFromWire(player), now) && CoopWorldsStayDeferred() && player == g_local.owner) {
         now = CoopWorldsStayPad();
-    } else if (g_local.live && player == g_local.owner && !Mutated("apart_menu_pad_none") && NetplayAloneMenuPad(player, now)) {
+    } else if (g_local.live && player == g_local.owner && !Mutated("apart_menu_pad_none") && NetplayAloneMenuPad(coop::PlayerFromWire(player), now)) {
         // coop-menushut: any player left alone with their own local menu open (the other took a floor's gate, escaped, left or
         // dropped: no link, no agreed pads) closes it with this copy's own pad (its engine runs only on its owner's copy). Without
         // it the menu read an empty pad: it stayed open, the world held under it, and its player's Circle never reached it.
@@ -1624,7 +1624,7 @@ void TrySecondOpen() {
     int           other = g_full.owner == 1 ? 2 : 1;
     InputPadState pad{};
 
-    if (!NetplayPlayerPad(other, pad)) {
+    if (!NetplayPlayerPad(coop::PlayerFromWire(other), pad)) {
         return;
     }
 
@@ -1758,7 +1758,7 @@ void TrySelectOpen() {
     g_select.pad = GamePad;
     g_select.pad.AutoRepeatOff();
     g_select.pad.MenuModeOff();
-    NetplayPlayerPad(g_select.owner, g_select.before);
+    NetplayPlayerPad(coop::PlayerFromWire(g_select.owner), g_select.before);
     SoundOwner sound(g_select.owner); // coop-menuse: the item window's sounds are its player's
 
     // Retail's step 2, on the select's own block, buffer and pad.
@@ -2341,7 +2341,7 @@ static void OpenLocalFor(int owner) {
         std::printf("coop-downmenu: player %d's menu opens lying down (%s)\n", owner, g_local.down_only ? "the Move page alone" : "every page");
     }
     g_local.pad = GamePad;
-    NetplayPlayerPad(owner, g_local.before);
+    NetplayPlayerPad(coop::PlayerFromWire(owner), g_local.before);
     {
         LocalPad  pad;
         BodyScope own(MenuSlot(owner)); // (coop-six5 M5)
@@ -2386,7 +2386,7 @@ bool FullMenuRetailToLocal(int stayer) {
     g_local.live = true;
     g_local.owner = owner;
     g_local.pad = GamePad;
-    NetplayPlayerPad(owner, g_local.before);
+    NetplayPlayerPad(coop::PlayerFromWire(owner), g_local.before);
     GamePad.MenuModeOff();
     GamePad.AutoRepeatOff();
     ActorMenuOpenHere(owner, kActorMenuFull | kActorMenuLocal);
@@ -2438,7 +2438,7 @@ bool FullMenuFullToLocal() {
             g_local.live = true;
             g_local.owner = owner;
             g_local.pad = GamePad;
-            NetplayPlayerPad(owner, g_local.before);
+            NetplayPlayerPad(coop::PlayerFromWire(owner), g_local.before);
         }
         GamePad.MenuModeOff();
         GamePad.AutoRepeatOff();
@@ -2505,7 +2505,7 @@ void FullToLocal(int owner, const char *when) {
         g_local.live = true;
         g_local.owner = owner;
         g_local.pad = GamePad;
-        NetplayPlayerPad(owner, g_local.before);
+        NetplayPlayerPad(coop::PlayerFromWire(owner), g_local.before);
     }
     GamePad.MenuModeOff();
     GamePad.AutoRepeatOff();
@@ -2594,14 +2594,14 @@ static void OpenOneLocal(int player);
 // when player 3 came first: its down kept player 2's menu shut), and players 3-6 were asked as seats alone, so a pair partner 3-6 had no
 // menu. DC_COOP_MUTATE=menu_scope_pair (twin): as before.
 static bool OpensOwnMenu(int player) {
-    return (player == NetplayPairPartner() || NetplaySeatPlays(player)) && NetplayCopyPlays(player);
+    return (player == NetplayPairPartner() || NetplaySeatPlays(coop::PlayerFromWire(player))) && NetplayCopyPlays(coop::PlayerFromWire(player));
 }
 
 static void OpenOthersLocal() {
     if (Mutated("menu_scope_pair") || Mutated("menu_partner_slot")) {
         OpenOneLocal(2);
         for (int player = 3; player <= kMaxPlayers && !Mutated("menu_partner_slot"); player++) {
-            if (NetplaySeatPlays(player) && NetplayCopyPlays(player)) {
+            if (NetplaySeatPlays(coop::PlayerFromWire(player)) && NetplayCopyPlays(coop::PlayerFromWire(player))) {
                 BodyScope scope(player - 1);
                 OpenOneLocal(player);
             }
@@ -2639,7 +2639,7 @@ static void OpenOneLocal(int player) {
     // state set and the checksum). DC_COOP_MUTATE=overflow_menu_off (twin): only her button opens it, as before.
     const bool overflow = PartnerOverflowPending(player) && !Mutated("overflow_menu_off") && CurBody().down == 0; // (coop-downmenu: no throw-away down)
 
-    if (!overflow && !NetplayPlayerPressed(player, FullMenuLocalButton())) {
+    if (!overflow && !NetplayPlayerPressed(coop::PlayerFromWire(player), FullMenuLocalButton())) {
         return;
     }
     PartnerOverflowTake(player);
@@ -2859,7 +2859,7 @@ void FullMenuBegin() {
 
     g_full.live = true;
     g_full.owner = owner;
-    NetplayPlayerPad(1, g_full.p1_before);
+    NetplayPlayerPad(coop::kHost, g_full.p1_before);
     g_full.ticks = 0;
     g_full_task_logged = -1;
     std::printf("coop-fullmenu: player %d's menu opens beside the running world\n", g_full.owner);
@@ -3112,7 +3112,7 @@ int FullMenuGameLoop() {
     InputPadState p1_now{};
     const bool    p1_in_menu = (FirstOpen() && g_full.owner == 1) || (g_second.live && g_second.owner == 1);
 
-    if (!p1_in_menu && NetplayPlayerPad(1, p1_now)) {
+    if (!p1_in_menu && NetplayPlayerPad(coop::kHost, p1_now)) {
         p1_now.buttons &= ~PlayerWheelMask(); // coop-wheelcrash: his ring's buttons are the ring's
         SetPortOne(GamePad, p1_now, g_full.p1_before);
         g_full.p1_before = p1_now;

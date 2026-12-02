@@ -59,7 +59,7 @@ COOP_LOCAL(g_held, "one copy alone's pad edges (linked, the death menu reads the
 
 bool Pressed(int player, std::uint16_t mask) {
     if (NetplayLinkUp()) {
-        return NetplayPlayerPressed(player, mask);
+        return NetplayPlayerPressed(coop::PlayerFromWire(player), mask);
     }
     InputPadState pad = InputGetPad(player - 1);
     const bool    edge = (pad.buttons & ~g_held[player - 1] & mask) != 0;
@@ -201,7 +201,7 @@ void Leave(int player, Death &d) {
 void HelpHeard(int caller) {
     const int  local = coop::LinkPlayer().n();
     const bool hears = local != 0 && local != caller && Here(local);
-    const std::string name = NetplayShownName(caller);
+    const std::string name = NetplayShownName(coop::PlayerFromWire(caller));
 
     std::printf("coop-deathmenu: player %d calls for help at link tick %lld: %s on player %d's copy\n", caller, (long long) NetplayLinkTick(),
                 hears ? "heard" : "not heard", local);
@@ -211,7 +211,7 @@ void HelpHeard(int caller) {
     HelpCallSound(caller, deathrules::kRequestSound);
     const std::string text = name + " is requesting a revive";
 
-    NetplayShowPlayerNotice(caller, text.c_str(), deathrules::kPartyRowRequest);
+    NetplayShowPlayerNotice(coop::PlayerFromWire(caller), text.c_str(), deathrules::kPartyRowRequest);
 }
 
 // The last call heard from each player apart (its count), so the copies of its world that each sent it are heard once.
@@ -382,9 +382,9 @@ void DeathMenuHelpHeardApart(int caller, int member, int count, bool anywhere, b
         return;
     }
     HelpCallMemberSound(member, deathrules::kRequestSound);
-    const std::string text = NetplayShownName(caller) + " is requesting a revive";
+    const std::string text = NetplayShownName(coop::PlayerFromWire(caller)) + " is requesting a revive";
 
-    NetplayShowPlayerNotice(caller, text.c_str(), deathrules::kPartyRowRequest);
+    NetplayShowPlayerNotice(coop::PlayerFromWire(caller), text.c_str(), deathrules::kPartyRowRequest);
 }
 
 namespace {

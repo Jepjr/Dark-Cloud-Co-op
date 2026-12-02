@@ -308,7 +308,7 @@ void MembersCommandApply(coop::PlayerNum player, const NetCommand &command, std:
     // coop-quitgone: a player out who quit (their Quit Game, applied on every copy on its own tick: NetplayPlayerQuit) is gone: their member
     // free on every copy on this command's tick, alike (ReleaseGoneMember). A drop's member stays theirs for their return.
     for (const coop::PlayerNum p : coop::Joiners()) {
-        if ((out & CopyBit(p)) != 0 && NetplayPlayerQuit(p.n())) {
+        if ((out & CopyBit(p)) != 0 && NetplayPlayerQuit(p)) {
             ReleaseGoneMember(p, "its Quit Game, out of the lockstep");
         }
     }
@@ -390,7 +390,7 @@ void MembersAlikeFrom(std::int64_t from, coop::PlayerNum sender, const char *why
 std::uint8_t PairCopies() {
     const int partner = NetplayMutated("pair_copies_two") ? 2 : NetplayPairPartner(); // pair: the twin's old pair
 
-    return (std::uint8_t) (CopyBit(coop::kHost) | CopyBit(partner));
+    return (std::uint8_t) (CopyBit(coop::kHost) | CopyBit(coop::PlayerFromWire(partner)));
 }
 
 // More than two copies play (a star's lockstep), or are due to.
@@ -406,9 +406,9 @@ bool StarCopiesAt(std::int64_t tick) {
 
 // coop-v03-holdfix (netplay.hpp): player's copy is in the lockstep's copy set at this tick by the schedule alone (CopiesAt), the same answer on
 // every copy at every tick (a joiner's from its J); false while unlinked.
-bool NetplayInCopySet(int player) {
+bool NetplayInCopySet(coop::MaybePlayer player) {
     using namespace netplay_internal;
-    return g_link.up && player >= 1 && player <= coop::kMaxPlayers && (CopiesAt(g_link.tick) & CopyBit(player)) != 0;
+    return g_link.up && player.has() && (CopiesAt(g_link.tick) & CopyBit(player.get())) != 0;
 }
 
 // R2's registry (Jep 11-26, r2-design 1.4): the copy set as one block, "copyset" (not "members": that is the party members' part).

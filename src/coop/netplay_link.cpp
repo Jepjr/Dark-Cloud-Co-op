@@ -62,8 +62,8 @@ void Close(const char *why) {
         coop::PresentPlayerGone(gone, why);
     }
     if (!apart && gone >= 2 && gone <= coop::kMaxPlayers && !NetplayMutated("leave_as_drop") &&
-        (LinkPeer().peer_left || NetplayPlayerQuit(gone))) {
-        g_quit_out |= CopyBit(gone);
+        (LinkPeer().peer_left || NetplayPlayerQuit(coop::PlayerFromWire(gone)))) {
+        g_quit_out |= CopyBit(coop::PlayerFromWire(gone));
         ReleaseGoneMember(coop::PlayerFromWire(gone).get(), LinkPeer().peer_left ? "its Leave" : "its Quit Game");
     }
     if (g_last_close_apart) {
@@ -112,7 +112,7 @@ void Close(const char *why) {
         std::snprintf(g_link.status, sizeof g_link.status, "Playing apart"); // (coop-a3-close: nobody lost; nobody named)
     } else {
         // sixlint: the pair link's peer (a link joins two copies)
-        std::snprintf(g_link.status, sizeof g_link.status, "Link lost: waiting for %s", NetplayShownName(LinkPeerPlayer().n()).c_str()); // (coop-samevote: by name)
+        std::snprintf(g_link.status, sizeof g_link.status, "Link lost: waiting for %s", NetplayShownName(LinkPeerPlayer()).c_str()); // (coop-samevote: by name)
     }
 
     // coop-floorsnap: the host left on a dungeon floor under control (player 2 went apart or dropped) takes a checkpoint
@@ -850,7 +850,7 @@ bool Begin(const NetplayHello &mine) {
     std::fprintf(stderr, "netplay: linked with session %08x%s\n", LinkPeer().peer_hello.session,
                  alike ? "" : g_link.source == coop::kHost ? "; the copies start apart, so the host sends its state first" : "; the copies start apart, so player 2 sends its state first");
     CatchReceiverTick(); // coop-joinbudget: the copy that takes the state reads it beside its game thread from here
-    std::snprintf(g_link.status, sizeof g_link.status, "Linked as %s (player %d)", NetplayShownName(g_link.player.n()).c_str(), g_link.player.n());
+    std::snprintf(g_link.status, sizeof g_link.status, "Linked as %s (player %d)", NetplayShownName(g_link.player).c_str(), g_link.player.n());
     if (g_last_close_apart) { // coop-uinotice: a merge
         // the arriver at a stayer's merge (the link's end that was not there first); the host's state at a plain link says neither
         SetAreaNotice(AreaNotice(true, g_merge_mover));

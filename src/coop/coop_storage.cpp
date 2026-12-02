@@ -362,7 +362,7 @@ bool StarHost() {
 
 void SendMsg(const StorageMsg &msg) {
     if (msg.kind == kAnswer && StarHost()) {
-        NetplaySendToPlayer((int) msg.to, &msg, sizeof msg);
+        NetplaySendToPlayer(coop::PlayerFromWire((int) msg.to), &msg, sizeof msg);
         return;
     }
     NetSocketSend(&msg, sizeof msg);

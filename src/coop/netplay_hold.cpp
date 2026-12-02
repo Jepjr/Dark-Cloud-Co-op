@@ -81,8 +81,8 @@ void ApplyQuit(coop::PlayerNum player, const NetCommand &, std::int64_t tick) {
     std::fflush(stderr);
 }
 
-bool NetplayPlayerQuit(int player) {
-    return player >= 2 && player <= coop::kMaxPlayers && (g_quit_out & CopyBit(player)) != 0;
+bool NetplayPlayerQuit(coop::MaybePlayer player) {
+    return player.joiner() && (g_quit_out & CopyBit(player.get())) != 0;
 }
 
 bool NetplayPartnerGone() {
@@ -91,7 +91,7 @@ bool NetplayPartnerGone() {
     if (NetplayMutated("gone_latched")) {
         return false;
     }
-    return NetplayPlayerQuit(NetplayPairPartner()) || (!g_link.up && g_went_down && !g_last_close_apart);
+    return NetplayPlayerQuit(coop::PlayerFromWire(NetplayPairPartner())) || (!g_link.up && g_went_down && !g_last_close_apart);
 }
 
 // coop-quitgone: player p (2-6) said they are gone (their Quit Game, or their Leave): their member is free for the others to pick (Jep: "Ruby is
@@ -117,26 +117,26 @@ void ReleaseGoneMember(coop::PlayerNum player, const char *how) {
 
 // coop-hostquit: netplay.hpp. The host's quit as Close takes a Leave that says it ended the session (kLeaveEnded); another
 // player's as Close takes a Leave or a drop: the notice, and this copy plays on alone, the pair as a dropped link leaves it.
-void NetplayPeerLeftWord(int player, int ended) {
+void NetplayPeerLeftWord(coop::MaybePlayer player, int ended) {
     // sixlint: the link's other end (a link joins two copies)
-    if (!g_link.up || player != LinkPeerPlayer().n() || LinkPeer().peer_left) {
+    if (!g_link.up || player != LinkPeerPlayer() || LinkPeer().peer_left) {
         return;
     }
     LinkPeer().peer_left = true;
-    LinkPeer().peer_ended = ended == 1 && player == 1;
-    LinkPeer().peer_ending = ended == 2 && player == 1; // coop-apartending: as its Leave's kLeaveEnding
-    std::fprintf(stderr, "netplay: player %d's leaving heard on the worlds channel at tick %lld: taken as its Leave\n", player, (long long) g_link.tick);
+    LinkPeer().peer_ended = ended == 1 && player == coop::kHost;
+    LinkPeer().peer_ending = ended == 2 && player == coop::kHost; // coop-apartending: as its Leave's kLeaveEnding
+    std::fprintf(stderr, "netplay: player %d's leaving heard on the worlds channel at tick %lld: taken as its Leave\n", player.n(), (long long) g_link.tick);
     std::fflush(stderr);
 }
 
-void NetplayPeerQuitApart(int player, int ended, const char *why) {
+void NetplayPeerQuitApart(coop::MaybePlayer player, int ended, const char *why) {
     // coop-apartending (the handoff of 11-21, from coop-savelocal): the host's game reached the ending while this copy was apart (another
     // zone). Apart, only the worlds channel crosses, and his leaving's word said a Quit Game (ended 1): this copy went to its title with
     // "The host quit", no ending save screen of its own. Now his ending says so (2) and this copy goes to its own ending save screen
     // (NetplayTakeRestart: map 1000; its clear save its own, then its own main menu), as a linked copy that did not reach the ending on
     // his tick does on his Leave's kLeaveEnding (Close). DC_NETPLAY_MUTATE=ending_apart_as_quit (twin, the sender's): his word says a
     // Quit Game, as before.
-    if (ended == 2 && player == 1) {
+    if (ended == 2 && player == coop::kHost) {
         if (g_ending_taken || g_ending_due) {
             return;
         }
@@ -147,7 +147,7 @@ void NetplayPeerQuitApart(int player, int ended, const char *why) {
         std::fflush(stderr);
         return;
     }
-    if (ended != 0 && player == 1) {
+    if (ended != 0 && player == coop::kHost) {
         if (g_quit_title) {
             return;
         }
@@ -163,7 +163,7 @@ void NetplayPeerQuitApart(int player, int ended, const char *why) {
     NetplayPeerGoneApart(player, why);
 }
 
-void NetplayPeerGoneApart(int player, const char *why) {
+void NetplayPeerGoneApart(coop::MaybePlayer player, const char *why) {
     if (g_link.up) {
         return;
     }
@@ -174,19 +174,19 @@ void NetplayPeerGoneApart(int player, const char *why) {
         const bool quit = std::strcmp(why, "quit their game") == 0;
 
         if (quit || std::strcmp(why, "closed their game") == 0) {
-            g_quit_out |= CopyBit(player);
-            if (const coop::MaybePlayer p = coop::PlayerFromWire(player); p.has()) {
+            g_quit_out |= CopyBit(player.get());
+            if (const coop::MaybePlayer p = player; p.has()) {
                 ReleaseGoneMember(p.get(), why);
             }
         }
         if (g_link.player.host()) {
-            coop::lobby::SeatFreed(player, !quit, why);
+            coop::lobby::SeatFreed(player.n(), !quit, why);
         }
     }
     SetPlayerNotice((int) LinkPeer().peer_hello.player, PeerName(LinkPeer().peer_hello) + " has left", kRowLeftGame);
-    SplitPlayerGone(player, why, LinkPeer().peer_left); // coop-splitscreen
+    SplitPlayerGone(player.n(), why, LinkPeer().peer_left); // coop-splitscreen
     std::fprintf(stderr, "netplay: apart: player %d left (%s) %lld ticks after the split, the link's last tick %lld; this copy plays on alone and waits for player %d\n",
-                 player, why, CoopWorldsApartTicks(), (long long) g_link.tick, player);
+                 player.n(), why, CoopWorldsApartTicks(), (long long) g_link.tick, player.n());
     std::fflush(stderr);
     if (NetSessionNow() == NetSession::Apart) {
         NetSessionTo(NetSession::Dropped, why);
@@ -356,7 +356,7 @@ bool LinkedCheckIn(LinkCheck &c, std::int64_t tick, long long quiet, int after) 
     }
 
     const long long silent = since(c.heard_at);
-    const std::string who = NetplayShownName(other); // (coop-samevote, Jep 11-23 same rules: by name, not "the other")
+    const std::string who = NetplayShownName(coop::PlayerFromWire(other)); // (coop-samevote, Jep 11-23 same rules: by name, not "the other")
     std::string       said;
     const char     *closed = steam == 4   ? (said = "Steam says " + who + " closed the session").c_str()
                              : steam == 5 ? "Steam says the session failed"
@@ -411,7 +411,7 @@ void StarDrop(coop::PlayerNum player, std::int64_t tick, const char *why) {
     }
     if (k == 0) {
         for (int to = 1; to < kNetSocketPeers; to++) {
-            if (g_link.peers[to].player.has() && (left & CopyBit(g_link.peers[to].player.n())) != 0) {
+            if (g_link.peers[to].player.has() && (left & CopyBit(g_link.peers[to].player)) != 0) {
                 std::swap(g_link.peers[0], g_link.peers[to]);
                 NetSocketSwapPeers(0, to);
                 std::fprintf(stderr, "netplay: star: player %d's copy takes peer 0, the link's own\n", g_link.peers[0].player.n());
@@ -557,7 +557,7 @@ void HostlessOutHeard(coop::MaybePlayer said, std::int64_t at, bool drop) {
         // names it as the host does (HostlessWatch): its notice and its opening ended. Once: past this the copies hold it out from at. A member
         // said nothing: its player vanished from its group with no word. DC_NETPLAY_MUTATE=member_drop_unsaid (twin): nothing, as before.
         if (!NetplayMutated("member_drop_unsaid")) {
-            SetPlayerNotice(p.n(), NetplayShownName(p.n()) + " has left", kRowLeftGame);
+            SetPlayerNotice(p.n(), NetplayShownName(p) + " has left", kRowLeftGame);
             coop::PresentPlayerGone(p.n(), "its copy was found gone (the host's word)");
         }
         MembersChange((std::uint8_t) (CopiesAt(at) & ~CopyBit(p)), at);
@@ -661,7 +661,7 @@ void HostlessWatch() {
         for (int q = 2; q <= coop::kMaxPlayers; q++) {
             const int kq = PeerOfPlayer(coop::PlayerFromWire(q));
 
-            for (int i = 0; kq >= 0 && (g_link.hostless & CopyBit(q)) != 0 && i < 5; i++) {
+            for (int i = 0; kq >= 0 && (g_link.hostless & CopyBit(coop::PlayerFromWire(q))) != 0 && i < 5; i++) {
                 NetSocketSendTo(kq, &out, sizeof out);
             }
         }
@@ -1368,7 +1368,7 @@ void HoldReceive(std::uint32_t magic, const unsigned char *buffer, int got, int 
         g_held.got[at].tick = tick;
         g_held.got[at].mask = wire.mask;
         g_held.got[at].pads[wire.player - 1] = wire.e;
-        g_held.have[at] |= (std::uint8_t) CopyBit(wire.player);
+        g_held.have[at] |= (std::uint8_t) CopyBit(coop::PlayerFromWire(wire.player));
     }
     while ((std::size_t) (g_held.have_to + 1 - g_held.base) < g_held.have.size()) {
         const std::size_t at = (std::size_t) (g_held.have_to + 1 - g_held.base);

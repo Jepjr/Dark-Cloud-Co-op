@@ -171,7 +171,7 @@ COOP_LOCAL(g_on_gate_held, "a test's hook or line (this copy's)");
 int Other() {
     if (g_test.who != 1 && NetplayGroupResident() >= 2) {
         for (int p = 2; p <= kMaxPlayers; p++) {
-            if (p != g_test.who && NetplaySeatPlays(p)) {
+            if (p != g_test.who && NetplaySeatPlays(coop::PlayerFromWire(p))) {
                 return p;
             }
         }

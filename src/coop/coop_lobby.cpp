@@ -1766,7 +1766,7 @@ int JoinSeat(std::uint64_t identity) {
         // has no seat table for its players)
         // (coop-p3join: the seats the link can take now, NetplayLinkTakesJoiner, the one rule: unlinked, seat 2 alone; twin as before)
         const bool takes = Mutated("play_seats_two") ? true
-                         : Mutated("unlinked_seats_past_two") ? !(NetplayLinkUp() && NetplayPlayerTaken(s + 1)) : NetplayLinkTakesJoiner(s + 1);
+                         : Mutated("unlinked_seats_past_two") ? !(NetplayLinkUp() && NetplayPlayerTaken(coop::PlayerFromWire(s + 1))) : NetplayLinkTakesJoiner(coop::PlayerFromWire(s + 1));
         if (!g.seats[s].present && takes) {
             return s;
         }
@@ -2128,11 +2128,11 @@ void GuestReceive(const Wire &wire_in) {
             // stayed player 2 and never linked (players 5 and 6 never in the lockstep, every run). NetplayLobbyJoinAsPlayer is a no-op once
             // it is that player or linked. DC_LOBBY_MUTATE=seat_player_first_table (twin): only the first, as before.
             if (g_join_go && !Mutated("seat_player_first_table")) {
-                NetplayLobbyJoinAsPlayer(wire.your_seat + 1);
+                NetplayLobbyJoinAsPlayer(coop::PlayerFromWire(wire.your_seat + 1));
             }
             if (!g_join_go) {
                 g_join_go = true;
-                NetplayLobbyJoinAsPlayer(wire.your_seat + 1); // (coop-sixseats: its seat's player)
+                NetplayLobbyJoinAsPlayer(coop::PlayerFromWire(wire.your_seat + 1)); // (coop-sixseats: its seat's player)
                 g_taken_seat_name = NameOf(wire.seats[wire.your_seat].name); // coop-playnames: this copy's own name (OwnName)
                 std::fprintf(stderr, "lobby: the host's game takes seat %d as %s (%s), no card: the join goes on\n", wire.your_seat + 1,
                              wire.seats[wire.your_seat].pick < kSeats ? kMembers[wire.seats[wire.your_seat].pick] : "?", NameOf(wire.seats[wire.your_seat].name).c_str());
@@ -2194,7 +2194,7 @@ void GuestReceive(const Wire &wire_in) {
         g = State{};
         g.guest = true;
         g.me = wire.your_seat;
-        NetplayLobbyJoinAsPlayer(g.me + 1); // (coop-sixseats: seat 3 joins as player 3)
+        NetplayLobbyJoinAsPlayer(coop::PlayerFromWire(g.me + 1)); // (coop-sixseats: seat 3 joins as player 3)
         g.phase = Phase::FadeIn;
         g.opened = now;
         CFade.value = 0;
@@ -6004,7 +6004,7 @@ int PlayingFreeSeat() {
     // coop-p3join: a seat the link can take now (NetplayLinkTakesJoiner, the one rule); before, any seat not "taken", where nobody is taken
     // while unlinked: seat 3 given with seat 2 held, its copy black for good. DC_LOBBY_MUTATE=unlinked_seats_past_two (twin): as before.
     for (int s = 1; s < LinkSeats(); s++) {
-        if (!g.seats[s].present && (Mutated("unlinked_seats_past_two") ? !NetplayPlayerTaken(s + 1) : NetplayLinkTakesJoiner(s + 1))) {
+        if (!g.seats[s].present && (Mutated("unlinked_seats_past_two") ? !NetplayPlayerTaken(coop::PlayerFromWire(s + 1)) : NetplayLinkTakesJoiner(coop::PlayerFromWire(s + 1)))) {
             return s;
         }
     }

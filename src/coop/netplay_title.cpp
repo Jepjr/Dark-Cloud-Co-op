@@ -918,7 +918,7 @@ void NetplayProfileNameTick(std::int64_t tick) {
         std::string line;
 
         for (const coop::PlayerNum p : coop::Players()) {
-            line += " " + std::to_string(p.n()) + " '" + NetplayShownName(p.n()) + "'";
+            line += " " + std::to_string(p.n()) + " '" + NetplayShownName(p) + "'";
         }
         std::fprintf(stderr, "netplay: test: player %d's copy names the players:%s\n", (int) g_link.player.n(), line.c_str());
     }
@@ -1403,13 +1403,13 @@ int NetplayLinkPlayers() {
     return players;
 }
 
-void NetplayLobbyJoinAsPlayer(int player) {
-    const coop::MaybePlayer seat = coop::PlayerFromWire(player);
+void NetplayLobbyJoinAsPlayer(coop::MaybePlayer player) {
+    const coop::MaybePlayer seat = player;
 
-    if (!seat.joiner() || player > NetplayLinkPlayers() || g_link.player.host() || g_link.player == seat || g_link.up) {
+    if (!seat.joiner() || player.n() > NetplayLinkPlayers() || g_link.player.host() || g_link.player == seat || g_link.up) {
         return;
     }
-    std::fprintf(stderr, "netplay: lobby: the host's lobby gives this copy seat %d: it joins as player %d (was %d)\n", player, player, g_link.player.n());
+    std::fprintf(stderr, "netplay: lobby: the host's lobby gives this copy seat %d: it joins as player %d (was %d)\n", player.n(), player.n(), g_link.player.n());
     g_link.player = seat;
     g_link.peers[0].player = coop::kHost;
 }
@@ -1518,8 +1518,8 @@ bool NetplayLobbyServesSeatJoin() {
 // in play (a game not started from the lobby has no seat table for its players).
 // (S2) Player p's copy plays in this copy's lockstep at its tick, for the checksum: never in a state file's two-player sum (a saved moment's,
 // g_sum_without_seats: the file was made with two copies, loaded with more), as the seats' part.
-bool NetplayPlayerInCopies(int player) {
-    return g_link.up && !g_sum_without_seats && player >= 1 && player <= coop::kMaxPlayers && (CopiesAt(g_link.tick) & CopyBit(player)) != 0;
+bool NetplayPlayerInCopies(coop::MaybePlayer player) {
+    return g_link.up && !g_sum_without_seats && player.has() && (CopiesAt(g_link.tick) & CopyBit(player.get())) != 0;
 }
 
 // coop-six wave 4 (4g, W4): the host: the joiners whose copies play apart from its own (bit player - 1): linked, those a split took out of its
@@ -1574,21 +1574,21 @@ int NetplayWorldsPeer() {
 }
 
 // The host: a worlds message to player p's copy (its peer), false if none.
-bool NetplaySendToPlayer(int player, const void *data, std::size_t size) {
+bool NetplaySendToPlayer(coop::MaybePlayer player, const void *data, std::size_t size) {
     // (coop-six wave 4, the host-less group H3: a joiner's player 1 is its peer 0, the host: its leader's progress and acknowledgements to it)
-    const int k = g_link.player.host() || !g_link.up ? PeerOfPlayer(coop::PlayerFromWire(player)) : player == 1 ? 0 : -1;
+    const int k = g_link.player.host() || !g_link.up ? PeerOfPlayer(player) : player == coop::kHost ? 0 : -1;
 
     return k >= 0 && NetSocketSendTo(k, data, size);
 }
 
-bool NetplayPlayerTaken(int player) {
-    if (player < 1 || player > coop::kMaxPlayers || !g_link.up) {
-        return player == 1;
+bool NetplayPlayerTaken(coop::MaybePlayer player) {
+    if (player.none() || !g_link.up) {
+        return player == coop::kHost;
     }
-    if ((MembersNowAndNext() & CopyBit(player)) != 0) {
+    if ((MembersNowAndNext() & CopyBit(player.get())) != 0) {
         return true;
     }
-    const int k = PeerOfPlayer(coop::PlayerFromWire(player));
+    const int k = PeerOfPlayer(player);
 
     return k >= 0 && k < kNetSocketPeers && (g_sjs[k].on || g_sjs[k].want || (g_joinload.sending && g_joinload.to_peer == k));
 }
@@ -1599,14 +1599,14 @@ bool NetplayPlayerTaken(int player) {
 // joining, not a split's player that left); unlinked, by the pair's own link alone, as its partner (NetplayPairPartner: a lone host's Begin is with peer 0; the
 // star join and its queue need the link up, and LinkPartnerFromAnyPeer gives peer 0 only to a player it already knows). Before, the lobby
 // read "taken" (NetplayPlayerTaken: false for everyone while unlinked) and gave seat 3 whenever seat 2 was held: a join the link never took.
-bool NetplayLinkTakesJoiner(int player) {
-    if (player < 2 || player > coop::kMaxPlayers || player > NetplayLinkPlayers() || g_link.player.joiner()) {
+bool NetplayLinkTakesJoiner(coop::MaybePlayer player) {
+    if (!player.joiner() || player.n() > NetplayLinkPlayers() || g_link.player.joiner()) {
         return false;
     }
     if (!g_link.up) {
-        return player == NetplayPairPartner(); // (unlinked: the pair's partner, peer 0's player, the one a lone host's Begin links with)
+        return player == coop::PlayerFromWire(NetplayPairPartner()); // (unlinked: the pair's partner, peer 0's player, the one a lone host's Begin links with)
     }
-    return StarJoinerAllowed(coop::PlayerFromWire(player)) && !NetplayPlayerTaken(player) && (g_link.star_left & CopyBit(player)) == 0;
+    return StarJoinerAllowed(player) && !NetplayPlayerTaken(player) && (g_link.star_left & CopyBit(player.get())) == 0;
 }
 
 bool NetplayLobbyServesJoin() {

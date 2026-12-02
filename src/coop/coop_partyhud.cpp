@@ -217,7 +217,7 @@ void LifeOf(int player, int member, int *life, int *max, bool *down) {
 // Each player's member, for its face: player 1 the game's own, player 2 hers (the members' word, else the partner body's), players 3-6
 // their seats' (SeatMember); a test's player past the run's copies one of its own.
 int MemberFor(int player) {
-    if (g_test[player].set && !NetplaySeatPlays(player) && !NetplayCopyPlays(player) && !NetplayPlayerHasPort(player)) { // (a test's player with no body)
+    if (g_test[player].set && !NetplaySeatPlays(coop::PlayerFromWire(player)) && !NetplayCopyPlays(coop::PlayerFromWire(player)) && !NetplayPlayerHasPort(coop::PlayerFromWire(player))) { // (a test's player with no body)
         return (player - 1) % 6;
     }
     if (player == 1) {
@@ -248,7 +248,7 @@ int Rows(Row *rows, int max) {
     int       players = CoopWorldsPlayers();
 
     for (int p = 3; p <= kMaxPlayers; p++) {
-        players = NetplaySeatPlays(p) ? std::max(players, p) : players;
+        players = NetplaySeatPlays(coop::PlayerFromWire(p)) ? std::max(players, p) : players;
     }
 
     for (int p = 1; p <= kMaxPlayers; p++) {
@@ -282,7 +282,7 @@ int Rows(Row *rows, int max) {
             where.together = g_test[p].here;
             where.room = g_test[p].here ? own.room : where.room;
         // (the couch pair's second pad is the pair partner's: one copy, no link; R3 S5: by its number, not 2)
-        } else if (NetplaySeatPlays(p) || (NetplayCopyPlays(p) && NetplayCopyPlays(self) && !CoopWorldsApart()) || (local_pair && p == NetplayPairPartner())) {
+        } else if (NetplaySeatPlays(coop::PlayerFromWire(p)) || (NetplayCopyPlays(coop::PlayerFromWire(p)) && NetplayCopyPlays(coop::PlayerFromWire(self)) && !CoopWorldsApart()) || (local_pair && p == NetplayPairPartner())) {
             // A player in the lockstep with this copy (a star copy, a test seat, or both linked copies together) is where this copy is: together
             // (the worlds' presence table, made for two copies apart, knows no star copy's players until wave 4's groups).
             where = own;
@@ -433,9 +433,9 @@ float NaturalWidth(const char *text, const dc::text::caption::LineStyle &style, 
 // The player's profile name (as the notices name them): every copy's table of them (kCmdProfileName), a test seat's, a test's; a player
 // with no profile "Player N", as the lobby and the notices name them.
 std::string Name(int player, int member) {
-    std::string              name = g_test[player].set && !g_test[player].name.empty() ? g_test[player].name : NetplayPlayerName(player);
+    std::string              name = g_test[player].set && !g_test[player].name.empty() ? g_test[player].name : NetplayPlayerName(coop::PlayerFromWire(player));
 
-    if (name.empty() && NetplaySeatInSession(player)) {
+    if (name.empty() && NetplaySeatInSession(coop::PlayerFromWire(player))) {
         name = NetplaySeatName(player);
     }
     if (name.empty()) {
@@ -665,7 +665,7 @@ int DrawPartyRows(float top_f) {
         const std::string name = Name(row.player, row.member);
         std::string       notice;
         float             fade = 1.0f;
-        const bool        noticed = NetplayRowNotice(row.player, &notice, &fade);
+        const bool        noticed = NetplayRowNotice(coop::PlayerFromWire(row.player), &notice, &fade);
         dc::text::caption::LineStyle line_style = style;
 
         if (noticed) {

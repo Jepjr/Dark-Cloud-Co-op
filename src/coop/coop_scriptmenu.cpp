@@ -148,7 +148,7 @@ bool Watching() {
 void FeedPad() {
     InputPadState now{};
 
-    if (NetplayMenuPad(g_menu.owner, now)) {
+    if (NetplayMenuPad(coop::PlayerFromWire(g_menu.owner), now)) {
         PadUpdateFrom(g_menu.pad, now);
         g_menu.before = now;
     }
@@ -485,7 +485,7 @@ void CoopScriptMenuRetailToLocal() {
     menu->local = true;
     menu->pad = GamePad; // (its menu mode and repeats, as retail's step left them)
     menu->before = InputPadState{};
-    NetplayMenuPad(menu->owner, menu->before);
+    NetplayMenuPad(coop::PlayerFromWire(menu->owner), menu->before);
     GamePad.AutoRepeatOff(); // (the game's pad as retail's EdExitMenu leaves it, on this copy and so in the set)
     GamePad.MenuModeOff();
     std::fprintf(stderr, "coop-scriptmenu: player %d's %s (opened apart at link tick %lld) goes on as a local menu through the merge at link tick %lld\n",
@@ -504,8 +504,11 @@ void CoopScriptMenuSyncTake() {
     // sits at its owner's, which need not be the running event's player when the set is taken)
     const ScriptMenu *menu = &g_menu;
 
-    for (int p = 1; p <= coop::kMaxPlayers && !(menu->on && menu->local && !menu->landed); p++) {
-        menu = &MenuOf(p);
+    for (const coop::PlayerNum p : coop::Players()) {
+        if (!(!(menu->on && menu->local && !menu->landed))) {
+            break;
+        }
+        menu = &MenuOf(p.n());
     }
     if (menu->on && menu->local && !menu->landed) {
         g_menu_sync.present = 1;

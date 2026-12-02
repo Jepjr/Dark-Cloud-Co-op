@@ -403,11 +403,11 @@ void CMonstorUnit::CheckViewLevel() {
     sceVu0FVECTOR more[coop::kMaxPlayers];
     int           more_count = 0;
 
-    for (int player = 1; player <= coop::kMaxPlayers; player++) {
+    for (const coop::PlayerNum player : coop::Players()) {
         bool globals = true;
 
-        if (coop::TargetPoseOf(player, more[more_count], nullptr, nullptr, nullptr, &globals) && !globals &&
-            (!coop::PlayerDown(player) || !coop::Mutated("viewdown"))) {
+        if (coop::TargetPoseOf(player.n(), more[more_count], nullptr, nullptr, nullptr, &globals) && !globals &&
+            (!coop::PlayerDown(player.n()) || !coop::Mutated("viewdown"))) {
             more[more_count++][3] = 1;
         }
     }
@@ -561,10 +561,13 @@ void CMonstorUnit::MoveCheck2() {
 
     // coop-six wave 2d and R3 S3: and into every other player's body standing on the floor, by player (TargetPoseOf; it was slot 1
     // outside any scope, then the seats).
-    for (int player = 1; !stopped && player <= coop::kMaxPlayers; player++) {
+    for (const coop::PlayerNum player : coop::Players()) {
+        if (!(!stopped)) {
+            break;
+        }
         bool globals = true;
 
-        if (coop::TargetPoseOf(player, partner_position, nullptr, nullptr, nullptr, &globals) && !globals && !coop::PlayerDown(player)) {
+        if (coop::TargetPoseOf(player.n(), partner_position, nullptr, nullptr, nullptr, &globals) && !globals && !coop::PlayerDown(player.n())) {
             stopped = StepsInto(self, position, next_position, displacement, partner_position);
         }
     }

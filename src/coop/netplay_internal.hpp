@@ -1051,11 +1051,12 @@ static_assert(coop::kPlayerNoMax == coop::kMaxPlayers, "player_no.hpp's Players(
 namespace netplay_internal {
 
 // coop-six wave 3 (T5, the star): a player's bit in a set of copies (bit player - 1).
-constexpr std::uint8_t CopyBit(int player) {
-    return (std::uint8_t) (1u << (player - 1));
-}
+// (coop-playerno-a3 slice 2: no int form: a bit for "player 0" or "player 7" shifted by -1 or past the byte)
 constexpr std::uint8_t CopyBit(coop::PlayerNum player) {
     return (std::uint8_t) (1u << player.slot());
+}
+constexpr std::uint8_t CopyBit(coop::MaybePlayer player) { // (nobody: no bit)
+    return player.has() ? (std::uint8_t) (1u << player.get().slot()) : (std::uint8_t) 0;
 }
 int PeerOfPlayer(coop::MaybePlayer player); // (coop-playerno-a3: by its Hello's player, never a slot's guess; -1 for nobody)
 
@@ -2394,12 +2395,12 @@ const PlayedTick *HeldPlayed(std::int64_t tick);
 bool NetplayHeldReplaying();
 void NetplayTiming(const char *what);
 int NetplayPairPartner();
-bool NetplaySeatPlays(int player);
+bool NetplaySeatPlays(coop::MaybePlayer player);
 std::int64_t NetplayLinkTick();
 void NetplayTestShot(const char *path);
 int NetplayLocalPlayer();
-std::string NetplayPlayerName(int player);
-std::string NetplayShownName(int player);
+std::string NetplayPlayerName(coop::MaybePlayer player);
+std::string NetplayShownName(coop::MaybePlayer player);
 int NetplayHostlessLeader();
 bool NetplayHostRelaysOnly();
 void NetplayResyncEntranceMerge(bool merge);

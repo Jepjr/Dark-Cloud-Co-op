@@ -692,7 +692,7 @@ bool StepDown() {
     const int  downed = coop::BodyPlayerNo().n();
     const auto reviver_plays = [&](int r) {
         // pair: players 1 and 2 are the pair's, always on the floor; 3-6 by NetplaySeatPlays (netplay's 3-6 boundary)
-        return r != downed && (r == 1 || r == NetplayPairPartner() || NetplaySeatPlays(r)) && (r == 1 || r == NetplayPairPartner() || !Mutated("revive_two_only")) &&
+        return r != downed && (r == 1 || r == NetplayPairPartner() || NetplaySeatPlays(coop::PlayerFromWire(r))) && (r == 1 || r == NetplayPairPartner() || !Mutated("revive_two_only")) &&
                (downed <= 2 || !Mutated("revive_two_only"));
     };
 
@@ -2918,7 +2918,7 @@ int CoopBodyWalls(float *pos, const float *velocity, CCPoly *out) {
     int count = 0;
 
     for (int slot = 1; slot < kMaxPlayers; slot++) {
-        if (!BodySlotPlays(slot) || (NetplaySeatPlays(slot + 1) && Mutated("wall_partner_only"))) {
+        if (!BodySlotPlays(slot) || (NetplaySeatPlays(coop::PlayerFromWire(slot + 1)) && Mutated("wall_partner_only"))) {
             continue;
         }
         const Partner &body = g_bodies[slot];

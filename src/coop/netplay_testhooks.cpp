@@ -211,7 +211,7 @@ bool TestStallOnPress(std::int64_t tick) {
     int                copy = 0, who = 0, ms = 0;
 
     if (press == nullptr || done || std::sscanf(press, "%d:%d:%d", &copy, &who, &ms) != 3 || copy != g_link.player.n() || who < 1 || who > coop::kMaxPlayers ||
-        who == g_link.player.n() || tick < 1 || (CopiesAt(tick) & CopyBit(who)) == 0) {
+        who == g_link.player.n() || tick < 1 || (CopiesAt(tick) & CopyBit(coop::PlayerFromWire(who))) == 0) {
         return false;
     }
     const Slot &now = PadSlot(coop::PlayerFromWire(who).get(), tick); // (1-6, checked above)
