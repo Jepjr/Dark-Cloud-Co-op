@@ -1141,7 +1141,10 @@ std::int32_t OwnSteer(int port) {
     if (NetplayMutated("steer_off")) {
         return kInputNoSteer;
     }
-    return coop::SteerQuantize(coop::SteerOwnAngle(port));
+    const std::int32_t steer = coop::SteerQuantize(coop::SteerOwnAngle(port));
+
+    coop::SteerViewTrace(steer); // coop-p2rot90: beside the yaw this copy's screen shows
+    return steer;
 }
 
 std::uint32_t NewSession() {

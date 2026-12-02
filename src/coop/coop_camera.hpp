@@ -40,6 +40,8 @@ float PartnerCameraAngleH();
 // turns a port's stick by this tick: its pad's row, else `camera` (not linked, or no row: the game's own camera, as retail).
 std::int32_t SteerQuantize(float yaw);
 float        SteerOwnAngle(int port);
+void         SteerViewTrace(std::int32_t steer); // coop-p2rot90 test hook (DC_COOP_TEST_STEER_VIEW)
+void         SteerViewDrawn(float look_x, float look_z, bool play); // (a floor draw's look; play: a play view)
 float        SteerAngle(int port, float camera);
 // coop-six5 F0b: the steer of the body in scope's player: player 2's the partner port's (SteerAngle(1, camera), as before); players 3-6
 // their own steer row (their copy's camera), or the floor's axes (0) when they send none (a test seat). DC_COOP_MUTATE=seat_axes (twin):

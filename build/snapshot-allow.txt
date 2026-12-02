@@ -730,6 +730,7 @@ locals:*coop_eventslots.cpp*
 !*FishSumsForTest(*)::*      # (R3 lane C: the fishing set sums test hook, its switch)
 !*CameraScrambleTick(*)::*     # (coop-wave3: the camera scramble test hook, coop_camera.cpp: its switch and count)
 !*CameraTurnTrace(*)::*       # (coop-wave3: the camera turn test hook, coop_camera.cpp)
+!*SteerViewTrace(*)::*        # (coop-p2rot90: the steer/view test hook, coop_camera.cpp)
 !*FishTrace(*)::on
 !*PondTrace(*)::on
 !*CatchDrawnSay(*)::on

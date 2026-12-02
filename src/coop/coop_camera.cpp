@@ -750,6 +750,9 @@ void CoopPlayCameraBack() {
     }
 }
 
+static int CameraViewSlot(); // coop-p2rot90 (below: the view's slot and its camera rule, read by SteerOwnAngle)
+bool        OwnBodyCameraShown();
+
 namespace coop {
 
 bool IndependentCameras() {
@@ -2359,22 +2362,25 @@ void CameraResetForSession() {
     const coop::MaybePlayer resident = coop::PlayerFromWire(ResidentPlayer());
     const int               twin_slot = PlayerSlot(2); // (the twin's: player 2's camera alone, as before)
 
+    // coop-wr-steer (week review 12-02, DCO-634: Jep's playtest 4 #12): every player's camera, the game's player's too. It skipped the
+    // copy's resident (a player 2-6 apart, or a group's leader: a read of its record in its own scope is the scope lint's), so that player's
+    // body camera stayed "ready" at the yaw its last floor left, and a stick read by it walked the player off the way the screen showed.
+    // Now its record is reset by number, read in no scope. DC_COOP_MUTATE=steer_two_rules (twin, with SteerOwnAngle): skipped, as before.
     for (coop::PlayerNum player : coop::Players()) {
-        if (slot_two ? player.slot() != twin_slot : resident == player) {
+        if (slot_two ? player.slot() != twin_slot : resident == player && Mutated("steer_two_rules")) {
             continue;
         }
-        BodyScope body(player.slot());
+        PartnerCamera &camera = g_cameras[player.slot()];
 
+        camera.ready = false;
+        camera.intro = false;
+        camera.idle = 0;
 
-        CurCamera().ready = false;
-        CurCamera().intro = false;
-        CurCamera().idle = 0;
-
-        for (float &axis : CurCamera().last) {
+        for (float &axis : camera.last) {
             axis = 0.0f;
         }
 
-        CurCamera().last[3] = 1.0f;
+        camera.last[3] = 1.0f;
     }
     g_view_active = false;
     g_view_swapped = false;
@@ -2398,6 +2404,49 @@ std::int32_t SteerQuantize(float yaw) {
     return (std::int32_t) std::lround(std::remainder(yaw, 2.0f * PI) * (65536.0f / (2.0f * PI)));
 }
 
+// coop-p2rot90: the yaw this copy's own player's stick goes out read by (its steer row) beside the yaw its screen was last drawn at. A stick
+// turned by any other yaw walks the player off the way the screen shows (Jep's playtest 4 #12). On a floor in plain play, from a play view
+// (no scene's, jump's or presentation's camera), a gap of over 10 degrees is logged, at most once in 10 s, whatever the switches; with
+// DC_COOP_TEST_STEER_VIEW=1 every second (the rows' trace).
+float g_view_drawn_yaw = 0.0f;
+bool  g_view_drawn_any = false;
+bool  g_view_drawn_play = false;
+COOP_LOCAL(g_view_drawn_yaw, "this copy's last floor draw's yaw (the steer check's), never the step's");
+COOP_LOCAL(g_view_drawn_any, "this copy's last floor draw's yaw (the steer check's), never the step's");
+COOP_LOCAL(g_view_drawn_play, "this copy's last floor draw's yaw (the steer check's), never the step's");
+
+void SteerViewDrawn(float look_x, float look_z, bool play) {
+    g_view_drawn_any = look_x != 0.0f || look_z != 0.0f;
+    g_view_drawn_play = play && mode == GAME_MODE_DUNGEON;
+    g_view_drawn_yaw = std::atan2(-look_x, -look_z); // (retail's yaw of a look: CCamera's angle_h)
+}
+
+void SteerViewTrace(std::int32_t steer) {
+    static const bool on = TestEnvOn("DC_COOP_TEST_STEER_VIEW");
+    static long long  said = -1000;
+    static long long  warned = -1000000;
+    const long long   tick = NetplayLinkTick();
+
+    if (mode != GAME_MODE_DUNGEON || !g_view_drawn_any || steer == kInputNoSteer) {
+        return;
+    }
+    const float read = (float) steer * (2.0f * PI / 65536.0f);
+    const float off = std::fabs(std::remainder(read - g_view_drawn_yaw, 2.0f * PI)) * 180.0f / PI;
+    const char *where = "floor";
+    const char *how = coop::LinkPlayer().has() ? "linked or recording" : "alone";
+
+    if (on && (tick < said || tick - said >= 60)) {
+        said = tick;
+        std::fprintf(stderr, "coop-steerview: %s: this copy's player's stick read by yaw %.3f, its screen drawn at yaw %.3f (%.0f degrees off), %s, link tick %lld\n",
+                     where, read, g_view_drawn_yaw, off, how, tick);
+    }
+    if (off > 10.0f && g_view_drawn_play && CoopPlainPlay() && (tick < warned || tick - warned >= 600)) {
+        warned = tick;
+        std::fprintf(stderr, "coop-steerview: WARNING: this copy's player's stick is read by yaw %.3f, its screen drawn at yaw %.3f (%.0f degrees off) on a %s, %s, link tick %lld\n",
+                     read, g_view_drawn_yaw, off, where, how, tick);
+    }
+}
+
 float SteerOwnAngle(int port) {
     // coop-six5 F0b: the partner port's camera is this copy's own presented body's (player 2's copy: slot 1, as before; players 3-6's:
     // their own slot's). DC_COOP_MUTATE=steer_partner_slot (twin): slot 1's whatever the copy, as before.
@@ -2405,6 +2454,19 @@ float SteerOwnAngle(int port) {
     // port 1 is player 2's camera)
     BodyScope own(port != 0 && OwnSlot() > 0 && !CoopMutate("steer_partner_slot") ? OwnSlot() : PlayerSlot(2));
     if (mode == GAME_MODE_DUNGEON && NowCamera__3 != nullptr) {
+        // coop-p2rot90 (Jep's playtest 4 #12: "P2's camera is moving around visually, but that doesn't change P2's control orientation"):
+        // the yaw of the camera this copy's screen shows its player, by the draw's own rule (OwnBodyCameraShown, in the view's slot), never
+        // by the lane the pad goes in. A copy of players 2-6 recording apart (its pad in its own lane, its body the game's player there,
+        // drawn by the game's camera its right stick turns) read its body camera as the link left it: the stick turned by a frozen yaw.
+        // (coop-wr-steer: landed with the week review 12-02, the root of DCO-634, closed then as not reachable.)
+        // DC_COOP_MUTATE=steer_two_rules (twin, with the session reset above): by the lane, as before.
+        if (!CoopMutate("steer_two_rules")) {
+            if (port == 0 && (OwnSlot() == 0 || CoopMutate("steer_partner_slot"))) {
+                return NowCamera__3->GetAngleH();
+            }
+            BodyScope view(CameraViewSlot());
+            return OwnBodyCameraShown() ? CurCamera().camera->GetAngleH() : NowCamera__3->GetAngleH();
+        }
         return port == 0 ? NowCamera__3->GetAngleH() : PartnerCameraAngleH();
     }
     if (port != 0) {
@@ -4818,6 +4880,10 @@ COOP_LOCAL(g_view_black, "this copy's floor draw's screen black (draw only)");
 static bool ViewOwn() {
     return CoopMutate("view_partner_slot") ? coop::LinkPlayer() == coop::PlayerNum{2} : PresentsOwnBody() && !ScopeIsResident();
 }
+// coop-p2rot90: in play on a floor, this copy's screen shows its own body's camera (in the scope of the view's slot), not the game's.
+bool OwnBodyCameraShown() {
+    return ViewOwn() && CurCamera().ready && CurBody().visible && CurCamera().camera != nullptr && !CoopMutate("shared_cameras");
+}
 // (the camera's view slot: coop_core.hpp ViewSlot; the twin's slot 1, as before)
 static int CameraViewSlot() {
     return CoopMutate("view_partner_slot") ? PlayerSlot(2) : ViewSlot(); // (the twin's: slot 1, as outside any scope, by number: R3 S11)
@@ -5029,7 +5095,7 @@ static void CoopViewChoose() {
         return;
     }
 
-    if (!ViewOwn() || !CurCamera().ready || !CurBody().visible || CoopMutate("shared_cameras")) {
+    if (!OwnBodyCameraShown()) { // coop-p2rot90: the one rule the steer row reads too (SteerOwnAngle)
         CamTestView(NowCamera__3, g_view_shown);
         return;
     }
@@ -5278,6 +5344,8 @@ void CoopViewBegin() {
     PartnerBoxDrawBegin(); // coop-chestfix
     CoopViewChoose();
     sceVu0CopyVector(g_view_drawn_ref, NowCamera__3->ref); // coop-menutpose: what this draw looked at (CoopViewDrawnRef)
+    // coop-p2rot90: the drawn look, for the steer check (a play view: its own camera, the game's or the body's)
+    SteerViewDrawn(NowCamera__3->ref[0] - NowCamera__3->pos[0], NowCamera__3->ref[2] - NowCamera__3->pos[2], !g_view_swapped || NowCamera__3 == CurCamera().camera);
     g_view_chosen = (g_view_active ? 1 : 0) + (g_view_swapped ? 2 : 0) + (NowCamera__3 == CurCamera().camera ? 4 : 0);
     CameraSwitchCut(NowCamera__3); // coop-camflash: a tick drawn from another camera is a cut
     ArrivalViewLog(NowCamera__3); // coop-arrivalcam: test hook
