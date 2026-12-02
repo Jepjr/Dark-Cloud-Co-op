@@ -15870,6 +15870,29 @@ bool CoopWorldsPickupEvent(const void *program, int event_no) {
 // as their own: a scripted pickup (PickupOnly), or any event that writes no story (StoryFlags: no game flag set), adds no
 // character and sets no int flag (710, 711), and takes nobody anywhere (no _MAP_JUMP, 15, no _GOTO_INTERIOR, 6): a pot, a
 // chest, a shelf, a scripted spot with its "!". Story scenes stay the party's (Toan's).
+// coop-pt6mata (Jep's playtest 6, 12-02: L3+R3's picker took both into Matataki together; its first-visit story played on P1's pane, P2's
+// kept a still town view under the scene's "!"): a town event outdoors that runs together, no player's own (SceneOutdoors), whose script
+// writes story (StoryFlags) is the party's scene, retail's single player's: every copy's screen shows it from its camera (OwnTownView),
+// as a room's story scene (SceneHolds) and a finished part's (CoopWorldsPartSceneShown). The script read once an event.
+bool CoopWorldsStorySceneShown() {
+    static const void *program = nullptr;
+    static int         event_no = -1;
+    static bool        story = false;
+
+    if (!On() || !g_state.up || g_state.apart || !SceneOutdoors() || EdEventData == nullptr || EdEventInfo.event_no <= 0) {
+        return false;
+    }
+    if (program != EdEventData || event_no != EdEventInfo.event_no) {
+        program = EdEventData;
+        event_no = EdEventInfo.event_no;
+        story = StoryFlags(EdEventData, event_no, nullptr, 0) != 0;
+        std::fprintf(stderr, "worlds: town event %d together on player %d's copy: %s\n", event_no, Self(),
+                     story ? "a story scene, every screen on its camera" : "no story: each screen keeps its own camera");
+        std::fflush(stderr);
+    }
+    return story;
+}
+
 bool CoopWorldsPartnerRoomEvent(const void *program, int event_no) {
     if (program == nullptr || event_no <= 0) {
         return false;

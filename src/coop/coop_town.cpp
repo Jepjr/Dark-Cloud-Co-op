@@ -14074,6 +14074,11 @@ void OwnTownView(float (*view)[4], float *eye, bool walking) {
         }
         return;
     }
+    // coop-pt6mata: a story scene of the town's together (an arrival together, L3+R3's picker or a walk-in): the scene's camera on every
+    // screen, retail's. DC_COOP_MUTATE=story_scene_own_cam (twin): each copy's own camera through it, still while the town is not walking, as before.
+    if (CoopWorldsStorySceneShown() && !Mutated("story_scene_own_cam")) {
+        return;
+    }
 
     g_town_view.active = true;
     HoldDrawRng();

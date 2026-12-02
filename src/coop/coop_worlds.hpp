@@ -99,6 +99,8 @@ bool CoopWorldsHoldStoryEvent(const void *program, int event_no);
 bool CoopWorldsPartSceneHeld(int event_no, int step);
 // coop-windmill: together, that scene runs with this copy's player along: its screen shows it from the scene's camera (OwnTownView).
 bool CoopWorldsPartSceneShown();
+// coop-pt6mata: together, a town event outdoors that writes story and is no player's own: every screen shows it from its camera (OwnTownView).
+bool CoopWorldsStorySceneShown();
 // coop-windmill: apart, that scene runs as its starter's alone (START NOW, nobody along): no merge into it till it is over.
 bool CoopWorldsPartSceneAlone();
 // coop-storygaps: the other story starts together that had no gather (coop-windmill's audit). A Georama scene its starter asked for by
