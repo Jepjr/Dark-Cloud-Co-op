@@ -56,6 +56,7 @@ bool HasMotion(int motion);
 // where this copy's floor hides the world there (BeyondFloorDraw), not at a monster's 300 between the players.
 // DC_COOP_MUTATE=farplayer_clip300 (twin): the 300 rule, as before.
 bool OtherBeyondClip();
+bool PairPartnerCopy(); // B seat runs, G7: this copy's own player is the pair partner (any player 2-6), coop_party.cpp
 // coop-farcull: what the floor's draw (CDungeonMap::DrawMap) decided for the place: a grid floor draws a map cell (160 square, centred
 // on 160*col, 160*row) while its centre is within 160 * draw_dist_scale of the camera (the floor's VIEWLEVEL; 4, so 640, by default)
 // and not behind the camera past one cell; the darkness past it is no wall drawn there. A place is hidden when the cell it stands in was

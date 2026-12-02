@@ -3036,6 +3036,17 @@ void WalkInFarTrack(bool far) {
 
 } // namespace
 
+// B seat runs, G7 (Jep 12-01): this copy is the pair partner's, whatever its number (2-6): the copy whose own body is the pair's and which
+// draws player 1 only within the floor's draw distance. It was player 2's copy by number (ActorLocalIndex() == 1), so the pair partner seated
+// at 3 drew him at any distance, his draw's frame matrices made there alone (test_combat's far Xiao row at seat 3). The seats' copies (a
+// third player's) are neither, as before. DC_COOP_MUTATE=farclip_two_only (twin): player 2's copy by number, as before.
+bool coop::PairPartnerCopy() {
+    if (Mutated("farclip_two_only")) {
+        return ActorLocalIndex() == 1; // pair: the twin's old copy
+    }
+    return coop::LinkPlayer() == coop::PlayerNum{NetplayPairPartner()};
+}
+
 bool coop::OtherBeyondClip() {
     // (R3 lane D, Jep 11-28: the pair's body, the one DrawEachBody draws first. R3 S11, Jep 11-29: PairStepPlayer's, not player 2's by
     // number: his walker of her walk-in is his own body, and her slot, the game's player's, read 1800 away hid him all down the cave stairs)
@@ -3066,7 +3077,7 @@ bool OtherBeyondClipDecide() {
     sceVu0FVECTOR drawn;
 
     PlayerDrawnAt(drawn);
-    const bool   mine_is_partner = ActorLocalIndex() == 1;
+    const bool   mine_is_partner = coop::PairPartnerCopy();
     {
         // coop-entrancereds: option C (EntranceSwapStandIn): the game's player plays her walk-in and his stand-in walks his lagged
         // way: on her copy he is where the stand-in is drawn (CoopDrawShadow asks this gate for it).
@@ -3164,7 +3175,7 @@ void CoopDrawShadow() {
     // coop-entrancereds (x-entrance-temple-p1, copy B "no walk-in line"): option C's stand-in (EntranceSwapStandIn, no joinvisuals
     // member) is him drawn in his place on her copy, which CoopDrawPlayer leaves out through the opening (CoopPlayerShown): so it
     // takes his draw gate too, as he would (her copy draws him only inside the distance the floor draws at, OtherBeyondClip).
-    if (body != nullptr && CoopWorldsEntryStandIn() < 0 && coop::ActorLocalIndex() == 1 && coop::OtherBeyondClip()) {
+    if (body != nullptr && CoopWorldsEntryStandIn() < 0 && coop::PairPartnerCopy() && coop::OtherBeyondClip()) {
         body = nullptr;
     }
     if (body != nullptr) {

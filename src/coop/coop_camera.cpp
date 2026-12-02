@@ -5506,7 +5506,7 @@ void PoseMainUnit() {
 void CoopDrawPlayer() {
     // coop-pt1109b: her copy draws him only inside the distance retail draws a monster at (OtherBeyondClip); coop-desync1116: past
     // it he is still posed (PoseMainUnit), as his draw would have.
-    const bool far = ActorLocalIndex() == 1 && coop::OtherBeyondClip();
+    const bool far = coop::PairPartnerCopy() && coop::OtherBeyondClip(); // (G7: the pair partner's copy, any seat)
 
     if (far && CoopMutate("farplayer_unposed")) {
         static bool said = false;
