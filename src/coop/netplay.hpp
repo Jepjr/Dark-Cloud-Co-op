@@ -191,6 +191,8 @@ bool NetplayTwinReplayLockstep();
 std::int64_t NetplayCatchupStateTick();
 // coop-floorsnap: a catch-up join under way on this copy, host or joiner (from the link's start to the lockstep).
 bool NetplayCatchUnderWay();
+// mainred-wheel: the player whose state this copy takes in a catch-up under way (its replay carries that copy's play), nobody otherwise.
+coop::MaybePlayer NetplayCatchSourceTaken();
 bool NetplayArrivingNow(); // coop-stayer36: the arriver at a stayer's merge, from its link's start to its lockstep
 bool NetplayCatchWaitsToWalk();
 bool NetplayMenuPad(coop::MaybePlayer player, InputPadState &out); // coop-stage4 4c

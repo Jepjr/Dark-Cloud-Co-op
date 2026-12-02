@@ -1871,6 +1871,10 @@ bool NetplayCatchUnderWay() {
     return g_catch.active;
 }
 
+coop::MaybePlayer NetplayCatchSourceTaken() {
+    return g_link.up && g_catch.active && TakesState() ? coop::MaybePlayer(g_link.source) : coop::MaybePlayer();
+}
+
 // coop-stayer36: this copy is the arriver at a stayer's merge, not landed yet (from the link's start to its lockstep: g_link.arriving).
 bool NetplayArrivingNow() {
     return g_link.up && g_link.arriving;

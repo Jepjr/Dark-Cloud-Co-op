@@ -4661,6 +4661,19 @@ void TakeProgress(const Progress &progress) {
         stale = true;
     }
 
+    // mainred-wheel (test_wheel's ring pick between the link and the merge, red on main since 12-01): this copy takes the sender's state in a
+    // catch-up under way, so the sender's play is in its state set and its ticks after come by the replay. A change of that play told as a
+    // progress (G11b's member word: his ring's pick at link tick 13) reached her copy as her replay stood at tick 2 and was applied there:
+    // her replay's ring read the pick's member before the pick and chose the other slot (OUT OF SYNC). The world state the sender's play
+    // makes (the fanned kinds; a notice or a call for help is no state) is acknowledged and dropped here: the replay makes it, on its tick.
+    // DC_WORLDS_MUTATE=catch_source_words (twin): applied at once, as before.
+    if (!stale && FannedWhat(progress.what) && progress.what != kWhatNotice && progress.what != kWhatHelp && NetplayCatchSourceTaken().has() &&
+        NetplayCatchSourceTaken() == coop::MaybePlayer(from) && !Mutated("catch_source_words") && g_state.progress_applied.insert(progress.id).second) {
+        std::fprintf(stderr, "worlds: progress %u from player %d (what %d) dropped: this copy takes player %d's state, its replay makes it [link tick %lld]\n",
+                     progress.id, from, progress.what, from, (long long) NetplayLinkTick());
+        stale = true;
+    }
+
     // coop-catchuprace (the slot records' race, 8201e1b6): applied here at once, after his last blob, it was in his play from
     // that moment and in no blob, so her replay never had it: OUT OF SYNC at the next checksum. Now it goes into the lockstep as
     // his command and both copies apply it on that command's tick (hers from her own, progress_sent). Nobody waits: the command
