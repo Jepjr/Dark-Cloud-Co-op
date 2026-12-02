@@ -4994,9 +4994,8 @@ static void EndSessionHere(bool ending) {
     g_link.state_due = false;
     g_link.resync_tick = -1;
     g_link.session = NewSession();
-    g_catch = Catch{};
+    CatchTakeFresh();
     g_solo = Solo{};
-    g_snap = Snap{};
     g_command_queue.clear();
     g_went_down = false;
     if (!NetSessionTo(NetSession::Title, ending ? "the ending" : "Quit Game") && !NetSessionOff()) {

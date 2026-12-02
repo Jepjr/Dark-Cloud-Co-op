@@ -1393,6 +1393,16 @@ void CatchReceiveChunk(const Chunk &chunk) {
 } // namespace
 namespace netplay_internal {
 
+// pt4-dungeon-tps (Jep's playtest 4, 12-02: three split, the dungeon ran stalled 30-40% of the time, input lag): a catch-up starts on its
+// first piece only while this copy holds none done (in_done 0; the last one's pieces, sent again, are acknowledged, not a new start).
+// A link's Begin cleared it, but player 1 taking his host-less group's state (H5) does so on the link he kept up, so his second join's
+// pieces read as the first's: never landed, never caught up, its leader sending him 2-tick blobs for good and his ticks waiting on each.
+// Every catch-up taken now starts here, on whichever path. DC_NETPLAY_MUTATE=hostless_catch_kept (twin): the H5 path keeps the last.
+void CatchTakeFresh() {
+    g_catch = Catch{};
+    g_snap = Snap{};
+}
+
 // The joiner: a piece of the host's state, kept and acknowledged. A piece of a resync already done
 // is acknowledged again, in case the host missed the last acknowledgement.
 void ReceiveChunk(const Chunk &chunk) {

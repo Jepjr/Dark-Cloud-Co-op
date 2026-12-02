@@ -549,12 +549,11 @@ bool Begin(const NetplayHello &mine) {
     const std::int64_t  solo_tick = g_link.tick;
     const InputPadState solo_previous[2] = {g_link.previous[0], g_link.previous[1]};
 
-    g_catch = Catch{};
+    CatchTakeFresh();
     g_host_sums.clear(); // coop-replaysums: a new link's own
     g_host_sum_parted = false;
     g_host_sum_said = false;
     g_host_sum_command_at = -1;
-    g_snap = Snap{}; // coop-snapshot stage 4
     g_snap.want = floor_join || g_link.stayer_merge; // coop-samedoorfix: her merge's state set
     // coop-arrivalfull: both copies know a floor join and who takes the state (the source's other), so both play its
     // arrival from the lockstep's first tick.

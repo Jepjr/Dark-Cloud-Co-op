@@ -1463,6 +1463,9 @@ extern int g_test_epoch, g_test_epoch_resyncs;                                  
 extern std::int64_t g_test_press_start, g_test_press_adopt; // coop-presshook: its start, and a star joiner's from the host (below)
 void ZoneLeaveLog(int target, const char *cause, const char *site, bool no_load);      // coop-stable1
 bool SnapshotJoinOn();
+// pt4-dungeon-tps: a catch-up this copy is about to take starts with nothing of the last one it took (its pieces, blobs, replay and
+// state set): a link's Begin and Close, and player 1 taking a host-less group's state on a link that stays up (CatchTakeFresh).
+void CatchTakeFresh();
 bool StayerMergeOn();
 } // namespace netplay_internal
 namespace dc::dialog {
