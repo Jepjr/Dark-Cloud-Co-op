@@ -1642,9 +1642,19 @@ void GatherPump() {
     const bool          open_now = coop::ready::IsOpen();
     bool                everyone = (open_now || was_open) && me > 0 && coop::ready::Get().initiator == me && !SplitMutated("gather_per_pane");
     was_open = open_now;
+    // coop-gatherpump: a pane with no player yet (a seat taken in play, SplitAddView: its copy on its own card, not linked) is nobody in the
+    // gather: it keeps the panes (its card drawn, never hidden behind the gather), as the shared lobby leaves it (coop-pt4joinflow).
+    // DC_SPLIT_MUTATE=gather_skips_unseated (twin): it counts as in, the gather across the window, its pane hidden, as before.
+    static bool told_unseated = false;
+    told_unseated = told_unseated && (open_now || was_open);
     for (int v = 0; v < views && everyone; v++) {
         const int p = static_cast<int>(V(v).player.load());
-        everyone = V(v).left.load() != 0 || p <= 0 || coop::ready::Accepted(p);
+        everyone = V(v).left.load() != 0 || (p <= 0 && SplitMutated("gather_skips_unseated")) || (p > 0 && coop::ready::Accepted(p));
+        if (p <= 0 && V(v).left.load() == 0 && !told_unseated) {
+            told_unseated = true;
+            SplitLog("split: view %d: view %d's pane has no player yet (player %d, a seat joining) in player %d's story gather: %s, link tick %lld\n", s.view, v, p,
+                     me, everyone ? "counted in" : "the panes stay", static_cast<long long>(tick));
+        }
     }
     if (everyone && !shared) {
         shared = true;
@@ -2086,6 +2096,17 @@ bool SplitViewPump() {
             SDL_Event quit{};
             quit.type = SDL_EVENT_QUIT;
             SDL_PushEvent(&quit);
+        }
+    }
+    // Test hook DC_SPLIT_TEST_ADD_PANE_AT=<link tick> (view 0): a pane added in play then (SplitAddView, as a seat taken in play), its copy
+    // never started: a seat joining, its player number not yet known (coop-gatherpump's row); after the first load, as a seat in play.
+    if (static const int add_at = EnvInt("DC_SPLIT_TEST_ADD_PANE_AT", -1); add_at >= 0 && s.view == 0 && C().first_load.load() == 0 && NetplayLinkTick() >= add_at) {
+        static bool added = false;
+        if (!added) {
+            added = true;
+            char why[96] = {};
+            SplitLog("split: test: a pane added in play at link tick %lld: view %d %s\n", static_cast<long long>(NetplayLinkTick()),
+                     SplitAddView(why, sizeof why), why);
         }
     }
     // Test hook DC_SPLIT_TEST_PICK_LAYOUT=<link tick>:<key> (a view's copy): this split player picks that layout then (the LAYOUT row's).
