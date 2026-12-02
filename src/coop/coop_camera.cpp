@@ -16,6 +16,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstddef>
 #include <cstring>
 #include <new>
 
@@ -1103,6 +1104,16 @@ void ForestChooseSpots(const float *start, float face) {
         g_forest_spots[g_forest_spot_n++] = s;
         std::fprintf(stderr, "coop: opening: map 1 walk-on: no clear end out of the opening's view: straight on 30\n");
     }
+    // pt6-resync test hook (DC_COOP_TEST_SPOT_PADDING=B, one copy): the 3 unused bytes after each end's camera flag hold B. What a copy
+    // finds there is no value of the code's: the flag's store carries the bytes beside it from its register (01 e4 14 00 in a pair's
+    // dump: the flag, then 3 bytes of what the line test last held), its own on each copy (Jep's playtest 6, split panes).
+    if (const int pad = TestEnvInt("DC_COOP_TEST_SPOT_PADDING", -1); pad >= 0) {
+        for (int k = 0; k < g_forest_spot_n; k++) {
+            unsigned char *flag = reinterpret_cast<unsigned char *>(&g_forest_spots[k].camera);
+
+            std::memset(flag + 1, pad, offsetof(ForestSpot, off) - offsetof(ForestSpot, camera) - 1);
+        }
+    }
     for (int k = 0; k < g_forest_spot_n; k++) {
         const ForestSpot &s = g_forest_spots[k];
 
@@ -1472,6 +1483,9 @@ void StandBesideArrival() {
 
     if (opening && !was && selectMapNo == 1) { // (coop-entrance9: every forest opening tracked from its start)
         g_forest_spot_n = -1; // (coop-entrance10: chosen again this opening)
+        // (pt6-resync: the last opening's ends go with it: a resync's reload carries no raw block, and a copy that never chose them
+        // held other ends than one that had, summed till this opening chose again)
+        std::fill(std::begin(g_forest_spots), std::end(g_forest_spots), ForestSpot{});
         g_forest_lead_spot = 0;
         g_forest_after = ForestAfter{};
         g_forest_after.tracking = true;

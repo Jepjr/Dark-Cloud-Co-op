@@ -254,14 +254,29 @@ int RawElements(const Block *b) {
     return b->count == coop::kMaxPlayers ? b->count : 1;
 }
 
-std::uint32_t RawElementSum(const Block *b, int k) {
+// pt6-resync: a padded block's value bits (Block::unpadded), taken once a sum for all its elements: the padding of a struct built on
+// the stack and copied whole is each copy's own stack bytes, never a value the copies share. DC_COOP_MUTATE=raw_sum_padding=<name>
+// (twin): that block by every byte, padding too, as before (Jep's playtest 6: Wise Owl Forest's walk-on ends, g_forest_spots, parted
+// the copies again on every resync).
+const unsigned char *RawValueBytes(const Block *b) {
+    static std::vector<std::max_align_t> unpadded; // (scratch: rebuilt from the block at each sum)
+
+    if (b->sum_raw != nullptr || b->unpadded == nullptr || coop::Mutated((std::string("raw_sum_padding=") + b->name).c_str())) {
+        return static_cast<const unsigned char *>(b->at);
+    }
+    unpadded.resize((b->size + sizeof(std::max_align_t) - 1) / sizeof(std::max_align_t));
+    b->unpadded(b->at, unpadded.data());
+    return reinterpret_cast<const unsigned char *>(unpadded.data());
+}
+
+std::uint32_t RawElementSum(const Block *b, int k, const unsigned char *bytes) {
     if (b->sum_raw != nullptr) {
         return b->sum_raw(k);
     }
     const std::size_t stride = b->size / (std::size_t) RawElements(b);
     Fnv               sum;
 
-    sum.Bytes(static_cast<const unsigned char *>(b->at) + stride * (std::size_t) k, stride);
+    sum.Bytes(bytes + stride * (std::size_t) k, stride);
     return sum.value;
 }
 
@@ -300,8 +315,10 @@ std::size_t SumRaw(std::uint32_t &value, std::uint32_t *parts, std::size_t max) 
         if (!RawSummed(b) || SumSkipped(b)) {
             continue;
         }
+        const unsigned char *bytes = RawValueBytes(b);
+
         for (int k = 0; k < RawElements(b); k++) {
-            const std::uint32_t one = RawElementSum(b, k);
+            const std::uint32_t one = RawElementSum(b, k, bytes);
             const auto         *bytes = reinterpret_cast<const unsigned char *>(&one);
 
             for (std::size_t i = 0; i < sizeof one; i++) {
@@ -438,9 +455,11 @@ void SayRawSums(long long tick, int player) {
         if (!RawSummed(b)) {
             continue;
         }
+        const unsigned char *bytes = RawValueBytes(b);
+
         for (int k = 0; k < RawElements(b); k++) {
             RawName(name, sizeof name, b, k);
-            std::snprintf(one, sizeof one, " %s=%08x", name, RawElementSum(b, k));
+            std::snprintf(one, sizeof one, " %s=%08x", name, RawElementSum(b, k, bytes));
             entries.emplace_back(one);
         }
     }

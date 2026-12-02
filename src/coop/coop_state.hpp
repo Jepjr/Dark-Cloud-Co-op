@@ -27,6 +27,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <type_traits>
 #include <vector>
 
@@ -55,6 +56,11 @@ struct Block {
     // Step 4: a shared raw block holding what is each copy's own beside what the step reads (heap pointers, staging): what the checksum
     // reads of element k (of an array of kMaxPlayers; 0 otherwise) instead of its bytes (COOP_SHARED_SUM).
     std::uint32_t (*sum_raw)(int element) = nullptr;
+    // A COOP_SHARED block whose type may hold padding (has_unique_object_representations false): copies the whole block (size bytes)
+    // from at into to (aligned for it) with its padding zeroed, so the raw sum reads value bits only (pt6-resync, Jep's playtest 6: a
+    // struct built on the stack and copied whole carried each copy's own stack bytes in its padding, which the sum read: a desync no
+    // resync could mend). nullptr: every byte is a value's.
+    void (*unpadded)(const void *at, void *to) = nullptr;
 
     // The resync's carried part: its hash (read by the checksum's stage 1), its bytes out and in.
     std::uint32_t (*carried_hash)() = nullptr;
@@ -139,6 +145,25 @@ struct Fnv {
     void Placed(const void *data, std::size_t size);
 };
 
+// A COOP_SHARED block's unpadded copy (Block::unpadded): its bytes into to, then its padding zeroed (clang's __builtin_clear_padding
+// knows the type's layout: nested structs, member arrays, a bool before a float). A type whose every byte is a value's needs none.
+// Element by element: given an array type itself, clang 23's builtin clears nothing (seen: a ForestSpot[6] kept all its padding).
+template <class T> void Unpadded(const void *at, void *to) {
+    using Element = std::remove_all_extents_t<T>;
+
+    std::memcpy(to, at, sizeof(T));
+    for (std::size_t i = 0; i < sizeof(T) / sizeof(Element); i++) {
+        __builtin_clear_padding(static_cast<Element *>(to) + i);
+    }
+}
+template <class T> constexpr void (*UnpaddedFor())(const void *, void *) {
+    if constexpr (std::has_unique_object_representations_v<std::remove_all_extents_t<T>>) {
+        return nullptr;
+    } else {
+        return &Unpadded<T>;
+    }
+}
+
 } // namespace coop::state
 
 #define COOP_STATE_CAT2(a, b) a##b
@@ -154,7 +179,8 @@ struct Fnv {
     static_assert(std::is_trivially_copyable_v<std::remove_all_extents_t<decltype(var)>>, #var ": the state set copies it as bytes"); \
     static_assert(!std::is_pointer_v<std::remove_all_extents_t<decltype(var)>>,                                                   \
                   #var ": an address summed as raw bytes (R2 5d): sum its meaning (COOP_SHARED_SUM) or make it COOP_LOCAL");          \
-    COOP_STATE(#var, .order = 1000, .at = (void *) &(var), .size = sizeof(var), .count = (int) std::extent_v<decltype(var)>)
+    COOP_STATE(#var, .order = 1000, .at = (void *) &(var), .size = sizeof(var), .count = (int) std::extent_v<decltype(var)>,      \
+               .unpadded = ::coop::state::UnpaddedFor<decltype(var)>())
 // A shared raw block the checksum reads through fn (std::uint32_t fn(int element)): its other bytes are each copy's own (heap
 // pointers, staging), carried by the set all the same (their keep-own hooks put them back).
 #define COOP_SHARED_SUM(var, fn)                                                                                               \
