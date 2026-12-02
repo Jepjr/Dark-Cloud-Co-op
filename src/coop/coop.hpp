@@ -108,7 +108,9 @@ void CoopMiniMapArrowNote(int player);
 int CoopMiniMapFillAlpha(int alpha);
 // With DC_COOP_MAPTILES, every frame the map draws: the alpha the seen cells' tiles take and where retail's tiles for them
 // go (logical 640x480, each tile's top-left corner, x y pairs), for the minimap fill test's frame check.
-void CoopMiniMapTiles(int alpha, const int *places, int count);
+// coop-mapedge: returns the x the map's pieces are cut at, 640 (its frame's right edge, where retail's screen cut them:
+// dungeonmap.cpp CutAtFrame); under DC_COOP_MUTATE=map_past_frame (its twin) past any piece, drawn past the edge as before.
+int CoopMiniMapTiles(int alpha, const int *places, int count);
 // coop-p2marks: the game's "!" over her head (mark: the dungeon's bicCursorFrame) while her Cross or Square would act on
 // something where she stands, as his own over him. DunMainDraw calls it after his. Draw-only (coop_interact.cpp).
 namespace dc::game {

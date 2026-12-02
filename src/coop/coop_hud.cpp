@@ -1319,11 +1319,12 @@ int CoopMiniMapFillAlpha(int alpha) {
     return Mutated("mapfill") ? alpha / 4 : alpha;
 }
 
-void CoopMiniMapTiles(int alpha, const int *places, int count) {
+int CoopMiniMapTiles(int alpha, const int *places, int count) {
     static const bool log = TestEnv("DC_COOP_MAPTILES") != nullptr;
+    static const int  cut_x = Mutated("map_past_frame") ? 1 << 20 : 640; // (coop-mapedge, coop.hpp)
 
     if (!log || !Enabled()) {
-        return;
+        return cut_x;
     }
 
     std::string list;
@@ -1334,6 +1335,7 @@ void CoopMiniMapTiles(int alpha, const int *places, int count) {
 
     std::printf("coop-debug: minimap tiles, alpha %d, seen %d:%s, copy of p%d\n", alpha, count, list.c_str(),
                 coop::LinkPlayer().n());
+    return cut_x;
 }
 // coop-six6 (wave 6, v0.3 c; Jep's player-colour rule): each arrow in its own player's colour, whoever's copy draws it: player 1's
 // retail's pink, players 2-6 theirs (PlayerColour). It went by "this copy's own" and "the other copy's" (two copies): on a copy of

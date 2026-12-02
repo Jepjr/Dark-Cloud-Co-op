@@ -2,7 +2,7 @@
 target port/src/game/dungeonmap.cpp
 base port/src/game/dungeonmap.cpp
 from d84b3a671223705472239a7a06597bf57ff515d4
-to ad4c052024c76a2ab371c9f5d740fb9b7c5c4ae0
+to 7e722772a06343d78eab7f1f424839f5c864d604
 @@ -8,0 +9,1
 +#include <cstdint>
 @@ -9,0 +11,1
@@ -14,10 +14,14 @@ to ad4c052024c76a2ab371c9f5d740fb9b7c5c4ae0
 +void CoopDrawCentreAt(float *out); // coop-herscreen (port/src/coop/coop_party.cpp)
 +void CoopTrapCircleTrace(int i, bool drawn, float from, float reach, int state);
 +
-@@ -591,2 +599,21
+@@ -591,2 +599,46
 - 4d0a444267f253f7
 - 5ead8e33df3eabc7
 +namespace {
++
++// coop-mapedge: the x the map's pieces are cut at this frame (CoopMiniMapTiles' answer: 640, the frame's right edge; under its twin
++// none). Set as DrawMiniMap starts, before any piece.
++int g_map_cut_x = 640;
 +
 +// coop: minimap
 +// A player's arrow at x, y (the pivot, where the player stands) facing angle. Player 1's keeps retail's arrow;
@@ -26,6 +30,9 @@ to ad4c052024c76a2ab371c9f5d740fb9b7c5c4ae0
 +void DrawArrow(CTexture *symbol_texture, int x, int y, float angle, bool other, int player) {
 +    u_char red = 0x80, green = 0x80, blue = 0x80;
 +
++    if (x - 10 >= g_map_cut_x) {
++        return; // coop-mapedge: wholly past the frame's right edge (CutAtFrame), turned as it may be about its pivot
++    }
 +    CoopMiniMapArrowNote(player); // coop-six6: each arrow in its own player's colour (Jep's rule), whoever's copy draws it
 +    if (CoopMiniMapArrowColourOf(player, other, &red, &green, &blue)) {
 +        set2DSprite(Vif1Packet, symbol_texture, CRect_i_(x - 3, y - 3, 6, 6), CRect_i_(88, 96, 12, 12), red, green, blue, 0x80);
@@ -35,10 +42,28 @@ to ad4c052024c76a2ab371c9f5d740fb9b7c5c4ae0
 +                                 blue);
 +}
 +
++// coop-mapedge (DCO-533's row, PC-02 12-02): retail lays the map's 20 columns at x 380..700 of its 640x480 frame and its
++// screen cut them at 640. A player's pane (or a wide window) cuts at its own edge instead, past which its trace saw them: a
++// floor's columns 17-19, all shown once the map is found, off the pane. Each piece is cut at the frame's right edge as retail's
++// screen cut it: a tile's part past it not drawn, a piece wholly past it not drawn, on every pane shape alike.
++// DC_COOP_MUTATE=map_past_frame (twin): drawn past it, as before.
++bool CutAtFrame(CRect_i_ &dst, CRect_i_ &src) {
++    if (dst.x >= g_map_cut_x) {
++        return false;
++    }
++    if (dst.x + dst.width > g_map_cut_x) {
++        const int keep = g_map_cut_x - dst.x;
++
++        src.width = src.width * keep / dst.width;
++        dst.width = keep;
++    }
++    return true;
++}
++
 +} // namespace
 +
 +void CDungeonMap::DrawMiniMap(float *pos, float angle) {    int           status;
-@@ -642,0 +670,17
+@@ -642,0 +695,17
 +    // coop-minimapfill: the seen cells and where retail's tiles for them go, and the alpha they take (the test's frame
 +    // check). DC_COOP_MUTATE=mapfill (its twin) draws them see-through (CoopMiniMapFillAlpha).
 +    blue = static_cast<unsigned char>(CoopMiniMapFillAlpha(blue));
@@ -53,10 +78,15 @@ to ad4c052024c76a2ab371c9f5d740fb9b7c5c4ae0
 +                seen_count++;
 +            }
 +        }
-+        CoopMiniMapTiles(blue, seen, seen_count);
++        g_map_cut_x = CoopMiniMapTiles(blue, seen, seen_count); // (coop-mapedge: and the x the pieces are cut at)
 +    }
 +
-@@ -688,1 +732,33
+@@ -670,1 +739,3
+- 934f1fa5b41b8e68
++                if (CutAtFrame(map_dst, map_src)) {
+~670 934f1fa5b41b8e68|                    |
++                }
+@@ -688,1 +759,33
 - 5d6a1379423c1dc5
 +    // coop: gaps2, minimap
 +    // Every co-op player's arrow beside the player's, at its place and heading, each in its own player's colour (DrawArrow), this
@@ -91,10 +121,25 @@ to ad4c052024c76a2ab371c9f5d740fb9b7c5c4ae0
 +            arrows[0][1] = static_cast<int>(at[2] * 0.1f + 64.0f + 8.0f);
 +            DrawArrow(symbol_texture, arrows[0][0], arrows[0][1], yaw, false, own_slot + 1);
 +        }
-@@ -689,0 +766,2
+@@ -689,0 +793,2
 +        CoopMiniMapArrows(arrows[0][0], arrows[0][1], arrows[1][0], arrows[1][1]);
 +    }
-@@ -1338,0 +1417,10
+@@ -716,1 +821,3
+- a9f0454b0d3a6d04
++            if (CutAtFrame(trap_dst, trap_src)) {
+~716 a9f0454b0d3a6d04|                |
++            }
+@@ -746,1 +853,3
+- 42049ae9fa3d486b
++            if (CutAtFrame(box_dst, box_src)) {
+~746 42049ae9fa3d486b|                |
++            }
+@@ -776,1 +885,3
+- b37f6962327893c3
++            if (CutAtFrame(atra_dst, atra_src)) {
+~776 b37f6962327893c3|                |
++            }
+@@ -1338,0 +1450,10
 +// coop: netplay
 +// The map builder's grid with a guard of 20 cells either side. Retail reads the row above row 0 and the row
 +// below row 19 (setStair, setUnderDungeonStart) and writes a stair above a corridor in row 0, so it reaches past
@@ -105,7 +150,7 @@ to ad4c052024c76a2ab371c9f5d740fb9b7c5c4ae0
 +// Jep (co-op): a deliberate divergence from upstream, which places buildMapDat between scanRoomInfoWork and buildMapWork so the
 +// strays land where retail had them (Jep kept the guards, 2026-11-10): debug\notes\upstream-divergences.md, "floor builder".
 +__attribute__((section(".data$dcbuildmap_a"), used)) BUILD_MAP_INFO g_build_map_before[20] = {};
-@@ -1340,1 +1428,23
+@@ -1340,1 +1461,23
 - 07d46e2e11ec22c0
 +BUILD_MAP_INFO buildMapDat[400] __attribute__((section(".data$dcbuildmap_b"))) = {};
 +__attribute__((section(".data$dcbuildmap_c"), used)) BUILD_MAP_INFO g_build_map_after[20] = {};
@@ -130,12 +175,12 @@ to ad4c052024c76a2ab371c9f5d740fb9b7c5c4ae0
 +
 +    return before + sizeof g_build_map_before == grid && grid + sizeof buildMapDat == after;
 +}
-@@ -2230,1 +2340,3
+@@ -2230,1 +2373,3
 - 61315b2631c34e80
 +    // coop-herscreen: near this copy's own draw centre (her body on her screen), not player 1's (a circle she set off far from him
 +    // was never drawn on her screen). Unlinked, player 1 as retail.
 +    CoopDrawCentreAt(pos);
-@@ -2234,1 +2346,4
+@@ -2234,1 +2379,4
 - af2bdee946ce09e4
 +            const bool near = DistVector(this->trap_circle[i].pos, pos) <= 160.0f * this->draw_dist_scale;
 +
