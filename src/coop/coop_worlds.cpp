@@ -2152,8 +2152,37 @@ struct SlotMsg {
     std::int64_t  tick;    // the apart clock's tick of the change
     std::int32_t  len;
     std::uint8_t  bytes[kMaxBytes];
+    // coop-geopair: a Georama run (one town's part and plot records made by one scan of the sender's, or relayed together): its first
+    // record's id and its count; 0 = no run. The receiver holds the run's records till it has every one (GeoHoldPut, RunSeen).
+    std::uint32_t run;
+    std::uint32_t run_n;
 };
 #pragma pack(pop)
+
+// coop-pt4geo (Jep's playtest 4 #6, 12-02: ~9 ticks a second while the host built in Georama apart from a group): a town's placed parts are a
+// packed list in the save, so one part moved there comes as a record for every later slot (~28), and the group took them one by one by its
+// lockstep (5 commands each), the town's whole Georama saved and rebuilt from the half-moved list on each (pEditGround->Load: ~28 rebuilds a
+// move); that list saved back (its doubled part dropped, the rest moved up) made records of its own for the host: clashes, more records,
+// more rebuilds. Now a town's Georama part and plot records are held as they come and land together, the town's live Georama rebuilt once
+// (GeoHoldLand): a group's on every copy (game state, g_geo_hold) at the end its queuer puts after a whole run (step 3); coop-geopair: a
+// pair's (two copies apart, Take) on the copy taking them once its run is whole (g_sync.geo_hold), so a run split by a lost send shows and
+// saves no half-moved list either. DC_WORLDS_MUTATE=geo_parts_each (twin): each lands on its own, as before.
+struct HeldGeo {
+    std::int16_t  region, index;
+    std::uint32_t id;
+    std::uint8_t  who;
+    std::uint8_t  bytes[24]; // (a plot's 22 bytes, a part's 16)
+};
+struct GeoHold {
+    std::int32_t count, town;
+    HeldGeo      held[160]; // (a town's 130 parts and 24 plots)
+};
+using GeoLander = void (*)(const HeldGeo &h); // one held record written as its path writes it
+
+// coop-geopair: a run's records seen on this copy from one sender (each once: Take's applied sets), by the run's first id
+struct GeoRun {
+    std::uint32_t n = 0, got = 0;
+};
 
 struct Pending {
     std::uint32_t base = 0;
@@ -2179,7 +2208,11 @@ struct Sync {
     int                                               scan = 0;
     int                                               parts_town = -1; // a town whose placed parts the other copy changed here
     int                                               parts_taken = 0; // coop-fx51c: the other copy's Georama part records applied here
-    bool                                              geo_end_due = false; // coop-pt4geo: Georama records queued to the group since its last end (GeoHoldLand)
+    bool                                              geo_end_due = false; // coop-pt4geo: a whole Georama run queued to the group since its last end (GeoHoldLand)
+    GeoHold                                           geo_hold = {0, -1, {}}; // coop-geopair: a pair's Georama records held till their run is whole
+    std::unordered_map<std::uint32_t, GeoRun>         geo_runs[coop::kMaxPlayers]; // coop-geopair: the runs not yet whole, by sender (player-1)
+    std::vector<SlotMsg>                              geo_relay[coop::kMaxPlayers]; // coop-geopair: the host's: a sender's run going on to the players apart, till whole
+    std::unordered_set<std::uint64_t>                 geo_seen; // coop-geopair: the run records counted, by sender and id (each once, whatever Take does with it)
     // coop-six wave 4 (4g, W4): the host linked with players apart from its group (StarHost), each with its own split: its version table at
     // player p's split (p's versions count from 0 there: p's version of a slot = the host's minus this), the records it has taken from players
     // past 2 (by player and id), which players each of its records still waits on, and the worlds tick its clock counts from
@@ -2895,6 +2928,29 @@ void SendHeldToCatch() {
     std::fflush(stderr);
 }
 
+// coop-geopair: test hook DC_WORLDS_TEST_PART_LOSE=1: the first send that carries 3 or more Georama part records loses its second one (not sent,
+// as a lost packet), once; it goes with the next send, 500 ms later, as any record not yet acknowledged does.
+bool TestLoses(const std::vector<SlotMsg> &out, const SlotMsg &msg) {
+    static const bool on = TestEnvIs("DC_WORLDS_TEST_PART_LOSE", "1");
+    static bool       done = false;
+
+    if (!on || done || msg.region != kGeoPart) {
+        return false;
+    }
+    int parts = 0, before = 0;
+
+    for (const SlotMsg &m : out) {
+        parts += m.region == kGeoPart;
+        before += m.region == kGeoPart && m.id < msg.id;
+    }
+    if (parts < 3 || before != 1) {
+        return false;
+    }
+    done = true;
+    std::fprintf(stderr, "worlds: test: this copy loses its send of Georama part %d (record %u, 2nd of %d part records going)\n", msg.index, msg.id, parts);
+    return true;
+}
+
 // Each tick apart: the apart clock; twice a second, this copy's changed slots out and what is unacknowledged again.
 void Tick() {
     const bool star = StarHost();
@@ -2957,6 +3013,9 @@ void Tick() {
         if (hold_ms > 0 && now < g_sync.made[msg.id] + std::chrono::milliseconds(hold_ms)) {
             continue;
         }
+        if (TestLoses(g_sync.out, msg)) {
+            continue;
+        }
 
         Send(msg);
     }
@@ -3011,12 +3070,18 @@ void Scan(std::chrono::steady_clock::time_point now) {
     // same ticks now, and her slots, the host's save, would go back as stale "changes" over a late record the lockstep applies.
     const bool catching_up = (MyRole() == LinkRole::Joiner && NetplayNoLockstep()) || // (R1 step 6; the lockstep's own, LinkedByCatchup, step 7b's)
                              (NetplaySetByCatchup() && !Mutated("late_slot_direct")); // (R1 11-27: the schedule's)
+    const std::size_t made_from = g_sync.out.size(); // coop-geopair: this scan's records from here (its Georama runs, below)
 
     for (int r = 0; g_sync.on && !catching_up && r < kRegions; r++) {
         for (int i = 0; i < kRegionCount[r] && i < (int) g_sync.baseline[r].size(); i++) {
             // coop-small2 (storage C): apart the host owns the storage; another player's copy changes it only by the host's answers and
             // records (CoopWorldsSlotRebase), so it sends none of its own. DC_COOP_MUTATE=storage_retail: as before.
             if (r <= kStorageAttach && MyRole() != LinkRole::Host && CoopStorageOn()) {
+                continue;
+            }
+            // coop-geopair: a town whose Georama records from the other copy are held here (a run not yet whole) changes nothing of its
+            // Georama by a record till they land (GeoHoldLand: this copy's live Georama saved first, theirs over it, the rest a record then)
+            if ((r == kGeoPart || r == kGeoPlot) && g_sync.geo_hold.count > 0 && g_sync.geo_hold.town == (r == kGeoPart ? i / 130 : i / 24)) {
                 continue;
             }
             const int len = Read(r, i, bytes);
@@ -3051,6 +3116,27 @@ void Scan(std::chrono::steady_clock::time_point now) {
             }
             std::fprintf(stderr, "worlds: sync: %s %d changed here (from version %u at tick %lld), record %u for player %d\n", kRegionNames[r], i,
                          msg.base, (long long) msg.tick, msg.id, WorldsPeer());
+        }
+    }
+    // coop-geopair: each town's Georama part and plot records of this scan are one run: the copy taking them holds them till it has every one
+    // (a lost send is sent again 500 ms later) and lands them together, so no half-moved list is shown or saved there
+    for (int town = 0; town < 6; town++) {
+        std::uint32_t first = 0, n = 0;
+
+        for (int pass = 0; pass < 2; pass++) {
+            for (std::size_t k = made_from; k < g_sync.out.size(); k++) {
+                SlotMsg &m = g_sync.out[k];
+
+                if ((m.region == kGeoPart && m.index / 130 == town) || (m.region == kGeoPlot && m.index / 24 == town)) {
+                    if (pass == 0) {
+                        first = n++ == 0 ? m.id : first;
+                    } else {
+                        m.run = first;
+                        m.run_n = n;
+                        g_sync.sent[m.id] = m;
+                    }
+                }
+            }
         }
     }
 }
@@ -3127,22 +3213,8 @@ struct FanSlot {
 FanSlot g_fan_slot[coop::kMaxPlayers] = {};
 COOP_SHARED(g_fan_slot);
 
-// coop-pt4geo (Jep's playtest 4 #6, 12-02: ~9 ticks a second while the host built in Georama apart from a group): a town's placed parts are a
-// packed list in the save, so one part moved there comes as a record for every later slot (~28), and the group took them one by one by its
-// lockstep (5 commands each), the town's whole Georama saved and rebuilt from the half-moved list on each (pEditGround->Load: ~28 rebuilds a
-// move); that list saved back (its doubled part dropped, the rest moved up) made records of its own for the host: clashes, more records,
-// more rebuilds. Now a group's Georama part and plot records are held on every copy as they come (game state) and land together, the
-// town's live Georama rebuilt once, at the end its queuer puts after them (step 3, GeoHoldLand), so no copy shows or saves a half-moved
-// list. DC_WORLDS_MUTATE=geo_parts_each (twin): each lands on its own, as before.
-struct HeldGeo {
-    std::int16_t region, index;
-    std::uint8_t bytes[24]; // (a plot's 22 bytes, a part's 16)
-};
-struct GeoHold {
-    std::int32_t count, town;
-    HeldGeo      held[160]; // (a town's 130 parts and 24 plots)
-};
-GeoHold g_geo_hold = {0, -1, {}};
+// coop-pt4geo: the group's Georama records held on every copy of it (game state) till their run's end (GeoHold, above).
+slotsync::GeoHold g_geo_hold = {0, -1, {}};
 COOP_SHARED(g_geo_hold);
 
 namespace slotsync {
@@ -3178,7 +3250,6 @@ void StarSlotQueue(const SlotMsg &msg, int from, bool bumped) {
     command.b = (std::uint16_t) words;
     command.c = msg.id;
     NetplayQueueCommand(command);
-    g_sync.geo_end_due |= msg.region == kGeoPart || msg.region == kGeoPlot; // coop-pt4geo: their end follows them (Tick, GeoHoldLand)
     std::fprintf(stderr, "worlds: star: sync: %s %d from player %d (record %u) goes to the host's group by its lockstep (%d words) [link tick %lld]\n",
                  kRegionNames[msg.region], msg.index, from, msg.id, words, (long long) NetplayLinkTick());
 
@@ -3201,8 +3272,15 @@ void StarSlotQueue(const SlotMsg &msg, int from, bool bumped) {
     SlotMsg on = msg;
 
     on.player = RoleWire();
-    on.id = ++g_sync.next_id;
     on.base = g_sync.version[r][i] - 1;
+    // coop-geopair: a Georama run's records go on together once it is whole here, as a run of the host's (RelayRun)
+    if ((r == kGeoPart || r == kGeoPlot) && msg.run_n > 0 && !Mutated("geo_parts_each")) {
+        g_sync.geo_relay[from - 1].push_back(on);
+        g_sync.geo_relay[from - 1].back().run = (std::uint32_t) others; // (whom it goes on to, till RelayRun)
+        return;
+    }
+    on.run = on.run_n = 0;
+    on.id = ++g_sync.next_id;
     g_sync.out.push_back(on);
     g_sync.made[on.id] = std::chrono::steady_clock::now();
     g_sync.sent[on.id] = on;
@@ -3223,34 +3301,67 @@ void FanSlotWrite(int r, int i, const std::uint8_t *bytes, int len, int who, boo
     }
 }
 
-// coop-pt4geo: the held Georama records land together: the town's live Georama into the save first, then each record, then the town rebuilt
-// from the whole list once (PartsFromSave).
-void GeoHoldLand(std::int64_t tick, const char *why) {
-    if (g_geo_hold.count <= 0) {
+// coop-pt4geo: the held Georama records land together: the town's live Georama into the save first, then each record as its path writes it
+// (`land`), then the town rebuilt from the whole list once (PartsFromSave). coop-geopair: one routine for the group and the pair alike.
+void GeoHoldLand(GeoHold &hold, GeoLander land, std::int64_t tick, const char *why) {
+    if (hold.count <= 0) {
         return;
     }
-    const int count = g_geo_hold.count;
+    const int count = hold.count;
     bool      parts = false;
 
     if (mode == GAME_MODE_EDIT) {
         CoopTownGeoramaToSave();
     }
     for (int k = 0; k < count; k++) {
-        const HeldGeo &h = g_geo_hold.held[k];
-
-        FanSlotWrite(h.region, h.index, h.bytes, h.region == kGeoPart ? (int) sizeof(SV_GRD_PART) : (int) sizeof(SV_EDIT_PARTS_INFO), 1, false);
-        parts |= h.region == kGeoPart;
+        land(hold.held[k]);
+        parts |= hold.held[k].region == kGeoPart;
     }
-    const int town = g_geo_hold.town;
+    const int town = hold.town;
 
-    g_geo_hold.count = 0;
-    g_geo_hold.town = -1;
+    hold.count = 0;
+    hold.town = -1;
     if (parts) {
         g_sync.parts_town = town;
         PartsFromSave();
     }
-    std::fprintf(stderr, "worlds: star: sync: town %d's %d held Georama records landed together on this copy (%s) [link tick %lld]\n", town, count, why,
+    std::fprintf(stderr, "worlds: sync: town %d's %d held Georama records landed together on this copy (%s) [tick %lld]\n", town, count, why,
                  (long long) tick);
+}
+
+// coop-pt4geo / coop-geopair: a Georama part or plot record held till its run is whole (GeoHoldLand); one of another town lands the held ones
+// first, as does a full hold. The same slot again: the later record in its place.
+void GeoHoldPut(GeoHold &hold, GeoLander land, int r, int i, const std::uint8_t *bytes, int len, std::uint32_t id, int who, std::int64_t tick) {
+    const int town = r == kGeoPart ? i / 130 : i / 24;
+    int       k = 0;
+
+    if (hold.count > 0 && hold.town != town) {
+        GeoHoldLand(hold, land, tick, "another town's record");
+    }
+    while (k < hold.count && !(hold.held[k].region == r && hold.held[k].index == i)) {
+        k++;
+    }
+    if (k == (int) std::size(hold.held)) {
+        GeoHoldLand(hold, land, tick, "the hold full");
+        k = 0;
+    }
+    HeldGeo &h = hold.held[k];
+
+    h = HeldGeo{(std::int16_t) r, (std::int16_t) i, id, (std::uint8_t) who, {}};
+    std::memcpy(h.bytes, bytes, std::min<std::size_t>((std::size_t) len, sizeof h.bytes));
+    hold.count = std::max(hold.count, k + 1);
+    hold.town = town;
+    std::fprintf(stderr, "worlds: sync: %s %d from player %d (record %u) held on this copy till its run is whole [tick %lld]\n", kRegionNames[r], i, who,
+                 (unsigned) id, (long long) tick);
+}
+
+int GeoLen(int r) {
+    return r == kGeoPart ? (int) sizeof(SV_GRD_PART) : (int) sizeof(SV_EDIT_PARTS_INFO);
+}
+
+// The group's: written by its lockstep on every copy alike (FanSlotWrite)
+void FanLand(const HeldGeo &h) {
+    FanSlotWrite(h.region, h.index, h.bytes, GeoLen(h.region), h.who, false);
 }
 
 void ApplyFanSlot(int player, const NetCommand &command, std::int64_t tick) {
@@ -3261,7 +3372,7 @@ void ApplyFanSlot(int player, const NetCommand &command, std::int64_t tick) {
     const bool leader = player >= 2 && player == NetplayHostlessLeader();
 
     if (step == 3 && (player == 1 || leader)) {
-        GeoHoldLand(tick, "their end"); // coop-pt4geo: the end its queuer put after a run of Georama records
+        GeoHoldLand(g_geo_hold, FanLand, tick, "their end"); // coop-pt4geo: the end its queuer put after a whole run of Georama records
         return;
     }
     if ((player != 1 && !leader) || who < 1 || who > coop::kMaxPlayers || (who == 1 && !leader) || step > 2) {
@@ -3297,32 +3408,11 @@ void ApplyFanSlot(int player, const NetCommand &command, std::int64_t tick) {
     const int i = got.index;
     const bool geo = r == kGeoPart || r == kGeoPlot;
 
-    // coop-pt4geo: a Georama part or plot held till its run's end (GeoHoldLand); one of another town lands the held ones first
+    // coop-pt4geo: a Georama part or plot held till its run's end (GeoHoldPut, GeoHoldLand); another record lands alone (other slots)
     if (geo && !Mutated("geo_parts_each")) {
-        const int town = r == kGeoPart ? i / 130 : i / 24;
-        int       k = 0;
-
-        if (g_geo_hold.count > 0 && g_geo_hold.town != town) {
-            GeoHoldLand(tick, "another town's record");
-        }
-        while (k < g_geo_hold.count && !(g_geo_hold.held[k].region == r && g_geo_hold.held[k].index == i)) {
-            k++;
-        }
-        if (k == (int) std::size(g_geo_hold.held)) {
-            GeoHoldLand(tick, "the hold full");
-            k = 0;
-        }
-        HeldGeo &h = g_geo_hold.held[k];
-
-        h = HeldGeo{(std::int16_t) r, (std::int16_t) i, {}};
-        std::memcpy(h.bytes, got.bytes, std::min<std::size_t>((std::size_t) got.len, sizeof h.bytes));
-        g_geo_hold.count = std::max(g_geo_hold.count, k + 1);
-        g_geo_hold.town = town;
-        std::fprintf(stderr, "worlds: star: sync: %s %d from player %d (record %u) held on this copy for its run's end [link tick %lld]\n",
-                     kRegionNames[r], i, who, (unsigned) got.id, (long long) tick);
+        GeoHoldPut(g_geo_hold, FanLand, r, i, got.bytes, got.len, got.id, who, tick);
         return;
     }
-    GeoHoldLand(tick, "a later record"); // (in their order)
 
     // (a town's live Georama first into the save on every copy alike, so the record lands on it and the town is rebuilt from it at once)
     if (mode == GAME_MODE_EDIT && geo) {
@@ -3344,8 +3434,84 @@ void ApplyFanSlot(int player, const NetCommand &command, std::int64_t tick) {
 [[maybe_unused]] const bool g_fan_slot_handler = (NetplaySetCommandHandler(kCmdFanSlot, ApplyFanSlot), true);
 COOP_CONST(g_fan_slot_handler, "a message handler's id, set once at the start");
 
+// coop-geopair: a Georama record of `from`'s counted into its run (each record once, by sender and id, whether this copy takes it or not):
+// true when it leaves none of `from`'s runs open (its held records can land). A record of no run (run_n 0) is a whole run of its own.
+bool RunWhole(int from, const SlotMsg &msg) {
+    if ((msg.region != kGeoPart && msg.region != kGeoPlot) || msg.kind != kSlot || from < 1 || from > coop::kMaxPlayers) {
+        return false;
+    }
+    auto &runs = g_sync.geo_runs[from - 1];
+
+    if (msg.run_n > 0 && g_sync.geo_seen.insert((std::uint64_t) from << 32 | msg.id).second) {
+        GeoRun &run = runs[msg.run];
+
+        run.n = msg.run_n;
+        if (++run.got >= run.n) {
+            runs.erase(msg.run);
+        }
+    }
+    return runs.empty();
+}
+
+// The pair's: taken as any record of theirs (TakeTheirs: its baseline, a catch-up's record)
+void PairLand(const HeldGeo &h) {
+    SlotMsg msg{};
+
+    msg.magic = kSlotMagic;
+    msg.player = h.who;
+    msg.kind = kSlot;
+    msg.id = h.id;
+    msg.region = h.region;
+    msg.index = h.index;
+    msg.len = GeoLen(h.region);
+    std::memcpy(msg.bytes, h.bytes, std::min<std::size_t>(sizeof h.bytes, sizeof msg.bytes));
+    TakeTheirs(msg, true);
+}
+
+// coop-geopair: the host: `from`'s whole run, as it goes on to the other players apart (StarSlotQueue), out now as one run of its own
+void RelayRun(int from) {
+    auto &relay = g_sync.geo_relay[from - 1];
+
+    if (relay.empty()) {
+        return;
+    }
+    const std::uint32_t first = g_sync.next_id + 1;
+    std::uint8_t        to = 0;
+
+    for (const SlotMsg &m : relay) {
+        to |= (std::uint8_t) m.run;
+    }
+    for (SlotMsg m : relay) {
+        m.id = ++g_sync.next_id;
+        m.run = first;
+        m.run_n = (std::uint32_t) relay.size();
+        g_sync.out.push_back(m);
+        g_sync.made[m.id] = std::chrono::steady_clock::now();
+        g_sync.sent[m.id] = m;
+        g_sync.owed[m.id] = to;
+    }
+    std::fprintf(stderr, "worlds: star: sync: player %d's Georama run (%zu records) goes on to the players apart 0x%02x as records %u-%u\n", from, relay.size(),
+                 to, first, g_sync.next_id);
+    relay.clear();
+}
+
+void TakeOne(const SlotMsg &msg, int from);
+
 // `from`: the player whose record it is (a pair's: the record's own; the host linked: the player apart it came from, by its peer).
+// coop-geopair: a Georama run's records land once it is whole: the pair's held here (GeoHoldLand), the group's at the end the host's (or the
+// host-less group's leader's) Tick queues, and its records going on to the players apart as a run of their own (RelayRun).
 void Take(const SlotMsg &msg, int from) {
+    const bool whole = RunWhole(from, msg);
+
+    TakeOne(msg, from);
+    if (whole) {
+        g_sync.geo_end_due |= StarHost();
+        RelayRun(from);
+        GeoHoldLand(g_sync.geo_hold, PairLand, g_sync.clock, "its run whole");
+    }
+}
+
+void TakeOne(const SlotMsg &msg, int from) {
     SlotMsg ack{};
 
     ack.magic = kSlotMagic;
@@ -3444,6 +3610,9 @@ void Take(const SlotMsg &msg, int from) {
         std::fprintf(stderr, "worlds: sync: %s %d from player %d (record %u) came after the catch-up's last blob: it goes by the lockstep\n", name, i,
                      from, msg.id);
         NetplayQueueCommand(command);
+    } else if (theirs && (r == kGeoPart || r == kGeoPlot) && msg.run_n > 0 && !Mutated("geo_parts_each")) {
+        mine.live = false;
+        GeoHoldPut(g_sync.geo_hold, PairLand, r, i, msg.bytes, msg.len, msg.id, (int) msg.player, g_sync.clock); // coop-geopair (Take lands it)
     } else if (theirs) {
         TakeTheirs(msg, true);
     }
@@ -5132,6 +5301,9 @@ static_assert(sizeof(NowMsg) != sizeof(Message) && sizeof(NowMsg) != sizeof(Prog
                   sizeof(NowMsg) != sizeof(slotsync::SlotMsg) && sizeof(NowMsg) != kCoopWorldsScenePacksBytes &&
                   sizeof(NowMsg) != kCoopWorldsSceneActorsBytes && sizeof(slotsync::SlotMsg) != kCoopWorldsSceneActorsBytes,
               "worlds messages are told apart by their size");
+static_assert(sizeof(slotsync::SlotMsg) != sizeof(Message) && sizeof(slotsync::SlotMsg) != sizeof(Progress) && sizeof(slotsync::SlotMsg) != sizeof(SceneView) &&
+                  sizeof(slotsync::SlotMsg) != sizeof(WhereAll) && sizeof(slotsync::SlotMsg) != kCoopWorldsScenePacksBytes,
+              "worlds messages are told apart by their size (coop-geopair: a slot record's run)");
 
 struct Sync {
     bool          set = false;
