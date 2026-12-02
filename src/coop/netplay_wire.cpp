@@ -1611,6 +1611,11 @@ void ReceivePass(std::chrono::steady_clock::time_point pass_from) {
             // (the host-less group, H5: the group's leader serving the host's join into its lockstep: this copy takes its state)
             if (g_link.up && g_link.player == 1 && g_link.hostless != 0 && LinkPeer().peer_hello.start_mode == kStarBack &&
                 LinkPeer().player == NetplayHostlessLeader()) {
+                // (coop-p2rot90 test hook DC_NETPLAY_TEST_BACK_UNANSWERED=1 on the host: the leader's serve is never taken, as Jep's playtest 4's
+                // stayed open ~57,000 ticks with player 1 elsewhere: the leader's copy goes on recording the group for a join that never comes)
+                if (static const bool unanswered = TestEnvOn("DC_NETPLAY_TEST_BACK_UNANSWERED"); unanswered) {
+                    continue;
+                }
                 if (g_link.source != LinkPeer().player) {
                     g_link.source = LinkPeer().player;
                     // pt4-dungeon-tps (DCO-623) / coop-pt4-serveend: the host back into its host-less group keeps its link, so its join is a

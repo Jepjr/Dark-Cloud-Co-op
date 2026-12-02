@@ -3616,6 +3616,17 @@ void PartyResetForSession() {
         if (player >= 3 && Mutated("reset_two_only")) {
             break;
         }
+        // coop-p2rot90: the game's player of this copy (a player 2-6 apart, or a group's leader) has no body record in play: its body is in
+        // the globals, and a read of its record in its own scope is the scope lint's "resident's body" (an assertion in the rows; Jep's
+        // playtest 4's log, 9 lines at P2's reset apart). Its record was never reset here (the read went to the lint's zeroed stand-in):
+        // its own record (the pick kept) still is, by number. Same result, no read. DC_COOP_MUTATE=reset_reads_resident (twin): read, as before.
+        if (player == ResidentPlayer() && !Mutated("reset_reads_resident")) {
+            const int choice = g_own[PlayerSlot(player)].choice;
+
+            g_own[PlayerSlot(player)] = PlayerOwn{};
+            g_own[PlayerSlot(player)].choice = choice;
+            continue;
+        }
         BodyScope body(PlayerSlot(player));
         Partner   fresh;
 
