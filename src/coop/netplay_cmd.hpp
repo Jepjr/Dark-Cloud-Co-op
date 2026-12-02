@@ -62,7 +62,8 @@ enum NetCommandKind : std::uint8_t {
     kCmdFanProgress = 25, // coop-six wave 4 (4g, W4): the host's word of a progress from a player apart for every copy of its group: a = the player |
                           // the word's index (0-4: what, a-d) << 4, b = its id's low 16 bits, c = the word; applied with the last (coop_worlds.cpp)
     kCmdFanSlot = 26, // coop-six wave 4 (4g, W4): the host's word of a slot record from a player apart for every copy of its group: a = step | the player << 4;
-                      // step 0: b = region | slot << 5, c = length | id << 8; step 1: b = the word's index, c = a non-zero word; step 2: b = the words, c = id
+                      // step 0: b = region | slot << 5, c = length | id << 8; step 1: b = the word's index, c = a non-zero word; step 2: b = the words, c = id;
+                      // step 3 (coop-pt4geo): the Georama records held since land together
     kCmdHostlessCall = 29, // coop-six wave 4 (the host-less group, b3): the host apart's call to its group, by the group's leader (coop_worlds.cpp
                            // hostcall): a = 1 open (b = the floor | the dungeon << 8, c = the floor called from), 2 the host's pick in its box (c),
                            // 3 withdrawn, 4 a door's call (b = the room's row, c = 1 the cave)

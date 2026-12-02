@@ -2179,6 +2179,7 @@ struct Sync {
     int                                               scan = 0;
     int                                               parts_town = -1; // a town whose placed parts the other copy changed here
     int                                               parts_taken = 0; // coop-fx51c: the other copy's Georama part records applied here
+    bool                                              geo_end_due = false; // coop-pt4geo: Georama records queued to the group since its last end (GeoHoldLand)
     // coop-six wave 4 (4g, W4): the host linked with players apart from its group (StarHost), each with its own split: its version table at
     // player p's split (p's versions count from 0 there: p's version of a slot = the host's minus this), the records it has taken from players
     // past 2 (by player and id), which players each of its records still waits on, and the worlds tick its clock counts from
@@ -2711,10 +2712,16 @@ void PartsFromSave() {
         return;
     }
 
+    const auto t0 = std::chrono::steady_clock::now();
     pEditGround->Load(town, SaveData);
+    const auto t1 = std::chrono::steady_clock::now();
     EditPartsObjectOnOff();
+    const auto t2 = std::chrono::steady_clock::now();
     pEditGround->MakePartsBox();
-    std::fprintf(stderr, "worlds: sync: town %d's live Georama parts rebuilt from the save (the other copy's part change)\n", town);
+    const auto t3 = std::chrono::steady_clock::now();
+    const auto ms = [](auto a, auto b) { return std::chrono::duration<double, std::milli>(b - a).count(); };
+    std::fprintf(stderr, "worlds: sync: town %d's live Georama parts rebuilt from the save (the other copy's part change) in %.2f ms (load %.2f, objects %.2f, boxes %.2f)\n",
+                 town, ms(t0, t3), ms(t0, t1), ms(t1, t2), ms(t2, t3));
 }
 
 // The town's working Georama into the save, the other copy's part changes into it first (PartsFromSave).
@@ -2912,6 +2919,14 @@ void Tick() {
     // (the linked host writes nothing of the town alone: its group's copies would part; their records' town comes with their write)
     if (!star) {
         PartsFromSave(); // each tick, so this copy's town shows it at once
+    }
+    if (star && g_sync.geo_end_due) {
+        NetCommand end;
+
+        end.kind = kCmdFanSlot;
+        end.a = 3; // coop-pt4geo: the run of Georama records queued since the last end lands on every copy of the group (GeoHoldLand)
+        NetplayQueueCommand(end);
+        g_sync.geo_end_due = false;
     }
     if (send && mode == GAME_MODE_EDIT && !star) {
         TownToSave();
@@ -3112,6 +3127,24 @@ struct FanSlot {
 FanSlot g_fan_slot[coop::kMaxPlayers] = {};
 COOP_SHARED(g_fan_slot);
 
+// coop-pt4geo (Jep's playtest 4 #6, 12-02: ~9 ticks a second while the host built in Georama apart from a group): a town's placed parts are a
+// packed list in the save, so one part moved there comes as a record for every later slot (~28), and the group took them one by one by its
+// lockstep (5 commands each), the town's whole Georama saved and rebuilt from the half-moved list on each (pEditGround->Load: ~28 rebuilds a
+// move); that list saved back (its doubled part dropped, the rest moved up) made records of its own for the host: clashes, more records,
+// more rebuilds. Now a group's Georama part and plot records are held on every copy as they come (game state) and land together, the
+// town's live Georama rebuilt once, at the end its queuer puts after them (step 3, GeoHoldLand), so no copy shows or saves a half-moved
+// list. DC_WORLDS_MUTATE=geo_parts_each (twin): each lands on its own, as before.
+struct HeldGeo {
+    std::int16_t region, index;
+    std::uint8_t bytes[24]; // (a plot's 22 bytes, a part's 16)
+};
+struct GeoHold {
+    std::int32_t count, town;
+    HeldGeo      held[160]; // (a town's 130 parts and 24 plots)
+};
+GeoHold g_geo_hold = {0, -1, {}};
+COOP_SHARED(g_geo_hold);
+
 namespace slotsync {
 
 // The host: player 2's record, weighed as hers (Take), into its group's lockstep: its region, slot and length, then each of its non-zero words,
@@ -3145,6 +3178,7 @@ void StarSlotQueue(const SlotMsg &msg, int from, bool bumped) {
     command.b = (std::uint16_t) words;
     command.c = msg.id;
     NetplayQueueCommand(command);
+    g_sync.geo_end_due |= msg.region == kGeoPart || msg.region == kGeoPlot; // coop-pt4geo: their end follows them (Tick, GeoHoldLand)
     std::fprintf(stderr, "worlds: star: sync: %s %d from player %d (record %u) goes to the host's group by its lockstep (%d words) [link tick %lld]\n",
                  kRegionNames[msg.region], msg.index, from, msg.id, words, (long long) NetplayLinkTick());
 
@@ -3176,6 +3210,49 @@ void StarSlotQueue(const SlotMsg &msg, int from, bool bumped) {
     std::fprintf(stderr, "worlds: star: sync: %s %d from player %d goes on to the players apart 0x%02x as record %u\n", kRegionNames[r], i, from, others, on.id);
 }
 
+// One record taken by the group's lockstep into this copy's save (every copy of the group alike, on one tick).
+void FanSlotWrite(int r, int i, const std::uint8_t *bytes, int len, int who, bool later_bag) {
+    g_bag_player = later_bag ? who : 2;
+    Write(r, i, bytes);
+    g_bag_player = 2;
+    if (r == kGeoPlot && mode == GAME_MODE_EDIT) {
+        CoopTownGeoramaPlotFromSave(i / 24, i % 24);
+    }
+    if ((MyRole() == LinkRole::Host || HostlessSlotHost()) && r < kRegions && i < (int) g_sync.baseline[r].size() && !later_bag) {
+        g_sync.baseline[r][i].assign(bytes, bytes + len); // (the host's own scan: now what both hold)
+    }
+}
+
+// coop-pt4geo: the held Georama records land together: the town's live Georama into the save first, then each record, then the town rebuilt
+// from the whole list once (PartsFromSave).
+void GeoHoldLand(std::int64_t tick, const char *why) {
+    if (g_geo_hold.count <= 0) {
+        return;
+    }
+    const int count = g_geo_hold.count;
+    bool      parts = false;
+
+    if (mode == GAME_MODE_EDIT) {
+        CoopTownGeoramaToSave();
+    }
+    for (int k = 0; k < count; k++) {
+        const HeldGeo &h = g_geo_hold.held[k];
+
+        FanSlotWrite(h.region, h.index, h.bytes, h.region == kGeoPart ? (int) sizeof(SV_GRD_PART) : (int) sizeof(SV_EDIT_PARTS_INFO), 1, false);
+        parts |= h.region == kGeoPart;
+    }
+    const int town = g_geo_hold.town;
+
+    g_geo_hold.count = 0;
+    g_geo_hold.town = -1;
+    if (parts) {
+        g_sync.parts_town = town;
+        PartsFromSave();
+    }
+    std::fprintf(stderr, "worlds: star: sync: town %d's %d held Georama records landed together on this copy (%s) [link tick %lld]\n", town, count, why,
+                 (long long) tick);
+}
+
 void ApplyFanSlot(int player, const NetCommand &command, std::int64_t tick) {
     const int who = command.a >> 4;
     const int step = command.a & 15;
@@ -3183,6 +3260,10 @@ void ApplyFanSlot(int player, const NetCommand &command, std::int64_t tick) {
     // (coop-six wave 4, the host-less group H3: its leader's commands too, the host's records (who 1) into the group's lockstep)
     const bool leader = player >= 2 && player == NetplayHostlessLeader();
 
+    if (step == 3 && (player == 1 || leader)) {
+        GeoHoldLand(tick, "their end"); // coop-pt4geo: the end its queuer put after a run of Georama records
+        return;
+    }
     if ((player != 1 && !leader) || who < 1 || who > coop::kMaxPlayers || (who == 1 && !leader) || step > 2) {
         return;
     }
@@ -3214,25 +3295,46 @@ void ApplyFanSlot(int player, const NetCommand &command, std::int64_t tick) {
     }
     const int r = got.region;
     const int i = got.index;
+    const bool geo = r == kGeoPart || r == kGeoPlot;
+
+    // coop-pt4geo: a Georama part or plot held till its run's end (GeoHoldLand); one of another town lands the held ones first
+    if (geo && !Mutated("geo_parts_each")) {
+        const int town = r == kGeoPart ? i / 130 : i / 24;
+        int       k = 0;
+
+        if (g_geo_hold.count > 0 && g_geo_hold.town != town) {
+            GeoHoldLand(tick, "another town's record");
+        }
+        while (k < g_geo_hold.count && !(g_geo_hold.held[k].region == r && g_geo_hold.held[k].index == i)) {
+            k++;
+        }
+        if (k == (int) std::size(g_geo_hold.held)) {
+            GeoHoldLand(tick, "the hold full");
+            k = 0;
+        }
+        HeldGeo &h = g_geo_hold.held[k];
+
+        h = HeldGeo{(std::int16_t) r, (std::int16_t) i, {}};
+        std::memcpy(h.bytes, got.bytes, std::min<std::size_t>((std::size_t) got.len, sizeof h.bytes));
+        g_geo_hold.count = std::max(g_geo_hold.count, k + 1);
+        g_geo_hold.town = town;
+        std::fprintf(stderr, "worlds: star: sync: %s %d from player %d (record %u) held on this copy for its run's end [link tick %lld]\n",
+                     kRegionNames[r], i, who, (unsigned) got.id, (long long) tick);
+        return;
+    }
+    GeoHoldLand(tick, "a later record"); // (in their order)
 
     // (a town's live Georama first into the save on every copy alike, so the record lands on it and the town is rebuilt from it at once)
-    if (mode == GAME_MODE_EDIT && (r == kGeoPart || r == kGeoPlot)) {
+    if (mode == GAME_MODE_EDIT && geo) {
         CoopTownGeoramaToSave();
     }
     // coop-six wave 4 (4g): a later player's own bag record: into its own bag (g_more), not player 2's. DC_WORLDS_MUTATE=star_bag_as_p2 (twin)
     const bool later_bag = who >= 3 && OwnBagRegion(r) && !Mutated("star_bag_as_p2");
 
-    g_bag_player = later_bag ? who : 2;
-    Write(r, i, got.bytes);
-    g_bag_player = 2;
+    FanSlotWrite(r, i, got.bytes, got.len, who, later_bag);
     if (r == kGeoPart) {
         g_sync.parts_town = i / 130;
         PartsFromSave();
-    } else if (r == kGeoPlot && mode == GAME_MODE_EDIT) {
-        CoopTownGeoramaPlotFromSave(i / 24, i % 24);
-    }
-    if ((MyRole() == LinkRole::Host || HostlessSlotHost()) && r < kRegions && i < (int) g_sync.baseline[r].size() && !later_bag) {
-        g_sync.baseline[r][i].assign(got.bytes, got.bytes + got.len); // (the host's own scan: now what both hold)
     }
     std::fprintf(stderr, "worlds: star: sync: %s %d from player %d (record %u) written on this copy (player %d)%s [link tick %lld]\n", kRegionNames[r], i, who,
                  (unsigned) got.id, coop::LinkedAs().n(), later_bag ? " into its own bag" : "", (long long) tick);
@@ -3533,7 +3635,154 @@ void TestSetSlot(int region, int index, int value, const char *who) {
     std::fflush(stderr);
 }
 
+// coop-geopart: a test's building, as its Georama's Cross would put it: the first building of the town's catalogue (in stock first) on the
+// first free cell that takes it. The live part's slot, or -1 (no free cell); *plot and *at say which and where.
+bool TownPlaceable() {
+    return mode == GAME_MODE_EDIT && MapNo >= 0 && MapNo < TOWN_COUNT && pEditGround != nullptr && pEditGround->plot_parts != nullptr;
+}
+
+int PlaceFirstBuilding(int *plot, CVector3_f_ *at) {
+    int placed = -1;
+
+    *plot = -1;
+    for (int i = 0; i < 24 && *plot < 0; i++) {
+        EDITPARTS_INFO *info = EditPartsInfo.GetPartsInfo(i);
+
+        if (info != nullptr && info->header != nullptr && info->width > 0 && pEditGround->plot_parts[i].handle >= 0 &&
+            pEditGround->plot_parts[i].subtype == MAP_PARTS_SUBTYPE_NONE) {
+            *plot = i;
+            info->obtained = 1;
+            info->stock = info->placed + 1;
+        }
+    }
+    if (*plot < 0) { // (why none: each of the first plots' catalogue entry and model, a test's line)
+        for (int i = 0; i < 24; i++) {
+            EDITPARTS_INFO *info = EditPartsInfo.GetPartsInfo(i);
+
+            std::fprintf(stderr, "worlds: test: plot %d: info %d header %d width %d handle %d subtype %d\n", i, info != nullptr, info != nullptr && info->header != nullptr,
+                         info != nullptr ? info->width : -1, pEditGround->plot_parts[i].handle, (int) pEditGround->plot_parts[i].subtype);
+        }
+    }
+    for (int a = 0; *plot >= 0 && a < 4 && placed < 0; a++) {
+        CEditArea *area = pEditGround->areas[a];
+
+        for (int z = 0; area != nullptr && z < area->height && placed < 0; z++) {
+            for (int x = 0; x < area->width && placed < 0; x++) {
+                area->GetPos(at, x, 0, z);
+                placed = pEditGround->SetMapParts(*plot, at->x + 1.0f, at->y, at->z + 1.0f, 0); // as EditLoad's records go down
+            }
+        }
+    }
+    return placed;
+}
+
+// coop-pt4geo: test hook DC_WORLDS_TEST_PARTS_SEED=K:N: at link tick K, linked, every copy alike (the lockstep's tick) puts N buildings
+// down in its town (PlaceFirstBuilding each) and saves its Georama: a built-up town (Jep's playtest 4 Norune held ~57 parts).
+void TestSeedParts() {
+    static const char *seed = TestEnv("DC_WORLDS_TEST_PARTS_SEED");
+    static bool        done = false;
+    long long          k = -1;
+    int                n = 0;
+
+    if (done || seed == nullptr || g_state.apart || std::sscanf(seed, "%lld:%d", &k, &n) != 2 || NetplayLinkTick() < k || !TownPlaceable()) {
+        return;
+    }
+    done = true;
+    int got = 0, plot = -1;
+
+    for (int i = 0; i < n; i++) {
+        CVector3_f_ at{};
+
+        got += PlaceFirstBuilding(&plot, &at) >= 0;
+    }
+    EditPartsObjectOnOff();
+    pEditGround->MakePartsBox();
+    CoopTownGeoramaToSave();
+    std::fprintf(stderr, "worlds: test: this copy put %d of %d buildings (plot %d) down in town %d at link tick %lld\n", got, n, plot, NowEditMap,
+                 (long long) NetplayLinkTick());
+}
+
+// coop-pt4geo: test hook DC_WORLDS_TEST_PARTS_HASH=EVERY:TOWN: every EVERY ticks of this copy, TOWN's saved part list in order (each part's
+// plot, turn and place) as one hash, with its live part count when this copy stands in that town.
+void TestPartsHash() {
+    static const char *spec = TestEnv("DC_WORLDS_TEST_PARTS_HASH");
+    static long long   ticks = 0;
+    long long          every = 0;
+    int                town = -1, count = 0;
+
+    if (spec == nullptr || SaveData == nullptr || std::sscanf(spec, "%lld:%d", &every, &town) != 2 || every <= 0 || town < 0 || town >= 6 || ++ticks % every != 0) {
+        return;
+    }
+    const SV_GRD_PART *parts = SaveData->GetParts(town, &count);
+    std::uint64_t      hash = 1469598103934665603ull;
+    int                live = -1;
+
+    for (int i = 0; parts != nullptr && i < count; i++) {
+        const std::int32_t words[5] = {parts[i].part_id, parts[i].rot_y, (std::int32_t) parts[i].pos_x, (std::int32_t) parts[i].pos_y, (std::int32_t) parts[i].pos_z};
+
+        for (std::int32_t w : words) {
+            hash = (hash ^ (std::uint32_t) w) * 1099511628211ull;
+        }
+    }
+    if (mode == GAME_MODE_EDIT && NowEditMap == town && pEditGround != nullptr) {
+        live = 0;
+        for (const CMapParts &part : pEditGround->parts) {
+            live += part.handle >= 0;
+        }
+    }
+    std::fprintf(stderr, "worlds: test: town %d's parts at tick %lld of this copy: %d saved, hash %016llx, %d live\n", town, ticks, count,
+                 (unsigned long long) hash, live);
+}
+
+// coop-pt4geo: test hook DC_WORLDS_TEST_PART_SHIFT=P:R:TOWN: apart and standing in TOWN (indoors too: its Georama stays live), every P ticks of
+// play apart, R times, this copy moves a part as a player in the Georama does, by the game's own calls: by turns its first live building
+// taken up (DeleteMapParts) and put down again where it stood (SetMapParts). The save's packed list moves a slot at each (a record each, as
+// the town's working Georama is saved, TownToSave).
+void TestShiftParts() {
+    static const char *spec = TestEnv("DC_WORLDS_TEST_PART_SHIFT");
+    static int         step = 0;
+    static long long   frames = 0; // ticks of play apart
+    static int         held_plot = -1, held_rot = 0;
+    static float       held_at[3] = {};
+    long long          every = 0;
+    int                times = 0, town = -1;
+
+    if (spec != nullptr && g_state.apart) {
+        frames++;
+    }
+    if (spec == nullptr || !g_state.apart || std::sscanf(spec, "%lld:%d:%d", &every, &times, &town) != 3 || every <= 0 || step >= times ||
+        frames < every * (step + 1) || !TownPlaceable() || NowEditMap != town) {
+        return;
+    }
+    int live = 0, done = -1;
+
+    for (const CMapParts &part : pEditGround->parts) {
+        live += part.handle >= 0;
+    }
+    if (step % 2 == 0) {
+        for (CMapParts &part : pEditGround->parts) {
+            if (part.handle >= 0 && part.subtype == MAP_PARTS_SUBTYPE_NONE) {
+                sceVu0FVECTOR at;
+
+                part.GetPosition(at);
+                held_at[0] = at[0], held_at[1] = at[1], held_at[2] = at[2];
+                done = pEditGround->DeleteMapParts(&held_plot, &held_rot, at[0] + 1.0f, at[1], at[2] + 1.0f);
+                break;
+            }
+        }
+    } else if (EDITPARTS_INFO *info = EditPartsInfo.GetPartsInfo(held_plot); info != nullptr) {
+        info->stock = info->placed + 1;
+        done = pEditGround->SetMapParts(held_plot, held_at[0] + 1.0f, held_at[1], held_at[2] + 1.0f, held_rot);
+    }
+    EditPartsObjectOnOff();
+    pEditGround->MakePartsBox();
+    std::fprintf(stderr, "worlds: test: this copy (apart, player %d) %s town %d's first building (%d live, plot %d, slot %d) at play tick %lld, step %d\n", Self(),
+                 step % 2 == 0 ? "takes up" : "puts back", town, live, held_plot, done, frames, step + 1);
+    step++;
+}
+
 void TestTick() {
+    TestShiftParts(); // coop-pt4geo (a test hook)
     // coop-dungeonp2: test hook DC_WORLDS_TEST_GOLD=K:N: K ticks into being apart, this copy's player picks up N gold
     // (the game's own pickup adds it to the party's money); and every 300 ticks apart, each bag's purse as the bag
     // test reads it (player 1's and player 2's, wherever this copy keeps them).
@@ -3637,32 +3886,11 @@ void TestTick() {
         place_at >= 0 && g_state.apart && g_sync.clock >= place_at && (!place_on_heard || OtherRow().peer_heard)) {
         static bool done_place = false;
 
-        if (!done_place && mode == GAME_MODE_EDIT && MapNo >= 0 && MapNo < TOWN_COUNT && pEditGround != nullptr && pEditGround->plot_parts != nullptr) {
+        if (!done_place && TownPlaceable()) {
             done_place = true;
-            int placed = -1, plot = -1;
+            int         plot = -1;
             CVector3_f_ at{};
-
-            for (int i = 0; i < EditPartsInfo.parts_max && i < 24 && plot < 0; i++) {
-                EDITPARTS_INFO *info = EditPartsInfo.GetPartsInfo(i);
-
-                if (info != nullptr && info->header != nullptr && info->width > 0 && pEditGround->plot_parts[i].handle >= 0 &&
-                    pEditGround->plot_parts[i].subtype == MAP_PARTS_SUBTYPE_NONE) {
-                    plot = i;
-                    info->obtained = 1;
-                    info->stock = info->placed + 1;
-                }
-            }
-
-            for (int a = 0; plot >= 0 && a < 4 && placed < 0; a++) {
-                CEditArea *area = pEditGround->areas[a];
-
-                for (int z = 0; area != nullptr && z < area->height && placed < 0; z++) {
-                    for (int x = 0; x < area->width && placed < 0; x++) {
-                        area->GetPos(&at, x, 0, z);
-                        placed = pEditGround->SetMapParts(plot, at.x + 1.0f, at.y, at.z + 1.0f, 0); // as EditLoad's records go down
-                    }
-                }
-            }
+            const int   placed = PlaceFirstBuilding(&plot, &at);
 
             EditPartsObjectOnOff();
             pEditGround->MakePartsBox();
@@ -6503,6 +6731,8 @@ void CoopWorldsJoinedGroupApplied(std::int64_t tick) {
 
 void CoopWorldsTick(bool up, std::int64_t tick) {
     BoardForTest(NetplayLinkTick()); // coop-staleaudit (a test hook)
+    slotsync::TestSeedParts();         // coop-pt4geo (a test hook)
+    slotsync::TestPartsHash();         // coop-pt4geo (a test hook)
     coop::ResidentTrace();            // R3 S1a (a test hook)
     coop::ResidentHintTick();         // R3 S1: the body-read lint's hint
     g_alive_player = (int) RoleWire(); // coop-hostquit: for CoopWorldsKeepaliveApart, on the keepalive's thread
