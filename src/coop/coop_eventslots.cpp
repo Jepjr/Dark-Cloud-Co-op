@@ -3780,6 +3780,14 @@ bool CoopSysMesHolds(int player) {
     if (player <= 1) {
         return EdSystemMesCheck() != 0;
     }
+    // mainred-arrivals (Jep 12-02, test_arrivals her_first_return_to_norune_with_an_atla: OUT OF SYNC at 2040, g_sys_made[1] apart):
+    // a slot never made holds no message (SysSwap makes it as the live one cleared), so this read answers no without making it. It made
+    // it: a read that wrote the shared state, and one of its readers is a screen's own draw (coop_town LockIsOthers: OwnMesHolds of
+    // the copy's own player, players 2-6's copies alone), so player 2's copy made her slot and stepped it every tick after, player
+    // 1's never. DC_COOP_MUTATE=sysmes_hold_makes (twin): the read makes the slot, as before.
+    if (player > coop::kMaxPlayers || (!g_sys_made[player - 1] && !Mutated("sysmes_hold_makes"))) {
+        return false;
+    }
     const int  token = SysIn(player);
     const bool held = token != 0 && SystemMesCheck() != 0;
 
