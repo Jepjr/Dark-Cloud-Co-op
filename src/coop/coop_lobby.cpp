@@ -995,7 +995,7 @@ void StepGuestLocalPads() {
                     SoundPick();
                     std::fprintf(stderr, "lobby: seat %d (this joining PC)'s Multiwindow opens its window now (controller %d, pid %lu): a PC of its "
                                          "own joins the host's lobby; the seat is given back\n", l.seat + 1, pad + 1, pid);
-                    SplitPadRelease(pad);
+                    SplitPadHand(pad, pid); // (coop-pt3-multiwin: its window's from now)
                     SendLocal(kBye, k);
                     l = State::GuestLocal{};
                     continue;
@@ -2949,7 +2949,7 @@ void PickScreen(int s) {
         SoundPick();
         std::fprintf(stderr, "lobby: seat %d's Multiwindow opens its window now (controller %d, pid %lu): a PC of its own joins this lobby; the seat "
                              "is given back\n", s + 1, pad + 1, pid);
-        SplitPadRelease(pad); // (its window claims it as it joins)
+        SplitPadHand(pad, pid); // (its window's from now: never free between, coop-pt3-multiwin)
         g.seats[s] = Seat{};
         return;
     }

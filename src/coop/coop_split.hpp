@@ -149,9 +149,11 @@ bool SplitCopyHeadless();
 bool SplitWindowFocused();
 // coop-v03pt2-g13d: one controller = one seat across every game window of a PC (a Multiwindow pick's window is a lobby of its own): the
 // PC's claimed controllers, in a block of the game's own (named by the first copy, inherited by every copy it starts: DC_LOBBY_PADS_BLOCK).
-// SplitPadClaim: this copy's now (true), or another live copy's (false); SplitPadRelease: free again (this copy's own claim only).
+// SplitPadClaim: this copy's now (true), or another live copy's (false); SplitPadRelease: free again (this copy's own claim only);
+// SplitPadHand: this copy's claim straight to the copy `pid` (a Multiwindow pick's window: never free between, Jep's playtest 3 12-01).
 bool SplitPadClaim(int pad);
 void SplitPadRelease(int pad);
+void SplitPadHand(int pad, unsigned long pid);
 
 // ---- main.cpp ----
 // This process is the window owner (DC_SPLIT_WINDOW set): main.cpp asks before the config loads (a view's session is read

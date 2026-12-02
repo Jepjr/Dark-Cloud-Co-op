@@ -1038,6 +1038,27 @@ void SplitPadRelease(int pad) {
 #endif
 }
 
+// coop-pt3-multiwin (Jep's playtest 3, 12-01: "they still have their input from the first window active so they control p2 and p3"): a
+// Multiwindow pick gave its controller back to nobody, and its window claimed it only once its own lobby was up, seconds later; in between
+// the old window (still in front: the new one not shown yet) took that controller's next Start as a seat of its own. Its claim moves to the
+// new window's copy in one step. DC_SPLIT_MUTATE=window_pad_freed (twin): given back to nobody, as before.
+void SplitPadHand(int pad, unsigned long pid) {
+#if defined(_WIN32)
+    PadClaims *claims = Claims();
+    if (claims == nullptr || pad < 0 || pad >= 8 || SplitMutated("window_pad_freed")) {
+        SplitPadRelease(pad);
+        return;
+    }
+    std::uint32_t me = GetCurrentProcessId();
+    if (claims->owner[pad].compare_exchange_strong(me, static_cast<std::uint32_t>(pid))) {
+        SplitLog("split: controller %d handed by this window to its new window (pid %lu)\n", pad + 1, pid);
+    }
+#else
+    (void) pad;
+    (void) pid;
+#endif
+}
+
 bool SplitCopyHeadless() {
     return ThisCopyHeadless();
 }
