@@ -1452,7 +1452,7 @@ bool WhereAllTake(const void *data, int size) {
     for (int p = 1; p <= coop::kMaxPlayers; p++) {
         const WhereAllEntry &e = all.entry[p - 1];
 
-        if (e.known != 0 && !(coop::OwnPlayer() == coop::PlayerNum(p))) {
+        if (e.known != 0 && coop::OwnPlayer() != coop::PlayerFromWire(p)) {
             WhereSeenPut(p, Zone{e.mode, e.map, e.floor, e.half}, e.activity, now - std::chrono::milliseconds(100 * (int) e.age_ds));
         }
     }

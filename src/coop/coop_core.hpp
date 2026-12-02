@@ -308,7 +308,7 @@ private:
 // The stepping body's player (the partner slot's, 1, is player 2: by number for every body). coop-whoami (A2, Jep 12-01): a PlayerNum
 // (player_no.hpp), was the int BodyPlayer().
 inline PlayerNum BodyPlayerNo() {
-    return PlayerNum{CurSlot() + 1};
+    return PlayerFromWire(CurSlot() + 1).get(); // (a body slot 0-5: always a player)
 }
 
 // coop-six5 F0b (wave 5's base, six-wave5.md): the body this copy PRESENTS (its camera, HUD, menus, talks follow it): player 1's copy

@@ -1012,7 +1012,7 @@ int SendReceiver(int sender) {
 // that view, which the apart slot sync carries for players 1 and 2 alone (a later player's bag only from its own copy): player 1's send to
 // player 3 apart never reached player 3. DC_COOP_MUTATE=give_elsewhere_mirror (twin): written here, as before.
 bool Elsewhere(int player) {
-    return (NetplayLinkUp() || CoopWorldsApart()) && coop::LinkPlayer() != coop::PlayerNum{player} && !NetplayCopyPlays(player) && !NetplaySeatInSession(player) &&
+    return (NetplayLinkUp() || CoopWorldsApart()) && coop::LinkPlayer() != coop::PlayerFromWire(player) && !NetplayCopyPlays(player) && !NetplaySeatInSession(player) &&
            !Mutated("give_elsewhere_mirror");
 }
 

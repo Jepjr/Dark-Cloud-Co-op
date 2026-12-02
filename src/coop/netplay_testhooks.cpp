@@ -38,7 +38,7 @@ void JoinLoadTestTable() {
     static const bool on = TestEnvOn("DC_NETPLAY_TEST_JOIN_TABLE");
     static bool       done = false;
 
-    if (!on || done || g_link.player != 1 || mode != GAME_MODE_DUNGEON || UserStatus == nullptr || CoopWorldsHereFloor() < 0 || !CoopPlainPlay()) {
+    if (!on || done || !g_link.player.host() || mode != GAME_MODE_DUNGEON || UserStatus == nullptr || CoopWorldsHereFloor() < 0 || !CoopPlainPlay()) {
         return;
     }
     done = true;
@@ -196,7 +196,7 @@ void TestPartnerTick(std::int64_t tick, const char *where) {
     };
 
     std::fprintf(stderr, "netplay: test: partner at tick %lld (%s, player %d, link tick %lld): out %g (%.4f %.4f %.4f) Toan (%.4f %.4f) pad2 %04x stick %d %d steer %d town modes %08x menus %08x; recorded pad2 here %d %d, next %d %d; pad1 %04x stick %d %d steer %d\n",
-                 (long long) tick, where, g_link.player, (long long) g_link.tick, g_parts.partner_out[0], g_parts.partner_out[1], g_parts.partner_out[2],
+                 (long long) tick, where, g_link.player.n(), (long long) g_link.tick, g_parts.partner_out[0], g_parts.partner_out[1], g_parts.partner_out[2],
                  g_parts.partner_out[3], g_parts.town[0], g_parts.town[2], (unsigned) g_link.synced[1].buttons, (int) g_link.synced[1].left_x, (int) g_link.synced[1].left_y,
                  (int) g_link.synced[1].steer, g_parts.town_modes, g_parts.in_menu, rec(tick).left_x, rec(tick).left_y, rec(tick + 1).left_x, rec(tick + 1).left_y,
                  (unsigned) g_link.synced[0].buttons, (int) g_link.synced[0].left_x, (int) g_link.synced[0].left_y, (int) g_link.synced[0].steer);
@@ -210,19 +210,19 @@ bool TestStallOnPress(std::int64_t tick) {
     static bool        done = false;
     int                copy = 0, who = 0, ms = 0;
 
-    if (press == nullptr || done || std::sscanf(press, "%d:%d:%d", &copy, &who, &ms) != 3 || copy != g_link.player || who < 1 || who > coop::kMaxPlayers ||
-        who == g_link.player || tick < 1 || (CopiesAt(tick) & CopyBit(who)) == 0) {
+    if (press == nullptr || done || std::sscanf(press, "%d:%d:%d", &copy, &who, &ms) != 3 || copy != g_link.player.n() || who < 1 || who > coop::kMaxPlayers ||
+        who == g_link.player.n() || tick < 1 || (CopiesAt(tick) & CopyBit(who)) == 0) {
         return false;
     }
-    const Slot &now = PadSlot(who, tick);
-    const Slot &before = PadSlot(who, tick - 1);
+    const Slot &now = PadSlot(coop::PlayerFromWire(who).get(), tick); // (1-6, checked above)
+    const Slot &before = PadSlot(coop::PlayerFromWire(who).get(), tick - 1);
 
     if (now.frame != tick || (now.pad.buttons & kInputCross) == 0 || (before.frame == tick - 1 && (before.pad.buttons & kInputCross) != 0)) {
         return false;
     }
     done = true;
     std::fprintf(stderr, "netplay: test: player %d presses Cross at tick %lld: this copy (player %d) stalls %d ms before it plays it\n", who, (long long) tick,
-                 g_link.player, ms);
+                 g_link.player.n(), ms);
     std::fflush(stderr);
     std::this_thread::sleep_for(std::chrono::milliseconds(ms));
     return true;
@@ -1226,7 +1226,7 @@ void GlobalsDumpWrite() {
         return;
     }
 #endif
-    const std::string path = g_globals.dir + "/globals-p" + std::to_string(g_link.player) + "-" + std::to_string(g_globals.loads) + ".txt";
+    const std::string path = g_globals.dir + "/globals-p" + std::to_string(g_link.player.n()) + "-" + std::to_string(g_globals.loads) + ".txt";
     std::ofstream  out(PathsFromUtf8(path.c_str()));
 
     for (const auto &r : g_globals.regions) {
@@ -1380,7 +1380,7 @@ void TestTickDump(std::int64_t tick, const char *how) {
         }
         if (want == tick && done_count < 16) {
             done[done_count++] = tick;
-            const std::string stem = std::string(colon + 1) + "-l" + std::to_string(link) + "-p" + std::to_string(g_link.player) + "-t" + std::to_string((long long) tick);
+            const std::string stem = std::string(colon + 1) + "-l" + std::to_string(link) + "-p" + std::to_string(g_link.player.n()) + "-t" + std::to_string((long long) tick);
             std::string       path = stem + ".bin";
 
             for (int n = 1; std::filesystem::exists(PathsFromUtf8(path.c_str())) && n < 100; n++) {
@@ -1567,7 +1567,7 @@ void StarJoinTestCommandAt(std::int64_t frame, NetCommand &command) {
     static const bool    on = TestEnvOn("DC_NETPLAY_TEST_STAR_J_COMMAND");
     static std::int64_t done = -1;
 
-    if (!on || g_link.player != 1 || command.kind != kCmdNone || mode != GAME_MODE_EDIT || done >= 0) {
+    if (!on || !g_link.player.host() || command.kind != kCmdNone || mode != GAME_MODE_EDIT || done >= 0) {
         return;
     }
     for (const StarJoin &sj : g_sjs) {
@@ -1835,14 +1835,14 @@ void FreezeTest(std::int64_t tick) {
 
         std::fprintf(stderr, busy ? "netplay: test: this copy (player %d) hangs its game %d ms at link tick %lld (its keepalive goes on)\n"
                                   : "netplay: test: this copy (player %d) freezes whole for %d ms at link tick %lld, its command just put on a frame\n",
-                     g_link.player, ms, (long long) tick);
+                     g_link.player.n(), ms, (long long) tick);
         std::fflush(stderr);
         if (command) {
             g_test_frozen_until_ms = NowMs() + ms;
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(ms));
         std::fprintf(stderr, busy ? "netplay: test: this copy (player %d) hung %d ms: playing again\n" : "netplay: test: this copy (player %d) was frozen %d ms: playing again\n",
-                     g_link.player, ms);
+                     g_link.player.n(), ms);
         std::fflush(stderr);
         return;
     }
@@ -1858,12 +1858,12 @@ void FreezeTest(std::int64_t tick) {
 
     const int ms = std::atoi(spec + 7);
 
-    std::fprintf(stderr, "netplay: test: this copy (player %d) freezes whole for %d ms at link tick %lld (its game and its keepalive)\n", g_link.player, ms,
+    std::fprintf(stderr, "netplay: test: this copy (player %d) freezes whole for %d ms at link tick %lld (its game and its keepalive)\n", g_link.player.n(), ms,
                  (long long) tick);
     std::fflush(stderr);
     g_test_frozen_until_ms = NowMs() + ms;
     std::this_thread::sleep_for(std::chrono::milliseconds(ms));
-    std::fprintf(stderr, "netplay: test: this copy (player %d) was frozen %d ms: playing again\n", g_link.player, ms);
+    std::fprintf(stderr, "netplay: test: this copy (player %d) was frozen %d ms: playing again\n", g_link.player.n(), ms);
     std::fflush(stderr);
 }
 

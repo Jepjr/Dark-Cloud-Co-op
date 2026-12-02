@@ -384,7 +384,7 @@ void ServeBegin(ServeJob &job) {
         const std::size_t at = kv.first.size() >= 3 ? kv.first.size() - 2 : std::string::npos;
 
         if (at != std::string::npos && kv.first[at] == '@' && (kv.first[at + 1] == '1' || kv.first[at + 1] == '2')) {
-            if (kv.first[at + 1] - '0' == g_link.player || NetplayMutated("serve_env_both")) {
+            if (kv.first[at + 1] - '0' == g_link.player.n() || NetplayMutated("serve_env_both")) {
                 TestEnvSetJob(kv.first.substr(0, at).c_str(), kv.second.c_str());
             }
             continue;
@@ -528,7 +528,7 @@ void ServeFrameStart() {
 
     if (++tick_every >= kTickFileFrames && !NetplayMutated("serve_no_tickfile")) {
         tick_every = 0;
-        std::ofstream tick_file(PathsFromUtf8((base + "tick-p" + std::to_string(g_link.player) + ".txt").c_str()), std::ios::trunc);
+        std::ofstream tick_file(PathsFromUtf8((base + "tick-p" + std::to_string(g_link.player.n()) + ".txt").c_str()), std::ios::trunc);
         // (with the wall clock's milliseconds it was written at and this copy's pace over the last second, so the harness
         // carries the tick forward by the file's age: a copy unpaced runs some 400 ticks a second)
         static std::int64_t pace_tick = -1;

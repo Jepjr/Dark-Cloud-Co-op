@@ -186,7 +186,7 @@ void SettingsPartTake(std::vector<unsigned char> &out) {
 void SettingsPartPut(const unsigned char *data, std::size_t size) {
     NetplayHello host{}, mine{};
 
-    if (g_link.player == 1 || (g_link.player != 2 && NetplayMutated("resync_player_2_alone")) || size != sizeof host) { // sixlint: the twin's old pair (coop-starfirstlink: every joiner)
+    if (g_link.player.host() || (g_link.player != coop::PlayerNum{2} && NetplayMutated("resync_player_2_alone")) || size != sizeof host) { // sixlint: the twin's old pair (coop-starfirstlink: every joiner)
         return;
     }
     std::memcpy(&host, data, sizeof host);
@@ -653,9 +653,9 @@ std::vector<unsigned char> TakeState(bool keep_stands) {
     // set (a merge's, a seat's word back into its group), then, in a resync of a town outdoors, where the host shows the body now over it
     // (player 2's rule: the merge's word holds while the host is apart and shows nobody). DC_COOP_MUTATE=resync_stand_two_only (twin): players
     // 3-6's shown spot only with no stand set (their rule before; coop-samerules' seat_stands_not_carried twin kept: none of it).
-    for (int p = 2; p <= coop::kMaxPlayers; p++) { // coop-six6 (4h, S3)
-        if (const coop::SpawnStand &stand = coop::SpawnStandFor(p); stand.set && !(p >= 3 && coop::Mutated("seat_stand_own"))) {
-            header.stands[p - 1] = ResyncStand{1, stand.map, stand.arriver, {stand.pos[0], stand.pos[1], stand.pos[2]}, stand.yaw};
+    for (const coop::PlayerNum p : coop::Joiners()) { // coop-six6 (4h, S3)
+        if (const coop::SpawnStand &stand = coop::SpawnStandFor(p.n()); stand.set && !(PastFirstSeat(p) && coop::Mutated("seat_stand_own"))) {
+            header.stands[p.slot()] = ResyncStand{1, stand.map, stand.arriver, {stand.pos[0], stand.pos[1], stand.pos[2]}, stand.yaw};
         }
     }
 
@@ -680,15 +680,15 @@ std::vector<unsigned char> TakeState(bool keep_stands) {
                 header.p1_set = 0;
                 std::fprintf(stderr, "spawn: the state set is taken in a town event: no stand for Toan (the event's end places him)\n");
             }
-            for (int p = 2; p <= coop::kMaxPlayers; p++) {
-                ResyncStand &one = header.stands[p - 1];
+            for (const coop::PlayerNum p : coop::Joiners()) {
+                ResyncStand &one = header.stands[p.slot()];
                 float        at[3], yaw = 0.0f;
 
-                if ((p >= 3 && one.set != 0 && coop::Mutated("resync_stand_two_only")) || (p >= 3 && coop::Mutated("seat_stands_not_carried")) ||
-                    !CoopTownStandForResync(p, at, &yaw)) {
+                if ((PastFirstSeat(p) && one.set != 0 && coop::Mutated("resync_stand_two_only")) || (PastFirstSeat(p) && coop::Mutated("seat_stands_not_carried")) ||
+                    !CoopTownStandForResync(p.n(), at, &yaw)) {
                     continue;
                 }
-                one = ResyncStand{1, MapNo, p, {at[0], at[1], at[2]}, yaw}; // (arriver: the player itself, as player 2's was 2)
+                one = ResyncStand{1, MapNo, p.n(), {at[0], at[1], at[2]}, yaw}; // (arriver: the player itself, as player 2's was 2)
             }
             // A join with player 2 nowhere and no stand yet (the host's town was still loading at the link's start): spot 2 of Toan's as he
             // stands now, on every copy. coop-townstand: the town's pick (CoopTownSecondSpot: her ground, short of walls, off any town event's
@@ -836,14 +836,14 @@ void ZoneLeaveLog(int target, const char *cause, const char *site, bool no_load)
 
     if (no_load) {
         std::fprintf(stderr, "zone: no load at tick %lld player %d: %s stays (the checkpoint's map %d lands here): cause \"%s\", by %s\n",
-                     (long long) g_link.tick, g_link.player, place, target, cause, site);
+                     (long long) g_link.tick, g_link.player.n(), place, target, cause, site);
         g_link.leave_cause[0] = '\0'; // no mode end follows it
     } else if (reset) {
         std::fprintf(stderr, "zone: RESET at tick %lld player %d: %s loads again as map %d: cause \"%s\", by %s\n", (long long) g_link.tick,
-                     g_link.player, place, target, cause, site);
+                     g_link.player.n(), place, target, cause, site);
     } else {
         std::fprintf(stderr, "zone: load at tick %lld player %d: %s leaves for map %d: cause \"%s\", by %s\n", (long long) g_link.tick,
-                     g_link.player, place, target, cause, site);
+                     g_link.player.n(), place, target, cause, site);
     }
     std::fflush(stderr);
 }
@@ -887,7 +887,7 @@ void TakeState(const std::vector<unsigned char> &state, bool own) {
     std::memcpy(&header, state.data(), sizeof header);
 
     // The own_load twin (on the joiner): a load the host made leaves this copy's SaveData as it was.
-    if (!(header.loaded_tick >= 0 && g_link.player != 1 && NetplayMutated("own_load"))) {
+    if (!(header.loaded_tick >= 0 && !g_link.player.host() && NetplayMutated("own_load"))) {
         std::memcpy((void *) SaveData, state.data() + sizeof header, sizeof(CSaveData));
         KeepOwnOptions("resync");
     }
@@ -1046,8 +1046,8 @@ void TakeState(const std::vector<unsigned char> &state, bool own) {
     coop::SetPick(1, header.partner_choice, coop::MemberWhy::kNet);
 
     // coop-spawn: the host's stand for player 2 after the merge, or none (both copies alike).
-    for (int p = 2; p <= coop::kMaxPlayers; p++) { // coop-six6 (4h, S3), R3 S7b item 3: players 2-6's stands, or none (every copy alike)
-        if (const ResyncStand &one = header.stands[p - 1]; one.set != 0) {
+    for (const coop::PlayerNum p : coop::Joiners()) { // coop-six6 (4h, S3), R3 S7b item 3: players 2-6's stands, or none (every copy alike)
+        if (const ResyncStand &one = header.stands[p.slot()]; one.set != 0) {
             coop::SpawnStand stand;
 
             stand.set = true;
@@ -1055,9 +1055,9 @@ void TakeState(const std::vector<unsigned char> &state, bool own) {
             stand.arriver = one.arriver;
             std::memcpy(stand.pos, one.pos, sizeof stand.pos);
             stand.yaw = one.yaw;
-            coop::SpawnSetStandFor(p, stand, "the host's state");
+            coop::SpawnSetStandFor(p.n(), stand, "the host's state");
         } else {
-            coop::SpawnClearStandFor(p);
+            coop::SpawnClearStandFor(p.n());
         }
     }
 
@@ -1138,7 +1138,7 @@ void ResyncPartOut(PieceSender &pieces, std::uint32_t part) {
 // one peer of a two-player link, always; a star's other joiners while their bit is in the set).
 template <class F> void ForCopyPeers(F fn) {
     for (int k = 0; k < kNetSocketPeers; k++) {
-        const int player = g_link.peers[k].player;
+        const int player = g_link.peers[k].player.n();
 
         if (k == 0 || (player != 0 && (MembersNow() & CopyBit(player)) != 0)) {
             PeerScope scope(k);
@@ -1163,7 +1163,7 @@ bool Resync() {
 
     // coop-six wave 4 (the host-less group, H2): the group's leader sends its state (4c: the lockstep's decisions are its group's leader's),
     // its pieces through the host's relay. DC_NETPLAY_MUTATE=hostless_resync_by_host (twin): player 1's alone, as before.
-    const bool sends = NetplayMutated("hostless_resync_by_host") ? g_link.player == 1 : Leads();
+    const bool sends = NetplayMutated("hostless_resync_by_host") ? g_link.player.host() : Leads();
 
     if (sends) {
         g_link.resync_state = TakeState();
@@ -1274,16 +1274,16 @@ bool Resync() {
     // a resync that replaces the catch-up never got there. The resync's state is the host's, on every copy alike: the arrival
     // is over and the host's again, as at that lockstep. Its replayed walk is a catch-up's (the resync's state already stands
     // the arriver where the host put it). DC_NETPLAY_MUTATE=resync_keeps_arrival (twin): kept, as before.
-    if (!NetplayMutated("resync_keeps_arrival") && (g_link.floor_arrival || g_link.arriving || g_link.source != 1)) {
+    if (!NetplayMutated("resync_keeps_arrival") && (g_link.floor_arrival || g_link.arriving || g_link.source != coop::kHost)) {
         std::fprintf(stderr, "netplay: the resync ends this copy's arrival (floor arrival %d, arriving %d, source %d): the host's state, the lockstep goes on from it\n",
-                     (int) g_link.floor_arrival, (int) g_link.arriving, g_link.source);
+                     (int) g_link.floor_arrival, (int) g_link.arriving, g_link.source.n());
         g_link.floor_arrival = false;
         g_link.arriving = false;
         g_link.stayer_merge = false;
-        g_link.source = 1;
-        g_link.arrival_walk = 0;
+        g_link.source = coop::kHost;
+        g_link.arrival_walk = coop::MaybePlayer{};
         g_link.arrival_cut = false;
-        g_link.entrance_walk = 0;
+        g_link.entrance_walk = coop::MaybePlayer{};
     }
 
     for (std::int64_t &frame : g_link.sums_frame) {
@@ -1861,8 +1861,8 @@ void SnapFrameStart() {
         CoopScriptMenuRetailToLocal(); // coop-small2: a script's menu opened apart goes on local on its opener's copy
     }
     if (SendsState() && g_snap.on && g_snap.take_due && mode == GAME_MODE_EDIT) {
-        CoopTownMenuRetailToLocal(g_link.player); // coop-stage4 4c: one opened since the link started
-        if (g_link.player != 1) {
+        CoopTownMenuRetailToLocal(g_link.player.n()); // coop-stage4 4c: one opened since the link started
+        if (!g_link.player.host()) {
             CoopGeoramaHerToOwn(); // coop-stage4 r4: so too her Georama
         }
     }
@@ -1901,7 +1901,7 @@ void SnapFrameStart() {
         static auto busy_at = std::chrono::steady_clock::now();
 
         if (std::chrono::steady_clock::now() - busy_at > std::chrono::seconds(1)) {
-            Busy busy{kBusyMagic, (std::uint32_t) g_link.player, g_link.session, 0};
+            Busy busy{kBusyMagic, (std::uint32_t) g_link.player.n(), g_link.session, 0};
 
             LinkSend(&busy, sizeof busy);
             busy_at = std::chrono::steady_clock::now();
@@ -2074,7 +2074,7 @@ void SnapFrameStart() {
         PageNeed need{};
 
         need.magic = kPageNeedMagic;
-        need.player = (std::uint32_t) g_link.player;
+        need.player = (std::uint32_t) g_link.player.n();
         need.session = g_link.session;
         need.pages = (std::uint32_t) g_snap.list_pages;
         for (std::uint32_t first = 0; first < g_snap.in_need.size(); first += kPageNeedWords) {
@@ -2110,7 +2110,7 @@ void SnapFrameStart() {
         Busy whole{};
 
         whole.magic = kPageWholeMagic;
-        whole.player = (std::uint32_t) g_link.player;
+        whole.player = (std::uint32_t) g_link.player.n();
         whole.session = g_link.session;
         LinkSend(&whole, sizeof whole);
         g_snap.said_at = std::chrono::steady_clock::now();
@@ -2129,7 +2129,7 @@ void SnapFrameStart() {
                      SaveData != nullptr ? (int) SaveData->GetGameFlag(100) : -1);
         // coop-b4arrive: a join over this copy's own arrival (the host's cut word names it): how far its screen showed it, the
         // state set about to land over it (said to the host with each word of the replay: SayCaught)
-        if (g_link.cut_word != 0 && g_link.cut_word == g_link.player) {
+        if (g_link.cut_word.has() && g_link.cut_word == g_link.player) {
             g_catch.entrance_shown = g_own_black_key == OwnFloorKey() ? 0 : coop::ArrivalOwnShown(); // (none shown: from its start)
             std::fprintf(stderr, "catchup: this copy's own arrival showed %d record ticks before the state set landed\n", g_catch.entrance_shown);
         }
@@ -2236,7 +2236,7 @@ void SnapFrameStart() {
             Busy refused{};
 
             refused.magic = kSnapRefusedMagic;
-            refused.player = (std::uint32_t) g_link.player;
+            refused.player = (std::uint32_t) g_link.player.n();
             refused.session = g_link.session;
             LinkSend(&refused, sizeof refused);
             last = now;

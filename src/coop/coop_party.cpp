@@ -3044,7 +3044,7 @@ bool coop::PairPartnerCopy() {
     if (Mutated("farclip_two_only")) {
         return ActorLocalIndex() == 1; // pair: the twin's old copy
     }
-    return coop::LinkPlayer() == coop::PlayerNum{NetplayPairPartner()};
+    return coop::LinkPlayer() == coop::PlayerFromWire(NetplayPairPartner());
 }
 
 bool coop::OtherBeyondClip() {

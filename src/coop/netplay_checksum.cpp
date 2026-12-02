@@ -85,21 +85,21 @@ namespace netplay_internal {
 void ReplayStageTwoSay(std::int64_t tick, const char *how) {
     std::fprintf(stderr, "catchup: replay sum at tick %lld (%s, player %d), stage 2 here: out %g (%a %a %a) partner (%a %a %a) member %d down %d choice %d down left %08x "
                          "revive %d held out %d hand %d %a town modes %08x pond %08x menus %08x present %08x seats %08x\n",
-                 (long long) tick, how, g_link.player, g_parts.partner_out[0], g_parts.partner_out[1], g_parts.partner_out[2], g_parts.partner_out[3], g_parts.partner[0],
+                 (long long) tick, how, g_link.player.n(), g_parts.partner_out[0], g_parts.partner_out[1], g_parts.partner_out[2], g_parts.partner_out[3], g_parts.partner[0],
                  g_parts.partner[1], g_parts.partner[2], g_parts.partner_chara, g_parts.partner_down, g_parts.partner_choice, (unsigned) g_parts.partner_left,
                  g_parts.partner_revive, g_parts.held_out, g_parts.hand_motion, g_parts.hand_time, g_parts.town_modes, g_parts.pond, g_parts.in_menu,
                  g_parts.present, g_parts.seats);
     // coop-replayself (tests): each slot's own sum and every registry block's, so a replay's line and the host's lockstep line at one tick
     // name the block stage 2 parts on
     std::fprintf(stderr, "catchup: replay sum at tick %lld (%s, player %d), slot sums %08x %08x %08x %08x %08x %08x indoors %g (%a %a %a) town (%a %a %a)\n",
-                 (long long) tick, how, g_link.player, g_parts.slot_sums[0], g_parts.slot_sums[1], g_parts.slot_sums[2], g_parts.slot_sums[3],
+                 (long long) tick, how, g_link.player.n(), g_parts.slot_sums[0], g_parts.slot_sums[1], g_parts.slot_sums[2], g_parts.slot_sums[3],
                  g_parts.slot_sums[4], g_parts.slot_sums[5], g_parts.indoor[0], g_parts.indoor[1], g_parts.indoor[2], g_parts.indoor[3], g_parts.town[0],
                  g_parts.town[1], g_parts.town[2]);
     char what[96];
 
-    std::snprintf(what, sizeof what, "catchup: replay sum (%s, player %d) registry sums", how, g_link.player);
+    std::snprintf(what, sizeof what, "catchup: replay sum (%s, player %d) registry sums", how, g_link.player.n());
     coop::state::SayRawParts(what, (long long) tick, g_parts.raw, g_parts.raw_count);
-    CoopEventSlotsTestSay((long long) tick, how, g_link.player);
+    CoopEventSlotsTestSay((long long) tick, how, g_link.player.n());
 }
 
 // The joiner's replay, at its checksum of tick: the host's of the same tick, if the recording has it: alike, or the first stage that differs.
@@ -608,7 +608,7 @@ std::uint32_t Checksum() {
         if (dumped < dumps) {
             dumped++;
             char name[64];
-            std::snprintf(name, sizeof name, "monsters-p%d-%lld.bin", g_link.player, (long long) g_link.tick);
+            std::snprintf(name, sizeof name, "monsters-p%d-%lld.bin", g_link.player.n(), (long long) g_link.tick);
             std::ofstream out(PathsSaveRoot() / name, std::ios::binary);
 
             for (const MONSTOR &monster : NowMonstorUnit->monster) {
@@ -756,10 +756,10 @@ std::uint32_t Checksum() {
     // 1): at link tick T alone (each copy's line at one compare, short enough for a long run's logs)
     if (static const std::int64_t raw_sums = TestEnvInt("DC_COOP_TEST_REGISTRY_SUMS", 0);
         raw_sums > 0 && g_link.tick > 0 && g_link.tick % kChecksumTicks == 0 && (raw_sums == 1 || g_link.tick == raw_sums)) {
-        coop::state::SayRawSums((long long) g_link.tick, g_link.player);
+        coop::state::SayRawSums((long long) g_link.tick, g_link.player.n());
     }
     if (g_link.tick > 0 && g_link.tick % kChecksumTicks == 0) { // (tests: DC_COOP_TEST_REGISTRY_DUMP, the named blocks' bytes)
-        coop::state::SayRawBytes((long long) g_link.tick, g_link.player);
+        coop::state::SayRawBytes((long long) g_link.tick, g_link.player.n());
     }
     return hash.value;
 }
@@ -772,7 +772,7 @@ void DumpStatus(std::int64_t frame, const std::vector<unsigned char> &status) {
     }
 
     char name[64];
-    std::snprintf(name, sizeof name, "netplay-desync-p%d-%lld.bin", g_link.player, (long long) frame);
+    std::snprintf(name, sizeof name, "netplay-desync-p%d-%lld.bin", g_link.player.n(), (long long) frame);
     std::filesystem::path path = PathsSaveRoot() / name;
     std::ofstream         out(path, std::ios::binary);
 
@@ -786,7 +786,7 @@ void DumpSave(std::int64_t frame, const std::vector<unsigned char> &save) {
     }
 
     char name[64];
-    std::snprintf(name, sizeof name, "netplay-desync-save-p%d-%lld.bin", g_link.player, (long long) frame);
+    std::snprintf(name, sizeof name, "netplay-desync-save-p%d-%lld.bin", g_link.player.n(), (long long) frame);
     std::filesystem::path path = PathsSaveRoot() / name;
     std::ofstream         out(path, std::ios::binary);
 
@@ -800,7 +800,7 @@ void DumpFloor(std::int64_t frame, const std::string &floor) {
     }
 
     char name[64];
-    std::snprintf(name, sizeof name, "netplay-desync-floor-p%d-%lld.txt", g_link.player, (long long) frame);
+    std::snprintf(name, sizeof name, "netplay-desync-floor-p%d-%lld.txt", g_link.player.n(), (long long) frame);
     std::filesystem::path path = PathsSaveRoot() / name;
     std::ofstream         out(path, std::ios::binary);
 
@@ -940,7 +940,7 @@ void CompareChecksum(std::int64_t frame, std::uint32_t theirs) {
             {
                 char what[64];
 
-                std::snprintf(what, sizeof what, "netplay: this copy's (player %d) registry sums", g_link.player);
+                std::snprintf(what, sizeof what, "netplay: this copy's (player %d) registry sums", g_link.player.n());
                 coop::state::SayRawParts(what, (long long) frame, parts.raw, parts.raw_count); // R2 step 4: by block
             }
                 std::fprintf(stderr,

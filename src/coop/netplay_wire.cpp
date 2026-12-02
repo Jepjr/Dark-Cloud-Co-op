@@ -124,7 +124,7 @@ void SeatsFill(std::int64_t at) {
         return;
     }
     for (int s = 3; s <= coop::kMaxPlayers; s++) {
-        if (g_seats.owner[s] == g_link.player) {
+        if (g_seats.owner[s] == g_link.player.n()) {
             Slot &slot = g_seats.ring[s][at % kRing];
 
             slot.frame = at;
@@ -147,7 +147,7 @@ bool SeatsHave(std::int64_t tick) {
         return true;
     }
     for (int s = 3; s <= coop::kMaxPlayers; s++) {
-        if (g_seats.owner[s] != 0 && g_seats.owner[s] != g_link.player && g_seats.ring[s][tick % kRing].frame != tick) {
+        if (g_seats.owner[s] != 0 && g_seats.owner[s] != g_link.player.n() && g_seats.ring[s][tick % kRing].frame != tick) {
             return false;
         }
     }
@@ -167,7 +167,7 @@ void SeatsTake(std::int64_t tick) {
         }
         const Slot &slot = g_seats.ring[s][tick % kRing];
         // DC_NETPLAY_MUTATE=seats_unheard (the seats test's twin): the other copy's seats taken at rest, as no seat was carried.
-        const bool  unheard = g_seats.owner[s] != g_link.player && NetplayMutated("seats_unheard");
+        const bool  unheard = g_seats.owner[s] != g_link.player.n() && NetplayMutated("seats_unheard");
 
         g_link.synced[s - 1] = slot.frame == tick && !unheard ? slot.pad : Neutral();
         char one[64];
@@ -189,12 +189,15 @@ std::uint32_t SeatsHash() {
     // (coop-stayer36b step 3: every player but the pair partner, player 2 too when another is the partner)
     const int partner = NetplayPairPartner();
 
-    for (int p = 2; StarCopiesAt(g_link.tick) && p <= coop::kMaxPlayers; p++) {
-        if (p != partner && (CopiesAt(g_link.tick) & CopyBit(p)) != 0) {
-            h = h * 31u + (std::uint32_t) (p + 100);
-            h = h * 31u + g_link.synced[p - 1].buttons;
-            h = h * 31u + g_link.synced[p - 1].left_x;
-            h = h * 31u + g_link.synced[p - 1].left_y;
+    for (const coop::PlayerNum p : coop::Joiners()) {
+        if (!(StarCopiesAt(g_link.tick))) {
+            break;
+        }
+        if (p.n() != partner && (CopiesAt(g_link.tick) & CopyBit(p)) != 0) {
+            h = h * 31u + (std::uint32_t) (p.n() + 100);
+            h = h * 31u + g_link.synced[p.slot()].buttons;
+            h = h * 31u + g_link.synced[p.slot()].left_x;
+            h = h * 31u + g_link.synced[p.slot()].left_y;
         }
     }
     for (int s = 3; SeatsOn() && s <= coop::kMaxPlayers; s++) {
@@ -230,28 +233,31 @@ std::uint32_t SeatsHash() {
 // host gone at the first link, said "its side of the link closed: gone" 43,000 times and played no further. DC_NETPLAY_MUTATE=
 // star_joiner_never_gone (twin): as before.
 bool StarHostWaits() {
-    return StarCopies() && (g_link.player == 1 || NetplayMutated("star_joiner_never_gone"));
+    return StarCopies() && (g_link.player.host() || NetplayMutated("star_joiner_never_gone"));
 }
 
 // Player p's pads as this copy holds them: its own ring for this copy's player; the host's peers' remote rings; a joiner's host
 // from its one peer, every other joiner from the relayed ring.
-const Slot &PadSlot(int player, std::int64_t tick) {
-    if (player == g_link.player) {
+const Slot &PadSlot(coop::PlayerNum player, std::int64_t tick) {
+    if (g_link.player == player) {
         return g_link.local[tick % kRing];
     }
-    if (g_link.player == 1) {
+    if (g_link.player.host()) {
         const int k = PeerOfPlayer(player);
 
         return g_link.peers[k < 0 ? 0 : k].remote[tick % kRing];
     }
-    return player == 1 ? g_link.peers[0].remote[tick % kRing] : g_link.relayed[player - 1][tick % kRing];
+    return player == coop::kHost ? g_link.peers[0].remote[tick % kRing] : g_link.relayed[player.slot()][tick % kRing];
 }
 
 // coop-six wave 3 (T11): the host: the slowest round trip of the joiners in the lockstep but peer `but` (-1: every one).
 double StarSlowestRtt(int but) {
     double slowest = 0.0;
 
-    for (int p = 2; g_link.player == 1 && p <= coop::kMaxPlayers; p++) {
+    for (const coop::PlayerNum p : coop::Joiners()) {
+        if (!(g_link.player.host())) {
+            break;
+        }
         const int k = PeerOfPlayer(p);
 
         if (k >= 0 && k != but && (CopiesAt(g_link.tick) & CopyBit(p)) != 0) {
@@ -265,10 +271,10 @@ double StarSlowestRtt(int but) {
 bool PadsHave(std::int64_t tick) {
     const std::uint8_t copies = CopiesAt(tick);
 
-    for (int p = 1; p <= coop::kMaxPlayers; p++) {
+    for (const coop::PlayerNum p : coop::Players()) {
         // (coop-six 4f: a joiner not yet live is at rest by agreement; coop-dropfreeze: or held)
-        if (p != g_link.player && (copies & CopyBit(p)) != 0 && tick >= g_link.live_from[p - 1] && PadSlot(p, tick).frame != tick && !HostHolds(p, tick) &&
-            !(g_link.leaver_rest[p - 1] > 0 && tick == g_link.leaver_rest[p - 1])) { // (coop-gatedesync: a split's leaver at rest)
+        if (g_link.player != p && (copies & CopyBit(p)) != 0 && tick >= g_link.live_from[p.slot()] && PadSlot(p, tick).frame != tick && !HostHolds(p, tick) &&
+            !(g_link.leaver_rest[p.slot()] > 0 && tick == g_link.leaver_rest[p.slot()])) { // (coop-gatedesync: a split's leaver at rest)
             return false;
         }
     }
@@ -281,13 +287,16 @@ bool PadsHave(std::int64_t tick) {
 void GroupsMake(std::uint8_t copies, std::uint8_t out[coop::kMaxPlayers]) {
     int lead = 0;
 
-    for (int p = 1; p <= coop::kMaxPlayers && lead == 0; p++) {
-        lead = (copies & CopyBit(p)) != 0 ? p : 0;
+    for (const coop::PlayerNum p : coop::Players()) {
+        if (!(lead == 0)) {
+            break;
+        }
+        lead = (copies & CopyBit(p)) != 0 ? p.n() : 0;
     }
-    for (int p = 1; p <= coop::kMaxPlayers; p++) {
+    for (const coop::PlayerNum p : coop::Players()) {
         const bool linked = p == g_link.player || PeerOfPlayer(p) >= 0;
 
-        out[p - 1] = (std::uint8_t) ((copies & CopyBit(p)) != 0 ? lead : linked ? p : 0);
+        out[p.slot()] = (std::uint8_t) ((copies & CopyBit(p)) != 0 ? lead : linked ? p.n() : 0);
     }
     // (the host-less group, H1: its joiners one group, led by its lowest player)
     for (int p = 2, low = 0; g_link.hostless != 0 && p <= coop::kMaxPlayers; p++) {
@@ -295,9 +304,12 @@ void GroupsMake(std::uint8_t copies, std::uint8_t out[coop::kMaxPlayers]) {
         out[p - 1] = (g_link.hostless & CopyBit(p)) != 0 ? (std::uint8_t) low : out[p - 1];
     }
     // (a test seat, wave 2b: its player plays on its owner's copy, so in its owner's group)
-    for (int p = 1; SeatsOn() && p <= coop::kMaxPlayers; p++) {
-        if (g_seats.owner[p] >= 1 && g_seats.owner[p] <= coop::kMaxPlayers) {
-            out[p - 1] = out[g_seats.owner[p] - 1];
+    for (const coop::PlayerNum p : coop::Players()) {
+        if (!(SeatsOn())) {
+            break;
+        }
+        if (g_seats.owner[p.n()] >= 1 && g_seats.owner[p.n()] <= coop::kMaxPlayers) { // (the seats' table, by player number)
+            out[p.slot()] = out[g_seats.owner[p.n()] - 1];
         }
     }
 }
@@ -307,16 +319,16 @@ namespace {
 std::string GroupsText(const std::uint8_t group_of[coop::kMaxPlayers]) {
     std::string out;
 
-    for (int lead = 1; lead <= coop::kMaxPlayers; lead++) {
+    for (const coop::PlayerNum lead : coop::Players()) {
         std::string members;
 
         for (int p = 1; p <= coop::kMaxPlayers; p++) {
-            if (group_of[p - 1] == lead) {
+            if (group_of[p - 1] == lead.n()) {
                 members += (members.empty() ? "" : " ") + std::to_string(p);
             }
         }
         if (!members.empty()) {
-            out += (out.empty() ? "" : "; ") + std::string("led by ") + std::to_string(lead) + ": " + members;
+            out += (out.empty() ? "" : "; ") + std::string("led by ") + std::to_string(lead.n()) + ": " + members;
         }
     }
     return out.empty() ? "none" : out;
@@ -335,7 +347,7 @@ void GroupsSet(const std::uint8_t group_of[coop::kMaxPlayers], const char *whose
     }
     std::memcpy(g_link.group_of, group_of, sizeof g_link.group_of);
     std::fprintf(stderr, "netplay: groups: %s (%s); this copy (player %d) %s [link tick %lld]\n", GroupsText(g_link.group_of).c_str(), whose,
-                 g_link.player, Leads() ? "leads its group" : "is led by its group's leader", (long long) g_link.tick);
+                 g_link.player.n(), Leads() ? "leads its group" : "is led by its group's leader", (long long) g_link.tick);
 }
 } // namespace netplay_internal
 namespace {
@@ -349,9 +361,12 @@ namespace netplay_internal {
 // At each tick's start: a set due from this tick on becomes the set.
 void CopiesCommit(std::int64_t tick) {
     // (coop-six wave 4, the host-less group: an orderly leave heard ahead, its tick passed)
-    for (int p = 2; p <= coop::kMaxPlayers && g_link.hostless != 0; p++) {
-        if (g_hostless_out_at[p - 1] >= 0 && tick > g_hostless_out_at[p - 1]) {
-            g_hostless_out_at[p - 1] = -1;
+    for (const coop::PlayerNum p : coop::Joiners()) {
+        if (!(g_link.hostless != 0)) {
+            break;
+        }
+        if (g_hostless_out_at[p.slot()] >= 0 && tick > g_hostless_out_at[p.slot()]) {
+            g_hostless_out_at[p.slot()] = -1;
             HostlessOutHeard(p, -1);
         }
     }
@@ -372,7 +387,7 @@ void CopiesCommit(std::int64_t tick) {
         if (!done && began >= 0 && std::sscanf(out, "%d:%d", &p, &n) == 2 && tick == began + n) {
             done = true;
             std::fprintf(stderr, "netplay: test: the host's word that player %d quit the host-less group, heard at tick %lld\n", p, (long long) tick);
-            HostlessOutHeard(p, -1);
+            HostlessOutHeard(coop::PlayerFromWire(p), -1);
         }
     }
     // (tests, DC_NETPLAY_TEST_COPIES_LINE=1: each change of this copy's set for the tick it plays, from its first lockstep tick)
@@ -390,7 +405,7 @@ void CopiesCommit(std::int64_t tick) {
         std::fprintf(stderr, "netplay: star: tick %lld: player 1 is back in the lockstep: the host-less group (%02x) ends\n", (long long) tick,
                      (unsigned) g_link.hostless);
         g_link.hostless = 0;
-        g_link.source = 1; // (the host's again, on every copy: the leader's while it served the join, H5)
+        g_link.source = coop::kHost; // (the host's again, on every copy: the leader's while it served the join, H5)
         // (the host merges at J + 1, as a pair's catch-up ends in a worlds merge: J and J + 1 are not compared, on every copy of the group;
         // DC_NETPLAY_MUTATE=hostless_join_compared (twin): compared)
         if (!NetplayMutated("hostless_join_compared")) {
@@ -411,7 +426,7 @@ namespace {
 bool RelayedReceive(const Packet &packet) {
     const int p = (int) packet.player;
 
-    if (g_link.player == 1 || p == 1 || p == g_link.player || p < 1 || p > coop::kMaxPlayers || (SeatsOn() && g_seats.owner[p] != 0)) {
+    if (g_link.player.host() || p == 1 || p == g_link.player.n() || p < 1 || p > coop::kMaxPlayers || (SeatsOn() && g_seats.owner[p] != 0)) {
         return false;
     }
     if (static int said = 0; (said & CopyBit(p)) == 0) {
@@ -448,7 +463,7 @@ bool RelayedReceive(const Packet &packet) {
     }
     // (the host-less group, H1: its members compare each other's sums, relayed with their pads (4d); the host plays none of it.
     // DC_NETPLAY_MUTATE=hostless_uncompared (twin-only): not compared)
-    if ((g_link.hostless & CopyBit(p)) != 0 && (g_link.hostless & CopyBit(g_link.player)) != 0 && packet.checksum_frame != kNone &&
+    if ((g_link.hostless & CopyBit(p)) != 0 && (g_link.hostless & CopyBit(g_link.player.n())) != 0 && packet.checksum_frame != kNone &&
         !NetplayMutated("hostless_uncompared")) {
         CompareChecksum(packet.checksum_frame, packet.checksum);
     }
@@ -459,13 +474,13 @@ bool RelayedReceive(const Packet &packet) {
 // table, Send's: the set due next counted in), never the host's own copy (it plays its group's pads itself, or none of another
 // group's), never a copy alone in its group (a joiner waiting in T10's queue). Bit player - 1. DC_NETPLAY_MUTATE=relay_all
 // (the 4d test's twin): every joiner the host links, whatever its group.
-std::uint8_t RelayTargets(int sender) {
-    const int    lead = sender >= 1 && sender <= coop::kMaxPlayers ? (int) g_link.group_of[sender - 1] : 0;
+std::uint8_t RelayTargets(coop::PlayerNum sender) {
+    const int    lead = (int) g_link.group_of[sender.slot()];
     const bool   all = NetplayMutated("relay_all");
     std::uint8_t to = 0;
 
-    for (int p = 2; p <= coop::kMaxPlayers; p++) {
-        if (p != sender && PeerOfPlayer(p) >= 0 && (all || (lead != 0 && (int) g_link.group_of[p - 1] == lead))) {
+    for (const coop::PlayerNum p : coop::Joiners()) {
+        if (p != sender && PeerOfPlayer(p) >= 0 && (all || (lead != 0 && (int) g_link.group_of[p.slot()] == lead))) {
             to |= CopyBit(p);
         }
     }
@@ -486,19 +501,20 @@ COOP_LOCAL(g_relayed_newest, "this copy's link: its wire, acks and relays (trans
 namespace {
 
 void RelayTick(const Packet &packet, int from_peer) {
-    if (g_link.player != 1 || NetplayMutated("star_no_relay")) {
+    if (!g_link.player.host() || NetplayMutated("star_no_relay")) {
         return;
     }
-    const int          sender = (int) packet.player;
-    const std::uint8_t to = sender >= 2 && sender <= coop::kMaxPlayers ? RelayTargets(sender) : 0;
+    const coop::MaybePlayer said_by = coop::PlayerFromWire((int) packet.player);
+    const int               sender = said_by.n(); // (the wire's number: 0 for none, every read below checks 2-6 first)
+    const std::uint8_t      to = said_by.joiner() ? RelayTargets(said_by.get()) : 0;
     static int said[coop::kMaxPlayers] = {}; // (who to and its group's leader: the host-less group's relay said too, H1)
 
     if (sender >= 2 && sender <= coop::kMaxPlayers && said[sender - 1] != (to | g_link.group_of[sender - 1] << 8)) { // (a pair's player 2, relayed to no one: never said)
         said[sender - 1] = to | g_link.group_of[sender - 1] << 8;
         std::string players;
 
-        for (int p = 2; p <= coop::kMaxPlayers; p++) {
-            players += (to & CopyBit(p)) != 0 ? (players.empty() ? "" : " ") + std::to_string(p) : "";
+        for (const coop::PlayerNum p : coop::Joiners()) {
+            players += (to & CopyBit(p)) != 0 ? (players.empty() ? "" : " ") + std::to_string(p.n()) : "";
         }
         std::fprintf(stderr, "netplay: star: relay: player %d's packets go to %s (its group led by %d) [link tick %lld]\n", sender,
                      players.empty() ? "no one" : ("players " + players).c_str(), (int) g_link.group_of[sender - 1], (long long) g_link.tick);
@@ -522,7 +538,7 @@ void RelayTick(const Packet &packet, int from_peer) {
     if (host_in) {
         out.checksum_frame = kNone; // (the host compares each joiner's sum itself)
     }
-    for (int p = 2; p <= coop::kMaxPlayers; p++) {
+    for (const coop::PlayerNum p : coop::Joiners()) {
         const int k = PeerOfPlayer(p);
 
         if (k >= 0 && k != from_peer && (to & CopyBit(p)) != 0) {
@@ -537,7 +553,7 @@ void SeatsSend(const Packet &base, std::int64_t newest) {
         return;
     }
     for (int s = 3; s <= coop::kMaxPlayers; s++) {
-        if (g_seats.owner[s] != g_link.player) {
+        if (g_seats.owner[s] != g_link.player.n()) {
             continue;
         }
         Packet packet = base;
@@ -577,7 +593,7 @@ bool SeatsReceive(const Packet &packet) {
     if (s < 3 || s > coop::kMaxPlayers || !SeatsOn()) {
         return false;
     }
-    if (g_seats.owner[s] == 0 || g_seats.owner[s] == g_link.player) {
+    if (g_seats.owner[s] == 0 || g_seats.owner[s] == g_link.player.n()) {
         return true; // (not one this copy waits for: dropped)
     }
     if (static bool said = false; !said) {
@@ -615,19 +631,19 @@ void Send(std::int64_t newest, Packet *kept) {
     Packet packet{};
 
     packet.magic = kMagic;
-    packet.player = (std::uint32_t) g_link.player;
+    packet.player = (std::uint32_t) g_link.player.n();
     packet.session = g_link.session;
     packet.checksum_frame = (std::uint32_t) g_link.last_checksum_frame;
     packet.checksum = g_link.last_checksum;
     packet.resync_tick = Leads() && g_link.resync_tick >= 0 ? (std::uint32_t) g_link.resync_tick : kNone;
     // (R1 step 3: no word on the lockstep's copies or each player's first own tick in a tick packet: both are the schedule's, changed by
     // the source's command kCmdMembers on its tick or by the step itself, the same on every copy and in a joiner's replay)
-    packet.link_copies = g_link.player == 1 && MembersSince() == 0 && !NetplayMutated("link_copies_unsaid") ? MembersNow() : 0;
+    packet.link_copies = g_link.player.host() && MembersSince() == 0 && !NetplayMutated("link_copies_unsaid") ? MembersNow() : 0;
     // coop-six wave 4 (4b): the link's group table (the relays, the group's leader), as the copy set makes it, the set due next once one
     // is due. R1 step 5 (Jep 11-26): every copy makes its own from its schedule (alike on every copy: changed only on a tick, by a command
     // or the step), no longer the host's word in its tick packets, taken as they came. DC_NETPLAY_MUTATE=groups_unsaid (twin, re-pointed):
     // a copy other than the host makes none (its link's start's table stays).
-    if (g_link.player == 1 || !NetplayMutated("groups_unsaid")) {
+    if (g_link.player.host() || !NetplayMutated("groups_unsaid")) {
         std::uint8_t made[coop::kMaxPlayers];
 
         GroupsMake(MembersLatest(), made);
@@ -635,7 +651,7 @@ void Send(std::int64_t newest, Packet *kept) {
         if (!g_link.groups_heard) {
             g_link.groups_heard = true;
             std::fprintf(stderr, "netplay: groups: this copy's table made from its schedule: %s; this copy (player %d) %s [link tick %lld]\n",
-                         GroupsTextOf(g_link.group_of).c_str(), g_link.player, Leads() ? "leads its group" : "is led by its group's leader",
+                         GroupsTextOf(g_link.group_of).c_str(), g_link.player.n(), Leads() ? "leads its group" : "is led by its group's leader",
                          (long long) g_link.tick);
         }
     }
@@ -685,8 +701,8 @@ void Send(std::int64_t newest, Packet *kept) {
 
     // coop-six wave 4 (4g): the host: peer 0's player out of the lockstep (a split took it out, 4e, or it is catching up to come back) hears
     // none of it: its catch-up's words are its own (StarJoinServe), and its link begins at J as any star joiner's
-    const bool peer0_out = g_link.player == 1 && g_link.cur_peer == 0 && (StarCopies() || g_link.hostless != 0) && g_link.peers[0].player >= 2 &&
-                           (MembersNowAndNext() & CopyBit(g_link.peers[0].player)) == 0 &&
+    const bool peer0_out = g_link.player.host() && g_link.cur_peer == 0 && (StarCopies() || g_link.hostless != 0) && g_link.peers[0].player.joiner() &&
+                           (MembersNowAndNext() & CopyBit(g_link.peers[0].player.n())) == 0 &&
                            !NetplayMutated("star_rejoin_off");
 
     if (!peer0_out) {
@@ -706,8 +722,8 @@ void Send(std::int64_t newest, Packet *kept) {
     // (its round trip) and, until its ticks come, the Hello the host linked with.
     // (coop-stayer36c: player 2 too when it is no pair partner (peer 0's is above): a player 2 back into the host and player 3's group, at peer
     // 1, had none of the host's tick packets, waited on its pads every tick and was held again and again. DC_NETPLAY_MUTATE=pair_left_forgotten.)
-    for (int p = NetplayMutated("pair_left_forgotten") ? 3 : 2; g_link.player == 1 && g_link.cur_peer == 0 && StarCopies() && p <= coop::kMaxPlayers; p++) {
-        const int k = PeerOfPlayer(p);
+    for (int p = NetplayMutated("pair_left_forgotten") ? 3 : 2; g_link.player.host() && g_link.cur_peer == 0 && StarCopies() && p <= coop::kMaxPlayers; p++) {
+        const int k = PeerOfPlayer(coop::PlayerFromWire(p));
 
         if (k <= 0 || (MembersNowAndNext() & CopyBit(p)) == 0) {
             continue;
@@ -764,7 +780,7 @@ void SendAckNow(std::uint32_t tick) {
     Ack ack{};
 
     ack.magic = kAckMagic;
-    ack.player = (std::uint32_t) g_link.player;
+    ack.player = (std::uint32_t) g_link.player.n();
     ack.session = g_link.session;
     ack.tick = tick;
     ack.part = g_link.resync_in_part; // coop-joinstuck
@@ -897,7 +913,7 @@ bool SlackCatchupGuard() {
 
 bool SlackLive(int player) {
     // (coop-heldcmds: nor while this copy plays a hold: it sends on its replay's tick, far behind the group's, as a catch-up does)
-    if (player == g_link.player && HeldNoTrips()) {
+    if (player == g_link.player.n() && HeldNoTrips()) {
         return false;
     }
     return !SlackCatchupGuard() || (!g_catch.active && g_link.tick >= g_link.live_from[player - 1]);
@@ -917,10 +933,10 @@ namespace {
 void SlackTake(const Packet &packet) {
     const int from = (int) packet.player;
 
-    if (from < 1 || from > coop::kMaxPlayers || from == g_link.player || !g_link.up || packet.send_tick == kNone) {
+    if (from < 1 || from > coop::kMaxPlayers || from == g_link.player.n() || !g_link.up || packet.send_tick == kNone) {
         return;
     }
-    if (std::chrono::steady_clock::now() >= LinkPeer().rtt_quiet_until && SlackLive(g_link.player) && SlackLive(from)) {
+    if (std::chrono::steady_clock::now() >= LinkPeer().rtt_quiet_until && SlackLive(g_link.player.n()) && SlackLive(from)) {
         const std::int64_t trip = std::clamp<std::int64_t>(g_link.tick - (std::int64_t) packet.send_tick + (g_slack.waiting ? 1 : 0), 0, 100);
 
         // (tests: DC_NETPLAY_TEST_SLACK_TRACE=N: a trip of N ticks or more measured here, or told of this copy's, is said)
@@ -930,19 +946,19 @@ void SlackTake(const Packet &packet) {
         }
         SlackKeep(g_slack.seen[from - 1], (int) trip, g_link.tick);
     }
-    if (static const int trace = TestEnvInt("DC_NETPLAY_TEST_SLACK_TRACE", 0); trace > 0 && packet.trip[g_link.player - 1] != kSlackNone &&
-                                                                                   packet.trip[g_link.player - 1] >= trace) {
+    if (static const int trace = TestEnvInt("DC_NETPLAY_TEST_SLACK_TRACE", 0); trace > 0 && packet.trip[g_link.player.get().slot()] != kSlackNone &&
+                                                                                   packet.trip[g_link.player.get().slot()] >= trace) {
         std::fprintf(stderr, "netplay: test: slack: player %d's packet (its tick %u) says this copy's took %d ticks [link tick %lld]\n", from, packet.send_tick,
-                     (int) packet.trip[g_link.player - 1], (long long) g_link.tick);
+                     (int) packet.trip[g_link.player.get().slot()], (long long) g_link.tick);
     }
-    if (const int said = packet.trip[g_link.player - 1]; said != kSlackNone) {
+    if (const int said = packet.trip[g_link.player.get().slot()]; said != kSlackNone) {
         SlackKeep(g_slack.told, said, g_link.tick);
     }
 }
 
 // What this copy says in its tick packets: its tick, and the longest trip it saw of each player's.
 void SlackSay(Packet &packet) {
-    packet.send_tick = SlackLive(g_link.player) ? (std::uint32_t) std::max<std::int64_t>(0, g_link.tick) : kNone;
+    packet.send_tick = SlackLive(g_link.player.n()) ? (std::uint32_t) std::max<std::int64_t>(0, g_link.tick) : kNone;
     for (int p = 0; p < coop::kMaxPlayers; p++) {
         packet.trip[p] = (std::int8_t) (SlackOn() ? std::min(SlackOf(g_slack.seen[p], g_link.tick), (int) kSlackNone) : kSlackNone);
     }
@@ -962,7 +978,7 @@ int SlackTrip() {
 // True: tick 0 may play now (this copy is the host, or the set came, or none came within the first wait); false: the link went
 // down or a catch-up began while it waited (NetplayTick returns).
 bool StartSetWait() {
-    if (g_link.player == 1 || g_link.start_heard || NetplayMutated("start_set_unheard")) {
+    if (g_link.player.host() || g_link.start_heard || NetplayMutated("start_set_unheard")) {
         return true;
     }
     {
@@ -1022,11 +1038,11 @@ void ReceiveTick(const Packet &packet) {
     }
     // (the host-less group, H1: a joiner in it takes nothing of the host's ticks (its copy set, table and pads are the group's own now);
     // the host takes nothing of the group's (it relayed them: RelayTick))
-    if (g_link.hostless != 0 && g_link.player != 1 && packet.player == 1) {
+    if (g_link.hostless != 0 && !g_link.player.host() && packet.player == 1) {
         return;
     }
-    const bool hostless_member = g_link.player == 1 && (g_link.hostless & CopyBit((int) packet.player)) != 0; // (H5: its pads kept, no compare)
-    if (g_link.player != 1) {
+    const bool hostless_member = g_link.player.host() && (g_link.hostless & CopyBit((int) packet.player)) != 0; // (H5: its pads kept, no compare)
+    if (!g_link.player.host()) {
         g_link.start_heard = true; // (the host's packet: its start set heard, NetplayTick's tick 0 may play)
         // (R1 step 3: the link's start set, before this copy plays tick 0, a copy linked at the start alone: a catch-up's set is its recording's)
         if (packet.link_copies != 0 && g_link.tick == 0 && !g_catch.active && MembersSince() == 0 && MembersNow() != packet.link_copies) {
@@ -1096,7 +1112,7 @@ void ReceiveTick(const Packet &packet) {
     // door) still had the group's ticks in flight; no longer a member here, its checksum of the group's tick was weighed against this host's
     // own copy, apart. The host relaying plays alone in its lockstep: nothing of a joiner's is its to compare.
     // DC_NETPLAY_MUTATE=hostless_leaver_compared (twin): compared, as before.
-    const bool relays_only = g_link.player == 1 && NetplayHostRelaysOnly() && !NetplayMutated("hostless_leaver_compared");
+    const bool relays_only = g_link.player.host() && NetplayHostRelaysOnly() && !NetplayMutated("hostless_leaver_compared");
 
     if (packet.checksum_frame != kNone && !hostless_member && !relays_only) {
         CompareChecksum(packet.checksum_frame, packet.checksum);
@@ -1173,11 +1189,11 @@ int ReceiveNext(void *data, std::size_t size) {
 }
 
 void StarQueue(int from) {
-    if (g_link.player != 1 || from <= 0 || !g_link.up || (MembersNow() & CopyBit(g_link.peers[from].player)) != 0 || NetplayMutated("star_wait_unsaid")) {
+    if (!g_link.player.host() || from <= 0 || !g_link.up || (MembersNow() & CopyBit(g_link.peers[from].player.get())) != 0 || NetplayMutated("star_wait_unsaid")) {
         return;
     }
     // coop-six wave 4 (4g): a player apart after a split is not told to wait: it plays on apart and comes back by its own merge rule (StarBack)
-    if ((g_link.star_left & CopyBit(g_link.peers[from].player)) != 0 && !NetplayMutated("star_left_joins")) {
+    if ((g_link.star_left & CopyBit(g_link.peers[from].player.get())) != 0 && !NetplayMutated("star_left_joins")) {
         return;
     }
     if (std::find(g_star_queue.begin(), g_star_queue.end(), from) == g_star_queue.end()) {
@@ -1190,11 +1206,11 @@ void StarQueue(int from) {
         return;
     }
     if (told[from] == std::chrono::steady_clock::time_point{}) {
-        std::fprintf(stderr, "netplay: star: player %d waits to join: the game is under way (%s); told to wait [link tick %lld]\n", g_link.peers[from].player,
+        std::fprintf(stderr, "netplay: star: player %d waits to join: the game is under way (%s); told to wait [link tick %lld]\n", g_link.peers[from].player.n(),
                      g_catch.active ? "a catch-up is being served" : "a running game takes a third copy from wave 4", (long long) g_link.tick);
     }
     told[from] = now;
-    Busy wait{kStarWaitMagic, 1, g_link.session, (std::uint32_t) g_link.peers[from].player};
+    Busy wait{kStarWaitMagic, 1, g_link.session, (std::uint32_t) g_link.peers[from].player.n()};
 
     NetSocketSendTo(from, &wait, sizeof wait);
 }
@@ -1209,7 +1225,7 @@ void StarWaitHeard() {
     said = true;
     std::snprintf(g_link.status, sizeof g_link.status, "Waiting to join: the game is under way. You join once it can take you");
     SetNotice("Waiting to join: the game is under way. You join once it can take you");
-    std::fprintf(stderr, "netplay: star: the host says wait: this copy (player %d) waits to join, as long as it takes [t %lld]\n", g_link.player, LogMs());
+    std::fprintf(stderr, "netplay: star: the host says wait: this copy (player %d) waits to join, as long as it takes [t %lld]\n", g_link.player.n(), LogMs());
 }
 } // namespace
 namespace netplay_internal {
@@ -1219,26 +1235,27 @@ namespace netplay_internal {
 // coop-stayer36b (step 1, v0.3 same rules: any peer can be the link's pair partner): every player but the link's own (peer 0's), player 2
 // too when another player linked first (LinkPartnerFromAnyPeer). It was players 3-6 alone: peer 0 was always player 2.
 // DC_NETPLAY_MUTATE=pair_partner_two_only (twin): players 3-6 alone, as before.
-bool StarJoinerAllowed(int player) {
+bool StarJoinerAllowed(coop::MaybePlayer player) {
     if (NetplayMutated("pair_partner_two_only")) {
-        return player >= 3 && player <= NetplayLinkPlayers();
+        return PastFirstSeat(player) && player.n() <= NetplayLinkPlayers(); // (the twin: players 3-6 alone, as before)
     }
-    return player >= 2 && player <= NetplayLinkPlayers() && g_link.peers[0].player != player;
+    return player.joiner() && player.n() <= NetplayLinkPlayers() && g_link.peers[0].player != player;
 }
 } // namespace netplay_internal
 namespace {
 
 // coop-stayer36b: the host's peer slot for a joiner's first Hello from an address it does not know: the slot already named for it, else
 // its usual one (player p at peer p - 2) when free, else the first free slot past peer 0. -1 none.
-int PeerSlotFor(int player) {
+int PeerSlotFor(coop::PlayerNum player) {
     if (const int k = PeerOfPlayer(player); k >= 0) {
         return k;
     }
-    if (player - 2 > 0 && player - 2 < kNetSocketPeers && g_link.peers[player - 2].player == 0) {
-        return player - 2;
+    // (its usual slot: one per other player in player order past the host, a transport's index, not a player rule)
+    if (const int usual = player.slot() - 1; usual > 0 && usual < kNetSocketPeers && g_link.peers[usual].player.none()) {
+        return usual;
     }
     for (int k = 1; k < kNetSocketPeers; k++) {
-        if (g_link.peers[k].player == 0) {
+        if (g_link.peers[k].player.none()) {
             return k;
         }
     }
@@ -1395,19 +1412,21 @@ void ReceivePass(std::chrono::steady_clock::time_point pass_from) {
         // host's (peer 0); a host's are peer 0's (player 2, as before: a sender the socket does not know is peer 0's too) or a
         // joiner's past player 2, learnt by its first Hello into peer player - 2.
         int from = g_rx_from_peer > 0 ? g_rx_from_peer : 0;
+        // (coop-playerno-a3: a Hello's own word of its player names its peer, never the slot's guess)
+        const coop::MaybePlayer said = magic == kNetplayHelloMagic && got == (int) sizeof(NetplayHello) ? coop::PlayerFromWire((int) player) : coop::MaybePlayer{};
 
-        if (g_link.player == 1 && g_rx_from_peer < 0 && magic == kNetplayHelloMagic && got == (int) sizeof(NetplayHello) && StarJoinerAllowed((int) player) &&
-            (NetplayMutated("pair_partner_two_only") ? (int) player - 2 : PeerSlotFor((int) player)) > 0) {
-            from = NetplayMutated("pair_partner_two_only") ? (int) player - 2 : PeerSlotFor((int) player); // (coop-stayer36b: its own slot)
-            g_link.peers[from].player = (int) player;
-            std::fprintf(stderr, "netplay: star: player %d is at %s (peer %d)\n", (int) player, NetSocketTakeSenderAs(from), from);
+        if (g_link.player.host() && g_rx_from_peer < 0 && said.has() && StarJoinerAllowed(said.get()) &&
+            (NetplayMutated("pair_partner_two_only") ? said.get().slot() - 1 : PeerSlotFor(said.get())) > 0) {
+            from = NetplayMutated("pair_partner_two_only") ? said.get().slot() - 1 : PeerSlotFor(said.get()); // (coop-stayer36b: its own slot)
+            g_link.peers[from].player = said;
+            std::fprintf(stderr, "netplay: star: player %d is at %s (peer %d)\n", said.n(), NetSocketTakeSenderAs(from), from);
         }
-        // coop-six wave 4 (4f): a joiner whose address the lobby already put at its seat's peer (AimSeat: seat s at peer s - 1) is known to the
-        // socket before its first link Hello: that Hello names the peer's player all the same (else StarJoinWant read player 0 and queued it)
-        if (g_link.player == 1 && from > 0 && from < kNetSocketPeers && magic == kNetplayHelloMagic && got == (int) sizeof(NetplayHello) &&
-            StarJoinerAllowed((int) player) && g_link.peers[from].player == 0 && from == (int) player - 2) {
-            g_link.peers[from].player = (int) player;
-            std::fprintf(stderr, "netplay: star: player %d is at peer %d (its address from the lobby)\n", (int) player, from);
+        // coop-six wave 4 (4f): a joiner whose address the lobby already put at a peer (AimSeat) is known to the socket before its first link
+        // Hello: that Hello names the peer's player all the same (else StarJoinWant read player 0 and queued it). coop-playerno-a3: whatever
+        // slot the lobby gave it (it was only at its usual slot, player - 2).
+        if (g_link.player.host() && from > 0 && from < kNetSocketPeers && said.has() && StarJoinerAllowed(said.get()) && g_link.peers[from].player.none()) {
+            g_link.peers[from].player = said;
+            std::fprintf(stderr, "netplay: star: player %d is at peer %d (its address from the lobby)\n", said.n(), from);
         }
         PeerScope scope(from);
         StarJoinDatagram sj_scope(from); // coop-six wave 4 (4f): a star joiner's catch-up words go to its own catch-up
@@ -1424,7 +1443,7 @@ void ReceivePass(std::chrono::steady_clock::time_point pass_from) {
         // address none of the host's peers has names no player: dropped (said once a sender). A Hello still comes in: it is how a player
         // joins or comes back from a new address (the star's slot, or peer 0's answer learns it), and the lobby's messages above keep their
         // own senders. A joiner hears only the host (peer 0) and is as before. DC_NETPLAY_MUTATE=stranger_as_peer0 (twin): read as peer 0's.
-        if (g_link.player == 1 && g_rx_from_peer < 0 && NetSocketPeerSet(0) && magic != kNetplayHelloMagic && !NetplayMutated("stranger_as_peer0")) {
+        if (g_link.player.host() && g_rx_from_peer < 0 && NetSocketPeerSet(0) && magic != kNetplayHelloMagic && !NetplayMutated("stranger_as_peer0")) {
             static std::string said;
             const std::string  sender = NetSocketSenderText();
             if (said != sender) {
@@ -1443,27 +1462,27 @@ void ReceivePass(std::chrono::steady_clock::time_point pass_from) {
         // (coop-stayer36c: and player 2 when it is no pair partner, a seat past another one (player 3 linked first): its worlds words name it 2
         // as its role, its link's player too, so the two-player test let them by to the pair's way and they were dropped there: its presence apart
         // never reached its star row and StarBack never took it back. DC_NETPLAY_MUTATE=pair_left_forgotten (twin): as before.)
-        const bool seat_two = LinkPeer().player == 2 && NetplayPairPartner() != 2 && !NetplayMutated("pair_left_forgotten"); // sixlint: player 2 as a seat (above)
-        if (g_link.player == 1 && (from > 0 || !NetplayMutated("peer0_as_player_two")) &&
-            ((LinkPeer().player >= 3 && (int) player != LinkPeer().player) || (seat_two && from > 0)) &&
-            CoopWorldsStarReceive(LinkPeer().player, magic, buffer, got)) {
+        const bool seat_two = LinkPeer().player == FirstJoinerSeat() && coop::PlayerFromWire(NetplayPairPartner()) != FirstJoinerSeat() && !NetplayMutated("pair_left_forgotten"); // (player 2 as a seat, above)
+        if (g_link.player.host() && (from > 0 || !NetplayMutated("peer0_as_player_two")) &&
+            ((PastFirstSeat(LinkPeer().player) && coop::PlayerFromWire((int) player) != LinkPeer().player) || (seat_two && from > 0)) &&
+            CoopWorldsStarReceive(LinkPeer().player.n(), magic, buffer, got)) {
             LinkPeer().heard_datagrams++;
             continue;
         }
 
         // coop-six wave 4 (the host-less group, H2): the host: a member's resync pieces go on to the other members, their acknowledgements to the
         // group's leader, under the host's session (the one each linked with); a catch-up's (the host's own join, H5) are this copy's own
-        if (g_link.player == 1 && g_link.hostless != 0 && from >= 0 && (g_link.hostless & CopyBit(LinkPeer().player)) != 0 &&
+        if (g_link.player.host() && g_link.hostless != 0 && from >= 0 && LinkPeer().player.has() && (g_link.hostless & CopyBit(LinkPeer().player.get())) != 0 &&
             ((magic == kChunkMagic && got == (int) sizeof(Chunk)) || (magic == kAckMagic && got == (int) sizeof(Ack)))) {
             std::uint32_t tick_word = 0;
 
             std::memcpy(&tick_word, buffer + 12, 4);
             if ((tick_word & kCatchBit) == 0) {
-                const int sender = LinkPeer().player;
-                const int lead = NetplayHostlessLeader();
+                const coop::MaybePlayer sender = LinkPeer().player;
+                const coop::MaybePlayer lead = coop::PlayerFromWire(NetplayHostlessLeader());
 
                 std::memcpy(buffer + 8, &g_link.session, 4);
-                for (int q = 2; q <= coop::kMaxPlayers; q++) {
+                for (const coop::PlayerNum q : coop::Joiners()) {
                     const int kq = PeerOfPlayer(q);
                     const bool to = magic == kChunkMagic ? q != sender : q == lead && q != sender;
 
@@ -1476,7 +1495,7 @@ void ReceivePass(std::chrono::steady_clock::time_point pass_from) {
             }
         }
         // coop-six wave 4 (the host-less group, H5): a joiner in it: the host's presence apart (its zone, ready) to the group's leader
-        if (g_link.player != 1 && g_link.hostless != 0 && from == 0 && (int) player == 1 && CoopWorldsHostlessReceive(magic, buffer, got)) {
+        if (!g_link.player.host() && g_link.hostless != 0 && from == 0 && (int) player == 1 && CoopWorldsHostlessReceive(magic, buffer, got)) {
             LinkPeer().heard_datagrams++;
             continue;
         }
@@ -1485,16 +1504,16 @@ void ReceivePass(std::chrono::steady_clock::time_point pass_from) {
         // (player 2) as every joiner's does, and the host's pair layer reads it as that role (PeerPlayer: its presence apart, its characters'
         // word, its progress): heard from peer 0 as player 2's own are (the host never heard it apart and never linked again).
         // DC_NETPLAY_MUTATE=stayer_source_two_only (twin): dropped, as before.
-        const bool role_word = g_link.player == 1 && from == 0 && LinkPeer().player >= 3 && LinkPeer().player <= coop::kMaxPlayers &&
+        const bool role_word = g_link.player.host() && from == 0 && PastFirstSeat(LinkPeer().player) &&
                                (int) player == 2 && !NetplayMutated("stayer_source_two_only"); // sixlint: a joiner's worlds role word (2)
 
         // coop-six wave 2b: a test seat the other copy plays sends its own pads under its own player number (SeatsSend).
         // coop-six wave 3 (T5): and a joiner hears every other joiner's pads from the host (its one peer), relayed.
         const bool relayed = (magic == kMagic || ((magic == kChunkMagic || magic == kAckMagic) && (g_link.hostless & CopyBit((int) player)) != 0)) &&
-                             g_link.player != 1 && from == 0 && (int) player >= 2 && (int) player <= coop::kMaxPlayers &&
-                             (int) player != g_link.player && !(SeatsOn() && g_seats.owner[player] != 0);
-        if ((int) player != LinkPeerPlayer() && !relayed && !role_word && !(magic == kMagic && (int) player >= 3 && (int) player <= coop::kMaxPlayers &&
-                                                              SeatsOn() && g_seats.owner[player] != 0 && g_seats.owner[player] != g_link.player)) {
+                             !g_link.player.host() && from == 0 && (int) player >= 2 && (int) player <= coop::kMaxPlayers &&
+                             (int) player != g_link.player.n() && !(SeatsOn() && g_seats.owner[player] != 0);
+        if ((int) player != LinkPeerPlayer().n() && !relayed && !role_word && !(magic == kMagic && (int) player >= 3 && (int) player <= coop::kMaxPlayers &&
+                                                              SeatsOn() && g_seats.owner[player] != 0 && g_seats.owner[player] != g_link.player.n())) {
             continue;
         }
 
@@ -1577,26 +1596,26 @@ void ReceivePass(std::chrono::steady_clock::time_point pass_from) {
             continue;
         }
         // coop-six wave 3 (T10): the host's word to wait (a third copy at a game under way), before any session of a link is asked.
-        if (magic == kHostlessOutMagic && got == (int) sizeof(Busy) && g_link.player != 1 && from == 0) {
+        if (magic == kHostlessOutMagic && got == (int) sizeof(Busy) && !g_link.player.host() && from == 0) {
             Busy word;
 
             std::memcpy(&word, buffer, sizeof word);
-            HostlessOutHeard((int) (word.unused & 7), (std::int64_t) (word.unused >> 4) - 1, (word.unused & 8) != 0);
+            HostlessOutHeard(coop::PlayerFromWire((int) (word.unused & 7)), (std::int64_t) (word.unused >> 4) - 1, (word.unused & 8) != 0);
             continue;
         }
-        if (magic == kStarWaitMagic && got == (int) sizeof(Busy) && g_link.player != 1 && from == 0) {
+        if (magic == kStarWaitMagic && got == (int) sizeof(Busy) && !g_link.player.host() && from == 0) {
             StarWaitHeard();
             continue;
         }
         if (magic == kNetplayHelloMagic && got == (int) sizeof(NetplayHello)) {
             // (coop-stayer36b: while linked, peer 0's Hello changing session names whose it is: a catch-up's whole blobs check it)
-            if (g_link.up && from == 0 && g_link.player == 1) {
+            if (g_link.up && from == 0 && g_link.player.host()) {
                 NetplayHello heard;
 
                 std::memcpy(&heard, buffer, sizeof heard);
                 if (heard.session != LinkPeer().peer_hello.session) {
                     std::fprintf(stderr, "netplay: peer 0's Hello session %08x -> %08x while linked (its player %d, the Hello's %u, sender peer %d) [link tick %lld]\n",
-                                 LinkPeer().peer_hello.session, heard.session, LinkPeer().player, (unsigned) player, g_rx_from_peer, (long long) g_link.tick);
+                                 LinkPeer().peer_hello.session, heard.session, LinkPeer().player.n(), (unsigned) player, g_rx_from_peer, (long long) g_link.tick);
                 }
             }
             std::memcpy(&LinkPeer().peer_hello, buffer, sizeof LinkPeer().peer_hello);
@@ -1609,15 +1628,15 @@ void ReceivePass(std::chrono::steady_clock::time_point pass_from) {
             // coop-six wave 4 (4f): a joiner past player 2 asking to join (the lobby's join-as-load) gets the host's load beside the lockstep;
             // once loaded in, its Hellos link it by the star join (a catch-up, one at a time); else it waits (T10's queue)
             // (the host-less group, H5: the group's leader serving the host's join into its lockstep: this copy takes its state)
-            if (g_link.up && g_link.player == 1 && g_link.hostless != 0 && LinkPeer().peer_hello.start_mode == kStarBack &&
-                LinkPeer().player == NetplayHostlessLeader()) {
+            if (g_link.up && g_link.player.host() && g_link.hostless != 0 && LinkPeer().peer_hello.start_mode == kStarBack &&
+                LinkPeer().player.has() && LinkPeer().player == coop::PlayerFromWire(NetplayHostlessLeader())) {
                 // (coop-p2rot90 test hook DC_NETPLAY_TEST_BACK_UNANSWERED=1 on the host: the leader's serve is never taken, as Jep's playtest 4's
                 // stayed open ~57,000 ticks with player 1 elsewhere: the leader's copy goes on recording the group for a join that never comes)
                 if (static const bool unanswered = TestEnvOn("DC_NETPLAY_TEST_BACK_UNANSWERED"); unanswered) {
                     continue;
                 }
-                if (g_link.source != LinkPeer().player) {
-                    g_link.source = LinkPeer().player;
+                if (g_link.source != LinkPeer().player.get()) {
+                    g_link.source = LinkPeer().player.get();
                     // pt4-dungeon-tps (DCO-623) / coop-pt4-serveend: the host back into its host-less group keeps its link, so its join is a
                     // catch-up of its own only by starting one here, as Begin does: the catch-up, the state set and the join's hold afresh.
                     // DC_NETPLAY_MUTATE=hostless_catch_kept (twin): kept, as before.
@@ -1627,11 +1646,11 @@ void ReceivePass(std::chrono::steady_clock::time_point pass_from) {
                     }
                     std::fprintf(stderr, "netplay: star: player %d (the host-less group's leader) serves this copy's join into its group's lockstep: "
                                          "this copy takes its state [link tick %lld]\n",
-                                 LinkPeer().player, (long long) g_link.tick);
+                                 LinkPeer().player.n(), (long long) g_link.tick);
                 }
                 continue;
             }
-            if (g_link.up && g_link.player == 1 && from > 0 && LinkPeer().peer_hello.start_mode == kJoinAsks) {
+            if (g_link.up && g_link.player.host() && from > 0 && LinkPeer().peer_hello.start_mode == kJoinAsks) {
                 if (!JoinLoadHostAnswers(HelloMake(false))) {
                     StarQueue(from);
                 }
@@ -1750,10 +1769,10 @@ void ReceivePass(std::chrono::steady_clock::time_point pass_from) {
         } else if (magic == kMagic && got == (int) sizeof(Packet)) {
             Packet packet;
             std::memcpy(&packet, buffer, sizeof packet);
-            if (g_link.player == 1) {
+            if (g_link.player.host()) {
                 HoldFilter(packet); // coop-dropfreeze: a held player's own pads of its held ticks are not the lockstep's
             }
-            if (g_link.player == 1 && PeerOfPlayer((int) packet.player) == from) {
+            if (g_link.player.host() && PeerOfPlayer(coop::PlayerFromWire((int) packet.player)) == from) {
                 RelayTick(packet, from); // coop-six wave 3 (T5): a joiner's pads on to the others
             }
             ReceiveTick(packet);

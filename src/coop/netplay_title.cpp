@@ -822,7 +822,7 @@ void RunSession(dc::platform::Config &config) {
         if (want == NetplaySharedKeyGet(g_shared, key)) {
             continue;
         }
-        if (g_link.player == 1) {
+        if (g_link.player.host()) {
             NetCommand command;
 
             command.kind = kCmdSetting;
@@ -866,7 +866,7 @@ void ApplySetting(int player, const NetCommand &command, std::int64_t tick) {
     NetplaySharedKeySet(config, command.a, command.c);
     const SharedMode was = std::exchange(g_shared_mode, kSharedTake);
 
-    g_shared_keep_file = player != g_link.player;
+    g_shared_keep_file = player != g_link.player.n();
     dc::platform::ConfigChange(config);
     g_shared_keep_file = false;
     g_shared_mode = was;
@@ -917,18 +917,18 @@ void NetplayProfileNameTick(std::int64_t tick) {
     if (static const int names_at = TestEnvInt("DC_NETPLAY_TEST_NAMES", -1); names_at >= 0 && tick == names_at) {
         std::string line;
 
-        for (int p = 1; p <= coop::kMaxPlayers; p++) {
-            line += " " + std::to_string(p) + " '" + NetplayShownName(p) + "'";
+        for (const coop::PlayerNum p : coop::Players()) {
+            line += " " + std::to_string(p.n()) + " '" + NetplayShownName(p.n()) + "'";
         }
-        std::fprintf(stderr, "netplay: test: player %d's copy names the players:%s\n", (int) g_link.player, line.c_str());
+        std::fprintf(stderr, "netplay: test: player %d's copy names the players:%s\n", (int) g_link.player.n(), line.c_str());
     }
-    if (!g_link.up || CoopWorldsApart() || g_link.player < 1 || g_link.player > coop::kMaxPlayers || NetplayMutated("profile_names_kept")) {
+    if (!g_link.up || CoopWorldsApart() || g_link.player.none() || NetplayMutated("profile_names_kept")) {
         return;
     }
     char own[17] = {};
 
     std::snprintf(own, sizeof own, "%s", coop::lobby::OwnName().c_str());
-    if (std::strncmp(g_player_names[g_link.player - 1], own, 16) == 0 || (g_own_name_sent >= 0 && tick >= g_own_name_sent && tick < g_own_name_sent + 120)) {
+    if (std::strncmp(g_player_names[g_link.player.get().slot()], own, 16) == 0 || (g_own_name_sent >= 0 && tick >= g_own_name_sent && tick < g_own_name_sent + 120)) {
         return;
     }
     for (int piece = 0; piece < 3; piece++) {
@@ -950,12 +950,12 @@ void NetplayProfileNameTick(std::int64_t tick) {
 // coop-settings: each tick of the link, this copy's own row goes out when the table's differs from its config (a link's first
 // ticks, after a take, after a change in its Options), again after 120 ticks if it has not landed by then.
 void NetplayOwnOptionsTick(std::int64_t tick) {
-    if (!g_link.up || CoopWorldsApart() || g_link.player < 1 || g_link.player > coop::kMaxPlayers) {
+    if (!g_link.up || CoopWorldsApart() || g_link.player.none()) {
         return;
     }
     const std::uint8_t mine = OwnOptionBits();
 
-    if (g_player_options[g_link.player - 1] == mine || (g_own_options_sent >= 0 && tick >= g_own_options_sent && tick < g_own_options_sent + 120)) {
+    if (g_player_options[g_link.player.get().slot()] == mine || (g_own_options_sent >= 0 && tick >= g_own_options_sent && tick < g_own_options_sent + 120)) {
         return;
     }
     NetCommand command;
@@ -973,7 +973,7 @@ void NetplayOwnOptionsTick(std::int64_t tick) {
 // coopoptions: every shared key (NetplaySharedKeyName, the ones a link carries as kCmdSetting) that has an Options row: Time Speed,
 // Message Speed, and the Co-op page's Trade Only Together (game.coop_swap_same_zone).
 bool CoopOptionRowHostSet(const char *key) {
-    if (!g_shared_session || g_link.player == 1 || key == nullptr) {
+    if (!g_shared_session || g_link.player.host() || key == nullptr) {
         return false;
     }
     for (int k = 0; k < NetplaySharedKeyCount(); k++) {
@@ -1404,12 +1404,14 @@ int NetplayLinkPlayers() {
 }
 
 void NetplayLobbyJoinAsPlayer(int player) {
-    if (player < 2 || player > NetplayLinkPlayers() || g_link.player == 1 || g_link.player == player || g_link.up) {
+    const coop::MaybePlayer seat = coop::PlayerFromWire(player);
+
+    if (!seat.joiner() || player > NetplayLinkPlayers() || g_link.player.host() || g_link.player == seat || g_link.up) {
         return;
     }
-    std::fprintf(stderr, "netplay: lobby: the host's lobby gives this copy seat %d: it joins as player %d (was %d)\n", player, player, g_link.player);
-    g_link.player = player;
-    g_link.peers[0].player = 1;
+    std::fprintf(stderr, "netplay: lobby: the host's lobby gives this copy seat %d: it joins as player %d (was %d)\n", player, player, g_link.player.n());
+    g_link.player = seat;
+    g_link.peers[0].player = coop::kHost;
 }
 
 void NetplaySteamInvitesStop(const char *why) {
@@ -1509,7 +1511,7 @@ bool NetplayHandedTitleHeld() {
 }
 
 bool NetplayLobbyServesSeatJoin() {
-    return g_link.started && g_link.up && g_link.player == 1 && mode != GAME_MODE_TITLE && StarJoinerAllowed(3) && !NetplayMutated("star_lobby_shut");
+    return g_link.started && g_link.up && g_link.player.host() && mode != GAME_MODE_TITLE && StarJoinerAllowed(coop::PlayerNum{3}) && !NetplayMutated("star_lobby_shut");
 }
 
 // coop-six wave 4 (4f, item 6): player p (2-6) plays in this host's lockstep, is due to, or its join is being served: its seat is not free
@@ -1525,10 +1527,10 @@ bool NetplayPlayerInCopies(int player) {
 std::uint8_t NetplayApartFromHost() {
     std::uint8_t out = 0;
 
-    if (g_link.player != 1 && g_link.up) {
+    if (!g_link.player.host() && g_link.up) {
         return 0;
     }
-    for (int p = 2; p <= coop::kMaxPlayers; p++) {
+    for (const coop::PlayerNum p : coop::Joiners()) {
         const int k = PeerOfPlayer(p);
 
         if (k < 0) {
@@ -1540,12 +1542,12 @@ std::uint8_t NetplayApartFromHost() {
         // (coop-mainreds: not peer 0's player past 2: peer 0 is the link's own, its Hello flag cleared each pass, and a player past 2 takes it only
         // by its Hello (coop-stayer36b2): player 3 apart there was never apart from the host, its call's answer never sent. DC_NETPLAY_MUTATE=
         // peer0_as_player_two (twin): as before)
-        if ((p >= 3 && !peer.peer_hello_got && (k != 0 || NetplayMutated("peer0_as_player_two"))) || (peer.peer_left && peer.peer_apart_at < 0) ||
+        if ((PastFirstSeat(p) && !peer.peer_hello_got && (k != 0 || NetplayMutated("peer0_as_player_two"))) || (peer.peer_left && peer.peer_apart_at < 0) ||
             peer.peer_gave_up || peer.peer_ended) {
             continue;
         }
         // (coop-gatedesync: a split's leaver on its rest tick, its last in the set, is apart already: the split's own step asks the others)
-        const bool leaving = g_link.leaver_rest[p - 1] > 0 && g_link.tick == g_link.leaver_rest[p - 1];
+        const bool leaving = g_link.leaver_rest[p.slot()] > 0 && g_link.tick == g_link.leaver_rest[p.slot()];
 
         if (g_link.up && ((g_link.star_left & CopyBit(p)) == 0 || ((CopiesAt(g_link.tick) & CopyBit(p)) != 0 && !leaving) || g_sjs[k].on ||
                           (MembersNextFrom() >= 0 && (MembersNext() & CopyBit(p)) != 0))) {
@@ -1563,18 +1565,18 @@ bool NetplayStarLockstep() {
 
 // The player whose datagram is being read (its peer's, by the link: a joiner past player 2 by its player, not its worlds role).
 int NetplayDatagramPlayer() {
-    return LinkPeer().player; // (every peer is named: Open names peer 0's, a star host each joiner's)
+    return LinkPeer().player.n(); // (every peer is named: Open names peer 0's, a star host each joiner's)
 }
 
 // R3 S9a (Jep): the player at the other end of the worlds' pair layer, by its player: peer 0's (a host's pair partner, a joiner's host).
 int NetplayWorldsPeer() {
-    return g_link.peers[0].player; // (named at Open: a joiner's host, a host's first joiner; a pair partner past 2 by coop-stayer36b1)
+    return g_link.peers[0].player.n(); // (named at Open: a joiner's host, a host's first joiner; a pair partner past 2 by coop-stayer36b1)
 }
 
 // The host: a worlds message to player p's copy (its peer), false if none.
 bool NetplaySendToPlayer(int player, const void *data, std::size_t size) {
     // (coop-six wave 4, the host-less group H3: a joiner's player 1 is its peer 0, the host: its leader's progress and acknowledgements to it)
-    const int k = g_link.player == 1 || !g_link.up ? PeerOfPlayer(player) : player == 1 ? 0 : -1;
+    const int k = g_link.player.host() || !g_link.up ? PeerOfPlayer(coop::PlayerFromWire(player)) : player == 1 ? 0 : -1;
 
     return k >= 0 && NetSocketSendTo(k, data, size);
 }
@@ -1586,7 +1588,7 @@ bool NetplayPlayerTaken(int player) {
     if ((MembersNowAndNext() & CopyBit(player)) != 0) {
         return true;
     }
-    const int k = PeerOfPlayer(player);
+    const int k = PeerOfPlayer(coop::PlayerFromWire(player));
 
     return k >= 0 && k < kNetSocketPeers && (g_sjs[k].on || g_sjs[k].want || (g_joinload.sending && g_joinload.to_peer == k));
 }
@@ -1598,17 +1600,17 @@ bool NetplayPlayerTaken(int player) {
 // star join and its queue need the link up, and LinkPartnerFromAnyPeer gives peer 0 only to a player it already knows). Before, the lobby
 // read "taken" (NetplayPlayerTaken: false for everyone while unlinked) and gave seat 3 whenever seat 2 was held: a join the link never took.
 bool NetplayLinkTakesJoiner(int player) {
-    if (player < 2 || player > coop::kMaxPlayers || player > NetplayLinkPlayers() || g_link.player > 1) {
+    if (player < 2 || player > coop::kMaxPlayers || player > NetplayLinkPlayers() || g_link.player.joiner()) {
         return false;
     }
     if (!g_link.up) {
         return player == NetplayPairPartner(); // (unlinked: the pair's partner, peer 0's player, the one a lone host's Begin links with)
     }
-    return StarJoinerAllowed(player) && !NetplayPlayerTaken(player) && (g_link.star_left & CopyBit(player)) == 0;
+    return StarJoinerAllowed(coop::PlayerFromWire(player)) && !NetplayPlayerTaken(player) && (g_link.star_left & CopyBit(player)) == 0;
 }
 
 bool NetplayLobbyServesJoin() {
-    return g_link.started && !g_link.up && g_link.listening && g_link.player == 1 && mode != GAME_MODE_TITLE;
+    return g_link.started && !g_link.up && g_link.listening && g_link.player.host() && mode != GAME_MODE_TITLE;
 }
 
 void NetplayLobbyLeaveJoin(const char *note) {

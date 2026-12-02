@@ -22,8 +22,19 @@
 
 namespace coop {
 
+inline constexpr int kPlayerNoMax = 6; // coop::kMaxPlayers (static_assert in netplay_internal.hpp)
+struct MaybePlayer;
+constexpr MaybePlayer PlayerFromWire(int number);
+
 struct PlayerNum {
-    constexpr explicit PlayerNum(int number) : v(number) {}
+    // coop-playerno-a3: PlayerNum{k} takes a constant 1-6 only (consteval): a seat named on purpose. A number known only at run time (a wire
+    // byte, an int parameter, a loop counter) becomes a player through PlayerFromWire, which checks it and answers a MaybePlayer: an unchecked
+    // int never becomes a player, so no player read needs its own "1 <= p <= 6" again.
+    consteval explicit PlayerNum(int number) : v(number) {
+        if (number < 1 || number > kPlayerNoMax) {
+            throw "PlayerNum{k}: a player is 1-6";
+        }
+    }
     constexpr int n() const {
         return v;
     }
@@ -43,6 +54,12 @@ struct PlayerNum {
         return a.v != b.v;
     }
     int v;
+
+private:
+    struct Checked {};
+    constexpr PlayerNum(Checked, int number) : v(number) {} // (MaybePlayer and PlayerFromWire alone: their number is checked)
+    friend struct MaybePlayer;
+    friend constexpr MaybePlayer PlayerFromWire(int number);
 };
 static_assert(sizeof(PlayerNum) == sizeof(int), "PlayerNum stays int-sized");
 
@@ -50,7 +67,7 @@ inline constexpr PlayerNum kHost{1};
 
 struct MaybePlayer {
     constexpr MaybePlayer() : v(0) {}
-    constexpr explicit MaybePlayer(int number) : v(number > 0 ? number : 0) {}
+    constexpr explicit MaybePlayer(int number) : v(number >= 1 && number <= kPlayerNoMax ? number : 0) {} // (0, or past 6: nobody)
     constexpr MaybePlayer(PlayerNum p) : v(p.v) {} // (a player is a MaybePlayer that has one)
     constexpr bool has() const {
         return v != 0;
@@ -59,10 +76,10 @@ struct MaybePlayer {
         return v == 0;
     }
     constexpr PlayerNum get() const { // (has() first)
-        return PlayerNum{v};
+        return PlayerNum{PlayerNum::Checked{}, v};
     }
     constexpr PlayerNum or_host() const { // nobody reads as player 1: only where player 1 is what nobody means (sixlint counts it)
-        return PlayerNum{v != 0 ? v : 1};
+        return PlayerNum{PlayerNum::Checked{}, v != 0 ? v : 1};
     }
     constexpr int n() const { // 0 nobody
         return v;
@@ -99,6 +116,42 @@ bool operator<(MaybePlayer, int)  = delete;
 bool operator>(MaybePlayer, int)  = delete;
 bool operator<=(MaybePlayer, int) = delete;
 bool operator>=(MaybePlayer, int) = delete;
+
+// coop-playerno-a3: a loop over the players yields PlayerNum (for (PlayerNum p : Players())), not an int counted from a literal:
+// Players() 1-6, Joiners() 2-6 (every player but the host).
+struct PlayerRange {
+    struct It {
+        int v;
+        constexpr PlayerNum operator*() const {
+            return PlayerFromWire(v).get(); // (1-6 by the range)
+        }
+        constexpr It &operator++() {
+            ++v;
+            return *this;
+        }
+        constexpr bool operator!=(It o) const {
+            return v != o.v;
+        }
+    };
+    int first;
+    constexpr It begin() const {
+        return It{first};
+    }
+    constexpr It end() const {
+        return It{kPlayerNoMax + 1};
+    }
+};
+// A player number off the wire or a test's setting (a Hello's byte, an env int): nobody unless 1-6, so a bad number names nobody rather than
+// indexing with it.
+constexpr MaybePlayer PlayerFromWire(int number) {
+    return number >= 1 && number <= kPlayerNoMax ? MaybePlayer{PlayerNum{PlayerNum::Checked{}, number}} : MaybePlayer{};
+}
+constexpr PlayerRange Players() {
+    return PlayerRange{1};
+}
+constexpr PlayerRange Joiners() {
+    return PlayerRange{2};
+}
 
 MaybePlayer LinkPlayer();   // netplay.cpp
 MaybePlayer OwnPlayer();    // netplay.cpp

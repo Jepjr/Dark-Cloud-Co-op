@@ -154,7 +154,7 @@ void CatchBlob(std::int64_t from, std::int64_t to, bool checkpoint, std::int64_t
     g_catch.pick_bag.clear();
     // (coop-six wave 4, 4f: none for a star join: its copy gave it as player 2's member, SetPick(1), on its own copy alone, OUT OF SYNC
     // at the first compare after J; a joiner past player 2's pick, given on every copy of its group at J, is still to come)
-    if (join >= 0 && g_link.player == 1 && !g_star_blob) {
+    if (join >= 0 && g_link.player.host() && !g_star_blob) {
         g_catch.pick_set = coop::lobby::JoinPickTake(g_catch.pick_member, g_catch.pick_name);
         if (g_catch.pick_set) {
             coop::ProfileBagsJoinBag(JoinerPlayer(), g_catch.pick_name, g_catch.pick_bag);
@@ -171,13 +171,13 @@ void CatchBlob(std::int64_t from, std::int64_t to, bool checkpoint, std::int64_t
     out.insert(out.end(), g_catch.pick_bag.begin(), g_catch.pick_bag.end());
     // coop-b4arrive: the last blob of a join over the joiner's own arrival (the host's cut word): where both copies go on with it at
     // J, the record's tick her screen had reached (her word, kEntranceShownMagic); 0 if it never came (her first frames again).
-    g_catch.entrance_from = join >= 0 && g_link.cut_word != 0 ? std::max(g_catch.entrance_shown, 0) : -1;
+    g_catch.entrance_from = join >= 0 && g_link.cut_word.has() ? std::max(g_catch.entrance_shown, 0) : -1;
     put(g_catch.entrance_from < 0 ? kNone : (std::uint32_t) g_catch.entrance_from, 4);
     // coop-p2tick: the sender's merge word (EnterLockstep, CompareChecksum), in every blob (read with the last)
     g_catch.join_merge = join >= 0 && CoopWorldsApart();
     put(g_catch.join_merge ? 1u : 0u, 4);
     if (g_catch.entrance_from >= 0) {
-        std::fprintf(stderr, "catchup: the last blob says player %d's arrival goes on from record tick %d at J (her word %d)\n", g_link.cut_word,
+        std::fprintf(stderr, "catchup: the last blob says player %d's arrival goes on from record tick %d at J (her word %d)\n", g_link.cut_word.n(),
                      g_catch.entrance_from, g_catch.entrance_shown);
     }
     if (g_catch.pick_set) {
@@ -693,7 +693,7 @@ void SendPieces(PieceSender &out, const std::vector<unsigned char> &data, const 
     const bool        tail = direct && late && held_last < (std::int64_t) late_lo && out.again == out.tail_seen;
 
     chunk.magic = magic;
-    chunk.player = (std::uint32_t) g_link.player; // coop-localfix2: the sender (player 2 for her merge)
+    chunk.player = (std::uint32_t) g_link.player.n(); // coop-localfix2: the sender (player 2 for her merge)
     chunk.session = g_link.session;
     chunk.tick = tick;
     chunk.total = (std::uint32_t) data.size();
@@ -1137,7 +1137,7 @@ void CatchAckNow(std::uint32_t id, bool all) {
     Ack ack{};
 
     ack.magic = kAckMagic;
-    ack.player = (std::uint32_t) g_link.player;
+    ack.player = (std::uint32_t) g_link.player.n();
     ack.session = g_link.session;
     ack.tick = kCatchBit | id;
 
@@ -1184,7 +1184,7 @@ namespace netplay_internal {
 // coop-ackbatch: the acknowledgements due from this pass of Receive.
 void SendAcksDue() {
     // (coop-six wave 4, the host-less group H5: the host taking its group's state acknowledges to the group's leader, whichever peer it is)
-    const int  leader_peer = g_link.player == 1 && g_link.hostless != 0 && g_link.source != 1 ? PeerOfPlayer(g_link.source) : -1;
+    const int  leader_peer = g_link.player.host() && g_link.hostless != 0 && g_link.source != coop::kHost ? PeerOfPlayer(g_link.source) : -1;
     PeerScope  ack_peer(leader_peer >= 0 ? leader_peer : g_link.cur_peer);
 
     if (g_ack_due.resync) {
@@ -1283,7 +1283,7 @@ void CatchReceiveChunk(const Chunk &chunk) {
         // replay, EnterLockstep setting both at J; a star join's until its state set's recorded schedule, MembersTakeRecorded).
         // DC_NETPLAY_MUTATE=pair_set_at_link (twin): itself and its sender from the link's start, as before.
         // (not the host taking its host-less group's state, H5: it keeps its own set through it, as MembersRecorded does)
-        if (!(g_link.player == 1 && g_link.hostless != 0) && !NetplayMutated("pair_set_at_link")) {
+        if (!(g_link.player.host() && g_link.hostless != 0) && !NetplayMutated("pair_set_at_link")) {
             g_link.catch_copies = MembersNow();
             MembersBegin(0);
         }
@@ -1419,8 +1419,8 @@ void ReceiveChunk(const Chunk &chunk) {
         } else if ((chunk.tick & ~kCatchBit) != 0 && (chunk.tick & ~kCatchBit) <= g_catch.in_done && !NetplayMutated("last_blob_unheld")) {
             CatchAck(chunk.tick & ~kCatchBit, true); // (WS5: a blob this copy took, past its lockstep: its acknowledgement was lost; ReceiveAck)
         } else {
-            std::fprintf(stderr, "catchup: a piece dropped: this copy does not take the state (player %d, source %d) [t %lld]\n", g_link.player,
-                         (int) g_link.source, LogMs());
+            std::fprintf(stderr, "catchup: a piece dropped: this copy does not take the state (player %d, source %d) [t %lld]\n", g_link.player.n(),
+                         g_link.source.n(), LogMs());
         }
         return;
     }
@@ -1428,7 +1428,7 @@ void ReceiveChunk(const Chunk &chunk) {
     // coop-starfirstlink: every joiner's copy takes the host's resync (a star's players 3-6 too). Before, player 2's alone: player 3's
     // copy dropped every piece of the host's state at a star's first link, the resync did not complete in 10 s and the host dropped
     // both joiners. DC_NETPLAY_MUTATE=resync_player_2_alone (twin): as before (SettingsPartPut likewise).
-    if (g_link.player == 1 || (g_link.player != 2 && NetplayMutated("resync_player_2_alone"))) { // sixlint: the twin's old pair (resync_player_2_alone)
+    if (g_link.player.host() || (g_link.player != coop::PlayerNum{2} && NetplayMutated("resync_player_2_alone"))) { // sixlint: the twin's old pair (resync_player_2_alone)
         return;
     }
 
@@ -1495,13 +1495,13 @@ void ReceiveAck(const Ack &ack) {
         // member holds it)
         const int p = (int) ack.player;
 
-        if (g_link.player != 1 && g_link.hostless != 0 && p >= 2 && p <= coop::kMaxPlayers && (g_link.hostless & CopyBit(p)) != 0) {
+        if (!g_link.player.host() && g_link.hostless != 0 && p >= 2 && p <= coop::kMaxPlayers && (g_link.hostless & CopyBit(p)) != 0) {
             for (int i = 0; i < kChunks / 32; i++) {
                 std::uint32_t all = ~0u;
 
                 g_link.hostless_held[p - 1][i] |= ack.held[i];
-                for (int q = 2; q <= coop::kMaxPlayers; q++) {
-                    all &= (g_link.hostless & CopyBit(q)) != 0 && q != g_link.player ? g_link.hostless_held[q - 1][i] : ~0u;
+                for (const coop::PlayerNum q : coop::Joiners()) {
+                    all &= (g_link.hostless & CopyBit(q)) != 0 && q != g_link.player ? g_link.hostless_held[q.slot()][i] : ~0u;
                 }
                 LinkPeer().resync_held[i] = all;
             }
@@ -1900,7 +1900,7 @@ void CatchReceiverTick() {
     // (coop-six wave 4, the host-less group H5: not on the host taking its group's state: its queue would lose each datagram's peer, and the host
     // relays the group's by it)
     const bool want = TakesState() && g_link.up && (g_catch.active || g_link.awaiting_sync) && NetSteamSelf() == 0 && !NetplayMutated("catch_receive_inline") &&
-                      !(g_link.player == 1 && g_link.hostless != 0);
+                      !(g_link.player.host() && g_link.hostless != 0);
 
     if (g_prelink_taking) {
         return; // coop-small1b: the pieces read before the link go in first (TakePrelinkPieces), then the receiver starts
@@ -1910,11 +1910,11 @@ void CatchReceiverTick() {
         if (!NetplayMutated("prelink_after_receiver")) {
             TakePrelinkPieces();
         }
-        g_rx.player = (std::uint32_t) g_link.player;
+        g_rx.player = (std::uint32_t) g_link.player.n();
         g_rx.session = g_link.session;
         g_rx.peer_session = LinkPeer().peer_hello.session;
         // sixlint: the link's other end (a link joins two copies)
-        g_rx.peer_player = (std::uint32_t) LinkPeerPlayer(); // coop-foldlink: the pieces' sender (was the other of the two)
+        g_rx.peer_player = (std::uint32_t) LinkPeerPlayer().n(); // coop-foldlink: the pieces' sender (was the other of the two)
         g_rx.id = g_catch.in_id;
         g_rx.done = g_catch.in_done;
         g_rx.count = (std::uint32_t) ((g_catch.in.size() + kChunkBytes - 1) / kChunkBytes);
@@ -1980,7 +1980,7 @@ void CatchReceiveWhole(RxItem &item) {
 
     head.magic = kChunkMagic;
     // sixlint: the link's other end (a link joins two copies)
-    head.player = (std::uint32_t) (LinkPeerPlayer());
+    head.player = (std::uint32_t) (LinkPeerPlayer()).n();
     head.session = item.session;
     head.tick = item.tick;
     head.total = item.total;

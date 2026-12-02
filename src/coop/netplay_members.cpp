@@ -101,7 +101,7 @@ void MembersForgetDue() {
     g_members.due.clear();
 }
 // A linked star's start alike (StillStartHere: every window standing alike in from tick 0)
-void MembersAddNow(int player) {
+void MembersAddNow(coop::PlayerNum player) {
     g_members.now |= CopyBit(player);
 }
 
@@ -128,7 +128,7 @@ void MembersTakeRecorded(const std::vector<MembersEntry> &entries, std::int64_t 
     }
     // (R1 step 6: DC_NETPLAY_MUTATE=star_joiner_plays_early (twin, NetplaySeatPlays'): this copy's player in from the replay's start)
     if (NetplayMutated("star_joiner_plays_early")) {
-        g_members.now |= CopyBit(g_link.player);
+        g_members.now |= CopyBit(g_link.player.get());
     }
     std::fprintf(stderr, "netplay: members: the group's schedule at the state set's tick %lld: %02x from %lld, %zu change(s) due\n", (long long) at,
                  (unsigned) g_members.now, (long long) g_members.since, g_members.due.size());
@@ -143,12 +143,12 @@ void MembersRecorded(const std::int32_t value[5]) {
     const MembersEntry entry{(std::int64_t) value[2], (std::uint8_t) (value[1] & 0x3F), (std::uint8_t) ((value[1] >> 8) & 0xFF)};
 
     // (never on the host: one catching up to its host-less group keeps its own set, playing alone, till its J, H5, as before)
-    if (g_link.player == 1) {
+    if (g_link.player.host()) {
         return;
     }
     if (value[3] == 2) { // (R1 step 3: a player's first own tick still to come at the recording's start)
-        if (value[1] >= 1 && value[1] <= coop::kMaxPlayers && value[1] != g_link.player) {
-            g_link.live_from[value[1] - 1] = (std::int64_t) value[2];
+        if (const coop::MaybePlayer p = coop::PlayerFromWire(value[1]); p.has() && p != g_link.player) {
+            g_link.live_from[p.get().slot()] = (std::int64_t) value[2];
         }
         return;
     }
@@ -246,21 +246,21 @@ bool MembersCommandTake(NetCommand &command) {
     return true;
 }
 
-NetCommand MembersJoinCommand(int player, std::int64_t own_after) {
+NetCommand MembersJoinCommand(coop::PlayerNum player, std::int64_t own_after) {
     NetCommand command;
 
     command.kind = kCmdMembers;
     command.a = CopyBit(player);
-    command.b = (std::uint16_t) (player << 12);
+    command.b = (std::uint16_t) (player.n() << 12); // (the wire's 3 bits)
     command.c = (std::uint32_t) own_after;
     return command;
 }
 
-bool MembersOutQueued(int player) {
+bool MembersOutQueued(coop::PlayerNum player) {
     return std::any_of(g_member_commands.begin(), g_member_commands.end(), [player](const NetCommand &c) { return (c.b & 0x3F & CopyBit(player)) != 0; });
 }
 
-NetCommand MembersOutCommand(int player) {
+NetCommand MembersOutCommand(coop::PlayerNum player) {
     NetCommand command;
 
     command.kind = kCmdMembers;
@@ -270,7 +270,7 @@ NetCommand MembersOutCommand(int player) {
 
 // kCmdMembers on its tick: the players in or out from the next tick, and the one whose own pads start that many ticks after. From the
 // lockstep's source alone (player 1, or the host-less group's leader). DC_NETPLAY_MUTATE=members_any_sender (twin): from anyone.
-void MembersCommandApply(int player, const NetCommand &command, std::int64_t tick) {
+void MembersCommandApply(coop::PlayerNum player, const NetCommand &command, std::int64_t tick) {
     // (the host-less group's: its lowest player once the players this takes out are out (R1: a member's quit, stamped by its next source))
     // coop-joinreroute (Jep 12-01): the host's own lone lockstep beside his host-less group (his set at this tick holds him and none of the group)
     // has him as its source. It took the group's leader there too: once his group left him (his door), his lone lockstep's join command (a joiner
@@ -279,51 +279,53 @@ void MembersCommandApply(int player, const NetCommand &command, std::int64_t tic
     const std::uint8_t set = CopiesAt(tick);
     // (as before: with a host-less group the group's leader, else player 1; the one exception: the host's lone lockstep beside that group, player
     // 1 in its set and no member of the group: player 1)
-    const bool         host_alone = g_link.hostless != 0 && (set & CopyBit(1)) != 0 && (set & g_link.hostless) == 0 && !NetplayMutated("members_source_group");
+    const bool         host_alone = g_link.hostless != 0 && (set & CopyBit(coop::kHost)) != 0 && (set & g_link.hostless) == 0 && !NetplayMutated("members_source_group");
     // (only his own commands there: the group's leader's command that takes him back into the group, met on his copy while its set is still
     // his alone, stays the leader's)
-    const int          source = g_link.hostless != 0 && !(host_alone && player == 1) ? HostlessLowest((std::uint8_t) (g_link.hostless & ~(command.b & 0x3F))) : 1;
+    const coop::MaybePlayer source = g_link.hostless != 0 && !(host_alone && player == coop::kHost)
+                                         ? coop::PlayerFromWire(HostlessLowest((std::uint8_t) (g_link.hostless & ~(command.b & 0x3F))))
+                                         : coop::MaybePlayer{coop::kHost};
 
-    if (player != source && !NetplayMutated("members_any_sender")) {
-        std::fprintf(stderr, "netplay: members: player %d's change of the copies at tick %lld is not the source's (player %d): not taken\n", player,
-                     (long long) tick, source);
+    if (source != player && !NetplayMutated("members_any_sender")) {
+        std::fprintf(stderr, "netplay: members: player %d's change of the copies at tick %lld is not the source's (player %d): not taken\n", player.n(),
+                     (long long) tick, source.n());
         return;
     }
     // (twin DC_NETPLAY_MUTATE=members_j_command_dropped: a star joiner's own J skips a change of the copies there, the lockstep's first tick
     // whose commands are not in its recording, as if the change were the recording's alone)
-    if (NetplayMutated("members_j_command_dropped") && g_link.player != 1 && g_catch.star_join && tick == g_catch.star_join_at) {
+    if (NetplayMutated("members_j_command_dropped") && !g_link.player.host() && g_catch.star_join && tick == g_catch.star_join_at) {
         std::fprintf(stderr, "netplay: members: test twin: the change at this copy's J %lld not taken\n", (long long) tick);
         return;
     }
     const std::int64_t from = tick + 1;
     const std::uint8_t in = (std::uint8_t) (command.a & 0x3F);
     const std::uint8_t out = (std::uint8_t) (command.b & 0x3F);
-    const int          own = (command.b >> 12) & 7;
+    const coop::MaybePlayer own = coop::PlayerFromWire((command.b >> 12) & 7);
 
     // (a join's command, its player's own pads named: the set from its tick came by that join, every copy alike: MembersHowAt)
-    MembersMove(in, out, from, own >= 1 && own <= coop::kMaxPlayers ? in : 0);
+    MembersMove(in, out, from, own.has() ? in : 0);
     g_members.gone = (std::uint8_t) ((g_members.gone | out) & ~in); // coop-starleave (MembersGone)
     // coop-quitgone: a player out who quit (their Quit Game, applied on every copy on its own tick: NetplayPlayerQuit) is gone: their member
     // free on every copy on this command's tick, alike (ReleaseGoneMember). A drop's member stays theirs for their return.
-    for (int p = 2; p <= coop::kMaxPlayers; p++) {
-        if ((out & CopyBit(p)) != 0 && NetplayPlayerQuit(p)) {
+    for (const coop::PlayerNum p : coop::Joiners()) {
+        if ((out & CopyBit(p)) != 0 && NetplayPlayerQuit(p.n())) {
             ReleaseGoneMember(p, "its Quit Game, out of the lockstep");
         }
     }
     // (R1: a member out of the host-less group with it, on this tick on every member: HostlessOutHeard's stamped quit)
-    for (int p = 2; g_link.hostless != 0 && p <= coop::kMaxPlayers; p++) {
-        if ((out & CopyBit(p)) != 0 && (g_link.hostless & CopyBit(p)) != 0 && !HostlessMemberOut(p, "its source's command")) {
+    for (const coop::PlayerNum p : coop::Joiners()) {
+        if (g_link.hostless != 0 && (out & CopyBit(p)) != 0 && (g_link.hostless & CopyBit(p)) != 0 && !HostlessMemberOut(p, "its source's command")) {
             return;
         }
     }
-    if (own >= 1 && own <= coop::kMaxPlayers) {
-        g_link.live_from[own - 1] = from + (std::int64_t) command.c;
+    if (own.has()) {
+        g_link.live_from[own.get().slot()] = from + (std::int64_t) command.c;
     }
     std::fprintf(stderr, "netplay: members: tick %lld: the copies %02x from tick %lld (in %02x, out %02x)%s [link tick %lld]\n", (long long) tick,
-                 (unsigned) CopiesAt(from), (long long) from, (unsigned) in, (unsigned) out, own != 0 ? ", a player's own pads later" : "",
+                 (unsigned) CopiesAt(from), (long long) from, (unsigned) in, (unsigned) out, own.has() ? ", a player's own pads later" : "",
                  (long long) g_link.tick);
-    if (own >= 1 && own <= coop::kMaxPlayers) {
-        std::fprintf(stderr, "netplay: members: player %d's own pads from tick %lld\n", own, (long long) g_link.live_from[own - 1]);
+    if (own.has()) {
+        std::fprintf(stderr, "netplay: members: player %d's own pads from tick %lld\n", own.n(), (long long) g_link.live_from[own.get().slot()]);
     }
 }
 
@@ -366,8 +368,8 @@ std::uint8_t MembersHowAt(std::int64_t tick) {
 }
 
 // (netplay_internal.hpp) Not summed (CopySetSum: an empty set's how): a copy stepping such ticks unlike the other parts in the step's own parts.
-void MembersAlikeFrom(std::int64_t from, int sender, const char *why) {
-    if (sender < 1 || sender > coop::kMaxPlayers || CopiesAt(from) != 0) {
+void MembersAlikeFrom(std::int64_t from, coop::PlayerNum sender, const char *why) {
+    if (CopiesAt(from) != 0) {
         return;
     }
     const std::uint8_t how = (std::uint8_t) (kHowPair | CopyBit(sender));
@@ -377,7 +379,7 @@ void MembersAlikeFrom(std::int64_t from, int sender, const char *why) {
     } else {
         DueAdd(from, 0, how);
     }
-    std::fprintf(stderr, "netplay: members: the pair's catch-up steps alike from tick %lld (player %d's state; %s) [link tick %lld]\n", (long long) from, sender,
+    std::fprintf(stderr, "netplay: members: the pair's catch-up steps alike from tick %lld (player %d's state; %s) [link tick %lld]\n", (long long) from, sender.n(),
                  why, (long long) g_link.tick);
 }
 
@@ -388,7 +390,7 @@ void MembersAlikeFrom(std::int64_t from, int sender, const char *why) {
 std::uint8_t PairCopies() {
     const int partner = NetplayMutated("pair_copies_two") ? 2 : NetplayPairPartner(); // pair: the twin's old pair
 
-    return (std::uint8_t) (CopyBit(1) | CopyBit(partner));
+    return (std::uint8_t) (CopyBit(coop::kHost) | CopyBit(partner));
 }
 
 // More than two copies play (a star's lockstep), or are due to.
