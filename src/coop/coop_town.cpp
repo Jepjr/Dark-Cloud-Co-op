@@ -9077,15 +9077,47 @@ static void CaveDoorSquares() {
     sceVu0FVECTOR rot;
     ED_EVENT_PARAM param;
 
-    if (her_press && !coop::TownDoorPickOpenFor(2) && !CoopTownCaveActs(2) && !coop::PlayerInMenu(2, coop::kActorMenuTown) && !CoopP2TownPaused() && !CoopP2Building() && CoopTownHerPadFree() &&
-        (!CoopWorldsQuestionHolds(1) || CoopWorldsMutatedQuestionCross()) && // (coop-askhold: not while a question holds her)
-        EditMapInfo != nullptr &&
-        CoopTownPartnerPose(pos, rot) && EdGetEvent(EditMapInfo->work.events.points, EditMapInfo->event_count, &param, pos, rot, NowTime) != 0 &&
-        AtCaveDoor(param) && !CoopWorldsCaveDoorRefused(2)) {
-        if (opened) {
-            CaveSquareWalksIn(2);
-        } else {
-            coop::OpenTownDoorPickFor(2);
+    // coop-a3-marks (same rules, found by A3's typing): every walker's Square (players 2-6, its own pad, menus and pose) opens its own
+    // picker at the cave door, or walks it in once opened. It was port 1's Square with player 2's records, by number: a joiner seated at 3
+    // had no picker there. DC_COOP_MUTATE=cavesquare_two_only (twin): player 2's alone, as before.
+    if (Mutated("cavesquare_two_only")) {
+        if (her_press && !coop::TownDoorPickOpenFor(2) && !CoopTownCaveActs(2) && !coop::PlayerInMenu(2, coop::kActorMenuTown) && !CoopP2TownPaused() && !CoopP2Building() && CoopTownHerPadFree() &&
+            (!CoopWorldsQuestionHolds(1) || CoopWorldsMutatedQuestionCross()) && // (coop-askhold: not while a question holds her)
+            EditMapInfo != nullptr &&
+            CoopTownPartnerPose(pos, rot) && EdGetEvent(EditMapInfo->work.events.points, EditMapInfo->event_count, &param, pos, rot, NowTime) != 0 &&
+            AtCaveDoor(param) && !CoopWorldsCaveDoorRefused(2)) {
+            if (opened) {
+                CaveSquareWalksIn(2);
+            } else {
+                coop::OpenTownDoorPickFor(2);
+            }
+        }
+        return;
+    }
+    static bool square_was[coop::kMaxPlayers] = {};
+
+    for (const coop::PlayerNum p : coop::Joiners()) {
+        const int     n = p.n(); // (the callees below still take a number)
+        InputPadState pad;
+        const bool    square = NetplayPlayerPad(p, pad) && (pad.buttons & kInputSquare) != 0;
+        const bool    pressed = square && !square_was[p.slot()];
+
+        square_was[p.slot()] = square;
+        if (!pressed || !TownBodyPlays(n) || coop::TownDoorPickOpenFor(n) || CoopTownCaveActs(n) || coop::PlayerInMenu(p, coop::kActorMenuTown) ||
+            CoopTownWalkerPaused(p) || CoopGeoramaWalkerBuilds(p) || !CoopTownWalkerPadFree(n) ||
+            (CoopWorldsQuestionHolds(p.slot()) && !CoopWorldsMutatedQuestionCross()) || // (coop-askhold: not while a question holds it; its port)
+            EditMapInfo == nullptr) {
+            continue;
+        }
+        TownScopeIf body(n); // (R3 S11 town: that player's body: its pose)
+
+        if (CoopTownPartnerPose(pos, rot) && EdGetEvent(EditMapInfo->work.events.points, EditMapInfo->event_count, &param, pos, rot, NowTime) != 0 &&
+            AtCaveDoor(param) && !CoopWorldsCaveDoorRefused(n)) {
+            if (opened) {
+                CaveSquareWalksIn(n);
+            } else {
+                coop::OpenTownDoorPickFor(n);
+            }
         }
     }
 }
@@ -9097,19 +9129,20 @@ static void CaveDoorSquares() {
 // (twin): none.
 // coop-pt1108f (Jep's 11-09 playtest: no "!" over her head at the fishing sign, as he has at his): where her Cross would start one of the town's map events
 // as her own (HerTownEventAt's own test). DC_COOP_MUTATE=sign_nomark (twin): none.
-static bool HerSignMark(const ED_EVENT_PARAM &param) { // (R3 S7b item 4: player 2's record by number, as the mark is hers: R5 folds the marks)
-    static bool said = false;
-    const bool  there = !Mutated("sign_nomark") && !g_room_events[kTownBodyPlayer - 1].on && g_room_events[kTownBodyPlayer - 1].program != nullptr && param.kind == ED_EVENT_POINT_EVENT && param.point != nullptr &&
-                       param.point->side > 0 && !CoopWorldsApart() && CoopWorldsPartnerRoomEvent(g_room_events[kTownBodyPlayer - 1].program, param.point->side);
+static bool HerSignMark(const ED_EVENT_PARAM &param, int slot) { // (the walker's record by its slot: coop-a3-marks, players 2-6)
+    static bool said[kMaxPlayers] = {};
+    const bool  there = !Mutated("sign_nomark") && !g_room_events[slot].on && g_room_events[slot].program != nullptr && param.kind == ED_EVENT_POINT_EVENT && param.point != nullptr &&
+                       param.point->side > 0 && !CoopWorldsApart() && CoopWorldsPartnerRoomEvent(g_room_events[slot].program, param.point->side);
 
-    if (there && !said) {
-        said = true;
+    if (there && !said[slot]) {
+        said[slot] = true;
         std::fprintf(stderr, "coop-town: her \"!\" over her head at the town's event %d\n", param.point->side);
     }
     return there;
 }
 
-void CoopTownDrawPartnerMark(CFrame *mark) {
+// (the twin, DC_COOP_MUTATE=town_mark_two_only: player 2's "!" alone, by number, as before)
+static void TownMarkTwo(CFrame *mark) {
     TownScopeIf body_player(kTownBodyPlayer); // (R3 S11 town: player 2's "!", by number as its checks below)
     TalkerIf    body_talker(kTownBodyPlayer);
     static float  bob = 0.0f;
@@ -9123,7 +9156,7 @@ void CoopTownDrawPartnerMark(CFrame *mark) {
                        !CoopP2TownPaused() && !CoopP2Building() &&
                        (EdInteriorFlag == 0 ? EditMapInfo != nullptr && CoopTownPartnerPose(pos, rot) &&
                                                   EdGetEvent(EditMapInfo->work.events.points, EditMapInfo->event_count, &param, pos, rot, NowTime) != 0 &&
-                                                  (AtCaveDoor(param) || HerSignMark(param))
+                                                  (AtCaveDoor(param) || HerSignMark(param, kTownBodyPlayer - 1))
                                             : CoopTownIndoorWalks() && !g_room_events[kTownBodyPlayer - 1].on && !Mutated("roomevent_nomark") &&
                                                   HerRoomPickupAt(g_room_events[kTownBodyPlayer - 1].program) >= 0 && CoopTownPartnerPose(pos, rot));
 
@@ -9147,6 +9180,57 @@ void CoopTownDrawPartnerMark(CFrame *mark) {
     }
 
     coop::DrawPartnerMarkAt(mark, pos, drawn);
+}
+
+// coop-a3-marks (same rules, found by A3's typing): every walker's "!" (players 2-6), each over its own body where its own Cross would start
+// something (the cave door, a sign of its own, a room's pickup), by its own records. It was player 2's alone, by number: a joiner seated
+// at 3 had none at the fishing board (test_sign's reading row at --seat 3), players 3-6 never one in town.
+void CoopTownDrawPartnerMark(CFrame *mark) {
+    if (Mutated("town_mark_two_only")) {
+        TownMarkTwo(mark);
+        return;
+    }
+    static float bob[kMaxPlayers] = {};
+    static int   room_said[kMaxPlayers] = {-1, -1, -1, -1, -1, -1};
+
+    for (const coop::PlayerNum p : coop::Joiners()) {
+        const int n = p.n(); // (the callees below still take a number)
+
+        if (!TownBodyPlays(n)) {
+            continue;
+        }
+        coop::BodyScope body(p.slot());
+        TalkerIf        talker(n);
+        sceVu0FVECTOR   pos;
+        sceVu0FVECTOR   rot;
+        ED_EVENT_PARAM  param;
+        const bool      drawn = CurTown().visible && CurTown().body != nullptr && !coop::PartnerMarkHeld() && CoopWorldsWalkerMayStart(n, nullptr, -1) &&
+                           !coop::TownDoorPickOpenFor(n) && !coop::PlayerInMenu(p, coop::kActorMenuTown) && !CoopTownWalkerPaused(p) && !CoopGeoramaWalkerBuilds(p) &&
+                           (EdInteriorFlag == 0 ? EditMapInfo != nullptr && CoopTownPartnerPose(pos, rot) &&
+                                                      EdGetEvent(EditMapInfo->work.events.points, EditMapInfo->event_count, &param, pos, rot, NowTime) != 0 &&
+                                                      (AtCaveDoor(param) || HerSignMark(param, p.slot()))
+                                                : CoopTownIndoorWalks() && !g_room_events[p.slot()].on && !Mutated("roomevent_nomark") &&
+                                                      HerRoomPickupAt(g_room_events[p.slot()].program) >= 0 && CoopTownPartnerPose(pos, rot));
+
+        // (coop-xiaogap: the room's "!" said once per event it is over: x-room-cat's line)
+        if (drawn && EdInteriorFlag != 0) {
+            const int event = HerRoomPickupAt(g_room_events[p.slot()].program);
+
+            if (event != room_said[p.slot()]) {
+                room_said[p.slot()] = event;
+                std::fprintf(stderr, "coop-town: her \"!\" over her head at the room's event %d (link tick %lld)\n", event, (long long) NetplayLinkTick());
+                std::fflush(stderr);
+            }
+        }
+        if (drawn) {
+            pos[1] += 3.0f + CurTown().body->body_height + 0.5f * sinf(bob[p.slot()]);
+            bob[p.slot()] += 0.1f;
+            if (!(bob[p.slot()] <= PI_SHORT)) {
+                bob[p.slot()] -= TWO_PI;
+            }
+        }
+        coop::DrawPartnerMarkAt(mark, pos, drawn, n);
+    }
 }
 
 // coop-menucross (Jep's 2026-10-27 playtest: Xiao's Triangle in front of the cave door, then her Cross into her bag's page:
@@ -9355,8 +9439,8 @@ static bool PartnerOpenBox(const ED_EVENT_PARAM &param, int player) {
     return true;
 }
 
-// Her Cross outdoors in town, linked and together, nothing of hers holding her pad.
-static void PartnerTownBox() {
+// (the twin, DC_COOP_MUTATE=townbox_player_two_only: port 1's Cross, player 2's records, as before)
+static void PartnerTownBoxTwo() {
     std::optional<TownScopeIf> body; // (R3 S11 town: player 2's Cross outdoors, its body: its pose; none in the twin, PartnerOpenBox's)
 
     if (!Mutated("townbox_bag_by_scope")) {
@@ -9383,6 +9467,44 @@ static void PartnerTownBox() {
 
     if (EdGetEvent(EditMapInfo->work.events.points, EditMapInfo->event_count, &param, pos, rot, NowTime) != 0) {
         PartnerOpenBox(param, 2);
+    }
+}
+
+// A walker's Cross outdoors in town (players 2-6), linked and together, nothing of that player's holding its pad: the item box it faces
+// opens as its own. coop-a3-townbox (same rules, found by A3's typing): it was port 1's Cross with player 2's records (its pause, menu,
+// Georama, door picker, message, body): a joiner seated at 3 stood at a box and its Cross opened nothing (test_chests' red-chest row at
+// --seat 3), and players 3-6 never opened one. DC_COOP_MUTATE=townbox_player_two_only (twin): player 2's alone, as before.
+static void PartnerTownBox() {
+    if (Mutated("townbox_player_two_only")) {
+        PartnerTownBoxTwo();
+        return;
+    }
+    static bool cross_was[coop::kMaxPlayers] = {};
+
+    for (const coop::PlayerNum p : coop::Joiners()) {
+        const int     n = p.n(); // (the callees below still take a number)
+        InputPadState pad;
+        const bool    cross = NetplayPlayerPad(p, pad) && (pad.buttons & kInputCross) != 0;
+        const bool    pressed = cross && !cross_was[p.slot()];
+
+        cross_was[p.slot()] = cross;
+        if (!pressed || EdInteriorFlag != 0 || EditMapInfo == nullptr || !TownBodyPlays(n) || !CoopWorldsWalkerMayStart(n, nullptr, -1) ||
+            coop::TownDoorPickOpenFor(n) || coop::PlayerInMenu(p, coop::kActorMenuTown) || CoopTownWalkerPaused(p) || CoopGeoramaWalkerBuilds(p) ||
+            OwnMesHolds(n)) { // coop-pt1111d: the Cross that takes its box's message opens nothing more
+            continue;
+        }
+        std::optional<TownScopeIf> body; // (R3 S11 town: that player's body: its pose; none in the bag-by-scope twin, PartnerOpenBox's)
+
+        if (!Mutated("townbox_bag_by_scope")) {
+            body.emplace(n);
+        }
+        sceVu0FVECTOR  pos;
+        sceVu0FVECTOR  rot;
+        ED_EVENT_PARAM param;
+
+        if (CoopTownPartnerPose(pos, rot) && EdGetEvent(EditMapInfo->work.events.points, EditMapInfo->event_count, &param, pos, rot, NowTime) != 0) {
+            PartnerOpenBox(param, n);
+        }
     }
 }
 
@@ -9596,8 +9718,8 @@ static void MesHoldTraceForTest() {
     }
     int whose = EdSystemMesCheck() != 0 ? std::max(1, coop::SystemMesFor() == 0 ? 1 : coop::SystemMesFor()) * (coop::SystemMesFor() == 0 ? -1 : 1) : 0;
 
-    if (whose == 0 && CoopSysMesHolds(2)) { // cand1111b: her own message up in her own slot (coop-eventslots)
-        whose = 2;
+    if (const int hooked = HookPlayer(); whose == 0 && CoopSysMesHolds(hooked)) { // cand1111b: her own message up in her own slot (coop-eventslots; the hook's player, any seat)
+        whose = hooked;
     }
 
     if (whose == 0 && was == 0) {
@@ -9607,8 +9729,8 @@ static void MesHoldTraceForTest() {
 
     Chara->GetPosition(toan);
     if (whose != was || (whose != 0 && ++ticks % 15 == 0)) {
-        std::fprintf(stderr, "coop: test: message %s for player %d, Toan at (%.1f %.1f), player 2 at (%.1f %.1f), link tick %lld%c",
-                     whose == 0 ? "gone" : "up", whose != 0 ? whose : was, toan[0], toan[2], CurTown().pos[0], CurTown().pos[2], (long long) NetplayLinkTick(), 10);
+        std::fprintf(stderr, "coop: test: message %s for player %d, Toan at (%.1f %.1f), player %d at (%.1f %.1f), link tick %lld%c",
+                     whose == 0 ? "gone" : "up", whose != 0 ? whose : was, toan[0], toan[2], HookPlayer(), CurTown().pos[0], CurTown().pos[2], (long long) NetplayLinkTick(), 10);
     }
     if (whose != was) {
         ticks = 0;
@@ -9647,12 +9769,12 @@ static const char *PlayerNameForTest(int player) {
 
 static bool AtMapEventNames(const char *who, int player, bool apart) {
     for (const char *c = who; *c != 0; c++) {
-        if (*c == '0' + player && (c[1] == 'a') == apart) {
+        if (*c >= '1' && *c <= '6' && TestSeatOf(*c - '0') == player && (c[1] == 'a') == apart) { // ("2": the joiner at its seat, coop-seatswap)
             return true;
         }
     }
     // (coop-pt1111a: "2d" / "1d": the one named at the board, the other at the cave door: both of the pair named)
-    return !apart && player <= 2 && std::strchr(who, 'd') != nullptr; // sixlint: "1d"/"2d" name a pair (the board's reader and the cave door's)
+    return !apart && (player == 1 || player == TestJoinerPlayer()) && std::strchr(who, 'd') != nullptr; // (the pair: the board's reader and the cave door's)
 }
 
 static void AtMapEventForTest() {
@@ -11108,7 +11230,7 @@ bool TownMapEvent(int event_no) {
 }
 
 void OtherPlayerAt(int reader, float *at) {
-    if (reader == 2 && Chara != nullptr) {
+    if (reader != 1 && Chara != nullptr) { // (a joiner's own event: the other is Toan; any seat)
         sceVu0FVECTOR toan;
 
         Chara->GetPosition(toan);
