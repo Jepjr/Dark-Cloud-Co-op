@@ -1,6 +1,7 @@
 #pragma once
 
 #include "coop/game_ns.hpp"
+#include "coop/player_no.hpp"
 
 #include <cstddef>
 
@@ -37,6 +38,7 @@ void CoopGeoramaResetForSession();
 // both copies, after the town's own mode step: her Select opens or closes it, and while it is open her editor steps.
 // CoopP2Building: whether it is open now. Reset with the session (CoopResetForSession).
 bool CoopP2Building();
+bool CoopGeoramaWalkerBuilds(coop::MaybePlayer player); // (coop-a3-georamawalkers: by player; the int entry for callers not yet typed)
 bool CoopGeoramaWalkerBuilds(int player); // coop-daytrans2: walker n's (1 up) own Georama open, every copy alike (the game's player's: retail's mode)
 // coop-integrate1118: the steer row's port the Georama cursor's move reads (editloop.cpp MoveEditCursor): 1 while player 2's editor is
 // in the globals (her own Georama's step), else 0. CoopP2GeoramaCameraAngle: her own Georama's view angle as this copy shows it

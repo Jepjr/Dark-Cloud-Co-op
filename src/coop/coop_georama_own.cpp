@@ -753,9 +753,13 @@ bool CoopP2Building() {
 
 // coop-daytrans2 (design for three): whether walker n (1 up, beside the game's player) has their own Georama open, every copy alike (the game's
 // player's is retail's mode; walkers past the second have none of their own yet).
-bool CoopGeoramaWalkerBuilds(int player) {
+bool CoopGeoramaWalkerBuilds(coop::MaybePlayer player) {
     // (coop-six5 N5: players 2-6 each by its record)
-    return player > 1 && player <= coop::kMaxPlayers && g_owns[player - 1].on;
+    return player.joiner() && g_owns[player.get().slot()].on;
+}
+
+bool CoopGeoramaWalkerBuilds(int player) {
+    return CoopGeoramaWalkerBuilds(coop::PlayerFromWire(player));
 }
 
 // coop-integrate1118 (coop_georama.hpp): her editor's port while it steps; her view's angle, from the globals while swapped in, else
@@ -1760,7 +1764,7 @@ void TownStepBegin() {
         }
         std::fprintf(stderr, "coop-georama: test: chip %d on the board, a part in stock at link tick %lld\n", chip, (long long) NetplayLinkTick());
     }
-    if (GameMode != ED_MODE_GEORAMA_MENU && !(g_own.on && g_own.menu == 2) && !coop::PlayerInMenu(coop::LinkPlayer().n(), coop::kActorMenuLocal)) {
+    if (GameMode != ED_MODE_GEORAMA_MENU && !(g_own.on && g_own.menu == 2) && !coop::PlayerInMenu(coop::LinkPlayer(), coop::kActorMenuLocal)) {
         g_parts_pokes.clear(); // coop-pt1108: no menu open here (a resync's lost ones with it)
     }
     if (GameMode != ED_MODE_GEORAMA_MENU) {

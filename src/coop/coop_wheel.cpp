@@ -538,7 +538,7 @@ bool InputInWindow(coop::PlayerNum player) {
     if (Mutated("dpadmenus")) {
         return false;
     }
-    if (PlayerInMenu(player.n()) || PlayerPresenting(player.n()) || UsePromptOpen(player.n()) || KeyPickOpenFor(player.n()) || PromptQuestionOf(player) ||
+    if (PlayerInMenu(player) || PlayerPresenting(player.n()) || UsePromptOpen(player.n()) || KeyPickOpenFor(player.n()) || PromptQuestionOf(player) ||
         (!CoopWorldsApart() && CoopWorldsQuestionHolds(player.slot()))) {
         return true;
     }
@@ -1149,11 +1149,9 @@ bool TownRingFree(coop::PlayerNum player) {
     if (player.host()) {
         return !CoopTownP1MenuLocal() && !PlayerInMenu(1, kActorMenuTown) && !g_wheels[0].open;
     }
-    // sixlint: player 2's town walker keeps its pause and Georama in its own state (CoopP2TownPaused / CoopP2Building, below)
-    if (player != coop::PlayerNum{2}) { // coop-six6: players 3-6's town walkers, as hers (their own menu, pause and Georama)
-        return !PlayerInMenu(player.n(), kActorMenuTown) && !CoopTownWalkerPaused(player.n()) && !CoopGeoramaWalkerBuilds(player.n()) && !g_wheels[player.slot()].open;
-    }
-    return !PlayerInMenu(2, kActorMenuTown) && !CoopP2TownPaused() && !CoopP2Building() && !g_wheels[1].open;
+    // coop-a3-p2town (same rules): players 2-6's town walkers by one rule, each its own menu, pause and Georama (player 2's were read through
+    // CoopP2TownPaused / CoopP2Building: the same records as CoopTownWalkerPaused(2) / CoopGeoramaWalkerBuilds(2))
+    return !PlayerInMenu(player, kActorMenuTown) && !CoopTownWalkerPaused(player) && !CoopGeoramaWalkerBuilds(player) && !g_wheels[player.slot()].open;
 }
 
 // Whether the player may open it this tick: on the floor under control, nothing of theirs under way (DunMoveChara's action_on and
@@ -1227,12 +1225,10 @@ void StepElementRing(coop::PlayerNum player, const InputPadState &pad) {
     const bool down = DownOf(player); // (G2 round 3: coop_player's one rule, the resident's down or its body's)
 
     // coop-townrings: in town, gone from the town's walk or into a menu of theirs
-    // sixlint: player 2's town walker keeps its pause and Georama in its own state (CoopP2TownPaused / CoopP2Building); players 3-6 by number
-    const bool p2_own = player == coop::PlayerNum{2};
+    // (coop-a3-p2town: players 2-6 by one rule, as TownRingFree)
     const bool gone = w.town ? !TownRingPlace() || (TownApartSelf().has() ? ApartWalkerBusy() // (coop-apartrings)
                                                     : player.host() ? CoopTownP1MenuLocal() || PlayerInMenu(1, kActorMenuTown)
-                                                    : !p2_own ? PlayerInMenu(player.n(), kActorMenuTown) || CoopTownWalkerPaused(player.n()) || CoopGeoramaWalkerBuilds(player.n())
-                                                              : PlayerInMenu(2, kActorMenuTown) || CoopP2TownPaused() || CoopP2Building())
+                                                                    : PlayerInMenu(player, kActorMenuTown) || CoopTownWalkerPaused(player) || CoopGeoramaWalkerBuilds(player))
                              : !CoopPlainPlay() || BtEventMode != 0 || down || FullMenuOpenFor(player.n()) || !OwnWheels();
 
     if (gone || RingMember(player) != w.chara) {

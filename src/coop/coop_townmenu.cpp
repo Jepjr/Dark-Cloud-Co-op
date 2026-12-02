@@ -1030,7 +1030,8 @@ bool CoopTownP1MenuLive() {
         return false;
     }
     // (indoors her shown state as her step left it this tick: the room's first step puts her body away)
-    return EdInteriorFlag == 0 ? ::GameMode == ED_MODE_MENU && TownPartnerShown(nullptr, nullptr)
+    // (coop-a3-roomrule: any other player 2-6 shown on this side of the door, not the pair partner's body alone: CoopTownOtherPlayerShown)
+    return EdInteriorFlag == 0 ? ::GameMode == ED_MODE_MENU && CoopTownOtherPlayerShown()
                                : CoopTownRoomModeNow() == 7 && CoopTownRoomPartnerShown() && !Mutated("roommenu_still"); // ED_IN_MODE_MENU
 }
 
@@ -1051,7 +1052,7 @@ bool CoopTownMenuCloseFrame() {
 // blink on both. Her menu never enters MENU_INIT. Over the live town the clock stays; alone (the still frame) as retail.
 // DC_COOP_MUTATE=clockblink (twin): hidden that tick, as before.
 bool CoopTownMenuOpenKeepsClock() {
-    if (!CoopTownP1Menu() || ::GameMode != ED_MODE_MENU_INIT || !TownPartnerShown(nullptr, nullptr) ||
+    if (!CoopTownP1Menu() || ::GameMode != ED_MODE_MENU_INIT || !CoopTownOtherPlayerShown() ||
         Mutated("p1menu_still") || Mutated("clockblink")) {
         return false;
     }
@@ -1451,13 +1452,21 @@ bool CoopP2TownPaused() {
 
 // coop-daytrans2 (design for three): whether walker n (1 up, beside the game's player) has their own town pause or town menu up, every copy
 // alike; the game's player's are retail's (GameMode, EdPauseFlag), and walkers past the second have none of their own yet.
-bool CoopTownWalkerPaused(int player) {
-    const bool paused[coop::kMaxPlayers] = {false, PausedOf(2) || HerMenuOpen()};
+// coop-a3-p2town (same rules): one rule for players 2-6, each its own record's pause or town menu (OwnFor: HerMenuOpen is the record in
+// scope's); it was player 2's pause and menu but players 3-6's pause alone (their menus came in through the callers' PlayerInMenu).
+bool CoopTownWalkerPaused(coop::MaybePlayer player) {
+    const int number = player.n(); // (the records here are still by number: the townmenu family's own typing)
 
-    if (player >= 3 && player <= coop::kMaxPlayers && PauseFor(player)) { // (coop-six5 N4 tail: players 3-6's own pause)
-        return g_owns[player - 1].paused;
+    if (!player.joiner() || !PauseFor(number)) { // (players 2-6; player 1's are retail's)
+        return false;
     }
-    return player >= 1 && player <= coop::kMaxPlayers && paused[player - 1];
+    OwnFor own(number);
+
+    return PausedOf(number) || HerMenuOpen();
+}
+
+bool CoopTownWalkerPaused(int player) {
+    return CoopTownWalkerPaused(coop::PlayerFromWire(player));
 }
 
 void CoopP2TownPauseForTest() {

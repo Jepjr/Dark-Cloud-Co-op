@@ -313,6 +313,7 @@ void CoopTownRoomMenuTrace();
 // whether she is shown in the room (CoopTownP1MenuLive's test indoors) and whether the room runs under his menu.
 void CoopTownRoomMenuNote();
 bool CoopTownRoomPartnerShown();
+bool CoopTownOtherPlayerShown(); // coop-a3-roomrule: another player (2-6) shown on this side of the door
 // The room's mode as edit_in has it now (its own static GameMode, not ::GameMode), noted before his menu's step and the draw.
 void CoopTownNoteRoomMode(int mode);
 int  CoopTownRoomModeNow();

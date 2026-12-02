@@ -9176,15 +9176,13 @@ bool CoopTownWalkerRoomEventOn(int player) {
     return g_room_event.on && !g_talks[TalkSlotOf()].on;
 }
 
+// coop-a3-p2town (same rules): player 2's is the walkers' one rule (it was a copy of it in player 2's own names: CoopP2TownMenuHoldsPad is
+// CoopTownWalkerMenuHoldsPad(2), CoopP2Building the Georama record CoopGeoramaWalkerBuilds(2) reads). (coop-doorfix: nor her act; coop-eventslots:
+// nor her own message; coop-cavehold: nor her door message, nor its Cross.)
 bool CoopTownHerPadFree() {
-    TownScopeIf her(2); // (R3 S11 town: player 2's, by number as its checks below: her wheel too)
-    if (Mutated("menucross")) {
-        return true;
-    }
+    TownScopeIf her(2); // (R3 S11 town: player 2's, by number as its checks: her wheel too)
 
-    return !CoopP2TownMenuHoldsPad() && !CoopP2Building() && !coop::TownWheelHoldsPad(coop::PlayerNum{2}) && !CoopTownCaveActs(2) && // sixlint: player 2's own town pad rule (CoopP2*; coop-doorfix: nor her act)
-           !CoopSysMesHolds(2) &&                                                                          // (coop-eventslots: nor her own message)
-           !coop::TownNoteHolds(2) && (coop::TownNoteHeldAfter(2) & kInputCross) == 0; // (coop-cavehold: nor her door message, nor its Cross)
+    return CoopTownWalkerPadFree(2);
 }
 
 // DC_COOP_DEBUG: her Cross pressed while something of hers has her pad (the menucross test's line), with what has it.
@@ -13275,6 +13273,7 @@ static void TownOwnUiDraw(bool partner_drawn) {
 
 static bool TownPartnerDraw();
 static bool DrawTownBody(int slot); // coop-samerules (below)
+static bool DrawWalkerBodies(bool her_own, unsigned *drawn_bits);
 
 // coop-soloxiao (DC_COOP_DEBUG): the frames the other player's town body is drawn, said when that changes (the first frame of a
 // town included), so a test reads a solo host's "never" and a join's "from this frame" as numbers.
@@ -13345,7 +13344,14 @@ static bool TownPartnerDraw() {
     GameBodyDraw(); // coop-p1body: the game's player's own member, where Toan was left out
     // coop-fishing3: her copy apart, her fishing: her own body is the game's player's (GameBodyMember's notes)
     const bool her_own = HerApartFisher() >= 0 && GameBodyState() == 1; // pair: her copy apart (review-1123: HerApartFisher stays player 2's)
-    bool       hers = false, any = false;
+
+    return DrawWalkerBodies(her_own, nullptr);
+}
+
+// The bodies of players 2-6 (DrawTownBody each: a builder, one across a door, in a scene or its room event hidden); whether player 2's
+// was drawn. drawn_bits (when given): a bit per body drawn, by slot (1 << (player - 1)).
+static bool DrawWalkerBodies(bool her_own, unsigned *drawn_bits) {
+    bool hers = false, any = false;
 
     for (int player = 2; player <= coop::kMaxPlayers; player++) {
         if (!(TownBodyPlays(player) || (g_town_skin && player - 1 == SkinSlot())) || (player == 2 && her_own)) { // sixlint: her_own (above)
@@ -13355,6 +13361,9 @@ static bool TownPartnerDraw() {
 
         any = any || drawn;
         hers = hers || (drawn && player == 2); // sixlint: "drawn beside him" is player 2's answer (TownOwnUiDraw, the drawn-from line)
+        if (drawn && drawn_bits != nullptr) {
+            *drawn_bits |= 1u << (player - 1); // (by slot)
+        }
     }
     if (any) {
         WarpOrderNote(true);
@@ -16237,7 +16246,19 @@ bool CoopTownWorldRunsAside() {
     // town held on both. Under the mutation the sender's town runs under his settled menu whatever her body; the joiner's holds.)
     const bool stale = Mutated("town_runs_apart") && CoopWorldsApart() && !NetplayJoins();
 
-    if (!OwnPauseAndGeorama() || (!TownOf(2).visible && !stale) || CoopP2TownPaused() || coop::PlayerInMenu(2, coop::kActorMenuTown)) {
+    // coop-a3-townaside (same rules, found by A3's typing): another present player walking free (players 2-6, each its own town walker, not in
+    // its own pause or town menu) keeps the town running; it was player 2 alone, so with the lobby's first joiner at seat 3 (nobody player 2)
+    // the town held under his pause or menu while that player walked (test_trianglemenu's pause row at --seat 3).
+    // DC_COOP_MUTATE=aside_player_two_only (twin): player 2's alone, as before.
+    bool other_free = false;
+
+    for (const coop::PlayerNum p : coop::Joiners()) {
+        other_free = other_free || (TownPlayerPresent(p.slot()) && !CoopTownWalkerPaused(p) && !coop::PlayerInMenu(p, coop::kActorMenuTown));
+    }
+    if (Mutated("aside_player_two_only") || stale) { // (the twins: player 2's alone, as before)
+        other_free = (TownOf(2).visible || stale) && !CoopP2TownPaused() && !coop::PlayerInMenu(2, coop::kActorMenuTown);
+    }
+    if (!OwnPauseAndGeorama() || !other_free) {
         return false;
     }
     // coop-pt1106-lockup (x-town-stayermenu: OUT OF SYNC at 60 after a merge's take with his menu open): apart he has the town alone, and it holds
@@ -16268,10 +16289,28 @@ bool g_room_runs = false;
 
 void CoopTownRoomMenuTrace();
 
+// coop-a3-roomrule (same rules, found by A3's typing): another player here is any of players 2-6 whose own town walker is shown on this
+// side of the door (and, free, neither in its own pause nor its town menu). The room and his menu over the live world asked the pair
+// partner's body and player 2's pause and menu (with the joiner seated at 3, nobody player 2). Only his lockstep menu (retail's mode,
+// the p1townmenu_lockstep twin) reads these now: his town menus are local, so no player sees the change; no row of its own.
+static bool OtherPlayerHere(bool free) {
+    for (const coop::PlayerNum p : coop::Joiners()) {
+        const bool here = TownPlayerPresent(p.slot()) && TownBodyIndoor(p.slot()) == (EdInteriorFlag != 0);
+
+        if (here && (!free || (!CoopTownWalkerPaused(p) && !coop::PlayerInMenu(p, coop::kActorMenuTown)))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool CoopTownOtherPlayerShown() {
+    return OtherPlayerHere(false);
+}
+
 void CoopTownRoomMenuNote() {
-    g_room_shown = EdInteriorFlag != 0 && TownPartnerShown(nullptr, nullptr);
-    g_room_runs = EdInteriorFlag != 0 && Linked() && CoopTownIndoorP1Menu() && g_room_shown && !CoopP2TownPaused() && !coop::PlayerInMenu(2, coop::kActorMenuTown) &&
-                  !Mutated("roommenu_still") && !Mutated("p1menu_still");
+    g_room_shown = EdInteriorFlag != 0 && OtherPlayerHere(false);
+    g_room_runs = EdInteriorFlag != 0 && Linked() && CoopTownIndoorP1Menu() && OtherPlayerHere(true) && !Mutated("roommenu_still") && !Mutated("p1menu_still");
     CoopTownRoomMenuTrace();
 }
 
@@ -16563,7 +16602,7 @@ void CoopTownWorldAsideTrace() {
         std::printf("coop-town: under player 1's %s map animations %d value %.4f\n", what, EditMapInfo->obj_anime_count, sum);
     }
     if (float her[4] = {0.0f, 0.0f, 0.0f, 1.0f}; TownPartnerShown(her, nullptr)) { // (the tests read that she walks under his pause)
-        std::printf("coop-town: under player 1's %s player 2 at (%.1f %.1f)\n", what, her[0], her[2]);
+        std::printf("coop-town: under player 1's %s player %d at (%.1f %.1f)\n", what, TownPairPlayer(), her[0], her[2]); // (the pair partner's walker)
     }
     for (int i = 0; i < 10; i++) {
         if (EdVillagerInfo[i].placed != 0 && EdVillager[i].near_camera && EdVillager[i].frame != nullptr && EdVillager[i].CheckDraw() != 0) {
@@ -16621,7 +16660,7 @@ int CoopTownDrawnMode(int mode) {
     }
 
     // Her own Georama, on her copy only.
-    if (coop::ThisCopyJoins() && CoopGeoramaWalkerBuilds(coop::LinkPlayer().n())) { // (coop-six5 N5: players 2-6)
+    if (coop::ThisCopyJoins() && CoopGeoramaWalkerBuilds(coop::LinkPlayer())) { // (coop-six5 N5: players 2-6)
         drawn = CoopP2DrawnMode() >= 0 ? CoopP2DrawnMode() : drawn;
     }
 
@@ -16644,9 +16683,9 @@ int CoopTownDrawnMode(int mode) {
 // when you're in georama mode"). A Georama frame draws no characters, as retail's; both copies step the walker each tick
 // all the same (her body in CoopTownStepAside, Toan in the town's own step), so this only draws. Builders stay out
 // (2026-10-21). DC_COOP_MUTATE=georama_walker_hidden: nobody drawn, as before (twin).
-void CoopGeoramaDrawWalker() {
+// (the twin, DC_COOP_MUTATE=georama_walker_pair: the pair's draw, as before)
+static void GeoramaDrawWalkerPair() {
     TownScopeIf pair(TownPairPlayer()); // (R3 S11 town: his copy draws the pair partner building beside him)
-    CoopGeoramaDrawVillagers(); // coop-georamavillagers (the developer 11-18): and the villagers, walking (linked or apart)
 
     int local = coop::LinkPlayer().n();
 
@@ -16677,8 +16716,53 @@ void CoopGeoramaDrawWalker() {
 
     static int drawn = 0;
 
-    if (++drawn % 60 == 1) {
-        std::printf("coop-georama: p%d drew the walker (player %d) at (%.0f %.0f), %d frames\n", local, coop::OtherOf(local), at[0], at[2], drawn); // sixlint: a pair's test line (t-georama)
+    if (++drawn % 60 == 1) { // (the row's line, as the rule's: the pair's one walker)
+        std::printf("coop-georama: this copy's Georama drew the walkers, slots %#x, %d frames (at %.0f %.0f)\n", 1u << (local == 1 ? TownPairPlayer() - 1 : 0), drawn, at[0],
+                    at[2]);
+    }
+}
+
+// coop-a3-georamawalkers (same rules, found by A3's typing): a builder's Georama draws every player who walks, not one: on player 1's
+// copy every walker 2-6 (DrawWalkerBodies hides each builder), not nobody once the pair partner built; on a joiner's copy (players 2-6
+// build there) Toan unless the town builds and every other walker. Before, a joiner's copy asked player 2's record (CoopP2Building):
+// seated at 3 (nobody player 2) its Georama never drew Toan walking, and players 3-6 were drawn on no joiner's Georama.
+// DC_COOP_MUTATE=georama_walker_pair (twin): the pair's draw, as before.
+void CoopGeoramaDrawWalker() {
+    CoopGeoramaDrawVillagers(); // coop-georamavillagers (the developer 11-18): and the villagers, walking (linked or apart)
+    const coop::MaybePlayer local = coop::LinkPlayer();
+
+    if (local.none() || !OwnPauseAndGeorama() || Mutated("georama_walker_hidden")) {
+        return;
+    }
+    if (Mutated("georama_walker_pair")) {
+        GeoramaDrawWalkerPair();
+        return;
+    }
+    unsigned drawn = 0;
+
+    if (local.host()) {
+        CoopTownDraw(); // (every walker 2-6, each builder hidden; his own prompts after the characters)
+        for (const coop::PlayerNum p : coop::Joiners()) {
+            const auto &walker = g_towns[p.slot()];
+
+            drawn |= walker.visible && walker.body != nullptr && !TownBodyIndoor(p.slot()) && !CoopGeoramaWalkerBuilds(p) ? 1u << p.slot() : 0u;
+        }
+    } else {
+        // (this copy's own player builds: its frame is the Georama's)
+        if (!CoopGeoramaWalkerBuilds(local)) {
+            return;
+        }
+        if (!InGeorama(g_frame_town_mode) && Chara != nullptr && Chara->frame != nullptr) {
+            EdDrawCharacter(Chara, 3, 0, nullptr, nullptr, 1, nullptr);
+            drawn |= 1u << coop::kHost.slot();
+        }
+        DrawWalkerBodies(false, &drawn);
+    }
+
+    static int frames = 0;
+
+    if (++frames % 60 == 1) { // (by slot: bit k is player k + 1's body)
+        std::printf("coop-georama: this copy's Georama drew the walkers, slots %#x, %d frames\n", drawn, frames);
     }
 }
 

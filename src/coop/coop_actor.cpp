@@ -388,8 +388,12 @@ void ActorMenuOpenHere(int player, std::uint8_t kinds) {
     entry.in_menu |= kinds;
 }
 
+bool PlayerInMenu(MaybePlayer player, std::uint8_t kinds) {
+    return player.has() && (g_players[player.get().slot()].in_menu & kinds) != 0;
+}
+
 bool PlayerInMenu(int player, std::uint8_t kinds) {
-    return player >= 1 && player <= kMaxPlayers && (g_players[player - 1].in_menu & kinds) != 0;
+    return PlayerInMenu(PlayerFromWire(player), kinds);
 }
 
 std::uint32_t ActorMenuBits() {

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "coop/game_ns.hpp"
+#include "coop/player_no.hpp"
 
 // coop-actorswap (root cause 1, root-cause-analysis-20261030T061957-8e89.md and root-cause-review-2026-10-30.md): retail's
 // actions read "the player" from the main character's globals (CharaMain, UserStatus->cur_chara, the pack, the purse, the
@@ -78,6 +79,8 @@ enum ActorMenuKind : std::uint8_t {
     kActorMenuLocal = 4, // stage 3a: the menu runs on its player's copy alone; its close runs retail's close task everywhere
     kActorMenuHeld = 8,  // coop-ingamelobby: held under another split player's shared lobby screen (no menu engine; its close runs nothing)
 };
+// coop-a3-roomrule (A3): by player (nobody: not in one); the int entry is the frontier for callers not yet typed (PlayerFromWire).
+bool          PlayerInMenu(MaybePlayer player, std::uint8_t kinds = kActorMenuFull | kActorMenuTown | kActorMenuHeld);
 bool          PlayerInMenu(int player, std::uint8_t kinds = kActorMenuFull | kActorMenuTown | kActorMenuHeld);
 std::uint32_t ActorMenuBits(); // every player's kinds, 4 bits each (the checksum's)
 // Once a tick, before the copy's input frame (NetplayTick): queues an open or close for each player this copy runs (its own

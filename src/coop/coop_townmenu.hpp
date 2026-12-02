@@ -1,6 +1,7 @@
 #pragma once
 
 #include "coop/game_ns.hpp"
+#include "coop/player_no.hpp"
 
 #include <cstddef>
 
@@ -74,6 +75,7 @@ bool CoopTownP1MenuDrawing();
 bool CoopP2TownMenuDrawing();
 // Her own pause in the linked town (Start): she stands, her copy shows the town's pause.
 bool CoopP2TownPaused();
+bool CoopTownWalkerPaused(coop::MaybePlayer player); // (coop-a3-roomrule: by player; the int entry for callers not yet typed)
 bool CoopTownWalkerPaused(int player); // coop-daytrans2: walker n's (1 up) own town pause or menu, every copy alike (the game's player's: retail's)
 void CoopP2TownPauseForTest(); // coop-mergecam test hook: her pause opened now (DC_COOP_TEST_PAUSE_AT_SPLIT)
 // coop-mergecam: her pause with a merge's state set (an extra beside her town place): taken on the sender, put back on the

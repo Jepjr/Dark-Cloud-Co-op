@@ -109,7 +109,7 @@ InputPadState Decide(coop::MaybePlayer player, long long tick) {
 
     pad.connected = true;
     // 1. a menu of its own: Circle till it shuts
-    if (PlayerInMenu(player.n())) {
+    if (PlayerInMenu(player)) {
         pad.buttons = tick % 20 < 2 ? kInputCircle : 0;
         Doing(player, "shuts a menu of its own (Circle)");
         return pad;
