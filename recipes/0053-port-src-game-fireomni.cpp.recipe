@@ -2,7 +2,7 @@
 target port/src/game/fireomni.cpp
 base port/src/game/fireomni.cpp
 from c52b236826e9eecec4378c240f27df445634fed0
-to e41f4713c000cb3ba0025487c9abdd12b51fa070
+to 88c6d4afb1ca5398ed1625fbd723f1b2b3414106
 @@ -5,0 +6,1
 +#include <cstdio>
 @@ -6,0 +8,1
@@ -13,7 +13,10 @@ to e41f4713c000cb3ba0025487c9abdd12b51fa070
 @@ -15,0 +20,2
 +const char *TestEnv(const char *name); // coop: netplay (coop/coop_core.cpp)
 +
-@@ -100,0 +107,10
+@@ -19,0 +26,2
++void ShimmerColumns(int &left, int &right, int *top); // pt4-p3smear (runeffect.cpp)
++
+@@ -100,0 +109,10
 +    // coop: netplay
 +    // DC_TEST_FIRE_DRAWS=count says how many flickers have been drawn at the first and every 300th; =skip draws no
 +    // fire, as a copy that skips drawing would (drawrand.ps1).
@@ -24,17 +27,51 @@ to e41f4713c000cb3ba0025487c9abdd12b51fa070
 +        return;
 +    }
 +
-@@ -114,0 +131,3
+@@ -114,0 +133,3
 +    // coop-lampglow: the halo is brought toward the eye of the view this copy draws (her own camera on her copy), not the
 +    // game's camera it is handed (coop_town.cpp CoopTownFireBack).
 +    CoopTownFireBack(camera_direction);
-@@ -135,0 +155,2
+@@ -135,0 +157,2
 +        // coop-drawrng: retail reseeds the generator here and leaves it reseeded; the floor and town draws take the draw
 +        // stream (coop_camera.cpp DrawRngEnter), so the reseed never reaches the next tick.
-@@ -142,0 +164,4
+@@ -142,0 +166,4
 +        if (fire_test != nullptr && (++flickers_drawn == 1 || flickers_drawn % 300 == 0)) {
 +            std::fprintf(stderr, "fire: %ld flickers drawn\n", flickers_drawn);
 +        }
 +
-@@ -151,0 +177,1
+@@ -151,0 +179,1
 +            CoopTownFireNoted(world, camera_direction); // coop-lampglow's test hook (DC_COOP_TEST_LAMPGLOW)
+@@ -201,2 +229,14
+- 1a8467d5e6edbc7a
+- 0545a32b75876deb
++    // pt4-p3smear: bounded by the view's visible columns and first row, not the PS2 frame's 0 to 639 and row 0 (runeffect.cpp
++    // ShimmerColumns)
++    int first_column = 0;
++    int last_column = 639;
++    int first_row = 0;
++    ShimmerColumns(first_column, last_column, &first_row);
++
++    if (x + width > last_column && x < last_column + 1) {
++        width = last_column - x;
++    }
++
++    if (x < first_column && x + width > first_column) {
++        width = x + width - first_column;
++        x = first_column;
+@@ -205,3 +245,3
+- b9af176e3cad266a
+- edda178d2077cb52
+- 43669f495e2bf27e
++    if (y < first_row + 1) {
++        height += (y - first_row) >> 1;
++        y = first_row;
+@@ -210,3 +250,6
+- 72d3b7c1deebe563
+- 93fefbfa0c89db29
+- 51b8cb1409eae612
++    // pt4-p3smear: the strips are laid in the blender, 640 columns wide ("#blender#640#..."), which retail's frame bound kept every
++    // shimmer within; a wider view's bound does not (a torch by the camera on a 32:9 view spans 1400 columns, and the strips past the
++    // blender's edge came back as one smeared column), so the shimmer keeps the blender's 639 about the flame's middle.
++    if (width > 639) {
++        x += (width - 639) / 2;
++        width = 639;

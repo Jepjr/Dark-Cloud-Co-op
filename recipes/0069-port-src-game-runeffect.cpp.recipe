@@ -1,0 +1,56 @@
+# port/src/game/runeffect.cpp from Chronicle's port/src/game/runeffect.cpp (build\sync-from-coop.ps1). Chronicle's lines appear only as hashes.
+target port/src/game/runeffect.cpp
+base port/src/game/runeffect.cpp
+from fbbda9ee6b01b710eb323f5dffe2fe3558a4e85b
+to c0e2d70e6a9b754ca23ad1336c9917f8eb1cd620
+@@ -9,0 +10,1
++#include <cstdio>
+@@ -20,0 +22,5
++const char *TestEnv(const char *name); // coop: netplay (coop/coop_core.cpp)
++namespace coop {
++bool Mutated(const char *feature); // coop: the twins' switch (coop/coop_core.cpp)
++}
++
+@@ -24,0 +31,17
++// pt4-p3smear (Jep's playtest 4 #14, 12-02: "textures are rendering weird when they move the camera around" on player 3's wide
++// pane): retail bounds a fire's heat shimmer by the PS2's frame, columns 0 to 639 (CFireOmni::DrawRaster's rect, the strips'
++// samples here). The port's widened view draws torches past that frame (logical x below 0 or past 640; a 32:9 pane shows 533
++// logical columns on each side), and there a strip sampled a reversed, squeezed span ending at 0 or 639 and drew it over the
++// torch's own: the wall smeared into vertical streaks, ghosts of the flame. The bound is the view's own visible columns
++// (VisibleLogicalRect: 0 to 639 on a 4:3 view, as retail), and its first row (0 but on a view taller than 4:3, whose rows above the
++// frame the shimmer kept out). DC_COOP_MUTATE=raster_frame_640 (twin): the frame's 0 to 639 and row 0, as before.
++void ShimmerColumns(int &left, int &right, int *top) {
++    const gfx::LogicalRect visible = gfx::VisibleLogicalRect(gfx::CurrentRenderTarget());
++    const bool             frame = coop::Mutated("raster_frame_640") || !(visible.w > 0.0f) || !(visible.h > 0.0f);
++    left = frame ? 0 : static_cast<int>(std::ceil(visible.x));
++    right = frame ? 639 : static_cast<int>(std::floor(visible.x + visible.w)) - 1;
++    if (top != nullptr) {
++        *top = frame ? 0 : std::min(0, static_cast<int>(std::ceil(visible.y)));
++    }
++}
++
+@@ -189,0 +213,7
++    int first_column = 0;
++    int last_column = 639;
++    ShimmerColumns(first_column, last_column, nullptr); // pt4-p3smear: the view's columns (the frame's, before the target is bound)
++    const gfx::LogicalRect view = gfx::VisibleLogicalRect(gfx::CurrentRenderTarget()); // (DC_TEST_FIRE_RASTER's, the twin's too)
++    const int              view_left = static_cast<int>(std::ceil(view.x));
++    const int              view_right = static_cast<int>(std::floor(view.x + view.w));
++    int squeezed = 0; // (DC_TEST_FIRE_RASTER: the strips that sampled under half their width, or backwards)
+@@ -226,2 +256,3
+- f38ea3002f282eca
+- 19e1a46b1c1e87d4
++            const int left = std::max((source.x << 4) + offset, first_column * 16);
++            const int right = std::min(offset + ((source.x + source.width) << 4), last_column * 16);
++            squeezed += 2 * (right - left) < 16 * source.width ? 1 : 0;
+@@ -247,0 +279,10
++        // pt4-p3smear test hook (DC_TEST_FIRE_RASTER=1): each shimmer's columns, the view's, and its strips that sampled under half
++        // their width (the smear)
++        if (static const bool trace = TestEnv("DC_TEST_FIRE_RASTER") != nullptr; trace) {
++            std::fprintf(stderr, "fire-raster: columns %d..%d of the view's %d..%d, %s, strips %zu squeezed %d\n", source.x,
++                         source.x + source.width, view_left, view_right,
++                         source.x + source.width <= view_left || source.x >= view_right ? "out of the view"
++                         : source.x < 0 || source.x + source.width > 640                    ? "past the frame"
++                                                                                             : "in the frame",
++                         strips.size() / 4, squeezed);
++        }
