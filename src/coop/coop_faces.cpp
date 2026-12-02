@@ -138,7 +138,6 @@ struct Kit {
     u_long        plate_tex0 = 0, sheet_tex0 = 0, look_tex0 = 0;
     int           slots_seen = -1; // the table's slots in use when it found nothing (tried again when that changes)
     const char   *failed = nullptr; // v03pt-b: why its member's build last failed (nullptr: built, or no member's plate)
-    int           retry = 0;        // v03pt-b: draws since then (a failed member's build is tried again every kRetryDraws)
     CTextureAnime anime;
     CTexAnimeData records[kRecords];
     int           count = 0;
@@ -401,20 +400,15 @@ void SceneFaceKept(const Kit &kit) {
 
 // The body's face kit, built in its block: which member's plate the block holds, the member's sheet beside it (loaded there when
 // the block has none; a fisher's looks' own sheet too), the records, the blink on.
-// v03pt-b (Jep's playtest 1 report 2, "ruby isnt blinking", indoors; the classes review's lead): a member's build that failed was
-// tried again only when the texture table's count of slots in use changed, so a load that freed and filled as many slots as it
-// took (a room's) left the face still for good, and said nothing. Now its why is said (on every build, test or not: a player's
-// log shows it) and the build is tried again every kRetryDraws draws as well. DC_COOP_MUTATE=faces_retry_slots_only (twin):
-// only on a count change, as before.
-constexpr int kRetryDraws = 60;
-
+// v03pt-b (Jep's playtest 1 report 2, "ruby isnt blinking", indoors): a member's build that fails says why, on every build (a player's log
+// shows it). coop-wr-faces (week review 12-02): a failed build is an error to fix at its cause (its real case was DCO-536, a sheet's lost
+// identity), never tried again on a timer, which only hid the next one behind a line; it is built again when its block's table changes.
 void Failed(Kit &kit, const char *whose, const char *why) {
     if (kit.failed != why) {
-        std::fprintf(stderr, "coop-faces: p%d %s (member %d) face kit not built in block %d: %s (tried again in %d draws), link tick %lld\n", coop::LinkPlayer().n(),
-                     whose, kit.member, kit.block, why, kRetryDraws, (long long) NetplayLinkTick());
+        std::fprintf(stderr, "coop-faces: p%d %s (member %d) face kit not built in block %d: %s (an error), link tick %lld\n", coop::LinkPlayer().n(),
+                     whose, kit.member, kit.block, why, (long long) NetplayLinkTick());
     }
     kit.failed = why;
-    kit.retry = 0;
 }
 
 void Build(Kit &kit, bool fisher, const char *whose) {
@@ -438,11 +432,8 @@ void Build(Kit &kit, bool fisher, const char *whose) {
     const MemberCache &cache = g_cache[kit.member];
     const bool         looks = fisher && face.look_sheet != nullptr && cache.look_sheet.img != nullptr;
 
-    // (v03pt-b test hook DC_COOP_TEST_FACES_FAIL=K: every build fails here before link tick K, the room long still after)
-    static const long long fail_until = TestEnvInt("DC_COOP_TEST_FACES_FAIL", 0);
-    const bool             fail_for_test = fail_until > 0 && NetplayLinkTick() < fail_until;
-
-    if (fail_for_test || !SheetIn(face.sheet, cache.sheet, kit.block, in_use, whose, kit.member) ||
+    // (coop-wr-faces twin DC_COOP_MUTATE=faces_sheet_left_out: the member's sheet never laid in the block, so every build fails at it)
+    if (Mutated("faces_sheet_left_out") || !SheetIn(face.sheet, cache.sheet, kit.block, in_use, whose, kit.member) ||
         (looks && !SheetIn(face.look_sheet, cache.look_sheet, kit.block, SlotsInUse(), whose, kit.member))) {
         Failed(kit, whose, "its sheet is not in the block");
         kit.member = -1;
@@ -738,9 +729,7 @@ void FacesDraw(CCharacter *body, int block, int fisher, const char *whose) {
     // (first draw, or its block was built again: a new floor, a member swap, a state set's texture rebuild, a fishing model loaded)
     const bool wants_looks = real >= 0 && kit->member >= 0 && kFaces[kit->member].look_sheet != nullptr && !kit->looks;
 
-    const bool retry = kit->member < 0 && kit->failed != nullptr && ++kit->retry >= kRetryDraws && !Mutated("faces_retry_slots_only");
-
-    if (kit->member >= 0 ? !StillThere(*kit) || wants_looks : kit->slots_seen != SlotsInUse() || retry) {
+    if (kit->member >= 0 ? !StillThere(*kit) || wants_looks : kit->slots_seen != SlotsInUse()) {
         Build(*kit, real >= 0, whose);
         kit->draws = 0;
     }
