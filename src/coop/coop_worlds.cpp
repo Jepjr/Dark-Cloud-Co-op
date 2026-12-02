@@ -199,6 +199,8 @@ enum What : std::int32_t {
                     // player hears (game.coop_revive_anywhere; 0 its floor alone), c dungeon, d floor. A notice only, as kWhatNotice
     kWhatMember = 24, // G11b: a player's member changed in the sender's world while a player is apart from it: a the player (1-6), b its member
                       // (MemberWordsTick). State: linked, by the group's lockstep (SetPick); apart, the heard word (MembersHeard)
+    kWhatGive = 25, // pt4-sendlist: an item sent to a player in another world: a the receiver (+ 8: sent back, its bag was full), b the item, c its
+                    // uses, d the sender. State: the receiver's world puts it (coop::InventoryGiveHeard); every other world leaves it
 };
 
 // coop-forcefloor: kWhatCall's b for a fenced floor's call: kForceCallBase + the caller's member (0 a story call, 1 a withdrawal);
@@ -3682,7 +3684,7 @@ const char *FlagName(std::int32_t kind, std::int32_t flag, std::int32_t map, cha
 // arrival's gather) and a save's load are a pair's alone for now: kept from groups.
 bool FannedWhat(std::int32_t what) {
     return what == kWhatFlag || what == kWhatAtla || what == kWhatFloor || what == kWhatParty || what == kWhatGate || what == kWhatUra || what == kWhatGain ||
-           what == kWhatNotice || what == kWhatHelp || what == kWhatRevive || what == kWhatMember;
+           what == kWhatNotice || what == kWhatHelp || what == kWhatRevive || what == kWhatMember || what == kWhatGive;
 }
 
 constexpr std::uint8_t PlayerBit(int player) {
@@ -3831,6 +3833,9 @@ void QueueProgressExcept(int except, std::int32_t what, std::int32_t a, std::int
                      Self(), a, b != 0 ? "every player hears" : "its floor hears", c, d, ClockMs());
     } else if (what == kWhatRevive) {
         std::fprintf(stderr, "worlds: progress %u for player %d: player %d's Revival Powder for player %d (clock %lld ms)\n", progress.id, to, b, a, ClockMs());
+    } else if (what == kWhatGive) {
+        std::fprintf(stderr, "worlds: progress %u for player %d: player %d's item %d (uses %d) for player %d%s (clock %lld ms)\n", progress.id, to, d, b, c,
+                     a & 7, (a & 8) != 0 ? ", sent back" : "", ClockMs());
     } else if (what == kWhatHelp) {
         std::fprintf(stderr, "worlds: progress %u for player %d: player %d calls for help (%s, dungeon %d floor %d) (clock %lld ms)\n", progress.id, to,
                      a & 15, b != 0 ? "every player hears" : "its floor hears", c, d, ClockMs());
@@ -4034,6 +4039,9 @@ const char *ApplyProgress(const std::int32_t delta[5]) {
     } else if (delta[0] == kWhatRevive) {
         coop::DeathMenuReviveFromApart(delta[1], delta[2]);
         std::snprintf(line, sizeof line, "applied: player %d's Revival Powder for player %d", delta[2], delta[1]);
+    } else if (delta[0] == kWhatGive) {
+        std::snprintf(line, sizeof line, "applied: player %d's item %d for player %d: %s", delta[4], delta[2], delta[1] & 7,
+                      coop::InventoryGiveHeard(delta[1] & 7, delta[2], delta[3], delta[4], (delta[1] & 8) != 0));
     } else if (delta[0] == kWhatHelp) {
         std::snprintf(line, sizeof line, "applied: player %d's call for help (a notice only)", delta[1] & 15);
     } else if (delta[0] == kWhatMember && delta[1] >= 1 && delta[1] <= coop::kMaxPlayers && delta[2] >= 0 && delta[2] < 6) {
@@ -11862,6 +11870,15 @@ void CoopWorldsReviveSend(int downed, int reviver) {
         return;
     }
     QueueProgress(kWhatRevive, downed, reviver, 0, 0);
+}
+
+// pt4-sendlist: an item for a player in another world (kWhatGive, state: put by its world).
+bool CoopWorldsGiveSend(int receiver, int item, int uses, int sender, bool back) {
+    if (!On() || MyRole() == LinkRole::None || CatchupUnderWay()) {
+        return false;
+    }
+    QueueProgress(kWhatGive, receiver | (back ? 8 : 0), item, uses, sender);
+    return true;
 }
 
 int CoopWorldsPeerMember() {

@@ -852,6 +852,7 @@ int BagCount(int item) {
 // DC_COOP_MUTATE=send_two_names (twin): the two-name table's words, as before.
 namespace {
 int SendReceiver(int sender);
+bool Elsewhere(int player);
 } // namespace
 
 Send SendItem(int from, int item) {
@@ -888,6 +889,21 @@ Send SendItem(int from, int item) {
         SndSePlay(MENU_SOUND_REFUSE, -1, 0);
         std::printf("coop-inv: send P%d->P%d item %d refused: none to send\n", from, to, item);
         return Send::kNone;
+    }
+
+    // pt4-sendlist: a receiver in another world: the item leaves for its world (kWhatGive), which puts it or sends it back.
+    if (Elsewhere(to)) {
+        const int uses = Take(source, source_vol, item, from == 1);
+
+        if (!CoopWorldsGiveSend(to, item, uses < 0 ? ItemDataToHaveCopy(item) : uses, from, false)) {
+            Put(source, item, uses < 0 ? ItemDataToHaveCopy(item) : uses); // (none can go now: kept)
+            SndSePlay(MENU_SOUND_REFUSE, -1, 0);
+            return Send::kNone;
+        }
+        SndSePlay(SE_ITEM_GET, -1, 0);
+        Notice("Sent " + Name(item) + " to " + to_name);
+        std::printf("coop-inv: send P%d->P%d item %d at link tick %lld: on its way to another world\n", from, to, item, (long long) NetplayLinkTick());
+        return Send::kSent;
     }
 
     // A full bag refuses before anything leaves the sender (the invfull twin skips the check).
@@ -971,29 +987,70 @@ ITEM_PACK *PlayerPack(CUserStatus *status, int player) {
     return bag != nullptr ? &bag->pack : nullptr;
 }
 
-// Who a player's send goes to with two players: the other one. (An old command with no receiver: the sendguard_poke twin.)
+int SessionPlayers(int out[kMaxPlayers]);
+
+// Who a player's send goes to with no list (two players; the field's Select with Square; an old command with no receiver: the sendguard_poke
+// twin): player 1, and player 1's the lowest other player in the game (pt4-sendlist: was player 2 by number, there or not).
+// DC_COOP_MUTATE=session_lockstep_only (twin): player 2's, as before.
 int SendReceiver(int sender) {
-    return sender == 1 ? 2 : 1;
+    int       players[kMaxPlayers];
+    const int count = SessionPlayers(players);
+
+    // (one in this copy's world first, alike on every copy of it: the field's send is decided in the lockstep)
+    for (int pass = 0; pass < 2 && sender == 1 && !Mutated("session_lockstep_only"); pass++) {
+        for (int i = 0; i < count; i++) {
+            if (players[i] != 1 && (pass == 1 || !Elsewhere(players[i]))) {
+                return players[i];
+            }
+        }
+    }
+    return sender == 1 ? 2 : 1; // pair: no other player listed (the old rule)
+}
+
+// pt4-sendlist: player plays in another world than this copy's (apart: not in this lockstep, not a test seat this copy plays): a send to it
+// goes to its world (kWhatGive), which puts it, as a revive from apart does; this copy's view of its bag is not written. Before, the send wrote
+// that view, which the apart slot sync carries for players 1 and 2 alone (a later player's bag only from its own copy): player 1's send to
+// player 3 apart never reached player 3. DC_COOP_MUTATE=give_elsewhere_mirror (twin): written here, as before.
+bool Elsewhere(int player) {
+    return (NetplayLinkUp() || CoopWorldsApart()) && coop::LinkPlayer() != coop::PlayerNum{player} && !NetplayCopyPlays(player) && !NetplaySeatInSession(player) &&
+           !Mutated("give_elsewhere_mirror");
 }
 
 // coop-sendtarget's test seat, coop-six's seats too: DC_COOP_TEST_SEATS (netplay.cpp's one reading of it). A seat N of 3-6 is in
 // the session played ("N=1": a body and pads) or listed ("N=Name[:full]": a bag of the party's size, empty or full of Bread, and
 // that name), on every copy alike: its bag (g_more, save6) and its row in the send list are what a linked player's would be.
 
-// coop-sendtarget (Jep 11-18, design for three): the players in the session by number, 1 up. Players 1 and 2 are the link's two
-// copies (a send went to the other bag whether or not she was linked, and still does); a player past them is in it when the link
-// carries one (not yet: the test seat stands in for player 3).
+// coop-sendtarget (Jep 11-18, design for three): the players in the session by number, 1 up. Unlinked and not apart, players 1 and 2
+// (one copy's two; a send went to the other bag whether or not she was linked). pt4-sendlist (Jep's playtest 4 #9): linked or apart, every
+// player in the game wherever it plays (NetplayPlayerInGame: this lockstep, or apart in a group of its own), the same list on every copy,
+// and every test seat. It was players 1 and 2 by number and 3-6 only in this copy's lockstep: player 1 apart from the joiners' group listed
+// player 2 alone ("Send to P2."), the joiners all three. DC_COOP_MUTATE=session_lockstep_only (twin): as before.
 int SessionPlayers(int out[kMaxPlayers]) {
-    int count = 0;
+    int        count = 0;
+    const bool game = (NetplayLinkUp() || CoopWorldsApart()) && !Mutated("session_lockstep_only");
 
-    out[count++] = 1;
-    out[count++] = 2;
-    // coop-six: every test seat in the session; coop-six5 (M5): and every player 3-6 with a copy of its own in the lockstep (a star copy).
-    // DC_COOP_MUTATE=session_seats_only (twin): the test seats alone, as before.
-    for (int p = 3; p <= kMaxPlayers; p++) {
-        if (NetplaySeatInSession(p) || (NetplayCopyPlays(p) && !Mutated("session_seats_only"))) {
+    for (int p = 1; p <= kMaxPlayers; p++) {
+        // coop-six: every test seat in the session; coop-six5 (M5): and every player 3-6 with a copy of its own in the lockstep (a star copy).
+        // DC_COOP_MUTATE=session_seats_only (twin): the test seats alone, as before.
+        const bool before = NetplayPlayerHasPort(p) || NetplaySeatInSession(p) || (NetplayCopyPlays(p) && !Mutated("session_seats_only")); // (unlinked: the game's two ports)
+
+        const bool joined = NetplayPlayerInGame(p) && (NetplayPlayerHasPort(p) || !Mutated("session_seats_only")); // (its twin: players past the ports none)
+
+        if (game ? joined || NetplaySeatInSession(p) : before) {
             out[count++] = p;
         }
+    }
+    // (said as it changes, the rows' numbers: every copy's list of the players in the game)
+    static std::string said;
+    std::string        line;
+
+    COOP_TEST_TRACE_RESET(said, std::string());
+    for (int i = 0; i < count; i++) {
+        line += " " + std::to_string(out[i]);
+    }
+    if (line != said) {
+        said = line;
+        std::fprintf(stderr, "coop-inv: the players in the game on this copy:%s\n", line.c_str());
     }
     return count;
 }
@@ -1048,11 +1105,12 @@ ITEM_PACK *ReceiverPack(int receiver) {
 bool SendTo(ITEM_PACK *pack, int slot, int item, int receiver) {
     ITEM_PACK *other = ReceiverPack(receiver);
     const bool local = (FullMenuRunsLocalFor(coop::LinkPlayer().n()) || CoopTownMenuRunsLocalHere(coop::LinkPlayer().n())) && !Mutated("bagsend_here");
+    const bool elsewhere = Elsewhere(receiver); // (pt4-sendlist: its own world decides its room, kWhatGive)
 
     // A full bag refuses before anything leaves the sender, as retail's pickup does (CDngStatusData::CheckItemGet: the bag's
     // count against its room, whatever it already holds of the item). Said in the menu's own help box (coop-sendguard: the
     // caption under the other bar drew over the game's menu; DC_COOP_MUTATE=sendguard_caption, twin: the caption, as before).
-    if (!HasRoom(*other)) {
+    if (!elsewhere && !HasRoom(*other)) {
         if (Mutated("sendguard_caption")) {
             Notice("The other bag is full");
         } else {
@@ -1095,6 +1153,15 @@ bool SendTo(ITEM_PACK *pack, int slot, int item, int receiver) {
             g_give_slot = slot;
         }
         std::printf("coop-inv: bag screen send item %d (uses %d) from slot %d at tick %d: on its way to player %d\n", item, volume, slot, g_ticks, receiver);
+    } else if (elsewhere) {
+        if (!CoopWorldsGiveSend(receiver, item, volume, StatusPackPlayer(), false)) {
+            std::printf("coop-inv: bag screen send item %d refused: player %d's world cannot be reached now\n", item, receiver);
+            return false;
+        }
+        pack->item[slot] = -1;
+        pack->item_vol[slot] = 0;
+        std::printf("coop-inv: bag screen send item %d (uses %d) from slot %d at tick %d: on its way to player %d in another world\n", item, volume, slot,
+                    g_ticks, receiver);
     } else {
         Put(*other, item, volume);
         pack->item[slot] = -1;
@@ -1126,7 +1193,7 @@ SendList g_list;
 COOP_LOCAL(g_list, "the send list on the menu's copy alone (draw and menu state; the send is a command)");
 
 bool RowFull(int player) {
-    return !HasRoom(*ReceiverPack(player));
+    return !Elsewhere(player) && !HasRoom(*ReceiverPack(player)); // (pt4-sendlist: a player in another world: its world says, kWhatGive)
 }
 
 void ListClose(const char *why) {
@@ -1234,6 +1301,22 @@ int BagScreenTargetsStep(int pressed, int *sound) {
     return 1;
 }
 
+const char *InventoryGiveHeard(int receiver, int item, int uses, int sender, bool back) {
+    CUserStatus *status = SendStatus();
+    ITEM_PACK   *to = status != nullptr && OwnBags() && receiver >= 1 && receiver <= kMaxPlayers ? PlayerPack(status, receiver) : nullptr;
+    const char  *how = to == nullptr        ? "no bag for it here"
+                       : Elsewhere(receiver) ? "not this world's player: its own world puts it"
+                       : Put(*to, item, uses) ? (back ? "back in the sender's bag" : "put in its bag")
+                       : back                 ? "lost: the sender's bag is full too"
+                       : CoopWorldsGiveSend(sender, item, uses, receiver, true) ? "its bag is full: sent back"
+                                                                                : "lost: its bag is full and the sender's world cannot be reached";
+
+    std::printf("coop-inv: player %d's item %d (uses %d) from another world for player %d on this copy: %s; P%d holds %d\n", sender, item, uses, receiver,
+                how, receiver, to != nullptr ? Held(*to, item) : -1);
+    std::fflush(stdout);
+    return how;
+}
+
 bool BagScreenTargetsOpen() {
     return g_list.open;
 }
@@ -1279,9 +1362,17 @@ void InventoryApplyGive(int player, const NetCommand &command, std::int64_t tick
         return;
     }
 
-    const char *why = slot >= from->num || slot >= 103 || from->item[slot] != item ? "the slot no longer holds it" : !HasRoom(*to) ? "the bag is full" : nullptr;
+    // pt4-sendlist: a receiver in another world: the item leaves the slot for its world (kWhatGive), which puts it or sends it back
+    const bool elsewhere = Elsewhere(receiver);
+    const char *why = slot >= from->num || slot >= 103 || from->item[slot] != item ? "the slot no longer holds it"
+                      : elsewhere                                                  ? (CoopWorldsGiveSend(receiver, item, from->item_vol[slot], player, false) ? nullptr : "its world cannot be reached now")
+                      : !HasRoom(*to)                                              ? "the bag is full"
+                                                                                   : nullptr;
 
-    if (why == nullptr) {
+    if (why == nullptr && elsewhere) {
+        from->item[slot] = -1;
+        from->item_vol[slot] = 0;
+    } else if (why == nullptr) {
         const int uses = from->item_vol[slot];
 
         from->item[slot] = -1;
@@ -1291,7 +1382,7 @@ void InventoryApplyGive(int player, const NetCommand &command, std::int64_t tick
         SoundOwner sound(player);
 
         SndSePlay(MENU_SOUND_REFUSE, -1, 0);
-        if (HasRoom(*to) == false) {
+        if (!elsewhere && HasRoom(*to) == false) {
             SayFull(receiver, slot);
         }
     }
@@ -1508,7 +1599,7 @@ bool BagScreenHelp(ClsMes &mes, int retail_id) {
     const bool    key = glyphs::Find(glyphs::Button::Select, image) && image.key;
     // Who it goes to (Jep, 2026-10-24: "more descriptive like send to P2/P1"): the bag shown is the menu's owner's, the
     // game's pack, which holds player 2's while her menu or her copy apart has swapped it in (each swap flips it).
-    const int to = StatusPackPlayer() != 1 ? 1 : 2;
+    const int to = SendReceiver(StatusPackPlayer()); // (pt4-sendlist: the other player in the game, not player 2 by number)
     // coop-sendguard: a send refused for a full bag says so on the Send line, in this window, until the cursor moves (as the
     // help follows the cursor); counted per frame drawn, on stderr as it starts and ends (the tests' numbers).
     if (g_full_to != 0 && (ItemMenuMode.board.cursor != g_full_cursor || full_frames >= kFullFrames)) {
@@ -3093,6 +3184,9 @@ void BagSizeTestTick() {
             if (std::sscanf(item.c_str(), "%*d:%d", &id) == 1) {
                 const ITEM_PACK &p1 = *PlayerPack(status, 1);
                 const ITEM_PACK &p2 = *PlayerPack(status, 2);
+                int              listed[kMaxPlayers];
+
+                SessionPlayers(listed); // (pt4-sendlist: this copy says its list of the players in the game)
 
                 std::fprintf(stderr, "coop-inv: test: at link tick %lld (player %d's copy) item %d: P1 holds %d (%d/%d), P2 holds %d (%d/%d)\n", now,
                              coop::LinkPlayer().n(), id, Held(p1, id), Carried(p1), p1.num, Held(p2, id), Carried(p2), p2.num);

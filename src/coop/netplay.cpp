@@ -3500,6 +3500,22 @@ bool NetplayCopyPlays(int player) {
     return g_link.up && player >= 1 && player <= coop::kMaxPlayers && (CopiesAt(g_link.tick) & CopyBit(player)) != 0;
 }
 
+// pt4-sendlist (Jep's playtest 4 #9: player 1 apart from the joiners' group could send to player 2 alone, the joiners to everyone): player is
+// in this game wherever it plays, on every copy alike: its copy in this lockstep, or a player of this link (its profile name, every copy's by
+// kCmdProfileName and the state set; the host, player 1; this copy's own and its link's other end; the host's joiners apart, and the host-less group it relays) not gone (MembersGone: a quit, a leave or
+// a drop, on its tick on every copy). A player apart, in a group of its own, is in it. Was read as "in this copy's lockstep" (NetplayCopyPlays).
+bool NetplayPlayerInGame(int player) {
+    if (player < 1 || player > coop::kMaxPlayers) {
+        return false;
+    }
+    if (NetplayCopyPlays(player)) {
+        return true;
+    }
+    return (MembersGone() & CopyBit(player)) == 0 && (player == 1 || player == (int) g_link.player || player == g_link.peers[0].player ||
+                                                       ((NetplayApartFromHost() | g_link.hostless) & CopyBit(player)) != 0 ||
+                                                       g_player_names[player - 1][0] != '\0');
+}
+
 std::int32_t NetplayPlayerSteer(int player) {
     if (!g_link.up || player < 1 || player > coop::kMaxPlayers) {
         return kInputNoSteer;

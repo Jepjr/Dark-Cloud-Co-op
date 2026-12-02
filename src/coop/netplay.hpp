@@ -151,6 +151,8 @@ bool NetplayCopyMakesPad(int player);
 std::int32_t NetplayPlayerSteer(int player);
 // coop-six5 (M5): player p (3-6) has a copy of its own in the lockstep (a star copy), not a test seat played by copy 1 or 2.
 bool         NetplayCopyPlays(int player);
+// pt4-sendlist: player is in this game wherever it plays (this lockstep, or apart in a group of its own), alike on every copy; not gone.
+bool         NetplayPlayerInGame(int player);
 // coop-six5: player p reads one of the game's own pad ports (the PS2's two, R2), so its pad and steer come by port; the players past them
 // by their number (NetplayPlayerPad, NetplayPlayerSteer).
 bool         NetplayPlayerHasPort(int player);

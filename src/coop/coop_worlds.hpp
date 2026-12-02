@@ -261,6 +261,8 @@ void CoopWorldsPickupNotice(int item, bool everyone);
 void CoopWorldsHelpCall(int caller, int member, int count, bool anywhere);
 // coop-downrevive: a Revival Powder from this copy's player for downed player apart (revive from anywhere).
 void CoopWorldsReviveSend(int downed, int reviver);
+// pt4-sendlist: an item from sender for a player in another world (back: returned to its sender, the receiver's bag full).
+bool CoopWorldsGiveSend(int receiver, int item, int uses, int sender, bool back); // (false: none can go now)
 
 // coop-readyscreen: whether player (1 up) is asked an item scene's question beside the running game now (coop-samevote: the one question
 // beside the game; a gate's went with the gate picker).

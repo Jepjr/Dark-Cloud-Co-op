@@ -237,6 +237,9 @@ void BagScreenTargetsClose(const char *why);
 // this applies on every copy on its tick; it logs "coop-inv: player N's send of item ... at link tick T". DC_COOP_MUTATE=
 // bagsend_here (twin): the owner's copy puts it at once, alone (Jep's 11-04 pack 8 desync).
 void InventoryApplyGive(int player, const NetCommand &command, std::int64_t tick);
+// pt4-sendlist: an item sent to receiver from a player in another world (coop_worlds' kWhatGive), on every copy of the world it came to: put
+// in receiver's bag when receiver plays in this world (full: back to the sender, the same way), else left to its own world. Says what it did.
+const char *InventoryGiveHeard(int receiver, int item, int uses, int sender, bool back);
 
 // The bag screen's help box (ItemMenuMainKey picks the text, ItemMenuModeDraw draws the box): on the Items page,
 // retail's text (system message 0xB5, "{square} Organize." / "{triangle} To active item.") with a third line,
