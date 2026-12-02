@@ -14,6 +14,7 @@
 
 #include "coop/coop_camtest.hpp"
 #include "coop/coop_core.hpp"
+#include "coop/coop_whereis.hpp" // coop-splittick: WhereHousesWarm
 #include "coop/netplay.hpp"
 #include "app/gameloop.hpp"
 #include "platform/config.hpp"
@@ -198,6 +199,7 @@ void CoopAreaCardOff(int ticks) {
 }
 
 void CoopAreaCardLoaded() {
+    coop::WhereHousesWarm(); // coop-splittick: the party rows' house names built in the load (once a language), never on a draw
     CoopLoadNoteLoadRan(); // coop-dunload: this tick ran a zone load
     if (g_card.load_at < 0 || g_card.loaded_at >= 0) {
         return;

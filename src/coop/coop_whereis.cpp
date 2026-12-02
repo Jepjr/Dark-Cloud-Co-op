@@ -104,14 +104,22 @@ std::unique_ptr<char[]> ReadWhole(const char *path, std::size_t cap, int *got) {
     return buffer;
 }
 
-std::vector<HouseName> &Houses() {
-    static std::vector<HouseName> houses;
-    static bool                   built = false;
+// coop-splittick (playtest 4: players 2 and 3 stood 8-9 frames on the split tick when player 1 went into a house): the table is built
+// in a mode's load (WhereHousesWarm), never on a draw: built on the rows' first draw of a player in a house it opened 7 data files on
+// the game thread mid-play, 33-45 ms. Built again only when the language changed (the Options' language takes hold at a load).
+struct HouseTable {
+    std::vector<HouseName> houses;
+    bool                   built = false;
+    int                    language = -1; // (LanguageCode it was built in)
+};
 
-    if (built) {
-        return houses;
-    }
-    built = true;
+HouseTable &Table() {
+    static HouseTable table;
+    return table;
+}
+
+void BuildHouses(std::vector<HouseName> &houses) {
+    houses.clear();
 
     // The villagers' names (the mayor's room): editsys.bin; the Georama's part names: atrames.bin in the menu pack of the
     // game's language (the dir a_eng here). coop-loadbase: each read into a buffer of its own file's size (34 KB, 0.6 MB), not
@@ -205,7 +213,30 @@ std::vector<HouseName> &Houses() {
             }
         }
     }
-    return houses;
+}
+
+double MsSince(std::chrono::steady_clock::time_point began) {
+    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count();
+}
+
+void Build(HouseTable &table, const char *where) {
+    const auto began = std::chrono::steady_clock::now();
+
+    BuildHouses(table.houses);
+    table.built = true;
+    table.language = LanguageCode;
+    std::fprintf(stderr, "coop-whereis: the house names built %s (language %d, %zu rooms, %.1f ms)\n", where, (int) LanguageCode,
+                 table.houses.size(), MsSince(began));
+}
+
+// The table as a load built it. A draw builds it only when no load has (DC_COOP_MUTATE=houses_on_draw, the twin: as before).
+const std::vector<HouseName> &Houses() {
+    HouseTable &table = Table();
+
+    if (!table.built) {
+        Build(table, "on a draw");
+    }
+    return table.houses;
 }
 
 // coop-six5 U6 (Jep 11-22: "the text for my house should read toans house or whatever toan was named in the save"): a name the game words
@@ -364,6 +395,16 @@ const char *GameDungeonName(int map) {
                                           "Demon Shaft"};
 
     return map >= 0 && map < 7 ? kNames[map] : CoopWorldsDungeonName(map);
+}
+
+// coop-splittick: at each mode's load (coop_boot's CoopAreaCardLoaded, every copy, players 1-6 alike).
+void WhereHousesWarm() {
+    HouseTable &table = Table();
+
+    if (Mutated("houses_on_draw") || (table.built && table.language == LanguageCode)) {
+        return;
+    }
+    Build(table, "in a load");
 }
 
 // coop-six5 U6 test hook (DC_COOP_TEST_FLOORWORDS): every house's name as the rows write it, once.

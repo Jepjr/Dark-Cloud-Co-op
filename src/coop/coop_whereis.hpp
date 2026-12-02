@@ -54,6 +54,7 @@ void WhereText(const Where &where, char *out, std::size_t size);
 void WhereShort(const Where &where, char *out, std::size_t size);
 const char *GameDungeonName(int map); // the dungeon's name as the game writes it ("Sun & Moon Temple")
 void FloorWords(int dungeon, int floor, char *out, std::size_t size);
+void WhereHousesWarm();   // coop-splittick: the house names built in a mode's load (rebuilt only for a new language), never on a draw
 void WhereHousesForTest(); // coop-six5 U6 (DC_COOP_TEST_FLOORWORDS): every house's name as the rows write it
 
 // One line of the list: whose (1 up), its words, its colour.
