@@ -2,7 +2,7 @@
 target port/src/game/texture.cpp
 base port/src/game/texture.cpp
 from 282d41fa74098da9fe3afc9aff089b813796e0f3
-to bd7b6d730a1dc44e284481edcaca43aba6e983b5
+to d5cf9166b11beeef9c5d6881af46daf3f9de27eb
 @@ -7,0 +8,1
 +#include <chrono>
 @@ -27,0 +29,3
@@ -157,7 +157,7 @@ to bd7b6d730a1dc44e284481edcaca43aba6e983b5
 +    tex->clut = reinterpret_cast<u_int *>(clut);
 +    tex->swizzled = 0;
 +    g_port_texture_swizzled[tex - manager.textures] = 0;
-@@ -841,0 +976,420
+@@ -841,0 +976,422
 +    // Jep (co-op), coop-floorjoin2: the load again, for the rebuild after a snapshot.
 +    RecordBakedSource(static_cast<int>(tex - textures), kTextureMadeBakedZ, name, *document, std::nullopt, 640, 0, -1, nullptr, 0);
 +}
@@ -213,7 +213,6 @@ to bd7b6d730a1dc44e284481edcaca43aba6e983b5
 +    PortTextureRebuildReport report;
 +    bool                     moved[kTextureCount] = {};
 +    int                      moved_from[kTextureCount]; // coop-texptr: this copy's entry a slot moved from by name (-1 none)
-+    bool                     placeholder[kTextureCount] = {}; // coop-texptr: a placeholder made for pixels the set did not carry
 +    std::fill(std::begin(moved_from), std::end(moved_from), -1);
 +
 +    // Whose pixels a slot's image pointers are: a block texture's sit in game memory, staged in the manager's own buffer
@@ -461,7 +460,6 @@ to bd7b6d730a1dc44e284481edcaca43aba6e983b5
 +            // coop-pt1108f: named in the log: a blank sheet here is a menu or a name box with no picture on this copy alone.
 +            std::fprintf(stderr, "texture: slot %d \"%s\" (block %d) is a placeholder on this copy after the state set (BANDAID: pixels not carried)\n", i,
 +                         tex.name, (int) tex.block);
-+            placeholder[i] = true;
 +            if (PortCreatePlaceholderAt(tbp, cbp, tex.name, tex.width, tex.height, tex.bpp, PortTextureOwner::Manager)) {
 +                report.targets++;
 +            } else {
@@ -517,8 +515,12 @@ to bd7b6d730a1dc44e284481edcaca43aba6e983b5
 +        for (int i = 0; i < kTextureCount && !keep_foreign; i++) {
 +            CTexture &tex = manager.textures[i];
 +
-+            if (tex.name[0] == 0 || (moved_from[i] < 0 && !placeholder[i])) {
-+                continue; // (made from pixels the set carried, from its record, or this copy's own: as the rebuild left it)
++            // coop-texptr-baked (flake triage 12-02, test_ingamelobby's row red since the tests took the players' baked data, 11-30): the
++            // slots rebuilt from this copy's baked documents (itempack, stayframe, quickchara, wepicon in Norune's biggest state) were
++            // passed over here as made from their record, so their image pointers stayed at the sender's heap: the wave-5 crash's reads,
++            // on the data every player has. Whatever made a slot, each pointer the set did not carry becomes this copy's own (below).
++            if (tex.name[0] == 0) {
++                continue;
 +            }
 +            const SlotBefore *own = moved_from[i] >= 0 ? &g_slots_before[moved_from[i]] : nullptr;
 +            const std::size_t pixels = static_cast<std::size_t>(tex.width) * tex.height * 4;
@@ -578,27 +580,27 @@ to bd7b6d730a1dc44e284481edcaca43aba6e983b5
 +        }
 +    }
 +    return report;
-@@ -915,1 +1469,1
+@@ -915,1 +1471,1
 - a651cb46efbc7041
 +    if (!TextureBlockValid(block)) { // Jep (co-op), coop-pt1108f
-@@ -924,1 +1478,1
+@@ -924,1 +1480,1
 - c4a1f432f37842e1
 +    if (!TextureBlockValid(block)) { // Jep (co-op), coop-pt1108f
-@@ -946,1 +1500,1
+@@ -946,1 +1502,1
 - a651cb46efbc7041
 +    if (!TextureBlockValid(block)) { // Jep (co-op), coop-pt1108f
-@@ -961,1 +1515,1
+@@ -961,1 +1517,1
 - b8457ad22b34988d
 +    if (block >= 0 && !TextureBlockValid(block)) { // Jep (co-op), coop-pt1108f
-@@ -969,0 +1524,1
+@@ -969,0 +1526,1
 +    static const bool texdup = std::getenv("DC_COOP_TEXDUP") != nullptr; // Jep (co-op), coop-texdup
-@@ -971,0 +1527,3
+@@ -971,0 +1529,3
 +            if (texdup && texture.name[0] != 0) {
 +                std::fprintf(stderr, "coop-texdup: delete block %d frees slot %d %s\n", block, (int) (&texture - textures), texture.name);
 +            }
-@@ -973,0 +1532,1
+@@ -973,0 +1534,1
 +            g_port_texture_source[&texture - textures].made = kTextureMadeOther; // Jep (co-op), coop-floorjoin2
-@@ -1118,0 +1678,12
+@@ -1118,0 +1680,12
 +    // Jep (co-op), coop-perftimers (tests, DC_COOP_TEST_LONGFRAMES): a table's load past 3 ms said, with its first entry's name (a
 +    // screen's first open, timed by numbers). The switch is read each time: no static here, the game's state set holds them.
 +    struct TableTimer {
@@ -611,7 +613,7 @@ to bd7b6d730a1dc44e284481edcaca43aba6e983b5
 +            }
 +        }
 +    } timed{table != nullptr ? table[0].name : nullptr};
-@@ -1134,0 +1706,18
+@@ -1134,0 +1708,18
 +// Jep (co-op), coop-texslots (texture.hpp): the table's slots named now, and the most named at once since the last reset.
 +int PortTextureSlotsUsed() {
 +    return SlotsNamed(TexManager);
