@@ -27,11 +27,13 @@ void SeatsRead() {
         from = comma == std::string::npos ? spec.size() : comma + 1;
         const std::size_t eq = entry.find('=');
         const int         seat = eq == std::string::npos ? 0 : std::atoi(entry.substr(0, eq).c_str());
-        if (seat < 3 || seat > coop::kMaxPlayers) {
+        // coop-a3-moonseat (same rules): a seat is any player no copy plays: player 2 too when the seat swap leaves it free
+        // (DC_NETPLAY_TEST_SEAT=3..6: the joiner plays that player, nobody player 2), a pair partner past 2 with player 2 a seat behind it.
+        if (seat < (TestEnvInt("DC_NETPLAY_TEST_SEAT", 0) >= 3 ? 2 : 3) || seat > coop::kMaxPlayers) {
             continue;
         }
         const std::string value = entry.substr(eq + 1);
-        if (!value.empty() && value[0] >= '1' && value[0] <= '2' && value.size() == 1) {
+        if (!value.empty() && value[0] >= '1' && value[0] <= '6' && value.size() == 1) {
             g_seats.owner[seat] = value[0] - '0';
             g_seats.on = true;
             std::snprintf(g_seats.name[seat], sizeof g_seats.name[seat], "Player %d", seat);
@@ -46,7 +48,7 @@ void SeatsRead() {
     if (g_seats.on) {
         std::string list;
 
-        for (int s = 3; s <= coop::kMaxPlayers; s++) {
+        for (int s = 2; s <= coop::kMaxPlayers; s++) { // (2: a seat only under the seat swap)
             if (g_seats.owner[s] != 0) {
                 list += " " + std::to_string(s) + " by player " + std::to_string(g_seats.owner[s]) + "'s copy";
             }
@@ -123,7 +125,7 @@ void SeatsFill(std::int64_t at) {
     if (!SeatsOn()) {
         return;
     }
-    for (int s = 3; s <= coop::kMaxPlayers; s++) {
+    for (int s = 2; s <= coop::kMaxPlayers; s++) { // (2: a seat only under the seat swap)
         if (g_seats.owner[s] == g_link.player.n()) {
             Slot &slot = g_seats.ring[s][at % kRing];
 
@@ -146,7 +148,7 @@ bool SeatsHave(std::int64_t tick) {
     if (!SeatsOn()) {
         return true;
     }
-    for (int s = 3; s <= coop::kMaxPlayers; s++) {
+    for (int s = 2; s <= coop::kMaxPlayers; s++) { // (2: a seat only under the seat swap)
         if (g_seats.owner[s] != 0 && g_seats.owner[s] != g_link.player.n() && g_seats.ring[s][tick % kRing].frame != tick) {
             return false;
         }
@@ -161,7 +163,7 @@ void SeatsTake(std::int64_t tick) {
     }
     std::string line;
 
-    for (int s = 3; s <= coop::kMaxPlayers; s++) {
+    for (int s = 2; s <= coop::kMaxPlayers; s++) { // (2: a seat only under the seat swap)
         if (g_seats.owner[s] == 0) {
             continue;
         }
@@ -200,7 +202,13 @@ std::uint32_t SeatsHash() {
             h = h * 31u + g_link.synced[p.slot()].left_y;
         }
     }
-    for (int s = 3; SeatsOn() && s <= coop::kMaxPlayers; s++) {
+    // (players 3-6 as ever, then player 2 when it is a seat (the seat swap's): a sum without it as before)
+    static constexpr int kOrder[] = {3, 4, 5, 6, 2};
+
+    for (const int s : kOrder) {
+        if (!SeatsOn() || (s == 2 && g_seats.owner[2] == 0)) {
+            break;
+        }
         const InputPadState &pad = g_link.synced[s - 1];
 
         h = h * 31u + (std::uint32_t) s;
@@ -552,7 +560,7 @@ void SeatsSend(const Packet &base, std::int64_t newest) {
     if (!SeatsOn()) {
         return;
     }
-    for (int s = 3; s <= coop::kMaxPlayers; s++) {
+    for (int s = 2; s <= coop::kMaxPlayers; s++) { // (2: a seat only under the seat swap)
         if (g_seats.owner[s] != g_link.player.n()) {
             continue;
         }
@@ -590,7 +598,10 @@ void SeatsSend(const Packet &base, std::int64_t newest) {
 bool SeatsReceive(const Packet &packet) {
     const int s = (int) packet.player;
 
-    if (s < 3 || s > coop::kMaxPlayers || !SeatsOn()) {
+    // coop-a3-moonseat: a packet of a player no test seat is (owner 0) is that player's own, not a seat's: the seat swap's joiner at 3
+    // sends under its own number, and the host dropped every one of them here as "a seat no copy plays" (both copies then waited on a pad
+    // for good). DC_NETPLAY_MUTATE=seats_drop_unlisted (twin): dropped, as before.
+    if (s < 2 || s > coop::kMaxPlayers || !SeatsOn() || (g_seats.owner[s] == 0 && !NetplayMutated("seats_drop_unlisted"))) {
         return false;
     }
     if (g_seats.owner[s] == 0 || g_seats.owner[s] == g_link.player.n()) {
@@ -1512,7 +1523,7 @@ void ReceivePass(std::chrono::steady_clock::time_point pass_from) {
         const bool relayed = (magic == kMagic || ((magic == kChunkMagic || magic == kAckMagic) && (g_link.hostless & CopyBit(coop::PlayerFromWire((int) player))) != 0)) &&
                              !g_link.player.host() && from == 0 && (int) player >= 2 && (int) player <= coop::kMaxPlayers &&
                              (int) player != g_link.player.n() && !(SeatsOn() && g_seats.owner[player] != 0);
-        if ((int) player != LinkPeerPlayer().n() && !relayed && !role_word && !(magic == kMagic && (int) player >= 3 && (int) player <= coop::kMaxPlayers &&
+        if ((int) player != LinkPeerPlayer().n() && !relayed && !role_word && !(magic == kMagic && (int) player >= 2 && (int) player <= coop::kMaxPlayers &&
                                                               SeatsOn() && g_seats.owner[player] != 0 && g_seats.owner[player] != g_link.player.n())) {
             continue;
         }

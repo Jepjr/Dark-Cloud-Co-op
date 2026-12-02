@@ -920,7 +920,7 @@ void CompareChecksum(std::int64_t frame, std::uint32_t theirs) {
             if (SeatsOn()) {
                 std::string bodies;
 
-                for (int s = 3; s <= coop::kMaxPlayers; s++) {
+                for (int s = 2; s <= coop::kMaxPlayers; s++) { // (2: a seat only under the seat swap)
                     if (g_seats.owner[s] != 0) {
                         char one[96];
                         std::snprintf(one, sizeof one, " player %d member %d at (%.3f %.3f %.3f)", s, coop::g_bodies[s - 1].loaded_chara,

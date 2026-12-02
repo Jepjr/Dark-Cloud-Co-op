@@ -4570,10 +4570,13 @@ static int MoonSeatBeamTick() {
     return PartnerBeamTick();
 }
 
-// The seats (players 3-6 neither the game's player nor the pair's) whose beams Moon Sea's pad plays.
-// (coop-playerno-a3: players 3-6 by number, kept: a player 2 seat at rank 3 behind a pair partner 3 has no pad beam here, G17's list)
+// The seats (players 2-6 neither the game's player nor the pair's: rank 3 up in the opening's line) whose beams Moon Sea's pad plays.
+// coop-a3-moonseat (same rules, found by A3's typing): it took players 3-6 by number, so a player 2 seated behind a pair partner 3 (the
+// lobby gave the first joiner seat 3, player 2 came after) stood in the opening's line at rank 3 but never beamed onto the pad: its body
+// just appeared at its spot. The line's rank (OpeningRank) is the rule, whatever the number. DC_COOP_MUTATE=moon_seats_by_number (twin):
+// players 3-6 by number, as before.
 static bool MoonSeat(coop::PlayerNum player) {
-    const bool seat = player.joiner() && player != coop::PlayerNum{2}; // sixlint: players 3-6 by number (above)
+    const bool seat = player.joiner() && (!CoopMutate("moon_seats_by_number") || player != coop::PlayerNum{2});
 
     return seat && NetplaySeatPlays(player) && player != coop::PlayerFromWire(ResidentPlayer()) && player != coop::PlayerFromWire(PairStepPlayer()) &&
            OpeningRank(player) >= 3 && !CoopMutate("moon_seats_formation");
@@ -4620,7 +4623,7 @@ void MoonShownTick() {
     }
     const int tick = MoonSeatBeamTick();
 
-    for (coop::PlayerNum player : coop::Joiners()) { // (MoonSeat: players 3-6)
+    for (coop::PlayerNum player : coop::Joiners()) { // (MoonSeat: the seats, rank 3 up)
         if (seat_shown[player.slot()] || !MoonSeat(player) || BeamHides(tick)) {
             continue;
         }
@@ -4749,7 +4752,7 @@ void EntranceBeamsDraw() {
     }
     // (v0.3 follow-up: each seat's own beam at its member's spot, at the partner's beam clock)
     if (const int seat_tick = MoonSeatBeamTick(); seat_tick >= 0) {
-        for (coop::PlayerNum player : coop::Joiners()) { // (MoonSeat: players 3-6)
+        for (coop::PlayerNum player : coop::Joiners()) { // (MoonSeat: the seats, rank 3 up)
             if (!MoonSeat(player)) {
                 continue;
             }

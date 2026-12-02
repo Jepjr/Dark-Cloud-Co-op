@@ -2453,7 +2453,8 @@ static int SeatDefaultMember(int player, const char *where) {
         }
     }
     const bool first_free = Mutated("seat_member_first_free");
-    const int  start = first_free || count == 0 ? 0 : (player - 3) % count;
+    // (coop-a3-moonseat: player 2 a seat too, behind a pair partner past 2: the last of the order, (2 - 3 + count) % count; 3-6 as before)
+    const int  start = first_free || count == 0 ? 0 : (player - 3 + count) % count;
 
     for (int k = 0; k < count; k++) {
         const int chara = candidates[(start + k) % count];
@@ -2489,8 +2490,13 @@ void coop::SeatMembersTick() {
     // (DC_COOP_TEST_SEAT_ORDER=reverse, a test's: this copy visits the seats from 6 down, as a copy that learned them in another order)
     static const bool reverse = TestEnv("DC_COOP_TEST_SEAT_ORDER") != nullptr && std::strcmp(TestEnv("DC_COOP_TEST_SEAT_ORDER"), "reverse") == 0;
 
-    for (int k = 0; k < kMaxPlayers - 2; k++) {
-        const int player = reverse ? kMaxPlayers - k : 3 + k;
+    // coop-a3-moonseat (same rules): players 2-6, player 2 too when it is a seat (another player the pair partner: NetplaySeatPlays); it was
+    // 3-6 by number, so a player 2 seated behind a pair partner 3 never had a member, no body, nothing in the opening's line.
+    // DC_COOP_MUTATE=seat_members_from_three (twin): from player 3, as before.
+    const int first = Mutated("seat_members_from_three") ? 3 : 2;
+
+    for (int k = 0; k <= kMaxPlayers - first; k++) {
+        const int player = reverse ? kMaxPlayers - k : first + k;
 
         if (NetplaySeatPlays(coop::PlayerFromWire(player)) && Member(player - 1) < 0) {
             SeatDefaultMember(player, "the lockstep's tick");

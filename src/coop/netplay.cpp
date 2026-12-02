@@ -3555,7 +3555,7 @@ bool NetplayMenuPad(coop::MaybePlayer player, InputPadState &out) {
 
 bool NetplaySeatInSession(coop::MaybePlayer player) {
     SeatsOn();
-    return PastFirstSeat(player) && g_seats.listed[player.n()]; // (the test seats 3-6, by player number)
+    return player.joiner() && g_seats.listed[player.n()]; // (the test seats: 3-6, and 2 under the seat swap: SeatsRead)
 }
 
 const char *NetplaySeatName(int player) {
@@ -3627,7 +3627,7 @@ void NetplayPairPartnerTake(coop::MaybePlayer player) {
 
 // coop-six6reds: netplay.hpp
 bool NetplayCopyMakesPad(coop::MaybePlayer player) {
-    return player == coop::LinkPlayer() || (SeatsOn() && PastFirstSeat(player) && g_seats.owner[player.n()] == g_link.player.n());
+    return player == coop::LinkPlayer() || (SeatsOn() && player.joiner() && g_seats.owner[player.n()] == g_link.player.n());
 }
 
 bool NetplaySeatPlays(coop::MaybePlayer player) {
