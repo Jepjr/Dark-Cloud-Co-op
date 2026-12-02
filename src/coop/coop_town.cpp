@@ -10357,8 +10357,12 @@ static void TownWalkerStep(int player, bool stand) {
                      (long long) NetplayLinkTick(), CurTown().pos[0], CurTown().pos[1], CurTown().pos[2], walk_x, walk_y, angle, (int) g_town_cam.ready, (int) Linked(),
                      CurTown().airborne, facing[1]);
     }
-    TownBodyMove(walk_x, walk_y, move_x, move_z, slot == coop::PlayerSlot(2)); // (R3 S11, by number: TownBodyMove's debug line (TownDebugLog) is player 2's)
-    if (slot == coop::PlayerSlot(2) && indoors) { // (R3 S11, by number: her room's step count and debug line (g_indoor's: the warps' tests))
+    // (B seat runs, G6, Jep 12-01: the hook player's, the pair partner at any seat; it was player 2's slot by number, so at seat 3 the room's
+    // step count never ran and no indoor warp hook fired: test_house's walk-out rows)
+    const bool hooked = slot == coop::PlayerSlot(HookPlayer());
+
+    TownBodyMove(walk_x, walk_y, move_x, move_z, hooked); // (TownBodyMove's debug line (TownDebugLog): the hook player's)
+    if (hooked && indoors) { // (her room's step count and debug line (g_indoor's: the warps' tests))
         if (g_indoor.mode != 4) { // the warps count ticks out of the room's events (an event moves Toan as it likes)
             g_indoor.ticks++;
         }
@@ -10577,6 +10581,13 @@ struct HerDoor {
 
 HerDoor g_her_door;
 
+// B seat runs, G6 (Jep 12-01): the room door's partner is the pair partner at its own number, any player 2-6: its own pad's Cross, its door
+// window, its leave. It was player 2 by number (port 1, window and leave by 2), so a pair partner seated at 3 pressed Cross at the room's door
+// and nothing opened (test_house's walk-out rows at seat 3). DC_COOP_MUTATE=herdoor_pair_two (twin): player 2's, as before.
+static int HerDoorPlayer() {
+    return Mutated("herdoor_pair_two") ? 2 : TownPairPlayer(); // pair: the twin's old partner
+}
+
 static bool HerDoorStep() {
     CCharacter *body = CurTown().body;
 
@@ -10597,7 +10608,7 @@ static bool HerDoorStep() {
     if (--g_her_door.count == 100 && g_her_door.sound >= 0) {
         EdDoorOpenSe(g_her_door.sound, g_her_door.pos);
     }
-    if (g_her_door.count >= 0 && CoopWorldsDoorWindowBy() == 2) {
+    if (g_her_door.count >= 0 && CoopWorldsDoorWindowBy() == HerDoorPlayer()) {
         return false;
     }
 
@@ -10606,7 +10617,7 @@ static bool HerDoorStep() {
     g_her_door.on = false;
     CoopWorldsDoorWindowEnd();
 
-    if (!CoopWorldsLeaveBuildingBy(2)) {
+    if (!CoopWorldsLeaveBuildingBy(HerDoorPlayer())) {
         EdFadeIn(1, 0.0f, 0.0f, 0.0f); // (his copy stays: the door's fade was hers)
         return false;
     }
@@ -10616,7 +10627,7 @@ static bool HerDoorStep() {
 
     TownPlacePlayerAtPartner(at);
     EdInLeaveByDoor(door);
-    std::fprintf(stderr, "coop-town: player 2 goes out by the room's door %d after it opened together (link tick %lld)\n", door, (long long) NetplayLinkTick());
+    std::fprintf(stderr, "coop-town: player %d goes out by the room's door %d after it opened together (link tick %lld)\n", HerDoorPlayer(), door, (long long) NetplayLinkTick());
     return true;
 }
 
@@ -10624,13 +10635,14 @@ static bool IndoorPartnerDoor() {
     static bool   cross_was = false;
     InputPadState pad;
 
-    const bool linked = NetplayPad(1, pad);
+    const int  partner = HerDoorPlayer();
+    const bool linked = TalkerPad(partner, pad); // (its own pad)
     const bool cross = linked && (pad.buttons & kInputCross) != 0;
     const bool pressed = cross && !cross_was;
 
     cross_was = cross;
 
-    if (!pressed || !CurTown().visible || !BodyIndoors() || CurTown().body == nullptr || !CoopWorldsPartnerMayStart(nullptr, -1) || Mutated("no_indoor_door")) {
+    if (!pressed || !CurTown().visible || !BodyIndoors() || CurTown().body == nullptr || !CoopWorldsWalkerMayStart(partner, nullptr, -1) || Mutated("no_indoor_door")) {
         return false;
     }
 
@@ -10641,7 +10653,7 @@ static bool IndoorPartnerDoor() {
     const int door = EdInDoorAt(CurTown().pos, rotation);
 
     if (CoopDebug()) {
-        std::fprintf(stderr, "worlds: player 2's Cross indoors at (%.0f %.0f %.0f) facing %.2f: door %d\n", CurTown().pos[0], CurTown().pos[1], CurTown().pos[2],
+        std::fprintf(stderr, "worlds: player %d's Cross indoors at (%.0f %.0f %.0f) facing %.2f: door %d\n", partner, CurTown().pos[0], CurTown().pos[1], CurTown().pos[2],
                      rotation[1], door);
     }
 
@@ -10652,7 +10664,7 @@ static bool IndoorPartnerDoor() {
     // coop-pt1106-batch: together, her door opens on both copies first, the split as it ends (HerDoorStep).
     // (coop-reds1109: DC_COOP_MUTATE=herdoor_jumps, w-indoor-inleave-doorfade~twin, skips this door too: out at once, no door, as
     // before coop-housefade; it reached only the apart path below, which no longer runs while both are inside)
-    if (!Mutated("herdoor_jumps") && CoopWorldsDoorWindowStart(2)) {
+    if (!Mutated("herdoor_jumps") && CoopWorldsDoorWindowStart(partner)) {
         int motion = EdInDoorOpenPose(door, g_her_door.pos, g_her_door.rot, &g_her_door.sound);
 
         g_her_door.on = true;
@@ -10663,12 +10675,12 @@ static bool IndoorPartnerDoor() {
             CurTown().body->SetMotion(motion <= 2 ? motion : 0, 6); // (her body has the walk's motions only, coop-xiaopose)
         }
         EdFadeOut(100, 0.0f, 0.0f, 0.0f);
-        std::fprintf(stderr, "coop-town: player 2 opens the room's door %d together (link tick %lld): Toan's motion %d, she at (%.0f %.0f %.0f)\n", door,
+        std::fprintf(stderr, "coop-town: player %d opens the room's door %d together (link tick %lld): Toan's motion %d, she at (%.0f %.0f %.0f)\n", partner, door,
                      (long long) NetplayLinkTick(), motion, g_her_door.pos[0], g_her_door.pos[1], g_her_door.pos[2]);
         return false;
     }
 
-    if (!CoopWorldsLeaveBuildingBy(2)) {
+    if (!CoopWorldsLeaveBuildingBy(partner)) {
         return false;
     }
 
@@ -10682,7 +10694,7 @@ static bool IndoorPartnerDoor() {
 
         TownPlacePlayerAtPartner(at);
         EdInOpenDoorBy(door);
-        std::fprintf(stderr, "coop-town: player 2 opens the room's door %d (link tick %lld): her copy at (%.0f %.0f %.0f), its fade out\n", door,
+        std::fprintf(stderr, "coop-town: player %d opens the room's door %d (link tick %lld): her copy at (%.0f %.0f %.0f), its fade out\n", partner, door,
                      (long long) NetplayLinkTick(), at[0], at[1], at[2]);
         return false;
     }
@@ -10885,7 +10897,7 @@ bool CoopTownInteriorStep(CMapParts *parts, int parts_count, CCameraFollow *room
         // coop-pt1109f: the pair split in a room (his door): her talk goes on on her copy, as this copy's own; his has left.
         HerTalkAtTheSplit(mode == 0); // ED_IN_MODE_WALK
 
-        // DC_COOP_DEBUG: every 60th step, the room's mode and where her copy's player stands (the p2scene test reads it).
+        // DC_COOP_DEBUG: every 60th step, the room's mode and where her copy's player stands (the p2scene test reads it; G6: named by its own number).
         if (static int apart_steps = 0; CoopDebug() && NetplayJoins() && Chara != nullptr && ++apart_steps % 60 == 1) {
             sceVu0FVECTOR pos;
             Chara->GetPosition(pos);
@@ -10894,7 +10906,7 @@ bool CoopTownInteriorStep(CMapParts *parts, int parts_count, CCameraFollow *room
             for (const CNPCharacter &villager : EdVillager) {
                 villagers += villager.initialized != 0 && villager.draw_enabled != 0 ? 1 : 0;
             }
-            std::fprintf(stderr, "coop-town: player 2 apart in %s: room mode %d, at (%.1f %.1f %.1f), step %d, villagers drawn %d\n", EdInteriorName, mode, pos[0],
+            std::fprintf(stderr, "coop-town: player %d apart in %s: room mode %d, at (%.1f %.1f %.1f), step %d, villagers drawn %d\n", TownOwnPlayer(), EdInteriorName, mode, pos[0],
                          pos[1], pos[2], apart_steps, villagers);
         }
 
@@ -13409,7 +13421,7 @@ static void WalkerPartsForTest(int slot, CCharacter *body) {
 static bool DrawTownBody(int slot) {
     coop::BodyScope scope(slot);
     const int       player = slot + 1;
-    const bool      hers = slot == coop::PlayerSlot(2); // (R3 S11, by number: her draw notes (DoorFadeNote, frame and texture lines: their tests read player 2))
+    const bool      hers = slot == coop::PlayerSlot(HookPlayer()); // (her draw notes (DoorFadeNote, frame and texture lines): the hook player's, any seat; G6: it was player 2's slot)
     const bool      before = !hers && Mutated("town_draw_two_paths");
     const bool      builds = CoopGeoramaWalkerBuilds(player) && !Mutated("georama_builders_shown");
     const bool      side = TownBodyIndoor(slot) == (EdInteriorFlag != 0);
