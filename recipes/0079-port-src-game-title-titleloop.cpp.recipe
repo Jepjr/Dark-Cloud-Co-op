@@ -2,7 +2,7 @@
 target port/src/game/title/titleloop.cpp
 base port/src/game/title/titleloop.cpp
 from 642b570fbd99f2b4d309296da88cc685e422832c
-to 5611fdb44bd040110a9db97b8d80d9673ce80515
+to 5767f500fe1e222b73fffacb1986adaab5f2bcef
 @@ -10,0 +11,1
 +#include <cstdio>
 @@ -12,0 +14,1
@@ -215,10 +215,15 @@ to 5611fdb44bd040110a9db97b8d80d9673ce80515
 +                    TitleMpDraw(CFade.Get(brightness), CFade.Get(32), CFade.Get(128), !TitleMpNetBusy());
 @@ -755,0 +903,1
 +    coop::lobby::Draw(); // coop-lobby
-@@ -766,0 +915,6
+@@ -767,1 +915,10
+- 685dd31216cb84c4
 +
 +    // coop: netplay: player 2's Join line under the menu (netplay.hpp).
 +    // coop: not under an open Multi-player submenu, which has its own line, unless a join is under way.
 +    if (((CProcess.no == TITLE_STEP_MENU || CProcess.no == TITLE_STEP_MENU_BLINK) && (!TitleMpOpen() || TitleMpNetBusy())) || NetplayHandedTitleHeld()) {
 +        NetplayDrawTitleJoin();
++    }
++    // coop-pt3models: with the lobby up, the lobby lays this under itself, from the backdrop alone (coop_lobby.hpp Draw).
++    if (!coop::lobby::Active()) {
+~767 685dd31216cb84c4|        |
 +    }

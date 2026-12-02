@@ -475,6 +475,27 @@ bool Mutated(const char *what) {
     COOP_TEST_MUTATED("DC_LOBBY_MUTATE", what, kMutateWhole);
 }
 
+// coop-pt3models test hook (DC_LOBBY_TEST_GHOST=N): the models drawn until the lobby's Nth frame, none after; after the frames N-1 (the
+// last with them), N (the first without) and N+20 (settled) the frame shown is read back and, over seat 1's well, what of the models'
+// change (N-1 against N+20, on the pixels it moved by over 48 of 255) is still on screen a frame after they went: "lobby: test: ghost G of
+// the models a frame after they went (P pixels)". The feedback over the lobby left 35/128 of them (0.27); under it, none.
+struct GhostTest {
+    int                  frame = 0; // (the lobby's frames drawn running)
+    gfx::LogicalRect     well{};
+    std::vector<uint8_t> shown, gone;
+};
+GhostTest g_ghost;
+COOP_LOCAL(g_ghost, "a test hook's frames read back (presentation)");
+
+int GhostAt() {
+    static const int at = TestEnvInt("DC_LOBBY_TEST_GHOST", -1);
+    return at;
+}
+
+bool GhostHides() {
+    return GhostAt() >= 0 && g_ghost.frame >= GhostAt();
+}
+
 // coop-sixseats (step 3, Y1): the seats the link takes (coop-wave7: six; a test's DC_NETPLAY_TEST_PLAYERS fewer: NetplayLinkPlayers). DC_LOBBY_MUTATE=seats_two
 // (twin): two, as before.
 struct State;
@@ -4499,7 +4520,12 @@ void DrawSlotFace(int s, int member, int alpha, bool step) {
     for (int m = 0; m < kSeats; m++) {
         lobbymodels::SetSilhouette(m, !IsUsable(m));
     }
-    lobbymodels::Draw(member, (float) well.x, (float) (well.y - (SCREEN_HEIGHT - 448) / 2), (float) well.w, (float) well.h, alpha, step, s);
+    if (s == 0) {
+        g_ghost.well = {static_cast<float>(well.x), static_cast<float>(well.y), static_cast<float>(well.w), static_cast<float>(well.h)};
+    }
+    if (!GhostHides()) { // (coop-pt3models test hook DC_LOBBY_TEST_GHOST: none drawn from its frame)
+        lobbymodels::Draw(member, (float) well.x, (float) (well.y - (SCREEN_HEIGHT - 448) / 2), (float) well.w, (float) well.h, alpha, step, s);
+    }
 #else
     (void) step;
 #endif
@@ -5233,11 +5259,96 @@ Result Step() {
     return Result::Running;
 }
 
+void TestGhostAfterFrame() {
+    GhostTest &t = g_ghost;
+    const int  k = t.frame - GhostAt(); // (-1: the last frame drawn with them, 0: the first without, 20: settled)
+    if (GhostAt() < 0 || (k != -1 && k != 0 && k != 20)) {
+        return;
+    }
+    std::vector<uint8_t> rgba;
+    uint32_t             w = 0, h = 0;
+    if (!gfx::ReadbackFrame(rgba, w, h)) {
+        return;
+    }
+    if (k == -1) {
+        t.shown = std::move(rgba);
+        return;
+    }
+    if (k == 0) {
+        t.gone = std::move(rgba);
+        return;
+    }
+    const gfx::LogicalRect vis = gfx::VisibleLogicalRect(gfx::kMainTarget);
+    const auto px = [&](float x) { return std::clamp(static_cast<int>((x - vis.x) / vis.w * static_cast<float>(w)), 0, static_cast<int>(w)); };
+    const auto py = [&](float y) { return std::clamp(static_cast<int>((y - vis.y) / vis.h * static_cast<float>(h)), 0, static_cast<int>(h)); };
+    double     moved = 0.0, left = 0.0;
+    long       pixels = 0;
+    if (t.shown.size() == rgba.size() && t.gone.size() == rgba.size()) {
+        for (int y = py(t.well.y); y < py(t.well.y + t.well.h); y++) {
+            for (int x = px(t.well.x); x < px(t.well.x + t.well.w); x++) {
+                const std::size_t i = (static_cast<std::size_t>(y) * w + x) * 4;
+                int               change = 0, still = 0;
+                for (int c = 0; c < 3; c++) {
+                    change += std::abs(t.shown[i + c] - rgba[i + c]);
+                    still += std::abs(t.gone[i + c] - rgba[i + c]);
+                }
+                if (std::max({std::abs(t.shown[i] - rgba[i]), std::abs(t.shown[i + 1] - rgba[i + 1]), std::abs(t.shown[i + 2] - rgba[i + 2])}) > 48) {
+                    moved += change;
+                    left += still;
+                    pixels++;
+                }
+            }
+        }
+    }
+    std::fprintf(stderr, "lobby: test: ghost %.3f of the models a frame after they went (%ld pixels)\n", moved > 0.0 ? left / moved : -1.0, pixels);
+}
+
+// coop-pt3models (Jep's v0.3 playtest 3, 12-01: "a lot of visual artifacting in the models", worst on Goro's card and on a lock-in):
+// the title ends each frame with retail's feedback (TitlePortFeedback(35): the frame shown last, laid over the whole frame at 35 of
+// 128), and the lobby was drawn before it, so every card kept 27% of its model's last frame: a moving model (a pan, a lock's blend, the
+// flourish) trailed copies of itself. The feedback is the title backdrop's own; the lobby lays it here, under itself, from the backdrop
+// as it stood before last frame's lobby (its first frame: the frame shown last, which had no lobby), and the title's is skipped.
+// DC_LOBBY_MUTATE=feedback_over (twin): the feedback laid over the lobby from the frame shown last, as the title's was.
+static void Feedback(int alpha, bool under) {
+    static bool held = false; // (the backdrop of the frame before, taken by this: the lobby drawn on it)
+    constexpr const char *kBackdrop = "lobby backdrop frame";
+    gfx::TextureHandle    from = held && under ? gfx::FindNamedRenderTarget(kBackdrop) : gfx::kPreviousFrame;
+    if (from == gfx::kNullTexture) {
+        from = gfx::kPreviousFrame;
+    }
+    const auto                       a = static_cast<u_char>(std::clamp(alpha, 0, 0x80));
+    const gfx::TextureBinding        binding{.texture = from, .ignore_alpha = true};
+    const std::vector<gfx::Vertex2D> quad = {
+        dc::render::draw2d::Vertex(0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0x80, 0x80, 0x80, a),
+        dc::render::draw2d::Vertex(640.0f, 0.0f, 0.0f, 640.0f, 0.0f, 0x80, 0x80, 0x80, a),
+        dc::render::draw2d::Vertex(640.0f, 480.0f, 0.0f, 640.0f, 480.0f, 0x80, 0x80, 0x80, a),
+        dc::render::draw2d::Vertex(0.0f, 480.0f, 0.0f, 0.0f, 480.0f, 0x80, 0x80, 0x80, a),
+    };
+    gfx::Draw2D(gfx::Primitive::Quads, quad, binding, dc::render::draw2d::SpriteState());
+    dc::render::draw2d::RestoreTestZbuf();
+    const gfx::TextureHandle to = under ? gfx::NamedRenderTarget(kBackdrop, 640, 480, false, false, true) : gfx::kNullTexture;
+    held = to != gfx::kNullTexture && gfx::SnapshotFrame(to);
+}
+
+static void DrawLobby();
+
 void Draw() {
     if (!Active()) {
         return;
     }
+    const bool over = Mutated("feedback_over");
+    if (!over) {
+        Feedback(35, true);
+    }
+    DrawLobby();
+    if (over) {
+        Feedback(35, false);
+    }
+}
+
+static void DrawLobby() {
     const int alpha = CFade.Get(128);
+    g_ghost.frame += g.phase == Phase::Run ? 1 : 0; // (coop-pt3models test hook DC_LOBBY_TEST_GHOST)
 
     setbilinear(1);
     // The title's art dimmed behind the lobby, so its boards stand out.

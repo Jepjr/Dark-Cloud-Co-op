@@ -92,8 +92,11 @@ void Open(bool new_game);
 bool Active();
 // One frame of input; Start once the host has started (the screen has faded), Closed once it was left.
 Result Step();
-// Draws the lobby over the title's backdrop (after the 3D pass and the fog, before the feedback).
+// Draws the lobby over the title's backdrop (after the 3D pass and the fog), the title's feedback under it (coop-pt3models: the
+// title skips its own while the lobby is up).
 void Draw();
+// coop-pt3models test hook (DC_LOBBY_TEST_GHOST, coop_lobby.cpp): after each frame, outside it (CoopWorldsAfterFrame).
+void TestGhostAfterFrame();
 
 // The link's side (netplay.cpp): the host lobby listens (its socket read from the link's tick while no link runs); a
 // "BLCD" datagram for the lobby (true when it was one, consumed); each frame's sends and timeouts; whether the lobby last

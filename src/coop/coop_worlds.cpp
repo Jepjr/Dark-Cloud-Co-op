@@ -1,6 +1,7 @@
 #include <nlohmann/json.hpp> // coop-pt1111e: the quests' progress slots (first: a game header's macro breaks it after)
 #include "coop/coop_deathmenu.hpp" // coop-downrevive: DeathMenuHelpHeardApart
 #include "coop/coop_opener.hpp" // coop-atlaleave: AnyPresenting
+#include "coop/coop_lobby.hpp" // coop-pt3models: TestGhostAfterFrame
 #include "coop/game_ns.hpp"
 #include "coop/coop_worlds.hpp"
 #include "coop/coop_bot.hpp" // coop-bots: a bot's keys apart
@@ -5645,6 +5646,7 @@ void CoopWorldsAfterFrame() {
     }
     NetplayTestShotAfterFrame();
     coop::CoopFacesProbeAfterFrame();
+    coop::lobby::TestGhostAfterFrame(); // coop-pt3models
     DoorFadeShots(); // coop-doorfade
     ShotsAfterSplit();
     GroundTrace();
