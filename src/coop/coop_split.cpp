@@ -3876,6 +3876,11 @@ void SplitMusicNote(int port, const char *track, int played_volume) {
              SplitMusicHere() ? "played" : "muted", played_volume);
 }
 
+// coop-pt4joinflow: a split twin read from another file (the in-game lobby's side of span_holds_joiner: one twin, both halves)
+bool SplitTwinOn(const char *name) {
+    return SplitMutated(name);
+}
+
 void SplitViewQuits() {
 #if defined(_WIN32)
     // (coop-v03pt2-g13d: view 0 of another player's window is a pane like the others: only player 1's view 0 holds the session)
@@ -4022,6 +4027,16 @@ bool SplitLobbySpanBegin() {
     for (int v = 0; v < views; v++) {
         others += v != s.view && V(v).left.load() == 0 ? 1 : 0;
     }
+    // coop-pt4joinflow: a pane whose game is not in play yet (a seat taken in play: its copy on its own card, or catching up) is nobody's
+    // pane-mate here: never held nor hidden, so no shared screen while one is (this lobby opens in its own pane).
+    // DC_SPLIT_MUTATE=span_holds_joiner (twin): it is held, as before.
+    for (int v = 0; v < views && others > 0 && !SplitMutated("span_holds_joiner"); v++) {
+        if (v != s.view && V(v).left.load() == 0 && V(v).in_play.load() == 0) {
+            SplitLog("split: view %d's lobby in its own pane: view %d's game is not in play yet (its own card), link tick %lld\n", s.view, v,
+                     static_cast<long long>(NetplayLinkTick()));
+            return false;
+        }
+    }
     std::int32_t none = -1;
     if (others == 0 || !c.lobby_view.compare_exchange_strong(none, s.view)) {
         return false;
@@ -4100,7 +4115,9 @@ bool SplitHeldByLobby() {
     const Session &s = S();
     const int      at = C().lobby_view.load();
     // (an opener that quit or closed holds nobody)
-    return at >= 0 && at < static_cast<int>(kSplitMaxViews) && at != s.view && V(s.view).left.load() == 0 && V(at).left.load() == 0;
+    // (coop-pt4joinflow: a view not in play yet runs its own card: never held; DC_SPLIT_MUTATE=span_holds_joiner, the twin: held, as before)
+    return at >= 0 && at < static_cast<int>(kSplitMaxViews) && at != s.view && V(s.view).left.load() == 0 && V(at).left.load() == 0 &&
+           (V(s.view).in_play.load() != 0 || SplitMutated("span_holds_joiner"));
 #else
     return false;
 #endif

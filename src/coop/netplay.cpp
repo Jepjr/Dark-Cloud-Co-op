@@ -1027,6 +1027,13 @@ InputPadState OwnInput(int player) {
     const int     pad = OwnPad(player);
     InputPadState state = pad >= 0 ? InputGetPad(pad) : Neutral();
 
+    // coop-pt4joinflow (tests: DC_LOBBY_TEST_PRESS pad-* on a guest's card): the card's scripted presses come in as its own controller's,
+    // through every gate below (the shared lobby's hold among them), as a player's would
+    if (const std::uint16_t test = CoopLobbyTestGuestDown(); test != 0) {
+        state.buttons |= test;
+        state.connected = true; // (a test's controller may be none: the press is as its own)
+    }
+
     // coop-splitcard: player 1's own game under its held area card (the split screen's first load still waiting for a pane): no press
     // reaches it, as under the card of a load
     if (SplitFirstLoadCardHeld()) {

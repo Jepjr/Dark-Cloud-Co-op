@@ -1102,6 +1102,7 @@ void StepGuestPad() {
     g.guest_down = (std::uint16_t) (buttons & ~g.guest_last);
     g.guest_on = buttons;
     g.guest_last = buttons;
+    g.test_down = 0; // (coop-pt4joinflow: a guest's scripted pad-* presses came in through its controller's read above, OwnInput)
 }
 
 // The keyboard's typing for a name or a code (Jep: the keyboard should work for both): letters and digits as typed (only
@@ -1505,6 +1506,22 @@ void Leave(int s) {
         NetplayLobbyLeaveJoin(nullptr);
         g.leaving = Result::Closed;
         g.phase = Phase::FadeOut;
+        // coop-pt4joinflow (Jep's playtest 4, report 4: "if P3 joins and hits multiscreen, they can't leave afterwards"): a copy this PC
+        // started for a seat (its pane or its window, handed its controller) joins by its start's join-at-once, which a join given up
+        // starts again: its Leave was a new Hello, the seat taken again at once (his log 12-02 02:20: "seat 3 said bye / left / a guest
+        // takes seat 3" three times). It has no title of its own to go back to: it closes, as its player's Quit closes it (a pane leaves
+        // its window). Players 2-6 alike. DC_LOBBY_MUTATE=handed_leave_rejoins (twin): back to its title, joining again, as before.
+        static const bool handed = std::getenv("DC_NETPLAY_LOCAL_PAD") != nullptr || std::getenv("DC_NETPLAY_PLAYER_ID") != nullptr;
+        if (handed && !Mutated("handed_leave_rejoins")) {
+            std::fprintf(stderr, "lobby: seat %d's copy was started for its seat: it closes (%s)\n", s + 1, SplitView() ? "its pane leaves" : "its window");
+            if (SplitView()) {
+                SplitViewQuits();
+            } else {
+                SDL_Event quit{};
+                quit.type = SDL_EVENT_QUIT;
+                SDL_PushEvent(&quit);
+            }
+        }
         return;
     }
     if (s == 0) {
@@ -5903,6 +5920,21 @@ std::uint16_t PlayingTestPadPress(int pad) {
     return 0;
 }
 
+// coop-pt4joinflow (Jep's playtest 4, report 4: "if P3 joins and hits multiscreen, they can't leave afterwards"): a split screen's shared lobby
+// (SplitLobbySpanBegin) shows its opener's view across the window and holds every other view, its presses forwarded to that lobby. A pane added
+// for a seat taken in play is no pane-mate in this lobby: its copy runs its own card (profile, member, Leave?). Held, its card was never drawn
+// and its Left/Right moved this lobby's Layout row, its Circle closed it, its Leave? never moved. The seat's pane comes in, so the shared screen
+// ends: every pane shows again, this lobby stays open in its opener's pane. Players 1-6 alike (any view that opened it).
+// DC_SPLIT_MUTATE=span_holds_joiner (the twin, with the split side): the shared screen kept over the new pane, as before.
+void PlayingSpanYields(int s) {
+    if (!g_play.shared || SplitTwinOn("span_holds_joiner")) {
+        return;
+    }
+    SplitLobbySpanEnd();
+    g_play.shared = false;
+    std::fprintf(stderr, "lobby: in-game: seat %d's pane runs its own card: the shared screen ends, this lobby in its own pane\n", s + 1);
+}
+
 // The seat's copy started now: its own window, or a pane (this one window made a split screen first); it joins this game as a load,
 // its card asking its profile and member on its own screen.
 void HandOffPlaying(int s) {
@@ -5926,6 +5958,7 @@ void HandOffPlaying(int s) {
         std::fprintf(stderr, "lobby: in-game: split screen for seat %d: %s\n", s + 1, split ? ("pane " + std::to_string(view) + " added").c_str() : why);
     }
     if (split) {
+        PlayingSpanYields(s);
         NetplayLobbyHandOffSplit(s, g.host_pad, seat.pad, seat.identity, SplitSessionName(), view);
     } else {
         NetplayLobbyHandOff(s, g.host_pad, seat.pad, seat.identity);
@@ -6046,6 +6079,7 @@ void PlayingGuestHandOff(int k) {
         Note("Split screen: " + std::string(why) + " - its own window instead");
     }
     if (split) {
+        PlayingSpanYields(l.seat);
         NetplayLobbyHandOffSplit(l.seat, NetplayActivePad(), l.pad, l.identity, SplitSessionName(), view);
     } else {
         NetplayLobbyHandOff(l.seat, NetplayActivePad(), l.pad, l.identity);
@@ -6666,7 +6700,13 @@ static void PlayingDrawBox(const std::vector<PlayRow> &rows, const int players[k
 }
 
 } // namespace lobby
+} // namespace coop
 
+std::uint16_t CoopLobbyTestGuestDown() {
+    return coop::lobby::g.guest ? coop::lobby::g.test_down : 0;
+}
+
+namespace coop {
 // coop-ingamelobby: the ring's MULTIPLAYER slot (above OPTIONS): the dungeon's 5, a town's 6.
 int MenuMultiplayerSlot(int menu_mode) {
     return menu_mode == 0 ? 5 : 6; // (BATTLE_MENU_MODE_DUNGEON is 0)

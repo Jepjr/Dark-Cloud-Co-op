@@ -464,6 +464,8 @@ int         NetplayActivePad();
 int         NetplayOwnPad();
 // coop-lobbyleave: a guest lobby's own controller this frame (the copy's player 2 pad, as its join reads it), for its seat.
 InputPadState NetplayLobbyOwnPad();
+// coop-pt4joinflow (tests): a guest lobby card's scripted pad-* presses this frame (DC_LOBBY_TEST_PRESS), 0 otherwise; read by OwnInput.
+std::uint16_t CoopLobbyTestGuestDown();
 // coop-optionspad: the controller this copy's own screens read (Options, the menu pointer): its player's own, with this window's keys.
 InputPadState NetplayScreenPad();
 // coop-padart: that controller's number (its button art follows it): the player's own, a lone player's last pressed; -1 none yet.

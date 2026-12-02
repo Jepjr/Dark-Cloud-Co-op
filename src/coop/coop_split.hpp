@@ -233,6 +233,8 @@ void SplitPlayerGone(int player, const char *why, bool left = false);
 // again a level down: the new count's default layout) and this copy closes (its main loop's end, as a closed window). Called with the leave said. The host's quit ends a
 // split view's copy the same way (the developer: every split copy of his PC ends).
 void SplitViewQuits();
+// coop-pt4joinflow: DC_SPLIT_MUTATE has this twin (its name) on, for a check outside coop_split.cpp.
+bool SplitTwinOn(const char *name);
 // Player 1 (the host) quit: every other view's pane leaves (his own back to the whole window); their copies are ended by netplay_local.
 void SplitHostQuits();
 void SplitPlayerBack(int player);

@@ -15609,6 +15609,11 @@ void CoopTownSyncApply() {
         return;
     }
 
+    // coop-pt4joinflow: and shown as the taker had it (its presence, CoopTownPlayerPresent; a seat's above). DC_COOP_MUTATE=present_by_body (twin):
+    // this copy's own, as before.
+    if (!Mutated("present_by_body")) {
+        CurTown().visible = g_town_sync.visible != 0;
+    }
     sceVu0CopyVector(CurTown().pos, g_town_sync.pos);
     sceVu0CopyVector(CurTown().velocity, g_town_sync.velocity);
     sceVu0CopyVector(CurTown().ground, g_town_sync.ground);
@@ -16839,9 +16844,18 @@ bool CoopTownPlayerPresent(int k) {
     if (k == 0) {
         return true;
     }
-    TownWalker *walker = WalkerFor(k);
+    // coop-pt4joinflow (Jep's playtest 4, report 5: OUT OF SYNC 200 ticks after player 3 joined with player 1 in his town menu): presence
+    // is the step's own mark (the walker's shown, carried by the state set), not this copy's loaded body. A star joiner's copy loads the other
+    // bodies on its first walker step, after the town's first decisions on the set's tick: player 2 not there, only player 1 (in his menu),
+    // the villagers stood one tick there alone and the random state parted. DC_COOP_MUTATE=present_by_body (twin): the body too, as before.
+    if (Mutated("present_by_body")) {
+        TownWalker *walker = WalkerFor(k);
 
-    return walker != nullptr && walker->body != nullptr && walker->visible;
+        return walker != nullptr && walker->body != nullptr && walker->visible;
+    }
+    const bool plays = k == g_town_owner || (k >= 2 && k < coop::kMaxPlayers && TownBodyPlays(k + 1));
+
+    return plays && g_towns[k].visible;
 }
 
 // coop-storygaps: where player k's (1 up) own body stands in this town (its walker's), true when they play in it now. Every copy alike
