@@ -2109,7 +2109,7 @@ void IndoorDebugLog() {
     InputPadState routed = Pad2();
     InputPadState synced = {};
 
-    NetplayPlayerPad(coop::PlayerNum{2}, synced);
+    NetplayPlayerPad(coop::PlayerFromWire(NetplayPairPartner()), synced); // (the pair partner's, whoever: "her" pad of the debug line)
     std::printf("coop-debug: drawn eye (%.0f %.0f %.0f) ref (%.0f %.0f %.0f) from %s\n", g_drawn_eye[0], g_drawn_eye[1], g_drawn_eye[2], g_drawn_ref[0], g_drawn_ref[1], g_drawn_ref[2], g_town_view.own ? "her camera" : "the game's");
     std::printf("coop-debug: indoors %s p1 (%.1f %.1f %.1f) p2 (%.1f %.1f %.1f) motion %d stick (%.2f %.2f) pad %d %d synced %d %d room mode %d marker %d eye (%.0f %.0f %.0f)\n",
                 EdInteriorName, toan[0], toan[1], toan[2], CurTown().pos[0], CurTown().pos[1], CurTown().pos[2], CurTown().motion, g_indoor.stick[0], g_indoor.stick[1],
@@ -4457,6 +4457,7 @@ static bool PartnerStepOfPair() {
         // (player 2's body, a seat's now, put away on every copy while player 2 does not play: the host had it loaded from the game's start
         // when it was the partner, player 3's copy none, so at player 2's join one kept a stale place and the other loaded it afresh)
         coop::BodyScope two(coop::PlayerSlot(2)); // (R3 S11, by number: player 2's slot 1, a seat's while another is the partner)
+        // sixlint: player 2's own slot body, put away while another player is the pair partner (R3 S11: PartnerStep was its prologue)
         if (!NetplaySeatPlays(coop::PlayerNum{2}) && (CurTown().loaded >= 0 || CurTown().visible)) { // pair: (above)
             std::printf("coop: player 2's town body put away: player %d is the pair partner, player 2 plays no seat here\n", NetplayPairPartner());
             CurTown().loaded = -1;

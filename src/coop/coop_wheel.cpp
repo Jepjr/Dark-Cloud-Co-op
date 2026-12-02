@@ -991,6 +991,7 @@ void TestWeaponElementsOf(const char *spec) {
     if (read < 6) {
         return;
     }
+    player = TestSeatOf(player); // (coop-seatswap: a spec's player 2 is the joiner, at its seat)
     std::optional<BodyScope> body; // (coop-six6: players 3-6's member is their body's)
 
     if (player >= 3 && player <= kMaxPlayers) {
@@ -1443,6 +1444,7 @@ void StepElementRings(const InputPadState &one_in, const InputPadState &two_in) 
     } else {
         NetplayAgreedPad(coop::PlayerFromWire(SlotPlayer(1)), one);
     }
+    // sixlint: ring slot 2 is player 2's own ring (its town rules are player 2's: CoopP2TownPaused); players 3-6 and a pair partner past 2: below
     NetplayPlayerPad(coop::PlayerNum{2}, two);
     TestWeaponElements(); // coop-p2controls (coop-townrings: from here, in town too)
     StepElementRing(1, one);
@@ -1452,10 +1454,17 @@ void StepElementRings(const InputPadState &one_in, const InputPadState &two_in) 
     // (coop-six6 leftovers: in town too, each in its town walker's scope, TownRingPlace's walk; DC_COOP_MUTATE=ringseats_floor_only, twin: floors alone)
     const bool town_rings = mode == GAME_MODE_EDIT && TownRingPlace() && TownApartSelf() == 0 && !Mutated("ringseats_floor_only");
 
-    for (int player = 3; player <= kMaxPlayers && (mode == GAME_MODE_DUNGEON || town_rings) && !Mutated("wheel_two_only"); player++) {
-        InputPadState pad;
+    // coop-a3-pads (same rules, Jep 12-02): the pair partner past player 2 too (the lobby seated the joiner at 3, or player 2 left first): its
+    // body plays here as the partner's, not a seat's, so NetplaySeatPlays left it out and slot 2's ring above reads player 2's pad: a pair
+    // partner at seat 3 never had an element ring (test_wheel's D-pad Up row at --seat 3). DC_COOP_MUTATE=ring_partner_seats_only (twin): as before.
+    const coop::MaybePlayer partner = coop::PlayerFromWire(NetplayPairPartner());
 
-        if (!NetplaySeatPlays(coop::PlayerFromWire(player)) || (mode == GAME_MODE_DUNGEON && g_bodies[player - 1].chara == nullptr) || !NetplayPlayerPad(coop::PlayerFromWire(player), pad)) {
+    for (int player = 3; player <= kMaxPlayers && (mode == GAME_MODE_DUNGEON || town_rings) && !Mutated("wheel_two_only"); player++) {
+        InputPadState            pad;
+        const coop::MaybePlayer  p = coop::PlayerFromWire(player);
+        const bool               plays = NetplaySeatPlays(p) || (p == partner && NetplayLinkUp() && !Mutated("ring_partner_seats_only"));
+
+        if (!plays || (mode == GAME_MODE_DUNGEON && g_bodies[player - 1].chara == nullptr) || !NetplayPlayerPad(p, pad)) {
             continue;
         }
         BodyScope body(player - 1);

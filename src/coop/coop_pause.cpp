@@ -354,17 +354,18 @@ void PauseTick(const InputPadState &one_in, const InputPadState &two_in) {
     // which gives nothing on a copy apart that is not recording: a stayer's Start never reached its pause. DC_COOP_MUTATE=apart_pause_pad_none
     // (twin): the routed port, as before.
     if (!NetplayPlayerPad(coop::kHost, one) && !Mutated("apart_pause_pad_none")) {
-        NetplayAgreedPad(coop::PlayerFromWire(CoopWorldsApart() && coop::OwnPlayer().has() ? coop::OwnPlayer().n() : 1), one);
+        NetplayAgreedPad(CoopWorldsApart() ? coop::OwnPlayer().or_host() : coop::kHost, one);
     }
-    NetplayPlayerPad(coop::PlayerNum{2}, two);
 
-    bool start[kMaxPlayers] = {(one.buttons & kInputStart) != 0, (two.buttons & kInputStart) != 0};
+    bool start[kMaxPlayers] = {(one.buttons & kInputStart) != 0};
     bool pressed[kMaxPlayers];
 
-    for (int p = 3; p <= kMaxPlayers; p++) { // coop-six wave 2d: players 3-6's own Start (their agreed pads)
-        InputPadState pad;
+    // coop-six wave 2d, coop-playerno-a3 (same rules): players 2-6 alike, each its own agreed pad's Start while its body is on this floor; with
+    // no link the game's second port is couch co-op's second controller (player 2's). Player 2's was read apart from the rest, ungated.
+    for (const coop::PlayerNum p : coop::Joiners()) {
+        InputPadState pad = p.slot() == 1 ? two : InputPadState{};
 
-        start[p - 1] = InZone(p) && NetplayPlayerPad(coop::PlayerFromWire(p), pad) && (pad.buttons & kInputStart) != 0;
+        start[p.slot()] = InZone(p.n()) && (NetplayPlayerPad(p, pad) || p.slot() == 1) && (pad.buttons & kInputStart) != 0;
     }
     for (int i = 0; i < kMaxPlayers; i++) {
         pressed[i] = start[i] && !g_pause.prev_start[i];
@@ -414,8 +415,8 @@ void PauseTick(const InputPadState &one_in, const InputPadState &two_in) {
     for (int i = 0; i < kMaxPlayers; i++) {
         int player = i + 1;
 
-        if (player >= 3 && !g_pause.paused[i] && !InZone(player)) {
-            continue; // (coop-six wave 2d: players 3-6 only while their bodies are on this floor)
+        if (player >= 2 && !g_pause.paused[i] && !InZone(player)) {
+            continue; // (coop-six wave 2d: players 2-6 only while their bodies are on this floor)
         }
         if (g_pause.paused[i] && (Down(player) || InMenu(player) || !InZone(player))) {
             g_pause.paused[i] = false;
