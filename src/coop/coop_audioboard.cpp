@@ -19,6 +19,7 @@
 #include "coop/coop_split.hpp"
 #include "coop/coop_worlds.hpp"
 #include "coop/netplay.hpp"
+#include "coop/netplay_session.hpp"
 #include "platform/config.hpp"
 #include "coop/coop_state.hpp" // R2: COOP_LOCAL
 
@@ -32,7 +33,7 @@ namespace {
 
 constexpr int kBoardSlots = 8;           // six players and room for a copy that has not let its slot go yet
 constexpr std::uint64_t kStaleMs = 5000; // a slot not written for this long is a copy gone (a load can hold a step 2-3 s)
-constexpr std::uint32_t kMagic = 0x41425332u; // 'ABS2': the board's layout; another layout is another name
+constexpr std::uint32_t kMagic = 0x41425333u; // 'ABS3': the board's layout; another layout is another name
 constexpr int kVoiceStamps = 32;
 
 // One copy's slot. Each field is its own atomic: a reader may see a slot half written, which costs at most a step of a
@@ -53,6 +54,7 @@ struct Slot {
     std::atomic<std::int32_t> boss;
     std::atomic<std::int32_t> heard;
     std::atomic<std::int32_t> known; // 1 once this copy published its records
+    std::atomic<std::int32_t> pick;  // its music director's answer (the lowest player's is the output's word)
 };
 
 // A sound a copy started (the voice repeat guard): its number, the copy's process and when.
@@ -107,6 +109,15 @@ struct GameTagAtStart {
     }
 } g_game_tag_at_start;
 #endif
+
+// Whether another copy of this game started this one (a multi-window seat, a handed window; not a test's "auto").
+bool StartedByCopy() {
+#if defined(_WIN32)
+    return !g_inherited_game.empty() && g_inherited_game != "auto";
+#else
+    return false;
+#endif
+}
 
 std::string GameName() {
     if (SplitView() && SplitSessionName()[0] != '\0') {
@@ -237,13 +248,19 @@ std::string OutputNameNow() {
     if (const char *test = TestEnv("DC_COOP_AUDIO_TEST_OUTPUT")) {
         return test;
     }
+    // coop-pt3-split4music: a split screen's views are one window, so one output (the window's), whatever device each view's own
+    // driver opened: view 0 with none and its panes on the default were two outputs, the panes' music elected among themselves; a
+    // pane started after the default moved would be the same. DC_COOP_AUDIO_MUTATE=pane_own_device (twin): each view by its device.
+    if (SplitView() && SplitSessionName()[0] != '\0' && !Mutated("pane_own_device")) {
+        return std::string("split:") + SplitSessionName();
+    }
     const char *driver = AudioOutputRunning() ? SDL_GetCurrentAudioDriver() : nullptr;
     if (driver != nullptr && std::strcmp(driver, "dummy") != 0 && std::strcmp(driver, "disk") != 0) {
         // (coop-padspeaker: the device it plays on, the one kept when the default went to a controller's speaker)
         const char *device = g_kept[0] != '\0' ? g_kept : SDL_GetAudioDeviceName(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK);
         return std::string("dev:") + (device != nullptr ? device : "default");
     }
-    if (SplitView() && SplitSessionName()[0] != '\0') {
+    if (SplitView() && SplitSessionName()[0] != '\0') { // (the twin's: a view with no device)
         return std::string("split:") + SplitSessionName();
     }
     return "";
@@ -271,6 +288,7 @@ struct State {
     unsigned on = 0;
     unsigned apart = 0;
     unsigned logged_on = ~0u;
+    bool     logged_waiting = false;
     std::string logged_key;
     // step 2: this copy's records to publish, and the members read
     AudioLoopRecord  loops[kBoardLoops];
@@ -278,8 +296,10 @@ struct State {
     AudioMember      members[kBoardSlots];
     int              member_count = 0;
     int              self = 0;
+    int              pick = 0;
     bool             published = false;
     bool             ever_grouped = false;
+    bool             waiting = false; // not in the game yet, a copy in the game on its output (AudioOutputStartWait)
 #if defined(_WIN32)
     HANDLE mapping = nullptr;
 #endif
@@ -373,7 +393,13 @@ void AudioBoardStep() {
     // a split screen view other than view 0 shares its window's output from its start, before its pane-mates are on the board
     g.ever_grouped = g.ever_grouped || AudioOutputShared();
 
-    if (me <= 0) { // single player (or no seat yet): alone
+    // coop-pt3-split4music: in the game (hosting, linked, apart, dropped, rejoining) or not yet (the title, joining: a pane's or a
+    // window's black title before its link, its player number not settled: three panes said player 2 at once)
+    const NetSession session = NetSessionNow();
+    const bool       in_game = (session != NetSession::Title && session != NetSession::Joining) || Mutated("joiner_heard");
+    g.waiting = false;
+
+    if (me <= 0 && (in_game || session != NetSession::Joining)) { // single player (or no seat yet, not joining): alone
         if (g.board != nullptr) {
             Close();
         }
@@ -396,7 +422,7 @@ void AudioBoardStep() {
         }
     }
 
-    const bool linked = true; // (in the game: linked or apart; a copy gone leaves its slot or stops its beat)
+    const bool linked = in_game; // (in the game; a copy gone leaves its slot or stops its beat; one joining is on the board unlisted)
     const bool apart = CoopWorldsApart();
     // this copy's own record first (as it publishes it)
     AudioMember others[kBoardSlots];
@@ -406,6 +432,7 @@ void AudioBoardStep() {
     self.apart = apart;
     std::copy(std::begin(g.loops), std::end(g.loops), std::begin(self.loops));
     self.music = g.music;
+    self.pick = g.pick;
     self.known = true;
     unsigned   on = linked ? 1u << (me - 1) : 0u;
     unsigned   apart_bits = linked && apart ? 1u << (me - 1) : 0u;
@@ -426,6 +453,7 @@ void AudioBoardStep() {
         s.boss.store(g.music.boss ? 1 : 0);
         s.heard.store(g.music.heard ? 1 : 0);
         s.known.store(g.published ? 1 : 0);
+        s.pick.store(g.pick);
         s.beat_ms.store(now);
 #if defined(_WIN32)
         const std::uint32_t pid = GetCurrentProcessId();
@@ -438,14 +466,14 @@ void AudioBoardStep() {
         if (check_alive) {
             g.alive_at = now;
         }
-        for (int i = 0; linked && i < kBoardSlots; i++) {
+        for (int i = 0; i < kBoardSlots; i++) {
             if (i == g.mine) {
                 continue;
             }
             const Slot         &o = g.board->slot[i];
             const std::uint32_t pid = o.pid.load();
             const int           player = o.player.load();
-            if (pid == 0 || now - o.beat_ms.load() > kStaleMs || player <= 0 || player > kMaxPlayers || player == me || o.linked.load() == 0) {
+            if (pid == 0 || now - o.beat_ms.load() > kStaleMs || player <= 0 || player > kMaxPlayers || (linked && player == me) || o.linked.load() == 0) {
                 continue;
             }
 #if defined(_WIN32)
@@ -457,6 +485,10 @@ void AudioBoardStep() {
                 continue;
             }
 #endif
+            if (!linked) { // (not in the game yet: a copy in the game plays into this output, so this one waits, unlisted)
+                g.waiting = true;
+                continue;
+            }
             on |= 1u << (player - 1);
             if (o.apart.load() != 0) {
                 apart_bits |= 1u << (player - 1);
@@ -476,14 +508,19 @@ void AudioBoardStep() {
                 m.music.battle = o.battle.load();
                 m.music.boss = o.boss.load() != 0;
                 m.music.heard = o.heard.load() != 0;
+                m.pick = o.pick.load();
             }
         }
+    }
+    if (!linked) { // (waiting or alone: no member of the output, its own bit not on it either)
+        on = 0;
+        apart_bits = 0;
     }
     g.on = on;
     g.apart = apart_bits;
     // the members in player order, this copy's own among them (alone: itself)
     g.member_count = 0;
-    for (int p = 1; p <= kMaxPlayers; p++) {
+    for (int p = 1; linked && p <= kMaxPlayers; p++) {
         if (p == me) {
             g.members[g.member_count++] = self;
             continue;
@@ -496,8 +533,9 @@ void AudioBoardStep() {
         }
     }
 
-    if (Logging() && (on != g.logged_on || g.key != g.logged_key)) {
+    if (Logging() && (on != g.logged_on || g.key != g.logged_key || g.waiting != g.logged_waiting)) {
         g.logged_on = on;
+        g.logged_waiting = g.waiting;
         g.logged_key = g.key;
         char players[32] = "";
         int  at = 0;
@@ -506,8 +544,9 @@ void AudioBoardStep() {
                 at += std::snprintf(players + at, sizeof players - at, "%s%d", at > 0 ? "," : "", p);
             }
         }
-        std::fprintf(stderr, "coop-audioboard: player %d output '%s' game '%s' board %s: players on this output [%s], lowest %d\n", me,
-                     g.output.c_str(), g.game.c_str(), g.board != nullptr ? "open" : "none", players, AudioOutputLowest());
+        std::fprintf(stderr, "coop-audioboard: player %d output '%s' game '%s' board %s: players on this output [%s], lowest %d%s\n", me,
+                     g.output.c_str(), g.game.c_str(), g.board != nullptr ? "open" : "none", players, AudioOutputLowest(),
+                     g.waiting ? " (this copy not in the game yet: it waits, unlisted)" : "");
         std::fflush(stderr);
     }
 }
@@ -544,13 +583,20 @@ int AudioOutputSelf() {
 
 bool AudioOutputStartWait() {
     // (asked live: a view's first track starts at its first load, before its first audio step)
-    return SplitView() && SplitViewIndex() != 0 && !g.ever_grouped && !Mutated("split_start_alone");
+    // (a window another copy started, a seat's or a handed one: from its first frame till its first read of the board, as its title's
+    // track starts before it)
+    return (SplitView() && SplitViewIndex() != 0 && !g.ever_grouped && !Mutated("split_start_alone")) || g.waiting ||
+           (StartedByCopy() && g.names_at == 0 && !Mutated("joiner_heard"));
 }
 
 void AudioBoardLoops(const AudioLoopRecord *loops, int count) {
     for (int k = 0; k < kBoardLoops; k++) {
         g.loops[k] = k < count ? loops[k] : AudioLoopRecord{};
     }
+}
+
+void AudioBoardPick(int player) {
+    g.pick = player;
 }
 
 void AudioBoardMusic(const AudioMusicRecord &music) {

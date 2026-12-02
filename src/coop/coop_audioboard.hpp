@@ -56,7 +56,11 @@ int AudioOutputLowest(bool ignore_apart = false);
 int AudioOutputSelf();
 
 // A split screen view other than view 0 before it has met its pane-mates on the board: it leaves the music and the background
-// loops to view 0 meanwhile (DC_COOP_AUDIO_MUTATE=split_start_alone, twin: it plays them).
+// loops to view 0 meanwhile (DC_COOP_AUDIO_MUTATE=split_start_alone, twin: it plays them). Also (coop-pt3-split4music, Jep's
+// playtest 3, 12-01: a four-pane start played the town music from several panes) a copy not in the game yet (its session at the
+// title or joining: a pane's or a window's black title before its link) while a copy in the game plays into its output: it is no
+// member of the output (no vote, never the one heard) and plays none of the shared sounds till its link lands.
+// DC_COOP_AUDIO_MUTATE=joiner_heard (twin): a joining copy is a member as before (its title track votes; it may be the one heard).
 bool AudioOutputStartWait();
 
 // ---- the audio board's records (step 2): what each copy on the output says of its own sound, read by the others ----
@@ -87,11 +91,14 @@ struct AudioMember {
     bool             known = false; // its records published at least once (a copy just started has none yet)
     AudioLoopRecord  loops[kBoardLoops];
     AudioMusicRecord music;
+    int              pick = 0; // the player its music director says is heard (0: none yet); the lowest player's is the output's word
 };
 
 // This copy's records for the board (written at its next AudioBoardStep).
 void AudioBoardLoops(const AudioLoopRecord *loops, int count);
 void AudioBoardMusic(const AudioMusicRecord &music);
+// This copy's music director's answer (AudioMember::pick), published with the records.
+void AudioBoardPick(int player);
 
 // The copies on this output as the last step read them (this copy's own included, its records as last published), in player
 // order. Returns how many.

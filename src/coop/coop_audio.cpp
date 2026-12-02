@@ -52,6 +52,7 @@ int  SndCoopDriverBgmPlay();
 #include "coop/coop_fullmenu.hpp"
 #include "coop/coop_town.hpp" // coop-soundpt: CoopTownListener
 #include "coop/netplay.hpp"
+#include "coop/netplay_session.hpp" // coop-pt3-split4music: NetSessionNow
 #include "coop/coop_split.hpp"  // coop-splitscreen: each sound once
 #include "coop/coop_audioboard.hpp" // coop-splitaudio: each sound once per audio output
 #include "platform/config.hpp"  // coop-splitscreen: ConfigGet (player 1's volume)
@@ -1319,6 +1320,24 @@ bool FightWhy(const char *why) {
     return std::strcmp(why, "boss") == 0 || std::strcmp(why, "battle") == 0;
 }
 
+// coop-pt3-split4music: the word of the lowest player on the output (its copy's published pick) for a copy that is not the lowest;
+// 0 where this copy is the lowest, the lowest's records not on the board yet, or its word names no copy on the output.
+// DC_COOP_AUDIO_MUTATE=own_answers (twin): every copy goes by its own rule's answer, as before.
+int LowestWord(int self) {
+    const int lowest = AudioOutputLowest();
+    if (lowest == self || AudioMutated("own_answers")) {
+        return 0;
+    }
+    const AudioMember *m = nullptr;
+    const int          n = AudioOutputMembers(&m);
+    for (int i = 0; i < n; i++) {
+        if (m[i].player == lowest) {
+            return m[i].known && AudioOnOutput(m[i].pick) ? m[i].pick : 0;
+        }
+    }
+    return 0;
+}
+
 int MusicPick(const char **why) {
     const AudioMember *m = nullptr;
     const int          n = AudioOutputMembers(&m);
@@ -1368,7 +1387,7 @@ void StepMusicDirector() {
         g_dir.why = "every copy (twin)";
     } else if (AudioOutputStartWait()) {
         g_dir.heard = 0;
-        g_dir.why = "a split view waiting for its pane-mates";
+        g_dir.why = "waiting (a split view for its pane-mates, or a copy not in the game yet)";
     } else if (!shared) {
         g_dir.heard = self;
         g_dir.why = "alone on its output";
@@ -1376,9 +1395,30 @@ void StepMusicDirector() {
     } else if (AudioMutated("music_lowest")) {
         g_dir.heard = AudioOutputLowest();
         g_dir.why = "lowest player (twin)";
+    } else if (const int word = LowestWord(self); word != 0) {
+        // coop-pt3-split4music: the lowest player's copy decides; every other copy takes its word (its own rule's answer, history and
+        // holds left out: copies that met the output at other moments kept other answers, and two played their music at once)
+        if (word != g_dir.heard && Logging()) {
+            std::printf("coop-music: player %d tick %lld: the output's music goes from player %d to player %d (the lowest player's word)\n", self,
+                        (long long) NetplayLinkTick(), g_dir.heard, word);
+        }
+        g_dir.heard = word;
+        g_dir.why = "the lowest player's word";
+        g_dir.candidate = 0;
     } else {
         const char *why = "";
-        const int   pick = MusicPick(&why);
+        int         pick = MusicPick(&why);
+        // coop-pt3-split4music test hook DC_COOP_AUDIO_TEST_PICK=<player>@<from>-<to>: this copy's own rule answers <player> between
+        // those link ticks (as a copy whose read of the board differs would); off in play
+        if (static const char *test = TestEnv("DC_COOP_AUDIO_TEST_PICK"); test != nullptr) {
+            int       forced = 0;
+            long long from = 0;
+            long long to = 0;
+            if (std::sscanf(test, "%d@%lld-%lld", &forced, &from, &to) == 3 && NetplayLinkTick() >= from && NetplayLinkTick() < to && AudioOnOutput(forced)) {
+                pick = forced;
+                why = "test";
+            }
+        }
         // (none yet, the copy heard gone, or this copy's first step on the output (it was alone, its own answer): at once)
         if (g_dir.heard == 0 || !AudioOnOutput(g_dir.heard) || !g_dir.was_shared) {
             g_dir.heard = pick;
@@ -1415,6 +1455,7 @@ void StepMusicDirector() {
         g_dir.gain = std::max(0.0f, g_dir.gain - kMusicFade);
     }
     g_dir.was_shared = shared;
+    AudioBoardPick(shared ? g_dir.heard : 0);
     if (g_dir.gain != was) {
         SoundCoopMusicRefresh();
     }
@@ -1716,6 +1757,17 @@ void CoopAudioStep() {
                 std::printf("split-sound: view %d music port %d was heard at volume %d: muted (player 1's copy alone plays music)\n",
                             SplitViewIndex(), port, heard);
             }
+        }
+    }
+    // coop-pt3-split4music: each change of whether this view's music is heard at all (any music port played above 0), said at once
+    if (static int heard_was = -1; SplitView() && SplitSoundLogging()) {
+        const int ports[3] = {SoundCoopPlayedVolume(MIDI_PORT_BGM), SoundCoopPlayedVolume(MIDI_PORT_AMBIENT), SoundCoopPlayedVolume(MIDI_PORT_UNK_2)};
+        const int heard = (ports[0] > 0 && SoundCoopPlaying(MIDI_PORT_BGM)) || (ports[1] > 0 && SoundCoopPlaying(MIDI_PORT_AMBIENT)) ||
+                          (ports[2] > 0 && SoundCoopPlaying(MIDI_PORT_UNK_2)) ? 1 : 0;
+        if (heard != heard_was) {
+            heard_was = heard;
+            std::printf("split-sound: view %d music %s (ports played %d %d %d, session %s) at link tick %lld\n", SplitViewIndex(),
+                        heard ? "heard" : "silent", ports[0], ports[1], ports[2], NetSessionName(NetSessionNow()), (long long) NetplayLinkTick());
         }
     }
     if (static int music_wait = 0; SplitView() && SplitSoundLogging() && --music_wait <= 0) {
