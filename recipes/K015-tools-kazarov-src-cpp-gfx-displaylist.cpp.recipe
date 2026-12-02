@@ -1,25 +1,65 @@
-# tools/kazarov/src/cpp/gfx/displaylist.cpp from Kazarov's public file (pin kazarov) with coop-splitscreen's edit (debug\scratch\splitscreen\make-k.ps1). Kazarov's lines appear only as hashes.
+# tools/kazarov/src/cpp/gfx/displaylist.cpp from Kazarov's public file (pin kazarov) with coop-splitscreen's edit (debug\scratch\splitscreen\make-k.ps1) and coop-pt6roulette's (debug\build\pt6roulette-make-k.ps1). Kazarov's lines appear only as hashes.
 target tools/kazarov/src/cpp/gfx/displaylist.cpp
 base tools/kazarov/src/cpp/gfx/displaylist.cpp
 from 1f782fa6a9ec529762bde68a15a283166e75f8ef
-to 5d63cdeb645706282b98366b5521426eb2a0d119
-@@ -1503,1 +1503,1
+to 0462e655b1578c4152213445d4acb9fe800d0e80
+@@ -461,1 +461,1
+- 8b3c3b46034366c4
++        if (list.camera_keys[i] == g.camera_key && std::memcmp(list.cameras[i].data(), view, sizeof(float) * 16) == 0) {
+@@ -465,0 +466,1
++    list.camera_keys.push_back(g.camera_key); // Dark Cloud Co-op (coop-pt6roulette): each camera its key
+@@ -765,2 +766,21
+- 8e3abf5ad9ee6dbe
+- db218566ed5323ef
++        // Dark Cloud Co-op (coop-pt6roulette): a keyed camera with the previous tick's camera of its key; the unkeyed ones by their
++        // order among the unkeyed (all of them by order, as before, where no key was set).
++        std::vector<int32_t> unkeyed;
++        for (size_t i = 0; i < previous.cameras.size(); i++) {
++            if (previous.camera_keys[i] == 0) {
++                unkeyed.push_back(static_cast<int32_t>(i));
++            }
++        }
++        size_t nth = 0;
+=1080 c2bb4ec164bed9e4
++            if (list.camera_keys[i] == 0) {
++                cache.cameras[i] = nth < unkeyed.size() ? unkeyed[nth] : -1;
++                nth++;
++                continue;
++            }
++            for (size_t j = 0; j < previous.cameras.size(); j++) {
++                if (previous.camera_keys[j] == list.camera_keys[i]) {
++                    cache.cameras[i] = static_cast<int32_t>(j);
++                    break;
++                }
++            }
+@@ -1503,1 +1523,1
 - 490270c3fbfed825
 +            bool tint = false, InterpKey suppressed_2d_key = 0, InterpKey only_2d_key = 0) {
-@@ -1528,0 +1529,5
+@@ -1528,0 +1549,5
 +                if constexpr (!std::is_same_v<T, Draw2DEntry>) {
 +                    if (only_2d_key != 0) { // Dark Cloud Co-op (coop-splitscreen): one tagged 2D group alone
 +                        return;
 +                    }
 +                }
-@@ -1533,0 +1539,3
+@@ -1533,0 +1559,3
 +                    if (only_2d_key != 0 && (e.target != kMainTarget || e.interpolation.key != only_2d_key)) {
 +                        return;
 +                    }
-@@ -2115,1 +2123,1
+@@ -1946,1 +1974,1
+- 4573539fc6c55f06
++      camera_keys(ListPayloadResource(*this)), scenes(ListPayloadResource(*this)), prog0_blocks(ListPayloadResource(*this)), palettes(ListPayloadResource(*this)),
+@@ -1994,0 +2023,5
++// Dark Cloud Co-op (coop-pt6roulette): see gfx.hpp.
++void SetCameraKey(InterpKey key) { g.camera_key = key; }
++
++InterpKey CurrentCameraKey() { return g.camera_key; }
++
+@@ -2027,0 +2061,1
++    g.camera_key = 0; // Dark Cloud Co-op (coop-pt6roulette)
+@@ -2115,1 +2149,1
 - ec7a1cd4b6039d2a
 +        if (!OpenListFrame(false, options.present, list.needs_base && options.only_2d_key == 0)) {
-@@ -2117,0 +2126,11
+@@ -2117,0 +2152,11
 +        // Dark Cloud Co-op (coop-splitscreen): the layer over a cleared image, the UI as a part of a larger window
 +        tls.ui_window_w = options.ui_window_w;
 +        tls.ui_window_h = options.ui_window_h;
@@ -31,12 +71,12 @@ to 5d63cdeb645706282b98366b5521426eb2a0d119
 =2129 4bf345f91866fb0f
 +            Clear(true, clear, false, 1.0f);
 +        }
-@@ -2126,1 +2145,1
+@@ -2126,1 +2171,1
 - d3c3e1072335654f
 +        Replay(list, false, interpolate ? &overrides : nullptr, options.host, tint, options.suppressed_2d_key, options.only_2d_key);
-@@ -2131,0 +2151,1
+@@ -2131,0 +2177,1
 +        tls.ui_window_w = tls.ui_window_h = tls.ui_window_x = tls.ui_window_y = 0;
-@@ -2156,0 +2177,26
+@@ -2156,0 +2203,26
 +namespace {
 +void PrintBytes(uint64_t &print, const void *data, size_t size) {
 +    const auto *bytes = static_cast<const uint8_t *>(data);

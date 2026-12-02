@@ -1,12 +1,14 @@
-# tools/kazarov/include/gfx/context.hpp from Kazarov's public file (pin kazarov) with coop-splitscreen's edit (debug\scratch\splitscreen\make-k.ps1). Kazarov's lines appear only as hashes.
+# tools/kazarov/include/gfx/context.hpp from Kazarov's public file (pin kazarov) with coop-splitscreen's edit (debug\scratch\splitscreen\make-k.ps1) and coop-pt6roulette's (debug\build\pt6roulette-make-k.ps1). Kazarov's lines appear only as hashes.
 target tools/kazarov/include/gfx/context.hpp
 base tools/kazarov/include/gfx/context.hpp
 from c69b41ed49c7db61e7b43be47f73e0727c3f8348
-to 373abbf1a789e8c97d1b4938c6cc25ae06def3c1
+to cec94964957138a951a45908a55d5b468bc6e93b
 @@ -153,0 +154,2
 +    // coop-stagingring: its slot's resets in a row it went unused (a kept chunk idle past kIdleResets goes back)
 +    uint32_t        idle = 0;
-@@ -549,0 +552,5
+@@ -501,0 +504,1
++    InterpKey                    camera_key = 0; // Dark Cloud Co-op (coop-pt6roulette): SetCameraKey's
+@@ -549,0 +553,5
 +    // Dark Cloud Co-op (coop-splitscreen): RenderOptions::ui_window_* while its display render replays (0: none).
 +    int ui_window_w = 0;
 +    int ui_window_h = 0;

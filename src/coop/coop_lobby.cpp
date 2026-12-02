@@ -32,6 +32,7 @@
 #include "coop/coop_wheel.hpp" // coop-ingamelobby: a portrait where no model
 #include "coop/coop_loadprof.hpp" // coop-splitcard: the load guard's start mark
 #include "app/gameloop.hpp" // (coop-quitgone: GameFrameCount)
+#include "app/presentation.hpp" // coop-pt6roulette: GameScreenshot (the test hook's half-way frame)
 #include "coop/input_anchors.hpp" // coop-sixticks: the test presses' "@event" anchors
 #include "coop/netplay_socket.hpp"
 #include "coop/netplay_steam.hpp"
@@ -486,6 +487,20 @@ struct GhostTest {
 };
 GhostTest g_ghost;
 COOP_LOCAL(g_ghost, "a test hook's frames read back (presentation)");
+
+// coop-pt6roulette test hook (DC_LOBBY_TEST_BETWEEN=A:B): the lobby's frames A to B as an interpolating window shows them between
+// ticks. After each, the frame (the tick's own image) is read back, and the display frame half way from the tick before to it
+// (DC_SCREENSHOT_ALPHA's); over each seat's well, the pixels of the half-way frame off both ticks' (no pixel of either tick within 6
+// (of 640) of it within 48 in every channel: a pan moves a model a few pixels, it does not bring one) are counted: "lobby: test: between frame F seat S: P pixels off both ticks". A member through another's camera
+// (the renderer's cameras paired by index across a reordered tick) lays a whole model where neither tick had one.
+struct BetweenTest {
+    int                  from = -1, to = -1;
+    gfx::LogicalRect     well[kSeats]{};
+    bool                 drawn[kSeats] = {};
+    std::vector<uint8_t> last; // (the tick before's image)
+};
+BetweenTest g_between;
+COOP_LOCAL(g_between, "a test hook's frames read back (presentation)");
 
 int GhostAt() {
     static const int at = TestEnvInt("DC_LOBBY_TEST_GHOST", -1);
@@ -4552,6 +4567,8 @@ void DrawSlotFace(int s, int member, int alpha, bool step) {
     if (s == 0) {
         g_ghost.well = {static_cast<float>(well.x), static_cast<float>(well.y), static_cast<float>(well.w), static_cast<float>(well.h)};
     }
+    g_between.well[s] = {static_cast<float>(well.x), static_cast<float>(well.y), static_cast<float>(well.w), static_cast<float>(well.h)};
+    g_between.drawn[s] = true; // (coop-pt6roulette test hook DC_LOBBY_TEST_BETWEEN)
     if (!GhostHides()) { // (coop-pt3models test hook DC_LOBBY_TEST_GHOST: none drawn from its frame)
         lobbymodels::Draw(member, (float) well.x, (float) (well.y - (SCREEN_HEIGHT - 448) / 2), (float) well.w, (float) well.h, alpha, step, s);
     }
@@ -5288,7 +5305,83 @@ Result Step() {
     return Result::Running;
 }
 
+static void SetScreenshotAlpha(const char *alpha) {
+#ifdef _WIN32
+    _putenv_s("DC_SCREENSHOT_ALPHA", alpha);
+#else
+    if (*alpha != '\0') {
+        setenv("DC_SCREENSHOT_ALPHA", alpha, 1);
+    } else {
+        unsetenv("DC_SCREENSHOT_ALPHA");
+    }
+#endif
+}
+
+static void TestBetweenAfterFrame() {
+    BetweenTest &t = g_between;
+    if (t.from < 0) {
+        const char *spec = TestEnv("DC_LOBBY_TEST_BETWEEN");
+        if (spec == nullptr || std::sscanf(spec, "%d:%d", &t.from, &t.to) != 2) {
+            t.from = t.to = 1 << 30;
+        }
+    }
+    const int k = g_ghost.frame;
+    if (k < t.from - 1 || k > t.to) {
+        t.last.clear();
+        return;
+    }
+    std::vector<uint8_t> now, mid;
+    uint32_t             w = 0, h = 0, mw = 0, mh = 0;
+    if (!gfx::ReadbackFrame(now, w, h)) {
+        t.last.clear();
+        return;
+    }
+    if (t.last.size() == now.size() && k >= t.from) {
+        SetScreenshotAlpha("0.5");
+        const bool between = dc::app::GameScreenshot(mid, mw, mh);
+        SetScreenshotAlpha("");
+        if (between && mw == w && mh == h && mid.size() == now.size()) {
+            const gfx::LogicalRect vis = gfx::VisibleLogicalRect(gfx::kMainTarget);
+            const auto px = [&](float x) { return std::clamp(static_cast<int>((x - vis.x) / vis.w * static_cast<float>(w)), 0, static_cast<int>(w)); };
+            const auto py = [&](float y) { return std::clamp(static_cast<int>((y - vis.y) / vis.h * static_cast<float>(h)), 0, static_cast<int>(h)); };
+            for (int s = 0; s < kSeats; s++) {
+                if (!t.drawn[s]) {
+                    continue;
+                }
+                const gfx::LogicalRect &r = t.well[s];
+                const int               x0 = px(r.x), x1 = px(r.x + r.w), y0 = py(r.y), y1 = py(r.y + r.h);
+                const int               reach = std::max(1, static_cast<int>(6.0f * static_cast<float>(w) / vis.w)); // (6 of 640 across)
+                const int               step = std::max(1, reach / 4);
+                long                    off = 0;
+                for (int y = y0; y < y1; y++) {
+                    for (int x = x0; x < x1; x++) {
+                        const std::size_t i = (static_cast<std::size_t>(y) * w + x) * 4;
+                        bool              near = false; // (a pixel of either tick about it, the same colour: a model moved, not one come from nowhere)
+                        for (int dy = -reach; dy <= reach && !near; dy += step) {
+                            for (int dx = -reach; dx <= reach && !near; dx += step) {
+                                const int yy = std::clamp(y + dy, y0, y1 - 1), xx = std::clamp(x + dx, x0, x1 - 1);
+                                const std::size_t j = (static_cast<std::size_t>(yy) * w + xx) * 4;
+                                for (const std::vector<uint8_t> *tick : {&t.last, &now}) {
+                                    int d = 0;
+                                    for (int c = 0; c < 3; c++) {
+                                        d = std::max(d, std::abs(mid[i + c] - (*tick)[j + c]));
+                                    }
+                                    near = near || d <= 48;
+                                }
+                            }
+                        }
+                        off += near ? 0 : 1;
+                    }
+                }
+                std::fprintf(stderr, "lobby: test: between frame %d seat %d: %ld pixels off both ticks\n", k, s + 1, off);
+            }
+        }
+    }
+    t.last = std::move(now);
+}
+
 void TestGhostAfterFrame() {
+    TestBetweenAfterFrame(); // (coop-pt6roulette's hook, after each frame too)
     GhostTest &t = g_ghost;
     const int  k = t.frame - GhostAt(); // (-1: the last frame drawn with them, 0: the first without, 20: settled)
     if (GhostAt() < 0 || (k != -1 && k != 0 && k != 20)) {
@@ -5378,6 +5471,7 @@ void Draw() {
 static void DrawLobby() {
     const int alpha = CFade.Get(128);
     g_ghost.frame += g.phase == Phase::Run ? 1 : 0; // (coop-pt3models test hook DC_LOBBY_TEST_GHOST)
+    std::fill(std::begin(g_between.drawn), std::end(g_between.drawn), false); // (coop-pt6roulette's: the wells drawn this frame)
 
     setbilinear(1);
     // The title's art dimmed behind the lobby, so its boards stand out.

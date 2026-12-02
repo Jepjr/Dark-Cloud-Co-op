@@ -2761,6 +2761,10 @@ struct Ring {
     double   sum_gap_us = 0.0, max_gap_us = 0.0;
     int      frame_models = 0, sum_models = 0, frames = 0, frame_slots = 0, sum_slots = 0;
     Pan      pans[kRingSlots];
+    // coop-pt6roulette: each view this frame's draws set, in order (slot x 8 + member), the last frame's, and whether this
+    // frame's came in another order (ViewSet's trace)
+    std::vector<int> views_now, views_last;
+    bool             views_cut = false;
 } g_ring;
 COOP_LOCAL(g_ring, "this copy's lobby models (presentation)");
 
@@ -3055,6 +3059,9 @@ void RingFrame(int slot) {
     g_ring.shown_last = g_ring.shown_now;
     g_ring.shown_now = 0;
     g_ring.frame++;
+    g_ring.views_last = std::move(g_ring.views_now);
+    g_ring.views_now.clear();
+    g_ring.views_cut = false;
     const auto   now = std::chrono::steady_clock::now();
     const double gap = g_ring.frame_at.time_since_epoch().count() != 0 ? std::chrono::duration<double, std::micro>(now - g_ring.frame_at).count() : 0.0;
 
@@ -3098,6 +3105,42 @@ void StepOnce(Well &well, int m, float w, float h, float title_scale) {
         g_ring.placings[m]++;
         Place(m, ShotOf(well, m, w, h, title_scale, false, true), g_ring.placings[m] == kPlacings);
     }
+}
+
+// coop-pt6roulette (Jep's playtest 6, 12-02: "when rotating from ungaga to ruby ... xiaos model flashing over the closer models
+// during the rotation, this happens on every rotation very very briefly"; and player 1's card flickering black hovering Ruby): a
+// window between ticks shows each tick's list interpolated from the last one's, and the renderer paired a tick's cameras (its distinct
+// views, in the order first drawn with) with the last tick's BY INDEX. Every member a card draws has a view of its own (the card's
+// camera turned by the member's ring place), drawn far first, so when the order changed (members passing in depth in a pan or an
+// idle sway, a member eased in or out, a second card's) a member's camera was paired with another member's: the frames between those
+// ticks drew it through a view half way to another place on the ring, huge and near (Xiao over the nearer members; a member's back
+// filling Ruby's card dark). Headless runs present each tick as it is, so only an interpolating window showed it. Class: views
+// whose order is not the same tick to tick (the lobby's alone: the game's own cameras draw in a fixed order). Each view a card sets
+// now carries its own key (the card and the member: gfx::SetCameraKey, Kazarov recipes K011/K014/K015/K019), and the renderer pairs a
+// keyed camera with the last tick's camera of its key: every frame between ticks sees each member through its own camera half way,
+// whatever the order (no cut: the pan as smooth as any other camera). The keys end with the card's draw (Draw). The trace notes each
+// frame whose views came in another order than the last one's. DC_LOBBY_MODELS_MUTATE=camera_reorder (twin): no keys, the cameras
+// paired by their order, as before.
+constexpr gfx::InterpKey kLobbyCameraKey = 0x4C4F424200000000ull; // ("LOBB": the lobby's cards; + slot x 8 + member + 1)
+
+void ViewSet(sceVu0FMATRIX view, float *eye, int slot, int member) {
+    static const bool reorder = TestEnvIs("DC_LOBBY_MODELS_MUTATE", "camera_reorder");
+
+    if (slot >= 0) {
+        const std::size_t i = g_ring.views_now.size();
+        const int         id = slot * 8 + member;
+
+        g_ring.views_now.push_back(id);
+        if (!g_ring.views_cut && (i >= g_ring.views_last.size() || g_ring.views_last[i] != id)) {
+            g_ring.views_cut = true;
+            if (static const bool trace = TestEnvOn("DC_LOBBY_CAROUSEL_TRACE"); trace) {
+                std::fprintf(stderr, "lobby-carousel: frame %ld's views reordered at %zu (slot %d member %d)%s\n", g_ring.frame, i, slot + 1, member,
+                             reorder ? " (camera_reorder: paired by their order)" : ": paired by their keys");
+            }
+        }
+    }
+    gfx::SetCameraKey(slot >= 0 && !reorder ? kLobbyCameraKey + static_cast<gfx::InterpKey>(slot * 8 + member + 1) : 0);
+    MGPortSetViewMatrixNoCut(view, eye);
 }
 
 // coop-pt4carousel: how much a member seen at o (its half reach on the card ho) hides one seen at s (hs, height tall): the share of the
@@ -3153,7 +3196,7 @@ void Draw(int member, float x, float y, float w, float h, int alpha, bool step, 
 
         LookAt(view, shot.eye, shot.target, side, shot.roll);
         OpenWell(rect, shot.scale);
-        MGPortSetViewMatrixNoCut(view, const_cast<float *>(shot.eye));
+        ViewSet(view, const_cast<float *>(shot.eye), slot, member);
         DrawBody(well, member, view, shot.eye, rect, shot.scale, alpha, well.shade, step, true);
         BoneTrace(well, member, slot >= 0 ? g_ring.frame : -1);
         g_ring.frame_models++;
@@ -3342,7 +3385,7 @@ void Draw(int member, float x, float y, float w, float h, int alpha, bool step, 
             RingMatrix(m, place);
             Mul(seen_from, view, place);
             FromRing(m, eye, own_eye);
-            MGPortSetViewMatrixNoCut(seen_from, own_eye);
+            ViewSet(seen_from, own_eye, slot, m);
             // (Jep 11-21: nobody behind a locked-in card, silhouettes or not: each other member eased out with the lock's camera
             // move, back in with the unlock's. DC_LOBBY_MODELS_MUTATE=locked_others, the twin: they stay)
             static const bool kept = TestEnvIs("DC_LOBBY_MODELS_MUTATE", "locked_others");
@@ -3383,6 +3426,7 @@ void Draw(int member, float x, float y, float w, float h, int alpha, bool step, 
         }
     }
 
+    gfx::SetCameraKey(0); // (coop-pt6roulette: the card's camera keys end with its draw)
     MGPortSetViewMatrixNoCut(const_cast<RenderInfo &>(saved_info).view, const_cast<RenderInfo &>(saved_info).view_position);
     mgRenderInfo = saved_info;
     dc::render::MGPortCurrent() = saved_registers;

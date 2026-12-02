@@ -1,0 +1,7 @@
+# tools/kazarov/include/gfx/displaylist.hpp from Kazarov's public file (pin kazarov) with coop-pt6roulette's edit (debug\build\pt6roulette-make-k.ps1). Kazarov's lines appear only as hashes.
+target tools/kazarov/include/gfx/displaylist.hpp
+base tools/kazarov/include/gfx/displaylist.hpp
+from ccd21c0c90bc0f32b54712000944fd91d52c9b3c
+to 4d02743e65b69dee4508527c2ab95579627c703a
+@@ -183,0 +184,1
++    std::pmr::vector<InterpKey>           camera_keys; // Dark Cloud Co-op (coop-pt6roulette): each camera's SetCameraKey, 0 none

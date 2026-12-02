@@ -1,8 +1,8 @@
-# tools/kazarov/include/gfx/gfx.hpp from Kazarov's public file (pin kazarov) with coop-splitscreen's edit (debug\scratch\splitscreen\make-k.ps1) and coop-sixperf's (debuguild\sixperf-make-k.ps1). Kazarov's lines appear only as hashes.
+# tools/kazarov/include/gfx/gfx.hpp from Kazarov's public file (pin kazarov) with coop-splitscreen's edit (debug\scratch\splitscreen\make-k.ps1), coop-sixperf's (debug\build\sixperf-make-k.ps1) and coop-pt6roulette's (debug\build\pt6roulette-make-k.ps1). Kazarov's lines appear only as hashes.
 target tools/kazarov/include/gfx/gfx.hpp
 base tools/kazarov/include/gfx/gfx.hpp
 from 4a0f144ea18dfc0b793762736cf8a473a50c04d6
-to 01dff12e791432cd3f8236be7352eea10f0ba28f
+to 04539e79dab4c94be5055353426bb0e7d545d0ba
 @@ -169,0 +170,13
 +// Dark Cloud Co-op (coop-splitscreen): the swapchain and the window's surface dropped; from now on the renderer is offscreen
 +// (RendererConfig::offscreen: each frame drawn to the main target alone, at the window's pixel size), so the window can be
@@ -25,7 +25,13 @@ to 01dff12e791432cd3f8236be7352eea10f0ba28f
 +constexpr uint32_t kAsyncReadbackSlots = 8;
 +bool QueueFrameReadback(uint64_t token);
 +bool TakeFrameReadback(std::vector<uint8_t> &rgba, uint32_t &width, uint32_t &height, uint64_t &token);
-@@ -905,0 +926,10
+@@ -882,0 +903,5
++// Dark Cloud Co-op (coop-pt6roulette): the identity of the camera (the view) the following mesh draws are seen through, so a display
++// frame pairs it with the same camera of the previous tick whatever the order the views were first drawn in (a view of a key is its
++// own camera even when another key's view is alike). 0 is none: such cameras pair by their order among the unkeyed ones, as before.
++void      SetCameraKey(InterpKey key);
++InterpKey CurrentCameraKey();
+@@ -905,0 +931,10
 +    // Dark Cloud Co-op (coop-splitscreen): display renders only. Above zero, only the 2D tagged with this key is drawn (no
 +    // mesh, no other 2D), over the display image cleared to clear_rgba (0xRRGGBBAA): a split screen's spanning top layer.
 +    InterpKey only_2d_key = 0;
@@ -36,7 +42,7 @@ to 01dff12e791432cd3f8236be7352eea10f0ba28f
 +    int ui_window_h = 0;
 +    int ui_window_x = 0;
 +    int ui_window_y = 0;
-@@ -913,0 +944,3
+@@ -913,0 +949,3
 +// Dark Cloud Co-op (coop-splitscreen): a print of the list's 2D draws to the main target tagged `key` (their primitive, vertices,
 +// binding and state), 0 when it has none: the split screen's top layer drawn again only when it changed.
 +uint64_t DisplayList2DPrint(const DisplayList &list, InterpKey key);
