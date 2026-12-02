@@ -1601,6 +1601,21 @@ void FirstLoadPump() {
     if (s.view != 0 || c.first_load.load() == 0) {
         return;
     }
+    // coop-undercards (Jep 12-02: "screen splitting when both players join the town should happen under the splash card ... so that when the
+    // splash card ends, they're already set up"): the panes are laid out the moment view 0's own card is over (its load done: the card faded
+    // to black), while the window is black, never after its game was shown across the window; till every pane plays each pane stays black
+    // (the window owner's FirstLoadBlack), view 0's held card black too. The first frame after the card is the final layout, and no frame of
+    // a pane's game shows before every pane plays. Same for every pane count and every view. DC_SPLIT_MUTATE=panes_after_card (twin): the
+    // panes only once every pane plays, the card held at full across the window over his first play, as before.
+    static bool card_seen = false; // (its load's card seen running: the panes never laid out before it)
+    card_seen = card_seen || dc::game::end_flag == 0;
+    if (playing && card_seen && !SplitMutated("panes_after_card")) {
+        std::int32_t across = 0;
+        if (c.solo_view.compare_exchange_strong(across, -1)) {
+            SplitLog("split: view 0's area card is over: the panes laid out under its black till every pane plays, link tick %lld\n",
+                     static_cast<long long>(NetplayLinkTick()));
+        }
+    }
     const int          views = static_cast<int>(std::clamp<std::uint32_t>(c.views.load(), 1, kSplitMaxViews));
     const std::int64_t now = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
     // (a view not started yet is still loading; one that started and stood 5 s is gone; a seat whose copy never starts is not waited
@@ -3041,7 +3056,16 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
                 [&] { std::uint32_t m = 0; for (int v = 0; v < panes_n; v++) { m |= V(v).left.load() != 0 && !SplitMutated("quit_pane_kept") ? 1u << v : 0u; } return m; }() != left_mask ||
                 c.solo_view.load() != solo) {
                 relayout();
+                SplitLog("split-h: f %llu laid out: %s\n", static_cast<unsigned long long>(frames), solo >= 0 ? "one view across the window" : "the panes");
             }
+        }
+        // coop-undercards: the shared first load's panes, laid out under view 0's card's black, are black till every pane plays (FirstLoadPump)
+        const bool first_black = c.first_load.load() != 0 && solo < 0 && !SplitMutated("panes_after_card");
+        static bool first_black_was = false;
+        if (first_black != first_black_was) {
+            first_black_was = first_black;
+            SplitLog("split-h: f %llu %s\n", static_cast<unsigned long long>(frames),
+                     first_black ? "the panes black under the first load: a pane's game not yet playing" : "the panes' games shown: every pane plays");
         }
         // The hand-over: shown once ready (view 0 windowless), or right after view 0 hid its window (D3).
         if (!shown) {
@@ -3421,7 +3445,7 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
             }
             // coop-splitclose: player 1's game ended (closed): the window closes with it this frame, his pane black till then, never his
             // DISCONNECTED (a close is not a drop)
-            if (o.gone && v == 0 && host_exited) {
+            if ((o.gone && v == 0 && host_exited) || first_black) {
                 fill(r.x, r.y, r.w, r.h, 0);
                 continue;
             }
@@ -3537,8 +3561,8 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
                 }
                 for (int v = 0; v < panes_n && Verify(); v++) {
                     const SplitRect &r = panes[v];
-                    if (r.w <= 0) {
-                        continue; // (no pane: its player quit, or another view's gather is across the window; Uncovered would go negative)
+                    if (r.w <= 0 || first_black) {
+                        continue; // (no pane: its player quit, or another view's gather is across the window; Uncovered would go negative; or black)
                     }
                     // the frame as the view published it (src: the ring's copy, whole), and the window's pixels in its pane
                     // equal to it wherever the top layer (the dividers) does not cover them
@@ -4124,7 +4148,7 @@ bool SplitFirstLoadCardHeld() {
             from = std::chrono::steady_clock::now();
             SplitLog("split: view 0's area card held over its first play: a pane's game still loading, link tick %lld\n", static_cast<long long>(NetplayLinkTick()));
         }
-        after = 4;
+        after = SplitMutated("panes_after_card") ? 4 : 1; // (coop-undercards: the panes were laid out under its black: no frames to wait for)
         return true;
     }
     if (after > 0) {
@@ -4135,7 +4159,7 @@ bool SplitFirstLoadCardHeld() {
                      static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - from).count()),
                      static_cast<long long>(NetplayLinkTick()));
         }
-        return true;
+        return after > 0 || SplitMutated("panes_after_card");
     }
 #endif
     return false;
@@ -4146,7 +4170,14 @@ bool SplitFirstLoadCardHeld() {
 void SplitFrameEnd() {
     coop::lobby::PlayingFrame();
     if (SplitFirstLoadCardHeld()) {
-        now_loading_draw_held_card();
+        // coop-undercards: the card was over (faded to black) and the panes laid out under it: held black, never the card shown again at
+        // full over his first play (DC_SPLIT_MUTATE=panes_after_card, twin: the card, as before)
+        if (SplitMutated("panes_after_card")) {
+            now_loading_draw_held_card();
+        } else {
+            const std::uint8_t black[4] = {0, 0, 0, 0x80};
+            gfx::Clear(true, black, true, 0.0f);
+        }
     }
 }
 
