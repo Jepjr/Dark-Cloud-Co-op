@@ -515,6 +515,9 @@ void RelayTick(const Packet &packet, int from_peer) {
         }
     }
 
+    if ((g_link.hostless & CopyBit(sender)) != 0) {
+        HostlessHeldRest(); // coop-pt33dun: a held player left in the group, its rest to the frame the group reached (netplay_hold.cpp)
+    }
     out.session = g_link.session;
     if (host_in) {
         out.checksum_frame = kNone; // (the host compares each joiner's sum itself)

@@ -591,6 +591,8 @@ void HostlessOutHeard(int p, std::int64_t at, bool drop) {
 // coop-six wave 4 (the host-less group, H4): the host relaying its members' group watches each as it does a joiner of its own lockstep: one
 // whose copy left, or that answered none of the check-in's probes, is out of the group; the rest hear it (kHostlessOutMagic). Under two
 // left, the group is over: this copy's link ends (every player apart, as before the group). DC_NETPLAY_MUTATE=hostless_watch_off (twin).
+static bool HostlessHeldSpoke(int player); // coop-pt33dun (below, beside the holds)
+
 void HostlessWatch() {
     static LinkCheck checks[kNetSocketPeers];
     const auto       now = std::chrono::steady_clock::now();
@@ -611,6 +613,8 @@ void HostlessWatch() {
         if (LinkPeer().peer_left) {
             why = "its copy left";
             at = NetplayMutated("hostless_out_at_once") ? -1 : LinkPeer().peer_apart_at;
+        } else if (HostlessHeldSpoke(p)) {
+            why = "held as the host left, it speaks again but cannot play the group's ticks";
         } else {
             const auto      word = std::max(LinkPeer().peer_busy_at, LinkPeer().word_at);
             const long long quiet = HeardQuietMs(word, now);
@@ -702,6 +706,8 @@ struct SeatHold {
     bool                                  busy = false; // held as Busy past a real load (coop-dropfreeze2), not as silent
     std::chrono::steady_clock::time_point said_at{};
     long long                             packets = 0;
+    bool                                  hostless = false;  // coop-pt33dun: held on in the host-less group it stayed in (HostlessHoldRelay)
+    std::int64_t                          rest_sent = -1;    // (and the newest frame of its rest sent there)
 };
 static SeatHold                g_holds[coop::kMaxPlayers]; // by player - 1 (the host's)
 COOP_LOCAL(g_holds, "this copy's link: the host's seat holds and their trips (lockstep machinery)");
@@ -728,6 +734,102 @@ bool HoldsAny() {
         }
     }
     return false;
+}
+
+// (a hold of the host's own lockstep: its record is kept whole for the held copy's replay; a host-less group's hold has none to play)
+static bool HoldsInLockstep() {
+    for (const SeatHold &h : g_holds) {
+        if (h.on && !h.hostless) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// coop-pt33dun (Jep's 3+3 playtest 12-01: her PC's three copies gone, players 5 and 6 held by the host, then he took the town menu to the
+// dungeon alone: players 2, 3, 5 and 6 played on as a host-less group, and players 2 and 3 froze for good, waiting for tick 1544's pads of
+// 5 and 6. The host's hold ended at the split ("it left the lockstep another way"), so nobody gave the group their rest.) A held player
+// that stays in the group the host leaves stays held: the host is that group's hub (it relays every member's pads), so it relays the
+// held player's rest to the group's other members, up to the newest frame any of them sent, and its check-in goes on in HostlessWatch,
+// which takes it out of the group, stamped past the last rest frame, once it is gone (or once it speaks again: it froze in the host's
+// lockstep, whose ticks it cannot play now; its copy gives its link up as a dropped one does). DC_NETPLAY_MUTATE=hostless_hold_dropped
+// (twin): the hold ends at the split, as before. False: no such hold (it ends).
+Entry HoldEntryOf(const InputPadState &pad, const NetCommand &command, std::int64_t tick); // (below)
+
+static bool HostlessHoldRelay(int player, SeatHold &h, bool fresh_only = false) {
+    if ((g_link.hostless & CopyBit(player)) == 0 || h.dropping || NetplayMutated("hostless_hold_dropped")) {
+        return false;
+    }
+    std::int64_t newest = -1;
+
+    for (int q = 2; q <= coop::kMaxPlayers; q++) {
+        if (q != player && (g_link.hostless & CopyBit(q)) != 0) {
+            newest = std::max(newest, g_relayed_newest[q - 1]);
+        }
+    }
+    if (!h.hostless) {
+        h.hostless = true;
+        std::fprintf(stderr, "netplay: star: player %d (held from tick %lld) stays held in the host-less group this copy left: its rest relayed to "
+                             "the group [link tick %lld]\n", player, (long long) h.from, (long long) g_link.tick);
+    }
+    if (newest < 0 || (fresh_only && newest <= h.rest_sent)) {
+        return true;
+    }
+    // (every frame a member may still need: past the last sent, or back the input delay and a packet from its newest: one lost is a wait)
+    const std::int64_t low = std::max<std::int64_t>(h.from, h.rest_sent >= 0 ? std::min(h.rest_sent + 1, newest - g_link.delay - kResend)
+                                                                            : newest - kHoldBackTicks);
+
+    for (std::int64_t top = newest; top >= low; top -= kResend) {
+        Packet out{};
+
+        out.magic = kMagic;
+        out.player = (std::uint32_t) player;
+        out.session = g_link.session;
+        out.checksum_frame = kNone;
+        out.resync_tick = kNone;
+        out.echo_ms = kNone;
+        out.send_tick = kNone; // (the host's, no trip: HoldRelayRest's)
+        for (std::int8_t &trip : out.trip) {
+            trip = (std::int8_t) kSlackNone;
+        }
+        for (int i = 0; i < kResend; i++) {
+            const std::int64_t frame = top - i;
+
+            out.entries[i].frame = kNone;
+            if (frame >= low) {
+                out.entries[i] = HoldEntryOf(Neutral(), NetCommand{}, frame);
+            }
+        }
+        for (int q = 2; q <= coop::kMaxPlayers; q++) {
+            const int k = PeerOfPlayer(q);
+
+            if (q != player && k >= 0 && (g_link.hostless & CopyBit(q)) != 0) {
+                NetSocketSendTo(k, &out, sizeof out);
+            }
+        }
+    }
+    h.rest_sent = std::max(h.rest_sent, newest);
+    g_relayed_newest[player - 1] = std::max(g_relayed_newest[player - 1], newest); // (HostlessWatch's out stamp: past its rest)
+    return true;
+}
+
+// coop-pt33dun: from the relay (RelayTick), as a member's newer frame goes on: the held players' rest keeps the group's own pace, not
+// the host's ticks (his copy may be loading a floor of its own while the group plays on).
+void netplay_internal::HostlessHeldRest() {
+    for (int player = 2; player <= coop::kMaxPlayers; player++) {
+        SeatHold &h = g_holds[player - 1];
+
+        if (h.on && h.hostless) {
+            HostlessHoldRelay(player, h, true);
+        }
+    }
+}
+
+// coop-pt33dun: a host-less group's held player heard again (HostlessWatch: out of the group)
+static bool HostlessHeldSpoke(int player) {
+    const SeatHold &h = g_holds[player - 1];
+
+    return h.on && h.hostless && std::max(LinkPeer().peer_busy_at, LinkPeer().word_at) > h.began;
 }
 
 void HoldReset() {
@@ -818,7 +920,7 @@ void HoldRecordPlayed(std::int64_t tick, std::uint8_t copies, const NetCommand *
         g_played.clear(); // (a new link's ticks, or a resync's: only a run of ticks is a record)
     }
     g_played.push_back(played);
-    while (!HoldsAny() && g_played.size() > (std::size_t) kHoldBackTicks) {
+    while (!HoldsInLockstep() && g_played.size() > (std::size_t) kHoldBackTicks) {
         g_played.pop_front();
     }
 }
@@ -1031,6 +1133,9 @@ bool HoldsTick(std::int64_t tick) {
             continue;
         }
         if (k < 0 || (CopiesAt(tick) & CopyBit(player)) == 0) {
+            if (k >= 0 && HostlessHoldRelay(player, h)) {
+                continue; // coop-pt33dun: held on in the host-less group it stayed in
+            }
             h = SeatHold{}; // (it left the lockstep another way)
             continue;
         }

@@ -1027,6 +1027,7 @@ NetCommand MembersJoinCommand(int player, std::int64_t own_after);
 NetCommand MembersOutCommand(int player);
 void       HoldDropPlaced(int player, std::int64_t release); // (netplay_hold.cpp: a drop's command went on frame release - 1)
 extern std::int64_t g_relayed_newest[coop::kMaxPlayers];
+void                HostlessHeldRest(); // coop-pt33dun (netplay_hold.cpp)
 void       MembersCommandApply(int player, const NetCommand &command, std::int64_t tick);
 Peer &LinkPeer();
 } // namespace netplay_internal

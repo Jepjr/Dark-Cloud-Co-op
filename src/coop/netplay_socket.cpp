@@ -89,6 +89,7 @@ struct PeerAddr {
     Address       udp{};
     std::uint64_t steam = 0; // over Steam (netplay_steam.hpp): the peer's SteamID instead of an address (0: UDP)
     char          text[32] = "";
+    long long     heard = 0; // coop-pt33dun: UDP datagrams heard from this peer's own address (NetSocketPeerTransportOf)
 };
 PeerAddr g_peers[kNetSocketPeers];
 COOP_LOCAL(g_peers, "this copy's sockets, peers and their counts (transport)");
@@ -626,9 +627,14 @@ int NetSocketPeerTransport(long long &udp_resets, long long &udp_heard) {
     return NetSocketPeerTransportOf(0, udp_resets, udp_heard);
 }
 
+// coop-pt33dun (Jep's 3+3 playtest 12-01: PC-02's three copies gone, the host held players 5 and 6 for good: "answered none of 25 probes
+// (86928 ms quiet) but the connection does not say closed (UDP)"): the check-in's "nothing at all heard over UDP for 30 s" read the
+// socket's count of every datagram, and the host's star socket hears its other joiners all the time (his own panes, players 2 and 3), so a
+// copy gone across the network was never found gone. Now the datagrams from that peer's own address. DC_NETPLAY_MUTATE=udp_heard_any_peer
+// (twin): the socket's count, as before.
 int NetSocketPeerTransportOf(int peer, long long &udp_resets, long long &udp_heard) {
     udp_resets = g_udp_resets;
-    udp_heard = g_udp_heard;
+    udp_heard = PeerIndexOk(peer) && !NetplayMutated("udp_heard_any_peer") ? g_peers[peer].heard : g_udp_heard;
     return PeerIndexOk(peer) && g_peers[peer].steam != 0 ? NetSteamSessionState(g_peers[peer].steam) : -2;
 }
 
@@ -847,6 +853,11 @@ int NetSocketReceive(void *data, std::size_t size) {
     if (got > 0) {
         g_udp_heard++;
         g_udp_from = g_from;
+        for (PeerAddr &peer : g_peers) { // (coop-pt33dun: each peer's own count, below)
+            if (peer.steam == 0 && peer.udp.address == g_from.address && peer.udp.port == g_from.port) {
+                peer.heard++;
+            }
+        }
         if (std::find(g_sent_to.begin(), g_sent_to.end(), std::make_pair((std::uint32_t) g_from.address, (std::uint16_t) g_from.port)) == g_sent_to.end() ||
             NetplayMutated("port_proof_any")) {
             g_udp_fresh++;
