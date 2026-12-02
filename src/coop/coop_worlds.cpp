@@ -4864,6 +4864,22 @@ COOP_CONST(g_fan_handler, "a message handler's id, set once at the start");
 // once, taken once by its player and id: linked, into its group's lockstep (five commands, every copy gives it on the last one's tick);
 // apart, here at once. A question is a pair's alone yet (FannedWhat): acknowledged, not taken.
 void TakeStarProgress(int player, const Progress &progress) {
+    // wr-catchword (week review 12-02, bandaid 2): a catch-up under way on the host's copy (it sends its state to a copy merging into
+    // it, or takes one's), a player apart's word taken now was applied here at once, on no tick of the catch-up's recording, and sent
+    // on by the pair's queue to the merging copy, which drops a word from the copy whose state it takes (mainred-wheel: that copy's
+    // replay makes its own play): the change was on the host's copy alone (OUT OF SYNC), never on the other. Now not taken (nor
+    // acknowledged) until the catch-up is over: its copy sends it again twice a second, and merged, the host takes it into its
+    // group's lockstep, every copy of it on one tick. DC_WORLDS_MUTATE=star_in_catchup (twin): taken at once, as before.
+    if (CatchupUnderWay() && (g_state.apart || !NetplayLinkUp()) && !Mutated("star_in_catchup")) {
+        static std::unordered_set<std::uint64_t> said;
+
+        if (said.insert((std::uint64_t) player << 32 | progress.id).second) {
+            std::fprintf(stderr, "worlds: star: player %d's progress %u (what %d) waits for this copy's catch-up to end: taken once merged [link tick %lld]\n",
+                         player, progress.id, progress.what, (long long) NetplayLinkTick());
+            std::fflush(stderr);
+        }
+        return;
+    }
     Progress ack{kMagic, RoleWire(), kProgressAck, progress.id, 0, 0, 0, 0, 0};
 
     NetplaySendToPlayer(coop::PlayerFromWire(player), &ack, sizeof ack);
@@ -6928,6 +6944,20 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
         g_state.quit_held_player = 0;
     }
     CoopStorageTick(); // coop-small2: the storage asks apart, resent till answered
+    // wr-catchword test hook (DC_WORLDS_TEST_STAR_IN_CATCHUP=F, the host's): from the first tick of this copy's catch-up, player 3's
+    // progress "game flag F = 1" reaches the host, again every 30 ticks until taken, as player 3's copy apart resends it.
+    if (static const int star_flag = TestEnvInt("DC_WORLDS_TEST_STAR_IN_CATCHUP", 0); star_flag != 0 && On() && MyRole() == LinkRole::Host) {
+        static int since = -1;
+
+        since = since < 0 ? (CatchupUnderWay() ? 0 : -1) : since + 1;
+        if (since >= 0 && since % 30 == 0 && g_state.star_applied.count((std::uint64_t) 3 << 32 | 0x7E57u) == 0) {
+            const Progress progress{kMagic, 2, kProgress, 0x7E57u, kWhatFlag, star_flag, 1, kFlagGame, 0};
+
+            std::fprintf(stderr, "worlds: test: player 3's progress (game flag %d = 1) reaches this copy [link tick %lld, catch-up %s]\n", star_flag,
+                         (long long) NetplayLinkTick(), CatchupUnderWay() ? "under way" : "over");
+            TakeStarProgress(3, progress);
+        }
+    }
     // coop-joinload: where the town's start event put the joiner (its first frame of walking there), once.
     if (g_joinload_landing && mode == GAME_MODE_EDIT && EdInteriorFlag == 0 && ::GameMode == ED_MODE_WALK && Chara != nullptr) {
         sceVu0FVECTOR at;
