@@ -2067,6 +2067,7 @@ void NetplayFrameStart() {
     CoopViewTickStart(); // coop-camflash2: this tick's floor draw not yet made
     GlobalsDumpFrame(); // coop-fx51a: DC_QA_GLOBALS_DUMP
     TownAgainFrame();   // coop-fx51a: DC_COOP_TEST_TOWN_AGAIN
+    SplitNoteFront();   // coop-pt3-focusstart: which of the PC's game windows is in front (a controller's Start seats there)
     QaStopSeen();          // coop-qastop (DC_QA_STOP_FILE)
     StateFileFrameStart(); // coop-stateload
     ServeFrameStart();     // coop-serve

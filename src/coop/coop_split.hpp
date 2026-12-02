@@ -152,6 +152,13 @@ bool SplitWindowFocused();
 // SplitPadClaim: this copy's now (true), or another live copy's (false); SplitPadRelease: free again (this copy's own claim only);
 // SplitPadHand: this copy's claim straight to the copy `pid` (a Multiwindow pick's window: never free between, Jep's playtest 3 12-01).
 bool SplitPadClaim(int pad);
+// coop-pt3-focusstart (Jep's playtest 3 #7, 12-01: controllers refused while another program was in front): SplitWindowInFront: this copy's
+// game window has the keyboard focus (a split view's: its owner's window); SplitNoteFront (every frame, NetplayFrameStart): the PC's block
+// keeps which of its game windows is in front; SplitMainTakesStart: none of them is (another program is) and this copy is the PC's main
+// window (player 1's, the block's maker): a controller's Start seats here.
+bool SplitWindowInFront();
+void SplitNoteFront();
+bool SplitMainTakesStart();
 void SplitPadRelease(int pad);
 void SplitPadHand(int pad, unsigned long pid);
 

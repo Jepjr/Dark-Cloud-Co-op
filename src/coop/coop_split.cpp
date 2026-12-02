@@ -956,6 +956,9 @@ COOP_LOCAL(g_view_headless, "this copy's split-screen windows (presentation)");
 namespace {
 struct PadClaims {
     std::atomic<std::uint32_t> owner[8]; // the claiming copy's pid, 0 none
+    std::atomic<std::uint32_t> main_pid; // coop-pt3-focusstart: the PC's main window's copy (player 1's: the block's maker), 0 none
+    std::atomic<std::uint32_t> front;    // the copy whose game window is in front (SplitNoteFront), 0 none of ours
+    std::atomic<std::uint32_t> front_ms; // when it last said so (GetTickCount)
 };
 
 PadClaims *Claims() {
@@ -972,6 +975,9 @@ PadClaims *Claims() {
         HANDLE            map = CreateFileMappingA(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(PadClaims), map_name.c_str());
         auto *block = map != nullptr ? static_cast<PadClaims *>(MapViewOfFile(map, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(PadClaims))) : nullptr;
         SplitLog("split: the PC's controller claims in %s%s\n", map_name.c_str(), block != nullptr ? "" : " (not made: every copy its own)");
+        if (std::uint32_t none = 0; block != nullptr && block->main_pid.compare_exchange_strong(none, GetCurrentProcessId())) {
+            SplitLog("split: this copy is the PC's main window (pid %lu)\n", GetCurrentProcessId());
+        }
         return block; // (kept open for the copy's life)
     }();
     return claims;
@@ -1056,6 +1062,45 @@ void SplitPadHand(int pad, unsigned long pid) {
 #else
     (void) pad;
     (void) pid;
+#endif
+}
+
+bool SplitWindowInFront() {
+    if (SplitView()) {
+        return SplitWindowFocused();
+    }
+    SDL_Window *window = WindowHandle();
+    return window != nullptr && SDL_GetKeyboardFocus() == window;
+}
+
+void SplitNoteFront() {
+#if defined(_WIN32)
+    if (PadClaims *claims = Claims(); claims != nullptr && Env("DC_LOBBY_TEST_FOCUS") == nullptr && !ThisCopyHeadless()) {
+        const bool in_front = SplitWindowInFront();
+        std::uint32_t me = GetCurrentProcessId();
+        if (in_front) {
+            claims->front.store(me);
+            claims->front_ms.store(static_cast<std::uint32_t>(GetTickCount()));
+        } else {
+            claims->front.compare_exchange_strong(me, 0u);
+        }
+    }
+#endif
+}
+
+bool SplitMainTakesStart() {
+#if defined(_WIN32)
+    PadClaims *claims = Claims();
+    if (claims == nullptr) {
+        return true; // (no block: every copy its own PC's main)
+    }
+    const std::uint32_t me = GetCurrentProcessId();
+    const std::uint32_t front = claims->front.load();
+    const bool ours_in_front = front != 0 && front != me && static_cast<std::uint32_t>(GetTickCount()) - claims->front_ms.load() < 2000 && PidAlive(front);
+    const std::uint32_t main_pid = claims->main_pid.load();
+    return !ours_in_front && (main_pid == me || main_pid == 0 || !PidAlive(main_pid));
+#else
+    return true;
 #endif
 }
 

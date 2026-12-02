@@ -799,8 +799,9 @@ void SplitRoomCheck(int s, bool &multi) {
 // coop-v03pt2-g13 (Jep 11-30: "make sure a start button after a multi window doesnt open the controller for both windows. Maybe whichever
 // window is active"): one copy on a PC takes its new controllers' seats (the host's own copy, or a joining PC's: a Multiwindow seat's copy
 // never does, GuestLocalsOn), and only while its window has the focus: its own window, or its split screen's (the owner's, SplitWindowFocused).
-// A Start pressed while another window is in front (another seat's Multiwindow window, or another program) takes no seat. A headless test copy
-// has no desktop: always. DC_LOBBY_TEST_FOCUS=other (tests): another window in front (other_in_play: in play only). DC_LOBBY_MUTATE=start_any_window (twin): any focus.
+// A Start pressed while another of the PC's game windows is in front (another seat's Multiwindow window) takes no seat; with another program in
+// front, the PC's main window takes it (coop-pt3-focusstart). A headless test copy has no desktop: always. DC_LOBBY_TEST_FOCUS=other (tests):
+// another game window in front (other_in_play: in play only); none: another program in front. DC_LOBBY_MUTATE=start_any_window (twin): any focus.
 bool PlayingShown();
 
 // coop-v03pt2-g13d: this copy's own player's controller is its window's (the host's, or a Multiwindow window's handed one): claimed once seen.
@@ -809,6 +810,15 @@ void ClaimOwnPad(int pad) {
     if (pad >= 0 && pad != claimed && SplitPadClaim(pad)) {
         claimed = pad;
     }
+}
+
+// coop-pt3-focusstart: no game window of this PC in front (another program is), and this copy's is the PC's main window: it takes the Start.
+bool MainTakesStart(int pad) {
+    if (Mutated("start_front_only") || !SplitMainTakesStart()) {
+        return false;
+    }
+    std::fprintf(stderr, "lobby: controller %d's Start: no game window of this PC in front: the main window seats it\n", pad + 1);
+    return true;
 }
 
 bool StartTakesSeatHere(int pad) {
@@ -823,15 +833,17 @@ bool StartTakesSeatHere(int pad) {
         for (const char *at = test + 5; *at != '\0'; at = std::strchr(at, ',') != nullptr ? std::strchr(at, ',') + 1 : at + std::strlen(at)) {
             focused = focused || std::atoi(at) == pad + 1;
         }
+    } else if (test != nullptr && std::strcmp(test, "none") == 0) {
+        focused = MainTakesStart(pad); // (coop-pt3-focusstart: no game window of the PC in front)
     } else if (test != nullptr) {
         focused = std::strcmp(test, "other") != 0 && !(std::strcmp(test, "other_in_play") == 0 && PlayingShown());
     } else if (SplitCopyHeadless()) {
         focused = true;
-    } else if (SplitView()) {
-        focused = SplitWindowFocused();
     } else {
-        SDL_Window *window = WindowHandle();
-        focused = window != nullptr && SDL_GetKeyboardFocus() == window;
+        // coop-pt3-focusstart (Jep's playtest 3 #7, 12-01: "the other 2 controllers beside P1 aren't being accepted", a console in front):
+        // the rule is among the PC's own game windows: this one in front, or none of them in front (another program: controllers play in
+        // the background) and this is the PC's main window (player 1's). DC_LOBBY_MUTATE=start_front_only (twin): this window in front only.
+        focused = SplitWindowInFront() || MainTakesStart(pad);
     }
     if (!focused) {
         std::fprintf(stderr, "lobby: controller %d's Start: another window has the focus: no seat in this one\n", pad + 1);
