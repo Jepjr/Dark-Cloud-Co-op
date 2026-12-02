@@ -104,7 +104,7 @@ Target GlobalsTarget() {
 // (alone, or every other down or presenting) the monsters read the opener as before. DC_COOP_MUTATE=opener_targeted (twin): the opener
 // a target throughout, as before.
 bool Presents(int player) {
-    return coop::PlayerPresenting(player) && !coop::Mutated("opener_targeted");
+    return coop::PlayerPresenting(coop::PlayerFromWire(player)) && !coop::Mutated("opener_targeted");
 }
 
 bool TargetFor(int index, Target &out, bool openers = true) {

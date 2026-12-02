@@ -1096,8 +1096,8 @@ bool TownNoteShown(int player) {
     return player >= 1 && player <= kMaxPlayers && g_prompts[player - 1].kind == Kind::None && g_prompts[player - 1].note_ticks > 0;
 }
 
-bool UsePromptOpen(int player) {
-    return g_prompts[player - 1].kind != Kind::None;
+bool UsePromptOpen(coop::MaybePlayer player) {
+    return player.has() && g_prompts[player.get().slot()].kind != Kind::None;
 }
 
 std::uint16_t UsePromptHeldAfter(int player) {

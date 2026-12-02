@@ -1,6 +1,7 @@
 #pragma once
 
 #include "coop/game_ns.hpp"
+#include "coop/player_no.hpp"
 
 #include <cstdint>
 
@@ -39,7 +40,7 @@ bool PresentLocalOn();
 bool PresentStartFor(int player, int active);
 
 // Whether a player is in a presentation of their own (the world half's state, the same on every copy).
-bool PlayerPresenting(int player);
+bool PlayerPresenting(coop::MaybePlayer player); // (A3: typed; nobody: false)
 bool AnyPresenting();
 
 // DunMoveChara's play task, every copy: player 1 presenting steps the world half (the pose) instead of his free play, then

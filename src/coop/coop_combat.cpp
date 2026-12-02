@@ -633,8 +633,8 @@ void TestLockSlip() {
         g_slip.held[0] = g_slip.held[1] = true;
         Hold(g_slip.monster[0], CharaMain.pos, 0.5f * NowMonstorUnit->monster[g_slip.monster[0]].lock_range * LockRangeRateOf(UserStatus->cur_chara));
         Hold(g_slip.monster[1], CurBody().pos, 0.5f * NowMonstorUnit->monster[g_slip.monster[1]].lock_range * LockRangeRateOf(CurBody().loaded_chara));
-        std::fprintf(stderr, "coop: test: lock slip: phase %d: player 1 locked on monster %d, player 2 on monster %d\n", phase, g_slip.monster[0],
-                     g_slip.monster[1]);
+        std::fprintf(stderr, "coop: test: lock slip: phase %d: player 1 locked on monster %d, player %d on monster %d\n", phase, g_slip.monster[0],
+                     coop::BodyPlayerNo().n(), g_slip.monster[1]); // (the stepping body's player: the joiner at its seat, --seat N)
         return;
     }
     if (g_slip.phase != phase) {
@@ -646,6 +646,7 @@ void TestLockSlip() {
         return;
     }
     const long after = in - 40;
+    const int  body = coop::BodyPlayerNo().n(); // (the other lock's player: the stepping body's, the joiner at its seat)
 
     for (int p = 0; p < 2; p++) {
         if (!g_slip.held[p]) {
@@ -656,16 +657,16 @@ void TestLockSlip() {
 
         if (!kept) {
             g_slip.held[p] = false;
-            std::fprintf(stderr, "coop: test: lock slip: phase %d factor %d: player %d's lock let go %ld ticks after the move\n", phase, factor, p + 1,
+            std::fprintf(stderr, "coop: test: lock slip: phase %d factor %d: player %d's lock let go %ld ticks after the move\n", phase, factor, p == 0 ? 1 : body,
                          after);
             continue;
         }
         if (in == 249) {
             std::fprintf(stderr, "coop: test: lock slip: phase %d factor %d: player %d's lock still held %ld ticks after the move\n", phase, factor,
-                         p + 1, after);
+                         p == 0 ? 1 : body, after);
             continue;
         }
-        const float rate = LockRangeRateOf(std::max(0, BodyMember(p + 1))); // (G2 round 3: coop_members' one rule)
+        const float rate = LockRangeRateOf(std::max(0, BodyMember(p == 0 ? 1 : body))); // (G2 round 3: coop_members' one rule)
 
         Hold(i, p == 0 ? CharaMain.pos : CurBody().pos, (float) factor / 100.0f * NowMonstorUnit->monster[i].lock_range * rate);
     }
@@ -715,7 +716,10 @@ void StepHerLock() {
     const int keep = LockOnKeep(CurBody().pos, CurCombat().lock, LockRangeRateOf(CurBody().loaded_chara), target);
 
     if (LockOnCountdown(keep, &CurCombat().lock_cursor) != 0) {
-        SoundOwner sound(2, true); // (her refuse sound is hers, as her Circle's: coop-menuse)
+        // coop-a3-callees (same rules, found by A3's typing): the refuse sound of a lock that slips away is its body's player's, heard on that
+        // player's copy (as player 1's is his). It was player 2's by number in every body's step: player 3's lock let go with the sound on player
+        // 2's copy, none on its own. DC_COOP_MUTATE=lockrefuse_two (twin): player 2's, as before.
+        SoundOwner sound(Mutated("lockrefuse_two") ? coop::MaybePlayer(coop::PlayerNum{2}) : coop::BodyPlayerNo(), true); // sixlint: the twin's old player 2
 
         SndSePlay(MENU_SOUND_REFUSE, -1, 0);
         CurCombat().lock_shift_no = 0;
@@ -3061,7 +3065,7 @@ void TakeHits() {
     // a cutscene for its opener, so she takes no blow until control comes back. PartnerPresenting is game state on both
     // copies, so they agree. DC_COOP_MUTATE=openhurt (twin): the blows land as before.
     // coop-pt1111d: and in her own prompt at a chest or gate (its questions are her opening: coop_pause.cpp, InOwnPrompt).
-    if ((PartnerPresenting() || (UsePromptOpen(HitPromptPlayer()) && !Mutated("prompt_runs"))) && !Mutated("openhurt")) {
+    if ((PartnerPresenting() || (UsePromptOpen(coop::PlayerFromWire(HitPromptPlayer())) && !Mutated("prompt_runs"))) && !Mutated("openhurt")) {
         return;
     }
 
@@ -3619,7 +3623,7 @@ bool CombatInput(const InputPadState &live_pad, bool live_cross_pressed) {
 
     // coop-menuse: her pad's refuse, confirm and lock-on sounds are hers (Jep's 2026-10-25 "Xiao pressing square or
     // circle in the dungeon plays the menu cancel noise and p1 can hear it"); her swings and items stay everyone's.
-    SoundOwner sound(coop::BodyPlayerNo().n(), true); // (coop-lintdown: every body's player, by number)
+    SoundOwner sound(coop::BodyPlayerNo(), true); // (coop-lintdown: every body's player, by number)
 
     g_trap_by_partner = false;
 
@@ -4207,7 +4211,7 @@ void StepThirst() {
         s32 &ailments = UserStatus->ailments[chara];
 
         // Jep's rule: no poison bite through her own presentation either (its clock waits, as for blows in TakeHits).
-        bool opening = (PartnerPresenting() || (UsePromptOpen(HitPromptPlayer()) && !Mutated("prompt_runs"))) && !Mutated("openhurt");
+        bool opening = (PartnerPresenting() || (UsePromptOpen(coop::PlayerFromWire(HitPromptPlayer())) && !Mutated("prompt_runs"))) && !Mutated("openhurt");
 
         if ((ailments & AILMENT_POISON) != 0 && !opening && ++CurCombat().poison_ticks >= 180) {
             CurCombat().poison_ticks = 0;

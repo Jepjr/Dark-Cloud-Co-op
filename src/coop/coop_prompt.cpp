@@ -2255,7 +2255,7 @@ void TownAlliesApply(coop::MaybePlayer who, int chara) {
     }
     const coop::PlayerNum player = who.get();
     const int             p = player.slot();
-    SoundOwner            sound(player.n());
+    SoundOwner            sound(player);
 
     // The member another player holds is asked for (a trade), as the Select ring and the dungeon's page ask: apart across zones
     // (ApartAsk), together in the game's Yes/No popup (StepSwapQuestion, in a town too).

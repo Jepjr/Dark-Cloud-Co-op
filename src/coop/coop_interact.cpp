@@ -4342,7 +4342,7 @@ int DoorExtPadDown(RS_STACKDATA *stack, int count) {
     DoorRun &door = g_doors[g_who - 1];
     int      value = 0x20; // (Cross as exch_ok_cancel gives the script its confirm)
 
-    if (UsePromptOpen(g_who)) {
+    if (UsePromptOpen(coop::PlayerFromWire(g_who))) {
         value = 0;
     } else if (door.asking) {
         // coop-choosing: the question answered: its row as retail's helper takes it (row 0, its default, Cross alone; row 1 a Down
@@ -5402,7 +5402,7 @@ bool CharaSpotStart(int player, CDungeonEventData *state, int member) {
         player < 1 || player > (Mutated("spot_p2_only") ? 2 : kMaxPlayers) || (state->event->chara_no != -1 && state->chara_done == member)) {
         return false;
     }
-    if (g_doors[player - 1].on || UsePromptOpen(player)) {
+    if (g_doors[player - 1].on || UsePromptOpen(coop::PlayerFromWire(player))) {
         return true;
     }
     if (XiaoGapGated(state, member, player)) {
@@ -5508,7 +5508,7 @@ bool CharaSpotHis(int script_no) {
 // together only (apart or alone the copy's own game asks it, as retail). True when it took the use.
 bool UraDoorStart(int player, CDungeonEventData *state) {
     if (state == nullptr || state->event == nullptr || std::strncmp(state->event->name, "ura", 3) != 0 || Mutated("ura_task") ||
-        !CoopWorldsTogether() || !CoopPlainPlay() || NowEventMan == nullptr || DoorProg() == nullptr || UsePromptOpen(player) ||
+        !CoopWorldsTogether() || !CoopPlainPlay() || NowEventMan == nullptr || DoorProg() == nullptr || UsePromptOpen(coop::PlayerFromWire(player)) ||
         g_doors[player - 1].on) {
         return false;
     }
@@ -5696,7 +5696,7 @@ void BoneDoorTest() {
     }
     if (away && away_sent && CoopWorldsApart() && coop::OwnPlayer().n() == who_env) {
         clock = ++local;
-        if (UsePromptOpen(1) && local % 40 == 30) {
+        if (UsePromptOpen(coop::kHost) && local % 40 == 30) {
             ScriptPromptTestAnswer(1, 0); // (apart her copy's own player is the game's: the prompt is player 1's)
         }
         g_bonedoor_buttons = 0;
@@ -5834,7 +5834,7 @@ void BoneDoorTest() {
             // (no picker)
         } else if (door != nullptr && clock == at + 10 && !who_done && steps_here) {
             OpenKeyPickFor(pick_who, pick_who == 1 ? door : nullptr);
-        } else if (door != nullptr && clock == at + 40 && KeyPickOpenFor(pick_who) && !who_done && steps_here) {
+        } else if (door != nullptr && clock == at + 40 && KeyPickOpenFor(coop::PlayerFromWire(pick_who)) && !who_done && steps_here) {
             who_done = true;
             KeyPick      &pick = g_picks[pick_who - 1];
             InputPadState pad{};
@@ -6020,7 +6020,7 @@ void BoneDoorTest() {
             OpenKeyPickFor(1, door);
         } else if (clock == at + 60 && !lock) {
             OpenKeyPickFor(2, nullptr);
-        } else if (clock == at + 90 && KeyPickOpenFor(2)) {
+        } else if (clock == at + 90 && KeyPickOpenFor(coop::PlayerNum{2})) { // sixlint: the test hook's copy B picker (OpenKeyPickFor(2) above)
             KeyPick      &hers = g_picks[1];
             InputPadState pad{};
 
@@ -6057,8 +6057,8 @@ void BoneDoorTest() {
     const int          tracked = slot >= 0 ? slot : g_doors[1].slot;
     const CDungeonEventData *data = tracked >= 0 ? &NowEventMan->event[tracked] : nullptr;
 
-    std::snprintf(line, sizeof line, "task %d pickers %d %d door %d switch %d hold %d ring %d", (int) gameTask, (int) KeyPickOpenFor(1),
-                  (int) KeyPickOpenFor(2), (int) (g_doors[0].on || g_doors[1].on), data != nullptr ? (int) data->switch_on : -1,
+    std::snprintf(line, sizeof line, "task %d pickers %d %d door %d switch %d hold %d ring %d", (int) gameTask, (int) KeyPickOpenFor(coop::kHost),
+                  (int) KeyPickOpenFor(coop::PlayerNum{2}), (int) (g_doors[0].on || g_doors[1].on), data != nullptr ? (int) data->switch_on : -1, // sixlint: the test's line names its two pickers
                   data != nullptr ? (int) data->hold : -1, held);
 
     if (last != line) {
@@ -6320,12 +6320,8 @@ bool OpenKeyPickFor(int player, CDungeonEventData *state) {
     return true;
 }
 
-bool KeyPickOpen() {
-    return KeyPickOpenFor(2);
-}
-
-bool KeyPickOpenFor(int player) {
-    return g_picks[player - 1].open;
+bool KeyPickOpenFor(coop::MaybePlayer player) {
+    return player.has() && g_picks[player.get().slot()].open;
 }
 
 // coop-doorfix (Jep's 2026-10-30 Local playtest: P2 apart, P1 in the mayor's house, could not open the keyring at the cave
@@ -6469,7 +6465,7 @@ bool StepKeyPickFor(int player, const InputPadState &pad) {
     } else if (watch[player - 1] > 0) {
         // Player 1: a swing (action_on 1), a script or a prompt of his; player 2: her swing, her panel, her lock-on.
         // (her lock-on needs a monster in reach, so the press itself counts: a new Circle, Triangle or Square to her combat input)
-        const bool act = player == 1 ? BtActStatus.action_on == 1 || !CoopPlainPlay() || UsePromptOpen(1)
+        const bool act = player == 1 ? BtActStatus.action_on == 1 || !CoopPlainPlay() || UsePromptOpen(coop::kHost)
                                      : CurBody().attacking || CurCombat().panel || CurCombat().lock >= 0 || CombatPressCount() != presses;
 
         acted[player - 1] += act ? 1 : 0;
@@ -7154,7 +7150,7 @@ void KeyDoorTest() {
         bread = bread_now;
     }
 
-    int owner = KeyPickOpenFor(1) ? 1 : KeyPickOpenFor(2) ? 2 : 0;
+    int owner = KeyPickOpenFor(coop::kHost) ? 1 : KeyPickOpenFor(coop::PlayerNum{2}) ? 2 : 0; // sixlint: the key door test's two players
 
     open_for = owner != 0 ? open_for + 1 : 0;
 
@@ -7294,7 +7290,7 @@ void KeyRingTest(bool lines_only) {
         sceVu0CopyVector(stood, CharaMain.pos);
         CharaMain.SetPosition(lock->pos);
         sceVu0CopyVector(CharaMain.pos, lock->pos);
-        step = OpenKeyPickFor(1, lock) && KeyPickOpenFor(1) ? 1 : 0;
+        step = OpenKeyPickFor(1, lock) && KeyPickOpenFor(coop::kHost) ? 1 : 0;
         std::fprintf(stderr, "coop-debug: keyring: player (player %d's copy) put on event %s, picker %s\n", coop::OwnPlayer().n(), lock->event->name,
                      step == 1 ? "open" : "not open");
     } else if (step == 1) {
@@ -7865,7 +7861,7 @@ static bool PartnerMarkInReach() {
     const int player = coop::BodyPlayerNo().n(); // (coop-six6: the body in scope's player, players 3-6's too)
 
     if (!CurBody().visible || CurBody().chara == nullptr || CurBody().down != 0 || CurBody().busy != 0 || gameTask != GAME_TASK_PLAY ||
-        HisActionHolds(player) || NowEventMan == nullptr || NowDngMap == nullptr || UsePromptOpen(player) || KeyPickOpenFor(player) ||
+        HisActionHolds(player) || NowEventMan == nullptr || NowDngMap == nullptr || UsePromptOpen(coop::PlayerFromWire(player)) || KeyPickOpenFor(coop::PlayerFromWire(player)) ||
         ReviveOfferedAny(player) != 0) { // coop-revivecross: his down is his body's; a nearer player lying down has the red mark instead
         return false;
     }

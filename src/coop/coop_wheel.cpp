@@ -512,7 +512,7 @@ bool OwnPause(coop::PlayerNum player) {
 // Force it open" opened his ring over it, which took his next Down and Cross (a pick) and the prompt read one Down of two.
 // DC_COOP_MUTATE=promptring (twin): the prompt is not looked at, as before.
 bool OwnPrompt(coop::PlayerNum player) {
-    return UsePromptOpen(player.n()) && !Mutated("promptring");
+    return UsePromptOpen(player) && !Mutated("promptring");
 }
 
 // coop-dpadmenus (Jep's rc4 playtest, 11-18, both players: "hitting down on the D-pad was registering the character select wheel even when
@@ -538,7 +538,7 @@ bool InputInWindow(coop::PlayerNum player) {
     if (Mutated("dpadmenus")) {
         return false;
     }
-    if (PlayerInMenu(player) || PlayerPresenting(player.n()) || UsePromptOpen(player.n()) || KeyPickOpenFor(player.n()) || PromptQuestionOf(player) ||
+    if (PlayerInMenu(player) || PlayerPresenting(player) || UsePromptOpen(player) || KeyPickOpenFor(player) || PromptQuestionOf(player) ||
         (!CoopWorldsApart() && CoopWorldsQuestionHolds(player.slot()))) {
         return true;
     }
@@ -1027,7 +1027,7 @@ void TestWeaponElementsOf(const char *spec) {
 // g_wheels[player - 1]; its own agreed pad, options, windows and member), stepped in its walk on every copy alike.
 bool StepWheel(const InputPadState &pad) {
     const coop::PlayerNum player = coop::BodyPlayerNo();
-    SoundOwner            sound(player.n()); // coop-menuse: its player's wheel
+    SoundOwner            sound(player); // coop-menuse: its player's wheel
 
     std::uint16_t pressed = pad.buttons & ~CurWheel().held;
     // coop-wheelcrash: her Select opens it (Jep's 2026-10-27 playtest: "P2 pressing Select no longer opens her wheel").
@@ -1164,7 +1164,7 @@ bool RingFree(coop::PlayerNum player) {
         return !Mutated("wheel") && !InputInWindow(SlotPlayer(player)) && TownRingFree(player); // coop-townrings (coop-dpadmenus: one rule)
     }
     if (Mutated("wheel") || !CoopPlainPlay() || BtEventMode != 0 || UserStatus == nullptr || !OwnWheels() || InputInWindow(player) ||
-        UsePromptOpen(player.n()) || PlayerPresenting(player.n()) || g_wheels[player.slot()].open) { // (coop-dpadmenus: one rule)
+        UsePromptOpen(player) || PlayerPresenting(player) || g_wheels[player.slot()].open) { // (coop-dpadmenus: one rule)
         return false;
     }
     if (player.host()) {
@@ -1189,7 +1189,7 @@ void CloseElementRing(coop::PlayerNum player, const char *how, std::uint16_t hel
 
 void StepElementRing(coop::PlayerNum player, const InputPadState &pad) {
     Wheel        &w = g_wheels[player.slot()];
-    SoundOwner    sound(player.n()); // coop-menuse: its sounds are its player's
+    SoundOwner    sound(player); // coop-menuse: its sounds are its player's
     std::uint16_t pressed = pad.buttons & ~g_ring_held[player.slot()];
 
     g_ring_held[player.slot()] = pad.buttons;
@@ -1562,7 +1562,7 @@ bool TownWheelHoldsPad(coop::MaybePlayer player) {
 bool StepTownWheel(const InputPadState &pad, int loaded) {
     const coop::PlayerNum player = coop::BodyPlayerNo();
     const int             port = player.slot();
-    SoundOwner            sound(player.n()); // coop-menuse
+    SoundOwner            sound(player); // coop-menuse
     std::uint16_t pressed = pad.buttons & ~CurWheel().held;
 
     CurWheel().held = pad.buttons;

@@ -5164,7 +5164,7 @@ static void LogOpenerView() {
                  MGGetProjection(), PartnerItemDrawn(), CurBody().open_hold ? 1 : 0, CurBody().pos[0], CurBody().pos[2], turn[1],
                  PartnerLightDrawn(), frame_at[0], frame_at[1], body_at[0], body_at[1], his_at[0], his_at[1], his_body[0], his_body[1], PartnerBoxDrawn(),
                  0.0f, // (coop-atlaswap's curtain on her copy, gone in opt7 step 4: retail's fade there is the fade field)
-                 PartnerGlowDrawn(), PlayerPresenting(1) ? 1 : 0); // (coop-opt7: his own presentation, the world's bit)
+                 PartnerGlowDrawn(), PlayerPresenting(coop::kHost) ? 1 : 0); // (coop-opt7: his own presentation, the world's bit)
 
     // coop-atlacam: the drawn camera itself (eye, what it looks at), the game's player's frame, drawn body (its skeleton's root)
     // and turn, and the partner's drawn body, so a test reads a presentation's framing against its opener, start to end and

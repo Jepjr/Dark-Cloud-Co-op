@@ -798,8 +798,8 @@ bool PresentStartFor(int player, int active) {
     return true;
 }
 
-bool PlayerPresenting(int player) {
-    return player >= 1 && player <= kMaxPlayers && g_present[player - 1].kind != kPresentNone;
+bool PlayerPresenting(coop::MaybePlayer player) {
+    return player.has() && g_present[player.get().slot()].kind != kPresentNone;
 }
 
 bool AnyPresenting() {
@@ -816,7 +816,7 @@ bool AnyPresenting() {
 static bool StepWorld(int opener, bool resident) {
     const bool here = OpenerHere(opener); // this copy is the opener's: the engine runs here
 
-    if (!PlayerPresenting(opener)) {
+    if (!PlayerPresenting(coop::PlayerFromWire(opener))) {
         if (g_opener_engine.player == opener) {
             EngineClear("the world half ended");
         }

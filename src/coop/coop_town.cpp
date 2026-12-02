@@ -7588,7 +7588,7 @@ static bool InQuestion(int k) {
     if (Mutated("question_clock_runs")) {
         return false;
     }
-    return CoopWorldsQuestionHolds(k) || (k < 2 && coop::UsePromptOpen(k + 1)); // (the use prompts are kept for two players: coop_useprompt)
+    return CoopWorldsQuestionHolds(k) || coop::UsePromptOpen(coop::PlayerFromWire(k + 1)); // (a use prompt of its own: kept for every player, coop_useprompt; A3: no longer players 1-2 alone)
 }
 
 // swapfix2 (Jep 11-29, the v0.3 blocker: test_arrivals' her-hello row OUT OF SYNC at 120-180 since swapfix, the save's town clock 0x1D0 apart by

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "coop/game_ns.hpp"
+#include "coop/player_no.hpp"
 
 // coop: audio. What each copy hears, from its own player. Sound is presentation only: nothing here
 // draws the random generator or writes anything the game reads, so the copies' simulation and the
@@ -85,7 +86,8 @@ void AudioSnapshotApplied(); // coop-pt1109c: after: the driver made to match th
 // DC_COOP_AUDIO_MUTATE=menuse (the twin): every copy plays them, as before.
 class SoundOwner {
 public:
-    explicit SoundOwner(int player, bool menu_only = false);
+    explicit SoundOwner(int player, bool menu_only = false); // (the int entry: the recipes', and 0 everyone's)
+    explicit SoundOwner(MaybePlayer player, bool menu_only = false) : SoundOwner(player.n(), menu_only) {} // (A3: a typed player; nobody: everyone's)
     ~SoundOwner();
     SoundOwner(const SoundOwner &) = delete;
     SoundOwner &operator=(const SoundOwner &) = delete;

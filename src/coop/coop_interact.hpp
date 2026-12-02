@@ -1,6 +1,7 @@
 #pragma once
 
 #include "coop/game_ns.hpp"
+#include "coop/player_no.hpp"
 
 // The partner's Cross on doors, gates, chests and Atla, its Square on a gate that wants an item, its chest
 // opening, and its pickups.
@@ -50,7 +51,6 @@ void KeyRingTest(bool lines_only = false);
 // pad 2; true while it holds her (she stands). DrawKeyPick: on her copy, from CoopDrawWheel. KeyPickAnswer: where a
 // slot's script asks for the Use Item window (DunMoveChara), her pick answers it without the window (true).
 bool OpenKeyPick();
-bool KeyPickOpen();
 bool StepKeyPick(const InputPadState &pad);
 void DrawKeyPick();
 bool KeyPickAnswer();
@@ -65,7 +65,7 @@ void LogFloorGateKey();
 // at a slot that wants an item asks OpenKeyPickFor(1, slot) (false: the window as retail's); MenuTick steps it on pad 1
 // and MenuFilterPort keeps his pad from the game while KeyPickOpenFor(1).
 bool OpenKeyPickFor(int player, CDungeonEventData *state);
-bool KeyPickOpenFor(int player);
+bool KeyPickOpenFor(coop::MaybePlayer player); // (A3: typed; nobody: false)
 bool StepKeyPickFor(int player, const InputPadState &pad);
 // coop-p2actions: what the player held as their picker closed (the press that closed it), kept from their game input until let go.
 std::uint16_t KeyPickHeldAfter(int player);
@@ -165,7 +165,7 @@ bool UraEnterAgain(int script_no, int slot); // the back half's door again on th
 void UraUnlocked(int script, int item);
 std::uint16_t BoneDoorTestButtons(); // coop-choosing: a test hook's presses on the game's pad (DC_COOP_BONEDOOR_LATER)     // its unlock (its door's item use) on this floor, for every player
 int  CrossMessage(int script_no);
-bool UsePromptOpen(int player);
+bool UsePromptOpen(coop::MaybePlayer player); // (A3: typed; nobody: false)
 // coop-menucross: in a linked town, a door's message for her Cross while it is shut, as her own note (her copy alone);
 // the notes' countdown there (CoopTownStep); the message a town door event's Cross shows while its flag is clear (-1: none).
 bool TownNotePrompt(int player, int mes);

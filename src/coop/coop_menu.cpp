@@ -631,8 +631,8 @@ void MenuFilterPort(int port, PAD_STATUS *status) {
     }
     // coop-skeldoor: and his wrong item's refusal at a key door (retail's script holds its player through it).
     // coop-doorfix: in a town apart, the picker of this copy's player (the game's walker).
-    if (((mode != kTownMode || TownDoorPickOpenFor(GamePadPlayer())) && KeyPickOpenFor(GamePadPlayer())) ||
-        (mode == kDungeonMode && (UsePromptOpen(1) || DoorRefusing(1)))) {
+    if (((mode != kTownMode || TownDoorPickOpenFor(GamePadPlayer())) && KeyPickOpenFor(coop::PlayerFromWire(GamePadPlayer()))) ||
+        (mode == kDungeonMode && (UsePromptOpen(coop::kHost) || DoorRefusing(1)))) {
         status->button = 0;
         status->left_x = status->left_y = status->right_x = status->right_y = 0x80;
         return;

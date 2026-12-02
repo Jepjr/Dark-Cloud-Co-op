@@ -1691,7 +1691,7 @@ void Route(bool presses_done) {
         // (coop-stage4: twins DC_COOP_MUTATE=townmenu_walks / p1townmenu_walks, both copies: her / his pad reaches the town under
         // the town menu, as before)
         // (coop-opt7: so too a player in a presentation of their own; its engine reads their agreed pad)
-        if ((coop::PlayerPresenting(p + 1) || (coop::PlayerInMenu(p + 1, coop::kActorMenuLocal) &&
+        if ((coop::PlayerPresenting(coop::PlayerFromWire(p + 1)) || (coop::PlayerInMenu(p + 1, coop::kActorMenuLocal) &&
             !(coop::PlayerInMenu(p + 1, coop::kActorMenuTown) && coop::Mutated(p == 1 ? "townmenu_walks" : "p1townmenu_walks"))))) {
             g_link.routed[p] = Neutral();
             (p == 0 ? pressed_one : pressed_two) = 0;
@@ -1702,7 +1702,7 @@ void Route(bool presses_done) {
     // where he left it for good. Its own pad stays its own too (its ready check and menus read it; its body is not stepped). DC_COOP_MUTATE=hostless_no_resident
     // (twin): no swap, his pad the game's, as before.
     if (const int r = CoopWorldsGroupResident(); r >= 2 && r <= coop::kMaxPlayers) {
-        const bool rests = coop::PlayerPresenting(r) || coop::PlayerInMenu(r, coop::kActorMenuLocal);
+        const bool rests = coop::PlayerPresenting(coop::PlayerFromWire(r)) || coop::PlayerInMenu(r, coop::kActorMenuLocal);
 
         g_link.routed[0] = rests ? Neutral() : g_link.synced[r - 1];
         g_game_pad_player = r; // coop-scriptmenus
@@ -1712,7 +1712,7 @@ void Route(bool presses_done) {
     // coop-p12sweep: any player (it was player 2's alone: CoopWorldsStoryOwner() == 2), after a group's leader's routing (the scene's taker
     // plays the game's player in its place), a menu or presentation of its own at rest as the leader's.
     if (const int s = CoopWorldsStoryTaker(); s >= 2 && s <= coop::kMaxPlayers) {
-        const bool rests = coop::PlayerPresenting(s) || coop::PlayerInMenu(s, coop::kActorMenuLocal);
+        const bool rests = coop::PlayerPresenting(coop::PlayerFromWire(s)) || coop::PlayerInMenu(s, coop::kActorMenuLocal);
 
         g_link.routed[0] = rests ? Neutral() : g_link.synced[s - 1];
         g_game_pad_player = s; // coop-scriptmenus

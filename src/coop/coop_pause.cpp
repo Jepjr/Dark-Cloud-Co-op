@@ -118,7 +118,7 @@ bool InMenu(int player) {
 // pause state (every player paused holds the world, coop-opt7's rule) and out of harm (the opener's rule), every player alike.
 // DC_COOP_MUTATE=prompt_runs (twin): a prompt counts as neither, as before.
 bool InOwnPrompt(int player) {
-    return UsePromptOpen(player) && !Mutated("prompt_runs");
+    return UsePromptOpen(coop::PlayerFromWire(player)) && !Mutated("prompt_runs");
 }
 
 void Hold(bool hold) {
@@ -148,7 +148,7 @@ void Hold(bool hold) {
         const char *own = p == 1 ? "his" : "her"; // (the log's old words)
 
         line += std::string(line.empty() ? "" : ", ") + "P" + std::to_string(p) + " " +
-                (!InZone(p) ? "not here" : g_pause.paused[p - 1] ? "paused" : DeathMenuUp(p) ? "in a death menu" : PlayerPresenting(p) ? std::string("in ") + own + " chest" :
+                (!InZone(p) ? "not here" : g_pause.paused[p - 1] ? "paused" : DeathMenuUp(p) ? "in a death menu" : PlayerPresenting(coop::PlayerFromWire(p)) ? std::string("in ") + own + " chest" :
                  InOwnPrompt(p) ? std::string("in ") + own + " prompt" : InMenu(p) ? std::string("in ") + own + " menu" :
                  ElementRingOpen(coop::PlayerFromWire(p)) ? std::string("in ") + own + " element ring" : CoopWorldsQuestionHolds(p - 1) ? "in a question" : "playing");
     }
@@ -424,7 +424,7 @@ void PauseTick(const InputPadState &one_in, const InputPadState &two_in) {
             continue;
         }
         // Start in one's own menu is the menu's; a downed player has no pause.
-        if (pressed[i] && !InMenu(player) && !Down(player) && !PlayerPresenting(player) && InZone(player)) {
+        if (pressed[i] && !InMenu(player) && !Down(player) && !PlayerPresenting(coop::PlayerFromWire(player)) && InZone(player)) {
             g_pause.paused[i] = !g_pause.paused[i];
             SoundOwner sound(player); // coop-menuse
             SndSePlay(MENU_SOUND_CONFIRM, -1, 0);
@@ -519,7 +519,7 @@ bool PauseZoneHeld() {
         // paused. DC_COOP_MUTATE=down_runs_world (twin): it never counts, the world runs on beside it as before.
         const bool down_paused = deathrules::kDownCountsAsPause && DeathMenuUp(p) && !Mutated("down_runs_world");
 
-        held = g_pause.paused[p - 1] || down_paused || (presents_count && PlayerPresenting(p)) || ring ||
+        held = g_pause.paused[p - 1] || down_paused || (presents_count && PlayerPresenting(coop::PlayerFromWire(p))) || ring ||
                (!old_seat && (InMenu(p) || CoopWorldsQuestionHolds(p - 1) || InOwnPrompt(p)));
     }
     if (Mutated("menus_run")) {
