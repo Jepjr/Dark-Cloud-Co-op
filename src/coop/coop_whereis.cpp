@@ -257,6 +257,12 @@ const char *ActivityText(int activity) {
     }
 }
 
+// pt4-twoosmond (Jep 12-02: player 2 on B14's front, player 1 on its back half, his row read "B14" and they were taken for one place):
+// a floor's back half says so. DC_COOP_MUTATE=whereis_half_off (twin): the floor alone, as before.
+const char *BackWords(const Where &where, const char *words) {
+    return where.half != 0 && !Mutated("whereis_half_off") ? words : "";
+}
+
 } // namespace
 
 void WhereText(const Where &where, char *out, std::size_t size) {
@@ -282,7 +288,7 @@ void WhereText(const Where &where, char *out, std::size_t size) {
         break;
     case WhereKind::Dungeon:
         if (where.floor >= 0) {
-            std::snprintf(place, sizeof place, "%s, floor %d", CoopWorldsDungeonName(where.map), where.floor + 1);
+            std::snprintf(place, sizeof place, "%s, floor %d%s", CoopWorldsDungeonName(where.map), where.floor + 1, BackWords(where, " (back half)"));
         } else if (where.floor == -1) {
             std::snprintf(place, sizeof place, "%s entrance", CoopWorldsDungeonName(where.map));
         } else {
@@ -343,7 +349,7 @@ void WhereShort(const Where &where, char *out, std::size_t size) {
             char floor[32];
 
             FloorWords(where.map, where.floor, floor, sizeof floor);
-            std::snprintf(out, size, "%s %s", GameDungeonName(where.map), floor);
+            std::snprintf(out, size, "%s %s%s", GameDungeonName(where.map), floor, BackWords(where, " (back)"));
         } else {
             std::snprintf(out, size, "%s", GameDungeonName(where.map));
         }

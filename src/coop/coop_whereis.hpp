@@ -39,6 +39,7 @@ struct Where {
     WhereKind kind = WhereKind::Unknown;
     int       map = -1;   // the town (MapNo) or the dungeon (selectMapNo)
     int       floor = -1; // Dungeon: as WhereKind says
+    int       half = 0;   // Dungeon: 1 on the floor's back half (coop-choosing; pt4-twoosmond: "B14 (back)", never read as the front's B14)
     int       room = 0;   // Town: the building's number (CoopWorldsInteriorId of its name), 0 outdoors
     int       activity = kWhereNone;
     bool      together = false; // in lockstep with this copy, on its map

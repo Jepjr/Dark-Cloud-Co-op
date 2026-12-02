@@ -19075,6 +19075,7 @@ void WhereOfZone(const Zone &zone, coop::Where *out) {
         out->kind = coop::WhereKind::Dungeon;
         out->map = zone.map;
         out->floor = zone.floor;
+        out->half = zone.half;
     } else {
         out->kind = coop::WhereKind::Away;
     }
