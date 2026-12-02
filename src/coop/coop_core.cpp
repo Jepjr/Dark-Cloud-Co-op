@@ -1428,7 +1428,10 @@ void Walk() {
     }
     CurBody().since_attack = std::min(CurBody().since_attack + 1, 3600);
 
-    if (CurBody().invincible > 0) {
+    // coop-recoilhold (same rules): its invincible frames stand while the world holds, as player 1's (PauseWorldHolds). A presentation's
+    // hold leaves driveStepHold off, so the walk runs under it for a paused player beside the opener.
+    // DC_COOP_MUTATE=held_frames_run (twin): they count down under the hold, as before.
+    if (CurBody().invincible > 0 && (!PauseWorldHolds() || Mutated("held_frames_run"))) {
         CurBody().invincible--;
     }
 

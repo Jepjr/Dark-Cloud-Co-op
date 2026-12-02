@@ -259,6 +259,45 @@ void TestAtla() {
         std::printf("coop-pause: atla 0 phase %.4f, drawn %d, held %d\n", NowDngMap->atra[0].phase, g_atla_drawn, (int) g_pause.held);
     }
 }
+// Test hook (coop-recoilhold, DC_COOP_TEST_IFRAMES=T:F): at link tick T player 1's recoil and invincible frames and every other
+// player's body's invincible frames on this floor are set to F, as a hit leaves them (the same tick on every copy); from there every 10
+// ticks for 400 each copy writes them, with the hold: "coop-pause: frames at link tick N: held H, P1 recoil R invincible I, body slot 1 J ...".
+void TestFrames() {
+    static const char *spec = TestEnv("DC_COOP_TEST_IFRAMES");
+    long               when = -1;
+    int                frames = 0;
+
+    if (spec == nullptr || UserStatus == nullptr || std::sscanf(spec, "%ld:%d", &when, &frames) != 2) {
+        return;
+    }
+    const long since = (long) NetplayLinkTick() - when;
+
+    if (since == 0) {
+        BtActStatus.recoil_frames = frames;
+        BtActStatus.invincible_frames = frames;
+    }
+    std::string line;
+
+    for (const coop::PlayerNum p : coop::Joiners()) {
+        BodyScope body(p.slot());
+
+        if (!BodySlotPlays(p.slot()) || !CurBody().visible || CurBody().loaded_chara < 0) {
+            continue; // (on this floor: InZone's rule)
+        }
+        if (since == 0) {
+            CurBody().invincible = frames;
+        }
+        char one[32];
+
+        std::snprintf(one, sizeof one, ", body slot %d %d", p.slot(), CurBody().invincible);
+        line += one;
+    }
+    if (since >= 0 && since <= 400 && since % 10 == 0) {
+        std::printf("coop-pause: frames at link tick %lld: held %d, P1 recoil %d invincible %d%s\n", (long long) NetplayLinkTick(), (int) g_pause.held,
+                    (int) BtActStatus.recoil_frames, (int) BtActStatus.invincible_frames, line.c_str());
+    }
+}
+
 // Test hook (DC_COOP_TEST_WAKE=P:D:T, t-triangle-menu -Case floorse, coop-fixtures 2026-11-01): at press clock T the floor's
 // first sleeping monster is put D from player P and woken, on both copies (the same tick), so her Circle has a monster to
 // lock on and its lock sound is heard (or not) on each copy. (Her field Square is quiet with nothing to use since
@@ -446,6 +485,7 @@ void PauseTick(const InputPadState &one_in, const InputPadState &two_in) {
     }
     Hold(PauseZoneHeld() && !FullMenuLive());
     PresentTestTick(g_pause.held); // coop-opt7: test hook
+    TestFrames();                  // coop-recoilhold: test hook
 }
 
 // coop-pausemotion (the developer's rc4 playtest: "if both players open the menu, enemies still continue their animations even though they're
@@ -660,6 +700,13 @@ void PresentationWorldRuns() {
     CMonUnitHyde = 0;
     CEffectHold = 0;
     CEffectHyde = 0;
+}
+
+// coop-recoilhold: retail's pause stops the play step (GAME_TASK_PAUSE), and with it everything that step counts (each player's recoil
+// and invincible frames, Osmond's propeller hum); this module's hold is retail's pause flags with the task left at play, so the step
+// (movechara) and the bodies' walk read this to stand them as retail's pause does.
+bool PauseWorldHolds() {
+    return g_pause.held;
 }
 
 std::uint32_t PauseHash() {

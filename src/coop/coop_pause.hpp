@@ -62,6 +62,11 @@ void PresentationWorldRuns();
 // beside play for player 2.
 bool PresentationTask();
 
+// coop-recoilhold: whether this module holds the world (retail's pause flags, the task left at play): what retail's pause
+// (GAME_TASK_PAUSE) stands in the play step stands then too (every player's recoil and invincible frames, Osmond's hum), read by
+// movechara's play step and the bodies' walk.
+bool PauseWorldHolds();
+
 // For the link's checksum; session reset (both out of their pause, the world's holds let go).
 std::uint32_t PauseHash();
 void PauseResetForSession();

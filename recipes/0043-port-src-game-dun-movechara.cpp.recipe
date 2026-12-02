@@ -2,10 +2,10 @@
 target port/src/game/dun/movechara.cpp
 base port/src/game/dun/movechara.cpp
 from f0d0e889df26e7fd443c1596e41561a6084363f1
-to 366e396efa007612b21a06b3bf7db09c48cefc8e
+to 2dd60ba692ebb282ceb1032ba2d7cde10259dd17
 @@ -2,0 +3,1
 +#include "coop/coop_transitions.hpp" // Jep (co-op, coop-transitions): the Transitions setting
-@@ -26,0 +28,13
+@@ -26,0 +28,14
 +#include "coop/coop_debugunlock.hpp" // Jep (co-op), coop-debugunlock: CoopPartyOpen (the members on offer)
 +#include "coop/coop.hpp"
 +#include "coop/coop_camera.hpp" // coop-wave3: SteerAngle (the steer row)
@@ -15,13 +15,14 @@ to 366e396efa007612b21a06b3bf7db09c48cefc8e
 +#include "coop/coop_core.hpp"
 +#include "coop/coop_fullmenu.hpp" // coop-fullmenu // coop: Mutated (the first-person twin)
 +#include "coop/coop_menu.hpp" // coop-menus
++#include "coop/coop_pause.hpp" // coop-recoilhold: PauseWorldHolds
 +#include "coop/coop_interact.hpp" // coop-keypick
 +#include "coop/coop_opener.hpp" // coop-opt7
 +#include "coop/coop_zonechara.hpp" // coop-pt1111n: ZoneRefusesPortSwing
 +bool CoopKnockoutEndsForPartner(); // coop-kojoin (port/src/coop/coop_combat.cpp)
-@@ -29,0 +44,1
+@@ -29,0 +45,1
 +#include "debug_start.hpp" // debug start
-@@ -93,0 +109,11
+@@ -93,0 +110,11
 +bool CoopOwnWheels();        // coop-wheelcrash (port/src/coop/coop_wheel.cpp)
 +bool CoopTestGamePicker();   // coop-p2controls3: a test's reference, the game's own picker linked (coop_wheel.cpp)
 +bool CoopGameWheelBlocked(); // coop-wheelcrash
@@ -33,7 +34,7 @@ to 366e396efa007612b21a06b3bf7db09c48cefc8e
 +void CoopP1WalkIntoForTest(const float *pos, float angle, float *lx, float *ly); // coop-nopush test hook (coop_party.cpp)
 +void CoopPlayCameraBack();   // coop-floorcam: the play camera's wall pass as a scene hands it back (coop_camera.cpp)
 +
-@@ -100,0 +127,24
+@@ -100,0 +128,24
 +// The town a dungeon's way out (an Escape, the exit) leads to.
 +int DungeonExitMap() {
 ~2011 bdb08d67a0975566|    |
@@ -58,7 +59,7 @@ to 366e396efa007612b21a06b3bf7db09c48cefc8e
 +    return 0;
 +}
 +
-@@ -114,0 +165,61
+@@ -114,0 +166,61
 +// coop-p2controls (Jep): the quick change's lock-on, split out of DunMoveChara so co-op's own ring for player 1 (coop_wheel.cpp)
 +// runs retail's rule too: as the change opens it is kept when keep (game.swap_keeps_lock_on) and the player is locked on;
 +// after the change (which drops it, CharaChangeKey) it comes back if its monster can still be locked on.
@@ -120,22 +121,22 @@ to 366e396efa007612b21a06b3bf7db09c48cefc8e
 +    std::printf("coop: his first-person view ends: task %d starts\n", (int) gameTask);
 +}
 +
-@@ -138,1 +249,2
+@@ -138,1 +250,2
 - 5f7876b2896cf4c4
 +    // coop-wave3: the steer row: linked, the yaw his own copy's camera had as the game's pad was read (each copy's camera is its own)
 +    angle = coop::SteerAngle(0, NowCamera__3->GetAngleH());
-@@ -142,1 +253,0
+@@ -142,1 +254,0
 - f27ad4335430db31
-@@ -143,0 +255,2
+@@ -143,0 +256,2
 +    CoopP1WalkIntoForTest(pos, angle, &lx, &ly); // coop-nopush test hook
 +    inputH1 = lx;
-@@ -175,0 +289,5
+@@ -175,0 +290,5
 +    if (viewMode__2 != 0 && gameTask != GAME_TASK_PLAY && gameTask != GAME_TASK_EYE_CAMERA && gameTask != GAME_TASK_PAUSE &&
 +        !(gameTask >= GAME_TASK_MENU_OPEN && gameTask <= GAME_TASK_MENU_CLOSE)) {
 +        CoopEyeViewLeave(); // coop-wave1a
 +    }
 +
-@@ -177,0 +296,10
+@@ -177,0 +297,10
 ~1965 dd404460b517939f|            |
 +                goto eye_view; // coop-wave1a: his first-person view, his own row under the world's play
 +            }
@@ -146,7 +147,7 @@ to 366e396efa007612b21a06b3bf7db09c48cefc8e
 +                break;
 +            }
 +
-@@ -179,0 +308,10
+@@ -179,0 +309,10
 +            } else if (coop::MenuOpensGameMenu()) {
 +                // coop-menus: Triangle opens the game's menu standing or not, as Triangle does below standing.
 ~261 6c8c0a0ceb2b165b|                |
@@ -157,23 +158,35 @@ to 366e396efa007612b21a06b3bf7db09c48cefc8e
 ~266 7045e985d714bef8|                |
 =2841 ff00683a91b6c00a
 =187 cdf2f4847c1c3de6
-@@ -200,1 +338,3
+@@ -200,1 +339,3
 - 974255aab7a0bf49
 +                // coop: combat: a player lying down stays locked through the whole tick (no attack, item or action
 +                // from pad 1; Jep's 2026-10-24 retest), not only from coop::PlayerDownStep at its end.
 +                BtActStatus.movement_locked = coop::PlayerLiesDown() && !coop::Mutated("p1act") ? 1 : 0;
-@@ -260,1 +400,5
+@@ -260,1 +401,5
 - 28af0b9bdfac40c9
 +                // coop-bagoverflow: with the co-op menus, a menu open beside the running world holds the flag (its throw-away
 +                // page keeps it set), and linked the overflow opens his local menu as his Triangle does (coop::MenuOverflowOpens).
 +                const int overflow_held = UserStatus->overflow_flag != 0 ? coop::MenuOverflowOpens() : 0;
 +
 +                if (UserStatus->overflow_flag != 0 && overflow_held == 0) {
-@@ -301,1 +445,2
+@@ -301,1 +446,2
 - 9bd39e150613ad9d
 +                        // coop: combat: a player lying down (coop::PlayerLiesDown) does not turn with the stick.
 +                        if ((move_x != 0.0f || move_z != 0.0f) && (BtActStatus.action_on == 0 || UserStatus->cur_chara == CHARA_OSMOND) && !coop::PlayerLiesDown()) {
-@@ -326,3 +471,13
+@@ -316,1 +462,7
+- 29ad00f92c3aeabc
++                            // Jep (co-op, coop-recoilhold): retail's pause leaves this step (GAME_TASK_PAUSE), so the recoil and
++                            // invincible frames stand through it; the co-op world's hold leaves the task at play, so they stand by
++                            // its word (coop::PauseWorldHolds), for every player (the bodies' walk reads it too).
++                            // DC_COOP_MUTATE=held_frames_run (twin): they count down under the hold, as before.
++                            if (!coop::PauseWorldHolds() || coop::Mutated("held_frames_run")) {
+~316 29ad00f92c3aeabc|                                |
++                            }
+@@ -319,1 +471,1
+- 7c7f8cad440211bb
++                        if (BtActStatus.invincible_frames > 0 && (!coop::PauseWorldHolds() || coop::Mutated("held_frames_run"))) {
+@@ -326,3 +478,13
 - 91a8a40f9e646f18
 - 4b9096045e1fa4e8
 - a5c5b586bb9ecd74
@@ -190,25 +203,25 @@ to 366e396efa007612b21a06b3bf7db09c48cefc8e
 +                            std::fprintf(stderr, "dun: D-pad Up read with player %d's element quick select %s (picker %s)\n", CoopOptionPlayer(),
 +                                         CoopQuickSelectOn() ? "on" : "off", elements ? "opens" : "stays shut");
 +                        }
-@@ -331,3 +486,1
+@@ -331,3 +493,1
 - 19443ca48def2bf3
 - 6792d5181f4f6d3d
 - f8050991aff1dbe2
 +                            QuickChangeKeepLockOn(CoopSwapKeepsLockOn()); // coop-p2controls: split out
-@@ -621,0 +775,6
+@@ -621,0 +782,6
 +                                    // coop-revivecross: a player lying down nearer than any target in reach (coop::ReviveOffered, the one rule
 +                                    // every player's Cross and red mark read) takes his Cross: no script, chest or swing, the revive's question alone.
 +                                    const bool revive_cross = coop::ReviveTakesCross(1);
 ~2163 f5b834e61aac56e3|                                    |
 +                                        coop::ReviveCrossDecided(1, revive_cross); // one Cross, one action (the revive's question reads it)
 +                                    }
-@@ -626,0 +786,5
+@@ -626,0 +793,5
 +                                        // swapduel: a walk-in story marker that needs Toan starts for any player on the floor standing in it.
 +                                        if (state == nullptr) {
 +                                            state = CoopWorldsStoryMarkerByOther();
 +                                        }
 +
-@@ -647,0 +812,10
+@@ -647,0 +819,10
 +                                        // pt1111c (the tester's B8 crash): a story event is not offered while the player is a stand-in (CoopWorldsHoldStandInStory):
 +                                        // no fade, no task, the event's slot as it was.
 +                                        if (BtEventInfo.script_no != -1 && CoopWorldsHoldStandInStory(BtEventInfo.script_no, true)) {
@@ -219,10 +232,10 @@ to 366e396efa007612b21a06b3bf7db09c48cefc8e
 +                                        if (revive_cross && BtEventInfo.script_no != -1 && state->event->fade == 0) {
 +                                            BtEventInfo.event_marker = false; // coop-revivecross: the red mark is the one shown
 +                                        }
-@@ -650,1 +824,1
+@@ -650,1 +831,1
 - d7f133182717b7c2
 +                                            if (state->event->chara_no != -1 && GamePad.Down(PadInput_OK) != 0 && !revive_cross) {
-@@ -667,2 +841,5
+@@ -667,2 +848,5
 - 9391e0519ba8eff3
 - e7ef986fa2d3a5e5
 +                                                // coop-keypick: his own picker beside the running game, else the window as retail's.
@@ -230,21 +243,21 @@ to 366e396efa007612b21a06b3bf7db09c48cefc8e
 ~543 23d0269a300f8f69|                                                    |
 ~668 e7ef986fa2d3a5e5|                                                    |
 +                                                }
-@@ -670,1 +847,1
+@@ -670,1 +854,1
 - 7d648e6e9f82a150
 +                                            } else if (GamePad.Down(PadInput_OK) != 0 && !revive_cross) {
-@@ -712,1 +889,1
+@@ -712,1 +896,1
 - 7b26de48b5752bad
 +                                            if (iventActive != -1 && BtActStatus.can_act != 0 && BtActStatus.movement_locked == 0 && !revive_cross) {
-@@ -723,1 +900,1
+@@ -723,1 +907,1
 - a9495ffa3dc6f8ae
 +                                            if (GamePad.Down(PadInput_OK) != 0 && BtActStatus.movement_locked == 0 && BtActStatus.event_block_frames == 0 && !revive_cross) {
-@@ -735,1 +912,3
+@@ -735,1 +919,3
 - 2eda71189773fd8f
 +                                                                    if (!coop::PresentStartFor(1, iventActive)) { // coop-opt7: linked, his chest's presentation is his copy's alone; the world stays in play
 ~735 2eda71189773fd8f|                                                                        |
 +                                                                    }
-@@ -740,1 +919,6
+@@ -740,1 +926,6
 - 94ac415987504b2b
 +                                                                // coop-hischest: his trapped or clown chest asks him in his own prompt beside the
 +                                                                // running game, not in the floor's script (event mode held her and showed her his
@@ -252,12 +265,12 @@ to 366e396efa007612b21a06b3bf7db09c48cefc8e
 +                                                                else if (coop::OpenChestPrompt(1, iventActive, entry_no)) {
 +                                                                    done = 1;
 +                                                                } else if (NowDngMap->boxes[entry_no].trap_no == 5) {
-@@ -767,1 +951,3
+@@ -767,1 +958,3
 - d53fca84e3b15f3c
 +                                                                if (!coop::PresentStartFor(1, iventActive)) { // coop-opt7
 ~767 d53fca84e3b15f3c|                                                                    |
 +                                                                }
-@@ -779,2 +965,5
+@@ -779,2 +972,5
 - d9c11ce8995d3a6e
 - 642b2a04b12dde83
 +                                                                // coop-atlaapart: her own player on her copy apart takes it as any member.
@@ -265,57 +278,59 @@ to 366e396efa007612b21a06b3bf7db09c48cefc8e
 +                                                                    if (!coop::PresentStartFor(1, iventActive)) { // coop-opt7: his copy's alone
 ~780 642b2a04b12dde83|                                                                        |
 +                                                                    }
-@@ -810,0 +1000,3
+@@ -810,0 +1007,3
 +                                                } else if (coop::ZoneRefusesPortSwing("swing")) {
 +                                                    // Jep (co-op), coop-pt1111n: a non-holder of the floor's member sits out its fights
 +                                                    // (player 1 as player 2): no swing starts.
-@@ -811,0 +1004,1
+@@ -811,0 +1011,1
 +                                                    coop::NoteSwing(1); // coop-revivecross: the test's word that his Cross swung
-@@ -988,1 +1181,1
+@@ -988,1 +1188,1
 - 65deb2fd9c112601
 +                                                    CDungeonEventData *state = coop::SearchDataSlotPosAny(pos); // Jep (co-op), G15: retail's, then the option's switch rule
-@@ -1096,1 +1289,3
+@@ -1096,1 +1296,3
 - f0fc0be1768bdc4c
 +                                                        if (UserStatus->CheckLife() <= 0 && BtActStatus.invincible_frames == 0 && BtActStatus.action_on != 5 &&
 +                                                            coop::PlayerGoesDown()) { // coop: combat (the player lies down, P2 plays on)
 +                                                        } else if (UserStatus->CheckLife() <= 0 && BtActStatus.invincible_frames == 0 && BtActStatus.action_on != 5) {
-@@ -1222,0 +1418,1
+@@ -1222,0 +1425,1
 +                                                                    colPolyNum += CoopBodyWalls(pos, velo__2, &polys[colPolyNum]); // coop-nopush: player 2's body stops him
-@@ -1279,1 +1475,4
+@@ -1279,1 +1482,4
 - 1cdcc6cf4b15e2f7
 +                                                                            // coop-wave3: the cells near him (his collision's own place, as player 2's pass picks
 +                                                                            // hers), not near the camera this copy draws: each player's camera is its own.
 +                                                                            if (collision != nullptr && coop::CollisionCellNear(x, z, pos, cell->camera_dist,
 +                                                                                                                                selectMapNo == DUNGEON_GALLERY_OF_TIME && parts_no >= 0x28 && parts_no < 0x2C)) {
-@@ -1320,0 +1520,1
+@@ -1320,0 +1527,1
 +                                                                    colPolyNum += CoopBodyWalls(pos, velo__2, &polys[colPolyNum]); // coop-nopush: player 2's body stops him
-@@ -1358,1 +1558,8
+@@ -1358,1 +1565,10
 - 84aa0498628c7c95
-+                                                            } else if ((driveStepHold == 0 && CMonUnitHold == 0) || coop::Mutated("held_propeller_hums")) {
++                                                            } else if (!coop::PauseWorldHolds() || coop::Mutated("held_propeller_hums")) {
 +                                                                // Jep (co-op, pt4-osmondsound, Jep's playtest 4 #10): Osmond's propeller hum (0x1CC, a 5-tick
 +                                                                // sound started every 5 ticks of this play step) is the play task's alone: retail's pause turns
 +                                                                // gameTask to GAME_TASK_PAUSE, so this step and its count stand till it resumes. The co-op world's
 +                                                                // hold (coop_pause Hold: every player of the floor paused, in a menu or a question, the asker
 +                                                                // waiting for a trade's answer among them) is retail's pause flags with the task left at play, so
 +                                                                // the hum went on alone over the held, quiet world. Held, it stands with its count, as retail's.
++                                                                // (coop-recoilhold: by the hold's own word, coop::PauseWorldHolds; it read driveStepHold and
++                                                                // CMonUnitHold, which retail's quick-slot drink sets in play too, so a drinking Osmond went quiet.)
 +                                                                // DC_COOP_MUTATE=held_propeller_hums (twin): it hums on, as before.
-@@ -1438,1 +1645,2
+@@ -1438,1 +1654,2
 - 526fab18af1fd9c9
 +                                                                // coop-wave3 part 2: his camera turns by his own controller as read now on his copy (coop::CameraRX ...), the agreed pad elsewhere
 +                                                                float turn = MouseLookTurn(NowCamera__3, 0.04f, coop::CameraRX(0, GamePad.GetRXf()));
-@@ -1440,1 +1648,1
+@@ -1440,1 +1657,1
 - 020899c1ac1c5d05
 +                                                                NowCamera__3->AddHeight(-MouseLookRise(NowCamera__3, coop::CameraRY(0, GamePad.GetRYf()), 30.0f));
-@@ -1449,1 +1657,1
+@@ -1449,1 +1666,1
 - 413a0b0ad817b0f1
 +                                                                    if (coop::CameraOn(0, GamePad.On(PAD_R1), coop::kCameraR1) != 0) {
-@@ -1453,1 +1661,1
+@@ -1453,1 +1670,1
 - 7ad0150522de2370
 +                                                                    if (coop::CameraOn(0, GamePad.On(PAD_L1), coop::kCameraL1) != 0) {
-@@ -1458,1 +1666,1
+@@ -1458,1 +1675,1
 - 0ea3828c8853c9f3
 +                                                                if (coop::CameraOn(0, GamePad.On(PAD_L2), coop::kCameraL2) != 0) {
-@@ -1465,1 +1673,6
+@@ -1465,1 +1682,6
 - 469821868ce49c58
 +                                                                // coop-fpsound (the developer's rc5b playtest, 11-19): a player lying down (the co-op down) has no first-person
 +                                                                // view, as hers (PartnerFirstPerson) and as retail's dead player (GAME_TASK_DEAD never reads R2). In
@@ -323,10 +338,10 @@ to 366e396efa007612b21a06b3bf7db09c48cefc8e
 +                                                                // held player 2's step. DC_COOP_MUTATE=down_eye (twin): his R2 opens it, as before.
 +                                                                if (GamePad.Down(PAD_R2) != 0 && BtActStatus.recoil_frames == 0 && BtActStatus.action_busy == 0 &&
 +                                                                    (!coop::PlayerLiesDown() || coop::Mutated("down_eye"))) {
-@@ -1489,1 +1702,1
+@@ -1489,1 +1711,1
 - 76b316f2431ea108
 +                                                                    gameTask = CoopEyeTask(); // coop-wave1a: his view is his row (viewMode__2)
-@@ -1570,0 +1784,8
+@@ -1570,0 +1793,8
 +            // coop-worlds: the door vote: a floor's exit gate asks the other player first.
 +            // coop-worlds: join on the next floor: an apart copy's exit gate waits while the other player comes to the entrance.
 +            // pt1111c: and a story event never starts on a stand-in's body (any start the marker check below did not hold).
@@ -335,15 +350,15 @@ to 366e396efa007612b21a06b3bf7db09c48cefc8e
 +                break;
 +            }
 +
-@@ -1621,0 +1843,1
+@@ -1621,0 +1852,1
 +                CoopPlayCameraBack(); // coop-floorcam
-@@ -1629,1 +1851,2
+@@ -1629,1 +1860,2
 - 95504591c2b47710
 +            // coop-cutscenejoin: the floor's script stands still while its "go dungeon" is held (below).
 +            if (!(BtEventInfo.request == BT_REQUEST_GO_DUNGEON && CoopWorldsFloorStartHeld()) && EdEventMode(NowCamera__3, 0) > 0) {
-@@ -1630,0 +1854,1
+@@ -1630,0 +1863,1
 +                CoopPlayCameraBack(); // coop-floorcam
-@@ -1647,1 +1871,8
+@@ -1647,1 +1880,8
 - 3e23decd7a32a96e
 +                    // coop-worlds: player 2's copy stays on the floor (a floor change or a way out by script).
 +                    if (CoopWorldsTakeExit(NextMapNo)) {
@@ -353,7 +368,7 @@ to 366e396efa007612b21a06b3bf7db09c48cefc8e
 +                        EdFadeIn(30, 0.0f, 0.0f, 0.0f);
 +                        CoopWorldsStayOnFloor();
 +                    }
-@@ -1655,0 +1887,7
+@@ -1655,0 +1896,7
 +
 +                    // coop-keypick: her pick, made beside the running game, answers the window; it never opens.
 +                    if (coop::KeyPickAnswer()) {
@@ -361,30 +376,30 @@ to 366e396efa007612b21a06b3bf7db09c48cefc8e
 +                        break;
 +                    }
 +
-@@ -1665,1 +1903,5
+@@ -1665,1 +1912,5
 - 4d725895c099ec74
 +                    {
 +                        const int resume_floor = app::GameTakeResumeFloor();
 +                        const int jump_floor = dc::app::GameTakeJumpFloor(); // debug start: a dungeon:<n>:<floor> jump's floor
 +                        InitDunEnterMenu(0x17, selectMapNo, jump_floor >= 0 ? jump_floor : resume_floor);
 +                    }
-@@ -1673,0 +1916,5
+@@ -1673,0 +1925,5
 +                    // coop-cutscenejoin: arriving on a floor whose opening scene the other copy plays: held until it is over.
 +                    if (CoopWorldsHoldFloorStart()) {
 ~1724 70a350534c0792f5|                        |
 +                        break;
 +                    }
-@@ -1675,0 +1923,1
+@@ -1675,0 +1932,1
 +                    CoopPlayCameraBack(); // coop-floorcam: the floor's first frame of play already in front of the wall
-@@ -1709,0 +1958,1
+@@ -1709,0 +1967,1
 +                    NetplayFloorStarted(); // coop-snapshot: the floor-start checkpoint
-@@ -1966,1 +2215,1
+@@ -1966,1 +2224,1
 - 31147ccd16d326f3
 +                    gameTask = CoopEyeTask(); // coop-wave1a: his view is his row (viewMode__2)
-@@ -1975,1 +2224,1
+@@ -1975,1 +2233,1
 - cf3d3f37538b98e1
 +            DispFade__3.FadeOutStart(CoopTransitionFadeSpeed(8.0f)); // Jep (co-op, coop-transitions): Fast: its shortest
-@@ -1988,0 +2238,9
+@@ -1988,0 +2247,9
 +            // coop-worlds: an Escape is player 1's way out, so the pair splits as it starts: player 2's copy, which
 +            // stays on the floor, never plays the Escape's effect and fade (Jep, 2026-10-20: a black flash on player
 +            // 2's screen). DC_WORLDS_MUTATE=late_escape_split splits at the fade's end, as before (twin).
@@ -394,13 +409,13 @@ to 366e396efa007612b21a06b3bf7db09c48cefc8e
 +                break;
 +            }
 +
-@@ -2001,1 +2259,1
+@@ -2001,1 +2268,1
 - cf3d3f37538b98e1
 +            DispFade__3.FadeOutStart(CoopTransitionFadeSpeed(8.0f)); // Jep (co-op, coop-transitions): Fast: its shortest
-@@ -2009,1 +2267,1
+@@ -2009,1 +2276,1
 - 37bb279e17bcf9d7
 +                int map_no = DungeonExitMap();
-@@ -2011,25 +2269,7
+@@ -2011,25 +2278,26
 - bdb08d67a0975566
 - 888eabc798067015
 - 8dbbb6ba0249c3a7
@@ -433,9 +448,7 @@ to 366e396efa007612b21a06b3bf7db09c48cefc8e
 +                } else {
 +                    DispFade__3.FadeInStart(CoopTransitionFadeSpeed(8.0f)); // Jep (co-op, coop-transitions): Fast: its shortest
 =1707 60064f38b6fd9a0b
-@@ -2037,2 +2277,21
-- cc5a8941dee79452
-- 153902f4481629fe
++
 +                    // An Escape (GAME_TASK_ESCAPE_INIT/LOOP) that player 1 took: the copy that stays undoes what
 +                    // BtEscape_Init and BtEscape_Loop set for the way out, which the map jump would have cleared.
 +                    // Its effect lives in the load buffer, which the next load reuses: stepped on, it crashed
@@ -454,34 +467,36 @@ to 366e396efa007612b21a06b3bf7db09c48cefc8e
 +                        std::fprintf(stderr, "worlds: staying: player 1's Escape undone on this copy\n");
 +                        std::fflush(stderr);
 +                    }
-+
+@@ -2037,2 +2305,2
+- cc5a8941dee79452
+- 153902f4481629fe
 +                    CoopWorldsStayOnFloor();
 +                }
-@@ -2068,0 +2328,1
+@@ -2068,0 +2337,1
 +        eye_view:
-@@ -2240,1 +2500,5
+@@ -2240,1 +2509,5
 - 4ecd1fbaadb0abaa
 +                    // coop-soakmenu: linked, his Triangle in the first-person view opens his local menu as it does in play
 +                    // (coop::MenuEyeOpensLocal); the view stays on under it and the close command runs retail's close.
 +                    if (ok != 0 && coop::MenuEyeOpensLocal()) {
 =2247 9d61dfdeb6be28f5
 +                    } else if (ok != 0) {
-@@ -2252,1 +2516,1
+@@ -2252,1 +2525,1
 - bc44a4187104d6dd
 +                    CDungeonEventData *state = coop::SearchDataSlotPosAny(pos); // Jep (co-op), G15: retail's, then the option's switch rule
-@@ -2324,1 +2588,5
+@@ -2324,1 +2597,5
 - 52aa2e197b91439b
 +                    if (UserStatus->CheckLife() <= 0 && BtActStatus.invincible_frames == 0 &&
 +                        coop::PlayerGoesDown()) { // coop: combat (the player lies down, P2 plays on)
 +                        next_task = GAME_TASK_PLAY;
 +                        leaving = 1;
 +                    } else if (UserStatus->CheckLife() <= 0 && BtActStatus.invincible_frames == 0) {
-@@ -2417,0 +2686,1
+@@ -2417,0 +2695,1
 +            coop::FullMenuBegin(); // coop-fullmenu: the menu beside the running world
-@@ -2485,1 +2754,1
+@@ -2485,1 +2763,1
 - 2e97ea7256d26959
 +                        gameTask = CoopEyeTask(); // coop-wave1a: his view is his row (viewMode__2)
-@@ -2522,12 +2791,1
+@@ -2522,12 +2800,1
 - c212cb5b6363c312
 - c6bda88f64c7c4b0
 - e3b0c44298fc1c14
@@ -495,26 +510,26 @@ to 366e396efa007612b21a06b3bf7db09c48cefc8e
 - 42e705327816dc03
 - 0bf0a088a649c22d
 +                QuickChangeLockOnBack(); // coop-p2controls: split out
-@@ -2570,0 +2829,4
+@@ -2570,0 +2838,4
 +            if (coop::FullMenuLoading()) { // coop-dungeonsuite: the other's menu still reads its pack
 +                break;
 +            }
 +
-@@ -2580,0 +2843,4
+@@ -2580,0 +2852,4
 +            if (coop::FullMenuLoading()) { // coop-dungeonsuite: the other's menu still reads its pack
 +                break;
 +            }
 +
-@@ -2590,0 +2857,4
+@@ -2590,0 +2866,4
 +            if (coop::FullMenuLoading()) { // coop-dungeonsuite: the other's menu still reads its pack
 +                break;
 +            }
 +
-@@ -2690,1 +2960,2
+@@ -2690,1 +2969,2
 - 74eb17ce4494faa0
 +                    // coop: combat (every player down: the game over, not another member)
 +                    if (static_cast<CDngStatusData *>(UserStatus)->GetLiveUnit() != 0 && UserStatus->party_size > 1 && !coop::BothDown()) {
-@@ -2747,0 +3019,11
+@@ -2747,0 +3028,11
 +            // coop-kojoin: P2 came to the floor of a knocked-out P1: no member change, he lies down (CoopKnockoutEndsForPartner).
 +            if (CoopKnockoutEndsForPartner()) {
 =2044 37c27059bf1a3091
@@ -526,7 +541,7 @@ to 366e396efa007612b21a06b3bf7db09c48cefc8e
 +                break;
 +            }
 +
-@@ -2853,0 +3136,20
+@@ -2853,0 +3145,20
 +    coop::CombatTestTick(); // coop: combat (test bot, DC_COOP_TEST only)
 +
 +    // coop: combat (the player down while P2 plays on; both down, the game's death)
@@ -547,7 +562,7 @@ to 366e396efa007612b21a06b3bf7db09c48cefc8e
 +    }
 +
 +    CoopBeforeMotion();
-@@ -2854,0 +3157,12
+@@ -2854,0 +3166,12
 +    static bool eye_logged = false; // coop: for the first-person test (k-first-person)
 +    if (CoopEyePlay() != eye_logged) { // coop-wave1a: his row
 +        eye_logged = !eye_logged;
