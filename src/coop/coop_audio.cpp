@@ -1914,6 +1914,10 @@ void SndSePlay(int se_no, int vol, int voice) {
         return;
     }
     coop::KeySoundRecord(1, se_no); // coop-comboaudio (the tests'): the player's own key sounds
+    // pt4-osmondsound test trace (DC_COOP_TEST_SE_TRACE=1): every sound the game starts on this copy, by number and link tick.
+    if (static const bool se_trace = TestEnvOn("DC_COOP_TEST_SE_TRACE"); se_trace) {
+        std::fprintf(stderr, "coop-se: sound %d started on this copy at link tick %lld\n", se_no, (long long) NetplayLinkTick());
+    }
     // coop-soundpt: the game's one SE_WARNING is motionDrive's beep for player 1's weapon about to break: his alone (Jep's
     // playtest, 2026-10-30: player 2 heard it). Player 2's own (PartnerWeaponWarning) comes owned by her.
     // DC_COOP_AUDIO_MUTATE=hiswarning: nobody's, on both copies, as before (twin).
