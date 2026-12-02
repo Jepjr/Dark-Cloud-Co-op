@@ -1,5 +1,7 @@
 #pragma once
 
+#include "coop/player_no.hpp" // coop-playerno-a3: the player type
+
 #include "coop/game_ns.hpp"
 
 // coop-padlight (Jep, 2026-11-13: the DualSense light colour matches the players' assigned colours in game): every
@@ -25,7 +27,7 @@ struct LightbarRgb {
 bool LightbarLow(int hp, int max_hp);
 
 // The colour the pad of player (1 up) shows at tick: the player's colour, scaled by the pulse's brightness when pulse.
-LightbarRgb LightbarColour(int player, bool pulse, long tick);
+LightbarRgb LightbarColour(coop::MaybePlayer player, bool pulse, long tick);
 
 // DualSenseUpdate's hook, once a tick: sets this copy's pads. False when co-op is off or the twin asks for retail's: the
 // caller then runs retail's own.

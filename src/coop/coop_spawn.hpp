@@ -1,5 +1,7 @@
 #pragma once
 
+#include "coop/player_no.hpp" // coop-playerno-a3: the player type
+
 #include "coop/game_ns.hpp"
 
 #include <cstdint>
@@ -46,10 +48,10 @@ bool SpawnPeekStand(int map, SpawnStand *out);
 void SpawnClearStand();
 // coop-six6 (wave 4's 4h, N8/S3): players 3-6's own stands (player 2's above), each where its own copy had its body as it came back into a
 // group (kCmdSeatStand) or a resync's header said; a seat's town (re)load on that map takes it.
-void SpawnSetStandFor(int player, const SpawnStand &stand, const char *from);
-const SpawnStand &SpawnStandFor(int player);
-bool SpawnTakeStandFor(int player, int map, SpawnStand *out);
-void SpawnClearStandFor(int player);
+void SpawnSetStandFor(coop::MaybePlayer player, const SpawnStand &stand, const char *from);
+const SpawnStand &SpawnStandFor(coop::MaybePlayer player);
+bool SpawnTakeStandFor(coop::MaybePlayer player, int map, SpawnStand *out);
+void SpawnClearStandFor(coop::MaybePlayer player);
 
 // coop-mergestand (Jep, 2026-10-25: "the game refreshed both players back to the town gate"): where player 1 (Toan) is to
 // stand after a town resync's load, the host's spot at the resync tick, carried in the resync's state with her stand,

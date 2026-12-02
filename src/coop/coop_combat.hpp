@@ -1,5 +1,7 @@
 #pragma once
 
+#include "coop/player_no.hpp" // coop-playerno-a3: the player type
+
 #include "coop/game_ns.hpp"
 
 // The partner's swings and shots, the monsters' hits on it, and pad 2's combat buttons: charging,
@@ -401,10 +403,10 @@ void BeginHurt(int hurt, int kind); // coop-p2hurt: her hurt motion from CurComb
 void SparkleStart(int player); // v03pt-fx2: a body's swap sparkle model (coop_party.cpp)
 void SparkleTick(int player);
 void DrawSwapSparkle();
-int  PulseOwner(); // v03pt-b: the pulse of the body in scope: its own player's (coop_party.cpp)
-void PulseSet(int player, float speed, float time, float red, float green, float blue);
-bool PulseStep(int player, float *colour); // the draw's ambient while it runs (true)
-void PulseRead(int player, int *flag, int *timer, float *count); // its state now (tests)
+coop::PlayerNum PulseOwner(); // v03pt-b: the pulse of the body in scope: its own player's (coop_party.cpp)
+void PulseSet(coop::MaybePlayer player, float speed, float time, float red, float green, float blue);
+bool PulseStep(coop::MaybePlayer player, float *colour); // the draw's ambient while it runs (true)
+void PulseRead(coop::MaybePlayer player, int *flag, int *timer, float *count); // its state now (tests)
 constexpr int kReviveInvincible = 0xA0; // retail's revive (GAME_TASK_REVIVE_DONE): BtActStatus.invincible_frames 0xA0
 
 // coop-p2hurt: the partner at no life lies down (Jep's down rule): its play stops and the dead motion holds. A blow,

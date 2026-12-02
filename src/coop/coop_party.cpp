@@ -350,8 +350,8 @@ Pulse g_pulse[kMaxPlayers];
 COOP_LOCAL(g_pulse, "a draw's: each player's hit pulse, stepped once a draw of them (PulseStep, presentation)");
 
 // Retail's routine on player's own state: swapped in, run, swapped out (player 1 runs on the statics themselves).
-template <typename Run> auto PulseRun(int player, Run run) {
-    Pulse *mine = player >= 2 && player <= kMaxPlayers ? &g_pulse[player - 1] : nullptr;
+template <typename Run> auto PulseRun(coop::MaybePlayer player, Run run) {
+    Pulse *mine = player.joiner() ? &g_pulse[player.get().slot()] : nullptr;
 
     if (mine != nullptr) {
         UnitAmbientAnimeExchange(mine->rgb, &mine->count, &mine->speed, &mine->timer, &mine->flag);
@@ -368,8 +368,8 @@ template <typename Run> auto PulseRun(int player, Run run) {
 // v03pt-b (classes review F, same rules for players 2-6): the pulse of the body in scope is its own player's: a hit, a get-up
 // and a charge glow on player 3's body pulsed player 2's (set by 2, stepped by 2 for every body drawn), so player 3-6 never
 // showed one. DC_COOP_MUTATE=pulse_player_two (twin): player 2's, as before.
-int PulseOwner() {
-    return Mutated("pulse_player_two") ? 2 : coop::BodyPlayerNo().n();
+coop::PlayerNum PulseOwner() {
+    return Mutated("pulse_player_two") ? coop::PlayerNum{2} : coop::BodyPlayerNo(); // (the twin: player 2's, as before)
 }
 
 // v03pt-fx2 (retail's swap, every player's): retail's change of character draws its sparkle model (ceffe_s, NewChangeFx: motion 0
@@ -464,26 +464,26 @@ void DrawSwapSparkle() {
     NewChangeFx.SetRotation(saved_rot);
 }
 
-void PulseSet(int player, float speed, float time, float red, float green, float blue) {
+void PulseSet(coop::MaybePlayer player, float speed, float time, float red, float green, float blue) {
     PulseRun(player, [&] {
         setUnitAmbientAnime(speed, time, red, green, blue);
         return 0;
     });
 }
 
-bool PulseStep(int player, float *colour) {
+bool PulseStep(coop::MaybePlayer player, float *colour) {
     return PulseRun(player, [&] { return unitAmbientAnime(colour) != 0; });
 }
 
-void PulseRead(int player, int *flag, int *timer, float *count) {
+void PulseRead(coop::MaybePlayer player, int *flag, int *timer, float *count) {
     Pulse read;
     Pulse swap;
 
     UnitAmbientAnimeExchange(swap.rgb, &swap.count, &swap.speed, &swap.timer, &swap.flag); // the statics' (player 1's) out
     read = swap;
     UnitAmbientAnimeExchange(swap.rgb, &swap.count, &swap.speed, &swap.timer, &swap.flag); // and back, untouched
-    if (player >= 2 && player <= kMaxPlayers) {
-        read = g_pulse[player - 1];
+    if (player.joiner()) {
+        read = g_pulse[player.get().slot()];
     }
     *flag = read.flag;
     *timer = read.timer;
@@ -3488,9 +3488,10 @@ static void DrawOneBody(bool shared, int *drawn) {
         int   timer[3];
         float count[3];
 
-        PulseRead(1, &flag[0], &timer[0], &count[0]);
-        PulseRead(2, &flag[1], &timer[1], &count[1]);
-        PulseRead(coop::BodyPlayerNo().n(), &flag[2], &timer[2], &count[2]);
+        PulseRead(coop::kHost, &flag[0], &timer[0], &count[0]);
+        // sixlint: the test hook DC_COOP_TEST_PULSE logs player 2's pulse beside the drawn body's (its rows read that line)
+        PulseRead(coop::PlayerNum{2}, &flag[1], &timer[1], &count[1]);
+        PulseRead(coop::BodyPlayerNo(), &flag[2], &timer[2], &count[2]);
         if (flag[0] != 0 || flag[1] != 0) {
             std::fprintf(stderr, "coop-p2hurt2: pulse draw: p1 %d %.3f, p2 %d %.3f\n", flag[0], count[0], flag[1], count[1]);
         }

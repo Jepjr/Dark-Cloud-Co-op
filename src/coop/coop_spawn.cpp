@@ -16,39 +16,39 @@ namespace {
 SpawnStand g_stands[kMaxPlayers];
 COOP_SHARED(g_stands);
 
-bool StandPlayer(int player) {
-    return player >= 2 && player <= kMaxPlayers;
+bool StandPlayer(coop::MaybePlayer player) {
+    return player.joiner();
 }
 
 } // namespace
 
-void SpawnSetStandFor(int player, const SpawnStand &stand, const char *from) {
+void SpawnSetStandFor(coop::MaybePlayer player, const SpawnStand &stand, const char *from) {
     if (!StandPlayer(player)) {
         return;
     }
-    g_stands[player - 1] = stand;
-    if (player == 2) { // sixlint: player 2's line keeps its words (its tests read the merge's arriver)
+    g_stands[player.get().slot()] = stand;
+    if (player == coop::PlayerNum{2}) { // sixlint: player 2's line keeps its words (its tests read the merge's arriver)
         std::fprintf(stderr, "spawn: player 2 is to stand at (%.0f %.0f %.0f) in town %d after the merge, player %d arrived last (%s)\n", stand.pos[0],
                      stand.pos[1], stand.pos[2], stand.map, stand.arriver, from);
     } else {
-        std::fprintf(stderr, "spawn: player %d is to stand at (%.0f %.0f %.0f) in town %d (%s)\n", player, stand.pos[0], stand.pos[1], stand.pos[2],
+        std::fprintf(stderr, "spawn: player %d is to stand at (%.0f %.0f %.0f) in town %d (%s)\n", player.n(), stand.pos[0], stand.pos[1], stand.pos[2],
                      stand.map, from);
     }
     std::fflush(stderr);
 }
 
-const SpawnStand &SpawnStandFor(int player) {
+const SpawnStand &SpawnStandFor(coop::MaybePlayer player) {
     static const SpawnStand none;
 
-    return StandPlayer(player) ? g_stands[player - 1] : none;
+    return StandPlayer(player) ? g_stands[player.get().slot()] : none;
 }
 
-bool SpawnTakeStandFor(int player, int map, SpawnStand *out) {
-    if (!StandPlayer(player) || !g_stands[player - 1].set || g_stands[player - 1].map != map) {
+bool SpawnTakeStandFor(coop::MaybePlayer player, int map, SpawnStand *out) {
+    if (!StandPlayer(player) || !g_stands[player.get().slot()].set || g_stands[player.get().slot()].map != map) {
         return false;
     }
-    *out = g_stands[player - 1];
-    g_stands[player - 1].set = false;
+    *out = g_stands[player.get().slot()];
+    g_stands[player.get().slot()].set = false;
     return true;
 }
 
@@ -76,33 +76,33 @@ SpawnStand SpawnUnpack(const std::int32_t delta[5]) {
 }
 
 void SpawnSetStand(const SpawnStand &stand, const char *from) {
-    SpawnSetStandFor(2, stand, from);
+    SpawnSetStandFor(coop::PlayerNum{2}, stand, from);
 }
 
 const SpawnStand &SpawnStandNow() {
-    return SpawnStandFor(2);
+    return SpawnStandFor(coop::PlayerNum{2});
 }
 
 bool SpawnTakeStand(int map, SpawnStand *out) {
-    return SpawnTakeStandFor(2, map, out);
+    return SpawnTakeStandFor(coop::PlayerNum{2}, map, out);
 }
 
 bool SpawnPeekStand(int map, SpawnStand *out) {
-    if (!SpawnStandFor(2).set || SpawnStandFor(2).map != map) {
+    if (!SpawnStandFor(coop::PlayerNum{2}).set || SpawnStandFor(coop::PlayerNum{2}).map != map) {
         return false;
     }
-    *out = SpawnStandFor(2);
+    *out = SpawnStandFor(coop::PlayerNum{2});
     return true;
 }
 
 void SpawnClearStand() {
-    SpawnClearStandFor(2);
+    SpawnClearStandFor(coop::PlayerNum{2});
 }
 
 // R3 S7b item 3: none for that player, the whole record (it is summed: a cleared flag over a stale spot left the copies' records apart)
-void SpawnClearStandFor(int player) {
+void SpawnClearStandFor(coop::MaybePlayer player) {
     if (StandPlayer(player)) {
-        g_stands[player - 1] = SpawnStand{};
+        g_stands[player.get().slot()] = SpawnStand{};
     }
 }
 

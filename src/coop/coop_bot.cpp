@@ -66,8 +66,8 @@ void Heading(float dx, float dz, float turn, float *mx, float *mz) {
 }
 
 // The stick that walks player that way at tilt: its copy's camera yaw undone, as the walk turns the stick by it.
-void StickToward(InputPadState &pad, int player, float mx, float mz, float tilt) {
-    const float angle = SteerOwnAngle(player == 1 ? 0 : 1);
+void StickToward(InputPadState &pad, coop::MaybePlayer player, float mx, float mz, float tilt) {
+    const float angle = SteerOwnAngle(player == coop::kHost ? 0 : 1);
 
     pad.left_x = Axis(tilt * (mx * cosf(angle) - mz * sinf(angle)));
     pad.left_y = Axis(tilt * (mx * sinf(angle) + mz * cosf(angle)));
@@ -88,34 +88,34 @@ bool ClearAhead(const float *me, float mx, float mz) {
     return true;
 }
 
-bool PlayerPos(int player, float *out) {
-    return BotOnFloor() ? FloorPlayerPos(player, out) : CoopTownPlayerPos(player, out);
+bool PlayerPos(coop::MaybePlayer player, float *out) {
+    return BotOnFloor() ? FloorPlayerPos(player.n(), out) : CoopTownPlayerPos(player.n(), out);
 }
 
-void Doing(int player, const char *what, float d = -1.0f) {
+void Doing(coop::MaybePlayer player, const char *what, float d = -1.0f) {
     if (g_bot.doing == what) {
         return;
     }
     g_bot.doing = what;
     if (d >= 0.0f) {
-        std::fprintf(stderr, "coop-bot: player %d %s (%.0f units) at bot step %lld\n", player, what, d, g_bot.tick);
+        std::fprintf(stderr, "coop-bot: player %d %s (%.0f units) at bot step %lld\n", player.n(), what, d, g_bot.tick);
     } else {
-        std::fprintf(stderr, "coop-bot: player %d %s at bot step %lld\n", player, what, g_bot.tick);
+        std::fprintf(stderr, "coop-bot: player %d %s at bot step %lld\n", player.n(), what, g_bot.tick);
     }
 }
 
-InputPadState Decide(int player, long long tick) {
+InputPadState Decide(coop::MaybePlayer player, long long tick) {
     InputPadState pad{};
 
     pad.connected = true;
     // 1. a menu of its own: Circle till it shuts
-    if (PlayerInMenu(player)) {
+    if (PlayerInMenu(player.n())) {
         pad.buttons = tick % 20 < 2 ? kInputCircle : 0;
         Doing(player, "shuts a menu of its own (Circle)");
         return pad;
     }
     // 2. its question: yes
-    if (CoopWorldsAsks(player) && !Mutated("bot_no_answer")) {
+    if (CoopWorldsAsks(player.n()) && !Mutated("bot_no_answer")) {
         if (g_bot.asked_at < 0) {
             g_bot.asked_at = tick;
         }
@@ -135,7 +135,7 @@ InputPadState Decide(int player, long long tick) {
     float            me[4] = {}, lead[4] = {};
     static const int leader = std::clamp(TestEnvPlayer("DC_COOP_BOT_LEADER", 1), 1, kMaxPlayers);
 
-    if (leader == player || !PlayerPos(player, me) || !PlayerPos(leader, lead)) {
+    if (coop::PlayerFromWire(leader) == player || !PlayerPos(player, me) || !PlayerPos(coop::PlayerFromWire(leader), lead)) {
         Doing(player, "waits (its leader is not here)");
         return pad;
     }
@@ -186,10 +186,10 @@ std::uint16_t BotButtonsApart() {
     return BotPlays() && g_bot.started ? g_bot.pad.buttons : 0;
 }
 
-InputPadState BotPad(int player, long long tick) {
+InputPadState BotPad(coop::MaybePlayer player, long long tick) {
     if (!g_bot.started || tick != g_bot.key) {
         if (!g_bot.started) {
-            std::fprintf(stderr, "coop-bot: player %d is a bot (leader player %d) from link tick %lld\n", player,
+            std::fprintf(stderr, "coop-bot: player %d is a bot (leader player %d) from link tick %lld\n", player.n(),
                          std::clamp(TestEnvPlayer("DC_COOP_BOT_LEADER", 1), 1, kMaxPlayers), tick);
         }
         g_bot.started = true;

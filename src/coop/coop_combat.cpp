@@ -3078,7 +3078,7 @@ void TakeHits() {
     if (hit->kind == 2 || hit->kind == 3 || hit->kind == 4) {
         const int shaken = HitRumblePlayer();
 
-        CoopRumbleFor(shaken, 1, hit->kind == 3 ? 0xE6 : 0xDC, hit->kind == 3 ? 0x16 : 0xC);
+        CoopRumbleFor(coop::PlayerFromWire(shaken), 1, hit->kind == 3 ? 0xE6 : 0xDC, hit->kind == 3 ? 0x16 : 0xC);
         std::fprintf(stderr, "coop-rumble: a blow (kind %d) on player %d's body shakes player %d's motors at link tick %lld\n", (int) hit->kind, coop::BodyPlayerNo().n(),
                      shaken, (long long) NetplayLinkTick());
     }
@@ -4644,7 +4644,7 @@ static void DrawShotsOne() {
         const int tint = !LockHudP2Teal() ? 1 : coop::BodyPlayerNo().n();
 
         DrawLockCorners(at, (12.0f + count) * NowMonstorUnit->monster[CurCombat().lock].lockon_scale_x,
-                        (6.0f + count / 2.0f) * NowMonstorUnit->monster[CurCombat().lock].lockon_scale_y, alpha, tint);
+                        (6.0f + count / 2.0f) * NowMonstorUnit->monster[CurCombat().lock].lockon_scale_y, alpha, coop::PlayerFromWire(tint));
         // (test hook DC_COOP_TEST_MAP_BODIES: once a player, a body of players 3-6 drawn locked on, and the tint it drew in)
         if (static int said = 0; CurSlot() >= 2 && (said & (1 << CurSlot())) == 0 && TestEnvOn("DC_COOP_TEST_MAP_BODIES")) {
             said |= 1 << CurSlot();
@@ -5017,7 +5017,7 @@ bool PlayerDown(int player) {
     if (!Enabled()) {
         return false;
     }
-    return DownOf(player); // (R3 S3: the resident by his co-op down, every other player by its body: coop_player.cpp)
+    return DownOf(coop::PlayerFromWire(player)); // (R3 S3: the resident by his co-op down, every other player by its body: coop_player.cpp)
 }
 
 void DownPlayerLeaves(int player) {

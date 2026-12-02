@@ -56,7 +56,7 @@ int CopyPlayer() {
 }
 
 // Sets one pad's light bar and, for the test, says what it shows when that changes.
-void Show(int pad, int player, bool pulse, LightbarRgb colour, LightbarRgb at_full, long tick) {
+void Show(int pad, coop::MaybePlayer player, bool pulse, LightbarRgb colour, LightbarRgb at_full, long tick) {
     InputSetLightbar(pad, colour.r, colour.g, colour.b);
 
     if (!Logging() || pad < 0 || pad >= kInputPadCount) {
@@ -64,7 +64,7 @@ void Show(int pad, int player, bool pulse, LightbarRgb colour, LightbarRgb at_fu
     }
 
     Shown     &was = g_shown[pad];
-    const bool changed = was.local != coop::LinkPlayer().n() || was.player != player || was.pulse != pulse || std::memcmp(&was.at_full, &at_full, sizeof at_full) != 0;
+    const bool changed = was.local != coop::LinkPlayer().n() || was.player != player.n() || was.pulse != pulse || std::memcmp(&was.at_full, &at_full, sizeof at_full) != 0;
 
     // (coop-rumblepad: the link up or down says every pad's again, so a pad lit alike before the link and after it goes down, pad 0
     // as player 1 on a copy that is not, is said again)
@@ -79,10 +79,10 @@ void Show(int pad, int player, bool pulse, LightbarRgb colour, LightbarRgb at_fu
     }
     if (changed || was.local == -1) {
         was.local = coop::LinkPlayer().n();
-        was.player = player;
+        was.player = player.n();
         was.pulse = pulse;
         was.at_full = at_full;
-        std::fprintf(stderr, "coop-lightbar: copy of p%d: pad %d shows player %d colour %d %d %d %s\n", CopyPlayer(), pad, player, at_full.r,
+        std::fprintf(stderr, "coop-lightbar: copy of p%d: pad %d shows player %d colour %d %d %d %s\n", CopyPlayer(), pad, player.n(), at_full.r,
                      at_full.g, at_full.b, pulse ? "pulsing" : "steady");
     }
 
@@ -91,9 +91,9 @@ void Show(int pad, int player, bool pulse, LightbarRgb colour, LightbarRgb at_fu
     }
 }
 
-void ShowPlayer(int pad, int player, bool in_dungeon, long tick) {
+void ShowPlayer(int pad, coop::MaybePlayer player, bool in_dungeon, long tick) {
     bool      pulse = false;
-    const int chara = ActorChara(player - 1);
+    const int chara = ActorChara(player.get().slot());
 
     if (in_dungeon && UserStatus != nullptr && chara >= 0 && chara < (int) (sizeof UserStatus->hp / sizeof UserStatus->hp[0])) {
         pulse = LightbarLow(UserStatus->hp[chara], UserStatus->max_hp[chara]);
@@ -113,7 +113,7 @@ void TableOnce() {
     said = true;
 
     for (int player = 1; player <= kMaxPlayers; player++) {
-        const LightbarRgb full = LightbarColour(player, false, 0);
+        const LightbarRgb full = LightbarColour(coop::PlayerFromWire(player), false, 0);
         int               lowest = 100, highest = 0;
 
         for (long t = 0; t < kPulseTicks; t++) {
@@ -123,7 +123,7 @@ void TableOnce() {
             highest = b > highest ? b : highest;
         }
 
-        const LightbarRgb dim = LightbarColour(player, true, kPulseTicks / 2);
+        const LightbarRgb dim = LightbarColour(coop::PlayerFromWire(player), true, kPulseTicks / 2);
 
         std::fprintf(stderr, "coop-lightbar: table player %d colour %d %d %d, low-life brightness %d%% to %d%% (dimmest sends %d %d %d)\n", player, full.r,
                      full.g, full.b, lowest, highest, dim.r, dim.g, dim.b);
@@ -166,10 +166,10 @@ bool LightbarLow(int hp, int max_hp) {
     return max_hp > 0 && (float) hp < 0.3f * (float) max_hp;
 }
 
-LightbarRgb LightbarColour(int player, bool pulse, long tick) {
+LightbarRgb LightbarColour(coop::MaybePlayer player, bool pulse, long tick) {
     unsigned char rgb[3];
 
-    WhereColour(player, rgb);
+    WhereColour(player.n(), rgb);
 
     const int percent = pulse ? Brightness(tick) : 100;
 
@@ -203,7 +203,7 @@ bool LightbarUpdate() {
 
         for (int pad = 0; pad < kMaxPlayers; pad++) {
             const int         player = kMaxPlayers - pad;
-            const LightbarRgb c = LightbarColour(player, false, 0);
+            const LightbarRgb c = LightbarColour(coop::PlayerFromWire(player), false, 0);
 
             std::fprintf(stderr, "coop-lightbar: test seats: pad %d shows player %d colour %d %d %d\n", pad, player, c.r, c.g, c.b);
         }
@@ -223,9 +223,9 @@ bool LightbarUpdate() {
             const int seat = lobby::SeatOfPad(pad);
 
             if (seat >= 0) {
-                ShowPlayer(pad, seat + 1, false, tick);
+                ShowPlayer(pad, coop::PlayerFromWire(seat + 1), false, tick);
             } else {
-                Show(pad, 0, false, kIdle, kIdle, tick);
+                Show(pad, coop::MaybePlayer{}, false, kIdle, kIdle, tick);
             }
         }
 
@@ -236,7 +236,7 @@ bool LightbarUpdate() {
 
     if (!in_dungeon && mode != GAME_MODE_EDIT && mode != GAME_MODE_LOADER) {
         if (rest >= 0) {
-            Show(rest, 0, false, kIdle, kIdle, tick);
+            Show(rest, coop::MaybePlayer{}, false, kIdle, kIdle, tick);
         }
         return true;
     }
@@ -246,17 +246,19 @@ bool LightbarUpdate() {
         const int pad = NetplayOwnPad();
 
         if (pad >= 0) {
-            ShowPlayer(pad, local, in_dungeon, tick);
+            ShowPlayer(pad, coop::PlayerFromWire(local), in_dungeon, tick);
         }
 
         return true;
     }
 
-    // One copy for everyone: controller 1 plays player 1, and controller 2 the second player where couch co-op has one.
-    ShowPlayer(0, 1, in_dungeon, tick);
-
-    if (ActorPresent(1)) {
-        ShowPlayer(1, 2, in_dungeon, tick);
+    // One copy for everyone: controller 1 plays player 1, and each further controller the player of its slot where couch co-op has one
+    // (coop-playerno-a3: every slot's, by the same rule; it was the second player's alone, ShowPlayer(1, 2)).
+    ShowPlayer(0, coop::kHost, in_dungeon, tick);
+    for (int pad = 1; pad < kInputPadCount && pad < kMaxPlayers; pad++) {
+        if (ActorPresent(pad)) {
+            ShowPlayer(pad, coop::PlayerFromWire(pad + 1), in_dungeon, tick); // (slot pad's player)
+        }
     }
 
     return true;

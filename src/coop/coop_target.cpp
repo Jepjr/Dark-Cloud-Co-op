@@ -110,7 +110,7 @@ bool Presents(int player) {
 bool TargetFor(int index, Target &out, bool openers = true) {
     const int player = index + 1;
 
-    if (!coop::TargetPoseOf(player, out.position, out.heading, &out.since_attack, &out.chara, &out.globals)) {
+    if (!coop::TargetPoseOf(coop::PlayerFromWire(player), out.position, out.heading, &out.since_attack, &out.chara, &out.globals)) {
         return false;
     }
     if (!openers && Presents(player)) {
@@ -406,7 +406,7 @@ void CMonstorUnit::CheckViewLevel() {
     for (const coop::PlayerNum player : coop::Players()) {
         bool globals = true;
 
-        if (coop::TargetPoseOf(player.n(), more[more_count], nullptr, nullptr, nullptr, &globals) && !globals &&
+        if (coop::TargetPoseOf(player, more[more_count], nullptr, nullptr, nullptr, &globals) && !globals &&
             (!coop::PlayerDown(player.n()) || !coop::Mutated("viewdown"))) {
             more[more_count++][3] = 1;
         }
@@ -567,7 +567,7 @@ void CMonstorUnit::MoveCheck2() {
         }
         bool globals = true;
 
-        if (coop::TargetPoseOf(player.n(), partner_position, nullptr, nullptr, nullptr, &globals) && !globals && !coop::PlayerDown(player.n())) {
+        if (coop::TargetPoseOf(player, partner_position, nullptr, nullptr, nullptr, &globals) && !globals && !coop::PlayerDown(player.n())) {
             stopped = StepsInto(self, position, next_position, displacement, partner_position);
         }
     }

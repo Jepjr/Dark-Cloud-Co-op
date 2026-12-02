@@ -1150,7 +1150,7 @@ static int WheelMarkHolder(int chara) {
             if (chara == UserStatus->cur_chara) {
                 return p;
             }
-        } else if (PlaysAsBody(p)) {
+        } else if (PlaysAsBody(coop::PlayerFromWire(p))) {
             BodyScope its(PlayerSlot(p));
 
             if (CurBody().visible && chara == CurBody().loaded_chara) {

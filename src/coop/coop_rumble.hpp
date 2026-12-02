@@ -1,5 +1,7 @@
 #pragma once
 
+#include "coop/player_no.hpp" // coop-playerno-a3: the player type
+
 #include "coop/game_ns.hpp"
 
 // coop-rumble (Jep's pack 8 playtest, 2026-11-03: P1's hits shook P2's controller): rumble is presentation
@@ -16,7 +18,7 @@
 // runs (a SoundOwner names them: CoopRumbleNote) is that player's too, here, and goes to their own controller alone.
 
 // Player's (1 up) motor (0 small, on or off; 1 big, its strength) for duration ticks, as CGamePad::SetVibration.
-void CoopRumbleFor(int player, int motor, int intensity, int duration);
+void CoopRumbleFor(coop::MaybePlayer player, int motor, int intensity, int duration);
 
 // CGamePad::SetVibration's call on the game pad (game: this == &GamePad), before its own checks: inside a player's own step
 // (coop::SoundOwnerPlayer) the motor is that player's own too. The pad's own fields are written as before (game state

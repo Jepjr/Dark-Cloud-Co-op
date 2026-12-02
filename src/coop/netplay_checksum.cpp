@@ -446,7 +446,7 @@ std::uint32_t Checksum() {
             one.Add(body.loaded_chara);
             one.Add(body.down);
             one.Add(body.down_left);
-            if (!one_body && coop::PlaysAsBody(slot + 1)) { // (a body in play: a copy loads a body nobody plays as it was its partner)
+            if (!one_body && coop::PlaysAsBody(coop::PlayerFromWire(slot + 1))) { // (a body in play: a copy loads a body nobody plays as it was its partner)
                 if (body.hand_motion >= 0 && body.hand != nullptr) {
                     one.Add(body.hand->motion_type.state.time);
                 }

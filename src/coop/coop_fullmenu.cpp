@@ -1523,7 +1523,7 @@ int LocalGameLoop() {
     // leaves the menu's stick mode); its close command follows. DC_COOP_MUTATE=menudown: it stays (the lockstep menu's twin too).
     // (coop-menuresident: the owner's own down, whoever the game's player is: DownOf; it read the game's player's life for player 1 and
     // CurBody(), outside any scope, for the others. The twin menu_view_player_one: as before.)
-    const bool down = !Mutated("menu_view_player_one") ? DownOf(g_local.owner) : g_local.owner == 1 ? UserStatus != nullptr && UserStatus->hp[UserStatus->cur_chara] <= 0 : CurBody().down > 0;
+    const bool down = !Mutated("menu_view_player_one") ? DownOf(coop::PlayerFromWire(g_local.owner)) : g_local.owner == 1 ? UserStatus != nullptr && UserStatus->hp[UserStatus->cur_chara] <= 0 : CurBody().down > 0;
 
     if (g_local.live && down && !g_local.down_only && !Mutated("menudown")) { // (coop-downmenu: a downed player's own menu stays)
         {
@@ -1632,7 +1632,7 @@ void TrySecondOpen() {
 
     g_second.prev_other = pad.buttons;
 
-    bool down = DownOf(other); // (G2 round 3: coop_player's one rule, the resident's down or its body's)
+    bool down = DownOf(coop::PlayerFromWire(other)); // (G2 round 3: coop_player's one rule, the resident's down or its body's)
 
     if (g_second.live || g_second.first_closed || (pressed & kInputTriangle) == 0 || coop::LinkPlayer().none() || Mutated("menuboth_off") ||
         down || PausePlayer(other) || (other == 2 && !CurBody().visible) || g_full.ticks < 30 || MenuMapJumpMode > 0) {
@@ -2972,7 +2972,7 @@ int FullMenuGameLoop() {
             }
             if (p == ResidentPlayer()) {
                 BtActStatus.invincible_frames = std::max<int>(BtActStatus.invincible_frames, 2);
-            } else if (PlaysAsBody(p)) {
+            } else if (PlaysAsBody(coop::PlayerFromWire(p))) {
                 BodyScope its(PlayerSlot(p));
                 CurBody().invincible = std::max(CurBody().invincible, 2);
             }
@@ -3190,7 +3190,7 @@ int FullMenuGameLoop() {
 
     // The owner went down: the menu closes (the game's own downing goes on). DC_COOP_MUTATE=menudown: it stays.
     auto is_down = [](int player) {
-        return DownOf(player); // (G2 round 3: coop_player's one rule, the resident's down or its body's)
+        return DownOf(coop::PlayerFromWire(player)); // (G2 round 3: coop_player's one rule, the resident's down or its body's)
     };
 
     if (g_second.live && is_down(g_second.owner) && !Mutated("menudown")) {

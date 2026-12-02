@@ -1,5 +1,7 @@
 #pragma once
 
+#include "coop/player_no.hpp" // coop-playerno-a3: the player type
+
 #include "coop/game_ns.hpp"
 
 // coop-lockhud
@@ -29,7 +31,7 @@ int LockHudPartnerCursor(int monster);
 
 // The corners of a lock-on cursor round world (DrawtargetCursor's four sprites of d01e04), tinted teal or retail's.
 // coop-six: tinted in player's colour (PlayerColour); player 1 (or 0) untinted, retail's own corners.
-void DrawLockCorners(float *world, float width, float height, int alpha, int player);
+void DrawLockCorners(float *world, float width, float height, int alpha, coop::MaybePlayer player);
 
 // coop-lockcolour: whether player 2's bar and corners draw teal (player 1's are always retail's).
 bool LockHudP2Teal();

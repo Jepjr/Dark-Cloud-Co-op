@@ -1694,7 +1694,7 @@ static int TakeStand(const std::int32_t delta[5], const char *from) {
     const int    named = (delta[4] >> kStandPlayerShift) & 0x7;
     const int    player = named >= 2 ? named : 2;
 
-    coop::SpawnSetStandFor(player, coop::SpawnUnpack(stand), from);
+    coop::SpawnSetStandFor(coop::PlayerFromWire(player), coop::SpawnUnpack(stand), from);
     return player;
 }
 

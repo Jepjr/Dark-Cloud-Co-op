@@ -1,5 +1,7 @@
 #pragma once
 
+#include "coop/player_no.hpp" // coop-playerno-a3: the player type
+
 #include "coop/game_ns.hpp"
 
 // R3 (debug\notes\r3-design.md 0R, Jep 11-27): the one place that knows where player p's state lives. Every player 1-6 has a slot
@@ -36,12 +38,12 @@ PlayerOwn &ResidentOwn();
 template <class Fn>
 void ForEachBody(Fn &&fn);
 
-bool PlaysAsBody(int player); // (ForEachBody's test: player p is in play here and is not the resident)
+bool PlaysAsBody(coop::MaybePlayer player); // (ForEachBody's test: player p is in play here and is not the resident)
 
 template <class Fn>
 void ForEachBody(Fn &&fn) {
     for (int player = 1; player <= 6; player++) {
-        if (PlaysAsBody(player)) {
+        if (PlaysAsBody(coop::PlayerFromWire(player))) {
             fn(player);
         }
     }
@@ -51,18 +53,18 @@ void ForEachBody(Fn &&fn) {
 // on this map here. A floor: the resident's is the game's player (CharaMain), the others' their bodies (shown); a town: the town's
 // table (CoopTownPlayerPos: the resident Toan and the walkers; its player-1 rule moves here at S7). The lanes add the rest of the
 // accessors (heading, member, life, down) as their rules need them, each one place that asks who is resident.
-bool PosOf(int player, float *out);
+bool PosOf(coop::MaybePlayer player, float *out);
 
 // R3 S3 (r3-design.md 0R, the converting accessors): whether player p lies down now (the co-op down). The resident by his own record
 // (PlayerOwn::down_ticks, PlayerGoesDown; DC_COOP_MUTATE=p1spin, its twin: never, he turns), a body by its record while it plays here
 // (coop_combat.cpp BodyDown). PlayerDown(p) (coop_combat.hpp) is this with co-op on.
-bool DownOf(int player);
+bool DownOf(coop::MaybePlayer player);
 
 // R3 S3: player p as the monsters see it on this floor here, down or not (coop_target.cpp reads the down apart): where it stands, its
 // heading, ticks since its last swing and its member (any out pointer may be null). False when p has no body on this floor here. The
 // resident's from the game's player (CharaMain, BtActStatus, UserStatus->cur_chara) and *globals true (its swing timer is the game's own,
 // _GUARD_SEARCH writes it); a body's from its record while it plays here and is shown (BodySlotPlays, visible).
-bool TargetPoseOf(int player, float *pos, float *heading, int *since_attack, int *chara, bool *globals);
+bool TargetPoseOf(coop::MaybePlayer player, float *pos, float *heading, int *since_attack, int *chara, bool *globals);
 
 // Once a tick, from the world's tick: the lint's hint of the resident's slot (g_resident_slot_hint, coop_core.hpp CurBody).
 void ResidentHintTick();

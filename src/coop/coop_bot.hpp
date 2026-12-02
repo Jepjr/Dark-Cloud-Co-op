@@ -1,5 +1,7 @@
 #pragma once
 
+#include "coop/player_no.hpp" // coop-playerno-a3: the player type
+
 // coop-bots (Jep, 11-23; Jep: a way to test, not a feature): test hook DC_COOP_BOT=1, this copy's player (and the pane windows it
 // starts) played with no controller: it follows its leader and answers its questions yes (coop_bot.cpp). Each tick its pad goes where
 // a controller's would be read (netplay's OwnInput), so its presses go into the lockstep as a player's own: the other copies only ever
@@ -14,7 +16,7 @@ namespace coop {
 // DC_COOP_BOT=1: this copy's own player is a bot.
 bool BotPlays();
 // The bot's pad for player (1 up) at clock value tick (a link tick, or apart a clock of its own): one decision for each new value.
-InputPadState BotPad(int player, long long tick);
+InputPadState BotPad(coop::MaybePlayer player, long long tick);
 // Apart (the copy alone, its game's own pad read): the bot's buttons now, 0 when no bot plays here (coop_worlds' call keys).
 std::uint16_t BotButtonsApart();
 

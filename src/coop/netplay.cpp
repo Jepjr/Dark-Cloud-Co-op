@@ -1118,7 +1118,7 @@ InputPadState OwnInput(int player) {
     // clock of its own: its questions there are its own copy's (a call to come along). (A catch-up's replayed ticks take the recording's pads, not this
     // read; g_solo.replay itself stays set after a join by snapshot, so it is no guard: the joining copies of the lobby's 3+3 never played.)
     if (coop::BotPlays() && (g_link.up || CoopWorldsApart())) {
-        return coop::BotPad(g_link.player.n(), g_link.up ? (long long) g_link.tick : -(long long) (NowMs() / 17) - 1);
+        return coop::BotPad(g_link.player, g_link.up ? (long long) g_link.tick : -(long long) (NowMs() / 17) - 1);
     }
     return state;
 }

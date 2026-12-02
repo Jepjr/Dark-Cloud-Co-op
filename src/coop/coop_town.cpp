@@ -673,7 +673,7 @@ void PlaceAfterLoad(const char *reason) {
     const int  player = coop::CurSlot() + 1;
     const bool hers = player == 2; // sixlint: player 2's merge place and spot-2 rule below (her merge's arriver: wave 4's)
 
-    if (!(Mutated("stand_two_only") ? SpawnTakeStand(MapNo, &stand) : SpawnTakeStandFor(player, MapNo, &stand))) {
+    if (!(Mutated("stand_two_only") ? SpawnTakeStand(MapNo, &stand) : SpawnTakeStandFor(coop::PlayerFromWire(player), MapNo, &stand))) {
         PlaceBesideToan(reason);
         return;
     }
@@ -1127,7 +1127,7 @@ bool TownLoad(int chara) {
     if (static const bool trace = TestEnvOn("DC_COOP_TEST_TOWN_TRACE"); trace) { // (coop-walls6: when and why each body loads, per copy)
         std::fprintf(stderr, "town-trace: tick %lld load player %d member %d (%s) loaded %d map %d->%d keeps its place %d block empty %d stand %d copy p%d\n",
                      (long long) NetplayLinkTick(), coop::CurSlot() + 1, chara, why, CurTown().loaded, CurTown().map, MapNo, swap ? 1 : 0, BlockEmptyNow() ? 1 : 0,
-                     coop::SpawnStandFor(coop::CurSlot() + 1).set ? 1 : 0, coop::LinkPlayer().n());
+                     coop::SpawnStandFor(coop::PlayerFromWire(coop::CurSlot() + 1)).set ? 1 : 0, coop::LinkPlayer().n());
     }
     sceVu0FVECTOR stood = {CurTown().pos[0], CurTown().pos[1], CurTown().pos[2], 1.0f};
     sceVu0FVECTOR facing = {0.0f, 0.0f, 0.0f, 0.0f};
@@ -10167,7 +10167,7 @@ static void ApplySeatStand(int sender, const NetCommand &command, std::int64_t t
     stand.pos[2] = (float) (std::int16_t) (command.c & 0xFFFF);
     stand.yaw = (float) ((command.c >> 24) & 0xFF) / 256.0f * 2.0f * 3.14159265f;
     stand.map = (command.a & 8) != 0 ? (MapNo | coop::kIndoorStand) : MapNo;
-    coop::SpawnSetStandFor(player, stand, "its own copy's, the group's word");
+    coop::SpawnSetStandFor(coop::PlayerFromWire(player), stand, "its own copy's, the group's word");
 
     TownWalker &seat = g_towns[player - 1];
 
@@ -10220,7 +10220,7 @@ static void TownWalkerStep(int player, bool stand) {
         std::fprintf(stderr, "seats: player %d's town body loaded as member %d (blocks %d %d)\n", player, chara, PartnerTextureBlock(),
                      PartnerWeaponBlock());
         // coop-six6 (4h, N8/S3): its stand on this map (the group's word as it came back, or a resync's header): there, not where the load put it
-        if (coop::SpawnStand seat_stand; CurTown().body != nullptr && coop::SpawnTakeStandFor(player, EdInteriorFlag != 0 ? (MapNo | coop::kIndoorStand) : MapNo, &seat_stand)) {
+        if (coop::SpawnStand seat_stand; CurTown().body != nullptr && coop::SpawnTakeStandFor(coop::PlayerFromWire(player), EdInteriorFlag != 0 ? (MapNo | coop::kIndoorStand) : MapNo, &seat_stand)) {
             CurTown().indoor = EdInteriorFlag != 0;
             BodyToStand(seat_stand.pos, seat_stand.yaw); // (coop-foldstands: the one apply)
             std::fprintf(stderr, "seats: player %d's town body at its stand (%.0f %.0f %.0f) after its load\n", player, seat_stand.pos[0], seat_stand.pos[1],

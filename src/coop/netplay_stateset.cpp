@@ -654,7 +654,7 @@ std::vector<unsigned char> TakeState(bool keep_stands) {
     // (player 2's rule: the merge's word holds while the host is apart and shows nobody). DC_COOP_MUTATE=resync_stand_two_only (twin): players
     // 3-6's shown spot only with no stand set (their rule before; coop-samerules' seat_stands_not_carried twin kept: none of it).
     for (const coop::PlayerNum p : coop::Joiners()) { // coop-six6 (4h, S3)
-        if (const coop::SpawnStand &stand = coop::SpawnStandFor(p.n()); stand.set && !(PastFirstSeat(p) && coop::Mutated("seat_stand_own"))) {
+        if (const coop::SpawnStand &stand = coop::SpawnStandFor(p); stand.set && !(PastFirstSeat(p) && coop::Mutated("seat_stand_own"))) {
             header.stands[p.slot()] = ResyncStand{1, stand.map, stand.arriver, {stand.pos[0], stand.pos[1], stand.pos[2]}, stand.yaw};
         }
     }
@@ -1055,9 +1055,9 @@ void TakeState(const std::vector<unsigned char> &state, bool own) {
             stand.arriver = one.arriver;
             std::memcpy(stand.pos, one.pos, sizeof stand.pos);
             stand.yaw = one.yaw;
-            coop::SpawnSetStandFor(p.n(), stand, "the host's state");
+            coop::SpawnSetStandFor(p, stand, "the host's state");
         } else {
-            coop::SpawnClearStandFor(p.n());
+            coop::SpawnClearStandFor(p);
         }
     }
 

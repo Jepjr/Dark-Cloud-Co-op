@@ -107,12 +107,12 @@ void CoopRumbleTestStep(bool linked, int local) {
 
 } // namespace
 
-void CoopRumbleFor(int player, int motor, int intensity, int duration) {
-    if (player < 1 || player > coop::kMaxPlayers || motor < 0 || motor >= 2 || duration < 0 || duration > 1200) {
+void CoopRumbleFor(coop::MaybePlayer player, int motor, int intensity, int duration) {
+    if (player.none() || motor < 0 || motor >= 2 || duration < 0 || duration > 1200) {
         return;
     }
 
-    Motors &m = g_motors[player - 1];
+    Motors &m = g_motors[player.get().slot()];
 
     m.timer[motor] = duration;
     m.level[motor] = (unsigned char) (motor == 0 ? intensity != 0 : intensity);
@@ -125,7 +125,7 @@ void CoopRumbleNote(bool game, int motor, int intensity, int duration) {
         return;
     }
 
-    CoopRumbleFor(owner, motor, intensity, duration);
+    CoopRumbleFor(coop::PlayerFromWire(owner), motor, intensity, duration);
 }
 
 void CoopRumbleStopAll() {

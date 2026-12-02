@@ -258,7 +258,7 @@ int LockHudPartnerCursor(int monster) {
     return alpha;
 }
 
-void DrawLockCorners(float *world, float width, float height, int alpha, int player) {
+void DrawLockCorners(float *world, float width, float height, int alpha, coop::MaybePlayer player) {
     CTexture *texture = TexManager.GetTexture((char *) "d01e04", -1);
     int       top_left[4];
     int       bottom_right[4];
@@ -275,8 +275,8 @@ void DrawLockCorners(float *world, float width, float height, int alpha, int pla
     bottom_right[1] = (bottom_right[1] - (GS_Y_OFFSET + 8)) >> 3;
 
     // Untinted is 0x80 grey, what the alpha-only set2DSprite draws with.
-    const bool          tinted = player >= 2;
-    const PlayerRgb     colour = PlayerColour(player); // coop-six: the one table (player 2's: kTealHigh's)
+    const bool          tinted = player.joiner(); // (player 1 untinted)
+    const PlayerRgb     colour = PlayerColour(player.n()); // coop-six: the one table (player 2's: kTealHigh's)
     const unsigned char red = tinted ? colour.r : 0x80;
     const unsigned char green = tinted ? colour.g : 0x80;
     const unsigned char blue = tinted ? colour.b : 0x80;
@@ -316,7 +316,7 @@ void DrawtargetCursor(float *world, float width, float height, float alpha) {
     }
 
     if (shown != 0) {
-        DrawLockCorners(world, width, height, shown, 1); // player 1's: retail's
+        DrawLockCorners(world, width, height, shown, coop::kHost); // player 1's: retail's
         g.shown.player_marker = lockOnTargetNo;
         g.shown.player_teal = false;
     }

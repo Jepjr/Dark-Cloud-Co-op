@@ -1215,7 +1215,7 @@ void StepElementRing(int player, const InputPadState &pad) {
     }
 
     // Gone from play (a floor change, an event, a menu of theirs), down, or their member changed under it: it closes.
-    const bool down = DownOf(player); // (G2 round 3: coop_player's one rule, the resident's down or its body's)
+    const bool down = DownOf(coop::PlayerFromWire(player)); // (G2 round 3: coop_player's one rule, the resident's down or its body's)
 
     // coop-townrings: in town, gone from the town's walk or into a menu of theirs
     const bool gone = w.town ? !TownRingPlace() || (TownApartSelf() > 0 ? ApartWalkerBusy() // (coop-apartrings)

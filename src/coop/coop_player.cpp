@@ -54,26 +54,26 @@ PlayerOwn &ResidentOwn() {
     return g_own[resident >= 1 && resident <= kMaxPlayers ? resident - 1 : 0];
 }
 
-bool PosOf(int player, float *out) {
-    if (player < 1 || player > kMaxPlayers) {
+bool PosOf(coop::MaybePlayer player, float *out) {
+    if (player.none()) {
         return false;
     }
     if (mode == GAME_MODE_EDIT) { // (a town)
-        return CoopTownPlayerPos(player, out);
+        return CoopTownPlayerPos(player.n(), out);
     }
     if (mode != GAME_MODE_DUNGEON) {
         return false;
     }
-    if (player == ResidentPlayer()) {
+    if (player == coop::PlayerFromWire(ResidentPlayer())) {
         for (int i = 0; i < 3; i++) {
             out[i] = CharaMain.pos[i];
         }
         out[3] = 1.0f;
         return true;
     }
-    const Partner &body = g_bodies[PlayerSlot(player)];
+    const Partner &body = g_bodies[PlayerSlot(player.n())];
 
-    if (body.chara == nullptr || !BodyStands(PlayerSlot(player))) {
+    if (body.chara == nullptr || !BodyStands(PlayerSlot(player.n()))) {
         return false;
     }
     for (int i = 0; i < 3; i++) {
@@ -83,18 +83,18 @@ bool PosOf(int player, float *out) {
     return true;
 }
 
-bool DownOf(int player) {
-    if (player >= 1 && player == ResidentPlayer()) {
+bool DownOf(coop::MaybePlayer player) {
+    if (player.has() && player == coop::PlayerFromWire(ResidentPlayer())) {
         return PlayerLiesDown();
     }
-    return BodyDown(player);
+    return BodyDown(player.n());
 }
 
-bool TargetPoseOf(int player, float *pos, float *heading, int *since_attack, int *chara, bool *globals) {
-    if (player < 1 || player > kMaxPlayers) {
+bool TargetPoseOf(coop::MaybePlayer player, float *pos, float *heading, int *since_attack, int *chara, bool *globals) {
+    if (player.none()) {
         return false;
     }
-    if (player == ResidentPlayer()) {
+    if (player == coop::PlayerFromWire(ResidentPlayer())) {
         sceVu0CopyVector(pos, CharaMain.pos);
         if (heading != nullptr) {
             sceVu0CopyVector(heading, BtActStatus.input_direction);
@@ -115,9 +115,9 @@ bool TargetPoseOf(int player, float *pos, float *heading, int *since_attack, int
     }
     // (a body: playing here and on the floor, CoopPartnerTarget's test without its down; DC_COOP_MUTATE=bodies_two_only (test_six's
     // twin): the seats' bodies never, as before wave 2d)
-    const int slot = PlayerSlot(player);
+    const int slot = PlayerSlot(player.n());
 
-    if (!Enabled() || !BodySlotPlays(slot) || (NetplaySeatPlays(coop::PlayerFromWire(player)) && Mutated("bodies_two_only"))) {
+    if (!Enabled() || !BodySlotPlays(slot) || (NetplaySeatPlays(player) && Mutated("bodies_two_only"))) {
         return false;
     }
     const Partner &body = g_bodies[slot];
@@ -153,8 +153,8 @@ int ResidentSlotPlayer() {
     return ResidentPlayer();
 }
 
-bool PlaysAsBody(int player) {
-    return player >= 1 && player <= kMaxPlayers && player != ResidentPlayer() && PlayerBodyPlays(player);
+bool PlaysAsBody(coop::MaybePlayer player) {
+    return player.has() && player != coop::PlayerFromWire(ResidentPlayer()) && PlayerBodyPlays(player.n());
 }
 
 } // namespace coop
