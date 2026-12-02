@@ -553,6 +553,13 @@ void HostlessOutHeard(coop::MaybePlayer said, std::int64_t at, bool drop) {
     // played that tick (each waits for its pad, which never comes); every member takes it out from there, the same set on each. It was the
     // leader's word from the tick it heard, relayed to the rest as they came.)
     if (drop && at >= 0 && (CopiesAt(at) & CopyBit(p)) != 0) {
+        // coop-a3-close (the p2drop rule on every member, Jep 12-02): the host found that member gone (its check-in, not a split): this member
+        // names it as the host does (HostlessWatch): its notice and its opening ended. Once: past this the copies hold it out from at. A member
+        // said nothing: its player vanished from its group with no word. DC_NETPLAY_MUTATE=member_drop_unsaid (twin): nothing, as before.
+        if (!NetplayMutated("member_drop_unsaid")) {
+            SetPlayerNotice(p.n(), NetplayShownName(p.n()) + " has left", kRowLeftGame);
+            coop::PresentPlayerGone(p.n(), "its copy was found gone (the host's word)");
+        }
         MembersChange((std::uint8_t) (CopiesAt(at) & ~CopyBit(p)), at);
         std::fprintf(stderr, "netplay: star: player %d is out of the host-less group's lockstep from tick %lld, the host's stamped word: the copies %02x [link tick %lld]\n",
                      p.n(), (long long) at, (unsigned) CopiesAt(at), (long long) g_link.tick);

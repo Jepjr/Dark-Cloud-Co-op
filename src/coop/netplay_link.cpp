@@ -81,9 +81,17 @@ void Close(const char *why) {
         }
     }
     g_apart_mover = coop::MaybePlayer{};
-    std::fprintf(stderr, "netplay: link down at tick %lld: %s; this copy plays on alone and waits for player %d\n", (long long) g_link.tick,
-                 // sixlint: the link's other end (a link joins two copies)
-                 why, LinkPeerPlayer().n());
+    // (coop-a3-close: a host-less group's end names nobody: no player of this link went down, its peer 0 (the host's relay, or the host's
+    // last pair partner) is no one this copy waits for; every player apart, it listens for whoever links next. It named peer 0's player.
+    // DC_NETPLAY_MUTATE=group_over_as_drop (twin, coop-pt4-p2drop's): as before.)
+    if (group_over) {
+        std::fprintf(stderr, "netplay: link down at tick %lld: %s; every player apart: this copy plays on and listens for its next link\n",
+                     (long long) g_link.tick, why);
+    } else {
+        std::fprintf(stderr, "netplay: link down at tick %lld: %s; this copy plays on alone and waits for player %d\n", (long long) g_link.tick,
+                     // sixlint: the link's other end (a link joins two copies)
+                     why, LinkPeerPlayer().n());
+    }
     coop::state::TestPokeRaw(-2); // (tests: DC_COOP_TEST_REGISTRY_POKE=<name>@down)
     g_link.up = false;
     g_keepalive_on = false;
@@ -100,8 +108,12 @@ void Close(const char *why) {
         LinkPeer().rtt_avg_ms = -1.0;
     }
     g_link.hello_due = std::chrono::steady_clock::now();
-    // sixlint: the pair link's peer (a link joins two copies)
-    std::snprintf(g_link.status, sizeof g_link.status, "Link lost: waiting for %s", NetplayShownName(LinkPeerPlayer().n()).c_str()); // (coop-samevote: by name)
+    if (group_over) {
+        std::snprintf(g_link.status, sizeof g_link.status, "Playing apart"); // (coop-a3-close: nobody lost; nobody named)
+    } else {
+        // sixlint: the pair link's peer (a link joins two copies)
+        std::snprintf(g_link.status, sizeof g_link.status, "Link lost: waiting for %s", NetplayShownName(LinkPeerPlayer().n()).c_str()); // (coop-samevote: by name)
+    }
 
     // coop-floorsnap: the host left on a dungeon floor under control (player 2 went apart or dropped) takes a checkpoint
     // there and records on, so player 2 can come back onto this floor by its snapshot (the floor's own start was linked,
