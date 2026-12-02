@@ -285,6 +285,9 @@ int NetplayTakeRestartFloor();
 // coop-debugsolo: the restart NetplayTakeRestart took last was this copy's own way (NetplayGoToFloor/NetplayGoToTown: a gate to
 // the floor menu, a floor menu's way back), not a resync's: debug start's way back to the host's floor is a resync's alone.
 bool NetplayRestartWasOwn();
+// coop-membersst: this copy's mode is set to end (a gate's way to the floor menu, a floor menu's way back, a resync's restart, the
+// ending): NetplayTakeRestart takes it at the mode's end. Till then the game's player is the one the mode had.
+bool NetplayRestartDue();
 
 // coop-housemerge: a building's interior set up on this copy (EditInInit's end, CoopWorldsInteriorStarted). The host alone
 // inside (it went in apart) takes its checkpoint there, so a join or a merge inside catches up from the building's

@@ -4355,6 +4355,10 @@ bool NetplayRestartWasOwn() {
     return g_link.restart_took_own;
 }
 
+bool NetplayRestartDue() {
+    return g_link.restart_map >= 0 || g_ending_due;
+}
+
 int NetplayTakeRestartFloor() {
     const int floor = g_link.restart_floor;
 

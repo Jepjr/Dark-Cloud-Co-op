@@ -757,6 +757,12 @@ int MemberBodyExpected(const char **scope) {
         *scope = "trade change due";
     } else if (BtEventMode != 0) {
         *scope = "scene";
+    } else if (NetplayRestartDue() && !Mutated("selftest_leaving_unscoped")) {
+        // coop-membersst (G2's seat runs, any seat): the gate picker's copy goes apart on the tick it takes the gate (NetplayGoToFloor), and
+        // apart its game's player is its own player's member (GamePlayer) - but that member becomes the game's player at the next floor's
+        // start; till the mode ends the game's player is the floor's (Toan hidden, her member drawn in his place). A leaving copy, players
+        // 2-6 alike. DC_COOP_MUTATE=selftest_leaving_unscoped (twin): no window, SELF-TEST FAIL on the picker's copy as before.
+        *scope = "leaving the mode";
     }
     return kept;
 }
