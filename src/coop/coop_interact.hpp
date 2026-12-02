@@ -149,6 +149,8 @@ struct SpotStandIn {
     float yaw;
 };
 bool SpotBodyHidden(int player);
+// coop-pt3xiao (Jep 12-01): the member a player's character spot run plays as (Xiao for a stand-in jump), -1 none: its voices are that member's.
+int  SpotRunMember(int player);
 bool SpotStandInPose(int player, SpotStandIn *out);
 void           SpotJumpViewEnd();
 int            SpotJumpHudY(int y, bool map_shown); // the HUD's place for this draw (coop_fullmenu.cpp FullMenuHudY)

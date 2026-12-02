@@ -3738,6 +3738,9 @@ struct DoorRun {
     // stand-in (each copy's own model, posed from this run alone: SpotStandInPose) plays the jump, shown again where Xiao lands.
     bool          stand_in = false;
     int           user_member = -1;
+    // coop-pt3xiao: _RESET_CAMERA_ANGLE's ask (retail's EdEventInfo.reset_camera_angle/yaw), done at the run's end (SpotCameraReset)
+    bool          cam_reset = false;
+    float         cam_yaw = 0.0f;
 };
 
 // coop-xiaogap: how a spot's jump looks beside the game, while the cutscene (the game's one scene engine) is not played (Jep's call,
@@ -3789,6 +3792,7 @@ std::uint32_t DoorSum(int k) {
     sum.Add(d.scene_file), sum.Add(d.body_cfg), sum.Add(d.rig_cfg), sum.Add(d.motion), sum.Add(d.moving), sum.Add(d.cam), sum.Add(d.motion_tick);
     sum.Add(d.body_pos), sum.Add(d.body_rot), sum.Add(d.scene_pos), sum.Add(d.scene_rot);
     sum.Add(d.stand_in), sum.Add(d.user_member); // coop-v03pt2-g16
+    sum.Add(d.cam_reset), sum.Add(d.cam_yaw);     // coop-pt3xiao
     if (Mutated("doors_raw_sum")) {
         state::Fnv raw;
 
@@ -3799,6 +3803,7 @@ std::uint32_t DoorSum(int k) {
 }
 COOP_SHARED_SUM(g_doors, DoorSum);
 void SpotJumpPlace(int player, const DoorRun &door); // coop-xiaogap2 (below)
+void SpotCameraReset(int player, DoorRun &door, bool at_ask); // coop-pt3xiao (below)
 void SpotJumpPoseEnd(int player);
 int (*g_door_exts[kDoorExts])(RS_STACKDATA *, int) = {}; // (summed by DoorExtsSum, below kDoorWraps)
 bool g_door_refused = false;
@@ -4277,6 +4282,10 @@ void EndDoor(DoorRun &door, const char *why) {
         if (door.moving) { // coop-xiaogap2: stopped mid-jump: the body's own motion again
             SpotJumpPoseEnd(g_who);
         }
+        if (ended) {
+            SpotCameraReset(g_who, door, false); // coop-pt3xiao
+        }
+        door.cam_reset = false;
         door.on = false;
         door.spot = false;
         door.jumping = false;
@@ -4510,30 +4519,54 @@ int SpotExtNpcPos(RS_STACKDATA *stack, int count) {
     return 1;
 }
 
-// _RESET_CAMERA_ANGLE (yaw): retail's end-of-script camera reset (btsysscript's), on the user's camera.
+// _RESET_CAMERA_ANGLE (yaw): retail's end-of-script camera reset (btsysscript's), on the user's camera: asked here, done at the run's end.
 int SpotExtCamera(RS_STACKDATA *stack, int count) {
     if (!SpotRun()) {
         return DoorExtRefused(stack, count);
     }
-    BodyScope user(PlayerSlot(g_who)); // (R3 lane D, Jep 11-28: a door run's handler, inside StepDoor: its user's body)
-    CCameraFollow *camera = g_who >= 2 ? CoopCameraObject() : &MainCamera__4;
-    CCharacter    *body = g_who >= 2 ? (CCharacter *) CurBody().chara : &CharaMain;
+    if (count >= 1) {
+        DoorRun &door = g_doors[g_who - 1];
+
+        door.cam_reset = true;
+        door.cam_yaw = SpotFloat(stack);
+        SpotCameraReset(g_who, door, true); // (the twin's: at the ask)
+    }
+    return 1;
+}
+
+// coop-pt3xiao (Jep 12-01: "the camera also takes a second to adjust after the cutscene which makes it kind of jump at the end"): retail's
+// BtSystemScriptEnd does the reset as the script ends, where the body has landed: angle and follow point set, then Step(-1), the eye put
+// at once behind the user. This did it at the ask (the body not yet put across for a gap) and without the Step(-1): the play camera eased
+// for a second from the jump's start side after the cutscene's camera let go. Every player's own camera.
+// DC_COOP_MUTATE=spot_cam_eased (twin): set at the ask, eased, as before.
+void SpotCameraReset(int player, DoorRun &door, bool at_ask) {
+    if (!door.cam_reset || at_ask != Mutated("spot_cam_eased")) {
+        return;
+    }
+    door.cam_reset = false;
+    BodyScope user(PlayerSlot(player));
+    CCameraFollow *camera = player >= 2 ? CoopCameraObject() : &MainCamera__4;
+    CCharacter    *body = player >= 2 ? (CCharacter *) CurBody().chara : &CharaMain;
     sceVu0FVECTOR  pos;
     sceVu0FVECTOR  ref;
 
-    if (camera == nullptr || body == nullptr || count < 1) {
-        return 1;
+    if (camera == nullptr || body == nullptr) {
+        return;
     }
     body->GetPosition(pos);
     body->GetRotation(ref);
-    float angle = ref[1] + SpotFloat(stack);
+    float angle = ref[1] + door.cam_yaw;
 
     if (!(angle <= PI_SHORT)) {
         angle -= TWO_PI;
     }
     camera->SetAngleSoon(angle);
     camera->SetFollow(pos[0], pos[1] + 16.0f - 3.0f, pos[2]);
-    return 1;
+    if (!at_ask) {
+        camera->Step(-1);
+    }
+    std::fprintf(stderr, "coop: player %d's character spot resets the camera %s: angle %.3f, follow (%.0f %.0f %.0f)\n", player,
+                 at_ask ? "at the ask (eased)" : "at the run's end", angle, pos[0], pos[1], pos[2]);
 }
 
 // _GET_OBJHDL_POS / _ROT (world, the run's handles): retail's own.
@@ -8411,8 +8444,11 @@ int SpotJumpHudY(int y, bool map_shown) {
                          MarksShownNow() ? 1 : 0);
         } else if (r.hud_after > 0) {
             r.hud_after--;
-            std::fprintf(stderr, "coop-gaphud: player %d after the jump, hud y %d map %d marks %d\n", coop::LinkPlayer().n(), y, map_shown ? 1 : 0,
-                         MarksShownNow() ? 1 : 0);
+            BodyScope    own(OwnSlot()); // (coop-pt3xiao: this copy's player's own play camera's eye, each draw after)
+            const float *eye = OwnSlot() > 0 ? CoopCameraObject()->pos : MainCamera__4.pos;
+
+            std::fprintf(stderr, "coop-gaphud: player %d after the jump, hud y %d map %d marks %d eye (%.1f %.1f %.1f)\n", coop::LinkPlayer().n(), y,
+                         map_shown ? 1 : 0, MarksShownNow() ? 1 : 0, eye ? eye[0] : 0.0f, eye ? eye[1] : 0.0f, eye ? eye[2] : 0.0f);
         }
     }
     return y;
@@ -8435,6 +8471,10 @@ static bool StandInRunOn(int player) {
 
 bool SpotBodyHidden(int player) {
     return StandInRunOn(player) && !Mutated("gap_body_shown");
+}
+
+int SpotRunMember(int player) {
+    return player >= 1 && player <= kMaxPlayers && g_doors[player - 1].on && g_doors[player - 1].spot ? g_doors[player - 1].member : -1;
 }
 
 // coop-v03pt2-g16: the Xiao stand-in's pose for the player's stand-in jump, a function of the shared run alone (so a join mid-jump, or a

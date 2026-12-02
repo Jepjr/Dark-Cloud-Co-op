@@ -48,6 +48,7 @@ int  SndCoopDriverBgmPlay();
 #include "coop/coop_camera.hpp"
 #include "coop/coop_combat.hpp" // coop-comboaudio: PartnerMeleeKey
 #include "coop/coop_core.hpp"
+#include "coop/coop_interact.hpp" // coop-pt3xiao: SpotRunMember
 #include "coop/coop_fullmenu.hpp"
 #include "coop/coop_town.hpp" // coop-soundpt: CoopTownListener
 #include "coop/netplay.hpp"
@@ -868,22 +869,16 @@ void StepVoice() {
 int g_help_set = -1;
 COOP_LOCAL(g_help_set, "this copy's voice set loaded for a call heard from apart (presentation)");
 
-bool HelpCallMemberSound(int member, int se_no) {
-    if (member < 0 || member > 5 || se_no < 400 || se_no >= 500) {
-        return false;
-    }
-    if (now_voice_set == member) {
-        SndSePlay(se_no, -1, 0);
-        std::printf("coop-audio: a call for help heard from apart: voice %d from the game's voice set %d on player %d's copy\n", se_no, member, coop::LinkPlayer().n());
-        return true;
-    }
+// One voice of member's set, flat at its table's volume, from the set on a port of its own (g_help_set: loaded for it, kept until a
+// sound needs another set). False when it cannot load or holds no such sound. (coop-pt3xiao: a spot run's voice too.)
+bool MemberSetSound(int member, int se_no) {
     if (g_help_set != member) {
         if (g_help_set >= 0) {
             SoundCoopReleaseVoice(g_help_set);
             g_help_set = -1;
         }
         if (!SoundCoopLoadVoice(member)) {
-            std::printf("coop-audio: a call for help heard from apart: voice set %d could not load\n", member);
+            std::printf("coop-audio: voice set %d could not load\n", member);
             return false;
         }
         g_help_set = member;
@@ -895,6 +890,21 @@ bool HelpCallMemberSound(int member, int se_no) {
         return false;
     }
     SoundCoopVoice(member, info->bank, info->prog, HardwarePan(0.0f), Level(info, -1, 1.0f));
+    return true;
+}
+
+bool HelpCallMemberSound(int member, int se_no) {
+    if (member < 0 || member > 5 || se_no < 400 || se_no >= 500) {
+        return false;
+    }
+    if (now_voice_set == member) {
+        SndSePlay(se_no, -1, 0);
+        std::printf("coop-audio: a call for help heard from apart: voice %d from the game's voice set %d on player %d's copy\n", se_no, member, coop::LinkPlayer().n());
+        return true;
+    }
+    if (!MemberSetSound(member, se_no)) {
+        return false;
+    }
     std::printf("coop-audio: a call for help heard from apart: voice %d from voice set %d on player %d's copy\n", se_no, member, coop::LinkPlayer().n());
     return true;
 }
@@ -951,6 +961,29 @@ bool HerOwnVoiceSound(int se_no) {
     // coop-foldaudio (v0.3 same rules): every player past 1's own sound (a player 3-6's gap jump took the game's set, player 1's
     // member's voice), from its own body's set. DC_COOP_AUDIO_MUTATE=voice_two_only (twin): player 2's alone, as before.
     const int owner = g_owner.player;
+
+    // coop-pt3xiao (Jep 12-01, Member Spots For All: "it plays toans attack noise instead of xiaos noise"): a character spot run's voice is
+    // the member the run plays as (SpotRunMember: Xiao for a stand-in jump at her gap), as retail's one jumper was her (the game's set
+    // hers). It took the user's own member's set (the game's for player 1, its body's for 2-6): Toan's shout for his stand-in Xiao. Any
+    // player 1-6, any spot; the owner's copy alone. DC_COOP_AUDIO_MUTATE=spot_voice_user (twin): the user's member's set, as before.
+    const int run_member = se_no >= 400 && se_no < 500 && owner >= 1 && owner <= kMaxPlayers ? coop::SpotRunMember(owner) : -1;
+
+    if (run_member >= 0 && run_member <= 5 && Enabled()) {
+        BodyScope  body(BodySlotOf(owner));
+        const int  user_set = owner == ResidentPlayer() ? now_voice_set : CurVoice().loaded ? CurVoice().chara : -1;
+        const bool own = run_member != user_set && !AudioMutated("spot_voice_user");
+
+        if (OthersSound(se_no)) {
+            return own;
+        }
+        // (the owner's copy: the set each spot voice is taken from, the run's member's or the user's as before)
+        std::fprintf(stderr, "coop-audio: player %d's spot voice %d from voice set %d (the run's member %d, the user's set %d)\n", owner, se_no,
+                     own ? run_member : user_set, run_member, user_set);
+        if (own) {
+            MemberSetSound(run_member, se_no);
+            return true;
+        }
+    }
 
     if (se_no < 400 || se_no >= 500 || owner < 2 || owner > kMaxPlayers || (owner >= 3 && AudioMutated("voice_two_only")) || !Enabled() ||
         AudioMutated("gamevoice")) {
