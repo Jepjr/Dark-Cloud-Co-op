@@ -451,16 +451,29 @@ void SendPieces(PieceSender &out, const std::vector<unsigned char> &data, const 
 
     std::int64_t held_last = -1; // coop-fx51b: the highest piece held (a lost tail lies past it)
 
+    // coop-burstloss (resync-pack's lag-profile resyncs, 15 pieces in 1.1 to 4.2 s): the pieces of one call go in index order at one
+    // send time, so a lost piece of a burst was never sent before a piece held, by time alone: RACK's rule never showed it lost, the
+    // host took it as silence and sent one probe each overdue time (k pieces lost, k overdue times). Send order is time, then index:
+    // a piece overdue that went before one held is lost, and the lost ones go again together; a lost tail (none sent after it held)
+    // is still probed as into silence. DC_NETPLAY_MUTATE=rack_by_send (twin): by send time alone, as before.
+    static const bool by_time = NetplayMutated("rack_by_send");
+    auto              sent_before = [&](Clock::time_point a, std::uint32_t a_i, Clock::time_point b, std::uint32_t b_i) {
+        return a < b || (!by_time && a == b && a_i < b_i);
+    };
+    std::uint32_t late_index = 0; // coop-burstloss: the index of the oldest overdue piece (late_sent's)
+
     for (std::uint32_t i = 0; i < count && !burst; i++) {
         if ((held[i / 32] & (1u << (i % 32))) != 0) {
             held_count++;
             held_last = i;
 
             // coop-replayload: the newest send acknowledged (a piece sent once: a resent one's acknowledgement may be its first's)
-            if ((out.resent[i / 32] & (1u << (i % 32))) == 0 && out.acked_sent < out.sent_at[i]) {
+            if ((out.resent[i / 32] & (1u << (i % 32))) == 0 && sent_before(out.acked_sent, out.acked_index, out.sent_at[i], i)) {
                 out.acked_sent = out.sent_at[i];
-            } else if ((out.resent[i / 32] & (1u << (i % 32))) != 0 && out.resent_held_sent < out.sent_at[i]) {
+                out.acked_index = i;
+            } else if ((out.resent[i / 32] & (1u << (i % 32))) != 0 && sent_before(out.resent_held_sent, out.resent_held_index, out.sent_at[i], i)) {
                 out.resent_held_sent = out.sent_at[i];
+                out.resent_held_index = i;
                 out.resent_held_at = now;
                 out.resent_held_first = out.resent_held_first == Clock::time_point{} ? now : out.resent_held_first;
             }
@@ -468,6 +481,7 @@ void SendPieces(PieceSender &out, const std::vector<unsigned char> &data, const 
             if (now - out.sent_at[i] < overdue) {
                 in_flight++;
             } else {
+                late_index = late && !(out.sent_at[i] < late_sent) ? late_index : i;
                 late_sent = late && late_sent < out.sent_at[i] ? late_sent : out.sent_at[i];
                 late_lo = late ? late_lo : i;
                 late_hi = i;
@@ -512,8 +526,9 @@ void SendPieces(PieceSender &out, const std::vector<unsigned char> &data, const 
     }
     const Clock::time_point heard = out.held_at == Clock::time_point{} ? out.began : out.held_at;
     const bool              silent = direct && late && !NetplayMutated("resend_into_silence") &&
-                        (now - heard >= overdue || (!NetplayMutated("silence_from_last_ack") && !(late_sent < out.acked_sent) &&
-                         !(late_sent < out.resent_held_sent && now - (probe_wait_last ? out.resent_held_at : out.resent_held_first) >= overdue)));
+                        (now - heard >= overdue || (!NetplayMutated("silence_from_last_ack") && !sent_before(late_sent, late_index, out.acked_sent, out.acked_index) &&
+                         !(sent_before(late_sent, late_index, out.resent_held_sent, out.resent_held_index) &&
+                           now - (probe_wait_last ? out.resent_held_at : out.resent_held_first) >= overdue)));
     int        probes = silent ? (now - out.probe_at >= overdue ? 1 : 0) : 1 << 30;
 
     if (silent) {

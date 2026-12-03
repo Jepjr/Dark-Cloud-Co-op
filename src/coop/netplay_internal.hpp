@@ -545,6 +545,8 @@ struct PieceSender {
     std::chrono::steady_clock::time_point resent_held_sent{};         // and the newest send of a piece sent again held
     std::chrono::steady_clock::time_point resent_held_at{};           // and when it was seen held
     std::chrono::steady_clock::time_point resent_held_first{};        // coop-joinbudget: when the first such was held, while pieces are late
+    std::uint32_t                         acked_index = 0;            // coop-burstloss: the index of acked_sent's piece (send order: time, then index)
+    std::uint32_t                         resent_held_index = 0;      // and of resent_held_sent's
     std::uint16_t                         part = 0;                   // coop-joinstuck: the pieces' part word (Chunk::part, a resync's)
     std::uint32_t                         sends_here = 0;             // coop-offthread: pieces sent on the game thread
     std::uint32_t                         sends_off = 0;              // and handed to the send thread (PieceSends)
