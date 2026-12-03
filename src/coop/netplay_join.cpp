@@ -1002,15 +1002,21 @@ void StarJoinStart(int k) {
 
     // (coop-six6 C3: on a floor too: a = the player | 16, its body there on every copy where its own copy has it)
     // coop-stayer36 (v0.3 same rules): player 2 too, in a town (its body where its own copy has it, as the seats'); it went on from where the
-    // group last saw it. On a floor player 2 keeps its arrival walk (the pair's; the seats' floor stand is theirs). DC_COOP_MUTATE=
-    // stand_seats_only (twin): players 3-6 alone, as before.
-    const int first_stand = mode == GAME_MODE_EDIT && !coop::Mutated("stand_seats_only") ? 2 : 3;
-    bool      stands = back && p >= first_stand && (mode == GAME_MODE_EDIT || mode == GAME_MODE_DUNGEON) && CoopWorldsStarStand(p, at, &yaw, &indoor);
+    // group last saw it. DC_COOP_MUTATE=stand_seats_only (twin): players 3-6 alone, as before.
+    // coop-backcut (same rules): and on a floor, its stand and its cut arrival (below) alike: player 2 coming back to a group whose link went to
+    // another player was stood at its walker spot with its own arrival still playing, the rest of it never shown; players 3-6 walked on.
+    // DC_NETPLAY_MUTATE=star_back_past_two (twin): players 3-6 alone on a floor, as before.
+    const int first_back = (mode == GAME_MODE_DUNGEON ? NetplayMutated("star_back_past_two") : coop::Mutated("stand_seats_only")) ? 3 : 2;
+    // (a walker in this copy's entrance window walks in from its start at J (below): no stand or cut walk of its own too)
+    const int  walker_gap = back && NetplayPairStar() && mode == GAME_MODE_DUNGEON ? CoopWorldsWalkerGap(p) : -1;
+    const bool entrance_walk = walker_gap >= 0 && !CoopWorldsMutated("entrance_window_off") && !CoopWorldsMutated("pair_star_h5_cut");
+    bool       stands = back && !entrance_walk && p >= first_back && (mode == GAME_MODE_EDIT || mode == GAME_MODE_DUNGEON) &&
+                  CoopWorldsStarStand(p, at, &yaw, &indoor);
 
     // (coop-six6 C3, N8 on a floor: a player that came in by the floor's entrance apart stands, on its own copy, where the entrance ends, on
     // the lead: its walker spot beside it instead, as the together opening's seats; one that walked on from there, where it is)
     // (R3 S2b slice A: a walker of rank 3 up, player 2 as a seat too, not the pair partner: OpeningRank)
-    if (float spot[4] = {}, spot_yaw = 0.0f; back && coop::OpeningRank(coop::PlayerFromWire(p)) >= 3 && mode == GAME_MODE_DUNGEON && coop::EntranceArrivalSpot(coop::PlayerFromWire(p), spot, &spot_yaw) &&
+    if (float spot[4] = {}, spot_yaw = 0.0f; back && !entrance_walk && coop::OpeningRank(coop::PlayerFromWire(p)) >= 3 && mode == GAME_MODE_DUNGEON && coop::EntranceArrivalSpot(coop::PlayerFromWire(p), spot, &spot_yaw) &&
                                              !coop::Mutated("seat_floor_spot_off")) {
         const float *end = coop::ArrivalRecordEnd();
 
@@ -1032,7 +1038,7 @@ void StarJoinStart(int k) {
     // does; it walked on its own lead's walk-in at J, its stand dropped, and ended on the lead. DC_NETPLAY_MUTATE=special_opening_walks (twin):
     // walks on there too, as before.
     const bool special = mode == GAME_MODE_DUNGEON && coop::SpecialOpening() && !NetplayMutated("special_opening_walks");
-    const bool cut = back && p >= 3 && mode == GAME_MODE_DUNGEON && !special && LinkPeer().peer_hello.arrival_cut != 0 &&
+    const bool cut = back && !entrance_walk && p >= first_back && mode == GAME_MODE_DUNGEON && !special && LinkPeer().peer_hello.arrival_cut != 0 &&
                      !NetplayMutated("star_back_cut_stands");
 
     if (stands && !coop::Mutated("seat_stand_own")) {
@@ -1106,9 +1112,7 @@ void StarJoinStart(int k) {
     // 600 in test_entrance DCO-56. DC_WORLDS_MUTATE=pair_star_h5_cut (twin): no walk, as before.
     // (who walks: the walker's live word, its presence in this copy's row of it, read as the window's lead: the joiner's linked Hello is the
     // link's old one, walk_in 0 in it)
-    const int walker_gap = back && NetplayPairStar() && mode == GAME_MODE_DUNGEON ? CoopWorldsWalkerGap(p) : -1;
-
-    sj.entrance_walk = walker_gap >= 0 && !CoopWorldsMutated("entrance_window_off") && !CoopWorldsMutated("pair_star_h5_cut");
+    sj.entrance_walk = entrance_walk;
     sj.entrance_gap = sj.entrance_walk ? walker_gap : -1;
     if (sj.entrance_walk) {
         std::fprintf(stderr, "netplay: star: player %d comes back as a walker in this copy's entrance window (gap %d): it walks in from its start at J\n", p,
@@ -1117,7 +1121,7 @@ void StarJoinStart(int k) {
     if (sj.cut) {
         std::fprintf(stderr, "netplay: star: player %d comes back on the floor while its own arrival plays: it walks on from where its screen was, at J\n", p);
     }
-    if (back && p >= 3 && special && LinkPeer().peer_hello.arrival_cut != 0) {
+    if (back && p >= first_back && special && LinkPeer().peer_hello.arrival_cut != 0) {
         std::fprintf(stderr, "netplay: star: player %d comes back on a floor with its own opening while its own arrival plays: it stands at its formation spot\n", p);
     }
     g_link.star_hello.start_mode = back ? kStarBack : g_link.my_hello.start_mode; // coop-six wave 4 (4g)
