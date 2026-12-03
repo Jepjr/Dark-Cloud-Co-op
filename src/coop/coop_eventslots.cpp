@@ -3280,6 +3280,7 @@ bool CoopEventSlotsView(float (*view)[4], float *eye) {
     }
     SlotCamera(k)->GetCameraMatrix(view);
     SlotCamera(k)->GetPos(eye);
+    CoopSceneCamera(SlotCamera(k)); // coop-closetcam
     // coop-owed1112 (x-eventslots-both reads it; twin parked_view_walk): once a parked event, its first frame from its camera.
     if (static int said_event = -1; said_event != g_parked[k].event) {
         said_event = g_parked[k].event;

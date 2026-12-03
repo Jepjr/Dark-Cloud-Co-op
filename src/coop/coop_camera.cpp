@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <optional> // coop-tripwires3
 #include <string>
+#include <utility>
 #include <vector>
 #include <cmath>
 #include <cstdio>
@@ -5330,6 +5331,59 @@ static void CameraSwitchCut(const CCameraFollow *drawn) {
     last = drawn;
 }
 
+// coop-closetcam (Jep's 12-03 playtest: the mayor's closet scene jumps the camera for one frame): a scene's script often sets its
+// camera to the next shot at once (_SET_CAMERA_SPEED 0; the room's event camera keeps that speed into the next event), and in a
+// room that shot is nearer than the 200 units or 45 degrees the renderer takes as a cut, so a display frame was drawn between the
+// two. One rule for every scene, every player's (town, room, floor): a view that moves abruptly while its camera already stands
+// where it is going is a cut; one still on its way there (a glide) is not. CoopSceneCamera names the drawn view's scene camera;
+// CoopSceneViewCut is asked once a drawn frame. DC_COOP_MUTATE=scene_cut_blend (twin): left to the renderer's distance test.
+static const CCamera *g_scene_camera = nullptr;
+COOP_LOCAL(g_scene_camera, "this copy's drawing: the scene camera of the frame being drawn (presentation)");
+
+void CoopSceneCamera(const CCamera *camera) {
+    g_scene_camera = camera;
+}
+
+// The floor's scenes (their scripts move the game's camera).
+static void FloorSceneCut(const CCameraFollow *drawn) {
+    const float look[3] = {drawn->ref[0] - drawn->pos[0], drawn->ref[1] - drawn->pos[1], drawn->ref[2] - drawn->pos[2]};
+
+    if (drawn == g_view_scene || (BtEventMode != 0 && drawn == EdEventInfo.camera)) { // (another copy's, watched; this copy's)
+        CoopSceneCamera(drawn);
+    }
+    CoopSceneViewCut(drawn->pos, look);
+}
+
+void CoopSceneViewCut(const float *eye, const float *dir) {
+    constexpr float kMoved = 8.0f;   // units a tick
+    constexpr float kTurned = 8.0f;  // degrees a tick
+    constexpr float kAbrupt = 4.0f;  // times the tick before's
+    static float    last_eye[3] = {}, last_dir[3] = {}, last_moved = 0.0f, last_turned = 0.0f;
+    static bool     have = false, was_scene = false;
+    const CCamera  *camera = std::exchange(g_scene_camera, nullptr);
+    const auto      dist = [](const float *a, const float *b) { return std::hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]); };
+    const float     length = std::max(std::hypot(dir[0], dir[1], dir[2]), 1.0e-6f);
+    const float     way[3] = {dir[0] / length, dir[1] / length, dir[2] / length};
+    float           moved = have ? dist(eye, last_eye) : 0.0f;
+    float           turned = have ? std::acos(std::clamp(way[0] * last_dir[0] + way[1] * last_dir[1] + way[2] * last_dir[2], -1.0f, 1.0f)) * 57.29578f : 0.0f;
+
+    std::copy(eye, eye + 3, last_eye);
+    std::copy(way, way + 3, last_dir);
+    have = true;
+    if ((camera != nullptr || was_scene) && ((moved > kMoved && moved > kAbrupt * last_moved) || (turned > kTurned && turned > kAbrupt * last_turned))) {
+        const bool glide = camera != nullptr && (dist(camera->next_pos, camera->pos) > std::max(0.5f * moved, 1.0f) ||
+                                                 dist(camera->next_ref, camera->ref) > std::max(0.5f * turned / 57.29578f * dist(camera->ref, camera->pos), 1.0f));
+
+        if (!glide && !CoopMutate("scene_cut_blend")) {
+            MGPortCutCameraInterpolation();
+            moved = turned = 0.0f; // (the shot starts here: the next tick is measured from a standing view)
+        }
+    }
+    last_moved = moved;
+    last_turned = turned;
+    was_scene = camera != nullptr;
+}
+
 // coop-tripwires3: the opener's engine's own screen state through this copy's floor draw (coop_opener.cpp PresentScreenIn).
 static std::optional<PresentScreenIn> g_view_screen;
 COOP_LOCAL(g_view_screen, "a draw's scope (CoopViewBegin to CoopViewEnd): engaged only inside one draw, never at a take or an apply");
@@ -5392,6 +5446,7 @@ void CoopViewBegin() {
     SteerViewDrawn(NowCamera__3->ref[0] - NowCamera__3->pos[0], NowCamera__3->ref[2] - NowCamera__3->pos[2], !g_view_swapped || NowCamera__3 == CurCamera().camera);
     g_view_chosen = (g_view_active ? 1 : 0) + (g_view_swapped ? 2 : 0) + (NowCamera__3 == CurCamera().camera ? 4 : 0);
     CameraSwitchCut(NowCamera__3); // coop-camflash: a tick drawn from another camera is a cut
+    FloorSceneCut(NowCamera__3); // coop-closetcam
     ArrivalViewLog(NowCamera__3); // coop-arrivalcam: test hook
     ForestAfterDraw(NowCamera__3); // coop-entrance9: the camera after the forest's opening
 

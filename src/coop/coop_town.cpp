@@ -14299,6 +14299,13 @@ void CoopTownView(float (*view)[4], float *eye, bool walking) {
         coop::BodyScope own(coop::OwnSlot() > 0 && !Mutated("town_view_partner") ? coop::OwnSlot() : TownSlotOf(TownBesidePlayer())); // (R3 S11 town: else the pair partner's) // (coop-six5 F0b: the view of this copy's own body)
         OwnTownView(view, eye, walking);
     }
+    // coop-closetcam: a town's or room's scene drawn from its event camera (CoopEventSlotsView names a parked one's): its cuts are clean ones
+    if (const CCamera *scene = EdEventInfo.camera; scene != nullptr && (EdInteriorFlag != 0 ? g_indoor.mode == 4 : ::GameMode == ED_MODE_EVENT) &&
+                                                   std::hypot(scene->pos[0] - eye[0], scene->pos[1] - eye[1], scene->pos[2] - eye[2]) < 0.1f) {
+        CoopSceneCamera(scene);
+    }
+    const float look[3] = {view[0][2], view[1][2], view[2][2]};
+    CoopSceneViewCut(eye, look);
     // coop-pt1111i test hook (DC_COOP_TEST_EYETRACE=1; Jep's 11-11 playtest item 16, P2's side: "a jump"): every drawn town frame on every
     // copy, its drawn eye and look, the town's mode, which camera the game draws through, and her talk's and the merge's state.
     if (static const bool trace = TestEnvOn("DC_COOP_TEST_EYETRACE"); trace) {
