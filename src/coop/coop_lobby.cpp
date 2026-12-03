@@ -6988,10 +6988,3 @@ static void PlayingDrawBox(const std::vector<PlayRow> &rows, const int players[k
 std::uint16_t CoopLobbyTestGuestDown() {
     return coop::lobby::g.guest ? coop::lobby::g.test_down : 0;
 }
-
-namespace coop {
-// coop-ingamelobby: the ring's MULTIPLAYER slot (above OPTIONS): the dungeon's 5, a town's 6.
-int MenuMultiplayerSlot(int menu_mode) {
-    return menu_mode == 0 ? 5 : 6; // (BATTLE_MENU_MODE_DUNGEON is 0)
-}
-} // namespace coop

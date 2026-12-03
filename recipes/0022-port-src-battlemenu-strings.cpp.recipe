@@ -2,26 +2,98 @@
 target port/src/battlemenu/strings.cpp
 base port/src/battlemenu/strings.cpp
 from af1e1784adc9067b6d1fca3ede3cf16d5679af86
-to 6cb30a27dae0506d8a687d9f534a8ba673b11582
-@@ -12,0 +13,11
-+// coop-ingamelobby (port/src/coop/coop_lobby.cpp): the MULTIPLAYER slot and the lobby over the menu
-+namespace coop {
-+int MenuMultiplayerSlot(int menu_mode);
-+namespace lobby {
-+bool PlayingOpen();
-+bool PlayingActive();
-+void PlayingStep();
-+void PlayingDraw();
-+} // namespace lobby
-+} // namespace coop
+to 212fe483c95c762f430176b22e723221b7bdbece
+@@ -12,0 +13,2
++#include "battlemenu/ring_rows.hpp" // coop-ringrows: each row's caption and help by its page
 +
-@@ -118,0 +130,9
-+    // coop-ingamelobby: MULTIPLAYER above OPTIONS; the slots after it are retail's one on
-+    if (const int mp = coop::MenuMultiplayerSlot(menu_mode); mp >= 0) {
-+        if (index == mp) {
+@@ -119,1 +121,1
+- e3b0c44298fc1c14
++    // coop-ringrows: by the row's page (ring_rows.hpp), never its index: MULTIPLAYER above OPTIONS moves the rows after it
+@@ -121,22 +123,31
+- e3b0c44298fc1c14
+- 8dd6407a1fa8d169
+- e7c0608ef2170b00
+- d0879eeda0a1bf59
+- f93895634fc7ec89
+- 4aa0235ff8773a03
+- 1dae94488cde4447
+- e900912d6b80a934
+- 77885ad5ce27a0ac
+- d836515e01164cf1
+- 55719be54c5c7938
+- c49f61cf2a8b8ac6
+- d2992f7dd8482041
+- b9d8d04521689979
+- d86677930ee58d2e
+- 0089440f4ba4a795
+- b28d9ec5da1fa909
+- b9d8d04521689979
+- 477c697fe0862ea7
+- 077bf670c6aaa0f8
+- f0af654ec9b4fb03
+- b9d8d04521689979
++    switch (RingPage(menu_mode, index)) {
++        case BTLMENU_PAGE_MULTIPLAYER:
 +            out_title = LocalizeText("battlemenu.multiplayer.title", "\"Multiplayer\"");
 +            out_desc = LocalizeText("battlemenu.multiplayer.help", "Players, invites\nand the layout.");
 +            return;
-+        }
-+        index -= index > mp ? 1 : 0;
-+    }
++        case BTLMENU_PAGE_ITEM:
++        case BTLMENU_PAGE_WEAPON:
++        case BTLMENU_PAGE_CHARA:
++        case BTLMENU_PAGE_ATLA:
++            spec = &common_top_specs[static_cast<std::size_t>(RingPage(menu_mode, index) - BTLMENU_PAGE_ITEM)];
++            break;
++        case BTLMENU_PAGE_MOVE:
+~125 f93895634fc7ec89|            |
+~126 4aa0235ff8773a03|                |
+~127 1dae94488cde4447|                |
+~128 e900912d6b80a934|                |
++            } else {
+~130 d836515e01164cf1|                |
+~131 55719be54c5c7938|                    |
+~132 c49f61cf2a8b8ac6|                        |
+~133 d2992f7dd8482041|                        |
++                        break;
+~135 d86677930ee58d2e|                    |
+~136 0089440f4ba4a795|                        |
+~137 b28d9ec5da1fa909|                        |
++                        break;
++                    default:
+~140 077bf670c6aaa0f8|                        |
+~141 f0af654ec9b4fb03|                        |
++                        break;
++                }
+@@ -144,12 +155,2
+- 2a44168318e224e1
+- ecb3ab763f00631f
+- 600922f365d7d441
+- 72b288a6f57bddad
+- 170a8dcdee51396c
+- 796ba03b0e3734dd
+- 5f6f2327dcb9ebfa
+- c72edf05fef6bc7c
+- 766941e72db367cb
+- 2a44168318e224e1
+- d625d7ab43bcf189
+- 72b288a6f57bddad
++            return;
++        case BTLMENU_PAGE_SAVE: {
+@@ -162,1 +163,1
+- a4a0aadd7408f1fe
++        case BTLMENU_PAGE_OPTION:
+@@ -164,1 +165,2
+- c72edf05fef6bc7c
++            break;
++        case BTLMENU_PAGE_MANUAL:
+@@ -166,1 +168,2
+- 207f74fdc7c55c79
++            break;
++        case BTLMENU_PAGE_QUIT:
+@@ -168,1 +171,3
+- 2a44168318e224e1
++            break;
++        default:
++            break;
+@@ -182,1 +187,1
+- 03b254f63869d6ec
++    if (!in_main_ring && RingPage(menu_mode, index) == BTLMENU_PAGE_SAVE) { // coop-ringrows: the Save row by its page
