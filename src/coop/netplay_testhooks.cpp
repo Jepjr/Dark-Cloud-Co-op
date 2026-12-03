@@ -83,6 +83,27 @@ bool CatchServeHeldTest(std::int64_t tick) {
     return at_merge > 0 && g_links_up >= 2 && !g_link.player.host() && tick < at_merge;
 }
 
+// coop-catchuploss test hook (DC_NETPLAY_TEST_PADS_HOLD_MS=N, the sender): once its first blob of pads after the state set is held,
+// the next one waits N ms (the pads since go together then), as a blob late by a lost piece's overdue time on a lossy link: the
+// joiner's replay runs out of pads and the next blob lands a whole wait of ticks at once, every run.
+bool PadsHoldTest() {
+    static const int ms = TestEnvInt("DC_NETPLAY_TEST_PADS_HOLD_MS", 0);
+    static std::chrono::steady_clock::time_point from{};
+    static bool done = false;
+
+    if (ms <= 0 || done || !g_snap.on || !g_snap.pads_begun || g_catch.join_tick >= 0 || !CatchOutHeld()) {
+        return false;
+    }
+    const auto now = std::chrono::steady_clock::now();
+
+    if (from == std::chrono::steady_clock::time_point{}) {
+        from = now;
+        std::fprintf(stderr, "catchup: test: the pads after the first held %d ms [t %lld]\n", ms, LogMs());
+    }
+    done = now - from >= std::chrono::milliseconds(ms);
+    return !done;
+}
+
 int LateJoinTestTick() {
     static const int at = TestEnvInt("DC_NETPLAY_TEST_LATE_JOIN", 0);
 

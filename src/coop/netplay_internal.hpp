@@ -1737,6 +1737,7 @@ extern bool g_test_take_held;
 int TakeHeldTestTick();
 bool CatchServeHeldTest(std::int64_t tick); // coop-joinsums (tests: DC_NETPLAY_TEST_TAKE_AT_MERGE)
 int LateJoinTestTick();
+bool PadsHoldTest(); // coop-catchuploss (tests: DC_NETPLAY_TEST_PADS_HOLD_MS)
 bool JoinByHostTest();
 bool QaStopSeen();
 bool QaStopInWait();

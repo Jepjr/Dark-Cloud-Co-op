@@ -1386,6 +1386,8 @@ bool CatchHostTick() {
             CatchBlob(0, tick, false, -1);
             std::fprintf(stderr, "catchup: the joiner refused the snapshot: the pads from tick 0 instead\n");
         }
+    } else if (PadsHoldTest()) {
+        // coop-catchuploss test hook: the pads after the first held once (a lossy link's late blob)
     } else if (g_catch.join_tick < 0 && g_catch.test_close_at > tick && TestEnvOn("DC_NETPLAY_TEST_CLOSE_ON_CHECKSUM")) {
         // coop-p2tick test hook: held for its checksum tick (above)
     } else if (host_streams || (g_catch.join_tick < 0 && CatchOutHeld() && g_catch.test_close_at == tick) || g_catch.join_tick < 0 && CatchOutHeld() &&
@@ -1815,6 +1817,17 @@ bool CatchJoinTick() {
 
     // coop-reds2 (kRestartMagic): his lag over the window; not gaining enough to close in kFallbackCloseMs, a fresh state set.
     static const bool fallback_off = NetplayMutated("no_replay_fallback");
+    // coop-catchuploss (S7d's entrance under the lag profile, 12-03: "59 ticks behind (23 1.3 s ago, -26.8 a second)" on the
+    // tick blob 30 landed, his replay at blob 29's end): this check runs only once a pad is here, so a replay that ran out of pads
+    // (the sender's blobs a round trip apart, one late by a lost piece's overdue time) was sampled as the next blob landed, and
+    // the pads just landed counted as replay lag: a blob bigger than the last sampled one read as not gaining, and a fresh state
+    // set (7 MB over the lossy link, 18 s) replaced a replay that was keeping up. A replay that waited on pads had replayed all it
+    // held: the window starts again from here. DC_NETPLAY_MUTATE=starved_lag (twin): sampled at the landing, as before.
+    static const bool starved_lag = NetplayMutated("starved_lag");
+
+    if (waited && !starved_lag) {
+        g_catch.lag_at_from = -1;
+    }
 
     if (!fallback_off && g_snap.applied && g_catch.join_tick < 0 && !g_catch.restart_waiting) {
         const std::int64_t lag = g_catch.have_to - tick;
