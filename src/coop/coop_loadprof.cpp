@@ -9,6 +9,8 @@
 #include "coop/coop.hpp"
 #include "coop/coop_perf.hpp" // CoopLoadStepTimer
 #include "coop/coop_state.hpp" // R2: COOP_LOCAL
+#include "coop/coop_worlds.hpp" // CoopWorldsApart
+#include "coop/netplay.hpp" // NetplayLinkUp
 
 namespace {
 long long g_load_tick = 0; // (coop-loadbase: CoopLoadControlTick's count, a mark's " tick N": the loads' ticks, noise-free)
@@ -118,7 +120,8 @@ void CoopLoadControlTick(bool control, int mode, int task, unsigned buttons, int
     if ((control ? 1 : 0) != last_control) {
         // (the guards' twin, DC_COOP_MUTATE=load_tick_slow: a load 100 ms slower, its time spent before control comes back after a
         // change of place, where the paced clock cannot make it up)
-        if (control && g_place_changed && CoopLoadMutated("load_tick_slow")) {
+        // (wr-harness: load_tick_slow_coop, the same on a co-op copy only, linked or apart: the town guard's pair, alone and co-op in one job; its co-op row goes to town apart)
+        if (control && g_place_changed && (CoopLoadMutated("load_tick_slow") || ((NetplayLinkUp() || CoopWorldsApart()) && CoopLoadMutated("load_tick_slow_coop")))) {
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
         }
         if (control) {
