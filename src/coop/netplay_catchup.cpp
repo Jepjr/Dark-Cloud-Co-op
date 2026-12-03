@@ -1329,7 +1329,9 @@ bool CatchHostTick() {
     const bool host_streams = !SourceIsJoiner() && g_catch.join_tick < 0 && CatchOutHeld() && (!g_snap.on || g_snap.pads_begun) &&
                               tick - g_catch.sent_to >= 2 && !NetplayMutated("pads_wait_replay");
 
-    if (g_catch.out_id == 0) {
+    if (g_catch.out_id == 0 && CatchServeHeldTest(tick)) {
+        // (coop-joinsums test hook, DC_NETPLAY_TEST_TAKE_AT_MERGE: the merge's checkpoint not sent yet; this copy plays on and records)
+    } else if (g_catch.out_id == 0) {
         g_snap.on = SnapshotJoinOn() && SnapshotJoinHere();
         // (R1 11-27: with no state set, the pads from tick 0: the whole catch-up steps alike, from here on this copy)
         if (!g_snap.on && !g_solo.replay && !g_catch.star_join) {

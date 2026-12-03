@@ -3,6 +3,8 @@
 #include "coop/netplay_internal.hpp"
 #include "coop/coop_state.hpp" // R2: COOP_LOCAL
 
+#include <climits>
+
 namespace netplay_internal {
 
 void TestSceneAtJoin(bool join_began) {
@@ -61,8 +63,24 @@ void JoinLoadTestTable() {
 
 int TakeHeldTestTick() { // coop-soakapart (TestMenuPresses)
     static const int at = TestEnvInt("DC_NETPLAY_TEST_HOST_MENU_CLOSE_RECORDED", 0);
+    // coop-joinsums test hook (DC_NETPLAY_TEST_TAKE_AT_MERGE=N, every copy): once the host's link is up again (a merge back into its group;
+    // the first link's joins go as ever), a join's state set is taken no sooner than J+1 of the host's own catch-up (not come yet: held).
+    static const int at_merge = TestEnvInt("DC_NETPLAY_TEST_TAKE_AT_MERGE", 0);
 
+    if (at_merge > 0 && g_links_up >= 2 && g_link.player.host()) {
+        return g_link.joined_at >= 0 ? (int) g_link.joined_at + 1 : INT_MAX;
+    }
     return at;
+}
+
+// coop-joinsums test hook (DC_NETPLAY_TEST_TAKE_AT_MERGE=N, every copy): the copy serving a merge back into the group (not the host) sends
+// its checkpoint no sooner than its link tick N, so the host stands linked with no catch-up of its own yet while a third player's join
+// comes in (with TakeHeldTestTick: that join's take at the host's J+1). What came by chance once in a sweep (test_groups' door inside
+// player 3's catch-up: a join in before the merge's checkpoint), every run.
+bool CatchServeHeldTest(std::int64_t tick) {
+    static const int at_merge = TestEnvInt("DC_NETPLAY_TEST_TAKE_AT_MERGE", 0);
+
+    return at_merge > 0 && g_links_up >= 2 && !g_link.player.host() && tick < at_merge;
 }
 
 int LateJoinTestTick() {

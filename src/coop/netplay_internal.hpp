@@ -1735,6 +1735,7 @@ void JoinGiveUp(const char *how, const char *note); // (below, outside this file
 namespace netplay_internal {
 extern bool g_test_take_held;
 int TakeHeldTestTick();
+bool CatchServeHeldTest(std::int64_t tick); // coop-joinsums (tests: DC_NETPLAY_TEST_TAKE_AT_MERGE)
 int LateJoinTestTick();
 bool JoinByHostTest();
 bool QaStopSeen();

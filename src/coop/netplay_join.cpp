@@ -1282,6 +1282,15 @@ void StarJoinRecordSum(std::int64_t tick, std::uint32_t sum) {
     if (!g_link.player.host() || NetplayMutated("replay_sums_off")) {
         return;
     }
+    // coop-joinsums (onepath sweep 30816, test_groups' door inside player 3's catch-up: 'replay sum at tick 23 PARTS', stage 2): the host's
+    // own catch-up into its group ended in a worlds merge at J 22 while player 3's join waited, so the join's state set was taken at the
+    // first quiet frame, J+1. The sums of J and J+1 are of a copy still apart by design (the merge places in J+1; CompareChecksum's
+    // LOOSENED CHECK leaves both out of the lockstep's compare), so the replay read the host's unmerged J+1 against its own: parted
+    // there, alike from the next checksum on. Not recorded, as the lockstep does not compare them. DC_NETPLAY_MUTATE=join_tick_sums_recorded
+    // (twin): recorded, as before.
+    if (g_link.joined_at >= 0 && (tick == g_link.joined_at || tick == g_link.joined_at + 1) && !NetplayMutated("join_tick_sums_recorded")) {
+        return;
+    }
     for (StarJoin &sj : g_sjs) {
         if (!sj.on || sj.ctx == nullptr || !sj.ctx->so.on || sj.last_sent) {
             continue;
