@@ -1146,6 +1146,15 @@ bool SceneSkeletonMatches(Well &well, int chara) {
     return same;
 }
 
+// coop-lobbycloth2 (Jep 12-03: "why wouldnt ungagas card show his sash before hes locked in?"): a card's scene model shown whole has cloth
+// of its own (Ungaga's sash), and only the body's was stepped: one never stepped hangs nowhere on the model. Class: every member's card
+// shown whole. It is stepped as the body's is, at rest from its first frame (SettleCloth).
+// DC_LOBBY_MODELS_MUTATE=scene_cloth_still (twin): never stepped, as before.
+bool SceneClothStill() {
+    static const bool still = TestEnvIs("DC_LOBBY_MODELS_MUTATE", "scene_cloth_still");
+    return still;
+}
+
 // The hero shot from a story scene's model (Jep, 2026-11-01: Ruby's join wave): its held frame on the body's bones,
 // faded out with the lock (the body runs its own motions) and back in with the unlock.
 void PoseFromScene(Well &well) {
@@ -1190,6 +1199,9 @@ void PoseFromScene(Well &well) {
             pose->frame->SetPosition(moved);
             pose->SetPosition(moved);
             pose->Step();
+        }
+        if (!SceneClothStill()) {
+            pose->ClothStep(0);
         }
         // (the body on screen unlocked, on its way back: its target is the scene model's pose, which it then hands over to)
         if (!LockCut(well) && !well.locked && !well.scene) {
@@ -1301,10 +1313,10 @@ void CollectLocals(CFrame *frame, std::vector<std::pair<CFrame *, std::array<flo
 // then fell to rest on screen. Class: every member with cloth (Toan, Goro, Ungaga), at its first frame shown and where a lock hands it a
 // scene's pose at once. Its cloth is put on the body there (a hand-over's stays as it hangs) and stepped till it rests, before it is drawn.
 // DC_LOBBY_MODELS_MUTATE=cloth_unsettled (twin): as before.
-void SettleCloth(Well &well, bool shown_first) {
+void SettleCloth(Well &well, CCharacter *model, bool shown_first) {
     static const bool unsettled = TestEnvIs("DC_LOBBY_MODELS_MUTATE", "cloth_unsettled");
     constexpr int     kMost = 90, kQuiet = 4;
-    const std::span   cloth(well.body->cloth, CHARA_CLOTH_MAX);
+    const std::span   cloth(model->cloth, CHARA_CLOTH_MAX);
 
     if (unsettled || std::ranges::all_of(cloth, [](const CCloth *piece) { return piece == nullptr; })) {
         return;
@@ -1314,7 +1326,7 @@ void SettleCloth(Well &well, bool shown_first) {
     int         steps = 0;
 
     if (shown_first) {
-        well.body->ClothStep(-1);
+        model->ClothStep(-1);
     }
     for (int quiet = 0; steps < kMost && quiet < kQuiet; steps++) {
         std::vector<std::array<float, 3>> was;
@@ -1331,7 +1343,7 @@ void SettleCloth(Well &well, bool shown_first) {
         };
 
         each([&](const float *p) { was.push_back({p[0], p[1], p[2]}); });
-        well.body->ClothStep(0);
+        model->ClothStep(0);
         each([&](const float *p) {
             moved = std::max(moved, std::hypot(p[0] - was[at][0], p[1] - was[at][1], p[2] - was[at][2]));
             at++;
@@ -1343,7 +1355,7 @@ void SettleCloth(Well &well, bool shown_first) {
 }
 
 // Its test hook (DC_LOBBY_MODELS_CLOTH=1): over a member's first 30 frames, how far at most a point of its cloth is from where it hangs by the 90th (both from
-// the point's own rest place on the body, which moves with it).
+// the point's own rest place on the body, which moves with it), and how far from that place it hangs at most. Of the model on screen.
 void ClothForTest(Well &well, bool first) {
     static const bool on = TestEnvOn("DC_LOBBY_MODELS_CLOTH");
 
@@ -1360,10 +1372,19 @@ void ClothForTest(Well &well, bool first) {
     }
     std::vector<std::array<float, 3>> &now = frames.emplace_back();
 
-    for (const CCloth *piece : std::span(well.body->cloth, CHARA_CLOTH_MAX)) {
-        for (int i = 0; piece != nullptr && i < piece->num_i; i++) {
+    for (CCloth *piece : std::span((well.scene ? well.pose : well.body)->cloth, CHARA_CLOTH_MAX)) {
+        sceVu0FMATRIX matrix;
+
+        if (piece == nullptr || piece->frame == nullptr) {
+            continue;
+        }
+        piece->frame->GetLWMatrix(matrix); // (not world_home: a cloth never stepped has none)
+        for (int i = 0; i < piece->num_i; i++) {
             for (int j = 0; j < piece->num_j; j++) {
-                const float *p = piece->point[i][j], *home = piece->world_home[i][j];
+                const float  *p = piece->point[i][j];
+                sceVu0FVECTOR home;
+
+                sceVu0ApplyMatrix(home, matrix, piece->home[i][j]);
                 now.push_back({p[0] - home[0], p[1] - home[1], p[2] - home[2]});
             }
         }
@@ -1371,19 +1392,20 @@ void ClothForTest(Well &well, bool first) {
     if (frames.size() < 90 || now.empty()) {
         return;
     }
-    float off = 0.0f;
+    float off = 0.0f, hung = 0.0f;
     int   worst = 0;
 
     for (int f = 0; f < 30; f++) {
         for (std::size_t i = 0; i < now.size(); i++) {
+            hung = std::max(hung, std::hypot(frames[f][i][0], frames[f][i][1], frames[f][i][2]));
             if (const float d = std::hypot(frames[f][i][0] - now[i][0], frames[f][i][1] - now[i][1], frames[f][i][2] - now[i][2]); d > off) {
                 off = d;
                 worst = f;
             }
         }
     }
-    std::fprintf(stderr, "lobby-models: member %d cloth off by %.3f of its height at most over its first 30 frames (frame %d), %s\n", Chara(well), off / well.height,
-                 worst + 1, well.locked ? "locked" : "unlocked");
+    std::fprintf(stderr, "lobby-models: member %d cloth off by %.3f of its height at most over its first 30 frames (frame %d), %s, hung %.3f from its place on %s\n", Chara(well),
+                 off / well.height, worst + 1, well.locked ? "locked" : "unlocked", hung / well.height, well.scene ? "the scene model" : "the body");
 }
 
 // The body's own locals as it loads, before any hand-over (BlendStart): a body locked in as it loads is first handed over at its unlock.
@@ -1455,7 +1477,7 @@ void BlendStart(Well &well) {
         CollectLocals(well.body->frame->child, before);
         TakeScenePose(well, 1.0f);
         MeshesForTest(well, before);
-        SettleCloth(well, false);
+        SettleCloth(well, well.body, false);
     }
     well.scene = false;
     well.blend_from.clear();
@@ -2077,7 +2099,10 @@ void Step(Well &well, const float *listener, bool heard) {
 
     Pose(well);
     if (first) {
-        SettleCloth(well, true);
+        SettleCloth(well, well.body, true);
+        if (well.posed && g_hero[chara].show && !SceneClothStill()) {
+            SettleCloth(well, well.pose, true);
+        }
     }
     ClothForTest(well, first);
     Sounds(well, listener, heard);
