@@ -3677,6 +3677,11 @@ void SysMesForTest() {
 // steps are as they were. DC_COOP_MUTATE=fishhud_shown (twin): drawn on every copy, as before.
 namespace {
 bool LiveHelpUp() {
+    // mainred-4: the ranges are a cache made at first use (SysRanges); read before any other player's message slot was used (one fisher
+    // alone, no message of player 2's yet) it was empty and the bar never read as up. DC_COOP_MUTATE=fishhud_ranges_lazy (twin): as before.
+    if (!Mutated("fishhud_ranges_lazy")) {
+        SysRanges();
+    }
     for (int i = 0; i < g_sys_range_count; i++) {
         if (std::strcmp(g_sys_ranges[i].name, "HelpMesNo") == 0) {
             return *static_cast<const int *>(g_sys_ranges[i].at) > 0;
