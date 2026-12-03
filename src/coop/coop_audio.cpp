@@ -2267,8 +2267,7 @@ void SndSetCamera(float *position, float *rotation) {
     static int said = 0;
     float      her[4] = {0.0f, 0.0f, 0.0f, 1.0f};
 
-    // sixlint: a test hook's or log's player 2 (copy B), not a player rule
-    if (coop::Logging() && mode == 2 && coop::LinkPlayer() == coop::PlayerNum{2} && Chara != nullptr && coop::TownPartnerShown(her, nullptr) && ++said % 60 == 1) {
+    if (coop::Logging() && mode == 2 && TestJoinerCopy() && Chara != nullptr && coop::TownPartnerShown(her, nullptr) && ++said % 60 == 1) {
         sceVu0FVECTOR toan;
 
         Chara->GetPosition(toan);

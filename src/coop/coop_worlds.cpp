@@ -4004,7 +4004,7 @@ void TestTick() {
             }
             if (bagup_stage == 1 && frames >= k) {
                 bagup_stage = 2;
-                if (Self() == up_by) {
+                if (Self() == TestSeatOf(up_by)) { // (its player 2: the joiner, at its seat)
                     std::fprintf(stderr, "worlds: test: this copy (apart, player %d) earns a bag upgrade of %d\n", Self(), up_n);
                     EdAddMaxItem(up_n);
                 }
@@ -7398,7 +7398,7 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
         static bool done = false;
         int         at = 0, p = 0, m = 0;
 
-        if (!done && std::sscanf(linked_ask, "%d:%d:%d", &at, &p, &m) == 3 && NetplayLinkTick() >= at && p >= 1 && p <= coop::kMaxPlayers) {
+        if (!done && std::sscanf(linked_ask, "%d:%d:%d", &at, &p, &m) == 3 && NetplayLinkTick() >= at && (p = TestSeatOf(p)) >= 1 && p <= coop::kMaxPlayers) { // (its player 2: the joiner, at its seat)
             done = true;
             std::fprintf(stderr, "worlds: test: this copy (linked, player %d) has player %d ask for member %d at link tick %lld\n", coop::LinkedAs().n(), p, m,
                          (long long) NetplayLinkTick());
@@ -7411,7 +7411,7 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
         static bool done = false;
         int         at = 0, p = 0, m = 0;
 
-        if (!done && std::sscanf(linked_pick, "%d:%d:%d", &at, &p, &m) == 3 && NetplayLinkTick() >= at && p >= 1 && p <= coop::kMaxPlayers) {
+        if (!done && std::sscanf(linked_pick, "%d:%d:%d", &at, &p, &m) == 3 && NetplayLinkTick() >= at && (p = TestSeatOf(p)) >= 1 && p <= coop::kMaxPlayers) { // (its player 2: the joiner, at its seat)
             done = true;
             std::fprintf(stderr, "worlds: test: this copy (linked, player %d) gives player %d member %d at link tick %lld\n", coop::LinkedAs().n(), p, m,
                          (long long) NetplayLinkTick());
@@ -12081,7 +12081,7 @@ static void TestApartDoor() {
 
     Chara->SetPosition(at);
     Chara->SetRotation(rotation);
-    std::fprintf(stderr, "worlds: test: player 2's copy apart is put at the door (%.0f %.0f)\n", x, z);
+    std::fprintf(stderr, "worlds: test: player %d's copy apart is put at the door (%.0f %.0f)\n", Self(), x, z); // (onepath S6: the copy's own player)
 }
 
 // coop-pt1111e test hook (DC_QUEST_TEST_STAGE=P:QUEST:STAGE, x-quest-apart): on player P's copy apart, at its 30th apart walk tick, QUEST
@@ -13225,7 +13225,7 @@ void AskAlong(int leaver) {
 // DC_WORLDS_MUTATE=gate_taker_two: the nearer of players 1 and 2, as before; gate_taker_nearest (the test's twin): the nearest player of
 // all, the old rule over every body (a guess by distance, not who pressed).
 int GateTakerRule(const CDungeonEventData *gate) {
-    const int by = TestEnvInt("DC_WORLDS_TEST_GATE_BY", 0);
+    const int by = TestEnvPlayer("DC_WORLDS_TEST_GATE_BY", 0);
 
     if (by >= 1 && by <= coop::kMaxPlayers) {
         return by - 1;

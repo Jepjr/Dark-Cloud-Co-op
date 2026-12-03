@@ -173,8 +173,7 @@ void Verdict(bool pass, const char *format, ...) {
 }
 
 float *LocalPosition() {
-    // sixlint: a test hook's or log's player 2 (copy B), not a player rule
-    return coop::LinkPlayer() == coop::PlayerNum{2} ? CurBody().pos : CharaMain.pos;
+    return TestJoinerCopy() ? CurBody().pos : CharaMain.pos;
 }
 
 // (R3 S5: the checks' functions have names of their own, CheckPlaying/CheckReady/CheckLockable/DropsCheck: scopelint merges same-named functions, and
@@ -414,8 +413,7 @@ void Intro() {
 
     if (g.opening) {
         bool pre = selectMapNo == map && CurBody().loaded_chara == CHARA_XIAO && g.opening_ticks >= 30 && (map != 0 || g.referenced >= 30);
-        // sixlint: a test hook's or log's player 2 (copy B), not a player rule
-        bool view = coop::LinkPlayer() != coop::PlayerNum{2} || (g.moved_n >= 30 && g.moved_ok * 20 >= g.moved_n * 19);
+        bool view = !TestJoinerCopy() || (g.moved_n >= 30 && g.moved_ok * 20 >= g.moved_n * 19);
         bool arrival = map != 1 || g.arrival_ticks * 2 >= g.opening_ticks;
         bool beside = g.beside * 20 >= g.opening_ticks * 19 && g.jumps == 0;
         bool path = g.path_checked == 0 || g.on_path * 20 >= g.path_checked * 19;
@@ -1551,8 +1549,7 @@ void LockHud() {
 
     // What this copy drew last frame, from two seconds after his lock.
     if (g.tick >= g.locked2 + 120) {
-        // sixlint: a test hook's or log's player 2 (copy B), not a player rule
-        bool                    own_p2 = coop::LinkPlayer() == coop::PlayerNum{2};
+        bool                    own_p2 = TestJoinerCopy();
         int                     own = own_p2 ? CurCombat().lock : lockOnTargetFlag != 0 ? lockOnTargetNo : -1;
         int                     other = own_p2 ? (lockOnTargetFlag != 0 ? lockOnTargetNo : -1) : CurCombat().lock;
         const LockHudShown     &s = LockHudLastShown();
@@ -1715,8 +1712,7 @@ void Resync() {
             return;
         }
 
-        // sixlint: a test hook's or log's player 2 (copy B), not a player rule
-        if (coop::LinkPlayer() == coop::PlayerNum{2}) {
+        if (TestJoinerCopy()) {
             CameraResetForSession();
         }
 
@@ -1862,8 +1858,7 @@ void P2Atla() {
                 return;
             }
 
-            // sixlint: a test hook's or log's player 2 (copy B), not a player rule
-            bool own = coop::LinkPlayer() == coop::PlayerNum{2};
+            bool own = TestJoinerCopy();
             bool pass = g.scene_frames >= 100 && (!own || (g.scene_hers == g.scene_frames && g.take_hers == g.take_frames && g.take_frames >= 25));
 
             Verdict(pass, "Xiao and Toan took theirs; copy %s drew %d of %d frames of her take and %d of %d of his presentation from her camera%s",
@@ -1996,8 +1991,7 @@ void CamTestView(CCameraFollow *drawn, CCameraFollow *shown) {
     // coop-p2atla: whose camera copy B draws from (its own, when the drawn one is not the shown one) through her
     // first take and through his presentation; copy A counts his presentation's frames.
     if (Is("p2atla")) {
-        // sixlint: a test hook's or log's player 2 (copy B), not a player rule
-        bool hers = coop::LinkPlayer() == coop::PlayerNum{2} && drawn != shown;
+        bool hers = TestJoinerCopy() && drawn != shown;
 
         if (g.atla_step == 1 && g.tick - g.atla_at <= 30) {
             g.take_frames++;
@@ -2010,8 +2004,7 @@ void CamTestView(CCameraFollow *drawn, CCameraFollow *shown) {
 
     // Copy B shows the opening as the shown camera moved by where the partner stands from the player, so
     // it frames the partner as copy A frames the player.
-    // sixlint: a test hook's or log's player 2 (copy B), not a player rule
-    if (Is("intro") && FloorIntro() && coop::LinkPlayer() == coop::PlayerNum{2}) {
+    if (Is("intro") && FloorIntro() && TestJoinerCopy()) {
         float error = 0.0f;
         float shift = 0.0f;
         float player[4];

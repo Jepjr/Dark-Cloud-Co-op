@@ -2050,6 +2050,7 @@ static void TestP2Warp() {
     if (of == nullptr || std::sscanf(of + 2, "%d", &player) != 1 || player < kMenuPlayer || player > kMaxPlayers) {
         player = kMenuPlayer;
     }
+    player = TestSeatOf(player); // (seat3words: its player 2, the joiner, at its seat)
     OwnFor own(player);
 
     g_own.jump = map;

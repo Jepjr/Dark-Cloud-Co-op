@@ -5053,7 +5053,7 @@ void DownTestTick() {
     }
     // (coop-gameover: P:T,P:T,... downs each player at its own clock)
     for (const char *at = spec; at != nullptr && UserStatus != nullptr; at = std::strchr(at, ','), at = at != nullptr ? at + 1 : nullptr) {
-        if (std::sscanf(at, "%d:%ld", &who, &when) != 2 || now != when) {
+        if (std::sscanf(at, "%d:%ld", &who, &when) != 2 || now != when || (who = TestSeatOf(who)) < 1) { // (its player 2: the joiner, at its seat)
             continue;
         }
         if (who == ResidentPlayer() && !PlayerDown(who)) { // (R3 S3: the game's player, whoever it is)

@@ -156,5 +156,6 @@ constexpr PlayerRange Joiners() {
 MaybePlayer LinkPlayer();   // netplay.cpp
 MaybePlayer OwnPlayer();    // netplay.cpp
 MaybePlayer LinkedAs();     // netplay.cpp
+MaybePlayer TestJoiner();   // coop_core.cpp: a two-copy test's joiner, at its seat (TestJoinerPlayer)
 
 } // namespace coop

@@ -437,7 +437,7 @@ void TestMenuPresses() {
     // coop-cand1111fix: DC_COOP_MENUPRESS_FROM_DOOR_READY=P: the clock from the link tick player P stood at Norune's opened cave door
     // with its event ready (CaveDoorSquares' own test for P's Square), the state x-cave-square's Square depends on, not a count of
     // ticks after the load. Both copies read it alike (the walker is Toan on every copy, her partner's pose is the shared one).
-    static const int from_door_ready = TestEnvInt("DC_COOP_MENUPRESS_FROM_DOOR_READY", 0);
+    static const int from_door_ready = TestEnvPlayer("DC_COOP_MENUPRESS_FROM_DOOR_READY", 0);
 
     if (start < 0 && from_door_ready > 0) {
         if (CoopTownCaveDoorReadyTick(from_door_ready) < 0) {

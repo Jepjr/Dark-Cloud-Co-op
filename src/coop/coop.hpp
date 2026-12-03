@@ -215,6 +215,8 @@ int TestEnvInt(const char *name, int fallback);
 int TestJoinerPlayer();
 // A test spec's player number at this run's seats: 2 (the joiner's old number) is TestJoinerPlayer(), any other as it is.
 int TestSeatOf(int named);
+// Whether this copy is the test's joiner (TestJoinerPlayer): a two-copy row's copy B, at its seat (its old "player 2's copy").
+bool TestJoinerCopy();
 // A switch naming a player by number, read at this run's seats (TestSeatOf of TestEnvInt).
 int TestEnvPlayer(const char *name, int fallback);
 // Whether a switch is on: set, not empty and not starting with '0' (DC_PERF_TWIN=1, DC_COOP_MOUSE_TWIN=1).

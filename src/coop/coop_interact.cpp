@@ -5695,7 +5695,7 @@ void BoneDoorTest() {
     static const int  self_at = TestEnvInt("DC_COOP_BONEDOOR_SELF", -1);
     static const int  who_env = TestEnvPlayer("DC_COOP_BONEDOOR_WHO", 0);
     // (coop-p12sweep3: DC_COOP_BONEDOOR_AWAY_BY=P, the player who leaves, any 1-6; by default the pair's other one, as before)
-    static const int  away_by = TestEnvInt("DC_COOP_BONEDOOR_AWAY_BY", coop::OtherOf(who_env)); // sixlint: a test hook's default (the pair's other)
+    static const int  away_by = TestEnvPlayer("DC_COOP_BONEDOOR_AWAY_BY", coop::OtherOf(who_env)); // sixlint: a test hook's default (the pair's other)
     static long long  local = -1;
     static bool       away_sent = false;
 
@@ -5993,7 +5993,7 @@ void BoneDoorTest() {
         // at the door's 1920 there, 1900 on hers, her camera after it, OUT OF SYNC 43 ticks into the back half's merge).
         // coop-foldprompt: DC_COOP_BONEDOOR_URA_BY=P: player P put on the back-half door instead of the user (players 2-6 their own
         // bodies); its own presses then use it (a player 3's door question, tests/test_backhalf.py).
-        static const int ura_by = TestEnvInt("DC_COOP_BONEDOOR_URA_BY", 0);
+        static const int ura_by = TestEnvPlayer("DC_COOP_BONEDOOR_URA_BY", 0);
         const int        on_door = ura_by >= 1 && ura_by <= kMaxPlayers ? ura_by : who;
 
         if (ura_at >= 0 && clock == ura_at) {
@@ -7860,8 +7860,7 @@ void DrawPartnerMarkAt(CFrame *mark, const float *at, bool drawn, int player) {
         std::fprintf(stderr, "coop-marks: player %d's mark drawn %d/60 frames, copy of p%d, at link tick %lld\n", player, shown, coop::LinkPlayer().n(),
                      (long long) NetplayLinkTick());
     } else {
-        // sixlint: a test hook's or log's player 2 (copy B), not a player rule
-        std::fprintf(stderr, "coop-p2marks: her mark drawn %d/60 frames, copy of p%d, at (%d %d) clock %lld\n", shown, coop::LinkPlayer() == coop::PlayerNum{2} ? 2 : 1,
+        std::fprintf(stderr, "coop-p2marks: her mark drawn %d/60 frames, copy of p%d, at (%d %d) clock %lld\n", shown, TestJoinerCopy() ? TestJoinerPlayer() : 1,
                      shown ? screen_at[0] : -1, shown ? screen_at[1] : -1, (long long) NetplayTestPressClock());
     }
     frames = shown = 0;

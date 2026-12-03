@@ -2568,16 +2568,14 @@ void CameraScrambleTick(long long tick) {
     // DC_COOP_TEST_CAMERA_SCRAMBLE=far: instead, every tick his camera on her copy stands 500 back from him (the cells' distances
     // her copy puts back after its draw are from it): a step that picks his collision's cells near the camera loses his own cell
     // there (the test's red: DC_COOP_MUTATE=collision_cells_camera).
-    // sixlint: a test hook's or log's player 2 (copy B), not a player rule
-    if (far && coop::LinkPlayer() == coop::PlayerNum{2} && mode == GAME_MODE_DUNGEON) {
+    if (far && TestJoinerCopy() && mode == GAME_MODE_DUNGEON) {
         MainCamera__4.distance = 500.0f;
         if (turned++ == 0) {
             std::fprintf(stderr, "coop-wave3: test: his camera stands 500 back on this copy alone from link tick %lld\n", tick);
         }
         return;
     }
-    // sixlint: a test hook's or log's player 2 (copy B), not a player rule
-    if (!on || far || coop::LinkPlayer() != coop::PlayerNum{2} || tick % 90 != 45) {
+    if (!on || far || !TestJoinerCopy() || tick % 90 != 45) {
         return;
     }
     // coop-localrest: and the Georama view (EditCamera: his editor's, or hers while it is swapped in), each copy's own too

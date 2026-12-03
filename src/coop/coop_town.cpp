@@ -517,7 +517,7 @@ int TownMemberHookOf(int player) {
             int who = 2, chara = -1;
 
             if ((std::strchr(at, ':') != nullptr && std::sscanf(at, "%d:%d", &who, &chara) == 2) || std::sscanf(at, "%d", &chara) == 1) {
-                if (who == player && chara > 0 && chara < 6) {
+                if (TestSeatOf(who) == player && chara > 0 && chara < 6) { // (a spec's player 2: the joiner, at its seat)
                     return chara;
                 }
             }
@@ -5028,7 +5028,7 @@ static void RoomTalkForTest(int mode) {
 
     if (CoopWorldsApart()) {
         // (coop-stage4 4e part 2: DC_COOP_TEST_TOWN_TALK_ROLE=2, her copy: the game's player her skin)
-        static const int role = TestEnvInt("DC_COOP_TEST_TOWN_TALK_ROLE", 1);
+        static const int role = TestEnvPlayer("DC_COOP_TEST_TOWN_TALK_ROLE", 1);
 
         if (coop::OwnPlayer().n() != role) {
             return;
@@ -8898,7 +8898,7 @@ static void TalkDoorForTest() {
                 Chara->Step();
             }
             placed = true;
-            std::fprintf(stderr, "coop: test: talk door: %s before villager %d at (%.1f %.1f %.1f), link tick %lld\n", her ? "player 2" : "Toan", i, to[0], to[1], to[2], (long long) NetplayLinkTick());
+            std::fprintf(stderr, "coop: test: talk door: %s%.0d before villager %d at (%.1f %.1f %.1f), link tick %lld\n", her ? "player " : "Toan", her ? TestJoinerPlayer() : 0, i, to[0], to[1], to[2], (long long) NetplayLinkTick());
         }
     }
     if (!said && !CoopWorldsApart() && (her ? CoopTownHerTalkOn() : retail)) {
@@ -11575,7 +11575,8 @@ bool CoopTownEventFadeLeftHiddenBegin() {
     ::EdGetFadeColor(fade);
     if (g_fade_left_owner != 0 && fade[3] <= 0.0f) {
         std::fprintf(stderr, "coop-town: player %d's own event's closing fade over at link tick %lld: drawn %d frames in sight, %d out of sight on player %d's copy\n",
-                     g_fade_left_owner, (long long) NetplayLinkTick(), g_fade_left_shown, g_fade_left_hidden, coop::LinkPlayer().n());
+                     g_fade_left_owner, (long long) NetplayLinkTick(), g_fade_left_shown, g_fade_left_hidden,
+                     coop::Mutated("seatlog_two") && TestJoinerCopy() ? 2 : coop::LinkPlayer().n()); // (DC_COOP_MUTATE=seatlog_two, dcq's seat swap twin: the joiner's copy named player 2 at any seat, as a hard-coded line would)
         g_fade_left_owner = 0;
     }
     const int local = coop::LinkPlayer().n();
@@ -11658,7 +11659,7 @@ int CoopTownEventPadPlayer() {
 // -Talk -Outdoors: her merge into his outdoor talk.
 static void TownTalkApartForTest() {
     static const int at = TestEnvInt("DC_COOP_TEST_TOWN_TALK_APART", -1);
-    static const int role = TestEnvInt("DC_COOP_TEST_TOWN_TALK_ROLE", 1); // (coop-stage4 4e part 2: =2 her copy, the game's player her skin)
+    static const int role = TestEnvPlayer("DC_COOP_TEST_TOWN_TALK_ROLE", 1); // (coop-stage4 4e part 2: =2 her copy, the game's player her skin)
     static int       steps = 0, phase = 0, villager_no = -1; // phase: 0 waits, 1 placed, 2 talking, 3 turned away
 
     if (at < 0 || phase >= 3 || EdInteriorFlag != 0 || !CoopWorldsApart() || coop::OwnPlayer().n() != role || Chara == nullptr || Chara->frame == nullptr) {
@@ -14653,8 +14654,7 @@ CCamera *CoopTownSkyCamera(CCamera *camera) {
     static const bool debug = CoopDebug();
     static int        wait = 0;
 
-    // sixlint: a test hook's or log's player 2 (copy B), not a player rule
-    if (debug && coop::LinkPlayer() == coop::PlayerNum{2} && sky != nullptr && --wait <= 0) {
+    if (debug && TestJoinerCopy() && sky != nullptr && --wait <= 0) {
         sceVu0FVECTOR at;
 
         wait = 60;
@@ -14892,8 +14892,7 @@ void CoopTownViewEnd(CCamera *camera) {
 
     // coop-localfix test hook (DC_COOP_TEST_DRAW_VIEW_STAYS=1, player 2's copy): her own camera's view is left as the draw's,
     // as a copy whose draw left another view would (the tick's view comes from the game's camera now: CoopTownTickView).
-    // sixlint: a test hook's or log's player 2 (copy B), not a player rule
-    if (static const bool stays = TestEnvOn("DC_COOP_TEST_DRAW_VIEW_STAYS"); stays && coop::LinkPlayer() == coop::PlayerNum{2}) {
+    if (static const bool stays = TestEnvOn("DC_COOP_TEST_DRAW_VIEW_STAYS"); stays && TestJoinerCopy()) {
         DrawRngLeave();
         return;
     }
@@ -16064,8 +16063,7 @@ bool CoopTownSplitForTest() {
     static const int at = TestEnvInt("DC_COOP_TOWN_SPLIT", 0);
     static bool      done = false;
 
-    // sixlint: a test hook's or log's player 2 (copy B), not a player rule
-    if (at <= 0 || done || coop::LinkPlayer() != coop::PlayerNum{2} || ::GameMode != ED_MODE_WALK || g_town_warp_ticks < at) {
+    if (at <= 0 || done || !TestJoinerCopy() || ::GameMode != ED_MODE_WALK || g_town_warp_ticks < at) {
         return false;
     }
 
@@ -16851,8 +16849,7 @@ int CoopTownDrawnMode(int mode) {
     static int        town_was = -1;
     static int        drawn_was = -1;
 
-    // sixlint: a test hook's or log's player 2 (copy B), not a player rule
-    if (debug && coop::LinkPlayer() == coop::PlayerNum{2} && (mode != town_was || drawn != drawn_was)) {
+    if (debug && TestJoinerCopy() && (mode != town_was || drawn != drawn_was)) {
         town_was = mode;
         drawn_was = drawn;
         std::printf("coop-debug: p2 town draws mode %d in town mode %d%s\n", drawn, mode, CoopTownHidesPause() ? ", no pause" : "");

@@ -1852,8 +1852,9 @@ void InventoryTestSeed() {
         return;
     }
 
-    // "items/items": player 1's bag's items, then player 2's (comma-separated ids), each with its own uses.
-    ITEM_PACK *packs[2] = {&status->item_pack, &Bag().pack};
+    // "items/items": player 1's bag's items, then the joiner's (comma-separated ids), each with its own uses (seat3words: the joiner
+    // at its seat, --seat N's player N, player 2's bag without a seat swap).
+    ITEM_PACK *packs[2] = {&status->item_pack, &BagOf(TestJoinerPlayer()).pack};
     int        player = 0;
 
     for (const char *at = spec; *at != '\0' && player < 2;) {
@@ -1871,7 +1872,7 @@ void InventoryTestSeed() {
         player += *at == '/' ? 1 : 0;
         at += *at != '\0' ? 1 : 0;
     }
-    std::printf("coop-inv: test seed: player 1 carries %d, player 2 carries %d\n", Carried(status->item_pack), Carried(Bag().pack));
+    std::printf("coop-inv: test seed: player 1 carries %d, player %d carries %d\n", Carried(status->item_pack), TestJoinerPlayer(), Carried(*packs[1]));
 }
 
 // Test hook (coop-p2controls, DC_COOP_TEST_QUICK=item:count,item:count,item:count): the party pack's three quick-use slots (an item
@@ -5019,7 +5020,7 @@ void FishBaitTrace() {
         return;
     }
     int now[2] = {};
-    const ITEM_PACK *packs[2] = {&PartyStatus()->item_pack, &PartnerPack(2)}; // (the trace's two: player 1's and player 2's)
+    const ITEM_PACK *packs[2] = {&PartyStatus()->item_pack, &PartnerPack(TestJoinerPlayer())}; // (the trace's two: player 1's and the joiner's)
 
     for (int k = 0; k < 2; k++) {
         for (int i = 0; i < packs[k]->num && i < 103; i++) {
@@ -5029,7 +5030,7 @@ void FishBaitTrace() {
     if (now[0] != said[0] || now[1] != said[1]) {
         said[0] = now[0];
         said[1] = now[1];
-        std::fprintf(stderr, "coop-fishpools: test: bait %d in the bags: P1 %d, P2 %d at link tick %lld\n", item, now[0], now[1], (long long) NetplayLinkTick());
+        std::fprintf(stderr, "coop-fishpools: test: bait %d in the bags: P1 %d, P%d %d at link tick %lld\n", item, now[0], TestJoinerPlayer(), now[1], (long long) NetplayLinkTick());
     }
 }
 
@@ -5406,12 +5407,12 @@ int FishExchangeOpenPoint() {
     return Mutated("fish_exchange_absolute") ? (SaveData != nullptr ? *SaveData->CoopFishingPointWord() : 0) : g_exchange_open_point;
 }
 
-// Test hook, kept from coop-eventslots: DC_COOP_TEST_FISHING_POINTS_P2=N, player 2's own points.
+// Test hook, kept from coop-eventslots: DC_COOP_TEST_FISHING_POINTS_P2=N, the joiner's own points (player 2's; --seat N's player N).
 void FishTestSeed() {
     if (static const int points = TestEnvInt("DC_COOP_TEST_FISHING_POINTS_P2", -1); points >= 0) {
-        g_fish_records[1] = FishRecord{};
-        g_fish_records[1].points = points;
-        std::fprintf(stderr, "coop: test: player 2's own points %d\n", points);
+        g_fish_records[TestJoinerPlayer() - 1] = FishRecord{};
+        g_fish_records[TestJoinerPlayer() - 1].points = points;
+        std::fprintf(stderr, "coop: test: player %d's own points %d\n", TestJoinerPlayer(), points);
     }
 }
 

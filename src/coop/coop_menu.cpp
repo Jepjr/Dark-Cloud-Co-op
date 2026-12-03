@@ -437,7 +437,7 @@ void TestSetup() {
         int item = std::atoi(at);
 
         if (item > 0) {
-            std::printf("coop-menu: test gives P2 item %d: %s\n", item, PartnerGetItem(item, -1, false) ? "in the bag" : "refused");
+            std::printf("coop-menu: test gives P%d item %d: %s\n", TestJoinerPlayer(), item, PartnerGetItem(item, -1, false) ? "in the bag" : "refused");
         }
 
         at = std::strchr(at, ',');
@@ -447,16 +447,18 @@ void TestSetup() {
     if (wear != nullptr) {
         int chara = CurBody().loaded_chara;
 
-        if (EquippedOf(1) == nullptr) {
+        const int joiner = TestJoinerPlayer() - 1; // (seat3words: the joiner's member at its seat; EquippedOf(1), player 2's, was null at --seat 3: a crash)
+
+        if (EquippedOf(joiner) == nullptr) {
             WepDataListToHaveCopy(StarterWeapon(chara), &Status()->chara_weapons[chara][0]);
             Status()->equipped_weapon_slot[chara] = 0;
             ReloadWeapon();
         }
 
-        WEAPON_HAVE *weapon = EquippedOf(1);
+        WEAPON_HAVE *weapon = EquippedOf(joiner);
 
         weapon->durability_f = (float) std::atoi(wear);
-        std::printf("coop-menu: test P2 weapon item %d durability %.0f/%d level %d\n", weapon->item_no, weapon->durability_f,
+        std::printf("coop-menu: test P%d weapon item %d durability %.0f/%d level %d\n", joiner + 1, weapon->item_no, weapon->durability_f,
                     weapon->durability, weapon->level);
     }
 

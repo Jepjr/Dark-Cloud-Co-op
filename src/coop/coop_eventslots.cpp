@@ -1561,8 +1561,7 @@ bool CoopDayTransStart() {
     }
     // Test hook (DC_COOP_TEST_DAYTRANS_OWN_CAMERA=1, coop-mainreds): on player 2's copy alone, its walk camera stands 25 aside as the slot
     // starts (a copy's own camera elsewhere, as soak3 seed 1000's copy back in with its Georama open): the slot copies it as it begins.
-    // sixlint: a test hook's or log's player 2 (copy B), not a player rule
-    if (TestEnvOn("DC_COOP_TEST_DAYTRANS_OWN_CAMERA") && coop::LinkPlayer() == coop::PlayerNum{2}) {
+    if (TestEnvOn("DC_COOP_TEST_DAYTRANS_OWN_CAMERA") && TestJoinerCopy()) {
         sceVu0FVECTOR pos;
 
         MainCamera.GetPos(pos);

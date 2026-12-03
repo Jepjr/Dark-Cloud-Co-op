@@ -27,7 +27,7 @@ void SpawnSetStandFor(coop::MaybePlayer player, const SpawnStand &stand, const c
         return;
     }
     g_stands[player.get().slot()] = stand;
-    if (player == coop::PlayerNum{2}) { // sixlint: player 2's line keeps its words (its tests read the merge's arriver)
+    if (player == coop::TestJoiner()) { // the test joiner's line keeps its words (its tests read the merge's arriver), at its seat
         std::fprintf(stderr, "spawn: player 2 is to stand at (%.0f %.0f %.0f) in town %d after the merge, player %d arrived last (%s)\n", stand.pos[0],
                      stand.pos[1], stand.pos[2], stand.map, stand.arriver, from);
     } else {

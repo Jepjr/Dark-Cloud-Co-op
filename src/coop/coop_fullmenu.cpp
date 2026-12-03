@@ -1478,7 +1478,7 @@ int LocalGameLoop() {
             for (const char *at = pick; at != nullptr && g_local.ticks == 30 && UserStatus != nullptr; at = std::strchr(at, ','), at = at != nullptr ? at + 1 : nullptr) {
                 int who = 0, wanted = -1;
 
-                if (std::sscanf(at, "%d:%d", &who, &wanted) == 2 && who == g_local.owner) {
+                if (std::sscanf(at, "%d:%d", &who, &wanted) == 2 && TestSeatOf(who) == g_local.owner) { // (its player 2: the joiner, at its seat)
                     std::printf("coop-localmenu: test: player %d's menu picks member %d\n", g_local.owner, wanted);
                     MenuCharaChange(wanted);
                     break;

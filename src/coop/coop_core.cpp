@@ -441,6 +441,14 @@ int TestSeatOf(int named) {
     return named == 2 ? TestJoinerPlayer() : named;
 }
 
+coop::MaybePlayer coop::TestJoiner() {
+    return coop::PlayerFromWire(TestJoinerPlayer()); // sixlint: a test's setting (DC_NETPLAY_TEST_SEAT)
+}
+
+bool TestJoinerCopy() {
+    return coop::LinkPlayer() == coop::TestJoiner();
+}
+
 int TestEnvPlayer(const char *name, int fallback) {
     return TestSeatOf(TestEnvInt(name, fallback));
 }
