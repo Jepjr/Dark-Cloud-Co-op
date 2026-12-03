@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "app/gameloop.hpp"       // coop-pt6c-dunfade: GameFastLoad
 #include "coop/netplay_test.hpp" // coop-p2config: NetplayMutated
 #include "platform/paths.hpp"
 #include "coop/coop_state.hpp" // R2: COOP_LOCAL
@@ -171,7 +172,15 @@ unsigned long NetplayLocalSpawn(int player1_pad, char *why, unsigned long why_si
     // straight into a town, as before.
     const bool handed_waits = g_handed_pad >= 0 && !NetplayMutated("p2_blank_town");
 
-    line += g_lobby_seat >= 0 || handed_waits ? L" --jump title --fast-load" : L" --jump edit:0 --fast-load";
+    line += g_lobby_seat >= 0 || handed_waits ? L" --jump title" : L" --jump edit:0";
+    // coop-pt6c-dunfade (Jep's playtest 6c, 12-03: on one PC's split screen her pane "blinked black and showed a square for a frame or
+    // two" as she went into the cave): every copy started here had --fast-load, a test hook that cuts a load's area card to 8 ticks
+    // (nowload's "short (--fast-load)"), so each own load of players 2-6 flashed its card for 131 ms where player 1's showed the
+    // card his settings plan (6.6 s). A seat's copy loads as player 1's does: --fast-load only when this copy has it (a test's).
+    // DC_NETPLAY_MUTATE=local_fast_load (twin): every seat's copy with --fast-load, as before.
+    if (dc::app::GameFastLoad() || NetplayMutated("local_fast_load")) {
+        line += L" --fast-load";
+    }
 
     if (const char *extra = std::getenv("DC_NETPLAY_LOCAL_ARGS")) {
         line += L" " + std::filesystem::path(extra).wstring();
