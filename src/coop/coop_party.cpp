@@ -1888,10 +1888,16 @@ void PartnerSnapshotTexturesOut() {
         return;
     }
     // (coop-onepath S2: every joiner's body, each its own blocks (slot 1's the game's fixed 0x34/0x35); it was player 2's alone, slot 1)
+    // coop-residentscope (12-03, the scope LINT's "resident's body read in its own scope" after a state set in her joined floor scene):
+    // a joiner that is the game's player (player 2 in her scene, ResidentPlayer(); player 3 on its own copy) has no body: its slot is
+    // the game's player's, its body the globals. Every other joiner's slot, none for the game's player. DC_COOP_MUTATE=snapshot_out_slot_two
+    // (twin): every joiner's slot by number, the game's player's too, as before.
+    static const bool old = Mutated("snapshot_out_slot_two");
+
     for (const coop::PlayerNum joiner : coop::Joiners()) {
         BodyScope body(joiner.slot());
 
-        if (CurBody().chara != nullptr) {
+        if ((old || !ScopeIsResident()) && CurBody().chara != nullptr) {
             TexManager.DeleteTextureBlock(PartnerTextureBlock());
             TexManager.DeleteTextureBlock(PartnerWeaponBlock());
         }
