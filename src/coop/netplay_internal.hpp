@@ -991,6 +991,7 @@ struct Link {
     std::uint8_t  group_of[coop::kMaxPlayers] = {};
     bool          groups_heard = false; // this copy's table made from its schedule on this link (said once)
     std::uint8_t  catch_copies = 0;     // R1 step 7: a pair catch-up's set from its J: the link's own (Begin's), kept as the catch-up empties it
+    int           begun_delay = 2; // coop-joindelay: the input delay this link began at, alike on both copies (the leader's Hello)
     int           join_delay = 0; // coop-joinresend: this copy's input delay as it joins a running group (its join's command; 0 none)
     std::int64_t  live_from[coop::kMaxPlayers] = {}; // coop-six wave 4 (4f): Packet::live_from, the host's (a joiner takes it)
     std::int64_t  leaver_rest[coop::kMaxPlayers] = {}; // coop-gatedesync: the tick a split's leaver plays at rest on every copy (0 none)

@@ -800,6 +800,12 @@ void EnterLockstep(std::int64_t join) {
     if (TakesState() && g_catch.star_join && g_catch.star_join_at >= 0 && g_link.adaptive) {
         g_link.delay = std::max(g_link.delay, g_link.join_delay);
     }
+    // coop-joindelay (Jep 12-03, a 10% loss link): a pair's first tick of each copy's own pads is J and the input delay, so both must start from one delay: the
+    // one the link began at. A copy whose delay had grown on the ticks before its catch-up made its first pad 3 ticks later than the other one waited for:
+    // both stood for good. It grows again from here (AdaptDelay). DC_NETPLAY_MUTATE=join_delay_own (twin): each copy's own, as before.
+    if (!g_catch.star_join && !NetplayMutated("join_delay_own")) {
+        g_link.delay = g_link.begun_delay;
+    }
     g_link.first_delay = join + g_link.delay;
     SlackReset(); // coop-inputdelay2: a join's lockstep
     g_link.script_delay = g_link.delay;

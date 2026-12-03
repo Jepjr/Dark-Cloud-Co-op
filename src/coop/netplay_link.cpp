@@ -448,6 +448,7 @@ bool Begin(const NetplayHello &mine) {
         std::fprintf(stderr, "netplay: input delay %d ticks, the host's\n", LinkPeer().peer_hello.delay);
         g_link.delay = LinkPeer().peer_hello.delay;
     }
+    g_link.begun_delay = g_link.delay;
 
     // A host recording alone (game.netplay_catchup) keeps its tick and its pads' routing and plays on; the joiner catches
     // up to it (Catch). The no_catchup mutation keeps the quiet resync instead. A coop-worlds merge at a dungeon's entrance
