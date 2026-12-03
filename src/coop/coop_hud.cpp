@@ -1184,21 +1184,11 @@ void CoopCharaWheelMark(int chara, float x, float y, int alpha) {
     // players 1-6: the game's player (ResidentPlayer; player 1 with none named) by the game's own member, each other player by its own
     // body. It was "1P" on the game's member and the pair partner's number on the body in its scope: a copy split off (player 3 apart,
     // the game's player itself) read its own slot as the partner's body (the scope lint's "resident's body read in its own scope"), and
-    // a group led by player 2 marked her "1P". DC_COOP_MUTATE=wheel_marks_pair (twin): as before.
+    // a group led by player 2 marked her "1P". (Its twin wheel_marks_pair went with coop-onepath S5.)
     char        number[3] = {0, 'P', 0};
     const char *mark = nullptr;
 
-    if (Mutated("wheel_marks_pair")) {
-        if (UserStatus == nullptr) {
-            return;
-        }
-        // (R3 S5: the second mark is the pair partner's, by its number, read in its scope: slot 1's "2P" outside any before)
-        const int partner = NetplayPairPartner();
-        BodyScope pair(PlayerSlot(partner));
-
-        number[0] = (char) ('0' + partner);
-        mark = chara == UserStatus->cur_chara ? "1P" : CurBody().visible && chara == CurBody().loaded_chara ? number : nullptr;
-    } else if (const int holder = WheelMarkHolder(chara); holder >= 1) {
+    if (const int holder = WheelMarkHolder(chara); holder >= 1) {
         number[0] = (char) ('0' + holder);
         mark = number;
     }
@@ -1275,9 +1265,10 @@ bool CoopMiniMapOtherColour(unsigned char *red, unsigned char *green, unsigned c
 // minimap_partner_slot: player 2 taken as the pair partner, as before (player 3 the pair partner: no arrow).
 bool CoopMiniMapBody(int slot, float *pos, float *yaw) {
     const int player = slot + 1;
-    const int pair = Mutated("minimap_partner_slot") ? 2 : NetplayPairPartner(); // (NetplaySeatPlays leaves the pair partner out)
+    const coop::MaybePlayer who = coop::PlayerFromWire(player);
+    const bool              plays = Mutated("minimap_partner_slot") ? player == 2 || NetplaySeatPlays(who) : NetplayJoinerPlays(who); // (coop-onepath S1)
 
-    if (!Enabled() || slot < 1 || slot >= coop::kMaxPlayers || (player != pair && !NetplaySeatPlays(coop::PlayerFromWire(player))) || Mutated("minimap") ||
+    if (!Enabled() || slot < 1 || slot >= coop::kMaxPlayers || !plays || Mutated("minimap") ||
         Mutated("maparrows")) {
         return false;
     }

@@ -1099,6 +1099,21 @@ void StarJoinStart(int k) {
     // the join: the stand, as today (kCmdSeatStand). DC_NETPLAY_MUTATE=star_back_cut_stands (twin): the stand always, as before.
     sj.cut = cut;
     g_link.star_hello.cut_walk = sj.cut ? (std::uint8_t) p : 0;
+    // onepath S7d D2a: under DC_NETPLAY_PAIR_STAR a player back on a floor in this copy's entrance window (this copy the lead, its presence the
+    // walker: the pair's coop-entrwin word) walks in from its entrance's start at J on every copy, as the pair's link plays it at its lockstep
+    // (EnterLockstep's EntranceWalkStart). The star join dropped the word (entrance_walk 0, the joiner's star_back_link): with the switch on the
+    // host's H5 join into its group of one played his walk-in on neither copy while her copy ran its together opening alone, OUT OF SYNC at tick
+    // 600 in test_entrance DCO-56. DC_WORLDS_MUTATE=pair_star_h5_cut (twin): no walk, as before.
+    // (who walks: the walker's live word, its presence in this copy's row of it, read as the window's lead: the joiner's linked Hello is the
+    // link's old one, walk_in 0 in it)
+    const int walker_gap = back && NetplayPairStar() && mode == GAME_MODE_DUNGEON ? CoopWorldsWalkerGap(p) : -1;
+
+    sj.entrance_walk = walker_gap >= 0 && !CoopWorldsMutated("entrance_window_off") && !CoopWorldsMutated("pair_star_h5_cut");
+    sj.entrance_gap = sj.entrance_walk ? walker_gap : -1;
+    if (sj.entrance_walk) {
+        std::fprintf(stderr, "netplay: star: player %d comes back as a walker in this copy's entrance window (gap %d): it walks in from its start at J\n", p,
+                     sj.entrance_gap);
+    }
     if (sj.cut) {
         std::fprintf(stderr, "netplay: star: player %d comes back on the floor while its own arrival plays: it walks on from where its screen was, at J\n", p);
     }
@@ -1369,6 +1384,9 @@ bool StarJoinMembersPlaced(const NetCommand &command, std::int64_t frame) {
     for (StarJoin &sj : g_sjs) {
         if (sj.on && sj.members_asked && sj.join < 0 && sj.player == own) {
             sj.join = frame + 1;
+            if (sj.peer >= 0 && sj.peer < kNetSocketPeers && g_link.player.host() && g_link.peers[sj.peer].player.has()) {
+                g_link.sums_from[g_link.peers[sj.peer].player.get().slot()] = sj.join; // (onepath H6: its sums before J were another lockstep's)
+            }
             std::fprintf(stderr, "netplay: star: player %d linked (peer %d, session %08x): it joins the lockstep at tick %lld by catch-up, the host's command on "
                                  "its frame %lld, its own pads from tick %lld [link tick %lld]\n",
                          sj.player, sj.peer, sj.peer >= 0 ? (unsigned) g_link.peers[sj.peer].peer_hello.session : 0u, (long long) sj.join, (long long) frame,
@@ -1452,6 +1470,25 @@ void StarJoinServe() {
         std::fprintf(stderr, "netplay: star: player 1 is back in the host-less group's zone: this copy (player %d, its leader) serves its join [link tick %lld]\n",
                      g_link.player.n(), (long long) g_link.tick);
     }
+    // onepath H6 (Jep 12-03): the host: its host-less group arrived where this copy was first (CoopWorldsGroupBackReady). The group is the
+    // arriver (s11), so the host serves each of its players back into its own lockstep by its state, as a player back into its group (4g):
+    // the link stays up (no Close, no relink), each player's copy leaves the group as its catch-up begins, the host plays on.
+    if (g_link.player.host() && g_link.hostless != 0 && !StarJoinAny() && !g_catch.active && MembersNextFrom() < 0 && CoopWorldsGroupBackReady()) {
+        const std::uint8_t group = g_link.hostless;
+
+        std::fprintf(stderr, "netplay: star: the host-less group (%02x) arrived where this copy (player 1) was first: it serves each of its players back "
+                             "into its own lockstep [link tick %lld]\n", (unsigned) group, (long long) g_link.tick);
+        g_link.hostless = 0;
+        g_link.star_left |= group;
+        for (int k = 0; k < kNetSocketPeers; k++) {
+            if (g_link.peers[k].player.has() && (group & CopyBit(g_link.peers[k].player)) != 0) {
+                g_sjs[k].want = true;
+                g_sjs[k].back = true;
+                g_link.sums_from[g_link.peers[k].player.get().slot()] = INT64_MAX; // (its sums are its group's till its J)
+            }
+        }
+        CoopWorldsGroupBackServed(g_link.tick);
+    }
     StarQueueNext();
     if (g_joinload.sending && g_joinload.to_peer > 0) { // (a join-as-load to a joiner past player 2, beside the lockstep)
         PeerScope load_peer(g_joinload.to_peer);
@@ -1498,6 +1535,7 @@ void StarJoinServeOne(StarJoin &sj) {
     bool        test_state_set = false;
     int         walk_from = -1; // (coop-samewalk: the cut arrival's record tick, its word queued once out of the join's scope)
     bool        stand_now = false; // (coop-gatewalk: a held stand due at J, queued with it, out of the join's scope)
+    bool        entrance_walk = false; // (onepath S7d D2a: a walker's entrance from its start at J, queued with it, out of the join's scope)
     {
     CatchScope scope(*sj.ctx);
 
@@ -1607,6 +1645,7 @@ void StarJoinServeOne(StarJoin &sj) {
             }
             // (its word, said with each of its catch-up's: SayCaught; 0, its arrival over by the state set: the stand, as before)
             walk_from = sj.cut && g_catch.entrance_shown > 0 ? g_catch.entrance_shown : -1;
+            entrance_walk = sj.entrance_walk; // (onepath S7d D2a: queued below, out of the join's scope, as the cut's walk)
             // (coop-gatewalk: a held stand goes now when its arrival was over by the state set (its word 0); walking on from its word, none)
             if (sj.stand_held) {
                 sj.stand_held = false;
@@ -1639,6 +1678,17 @@ void StarJoinServeOne(StarJoin &sj) {
         NetplayQueueCommand(sj.stand);
         std::fprintf(stderr, "netplay: star: player %d's arrival was over by the state set: it stands as its own copy had it (its held stand) [link tick %lld]\n",
                      sj.player, (long long) tick);
+    }
+    if (entrance_walk) {
+        NetCommand command;
+
+        command.kind = kCmdArrivalWalk;
+        command.a = (std::uint8_t) sj.player;
+        command.b = (std::uint16_t) (0x8000 | CopyBit(g_link.player)); // (the entrance form: the lead, this copy's bit)
+        command.c = (std::uint32_t) (sj.entrance_gap < 0 ? 255 : sj.entrance_gap);
+        NetplayQueueCommand(command);
+        std::fprintf(stderr, "netplay: star: player %d's entrance walks in from its start on every copy (the join's J %lld) [link tick %lld]\n", sj.player,
+                     (long long) sj.join, (long long) tick);
     }
     if (walk_from >= 0) {
         NetCommand command;

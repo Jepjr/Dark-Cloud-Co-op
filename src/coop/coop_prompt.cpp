@@ -1,6 +1,7 @@
 #include "coop/game_ns.hpp"
 #include "coop/coop.hpp"
 #include "coop/coop_audio.hpp" // coop-menuse
+#include "coop/coop_camera.hpp" // coop-onepath S5: BesidePlayer
 #include "coop/coop_prompt.hpp"
 #include "coop/netplay.hpp"
 #include "coop/netplay_cmd.hpp" // coop-wave2: kCmdQuestion
@@ -209,10 +210,13 @@ InputPadState Pad(int port) {
     // coop-charaswap (Jep's 2026-10-28 run): each player answers with their own pad. Port 1 as the link routes it is the
     // menu owner's, so while her menu was open her Cross answered the swap she had just asked of player 1.
     // DC_COOP_MUTATE=promptpad (twin): the routed port, as before.
-    if (!Mutated("promptpad") && NetplayPlayerPad(coop::PlayerFromWire(port + 1), linked)) {
+    const coop::MaybePlayer player = coop::PlayerFromWire(port + 1); // (port p is player p + 1)
+
+    if (!Mutated("promptpad") && NetplayPlayerPad(player, linked)) {
         return linked;
     }
-    return NetplayPad(port, linked) ? linked : InputGetPad(port);
+    // (coop-onepath S5: a joiner's pad by its player, NetplayJoinerPad; port 0 the game's)
+    return (port == 0 ? NetplayPad(0, linked) : NetplayJoinerPad(player, linked)) ? linked : InputGetPad(port);
 }
 
 // While the player is asked, the game reads none of its buttons (Cross would swing); it answers
@@ -262,8 +266,8 @@ bool EndQuestionApart(const char *where) {
     if (!g_prompt.active || !CoopWorldsApart() || Mutated("swap_survives_split")) {
         return false;
     }
-    std::fprintf(stderr, "coop: swap question ended: the copies went apart (player %d asked player %d for %d; %s, link tick %lld; the partner body's member here %d)\n",
-                 g_prompt.asker + 1, AskedOf(), g_prompt.wanted, where, (long long) NetplayLinkTick(), CurBody().loaded_chara);
+    std::fprintf(stderr, "coop: swap question ended: the copies went apart (player %d asked player %d for %d; %s, link tick %lld; the asked player's member %d)\n",
+                 g_prompt.asker + 1, AskedOf(), g_prompt.wanted, where, (long long) NetplayLinkTick(), Member(AskedOf() - 1));
     Close();
     g_prompt = Prompt{};
     return true;
@@ -445,6 +449,12 @@ void MemberRestoreTick() {
     if (!g_member_restore_due || UserStatus == nullptr || !CoopPlainPlay() || BtEventMode != 0) {
         return;
     }
+    // onepath S7d D2a: player 1 taken back into a group in its leader's floor scene: the scene's handover (SceneHandoverTick) makes him the
+    // game's player first, then his kept member is the floor's (the leader's was restored for two ticks, Xiao then Toan in the globals: her
+    // copy changed a member of its own inside the merge). DC_WORLDS_MUTATE=resident_waits_event (twin, coop_worlds): as before.
+    if (CoopWorldsGroupHandoverDue()) {
+        return;
+    }
     g_member_restore_due = false;
 
     const int index = GamePlayerIndex(); // (coop-p12sweep2: the game's player's, a group's leader's too; apart player 1's copy alone)
@@ -599,8 +609,6 @@ void Trade() {
             std::fprintf(stderr, "coop: town trade dropped: members %d and %d\n", ma, mb);
             return;
         }
-        BodyScope partner_body(PlayerSlot(2)); // (R3 S11, by number: player 2's pick is her body's record (SetPick(1)): the members' fold's)
-
         (a == 1 ? SetPick(1, mb, MemberWhy::kTrade) : SetMember(a, mb, MemberWhy::kTrade));
         (b == 1 ? SetPick(1, ma, MemberWhy::kTrade) : SetMember(b, ma, MemberWhy::kTrade));
         std::fprintf(stderr, "coop-allies: town trade: player %d plays %d (%s), player %d plays %d (%s) at link tick %lld\n", a + 1, Member(a), kNames[Member(a)], b + 1,
@@ -620,12 +628,14 @@ void Trade() {
                      kNames[Member(1)], (long long) NetplayLinkTick());
         return;
     }
-    BodyScope partner_body(PlayerSlot(2)); // (R3 S11, by number: player 2's pick is her body's record (SetPick(1)): the members' fold's // (coop-six6: the partner's pick is its body's, whatever a caller has in scope))
+    const int a = g_prompt.asker, b = AskedOf() - 1;
 
-    if (const int a = g_prompt.asker, b = AskedOf() - 1; !((a == 0 && b == 1) || (a == 1 && b == 0))) {
+    if (!((a == 0 && b == 1) || (a == 1 && b == 0))) {
         TradeAmong(a, b); // coop-six6: a trade with or between players 3-6
         return;
     }
+    // (the two by index, players 1 and 2: the other's body in its scope, its slot its index; coop-onepath S5: was PlayerSlot(2) for every trade)
+    BodyScope partner_body(std::max(a, b));
     int player = UserStatus->cur_chara;
     int partner = CurBody().loaded_chara;
 
@@ -677,13 +687,7 @@ bool PromptTradeForTest() {
 }
 
 int PromptTradeHolder(int chara, int except) {
-    BodyScope partner_body(PlayerSlot(2)); // (R3 S11, by number: player 2's pick is her body's record (SetPick(1)): the members' fold's)
-
-    return TradeHolder(chara, except);
-}
-
-bool PromptAsksPartner() {
-    return g_prompt.active && AskedOf() == 2; // (coop-six6: the player asked, by number; with two players asker 0's question)
+    return TradeHolder(chara, except); // (coop-onepath S5: the members' word and the bodies by number; no scope, it opened player 2's)
 }
 
 // coop-lintdown (Jep 11-23, same rules for everyone): whether a question waits for this player's answer (any of 1-6).
@@ -1296,9 +1300,7 @@ void StepStarTrade() {
 } // namespace
 
 void PromptApartTradeTick() {
-    BodyScope two(PlayerSlot(2)); // (R3 lane D, Jep 11-28: the apart trade is player 1's and player 2's, her body slot 1, as always read; the star trade its own)
-
-    StepApartTrade();
+    StepApartTrade(); // (coop-onepath S5: no scope around them, each reads in its own; it was player 2's slot, as always read)
     StepStarTrade(); // coop-six wave 4 (4g)
     StepHostlessAsk(); // coop-six wave 4 (the host-less group, b1)
 
@@ -1314,6 +1316,8 @@ void PromptApartTradeTick() {
     static bool       apart_said = false;
 
     if (apart_ask && !apart_said && CoopWorldsApart()) {
+        BodyScope beside(coop::BesidePlayer().slot()); // (coop-onepath S5: the other body, BesidePlayer's; it read player 2's slot outside any scope)
+
         apart_said = true;
         std::fprintf(stderr, "coop-test: apart ask: apart here (player %d's copy, task %d, partner member %d, choice %d)\n", coop::LinkPlayer().n(),
                      (int) gameTask, !ScopeIsResident() ? CurBody().loaded_chara : UserStatus != nullptr ? (int) UserStatus->cur_chara : -1, CurOwn().choice); // (R3 S11, Jep 11-29: the game's player's own slot is no body: its member the game's)
@@ -1557,16 +1561,16 @@ bool SwapSameZone() {
 // player plays now goes the way the Characters page's does (MenuCharaChange): a trade asked for, apart across zones (AskSwap), the
 // player's member kept. The knocked-out menu (mode 1, his life gone) takes no other player's member: refused. DC_COOP_MUTATE=
 // wheel_apart_plain (twin): the game's own pick, as before.
-int CharaWheelPick(int chara, int knocked_out) {
-    BodyScope two(PlayerSlot(2)); // (R3 lane D, Jep 11-28: the recipe's pick, out of any scope: player 2's body, slot 1, as always read)
+static bool MembersOtherHold(int chara); // (below)
 
+int CharaWheelPick(int chara, int knocked_out) {
     if (!Enabled() || UserStatus == nullptr || chara < 0 || chara > 5 || chara == UserStatus->cur_chara) {
         return 0;
     }
     const bool apart = CoopWorldsApart();
-    const int  other = apart ? ApartOtherMember() : CurBody().loaded_chara;
 
-    if (other < 0 || chara != other) {
+    // (coop-onepath S5: together, any other player's member by the members' word, MembersOtherHold; it was player 2's body by number)
+    if (apart ? chara != ApartOtherMember() : !MembersOtherHold(chara)) {
         return 0;
     }
     if (Mutated("wheel_apart_plain")) {
@@ -1590,8 +1594,7 @@ void AskSwap(int asker, int wanted, int spot) {
     if (wanted < 0 || wanted > 5 || asker < 0 || asker >= kMaxPlayers) {
         return;
     }
-    // (R3 S11: player 2 by number) player 2's pick is her body's record (SetPick(1)): the members' fold's
-    BodyScope partner_body(PlayerSlot(2)); // (coop-six6: asked from a body's own step, a ring of players 3-6: the partner's rows by its slot)
+    // (coop-onepath S5: no scope here: the members' word and the bodies by number; it opened player 2's slot, as always read)
     // coop-swapcombo part 2: apart, the ask goes to the other copy as a trade across zones (ApartAsk, above). Before it (Jep's rc1
     // playtest: an ask while apart held his world a while, nobody was asked and it ran out), the stopgap refused it with a notice:
     // DC_COOP_MUTATE=apart_trade_refused (the trade rows' twin) is that. (coop-rc2: the stopgap row's twin apart_ask_held went
@@ -1976,24 +1979,6 @@ int PageOwnMember() {
     return own >= 0 && !Mutated("page_keeps_stale") ? own : g_player_chara;
 }
 
-// swapfix: another player than the page's holds chara: by the members' word, every player 1-6 (apart: what this copy heard of them), or
-// the partner body loaded here. DC_COOP_MUTATE=page_keeps_stale (twin): the partner body alone, as before.
-bool PageOtherHolds(int chara) {
-    if (CurBody().loaded_chara >= 0 && chara == CurBody().loaded_chara) {
-        return true;
-    }
-    if (Mutated("page_keeps_stale")) {
-        return false;
-    }
-    const int self = GamePlayerIndex();
-
-    for (int q = 0; q < kMaxPlayers; q++) {
-        if (q != self && Member(q) == chara) {
-            return true;
-        }
-    }
-    return false;
-}
 } // namespace
 
 // coop-p12sweep3 (the class "the other player is player 2's"): it asked player 2's body first (PageOtherHolds' loaded member, in slot 1's scope),
@@ -2001,7 +1986,7 @@ bool PageOtherHolds(int chara) {
 // outside one the members' word already names player 2's member; but with player 2 the game's player (a group's leader, a story taker) slot 1
 // is the game's player's hidden record, still loaded with the member it held before (player 1's, as he left): read as a body (the runtime
 // lint's "resident's body"), a pick of that member, free since, was asked of nobody and left undone. Now the members' word alone, every other
-// player but the game's (GamePlayerIndex, the resident's together). DC_COOP_MUTATE=menu_asks_slot_two (twin): player 2's body first, as before.
+// player but the game's (GamePlayerIndex, the resident's together). (Its twin menu_asks_slot_two, player 2's body first, went with coop-onepath S5.)
 static bool MembersOtherHold(int chara) {
     const int self = GamePlayerIndex();
 
@@ -2014,21 +1999,7 @@ static bool MembersOtherHold(int chara) {
 }
 
 bool MenuCharaAsks(int chara) {
-    if (!Mutated("menu_asks_slot_two")) {
-        if (!Enabled() || UserStatus == nullptr || chara < 0 || chara > 5 || Mutated("menu_takes_partner") || !MembersOtherHold(chara)) {
-            return false;
-        }
-        std::fprintf(stderr, "coop: the menu's Cross on the other player's member %d leaves the player's member %d in place\n", chara,
-                     (int) UserStatus->cur_chara);
-        return true;
-    }
-    BodyScope two(PlayerSlot(2)); // (the twin: player 2's body, slot 1, as it read)
-    // (her menu's view has her member in place, so her picks never name it)
-    // swapfix (Jep's v0.3 playtest 11-28: "it doesn't prompt the other player, it just shows it as having swapped"): any other player's
-    // member by the members' word (PageOtherHolds: apart too, where no partner body is loaded here, and players 3-6), not only the partner
-    // body loaded on this copy: apart the Allies page's Cross wrote cur_chara = the wanted member (battlemenu's *active), so the load's ask
-    // saw it as no change and the wheel, the lobby card and the voice set took the member while the body, weapon and member stayed.
-    if (!Enabled() || UserStatus == nullptr || chara < 0 || chara > 5 || Mutated("menu_takes_partner") || !PageOtherHolds(chara)) {
+    if (!Enabled() || UserStatus == nullptr || chara < 0 || chara > 5 || Mutated("menu_takes_partner") || !MembersOtherHold(chara)) {
         return false;
     }
     std::fprintf(stderr, "coop: the menu's Cross on the other player's member %d leaves the player's member %d in place\n", chara,
@@ -2226,7 +2197,7 @@ int TownAlliesPick(int chara) {
         return -1;
     }
     // (a local menu's pick goes to every copy as a command, applied on one tick: ApplyPick -> TownAlliesApply)
-    if (FullMenuLocalPick(player.n(), chara)) {
+    if (FullMenuLocalPick(player, chara)) {
         return 1;
     }
     TownAlliesApply(player, chara);
@@ -2312,29 +2283,37 @@ int MenuCharaChangeTaken(int wanted) {
         return -1;
     }
 
-    // coop-six5 M5: a pick in player 3-6's own local menu goes to every copy as a command (FullMenuLocalPick: the menu's owner's alone),
-    // applied there by ApplyPick; nothing changes here. DC_COOP_MUTATE=pick_partner_only (twin): not sent, as before.
-    for (int p = 3; p <= kMaxPlayers && Enabled() && !Mutated("pick_partner_only"); p++) {
-        if (FullMenuLocalPick(p, wanted)) {
+    // coop-six5 M5: a pick in player 2-6's own local menu goes to every copy as a command (FullMenuLocalPick: the menu's owner's alone),
+    // applied there by ApplyPick; nothing changes here but the page's member, kept. (coop-onepath S5: one loop for players 2-6; player 2's
+    // was its own line below, the page's member put back, and players 3-6's twin pick_partner_only went.)
+    for (coop::PlayerNum p : coop::Joiners()) {
+        if (Enabled() && FullMenuLocalPick(p, wanted)) {
+            if (UserStatus != nullptr && player >= 0) {
+                UserStatus->cur_chara = (s8) player;
+            }
             return -1;
         }
     }
 
-    // (R3 lane D, Jep 11-28: the menu is retail's, his page's, run by the game outside any scope: "the partner's" member below is
-    // player 2's body record, slot 1, the one it always read; players 3-6's are TradeHolder's.)
-    const Partner &two = g_bodies[PlayerSlot(2)];
+    // (coop-onepath S5: with another player's body loaded here, any joiner's, the asks below: it read player 2's body by number, so with
+    // nobody seated 2 none of them ran)
+    bool others = false;
 
-    if (!Enabled() || two.loaded_chara < 0 || player < 0) {
+    for (coop::PlayerNum p : coop::Joiners()) {
+        others = others || g_bodies[p.slot()].loaded_chara >= 0;
+    }
+    if (!Enabled() || !others || player < 0) {
         return wanted;
     }
 
-    // coop-localmenu 3c: her local menu's pick, or his of a member another player holds, goes to every copy as a command
-    // (FullMenuLocalPick). coop-sametrade (Jep 11-24, same rules for everyone): his of any other player's member (2-6), not player 2's
-    // alone: a member players 3-6 held was asked from his local menu on his copy alone (AskSwap below), the question open on one copy.
-    // DC_COOP_MUTATE=pick_seat_holder_here (twin): asked here, as before.
-    const bool other_holds = wanted != player && (wanted == two.loaded_chara || (TradeHolder(wanted, 0) >= 2 && !Mutated("pick_seat_holder_here")));
+    // coop-localmenu 3c: his pick of a member another player holds goes to every copy as a command (FullMenuLocalPick). coop-sametrade
+    // (Jep 11-24, same rules for everyone): his of any other player's member (2-6), not player 2's alone: a member players 3-6 held was
+    // asked from his local menu on his copy alone (AskSwap below), the question open on one copy. DC_COOP_MUTATE=pick_seat_holder_here
+    // (twin): asked here, as before. (coop-onepath S5: the holder by the members' word, TradeHolder, player 2 as any other.)
+    const int  holder = wanted != player ? TradeHolder(wanted, 0) : -1;
+    const bool other_holds = holder >= 1 && !(holder >= 2 && Mutated("pick_seat_holder_here"));
 
-    if (FullMenuLocalPick(2, wanted) || (other_holds && FullMenuLocalPick(1, wanted))) {
+    if (other_holds && FullMenuLocalPick(coop::kHost, wanted)) {
         UserStatus->cur_chara = (s8) player;
         return -1;
     }
@@ -2342,16 +2321,12 @@ int MenuCharaChangeTaken(int wanted) {
     // (coop-wave2: "the menus player 2 holds" (menu_owner 2, her claim of retail's menu) are retired: her menu is her own local one,
     // whose pick is FullMenuLocalPick's above.)
 
-    if (wanted == two.loaded_chara && !Mutated("samechara")) {
+    // One another player plays is asked for of them (the page keeps his member meanwhile). DC_COOP_MUTATE=samechara (twin): player 2's
+    // member taken plainly, as before.
+    if (holder >= (Mutated("samechara") ? 2 : 1)) {
         UserStatus->cur_chara = (s8) player;
         AskSwap(0, wanted);
-        std::printf("coop: 1P's menu asks for the partner's %d; the player stays %d\n", wanted, player);
-        return -1;
-    }
-    // coop-six6: one player 3-6 plays is asked for of them, as the partner's is (the page keeps his member meanwhile).
-    if (wanted != player && TradeHolder(wanted, 0) >= 2) {
-        UserStatus->cur_chara = (s8) player;
-        AskSwap(0, wanted);
+        std::printf("coop: 1P's menu asks for player %d's %d; the player stays %d\n", holder + 1, wanted, player);
         return -1;
     }
 

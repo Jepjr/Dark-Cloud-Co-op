@@ -646,11 +646,12 @@ __attribute__((noinline)) PlayerOwn &UnscopedOwn() {
     return g_no_own;
 }
 
-// R3 S12: the per-body tables' index outside any scope (CurSlot(): her camera, voice, wheel ... by slot): said once as a body read is;
-// slot 1 still, a table's index, not a record (no read of a body's own fields goes through it).
+// R3 S12: the per-body tables' index outside any scope (CurSlot(): her camera, voice, wheel ... by slot): said once as a body read is; a
+// table's index, not a record (no read of a body's own fields goes through it). coop-onepath S2: the slot beside the game's player
+// (StepBesideSlot), as the floor's step's own scope; it was player 2's by number.
 __attribute__((noinline)) int UnscopedSlot() {
     SayUnscoped("body", __builtin_return_address(0));
-    return PlayerSlot(2);
+    return StepBesideSlot();
 }
 
 __attribute__((noinline)) Partner &UnscopedBody() {
@@ -1323,53 +1324,51 @@ void MonsterWalkLog(float before, float after, const float *step) {
                  reach, now, deepest, deeper, at_body);
 }
 
-// coop-six6 (wave 6 #6): whether a body stands on this floor for the others' walls and keep-apart. The partner body's draw mark is cleared
-// at the start of her step, before players 3-6 step (StepSeatBodies), so it read "gone" all through their walks: they walked through her
-// and never kept apart from her. Hers is what it was as her step began (one tick old at most, alike on every copy); the others' their own.
-// DC_COOP_MUTATE=wall_partner_only (twin): the draw mark alone, as before.
-bool g_partner_shown = false;
-COOP_SHARED(g_partner_shown);
+// coop-six6 (wave 6 #6): whether a body stands on this floor for the others' walls and keep-apart. A body's draw mark is cleared as the
+// floor's step begins, before the bodies step, so one stepped later read "gone" to those before it: they walked through it and never kept
+// apart from it. Each is what it was as the tick began (one tick old at most, alike on every copy) till its own step shows it again.
+// DC_COOP_MUTATE=wall_partner_only (twin): the draw mark alone, as before. (coop-onepath S2: every body's; it was the pair partner's alone.)
+// Written on every floor tick before any read of it (CoopStep), so a copy's own: no state set carries it.
+bool g_shown_at_start[kMaxPlayers] = {};
+COOP_LOCAL(g_shown_at_start, "coop-onepath S2: each body's shown mark as the floor's tick began, written each floor tick before its reads");
 
 } // namespace
 
-// coop-sixlintdown: the partner body (player 2's) steps whenever the floor or town has a second player (its own checks inside its step:
-// presence, apart); players 3-6's while their copies are in this lockstep (NetplaySeatPlays: its 3-6 boundary is the star catch-up's,
-// review-1123-fold-fable).
+// coop-sixlintdown (Jep 11-24, same rules for everyone): whether body slot plays here. coop-onepath S2: one rule for every joiner 2-6,
+// NetplayJoinerPlays (it was the pair partner's "whenever linked" beside the seats' copies); player 1's slot while his walk-in is a walker of
+// her scene's (EntranceWalkByPartner: his body stepped and drawn in his own slot).
 bool coop::BodySlotPlays(int slot) {
-    // (coop-stayer36c, same rules: the pair partner's body, whoever it is (coop-stayer36b3's NetplayPairPartner); every other player's by the copies)
-    // (coop-starleave: the pair partner's body while its copy is in the set: a leaver's goes, as a seat's)
-    return (slot == BodySlotOf(PairStepPlayer()) && (PairStepPlayer() != NetplayPairPartner() || NetplayPairPartnerIn())) ||
-           NetplaySeatPlays(coop::PlayerFromWire(slot + 1)); // (R3 S11: player 1's walker of her walk-in too)
+    const coop::MaybePlayer player = coop::PlayerFromWire(slot + 1);
+
+    return player == coop::kHost ? EntranceWalkByPartner() : NetplayJoinerPlays(player);
 }
 
 // coop-stayer36c: a player's body plays here: player 1, the pair partner (player 2 unless another linked first) or a seat in the copies.
 bool coop::PlayerBodyPlays(int player) {
-    return player == 1 || (player == NetplayPairPartner() && NetplayPairPartnerIn()) || NetplaySeatPlays(coop::PlayerFromWire(player)); // (coop-starleave)
+    return player == 1 || NetplayJoinerPlays(coop::PlayerFromWire(player)); // (coop-onepath S1: one rule for every joiner)
 }
 
-// coop-stayer36c: the body a stayer merge's handover makes "the partner": a joiner's copy its own player's (the stayer is this copy), the host
-// the pair partner's (the same body: the stayer is the pair partner). It was slot 1 on every copy: player 3 staying, its handover (a floor's
-// roles swap, a carried event's end) wrote player 2's body on the host and its own on its copy.
-// R3 S11 (Jep 11-29): the pair's player whose body the floor's step and draw step: the pair partner, or player 1 while his walk-in is a
-// walker of her scene's (coop-entrwin, EntranceWalkByPartner: her member the game's player till her scene's end, his a body). His walker
-// was stepped and drawn in the pair partner's slot by number, player 2's (her own, while she is the game's player): his body in her
-// record, the runtime lint's "resident's body". Now in his own slot (0: its own blocks, BodyBlockPair). DC_COOP_MUTATE=walker_partner_slot
-// (twin): the pair partner's slot, as before.
+// coop-stayer36c: the body a stayer merge's handover makes "the partner": a joiner's copy its own player's, the host the body beside him
+// (StepBesideSlot). coop-onepath S2: the step's slot and this were the pair partner's (NetplayPairPartner); kept by these names till their
+// callers in other files move (coop_audio, coop_menu, coop_town, coop_worlds: the integrator's merge), then gone.
 int coop::PairStepPlayer() {
-    return EntranceWalkByPartner() && !Mutated("walker_partner_slot") ? 1 : NetplayPairPartner();
+    return StepBesideSlot() + 1;
 }
 
 int coop::PairBodySlot() {
-    const int local = coop::LinkPlayer().n();
+    return OwnOrBesideSlot();
+}
 
-    return BodySlotOf(local >= 2 && local <= kMaxPlayers ? local : NetplayPairPartner());
+int coop::OwnOrBesideSlot() {
+    const coop::MaybePlayer local = coop::LinkPlayer();
+
+    return local.joiner() ? local.get().slot() : StepBesideSlot();
 }
 
 bool coop::BodyStands(int slot) {
     const Partner &body = g_bodies[slot];
 
-    // (R3 S11: player 2 by number) player 2's body is shown by her own step's flag (g_partner_shown, set before her step: the floor's step runs hers first)
-    return body.chara != nullptr && (body.visible || (slot == PlayerSlot(2) && g_partner_shown && !Mutated("wall_partner_only")));
+    return body.chara != nullptr && (body.visible || (slot >= 0 && slot < kMaxPlayers && g_shown_at_start[slot] && !Mutated("wall_partner_only")));
 }
 
 namespace {
@@ -1435,7 +1434,9 @@ void Walk() {
     }
     // Linked copies (game.netplay) both read the second player's pad as the two agreed on it.
     InputPadState linked;
-    InputPadState        pad = !partner_body ? (NetplayPlayerPad(coop::PlayerFromWire(me), linked) ? linked : InputPadState{}) : NetplayPad(1, linked) ? linked : InputGetPad(1);
+    // (coop-onepath S3: every walker's lane, one read for players 2-6 (its own menu's, presentation's and scene's holds are the routing's);
+    // with no link, its own controller at the couch's input edge. Player 2 read the routing's port 1, players 3-6 their bare agreed pads.)
+    InputPadState        pad = NetplayJoinerPad(coop::BodyPlayerNo(), linked) ? linked : NetplayCouchPad(coop::BodyPlayerNo());
     bool                 menu = partner_body && MenuHoldsPartner(pad); // coop-menus: P2's overlay holds the partner
     // coop-six6: a question that holds players 3-6 (the trade question asking or asked: CoopWorldsQuestionHolds) holds their body as it
     // holds hers (MenuHoldsPartner): it stands, its combat let go. DC_COOP_MUTATE=trade_two_only (twin): never.
@@ -2596,51 +2597,83 @@ namespace {
 // cloth (Goro's cape hangs from it, as the game steps the player's each tick: CharaMain.ClothStep), shown or not, then its first-person hand.
 // The seats' step had only the first three: a seat opening a chest stood its frame 10 in front of the box (the opening carried it out to 19,
 // coop-openpos), a seat's cape was never stepped (a flat square on Goro's back, as the partner's was before coop-party) and its view's hand
-// never moved. The cloth is draw-only (no tick reads it). DC_COOP_MUTATE=seat_model_partner_only (twin): the seats' old three; =cloth: no
-// body's cloth stepped (the partner's old twin).
+// never moved. The cloth is draw-only (no tick reads it). DC_COOP_MUTATE=cloth (twin): no body's cloth stepped.
 void StepBodyModel(int player, bool shown) {
     CCharacter   *body = CurBody().chara;
-    const bool    seat_old = player != NetplayPairPartner() && Mutated("seat_model_partner_only");
     sceVu0FVECTOR rotation;
     sceVu0FVECTOR place;
 
     body->frame->GetRotation(rotation);
-    if (seat_old) {
-        sceVu0CopyVector(place, CurBody().pos);
-    } else {
-        PartnerFramePlace(place); // coop-openpos: on the box while it opens a chest
-    }
+    PartnerFramePlace(place); // coop-openpos: on the box while it opens a chest
     body->SetPosition(place);
     body->SetRotation(rotation[0], rotation[1], rotation[2]);
     SpotJumpPoseFor(player, body); // coop-xiaogap2, coop-six6: its jump at a character spot (a Xiao gap), its real motion (every copy)
     body->Step();
     body->ShadowStep();
-    if (!seat_old && !Mutated("cloth")) {
+    if (!Mutated("cloth")) {
         body->ClothStep(0);
     }
     CurBody().visible = shown;
-    if (!seat_old) {
-        PartnerHandStep(); // coop-p2eyehand (after visible: its view needs it shown)
-    }
+    PartnerHandStep(); // coop-p2eyehand (after visible: its view needs it shown)
 }
 
 // coop-pairdesync: the seat whose copy comes into the lockstep this step (its body loads afresh on every copy: StepSeatBodies), else 0
-int g_seat_enters = 0;
-COOP_LOCAL(g_seat_enters, "a call's: the seat entering during its own step, 0 after it");
+int g_seat_enters = -1;
+COOP_LOCAL(g_seat_enters, "a call's: the slot of the body entering during its own step, -1 after it");
+// coop-onepath-p3body: the slot of the body beside the game's player once its step reached its once-a-tick hooks, -1 none: the camera
+// checks run in its scope after every body has stepped
+int g_camtest_slot = -1;
+COOP_LOCAL(g_camtest_slot, "a call's: the slot whose step reached the camera checks this tick, -1 after them");
 
-void StepSeatBody(int player, bool playing) {
-    BodyScope scope(player - 1);
+// coop-onepath S2 (Jep 12-02, one path for every joiner 2-6: debug\scratch\onepath\design.md): one body step for every player whose body this
+// floor steps (players 2-6; player 1 while his walk-in is a walker of her scene's, EntranceWalkByPartner), whichever link it came by. The
+// pair partner (the host's first link's other end) had its own step (StepPairPartnerBody: presence, its pick, the menu's leave, the retail
+// partner spot, a stand-still when not playing, its camera on every copy) and every other joiner a seat's (no presence or rejoin, a
+// member by the members' word alone, no stand-still): each rule written for one kind and not the other was a 3-6 bug. Now: its presence
+// (StepPresence, per player), its pick (PickPartner, its own player's), its walk and model alike; the one beside the game's player
+// (StepBesideSlot: second in the opening's line, retail's partner spot) walks the opening's own way (StandBesideArrival), the others theirs
+// (EntranceSeatPose), and its camera steps on every copy as its once-a-tick hooks run with it. DC_COOP_MUTATE=step_pair_body (twin): the
+// old split: only the one beside him hidden at the tick's start and stood still when not playing, no fresh load at its entry.
+void StepJoinerBody(coop::PlayerNum who, bool playing, bool scene_stand, bool present, bool rejoined) {
+    BodyScope  scope(who.slot());
+    const bool beside = CurSlot() == StepBesideSlot();
+    const int  player = who.n(); // (the seats' test hooks below name players by number)
 
+    // R3 S11 (lane D, Jep 11-29): not when its scope is the game's player's own slot (its body the globals, its slot a record no step keeps).
+    // Her scene's hand-over runs inside this tick's scope (CoopWorldsSimTick): his walker of her walk-in became the game's player there, and
+    // the rest of the tick loaded, walked and pointed the camera at his slot as a body (the runtime scope lint: ~200 places on two copies,
+    // test_six6's taken-back rows). (coop-onepath S2: every player's, the story taker's slot a body: ScopeIsResident.)
+    // DC_COOP_MUTATE=pair_step_resident (twin): stepped, as before.
+    if (ScopeIsResident()) {
+        if (!Mutated("pair_step_resident")) {
+            return;
+        }
+        if (static const bool lives = TestEnvOn("DC_COOP_TEST_LIVES"); lives) {
+            std::fprintf(stderr, "coop-step: tick %lld: a body step steps player %d's body, the game's player\n", (long long) NetplayLinkTick(),
+                         player);
+        }
+    }
+    // coop-party: no body without its player (solo, or an online host still waiting for its guest); a pad or link that drops out for a
+    // moment changes nothing, and one who comes back after a real absence finds its body where it was left (StepPresence). Only the twin
+    // re-places it.
+    if (!present || !BodySlotPlays(CurSlot())) {
+        return;
+    }
     CurBody().visible = false;
+    if (rejoined && CurBody().chara != nullptr && CurBody().loaded_chara >= 0) {
+        PlaceBesidePlayer("rejoin (twin)");
+    }
 
     // coop-six6 test hook (DC_COOP_TEST_SEAT_MEMBER=<player>:<member>): once the fixture is put back, that seat takes that member, every
     // copy alike (the members' test exemption moves its holder off it: a Xiao gap for player 3 while the fixture gives player 2 Xiao).
+    // (coop-onepath-seda: not while the game's player plays it: every seat's body picks by PickPartner since S2, so a seat given the game's
+    // player's member was bumped off it at once, as the members' rule has it; the hook waits for the game's player to change off it.)
     if (static const char *give = TestEnv("DC_COOP_TEST_SEAT_MEMBER"); give != nullptr && std::atoi(give) == player && std::strchr(give, ':') != nullptr) {
         static bool given = false;
+        const int   member = std::atoi(std::strchr(give, ':') + 1);
 
-        if (!given && NetplayStateFileLoaded() && !NetplayStateLoadPending()) {
+        if (!given && NetplayStateFileLoaded() && !NetplayStateLoadPending() && (UserStatus == nullptr || UserStatus->cur_chara != member)) {
             given = true;
-            const int member = std::atoi(std::strchr(give, ':') + 1);
             const bool took = SetPick(player - 1, member, MemberWhy::kTest);
 
             std::fprintf(stderr, "seats: test: player %d takes member %d at link tick %lld: %s\n", player, member, (long long) NetplayLinkTick(),
@@ -2648,14 +2681,16 @@ void StepSeatBody(int player, bool playing) {
         }
     }
 
-    const int chara = SeatMember(player);
+    // coop-entrwin: player 1's member as a walker of her walk-in; every joiner's its own pick (PickPartner: its member, its stand-in, its
+    // bump when its member cannot play). (coop-onepath S2: the seats' was the members' word alone, SeatMember.)
+    const int chara = who.host() ? EntranceWalkMember() : PickPartner();
 
     if (chara < 0) {
         return;
     }
     static int loads[kMaxPlayers + 1] = {};
 
-    if (CurBody().chara == nullptr || CurBody().loaded_chara != chara || BlockEmpty() || g_seat_enters == player) {
+    if (CurBody().chara == nullptr || CurBody().loaded_chara != chara || BlockEmpty() || g_seat_enters == CurSlot()) {
         if (!Load(chara)) {
             CurBody().loaded_chara = -1;
             return;
@@ -2722,10 +2757,20 @@ void StepSeatBody(int player, bool playing) {
         }
     }
 
+    // coop-menus: a player who left the floor by its overlay's System page: not stepped, drawn or targeted. (coop-onepath: every joiner by its
+    // own leave, MenuPartnerAway(player); it was the one beside the game's player alone.)
+    if (MenuPartnerAway(who)) {
+        return;
+    }
+    // The one beside the game's player walks the opening as retail's partner (its spot by his side, the forest's niche, Moon Sea's pad).
+    if (beside) {
+        StandBesideArrival(); // coop: cameras
+    }
+
     // coop-six6 (C3, N walkers): this floor's opening together: the seat walks in on its own lane beside the partner's way, with the partner's
     // timing (EntranceSeatPose: walker = its OpeningRank), and stands at its spot beside the lead as the opening ends; its pad waits.
     bool(&in_opening)[kMaxPlayers + 1] = g_seat_in_opening;
-    const coop::MaybePlayer seat_player = coop::PlayerFromWire(player); // (StepSeatBody's int player: A3's next family)
+    const coop::MaybePlayer seat_player = who;
     static float opening_near[kMaxPlayers + 1][2] = {};
     float       seat_place[4] = {};
     float       seat_yaw = 0.0f;
@@ -2788,14 +2833,24 @@ void StepSeatBody(int player, bool playing) {
     // Walk), the same steps; DC_COOP_MUTATE=walk_two_only (twin): no walk for players 3-6 (ArrivalWalkStart refuses it), as before.
     const bool walking = !opening && ArrivalWalkPartner();
 
-    if (playing && !opening && !walking) {
-        Walk(); // coop-six wave 2d: the partner body's own walk, for this body (its pad, its hits, its fall, its motions)
+    if (walking) {
+    } else if (beside && ForestTailOn()) { // coop-entrance2: the forest walk-in curving to its end past his (StandBesideArrival)
+    } else if (playing && !opening && !scene_stand) {
+        Walk(); // coop-six wave 2d: the body's own walk (its pad, its hits, its fall, its motions)
+    } else if (!opening && !FloorIntro() && CurBody().down == 0 && !CurBody().attacking && CurBody().motion != 0 &&
+               (!PartnerPresenting() || Mutated("presreset")) && (beside || !Mutated("step_pair_body"))) { // coop: cameras
+        // coop-atlachest (Jep's 2026-11-04 playtest: "P1 opened a atla while P2 was opening a chest and P2 got warped inside the
+        // chest"): his Cross on the Atla gives one tick of GAME_TASK_ATRA_GET_INIT (not played through), and this stood her
+        // still mid-opening: her chest's motion went to standing while her frame stands on the box (PartnerFramePlace), so
+        // her body stood in the box until her hold's motion. Her own presentation's motion (chest, Atla, gate key) is
+        // kept. DC_COOP_MUTATE=presreset (twin): stood still, as before. (coop-onepath S2: every body not playing stands, the seats too.)
+        PlayMotion(0, 0);
     }
     // coop-six5 F0b: this copy's own player's body: its camera (each copy's own, as hers is on her copy), stepped below with the body
     const bool own_camera = player == coop::LinkPlayer().n();
 
     // (coop-six6 C3: one waiting for its way in is not drawn; coop-samecam: nor its own walk held at its start, as the partner's)
-    StepBodyModel(player, (!opening || seat_shown) && !(walking && EntrancePartnerHidden()));
+    StepBodyModel(player, beside || ((!opening || seat_shown) && !(walking && EntrancePartnerHidden())));
     SeatStealTest(); // coop-six6: test hook DC_COOP_TEST_SEAT_STEAL (a real steal's hit comes while the body is up: after its step)
     // coop-six6 test hook (DC_COOP_TEST_SEAT_OFFSET=right:along, frames of candidate spots for Jep's pick): once, at link tick 90 or after,
     // player 3's body put that far from player 1's body in his own frame (right of him, along his facing) and turned his way, every copy alike
@@ -2915,8 +2970,25 @@ void StepSeatBody(int player, bool playing) {
                          NowDngMap->events[chosen].index, (long long) NetplayLinkTick());
         }
     }
-    if (own_camera) {
-        StepPartnerCamera(playing);
+    // (the one beside the game's player: its camera on every copy, alike, and the floor's once-a-tick hooks with its step)
+    if (own_camera || beside) {
+        if (beside) {
+            EntranceWalkDrawnTrace(); // candfix2b: the walker drawn at its start, said once
+        }
+        StepPartnerCamera(playing); // coop: cameras
+    }
+    if (beside) {
+        // coop-onepath-p3body: the camera checks once every body has stepped (CoopStep, after the bodies' loop), in this scope. Every body is
+        // hidden at the tick's start till its own step shows it (S2), so a check here, inside player 2's step, read player 3's body as hidden
+        // each tick (test_p2dungeon's drop beside player 3 never started). DC_COOP_MUTATE=camtest_mid_step (twin): here, as before.
+        if (Mutated("camtest_mid_step")) {
+            CamTestTick(); // coop: cameras
+        } else {
+            g_camtest_slot = CurSlot();
+        }
+        ActorTableTrace(); // coop-players: test hook
+        DebugLog();
+        ActorTestTick();   // coop-actorswap: the swap-roundtrip self-test
     }
 
     // coop-six6 test hook (DC_COOP_TEST_SEAT_TRAP=<player>:<kind>): once the fixture is back and that seat stands in play, a ready trap circle
@@ -3028,22 +3100,22 @@ void StepSeatBody(int player, bool playing) {
 
 } // namespace
 
-// R3 S11 (lane D, Jep 11-28): every body a floor's draw draws, each in its own scope, as CoopStep steps them: the pair partner's first
-// (pair: the once-a-frame parts go with it), then every other player the copies play as a seat (player 2 too when another is the pair
-// partner); the game's player of a group (CoopWorldsGroupResident: in the globals) is no body. The draws (CoopDraw, CoopDrawShots,
-// CoopDrawBodyMarks) drew "the partner" in no scope, slot 1, and the seats from player 3: a host alone that linked player 3 first drew
-// player 2's empty slot and never player 3. DC_COOP_MUTATE=draw_partner_default (twin): slot 1 and the seats from 3, as before.
+// R3 S11 (lane D, Jep 11-28): every body a floor's draw draws, each in its own scope, as CoopStep steps them: the one beside the game's player
+// first (StepBesideSlot: the once-a-frame parts go with it), then every other player who plays (BodySlotPlays) in number order; the game's
+// player of a group (CoopWorldsGroupResident: in the globals) and the game's player (ResidentPlayer) are no body. coop-onepath S2: the first
+// was the pair partner's, the others the seats' (NetplaySeatPlays).
 void coop::DrawEachBody(void (*draw)(bool pair, void *with), void *with) {
-    const bool old = Mutated("draw_partner_default");
+    const int first = StepBesideSlot();
 
-    if (const int pair = PairStepPlayer(); old || pair != CoopWorldsGroupResident()) { // (R3 S11: his walker of her walk-in his own)
-        BodyScope scope(old ? PlayerSlot(2) : PlayerSlot(pair));
+    if (first != CoopWorldsGroupResident() - 1) { // (R3 S11: his walker of her walk-in his own)
+        BodyScope scope(first);
 
         draw(true, with);
     }
-    for (int player = old ? 3 : 2; player <= kMaxPlayers; player++) {
-        if (NetplaySeatPlays(coop::PlayerFromWire(player)) && (old || player != CoopWorldsGroupResident()) && (player != ResidentPlayer() || Mutated("resident_body_read"))) {
-            BodyScope scope(PlayerSlot(player));
+    for (const coop::PlayerNum player : coop::Joiners()) {
+        if (player.slot() != first && BodySlotPlays(player.slot()) && player.slot() != CoopWorldsGroupResident() - 1 &&
+            (player.slot() != ResidentPlayer() - 1 || Mutated("resident_body_read"))) {
+            BodyScope scope(player.slot());
 
             draw(false, with);
         }
@@ -3065,7 +3137,7 @@ bool coop::ScopeIsResident() {
     return CurSlot() == ResidentSlotPlayer() - 1 && !Mutated("resident_body_read"); // (coop-p12sweep: a story taker's slot is a body)
 }
 
-void StepSeatBodies(bool playing) {
+void StepJoinerBodies(bool playing, bool scene_stand) {
     // coop-six6 test hook (DC_COOP_TEST_SEAT_PARTY=<n>): once the fixture is put back, the party is n members, each one joined so with its
     // starting weapon equipped (DC_COOP_PARTY's rule, which runs at a floor's start and so is undone by the fixture's load), every copy
     // alike: a party past the fixture's three gives players 3-6 a free member to pick.
@@ -3088,30 +3160,49 @@ void StepSeatBodies(bool playing) {
             std::fprintf(stderr, "seats: test: the party is %d members at link tick %lld\n", (int) UserStatus->party_size, (long long) NetplayLinkTick());
         }
     }
-    // R3 S2 (r3-design.md 4, Jep 11-27): every player stepped as a seat whom the copies play but the pair partner (NetplaySeatPlays),
-    // player 2 too when another player is the pair partner (a host alone linked player 3 first): the loop began at 3, and player 2's body
-    // was stepped only as "the partner" (the default scope's slot 1) whoever the pair partner was. DC_COOP_MUTATE=step_partner_default
-    // (twin): from player 3, as before.
-    for (int player = Mutated("step_partner_default") ? 3 : 2; player <= kMaxPlayers; player++) {
-        if (NetplaySeatPlays(coop::PlayerFromWire(player)) && player == CoopWorldsGroupResident()) {
-            // (R3 S9b: the game's player of its group: its body in the globals, neither stepped nor drawn. Its slot's record by number, not in a
-            // scope: a scope of the resident's slot is the body-read lint's "resident's body", Jep 11-28)
-            g_bodies[PlayerSlot(player)].visible = false;
-        } else if (NetplaySeatPlays(coop::PlayerFromWire(player))) {
-            // coop-pairdesync (DCO-484's OUT OF SYNC, and every star join of a seat into a slot that held a body before): a seat coming into
-            // the lockstep loads its body on the copies that had none in its slot (the joiner's, the others that never stepped it), but the
-            // host of a pair's state kept the body its slot held (a fixture's partner, a player who left): no load there, its record went on
-            // (its motion, its down) where every other copy's started fresh, and they parted within the first compare. Now every copy loads
-            // it afresh on the tick the schedule brings it in. DC_COOP_MUTATE=seat_entry_keeps_body (twin): the held body kept, as before.
-            // (its record's member kept: the load's own place rule, "loaded again on its floor", is then every copy's alike)
-            if (NetplaySeatEnters(coop::PlayerFromWire(player)) && !Mutated("seat_entry_keeps_body")) {
-                g_seat_enters = player;
-                std::fprintf(stderr, "seats: player %d comes into the lockstep at link tick %lld: its body loads afresh on every copy\n", player,
-                             (long long) NetplayLinkTick());
-            }
-            StepSeatBody(player, playing);
-            g_seat_enters = 0;
+    // coop-onepath S2: every body by one step, in number order (player 1's as a walker of her walk-in): each joiner's presence first, once a
+    // tick (its join and leave lines, its latch). The game's player of its group (R3 S9b: its body in the globals) is neither stepped nor drawn:
+    // its slot's record by number, not in a scope (a scope of the resident's slot is the body-read lint's "resident's body", Jep 11-28).
+    bool present[kMaxPlayers] = {true}; // (by slot: player 1's walker needs no presence)
+    bool rejoined[kMaxPlayers] = {};
+
+    for (const coop::PlayerNum joiner : coop::Joiners()) {
+        present[joiner.slot()] = StepPresence(joiner, &rejoined[joiner.slot()]);
+    }
+    for (const coop::PlayerNum each : coop::Players()) {
+        if (each.joiner() && each.slot() == CoopWorldsGroupResident() - 1) {
+            g_bodies[each.slot()].visible = false;
+            continue;
         }
+        // (R3 S11 test line, DC_COOP_TEST_LIVES: a body step about to step the game's player's own record, its member the globals' (no swap,
+        // no story role, no walk-in of his in her scene - coop-entrwin's EntranceWalkByPartner, his member loaded there - which put another
+        // player's body in its slot): test_descent's scene handover row. coop-onepath S2: any joiner's; it was the pair partner's.)
+        if (static const bool lives = TestEnvOn("DC_COOP_TEST_LIVES"); lives && each.joiner() && each.slot() == ResidentPlayer() - 1 &&
+                                                                       BodySlotPlays(each.slot()) && ActorSwapped() < 0 && CoopWorldsStoryOwner() == 0 &&
+                                                                       !EntranceWalkByPartner()) {
+            std::fprintf(stderr, "coop-step: tick %lld: a body step steps player %d's body, the game's player\n", (long long) NetplayLinkTick(),
+                         each.slot() + 1);
+        }
+        // coop-pairdesync (DCO-484's OUT OF SYNC, and every star join of a seat into a slot that held a body before): a player coming into the
+        // lockstep loads its body on the copies that had none in its slot (the joiner's, the others that never stepped it), but the host of a
+        // pair's state kept the body its slot held (a fixture's partner, a player who left): no load there, its record went on (its motion,
+        // its down) where every other copy's started fresh, and they parted within the first compare. Now every copy loads it afresh on the
+        // tick the schedule brings it in. DC_COOP_MUTATE=seat_entry_keeps_body (twin): the held body kept, as before. (coop-onepath S2: the
+        // pair partner's too; step_pair_body (twin): not the pair partner's, as before.)
+        // (its record's member kept: the load's own place rule, "loaded again on its floor", is then every copy's alike)
+        if (NetplaySeatEnters(each) && !Mutated("seat_entry_keeps_body") && !(Mutated("step_pair_body") && each == coop::BesidePlayer())) {
+            g_seat_enters = each.slot();
+            std::fprintf(stderr, "seats: player %d comes into the lockstep at link tick %lld: its body loads afresh on every copy\n", each.slot() + 1,
+                         (long long) NetplayLinkTick());
+        }
+        StepJoinerBody(each, playing, scene_stand, present[each.slot()], rejoined[each.slot()]);
+        g_seat_enters = -1;
+    }
+    if (g_camtest_slot >= 0) { // (the camera checks, every body stepped: coop-onepath-p3body)
+        BodyScope scope(g_camtest_slot);
+
+        g_camtest_slot = -1;
+        CamTestTick(); // coop: cameras
     }
     // coop-six6 test hook (DC_COOP_TEST_SEAT_HURT=<player>:<life>[,<player>:<life>...]): once, at link tick 120 or after, each named player's
     // life set to <life> (player 1 the resident's member, 2-6 their bodies'), every copy alike: an item that heals has something to heal,
@@ -3252,97 +3343,13 @@ void CoopTestDesyncKnock() {
     }
 }
 
-// R3 S2b: the pair partner's body's step (CoopStep): true when it stepped through to its end (its camera, its test hooks); *zone_stepped
-// when the floor's zone step ran in it (at its place, before the pair partner's pick loads).
-static bool StepPairPartnerBody(bool playing, bool scene_stand, bool *zone_stepped) {
-    // R3 S9b (Jep): the pair partner the game's player of its group (CoopWorldsGroupResident): its body is in the globals, not stepped or drawn
-    if (NetplayPairPartner() == CoopWorldsGroupResident()) {
-        return false;
-    }
-    // R3 S11 (lane D, Jep 11-29): nor when its scope is the game's player's own slot (ResidentPlayer(), by number: its body the globals, its
-    // slot a record no step keeps). Her scene's hand-over runs inside this tick's pair scope (CoopWorldsSimTick): his walker of her walk-in
-    // (PairStepPlayer() 1) became the game's player there, and the rest of the tick loaded, walked and pointed the camera at his slot as a
-    // body (the runtime scope lint: ~200 places on two copies, test_six6's taken-back rows). DC_COOP_MUTATE=pair_step_resident (twin):
-    // stepped, as before.
-    if (CurSlot() == ResidentPlayer() - 1) {
-        if (!Mutated("pair_step_resident")) {
-            return false;
-        }
-        if (static const bool lives = TestEnvOn("DC_COOP_TEST_LIVES"); lives) {
-            std::fprintf(stderr, "coop-step: tick %lld: the pair partner's step steps player %d's body, the game's player\n", (long long) NetplayLinkTick(),
-                         coop::BodyPlayerNo().n());
-        }
-    }
-
-    // coop-party: no partner without a player 2 (solo, or an online host still waiting for its guest);
-    // a pad or link that drops out for a moment changes nothing, and one who comes back after a real
-    // absence finds the partner where it was left (StepPresence). Only the twin re-places it.
-    bool rejoined = false;
-
-    if (!StepPresence(&rejoined)) {
-        return false;
-    }
-
-    if (rejoined && CurBody().chara != nullptr && CurBody().loaded_chara >= 0) {
-        PlaceBesidePlayer("rejoin (twin)");
-    }
-
-    ZoneStep(); // coop-pt1111k: a character-limited floor's member kept played (and its test hooks)
-    *zone_stepped = true;
-
-    int chara = EntranceWalkMember() >= 0 ? EntranceWalkMember() : PickPartner(); // coop-entrwin: his member, as a walker of her walk-in
-
-    if (CurBody().chara == nullptr || CurBody().loaded_chara != chara || BlockEmpty()) {
-        if (!Load(chara)) {
-            CurBody().loaded_chara = -1;
-            return false;
-        }
-    }
-
-    // coop-menus: P2 has left the floor (her overlay's System page); not stepped, drawn or targeted.
-    if (MenuPartnerAway()) {
-        return false;
-    }
-
-    StandBesideArrival(); // coop: cameras
-
-    if (ArrivalWalkPartner()) { // coop-arrivalfull: her arrival plays again after her catch-up
-    } else if (ForestTailOn()) { // coop-entrance2: her forest walk-in curving to its end past his (StandBesideArrival)
-    } else if (playing && !scene_stand) {
-        Walk();
-    } else if (!FloorIntro() && CurBody().down == 0 && !CurBody().attacking && CurBody().motion != 0 &&
-               (!PartnerPresenting() || Mutated("presreset"))) { // coop: cameras
-        // coop-atlachest (Jep's 2026-11-04 playtest: "P1 opened a atla while P2 was opening a chest and P2 got warped inside the
-        // chest"): his Cross on the Atla gives one tick of GAME_TASK_ATRA_GET_INIT (not played through), and this stood her
-        // still mid-opening: her chest's motion went to standing while her frame stays on the box (PartnerFramePlace), so
-        // her body stood in the box until her hold's motion. Her own presentation's motion (chest, Atla, gate key) is
-        // kept. DC_COOP_MUTATE=presreset (twin): stood still, as before.
-        PlayMotion(0, 0);
-    }
-
-    StepBodyModel(NetplayPairPartner(), true);
-    // (R3 S2 test line, DC_COOP_TEST_LIVES: whose body the pair partner's step stepped, every 60 ticks: test_pairstep)
-    if (static const bool lives = TestEnvOn("DC_COOP_TEST_LIVES"); lives && NetplayLinkTick() % 60 == 0) {
-        std::fprintf(stderr, "coop-step: tick %lld: the pair partner's step stepped player %d's body (the pair partner: player %d)\n",
-                     (long long) NetplayLinkTick(), coop::BodyPlayerNo().n(), NetplayPairPartner());
-    }
-    EntranceWalkDrawnTrace();   // candfix2b: the walker drawn at its start, said once
-    StepPartnerCamera(playing); // coop: cameras
-    CamTestTick();              // coop: cameras
-    ActorTableTrace();          // coop-players: test hook
-    DebugLog();
-    ActorTestTick();            // coop-actorswap: the swap-roundtrip self-test
-    return true;
-}
-
 void CoopStep(bool playing) {
     CoopPerfScope perf(kCoopPerfStep); // coop: perf
     ResidentHintTick();                // (R3 S11: the lint's hint, the roles as they are now, before the pair's scope opens: coop_player.cpp)
-    // R3 S2 (r3-design.md 0R S-2, Jep 11-27): the floor's step is the pair partner's body's (its presence, pick, walk, hand and camera
-    // below), in that player's own scope: it ran in no scope, so its every body read took slot 1, player 2's, whoever the pair
-    // partner was (NetplayPairPartner: player 3 when a host alone linked it first). The seats open their own scopes inside it
-    // (StepSeatBodies). DC_COOP_MUTATE=step_partner_default (twin): slot 1, as before.
-    BodyScope pair(Mutated("step_partner_default") ? PlayerSlot(2) : PlayerSlot(PairStepPlayer())); // (R3 S11: his walker of her walk-in his own)
+    // R3 S2 (r3-design.md 0R S-2, Jep 11-27): the floor's step runs in the scope of the body beside the game's player (StepBesideSlot: its
+    // once-a-tick reads below), never in no scope (slot 1, player 2's, whoever played). Every body steps in its own scope inside it
+    // (StepJoinerBodies). (coop-onepath S2: it was the pair partner's, NetplayPairPartner.)
+    BodyScope beside(StepBesideSlot()); // (R3 S11: his walker of her walk-in his own)
     // coop-fpsound test hooks. DC_COOP_TEST_FP_TRACE=1: every 10 link ticks, player 1's view, down, lock, motion, heading and place,
     // player 2's place and swing, and whether her step runs (playing). DC_COOP_TEST_FP_FREEZE_AT=N[,N...]: player 1 frozen (his
     // AILMENT_FREEZE, 300 ticks, as a freezing item's) at each link tick N, every copy alike.
@@ -3416,10 +3423,14 @@ void CoopStep(bool playing) {
     StandInWeaponStep(); // coop: p2weapon
     ArrivalTrailTick();  // coop-arrivalfull: this copy's own arrival, recorded
     ArrivalWalkTick();   // coop-arrivalfull: the arriver's, played again
-    // (R3 S11: the pair partner the game's player, its body the globals: none shown, its slot not read)
-    g_partner_shown = !ScopeIsResident() && CurBody().visible; // (coop-six6: BodyStands, for the seats that step before she is shown again)
-    if (!ScopeIsResident()) {
-        CurBody().visible = false;
+    // coop-onepath S2: every body is hidden here till its own step shows it again (a tick whose step ends early shows none: an event, apart),
+    // its shown mark as the tick began kept for the others' walls (BodyStands). It was the pair partner's body alone: the seats' stayed
+    // shown through a floor's event and its early ends. The game's player's slot (its body the globals) is no body: not read.
+    for (int slot = 0; slot < kMaxPlayers; slot++) {
+        if (slot != ResidentSlotPlayer() - 1 || Mutated("resident_body_read")) {
+            g_shown_at_start[slot] = g_bodies[slot].visible && !(Mutated("step_pair_body") && slot != StepBesideSlot());
+            g_bodies[slot].visible = g_bodies[slot].visible && Mutated("step_pair_body") && slot != StepBesideSlot();
+        }
     }
     // R3 S11 (Jep 11-29): the game's player's slot shows no body, every player alike (players 1-6): its body is the globals, its slot a
     // record no step keeps. The pair step's hide above (each tick, its slot) skips the game's player since coop-r3-ownbody (DCO-463), so a
@@ -3491,16 +3502,7 @@ void CoopStep(bool playing) {
                     CurBody().stand_in_life[3], CurBody().stand_in_life[4], CurBody().stand_in_life[5]);
     }
 
-    // (R3 S11 test line, DC_COOP_TEST_LIVES: the pair partner's step about to step the game's player's own record, its member the globals'
-    // (no swap, no story role, no walk-in of his in her scene - coop-entrwin's EntranceWalkByPartner, his member loaded there - which put
-    // another player's body in its slot): test_descent's scene handover row)
-    if (static const bool lives = TestEnvOn("DC_COOP_TEST_LIVES");
-        lives && NetplayPairPartner() == ResidentPlayer() && ActorSwapped() < 0 && CoopWorldsStoryOwner() == 0 && !EntranceWalkByPartner()) {
-        std::fprintf(stderr, "coop-step: tick %lld: the pair partner's step steps player %d's body, the game's player\n", (long long) NetplayLinkTick(),
-                     NetplayPairPartner());
-    }
     NewFloorCheck();     // coop-party
-    StepSeatBodies(playing); // coop-six wave 2c: players 3-6's bodies (test seats only)
     // coop-p12sweep5 (the class "player 2's body alone"): what is the floor tick's own, once (StepPrompt: the game's player's member and the item
     // sheet's reload after a scene; the one ring effect's step), on every copy every tick of play, whatever bodies walk: it ran inside player 2's
     // body's walk alone (with player 3 the host's pair partner, or player 2 off the floor, the reload never came and a ring player 3 cast stood
@@ -3510,23 +3512,12 @@ void CoopStep(bool playing) {
         RingEffectStep();
     }
 
-    // R3 S2b (Jep 11-28, same rules for everyone): the pair partner's body's own step (its presence, pick, walk, hand and camera), then the
-    // floor's own inventory step. That ran at the end of the pair partner's step, so any of its early ends skipped it: with player 2 the
-    // game's player of a host-less group (R3 S9b) on every copy of the group, a send's notice never ended and the bag test hooks stopped.
-    // DC_COOP_MUTATE=inventory_step_partner_only (twin): only when the pair partner's body stepped through, as before.
-    bool zone_stepped = false;
-
-    if (StepPairPartnerBody(playing, scene_stand, &zone_stepped) || !Mutated("inventory_step_partner_only")) {
-        InventoryStep(playing); // coop-inventory: P1's send (R3) and its test bot
-    }
     // R3 S2b (Jep 11-28): the floor's zone step (the leave-floor switch: nobody on the floor plays the floor's member, its lowest player is
-    // switched to it; the zone test hooks) is the floor's, not the pair partner's: it ran inside the pair partner's step, after its presence,
-    // so a group whose game's player is the pair partner (R3 S9b: player 2 leading the group left on the floor) never stepped it, nor a copy
-    // whose pair partner is absent. It runs every floor tick: at its old place when the pair partner's step reaches it (its pick loads after
-    // it), here otherwise. DC_COOP_MUTATE=zone_step_partner_only (twin): only inside the pair partner's step, as before.
-    if (!zone_stepped && !Mutated("zone_step_partner_only")) {
-        ZoneStep();
-    }
+    // switched to it; the zone test hooks) is the floor's, once a tick before any body's pick loads; then every body's step, then the floor's
+    // own inventory step (P1's send and its test bot). (coop-onepath S2: both ran inside the pair partner's step, or after it when it ended early.)
+    ZoneStep();
+    StepJoinerBodies(playing, scene_stand);
+    InventoryStep(playing); // coop-inventory: P1's send (R3) and its test bot
 }
 
 // coop-wave1a: his first-person view as his own row (coop.hpp). In the twin his view is retail's GAME_TASK_EYE_CAMERA again.
@@ -3619,7 +3610,7 @@ void CoopResetForSession(bool own_take) {
     // its own, and the checksum compares it (OUT OF SYNC at 60 after the merge, again after every resync). A fresh session's: none.
     // DC_COOP_MUTATE=floor_marks_kept (twin): each copy's own, as before.
     if (!Mutated("floor_marks_kept")) {
-        g_partner_shown = false;
+        std::fill(std::begin(g_shown_at_start), std::end(g_shown_at_start), false);
     }
     // Audio (coop_audio.cpp): its reset, if it keeps any, goes here.
 

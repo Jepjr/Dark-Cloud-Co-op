@@ -207,7 +207,7 @@ int Other() {
             }
         }
     }
-    return g_test.who == 1 ? NetplayPairPartner() : 1; // (B seat runs: player 1's other is its pair partner, any player 2-6; was 2 by number)
+    return g_test.who == 1 ? coop::BesidePlayer().n() : 1; // (B seat runs: player 1's other is BesidePlayer, any player 2-6; coop-onepath S5: was the pair partner)
 }
 
 // R3 S9c (Jep): the player whose member the game's globals hold on this copy (player 1, or the leader of a group without him on a floor):

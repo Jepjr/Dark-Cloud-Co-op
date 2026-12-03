@@ -55,7 +55,6 @@ coop_worlds.cpp:g_along_back
 coop_worlds.cpp:g_arrival
 coop_worlds.cpp:g_ask_queue
 coop_worlds.cpp:g_bag_player
-coop_worlds.cpp:g_bags_swapped
 coop_worlds.cpp:g_become_due
 coop_worlds.cpp:g_beside_gate
 coop_worlds.cpp:g_call_ask

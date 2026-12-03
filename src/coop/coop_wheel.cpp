@@ -49,6 +49,7 @@ void CoopCharaWheelMark(int chara, float x, float y, int alpha); // coop_hud.cpp
 #include "coop/coop_combat.hpp" // coop-p2controls: PartnerSwapLock, PartnerFirstPerson
 #include "coop/coop_actor.hpp"   // coop-townrings: kActorMenuTown
 #include "coop/coop_core.hpp"
+#include "coop/coop_camera.hpp" // coop-onepath S5: BesidePlayer
 #include "coop/coop_opener.hpp" // coop-p2controls3: PlayerPresenting
 #include "coop/coop_fullmenu.hpp" // coop-wheelcrash
 #include "coop/coop_interact.hpp" // coop-keypick
@@ -528,10 +529,9 @@ bool OwnPrompt(coop::PlayerNum player) {
 coop::MaybePlayer TownApartSelf(); // (coop-apartrings, below)
 
 bool InputInWindow(coop::PlayerNum player) {
-    // sixlint: the dpadmenus twin's old checks (before the windows rule); in play PromptQuestionOf below holds every asker and asked
-    const bool old_pair = player.host() || player == coop::PlayerNum{2};
-
-    if (FullMenuOpenFor(player.n()) || OwnPause(player) || OwnPrompt(player) || (old_pair && PromptAsksPartner())) {
+    // (the dpadmenus twin's old checks, before the windows rule; in play PromptQuestionOf below holds every asker and asked. coop-onepath S5:
+    // the old pair's PromptAsksPartner went, PromptQuestionOf holds it)
+    if (FullMenuOpenFor(player.n()) || OwnPause(player) || OwnPrompt(player)) {
 
         return true;
     }
@@ -783,13 +783,10 @@ void CloseWheel(const char *how) {
 
 // coop-p12sweep2 (the class "the other player is player 2's"): each player's own ring while another player's body plays beside the game's
 // player. It read player 2's body (slot 1) alone: a host linked to player 3 alone (player 3 the pair partner) got the game's own wheel, whose
-// pick took player 3's member plainly. Now any other player's body loaded here. DC_COOP_MUTATE=ownwheels_slot_two (twin): slot 1's, as before.
+// pick took player 3's member plainly. Now any other player's body loaded here. (Its twin ownwheels_slot_two went with coop-onepath S5.)
 bool OwnWheels() {
     if (!Enabled() || coop::LinkPlayer().none() || CoopWorldsApart() || Mutated("gamewheel")) {
         return false;
-    }
-    if (Mutated("ownwheels_slot_two")) {
-        return g_bodies[PlayerSlot(2)].loaded_chara >= 0; // (the twin: slot 1, as before)
     }
     for (coop::PlayerNum player : coop::Players()) {
         if (player != coop::PlayerFromWire(ResidentSlotPlayer()) && PlayerBodyPlays(player.n()) && g_bodies[player.slot()].loaded_chara >= 0) {
@@ -960,8 +957,9 @@ void TestWeaponElements() {
         for (const char *at = spec; at != nullptr && *at != '\0'; at = std::strchr(at, ';') != nullptr ? std::strchr(at, ';') + 1 : nullptr) {
             const coop::MaybePlayer player = coop::PlayerFromWire(std::atoi(at)); // (a test's setting)
 
-            // sixlint: a test spec's players 3-6 take their stones here, on their bodies' first tick; players 1-2 at press clock 1 (below)
-            if (player.joiner() && player != coop::PlayerNum{2}) {
+            // (a test spec's players 3-6 take their stones here, on their bodies' first tick; its players 1-2 at press clock 1, below: by the
+            // spec's numbers, as below)
+            if (player.joiner() && std::atoi(at) >= 3) {
                 any = true;
                 BodyScope body(player.get().slot()); // (in town its walker's member, RingMember)
 
@@ -1001,7 +999,7 @@ void TestWeaponElementsOf(const char *spec) {
     const coop::PlayerNum    player = seat.get();
     std::optional<BodyScope> body; // (coop-six6: players 3-6's member is their body's)
 
-    if (player.joiner() && player != coop::PlayerNum{2}) { // sixlint: player 2's member is the partner body's, in scope outside any (players 3-6 their own)
+    if (player.joiner()) { // (every joiner's member its body's, in its scope; coop-onepath S5: player 2's read outside any)
         body.emplace(player.slot());
     }
     WEAPON_HAVE *weapon = EquippedOf(RingMember(player)); // (coop-townrings: in town too)
@@ -1450,54 +1448,39 @@ void StepElementRings(const InputPadState &one_in, const InputPadState &two_in) 
     } else {
         NetplayAgreedPad(SlotPlayer(coop::kHost), one);
     }
-    // sixlint: ring slot 2 is player 2's own ring (its town rules are player 2's: CoopP2TownPaused); players 3-6 and a pair partner past 2: below
-    NetplayPlayerPad(coop::PlayerNum{2}, two);
     TestWeaponElements(); // coop-p2controls (coop-townrings: from here, in town too)
     StepElementRing(coop::kHost, one);
-    StepElementRing(coop::PlayerNum{2}, two); // sixlint: ring slot 2 on player 2's pad (above)
-    // coop-six6 (wave 6 item 2): players 3-6's own element rings on a floor, each in its body's scope on its own agreed pad, as hers.
-    // (In town their bodies have no rings yet: TownRingPlace's are players 1 and 2's.) DC_COOP_MUTATE=wheel_two_only (twin): none.
-    // (coop-six6 leftovers: in town too, each in its town walker's scope, TownRingPlace's walk; DC_COOP_MUTATE=ringseats_floor_only, twin: floors alone)
+    // coop-six6 (wave 6 item 2): every joiner's own element ring, each in its body's scope on its own agreed pad, on a floor and in town
+    // (TownRingPlace's walk; coop-six6 leftovers, DC_COOP_MUTATE=ringseats_floor_only, twin: floors alone). coop-onepath S5 (Jep 12-02,
+    // one path for every joiner): player 2's was its own line before the others (ring slot 2 on player 2's pad, stepped everywhere), the
+    // others' this loop (coop-a3-pads: a pair partner at seat 3 never had a ring). Now one loop for players 2-6; one copy with no link (the
+    // couch) steps BesidePlayer's on its second pad (two_in). Each joiner's hold (RingHold, coop-georamaring: every button while one of its
+    // rings is open, then what was still down till let go; its Georama reads its pad under it) on its own pad whenever it has one.
+    // DC_COOP_MUTATE=wheel_two_only (twin): BesidePlayer's ring alone; ring_partner_seats_only (twin): the seats alone, as before.
     const bool town_rings = mode == GAME_MODE_EDIT && TownRingPlace() && TownApartSelf().none() && !Mutated("ringseats_floor_only");
 
-    // coop-a3-pads (same rules, Jep 12-02): the pair partner past player 2 too (the lobby seated the joiner at 3, or player 2 left first): its
-    // body plays here as the partner's, not a seat's, so NetplaySeatPlays left it out and slot 2's ring above reads player 2's pad: a pair
-    // partner at seat 3 never had an element ring (test_wheel's D-pad Up row at --seat 3). DC_COOP_MUTATE=ring_partner_seats_only (twin): as before.
-    const coop::MaybePlayer partner = coop::PlayerFromWire(NetplayPairPartner());
-
     for (coop::PlayerNum p : coop::Joiners()) {
-        if (!(mode == GAME_MODE_DUNGEON || town_rings) || Mutated("wheel_two_only")) {
-            break;
-        }
-        if (p == coop::PlayerNum{2}) { // sixlint: ring slot 2 stepped above on player 2's pad
-            continue;
-        }
-        InputPadState pad;
-        const bool    plays = NetplaySeatPlays(p) || (p == partner && NetplayLinkUp() && !Mutated("ring_partner_seats_only"));
+        InputPadState pad = two;
+        const bool    couch = coop::LinkPlayer().none() && !NetplayLinkUp() && p == coop::BesidePlayer();
+        const bool    has_pad = NetplayPlayerPad(p, pad) || couch;
+        const bool    plays = couch || (Mutated("ring_partner_seats_only") ? NetplaySeatPlays(p) : NetplayJoinerPlays(p) && NetplayLinkUp());
+        Wheel        &w = g_wheels[p.slot()];
 
-        if (!plays || (mode == GAME_MODE_DUNGEON && g_bodies[p.slot()].chara == nullptr) || !NetplayPlayerPad(p, pad)) {
-            continue;
+        if (plays && has_pad && (couch || mode == GAME_MODE_DUNGEON || town_rings) && (p == coop::BesidePlayer() || !Mutated("wheel_two_only")) &&
+            !(mode == GAME_MODE_DUNGEON && g_bodies[p.slot()].chara == nullptr)) {
+            BodyScope body(p.slot());
+
+            StepElementRing(p, pad);
         }
-        BodyScope body(p.slot());
-
-        StepElementRing(p, pad);
-        Wheel &w = g_wheels[p.slot()]; // (its hold, as hers below)
-
-        w.mask = Mutated("herringhold") ? 0 : w.open ? 0xFFFF : (std::uint16_t) (w.mask & pad.buttons);
+        if (has_pad) {
+            w.mask = Mutated("herringhold") ? 0 : w.open ? 0xFFFF : (std::uint16_t) (w.mask & pad.buttons);
+        }
     }
     if (mode == GAME_MODE_EDIT) {
         OwnRingGoesOn(one);
         StepPlayerTownWheel(one); // coop-townrings: his character ring in town
     }
 
-    // coop-georamaring: her rings' hold (RingHold), as his PlayerWheelMask: every button while one of her rings is open, and after it
-    // closes what was still down till let go. Cause: her Georama (coop_georama_own.cpp) read her agreed pad with nothing over it, so
-    // the Select that shut her element ring opened her Georama on the same press, and her Select under her open town ring opened her
-    // Georama beneath it. Stepped here on every copy alike (agreed pads; g_wheels is in the state set). DC_COOP_MUTATE=herringhold
-    // (twin): no hold, as before.
-    Wheel &hers = g_wheels[1];
-
-    hers.mask = Mutated("herringhold") ? 0 : hers.open ? 0xFFFF : (std::uint16_t) (hers.mask & two.buttons);
 }
 
 std::uint16_t RingHold(coop::MaybePlayer player) {
@@ -1965,7 +1948,7 @@ void CoopDrawWheel() {
         if (!w.open && leave[player.slot()] < 0 && !Mutated("resident_body_read")) {
             continue; // (R3 S11, Jep 11-29: a ring neither open nor leaving: nothing drawn, no body read; each frame apart read the game's player's slot)
         }
-        BodyScope body((player.host() ? coop::PlayerNum{2} : player).slot()); // sixlint: player 1's ring rounds Toan (no body slot): the partner slot's scope stands in
+        BodyScope body((player.host() ? coop::BesidePlayer() : player).slot()); // (player 1's ring rounds Toan (no body slot): BesidePlayer's scope stands in; coop-onepath S5)
         // Round its player: player 1's round Toan; pad 2's round the partner it was opened for (the dungeon's, or the town's).
         float pos[3] = {CurBody().pos[0], CurBody().pos[1], CurBody().pos[2]};
         bool  shown = player.host() ? PlayerWheelOpen() : w.town ? TownPartnerShown(pos, nullptr) : CurBody().visible;

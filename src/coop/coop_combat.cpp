@@ -3617,8 +3617,8 @@ int CombatPressCount() {
 // seats) swing, charge, lock on and guard as hers, while what reads player 2's bag or prompts (the item slot and Square's use,
 // send and key pick, the panel, Cross on a chest or door, the test bots) stays the partner body's until bags are per player.
 bool CombatInput(const InputPadState &live_pad, bool live_cross_pressed) {
-    // sixlint: the partner body's own port things: its test bots, the old panel, its key picker (players 3-6 open theirs by OpenKeyPickFor)
-    const bool partner_body = coop::BodyPlayerNo() == coop::PlayerNum{2};
+    // (coop-onepath S2: the test bots drive the joiner beside the game's player, BesidePlayer, the row's joiner at any seat; it was player 2 by number)
+    const bool bot_body = CurSlot() == coop::BesidePlayer().slot();
     CurCombat().boost = false; // coop-p2feather: set again below while her Square holds the feather
 
     // coop-menuse: her pad's refuse, confirm and lock-on sounds are hers (Jep's 2026-10-25 "Xiao pressing square or
@@ -3631,7 +3631,7 @@ bool CombatInput(const InputPadState &live_pad, bool live_cross_pressed) {
     InputPadState pad = live_pad;
     bool          cross_pressed = live_cross_pressed;
 
-    if (partner_body && (CombatTestPad(pad) || InventoryTestPad(pad) || CamTestPad(pad.buttons))) { // coop-inventory, coop-p2circle: their bots too
+    if (bot_body && (CombatTestPad(pad) || InventoryTestPad(pad) || CamTestPad(pad.buttons))) { // coop-inventory, coop-p2circle: their bots too
         cross_pressed = (pad.buttons & kInputCross) != 0 && (CurCombat().buttons & kInputCross) == 0;
     }
 
@@ -3701,7 +3701,7 @@ bool CombatInput(const InputPadState &live_pad, bool live_cross_pressed) {
     // opened no menu for him (he was walking). Player 1's Triangle has no other use than the menu (DunMoveChara), so hers here
     // does nothing; nothing opens the panel now (its state stays for the reset test's bot, coop_combat_test.cpp, which sets it).
 
-    if (partner_body && CurCombat().panel) {
+    if (CurCombat().panel) { // (any body's: only the reset test's bot sets it)
         PanelInput(pressed);
 
         // The panel's mutation twin holds the game still while it is open, as a pause would.
@@ -3803,7 +3803,7 @@ bool CombatInput(const InputPadState &live_pad, bool live_cross_pressed) {
         if ((pressed & kInputSquare) != 0 && !sitting_out) {
             // coop-inventory: with Select held, Square sends the item to player 1 instead of using it. (coop-six G1: players 3-6 use
             // their quick-use item; the send, the key picker and an item at a gate's lock stay the partner body's until their own.)
-            if (!partner_body) {
+            if (coop::BodyPlayerNo() != coop::PlayerNum{2}) { // sixlint: player 2's bag is g_bag till coop-onepath S4's one g_bags; then one path
                 // coop-six6 (B4: keys as P1's): a player 3-6 with a copy of its own (where its picker is drawn) opens its own key picker at a
                 // slot that wants an item, as hers; else its quick-use item. DC_COOP_MUTATE=keypick_p2_only (twin): the item, as before.
                 const int me = coop::BodyPlayerNo().n();
@@ -3880,18 +3880,18 @@ void RingJobLeftovers(int *loaded, int *shots, int *flashes) {
 }
 
 void CombatResetForSession() {
-    // (coop-r3-resets, Jep 11-28: every body player's combat record, players 2-6, as PartyResetForSession's bodies; twin reset_two_only)
-    BodyScope two(PlayerSlot(2));
-    int       lock = CurCombat().lock;
+    // (coop-r3-resets, Jep 11-28: every body player's combat record, players 2-6, as PartyResetForSession's bodies; twin reset_two_only:
+    // the first joiner's alone. coop-onepath S2: each by its own slot, no scope of player 2's by number)
+    const int beside = coop::BesidePlayer().slot();
+    const int lock = g_combats[beside].lock;
 
-    for (int player = 3; player <= kMaxPlayers && !Mutated("reset_two_only"); player++) {
+    for (int player = 2; player <= (Mutated("reset_two_only") ? 2 : kMaxPlayers); player++) {
         g_combats[PlayerSlot(player)] = Combat{};
     }
 
     g_heal.active = 0;
     g_trap_by_partner = false; // (R2 5c: shared, alike after a resync)
 
-    CurCombat() = Combat{};
     g_floor_key = -1;
     CoopTargetReset();
     UnloadRing();
@@ -3900,7 +3900,7 @@ void CombatResetForSession() {
 
     // The reset test's mutation twin: the lock target survives.
     if (Mutated("resetlock")) {
-        CurCombat().lock = lock;
+        g_combats[beside].lock = lock;
     }
 }
 
@@ -4845,7 +4845,7 @@ namespace {
 // R3 S3 (r3-design.md 8, Lane A): player r may revive the player in the game's globals (the resident, ResidentPlayer): any other
 // player whose body plays here, the pair partner or a seat. DC_COOP_MUTATE=revive_two_only (twin): the seats never (as before six6).
 bool ReviverPlays(int r) {
-    return r != ResidentPlayer() && (r == NetplayPairPartner() || (NetplaySeatPlays(coop::PlayerFromWire(r)) && !Mutated("revive_two_only")));
+    return r != ResidentPlayer() && (Mutated("revive_two_only") ? r == NetplayPairPartner() : NetplayJoinerPlays(coop::PlayerFromWire(r))); // (coop-onepath S1)
 }
 
 // Whether a player who may revive the resident stands on this floor (RevivePlayerStands: its body up, with life).
@@ -5098,20 +5098,33 @@ void DownTestTick() {
         float at[4];
 
         NowMonstorUnit->chara[i][0].GetPosition(at);
-        std::printf("coop-downmenu: clock %ld monster %d after player %d, %.0f from player 1, %.0f from player 2 (wakes at %.0f)\n", now, i,
-                    CoopMonsterTarget(i) + 1, DistVector(at, CharaMain.pos),
-                    g_bodies[PlayerSlot(2)].visible ? DistVector(at, g_bodies[PlayerSlot(2)].pos) : -1.0f, // (the line's two by number)
-                    NowMonstorUnit->monster[i].clip_distance);
+        // (coop-onepath S2: the other is the one beside the game's player, its number said; it was player 2's by number)
+        const int      other_slot = coop::BesidePlayer().slot();
+        Partner       &other = g_bodies[other_slot];
+
+        std::printf("coop-downmenu: clock %ld monster %d after player %d, %.0f from player 1, %.0f from player %d (wakes at %.0f)\n", now, i,
+                    CoopMonsterTarget(i) + 1, DistVector(at, CharaMain.pos), other.visible ? DistVector(at, other.pos) : -1.0f,
+                    other_slot + 1, NowMonstorUnit->monster[i].clip_distance);
     }
 }
 
 bool BothDown() {
-    // (R3 lane D, Jep 11-28: player 2's body record, slot 1, the one it always read. Its readers run only once the game over is under
-    // way: the dead task, its message and its way out follow PlayerDownStep's ReviverStands, which counts every player, so with players
-    // 3-6 it decides nothing (coop-r3-gaps tried every body: its row stayed green with the old read).)
-    const Partner &two = g_bodies[PlayerSlot(2)];
+    // (R3 lane D, Jep 11-28: its readers run only once the game over is under way: the dead task, its message and its way out follow
+    // PlayerDownStep's ReviverStands, which counts every player. coop-onepath S2: every joiner's body that plays, none standing; it was
+    // player 2's record, slot 1, by number.)
+    int loaded = 0;
 
-    return Enabled() && two.loaded_chara >= 0 && (two.down > 0 || !two.visible) && !Mutated("bothdown");
+    for (const coop::PlayerNum joiner : coop::Joiners()) {
+        const Partner &body = g_bodies[joiner.slot()];
+
+        if (BodySlotPlays(joiner.slot()) && body.loaded_chara >= 0) {
+            if (body.down == 0 && body.visible) {
+                return false;
+            }
+            loaded++;
+        }
+    }
+    return Enabled() && loaded > 0 && !Mutated("bothdown");
 }
 
 } // namespace coop
@@ -5129,8 +5142,9 @@ bool CoopKnockoutEndsForPartner() {
 
     if (!Enabled() || (gameTask != GAME_TASK_DEAD_CHANGE_CHARA && gameTask != GAME_TASK_CHARA_SELECT_LOOP) || UserStatus == nullptr ||
         UserStatus->hp[UserStatus->cur_chara] > 0 || !NetplayConfigured() || CoopWorldsApart() || !NetplayPartnerLinked() ||
-        // (R3 S3: the pair partner's body, by its slot: it read slot 1 outside any scope, player 2's whoever linked)
-        NetplayPairPartner() < 2 || NetplayPairPartner() > kMaxPlayers || g_bodies[PlayerSlot(NetplayPairPartner())].down > 0) {
+        // (R3 S3: it read slot 1 outside any scope, player 2's whoever linked. coop-onepath S2: a player who may revive him stands,
+        // ReviverStands, every joiner alike; it was the pair partner's body alone)
+        !ReviverStands()) {
         return false;
     }
 

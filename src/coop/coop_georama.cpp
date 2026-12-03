@@ -42,7 +42,8 @@ COOP_SHARED(g_turn);
 InputPadState Pad(int player) {
     InputPadState linked;
 
-    if (NetplayPad(player, linked)) {
+    // (coop-onepath S5: a joiner's pad by its player, NetplayJoinerPad (port p is player p + 1, as the routing had it); port 0 the game's)
+    if (player == 0 ? NetplayPad(0, linked) : NetplayJoinerPad(coop::PlayerFromWire(player + 1), linked)) {
         return linked;
     }
 

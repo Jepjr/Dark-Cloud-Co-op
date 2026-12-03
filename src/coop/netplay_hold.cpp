@@ -85,13 +85,15 @@ bool NetplayPlayerQuit(coop::MaybePlayer player) {
     return player.joiner() && (g_quit_out & CopyBit(player.get())) != 0;
 }
 
-bool NetplayPartnerGone() {
-    // coop-quitgone: the pair partner said they are gone, or this copy's link went down for real (not a split): a link down is never a link
-    // flag that blinks for a tick, the presence latch's case (coop_party StepPresence). DC_NETPLAY_MUTATE=gone_latched (twin): latched, as before.
+bool NetplayLinkGone(coop::MaybePlayer player) {
+    // coop-quitgone: player said they are gone (NetplayPlayerQuit), or this copy's link went down for real (not a split: every other player is
+    // gone from this copy): a link down is never a link flag that blinks for a tick, the presence latch's case (coop_party StepPresence).
+    // coop-onepath S7c: by the player asked, any joiner alike (was the pair partner's quit, read for every player's latch).
+    // DC_NETPLAY_MUTATE=gone_latched (twin): latched, as before.
     if (NetplayMutated("gone_latched")) {
         return false;
     }
-    return NetplayPlayerQuit(coop::PlayerFromWire(NetplayPairPartner())) || (!g_link.up && g_went_down && !g_last_close_apart);
+    return NetplayPlayerQuit(player) || (!g_link.up && g_went_down && !g_last_close_apart);
 }
 
 // coop-quitgone: player p (2-6) said they are gone (their Quit Game, or their Leave): their member is free for the others to pick (Jep: "Ruby is
@@ -514,6 +516,12 @@ int HostlessPlayerCount(std::uint8_t set) {
 std::int64_t g_hostless_out_at[coop::kMaxPlayers] = {-1, -1, -1, -1, -1, -1}; // (an orderly leave heard ahead of its tick: applied after it)
 COOP_LOCAL(g_hostless_out_at, "this copy's link: the host's seat holds and their trips (lockstep machinery)");
 
+// onepath S7d: the fewest players a host-less group holds: two, or one under DC_NETPLAY_PAIR_STAR (a joiner apart is a group of its own, its
+// link kept, even alone: design.md section 11).
+int HostlessLeast() {
+    return NetplayPairStar() ? 1 : 2;
+}
+
 // The host-less group's lowest player of members (its leader, the lockstep's source), 0 none.
 int HostlessLowest(std::uint8_t members) {
     for (const coop::PlayerNum p : coop::Joiners()) {
@@ -534,7 +542,7 @@ bool HostlessMemberOut(coop::PlayerNum p, const char *whose) {
     GroupsSet(made, "a member out of the host-less group");
     std::fprintf(stderr, "netplay: star: player %d is out of the host-less group, %s: the group %02x [link tick %lld]\n", p.n(), whose,
                  (unsigned) g_link.hostless, (long long) g_link.tick);
-    if (HostlessPlayerCount(g_link.hostless) < 2) {
+    if (HostlessPlayerCount(g_link.hostless) < HostlessLeast()) {
         char why[96];
 
         std::snprintf(why, sizeof why, "player %d is gone: the host-less group is this copy alone", p.n());
@@ -666,7 +674,7 @@ void HostlessWatch() {
             }
         }
     }
-    if (HostlessPlayerCount(g_link.hostless) < 2) {
+    if (HostlessPlayerCount(g_link.hostless) < HostlessLeast()) {
         g_link.hostless = 0;
         CloseGroupOver("the host-less group is over: every player apart"); // coop-pt4-p2drop (not peer 0's drop)
     }

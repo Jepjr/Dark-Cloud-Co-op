@@ -29,7 +29,8 @@ void NetplayTick();
 // state here, where no game frame is on the stack).
 void NetplayFrameStart();
 
-// Whether the link is up, and if so the pad the game's port reads this tick.
+// Whether the link is up, and if so the pad the game's port (0) reads this tick. (coop-onepath S3: port k > 0 is player k + 1's lane,
+// NetplayJoinerPad's: the old "port 1" readers until their slices move to it.)
 bool NetplayPad(int port, InputPadState &out);
 
 // coop: cameras
@@ -60,6 +61,9 @@ bool NetplayLeadsGroup();
 // same tick, the host saying it too). False: the split goes apart as for two players.
 bool NetplayStarLeaverOut(coop::MaybePlayer leaver);
 bool NetplayStarHostLeaves(); // coop-six wave 4 (the host-less group, H1)
+bool NetplayPairStar();       // onepath S7d: DC_NETPLAY_PAIR_STAR=1 (default off): a split never takes the link down
+bool NetplayPairStarLone();   // onepath S7d: this tick's lockstep is a lone pair under the switch
+bool NetplayPairStarSplit();  // onepath S7d: a lone pair's split: the joiner a host-less group of one, the host alone, linked
 bool NetplayHostRelaysOnly(); // coop-six wave 4 (the host-less group, H1)
 bool NetplayHostTakesGroupState(); // coop-pt4-replayapart: the host taking its host-less group's state (H5)
 int  NetplayHostlessLeader(); // coop-six wave 4 (the host-less group): its lowest player, 0 none
@@ -132,7 +136,7 @@ int  NetplayMesPressPhase();
 
 // coop-fullmenu: the pad player (1 or 2) gave this tick, as the copies agreed on it; false while not linked.
 bool NetplayPlayerPad(coop::MaybePlayer player, InputPadState &out);
-// R3 S7b: player's routed pad this tick (1 and 2 the routing's ports, 3-6 their agreed pads); false while not linked.
+// R3 S7b: player's routed pad this tick (1 the game's pad, 2-6 their lanes: coop-onepath S3); false while not linked.
 bool NetplayRoutedPadOf(coop::MaybePlayer player, InputPadState &out);
 // coop-i269: the same, also for a host alone recording for a catch-up (no link up, its own tick routes the pads as a link's does).
 bool NetplayAgreedPad(coop::MaybePlayer player, InputPadState &out);
@@ -145,6 +149,14 @@ bool NetplayStarJoiner();    // B seat runs, G2: a joiner whose link's pair part
 bool NetplayPairPartnerIn(); // coop-starleave: the pair partner's copy still in the lockstep's set (a leaver's body goes, as a seat's)
 void NetplayPairPartnerTake(coop::MaybePlayer player); // coop-stayer36b (step 3): a star joiner: the host's word with its state set
 bool NetplaySeatPlays(coop::MaybePlayer player);
+// coop-onepath S1: player (2-6) plays in this game here: its body stepped and drawn, its rings, voice, menus and revives, one rule for every
+// joiner whichever link it came by (NetplaySeatPlays, and the pair partner while it is not gone). Game code asks this, never the pair partner.
+bool NetplayJoinerPlays(coop::MaybePlayer player);
+// coop-onepath S1/S3: player's (2-6) pad as the copies agreed on it this tick, for its own walk, camera, talk and doors: one entry for every
+// joiner, its lane (its agreed pad, at rest under its own menu, presentation or scene). False with no link routing it (NetplayCouchPad).
+bool NetplayJoinerPad(coop::MaybePlayer player, InputPadState &out);
+// coop-onepath S3: the couch's input edge (one copy, no link): player p's own controller, the PC's controller p - 1.
+InputPadState NetplayCouchPad(coop::MaybePlayer player);
 bool NetplaySeatEnters(coop::MaybePlayer player); // coop-pairdesync: player's copy comes into the lockstep at this tick (the schedule's, every copy alike)
 // coop-six6reds: this copy makes player's pad (its own player, or a test seat it plays: DC_COOP_TEST_SEATS), the pad the lockstep carries
 bool NetplayCopyMakesPad(coop::MaybePlayer player);
@@ -201,7 +213,7 @@ bool NetplayAloneMenuPad(coop::MaybePlayer player, InputPadState &out);
 bool NetplayCameraPad(int port, InputPadState &out); // coop-wave3 part 2: a camera's own controller (netplay.cpp)
 // coop-mousecam: the mouse's share of the own camera of port this tick, in stick units of a reader turning rate radians a tick
 bool NetplayCameraMouse(int port, float rate, float &x, float &y, bool take_x = true, bool take_y = true);
-std::int32_t NetplaySteer(int port); // coop-wave3: the steer row the step reads on a port this tick (kInputNoSteer: none)
+std::int32_t NetplaySteer(int port); // coop-wave3: the steer row the step reads on a port this tick (kInputNoSteer: none; k > 0: player k + 1's lane)
 int  NetplayGamePadPlayer(); // coop-scriptmenus: whose agreed pad is the game's (port 0) this tick
 int  NetplayCameraPortPlayer(int port); // coop-foldlink: whose camera a camera port (0, 1) is on this copy (the game pad's player; port 1 the copy's own)
 // coop-settings: the per-player options as the step reads them (the game pad's player's, every copy alike while linked together)
@@ -326,8 +338,8 @@ bool NetplayStayerMerge();
 // coop-quitgone: player p (2-6) said they are gone (their Quit Game, the command every copy applies on one tick, or their Leave closing this
 // copy's link) and has not linked again: no drop.
 bool NetplayPlayerQuit(coop::MaybePlayer player);
-// coop-quitgone: the pair partner is gone for real (said so, or this copy's link went down not by a split): no presence latch keeps their body.
-bool NetplayPartnerGone();
+// coop-quitgone: player (2-6) is gone for real (said so, or this copy's link went down not by a split): no presence latch keeps their body.
+bool NetplayLinkGone(coop::MaybePlayer player);
 
 // coop-ws5left (t-p2-houseout-view's merge-frame waits): running totals of where this copy's time went, in ms (the netplay
 // tick, its wait for the other's pads, the state set's take, the catch-up host's tick, the sends). coop-town says a long

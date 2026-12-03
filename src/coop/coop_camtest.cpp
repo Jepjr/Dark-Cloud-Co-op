@@ -173,7 +173,8 @@ void Verdict(bool pass, const char *format, ...) {
 }
 
 float *LocalPosition() {
-    return TestJoinerCopy() ? CurBody().pos : CharaMain.pos;
+    // (a test hook's copy B: BesidePlayer's copy; coop-onepath S5, was player 2's by number)
+    return coop::LinkPlayer() == coop::BesidePlayer() ? CurBody().pos : CharaMain.pos;
 }
 
 // (R3 S5: the checks' functions have names of their own, CheckPlaying/CheckReady/CheckLockable/DropsCheck: scopelint merges same-named functions, and
@@ -230,7 +231,7 @@ void Cameras() {
         InputPadState pad;
         float        *pos = LocalPosition();
 
-        if (NetplayPad(coop::LinkPlayer().n() - 1, pad) && g.have_last && g.have_forward) {
+        if ((coop::LinkPlayer().host() ? NetplayPad(0, pad) : NetplayJoinerPad(coop::LinkPlayer(), pad)) && g.have_last && g.have_forward) {
             float lx = Stick(pad.left_x);
             float ly = Stick(pad.left_y);
             float dx = pos[0] - g.last[0];
@@ -413,7 +414,8 @@ void Intro() {
 
     if (g.opening) {
         bool pre = selectMapNo == map && CurBody().loaded_chara == CHARA_XIAO && g.opening_ticks >= 30 && (map != 0 || g.referenced >= 30);
-        bool view = !TestJoinerCopy() || (g.moved_n >= 30 && g.moved_ok * 20 >= g.moved_n * 19);
+        // (a test hook's copy B: BesidePlayer's copy; coop-onepath S5, was player 2's by number)
+        bool view = coop::LinkPlayer() != coop::BesidePlayer() || (g.moved_n >= 30 && g.moved_ok * 20 >= g.moved_n * 19);
         bool arrival = map != 1 || g.arrival_ticks * 2 >= g.opening_ticks;
         bool beside = g.beside * 20 >= g.opening_ticks * 19 && g.jumps == 0;
         bool path = g.path_checked == 0 || g.on_path * 20 >= g.path_checked * 19;
@@ -1549,7 +1551,8 @@ void LockHud() {
 
     // What this copy drew last frame, from two seconds after his lock.
     if (g.tick >= g.locked2 + 120) {
-        bool                    own_p2 = TestJoinerCopy();
+        // (a test hook's copy B: BesidePlayer's copy; coop-onepath S5, was player 2's by number)
+        bool                    own_p2 = coop::LinkPlayer() == coop::BesidePlayer();
         int                     own = own_p2 ? CurCombat().lock : lockOnTargetFlag != 0 ? lockOnTargetNo : -1;
         int                     other = own_p2 ? (lockOnTargetFlag != 0 ? lockOnTargetNo : -1) : CurCombat().lock;
         const LockHudShown     &s = LockHudLastShown();
@@ -1712,7 +1715,8 @@ void Resync() {
             return;
         }
 
-        if (TestJoinerCopy()) {
+        // (a test hook's copy B: BesidePlayer's copy; coop-onepath S5, was player 2's by number)
+        if (coop::LinkPlayer() == coop::BesidePlayer()) {
             CameraResetForSession();
         }
 
@@ -1858,7 +1862,8 @@ void P2Atla() {
                 return;
             }
 
-            bool own = TestJoinerCopy();
+            // (a test hook's copy B: BesidePlayer's copy; coop-onepath S5, was player 2's by number)
+            bool own = coop::LinkPlayer() == coop::BesidePlayer();
             bool pass = g.scene_frames >= 100 && (!own || (g.scene_hers == g.scene_frames && g.take_hers == g.take_frames && g.take_frames >= 25));
 
             Verdict(pass, "Xiao and Toan took theirs; copy %s drew %d of %d frames of her take and %d of %d of his presentation from her camera%s",
@@ -1991,7 +1996,8 @@ void CamTestView(CCameraFollow *drawn, CCameraFollow *shown) {
     // coop-p2atla: whose camera copy B draws from (its own, when the drawn one is not the shown one) through her
     // first take and through his presentation; copy A counts his presentation's frames.
     if (Is("p2atla")) {
-        bool hers = TestJoinerCopy() && drawn != shown;
+        // (a test hook's copy B: BesidePlayer's copy; coop-onepath S5, was player 2's by number)
+        bool hers = coop::LinkPlayer() == coop::BesidePlayer() && drawn != shown;
 
         if (g.atla_step == 1 && g.tick - g.atla_at <= 30) {
             g.take_frames++;
@@ -2004,7 +2010,8 @@ void CamTestView(CCameraFollow *drawn, CCameraFollow *shown) {
 
     // Copy B shows the opening as the shown camera moved by where the partner stands from the player, so
     // it frames the partner as copy A frames the player.
-    if (Is("intro") && FloorIntro() && TestJoinerCopy()) {
+    // (a test hook's copy B: BesidePlayer's copy; coop-onepath S5, was player 2's by number)
+    if (Is("intro") && FloorIntro() && coop::LinkPlayer() == coop::BesidePlayer()) {
         float error = 0.0f;
         float shift = 0.0f;
         float player[4];

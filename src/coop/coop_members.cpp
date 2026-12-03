@@ -19,6 +19,7 @@
 
 #include "coop/coop_actor.hpp"
 #include "coop/coop_core.hpp"
+#include "coop/coop_camera.hpp" // coop-onepath S5: BesidePlayer
 #include "coop/coop_prompt.hpp"
 #include "coop/coop_town.hpp"
 #include "coop/coop_worlds.hpp"
@@ -356,8 +357,12 @@ int OwnBodyChara(int game_chara) {
 bool SetPartnerPick(int chara, MemberWhy why) {
     // DC_COOP_MUTATE=partner_pick_hers (t-memberowner's twin): her member written for the body on her copy apart, as stage 2 had
     // it (her bump refused every tick through her floor merge's opening, x-entrwin-p2late-traded's OUT OF SYNC).
-    if (const int partner = PartnerPlayer(); partner >= 1 || Mutated("partner_pick_hers")) {
-        return SetPick(partner >= 1 ? partner : 1, chara, why); // (the pair partner's own pick, players 2-6: coop-p12sweep2)
+    // coop-onepath S2: the body in scope's own player's pick, any joiner (its step's pick, PickPartner); it was the pair partner's
+    // (PartnerPlayer), whichever body picked. Player 1's body (his walker, or the body his roles apart give him) writes its own record alone.
+    const int partner = coop::BodyPlayerNo().slot();
+
+    if (partner >= 1 || Mutated("partner_pick_hers")) {
+        return SetPick(partner >= 1 ? partner : 1, chara, why);
     }
     SetPartnerBody(chara);
     return true;
@@ -431,10 +436,11 @@ void MembersStateSetApplied() {
 }
 
 void MembersSelfTest() {
-    // (R3 lane D, Jep 11-28: the partner body's pick and member below are the pair partner's: B seat runs, any player 2-6; they were player 2's by
-    // number, so with the pair partner at 3 the check and its state line read an empty seat's pick)
-    const int         pair = NetplayPairPartner();
-    BodyScope         two(PlayerSlot(pair));
+    // (R3 lane D, Jep 11-28: the partner body's pick and member below are the other body's: B seat runs, any player 2-6; they were player 2's by
+    // number, so with the pair partner at 3 the check and its state line read an empty seat's pick. coop-onepath S5: BesidePlayer's, was the
+    // pair partner's)
+    const coop::PlayerNum pair = coop::BesidePlayer();
+    BodyScope         two(pair.slot());
     static int        said_broken[kMaxPlayers + 1] = {-2, -2, -2, -2, -2, -2, -2};
     int *const        said_state = g_said_state;
     static const bool say_states = TestEnvOn("DC_COOP_TEST_MEMBERS");
@@ -453,15 +459,15 @@ void MembersSelfTest() {
     // Player 2's pick is her member: together (apart, her copy's player is the game's own and its pick waits for the merge) and
     // outside a role swap (the partner body is then another's for the scene). coop-menuresident: nor while player 2 is the game's
     // player of a group without player 1 (R3 S9b): her slot then holds the member that was the game's player, hidden, as apart.
-    const bool roles = CoopWorldsRolesSwapping() || g_scene_handover.due != 0 || (ResidentPlayer() == pair && !Mutated("menu_view_player_one"));
+    const bool roles = CoopWorldsRolesSwapping() || g_scene_handover.due != 0 || (ResidentPlayer() - 1 == pair.slot() && !Mutated("menu_view_player_one"));
     // pt4-twoosmond (same rules): every seated player 2-6's pick is their member, not the pair partner's alone (a trade wrote player 2's
     // member without her pick in the host-less group, and the next state set gave her the traded member back). The game's player of a
     // group without player 1 (its slot the hidden member, as above) is left out. DC_COOP_MUTATE=pick_check_pair_only (twin): the partner's alone.
     int pick_player = 0, pick_seen = -1;
 
     for (int p = 1; p < kMaxPlayers && pick_player == 0 && !CoopWorldsApart() && !roles; p++) {
-        const int choice = p == pair - 1 ? CurOwn().choice : g_own[PlayerSlot(p + 1)].choice;
-        const bool checked = p == pair - 1 || (ResidentPlayer() != p + 1 && !Mutated("pick_check_pair_only"));
+        const int choice = p == pair.slot() ? CurOwn().choice : g_own[PlayerSlot(p + 1)].choice;
+        const bool checked = p == pair.slot() || (ResidentPlayer() != p + 1 && !Mutated("pick_check_pair_only"));
 
         if (checked && g_member_of[p] >= 0 && choice != g_member_of[p]) {
             pick_player = p + 1;
@@ -497,7 +503,7 @@ void MembersSelfTest() {
     // (coop-p12sweep: not through a role swap: a Toan story scene's taker 3-6 holds the old game's player's member in its body for it)
     // (B seat runs: not the pair partner's, any player 2-6: its body is the partner body's, its pick checked above; it skipped player 2's by number)
     for (int p = 1; p < kMaxPlayers && shadow == -2 && !roles; p++) {
-        if (p != pair - 1 && g_member_of[p] >= 0 && ActorChara(p) >= 0 && ActorChara(p) != g_member_of[p]) {
+        if (p != pair.slot() && g_member_of[p] >= 0 && ActorChara(p) >= 0 && ActorChara(p) != g_member_of[p]) {
             shadow = p * 10 + ActorChara(p);
         }
     }

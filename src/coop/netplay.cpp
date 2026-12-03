@@ -1615,11 +1615,14 @@ void StripAnswerTaken() {
     if (NetplayMutated("answer_press_reaches_game")) {
         return;
     }
-    if (g_game_pad_player >= 1 && g_game_pad_player <= 2) {
+    // (coop-onepath S3: the game's pad by its player, whoever it is, and every joiner's lane by its own; it was players 1 and 2's ports alone)
+    if (g_game_pad_player >= 1 && g_game_pad_player <= coop::kMaxPlayers) {
         g_link.routed[0].buttons &= (std::uint16_t) ~g_answer_taken[g_game_pad_player - 1];
     }
-    g_link.routed[1].buttons &= (std::uint16_t) ~g_answer_taken[1];
     for (int k = 0; k < coop::kMaxPlayers; k++) {
+        if (k > 0) {
+            g_link.routed[k].buttons &= (std::uint16_t) ~g_answer_taken[k];
+        }
         g_player_pressed[k] &= (std::uint16_t) ~g_answer_taken[k];
     }
 }
@@ -1658,10 +1661,11 @@ void Route(bool presses_done) {
     MesPresses(); // coop-closetitem test hook
     DransCheatPads(); // coop-dranscheat
     const InputPadState &one = g_link.synced[0];
-    const InputPadState &two = g_link.synced[1];
-    std::uint16_t        pressed_one = one.buttons & ~g_link.previous[0].buttons;
-    std::uint16_t        pressed_two = two.buttons & ~g_link.previous[1].buttons;
+    std::uint16_t        pressed[coop::kMaxPlayers] = {};
 
+    for (int k = 0; k < coop::kMaxPlayers; k++) {
+        pressed[k] = (std::uint16_t) (g_link.synced[k].buttons & ~g_link.previous[k].buttons);
+    }
     g_link.routed[0] = one;
     g_game_pad_player = 1; // coop-scriptmenus
     g_link.routed[0].buttons &= ~coop::PlayerWheelMask(); // coop-wheelcrash: his ring's buttons are the ring's
@@ -1674,18 +1678,32 @@ void Route(bool presses_done) {
         g_link.routed[0].right_x = still.right_x;
         g_link.routed[0].right_y = still.right_y;
     }
-    // coop-fullmenu: her pad reaches the world while she has no menu of her own (the first menu shut while his second
-    // stays open gives it back; her second menu beside his first keeps it).
-    g_link.routed[1] = !coop::FullMenuRunsFor(2) ? two : Neutral();
+    // coop-onepath S3 (Jep 12-02, one path for every joiner 2-6): each joiner's lane, routed[p - 1] for player p 2-6: its agreed pad, at
+    // rest where the routing holds it (below), by one rule for all. Port 1 was player 2's alone (its pad by number, held by its menus and its
+    // scenes) and players 3-6 read their agreed pads unheld: a seat walked on in its own menu as player 2 stood. routed[0] stays the
+    // game's pad (its player any player: g_game_pad_player). DC_NETPLAY_MUTATE=lanes_two_only (twin): players 3-6's lanes unheld, as before.
+    // coop-fullmenu: a joiner's pad reaches the world while it has no menu of its own (the first menu shut while his second
+    // stays open gives it back; its second menu beside his first keeps it).
+    const bool lanes_two_only = NetplayMutated("lanes_two_only");
+    std::uint8_t lanes_held = 0; // (bit k: routed[k] the twin leaves unheld)
+
+    for (int k = 1; k < coop::kMaxPlayers; k++) {
+        const bool unheld = lanes_two_only && k >= 2;
+
+        g_link.routed[k] = unheld || !coop::FullMenuRunsFor(k + 1) ? g_link.synced[k] : Neutral();
+        lanes_held = (std::uint8_t) (lanes_held | (unheld ? 1u << k : 0u));
+    }
     // coop-sceneowner: her floor's opening scene, joined, is hers to the end: the game's pad (port 1, the scene's text and its
     // player) is hers, and his reaches nothing while he watches (there is no partner of his on the floor yet).
     // (The handover is in the state set: the same on both copies, a catch-up's replay included.)
     // (coop-stage4 4e part 2: so too her own talk or event carried through her merge, till its swap)
     // (a Toan story scene another player plays for the game's player: below, for any player)
-    if (CoopWorldsSceneOwner() == 2 || CoopTownSwapDeferred()) {
-        g_link.routed[0] = two;
-        g_game_pad_player = 2; // coop-scriptmenus
-        g_link.routed[1] = Neutral();
+    // (coop-onepath S3: the scene's or the carried event's player, CoopTownSwapDeferredPlayer: a joiner 2-6; it was player 2's pad whoever's)
+    const int owner = CoopWorldsSceneOwner() >= 2 ? CoopWorldsSceneOwner() : CoopTownSwapDeferred() ? coop::CoopTownSwapDeferredPlayer() : 0;
+    if (owner >= 2 && owner <= coop::kMaxPlayers) {
+        g_link.routed[0] = g_link.synced[owner - 1];
+        g_game_pad_player = owner; // coop-scriptmenus
+        g_link.routed[owner - 1] = Neutral();
         // (test hook DC_COOP_TEST_DEFER_CROSS, both copies: her Cross reads her carried talk through)
         static const bool defer_cross = TestEnvOn("DC_COOP_TEST_DEFER_CROSS");
         if (defer_cross && CoopTownSwapDeferred() && !CoopWorldsApart() && g_link.tick % 30 < 4) { // (read through once together: apart it would only start her talk again)
@@ -1694,14 +1712,16 @@ void Route(bool presses_done) {
     }
     // coop-localmenu stage 3a: a player in a menu of their own copy (the bit, the same on every copy) reaches the world with
     // nothing; the menu's engine reads their agreed pad itself.
-    for (int p = 0; p < 2; p++) {
-        // (coop-stage4: twins DC_COOP_MUTATE=townmenu_walks / p1townmenu_walks, both copies: her / his pad reaches the town under
+    // (coop-onepath S3: every player's, 1-6: routed[0] player 1's here, routed[p] player p + 1's lane)
+    for (int p = 0; p < coop::kMaxPlayers; p++) {
+        // (coop-stage4: twins DC_COOP_MUTATE=townmenu_walks / p1townmenu_walks, both copies: a joiner's / his pad reaches the town under
         // the town menu, as before)
         // (coop-opt7: so too a player in a presentation of their own; its engine reads their agreed pad)
-        if ((coop::PlayerPresenting(coop::PlayerFromWire(p + 1)) || (coop::PlayerInMenu(p + 1, coop::kActorMenuLocal) &&
-            !(coop::PlayerInMenu(p + 1, coop::kActorMenuTown) && coop::Mutated(p == 1 ? "townmenu_walks" : "p1townmenu_walks"))))) {
+        if ((lanes_held & (1u << p)) == 0 &&
+            (coop::PlayerPresenting(coop::PlayerFromWire(p + 1)) || (coop::PlayerInMenu(p + 1, coop::kActorMenuLocal) &&
+            !(coop::PlayerInMenu(p + 1, coop::kActorMenuTown) && coop::Mutated(p > 0 ? "townmenu_walks" : "p1townmenu_walks"))))) {
             g_link.routed[p] = Neutral();
-            (p == 0 ? pressed_one : pressed_two) = 0;
+            pressed[p] = 0;
         }
     }
     // R3 S9b (Jep): a group without player 1 on a floor plays its leader as the game's player (CoopWorldsGroupResident): the game's pad is its
@@ -1723,8 +1743,8 @@ void Route(bool presses_done) {
 
         g_link.routed[0] = rests ? Neutral() : g_link.synced[s - 1];
         g_game_pad_player = s; // coop-scriptmenus
-        if (s == 2) { // (port 1 routes player 2's pad alone)
-            g_link.routed[1] = Neutral();
+        if ((lanes_held & (1u << (s - 1))) == 0) { // (coop-onepath S3: its own lane at rest, any joiner's; it was player 2's alone)
+            g_link.routed[s - 1] = Neutral();
         }
     }
     // swapduel test hook (DC_WORLDS_TEST_STORY_CROSS=1, x-story-role, both copies alike): a Cross every 8 ticks on the game's pad while
@@ -1734,13 +1754,9 @@ void Route(bool presses_done) {
         g_link.routed[0].buttons |= kInputCross;
     }
     NetplayTestPad(g_link.tick, g_link.routed[0]);
-    g_player_pressed[0] = pressed_one; // coop-atlacross
-    g_player_pressed[1] = pressed_two;
-    g_link.previous[0] = one;
-    g_link.previous[1] = two;
-    // coop-six wave 2: players 3-6's presses and last pads alike (at rest, so none, while two play)
-    for (int k = 2; k < coop::kMaxPlayers; k++) {
-        g_player_pressed[k] = (std::uint16_t) (g_link.synced[k].buttons & ~g_link.previous[k].buttons);
+    // coop-atlacross; coop-six wave 2: every player's presses and last pads alike (at rest, so none, for a player not in the game)
+    for (int k = 0; k < coop::kMaxPlayers; k++) {
+        g_player_pressed[k] = pressed[k];
         g_link.previous[k] = g_link.synced[k];
     }
 
@@ -3208,13 +3224,20 @@ void NetplaySaveScreenOpens(int mode) {
     g_solo = Solo{};
 }
 
+namespace {
+bool LanePad(int k, InputPadState &out); // (coop-onepath S3: below, NetplayJoinerPad's)
+} // namespace
+
+// coop-onepath S3: the game's pad (port 0). A joiner's lane is NetplayJoinerPad's (port k > 0 here is player k + 1's lane, the same read:
+// the old callers of "port 1", player 2's pad by number, until their slices move them to NetplayJoinerPad).
 bool NetplayPad(int port, InputPadState &out) {
-    if (port < 0 || port > 1) {
+    if (port < 0 || port >= coop::kMaxPlayers) {
         return false;
     }
-    if (port == 0) {
-        PadsMergeTick(); // coop-padpick
+    if (port > 0) {
+        return LanePad(port, out);
     }
+    PadsMergeTick(); // coop-padpick
 
     // coop-pt1106-batch (Jep's 2026-11-06 playtest, item 6: "Multiscreen now starts at the main menu instead of in game, so P2
     // can press things she shouldn't"): the lobby's handed window boots to its title and joins from there (coop-p2toan: never a
@@ -3237,15 +3260,14 @@ bool NetplayPad(int port, InputPadState &out) {
                          (unsigned) held.buttons);
         }
         out = Neutral();
-        out.connected = port == 0;
         return true;
     }
 
     // Player 2 with the menu's Join plays alone, until it links, with its own controller and no second
     // pad: two copies on one PC would otherwise both read controller 1 at their menus.
     if (!g_link.up && JoinMenu() && !NetplayMutated("join_any_pad")) {
-        out = port == 0 ? OwnInput(2) : Neutral();
-        out.connected = port == 0;
+        out = OwnInput(2);
+        out.connected = true;
         return true;
     }
 
@@ -3254,7 +3276,6 @@ bool NetplayPad(int port, InputPadState &out) {
     // DC_NETPLAY_MUTATE=alone_menu_walks (twin): his controller's, as before.
     if (!g_link.up && !g_solo.on && CoopTownOwnMenuAlone() && !NetplayMutated("alone_menu_walks")) {
         out = Neutral();
-        out.connected = port == 0;
         return true;
     }
 
@@ -3262,8 +3283,8 @@ bool NetplayPad(int port, InputPadState &out) {
     // (ActivePad), as at the title. Retail's read took the first pad, which on Jep's PC is not his (2026-10-21: the
     // controller worked on the menu and not in the game). DC_NETPLAY_MUTATE=host_first_pad (the test's twin): as before.
     if (!g_link.up && !g_solo.on && Settings().one_client && g_link.player.host() && !NetplayMutated("host_first_pad")) {
-        out = port == 0 ? OwnInput(1) : Neutral();
-        out.connected = port == 0;
+        out = OwnInput(1);
+        out.connected = true;
         return true;
     }
 
@@ -3273,12 +3294,12 @@ bool NetplayPad(int port, InputPadState &out) {
 
     // coop-pt1106-lockup: waiting to land where it stands, this copy still plays alone (CatchJoinTick).
     if (g_link.up && g_catch.active && g_catch.walk_wait) {
-        out = port == 0 ? OwnInput(g_link.player.n()) : Neutral();
-        out.connected = port == 0;
+        out = OwnInput(g_link.player.n());
+        out.connected = true;
         return true;
     }
 
-    out = g_link.routed[port];
+    out = g_link.routed[0];
     return true;
 }
 
@@ -3390,24 +3411,21 @@ int NetplayCameraPortPlayer(int port) {
 // agreed one: the two differed whenever player 3's stick came agreed, so its camera stood held (it turned only within the input delay).
 // DC_NETPLAY_MUTATE=camera_routed_port (twin): the port's routed pad whoever's camera it is, as before.
 // (R3 S7b: player's routed pad, 1-6, one rule for its camera and its doors: NetplayRoutedPadOf)
-static const InputPadState &RoutedOf(int player) {
-    return player <= 2 ? g_link.routed[player - 1] : g_link.synced[player - 1]; // sixlint: the routing's two ports are players 1 and 2's
-}
-
+// coop-onepath S3: player p's routed pad is routed[p - 1] for every player (player 1's the game's pad, port 0; a joiner's its lane, Route).
 const InputPadState &CameraRouted(int port, int player) {
     if (player >= 1 && player <= coop::kMaxPlayers && !NetplayMutated("camera_routed_port")) {
-        return RoutedOf(player);
+        return g_link.routed[player - 1];
     }
     return g_link.routed[port];
 }
 
-// R3 S7b (Jep): player's routed pad (players 1 and 2: the routing's ports; 3-6: their agreed pads, as CameraRouted), for a walker's doors and
+// R3 S7b (Jep): player's routed pad (player 1: the game's pad; 2-6: their lanes, as CameraRouted), for a walker's doors and
 // the game's pad while a town event it started runs; false while not linked.
 bool NetplayRoutedPadOf(coop::MaybePlayer player, InputPadState &out) {
     if (!g_link.up || player.none()) {
         return false;
     }
-    out = RoutedOf(player.n());
+    out = g_link.routed[player.get().slot()];
     return true;
 }
 
@@ -3539,8 +3557,9 @@ std::int32_t NetplayPlayerSteer(int player) {
 }
 
 // coop-wave3: the steer row of the pad the step reads on a port this tick (kInputNoSteer: none, the game reads its camera).
+// (coop-onepath S3: port k > 0 is player k + 1's lane, as NetplayPad)
 std::int32_t NetplaySteer(int port) {
-    if (port < 0 || port > 1 || (!g_link.up && !g_solo.on)) {
+    if (port < 0 || port >= coop::kMaxPlayers || (!g_link.up && !g_solo.on)) {
         return kInputNoSteer;
     }
     return g_link.routed[port].steer;
@@ -3658,6 +3677,56 @@ bool NetplaySeatPlays(coop::MaybePlayer player) {
         return true;
     }
     return SeatsOn() && player.has() && g_seats.owner[player.n()] != 0;
+}
+
+// coop-onepath S1 (Jep 12-02, one path for every joiner 2-6: debug\scratch\onepath\design.md): netplay.hpp. Each rule read "the pair partner,
+// or a seat" its own way, some with the pair partner's leave (NetplayPairPartnerIn, coop-starleave) and most without: a pair partner gone
+// from a star kept its voice, minimap mark, revive and bag sends where its body had gone. One rule now. The pair partner's own clause (it
+// plays apart and unlinked, by the link's presence: StepPresence) is the one place left; coop-onepath S7 takes it out with the worlds'
+// apart model.
+bool NetplayJoinerPlays(coop::MaybePlayer player) {
+    return player.joiner() && (NetplaySeatPlays(player) || (player == coop::PlayerFromWire(NetplayPairPartner()) && NetplayPairPartnerIn()));
+}
+
+// coop-onepath S1: netplay.hpp (coop_town's TalkerPad rule, moved here as the one entry). coop-onepath S3: one read for every joiner 2-6, its
+// lane (routed[p - 1], Route: its agreed pad, at rest under its own menu, presentation or scene, its taken answer's buttons kept back). Player 2
+// read the routing's second port and players 3-6 their bare agreed pads (unheld). With no lockstep routing (no link, no recording) a joiner's
+// lane is at rest where the game's pad has a rule of its own (NetplayPad: the handed title, the menu's Join, a menu going on alone, a host
+// alone), else none (NetplayCouchPad); waiting to land (a catch-up's walk wait) at rest too.
+bool NetplayJoinerPad(coop::MaybePlayer player, InputPadState &out) {
+    return player.joiner() && LanePad(player.get().slot(), out);
+}
+
+namespace {
+// (NetplayJoinerPad's read by lane index k, 1-5: routed[k], player k + 1's)
+bool LanePad(int k, InputPadState &out) {
+    static const bool handed = TestEnvInt("DC_NETPLAY_LOCAL_PAD", -1) >= 0;
+
+    if (!g_link.up && !g_solo.on) {
+        const bool rests = (handed && g_links_up == 0 && !NetplayMutated("handed_title_presses")) || (JoinMenu() && !NetplayMutated("join_any_pad")) ||
+                           (CoopTownOwnMenuAlone() && !NetplayMutated("alone_menu_walks")) ||
+                           (Settings().one_client && g_link.player.host() && !NetplayMutated("host_first_pad"));
+        if (!rests) {
+            return false;
+        }
+        out = Neutral();
+        out.connected = false;
+        return true;
+    }
+    if (g_link.up && g_catch.active && g_catch.walk_wait) {
+        out = Neutral();
+        out.connected = false;
+        return true;
+    }
+    out = g_link.routed[k];
+    return true;
+}
+} // namespace
+
+// coop-onepath S3: the input edge of one copy with no link (the couch): player p's own controller is the PC's controller p - 1. A joiner's
+// step reads it only where NetplayJoinerPad has no lane; it was "port 1 = the partner" (InputGetPad(1)) in each reader.
+InputPadState NetplayCouchPad(coop::MaybePlayer player) {
+    return player.has() ? InputGetPad(player.get().slot()) : InputPadState{};
 }
 
 // coop-pairdesync: player's copy comes into the lockstep's copies at this tick (it was not in them at the tick before), by the schedule: every
@@ -3887,6 +3956,63 @@ bool NetplayStarLeaverOut(coop::MaybePlayer leaver) {
     std::fprintf(stderr, "netplay: star: player %d left the group (a split): out of the lockstep from tick %lld, the copies %02x; this copy (player %d) "
                          "plays on linked [link tick %lld]\n",
                  leaver.n(), (long long) out_from, (unsigned) left, g_link.player.n(), (long long) g_link.tick);
+    return true;
+}
+
+// onepath S7d (Jep 12-03; design.md sections 11 and 13): one way apart and back for every joiner. DC_NETPLAY_PAIR_STAR=1 (default off until
+// Jep has the merge numbers): a split never takes the link down. A lone pair (the host and one joiner) splits as the host-less group's H1 does,
+// whoever moved: the joiner's copy plays on as a group of its own (of one: its own lockstep, its link to the host kept), the host alone,
+// linked, apart from it. Its merge then goes by who was there first, as a group's: the host arriving takes the group's state (H5), the
+// group arriving comes back into the host's lockstep. Off: the lone pair's split takes both copies apart and they link again, as before.
+bool NetplayPairStar() {
+    static const bool on = [] {
+        const char *v = std::getenv("DC_NETPLAY_PAIR_STAR");
+
+        return v != nullptr && v[0] == '1';
+    }();
+
+    return on;
+}
+
+// onepath S7d: the lockstep at this tick is a lone pair under DC_NETPLAY_PAIR_STAR (the schedule's set: alike on both copies, in a replay too).
+bool NetplayPairStarLone() {
+    if (!NetplayPairStar() || !g_link.up || NetplayNoLockstep() || g_link.hostless != 0 || SplitSkippedInReplay() || NetplayMutated("star_split_all")) {
+        return false;
+    }
+    const std::uint8_t copies = CopiesAt(g_link.tick);
+    int                joiners = 0;
+
+    for (const coop::PlayerNum p : coop::Joiners()) {
+        joiners += (copies & CopyBit(p)) != 0 ? 1 : 0;
+    }
+    return (copies & CopyBit(coop::kHost)) != 0 && joiners == 1;
+}
+
+// onepath S7d: a lone pair's split (NetplayPairStarLone), on either copy at the split's tick: the joiner's group of one from this tick, the
+// host's lockstep its own; the link stays up. True when made.
+bool NetplayPairStarSplit() {
+    if (!NetplayPairStarLone()) {
+        return false;
+    }
+    const std::uint8_t joiner = (std::uint8_t) (CopiesAt(g_link.tick) & ~CopyBit(coop::kHost));
+
+    g_link.hostless = joiner;
+    g_test_split_tick = g_link.tick;
+    if (g_link.player.host()) {
+        g_link.hostless_back_at = -1; // (coop-groupsres)
+        MembersChange(CopyBit(coop::kHost), g_link.tick);
+        StarJoinsRestartForHostLeave("split from its lone joiner");
+    } else {
+        std::uint8_t made[coop::kMaxPlayers];
+
+        MembersChange(joiner, g_link.tick);
+        GroupsMake(joiner, made);
+        made[0] = 1;
+        GroupsSet(made, "pair star: the joiner's group of one");
+    }
+    std::fprintf(stderr, "netplay: star: a lone pair's split (pair star): the copies %02x play on as a group of their own from tick %lld, player 1 alone, "
+                         "the link kept [link tick %lld]\n",
+                 (unsigned) joiner, (long long) g_link.tick, (long long) g_link.tick);
     return true;
 }
 

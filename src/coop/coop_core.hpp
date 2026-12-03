@@ -280,8 +280,9 @@ void RingEffectStep();
 // per-body loop reads (coop_core.cpp).
 bool BodySlotPlays(int slot);
 bool PlayerBodyPlays(int player); // coop-stayer36c: player 1, the pair partner or a seat in the copies
-int  PairStepPlayer();            // R3 S11: the pair's player whose body the floor's step and draw step (coop_core.cpp)
-int  PairBodySlot();              // coop-stayer36c: the stayer merge handover's body (a joiner's own, the host's pair partner's)
+int  PairStepPlayer();            // (coop-onepath S2: StepBesideSlot() + 1, till other files' callers move; then gone)
+int  PairBodySlot();              // (coop-onepath S2: OwnOrBesideSlot(), till other files' callers move; then gone)
+int  OwnOrBesideSlot();           // coop-onepath S2: this copy's own body's slot (a joiner's), else the one beside the game's player
 // R3 S1 (r3-design.md 0R, S-6): player p's slot, players 1-6 (player 1's slot 0: his own record, g_own[0]). (R3 S11, Jep 11-29: the
 // one mapping now; ScopeSlotOf, "player 1 -> slot 1", and the partner slot's name are gone.)
 constexpr int PlayerSlot(int player) {

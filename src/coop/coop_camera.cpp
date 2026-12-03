@@ -2355,19 +2355,17 @@ void StandBesideArrival() {
 
 // coop-p12sweep (the class coop-menuresident listed: "the other player is player 2's slot"): a session reset (a resync, a state taken) reset
 // player 2's body camera alone: a player 3-6's camera on its own copy went on from where it was before the state (ready, its last place), no
-// fresh start behind its body as player 2's had. Now every body camera but the game's player's (its camera is the game's own). DC_COOP_MUTATE=
-// camera_reset_slot_two (twin): player 2's alone, as before.
+// fresh start behind its body as player 2's had. Now every body camera but the game's player's (its camera is the game's own). (Its twin,
+// camera_reset_slot_two, player 2's alone, went with coop-onepath S5: no player-2 path left to put back.)
 void CameraResetForSession() {
-    const bool slot_two = Mutated("camera_reset_slot_two");
     const coop::MaybePlayer resident = coop::PlayerFromWire(ResidentPlayer());
-    const int               twin_slot = PlayerSlot(2); // (the twin's: player 2's camera alone, as before)
 
     // coop-wr-steer (week review 12-02, DCO-634: Jep's playtest 4 #12): every player's camera, the game's player's too. It skipped the
     // copy's resident (a player 2-6 apart, or a group's leader: a read of its record in its own scope is the scope lint's), so that player's
     // body camera stayed "ready" at the yaw its last floor left, and a stick read by it walked the player off the way the screen showed.
     // Now its record is reset by number, read in no scope. DC_COOP_MUTATE=steer_two_rules (twin, with SteerOwnAngle): skipped, as before.
     for (coop::PlayerNum player : coop::Players()) {
-        if (slot_two ? player.slot() != twin_slot : resident == player && Mutated("steer_two_rules")) {
+        if (resident == player && Mutated("steer_two_rules")) {
             continue;
         }
         PartnerCamera &camera = g_cameras[player.slot()];
@@ -2537,19 +2535,23 @@ int CameraOn(int port, int game, CameraButton button) {
 }
 
 float BodySteerAngle(float camera) {
-    // sixlint: player 2's body reads the partner port (port 1: its routed pad, the unlinked two-pad mode, a Georama builder's route); 3-6 have no port
-    if (coop::BodyPlayerNo() == coop::PlayerNum{2}) {
-        return SteerAngle(1, camera);
+    // coop-onepath S3 (one path for every joiner 2-6): the body's player's own lane's steer row (NetplaySteer's index k > 0: player k + 1's
+    // lane). With none: linked, the floor's axes (a camera read there is each copy's own: the neutral_unsteered class); with no link (one copy,
+    // the couch) the body's camera. Player 2's body read port 1's row (SteerAngle: a Georama builder's on that port, its camera with none),
+    // players 3-6 their agreed rows. DC_COOP_MUTATE=seat_axes (twin): the floor's axes always.
+    const std::int32_t steer = CoopMutate("seat_axes") ? kInputNoSteer : NetplaySteer(coop::BodyPlayerNo().slot());
+    if (steer == kInputNoSteer) {
+        return NetplayLinkUp() || CoopMutate("seat_axes") ? 0.0f : camera;
     }
-    const std::int32_t steer = CoopMutate("seat_axes") ? kInputNoSteer : NetplayPlayerSteer(coop::BodyPlayerNo().n());
-    return steer == kInputNoSteer ? 0.0f : (float) steer * (2.0f * PI / 65536.0f);
+    return (float) steer * (2.0f * PI / 65536.0f);
 }
 
 float SteerAngle(int port, float camera) {
     // coop-six5 (N5): a Georama editor of players 3-6 steps on the partner's port; its row is that player's own.
     // DC_COOP_MUTATE=georama_steer_partner (twin): the partner's row for every editor on that port, player 2's camera, as before N5.
     const int          builder = port == 1 && !CoopMutate("georama_steer_partner") ? CoopGeoramaStepPlayer() : 0;
-    const std::int32_t steer = builder > 0 && !NetplayPlayerHasPort(coop::PlayerFromWire(builder)) ? NetplayPlayerSteer(builder) : NetplaySteer(port);
+    // (coop-onepath S3: the builder's own lane's row, any player 2-6: NetplaySteer's index k > 0 is player k + 1's lane)
+    const std::int32_t steer = NetplaySteer(builder > 0 ? builder - 1 : port);
 
     return steer == kInputNoSteer ? camera : (float) steer * (2.0f * PI / 65536.0f);
 }
@@ -2559,7 +2561,7 @@ float SteerAngle(int port, float camera) {
 // The cameras are each player's own (out of the checksum), so a step that still reads one parts the copies' world: the tripwire for
 // a step read of a camera (the test's red, DC_NETPLAY_MUTATE=steer_off: the stick read against the copy's own camera).
 void CameraScrambleTick(long long tick) {
-    BodyScope          two(PlayerSlot(2)); // (R3 lane D, Jep 11-28: a test's: player 2's camera, slot 1, as always read)
+    BodyScope          two(coop::BesidePlayer().slot()); // (a test's: copy B's own camera; coop-onepath S5: BesidePlayer's copy, was player 2's by number)
     static const char *value = TestEnv("DC_COOP_TEST_CAMERA_SCRAMBLE");
     static const bool  on = value != nullptr;
     static const bool  far = on && std::strcmp(value, "far") == 0;
@@ -2568,14 +2570,15 @@ void CameraScrambleTick(long long tick) {
     // DC_COOP_TEST_CAMERA_SCRAMBLE=far: instead, every tick his camera on her copy stands 500 back from him (the cells' distances
     // her copy puts back after its draw are from it): a step that picks his collision's cells near the camera loses his own cell
     // there (the test's red: DC_COOP_MUTATE=collision_cells_camera).
-    if (far && TestJoinerCopy() && mode == GAME_MODE_DUNGEON) {
+    // (a test hook's copy B: BesidePlayer's copy, coop-onepath S5)
+    if (far && coop::LinkPlayer() == coop::BesidePlayer() && mode == GAME_MODE_DUNGEON) {
         MainCamera__4.distance = 500.0f;
         if (turned++ == 0) {
             std::fprintf(stderr, "coop-wave3: test: his camera stands 500 back on this copy alone from link tick %lld\n", tick);
         }
         return;
     }
-    if (!on || far || !TestJoinerCopy() || tick % 90 != 45) {
+    if (!on || far || coop::LinkPlayer() != coop::BesidePlayer() || tick % 90 != 45) {
         return;
     }
     // coop-localrest: and the Georama view (EditCamera: his editor's, or hers while it is swapped in), each copy's own too
@@ -2754,7 +2757,7 @@ void StepPartnerCamera(bool playing) {
         // coop-wave3 part 2: her own controller as read now on her copy (the right stick, R1, L1, L2), the agreed pad elsewhere
         InputPadState        linked;
         const bool           own = NetplayCameraPad(1, linked);
-        const InputPadState &pad = own || NetplayPad(1, linked) ? linked : InputGetPad(1);
+        const InputPadState &pad = own || NetplayJoinerPad(coop::BodyPlayerNo(), linked) ? linked : NetplayCouchPad(coop::BodyPlayerNo()); // (coop-onepath S3: the camera's body's lane)
         float                mx = 0.0f, my = 0.0f;
 
         if (own) {
@@ -3117,6 +3120,22 @@ void ResetArrivalCamera(CCameraFollow *camera, const float *place, float yaw) {
 } // namespace
 
 namespace coop {
+
+// coop-onepath (shared S2/S5): coop_camera.hpp. The lowest joiner playing here, whichever link it came by (the pair partner's place in a 2-copy
+// game, player 3's with nobody seated 2); none playing (alone, the couch's unlinked second pad), the first joiner seat.
+PlayerNum BesidePlayer() {
+    for (PlayerNum player : Joiners()) {
+        if (NetplayJoinerPlays(player)) {
+            return player;
+        }
+    }
+    return *Joiners().begin();
+}
+
+// coop-onepath (shared S2/S5): coop_camera.hpp.
+int StepBesideSlot() {
+    return EntranceWalkByPartner() ? kHost.slot() : BesidePlayer().slot();
+}
 
 // This copy's own memory (outside the state set: a merge's state must not take it away) of an entrance window's join on this floor.
 int g_entrance_local_window = -1000;
@@ -3488,7 +3507,7 @@ void EntranceWalkDrawnTrace() {
     if (!EntranceWalkOn() || w.drawn_said || (w.player == coop::kHost && !EntranceWalkByPartner())) {
         return;
     }
-    BodyScope walker(w.player == coop::kHost ? PlayerSlot(PairStepPlayer()) : w.player.get().slot()); // (the walker's body; player 1's of her walk-in: the step's, R3 S11)
+    BodyScope walker(w.player.get().slot()); // (the walker's body; player 1's of her walk-in his own slot, R3 S11)
 
     if (!CurBody().visible || std::hypot(CurBody().pos[0] - w.start[0], CurBody().pos[2] - w.start[2]) > 1.0f) {
         return;
@@ -3807,6 +3826,21 @@ static void ArrivalWalksTest() {
 static void ApplyArrivalWalk(int sender, const NetCommand &command, std::int64_t tick) {
     const coop::MaybePlayer player = coop::PlayerFromWire(command.a); // (the wire's)
 
+    // onepath S7d D2a (switch on): the entrance form (b's top bit; its low byte the lead's copy bit, the star join's server): player a walks in
+    // from its entrance's start as the window's walker beside that lead (walker 2: a lead and one walker, EntrancePlan's), gap c (255 none), on
+    // every copy, as the pair's link plays it at its lockstep (netplay_catchup's EnterLockstep).
+    if ((command.b & 0x8000) != 0) {
+        for (const coop::PlayerNum lead : coop::Players()) {
+            if (!player.has() || mode != GAME_MODE_DUNGEON || (command.b & (1u << lead.slot())) == 0 || lead == player) {
+                continue;
+            }
+            std::fprintf(stderr, "coop: arrival walk: player %d walks in from its entrance's start beside the lead (the star join's word) at link tick %lld\n",
+                         (int) command.a, (long long) tick);
+            EntranceWalkStart(player, 2, command.c == 255 ? -1 : (int) command.c, lead);
+            break;
+        }
+        return;
+    }
     if (sender != 1 || !player.joiner()) {
         return;
     }
@@ -3976,7 +4010,7 @@ void ArrivalWalkTick() {
         sceVu0FVECTOR next;
 
         SamplePlace(t.samples[std::min(WalkAt() + 1, t.count - 1)], next);
-        const float *other = w.player != coop::kHost || EntranceWalkByPartner() ? CharaMain.pos : g_bodies[PlayerSlot(2)].pos; // (R3 S11, Jep 11-29: player 1's walker holds back from the pair's partner, by number; not his own walker slot)
+        const float *other = w.player != coop::kHost || EntranceWalkByPartner() ? CharaMain.pos : g_bodies[coop::BesidePlayer().slot()].pos; // (R3 S11, Jep 11-29: player 1's walker holds back from the one beside him (coop-onepath S5: BesidePlayer, was player 2 by number); not his own walker slot)
 
         w.shift += std::hypot(next[0] - other[0], next[2] - other[2]) < kWalkHoldBack ? 1 : 0;
     } else if (w.entrance && holds_back && !recording && !CoopMutate("entrance_trail_close") && w.tick > EntranceWalkDelay() && t.count > 0) {
@@ -3985,7 +4019,7 @@ void ArrivalWalkTick() {
         sceVu0FVECTOR next;
 
         SamplePlace(t.samples[std::min(WalkAt() + 1, t.count - 1)], next);
-        const float *other = w.player != coop::kHost || EntranceWalkByPartner() ? CharaMain.pos : g_bodies[PlayerSlot(2)].pos; // (R3 S11, Jep 11-29: player 1's walker holds back from the pair's partner, by number; not his own walker slot)
+        const float *other = w.player != coop::kHost || EntranceWalkByPartner() ? CharaMain.pos : g_bodies[coop::BesidePlayer().slot()].pos; // (R3 S11, Jep 11-29: player 1's walker holds back from the one beside him (coop-onepath S5: BesidePlayer, was player 2 by number); not his own walker slot)
 
         if (std::hypot(next[0] - other[0], next[2] - other[2]) < kWalkHoldBack) {
             w.tick = t.count + EntranceWalkDelay() - 1;
@@ -4278,9 +4312,9 @@ int LeadBeamTick() {
     if (clock < 0) {
         return -1;
     }
-    // (R3 S11, Jep 11-28: the lead's place in the order beside the pair partner's member, as the pair partner's step reads it; it read the
-    // body of no scope, slot 1, from the player's draw)
-    BodyScope pair(PlayerSlot(PairStepPlayer()));
+    // (R3 S11, Jep 11-28: the lead's place in the order beside the other's member, as its step reads it; it read the body of no scope, slot
+    // 1, from the player's draw. coop-onepath S5: StepBesideSlot, was the pair partner's)
+    BodyScope pair(StepBesideSlot());
 
     return clock - (EntranceTogether() ? EntranceTogetherOffset(EntranceLeadChara()) : 0);
 }
@@ -4411,7 +4445,7 @@ bool SeatFormationSpot(int walker, const float *lead, float yaw, float *place, i
     static const float kRight[4] = {-9.0f, 9.0f, -27.0f, 27.0f}; // (his right hand +: walkers 3 to 6)
     float              taken[kMaxPlayers + 1][2] = {};
     int                count = 0;
-    const Partner     &partner = g_bodies[PlayerSlot(2)]; // (R3 S11, by number: a floor's entrance: player 2 is second in line (retail's partner spot), 3-6 spread from it)
+    const Partner     &partner = OpeningPartner(); // (a floor's entrance: second in line (retail's partner spot), the others spread from it; coop-onepath S5: was player 2 by number)
     const bool         raw = CoopMutate("seat_formation_raw");
 
     taken[count][0] = lead[0];
@@ -4464,28 +4498,25 @@ bool SeatFormationSpot(int walker, const float *lead, float yaw, float *place, i
     return true;
 }
 
-// R3 S2b slice A (Jep 11-28, same rules for everyone): a floor's opening line. Second in line (retail's partner spot) is the pair partner,
-// whoever it is; the others follow by number from rank 3 (a player numbered below the pair partner one rank further back than its number:
-// with player 3 the pair partner, player 2 walks as a seat at rank 3). Before, the line was player 2's body and the ranks the numbers: with player 3 the pair partner, player 2
-// as a seat had no opening pose (walker 2 refused) and 4-6 lined up on player 2's body wherever it stood. With player 2 the pair partner:
-// unchanged. DC_COOP_MUTATE=seat_line_by_number (twin): by number on player 2's body, as before.
+// R3 S2b slice A (Jep 11-28, same rules for everyone): a floor's opening line. Second in line (retail's partner spot) is the joiner beside the
+// game's player (BesidePlayer: the lowest joiner who plays); the others follow by number from rank 3 (a player numbered below it one rank
+// further back than its number: with player 2 not playing and player 3 second, player 4 walks at rank 4). Before R3, the line was player 2's
+// body and the ranks the numbers. (coop-onepath S2: second in line was the pair partner, NetplayPairPartner: with player 3 linked first and
+// player 2 seated after, player 3 kept the partner spot and player 2 walked at rank 3; now the lowest who plays, one rule for every joiner.)
+// DC_COOP_MUTATE=seat_line_by_number (twin): by number on slot 1's body, as before R3.
 int OpeningRank(coop::MaybePlayer player) {
-    const coop::MaybePlayer partner = coop::PlayerFromWire(NetplayPairPartner());
-    const int               rank = player.n(), past = partner.n(); // (a rank in line counts from the numbers: 0 nobody)
+    const coop::PlayerNum second = coop::BesidePlayer();
+    const int             rank = player.n(), past = second.n(); // (a rank in line counts from the numbers: 0 nobody)
 
-    const bool by_number = !partner.joiner() || partner == coop::PlayerNum{2}; // sixlint: player 2 the pair partner (or none): the line is by number
-
-    if (CoopMutate("seat_line_by_number") || by_number) {
+    if (CoopMutate("seat_line_by_number") || rank <= 1) {
         return rank;
     }
-    return player == partner ? 2 : rank < past ? rank + 1 : rank;
+    return player == second ? 2 : rank < past ? rank + 1 : rank;
 }
 
-// The body the opening's line is drawn on: the pair partner's (player 2's with none, or the twin's).
+// The body the opening's line is drawn on: the one second in line's (BesidePlayer), or the twin's slot 1.
 const Partner &OpeningPartner() {
-    const int partner = NetplayPairPartner();
-
-    return g_bodies[PlayerSlot(partner >= 2 && partner <= kMaxPlayers && !CoopMutate("seat_line_by_number") ? partner : 2)];
+    return g_bodies[CoopMutate("seat_line_by_number") ? 1 : coop::BesidePlayer().slot()];
 }
 
 namespace {
@@ -4636,9 +4667,9 @@ bool EntranceArrivalSpot(coop::MaybePlayer who, float *place, float *yaw) {
 // pair's, which was the game's player's own slot there: a record no step keeps (the runtime lint's "resident's body", rva of
 // EntranceBeamsDraw and MoonShownTick). DC_COOP_MUTATE=resident_body_read (twin): the caller's scope, as before.
 static int MoonPartnerSlot() {
-    const int pair = PairStepPlayer();
+    const int pair = StepBesideSlot();
 
-    return pair == ResidentPlayer() && !CoopMutate("resident_body_read") ? PlayerSlot(1) : PlayerSlot(pair);
+    return pair == ResidentPlayer() - 1 && !CoopMutate("resident_body_read") ? PlayerSlot(1) : pair;
 }
 
 // v0.3 follow-up: a seat's beam on Moon Sea's pad plays at the partner's (the pair's other body's) beam clock; -1 none.
@@ -4656,7 +4687,7 @@ static int MoonSeatBeamTick() {
 static bool MoonSeat(coop::PlayerNum player) {
     const bool seat = player.joiner() && (!CoopMutate("moon_seats_by_number") || player != coop::PlayerNum{2});
 
-    return seat && NetplaySeatPlays(player) && player != coop::PlayerFromWire(ResidentPlayer()) && player != coop::PlayerFromWire(PairStepPlayer()) &&
+    return seat && NetplayJoinerPlays(player) && player != coop::PlayerFromWire(ResidentPlayer()) && player.slot() != StepBesideSlot() &&
            OpeningRank(player) >= 3 && !CoopMutate("moon_seats_formation");
 
 }
@@ -4895,7 +4926,7 @@ static int CameraViewSlot() {
 // pair partner is the game's player (a joiner's copy apart: its own player in the globals), player 1's record (not on this floor). It took
 // the game's player's own slot there, a record no step keeps (twin resident_body_read: as before).
 int coop::ViewSlot() {
-    const int pair = PairBodySlot();
+    const int pair = coop::BesidePlayer().slot(); // (coop-onepath S5: was the pair partner's, PairBodySlot)
 
     return PresentsOwnBody()                                                         ? OwnSlot()
            : pair == ResidentPlayer() - 1 && !CoopMutate("resident_body_read") ? PlayerSlot(1)
@@ -5606,7 +5637,7 @@ void PoseMainUnit() {
 void CoopDrawPlayer() {
     // coop-pt1109b: her copy draws him only inside the distance retail draws a monster at (OtherBeyondClip); coop-desync1116: past
     // it he is still posed (PoseMainUnit), as his draw would have.
-    const bool far = coop::PairPartnerCopy() && coop::OtherBeyondClip(); // (G7: the pair partner's copy, any seat)
+    const bool far = coop::LinkPlayer() == coop::BesidePlayer() && coop::OtherBeyondClip(); // (G7: the beside player's copy, any seat; coop-onepath S5: was the pair partner's)
 
     if (far && CoopMutate("farplayer_unposed")) {
         static bool said = false;
@@ -5714,7 +5745,7 @@ void CoopPlayerDrawReport(bool drawn) {
     coop::PlayerDrawnPlace(player_at, axis_x, axis_z);
 
     // (R3 S5: the second is the pair partner's body, by its number: it read slot 1 outside any scope)
-    const float *const at[2] = {player_at, g_bodies[PlayerSlot(PairStepPlayer())].pos}; // (R3 S11: the step's pair body)
+    const float *const at[2] = {player_at, g_bodies[StepBesideSlot()].pos}; // (R3 S11: the step's other body; coop-onepath S5: StepBesideSlot)
 
     for (int who = 0; who < 2; who++) {
         for (int part = 0; part < 2; part++) {
@@ -5742,7 +5773,7 @@ void CoopPlayerDrawReport(bool drawn) {
 
 // coop-choosing (a desync's hunt, DC_NETPLAY_TICK_TRACE): the partner camera's state each traced tick.
 void CoopPartnerCameraTrace(long long tick) {
-    BodyScope pair(PlayerSlot(PairStepPlayer())); // (R3 S5: the pair's camera the step steps, alike on every copy: slot 1 outside any before)
+    BodyScope pair(StepBesideSlot()); // (R3 S5: the other camera the step steps, alike on every copy: slot 1 outside any before; coop-onepath S5)
     if (CurCamera().camera == nullptr) {
         return;
     }

@@ -1125,7 +1125,13 @@ void ReceiveTick(const Packet &packet) {
     // DC_NETPLAY_MUTATE=hostless_leaver_compared (twin): compared, as before.
     const bool relays_only = g_link.player.host() && NetplayHostRelaysOnly() && !NetplayMutated("hostless_leaver_compared");
 
-    if (packet.checksum_frame != kNone && !hostless_member && !relays_only) {
+    // onepath H6: nor a player's sum of a tick before its J in this lockstep (the host-less group's ticks of a player the host serves back, in
+    // flight or sent through its catch-up: the group's own lockstep, not this one; OUT OF SYNC at the group's tick 2040 on the host).
+    const coop::MaybePlayer sender = LinkPeer().player;
+    const bool              before_j = g_link.player.host() && sender.has() && (std::int64_t) packet.checksum_frame < g_link.sums_from[sender.get().slot()] &&
+                         !NetplayMutated("h6_sums_before_j");
+
+    if (packet.checksum_frame != kNone && !hostless_member && !relays_only && !before_j) {
         CompareChecksum(packet.checksum_frame, packet.checksum);
     }
 
@@ -1659,6 +1665,23 @@ void ReceivePass(std::chrono::steady_clock::time_point pass_from) {
                                          "this copy takes its state [link tick %lld]\n",
                                  LinkPeer().player.n(), (long long) g_link.tick);
                 }
+                continue;
+            }
+            // onepath H6: a player of the host-less group: the host, there first, serves this copy back into its own lockstep (its kStarBack Hello
+            // over the link kept): the group is over on this copy, which takes the host's state by a catch-up of its own, as the host does its
+            // leader's in H5 (no Close, no relink: a fresh catch-up here). Its next tick is the host's lockstep's, from its J.
+            if (g_link.up && !g_link.player.host() && from == 0 && g_link.hostless != 0 && LinkPeer().peer_hello.start_mode == kStarBack) {
+                const std::uint8_t group = g_link.hostless;
+
+                g_link.hostless = 0;
+                g_link.source = coop::kHost;
+                if (!g_catch.active) {
+                    CatchTakeFresh();
+                    g_join_hold = JoinHold{};
+                }
+                std::fprintf(stderr, "netplay: star: the host (there first) serves this copy back into its lockstep: the host-less group (%02x) is "
+                                     "over here, this copy takes the host's state [link tick %lld]\n",
+                             (unsigned) group, (long long) g_link.tick);
                 continue;
             }
             if (g_link.up && g_link.player.host() && from > 0 && LinkPeer().peer_hello.start_mode == kJoinAsks) {

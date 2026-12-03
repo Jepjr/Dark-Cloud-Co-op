@@ -109,6 +109,13 @@ bool EntrancePartnerHidden();
 bool EntranceSeatPose(coop::MaybePlayer player, bool end, float *place, float *yaw, int *motion, bool *shown, bool *stays);
 // coop-six6 (C3, N8 on a floor): walker `walker`'s spot as this floor's entrance ends, beside the lead's walk-in's end. False: none recorded.
 bool EntranceArrivalSpot(coop::MaybePlayer player, float *place, float *yaw);
+// coop-onepath (shared S2/S5, Jep 12-02, one path for every joiner): the joiner a copy presenting the game's player views beside it (its second
+// in the opening's line, its other body's view, the menus' outer scope): the lowest joiner that plays here (NetplayJoinerPlays), else the first
+// joiner seat. It replaces the pair partner (the host's first link's other end) wherever game code meant "the other one": no link read.
+PlayerNum BesidePlayer();
+// coop-onepath (shared S2/S5): the slot of the other body the floor's step steps beside the game's player (was PairStepPlayer): player 1's own
+// while his walk-in is a walker of her scene's (EntranceWalkByPartner), else BesidePlayer's.
+int StepBesideSlot();
 // R3 S2b slice A: a player's rank in a floor's opening line (2 = the pair partner's, second in line) and the body the line is drawn on.
 int            OpeningRank(coop::MaybePlayer player); // (0 nobody)
 const Partner &OpeningPartner();

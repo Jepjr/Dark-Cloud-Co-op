@@ -100,10 +100,12 @@ bool ZonePlayerOnFloor(int index) {
     if (CoopWorldsApart()) {
         return false;
     }
-    if (index == 1) { // (at a floor's start her body is not loaded yet: she counts by her presence, StepPresence's)
-        return (ActorPresent(1) || PartnerCounted()) && !MenuPartnerAway();
-    }
-    return ActorPresent(index);
+    // (at a floor's start a joiner's body is not loaded yet: it counts by its presence, StepPresence's; not while it left the floor by its
+    // menu. coop-onepath S6: every joiner's; the pair partner's alone before, players 3-6 by their body only)
+    const coop::MaybePlayer player = coop::PlayerFromWire(index + 1);
+
+    // (coop-onepath-putaway: by membership, every linked copy alike; it was the presence latch, this copy's own)
+    return player.joiner() && (ActorPresent(index) || PresencePlays(player)) && !MenuPartnerAway(player.get());
 }
 
 int ZoneMemberOf(int index) {
@@ -686,8 +688,10 @@ bool RunOp(const std::string &op) {
         return true;
     }
     if (op == "leave") {
-        std::fprintf(stderr, "coop-test: zone leave: player 2 leaves the floor at link tick %lld\n", (long long) NetplayLinkTick());
-        MenuLeaveFloor(true);
+        const coop::MaybePlayer leaver = coop::PlayerFromWire(TestJoinerPlayer()); // (the test's joiner at its seat)
+
+        std::fprintf(stderr, "coop-test: zone leave: player %d leaves the floor at link tick %lld\n", leaver.n(), (long long) NetplayLinkTick());
+        MenuLeaveFloor(true, leaver);
         return true;
     }
     std::fprintf(stderr, "coop-test: zone op %s not known\n", op.c_str());

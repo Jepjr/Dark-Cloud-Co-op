@@ -49,6 +49,7 @@
 #include "coop/coop.hpp"
 #include "coop/coop_combat.hpp"
 #include "coop/coop_core.hpp"
+#include "coop/coop_camera.hpp" // coop-onepath S5: BesidePlayer, StepBesideSlot
 #include "coop/coop_fullmenu.hpp"
 #include "coop/coop_actor.hpp" // coop-bagoverflow: PlayerInMenu
 #include "coop/coop_inventory.hpp"
@@ -81,9 +82,11 @@ constexpr int kWalkMode = 1;    // ED_MODE_WALK (editmapscript.hpp)
 const char *const kNames[6] = {"Toan", "Xiao", "Goro", "Ruby", "Ungaga", "Osmond"};
 
 struct State {
-    bool  away = false;   // player 2 has left the floor
-    int   away_key = -1;  // the floor she left (selectMapNo * 256 + floor)
-    bool  rejoin = false; // put her back beside player 1 on the next step
+    // coop-onepath S5 (Jep 12-02, one path for every joiner): a bit per player (1 << slot), was player 2's bool: one byte each as before.
+    // A new floor brings every leaver back, so the floor left is one for all (the latest leave's).
+    std::uint8_t away = 0;      // the players 2-6 who have left the floor
+    int          away_key = -1; // the floor they left (selectMapNo * 256 + floor)
+    std::uint8_t rejoin = 0;    // the players to put back beside the game's player on the next step
 
     // A script player 2 started that runs as the game's one task (a shared story scene: the world holds for everyone): its
     // windows are hers, so port 1 reads her pad. coop-choosing (Jep 11-12): nothing is drawn for it on any copy (the black
@@ -123,7 +126,8 @@ bool Debug() {
 InputPadState Pad(int player) {
     InputPadState linked;
 
-    if (NetplayPad(player, linked)) {
+    // (coop-onepath S5: a joiner's pad by its player, NetplayJoinerPad (port p is player p + 1, as the routing had it); port 0 the game's)
+    if (player == 0 ? NetplayPad(0, linked) : NetplayJoinerPad(coop::PlayerFromWire(player + 1), linked)) {
         return linked;
     }
 
@@ -171,7 +175,7 @@ bool InTown() {
 // The member the pair partner plays (player 2 on the couch: pad 2): its body's loaded on the floor, else the first member who is not
 // player 1's. (R3 S6b, Jep 11-27: the pair partner's body by its number; it read the body in scope, slot 1 outside any.)
 int PartnerChara() {
-    const Partner &pair = g_bodies[PlayerSlot(NetplayPairPartner())];
+    const Partner &pair = g_bodies[coop::BesidePlayer().slot()]; // (coop-onepath S5: BesidePlayer's, was the pair partner's)
 
     if (pair.loaded_chara >= 0) {
         return pair.loaded_chara;
@@ -404,13 +408,13 @@ void DebugLog() {
     // (R3 S11, Jep 11-29: "p2" is the pair's body the floor's step steps, in its own scope; when that player is the game's player (a
     // joiner's copy apart), its place is the globals' and its slot a record no step keeps: shown as the globals', vis 1. It read whatever
     // scope the menu step ran in before: the resident's own slot apart.)
-    BodyScope   pair(PlayerSlot(PairStepPlayer()));
+    BodyScope   pair(StepBesideSlot()); // (coop-onepath S5: the other body the step steps, was the pair step's)
     const bool  resident = ScopeIsResident();
     const float *p2 = resident ? CharaMain.pos : CurBody().pos;
 
     std::printf("coop-menu: tick %d mode %d task %d p1 (%.1f %.1f %.1f) p2 (%.1f %.1f %.1f) away %d cover %d "
                 "owner %d local %d hash %08x floor %d prompt %d vis %d town (%.1f %.1f)\n",
-                ticks, (int) mode, (int) gameTask, CharaMain.pos[0], CharaMain.pos[1], CharaMain.pos[2], p2[0], p2[1], p2[2], (int) g_state.away,
+                ticks, (int) mode, (int) gameTask, CharaMain.pos[0], CharaMain.pos[1], CharaMain.pos[2], p2[0], p2[1], p2[2], (g_state.away >> CurSlot()) & 1,
                 g_cover_drawn, 1, coop::LinkPlayer().n(), MenuHash(), (int) Status()->cur_floor,
                 (int) g_state.prompt, resident ? 1 : (int) CurBody().visible, town[0], town[2]);
 }
@@ -496,7 +500,7 @@ void MenuTick() {
     // R3 S6 (r3-design.md 8, Jep 11-27): the menus' world step is the pair's (its second pad, Pad(1), the pair partner's: one copy, or the link's
     // pair), in the pair partner's own scope, as CoopStep's (S2): it ran in no scope, so its body reads (the test hooks, the pause's, the
     // debug line) took slot 1, player 2's, whoever the pair partner was. A player's own menus, prompts and rings open their own scopes inside.
-    BodyScope pair(PlayerSlot(NetplayPairPartner()));
+    BodyScope pair(coop::BesidePlayer().slot()); // (coop-onepath S5: BesidePlayer's scope, was the pair partner's)
     if (!MenusOn()) {
         StepElementRings(Pad(0), Pad(1)); // coop-p2controls3: each player's element ring (no pause rule without the co-op menus)
         VpadTick(); // the test's virtual gamepads also drive a copy without the co-op menus (mp-menu-pointer-pad)
@@ -674,10 +678,10 @@ void MenuShopBegin() {
         return;
     }
 
-    // (R3 lane D, Jep 11-28: the shop's buyer is player 2, the menu's driver (g_state.driver 2), outside any scope: her pack by number,
-    // beside her bag's purse below, as it always read.)
-    ITEM_PACK    &bag = PartnerPack(2);
-    P2Bag        &mine = g_bag;
+    // (R3 lane D, Jep 11-28: the shop's buyer is the menu's driver (g_state.driver), outside any scope: its own pack and purse, by its
+    // player (coop-onepath S4: was player 2's bag by number))
+    ITEM_PACK    &bag = PartnerPack(g_state.driver);
+    P2Bag        &mine = BagOf(g_state.driver);
     std::uint16_t money = status->money;
 
     std::swap(status->item_pack, bag);
@@ -685,7 +689,7 @@ void MenuShopBegin() {
     status->money = mine.gilda;
     mine.gilda = money;
     g_state.shop_swapped = true;
-    std::printf("coop-menu: shop opens for P2: she pays %d gilda from her own bag (%d slots); P1 keeps %d\n", (int) status->money,
+    std::printf("coop-menu: shop opens for P%d: she pays %d gilda from her own bag (%d slots); P1 keeps %d\n", g_state.driver, (int) status->money,
                 (int) status->item_pack.num, (int) mine.gilda);
 }
 
@@ -710,7 +714,7 @@ bool MenuReloadPlayerWeapon(int chara) {
 }
 
 namespace {
-bool SwapBagIn(P2Bag &g_bag, ITEM_PACK &pack, int owner) {
+bool SwapBagIn(P2Bag &bag, ITEM_PACK &pack, int owner) {
     CUserStatus *status = Status();
 
     if (!OwnBags() || status == nullptr) {
@@ -720,12 +724,12 @@ bool SwapBagIn(P2Bag &g_bag, ITEM_PACK &pack, int owner) {
     std::uint16_t money = status->money;
 
     std::swap(status->item_pack, pack);
-    std::swap(status->active_item_vol, g_bag.active_item_vol);
+    std::swap(status->active_item_vol, bag.active_item_vol);
     // coop-bagoverflow: her overflow flag with her bag: retail's menu sets and clears the status's own on its throw-away page
     // (BattleMenuInit, Btl_InitItemMode, the throw), which with her bag in is hers; the party's waits beside it.
-    std::swap(status->overflow_flag, g_bag.overflow);
-    status->money = g_bag.gilda;
-    g_bag.gilda = money;
+    std::swap(status->overflow_flag, bag.overflow);
+    status->money = bag.gilda;
+    bag.gilda = money;
     g_p2_bag_in_pack = !g_p2_bag_in_pack;
     g_bag_in_pack_player = g_p2_bag_in_pack ? owner : 0;
     return true;
@@ -763,15 +767,15 @@ void MenuShopEnd() {
     CUserStatus *status = SaveData->GetDngStatus();
 
     if (g_state.shop_swapped && status != nullptr) {
-        ITEM_PACK    &bag = g_bag.pack;
+        P2Bag        &mine = BagOf(g_state.driver); // (the buyer's, as MenuShopBegin swapped it in: the driver changes only below)
         std::uint16_t money = status->money;
 
-        std::swap(status->item_pack, bag);
-        std::swap(status->active_item_vol, g_bag.active_item_vol);
-        status->money = g_bag.gilda;
-        g_bag.gilda = money;
+        std::swap(status->item_pack, mine.pack);
+        std::swap(status->active_item_vol, mine.active_item_vol);
+        status->money = mine.gilda;
+        mine.gilda = money;
         g_state.shop_swapped = false;
-        std::printf("coop-menu: shop closes: P2 has %d gilda, P1 %d\n", (int) g_bag.gilda, (int) status->money);
+        std::printf("coop-menu: shop closes: P%d has %d gilda, P1 %d\n", g_state.driver, (int) mine.gilda, (int) status->money);
     }
 
     if (MenusOn() && g_state.driver == 2) {
@@ -820,39 +824,47 @@ bool MenuHoldsPartner(InputPadState &pad) {
     return false;
 }
 
-void MenuLeaveFloor(bool leave) {
-    if (leave == g_state.away || Mutated("menuleave")) {
+// coop-onepath S5: player (none: the body in scope's) leaves the floor or rejoins it; any joiner alike (it was player 2's alone).
+void MenuLeaveFloor(bool leave, coop::MaybePlayer player) {
+    const int          slot = player.joiner() ? player.get().slot() : CurSlot();
+    const std::uint8_t bit = (std::uint8_t) (1u << slot);
+
+    if (leave == ((g_state.away & bit) != 0) || Mutated("menuleave")) {
         return;
     }
 
-    g_state.away = leave;
+    g_state.away = (std::uint8_t) (leave ? g_state.away | bit : g_state.away & ~bit);
     g_state.away_key = FloorKey();
-    g_state.rejoin = !leave;
-    SoundOwner sound(2); // coop-menuse: her Leave floor / Rejoin (coop_zonechara)
+    g_state.rejoin = (std::uint8_t) (leave ? g_state.rejoin & ~bit : g_state.rejoin | bit);
+    SoundOwner sound(slot + 1); // coop-menuse: its Leave floor / Rejoin (coop_zonechara)
     SndSePlay(MENU_SOUND_CONFIRM, -1, 0);
-    std::printf("coop-menu: P2 %s the floor\n", leave ? "leaves" : "rejoins");
+    std::printf("coop-menu: P%d %s the floor\n", slot + 1, leave ? "leaves" : "rejoins");
 }
 
-bool MenuPartnerAway() {
+// coop-onepath S5: player has left the floor (its overlay's System page): not stepped, drawn or targeted. Each joiner's own (it was player
+// 2's alone, her body put back by number), put back beside the game's player in its own scope as it rejoins.
+bool MenuPartnerAway(coop::PlayerNum player) {
     if (!MenusOn()) {
         return false;
     }
 
-    // A new floor brings her back.
-    if (g_state.away && FloorKey() != g_state.away_key) {
-        g_state.away = false;
-        g_state.rejoin = false;
-        std::printf("coop-menu: P2 back on the new floor\n");
+    // A new floor brings every leaver back.
+    if (g_state.away != 0 && FloorKey() != g_state.away_key) {
+        g_state.away = 0;
+        g_state.rejoin = 0;
+        std::printf("coop-menu: the players who left are back on the new floor\n");
     }
 
-    if (g_state.rejoin && !g_state.away) {
-        BodyScope two(PlayerSlot(2)); // (R3 lane D, Jep 11-28: this menu's leave and rejoin are player 2's, her body put back beside him)
+    const std::uint8_t bit = (std::uint8_t) (1u << player.slot());
 
-        g_state.rejoin = false;
-        PlaceBesidePlayer("menu: P2 rejoins the floor");
+    if ((g_state.rejoin & bit) != 0 && (g_state.away & bit) == 0) {
+        BodyScope body(player.slot());
+
+        g_state.rejoin = (std::uint8_t) (g_state.rejoin & ~bit);
+        PlaceBesidePlayer("menu: a player rejoins the floor");
     }
 
-    return g_state.away;
+    return (g_state.away & bit) != 0;
 }
 
 bool MenuTownWalk() {
@@ -875,7 +887,7 @@ bool MenuOpensGameMenu() {
     const bool pressed = MenusOn() && !FullMenuLive() && GamePad.Down(button) != 0;
     // coop-downmenu: lying down, his Triangle opens his own menu for the dungeon's way out alone (FullMenuDownOpens).
     // (coop-p12sweep: the game's player's down, whoever it is: GameMenuPlayer; it asked player 1's)
-    const bool opens = pressed && (Status()->hp[Status()->cur_chara] > 0 || FullMenuDownOpens(Mutated("menu_open_slot_two") ? 1 : GameMenuPlayer()));
+    const bool opens = pressed && (Status()->hp[Status()->cur_chara] > 0 || FullMenuDownOpens(GameMenuPlayer()));
 
     // coop-soakfloor (release soak seed 1244, dun1-f1: OUT OF SYNC at tick 1020, the melt timer and the stages apart): down
     // (life 0, lying in his knockout) his Triangle opens no menu here, but retail's standing Triangle below opens one for a
@@ -911,7 +923,7 @@ int MenuOverflowOpens() {
     if (!MenusOn() || status == nullptr || Mutated("overflow_retail_open")) {
         return 0;
     }
-    if (FullMenuLive() || PlayerInMenu(Mutated("menu_open_slot_two") ? 1 : GameMenuPlayer())) { // (coop-p12sweep: the game's player's)
+    if (FullMenuLive() || PlayerInMenu(GameMenuPlayer())) { // (coop-p12sweep: the game's player's)
         return 1;
     }
 
@@ -928,7 +940,7 @@ int MenuOverflowOpens() {
 }
 
 void MenuDraw() {
-    BodyScope pair(PlayerSlot(NetplayPairPartner())); // (R3 S6: the couch pair's banner and the pause's names: the pair partner's, as MenuTick's)
+    BodyScope pair(coop::BesidePlayer().slot()); // (R3 S6: the couch pair's banner and the pause's names: BesidePlayer's, as MenuTick's; coop-onepath S5)
     if (!MenusOn() || Status() == nullptr) {
         return;
     }
@@ -947,7 +959,7 @@ void MenuDraw() {
         banner.fill[1] = 200;
 
         // (the couch pair, one copy, two pads: the handover between its two pads; pad 2 is the pair partner's, R3 S6b)
-        std::string text = local == NetplayPairPartner() ? std::string("You have control  -  Start: give it back")
+        std::string text = coop::LinkPlayer() == coop::BesidePlayer() ? std::string("You have control  -  Start: give it back")
                                                          : std::string(chara >= 0 ? kNames[chara] : "Player 2") + " has control  -  Start: take it back";
 
         dc::text::caption::DrawLine(text, 320.0f, 30.0f, 9.0f, 1.0f, 300.0f, banner, 1.0f, 1.0f, nullptr);
@@ -955,7 +967,7 @@ void MenuDraw() {
 }
 
 void MenuDrawGameMenuCover() {
-    BodyScope pair(PlayerSlot(NetplayPairPartner())); // (R3 S6: as MenuDraw's)
+    BodyScope pair(coop::BesidePlayer().slot()); // (R3 S6: as MenuDraw's)
     int local = coop::LinkPlayer().n();
     int owner = 1; // (coop-wave2: retail's menu is player 1's; menu_owner retired)
 

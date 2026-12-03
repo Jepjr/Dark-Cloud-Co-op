@@ -1,6 +1,7 @@
 #pragma once
 
 #include "coop/game_ns.hpp"
+#include "coop/player_no.hpp" // coop-onepath S5: MenuPartnerAway(player)
 
 // The co-op menus' glue (always on in co-op; coopoptions, Jep 11-17, retired game.coop_menus and game.coop_menu_panel):
 // each player's own game menu opens beside the running world on Triangle (coop_fullmenu.hpp), Start is each player's own
@@ -31,7 +32,7 @@ bool MenuHoldsPartner(InputPadState &pad);
 
 // From CoopStep after the partner is loaded: true while player 2 has left the floor (the partner is
 // not stepped or drawn). Puts her back beside player 1 the tick she rejoins.
-bool MenuPartnerAway();
+bool MenuPartnerAway(coop::PlayerNum player);
 
 // From where player 2's Cross acts (coop_combat.cpp, Interact's result): a script she started as the game's task (a shared
 // story scene). Its windows are hers until play is back under control: port 1 reads pad 2. Nothing is drawn for it (coop-choosing:
@@ -40,7 +41,7 @@ bool MenuNotePrompt(bool started, int task_before = -1); // (task_before: gameTa
 int  MenuTaskNow(); // coop-pt1109c: gameTask
 
 // Player 2 leaves the floor (or comes back): the one place a later "separate worlds" split replaces.
-void MenuLeaveFloor(bool leave);
+void MenuLeaveFloor(bool leave, coop::MaybePlayer player = {}); // (coop-onepath S5: none, the body in scope's player)
 
 // A town's walk with the menus on (the menu presses' test hook counts from it in a town, as from free play on a floor).
 bool MenuTownWalk();

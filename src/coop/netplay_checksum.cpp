@@ -1012,11 +1012,13 @@ void TickTrace(std::int64_t tick, const char *kind) {
                 g_parts.view, // coop-repinfix1: the view (a resync's town event draws from its own camera on its first ticks)
                 EdMoveCharaRotCount, // coop-repinfix1: the town walk's camera swing (test_leave_1031_town_swing reads it a tick)
                 g_parts.partner_frame_sum); // cand1112d: her frame's place and turn as summed (x-p2-lockpress -FrameSum reads the first tick apart)
-    // What the player's hit check reads beside the hits (BtCheckDamageProc): recoil, invincibility, action, member.
+    // What the player's hit check reads beside the hits (BtCheckDamageProc): recoil, invincibility, action, member. (coop-onepath S3: the game's
+    // pad, then this copy's own player's lane: routed[0] on the host, its own joiner lane elsewhere; it was port 1, player 2's)
+    const InputPadState &own_lane = g_link.routed[g_link.player.has() ? g_link.player.get().slot() : 0];
     std::printf("netplay-tick %lld:   act recoil %d inv %d action %d chara %d task %d mode %d pads %04x %d %d / %04x %d %d\n", (long long) tick,
                 (int) BtActStatus.recoil_frames, (int) BtActStatus.invincible_frames, (int) BtActStatus.action_on,
                 UserStatus != nullptr ? (int) UserStatus->cur_chara : -1, (int) gameTask, (int) BtGameModeFlag, g_link.routed[0].buttons,
-                g_link.routed[0].left_x, g_link.routed[0].left_y, g_link.routed[1].buttons, g_link.routed[1].left_x, g_link.routed[1].left_y);
+                g_link.routed[0].left_x, g_link.routed[0].left_y, own_lane.buttons, own_lane.left_x, own_lane.left_y);
     if (NowColData != nullptr) {
         for (int i = 0; i < 96; i++) {
             if (NowColData->active[i] != 0) {

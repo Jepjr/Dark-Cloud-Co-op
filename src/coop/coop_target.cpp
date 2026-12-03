@@ -1,5 +1,6 @@
 #include "coop/game_ns.hpp"
 #include "coop/netplay.hpp" // coop-six: NetplayLinkTick (a test line)
+#include "coop/coop_camera.hpp" // coop-onepath S2: BesidePlayer (a test line)
 #include <libvu0.h>
 
 #include <algorithm>
@@ -664,7 +665,7 @@ void TargetOpcodeCheck() {
         if (each) {
             continue;
         }
-        std::printf("coop-debug: monster %d after p2 reads chr id %d (p2 member %d, p1 member %d)\n", i, answer.i, g_bodies[PlayerSlot(2)].loaded_chara,
+        std::printf("coop-debug: monster %d after p2 reads chr id %d (p2 member %d, p1 member %d)\n", i, answer.i, g_bodies[coop::BesidePlayer().slot()].loaded_chara,
                     (int) UserStatus->cur_chara);
     }
 }

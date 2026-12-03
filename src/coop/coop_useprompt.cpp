@@ -2206,7 +2206,7 @@ bool DrawReadyBox() {
         // story-arrival box. DC_COOP_MUTATE=ready_row_two_only (twin): player 2's alone, as before)
         const bool two_only = Mutated("ready_row_two_only");
 
-        if (member < 0 && mode == 2 && players[i] == (two_only ? 2 : NetplayPairPartner())) { // (2: a town, as DrawEntranceOverlays reads 3 a floor)
+        if (member < 0 && mode == 2 && players[i] == (two_only ? 2 : coop::BesidePlayer().n())) { // (coop-onepath S5: BesidePlayer, was the pair partner) // (2: a town, as DrawEntranceOverlays reads 3 a floor)
             member = CoopTownPartnerMember();
         } else if (member < 0 && players[i] == 1) {
             member = mode == 2 || UserStatus == nullptr ? 0 : UserStatus->cur_chara; // (a town's walker is Toan)

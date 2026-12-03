@@ -1,5 +1,6 @@
 #include "coop/game_ns.hpp"
 #include "coop/coop_player.hpp"
+#include "coop/coop_camera.hpp" // coop-onepath S2: BesidePlayer
 #include <libvu0.h>
 
 #include "btactstatus.hpp"
@@ -32,8 +33,10 @@ int ResidentPlayer() {
     // game's player, the handover in the state set): his copy said player 1 there, hers 2, so the two read the pair's slots differently
     // (her record a body on his copy, none on hers) and, once his walk-in was his own body, parted (g_bodies[1], test_descent). Twin
     // walker_partner_slot: as before (his copy player 1).
+    // (coop-onepath S2: hers is the joiner beside him, BesidePlayer, whatever its number: it said player 2, so at --seat 3 player 3's body,
+    // the game's player in her scene, was stepped as a body on its own record: test_descent's walk-in rows OUT OF SYNC at --seat 3)
     if (CoopWorldsSceneOwner() == 2 && !Mutated("walker_partner_slot")) {
-        return 2;
+        return coop::BesidePlayer().slot() + 1;
     }
     // (GamePlayer: 0 the roles of player 1's group; the leader of a group without him, or a joiner's own player apart, on a floor; -1 off a floor)
     const int game = GamePlayer();

@@ -465,10 +465,10 @@ bool OwnerHasView(int owner) {
 }
 
 // coop-six5 (M5): the body slot a menu's owner's view runs in: player 2's the partner slot, players 3-6 their own; player 1 none (the
-// resident). DC_COOP_MUTATE=menu_partner_slot (twin): the partner slot for every owner, as before.
+// resident). (Its twin menu_partner_slot, the partner slot for every owner, went with coop-onepath S5.)
 int MenuSlot(int owner) {
-    // (R3 S11, Jep 11-28: otherwise player 2's slot by number, the one it read outside any scope: its callers open it in none)
-    return owner > 1 && owner <= kMaxPlayers && !Mutated("menu_partner_slot") ? BodySlotOf(owner) : PlayerSlot(2);
+    // (otherwise BesidePlayer's slot: its callers open it in none. coop-onepath S5: was player 2's by number)
+    return owner > 1 && owner <= kMaxPlayers ? BodySlotOf(owner) : coop::BesidePlayer().slot();
 }
 
 // Around the menu's step and draw for player 2: her member is the party's current one and her bag the
@@ -476,7 +476,7 @@ int MenuSlot(int owner) {
 // player 1 for his.
 void OwnerViewBegin(int owner) {
     // (coop-six5 M5: players 2-6, each in its own slot: MenuSlot; was player 2's alone)
-    if (!OwnerHasView(owner) || (!NetplayPlayerHasPort(coop::PlayerFromWire(owner)) && Mutated("menu_partner_slot")) || UserStatus == nullptr || CurBody().loaded_chara < 0 || Mutated("fullmenuview")) {
+    if (!OwnerHasView(owner) || UserStatus == nullptr || CurBody().loaded_chara < 0 || Mutated("fullmenuview")) {
         g_full.player_chara = -1;
         return;
     }
@@ -542,7 +542,7 @@ void ApplyPick(int player, const NetCommand &command, std::int64_t tick) {
     if (player == 1) {
         // (coop-sametrade: a member any other player holds is asked of them, as player 2's was. R3 S11, Jep 11-28: player 2's member by
         // number, the one this read in no scope: a command's handler runs in none)
-        if (picked != g_bodies[PlayerSlot(2)].loaded_chara && PromptTradeHolder(picked, 0) < 1) {
+        if (PromptTradeHolder(picked, 0) < 1) { // (coop-onepath S5: any holder alike; player 2's body by number went)
             std::printf("coop-localmenu: player 1's pick of member %d: not carried by a command yet\n", picked);
             return;
         }
@@ -559,20 +559,7 @@ void ApplyPick(int player, const NetCommand &command, std::int64_t tick) {
     // sound, its log "applied"); theirs refused out loud but by a rule of their own (joined and with life: no stand-ins, no member
     // left). Now each player's pick is one rule, its own body in scope: the member it plays already, nothing; one another player
     // plays, that player asked (his by the member his menu's view kept); else Pickable and free, taken (SetPick), or refused out loud.
-    // DC_COOP_MUTATE=pick_paths_two (twin): player 2's pick by its old path, as before.
-    if (player == 2 && Mutated("pick_paths_two")) { // sixlint: the twin's old path, player 2's alone
-        BodyScope two(PlayerSlot(2)); // (R3 S11: player 2's body, as the default scope gave it)
-
-        if (picked != CurBody().loaded_chara) {
-            if (picked == his || PromptTradeHolder(picked, 1) >= 2) {
-                AskSwap(1, picked);
-            } else if (Pickable(picked) && !SetPick(1, picked, MemberWhy::kPick)) {
-                MemberRefused(1, picked, MemberWhy::kPick);
-            }
-        }
-        std::printf("coop-localmenu: player %d's pick of member %d applied at link tick %lld\n", player, picked, (long long) tick);
-        return;
-    }
+    // (Its twin pick_paths_two, player 2's old path, went with coop-onepath S5.)
     const int slot = player - 1;
     BodyScope body(BodySlotOf(player));
 
@@ -1244,7 +1231,7 @@ void ApplyPoke(int player, const NetCommand &command, std::int64_t tick) {
                             !(player >= 3 && ((mode == 2 && Mutated("town_view_p2_only")) || Mutated("poke_view_p2_only")));
     // (R3 S11, Jep 11-28: otherwise player 2's record by number, slot 1, the one it read outside any scope: player 1's own pokes and the
     // twins' players 3-6 use no view, view_swapped below)
-    BodyScope  view_body(other_view ? BodySlotOf(player) : PlayerSlot(2));
+    BodyScope  view_body(other_view ? BodySlotOf(player) : coop::BesidePlayer().slot()); // (coop-onepath S5: BesidePlayer's, was player 2's by number)
 
     // coop-p1parts: in a town her member is the town's, not the floor's partner (no floor partner there: what her town menu or shop bought landed in his bag).
     // DC_COOP_MUTATE=townpoke_noview (twin): the floor's alone, as before.
@@ -2242,8 +2229,8 @@ bool FullMenuRunsLocalFor(int player) {
     return g_local.live && g_local.owner == player;
 }
 
-bool FullMenuLocalPick(int player, int wanted) {
-    return LocalPick(player, wanted);
+bool FullMenuLocalPick(coop::PlayerNum player, int wanted) {
+    return LocalPick(player.n(), wanted);
 }
 
 // coop-pt1111k test hook: a local menu's pick of wanted taken on this tick, as its kCmdPick is on every copy (ApplyPick).
@@ -2536,16 +2523,15 @@ bool FullMenuDownOnly() {
 // and only with player 2's body shown. A host linked to player 3 alone (player 2 never came) opened retail's menu beside the running world on
 // every copy (the coop-menuaudit desync family); a group without player 1 on a floor (R3 S9b: its leader the game's player, its slot the hidden
 // one) opened retail's pausing menu, which stopped the world for everyone in it. Now: the game's player (ResidentPlayer), any other player
-// whose body plays here. DC_COOP_MUTATE=menu_open_slot_two (twin): player 1's, by player 2's body, as before.
+// whose body plays here. (Its twin menu_open_slot_two, player 1's by player 2's body, went with coop-onepath S5.)
 bool FullMenuOpenLocal() {
     if (!LocalMenusOn()) {
         return false;
     }
-    const bool twin = Mutated("menu_open_slot_two");
-    const int  resident = twin || ResidentPlayer() < 1 ? 1 : ResidentPlayer();
-    bool       beside = twin && g_bodies[PlayerSlot(2)].visible; // (the twin's old body)
+    const int resident = ResidentPlayer() < 1 ? 1 : ResidentPlayer();
+    bool      beside = false;
 
-    for (int player = 1; player <= kMaxPlayers && !twin && !beside; player++) {
+    for (int player = 1; player <= kMaxPlayers && !beside; player++) {
         beside = player != resident && PlayerBodyPlays(player) && g_bodies[PlayerSlot(player)].visible && g_bodies[PlayerSlot(player)].loaded_chara >= 0;
     }
     if (!beside) {
@@ -2588,26 +2574,16 @@ std::uint16_t FullMenuLocalButton() {
 static void OpenOneLocal(int player);
 
 // coop-six5 (M5): each player but the world's first whose own copy plays (2; 3-6 with a copy of their own, a star copy: a test seat's
-// menu has no copy to run on), in their own body's scope. DC_COOP_MUTATE=menu_partner_slot (twin): player 2's alone, as before.
+// menu has no copy to run on), in their own body's scope.
 // R3 S11 (Jep 11-29): one rule for players 2-6: each in play with a copy of its own (the pair partner or a seat), in its own body's scope,
 // none for the game's player (its Triangle the game's own). Player 2's ran in the scope it was called in, the pair partner's (player 3's body
 // when player 3 came first: its down kept player 2's menu shut), and players 3-6 were asked as seats alone, so a pair partner 3-6 had no
-// menu. DC_COOP_MUTATE=menu_scope_pair (twin): as before.
+// menu. (Its twins menu_scope_pair and menu_partner_slot, the old two paths, went with coop-onepath S5.)
 static bool OpensOwnMenu(int player) {
-    return (player == NetplayPairPartner() || NetplaySeatPlays(coop::PlayerFromWire(player))) && NetplayCopyPlays(coop::PlayerFromWire(player));
+    return NetplayJoinerPlays(coop::PlayerFromWire(player)) && NetplayCopyPlays(coop::PlayerFromWire(player)); // (coop-onepath S1)
 }
 
 static void OpenOthersLocal() {
-    if (Mutated("menu_scope_pair") || Mutated("menu_partner_slot")) {
-        OpenOneLocal(2);
-        for (int player = 3; player <= kMaxPlayers && !Mutated("menu_partner_slot"); player++) {
-            if (NetplaySeatPlays(coop::PlayerFromWire(player)) && NetplayCopyPlays(coop::PlayerFromWire(player))) {
-                BodyScope scope(player - 1);
-                OpenOneLocal(player);
-            }
-        }
-        return;
-    }
     for (int player = 2; player <= kMaxPlayers; player++) {
         if (OpensOwnMenu(player)) {
             BodyScope scope(PlayerSlot(player));
@@ -2837,7 +2813,7 @@ bool FullMenuLiveScene() {
 void FullMenuBegin() {
     // R3 S6 (r3-design.md 8, Jep 11-27): retail's menu path is the pair's (one copy's second pad; linked play has local menus only): its body
     // reads are the pair partner's, in its scope; it ran in none (slot 1, player 2's, whoever the pair partner was).
-    BodyScope pair(PlayerSlot(NetplayPairPartner()));
+    BodyScope pair(coop::BesidePlayer().slot()); // (coop-onepath S5: BesidePlayer's, was the pair partner's)
     g_full.live = false;
 
     const int owner = 1; // (coop-wave2: retail's menu is port 1's, player 1's; menu_owner retired)
@@ -2948,7 +2924,7 @@ void WeaponFrameTrace() {
 }
 
 int FullMenuGameLoop() {
-    BodyScope pair(PlayerSlot(NetplayPairPartner())); // (R3 S6: as FullMenuBegin's; a local menu opens its owner's scope inside)
+    BodyScope pair(coop::BesidePlayer().slot()); // (R3 S6: as FullMenuBegin's; a local menu opens its owner's scope inside)
     WeaponFrameTrace();
 
     // coop-localmenu: the tests' shelter (DC_COOP_TEST_MENU_SHELTER, below) for a player in a local menu, from the bit, so on
@@ -2962,7 +2938,7 @@ int FullMenuGameLoop() {
         if (PlayerInMenu(1, kActorMenuLocal)) {
             BtActStatus.invincible_frames = std::max<int>(BtActStatus.invincible_frames, 2);
         }
-        if (PlayerInMenu(NetplayPairPartner(), kActorMenuLocal)) { // (the body in scope's player)
+        if (PlayerInMenu(coop::BodyPlayerNo(), kActorMenuLocal)) { // (the body in scope's player)
             CurBody().invincible = std::max(CurBody().invincible, 2);
         }
     } else if (local_shelter) {

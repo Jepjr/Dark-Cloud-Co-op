@@ -487,7 +487,7 @@ void PerturbUnseen(std::int64_t tick) {
         std::fprintf(stderr, "netplay: test: SaveData's last byte changed at tick %lld\n", (long long) tick);
     }
 
-    coop::Shot &last = coop::g_bodies[coop::PlayerSlot(NetplayPairPartner())].shots[coop::kShots - 1]; // (R3 S10: the pair partner's, by slot)
+    coop::Shot &last = coop::g_bodies[coop::BesidePlayer().slot()].shots[coop::kShots - 1]; // (R3 S10: the pair partner's, by slot)
 
     if (shot != nullptr && tick == std::atoll(shot) && last.life == 0) {
         last.pos[0] += 1.0f;
@@ -936,7 +936,7 @@ void NetplayUnitTick() {
         return [&last] { last ^= 0x5A; };
     });
     run("shot", [] {
-        coop::Shot &shot = coop::g_bodies[coop::PlayerSlot(NetplayPairPartner())].shots[coop::kShots - 1]; // (R3 S10: the pair partner's)
+        coop::Shot &shot = coop::g_bodies[coop::BesidePlayer().slot()].shots[coop::kShots - 1]; // (R3 S10: the pair partner's)
         shot.pos[0] += 1.0f;
         return [&shot] { shot.pos[0] -= 1.0f; };
     });

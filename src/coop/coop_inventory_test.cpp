@@ -77,8 +77,13 @@ int P1Count(int item) {
     return GetNowItemNum((short) item, &UserStatus->item_pack);
 }
 
+// The bot's partner's bag: the run's joiner's own (player 2, or the seat swap's), coop-onepath S4 (was g_bag, player 2's by number).
+P2Bag &JBag() {
+    return BagOf(TestJoinerPlayer());
+}
+
 int P2Count(int item) {
-    return GetNowItemNum((short) item, &g_bag.pack);
+    return GetNowItemNum((short) item, &JBag().pack);
 }
 
 void Next() {
@@ -114,10 +119,10 @@ void SeedBag(int item, int count) {
     (void) BagCount(ITEM_STONE); // seeds it
 
     for (int i = 0; i < count; i++) {
-        for (int s = 0; s < g_bag.pack.num; s++) {
-            if (g_bag.pack.item[s] < ITEM_DUNGEON_START) {
-                g_bag.pack.item[s] = (s16) item;
-                g_bag.pack.item_vol[s] = (s16) ItemDataToHaveCopy(item);
+        for (int s = 0; s < JBag().pack.num; s++) {
+            if (JBag().pack.item[s] < ITEM_DUNGEON_START) {
+                JBag().pack.item[s] = (s16) item;
+                JBag().pack.item_vol[s] = (s16) ItemDataToHaveCopy(item);
                 break;
             }
         }
@@ -136,7 +141,7 @@ void AddToBag(ITEM_PACK &pack, int item, int count) {
 
 // Puts every copy of item in player 2's bag into its quick-use slot slot (1 to 3), which it selects.
 void SlotBag(int slot, int item) {
-    g_bag.selected = slot;
+    JBag().selected = slot;
     PartnerSlotAssign(item);
 }
 
@@ -175,7 +180,7 @@ void QuickSlot(int item, int count) {
 
 void Note(const char *what) {
     std::printf("coop-invtest: %s: P1 bread %d money %d, P2 bread %d stones %d gilda %d (%d slots), life %d/%d\n", what,
-                P1Count(ITEM_BREAD), UserStatus->money, P2Count(ITEM_BREAD), P2Count(ITEM_STONE), g_bag.gilda, g_bag.pack.num, Life(),
+                P1Count(ITEM_BREAD), UserStatus->money, P2Count(ITEM_BREAD), P2Count(ITEM_STONE), JBag().gilda, JBag().pack.num, Life(),
                 MaxLife());
 }
 
@@ -195,7 +200,7 @@ void Pickup() {
                 g_bot.p1_count = P1Count(ITEM_BREAD);
                 g_bot.p1_money = UserStatus->money;
                 g_bot.p2_count = P2Count(ITEM_BREAD);
-                g_bot.p2_gilda = g_bag.gilda;
+                g_bot.p2_gilda = JBag().gilda;
 
                 float distance = DistVector(CurBody().pos, CharaFrame->position);
 
@@ -215,7 +220,7 @@ void Pickup() {
             }
             break;
         case 1:
-            if (P2Count(ITEM_BREAD) == g_bot.p2_count + 1 && g_bag.gilda == g_bot.p2_gilda + 30) {
+            if (P2Count(ITEM_BREAD) == g_bot.p2_count + 1 && JBag().gilda == g_bot.p2_gilda + 30) {
                 Note("after");
 
                 if (P1Count(ITEM_BREAD) != g_bot.p1_count || UserStatus->money != g_bot.p1_money) {
@@ -439,7 +444,7 @@ void SendTest() {
         case 4: // P2's bag full: P1's send is refused and P1 keeps its bread
             if (g_bot.t == 1) {
                 SeedBag(ITEM_STONE, 0);
-                FillPack(g_bag.pack, ITEM_STONE);
+                FillPack(JBag().pack, ITEM_STONE);
                 g_bot.p2_count = P2Count(ITEM_STONE);
                 Note("P2 full");
             }
@@ -496,8 +501,8 @@ void Save() {
         case 0:
             if (g_bot.t >= 60) {
                 SeedBag(ITEM_BREAD, 3);
-                AddToBag(g_bag.pack, ITEM_BOMB, 1);
-                g_bag.gilda = 77;
+                AddToBag(JBag().pack, ITEM_BOMB, 1);
+                JBag().gilda = 77;
                 g_bot.hash = InventoryHash();
                 g_bot.p1_count = P1Count(ITEM_BREAD);
 
@@ -517,7 +522,7 @@ void Save() {
                 InventoryNewGame();
                 Note("emptied");
 
-                if (P2Count(ITEM_BREAD) != 0 || g_bag.gilda != 0) {
+                if (P2Count(ITEM_BREAD) != 0 || JBag().gilda != 0) {
                     Fail("setup: the bag did not empty");
                     return;
                 }
@@ -535,7 +540,7 @@ void Save() {
 
                 if (loaded != 1) {
                     Fail("the autosave did not load");
-                } else if (P2Count(ITEM_BREAD) != 3 || P2Count(ITEM_BOMB) != 1 || g_bag.gilda != 77 || InventoryHash() != g_bot.hash) {
+                } else if (P2Count(ITEM_BREAD) != 3 || P2Count(ITEM_BOMB) != 1 || JBag().gilda != 77 || InventoryHash() != g_bot.hash) {
                     Fail("player 2's bag did not come back with the save");
                 } else if (P1Count(ITEM_BREAD) != g_bot.p1_count) {
                     Fail("player 1's pack changed across the save");
@@ -567,7 +572,7 @@ void Slots() {
                 UserStatus->item_pack.quick_item_slot[1] = -1;
                 UserStatus->item_pack.quick_item_slot[2] = -1;
                 SeedBag(ITEM_STONE, 3);
-                AddToBag(g_bag.pack, ITEM_BREAD, 1);
+                AddToBag(JBag().pack, ITEM_BREAD, 1);
                 SlotBag(2, ITEM_BREAD);
                 SlotBag(1, ITEM_STONE);
                 Note("seeded");
@@ -587,9 +592,9 @@ void Slots() {
             bool drawn = DrawnSlots(items, counts, &selected);
             int player = coop::LinkPlayer().n();
             // sixlint: a test hook's bags (player 2's own beside his)
-            const ITEM_PACK &own = player == 2 ? g_bag.pack : UserStatus->item_pack;
+            const ITEM_PACK &own = player == 2 ? JBag().pack : UserStatus->item_pack;
             // sixlint: a test hook's bags (player 2's own beside his)
-            int own_selected = player == 2 ? g_bag.selected : itemNowSel;
+            int own_selected = player == 2 ? JBag().selected : itemNowSel;
             bool same = drawn && selected == own_selected;
             bool like_p1 = drawn && selected == itemNowSel;
 
@@ -601,11 +606,11 @@ void Slots() {
             std::printf("coop-invtest: drawn slots %d x%d, %d x%d, %d x%d, selected %d on player %d's copy; P1 %d %d %d sel %d; P2 %d %d %d sel %d\n",
                         items[0], counts[0], items[1], counts[1], items[2], counts[2], selected, player,
                         UserStatus->item_pack.quick_item_slot[0], UserStatus->item_pack.quick_item_slot[1],
-                        UserStatus->item_pack.quick_item_slot[2], itemNowSel, g_bag.pack.quick_item_slot[0],
-                        g_bag.pack.quick_item_slot[1], g_bag.pack.quick_item_slot[2], g_bag.selected);
+                        UserStatus->item_pack.quick_item_slot[2], itemNowSel, JBag().pack.quick_item_slot[0],
+                        JBag().pack.quick_item_slot[1], JBag().pack.quick_item_slot[2], JBag().selected);
 
-            if (g_bag.selected != 2) {
-                std::snprintf(why, sizeof why, "pad 2's Right did not pick P2's slot 2 (selected %d)", g_bag.selected);
+            if (JBag().selected != 2) {
+                std::snprintf(why, sizeof why, "pad 2's Right did not pick P2's slot 2 (selected %d)", JBag().selected);
                 Fail(why);
             } else if (!same) {
                 std::snprintf(why, sizeof why, "player %d's window drew %s slots, not its own player's", player, like_p1 ? "player 1's" : "other");
@@ -631,7 +636,7 @@ void Steal() {
                 int owner = CurBody().loaded_chara;
 
                 SeedBag(ITEM_STONE, 0);
-                FillPack(g_bag.pack, ITEM_STONE);
+                FillPack(JBag().pack, ITEM_STONE);
 
                 int full = StealRoomCheck(owner, ITEM_BREAD);
 
@@ -685,10 +690,10 @@ void Linked() {
         ClearP1(ITEM_BREAD);
         QuickSlot(ITEM_BREAD, 6);
         SeedBag(ITEM_BREAD, 4);
-        AddToBag(g_bag.pack, ITEM_STONE, 2);
+        AddToBag(JBag().pack, ITEM_STONE, 2);
         SlotBag(2, ITEM_STONE);
         SlotBag(1, ITEM_BREAD);
-        g_bag.gilda = 20;
+        JBag().gilda = 20;
         Note("seeded");
         Next();
         return;

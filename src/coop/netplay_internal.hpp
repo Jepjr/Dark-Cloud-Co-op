@@ -993,6 +993,7 @@ struct Link {
     std::int64_t  live_from[coop::kMaxPlayers] = {}; // coop-six wave 4 (4f): Packet::live_from, the host's (a joiner takes it)
     std::int64_t  leaver_rest[coop::kMaxPlayers] = {}; // coop-gatedesync: the tick a split's leaver plays at rest on every copy (0 none)
     std::uint8_t  star_left = 0; // coop-six wave 4 (4g): the host: the joiners a split took out of its lockstep (4e), till they are in it again
+    std::int64_t  sums_from[coop::kMaxPlayers] = {}; // onepath H6: the host: the first tick whose sum of each player is this lockstep's (its J)
     // coop-six wave 4 (the host-less group, H1): the joiners that stayed one group when player 1 left it (bit player - 1), every copy alike from
     // the split's tick: their own lockstep (its own copy set, tick and checksum compares, led by its lowest player), the host relaying it,
     // never playing it. 0 none.
@@ -2279,6 +2280,8 @@ struct StarJoin {
     int          bag_bytes = 0; // its profile bag's, as sent (kCmdJoinBag)
     bool         back = false;  // coop-six wave 4 (4g): a player that left the group by a split, back in its zone (StarBack): no seat, pick or bag again
     bool         cut = false;   // coop-samewalk: and on a floor, its own arrival under way as the join forms (its Hello's arrival_cut): it walks on at J
+    bool         entrance_walk = false; // onepath S7d D2a: back as a walker in the server's entrance window (switch on): walks in from its start at J
+    int          entrance_gap = -1;     // (its Hello's walk_gap, -1 none)
     bool         stand_held = false; // coop-gatewalk: a cut join's stand, held till J says whether its arrival walks on (then none) or was over (then it)
     NetCommand   stand{};
     std::string  pick_name;

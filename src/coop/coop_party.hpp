@@ -2,6 +2,7 @@
 
 #include "coop/game_ns.hpp"
 #include "coop/coop_debugunlock.hpp"
+#include "coop/player_no.hpp" // coop-onepath S2: StepPresence by player
 
 // The partner's character: which member it is, its life, its model, weapon and motions, where it is
 // put, pad 2's member swap, and lying down and getting up.
@@ -56,7 +57,8 @@ bool HasMotion(int motion);
 // where this copy's floor hides the world there (BeyondFloorDraw), not at a monster's 300 between the players.
 // DC_COOP_MUTATE=farplayer_clip300 (twin): the 300 rule, as before.
 bool OtherBeyondClip();
-bool PairPartnerCopy(); // B seat runs, G7: this copy's own player is the pair partner (any player 2-6), coop_party.cpp
+bool JoinerCopy();      // B seat runs, G7 (coop-onepath S2): this copy's own player is a joiner (2-6), coop_party.cpp
+bool PairPartnerCopy(); // (coop-onepath S2: JoinerCopy, till coop_camera's caller moves)
 // coop-farcull: what the floor's draw (CDungeonMap::DrawMap) decided for the place: a grid floor draws a map cell (160 square, centred
 // on 160*col, 160*row) while its centre is within 160 * draw_dist_scale of the camera (the floor's VIEWLEVEL; 4, so 640, by default)
 // and not behind the camera past one cell; the darkness past it is no wall drawn there. A place is hidden when the cell it stands in was
@@ -130,9 +132,15 @@ struct EntryStandInPoseInfo {
 };
 bool EntryStandInPose(EntryStandInPoseInfo *out);
 void PartyResetForSession();
-bool StepPresence(bool *rejoined = nullptr);
-// coop-pt1111k: whether player 2 counts as there now (StepPresence's last answer), her body loaded or not yet.
-bool PartnerCounted();
+// coop-onepath S2: player's (2-6) presence this tick, latched against a blink of its pad or link; its join and leave lines. Once a tick a joiner.
+bool StepPresence(coop::MaybePlayer player, bool *rejoined);
+bool StepPresence(bool *rejoined = nullptr); // (the one beside the game's player: the town's caller till S6 moves it)
+// coop-pt1111k: whether player counts as there now (StepPresence's last answer), its body loaded or not yet.
+bool PresenceCounted(coop::MaybePlayer player);
+bool PartnerCounted(); // (the one beside the game's player: the zone's caller till S6 moves it)
+// coop-onepath-putaway: whether player counts as there by a rule every linked copy reads alike (summed state: bodies put away, the floor's
+// members): linked, the lockstep's membership (NetplayJoinerPlays), never the latch (this copy's IO); a lone copy by its latch (its pads).
+bool PresencePlays(coop::MaybePlayer player);
 void PresenceResetForSession();
 // coop-localfix: the presence latch (whether player 2 counts as there, and for how many calls she has been absent), carried with a
 // join's state set from the host (CoopTownSyncTake / Apply).

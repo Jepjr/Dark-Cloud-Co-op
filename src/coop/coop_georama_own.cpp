@@ -221,8 +221,7 @@ COOP_LOCAL(g_hidden, "this copy's textures (presentation)");
 
 // coop-six5 (N5): each player's Georama record past the first (index p-1; [1] player 2's, the g_own before), and the player whose
 // record the code below reads as g_own now (OwnFor; player 2's outside one). Every copy steps every builder's editor alike, each
-// swapped in around its own step; a copy draws its own player's (LocalRecord). DC_COOP_MUTATE=georama_partner_only (twin): player
-// 2's alone, as before.
+// swapped in around its own step; a copy draws its own player's (LocalRecord).
 Own g_owns[coop::kMaxPlayers];
 COOP_CARRIED(g_owns, "her georama", "each builder's record, whole but its swapped flag (the editor out of the globals as taken)");
 int g_own_player = 2;
@@ -647,8 +646,8 @@ bool WalkerPushed(int player, int builder) {
     if (player == builder) {
         return false;
     }
-    // pair: player 2 is in play whenever linked; players 3-6 by NetplaySeatPlays (netplay's 3-6 boundary, a seat's catch-up branch)
-    return player == NetplayPairPartner() || (!Mutated("georama_push_seats_off") && NetplaySeatPlays(coop::PlayerFromWire(player))); // (coop-stayer36c: the pair partner, not player 2 alone)
+    // (coop-onepath S1: every joiner by one rule, NetplayJoinerPlays)
+    return Mutated("georama_push_seats_off") ? player == NetplayPairPartner() : NetplayJoinerPlays(coop::PlayerFromWire(player));
 }
 
 void UnderWalkers(int builder, const CMapParts **under) {
@@ -886,21 +885,21 @@ void CoopGeoramaDrawEditorBegin() {
 // the hand was player 1's copy's for player 2 and player 2's copy's for player 1 alone. one: the one other, as before (players 1
 // and 2 each other's; the cursor's twin georama_other_cursor_one, the hand's georama_other_hand_one).
 void OtherEditors(const Editor **others, bool one) {
-    const int local = coop::LinkPlayer().n();
+    const coop::MaybePlayer local = coop::LinkPlayer();
 
     for (int p = 0; p <= coop::kMaxPlayers; p++) {
         others[p] = nullptr;
     }
-    // (one: the twins' old pair (georama_other_cursor_one, georama_other_hand_one), player 1 and the pair partner each other's)
-    if (local >= 2 && g_own.swapped && g_own.town_mode == ED_MODE_GEORAMA && (local == NetplayPairPartner() || !one)) {
+    // (one: the twins' old pair (georama_other_cursor_one, georama_other_hand_one), player 1 and BesidePlayer each other's; coop-onepath S5)
+    if (local.joiner() && g_own.swapped && g_own.town_mode == ED_MODE_GEORAMA && (local == coop::BesidePlayer() || !one)) {
         others[1] = &g_town_editor;
     }
-    for (int p = 2; p <= coop::kMaxPlayers; p++) {
-        const Own &rec = g_owns[p - 1];
+    for (coop::PlayerNum p : coop::Joiners()) {
+        const Own &rec = g_owns[p.slot()];
 
         // (one: the twins' old pair, above)
-        if (p != local && (!one || (local == 1 && p == NetplayPairPartner())) && rec.on && !rec.swapped && !rec.paused && rec.menu == 0) {
-            others[p] = &rec.editor;
+        if (local != p && (!one || (local.host() && p == coop::BesidePlayer())) && rec.on && !rec.swapped && !rec.paused && rec.menu == 0) {
+            others[p.n()] = &rec.editor;
         }
     }
 }
@@ -2236,8 +2235,8 @@ static void PlacePartTestTick() {
         if (at < 0 || done || !NetplayStateFileLoaded() || pEditGround == nullptr || GameMode != ED_MODE_WALK) {
             return;
         }
-    // sixlint: a test hook's or log's player 2 (copy B), not a player rule
-    } else if (at < 0 || done || (NetplayLinkUp() && coop::LinkedAs() == coop::PlayerNum{2}) || pEditGround == nullptr || GameMode != ED_MODE_WALK || ++ticks < at) {
+    // (a test hook's: not on copy B, BesidePlayer's; coop-onepath S5: was player 2's by number)
+    } else if (at < 0 || done || (NetplayLinkUp() && coop::LinkedAs() == coop::BesidePlayer()) || pEditGround == nullptr || GameMode != ED_MODE_WALK || ++ticks < at) {
         return;
     }
     done = true;
@@ -2330,17 +2329,25 @@ static void PlayerGeoramaTick(int player); // (below)
 void CoopGeoramaBuildersTick() {
     PlacePartTestTick();
     HoverTestTick();
-    // pair: player 2 is the link's own partner, in play whenever linked; players 3-6 are the star's seats (NetplaySeatPlays is netplay's
-    // 3-6 boundary: a seat's catch-up branch). One editor step for all (PlayerGeoramaTick).
-    // (B seat runs, G3, Jep 12-01: the pair partner's editor at its own number, any player 2-6, and every other seat beside it; it was player 2's
-    // by number and the seats' from 3, so a pair partner seated at 3 had no Georama: its Select never opened one (test_sync's local menu row at
-    // seat 3). DC_COOP_MUTATE=georama_pair_two (twin): player 2's, as before.)
-    const int pair = Mutated("georama_pair_two") ? kOwnPlayer : NetplayPairPartner();
+    // coop-onepath S5 (Jep 12-02, one path for every joiner): every joiner's editor by one rule: one in play here with a copy of its own
+    // (NetplayJoinerPlays, NetplayCopyPlays), this copy's own player (apart its Georama goes on as the game's, CoopGeoramaOwnToGame), one
+    // whose Georama is open (a split closes it here), and the couch's second pad's (one copy, no link: BesidePlayer). It was the pair
+    // partner's whenever linked or not (B seat runs G3: at its own number) and the seats' beside it; its twins georama_pair_two and
+    // georama_partner_only went with it.
+    // (coop-onepath-star, gate a06: none of a joiner out of the linked lockstep (NetplayJoinerPlays), by any clause: its Georama is held as
+    // it stands till it plays again, as main held a seat's (NetplaySeatPlays). Stepped, its body out of play read not shown (Allowed) and it
+    // closed: on the copies staying when it dropped with it open (its '.on'), and on its own copy's catch-up before its join tick (its own
+    // player's, the set carrying it open), which then walked it where the others held it. DC_COOP_MUTATE=georama_out_stepped (twin):
+    // stepped, as before.)
+    static const bool out_stepped = Mutated("georama_out_stepped");
 
-    PlayerGeoramaTick(pair);
-    for (int player = kOwnPlayer; player <= coop::kMaxPlayers && !Mutated("georama_partner_only"); player++) {
-        if (player != pair && NetplaySeatPlays(coop::PlayerFromWire(player)) && NetplayCopyPlays(coop::PlayerFromWire(player))) {
-            PlayerGeoramaTick(player);
+    for (coop::PlayerNum p : coop::Joiners()) {
+        const bool plays = NetplayJoinerPlays(p) && NetplayCopyPlays(p);
+        const bool couch = coop::LinkPlayer().none() && p == coop::BesidePlayer();
+        const bool held = NetplayLinkUp() && !NetplayJoinerPlays(p) && !out_stepped;
+
+        if (!held && (plays || couch || p == coop::LinkPlayer() || g_owns[p.slot()].on)) {
+            PlayerGeoramaTick(p.n());
         }
     }
 }
@@ -2949,8 +2956,7 @@ void CoopGeoramaTestPickApart() {
 // (2-6), not player 2's alone. Cause: the set carried g_own, player 2's record (coop-stage4 r4, from before records 3-6, coop-six5 N5);
 // players 3-6's (g_owns) are in neither the set nor its region list. Player 3's copy was dropped with its own Georama open; the host and
 // player 2 kept its record open (its body held: CoopGeoramaWalkerBuilds), its copy came back by the host's state set without it and
-// walked player 3 where the others held it, till the copies parted. Same rules: each player's record is the set's. DC_COOP_MUTATE=
-// georama_set_two_only (twin): player 2's record alone, as before.
+// walked player 3 where the others held it, till the copies parted. Same rules: each player's record is the set's.
 namespace {
 constexpr std::uint32_t kOwnSyncMagic = 0x47454F32u; // 'GEO2' (every player's record)
 struct OwnSync {
@@ -2983,18 +2989,13 @@ void CoopGeoramaSyncApply() {
         return;
     }
     g_own_sync.magic = 0;
-    static const bool two_only = Mutated("georama_set_two_only");
-
-    for (int player = 2; player <= coop::kMaxPlayers; player++) {
-        if (two_only && player != NetplayPairPartner()) { // (the twin's: the pair partner's record alone, as before)
-            continue;
-        }
-        Own       &record = g_owns[player - 1];
-        const Own &sent = g_own_sync.own[player - 1];
+    for (coop::PlayerNum player : coop::Joiners()) { // (coop-onepath S5: every joiner's record; its twin georama_set_two_only went)
+        Own       &record = g_owns[player.slot()];
+        const Own &sent = g_own_sync.own[player.slot()];
         const bool still_wanted = record.still_wanted, still_kept = record.still_kept;
 
         if (sent.on != record.on || sent.on) {
-            std::printf("coop-georama: player %d's own Georama from the state set: open %d (here %d), hold %d, cursor (%.0f %.0f), part in hand %d\n", player,
+            std::printf("coop-georama: player %d's own Georama from the state set: open %d (here %d), hold %d, cursor (%.0f %.0f), part in hand %d\n", player.n(),
                         sent.on ? 1 : 0, record.on ? 1 : 0, sent.merge_hold ? 1 : 0, sent.editor.frame_pos[0], sent.editor.frame_pos[2], sent.editor.select_parts);
         }
         record = sent;

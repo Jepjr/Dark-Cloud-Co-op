@@ -234,12 +234,21 @@ void PartyTestHooks(bool apply) {
             PortWeaponFxSlotSet(std::atoi(slot));
             std::fprintf(stderr, "coop: party test hooks: weapon element slot %d\n", PortWeaponFxSlot());
         }
-        std::printf("coop: party test hooks applied: party %d, choice %d, player life %d/%d\n", (int) UserStatus->party_size, g_own[PlayerSlot(2)].choice,
+        std::printf("coop: party test hooks applied: party %d, choice %d, player life %d/%d\n", (int) UserStatus->party_size, g_own[coop::BesidePlayer().slot()].choice,
                     (int) UserStatus->hp[UserStatus->cur_chara], (int) UserStatus->max_hp[UserStatus->cur_chara]);
     }
 }
 
-int PickPartner() {
+// coop-onepath S2: the party test hooks once a floor tick, at the first body's pick (they ran in the pair partner's alone; with every body
+// picking, a count per pick would run as fast as the bodies are many).
+static long long g_party_hooks_tick = -1;
+COOP_LOCAL(g_party_hooks_tick, "a call's: the link tick the party test hooks last ran");
+
+static void PartyHooksTick() {
+    if (g_party_hooks_tick == (long long) NetplayLinkTick() && NetplayLinkTick() != 0) {
+        return;
+    }
+    g_party_hooks_tick = (long long) NetplayLinkTick();
     PartyTestHooks(true);
     // (a second after the opening's end: at its very end the cave's last camera pan still ran, and the swap there left its view black)
     // cand1112d (x-fixture-fidelity-globals: the loader's calm unlike the maker's after the dun1-f1 load): counted only while the
@@ -251,12 +260,25 @@ int PickPartner() {
         PromptChangePlayer(g_party_hooks.due); // (the test hook's member, as the party menu's change: model and all)
         g_party_hooks.due = -1;
     }
+}
 
-    // coop-pt1111k: her own pick (her ring, menu, L3) is taken here, on every copy on one tick: on a character-limited floor one
-    // that would leave its member unplayed is refused on her screen and she keeps her member (ZonePickLegal; Jep 11-11).
+int PickPartner() {
+    PartyHooksTick();
+    const coop::PlayerNum body = coop::BodyPlayerNo(); // (coop-onepath S2: the body in scope's own player, any joiner)
+    const int             index = body.slot();         // (its members' index, 0-based)
+
+    // coop-p12sweep: a player who plays a Toan story scene as the game's player (CoopWorldsStoryTaker) has the old game's player's member in
+    // its body for it (StoryTakeToan's swap), not its own (the swap's Toan is the globals'): its own pick would load its own member again,
+    // two Toans. (coop-onepath S2: every joiner's; it was the seats' alone, SeatMember.)
+    if (const int taker = CoopWorldsStoryTaker(); body.joiner() && coop::PlayerFromWire(taker) == body && SeatMember(taker) >= 0) {
+        return SeatMember(taker);
+    }
+
+    // coop-pt1111k: its own pick (its ring, menu, L3) is taken here, on every copy on one tick: on a character-limited floor one
+    // that would leave its member unplayed is refused on its screen and it keeps its member (ZonePickLegal; Jep 11-11).
     if (CurBody().loaded_chara >= 0 && CurOwn().choice >= 0 && CurOwn().choice != CurBody().loaded_chara && CurOwn().choice != UserStatus->cur_chara &&
-        CurBody().down == 0 && !ZonePickLegal(1, CurOwn().choice)) {
-        ZonePickRefused(1, CurOwn().choice, "her pick");
+        CurBody().down == 0 && !ZonePickLegal(index, CurOwn().choice)) {
+        ZonePickRefused(index, CurOwn().choice, "her pick");
         SetPartnerPick(CurBody().loaded_chara, MemberWhy::kKeep);
     }
 
@@ -297,13 +319,24 @@ int PickPartner() {
             int i = (start + k) % 6;
 
             // The second pass takes a member lying down when no other is standing.
-            // (coop-memberowner: one another player holds is passed over)
-            if ((pass == 0 ? Pickable(i) : i < party && i != current) && SetPartnerPick(i, MemberWhy::kBump)) {
+            // (coop-memberowner: one another player holds is passed over. coop-onepath-p3body: before its bump, not by the bump's refusal: with
+            // every body picking here (S2), player 3's body tried player 2's Xiao each tick, a refused line a tick (3300 in a row's run).
+            // DC_COOP_MUTATE=bump_held (twin): tried and refused, as before.)
+            const bool free = index < 1 || MemberFree(index, i, MemberWhy::kBump) || Mutated("bump_held");
+
+            if ((pass == 0 ? Pickable(i) : i < party && i != current) && free && SetPartnerPick(i, MemberWhy::kBump)) {
                 return i;
             }
         }
     }
 
+    // coop-onepath S2: no member to bump to (each held by another player or not to be played): the body keeps its own member word, as the
+    // members' rules left it (a seat's lobby or test pick, "keeps 2"). It stood in as Xiao (or Toan) whoever held them: with players 3-6
+    // picking here too, player 3 kept Goro by the members' word while its body loaded player 2's Xiao (test_six6's voice row: one port for
+    // both). DC_COOP_MUTATE=step_pair_body (twin): the stand-in, as before.
+    if (CurOwn().choice >= 0 && CurOwn().choice != current && !Mutated("step_pair_body")) {
+        return CurOwn().choice;
+    }
     return current == CHARA_XIAO ? CHARA_TOAN : CHARA_XIAO;
 }
 
@@ -545,8 +578,8 @@ bool StepDown() {
                 ((CDngStatusData *) UserStatus)->GetItem(ITEM_REVIVAL_POWDER, 0);
             }
 
-            std::printf("coop-debug: revivetest %s: switch %s, powders P1 %d P2 %d\n", revive_test, RevivePowderOn() ? "on" : "off",
-                        RevivePowders(1), RevivePowders(2));
+            std::printf("coop-debug: revivetest %s: switch %s, powders P1 %d, the joiner %d\n", revive_test, RevivePowderOn() ? "on" : "off",
+                        RevivePowders(1), RevivePowders(coop::BodyPlayerNo().slot() + 1));
         }
 
         if (tick >= 90 && tick <= 150) {
@@ -557,8 +590,9 @@ bool StepDown() {
         }
 
         if (tick == 180) { // coop-revive2: the reviver's Cross, 30 ticks after the down
-            ReviveTestCross(p2 ? coop::TestJoiner() : coop::MaybePlayer{coop::kHost}); // (DC_COOP_REVIVETEST: 1P or the joiner, at its seat)
-            std::printf("coop-debug: revivetest: %dP presses Cross\n", p2 ? 2 : 1);
+            // (the revive test hook's two players: player 1 and the body this step steps, any joiner; coop-onepath S2: it was player 2's)
+            ReviveTestCross(p2 ? coop::MaybePlayer(coop::BodyPlayerNo()) : coop::MaybePlayer(coop::kHost));
+            std::printf("coop-debug: revivetest: %s presses Cross\n", p2 ? "the joiner" : "1P");
         }
 
         if (tick == 150 && p2) {
@@ -691,8 +725,8 @@ bool StepDown() {
     // player 2 (for players 3-6), players 3-6 by theirs. With two players: player 1 for player 2, as before.
     const int  downed = coop::BodyPlayerNo().n();
     const auto reviver_plays = [&](int r) {
-        // pair: players 1 and 2 are the pair's, always on the floor; 3-6 by NetplaySeatPlays (netplay's 3-6 boundary)
-        return r != downed && (r == 1 || r == NetplayPairPartner() || NetplaySeatPlays(coop::PlayerFromWire(r))) && (r == 1 || r == NetplayPairPartner() || !Mutated("revive_two_only")) &&
+        // (coop-onepath S1: player 1, or any joiner by one rule, NetplayJoinerPlays)
+        return r != downed && (r == 1 || NetplayJoinerPlays(coop::PlayerFromWire(r))) && (r == 1 || r == NetplayPairPartner() || !Mutated("revive_two_only")) &&
                (downed <= 2 || !Mutated("revive_two_only"));
     };
 
@@ -736,11 +770,8 @@ bool StepDown() {
 
     if (revived_by != 0) {
         GetUp(MaxLife() / 2);
-        if (downed == 2 && revived_by == 1) {
-            std::printf("coop: player revives partner with a Revive Powder, life %d/%d\n", Life(), MaxLife());
-        } else {
-            std::printf("coop: P%d revives P%d with a Revive Powder, life %d/%d\n", revived_by, downed, Life(), MaxLife());
-        }
+        // (coop-onepath S2: one line for every reviver and downed player; it read "player revives partner" for player 2 by player 1 alone)
+        std::printf("coop: P%d revives P%d with a Revive Powder, life %d/%d\n", revived_by, downed, Life(), MaxLife());
         return false;
     }
 
@@ -1537,7 +1568,7 @@ namespace coop {
 // DC_COOP_TEST_STANDIN_UNARMED=1 (coop-standinunarmed): every weapon of hers taken out (the fixture's member holds her own,
 // unmarked) and none given, so she starts with no weapon of her own (Jep's save), on each copy that loads the fixture.
 void StandInRegrantAfterLoad() {
-    BodyScope  pair(PairBodySlot()); // (R3 lane D, Jep 11-28: the pair partner's stand-in, the body the test's state load gives one)
+    BodyScope pair(coop::OwnOrBesideSlot()); // (R3 lane D, Jep 11-28: the pair partner's stand-in, the body the test's state load gives one)
     const bool unarmed = TestEnvOn("DC_COOP_TEST_STANDIN_UNARMED");
 
     if ((!TestEnvOn("DC_COOP_TEST_STANDIN_REGRANT") && !unarmed) || UserStatus == nullptr || CurBody().loaded_chara <= 0) {
@@ -1853,13 +1884,18 @@ bool Load(int chara) {
 // registry is made again, her model loaded again after it. DC_COOP_MUTATE=partner_stale_tex (twin): left as it was.
 void PartnerSnapshotTexturesOut() {
     GapStandInSnapshotOut(); // coop-v03pt2-g16
-    BodyScope two(PlayerSlot(2)); // (R3 lane D, Jep 11-28: player 2's body, slot 1: its blocks are the game's fixed 0x34/0x35)
-
-    if (Mutated("partner_stale_tex") || CurBody().chara == nullptr) {
+    if (Mutated("partner_stale_tex")) {
         return;
     }
-    TexManager.DeleteTextureBlock(PartnerTextureBlock());
-    TexManager.DeleteTextureBlock(PartnerWeaponBlock());
+    // (coop-onepath S2: every joiner's body, each its own blocks (slot 1's the game's fixed 0x34/0x35); it was player 2's alone, slot 1)
+    for (const coop::PlayerNum joiner : coop::Joiners()) {
+        BodyScope body(joiner.slot());
+
+        if (CurBody().chara != nullptr) {
+            TexManager.DeleteTextureBlock(PartnerTextureBlock());
+            TexManager.DeleteTextureBlock(PartnerWeaponBlock());
+        }
+    }
     TexManager.CleanUpTextureList();
 }
 
@@ -3048,17 +3084,24 @@ void WalkInFarTrack(bool far) {
 // draws player 1 only within the floor's draw distance. It was player 2's copy by number (ActorLocalIndex() == 1), so the pair partner seated
 // at 3 drew him at any distance, his draw's frame matrices made there alone (test_combat's far Xiao row at seat 3). The seats' copies (a
 // third player's) are neither, as before. DC_COOP_MUTATE=farclip_two_only (twin): player 2's copy by number, as before.
-bool coop::PairPartnerCopy() {
+// coop-onepath S2: every joiner's copy (its own body measured, OtherBeyondClip): it was the pair partner's alone, a seat's copy drawing
+// player 1 at any distance.
+bool coop::JoinerCopy() {
     if (Mutated("farclip_two_only")) {
         return ActorLocalIndex() == 1; // pair: the twin's old copy
     }
-    return coop::LinkPlayer() == coop::PlayerFromWire(NetplayPairPartner());
+    return coop::LinkPlayer().joiner();
+}
+
+bool coop::PairPartnerCopy() { // (coop-onepath S2: JoinerCopy, till coop_camera's caller moves; then gone)
+    return JoinerCopy();
 }
 
 bool coop::OtherBeyondClip() {
     // (R3 lane D, Jep 11-28: the pair's body, the one DrawEachBody draws first. R3 S11, Jep 11-29: PairStepPlayer's, not player 2's by
     // number: his walker of her walk-in is his own body, and her slot, the game's player's, read 1800 away hid him all down the cave stairs)
-    BodyScope  two(PlayerSlot(PairStepPlayer()));
+    // (coop-onepath S2: this copy's own body, a joiner's, else the one beside him: it was the pair's on every copy)
+    BodyScope  own(coop::OwnOrBesideSlot());
     const bool far = OtherBeyondClipDecide();
 
     WalkInFarTrack(far);
@@ -3085,7 +3128,7 @@ bool OtherBeyondClipDecide() {
     sceVu0FVECTOR drawn;
 
     PlayerDrawnAt(drawn);
-    const bool   mine_is_partner = coop::PairPartnerCopy();
+    const bool   mine_is_partner = coop::JoinerCopy();
     {
         // coop-entrancereds: option C (EntranceSwapStandIn): the game's player plays her walk-in and his stand-in walks his lagged
         // way: on her copy he is where the stand-in is drawn (CoopDrawShadow asks this gate for it).
@@ -3183,7 +3226,7 @@ void CoopDrawShadow() {
     // coop-entrancereds (x-entrance-temple-p1, copy B "no walk-in line"): option C's stand-in (EntranceSwapStandIn, no joinvisuals
     // member) is him drawn in his place on her copy, which CoopDrawPlayer leaves out through the opening (CoopPlayerShown): so it
     // takes his draw gate too, as he would (her copy draws him only inside the distance the floor draws at, OtherBeyondClip).
-    if (body != nullptr && CoopWorldsEntryStandIn() < 0 && coop::PairPartnerCopy() && coop::OtherBeyondClip()) {
+    if (body != nullptr && CoopWorldsEntryStandIn() < 0 && coop::JoinerCopy() && coop::OtherBeyondClip()) {
         body = nullptr;
     }
     if (body != nullptr) {
@@ -3219,7 +3262,7 @@ void CoopDrawShadow() {
     }
 
     CoopPerfScope   perf(kCoopPerfDraw); // coop: perf
-    coop::BodyScope two(coop::PlayerSlot(coop::PairStepPlayer())); // (R3 lane D, Jep 11-28: the pair body's shadow, as DrawEachBody draws it first; R3 S11: its step's)
+    coop::BodyScope two(coop::StepBesideSlot()); // (R3 lane D, Jep 11-28: the pair body's shadow, as DrawEachBody draws it first; R3 S11: its step's)
     // (R3 S11: the game's player: the game draws its shadow, its slot not read)
     if (coop::ScopeIsResident() || !CurBody().visible || BtActStatus.shadow_visible == 0 || (coop::ActorLocalIndex() == 0 && coop::OtherBeyondClip()) ||
         coop::EntrancePartnerHidden() || coop::SpotBodyHidden(coop::BodyPlayerNo().n())) { // coop-pt1109b: past the draw distance; coop-entrance2: before her beam; coop-v03pt2-g16: her Xiao stand-in in her place
@@ -3497,8 +3540,9 @@ static void DrawOneBody(bool shared, int *drawn) {
         float count[3];
 
         PulseRead(coop::kHost, &flag[0], &timer[0], &count[0]);
-        // sixlint: the test hook DC_COOP_TEST_PULSE logs player 2's pulse beside the drawn body's (its rows read that line)
-        PulseRead(coop::PlayerNum{2}, &flag[1], &timer[1], &count[1]);
+        // (the test hook DC_COOP_TEST_PULSE logs the pulse of the joiner beside the game's player beside the drawn body's, its rows' "p2";
+        // coop-onepath S2: it was player 2's by number)
+        PulseRead(coop::BesidePlayer(), &flag[1], &timer[1], &count[1]);
         PulseRead(coop::BodyPlayerNo(), &flag[2], &timer[2], &count[2]);
         if (flag[0] != 0 || flag[1] != 0) {
             std::fprintf(stderr, "coop-p2hurt2: pulse draw: p1 %d %.3f, p2 %d %.3f\n", flag[0], count[0], flag[1], count[1]);
@@ -3596,12 +3640,12 @@ int BodyBlockPair() {
 
 int PartnerTextureBlock() {
     static const int block = Mutated("oldblock") ? 0x40 : 0x34;
-    return coop::BodyPlayerNo() == coop::PlayerNum{2} ? block : BodyBlockPair(); // sixlint: the partner slot's blocks are the game's fixed 0x34/0x35
+    return CurSlot() == 1 ? block : BodyBlockPair(); // (each slot its own blocks: slot 1's the game's fixed 0x34/0x35, a resource by slot)
 }
 
 int PartnerWeaponBlock() {
     static const int block = Mutated("oldblock") ? 0x41 : 0x35;
-    return coop::BodyPlayerNo() == coop::PlayerNum{2} ? block : BodyBlockPair() + 1; // sixlint: (as above)
+    return CurSlot() == 1 ? block : BodyBlockPair() + 1; // (as above)
 }
 
 bool Mutated(const char *feature) {
@@ -3880,26 +3924,49 @@ namespace {
 
 constexpr int kAbsentTicks = 300; // 5 s
 
-int g_presence_was = -1;   // -1 never decided, else whether player 2 counted as there
+// coop-onepath S2 (Jep 12-02, one path for every joiner 2-6): the latch per player (slot by player - 1; slot 0 unused), each joiner's own.
+// It was player 2's alone (the pair partner's step): a seat had no latch, no rejoin, no join or leave line.
+int g_presence_was[kMaxPlayers] = {-1, -1, -1, -1, -1, -1};   // -1 never decided, else whether that player counted as there
 COOP_LOCAL(g_presence_was, "this copy's controllers and link (IO)");
-int g_presence_absent = 0; // calls in a row without a controller or link
+int g_presence_absent[kMaxPlayers] = {}; // calls in a row without a controller or link
 COOP_LOCAL(g_presence_absent, "this copy's controllers and link (IO)");
-int g_presence_calls = 0;
+int g_presence_calls[kMaxPlayers] = {};
 COOP_LOCAL(g_presence_calls, "this copy's controllers and link (IO)");
 
 } // namespace
 
-// coop-pt1111k: whether player 2 counts as there now (StepPresence's last answer), loaded or not yet (a floor's start).
-bool PartnerCounted() {
-    return g_presence_was == 1;
+// coop-pt1111k: whether player counts as there now (StepPresence's last answer), loaded or not yet (a floor's start).
+bool PresenceCounted(coop::MaybePlayer player) {
+    return player.joiner() && g_presence_was[player.get().slot()] == 1;
 }
 
-bool StepPresence(bool *rejoined) {
+// (coop-onepath S2: the town's and the zone's callers still ask for the one beside the game's player; S6 moves them to PresenceCounted)
+bool PartnerCounted() {
+    return PresenceCounted(coop::BesidePlayer());
+}
+
+// coop-onepath-putaway (12-03, starback[3]'s OUT OF SYNC ~20 ticks after a long star-join catch-up's J): the latch is this copy's own (its
+// pads, its link's blinks; COOP_LOCAL). The host and player 2 counted player 3 out kAbsentTicks into its catch-up and put its town body away,
+// to load it afresh at J; player 3's own copy, replaying, never did, and the copies parted. Summed state reads membership instead, the
+// lockstep's on every copy alike; a lone copy (no link: one copy, its own pads) keeps its latch. DC_COOP_MUTATE=putaway_by_presence
+// (twin): the latch, as before.
+bool PresencePlays(coop::MaybePlayer player) {
+    if (!NetplayConfigured() || Mutated("putaway_by_presence")) {
+        return PresenceCounted(player);
+    }
+    return NetplayJoinerPlays(player);
+}
+
+bool StepPresence(coop::MaybePlayer who, bool *rejoined) {
     bool present;
 
     if (rejoined != nullptr) {
         *rejoined = false;
     }
+    if (!who.joiner()) {
+        return false;
+    }
+    const int slot = who.get().slot();
 
     if (Mutated("presence")) {
         present = true;
@@ -3910,13 +3977,14 @@ bool StepPresence(bool *rejoined) {
         // before anyone joined). DC_COOP_MUTATE=presence_pad is that old reading, for the test's twin.
         // coop-xiaoback: nor while a catch-up host records its solo play (NetplayLocalPlayer reads 1 then, e25c5592:
         // Xiao stood beside the lone host again). DC_COOP_MUTATE=presence_catchup is that reading, for the twin.
-        present = Mutated("presence_catchup") ? coop::LinkPlayer().has() : NetplayPartnerLinked() || NetplayStayerMerge(); // coop-localfix2
+        // (coop-onepath S2: and the player plays here, NetplayJoinerPlays: every joiner by one rule)
+        present = (Mutated("presence_catchup") ? coop::LinkPlayer().has() : NetplayPartnerLinked() || NetplayStayerMerge()) && NetplayJoinerPlays(who); // coop-localfix2
     } else if (NetplayOwnsPads()) {
         InputPadState state;
 
-        present = NetplayPad(1, state);
+        present = NetplayJoinerPad(who, state); // (its own pad, coop-onepath S3)
     } else {
-        present = InputGetPad(1).connected;
+        present = InputGetPad(slot).connected;
     }
 
     static int blip_start = -1;
@@ -3930,11 +3998,13 @@ bool StepPresence(bool *rejoined) {
         }
     }
 
-    g_presence_calls++;
+    int &calls = g_presence_calls[slot];
 
-    if (blip_start >= 0 && g_presence_calls >= blip_start && g_presence_calls < blip_start + blip_ticks) {
-        if (g_presence_calls == blip_start) {
-            std::printf("coop: test: player 2 drops out for %d ticks at %d\n", blip_ticks, g_presence_calls);
+    calls++;
+
+    if (blip_start >= 0 && calls >= blip_start && calls < blip_start + blip_ticks) {
+        if (calls == blip_start) {
+            std::printf("coop: test: player %d drops out for %d ticks at %d\n", slot + 1, blip_ticks, calls);
         }
 
         present = false;
@@ -3945,27 +4015,35 @@ bool StepPresence(bool *rejoined) {
     // session reset unloaded her body as the link went down, the latch still counted her for kAbsentTicks, and the next step loaded her
     // again beside him (by her pick, the floor checkpoint's) for 5 s. Her Leave (a closed game) and a drop the same: a link down is no blink.
     // DC_NETPLAY_MUTATE=gone_latched (twin): latched, as before.
-    bool latch = !Mutated("blip") && !(NetplayConfigured() && NetplayPartnerGone());
+    bool latch = !Mutated("blip") && !(NetplayConfigured() && NetplayLinkGone(who));
 
-    g_presence_absent = present ? 0 : g_presence_absent + 1;
+    int &was = g_presence_was[slot];
+    int &absent = g_presence_absent[slot];
 
-    bool counted = present || (latch && g_presence_was == 1 && g_presence_absent < kAbsentTicks);
+    absent = present ? 0 : absent + 1;
 
-    if ((int) counted != g_presence_was) {
-        if (g_presence_was != -1 || counted) {
-            std::printf("coop: player 2 %s\n", counted ? "joins" : "leaves");
+    bool counted = present || (latch && was == 1 && absent < kAbsentTicks);
+
+    if ((int) counted != was) {
+        if (was != -1 || counted) {
+            std::printf("coop: player %d %s\n", slot + 1, counted ? "joins" : "leaves");
             std::fflush(stdout); // coop-p2absent: the tests stop an online host by its PID
         }
 
         // The old behaviour, for the twin only: back again beside the player.
-        if (counted && g_presence_was == 0 && !latch && rejoined != nullptr) {
+        if (counted && was == 0 && !latch && rejoined != nullptr) {
             *rejoined = true;
         }
 
-        g_presence_was = counted;
+        was = counted;
     }
 
     return counted;
+}
+
+// (coop-onepath S2: the town's caller still steps the one beside the game's player; S6 calls it per joiner)
+bool StepPresence(bool *rejoined) {
+    return StepPresence(coop::BesidePlayer(), rejoined);
 }
 
 // coop-xiaoback: "link" is the player this copy plays in lockstep, 0 while a catch-up host records alone.
@@ -3977,32 +4055,38 @@ void PresenceTrace(const char *where, bool drawn) {
         return;
     }
 
-    std::printf("coop-presence: %s call %d link %d counted %d drawn %d\n", where, calls, NetplayPartnerLinked() ? coop::LinkPlayer().n() : 0, g_presence_was, (int) drawn);
+    std::printf("coop-presence: %s call %d link %d counted %d drawn %d\n", where, calls, NetplayPartnerLinked() ? coop::LinkPlayer().n() : 0, g_presence_was[coop::BesidePlayer().slot()], (int) drawn);
     std::fflush(stdout); // the tests stop an online host by its PID
 }
 
+// (coop-onepath S2: the town sync carries one latch, the one beside the game's player's; per player with the state set, S6/S8)
 void PresenceGet(int *was, int *absent) {
-    *was = g_presence_was;
-    *absent = g_presence_absent;
+    *was = g_presence_was[coop::BesidePlayer().slot()];
+    *absent = g_presence_absent[coop::BesidePlayer().slot()];
 }
 
 void PresenceSet(int was, int absent) {
-    g_presence_was = was;
-    g_presence_absent = absent;
+    g_presence_was[coop::BesidePlayer().slot()] = was;
+    g_presence_absent[coop::BesidePlayer().slot()] = absent;
 }
 
 void PresenceResetForSession() {
-    g_presence_was = -1;
-    g_presence_absent = 0;
+    std::fill(std::begin(g_presence_was), std::end(g_presence_was), -1);
+    std::fill(std::begin(g_presence_absent), std::end(g_presence_absent), 0);
 }
 
 // coop-warmreset (WS7): the DC_COOP_BLIP drop-out counts its ticks from the job's start, as from a fresh copy's.
 void PartyResetForJob() {
-    g_presence_calls = 0;
+    std::fill(std::begin(g_presence_calls), std::end(g_presence_calls), 0);
 }
 
 int PartyJobPresenceCalls() {
-    return g_presence_calls;
+    int calls = 0;
+
+    for (const int n : g_presence_calls) {
+        calls += n;
+    }
+    return calls;
 }
 
 } // namespace coop

@@ -2,6 +2,7 @@
 // camera, menus and fishing). Design: debug\scratch\eventslots\design.md.
 
 #include "coop/game_ns.hpp"
+#include "coop/coop_camera.hpp" // coop-onepath S2: BesidePlayer (a test hook)
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -769,10 +770,13 @@ void FishTrace(int k) {
     }
 }
 
-// coop-six5 (N7): player k's agreed pad: players 1 and 2 by their port, as before; players 3-6 by their number (a port has two).
-// DC_COOP_MUTATE=slot_pad_ports (twin): by port alone, as before (players 3-6 read none).
+// coop-six5 (N7): player k's agreed pad: player 1 by the game's port; every joiner by its own (NetplayJoinerPad, coop-onepath S2/S3: player 2's
+// was the second port). DC_COOP_MUTATE=slot_pad_ports (twin): players 3-6 read none, as before.
 bool SlotPad(int k, InputPadState &out) {
-    return k >= 2 && !Mutated("slot_pad_ports") ? NetplayPlayerPad(coop::PlayerFromWire(k + 1), out) : NetplayPad(k, out);
+    if (k == 0) {
+        return NetplayPad(0, out);
+    }
+    return (k < 2 || !Mutated("slot_pad_ports")) && NetplayJoinerPad(coop::PlayerFromWire(k + 1), out);
 }
 
 // Player k's agreed pad into a pad of theirs (as the game's own is updated each tick).
@@ -1561,7 +1565,8 @@ bool CoopDayTransStart() {
     }
     // Test hook (DC_COOP_TEST_DAYTRANS_OWN_CAMERA=1, coop-mainreds): on player 2's copy alone, its walk camera stands 25 aside as the slot
     // starts (a copy's own camera elsewhere, as soak3 seed 1000's copy back in with its Georama open): the slot copies it as it begins.
-    if (TestEnvOn("DC_COOP_TEST_DAYTRANS_OWN_CAMERA") && TestJoinerCopy()) {
+    // (coop-onepath S2: the copy of the joiner beside the game's player, copy B in its 2-copy row; it was player 2's by number)
+    if (TestEnvOn("DC_COOP_TEST_DAYTRANS_OWN_CAMERA") && coop::LinkPlayer() == coop::BesidePlayer()) {
         sceVu0FVECTOR pos;
 
         MainCamera.GetPos(pos);

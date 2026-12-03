@@ -58,8 +58,8 @@ struct P2Bag {
     std::int32_t  overflow = 0;
 };
 
-// coop-bags: each tick (the dungeon's and the town's step): the party's bag size to both bags, and the bag-size test hooks.
-P2Bag *LaterBag(int player); // coop-six wave 4 (4g): player 3-6's own bag (g_more), else null
+// coop-bags: each tick (the dungeon's and the town's step): the party's bag size to every bag, and the bag-size test hooks.
+P2Bag *OwnBagOf(int player); // coop-onepath S4: a joiner's (2-6) own bag record, made on its first use; null for player 1 (the game's pack)
 void BagSizeStep();
 void BagSizeRaised(int size); // EdAddMaxItem's upgrade (the global CoopBagSizeRaised, recipe 0068): every bag takes it
 void BagSizeNow();             // after a change made elsewhere (apart header apply, a load, a join's bag): the largest size to every bag
@@ -169,8 +169,10 @@ bool SharedItem(int item);
 // P1 could use a seperate profile next time"): with separate bags it is g_key_ring, the world's, in no player's bag; it is
 // saved with the slot (coop-p2.dat), goes with the link's state and the apart slot sync, and the game's own lookups
 // (CDngStatusData's GetItem, SearchItemIndexNo, LostItem, CheckItemGet, the event Use Item window) find its items there.
-// Without separate bags (or DC_COOP_MUTATE=ringbag, the twin): player 1's pack, wherever this copy keeps it (coop::g_bag on
-// her copy apart, where her bag is the game's pack; the game's pack everywhere else), as before.
+// Without separate bags (or DC_COOP_MUTATE=ringbag, the twin): player 1's pack, wherever this copy keeps it (the swapped-in joiner's bag
+// record on its copy apart, where its bag is the game's pack; the game's pack everywhere else), as before.
+int RingAdoptJoinerBags(const char *from, bool all = true); // coop-onepath S4: every joiner's made bag's ring items into the ring
+ITEM_PACK &WorldsAsidePack(ITEM_PACK &game); // coop-onepath S4: player 1's pack in the worlds' swapped-in joiner's record, else game
 ITEM_PACK &SharedRing();
 bool       RingOn();
 // An item the ring keeps (RingOn): a story item or key (SharedItem), not the floor's map and crystal or the world map
@@ -209,7 +211,7 @@ Send SendItem(int from, int item);
 
 // coop-itemsend: the bag screen's Select (battlemenu.cpp's ItemMenuMainKey, the board's Items page). While a menu
 // runs the game's pack is the bag it shows, its owner's (coop_fullmenu and coop_townmenu swap player 2's in for her
-// menu; the worlds swap it in on her copy apart), and g_bag is the other player's. So the item under the cursor goes
+// menu; the worlds swap it in on her copy apart), and the other player's lies in a bag record (g_bags). So the item under the cursor goes
 // from the one to the other whoever's menu it is. Together both copies step the menu from the agreed pads; apart only
 // the owner's copy runs it and the bags' slots go over the live sync (coop_worlds' bag regions, first to act wins).
 // BagScreenSendOn: separate bags on. BagScreenSend: pack is the menu's (MenuItemPackPt), slot the board's cursor;
@@ -378,8 +380,7 @@ void ProfileBagsJoinWordsBegin(int player, int bytes);
 void ProfileBagsJoinWord(int player, int index, std::uint32_t word);
 void ProfileBagsJoinWordsEnd(int player, int words, bool host);
 
-extern P2Bag     g_bag;
-// coop-six (G1): the bag of the body in scope's player (player 2's for the partner body, players 3-6 their own).
+// coop-six (G1): the bag of the body in scope's player (its own, every joiner alike).
 P2Bag &BodyBag();
 P2Bag &BagOf(int player); // (R3 S4: players 2-6's own bag record by player)
 int    BodyBagOwner(); // (coop-six5 M5)

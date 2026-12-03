@@ -220,7 +220,7 @@ bool          PauseFor(int player) {
 // The body slot a record's player's view runs in: players 3-6 their own, player 2's the partner slot (the one in scope).
 int OwnSlotFor(int player) {
     // (R3 S11, Jep 11-28: player 1's by number, player 2's slot, the one CurSlot() gave: each caller opens it outside any scope)
-    return player > 1 && player <= kMaxPlayers ? BodySlotOf(player) : PlayerSlot(2);
+    return player > 1 && player <= kMaxPlayers ? BodySlotOf(player) : coop::BesidePlayer().slot(); // (coop-onepath S5: BesidePlayer's, was player 2's)
 }
 
 // coop-stage4 4b (Jep, 2026-11-07: town menus local for both players, always): his battle menu from his Triangle in the linked

@@ -267,7 +267,7 @@ const float *PlayerStands(int p) {
     // from his camera, far from her: too faint to hear. DC_COOP_AUDIO_MUTATE=split_partner_hidden (twin): drawn this tick, as before.
     // coop-foldaudio (v0.3 same rules): every other player where its own body stands (players 3-6 stood nowhere: a sound of theirs
     // was placed at the lowest output's player). DC_COOP_AUDIO_MUTATE=voice_two_only (twin): player 2's alone, as before.
-    if (p < 2 || p > kMaxPlayers || (p != NetplayPairPartner() && (AudioMutated("voice_two_only") || !NetplaySeatPlays(coop::PlayerFromWire(p))))) { // (coop-stayer36c: the pair partner)
+    if (p < 2 || p > kMaxPlayers || (AudioMutated("voice_two_only") ? p != NetplayPairPartner() : !NetplayJoinerPlays(coop::PlayerFromWire(p)))) { // (coop-onepath S1: every joiner alike)
         return nullptr;
     }
     BodyScope body(BodySlotOf(p));
@@ -1865,7 +1865,7 @@ void CoopAudioStep() {
     // own: a star copy's or a test seat's). Only player 2's stepped: players 3-6 swung, were hurt and fell without a voice, and
     // there was one co-op voice bank. DC_COOP_AUDIO_MUTATE=voice_two_only (twin): player 2's alone, as before.
     for (int player = 2; player <= (AudioMutated("voice_two_only") ? 2 : kMaxPlayers); player++) {
-        if (player != NetplayPairPartner() && !NetplaySeatPlays(coop::PlayerFromWire(player))) { // (coop-stayer36c: the pair partner)
+        if (!NetplayJoinerPlays(coop::PlayerFromWire(player))) { // (coop-onepath S1: every joiner alike)
             continue;
         }
         BodyScope body(BodySlotOf(player));
@@ -1969,7 +1969,7 @@ void CoopAudioStep() {
     }
 
     static int log_wait = 0;
-    BodyScope  pair(PlayerSlot(PairStepPlayer())); // (R3 S11, Jep 11-28: the log's partner is the pair's body the step steps: slot 1 outside any before)
+    BodyScope  pair(StepBesideSlot()); // (R3 S11, Jep 11-28: the log's partner is the other body the step steps: slot 1 outside any before; coop-onepath S5)
     if (Logging() && !ScopeIsResident() && PartnerOnFloor() && --log_wait <= 0) { // (R3 S11: none for the game's player: no body)
         log_wait = 60;
         // The floor music this copy plays, by the monster nearest its own player (both in couch co-op).
@@ -2263,15 +2263,16 @@ void SndSetCamera(float *position, float *rotation) {
         CoopTownListener(camera_pos, camera_dir);
     }
 
-    // DC_COOP_AUDIO_LOG: where player 2's copy listens in town against where she and Toan stand, once a second.
+    // DC_COOP_AUDIO_LOG: where a joiner's copy listens in town against where its town body and Toan stand, once a second (coop-onepath S5:
+    // any joiner's copy, was player 2's by number).
     static int said = 0;
     float      her[4] = {0.0f, 0.0f, 0.0f, 1.0f};
 
-    if (coop::Logging() && mode == 2 && TestJoinerCopy() && Chara != nullptr && coop::TownPartnerShown(her, nullptr) && ++said % 60 == 1) {
+    if (coop::Logging() && mode == 2 && coop::LinkPlayer().joiner() && Chara != nullptr && coop::TownPartnerShown(her, nullptr) && ++said % 60 == 1) {
         sceVu0FVECTOR toan;
 
         Chara->GetPosition(toan);
-        std::printf("coop-audio: town listener at (%.0f %.0f) on player 2's copy, %.0f from her, %.0f from Toan\n", camera_pos[0], camera_pos[2],
+        std::printf("coop-audio: town listener at (%.0f %.0f) on a joiner's copy, %.0f from her, %.0f from Toan\n", camera_pos[0], camera_pos[2],
                     DistVector(camera_pos, her), DistVector(camera_pos, toan));
     }
 }

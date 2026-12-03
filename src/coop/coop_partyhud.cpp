@@ -15,6 +15,7 @@
 #include "coop/game_ns.hpp"
 #include "coop/coop.hpp"
 #include "coop/coop_core.hpp"
+#include "coop/coop_camera.hpp" // coop-onepath S5: BesidePlayer
 #include "coop/coop_members.hpp"
 #include "coop/coop_party.hpp"
 #include "coop/coop_player.hpp" // R3 S11: ResidentPlayer
@@ -217,7 +218,7 @@ void LifeOf(int player, int member, int *life, int *max, bool *down) {
 // Each player's member, for its face: player 1 the game's own, player 2 hers (the members' word, else the partner body's), players 3-6
 // their seats' (SeatMember); a test's player past the run's copies one of its own.
 int MemberFor(int player) {
-    if (g_test[player].set && !NetplaySeatPlays(coop::PlayerFromWire(player)) && !NetplayCopyPlays(coop::PlayerFromWire(player)) && !NetplayPlayerHasPort(coop::PlayerFromWire(player))) { // (a test's player with no body)
+    if (const coop::MaybePlayer who = coop::PlayerFromWire(player); g_test[player].set && who.joiner() && !NetplayJoinerPlays(who) && !NetplayCopyPlays(who)) { // (a test's player with no body; coop-onepath S5: one rule, no port)
         return (player - 1) % 6;
     }
     if (player == 1) {
@@ -255,7 +256,7 @@ int Rows(Row *rows, int max) {
         players = g_test[p].set ? std::max(players, p) : players;
     }
     // (one PC, two pads, no link: player 2 plays the partner body beside player 1, together)
-    const bool local_pair = players < 2 && coop::LinkPlayer().none() && g_bodies[BodySlotOf(2)].visible; // (the couch's second pad: player 2)
+    const bool local_pair = players < 2 && coop::LinkPlayer().none() && g_bodies[coop::BesidePlayer().slot()].visible; // (the couch's second pad: BesidePlayer, unlinked the first joiner seat)
 
     const int notice_player = NetplayRowNoticePlayer(); // (coop-six5 U6, Jep's A: the player a join, leave or area notice is about)
 
@@ -281,8 +282,9 @@ int Rows(Row *rows, int max) {
             where = g_test[p].where;
             where.together = g_test[p].here;
             where.room = g_test[p].here ? own.room : where.room;
-        // (the couch pair's second pad is the pair partner's: one copy, no link; R3 S5: by its number, not 2)
-        } else if (NetplaySeatPlays(coop::PlayerFromWire(p)) || (NetplayCopyPlays(coop::PlayerFromWire(p)) && NetplayCopyPlays(coop::PlayerFromWire(self)) && !CoopWorldsApart()) || (local_pair && p == NetplayPairPartner())) {
+        // (the couch pair's second pad is BesidePlayer's: one copy, no link; coop-onepath S5)
+        } else if (const coop::MaybePlayer who = coop::PlayerFromWire(p);
+                   NetplaySeatPlays(who) || (NetplayCopyPlays(who) && NetplayCopyPlays(coop::OwnPlayer().or_host()) && !CoopWorldsApart()) || (local_pair && who == coop::BesidePlayer())) {
             // A player in the lockstep with this copy (a star copy, a test seat, or both linked copies together) is where this copy is: together
             // (the worlds' presence table, made for two copies apart, knows no star copy's players until wave 4's groups).
             where = own;

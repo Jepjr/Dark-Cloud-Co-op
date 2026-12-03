@@ -2807,13 +2807,17 @@ void PickUp() {
         return;
     }
 
-    // Test hook (DC_COOP_DROP): once, 50 gold and a peridot fall at the partner's feet, out of the
-    // player's reach, so only the partner can take them.
-    static const bool drop = TestEnv("DC_COOP_DROP") != nullptr;
-    static bool       dropped = false;
+    const int picker = coop::BodyPlayerNo().n(); // coop-six (G1): the body in scope's player (ActorNumber(1), 2, for the partner body)
+    const int me = picker - 1;
+
+    // Test hook (DC_COOP_DROP=<player>): once, 50 gold and a peridot fall at that player's feet, out of
+    // player 1's reach, so only that player can take them. It waits for that player's own body step: since the one body
+    // step, the first body to run PickUp is player 2's, whoever the row is about. (Twin: DC_COOP_MUTATE=drop_first_body.)
+    static const int drop = TestEnvInt("DC_COOP_DROP", 0);
+    static bool      dropped = false;
 
     // (coop-six: not before a state file is put back, which takes the floor's items back to its own)
-    if (drop && !dropped && !NetplayStateLoadPending()) {
+    if (drop != 0 && !dropped && (drop == picker || Mutated("drop_first_body")) && !NetplayStateLoadPending()) {
         sceVu0FVECTOR at;
 
         dropped = true;
@@ -2821,12 +2825,10 @@ void PickUp() {
         items->Set(at, 100, 50, -1);
         at[2] += 2.0f;
         items->Set(at, 101, -1, ITEM_ATTACH_PERIDOT);
-        std::printf("coop-debug: dropped 50 gold and item %d at the partner's feet, player %.0f away\n", ITEM_ATTACH_PERIDOT,
-                    DistVector(CurBody().pos, CharaMain.pos));
+        std::printf("coop-debug: dropped 50 gold and item %d at player %d's feet, player 1 %.0f away\n", ITEM_ATTACH_PERIDOT,
+                    picker, DistVector(CurBody().pos, CharaMain.pos));
     }
 
-    const int picker = coop::BodyPlayerNo().n(); // coop-six (G1): the body in scope's player (ActorNumber(1), 2, for the partner body)
-    const int me = picker - 1;
     const bool own_full = !Mutated("fullbag_quiet");
 
     for (int i = 0; i < 32; i++) {
@@ -6016,7 +6018,7 @@ void BoneDoorTest() {
         if (clock >= at && (clock - at) % 20 == 0) {
             // (R3 S11, Jep 11-29: "p2" is player 2's place, in its own scope; player 2 the game's player (her copy apart), the globals'. It
             // read the scope it ran in: her own slot apart, a record no step keeps.)
-            BodyScope    two(PlayerSlot(2));
+            BodyScope    two(PlayerSlot(TestJoinerPlayer())); // (coop-onepath S6: the test's joiner at its seat; player 2 by number before)
             const float *p2 = ScopeIsResident() ? CharaMain.pos : CurBody().pos;
 
             std::fprintf(stderr, "coop-debug: bonedoor: clock %lld places: task %d p1 (%.0f %.0f) p2 (%.0f %.0f) half %d\n", (long long) clock, (int) gameTask,
@@ -6028,9 +6030,9 @@ void BoneDoorTest() {
         if (clock == at + 10) {
             OpenKeyPickFor(1, door);
         } else if (clock == at + 60 && !lock) {
-            OpenKeyPickFor(2, nullptr);
-        } else if (clock == at + 90 && KeyPickOpenFor(coop::PlayerNum{2})) { // sixlint: the test hook's copy B picker (OpenKeyPickFor(2) above)
-            KeyPick      &hers = g_picks[1];
+            OpenKeyPickFor(TestJoinerPlayer(), nullptr); // (coop-onepath S6: the test's joiner at its seat, copy B; player 2 by number before)
+        } else if (clock == at + 90 && KeyPickOpenFor(coop::PlayerFromWire(TestJoinerPlayer()))) {
+            KeyPick      &hers = g_picks[PlayerSlot(TestJoinerPlayer())];
             InputPadState pad{};
 
             for (int k = 0; k < hers.count; k++) {
@@ -6038,7 +6040,7 @@ void BoneDoorTest() {
             }
             pad.buttons = kInputCross;
             hers.held = 0;
-            StepKeyPickFor(2, pad);
+            StepKeyPickFor(TestJoinerPlayer(), pad);
         }
 
         if (clock == at + 5 || clock == at + 40 || clock == at + 80 || clock == at + 120 || clock == at + 200) {
@@ -6067,7 +6069,7 @@ void BoneDoorTest() {
     const CDungeonEventData *data = tracked >= 0 ? &NowEventMan->event[tracked] : nullptr;
 
     std::snprintf(line, sizeof line, "task %d pickers %d %d door %d switch %d hold %d ring %d", (int) gameTask, (int) KeyPickOpenFor(coop::kHost),
-                  (int) KeyPickOpenFor(coop::PlayerNum{2}), (int) (g_doors[0].on || g_doors[1].on), data != nullptr ? (int) data->switch_on : -1, // sixlint: the test's line names its two pickers
+                  (int) KeyPickOpenFor(coop::PlayerFromWire(TestJoinerPlayer())), (int) (g_doors[0].on || g_doors[1].on), data != nullptr ? (int) data->switch_on : -1, // (the test's two pickers: the host's, its joiner's)
                   data != nullptr ? (int) data->hold : -1, held);
 
     if (last != line) {
@@ -6342,7 +6344,8 @@ ITEM_PACK &TownRing(CDngStatusData *status) {
     if (RingOn()) {
         return SharedRing(); // coop-worldkeys: the world's ring, in no bag
     }
-    return CoopWorldsBagsSwapped() && !Mutated("cavepick_linked_only") && !Mutated("cavedoor_off") ? g_bag.pack : status->item_pack;
+    // (player 1's pack, in the swapped-in joiner's own bag record while swapped: coop-onepath S4, WorldsAsidePack)
+    return !Mutated("cavepick_linked_only") && !Mutated("cavedoor_off") ? WorldsAsidePack(status->item_pack) : status->item_pack;
 }
 
 ITEM_PACK &TownOwnPack(CDngStatusData *status, int player) {
@@ -7163,7 +7166,7 @@ void KeyDoorTest() {
         bread = bread_now;
     }
 
-    int owner = KeyPickOpenFor(coop::kHost) ? 1 : KeyPickOpenFor(coop::PlayerNum{2}) ? 2 : 0; // sixlint: the key door test's two players
+    int owner = KeyPickOpenFor(coop::kHost) ? 1 : KeyPickOpenFor(coop::PlayerFromWire(TestJoinerPlayer())) ? TestJoinerPlayer() : 0; // (the key door test's two players: the host, its joiner)
 
     open_for = owner != 0 ? open_for + 1 : 0;
 
@@ -8158,9 +8161,10 @@ void ReviveMarksDraw(CFrame *mark) {
     for (int downed = 1; mark != nullptr && Enabled() && gameTask == GAME_TASK_PLAY && downed <= kMaxPlayers; downed++) {
         float at[3];
 
-        // (the draw's: the partner body shown this frame; coop-six6: a player 3-6's own body. R3 S11, Jep 11-28: players 1 and 2 read player
-        // 2's body by number, slot 1, the one this read outside any scope after the marks' bodies)
-        const bool shown = downed >= 3 && downed <= kMaxPlayers ? g_bodies[downed - 1].visible : g_bodies[PlayerSlot(2)].visible;
+        // (the draw's: that player's own body shown this frame; the game's player (ResidentPlayer: its body the game's globals) as the game
+        // draws it. coop-onepath S7c: every player by its own; players 1 and 2 read player 2's body by number, slot 1, so player 1's mark
+        // went with player 2's body)
+        const bool shown = downed == ResidentPlayer() ? BtActStatus.player_visible != 0 : g_bodies[downed - 1].visible;
 
         if (!RevivePlayerDown(downed) || !RevivePlayerAt(downed, at) || (asking && question.asker == downed && !all) || (!shown && !all)) {
             continue;
