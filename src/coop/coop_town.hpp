@@ -265,6 +265,7 @@ void TownMergedIndoors();
 void TownMergedOutdoors();
 // coop-exitscene: the pair split: a merge's place not used by then is no place for a later load (both copies).
 void TownMergePlaceDrop();
+void TownHostDoorLeaves(); // coop-p1door: player 1 opens a house's door and this copy stays (before the split)
 
 // Whether the town partner is shown, and if so where it stands and which member it is (either may
 // be null). Pad 2's wheel reads it in town.

@@ -3021,6 +3021,7 @@ void GameBodyStep(); // coop-p1body (below, by CoopTownDraw)
 bool GameBodyEventStep(float *pos, int *member, int *motion); // coop-cavewalk (below)
 bool GameBodyLoad();
 void GameBodyEventTick();
+void HostDoorStep(); // coop-p1door (below)
 namespace dc::game {
 unsigned int PortRandState(); // coop-p1body: its resync test hook (app/runtime.cpp)
 void         PortRandSetState(unsigned int state);
@@ -8192,6 +8193,7 @@ static void SplitTalkCircleTick() {
 
 void CoopTalkIntoSlots() {
     GameBodyLoad(); // coop-p1body: the game's player's own member's body, loaded whatever the town's mode
+    HostDoorStep(); // coop-p1door
     GameBodyEventTick();
     CoopTestDesyncKnock(); // (test hook DC_NETPLAY_TEST_DESYNC_AT, coop-jointick: the town's tick too)
     // coop-ownbody: retail's own talk mode (apart, or alone; a linked talk walks from its slot, GameBodyStep): no walk steps him, so
@@ -12283,6 +12285,17 @@ struct TownBody {
 };
 TownBody g_town_body[kMaxPlayers];
 
+// coop-p1door: player 1's body at the house's door it opens, on the copies that stay (below, HostDoorStep).
+struct HostDoor {
+    ModelSet set;
+    int      member = -1; // the member loaded, shown through the door (-1: none)
+    int      map = -1;
+    int      ticks = 0;
+    bool     gone = false; // player 1 left a group that plays on linked: the game's player there is nobody's till player 1 is back
+};
+HostDoor g_host_door;
+COOP_LOCAL(g_host_door, "this copy's drawing: a leaver's body at its door (presentation)");
+
 constexpr int kTownBodyBlocks = 128; // player k's body 128 + 2k, its weapon 129 + 2k
 constexpr int kTownBodyEventGrace = 8; // town ticks into an event before Toan stands in for it
 constexpr int kTownBodySlotsKept = 24; // texture slots left free for the town's own loads (menus, events) after a body's 8 at most
@@ -12340,6 +12353,9 @@ void CoopTownBodiesGroundLight() {
         if (g_town_body[i].loaded >= 0) {
             light(g_town_body[i].set.body, "member", i + 1);
         }
+    }
+    if (g_host_door.member >= 0) {
+        light(g_host_door.set.body, "leaver", 1); // coop-p1door
     }
     static const bool trace = TestEnv("DC_COOP_BODYLIGHT_TRACE") != nullptr;
 
@@ -12416,6 +12432,8 @@ static bool JoinerPlaysOwnGame() {
 }
 
 // The member the game's player's body shows on this copy now, or -1 with why not.
+static bool HostDoorGone(); // coop-p1door (below)
+
 static int GameBodyMember(const char **why) {
     // coop-foldself test hook (DC_COOP_TEST_SELF_TRACE=1): apart, every 120th ask, the player this copy's own rules name (its role says 2
     // on every joiner's copy): its own player and the fisher number of its game's player.
@@ -12437,6 +12455,10 @@ static int GameBodyMember(const char **why) {
     // (player 2's copy apart, or waiting to join: its game's player is hers, drawn by her skin, TownSkinStep)
     if (JoinerPlaysOwnGame() || g_town_skin) { // (coop-foldself: any joiner copy apart)
         *why = "her copy's own player";
+        return -1;
+    }
+    if (HostDoorGone()) {
+        *why = "player 1 went into a house";
         return -1;
     }
     int member = coop::Member(0); // (coop-memberstage4 item 4: the members' word for player 1)
@@ -13272,14 +13294,28 @@ static bool DoorMotionOf(const CCharacter *body, DoorAct &act) {
         act.member = g_town_body[0].loaded;
         return GameDoorMotion(act);
     }
+    float start, end, speed;
+
+    if (g_host_door.member >= 0 && body == g_host_door.set.body) { // coop-p1door
+        LeaveDoor &door = g_leave_door[coop::kHost.slot()];
+
+        act.member = g_host_door.member;
+        act.motion = door.motion;
+        act.spot = door.pos;
+        act.first = g_host_door.ticks <= 1;
+        if (!coop::fishbody::DoorClipOf(act.motion, &start, &end, &speed)) {
+            return false;
+        }
+        act.time = std::min(start + speed * (float) g_host_door.ticks, end);
+        return true;
+    }
     for (const coop::PlayerNum p : coop::Joiners()) {
         const int k = p.slot();
 
         if (g_towns[k].body != body || g_towns[k].loaded < 0) {
             continue;
         }
-        float start, end, speed;
-        int   ticks = 0;
+        int ticks = 0;
 
         act.member = g_towns[k].loaded;
         if (k == SkinSlot() && (g_town_skin || JoinerPlaysOwnGame())) {
@@ -13423,9 +13459,130 @@ static void GameBodyDraw() {
     }
 }
 
+// coop-p1door (Jep's rule: the others see a door's opener in the world, every player alike): player 1's press at a house's door splits the
+// game on that tick, and on a joiner's copy the game's player (the body drawn for player 1) is that copy's own player from there, so player 1
+// vanished at the press; players 2-6 are shown opening the door through their fade (StandThroughDoorFade). Now a copy that stays shows
+// player 1's member at the door too, in a body of its own, as long as theirs (kHerLeaveTicks). Drawing only: it loads on the press
+// (other town bodies' loads measured 4 to 5 ms), on copies that stay alone, and nothing reads it. In a group that plays on linked without player 1, the game's player stood
+// at the door after it: not drawn there till player 1 is back. DC_COOP_MUTATE=p1door_off (twin): gone at the press, as before.
+constexpr int kHostDoorBlock = 150; // and 151: a floor's body of slot 0 (coop_party.cpp BodyBlockPair), which a town never draws
+
+static void HostDoorEnd() {
+    if (g_host_door.member < 0) {
+        return;
+    }
+    TexManager.DeleteTextureBlock(kHostDoorBlock);
+    TexManager.DeleteTextureBlock(kHostDoorBlock + 1);
+    TexManager.CleanUpTextureList();
+    g_host_door.member = -1;
+}
+
+static bool HostDoorGone() {
+    return g_host_door.gone && NetplayJoins() && NetplayLinkUp() && !CoopWorldsApart() && (g_host_door.member >= 0 || !NetplayCopyPlays(coop::kHost));
+}
+
+static void HostDoorBodyStep() {
+    CCharacter *body = g_host_door.set.body;
+
+    DrawRngEnter(); // (drawing only)
+    body->Step();
+    CoopDoorBodyFollow(body);
+    body->ShadowStep();
+    body->ClothStep(0);
+    DrawRngLeave();
+}
+
+// Player 1's door press on a copy that stays, before the split: where the door is, and the body for it.
+void coop::TownHostDoorLeaves() {
+    ED_EVENT_PARAM &param = EdMoveCharaInfo.param;
+
+    if (!Enabled() || Mutated("p1door_off") || Mutated("dooranim_off") || mode != GAME_MODE_EDIT || EdInteriorFlag != 0 || ::GameMode != ED_MODE_WALK ||
+        EdMoveCharaInfo.event_ready == 0 || param.kind != ED_EVENT_POINT_DOOR || param.point == nullptr || param.point->side == 0) {
+        return;
+    }
+    HostDoorEnd();
+    g_host_door.gone = true;
+
+    LeaveDoor &door = g_leave_door[coop::kHost.slot()];
+    const auto since = LoadClock::now();
+    const int  member = coop::Member(0);
+    const int  free_slots = PortTextureSlotsLimit() - TableSlotsOf(-1);
+    const int  got = free_slots < 8 + kTownBodySlotsKept ? -1 : LoadBodyInto(g_host_door.set, member, kHostDoorBlock, kHostDoorBlock + 1, "player 1's at a door");
+
+    if (got != 2) {
+        std::fprintf(stderr, "coop-p1door: player 1's body at the door not loaded (member %d: %d, %d texture slots free)\n", member, got, free_slots);
+        return;
+    }
+    door = LeaveDoor{};
+    door.motion = EdGetDoorMotion(param.point->linked_value, param.point->side > 0);
+    sceVu0CopyVector(door.pos, param.position);
+    sceVu0CopyVector(door.rot, param.rotation);
+    g_host_door.member = member;
+    g_host_door.map = MapNo;
+    g_host_door.ticks = 0;
+
+    CCharacter *body = g_host_door.set.body;
+
+    body->FootSoundEnable(0);
+    body->SetMotion(0, 0);
+    body->SetPosition(door.pos);
+    body->SetRotation(door.rot[0], door.rot[1], door.rot[2]);
+    HostDoorBodyStep(); // (the press's own frame shows it)
+    std::fprintf(stderr, "coop-p1door: player 1 opens a house's door as member %d: shown here from link tick %lld (%.1f ms)\n", member, (long long) NetplayLinkTick(),
+                 LoadMsSince(since));
+}
+
+// Each town tick, whatever the town's mode.
+void HostDoorStep() {
+    if (g_host_door.gone && g_host_door.member < 0 && (!NetplayLinkUp() || CoopWorldsApart() || NetplayCopyPlays(coop::kHost))) {
+        g_host_door.gone = false;
+    }
+    if (g_host_door.member < 0) {
+        return;
+    }
+    if (mode != GAME_MODE_EDIT || EdInteriorFlag != 0 || MapNo != g_host_door.map || ++g_host_door.ticks >= kHerLeaveTicks) {
+        std::fprintf(stderr, "coop-p1door: player 1 is through the door after %d ticks\n", g_host_door.ticks);
+        HostDoorEnd();
+        return;
+    }
+    HostDoorBodyStep();
+}
+
+static void HostDoorDraw() {
+    CCharacter *body = g_host_door.set.body;
+
+    if (g_host_door.member < 0 || EdInteriorFlag != 0 || MapNo != g_host_door.map) {
+        return;
+    }
+    const bool door = DoorBodyPose(body, 1);
+    CTexture  *shadow = TexManager.GetTexture((char *) "shadow_buff", -1);
+
+    if (shadow != nullptr && ::GameMode != ED_MODE_TALK && EdSystemMesCheck() == 0) { // (as GameBodyDraw's)
+        float light[4][4], shadow_light[4][4], colour[4][4];
+
+        MGGetPLight(light, colour);
+        sceVu0CopyMatrix(shadow_light, light);
+        EdLimitShadowLight(shadow_light, 3.0f);
+        MGSetPLight(shadow_light, colour);
+        TexManager.ReloadTexture(Vif1Packet, 0x16);
+        MGBeginDrawShadow(*(sceGsTex0 *) &shadow->tex0);
+        body->DrawShadow();
+        MGEndDrawShadow(0x34);
+        MGSetPLight(light, colour);
+    }
+    TexManager.ReloadTexture(Vif1Packet, kHostDoorBlock);
+    body->TextureAnime(kHostDoorBlock);
+    coop::FacesDraw(body, kHostDoorBlock, -1, "player 1's body at a door");
+    body->Draw();
+    if (door) {
+        coop::fishbody::PoseEnd(body);
+    }
+}
+
 // A state set put back on this copy names the host's body textures at the host's addresses: out before the registry is made
 // again (CoopTownSnapshotTexturesOut); the body loads its own on its next step.
 static void GameBodyTexturesOut() {
+    HostDoorEnd(); // coop-p1door
     for (int k = 0; k < kMaxPlayers; k++) {
         TexManager.DeleteTextureBlock(TownBodyBlock(k));
         TexManager.DeleteTextureBlock(TownBodyBlock(k) + 1);
@@ -13812,6 +13969,7 @@ static bool TownPartnerDraw() {
         coop::DrawCallQuestion();
     }
     GameBodyDraw(); // coop-p1body: the game's player's own member, where Toan was left out
+    HostDoorDraw(); // coop-p1door
     // coop-fishing3: her copy apart, her fishing: her own body is the game's player's (GameBodyMember's notes)
     // (any joiner's copy apart; it was player 2's body left out alone, so player 3-6's walking body was drawn through its own fisher.
     // DC_COOP_MUTATE=apart_fisher_twice (twin): drawn too)
@@ -14141,7 +14299,7 @@ static bool SkinsToan() {
     if (p2_apart || p2_waiting) {
         CoopWorldsIdentity(skins ? TownSkinMember() : hide ? -1 : 0, EdInteriorFlag != 0 ? "a building" : "a town");
     }
-    return skins || hide;
+    return skins || hide || HostDoorGone(); // (coop-p1door)
 }
 
 // coop-p2skin: indoors the game's player is still Toan (Chara, as EdIn_Chara), so her skin follows him there as it does

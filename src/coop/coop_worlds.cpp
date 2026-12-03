@@ -9884,6 +9884,9 @@ static bool CoopWorldsTakeInteriorDecide(const char *name) {
     const bool stays = coop::LinkPlayer().n() != leaver;
 
     g_town_starter = 1;
+    if (stays && coop::MaybePlayer{leaver} == coop::kHost) {
+        coop::TownHostDoorLeaves(); // coop-p1door: shown opening it here
+    }
     SplitTo(to, -1, stays, leaver);
     return !stays;
 }
