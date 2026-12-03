@@ -13813,7 +13813,9 @@ static bool TownPartnerDraw() {
     }
     GameBodyDraw(); // coop-p1body: the game's player's own member, where Toan was left out
     // coop-fishing3: her copy apart, her fishing: her own body is the game's player's (GameBodyMember's notes)
-    const bool her_own = HerApartFisher() >= 0 && GameBodyState() == 1; // pair: her copy apart (review-1123: HerApartFisher stays player 2's)
+    // (any joiner's copy apart; it was player 2's body left out alone, so player 3-6's walking body was drawn through its own fisher.
+    // DC_COOP_MUTATE=apart_fisher_twice (twin): drawn too)
+    const bool her_own = HerApartFisher() >= 0 && GameBodyState() == 1 && !Mutated("apart_fisher_twice");
 
     return DrawWalkerBodies(her_own, nullptr);
 }
@@ -13824,7 +13826,7 @@ static bool DrawWalkerBodies(bool her_own, unsigned *drawn_bits) {
     bool hers = false, any = false;
 
     for (int player = 2; player <= coop::kMaxPlayers; player++) {
-        if (!(TownBodyPlays(player) || (g_town_skin && player - 1 == SkinSlot())) || (player == 2 && her_own)) { // sixlint: her_own (above)
+        if (!(TownBodyPlays(player) || (g_town_skin && player - 1 == SkinSlot())) || (her_own && player - 1 == SkinSlot())) {
             continue;
         }
         const bool drawn = DrawTownBody(player - 1);
