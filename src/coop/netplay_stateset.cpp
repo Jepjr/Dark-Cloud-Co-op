@@ -2,6 +2,7 @@
 // (R0, Jep 11-26: out of netplay.cpp, no behaviour change.)
 #include "coop/netplay_internal.hpp"
 #include "coop/coop_state.hpp"
+#include "coop/snapshot.hpp"
 #include "render/gs_state.hpp" // coop-v03pt2-chests2: MGPortCutInterpolation
 
 namespace netplay_internal {
@@ -1168,6 +1169,7 @@ bool Resync() {
     auto         start = std::chrono::steady_clock::now();
     auto         sent = start - std::chrono::seconds(1);
     static PieceSender pieces_of[kNetSocketPeers]; // (16 KB each: not on the stack) coop-six wave 3: a sender per joiner
+    std::vector<unsigned char> own_state; // resync-pack: the sender's state as taken, while its packed bytes go
     PieceSender       &pieces = pieces_of[0];
 
     for (PieceSender &each : pieces_of) {
@@ -1191,6 +1193,17 @@ bool Resync() {
         ForCopyPeers([](int) { std::memset(LinkPeer().resync_held, 0, sizeof LinkPeer().resync_held); });
 
         CarriedTake(g_link.resync_state); // coop-carried: every checked part the save does not hold
+        // resync-pack (12-02: a desync's resync took 4.9 s in town, 9.4 s on a floor on the lag profile: the ~91 KB save went as it
+        // was, the raw blocks alone packed): the whole state goes packed (SnapshotPack, the state set's LZ), every copy unpacks it
+        // as it is held; the host keeps its own. DC_NETPLAY_MUTATE=resync_unpacked (twin): as it is, as before.
+        if (!NetplayMutated("resync_unpacked")) {
+            std::vector<unsigned char> packed;
+
+            SnapshotPack(g_link.resync_state, packed);
+            std::fprintf(stderr, "netplay: the resync state packed: %zu bytes, %zu on the wire\n", g_link.resync_state.size(), packed.size());
+            own_state.swap(g_link.resync_state);
+            g_link.resync_state.swap(packed);
+        }
         // coop-joinstuck: in parts past one blob's pieces (the joiner puts them together); DC_NETPLAY_MUTATE=resync_one_part (twin):
         // one whole, as before (SendPieces refuses it past kChunks pieces: the resync does not complete)
         g_link.resync_out_parts =
@@ -1273,6 +1286,19 @@ bool Resync() {
     std::uint32_t pieces_count = (std::uint32_t) ((g_link.resync_state.size() + kChunkBytes - 1) / kChunkBytes);
 
     g_link.resynced_clock = std::chrono::steady_clock::now();
+
+    // resync-pack: the held state unpacked (bytes not packed are taken as they are: the twin's); the sender's own as it took it
+    if (!own_state.empty()) {
+        g_link.resync_state.swap(own_state);
+    } else if (SnapshotIsPacked(g_link.resync_state)) {
+        std::vector<unsigned char> unpacked;
+
+        if (!SnapshotUnpack(g_link.resync_state, unpacked)) {
+            Close("the resync state did not unpack");
+            return false;
+        }
+        g_link.resync_state.swap(unpacked);
+    }
 
     if (sends) {
         std::fprintf(stderr, "netplay: resync transfer: %u pieces in %lld ms, %u sent (%u again), round trip %.0f ms, again after %d ms, window %d\n",
