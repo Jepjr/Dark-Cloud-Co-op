@@ -4189,7 +4189,10 @@ void DrawPanel(int alpha) {
         // inside the panel. DC_LOBBY_MUTATE=guest_rows_old (twin): the rows as before (LINK at +34, the wait line at +52).
         const bool        old_rows = Mutated("guest_rows_old");
         const int         link_y = old_rows ? kTop + 33 : kTop + 22, wait_y = old_rows ? kTop + 52 : kTop + 38;
-        const std::string wait = g.starting ? "The host is starting the game..." : PlayingShown() ? "Playing" : "Waiting for the host to start";
+        // coop-lobbycards4 (the README clips, 12-03: "The host is starting the game..." in play): g.starting, set as the host starts (or his
+        // game takes this card), stays set for the game it led to, so in play it says nothing. DC_LOBBY_MUTATE=starting_in_play (twin): first.
+        const bool        playing = PlayingShown() && !(g.starting && Mutated("starting_in_play"));
+        const std::string wait = playing ? "Playing" : g.starting ? "The host is starting the game..." : "Waiting for the host to start";
         TextColour(SeatName(0) + "'s game", kLeft + 18, kTop + 4, dc::ui::ColorGold, alpha, kTitleSize);
         Text("LINK", kLeft + 18, link_y + 1, alpha, kSmallSize);
         const std::string link = g.rtt_ms >= 0 ? "connected, " + std::to_string(g.rtt_ms) + " ms" : "connected";
@@ -5003,8 +5006,10 @@ void DrawNote(int alpha) {
     if (g.guest) {
         const Seat &me = g.seats[g.me];
 
-        Text("Your seat: " + std::to_string(g.me + 1) + "   " + (me.pick >= 0 ? std::string(kMembers[me.pick]) + ", locked" : g.want >= 0 ? "locking..." : "choosing"),
-             kNoteX + 20, kNoteY + 12, alpha, 0.62f);
+        const std::string line = "Your seat: " + std::to_string(g.me + 1) + "   " + (me.pick >= 0 ? std::string(kMembers[me.pick]) + ", locked" : g.want >= 0 ? "locking..." : "choosing");
+
+        Text(line, kNoteX + 20, kNoteY + 12, alpha, 0.62f);
+        RowSaid("your-seat", line, kNoteX + 20, 0.62f, kNoteX + kNoteW - 8);
     }
     LayoutPart("note", kNoteX, kNoteY, kNoteW, kNoteH);
     // The host's two checks (plan 4.3), with the hand when the host is on them (Up from the boards; Cross explains).
@@ -6515,6 +6520,12 @@ namespace {
 // of that view who asked (coop-pt4lobbyshape: player `for_player`).
 bool PlayingOpenHere(int for_view, int for_player) {
     const auto pressed = std::chrono::steady_clock::now();
+    // coop-lobbycards4 (player 2, joined into a running game, read "Your seat: 1  Toan, locked"): her card closes as the host's game takes
+    // it, and the join's Hellos after it start afresh at seat 1 (NetTick). In play a joined copy's seat is its player's own, 2 to 6 alike.
+    // DC_LOBBY_MUTATE=play_seat_stale (twin): whatever the join left.
+    if (const coop::MaybePlayer own = coop::OwnPlayer(); g.guest && own.has() && !Mutated("play_seat_stale")) {
+        g.me = own.get().slot();
+    }
     g_play = Playing{};
     g_play.on = true;
     g_play.for_view = for_view;

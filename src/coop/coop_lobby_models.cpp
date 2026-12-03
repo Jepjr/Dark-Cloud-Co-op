@@ -248,6 +248,8 @@ bool g_scene_weapon[kMembers] = {}; // (this open's cards' Card::scene_weapon)
 COOP_LOCAL(g_scene_weapon, "this copy's lobby models (presentation)");
 bool g_cards_picked = false; // (once at least: a member the dev looks leave alone gets its card)
 COOP_LOCAL(g_cards_picked, "this copy's lobby models (presentation)");
+int g_card_opens = 0; // (opens so far: a test's cards by the open, PickCards)
+COOP_LOCAL(g_card_opens, "this copy's lobby models (presentation)");
 char g_card[kMembers] = {}; // (each member's card this open: its letter; 0 the fixed card, the twin's)
 COOP_LOCAL(g_card, "this copy's lobby models (presentation)");
 
@@ -270,13 +272,25 @@ void ShownPicturesTaken(int chara, int block) {
 
 // Each member's card for this open. DC_LOBBY_MODELS_PICK=<member>:<letter>[;...] (tests): that card, not a random one; member * every
 // member's of that letter, else its first (the harness's default *:A: every row the same cards, the cards before but Ungaga's).
+// "/" between sets: the first open's, the next one's ... (the last one's from then on).
 // DC_LOBBY_MODELS_MUTATE=fixed_cards (twin): the fixed cards as before (Ungaga's and Osmond's swing frames, one card each).
 void PickCards() {
     if (TestEnvIs("DC_LOBBY_MODELS_MUTATE", "fixed_cards")) {
         return;
     }
     static std::minstd_rand random(std::random_device{}() ^ static_cast<unsigned>(std::chrono::steady_clock::now().time_since_epoch().count()));
-    static const char *forced = TestEnv("DC_LOBBY_MODELS_PICK");
+    const char *forced = TestEnv("DC_LOBBY_MODELS_PICK");
+    std::string set;
+
+    if (forced != nullptr) {
+        set = forced;
+        for (int open = 0; open < g_card_opens && set.find('/') != std::string::npos; open++) {
+            set.erase(0, set.find('/') + 1);
+        }
+        set.resize(std::min(set.size(), set.find('/')));
+        forced = set.c_str();
+    }
+    g_card_opens++;
 
     for (int m = 0; m < kMembers; m++) {
         const std::vector<Card> &cards = kCards[m];
@@ -361,6 +375,7 @@ struct Well {
     float height = 14.0f; // to the top of the head, measured on the first idle pose
     float centre[3] = {}, reach_up = 0.0f, reach_side = 0.0f; // the pose as held this tick (the hero shot frames it)
     float top = 0.0f;         // its highest frame (a hat, a propeller), which the hero shot keeps in
+    float stand = 0.0f;       // its centre's height standing (the load's idle pose): what a leap is measured from
     float follow[2] = {};     // where the camera looks across the ground, eased after the pose (a lunge, a run)
     bool  followed = false;
 
@@ -406,9 +421,12 @@ struct Well {
     // coop-v03pt2-lobby: each model's skinned frames as its last step left them (remake_pending), for its later draws before the
     // next step (DrawModel): the body, the scene model, the weapon.
     std::vector<std::pair<CFrame *, int>> remake[3];
-    // coop-v03pt2-lobby: a scene model not the body's skeleton (CopySceneWorld): the body's own locals before the hand-over, and
-    // what the blend last wrote, so a frame its motion does not key eases back to its own local, not stays in the scene's.
+    // coop-v03pt2-lobby: the body's own locals before its first hand-over from a shown scene model (kept: coop-lobbycards4), and what
+    // the blend last wrote, so a frame its motion does not key eases back to its own local, not stays in the scene's.
     std::vector<std::array<float, 16>> blend_own, blend_last;
+    // coop-lobbycards4's test hook (LeftForTest): the body's locals before its first lock, at the last sample, and its locked poses
+    std::vector<std::pair<CFrame *, std::array<float, 16>>> left_before, left_last;
+    int                                                     left_poses = 0;
 };
 
 struct LobbyModels {
@@ -1269,10 +1287,16 @@ void BlendStart(Well &well) {
         well.scene = well.scene && !well.locked; // (nothing on screen yet: the motion as it comes)
         return;
     }
-    well.blend_own.clear();
+    // coop-lobbycards4 (the README clips, 12-03: Osmond's card C locked in: his body high in the card, his bag, gloves and goggles left
+    // below it): the hand-over puts every frame in the scene's pose, and the body's motion writes back only the parts it keys. On card C
+    // four parts stayed, on Ruby's E one (her skin's frame); only a scene model with another tree than the body's (Ruby's A and D,
+    // Ungaga's, Osmond's F) had its body's own parts given back. Class: any body handed a scene model's pose. Now each is, at every lock: its own locals kept
+    // from before its first hand-over (a later one finds the scene's in them).
+    // DC_LOBBY_MODELS_MUTATE=matching_left (twin): not for a scene model with the body's own tree, as before.
+    static const bool matching_left = TestEnvIs("DC_LOBBY_MODELS_MUTATE", "matching_left");
+    static const bool assumed = TestEnvIs("DC_LOBBY_MODELS_MUTATE", "scene_skeleton_assumed");
     well.blend_last.clear();
-    const bool world_copy = well.scene && well.posed && !well.scene_matches && !TestEnvIs("DC_LOBBY_MODELS_MUTATE", "scene_skeleton_assumed");
-    if (world_copy) {
+    if (well.scene && well.posed && well.blend_own.empty() && !assumed && !(matching_left && well.scene_matches)) {
         std::vector<std::pair<CFrame *, std::array<float, 16>>> own;
         CollectLocals(well.body->frame->child, own);
         for (auto &entry : own) {
@@ -1285,7 +1309,7 @@ void BlendStart(Well &well) {
     well.scene = false;
     well.blend_from.clear();
     CollectLocals(well.body->frame->child, well.blend_from);
-    if (world_copy) {
+    if (well.locked && !well.blend_own.empty()) {
         for (auto &entry : well.blend_from) {
             well.blend_last.push_back(entry.second); // (the hand-over's pose: a frame still holding it after a step is not keyed)
         }
@@ -1311,6 +1335,48 @@ void LimbDistances(CFrame *frame, std::vector<float> &out) {
     }
 }
 
+// coop-lobbycards4, the same hook: "lobby-models: member N card C locked: P parts left in the scene's pose": the turns and
+// places standing still while locked that are not as they stood before its first lock (a member shown as its scene model: its body idles behind it then, as it does locked).
+void LeftForTest(Well &well, int chara) {
+    std::vector<std::pair<CFrame *, std::array<float, 16>>> &before = well.left_before, &last = well.left_last, now;
+
+    CollectLocals(well.body->frame->child, now);
+    if (!well.locked) {
+        if (well.scene && well.left_poses == 0) {
+            before = now;
+        }
+        last.clear();
+        return;
+    }
+    if (++well.left_poses % 30 != 0) {
+        return;
+    }
+    int         left = 0;
+    const char *first = "-";
+
+    for (std::size_t i = 0; i < now.size() && well.posed && g_hero[chara].show && before.size() == now.size() && last.size() == now.size(); i++) {
+        const auto &a = now[i].second, &b = before[i].second, &c = last[i].second;
+        float       turn = 0.0f;
+
+        for (int k = 0; k < 12; k++) {
+            turn = std::max(turn, std::fabs(a[k] - b[k]));
+        }
+        const float place = std::hypot(a[12] - b[12], a[13] - b[13], a[14] - b[14]) / std::max(1.0f, well.height);
+        const bool  turned = turn > 0.2f && std::memcmp(a.data(), c.data(), sizeof(float) * 12) == 0;
+        const bool  moved = place > 0.02f && std::memcmp(a.data() + 12, c.data() + 12, sizeof(float) * 3) == 0;
+
+        if (turned || moved) {
+            first = left == 0 ? now[i].first->name : first;
+            left += (turned ? 1 : 0) + (moved ? 1 : 0);
+        }
+    }
+    if (!last.empty()) {
+        std::fprintf(stderr, "lobby-models: member %d card %c locked: %d parts left in the scene's pose (%s)\n", chara,
+                     g_card[chara] != 0 ? g_card[chara] : '-', left, first);
+    }
+    last = std::move(now);
+}
+
 void LimbsForTest(Well &well, int chara) {
     static const bool on = TestEnvOn("DC_LOBBY_MODELS_LIMBS");
     static std::vector<float> rest[kMembers];
@@ -1319,6 +1385,7 @@ void LimbsForTest(Well &well, int chara) {
     if (!on || chara < 0 || chara >= kMembers || well.body == nullptr || well.body->frame == nullptr) {
         return;
     }
+    LeftForTest(well, chara);
     std::vector<float> now;
 
     LimbDistances(well.body->frame->child, now);
@@ -1577,6 +1644,7 @@ bool Load(int chara, const int *weapon_item) {
 
     PlayMotion(well, 0, 0);
     Pose(well);
+    well.stand = well.centre[1];
     if (float top = TopOf(body->frame, 0.0f); top > 4.0f && top < 60.0f) {
         well.height = top * 1.02f; // the highest frame of the body (a hat or a headdress counts): the crown, near enough
     }
@@ -2492,9 +2560,20 @@ Shot ShotOf(Well &well, int member, float w, float h, float title_scale, bool st
         well.follow[0] = centre_x;
         well.follow[1] = centre_z;
     }
+    // coop-lobbycards4 (the README lobby clips: Toan's last combo hit leapt out of the top of his card): locked, the camera goes up with a
+    // body that leaves the ground (its centre over where it stands; Toan's leaps 0.65 of his height, Goro's hits as high) and never lags
+    // far behind it across the ground, so the body stays in its card. DC_LOBBY_MODELS_MUTATE=leap_unfollowed (twin): as before.
+    static const bool unfollowed = TestEnvIs("DC_LOBBY_MODELS_MUTATE", "leap_unfollowed");
+    const float       lift = unfollowed ? 0.0f : std::max(0.0f, well.centre[1] - well.stand - 0.03f * tall) * s;
     if (step && !rest) {
         well.follow[0] += (centre_x - well.follow[0]) * 0.15f;
         well.follow[1] += (centre_z - well.follow[1]) * 0.15f;
+        if (!unfollowed) {
+            const float lag = (0.08f + (1.0f - s)) * tall;
+
+            well.follow[0] = std::clamp(well.follow[0], centre_x - lag, centre_x + lag);
+            well.follow[1] = std::clamp(well.follow[1], centre_z - lag, centre_z + lag);
+        }
     }
     Shot            out;
     float          *target = out.target;
@@ -2504,7 +2583,7 @@ Shot ShotOf(Well &well, int member, float w, float h, float title_scale, bool st
     const float     rise = hero.rise * (1.0f - s) + 0.06f * s;
 
     target[0] = well.follow[0];
-    target[1] = hero_y + (0.52f * tall - hero_y) * s;
+    target[1] = hero_y + (0.52f * tall - hero_y) * s + lift;
     target[2] = well.follow[1];
     eye[0] = target[0] + distance * std::sin(azimuth);
     eye[1] = target[1] + rise * distance;
@@ -3525,9 +3604,16 @@ void Draw(int member, float x, float y, float w, float h, int alpha, bool step, 
                 }
                 // (how much it hides each member the camera looks at, by that one's share of the look: on the slot's member at rest;
                 // the one left and the one come to, eased over, through a pan: no one judged anew on a press's frame)
+                // coop-lobbycards4 (the README lobby clip, 12-03: Toan, locked in, see-through through his combo's last hits): a hit carries
+                // him off his place on the ring, the camera after him, so it looked partly at his neighbours' places and he faded for
+                // hiding them, though a lock takes everyone else off its card. One counts only by how much of it this card shows (as
+                // `dark` below). DC_LOBBY_MODELS_MUTATE=hides_unshown (twin): whole, as before.
+                static const bool unshown = TestEnvIs("DC_LOBBY_MODELS_MUTATE", "hides_unshown");
                 for (int j = 0; j < kMembers; j++) {
                     if (j != m && looked[j] > 0.0f && seen[j][2] > 1.0f) {
-                        strength -= looked[j] / looked_sum * Hides(seen[m], half[m], seen[j], half[j], Find(j)->height, cam.scale);
+                        const float shown = unshown || j == member ? 1.0f : (1.0f - well.eased) * (1.0f - Find(j)->eased);
+
+                        strength -= shown * looked[j] / looked_sum * Hides(seen[m], half[m], seen[j], half[j], Find(j)->height, cam.scale);
                     }
                 }
                 strength = std::max(strength, 0.0f);
@@ -3588,12 +3674,22 @@ void Draw(int member, float x, float y, float w, float h, int alpha, bool step, 
         // (strengths: each member's share as drawn, 0 left out, and '+' where its reach comes into the card)
         if (static const bool trace = TestEnvOn("DC_LOBBY_CAROUSEL_TRACE"); trace) {
             char shown[96] = "";
+            // (its highest frame over its centre, on the card: 1 its edge up, +-1 its sides)
+            const float crown[3] = {well.centre[0], well.top, well.centre[2]};
+            float       on_ring[3], at_eye[3];
+
+            ToRing(member, crown, on_ring);
+            for (int r = 0; r < 3; r++) {
+                at_eye[r] = view[0][r] * on_ring[0] + view[1][r] * on_ring[1] + view[2][r] * on_ring[2] + view[3][r];
+            }
+            const float to_card = cam.scale / std::max(at_eye[2], 1.0f);
             for (int m = 0, at = 0; m < kMembers; m++) {
                 at += std::snprintf(shown + at, sizeof shown - at, "%s%.2f%s", m > 0 ? "," : "", strengths[m], inside[m] ? "+" : "");
             }
-            std::fprintf(stderr, "lobby-carousel: slot %d frame %ld member %d pan %d/%d target at %.2f eye at %.2f out %.2f y %.2f lens %.1f drawn %s flourish %d eye (%.3f %.3f %.3f) target (%.3f %.3f %.3f) roll %.3f strengths %s\n", slot + 1,
+            std::fprintf(stderr, "lobby-carousel: slot %d frame %ld member %d pan %d/%d target at %.2f eye at %.2f out %.2f y %.2f lens %.1f drawn %s flourish %d eye (%.3f %.3f %.3f) target (%.3f %.3f %.3f) roll %.3f strengths %s top %.2f side %.2f\n", slot + 1,
                          g_ring.frame, member, pan.active ? pan.tick : 0, PanTicks(), Wrap(cam.target_angle) * 57.29578f, Wrap(cam.eye_angle) * 57.29578f,
-                         cam.eye_out, cam.eye_y, cam.scale, list, pan.flourish, eye[0], eye[1], eye[2], target[0], target[1], target[2], cam.roll, shown);
+                         cam.eye_out, cam.eye_y, cam.scale, list, pan.flourish, eye[0], eye[1], eye[2], target[0], target[1], target[2], cam.roll, shown,
+                         -at_eye[1] * to_card / (0.5f * h), at_eye[0] * to_card / (0.5f * w));
         }
     }
 
