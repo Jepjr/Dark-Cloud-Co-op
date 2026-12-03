@@ -4073,10 +4073,18 @@ bool CoopTownCaveEntry(int player) {
     return true;
 }
 
+// Whether any player (1-6) acts at the cave door now: the opened door stays open for them. It asked players 1 and 2 alone, so the door
+// slid shut on a player 3-6 walking in. DC_COOP_MUTATE=cave_door_open_two (twin): players 1 and 2, as before.
+static bool AnyCaveAct() {
+    const int last = Mutated("cave_door_open_two") ? 2 : coop::kMaxPlayers;
+
+    return std::any_of(g_cave_act, g_cave_act + last, [](const CaveAct &act) { return act.kind != 0; });
+}
+
 // Each town tick (walk), both copies: the acts go on a step.
 static void CaveActsStep() {
     // The stayer's door closes again after the other walked in (this copy alone, apart: the user's left the town).
-    if (g_cave_door_open > 0 && !CoopTownCaveActs(1) && !CoopTownCaveActs(2)) {
+    if (g_cave_door_open > 0 && !AnyCaveAct()) {
         CaveDoorSlide(g_cave_door_open - 1);
         if (g_cave_door_open == 0) {
             std::fprintf(stderr, "coop-town: cave act: the cave door shut again on this copy at link tick %lld\n", (long long) NetplayLinkTick());

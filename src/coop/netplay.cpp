@@ -1,5 +1,6 @@
 // netplay.cpp: the lockstep's core: the link and its settings, the pads, the commands, NetplayTick and the game's calls.
 #include "coop/netplay_internal.hpp"
+#include "coop/coop_members.hpp" // ShownMember
 #include "coop/coop_state.hpp"
 #include "platform/glyphs.hpp" // coop-padart: the style the art takes (logged)
 
@@ -1255,19 +1256,13 @@ AreaLine AreaNotice(bool entered, coop::MaybePlayer mover) {
     static const char *const names[6] = {"Toan", "Xiao", "Goro", "Ruby", "Ungaga", "Osmond"};
     // (an unnamed mover, and the twin notice_names_other: the link's other end; coop-playerno-a3: nobody named, its number 0)
     const int                who = (mover.has() && !NetplayMutated("notice_names_other") ? mover : LinkPeerPlayer()).n();
-    int                      chara = -1;
     AreaLine                 line;
 
     line.player = who; // (coop-six5 U6)
 
-    // Player 1's character is the retail one on every copy, player 2's the partner's (both read by player index).
-    if (who == 1) {
-        chara = mode == GAME_MODE_DUNGEON && UserStatus != nullptr ? (int) UserStatus->cur_chara : 0;
-    } else {
-        // (R3 lane D, Jep 11-28: player 2's body record by number, slot 1, the one it always read, outside any scope. A gap, left for
-        // its own fix and row: a notice of players 3-6 in a dungeon names player 2's member, not their own slot's.)
-        chara = mode == GAME_MODE_DUNGEON ? coop::g_bodies[coop::PlayerSlot(2)].loaded_chara : CoopTownPartnerMember();
-    }
+    // The mover's own member, players 1-6 alike (ShownMember, the one rule). On a floor players 3-6 were named with player 2's body's
+    // member, and in a town player 1 always as Toan. DC_NETPLAY_MUTATE=notice_member_first (twin): the first player's, whoever moved.
+    const int chara = coop::ShownMember(NetplayMutated("notice_member_first") ? 1 : who);
 
     const std::string name = NetplayShownName(coop::PlayerFromWire(who));
     const std::string verb = std::string(" has ") + (entered ? "entered" : "left") + " the area";

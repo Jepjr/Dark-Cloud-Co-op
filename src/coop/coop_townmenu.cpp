@@ -1958,6 +1958,12 @@ static void PlayerTownTick(int player) {
     }
 
     if (!HerMenuOpen()) {
+        // A walker's Triangle is its Georama's while it builds, and nobody's menu opens under its day scene: the walker's own, players 2-6.
+        // It read player 2's for every walker: player 3's Triangle did nothing while player 2 built, and opened its town menu over its own
+        // Georama. DC_COOP_MUTATE=townmenu_builder_two (twin): player 2's, as before.
+        const int  asked = Mutated("townmenu_builder_two") ? kMenuPlayer : player;
+        const bool held = CoopGeoramaWalkerBuilds(asked) || CoopDayTransHoldsPlayer(asked);
+
         // In the walk, or beside his menu once it has been open half a second.
         // coop-inbuild: indoors, the room's walk and its menu mode.
         const bool walk = TownWalks();
@@ -1971,7 +1977,7 @@ static void PlayerTownTick(int player) {
         // Outdoors only (a room has no Georama). DC_COOP_MUTATE=townmenu_notingeorama (twin): as before.
         const bool p1_georama = EdInteriorFlag == 0 && CoopP1GeoramaBesideHerMenu() && !Mutated("townmenu_notingeorama");
 
-        if ((pressed & kInputTriangle) != 0 && Allowed(who) && (walk || beside || p1_georama) && !CoopP2Building() && change_time_event == 0 && !CoopDayTransHoldsPlayer(kMenuPlayer) && // (coop-daytrans)
+        if ((pressed & kInputTriangle) != 0 && Allowed(who) && (walk || beside || p1_georama) && !held && change_time_event == 0 && // (held: coop-daytrans)
             !(HisLocalMenu() && Mutated("townmenuboth_off"))) { // (coop-stage4 4b: the twin's one at a time beside his local menu too)
             // coop-stage4: local, the bit on every copy now and the engine on hers alone.
             const bool local = LocalOn();

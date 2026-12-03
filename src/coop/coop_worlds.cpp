@@ -745,7 +745,7 @@ const char *CallText(int player, int row, bool cave);
 void        Scan();
 void        Withdrawn(int asker); // coop-gatepopup
 void        AskApart(int asker, int row, bool cave);
-void        Answered(int asked, int row, bool cave, int answer);
+void        Answered(int asked, int asker, int row, bool cave, int answer);
 void        Close(int answer);
 void        WatchJoiners(); // coop-joinwarp (the test line)
 bool        InThisGroup(int player); // coop-six wave 4 (4g)
@@ -5027,7 +5027,7 @@ void TakeProgress(const Progress &progress) {
         }
         if (progress.what == kWhatDoorAnswer) {
             // (coop-six wave 4, b3: from the host-less group's leader, d names the player who answered)
-            doorgate::Answered(progress.d >= 2 ? progress.d : from, progress.a, progress.b != 0, progress.c);
+            doorgate::Answered(progress.d >= 2 ? progress.d : from, Self(), progress.a, progress.b != 0, progress.c);
         }
 
         // coop-notices (Jep 11-18): another player's find, to this player if it is theirs to hear: an Atla (every player's), an item
@@ -14538,7 +14538,7 @@ void Withdrawn(int asker) {
 }
 
 // The asked player's answer (0 coming, 1 not now, 2 busy: not asked, 3 none), on the asker's screen.
-void Answered(int asked, int row, bool cave, int answer) {
+void Answered(int asked, int asker, int row, bool cave, int answer) {
     g_release_cross = true; // (the asker's copy, apart too)
     char        line[200];
     char        scene[64];
@@ -14566,8 +14566,9 @@ void Answered(int asked, int row, bool cave, int answer) {
     if (g_wait_answer != std::chrono::steady_clock::time_point{}) {
         WaitForAnswer(false); // coop-gatepopup: the apart asker's wait ends
     }
-    // sixlint: the worlds' pair: the other copy of a two-copy link apart (wave 4's worlds layer)
-    SetNote(NetplayHostRelaysOnly() ? Self() : coop::OtherOf(asked), line, true); // (b3: the host relaying: its own note, whoever answered)
+    // (the asker's own screen, whoever asked: it was the other of players 1 and 2, so a player 3-6's answer was said to player 2.
+    // DC_WORLDS_MUTATE=answer_note_asked (twin): said to the one who answered)
+    SetNote(Mutated("answer_note_asked") ? asked : asker, line, true);
 }
 
 // coop-joinwarp: where one player who said yes to a story door stood at the yes, and the link ticks since (the test line, WatchJoiners).
@@ -14596,10 +14597,20 @@ JoinerWatch g_join_watch[coop::kMaxPlayers]; // (indexed by player - 1: each pla
 int DoorYes(const Question &q) {
     float asker[4] = {}, asked[4] = {};
 
-    if (Mutated("door_yes_note_only") || GeoramaRow(q.row) || Chara == nullptr || !coop::TownPartnerShown(q.asker == 1 ? asked : asker, nullptr)) {
+    // (each of the two where its own body stands, any two players: player 1's the game's, players 2-6 each its own town body)
+    const auto place = [](int player, float *at) {
+        if (player == 1) {
+            Chara->GetPosition(at);
+            return true;
+        }
+        coop::BodyScope walker(coop::BodySlotOf(player));
+
+        return coop::TownPartnerShown(at, nullptr);
+    };
+
+    if (Mutated("door_yes_note_only") || GeoramaRow(q.row) || Chara == nullptr || !place(q.asker, asker) || !place(q.asked, asked)) {
         return 0;
     }
-    Chara->GetPosition(q.asker == 1 ? asker : asked);
 
     // (each one asked, watched from where they stood at the yes, whichever way: the test line, WatchJoiners)
     if (!q.cave && q.asked >= 1 && q.asked <= coop::kMaxPlayers) {
@@ -14630,7 +14641,9 @@ int DoorYes(const Question &q) {
 
     float to[4] = {asker[0] + dx * kBeside * 0.5f, asker[1], asker[2] + dz * kBeside * 0.5f, 1.0f};
 
-    if (q.asked == 2) {
+    if (q.asked != 1) {
+        coop::BodyScope walker(coop::BodySlotOf(q.asked));
+
         coop::TownPlacePartner(to);
     } else {
         Chara->SetPosition(to);
@@ -14713,9 +14726,9 @@ void Close(int answer) {
     } else if (q.apart) {
         QueueProgress(kWhatDoorAnswer, q.cave ? 0 : q.row, q.cave ? 1 : 0, answer, 0);
     } else if (const int yes = answer == 0 ? DoorYes(q) : 0; yes != 0) {
-        Answered(q.asked, q.row, q.cave, yes);
+        Answered(q.asked, q.asker, q.row, q.cave, yes);
     } else {
-        Answered(q.asked, q.row, q.cave, answer);
+        Answered(q.asked, q.asker, q.row, q.cave, answer);
     }
 }
 
@@ -14748,7 +14761,7 @@ void ReadyStart(bool all) {
             each.asker = asker;
             along++;
             if (const int yes = DoorYes(each); yes != 0) {
-                Answered(player, q.row, q.cave, yes);
+                Answered(player, asker, q.row, q.cave, yes);
             }
             continue;
         }
@@ -15676,7 +15689,10 @@ constexpr ItemLeftBehind kItemLeftBehind = kLeftApart;
 void ItemSceneGo(bool all) {
     const ItemPick pick = g_item_pick;
     CDungeonEventData *slot = pick.slot >= 0 && pick.slot < 96 && NowEventMan != nullptr ? &NowEventMan->event[pick.slot] : nullptr;
-    const float       *user_at = pick.user == 1 ? CharaMain.pos : coop::CurBody().pos;
+    // (each player's own body; it was the step's one, player 2's, so a player 3-6 who said yes stayed where they stood.
+    // DC_WORLDS_MUTATE=item_brought_pair (twin): as before)
+    const auto   body_of = [](int player) -> coop::Partner & { return Mutated("item_brought_pair") ? coop::CurBody() : coop::g_bodies[coop::BodySlotOf(player)]; };
+    const float *user_at = pick.user == 1 ? CharaMain.pos : body_of(pick.user).pos;
     char               line[200];
 
     g_item_pick = ItemPick{};
@@ -15722,10 +15738,10 @@ void ItemSceneGo(bool all) {
         if (player == 1) {
             CharaMain.SetPosition(spot);
             sceVu0CopyVector(CharaMain.pos, spot);
-        } else if (coop::CurBody().chara != nullptr) {
-            sceVu0CopyVector(coop::CurBody().pos, spot);
-            coop::CurBody().chara->frame->SetPosition(spot);
-            coop::CurBody().chara->SetPosition(spot);
+        } else if (coop::Partner &body = body_of(player); body.chara != nullptr) {
+            sceVu0CopyVector(body.pos, spot);
+            body.chara->frame->SetPosition(spot);
+            body.chara->SetPosition(spot);
         }
         std::snprintf(line, sizeof line, "item scene: player %d is brought beside the spot at (%.0f %.0f)", player, spot[0], spot[2]);
         VoteLog(line);
