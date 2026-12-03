@@ -4014,6 +4014,10 @@ void NetplayResyncLandedOnFloor() {
 }
 
 void NetplayModeEnded() {
+    // mainred-4: a resync's raw blocks first (the host's mid-mode), so this mode end's resets below stand over them on every copy, as
+    // over the host's own. DC_NETPLAY_MUTATE=resync_raw_after_end (twin): put in TakeState after the resets, as before.
+    const bool raw_put = g_link.state_due && !NetplayMutated("resync_raw_after_end") && PutResyncRaw(g_link.resync_state);
+
     g_resync_at_menu = false; // coop-resyncmenu: only the mode a resync leaves into
     g_mode_frames = 0; // coop-splitcard
     ZoneModeEnded(); // coop-stable1: the zone line, before NextMapNo is followed
@@ -4024,7 +4028,7 @@ void NetplayModeEnded() {
     if (g_link.state_due) {
         g_link.state_due = false;
         coop::RingStateTake(true); // coop-ringguard
-        TakeState(g_link.resync_state);
+        TakeState(g_link.resync_state, false, raw_put);
         coop::RingStateTake(false);
         coop::ArrivalWalkEndAtResync(); // coop-b9arrive: the resync left the floor (even the host's state set's walk)
         g_test_epoch++;

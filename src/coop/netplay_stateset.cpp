@@ -875,22 +875,30 @@ void ZoneModeEnded() {
 // dungeon left through its own exit plays one more frame of its floor first, which differs between
 // the copies (one may be at a floor's entrance, the other fighting on it).
 // coop-floorscene: own is a checkpoint's self-take (Checkpoint): this copy's own state again, not the other's.
-void TakeState(const std::vector<unsigned char> &state, bool own) {
-    ResyncHeader header;
-
-    NetplayTestResyncLeftovers();
-    if (!own) {
-        coop::state::TestPokeRaw(-3); // (tests: DC_COOP_TEST_REGISTRY_POKE=<name>@resync, wr-resync)
-    }
-    // wr-resync: the host's raw blocks, on every copy (the host's too: its own may have moved on since it took them), before the session
-    // reset and the reload below make theirs again
-    if (ResyncHeader raw{}; !own && state.size() >= sizeof raw) {
+// wr-resync: the host's raw blocks, on every copy (the host's too: its own may have moved on since it took them), before the session
+// reset and the reload make theirs again. mainred-4: and before the mode's end (NetplayModeEnded), as the host took them mid-mode: put
+// after it, they undid its resets (g_floor_build_key back to the floor left, so both copies took the entrance for that floor built and
+// her pick there joined his opening scene mid-scene instead of holding at the floor's start). Whether any were put.
+bool PutResyncRaw(const std::vector<unsigned char> &state) {
+    coop::state::TestPokeRaw(-3); // (tests: DC_COOP_TEST_REGISTRY_POKE=<name>@resync, wr-resync)
+    if (ResyncHeader raw{}; state.size() >= sizeof raw) {
         std::memcpy(&raw, state.data(), sizeof raw);
         if (raw.raw_at != 0 && raw.raw_at < state.size()) {
             const std::size_t end = raw.carried_at > raw.raw_at ? raw.carried_at : state.size();
 
             coop::state::RawPut(state.data() + raw.raw_at, end - raw.raw_at);
+            return true;
         }
+    }
+    return false;
+}
+
+void TakeState(const std::vector<unsigned char> &state, bool own, bool raw_put) {
+    ResyncHeader header;
+
+    NetplayTestResyncLeftovers();
+    if (!own && !raw_put) {
+        PutResyncRaw(state);
     }
     CoopWorldsBagsBack(); // coop-dungeonp2
 

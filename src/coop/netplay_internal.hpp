@@ -2059,7 +2059,9 @@ namespace netplay_internal {
 std::vector<unsigned char> TakeState(bool keep_stands = true);
 int PlaceNow(char *out, std::size_t size);
 void ZoneModeEnded();
-void TakeState(const std::vector<unsigned char> &state, bool own = false);
+void TakeState(const std::vector<unsigned char> &state, bool own = false, bool raw_put = false);
+// mainred-4: a resync's raw blocks (the host's, as it took the state), put as the mode ends, before its own resets (NetplayModeEnded)
+bool PutResyncRaw(const std::vector<unsigned char> &state);
 bool Resync();
 extern int g_test_epoch;
 extern int g_test_epoch_resyncs;
