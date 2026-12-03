@@ -904,7 +904,13 @@ std::vector<SplitRect> SplitPanes(int panes, int width, int height, SplitLayout 
 SplitLayout SplitLayoutNow() {
 #if defined(_WIN32)
     if (SplitView()) {
-        return static_cast<SplitLayout>(C().layout.load());
+        // coop-lobbycards5 (the README clips, 12-03: "Layout < Vertical >" over three panes in quadrants): a layout kept from another count
+        // of panes (a third one added to two side by side) is drawn as its count's first (SplitPanes), so that is the one it is.
+        // DC_SPLIT_MUTATE=layout_as_kept (twin): the kept one, as before.
+        const SplitLayout kept = static_cast<SplitLayout>(C().layout.load());
+        int               players[kSplitMaxViews] = {};
+        const auto        offered = SplitLayoutsFor(SplitPanePlayers(players));
+        return SplitMutated("layout_as_kept") || std::find(offered.begin(), offered.end(), kept) != offered.end() ? kept : offered[0];
     }
 #endif
     return SplitLayout::SideBySide;
@@ -934,7 +940,8 @@ bool SplitSetLayout(SplitLayout layout) {
     if (!SplitView()) {
         return false;
     }
-    const int  panes = static_cast<int>(std::clamp<std::uint32_t>(C().views.load(), 1, kSplitMaxViews));
+    int        players[kSplitMaxViews] = {};
+    const int  panes = SplitPanePlayers(players); // (the panes shown: one whose player quit has none)
     const auto offered = SplitLayoutsFor(panes);
     if (std::find(offered.begin(), offered.end(), layout) == offered.end()) {
         return false;

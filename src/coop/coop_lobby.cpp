@@ -4359,6 +4359,8 @@ void SeatKindSaid(int s) {
 
 void SeatCardSaid(int s, const std::string &what); // (coop-cardframes, below)
 
+constexpr int kSeatRim = 6; // (a seat box's bevelled edge: its words end before it)
+
 void DrawSeat(int s, int alpha) {
     const Seat &seat = g.seats[s];
     const int   x = kLeft + s * kPitch;
@@ -4398,6 +4400,10 @@ void DrawSeat(int s, int alpha) {
             if (WordWidth("Split Screen", tried) <= kColumn - kWordX - 3 && WordWidth("Multiwindow", tried) <= kColumn - kWordX - 3) {
                 break;
             }
+        }
+        if (!Mutated("seat_words_edge")) { // (inside the plate's bevel, as the in-game words below)
+            const int room = x + kColumn - kSeatRim;
+            size = std::min(Fitting("Split Screen", x + kWordX, room, size), Fitting("Multiwindow", x + kWordX, room, size));
         }
         // (coop-v03pt2-g13: no pane left on this PC's window: Split Screen dim, as the lobby's closed seats)
         const bool split_room = SplitRoomFor(s);
@@ -4450,11 +4456,17 @@ void DrawSeat(int s, int alpha) {
         SeatKindSaid(s);
         Text(SeatName(s), x + 28, kSeatY + 7, alpha, kBodySize);
         const std::string where = SeatWhere(s);
-        float             size = kSmallSize;
-        for (const float tried : {kSmallSize, 0.48f, 0.44f}) {
-            size = tried;
-            if (WordWidth(where, tried) <= kColumn - 28 - 3) {
-                break;
+        // coop-lobbycards5 (the README clips, 12-03: "split screen" ran onto the box's edge): inside the plate's bevel, kSeatRim.
+        // DC_LOBBY_MUTATE=seat_words_edge (twin): up to its edge, as before.
+        float size = kSmallSize;
+        if (!Mutated("seat_words_edge")) {
+            size = Fitting(where, x + 28, x + kColumn - kSeatRim, kSmallSize);
+        } else {
+            for (const float tried : {kSmallSize, 0.48f, 0.44f}) {
+                size = tried;
+                if (WordWidth(where, tried) <= kColumn - 28 - 3) {
+                    break;
+                }
             }
         }
         TextRgb(where, x + 28, kSeatY + 27, kSeatColour[s], alpha, size);
@@ -5071,13 +5083,17 @@ void DrawNote(int alpha) {
     TextColour(g.note, kNoteX + 20, kNoteY + (lines_a ? 38 : ConnOld() ? 34 : 34), dc::ui::ColorYellow, alpha, note_fit);
     RowSaid("note", g.note, kNoteX + 20, note_fit, kNoteX + kNoteW - 8);
 
-    if (g.guest) {
+    // coop-lobbycards5 (the README clips, 12-03: a joined PC's split screen offered Layout and never showed which one): the layout is its
+    // window's own, so a guest's lobby shows it as the host's does. DC_LOBBY_MUTATE=guest_layout_hidden (twin): the host's alone, as before.
+    if (g.guest && (!PlayingShown() || Mutated("guest_layout_hidden"))) {
         return; // (START is the host's)
     }
     if (PlayingShown()) {
         // coop-connpanel: in play the game is running: where START stands, CLOSE (Circle), and a split screen's layout beside it
-        dc::ui::BevelButton::Draw(dc::ui::Rect(kNoteX, kPillY, 120, 28), "CLOSE", dc::ui::ButtonStyle::Thick(dc::ui::ButtonPreset::StoneGreen, 0x38), alpha * 2 / 3);
-        LayoutPart("pill", kNoteX, kPillY, 120, 28);
+        if (!g.guest) {
+            dc::ui::BevelButton::Draw(dc::ui::Rect(kNoteX, kPillY, 120, 28), "CLOSE", dc::ui::ButtonStyle::Thick(dc::ui::ButtonPreset::StoneGreen, 0x38), alpha * 2 / 3);
+            LayoutPart("pill", kNoteX, kPillY, 120, 28);
+        }
         if (LayoutOffered()) {
             int players[kSplitMaxViews] = {};
             SplitPanePlayers(players);

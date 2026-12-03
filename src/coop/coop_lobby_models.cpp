@@ -27,6 +27,7 @@
 #include "render/draw3d.hpp"
 #include "frame.hpp"
 #include "frameattr.hpp"
+#include "framevu1.hpp"
 #include "gameutil.hpp"
 #include "gfx/gfx.hpp"
 #include "itemdata.hpp"
@@ -994,12 +995,27 @@ void CopyPose(CFrame *frame, CFrame *pose_root, float weight, int *copied) {
     }
 }
 
+// Whether a frame carries a mesh of its own (a skinned body's holder, a rigid head, goggles, a glove), not a bone.
+bool CarriesMesh(const CFrame *frame) {
+    return static_cast<const CFrameVu1 *>(frame)->visual != nullptr;
+}
+
+// coop-lobbycards5 (the README clips, 12-03: Ungaga's head off his neck, Osmond with no face and his parts loose, for the blend of a
+// lock): a card's scene model and its member's body share their bones (one bind pose, every card), not their meshes: each hangs its own
+// its own way. The hand-over put the body's meshes where the scene model's of the same name stood too: a skinned mesh, which its bones
+// already move, moved a second time with the model's place, the rigid ones off their bones. Class: every card shown whole, at every lock
+// and unlock. A frame that carries a mesh now keeps its own place on its bone. DC_LOBBY_MODELS_MUTATE=meshes_taken (twin): as before.
+bool KeepsOwnPlace(const CFrame *frame) {
+    static const bool taken = TestEnvIs("DC_LOBBY_MODELS_MUTATE", "meshes_taken");
+    return !taken && CarriesMesh(frame);
+}
+
 // The body put in the shown scene model's pose exactly as it is drawn, blended in at weight: each frame below the root takes
 // the scene model's frame of the same name whole (the two share their skeleton: Xiao's e04c04b and c04b frame for frame),
 // and the root's own frames also the scene model's offset (it stands moved so its hip meets the body's, PoseFromScene).
 void CopyScene(CFrame *frame, CFrame *pose_root, float weight, const float *offset) {
     for (; frame != nullptr; frame = frame->brother) {
-        if (CFrame *from = pose_root->SearchFrame(frame->name); from != nullptr) {
+        if (CFrame *from = pose_root->SearchFrame(frame->name); from != nullptr && !KeepsOwnPlace(frame)) {
             sceVu0FMATRIX want;
 
             std::memcpy(want, from->local, sizeof want);
@@ -1021,7 +1037,7 @@ void CopyScene(CFrame *frame, CFrame *pose_root, float weight, const float *offs
 // e228c05a: her frames' names, another tree).
 void CopySceneWorld(CFrame *frame, CFrame *pose_root, float weight) {
     for (; frame != nullptr; frame = frame->brother) {
-        if (CFrame *from = pose_root->SearchFrame(frame->name); from != nullptr && frame->parent != nullptr) {
+        if (CFrame *from = pose_root->SearchFrame(frame->name); from != nullptr && frame->parent != nullptr && !KeepsOwnPlace(frame)) {
             sceVu0FMATRIX want_world, parent_world, parent_inverse, want;
 
             from->GetLWMatrix(want_world);
@@ -1277,6 +1293,52 @@ void CollectLocals(CFrame *frame, std::vector<std::pair<CFrame *, std::array<flo
     }
 }
 
+// The body's own locals as it loads, before any hand-over (BlendStart): a body locked in as it loads is first handed over at its unlock.
+void KeepOwnLocals(Well &well) {
+    static const bool matching_left = TestEnvIs("DC_LOBBY_MODELS_MUTATE", "matching_left");
+    static const bool assumed = TestEnvIs("DC_LOBBY_MODELS_MUTATE", "scene_skeleton_assumed");
+
+    if (!well.scene || !well.posed || assumed || (matching_left && well.scene_matches)) {
+        return;
+    }
+    std::vector<std::pair<CFrame *, std::array<float, 16>>> own;
+
+    CollectLocals(well.body->frame->child, own);
+    for (auto &entry : own) {
+        well.blend_own.push_back(entry.second);
+    }
+}
+
+// coop-lobbycards5's test hook (DC_LOBBY_MODELS_LIMBS=1): the body's meshes a hand-over moved or turned on their bones, a line each time.
+void MeshesForTest(const Well &well, const std::vector<std::pair<CFrame *, std::array<float, 16>>> &before) {
+    static const bool on = TestEnvOn("DC_LOBBY_MODELS_LIMBS");
+
+    if (!on) {
+        return;
+    }
+    int         meshes = 0, off = 0;
+    const char *first = "-";
+
+    for (const auto &[frame, was] : before) {
+        if (!CarriesMesh(frame)) {
+            continue;
+        }
+        float turn = 0.0f;
+
+        for (int k = 0; k < 12; k++) {
+            turn = std::max(turn, std::fabs(frame->local[k / 4][k % 4] - was[k]));
+        }
+        const float place = std::hypot(frame->local[3][0] - was[12], frame->local[3][1] - was[13], frame->local[3][2] - was[14]);
+
+        meshes++;
+        if (turn > 0.1f || place > 0.02f * well.height) {
+            first = off++ == 0 ? frame->name : first;
+        }
+    }
+    std::fprintf(stderr, "lobby-models: member %d card %c handed over: %d of %d meshes off their bones (%s)\n", Chara(well),
+                 g_card[Chara(well)] != 0 ? g_card[Chara(well)] : '-', off, meshes, first);
+}
+
 // A lock or unlock: the pose on screen kept as the blend's start (the scene model's turns put on the body first when it
 // was the one on screen), and the body on screen from now until the blend's end.
 void BlendStart(Well &well) {
@@ -1291,20 +1353,15 @@ void BlendStart(Well &well) {
     // below it): the hand-over puts every frame in the scene's pose, and the body's motion writes back only the parts it keys. On card C
     // four parts stayed, on Ruby's E one (her skin's frame); only a scene model with another tree than the body's (Ruby's A and D,
     // Ungaga's, Osmond's F) had its body's own parts given back. Class: any body handed a scene model's pose. Now each is, at every lock: its own locals kept
-    // from before its first hand-over (a later one finds the scene's in them).
+    // from its load (KeepOwnLocals: a later hand-over finds the scene's in them).
     // DC_LOBBY_MODELS_MUTATE=matching_left (twin): not for a scene model with the body's own tree, as before.
-    static const bool matching_left = TestEnvIs("DC_LOBBY_MODELS_MUTATE", "matching_left");
-    static const bool assumed = TestEnvIs("DC_LOBBY_MODELS_MUTATE", "scene_skeleton_assumed");
     well.blend_last.clear();
-    if (well.scene && well.posed && well.blend_own.empty() && !assumed && !(matching_left && well.scene_matches)) {
-        std::vector<std::pair<CFrame *, std::array<float, 16>>> own;
-        CollectLocals(well.body->frame->child, own);
-        for (auto &entry : own) {
-            well.blend_own.push_back(entry.second);
-        }
-    }
     if (well.scene && well.posed) {
+        std::vector<std::pair<CFrame *, std::array<float, 16>>> before;
+
+        CollectLocals(well.body->frame->child, before);
         TakeScenePose(well, 1.0f);
+        MeshesForTest(well, before);
     }
     well.scene = false;
     well.blend_from.clear();
@@ -1645,6 +1702,13 @@ bool Load(int chara, const int *weapon_item) {
     PlayMotion(well, 0, 0);
     Pose(well);
     well.stand = well.centre[1];
+    KeepOwnLocals(well);
+    // coop-lobbycards5 (the README clips, 12-03: for half a second as the in-game lobby opens, its locked-in cards moved their cameras out,
+    // their bodies blended and their neighbours stood faintly behind): this pose, taken at the load for its measures, counted as one on
+    // screen, so a member locked in as it loads went through a lock's whole move from a pose nobody saw. Class: every lock before a
+    // member's first frame (the in-game lobby's seats, a joiner's seats as its lobby opens). It is on screen from its first step.
+    // DC_LOBBY_MODELS_MUTATE=load_seen (twin): counted as seen, as before.
+    well.ever_posed = TestEnvIs("DC_LOBBY_MODELS_MUTATE", "load_seen");
     if (float top = TopOf(body->frame, 0.0f); top > 4.0f && top < 60.0f) {
         well.height = top * 1.02f; // the highest frame of the body (a hat or a headdress counts): the crown, near enough
     }
@@ -2439,6 +2503,11 @@ void SetLocked(int member, bool locked) {
     well->stick_x = well->stick_y = 0.0f;
     well->attack = well->attack_was = false;
     well->zoom_ticks = 0;
+    if (!well->ever_posed) { // (never on screen: its shot from its first frame, no move to it)
+        well->zoom = well->eased = well->eased_last = locked ? 1.0f : 0.0f;
+        well->eased_len = 0.0f;
+        well->zoom_ticks = -1;
+    }
     if (locked) {
         well->ease_tick = -1;
     } else {
@@ -2892,8 +2961,8 @@ bool SkinHolder(const Well &well, const CFrame *frame) {
 void CollectBones(const Well &well, CFrame *frame, std::vector<BoneSeen> &out) {
     for (; frame != nullptr; frame = frame->brother) {
         // (the effect points, "eff..": a spell's or a hit's place, no part of the body drawn, and placed by each model its own way;
-        // a skinned mesh's holder, SkinHolder)
-        if (frame->name[0] != 0 && std::strncmp(frame->name, "eff", 3) != 0 && !SkinHolder(well, frame)) {
+        // a skinned mesh's holder, SkinHolder; a rigid mesh's, whose place is its own model's way of hanging it: coop-lobbycards5)
+        if (frame->name[0] != 0 && std::strncmp(frame->name, "eff", 3) != 0 && !SkinHolder(well, frame) && !CarriesMesh(frame)) {
             sceVu0FMATRIX world;
             BoneSeen      seen = {};
 
