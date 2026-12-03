@@ -1464,6 +1464,44 @@ void StarJoinServeOne(StarJoin &sj);
 } // namespace
 namespace netplay_internal {
 
+// This join's catch-up is given up here: its joiner's copy is told (its copy closes the catch-up, as any given up).
+static void StarJoinSayGaveUp(const StarJoin &sj) {
+    PeerScope  peer(sj.peer);
+    CatchScope scope(*sj.ctx);
+    Busy       leave{kLeaveMagic, (std::uint32_t) g_link.player.n(), g_link.session, kLeaveGaveUp};
+
+    for (int i = 0; i < 3; i++) {
+        LinkSend(&leave, sizeof leave);
+    }
+}
+
+// coop-joingiveup (Jep 12-03): this copy's link goes down while it serves a join: the joiner, its pieces ended for good, is told. Untold, player 1 coming
+// back to players 2 and 3 stood in its catch-up, whose quiet clock their Busy kept fresh, and they were told to wait: never together again.
+// DC_NETPLAY_MUTATE=star_join_drop_untold (twin): untold, as before.
+void StarJoinsSayGaveUp() {
+    if (!g_link.up || NetplayMutated("star_join_drop_untold")) {
+        return;
+    }
+    for (const StarJoin &sj : g_sjs) {
+        if (sj.on && sj.ctx != nullptr) {
+            StarJoinSayGaveUp(sj);
+            std::fprintf(stderr, "netplay: star: told player %d its join is given up: this copy's link went down [link tick %lld]\n", sj.player, (long long) g_link.tick);
+        }
+    }
+}
+
+// coop-joingiveup: a new link begins: the joins this copy served on its last one are over. Kept, the record took every datagram of that joiner's as its own:
+// player 2's copy, linking again with player 1 after it gave his join up, never heard him hold its first piece, and both stayed in that catch-up for good.
+// DC_NETPLAY_MUTATE=star_join_past_link (twin): kept, as before.
+void StarJoinsForget() {
+    for (StarJoin &sj : g_sjs) {
+        if (sj.on && !NetplayMutated("star_join_past_link")) {
+            std::fprintf(stderr, "netplay: star: player %d's join of the last link is over\n", sj.player);
+            sj = StarJoin{};
+        }
+    }
+}
+
 // After each lockstep tick (the host): each join begun, served, closed.
 // coop-joinreroute (Jep 12-01; test_sixsplit's split-in-join reds 20:22/20:53): the host leaving its group (his door, a floor's gate: NetplayStarHostLeaves)
 // while a star join is still catching up gives that join up and has it start again at once. Its recording and replay were of the group's lockstep
@@ -1482,15 +1520,8 @@ void StarJoinsRestartForHostLeave(const char *how) {
             continue;
         }
         const int player = sj.player;
-        {
-            PeerScope  peer(sj.peer);
-            CatchScope scope(*sj.ctx);
-            Busy       leave{kLeaveMagic, (std::uint32_t) g_link.player.n(), g_link.session, kLeaveGaveUp};
 
-            for (int i = 0; i < 3; i++) {
-                LinkSend(&leave, sizeof leave);
-            }
-        }
+        StarJoinSayGaveUp(sj);
         std::fprintf(stderr, "netplay: star: player %d's join was still catching up as this copy (player 1) %s: given up, it joins again "
                              "from this copy's lockstep [link tick %lld]\n", player, how, (long long) g_link.tick);
         StarJoinEnd(sj, "the host left its group in its catch-up: it joins again", false);
@@ -1560,11 +1591,15 @@ namespace {
 
 // J reached: its last blob goes (in the join's scope). False before J.
 bool StarJoinLast(StarJoin &sj, std::int64_t tick) {
-    static const int last_late = TestEnvInt("DC_NETPLAY_TEST_STAR_LAST_LATE", 0);
+    static const int last_late_env = TestEnvInt("DC_NETPLAY_TEST_STAR_LAST_LATE", 0);
+    static std::int64_t late_join = -1; // (this copy's first join only: the joiner's next try is a plain one)
 
     if (sj.join < 0 || tick < sj.join) {
         return false;
     }
+    late_join = late_join < 0 ? sj.join : late_join;
+    const int last_late = sj.join == late_join ? last_late_env : 0;
+
     if (tick >= sj.join + last_late) {
         CatchBlob(g_catch.sent_to, sj.join, false, sj.join);
         sj.last_sent = true;
@@ -1793,7 +1828,7 @@ COOP_LOCAL(g_sj_swapped, "a call's: the peer whose join is swapped in for a data
 namespace netplay_internal {
 
 bool StarJoinSwapIn(int from) {
-    if (!StarJoinServing(from) || g_sjs[from].ctx == nullptr) {
+    if (!StarJoinServing(from) || g_sjs[from].ctx == nullptr || (!g_link.up && !NetplayMutated("star_join_past_link"))) {
         return false;
     }
     g_sj_swapped = from;

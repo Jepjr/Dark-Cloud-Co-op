@@ -179,6 +179,7 @@ void CoopStallSample(const char *where, bool inside, long long quiet_ms, long ti
 
 // coop-dropfreeze (below, with LinkedCheckIn): the host's hold of a silent copy and the held copy's play of it.
 constexpr int           kHoldAfterMs = 750; // coop-dropfreeze: a silent copy's quiet before it is held (below, with LinkedCheckIn)
+constexpr int           kJoinerHoldMs = 20; // coop-joingiveup: ... and a joiner that never started, at its first own tick
 // coop-dropfreeze2: a copy that says Busy (its game not ticking, its keepalive talking) is held once the wait for its tick outlasts the
 // longest real load with margin: retail's area card makes a town's load the longest, 6.55-6.56 s, a dungeon entrance's card 6.25-6.27 s
 // (areacard.md section 3, paced, warm disk); 15 s leaves a cold disk or a slow PC more than twice that. A copy held past a real load
@@ -1333,6 +1334,8 @@ bool StarJoinWant(int from);
 void StarJoinRecord(std::int64_t tick);
 void StarJoinServe();
 void StarJoinWaitServe(std::int64_t tick); // coop-joinresend: and while this copy waits for a tick's pads
+void StarJoinsSayGaveUp();
+void StarJoinsForget();
 void StarJoinsRestartForHostLeave(const char *how = "left its group"); // coop-joinreroute (coop-replayown: and its copy going apart)
 void StarJoinFrameStart();
 void StarJoinRecordCommand(coop::PlayerNum player, const NetCommand &command, std::int64_t tick);

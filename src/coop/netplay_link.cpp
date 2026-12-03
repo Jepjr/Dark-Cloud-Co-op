@@ -32,6 +32,7 @@ void Close(const char *why) {
     g_closing_group_over = false;
     HoldReset(); // coop-dropfreeze
     SayGaveUp(); // coop-catchupdrop: under this link's session, before the new one below
+    StarJoinsSayGaveUp(); // coop-joingiveup: and to each joiner this copy serves beside its lockstep
     JoinLoadNoteDrop(apart); // coop-joinload: the rejoin exception's floor
     g_went_down = true;
     // coop-quittitle: the host's Leave said its Quit Game ended the session (a copy that missed the quit's tick: still in its
@@ -449,6 +450,7 @@ bool Begin(const NetplayHello &mine) {
         g_link.delay = LinkPeer().peer_hello.delay;
     }
     g_link.begun_delay = g_link.delay;
+    StarJoinsForget();
 
     // A host recording alone (game.netplay_catchup) keeps its tick and its pads' routing and plays on; the joiner catches
     // up to it (Catch). The no_catchup mutation keeps the quiet resync instead. A coop-worlds merge at a dungeon's entrance
