@@ -1534,10 +1534,13 @@ namespace coop {
 // the stand-in's co-op weapon comes out and GrantStandInWeapon gives it again, as a fresh party's partner load does. The
 // fixture was taken with the grant in its save already, so without this a row starting from it (and its standin_weapon
 // twin, no grant) would see the maker's grant, not its own. The host alone, before its checkpoint: a joiner takes it.
+// DC_COOP_TEST_STANDIN_UNARMED=1 (coop-standinunarmed): every weapon of hers taken out (the fixture's member holds her own,
+// unmarked) and none given, so she starts with no weapon of her own (Jep's save), on each copy that loads the fixture.
 void StandInRegrantAfterLoad() {
-    BodyScope pair(PairBodySlot()); // (R3 lane D, Jep 11-28: the pair partner's stand-in, the body the test's state load gives one)
+    BodyScope  pair(PairBodySlot()); // (R3 lane D, Jep 11-28: the pair partner's stand-in, the body the test's state load gives one)
+    const bool unarmed = TestEnvOn("DC_COOP_TEST_STANDIN_UNARMED");
 
-    if (!TestEnvOn("DC_COOP_TEST_STANDIN_REGRANT") || UserStatus == nullptr || CurBody().loaded_chara <= 0) {
+    if ((!TestEnvOn("DC_COOP_TEST_STANDIN_REGRANT") && !unarmed) || UserStatus == nullptr || CurBody().loaded_chara <= 0) {
         return;
     }
 
@@ -1548,7 +1551,7 @@ void StandInRegrantAfterLoad() {
     for (int slot = 0; slot < 10; slot++) {
         WEAPON_HAVE &weapon = status->chara_weapons[chara][slot];
 
-        if (weapon.item_no > 0 && StandInMarked(weapon)) {
+        if (weapon.item_no > 0 && (unarmed || StandInMarked(weapon))) {
             if (status->equipped_weapon_slot[chara] == slot) {
                 status->equipped_weapon_slot[chara] = -1;
             }
@@ -1557,8 +1560,13 @@ void StandInRegrantAfterLoad() {
         }
     }
 
-    std::printf("coop: test: stand-in %d's co-op weapon taken out after the state load (%d), given again\n", chara, removed);
-    GrantStandInWeapon(chara);
+    std::printf("coop: test: stand-in %d's co-op weapon taken out after the state load (%d), %s\n", chara, removed,
+                unarmed ? "left unarmed" : "given again");
+    if (unarmed) {
+        status->equipped_weapon_slot[chara] = -1;
+    } else {
+        GrantStandInWeapon(chara);
+    }
     ReloadWeapon();
 }
 
