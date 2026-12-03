@@ -3598,6 +3598,11 @@ std::int32_t NetplaySteer(int port) {
     if (port < 0 || port >= coop::kMaxPlayers || (!g_link.up && !g_solo.on)) {
         return kInputNoSteer;
     }
+    // coop-joinbuilds: waiting to land where it stands, this copy plays alone on its own pad (NetplayPad's): its stick by its own camera. The resting
+    // pads' row turned it along the map. DC_NETPLAY_MUTATE=wait_steer_rests (twin): that row, as before.
+    if (g_link.up && g_catch.active && g_catch.walk_wait && !NetplayMutated("wait_steer_rests")) {
+        return kInputNoSteer;
+    }
     return g_link.routed[port].steer;
 }
 
