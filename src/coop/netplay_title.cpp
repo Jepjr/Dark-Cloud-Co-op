@@ -644,6 +644,10 @@ const char *NetplayTitleNote() {
     return !g_title_note.empty() && std::chrono::steady_clock::now() < g_title_note_until ? g_title_note.c_str() : "";
 }
 
+const char *NetplaySeatRefused() {
+    return g_seat_refused.c_str();
+}
+
 void NetplayDrawTitleJoin() {
     if (!JoinMenu()) {
         return;

@@ -280,3 +280,6 @@ inline bool SplitLocationShown(unsigned viewer_screen, unsigned other_screen) {
 }
 // Test hook DC_SPLIT_TEST_SAMESCREEN=table (a view's pump): the per-pair rule's table, said once.
 void SplitSameScreenTestTick();
+
+// coop-refusedpane: the frame a seat's window shows once the host refused it (NetplaySeatRefused): black, with the reason (empty: it did not).
+const gfx::DisplayListRef &SplitRefusedFrame();

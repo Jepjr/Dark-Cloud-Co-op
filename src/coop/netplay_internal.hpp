@@ -2309,6 +2309,7 @@ void StateFileFrameStart();
 } // namespace netplay_internal
 bool NetplayStateFileLoaded();
 bool NetplayStateFileChecked();
+extern std::string                           g_seat_refused;
 extern std::string                           g_title_note;
 extern std::chrono::steady_clock::time_point g_title_note_until;
 void ApplyQuit(coop::PlayerNum player, const NetCommand &, std::int64_t tick);

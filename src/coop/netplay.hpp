@@ -406,6 +406,8 @@ void NetplayUnderCard();
 bool NetplayHandedTitleHeld();
 // coop-natsplit: why the last join from the title was given up, for 30 s after ("" otherwise): the menu's hint line shows it.
 const char *NetplayTitleNote();
+// coop-refusedpane: why the host refused this seat's window ("Can't join: ..."), "" it did not.
+const char *NetplaySeatRefused();
 // Where the title's notice lines go (screen rows of the 640 x 480 2D layer): line 0 and the line under it, below the
 // trademark lines (they end at kTitleTrademarkBottom); title_mpmenu's submenu hint takes the same places.
 constexpr int kTitleTrademarkBottom = 436;

@@ -302,6 +302,10 @@ MergeSource MergeSourceWord(const NetplayHello &mine) {
 // (another build, release, disc or language; differing shared settings are taken from the host, never refused here) gives up its join,
 // and its title says why for 30 s ("Can't join: ..."), as a given-up join's note does. DC_NETPLAY_MUTATE=join_refusal_quiet (twin): it
 // keeps listening, its title saying nothing, as before.
+// coop-refusedpane (Jep 12-03: a black split window for a minute, then player 2 in a town that takes none of her presses): a seat's window on
+// this PC (HandedWindow) has no title to say it on, and rejoined to be refused again. Its refusal is final (every seat's copy is the host's exe,
+// disc and mods): it joins no more and its window is black with the reason (ArrivalHoldNow, SplitRefusedFrame), in a split pane as in a window of
+// its own. DC_NETPLAY_MUTATE=refused_seat_plays (twin): as before.
 void JoinRefusedHere(const std::string &refusal) {
     if (g_link.player.host() || g_link.up || NetplayMutated("join_refusal_quiet")) {
         return;
@@ -309,6 +313,9 @@ void JoinRefusedHere(const std::string &refusal) {
     const std::string note = "Can't join: " + refusal;
 
     JoinGiveUp("refused by the host's game", note.c_str());
+    if (HandedWindow() && g_links_up == 0 && !NetplayMutated("refused_seat_plays")) {
+        g_seat_refused = note;
+    }
 }
 
 // coop-playerno-a3 (Jep 12-02: tonight's drops named "peer 0" as player 2): the player at this link's other end is the one its Hello names.
@@ -1232,7 +1239,7 @@ void PreloadStandStill() {
                          "the host links it [t %lld]\n",
                  (unsigned long long) StillDigest(), (int) mode, (int) MapNo, LogMs());
     g_link.hello_due = {}; // (its first fresh Hello now)
-    while (!g_link.up && !g_link.dead && NowMs() - from < kStillMs && !QaStopInWait()) {
+    while (!g_link.up && !g_link.dead && g_seat_refused.empty() && NowMs() - from < kStillMs && !QaStopInWait()) {
         Listen();
         if (g_link.up) {
             break;

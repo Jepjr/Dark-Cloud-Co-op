@@ -147,7 +147,7 @@ std::uint64_t HashRgb(const std::uint8_t *rgba, std::uint32_t stride_px, std::ui
 
 // ---- the shared mapping: a control block, then per view a request/answer block and a triple buffer of frames -----------
 constexpr std::uint32_t kMagic = 0x53504c32; // 'SPL2'
-constexpr std::uint32_t kVersion = 13; // (13: lobby_ask and lobby_for, coop-pt4lobbyshape) // (12: taken, coop-pt3-split4fps) // (11: owner_focus, coop-v03pt2-g13) // (10: first_load and in_play, coop-splitfirstload) // (9: left_bits, coop-splitclose) // (8: lobby_view and lobby_pad, coop-ingamelobby's shared screen) // (6: solo_view, coop-splitgather) // (3: the mouse, coop-splitmouse; 4: the display settings, coop-splitsettings)
+constexpr std::uint32_t kVersion = 14; // (14: refused, coop-refusedpane) // (13: lobby_ask and lobby_for, coop-pt4lobbyshape) // (12: taken, coop-pt3-split4fps) // (11: owner_focus, coop-v03pt2-g13) // (10: first_load and in_play, coop-splitfirstload) // (9: left_bits, coop-splitclose) // (8: lobby_view and lobby_pad, coop-ingamelobby's shared screen) // (6: solo_view, coop-splitgather) // (3: the mouse, coop-splitmouse; 4: the display settings, coop-splitsettings)
 constexpr int           kSlots = 3;          // triple buffer: one being written, one newest, one being read
 
 // Hand-over (coop_split.hpp, D3 in debug\scratch\splitscreen\NOTES.md): the window owner's window replaces view 0's.
@@ -181,6 +181,7 @@ struct ViewBlock {
     std::atomic<std::uint32_t> shown;    // its process shows a window (the one-window rule's count)
     std::atomic<std::uint32_t> left;     // coop-splitquit: its player quit: no pane any more
     std::atomic<std::uint32_t> in_play;   // coop-splitfirstload: its game is in play (loaded; a joiner's catch-up done, linked)
+    std::atomic<std::uint32_t> refused;   // coop-refusedpane: the host refused its join: it never plays (its pane says why)
     std::atomic<std::uint32_t> lobby_pad; // coop-ingamelobby: its player's presses for the shared lobby (SplitLobbyPad bits), taken by its opener
     std::atomic<std::int64_t>  newest_tick;
     std::atomic<std::int64_t>  heartbeat_ns; // the view's render thread, each time it looks for a request
@@ -1519,6 +1520,7 @@ int SplitAddView(char *why, std::size_t why_size) {
     const int view = static_cast<int>(views);
     V(view).left.store(0);
     V(view).in_play.store(0);
+    V(view).refused.store(0);
     V(view).player.store(0);
     c.views.store(views + 1);
     SplitLog("split: session %s: pane %d added in play (%u panes now)\n", S().name.c_str(), view, views + 1);
@@ -1598,6 +1600,7 @@ void FirstLoadPump() {
     const bool playing = (dc::game::mode == 2 || dc::game::mode == 3) /* (main.hpp's GAME_MODE_EDIT, GAME_MODE_DUNGEON) */ && !NetplayCatchUnderWay() &&
                          (s.view == 0 || NetplayLinkUp()) && dc::game::end_flag != 0;
     V(s.view).in_play.store(playing ? 1u : 0u);
+    V(s.view).refused.store(NetplaySeatRefused()[0] != '\0' ? 1u : 0u);
     if (s.view != 0 || c.first_load.load() == 0) {
         return;
     }
@@ -1619,7 +1622,7 @@ void FirstLoadPump() {
     const int          views = static_cast<int>(std::clamp<std::uint32_t>(c.views.load(), 1, kSplitMaxViews));
     const std::int64_t now = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
     // (a view not started yet is still loading; one that started and stood 5 s is gone; a seat whose copy never starts is not waited
-    // for past 3600 link ticks of player 1's play)
+    // for past 3600 link ticks of player 1's play; coop-refusedpane: nor one whose join the host refused: every pane stayed black for those 3600)
     static std::int64_t played_from = -1;
     if (V(0).in_play.load() != 0 && played_from < 0) {
         played_from = NetplayLinkTick();
@@ -1628,7 +1631,7 @@ void FirstLoadPump() {
     for (int v = 0; v < views && !waited_long; v++) {
         const std::int64_t beat = V(v).heartbeat_ns.load();
         const bool         gone = beat != 0 && now - beat > 5'000'000'000LL;
-        if (V(v).left.load() == 0 && !gone && V(v).in_play.load() == 0) {
+        if (V(v).left.load() == 0 && !gone && V(v).in_play.load() == 0 && V(v).refused.load() == 0) {
             return;
         }
     }
@@ -4304,4 +4307,55 @@ void SplitTestForwardKey(int scancode, bool down) {
 #else
     (void) scancode, (void) down;
 #endif
+}
+
+// coop-refusedpane: the black frame of a seat's window the host refused, with the reason: the pixel font a gone pane's DISCONNECTED has (it
+// needs no game font), broken at words to the window's width, its middle the window's. Recorded again when the window's size changes. Empty: not refused.
+const gfx::DisplayListRef &SplitRefusedFrame() {
+    static gfx::DisplayListRef list;
+    static gfx::LogicalMapping of{};
+    const std::string          text = NetplaySeatRefused();
+    if (text.empty()) {
+        return list;
+    }
+    const gfx::LogicalMapping m = gfx::GetUiMapping(gfx::kMainTarget);
+
+    if (list && m.pixel_width == of.pixel_width && m.pixel_height == of.pixel_height && m.scale_x == of.scale_x && m.scale_y == of.scale_y) {
+        return list;
+    }
+    gfx::BeginRecording(gfx::RecordingKind::Overlay);
+    if (!gfx::Recording()) {
+        return list;
+    }
+    const std::uint8_t black[4] = {0, 0, 0, 0x80};
+    gfx::Clear(true, black, false, 0.0f);
+
+    const int                width = static_cast<int>(m.pixel_width), height = static_cast<int>(m.pixel_height);
+    const int                pixel = std::max(2, OverlayPixelSize(m) * 2);
+    const std::size_t        columns = static_cast<std::size_t>(std::max(12, width * 9 / 10 / (kOverlayAdvance * pixel)));
+    std::vector<std::string> lines = {""};
+
+    for (std::size_t at = 0; at < text.size();) {
+        const std::size_t end = std::min(text.find(' ', at), text.size());
+        const std::string word = text.substr(at, end - at);
+        if (!lines.back().empty() && lines.back().size() + 1 + word.size() > columns) {
+            lines.emplace_back();
+        }
+        lines.back() += (lines.back().empty() ? "" : " ") + word;
+        at = end + 1;
+    }
+    const int line_h = (kOverlayGlyphHeight + 2 * kOverlayPadding) * pixel;
+    int       y = (height - line_h * static_cast<int>(lines.size())) / 2;
+    int       widest = 0;
+    for (const std::string &line : lines) {
+        const int w = static_cast<int>(line.size()) * kOverlayAdvance * pixel;
+        widest = std::max(widest, w);
+        OverlayDrawText(line, m, pixel, (width - w) / 2, y);
+        y += line_h;
+    }
+    list = gfx::EndRecording();
+    of = m;
+    std::fprintf(stderr, "netplay: refused seat: this window is black with the reason, %d line(s) %dx%d in %dx%d: %s\n", static_cast<int>(lines.size()), widest,
+                 line_h * static_cast<int>(lines.size()), width, height, text.c_str());
+    return list;
 }

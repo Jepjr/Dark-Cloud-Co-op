@@ -2171,6 +2171,8 @@ void NetplayFrameStart() {
 // DC_NETPLAY_MUTATE=join_no_cancel (twin): no way back, as before.
 // The join from the title given up (Circle, or a NAT > Steam punch that never got through): back to the title's menu,
 // with a note under its line for a while when one is given.
+std::string                           g_seat_refused; // coop-refusedpane: why the host refused this seat's window ("": it did not)
+COOP_LOCAL(g_seat_refused, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 std::string                           g_title_note;
 COOP_LOCAL(g_title_note, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 std::chrono::steady_clock::time_point g_title_note_until{};
@@ -2388,6 +2390,9 @@ void NetplayTick() {
         // loaded), never at the title or its menus.
         if (Settings().netplay == 0) {
             g_link.started = true;
+            return;
+        }
+        if (!g_seat_refused.empty()) { // coop-refusedpane: it joins no more, and hosts nothing
             return;
         }
 
@@ -4219,6 +4224,9 @@ namespace {
 bool ArrivalHoldNow() {
     if (NetplayMutated("arrival_shown")) {
         return false;
+    }
+    if (!g_seat_refused.empty()) { // coop-refusedpane: the reason on black, never a place it can't play in
+        return true;
     }
     // coop-p2boot: a window that left its title by the host's checkpoint before the link: black there, its own place unshown,
     // till the link has landed the host's state over it and the lockstep is on (or 20 s: a link that never came shows it).
