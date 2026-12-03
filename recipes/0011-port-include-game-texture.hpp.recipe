@@ -2,8 +2,8 @@
 target port/include/game/texture.hpp
 base port/include/game/texture.hpp
 from e67ccdac5b12d70ae86baad075287ad98c2ef160
-to b01a029debee549e681b53029eced467be89e7e0
-@@ -109,0 +110,51
+to fef9ef09337e66b7a34f68879c8f46eb74003ffa
+@@ -109,0 +110,53
 +// Jep (co-op), coop-pt1108f (Jep's 11-09 playtest): retail's 72 blocks, then six only player 2's menu engine uses (74 to 79). Her menu sat in 44 to 49, and a town
 +// script's _LOAD_TEXTURE family deletes and loads 45 to 49, so an event on her walk took her menu's pictures. 73 is never a block: the Z sheet's mark.
 +// coop-eventslots (Jep's 11-11 item 1): 80 to 127, eight a player (six players), each player's own event's and fishing's blocks
@@ -20,7 +20,9 @@ to b01a029debee549e681b53029eced467be89e7e0
 +// keeps 0x3D; coop_interact.cpp ItemBlockOf), so every opener's item shows at once on the others' copies (five at most on one copy).
 +// coop-v03pt2-chests: 164, slot 0's (player 1's, the game's player whose own chest is retail's on his copy) on the others' copies.
 +// coop-v03pt2-g16: 165, the Xiao stand-in of a stand-in gap jump (coop_party.cpp GapStandIn), each copy's own.
-+constexpr int kTextureBlockCount = 166;
++// coop-lobbycards2: 166 to 171, the lobby's shown scene models (its cards' story-scene models, title and in-game), one a member
++// (coop_lobby_models.cpp ShowBlock), so any cards on screen together keep their own pictures.
++constexpr int kTextureBlockCount = 172;
 +// Jep (co-op), coop-texslots (owed from coop-p1body): the texture table's slots, retail's 196 and 16 more a player for six players.
 +// Retail's table holds one player's loads; co-op adds each player's own: a town body (4 to 8 slots: all six members' bodies take 31),
 +// a fishing or event set in that player's own blocks (6 to 8: the rod, the bait, the fish), player 2's menu engine's blocks. Measured
@@ -55,7 +57,7 @@ to b01a029debee549e681b53029eced467be89e7e0
 +void                     PortTextureRebuildBefore();
 +PortTextureRebuildReport PortTextureRebuildAfterApply();
 +
-@@ -122,2 +173,2
+@@ -122,2 +175,2
 - 5e0852c3da337b51
 - eb44b6f6376f9489
 +    CTextureBlock     blocks[kTextureBlockCount];    /**< Managed texture blocks. */

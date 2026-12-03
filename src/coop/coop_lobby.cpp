@@ -55,6 +55,8 @@
 #include "texture.hpp"
 #include "title/scfader.hpp"
 #include "title/title.hpp"
+#include "title/title_menu.hpp"   // coop-lobbycards2: the title rows' places (DC_LOBBY_TEST_WELLS)
+#include "title/title_mpmenu.hpp" // coop-lobbycards2: whether its submenu is open (DC_LOBBY_TEST_WELLS)
 #include "text/glyph_draw.hpp" // coop-lobbyglyphs
 #include "text/textwipe.hpp"
 #include "platform/config.hpp"
@@ -501,6 +503,56 @@ struct BetweenTest {
 };
 BetweenTest g_between;
 COOP_LOCAL(g_between, "a test hook's frames read back (presentation)");
+
+// coop-lobbycards2 test hook (DC_LOBBY_TEST_WELLS=1; Jep 12-03: "the title menu rows showed over Goro's card" in the card sheets, drawn
+// in the demo's wells on the title menu): each frame the lobby is up, the title menu's rows drawn that frame under it, each as its hit
+// box (title_menu.cpp's: x 193, 256 wide, from 6 above its capitals to the next row's), against the six card wells, said once a change:
+// "lobby: test: title rows under the lobby: N, over a card well: M (...)". The Multi-player submenu's rows as TitleMpDraw draws them
+// (TitleRowDrawn); the title's own rows where its TitleDraw draws them (title::menu::Draw: a menu step, its submenu not open).
+std::vector<int> g_title_rows;
+COOP_LOCAL(g_title_rows, "a test hook's frames read back (presentation)");
+
+void WellsSaid() {
+    static const bool on = TestEnvOn("DC_LOBBY_TEST_WELLS");
+    static std::string said;
+    if (!on) {
+        g_title_rows.clear();
+        return;
+    }
+    if (const int step = CProcess.no; (step == TITLE_STEP_RETURN_FADE_IN || step == TITLE_STEP_MENU || step == TITLE_STEP_MENU_BLINK ||
+                                       step == TITLE_STEP_MENU_FADE_OUT) && !TitleMpOpen()) {
+        for (int row = 0; row < dc::title::menu::RowCount(); row++) {
+            g_title_rows.push_back(row);
+        }
+    }
+    std::vector<dc::ui::Rect> rows;
+    for (const int row : g_title_rows) {
+        const int top = dc::title::menu::TextTop(row);
+        rows.emplace_back(193, top - 6, 256, dc::title::menu::TextTop(row + 1) - top);
+    }
+    std::string wells, over;
+    int         n_over = 0;
+    char        part[96];
+    for (int s = 0; s < kSeats; s++) {
+        const dc::ui::Rect well(kLeft + s * kPitch + kWellInset, kBoardY + kWellTop, kColumn - 2 * kWellInset, kWellH);
+        std::snprintf(part, sizeof part, "%s%d,%d %dx%d", s > 0 ? "; " : "", well.x, well.y, well.w, well.h);
+        wells += part;
+        for (const dc::ui::Rect &row : rows) {
+            if (row.x < well.x + well.w && well.x < row.x + row.w && row.y < well.y + well.h && well.y < row.y + row.h) {
+                std::snprintf(part, sizeof part, "%srow %d,%d %dx%d over well %d", n_over > 0 ? "; " : "", row.x, row.y, row.w, row.h, s + 1);
+                over += part;
+                n_over++;
+            }
+        }
+    }
+    const std::string line = "title rows under the lobby: " + std::to_string(g_title_rows.size()) + ", over a card well: " + std::to_string(n_over) +
+                             (over.empty() ? "" : " (" + over + ")") + "; wells " + wells;
+    if (line != said) {
+        said = line;
+        std::fprintf(stderr, "lobby: test: %s\n", line.c_str());
+    }
+    g_title_rows.clear();
+}
 
 int GhostAt() {
     static const int at = TestEnvInt("DC_LOBBY_TEST_GHOST", -1);
@@ -5502,6 +5554,12 @@ static void Feedback(int alpha, bool under) {
 
 static void DrawLobby();
 
+void TitleRowDrawn(int row) {
+    if (Active()) {
+        g_title_rows.push_back(row);
+    }
+}
+
 void Draw() {
     if (!Active()) {
         return;
@@ -5544,6 +5602,7 @@ static void DrawLobby() {
     DrawNote(alpha);
     DrawHand(alpha);
     DrawCodePopup(alpha);
+    WellsSaid(); // (coop-lobbycards2 test hook DC_LOBBY_TEST_WELLS)
     for (int s = 0; s < kSeats; s++) {
         LayoutPart("seat" + std::to_string(s + 1), kLeft + s * kPitch, kSeatY, kColumn, kSeatH);
     }

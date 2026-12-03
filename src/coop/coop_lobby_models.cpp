@@ -13,6 +13,7 @@
 #include <array>
 #include <chrono>
 #include <new>
+#include <random>
 #include <vector>
 
 #include "btitem.hpp"
@@ -161,10 +162,21 @@ struct HeroShot {
     // Jep's 2026-11-04 playtest: Xiao's card body from her e04c04b scene file swung with that scene's motion 11, a purr.)
 };
 
-// The shown scene models' textures (HeroShot::show), a block each, unused on the title: Ruby's in 0x45 (the floors' key
-// window), Xiao's in 0x42 (the partner's weapon ring, loaded again wherever its block is empty).
+// The shown scene models' textures (HeroShot::show), a block each member, on the title and in play alike (texture.hpp: 166-171,
+// co-op's own, nothing else loads there). coop-lobbycards2 (Jep's 12-03 card picks: Xiao's, Ruby's and Osmond's C and F cards are
+// scene models shown whole): before, two blocks for the six, Xiao's (title 0x42, in play 148) and everyone else's (0x45, 149, which a
+// pose model not shown also loads through and empties), so Osmond's load emptied Ruby's pictures. DC_LOBBY_MODELS_MUTATE=shared_show_blocks
+// (twin): the two blocks, as before.
+constexpr int kShowBlocks[kMembers] = {166, 167, 168, 169, 170, 171};
+bool          SharedShowBlocks() {
+    static const bool shared = TestEnvIs("DC_LOBBY_MODELS_MUTATE", "shared_show_blocks");
+    return shared;
+}
 int ShowBlock(int chara) {
-    return g_in_play ? kPlayShowBlocks[chara == 1 ? 0 : 1] : chara == 1 ? 0x42 : 0x45;
+    if (SharedShowBlocks()) {
+        return g_in_play ? kPlayShowBlocks[chara == 1 ? 0 : 1] : chara == 1 ? 0x42 : 0x45;
+    }
+    return kShowBlocks[chara];
 }
 HeroShot g_hero[6] = {
     // Toan (Jep, 2026-11-03: his guard, the camera as his Blender view, "close enough for now"): the guard (motion 8, then
@@ -191,6 +203,106 @@ HeroShot g_hero[6] = {
     {0, 0.30f, 0.61f, -0.22f, -0.14f}, {0, 0.30f, 0.61f, -0.22f, -0.14f},
 };
 COOP_LOCAL(g_hero, "this copy's lobby models (presentation)");
+
+// coop-lobbycards2 (Jep's 12-03 picks from the card sheets, debug\scratch\lobby-anims\report.md: each card's letter there, A the card
+// before): Toan A; Xiao A or E; Goro A; Ruby A, D or E; Ungaga E; Osmond A, C or F. A member with more than one has one picked at
+// random each time the lobby opens, on this copy alone (its own generator: no game random, nothing sent: a card is presentation).
+// Each card as the sheet's still drew it (that still's dev looks: HERO, PACK, SHOT): its story scene's model shown whole where it came
+// from one, the body (its dungeon model) otherwise.
+struct Card {
+    char     letter;
+    HeroShot shot;
+    bool     scene_weapon = false; // its shown scene model holds the member's weapon (on that model's "weapon" frame), as its still drew it
+};
+const std::vector<Card> kCards[kMembers] = {
+    {{'A', g_hero[0]}},
+    {{'A', g_hero[1]},
+     // E: her first human scene's jump in your face (e04c04b, motion 8 at its end), 30 degrees round, a little below
+     {'E', {0, 1.0f, 0.524f, -0.2f, 0.0698f, 8, nullptr, 0.0f, "gedit/e01/chara/e04c04b.chr", -1, true, "jnt11_1", 0.32f, -0.08f}}},
+    {{'A', g_hero[2]}},
+    {{'A', g_hero[3]},
+     // D: her thinking pose loop (e228c05a, motion 11), 30 degrees round, a little below
+     {'D', {0, 0.5f, 0.524f, -0.2f, 0.0698f, 11, nullptr, 0.0f, "gedit/e03/chara/e228c05a.chr", -1, true, "neck", 0.28f, -0.04f}},
+     // E: her stretch up (e223c05a, motion 4)
+     {'E', {0, 0.5f, 0.524f, -0.2f, 0.0698f, 4, nullptr, 0.0f, "gedit/e03/chara/e223c05a.chr", -1, true, "neck", 0.32f, -0.08f}}},
+    // Ungaga E: his charge loop (dungeon motion 14), the staff across his shoulders, from the front, a little below
+    {{'E', {0, 0.5f, 0.0f, -0.15f, 0.0698f, 14, nullptr, 0.0f, nullptr, -1, false, "jnt3_1", 0.45f, -0.12f}}},
+    {{'A', g_hero[5]},
+     // (shown whole, his gun in the scene model's hand as the stills drew it; the shot's sizes as the stills', x the scene model's
+     // height over his body's, which frames them (13.9 and 13.3 of 20.1: the body's propeller))
+     // C: mission complete loop, gun up (e411ac18a, motion 18), 25 degrees to his right, below
+     {'C', {0, 0.5f, -0.436f, -0.25f, 0.0698f, 18, nullptr, 0.0f, "gedit/s37/chara/e411ac18a.chr", -1, true, "neck2", 0.484f, 0.0f}, true},
+     // F: his signature pose's entrance, the leap (e402c18a, motion 43 at 80%), 20 degrees round
+     {'F', {0, 0.8f, 0.349f, -0.15f, 0.0698f, 43, nullptr, 0.0f, "gedit/s13/chara/e402c18a.chr", -1, true, "neck2", 0.410f, -0.066f}, true}},
+};
+COOP_CONST(kCards, "Jep's lobby card picks: fixed data");
+// The dev looks' hero shots (DC_LOBBY_MODELS_HERO, _LOOP, _LENS, _EYE, _MOVES: read once, at the first open).
+bool DevLooks() {
+    static const bool set = TestEnv("DC_LOBBY_MODELS_HERO") != nullptr || TestEnv("DC_LOBBY_MODELS_LOOP") != nullptr || TestEnv("DC_LOBBY_MODELS_LENS") != nullptr ||
+                            TestEnv("DC_LOBBY_MODELS_EYE") != nullptr || TestEnv("DC_LOBBY_MODELS_MOVES") != nullptr;
+    return set;
+}
+bool g_scene_weapon[kMembers] = {}; // (this open's cards' Card::scene_weapon)
+COOP_LOCAL(g_scene_weapon, "this copy's lobby models (presentation)");
+bool g_cards_picked = false; // (once at least: a member the dev looks leave alone gets its card)
+COOP_LOCAL(g_cards_picked, "this copy's lobby models (presentation)");
+char g_card[kMembers] = {}; // (each member's card this open: its letter; 0 the fixed card, the twin's)
+COOP_LOCAL(g_card, "this copy's lobby models (presentation)");
+
+// coop-lobbycards2: each shown scene model's pictures as its load left them (slot and name), said again once every member is in:
+// "lobby-models: member M shown from block B: K of its N pictures there" (a later load that emptied or took its block leaves fewer).
+std::vector<std::pair<int, std::string>> g_shown_pictures[kMembers];
+COOP_LOCAL(g_shown_pictures, "this copy's lobby models (presentation)");
+int g_shown_block[kMembers] = {};
+COOP_LOCAL(g_shown_block, "this copy's lobby models (presentation)");
+
+void ShownPicturesTaken(int chara, int block) {
+    g_shown_pictures[chara].clear();
+    g_shown_block[chara] = block;
+    for (int slot = 0; slot < kTextureCount; slot++) {
+        if (const CTexture &texture = TexManager.textures[slot]; texture.name[0] != 0 && texture.block == block) {
+            g_shown_pictures[chara].emplace_back(slot, texture.name);
+        }
+    }
+}
+
+// Each member's card for this open. DC_LOBBY_MODELS_PICK=<member>:<letter>[;...] (tests): that card, not a random one; member * every
+// member's of that letter, else its first (the harness's default *:A: every row the same cards, the cards before but Ungaga's).
+// DC_LOBBY_MODELS_MUTATE=fixed_cards (twin): the fixed cards as before (Ungaga's and Osmond's swing frames, one card each).
+void PickCards() {
+    if (TestEnvIs("DC_LOBBY_MODELS_MUTATE", "fixed_cards")) {
+        return;
+    }
+    static std::minstd_rand random(std::random_device{}() ^ static_cast<unsigned>(std::chrono::steady_clock::now().time_since_epoch().count()));
+    static const char *forced = TestEnv("DC_LOBBY_MODELS_PICK");
+
+    for (int m = 0; m < kMembers; m++) {
+        const std::vector<Card> &cards = kCards[m];
+        const Card              *card = &cards[std::uniform_int_distribution<size_t>(0, cards.size() - 1)(random)];
+
+        for (const char *at = forced; at != nullptr && *at != 0;) {
+            int  member = -1;
+            char letter = 0;
+            if (at[0] == '*' && at[1] == ':') {
+                member = m;
+                letter = at[2];
+                card = &cards[0];
+            } else if (std::sscanf(at, "%d:%c", &member, &letter) != 2) {
+                member = -1;
+            }
+            if (member == m) {
+                for (const Card &c : cards) {
+                    card = c.letter == letter ? &c : card;
+                }
+            }
+            at = std::strchr(at, ';');
+            at = at != nullptr ? at + 1 : nullptr;
+        }
+        g_hero[m] = card->shot;
+        g_card[m] = card->letter;
+        g_scene_weapon[m] = card->scene_weapon;
+    }
+}
 
 // Ticks of the lock's camera move and of the unlock's ease back (Jep: about half a second).
 constexpr float kEaseTicks = 30.0f;
@@ -1382,11 +1494,11 @@ bool Load(int chara, const int *weapon_item) {
                 well.pose_anime[i].Initialize();
             }
             well.pose->InitializeTexAnime(well.pose_anime, 64);
-            // (with no face animation wanted, through a scratch block emptied at once (0x45: the floors' key window, unused on
-            // the title), so the scene's own face texture never takes the body's place)
+            // (with no face animation wanted, through a scratch block emptied at once (the member's own show block, unused by
+            // it), so the scene's own face texture never takes the body's place)
             // (shown whole: its own block, kept)
             const bool show = g_hero[chara].show;
-            const int  pose_block = show ? ShowBlock(chara) : g_hero[chara].face >= 0 || TestEnv("DC_LOBBY_MODELS_FACE") != nullptr ? block : ShowBlock(-1);
+            const int  pose_block = show ? ShowBlock(chara) : g_hero[chara].face >= 0 || TestEnv("DC_LOBBY_MODELS_FACE") != nullptr ? block : ShowBlock(SharedShowBlocks() ? -1 : chara);
 
             if (show) {
                 EmptyBlock(ShowBlock(chara));
@@ -1397,6 +1509,9 @@ bool Load(int chara, const int *weapon_item) {
             }
             if (pose_block != block && !show) {
                 EmptyBlock(pose_block);
+            }
+            if (show) {
+                ShownPicturesTaken(chara, pose_block);
             }
             // DC_LOBBY_MODELS_FACE=<n> (dev looks): another of the scene model's face animations.
             if (const int face = TestEnvInt("DC_LOBBY_MODELS_FACE", g_hero[chara].face); face >= 0) {
@@ -1848,6 +1963,11 @@ void OpenBegin(const int members[], int count, const int weapon_items[]) {
     coop::FacesPrepare(); // (the face sheets read with the models' loads, once: a draw never waits on the disc)
     g_in_play = g_in_play_next; // (in play: the blocks of its own; the title's lobby: the title's)
     g_in_play_next = false;
+    // coop-lobbycards2: each member's card, picked anew each open (none once the dev looks set theirs: those stay as they set them).
+    if (!g_cards_picked || !DevLooks()) {
+        g_cards_picked = true;
+        PickCards();
+    }
 
     // DC_LOBBY_MODELS_HERO=<member>:<stage>,<at>,<azimuth deg>,<rise>,<roll deg>[;...] (dev looks): another hero shot.
     if (static bool read = false; !read) {
@@ -1929,6 +2049,12 @@ void OpenBegin(const int members[], int count, const int weapon_items[]) {
             at = at != nullptr ? at + 1 : nullptr;
         }
     }
+    // (the cards as they open: the coop-lobbycards2 test reads each member's against Jep's picks)
+    for (int m = 0; m < kMembers; m++) {
+        const HeroShot &hero = g_hero[m];
+        std::fprintf(stderr, "lobby-models: member %d card %c: motion %d at %.2f from %s (%s), show block %d\n", m, g_card[m] != 0 ? g_card[m] : '-', hero.motion,
+                     hero.at, hero.pack != nullptr ? hero.pack : "its body", hero.show ? "shown whole" : "the body", ShowBlock(m));
+    }
 
     if (g_lobby_models.pack == nullptr) {
         g_lobby_models.pack = reinterpret_cast<u_int *>(new (std::align_val_t{64}) u_char[kPackBytes]);
@@ -1943,6 +2069,21 @@ void OpenBegin(const int members[], int count, const int weapon_items[]) {
         g_queue.weapons[g_queue.count] = weapon_items != nullptr ? weapon_items[i] : -1;
         g_queue.weapon_asked[g_queue.count] = weapon_items != nullptr;
         g_queue.count++;
+    }
+}
+
+void ShownPicturesSaid() {
+    for (int m = 0; m < kMembers; m++) {
+        const Well &well = g_lobby_models.wells[m];
+        if (!well.loaded || !g_hero[m].show || !well.posed) {
+            continue;
+        }
+        int there = 0;
+        for (const auto &[slot, name] : g_shown_pictures[m]) {
+            const CTexture &texture = TexManager.textures[slot];
+            there += texture.block == g_shown_block[m] && name == texture.name ? 1 : 0;
+        }
+        std::fprintf(stderr, "lobby-models: member %d shown from block %d: %d of its %zu pictures there\n", m, g_shown_block[m], there, g_shown_pictures[m].size());
     }
 }
 
@@ -1961,9 +2102,10 @@ void OpenSaid() {
                  g_queue.asked, g_queue.list, used, kTextureCount, TexManager.buffer_used, TexManager.buffer_size);
     std::fprintf(stderr, "lobby-models: open took %.1f ms over %d frames (disc reads %.1f, packs %.1f; the longest frame's load %.1f)\n", MsSince(g_queue.opened),
                  g_queue.at_once ? 1 : g_queue.frames, g_load_clock.disk, g_load_clock.packs, g_queue.longest);
+    ShownPicturesSaid(); // coop-lobbycards2
     if (g_in_play) {
         std::fprintf(stderr, "lobby-models: in play: %d models in blocks %s; texture slots free %d -> %d, staging free %d -> %d quadwords\n",
-                     g_lobby_models.open, "142-149", g_queue.free_slots, FreeSlots(), g_queue.free_staging, TexManager.buffer_size - TexManager.buffer_used);
+                     g_lobby_models.open, "142-147+166-171", g_queue.free_slots, FreeSlots(), g_queue.free_staging, TexManager.buffer_size - TexManager.buffer_used);
     }
 }
 } // namespace
@@ -2054,7 +2196,8 @@ int FreeSlots() {
 }
 
 bool PlayBlock(int block) {
-    return (block >= kPlayBlocks[0] && block <= kPlayBlocks[kMembers - 1]) || block == kPlayShowBlocks[0] || block == kPlayShowBlocks[1];
+    return (block >= kPlayBlocks[0] && block <= kPlayBlocks[kMembers - 1]) || block == kPlayShowBlocks[0] || block == kPlayShowBlocks[1] ||
+           (block >= kShowBlocks[0] && block <= kShowBlocks[kMembers - 1]); // (coop-lobbycards2: the members' own show blocks)
 }
 } // namespace
 
@@ -2082,7 +2225,10 @@ bool OpenInPlay(const int members[], int count, std::string &why) {
         return false;
     }
     // (a state another copy sent can hold its in-game lobby's textures: none of this copy's)
-    for (int block = kPlayBlocks[0]; block <= kPlayShowBlocks[1]; block++) {
+    for (int block = kPlayBlocks[0]; block <= kShowBlocks[kMembers - 1]; block++) {
+        if (!PlayBlock(block)) {
+            continue; // (150-165: the floors' bodies' and items')
+        }
         if (BlockTextures(block) > 0) {
             EmptyBlock(block);
         }
@@ -2123,8 +2269,12 @@ void DropStateGhosts() {
     if ((g_lobby_models.open > 0 || Loading()) && g_in_play) {
         return;
     }
-    int dropped = 0;
-    for (int block = kPlayBlocks[0]; block <= kPlayShowBlocks[1]; block++) {
+    int        dropped = 0;
+    const bool title_open = g_lobby_models.open > 0 || Loading(); // (the title's lobby: its own show blocks are its cards')
+    for (int block = kPlayBlocks[0]; block <= kShowBlocks[kMembers - 1]; block++) {
+        if (!PlayBlock(block) || (title_open && block >= kShowBlocks[0])) {
+            continue; // (150-165: the floors' bodies' and items')
+        }
         if (const int n = BlockTextures(block); n > 0) {
             dropped += n;
             EmptyBlock(block);
@@ -2409,6 +2559,23 @@ void OpenWell(const gfx::LogicalRect &rect, float scale) {
 // own block (the lobby's, title or in play: a game body of the same member keeps its own), once a frame (first: the frame's
 // first draw of it; a member in three wells blinks at its pace, not three times it). A silhouette is all black: none.
 // DC_LOBBY_MODELS_MUTATE=faces_off (the twin): still faces, as before.
+// coop-lobbycards2: a card whose shown scene model holds the member's weapon (Card::scene_weapon: Osmond's C and F, his gun as their
+// stills drew it), the weapon on that model's "weapon" frame while it is on screen, then back on the body's hand.
+void DrawModel(Well &well, int part, CCharacter *model, int member);
+void DrawSceneWeapon(Well &well, int member, bool step) {
+    CFrame *hand = g_scene_weapon[member] && well.weapon_loaded ? well.pose->frame->SearchFrame((char *) "weapon") : nullptr;
+    if (hand == nullptr) {
+        return;
+    }
+    well.weapon->frame->SetReference(hand);
+    if (step) {
+        well.weapon->Step();
+    }
+    TexManager.ReloadTexture(Vif1Packet, Block(member)); // (the weapon's pictures are in the body's block)
+    DrawModel(well, 2, well.weapon, member);
+    well.weapon->frame->SetReference(well.body->frame->SearchFrame((char *) "weapon"));
+}
+
 void LobbyFace(const Well &well, CCharacter *model, int block, bool first) {
     static const bool off = TestEnvIs("DC_LOBBY_MODELS_MUTATE", "faces_off");
 
@@ -2556,6 +2723,7 @@ void DrawBody(Well &well, int member, const sceVu0FMATRIX view, const float *eye
             well.pose->TextureAnime(ShowBlock(member));
             LobbyFace(well, well.pose, ShowBlock(member), step_weapon);
             DrawModel(well, 1, well.pose, member);
+            DrawSceneWeapon(well, member, step_weapon);
         } else {
             TexManager.ReloadTexture(Vif1Packet, Block(member));
             well.body->TextureAnime(Block(member));
@@ -2591,6 +2759,7 @@ void DrawBody(Well &well, int member, const sceVu0FMATRIX view, const float *eye
             LobbyFace(well, well.pose, ShowBlock(member), step_weapon);
         }
         DrawModel(well, 1, well.pose, member);
+        DrawSceneWeapon(well, member, step_weapon);
     }
     if (!shows || s > 0.0f) {
         ambient[3] = shows ? fade * std::min(1.0f, 2.0f * s) : fade;

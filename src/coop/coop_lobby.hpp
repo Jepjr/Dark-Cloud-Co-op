@@ -98,6 +98,9 @@ Result Step();
 // Draws the lobby over the title's backdrop (after the 3D pass and the fog), the title's feedback under it (coop-pt3models: the
 // title skips its own while the lobby is up).
 void Draw();
+// coop-lobbycards2 test hook (DC_LOBBY_TEST_WELLS): a Multi-player submenu row drawn this frame (title_mpmenu.cpp TitleMpDraw), by
+// its row; kept while the lobby is up, said against the card wells by its next Draw.
+void TitleRowDrawn(int row);
 // coop-pt3models test hook (DC_LOBBY_TEST_GHOST, coop_lobby.cpp): after each frame, outside it (CoopWorldsAfterFrame).
 void TestGhostAfterFrame();
 

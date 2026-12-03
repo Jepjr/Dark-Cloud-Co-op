@@ -654,6 +654,7 @@ void TitleMpDraw(int selected_alpha, int other_alpha, int fade, bool hint) {
 
     for (int row = 0; row < Count(); row++) {
         const bool chosen = row == g_row;
+        coop::lobby::TitleRowDrawn(row); // (coop-lobbycards2 test hook DC_LOBBY_TEST_WELLS)
         // A row not built yet at half its alpha.
         const int  alpha = (chosen ? selected_alpha : other_alpha) / (Built(row) ? 1 : 2);
 
