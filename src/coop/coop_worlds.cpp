@@ -7297,7 +7297,15 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
 
     // A merge that has held a while is done; one whose link went down at once did not take (one copy linked
     // and the other did not): the copies are apart again and look for each other as before.
-    if (g_state.merge_pending && !up && !Mutated("no_rejoin_apart")) {
+    // coop-mergehold (12-03, DCO-690's row on a long round trip and 325 of 334 such lines in a day's runs): a link down by the
+    // other player's own Leave (its game closed or quit, NetplayPeerQuit) is no merge that failed: the pair's lockstep ran, and the
+    // Leave goes its own way (as any Leave of a linked pair). Taken as "did not hold", her copy went apart again with the stayer and
+    // "there first" from before the merge, its entrance window re-armed and the stand-in loaded, the game's player Toan outside
+    // every window (coop-member's self-test). DC_WORLDS_MUTATE=quit_unheld (twin): the Leave taken as a merge that did not hold.
+    if (g_state.merge_pending && !up && NetplayPeerQuit() && !Mutated("quit_unheld")) {
+        MergeHeld();
+        Log("the merge held: the link went down by the other player's own leaving");
+    } else if (g_state.merge_pending && !up && !Mutated("no_rejoin_apart")) {
         g_state.merge_pending = false;
         g_state.apart = true;
         FollowApart(); // coop-dungeonp2
