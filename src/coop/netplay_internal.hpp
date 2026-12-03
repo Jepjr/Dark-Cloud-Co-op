@@ -997,6 +997,8 @@ struct Link {
     // the split's tick: their own lockstep (its own copy set, tick and checksum compares, led by its lowest player), the host relaying it,
     // never playing it. 0 none.
     std::uint8_t  hostless = 0;
+    // coop-groupsres: the host that took its host-less group's state: the tick the group's command taking it back in names (its J), -1 none
+    std::int64_t  hostless_back_at = -1;
     std::uint32_t hostless_held[coop::kMaxPlayers][kChunks / 32] = {}; // (H2: the leader's resync: each member's pieces held, by player)
 };
 extern Link g_link;

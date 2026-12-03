@@ -321,6 +321,10 @@ void MembersCommandApply(coop::PlayerNum player, const NetCommand &command, std:
     if (own.has()) {
         g_link.live_from[own.get().slot()] = from + (std::int64_t) command.c;
     }
+    // coop-groupsres (NetplayGroupResident's GroupCopiesNow): the host back into its host-less group from this command's next tick, its J
+    if (g_link.player.host() && g_link.hostless != 0 && (in & CopyBit(coop::kHost)) != 0) {
+        g_link.hostless_back_at = from;
+    }
     std::fprintf(stderr, "netplay: members: tick %lld: the copies %02x from tick %lld (in %02x, out %02x)%s [link tick %lld]\n", (long long) tick,
                  (unsigned) CopiesAt(from), (long long) from, (unsigned) in, (unsigned) out, own.has() ? ", a player's own pads later" : "",
                  (long long) g_link.tick);

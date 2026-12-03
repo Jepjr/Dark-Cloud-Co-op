@@ -3905,6 +3905,7 @@ bool NetplayStarHostLeaves() {
         return false;
     }
     g_link.hostless = left;
+    g_link.hostless_back_at = -1; // (coop-groupsres)
     MembersChange(CopyBit(coop::kHost), g_link.tick);
     g_test_split_tick = g_link.tick; // (tests, coop-joinreroute: the host's own leave is a split for DC_NETPLAY_TEST_JOIN_AFTER_SPLIT too)
     StarJoinsRestartForHostLeave(); // coop-joinreroute: a join still catching up starts again, from his lone lockstep
@@ -3919,6 +3920,23 @@ std::uint8_t NetplayHostlessCopies() {
     return g_link.hostless;
 }
 
+// coop-groupsres (Jep 12-03; test_groups' player 1 back, red on main about 1 run in 3): the copy set the game's step reads of who is in this
+// copy's group at this tick. The schedule's (CopiesAt), but on the host that took its host-less group's state (H5, NetplayHostTakesGroupState:
+// its game the group's from that state on; it keeps its own lone set through its catch-up, MembersRecorded) the group's (g_link.hostless,
+// till its J, where EnterLockstep ends the group and sets the set). Since coop-pt4-replayapart its worlds merge at the set's apply, so its
+// replay is not apart: the group's reads took its lone set (player 1 in it) from the first replayed tick, and the host made player 1 the
+// game's player again inside its replay (tick 532) where the group's copies did on J + 1 (556). From J (the group's command taking it back
+// in names it, on its tick J - 1, the host's replay too) the group with it, as on the group's copies: its lockstep's hand-over at J (a load
+// among it) can come after its step of J. DC_NETPLAY_MUTATE=group_host_own_set (twin): the host's own set, as before.
+static std::uint8_t GroupCopiesNow() {
+    if (NetplayHostTakesGroupState() && !NetplayMutated("group_host_own_set")) {
+        const bool back = g_link.hostless_back_at >= 0 && g_link.tick >= g_link.hostless_back_at;
+
+        return back ? (std::uint8_t) (g_link.hostless | CopyBit(coop::kHost)) : g_link.hostless;
+    }
+    return CopiesAt(g_link.tick);
+}
+
 // coop-six wave 4 (the host-less group): its leader (its lowest player), 0 none.
 // R3 S9b (Jep): the player the game's globals of this copy's group play while player 1 is not in it: the group's lowest player, by the schedule
 // at this tick (the same on every copy of the group, a joiner's replay of the group's ticks too); 0 while player 1 is in it, unlinked.
@@ -3926,7 +3944,7 @@ int NetplayGroupResident() {
     if (!g_link.up) {
         return 0;
     }
-    const std::uint8_t copies = CopiesAt(g_link.tick);
+    const std::uint8_t copies = GroupCopiesNow();
 
     if ((copies & CopyBit(coop::kHost)) != 0) {
         return 0;
@@ -3968,7 +3986,7 @@ int NetplayGroupLeader(coop::MaybePlayer player) {
     }
     std::uint8_t made[coop::kMaxPlayers];
 
-    GroupsMake(CopiesAt(g_link.tick), made);
+    GroupsMake(GroupCopiesNow(), made); // (coop-groupsres: the group's on the host's replay of it)
     return (int) made[player.get().slot()];
 }
 
