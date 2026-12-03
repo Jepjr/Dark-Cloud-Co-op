@@ -2582,7 +2582,8 @@ void CameraScrambleTick(long long tick) {
         return;
     }
     // coop-localrest: and the Georama view (EditCamera: his editor's, or hers while it is swapped in), each copy's own too
-    CCameraFollow *cameras[] = {&MainCamera__4, &SubCamera, CurCamera().camera, &MainCamera, CoopTownPlayerFollowCamera(1), CoopRoomCamera(), &EditCamera};
+    // (seat3r3: the town camera of copy B's own player, by its slot; it was slot 1's, player 2's by number: seated at 3 hers never turned)
+    CCameraFollow *cameras[] = {&MainCamera__4, &SubCamera, CurCamera().camera, &MainCamera, CoopTownPlayerFollowCamera(coop::BesidePlayer().slot()), CoopRoomCamera(), &EditCamera};
 
     for (CCameraFollow *camera : cameras) {
         if (camera != nullptr) {

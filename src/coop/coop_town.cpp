@@ -399,8 +399,12 @@ bool TalkerPad(int player, InputPadState &out) {
 }
 
 // The record this copy's own screen shows (its view and talk camera): players 3-6 their own, else player 2's.
+// seat3r3 (Jep 12-03): by this copy's own player, kept through the link going down: the link's answer is nobody apart, so at the split
+// (HerTalkAtTheSplit) player 3-6's copy read player 2's talk, left its own beside the walk, and the merge after it waited for good for a
+// quiet frame. DC_COOP_MUTATE=view_talker_link (twin): the link's answer, as before.
 int ViewTalker() {
-    const int local = coop::LinkPlayer().n();
+    const coop::MaybePlayer own = Mutated("view_talker_link") ? coop::LinkPlayer() : coop::OwnPlayer();
+    const int               local = own.n();
 
     return local > 1 && local <= coop::kMaxPlayers ? local : 2; // (players 2-6 their own; player 1's copy shows player 2's)
 }
