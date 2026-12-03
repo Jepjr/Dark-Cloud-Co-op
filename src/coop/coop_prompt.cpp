@@ -552,17 +552,22 @@ int TradeMemberOf(int index) {
 }
 
 // coop-six6 (wave 6 item 2, the trade question over N): the player (0 up) other than except who plays chara on this floor together,
-// -1 none. Players 1 and 2 as the question has always read them; players 3-6 by their bodies (ActorPresent). DC_COOP_MUTATE=
-// trade_two_only (twin): players 1 and 2 alone.
+// -1 none. Player 1 always; players 2-6 by their bodies (ActorPresent), in a town by whether their bodies play (PlayerBodyPlays).
+// coop-seat3r2: player 2 was always counted and players 3-6 in a town by NetplaySeatPlays, which leaves out the pair partner: with a
+// player 3 as the pair partner (player 2 gone, or a --seat 3 pair), player 1's ask for player 3's member asked the absent player 2.
+// DC_COOP_MUTATE=trade_pair_two (twin): player 2 always and the seats' word, as before. DC_COOP_MUTATE=trade_two_only (twin): players
+// 1 and 2 alone.
 int TradeHolder(int chara, int except) {
-    // (coop-six6: in a town, the members' own word, TownAlliesPlays, and players 3-6 by their seats: no floor bodies there)
+    // (coop-six6: in a town, the members' own word, TownAlliesPlays: no floor bodies there)
     const bool town = InTownQuestion();
+    const bool old = Mutated("trade_pair_two");
 
     if (chara < 0 || chara > 5 || (UserStatus == nullptr && !town) || (except >= 2 && Mutated("trade_two_only"))) {
         return -1;
     }
     for (int index = 0; index < kMaxPlayers; index++) {
-        const bool here = index < 2 || ((town ? NetplaySeatPlays(coop::PlayerFromWire(index + 1)) : ActorPresent(index)) && !Mutated("trade_two_only"));
+        const bool plays = town ? (Mutated("trade_pair_two") ? NetplaySeatPlays(coop::PlayerFromWire(index + 1)) : coop::PlayerBodyPlays(index + 1)) : ActorPresent(index);
+        const bool here = index == 0 || (old && index == 1) || (plays && !(index >= 2 && Mutated("trade_two_only")));
 
         if (index != except && here && (town ? TownAlliesPlays(index) : TradeMemberOf(index)) == chara) {
             return index;
@@ -588,7 +593,11 @@ void TradeAmong(int a, int b) {
         const int mine = TradeMemberOf(0), theirs = TradeMemberOf(other);
 
         if (ChangePlayer(theirs, MemberWhy::kTrade)) {
-            SetPick(other, mine, MemberWhy::kTrade);
+            SetPick(other, mine, MemberWhy::kTrade); // coop-swapcombo (A)
+            // DC_COOP_MUTATE=member_dup (t-memberowner's twin: the invariant broken on purpose): the other's member written as his.
+            if (Mutated("member_dup")) {
+                MemberBreakForTest(other, theirs);
+            }
         }
         return;
     }
@@ -601,8 +610,12 @@ void Trade() {
     // coop-townally: in a town the two members change hands and nothing else: Toan stays the town's player (his walk, talks, shops,
     // events, Georama), player 1's body is drawn as his new member (coop-p1body) and her town walker loads hers (TownMember).
     // (no twin of its own: the floor's trade, ChangePlayer, in a town crashes the copy; the ~question and ~raw twins guard this trade)
-    if (const int a = g_prompt.asker, b = AskedOf() - 1; InTownQuestion() && !((a == 0 && b == 1) || (a == 1 && b == 0))) {
-        // coop-six6: a town trade with or between players 3-6: the two members change hands (their town walkers load them)
+    // coop-seat3r2 (same rules): every trade by one rule, TradeAmong's (on a floor) and the town's below, players 1 and 2 too; the pair had
+    // its own branches (the same steps, its own log line), and the rows read that line. DC_COOP_MUTATE=trade_pair_path (twin): as before.
+    const bool pair_path = Mutated("trade_pair_path");
+
+    if (const int a = g_prompt.asker, b = AskedOf() - 1; InTownQuestion() && (!pair_path || !((a == 0 && b == 1) || (a == 1 && b == 0)))) {
+        // coop-six6: a town trade with or between any two players: the two members change hands (their town walkers load them)
         const int ma = TownAlliesPlays(a), mb = TownAlliesPlays(b);
 
         if (ma < 0 || mb < 0 || ma == mb) {
@@ -630,8 +643,8 @@ void Trade() {
     }
     const int a = g_prompt.asker, b = AskedOf() - 1;
 
-    if (!((a == 0 && b == 1) || (a == 1 && b == 0))) {
-        TradeAmong(a, b); // coop-six6: a trade with or between players 3-6
+    if (!pair_path || !((a == 0 && b == 1) || (a == 1 && b == 0))) {
+        TradeAmong(a, b); // coop-six6: a trade between any two players
         return;
     }
     // (the two by index, players 1 and 2: the other's body in its scope, its slot its index; coop-onepath S5: was PlayerSlot(2) for every trade)
@@ -1656,8 +1669,22 @@ void AskSwap(int asker, int wanted, int spot) {
     // two players the other of the two, as always (a town's question too: its members are its own word). Nobody: refused.
     int target = TradeHolder(wanted, asker);
 
-    if (target < 0 && asker <= 1) {
-        target = 1 - asker; // pair: with nobody's word on the member (a party of two's stand-in), the pair's other, as always
+    // (two: with nobody's word on the member (a party of two's stand-in), the asker's one other player here, TradeHolder's "here", whatever
+    // its number (coop-seat3r2: it was player 2 by number, absent with a player 3 as the other; trade_pair_two (twin): player 1 and 2, as before))
+    if (Mutated("trade_pair_two")) {
+        if (target < 0 && (asker == 0 || asker == 1)) {
+            target = 1 - asker;
+        }
+    } else if (target < 0) {
+        int other = -1, others = 0;
+
+        for (int index = 0; index < kMaxPlayers; index++) {
+            if (index != asker && (index == 0 || (InTownQuestion() ? coop::PlayerBodyPlays(index + 1) : ActorPresent(index)))) {
+                other = index;
+                others++;
+            }
+        }
+        target = others == 1 ? other : -1;
     }
     if (target < 0) {
         SoundOwner sound(asker + 1);
@@ -1727,15 +1754,18 @@ void AskActionTrace() {
         return;
     }
     last_tick = NetplayLinkTick();
+    const int joiner = TestJoinerPlayer(); // (coop-seat3r2: the test's other player, by its number, its own body; it read player 2's unscoped)
+    Partner  &other = g_bodies[BodySlotOf(joiner)];
+
     for (int who = 0; who < 2; who++) {
         Trace      &t = trace[who];
-        const bool  busy = who == 0 ? BtActStatus.action_on != 0 : CurBody().attacking;
-        CCharacter *body = who == 0 ? &CharaMain : CurBody().chara;
+        const bool  busy = who == 0 ? BtActStatus.action_on != 0 : other.attacking;
+        CCharacter *body = who == 0 ? &CharaMain : other.chara;
 
         if (body == nullptr || t.said) {
             continue;
         }
-        const float *pos = who == 0 ? CharaMain.pos : CurBody().pos;
+        const float *pos = who == 0 ? CharaMain.pos : other.pos;
 
         if (!t.armed) {
             if (g_prompt.active && !g_prompt.revive && busy) {
@@ -1748,7 +1778,7 @@ void AskActionTrace() {
         if (!busy && !g_prompt.active) { // (followed until both the action and the question are over: a hold that ends the action early slides on)
             t.said = true;
             std::fprintf(stderr, "coop-test: player %d's action through the swap ask: %d ticks, its motion advanced on %d, the body moved with the motion standing on %d\n",
-                         who + 1, t.ticks, t.advanced, t.slid);
+                         who == 0 ? 1 : joiner, t.ticks, t.advanced, t.slid);
             continue;
         }
         const float time = body->motion_type.state.time;
@@ -1832,8 +1862,11 @@ void StepSwapQuestion() {
     // at once and holding the swinger, the freeze and the slide.
     if (!g_prompt.shown) {
         g_prompt.shown = true;
-        std::fprintf(stderr, "coop: swap question up at link tick %lld at once (in an action: player 1 %d, player 2 %d)\n", (long long) NetplayLinkTick(),
-                     (int) SwapInAction(0), (int) SwapInAction(1));
+        // (coop-seat3r2: the two in the question, by number, lower first; it named players 1 and 2 whoever was in it)
+        const int lo = std::min(g_prompt.asker, target), hi = std::max(g_prompt.asker, target);
+
+        std::fprintf(stderr, "coop: swap question up at link tick %lld at once (in an action: player %d %d, player %d %d)\n", (long long) NetplayLinkTick(),
+                     lo + 1, (int) SwapInAction(lo), hi + 1, (int) SwapInAction(hi));
     }
     const bool     local = QuestionLocal(); // coop-wave2
     QuestionOwn   &own = OwnQuestion();
@@ -2233,7 +2266,8 @@ void TownAlliesApply(coop::MaybePlayer who, int chara) {
     int holder = -1;
 
     for (int other = 0; other < kMaxPlayers && holder < 0; other++) {
-        holder = other != p && TownAlliesPlays(other) == chara ? other : -1;
+        // (coop-seat3r2: a player whose body plays, as TradeHolder; an absent player 2's record named it the holder. trade_pair_two: as before)
+        holder = other != p && (Mutated("trade_pair_two") || coop::PlayerBodyPlays(other + 1)) && TownAlliesPlays(other) == chara ? other : -1;
     }
     if (CoopWorldsApart() ? chara == ApartOtherMember() : holder >= 0) {
         if (CoopWorldsApart() || (p <= 1 && holder <= 1) || !Mutated("trade_two_only")) { // (coop-six6: players 3-6 too)

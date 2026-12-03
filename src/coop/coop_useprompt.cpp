@@ -256,11 +256,11 @@ Prompt &Cur() {
     return g_prompts[g_who - 1];
 }
 
-// (coop-foldprompt: players 3-6 by number; player 2's line keeps its word, the tests' and the logs' reading of it)
+// (coop-foldprompt: players 3-6 by number; coop-seat3r2: player 2 too, so a --seat run reads its joiner's lines alike)
 const char *PlayerNamed(int player) {
-    static const char *const kNames[] = {"player 1's", "partner's", "player 3's", "player 4's", "player 5's", "player 6's"};
+    static const char *const kNames[] = {"player 1's", "player 2's", "player 3's", "player 4's", "player 5's", "player 6's"};
 
-    return player >= 1 && player <= kMaxPlayers ? kNames[player - 1] : "partner's";
+    return player >= 1 && player <= kMaxPlayers ? kNames[player - 1] : "a player's";
 }
 
 const char *Who() {
@@ -1113,7 +1113,7 @@ static void HoldPromptTest(int player) {
     int                      who = 0;
     long long                at = 0;
 
-    if (spec == nullptr || done || std::sscanf(spec, "%d:%lld", &who, &at) != 2 || who != player || NetplayLinkTick() < at) {
+    if (spec == nullptr || done || std::sscanf(spec, "%d:%lld", &who, &at) != 2 || TestSeatOf(who) != player || NetplayLinkTick() < at) {
         return;
     }
     for (int mes = 0; mes < 200 && !done; mes++) {
@@ -1549,11 +1549,14 @@ Window g_windows[kMaxPlayers];
 COOP_LOCAL(g_windows, "this copy's prompt boxes, windows and their text (presentation)");
 
 // coop-keylook: the game's window for the mod's own text (DrawTextInGameWindow); DC_COOP_MUTATE=keylook_box (twin): our navy boxes.
-Window                 g_text_windows[4];
+// (coop-seat3r2: one per player for its prompt's note (slot player - 1) and one for its key picker's (kMaxPlayers + player - 1); there were
+// four, players 1 and 2's, and player 3's picker note (slot 4) fell back to our own box, players 3-4's prompts sharing the pickers'.)
+constexpr int          kTextWindows = 2 * kMaxPlayers;
+Window                 g_text_windows[kTextWindows];
 COOP_LOCAL(g_text_windows, "this copy's prompt boxes, windows and their text (presentation)");
-dc::text::GameTextFile g_text_files[4];
+dc::text::GameTextFile g_text_files[kTextWindows];
 COOP_LOCAL(g_text_files, "this copy's prompt boxes, windows and their text (presentation)");
-std::string            g_text_laid[4];
+std::string            g_text_laid[kTextWindows];
 COOP_LOCAL(g_text_laid, "this copy's prompt boxes, windows and their text (presentation)");
 
 void PutWindow(Window &w, const Prompt &p, int player, int local) {
@@ -1596,7 +1599,7 @@ void DrawWindow(Window &w) {
 } // namespace
 
 bool DrawTextInGameWindow(int slot, int player, int local, const std::string &text, int head, int cursor) {
-    if (Mutated("keylook_box") || slot < 0 || slot >= 4 || text.empty() || EdEventInfo.messages[1] == nullptr) {
+    if (Mutated("keylook_box") || slot < 0 || slot >= (Mutated("textwin_four") ? 4 : kTextWindows) || text.empty() || EdEventInfo.messages[1] == nullptr) {
         return false;
     }
 
@@ -2737,7 +2740,7 @@ void DrawUsePrompts() {
             DrawWindow(g_windows[player - 1]);
             if (g_drawn[player - 1]++ % 60 == 0) {
                 std::fprintf(stderr, "coop: %s note drawn on this copy (player %d's screen), message %d in the game's window, %d frames\n",
-                             player == 1 ? "player 1's" : "partner's", local, p.note_mes, g_drawn[player - 1]);
+                             PlayerNamed(player), local, p.note_mes, g_drawn[player - 1]);
             }
             continue;
         }
@@ -2764,7 +2767,7 @@ void DrawUsePrompts() {
             dc::text::caption::DrawLine(p.note, centre, (float) kTop, 8.0f, 1.0f, kWidth - 10.0f, style, 1.0f, 1.0f, nullptr);
             // coop-menucross: the note's draw, once a second (the menucross test's line)
             if (CoopDebug() && g_drawn[player - 1]++ % 60 == 0) {
-                std::fprintf(stderr, "coop: %s note drawn on this copy (player %d's screen): %s\n", player == 1 ? "player 1's" : "partner's", local, p.note);
+                std::fprintf(stderr, "coop: %s note drawn on this copy (player %d's screen): %s\n", PlayerNamed(player), local, p.note);
             }
             continue;
         }
@@ -2799,7 +2802,7 @@ void DrawUsePrompts() {
 
         if (g_drawn[player - 1]++ % 60 == 0) {
             std::fprintf(stderr, "coop: %s prompt drawn on this copy (player %d's screen), message %d, %d frames\n",
-                         player == 1 ? "player 1's" : "partner's", local, p.mes, g_drawn[player - 1]);
+                         PlayerNamed(player), local, p.mes, g_drawn[player - 1]);
         }
     }
 }

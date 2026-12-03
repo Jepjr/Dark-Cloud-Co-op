@@ -184,7 +184,8 @@ bool StepUsePrompt(int player, const InputPadState &pad);
 void DrawUsePrompts();
 // coop-keylook (Jep's own-UI rule: our boxes never over the game's UI; a duplicate looks like the original): a line or lines of the
 // mod's own text (a note, a prompt's head and rows) in the game's own message window, the floor script's window 1 (EdEventInfo
-// .messages[1]), as a chest's message is drawn, on that player's screen: slot 0-1 the players' prompts, 2-3 their key pickers' notes.
+// .messages[1]), as a chest's message is drawn, on that player's screen: slot player - 1 its prompt's, kMaxPlayers + player - 1 its
+// key picker's note (coop-seat3r2: every player's; DC_COOP_MUTATE=textwin_four (twin): the old four, players 1-2's prompts, then pickers).
 // head: the lines above the rows; cursor: the hand's row among the rows, -1 none. False when the game's window is not there (then
 // the caller draws as before).
 bool DrawTextInGameWindow(int slot, int player, int local, const std::string &text, int head, int cursor);

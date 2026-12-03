@@ -1577,7 +1577,7 @@ bool BagScreenHelp(ClsMes &mes, int retail_id) {
             const bool full = RowFull(g_list.players[i]);
 
             text += "\n  " + std::string(full ? "{grey}" : "") + g_list.names[i] + (full ? "{/color}" : "");
-            greyed += full ? std::to_string(g_list.players[i]) + " " : "";
+            greyed += full ? "player " + std::to_string(g_list.players[i]) + " " : ""; // (coop-seat3r2: "player N", read alike at any --seat)
         }
         if (mes.mes_made != kHelpId || text != made) {
             if (file.Set(kHelpId, text) < 0) {
@@ -1844,7 +1844,8 @@ void InventoryTestSeed() {
     CUserStatus *status = UserStatus != nullptr ? UserStatus : SaveData != nullptr ? (CUserStatus *) SaveData->GetDngStatus() : nullptr;
 
     // coop-sendtarget: the test seat's bag (DC_COOP_TEST_SEATS), every copy alike: the party's size, empty or full of Bread.
-    for (int p = 3; p <= kMaxPlayers && status != nullptr; p++) { // coop-six: every test seat's
+    // (coop-seat3r2: player 2 too, a test seat under the seat swap (DC_COOP_TEST_SEATS=3=Kim at --seat 3), its bag its own record (OwnBagOf))
+    for (int p = 2; p <= kMaxPlayers && status != nullptr; p++) { // coop-six: every test seat's
         if (!NetplaySeatInSession(coop::PlayerFromWire(p))) {
             continue;
         }
@@ -3181,15 +3182,16 @@ void BagSizeTestTick() {
 
             if (std::sscanf(item.c_str(), "%*d:%d", &id) == 1) {
                 const ITEM_PACK &p1 = *PlayerPack(status, 1);
-                const ITEM_PACK &p2 = *PlayerPack(status, 2);
+                const int        joiner = TestJoinerPlayer(); // (coop-seat3r2: the joiner's bag beside his, at its seat; it was player 2's)
+                const ITEM_PACK &p2 = *PlayerPack(status, joiner);
                 int              listed[kMaxPlayers];
 
                 SessionPlayers(listed); // (pt4-sendlist: this copy says its list of the players in the game)
 
-                std::fprintf(stderr, "coop-inv: test: at link tick %lld (player %d's copy) item %d: P1 holds %d (%d/%d), P2 holds %d (%d/%d)\n", now,
-                             coop::LinkPlayer().n(), id, Held(p1, id), Carried(p1), p1.num, Held(p2, id), Carried(p2), p2.num);
-                for (int p = 3; p <= kMaxPlayers; p++) { // coop-sendtarget, coop-six: every test seat's bag too
-                    if (!NetplaySeatInSession(coop::PlayerFromWire(p)) && !NetplayCopyPlays(coop::PlayerFromWire(p))) { // (coop-six5 M5: a star copy's too)
+                std::fprintf(stderr, "coop-inv: test: at link tick %lld (player %d's copy) item %d: P1 holds %d (%d/%d), P%d holds %d (%d/%d)\n", now,
+                             coop::LinkPlayer().n(), id, Held(p1, id), Carried(p1), p1.num, joiner, Held(p2, id), Carried(p2), p2.num);
+                for (int p = 2; p <= kMaxPlayers; p++) { // coop-sendtarget, coop-six: every test seat's bag too
+                    if (p == joiner || (!NetplaySeatInSession(coop::PlayerFromWire(p)) && !NetplayCopyPlays(coop::PlayerFromWire(p)))) { // (coop-six5 M5: a star copy's too)
                         continue;
                     }
                     const ITEM_PACK &pn = *PlayerPack(status, p);
@@ -4916,7 +4918,7 @@ void FishPoolsTestHooks() {
     int at = -1, who = 0, points = 0;
 
     for (const char *g = gain; g != nullptr && *g != 0; g = std::strchr(g, '/') != nullptr ? std::strchr(g, '/') + 1 : g + std::strlen(g)) { // (several: N:P:POINTS/...; POINTS < 0 a buy's spend)
-    if (std::sscanf(g, "%d:%d:%d", &at, &who, &points) == 3 && at == since && who >= 1 && who <= kMaxPlayers && SaveData != nullptr) {
+    if (std::sscanf(g, "%d:%d:%d", &at, &who, &points) == 3 && at == since && (who = TestSeatOf(who)) >= 1 && who <= kMaxPlayers && SaveData != nullptr) {
         FishRecordSwap(who - 1);
         SaveData->AddFishingPoint(points);
         FishRecordSwap(who - 1);
@@ -4931,7 +4933,7 @@ void FishPoolsTestHooks() {
     items(catches, [&](const char *at) {
         int n = -1, player = 0, fish = 0, size = 0;
 
-        if (std::sscanf(at, "%d:%d:%d:%d", &n, &player, &fish, &size) == 4 && n == since && player >= 1 && player <= kMaxPlayers && SaveData != nullptr) {
+        if (std::sscanf(at, "%d:%d:%d:%d", &n, &player, &fish, &size) == 4 && n == since && (player = TestSeatOf(player)) >= 1 && player <= kMaxPlayers && SaveData != nullptr) {
             FishRecordSwap(player - 1);
             SaveData->SetFishingRank(fish, (float) size);
             FishRecordSwap(player - 1);

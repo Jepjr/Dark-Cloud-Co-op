@@ -2826,7 +2826,7 @@ void StepPartnerCamera(bool playing) {
         CurCamera().clear_at_cut = false;
         // (the clear start's search, from the angle the cut keeps; DC_COOP_MUTATE=put_camera_kept (twin): the angle as kept)
         const float follow[4] = {CurBody().pos[0], CurBody().pos[1] + 13.5f, CurBody().pos[2], 1.0f};
-        std::fprintf(stderr, "coop: p2 camera at a test's put: angle %.2f clear %.0f from her%s\n", camera->angle,
+        std::fprintf(stderr, "coop: p%d camera at a test's put: angle %.2f clear %.0f from her%s\n", coop::CurSlot() + 1, camera->angle,
                      ForestCameraBack(follow, camera->angle, camera->height, 60.0f), CoopMutate("put_camera_kept") ? ", kept (put_camera_kept)" : "");
         if (!CoopMutate("put_camera_kept")) {
             PartnerCameraClearStart(camera);
@@ -2844,7 +2844,7 @@ void StepPartnerCamera(bool playing) {
     COOP_TEST_TRACE_RESET(report, 0);
 
     if (CoopDebug() && (cut || --report <= 0)) {
-        std::printf("coop-debug: p2 camera%s angle %.2f distance %.1f height %.1f eye (%.0f %.0f %.0f) lock %d\n", cut ? " cut" : "",
+        std::printf("coop-debug: p%d camera%s angle %.2f distance %.1f height %.1f eye (%.0f %.0f %.0f) lock %d\n", coop::CurSlot() + 1, cut ? " cut" : "",
                     camera->angle, camera->distance, camera->height, camera->pos[0], camera->pos[1], camera->pos[2], lock);
         report = 60;
     }
@@ -5190,8 +5190,8 @@ static void CoopViewChoose() {
             static int draws = 0;
 
             if (draws++ % 10 == 0) {
-                std::fprintf(stderr, "coop: test: p2 eye: her copy draws from her eye (%.1f %.1f %.1f) to (%.1f %.1f %.1f), her at (%.1f %.1f %.1f), her body left out of %d draws, other bodies drawn %d (player %d's view)\n",
-                             eye_at[0], eye_at[1], eye_at[2], eye_ref[0], eye_ref[1], eye_ref[2], CurBody().pos[0], CurBody().pos[1], CurBody().pos[2], g_view_eye_skips,
+                std::fprintf(stderr, "coop: test: p%d eye: her copy draws from her eye (%.1f %.1f %.1f) to (%.1f %.1f %.1f), her at (%.1f %.1f %.1f), her body left out of %d draws, other bodies drawn %d (player %d's view)\n",
+                             TestJoinerPlayer(), eye_at[0], eye_at[1], eye_at[2], eye_ref[0], eye_ref[1], eye_ref[2], CurBody().pos[0], CurBody().pos[1], CurBody().pos[2], g_view_eye_skips,
                              g_view_eye_others, coop::BodyPlayerNo().n());
             }
         }

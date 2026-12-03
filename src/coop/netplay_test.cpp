@@ -715,7 +715,7 @@ void NetplayTestAtTake(std::int64_t tick) {
         int  player = 0;
         char word[8] = {};
 
-        if (std::sscanf(at, "%d:%5[a-z]", &player, word) == 2 && std::strcmp(word, "take") == 0 && player == coop::LinkPlayer().n()) {
+        if (std::sscanf(at, "%d:%5[a-z]", &player, word) == 2 && std::strcmp(word, "take") == 0 && TestSeatOf(player) == coop::LinkPlayer().n()) {
             NetCommand command;
 
             done = true;
@@ -741,7 +741,7 @@ void TestCommands(std::int64_t tick) {
         int       player = 0;
         long long when = -1;
 
-        if (std::sscanf(at, "%d:%lld", &player, &when) == 2 && when == tick && player == coop::LinkPlayer().n()) {
+        if (std::sscanf(at, "%d:%lld", &player, &when) == 2 && when == tick && TestSeatOf(player) == coop::LinkPlayer().n()) {
             NetCommand command;
 
             command.kind = kCmdTest;

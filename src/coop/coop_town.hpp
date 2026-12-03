@@ -528,5 +528,5 @@ bool CoopTownCaveCross(int player, bool open);
 bool CoopTownHerPadFree();
 bool CoopTownWalkerPadFree(int player);     // coop-sixlintdown: players 2-6
 bool CoopTownWalkerRoomEventOn(int player); // coop-sixlintdown: players 2-6
-bool CoopTownHerCaveDoorShut();
+bool CoopTownHerCaveDoorShut(int player);
 int  CoopTownPartnerMember(); // coop-uinotice: the member pad 2 plays in town

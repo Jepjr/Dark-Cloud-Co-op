@@ -138,11 +138,12 @@ void Hold(bool hold) {
     CMonUnitHold = hold ? 1 : 0;
     CEffectHold = hold ? 1 : 0;
     PlayTimeCountFlag(hold ? 0 : 1);
-    // (R3 S6b: every player's state, players 1 and 2 always as before, players 3-6 while on this floor)
+    // (R3 S6b: every player's state, player 1 always, players 2-6 while on this floor. coop-seat3r2: player 2 by the same rule; it was always
+    // listed, "not here" when absent, and a --seat run read its own player in its place. DC_COOP_MUTATE=pause_line_two (twin): as before.)
     std::string line;
 
     for (int p = 1; p <= kMaxPlayers; p++) {
-        if (p >= 3 && !InZone(p)) {
+        if (p >= (Mutated("pause_line_two") ? 3 : 2) && !InZone(p)) {
             continue;
         }
         const char *own = p == 1 ? "his" : "her"; // (the log's old words)
@@ -200,8 +201,9 @@ void TestHit() {
 
     if ((since_hit == 20 || since_hit == 100 || since_hit == 200 || since_hit == 300 || since_hit == 400) && UserStatus != nullptr) {
         int p2 = CurBody().loaded_chara;
-        std::printf("coop-pause: after the test hit P1 life %d, P2 life %d down %d\n", (int) UserStatus->hp[UserStatus->cur_chara],
-                    p2 >= 0 ? Life() : -1, CurBody().down);
+        // (coop-seat3r2: the joiner's body by its number, P2 or its seat's: "P2" at --seat 3 named nobody's)
+        std::printf("coop-pause: after the test hit P1 life %d, P%d life %d down %d\n", (int) UserStatus->hp[UserStatus->cur_chara],
+                    TestJoinerPlayer(), p2 >= 0 ? Life() : -1, CurBody().down);
     }
     // coop-menuflake: a scripted hit is sometimes not taken (the target's hit test did not meet it that tick), so until the target's
     // life has dropped it is set again every 10 ticks for 120 ticks (the first one logs, as before).
@@ -228,10 +230,12 @@ void TestHit() {
         pos[i] = player == 1 ? CharaMain.pos[i] : CurBody().pos[i];
     }
     int slot = NowColData->Set(pos, damage, 2, 8.0f, 0.0f, 1, 2, 0, 0);
-    std::printf("coop-pause: test hit of %d on P%d in slot %d (P1 life %d, P2 life %d, P2 down %d, P1 paused %d, P2 paused %d)\n", damage, player, slot,
-                UserStatus != nullptr ? (int) UserStatus->hp[UserStatus->cur_chara] : -1,
-                CurBody().loaded_chara >= 0 ? Life() : -1, CurBody().down, (int) g_pause.paused[0],
-                (int) g_pause.paused[1]);
+    const int joiner = TestJoinerPlayer(); // (coop-seat3r2: the joiner's body by its number, as above)
+
+    std::printf("coop-pause: test hit of %d on P%d in slot %d (P1 life %d, P%d life %d, P%d down %d, P1 paused %d, P%d paused %d)\n", damage, player, slot,
+                UserStatus != nullptr ? (int) UserStatus->hp[UserStatus->cur_chara] : -1, joiner,
+                CurBody().loaded_chara >= 0 ? Life() : -1, joiner, CurBody().down, (int) g_pause.paused[0], joiner,
+                (int) g_pause.paused[joiner - 1]);
 }
 
 // Test hook (DC_COOP_PAUSE_ATLA=1, t-triangle-menu -Case pauseatla): ten ticks into free play the floor's first Atla is
@@ -311,7 +315,7 @@ void TestWake() {
     long               when = 0;
     int                distance = 0;
 
-    if (spec == nullptr || NowMonstorUnit == nullptr || std::sscanf(spec, "%d:%d:%ld", &player, &distance, &when) != 3 ||
+    if (spec == nullptr || NowMonstorUnit == nullptr || std::sscanf(spec, "%d:%d:%ld", &player, &distance, &when) != 3 || (player = TestSeatOf(player)) < 0 ||
         NetplayTestPressClock() != when) {
         return;
     }

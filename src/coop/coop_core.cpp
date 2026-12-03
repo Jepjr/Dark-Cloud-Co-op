@@ -438,7 +438,9 @@ int TestJoinerPlayer() {
 }
 
 int TestSeatOf(int named) {
-    return named == 2 ? TestJoinerPlayer() : named;
+    // (coop-seat3r2: a swap, as dcq reads the logs: the joiner's seat N named in a spec is the free player 2 (a test seat beside the
+    // joiner, DC_COOP_TEST_SEATS=3=Kim at --seat 3, was the joiner itself). DC_COOP_MUTATE=seatof_one_way (twin): 2 alone mapped.)
+    return named == 2 ? TestJoinerPlayer() : named == TestJoinerPlayer() && named != 2 && !coop::Mutated("seatof_one_way") ? 2 : named;
 }
 
 coop::MaybePlayer coop::TestJoiner() {
@@ -1425,11 +1427,14 @@ void Walk() {
     const bool partner_body = coop::BodyPlayerNo() == coop::PlayerNum{2}; // sixlint: once a tick (the ring, the prompt step, the test hooks: with the first body)
     const int  me = coop::BodyPlayerNo().n();
     SoundFrom sound_from(CurBody().pos); // coop-soundpt: her step's sounds come from where she stands
-    if (partner_body) {
+    // coop-seat3r2: the joiner's test hooks run with the joiner's body at its seat (TestJoiner); they ran with player 2's alone and at
+    // --seat 3 never placed anyone. DC_COOP_MUTATE=walkhooks_two (twin): player 2's body alone, as before.
+    if (Mutated("walkhooks_two") ? partner_body : coop::BodyPlayerNo() == coop::TestJoiner()) {
         PlaceForWakeTest();
         SwitchHitTest(); // G11b
         KeyDoorTest(); // coop-p2keys
-    } else {
+    }
+    if (!partner_body) {
         SeatGateKeyTest(); // coop-six6: test hook DC_COOP_TEST_SEAT_GATEKEY (players 3-6 at the gate's lock)
     }
     // Linked copies (game.netplay) both read the second player's pad as the two agreed on it.
@@ -1905,8 +1910,8 @@ void DebugLog() {
         std::printf("coop-debug: map p1 cell %d seen %d, p2 cell %d seen %d\n", p1_cell, NowDngMap->mask[p1_cell], p2_cell,
                     NowDngMap->mask[p2_cell]);
     }
-    std::printf("coop-debug: p1 (%.0f %.0f %.0f) p2 (%.0f %.0f %.0f) p2 life %d/%d down %d\n", CharaMain.pos[0], CharaMain.pos[1],
-                CharaMain.pos[2], CurBody().pos[0], CurBody().pos[1], CurBody().pos[2], Life(), MaxLife(), CurBody().down);
+    std::printf("coop-debug: p1 (%.0f %.0f %.0f) p%d (%.0f %.0f %.0f) p%d life %d/%d down %d\n", CharaMain.pos[0], CharaMain.pos[1],
+                CharaMain.pos[2], TestJoinerPlayer(), CurBody().pos[0], CurBody().pos[1], CurBody().pos[2], TestJoinerPlayer(), Life(), MaxLife(), CurBody().down); // (coop-seat3r2: the joiner by its number)
 
     // coop-party: where the partner's cloth (Goro's cape) hangs, for the party tests.
     for (int i = 0; CurBody().chara != nullptr && CurBody().chara->cloth != nullptr && i < 8 && CurBody().chara->cloth[i] != nullptr; i++) {

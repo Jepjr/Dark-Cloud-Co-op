@@ -2575,8 +2575,15 @@ void BagDump(const char *label) {
     std::string line;
     char        part[64];
 
-    // sixlint: a test dump's pair (BagDump: the pair's two bags)
-    for (int player = 1; player <= 2; player++) {
+    // BagDump: player 1's pack, then each joiner's own bag whose copy plays or that was used (coop-seat3r2: players 1-2's alone, a joiner
+    // at seat 3's bag was never in it)
+    for (const coop::PlayerNum p : coop::Players()) {
+        const int player = p.n();
+
+        if (const coop::P2Bag *own = coop::OwnBagOf(player); own != nullptr && !own->seeded && !NetplayCopyPlays(p)) {
+            continue;
+        }
+
         const ITEM_PACK    *pack = PackOf(party, player);
         const std::int32_t *vols = BagHolding(player) != nullptr ? BagHolding(player)->active_item_vol : party->active_item_vol;
 
@@ -7148,7 +7155,7 @@ static void BoardForTest(std::int64_t tick) {
         }
         std::fprintf(stderr, "worlds: test: player 1's copy alone sets Norune's request count to 7 at link tick %lld\n", (long long) tick);
     }
-    if (open_at < 0 || state == 2 || SaveData == nullptr || coop::LinkedAs().n() != who) {
+    if (open_at < 0 || state == 2 || SaveData == nullptr || coop::LinkedAs().n() != TestSeatOf(who)) { // (coop-seat3r2: at this run's seats)
         return;
     }
     const auto said = [](const char *what, std::int64_t at) {
@@ -10281,7 +10288,9 @@ bool CoopWorldsStayDeferred() {
 // stood, unstepped (the world held: its pose as it was at the split), till her close's stay makes it the player.
 // DC_WORLDS_MUTATE=become_under_stay (twin, with the change below): her member made the game's player at his place, as before.
 bool CoopWorldsStayKeepsBody() {
-    const coop::Partner &two = coop::g_bodies[coop::PlayerSlot(2)]; // (R3 lane D, Jep 11-28: her own body, slot 1, as always read)
+    // (R3 lane D, Jep 11-28: her own body. coop-seat3r2: this copy's own player's, as the stay's (StayOnFloorNow's scope); it read player
+    // 2's slot by number, and a player 3 left on the floor under her menu had her body hidden. DC_COOP_MUTATE=stay_body_two (twin): slot 1.)
+    const coop::Partner &two = coop::g_bodies[coop::OwnPlayer().joiner() && !Mutated("stay_body_two") ? coop::OwnPlayer().get().slot() : coop::PlayerSlot(2)];
 
     return g_stay.on && JoinerSide() && mode == GAME_MODE_DUNGEON && !NetplayLinkUp() && two.chara != nullptr && two.loaded_chara == g_stay.chara &&
            !Mutated("become_under_stay");
@@ -11183,7 +11192,7 @@ void CallTick() {
             int       asker = 0;
             long long tick = -1;
 
-            if (std::sscanf(at, "%d:%lld", &asker, &tick) == 2 && tick == g_state.tick) {
+            if (std::sscanf(at, "%d:%lld", &asker, &tick) == 2 && tick == g_state.tick && (asker = TestSeatOf(asker)) > 0) {
                 std::fprintf(stderr, "worlds: test: the cave's door refuses player %d at link tick %lld\n", asker, tick);
                 doorgate::Refuse(asker, -1, true, 0);
             }
@@ -12479,7 +12488,7 @@ static void TestQuestApart() {
     static const bool linked = TestEnvOn("DC_QUEST_TEST_STAGE_LINKED");
     const bool        when = linked ? !g_state.apart && NetplayLinkUp() && NetplayStateFileLoaded() : g_state.apart && !NetplayCatchUnderWay();
 
-    if (spec == nullptr || done || !when || std::sscanf(spec, "%d:%63[^:]:%63s", &who, quest, stage) != 3 || Self() != who || ++ticks < 30) {
+    if (spec == nullptr || done || !when || std::sscanf(spec, "%d:%63[^:]:%63s", &who, quest, stage) != 3 || Self() != TestSeatOf(who) || ++ticks < 30) {
         return;
     }
     done = true;
@@ -16307,11 +16316,17 @@ static int GroupWayIn(int event_no, int starter) {
     return 0;
 }
 
+// coop-seat3r2: the town event's starter, players 1-6 (a walker's own cave door: WalkerDoor's CoopWorldsTownEventBy(player)); it read 2 or
+// else 1, so a player 3's walk in was player 1's. DC_COOP_MUTATE=town_exits_two_only (twin): 2 or 1, as before.
+static int TownStarter() {
+    return g_town_starter >= 1 && g_town_starter <= coop::kMaxPlayers && !CoopMutateHas("town_exits_two_only") ? g_town_starter : g_town_starter == 2 ? 2 : 1;
+}
+
 bool CoopWorldsDungeonEventAlone(const void *program, int event_no) {
     // coop-doorgate: the cave door's event, the Cross or Square that would take its player in (its reach alone runs on: the "!").
     if (int flag = -1; program != nullptr && event_no > 0 && mode == GAME_MODE_EDIT && EdInteriorFlag == 0 && coop::TownDoorShutMessage(program, event_no, &flag) >= 0 &&
                        (EdPadDown(0x40, 1) != 0 || EdPadDown(0x80, 1) != 0) && IntoDungeonOnly(program, event_no) &&
-                       CoopWorldsCaveDoorRefused(g_state.apart ? Self() : (g_town_starter == 2 ? 2 : 1))) {
+                       CoopWorldsCaveDoorRefused(g_state.apart ? Self() : TownStarter())) {
         g_town_starter = 1;
         return false;
     }
@@ -16345,7 +16360,7 @@ bool CoopWorldsDungeonEventAlone(const void *program, int event_no) {
         // pad goes back to Toan now, not kHerPadStart ticks on: her next Cross (her walk in holds her pad) was his, and his
         // walk standing at the mayor's door opened it (EdMoveChara's door point reads the game pad's Cross). DC_WORLDS_MUTATE=
         // cave_pad_kept (twin): the pad hers until "her event never ran", as before.
-        if (cross && CoopTownCaveCross(g_town_starter == 2 ? 2 : 1, open)) {
+        if (cross && CoopTownCaveCross(TownStarter(), open)) {
             if (g_her_pad.on && !Mutated("cave_pad_kept")) {
                 HerPadBack(open ? "her Cross at the cave door walks her in, no event" : "her Cross at the shut cave door is her note, no event");
             }
@@ -16366,7 +16381,7 @@ bool CoopWorldsDungeonEventAlone(const void *program, int event_no) {
         }
     }
 
-    const int starter = g_town_starter == 2 ? 2 : 1;
+    const int starter = TownStarter();
 
     // coop-six6 (C3, the group's floor entry; Jep via the coordinator 11-23: "a group of 3+ that votes to enter the cave goes in together,
     // player 3 included"): with two or more others of the group in the town, the way into a dungeon is a story start's ready check (every
@@ -16379,7 +16394,7 @@ bool CoopWorldsDungeonEventAlone(const void *program, int event_no) {
     if (!CoopWorldsSplitForEvent(starter)) {
         return false;
     }
-    if (starter == 2) {
+    if (starter >= 2) {
         float at[3] = {};
 
         coop::TownPlacePlayerAtPartner(at); // her copy's Toan is hers from the split, where she stood
@@ -18049,7 +18064,7 @@ bool CoopWorldsTestLeaveBuilding() {
 
     if (!by_read) {
         by_read = true;
-        if (const char *v = std::getenv("DC_WORLDS_TEST_LEAVE_BY"); v != nullptr && std::sscanf(v, "%d:%d:%d", &by_player, &by_after, &by_then) != 3) {
+        if (const char *v = std::getenv("DC_WORLDS_TEST_LEAVE_BY"); v != nullptr && std::sscanf(v, "%d:%d:%d", &by_player, &by_after, &by_then) != 3 || (by_player = TestSeatOf(by_player)) < 0) {
             by_player = 0;
         }
     }

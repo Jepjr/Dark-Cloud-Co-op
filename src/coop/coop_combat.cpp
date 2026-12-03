@@ -419,7 +419,7 @@ bool LockPoint(float *out) {
 
 void ReleaseLock(const char *why) {
     if (CurCombat().lock >= 0) {
-        std::printf("coop: P2 lock on monster %d %s\n", CurCombat().lock, why);
+        std::printf("coop: P%d lock on monster %d %s\n", CurSlot() + 1, CurCombat().lock, why);
     }
 
     CurCombat().lock = -1;
@@ -486,9 +486,9 @@ void HerLockCircle() {
         CurCombat().lock_shift_rot = count;
         CurCombat().lock_cursor = 8.0f; // coop-lockon1118: as SetNearLockOnTarget sets targetCursorCnt for a new target
         SndSePlay(SE_LOCK_ON, -1, 0);
-        std::printf("coop: P2 locked on monster %d\n", ready);
+        std::printf("coop: P%d locked on monster %d\n", CurSlot() + 1, ready);
     }
-    std::fprintf(stderr, "coop: player 2's Circle: lock %d (%d to lock in front of her) at link tick %lld\n", CurCombat().lock, count,
+    std::fprintf(stderr, "coop: player %d's Circle: lock %d (%d to lock in front of her) at link tick %lld\n", CurSlot() + 1, CurCombat().lock, count,
                  (long long) NetplayLinkTick());
 }
 
@@ -507,7 +507,7 @@ int HerLockShift(int from) {
     if (CurCombat().lock != was) {
         CurCombat().lock_cursor = 8.0f; // coop-lockon1118: a new target's cursor, as SetNearLockOnTarget's
     }
-    std::fprintf(stderr, "coop: player 2's lock-on order at her L1: %d %d %d %d (from %d, held %d) at link tick %lld\n", order[0], order[1], order[2], order[3],
+    std::fprintf(stderr, "coop: player %d's lock-on order at her L1: %d %d %d %d (from %d, held %d) at link tick %lld\n", CurSlot() + 1, order[0], order[1], order[2], order[3],
                  from, was, (long long) NetplayLinkTick());
     return count;
 }
@@ -521,7 +521,7 @@ void HerLockL1() {
         CurCombat().lock_shift_rot = HerLockShift(CurCombat().lock_shift_no);
     }
     SndSePlay(SE_LOCK_ON, -1, 0);
-    std::fprintf(stderr, "coop: player 2's L1: lock %d (place %d of %d) at link tick %lld\n", CurCombat().lock, CurCombat().lock_shift_no, CurCombat().lock_shift_rot,
+    std::fprintf(stderr, "coop: player %d's L1: lock %d (place %d of %d) at link tick %lld\n", CurSlot() + 1, CurCombat().lock, CurCombat().lock_shift_no, CurCombat().lock_shift_rot,
                  (long long) NetplayLinkTick());
 }
 
@@ -724,7 +724,7 @@ void StepHerLock() {
         SndSePlay(MENU_SOUND_REFUSE, -1, 0);
         CurCombat().lock_shift_no = 0;
         CurCombat().lock_shift_rot = 0;
-        std::fprintf(stderr, "coop: player 2's lock on monster %d slipped away at link tick %lld\n", CurCombat().lock, (long long) NetplayLinkTick());
+        std::fprintf(stderr, "coop: player %d's lock on monster %d slipped away at link tick %lld\n", CurSlot() + 1, CurCombat().lock, (long long) NetplayLinkTick());
         ReleaseLock("lost");
     }
 }
@@ -871,7 +871,7 @@ void Land(Throw &thrown) {
             break;
     }
 
-    std::printf("coop: P2 throw of item %d landed at (%.0f %.0f %.0f)\n", thrown.item, thrown.pos[0], thrown.pos[1], thrown.pos[2]);
+    std::printf("coop: P%d throw of item %d landed at (%.0f %.0f %.0f)\n", CurSlot() + 1, thrown.item, thrown.pos[0], thrown.pos[1], thrown.pos[2]);
     thrown.life = 0;
     CurCombat().throws_landed++;
 }
@@ -1150,7 +1150,7 @@ void UseItem(int item, bool quick = false) {
         Refuse(quick);
 
         if (CoopDebug()) {
-            std::printf("coop-debug: P2 item %d refused (%d in the pack, wait %d)\n", item, item < 0 ? 0 : ItemCount(item), CurCombat().item_wait);
+            std::printf("coop-debug: P%d item %d refused (%d in the pack, wait %d)\n", CurSlot() + 1, item, item < 0 ? 0 : ItemCount(item), CurCombat().item_wait);
         }
 
         return;
@@ -1207,7 +1207,7 @@ void UseItem(int item, bool quick = false) {
 
         if (!used) {
             Refuse(quick);
-            std::printf("coop: P2 item %d refused: nothing to cure\n", item);
+            std::printf("coop: P%d item %d refused: nothing to cure\n", CurSlot() + 1, item);
             return;
         }
 
@@ -1222,7 +1222,7 @@ void UseItem(int item, bool quick = false) {
         // Repair Powder mends the partner's weapon to full, as the weapon menu's does a member's.
         if (weapon == nullptr || weapon->durability_f >= (float) weapon->durability) {
             Refuse(quick);
-            std::printf("coop: P2 item %d refused: the weapon needs no repair\n", item);
+            std::printf("coop: P%d item %d refused: the weapon needs no repair\n", CurSlot() + 1, item);
             return;
         }
 
@@ -1234,7 +1234,7 @@ void UseItem(int item, bool quick = false) {
         // usedActiveItem's rule (checkItemUsed): no drink while the gauge is within 0.2 of full.
         if (!(0.2f + UserStatus->water_now[chara] < UserStatus->water_max[chara])) {
             Refuse(quick);
-            std::printf("coop: P2 item %d refused at full water\n", item);
+            std::printf("coop: P%d item %d refused at full water\n", CurSlot() + 1, item);
             return;
         }
 
@@ -1243,7 +1243,7 @@ void UseItem(int item, bool quick = false) {
     } else if (use == ITEM_USE_HEAL) {
         if (Life() >= MaxLife()) {
             Refuse(quick);
-            std::printf("coop: P2 item %d refused at full life\n", item);
+            std::printf("coop: P%d item %d refused at full life\n", CurSlot() + 1, item);
             return;
         }
 
@@ -1259,7 +1259,7 @@ void UseItem(int item, bool quick = false) {
 
     SpendItem(item);
     CurCombat().item_wait = 30;
-    std::printf("coop: P2 used item %d (%s), %d left, life %d/%d\n", item,
+    std::printf("coop: P%d used item %d (%s), %d left, life %d/%d\n", CurSlot() + 1, item,
                 use == ITEM_USE_HEAL     ? "heal"
                 : use == ITEM_USE_DRINK  ? "drink"
                 : use == ITEM_USE_REPAIR ? "repair"
@@ -1526,7 +1526,7 @@ void Equip(int slot) {
     if (!Mutated("weaponzone") &&
         (UserStatus->res_limit_zone_current == RES_LIMIT_ZONE_NO_WEAPON_CHANGE || (UserStatus->ailments[chara] & AILMENT_CURSE) != 0)) {
         SndSePlay(MENU_SOUND_REFUSE, -1, 0);
-        std::printf("coop: P2's weapon change refused (zone %d, ailments %#x)\n", (int) UserStatus->res_limit_zone_current,
+        std::printf("coop: P%d's weapon change refused (zone %d, ailments %#x)\n", CurSlot() + 1, (int) UserStatus->res_limit_zone_current,
                     (unsigned) UserStatus->ailments[chara]);
         return;
     }
@@ -1546,7 +1546,7 @@ void Equip(int slot) {
     CurCombat().held_item = UserStatus->chara_weapons[chara][slot].item_no;
     CurCombat().held_slot = slot;
 
-    std::printf("coop: P2 weapon slot %d (item %d, attack %d)%s\n", slot, UserStatus->chara_weapons[chara][slot].item_no, Damage(),
+    std::printf("coop: P%d weapon slot %d (item %d, attack %d)%s\n", CurSlot() + 1, slot, UserStatus->chara_weapons[chara][slot].item_no, Damage(),
                 shown ? "" : ", hand model unchanged");
 }
 
@@ -1640,13 +1640,13 @@ void StepCharge() {
     if (CurCombat().charge_level == 0 && CurCombat().charge_ticks >= kChargeLevel1) {
         CurCombat().charge_level = 1;
         SndSePlay(SE_LOCK_ON, -1, 0);
-        std::printf("coop: P2 charge level 1\n");
+        std::printf("coop: P%d charge level 1\n", CurSlot() + 1);
     }
 
     if (CurCombat().charge_level == 1 && CurCombat().charge_ticks >= kChargeLevel2 && UserStatus->skill_owned[chara] != 0) {
         CurCombat().charge_level = 2;
         SndSePlay(SE_LOCK_ON, -1, 0);
-        std::printf("coop: P2 charge level 2\n");
+        std::printf("coop: P%d charge level 2\n", CurSlot() + 1);
     }
 
     // A swing without a charge motion of its own waits on its last frame.
@@ -1669,14 +1669,14 @@ void StepCharge() {
         MarkHit(NowColData->Set(CurBody().pos, Damage(), 1, kWaveRadius, 0.0f, 2, 2, 0, 0), HitKind::Special);
         CurCombat().waves++;
         CurCombat().last_wave_damage = Damage();
-        std::printf("coop: P2 charge wave, %d damage\n", Damage());
+        std::printf("coop: P%d charge wave, %d damage\n", CurSlot() + 1, Damage());
     }
 
     if (CurCombat().charge_level > 0) {
         // A charged release wears the weapon as ToanKey_Play's does (2.0, or 3.0 at the second level).
         PartnerWeaponWear(CurCombat().charge_level >= 2 ? 3.0f : 2.0f, 0);
         CurCombat().charges++;
-        std::printf("coop: P2 charged release %d, level %d, %d damage\n", CurCombat().charges, CurCombat().charge_level, Damage());
+        std::printf("coop: P%d charged release %d, level %d, %d damage\n", CurSlot() + 1, CurCombat().charges, CurCombat().charge_level, Damage());
     }
 
     if (chara == CHARA_RUBY && HasMotion(kRubyChargedCast)) {
@@ -2235,7 +2235,7 @@ void StepKills() {
 
         CurCombat().kills++;
         CurCombat().last_kill_exp = no_exp ? 0 : exp;
-        std::printf("coop: P2 killed monster %d: weapon %d ABS +%d -> %d\n", i, weapon->item_no, no_exp ? 0 : exp, weapon->experience);
+        std::printf("coop: P%d killed monster %d: weapon %d ABS +%d -> %d\n", CurSlot() + 1, i, weapon->item_no, no_exp ? 0 : exp, weapon->experience);
     }
 }
 
@@ -2371,7 +2371,7 @@ void StartChainStage(const MeleeRule &rule, int stage) {
 
 void EndMelee() {
     if (CurCombat().chain_hits > 1) {
-        std::printf("coop: P2 combo of %d hits (member %d)\n", CurCombat().chain_hits, CurBody().loaded_chara);
+        std::printf("coop: P%d combo of %d hits (member %d)\n", CurSlot() + 1, CurCombat().chain_hits, CurBody().loaded_chara);
     }
 
     CurCombat().last_chain = CurCombat().chain_hits;
@@ -2498,14 +2498,14 @@ void StepMeleeCharge(const MeleeRule &rule) {
     if (CurCombat().charge_level == 0 && CurCombat().charge_ticks >= rule.level1) {
         CurCombat().charge_level = 1;
         SndSePlay(SE_LOCK_ON, -1, 0); // present: everyone (her charge level, as StepCharge's: a fight sound on every screen)
-        std::printf("coop: P2 charge level 1\n");
+        std::printf("coop: P%d charge level 1\n", CurSlot() + 1);
         MeleeChargeGlow(chara, 1);
     }
 
     if (CurCombat().charge_level == 1 && CurCombat().charge_ticks >= kChargeLevel2 && UserStatus->skill_owned[chara] != 0) {
         CurCombat().charge_level = 2;
         SndSePlay(SE_LOCK_ON, -1, 0); // present: everyone (her charge level, as StepCharge's: a fight sound on every screen)
-        std::printf("coop: P2 charge level 2\n");
+        std::printf("coop: P%d charge level 2\n", CurSlot() + 1);
         MeleeChargeGlow(chara, 2);
     }
 
@@ -2540,12 +2540,12 @@ void StepMeleeCharge(const MeleeRule &rule) {
         MarkHit(NowColData->Set(CurBody().pos, Damage(), 1, kWaveRadius, 0.0f, 2, 2, 0, 0), HitKind::Special);
         CurCombat().waves++;
         CurCombat().last_wave_damage = Damage();
-        std::printf("coop: P2 charge wave, %d damage\n", Damage());
+        std::printf("coop: P%d charge wave, %d damage\n", CurSlot() + 1, Damage());
     }
 
     PartnerWeaponWear(CurCombat().charge_level >= 2 ? 3.0f : 2.0f, 0);
     CurCombat().charges++;
-    std::printf("coop: P2 charged release %d, level %d, %d damage\n", CurCombat().charges, CurCombat().charge_level, Damage());
+    std::printf("coop: P%d charged release %d, level %d, %d damage\n", CurSlot() + 1, CurCombat().charges, CurCombat().charge_level, Damage());
 
     if (rule.spend_at_release && !GaugeHold()) {
         CurCombat().gauge = 0.0f; // coop-comboaudio: GoroKey_Play's smash empties it (charakey.cpp:1085)
@@ -2809,7 +2809,7 @@ void Shoot() {
             sceVu0CopyVector(shot.pos, retail);
         }
         if (has_eye_start || TestEnvOn("DC_COOP_TEST_P2_EYE")) { // (x-p2-eye: the start against retail's aimed start)
-            std::fprintf(stderr, "coop: test: p2 shot starts at (%.2f %.2f %.2f), retail's aimed start (%.2f %.2f %.2f), her feet (%.2f %.2f %.2f), %s, link tick %lld\n",
+            std::fprintf(stderr, "coop: test: p%d shot starts at (%.2f %.2f %.2f), retail's aimed start (%.2f %.2f %.2f), her feet (%.2f %.2f %.2f), %s, link tick %lld\n", CurSlot() + 1,
                          shot.pos[0], shot.pos[1], shot.pos[2], retail[0], retail[1], retail[2], CurBody().pos[0], CurBody().pos[1], CurBody().pos[2],
                          eye_start ? "her view's hand" : "her body", (long long) NetplayLinkTick());
         }
@@ -2918,7 +2918,7 @@ void StepAttack() {
 
     if (last && !CurBody().attack_hit && (time >= blow_at || CurBody().attack_ticks >= kAttackTicks / 2)) {
         if (clock != partner || TestEnvOn("DC_COOP_TEST_P2_EYE")) {
-            std::fprintf(stderr, "coop: test: p2 shot released at link tick %lld, attack tick %d, %s clock motion %d time %.2f (%d-%d)\n",
+            std::fprintf(stderr, "coop: test: p%d shot released at link tick %lld, attack tick %d, %s clock motion %d time %.2f (%d-%d)\n", CurSlot() + 1,
                          (long long) NetplayLinkTick(), CurBody().attack_ticks, clock != partner ? "her view's hand" : "her body",
                          CurBody().attack_motion, time, (int) info.start, (int) info.end);
         }
@@ -3024,7 +3024,7 @@ void StepShots() {
             if (struck == SHOT_COLLISION_MONSTER) {
                 CoopPartnerSound(SE_MONSTER_HIT, shot.pos, kCoopSoundHit);
                 CurCombat().shots_hit++;
-                std::printf("coop: P2 shot hit a monster for %d\n", shot.damage);
+                std::printf("coop: P%d shot hit a monster for %d\n", CurSlot() + 1, shot.damage);
             }
         }
 
@@ -3113,7 +3113,7 @@ void TakeHits() {
         CurCombat().blocks++;
         CurCombat().guard = 0;
         CoopPartnerSound(SE_HIT_BLOCKED, CurBody().pos, kCoopSoundHit);
-        std::fprintf(stderr, "coop-p2hurt2: player 2 blocked a heavy hit (kind %d)\n", hit->kind);
+        std::fprintf(stderr, "coop-p2hurt2: player %d blocked a heavy hit (kind %d)\n", CurSlot() + 1, hit->kind);
         return;
     }
 
@@ -3254,7 +3254,7 @@ void BeginHurt(int hurt, int kind) {
     CurCombat().hurts++;
     PlayMotion(hurt, 2);
     CurBody().chara->motion_type.state.time = (float) CurBody().chara->motion_type.motion_info[hurt].start;
-    std::fprintf(stderr, "coop-p2hurt: P2 hurt motion %d (hit kind %d), knock-back (%.2f %.2f)\n", hurt, kind, CurCombat().blow[0],
+    std::fprintf(stderr, "coop-p2hurt: P%d hurt motion %d (hit kind %d), knock-back (%.2f %.2f)\n", CurSlot() + 1, hurt, kind, CurCombat().blow[0],
                 CurCombat().blow[2]);
 }
 
@@ -3298,7 +3298,7 @@ bool StepHurt() {
 
     // Over two frames before its end, as DunMoveChara ends action_on 5/4; something else playing (a swap, a down) ends it too.
     if (CurBody().down > 0 || CurBody().motion != CurCombat().hurt || (time >= info.end - 2.0f && time <= info.end)) {
-        std::fprintf(stderr, "coop-p2hurt: P2 hurt motion %d over (time %.1f of %.1f)\n", CurCombat().hurt, time, (float) info.end);
+        std::fprintf(stderr, "coop-p2hurt: P%d hurt motion %d over (time %.1f of %.1f)\n", CurSlot() + 1, CurCombat().hurt, time, (float) info.end);
         if (CurBody().down == 0 && CurBody().motion == CurCombat().hurt) {
             PlayMotion(0, 0);
         }
@@ -3481,7 +3481,7 @@ bool PartnerWeaponHold(bool hold) {
     weapon->motion_flags = 0;
     weapon->motion_speed = -1.0f;
     CurBody().held_out = hold;
-    std::fprintf(stderr, "coop: P2 %s at link tick %lld\n", hold ? "holds her weapon out in her view's hand" : "has her weapon back in her body's hand",
+    std::fprintf(stderr, "coop: P%d %s at link tick %lld\n", CurSlot() + 1, hold ? "holds her weapon out in her view's hand" : "has her weapon back in her body's hand",
                  (long long) NetplayLinkTick());
     return true;
 }
@@ -3555,7 +3555,7 @@ void PartnerHandStep() {
         if (eff != nullptr) {
             eff->GetWorldPosition(tip, offset);
         }
-        std::fprintf(stderr, "coop: test: p2 hand pose: link tick %lld motion %d state %d time %.1f yaw %.2f pitch %.2f, from her eye: root (%.2f %.2f %.2f) pati1 (%.2f %.2f %.2f) eff30 (%.2f %.2f %.2f)\n",
+        std::fprintf(stderr, "coop: test: p%d hand pose: link tick %lld motion %d state %d time %.1f yaw %.2f pitch %.2f, from her eye: root (%.2f %.2f %.2f) pati1 (%.2f %.2f %.2f) eff30 (%.2f %.2f %.2f)\n", CurSlot() + 1,
                      (long long) NetplayLinkTick(), hand->motion_no, hand->motion_state, hand->motion_type.state.time, CurCombat().aim_yaw, CurCombat().aim_pitch,
                      root[0] - eye[0], root[1] - eye[1], root[2] - eye[2], grip[0] - eye[0], grip[1] - eye[1], grip[2] - eye[2], tip[0] - eye[0],
                      tip[1] - eye[1], tip[2] - eye[2]);
@@ -4188,7 +4188,7 @@ void StepThirst() {
 
     if ((held != CurCombat().held_item || slot != CurCombat().held_slot) && chara == CurCombat().chara) {
         if (CurCombat().held_item != -2 && !Mutated("stale")) {
-            std::printf("coop: P2's weapon is now %d (slot %d): hand model %s\n", held, slot, ReloadWeapon() ? "reloaded" : "unchanged");
+            std::printf("coop: P%d's weapon is now %d (slot %d): hand model %s\n", CurSlot() + 1, held, slot, ReloadWeapon() ? "reloaded" : "unchanged");
             CurCombat().reloads++;
         }
 
@@ -4220,7 +4220,7 @@ void StepThirst() {
             int life = std::max(0, Life() - std::max(1, damage));
 
             SetLife(life);
-            std::printf("coop: P2 poison costs %d, life %d/%d (clock %lld)\n", std::max(1, damage), life, MaxLife(),
+            std::printf("coop: P%d poison costs %d, life %d/%d (clock %lld)\n", CurSlot() + 1, std::max(1, damage), life, MaxLife(),
                         (long long) NetplayTestPressClock());
 
             // coop-p2hurt: the bite shows its number over her, as BtStatusErrStep shows the player's; at no life she lies
@@ -4301,7 +4301,7 @@ void StepThirst() {
         int life = std::max(0, Life() - 1);
 
         SetLife(life);
-        std::printf("coop: P2 thirst costs a point of life, %d/%d\n", life, MaxLife());
+        std::printf("coop: P%d thirst costs a point of life, %d/%d\n", CurSlot() + 1, life, MaxLife());
 
         if (life <= 0) {
             PartnerFalls("thirst");

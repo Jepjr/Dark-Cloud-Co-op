@@ -3266,16 +3266,16 @@ bool InteractItem() {
 // DC_COOP_KEYDOOR=script (test hook): a gate's lock is treated as any other slot (her pick answers its script).
 namespace {
 
-// coop-six6: whose picker or door run a line names: player 1's, the partner's (player 2, as the tests have always read it), players 3-6
-// by number (their pickers and key doors run as hers now).
+// coop-six6: whose picker or door run a line names, every player by number (coop-seat3r2: player 2's too, read alike at any --seat);
+// players 3-6's pickers and key doors run as hers.
 const char *PickerName(int player) {
-    static const char *const kNames[] = {"player 1's", "partner's", "player 3's", "player 4's", "player 5's", "player 6's"};
-    return player >= 1 && player <= kMaxPlayers ? kNames[player - 1] : "partner's";
+    static const char *const kNames[] = {"player 1's", "player 2's", "player 3's", "player 4's", "player 5's", "player 6's"};
+    return player >= 1 && player <= kMaxPlayers ? kNames[player - 1] : "a player's";
 }
 
 const char *PickerWho(int player) {
-    static const char *const kNames[] = {"player 1", "partner", "player 3", "player 4", "player 5", "player 6"};
-    return player >= 1 && player <= kMaxPlayers ? kNames[player - 1] : "partner";
+    static const char *const kNames[] = {"player 1", "player 2", "player 3", "player 4", "player 5", "player 6"};
+    return player >= 1 && player <= kMaxPlayers ? kNames[player - 1] : "a player"; // (coop-seat3r2: player 2 by number too)
 }
 
 struct PickEntry {
@@ -5697,7 +5697,8 @@ void BoneDoorTest() {
     static const int  self_at = TestEnvInt("DC_COOP_BONEDOOR_SELF", -1);
     static const int  who_env = TestEnvPlayer("DC_COOP_BONEDOOR_WHO", 0);
     // (coop-p12sweep3: DC_COOP_BONEDOOR_AWAY_BY=P, the player who leaves, any 1-6; by default the pair's other one, as before)
-    static const int  away_by = TestEnvPlayer("DC_COOP_BONEDOOR_AWAY_BY", coop::OtherOf(who_env)); // sixlint: a test hook's default (the pair's other)
+    // (coop-seat3r2: by default the two-copy test's other player, 1 or the joiner at its seat: the pair's other named "player 0" at --seat 3)
+    static const int  away_by = TestEnvPlayer("DC_COOP_BONEDOOR_AWAY_BY", who_env == 1 ? TestJoinerPlayer() : 1);
     static long long  local = -1;
     static bool       away_sent = false;
 
@@ -5796,6 +5797,8 @@ void BoneDoorTest() {
                 CharaMain.SetPosition(door->pos);
                 sceVu0CopyVector(CharaMain.pos, door->pos);
             } else {
+                BodyScope body(BodySlotOf(who_env)); // (coop-seat3r2: its own body at its seat; the scope's before)
+
                 sceVu0CopyVector(CurBody().pos, door->pos);
             }
             std::fprintf(stderr, "coop-debug: bonedoor: clock %lld: player %d on event %s before the split\n", (long long) clock, who_env, door->event->name);
@@ -5807,7 +5810,9 @@ void BoneDoorTest() {
 
     if (clock == at && door != nullptr && !who_done && steps_here) {
 
-        if (who == 2 && !own_game) { // sixlint: the bone door test hook's user, player 1 or 2
+        if (who >= 2 && !own_game) { // (coop-seat3r2: players 2-6 their own bodies; "== 2" put player 1 on the door at --seat 3)
+            BodyScope body(BodySlotOf(who));
+
             sceVu0CopyVector(CurBody().pos, door->pos);
         } else {
             CharaMain.SetPosition(door->pos);
@@ -5818,6 +5823,8 @@ void BoneDoorTest() {
         std::fprintf(stderr, "coop-debug: bonedoor: clock %lld: key %d in the ring, player %d on event %s\n", (long long) clock, key,
                      who >= 1 || Mutated("bonedoor_who_raw") ? who : 1, door->event->name);
     } else if (clock == at + 50 && door != nullptr && !lock && who == 0) {
+        BodyScope body(BodySlotOf(TestJoinerPlayer())); // (coop-seat3r2: the test's joiner at its seat)
+
         sceVu0CopyVector(CurBody().pos, door->pos);
         std::fprintf(stderr, "coop-debug: bonedoor: clock %lld: partner on event %s\n", (long long) clock, door->event->name);
     }
@@ -6021,8 +6028,8 @@ void BoneDoorTest() {
             BodyScope    two(PlayerSlot(TestJoinerPlayer())); // (coop-onepath S6: the test's joiner at its seat; player 2 by number before)
             const float *p2 = ScopeIsResident() ? CharaMain.pos : CurBody().pos;
 
-            std::fprintf(stderr, "coop-debug: bonedoor: clock %lld places: task %d p1 (%.0f %.0f) p2 (%.0f %.0f) half %d\n", (long long) clock, (int) gameTask,
-                         CharaMain.pos[0], CharaMain.pos[2], p2[0], p2[2], (int) BtUraDongeon);
+            std::fprintf(stderr, "coop-debug: bonedoor: clock %lld places: task %d p1 (%.0f %.0f) p%d (%.0f %.0f) half %d\n", (long long) clock, (int) gameTask,
+                         CharaMain.pos[0], CharaMain.pos[2], TestJoinerPlayer(), p2[0], p2[2], (int) BtUraDongeon);
         }
     }
 
@@ -7680,7 +7687,7 @@ void DrawOneKeyPick(int player) {
     constexpr int       kTop = 150;
     const float         kCentre = kLeft + 100.0f;
 
-    if (!g_pick.open && DrawTextInGameWindow(player + 1, player, local, g_pick.note, 1, -1)) { // coop-keylook: the game's window
+    if (!g_pick.open && DrawTextInGameWindow(Mutated("textwin_four") ? player + 1 : kMaxPlayers + player - 1, player, local, g_pick.note, 1, -1)) { // coop-keylook: the game's window
         return;
     }
     if (!g_pick.open) {
@@ -7842,7 +7849,7 @@ void DrawPartnerMarkAt(CFrame *mark, const float *at, bool drawn, int player) {
     const bool  seat = slot >= 2; // (coop-six6: players 3-6's marks keep their own log window, their own line)
     int        &frames = seat ? g_seat_mark_frames[slot] : g_mark_frames;
     int        &shown = seat ? g_seat_mark_shown[slot] : g_mark_shown;
-    static int screen_at[2] = {-1, -1};
+    static int screen_at[kMaxPlayers][2] = {}; // (coop-seat3r2: each player's own; one pair of numbers for all before)
 
     if (drawn && mark != nullptr && InteractMarkShown("partner")) { // (coop-gapmark: none in this copy's player's own scene)
         float point[4] = {at[0], at[1], at[2], 1.0f};
@@ -7852,10 +7859,10 @@ void DrawPartnerMarkAt(CFrame *mark, const float *at, bool drawn, int player) {
         mark->attr.billboard = 2;
         MGDraw(mark);
         shown++;
-        screen_at[0] = screen_at[1] = -1;
+        screen_at[slot][0] = screen_at[slot][1] = -1;
         if (MGRotTransPers(screen, point, 0) != 0) {
-            screen_at[0] = (screen[0] - 0x6C00) >> 4;
-            screen_at[1] = ((screen[1] - GS_Y_OFFSET) >> 4) * 2;
+            screen_at[slot][0] = (screen[0] - 0x6C00) >> 4;
+            screen_at[slot][1] = ((screen[1] - GS_Y_OFFSET) >> 4) * 2;
         }
     }
 
@@ -7863,13 +7870,11 @@ void DrawPartnerMarkAt(CFrame *mark, const float *at, bool drawn, int player) {
         return;
     }
 
-    if (seat) {
-        std::fprintf(stderr, "coop-marks: player %d's mark drawn %d/60 frames, copy of p%d, at link tick %lld\n", player, shown, coop::LinkPlayer().n(),
-                     (long long) NetplayLinkTick());
-    } else {
-        std::fprintf(stderr, "coop-p2marks: her mark drawn %d/60 frames, copy of p%d, at (%d %d) clock %lld\n", shown, TestJoinerCopy() ? TestJoinerPlayer() : 1,
-                     shown ? screen_at[0] : -1, shown ? screen_at[1] : -1, (long long) NetplayTestPressClock());
-    }
+    // (coop-seat3r2: one line for every player, by number; player 2's was its own "coop-p2marks: her mark ..." and players 3-6's had no
+    // screen place, so a --seat run's row read nothing)
+    std::fprintf(stderr, "coop-marks: player %d's mark drawn %d/60 frames, copy of p%d, at link tick %lld, screen (%d %d) clock %lld\n", player, shown,
+                 coop::LinkPlayer().n(), (long long) NetplayLinkTick(), shown ? screen_at[slot][0] : -1, shown ? screen_at[slot][1] : -1,
+                 (long long) NetplayTestPressClock());
     frames = shown = 0;
 }
 

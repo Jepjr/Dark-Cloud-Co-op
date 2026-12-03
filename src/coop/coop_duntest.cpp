@@ -1040,16 +1040,17 @@ std::string State() {
     // (R3 S11, Jep 11-29: the pair partner the game's player, a joiner's copy apart: its member and state are the globals', its slot no body)
     const bool         resident = ScopeIsResident();
     int                p2 = resident ? p1 : CurBody().loaded_chara;
+    const int          j = TestJoinerPlayer(); // (coop-seat3r2: the pair partner's fields by its number, "p2" or its seat's: read alike at any --seat)
 
     // (coop-gatekeyrows: ring, the party's key ring wherever this copy keeps it; since coop-worldkeys a picked-up gate key goes
     // there, in neither player's bag, so the pack's count never moved for it)
     std::snprintf(text, sizeof text,
-                  "task %d floor %d/%d %s; gold p1 %d p2 %d; item %d pack %d bag %d ring %d; map %d crystal %d; lock %d; water p1 %.0f p2 %.0f; hp p1 %d p2 %d; "
+                  "task %d floor %d/%d %s; gold p1 %d p%d %d; item %d pack %d bag %d ring %d; map %d crystal %d; lock %d; water p1 %.0f p%d %.0f; hp p1 %d p%d %d; "
                   "busy %d down %d; apart %d; sysmes %d dngmes %d",
-                  (int) gameTask, selectMapNo, (int) UserStatus->cur_floor, object.c_str(), (int) UserStatus->money, PartnerGilda(), g_test.item,
+                  (int) gameTask, selectMapNo, (int) UserStatus->cur_floor, object.c_str(), (int) UserStatus->money, j, PartnerGilda(), g_test.item,
                   Count(UserStatus->item_pack, g_test.item), Count(PartnerPack(), g_test.item), RingCount(g_test.item), (int) BtEquipMap, (int) BtEquipMasuisyou,
-                  lock != nullptr ? lock->switch_on : -1, UserStatus->water_now[p1], p2 >= 0 ? UserStatus->water_now[p2] : -1.0f,
-                  (int) UserStatus->hp[p1], p2 >= 0 ? (int) UserStatus->hp[p2] : -1, resident ? 0 : CurBody().busy, resident ? 0 : CurBody().down,
+                  lock != nullptr ? lock->switch_on : -1, UserStatus->water_now[p1], j, p2 >= 0 ? UserStatus->water_now[p2] : -1.0f,
+                  (int) UserStatus->hp[p1], j, p2 >= 0 ? (int) UserStatus->hp[p2] : -1, resident ? 0 : CurBody().busy, resident ? 0 : CurBody().down,
                   (int) CoopWorldsApart(), SystemMesNo,
                   (int) DngMessMan.message);
     return text;
@@ -1980,8 +1981,8 @@ void DunTestTick(std::int64_t tick) {
     }
 
     if (now != g_test.last || tick - g_test.last_tick >= 20) {
-        std::fprintf(stderr, "duntest: tick %lld clock %lld p1 (%.0f %.0f) p2 (%.0f %.0f) %s\n", (long long) tick, (long long) clock, CharaMain.pos[0],
-                     CharaMain.pos[2], ScopeIsResident() ? CharaMain.pos[0] : CurBody().pos[0], ScopeIsResident() ? CharaMain.pos[2] : CurBody().pos[2],
+        std::fprintf(stderr, "duntest: tick %lld clock %lld p1 (%.0f %.0f) p%d (%.0f %.0f) %s\n", (long long) tick, (long long) clock, CharaMain.pos[0],
+                     CharaMain.pos[2], TestJoinerPlayer(), ScopeIsResident() ? CharaMain.pos[0] : CurBody().pos[0], ScopeIsResident() ? CharaMain.pos[2] : CurBody().pos[2],
                      now.c_str()); // (R3 S11: the pair partner the game's player: its place the globals')
         g_test.last = now;
         g_test.last_tick = tick;

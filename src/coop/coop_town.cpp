@@ -801,7 +801,7 @@ static void DropTownBlockForTest(int player) {
     int                who = 0;
     long long          at = 0;
 
-    if (spec == nullptr || std::sscanf(spec, "%d:%lld", &who, &at) != 2 || who != player || NetplayLinkTick() != at || !NetplayStateFileLoaded()) {
+    if (spec == nullptr || std::sscanf(spec, "%d:%lld", &who, &at) != 2 || TestSeatOf(who) != player || NetplayLinkTick() != at || !NetplayStateFileLoaded()) {
         return;
     }
     TexManager.DeleteTextureBlock(PartnerTextureBlock());
@@ -1518,8 +1518,8 @@ void TownDebugLog() {
     sceVu0FVECTOR toan;
 
     Chara->GetPosition(toan);
-    std::printf("coop-debug: town %d p1 (%.0f %.0f %.0f) p2 (%.0f %.0f %.0f) member %d motion %d time %.1f shadows %d weapon %d propeller %.2f clock %.3f save clock %.3f\n",
-                MapNo, toan[0], toan[1], toan[2], CurTown().pos[0], CurTown().pos[1], CurTown().pos[2], CurTown().loaded, CurTown().motion,
+    std::printf("coop-debug: town %d p1 (%.0f %.0f %.0f) p%d (%.0f %.0f %.0f) member %d motion %d time %.1f shadows %d weapon %d propeller %.2f clock %.3f save clock %.3f\n",
+                MapNo, toan[0], toan[1], toan[2], TestJoinerPlayer(), CurTown().pos[0], CurTown().pos[1], CurTown().pos[2], CurTown().loaded, CurTown().motion,
                 CurTown().body->motion_type.state.time, CurTown().shadows, (int) CurBody().weapon_loaded, PropellerTurn(CurTown().body), NowTime,
                 SaveData != nullptr ? SaveData->GetNowTime() : -1.0f); // (coop-fringefix: the save's own clock beside NowTime)
     CurTown().shadows = 0;
@@ -1582,7 +1582,7 @@ void TownCamInit() {
         const char *value = TestEnv("DC_COOP_TEST_HER_CAM_SKEW");
 
         skew_seat = 0;
-        if (value != nullptr && std::sscanf(value, "%d:%d", &skew_seat, &skew) != 2) {
+        if (value != nullptr && std::sscanf(value, "%d:%d", &skew_seat, &skew) != 2 || (skew_seat = TestSeatOf(skew_seat)) < 0) {
             skew_seat = 0;
         }
     }
@@ -2076,7 +2076,7 @@ void PlaceInRoom() {
         CurTown().body->SetPosition(CurTown().pos);
         CurTown().body->SetRotation(0.0f, g_room_stand.yaw, 0.0f);
         g_indoor.ticks = 0;
-        std::printf("coop: P2 placed in the room %s where she stood (the merge) at (%.0f %.0f %.0f), Toan at (%.0f %.0f %.0f)\n", EdInteriorName,
+        std::printf("coop: P%d placed in the room %s where she stood (the merge) at (%.0f %.0f %.0f), Toan at (%.0f %.0f %.0f)\n", coop::CurSlot() + 1, EdInteriorName,
                     CurTown().pos[0], CurTown().pos[1], CurTown().pos[2], at[0], at[1], at[2]);
         return;
     }
@@ -2091,7 +2091,7 @@ void PlaceInRoom() {
     CurTown().body->SetPosition(CurTown().pos);
     CurTown().body->SetRotation(0.0f, rotation[1], 0.0f);
     g_indoor.ticks = 0;
-    std::printf("coop: P2 placed in the room %s at (%.0f %.0f %.0f), Toan at (%.0f %.0f %.0f)\n", EdInteriorName, CurTown().pos[0], CurTown().pos[1],
+    std::printf("coop: P%d placed in the room %s at (%.0f %.0f %.0f), Toan at (%.0f %.0f %.0f)\n", coop::CurSlot() + 1, EdInteriorName, CurTown().pos[0], CurTown().pos[1],
                 CurTown().pos[2], at[0], at[1], at[2]);
 
     if (CoopDebug()) {
@@ -2126,8 +2126,8 @@ void IndoorDebugLog() {
     NetplayJoinerPad(her, routed); // (coop-onepath S3: her lane)
     NetplayPlayerPad(her, synced);
     std::printf("coop-debug: drawn eye (%.0f %.0f %.0f) ref (%.0f %.0f %.0f) from %s\n", g_drawn_eye[0], g_drawn_eye[1], g_drawn_eye[2], g_drawn_ref[0], g_drawn_ref[1], g_drawn_ref[2], g_town_view.own ? "her camera" : "the game's");
-    std::printf("coop-debug: indoors %s p1 (%.1f %.1f %.1f) p2 (%.1f %.1f %.1f) motion %d stick (%.2f %.2f) pad %d %d synced %d %d room mode %d marker %d eye (%.0f %.0f %.0f)\n",
-                EdInteriorName, toan[0], toan[1], toan[2], CurTown().pos[0], CurTown().pos[1], CurTown().pos[2], CurTown().motion, g_indoor.stick[0], g_indoor.stick[1],
+    std::printf("coop-debug: indoors %s p1 (%.1f %.1f %.1f) p%d (%.1f %.1f %.1f) motion %d stick (%.2f %.2f) pad %d %d synced %d %d room mode %d marker %d eye (%.0f %.0f %.0f)\n",
+                EdInteriorName, toan[0], toan[1], toan[2], TestJoinerPlayer(), CurTown().pos[0], CurTown().pos[1], CurTown().pos[2], CurTown().motion, g_indoor.stick[0], g_indoor.stick[1],
                 routed.left_x, routed.left_y, synced.left_x, synced.left_y, g_indoor.mode, CurTown().marker, eye[0], eye[1], eye[2]);
 }
 
@@ -3180,7 +3180,7 @@ static bool TownWalkIntoForTest(int player, const float *pos, float angle, float
     static const char *spec = TestEnv("DC_COOP_TEST_TOWN_WALK_INTO");
     int                walker = 0, target = 0, at = 0;
 
-    if (spec == nullptr || std::sscanf(spec, "%d:%d:%d", &walker, &target, &at) != 3 || walker != player || target == player || target < 1 ||
+    if (spec == nullptr || std::sscanf(spec, "%d:%d:%d", &walker, &target, &at) != 3 || TestSeatOf(walker) != player || (target = TestSeatOf(target)) == player || target < 1 ||
         target > coop::kMaxPlayers || !NetplayStateFileLoaded() || NetplayStateLoadPending()) {
         return false;
     }
@@ -3495,6 +3495,10 @@ void CoopTownPlacePartnerForTest(const float *pos) {
     CurTown().airborne = 0;
     sceVu0FVECTOR now = {0.0f, 0.0f, 0.0f, 0.0f};
     if (CurTown().body != nullptr && CurTown().body->frame != nullptr) {
+        // (coop-seat3r2: its drawn body too, as SeatPlaceRound places one: a walker that does not step on this copy that tick, players
+        // 3-6's off their own copy, was drawn where it stood)
+        CurTown().body->frame->SetPosition(CurTown().pos);
+        CurTown().body->SetPosition(CurTown().pos);
         CurTown().body->frame->GetRotation(now);
     }
     std::printf("coop: test: partner to (%.0f %.0f %.0f) facing %.2f (asked %.2f, body %d)\n", pos[0], pos[1], pos[2], now[1], pos[3], CurTown().body != nullptr);
@@ -4936,7 +4940,7 @@ static void ApartBoxForTest(int mode) {
 
     if (!read) {
         read = true;
-        if (spec == nullptr || std::sscanf(spec, "%d:%d", &player, &at) != 2 || at <= 0) {
+        if (spec == nullptr || std::sscanf(spec, "%d:%d", &player, &at) != 2 || (player = TestSeatOf(player)) < 0 || at <= 0) {
             player = -1;
         }
     }
@@ -8019,7 +8023,7 @@ bool CoopTownWorldStillStep(int room_mode) {
 
         for (int k = 0; k < coop::kMaxPlayers; k++) { // (who is in a menu now: the trace's players still in one as the area steps again)
             if (AreaPlayerPresent(k) && InMenuState(k)) {
-                at += std::snprintf(in + at, sizeof in - at, "%s%d", at > 0 ? " " : "", k + 1);
+                at += std::snprintf(in + at, sizeof in - at, "%sP%d", at > 0 ? " " : "", k + 1); // (coop-seat3r2: P<n>, read alike at any --seat)
             }
         }
         std::fprintf(stderr, "coop-town: the %s %s (every player in a menu) at link tick %lld, players in a menu: %s\n", EdInteriorFlag != 0 ? "room" : "town",
@@ -8603,6 +8607,7 @@ static void TestDialogMouse() {
     if (!parsed) {
         parsed = true;
         std::sscanf(spec, "%d:%d:%d:%d:%d:%d", &who, &hover, &from, &span, &click, &at);
+        who = TestSeatOf(who); // (coop-seat3r2: at this run's seats)
     }
     if (coop::LinkPlayer().n() != who || CoopWorldsApart() || !Linked()) {
         return;
@@ -9406,8 +9411,10 @@ bool CoopTownCaveDoorShutNote(int player) {
     return coop::TownNotePrompt(player, mes);
 }
 
-bool CoopTownHerCaveDoorShut() {
-    return CoopTownCaveDoorShutNote(2);
+// (coop-seat3r2: the walker's own Cross, players 2-6; it was player 2's. True also takes the Cross for nothing where this walker takes no
+// doors: DC_COOP_MUTATE=town_exits_two_only (twin, CoopTownWalkerTakesDoors): players 3-6's Cross at the cave door does nothing, as before.)
+bool CoopTownHerCaveDoorShut(int player) {
+    return !CoopTownWalkerTakesDoors(player) || CoopTownCaveDoorShutNote(player);
 }
 
 // coop-doorfix: the game walker's Cross at the cave door together (its event 130 starting from his walk, or from her Cross put
@@ -10171,7 +10178,7 @@ static void PlayerAtForTest(int player) {
         int   pwho = 0;
         const int n = std::sscanf(at, "%d:%f:%f:%f", &pwho, &px, &pz, &pyaw);
 
-        if (n >= 3 && pwho == player) {
+        if (n >= 3 && TestSeatOf(pwho) == player) {
             who = pwho, x = px, z = pz, yaw = pyaw, read = n;
             break;
         }
@@ -10275,7 +10282,10 @@ static void SeatPlaceRound(int player, const char *why) {
 
     // coop-foldwalk: player 2 crossing into a room steps in ahead of Toan, or where her own copy had her at a merge in it (PlaceInRoom: her
     // room stand, g_indoor's, the indoor fold's); players 3-6 take the free spot round him below.
-    if (EdInteriorFlag != 0 && player == 2 && !Mutated("walk_fold_place_round")) { // sixlint: her room stand and step-ahead (PlaceInRoom)
+    // (coop-seat3r2: the pair partner, whose room stand g_room_stand is (TownMergedIndoors), at any number: a joiner at seat 3 took a spot
+    // round Toan instead, and walked from another place. DC_COOP_MUTATE=room_place_two (twin): player 2 by number, as before.)
+    const bool stepper = Mutated("room_place_two") ? player == 2 : player == TownBesidePlayer(); // sixlint: the twin's old rule
+    if (EdInteriorFlag != 0 && stepper && !Mutated("walk_fold_place_round")) { // her room stand and step-ahead (PlaceInRoom)
         PlaceInRoom();
         std::fprintf(stderr, "seats: player %d placed %s at (%.1f %.1f %.1f), link tick %lld\n", player, why, CurTown().pos[0], CurTown().pos[1],
                      CurTown().pos[2], (long long) NetplayLinkTick());
@@ -12138,7 +12148,7 @@ void CoopTownRoomEventHiddenEnd(bool hidden, bool frame_end) {
     }
 }
 
-static bool HidesPartner();
+static bool HidesPartner(int player);
 
 // coop-doorfade: while Toan's door opens (the screen fading out on it), the frames she was drawn in and the first reason
 // she was not, said once the door's mode ends (stderr, DC_COOP_DEBUG; the door-fade test reads it).
@@ -13396,8 +13406,8 @@ static void WarpOrderNote(bool body) {
     // the second of the two this frame says which came first
     if (g_chars_frame == g_draw_frame && g_body_frame == g_draw_frame) {
         g_order_said++;
-        std::fprintf(stderr, "coop-warplight: p%d draw order at link tick %lld: player 2's body drawn %s the game's characters\n", coop::OwnPlayer().n(),
-                     (long long) NetplayLinkTick(), body ? "after" : "before");
+        std::fprintf(stderr, "coop-warplight: p%d draw order at link tick %lld: player %d's body drawn %s the game's characters\n", coop::OwnPlayer().n(),
+                     (long long) NetplayLinkTick(), SkinPlayer(), body ? "after" : "before"); // (coop-seat3r2: the skin's player, by number)
     }
 }
 
@@ -13490,7 +13500,7 @@ static void EventDrawSay() {
     coop::BodyScope skin_scope(SkinSlot()); // (R3 S2b: the skin's slot)
     TalkerIf        skin_talker(SkinPlayer()); // (R3 S11 town: and its talker, the skin's player)
     const bool      body = GameBodyState() == 1 && !CoopTownEyeOnThisScreen() && his.set.body != nullptr;
-    const bool      skin = !body && g_town_skin && CurTown().visible && CurTown().body != nullptr && !HidesPartner() && BodyIndoors() == (EdInteriorFlag != 0) &&
+    const bool      skin = !body && g_town_skin && CurTown().visible && CurTown().body != nullptr && !HidesPartner(coop::CurSlot() + 1) && BodyIndoors() == (EdInteriorFlag != 0) &&
                       !SceneHolds() && !(g_room_event.on && EdEventInfo.player_draw == 0);
     const bool      none = !body && !skin && NetplayJoins() && !CoopWorldsMergeStateInHere() && !NetplayStayerMerge();
     sceVu0FVECTOR   game;
@@ -14229,8 +14239,8 @@ void OwnTownView(float (*view)[4], float *eye, bool walking) {
 
     if (debug && --wait <= 0) {
         wait = 60;
-        std::printf("coop-debug: town view of player 2's copy eye (%.0f %.0f %.0f) look (-), p2 (%.0f %.0f), moved by (%.0f %.0f) up %.2f\n", eye[0],
-                    eye[1], eye[2], CurTown().pos[0], CurTown().pos[2], offset[0], offset[2], -view[1][2]);
+        std::printf("coop-debug: town view of player %d's copy eye (%.0f %.0f %.0f) look (-), p%d (%.0f %.0f), moved by (%.0f %.0f) up %.2f\n", TestJoinerPlayer(), eye[0],
+                    eye[1], eye[2], TestJoinerPlayer(), CurTown().pos[0], CurTown().pos[2], offset[0], offset[2], -view[1][2]);
     }
 }
 
@@ -14612,7 +14622,7 @@ void CoopTownView(float (*view)[4], float *eye, bool walking) {
         const auto                                   now = std::chrono::steady_clock::now();
         // (coop-scenejoin: a story scene holds and hides her by design, and its camera is the scene's: those frames count as drawn and still)
         const bool scene = SceneHolds();
-        const bool shown = (CurTown().visible && CurTown().body != nullptr && BodyIndoors() == (EdInteriorFlag != 0) && !HidesPartner()) || scene;
+        const bool shown = (CurTown().visible && CurTown().body != nullptr && BodyIndoors() == (EdInteriorFlag != 0) && !HidesPartner(TownBesidePlayer())) || scene;
 
         // coop-camjerk (Jep, 2026-10-27: "P2's camera still jerks when P1 enters the mayor's house"): and how far her view
         // turned in one frame (degrees), from his arrival to 600 frames after the merge (the eye alone missed a turn on the spot).
@@ -14712,7 +14722,7 @@ void CoopTownView(float (*view)[4], float *eye, bool walking) {
     float apart = std::sqrt(dx * dx + dy * dy + dz * dz);
     const char *whose = apart < 1.0f ? "toan" : TimeOfDayEvent() ? "moved" : "own";
 
-    std::printf("coop-debug: p2 town camera mode %d %s, eye %.0f from Toan's, p2 (%.0f %.0f)\n", ::GameMode, whose, apart, CurTown().pos[0],
+    std::printf("coop-debug: p%d town camera mode %d %s, eye %.0f from Toan's, p%d (%.0f %.0f)\n", TestJoinerPlayer(), ::GameMode, whose, apart, TestJoinerPlayer(), CurTown().pos[0],
                 CurTown().pos[2]);
 }
 
@@ -16882,16 +16892,20 @@ bool CoopTownHidesToan() {
     return g_toan_builds && !Mutated("georama_builders_shown");
 }
 
-static bool HidesPartner() {
-    return CoopP2Building() && !Mutated("georama_builders_shown");
+// (coop-seat3r2: the body's own player's Georama, players 2-6 each by its record; it read player 2's record whatever the body, so a
+// joiner at seat 3 building stayed drawn on his copy. DC_COOP_MUTATE=builder_hidden_two (twin): player 2's record, as before.)
+static bool HidesPartner(int player) {
+    const bool builds = Mutated("builder_hidden_two") ? CoopP2Building() : CoopGeoramaWalkerBuilds(player);
+    return builds && !Mutated("georama_builders_shown");
 }
 
 static void LogVanish() {
-    int now = (CoopTownHidesToan() ? 1 : 0) | (HidesPartner() ? 2 : 0);
+    const int pair = TownBesidePlayer(); // (the pair partner: the line's "player 2")
+    int       now = (CoopTownHidesToan() ? 1 : 0) | (HidesPartner(pair) ? 2 : 0);
 
     if (now != g_vanish_logged) {
         g_vanish_logged = now;
-        std::printf("coop-town: p%d draws Toan %s, player 2 %s\n", coop::LinkPlayer().n(), (now & 1) ? "hidden (building)" : "shown",
+        std::printf("coop-town: p%d draws Toan %s, player %d %s\n", coop::LinkPlayer().n(), (now & 1) ? "hidden (building)" : "shown", pair,
                     (now & 2) ? "hidden (building)" : "shown");
     }
 }
@@ -16954,7 +16968,7 @@ static void GeoramaDrawWalkerPair() {
 
     if (local == 1) {
         // His copy, he builds: her body, unless she builds too.
-        if (!CurTown().visible || CurTown().body == nullptr || HidesPartner()) {
+        if (!CurTown().visible || CurTown().body == nullptr || HidesPartner(TownBesidePlayer())) {
             TownOwnUiDraw(false); // coop-keydoor1118: his own prompts all the same (as CoopTownDraw's, with her out of sight)
             return;
         }

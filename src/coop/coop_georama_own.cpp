@@ -2274,12 +2274,12 @@ static void PlacePartTestTick() {
 // of cells around it, each in a fixed order), so that player's own step focuses it; the other's cursor is left where it is. Once; every
 // copy alike (the globals are his editor here, hers swapped in for her).
 static void HoverTestTick() {
-    static const int player = TestEnvInt("DC_COOP_TEST_GEO_HOVER", 0);
+    static const int player = TestEnvPlayer("DC_COOP_TEST_GEO_HOVER", 0); // (coop-seat3r2: at this run's seats; the raw number never seated)
     static int       ticks = 0;
     static bool      done = false;
 
     // (coop-samegeorama: any player 1-6; the other builder beside player 1 is player 2 for P 1, P's own record past it)
-    OwnFor own(player >= 2 ? player : 2);
+    OwnFor own(player >= 2 ? player : TestJoinerPlayer()); // (coop-seat3r2: the test's joiner at its seat)
     if (player < 1 || player > coop::kMaxPlayers || done || pEditGround == nullptr || ECursorFrame == nullptr || g_own.swapped) {
         return;
     }
@@ -2324,7 +2324,7 @@ static void HoverTestTick() {
     }
 }
 
-static void PlayerGeoramaTick(int player); // (below)
+static void PlayerGeoramaTick(coop::PlayerNum builder); // (below)
 
 void CoopGeoramaBuildersTick() {
     PlacePartTestTick();
@@ -2347,14 +2347,15 @@ void CoopGeoramaBuildersTick() {
         const bool held = NetplayLinkUp() && !NetplayJoinerPlays(p) && !out_stepped;
 
         if (!held && (plays || couch || p == coop::LinkPlayer() || g_owns[p.slot()].on)) {
-            PlayerGeoramaTick(p.n());
+            PlayerGeoramaTick(p);
         }
     }
 }
 
 // coop-six5 (N5): one builder's Georama tick on every copy alike: player 2's as before; players 3-6 each in its own record and body
 // (its cursor starts where its body stands, its Select out puts its body there). Their merge and apart carry stay player 2's (wave 4).
-static void PlayerGeoramaTick(int player) {
+static void PlayerGeoramaTick(coop::PlayerNum builder) {
+    const int        player = builder.n();
     OwnFor           own(player);
     coop::BodyScope  body(coop::BodySlotOf(player));
     coop::SoundOwner sound(player, true); // coop-menuse: her Georama's menu sounds are hers
@@ -2362,7 +2363,12 @@ static void PlayerGeoramaTick(int player) {
 
     // coop-georamasplit: the worlds split under her Georama (any way out of his: a door, the cave's walk-in, a menu warp): on her copy,
     // staying, it goes on as the game's (CoopGeoramaOwnToGame); on his it closes below as before (no player 2).
-    if (GeoramaStepPlayer() == kOwnPlayer && g_own.on && !g_own.merge_hold && CoopWorldsApart() && NetplayJoins()) { // (her copy: its local player reads 0 apart)
+    // (coop-seat3r2: this copy's own player's, kept through the split (OwnPlayer: its link player reads nobody apart), whatever its number;
+    // it was player 2's by number, and a builder at seat 3 had her Georama closed "(no player)" at the split. DC_COOP_MUTATE=georama_pair_two
+    // (twin): player 2's, as before.)
+    const bool own_step = Mutated("georama_pair_two") ? GeoramaStepPlayer() == kOwnPlayer : coop::OwnPlayer() == builder;
+
+    if (own_step && g_own.on && !g_own.merge_hold && CoopWorldsApart() && NetplayJoins()) { // (her copy: its local player reads 0 apart)
         CoopGeoramaOwnToGame();
         if (!g_own.on) {
             return;
@@ -2922,8 +2928,8 @@ void CoopGeoramaOwnToGame() {
     NowSelectParts = EditMenuStatus.mode == EDIT_MENU_MODE_PLACE ? EditMenuStatus.parts : -1;
     EditMenuStatus.mode = EDIT_MENU_MODE_CLOSED;
     GameMode = ED_MODE_GEORAMA;
-    std::printf("coop-georama: player 2's Georama goes on apart as her game's: cursor (%.0f %.0f), part in hand %d, link tick %lld\n",
-                ECursorFrame->position[0], ECursorFrame->position[2], NowSelectParts, (long long) NetplayLinkTick());
+    std::printf("coop-georama: player %d's Georama goes on apart as her game's: cursor (%.0f %.0f), part in hand %d, link tick %lld\n",
+                GeoramaStepPlayer(), ECursorFrame->position[0], ECursorFrame->position[2], NowSelectParts, (long long) NetplayLinkTick());
 }
 
 // Test hook (DC_WORLDS_TEST_MERGE_IN_MENU_P2=buildpart, her copy apart): once in retail's Georama, the first part of the map's catalogue

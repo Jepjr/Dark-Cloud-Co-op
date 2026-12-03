@@ -249,7 +249,7 @@ bool TestStallOnPress(std::int64_t tick) {
     static bool        done = false;
     int                copy = 0, who = 0, ms = 0;
 
-    if (press == nullptr || done || std::sscanf(press, "%d:%d:%d", &copy, &who, &ms) != 3 || copy != g_link.player.n() || who < 1 || who > coop::kMaxPlayers ||
+    if (press == nullptr || done || std::sscanf(press, "%d:%d:%d", &copy, &who, &ms) != 3 || TestSeatOf(copy) != g_link.player.n() || (who = TestSeatOf(who)) < 1 || who > coop::kMaxPlayers ||
         who == g_link.player.n() || tick < 1 || (CopiesAt(tick) & CopyBit(coop::PlayerFromWire(who))) == 0) {
         return false;
     }
@@ -1438,7 +1438,7 @@ CatchGiveUp &GiveUpTest() {
     static CatchGiveUp test = [] {
         CatchGiveUp out;
 
-        if (const char *v = TestEnv("DC_NETPLAY_TEST_CATCH_GIVE_UP"); v != nullptr && std::sscanf(v, "%d:%d:%d", &out.player, &out.ms, &out.nth) < 2) {
+        if (const char *v = TestEnv("DC_NETPLAY_TEST_CATCH_GIVE_UP"); v != nullptr && std::sscanf(v, "%d:%d:%d", &out.player, &out.ms, &out.nth) < 2 || (out.player = TestSeatOf(out.player)) < -1) {
             out.player = -1;
         }
         return out;

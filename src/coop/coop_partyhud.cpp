@@ -144,7 +144,7 @@ void ReadTest() {
         char        kind[8] = "";
 
         at = end != nullptr ? end + 1 : nullptr;
-        if (std::sscanf(one.c_str(), "%d:%7[a-z]", &p, kind) != 2 || p < 1 || p > kMaxPlayers) {
+        if (std::sscanf(one.c_str(), "%d:%7[a-z]", &p, kind) != 2 || (p = TestSeatOf(p)) < 1 || p > kMaxPlayers) {
             continue;
         }
         TestPlayer &t = g_test[p];
@@ -275,6 +275,13 @@ int Rows(Row *rows, int max) {
         if (p == self || SplitSameScreen(p)) {
             continue; // (a pane-mate has a pane and its own status of its own)
         }
+        const coop::MaybePlayer who = coop::PlayerFromWire(p);
+        // coop-seat3r2: a number nobody plays (player 2 with the joiner at seat 3, or gone from a group of three) has no row; the rows ran
+        // over every number up to the highest and drew "Player 2", place "?". (A test row, a notice's player, the couch pair's partner keep
+        // theirs.) DC_COOP_MUTATE=hud_gap_rows (twin): every number's row, as before.
+        if (!g_test[p].set && p != notice_player && !(local_pair && who == coop::BesidePlayer()) && !NetplayPlayerInGame(who) && !NetplaySeatPlays(who) && !Mutated("hud_gap_rows")) {
+            continue;
+        }
         Row  &row = rows[count++];
         Where where{};
 
@@ -283,8 +290,7 @@ int Rows(Row *rows, int max) {
             where.together = g_test[p].here;
             where.room = g_test[p].here ? own.room : where.room;
         // (the couch pair's second pad is BesidePlayer's: one copy, no link; coop-onepath S5)
-        } else if (const coop::MaybePlayer who = coop::PlayerFromWire(p);
-                   NetplaySeatPlays(who) || (NetplayCopyPlays(who) && NetplayCopyPlays(coop::OwnPlayer().or_host()) && !CoopWorldsApart()) || (local_pair && who == coop::BesidePlayer())) {
+        } else if (NetplaySeatPlays(who) || (NetplayCopyPlays(who) && NetplayCopyPlays(coop::OwnPlayer().or_host()) && !CoopWorldsApart()) || (local_pair && who == coop::BesidePlayer())) {
             // A player in the lockstep with this copy (a star copy, a test seat, or both linked copies together) is where this copy is: together
             // (the worlds' presence table, made for two copies apart, knows no star copy's players until wave 4's groups).
             where = own;

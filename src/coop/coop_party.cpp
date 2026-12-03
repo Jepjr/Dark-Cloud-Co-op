@@ -1801,7 +1801,7 @@ bool Load(int chara) {
                 for (int m = 0; m < 48; m++) {
                     const MOTION_INFO &info = CurBody().hand->motion_type.motion_info[m];
                     if (info.end > info.start && info.start >= 0) {
-                        std::fprintf(stderr, "coop: test: p2 hand motion %d frames %d-%d\n", m, (int) info.start, (int) info.end);
+                        std::fprintf(stderr, "coop: test: p%d hand motion %d frames %d-%d\n", TestJoinerPlayer(), m, (int) info.start, (int) info.end);
                     }
                 }
             }
@@ -2213,7 +2213,7 @@ void PartnerSnapshotApplied() {
             HandMotionPut(*now.weapon, h.weapon);
         }
         now.hand_motion = h.motion;
-        std::fprintf(stderr, "coop: P2 hand goes on from the state set's: motion %d time %.3f, weapon %s at link tick %lld\n", h.motion,
+        std::fprintf(stderr, "coop: P%d hand goes on from the state set's: motion %d time %.3f, weapon %s at link tick %lld\n", CurSlot() + 1, h.motion,
                      h.hand.time, held ? "held out" : "in her body's hand", (long long) NetplayLinkTick());
     }
     std::fflush(stdout);
@@ -2272,7 +2272,7 @@ void PartnerMotionTake() {
         if (CurBody().held_out && CurBody().weapon != nullptr) {
             HandMotionTake(*CurBody().weapon, h.weapon);
         }
-        std::fprintf(stderr, "coop: P2 hand taken with the state set: motion %d time %.3f, weapon %s\n", h.motion, h.hand.time,
+        std::fprintf(stderr, "coop: P%d hand taken with the state set: motion %d time %.3f, weapon %s\n", CurSlot() + 1, h.motion, h.hand.time,
                      h.held_out ? "held out" : "in her body's hand");
     }
     std::fflush(stdout);
@@ -3314,7 +3314,7 @@ static void DrawPartnerEyeHand() {
     }
 
     if (static const bool on = TestEnvOn("DC_COOP_TEST_P2_EYE"); on && traced++ % 10 == 0) {
-        std::fprintf(stderr, "coop: test: p2 eye hand: drawn %d, weapon in it %d of %d eye draws\n", hands, weapons, traced);
+        std::fprintf(stderr, "coop: test: p%d eye hand: drawn %d, weapon in it %d of %d eye draws\n", TestJoinerPlayer(), hands, weapons, traced); // (coop-seat3r2: the joiner by number)
     }
 }
 

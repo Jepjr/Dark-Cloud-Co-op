@@ -26,7 +26,7 @@ void SeatsRead() {
         const std::string entry = spec.substr(from, comma == std::string::npos ? std::string::npos : comma - from);
         from = comma == std::string::npos ? spec.size() : comma + 1;
         const std::size_t eq = entry.find('=');
-        const int         seat = eq == std::string::npos ? 0 : std::atoi(entry.substr(0, eq).c_str());
+        const int         seat = eq == std::string::npos ? 0 : TestSeatOf(std::atoi(entry.substr(0, eq).c_str())); // (coop-seat3r2: at this run's seats)
         // coop-a3-moonseat (same rules): a seat is any player no copy plays: player 2 too when the seat swap leaves it free
         // (DC_NETPLAY_TEST_SEAT=3..6: the joiner plays that player, nobody player 2), a pair partner past 2 with player 2 a seat behind it.
         if (seat < (TestEnvInt("DC_NETPLAY_TEST_SEAT", 0) >= 3 ? 2 : 3) || seat > coop::kMaxPlayers) {
@@ -34,7 +34,7 @@ void SeatsRead() {
         }
         const std::string value = entry.substr(eq + 1);
         if (!value.empty() && value[0] >= '1' && value[0] <= '6' && value.size() == 1) {
-            g_seats.owner[seat] = value[0] - '0';
+            g_seats.owner[seat] = TestSeatOf(value[0] - '0');
             g_seats.on = true;
             std::snprintf(g_seats.name[seat], sizeof g_seats.name[seat], "Player %d", seat);
         } else {
@@ -106,6 +106,7 @@ InputPadState SeatPad(int seat, std::int64_t frame) {
         read = true;
         if (const char *at = TestEnv("DC_COOP_TEST_SEAT_START"); at != nullptr) {
             std::sscanf(at, "%d:%d", &start_seat, &start_frame);
+            start_seat = TestSeatOf(start_seat); // (coop-seat3r2: at this run's seats)
             start_button = std::strstr(at, ":square") != nullptr ? kInputSquare : std::strstr(at, ":cross") != nullptr ? kInputCross : kInputStart;
         }
     }
@@ -392,7 +393,7 @@ void CopiesCommit(std::int64_t tick) {
         } else if (began < 0) {
             began = tick;
         }
-        if (!done && began >= 0 && std::sscanf(out, "%d:%d", &p, &n) == 2 && tick == began + n) {
+        if (!done && began >= 0 && std::sscanf(out, "%d:%d", &p, &n) == 2 && tick == began + n && (p = TestSeatOf(p)) > 0) {
             done = true;
             std::fprintf(stderr, "netplay: test: the host's word that player %d quit the host-less group, heard at tick %lld\n", p, (long long) tick);
             HostlessOutHeard(coop::PlayerFromWire(p), -1);

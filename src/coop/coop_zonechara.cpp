@@ -463,14 +463,16 @@ void TestDown(int who, const char *op) {
         }
         UserStatus->hp[UserStatus->cur_chara] = 0;
         BtActStatus.invincible_frames = 0;
-    } else if (who == 2) { // sixlint: the zone test's ops name players 1 and 2
+    } else if (who >= 2 && who <= kMaxPlayers) { // (coop-seat3r2: players 2-6, each its own body; it was player 2's alone, and at --seat 3 nobody fell)
+        BodyScope body(BodySlotOf(who));
+
         PartnerFalls("zone test");
     }
     std::fprintf(stderr, "coop-test: zone op %s: player %d goes down at link tick %lld\n", op, who, (long long) NetplayLinkTick());
 }
 
 void Members(char *out, size_t size) {
-    std::snprintf(out, size, "p1 %d p2 %d", ActorChara(0), ActorChara(TestJoinerPlayer() - 1)); // (test lines: p2 is the joiner, any seat)
+    std::snprintf(out, size, "p1 %d p%d %d", ActorChara(0), TestJoinerPlayer(), ActorChara(TestJoinerPlayer() - 1)); // (test lines: the joiner by its number, any seat)
 }
 
 void RunForce(int zone) {
@@ -616,12 +618,13 @@ bool RunOp(const std::string &op) {
         TownBodyOnFloorForTest(chara);
         return true;
     }
-    // towncrash: leave takes player 1 out of the dungeon by his floor menu's way out (Jep's rc3 run; as DC_WORLDS_TEST_FLOOR_LEAVE
-    // does), every linked copy on this tick: the copies split, he to the dungeon's town, she stays on the floor.
-    if (op == "leave1") {
-        std::fprintf(stderr, "coop-test: zone op leave1: player 1 takes the floor's way out as %d at link tick %lld\n", (int) UserStatus->cur_chara,
-                     (long long) NetplayLinkTick());
-        CoopWorldsExitBy(1);
+    // towncrash: leave<N> takes player N out of the dungeon by the floor menu's way out (Jep's rc3 run; as DC_WORLDS_TEST_FLOOR_LEAVE
+    // does), every linked copy on this tick: the copies split, N's to the dungeon's town, the other stays on the floor. (p1body: leave2 is
+    // rc3's order, player 2 in the town first; it was leave1 alone)
+    if (std::sscanf(op.c_str(), "leave%d", &player) == 1 && (player = TestSeatOf(player)) > 0) { // (at this run's seats)
+        std::fprintf(stderr, "coop-test: zone op %s: player %d takes the floor's way out as %d at link tick %lld\n", op.c_str(), player,
+                     (int) UserStatus->cur_chara, (long long) NetplayLinkTick());
+        CoopWorldsExitBy(player);
         gameTask = GAME_TASK_EXIT_FADE_START;
         return true;
     }
@@ -630,7 +633,9 @@ bool RunOp(const std::string &op) {
     if (std::sscanf(op.c_str(), "swing:%d", &player) == 1 && (player = TestSeatOf(player)) > 0) { // (at this run's seats)
         if (player == 1 && UserStatus->cur_chara == CHARA_TOAN) {
             ToanKey_On();
-        } else if (player == 2) { // sixlint: the zone test's ops name players 1 and 2
+        } else if (player >= 2 && player <= kMaxPlayers) { // (coop-seat3r2: players 2-6's own body; it was player 2's alone)
+            BodyScope body(BodySlotOf(player));
+
             StartAttack();
         }
         std::fprintf(stderr, "coop-test: zone op %s: player %d swings (action %d, hers %d) at link tick %lld\n", op.c_str(), player,
@@ -798,15 +803,16 @@ static void TestFloorForce() {
         std::fprintf(stderr, "coop-test: forcefloor: on the test's fenced floor (map %d floor %d): its zone force runs (%s), player %d plays %d\n", map, floor,
                      start_script ? "the start script" : "first play", CoopWorldsApart() ? coop::OwnPlayer().n() : 1, (int) UserStatus->cur_chara);
         RunForce(zone);
-        std::fprintf(stderr, "coop-test: forcefloor: after the force: this copy's player plays %d; the members' record p1 %d p2 %d at link tick %lld\n",
-                     (int) UserStatus->cur_chara, Member(0), Member(TestJoinerPlayer() - 1), (long long) NetplayLinkTick()); // (p2: the joiner, any seat)
+        std::fprintf(stderr, "coop-test: forcefloor: after the force: this copy's player plays %d; the members' record p1 %d p%d %d at link tick %lld\n",
+                     (int) UserStatus->cur_chara, Member(0), TestJoinerPlayer(), Member(TestJoinerPlayer() - 1), (long long) NetplayLinkTick()); // (the joiner by its number)
         return;
     }
     // (then once, linked together on it with the partner's body loaded: who plays what, both copies alike)
     if (!CoopWorldsApart() && CurBody().loaded_chara >= 0 && (CurOwn().choice < 0 || CurOwn().choice == CurBody().loaded_chara)) {
         done = true;
-        std::fprintf(stderr, "coop-test: forcefloor: together on the fenced floor: p1 plays %d, p2 plays %d; the members' record p1 %d p2 %d at link tick %lld\n",
-                     ActorChara(0), ActorChara(TestJoinerPlayer() - 1), Member(0), Member(TestJoinerPlayer() - 1), (long long) NetplayLinkTick()); // (p2: the joiner)
+        std::fprintf(stderr, "coop-test: forcefloor: together on the fenced floor: p1 plays %d, p%d plays %d; the members' record p1 %d p%d %d at link tick %lld\n",
+                     ActorChara(0), TestJoinerPlayer(), ActorChara(TestJoinerPlayer() - 1), Member(0), TestJoinerPlayer(), Member(TestJoinerPlayer() - 1),
+                     (long long) NetplayLinkTick()); // (the joiner by its number)
     }
 }
 

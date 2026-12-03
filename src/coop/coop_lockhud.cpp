@@ -86,11 +86,12 @@ void LockHudLog() {
 
     any = true;
     logged = s;
-    std::printf("coop-lockhud: player %d hud name %d bar %d, corners p1 %d p2 %d, preview %d (p1 lock %d, p2 lock %d); colours bar %s, "
-                "corners p1 %s p2 %s\n",
-                coop::LinkPlayer().n(), s.name, s.bar, s.player_marker, s.partner_marker, s.preview, lockOnTargetFlag != 0 ? (int) lockOnTargetNo : -1,
-                (int) CurCombat().lock, s.bar < 0 ? "-" : s.bar_teal ? "teal" : "retail", s.player_marker < 0 ? "-" : s.player_teal ? "teal" : "retail",
-                s.partner_marker < 0 ? "-" : s.partner_teal ? "teal" : "retail");
+    // (coop-seat3r2: the partner's fields by the test joiner's number, "p2" or its seat's: read alike at any --seat)
+    std::printf("coop-lockhud: player %d hud name %d bar %d, corners p1 %d p%d %d, preview %d (p1 lock %d, p%d lock %d); colours bar %s, "
+                "corners p1 %s p%d %s\n",
+                coop::LinkPlayer().n(), s.name, s.bar, s.player_marker, TestJoinerPlayer(), s.partner_marker, s.preview, lockOnTargetFlag != 0 ? (int) lockOnTargetNo : -1,
+                TestJoinerPlayer(), (int) CurCombat().lock, s.bar < 0 ? "-" : s.bar_teal ? "teal" : "retail", s.player_marker < 0 ? "-" : s.player_teal ? "teal" : "retail",
+                TestJoinerPlayer(), s.partner_marker < 0 ? "-" : s.partner_teal ? "teal" : "retail");
 }
 
 // The partner's lock's name and bar where setTargetCursor puts the player's: the name 10 above the lock-on point, the
