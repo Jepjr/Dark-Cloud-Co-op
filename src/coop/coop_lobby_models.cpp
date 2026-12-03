@@ -15,11 +15,13 @@
 #include <chrono>
 #include <new>
 #include <random>
+#include <span>
 #include <vector>
 
 #include "btitem.hpp"
 #include "btmisc.hpp"
 #include "character.hpp"
+#include "cloth.hpp"
 #include "common.h"
 #include "dataalloc.hpp"
 #include "dataread.hpp"
@@ -428,6 +430,7 @@ struct Well {
     // coop-lobbycards4's test hook (LeftForTest): the body's locals before its first lock, at the last sample, and its locked poses
     std::vector<std::pair<CFrame *, std::array<float, 16>>> left_before, left_last;
     int                                                     left_poses = 0;
+    std::vector<std::vector<std::array<float, 3>>>          cloth_seen; // (ClothForTest's frames)
 };
 
 struct LobbyModels {
@@ -1293,6 +1296,96 @@ void CollectLocals(CFrame *frame, std::vector<std::pair<CFrame *, std::array<flo
     }
 }
 
+// coop-lobbycards6 (the README clips, 12-03: as the in-game lobby opened Ungaga's sash jumped to his waist and fell back, Toan's poncho began
+// over one shoulder): a load's one pose steps a cloth from the model's origin, a teleport to it, which carries it along out of its place; it
+// then fell to rest on screen. Class: every member with cloth (Toan, Goro, Ungaga), at its first frame shown and where a lock hands it a
+// scene's pose at once. Its cloth is put on the body there (a hand-over's stays as it hangs) and stepped till it rests, before it is drawn.
+// DC_LOBBY_MODELS_MUTATE=cloth_unsettled (twin): as before.
+void SettleCloth(Well &well, bool shown_first) {
+    static const bool unsettled = TestEnvIs("DC_LOBBY_MODELS_MUTATE", "cloth_unsettled");
+    constexpr int     kMost = 90, kQuiet = 4;
+    const std::span   cloth(well.body->cloth, CHARA_CLOTH_MAX);
+
+    if (unsettled || std::ranges::all_of(cloth, [](const CCloth *piece) { return piece == nullptr; })) {
+        return;
+    }
+    const auto  began = std::chrono::steady_clock::now();
+    const float rest = 0.002f * well.height;
+    int         steps = 0;
+
+    if (shown_first) {
+        well.body->ClothStep(-1);
+    }
+    for (int quiet = 0; steps < kMost && quiet < kQuiet; steps++) {
+        std::vector<std::array<float, 3>> was;
+        float                             moved = 0.0f;
+        std::size_t                       at = 0;
+        const auto                        each = [&](auto &&what) {
+            for (const CCloth *piece : cloth) {
+                for (int i = 0; piece != nullptr && i < piece->num_i; i++) {
+                    for (int j = 0; j < piece->num_j; j++) {
+                        what(piece->point[i][j]);
+                    }
+                }
+            }
+        };
+
+        each([&](const float *p) { was.push_back({p[0], p[1], p[2]}); });
+        well.body->ClothStep(0);
+        each([&](const float *p) {
+            moved = std::max(moved, std::hypot(p[0] - was[at][0], p[1] - was[at][1], p[2] - was[at][2]));
+            at++;
+        });
+        quiet = moved < rest ? quiet + 1 : 0;
+    }
+    std::fprintf(stderr, "lobby-models: member %d cloth settled in %d steps, %.1f ms (%s)\n", Chara(well), steps, MsSince(began),
+                 shown_first ? "before its first frame" : "in the pose handed over");
+}
+
+// Its test hook (DC_LOBBY_MODELS_CLOTH=1): over a member's first 30 frames, how far at most a point of its cloth is from where it hangs by the 90th (both from
+// the point's own rest place on the body, which moves with it).
+void ClothForTest(Well &well, bool first) {
+    static const bool on = TestEnvOn("DC_LOBBY_MODELS_CLOTH");
+
+    if (!on) {
+        return;
+    }
+    auto &frames = well.cloth_seen;
+
+    if (first) {
+        frames.clear();
+    }
+    if (frames.size() >= 90) {
+        return;
+    }
+    std::vector<std::array<float, 3>> &now = frames.emplace_back();
+
+    for (const CCloth *piece : std::span(well.body->cloth, CHARA_CLOTH_MAX)) {
+        for (int i = 0; piece != nullptr && i < piece->num_i; i++) {
+            for (int j = 0; j < piece->num_j; j++) {
+                const float *p = piece->point[i][j], *home = piece->world_home[i][j];
+                now.push_back({p[0] - home[0], p[1] - home[1], p[2] - home[2]});
+            }
+        }
+    }
+    if (frames.size() < 90 || now.empty()) {
+        return;
+    }
+    float off = 0.0f;
+    int   worst = 0;
+
+    for (int f = 0; f < 30; f++) {
+        for (std::size_t i = 0; i < now.size(); i++) {
+            if (const float d = std::hypot(frames[f][i][0] - now[i][0], frames[f][i][1] - now[i][1], frames[f][i][2] - now[i][2]); d > off) {
+                off = d;
+                worst = f;
+            }
+        }
+    }
+    std::fprintf(stderr, "lobby-models: member %d cloth off by %.3f of its height at most over its first 30 frames (frame %d), %s\n", Chara(well), off / well.height,
+                 worst + 1, well.locked ? "locked" : "unlocked");
+}
+
 // The body's own locals as it loads, before any hand-over (BlendStart): a body locked in as it loads is first handed over at its unlock.
 void KeepOwnLocals(Well &well) {
     static const bool matching_left = TestEnvIs("DC_LOBBY_MODELS_MUTATE", "matching_left");
@@ -1362,6 +1455,7 @@ void BlendStart(Well &well) {
         CollectLocals(well.body->frame->child, before);
         TakeScenePose(well, 1.0f);
         MeshesForTest(well, before);
+        SettleCloth(well, false);
     }
     well.scene = false;
     well.blend_from.clear();
@@ -1979,7 +2073,13 @@ void Step(Well &well, const float *listener, bool heard) {
         }
     }
 
+    const bool first = !well.ever_posed;
+
     Pose(well);
+    if (first) {
+        SettleCloth(well, true);
+    }
+    ClothForTest(well, first);
     Sounds(well, listener, heard);
 }
 
