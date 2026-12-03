@@ -23,6 +23,7 @@
 #include "coop/coop_prompt.hpp" // coop-mergeload: PromptChangePlayer
 #include "coop/coop_player.hpp" // coop-p12sweep4: ResidentPlayer
 #include "coop/coop_members.hpp" // coop-notoan: SetMember
+#include "coop/coop_worlds.hpp" // coop-utanway: CoopWorldsTestGameFlags
 #include "coop/netplay_hello.hpp"  // coop-joinfix: NetplayTestSettingFlip
 #include "camera.hpp"
 #include "character.hpp"
@@ -369,6 +370,7 @@ void FloorHooks(std::int64_t tick) {
         CDungeonEventData *key = FindEvent("gatekey");
 
         std::fprintf(stderr, "netplay: test: leaving floor %d at tick %lld\n", UserStatus->cur_floor, (long long) tick);
+        CoopWorldsTestGameFlags(); // coop-utanway: DC_WORLDS_TEST_GAME_FLAG, as a test's warp sets it (8: map 14's arrival seen)
         g_to_gate = true;
         g_driving = true;
 
