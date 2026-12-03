@@ -1281,6 +1281,23 @@ bool CatchStallHolds(const Chunk &chunk, std::uint32_t id) {
     return false;
 }
 
+// coop-pairstarsums (S7d's table, switch on, she-comes-back under lag: OUT OF SYNC at tick 720): a copy taking a lockstep's state holds no
+// sum of that lockstep before its J: its sums are the lockstep it leaves (a host-less group's, the host's own alone). Her copy, served back
+// by the host at 741, still held her group's sum of 720 and weighed the host's 720 against it (his packets say his last sum till 780).
+// The sums its replay takes from here are the new lockstep's; EnterLockstep clears them again at J. Nor does it send its last one (its
+// packets say none till its replay sums one). Every take: its first piece (CatchReceiveChunk: under lag his pieces came before his serve's
+// Hello, whose CatchTakeFresh then did not run) and a take started afresh (CatchTakeFresh). The host's side of the same rule is sums_from
+// (a sender's sums before its J). DC_NETPLAY_MUTATE=take_keeps_sums (twin): the old lockstep's sums kept, as before.
+static void TakeDropsOldSums() {
+    if (NetplayMutated("take_keeps_sums")) {
+        return;
+    }
+    for (std::int64_t &frame : g_link.sums_frame) {
+        frame = -1;
+    }
+    g_link.last_checksum_frame = -1;
+}
+
 // The joiner: a piece of a blob. The host's first piece starts the catch-up here.
 std::vector<unsigned char> *g_catch_whole = nullptr; // coop-small1: CatchReceiveWhole's blob, while CatchReceiveChunk takes it (by swap)
 COOP_LOCAL(g_catch_whole, "this copy's link: the pieces it receives (transport)");
@@ -1294,6 +1311,7 @@ void CatchReceiveChunk(const Chunk &chunk) {
         g_catch.heard = std::chrono::steady_clock::now();
         g_catch.began = g_catch.heard;
         g_catches_begun++;
+        TakeDropsOldSums();
         // R1 step 7 (Jep 11-26): this copy steps no tick of a lockstep till its J: its set is empty, no lockstep (a pair's for its whole
         // replay, EnterLockstep setting both at J; a star join's until its state set's recorded schedule, MembersTakeRecorded).
         // DC_NETPLAY_MUTATE=pair_set_at_link (twin): itself and its sender from the link's start, as before.
@@ -1416,6 +1434,7 @@ namespace netplay_internal {
 void CatchTakeFresh() {
     g_catch = Catch{};
     g_snap = Snap{};
+    TakeDropsOldSums();
 }
 
 // The joiner: a piece of the host's state, kept and acknowledged. A piece of a resync already done
