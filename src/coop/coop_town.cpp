@@ -76,6 +76,7 @@
 #include "coop/coop_camera.hpp" // coop-drawrng: DrawRngEnter/Leave
 #include "coop/coop_fishbody.hpp" // coop-xiaofish: a fisher drawn as their own member
 #include "coop/coop_core.hpp"
+#include "coop/coop_animload.hpp" // anim-next
 #include "coop/coop_party.hpp"
 #include "coop/coop_members.hpp" // coop-memberstage4: Member
 #include "coop/coop_prompt.hpp" // coop-p1body: g_member_of (the game's player's kept member)
@@ -10665,6 +10666,7 @@ void CoopTownStep() {
     struct TraceAfter { ~TraceAfter() { TownTraceAll(); } } trace_after; // coop-samerules (every way out of the step)
     BodiesGroundLightAtEnd lit; // coop-bodylight
     TownMemberForTest(); // coop-v03pt2-g1b (tests)
+    coop::animload::Step(); // anim-next: a dev motion file on the own body (DC_COOP_ANIM_LOAD; off: nothing)
     coop::BagSizeStep(); // coop-bags
     coop::FishPoolsStep(); // coop-fishpools: the save's fishing record as the setting and the players in the game are now
     EventPointsForTest(); // coop-pt1106-batch
