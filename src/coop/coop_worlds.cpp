@@ -12967,6 +12967,11 @@ bool CoopWorldsArrivedWhereStayer(int within_ms) {
                      CoopWorldsHerEventCarries() ? 1 : 0, TownEventRuns(false) ? 1 : 0, CoopTownWalksThroughOwnEvent(1) ? 1 : 0, CoopTownWalksThroughOwnEvent(2) ? 1 : 0);
     }
 
+    // coop-dooranim: nor one who opens a door: they leave, and their screen shows it. Within 8 s of coming into the town the next house's door
+    // was black from its press (the other player stands in the town they still draw). DC_COOP_MUTATE=dooranim_off (twin): black, as before.
+    if (here.mode == GAME_MODE_EDIT && EdInteriorFlag == 0 && GameMode == ED_MODE_DOOR_OPEN && !CoopMutateHas("dooranim_off")) {
+        return false;
+    }
     // (coop-houseenter: inside a building too)
     // (coop-mayorhouse: not while the other is in a talk indoors: no merge comes till it ends, she plays the room. coop-scenejoin:
     // a scene of his holds her black here as anywhere, since the merge goes into it)

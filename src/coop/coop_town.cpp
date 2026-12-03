@@ -1940,6 +1940,8 @@ void EdFadeOut(int frames, float red, float green, float blue);
 void EdInDoorsLog(); // coop-p2doors
 } // namespace dc::game
 
+void CoopDoorBodyFollow(dc::game::CCharacter *body, bool step = true); // coop-dooranim (by GameBodyDraw)
+
 namespace coop {
 namespace {
 
@@ -2705,6 +2707,7 @@ void TownSkinStep() {
     }
     FootstepNote(body, "skin");
     FootstepNote(Chara, "own");
+    CoopDoorBodyFollow(body); // coop-dooranim
     body->ShadowStep();
     body->ClothStep(0);
     g_town_skin = true;
@@ -2737,6 +2740,7 @@ static void EventFollow(CCharacter *body, float *pos, int &motion_now) {
     body->SetRotation(0.0f, rotation[1], 0.0f);
     body->FootSoundEnable(0);
     body->Step();
+    CoopDoorBodyFollow(body); // coop-dooranim
     body->ShadowStep();
     body->ClothStep(0);
 }
@@ -4240,6 +4244,46 @@ static bool LeaveFadeHolds(coop::PlayerNum player) {
            (drawn > 0 || g_towns[player.slot()].visible);
 }
 
+// coop-dooranim: the building's door a player 2-6 opens in town (their Cross at it, CoopTownWalkerDoorTakesOver, every copy's one tick): the
+// copies that stay show them opening it through their fade.
+struct LeaveDoor {
+    long long     tick = -1; // the link tick of their Cross
+    int           motion = 0;
+    bool          on = false;
+    sceVu0FVECTOR pos = {}, rot = {};
+};
+static LeaveDoor g_leave_door[coop::kMaxPlayers];
+COOP_LOCAL(g_leave_door, "the town walk's: the door a leaver opens through its way out's fade (each staying copy alike)");
+
+static void DoorLeaveNote(int player) {
+    LeaveDoor     &door = g_leave_door[coop::PlayerSlot(player)];
+    sceVu0FVECTOR  pos, rot;
+    ED_EVENT_PARAM param;
+
+    door = LeaveDoor{};
+    if (EditMapInfo == nullptr || !CoopTownWalkerPose(player, pos, rot) ||
+        EdGetEvent(EditMapInfo->work.events.points, EditMapInfo->event_count, &param, pos, rot, NowTime) == 0 || param.kind != ED_EVENT_POINT_DOOR ||
+        param.point == nullptr || param.point->side == 0) {
+        return;
+    }
+    door.tick = NetplayLinkTick();
+    door.motion = EdGetDoorMotion(param.point->linked_value, param.point->side > 0);
+    sceVu0CopyVector(door.pos, param.position);
+    sceVu0CopyVector(door.rot, param.rotation);
+}
+
+// Its fade's first step: a leave by that door (the Cross a moment ago), not by another way: the body goes to the door's own spot.
+static void DoorLeaveBegins(coop::PlayerNum player) {
+    LeaveDoor &door = g_leave_door[player.slot()];
+
+    door.on = door.tick >= 0 && std::llabs(NetplayLinkTick() - door.tick) <= 2 && !Mutated("dooranim_off");
+    door.tick = -1;
+    if (door.on) {
+        g_towns[player.slot()].body->SetPosition(door.pos);
+        g_towns[player.slot()].body->SetRotation(door.rot[0], door.rot[1], door.rot[2]);
+    }
+}
+
 static void StandThroughDoorFade(coop::PlayerNum player) { // (player: the body in scope, its log line's)
     CCharacter *body = CurTown().body;
 
@@ -4252,6 +4296,7 @@ static void StandThroughDoorFade(coop::PlayerNum player) { // (player: the body 
     }
 
     body->Step();
+    CoopDoorBodyFollow(body); // coop-dooranim
     body->ShadowStep();
     body->ClothStep(0);
     CurTown().visible = true;
@@ -4654,6 +4699,7 @@ static bool JoinerPrologue(coop::PlayerNum player) {
         if (drawn >= 0 && drawn < kHerLeaveTicks && (was_visible || drawn > 0) && !NetplayStayerMerge() && EdInteriorFlag == 0 && CurTown().body != nullptr &&
             CurTown().body->frame != nullptr) {
             if (drawn++ == 0) {
+                DoorLeaveBegins(player); // coop-dooranim
                 std::printf("coop: her way out apart: player %d stands at (%.0f %.0f %.0f) through her fade\n", player.n(), CurTown().pos[0], CurTown().pos[1],
                             CurTown().pos[2]);
             }
@@ -10842,6 +10888,8 @@ struct HerDoor {
     int           sound = -1;
     sceVu0FVECTOR pos = {};
     sceVu0FVECTOR rot = {};
+    int           motion = 0;     // coop-dooranim: Toan's motion for the door
+    bool          opened = false; // coop-dooranim: opened together to its end: they are through it, not stood beside it through a fade
 };
 
 HerDoor g_her_door;
@@ -10864,6 +10912,7 @@ static bool HerDoorStep() {
         body->frame->SetPosition(g_her_door.pos);
         body->SetRotation(g_her_door.rot[0], g_her_door.rot[1], g_her_door.rot[2]);
         body->frame->SetRotation(g_her_door.rot[0], g_her_door.rot[1], g_her_door.rot[2]);
+        CoopDoorBodyFollow(body); // coop-dooranim
         body->ClothStep(0);
         sceVu0CopyVector(CurTown().pos, g_her_door.pos);
         CurTown().pos[3] = 1.0f;
@@ -10880,6 +10929,7 @@ static bool HerDoorStep() {
     const int door = g_her_door.door;
 
     g_her_door.on = false;
+    g_her_door.opened = !Mutated("dooranim_off");
     CoopWorldsDoorWindowEnd();
 
     if (!CoopWorldsLeaveBuildingBy(HerDoorPlayer())) {
@@ -10933,11 +10983,13 @@ static bool IndoorPartnerDoor() {
         int motion = EdInDoorOpenPose(door, g_her_door.pos, g_her_door.rot, &g_her_door.sound);
 
         g_her_door.on = true;
+        g_her_door.opened = false;
+        g_her_door.motion = motion;
         g_her_door.door = door;
         g_her_door.count = 140; // (Toan's door's own count, EdIn_door_open_cnt)
         g_her_door.pos[3] = 1.0f;
         if (CurTown().body != nullptr) {
-            CurTown().body->SetMotion(motion <= 2 ? motion : 0, 6); // (her body has the walk's motions only, coop-xiaopose)
+            CurTown().body->SetMotion(motion <= 2 ? motion : 0, 6); // (her body has the walk's motions only, coop-xiaopose; coop-dooranim draws it opening the door)
         }
         EdFadeOut(100, 0.0f, 0.0f, 0.0f);
         std::fprintf(stderr, "coop-town: player %d opens the room's door %d together (link tick %lld): Toan's motion %d, she at (%.0f %.0f %.0f)\n", partner, door,
@@ -11194,7 +11246,7 @@ bool CoopTownInteriorStep(CMapParts *parts, int parts_count, CCameraFollow *room
         // DC_COOP_MUTATE=herdoor_hides (twin): put away at once, as before.
         static int her_door_drawn = 0;
 
-        if (const long long left_ms = CoopWorldsLeftMs(coop::BesidePlayer()); left_ms >= 0 && !Mutated("herdoor_hides")) {
+        if (const long long left_ms = CoopWorldsLeftMs(coop::BesidePlayer()); left_ms >= 0 && !g_her_door.opened && !Mutated("herdoor_hides")) {
             if (her_door_drawn >= 0 && her_door_drawn < kHerLeaveTicks && (g_room_shown_before || her_door_drawn > 0) && CurTown().body != nullptr &&
                 CurTown().body->frame != nullptr) {
                 if (her_door_drawn++ == 0) {
@@ -12585,8 +12637,12 @@ void GameBodyEventTick() {
 }
 
 // Each town tick the game's player walks (the town's and a room's walk, a door's opening): his body stepped where he stands.
+static void DoorMembersForTest(); // coop-dooranim (by GameBodyDraw)
+
 void GameBodyStep() {
     TownBody &body = g_town_body[0];
+
+    DoorMembersForTest();
 
     if (!GameBodyLoad() || GameBodyState() != 1) {
         return;
@@ -12605,6 +12661,7 @@ void GameBodyStep() {
     std::copy(from, from + 4, body.pos);
     std::copy(from, from + 4, body.stepped);
 
+    CoopDoorBodyFollow(body.set.body); // coop-dooranim
     body.set.body->ShadowStep();
     body.set.body->ClothStep(0);
     DrawRngLeave();
@@ -13160,6 +13217,149 @@ static void FacesThirdBodyForTest() {
     coop::FacesRebuildForTest();
 }
 
+// coop-dooranim (Jep 12-03: "make sure every character has an animation to open the door, like entering and exiting the mayors house, and if
+// not, map toans over to them like you did for the fishing animation"). Only Toan's town pack has door motions, so everyone else stood
+// still through a door. A body at a door now takes Toan's door pose through the fishing's solver (coop_fishbody.cpp, SolveDoor), for
+// its draw only: the game's player's body and a joiner's skin as the game's player (Toan's hidden model) plays the motion, a player 2-6's
+// walker by its own door's count. Where it stands (their own hand on the handle) is set in the step too, for its cloth. No weapon in the
+// hand that opens. DC_COOP_MUTATE=dooranim_off (twin): they stand, as before.
+struct DoorAct {
+    int    member = 0, motion = 0;
+    float  time = 0.0f;
+    bool   first = false;   // its first step
+    float *spot = nullptr;  // where each step starts from, for a body nothing else places
+};
+
+static bool GameDoorMotion(DoorAct &act) {
+    float start, end, speed;
+
+    if (Chara == nullptr || !coop::fishbody::DoorClipOf(Chara->motion_no, &start, &end, &speed)) {
+        return false;
+    }
+    int             index = -1;
+    tagMOTION_TYPE *type = Chara->GetMotionParam(Chara->motion_no, &index, nullptr, nullptr, nullptr);
+
+    if (type == nullptr || type->motion_info == nullptr || (float) type->motion_info[index].start != start) {
+        return false; // (another model's motion of that number: the fishing's)
+    }
+    act.motion = Chara->motion_no;
+    // (the frame drawn between the door's press and its first step: the motion's first, not where the motion before it stood)
+    act.time = type->state.motion_no != index || (Chara->motion_flags & 4) != 0 ? start : std::clamp(type->state.time, start, end);
+    act.first = act.time < start + 1.5f * speed;
+    return true;
+}
+
+// Test hook (DC_COOP_TEST_DOORBODY=members): through a door the game's player plays every member but Toan in turn, 5 steps each, so one
+// door shows them all, each with the hand on it (the motion's steps 40 to 67).
+static void DoorMembersForTest() {
+    COOP_TEST_SWITCH(bool, on, TestEnvIs("DC_COOP_TEST_DOORBODY", "members"));
+    DoorAct act;
+    float   start, end, speed;
+
+    if (on && GameDoorMotion(act) && coop::fishbody::DoorClipOf(act.motion, &start, &end, &speed)) {
+        if (const int member = 1 + (int) ((act.time - start) / speed) / 5 % 5; coop::Member(0) != member) {
+            coop::SetMember(0, member, coop::MemberWhy::kTest);
+        }
+    }
+}
+
+// The door motion a body plays now; false when at no door.
+static bool DoorMotionOf(const CCharacter *body, DoorAct &act) {
+    if (body == nullptr || mode != GAME_MODE_EDIT || Mutated("dooranim_off")) {
+        return false;
+    }
+    if (g_town_body[0].loaded >= 0 && body == g_town_body[0].set.body) {
+        act.member = g_town_body[0].loaded;
+        return GameDoorMotion(act);
+    }
+    for (const coop::PlayerNum p : coop::Joiners()) {
+        const int k = p.slot();
+
+        if (g_towns[k].body != body || g_towns[k].loaded < 0) {
+            continue;
+        }
+        float start, end, speed;
+        int   ticks = 0;
+
+        act.member = g_towns[k].loaded;
+        if (k == SkinSlot() && (g_town_skin || JoinerPlaysOwnGame())) {
+            return GameDoorMotion(act);
+        }
+        if (g_her_door.on && k == HerDoorPlayer() - 1) {
+            act.motion = g_her_door.motion;
+            ticks = 140 - g_her_door.count;
+        } else if (g_leave_door[k].on && g_leave_drawn[k] > 0) {
+            act.motion = g_leave_door[k].motion;
+            act.spot = g_leave_door[k].pos;
+            ticks = g_leave_drawn[k];
+        } else {
+            return false;
+        }
+        if (!coop::fishbody::DoorClipOf(act.motion, &start, &end, &speed)) {
+            return false;
+        }
+        act.time = std::min(start + speed * (float) ticks, end);
+        act.first = ticks <= 1;
+        return true;
+    }
+    return false;
+}
+
+// A body just put on a door's own spot stands where its hand meets the handle (step: its cloth afresh there, as retail's Toan's).
+void CoopDoorBodyFollow(CCharacter *body, bool step) {
+    DoorAct act;
+    float   stand[3];
+
+    if (!DoorMotionOf(body, act) || !coop::fishbody::SolveDoor(act.member, act.motion, act.time, stand, nullptr)) {
+        return;
+    }
+    sceVu0FVECTOR at, rotation;
+
+    if (act.spot != nullptr) {
+        body->SetPosition(act.spot);
+    }
+    body->GetPosition(at);
+    body->GetRotation(rotation);
+    const float s = sinf(rotation[1]), c = cosf(rotation[1]);
+
+    at[0] += stand[0] * c + stand[2] * s;
+    at[2] += stand[2] * c - stand[0] * s;
+    body->SetPosition(at);
+    if (step && act.first) {
+        body->ClothStep(-1);
+    }
+}
+
+// Its pose for a draw; PoseEnd after the draw puts its own back. (The drawn frames by numbers, DC_COOP_TEST_DOORBODY, for the rows: the
+// wrist as drawn against the pose's; the palm and Toan's from the door's spot.)
+static bool DoorBodyPose(CCharacter *body, int player) {
+    DoorAct                     act;
+    coop::fishbody::DoorNumbers n;
+
+    if (!DoorMotionOf(body, act) || !coop::fishbody::SolveDoor(act.member, act.motion, act.time, nullptr, &n) || !coop::fishbody::Pose(body, act.member)) {
+        return false;
+    }
+    if (static const bool test = TestEnv("DC_COOP_TEST_DOORBODY") != nullptr; test) {
+        CFrame       *frame = body->frame->SearchFrame(const_cast<char *>(coop::fishbody::RightWrist(act.member)));
+        sceVu0FVECTOR origin = {0.0f, 0.0f, 0.0f, 1.0f}, wrist = {}, at, rotation;
+
+        body->GetPosition(at);
+        body->GetRotation(rotation);
+        if (frame != nullptr) {
+            frame->GetWorldPosition(wrist, origin);
+        }
+        const float s = sinf(rotation[1]), c = cosf(rotation[1]);
+        const float off = std::hypot(at[0] + n.wrist[0] * c + n.wrist[2] * s - wrist[0], at[1] + n.wrist[1] - wrist[1], at[2] + n.wrist[2] * c - n.wrist[0] * s - wrist[2]);
+
+        std::fprintf(stderr,
+                     "coop-doorbody: test: this copy draws player %d as member %d at a door%s: motion %d time %.2f, wrist %.3f off the pose, palm (%.2f %.2f %.2f) "
+                     "Toan's (%.2f %.2f %.2f), on the door %.2f, at link tick %lld\n",
+                     player, act.member, EdInteriorFlag != 0 ? " out of a room" : "", act.motion, act.time, off, n.palm[0], n.palm[1], n.palm[2], n.toan[0],
+                     n.toan[1], n.toan[2], n.on_door, (long long) NetplayLinkTick());
+    }
+    return true;
+}
+
 // His body's draw, where Toan's own was left out (CoopTownSkinsToan): its shadow through the town's shadow buffer as Toan's
 // (CoopTownDraw's notes), the body and the weapon in its hand. Not on a screen his first-person look hides him on.
 static void GameBodyDraw() {
@@ -13183,6 +13383,8 @@ static void GameBodyDraw() {
     if (fishes) {
         FishBodyPose(0, Chara, model);
     }
+    CoopDoorBodyFollow(model, false); // coop-dooranim
+    const bool door = !fishes && DoorBodyPose(model, FisherNumber(0));
 
     CTexture *shadow = TexManager.GetTexture((char *) "shadow_buff", -1);
 
@@ -13208,6 +13410,10 @@ static void GameBodyDraw() {
     if (fishes) {
         FishBodyDrawn(0, Chara, model);
         return;
+    }
+    if (door) {
+        coop::fishbody::PoseEnd(model);
+        return; // (no weapon in the hand that opens)
     }
     if (body.set.weapon_loaded) {
         body.set.weapon->Step();
@@ -13766,7 +13972,8 @@ static bool DrawTownBody(int slot) {
         own->SetRotation(turn[0], turn[1], turn[2]);
         FishBodyPose(slot, CurTown().body, own);
     }
-    CTexture *shadow = TexManager.GetTexture((char *) "shadow_buff", -1);
+    const bool door = !fishes && DoorBodyPose(CurTown().body, player); // coop-dooranim
+    CTexture  *shadow = TexManager.GetTexture((char *) "shadow_buff", -1);
 
     if (shadow != nullptr && !Mutated("townshadow")) {
         const bool old_way = Mutated("townshadowlight");
@@ -13847,6 +14054,9 @@ static bool DrawTownBody(int slot) {
         }
     }
 
+    if (door) {
+        coop::fishbody::PoseEnd(CurTown().body);
+    }
     // (coop-six5, round 3's rejoin crash: the flag said loaded and the weapon was null; a state set keeps them together now, and the
     // draw says so once if they ever disagree again)
     if (CurBody().weapon_loaded && CurBody().weapon == nullptr) {
@@ -13856,7 +14066,7 @@ static bool DrawTownBody(int slot) {
             said = true;
             std::fprintf(stderr, "seats: BUG: player %d's town body's weapon marked loaded with none (left undrawn)\n", player);
         }
-    } else if (CurBody().weapon_loaded && !fishing_model && !fishes) {
+    } else if (CurBody().weapon_loaded && !fishing_model && !fishes && !door) {
         CurBody().weapon->Step();
         TexManager.ReloadTexture(Vif1Packet, PartnerWeaponBlock());
         CurBody().weapon->Draw();
@@ -16475,6 +16685,9 @@ bool CoopTownWalkerDoorTakesOver(int player, bool cave) {
     // would refuse it after, his copy still in the menu).
     if (cave && CoopWorldsCaveDoorRefused(player)) {
         return false;
+    }
+    if (!cave) {
+        DoorLeaveNote(player); // coop-dooranim
     }
 
     if (!CoopTownHerDoorAside()) {

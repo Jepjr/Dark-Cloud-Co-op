@@ -88,6 +88,17 @@ bool DrawnBox(dc::game::CCharacter *fisher, int member, float *low, float *high)
 bool Pose(dc::game::CCharacter *body, int member);
 void PoseEnd(dc::game::CCharacter *body);
 
+// coop-dooranim: Toan's door motions (his town pack's 3 push, 4 pull, 10 a double door) on any member's body, Toan's own dungeon body
+// too. DoorClipOf: the motion's frames and how many it plays a tick (false: no door motion). SolveDoor: the pose on a motion frame, for
+// Pose; stand (x, y, z in the model's space): where the body stands from the door's own spot, the same through the motion.
+struct DoorNumbers {
+    float palm[3], toan[3]; // the right palm and Toan's, from the door's spot, in the model's space
+    float wrist[3];         // the right wrist in the model's space
+    float on_door;          // how much the hand is on the door (0 to 1)
+};
+bool DoorClipOf(int motion, float *start, float *end, float *speed);
+bool SolveDoor(int member, int motion, float time, float *stand, DoorNumbers *numbers);
+
 // The fishing model's draw with none of Toan in it: his meshes, his cloth (the shawl and turban are cloth, drawn after the
 // frames) and his shadow left out, the rod put in the member's hand (rod), the float and hook moved as far as its tip, until
 // PropsOnlyEnd puts every byte back as it was. For a draw only: begin before the model's draw, end after it.

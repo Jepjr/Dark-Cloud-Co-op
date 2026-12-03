@@ -23,6 +23,7 @@
 #include "coop/coop.hpp"
 #include "coop/coop_actor.hpp" // kMaxPlayers
 #include "coop/coop_core.hpp"
+#include "coop/coop_loadprof.hpp" // coop-dooranim: the reads timed (test hook)
 #include "coop/coop_state.hpp" // R2: COOP_LOCAL
 
 using namespace coop;
@@ -252,6 +253,12 @@ const Role *MapOf(int member) {
     static const Role *const maps[6] = {nullptr, kXiao, kGoro, kRuby, kUngaga, kOsmond};
 
     return member >= 0 && member < 6 ? maps[member] : nullptr;
+}
+
+// The bones a door's pose goes onto (coop-dooranim): every member's, Toan's own too (a player 2-6 who plays him wears his dungeon
+// pack: the same bones, none of his town pack's door motions).
+const Role *BodyMap(int member) {
+    return member == 0 ? kToan : MapOf(member);
 }
 
 // The members who hover (as the fishbody-hover lines above): no foot planted, the centre as high as their own idle holds it.
@@ -636,7 +643,7 @@ bool LeftHoldOffset(const Rig &rig, const char *grip, V3 &out) {
     return true;
 }
 
-bool ReadRig(Rig &rig, const char *path, const Role *map, bool hovers) {
+bool ReadRig(Rig &rig, const char *path, const Role *map, bool hovers, const u_char **pack = nullptr, int *pack_size = nullptr) {
     static u_char *buffer = nullptr; // (kept for the run, as the bodies' pack buffers are)
 
     rig.read = true;
@@ -645,6 +652,10 @@ bool ReadRig(Rig &rig, const char *path, const Role *map, bool hovers) {
     }
     int size = 0;
 
+    if (pack != nullptr) { // (the pack as read, till the next read: a door's motions)
+        *pack = buffer;
+        *pack_size = 0;
+    }
     if (LoadFile(const_cast<char *>(path), buffer, &size) == 0 || size <= 0 || size > kPackBytes) {
         std::fprintf(stderr, "coop-fishbody: cannot read %s\n", path);
         return false;
@@ -731,6 +742,9 @@ bool ReadRig(Rig &rig, const char *path, const Role *map, bool hovers) {
         rig.hovers = true;
         rig.lift = keyed.v[1] - rig.bones[rig.of[kCentre]].pos.v[1];
     }
+    if (pack_size != nullptr) {
+        *pack_size = size;
+    }
     rig.leg = rig.rest_pos[rig.of[kRightThigh]].v[1] - rig.rest_pos[rig.of[kRightFoot]].v[1];
     rig.arm = Length(Sub(rig.rest_pos[rig.of[kRightFore]], rig.rest_pos[rig.of[kRightArm]])) +
               Length(Sub(rig.rest_pos[rig.of[kRightHand]], rig.rest_pos[rig.of[kRightFore]]));
@@ -775,7 +789,7 @@ const Rig *Source() {
 }
 
 const Rig *Target(int member) {
-    const Role *map = member >= 0 && member < 6 ? MapOf(member) : nullptr;
+    const Role *map = BodyMap(member); // (Mapped says who fishes in their own body: never Toan)
 
     if (map == nullptr) {
         return nullptr;
@@ -783,12 +797,14 @@ const Rig *Target(int member) {
     Rig &rig = g_rigs[member];
 
     if (!rig.read) {
+        CoopLoadMark("coop-fishbody: a member's model to read");
         if (ReadRig(rig, charaNameTbl[member], map, HoversOf(member))) {
-            rig.ok = HoldOffset(rig, GripOf(member), rig.hold_off) && LeftHoldOffset(rig, LeftGripOf(member), rig.left_off);
+            rig.ok = member == 0 || (HoldOffset(rig, GripOf(member), rig.hold_off) && LeftHoldOffset(rig, LeftGripOf(member), rig.left_off)); // (Toan's door needs no rod's hold)
         }
         std::fprintf(stderr, "coop-fishbody: member %d's model %s read: %s, %d frames, leg %.2f, arm %.2f, hold (%.3f %.3f %.3f), lift %.2f\n", member,
                      charaNameTbl[member], rig.ok ? "ok" : "NOT as the map expects", (int) rig.bones.size(), rig.leg, rig.arm, rig.hold_off.v[0],
                      rig.hold_off.v[1], rig.hold_off.v[2], rig.lift);
+        CoopLoadMark("coop-fishbody: a member's model read");
     }
     return rig.ok ? &rig : nullptr;
 }
@@ -834,6 +850,136 @@ struct Solved {
 Solved g_solved[6];
 COOP_LOCAL(g_solved, "this copy's fishing bodies' models and their solves (presentation)");
 
+// Limbs whose end is placed: their bones' turns in the model's space.
+struct Placed {
+    M3   turn[kRoles];
+    bool on[kRoles] = {};
+};
+
+// Every bone of d's model posed as Toan's role bones are (rot, pos in his model's space; s his model, moved his centre's move from rest
+// by d's leg): the fishing's and a door's. A pass over every bone.
+void PoseBones(const Rig &s, const Rig &d, const M3 *rot, const V3 *pos, const V3 &moved, float leg_scale, Placed &held, Solved &out) {
+    const int count = (int) d.bones.size();
+
+    out.rot.resize(count);
+    out.pos.resize(count);
+    out.world_rot.resize(count);
+    out.world_pos.resize(count);
+    int role_of[512];
+
+    std::fill(role_of, role_of + count, -1);
+    for (int role = 1; role < kRoles; role++) {
+        role_of[d.of[role]] = role;
+    }
+    for (int i = 0; i < count; i++) {
+        const Bone &bone = d.bones[i];
+        M3          r = bone.rot;
+        V3          p = bone.pos;
+        const bool  top = bone.parent < 0;
+
+        if (i == d.of[kCentre]) {
+            p = Add(p, moved);
+        }
+        if (const int role = role_of[i]; role >= 0 && !top) {
+            // how far Toan's bone has turned from its reference, taken from this model's reference
+            M3 want = Mul(Mul(rot[role], Transpose(s.ref[role])), d.ref[role]);
+
+            if ((role == kRightThigh || role == kLeftThigh) && !d.hovers && !Mutated("fishbody_feet_free")) {
+                // The leg bent so its ankle stands where Toan's does: its rest place plus Toan's ankle's move from rest, by the leg's
+                // length. A planted foot of Toan's then stays planted whatever the hips do (the plain turns let it drift 0.63 in the
+                // hook-set's lunge: debug\tools\anim\check.py). The knee keeps the side it bends to.
+                // DC_COOP_MUTATE=fishbody_feet_free (twin): the plain turns.
+                const int shin = role + 1, foot = role + 2;
+                const V3  hip = Add(out.world_pos[bone.parent], Apply(out.world_rot[bone.parent], p));
+                const M3  shin_want = Mul(Mul(rot[shin], Transpose(s.ref[shin])), d.ref[shin]);
+                const V3  upper = d.bones[d.of[shin]].pos;
+                const V3  lower = Apply(Inverse(d.rest_rot[d.of[shin]]), Sub(d.rest_pos[d.of[foot]], d.rest_pos[d.of[shin]]));
+                const V3  knee0 = Add(hip, Apply(want, upper));
+                const V3  ankle0 = Add(knee0, Apply(shin_want, lower));
+                const V3  ankle = Add(d.rest_pos[d.of[foot]], Scale(Sub(pos[foot], s.rest_pos[s.of[foot]]), leg_scale));
+                const float l1 = Length(upper), l2 = Length(lower);
+                const V3    to = Sub(ankle, hip);
+                const float reach = SoftReach(std::max(Length(to), std::fabs(l1 - l2) + 0.01f), l1 + l2);
+                const V3    along = Unit(to);
+                const float x = (l1 * l1 - l2 * l2 + reach * reach) / (2.0f * reach);
+                const float y = std::sqrt(std::max(0.0f, l1 * l1 - x * x));
+                const V3    off = Sub(knee0, hip);
+                const V3    bend = Sub(off, Scale(along, Dot(off, along)));
+
+                if (Length(bend) >= 1.0e-4f) {
+                    const V3 knee = Add(hip, Add(Scale(along, x), Scale(Unit(bend), y)));
+                    const M3 first = Between(off, Sub(knee, hip));
+                    const M3 second = Between(Apply(first, Sub(ankle0, knee0)), Sub(Add(hip, Scale(along, reach)), knee));
+
+                    held.turn[role] = Mul(first, want);
+                    held.turn[shin] = Mul(second, Mul(first, shin_want));
+                    held.on[role] = held.on[shin] = true;
+                }
+            }
+            if (held.on[role]) {
+                want = held.turn[role];
+            }
+            r = Mul(Inverse(out.world_rot[bone.parent]), want); // (a frame above may carry a scale: its inverse, not its transpose)
+        }
+        out.rot[i] = r;
+        out.pos[i] = p;
+        out.world_rot[i] = top ? r : Mul(out.world_rot[bone.parent], r);
+        out.world_pos[i] = top ? p : Add(out.world_pos[bone.parent], Apply(out.world_rot[bone.parent], p));
+    }
+}
+
+// The arm role arm (its forearm and hand the next two roles) of the pose out bent so the hand's point in_hand (from the wrist) is at want,
+// the elbow on the side the pose has it: two bones, the hand's turn kept. Out of the arm's reach, want slides along axis toward the
+// shoulder as far as the reach needs. False when the elbow has no side. The bones again after it (PoseBones).
+bool ReachArm(const Rig &d, const Solved &out, int arm, V3 want, const V3 &in_hand, const V3 &axis, Placed &held) {
+    const V3    shoulder = out.world_pos[d.of[arm]], elbow0 = out.world_pos[d.of[arm + 1]], wrist0 = out.world_pos[d.of[arm + 2]];
+    const float l1 = Length(Sub(elbow0, shoulder)), l2 = Length(Sub(wrist0, elbow0));
+    const float most = (l1 + l2) * 0.97f;
+    const auto reach_of = [&](float t) { return Length(Sub(Sub(Add(want, Scale(axis, t)), in_hand), shoulder)); };
+
+    if (reach_of(0.0f) > most) {
+        const float toward = Dot(Sub(Add(shoulder, in_hand), want), axis); // (along the rod to its point nearest the shoulder)
+        float       lo = 0.0f, hi = 1.0f;
+
+        if (reach_of(toward) >= most) {
+            hi = 1.0f;
+        } else {
+            for (int step = 0; step < 20; step++) {
+                const float mid = 0.5f * (lo + hi);
+
+                (reach_of(toward * mid) > most ? lo : hi) = mid;
+            }
+        }
+        want = Add(want, Scale(axis, toward * hi));
+    }
+    const V3    target = Sub(want, in_hand);
+    const V3    to = Sub(target, shoulder);
+    const float reach = SoftReach(std::max(Length(to), std::fabs(l1 - l2) + 0.01f), l1 + l2);
+    const V3    along = Unit(to);
+    const float x = (l1 * l1 - l2 * l2 + reach * reach) / (2.0f * reach);
+    const float y = std::sqrt(std::max(0.0f, l1 * l1 - x * x));
+    const V3    straight = Unit(Sub(wrist0, shoulder));
+    const V3    off = Sub(elbow0, shoulder);
+    V3          pole = Sub(off, Scale(straight, Dot(off, straight))); // (the side Toan's arm bends to)
+
+    if (Length(pole) < 1.0e-3f) {
+        pole = off;
+    }
+    const V3 bend = Sub(pole, Scale(along, Dot(pole, along)));
+
+    if (Length(bend) >= 1.0e-4f) {
+        const V3 elbow = Add(shoulder, Add(Scale(along, x), Scale(Unit(bend), y)));
+        const M3 first = Between(off, Sub(elbow, shoulder));
+        const M3 second = Between(Apply(first, Sub(wrist0, elbow0)), Sub(Add(shoulder, Scale(along, reach)), elbow));
+
+        held.turn[arm] = Mul(first, out.world_rot[d.of[arm]]);
+        held.turn[arm + 1] = Mul(second, Mul(first, out.world_rot[d.of[arm + 1]]));
+        held.on[arm] = held.on[arm + 1] = true;
+        return true;
+    }
+    return false;
+}
+
 } // namespace
 
 bool Mapped(int member) {
@@ -844,7 +990,7 @@ bool Mapped(int member) {
 }
 
 const char *RightWrist(int member) {
-    const Role *map = member >= 0 && member < 6 ? MapOf(member) : nullptr;
+    const Role *map = BodyMap(member);
 
     return map != nullptr ? map[kRightHand].bone : nullptr;
 }
@@ -951,6 +1097,253 @@ bool DrawnBox(CCharacter *fisher, int member, float *low, float *high) {
     return true;
 }
 
+// ---- coop-dooranim (Jep 12-03: "make sure every character has an animation to open the door ... and if not, map toans over to them like you
+// did for the fishing animation"). Only Toan's town pack has door motions (3 push, 4 pull, 10 a double door); no other member's pack has
+// one, nor the dungeon pack a player 2-6 wears as Toan. A door's pose is Toan's, sampled from the player's own disc data and put on the
+// opener's body by the fishing's sums; debug\tools\anim\doorbody.py checks the same sums by numbers.
+namespace {
+constexpr const char *kDoorPack = "chara/c01d.chr";
+constexpr int         kDoorHold = 12;                     // frames into each door motion where Toan's hand is on the door
+constexpr float       kDoorFar = 4.0f, kDoorNear = 1.0f;  // his palm from there: the arm free past the first, all placed within the second
+
+struct DoorKeys { // one frame's keys of one channel
+    int                frame = 0, kind = 0; // (kind 0 a rotation, 2 a place)
+    std::vector<int>   at;
+    std::vector<float> value; // four a key
+};
+struct DoorClip {
+    int   motion = 0, start = 0, end = 0;
+    float speed = 0.0f;
+};
+struct DoorSource {
+    Rig                   rig;
+    std::vector<DoorKeys> keys;
+    DoorClip              clips[3] = {{3}, {4}, {10}};
+    bool                  ok = false;
+};
+DoorSource g_door;
+COOP_LOCAL(g_door, "Toan's door motions as the player's disc has them, read once");
+
+// The configuration's motion row (its "KEY start, end, speed" lines in order), or false.
+bool MotionRow(const u_char *cfg, int size, DoorClip &clip) {
+    const char *text = reinterpret_cast<const char *>(cfg);
+
+    for (int at = 0, row = 0; at < size; at++) {
+        char line[96];
+        int  n = 0;
+
+        for (; at < size && text[at] != '\n'; at++) {
+            if (n < (int) sizeof line - 1) {
+                line[n++] = text[at] == ',' || text[at] == '\t' ? ' ' : text[at];
+            }
+        }
+        line[n] = 0;
+        if (std::strncmp(line, "KEY ", 4) == 0 && row++ == clip.motion) {
+            return std::sscanf(line + 4, "%d %d %f", &clip.start, &clip.end, &clip.speed) == 3 && clip.end > clip.start && clip.speed > 0.0f;
+        }
+    }
+    return false;
+}
+
+const DoorSource *Door() {
+    if (g_door.rig.read) {
+        return g_door.ok ? &g_door : nullptr;
+    }
+    const u_char *pack = nullptr;
+    int           size = 0, cfg_size = 0, mot_size = 0;
+    char          name[64] = "";
+    const bool    read = ReadRig(g_door.rig, kDoorPack, kToan, false, &pack, &size);
+    const u_char *cfg = read ? Member(pack, size, nullptr, &cfg_size) : nullptr;
+    const u_char *mot = cfg != nullptr && CfgName(cfg, cfg_size, "MOTION", name, sizeof name) ? Member(pack, size, name, &mot_size) : nullptr;
+
+    g_door.ok = mot != nullptr;
+    for (DoorClip &clip : g_door.clips) {
+        g_door.ok = g_door.ok && MotionRow(cfg, cfg_size, clip);
+    }
+    for (int at = 0; g_door.ok && at + 32 <= mot_size;) { // (the file's layout: KeyedPlace)
+        DoorKeys  k;
+        const int count = LittleInt(mot + at + 16), more = LittleInt(mot + at + 20), keys = at + 32;
+
+        k.frame = LittleInt(mot + at);
+        k.kind = LittleInt(mot + at + 8);
+        if (count < 0 || keys + count * 32 > mot_size || k.frame < 0 || k.frame >= (int) g_door.rig.bones.size()) {
+            g_door.ok = false;
+            break;
+        }
+        for (int i = 0; i < count; i++) {
+            float v[4];
+
+            std::memcpy(v, mot + keys + i * 32 + 16, sizeof v);
+            k.at.push_back(LittleInt(mot + keys + i * 32));
+            k.value.insert(k.value.end(), v, v + 4);
+        }
+        if (count > 0 && (k.kind == 0 || k.kind == 2)) {
+            g_door.keys.push_back(std::move(k));
+        }
+        at = keys + count * 32;
+        if (more == 0) {
+            break;
+        }
+    }
+    std::fprintf(stderr, "coop-doorbody: Toan's door motions read: %s, %d channels\n", g_door.ok ? "ok" : "NOT as expected", (int) g_door.keys.size());
+    CoopLoadMark("coop-doorbody: Toan's door motions read");
+    return g_door.ok ? &g_door : nullptr;
+}
+
+const DoorClip *ClipOf(const DoorSource &door, int motion) {
+    for (const DoorClip &clip : door.clips) {
+        if (clip.motion == motion) {
+            return &clip;
+        }
+    }
+    return nullptr;
+}
+
+// Toan's role bones on a motion frame, against his model's first frame (root: where the motion keys it from the door's spot, 5.95 back).
+void DoorToan(const DoorSource &door, float time, M3 *rot, V3 *pos, V3 &root) {
+    const Rig      &s = door.rig;
+    const int       count = (int) s.bones.size();
+    std::vector<M3> local(count), world(count);
+    std::vector<V3> place(count), at(count);
+
+    for (int i = 0; i < count; i++) {
+        local[i] = s.bones[i].rot;
+        place[i] = s.bones[i].pos;
+    }
+    for (const DoorKeys &k : door.keys) {
+        size_t before = 0;
+
+        while (before + 1 < k.at.size() && (float) k.at[before + 1] <= time) {
+            before++;
+        }
+        const float *a = &k.value[before * 4];
+        float        v[4] = {a[0], a[1], a[2], a[3]};
+
+        if (before + 1 < k.at.size() && (float) k.at[before] < time) {
+            const float *b = a + 4;
+            const float  t = (time - (float) k.at[before]) / (float) (k.at[before + 1] - k.at[before]);
+            const float  side = k.kind == 0 && a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3] < 0.0f ? -1.0f : 1.0f;
+
+            for (int i = 0; i < 4; i++) {
+                v[i] = a[i] + (b[i] * side - a[i]) * t;
+            }
+        }
+        if (k.kind == 2) {
+            place[k.frame] = {{v[0], v[1], v[2]}};
+            continue;
+        }
+        // (stored w, x, y, z, the inverse turn)
+        const float n = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2] + v[3] * v[3]);
+        const float w = v[0] / n, x = -v[1] / n, y = -v[2] / n, z = -v[3] / n;
+
+        local[k.frame] = {{{1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)},
+                           {2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)},
+                           {2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)}}};
+    }
+    for (int i = 0; i < count; i++) {
+        const int up = s.bones[i].parent;
+
+        world[i] = up < 0 ? local[i] : Mul(world[up], local[i]);
+        at[i] = up < 0 ? place[i] : Add(at[up], Apply(world[up], place[i]));
+    }
+    root = at[0];
+    for (int role = 0; role < kRoles; role++) {
+        rot[role] = world[s.of[role]];
+        pos[role] = Sub(at[s.of[role]], root);
+    }
+}
+
+// The middle of the right hand, from the wrist, in the hand's own frame: halfway to its end (RestEnd).
+V3 PalmInHand(const Rig &rig, const Role *map) {
+    V3 end = rig.rest_pos[rig.of[kRightHand]];
+
+    RestEnd(rig, map, kRightHand, end);
+    return Apply(Inverse(rig.rest_rot[rig.of[kRightHand]]), Scale(Sub(end, rig.rest_pos[rig.of[kRightHand]]), 0.5f));
+}
+
+struct DoorStand { // a member at a kind of door, worked out once
+    bool on = false;
+    V3   stand = {}, grip = {};
+};
+DoorStand g_stand[6][3];
+COOP_LOCAL(g_stand, "where a member's body stands at a door: a sum of the two models alone");
+} // namespace
+
+bool DoorClipOf(int motion, float *start, float *end, float *speed) {
+    const DoorSource *door = motion == 3 || motion == 4 || motion == 10 ? Door() : nullptr;
+    const DoorClip   *clip = door != nullptr ? ClipOf(*door, motion) : nullptr;
+
+    if (clip == nullptr) {
+        return false;
+    }
+    *start = (float) clip->start;
+    *end = (float) clip->end;
+    *speed = clip->speed;
+    return true;
+}
+
+bool SolveDoor(int member, int motion, float time, float *stand_out, DoorNumbers *numbers) {
+    const DoorSource *door = Door();
+    const DoorClip   *clip = door != nullptr ? ClipOf(*door, motion) : nullptr;
+    const Rig        *target = clip != nullptr ? Target(member) : nullptr;
+
+    if (target == nullptr) {
+        return false;
+    }
+    const Rig  &s = door->rig, &d = *target;
+    const V3    s_palm = PalmInHand(s, kToan), d_palm = PalmInHand(d, BodyMap(member));
+    const float leg_scale = d.leg / s.leg;
+    Solved     &out = g_solved[member];
+    M3          rot[kRoles];
+    V3          pos[kRoles], root, moved;
+    Placed      held;
+    const auto  toan = [&](float at) { // (his palm from the door's spot)
+        DoorToan(*door, at, rot, pos, root);
+        moved = Scale(Sub(pos[kCentre], s.bones[s.of[kCentre]].pos), leg_scale);
+        moved.v[1] += d.lift;
+        return Add(Add(pos[kRightHand], Apply(rot[kRightHand], s_palm)), root);
+    };
+    const auto  palm = [&]() { return Apply(out.world_rot[d.of[kRightHand]], d_palm); };
+    DoorStand  &at_door = g_stand[member][clip - door->clips];
+
+    // Where they stand: their hand comes to the handle by their own arm's bend (a tall member nearer, his arm reaching down to it).
+    if (!at_door.on) {
+        at_door.on = true;
+        at_door.grip = toan((float) (clip->start + kDoorHold));
+        PoseBones(s, d, rot, pos, moved, leg_scale, held, out);
+        held = {};
+        const V3    shoulder = out.world_pos[d.of[kRightArm]];
+        const V3    arm = Sub(Add(out.world_pos[d.of[kRightHand]], palm()), shoulder);
+        const float flat = std::max(0.01f, std::sqrt(arm.v[0] * arm.v[0] + arm.v[2] * arm.v[2])), full = Dot(arm, arm);
+        const float up = at_door.grip.v[1] - shoulder.v[1];
+        const float k = std::sqrt(std::max(full - up * up, 0.16f * full)) / flat;
+
+        at_door.stand = {{at_door.grip.v[0] - shoulder.v[0] - arm.v[0] * k, 0.0f, at_door.grip.v[2] - shoulder.v[2] - arm.v[2] * k}};
+    }
+    if (stand_out != nullptr) {
+        std::memcpy(stand_out, at_door.stand.v, sizeof at_door.stand.v);
+    }
+    const V3    his = toan(time);
+    const float near = time >= (float) (clip->start + kDoorHold) ? 1.0f : std::clamp((kDoorFar - Length(Sub(his, at_door.grip))) / (kDoorFar - kDoorNear), 0.0f, 1.0f);
+
+    PoseBones(s, d, rot, pos, moved, leg_scale, held, out);
+    out.on = true;
+    if (near > 0.0f) { // (the hand on the door where Toan's is)
+        const V3 in_hand = palm(), now = Add(out.world_pos[d.of[kRightHand]], in_hand);
+
+        if (ReachArm(d, out, kRightArm, Add(now, Scale(Sub(Sub(his, at_door.stand), now), near)), in_hand, {{0.0f, 1.0f, 0.0f}}, held)) {
+            PoseBones(s, d, rot, pos, moved, leg_scale, held, out);
+        }
+    }
+    if (numbers != nullptr) {
+        std::memcpy(numbers->palm, Add(Add(out.world_pos[d.of[kRightHand]], palm()), at_door.stand).v, sizeof numbers->palm);
+        std::memcpy(numbers->toan, his.v, sizeof numbers->toan);
+        std::memcpy(numbers->wrist, out.world_pos[d.of[kRightHand]].v, sizeof numbers->wrist);
+        numbers->on_door = near;
+    }
+    return true;
+}
+
 bool HoldsFishingModel(CCharacter *fisher) {
     const Rig *toan = Source();
 
@@ -1004,79 +1397,8 @@ bool Solve(CCharacter *fisher, int member, Rod *rod_out, Numbers *numbers) {
         moved.v[1] += d.lift; // (a member who hovers: as high as their own idle holds them)
     }
     Solved   &out = g_solved[member];
-    const int count = (int) d.bones.size();
-
-    out.rot.resize(count);
-    out.pos.resize(count);
-    out.world_rot.resize(count);
-    out.world_pos.resize(count);
-    int role_of[512];
-
-    std::fill(role_of, role_of + count, -1);
-    for (int role = 1; role < kRoles; role++) {
-        role_of[d.of[role]] = role;
-    }
-    // Each leg's thigh and shin, once its foot is placed (below): their turns in the model's space.
-    M3   held[kRoles];
-    bool is_held[kRoles] = {};
-    // (a pass over every bone; coop-fishline: run again once the left arm is placed on the rod, below)
-    const auto pose_bones = [&]() {
-    for (int i = 0; i < count; i++) {
-        const Bone &bone = d.bones[i];
-        M3          r = bone.rot;
-        V3          p = bone.pos;
-        const bool  top = bone.parent < 0;
-
-        if (i == d.of[kCentre]) {
-            p = Add(p, moved);
-        }
-        if (const int role = role_of[i]; role >= 0 && !top) {
-            // how far Toan's bone has turned from its reference, taken from this model's reference
-            M3 want = Mul(Mul(rot[role], Transpose(s.ref[role])), d.ref[role]);
-
-            if ((role == kRightThigh || role == kLeftThigh) && !d.hovers && !Mutated("fishbody_feet_free")) {
-                // The leg bent so its ankle stands where Toan's does: its rest place plus Toan's ankle's move from rest, by the leg's
-                // length. A planted foot of Toan's then stays planted whatever the hips do (the plain turns let it drift 0.63 in the
-                // hook-set's lunge: debug\tools\anim\check.py). The knee keeps the side it bends to.
-                // DC_COOP_MUTATE=fishbody_feet_free (twin): the plain turns.
-                const int shin = role + 1, foot = role + 2;
-                const V3  hip = Add(out.world_pos[bone.parent], Apply(out.world_rot[bone.parent], p));
-                const M3  shin_want = Mul(Mul(rot[shin], Transpose(s.ref[shin])), d.ref[shin]);
-                const V3  upper = d.bones[d.of[shin]].pos;
-                const V3  lower = Apply(Inverse(d.rest_rot[d.of[shin]]), Sub(d.rest_pos[d.of[foot]], d.rest_pos[d.of[shin]]));
-                const V3  knee0 = Add(hip, Apply(want, upper));
-                const V3  ankle0 = Add(knee0, Apply(shin_want, lower));
-                const V3  ankle = Add(d.rest_pos[d.of[foot]], Scale(Sub(pos[foot], s.rest_pos[s.of[foot]]), leg_scale));
-                const float l1 = Length(upper), l2 = Length(lower);
-                const V3    to = Sub(ankle, hip);
-                const float reach = SoftReach(std::max(Length(to), std::fabs(l1 - l2) + 0.01f), l1 + l2);
-                const V3    along = Unit(to);
-                const float x = (l1 * l1 - l2 * l2 + reach * reach) / (2.0f * reach);
-                const float y = std::sqrt(std::max(0.0f, l1 * l1 - x * x));
-                const V3    off = Sub(knee0, hip);
-                const V3    bend = Sub(off, Scale(along, Dot(off, along)));
-
-                if (Length(bend) >= 1.0e-4f) {
-                    const V3 knee = Add(hip, Add(Scale(along, x), Scale(Unit(bend), y)));
-                    const M3 first = Between(off, Sub(knee, hip));
-                    const M3 second = Between(Apply(first, Sub(ankle0, knee0)), Sub(Add(hip, Scale(along, reach)), knee));
-
-                    held[role] = Mul(first, want);
-                    held[shin] = Mul(second, Mul(first, shin_want));
-                    is_held[role] = is_held[shin] = true;
-                }
-            }
-            if (is_held[role]) {
-                want = held[role];
-            }
-            r = Mul(Inverse(out.world_rot[bone.parent]), want); // (a frame above may carry a scale: its inverse, not its transpose)
-        }
-        out.rot[i] = r;
-        out.pos[i] = p;
-        out.world_rot[i] = top ? r : Mul(out.world_rot[bone.parent], r);
-        out.world_pos[i] = top ? p : Add(out.world_pos[bone.parent], Apply(out.world_rot[bone.parent], p));
-    }
-    };
+    Placed     held;
+    const auto pose_bones = [&]() { PoseBones(s, d, rot, pos, moved, leg_scale, held, out); }; // (coop-fishline: run again once the left arm is placed, below)
 
     pose_bones();
     out.on = true;
@@ -1125,57 +1447,16 @@ bool Solve(CCharacter *fisher, int member, Rod *rod_out, Numbers *numbers) {
         World(frames[s.lgrip], lw, his_item);
         his_item = Apply(into, Sub(his_item, root_pos));
         const float near = HeldOn(Length(Sub(his_item, grip_pos)));
-        const int   arm = d.of[kLeftArm], fore = d.of[kLeftFore], wrist = d.of[kLeftHand];
+        const int   wrist = d.of[kLeftHand];
 
         if (near > 0.0f) {
-            const V3    shoulder = out.world_pos[arm], elbow0 = out.world_pos[fore], wrist0 = out.world_pos[wrist];
-            const V3    in_hand = Apply(out.world_rot[wrist], d.left_off); // (the holding point from the wrist, the hand's turn kept)
-            const float l1 = Length(Sub(elbow0, shoulder)), l2 = Length(Sub(wrist0, elbow0));
-            const float most = (l1 + l2) * 0.97f;
-            const V3    now = Add(wrist0, in_hand);
-            V3          want = Add(his_item, Sub(root, grip_pos));
+            const V3 wrist0 = out.world_pos[wrist];
+            const V3 in_hand = Apply(out.world_rot[wrist], d.left_off); // (the holding point from the wrist, the hand's turn kept)
+            const V3 now = Add(wrist0, in_hand);
+            V3       want = Add(his_item, Sub(root, grip_pos));
 
             want = Add(now, Scale(Sub(want, now), near));
-            const auto reach_of = [&](float t) { return Length(Sub(Sub(Add(want, Scale(axis, t)), in_hand), shoulder)); };
-
-            if (reach_of(0.0f) > most) {
-                const float toward = Dot(Sub(Add(shoulder, in_hand), want), axis); // (along the rod to its point nearest the shoulder)
-                float       lo = 0.0f, hi = 1.0f;
-
-                if (reach_of(toward) >= most) {
-                    hi = 1.0f;
-                } else {
-                    for (int step = 0; step < 20; step++) {
-                        const float mid = 0.5f * (lo + hi);
-
-                        (reach_of(toward * mid) > most ? lo : hi) = mid;
-                    }
-                }
-                want = Add(want, Scale(axis, toward * hi));
-            }
-            const V3    target = Sub(want, in_hand);
-            const V3    to = Sub(target, shoulder);
-            const float reach = SoftReach(std::max(Length(to), std::fabs(l1 - l2) + 0.01f), l1 + l2);
-            const V3    along = Unit(to);
-            const float x = (l1 * l1 - l2 * l2 + reach * reach) / (2.0f * reach);
-            const float y = std::sqrt(std::max(0.0f, l1 * l1 - x * x));
-            const V3    straight = Unit(Sub(wrist0, shoulder));
-            const V3    off = Sub(elbow0, shoulder);
-            V3          pole = Sub(off, Scale(straight, Dot(off, straight))); // (the side Toan's arm bends to)
-
-            if (Length(pole) < 1.0e-3f) {
-                pole = off;
-            }
-            const V3 bend = Sub(pole, Scale(along, Dot(pole, along)));
-
-            if (Length(bend) >= 1.0e-4f) {
-                const V3 elbow = Add(shoulder, Add(Scale(along, x), Scale(Unit(bend), y)));
-                const M3 first = Between(off, Sub(elbow, shoulder));
-                const M3 second = Between(Apply(first, Sub(wrist0, elbow0)), Sub(Add(shoulder, Scale(along, reach)), elbow));
-
-                held[kLeftArm] = Mul(first, out.world_rot[arm]);
-                held[kLeftFore] = Mul(second, Mul(first, out.world_rot[fore]));
-                is_held[kLeftArm] = is_held[kLeftFore] = true;
+            if (ReachArm(d, out, kLeftArm, want, in_hand, axis, held)) {
                 pose_bones();
             }
         }
@@ -1382,7 +1663,7 @@ bool Pose(CCharacter *body, int member) {
     }
     // Its shadow's own skeleton, by name: the role bones' turns and the centre's place (the rest of it stays as its motion left it).
     if (body->shadow_frame != nullptr) {
-        const Role *map = MapOf(member);
+        const Role *map = BodyMap(member);
 
         for (int role = 0; role < kRoles; role++) {
             CFrame *frame = body->shadow_frame->SearchFrame(const_cast<char *>(map[role].bone));
