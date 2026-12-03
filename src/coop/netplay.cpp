@@ -3673,8 +3673,8 @@ bool NetplayStarJoiner() {
 // for the link's life (above), and the bodies' rules (TownBodyPlays, BodySlotPlays, PlayerBodyPlays) played it for that reason alone, while
 // a seat's body (players 3-6) plays only while its copy is in the lockstep's set. With a star the link outlives the pair partner's leave or
 // drop, so its body played on. Now: its body plays unless it is gone (MembersGone: out by a members command, a leave, a drop or a quit, on
-// its tick on every copy alike; a split out of the group is not gone: its body plays on apart, its trade and member as before, test_town's
-// apart-trade rows). A plain pair's end (the link down) is as before. DC_NETPLAY_MUTATE=pair_partner_out_plays (twin): it plays on, as before.
+// its tick on every copy alike; a split out of the group is not gone: its trade and member go on, its body by
+// OutOfLinkedGroup below). A plain pair's end (the link down) is as before. DC_NETPLAY_MUTATE=pair_partner_out_plays (twin): it plays on, as before.
 bool NetplayPairPartnerIn() {
     return (MembersGone() & CopyBit(coop::PlayerFromWire(NetplayPairPartner()))) == 0 || NetplayMutated("pair_partner_out_plays");
 }
@@ -3728,8 +3728,18 @@ bool NetplaySeatPlays(coop::MaybePlayer player) {
 // from a star kept its voice, minimap mark, revive and bag sends where its body had gone. One rule now. The pair partner's own clause (it
 // plays apart and unlinked, by the link's presence: StepPresence) is the one place left; coop-onepath S7 takes it out with the worlds'
 // apart model.
+// coop-gateghost: nor while the player is apart from a linked lockstep of two players or more (it left by a split, the rest stay linked): the pair
+// partner's body stood on at the floor's gate it had taken, drawn and fought by monsters, as no other player's apart does.
+// DC_NETPLAY_MUTATE=pair_partner_split_plays (twin): it plays on, as before.
+static bool OutOfLinkedGroup(coop::MaybePlayer player) {
+    const std::uint8_t copies = g_link.up ? CopiesAt(g_link.tick) : 0;
+
+    return (copies & (copies - 1)) != 0 && (copies & CopyBit(player)) == 0 && !NetplayMutated("pair_partner_split_plays");
+}
+
 bool NetplayJoinerPlays(coop::MaybePlayer player) {
-    return player.joiner() && (NetplaySeatPlays(player) || (player == coop::PlayerFromWire(NetplayPairPartner()) && NetplayPairPartnerIn()));
+    return player.joiner() &&
+           (NetplaySeatPlays(player) || (player == coop::PlayerFromWire(NetplayPairPartner()) && NetplayPairPartnerIn() && !OutOfLinkedGroup(player)));
 }
 
 // coop-onepath S1: netplay.hpp (coop_town's TalkerPad rule, moved here as the one entry). coop-onepath S3: one read for every joiner 2-6, its
