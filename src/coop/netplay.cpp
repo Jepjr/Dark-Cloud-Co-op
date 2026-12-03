@@ -2217,6 +2217,15 @@ void SpawnHandOffs() {
     }
 }
 
+namespace {
+// The load profile's pad (DC_COOP_TEST_LOAD_PROFILE): this copy's player's, linked the lockstep's for the tick, else its controller.
+unsigned LoadProfilePad() {
+    const int player = g_link.up ? g_link.player.n() : 1;
+    const int pad = OwnPad(player);
+    return g_link.up ? g_link.synced[player - 1].buttons : pad >= 0 ? InputGetPad(pad).buttons : 0u;
+}
+} // namespace
+
 void NetplayTick() {
     CostScope      cost{g_costs.tick_ms}; // coop-ws5left
     CoopLoadTickBegins(); // coop-dunload: a new tick, no zone load in it yet
@@ -2226,13 +2235,13 @@ void NetplayTick() {
                         : mode == GAME_MODE_EDIT ? (EdInteriorFlag != 0 ? CoopTownRoomModeNow() == 0 : ::GameMode == ED_MODE_WALK)
                         : mode == GAME_MODE_DUNGEON ? gameTask == GAME_TASK_PLAY && BtEventMode == 0
                                                     : false,
-                        mode, mode == GAME_MODE_EDIT ? (EdInteriorFlag != 0 ? 1000 + CoopTownRoomModeNow() : (int) ::GameMode) : gameTask, [] {
-                            const int player = g_link.up ? g_link.player.n() : 1;
-                            const int pad = OwnPad(player);
-                            return g_link.up ? g_link.synced[player - 1].buttons : pad >= 0 ? InputGetPad(pad).buttons : 0u;
-                        }(),
+                        mode, mode == GAME_MODE_EDIT ? (EdInteriorFlag != 0 ? 1000 + CoopTownRoomModeNow() : (int) ::GameMode) : gameTask, LoadProfilePad(),
                         (int) mode * 100000 + (int) MapNo * 100 + (mode == GAME_MODE_DUNGEON && UserStatus != nullptr ? UserStatus->cur_floor + 1 : 0) +
                             (mode == GAME_MODE_EDIT && EdInteriorFlag != 0 ? 50 : 0)); // (+50 inside a house)
+    // coop-loadmark: the press marks at the tick's end, every return: a link's lockstep gives this tick's pad in the tick
+    struct PressMarks {
+        ~PressMarks() { CoopLoadPressTick(LoadProfilePad()); }
+    } press_marks;
     TickPartsScope parts; // coop-small1b
     if (g_log_hold_tick >= 0 && (g_link.tick >= g_log_hold_tick || NowMs() >= g_log_hold_by)) {
         LogHoldEnd();

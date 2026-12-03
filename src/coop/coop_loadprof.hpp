@@ -24,8 +24,12 @@ void CoopLoadNoteLoadRan();
 void CoopLoadStepStart();
 bool CoopLoadRanThisTick();
 
-// buttons: this copy's player's pad this tick ("press" marks each new button down).
+// buttons: this copy's player's pad as the tick starts (only the twin's press marks, DC_COOP_MUTATE=press_mark_tick_start).
 // where: mode * 100000 + map * 100 + a floor's number + 1, + 50 inside a house ("place" marks each change).
 void CoopLoadControlTick(bool control, int mode, int task, unsigned buttons, int where);
+// coop-loadmark: each tick's end (NetplayTick, every return), the pad the game takes this tick: "press" marks each new button down, on
+// the tick it is played, linked or not. (Read as the tick began, a link's pad was the last tick's: a linked press marked a tick late,
+// after the load it started.)
+void CoopLoadPressTick(unsigned buttons);
 
 #include "coop/coop_transitions.hpp" // coop-transitions: the doors fade by the Transitions setting

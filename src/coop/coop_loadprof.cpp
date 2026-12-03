@@ -74,6 +74,31 @@ bool CoopLoadMutated(const char *what) {
     COOP_TEST_MUTATED("DC_COOP_MUTATE", what, kMutateWhole);
 }
 
+namespace {
+int g_press_mode = -1; // (this tick's mode and task, as CoopLoadControlTick saw them: a press mark's)
+COOP_LOCAL(g_press_mode, "this copy's load timings (the log's)");
+int g_press_task = -1;
+COOP_LOCAL(g_press_task, "this copy's load timings (the log's)");
+unsigned g_press_held = 0;
+COOP_LOCAL(g_press_held, "this copy's load timings (the log's)");
+
+void MarkPresses(unsigned buttons) {
+    if ((buttons & ~g_press_held) != 0) {
+        char line[96];
+        std::snprintf(line, sizeof line, "press %04x (mode %d task %d)", buttons & ~g_press_held, g_press_mode, g_press_task);
+        CoopLoadMark(line);
+    }
+    g_press_held = buttons;
+}
+} // namespace
+
+void CoopLoadPressTick(unsigned buttons) {
+    if (!LoadProfileOn() || CoopLoadMutated("press_mark_tick_start")) {
+        return;
+    }
+    MarkPresses(buttons);
+}
+
 void CoopLoadControlTick(bool control, int mode, int task, unsigned buttons, int where) {
     static const bool on = TestEnvOn("DC_COOP_TEST_LOAD_PROFILE");
     if (!on) {
@@ -112,12 +137,11 @@ void CoopLoadControlTick(bool control, int mode, int task, unsigned buttons, int
         CoopLoadMark(line);
         last_mode = mode;
     }
-    static unsigned held = 0;
-    if ((buttons & ~held) != 0) {
-        std::snprintf(line, sizeof line, "press %04x (mode %d task %d)", buttons & ~held, mode, task);
-        CoopLoadMark(line);
+    g_press_mode = mode;
+    g_press_task = task;
+    if (CoopLoadMutated("press_mark_tick_start")) { // (the twin: the pad as the tick starts, before a link has given this tick's)
+        MarkPresses(buttons);
     }
-    held = buttons;
     if ((control ? 1 : 0) != last_control) {
         // (the guards' twin, DC_COOP_MUTATE=load_tick_slow: a load 100 ms slower, its time spent before control comes back after a
         // change of place, where the paced clock cannot make it up)
