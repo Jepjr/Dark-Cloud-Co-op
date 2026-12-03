@@ -2728,7 +2728,8 @@ void NetplayTick() {
             slot.frame = at;
             slot.pad = at == frame ? input : scripted ? ScriptInputFor(at, tick) : g_link.last_input;
             slot.pad.steer = steer; // coop-wave3
-            slot.command = TakeQueuedCommand(at); // coop-localmenu: one a frame, in the order queued
+            // coop-localmenu: one a frame, in the order queued (coop-joinresend: none on a frame that does not count yet, a joiner's at rest)
+            slot.command = at >= g_link.live_from[g_link.player.get().slot()] ? TakeQueuedCommand(at) : NetCommand{};
             StarJoinTestCommandAt(at, slot.command); // (tests: DC_NETPLAY_TEST_STAR_J_COMMAND)
             if (slot.command.kind != kCmdNone && g_test_command_placed_tick < 0 && NetplayStateFileChecked()) {
                 g_test_command_placed_tick = tick; // (coop-dropfreeze2: DC_NETPLAY_TEST_FREEZE=command's tick)
@@ -3027,8 +3028,28 @@ void NetplayTick() {
                 return;
             }
 
+            // coop-joinresend: standing at a joiner's latest first own tick (StarJoinWaitServe brings it in): past 10 s of it this copy plays on apart
+            bool joining = false;
+
+            for (const coop::PlayerNum p : coop::Players()) {
+                joining = joining || (g_link.player != p && (CopiesAt(tick) & CopyBit(p)) != 0 && tick > 0 && tick == g_link.live_from[p.slot()] &&
+                                      PadSlot(p, tick).frame != tick && !HostHolds(p, tick));
+            }
+            if (joining && !g_link.player.host() && ms(start) > 10000 && !NetplayMutated("star_join_second")) {
+                Close("a player's join never finished");
+                return;
+            }
+
             if (now - resent > std::chrono::milliseconds(20) && !(NetplayMutated("no_resend") && g_link.tick >= 600)) {
                 CatchSend();
+                StarJoinWaitServe(tick);
+                // (and the pads it may lack since its J, older than a packet's: an outage longer than kResend frames)
+                if (joining && ms(start) > 100 && !NetplayMutated("star_join_second")) {
+                    static int back = 0;
+
+                    back = back % (kRing / kResend - 1) + 1;
+                    Send(std::max<std::int64_t>(0, g_link.newest - (std::int64_t) back * kResend));
+                }
                 Send();
                 LinkPeer().resends++;
                 resent = now;
@@ -5421,4 +5442,9 @@ void NetplayPerfLogTick() {
     const int state = mode == GAME_MODE_EDIT ? (EdInteriorFlag != 0 ? 1000 + CoopTownRoomModeNow() : (int) ::GameMode) : mode == GAME_MODE_DUNGEON ? (int) gameTask : -1;
 
     CoopPerfLogTick((long long) (g_link.up ? g_link.tick : -1), player, zone, buttons, control, where, state);
+    // coop-entrancewait: its entrance plays (a floor's scene, or its own walk), and its presses taken: control, no walk of its own (its
+    // pad neutral) and its own pads live (at rest by agreement from its join's J, live_from)
+    const bool walks = g_link.up && coop::ArrivalWalkPlayer().has() && coop::ArrivalWalkPlayer() == coop::LinkPlayer();
+    const bool live = !g_link.up || g_link.tick >= g_link.live_from[g_link.player.get().slot()];
+    CoopPerfLogEntrance(mode == GAME_MODE_DUNGEON && (BtEventMode != 0 || walks), g_arrival_black, control && !walks && live);
 }

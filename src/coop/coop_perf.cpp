@@ -758,6 +758,7 @@ struct PerfLog {
     bool                       load_waited = false; // a load spun on its screen since the last tick
     long long                  last_where = -1;
     long long                  last_state = -1;
+    int                        last_entrance[3] = {-1, -1, -1}; // (E, B, A)
     std::mutex                 frames_lock;
     std::vector<float>         frames; // display frame intervals (ms) not yet written (the render thread's)
     std::vector<float>         renders; // coop-sixperf: and each one's own time (ms: its draw and present, the R line)
@@ -794,6 +795,27 @@ void CoopPerfLogLoad(bool on) {
     if (on != g_perf_log.load_open) {
         g_perf_log.load_open = on;
         std::fprintf(g_perf_log.file, "L %.1f %lld %d\n", PerfLogMs(), g_perf_log.last_tick, on ? 1 : 0);
+    }
+}
+
+void CoopPerfLogEntrance(bool plays, bool black, bool accepts) {
+    if (g_perf_log.file == nullptr) {
+        return;
+    }
+    const int  now[3] = {plays ? 1 : 0, black ? 1 : 0, accepts ? 1 : 0};
+    const char kind[3] = {'E', 'B', 'A'};
+
+    for (int i = 0; i < 3; i++) {
+        if (now[i] != g_perf_log.last_entrance[i]) {
+            g_perf_log.last_entrance[i] = now[i];
+            std::fprintf(g_perf_log.file, "%c %.1f %lld %d\n", kind[i], PerfLogMs(), g_perf_log.last_tick, now[i]);
+        }
+    }
+}
+
+void CoopPerfLogPick() {
+    if (g_perf_log.file != nullptr) {
+        std::fprintf(g_perf_log.file, "G %.1f %lld\n", PerfLogMs(), g_perf_log.last_tick);
     }
 }
 

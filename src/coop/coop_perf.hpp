@@ -117,5 +117,9 @@ private:
 // where: the place (mode, map, floor) as one number, a W line when it changes (a floor picked in its menu loads with no loading
 // screen); state: the mode's own state (a town's GameMode, a dungeon's gameTask), an S line when it changes (why control is away).
 void CoopPerfLogTick(long long link_tick, int player, int zone, unsigned buttons, bool control, int where, int state);
+// coop-entrancewait: this player's way onto a floor, as edges (E its entrance plays, B its screen black, A the game takes its presses), and
+// a test hook's floor pick (G: the last press of a copy whose floor menu is the hook's); measure\entrancetable.py reads them.
+void CoopPerfLogEntrance(bool plays, bool black, bool accepts);
+void CoopPerfLogPick();
 // coop-six wave 4: a mode's load begins (true) or its work is done (false): the perf log's L edge (coop_boot's area card hooks).
 void CoopPerfLogLoad(bool on);

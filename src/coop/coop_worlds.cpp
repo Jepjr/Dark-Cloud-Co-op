@@ -10,6 +10,7 @@
 #include "coop/netplay_cmd.hpp" // coop-localmenu: recorded commands
 #include "coop/coop_members.hpp" // coop-six wave 4 (tests: DC_WORLDS_TEST_PICK_LINKED)
 #include "coop/coop_player.hpp"  // R3: ResidentHintTick
+#include "coop/coop_perf.hpp" // coop-entrancewait: the hook pick in the perf log
 
 #include <libvu0.h>
 
@@ -15378,6 +15379,7 @@ void CoopWorldsEntrancePad(int *buttons) {
             done = true;
             DEnterMenu.selected_floor = floor - 1;
             *buttons |= kInputCross;
+            CoopPerfLogPick(); // coop-entrancewait
             std::fprintf(stderr, "worlds: test: the floor menu picks floor %d on this copy (player %d, frame %d of its picks)\n", floor, Self(), frames);
             std::fflush(stderr);
             // coop-gatherpicker: the hook's Cross goes on as a player's press does, through the checks below (a floor that needs

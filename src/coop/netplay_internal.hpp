@@ -991,6 +991,7 @@ struct Link {
     std::uint8_t  group_of[coop::kMaxPlayers] = {};
     bool          groups_heard = false; // this copy's table made from its schedule on this link (said once)
     std::uint8_t  catch_copies = 0;     // R1 step 7: a pair catch-up's set from its J: the link's own (Begin's), kept as the catch-up empties it
+    int           join_delay = 0; // coop-joinresend: this copy's input delay as it joins a running group (its join's command; 0 none)
     std::int64_t  live_from[coop::kMaxPlayers] = {}; // coop-six wave 4 (4f): Packet::live_from, the host's (a joiner takes it)
     std::int64_t  leaver_rest[coop::kMaxPlayers] = {}; // coop-gatedesync: the tick a split's leaver plays at rest on every copy (0 none)
     std::uint8_t  star_left = 0; // coop-six wave 4 (4g): the host: the joiners a split took out of its lockstep (4e), till they are in it again
@@ -1045,7 +1046,9 @@ bool MembersOutQueued(coop::PlayerNum player);                // R1: a kCmdMembe
 void       MembersCommandQueue(const NetCommand &command);
 bool       MembersCommandQueued();
 bool       MembersCommandTake(NetCommand &command);
-NetCommand MembersJoinCommand(coop::PlayerNum player, std::int64_t own_after);
+NetCommand MembersJoinCommand(coop::PlayerNum player, std::int64_t own_after, int delay = 0);
+NetCommand MembersLiveCommand(coop::PlayerNum player, std::int64_t first); // coop-joinresend
+bool       MembersLiveOnly(const NetCommand &command);
 NetCommand MembersOutCommand(coop::PlayerNum player);
 void       HoldDropPlaced(coop::PlayerNum player, std::int64_t release); // (netplay_hold.cpp: a drop's command went on frame release - 1)
 extern std::int64_t g_relayed_newest[coop::kMaxPlayers];
@@ -1328,6 +1331,7 @@ extern Catch g_catch;
 bool StarJoinWant(int from);
 void StarJoinRecord(std::int64_t tick);
 void StarJoinServe();
+void StarJoinWaitServe(std::int64_t tick); // coop-joinresend: and while this copy waits for a tick's pads
 void StarJoinsRestartForHostLeave(const char *how = "left its group"); // coop-joinreroute (coop-replayown: and its copy going apart)
 void StarJoinFrameStart();
 void StarJoinRecordCommand(coop::PlayerNum player, const NetCommand &command, std::int64_t tick);
@@ -2291,6 +2295,7 @@ struct StarJoin {
     std::unique_ptr<CatchCtx> ctx;
     int                       rec_copies = -1; // coop-replayseats: the group's set its recording last got
     bool                      members_asked = false; // R1 step 2: its join's kCmdMembers queued (J named once a frame takes it)
+    std::int64_t              heard_at = -1;         // coop-joinresend: the tick this copy first had its pads of the lockstep it joins
 };
 extern StarJoin g_sjs[kNetSocketPeers];
 bool StarJoinAny();

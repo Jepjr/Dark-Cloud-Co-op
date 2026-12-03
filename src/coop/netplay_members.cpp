@@ -246,14 +246,39 @@ bool MembersCommandTake(NetCommand &command) {
     return true;
 }
 
-NetCommand MembersJoinCommand(coop::PlayerNum player, std::int64_t own_after) {
+namespace {
+std::uint16_t OwnBits(coop::PlayerNum player) {
+    return (std::uint16_t) (player.n() << 12); // (the wire's 3 bits)
+}
+coop::MaybePlayer OwnOf(const NetCommand &command) {
+    return coop::PlayerFromWire((command.b >> 12) & 7);
+}
+void SayOwnFrom(coop::PlayerNum player, const char *why) {
+    std::fprintf(stderr, "netplay: members: player %d's own pads from tick %lld%s\n", player.n(), (long long) g_link.live_from[player.slot()], why);
+}
+} // namespace
+
+NetCommand MembersJoinCommand(coop::PlayerNum player, std::int64_t own_after, int delay) {
     NetCommand command;
 
     command.kind = kCmdMembers;
     command.a = CopyBit(player);
-    command.b = (std::uint16_t) (player.n() << 12); // (the wire's 3 bits)
+    command.b = (std::uint16_t) (OwnBits(player) | std::clamp(delay, 0, 63) << 6); // (and the joiner's first input delay)
     command.c = (std::uint32_t) own_after;
     return command;
+}
+
+// coop-joinresend: no one in or out: player's own pads are taken from the next tick on, or from frame first (the first it sent) if later.
+NetCommand MembersLiveCommand(coop::PlayerNum player, std::int64_t first) {
+    NetCommand command;
+
+    command.kind = kCmdMembers;
+    command.b = OwnBits(player);
+    command.c = (std::uint32_t) first;
+    return command;
+}
+bool MembersLiveOnly(const NetCommand &command) {
+    return command.kind == kCmdMembers && (command.a & 0x3F) == 0 && (command.b & 0x3F) == 0 && OwnOf(command).has();
 }
 
 bool MembersOutQueued(coop::PlayerNum player) {
@@ -271,6 +296,16 @@ NetCommand MembersOutCommand(coop::PlayerNum player) {
 // kCmdMembers on its tick: the players in or out from the next tick, and the one whose own pads start that many ticks after. From the
 // lockstep's source alone (player 1, or the host-less group's leader). DC_NETPLAY_MUTATE=members_any_sender (twin): from anyone.
 void MembersCommandApply(coop::PlayerNum player, const NetCommand &command, std::int64_t tick) {
+    // coop-joinresend: a joiner heard playing: its own pads sooner (never later than its join's command said). From the copy that served its join,
+    // which need not be the source any more (player 1 back in his host-less group is, from his J).
+    if (MembersLiveOnly(command)) {
+        const coop::PlayerNum joined = OwnOf(command).get();
+        std::int64_t         &live = g_link.live_from[joined.slot()];
+
+        live = std::min(live, std::max<std::int64_t>(tick + 1, (std::int64_t) command.c));
+        SayOwnFrom(joined, " (heard playing)");
+        return;
+    }
     // (the host-less group's: its lowest player once the players this takes out are out (R1: a member's quit, stamped by its next source))
     // coop-joinreroute (Jep 12-01): the host's own lone lockstep beside his host-less group (his set at this tick holds him and none of the group)
     // has him as its source. It took the group's leader there too: once his group left him (his door), his lone lockstep's join command (a joiner
@@ -300,7 +335,7 @@ void MembersCommandApply(coop::PlayerNum player, const NetCommand &command, std:
     const std::int64_t from = tick + 1;
     const std::uint8_t in = (std::uint8_t) (command.a & 0x3F);
     const std::uint8_t out = (std::uint8_t) (command.b & 0x3F);
-    const coop::MaybePlayer own = coop::PlayerFromWire((command.b >> 12) & 7);
+    const coop::MaybePlayer own = OwnOf(command);
 
     // (a join's command, its player's own pads named: the set from its tick came by that join, every copy alike: MembersHowAt)
     MembersMove(in, out, from, own.has() ? in : 0);
@@ -320,6 +355,9 @@ void MembersCommandApply(coop::PlayerNum player, const NetCommand &command, std:
     }
     if (own.has()) {
         g_link.live_from[own.get().slot()] = from + (std::int64_t) command.c;
+        if (own == g_link.player) {
+            g_link.join_delay = (command.b >> 6) & 63;
+        }
     }
     // coop-groupsres (NetplayGroupResident's GroupCopiesNow): the host back into its host-less group from this command's next tick, its J
     if (g_link.player.host() && g_link.hostless != 0 && (in & CopyBit(coop::kHost)) != 0) {
@@ -329,7 +367,7 @@ void MembersCommandApply(coop::PlayerNum player, const NetCommand &command, std:
                  (unsigned) CopiesAt(from), (long long) from, (unsigned) in, (unsigned) out, own.has() ? ", a player's own pads later" : "",
                  (long long) g_link.tick);
     if (own.has()) {
-        std::fprintf(stderr, "netplay: members: player %d's own pads from tick %lld\n", own.n(), (long long) g_link.live_from[own.get().slot()]);
+        SayOwnFrom(own.get(), "");
     }
 }
 

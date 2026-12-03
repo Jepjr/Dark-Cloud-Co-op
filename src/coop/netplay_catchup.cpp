@@ -796,6 +796,10 @@ void EnterLockstep(std::int64_t join) {
             g_shot_due = join + shot_after;
         }
     }
+    // coop-joinresend: a star joiner's first input delay, its join's word (its pads in time on a slow link from the start; AdaptDelay brings it down)
+    if (TakesState() && g_catch.star_join && g_catch.star_join_at >= 0 && g_link.adaptive) {
+        g_link.delay = std::max(g_link.delay, g_link.join_delay);
+    }
     g_link.first_delay = join + g_link.delay;
     SlackReset(); // coop-inputdelay2: a join's lockstep
     g_link.script_delay = g_link.delay;
@@ -832,7 +836,8 @@ void EnterLockstep(std::int64_t join) {
         }
         g_link.live_from[g_link.player.get().slot()] = live;
         g_link.first_delay = join;
-        g_link.newest = live - 1;
+        // (coop-joinresend: its pads go from here on, so the group hears it play; they count from live on. The twin: none before live)
+        g_link.newest = NetplayMutated("star_join_second") ? live - 1 : join + g_link.delay - 1;
         std::fprintf(stderr, "netplay: star: this copy (player %d) joins the group's lockstep at tick %lld by catch-up: the copies %02x, its own pads from tick %lld\n",
                      g_link.player.n(), (long long) join, (unsigned) MembersNow(), (long long) live);
         if ((MembersNow() & CopyBit(g_link.player)) == 0) {
@@ -2076,6 +2081,13 @@ bool NetplayStateSetDue() {
     return due;
 }
 
+// coop-joinresend: a star joiner in the lockstep, its own pads not counting yet, behind the group (its last blob came late): the group's pads past the
+// next ticks are here, so it plays them as fast as it can and is level before the group waits for its pads (it stayed as far behind as it came in).
+static bool JoinerBehind() {
+    return g_link.up && !g_catch.active && g_link.tick < g_link.live_from[g_link.player.get().slot()] && PadsHave(g_link.tick + 2) &&
+           !NetplayMutated("star_join_second");
+}
+
 bool NetplayCatchingUp() {
     // Test hook (DC_NETPLAY_TEST_SLOW_LAST_BLOB=1): the last blob (J known) replays at the game's own pace, as a slow PC's
     // would, so the host's first lockstep ticks, and a split among them, come while this copy is still replaying
@@ -2085,7 +2097,7 @@ bool NetplayCatchingUp() {
     // coop-dropfreeze: and a held copy playing the host's hold, as fast as it can and undrawn
     return (g_catch.active && TakesState() && g_solo.on && g_link.tick + 1 < g_catch.have_to && !NetplayMutated("slow_catchup") &&
             !(slow_last && g_catch.join_tick >= 0)) ||
-           NetplayHeldReplaying();
+           NetplayHeldReplaying() || JoinerBehind();
 }
 
 // coop-b4arrive: this copy joins the other's floor over its own arrival as it plays (a pick join: before the link

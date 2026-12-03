@@ -819,10 +819,40 @@ namespace {
 // on with its group as before. From the join's first tick the host records its group's agreed pads (both lanes: players 1 and 2) beside
 // a place checkpoint; the joiner lands there, takes the host's live state set (the snapshot, at a quiet frame), and replays the pads
 // from its tick. Once it is within kJoinGapTicks the host names J ahead (its delay and 2 ticks on, so every copy of the group hears the
-// copy set before it plays J) and the joiner's first own tick (J + kStarJoinSlack: at rest by agreement till then on every copy); the
+// copy set before it plays J) and the joiner's latest first own tick (J + kStarJoinLatest: at rest by agreement till then on every copy); the
 // last blob carries the pads to J. One join at a time per group: the others wait in T10's queue (StarQueue), each taken as the last
 // closes. DC_NETPLAY_MUTATE=star_join_waits (twin): the joiner waits, as before.
+// coop-joinresend (12-03, a 10% loss link: a piece of the last pads lost, the group stood still for good): a joiner's first own tick was named
+// with J, 60 ticks on, before its copy was known to be in; past it the group waited for pads of a copy that could not start. Now the group waits for
+// no pad of a copy it has not heard play: once its pads come (first lockstep ticks, at rest still), the copy that serves the join says they count from
+// the next tick on (MembersLiveCommand). The latest tick is the ring's (kRing frames, the longest input delay to spare: past it the joiner would lack
+// the group's pads). DC_NETPLAY_MUTATE=star_join_second (twin): the 60 ticks named beforehand.
 constexpr int kStarJoinSlack = 60;
+constexpr int kStarJoinLatest = kRing - 38;
+
+// The first own frame heard of a joiner in the lockstep (the first of the run up to its newest), -1 none or its pads still come late for this copy.
+std::int64_t StarJoinHeardFrom(coop::PlayerNum player, std::int64_t join, std::int64_t tick, bool late_too) {
+    std::int64_t newest = -1;
+
+    for (int i = 0; i < kRing; i++) {
+        newest = std::max(newest, PadSlot(player, (std::int64_t) i).frame);
+    }
+    if (newest < join || (newest + 1 < tick && !late_too)) { // (a tick late costs the group that tick once)
+        return -1;
+    }
+    while (newest > join && PadSlot(player, newest - 1).frame == newest - 1) {
+        newest--;
+    }
+    return newest;
+}
+
+// The input delay a joiner starts with: its pads' way here and the group's way there (a piece's acknowledgement says both), so they are in time on a
+// slow link too; it comes down by itself (AdaptDelay). In the join's scope.
+int StarJoinDelay() {
+    const double ms = g_catch.out_pieces.pacer.ack_ms;
+
+    return ms <= 0.0 ? 0 : std::clamp((int) std::ceil(ms * dc::platform::ConfigGet().tick_rate / 1000.0) - 1, 0, 30);
+}
 
 class CatchScope {
 public:
@@ -939,8 +969,12 @@ bool StarJoinWant(int from) {
 } // namespace netplay_internal
 namespace {
 
+coop::MaybePlayer StarJoiner(const StarJoin &sj) {
+    return coop::PlayerFromWire(sj.player);
+}
+
 void StarJoinEnd(StarJoin &sj, const char *why, bool joined) {
-    if (const coop::MaybePlayer p = coop::PlayerFromWire(sj.player); !joined && sj.join >= 0 && p.has()) {
+    if (const coop::MaybePlayer p = StarJoiner(sj); !joined && sj.join >= 0 && p.has()) {
         StarDrop(p.get(), std::max(sj.join, g_link.tick), why);
     }
     std::fprintf(stderr, "netplay: star: player %d's join %s (%s) [link tick %lld]\n", sj.player, joined ? "is done" : "is given up", why, (long long) g_link.tick);
@@ -1378,6 +1412,10 @@ bool StarJoinMembersPlaced(const NetCommand &command, std::int64_t frame) {
     const int own = (command.b >> 12) & 7;
     bool      asked = false;
 
+    if (MembersLiveOnly(command)) { // coop-joinresend: its join is done
+        return true;
+    }
+
     for (const StarJoin &sj : g_sjs) {
         asked = asked || (sj.on && sj.members_asked && sj.player == own);
     }
@@ -1520,6 +1558,23 @@ void StarJoinServe() {
 } // namespace netplay_internal
 namespace {
 
+// J reached: its last blob goes (in the join's scope). False before J.
+bool StarJoinLast(StarJoin &sj, std::int64_t tick) {
+    static const int last_late = TestEnvInt("DC_NETPLAY_TEST_STAR_LAST_LATE", 0);
+
+    if (sj.join < 0 || tick < sj.join) {
+        return false;
+    }
+    if (tick >= sj.join + last_late) {
+        CatchBlob(g_catch.sent_to, sj.join, false, sj.join);
+        sj.last_sent = true;
+        for (Slot &slot : LinkPeer().remote) { // (frames of the lockstep it left are none of this one's: StarJoinHeardFrom)
+            slot.frame = -1;
+        }
+    }
+    return true;
+}
+
 void StarJoinServeOne(StarJoin &sj) {
     PeerScope          peer(sj.peer);
     const auto         now = std::chrono::steady_clock::now();
@@ -1606,9 +1661,17 @@ void StarJoinServeOne(StarJoin &sj) {
     } else if (g_snap.refused) {
         end = "it could not take the state set";
     } else if (sj.last_sent) {
-        if (CatchOutHeld()) {
-            end = "it holds the last blob";
+        // (its pads say it is in, whatever became of the acknowledgement: a copy catching up sends none)
+        if (const coop::MaybePlayer p = StarJoiner(sj); NetplayMutated("star_join_second") || p.none()) {
+            joined = CatchOutHeld();
+        } else if (const std::int64_t first = StarJoinHeardFrom(p.get(), sj.join, tick, sj.heard_at >= 0 && tick - sj.heard_at > 40); first >= 0) {
+            MembersCommandQueue(MembersLiveCommand(p.get(), first));
             joined = true;
+        } else if (sj.heard_at < 0 && StarJoinHeardFrom(p.get(), sj.join, tick, true) >= 0) {
+            sj.heard_at = tick;
+        }
+        if (joined) {
+            end = "it holds the last blob";
         }
         StarJoinPick(sj);
     } else if (CatchOutHeld() && tick - g_catch.sent_to >= 2) {
@@ -1635,8 +1698,9 @@ void StarJoinServeOne(StarJoin &sj) {
             // and so does the joiner's replay (its recording has it), the joiner in from J = f + 1, its own pads from J + the slack
             // (StarJoinMembersPlaced names J as the frame takes the command). It was the host's word in its tick packets, taken as they came.
             sj.members_asked = true;
-            if (const coop::MaybePlayer p = coop::PlayerFromWire(sj.player); p.has()) {
-                MembersCommandQueue(MembersJoinCommand(p.get(), kStarJoinSlack));
+            if (const coop::MaybePlayer p = StarJoiner(sj); p.has()) {
+                MembersCommandQueue(NetplayMutated("star_join_second") ? MembersJoinCommand(p.get(), kStarJoinSlack)
+                                                                       : MembersJoinCommand(p.get(), kStarJoinLatest, StarJoinDelay()));
             }
             // (tests, DC_NETPLAY_TEST_STAR_PENDING=1 on the host: a second change on the frame after the join's, so on the joiner's own J, the
             // lockstep's tick (its recording ends at J - 1): player 6 into the set, its pads never its own, no copy of it, as another join's
@@ -1662,13 +1726,8 @@ void StarJoinServeOne(StarJoin &sj) {
             std::fprintf(stderr, "netplay: star: player %d is caught up (its word %lld): its join goes as the host's command on its next frame [link tick %lld]\n",
                          sj.player, (long long) g_catch.caught, (long long) tick);
         }
-        static const int last_late = TestEnvInt("DC_NETPLAY_TEST_STAR_LAST_LATE", 0);
-
-        if (sj.join >= 0 && tick >= sj.join && tick < sj.join + last_late) {
-            // (the test's: the last blob later)
-        } else if (sj.join >= 0 && tick >= sj.join) {
-            CatchBlob(g_catch.sent_to, sj.join, false, sj.join);
-            sj.last_sent = true;
+        if (StarJoinLast(sj, tick)) {
+            // (the last blob, or the test's: later)
         } else {
             CatchBlob(g_catch.sent_to, sj.join >= 0 ? std::min(tick, sj.join) : tick, false, -1);
         }
@@ -1755,6 +1814,28 @@ void StarJoinSwapOut() {
     std::swap(g_snap, sj.ctx->s);
     std::swap(g_solo, sj.ctx->so);
     g_star_blob = !g_star_blob;
+}
+
+// coop-joinresend: while this copy waits for a tick's pads no tick ends, so StarJoinServe does not run: each join's lost pieces go again from here, and
+// its last blob once due (a wait for the joiner itself ends only by them).
+void StarJoinWaitServe(std::int64_t tick) {
+    if (NetplayMutated("star_join_second")) {
+        return;
+    }
+    for (StarJoin &sj : g_sjs) {
+        if (!sj.on || sj.ctx == nullptr) {
+            continue;
+        }
+        PeerScope  peer(sj.peer);
+        CatchScope scope(*sj.ctx);
+
+        g_star_join_player = sj.player;
+        if (!sj.last_sent && g_snap.pads_begun && CatchOutHeld()) {
+            StarJoinLast(sj, tick);
+        }
+        CatchSend();
+        g_star_join_player = 0;
+    }
 }
 
 // The host's frame start: the join's state set taken at a quiet frame (SnapFrameStart in the join's own scope).
