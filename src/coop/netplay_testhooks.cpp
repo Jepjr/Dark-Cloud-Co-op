@@ -511,7 +511,9 @@ void TestMenuPresses() {
     // copy steps its pads as linked player 1 then: w-town-apart -Case saveloadin's menu presses apart, DC_WORLDS_TEST_APART_PRESS).
     static const bool apart_cross = TestEnvOn("DC_COOP_MENUPRESS_APART_CROSS");
 
-    if (!(apart_cross && CoopWorldsApart())) {
+    // (coop-askyes: nor while player 1 is asked to go along: his own copy's test answer is a press on his pad, as a player's, and was taken off
+    // here on every copy, so his yes never counted in any row with presses; the question is lockstep state, alike on every copy)
+    if (!(apart_cross && CoopWorldsApart()) && !CoopWorldsAlongAsking(1)) {
         g_link.synced[0].buttons &= ~kInputCross;
     }
 

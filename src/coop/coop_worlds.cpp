@@ -20799,6 +20799,10 @@ int CoopWorldsPadTakenTake() {
     return Mutated("pad_take_carries") ? 0 : taken;
 }
 
+bool CoopWorldsAlongAsking(int player) {
+    return AlongAsking(player);
+}
+
 // coop-hookpads: the press a test's ready answer makes on a pad this copy makes (its own player's, OwnInput, or a test seat's, SeatsFill: NetplayCopyMakesPad), from the answer's step while the
 // question is up: Cross on the hand's first row (yes), Circle (no). Only the pads this copy makes: the lockstep carries them to the others.
 std::uint16_t CoopWorldsTestAnswerPress(int player) {
