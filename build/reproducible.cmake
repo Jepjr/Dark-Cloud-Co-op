@@ -31,6 +31,17 @@ if(FETCHCONTENT_SOURCE_DIR_NLOHMANN_JSON)
     dco_prefix_map("${FETCHCONTENT_SOURCE_DIR_NLOHMANN_JSON}" "nlohmann_json")
 endif()
 
+# pt6c-hitches: every Windows build's game writes each stdout and stderr line in one call (port/src/coop/coop_core.cpp, DCO_LINES_WHOLE):
+# the UCRT writes an unbuffered stream to a file a character a call, and a long log line held the game thread for milliseconds. Set on
+# the game's targets once port/ has made them; the dev build (debug\build\dev-include.cmake) takes it from here too.
+function(dco_lines_whole)
+    if(CMAKE_HOST_WIN32 AND TARGET dc_port AND TARGET darkcloud)
+        target_compile_definitions(dc_port PRIVATE DCO_LINES_WHOLE=1)
+        target_link_options(darkcloud PRIVATE -Wl,--wrap=__stdio_common_vfprintf)
+    endif()
+endfunction()
+cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL dco_lines_whole)
+
 # No link time in the exe (lld writes 0 for the COFF and debug directory stamps). The build scripts that pass this file are
 # Windows's (llvm-mingw's lld); CMAKE_HOST_WIN32 is set whatever languages the top-level project(dcdecomp NONE) enables.
 if(CMAKE_HOST_WIN32)

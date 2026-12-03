@@ -345,6 +345,36 @@ void QaLogTotals(double *ms, long long *lines) {
     *ms = 0.0;
     *lines = 0;
 }
+#ifdef DCO_LINES_WHOLE
+// pt6c-hitches (Jep's 12-03 timing playtest on the published exe: a hitch of 200-375 ms at each Georama part picked up or put down, of
+// 40-70 ms each second with tick-stats on, of ~55 ms a tick as her bag's records came in, all on player 1's copy): coop-small1b's
+// whole-line write (above) was the dev build's alone, so the published game still wrote each character of a line on stdout or stderr
+// as a write call of its own (the UCRT batches an unbuffered stream only for a console; a player's log is a file). His copy's ~30
+// record lines of a Georama move were ~3,000 write calls on the game thread, in a file the split window's owner writes too (its
+// lines landed between his letters: "frasplit-h:"). build\reproducible.cmake now links this wrap into every Windows build, the
+// published one too (DCO_LINES_WHOLE): each line formatted here and written in one call. (The dev build's own, above, does the same.)
+namespace dc::game {
+extern "C" int __real___stdio_common_vfprintf(unsigned long long options, FILE *stream, const char *format, _locale_t locale, va_list args);
+extern "C" int __stdio_common_vsprintf(unsigned long long options, char *buffer, size_t count, const char *format, _locale_t locale, va_list args);
+} // namespace dc::game
+
+extern "C" int __wrap___stdio_common_vfprintf(unsigned long long options, FILE *stream, const char *format, _locale_t locale, va_list args) {
+    if (stream != stdout && stream != stderr) {
+        return __real___stdio_common_vfprintf(options, stream, format, locale, args);
+    }
+    va_list copy;
+    va_copy(copy, args);
+    const int size = __stdio_common_vsprintf(options, nullptr, 0, format, locale, copy);
+    va_end(copy);
+    if (size <= 0) {
+        return __real___stdio_common_vfprintf(options, stream, format, locale, args);
+    }
+    std::string text((std::size_t) size + 1, '\0');
+    __stdio_common_vsprintf(options, text.data(), text.size(), format, locale, args);
+    std::fwrite(text.data(), 1, (std::size_t) size, stream);
+    return size;
+}
+#endif
 #endif
 
 bool TestTraceKept() {
