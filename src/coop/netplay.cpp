@@ -2282,7 +2282,11 @@ void NetplayTick() {
 
     if (pace_alone) {
         // (coop-dropfreeze: a host holding a silent player plays at the game's pace, as alone: the held copy's time is real time)
-        const int unbounded = NetplayPartnerLinked() && !HoldsAny() && !NetplayMutated("paced_always") ? 1 : 0;
+        // (onepath H6 part 2: alone is alone in its own lockstep, not unlinked: a host apart relaying its host-less group keeps the link,
+        // so it ran unbounded alone, hundreds of ticks a second, and a member it served back replayed in sync but never gained on it: her
+        // catch-up gave up as he quit. A copy with no other copy in its lockstep plays at the game's pace, a linked group's as fast as it can)
+        const bool alone_here = g_link.up && (CopiesAt(g_link.tick) & ~CopyBit(g_link.player)) == 0;
+        const int  unbounded = NetplayPartnerLinked() && !alone_here && !HoldsAny() && !NetplayMutated("paced_always") ? 1 : 0;
 
         if (unbounded != paced_now) {
             ClockSetUnbounded(unbounded == 1);

@@ -722,8 +722,13 @@ locals:*coop_camera.cpp*
 # buffers, fishing set and catch window, the slot cameras and the live own event's owner (coop_eventslots.cpp), so a merge or a
 # resync carries a running parked event or fishing. Out: this copy's render targets and its test switches and lines.
 locals:*coop_eventslots.cpp*
-# (R3 S7b: every walker's door press edge, coop_town.cpp: each copy reads it every tick from the agreed pads, as editloop's PartnerDoor did)
-!*CoopTownWalkerDoorPress(*)::cross_was
+# coop-onepath-h6b: the walkers' press edges (coop_town.cpp: the door's Cross, the cave door's Square, the item box's Cross) are lockstep
+# state: a copy taking a state set from another lockstep never read its pads, and with its own edge its replay read a press the sender's
+# step never had (H6 part 2's row: her door Cross held in his lockstep since her split, her replay walked her back in). The door twin's
+# own edge (own_was, DC_COOP_MUTATE=door_edge_own) stays out.
+*CoopTownWalkerDoorPress(*)::cross_was_set
+*CaveDoorSquares()::square_was
+*PartnerTownBox()::cross_was
 !*CoopEventKeepsVillagers()::said
 !*TripForTest()::*
 !*FramesForTest(*)::on

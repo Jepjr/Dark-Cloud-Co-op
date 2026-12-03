@@ -5494,17 +5494,13 @@ bool CoopWorldsHostBackReady() {
     if (!On() || g_state.apart || NetplayHostlessLeader() != coop::LinkedAs().n()) {
         return false;
     }
-    // (onepath S7d D2a: a group of one serves on the pair's readiness, its own (MergeReady) and his word's)
-    if (PairStarPairWords()) {
-        const JoinerRow &host = RowOf(1);
-
-        return host.peer_heard && host.peer_ready && host.peer == Here() && std::chrono::steady_clock::now() - host.peer_at < std::chrono::seconds(2) &&
-               MergeReady() && g_host_away_seen;
-    }
-    const JoinerRow &row = g_host_row;
+    // (onepath H6 part 2: a group of one hears the host in its row of him, RowOf(1), the pair's words; others in g_host_row)
+    const JoinerRow &row = PairStarPairWords() ? RowOf(1) : g_host_row;
 
     // (onepath H6: the group came where the host was heard: he was there first, the group the arriver; the host serves it back (H6), this
     // copy serves him nothing. Its presence said ready from before the group came, so the leader served his join 8 ticks into its arrival.
+    // H6 part 2: a group of one under the switch too: she came out of a house into the town where he sat in his Georama, and her copy
+    // served his join (he took her state, his parts menu gone under it, his copy held "not walking yet" to the end).
     // DC_WORLDS_MUTATE=h6_host_takes_group (twin): served, as before)
     if (const Zone here = Here(); !(here == g_group_came)) {
         g_group_came = here;
@@ -5518,6 +5514,11 @@ bool CoopWorldsHostBackReady() {
     }
     if (g_host_was_first) {
         return false;
+    }
+    // (onepath S7d D2a: a group of one serves on the pair's readiness, its own (MergeReady) and his word's)
+    if (PairStarPairWords()) {
+        return row.peer_heard && row.peer_ready && row.peer == Here() && std::chrono::steady_clock::now() - row.peer_at < std::chrono::seconds(2) &&
+               MergeReady() && g_host_away_seen;
     }
     // (heard away since the group began: right after a gate's split his presence still names the floor he left, and the leader served his
     // join back onto it at once. DC_WORLDS_MUTATE=hostless_back_at_once (twin): as before)
@@ -5550,8 +5551,12 @@ bool HostFirstGroupHere() {
 } // namespace
 
 // onepath H6: the host: its host-less group arrived where it was first, ready (its leader's presence), and this copy ready to take it in.
+// H6 part 2 (merge-no-wait): a group of one under the switch takes it in by the pair's readiness, MergeReady: his open Georama, parts menu
+// or town menu goes through the merge on his game (CoopGeoramaCarries, CoopTownMenuCarries), never waited on. StarHostReady (the walk
+// only) held her out till he closed it. DC_WORLDS_MUTATE=h6_waits_host_menu (twin): StarHostReady, as before.
 bool CoopWorldsGroupBackReady() {
-    return HostFirstGroupHere() && RowOf(NetplayHostlessLeader()).peer_ready && StarHostReady();
+    const bool host_ready = PairStarPairWords() && !Mutated("h6_waits_host_menu") ? MergeReady() : StarHostReady();
+    return HostFirstGroupHere() && RowOf(NetplayHostlessLeader()).peer_ready && host_ready;
 }
 
 // onepath H6: the host serves its host-less group back (netplay's StarJoinServe, this tick): its worlds are together from here, the one that

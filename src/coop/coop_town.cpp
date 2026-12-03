@@ -3409,8 +3409,16 @@ static bool CoopTownWalkerDoorPad(int player, InputPadState &pad) {
 
 // R3 S7b: walker player's door press this tick (its own pad's Cross going down), when it may start one (CoopWorldsWalkerMayStart), with its
 // place and facing; every walker's press edge is its own, read every tick.
+// coop-onepath-h6b (H6 part 2's row, switch ON: she came back as a group of one into his lockstep by his state, and her replay's first tick
+// took her back into the building she had left 640 ticks before, LINT REPLAY APART): the edge was left out of the state set (each copy
+// reading it every tick from the agreed pads), but a copy coming from another lockstep never read these pads. Her lane in his had held her
+// door Cross since her split (his edge: held); her copy kept its own (released) and her replay read a press his step never had. The edge
+// is in the state set now (snapshot-allow.txt), with the cave door's Square and the item box's Cross edges (the same class). DC_COOP_MUTATE=door_edge_own
+// (twin): each copy's own edge (out of the set), as before.
 bool CoopTownWalkerDoorPress(int player, float *pos, float *rot) {
-    static bool   cross_was[coop::kMaxPlayers + 1] = {};
+    static bool   cross_was_set[coop::kMaxPlayers + 1] = {};
+    static bool   own_was[coop::kMaxPlayers + 1] = {}; // (the twin's, out of the set)
+    bool         *cross_was = Mutated("door_edge_own") ? own_was : cross_was_set;
     InputPadState pad;
 
     if (player < 1 || player > coop::kMaxPlayers) {
