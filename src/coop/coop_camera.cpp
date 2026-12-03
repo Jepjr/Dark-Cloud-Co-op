@@ -2653,6 +2653,10 @@ void PartnerCameraClearAtCut() {
     CurCamera().clear_at_cut = true;
 }
 
+void PartnerCameraCutNext() {
+    CurCamera().idle = std::max(CurCamera().idle, 2); // (StepPartnerCamera's "back from an event": idle over 1)
+}
+
 void PartnerCameraFromPlayer() {
     if (CurCamera().camera == nullptr) {
         CurCamera().camera = new CCameraFollow(20.0f, 15.0f, 0.0f, 8.0f);

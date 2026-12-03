@@ -201,6 +201,9 @@ void PartnerCameraFromPlayer();
 // (coop_duntest PutAt) cuts it there keeping its angle, which may run into the floor's rocks at her new spot (the fixture's angle,
 // set clear where she started). Her next cut starts it as a load's does (PartnerCameraClearStart), on both copies alike.
 void PartnerCameraClearAtCut();
+// coop-xiaogapcam: the body camera's next step (StepPartnerCamera) is a cut, as back from an event: follow point, the body's last place
+// and eye put at once where the body stands now (a character spot's run end puts the body across a gap).
+void PartnerCameraCutNext();
 // coop-floorexit: the other way, her member becoming the game's player where she stands (she stays on a floor he left): the
 // player's camera goes on from hers, and a cell-built floor's cells are measured from it at once (the player's collision).
 void PlayerCameraFromPartner();

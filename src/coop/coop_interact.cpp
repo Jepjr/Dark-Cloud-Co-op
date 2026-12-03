@@ -4564,6 +4564,15 @@ void SpotCameraReset(int player, DoorRun &door, bool at_ask) {
     camera->SetFollow(pos[0], pos[1] + 16.0f - 3.0f, pos[2]);
     if (!at_ask) {
         camera->Step(-1);
+        // coop-xiaogapcam (Jep 12-03, 6c: "the 1 frame camera jump after xiao jumps across the gap"): players 2-6's body camera is
+        // stepped by its own follow (StepPartnerCamera) later in the same tick, which keeps where the body last stood (the take-off):
+        // with its follow point already put at the landing it saw no cut, took the whole gap as one tick's walk and looked 7 times
+        // that far ahead (DunMoveChara's lead), so the frame drawn then showed the eye eased toward a point some 900 past her; its
+        // cut came a tick later. Its next step is now a cut, as its return from any event is. Player 1's is the game's own camera.
+        // DC_COOP_MUTATE=spot_cam_uncut (twin): no cut asked, as before.
+        if (player >= 2 && !Mutated("spot_cam_uncut")) {
+            PartnerCameraCutNext();
+        }
     }
     std::fprintf(stderr, "coop: player %d's character spot resets the camera %s: angle %.3f, follow (%.0f %.0f %.0f)\n", player,
                  at_ask ? "at the ask (eased)" : "at the run's end", angle, pos[0], pos[1], pos[2]);
@@ -8442,12 +8451,14 @@ int SpotJumpHudY(int y, bool map_shown) {
         if (r.projected && door != nullptr) {
             std::fprintf(stderr, "coop-gaphud: player %d tick %d hud y %d map %d marks %d\n", coop::LinkPlayer().n(), door->motion_tick, y, map_shown ? 1 : 0,
                          MarksShownNow() ? 1 : 0);
-        } else if (r.hud_after > 0) {
-            r.hud_after--;
-            BodyScope    own(OwnSlot()); // (coop-pt3xiao: this copy's player's own play camera's eye, each draw after)
+        } else if (door != nullptr || r.hud_after > 0) {
+            // (coop-pt3xiao: this copy's player's own play camera's eye, each draw after; coop-xiaogapcam: and each draw of the jump
+            // the cutscene camera is not drawn on, "mid-jump")
+            r.hud_after -= door == nullptr ? 1 : 0;
+            BodyScope    own(OwnSlot());
             const float *eye = OwnSlot() > 0 ? CoopCameraObject()->pos : MainCamera__4.pos;
 
-            std::fprintf(stderr, "coop-gaphud: player %d after the jump, hud y %d map %d marks %d eye (%.1f %.1f %.1f)\n", coop::LinkPlayer().n(), y,
+            std::fprintf(stderr, "coop-gaphud: player %d %s the jump, hud y %d map %d marks %d eye (%.1f %.1f %.1f)\n", coop::LinkPlayer().n(), door != nullptr ? "mid-way through" : "after", y,
                          map_shown ? 1 : 0, MarksShownNow() ? 1 : 0, eye ? eye[0] : 0.0f, eye ? eye[1] : 0.0f, eye ? eye[2] : 0.0f);
         }
     }
