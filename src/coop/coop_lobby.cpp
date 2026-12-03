@@ -4503,12 +4503,29 @@ void DrawSlot(int s, int alpha, bool step) {
     }
 }
 
-// (DC_LOBBY_TEST_CARD_WORDS=1: a locked card's frame and words, and its seat card's second line, once a change)
+extern int g_play_opens; // (below)
+
+// (DC_LOBBY_TEST_CARD_WORDS=1: a locked card's frame and words, and its seat card's second line, once a change on one lobby screen: an
+// in-game lobby says them again, as a split window's opens on view 0's copy, whose pre-game lobby said the same words: coop-pt4lobbyshape)
+bool CardWordsChanged(std::string (&said)[kSeats], int &said_open, int s, const std::string &what) {
+    if (said_open != g_play_opens) {
+        said_open = g_play_opens;
+        for (std::string &words : said) {
+            words.clear();
+        }
+    }
+    if (said[s] == what) {
+        return false;
+    }
+    said[s] = what;
+    return true;
+}
+
 void SlotSaid(int s, int member, const std::string &what) {
     static const bool  on = TestEnvIs("DC_LOBBY_TEST_CARD_WORDS", "1");
     static std::string said[kSeats];
-    if (on && said[s] != what) {
-        said[s] = what;
+    static int         said_open = 0;
+    if (on && CardWordsChanged(said, said_open, s, what)) {
         std::fprintf(stderr, "lobby: slot card %d (%s, locked): %s\n", s + 1, kMembers[member], what.c_str());
     }
 }
@@ -4516,8 +4533,8 @@ void SlotSaid(int s, int member, const std::string &what) {
 void SeatCardSaid(int s, const std::string &what) {
     static const bool  on = TestEnvIs("DC_LOBBY_TEST_CARD_WORDS", "1");
     static std::string said[kSeats];
-    if (on && said[s] != "locked:" + what) {
-        said[s] = "locked:" + what;
+    static int         said_open = 0;
+    if (on && CardWordsChanged(said, said_open, s, "locked:" + what)) {
         std::fprintf(stderr, "lobby: seat card %d locked line: [%s]\n", s + 1, what.c_str());
     }
 }
