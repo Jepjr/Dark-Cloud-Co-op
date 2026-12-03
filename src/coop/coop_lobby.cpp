@@ -6040,7 +6040,12 @@ void NetTick() {
 
         if (now >= g.send_due) {
             g.send_due = now + kSendEvery;
-            g.me = 0;
+            // coop-seatline (Jep's 12-03 playtest: "keeps the host's game's seats" 3,882 times): a copy the host's game has seated keeps that seat while
+            // its join waits. It went back to seat 1 for each Hello and took its own again from the host's answer, 4 times a second.
+            // DC_LOBBY_MUTATE=hello_seat_one (twin): seat 1 for each Hello, as before.
+            if (!g.guest || Mutated("hello_seat_one")) {
+                g.me = 0;
+            }
             Send(kHello);
         }
     }
