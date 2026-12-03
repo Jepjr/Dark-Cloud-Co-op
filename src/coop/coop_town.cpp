@@ -2442,7 +2442,7 @@ void TownPlacePartner(const float *at) {
 // coop-worlds: player 2's copy while apart plays her own member. The game's player there is Toan (the
 // town has only him), so he walks unseen and her model is drawn where he is, in his place. Drawing only.
 bool g_town_skin = false;
-bool g_town_skin_said = false; // its log line, once per time apart
+bool g_town_skin_said = false; // its log line, once per time drawn (TownSkinSaidStep)
 COOP_LOCAL(g_town_skin_said, "this copy's log lines");
 
 // R3 S2b (Jep 11-28, same rules for everyone): the player a joiner copy's skin is, its own player (2-6), and the slot it lives in, that
@@ -4567,6 +4567,15 @@ static bool TownSkinOn() {
            Chara != nullptr && Chara->frame != nullptr && pEditGround != nullptr && SaveData != nullptr && SaveData->GetDngStatus() != nullptr && !Mutated("toan_skin");
 }
 
+// coop-toanlog (Jep's 12-03 playtest: 57,000 lines on player 2's copy): the skin's line is due again once this copy's player is no longer drawn
+// in Toan's place: together in the link. It was due whenever the copy was not apart, but a copy waiting to join (PreJoinP2) and an event carried
+// through a merge (CoopTownSwapDeferred) draw the skin too and are not apart: said every tick. DC_COOP_MUTATE=skin_said_apart (twin): as before.
+static void TownSkinSaidStep() {
+    if (!CoopWorldsApart() && (Mutated("skin_said_apart") || (!PreJoinP2() && !CoopTownSwapDeferred()))) {
+        g_town_skin_said = false;
+    }
+}
+
 // (the town's own gate: nothing of the town to walk in)
 static bool TownWalkOff() {
     return !Enabled() || Chara == nullptr || Chara->frame == nullptr || pEditGround == nullptr || SaveData == nullptr || SaveData->GetDngStatus() == nullptr;
@@ -4578,9 +4587,7 @@ static void TownPrologueOnce() {
     StandInWeaponStep(); // coop: p2weapon
     g_town_skin = false;
 
-    if (!CoopWorldsApart()) {
-        g_town_skin_said = false;
-    }
+    TownSkinSaidStep();
 
     // coop-worlds: this copy apart draws its own player in Toan's place. DC_COOP_MUTATE=toan_skin: Toan, as before (twin).
     // Only while the link is down: a catch-up join's replay and its first lockstep ticks (until the merge) are still
@@ -14336,9 +14343,7 @@ void CoopTownInteriorStep() {
     TownOf(TownBesidePlayer()).visible = false;
     g_town_skin = false;
 
-    if (!CoopWorldsApart()) {
-        g_town_skin_said = false;
-    }
+    TownSkinSaidStep();
 
     if (Enabled() && CoopWorldsApart() && NetplayJoins() && !NetplayLinkUp() && Chara != nullptr && Chara->frame != nullptr &&
         SaveData != nullptr && SaveData->GetDngStatus() != nullptr && !Mutated("toan_skin") && !Mutated("indoor_toan")) {
