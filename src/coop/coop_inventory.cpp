@@ -3273,7 +3273,8 @@ void BagSizeTestTick() {
 // nameless bag, from before the host's off-tick give at its answer). Skipping the give on "its own already" kept that bag
 // on the joiner's copy while the host had the profile's: a desync at the first checksum (l-lobby-join-card). The one
 // source at the join is the joiner's profile bag the host put in the blob, given on every copy at one tick; the record
-// decides only what the host files. DC_COOP_MUTATE=join_bag_by_owner (twin): the record decides the give again.
+// decides only what the host files. (wr-harness2 12-02: its twin join_bag_by_owner went with its branch: since coop-samedoorfix the
+// joiner that loaded in first merges by the snapshot, never this take, and a rejoin's blob is its own held bag: unreachable.)
 // candreds2: by the joiner's player number (1-based), not a fixed player 2: the joiner's seat's record and bag.
 bool ProfileBagsJoinBag(int player, const std::string &name, std::vector<unsigned char> &out) {
     out.clear();
@@ -3335,14 +3336,10 @@ void ProfileBagsJoinTake(int player, const std::string &name, const std::vector<
     }
     // (coop-six wave 4, 4f: players 3-6 have live bags since G1 (MoreBag): a star joiner's is given as player 2's is. DC_NETPLAY_MUTATE=
     // star_bag_unsent (twin, the host's) sends none, as before: its seat's bag stays as it was)
-    const bool give = !same || !Mutated("join_bag_by_owner");
-
-    if (give) {
-        GiveBag(p, status, bag);
-    }
+    GiveBag(p, status, bag);
     g_bag_owner[p] = name;
     std::fprintf(stderr, "coop-inv: profile bags: the joiner is %s, bag %s (%d carried, %d gilda; was %s's)\n", name.c_str(),
-                 !same ? "given" : give ? "given again (its own already)" : "kept (its own already)",
+                 !same ? "given" : "given again (its own already)",
                  Carried(bag.pack), bag.gilda, was.empty() ? "nobody" : was.c_str());
     if (TestEnv("DC_COOP_TEST_ROD_SAVE") != nullptr) {
         RingSay("after the join's bag"); // (coop-rodring's test: where the keys are on each copy once she has her bag)
