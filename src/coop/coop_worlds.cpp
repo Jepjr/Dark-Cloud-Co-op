@@ -15509,6 +15509,23 @@ int StoryFlags(const void *program, int event_no, int *flags, int max) {
     return count;
 }
 
+// coop-wr-scene (week review 12-02, bandaid 14): the town scripts' external functions that take the camera off the player (editloop3.cpp's
+// table): a shot of the script's own, follow off (_SYNC_SCENE_CAMERA 43, _SET_CAMERA 416, _SET_CAMERA_POS 422, _SET_CAMERA_REF 424), or
+// the camera held on a character or an object (_SYNC_CAMERA_REF_CHARA 434, _SYNC_CAMERA_REF_OBJ 437, _SYNC_CAMERA_POS_OBJ 439). Not a
+// nudge of the camera that still follows the player (_ADD_CAMERA_ANGLE/HEIGHT/DIST 418-420 turn follow back on; _SET_CAMERA_ANGLE 429,
+// _SET_CAMERA_ROTATE 431 and _SET_CAMERA_ROLL 441 turn it where it is: Norune's 102 and every town's 132 make one such turn), nor a talk's
+// (_SET_TALK_CAMERA 386) or an item's (_ITEM_GET_CAMERA 428), a player's own.
+constexpr int kSceneCameraExts[] = {43, 416, 422, 424, 434, 437, 439};
+
+int SceneCameraCalls(const void *program, int event_no) {
+    int count = 0;
+
+    for (int ext : kSceneCameraExts) {
+        count += ScriptExtCalls(static_cast<const RS_PROG_HEADER *>(program), event_no, ext, nullptr, 0);
+    }
+    return count;
+}
+
 // Whether a town event's only ways out are _MAP_JUMPs (15), none to a constant map below 200 (a town), and it goes into
 // no building (_GOTO_INTERIOR, 6).
 bool IntoDungeonOnly(const void *program, int event_no) {
@@ -15904,6 +15921,11 @@ bool CoopWorldsPickupEvent(const void *program, int event_no) {
 // kept a still town view under the scene's "!"): a town event outdoors that runs together, no player's own (SceneOutdoors), whose script
 // writes story (StoryFlags) is the party's scene, retail's single player's: every copy's screen shows it from its camera (OwnTownView),
 // as a room's story scene (SceneHolds) and a finished part's (CoopWorldsPartSceneShown). The script read once an event.
+// coop-wr-scene (week review 12-02, bandaid 14: "a heuristic on script content decides a camera"): the party's scene is the event whose
+// script takes the camera off the player (SceneCameraCalls), what makes it a scene to watch, not whether it writes story: an event that
+// writes a flag with no shots of its own is no scene, and a scene that writes nothing is one (Norune's 131, 150; every town has such).
+// A way into a dungeon is a door, not a scene (IntoDungeonOnly: every town's event 1 holds the camera on its walker; its group's ready
+// check decides who goes, CoopWorldsStorySceneLeaves' rule). DC_WORLDS_MUTATE=scene_by_story_writes (twin): story writes, as before.
 bool CoopWorldsStorySceneShown() {
     static const void *program = nullptr;
     static int         event_no = -1;
@@ -15915,9 +15937,10 @@ bool CoopWorldsStorySceneShown() {
     if (program != EdEventData || event_no != EdEventInfo.event_no) {
         program = EdEventData;
         event_no = EdEventInfo.event_no;
-        story = StoryFlags(EdEventData, event_no, nullptr, 0) != 0;
+        story = Mutated("scene_by_story_writes") ? StoryFlags(EdEventData, event_no, nullptr, 0) != 0
+                                                 : DoorAsSceneForTest() || (SceneCameraCalls(EdEventData, event_no) != 0 && !IntoDungeonOnly(EdEventData, event_no));
         std::fprintf(stderr, "worlds: town event %d together on player %d's copy: %s\n", event_no, Self(),
-                     story ? "a story scene, every screen on its camera" : "no story: each screen keeps its own camera");
+                     story ? "a scene (its script drives the camera), every screen on its camera" : "no scene: each screen keeps its own camera");
         std::fflush(stderr);
     }
     return story;
