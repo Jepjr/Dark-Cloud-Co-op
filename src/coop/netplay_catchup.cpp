@@ -1413,7 +1413,17 @@ bool CatchHostTick() {
         // coop-reds2: after a fresh set (its parts all sent, his word at or past its tick), the close within kFallbackGapTicks:
         // the fallback's one wait (a known exception to merge-no-wait, kRestartMagic).
         const bool         fallback = g_catch.restarts > 0 && g_snap.taken && g_snap.sent >= g_snap.parts && g_catch.caught >= g_catch.restart_tick;
-        const std::int64_t gap = fallback ? kFallbackGapTicks : tight ? (no_gap ? 0 : std::max<std::int64_t>(stayer_gap, g_link.delay)) : join_gap;
+        // coop-closegap (S7d's entrance under the lag profile, 12-03: "52 behind, the gap 8" through 23 blobs, 8 s): his word is a
+        // round trip old when it reaches her (her pads out, his replay of them, his word back), and the link's delay stays at its
+        // start (2) until the lockstep's own round trips, so past ~130 ms the tight gap was never met and her merge ran on to
+        // kStayerTightMs. The tight gap counts from his word's age: two of the round trips her blobs' acknowledgements take (the
+        // piece sender's, direct links; none yet or over Steam: as before). Two, because her pads go one blob per acknowledgement:
+        // the blob in flight spans one round trip of her ticks, and his word on the one before it comes back a round trip late
+        // (seen at 320 ms: "38 behind" on every blob, one round trip 20 ticks). DC_NETPLAY_MUTATE=gap_no_word_age (twin): as before.
+        static const bool  no_word_age = NetplayMutated("gap_no_word_age");
+        const double       ack_ms = g_catch.out_pieces.pacer.ack_ms;
+        const std::int64_t word_age = no_word_age || ack_ms <= 0.0 ? 0 : (std::int64_t) (2.0 * ack_ms * 60.0 / 1000.0 + 0.999);
+        const std::int64_t gap = fallback ? kFallbackGapTicks : tight ? (no_gap ? 0 : std::max<std::int64_t>(stayer_gap, g_link.delay) + word_age) : join_gap;
         // coop-soakfix4 (soak seeds 1079, 1135, 1183, 1303, 1367: a rejoin under 90 ticks after the host's recording began
         // again): no word from the joiner yet (caught -1, she has not begun her replay: still in her floor's start event) is
         // no tick of hers, so never "within the gap". Read as tick -1, the host's tick 12 was 13 behind: the catch-up closed
