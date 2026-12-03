@@ -121,6 +121,14 @@ void Checkpoint(int floor, bool building, bool place) {
         header.building_time = NowTime;
     }
     std::memcpy(state.data(), &header, sizeof header);
+    // coop-fishjoin (a lobby join with no snapshot, OUT OF SYNC at its first compare on 'fish pools': the seats' names the host's
+    // slot file gave at its load, empty on hers): a joiner replaying from this checkpoint kept her own carried parts (each checked
+    // part the save does not hold), as no resync would: they go with it, as with a resync's state and the preload's (CarriedTake),
+    // put on the joiner as she leaves for it (CatchJoinTick). A place checkpoint's join goes by the state set.
+    // DC_NETPLAY_MUTATE=checkpoint_uncarried (twin): none, as before.
+    if (!place && !NetplayMutated("checkpoint_uncarried")) {
+        CarriedTake(state);
+    }
 
     if (!place && !NetplayMutated("own_checkpoint")) {
         const int next_map_no = NextMapNo, start_event_no = StartEventNo, old_map_no = OldMapNo, at_mode = mode;
@@ -1659,6 +1667,7 @@ bool CatchJoinTick() {
         }
         LeaveForState(g_solo.checkpoint, g_snap.expected ? "join: catching up to the host's checkpoint (snapshot expected, this copy not in its zone)"
                                                         : "join: catching up to the host's checkpoint (its pads replay from there)", "CatchJoinTick");
+        CarriedPut(g_solo.checkpoint); // coop-fishjoin: the checkpoint's carried parts (Checkpoint), as a resync puts its own after LeaveForState
         std::fprintf(stderr, "catchup: leaving for the checkpoint's map %lld\n", (long long) g_link.resync_target);
         return false;
     }
