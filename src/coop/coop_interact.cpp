@@ -2028,6 +2028,19 @@ static void DrawChestOpening() {
 // (its used flag off for the draw only), as retail's draw leaves the floor's boxes out for the opening box. Put back in
 // PartnerBoxDrawEnd (CoopViewEnd), so the simulation never sees it. DC_COOP_MUTATE=chestlid (twin): the floor's box, lid open
 // at once, as before.
+//
+// coop-chestlid (Jep's 12-03 playtest: "when you open a chest, it opens instantly, it still plays the cinematic properly"): retail sets the
+// floor's lid open on the tick its opening box and camera take over, its files loaded, so nobody sees that lid snap. The world opens it at
+// the press (opt7: the item goes in there, on every copy), and the opener's own screen drew it wide open till the files were in. That lid is
+// drawn shut till the opening box is up, then the opening box opens it; the others' copies draw theirs from the press. Draw only, put back
+// in PartnerBoxDrawEnd: the world's lid stays alike on every copy. DC_COOP_MUTATE=lid_at_press (twin): drawn open at once, as before.
+struct ShutLid {
+    int   entry = -1; // boxes[] index, -1 none
+    float lid = 0.0f;
+};
+ShutLid g_shut_lid;
+COOP_LOCAL(g_shut_lid, "this copy's drawing: what it drew and how (presentation)");
+
 void PartnerBoxDrawBegin() {
     // coop-six6 test hook (DC_COOP_TEST_GLOWS=1): every 30 floor draws, whose opening glows the last frame drew on this copy (draw only).
     if (static const bool glows = TestEnvOn("DC_COOP_TEST_GLOWS"); glows) {
@@ -2068,9 +2081,18 @@ void PartnerBoxDrawBegin() {
         glow.hidden_used = box.used;
         box.used = 0;
     }
+    if (const int entry = NowDngMap != nullptr && !Mutated("lid_at_press") ? PresentBoxWaits() : -1; entry >= 0) {
+        g_shut_lid = {entry, NowDngMap->boxes[entry].lid_angle};
+        NowDngMap->boxes[entry].lid_angle = 0.0f;
+    }
+    PresentLidTrace(); // coop-chestlid: test hook
 }
 
 void PartnerBoxDrawEnd() {
+    if (g_shut_lid.entry >= 0 && NowDngMap != nullptr) {
+        NowDngMap->boxes[g_shut_lid.entry].lid_angle = g_shut_lid.lid;
+    }
+    g_shut_lid = {};
     for (int slot = kMaxPlayers - 1; slot >= 0; slot--) { // (the other way round: two on one box put its flag back as it was)
         ChestGlow &glow = g_chest_glows[slot];
 

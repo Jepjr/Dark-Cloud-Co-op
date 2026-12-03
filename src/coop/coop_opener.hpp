@@ -76,6 +76,9 @@ bool PresentEngineStance(float *turn);
 
 // The engine's camera while it frames this copy's view (CoopViewChoose), else null.
 CCameraFollow *PresentEngineCamera();
+// coop-chestlid: this copy's own player's chest, opened, its opening box not up yet (-1 none); and the lids' test line.
+int  PresentBoxWaits();
+void PresentLidTrace();
 
 // coop-camflash (Jep's 11-16 playtest: "when P1 goes to open a chest, it plays a frame of a different camera angle or something
 // before it starts the animation"). Retail's chest step 1 (BtGetTreasureboxSmall_Loop / Big_Loop, btitem.cpp) poses the opener

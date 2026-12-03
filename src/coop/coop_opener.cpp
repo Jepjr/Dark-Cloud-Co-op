@@ -152,6 +152,7 @@ struct Engine {
     bool           started = false;
     bool           done = false;
     CCameraFollow *camera = nullptr;
+    bool           box_up = false; // coop-chestlid: its opening box has taken the floor box's place (retail's, once its files are in)
     CGamePad       pad{};
     InputPadState  before{};
     int            steps = 0;
@@ -599,6 +600,7 @@ void EngineTick(int player) {
                                           : (p.kind == kPresentBig ? BtGetTreasureboxBig_Loop() : BtGetTreasureboxSmall_Loop()) != 0;
         }
         g_in_engine = false;
+        e.box_up = e.box_up || itemOpenSmallFlag != 0 || itemOpenBigFlag != 0;
         if (!done || Mutated("chest_camera_back_late")) { // (DCO-531: the done step's close put the play camera back; its view stays the last)
             e.camera = NowCamera__3 != world_camera && NowCamera__3 != &MainCamera__4 ? NowCamera__3 : nullptr;
         }
@@ -971,6 +973,37 @@ int PresentEngineAtla(int map_no, int read) {
                      read);
     }
     return id;
+}
+
+// coop-chestlid (draw only): whether this copy's engine has its opening box up, and the chest this copy's own player (unlinked: the game's)
+// opens while it hasn't, -1 none.
+static bool EngineBoxUp() {
+    return g_opener_engine.box_up;
+}
+
+int PresentBoxWaits() {
+    const coop::PlayerNum own = coop::LinkPlayer().has() ? coop::LinkPlayer().get() : coop::kHost;
+    const Present        &p = g_present[own.slot()];
+
+    return (p.kind == kPresentSmall || p.kind == kPresentBig) && p.refusal == 0 && !EngineBoxUp() ? p.entry : -1;
+}
+
+// Test hook (DC_COOP_TEST_LID=1): each floor draw, every chest being opened as this copy draws it: the floor's box (drawn, or an opening
+// box in its place) and its lid. Read only; called with the draw's own words in (PartnerBoxDrawBegin).
+void PresentLidTrace() {
+    static const bool on = TestEnvOn("DC_COOP_TEST_LID");
+
+    if (!on || NowDngMap == nullptr) {
+        return;
+    }
+    for (const Present &p : g_present) {
+        if ((p.kind == kPresentSmall || p.kind == kPresentBig) && p.refusal == 0) {
+            const TREASURE_BOX &box = NowDngMap->boxes[p.entry];
+            const bool          floor = box.used != 0 && itemOpenSmallFlag == 0 && itemOpenBigFlag == 0;
+
+            std::fprintf(stderr, "coop-lid: test: chest %d: floor box %d lid %.0f\n", (int) p.entry, floor ? 1 : 0, box.lid_angle);
+        }
+    }
 }
 
 CCameraFollow *PresentEngineCamera() {
