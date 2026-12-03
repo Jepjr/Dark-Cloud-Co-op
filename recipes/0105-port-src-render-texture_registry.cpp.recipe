@@ -2,7 +2,7 @@
 target port/src/render/texture_registry.cpp
 base port/src/render/texture_registry.cpp
 from d74856d4393d49010fac5eb61f90a43ca37f3872
-to 4d3ea8b9a90db1453cb139c3c6ed4e4659056b36
+to 51a69a13165ee396f9eb73b6cc6c6c026e59031a
 @@ -6,0 +7,2
 +#include <cstdlib> // Jep (co-op)
 =27 05d09b56e108ae93
@@ -23,7 +23,97 @@ to 4d3ea8b9a90db1453cb139c3c6ed4e4659056b36
 +        // data set without them (the developer's) takes it.
 +        const char *raw = std::getenv("DC_TEST_RAW_TEXTURES");
 +        const bool  has_baked = !(raw != nullptr && raw[0] == '1') && std::ranges::any_of(files, [](const std::string &path) {
-@@ -746,0 +760,216
+@@ -594,0 +608,89
++// Jep (co-op), coop-floorstart: see texture_registry.hpp. A chr file's own images are baked as textures/<its path, no extension>-*.json
++// (BakedTextureDocument's naming, the member's name after the dash); their levels are named in each document, beside it. Up to
++// kPrefetchRgbaBytes of decoded pixels a call, so a read ahead never pushes much of what the game holds out of the decode cache.
++void PortPrefetchBakedTextures(const std::vector<std::string> &sources) {
++    constexpr std::size_t kPrefetchRgbaBytes = 24u * 1024 * 1024;
++    if (sources.empty() || PortLegacyTexturePath()) {
++        return;
++    }
++    std::vector<std::string> prefixes;
++    for (const std::string &source : sources) {
++        const std::size_t slash = source.rfind('/');
++        const std::size_t dot = source.rfind('.');
++        if (dot == std::string::npos || (slash != std::string::npos && dot < slash)) {
++            continue;
++        }
++        std::string prefix = "textures/" + source.substr(0, dot) + "-";
++        std::ranges::transform(prefix, prefix.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
++        prefixes.push_back(std::move(prefix));
++    }
++    std::string named;
++    for (const std::string &source : sources) {
++        named += (named.empty() ? "" : " ") + source;
++    }
++    // (Each document's folder: the documents' levels are read from beside them.)
++    std::vector<std::string> folders;
++    for (const std::string &prefix : prefixes) {
++        folders.push_back(prefix.substr(0, prefix.rfind('/') + 1));
++    }
++    DataReadOnThread(folders, [prefixes, named](const std::vector<std::string> &paths, const DataReadFrom &read) {
++        const auto  start = BakedLoadClock::now();
++        std::size_t documents = 0;
++        std::size_t pictures = 0;
++        std::size_t rgba_bytes = 0;
++        for (const std::string &path : paths) {
++            if (rgba_bytes >= kPrefetchRgbaBytes || !path.ends_with(".json") ||
++                std::ranges::none_of(prefixes, [&](const std::string &prefix) { return path.starts_with(prefix); })) {
++                continue;
++            }
++            std::vector<std::uint8_t> bytes;
++            if (!read(path, bytes)) {
++                continue;
++            }
++            const nlohmann::json root = nlohmann::json::parse(bytes.begin(), bytes.end(), nullptr, false);
++            if (root.is_discarded() || !root.is_object() || !root.contains("entries") || !root["entries"].is_array()) {
++                continue;
++            }
++            documents++;
++            std::vector<std::string> levels;
++            auto take = [&](const nlohmann::json &holder) {
++                if (holder.is_object() && holder.contains("levels") && holder["levels"].is_array()) {
++                    for (const nlohmann::json &level : holder["levels"]) {
++                        if (level.is_string()) {
++                            levels.push_back(level.get<std::string>());
++                        }
++                    }
++                }
++            };
++            for (const nlohmann::json &entry : root["entries"]) {
++                if (!entry.is_object() || !entry.contains("pictures") || !entry["pictures"].is_array()) {
++                    continue;
++                }
++                for (const nlohmann::json &picture : entry["pictures"]) {
++                    take(picture);
++                    if (picture.is_object() && picture.contains("variants") && picture["variants"].is_array()) {
++                        for (const nlohmann::json &variant : picture["variants"]) {
++                            take(variant);
++                        }
++                    }
++                }
++            }
++            const std::string parent = path.substr(0, path.rfind('/') + 1);
++            for (const std::string &level : levels) {
++                std::vector<std::uint8_t> png;
++                int                       width = 0;
++                int                       height = 0;
+~564 45568233beee1c64|                |
++                if (rgba_bytes < kPrefetchRgbaBytes && read(parent + level, png) && PngDecodeRgba(png, width, height, rgba)) {
++                    pictures++;
++                    rgba_bytes += rgba.size();
++                }
++            }
++        }
++        if (documents != 0) {
++            std::fprintf(stderr, "texture: read ahead for %s: %zu documents, %zu pictures decoded (%zu KiB) on a thread of its own in %.1f ms\n",
++                         named.c_str(), documents, pictures, rgba_bytes / 1024, BakedLoadMilliseconds(start, BakedLoadClock::now()));
++        }
++    });
++}
++
+@@ -746,0 +849,216
 +// Jep (co-op), coop-floorjoin2: the rebuild's primitives (texture_registry.hpp).
 +namespace {
 +
@@ -240,5 +330,5 @@ to 4d3ea8b9a90db1453cb139c3c6ed4e4659056b36
 +    return g_misses;
 +}
 +
-@@ -760,0 +990,1
+@@ -760,0 +1079,1
 +        g_misses++; // coop-floorjoin2: counted for the tests

@@ -2,13 +2,23 @@
 target port/include/game/runscript.hpp
 base port/include/game/runscript.hpp
 from 06d1e88effc64c315fdaad4f48c976004c1a55f9
-to b9e00c6c9f26a081fbfd47f3ee562bacad762ef7
-@@ -301,0 +302,9
+to 03ea543a39ab18af0cd6ea56e8246f5151e00552
+@@ -4,0 +5,3
++#include <string> // coop-floorstart
++#include <vector>
++
+@@ -301,0 +305,15
 +// coop: how many calls to external function ext_id program no of a loaded script (and the functions it calls)
 +// makes, read from its code without running it; the first argument of each (when a constant, else -1)
 +// goes to firsts, up to max. Used for the town events' _SSET_GAME_FLAG (700): an event that can set a
 +// story flag.
 +int ScriptExtCalls(const RS_PROG_HEADER *prog, int no, int ext_id, int *firsts, int max);
++
++// coop-floorstart: the chr files the programs that program no starts with a constant number (_NEXT_EVENT, the dungeon's
++// _RUN_SCRIPT_NO; and theirs, and the functions they call) load with _LOAD_CHR_FILE by constant names, each with the
++// _SET_CURRENT_DIR read before it, in order, each once; read from the code without running it. Program no's own loads are not
++// among them (a floor's opening loads every floor's variant; the event it starts, only its own).
++std::vector<std::string> ScriptChainedChrFiles(const RS_PROG_HEADER *prog, int no);
 +
 +// coop: the program numbers a loaded script has, in its table's order, up to max; returns how many it has.
 +int ScriptPrograms(const RS_PROG_HEADER *prog, int *nos, int max);

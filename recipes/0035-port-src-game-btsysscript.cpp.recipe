@@ -2,19 +2,30 @@
 target port/src/game/btsysscript.cpp
 base port/src/game/btsysscript.cpp
 from 08ba60f02159ac8b5f6aed7f7b76355350925a65
-to 1eee841aa67b6c9a3899e883ee441b1f5f4eed70
-@@ -46,0 +47,5
+to ced9b07c4e73525e72d60fca7625e85be1836e68
+@@ -46,0 +47,8
 +void NetplayFloorBuilding(); // coop-floorsnap (port/src/coop/netplay.cpp)
 +#include "coop/coop_zonechara.hpp" // coop-pt1111k
++#include "coop/coop_loadprof.hpp"  // Jep (co-op), coop-floorstart: CoopLoadMutated
++#include "render/texture_registry.hpp" // Jep (co-op), coop-floorstart: PortPrefetchBakedTextures
++#include "runscript.hpp"       // Jep (co-op), coop-floorstart: ScriptChainedChrFiles
 +#include "coop/netplay.hpp"        // coop-wave2: CoopSharedMessagesFast
 +#include "coop/coop_combat.hpp"    // Jep (co-op), G15: MemberSpotUser
 +
-@@ -168,1 +173,3
+@@ -168,1 +176,3
 - 750be159bc8577c4
 +    // coop-wave2 (Jep's 5.4): together, a floor event's windows run at player 1's Message Speed, every copy alike; apart or alone this
 +    // copy's own, as retail.
 +    const float text_rate = CoopSharedMessagesFast(config->message_speed != 0) ? 0.6f : 0.3f;
-@@ -564,10 +571,1
+@@ -251,0 +262,7
++    // Jep (co-op), coop-floorstart (v0.3 no-hitch bar, 12-03): the chr files the scripts this one starts next load (a floor's opening,
++    // script 100, starts its story event as the stairs walk ends: d01's 199 loads gedit/s99/chara/e29.chr and away2.chr, their
++    // pictures decoded on that event's first tick) have their baked pictures decoded on a thread of their own now, through the walk.
++    // Every copy alike, single player too; nothing of the game's state changes. DC_COOP_MUTATE=floorstart_no_prefetch: none (the twin).
++    if (!CoopLoadMutated("floorstart_no_prefetch")) {
++        dc::render::PortPrefetchBakedTextures(ScriptChainedChrFiles(reinterpret_cast<const RS_PROG_HEADER *>(g_event_data), event));
++    }
+@@ -564,10 +581,1
 - fd4bcb6d3a76c6ec
 - 04e9d9f9acd99b77
 - db2e875652d12519
@@ -26,24 +37,24 @@ to 1eee841aa67b6c9a3899e883ee441b1f5f4eed70
 - 3b8c4802a7eb36a6
 - d10b36aa74a59bcf
 +// Jep (co-op): defined in src/coop/coop_useprompt.cpp, which replaces this function.
-@@ -600,0 +599,2
+@@ -600,0 +609,2
 +// coop-floorsnap: the floor's build, with netplay told first (NetplayFloorBuilding: a catch-up joiner builds the host's
 +// floor from the host's random state).
-@@ -601,0 +602,2
+@@ -601,0 +612,2
 +    NetplayFloorBuilding();
 +
-@@ -688,1 +690,2
+@@ -688,1 +700,2
 - 554bc8c7754e66be
 +    // Jep (co-op), G15: a member's spot answers as that member for anyone by game.coop_member_spots_any (coop_combat.cpp).
 +    int cur_chara = coop::MemberSpotUser(BtEventInfo.running_script_no, UserStatus->cur_chara);
-@@ -813,0 +817,6
+@@ -813,0 +827,6
 +    // Jep (co-op), coop-pt1111k: the floor start's zone force (F(z), then _SET_LIMMIT_ZONE(z)) is met when another player on the
 +    // floor already plays z: player 1 keeps his member (port/src/coop/coop_zonechara.cpp).
 +    if (coop::ZoneForceMetByOther(stack - 1, chara)) {
 +        return 1;
 +    }
 +
-@@ -912,15 +921,1
+@@ -912,22 +931,1
 - 3d8270f86e6f4157
 - 0b6f5aa5e99beb30
 - beacfd11d65e6950
@@ -59,15 +70,15 @@ to 1eee841aa67b6c9a3899e883ee441b1f5f4eed70
 - 5abe1e8c483de41c
 - 4cf6c5ff572bacbb
 - 28d86778615f6af4
-+// Jep (co-op): defined in src/coop/coop_combat.cpp, which replaces this function.
-@@ -928,13 +923,1
+- e3b0c44298fc1c14
 - add4135852703e04
 - 3b8c4802a7eb36a6
 - d10b36aa74a59bcf
 - e3b0c44298fc1c14
 - cebd53ab4dda5206
 - 0b6f5aa5e99beb30
-- e3b0c44298fc1c14
++// Jep (co-op): defined in src/coop/coop_combat.cpp, which replaces this function.
+@@ -935,6 +933,1
 - d5f78acea1afe0cc
 - 61315b2631c34e80
 - 2c0656dd78cc7ab5

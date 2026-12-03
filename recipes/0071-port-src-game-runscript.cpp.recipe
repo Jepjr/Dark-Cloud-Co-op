@@ -2,14 +2,18 @@
 target port/src/game/runscript.cpp
 base port/src/game/runscript.cpp
 from d20b1b1c151a85cdb3a276fc5812c6a955658aad
-to 6ac5e2a0239cc22100743fc4b593487f85fa48dc
+to b39be0138bbd5ca0916aae78ba7047fa874097be
 @@ -5,0 +6,1
 +#include <cstdlib>
-@@ -15,0 +17,3
+@@ -6,0 +8,1
++#include <algorithm> // coop-floorstart
+@@ -8,0 +11,1
++#include <string> // coop-floorstart
+@@ -15,0 +19,3
 +#include "platform/arena.hpp" // coop-snapshot: the VM's heap in a pinned arena
 +
 +void CoopScriptExtTrace(const void *script, int index, const dc::game::RS_STACKDATA *args, int count); // coop-eventslots (port/src/coop/coop_eventslots.cpp)
-@@ -54,0 +59,9
+@@ -54,0 +61,9
 +// coop-snapshot (port/src/coop/snapshot_state.cpp): the VM's host-side state, each
 +// interpreter's stacks and the decoded function records, lived on the C heap, where two copies of the game hold it at
 +// different addresses; a snapshot taken on one copy then put the other's script objects onto memory that was not there
@@ -19,7 +23,7 @@ to 6ac5e2a0239cc22100743fc4b593487f85fa48dc
 +constexpr std::size_t kVmArenaBytes = 48u << 20;
 +int                   g_vm_arena_owner; // the block's owner (its address picks the pinned slot)
 +
-@@ -56,4 +69,4
+@@ -56,4 +71,24
 - 33fc08f5b4df3327
 - 68b3a9a24d4e788e
 - 102477bdb0029cf4
@@ -28,7 +32,8 @@ to 6ac5e2a0239cc22100743fc4b593487f85fa48dc
 +    int           stack_num = 0;
 +    RS_CALLDATA  *call = nullptr;
 +    int           call_num = 0;
-@@ -61,0 +75,55
++};
++
 +// coop-scenejoin: the VM's bookkeeping lives in its arena too, at the block's start: how much of it is used, which record
 +// (by its address in the loaded file) was decoded where, and each interpreter's stacks. It was a global count and two C-heap
 +// maps, which a state set did not carry: after another copy's set went in, this copy's maps still named its own places in
@@ -47,8 +52,7 @@ to 6ac5e2a0239cc22100743fc4b593487f85fa48dc
 +struct StackSlot {
 +    const CRunScript *key;
 +    HostStacks        host;
-+};
-+
+@@ -61,0 +97,35
 +struct VmBook {
 +    std::uint64_t magic;
 +    std::size_t   used; // bytes of the arena given out, this book included
@@ -84,7 +88,7 @@ to 6ac5e2a0239cc22100743fc4b593487f85fa48dc
 +    return out;
 +}
 +
-@@ -64,3 +132,13
+@@ -64,3 +134,13
 - dc265a03bcb13050
 - d00e01c8ece0fb70
 - 86531b91b855f083
@@ -101,7 +105,7 @@ to 6ac5e2a0239cc22100743fc4b593487f85fa48dc
 +        book->record[at].key = record;
 +    }
 +    return book->record[at].slot;
-@@ -69,3 +147,13
+@@ -69,3 +149,13
 - 36515bd693a694a2
 - 113daea45cea957b
 - c8f863199817a0f0
@@ -118,17 +122,17 @@ to 6ac5e2a0239cc22100743fc4b593487f85fa48dc
 +        book->stack[at].key = script;
 +    }
 +    return book->stack[at].host;
-@@ -79,3 +167,3
+@@ -79,3 +169,3
 - 3dde8a4846c877fe
 - 0781df50aa1048ea
 - 8887b7988ef17a13
 +    funcdata *&slot = RecordSlotFor(record);
 +    if (slot == nullptr) {
 +        slot = static_cast<funcdata *>(VmAlloc(sizeof(funcdata)));
-@@ -87,1 +175,1
+@@ -87,1 +177,1
 - 5808923de2b56ac4
 +    return slot;
-@@ -161,0 +250,9
+@@ -161,0 +252,9
 +// coop-snapshot (port/src/coop/snapshot_state.cpp): the VM's state that lives on the C heap, each interpreter's
 +// host-sized stacks and every decoded function record, so a snapshot taken and put back in one copy covers a script
 +// under way. The blocks stay where they are while no script is loaded between the take and the restore.
@@ -138,7 +142,7 @@ to 6ac5e2a0239cc22100743fc4b593487f85fa48dc
 +    (void) context;
 +}
 +
-@@ -169,0 +267,137
+@@ -169,0 +269,196
 +int ScriptPrograms(const RS_PROG_HEADER *prog, int *nos, int max) {
 =343 2fde6a590e4e44e0
 +        return 0;
@@ -152,32 +156,24 @@ to 6ac5e2a0239cc22100743fc4b593487f85fa48dc
 +    return prog->prog_num;
 +}
 +
-+int ScriptExtCalls(const RS_PROG_HEADER *prog, int no, int ext_id, int *firsts, int max) {
-=343 2fde6a590e4e44e0
-+        return 0;
-+    }
++namespace {
 +
-+    const char        *base = reinterpret_cast<const char *>(prog);
-+    const char        *code = base + prog->code;
-+    const RS_PROGDATA *entry = reinterpret_cast<const RS_PROGDATA *>(base + prog->prog);
-=120 46364bece5281a60
++// coop: a script's constant pushes as a straight read of its code sees them: an integer constant, or a string's (nullptr: not one).
++struct ScriptSlot {
++    bool        known;
++    int         value;
++    const char *text;
++};
++
++// coop: each function from pending read straight through, as ItemGetRecord does, with a stack of what each slot holds. Jumps are
++// read past: arguments are pushed in straight lines, so the id and arguments an EXT takes are the slots it pops. on_ext(args, n,
++// pending) sees each EXT (args[0] its id) and may add programs (ScriptProgramRecords) to read.
++template <typename OnExt>
++void ScriptWalk(const RS_PROG_HEADER *prog, std::vector<const char *> pending, OnExt on_ext) {
++    const char *base = reinterpret_cast<const char *>(prog);
++    const char *code = base + prog->code;
 =121 d22add618e6b4c06
-+
-~386 14aad48613e1fb40|    |
-+        if (entry[i].no == no) {
-~125 2ea793a882049d8b|            |
-+        }
-+    }
-+
-+    // Each function read straight through, as ItemGetRecord does, with a stack of what each slot holds: a
-+    // constant integer or not (-1 and known false). Jumps are read past: arguments are pushed in straight
-+    // lines, so the id and first argument an EXT takes are the slots it pops.
 +    constexpr int kMostInstructions = 20000;
-+    struct Slot {
-+        bool known;
-+        int  value;
-+    };
-+    int count = 0;
 +
 =133 9654cc7833a9ac87
 =134 98ffbcc220bbb9e7
@@ -190,9 +186,9 @@ to 6ac5e2a0239cc22100743fc4b593487f85fa48dc
 =141 9c11d5fc0d855e5b
 +            continue;
 +        }
-+        std::vector<Slot> stack;
++        std::vector<ScriptSlot> stack;
 +        auto pop = [&](int n) { stack.resize(stack.size() > (size_t) n ? stack.size() - n : 0); };
-+        auto push = [&](bool known, int value) { stack.push_back(Slot{known, value}); };
++        auto push = [&](bool known, int value, const char *text = nullptr) { stack.push_back(ScriptSlot{known, value, text}); };
 +        const vmcode_t *pc = reinterpret_cast<const vmcode_t *>(code + disc.addr);
 +        for (int n = 0; n < kMostInstructions; n++, pc++) {
 +            if (pc->op < RS_OP_LOAD || pc->op > RS_OP_COS) {
@@ -207,7 +203,7 @@ to 6ac5e2a0239cc22100743fc4b593487f85fa48dc
 +                    push(false, 0);
 +                    break;
 ~495 eb3022948cb9ccc9|                |
-+                    push(pc->arg1 == 1, pc->arg2);
++                    push(pc->arg1 == 1, pc->arg2, pc->arg1 == 3 ? code + pc->arg2 : nullptr);
 +                    break;
 ~507 a64d473cd34ce13c|                |
 ~517 3bac7e27b8fa35a1|                |
@@ -239,20 +235,9 @@ to 6ac5e2a0239cc22100743fc4b593487f85fa48dc
 +                    pop(pc->arg1);
 +                    break;
 +                case RS_OP_EXT: {
-+                    int at = (int) stack.size() - pc->arg1;
-+                    // _NEXT_EVENT (5) with a constant program: that program runs next, so it is read too.
-+                    if (at >= 0 && pc->arg1 > 1 && stack[at].known && stack[at].value == 5 && stack[at + 1].known) {
-~386 14aad48613e1fb40|                        |
-+                            if (entry[i].no == stack[at + 1].value) {
-~125 2ea793a882049d8b|                                |
-+                            }
-+                        }
-+                    }
-+                    if (at >= 0 && pc->arg1 > 0 && stack[at].known && stack[at].value == ext_id) {
-+                        if (count < max && firsts != nullptr) {
-+                            firsts[count] = pc->arg1 > 1 && stack[at + 1].known ? stack[at + 1].value : -1;
-+                        }
-+                        count++;
++                    const int at = (int) stack.size() - pc->arg1;
++                    if (at >= 0 && pc->arg1 > 0) {
++                        on_ext(&stack[at], pc->arg1, pending);
 +                    }
 +                    pop(pc->arg1);
 +                    break;
@@ -273,24 +258,102 @@ to 6ac5e2a0239cc22100743fc4b593487f85fa48dc
 +            }
 +        }
 +    }
++}
++
++// coop: the function records of a script's program no (none when it has no such program).
++void ScriptProgramRecords(const RS_PROG_HEADER *prog, int no, std::vector<const char *> &records) {
++    const char        *base = reinterpret_cast<const char *>(prog);
++    const RS_PROGDATA *entry = reinterpret_cast<const RS_PROGDATA *>(base + prog->prog);
+~386 14aad48613e1fb40|    |
++        if (entry[i].no == no) {
++            records.push_back(base + entry[i].func);
++        }
++    }
++}
++
++} // namespace
++
++int ScriptExtCalls(const RS_PROG_HEADER *prog, int no, int ext_id, int *firsts, int max) {
+=343 2fde6a590e4e44e0
++        return 0;
++    }
++
++    std::vector<const char *> pending;
++    ScriptProgramRecords(prog, no, pending);
++    int count = 0;
++    ScriptWalk(prog, std::move(pending), [&](const ScriptSlot *args, int n, std::vector<const char *> &more) {
++        // _NEXT_EVENT (5) with a constant program: that program runs next, so it is read too.
++        if (n > 1 && args[0].known && args[0].value == 5 && args[1].known) {
++            ScriptProgramRecords(prog, args[1].value, more);
++        }
++        if (args[0].known && args[0].value == ext_id) {
++            if (count < max && firsts != nullptr) {
++                firsts[count] = n > 1 && args[1].known ? args[1].value : -1;
++            }
++            count++;
++        }
++    });
 +    return count;
 +}
 +
-@@ -289,0 +524,1
++// coop-floorstart: see runscript.hpp. _NEXT_EVENT is 5, _SET_CURRENT_DIR 32 and _LOAD_CHR_FILE 33 (editloop3.cpp's table), the
++// dungeon's _RUN_SCRIPT_NO 1061 (btsysscript.cpp's); the path as _LOAD_CHR_FILE's GetFileName makes it.
++std::vector<std::string> ScriptChainedChrFiles(const RS_PROG_HEADER *prog, int no) {
++    std::vector<std::string> files;
+=343 2fde6a590e4e44e0
++        return files;
++    }
++    auto chain = [](const ScriptSlot *args, int n) { return n > 1 && args[0].known && (args[0].value == 5 || args[0].value == 1061) && args[1].known; };
++    std::vector<int> chained;
++    std::vector<const char *> own;
++    ScriptProgramRecords(prog, no, own);
++    ScriptWalk(prog, std::move(own), [&](const ScriptSlot *args, int n, std::vector<const char *> &) {
++        if (chain(args, n) && args[1].value != no && std::ranges::find(chained, args[1].value) == chained.end()) {
++            chained.push_back(args[1].value);
++        }
++    });
++    std::vector<const char *> pending;
++    for (const int program : chained) {
++        ScriptProgramRecords(prog, program, pending);
++    }
++    std::string directory;
++    ScriptWalk(prog, std::move(pending), [&](const ScriptSlot *args, int n, std::vector<const char *> &more) {
++        if (chain(args, n)) {
++            if (args[1].value != no) {
++                ScriptProgramRecords(prog, args[1].value, more);
++            }
++        } else if (args[0].known && args[0].value == 32 && n > 1 && args[1].text != nullptr) {
++            directory = args[1].text;
++        } else if (args[0].known && args[0].value == 33) {
++            for (int i = 1; i < n; i++) {
++                if (args[i].text == nullptr) {
++                    continue;
++                }
++                std::string path = args[i].text[0] == '/' ? std::string(args[i].text + 1) : directory + args[i].text;
++                if ((path.ends_with(".chr") || path.ends_with(".CHR")) && std::ranges::find(files, path) == files.end()) {
++                    files.push_back(std::move(path));
++                }
++            }
++        }
++    });
++    return files;
++}
++
+@@ -289,0 +585,1
 +    CoopScriptExtTrace(this, index, &args[1], argc - 1); // coop-eventslots: test trace of a script's ext calls
-@@ -299,3 +534,3
+@@ -299,3 +595,3
 - 4f7d4f08ed70a8ec
 - 48785e6e8e55226a
 - 1424ca33b5b359a7
 +    HostStacks &host = StacksFor(this);
 +    if (host.stack_num < stack_num) {
 +        host.stack = static_cast<RS_STACKDATA *>(VmAlloc(sizeof(RS_STACKDATA) * static_cast<size_t>(stack_num)));
-@@ -304,2 +539,2
+@@ -304,2 +600,2
 - e1f655ca9e777af4
 - 9ab2344ac1631f70
 +    if (host.call_num < call_num) {
 +        host.call = static_cast<RS_CALLDATA *>(VmAlloc(sizeof(RS_CALLDATA) * static_cast<size_t>(call_num)));
-@@ -308,1 +543,6
+@@ -308,1 +604,6
 - 683c54ac4897814f
 +    // Cleared at every load: the heap's fresh allocations were zero, and a block kept from an earlier script holds that
 +    // script's leavings, which two copies that played apart hold differently (w-world-split next-floor after a merge: the
@@ -298,10 +361,10 @@ to 6ac5e2a0239cc22100743fc4b593487f85fa48dc
 +    std::memset(host.stack, 0, sizeof(RS_STACKDATA) * static_cast<size_t>(host.stack_num));
 +    std::memset(host.call, 0, sizeof(RS_CALLDATA) * static_cast<size_t>(host.call_num));
 +    this->stack = host.stack;
-@@ -310,1 +550,1
+@@ -310,1 +611,1
 - 76e605d4684c2a3e
 +    this->call = host.call;
-@@ -842,0 +1083,14
+@@ -842,0 +1144,14
 +// coop-eventslots: a script's own state outside its CRunScript (the host-sized operand and call stacks the VM keeps for it, and
 +// the last run's result), as ranges for a parked event slot (port/src/coop/coop_eventslots.cpp) to exchange around its steps.
 +void RunScriptStateRanges(const CRunScript *script, void (*add)(void *at, std::size_t bytes, const char *name, void *context), void *context) {

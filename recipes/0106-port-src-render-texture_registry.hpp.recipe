@@ -2,8 +2,15 @@
 target port/src/render/texture_registry.hpp
 base port/src/render/texture_registry.hpp
 from 2e30597414c2bde769bd91c8116290d995f01022
-to 113e9ea310e5a315712f6fd4778852d5ccd66f91
-@@ -162,0 +163,30
+to 7cc749c808122440546d2861d12d4c5aeb411e50
+@@ -105,0 +106,6
++/**
++ * Jep (co-op), coop-floorstart: the baked pictures of the named chr files (data paths) decoded on a thread of their own into the PNG
++ * decode cache, so a PortLoadBakedTexture of them later copies pixels already decoded. Nothing of the game's state is touched.
++ */
++void PortPrefetchBakedTextures(const std::vector<std::string> &sources);
++
+@@ -162,0 +169,30
 +// Jep (co-op), coop-floorjoin2 (the host snapshot's "texture keys after an apply"): the
 +// registry re-keyed to the game's texture table after another copy's memory snapshot was put back on this one
 +// (PortTextureRebuildBefore and PortTextureRebuildAfterApply, game/texture.cpp; declared in game/texture.hpp).

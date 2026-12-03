@@ -2,18 +2,29 @@
 target port/src/data/data_read.hpp
 base port/src/data/data_read.hpp
 from 384cc5b321eb75ec44e6d528c68f0640e202ecd5
-to 3940a92b5cb676c2eb1d711b8adc139d430d360f
-@@ -25,0 +26,4
+to 8a934f332932ffbacb055ba877b1a30e7af991a1
+@@ -6,0 +7,1
++#include <functional> // Jep (co-op), coop-floorstart
+@@ -25,0 +27,4
 +// coop: whether the data came from an NTSC disc (languages.json's "release" names NTSC), whose floor
 +// title pictures are laid out as NTSC retail drew them (floor_title.cpp).
 +bool DataNtscRelease();
 +
-@@ -157,0 +162,9
+@@ -157,0 +163,18
 +/**
 + * Jep (co-op), coop-wepmenu: reads the named data files on a thread of their own, ahead of a DataReadLoadFile of each that
 + * then copies the same bytes from memory (a file read twice is read once). Files already asked for are skipped.
 + */
 +void DataReadPrefetch(const std::vector<std::string> &paths);
++
++/**
++ * Jep (co-op), coop-floorstart: the data files whose paths start with one of prefixes, found here (on the caller's thread, where the
++ * index may change), then work run on a thread of its own with those files' paths (the index's keys, sorted) and a reader of them
++ * (any other path reads as missing). Joined at exit, as DataReadPrefetch's reads are.
++ */
++using DataReadFrom = std::function<bool(std::string_view path, std::vector<std::uint8_t> &bytes)>;
++void DataReadOnThread(const std::vector<std::string> &prefixes,
++                      std::function<void(const std::vector<std::string> &paths, const DataReadFrom &read)> work);
 +
 +/** Jep (co-op), coop-wepmenu: every DataReadLoadFile so far, and how many of them copied a prefetched file. */
 +void DataReadLoadCounts(std::uint64_t *loads, std::uint64_t *from_prefetch);

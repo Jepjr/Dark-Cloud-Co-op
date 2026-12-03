@@ -2,10 +2,10 @@
 target port/src/data/data_read.cpp
 base port/src/data/data_read.cpp
 from 019ce30bd3f1935b98da815c4d0733bc30e87e1d
-to 3f6ea6adf505b69fbd6f4639a6360c803944107b
+to cec33b7c669efcf64777a321459851bff1e29997
 @@ -12,0 +13,1
 +#include <future> // Jep (co-op), coop-wepmenu
-@@ -499,0 +501,73
+@@ -499,0 +501,112
 +// Jep (co-op), coop-wepmenu (the developer's v0.2-rc4 playtest, 11-18: "when you open the weapons menu for the first time the
 +// game freezes for a second"): the reads a menu page makes as it opens (LoadFileBG: retail read them in the background over the
 +// following frames, the port reads them whole on the game thread) cost each file's first open, its bytes aside: a cold
@@ -74,12 +74,51 @@ to 3f6ea6adf505b69fbd6f4639a6360c803944107b
 +    }
 +}
 +
++// Jep (co-op), coop-floorstart: see data_read.hpp. The files are copied out of the index here, so the thread never reads it.
++void DataReadOnThread(const std::vector<std::string> &prefixes,
++                      std::function<void(const std::vector<std::string> &paths, const DataReadFrom &read)> work) {
+=289 4e1bdb2473bec467
+=290 e6d8778474d09c24
++    }
++    auto fold = [archive = data_archive != nullptr](std::string_view path) {
++        return archive ? FoldArchivePath(StripDevice(path)) : dcdata::FoldPath(StripDevice(path));
++    };
++    std::vector<std::string> folded;
++    for (const std::string &prefix : prefixes) {
++        folded.push_back(fold(prefix));
++    }
++    auto files = std::make_shared<std::unordered_map<std::string, IndexedFile>>();
++    for (const auto &[key, file] : data_index) {
++        if (std::ranges::any_of(folded, [&](const std::string &prefix) { return key.starts_with(prefix); })) {
++            files->emplace(key, file);
++        }
++    }
+=535 b83d88abf8f6f667
++    for (const auto &[key, file] : *files) {
++        paths.push_back(key);
++    }
++    std::ranges::sort(paths);
++    const std::scoped_lock lock(prefetch_mutex);
++    std::erase_if(prefetch_jobs, [](const std::future<void> &job) { return job.wait_for(std::chrono::seconds(0)) == std::future_status::ready; });
++    prefetch_jobs.push_back(std::async(std::launch::async, [files, fold, paths = std::move(paths), work = std::move(work)] {
++        const DataReadFrom read = [&](std::string_view path, std::vector<std::uint8_t> &bytes) {
++            const auto found = files->find(fold(path));
++            if (found == files->end()) {
++                bytes.clear();
++                return false;
++            }
++            return ReadResolved(&found->second, bytes);
++        };
++        work(paths, read);
++    }));
++}
++
 +void DataReadLoadCounts(std::uint64_t *loads, std::uint64_t *from_prefetch) {
 +    *loads = loads_done.load(std::memory_order_relaxed);
 +    *from_prefetch = loads_prefetched.load(std::memory_order_relaxed);
 +}
 +
-@@ -507,1 +581,10
+@@ -507,1 +620,10
 - 29dab11379f1f6f1
 +    loads_done.fetch_add(1, std::memory_order_relaxed);
 +    if (const PrefetchBytes bytes = PrefetchedFor(file); bytes != nullptr) { // Jep (co-op), coop-wepmenu: ReadWhole's result
@@ -91,7 +130,7 @@ to 3f6ea6adf505b69fbd6f4639a6360c803944107b
 +    } else {
 ~507 29dab11379f1f6f1|        |
 +    }
-@@ -508,0 +592,7
+@@ -508,0 +631,7
 +    // Jep (co-op), coop-wepsplice: DC_DATA_TRACE_CRC=<part of a path>: each such file's CRC-32 as the game gets it, after the splice
 +    // (a test's check that the bytes are the same with and without the rebuild).
 +    if (static const char *trace = std::getenv("DC_DATA_TRACE_CRC"); trace != nullptr && IndexedPath(*file).find(trace) != std::string::npos) {
@@ -99,7 +138,7 @@ to 3f6ea6adf505b69fbd6f4639a6360c803944107b
 +        std::fprintf(stderr, "data-read: %s %d bytes crc32 %08x, models.json %d\n", std::string(IndexedPath(*file)).c_str(), *size,
 +                     ~dcdata::ZipCrcUpdate(0xFFFFFFFFu, bytes), DataFileExists("models.json") ? 1 : 0);
 +    }
-@@ -828,0 +919,25
+@@ -828,0 +958,25
 +bool DataNtscRelease() {
 +    static const bool ntsc = [] {
 ~790 34f8db7acce2a7b9|        |
