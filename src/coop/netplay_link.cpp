@@ -712,6 +712,12 @@ bool Begin(const NetplayHello &mine) {
 
         g_link.pair_partner = g_link.player.host() ? peer_player : said.joiner() ? said.get() : g_link.player.get();
     }
+    // coop-sixregroup: a new link's copies are in no host-less group: one left by this copy's own split was kept, and linked with the host again it
+    // took him as that group's relay, apart: his pads were never read, and it was held every few ticks till the link dropped.
+    // DC_NETPLAY_MUTATE=hostless_kept (twin): kept, as before.
+    if (!NetplayMutated("hostless_kept")) {
+        g_link.hostless = 0;
+    }
     MembersForgetDue(); // (coop-join120: the later words too)
     std::fill(std::begin(g_relayed_newest), std::end(g_relayed_newest), -1); // (R1 step 3)
     std::fill(std::begin(g_link.live_from), std::end(g_link.live_from), 0); // coop-six wave 4 (4f): every player's own from the start

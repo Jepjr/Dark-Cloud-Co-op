@@ -585,8 +585,18 @@ int LinkSeats() {
 // coop-sixseats: a guest's seat s is the star's peer s - 1 (its player s + 1, the joiners by player - 2): seat 2's is peer 0, the link's
 // own. The host learns a guest's address as its seat's peer and sends its table there, so a third guest never takes over seat 2's peer.
 // DC_LOBBY_MUTATE=seats_one_peer (twin): every guest at peer 0, as before.
+// coop-sixregroup: that peer is where the link has the seat's player now (NetplaySeatPeer). DC_LOBBY_MUTATE=seat_peer_fixed (twin): seat s at
+// peer s - 1 for good, as before.
 int SeatPeer(int s) {
-    return s >= 2 && !Mutated("seats_one_peer") ? s - 1 : 0;
+    if (s < 1 || Mutated("seats_one_peer")) {
+        return 0;
+    }
+    for (const coop::PlayerNum p : coop::Joiners()) {
+        if (p.slot() == s && !Mutated("seat_peer_fixed")) {
+            return NetplaySeatPeer(p);
+        }
+    }
+    return s - 1;
 }
 
 void AimSeat(int s) {

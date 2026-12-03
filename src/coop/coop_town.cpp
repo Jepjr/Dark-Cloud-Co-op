@@ -2216,7 +2216,11 @@ void TownWarpForTest() {
     int               at = 0;
     float              x = 0.0f, z = 0.0f, x2 = 0.0f, z2 = 0.0f;
 
-    if (spec == nullptr) {
+    // DC_COOP_TOWN_WARP_UNTIL_FLOOR=1: no warp once the party has reached a floor past the first (its gate taken): back in town the count starts
+    // again at the copies' merge, and the row's walk into the cave ran a second time (the save's own word, alike on every copy).
+    COOP_TEST_SWITCH(bool, until_floor, TestEnvOn("DC_COOP_TOWN_WARP_UNTIL_FLOOR"));
+
+    if (spec == nullptr || (until_floor && UserStatus != nullptr && UserStatus->floor_reached[0] >= 1)) {
         return;
     }
 

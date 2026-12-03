@@ -504,6 +504,7 @@ bool        NetplayLinkTakesJoiner(coop::MaybePlayer player); // coop-p3join: a 
 std::uint8_t NetplayApartFromHost();   // coop-six wave 4 (4g, W4): the host: the joiners playing apart from its copy (bit player - 1)
 bool        NetplayStarLockstep();    // coop-six wave 4 (4g): the lockstep holds a copy past player 2 now
 int         NetplayDatagramPlayer();  // coop-six wave 4 (4g): the player whose datagram is being read (by the link, not its worlds role)
+int         NetplaySeatPeer(coop::PlayerNum player); // coop-sixregroup: the host: the peer its lobby reaches that player at
 int         NetplayWorldsPeer();      // R3 S9a: the worlds' pair layer's other end by its player (peer 0's: a host's pair partner, a joiner's host)
 bool        NetplayDatagramPairWay(); // class1fix: the datagram being read came by the pair layer's way (the link's own peer, peer 0)
 bool        NetplaySendToPlayer(coop::MaybePlayer player, const void *data, std::size_t size); // coop-six wave 4 (4g): the host: to player p's copy

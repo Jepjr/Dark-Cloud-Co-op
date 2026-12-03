@@ -3052,6 +3052,18 @@ int RecordBag(int from) {
     return from >= 2 && from <= coop::kMaxPlayers ? from : g_bag_player; // (a joiner: its own)
 }
 
+// coop-sixregroup: a record of player `from`'s own bag, another bag than the one those regions name here (g_bag_player).
+// DC_WORLDS_MUTATE=star_bag_as_p2 (twin): never, every joiner's own bag is player 2's.
+bool OtherBag(int region, int from) {
+    return OwnBagRegion(region) && RecordBag(from) != g_bag_player && !Mutated("star_bag_as_p2");
+}
+
+void WriteOwnBag(int region, int index, const std::uint8_t *bytes, int player) {
+    g_bag_player = player;
+    Write(region, index, bytes);
+    g_bag_player = 2;
+}
+
 void Send(const SlotMsg &msg) {
     // coop-six wave 4 (4g): the host linked: its group's records to each player apart from it that the record still waits on, each with its
     // version as that player counts it (from its own split: vbase)
@@ -3368,12 +3380,25 @@ bool KeepClashed(int r, int i) {
 
 // Her record taken on this copy (the host's): written over this copy's slot, and (at once, not by the lockstep) recorded for a
 // catch-up's replay.
+// coop-sixregroup: a player 3-6's record of its own bag goes into that player's bag (OtherBag), as the linked host's group writes it
+// (FanSlotWrite); on a host apart it went over player 2's (her 1234 gilda and 3 items became player 3's 77 and 1).
 void TakeTheirs(const SlotMsg &msg, bool record) {
     const int   r = msg.region;
     const int   i = msg.index;
     Pending    &mine = g_sync.mine[r][i];
     const char *name = kRegionNames[r];
 
+    if (OtherBag(r, (int) msg.player)) {
+        WriteOwnBag(r, i, msg.bytes, (int) msg.player);
+        std::fprintf(stderr, "worlds: sync: %s %d from player %u (record %u) applied to its own bag\n", name, i, msg.player, msg.id);
+        BagDump("sync applied");
+        if (record && MyRole() == LinkRole::Host && !Mutated("no_slot_catchup")) {
+            const std::int32_t delta[5] = {kWhatSlot, (std::int32_t) msg.id, 0, 0, 0};
+
+            NetplayCatchupDelta(delta);
+        }
+        return;
+    }
     mine.live = false;
     Write(r, i, msg.bytes);
     if (r == kGeoPart) {
@@ -3703,15 +3728,23 @@ void Take(const SlotMsg &msg, int from) {
     }
 }
 
-void TakeOne(const SlotMsg &msg, int from) {
+void TakeOne(const SlotMsg &said, int from) {
     SlotMsg ack{};
+    SlotMsg msg = said; // (its player: the sender by the link, not its role: every joiner says 2)
+
+    msg.player = from;
 
     ack.magic = kSlotMagic;
     ack.player = RoleWire();
     ack.kind = kSlotAck;
     ack.id = msg.id;
-    // coop-six wave 4 (4g): the host linked answers the one it came from alone (another player apart has records of its own by that id)
-    if (MyRole() == LinkRole::Host && from >= 2 && from <= coop::kMaxPlayers && !g_state.apart && NetplayLinkUp() && (NetplayStarLockstep() || StarHost())) {
+    // coop-six wave 4 (4g): the host answers the one it came from alone (another player apart has records of its own by that id).
+    // coop-sixregroup: linked or apart, its join served or not: apart (or with every player apart being taken back) it answered peer 0 whoever
+    // had sent, so players 3-6's records were never acknowledged, their copies stayed busy with them and never linked again (six back in town:
+    // "no word from it for 30 s"). DC_WORLDS_MUTATE=slot_ack_peer0 (twin): as before.
+    const bool to_sender = !Mutated("slot_ack_peer0") || (!g_state.apart && NetplayLinkUp() && (NetplayStarLockstep() || StarHost()));
+
+    if (MyRole() == LinkRole::Host && from >= 2 && from <= coop::kMaxPlayers && to_sender) {
         NetplaySendToPlayer(coop::PlayerFromWire(from), &ack, sizeof ack);
     } else {
         Send(ack);
@@ -3736,7 +3769,8 @@ void TakeOne(const SlotMsg &msg, int from) {
     // does not reach a third copy.
     // (`from` is the sender by the link, R3 S9a; msg.player is its role: every joiner says 2, the host 1)
     const bool star = (MyRole() == LinkRole::Host && from >= 2 && from <= coop::kMaxPlayers && !g_state.apart && NetplayLinkUp() &&
-                       (NetplayStarLockstep() || StarHost()) && !Mutated("star_slots_off")) ||
+                       // (coop-sixregroup: or any but the link's own peer: one whose join is being served is in neither, its record was dropped)
+                       (NetplayStarLockstep() || StarHost() || !PairWord()) && !Mutated("star_slots_off")) ||
                       (HostlessSlotHost() && from == 1 && msg.player == 1); // (coop-six wave 4, the host-less group H3: the host's, on its leader)
     // (the pair's late way: not a star, the link's own peer (peer 0); a star's joiners take the star path above)
     const bool late = !star && MyRole() == LinkRole::Host && from == WorldsPeer() && NetplayCatchLastBlobGone() && !Mutated("late_slot_direct");
@@ -3754,15 +3788,23 @@ void TakeOne(const SlotMsg &msg, int from) {
     bool           theirs = false;
     bool           bumped = false;
     // coop-six wave 4 (4g): a later player's record of its own bag: nobody else changes that bag (the group plays none of it), so it is theirs
+    // (coop-sixregroup: the host apart too, its own record at once: those versions are player 2's bag's, two later players' records clashed there)
     if (star && OwnBagRegion(r) && RecordBag(from) != g_bag_player) {
         StarSlotQueue(msg, from, true);
+        std::fflush(stderr);
+        return;
+    }
+    if (!late && OtherBag(r, from)) {
+        TakeTheirs(msg, true);
         std::fflush(stderr);
         return;
     }
     // coop-six wave 4 (4g): the host linked counts `from`'s versions from `from`'s own split (vbase); a pair's from 0 alike
     const std::uint32_t off = star && i < (int) g_sync.vbase[from - 1][r].size() ? g_sync.vbase[from - 1][r][i] : 0;
 
-    if (msg.base + off == g_sync.version[r][i]) {
+    if (late && OtherBag(r, from)) {
+        theirs = true; // (its own bag: nobody else changes it)
+    } else if (msg.base + off == g_sync.version[r][i]) {
         theirs = true; // this copy has not changed it since: theirs follows on from what both had
         bumped = true;
         g_sync.version[r][i]++;
@@ -3931,7 +3973,11 @@ const char *Replay(std::uint32_t id) {
 
     const SlotMsg &msg = it->second;
 
-    Write(msg.region, msg.index, msg.bytes);
+    if (OwnBagRegion(msg.region)) {
+        WriteOwnBag(msg.region, msg.index, msg.bytes, Self()); // (its own bag, as the host took it)
+    } else {
+        Write(msg.region, msg.index, msg.bytes);
+    }
     std::snprintf(line, sizeof line, "applied: %s %d again (this copy's record %u)", kRegionNames[msg.region], msg.index, id);
     return line;
 }

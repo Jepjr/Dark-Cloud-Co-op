@@ -656,6 +656,11 @@ void HostlessWatch() {
         }
         checks[k] = LinkCheck{};
         g_link.hostless &= (std::uint8_t) ~CopyBit(p);
+        // coop-sixregroup: a member whose own split took it out is a player apart from the host, as one out of the host's own lockstep is
+        // (NetplayGoApart, star_left_forgotten): unmarked, the host's next link stopped its presence to it and it never came back
+        if (!gone && (!LinkPeer().peer_left || LinkPeer().peer_apart_at >= 0) && !NetplayMutated("star_left_forgotten")) {
+            g_link.star_left |= CopyBit(p);
+        }
         std::fprintf(stderr, "netplay: star: player %d is out of the host-less group (%s): the group %02x [link tick %lld]\n", p.n(), why,
                      (unsigned) g_link.hostless, (long long) g_link.tick);
         // (R1 step 3: a member gone with no orderly leave: out past the last frame of it relayed, stamped, every member alike)
@@ -675,6 +680,7 @@ void HostlessWatch() {
         }
     }
     if (HostlessPlayerCount(g_link.hostless) < HostlessLeast()) {
+        g_link.star_left |= NetplayMutated("star_left_forgotten") ? 0 : g_link.hostless; // (the one left of it: apart too)
         g_link.hostless = 0;
         CloseGroupOver("the host-less group is over: every player apart"); // coop-pt4-p2drop (not peer 0's drop)
     }

@@ -1279,6 +1279,21 @@ int PeerSlotFor(coop::PlayerNum player) {
     }
     return -1;
 }
+} // namespace
+
+// coop-sixregroup: the host's peer for a player of its lobby: the link's own for that player, wherever it is (LinkPartnerFromAnyPeer and
+// StarDrop trade places), else its usual one, or a free one when another player has it. The lobby aimed each seat at its usual peer for good:
+// after player 3 took peer 0 the next lobby message put player 2's address back there, player 3's copy had no peer and never joined again.
+int NetplaySeatPeer(coop::PlayerNum player) {
+    if (!player.joiner()) {
+        return 0;
+    }
+    const int usual = player.slot() - 1;
+    const int k = PeerOfPlayer(player) < 0 && g_link.peers[usual].player.none() ? usual : PeerSlotFor(player);
+
+    return k >= 0 ? k : usual;
+}
+namespace {
 
 // DC_NETPLAY_TEST_RECEIVE_COST=from:window:ms (load-receive-pass): from link tick from, for window ms of wall time, each
 // datagram this copy's Receive takes costs it ms more, as a dear log line per datagram did beside a full PC (WS5's
