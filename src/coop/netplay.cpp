@@ -3043,11 +3043,14 @@ void NetplayTick() {
             if (now - resent > std::chrono::milliseconds(20) && !(NetplayMutated("no_resend") && g_link.tick >= 600)) {
                 CatchSend();
                 StarJoinWaitServe(tick);
-                // (and the pads it may lack since its J, older than a packet's: an outage longer than kResend frames)
-                if (joining && ms(start) > 100 && !NetplayMutated("star_join_second")) {
+                // (and the pads another copy may lack, older than a packet's: an outage longer than kResend frames. coop-oldpads (Jep 12-03, 10% loss): any
+                // wait's, not a joiner's first own tick's alone: at a long input delay the copy that waits is up to two delays past the frame the other
+                // one lacks, so its newest kResend never had it and both stood for good. DC_NETPLAY_MUTATE=old_pads_joiner_only (twin): as before.)
+                if (ms(start) > 100 && (joining ? !NetplayMutated("star_join_second") : !NetplayMutated("old_pads_joiner_only"))) {
                     static int back = 0;
+                    const int  packets = joining ? kRing / kResend - 1 : std::clamp(2 * g_link.delay / kResend + 1, 1, kRing / kResend - 1);
 
-                    back = back % (kRing / kResend - 1) + 1;
+                    back = back % packets + 1;
                     Send(std::max<std::int64_t>(0, g_link.newest - (std::int64_t) back * kResend));
                 }
                 Send();
