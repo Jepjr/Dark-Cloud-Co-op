@@ -3428,6 +3428,14 @@ void CoopEventSlotsSessionReset() {
             AsBooted(g_fishing[k]);
             g_fishing[k].frames_hidden = fish_hidden, g_fishing[k].frames_shown = fish_shown;
             AsBooted(g_buffers[k]);
+            // (wr-rawarena: the parked slot's own allocator and camera with it, as at boot: Parked{} above makes its camera anew at its
+            // next event (camera_made), and nothing reset them: a slot's leftovers went through a resync as each copy had them, OUT OF
+            // SYNC at every compare. DC_COOP_MUTATE=sum_blocks_kept (twin): kept, as before.)
+            if (!Mutated("sum_blocks_kept")) {
+                std::memset(static_cast<void *>(&g_parked_alloc[k]), 0, sizeof g_parked_alloc[k]);
+                ::new (static_cast<void *>(&g_parked_alloc[k])) CDataAlloc2<1>(-1);
+                std::memset(g_parked_camera[k], 0, sizeof g_parked_camera[k]);
+            }
             AsBooted(g_clip[k]);
             AsBooted(g_sign_circle[k]);
             g_fish_state_now[k] = -1;
@@ -3443,6 +3451,9 @@ void CoopEventSlotsSessionReset() {
     g_live_in = 0;
     g_event_player = 0;
     g_stepping = 0;
+    if (whole && !Mutated("sum_blocks_kept")) { // (wr-rawarena: the town's buffers a live own event saved, as at boot: no own event runs now)
+        AsBooted(g_town_buffers);
+    }
     for (int j = 0; j < kMostPonds; j++) { // coop-pondfish: the zone loads again, its texture blocks with it
         if (g_ponds[j].on) {
             std::fprintf(stderr, "coop-pondfish: the session reset ends the pond %d at link tick %lld\n", j, (long long) NetplayLinkTick());

@@ -491,7 +491,7 @@ static std::uint32_t OwnSum(int slot) {
     sum.Add(o.event_held), sum.Add(o.event_from), sum.Add(o.event_last), sum.Add(o.arrive_floor), sum.Add(o.arrive_pos), sum.Add(o.arrive_yaw);
     return sum.value;
 }
-COOP_SHARED_SUM(g_own, OwnSum);
+COOP_SHARED_SUM(g_own, OwnSum, carried); // (wr-rawarena: plain values: a resync carries them, every player's pick too)
 Partner *g_body = nullptr; // (R3 S0: no scope; CurBody() reads UnscopedBody())
 COOP_LOCAL(g_body, "the step's current body: a BodyScope's pointer (this process's address), restored as the scope ends");
 

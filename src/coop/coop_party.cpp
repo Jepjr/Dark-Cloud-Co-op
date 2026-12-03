@@ -3613,7 +3613,10 @@ void PartyResetForSession() {
     // coop-r3-resets (Jep 11-28, same rules): every body player's record, players 2-6, as a session starts (it reset player 2's alone: a
     // player 3 down as a session ended kept its down, its members' downs and its own record into the next, where its body's load took
     // them back up). Each keeps its own heap objects. DC_COOP_MUTATE=reset_two_only (twin): player 2's alone, as before.
-    for (int player = 2; player <= kMaxPlayers; player++) {
+    // (wr-rawarena, same rules: player 1's record too, players 1-6: on a copy where player 1 is a body (another's game: he plays there
+    // as players 2-6 do here) its record went through a resync as it was, OUT OF SYNC at every compare. DC_COOP_MUTATE=sum_blocks_kept
+    // (twin): from player 2, as before.)
+    for (int player = Mutated("sum_blocks_kept") ? 2 : 1; player <= kMaxPlayers; player++) {
         if (player >= 3 && Mutated("reset_two_only")) {
             break;
         }
@@ -3623,6 +3626,18 @@ void PartyResetForSession() {
         // its own record (the pick kept) still is, by number. Same result, no read. DC_COOP_MUTATE=reset_reads_resident (twin): read, as before.
         if (player == ResidentPlayer() && !Mutated("reset_reads_resident")) {
             const int choice = g_own[PlayerSlot(player)].choice;
+
+            // (wr-rawarena: its record made fresh too, as every other player's, its heap objects kept: a copy whose game player had a
+            // record from before (the host's player 1) kept it through a resync while the others made theirs fresh: OUT OF SYNC at
+            // every compare. By the array, not its scope's read. DC_COOP_MUTATE=sum_blocks_kept (twin): kept, as before.)
+            if (!Mutated("sum_blocks_kept")) {
+                Partner &record = g_bodies[PlayerSlot(player)];
+                Partner  fresh;
+
+                fresh.chara = record.chara, fresh.tex_anime = record.tex_anime, fresh.pack = record.pack, fresh.model = record.model;
+                fresh.weapon = record.weapon, fresh.hand = record.hand, fresh.ex_pack = record.ex_pack, fresh.ex_model = record.ex_model;
+                record = fresh;
+            }
 
             g_own[PlayerSlot(player)] = PlayerOwn{};
             g_own[PlayerSlot(player)].choice = choice;

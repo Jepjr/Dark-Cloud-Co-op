@@ -3842,7 +3842,7 @@ std::uint32_t DoorExtsSum(int k) {
     }
     return sum.value;
 }
-COOP_SHARED_SUM(g_door_exts, DoorExtsSum);
+COOP_SHARED_SUM(g_door_exts, DoorExtsSum, carried); // (wr-rawarena: addresses in the image: a resync carries them; a copy that ran no door yet holds none)
 
 void DoorTable(int i, int (*fn)(RS_STACKDATA *, int)) {
     g_door_real[i] = fn;
@@ -6823,7 +6823,11 @@ void KeyPickResetForSession() {
     if (!Mutated("floor_marks_kept")) {
         g_script_starter = 1;
     }
-    for (int i = 0; i < 2; i++) {
+    // (wr-rawarena, same rules: every player's run, players 1-6; it was players 1 and 2's alone, so a run of player 3-6's from before a
+    // resync went on into the reloaded place on one copy: OUT OF SYNC at every compare. DC_COOP_MUTATE=sum_blocks_kept (twin): as before.)
+    const int door_players = Mutated("sum_blocks_kept") ? 2 : kMaxPlayers;
+
+    for (int i = 0; i < door_players; i++) {
         DoorRun &door = g_doors[i];
 
         // coop-xiaogap2 (Jep 11-18, merge-no-wait: joining never affects the player already there): a session reset comes at a

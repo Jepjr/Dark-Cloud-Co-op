@@ -4,6 +4,7 @@
 
 #include "coop/coop.hpp"
 #include "coop/coop_core.hpp"
+#include "coop/snapshot.hpp" // wr-rawarena: SnapshotPack
 
 #include <algorithm>
 #include <cstdio>
@@ -369,12 +370,13 @@ void SayRawParts(const char *what, long long tick, const std::uint32_t *parts, s
     SayEntries(head, entries);
 }
 
-void RawTake(std::vector<unsigned char> &out) {
-    int         blocks = 0;
-    std::size_t bytes = 0;
+void RawTake(std::vector<unsigned char> &packed_out) {
+    int                        blocks = 0;
+    std::size_t                bytes = 0;
+    std::vector<unsigned char> out; // (wr-rawarena: packed onto packed_out below: a resync's raw blocks are mostly zeros)
 
     for (const Block *b : Blocks()) {
-        if (!RawSummed(b) || b->sum_raw != nullptr || b->size == 0) {
+        if (!RawSummed(b) || (b->sum_raw != nullptr && (!b->carry_bytes || coop::Mutated("sum_blocks_kept"))) || b->size == 0) {
             continue;
         }
         char                name[48] = {};
@@ -387,11 +389,25 @@ void RawTake(std::vector<unsigned char> &out) {
         blocks++;
         bytes += b->size;
     }
-    std::fprintf(stderr, "coop-state: the resync carries %d raw blocks (%zu bytes)\n", blocks, bytes);
+    // wr-rawarena (measured 12-02: 126,605 bytes raw took the resync's state from 91 KB to 224 KB, 90 pieces to 220): packed with the
+    // state set's LZ coding (SnapshotPack; RawPut unpacks it).
+    std::vector<unsigned char> packed;
+
+    SnapshotPack(out, packed);
+    packed_out.insert(packed_out.end(), packed.begin(), packed.end());
+    std::fprintf(stderr, "coop-state: the resync carries %d raw blocks (%zu bytes, %zu on the wire)\n", blocks, bytes, packed.size());
 }
 
-void RawPut(const unsigned char *data, std::size_t size) {
-    std::size_t at = 0;
+void RawPut(const unsigned char *wire, std::size_t wire_size) {
+    std::vector<unsigned char> raw(wire, wire + wire_size), unpacked;
+
+    if (!SnapshotUnpack(raw, unpacked)) {
+        std::fprintf(stderr, "coop-state: the resync's raw blocks do not unpack: none put\n");
+        return;
+    }
+    const unsigned char *data = unpacked.data();
+    const std::size_t    size = unpacked.size();
+    std::size_t          at = 0;
     int         put = 0, unknown = 0;
 
     while (at + 48 + 4 <= size) {
@@ -461,6 +477,40 @@ void TestPokeRaw(long long tick) {
             }
         }
         std::fprintf(stderr, "coop-state: test: poked every shared raw block summed by its bytes (%d) at tick %lld\n", poked, tick);
+        return;
+    }
+    // wr-rawarena: "+" pokes every shared raw block with a sum of its own (sum_raw: what it reads of a block holding each copy's own
+    // pointers and staging beside): in each element, the first byte (of its first 4 KB) whose change changes that element's sum.
+    if (name == "+") {
+        for (const Block *b : Blocks()) {
+            if (!RawSummed(b) || b->sum_raw == nullptr || b->size == 0 || SumSkipped(b)) {
+                continue;
+            }
+            const std::size_t stride = b->size / (std::size_t) RawElements(b);
+
+            for (int k = 0; k < RawElements(b); k++) {
+                unsigned char      *element = static_cast<unsigned char *>(b->at) + stride * (std::size_t) k;
+                const std::uint32_t was = b->sum_raw(k);
+                std::size_t         at = 0;
+
+                for (; at < stride && at < 4096; at++) {
+                    element[at] ^= 1u;
+                    if (b->sum_raw(k) != was) {
+                        break;
+                    }
+                    element[at] ^= 1u;
+                }
+                char name_k[96];
+
+                RawName(name_k, sizeof name_k, b, k);
+                if (at < stride && at < 4096) {
+                    std::fprintf(stderr, "coop-state: test: poked %s at byte %zu (its sum %08x -> %08x)\n", name_k, at, was, b->sum_raw(k));
+                } else {
+                    std::fprintf(stderr, "coop-state: test: %s: no byte of its first 4 KB changes its sum (sum %08x): not poked\n", name_k, was);
+                }
+            }
+        }
+        std::fprintf(stderr, "coop-state: test: poked the shared raw blocks with sums of their own at tick %lld\n", tick);
         return;
     }
     for (const Block *b : Blocks()) {

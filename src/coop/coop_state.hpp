@@ -56,6 +56,9 @@ struct Block {
     // Step 4: a shared raw block holding what is each copy's own beside what the step reads (heap pointers, staging): what the checksum
     // reads of element k (of an array of kMaxPlayers; 0 otherwise) instead of its bytes (COOP_SHARED_SUM).
     std::uint32_t (*sum_raw)(int element) = nullptr;
+    // wr-rawarena: a sum_raw block whose every byte is a value the copies share (no heap pointer, no staging: plain values, or addresses in
+    // the image), carried by a resync as its bytes as the blocks summed by their bytes are (RawTake; COOP_SHARED_SUM_CARRIED).
+    bool carry_bytes = false;
     // A COOP_SHARED block whose type may hold padding (has_unique_object_representations false): copies the whole block (size bytes)
     // from at into to (aligned for it) with its padding zeroed, so the raw sum reads value bits only (pt6-resync, Jep's playtest 6: a
     // struct built on the stack and copied whole carried each copy's own stack bytes in its padding, which the sum read: a desync no
@@ -191,9 +194,11 @@ template <class T> constexpr void (*UnpaddedFor())(const void *, void *) {
                .unpadded = ::coop::state::UnpaddedFor<decltype(var)>())
 // A shared raw block the checksum reads through fn (std::uint32_t fn(int element)): its other bytes are each copy's own (heap
 // pointers, staging), carried by the set all the same (their keep-own hooks put them back).
-#define COOP_SHARED_SUM(var, fn)                                                                                               \
+#define COOP_SHARED_SUM(var, fn, ...)                                                                                             \
     static_assert(std::is_trivially_copyable_v<std::remove_all_extents_t<decltype(var)>>, #var ": the state set copies it as bytes"); \
-    COOP_STATE(#var, .order = 1000, .at = (void *) &(var), .size = sizeof(var), .count = (int) std::extent_v<decltype(var)>, .sum_raw = fn)
+    COOP_STATE(#var, .order = 1000, .at = (void *) &(var), .size = sizeof(var), .count = (int) std::extent_v<decltype(var)>, .sum_raw = fn, \
+               .carry_bytes = sizeof(#__VA_ARGS__) > 1)
+// (COOP_SHARED_SUM(var, fn, carried): a third word sets carry_bytes, wr-rawarena)
 #define COOP_CARRIED(var, block, reason)                                                                                       \
     COOP_STATE(#var, .order = 1000, .why = reason, .at = (void *) &(var), .size = sizeof(var), .carried_by = block)
 #define COOP_LOCAL(var, reason) COOP_STATE(#var, .order = 1000, .cls = ::coop::state::Class::Local, .why = reason, .at = (void *) &(var), .size = sizeof(var))
