@@ -3140,6 +3140,10 @@ int StepBesideSlot() {
 }
 
 // This copy's own memory (outside the state set: a merge's state must not take it away) of an entrance window's join on this floor.
+// coop-resyncopen (Jep's 12-03 playtest: "Xiao's screen was her moving animationless through the void"): it is of this copy's build of
+// the floor, not of the floor: a resync's reload builds the same floor again, its opening begins for everyone together, and by the
+// floor it read as joined mid-way still: nothing placed the others' bodies (StandBesideArrival) or played their way in till it ended,
+// and each one's view was the opening's camera moved to where its body was left. DC_COOP_MUTATE=window_by_floor (twin): by the floor.
 int g_entrance_local_window = -1000;
 COOP_LOCAL(g_entrance_local_window, "this copy's memory of a window join on the floor (a merge must not clear it)");
 
@@ -3151,8 +3155,12 @@ float ArrivalRecordEndYaw() {
     return g_arrival_trail.end_yaw;
 }
 
+static int EntranceWindowMark() {
+    return CoopMutate("window_by_floor") ? FloorKey() : NetplayFloorBuilds();
+}
+
 bool EntranceWindowSeen() {
-    return g_entrance_local_window == FloorKey();
+    return g_entrance_local_window == EntranceWindowMark();
 }
 
 bool EntranceSwapStandInWaiting() {
@@ -3188,7 +3196,7 @@ bool EntranceTogether() {
 
 void ArrivalTrailTick() {
     if (CoopWorldsWalkJoinLatched() || EntranceWalkOn()) {
-        g_entrance_local_window = FloorKey();
+        g_entrance_local_window = EntranceWindowMark();
     }
     MoonEntranceTick();
     MoonShownTick();
