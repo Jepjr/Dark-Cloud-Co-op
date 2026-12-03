@@ -149,6 +149,9 @@ bool NetplayStarJoiner();    // B seat runs, G2: a joiner whose link's pair part
 bool NetplayPairPartnerIn(); // coop-starleave: the pair partner's copy still in the lockstep's set (a leaver's body goes, as a seat's)
 void NetplayPairPartnerTake(coop::MaybePlayer player); // coop-stayer36b (step 3): a star joiner: the host's word with its state set
 bool NetplaySeatPlays(coop::MaybePlayer player);
+// coop-askstay: player's copy plays in this copy's group at this tick, in the replay of the host taking its host-less group's state too
+// (NetplayCopyPlays reads the host's own lone set there).
+bool NetplayGroupPlays(coop::MaybePlayer player);
 // coop-onepath S1: player (2-6) plays in this game here: its body stepped and drawn, its rings, voice, menus and revives, one rule for every
 // joiner whichever link it came by (NetplaySeatPlays, and the pair partner while it is not gone). Game code asks this, never the pair partner.
 bool NetplayJoinerPlays(coop::MaybePlayer player);

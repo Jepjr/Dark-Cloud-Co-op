@@ -1854,7 +1854,13 @@ namespace {
 // coop-gatepopup (Jep's 2026-10-28 playtest: the door's question wrapped as "...and / you / go in together. Come now?"): each
 // question three short lines broken by hand, well inside the modal's 280-wide wrap (DrawYesNoPopup logs their widths), then
 // the bubble twin's two rows. The gathered gate's (together) and the call's (apart).
+void CallText(char *text, int size, int asker, int to);
+
 void GatherText(char *text, int size, int asker, int gather, int to) {
+    if (gather == 4) { // (coop-askstay: a call's question, asked in a linked group)
+        CallText(text, size, asker, to);
+        return;
+    }
     // pt1111c: an item used at a spot starts a story scene that needs every player (coop_worlds' kGatherItem).
     // coop-readyscreen (Jep 11-13): the ready check's one question, the story door's too (CoopWorldsReadyQuestionText).
     if (gather == 3) {

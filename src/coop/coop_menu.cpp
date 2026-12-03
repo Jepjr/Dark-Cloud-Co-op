@@ -582,7 +582,8 @@ void MenuFilterPort(int port, PAD_STATUS *status) {
     if (port == 0 && question_stick && (CoopWorldsDoorAsks(1) || CoopWorldsDoorAsks(2))) {
         status->left_y = 0xFF;
     }
-    if (port == 0 && CoopWorldsQuestionHolds(0)) {
+    // (coop-askstay: together, port 0 is the game's player, a joiner in a group without player 1)
+    if (port == 0 && CoopWorldsQuestionHolds(CoopWorldsTogether() ? ResidentPlayer() - 1 : 0)) {
         status->button = 0;
         status->left_x = status->left_y = status->right_x = status->right_y = 0x80;
         return;

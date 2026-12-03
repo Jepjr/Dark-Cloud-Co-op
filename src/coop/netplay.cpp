@@ -4076,6 +4076,11 @@ static std::uint8_t GroupCopiesNow() {
     return CopiesAt(g_link.tick);
 }
 
+// netplay.hpp
+bool NetplayGroupPlays(coop::MaybePlayer player) {
+    return g_link.up && player.has() && (GroupCopiesNow() & CopyBit(player.get())) != 0;
+}
+
 // coop-six wave 4 (the host-less group): its leader (its lowest player), 0 none.
 // R3 S9b (Jep): the player the game's globals of this copy's group play while player 1 is not in it: the group's lowest player, by the schedule
 // at this tick (the same on every copy of the group, a joiner's replay of the group's ticks too); 0 while player 1 is in it, unlinked.

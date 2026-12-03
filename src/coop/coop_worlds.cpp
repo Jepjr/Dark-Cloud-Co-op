@@ -10884,6 +10884,7 @@ struct AlongBack {
     int slot = -1;
 };
 AlongBack g_along_back;
+void AlongRejoin(int from, bool back);
 void          ReachNextFloor();
 
 // The caller's copy: the gate whose call was answered "coming", to take now (CallTick), and let through once (CoopWorldsHoldFloorChange).
@@ -11372,7 +11373,15 @@ void CallTick() {
 
     // (onepath S7d: a host-less group of one's go-along question is its own, as apart: it was dropped here unasked, test_backhalf's his-yes
     // row under DC_NETPLAY_PAIR_STAR)
+    if (!g_state.apart && !PairStarAlone() && (c.to == kAlongTo || c.to == kAlongBack) && !Mutated("along_apart_only")) {
+        AlongRejoin(c.from, c.to == kAlongBack); // (asked apart, linked in a group since: its group's question from here)
+        c = CallAsk{};
+        return;
+    }
     if (!g_state.apart && !star_call && !(PairStarAlone() && (c.to == kAlongTo || c.to == kAlongBack))) {
+        std::fprintf(stderr, "worlds: gather: player %d's question (to %d) closes on this copy (player %d): it is linked in a group, not apart [link tick %lld]\n",
+                     c.from, c.to, Self(), (long long) g_state.tick);
+        std::fflush(stderr);
         c = CallAsk{};
         return;
     }
@@ -11529,21 +11538,6 @@ void CallTick() {
         std::fprintf(stderr, "worlds: back half: this copy (player %d) %s player %d into the back half\n", Self(), yes ? "goes along with" : "stays: not going with",
                      asked.from);
         std::fflush(stderr);
-        // coop-p12sweep3: a stayer still linked in its group (the back half's split took only its user out): its yes is the group's to know, a
-        // command (kCmdGoAlong, b = 1) every copy splits it out into the back half by on one tick (ApplyGoAlong). DC_WORLDS_MUTATE=back_split_all
-        // (twin): never linked here.
-        // (onepath S7d: a group of one has nobody to tell: it goes through the door itself, as apart)
-        if (yes && !g_state.apart && NetplayLinkUp() && !PairStarAlone() && !Mutated("back_split_all")) {
-            NetCommand command;
-
-            command.kind = kCmdGoAlong;
-            command.a = (std::uint8_t) coop::LinkPlayer().n();
-            command.b = 1; // (the back half's along)
-            NetplayQueueCommand(command);
-            std::fprintf(stderr, "worlds: back half: this copy (player %d) goes along: its word to its group (a command)\n", coop::LinkPlayer().n());
-            std::fflush(stderr);
-            return;
-        }
         if (yes) {
             coop::UraEnterAgain(g_along_back.script, g_along_back.slot);
         }
@@ -11557,18 +11551,6 @@ void CallTick() {
         std::fprintf(stderr, "worlds: gateflow: this copy (player %d) %s player %d to the floor menu\n", Self(), yes ? "goes along with" : "stays: not going with",
                      asked.from);
         std::fflush(stderr);
-        // coop-six6 (C3): a stayer still linked in its group (the gate's split took only its player out): its yes is the group's to know, a
-        // command (kCmdGoAlong) every copy splits it out by on one tick (ApplyGoAlong); this copy goes to its floor menu then
-        if (yes && !Mutated("along_stays") && !g_state.apart && NetplayLinkUp() && !PairStarAlone()) { // (onepath S7d: as the back half's)
-            NetCommand command;
-
-            command.kind = kCmdGoAlong;
-            command.a = (std::uint8_t) coop::LinkPlayer().n();
-            NetplayQueueCommand(command);
-            std::fprintf(stderr, "worlds: gateflow: this copy (player %d) goes along: its word to its group (a command)\n", coop::LinkPlayer().n());
-            std::fflush(stderr);
-            return;
-        }
         if (yes && !Mutated("along_stays")) {
             if (UserStatus != nullptr) {
                 ReachNextFloor();
@@ -13624,6 +13606,9 @@ void ReachNextFloor() {
     std::fflush(stderr);
 }
 
+bool AlongAskGroup(int leaver, bool back, int script, int slot); // (with AlongStep, below)
+void AlongRejoined(int player, std::uint32_t packed);
+
 // coop-askwait: a go-along question takes the call's slot; a call there (another caller's, waiting or up) goes back to the
 // queue's front, asked once the go-along question closes.
 void CallRequeue() {
@@ -13639,6 +13624,9 @@ void CallRequeue() {
 
 // coop-choosing: the back half's go-along question on a copy that stays (as AskAlong's).
 void AskAlongBack(int leaver, int script, int slot) {
+    if (AlongAskGroup(leaver, true, script, slot)) {
+        return;
+    }
     g_along_back = AlongBack{script, slot};
     CallRequeue();
     g_call_ask = CallAsk{leaver, selectMapNo, kAlongBack, UserStatus->cur_floor};
@@ -13658,6 +13646,10 @@ void ApplyGoAlong(int sender, const NetCommand &command, std::int64_t tick) {
     const int player = command.a;
 
     if (player < 1 || player > coop::kMaxPlayers || player != sender || mode != GAME_MODE_DUNGEON || UserStatus == nullptr) {
+        return;
+    }
+    if (command.b == 2) { // (a player asked apart came into this group with its question still up: AlongRejoin)
+        AlongRejoined(player, command.c);
         return;
     }
     // (coop-p12sweep3: b = 1, the back half's along: every copy splits that player out into the floor's back half, by the door's script and slot
@@ -13700,7 +13692,7 @@ void GroupLeaveToFloorMenu(int player) {
 COOP_CONST(g_go_along_handler, "a message handler's id, set once at the start");
 
 void AskAlong(int leaver) {
-    if (Mutated("along_off")) {
+    if (Mutated("along_off") || AlongAskGroup(leaver, false, -1, -1)) {
         return;
     }
     CallRequeue();
@@ -14005,6 +13997,7 @@ void ReadyKeysReset() {
 // Circle is a no; nothing in the question's first half second (coop-gatepopup's grace). Its sounds on that player's own copy.
 // A test's answer stands in (DC_WORLDS_TEST_READY_ANSWER, else `scripted`: "yes", "no" or "none", 60 steps after the question
 // opened, for every asked player). +1 yes, -1 no, 0 none yet.
+int QuestionKeys(int player, std::uint16_t now, std::uint16_t &held, int &hand, int age);
 int ReadyQuestionKeys(int player, std::uint16_t now, const char *scripted) {
     static const char *const answer = TestEnv("DC_WORLDS_TEST_READY_ANSWER");
     std::uint16_t           &held = g_ready_keys.held[player];
@@ -14041,6 +14034,11 @@ int ReadyQuestionKeys(int player, std::uint16_t now, const char *scripted) {
         return std::strncmp(test, "none", 4) == 0 ? 0 : std::strncmp(test, "yes", 3) == 0 ? 1 : std::strncmp(test, "no", 2) == 0 ? -1 : 0;
     }
 
+    return QuestionKeys(player, now, held, hand, age);
+}
+
+// The hand and the answer on a question up for `age` steps: the ready check's, and the go-along question's (AlongStep).
+int QuestionKeys(int player, std::uint16_t now, std::uint16_t &held, int &hand, int age) {
     const std::uint16_t pressed = doorgate::InGrace(age) ? 0 : now & ~held;
     const bool          here = coop::LinkPlayer().n() == player;
 
@@ -14153,7 +14151,7 @@ bool ReadyPlayerFree(int player, const char **why) {
             return false;
         }
     }
-    if (coop::ready::Get().kind == coop::ready::kStoryDoor) {
+    if (coop::ready::IsOpen() && coop::ready::Get().kind == coop::ready::kStoryDoor) {
         // (coop-sixlintdown: players 2-6 each by its own, player 1 by his walk: the game's mode)
         const bool free = player >= 2 ? doorgate::HerFreeTogether(player) : ::GameMode == ED_MODE_WALK && EdSystemMesCheck() == 0;
 
@@ -14248,6 +14246,203 @@ void ReadyQuestionsStep(int ticks, const char *scripted) {
             Log(line);
         }
     }
+}
+
+// coop-askstay (Jep 12-03: five players left on floor 1 as one linked group were never asked to go along): a floor's way out taken by one
+// player, every player left linked is asked, each on its own screen: one record a player, players 1-6 alike, in the group's lockstep (its
+// agreed pads, the ready check's keys and busy rules), carried to a joiner and summed. A record of its own, not a ready check: one player
+// who never answers blocks no check or call of anyone else's. It ends by the player's answer or the call no longer applying, with a log
+// line each (no clock). Apart, a copy's question is its own call (g_call_ask). DC_WORLDS_MUTATE=along_apart_only (twin): always that.
+struct AlongAsked {
+    std::int32_t  from = 0;   // who left, 0 no question
+    std::int32_t  back = 0;   // 1 into the floor's back half, 0 for the floor menu
+    std::int32_t  map = -1;
+    std::int32_t  floor = -1;
+    std::int32_t  script = -1; // (the back half's door)
+    std::int32_t  slot = -1;
+    std::int32_t  gone = 0;   // the leaver seen out of this group (back in it: the question is over)
+    std::int32_t  up = -1;    // steps on the screen, -1 waiting for the player to be free
+    std::int32_t  hand = 0;
+    std::uint32_t held = 0xFFFF;
+};
+AlongAsked g_along[coop::kMaxPlayers];
+COOP_SHARED(g_along);
+
+bool AlongAsking(int player) {
+    return player >= 1 && player <= coop::kMaxPlayers && g_along[player - 1].from != 0 && g_along[player - 1].up >= 0;
+}
+
+void AlongSet(coop::PlayerNum player, int leaver, bool back, int script, int slot) {
+    AlongAsked &a = g_along[player.slot()];
+
+    a = AlongAsked{};
+    a.from = leaver;
+    a.back = back ? 1 : 0;
+    a.map = selectMapNo;
+    a.floor = UserStatus->cur_floor;
+    a.script = script;
+    a.slot = slot;
+    std::fprintf(stderr, "worlds: along: player %d is asked to go along with player %d %s (this copy player %d) [link tick %lld]\n", player.n(), leaver,
+                 back ? "into the back half" : "to the floor menu", Self(), (long long) g_state.tick);
+}
+
+// On every copy still linked in the leaver's group, on the split's tick. False: this copy is apart, or a group of one (its own call).
+bool AlongAskGroup(int leaver, bool back, int script, int slot) {
+    if (g_state.apart || !g_state.up || !NetplayLinkUp() || PairStarAlone() || Mutated("along_apart_only")) {
+        return false;
+    }
+    const coop::MaybePlayer who = coop::PlayerFromWire(leaver);
+
+    for (const coop::PlayerNum p : coop::Players()) {
+        if (who != p && NetplayGroupPlays(p)) {
+            AlongSet(p, leaver, back, script, slot);
+        }
+    }
+    return true;
+}
+
+// A question asked apart, its copy linked in a group since: the group's, by a command on every copy's one tick.
+void AlongRejoin(int from, bool back) {
+    NetCommand command;
+
+    command.kind = kCmdGoAlong;
+    command.a = (std::uint8_t) Self();
+    command.b = 2;
+    command.c = (std::uint32_t) from | (back ? 8u : 0u) | (std::uint32_t) (g_along_back.slot + 1) << 8 | (std::uint32_t) (g_along_back.script + 1) << 16;
+    NetplayQueueCommand(command);
+}
+
+void AlongRejoined(int player, std::uint32_t packed) {
+    const bool back = (packed & 8u) != 0;
+
+    for (const coop::PlayerNum p : coop::Players()) {
+        if (p.slot() == player - 1 && !g_state.apart) {
+            AlongSet(p, (int) (packed & 7u), back, back ? (int) (packed >> 16) - 1 : -1, back ? (int) (packed >> 8 & 0xFF) - 1 : -1);
+            g_along[p.slot()].gone = 1; // (the leaver itself in this group: over at the next step)
+        }
+    }
+}
+
+// Why a player's question no longer applies, nullptr while it does (lockstep state: alike on every copy of the group).
+const char *AlongOver(coop::PlayerNum player, AlongAsked &a) {
+    const bool with = NetplayGroupPlays(coop::PlayerFromWire(a.from));
+
+    if (mode != GAME_MODE_DUNGEON || UserStatus == nullptr || selectMapNo != a.map || UserStatus->cur_floor != a.floor) {
+        return "its group left the floor";
+    }
+    if (!NetplayGroupPlays(player)) {
+        return "it left the group";
+    }
+    if (with && a.gone != 0) {
+        return "the player who left is back";
+    }
+    a.gone = with ? 0 : 1;
+    return nullptr;
+}
+
+// Busy as a ready check's question has it, and never over a scene, a prompt, a presentation or another question of the player's.
+bool AlongFree(coop::PlayerNum who, int player) {
+    const char *why = "";
+
+    return CoopPlainPlay() && BtGameModeFlag == BT_GAME_MODE_PLAY && BtEventMode == 0 && ReadyPlayerFree(player, &why) && !coop::UsePromptOpen(who) &&
+           !coop::PlayerPresenting(who) && !coop::PromptHolds(who.slot()) && !(coop::ready::IsOpen() && (coop::ready::Asking(player) || coop::ready::Get().initiator == player));
+}
+
+// A yes, on every copy of the group on one tick: that player leaves it, as the go-along's command has it (ApplyGoAlong).
+void AlongGo(int player, const AlongAsked &a) {
+    NetCommand command;
+
+    command.kind = kCmdGoAlong;
+    command.a = (std::uint8_t) player;
+    command.b = (std::uint16_t) a.back;
+    if (a.back != 0) {
+        g_along_back = AlongBack{a.script, a.slot};
+    }
+    ApplyGoAlong(player, command, g_state.tick);
+}
+
+// Every copy, each tick (its pad hook, as HostCallGroupStep).
+void AlongStep() {
+    AlongAsked              went[coop::kMaxPlayers] = {};
+    const coop::MaybePlayer local = coop::LinkPlayer();
+
+    for (const coop::PlayerNum who : coop::Players()) {
+        AlongAsked &a = g_along[who.slot()];
+        const int   p = who.n();
+
+        if (a.from == 0) {
+            continue;
+        }
+        if (g_state.apart || !g_state.up || !NetplayLinkUp()) {
+            // (the group ended under the question: this copy's own player keeps it, as its own call)
+            const bool keeps = p == Self() && g_state.apart && g_call_ask.from == 0 && mode == GAME_MODE_DUNGEON && UserStatus != nullptr;
+
+            if (keeps) {
+                g_along_back = AlongBack{a.script, a.slot};
+                g_call_ask = CallAsk{a.from, a.map, a.back != 0 ? kAlongBack : kAlongTo, a.floor};
+            }
+            std::fprintf(stderr, "worlds: along: player %d's go-along question %s (this copy player %d is in no group now)\n", p, keeps ? "goes on apart" : "closes here", Self());
+            a = AlongAsked{};
+            continue;
+        }
+        if (const char *why = AlongOver(who, a); why != nullptr) {
+            std::fprintf(stderr, "worlds: along: player %d's go-along question closes: %s (this copy player %d) [link tick %lld]\n", p, why, Self(), (long long) g_state.tick);
+            a = AlongAsked{};
+            continue;
+        }
+        if (!AlongFree(who, p)) {
+            a.up = -1;
+            continue;
+        }
+        if (a.up < 0) { // (up now, or again: what was held meanwhile counts only once let go)
+            a.up = 0;
+            a.held = 0xFFFF;
+            std::fprintf(stderr, "worlds: along: player %d's go-along question comes up (this copy player %d) [link tick %lld]\n", p, Self(), (long long) g_state.tick);
+        }
+        std::uint16_t held = (std::uint16_t) a.held;
+        const int     answer = QuestionKeys(p, VotePad(who.slot()).buttons, held, a.hand, a.up);
+
+        a.held = held;
+        a.up++;
+        if (answer == 0) {
+            continue;
+        }
+        std::fprintf(stderr, "worlds: along: player %d answers %s after %d steps up (this copy player %d) [link tick %lld]\n", p, answer > 0 ? "yes" : "no", a.up, Self(),
+                     (long long) g_state.tick);
+        if (local == who) { // (as a copy apart says its own answer, CallTick)
+            std::fprintf(stderr, "worlds: %s: this copy (player %d) %s player %d %s\n", a.back != 0 ? "back half" : "gateflow", p,
+                         answer > 0 ? "goes along with" : "stays: not going with", a.from, a.back != 0 ? "into the back half" : "to the floor menu");
+        }
+        if (answer > 0 && !Mutated("along_stays")) {
+            went[who.slot()] = a;
+        }
+        a = AlongAsked{};
+    }
+    // (this copy's own player first: another's leaving may end a group of two under it)
+    for (const bool own : {true, false}) {
+        for (const coop::PlayerNum who : coop::Players()) {
+            if ((local == who) == own && went[who.slot()].from != 0) {
+                AlongGo(who.n(), went[who.slot()]);
+            }
+        }
+    }
+}
+
+// A test's answer to a question `from` made (DC_WORLDS_TEST_CALL, as CallTick reads it: "a,P:b", "@N" its step): +1 yes, -1 no, 0 none.
+int AlongTestAnswer(int from, int &step) {
+    const char *answer = TestEnv("DC_WORLDS_TEST_CALL");
+
+    step = 60;
+    for (const char *t = answer; t != nullptr; t = std::strchr(t, ',') != nullptr ? std::strchr(t, ',') + 1 : nullptr) {
+        if (t[0] - '0' == from && t[1] == ':') {
+            answer = t + 2;
+            break;
+        }
+    }
+    if (const char *at = answer != nullptr ? std::strchr(answer, '@') : nullptr; at != nullptr) {
+        step = std::atoi(at + 1);
+    }
+    return answer == nullptr ? 0 : std::strncmp(answer, "yes", 3) == 0 ? 1 : std::strncmp(answer, "no", 2) == 0 && std::strncmp(answer, "none", 4) != 0 ? -1 : 0;
 }
 
 } // namespace
@@ -14475,7 +14670,43 @@ int CoopWorldsForceComing() {
     return mode == GAME_MODE_DUNGEON && UserStatus != nullptr && selectMapNo == c.map && UserStatus->cur_floor == c.to ? c.chara : -1;
 }
 
+// coop-askstay: this copy's own player's question in a linked group that no item scene's draw has: its go-along question, a call from a player
+// apart (the host, linked), and the host apart's call to its group. (gather 4: a call's words, by `to`; 3: the ready check's.)
+static bool LinkedQuestion(int *asker, int *map, int *to, int *gather, int *cursor) {
+    const int local = Self();
+    int       floor = 0;
+
+    if (g_state.apart || !g_state.up || local < 1) {
+        return false;
+    }
+    if (coop::ready::Asking(local) && (coop::ready::Get().kind == coop::ready::kHostCall || coop::ready::Get().kind == coop::ready::kHostDoor)) {
+        *asker = coop::ready::Get().initiator;
+        *map = *to = 0;
+        *gather = 3;
+        *cursor = g_ready_keys.hand[local];
+        return true;
+    }
+    if (AlongAsking(local)) {
+        const AlongAsked &a = g_along[local - 1];
+
+        *asker = a.from;
+        *map = a.map;
+        *to = a.back != 0 ? kAlongBack : kAlongTo;
+        *gather = 4;
+        *cursor = a.hand;
+        return true;
+    }
+    *gather = 4;
+    return CoopWorldsCallQuestion(asker, map, to, &floor, cursor);
+}
+
 bool CoopWorldsGatherQuestion(int *asked, int *asker, int *map, int *to, int *gather, int *cursor, int *stage, int *where) {
+    if (LinkedQuestion(asker, map, to, gather, cursor)) {
+        *asked = Self();
+        *stage = 1;
+        *where = 0;
+        return true;
+    }
     // coop-readyscreen: an item scene's question (the one question beside the game, coop-samevote) is each asked player's own (this
     // copy's player while its question is up, else the first still asked), with its own hand.
     if (!g_vote.active || g_vote.gather != kGatherItem) {
@@ -15040,7 +15271,12 @@ void CoopWorldsEntrancePad(int *buttons) {
     // town the dungeon's own way home takes (movechara's exit fade table), by the restart a resync leaves by. Together both
     // copies take it on one tick; apart this copy alone. DC_WORLDS_MUTATE=picker_back_off (twin): Circle refuses, as retail.
     // DC_WORLDS_TEST_PICKER_BACK=N (x-gate-flow -Case back): the Nth frame of this copy's floor menu taking picks, one Circle.
-    if (static const int back_test = TestEnvInt("DC_WORLDS_TEST_PICKER_BACK", 0); back_test > 0) {
+    // DC_WORLDS_TEST_PICKER_BACK_LISTED=F: the 60th such frame of a menu that lists floor F (a gate's marks the next floor reached: ReachNextFloor),
+    // never the first entry's own menu.
+    static const int back_listed = TestEnvInt("DC_WORLDS_TEST_PICKER_BACK_LISTED", 0);
+
+    if (static const int back_test = TestEnvInt("DC_WORLDS_TEST_PICKER_BACK", back_listed > 0 ? 60 : 0);
+        back_test > 0 && (back_listed <= 0 || (UserStatus != nullptr && selectMapNo >= 0 && selectMapNo < 7 && UserStatus->floor_reached[selectMapNo] + 1 >= back_listed))) {
         static int frames = 0;
 
         if (++frames == back_test) {
@@ -15415,6 +15651,7 @@ bool HostCallRowHeard(int player, int status) {
 } // namespace
 
 void CoopWorldsHostCallPad(int *buttons) { // coop-six wave 4 (the host-less group, b3)
+    AlongStep();
     HostCallGroupStep(buttons);
     HostCallHostStep(buttons);
 }
@@ -15863,6 +16100,9 @@ bool CoopWorldsQuestionHolds(int port) {
     if (g_state.up && !g_state.apart) {
         const int player = port + 1;
 
+        if (AlongAsking(player)) {
+            return true;
+        }
         // coop-readyscreen: a ready check holds its initiator throughout (its box) and each asked player while its question is up;
         // a player who answered plays on.
         if (coop::ready::IsOpen()) {
@@ -15902,16 +16142,18 @@ bool CoopWorldsReadyBox() {
 }
 
 void CoopWorldsReadyQuestionText(int initiator, char *text, int size) {
+    const std::string name = NetplayShownName(coop::PlayerFromWire(initiator));
+
     // (coop-six wave 4, b3: the host apart's call to its group: where it calls them)
     if (coop::ready::IsOpen() && coop::ready::Get().kind == coop::ready::kHostDoor) {
-        std::snprintf(text, size, "%s wants everyone\nat %s.\nCome along?\nYes\nNo", NetplayShownName(coop::PlayerFromWire((int) initiator)).c_str(), HostDoorWhere());
+        std::snprintf(text, size, "%s wants everyone\nat %s.\nCome along?\nYes\nNo", name.c_str(), HostDoorWhere());
         return;
     }
     if (coop::ready::IsOpen() && coop::ready::Get().kind == coop::ready::kHostCall && HostCallFloor() >= 0) {
-        std::snprintf(text, size, "%s calls you\nto %s.\nCome along?\nYes\nNo", NetplayShownName(coop::PlayerFromWire((int) initiator)).c_str(), FloorName(HostCallMap(), HostCallFloor()));
+        std::snprintf(text, size, "%s calls you\nto %s.\nCome along?\nYes\nNo", name.c_str(), FloorName(HostCallMap(), HostCallFloor()));
         return;
     }
-    std::snprintf(text, size, "%s wants to\nstart a story scene.\nCome along?\nYes\nNo", NetplayShownName(coop::PlayerFromWire((int) initiator)).c_str());
+    std::snprintf(text, size, "%s wants to\nstart a story scene.\nCome along?\nYes\nNo", name.c_str());
 }
 
 bool CoopWorldsWaitingFor(int *asked) {
@@ -20506,16 +20748,18 @@ std::uint16_t CoopWorldsTestAnswerPress(int player) {
     if (player < 1 || player > coop::kMaxPlayers || !NetplayCopyMakesPad(coop::PlayerFromWire(player)) || Mutated("ready_answer_everyone")) {
         return 0;
     }
-    if (!coop::ready::Asking(player)) {
+    const bool along = !coop::ready::Asking(player) && AlongAsking(player);
+
+    if (!coop::ready::Asking(player) && !along) {
         pressed[player] = false;
         return 0;
     }
     int       step = 60;
-    const int answer = ReadyTestAnswer(player, step);
+    const int answer = along ? AlongTestAnswer(g_along[player - 1].from, step) : ReadyTestAnswer(player, step);
 
     // (one frame's press, once a question, at the answer's step: held on, it outlived the question, which the lockstep's delay closes a
     // few frames after its read, and the next frames' Cross went to the game: Toan's door, test_groups' host-less door call)
-    if (answer == 0 || g_ready_keys.up[player] < step || pressed[player]) {
+    if (answer == 0 || (along ? g_along[player - 1].up : g_ready_keys.up[player]) < step || pressed[player]) {
         return 0;
     }
     pressed[player] = true;

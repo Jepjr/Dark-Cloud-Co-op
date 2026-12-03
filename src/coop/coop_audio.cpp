@@ -257,8 +257,14 @@ bool SplitGates() {
 
 // Where player number p (1 up) stands in the lockstep state, nullptr when not on this copy's floor. The player table is the
 // rule (design-for-six); the positions known today are player 1's (the resident body) and player 2's (the partner slot).
+// coop-residentscope2 (12-03, the scope LINT's "resident's body read in its own scope" here on the stayers' copies once player 1 left floor 1
+// for the floor menu, test_sixperf back to town with six): player 1 was taken as the globals and players 2-6 as bodies; with player 2 the
+// game's player of a group without him (ResidentPlayer), her slot holds no body. The game's player, whoever it is, from the globals; every
+// other player by its body (BodyPlays). DC_COOP_AUDIO_MUTATE=stands_player_one (twin): player 1 the globals, as before.
 const float *PlayerStands(int p) {
-    if (p == 1) {
+    static const bool old = AudioMutated("stands_player_one");
+
+    if (old ? p == 1 : p == ResidentPlayer()) {
         return CharaMain.pos;
     }
     // coop-splitscreen (the developer's playtest 3: "P2 can't hear themselves pick up gilda bags"): her body on the floor, not "drawn this tick":
@@ -267,7 +273,10 @@ const float *PlayerStands(int p) {
     // from his camera, far from her: too faint to hear. DC_COOP_AUDIO_MUTATE=split_partner_hidden (twin): drawn this tick, as before.
     // coop-foldaudio (v0.3 same rules): every other player where its own body stands (players 3-6 stood nowhere: a sound of theirs
     // was placed at the lowest output's player). DC_COOP_AUDIO_MUTATE=voice_two_only (twin): player 2's alone, as before.
-    if (p < 2 || p > kMaxPlayers || (AudioMutated("voice_two_only") ? p != NetplayPairPartner() : !NetplayJoinerPlays(coop::PlayerFromWire(p)))) { // (coop-onepath S1: every joiner alike)
+    // (the game's player is out above: a body is every other player's)
+    const bool body_here = AudioMutated("voice_two_only") ? p == NetplayPairPartner() : old ? NetplayJoinerPlays(coop::PlayerFromWire(p)) : BodyPlays(p);
+
+    if (p < (old ? 2 : 1) || p > kMaxPlayers || !body_here) { // (coop-onepath S1: every joiner alike)
         return nullptr;
     }
     BodyScope body(BodySlotOf(p));
