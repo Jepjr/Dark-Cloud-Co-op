@@ -957,6 +957,30 @@ Wire          Make(Kind kind);
 void          CopyName(char out[16], const std::string &name);
 std::uint16_t TestPadPress(int pad);
 
+// coop-pt6c-lobbyseat (Jep's playtest 6c, 12-02: "P2 can press start to join, but then cant move up or down or press x to select splitscreen or
+// cancel, you can hear them press start again"): a lone player's pad 0 reads every controller at once (InputSetPadsMerged), so a seat step
+// reading pad 0 as "controller 1" saw each other controller's press on it too. His own controller was controller 4, so pad 0 was not his to
+// skip: controller 2's Start took seat 2 for "controller 1" (its card then read controller 1, nobody's) and the same Start on controller 2
+// itself found seat 2 held; every later Start of it was refused, its Up/Down/Cross/Circle read by no card. Every seat step (in play, the
+// host's and a joining PC's; before the start, a joining PC's, whose pads nothing pins) reads each controller as itself. The test's presses
+// (tests[pad]) are made as the device makes them: a merged pad 0 shows every other one's too.
+// DC_LOBBY_MUTATE=seat_pads_merged (twin): read as the game reads them, merged, as before.
+InputPadState PadAlone(int pad, const std::uint16_t (&tests)[kInputPadCount]) {
+    const bool merged = InputPadsMerged();
+    const bool alone = !Mutated("seat_pads_merged");
+    if (alone) {
+        InputSetPadsMerged(false);
+    }
+    InputPadState state = InputGetPad(pad); // (a copy: the merge is put back before the next read)
+    InputSetPadsMerged(merged);
+    state.buttons |= tests[pad];
+    for (int other = 1; other < kInputPadCount && pad == 0 && merged && !alone; other++) {
+        state.buttons |= tests[other];
+    }
+    return state;
+}
+constexpr std::uint16_t kNoTests[kInputPadCount] = {};
+
 // A local seat's message to the host: its own identity, its card's answers (its profile is "Player N", its seat's number).
 void SendLocal(Kind kind, int k) {
     const auto &l = g.locals[k];
@@ -982,10 +1006,13 @@ void StepGuestLocalPads() {
     }
     static const int own = std::max(0, NetplayActivePad());
     ClaimOwnPad(own); // (coop-v03pt2-g13d: this window's own player's controller)
+    std::uint16_t tests[kInputPadCount] = {};
     for (int pad = 0; pad < kInputPadCount; pad++) {
-        InputPadState       state = InputGetPad(pad);
-        const std::uint16_t test = TestPadPress(pad);
-        state.buttons |= test;
+        tests[pad] = TestPadPress(pad);
+    }
+    for (int pad = 0; pad < kInputPadCount; pad++) {
+        InputPadState       state = PadAlone(pad, tests);
+        const std::uint16_t test = tests[pad];
         state.connected = state.connected || test != 0;
         const std::uint16_t down = static_cast<std::uint16_t>(state.buttons & ~g.pad_last[pad]);
         g.pad_last[pad] = state.buttons;
@@ -4971,8 +4998,12 @@ void DrawNote(int alpha) {
     }
     // Only news here (who joined, left, was refused): each seat card already says choosing or locked (Jep, 2026-10-31).
     const bool lines_a = !g.local_only && !g.guest && !Mutated("status_old") && !Mutated("connection_rows") && ConnOld();
-    TextColour(g.note, kNoteX + 20, kNoteY + (lines_a ? 38 : ConnOld() ? 34 : 34), dc::ui::ColorYellow, alpha, lines_a ? kSmallSize : 0.62f);
-    RowSaid("note", g.note, kNoteX + 20, lines_a ? kSmallSize : 0.62f, kNoteX + kNoteW - 8);
+    // coop-pt6c-lobbyseat: the news in its box's room, as the friend's row (Jep's 6c frame: a refusal's words ran 54 past the box's edge).
+    // DC_LOBBY_MUTATE=note_unfitted (twin): one size and the refusal's old words, past the box, as before.
+    const float note_size = lines_a ? kSmallSize : 0.62f;
+    const float note_fit = Mutated("note_unfitted") ? note_size : Fitting(g.note, kNoteX + 20, kNoteX + kNoteW - 8, note_size);
+    TextColour(g.note, kNoteX + 20, kNoteY + (lines_a ? 38 : ConnOld() ? 34 : 34), dc::ui::ColorYellow, alpha, note_fit);
+    RowSaid("note", g.note, kNoteX + 20, note_fit, kNoteX + kNoteW - 8);
 
     if (g.guest) {
         return; // (START is the host's)
@@ -6137,9 +6168,12 @@ void StepPlayingSeats() {
     if (g.host_pad < 0) {
         g.host_pad = NetplayActivePad();
     }
+    std::uint16_t tests[kInputPadCount] = {};
     for (int pad = 0; pad < kInputPadCount; pad++) {
-        InputPadState state = InputGetPad(pad);
-        state.buttons |= PlayingTestPadPress(pad);
+        tests[pad] = PlayingTestPadPress(pad);
+    }
+    for (int pad = 0; pad < kInputPadCount; pad++) {
+        const InputPadState state = PadAlone(pad, tests);
         const std::uint16_t down = static_cast<std::uint16_t>(state.buttons & ~g_play.pad_last[pad]);
         g_play.pad_last[pad] = static_cast<std::uint16_t>(state.buttons);
         if (pad == g.host_pad || down == 0) {
@@ -6155,7 +6189,8 @@ void StepPlayingSeats() {
                 SoundRefuse();
                 // (coop-p3join: unlinked, seats 3-6 open once player 2 plays with him again)
                 const bool waits_link = !NetplayLinkUp() && !Mutated("unlinked_seats_past_two");
-                Note(waits_link ? "No open seat until player 2 plays with you again" : "No open seat");
+                Note(waits_link ? (Mutated("note_unfitted") ? "No open seat until player 2 plays with you again" : "Seats 3-6 open once player 2 is in")
+                               : "No open seat"); // (coop-pt6c-lobbyseat: fits its box; note_unfitted's twin: the old words too)
                 std::fprintf(stderr, "lobby: in-game: controller %d gets no seat%s\n", pad + 1,
                              waits_link ? ": this game plays unlinked and seat 2 is held, and seats 3-6 join only a linked game" : "");
                 continue;
@@ -6226,9 +6261,12 @@ void StepPlayingGuestSeats() {
         return;
     }
     const int own = NetplayActivePad();
+    std::uint16_t tests[kInputPadCount] = {};
     for (int pad = 0; pad < kInputPadCount; pad++) {
-        InputPadState state = InputGetPad(pad);
-        state.buttons |= PlayingTestPadPress(pad);
+        tests[pad] = PlayingTestPadPress(pad);
+    }
+    for (int pad = 0; pad < kInputPadCount; pad++) {
+        const InputPadState state = PadAlone(pad, tests);
         const std::uint16_t down = static_cast<std::uint16_t>(state.buttons & ~g_play.pad_last[pad]);
         g_play.pad_last[pad] = static_cast<std::uint16_t>(state.buttons);
         if (pad == own) {
@@ -6379,7 +6417,7 @@ bool PlayingOpenHere(int for_view, int for_player) {
         return false;
     }
     for (int pad = 0; pad < kInputPadCount; pad++) {
-        g_play.pad_last[pad] = static_cast<std::uint16_t>(InputGetPad(pad).buttons);
+        g_play.pad_last[pad] = static_cast<std::uint16_t>(PadAlone(pad, kNoTests).buttons); // (coop-pt6c-lobbyseat: each as itself)
     }
 #if DC_LOBBY_MODELS
     // the members' models, in the lobby's own blocks, where there is room (else portraits); each seated player's model locked in

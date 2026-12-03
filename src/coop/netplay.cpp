@@ -246,6 +246,10 @@ int ActivePad() {
     if (NetplayMutated("first_pad_only")) {
         return 0;
     }
+    // coop-pt6c-lobbyseat test hook (DC_NETPLAY_TEST_ACTIVE_PAD=N): the lone player last pressed controller N (Jep's: 4), no device needed
+    if (static const int test = TestEnvInt("DC_NETPLAY_TEST_ACTIVE_PAD", 0); test > 0 && test <= kInputPadCount) {
+        return test - 1;
+    }
 
     // coop-padpick: each pad as itself (a lone player's pad 0 adds the others: read merged, it would win every press).
     const bool merged = InputPadsMerged();
