@@ -83,6 +83,7 @@ void SystemMesStep();
 void SystemMesDraw();
 void SysMesStateRanges(void (*add)(void *at, std::size_t bytes, const char *name, void *context), void *context); // sysmes.cpp
 } // namespace dc::game
+void CoopPlayCameraBack(); // coop-floorcam: the play camera's wall pass as it is handed back (coop_camera.cpp)
 
 namespace coop {
 
@@ -301,6 +302,16 @@ void EndWorld(int player, std::int64_t tick) {
         BtActStatus.shadow_visible = true;
         BtActStatus.in_presentation = 0;
         UserStatus->step_disable = 0;
+        // coop-chestcam531 (DCO-531, Jep's v0.3 playtests 11-30 and 12-02: "for a single frame the camera jumps"): the presentation
+        // hands the play camera back here, as retail's close does (NowCamera__3 = &MainCamera__4), and play's wall pass
+        // (autoCamTrial) ran only in the next tick, so the first frames drew the eye where it stood and the next pulled it in front
+        // of what stood between it and the moved body with no cut (2.50 apart, 4.09 together; none where nothing stands between).
+        // The pass runs as the camera comes back, as at a floor's start (coop-floorcam), on every copy alike (the camera is the
+        // world's). DC_COOP_MUTATE=chest_camera_back_late (twin): the pass waits for the next tick, and the opener's view leaves the
+        // chest's camera when its engine is done, before this end (both as before).
+        if (!Mutated("chest_camera_back_late")) {
+            CoopPlayCameraBack();
+        }
     } else { // a body of the table: the partner's (player 2), or players 3-6's own slot (coop-six6: the command's tick is out of any scope)
         BodyScope scope(BodySlotOf(player));
 
@@ -588,7 +599,9 @@ void EngineTick(int player) {
                                           : (p.kind == kPresentBig ? BtGetTreasureboxBig_Loop() : BtGetTreasureboxSmall_Loop()) != 0;
         }
         g_in_engine = false;
-        e.camera = NowCamera__3 != world_camera && NowCamera__3 != &MainCamera__4 ? NowCamera__3 : nullptr;
+        if (!done || Mutated("chest_camera_back_late")) { // (DCO-531: the done step's close put the play camera back; its view stays the last)
+            e.camera = NowCamera__3 != world_camera && NowCamera__3 != &MainCamera__4 ? NowCamera__3 : nullptr;
+        }
         std::swap(GamePad, e.pad);
         (void) world_camera;
     }
@@ -596,7 +609,9 @@ void EngineTick(int player) {
 
     if (done) {
         e.done = true;
-        e.camera = nullptr;
+        if (Mutated("chest_camera_back_late")) { // (else drawn till the world's end hands the play camera back: EndWorld, DCO-531)
+            e.camera = nullptr;
+        }
 
         NetCommand command;
 
@@ -959,7 +974,7 @@ int PresentEngineAtla(int map_no, int read) {
 }
 
 CCameraFollow *PresentEngineCamera() {
-    return g_opener_engine.player > 0 && !g_opener_engine.done ? g_opener_engine.camera : nullptr;
+    return g_opener_engine.player > 0 ? g_opener_engine.camera : nullptr; // (DCO-531: its last view till the world's end; twin nulls it at done)
 }
 
 // coop-atlaparts (GitHub #265: Norune's floors all showed their Atla taken, yet parts and villagers never came). A floor's
