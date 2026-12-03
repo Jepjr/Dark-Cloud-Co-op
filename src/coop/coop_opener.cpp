@@ -153,6 +153,8 @@ struct Engine {
     bool           done = false;
     CCameraFollow *camera = nullptr;
     bool           box_up = false; // coop-chestlid: its opening box has taken the floor box's place (retail's, once its files are in)
+    bool           told = false;  // coop-annexmsg: its engine has come to its message and sent word of it
+    bool           mes_waits = false; // ... and waits for that word's tick to show it, as the others do theirs
     CGamePad       pad{};
     InputPadState  before{};
     int            steps = 0;
@@ -327,6 +329,34 @@ void EndWorld(int player, std::int64_t tick) {
     p = Present{};
 }
 
+// coop-annexmsg (Jep's 12-03 playtest: "the annex room message appears on P2s screen before it appears on P1s"): the others' own notice of
+// what the opener found, on the tick the opener's own message shows: its engine comes to its message and sends word (kCmdPresent,
+// c = kPresentMes: EngineTick), and every copy shows its message on that command's tick, the opener's own included. The others' came at a
+// tick counted from the press (an Atla's 130th, a chest's 138th), where the opener's comes when its engine's effect gets there, its files
+// loaded first: an Atla's 250 ticks in, so the others' 120-tick notice was over as the opener's message came up.
+// DC_COOP_MUTATE=notice_fixed_tick (twin): the counted ticks, as before (StepWorld).
+constexpr std::uint32_t kPresentMes = 1;
+
+// The opener's engine waits for its word no more: its message shows from this tick (its own copy; nothing elsewhere).
+void EngineMesShow(int player) {
+    if (g_opener_engine.player == player) {
+        g_opener_engine.mes_waits = false;
+    }
+}
+
+void OthersNotice(int player) {
+    const Present &p = g_present[player - 1];
+
+    if (OpenerHere(player) || p.refusal != 0) {
+        return;
+    }
+    if (p.kind != kPresentAtla) {
+        OthersKeyItemMes(player, p.item, p.volume);
+    } else if (!Mutated("atlaname_opener_only")) {
+        OthersAtlaNotice(player, selectMapNo, p.item);
+    }
+}
+
 // kCmdPresent: a = the kind that ended, b = the player (1 up). Linked, a copy speaks for its own player alone.
 void ApplyEnd(int sender, const NetCommand &command, std::int64_t tick) {
     const int player = command.b;
@@ -338,6 +368,11 @@ void ApplyEnd(int sender, const NetCommand &command, std::int64_t tick) {
     if (g_present[player - 1].kind != command.a) {
         std::fprintf(stderr, "coop-opener: end of kind %d for player %d, who has %d, at tick %lld (ignored)\n", (int) command.a, player,
                      (int) g_present[player - 1].kind, (long long) tick);
+        return;
+    }
+    if (command.c == kPresentMes) {
+        EngineMesShow(player);
+        OthersNotice(player);
         return;
     }
     EndWorld(player, tick);
@@ -568,6 +603,9 @@ void EngineTick(int player) {
     }
 
     bool done = false;
+    bool mes_up = false;
+
+    e.mes_waits = e.mes_waits && NetplayLinkUp(); // (alone, nobody to show it with)
     {
         // coop-tripwires2: the engine runs on the opener's copy alone, so the write guard watches it as a local menu's scope (outermost:
         // what is left changed after its pad, camera and WorldKept are back is what this copy alone wrote into the state set).
@@ -595,12 +633,13 @@ void EngineTick(int player) {
                 BtGetTreasureboxSmall_Init(selectMapNo);
             }
             e.started = true;
-        } else {
+        } else if (!e.mes_waits) { // (its message not shown yet: retail's steps after it, its Cross, wait too; its effect holds by itself)
             done = p.kind == kPresentAtla ? BtAtraGetShort_Loop(selectMapNo, UserStatus->cur_floor) == 1
                                           : (p.kind == kPresentBig ? BtGetTreasureboxBig_Loop() : BtGetTreasureboxSmall_Loop()) != 0;
         }
         g_in_engine = false;
         e.box_up = e.box_up || itemOpenSmallFlag != 0 || itemOpenBigFlag != 0;
+        mes_up = atraGetMsgBord != 0 || itemOpenSmallFlag == 2 || itemOpenBigFlag == 2; // (retail's words, set with the message)
         if (!done || Mutated("chest_camera_back_late")) { // (DCO-531: the done step's close put the play camera back; its view stays the last)
             e.camera = NowCamera__3 != world_camera && NowCamera__3 != &MainCamera__4 ? NowCamera__3 : nullptr;
         }
@@ -609,6 +648,17 @@ void EngineTick(int player) {
     }
     e.steps++;
 
+    if (mes_up && !e.told && !Mutated("notice_fixed_tick")) {
+        NetCommand command;
+
+        e.told = true;
+        e.mes_waits = true; // (before the queue: alone, the command applies at once)
+        command.kind = kCmdPresent;
+        command.a = p.kind;
+        command.b = (std::uint16_t) player;
+        command.c = kPresentMes;
+        NetplayQueueCommand(command);
+    }
     if (done) {
         e.done = true;
         if (Mutated("chest_camera_back_late")) { // (else drawn till the world's end hands the play camera back: EndWorld, DCO-531)
@@ -905,15 +955,10 @@ static bool StepWorld(int opener, bool resident) {
     }
     if (p.kind == kPresentAtla) {
         LogAtlaFly(opener, here, p.ticks); // coop-atlafly test hook
-        // Its name on the others' screens (coop-closetitem, Jep 10-31), about where the opener's shows it (the effect's frame
-        // 129.5): each other player's own notice, gone by itself (coop-pt1111b, Jep's 11-11 choice B; OthersAtlaNotice).
-        // DC_COOP_MUTATE=atlaname_opener_only (twin): never.
-        if (p.ticks == kAtlaNameTick && !here && !Mutated("atlaname_opener_only")) {
-            OthersAtlaNotice(opener, selectMapNo, p.item);
-        }
-    } else if (held_up && !here) {
-        // Where the opener's screen shows the item's message (retail's frame 79): a key item's on the others' too, fading.
-        OthersKeyItemMes(opener, p.item, p.volume);
+    }
+    // (coop-annexmsg's twin: the others' notice at a tick counted from the press; else as the opener's own message comes up, OthersNotice)
+    if (Mutated("notice_fixed_tick") && (p.kind == kPresentAtla ? p.ticks == kAtlaNameTick : held_up)) {
+        OthersNotice(opener);
     }
     if (here) {
         EngineTick(opener);
@@ -1535,7 +1580,7 @@ void ChestCameraOwe(CMotionModel *effect) {
 // coop-tripwires2: gameloop.cpp DrawDungeon, after the world's SystemMesStep and SystemMesDraw: the opener's engine's own message
 // slot stepped and drawn as retail's one was (on the opener's copy alone: only it has an engine).
 void CoopOpenerMesStepDraw() {
-    if (!coop::g_engine_mes_made) {
+    if (!coop::g_engine_mes_made || coop::g_opener_engine.mes_waits) { // (coop-annexmsg: its message waits for its word's tick)
         return;
     }
     coop::EngineMesIn mes;

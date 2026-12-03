@@ -34,7 +34,7 @@ enum NetCommandKind : std::uint8_t {
                             // (the item, the map; coop_scriptmenu.cpp), applied on every copy after its pokes, where the script takes it
     kCmdStorageClaim = 12, // coop-small2 (storage C): a pick-up from the party's storage claims its cell: a = page | take<<2 | swap<<3, b = the cell, c = the item seen (coop_storage.cpp)
     kCmdStorageMove = 13,  // coop-small2: a put-down (or a sort, or a staged word of a record) into the party's storage: a = page | what<<2 | staged<<4, b = the cell, c = the value
-    kCmdPresent = 14, // coop-opt7 (14 in train 56: 11 is coop-scriptmenus', 12-13 coop-small2's): a chest's presentation on its opener's copy ended: a = its kind, b = the player (coop_opener.cpp; 11 is the next free on cand56: renumber at the merge)
+    kCmdPresent = 14, // coop-opt7 (14 in train 56: 11 is coop-scriptmenus', 12-13 coop-small2's): a chest's presentation on its opener's copy ended (c = 1: instead, it came to its message: every copy shows its own on this command's tick): a = its kind, b = the player (coop_opener.cpp; 11 is the next free on cand56: renumber at the merge)
     kCmdQuit = 15, // coop-quittitle (15 at the repin's rebase onto train 56: 12-14 are coop-small2's and coop-opt7's): the sender's Quit Game from its in-game menu (no fields): the host's (player 1's) ends the session for
                    // every player, anyone else's takes that player alone to the title (netplay.cpp ApplyQuit)
     kCmdDialogPick = 16, // coop-pt1111e: a pointer's click on a dialog framework choice: b = the choice + 1, selected in the clicker's session on every copy (coop_town.cpp)
