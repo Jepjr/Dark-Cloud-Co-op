@@ -323,9 +323,19 @@ def main():
             print(f'  REFUSED: {line}')
         print(f'statelint: {len(registry)} co-op statics classed ({sum(v == "shared" for v in registry.values())} shared, {sum(v == "carried" for v in registry.values())} carried), '
               f'{len(baseline)} in the baseline, {len(refused)} refused')
+    # coop-snapguard (12-03): a dc_ps2 global in the set with an exit-time destructor (the link map's __dtor_) owns heap memory: its
+    # bytes are this process's pointers, so a state set loaded into another copy frees the taker's (a crash at exit, or worse in
+    # play). The game's cameras are the known exception (defaulted virtual destructors, no heap member). Take each other out with
+    # "!ps2:" in the allow list (block 1 above), or give it a handler.
+    with open(args.map, 'r', errors='replace') as f:
+        mangled = sorted(set(re.findall(r'\b__dtor_(_Z\w+)', f.read())))
+    owners = {re.sub(r'\s+', '_', p) for p in demangle(mangled, args.cxxfilt).values()}
+    heap = [label for _, _, label in ps2 if re.sub(r'_\(\.\d+\)$', '', label) in owners and not re.search(r'Camera(__\d+)?$', label)]
+    for label in heap:
+        print(f'  REFUSED: {label} owns heap memory (an exit-time destructor): take it out with "!ps2:" in the allow list')
     print(f'snapregions: ps2 {len(ps2)} globals {sum(e[1] for e in ps2)} bytes, port {len(port)} globals {sum(e[1] for e in port)} bytes, '
           f'{len(unmatched)} allow patterns matched nothing, {len(switches)} test switches in the set, to {out_path}')
-    return 2 if switches or lost or refused else 0
+    return 2 if switches or lost or refused or heap else 0
 
 
 if __name__ == '__main__':
