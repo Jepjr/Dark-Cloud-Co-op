@@ -13623,8 +13623,10 @@ static bool DrawTownBody(int slot) {
         return false;
     }
 
-    // DC_COOP_DEBUG (R3 S2b): indoors, every 60th frame another player's body is drawn in, by its number (a skin's on its copy apart).
-    if (static int drawn_other[coop::kMaxPlayers] = {}; !hers && EdInteriorFlag != 0 && CoopDebug() && ++drawn_other[slot] % 60 == 1) {
+    // DC_COOP_DEBUG (R3 S2b): indoors, every 60th frame a player's body is drawn in, by its number (a skin's on its copy apart; the inbuild
+    // tests read it). One line for every body (mainred-4: since seat-g6 the hook player's body, player 3's skin on its copy apart, had a
+    // line of its own that named it "player 2" by the link's player, 0 apart: "p0 indoors draws player 2").
+    if (static int drawn_other[coop::kMaxPlayers] = {}; EdInteriorFlag != 0 && CoopDebug() && ++drawn_other[slot] % 60 == 1) {
         std::printf("coop-debug: p%d indoors draws player %d at (%.1f %.1f %.1f), %d frames\n", coop::OwnPlayer().n(), player, CurTown().pos[0], CurTown().pos[1],
                     CurTown().pos[2], drawn_other[slot]);
     }
@@ -13640,12 +13642,6 @@ static bool DrawTownBody(int slot) {
 
             std::fprintf(stderr, "coop-town: p%d room door fade frame 10: her waist at (%.0f %.0f %.0f) on screen %d at (%.3f %.3f)\n", coop::LinkPlayer().n(), waist[0],
                          waist[1], waist[2], seen ? 1 : 0, ((screen[0] - 0x6C00) >> 4) / 640.0f, (((screen[1] - GS_Y_OFFSET) >> 4) * 2) / 448.0f);
-        }
-
-        // DC_COOP_DEBUG: indoors, every 60th frame she is drawn in (the inbuild tests read it).
-        if (static int drawn = 0; EdInteriorFlag != 0 && CoopDebug() && ++drawn % 60 == 1) {
-            std::printf("coop-debug: p%d indoors draws player 2 at (%.1f %.1f %.1f), %d frames\n", coop::LinkPlayer().n(), CurTown().pos[0], CurTown().pos[1], CurTown().pos[2],
-                        drawn);
         }
     }
 
