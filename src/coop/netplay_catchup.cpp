@@ -2,6 +2,7 @@
 // (R0, Jep 11-26: out of netplay.cpp, no behaviour change.)
 #include "coop/netplay_internal.hpp"
 #include "coop/coop_state.hpp"
+#include "coop/coop_duntest.hpp" // coop-duntestonce
 
 namespace netplay_internal {
 
@@ -523,6 +524,11 @@ void SoloTick() {
 
     SnapshotDumpTick(tick, mode, MapNo, g_solo.replay); // coop-snapshot: stage 0's dumps (tests)
     TestTickDump(tick, g_solo.replay ? "replayed" : "recorded"); // coop-houseexit (tests)
+    // coop-duntestonce (tests): a star join's replay plays the group's lockstep ticks, whose test driver (DC_COOP_DUNTEST: its steps in the
+    // state set) ran on each (NetplayTestTick): it runs here too, so its counts and steps reach the lockstep where the group's are.
+    if (g_catch.active && g_catch.star_join) {
+        coop::DunTestTick(tick);
+    }
 
     // coop-snapshot: stage 1's round trip (tests), recording only: each tick's hashes, and while ticks T to T + K play
     // again the pads recorded the first time (NetplayFrameStart takes and puts back the state).
