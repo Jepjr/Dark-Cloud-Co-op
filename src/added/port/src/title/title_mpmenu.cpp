@@ -502,12 +502,24 @@ static int &TestHostState();
 // it comes from the game; the load screen's Back never passes it) now drops the submenu: the menu is the title's own, and
 // Multi-player > Host picks the way and arms the lobby as the first time did. DC_TITLE_MP_MUTATE=start_kept (l-rehost's
 // twin): kept, as before.
+static bool &TestPlainContinue() { // (coop-lobbyreset: DC_TITLE_MP_TEST_REHOST=title-continue's pick due on this title)
+    static bool due = false;
+    return due;
+}
+
 void TitleMpTitleEntered() {
     // DC_TITLE_MP_TEST_REHOST=1 (l-rehost): the lobby jump again on this title, as a player who hosts again picks it from
     // what the menu shows (TitleMpOpen).
     if (TestEnvIs("DC_TITLE_MP_TEST_REHOST", "1") && TestHostState() == 3) {
         TestHostState() = 1;
         std::fprintf(stderr, "title-mp: test: the lobby jump again on this title (DC_TITLE_MP_TEST_REHOST)\n");
+    }
+    // coop-lobbyreset (DC_TITLE_MP_TEST_REHOST=title-continue): the title's own CONTINUE on the title the session's end came back to, a
+    // single-player load with no lobby, as Jep picked it after his Quit Game (TitleMpOpen).
+    if (TestEnvIs("DC_TITLE_MP_TEST_REHOST", "title-continue") && TestHostState() == 3) {
+        TestHostState() = 1;
+        TestPlainContinue() = true;
+        std::fprintf(stderr, "title-mp: test: the title's own Continue again on this title (DC_TITLE_MP_TEST_REHOST=title-continue)\n");
     }
     if (g_level == kTop && !g_kept) {
         return;
@@ -591,6 +603,14 @@ bool TitleMpOpen() {
         TestHostState() = 2;
         std::fprintf(stderr, "title-mp: test host again: %s on the %s the title came back to (DC_TITLE_MP_TEST_REHOST)\n", g_row == 1 ? "Continue" : "Start",
                      LevelName().c_str());
+    }
+    // coop-lobbyreset (DC_TITLE_MP_TEST_REHOST=title-continue, after the first jump): Continue with no way picked and no lobby pending, the
+    // main menu's own Load (its select, Choose), chosen in TitleMpStep.
+    if (TestHostState() == 1 && TitleMpShown() && TestPlainContinue()) {
+        TestPlainContinue() = false;
+        Go(kStart, 1);
+        TestHostState() = 2;
+        std::fprintf(stderr, "title-mp: test: Continue, single player (lobby %s)\n", coop::lobby::Pending() ? "pending" : "not pending");
     }
     // coop-lobbycards3: =multi opens the Multi-player submenu at the menu's first frame and leaves it there (the card sheets' view,
     // DC_LOBBY_MODELS_DEMO, draws with it open).

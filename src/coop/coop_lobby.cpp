@@ -5808,6 +5808,36 @@ void SeatFreed(int player, bool gone, const char *why) {
     g_remote[s] = Remote{};
 }
 
+// coop-lobbyreset (Jep's 12-03 playtest: host + a split player 2, Quit Game, the title's own CONTINUE: his in-game lobby showed seat 2
+// locked in with no window, controller 2's Start refused, "this game plays unlinked and seat 2 is held"): the seat table is the session's,
+// and only the next lobby's Open emptied it; Quit Game and the ending closed the session and its seats' windows but left every seat in it, so
+// the next game not started from a lobby read the last one's seats as its own (PlayingSeatHere took seat 1 as seated already). Every seat
+// now ends with the session, local and remote alike, with what a seat's player may take back, the rejoins, the join's pick and the start's
+// players for the bags (a plain load after it gave the last lobby's players their bags again). DC_LOBBY_MUTATE=seats_kept_past_session
+// (twin): kept, as before.
+void SessionEnded(const char *why) {
+    int seated = 0;
+    for (const Seat &seat : g.seats) {
+        seated += seat.present ? 1 : 0;
+    }
+    if (Mutated("seats_kept_past_session")) {
+        std::fprintf(stderr, "lobby: session ended (%s): %d seat(s) kept (DC_LOBBY_MUTATE=seats_kept_past_session)\n", why, seated);
+        return;
+    }
+    coop::ProfileBagsSeatsClear();
+    g = State{};
+    for (int s = 0; s < kSeats; s++) {
+        g_gone_seats[s] = Seat{};
+        g_remote[s] = Remote{};
+    }
+    g_rejoin.clear();
+    g_taken_seat_name.clear();
+    g_join_pick_set = false;
+    g_join_pick_member = -1;
+    g_join_pick_name.clear();
+    std::fprintf(stderr, "lobby: session ended (%s): the seat table emptied (%d seat(s) were present)\n", why, seated);
+}
+
 std::string OwnName() {
     // Test hook (coop-areanotice; DC_LOBBY_TEST_OWN_NAME=Name): a copy started from a saved moment, with no lobby or profile file,
     // plays as profile Name (its Hello carries it, so the other copy names it so too).

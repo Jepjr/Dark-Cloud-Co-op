@@ -148,6 +148,9 @@ std::string NameFor(std::uint64_t identity);
 // is free) or its copy was refused (freed outright). The host only; a seat of this PC or of player 1 never.
 void SeatFreed(int player, bool gone, const char *why);
 
+// coop-lobbyreset: the session ended on this copy (Quit Game, the ending): every seat of its table empty, as a copy that has just booted.
+void SessionEnded(const char *why);
+
 // The table, for the game after the start and for a later test: seat k's member, -1 none.
 int  PickOf(int seat);
 bool NewGame();

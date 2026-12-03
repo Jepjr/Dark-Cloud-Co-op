@@ -5204,6 +5204,7 @@ static void EndSessionHere(bool ending) {
     NetplaySharedSettingsEnded(); // coop-soakjoin
     coop::KeyPickEndRunsForQuit(); // coop-xiaogap2: player 1's run too (the reset below keeps it through a drop or a join)
     CoopResetForSession();   // every co-op module's own state as a fresh session starts it
+    coop::lobby::SessionEnded(ending ? "the ending" : "Quit Game"); // coop-lobbyreset: the session's seats with it (its windows closed above)
     // coop-soloxiao (Jep's 11-18 playtest: a host who started the next game alone saw Xiao stand in town for a few seconds): whether
     // player 2 counts as there (coop_party.cpp's presence latch, held 5 s past her last sign) is the session's own, and went
     // on into the next session; with a Quit Game it ends with the session. DC_COOP_MUTATE=presence_kept (twin): kept, as before.
