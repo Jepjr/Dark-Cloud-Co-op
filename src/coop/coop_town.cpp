@@ -3137,7 +3137,15 @@ void CoopTownFishWalk(int index, CCharacter *body, CCameraFollow *camera) {
     if (camera == g_town_cam.camera && g_town_cam.ready && !Mutated("fishcam_off")) {
         InputPadState pad{};
 
-        if (!NetplayPad(index, pad)) {
+        // seat3evbag (main's --seat 3 fishing camera row): the fisher's own routed pad, players 2-6 alike; NetplayPad takes ports 0 and 1
+        // alone, so a player 3-6's camera read controller index of this copy and never turned with its right stick. DC_COOP_MUTATE=
+        // fishcam_port_pad (twin): the port's, as before.
+        bool agreed = Mutated("fishcam_port_pad") && NetplayPad(index, pad);
+
+        for (const coop::PlayerNum p : coop::Players()) {
+            agreed = agreed || (p.slot() == index && !Mutated("fishcam_port_pad") && NetplayRoutedPadOf(p, pad));
+        }
+        if (!agreed) {
             pad = InputGetPad(index);
         }
         TownCamTurn(pad, last.ground_found != 0 && last.poly.attr.area_kind == AREA_KIND_HIGH_CAMERA ? 1 : 0, 1);
@@ -12616,7 +12624,11 @@ static TownWalker *FisherWalker(int k) {
     if (k == g_town_owner) {
         return k >= 1 ? &TownOf(k + 1) : &CurTown(); // (R3 S11 town: the owner's own walker, player k + 1)
     }
-    if (k >= 2 && k < kMaxPlayers && !Mutated("fisher_props_seats_off") && NetplaySeatPlays(coop::PlayerFromWire(k + 1)) && g_towns[k].body != nullptr) {
+    // seat3evbag (main's --seat 3 fishing rows, as R3 S2b's WalkerFor): a pair partner 3-6 fishes on its own walker too; NetplaySeatPlays
+    // leaves the pair partner out, so player 3 as the pair partner fished drawn as Toan. DC_COOP_MUTATE=fisher_pair_seats_only (twin): as before.
+    const bool plays = Mutated("fisher_pair_seats_only") ? NetplaySeatPlays(coop::PlayerFromWire(k + 1)) : TownBodyPlays(k + 1);
+
+    if (k >= 2 && k < kMaxPlayers && !Mutated("fisher_props_seats_off") && plays && g_towns[k].body != nullptr) {
         return &g_towns[k];
     }
     return nullptr;
@@ -17261,10 +17273,13 @@ int CoopTownPlayerEventAt(int index) {
 }
 
 
-// The bag the running event's script reads (its rod check): player index's own (coop_menu's swap with the game's pack, for the player
-// whose bag P2Bag keeps), the game's for the game's player. Returns whether it was swapped (swap back with the same call).
+// The bag the running event's script reads (its rod check, the bait's Use Item): player index's own (coop_menu's swap with the game's
+// pack), the game's for the game's player. Returns whether it was swapped (swap back with the same call).
+// seat3evbag (main's --seat 3 fishing rows): every joiner's own bag; it was player 2's alone (OwnBagPlayer, 2), so player 3's bait menu
+// listed player 1's pack and its Cross on the bait's slot picked another item, the menu never ended and the copies parted (OUT OF SYNC).
+// DC_COOP_MUTATE=eventbag_two (twin): player 2's alone, as before.
 bool CoopTownEventBagSwap(int index) {
-    return index > 0 && index == coop::OwnBagPlayer() - 1 ? MenuSwapBag(index + 1) : false;
+    return index > 0 && index < coop::kMaxPlayers && (index == 1 || !Mutated("eventbag_two")) ? MenuSwapBag(index + 1) : false;
 }
 
 // coop-eventslots: player index's own body's texture block (the game's player: retail's main character's, 8; a walker: its own).
@@ -17315,7 +17330,7 @@ void CoopTownWalkersForTest() {
     for (int index = 0; index < coop::kMaxPlayers; index++) {
         std::fprintf(stderr, "coop-eventslots: test: walker %d (player %d): body %s, camera %s, block %d, bag %s\n", index, index + 1,
                      CoopTownPlayerBody(index, nullptr, nullptr) != nullptr ? "yes" : "no", CoopTownPlayerFollowCamera(index) != nullptr ? "yes" : "no",
-                     CoopTownPlayerTextureBlock(index), index == 0 ? "the game's" : index == coop::OwnBagPlayer() - 1 ? "own" : "none");
+                     CoopTownPlayerTextureBlock(index), index == 0 ? "the game's" : "own");
     }
 }
 

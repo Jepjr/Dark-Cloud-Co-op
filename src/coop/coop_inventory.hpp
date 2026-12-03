@@ -67,8 +67,6 @@ void BagSizesSay(const char *label);
 
 // Whether the players have a bag each: co-op on (game.coop).
 bool OwnBags();
-// coop-eventslots: the player (1 up) whose own bag P2Bag keeps (the game's pack is player 1's); one more bag a player is later work.
-int OwnBagPlayer();
 
 // coop-eventslots (Jep 11-11), coop-fishpools (Jep 11-17): each player's own fishing record always (the points, the log, Mardan
 // Garayan's count), kept with their profile in coop-bags.json; game.coop_fishing_shared picks what the save's record (the one the

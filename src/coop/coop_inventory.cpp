@@ -4307,11 +4307,6 @@ bool CoopRingGet(int item, int *slot) {
     return false;
 }
 
-namespace coop {
-int OwnBagPlayer() {
-    return 2;
-}
-} // namespace coop
 
 // ---- coop-fishpools (Jep 11-17): each player's own fishing points, always (coop-eventslots' records, Jep 11-11) ----
 // Every seated player has their own fishing record (g_fish_records, by player index, 0 = player 1): the points, the log (the
