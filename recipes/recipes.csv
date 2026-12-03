@@ -43,7 +43,7 @@
 "0042-port-src-game-dun-gameloop.cpp.recipe","port/src/game/dun/gameloop.cpp","port/src/game/dun/gameloop.cpp","99","307","41","673"
 "0043-port-src-game-dun-movechara.cpp.recipe","port/src/game/dun/movechara.cpp","port/src/game/dun/movechara.cpp","75","326","77","83"
 "0044-port-src-game-dungeonmap.cpp.recipe","port/src/game/dungeonmap.cpp","port/src/game/dungeonmap.cpp","15","154","4","10"
-"0045-port-src-game-ebattle.cpp.recipe","port/src/game/ebattle.cpp","port/src/game/ebattle.cpp","216","400","661","932"
+"0045-port-src-game-ebattle.cpp.recipe","port/src/game/ebattle.cpp","port/src/game/ebattle.cpp","210","417","661","931"
 "0046-port-src-game-edit_in.cpp.recipe","port/src/game/edit_in.cpp","port/src/game/edit_in.cpp","71","612","78","31"
 "0047-port-src-game-edit.cpp.recipe","port/src/game/edit.cpp","port/src/game/edit.cpp","20","68","1","4"
 "0048-port-src-game-editground.cpp.recipe","port/src/game/editground.cpp","port/src/game/editground.cpp","1","1","0","35"
