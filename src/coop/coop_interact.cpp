@@ -6698,6 +6698,10 @@ void ItemSceneTest() {
     if (const char *menu = std::strstr(spec, ":menu"); menu != nullptr && !FullMenuOpenFor(TestSeatOf(std::atoi(menu + 5)))) { // (menu<P>: at this run's seats)
         return;
     }
+    // class1fix: <who>:<script>:at<T>: the pick at link tick T or later (the same tick on every copy: after another player's quit)
+    if (const char *at = std::strstr(spec, ":at"); at != nullptr && NetplayLinkTick() < std::atoll(at + 3)) {
+        return;
+    }
     done = 1;
     user = apart ? 1 : TestSeatOf(std::atoi(spec)); // (apart: the game's player is this copy's own, the picker's player 1; <who> at this run's seats)
     // coop-p12sweep3: any player 1-6 (it was players 1 and 2: a test hook's pair); a player 2-6's own body, in its own scope, on the slot

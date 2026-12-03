@@ -807,6 +807,7 @@ bool Mutated(const char *feature) {
 // This copy's player in the link (1 or 2), up or not: game.netplay, or DC_NETPLAY.
 int WorldsPeer(); // R3 S9a (below Player)
 int Sender();
+bool PairWord();
 
 // coop-linkrole (A1, Jep 11-30): this copy's ROLE on the worlds' pair link (game.netplay or DC_NETPLAY; one client: as it hosts or
 // joins). Every joiner is LinkRole::Joiner, players 3-6 too: a role compares only with a LinkRole, never with a player number.
@@ -854,6 +855,12 @@ int WorldsPeer() {
 // says 2), so a word is taken as its sender's, never as its role's: a pair partner past player 2 was taken as player 2.
 int Sender() {
     return Mutated("sender_by_role") ? WorldsPeer() : NetplayDatagramPlayer();
+}
+
+// class1fix: a word the pair layer takes: one that came by its way, the link's own peer (a star joiner's come by StarReceive). It was read as
+// "its sender is WorldsPeer()", the same answer (DC_WORLDS_MUTATE=sender_by_role: every word, as Sender() then names the peer).
+bool PairWord() {
+    return Mutated("sender_by_role") || NetplayDatagramPairWay();
 }
 
 // A building's number in a town's zone (its floor field, -1 outdoors): from its name ("i01h06"), the same on
@@ -3032,6 +3039,12 @@ bool OwnBagRegion(int region) {
     return region == kP2BagItem || region == kP2BagHeader || region == kP2Gilda;
 }
 
+// class1fix: whose bag a record of player `from`'s in those regions names: a joiner's its own (its worlds layer names itself player 2), the
+// host's the one they name here (g_bag_player). A record whose bag is not that one is a later player's own (was read as "from >= 3").
+int RecordBag(int from) {
+    return from >= 2 && from <= coop::kMaxPlayers ? from : g_bag_player; // (a joiner: its own)
+}
+
 void Send(const SlotMsg &msg) {
     // coop-six wave 4 (4g): the host linked: its group's records to each player apart from it that the record still waits on, each with its
     // version as that player counts it (from its own split: vbase)
@@ -3395,7 +3408,7 @@ namespace slotsync {
 // then the count, one command a frame; every copy of the group writes it on the last one's tick (ApplyFanSlot).
 // It goes on from the host to every other player apart from its group as the host's own record (theirs follows on from the host's version).
 void StarSlotQueue(const SlotMsg &msg, int from, bool bumped) {
-    if (!(from >= 3 && OwnBagRegion(msg.region))) {
+    if (!(OwnBagRegion(msg.region) && RecordBag(from) != g_bag_player)) {
         g_sync.mine[msg.region][msg.index].live = false;
     }
     NetCommand command;
@@ -3734,7 +3747,7 @@ void TakeOne(const SlotMsg &msg, int from) {
     bool           theirs = false;
     bool           bumped = false;
     // coop-six wave 4 (4g): a later player's record of its own bag: nobody else changes that bag (the group plays none of it), so it is theirs
-    if (star && from >= 3 && OwnBagRegion(r)) {
+    if (star && OwnBagRegion(r) && RecordBag(from) != g_bag_player) {
         StarSlotQueue(msg, from, true);
         std::fflush(stderr);
         return;
@@ -3855,7 +3868,7 @@ bool Receive(const void *data, int size) {
     std::memcpy(&msg, data, sizeof msg);
 
     // (the pair's way: the link's own peer's words; a star joiner's come by StarReceive)
-    if (msg.magic != kSlotMagic || Sender() != WorldsPeer()) {
+    if (msg.magic != kSlotMagic || !PairWord()) {
         return false;
     }
 
@@ -4876,7 +4889,7 @@ void TakeProgress(const Progress &progress) {
     // DC_WORLDS_MUTATE=late_progress_direct (twin): applied at once (or dropped once merged), as before.
     const bool late = MyRole() == LinkRole::Host && from == WorldsPeer() && NetplayCatchLastBlobGone() && !Mutated("late_progress_direct");
 
-    if (MyRole() == LinkRole::None || (!g_state.apart && !late) || from != WorldsPeer()) {
+    if (MyRole() == LinkRole::None || (!g_state.apart && !late) || !PairWord()) {
         return; // only apart; a merge waits until neither copy has anything unacknowledged
     }
 
@@ -5974,7 +5987,7 @@ bool Receive(const void *data, int size) {
     if (StarTake(Sender(), msg)) {
         return true;
     }
-    if (msg.kind == kCharaNow && Sender() == WorldsPeer() && (g_state.apart || g_state.merge_pending) &&
+    if (msg.kind == kCharaNow && PairWord() && (g_state.apart || g_state.merge_pending) &&
         (!g_stats.peer_set || msg.seq > g_stats.peer.seq)) {
         g_stats.peer = msg;
         g_stats.peer_set = true;
@@ -8035,7 +8048,7 @@ bool CoopWorldsReceive(std::uint32_t magic, const void *data, int size) {
         SceneView view;
 
         std::memcpy(&view, data, sizeof view);
-        if (view.kind == kSceneView && Sender() == WorldsPeer()) { // (R3 S9a: the pair row's player's view, by its sender)
+        if (view.kind == kSceneView && PairWord()) { // (R3 S9a: the pair row's player's view, by its way)
             g_scene_in.set = true;
             g_scene_in.view = view;
             g_scene_in.at = std::chrono::steady_clock::now();
@@ -8345,8 +8358,8 @@ bool CoopWorldsMayLink() {
         if (waits) {
             const int busy_player = BusyOutdoors() ? Self() : WorldsPeer();
 
-            std::snprintf(line, sizeof line, "merge waits: player %d is in %s own event %s, apart (town mode %d here): this copy plays the town on its own till it ends",
-                          busy_player, busy_player == 2 ? "her" : "his", where, (int) GameMode);
+            std::snprintf(line, sizeof line, "merge waits: player %d is in its own event %s, apart (town mode %d here): this copy plays the town on its own till it ends",
+                          busy_player, where, (int) GameMode);
         } else {
             std::snprintf(line, sizeof line, "merge waits no longer: no event of hers %s", where);
         }
@@ -13887,10 +13900,12 @@ struct ItemPick {
 
 ItemPick g_item_pick;
 
-// A player linked with this copy on its floor now (players 1 and 2; coop-six6: and players 3-6 with copies of their own in the lockstep).
+// A player linked with this copy on its floor now: its copy in this lockstep (NetplayCopyPlays), players 1-6 alike.
+// class1fix: player 1 and the pair partner were counted always: a pair partner who quit (out of the copies, gone) was still asked by a later
+// player's item scene, which waited on nobody. DC_WORLDS_MUTATE=item_linked_gone (twin): a player gone still counted, as before.
 bool ItemSceneLinked(int player) {
-    // pair: players 1 and 2 are the pair's, always linked here; 3-6 when their copy plays (NetplayCopyPlays)
-    return player >= 1 && player <= coop::kMaxPlayers && (player == 1 || player == NetplayPairPartner() || NetplayCopyPlays(coop::PlayerFromWire(player))) && g_state.up && !g_state.apart;
+    const bool gone = player >= 1 && player <= coop::kMaxPlayers && (NetplayGone() & PlayerBit(player)) != 0 && Mutated("item_linked_gone");
+    return player >= 1 && player <= coop::kMaxPlayers && (gone || NetplayCopyPlays(coop::PlayerFromWire(player))) && g_state.up && !g_state.apart;
 }
 
 // coop-readyscreen: the keys of the one ready check (coop_ready), stepped from the agreed pads on every linked copy alike, for a

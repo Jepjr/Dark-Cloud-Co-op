@@ -4438,9 +4438,10 @@ bool FormationGround(float x, float y, float z, float *ground) {
 // DC_COOP_MUTATE=seat_formation_raw (twin): the formation's own spot, never nudged.
 constexpr float kSeatFormationBack = 20.0f;
 constexpr float kSeatFormationApart = 10.0f;
+constexpr int   kFirstSeatRank = 3; // (an opening line's rank, not a player: 1 the lead, 2 the one beside him, 3 up the walkers behind: OpeningRank)
 
 bool SeatFormationSpot(int walker, const float *lead, float yaw, float *place, int *nudges) {
-    if (walker < 3 || walker > kMaxPlayers) {
+    if (walker < kFirstSeatRank || walker > kMaxPlayers) {
         return false;
     }
     static const float kRight[4] = {-9.0f, 9.0f, -27.0f, 27.0f}; // (his right hand +: walkers 3 to 6)
@@ -4629,7 +4630,7 @@ bool EntranceArrivalSpot(coop::MaybePlayer who, float *place, float *yaw) {
     const ArrivalTrail &t = g_arrival_trail;
     const int           walker = OpeningRank(who); // (R3 S2b slice A; 0 nobody)
 
-    if (walker < 3 || t.key != FloorKey() || t.count <= 0) {
+    if (walker < kFirstSeatRank || t.key != FloorKey() || t.count <= 0) {
         return false;
     }
     const coop::PlayerNum player = who.get(); // (rank 3 up: a player)

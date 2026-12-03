@@ -1426,7 +1426,7 @@ void InventoryApplyGive(int player, const NetCommand &command, std::int64_t tick
     std::printf("coop-inv: player %d's send of item %d from slot %d to player %d at link tick %lld: %s%s; P1 has %d (%d/%d), P2 has %d (%d/%d)\n", player,
                 item, slot, receiver, (long long) tick, why != nullptr ? "refused: " : "sent", why != nullptr ? why : "", Held(p1, item), Carried(p1), p1.num,
                 Held(p2, item), Carried(p2), p2.num);
-    if (receiver > 2) { // coop-sendtarget: a later player's bag
+    if (to != &p1 && to != &p2) { // coop-sendtarget: a bag the line above does not show
         std::printf("coop-inv: player %d has %d of item %d (%d/%d)\n", receiver, Held(*to, item), item, Carried(*to), to->num);
     }
     std::fflush(stdout);
@@ -2026,12 +2026,9 @@ bool SpendRevivePowder(int player) {
     bool       party = &pack == &UserStatus->item_pack;
     int        left = Take(pack, party ? UserStatus->active_item_vol : BagOf(player).active_item_vol, ITEM_REVIVAL_POWDER, party);
 
-    if (player >= 3) {
-        std::printf("coop-inv: P%d spends a Revive Powder from P%d's bag: %s, %d left\n", player, player, left >= 0 ? "spent" : "none", Held(pack, ITEM_REVIVAL_POWDER));
-    } else {
-        std::printf("coop-inv: P%d spends a Revive Powder from %s: %s, %d left\n", player, party ? "the party's pack" : "P2's bag",
-                    left >= 0 ? "spent" : "none", Held(pack, ITEM_REVIVAL_POWDER));
-    }
+    const std::string from = party ? std::string("the party's pack") : "P" + std::to_string(player) + "'s bag"; // (any player's own bag alike)
+
+    std::printf("coop-inv: P%d spends a Revive Powder from %s: %s, %d left\n", player, from.c_str(), left >= 0 ? "spent" : "none", Held(pack, ITEM_REVIVAL_POWDER));
     return left >= 0;
 }
 

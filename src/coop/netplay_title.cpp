@@ -1573,6 +1573,13 @@ int NetplayWorldsPeer() {
     return g_link.peers[0].player.n(); // (named at Open: a joiner's host, a host's first joiner; a pair partner past 2 by coop-stayer36b1)
 }
 
+// class1fix: whether the datagram being read came by the worlds' pair layer's way: the link's own peer (peer 0: a joiner's host, a host's pair
+// partner). A transport fact, not a player rule: a star joiner's words reach the worlds layer by CoopWorldsStarReceive. (Was read as "its player
+// is NetplayWorldsPeer()": the same answer, every peer named and no two alike.)
+bool NetplayDatagramPairWay() {
+    return g_link.cur_peer == 0;
+}
+
 // The host: a worlds message to player p's copy (its peer), false if none.
 bool NetplaySendToPlayer(coop::MaybePlayer player, const void *data, std::size_t size) {
     // (coop-six wave 4, the host-less group H3: a joiner's player 1 is its peer 0, the host: its leader's progress and acknowledgements to it)

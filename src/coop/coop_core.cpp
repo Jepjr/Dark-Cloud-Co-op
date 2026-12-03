@@ -434,7 +434,7 @@ int TestEnvInt(const char *name, int fallback) {
 
 int TestJoinerPlayer() {
     static const int seat = TestEnvInt("DC_NETPLAY_TEST_SEAT", 0);
-    return seat >= 3 && seat <= coop::kMaxPlayers ? seat : 2;
+    return seat >= 2 && seat <= coop::kMaxPlayers ? seat : 2; // (a joiner's seat 2-6; unset: 2)
 }
 
 int TestSeatOf(int named) {

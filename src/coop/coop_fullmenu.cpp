@@ -1622,7 +1622,7 @@ void TrySecondOpen() {
     bool down = DownOf(coop::PlayerFromWire(other)); // (G2 round 3: coop_player's one rule, the resident's down or its body's)
 
     if (g_second.live || g_second.first_closed || (pressed & kInputTriangle) == 0 || coop::LinkPlayer().none() || Mutated("menuboth_off") ||
-        down || PausePlayer(other) || (other == 2 && !CurBody().visible) || g_full.ticks < 30 || MenuMapJumpMode > 0) {
+        down || PausePlayer(other) || (other != 1 && !CurBody().visible) || g_full.ticks < 30 || MenuMapJumpMode > 0) {
         return;
     }
 
