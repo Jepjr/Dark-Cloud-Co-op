@@ -12175,6 +12175,13 @@ static bool CoopTownLocalIsNot(int player) {
     return local != 0 && local != player;
 }
 
+static bool g_door_fade_clears = false; // coop-leaveblack: the leaver's fade, not yet cleared on this copy, which stays
+COOP_LOCAL(g_door_fade_clears, "this copy's drawing: what it drew and how (presentation)");
+
+void CoopTownDoorFadeStays() {
+    g_door_fade_clears = !Mutated("door_fade_end_shown");
+}
+
 int CoopTownDoorFadeHiddenTake() {
     const int frames = g_door_fade_hidden;
 
@@ -12185,20 +12192,25 @@ int CoopTownDoorFadeHiddenTake() {
 bool CoopTownRoomFadeHiddenBegin() {
     // coop-pt1106-batch: a door opening together is its leaver's: its fade out of sight on the other's copy (they walk on).
     // DC_COOP_MUTATE=door_fade_shown (twin): on both screens.
-    if (const int leaver = CoopWorldsDoorWindowBy(); leaver != 0 && CoopTownLocalIsNot(leaver) && !Mutated("door_fade_shown")) {
+    float colour[4] = {};
+
+    ::EdGetFadeColor(colour);
+    // coop-leaveblack: and after the split till it has cleared, as an event's fade below: the stayer's one-frame fade in starts from the fade's
+    // full black, so its first frame was black. DC_COOP_MUTATE=door_fade_end_shown (twin): shown from the split on, as before.
+    g_door_fade_clears = g_door_fade_clears && colour[3] > 0.0f;
+    const int  leaver = CoopWorldsDoorWindowBy();
+    const bool opens = leaver != 0 && CoopTownLocalIsNot(leaver);
+    if ((opens || g_door_fade_clears) && !Mutated("door_fade_shown")) {
         if (g_talk_hidden == gfx::kNullTexture) {
             g_talk_hidden = gfx::CreateRenderTarget(640, 480, true);
         }
         g_talk_previous = gfx::CurrentRenderTarget();
         gfx::SetRenderTarget(g_talk_hidden);
-        g_door_fade_hidden++;
+        g_door_fade_hidden += opens ? 1 : 0;
         return true;
     }
 
     static bool hers = false;
-    float       colour[4] = {};
-
-    ::EdGetFadeColor(colour);
     // coop-pt1108b: his event's fade beside her talk is his, till it has cleared
     static bool his = false;
 

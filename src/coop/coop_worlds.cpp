@@ -10054,6 +10054,9 @@ bool CoopWorldsLeaveBuildingBy(int player) {
 
     SplitTo(to, -1, stays, player); // (the other's place, the building, from Here() before this copy counts as out)
     g_leaving_building = !stays;
+    if (stays) {
+        CoopTownDoorFadeStays(); // coop-leaveblack
+    }
 
     // Player 2's copy staying inside: its player is hers now and stands where she stood.
     if (stays && StarStayedNow()) {

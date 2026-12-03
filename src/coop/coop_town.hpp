@@ -428,6 +428,7 @@ bool CoopTownOwnEventHiddenBegin(bool windows);
 bool CoopTownEventFadeLeftHiddenBegin();
 // coop-pt1106-batch: the frames a door opening together had its fade drawn out of sight on this copy, since last asked.
 int  CoopTownDoorFadeHiddenTake();
+void CoopTownDoorFadeStays(); // coop-leaveblack: another player left the room, this copy stays: their fade out of sight till it has cleared
 void CoopTownTownTalkTick();
 
 // Player 2's copy: the eye of the last frame drawn from her own camera and its height over her feet (DC_GROUND_TRACE).
