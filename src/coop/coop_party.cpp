@@ -3270,7 +3270,7 @@ void CoopDrawShadow() {
     CoopPerfScope   perf(kCoopPerfDraw); // coop: perf
     coop::BodyScope two(coop::StepBesideSlot()); // (R3 lane D, Jep 11-28: the pair body's shadow, as DrawEachBody draws it first; R3 S11: its step's)
     // (R3 S11: the game's player: the game draws its shadow, its slot not read)
-    if (coop::ScopeIsResident() || !CurBody().visible || BtActStatus.shadow_visible == 0 || (coop::ActorLocalIndex() == 0 && coop::OtherBeyondClip()) ||
+    if (coop::ScopeIsResident() || !CurBody().visible || BtActStatus.shadow_visible == 0 || coop::SceneHidesBodies() || (coop::ActorLocalIndex() == 0 && coop::OtherBeyondClip()) ||
         coop::EntrancePartnerHidden() || coop::SpotBodyHidden(coop::BodyPlayerNo().n())) { // coop-pt1109b: past the draw distance; coop-entrance2: before her beam; coop-v03pt2-g16: her Xiao stand-in in her place
         return;
     }
@@ -3446,6 +3446,9 @@ static void DrawOneBody(bool shared, int *drawn) {
 
     // coop-menutpose: her stay waiting under her menu draws her body where she stood (apart it is otherwise neither stepped nor drawn)
     if ((!CurBody().visible && !CoopWorldsStayKeepsBody()) || coop::EntrancePartnerHidden()) { // coop-entrance2: not drawn before her beam
+        return;
+    }
+    if (coop::SceneHidesBodies()) {
         return;
     }
     if (coop::SpotBodyHidden(coop::BodyPlayerNo().n())) { // coop-v03pt2-g16: her Xiao stand-in jumps Xiao's gap in her place (body, weapon, shadow hidden)

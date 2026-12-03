@@ -63,6 +63,9 @@ void         CameraScrambleTick(long long tick); // the test hook DC_COOP_TEST_C
 // The floor's opening event (system script 100, Toan arriving) while the cameras are independent: the
 // partner is put on the floor and stands through it, so the partner's copy can show it arriving.
 bool FloorIntro();
+
+// coop-b2scene: a floor's opening scene has the player out of its shot: everyone beside him is too.
+bool SceneHidesBodies();
 // coop-entrance: a floor entrance's own spot for a walker after the lead (2, 3), in the lead's frame: right of him, along his
 // way (+ before him), her facing turned from his (radians). nullptr: none for that dungeon (the side table, or the cave's trail).
 // coop-entrance2 (Jep 11-12): own, the walker's entrance starts at the lead's own (his place, its own arrival motion: as retail

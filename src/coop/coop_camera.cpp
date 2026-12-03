@@ -766,6 +766,12 @@ bool FloorIntro() {
     return IndependentCameras() && BtEventMode != 0 && BtEventInfo.running_script_no == 100 && !CoopWorldsArrivalPlaysScene();
 }
 
+// coop-b2scene (Jep's 12-03 playtest: Xiao's back over floor 2's cat): a floor's opening scene that takes the player out of its shot (it looks
+// from where he stands) takes everyone beside him out of it. DC_COOP_MUTATE=scene_body_drawn (twin): drawn, as before.
+bool SceneHidesBodies() {
+    return BtEventMode != 0 && EdEventInfo.player_draw == 0 && !FloorIntro() && CoopWorldsPartnerStandsInScene() && !CoopMutate("scene_body_drawn");
+}
+
 // The partner's own arrival on the floor: the opening loads the player's from its character's pack in
 // dun/d0N/stair_mos (motion 100, coming down the stairs, in motion set 3), and the partner loads its
 // own the same way into its arena. Wise Owl Forest has them for Toan, Xiao and Goro; elsewhere, or for
@@ -2890,6 +2896,7 @@ struct ArrivalTrail {
     int           recording = -1000; // the floor of the arrival under way, -1000 none
     int           half = 0;          // coop-backmerge: the floor's half it was made in (BtUraDongeon)
     int           count = 0;
+    bool          scene = false;     // coop-b2scene: it ended in a scene the arrival plays, which plays still
     float         end[3] = {};
     float         end_yaw = 0.0f;
     int           reset_angle = 0;  // coop-arrivalcam: the script's camera reset at its end (EdEventInfo.reset_camera_angle)
@@ -2899,6 +2906,15 @@ struct ArrivalTrail {
 
 ArrivalTrail g_arrival_trail;
 COOP_SHARED(g_arrival_trail);
+
+// coop-b2scene (Jep's 12-03 playtest: floor 2's cat scene "slightly different" on player 2's screen): an arrival's walk-in is over where
+// the scene it plays begins. The record went on through the scene (900 ticks of it), so a walker in its window walked the scene's way as
+// its walk-in, its screen drawing the scene's camera moved to its spot and late by its lag (7 aside, her own back over the cat), and a
+// later arrival was played the scene's shots again. Every screen shows the scene from its own camera now; a walker still on the stairs
+// walks on to its spot beside the lead. DC_COOP_MUTATE=walk_through_scene (twin): the record and the walk through it, as before.
+bool ArrivalInScene() {
+    return CoopWorldsArrivalPlaysScene() && !CoopMutate("walk_through_scene");
+}
 
 struct ArrivalWalk {
     coop::MaybePlayer player; // the arriver (any of 1-6) while its arrival plays, nobody none
@@ -3194,6 +3210,32 @@ bool EntranceTogether() {
     return g_together == FloorKey();
 }
 
+// coop-b2scene: the scene an arrival played is over and play starts: everyone stands by the game's player as they stood as it began (it moved
+// him), each one's camera started again from his, which the script's end leaves behind him (StepPartnerCamera, as an opening's end). One still walking in stands at its own end (ArrivalStand).
+static void ArrivalSceneEnd(const float *from, float from_yaw) {
+    const ArrivalTrail &t = g_arrival_trail;
+    const float         turn = t.end_yaw - from_yaw;
+    const float         c = cosf(turn), s = sinf(turn);
+
+    for (const coop::PlayerNum player : coop::Players()) {
+        BodyScope body(player.slot());
+
+        if (ScopeIsResident() || !CurBody().visible || CurBody().chara == nullptr || CurBody().down != 0 || g_arrival_walk.player == player) {
+            continue;
+        }
+        CurCamera().ready = false;
+        const float   dx = CurBody().pos[0] - from[0], dz = CurBody().pos[2] - from[2];
+        sceVu0FVECTOR at = {t.end[0] + dx * c + dz * s, t.end[1], t.end[2] - dx * s + dz * c, 1.0f};
+
+        if (!PathClear(t.end, at)) {
+            continue; // (no room there now: where it stood)
+        }
+        sceVu0CopyVector(CurBody().pos, at);
+        CurBody().chara->frame->SetPosition(CurBody().pos);
+        CurBody().chara->frame->SetRotation(0.0f, t.end_yaw, 0.0f);
+    }
+}
+
 void ArrivalTrailTick() {
     if (CoopWorldsWalkJoinLatched() || EntranceWalkOn()) {
         g_entrance_local_window = EntranceWindowMark();
@@ -3202,7 +3244,8 @@ void ArrivalTrailTick() {
     MoonShownTick();
     ArrivalTrail &t = g_arrival_trail;
     const bool    intro = BtEventMode != 0 && BtEventInfo.running_script_no == 100 && mode == GAME_MODE_DUNGEON && UserStatus != nullptr &&
-                       CharaFrame != nullptr && CharaMain.frame != nullptr && (g_arrival_walk.player.none() || g_arrival_walk.entrance);
+                       CharaFrame != nullptr && CharaMain.frame != nullptr && (g_arrival_walk.player.none() || g_arrival_walk.entrance) &&
+                       !ArrivalInScene() && !(t.scene && t.key == FloorKey());
     // (coop-entrwin: a walker's own entrance plays the lead's walk-in as it is recorded, behind it: the record goes on.)
 
     if (intro) {
@@ -3273,7 +3316,26 @@ void ArrivalTrailTick() {
         t.reset_yaw = EdEventInfo.reset_camera_yaw;
         return;
     }
-    if (t.recording != -1000 && BtEventMode == 0 && CharaFrame != nullptr) {
+    const bool scene = BtEventMode != 0 && ArrivalInScene();
+
+    if (t.scene && BtEventMode != 0) { // (the camera's reset is the script's end's, after the scene)
+        t.reset_angle = EdEventInfo.reset_camera_angle;
+        t.reset_yaw = EdEventInfo.reset_camera_yaw;
+    }
+    if (t.scene && BtEventMode == 0 && CharaFrame != nullptr) {
+        const float   from[3] = {t.end[0], t.end[1], t.end[2]};
+        const float   from_yaw = t.end_yaw;
+        sceVu0FVECTOR rotation;
+
+        CharaFrame->GetRotation(rotation);
+        std::copy(CharaMain.pos, CharaMain.pos + 3, t.end);
+        t.end_yaw = rotation[1];
+        t.scene = false;
+        if (t.key == FloorKey()) {
+            ArrivalSceneEnd(from, from_yaw);
+        }
+    }
+    if (t.recording != -1000 && (BtEventMode == 0 || scene) && CharaFrame != nullptr) {
         sceVu0FVECTOR rotation;
 
         CharaFrame->GetRotation(rotation);
@@ -3283,6 +3345,13 @@ void ArrivalTrailTick() {
         t.end[1] = CharaMain.pos[1];
         t.end[2] = CharaMain.pos[2];
         t.end_yaw = rotation[1];
+        if (scene && t.count > 0) { // (where the walk-in was drawn: a scene's node may carry the player, CharaMain.pos is its own then)
+            const ArrivalSample &last = t.samples[t.count - 1];
+
+            std::copy(last.place, last.place + 3, t.end);
+            t.end_yaw = last.yaw;
+            t.scene = true;
+        }
         std::fprintf(stderr, "coop: arrival recorded on floor %d: %d ticks, from (%.0f %.0f %.0f) to (%.0f %.0f %.0f)\n", (t.key & 255) + 1, t.count,
                      t.samples[0].place[0], t.samples[0].place[1], t.samples[0].place[2], t.end[0], t.end[1], t.end[2]);
     }
@@ -3403,7 +3472,7 @@ void ArrivalWalkStart(coop::MaybePlayer who, bool cut, int from) {
 int ArrivalOwnShown() {
     const ArrivalTrail &t = g_arrival_trail;
 
-    return t.recording == FloorKey() ? t.count : 0;
+    return t.recording == FloorKey() || (t.scene && t.key == FloorKey()) ? t.count : 0;
 }
 
 bool ArrivalWalkCut() {
@@ -3443,7 +3512,8 @@ void EntranceWalkStart(coop::MaybePlayer who, int walker, int gap, coop::MaybePl
     const int           key = FloorKey();
     const bool          recording = t.recording == key;
 
-    if (mode != GAME_MODE_DUNGEON || (t.key != key && !recording) || t.count <= 0 || who.none() || WalkerRefused(who.get())) {
+    // (coop-b2scene: nor once the walk-in has gone into a scene: it stands beside the lead through it)
+    if (mode != GAME_MODE_DUNGEON || (t.key != key && !recording) || t.count <= 0 || who.none() || WalkerRefused(who.get()) || ArrivalInScene()) {
         std::fprintf(stderr, "coop: entrance walk: none for player %d (no walk-in of this floor recorded: here %d, recorded %d, recording %d)\n", who.n(), key,
                      t.key, t.recording);
         if (t.key == key && who.has() && !WalkerRefused(who.get())) {
@@ -4186,7 +4256,7 @@ bool ArrivalWalkView(float *eye, float *ref) {
     const ArrivalTrail &t = g_arrival_trail;
     const ArrivalWalk  &w = g_arrival_walk;
 
-    if (w.player.none() || w.player != coop::LinkPlayer() || t.count <= 0 || NetplayMutated("arrival_follow_cam")) {
+    if (w.player.none() || w.player != coop::LinkPlayer() || t.count <= 0 || NetplayMutated("arrival_follow_cam") || ArrivalInScene()) { // (a scene: its own camera)
         return false;
     }
     const ArrivalSample &s = t.samples[WalkAt()];
