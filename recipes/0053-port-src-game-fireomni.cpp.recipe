@@ -2,7 +2,7 @@
 target port/src/game/fireomni.cpp
 base port/src/game/fireomni.cpp
 from c52b236826e9eecec4378c240f27df445634fed0
-to 88c6d4afb1ca5398ed1625fbd723f1b2b3414106
+to 05859a8581fcac61d3ed3e5c31d3a0a99242600e
 @@ -5,0 +6,1
 +#include <cstdio>
 @@ -6,0 +8,1
@@ -10,13 +10,16 @@ to 88c6d4afb1ca5398ed1625fbd723f1b2b3414106
 @@ -8,0 +11,2
 +#include "coop/netplay_test.hpp" // coop: netplay
 +#include "coop/coop_town.hpp"    // coop-lampglow: the view this copy draws
-@@ -15,0 +20,2
+@@ -15,0 +20,5
 +const char *TestEnv(const char *name); // coop: netplay (coop/coop_core.cpp)
++namespace coop {
++bool Mutated(const char *feature); // coop: the twins' switch (coop/coop_core.cpp)
++}
 +
-@@ -19,0 +26,2
+@@ -19,0 +29,2
 +void ShimmerColumns(int &left, int &right, int *top); // pt4-p3smear (runeffect.cpp)
 +
-@@ -100,0 +109,10
+@@ -100,0 +112,10
 +    // coop: netplay
 +    // DC_TEST_FIRE_DRAWS=count says how many flickers have been drawn at the first and every 300th; =skip draws no
 +    // fire, as a copy that skips drawing would (drawrand.ps1).
@@ -27,23 +30,42 @@ to 88c6d4afb1ca5398ed1625fbd723f1b2b3414106
 +        return;
 +    }
 +
-@@ -114,0 +133,3
+@@ -114,0 +136,3
 +    // coop-lampglow: the halo is brought toward the eye of the view this copy draws (her own camera on her copy), not the
 +    // game's camera it is handed (coop_town.cpp CoopTownFireBack).
 +    CoopTownFireBack(camera_direction);
-@@ -135,0 +157,2
+@@ -135,0 +160,2
 +        // coop-drawrng: retail reseeds the generator here and leaves it reseeded; the floor and town draws take the draw
 +        // stream (coop_camera.cpp DrawRngEnter), so the reseed never reaches the next tick.
-@@ -142,0 +166,4
+@@ -142,0 +169,4
 +        if (fire_test != nullptr && (++flickers_drawn == 1 || flickers_drawn % 300 == 0)) {
 +            std::fprintf(stderr, "fire: %ld flickers drawn\n", flickers_drawn);
 +        }
 +
-@@ -151,0 +179,1
+@@ -151,0 +182,1
 +            CoopTownFireNoted(world, camera_direction); // coop-lampglow's test hook (DC_COOP_TEST_LAMPGLOW)
-@@ -201,2 +229,14
+@@ -201,2 +232,33
 - 1a8467d5e6edbc7a
 - 0545a32b75876deb
++    // coop-torchbar (Jep's 12-03 playtest: a black bar across player 2's 8:9 pane by a torch, and Xiao's outline torn): the shimmer is
++    // laid in the blender, 640 columns by SCREEN_HALF_HEIGHT rows (two of the view's each), so it is cut to that about its middle first. A
++    // pane taller than 4:3 shows more rows, and those past the blender's last came back black. Then the view's edge cuts it, and the fade
++    // (alpha01) stays laid over the whole of it: fitted to the part in view, as retail has it, a torch beside the view shimmered at full
++    // strength in the middle of that part. DC_COOP_MUTATE=shimmer_past_blender (twin): neither, as before.
++    const bool as_before = coop::Mutated("shimmer_past_blender");
++
++    if (!as_before && width > 639) {
++        x += (width - 639) / 2;
++        width = 639;
++    }
++
++    if (!as_before && height > SCREEN_HALF_HEIGHT) {
++        y += height - SCREEN_HALF_HEIGHT;
++        height = SCREEN_HALF_HEIGHT;
++    }
++
++    const CRect_i_ whole(x, y, width, height);
++
 +    // pt4-p3smear: bounded by the view's visible columns and first row, not the PS2 frame's 0 to 639 and row 0 (runeffect.cpp
 +    // ShimmerColumns)
 +    int first_column = 0;
@@ -58,14 +80,14 @@ to 88c6d4afb1ca5398ed1625fbd723f1b2b3414106
 +    if (x < first_column && x + width > first_column) {
 +        width = x + width - first_column;
 +        x = first_column;
-@@ -205,3 +245,3
+@@ -205,3 +267,3
 - b9af176e3cad266a
 - edda178d2077cb52
 - 43669f495e2bf27e
 +    if (y < first_row + 1) {
 +        height += (y - first_row) >> 1;
 +        y = first_row;
-@@ -210,3 +250,6
+@@ -210,3 +272,6
 - 72d3b7c1deebe563
 - 93fefbfa0c89db29
 - 51b8cb1409eae612
@@ -75,3 +97,8 @@ to 88c6d4afb1ca5398ed1625fbd723f1b2b3414106
 +    if (width > 639) {
 +        x += (width - 639) / 2;
 +        width = 639;
+@@ -214,0 +280,1
++    const CRect_i_ fade = as_before ? CRect_i_(0, 0, width, height) : CRect_i_(whole.x - x, (whole.y - y) / 2, whole.width, whole.height);
+@@ -216,1 +282,1
+- 6c5aa20c963747e9
++    blendTextuerTest(Vif1Packet, blend.TBP0, blend.TBW, blend.PSM, CRect_i_(x, y >> 1, width, height), TexManager.GetTexture("alpha01", -1), fade, CRect_i_(0, 0, 64, 64), top_left[2] >> 4, raster_phase);

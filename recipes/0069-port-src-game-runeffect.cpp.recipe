@@ -2,7 +2,7 @@
 target port/src/game/runeffect.cpp
 base port/src/game/runeffect.cpp
 from fbbda9ee6b01b710eb323f5dffe2fe3558a4e85b
-to c0e2d70e6a9b754ca23ad1336c9917f8eb1cd620
+to f2faefaac28919bbb44445a557bf5ca069859509
 @@ -9,0 +10,1
 +#include <cstdio>
 @@ -20,0 +22,5
@@ -43,14 +43,15 @@ to c0e2d70e6a9b754ca23ad1336c9917f8eb1cd620
 +            const int left = std::max((source.x << 4) + offset, first_column * 16);
 +            const int right = std::min(offset + ((source.x + source.width) << 4), last_column * 16);
 +            squeezed += 2 * (right - left) < 16 * source.width ? 1 : 0;
-@@ -247,0 +279,10
+@@ -247,0 +279,11
 +        // pt4-p3smear test hook (DC_TEST_FIRE_RASTER=1): each shimmer's columns, the view's, and its strips that sampled under half
 +        // their width (the smear)
-+        if (static const bool trace = TestEnv("DC_TEST_FIRE_RASTER") != nullptr; trace) {
-+            std::fprintf(stderr, "fire-raster: columns %d..%d of the view's %d..%d, %s, strips %zu squeezed %d\n", source.x,
++        if (TestEnv("DC_TEST_FIRE_RASTER") != nullptr) { // (no static: a saved state put back has its own)
++            std::fprintf(stderr, "fire-raster: columns %d..%d of the view's %d..%d, %s, strips %zu squeezed %d, faded over %d..%d\n", source.x,
 +                         source.x + source.width, view_left, view_right,
 +                         source.x + source.width <= view_left || source.x >= view_right ? "out of the view"
 +                         : source.x < 0 || source.x + source.width > 640                    ? "past the frame"
 +                                                                                             : "in the frame",
-+                         strips.size() / 4, squeezed);
++                         strips.size() / 4, squeezed, source.x + texture_destination.x,
++                         source.x + texture_destination.x + texture_destination.width);
 +        }
