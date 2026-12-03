@@ -3710,6 +3710,15 @@ void ArrivalWalkPlayerOne() {
     if (w.player != coop::kHost || CharaFrame == nullptr || t.count <= 0 || EntranceWalkByPartner()) {
         return;
     }
+    // coop-pairstarload (S7d's entrance table, switch on: his load 9.0 s against 4.4 s): the globals are player 1's walker only while he is
+    // the game's player on this copy. A group without him plays its leader's player in them (GroupResidentTick); its H5 join's walk started
+    // on J's tick, one before the leader's scene took him in as its walker (the handover, armed a tick after the schedule's change), and that
+    // one tick put her game player on his walk's start and her stairs motion back to its first frame (WalkMotionHeld): her floor's scene
+    // played its walk-in again (640 ticks against 359), both players held 4.7 s more, his walk on the longer record 966 ticks.
+    // DC_COOP_MUTATE=walker_one_any_resident (twin): his walk in the globals whoever's they are, as before.
+    if (ResidentPlayer() != 1 && !CoopMutate("walker_one_any_resident")) {
+        return;
+    }
     const ArrivalSample &s = t.samples[WalkAt()];
     sceVu0FVECTOR        place;
 
