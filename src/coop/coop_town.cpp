@@ -14328,17 +14328,21 @@ void OwnTownView(float (*view)[4], float *eye, bool walking) {
 
     // coop-pt1106-batch: her own town event outdoors (Norune's fishing board): the event's camera on her copy, his own (the town's
     // MainCamera, following him on through it) on his. DC_COOP_MUTATE=roomevent_shown (twin): the event's camera on both.
-    if (const int reader = OwnTownEventOfFrame(); reader == 2 && NetplayHasPlayer() && !Mutated("roomevent_shown")) { // (coop-pt1111b: its last frame too)
-        if (coop::LinkPlayer().n() == reader) { // (the reader's copy: hers)
+    // (Any joiner's own event, and every other joiner's copy its own camera, below. It was player 2's event alone: player 3-6's put its camera on
+    // the host's screen; and the host's camera was on every other copy, so on player 3's. DC_COOP_MUTATE=own_event_his_view (twin): so again.)
+    if (const int reader = OwnTownEventOfFrame(); reader >= 2 && NetplayHasPlayer() && !Mutated("roomevent_shown")) { // (coop-pt1111b: its last frame too)
+        if (coop::LinkPlayer().n() == reader) { // (the reader's copy: its own)
             g_room_event.view = "event";
             return;
         }
-        g_room_event.view = "his";
-        g_town_view.active = true;
-        HoldDrawRng();
-        MainCamera.GetCameraMatrix(view);
-        MainCamera.GetPos(eye);
-        return;
+        if (coop::LinkPlayer().host() || Mutated("own_event_his_view")) {
+            g_room_event.view = "his";
+            g_town_view.active = true;
+            HoldDrawRng();
+            MainCamera.GetCameraMatrix(view);
+            MainCamera.GetPos(eye);
+            return;
+        }
     }
 
     // coop-roomevent: her room event plays through the game's event camera on her copy; his copy keeps his own camera (the
