@@ -527,7 +527,7 @@ std::uint8_t OwnOptionBits() {
 
     return (std::uint8_t) ((config.element_quick_select || quick ? kOptQuickSelect : 0) | (config.swap_keeps_lock_on ? kOptKeepsLock : 0) |
                            (config.qte_always_win ? kOptQteWin : 0) | (config.chara_quick_select ? kOptCharaQuick : 0) |
-                           (config.options.fast_messages ? kOptFastMessages : 0));
+                           (config.options.fast_messages ? kOptFastMessages : 0) | kOptInGame);
 }
 
 // coop-settings (Jep's option C, 11-17): this copy's own options (Clock, Dungeon Map, Enemy and Party Damage, and the other
@@ -3547,8 +3547,9 @@ bool NetplayCopyPlays(coop::MaybePlayer player) {
 }
 
 // pt4-sendlist (Jep's playtest 4 #9: player 1 apart from the joiners' group could send to player 2 alone, the joiners to everyone): player is
-// in this game wherever it plays, on every copy alike: its copy in this lockstep, or a player of this link (its profile name, every copy's by
-// kCmdProfileName and the state set; the host, player 1; this copy's own and its link's other end; the host's joiners apart, and the host-less group it relays) not gone (MembersGone: a quit, a leave or
+// in this game wherever it plays, on every copy alike: its copy in this lockstep, or a player of this link (its own options' row, every copy's by
+// kCmdOwnOptions and the state set: it was its profile name, which a player without a profile never sends, so one apart had no party row and no
+// place in the send list: DC_NETPLAY_MUTATE=in_game_by_name (twin), as before; the host, player 1; this copy's own and its link's other end; the host's joiners apart, and the host-less group it relays) not gone (MembersGone: a quit, a leave or
 // a drop, on its tick on every copy). A player apart, in a group of its own, is in it. Was read as "in this copy's lockstep" (NetplayCopyPlays).
 bool NetplayPlayerInGame(coop::MaybePlayer player) {
     if (player.none()) {
@@ -3559,7 +3560,8 @@ bool NetplayPlayerInGame(coop::MaybePlayer player) {
     }
     return (MembersGone() & CopyBit(player.get())) == 0 && (player == coop::kHost || player == g_link.player || player == g_link.peers[0].player ||
                                                        ((NetplayApartFromHost() | g_link.hostless) & CopyBit(player.get())) != 0 ||
-                                                       g_player_names[player.get().slot()][0] != '\0');
+                                                       (NetplayMutated("in_game_by_name") ? g_player_names[player.get().slot()][0] != '\0'
+                                                                                           : (g_player_options[player.get().slot()] & kOptInGame) != 0));
 }
 
 std::int32_t NetplayPlayerSteer(int player) {

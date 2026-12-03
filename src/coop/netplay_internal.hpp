@@ -343,6 +343,7 @@ constexpr std::uint8_t kOptQteWin = 4;
 // steps on every copy, so every copy reads its talker's row: CoopMessagesFastFor); the windows every player shares (a scene's, an
 // event's) run at player 1's (CoopSharedMessagesFast). Before, Message Speed was a shared key: player 1's for every window.
 constexpr std::uint8_t kOptFastMessages = 16;
+constexpr std::uint8_t kOptInGame = 128; // always in a player's row once their copy sent it: the player came into this game (NetplayPlayerInGame)
 extern std::uint8_t           g_player_options[coop::kMaxPlayers];
 extern std::int64_t           g_own_options_sent;
 extern char                   g_player_names[coop::kMaxPlayers][17];
