@@ -1011,8 +1011,14 @@ int SendReceiver(int sender) {
 // goes to its world (kWhatGive), which puts it, as a revive from apart does; this copy's view of its bag is not written. Before, the send wrote
 // that view, which the apart slot sync carries for players 1 and 2 alone (a later player's bag only from its own copy): player 1's send to
 // player 3 apart never reached player 3. DC_COOP_MUTATE=give_elsewhere_mirror (twin): written here, as before.
+// pt6c-send (Jep's playtest 6c: player 1's Repair Powder sent to player 2 apart never reached her): this copy's own player is OwnPlayer, kept
+// through the split; LinkPlayer is nobody apart (the link down), so on player 2's copy apart its own player read as elsewhere and the give
+// that came to it (InventoryGiveHeard) was left to "its own world": no copy put it. Every receiver 2-6 apart, and a full bag's send back.
+// DC_COOP_MUTATE=give_link_player (twin): LinkPlayer, as before.
 bool Elsewhere(int player) {
-    return (NetplayLinkUp() || CoopWorldsApart()) && coop::LinkPlayer() != coop::PlayerFromWire(player) && !NetplayCopyPlays(coop::PlayerFromWire(player)) && !NetplaySeatInSession(coop::PlayerFromWire(player)) &&
+    const coop::MaybePlayer own = Mutated("give_link_player") ? coop::LinkPlayer() : coop::OwnPlayer();
+
+    return (NetplayLinkUp() || CoopWorldsApart()) && own != coop::PlayerFromWire(player) && !NetplayCopyPlays(coop::PlayerFromWire(player)) && !NetplaySeatInSession(coop::PlayerFromWire(player)) &&
            !Mutated("give_elsewhere_mirror");
 }
 
