@@ -101,6 +101,13 @@ void Draw();
 // coop-lobbycards2 test hook (DC_LOBBY_TEST_WELLS): a Multi-player submenu row drawn this frame (title_mpmenu.cpp TitleMpDraw), by
 // its row; kept while the lobby is up, said against the card wells by its next Draw.
 void TitleRowDrawn(int row);
+// coop-lobbycards3 test hook (DC_LOBBY_TEST_WELLS): the card sheets' view (coop_lobby_models.cpp DemoDraw, DC_LOBBY_MODELS_DEMO=lobby)
+// draws its wells this frame, where the lobby's are: the submenu rows drawn after them (TitleRowDrawn), the frame before's said
+// against them here, once a change.
+void DemoWellsDrawn();
+// coop-lobbycards3 test hook (DC_LOBBY_TEST_WELLS): the title's pointing hand drawn this frame at (x, y), 32 square (title_mpmenu.cpp TitleMpHand), said
+// with the card sheets' rows.
+void TitleHandDrawn(int x, int y);
 // coop-pt3models test hook (DC_LOBBY_TEST_GHOST, coop_lobby.cpp): after each frame, outside it (CoopWorldsAfterFrame).
 void TestGhostAfterFrame();
 

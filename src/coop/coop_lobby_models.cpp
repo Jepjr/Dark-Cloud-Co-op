@@ -1,5 +1,6 @@
 #include "coop/game_ns.hpp"
 #include "coop/coop_lobby_models.hpp"
+#include "coop/coop_lobby.hpp" // coop-lobbycards3: DemoWellsDrawn (test hook)
 
 #include <libvu0.h>
 
@@ -205,7 +206,7 @@ HeroShot g_hero[6] = {
 COOP_LOCAL(g_hero, "this copy's lobby models (presentation)");
 
 // coop-lobbycards2 (Jep's 12-03 picks from the card sheets, debug\scratch\lobby-anims\report.md: each card's letter there, A the card
-// before): Toan A; Xiao A or E; Goro A; Ruby A, D or E; Ungaga E; Osmond A, C or F. A member with more than one has one picked at
+// before): Toan A; Xiao A or E; Goro A; Ruby A, D or E; Ungaga G; Osmond A, C or F. A member with more than one has one picked at
 // random each time the lobby opens, on this copy alone (its own generator: no game random, nothing sent: a card is presentation).
 // Each card as the sheet's still drew it (that still's dev looks: HERO, PACK, SHOT): its story scene's model shown whole where it came
 // from one, the body (its dungeon model) otherwise.
@@ -225,8 +226,9 @@ const std::vector<Card> kCards[kMembers] = {
      {'D', {0, 0.5f, 0.524f, -0.2f, 0.0698f, 11, nullptr, 0.0f, "gedit/e03/chara/e228c05a.chr", -1, true, "neck", 0.28f, -0.04f}},
      // E: her stretch up (e223c05a, motion 4)
      {'E', {0, 0.5f, 0.524f, -0.2f, 0.0698f, 4, nullptr, 0.0f, "gedit/e03/chara/e223c05a.chr", -1, true, "neck", 0.32f, -0.08f}}},
-    // Ungaga E: his charge loop (dungeon motion 14), the staff across his shoulders, from the front, a little below
-    {{'E', {0, 0.5f, 0.0f, -0.15f, 0.0698f, 14, nullptr, 0.0f, nullptr, -1, false, "jnt3_1", 0.45f, -0.12f}}},
+    // Ungaga G (Jep 12-03: G, not E): his signature pose loop with his club (e323_2c10a, motion 9), the scene model shown whole, 25
+    // degrees to his left, a little below, waist up
+    {{'G', {0, 0.5f, -0.436f, -0.15f, 0.0698f, 9, nullptr, 0.0f, "gedit/e04/chara/e323_2c10a.chr", -1, true, "jnt3_1", 0.38f, -0.12f}}},
     {{'A', g_hero[5]},
      // (shown whole, his gun in the scene model's hand as the stills drew it; the shot's sizes as the stills', x the scene model's
      // height over his body's, which frames them (13.9 and 13.3 of 20.1: the body's propeller))
@@ -3674,14 +3676,20 @@ bool SheetDraw(int fade) {
     return true;
 }
 
-void DemoDraw(int fade) {
+// coop-lobbycards3 (Jep 12-03, after the card sheets: "You can still see the multiplayer menu over Goro's portrait"): the title's
+// Multi-player submenu drew its rows after the demo's wells (TitleMpDraw drew the demo first), so HOST and JOIN lay over the third
+// well, Goro's, in every still and sheet; the real lobby (host, guest, in game) covers the menu with its own screen. Now a demo that
+// drew says so and the submenu draws no rows under it, nor the title its hand (TitleMpCovered), as under the lobby.
+// DC_LOBBY_MODELS_MUTATE=demo_under_rows (twin): the rows and the hand drawn over the wells, as before.
+bool DemoDraw(int fade) {
     static const char *mode = TestEnv("DC_LOBBY_MODELS_DEMO");
+    static const bool  under_rows = TestEnvIs("DC_LOBBY_MODELS_MUTATE", "demo_under_rows");
 
     if (SheetDraw(fade)) {
-        return;
+        return !under_rows;
     }
     if (mode == nullptr || mode[0] == '0') {
-        return;
+        return false;
     }
 
     Demo &demo = g_lobby_models_demo;
@@ -3761,6 +3769,10 @@ void DemoDraw(int fade) {
     static const bool lobby = std::strcmp(mode, "lobby") == 0;
     const int         left = lobby ? 68 : kDemoLeft, pitch = lobby ? 88 : kDemoPitch, top = lobby ? 150 : 40;
 
+    if (lobby) {
+        coop::lobby::DemoWellsDrawn(); // (coop-lobbycards3 test hook DC_LOBBY_TEST_WELLS: the rows drawn after them, against them)
+    }
+
     for (int member = 0; member < kMembers; member++) {
         // DC_LOBBY_MODELS_DEMO=well (and lobby): the lobby's lit well behind each (coop-lobby's gradient), drawn first.
         if (static const bool well = std::strcmp(mode, "well") == 0 || lobby; well) {
@@ -3772,6 +3784,7 @@ void DemoDraw(int fade) {
         }
         Draw(member, (float) (left + pitch * member), (float) top, (float) kDemoW, (float) kDemoH, fade);
     }
+    return !under_rows;
 }
 
 void DemoClose() {

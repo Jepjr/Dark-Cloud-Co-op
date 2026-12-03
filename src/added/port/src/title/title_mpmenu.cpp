@@ -57,6 +57,8 @@ int   g_way = kIp;
 int   g_via = 0; // the way picked: 1 Host (IP and code alike), 3 Local
 // Back from the load screen Continue opened: the submenu kept (TitleMpClose), so Circle there comes back to it.
 bool g_kept = false;
+// coop-lobbycards3: the card sheets' view drew over the open submenu this frame (TitleMpDraw; TitleMpHand).
+bool g_covered = false;
 
 // coop-lobbysteam (Jep, 2026-10-30: a Steam join lists every friend detected hosting and lets you pick, as a safety measure,
 // even with one): Join > Steam's rows are the friends hosting (netplay_steam.hpp NetSteamFriendsHosting), three to a page
@@ -542,6 +544,14 @@ bool TitleMpTestStart() {
     return TestHostState() == 1;
 }
 
+bool TitleMpHand() {
+    if (TitleMpOpen() && g_covered) {
+        return false;
+    }
+    coop::lobby::TitleHandDrawn(225, (int) CCursol.GetPos()); // (the test hook DC_LOBBY_TEST_WELLS: where titleloop.cpp draws it)
+    return true;
+}
+
 bool TitleMpOpen() {
     if (g_level != kTop && !TitleMpShown()) {
         g_level = kTop; // hosted or joined meanwhile: the menu is the plain one again
@@ -581,6 +591,13 @@ bool TitleMpOpen() {
         TestHostState() = 2;
         std::fprintf(stderr, "title-mp: test host again: %s on the %s the title came back to (DC_TITLE_MP_TEST_REHOST)\n", g_row == 1 ? "Continue" : "Start",
                      LevelName().c_str());
+    }
+    // coop-lobbycards3: =multi opens the Multi-player submenu at the menu's first frame and leaves it there (the card sheets' view,
+    // DC_LOBBY_MODELS_DEMO, draws with it open).
+    if (TestHostState() == 1 && TitleMpShown() && TestEnvIs("DC_TITLE_MP_TEST_HOST", "multi")) {
+        Go(kMulti, 0);
+        TestHostState() = 3;
+        std::fprintf(stderr, "title-mp: test: the Multi-player submenu open (DC_TITLE_MP_TEST_HOST=multi)\n");
     }
     // The lobby jump: at the menu's first frame, Multi-player > Host, then Start (or Continue) chosen in TitleMpStep.
     if (TestHostState() == 1 && TitleMpShown()) {
@@ -646,9 +663,11 @@ bool TitleMpStep(int pointer_row, bool pointer_confirm, bool pointer_back) {
 }
 
 void TitleMpDraw(int selected_alpha, int other_alpha, int fade, bool hint) {
-    coop::lobbymodels::DemoDraw(fade); // coop-lobbymodels: DC_LOBBY_MODELS_DEMO, six wells over the menu (dev hook)
+    // coop-lobbymodels: DC_LOBBY_MODELS_DEMO, six wells over the menu (dev hook); coop-lobbycards3: no rows under them, as under the lobby
+    const bool demo = coop::lobbymodels::DemoDraw(fade);
+    g_covered = demo;
     // (the Multi-player row itself is one of the title menu's rows: title::menu::Draw)
-    if (!TitleMpShown() || g_level == kTop) {
+    if (!TitleMpShown() || g_level == kTop || demo) {
         return;
     }
 

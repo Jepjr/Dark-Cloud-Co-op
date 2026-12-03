@@ -512,14 +512,20 @@ COOP_LOCAL(g_between, "a test hook's frames read back (presentation)");
 std::vector<int> g_title_rows;
 COOP_LOCAL(g_title_rows, "a test hook's frames read back (presentation)");
 
-void WellsSaid() {
+bool g_demo_wells = false; // (the card sheets' wells drawn: coop-lobbycards3)
+COOP_LOCAL(g_demo_wells, "a test hook's frames read back (presentation)");
+std::vector<dc::ui::Rect> g_title_hand; // (the title's hand drawn this frame: coop-lobbycards3)
+COOP_LOCAL(g_title_hand, "a test hook's frames read back (presentation)");
+
+void WellsSaid(bool demo = false) {
     static const bool on = TestEnvOn("DC_LOBBY_TEST_WELLS");
     static std::string said;
     if (!on) {
         g_title_rows.clear();
+        g_title_hand.clear();
         return;
     }
-    if (const int step = CProcess.no; (step == TITLE_STEP_RETURN_FADE_IN || step == TITLE_STEP_MENU || step == TITLE_STEP_MENU_BLINK ||
+    if (const int step = CProcess.no; !demo && (step == TITLE_STEP_RETURN_FADE_IN || step == TITLE_STEP_MENU || step == TITLE_STEP_MENU_BLINK ||
                                        step == TITLE_STEP_MENU_FADE_OUT) && !TitleMpOpen()) {
         for (int row = 0; row < dc::title::menu::RowCount(); row++) {
             g_title_rows.push_back(row);
@@ -530,6 +536,7 @@ void WellsSaid() {
         const int top = dc::title::menu::TextTop(row);
         rows.emplace_back(193, top - 6, 256, dc::title::menu::TextTop(row + 1) - top);
     }
+    rows.insert(rows.end(), g_title_hand.begin(), g_title_hand.end()); // (coop-lobbycards3: the hand, a 32 square, among them)
     std::string wells, over;
     int         n_over = 0;
     char        part[96];
@@ -545,13 +552,15 @@ void WellsSaid() {
             }
         }
     }
-    const std::string line = "title rows under the lobby: " + std::to_string(g_title_rows.size()) + ", over a card well: " + std::to_string(n_over) +
+    const std::string line = std::string(demo ? "title rows over the card sheets' wells: " : "title rows under the lobby: ") + std::to_string(g_title_rows.size()) +
+                             (demo ? ", hands " + std::to_string(g_title_hand.size()) : std::string()) + ", over a card well: " + std::to_string(n_over) +
                              (over.empty() ? "" : " (" + over + ")") + "; wells " + wells;
     if (line != said) {
         said = line;
         std::fprintf(stderr, "lobby: test: %s\n", line.c_str());
     }
     g_title_rows.clear();
+    g_title_hand.clear();
 }
 
 int GhostAt() {
@@ -5555,9 +5564,22 @@ static void Feedback(int alpha, bool under) {
 static void DrawLobby();
 
 void TitleRowDrawn(int row) {
-    if (Active()) {
+    if (Active() || g_demo_wells) {
         g_title_rows.push_back(row);
     }
+}
+
+void TitleHandDrawn(int x, int y) {
+    if (g_demo_wells) {
+        g_title_hand.emplace_back(x, y, 32, 32);
+    }
+}
+
+void DemoWellsDrawn() {
+    if (g_demo_wells) {
+        WellsSaid(true);
+    }
+    g_demo_wells = true;
 }
 
 void Draw() {

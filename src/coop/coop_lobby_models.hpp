@@ -55,8 +55,9 @@ void Drive(int member, float stick_x, float stick_y, bool attack);
 void Draw(int member, float x, float y, float w, float h, int alpha, bool step = true, int slot = -1);
 
 // The dev hook (DC_LOBBY_MODELS_DEMO): six wells over the title menu, opened on the first call. DemoClose when the title
-// fades out to a pick.
-void DemoDraw(int fade);
+// fades out to a pick. True when it drew: the wells (the card sheets' view) stand in for the lobby's screen, so the menu under them
+// draws no rows (coop-lobbycards3).
+bool DemoDraw(int fade);
 void DemoClose();
 // coop-ingamelobby stage 2: the in-game lobby's models, in blocks of their own (142-149), opened only where the texture table and the
 // staging buffer hold them beside the game's (false: why said, each well its member's portrait); Close empties them. InPlay: open now.

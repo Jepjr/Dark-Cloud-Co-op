@@ -29,6 +29,9 @@ int TitleMpRows();
 void TitleMpEnter();
 // Whether a submenu is up (it owns the pad and the pointer).
 bool TitleMpOpen();
+// coop-lobbycards3: whether the title draws its pointing hand this frame (titleloop.cpp, at 225 and the cursor's place; it then does): not
+// while the card sheets' view (DC_LOBBY_MODELS_DEMO) stands over the open submenu, as its rows.
+bool TitleMpHand();
 // coop-rehost: the title entered from the game (TitleInit): a submenu kept from the pick that started the game (Continue's,
 // for the load screen's Back) is dropped, so hosting again picks Host again and its lobby opens.
 void TitleMpTitleEntered();

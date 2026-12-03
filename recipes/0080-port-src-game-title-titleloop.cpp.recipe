@@ -2,7 +2,7 @@
 target port/src/game/title/titleloop.cpp
 base port/src/game/title/titleloop.cpp
 from 642b570fbd99f2b4d309296da88cc685e422832c
-to 5767f500fe1e222b73fffacb1986adaab5f2bcef
+to b2dff2435d2e0057e589560412c7e4f5ff96344b
 @@ -10,0 +11,1
 +#include <cstdio>
 @@ -12,0 +14,1
@@ -213,9 +213,13 @@ to 5767f500fe1e222b73fffacb1986adaab5f2bcef
 +
 +                if (TitleMpOpen()) {
 +                    TitleMpDraw(CFade.Get(brightness), CFade.Get(32), CFade.Get(128), !TitleMpNetBusy());
-@@ -755,0 +903,1
+@@ -719,1 +866,2
+- 711050917d66e5e5
++                // coop-lobbycards3: no hand over the card sheets' wells (TitleMpHand), as no rows under them.
++                if (CProcess.no != TITLE_STEP_ATTRACT_FADE_OUT && !title::menu::ConfirmOpen() && TitleMpHand()) {
+@@ -755,0 +904,1
 +    coop::lobby::Draw(); // coop-lobby
-@@ -767,1 +915,10
+@@ -767,1 +916,10
 - 685dd31216cb84c4
 +
 +    // coop: netplay: player 2's Join line under the menu (netplay.hpp).
