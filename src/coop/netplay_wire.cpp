@@ -259,9 +259,9 @@ const Slot &PadSlot(coop::PlayerNum player, std::int64_t tick) {
     return player == coop::kHost ? g_link.peers[0].remote[tick % kRing] : g_link.relayed[player.slot()][tick % kRing];
 }
 
-// coop-six wave 3 (T11): the host: the slowest round trip of the joiners in the lockstep but peer `but` (-1: every one).
+// coop-six wave 3 (T11): the host: the slowest round trip of the joiners in the lockstep but peer `but` (-1: every one); -1: none measured.
 double StarSlowestRtt(int but) {
-    double slowest = 0.0;
+    double slowest = -1.0;
 
     for (const coop::PlayerNum p : coop::Joiners()) {
         if (!(g_link.player.host())) {

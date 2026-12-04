@@ -1789,6 +1789,24 @@ void RttLargestNote(double rtt) {
 } // namespace netplay_internal
 namespace {
 
+// coop-delayrise2: the round trip that counts is that of the players who wait for this copy's pads (-1: not measured yet). The host counted peer 0's
+// always, so after a slow player 2 went apart his buttons stayed late until it was back; every other player's counted only while it was in the
+// lockstep. Nobody else in it: no trip at all. (An empty set is a pair's catch-up, no lockstep: its one peer's.)
+// DC_NETPLAY_MUTATE=delay_counts_gone (twin): peer 0's always, as before.
+double PadsRoundTrip() {
+    const double own = LinkPeer().rtt_avg_ms;
+
+    if (!g_link.player.host()) {
+        return own < 0.0 ? own : own + g_link.relay_rtt_ms;
+    }
+    const std::uint8_t copies = CopiesAt(g_link.tick);
+
+    if (copies == 0 || NetplayMutated("delay_counts_gone")) {
+        return own < 0.0 ? own : std::max(own, StarSlowestRtt(-1));
+    }
+    return (copies & ~CopyBit(coop::kHost)) == 0 ? 0.0 : StarSlowestRtt(-1);
+}
+
 // The input delay follows the round trip: an input must cross to the other copy (half the round
 // trip) before its tick, with one tick to spare (coop-inputdelay: was two; the round trip read on a LAN or one PC, 18 ms, is
 // mostly both copies reading the socket once a tick, so one tick to spare covers it). It grows a tick at a time, each tick it wants more:
@@ -1804,16 +1822,16 @@ void AdaptDelay() {
     // under a ms). Under load the fixture load's quiet held the first sample past the spike's ticks and the delay never
     // moved. DC_NETPLAY_MUTATE=spike_waits_average (load-input-drift-lateavg~twin): no delay change before a sample, as
     // before. Players set no spike: unchanged for them.
-    const bool spike_alone = LinkPeer().rtt_avg_ms < 0.0 && RttSpiked() && !NetplayMutated("spike_waits_average");
+    const double own = PadsRoundTrip();
+    const bool   spike_alone = own < 0.0 && RttSpiked() && !NetplayMutated("spike_waits_average");
 
-    if (!g_link.adaptive || (LinkPeer().rtt_avg_ms < 0.0 && !spike_alone)) {
+    if (!g_link.adaptive || (own < 0.0 && !spike_alone)) {
         return;
     }
 
     double tick_ms = 1000.0 / dc::platform::ConfigGet().tick_rate;
     // coop-six wave 3 (T11, the star): the host's inputs go to every joiner, so its trip is the slowest joiner's; a joiner's go to the
     // host and on from it, so its trip is its own and the slowest other joiner's (the host's word). Two players: the one peer's.
-    const double own = g_link.player.host() ? std::max(LinkPeer().rtt_avg_ms, StarSlowestRtt(-1)) : LinkPeer().rtt_avg_ms + g_link.relay_rtt_ms;
     double       rtt = (spike_alone ? 0.0 : own) + RttSpikeMs(g_link.tick);
     // coop-inputdelay2: once the others say how early this copy's pads come, the delay is its pads' longest trip of the last one
     // to two seconds (a tick at least: lockstep), never under the round trip's half; the round trip's own margin goes.
