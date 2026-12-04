@@ -198,6 +198,7 @@ bool NetplayStateSetDue();
 bool NetplayReplaying();
 bool NetplayCatchupBeforeTick0(); // swapfix2: a checkpoint's place, its recording's (or replay's) tick 0 not yet
 bool NetplayCatchupTicks();       // swapfix2: this place's ticks are a catch-up recording's or its replay's (tick 0 to J, alike on both)
+bool NetplayQuestionHolds(bool own); // coop-questionhold: apart, a question holds the player whose ticks this copy steps (own: this copy's is up)
 int  NetplayCatchupStarts();      // swapfix2: how many recordings or replays this copy started (each one's tick 0)
 // R1 step 6: the star_replay_lockstep twin's read (any replay steps a player's own halves by the lockstep, as before coop-seed071); false
 // without the twin.

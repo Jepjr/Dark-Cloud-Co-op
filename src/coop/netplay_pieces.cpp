@@ -92,6 +92,8 @@ const InputPadState &SoloPadAt(std::int64_t tick, int lane) {
     return at < pads.size() ? pads[at] : neutral;
 }
 
+constexpr std::uint32_t kRunAsked = 0x80000000u; // coop-questionhold: a blob's run of pads (below)
+
 void CatchBlob(std::int64_t from, std::int64_t to, bool checkpoint, std::int64_t join, bool snap_follows) {
     std::vector<unsigned char> &out = g_catch.out;
     auto put = [&](std::uint32_t value, int bytes) {
@@ -207,17 +209,19 @@ void CatchBlob(std::int64_t from, std::int64_t to, bool checkpoint, std::int64_t
 
     // coop-localfix2: the sender's own pad (player 2's for her merge; the other's is at rest in a recording).
     const auto lane_pad = SoloPadAt;
+    // coop-questionhold: a run's top bit is that player's question up on its ticks (a star join's: none, its group's questions are shared state)
+    const auto asked = [](std::int64_t tick) { return !g_star_blob && (std::size_t) tick < g_solo.asked.size() && g_solo.asked[(std::size_t) tick] != 0; };
 
     for (int lane = g_star_blob ? 0 : SourceLane(), last_lane = g_star_blob ? blob_lanes - 1 : lane; lane <= last_lane; lane++) {
         for (std::int64_t tick = from; tick < to;) {
             const InputPadState &pad = lane_pad(tick, lane);
             std::int64_t         run = 1;
 
-            while (tick + run < to && std::memcmp(&lane_pad(tick + run, lane), &pad, sizeof pad) == 0) {
+            while (tick + run < to && std::memcmp(&lane_pad(tick + run, lane), &pad, sizeof pad) == 0 && asked(tick + run) == asked(tick)) {
                 run++;
             }
 
-            put((std::uint32_t) run, 4);
+            put((std::uint32_t) run | (asked(tick) ? kRunAsked : 0u), 4);
             put(pad.buttons, 2);
             put(pad.left_x, 1);
             put(pad.left_y, 1);
@@ -1077,6 +1081,7 @@ void CatchTake() {
     }
 
     g_solo.pads.resize((std::size_t) from * 2);
+    g_solo.asked.resize((std::size_t) from);
 
     // coop-six wave 4 (4g): a star join's lanes: players 1 and 2 (pads), then players 3 to 6 (more) when the host sends every player's
     const int lanes = both ? std::clamp((int) ((lanes_word >> 16) & 0xFF), 2, coop::kMaxPlayers) : 0;
@@ -1093,6 +1098,9 @@ void CatchTake() {
     for (int lane = 0, ticks_in = 0; at < in.size();) {
         std::uint32_t run = get(4);
         InputPadState pad = Neutral();
+
+        g_solo.asked.insert(g_solo.asked.end(), both ? 0 : run & ~kRunAsked, (run & kRunAsked) != 0 ? 1 : 0); // (coop-questionhold)
+        run &= ~kRunAsked;
 
         pad.buttons = (std::uint16_t) get(2);
         pad.left_x = (std::uint8_t) get(1);

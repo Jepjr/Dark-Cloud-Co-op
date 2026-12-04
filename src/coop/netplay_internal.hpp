@@ -1147,6 +1147,8 @@ struct Solo {
     // coop-six wave 4 (4g): a star join's recording, the rest of the group's lanes: players 3 to 6, four a tick beside pads (empty: none, a
     // pair's catch-up or a host without them). The group plays on through the join: a player past 2 that moves in it moves in the replay too.
     std::vector<InputPadState> more;
+    // coop-questionhold: a tick each, whether the recording copy's own player had a question up on it (NetplayQuestionHolds)
+    std::vector<std::uint8_t>  asked;
     std::vector<std::int64_t>  sum_ticks;
     std::vector<std::uint32_t> sums;
     std::size_t                next_sum = 0; // replay: the recorded checksum to compare next

@@ -613,6 +613,8 @@ void SoloTick() {
         g_link.synced[own].steer = OwnSteer(own != 0 ? 1 : 0); // coop-wave3: its camera's yaw goes in the record with its stick
         g_solo.pads.push_back(g_link.synced[0]);
         g_solo.pads.push_back(g_link.synced[1]);
+        g_solo.asked.resize(g_solo.pads.size() / 2 - 1);
+        g_solo.asked.push_back(CoopWorldsOwnQuestionUp() ? 1 : 0); // coop-questionhold
         if (own >= 2 || !g_solo.more.empty()) {
             const std::size_t at = g_solo.pads.size() / 2 - 1;
 
@@ -2196,6 +2198,22 @@ bool NetplayCatchupBeforeTick0() {
 
 bool NetplayCatchupTicks() {
     return g_solo.on; // (the taker's too, whose own catch-up switch may be off: its replay is the recording's)
+}
+
+// coop-questionhold (12-04: players 1 and 3 OUT OF SYNC at 120: player 3's go-along question was up as it replayed player 1's ticks, and held
+// player 1's monsters on its copy for 16 of them): whether a question holds the game's player of the world this copy steps now, apart. On a
+// recording's or its replay's ticks it is the recording's word of that tick, alike on both (the recorder's own player is the one playing there);
+// before a replay's tick 0 and in the lockstep from J till the merge places, no copy's own question is everyone's: none; else this copy's own.
+bool NetplayQuestionHolds(bool own) {
+    if (!g_solo.on) {
+        return own && !(g_solo.due && g_solo.replay) && !(g_link.up && NetplayStepsAlike());
+    }
+    const std::int64_t at = g_link.tick - 1; // (the tick this step's pads are of)
+
+    if (g_solo.replay) {
+        return at >= 0 && (std::size_t) at < g_solo.asked.size() && g_solo.asked[(std::size_t) at] != 0;
+    }
+    return at >= 0 && (std::size_t) at + 1 == g_solo.asked.size() ? g_solo.asked.back() != 0 : own; // (not ticking: its own)
 }
 
 int NetplayCatchupStarts() {

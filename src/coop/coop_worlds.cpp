@@ -1317,7 +1317,10 @@ bool MergeReady() {
     }
 
     if (g_floor_leaving >= 0) {
-        if (mode == GAME_MODE_DUNGEON && UserStatus != nullptr && selectMapNo * 256 + UserStatus->cur_floor == g_floor_leaving) {
+        // coop-questionhold: left once at the floor menu, whose own floor number is floor 1's: the player who took floor 1's gate and picked
+        // floor 1 again never met the others there. DC_WORLDS_MUTATE=floor_leaving_kept (twin): by the floor number alone, as before.
+        if (mode == GAME_MODE_DUNGEON && UserStatus != nullptr && selectMapNo * 256 + UserStatus->cur_floor == g_floor_leaving &&
+            (here.floor >= 0 || Mutated("floor_leaving_kept"))) {
             return false;
         }
 
@@ -16479,6 +16482,11 @@ void CoopWorldsVoteHeldStep() {
 }
 
 bool CoopWorldsQuestionHolds(int port) {
+    // coop-questionhold: apart, port 0's player is another copy's while its ticks are replayed: that player's question, never this copy's own.
+    // DC_WORLDS_MUTATE=question_hold_own (twin): this copy's own whoever's world it steps, as before.
+    if (On() && g_state.apart && port == 0) {
+        return Mutated("question_hold_own") ? CoopWorldsOwnQuestionUp() : NetplayQuestionHolds(CoopWorldsOwnQuestionUp());
+    }
     if (coop::PromptHolds(port)) { // coop-townwheel: the swap question holds both players as a gate's does
         return true;
     }
@@ -16501,7 +16509,20 @@ bool CoopWorldsQuestionHolds(int port) {
         }
         return q.open && !q.apart && (q.asked == player || q.asker == player);
     }
-    if (!g_state.apart || port != 0) {
+    return false;
+}
+
+// Apart, whether this copy's own player has a question up, asked or waiting for its answer.
+bool CoopWorldsOwnQuestionUp() {
+    const doorgate::Question &q = doorgate::g_question;
+
+    if (!On() || !g_state.apart) {
+        return false;
+    }
+    if (coop::PromptHolds(0)) { // (a trade across zones)
+        return true;
+    }
+    if (Mutated("question_no_hold")) {
         return false;
     }
     // coop-askwait: the asker waits till the answer, its own Circle or the other player leaving the link; no clock ends it.

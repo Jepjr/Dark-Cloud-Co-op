@@ -410,6 +410,7 @@ void CoopWorldsDoorQuestionPad(int *buttons);
 // player, together player 1; port 1 player 2's partner, together): coop_menu, coop_town and coop_pause hold their pads, and a
 // floor's world holds when every player there is held.
 bool CoopWorldsQuestionHolds(int port);
+bool CoopWorldsOwnQuestionUp(); // coop-questionhold: apart, this copy's own player's question (its catch-up recording's word of the tick)
 // coop-gatepopup2: apart at a dungeon's entrance floor menu, the pick of a floor that needs both players is held back and the
 // other player called (port 0's buttons, coop_menu's MenuFilterPort); their yes picks it.
 void CoopWorldsEntrancePad(int *buttons);
