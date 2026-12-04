@@ -16021,8 +16021,8 @@ static void SeatPut(int slot, const TownSync::Seat &in, bool partner) {
     }
     seat.place_given = !partner && seat.loaded < 0; // coop-walls6b: its first load here keeps this place (TownLoad); a body loaded already stays put
     seat.given_yaw = in.yaw;
-    std::fprintf(stderr, "seats: player %d's town body as the state set has it: %s at (%.1f %.1f %.1f) at link tick %lld\n", slot + 1,
-                 seat.indoor ? "in the room" : "outdoors", seat.pos[0], seat.pos[1], seat.pos[2], (long long) NetplayLinkTick());
+    std::fprintf(stderr, "seats: player %d's town body as the state set has it: %s at (%.1f %.1f %.1f) at link tick %lld%s\n", slot + 1,
+                 seat.indoor ? "in the room" : "outdoors", seat.pos[0], seat.pos[1], seat.pos[2], (long long) NetplayLinkTick(), partner ? " (the pair partner's)" : "");
 }
 
 void CoopTownSyncTake() {
