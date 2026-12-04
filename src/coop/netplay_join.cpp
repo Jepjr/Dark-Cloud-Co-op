@@ -110,15 +110,24 @@ bool JoinLoadHostAnswers(const NetplayHello &mine) {
         if (!refusal.empty() && !NetplayHelloSettingsOnly(mine, peer)) {
             return false;
         }
-        std::vector<unsigned char> state = TakeState(false);
+        std::vector<unsigned char> state;
         std::vector<unsigned char> quests;
 
+        CoopWorldsJoinerLoad((int) peer.player, [&] { state = TakeState(false); });
         QuestsPartTake(quests);
 
         int zone_mode = -1, zone_map = -1, zone_floor = -1;
 
         CoopWorldsHereZone(&zone_mode, &zone_map, &zone_floor);
 
+        // coop-joinparts: its profile's bag with the load, as a pair's has it (its star join gives every copy the same one): it played its seat's
+        // bag till then, and what it picked up was gone with that bag
+        const std::string          name = NetplayPlayerName(LinkPeer().player);
+        std::vector<unsigned char> bag;
+
+        if (!NetplayMutated("star_bag_unsent")) {
+            coop::ProfileBagsJoinBag((int) peer.player, name, bag);
+        }
         std::vector<unsigned char> &out = g_joinload.out;
 
         out.clear();
@@ -131,12 +140,14 @@ bool JoinLoadHostAnswers(const NetplayHello &mine) {
         {
             char text[16] = {};
 
+            std::memcpy(text, name.data(), std::min<std::size_t>(name.size(), sizeof text - 1));
             out.insert(out.end(), (const unsigned char *) text, (const unsigned char *) text + sizeof text);
         }
         PutWord(out, (std::uint32_t) quests.size());
-        PutWord(out, 0u);
+        PutWord(out, (std::uint32_t) bag.size());
         PutWord(out, (std::uint32_t) state.size());
         out.insert(out.end(), quests.begin(), quests.end());
+        out.insert(out.end(), bag.begin(), bag.end());
         out.insert(out.end(), state.begin(), state.end());
         if (out.size() > (std::size_t) kChunks * kChunkBytes) {
             out.clear();
@@ -979,6 +990,7 @@ void StarJoinEnd(StarJoin &sj, const char *why, bool joined) {
     }
     std::fprintf(stderr, "netplay: star: player %d's join %s (%s) [link tick %lld]\n", sj.player, joined ? "is done" : "is given up", why, (long long) g_link.tick);
     g_star_join_player = 0;
+    CoopWorldsJoinerLinks(sj.player, false, joined); // coop-joinparts
     sj = StarJoin{};
 }
 
@@ -1193,6 +1205,9 @@ void StarJoinStart(int k) {
         NetplayQueueCommand(command);
         std::fprintf(stderr, "netplay: star: player %d's profile bag (%s) goes to every copy as %zu words of %d bytes\n", p, bag_name.c_str(), words.size(),
                      sj.bag_bytes);
+    }
+    if (!back) {
+        CoopWorldsJoinerLinks(p, true); // coop-joinparts: what it changed since its load, after its bag
     }
     std::fprintf(stderr, "netplay: star: player %d %s by catching up beside the lockstep (peer %d, session %08x, from tick %lld; the copies %02x play on)\n",
                  p, back ? "comes back to its group" : "joins the game under way", k, (unsigned) LinkPeer().peer_hello.session, (long long) g_link.tick,
@@ -1497,6 +1512,7 @@ void StarJoinsForget() {
     for (StarJoin &sj : g_sjs) {
         if (sj.on && !NetplayMutated("star_join_past_link")) {
             std::fprintf(stderr, "netplay: star: player %d's join of the last link is over\n", sj.player);
+            CoopWorldsJoinerLinks(sj.player, false); // coop-joinparts
             sj = StarJoin{};
         }
     }

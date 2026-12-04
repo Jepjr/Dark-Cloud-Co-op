@@ -1856,7 +1856,7 @@ void StateSetAfterApply() {
         coop::PartnerSnapshotApplied();
     }
     coop::AudioSnapshotApplied(); // coop-pt1109c: the set's music on this copy's sound driver
-    CoopWorldsGeoramaAfterStateSet(); // coop-staleaudit: the town's and the board's Georama copies take the save just given
+    CoopWorldsGeoramaAfterStateSet(mode == GAME_MODE_EDIT); // coop-staleaudit: the town's and the board's Georama copies take the save just given (the town stood in: the set's own, coop-joinparts)
     KeepOwnOptions("state set"); // coop-settings
 }
 

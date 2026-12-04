@@ -684,6 +684,7 @@ bool StarHost(); // coop-six wave 4 (4g)
 void TestSetSlot(int region, int index, int value, const char *who); // coop-six wave 4 (4g, tests)
 void TestDump(std::int64_t tick); // coop-six wave 4 (4g, tests)
 bool Idle();
+void JoinerLanded(int from, std::uint32_t id); // coop-joinparts
 void SwapBags(bool want); // coop-dungeonp2
 void BagDump(const char *label); // coop-mergebags
 void Flush();                    // coop-apartstats
@@ -760,6 +761,23 @@ bool CatchupUnderWay() {
     return Mutated("scan_in_catchup") ? NetplayTwinReplayTicks() : NetplayNoLockstep(); // (R1 step 6: the schedule's no-lockstep ticks)
 }
 
+// coop-joinbuilds: the host's state is coming or replayed here, so what changes on this copy is the host's. A joiner whose join waits for them to
+// walk (the Georama, a menu: NetplayCatchWaitsToWalk) plays on as they were, apart: what they change is theirs and goes to the host as any change
+// apart does. It made no record from the link on, so a building put down in that wait was gone as the host's state landed.
+// DC_WORLDS_MUTATE=wait_changes_lost (twin): none made in the wait, as before.
+static bool JoinWaits() {
+    return NetplayCatchWaitsToWalk() && !Mutated("wait_changes_lost");
+}
+
+static bool HostsStateHere() {
+    return NetplayNoLockstep() && !JoinWaits();
+}
+
+// (a first link clears g_state.apart before the host's state lands: the wait is this copy's own play all the same)
+static bool PlaysApart() {
+    return g_state.apart || JoinWaits();
+}
+
 // coop-016 (option A): her stay waiting for her own menu's close (CoopWorldsStayOnFloor, below).
 struct StayDeferred {
     bool  on = false;
@@ -786,7 +804,8 @@ void FollowApart() {
                      g_state.up ? "linked again" : "no longer apart", Self());
         std::fflush(stderr);
     }
-    slotsync::SwapBags(On() && g_state.apart && !g_state.up && !catching && JoinerSide() && coop::OwnBags() && !g_stay.on);
+    // (coop-joinparts: and while a join waits for its player to walk: they play on as they were, what they pick up is theirs)
+    slotsync::SwapBags(On() && ((g_state.apart && !g_state.up && !catching) || JoinWaits()) && JoinerSide() && coop::OwnBags() && !g_stay.on);
 }
 
 // A merge whose link goes down this soon did not hold (one copy linked, the other did not): apart again.
@@ -2357,6 +2376,7 @@ struct Pending {
 };
 
 struct Sync {
+    int join_wait = 0; // coop-joinbuilds: the ticks a join that waited for its player has held its landing for the host to take their changes
     bool                                              on = false;
     std::vector<std::vector<std::uint8_t>>            baseline[kRegions];
     std::vector<std::uint32_t>                        version[kRegions];
@@ -3160,7 +3180,7 @@ bool TestLoses(const std::vector<SlotMsg> &out, const SlotMsg &msg) {
 void Tick() {
     const bool star = StarHost();
 
-    if ((!g_state.apart && !star) || MyRole() == LinkRole::None) {
+    if ((!PlaysApart() && !star) || MyRole() == LinkRole::None) {
         return;
     }
 
@@ -3231,7 +3251,7 @@ void Tick() {
 // coop-apartstats: this copy's changes up to now made records (the town's working Georama first), before something from the
 // other copy changes the same slots on purpose (an Atla's, Settle).
 void Flush() {
-    if (!g_state.apart || MyRole() == LinkRole::None || (NetplayNoLockstep() && !Mutated("scan_in_catchup"))) { // (R1 step 6)
+    if (!PlaysApart() || MyRole() == LinkRole::None || (HostsStateHere() && !Mutated("scan_in_catchup"))) { // (R1 step 6)
         return;
     }
     if (mode == GAME_MODE_EDIT) {
@@ -3273,7 +3293,7 @@ void Scan(std::chrono::steady_clock::time_point now) {
     // began still goes out.
     // coop-catchuprace: nor once the catch-up's lockstep has begun (either copy, up to its merge tick): both copies play the
     // same ticks now, and her slots, the host's save, would go back as stale "changes" over a late record the lockstep applies.
-    const bool catching_up = (JoinerSide() && NetplayNoLockstep()) || // (R1 step 6; the lockstep's own, LinkedByCatchup, step 7b's)
+    const bool catching_up = (JoinerSide() && HostsStateHere()) || // (R1 step 6; the lockstep's own, LinkedByCatchup, step 7b's)
                              (NetplaySetByCatchup() && !Mutated("late_slot_direct")); // (R1 11-27: the schedule's)
     const std::size_t made_from = g_sync.out.size(); // coop-geopair: this scan's records from here (its Georama runs, below)
 
@@ -3287,6 +3307,10 @@ void Scan(std::chrono::steady_clock::time_point now) {
             // coop-geopair: a town whose Georama records from the other copy are held here (a run not yet whole) changes nothing of its
             // Georama by a record till they land (GeoHoldLand: this copy's live Georama saved first, theirs over it, the rest a record then)
             if ((r == kGeoPart || r == kGeoPlot) && g_sync.geo_hold.count > 0 && g_sync.geo_hold.town == (r == kGeoPart ? i / 130 : i / 24)) {
+                continue;
+            }
+            // coop-joinparts: in a join's wait, its first ticks with every bag home: those regions name player 2's bag there, not this copy's own
+            if (OwnBagRegion(r) && JoinWaits() && g_swapped_player == 0) {
                 continue;
             }
             const int len = Read(r, i, bytes);
@@ -3441,7 +3465,10 @@ namespace slotsync {
 // then the count, one command a frame; every copy of the group writes it on the last one's tick (ApplyFanSlot).
 // It goes on from the host to every other player apart from its group as the host's own record (theirs follows on from the host's version).
 void StarSlotQueue(const SlotMsg &msg, int from, bool bumped) {
-    if (!(OwnBagRegion(msg.region) && RecordBag(from) != g_bag_player)) {
+    // (coop-joinparts: a joining player's record: the host may keep no sync of its own yet)
+    const bool kept = msg.index < (int) g_sync.baseline[msg.region].size();
+
+    if (kept && !(OwnBagRegion(msg.region) && RecordBag(from) != g_bag_player)) {
         g_sync.mine[msg.region][msg.index].live = false;
     }
     NetCommand command;
@@ -3475,7 +3502,7 @@ void StarSlotQueue(const SlotMsg &msg, int from, bool bumped) {
     // counted it, so it counts now, and for `from` too (whose own record counted it already). DC_WORLDS_MUTATE=star_slots_unforwarded (twin): none.
     const std::uint8_t others = (std::uint8_t) (ApartFromMe() & ~(1u << (from - 1)));
 
-    if (others == 0 || OwnBagRegion(msg.region) || Mutated("star_slots_unforwarded")) {
+    if (others == 0 || !kept || OwnBagRegion(msg.region) || Mutated("star_slots_unforwarded")) {
         return; // (a player's own bag goes to no other player apart: theirs is their own)
     }
     const int r = msg.region;
@@ -3626,6 +3653,8 @@ void ApplyFanSlot(int player, const NetCommand &command, std::int64_t tick) {
     const int i = got.index;
     const bool geo = r == kGeoPart || r == kGeoPlot;
 
+    JoinerLanded(who, got.id); // coop-joinparts (the host's own; none elsewhere)
+
     // coop-pt4geo: a Georama part or plot held till its run's end (GeoHoldPut, GeoHoldLand); another record lands alone (other slots)
     if (geo && !Mutated("geo_parts_each")) {
         GeoHoldPut(g_geo_hold, FanLand, r, i, got.bytes, got.len, got.id, who, tick);
@@ -3715,10 +3744,192 @@ void RelayRun(int from) {
 
 void TakeOne(const SlotMsg &msg, int from);
 
+// coop-joinparts: what a player joining this linked host's game changes between its load (JoinLoadHostAnswers' star branch) and its place in the
+// lockstep. No split took it out of the group, so it is not apart from it (NetplayApartFromHost, StarHost) and the host kept nothing to weigh its
+// records by: they were acknowledged and dropped. The host keeps what that load held, for that player alone: a record goes into the group's
+// lockstep where the group still has that (or a record of the joiner's own after it); what the group changed since stays the group's. A Georama
+// run is taken or left whole. Held till its join has given its profile's bag (Links), so a thing it picked up lands on that bag.
+// DC_WORLDS_MUTATE=joiner_changes_dropped (twin): none kept, as before.
+struct Joiner {
+    bool                                                          on = false;     // its load has gone
+    bool                                                          linked = false; // its join is being served, its bag's words queued
+    std::vector<std::vector<std::uint8_t>>                        base[kRegions]; // what its load held
+    std::unordered_map<int, std::vector<std::vector<std::uint8_t>>> took;         // by slot: its own records taken since
+    std::unordered_map<int, std::uint32_t>                        newest;         // by slot: the last record taken
+    std::unordered_set<std::uint32_t>                             seen;
+    std::vector<SlotMsg>                                          held;
+    std::vector<SlotMsg>                                          going; // queued for the group's lockstep, not all written on it yet (JoinerLanded)
+};
+Joiner g_joiners[coop::kMaxPlayers];
+COOP_LOCAL(g_joiners, "the host's: what a joining player changed before it is in the lockstep (its records go to every copy by it)");
+
+// The town's live Georama in the save while this stands, the save as it was after: the linked host writes nothing of its town alone.
+struct LiveGeorama {
+    LiveGeorama() : town(mode == GAME_MODE_EDIT && SaveData != nullptr && NowEditMap >= 0 && NowEditMap < 6 ? SaveData->GetGrdData(NowEditMap) : nullptr) {
+        if (town != nullptr) {
+            was = *town;
+            CoopTownGeoramaToSave();
+        }
+    }
+    ~LiveGeorama() {
+        if (town != nullptr) {
+            *town = was;
+        }
+    }
+    LiveGeorama(const LiveGeorama &) = delete;
+    LiveGeorama &operator=(const LiveGeorama &) = delete;
+
+    SV_GEORAMA_DATA *town;
+    SV_GEORAMA_DATA  was;
+};
+
+// Whether the group still holds a joiner's slot as that joiner last knew it.
+bool JoinerKnows(const Joiner &j, const SlotMsg &msg) {
+    std::uint8_t bytes[kMaxBytes];
+    const int    len = Read(msg.region, msg.index, bytes);
+    const auto   same = [&](const std::vector<std::uint8_t> &b) { return (int) b.size() == len && std::memcmp(b.data(), bytes, b.size()) == 0; };
+    const auto   took = j.took.find(msg.region << 16 | msg.index);
+
+    return OwnBagRegion(msg.region) || same(j.base[msg.region][msg.index]) || (took != j.took.end() && std::any_of(took->second.begin(), took->second.end(), same));
+}
+
+// Its held records into the group's lockstep, in its own order; a Georama run once every record of it is here.
+void JoinerRelease(int from) {
+    Joiner &j = g_joiners[from - 1];
+
+    if (!j.linked || j.held.empty() || g_state.apart || !NetplayLinkUp()) {
+        return;
+    }
+    std::sort(j.held.begin(), j.held.end(), [](const SlotMsg &a, const SlotMsg &b) { return a.id < b.id; });
+
+    std::vector<SlotMsg> held, go;
+
+    held.swap(j.held);
+    while (!held.empty()) {
+        const std::uint32_t  run = held.front().run_n > 0 ? held.front().run : 0;
+        const std::uint32_t  run_n = std::max<std::uint32_t>(held.front().run_n, 1);
+        std::vector<SlotMsg> part;
+
+        if (run == 0) {
+            part.push_back(held.front());
+            held.erase(held.begin());
+        } else {
+            const auto rest = std::stable_partition(held.begin(), held.end(), [run](const SlotMsg &m) { return m.run_n > 0 && m.run == run; });
+
+            part.assign(held.begin(), rest);
+            held.erase(held.begin(), rest);
+        }
+        if (part.size() < run_n) {
+            j.held.insert(j.held.end(), part.begin(), part.end()); // (the rest of the run comes: it is sent till acknowledged)
+            continue;
+        }
+        bool known = true;
+        {
+            LiveGeorama live;
+
+            for (const SlotMsg &m : part) {
+                known = known && JoinerKnows(j, m);
+            }
+        }
+        if (!known) {
+            std::fprintf(stderr, "worlds: star: sync: joining player %d's %s %d (record %u, %zu with it) not taken: the group changed it since its load\n", from,
+                         kRegionNames[part.front().region], part.front().index, part.front().id, part.size());
+            continue;
+        }
+        for (const SlotMsg &m : part) {
+            const int      slot = m.region << 16 | m.index;
+            std::uint32_t &newest = j.newest[slot];
+
+            j.going.push_back(m);
+            if (m.id < newest) {
+                j.going.back().kind = kSlotAck; // (an older one, sent again: not written, kept only as its run's)
+                continue;
+            }
+            newest = m.id;
+            j.took[slot].emplace_back(m.bytes, m.bytes + m.len);
+            StarSlotQueue(m, from, true);
+        }
+        if (run != 0) {
+            NetCommand end;
+
+            end.kind = kCmdFanSlot;
+            end.a = 3; // coop-pt4geo: the run lands on every copy of the group together (GeoHoldLand)
+            NetplayQueueCommand(end);
+            RelayRun(from);
+        }
+    }
+}
+
+// A joining player's record `id` is written on every copy: done with (a Georama run's with the last of it).
+void JoinerLanded(int from, std::uint32_t id) {
+    std::vector<SlotMsg> &going = g_joiners[from - 1].going;
+    const auto            at = std::find_if(going.begin(), going.end(), [id](const SlotMsg &m) { return (m.id & 0xFFFFFFu) == id && m.kind != kSlotAck; });
+
+    if (at == going.end()) {
+        return;
+    }
+    at->kind = kSlotAck; // (written)
+    const std::uint32_t run = at->run_n > 0 ? at->run : 0;
+    const auto          of = [&](const SlotMsg &m) { return run != 0 ? m.run_n > 0 && m.run == run : (m.id & 0xFFFFFFu) == id; };
+
+    if (std::all_of(going.begin(), going.end(), [&](const SlotMsg &m) { return !of(m) || m.kind == kSlotAck; })) {
+        going.erase(std::remove_if(going.begin(), going.end(), of), going.end());
+    }
+}
+
+// Its join given up: what was not written yet goes again, after the bag its next join gives it. That bag is read as the next join starts, before
+// those records land, and lands after them: it undid them. DC_WORLDS_MUTATE=joiner_again_undone (twin): not again, as before.
+void JoinerAgain(int from) {
+    Joiner &j = g_joiners[from - 1];
+
+    if (j.going.empty() || Mutated("joiner_again_undone")) {
+        j.going.clear();
+        return;
+    }
+    std::fprintf(stderr, "worlds: star: sync: joining player %d's %zu changes not written yet go again with its next join\n", from, j.going.size());
+    for (SlotMsg &m : j.going) {
+        m.kind = kSlot;
+        j.held.push_back(m);
+    }
+    j.going.clear();
+}
+
+// This copy's acknowledgement of player `from`'s record, to that player.
+void AckTo(int from, std::uint32_t id) {
+    SlotMsg ack{};
+
+    ack.magic = kSlotMagic;
+    ack.player = RoleWire();
+    ack.kind = kSlotAck;
+    ack.id = id;
+    NetplaySendToPlayer(coop::PlayerFromWire(from), &ack, sizeof ack);
+}
+
+// The linked host: a record of a player whose join it is serving: acknowledged, and kept for the group (above). False: not one of those.
+bool JoinerTake(const SlotMsg &msg, int from) {
+    if (MyRole() != LinkRole::Host || from < 2 || from > coop::kMaxPlayers || g_state.apart || !NetplayLinkUp() || !g_joiners[from - 1].on ||
+        (ApartFromMe() & (1u << (from - 1))) != 0 || Mutated("joiner_changes_dropped")) {
+        return false;
+    }
+    Joiner &j = g_joiners[from - 1];
+
+    AckTo(from, msg.id);
+    if (msg.region >= 0 && msg.region < kRegions && msg.index >= 0 && msg.index < kRegionCount[msg.region] && msg.len > 0 && msg.len <= kMaxBytes &&
+        !g_state.load_pull && j.seen.insert(msg.id).second) {
+        j.held.push_back(msg);
+        j.held.back().player = (std::uint32_t) from;
+        JoinerRelease(from);
+    }
+    return true;
+}
+
 // `from`: the player whose record it is (a pair's: the record's own; the host linked: the player apart it came from, by its peer).
 // coop-geopair: a Georama run's records land once it is whole: the pair's held here (GeoHoldLand), the group's at the end the host's (or the
 // host-less group's leader's) Tick queues, and its records going on to the players apart as a run of their own (RelayRun).
 void Take(const SlotMsg &msg, int from) {
+    if (JoinerTake(msg, from)) {
+        return;
+    }
     const bool whole = RunWhole(from, msg);
 
     TakeOne(msg, from);
@@ -3746,7 +3957,7 @@ void TakeOne(const SlotMsg &said, int from) {
     const bool to_sender = !Mutated("slot_ack_peer0") || (!g_state.apart && NetplayLinkUp() && (NetplayStarLockstep() || StarHost()));
 
     if (MyRole() == LinkRole::Host && from >= 2 && from <= coop::kMaxPlayers && to_sender) {
-        NetplaySendToPlayer(coop::PlayerFromWire(from), &ack, sizeof ack);
+        AckTo(from, msg.id);
     } else {
         Send(ack);
     }
@@ -3960,6 +4171,22 @@ bool StarReceive(int player, const void *data, int size) {
 
 bool Idle() {
     return g_sync.out.empty();
+}
+
+// coop-joinparts: a joiner's link begins and its sends apart end: what is not yet acknowledged (up to the last half second's), three times over,
+// as no send of it may follow.
+void SendLast() {
+    for (int i = 0; i < 3 && JoinerSide(); i++) {
+        for (const SlotMsg &msg : g_sync.out) {
+            Send(msg);
+        }
+    }
+}
+
+// coop-joinbuilds: this copy's changes made records now and sent at the next Tick, not up to 500 ms on.
+void FlushNow() {
+    Flush();
+    g_sync.due = {};
 }
 
 // A catch-up replay's kWhatSlot: this copy's own record id, applied again (player 2's, as the host took it).
@@ -5851,7 +6078,7 @@ void Tick() {
     CUserStatus *party = slotsync::Party();
     const bool   star = !g_state.apart && slotsync::StarHost() && !Mutated("star_gains_off");
 
-    if ((!g_state.apart && !star) || MyRole() == LinkRole::None || party == nullptr) {
+    if ((!PlaysApart() && !star) || MyRole() == LinkRole::None || party == nullptr) {
         return;
     }
     if (!g_stats.set) {
@@ -5860,7 +6087,7 @@ void Tick() {
     }
     // A merge's state coming in (a catch-up's replay, a floor snapshot, the host's state taken) is the other copy's, not play
     // here; after a load apart the save's.
-    if (NetplayNoLockstep() || NetplaySnapshotApplied() || g_merge_state_in || g_stats.loaded) { // (R1 step 6)
+    if (HostsStateHere() || NetplaySnapshotApplied() || g_merge_state_in || g_stats.loaded) { // (R1 step 6)
         Rebase();
         return;
     }
@@ -7165,16 +7392,24 @@ static void ApartStallTest() {
 // copy has open goes on with it: as it closes it wrote that copy back over the save it was just given. After the apply every town's
 // copies take the save (GeoramaCopiesFromSave, plots and requests), so whichever copy a screen writes back is the save's own.
 // DC_WORLDS_MUTATE=state_set_georama_stale (twin): left as the set brought them.
-void CoopWorldsGeoramaAfterStateSet() {
+// coop-joinparts: in_town: the town this copy stands in came with the set, its working copy the group's own now. The save can be older (a linked
+// host writes nothing of its town alone: Norune's request count 0 there, 8 in the town), and the copy that took the save over it saved another
+// town than the group's at the next Georama record. DC_WORLDS_MUTATE=state_set_town_from_save (twin): the save over it, as before.
+void CoopWorldsGeoramaAfterStateSet(bool in_town) {
     if (Mutated("state_set_georama_stale")) {
         std::fprintf(stderr, "worlds: test: the Georama copies left as the state set brought them (state_set_georama_stale)\n");
         return;
     }
+    const CEditPartsInfo town_now = EditPartsInfo;
+
     for (int town = 0; town < 6; town++) {
         for (int plot = 0; plot < 24; plot++) {
             GeoramaCopiesFromSave(town, plot);
         }
         GeoramaCopiesFromSave(town, kGeoramaRequests);
+    }
+    if (in_town && !Mutated("state_set_town_from_save")) {
+        EditPartsInfo = town_now;
     }
 }
 
@@ -7510,7 +7745,7 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
     // own change, emptying his bag there (Jep's 2026-10-25: "I never made it out of the house as p1 with the key").
     // coop-apartfps: the slot sync's own part of the netplay tick (tick-stats' "netplay tick's parts" line, at 1 ms a tick or more)
     NetplayTickPart("the worlds' slot sync");
-    if ((g_state.apart || slotsync::StarHost()) && (Mutated("scan_in_catchup") || !NetplayNoLockstep())) { // (R1 step 6)
+    if ((PlaysApart() || slotsync::StarHost()) && (Mutated("scan_in_catchup") || !HostsStateHere())) { // (R1 step 6)
         slotsync::TestTick();
         slotsync::Tick();
     }
@@ -8365,6 +8600,7 @@ bool CoopWorldsMayLink() {
             Log(line);
             NetSessionTo(NetSession::Rejoining, "a new copy of the other player");
             g_merge_state_in = false; // coop-localfix
+            slotsync::SendLast(); // coop-joinparts
             g_state.apart = false;
             g_state.dropped = false;
             FollowApart();
@@ -20000,6 +20236,69 @@ void CoopWorldsFloorBuilding() {
 
 // coop-fx51c test hook (DC_WORLDS_TEST_SLOT_AT_MERGE_WHEN=catchup): this copy's catch-up begins (the host's checkpoint heard, netplay.cpp):
 // the test's record, held since the merge's start, goes now (slotsync::TestHoldsToCatch).
+// coop-joinparts: the host takes joining player `player`'s load: with the town's live Georama in it (the save's own could miss what its group has
+// built since), and kept as what that player's changes are weighed by (slotsync::Joiner).
+void CoopWorldsJoinerLoad(int player, const std::function<void()> &take) {
+    slotsync::LiveGeorama live;
+
+    take();
+    if (player < 2 || player > coop::kMaxPlayers || !On()) {
+        return;
+    }
+    slotsync::Joiner &j = slotsync::g_joiners[player - 1];
+    std::uint8_t      bytes[slotsync::kMaxBytes];
+
+    j = slotsync::Joiner{};
+    j.on = true;
+    for (int r = 0; r < slotsync::kRegions; r++) {
+        for (int i = 0; i < slotsync::kRegionCount[r]; i++) {
+            const int len = slotsync::Read(r, i, bytes);
+
+            j.base[r].emplace_back(bytes, bytes + len);
+        }
+    }
+}
+
+// Its join is served from here, its profile's bag queued before anything it changed (true); or over: in the lockstep (its records done with) or given up (held again).
+void CoopWorldsJoinerLinks(int player, bool links, bool joined) {
+    if (player < 2 || player > coop::kMaxPlayers) {
+        return;
+    }
+    slotsync::Joiner &j = slotsync::g_joiners[player - 1];
+
+    if (joined) {
+        j = slotsync::Joiner{};
+    }
+    j.linked = links;
+    if (!links) {
+        slotsync::JoinerAgain(player);
+    }
+    slotsync::JoinerRelease(player);
+}
+
+// coop-joinbuilds: the join that waited for its player to walk may land (walks: they do now): the host has taken every change they made in the
+// wait, so its group's play has them and this copy's replay with it. Asked each tick; after 180 it lands whatever is left (the host not answering).
+bool CoopWorldsJoinWaitTaken(bool walks) {
+    constexpr int kLandAnyway = 180;
+
+    if (!walks || !On() || !JoinWaits()) {
+        slotsync::g_sync.join_wait = 0;
+        return true;
+    }
+    if (slotsync::g_sync.join_wait++ == 0) {
+        slotsync::FlushNow();
+    }
+    const bool taken = slotsync::Idle();
+
+    if (!taken && slotsync::g_sync.join_wait < kLandAnyway) {
+        return false;
+    }
+    std::fprintf(stderr, "worlds: the join lands: the host %s this copy's changes from the wait, %d ticks on\n", taken ? "has" : "did not take all of",
+                 slotsync::g_sync.join_wait);
+    slotsync::g_sync.join_wait = 0;
+    return true;
+}
+
 void CoopWorldsTestSlotOnCatch() {
     static const bool on = TestEnvIs("DC_WORLDS_TEST_SLOT_AT_MERGE_WHEN", "catchup") && TestEnv("DC_WORLDS_TEST_SLOT_AT_MERGE") != nullptr;
 

@@ -1062,6 +1062,7 @@ bool CatchGiveUpDue() {
     test.done = true;
     std::fprintf(stderr, "netplay: test: this copy gives its catch-up up (%llu bytes of the other copy's log came during it) [t %lld]\n",
                  (unsigned long long) (PartnerLogTakenBytes() - test.log_from), LogMs());
+    LinkPeer().last_peer_session = 0; // (coop-joinparts: as the host's own giving up of a join has it, CatchLost: its next join is taken)
     Close("this copy gave up the catch-up (the test's)");
     g_catch.active = false;
     return true;
@@ -1640,6 +1641,12 @@ bool CatchJoinTick() {
 
         if (land_here && g_snap.in_total == 0 && g_catch.have_to <= 0) {
             ApplyPrepareOnce(); // coop-firsttick: it lands here, the set to come: prepared while its parts come
+            g_solo.left = false;
+            g_solo.due = false;
+            return false;
+        }
+        if (!CoopWorldsJoinWaitTaken(land_here)) { // coop-joinbuilds: it waited for its player to walk: their changes to the host first
+            g_catch.walk_wait = !NetplayMutated("wait_pads_neutral");
             g_solo.left = false;
             g_solo.due = false;
             return false;

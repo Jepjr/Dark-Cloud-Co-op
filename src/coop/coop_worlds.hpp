@@ -4,6 +4,7 @@
 #include "coop/player_no.hpp"
 
 #include <cstdint>
+#include <functional>
 
 #include "platform/input.hpp" // coop-016: InputPadState (CoopWorldsStayPad)
 #include <string>
@@ -27,7 +28,7 @@
 // its tick. Read only: it sends and logs, and changes nothing the game simulates.
 void CoopWorldsTick(bool up, std::int64_t tick);
 void CoopWorldsJoinedGroupApplied(std::int64_t tick); // R1: a running group's state set applied here: the worlds merge at once
-void CoopWorldsGeoramaAfterStateSet(); // coop-staleaudit: every town's Georama copies take the save after a state set
+void CoopWorldsGeoramaAfterStateSet(bool in_town = false); // coop-staleaudit: every town's Georama copies take the save after a state set
 
 // The link's Receive hands every datagram from the other player here first: true when it was a worlds
 // message (magic "WWCD"), which this takes; false for everything else.
@@ -582,6 +583,9 @@ void CoopWorldsFloorLayoutAgain();
 void CoopWorldsFloorBuilding(); // coop-twinfix: her Toan hidden from a floor's build, apart
 void CoopWorldsFloorStarted();
 // coop-fx51c (tests): DC_WORLDS_TEST_SLOT_AT_MERGE_WHEN=catchup's change, as this copy's catch-up begins (netplay.cpp).
+bool CoopWorldsJoinWaitTaken(bool walks); // coop-joinbuilds
+void CoopWorldsJoinerLoad(int player, const std::function<void()> &take); // coop-joinparts
+void CoopWorldsJoinerLinks(int player, bool links, bool joined = false);
 void CoopWorldsTestSlotOnCatch();
 void CoopWorldsTestSlotOnLastBlob(); // coop-catchuprace (tests): DC_WORLDS_TEST_SLOT_AT_MERGE_WHEN=lastblob
 // coop-fx51c: a state file (DC_STATE_LOAD_AT's fixture) put back on a floor: the floor counts as started and played (netplay.cpp's
