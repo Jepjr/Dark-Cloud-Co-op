@@ -580,6 +580,10 @@ std::uint8_t NetplayZoneGroups() {
     return g_link.player.host() ? g_link.hostless : 0;
 }
 
+std::uint8_t NetplayZoneGroupOf(coop::PlayerNum player) {
+    return g_link.player.host() ? HostlessGroupOf(player) : 0;
+}
+
 // The host: these players are one group of their own from here, beside any other he relays.
 void HostlessGroupAdd(std::uint8_t group) {
     g_link.hostless |= group;
@@ -729,6 +733,7 @@ void HostlessWatch() {
         const std::uint8_t group = HostlessGroupOf(p); // (coop-zonegroups: the rest of its own group hear it)
 
         g_link.hostless &= (std::uint8_t) ~CopyBit(p);
+        CoopWorldsGroupLeft(p);
         // coop-sixregroup: a member whose own split took it out is a player apart from the host, as one out of the host's own lockstep is
         // (NetplayGoApart, star_left_forgotten): unmarked, the host's next link stopped its presence to it and it never came back
         if (!gone && (!LinkPeer().peer_left || LinkPeer().peer_apart_at >= 0) && !NetplayMutated("star_left_forgotten")) {
@@ -757,6 +762,7 @@ void HostlessWatch() {
         if (const std::uint8_t of = (std::uint8_t) (HostlessGroupOf(q) & g_link.hostless); (of & CopyBit(q)) != 0 && HostlessPlayerCount(of) < 2 && !ComingTo(q)) {
             g_link.star_left |= NetplayMutated("star_left_forgotten") ? 0 : of; // (the one left of it: apart too)
             g_link.hostless &= (std::uint8_t) ~of;
+            CoopWorldsGroupLeft(q);
         }
     }
     if (g_link.hostless == 0 && (CopiesAt(g_link.tick) & ~CopyBit(coop::kHost)) == 0) {

@@ -342,7 +342,8 @@ struct Message {
     // coop-six wave 4 (the host-less group, b1): from its leader to the host apart: each player's member as the group's lockstep holds it
     // (player p at p - 1; -2 not said), so the host's copy knows who holds whom (a trade's holder, its Characters page)
     std::int8_t   members[6];
-    std::int8_t   passed; // coop-zonegroups: player 1's copy passes this player's presence on as if it were his (MeetTick), 0 his own
+    std::int8_t   passed; // coop-zonegroups: player 1's copy passes this player's presence on as if it were his (MeetTick), 0 his own;
+                          // coop-groupmeet: -1 to a group's leader: others were first where it came (PartTell)
 };
 #pragma pack(pop)
 
@@ -1676,6 +1677,63 @@ void MeetTell(coop::PlayerNum to, coop::PlayerNum of) {
     statsync::SendTo(to.slot() + 1);
 }
 
+// coop-groupmeet: who was first in a place: where player 1's copy knows each player (a group's players where its leader is, his own group's where
+// he is) and since when. By the presences alone (zone_since) a group's leader was as new as its last change, and a player who had said none since
+// it last played alone here was the first of all.
+struct Came {
+    Zone                                  zone;
+    std::chrono::steady_clock::time_point since{};
+};
+Came g_came[coop::kMaxPlayers];
+COOP_LOCAL(g_came, "the zones' link: where this copy (player 1's) knows each player and since when");
+
+void CameTick(std::chrono::steady_clock::time_point now, std::uint8_t groups, std::uint8_t merging) {
+    const std::uint8_t apart = (std::uint8_t) (NetplayApartFromHost() | groups | merging);
+
+    for (const coop::PlayerNum p : coop::Joiners()) {
+        const std::uint8_t group = (groups >> p.slot() & 1) != 0 ? (std::uint8_t) (NetplayZoneGroupOf(p) & ~merging) : 0;
+        Came              &came = g_came[p.slot()];
+        coop::PlayerNum    says = p;
+
+        for (const coop::PlayerNum q : coop::Joiners()) {
+            if ((group >> q.slot() & 1) != 0) { // (its leader speaks for it)
+                says = q;
+                break;
+            }
+        }
+        const JoinerRow &row = g_state.rows[says.slot()];
+        const bool       with_host = (apart >> p.slot() & 1) == 0;
+        const Zone       zone = with_host ? Here() : row.peer;
+
+        if ((with_host || (row.peer_heard && HeardWithin(row, 3))) && !(zone == came.zone)) {
+            came = Came{zone, with_host ? now : row.zone_since};
+        }
+    }
+}
+
+// (since when a group is there: its first player's)
+std::chrono::steady_clock::time_point CameSince(coop::PlayerNum player, std::uint8_t group) {
+    std::chrono::steady_clock::time_point since = g_came[player.slot()].since;
+
+    for (const coop::PlayerNum q : coop::Joiners()) {
+        since = (group >> q.slot() & 1) != 0 ? std::min(since, g_came[q.slot()].since) : since;
+    }
+    return since;
+}
+
+// coop-groupmeet (a game over took players 3 and 4 to Norune together, player 2 there alone, player 1 elsewhere: two games in one town till someone
+// left): whoever is there first never waits and keeps their world, so a group that came is taken in as its players would be had each come alone. Its
+// leader hears here that others were first, and orders its group's end on one tick of it (kCmdGroupPart); from there each is a lone arriver. The same
+// where player 1 is with company (alone he takes the group in, or it him: H5, H6). DC_WORLDS_MUTATE=group_meets_none (twin): a group never parts.
+void PartTell(coop::PlayerNum leader) {
+    const Zone there = g_state.rows[leader.slot()].peer;
+    Message    message{kMagic, RoleWire(), kPresence, ++g_state.seq, there.mode, there.map, there.floor, -1, -1, -1, 0u, 1u};
+
+    message.half = there.half;
+    message.passed = -1;
+    NetplaySendToPlayer(leader, &message, sizeof message);
+}
+
 void MeetTick(std::chrono::steady_clock::time_point now) {
     if (MyRole() != LinkRole::Host || !NetplayPairStar() || Mutated("meet_off")) {
         g_meet = 0;
@@ -1698,17 +1756,33 @@ void MeetTick(std::chrono::steady_clock::time_point now) {
     std::uint8_t meet = 0;
 
     g_meet_due = tell ? now + std::chrono::milliseconds(Mutated("passed_as_host") ? 0 : 200) : g_meet_due; // (the twin: one is always on its way as the two link)
-    for (const coop::PlayerNum p : coop::Joiners()) { // (the arriver: alone)
+    CameTick(now, groups, merging);
+    for (const coop::PlayerNum p : coop::Joiners()) { // (the arriver: alone, or a group by its leader)
         const JoinerRow   &row = g_state.rows[p.slot()];
-        coop::MaybePlayer first;
+        const std::uint8_t group = (groups >> p.slot() & 1) != 0 ? NetplayZoneGroupOf(p) : 0;
+        coop::MaybePlayer  first;
+
+        // (a group: not while another comes into it, by its leader alone)
+        if (group != 0 && ((group & merging) != 0 || (group & ((1u << p.slot()) - 1)) != 0 || Mutated("group_meets_none"))) {
+            continue;
+        }
+        const auto earlier = [&](coop::PlayerNum a, coop::PlayerNum b) { // (come on one tick: the lower one)
+            const auto at = CameSince(a, NetplayZoneGroupOf(a) & groups), bt = CameSince(b, NetplayZoneGroupOf(b) & groups);
+
+            return at != bt ? at < bt : a.slot() < b.slot();
+        };
 
         for (const coop::PlayerNum q : coop::Joiners()) {
-            const JoinerRow &there = g_state.rows[q.slot()];
-            const bool       before = first.none() || there.zone_since < g_state.rows[first.get().slot()].zone_since;
-
-            if (q != p && (groups >> p.slot() & 1) == 0 && away(p) && away(q) && there.peer == row.peer && there.zone_since < row.zone_since && before) {
+            if (q != p && (group >> q.slot() & 1) == 0 && away(p) && away(q) && g_state.rows[q.slot()].peer == row.peer && earlier(q, p) &&
+                (first.none() || earlier(q, first.get()))) {
                 first = q;
             }
+        }
+        if (group != 0 && first.none()) { // (player 1 there with company)
+            if (tell && !g_state.apart && !NetplayHostRelaysOnly() && row.peer_heard && HeardWithin(row, 2) && row.peer == Here() && row.peer_ready && StarHostReady()) {
+                PartTell(p);
+            }
+            continue;
         }
         // (the first merging with another one: this arriver plays on alone till they are a group, which then takes it in. Told of both, the first heard two
         // players as one)
@@ -1717,14 +1791,19 @@ void MeetTick(std::chrono::steady_clock::time_point now) {
         }
         const bool lone = (groups >> first.get().slot() & 1) == 0; // (a group's leader needs no word: it plays on linked)
 
-        meet |= (std::uint8_t) (1u << p.slot() | (lone ? 1u << first.get().slot() : 0u));
+        meet |= (std::uint8_t) ((group == 0 ? 1u << p.slot() : 0u) | (lone ? 1u << first.get().slot() : 0u));
         if (tell) {
-            MeetTell(p, first.get());
+            if (group == 0) {
+                MeetTell(p, first.get());
+            }
             if (lone) {
                 MeetTell(first.get(), p);
             }
+            if (group != 0 && row.peer_ready && g_state.rows[first.get().slot()].peer_ready) {
+                PartTell(p);
+            }
         }
-        if (g_state.rows[first.get().slot()].peer_ready && row.peer_ready && (g_meet >> p.slot() & 1) != 0 && (merging >> p.slot() & 1) == 0) {
+        if (group == 0 && g_state.rows[first.get().slot()].peer_ready && row.peer_ready && (g_meet >> p.slot() & 1) != 0 && (merging >> p.slot() & 1) == 0) {
             NetplayMeet(first.get(), p);
         }
     }
@@ -2231,7 +2310,10 @@ void SplitTo(const Zone &to, int next_map, bool stays, int leaver) {
     g_state.presence_due = std::chrono::steady_clock::now();
     g_last_leaver = leaver;
     coop::TownMergePlaceDrop(); // coop-exitscene
-    if (next_map >= 0) {
+    if (leaver == 0) { // coop-groupmeet
+        std::snprintf(line, sizeof line, "split at tick %lld: the group came where others were first (%s): each plays on apart; this copy (player %d) too",
+                      (long long) g_state.tick, where, Self());
+    } else if (next_map >= 0) {
         std::snprintf(line, sizeof line, "split at tick %lld: player %d leaves for map %d (%s); this copy (player %d) %s", (long long) g_state.tick,
                       leaver, next_map, where, Self(), stays ? "stays" : "leaves");
     } else if (to.floor == -1) { // coop-inbuild: out of a building into its town
@@ -2256,7 +2338,7 @@ void SplitTo(const Zone &to, int next_map, bool stays, int leaver) {
     if (!stays && leaver == 1 && MyRole() == LinkRole::Host && NetplayStarHostLeaves()) {
         Log("split: this copy (player 1) goes apart linked: the joiners play on as a group of their own, relayed");
     } else {
-        NetplayGoApart(stays ? (leaver == 1 ? "player 1 left the map" : "player 2 left the map") : "this copy left the map", leaver);
+        NetplayGoApart(leaver == 0 ? "its group came where others were first" : stays ? (leaver == 1 ? "player 1 left the map" : "player 2 left the map") : "this copy left the map", leaver);
     }
     UpdateStatus();
 
@@ -6193,6 +6275,17 @@ bool CoopWorldsHostlessReceive(std::uint32_t magic, const void *data, int size) 
     if (message.passed > 0 && !Mutated("passed_as_host")) {
         return true;
     }
+    // coop-groupmeet: others were first where this group came: its end, on one tick of it
+    if (message.passed < 0) {
+        if (Zone{message.mode, message.map, message.floor, message.half} == Here() && StarHostReady()) {
+            NetCommand command;
+
+            command.kind = kCmdGroupPart;
+            NetplayDropQueued(kCmdGroupPart); // (told again before it went out)
+            NetplayQueueCommand(command);
+        }
+        return true;
+    }
     JoinerRow &row = g_host_row;
     const Zone zone{message.mode, message.map, message.floor, message.half};
 
@@ -6246,6 +6339,12 @@ bool CoopWorldsHostBackReady() {
     // join back onto it at once. DC_WORLDS_MUTATE=hostless_back_at_once (twin): as before)
     return row.peer_heard && row.peer_ready && row.peer == Here() && HeardWithin(row, 2) && StarHostReady() &&
            (g_host_away_seen || Mutated("hostless_back_at_once"));
+}
+
+// coop-groupmeet: the host: a player is out of the group he relays: ready as its leader is no word of its own, apart. He served its join on it at once,
+// its copy not ready: he said it no presence then, and it stood out of the link till the join was given up, 30 s.
+void CoopWorldsGroupLeft(coop::PlayerNum player) {
+    g_state.rows[player.slot()].peer_ready = false;
 }
 
 // coop-zonegroups: this copy's group begins by a meeting: player 1 never played in it, so wherever he is heard he comes to it (a group he left has
@@ -8806,6 +8905,9 @@ bool CoopWorldsReceive(std::uint32_t magic, const void *data, int size) {
     std::memcpy(&message, data, sizeof message);
     const int from = Sender(); // R3 S9a (Jep): the sender, by the link; message.player is its role (every joiner says 2)
 
+    if (message.passed < 0) { // coop-groupmeet: told as its group's leader, apart by now
+        return true;
+    }
     // pt4-twoosmond: any presence names its sender's place; the host-less group leader's to the host apart, its whole group's (members, -2 not in it)
     if (message.kind == kPresence) {
         const Zone heard{message.mode, message.map, message.floor, message.half};
@@ -10764,6 +10866,25 @@ bool CoopWorldsLeaveBuildingBy(int player) {
 
     return !stays;
 }
+
+// coop-groupmeet: every copy of a group without player 1, on one tick (kCmdGroupPart): each player plays on apart where it stands, as one left behind
+// by a split does, but as one that came here: the others here were first.
+static void ApplyGroupPart(int sender, const NetCommand &, std::int64_t) {
+    if (!On() || g_state.apart || !NetplayLinkUp() || !NetplayCopyPlays(coop::LinkPlayer().get()) || NetplayGroupResident() == 0 || sender != NetplayGroupResident()) {
+        return;
+    }
+    NetplayDropQueued(kCmdGroupPart);
+    SplitTo(Here(), -1, true, 0);
+    g_state.stayer = g_state.first_here = false;
+    if (mode == GAME_MODE_DUNGEON) {
+        CoopWorldsStayOnFloor();
+    } else {
+        CoopWorldsStayInTown();
+    }
+}
+
+[[maybe_unused]] const bool g_group_part_handler = (NetplaySetCommandHandler(kCmdGroupPart, ApplyGroupPart), true);
+COOP_CONST(g_group_part_handler, "a message handler's id, set once at the start");
 
 bool CoopWorldsPartnerMayStart(const void *program, int event_no) {
     return CoopWorldsWalkerMayStart(2, program, event_no);

@@ -10492,6 +10492,39 @@ static void ApplySeatStand(int sender, const NetCommand &command, std::int64_t t
 [[maybe_unused]] static const bool g_seat_stand_handler = (NetplaySetCommandHandler(kCmdSeatStand, ApplySeatStand), true);
 COOP_CONST(g_seat_stand_handler, "a message handler's id, set once at the start");
 
+// A walker's member's body loaded, at its place: in its BodyScope.
+static bool TownWalkerLoad(int player, int chara) {
+    if (!TownLoad(chara)) {
+        CurTown().loaded = -1;
+        return false;
+    }
+    std::fprintf(stderr, "seats: player %d's town body loaded as member %d (blocks %d %d)\n", player, chara, PartnerTextureBlock(),
+                 PartnerWeaponBlock());
+    // coop-six6 (4h, N8/S3): its stand on this map (the group's word as it came back, or a resync's header): there, not where the load put it
+    if (coop::SpawnStand seat_stand; CurTown().body != nullptr && coop::SpawnTakeStandFor(coop::PlayerFromWire(player), EdInteriorFlag != 0 ? (MapNo | coop::kIndoorStand) : MapNo, &seat_stand)) {
+        CurTown().indoor = EdInteriorFlag != 0;
+        BodyToStand(seat_stand.pos, seat_stand.yaw); // (coop-foldstands: the one apply)
+        std::fprintf(stderr, "seats: player %d's town body at its stand (%.0f %.0f %.0f) after its load\n", player, seat_stand.pos[0], seat_stand.pos[1],
+                     seat_stand.pos[2]);
+        if (!Mutated("load_stand_stacked")) { // (R3 S11 town: off Toan and the bodies before it. DC_COOP_MUTATE=load_stand_stacked (twin): on them)
+            SeatStandOffBodies(player);
+        }
+    }
+    return true;
+}
+
+// coop-groupmeet (players 2-4 after a game over, 12-04: OUT OF SYNC 43 ticks after player 4 came into the time of day's scene): a body its own
+// scene, event or talk holds is taken where it stands, and its walk's step, which loads it, is not run. On the copy of a player who had played with
+// it before and came back during it, the body was let go and never loaded again: its place, as the state set gave it, was written over by the old
+// body's (0 0 0). Loaded first, at that place. DC_COOP_MUTATE=held_body_unloaded (twin): not loaded, as before.
+static void HeldBodyLoad(int player) {
+    coop::BodyScope scope(player - 1);
+
+    if (CurTown().loaded < 0 && TownBodyPlays(player) && TownBodyMember(player - 1) >= 0 && !Mutated("held_body_unloaded")) {
+        TownWalkerLoad(player, TownBodyMember(player - 1));
+    }
+}
+
 // coop-foldwalk (Jep 11-24, same rules for everyone; review-1123-fold-fable: "fold player 2 INTO the seat loop", "PartnerStep's WALK half"):
 // one town walk for players 2-6, in the walker's own BodyScope: its member's body loaded, its side of a door, its pad and holds, its ring,
 // its camera, the test hooks, its move. Player 2's own prologue (PartnerStep) says whether her walk is due; what stays hers is by the game's
@@ -10519,23 +10552,8 @@ static void TownWalkerStep(int player, bool stand) {
         return;
     }
     DropTownBlockForTest(player); // coop-samerules test hook
-    if (CurTown().loaded != chara || CurTown().map != MapNo || BlockEmptyNow()) {
-        if (!TownLoad(chara)) {
-            CurTown().loaded = -1;
-            return;
-        }
-        std::fprintf(stderr, "seats: player %d's town body loaded as member %d (blocks %d %d)\n", player, chara, PartnerTextureBlock(),
-                     PartnerWeaponBlock());
-        // coop-six6 (4h, N8/S3): its stand on this map (the group's word as it came back, or a resync's header): there, not where the load put it
-        if (coop::SpawnStand seat_stand; CurTown().body != nullptr && coop::SpawnTakeStandFor(coop::PlayerFromWire(player), EdInteriorFlag != 0 ? (MapNo | coop::kIndoorStand) : MapNo, &seat_stand)) {
-            CurTown().indoor = EdInteriorFlag != 0;
-            BodyToStand(seat_stand.pos, seat_stand.yaw); // (coop-foldstands: the one apply)
-            std::fprintf(stderr, "seats: player %d's town body at its stand (%.0f %.0f %.0f) after its load\n", player, seat_stand.pos[0], seat_stand.pos[1],
-                         seat_stand.pos[2]);
-            if (!Mutated("load_stand_stacked")) { // (R3 S11 town: off Toan and the bodies before it. DC_COOP_MUTATE=load_stand_stacked (twin): on them)
-                SeatStandOffBodies(player);
-            }
-        }
+    if ((CurTown().loaded != chara || CurTown().map != MapNo || BlockEmptyNow()) && !TownWalkerLoad(player, chara)) {
+        return;
     }
     if (CurTown().body == nullptr) {
         return;
@@ -10880,6 +10898,7 @@ void CoopTownStep() {
     // (coop-joinload, daytrans2's owed item, design for three: by the body's player, kTownBodyPlayer, not a literal index)
     if ((g_room_events[kTownBodyPlayer - 1].on || CoopEventSlotParked(kTownBodyPlayer - 1) || CoopFishingOn(kTownBodyPlayer - 1) || CoopDayTransHoldsPlayer(kTownBodyPlayer)) && !CoopWorldsPairApart() &&
         TownOf(kTownBodyPlayer).body != nullptr) {
+        HeldBodyLoad(kTownBodyPlayer);
         TownScopeIf body_player(kTownBodyPlayer); // (R3 S11 town: the town body's player, by its number as the line above)
         CoopFishingStepOthers(); // coop-eventslots: her own fishing, where her walk would run
         CurTown().body->GetPosition(CurTown().pos);
@@ -11331,6 +11350,7 @@ bool CoopTownInteriorStep(CMapParts *parts, int parts_count, CCameraFollow *room
     // marker, follow, stick) hold, so her stick turns nothing (w-indoor -FollowCam's check). DC_COOP_MUTATE=talk_partner_walks (twin): her
     // walk and camera step run through her talk.
     if (g_room_event.on && !(g_talks[TalkSlotOf()].on && Mutated("talk_partner_walks"))) {
+        HeldBodyLoad(TownBesidePlayer()); // (its scope is this step's pair's)
         CurTown().body->GetPosition(CurTown().pos);
         CurTown().pos[3] = 1.0f;
         CurTown().visible = true;

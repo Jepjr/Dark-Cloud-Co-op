@@ -65,6 +65,7 @@ bool NetplayArriverRests(coop::PlayerNum player); // coop-onesender-open: in the
 bool NetplayPairStar();       // onepath S7d: DC_NETPLAY_PAIR_STAR (default on, 0 off): a split never takes the link down
 void NetplayPairLead(coop::PlayerNum member); // coop-zonegroups: the host apart: a player of the group his pair layer talks with
 std::uint8_t NetplayZoneGroups(); // coop-zonegroups: the host: every player in a group without him
+std::uint8_t NetplayZoneGroupOf(coop::PlayerNum player); // ... the host: the one this player is in, 0 none
 bool NetplayHostRelaysOnly(); // coop-six wave 4 (the host-less group, H1)
 bool NetplayHostTakesGroupState(); // coop-pt4-replayapart: the host taking its host-less group's state (H5)
 int  NetplayHostlessLeader(); // coop-six wave 4 (the host-less group): its lowest player, 0 none

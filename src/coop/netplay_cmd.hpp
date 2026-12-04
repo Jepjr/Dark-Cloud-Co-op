@@ -80,6 +80,8 @@ enum NetCommandKind : std::uint8_t {
                         // y (int8) << 16 | the facing in 256ths of a turn << 24; every copy of the group (and the join's recording) puts it there (coop_town.cpp)
     kCmdGoAlong = 49, // coop-six6 (C3, six6's range 48-55): a player of a linked group says yes to going along with a floor gate's player: a = that
                       // player (the sender); every copy splits it out of the group on that tick, its own copy to its floor menu (coop_worlds.cpp)
+    kCmdGroupPart = 50, // coop-groupmeet: the leader of a group without player 1: it came where others were first: each of its players plays on
+                        // apart from this tick on (coop_worlds.cpp MeetTick), to be taken in by them one by one
     kCmdStorageAsk = 27, // coop-six wave 4 (4g): the host's word of a party storage ask from a player apart for every copy of its group: a = step
                          // (0 a record word: b its index, c it; 1 the ask: b = page | op << 2 | swap << 4 | purpose << 5 | (slot + 1) << 6,
                          // c = the cell's item seen | the ask's id << 16) | the asker << 4 (coop_storage.cpp)

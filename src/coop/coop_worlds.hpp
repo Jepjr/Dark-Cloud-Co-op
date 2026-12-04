@@ -46,6 +46,7 @@ bool CoopWorldsStarBackReady(int player); // coop-six wave 4 (4g): the host: pla
 void CoopWorldsHostlessTradeSend(int step, int offer, int wanted, int asker); // coop-six wave 4 (the host-less group, b1)
 bool CoopWorldsHostlessReceive(std::uint32_t magic, const void *data, int size); // coop-six wave 4 (the host-less group, H5)
 void CoopWorldsGroupMet(); // coop-zonegroups
+void CoopWorldsGroupLeft(coop::PlayerNum player); // coop-groupmeet
 bool CoopWorldsHostBackReady(); // coop-six wave 4 (the host-less group, H5)
 bool CoopWorldsGroupBackReady();                 // onepath H6: the host there first, its host-less group arrived and ready
 void CoopWorldsGroupBackServed(std::int64_t tick); // onepath H6: the host serves it back: its worlds together, the one that stayed
