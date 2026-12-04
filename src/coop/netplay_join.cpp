@@ -1135,6 +1135,12 @@ void StarJoinStart(int k) {
     // menu went under the group's state set. DC_NETPLAY_MUTATE=star_back_no_stayer (twin): no stayer, as before.
     g_link.star_hello = g_link.my_hello;
     g_link.star_hello.link_source = 1;
+    // coop-firstlink: my_hello is as this copy said it before its link began, its first one's "never linked" kept for the whole game. A player coming
+    // back read this copy as a new one: no longer apart from its link's start, so a join given up on the way (a connection that stalled) left it
+    // alone for good (its presence, all the group takes it back by, goes only apart). DC_NETPLAY_MUTATE=star_back_first_link (twin): as before.
+    if (back && !NetplayMutated("star_back_first_link")) {
+        g_link.star_hello.first_link = 0;
+    }
     // (Not when the player was there first, the group arriving where it stays: that merge goes by the stayer's state, the group catching up;
     // until it does, a plain link, its screen not held black: the stayer is never the one that waits. CoopWorldsStarThereFirst.)
     const bool there_first = back && CoopWorldsStarThereFirst(p);

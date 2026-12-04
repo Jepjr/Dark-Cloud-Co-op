@@ -22,6 +22,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 #include <optional>
 #include <unordered_map>
 #include <string>
@@ -2404,6 +2405,14 @@ struct Sync {
     std::vector<std::uint32_t>                        vbase[coop::kMaxPlayers][kRegions];
     std::unordered_map<std::uint32_t, std::uint8_t>   owed;
     std::int64_t                                      tick0 = 0;
+    // coop-firstlink: the host apart: each slot's last record it made or took, by whom, and which players have it (KeptIntoGroup)
+    struct Kept {
+        SlotMsg      msg;
+        int          who;
+        std::uint8_t has;
+    };
+    std::map<std::uint32_t, Kept>                     kept; // by the bag's player (a bag slot's, else 0), region and index
+    bool                                              kept_due = false;
 };
 
 Sync g_sync;
@@ -3283,6 +3292,63 @@ void Settle(int town) {
     }
 }
 
+// coop-firstlink (found in test_groups' three-back-in-town row: player 2's item gone for good, both in its bag and the group's): with every player
+// apart, player 1's copy takes each player's records and acknowledges them, but tells the others none of them, and its own go to its pair partner
+// alone. Merging with a player who was there first it takes that player's state, which never had them: what the others (and player 1) picked up
+// apart was lost. It keeps each slot's last record, and once it plays in the group's lockstep again puts in what none of the group had
+// (KeptIntoGroup). DC_WORLDS_MUTATE=apart_records_lost (twin): nothing kept, as before.
+void Keep(const SlotMsg &msg, int who) {
+    if (MyRole() != LinkRole::Host || !g_state.apart || Mutated("apart_records_lost")) {
+        return;
+    }
+    const std::uint32_t bag = !OwnBagRegion(msg.region) ? 0u : (std::uint32_t) RecordBag(who);
+
+    g_sync.kept[bag << 24 | (std::uint32_t) msg.region << 16 | (std::uint32_t) msg.index] = Sync::Kept{msg, who, (std::uint8_t) (1u << (who - 1))};
+}
+
+void StarSlotQueue(const SlotMsg &msg, int from, bool bumped);
+
+// The host, in a group's lockstep again by a joiner's state: the records it kept that nobody of the group had, where the group holds another
+// value, to every copy of it by the lockstep.
+void KeptIntoGroup() {
+    std::uint8_t group = 0;
+    bool         geo = false;
+
+    for (const coop::PlayerNum p : coop::Joiners()) {
+        group |= NetplayPlayerInCopies(p) ? (std::uint8_t) (1u << p.slot()) : (std::uint8_t) 0;
+    }
+    const auto kept = std::move(g_sync.kept);
+
+    g_sync.kept.clear();
+    g_sync.kept_due = false;
+    for (const auto &[key, k] : kept) {
+        std::uint8_t now[kMaxBytes];
+
+        if ((k.has & group) != 0) {
+            continue;
+        }
+        g_bag_player = (key >> 24) != 0 ? (int) (key >> 24) : 2;
+        const int len = Read(k.msg.region, k.msg.index, now);
+
+        g_bag_player = 2;
+        if (len != k.msg.len || std::memcmp(now, k.msg.bytes, (std::size_t) len) == 0) {
+            continue;
+        }
+        SlotMsg msg = k.msg;
+
+        msg.run = msg.run_n = 0;
+        StarSlotQueue(msg, k.who, true);
+        geo |= msg.region == kGeoPart || msg.region == kGeoPlot;
+    }
+    if (geo) {
+        NetCommand end;
+
+        end.kind = kCmdFanSlot;
+        end.a = 3; // (its Georama records land together: GeoHoldLand)
+        NetplayQueueCommand(end);
+    }
+}
+
 // The slots against what this copy last held: each changed one a record for the other copy.
 void Scan(std::chrono::steady_clock::time_point now) {
     std::uint8_t bytes[kMaxBytes];
@@ -3339,6 +3405,7 @@ void Scan(std::chrono::steady_clock::time_point now) {
             g_sync.out.push_back(msg);
             g_sync.made[msg.id] = now;
             g_sync.sent[msg.id] = msg;
+            Keep(msg, 1); // coop-firstlink
             if (StarHost()) {
                 // coop-six wave 4 (4g): every player apart from the host's group (player 2's bag: player 2 alone)
                 g_sync.owed[msg.id] = (std::uint8_t) (ApartFromMe() & (OwnBagRegion(r) ? 1u << 1 : 0xFFu));
@@ -3413,6 +3480,7 @@ void TakeTheirs(const SlotMsg &msg, bool record) {
     Pending    &mine = g_sync.mine[r][i];
     const char *name = kRegionNames[r];
 
+    Keep(msg, (int) msg.player); // coop-firstlink
     if (OtherBag(r, (int) msg.player)) {
         WriteOwnBag(r, i, msg.bytes, (int) msg.player);
         std::fprintf(stderr, "worlds: sync: %s %d from player %u (record %u) applied to its own bag\n", name, i, msg.player, msg.id);
@@ -3615,12 +3683,13 @@ void ApplyFanSlot(int player, const NetCommand &command, std::int64_t tick) {
 
     // (coop-six wave 4, the host-less group H3: its leader's commands too, the host's records (who 1) into the group's lockstep)
     const bool leader = player >= 2 && player == NetplayHostlessLeader();
+    // (coop-firstlink: or the host's own, put into the group it came back to: KeptIntoGroup)
 
     if (step == 3 && (player == 1 || leader)) {
         GeoHoldLand(g_geo_hold, FanLand, tick, "their end"); // coop-pt4geo: the end its queuer put after a whole run of Georama records
         return;
     }
-    if ((player != 1 && !leader) || who < 1 || who > coop::kMaxPlayers || (who == 1 && !leader) || step > 2) {
+    if ((player != 1 && !leader) || who < 1 || who > coop::kMaxPlayers || step > 2) {
         return;
     }
     FanSlot &f = g_fan_slot[who - 1];
@@ -4099,6 +4168,9 @@ void ApplyLate(int player, const NetCommand &command, std::int64_t tick) {
 
 // `player`'s acknowledgement of this copy's record `id`: a pair's record is done; the host's linked one when no player apart waits on it.
 void Acked(int player, std::uint32_t id) {
+    for (auto &[key, k] : g_sync.kept) {
+        k.has |= k.who == 1 && k.msg.id == id && player >= 1 ? (std::uint8_t) (1u << (player - 1)) : (std::uint8_t) 0; // coop-firstlink
+    }
     for (auto it = g_sync.out.begin(); it != g_sync.out.end(); ++it) {
         if (it->id != id) {
             continue;
@@ -7503,6 +7575,9 @@ static void MergeTogether(std::int64_t tick, std::chrono::steady_clock::time_poi
         return;
     }
 
+    // coop-firstlink: the host merging by a joiner's state: what it held for the others goes into the group (slotsync::KeptIntoGroup)
+    slotsync::g_sync.kept_due = MyRole() == LinkRole::Host && (NetplayStayerMerge() || NetplayHostTakesGroupState());
+
     // A test's floor hooks, run alone while apart, stop: they press pad 1 on this copy only.
     NetplayTestFloorMerged();
 
@@ -7766,6 +7841,9 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
     if ((PlaysApart() || slotsync::StarHost()) && (Mutated("scan_in_catchup") || !HostsStateHere())) { // (R1 step 6)
         slotsync::TestTick();
         slotsync::Tick();
+    }
+    if (slotsync::g_sync.kept_due && !g_state.apart && NetplayPlayerInCopies(coop::kHost)) {
+        slotsync::KeptIntoGroup(); // coop-firstlink
     }
     NetplayTickPart("CoopWorldsTick after the slot sync");
     TestApartPresses();

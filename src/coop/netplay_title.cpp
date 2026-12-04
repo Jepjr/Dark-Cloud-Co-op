@@ -1546,8 +1546,12 @@ std::uint8_t NetplayApartFromHost() {
         // (coop-mainreds: not peer 0's player past 2: peer 0 is the link's own, its Hello flag cleared each pass, and a player past 2 takes it only
         // by its Hello (coop-stayer36b2): player 3 apart there was never apart from the host, its call's answer never sent. DC_NETPLAY_MUTATE=
         // peer0_as_player_two (twin): as before)
-        if ((PastFirstSeat(p) && !peer.peer_hello_got && (k != 0 || NetplayMutated("peer0_as_player_two"))) || (peer.peer_left && peer.peer_apart_at < 0) ||
-            peer.peer_gave_up || peer.peer_ended) {
+        // (coop-firstlink: nor one that gave up its join back into the group: it plays on apart. Read as gone, its presence was not heard, and only its next
+        // join, which needs that, ended it: alone for good. DC_NETPLAY_MUTATE=back_gave_up_gone (twin): gone, as before)
+        const bool gave_up_back = g_link.up && peer.peer_gave_up && (g_link.star_left & CopyBit(p)) != 0 && !NetplayMutated("back_gave_up_gone");
+
+        if ((PastFirstSeat(p) && !peer.peer_hello_got && (k != 0 || NetplayMutated("peer0_as_player_two"))) ||
+            (((peer.peer_left && peer.peer_apart_at < 0) || peer.peer_gave_up) && !gave_up_back) || peer.peer_ended) {
             continue;
         }
         // (coop-gatedesync: a split's leaver on its rest tick, its last in the set, is apart already: the split's own step asks the others)
