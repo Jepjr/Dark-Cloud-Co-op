@@ -807,6 +807,12 @@ void EnterLockstep(std::int64_t join) {
         g_link.delay = g_link.begun_delay;
     }
     g_link.first_delay = join + g_link.delay;
+    // coop-mergepads (Jep 12-03: whoever is there already never notices a join): a pad read on a tick plays the input delay later, so J's first ticks
+    // have none of anybody's. At rest, the player that stayed let go of every button for them, and a held one was a new press after. Its last pad apart
+    // goes on instead, from the recording both copies have. (A star join's group plays on by its own running pads.)
+    // DC_NETPLAY_MUTATE=stayer_pad_rests (twin): at rest, as before.
+    g_link.stayer = g_catch.star_join || NetplayMutated("stayer_pad_rests") ? coop::MaybePlayer{} : coop::MaybePlayer{g_link.source};
+    g_link.stayer_pad = g_link.stayer.has() ? SoloPadAt(join - 1, SourceLane()) : Neutral();
     SlackReset(); // coop-inputdelay2: a join's lockstep
     g_link.script_delay = g_link.delay;
     g_link.script_read = -1;
@@ -865,7 +871,7 @@ void EnterLockstep(std::int64_t join) {
                   kHowPair | (g_snap.taken || g_snap.applied ? kHowSnap : 0)); // (the link's own set, Begin's)
         std::fprintf(stderr, "netplay: members: the pair's lockstep from tick %lld: the copies %02x\n", (long long) join, (unsigned) MembersNow());
     }
-    g_link.last_input = Neutral();
+    g_link.last_input = g_link.player == g_link.stayer ? g_link.stayer_pad : Neutral(); // (a delay that grows on J repeats it)
     g_link.last_checksum_frame = -1;
     g_link.desync_tick = -1;
     g_link.resync_tick = -1;

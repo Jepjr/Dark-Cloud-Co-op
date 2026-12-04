@@ -953,6 +953,10 @@ struct Link {
     // least it may shrink to, whether it adapts to the round trip, the newest frame this copy has
     // given an input, the last input given, and how long the round trip has wanted less delay.
     int           first_delay = 2; // (coop-inputdelay: was 3)
+    // coop-mergepads: a pair's catch-up: the player that was there first and the pad it last played apart, which goes on through the lockstep's
+    // ticks before first_delay (no pad was read for them: EnterLockstep)
+    coop::MaybePlayer stayer;
+    InputPadState     stayer_pad{};
     int           least_delay = 2;
     bool          adaptive = true;
     std::int64_t  newest = -1;
@@ -1111,6 +1115,7 @@ bool SendsState();
 bool TakesState();
 bool SourceIsJoiner();
 int SourceLane();
+const InputPadState &SoloPadAt(std::int64_t tick, int lane); // coop-mergepads: the recording's pad of a tick (at rest past its end)
 
 // coop-p2skin: NetplayHoldsJoinFrame's state: the tick the first state of the host was taken at (-1 not yet), and the
 // ticks held and shown before it, logged once.

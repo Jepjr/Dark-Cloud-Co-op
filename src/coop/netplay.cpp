@@ -3148,6 +3148,8 @@ void NetplayTick() {
 
             g_link.synced[p.slot()] = in ? HoldPadOf(held_played->pads[p.slot()]) : Neutral();
             commands[p.slot()] = in ? held_played->pads[p.slot()].command : NetCommand{};
+        } else if (!waited && p == g_link.stayer && (copies & CopyBit(p)) != 0) {
+            g_link.synced[p.slot()] = g_link.stayer_pad; // coop-mergepads: it was there first: its pad goes on (EnterLockstep)
         } else if (p == g_link.player) {
             g_link.synced[p.slot()] = live ? ours : Neutral();
             commands[p.slot()] = live ? our_command : NetCommand{};

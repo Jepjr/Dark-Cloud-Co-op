@@ -664,6 +664,7 @@ bool Begin(const NetplayHello &mine) {
 
     g_link.tick = 0;
     g_link.first_delay = g_link.delay;
+    g_link.stayer = coop::MaybePlayer{}; // coop-mergepads
     SlackReset(); // coop-inputdelay2: a link's start
     g_link.script_delay = g_link.delay;
     g_link.script_read = -1;

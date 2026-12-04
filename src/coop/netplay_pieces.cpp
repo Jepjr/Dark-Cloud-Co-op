@@ -84,6 +84,14 @@ namespace netplay_internal {
 bool         g_star_blob = false;       // coop-six wave 4 (4f): CatchBlob for a star join (StarJoinServe sets it in its scope)
 COOP_LOCAL(g_star_blob, "this copy's link: the pieces it receives (transport)");
 
+const InputPadState &SoloPadAt(std::int64_t tick, int lane) {
+    static const InputPadState neutral = Neutral();
+    const std::size_t          at = lane < 2 ? (std::size_t) tick * 2 + (std::size_t) lane : (std::size_t) tick * 4 + (std::size_t) (lane - 2);
+    const auto                &pads = lane < 2 ? g_solo.pads : g_solo.more;
+
+    return at < pads.size() ? pads[at] : neutral;
+}
+
 void CatchBlob(std::int64_t from, std::int64_t to, bool checkpoint, std::int64_t join, bool snap_follows) {
     std::vector<unsigned char> &out = g_catch.out;
     auto put = [&](std::uint32_t value, int bytes) {
@@ -198,13 +206,7 @@ void CatchBlob(std::int64_t from, std::int64_t to, bool checkpoint, std::int64_t
     put(g_star_blob && join >= 0 && TestPressLockstepFrom() >= 0 ? (std::uint32_t) TestPressLockstepFrom() : kNone, 4);
 
     // coop-localfix2: the sender's own pad (player 2's for her merge; the other's is at rest in a recording).
-    const auto lane_pad = [](std::int64_t tick, int lane) -> const InputPadState & {
-        static const InputPadState neutral = Neutral();
-        const std::size_t          at = lane < 2 ? (std::size_t) tick * 2 + (std::size_t) lane : (std::size_t) tick * 4 + (std::size_t) (lane - 2);
-        const auto                &pads = lane < 2 ? g_solo.pads : g_solo.more;
-
-        return at < pads.size() ? pads[at] : neutral;
-    };
+    const auto lane_pad = SoloPadAt;
 
     for (int lane = g_star_blob ? 0 : SourceLane(), last_lane = g_star_blob ? blob_lanes - 1 : lane; lane <= last_lane; lane++) {
         for (std::int64_t tick = from; tick < to;) {
