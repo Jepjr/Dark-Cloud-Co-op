@@ -1856,7 +1856,14 @@ void AdaptDelay() {
     // under a ms). Under load the fixture load's quiet held the first sample past the spike's ticks and the delay never
     // moved. DC_NETPLAY_MUTATE=spike_waits_average (load-input-drift-lateavg~twin): no delay change before a sample, as
     // before. Players set no spike: unchanged for them.
-    const double own = PadsRoundTrip();
+    double own = PadsRoundTrip();
+
+    // coop-onesender-open (12-04, a 10% loss link: the arriver's picture stood 50 to 75 ms at a time in its first second): no sample counts while the one who
+    // comes says it was slow (QuietSay), so the delay of the one there first stayed at 2 ticks and each late packet of its buttons stood the arriver's picture.
+    // It served the join: the pieces' acknowledgements say the trip till a sample does. DC_NETPLAY_MUTATE=served_trip_unknown (twin): none, as before.
+    if (own < 0.0 && g_catch.joiner_rests && g_catch.out_pieces.pacer.ack_ms > 0.0 && !NetplayMutated("served_trip_unknown")) {
+        own = g_catch.out_pieces.pacer.ack_ms;
+    }
     const bool   spike_alone = own < 0.0 && RttSpiked() && !NetplayMutated("spike_waits_average");
 
     if (!g_link.adaptive || (own < 0.0 && !spike_alone)) {
@@ -4349,6 +4356,10 @@ void NetplayModeEnded() {
 }
 namespace {
 
+// coop-pt1111h: the arrival's black as the last presented frame had it (NetplayArrivalHold), read only.
+bool g_arrival_black = false;
+COOP_LOCAL(g_arrival_black, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
+
 bool ArrivalHoldNow() {
     if (NetplayMutated("arrival_shown")) {
         return false;
@@ -4359,6 +4370,11 @@ bool ArrivalHoldNow() {
     // coop-p2boot: a window that left its title by the host's checkpoint before the link: black there, its own place unshown,
     // till the link has landed the host's state over it and the lockstep is on (or 20 s: a link that never came shows it).
     if (PreloadBlack()) {
+        return true;
+    }
+    // coop-onesender: the black it arrived behind goes on till its player's own pads count (behind the other, it plays the ticks between fast and at rest;
+    // not over its own arrival's walk, which both copies play from J). DC_NETPLAY_MUTATE=lone_rest_shown (twin): to J, as before.
+    if (LoneJoinRests() && g_arrival_black && !(coop::ArrivalWalkPlayer().has() && coop::ArrivalWalkPlayer() == coop::LinkPlayer()) && !NetplayMutated("lone_rest_shown")) {
         return true;
     }
     // Taking her state for her merge, until the lockstep (EnterLockstep gives the source back to the host).
@@ -4444,10 +4460,6 @@ bool ArrivalHoldNow() {
 
 // coop-replayspeed: how long each arrival's black lasted, and how much of it came after the link was up (her state set, its
 // apply, the replay): the time the catch-up adds to the arriving copy's transition.
-// coop-pt1111h: the arrival's black as the last presented frame had it (NetplayArrivalHold), read only.
-static bool g_arrival_black = false;
-COOP_LOCAL(g_arrival_black, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
-
 // coop-b4arrive: what this copy's own screen showed of its own arrival in a join over it (OwnArrivalPhase), by the record's ticks:
 // live before the state set (ArrivalOwnShown), its frame held to the lockstep, then the walk both copies play (ArrivalWalkRecordTick);
 // said once at the walk's end (its rows read it: from the first tick, black never, the walk going on where the live one stopped).
@@ -5438,6 +5450,10 @@ void NetplayQueueCommand(const NetCommand &command) {
                      (long long) g_link.tick);
     }
     if (g_link.up && !recorded && !NetplayMutated("command_here_only")) {
+        if (LoneJoinRests()) { // coop-onesender
+            std::fprintf(stderr, "netplay: one sender: command %d waits for this copy's first tick (%zu wait) [link tick %lld]\n", (int) command.kind, g_command_queue.size() + 1,
+                         (long long) g_link.tick);
+        }
         g_command_queue.push_back(command);
         return;
     }
@@ -5564,6 +5580,13 @@ bool NetplayLobbyHandOffsNow(char *why, unsigned long why_size) {
     }
     SpawnHandOffs();
     return true;
+}
+
+// (the tick of this step's pads: live_from is the schedule's, alike on every copy and in a replay of it)
+bool NetplayArriverRests(coop::PlayerNum player) {
+    const std::int64_t tick = g_link.tick - 1;
+
+    return g_link.up && (CopiesAt(tick) & CopyBit(player)) != 0 && tick < g_link.live_from[player.slot()];
 }
 
 // coop-six wave 4 (the measurement step): coop_perf.hpp's CoopPerfLogTick, fed from here (the game's mode and this copy's pad).

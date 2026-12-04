@@ -534,6 +534,7 @@ struct PieceSender {
     int                                   window = 0; // the pieces that may go unacknowledged (0: PieceWindowFirst, at the first send)
     std::uint32_t                         held_seen = 0;              // held at the last call
     std::chrono::steady_clock::time_point cut_at{};                   // the window's last halving
+    bool                                  last = false;               // coop-onesender: a join's last blob: the arriver starts with it
     int                                   queue_rate = 0;             // coop-steamjoin: Steam's send rate (0: UDP)
     int                                   queue_peak = 0;             // and the most its queue held
     std::uint32_t                         refused = 0;                // coop-steamrate: sends Steam refused (its buffer full)
@@ -1309,6 +1310,10 @@ struct Catch {
     // coop-p2tick (l-lobby-join-card's OUT OF SYNC at tick 60): the sender's word with the last blob that its copy is apart
     // at J, so this catch-up ends in a worlds merge placed at J+1; both copies leave J and J+1 out of the compare by it
     bool                                  join_merge = false;
+    // coop-onesender: the sender's word with the last blob: the joiner is at rest from J till it is heard playing, as one joining a group
+    bool                                  joiner_rests = false;
+    std::int64_t                          test_late_from = -1; // (a test hook's: TestStartLate)
+    std::chrono::steady_clock::time_point hello_at{}; // coop-onesender: the link's Hello last said again (ServeArriver)
     std::int64_t                          caught = -1;
     // coop-six wave 4 (4f): a star join's last blob (both lanes, StarJoinServe): J (R1 step 2: the set at J is the replay's own)
     std::int64_t                          star_join_at = -1; // coop-six6 (C3): J, from the last blob (NetplaySeatPlays: this copy's own body from J)
@@ -1359,6 +1364,10 @@ void StarJoinsSayGaveUp();
 void StarJoinsForget();
 void StarJoinsRestartForHostLeave(const char *how = "left its group"); // coop-joinreroute (coop-replayown: and its copy going apart)
 void StarJoinFrameStart();
+int  JoinFirstDelay();
+bool LoneJoinMayRest(); // coop-onesender
+bool LoneJoinRests(); // coop-onesender: this copy came to a player alone and its pads don't count yet
+void LoneJoinLive(coop::PlayerNum joiner, std::int64_t join, bool sends); // coop-onesender
 void StarJoinRecordCommand(coop::PlayerNum player, const NetCommand &command, std::int64_t tick);
 bool StarJoinSwapIn(int from);
 void StarJoinSwapOut();
@@ -2258,6 +2267,18 @@ void SnapJobPoll();
 void SnapJobStart(const std::shared_ptr<SnapJob> &job);
 bool PageStep();
 bool CatchHostTick();
+// coop-onesender: what ServeArriver came to this tick.
+enum class Served {
+    kOnTheWay,  // the place to land, the state set or its wait
+    kBegan,     // ... the first of it just now
+    kPadsBegan, // the set is over: the first buttons pressed since went
+    kPadsDue,   // the buttons since: the caller's, with the moment the two start together
+    kNoSet,     // no state set can be taken here
+    kRefused,   // the arriver could not take the set
+};
+Served ServeArriver(const NetplayHello &hello, std::int64_t tick);
+bool   ServePadsDue(std::int64_t tick); // coop-onesender: the buttons pressed since: some due now
+bool   JoinNear(std::int64_t tick);     // coop-onesender: the arriver near enough for J
 void StallWatchStart();
 
 struct StallWatchScope {
@@ -2340,7 +2361,6 @@ struct StarJoin {
     bool         stand_held = false; // coop-gatewalk: a cut join's stand, held till J says whether its arrival walks on (then none) or was over (then it)
     NetCommand   stand{};
     std::string  pick_name;
-    std::chrono::steady_clock::time_point hello_at{};
     std::chrono::steady_clock::time_point began{};
     std::unique_ptr<CatchCtx> ctx;
     int                       rec_copies = -1; // coop-replayseats: the group's set its recording last got

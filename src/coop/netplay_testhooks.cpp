@@ -989,9 +989,9 @@ void NetplayTestShotAfterFrame() {
                 char frame_line[384];
 
                 std::snprintf(frame_line, sizeof frame_line,
-                              "coop-test: merge frame %ld: link %d catch-up %d apart %d here %d other %d task %d lockstep %ld arrival %d hold %d scene %u walk %d level %.3f hash %u replay %d\n",
+                              "coop-test: merge frame %ld: link %d catch-up %d apart %d here %d other %d task %d lockstep %ld arrival %d hold %d scene %u walk %d level %.3f hash %u replay %d t %lld\n",
                               frame, (int) g_link.up, g_catch.active ? 1 : 0, CoopWorldsPairApart() ? 1 : 0, here, peer, (int) gameTask, lock_frames,
-                              own_arrival ? 1 : 0, NetplayArrivalHold() ? 1 : 0, CoopWorldsSceneViewSeq(), coop::ArrivalWalkPlayer().n(), level, hash, NetplayCatchingUp() ? 1 : 0);
+                              own_arrival ? 1 : 0, NetplayArrivalHold() ? 1 : 0, CoopWorldsSceneViewSeq(), coop::ArrivalWalkPlayer().n(), level, hash, NetplayCatchingUp() ? 1 : 0, (long long) NowMs());
                 SayShotLine(frame_line);
             }
             frame++;

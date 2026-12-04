@@ -857,12 +857,76 @@ std::int64_t StarJoinHeardFrom(coop::PlayerNum player, std::int64_t join, std::i
     return newest;
 }
 
+// Heard playing: its own pads count from the next tick on, on every copy (the command; the first tick heard, else -1). Till then at rest, waited for by nobody.
+std::int64_t JoinHeard(coop::PlayerNum joiner, std::int64_t join, std::int64_t tick, std::int64_t &heard_at) {
+    const std::int64_t first = StarJoinHeardFrom(joiner, join, tick, heard_at >= 0 && tick - heard_at > 40);
+
+    if (first >= 0) {
+        MembersCommandQueue(MembersLiveCommand(joiner, first));
+    } else if (heard_at < 0 && StarJoinHeardFrom(joiner, join, tick, true) >= 0) {
+        heard_at = tick;
+    }
+    return first;
+}
+
 // The input delay a joiner starts with: its pads' way here and the group's way there (a piece's acknowledgement says both), so they are in time on a
 // slow link too; it comes down by itself (AdaptDelay). In the join's scope.
 int StarJoinDelay() {
     const double ms = g_catch.out_pieces.pacer.ack_ms;
 
     return ms <= 0.0 ? 0 : std::clamp((int) std::ceil(ms * dc::platform::ConfigGet().tick_rate / 1000.0) - 1, 0, 30);
+}
+
+// coop-onesender: the same at the J of two players of whom one was alone there: the joiner at rest from J on both copies, till the one that was there
+// first hears it play. It waited for the joiner's first pads (0.3 to 1.0 s on a bad link).
+struct LoneJoin {
+    coop::MaybePlayer joiner;
+    std::int64_t      join = -1;
+    std::int64_t      heard_at = -1;
+    std::chrono::steady_clock::time_point began{};
+};
+LoneJoin g_lone_join;
+bool     g_lone_rests = false; // (the joiner's own copy)
+COOP_LOCAL(g_lone_rests, "this copy's link: its own join (transport)");
+COOP_LOCAL(g_lone_join, "this copy's link: the joiner it hears for (transport)");
+int g_lone_given_up[coop::kMaxPlayers] = {}; // (by the joiner: its joins given up in a row)
+COOP_LOCAL(g_lone_given_up, "this copy's link: how often each joiner's join was given up (transport)");
+
+// This join is given up: its joiner is told, in its link.
+void JoinGaveUpSay() {
+    Busy       leave{kLeaveMagic, (std::uint32_t) g_link.player.n(), g_link.session, kLeaveGaveUp};
+
+    for (int i = 0; i < 3; i++) {
+        LinkSend(&leave, sizeof leave);
+    }
+}
+
+void LoneJoinServe() {
+    if (g_lone_join.joiner.none()) {
+        return;
+    }
+    const coop::PlayerNum joiner = g_lone_join.joiner.get();
+
+    if ((MembersNow() & CopyBit(joiner)) == 0 || g_link.tick < g_lone_join.join || g_link.tick >= g_link.live_from[joiner.slot()]) { // (out again, another link's, or live)
+        g_lone_join = LoneJoin{};
+        return;
+    }
+    const std::int64_t first = JoinHeard(joiner, g_lone_join.join, g_link.tick, g_lone_join.heard_at);
+
+    if (first >= 0) {
+        g_lone_given_up[joiner.slot()] = 0;
+        std::fprintf(stderr, "netplay: one sender: %02x is heard playing from tick %lld [link tick %lld]\n", (unsigned) CopyBit(joiner), (long long) first, (long long) g_link.tick);
+        g_lone_join = LoneJoin{};
+    } else if (g_link.tick >= g_link.live_from[joiner.slot()] - 4 && std::chrono::steady_clock::now() - g_lone_join.began >= std::chrono::milliseconds(1200) && !NetplayMutated("lone_waits_late")) {
+        // (by the clock too: a copy running flat out, tests', plays those ticks in a tenth of a second)
+        // (a joiner that never started: told so, it comes again; the player there first plays on alone, no tick of it waited for)
+        JoinGaveUpSay();
+        g_lone_given_up[joiner.slot()]++;
+        std::fprintf(stderr, "netplay: one sender: %02x never started: its join is given up [link tick %lld]\n", (unsigned) CopyBit(joiner), (long long) g_link.tick);
+        g_lone_join = LoneJoin{};
+        LinkPeer().last_peer_session = 0; // (its next link is taken)
+        CloseGroupOver("the other copy never started");
+    }
 }
 
 class CatchScope {
@@ -894,6 +958,49 @@ bool StarBack(int p) {
 }
 } // namespace
 namespace netplay_internal {
+
+bool LoneJoinRests() {
+    const bool rests = g_lone_rests && g_link.up && !g_catch.active && g_link.tick < g_link.live_from[g_link.player.get().slot()];
+
+    if (g_lone_rests && !rests) {
+        std::fprintf(stderr, "netplay: one sender: this copy's player plays from link tick %lld\n", (long long) g_link.tick);
+    }
+    g_lone_rests = rests;
+    return rests;
+}
+
+// Whether the joiner of this copy's catch-up may start at rest. The pads' ring leaves a joiner 1.5 s past J at most; a PC that twice needed longer comes in as
+// before step 2: the one there first waits for its first pads, once, and it gets in. DC_NETPLAY_MUTATE=lone_rest_always (twin): given up again and again.
+bool LoneJoinMayRest() {
+    const coop::MaybePlayer joiner = CatcherPlayer();
+
+    if (joiner.none() || g_lone_given_up[joiner.get().slot()] < 2 || NetplayMutated("lone_rest_always")) {
+        return true;
+    }
+    std::fprintf(stderr, "netplay: one sender: %02x was given up %d times: its first pads are waited for [link tick %lld]\n", (unsigned) CopyBit(joiner.get()),
+                 g_lone_given_up[joiner.get().slot()], (long long) g_link.tick);
+    return false;
+}
+
+int JoinFirstDelay() {
+    return StarJoinDelay();
+}
+
+void LoneJoinLive(coop::PlayerNum joiner, std::int64_t join, bool sends) {
+    g_link.live_from[joiner.slot()] = join + kStarJoinLatest;
+    if (sends) {
+        for (Slot &slot : g_link.relayed[joiner.slot()]) { // (frames of a group before this one are none of this one's)
+            slot.frame = -1;
+        }
+        g_lone_join = LoneJoin{joiner, join, -1, std::chrono::steady_clock::now()};
+    }
+    g_lone_rests = !sends;
+    if (!sends && g_link.adaptive) { // (its first pads in time on a slow link: no tick of them counts before it is heard, so its delay is its own)
+        g_link.delay = std::max(g_link.delay, g_link.join_delay);
+    }
+    std::fprintf(stderr, "netplay: one sender: %02x is at rest from J %lld till it is heard playing, tick %lld at the latest\n", (unsigned) CopyBit(joiner), (long long) join,
+                 (long long) g_link.live_from[joiner.slot()]);
+}
 
 void PeerLinkFresh() {
     for (Slot &slot : LinkPeer().remote) {
@@ -1169,7 +1276,7 @@ void StarJoinStart(int k) {
     for (int i = 0; i < 5; i++) {
         LinkSend(&g_link.star_hello, sizeof g_link.star_hello);
     }
-    sj.hello_at = std::chrono::steady_clock::now();
+    sj.ctx->c.hello_at = std::chrono::steady_clock::now();
     // coop-six wave 4 (4g): a player back in its group's zone: its characters as it played them apart, the host's commands from here (out of the
     // join's scope: every copy of the group gives them on one tick, and the join's recording has them)
     if (back) {
@@ -1478,11 +1585,7 @@ namespace netplay_internal {
 static void StarJoinSayGaveUp(const StarJoin &sj) {
     PeerScope  peer(sj.peer);
     CatchScope scope(*sj.ctx);
-    Busy       leave{kLeaveMagic, (std::uint32_t) g_link.player.n(), g_link.session, kLeaveGaveUp};
-
-    for (int i = 0; i < 3; i++) {
-        LinkSend(&leave, sizeof leave);
-    }
+    JoinGaveUpSay();
 }
 
 // coop-joingiveup (Jep 12-03): this copy's link goes down while it serves a join: the joiner, its pieces ended for good, is told. Untold, player 1 coming
@@ -1541,6 +1644,7 @@ void StarJoinsRestartForHostLeave(const char *how) {
 
 void StarJoinServe() {
     MeetServe(); // coop-zonegroups
+    LoneJoinServe();
     if (g_link.player.host() && g_link.hostless != 0) {
         HostlessWatch(); // coop-six wave 4 (the host-less group, H4)
     }
@@ -1677,79 +1781,23 @@ void StarJoinServeOne(StarJoin &sj) {
     CatchScope scope(*sj.ctx);
 
     g_star_join_player = sj.player; // (JoinerPlayer, inside this join's scope)
-    // (the link Hello twice a second until it answers: a piece held, or its ticks)
-    bool answered = LinkPeer().peer_ticking;
-
-    for (std::uint32_t word : g_catch.out_held) {
-        answered = answered || word != 0;
-    }
-    if (!answered && now - sj.hello_at > std::chrono::milliseconds(500)) {
-        sj.hello_at = now;
-        LinkSend(&g_link.star_hello, sizeof g_link.star_hello);
-    }
-
-    SnapJobPoll();
-    if (g_snap.on && g_snap.whole_asked && g_snap.mark != kSnapMark && g_snap.raw && !g_snap.raw->empty()) {
-        PageWhole();
-    }
-
     // (tests, DC_NETPLAY_TEST_JOIN_ON_SUM=1 on the host: J on a checksum tick, which it is in one join of 60)
     static const bool  on_sum = TestEnvOn("DC_NETPLAY_TEST_JOIN_ON_SUM");
     const std::int64_t to_sum = (kChecksumTicks - (tick + g_link.delay + 1) % kChecksumTicks) % kChecksumTicks;
-    if (g_catch.out_id == 0 && !(SnapshotJoinOn() && SnapshotJoinHere())) {
-        end = "no snapshot here";
-    } else if (g_catch.out_id == 0) {
-        g_snap.on = true;
-        CatchBlob(0, 0, true, -1, true); // the checkpoint alone: the place to land; the state set follows
-        g_snap.take_due = true;
-        g_snap.due_at = now;
-        g_snap.due_drawn = g_frames_drawn;
-        SnapshotTakePrepare();
-        std::fprintf(stderr, "netplay: star: player %d's join goes by snapshot: the checkpoint first, the state set once a quiet frame comes\n", sj.player);
-        // coop-groupjoin twin (DC_NETPLAY_MUTATE=hostless_serve_holds): the host-less group's leader holds its game thread 1.5 s as it
-        // begins serving player 1's join (its frame given to the serve, not the group's lockstep), so its group waits on his join.
-        if (sj.back && !g_link.player.host() && NetplayMutated("hostless_serve_holds")) {
-            std::fprintf(stderr, "netplay: test: hostless_serve_holds: the leader holds its game thread 1500 ms for the serve [link tick %lld]\n",
-                         (long long) g_link.tick);
-            std::this_thread::sleep_for(std::chrono::milliseconds(1500));
-        }
-    } else if (!g_snap.refused && (!g_snap.pads_begun || g_snap.sent < g_snap.parts)) {
-        if (CatchOutHeld() && g_snap.taken && g_snap.sent < g_snap.parts) {
-            const std::size_t at = g_snap.sent * kSnapPartBytes;
+    const Served served = ServeArriver(g_link.star_hello, tick);
 
-            SnapBlob(g_snap.sent, g_snap.parts, g_snap.bytes.data() + at, std::min(kSnapPartBytes, g_snap.bytes.size() - at), g_snap.mark);
-            g_snap.sent++;
-        } else if (CatchOutHeld() && g_snap.taken && g_snap.sent == g_snap.parts && PageStep()) {
-            // (the page list over, the need not yet in, or the pages going)
-        } else if (CatchOutHeld() && g_snap.taken && g_snap.sent == g_snap.parts && !g_snap.pads_begun) {
-            g_snap.pads_begun = true;
-            g_catch.sent_to = g_snap.tick;
-            CatchBlob(g_snap.tick, tick, false, -1);
-            // (tests, DC_NETPLAY_TEST_STAR_JOIN_FLIP=1 on the host: player 1's own options change now, in the join's window: a command
-            // of the group's lockstep the joiner's replay must apply on its tick, StarJoinRecordCommand)
-            if (static const bool flip = TestEnvOn("DC_NETPLAY_TEST_STAR_JOIN_FLIP"); flip) {
-                NetplayTestSettingFlipNow(tick);
-            }
-            // (tests, DC_NETPLAY_TEST_STAR_JOIN_CLOCK=T on the host: the town's clock to T in the join's window, a test command every copy of
-            // the group applies on one tick and the joiner's replay too: T just short of a period's change puts the time of day's scene inside it)
-            // (queued once out of the join's scope: inside it the command is the join's alone, the group never got it)
-            if (static const char *clock = TestEnv("DC_NETPLAY_TEST_STAR_JOIN_CLOCK"); clock != nullptr && mode == GAME_MODE_EDIT) {
-                test_clock = clock;
-            }
-            // (tests, DC_NETPLAY_TEST_JOIN_AFTER_SPLIT=P on the host: P's state set went: the group's word of it, 0xC4, out of the join's scope too)
-            test_state_set = TestEnvInt("DC_NETPLAY_TEST_JOIN_AFTER_SPLIT", 0) == sj.player;
-        }
-    } else if (g_snap.refused) {
+    if (served == Served::kNoSet) {
+        end = "no snapshot here";
+    } else if (served == Served::kOnTheWay || served == Served::kBegan || served == Served::kPadsBegan) {
+        // (what the tests do there: below)
+    } else if (served == Served::kRefused) {
         end = "it could not take the state set";
     } else if (sj.last_sent) {
         // (its pads say it is in, whatever became of the acknowledgement: a copy catching up sends none)
         if (const coop::MaybePlayer p = StarJoiner(sj); NetplayMutated("star_join_second") || p.none()) {
             joined = CatchOutHeld();
-        } else if (const std::int64_t first = StarJoinHeardFrom(p.get(), sj.join, tick, sj.heard_at >= 0 && tick - sj.heard_at > 40); first >= 0) {
-            MembersCommandQueue(MembersLiveCommand(p.get(), first));
-            joined = true;
-        } else if (sj.heard_at < 0 && StarJoinHeardFrom(p.get(), sj.join, tick, true) >= 0) {
-            sj.heard_at = tick;
+        } else {
+            joined = JoinHeard(p.get(), sj.join, tick, sj.heard_at) >= 0;
         }
         if (joined) {
             end = "it holds the last blob";
@@ -1757,7 +1805,7 @@ void StarJoinServeOne(StarJoin &sj) {
         StarJoinPick(sj);
     } else if (on_sum && sj.join < 0 && !sj.members_asked && to_sum >= 1 && to_sum <= 5) {
         // (tests: nothing sent in the last ticks before it, so the join can be asked on it)
-    } else if (CatchOutHeld() && tick - g_catch.sent_to >= 2) {
+    } else if (ServePadsDue(tick)) {
         // (tests, DC_NETPLAY_TEST_JOIN_AFTER_SPLIT=P on the host: player P's J waits for the group's first split, so a split made in its join's
         // window, past its state set's tick (the test's presses start there), falls inside its S..J, its replay's to make; at most 30 s of ticks)
         static std::int64_t split_wait_from = -1;
@@ -1776,7 +1824,7 @@ void StarJoinServeOne(StarJoin &sj) {
             }
         }
         split_held = split_held || (on_sum && to_sum != 0);
-        if (sj.join < 0 && !sj.members_asked && !split_held && g_catch.caught >= 0 && tick - g_catch.caught <= kJoinGapTicks && MembersNextFrom() < 0 &&
+        if (sj.join < 0 && !sj.members_asked && !split_held && JoinNear(tick) && MembersNextFrom() < 0 &&
             !MembersCommandQueued()) {
             // R1 step 2: the join is the host's command, kCmdMembers, on its next own frame f: every copy of the group applies it on tick f,
             // and so does the joiner's replay (its recording has it), the joiner in from J = f + 1, its own pads from J + the slack
@@ -1814,6 +1862,31 @@ void StarJoinServeOne(StarJoin &sj) {
         } else {
             CatchBlob(g_catch.sent_to, sj.join >= 0 ? std::min(tick, sj.join) : tick, false, -1);
         }
+    }
+    if (served == Served::kBegan) {
+        std::fprintf(stderr, "netplay: star: player %d's join goes by snapshot: the checkpoint first, the state set once a quiet frame comes\n", sj.player);
+        // coop-groupjoin twin (DC_NETPLAY_MUTATE=hostless_serve_holds): the host-less group's leader holds its game thread 1.5 s as it
+        // begins serving player 1's join (its frame given to the serve, not the group's lockstep), so its group waits on his join.
+        if (sj.back && !g_link.player.host() && NetplayMutated("hostless_serve_holds")) {
+            std::fprintf(stderr, "netplay: test: hostless_serve_holds: the leader holds its game thread 1500 ms for the serve [link tick %lld]\n",
+                         (long long) g_link.tick);
+            std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+        }
+    }
+    if (served == Served::kPadsBegan) {
+        // (tests, DC_NETPLAY_TEST_STAR_JOIN_FLIP=1 on the host: player 1's own options change now, in the join's window: a command
+        // of the group's lockstep the joiner's replay must apply on its tick, StarJoinRecordCommand)
+        if (static const bool flip = TestEnvOn("DC_NETPLAY_TEST_STAR_JOIN_FLIP"); flip) {
+            NetplayTestSettingFlipNow(tick);
+        }
+        // (tests, DC_NETPLAY_TEST_STAR_JOIN_CLOCK=T on the host: the town's clock to T in the join's window, a test command every copy of
+        // the group applies on one tick and the joiner's replay too: T just short of a period's change puts the time of day's scene inside it)
+        // (queued once out of the join's scope: inside it the command is the join's alone, the group never got it)
+        if (static const char *clock = TestEnv("DC_NETPLAY_TEST_STAR_JOIN_CLOCK"); clock != nullptr && mode == GAME_MODE_EDIT) {
+            test_clock = clock;
+        }
+        // (tests, DC_NETPLAY_TEST_JOIN_AFTER_SPLIT=P on the host: P's state set went: the group's word of it, 0xC4, out of the join's scope too)
+        test_state_set = TestEnvInt("DC_NETPLAY_TEST_JOIN_AFTER_SPLIT", 0) == sj.player;
     }
     if (end == nullptr) {
         CatchSend();

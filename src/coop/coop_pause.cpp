@@ -39,6 +39,7 @@
 #include "coop/coop_worlds.hpp" // coop-gatepopup: CoopWorldsQuestionHolds
 #include "coop/netplay.hpp"
 #include "coop/coop_members.hpp" // v0.3 playtest 2 item 7: ShownMember
+#include "coop/coop_player.hpp"
 #include "coop/coop_state.hpp"
 
 namespace dc::game {
@@ -154,6 +155,50 @@ void Hold(bool hold) {
                  ElementRingOpen(coop::PlayerFromWire(p)) ? std::string("in ") + own + " element ring" : CoopWorldsQuestionHolds(p - 1) ? "in a question" : "playing");
     }
     std::fprintf(stderr, "coop-pause: the world %s (%s) at link tick %lld\n", hold ? "holds" : "runs", line.c_str(), (long long) NetplayLinkTick());
+}
+
+// coop-onesender-open (review 12-04: hit on a floor before its first button counts, up to 1.5 s on a bad link): one who comes to others stands at rest
+// till it is heard playing, the world running on: it takes no blow till then, as in its own prompt. DC_COOP_MUTATE=arriver_hit (twin): hit as any other.
+void ArriversOutOfHarm() {
+    for (const coop::PlayerNum p : coop::Players()) {
+        if (!NetplayArriverRests(p) || Mutated("arriver_hit")) {
+            continue;
+        }
+        if (p.slot() == PlayerSlot(ResidentPlayer())) {
+            BtActStatus.invincible_frames = std::max<int>(BtActStatus.invincible_frames, 2);
+        } else if (PlaysAsBody(p)) {
+            BodyScope its(p.slot());
+            CurBody().invincible = std::max(CurBody().invincible, 2);
+        }
+    }
+}
+
+// Test hook (DC_COOP_TEST_REST_HIT=DAMAGE): a hit where each player at rest so stands, on each of those ticks, and its life at their start and end.
+void TestArriverHit() {
+    static const int hit = TestEnvInt("DC_COOP_TEST_REST_HIT", 0);
+    static int       rested[kMaxPlayers] = {}, life[kMaxPlayers] = {};
+
+    for (const coop::PlayerNum p : coop::Players()) {
+        const bool resident = p.slot() == PlayerSlot(ResidentPlayer());
+        const bool rests = NetplayArriverRests(p);
+
+        if (hit <= 0 || (!rests && rested[p.slot()] == 0) || (!resident && !PlaysAsBody(p)) || UserStatus == nullptr || NowColData == nullptr) {
+            continue;
+        }
+        BodyScope its(p.slot());
+        const int now = resident ? (int) UserStatus->hp[UserStatus->cur_chara] : Life();
+
+        if (!rests) {
+            std::fprintf(stderr, "coop-test: an arriver was at rest %d ticks, life %d to %d\n", rested[p.slot()], life[p.slot()], now);
+            rested[p.slot()] = 0;
+            continue;
+        }
+        life[p.slot()] = rested[p.slot()]++ == 0 ? now : life[p.slot()];
+        float at[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+
+        std::copy_n(resident ? CharaMain.pos : CurBody().pos, 3, at);
+        NowColData->Set(at, hit, 2, 8.0f, 0.0f, 1, 2, 0, 0);
+    }
 }
 
 // Test hook (DC_COOP_PAUSEHIT=P:T:DAMAGE): at T ticks of the menu presses' clock (netplay's test hook), a hit
@@ -487,6 +532,8 @@ void PauseTick(const InputPadState &one_in, const InputPadState &two_in) {
     TestWake();
     TestMotionTrace();
     DownTestTick(); // coop-downmenu: its test hooks
+    ArriversOutOfHarm();
+    TestArriverHit();
     // coop-pt1111d: player 1 in his own prompt is out of harm as his presentation keeps him (the world's step reads it next).
     if (InOwnPrompt(1)) {
         BtActStatus.invincible_frames = std::max<int>(BtActStatus.invincible_frames, 2);

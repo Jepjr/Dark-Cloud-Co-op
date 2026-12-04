@@ -2007,8 +2007,12 @@ void SnapFrameStart() {
         std::fprintf(stderr, "catchup: the state set's preparation not done after %d ms: the take goes on unprepared\n", kTakePrepWaitMs);
     }
 
+    // (a third player's join served by a copy that arrives itself, the other one's state on its way: its set is of the world after this copy's J. Taken before,
+    // it was the world this copy came from, OUT OF SYNC from its first compare. DC_NETPLAY_MUTATE=serves_while_arriving (twin))
+    const bool arriving = g_star_blob && g_link.player != g_link.source && (g_link.awaiting_sync || g_link.tick <= g_link.joined_at) && !NetplayMutated("serves_while_arriving");
+
     if (SendsState() && g_snap.on && g_snap.take_due && drawn_since && prep_ready && SnapshotQuietTick(menu_ok)&& (LateJoinTestTick() == 0 || g_link.tick >= LateJoinTestTick()) &&
-        g_link.tick >= TakeHeldTestTick() && !g_test_take_held) {
+        g_link.tick >= TakeHeldTestTick() && !g_test_take_held && !arriving) {
         std::string why;
         auto        start = std::chrono::steady_clock::now();
 

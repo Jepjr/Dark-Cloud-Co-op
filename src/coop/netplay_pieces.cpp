@@ -201,7 +201,9 @@ void CatchBlob(std::int64_t from, std::int64_t to, bool checkpoint, std::int64_t
     // (coop-six wave 4 (4g): bits 16-23 the lanes it carries: 2, or every player's, kMaxPlayers, with players 3-6 after players 1-2)
     const int blob_lanes = g_star_blob && !g_solo.more.empty() && !NetplayMutated("star_lanes_two") ? coop::kMaxPlayers : 2;
 
-    put(g_star_blob ? 1u | (std::uint32_t) blob_lanes << 16 : 0u, 4);
+    // (coop-onesender: bit 1, a lone player's last blob: Catch::joiner_rests)
+    g_catch.joiner_rests = join >= 0 && !g_star_blob && !NetplayMutated("lone_waits_first_pads") && LoneJoinMayRest();
+    put(g_star_blob ? 1u | (std::uint32_t) blob_lanes << 16 : g_catch.joiner_rests ? 2u | (std::uint32_t) JoinFirstDelay() << 8 : 0u, 4);
     // coop-presshook: a NEW word after the star words and the host's next copy set (the lanes' header bits stay theirs): the host's menu-press clock start for a star joiner
     put(g_star_blob && join >= 0 && g_test_press_start >= 0 ? (std::uint32_t) g_test_press_start : kNone, 4);
     // coop-jointick: and the host's press clock's lockstep start (kNone: none, -1 there too), the joiner's after a resync (TestPressLockstepFrom)
@@ -249,6 +251,7 @@ void CatchBlob(std::int64_t from, std::int64_t to, bool checkpoint, std::int64_t
     g_catch.out_id++;
     std::memset(g_catch.out_held, 0, sizeof g_catch.out_held);
     NextCatchPieces();
+    g_catch.out_pieces.last = join >= 0;
     std::fprintf(stderr, "catchup: blob %u: ticks %lld to %lld%s, %zu bytes%s [t %lld]\n", g_catch.out_id, (long long) from, (long long) to,
                  checkpoint ? " with the checkpoint" : "", out.size(), join >= 0 ? ", the last: the lockstep starts there" : "", LogMs());
 }
@@ -443,6 +446,18 @@ void SendPieces(PieceSender &out, const std::vector<unsigned char> &data, const 
         pacer.overdue_ms = (int) overdue.count(); // (coop-fx51b: mp-direct-join-lag150 sets it against the acknowledgements)
     }
 
+    // coop-onesender (12-04, a bad link: a join's last piece lost twice): it went again once overdue, 0.7 s there, and whoever was there first gives up an
+    // arriver not heard 1.4 s after it: the whole catch-up ran again, 18 s. It is small: again each 100 ms till it is held.
+    // DC_NETPLAY_MUTATE=last_piece_slow (twin): once overdue, as before.
+    const bool last = out.last && count <= 32 && !NetplayMutated("last_piece_slow");
+
+    if (last) {
+        overdue = std::min(overdue, std::chrono::milliseconds(100));
+    }
+    // (tests, DC_NETPLAY_TEST_LAST_LOST_MS=N: what is sent of a join's last blob in its first N ms is lost on the way)
+    static const int lost_ms = TestEnvInt("DC_NETPLAY_TEST_LAST_LOST_MS", 0);
+    const bool       lost = out.last && lost_ms > 0 && (out.began == Clock::time_point{} || now - out.began < std::chrono::milliseconds(lost_ms));
+
     if (budget <= 0 || count == 0) {
         return;
     }
@@ -531,7 +546,7 @@ void SendPieces(PieceSender &out, const std::vector<unsigned char> &data, const 
         out.resent_held_first = Clock::time_point{};
     }
     const Clock::time_point heard = out.held_at == Clock::time_point{} ? out.began : out.held_at;
-    const bool              silent = direct && late && !NetplayMutated("resend_into_silence") &&
+    const bool              silent = direct && late && !last && !NetplayMutated("resend_into_silence") &&
                         (now - heard >= overdue || (!NetplayMutated("silence_from_last_ack") && !sent_before(late_sent, late_index, out.acked_sent, out.acked_index) &&
                          !(sent_before(late_sent, late_index, out.resent_held_sent, out.resent_held_index) &&
                            now - (probe_wait_last ? out.resent_held_at : out.resent_held_first) >= overdue)));
@@ -748,7 +763,9 @@ void SendPieces(PieceSender &out, const std::vector<unsigned char> &data, const 
         std::memcpy(chunk.data, data.data() + at, std::min<std::size_t>(kChunkBytes, data.size() - at));
         // coop-steamrate: a piece Steam refused (its send buffer full) did not go: it goes at the next call, as KeeperFX
         // retries such a send, not once it is overdue. DC_NETPLAY_MUTATE=steam_full_lost (twin): counted as sent, as before.
-        if (off_thread) {
+        if (lost) {
+            std::fprintf(stderr, "pieces: test: piece %u of the join's last blob is lost [t %lld]\n", i, LogMs());
+        } else if (off_thread) {
             off.push_back(chunk);
             out.sends_off++;
         } else if (!LinkSend(&chunk, sizeof chunk)) {
@@ -1067,6 +1084,11 @@ void CatchTake() {
     const std::uint32_t star_press = get(4); // coop-presshook (CatchBlob)
     const std::uint32_t star_press_lockstep = get(4); // coop-jointick (CatchBlob)
     const bool          both = (lanes_word & 1u) != 0;
+
+    g_catch.joiner_rests = (lanes_word & 2u) != 0; // coop-onesender
+    if (g_catch.joiner_rests) {
+        g_link.join_delay = (int) ((lanes_word >> 8) & 63);
+    }
 
     if (both && !g_catch.star_join) {
         g_catch.star_join = true;
