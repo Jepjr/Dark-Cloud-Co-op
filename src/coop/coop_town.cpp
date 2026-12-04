@@ -12482,6 +12482,12 @@ static bool JoinerPlaysOwnGame() {
 // The member the game's player's body shows on this copy now, or -1 with why not.
 static bool HostDoorGone(); // coop-p1door (below)
 
+// coop-outdoorscene: the player who plays a story scene in a group without player 1, in a room or outdoors (0 none): outdoors not for an
+// arrival event's first ticks (GameBodyToanNeeded), which would load a body and swap it for the walker's and back.
+static int SceneLeaderShown() {
+    return EdInteriorFlag != 0 || g_town_body[0].event_ticks >= kTownBodyEventGrace ? CoopTownSceneLeader() : 0;
+}
+
 static int GameBodyMember(const char **why) {
     // coop-foldself test hook (DC_COOP_TEST_SELF_TRACE=1): apart, every 120th ask, the player this copy's own rules name (its role says 2
     // on every joiner's copy): its own player and the fisher number of its game's player.
@@ -12505,8 +12511,8 @@ static int GameBodyMember(const char **why) {
         *why = "her copy's own player";
         return -1;
     }
-    // coop-toanfix3: a room's story scene in a group without player 1: its game's player is the group's lowest player
-    if (const int leader = EdInteriorFlag != 0 ? CoopTownSceneLeader() : 0; leader != 0) {
+    // coop-toanfix3: a story scene in a group without player 1: its game's player is the group's lowest player
+    if (const int leader = SceneLeaderShown(); leader != 0) {
         const int own = TownWalkerMember(leader);
 
         *why = "the scene's player plays Toan";
@@ -13515,7 +13521,7 @@ static ScenePlayer ScenePlays() {
 // Whoever plays it plays Toan: he is drawn as retail draws him.
 static bool SceneToanPlays() {
     const TownWalker *own = SceneAlone();
-    const int         leader = own == nullptr && GameRoomEvent() != nullptr ? CoopTownSceneLeader() : 0;
+    const int         leader = own == nullptr && (EdInteriorFlag == 0 || GameRoomEvent() != nullptr) ? SceneLeaderShown() : 0;
 
     return own != nullptr ? own->loaded == CHARA_TOAN : leader != 0 && TownWalkerMember(leader) == CHARA_TOAN;
 }
@@ -14313,6 +14319,10 @@ static bool DrawTownBody(int slot) {
         return false;
     }
     if (alone && SceneToanPlays()) {
+        return false;
+    }
+    // coop-outdoorscene: who plays the scene outdoors is drawn where the scene has its player, not where it walked too.
+    if (EdInteriorFlag == 0 && SceneLeaderShown() == player && (SceneToanPlays() || GameBodyState() == 1)) {
         return false;
     }
 
