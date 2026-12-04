@@ -331,6 +331,7 @@ bool NetplayCatchupSetting();
 // coop-localfix: and the join went by the host's snapshot (the joiner landed where it stood, with no load of its own).
 // R1 (Jep 11-27): these three read the schedule's set at this tick (how it came: netplay_members.cpp MembersHowAt), alike on every copy.
 bool NetplayLinkedBySnapshot();
+bool NetplayTookState(); // coop-mainred4b: this copy linked by another's state
 bool NetplaySetByCatchup(); // the set at this tick came by a catch-up: a pair's J, or a join that brought this copy's player in
 bool NetplaySetByMyJoin();  // the set at this tick came by a join's command that brought this copy's player in (a star join)
 bool NetplayJoinsRunningSet(); // the set at this tick is a running lockstep without this copy's player (a star joiner's replay, its merge)

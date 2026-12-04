@@ -2497,6 +2497,7 @@ struct SlotMsg {
     // record's id and its count; 0 = no run. The receiver holds the run's records till it has every one (GeoHoldPut, RunSeen).
     std::uint32_t run;
     std::uint32_t run_n;
+    std::uint32_t epoch; // coop-mainred4b: the joiner's count of slot versions this goes by (Sync::epoch)
 };
 #pragma pack(pop)
 
@@ -2570,6 +2571,12 @@ struct Sync {
     };
     std::map<std::uint32_t, Kept>                     kept; // by the bag's player (a bag slot's, else 0), region and index
     bool                                              kept_due = false;
+    // coop-mainred4b: a joiner leaving a group without player 1 counts the slots' versions from 0 again, on a tick player 1's copy does not
+    // play: its records name that count, and player 1's copy weighs them, and its own to that player, by it (Realign)
+    bool                                              taken = false;    // this copy came in by another's state (TakenIntoGroup)
+    bool                                              hostless = false; // a joiner's copy: it plays in a group without player 1
+    std::uint32_t                                     epoch = 0;
+    std::uint32_t                                     epochs[coop::kMaxPlayers] = {}; // the host's: each joiner's
 };
 
 Sync g_sync;
@@ -3150,6 +3157,10 @@ void Begin() {
     g_sync.on = !Mutated("no_slot_sync");
     g_sync.since = std::chrono::steady_clock::now();
     g_sync.tick0 = g_state.tick;
+    if (!Mutated("slot_count_restart")) { // (coop-mainred4b's twin: a record numbered as one player 1's copy had already was dropped)
+        g_sync.next_id = was.next_id;
+        g_sync.epoch = was.hostless ? was.epoch + 1 : 0;
+    }
 
     // In a town the working Georama can be newer than the save's: the baseline is what both copies hold now.
     if (mode == GAME_MODE_EDIT) {
@@ -3190,6 +3201,7 @@ void StarLeft(int leaver) {
         for (int r = 0; r < kRegions; r++) {
             g_sync.vbase[leaver - 1][r] = g_sync.version[r];
         }
+        g_sync.epochs[leaver - 1] = 0; // (it counts from this split)
     }
     if (keep) {
         std::fprintf(stderr, "worlds: star: sync: player %d leaves; the host's sync goes on for the players apart already (0x%02x)\n", leaver, others);
@@ -3269,22 +3281,25 @@ void Send(const SlotMsg &msg) {
                 const auto &base = g_sync.vbase[p - 1][msg.region];
 
                 mine.base -= msg.index < (int) base.size() ? base[msg.index] : 0;
+                mine.epoch = MyRole() == LinkRole::Host ? g_sync.epochs[p - 1] : g_sync.epoch;
                 NetplaySendToPlayer(coop::PlayerFromWire(p), &mine, sizeof mine);
             }
         }
         return;
     }
     // (coop-six wave 4, the host-less group H3: the host apart, relaying the group: its records and acknowledgements to the group's leader)
-    if (MyRole() == LinkRole::Host && NetplayHostRelaysOnly()) {
-        NetplaySendToPlayer(coop::PlayerFromWire(NetplayHostlessLeader()), &msg, sizeof msg);
-        return;
-    }
+    const bool relays = MyRole() == LinkRole::Host && NetplayHostRelaysOnly();
     // (coop-slotlate: the host apart: its version as that player counts it, as linked above)
     SlotMsg    mine = msg;
-    const int  to = MyRole() == LinkRole::Host && msg.kind == kSlot ? WorldsPeer() : 0;
+    const int  to = MyRole() != LinkRole::Host || msg.kind != kSlot ? 0 : relays ? NetplayHostlessLeader() : WorldsPeer();
 
+    mine.epoch = to >= 2 && to <= coop::kMaxPlayers ? g_sync.epochs[to - 1] : g_sync.epoch;
     if (to >= 2 && to <= coop::kMaxPlayers && msg.index < (int) g_sync.vbase[to - 1][msg.region].size()) {
         mine.base -= g_sync.vbase[to - 1][msg.region][msg.index];
+    }
+    if (relays) {
+        NetplaySendToPlayer(coop::PlayerFromWire(NetplayHostlessLeader()), &mine, sizeof mine);
+        return;
     }
     NetSocketSend(&mine, sizeof mine);
 }
@@ -3529,7 +3544,9 @@ void Scan(std::chrono::steady_clock::time_point now) {
     // coop-catchuprace: nor once the catch-up's lockstep has begun (either copy, up to its merge tick): both copies play the
     // same ticks now, and her slots, the host's save, would go back as stale "changes" over a late record the lockstep applies.
     const bool catching_up = (JoinerSide() && HostsStateHere()) || // (R1 step 6; the lockstep's own, LinkedByCatchup, step 7b's)
-                             (NetplaySetByCatchup() && !Mutated("late_slot_direct")); // (R1 11-27: the schedule's)
+                             (NetplaySetByCatchup() && (!StarHost() || Mutated("met_group_silent")) && !Mutated("late_slot_direct")); // (R1 11-27: the schedule's)
+    // (coop-mainred4b: a group that met by a catch-up, its worlds merged, tells the players apart from it what it changes: it told nobody as long as
+    // it played together, so a key players 2 and 3 got in a house without player 1 was lost. DC_WORLDS_MUTATE=met_group_silent (twin): as before)
     const std::size_t made_from = g_sync.out.size(); // coop-geopair: this scan's records from here (its Georama runs, below)
 
     for (int r = 0; g_sync.on && !catching_up && r < kRegions; r++) {
@@ -3716,16 +3733,8 @@ void StarLanded(int who, std::uint32_t id) {
                        at + 1);
 }
 
-// The host: player 2's record, weighed as hers (Take), into its group's lockstep: its region, slot and length, then each of its non-zero words,
-// then the count, one command a frame; every copy of the group writes it on the last one's tick (ApplyFanSlot).
-// It goes on from the host to every other player apart from its group as the host's own record (theirs follows on from the host's version).
-void StarSlotQueue(const SlotMsg &msg, int from, bool bumped) {
-    // (coop-joinparts: a joining player's record: the host may keep no sync of its own yet)
-    const bool kept = msg.index < (int) g_sync.baseline[msg.region].size();
-
-    if (kept && !(OwnBagRegion(msg.region) && RecordBag(from) != g_bag_player)) {
-        g_sync.mine[msg.region][msg.index].live = false;
-    }
+// A record's words into this copy's group's lockstep.
+int FanSlotSend(const SlotMsg &msg, int from) {
     NetCommand command;
     int        words = 0;
 
@@ -3752,6 +3761,108 @@ void StarSlotQueue(const SlotMsg &msg, int from, bool bumped) {
     command.b = (std::uint16_t) words;
     command.c = msg.id;
     NetplayQueueCommand(command);
+    return words;
+}
+
+// coop-mainred4b: this copy came into a group without player 1 by another's state, which never had what its player changed apart before (player 1's
+// copy alone was told): it was lost, a key with it, and went to player 1 as a change back. It goes into the group, where nobody there changed that slot's
+// list too; the rest of that state is what the group holds, no change of its own. DC_WORLDS_MUTATE=met_changes_lost (twin): as before.
+void TakenIntoGroup() {
+    std::uint8_t now[kMaxBytes];
+    bool         geo_theirs[6] = {}, geo = false;
+    std::vector<SlotMsg> own;
+
+    for (int r = 0; r < kRegions; r++) {
+        for (int i = 0; i < (int) g_sync.baseline[r].size(); i++) {
+            auto     &base = g_sync.baseline[r][i];
+            const int len = Read(r, i, now);
+            const int town = r == kGeoPart ? i / 130 : r == kGeoPlot ? i / 24 : -1;
+
+            if (len == 0 || ((int) base.size() == len && std::memcmp(now, base.data(), len) == 0)) {
+                continue;
+            }
+            const Pending &mine = g_sync.mine[r][i];
+
+            if (!mine.live || (int) base.size() != len || OwnBagRegion(r) || r <= kStorageAttach || (mine.from_empty && !SlotEmpty(r, now, len))) {
+                if (town >= 0) {
+                    geo_theirs[town] = true; // (a packed list: theirs whole)
+                }
+            } else {
+                SlotMsg msg{};
+
+                msg.id = ++g_sync.next_id;
+                msg.region = r;
+                msg.index = i;
+                msg.len = len;
+                std::memcpy(msg.bytes, base.data(), len);
+                own.push_back(msg);
+            }
+            base.assign(now, now + len);
+        }
+    }
+    for (const SlotMsg &msg : own) {
+        const int town = msg.region == kGeoPart ? msg.index / 130 : msg.region == kGeoPlot ? msg.index / 24 : -1;
+
+        if (town >= 0 && geo_theirs[town]) {
+            continue;
+        }
+        geo |= town >= 0;
+        FanSlotSend(msg, Self());
+        std::fprintf(stderr, "worlds: star: sync: %s %d, changed here before this copy (player %d) met the group, goes into it\n", kRegionNames[msg.region], msg.index,
+                     Self());
+    }
+    if (geo) {
+        NetCommand end;
+
+        end.kind = kCmdFanSlot;
+        end.a = 3; // (its Georama records land together: GeoHoldLand)
+        NetplayQueueCommand(end);
+    }
+    std::fflush(stderr);
+}
+
+// Each tick: a joiner's copy in a group without player 1.
+void GroupTick() {
+    g_sync.hostless = JoinerSide() && !g_state.apart && NetplayLinkUp() && NetplayHostlessLeader() != 0;
+    if (g_sync.taken && !HostsStateHere() && !g_state.apart) {
+        g_sync.taken = false;
+        if (g_sync.hostless && g_sync.on && !Mutated("met_changes_lost")) {
+            TakenIntoGroup();
+        }
+    }
+}
+
+// The host: joiner p's copy counts the slots' versions anew (its records' epoch): from what both hold now, but for a record still on its way to it.
+void Realign(int p, std::uint32_t epoch) {
+    if (MyRole() != LinkRole::Host || p < 2 || p > coop::kMaxPlayers || g_sync.epochs[p - 1] == epoch || Mutated("slot_count_restart")) {
+        return;
+    }
+    g_sync.epochs[p - 1] = epoch;
+    for (int r = 0; r < kRegions; r++) {
+        g_sync.vbase[p - 1][r] = g_sync.version[r];
+    }
+    for (auto m = g_sync.out.rbegin(); m != g_sync.out.rend(); ++m) { // (the oldest of a slot's last)
+        const auto owed = g_sync.owed.find(m->id);
+
+        if ((owed == g_sync.owed.end() || (owed->second & (1u << (p - 1))) != 0) && m->index < (int) g_sync.vbase[p - 1][m->region].size()) {
+            g_sync.vbase[p - 1][m->region][m->index] = m->base;
+        }
+    }
+    std::fprintf(stderr, "worlds: sync: player %d counts the slots anew (%u)\n", p, epoch);
+}
+
+// The host: player 2's record, weighed as hers (Take), into its group's lockstep: its region, slot and length, then each of its non-zero words,
+// then the count, one command a frame; every copy of the group writes it on the last one's tick (ApplyFanSlot).
+// It goes on from the host to every other player apart from its group as the host's own record (theirs follows on from the host's version).
+void StarSlotQueue(const SlotMsg &msg, int from, bool bumped) {
+    // (coop-joinparts: a joining player's record: the host may keep no sync of its own yet)
+    const bool kept = msg.index < (int) g_sync.baseline[msg.region].size();
+
+    if (kept && !(OwnBagRegion(msg.region) && RecordBag(from) != g_bag_player)) {
+        g_sync.mine[msg.region][msg.index].live = false;
+    }
+    const int words = FanSlotSend(msg, from);
+
     std::fprintf(stderr, "worlds: star: sync: %s %d from player %d (record %u) goes to the host's group by its lockstep (%d words) [link tick %lld]\n",
                  kRegionNames[msg.region], msg.index, from, msg.id, words, (long long) NetplayLinkTick());
 
@@ -3876,7 +3987,7 @@ void ApplyFanSlot(int player, const NetCommand &command, std::int64_t tick) {
     }
 
     // (coop-six wave 4, the host-less group H3: its leader's commands too, the host's records (who 1) into the group's lockstep)
-    const bool leader = player >= 2 && player == NetplayHostlessLeader();
+    const bool leader = player >= 2 && (player == NetplayHostlessLeader() || (NetplayHostlessLeader() != 0 && (step == 3 || who == player))); // (or its own: TakenIntoGroup)
     // (coop-firstlink: or the host's own, put into the group it came back to: KeptIntoGroup)
 
     if (step == 3 && (player == 1 || leader)) {
@@ -4040,6 +4151,7 @@ void GroupOver(Sync &was) {
         std::copy_if(was.applied.begin(), was.applied.end(), std::inserter(g_sync.applied, g_sync.applied.end()), theirs);
         std::copy_if(was.geo_seen.begin(), was.geo_seen.end(), std::inserter(g_sync.geo_seen, g_sync.geo_seen.end()), theirs);
         g_sync.geo_runs[s] = std::move(was.geo_runs[s]);
+        g_sync.epochs[s] = was.epochs[s];
     }
     if (Mutated("slot_queue_kept")) {
         return;
@@ -4265,6 +4377,15 @@ void TakeOne(const SlotMsg &said, int from) {
     SlotMsg msg = said; // (its player: the sender by the link, not its role: every joiner says 2)
 
     msg.player = from;
+    Realign(from, msg.epoch);
+    // coop-mainred4b: the host's by an older count of this copy's: not taken; it is told the count, and sends it again
+    if (JoinerSide() && from == 1 && (g_state.apart || HostlessSlotHost()) && msg.epoch != g_sync.epoch && !Mutated("slot_count_restart")) {
+        ack.magic = kSlotMagic;
+        ack.player = RoleWire();
+        ack.kind = kSlotAck;
+        Send(ack); // (id 0: the count alone)
+        return;
+    }
 
     ack.magic = kSlotMagic;
     ack.player = RoleWire();
@@ -4300,7 +4421,10 @@ void TakeOne(const SlotMsg &said, int from) {
     // here as a pair's is, and goes to every copy of the group by the lockstep (StarSlotQueue); the pair's late way (her own record replayed)
     // does not reach a third copy.
     // (`from` is the sender by the link, R3 S9a; msg.player is its role: every joiner says 2, the host 1)
-    const bool star = (from >= 2 && from <= coop::kMaxPlayers && StarHosts() &&
+    // (coop-mainred4b: nor the host alone, passing a group's packets on: nobody plays his lockstep, so what the group sent him was never written.
+    // DC_WORLDS_MUTATE=alone_queues_slots (twin): as before)
+    const bool alone = NetplayHostRelaysOnly() && !NetplayCatchLastBlobGone() && !Mutated("alone_queues_slots");
+    const bool star = (from >= 2 && from <= coop::kMaxPlayers && StarHosts() && !alone &&
                        // (coop-sixregroup: or any but the link's own peer: one whose join is being served is in neither, its record was dropped)
                        (NetplayStarLockstep() || StarHost() || !PairWord()) && !Mutated("star_slots_off")) ||
                       (HostlessSlotHost() && from == 1 && msg.player == 1); // (coop-six wave 4, the host-less group H3: the host's, on its leader)
@@ -4419,6 +4543,7 @@ void ApplyLate(int player, const NetCommand &command, std::int64_t tick) {
 }
 
 // `player`'s acknowledgement of this copy's record `id`: a pair's record is done; the host's linked one when no player apart waits on it.
+// (id 0: none, its count alone: Realign)
 void Acked(int player, std::uint32_t id) {
     for (auto &[key, k] : g_sync.kept) {
         k.has |= k.who == 1 && k.msg.id == id && player >= 1 ? (std::uint8_t) (1u << (player - 1)) : (std::uint8_t) 0; // coop-firstlink
@@ -4466,6 +4591,9 @@ bool Receive(const void *data, int size) {
     if (msg.kind == kSlot) {
         Take(msg, Sender());
     } else if (msg.kind == kSlotAck) {
+        if (msg.id == 0) {
+            Realign(Sender(), msg.epoch);
+        }
         Acked(Sender(), msg.id);
     }
 
@@ -4487,6 +4615,9 @@ bool StarReceive(int player, const void *data, int size) {
     if (msg.kind == kSlot) {
         Take(msg, player);
     } else if (msg.kind == kSlotAck) {
+        if (msg.id == 0) {
+            Realign(player, msg.epoch);
+        }
         Acked(player, msg.id);
     }
     std::fflush(stderr);
@@ -7786,6 +7917,7 @@ static void MergeTogether(std::int64_t tick, std::chrono::steady_clock::time_poi
         return;
     }
 
+    slotsync::g_sync.taken = JoinerSide() && NetplayTookState(); // coop-mainred4b
     // coop-firstlink: the host merging by a joiner's state: what it held for the others goes into the group (slotsync::KeptIntoGroup)
     slotsync::g_sync.kept_due = MyRole() == LinkRole::Host && (NetplayStayerMerge() || NetplayHostTakesGroupState());
 
@@ -8060,6 +8192,7 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
     // own change, emptying his bag there (Jep's 2026-10-25: "I never made it out of the house as p1 with the key").
     // coop-apartfps: the slot sync's own part of the netplay tick (tick-stats' "netplay tick's parts" line, at 1 ms a tick or more)
     NetplayTickPart("the worlds' slot sync");
+    slotsync::GroupTick(); // coop-mainred4b
     if ((PlaysApart() || slotsync::StarHost()) && (Mutated("scan_in_catchup") || !HostsStateHere())) { // (R1 step 6)
         slotsync::TestTick();
         slotsync::Tick();

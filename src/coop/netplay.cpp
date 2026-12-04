@@ -4662,6 +4662,9 @@ bool NetplayStepsAlike() {
     }
     return NetplayAlikeSource() != 0;
 }
+bool NetplayTookState() {
+    return g_link.up && TakesState();
+}
 bool NetplaySetByCatchup() {
     const std::uint8_t how = HowNow();
 
