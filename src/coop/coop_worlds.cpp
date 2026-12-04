@@ -2420,6 +2420,7 @@ struct Sync {
     std::vector<std::uint32_t>                        vbase[coop::kMaxPlayers][kRegions];
     std::unordered_map<std::uint32_t, std::uint8_t>   owed;
     std::int64_t                                      tick0 = 0;
+    std::uint8_t                                      out_now = 0; // coop-slotlate: the host in its group: the players apart from it (Begin carries their counts over its own split)
     // coop-firstlink: the host apart: each slot's last record it made or took, by whom, and which players have it (KeptIntoGroup)
     struct Kept {
         SlotMsg      msg;
@@ -2995,10 +2996,12 @@ void TownToSave() {
 }
 
 void ApplyLate(int player, const NetCommand &command, std::int64_t tick);
+void GroupOver(Sync &was);
 
 // At the split (both copies alike): every slot as both hold it, version 0.
 void Begin() {
     std::uint8_t bytes[kMaxBytes];
+    Sync         was = std::move(g_sync);
 
     NetplaySetCommandHandler(kCmdSlot, ApplyLate); // coop-catchuprace
     NetplaySetCommandHandler(kCmdProgress, ApplyLateProgress);
@@ -3022,6 +3025,9 @@ void Begin() {
 
             g_sync.baseline[r][i].assign(bytes, bytes + len);
         }
+    }
+    if (g_state.apart) {
+        GroupOver(was);
     }
 
     statsync::Begin(); // coop-apartstats: every split goes through here
@@ -3132,7 +3138,14 @@ void Send(const SlotMsg &msg) {
         NetplaySendToPlayer(coop::PlayerFromWire(NetplayHostlessLeader()), &msg, sizeof msg);
         return;
     }
-    NetSocketSend(&msg, sizeof msg);
+    // (coop-slotlate: the host apart: its version as that player counts it, as linked above)
+    SlotMsg    mine = msg;
+    const int  to = MyRole() == LinkRole::Host && msg.kind == kSlot ? WorldsPeer() : 0;
+
+    if (to >= 2 && to <= coop::kMaxPlayers && msg.index < (int) g_sync.vbase[to - 1][msg.region].size()) {
+        mine.base -= g_sync.vbase[to - 1][msg.region][msg.index];
+    }
+    NetSocketSend(&mine, sizeof mine);
 }
 
 // coop-six wave 4 (4g, W4): this copy is the host, linked, with a player apart from its group that a split took out (4e): it keeps the slots'
@@ -3544,6 +3557,24 @@ COOP_SHARED(g_geo_hold);
 
 namespace slotsync {
 
+// coop-slotlate: the records this copy put into its group's lockstep (StarSlotQueue), each till its group has written it (StarLanded).
+std::vector<SlotMsg> g_star_going;
+COOP_LOCAL(g_star_going, "the queuer's: slot records on their way into its group's lockstep (written on every copy by it)");
+
+// Written on this group: that record, and an older one of the same slot.
+void StarLanded(int who, std::uint32_t id) {
+    const auto at = std::find_if(g_star_going.begin(), g_star_going.end(), [&](const SlotMsg &m) { return (int) m.player == who && (m.id & 0xFFFFFFu) == (id & 0xFFFFFFu); });
+
+    if (at == g_star_going.end()) {
+        return;
+    }
+    const SlotMsg done = *at;
+
+    g_star_going.erase(std::remove_if(g_star_going.begin(), at + 1,
+                                      [&](const SlotMsg &m) { return m.region == done.region && m.index == done.index && (!OwnBagRegion(m.region) || m.player == done.player); }),
+                       at + 1);
+}
+
 // The host: player 2's record, weighed as hers (Take), into its group's lockstep: its region, slot and length, then each of its non-zero words,
 // then the count, one command a frame; every copy of the group writes it on the last one's tick (ApplyFanSlot).
 // It goes on from the host to every other player apart from its group as the host's own record (theirs follows on from the host's version).
@@ -3557,6 +3588,8 @@ void StarSlotQueue(const SlotMsg &msg, int from, bool bumped) {
     NetCommand command;
     int        words = 0;
 
+    g_star_going.push_back(msg);
+    g_star_going.back().player = (std::uint32_t) from;
     command.kind = kCmdFanSlot;
     command.a = (std::uint8_t) (0 | from << 4);
     command.b = (std::uint16_t) (msg.region | msg.index << 5);
@@ -3689,12 +3722,17 @@ int GeoLen(int r) {
 
 // The group's: written by its lockstep on every copy alike (FanSlotWrite)
 void FanLand(const HeldGeo &h) {
+    StarLanded(h.who, h.id);
     FanSlotWrite(h.region, h.index, h.bytes, GeoLen(h.region), h.who, false);
 }
 
 void ApplyFanSlot(int player, const NetCommand &command, std::int64_t tick) {
     const int who = command.a >> 4;
     const int step = command.a & 15;
+
+    if (player == 1 && MyRole() == LinkRole::Host && g_state.apart && !Mutated("slot_queue_kept")) {
+        return; // (coop-slotlate: on its frames as it went apart: GroupOver has taken it)
+    }
 
     // (coop-six wave 4, the host-less group H3: its leader's commands too, the host's records (who 1) into the group's lockstep)
     const bool leader = player >= 2 && player == NetplayHostlessLeader();
@@ -3751,6 +3789,8 @@ void ApplyFanSlot(int player, const NetCommand &command, std::int64_t tick) {
     }
     // coop-six wave 4 (4g): a later player's own bag record: into its own bag (g_more), not player 2's. DC_WORLDS_MUTATE=star_bag_as_p2 (twin)
     const bool later_bag = who >= 3 && OwnBagRegion(r) && !Mutated("star_bag_as_p2");
+
+    StarLanded(who, got.id);
 
     FanSlotWrite(r, i, got.bytes, got.len, who, later_bag);
     if (r == kGeoPart) {
@@ -3827,6 +3867,61 @@ void RelayRun(int from) {
 }
 
 void TakeOne(const SlotMsg &msg, int from);
+
+// coop-slotlate: the group's words and Georama records in flight, over for a copy gone apart.
+void FanOver() {
+    std::fill(std::begin(g_fan_slot), std::end(g_fan_slot), FanSlot{});
+    g_geo_hold = GeoHold{0, -1, {}};
+}
+
+// coop-slotlate (review 12-04): this copy goes apart (Begin; `was`: its sync till now). What it was putting into its group's lockstep for a player
+// apart, acknowledged to that player already, waited in its queue (a command a frame) and was written at its next link, over what that player had
+// changed since: it leaves the queue and is taken here now, once, as a record heard just after the split is. And the host goes on counting
+// that player's versions from that player's own split: counted from 0 again, every later change of a slot changed before was acknowledged and dropped.
+// DC_WORLDS_MUTATE=slot_queue_kept, slot_versions_restart (twins): as before.
+void GroupOver(Sync &was) {
+    for (const coop::PlayerNum p : coop::Joiners()) {
+        const int s = p.slot();
+
+        if ((was.out_now & (1u << s)) == 0 || MyRole() != LinkRole::Host || Mutated("slot_versions_restart")) {
+            continue;
+        }
+        for (int r = 0; r < kRegions; r++) {
+            const auto &from = was.vbase[s][r];
+
+            g_sync.vbase[s][r].resize(was.version[r].size());
+            for (std::size_t i = 0; i < was.version[r].size(); i++) {
+                g_sync.vbase[s][r][i] = (i < from.size() ? from[i] : 0) - was.version[r][i]; // (this copy's count is 0 now: wraps on purpose)
+            }
+        }
+        const auto theirs = [&](std::uint64_t key) { return (int) (key >> 32) - 1 == s; };
+
+        std::copy_if(was.applied.begin(), was.applied.end(), std::inserter(g_sync.applied, g_sync.applied.end()), theirs);
+        std::copy_if(was.geo_seen.begin(), was.geo_seen.end(), std::inserter(g_sync.geo_seen, g_sync.geo_seen.end()), theirs);
+        g_sync.geo_runs[s] = std::move(was.geo_runs[s]);
+    }
+    if (Mutated("slot_queue_kept")) {
+        return;
+    }
+    const auto going = std::exchange(g_star_going, {});
+    const int  dropped = NetplayDropQueued(kCmdFanSlot);
+
+    FanOver();
+    for (const SlotMsg &m : going) {
+        JoinerLanded((int) m.player, m.id);
+        if ((m.region == kGeoPart || m.region == kGeoPlot) && !Mutated("geo_parts_each")) {
+            GeoHoldPut(g_sync.geo_hold, PairLand, m.region, m.index, m.bytes, m.len, m.id, (int) m.player, g_sync.clock);
+        } else {
+            TakeTheirs(m, false);
+        }
+    }
+    if (std::all_of(std::begin(g_sync.geo_runs), std::end(g_sync.geo_runs), [](const auto &runs) { return runs.empty(); })) {
+        GeoHoldLand(g_sync.geo_hold, PairLand, g_sync.clock, "this copy apart");
+    }
+    if (!going.empty()) {
+        std::fprintf(stderr, "worlds: star: sync: apart with %zu records not on its group yet (%d commands unsent): taken on this copy\n", going.size(), dropped);
+    }
+}
 
 // coop-joinparts: what a player joining this linked host's game changes between its load (JoinLoadHostAnswers' star branch) and its place in the
 // lockstep. No split took it out of the group, so it is not apart from it (NetplayApartFromHost, StarHost) and the host kept nothing to weigh its
@@ -4096,7 +4191,8 @@ void TakeOne(const SlotMsg &said, int from) {
         return;
     }
     // coop-six wave 4 (4g): the host linked counts `from`'s versions from `from`'s own split (vbase); a pair's from 0 alike
-    const std::uint32_t off = star && i < (int) g_sync.vbase[from - 1][r].size() ? g_sync.vbase[from - 1][r][i] : 0;
+    // (coop-slotlate: the host apart too: GroupOver)
+    const std::uint32_t off = i < (int) g_sync.vbase[from - 1][r].size() ? g_sync.vbase[from - 1][r][i] : 0;
 
     if (late && OtherBag(r, from)) {
         theirs = true; // (its own bag: nobody else changes it)
@@ -7856,6 +7952,9 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
     if ((PlaysApart() || slotsync::StarHost()) && (Mutated("scan_in_catchup") || !HostsStateHere())) { // (R1 step 6)
         slotsync::TestTick();
         slotsync::Tick();
+    }
+    if (!g_state.apart && MyRole() == LinkRole::Host) {
+        slotsync::g_sync.out_now = NetplayLinkUp() ? NetplayApartFromHost() : (std::uint8_t) 0; // coop-slotlate
     }
     if (slotsync::g_sync.kept_due && !g_state.apart && NetplayPlayerInCopies(coop::kHost)) {
         slotsync::KeptIntoGroup(); // coop-firstlink
@@ -14250,6 +14349,7 @@ void CoopWorldsSessionEnded() {
     g_state = State{};
     g_state.announced = announced;
     g_vote = Vote{};
+    slotsync::g_star_going.clear();
     std::fprintf(stderr, "worlds: the session ended (Quit Game): the pair's state reset\n");
 }
 
