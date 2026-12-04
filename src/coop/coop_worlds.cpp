@@ -5249,6 +5249,11 @@ void TakeProgress(const Progress &progress) {
 
         std::snprintf(line, sizeof line, "progress %u from player %d %s", progress.id, from, ApplyProgress(delta));
         Log(line);
+        // coop-firstthere: the host passes it on to every other player apart, as one apart from his group's (ApplyStarProgress): a flag of the player
+        // he is linked with never reached a third. DC_WORLDS_MUTATE=pair_progress_kept (twin): not passed on, as before.
+        if (MyRole() == LinkRole::Host && !Mutated("pair_progress_kept")) {
+            QueueProgressExcept(from, delta[0], delta[1], delta[2], delta[3], delta[4]);
+        }
 
         if (MyRole() == LinkRole::Host && progress.what != kWhatCall && progress.what != kWhatCallAnswer && progress.what != kWhatDoorCall &&
             progress.what != kWhatDoorAnswer && progress.what != kWhatTrade && progress.what != kWhatArrive && progress.what != kWhatNotice &&
@@ -5615,8 +5620,16 @@ bool CoopWorldsPairElsewhereStarHere(int player) {
     }
     const bool fresh = Mutated("star_rows_linked_only") || std::chrono::steady_clock::now() - RowOf(player).peer_at < std::chrono::seconds(3);
 
-    return On() && MyRole() == LinkRole::Host && OtherRow().peer_heard && !(OtherRow().peer == Here()) && RowOf(player).peer_heard &&
-           RowOf(player).peer == Here() && fresh;
+    // coop-firstthere: on its way onto a floor, the host links with who plays there, before who is in his own place: player 3 played floor 2, he came
+    // down linked with player 2 left on floor 1, took himself as there first, and player 3's chests and kills there were undone.
+    // DC_WORLDS_MUTATE=way_is_elsewhere (twin): his own place alone, as before.
+    const Zone here = Here();
+    const bool way = here.mode == GAME_MODE_DUNGEON && here.floor == -2 && UserStatus != nullptr && !Mutated("way_is_elsewhere");
+    const auto near = [&](const Zone &zone) {
+        return way && zone.mode == here.mode && zone.map == here.map && zone.floor == UserStatus->cur_floor ? 2 : zone == here ? 1 : 0;
+    };
+
+    return On() && MyRole() == LinkRole::Host && OtherRow().peer_heard && RowOf(player).peer_heard && near(RowOf(player).peer) > near(OtherRow().peer) && fresh;
 }
 
 // The pair row takes player p's copy (it takes the link's own peer): its zone as p's row has it, so its next presence is no zone change (a
@@ -5636,6 +5649,11 @@ void CoopWorldsPairRowFrom(int player) {
         kept.peer_stand = row.peer_stand;
         kept.floor_stand = row.floor_stand;
         kept.there_first = row.there_first;
+        kept.peer_floor_rand_set = row.peer_floor_rand_set; // (its floor's build: this copy may build that floor before its next presence)
+        kept.peer_floor_rand = row.peer_floor_rand;
+        kept.peer_floor_rand_map = row.peer_floor_rand_map;
+        kept.peer_floor_rand_floor = row.peer_floor_rand_floor;
+        kept.peer_floor_rand_count = row.peer_floor_rand_count;
         row = kept;
     }
     g_state.first_here = false;
