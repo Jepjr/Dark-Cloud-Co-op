@@ -10815,6 +10815,9 @@ static void StayNoteBody() {
     sceVu0CopyVector(g_stay.pos, coop::CurBody().pos);
 }
 
+namespace coop {
+extern int g_group_resident; // (R3 S9b, defined below with GroupResidentTick: the group's game's player, 0 player 1)
+}
 void CoopWorldsStayOnFloor() {
     // coop-dungeonp2: player 1's copy staying (player 2 escaped): Toan stays where he is, her partner gone from it.
     if (MyRole() == LinkRole::Host) {
@@ -10837,7 +10840,15 @@ void CoopWorldsStayOnFloor() {
     // R3 S9b (Jep; DCO-430): the stay makes this copy's own player's body the game's player, from its own slot. It read the
     // default scope's (player 2's) on every joiner copy: player 3 staying alone took player 2's member where player 2 left it (the gate),
     // and the game's player stayed player 1's member. DC_WORLDS_MUTATE=stay_body_two (twin): player 2's body, as before.
-    const int        own = coop::LinkedAs().joiner() && !Mutated("stay_body_two") ? coop::LinkedAs().n() : 2;
+    const int own = coop::LinkedAs().joiner() && !Mutated("stay_body_two") ? coop::LinkedAs().n() : 2;
+    // coop-crash4 (a crash of four players): the last one left of a group without player 1 is the group's game's player already
+    // (GroupResidentTick): it plays on where it stands, as player 1 does above. Its own slot holds the member that was the game's player before
+    // (player 1's, where he took the gate): the stay read that record, the scope lint's "resident's body read in its own scope", and tried to
+    // make player 1's member this copy's player. As LeaveFloorAsMember's way out. DC_WORLDS_MUTATE=stay_resident_again (twin): as before.
+    if (own == coop::g_group_resident && !Mutated("stay_resident_again")) {
+        Log("stays on the floor alone: its group's game's player, it plays on where it stood");
+        return;
+    }
     coop::BodyScope  body(coop::PlayerSlot(own));
     int  chara = coop::CurBody().loaded_chara;
     float pos[4] = {coop::CurBody().pos[0], coop::CurBody().pos[1], coop::CurBody().pos[2], 1.0f};
@@ -10962,9 +10973,6 @@ static void StayOnFloorNow(int chara, const float *at, bool placed) {
 // "resident's body read in its own scope". That group's game's player (g_group_resident, as the group last had it: a copy that split
 // off names its own player resident at once, before this change) already plays its own member: nothing to change.
 // DC_WORLDS_MUTATE=leave_slot_two (twin): player 2's slot, always, as before.
-namespace coop {
-extern int g_group_resident; // (R3 S9b, defined below with GroupResidentTick: the group's game's player, 0 player 1)
-}
 static void LeaveFloorAsMember() {
     const bool slot_two = Mutated("leave_slot_two");
     const int  own = slot_two ? 2 : coop::OwnPlayer().n();

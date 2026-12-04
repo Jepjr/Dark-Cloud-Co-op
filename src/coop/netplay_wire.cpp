@@ -775,6 +775,55 @@ void Send(std::int64_t newest, Packet *kept) {
         }
     }
 }
+
+// coop-lastpackets (the group stood where the packets of his last ticks were lost): player 1 leaving a group that plays on linked sends it
+// no ticks after the split, so the inputs it needs up to it came two or three times at most. Sent again for 5 s, as a closed link's leaver answers
+// with them (LingerAnswers). DC_NETPLAY_MUTATE=host_left_once (twin): not again, as before.
+struct HostLeft {
+    std::vector<Packet>                   packets;
+    std::uint8_t                          to = 0;
+    std::chrono::steady_clock::time_point until{}, last{};
+};
+HostLeft g_host_left;
+COOP_LOCAL(g_host_left, "the link: this copy's last inputs, for the group it left");
+
+void HostLeftKeep(std::uint8_t to) {
+    g_host_left = HostLeft{};
+    for (std::int64_t newest = g_link.newest; newest >= 0 && newest > g_link.tick - g_link.delay - kResend && g_link.newest - newest < kRing; newest -= kResend) {
+        Packet kept{};
+
+        Send(newest, &kept);
+        if (kept.magic == kMagic) {
+            g_host_left.packets.push_back(kept);
+        }
+    }
+    g_host_left.to = to;
+    g_host_left.until = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+}
+
+void HostLeftSend() {
+    const auto now = std::chrono::steady_clock::now();
+
+    if (g_host_left.to == 0 || now - g_host_left.last < std::chrono::milliseconds(50) || NetplayMutated("host_left_once")) {
+        return;
+    }
+    g_host_left.last = now;
+    g_host_left.to &= now < g_host_left.until ? (std::uint8_t) ~MembersNowAndNext() : 0; // (his again: his ticks go to it)
+    for (const coop::PlayerNum p : coop::Joiners()) {
+        const int k = PeerOfPlayer(p);
+
+        if (k < 0 || (g_host_left.to & CopyBit(p)) == 0) {
+            continue;
+        }
+        PeerScope scope(k);
+
+        for (Packet packet : g_host_left.packets) {
+            packet.send_ms = (std::uint32_t) std::chrono::duration_cast<std::chrono::milliseconds>(now - g_link.epoch).count();
+            packet.echo_ms = kNone; // (no round trip by it)
+            LinkSend(&packet, sizeof packet);
+        }
+    }
+}
 } // namespace netplay_internal
 namespace {
 

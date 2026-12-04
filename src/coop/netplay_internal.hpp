@@ -1942,6 +1942,8 @@ struct Linger {
     int                                   answered = 0;
 };
 extern Linger g_linger;
+void HostLeftKeep(std::uint8_t to); // player 1 leaving a group linked: his last inputs kept for it,
+void HostLeftSend();                // and sent again for a while (he sends it no ticks after)
 extern std::int64_t g_test_compared;
 
 // coop-ackbatch: the joiner's acknowledgements go once a pass of Receive, not once a piece. Each carries every piece held

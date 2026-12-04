@@ -3248,6 +3248,7 @@ void NetplayTick() {
     // coop-replayseats: the set the game's step of this tick reads (CopiesAt(g_link.tick), the tick just counted on), into a star join's
     // recording on this netplay tick (the joiner takes it at its replay of the same tick, before its step)
     StarJoinRecordCopies(g_link.tick);
+    HostLeftSend();
     StarJoinServe(); // coop-six wave 4 (4f): and its serving, beside the lockstep
 }
 
@@ -4146,6 +4147,7 @@ bool NetplayStarHostLeaves() {
     if (!g_link.player.host() || !g_link.up || NetplayNoLockstep() || stay < 2 || NetplayMutated("hostless_all_apart")) { // (R1 step 6: the schedule's)
         return false;
     }
+    HostLeftKeep(left);
     g_link.hostless = left;
     g_link.hostless_back_at = -1; // (coop-groupsres)
     MembersChange(CopyBit(coop::kHost), g_link.tick);
