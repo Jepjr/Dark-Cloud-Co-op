@@ -630,6 +630,26 @@ bool SeatsReceive(const Packet &packet) {
     return true;
 }
 } // namespace
+namespace {
+
+// coop-delayrise (12-04, a 10% loss link: 39-52 ticks a second): a copy's slow tick (a load) is no round trip, and only that copy knows it had
+// one. The reader took any gap of kRttStallMs between the packets that CAME for one, and on a link that loses or delays packets they come so
+// all the time: each gap put its round-trip samples and trips off for kRttQuietMs, so its input delay stayed where it was (2 ticks) and every
+// pad came late, for everyone. Each tick packet says what is left of its sender's own quiet instead (a copy that waits sends every 20 ms).
+// DC_NETPLAY_MUTATE=quiet_by_gap (twin): by the gaps between the packets that came, as before.
+void QuietSay(Packet &packet) {
+    Peer &peer = LinkPeer();
+
+    if (peer.sent_ms != 0 && packet.send_ms - peer.sent_ms > (std::uint32_t) RttStallMs()) {
+        peer.slow_ms = packet.send_ms;
+    }
+    peer.sent_ms = packet.send_ms;
+
+    const std::uint32_t since = packet.send_ms - peer.slow_ms;
+
+    packet.quiet_ms = (std::uint16_t) (peer.slow_ms != 0 && since < (std::uint32_t) kRttQuietMs ? kRttQuietMs - since : 0);
+}
+} // namespace
 namespace netplay_internal {
 
 // newest: the last input the packet carries (the kResend before it with it); this copy's newest by default. kept: a copy
@@ -679,6 +699,7 @@ void Send(std::int64_t newest, Packet *kept) {
 
     packet.echo_ms = echo ? LinkPeer().peer_send_ms : kNone;
     packet.echo_hold_ms = echo ? (std::uint16_t) std::min<long long>(65535, hold) : 0;
+    QuietSay(packet);
     packet.relay_rtt_ms = (std::uint16_t) std::clamp(StarSlowestRtt(LinkSocketPeer()), 0.0, 65535.0); // coop-six wave 3 (T11)
     SlackSay(packet); // coop-inputdelay2
 
@@ -746,6 +767,7 @@ void Send(std::int64_t newest, Packet *kept) {
 
         packet.echo_ms = echoes ? LinkPeer().peer_send_ms : kNone;
         packet.echo_hold_ms = echoes ? (std::uint16_t) held : 0;
+        QuietSay(packet);
         packet.relay_rtt_ms = (std::uint16_t) std::clamp(StarSlowestRtt(k), 0.0, 65535.0);
         LinkSend(&packet, sizeof packet);
         if (!LinkPeer().peer_ticking) {
@@ -1072,9 +1094,12 @@ void ReceiveTick(const Packet &packet) {
 
     if (!LinkPeer().peer_send_got || packet.send_ms > LinkPeer().peer_send_ms) {
         // The other copy sent nothing for kRttStallMs (it was loading, or one slow tick): its next echoes may be of packets
-        // that waited in its socket meanwhile.
-        if (LinkPeer().peer_send_got && packet.send_ms - LinkPeer().peer_send_ms > (std::uint32_t) RttStallMs()) {
-            LinkPeer().rtt_quiet_until = now + std::chrono::milliseconds(kRttQuietMs);
+        // that waited in its socket meanwhile. (coop-delayrise: its own word, QuietSay)
+        const bool by_gap = NetplayMutated("quiet_by_gap");
+        const bool gap = LinkPeer().peer_send_got && packet.send_ms - LinkPeer().peer_send_ms > (std::uint32_t) RttStallMs();
+
+        if (by_gap ? gap : packet.quiet_ms != 0) {
+            LinkPeer().rtt_quiet_until = std::max(LinkPeer().rtt_quiet_until, now + std::chrono::milliseconds(by_gap ? kRttQuietMs : (int) packet.quiet_ms));
         }
 
         LinkPeer().peer_send_ms = packet.send_ms;

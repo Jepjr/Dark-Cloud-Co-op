@@ -430,6 +430,7 @@ struct Packet {
     std::uint32_t send_ms;     // this copy's clock as it sent, and the other's last as it came,
     std::uint32_t echo_ms;     // with how long ago it came: the round trip, for the diagnostics
     std::uint16_t echo_hold_ms;
+    std::uint16_t quiet_ms;    // coop-delayrise: what is left of kRttQuietMs since this copy last sent nothing for kRttStallMs (0: none)
     // (R1 step 3: no copy set and no first own ticks here: the membership schedule's, by kCmdMembers on its tick)
     // R1 step 3: the host's set at the link's start, tick 0 (Begin + BeginStar: every copy linked then, none by catch-up), while it holds;
     // 0 after. Fixed for the link, it rides the host's first frames, so a copy takes it before it plays tick 0 (it cannot play tick 0
@@ -827,6 +828,7 @@ struct Peer {
     std::uint32_t                         peer_send_ms = 0;
     std::chrono::steady_clock::time_point peer_send_at;
     bool                                  peer_send_got = false;
+    std::uint32_t                         sent_ms = 0, slow_ms = 0; // coop-delayrise: this copy's last tick packet to it, and the last after a gap (0: none)
     double                                rtt_ms = -1.0;
     double                                rtt_avg_ms = -1.0;
     std::chrono::steady_clock::time_point rtt_quiet_until{}; // no round-trip samples before this (a stall)

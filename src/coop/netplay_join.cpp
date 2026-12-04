@@ -1016,6 +1016,7 @@ void StarJoinStart(int k) {
     }
     LinkPeer().peer_ticking = false;
     LinkPeer().peer_send_got = false;
+    LinkPeer().sent_ms = LinkPeer().slow_ms = 0; // coop-delayrise
     LinkPeer().link_heard = false;
     LinkPeer().last_peer_session = LinkPeer().peer_hello.session;
     LinkPeer().peer_busy_at = {};
