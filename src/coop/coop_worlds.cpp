@@ -21105,7 +21105,7 @@ bool CoopWorldsAlongAsking(int player) {
 // coop-hookpads: the press a test's ready answer makes on a pad this copy makes (its own player's, OwnInput, or a test seat's, SeatsFill: NetplayCopyMakesPad), from the answer's step while the
 // question is up: Cross on the hand's first row (yes), Circle (no). Only the pads this copy makes: the lockstep carries them to the others.
 std::uint16_t CoopWorldsTestAnswerPress(int player) {
-    static bool pressed[coop::kMaxPlayers + 1] = {}; // (this question's press given: once a question, whatever reads the pad again)
+    static int pressed[coop::kMaxPlayers + 1] = {}; // (the question whose press is given, 1 a call's, 2 a go-along's: once a question, whatever reads the pad again)
 
     if (player < 1 || player > coop::kMaxPlayers || !NetplayCopyMakesPad(coop::PlayerFromWire(player)) || Mutated("ready_answer_everyone")) {
         return 0;
@@ -21113,7 +21113,7 @@ std::uint16_t CoopWorldsTestAnswerPress(int player) {
     const bool along = !coop::ready::Asking(player) && AlongAsking(player);
 
     if (!coop::ready::Asking(player) && !along) {
-        pressed[player] = false;
+        pressed[player] = 0;
         return 0;
     }
     int       step = 60;
@@ -21121,10 +21121,10 @@ std::uint16_t CoopWorldsTestAnswerPress(int player) {
 
     // (one frame's press, once a question, at the answer's step: held on, it outlived the question, which the lockstep's delay closes a
     // few frames after its read, and the next frames' Cross went to the game: Toan's door, test_groups' host-less door call)
-    if (answer == 0 || (along ? g_along[player - 1].up : g_ready_keys.up[player]) < step || pressed[player]) {
+    if (answer == 0 || (along ? g_along[player - 1].up : g_ready_keys.up[player]) < step || pressed[player] == (along ? 2 : 1)) {
         return 0;
     }
-    pressed[player] = true;
+    pressed[player] = along ? 2 : 1; // (a call right after the go-along question is another question)
     std::fprintf(stderr, "worlds: test: player %d's own pad answers its ready question %s (its step %d)\n", player, answer > 0 ? "yes" : "no", step);
     return answer > 0 ? kInputCross : kInputCircle;
 }

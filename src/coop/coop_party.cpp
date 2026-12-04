@@ -2235,6 +2235,15 @@ void PartnerMotionTake() {
     Partner::BodyKept &m = CurBody().body_kept;
 
     m = Partner::BodyKept{};
+    // coop-mainred3p (12-03, three players, OUT OF SYNC at the merge's first checksum): player 1 who leaves his group linked keeps the others'
+    // records of the floor he left (a split that takes the link down starts them fresh), each saying its member is loaded, though the next
+    // floor's start emptied its block. With such a set the taking copy loaded the body at the apply, this one at its first step after the merge,
+    // and the two records parted. Nothing is loaded here: the record says so, and every copy loads the body on the merge's first step.
+    // DC_COOP_MUTATE=body_emptied_loaded (twin): the record as it was.
+    if (CurBody().loaded_chara >= 0 && BlockEmpty() && !Mutated("body_emptied_loaded")) {
+        std::fprintf(stderr, "coop: player %d's body is not loaded here (its floor left): the state set says so\n", CurSlot() + 1);
+        CurBody().loaded_chara = -1;
+    }
     if (CurBody().chara == nullptr || CurBody().loaded_chara < 0) {
         return;
     }
