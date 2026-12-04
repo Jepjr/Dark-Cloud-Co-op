@@ -1756,7 +1756,8 @@ void Route(bool presses_done) {
     // leader's, as a menu or presentation of its own leaves it at rest; player 1's (absent: at rest) reached the game's player, which stood
     // where he left it for good. Its own pad stays its own too (its ready check and menus read it; its body is not stepped). DC_COOP_MUTATE=hostless_no_resident
     // (twin): no swap, his pad the game's, as before.
-    if (const int r = CoopWorldsGroupResident(); r >= 2 && r <= coop::kMaxPlayers) {
+    // (coop-toanfix3: and in town a story scene the group watches together: CoopTownSceneLeader)
+    if (const int r = std::max(CoopWorldsGroupResident(), CoopTownSceneLeader()); r >= 2 && r <= coop::kMaxPlayers) {
         const bool rests = coop::PlayerPresenting(coop::PlayerFromWire(r)) || coop::PlayerInMenu(r, coop::kActorMenuLocal);
 
         g_link.routed[0] = rests ? Neutral() : g_link.synced[r - 1];

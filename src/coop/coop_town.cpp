@@ -11089,6 +11089,13 @@ bool CoopTownStorySceneTogether() {
     return EdInteriorFlag != 0 ? SceneRuns() : ::GameMode == ED_MODE_EVENT && CoopTownOwnTownEvent() == 0;
 }
 
+// coop-toanfix3: the player whose pad drives a story scene watched together, where player 1 is not in the group: its lowest player, as on a
+// floor (CoopWorldsGroupResident); 0 otherwise. Player 1's pad, absent, drove it: its first message waited for good.
+// DC_COOP_MUTATE=scene_player_one (twin): player 1 alone plays a scene, as before.
+int CoopTownSceneLeader() {
+    return CoopTownStorySceneTogether() && !Mutated("scene_player_one") ? NetplayGroupResident() : 0;
+}
+
 // Each room step: the scene's start and end on this copy, with how many steps she was held through it (the tests read it).
 // coop-mayorhide test hook (DC_COOP_TEST_ROOM_PEOPLE=1, w-indoor -Case mayorstays): together in a room, every 30 link ticks, the
 // room's people drawn (the mayor, i01h06) and whether her room event runs, on both copies.
@@ -12498,6 +12505,13 @@ static int GameBodyMember(const char **why) {
         *why = "her copy's own player";
         return -1;
     }
+    // coop-toanfix3: a room's story scene in a group without player 1: its game's player is the group's lowest player
+    if (const int leader = EdInteriorFlag != 0 ? CoopTownSceneLeader() : 0; leader != 0) {
+        const int own = TownWalkerMember(leader);
+
+        *why = "the scene's player plays Toan";
+        return own > CHARA_TOAN && own < 6 ? own : -1;
+    }
     if (HostDoorGone()) {
         *why = "player 1 went into a house";
         return -1;
@@ -13462,16 +13476,51 @@ static bool GameBodyScenePose(CCharacter *model, int member) {
 }
 
 // Where he stands this frame (a mode that steps no walk still moves him, a door's opening or a warp).
-static void GameBodyStand(TownBody &body, sceVu0FVECTOR rotation) {
-    CCharacter *model = body.set.body;
+static void GameBodyStand(CCharacter *model, float *pos) {
+    sceVu0FVECTOR rotation;
 
-    Chara->GetPosition(body.pos);
+    Chara->GetPosition(pos);
     Chara->frame->GetRotation(rotation);
-    model->frame->SetPosition(body.pos);
+    model->frame->SetPosition(pos);
     model->frame->SetRotation(0.0f, rotation[1], 0.0f);
-    model->SetPosition(body.pos);
+    model->SetPosition(pos);
     model->SetRotation(0.0f, rotation[1], 0.0f);
 }
+
+// coop-toanfix3: whose body plays the room's event on this copy, whichever player: the game's player's own (player 1's, or the lowest player's
+// of a group without player 1), or this copy's own player's alone (drawn in Toan's place). Null: Toan himself, or nobody.
+struct ScenePlayer {
+    CCharacter *body = nullptr;
+    int         member = -1;
+    int         player = 0;
+};
+
+// This copy's own player alone in the room (a copy apart): its walker stands for the game's player.
+static const TownWalker *SceneAlone() {
+    const TownWalker &own = g_towns[SkinSlot()];
+
+    return GameRoomEvent() != nullptr && g_town_skin && own.visible && own.body != nullptr && !Mutated("scene_player_one") ? &own : nullptr;
+}
+
+static ScenePlayer ScenePlays() {
+    if (const TownWalker *own = SceneAlone(); own != nullptr) {
+        return own->loaded > CHARA_TOAN ? ScenePlayer{own->body, own->loaded, SkinPlayer()} : ScenePlayer{};
+    }
+    if (GameRoomEvent() == nullptr || GameBodyState() != 1) {
+        return {};
+    }
+    return {g_town_body[0].set.body, g_town_body[0].loaded, std::max(1, CoopTownSceneLeader())};
+}
+
+// Whoever plays it plays Toan: he is drawn as retail draws him.
+static bool SceneToanPlays() {
+    const TownWalker *own = SceneAlone();
+    const int         leader = own == nullptr && GameRoomEvent() != nullptr ? CoopTownSceneLeader() : 0;
+
+    return own != nullptr ? own->loaded == CHARA_TOAN : leader != 0 && TownWalkerMember(leader) == CHARA_TOAN;
+}
+
+static void SceneSay(const ScenePlayer &plays, bool posed);
 
 namespace {
 struct SceneHeld {
@@ -13501,20 +13550,20 @@ void LowestBone(CFrame *frame, const sceVu0FMATRIX root, float &lowest) {
 // in the hands of the body shown, whoever it is. From before the event's item is drawn till its characters are (CoopTownInteriorDrawn).
 // DC_COOP_MUTATE=scene_props_toan (twin): where the hidden Toan holds them.
 static void ScenePropsInHand() {
-    TownBody     &body = g_town_body[0];
-    sceVu0FVECTOR rotation;
+    const ScenePlayer plays = ScenePlays();
+    sceVu0FVECTOR     pos;
 
-    if (GameRoomEvent() == nullptr || GameBodyState() != 1 || Mutated("scene_props_toan")) {
+    if (plays.body == nullptr || Mutated("scene_props_toan")) {
         return;
     }
-    GameBodyStand(body, rotation);
-    const bool posed = GameBodyScenePose(body.set.body, body.loaded);
+    GameBodyStand(plays.body, pos);
+    const bool posed = GameBodyScenePose(plays.body, plays.member);
 
     float      between[3];
-    const bool held = coop::fishbody::ScenePropsBegin(Chara, body.set.body, body.loaded, between);
+    const bool held = coop::fishbody::ScenePropsBegin(Chara, plays.body, plays.member, between);
 
     if (posed) {
-        coop::fishbody::PoseEnd(body.set.body);
+        coop::fishbody::PoseEnd(plays.body);
     }
     // A character that stands on Toan's very place plays a motion made around his body (the cat he lifts up): off the ground it takes the
     // hands' step with it, no further than it is off it.
@@ -13559,6 +13608,14 @@ static void ScenePropsAway() {
     g_scene_held.clear();
 }
 
+static void SceneSay(const ScenePlayer &plays, bool posed) {
+    if (const int now = (int) Chara->motion_no * 2 + posed; CoopDebug() && (now != g_scene_said[0] || ++g_scene_said[1] % 60 == 0)) {
+        g_scene_said[0] = now;
+        std::fprintf(stderr, "coop-body: scene %d in %s draws player %d as member %d: motion %d, %s, %d character(s) in its arms, link tick %lld\n", (int) EdEventInfo.event_no,
+                     EdInteriorName, plays.player, plays.member, (int) Chara->motion_no, posed ? "in Toan's pose" : "its own motion", g_scene_arms, (long long) NetplayLinkTick());
+    }
+}
+
 // His body's draw, where Toan's own was left out (CoopTownSkinsToan): its shadow through the town's shadow buffer as Toan's
 // (CoopTownDraw's notes), the body and the weapon in its hand. Not on a screen his first-person look hides him on.
 static void GameBodyDraw() {
@@ -13573,11 +13630,10 @@ static void GameBodyDraw() {
     if (event != nullptr && event->player_draw == 0) {
         return; // (the event hides its player)
     }
-    CCharacter   *model = body.set.body;
-    sceVu0FVECTOR rotation;
-    const bool    fishes = FishBodyShown(0); // coop-xiaofish: in Toan's fishing pose, no weapon in its hand
+    CCharacter *model = body.set.body;
+    const bool  fishes = FishBodyShown(0); // coop-xiaofish: in Toan's fishing pose, no weapon in its hand
 
-    GameBodyStand(body, rotation);
+    GameBodyStand(model, body.pos);
     if (fishes) {
         FishBodyPose(0, Chara, model);
     }
@@ -13610,12 +13666,8 @@ static void GameBodyDraw() {
         FishBodyDrawn(0, Chara, model);
         return;
     }
-    if (event != nullptr && CoopDebug()) {
-        if (const int now = (int) Chara->motion_no * 2 + posed; now != g_scene_said[0] || ++g_scene_said[1] % 60 == 0) {
-            g_scene_said[0] = now;
-            std::fprintf(stderr, "coop-body: scene %d in %s draws player 1 as member %d: motion %d, %s, %d character(s) in its arms, link tick %lld\n", (int) event->event_no,
-                         EdInteriorName, body.loaded, (int) Chara->motion_no, posed ? "in Toan's pose" : "its own motion", g_scene_arms, (long long) NetplayLinkTick());
-        }
+    if (event != nullptr) {
+        SceneSay(ScenePlays(), posed);
     }
     if (door || posed) {
         coop::fishbody::PoseEnd(model);
@@ -14254,7 +14306,13 @@ static bool DrawTownBody(int slot) {
     }
 
     // coop-roomevent: its room event hides its player as the game's own hides Toan.
-    if (!before && g_room_events[slot].on && EdEventInfo.player_draw == 0) {
+    // (coop-toanfix3: and the event it plays alone, as the game's player; Toan himself is drawn where it plays Toan)
+    const bool alone = g_town_skin && slot == SkinSlot() && SceneAlone() != nullptr;
+
+    if (!before && (g_room_events[slot].on || alone) && EdEventInfo.player_draw == 0) {
+        return false;
+    }
+    if (alone && SceneToanPlays()) {
         return false;
     }
 
@@ -14303,9 +14361,18 @@ static bool DrawTownBody(int slot) {
         FishBodyPose(slot, CurTown().body, own);
     }
     const bool door = !fishes && DoorBodyPose(CurTown().body, player); // coop-dooranim
-    CTexture  *shadow = TexManager.GetTexture((char *) "shadow_buff", -1);
+    bool       posed = false;
 
-    if (shadow != nullptr && !Mutated("townshadow")) {
+    if (alone && !door) {
+        sceVu0FVECTOR pos;
+
+        GameBodyStand(CurTown().body, pos);
+        posed = GameBodyScenePose(CurTown().body, CurTown().loaded);
+        SceneSay(ScenePlays(), posed);
+    }
+    CTexture *shadow = TexManager.GetTexture((char *) "shadow_buff", -1);
+
+    if (shadow != nullptr && !Mutated("townshadow") && (!alone || EdEventInfo.player_shadow_draw != 0)) {
         const bool old_way = Mutated("townshadowlight");
         float      light[4][4];
         float      shadow_light[4][4];
@@ -14384,7 +14451,7 @@ static bool DrawTownBody(int slot) {
         }
     }
 
-    if (door) {
+    if (door || posed) {
         coop::fishbody::PoseEnd(CurTown().body);
     }
     // (coop-six5, round 3's rejoin crash: the flag said loaded and the weapon was null; a state set keeps them together now, and the
@@ -14396,7 +14463,7 @@ static bool DrawTownBody(int slot) {
             said = true;
             std::fprintf(stderr, "seats: BUG: player %d's town body's weapon marked loaded with none (left undrawn)\n", player);
         }
-    } else if (CurBody().weapon_loaded && !fishing_model && !fishes && !door) {
+    } else if (CurBody().weapon_loaded && !fishing_model && !fishes && !door && !posed) {
         CurBody().weapon->Step();
         TexManager.ReloadTexture(Vif1Packet, PartnerWeaponBlock());
         CurBody().weapon->Draw();
@@ -14452,6 +14519,9 @@ static bool SkinsToan() {
             return false;
         }
         return true;
+    }
+    if (SceneToanPlays()) { // coop-toanfix3
+        return false;
     }
     const bool skins = g_town_skin && g_towns[SkinSlot()].visible; // (R3 S2b: the skin's slot)
     // (Not once a merge's host state is in: the game's player is player 1's Toan from there.)
@@ -15884,6 +15954,13 @@ void CoopTownSyncTake() {
         } else {
             CurTown().loaded = -1;
         }
+    }
+
+    // coop-mainred4a: a place kept for the first load of a player who does not play here (a state loaded with nobody linked keeps its partner's) is
+    // this copy's alone once the set goes out: the set carries no body of theirs. Player 3 joined first; player 2, come after, stood at that place on
+    // the host and beside Toan on the others (OUT OF SYNC). DC_COOP_MUTATE=join_place_outlives (twin): kept, as before.
+    if (g_join_place && coop::CurSlot() != g_join_place_slot && !TownBodyPlays(g_join_place_slot + 1) && !Mutated("join_place_outlives")) {
+        g_join_place = false;
     }
 
     if (g_town_cam.ready && g_town_cam.camera != nullptr && !Mutated("town_cam_own")) {

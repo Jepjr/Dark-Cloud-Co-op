@@ -465,6 +465,7 @@ unsigned char *CoopTownSwapDeferBytes(std::size_t *size);
 bool           CoopTownSwapDeferred();
 bool           CoopTownSceneWatchedTogether();
 bool           CoopTownStorySceneTogether(); // coop-storywarp: a story scene every player watches (its name entry everyone's)
+int            CoopTownSceneLeader(); // coop-toanfix3: the player whose pad drives it in a group without player 1 (its lowest), else 0
 void           CoopTownSwapDefer(const float *toan, float yaw, int player);
 void           CoopTownSwapDeferTick();
 // coop-localfix2: player 2's copy waiting to join, walking as her in a town (its game started before player 1's arrived): a

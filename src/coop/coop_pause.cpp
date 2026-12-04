@@ -288,7 +288,8 @@ void TestFrames() {
     for (const coop::PlayerNum p : coop::Joiners()) {
         BodyScope body(p.slot());
 
-        if (!BodySlotPlays(p.slot()) || !CurBody().visible || CurBody().loaded_chara < 0) {
+        // (coop-mainred4a: the game's player has no body: a joiner is it on its own copy once player 1's game closed)
+        if (ScopeIsResident() || !BodySlotPlays(p.slot()) || !CurBody().visible || CurBody().loaded_chara < 0) {
             continue; // (on this floor: InZone's rule)
         }
         if (since == 0) {
