@@ -27,6 +27,7 @@
 // Each tick, from the link's tick (NetplayTick, before it listens or ticks): whether the link is up and
 // its tick. Read only: it sends and logs, and changes nothing the game simulates.
 void CoopWorldsTick(bool up, std::int64_t tick);
+void CoopWorldsHostCompany(std::int64_t tick); // player 1, alone with his link up to relay, has company from this tick: the worlds merge at once
 void CoopWorldsJoinedGroupApplied(std::int64_t tick); // R1: a running group's state set applied here: the worlds merge at once
 void CoopWorldsGeoramaAfterStateSet(bool in_town = false); // coop-staleaudit: every town's Georama copies take the save after a state set
 

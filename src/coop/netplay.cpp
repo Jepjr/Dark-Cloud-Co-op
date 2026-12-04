@@ -3249,6 +3249,13 @@ void NetplayTick() {
     // recording on this netplay tick (the joiner takes it at its replay of the same tick, before its step)
     StarJoinRecordCopies(g_link.tick);
     HostLeftSend();
+    // coop-friendjoin (OUT OF SYNC where J is a checksum tick): player 1 apart with his link up to relay a group gets company at this tick (J):
+    // the step that comes now reads that set, so his worlds are together from it, as the joiner's replay plays it. They came together a frame
+    // later, so the joiner's body stood there a step later on his copy. DC_NETPLAY_MUTATE=host_company_late (twin): a frame later, as before.
+    if (g_link.up && g_link.player.host() && g_link.hostless != 0 && !g_catch.active && !g_link.awaiting_sync &&
+        CopiesAt(g_link.tick - 1) == CopyBit(coop::kHost) && !NetplayHostRelaysOnly() && !NetplayMutated("host_company_late")) {
+        CoopWorldsHostCompany(g_link.tick);
+    }
     StarJoinServe(); // coop-six wave 4 (4f): and its serving, beside the lockstep
 }
 
@@ -3797,7 +3804,10 @@ bool NetplaySeatPlays(coop::MaybePlayer player) {
 static bool OutOfLinkedGroup(coop::MaybePlayer player) {
     const std::uint8_t copies = g_link.up ? CopiesAt(g_link.tick) : 0;
 
-    return (copies & (copies - 1)) != 0 && (copies & CopyBit(player)) == 0 && !NetplayMutated("pair_partner_split_plays");
+    // (coop-friendjoin: player 1's alone too: player 2, apart from him, was shown in his room as a friend joining him replayed it)
+    const bool group = (copies & (copies - 1)) != 0 || (copies == CopyBit(coop::kHost) && !NetplayMutated("lone_host_partner_in"));
+
+    return group && (copies & CopyBit(player)) == 0 && !NetplayMutated("pair_partner_split_plays");
 }
 
 bool NetplayJoinerPlays(coop::MaybePlayer player) {

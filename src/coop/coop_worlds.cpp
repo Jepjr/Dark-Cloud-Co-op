@@ -7767,6 +7767,14 @@ static void MergeTogether(std::int64_t tick, std::chrono::steady_clock::time_poi
     g_state.merged_at = now;
 }
 
+// (merged now, so the step that comes is played together)
+static void MergeBeforeStep(std::int64_t tick) {
+    g_state.up = true;
+    g_state.was_linked = NetplayPartnerLinked();
+    g_state.tick = tick;
+    MergeTogether(tick, std::chrono::steady_clock::now());
+}
+
 // R1 (Jep 11-27; coop-six6 C3, sixint round 9): a copy taking a running group's state set (a star join, a player back into its group) is in
 // the group's world from the set's apply: its worlds merge there, before its first replayed tick's step, not on its next worlds tick (that
 // frame's had run before the apply, so the first replayed tick played "apart": player 2's body unstepped and untargetable, her town body not
@@ -7798,11 +7806,14 @@ void CoopWorldsJoinedGroupApplied(std::int64_t tick) {
         }
         return;
     }
-    g_state.up = true;
-    g_state.was_linked = NetplayPartnerLinked();
-    g_state.tick = tick;
     Log("the group's state set applied: the worlds merge at its apply, before its first replayed tick");
-    MergeTogether(tick, std::chrono::steady_clock::now());
+    MergeBeforeStep(tick);
+}
+
+void CoopWorldsHostCompany(std::int64_t tick) {
+    if (On() && g_state.apart && MyRole() == LinkRole::Host) {
+        MergeBeforeStep(tick);
+    }
 }
 
 void CoopWorldsTick(bool up, std::int64_t tick) {

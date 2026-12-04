@@ -1673,6 +1673,9 @@ void StarJoinServeOne(StarJoin &sj) {
         PageWhole();
     }
 
+    // (tests, DC_NETPLAY_TEST_JOIN_ON_SUM=1 on the host: J on a checksum tick, which it is in one join of 60)
+    static const bool  on_sum = TestEnvOn("DC_NETPLAY_TEST_JOIN_ON_SUM");
+    const std::int64_t to_sum = (kChecksumTicks - (tick + g_link.delay + 1) % kChecksumTicks) % kChecksumTicks;
     if (g_catch.out_id == 0 && !(SnapshotJoinOn() && SnapshotJoinHere())) {
         end = "no snapshot here";
     } else if (g_catch.out_id == 0) {
@@ -1732,6 +1735,8 @@ void StarJoinServeOne(StarJoin &sj) {
             end = "it holds the last blob";
         }
         StarJoinPick(sj);
+    } else if (on_sum && sj.join < 0 && !sj.members_asked && to_sum >= 1 && to_sum <= 5) {
+        // (tests: nothing sent in the last ticks before it, so the join can be asked on it)
     } else if (CatchOutHeld() && tick - g_catch.sent_to >= 2) {
         // (tests, DC_NETPLAY_TEST_JOIN_AFTER_SPLIT=P on the host: player P's J waits for the group's first split, so a split made in its join's
         // window, past its state set's tick (the test's presses start there), falls inside its S..J, its replay's to make; at most 30 s of ticks)
@@ -1750,6 +1755,7 @@ void StarJoinServeOne(StarJoin &sj) {
                 }
             }
         }
+        split_held = split_held || (on_sum && to_sum != 0);
         if (sj.join < 0 && !sj.members_asked && !split_held && g_catch.caught >= 0 && tick - g_catch.caught <= kJoinGapTicks && MembersNextFrom() < 0 &&
             !MembersCommandQueued()) {
             // R1 step 2: the join is the host's command, kCmdMembers, on its next own frame f: every copy of the group applies it on tick f,
