@@ -327,8 +327,9 @@ constexpr std::uint32_t kLeaveEnded = 3;           // coop-quittitle: a Leave's 
 constexpr std::uint32_t kBusyWaitingLink = 1;     // coop-talkhold: a Busy's word: this copy's game is in its lockstep wait (not a load)
 constexpr std::uint32_t kLeaveEnding = 4;          // coop-savelocal: a Leave's word: the host's game reached the ending (map 1000)
 constexpr std::uint32_t kNone = 0xFFFFFFFFu;
-constexpr int           kRing = 128;
+constexpr int           kRing = 512; // (coop-neverwait: how far past its J a joiner may start, below: 128 gave a slow PC 1.5 s)
 constexpr int           kResend = 8;
+constexpr int           kOldPadPackets = 15; // (the packets of older pads a wait goes through, one each 20 ms)
 constexpr int           kChecksumTicks = 60;
 void BlankOwnSaveParts(unsigned char *save);
 
@@ -1006,6 +1007,7 @@ struct Link {
     int           begun_delay = 2; // coop-joindelay: the input delay this link began at, alike on both copies (the leader's Hello)
     int           join_delay = 0; // coop-joinresend: this copy's input delay as it joins a running group (its join's command; 0 none)
     std::int64_t  live_from[coop::kMaxPlayers] = {}; // coop-six wave 4 (4f): Packet::live_from, the host's (a joiner takes it)
+    std::chrono::steady_clock::time_point joined_ms[coop::kMaxPlayers] = {}; // coop-neverwait: when each one's join was played here (JoinRoomOver)
     std::int64_t  leaver_rest[coop::kMaxPlayers] = {}; // coop-gatedesync: the tick a split's leaver plays at rest on every copy (0 none)
     std::uint8_t  star_left = 0; // coop-six wave 4 (4g): the host: the joiners a split took out of its lockstep (4e), till they are in it again
     std::int64_t  sums_from[coop::kMaxPlayers] = {}; // onepath H6: the host: the first tick whose sum of each player is this lockstep's (its J)
@@ -1360,12 +1362,14 @@ bool StarJoinWant(int from);
 void StarJoinRecord(std::int64_t tick);
 void StarJoinServe();
 void StarJoinWaitServe(std::int64_t tick); // coop-joinresend: and while this copy waits for a tick's pads
+int  JoinRoom(); // coop-neverwait: the ticks past its J in which a joiner may start
+bool JoinRoomOver(coop::PlayerNum player); // coop-neverwait: ... and they went by on the clock too
+bool JoinNotLevel(coop::PlayerNum player, std::int64_t tick); // coop-neverwait: it never started, or is far behind still
 void StarJoinsSayGaveUp();
 void StarJoinsForget();
 void StarJoinsRestartForHostLeave(const char *how = "left its group"); // coop-joinreroute (coop-replayown: and its copy going apart)
 void StarJoinFrameStart();
 int  JoinFirstDelay();
-bool LoneJoinMayRest(); // coop-onesender
 bool LoneJoinRests(); // coop-onesender: this copy came to a player alone and its pads don't count yet
 void LoneJoinLive(coop::PlayerNum joiner, std::int64_t join, bool sends); // coop-onesender
 void StarJoinRecordCommand(coop::PlayerNum player, const NetCommand &command, std::int64_t tick);
@@ -2345,6 +2349,10 @@ struct CatchCtx {
     Solo  so;
 };
 
+// How late a joiner's pads come: the tick they were last nearer, and how many ticks behind they were then.
+struct JoinLate {
+    std::int64_t at = -1, behind = 0;
+};
 struct StarJoin {
     bool         want = false; // its Hello asked (taken at this tick's end)
     bool         on = false;
@@ -2365,7 +2373,7 @@ struct StarJoin {
     std::unique_ptr<CatchCtx> ctx;
     int                       rec_copies = -1; // coop-replayseats: the group's set its recording last got
     bool                      members_asked = false; // R1 step 2: its join's kCmdMembers queued (J named once a frame takes it)
-    std::int64_t              heard_at = -1;         // coop-joinresend: the tick this copy first had its pads of the lockstep it joins
+    JoinLate                  late;                  // coop-joinresend: how late its pads of the lockstep it joins come
 };
 extern StarJoin g_sjs[kNetSocketPeers];
 bool StarJoinAny();

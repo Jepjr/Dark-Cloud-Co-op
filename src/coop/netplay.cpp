@@ -2904,6 +2904,10 @@ void NetplayTick() {
                 const std::int64_t back = 1 + tick % (g_link.delay / kResend + 2);
 
                 Send(std::max<std::int64_t>(0, g_link.newest - back * kResend));
+                // (coop-neverwait: one that starts seconds late needs them all, a lost one too: a second packet a tick goes through them from its J on)
+                if (const std::int64_t since = tick - (g_link.live_from[p.slot()] - JoinRoom()); since > 60) {
+                    Send(std::max<std::int64_t>(0, g_link.newest - (1 + tick % ((since + g_link.delay) / kResend + 1)) * kResend));
+                }
                 break;
             }
         }
@@ -3111,14 +3115,18 @@ void NetplayTick() {
                 return;
             }
 
-            // coop-joinresend: standing at a joiner's latest first own tick (StarJoinWaitServe brings it in): past 10 s of it this copy plays on apart
-            bool joining = false;
+            // coop-joinresend: standing at a joiner's latest first own tick (StarJoinWaitServe brings it in): one that never
+            // started, or is far behind still, is given up there, this copy playing on apart (coop-neverwait: it stood 10 s first; the twin lone_waits_late).
+            // With player 1 there his copy holds it (StarWaitStep), and the group stays.
+            bool joining = false, over = ms(start) > 10000;
 
             for (const coop::PlayerNum p : coop::Players()) {
                 joining = joining || (g_link.player != p && (CopiesAt(tick) & CopyBit(p)) != 0 && tick > 0 && tick == g_link.live_from[p.slot()] &&
                                       PadSlot(p, tick).frame != tick && !HostHolds(p, tick));
+                over = over || (joining && ms(start) > kJoinerHoldMs && (p == coop::kHost || (CopiesAt(tick) & CopyBit(coop::kHost)) == 0) &&
+                                 JoinRoomOver(p) && JoinNotLevel(p, tick) && !NetplayMutated("lone_waits_late"));
             }
-            if (joining && !g_link.player.host() && ms(start) > 10000 && !NetplayMutated("star_join_second")) {
+            if (joining && !g_link.player.host() && over && !NetplayMutated("star_join_second")) {
                 Close("a player's join never finished");
                 return;
             }
@@ -3131,7 +3139,7 @@ void NetplayTick() {
                 // one lacks, so its newest kResend never had it and both stood for good. DC_NETPLAY_MUTATE=old_pads_joiner_only (twin): as before.)
                 if (ms(start) > 100 && (joining ? !NetplayMutated("star_join_second") : !NetplayMutated("old_pads_joiner_only"))) {
                     static int back = 0;
-                    const int  packets = joining ? kRing / kResend - 1 : std::clamp(2 * g_link.delay / kResend + 1, 1, kRing / kResend - 1);
+                    const int  packets = joining ? kOldPadPackets : std::clamp(2 * g_link.delay / kResend + 1, 1, kOldPadPackets);
 
                     back = back % packets + 1;
                     Send(std::max<std::int64_t>(0, g_link.newest - (std::int64_t) back * kResend));

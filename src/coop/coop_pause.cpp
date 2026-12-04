@@ -44,6 +44,7 @@
 
 namespace dc::game {
 extern s32 gameTask;
+extern int poison_counter; // BtStatusErrStep's
 extern int mode;
 } // namespace dc::game
 
@@ -159,6 +160,7 @@ void Hold(bool hold) {
 
 // coop-onesender-open (review 12-04: hit on a floor before its first button counts, up to 1.5 s on a bad link): one who comes to others stands at rest
 // till it is heard playing, the world running on: it takes no blow till then, as in its own prompt. DC_COOP_MUTATE=arriver_hit (twin): hit as any other.
+// coop-neverwait: and no poison: its bite's clock starts as it plays. DC_COOP_MUTATE=arriver_poisoned (twin): it bites on.
 void ArriversOutOfHarm() {
     for (const coop::PlayerNum p : coop::Players()) {
         if (!NetplayArriverRests(p) || Mutated("arriver_hit")) {
@@ -166,14 +168,17 @@ void ArriversOutOfHarm() {
         }
         if (p.slot() == PlayerSlot(ResidentPlayer())) {
             BtActStatus.invincible_frames = std::max<int>(BtActStatus.invincible_frames, 2);
+            poison_counter = Mutated("arriver_poisoned") ? poison_counter : 0;
         } else if (PlaysAsBody(p)) {
             BodyScope its(p.slot());
             CurBody().invincible = std::max(CurBody().invincible, 2);
+            CurCombat().poison_ticks = Mutated("arriver_poisoned") ? CurCombat().poison_ticks : 0;
         }
     }
 }
 
-// Test hook (DC_COOP_TEST_REST_HIT=DAMAGE): a hit where each player at rest so stands, on each of those ticks, and its life at their start and end.
+// Test hook (DC_COOP_TEST_REST_HIT=DAMAGE): a hit where each player at rest so stands, on each of those ticks, poisoned and the first bite due on their
+// second; its life at their start and end.
 void TestArriverHit() {
     static const int hit = TestEnvInt("DC_COOP_TEST_REST_HIT", 0);
     static int       rested[kMaxPlayers] = {}, life[kMaxPlayers] = {};
@@ -193,7 +198,11 @@ void TestArriverHit() {
             rested[p.slot()] = 0;
             continue;
         }
-        life[p.slot()] = rested[p.slot()]++ == 0 ? now : life[p.slot()];
+        if (rested[p.slot()]++ == 0) {
+            life[p.slot()] = now;
+            UserStatus->ailments[resident ? (int) UserStatus->cur_chara : CurBody().loaded_chara] |= AILMENT_POISON;
+            (resident ? poison_counter : CurCombat().poison_ticks) = 178;
+        }
         float at[4] = {0.0f, 0.0f, 0.0f, 1.0f};
 
         std::copy_n(resident ? CharaMain.pos : CurBody().pos, 3, at);

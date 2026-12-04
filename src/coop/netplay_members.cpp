@@ -367,6 +367,7 @@ void MembersCommandApply(coop::PlayerNum player, const NetCommand &command, std:
     }
     if (own.has()) {
         g_link.live_from[own.get().slot()] = from + (std::int64_t) command.c;
+        g_link.joined_ms[own.get().slot()] = std::chrono::steady_clock::now();
         if (own == g_link.player) {
             g_link.join_delay = (command.b >> 6) & 63;
         }

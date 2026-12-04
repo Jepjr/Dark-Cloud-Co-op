@@ -10240,8 +10240,11 @@ static void PlayerAtForTest(int player) {
     int                      read = 0;
 
     // (R3 S7b: with DC_COOP_TEST_HOOKS_AT=T, at link tick T on every copy alike instead of the state's load: a copy that joined late loads none)
-    if (spec == nullptr || player < 1 || player > coop::kMaxPlayers || put[player] || CurTown().body == nullptr ||
-        !(HooksAtSet() ? HooksDue() : NetplayStateFileLoaded()) || ::GameMode != ED_MODE_WALK) {
+    // (coop-townseat: DC_COOP_TEST_PLAYER_AT_AGAIN=1: again each time it stands, from its own record alone, so a copy that joins meanwhile does as the others)
+    static const bool again = TestEnvOn("DC_COOP_TEST_PLAYER_AT_AGAIN");
+    const bool        due = again ? CurTown().airborne == 0 && CurTown().has_ground : !put[player] && (HooksAtSet() ? HooksDue() : NetplayStateFileLoaded());
+
+    if (spec == nullptr || player < 1 || player > coop::kMaxPlayers || CurTown().body == nullptr || !due || ::GameMode != ED_MODE_WALK) {
         return;
     }
     // (coop-sixlintdown: a list, "P:X:Z[:YAW],P:X:Z...", each player once: two walkers at mirrored spots)
@@ -15957,7 +15960,7 @@ static void SeatTake(const TownWalker &seat, TownSync::Seat &out) {
     out.ground_kind = seat.ground_kind;
     out.ground_event = seat.ground_event;
     out.stand_after_event = seat.stand_after_event ? 1 : 0;
-    sceVu0CopyVector(out.ground, seat.ground);
+    std::memcpy(out.ground, seat.ground, sizeof out.ground);
     if (seat.loaded < 0 || seat.body == nullptr || seat.body->frame == nullptr) {
         return;
     }
@@ -15968,8 +15971,8 @@ static void SeatTake(const TownWalker &seat, TownSync::Seat &out) {
     out.visible = seat.visible ? 1 : 0;
     out.motion = seat.motion;
     out.yaw = rotation[1];
-    sceVu0CopyVector(out.pos, seat.pos);
-    sceVu0CopyVector(out.velocity, seat.velocity);
+    std::memcpy(out.pos, seat.pos, sizeof out.pos);
+    std::memcpy(out.velocity, seat.velocity, sizeof out.velocity);
 }
 
 // partner: the set's pair partner, whose first load here keeps its place by g_join_place (the joiner's own, a state file's), not place_given.
@@ -15988,7 +15991,7 @@ static void SeatPut(int slot, const TownSync::Seat &in, bool partner) {
         seat.ground_kind = in.ground_kind;
         seat.ground_event = in.ground_event;
         seat.stand_after_event = in.stand_after_event != 0;
-        sceVu0CopyVector(seat.ground, in.ground);
+        std::memcpy(seat.ground, in.ground, sizeof seat.ground);
     }
     // The taker had no body for this player (it had not joined yet on its tick): none here either, so every copy loads it on one tick, as a first
     // load (coop-midjoin: a joiner's own body from before its join kept its own place, where the group's copies placed it beside Toan), and the
@@ -16008,8 +16011,8 @@ static void SeatPut(int slot, const TownSync::Seat &in, bool partner) {
         seat.visible = in.visible != 0;
     }
     seat.motion = in.motion;
-    sceVu0CopyVector(seat.pos, in.pos);
-    sceVu0CopyVector(seat.velocity, in.velocity);
+    std::memcpy(seat.pos, in.pos, sizeof seat.pos);
+    std::memcpy(seat.velocity, in.velocity, sizeof seat.velocity);
     if (seat.body != nullptr && seat.body->frame != nullptr) {
         seat.body->frame->SetPosition(seat.pos);
         seat.body->frame->SetRotation(0.0f, in.yaw, 0.0f);

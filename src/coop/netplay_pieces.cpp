@@ -202,7 +202,7 @@ void CatchBlob(std::int64_t from, std::int64_t to, bool checkpoint, std::int64_t
     const int blob_lanes = g_star_blob && !g_solo.more.empty() && !NetplayMutated("star_lanes_two") ? coop::kMaxPlayers : 2;
 
     // (coop-onesender: bit 1, a lone player's last blob: Catch::joiner_rests)
-    g_catch.joiner_rests = join >= 0 && !g_star_blob && !NetplayMutated("lone_waits_first_pads") && LoneJoinMayRest();
+    g_catch.joiner_rests = join >= 0 && !g_star_blob && !NetplayMutated("lone_waits_first_pads");
     put(g_star_blob ? 1u | (std::uint32_t) blob_lanes << 16 : g_catch.joiner_rests ? 2u | (std::uint32_t) JoinFirstDelay() << 8 : 0u, 4);
     // coop-presshook: a NEW word after the star words and the host's next copy set (the lanes' header bits stay theirs): the host's menu-press clock start for a star joiner
     put(g_star_blob && join >= 0 && g_test_press_start >= 0 ? (std::uint32_t) g_test_press_start : kNone, 4);

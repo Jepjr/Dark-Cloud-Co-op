@@ -837,17 +837,22 @@ namespace {
 // with J, 60 ticks on, before its copy was known to be in; past it the group waited for pads of a copy that could not start. Now the group waits for
 // no pad of a copy it has not heard play: once its pads come (first lockstep ticks, at rest still), the copy that serves the join says they count from
 // the next tick on (MembersLiveCommand). The latest tick is the ring's (kRing frames, the longest input delay to spare: past it the joiner would lack
-// the group's pads). DC_NETPLAY_MUTATE=star_join_second (twin): the 60 ticks named beforehand.
+// the group's pads): some 8 s (coop-neverwait; at 1.5 s a slow PC was given up twice and then waited for). DC_NETPLAY_MUTATE=star_join_second (twin): the 60 ticks named beforehand.
 constexpr int kStarJoinSlack = 60;
-constexpr int kStarJoinLatest = kRing - 38;
 
-// The first own frame heard of a joiner in the lockstep (the first of the run up to its newest), -1 none or its pads still come late for this copy.
-std::int64_t StarJoinHeardFrom(coop::PlayerNum player, std::int64_t join, std::int64_t tick, bool late_too) {
+std::int64_t PadsNewest(coop::PlayerNum player) {
     std::int64_t newest = -1;
 
     for (int i = 0; i < kRing; i++) {
         newest = std::max(newest, PadSlot(player, (std::int64_t) i).frame);
     }
+    return newest;
+}
+
+// The first own frame heard of a joiner in the lockstep (the first of the run up to its newest), -1 none or its pads still come late for this copy.
+std::int64_t StarJoinHeardFrom(coop::PlayerNum player, std::int64_t join, std::int64_t tick, bool late_too) {
+    std::int64_t newest = PadsNewest(player);
+
     if (newest < join || (newest + 1 < tick && !late_too)) { // (a tick late costs the group that tick once)
         return -1;
     }
@@ -858,13 +863,19 @@ std::int64_t StarJoinHeardFrom(coop::PlayerNum player, std::int64_t join, std::i
 }
 
 // Heard playing: its own pads count from the next tick on, on every copy (the command; the first tick heard, else -1). Till then at rest, waited for by nobody.
-std::int64_t JoinHeard(coop::PlayerNum joiner, std::int64_t join, std::int64_t tick, std::int64_t &heard_at) {
-    const std::int64_t first = StarJoinHeardFrom(joiner, join, tick, heard_at >= 0 && tick - heard_at > 40);
+// (its pads always some ticks late: taken so once they come no nearer for 40 ticks, the group late once by as much, 0.2 s at most. coop-neverwait: one that started late
+// comes nearer all the time, and was waited for as it caught up. DC_NETPLAY_MUTATE=join_taken_behind (twin): taken 40 ticks after its first pad.)
+std::int64_t JoinHeard(coop::PlayerNum joiner, std::int64_t join, std::int64_t tick, JoinLate &late) {
+    const std::int64_t first = StarJoinHeardFrom(joiner, join, tick, late.at >= 0 && tick - late.at > 40 && (tick - PadsNewest(joiner) <= 12 || NetplayMutated("join_taken_behind")));
 
     if (first >= 0) {
         MembersCommandQueue(MembersLiveCommand(joiner, first));
-    } else if (heard_at < 0 && StarJoinHeardFrom(joiner, join, tick, true) >= 0) {
-        heard_at = tick;
+    } else if (StarJoinHeardFrom(joiner, join, tick, true) >= 0) {
+        const std::int64_t behind = tick - PadsNewest(joiner);
+
+        if (late.at < 0 || (behind + 4 <= late.behind && !NetplayMutated("join_taken_behind"))) {
+            late = JoinLate{tick, behind};
+        }
     }
     return first;
 }
@@ -882,15 +893,12 @@ int StarJoinDelay() {
 struct LoneJoin {
     coop::MaybePlayer joiner;
     std::int64_t      join = -1;
-    std::int64_t      heard_at = -1;
-    std::chrono::steady_clock::time_point began{};
+    JoinLate          late;
 };
 LoneJoin g_lone_join;
 bool     g_lone_rests = false; // (the joiner's own copy)
 COOP_LOCAL(g_lone_rests, "this copy's link: its own join (transport)");
 COOP_LOCAL(g_lone_join, "this copy's link: the joiner it hears for (transport)");
-int g_lone_given_up[coop::kMaxPlayers] = {}; // (by the joiner: its joins given up in a row)
-COOP_LOCAL(g_lone_given_up, "this copy's link: how often each joiner's join was given up (transport)");
 
 // This join is given up: its joiner is told, in its link.
 void JoinGaveUpSay() {
@@ -911,17 +919,14 @@ void LoneJoinServe() {
         g_lone_join = LoneJoin{};
         return;
     }
-    const std::int64_t first = JoinHeard(joiner, g_lone_join.join, g_link.tick, g_lone_join.heard_at);
+    const std::int64_t first = JoinHeard(joiner, g_lone_join.join, g_link.tick, g_lone_join.late);
 
     if (first >= 0) {
-        g_lone_given_up[joiner.slot()] = 0;
         std::fprintf(stderr, "netplay: one sender: %02x is heard playing from tick %lld [link tick %lld]\n", (unsigned) CopyBit(joiner), (long long) first, (long long) g_link.tick);
         g_lone_join = LoneJoin{};
-    } else if (g_link.tick >= g_link.live_from[joiner.slot()] - 4 && std::chrono::steady_clock::now() - g_lone_join.began >= std::chrono::milliseconds(1200) && !NetplayMutated("lone_waits_late")) {
-        // (by the clock too: a copy running flat out, tests', plays those ticks in a tenth of a second)
+    } else if (g_link.tick >= g_link.live_from[joiner.slot()] - 4 && JoinRoomOver(joiner) && !NetplayMutated("lone_waits_late")) {
         // (a joiner that never started: told so, it comes again; the player there first plays on alone, no tick of it waited for)
         JoinGaveUpSay();
-        g_lone_given_up[joiner.slot()]++;
         std::fprintf(stderr, "netplay: one sender: %02x never started: its join is given up [link tick %lld]\n", (unsigned) CopyBit(joiner), (long long) g_link.tick);
         g_lone_join = LoneJoin{};
         LinkPeer().last_peer_session = 0; // (its next link is taken)
@@ -969,17 +974,23 @@ bool LoneJoinRests() {
     return rests;
 }
 
-// Whether the joiner of this copy's catch-up may start at rest. The pads' ring leaves a joiner 1.5 s past J at most; a PC that twice needed longer comes in as
-// before step 2: the one there first waits for its first pads, once, and it gets in. DC_NETPLAY_MUTATE=lone_rest_always (twin): given up again and again.
-bool LoneJoinMayRest() {
-    const coop::MaybePlayer joiner = CatcherPlayer();
+// DC_NETPLAY_MUTATE=join_room_short (twin): the 1.5 s it was.
+int JoinRoom() {
+    return NetplayMutated("join_room_short") ? 90 : kRing - 38;
+}
 
-    if (joiner.none() || g_lone_given_up[joiner.get().slot()] < 2 || NetplayMutated("lone_rest_always")) {
-        return true;
+// (by the clock too: a copy running flat out, tests', plays the room's ticks in a moment)
+bool JoinRoomOver(coop::PlayerNum player) {
+    return std::chrono::steady_clock::now() - g_link.joined_ms[player.slot()] >= std::chrono::milliseconds(JoinRoom() * 12);
+}
+
+bool JoinNotLevel(coop::PlayerNum player, std::int64_t tick) {
+    for (std::int64_t frame = std::max<std::int64_t>(0, tick - 6); frame <= tick; frame++) {
+        if (PadSlot(player, frame).frame == frame) {
+            return false;
+        }
     }
-    std::fprintf(stderr, "netplay: one sender: %02x was given up %d times: its first pads are waited for [link tick %lld]\n", (unsigned) CopyBit(joiner.get()),
-                 g_lone_given_up[joiner.get().slot()], (long long) g_link.tick);
-    return false;
+    return true;
 }
 
 int JoinFirstDelay() {
@@ -987,12 +998,13 @@ int JoinFirstDelay() {
 }
 
 void LoneJoinLive(coop::PlayerNum joiner, std::int64_t join, bool sends) {
-    g_link.live_from[joiner.slot()] = join + kStarJoinLatest;
+    g_link.live_from[joiner.slot()] = join + JoinRoom();
+    g_link.joined_ms[joiner.slot()] = std::chrono::steady_clock::now();
     if (sends) {
         for (Slot &slot : g_link.relayed[joiner.slot()]) { // (frames of a group before this one are none of this one's)
             slot.frame = -1;
         }
-        g_lone_join = LoneJoin{joiner, join, -1, std::chrono::steady_clock::now()};
+        g_lone_join = LoneJoin{joiner, join, JoinLate{}};
     }
     g_lone_rests = !sends;
     if (!sends && g_link.adaptive) { // (its first pads in time on a slow link: no tick of them counts before it is heard, so its delay is its own)
@@ -1797,7 +1809,7 @@ void StarJoinServeOne(StarJoin &sj) {
         if (const coop::MaybePlayer p = StarJoiner(sj); NetplayMutated("star_join_second") || p.none()) {
             joined = CatchOutHeld();
         } else {
-            joined = JoinHeard(p.get(), sj.join, tick, sj.heard_at) >= 0;
+            joined = JoinHeard(p.get(), sj.join, tick, sj.late) >= 0;
         }
         if (joined) {
             end = "it holds the last blob";
@@ -1832,7 +1844,7 @@ void StarJoinServeOne(StarJoin &sj) {
             sj.members_asked = true;
             if (const coop::MaybePlayer p = StarJoiner(sj); p.has()) {
                 MembersCommandQueue(NetplayMutated("star_join_second") ? MembersJoinCommand(p.get(), kStarJoinSlack)
-                                                                       : MembersJoinCommand(p.get(), kStarJoinLatest, StarJoinDelay()));
+                                                                       : MembersJoinCommand(p.get(), JoinRoom(), StarJoinDelay()));
             }
             // (tests, DC_NETPLAY_TEST_STAR_PENDING=1 on the host: a second change on the frame after the join's, so on the joiner's own J, the
             // lockstep's tick (its recording ends at J - 1): player 6 into the set, its pads never its own, no copy of it, as another join's

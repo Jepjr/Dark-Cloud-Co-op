@@ -2173,7 +2173,16 @@ bool NetplayStateSetDue() {
 // coop-joinresend: a star joiner in the lockstep, its own pads not counting yet, behind the group (its last blob came late): the group's pads past the
 // next ticks are here, so it plays them as fast as it can and is level before the group waits for its pads (it stayed as far behind as it came in).
 // (coop-onesender-open: on a slow link it keeps a few of those pads in hand: with none, each late packet stood its picture. DC_NETPLAY_MUTATE=none_in_hand, twin)
+// (tests, DC_NETPLAY_TEST_STAYS_BEHIND=1: this copy's first join plays no faster than the game, as a slow PC's, so one that started late stays behind)
 static bool JoinerBehind() {
+    static const bool   stays = TestEnvOn("DC_NETPLAY_TEST_STAYS_BEHIND");
+    static std::int64_t first_live = -1;
+    const std::int64_t  live = g_link.live_from[g_link.player.get().slot()];
+
+    if (stays && LoneJoinRests() && (first_live < 0 || first_live == live)) {
+        first_live = live;
+        return false;
+    }
     return g_link.up && !g_catch.active && g_link.tick < g_link.live_from[g_link.player.get().slot()] && PadsHave(g_link.tick + 2 + (NetplayMutated("none_in_hand") ? 0 : g_link.join_delay / 4)) &&
            !NetplayMutated("star_join_second");
 }

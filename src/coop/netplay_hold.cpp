@@ -479,12 +479,10 @@ bool StarWaitStep(std::int64_t tick, LinkCheck *checks) {
             checks[k] = LinkCheck{};
             return true;
         }
-        // coop-joingiveup (Jep 12-03): a joiner at its first own tick that has sent no pad since its join (90 ticks) has not started: nobody waits for it,
+        // coop-joingiveup (Jep 12-03): a joiner at its first own tick that has not started since its join, or is far behind still: nobody waits for it,
         // its Busy there is its join's, not a load's. Held, it plays the ticks it lacks once it starts. The host stood 15 s for it (kBusyHoldMs), and
         // player 2, whose own wait for it ends at 10 s, left the group. DC_NETPLAY_MUTATE=joiner_busy_wait (twin).
-        const auto &ring = g_link.peers[k].remote;
-        const bool  starting = tick > 0 && tick == g_link.live_from[p.slot()] && !NetplayMutated("joiner_busy_wait") &&
-                               std::none_of(std::begin(ring), std::end(ring), [](const Slot &slot) { return slot.frame >= 0; });
+        const bool  starting = tick > 0 && tick == g_link.live_from[p.slot()] && !NetplayMutated("joiner_busy_wait") && JoinNotLevel(p, tick);
 
         if (const long long waited = HeardQuietMs(g_wait_began, now); starting && waited > kJoinerHoldMs && !NetplayMutated("star_hold_off") && HoldAllowed(p, tick)) {
             HoldBegin(p, tick, quiet, checks[k], -1, waited);
@@ -819,7 +817,7 @@ COOP_LOCAL(g_test_command_placed_tick, "a test's hook or line (this copy's)");
 // pad and the input delay), and it is in the lockstep from there. Neither copy reloads. A copy that cannot play the hold (it played
 // past the hold's from, or is behind the record) gives its link up (Close) as before. A held player found gone leaves the lockstep
 // as before (a star's StarDrop, a two-player link's Close). DC_NETPLAY_MUTATE=wait_on_silence (twin): the host waits as before.
-constexpr int kHoldBackTicks = 96; // (coop-joingiveup: and a joiner held at its first own tick, up to 90 past its J, plays them all)
+constexpr int kHoldBackTicks = kRing - 32; // (coop-joingiveup: and a joiner held at its first own tick, JoinRoom past its J, plays them all)
 constexpr int kHoldCloseTicks = 30;
 constexpr int kHoldLeadTicks = 10;
 constexpr int kHoldPacketsPerPass = 8;
