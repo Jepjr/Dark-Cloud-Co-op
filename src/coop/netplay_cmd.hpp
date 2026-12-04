@@ -87,6 +87,7 @@ enum NetCommandKind : std::uint8_t {
 
 // This copy's own player's command, applied on every copy on its frame's tick (see above).
 void NetplayQueueCommand(const NetCommand &command);
+int NetplayDropQueued(int kind); // coop-asktwice: this copy's queued commands of that kind, not on a frame yet, taken out (how many)
 
 // What applies a kind: player is 1 up, tick the link tick it is applied on (the recording's on a replay).
 using NetCommandHandler = void (*)(int player, const NetCommand &command, std::int64_t tick);

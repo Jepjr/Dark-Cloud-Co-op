@@ -425,7 +425,7 @@ void StarAskQueue(const StorageMsg &ask) {
         std::uint32_t word = 0;
 
         std::memcpy(&word, ask.bytes + w * 4, 4);
-        if (word != 0) {
+        if (word != 0 || w == 0) { // (the first one always: it clears what an ask cut short by its link left, ApplyStarAsk)
             command.a = (std::uint8_t) (0 | asker << 4);
             command.b = (std::uint16_t) w;
             command.c = word;
@@ -453,6 +453,9 @@ void ApplyStarAsk(int player, const NetCommand &command, std::int64_t tick) {
     auto &stage = g_stage_ask[asker];
 
     if ((command.a & 15) == 0) {
+        if (command.b == 0) {
+            stage.fill(0);
+        }
         if (command.b < kMaxRecord / 4) {
             stage[command.b] = command.c;
         }
@@ -703,9 +706,22 @@ bool CoopStorageRefused() {
     return true;
 }
 
+// coop-asktwice: the host's link closed with asks of a player apart still in its queue (one command a frame): that player's copy asks again and he answers it
+// apart, so the old commands go: at his next link they stored the item a second time. DC_COOP_MUTATE=star_ask_kept (twin): kept, as before.
+static void StarAsksOver() {
+    if (g_star_pending.empty() || NetplayLinkUp() || Me() != kHostPlayer || Mutated("star_ask_kept")) {
+        return;
+    }
+    const int dropped = NetplayDropQueued(kCmdStorageAsk);
+
+    std::fprintf(stderr, "coop-storage: the link closed on %zu asks of players apart, %d of their commands unsent: they are asked again\n", g_star_pending.size(), dropped);
+    g_star_pending.clear();
+}
+
 void CoopStorageTick() {
     const auto now = std::chrono::steady_clock::now();
 
+    StarAsksOver();
     // Test hook (DC_COOP_TEST_STORAGE_PUT=K:SLOT:ITEM, coop-six 4g): K ms into being apart, this copy's player puts ITEM (one use) into the
     // storage's item slot SLOT, as the counter's put does (CoopStoragePut: apart, an ask to the host).
     static const char *const put = TestEnv("DC_COOP_TEST_STORAGE_PUT");

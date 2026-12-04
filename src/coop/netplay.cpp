@@ -1510,6 +1510,24 @@ COOP_LOCAL(g_recorded_commands, "this copy's link: lockstep, join, transport and
 } // namespace netplay_internal
 namespace {
 
+// coop-asktwice test hook (DC_NETPLAY_TEST_QUEUE_HOLD=KIND): this copy's first queued command of that kind, and all behind it, go on no frame of the link they
+// were made in, as where the link closes before a long queue (one command a frame) has gone out.
+std::uint32_t g_test_queue_session = 0;
+COOP_LOCAL(g_test_queue_session, "a test hook's: the link this copy's queue is held in");
+
+bool TestQueueHeld(const NetCommand &front) {
+    static const int kind = TestEnvInt("DC_NETPLAY_TEST_QUEUE_HOLD", 0);
+
+    if (kind <= 0 || front.kind != kind || (g_test_queue_session != 0 && g_test_queue_session != (std::uint32_t) g_link.session)) {
+        return false;
+    }
+    if (g_test_queue_session == 0) {
+        std::fprintf(stderr, "netplay: test: the queue is held from command %d on [link tick %lld]\n", (int) front.kind, (long long) g_link.tick);
+    }
+    g_test_queue_session = (std::uint32_t) g_link.session;
+    return true;
+}
+
 // (R1 step 2: the lockstep source's kCmdMembers first, then its player's own: one a frame either way)
 NetCommand TakeQueuedCommand(std::int64_t frame) {
     for (NetCommand members{}; MembersCommandTake(members);) {
@@ -1522,7 +1540,7 @@ NetCommand TakeQueuedCommand(std::int64_t frame) {
             return members;
         }
     }
-    if (g_command_queue.empty()) {
+    if (g_command_queue.empty() || TestQueueHeld(g_command_queue.front())) {
         return NetCommand{};
     }
 
@@ -5365,6 +5383,10 @@ static void EndSessionHere(bool ending) {
 static bool SenderRecordsCatchup() {
     return g_link.up && g_catch.active && g_catch.join_tick < 0 && SendsState() && Catchup() && g_solo.on && !g_solo.replay &&
            !g_solo.checkpoint.empty() && !NetplayMutated("catchup_command_queued");
+}
+
+int NetplayDropQueued(int kind) {
+    return (int) std::erase_if(g_command_queue, [kind](const NetCommand &command) { return command.kind == kind; });
 }
 
 void NetplayQueueCommand(const NetCommand &command) {
