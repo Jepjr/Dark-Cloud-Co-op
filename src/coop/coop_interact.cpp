@@ -855,6 +855,7 @@ struct AtlaFx {
     int            said = -1;           // coop-atlalight: the drawn line's last word (-1 none yet this presentation)
     int            opener = 0;          // coop-pt1111b: whose Atla it plays on this copy (1 up; 0 none or her old path's)
     int            drawn = 0;           // coop-pt1111b: frames it was drawn this presentation (the end line)
+    int            slot = -1;           // coop-atlathree: its opener's body slot (-1: the game's player's, no body)
 };
 
 constexpr int   kAtlaPackBytes = 1024 * 1024;
@@ -1123,6 +1124,7 @@ static bool PlaceAtlaFx(const float *ball, float turn) {
     g_atla->said = -1;      // coop-atlalight
     g_atla->opener = 0;     // coop-pt1111b (the others' start says whose)
     g_atla->drawn = 0;
+    g_atla->slot = -1;
     return true;
 }
 
@@ -1131,6 +1133,7 @@ void StartAtlaFx(const float *ball, bool others = false) {
     if (!PlaceAtlaFx(ball, AtlaOf().turn)) {
         return;
     }
+    g_atla->slot = CurSlot();
     if (others) {
         std::printf("coop: partner Atla effect drawn on this copy (her presentation is her copy's)\n");
         return;
@@ -1142,10 +1145,18 @@ void StartAtlaFx(const float *ball, bool others = false) {
                 AtlaOf().slide > 0 ? AtlaOf().slide_to[0] : CurBody().pos[0], AtlaOf().slide > 0 ? AtlaOf().slide_to[1] : CurBody().pos[2]);
 }
 
-// Each tick of it: the effect's next frame; true while it plays (she stands still).
+// coop-atlathree: whether the Atla effect playing on this copy is the body in scope's own. Every joiner's body steps and draws here, and "the
+// opener is player 2" was true in player 3's step too: its body stood still through player 2's Atla, stepped the effect a second time a tick
+// and was turned round as it ended, on every copy but player 2's (its engine runs there): OUT OF SYNC.
+// DC_COOP_MUTATE=atla_fx_player_two (twin): player 2's effect every body's, as before.
+bool AtlaFxIsBodys() {
+    return Mutated("atla_fx_player_two") ? g_atla->opener == 0 || g_atla->opener == 2 : g_atla->slot == CurSlot();
+}
+
+// Each tick of it: the effect's next frame; true while it plays (its opener stands still).
 bool StepAtlaFx() {
-    // (coop-pt1111b: hers alone; another opener's effect drawn on this copy holds nobody: OthersAtlaFxStep steps it)
-    if (g_atla == nullptr || g_atla->ticks == 0 || (g_atla->opener != 0 && g_atla->opener != 2)) {
+    // (coop-pt1111b: its opener's alone; another's effect drawn on this copy holds nobody: OthersAtlaFxStep steps it)
+    if (g_atla == nullptr || g_atla->ticks == 0 || !AtlaFxIsBodys()) {
         return false;
     }
 
@@ -1293,7 +1304,7 @@ bool AtlaLight(const float *stood, sceVu0FMATRIX light, sceVu0FMATRIX colour) {
     }
 
     // (coop-pt1111b: her body lit by her own Atla's effect alone, not another opener's drawn on this copy)
-    if (g_atla == nullptr || g_atla->ticks == 0 || (g_atla->opener != 0 && g_atla->opener != 2) || (!DrawsPartnerPresentation() && Mutated("atlafx_hers")) ||
+    if (g_atla == nullptr || g_atla->ticks == 0 || !AtlaFxIsBodys() || (!DrawsPartnerPresentation() && Mutated("atlafx_hers")) ||
         Mutated("atlalight")) {
         return false;
     }
