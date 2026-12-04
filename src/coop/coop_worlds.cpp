@@ -18703,12 +18703,11 @@ bool CoopWorldsTestLeaveBuilding() {
         }
     }
 
-    // coop-herexit2 DC_WORLDS_TEST_LEAVE_BY=P:T:K (both copies): linked and together inside, player P takes the door T
-    // link ticks after the first tick together there (CoopWorldsLeaveBuildingBy: P goes out, the other stays inside, as
+    // coop-herexit2 DC_WORLDS_TEST_LEAVE_BY=P:T:K (both copies): linked and together inside, player P takes the door at
+    // link tick T, every copy's alike, a later joiner's too (CoopWorldsLeaveBuildingBy: P goes out, the other stays inside, as
     // P's Cross at the door does); the one that stayed goes out by its own door K of its ticks later, once.
     static int       by_player = 0, by_after = -1, by_then = -1;
     static bool      by_read = false, by_split = false, by_done = false;
-    static long long by_from = -1;
     static int       by_inside = 0;
 
     if (!by_read) {
@@ -18719,9 +18718,7 @@ bool CoopWorldsTestLeaveBuilding() {
     }
     if (by_player > 0 && On() && !by_done) {
         if (!by_split && g_state.up && !g_state.apart) {
-            if (by_from < 0) {
-                by_from = g_state.tick;
-            } else if (g_state.tick - by_from >= by_after) {
+            if (g_state.tick >= by_after) {
                 by_split = true;
                 std::fprintf(stderr, "worlds: test: together inside, player %d takes the door at link tick %lld\n", by_player, (long long) g_state.tick);
                 std::fflush(stderr);

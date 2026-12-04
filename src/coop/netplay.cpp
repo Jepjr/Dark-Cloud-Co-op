@@ -5048,9 +5048,34 @@ const char *NetplayStatus(bool &desync) {
     return g_link.status;
 }
 
+// coop-relayfreeze: player 1 and the one player with him part (either of them going) while he relays a group in another place: his link closed, and
+// that group, whose pads all come through him, stood for good. He plays on alone with his link up, as when he leaves a group of two or more
+// (NetplayStarHostLeaves); the other's own link ends at its own split. DC_NETPLAY_MUTATE=apart_ends_relay (twin): his link closes, as before.
+static bool HostApartRelaying(const char *why) {
+    const std::uint8_t others = (std::uint8_t) (CopiesAt(g_link.tick) & ~CopyBit(coop::kHost));
+
+    if (!g_link.player.host() || g_link.hostless == 0 || NetplayMutated("apart_ends_relay")) {
+        return false;
+    }
+    StarJoinsRestartForHostLeave("went apart from its lockstep");
+    // (his inputs up to the split, which the other may yet lack: given twice, as at a link's end below)
+    for (int round = 0; round < 2; round++) {
+        for (std::int64_t newest = g_link.newest; newest >= 0 && newest > g_link.tick - g_link.delay - kResend; newest -= kResend) {
+            Send(newest, nullptr);
+        }
+    }
+    g_link.star_left |= others;
+    g_link.hostless_back_at = -1;
+    MembersChange(CopyBit(coop::kHost), g_link.tick);
+    g_test_split_tick = g_link.tick;
+    std::fprintf(stderr, "netplay: star: this copy (player 1) is apart from the copies %02x (%s): it plays on alone from tick %lld, linked, relaying the "
+                         "group %02x\n", (unsigned) others, why, (long long) g_link.tick, (unsigned) g_link.hostless);
+    return true;
+}
+
 // coop-worlds: the copies go apart (the link's Leave first, so the other copy hears at once).
 void NetplayGoApart(const char *why, int mover) {
-    if (!g_link.up) {
+    if (!g_link.up || HostApartRelaying(why)) {
         return;
     }
     // coop-six6 (C3, the floor rejoin): the host going apart from its lockstep (its own split, or a way out that took the whole group apart)
