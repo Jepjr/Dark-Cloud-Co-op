@@ -2824,6 +2824,17 @@ void NetplayTick() {
         CostScope sent{g_costs.send_ms}; // coop-ws5left
         CatchSend(); // the last blob, until the joiner holds it
         Send();
+        // coop-joinpads (12-03): a joiner plays the group's pads from its J on, some as old as the input delay and older than a packet's newest
+        // kResend on a slow link: they went only once someone waited, so it stood 1.2 s at J and the group then stood for it. While its own pads
+        // don't count yet the older ones go too, a packet a tick. DC_NETPLAY_MUTATE=join_pads_newest (twin): the newest alone, as before.
+        for (const coop::PlayerNum p : coop::Players()) {
+            if (g_link.player != p && (MembersNowAndNext() & CopyBit(p)) != 0 && g_link.live_from[p.slot()] > tick && !NetplayMutated("join_pads_newest")) {
+                const std::int64_t back = 1 + tick % (g_link.delay / kResend + 2);
+
+                Send(std::max<std::int64_t>(0, g_link.newest - back * kResend));
+                break;
+            }
+        }
     }
 
     InputPadState theirs = Neutral();
