@@ -177,6 +177,9 @@ bool ZoneForceMetByOther(RS_STACKDATA *stack, int chara) {
     // the 15 floors' scripts. A story scene's F(0) (a Toan scene) is followed by anything else and stays retail.
     CRunScript *script = ScriptOf(stack);
 
+    if (script == &EdEventScript) {
+        CoopWorldsSceneTookPlayer(chara); // (the game's player back on its own member once the event is over)
+    }
     if (script == nullptr || script->call_sp == nullptr || script->call_sp <= script->call) {
         return false;
     }

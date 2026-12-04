@@ -593,6 +593,8 @@ void CoopWorldsFloorLayoutAgain();
 // begins on a floor that is not built yet (w-floor-pick run 1: the host's floor 2 started with the link already up).
 void CoopWorldsFloorBuilding(); // coop-twinfix: her Toan hidden from a floor's build, apart
 void CoopWorldsFloorStarted();
+// coop-toanfix: a floor's event makes the game's player chara (_SET_MAIN_CHR2): its own member comes back at the first tick of play after it.
+void CoopWorldsSceneTookPlayer(int chara);
 // coop-fx51c (tests): DC_WORLDS_TEST_SLOT_AT_MERGE_WHEN=catchup's change, as this copy's catch-up begins (netplay.cpp).
 bool CoopWorldsJoinWaitTaken(bool walks); // coop-joinbuilds
 void CoopWorldsJoinerLoad(int player, const std::function<void()> &take); // coop-joinparts

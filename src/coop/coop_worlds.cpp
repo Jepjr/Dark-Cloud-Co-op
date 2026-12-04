@@ -20577,6 +20577,21 @@ void CoopWorldsFloorStarted() {
     }
 }
 
+// coop-toanfix (Jep 11-30: nobody sees Toan unless they play him): a floor's event makes the game's player another character for good
+// (_SET_MAIN_CHR2: the bosses' scenes make it Toan, and retail leaves it Toan after them). The member's return ran at the floor's start
+// alone, so after Master Utan's scene player 1 fought on as Toan (his face, life and weapon on the HUD) under his own member's looks. Now
+// the event arms it as the floor's start does: at the first tick of play after it the game's player is its own member again, together
+// (MemberRestoreTick) and on a copy apart (g_become_due). DC_WORLDS_MUTATE=scene_member_kept (twin): the event's character stays, as before.
+void CoopWorldsSceneTookPlayer(int chara) {
+    if (!On() || mode != GAME_MODE_DUNGEON || UserStatus == nullptr || chara == UserStatus->cur_chara || Mutated("scene_member_kept")) {
+        return;
+    }
+    coop::MemberFloorStarted();
+    if (ApartFromHost()) {
+        g_become_due = true;
+    }
+}
+
 // coop-fx51c (Jep, 2026-11-04: every row a headless fixture): a state file put back on a floor (a fixture, DC_STATE_LOAD_AT).
 // The file was saved on a quiet tick of the floor's play, its opening over, but this copy's floor start (CoopWorldsFloorStarted,
 // which the state set does not hold) is the one its --jump made, if any: Here() said "the entrance" (-2) for the floor the pair
