@@ -21464,33 +21464,34 @@ void WhereOfZone(const Zone &zone, coop::Where *out) {
 
 } // namespace
 
-bool CoopWorldsWhere(int player, coop::Where *out) {
+bool CoopWorldsWhere(coop::MaybePlayer who, coop::Where *out) {
     *out = coop::Where{};
-    if (!On() || player < 1 || player > coop::kMaxPlayers) {
+    if (!On() || who.none()) {
         return false;
     }
-    // sixlint: the copy's own role apart (the worlds' pair)
-    if (player == CoopWorldsSelf()) {
+    const coop::PlayerNum player = who.get();
+
+    if (player == coop::OwnPlayer().or_host()) {
         WhereOfZone(Here(), out);
         out->activity = CoopWorldsOwnActivity();
         return true;
     }
-    if (player > CoopWorldsPlayers()) {
+    if (player.slot() >= CoopWorldsPlayers()) {
         return false;
     }
     // (pt4-twoosmond: together only with a player in this copy's lockstep: a group without the host, or a player apart from the host's group,
     // is elsewhere; DC_WORLDS_MUTATE=whereall_off: every player together while this copy is linked, as before)
-    if (!g_state.apart && (NetplayCopyPlays(coop::PlayerFromWire(player)) || Mutated("whereall_off") || !NetplayLinkUp())) {
+    if (!g_state.apart && (NetplayCopyPlays(player) || Mutated("whereall_off") || !NetplayLinkUp())) {
         // Together: on this copy's map, in lockstep; what that player does there from the state both copies simulate alike.
         WhereOfZone(Here(), out);
         out->together = true;
-        out->activity = SceneHere() ? coop::kWhereScene : CoopFishingOn(player - 1) ? coop::kWhereFishing : coop::kWhereNone;
+        out->activity = SceneHere() ? coop::kWhereScene : CoopFishingOn(player.slot()) ? coop::kWhereFishing : coop::kWhereNone;
         return true;
     }
     // Apart: that player's own presence, once heard since the split (before it: Unknown, "?"), or its place as any word since named it
     // (pt4-twoosmond: the host's relay, a star row, a group leader's), the newer.
-    const Heard &pair = g_heard[player - 1];
-    const Heard &seen = g_where_seen[player - 1];
+    const Heard &pair = g_heard[player.slot()];
+    const Heard &seen = g_where_seen[player.slot()];
     const bool   pair_ok = pair.set && pair.at >= g_state.split_at;
     const bool   seen_ok = seen.set && (seen.at >= g_state.split_at || g_state.apart == false);
 

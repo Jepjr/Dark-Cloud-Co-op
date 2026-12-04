@@ -641,7 +641,7 @@ struct Where;
 int         CoopWorldsPlayers();
 int         CoopWorldsSelf(); // sixlint: its declaration (role_read names its callers)
 int         CoopWorldsOwnActivity();
-bool        CoopWorldsWhere(int player, coop::Where *out);
+bool        CoopWorldsWhere(coop::MaybePlayer who, coop::Where *out);
 const char *CoopWorldsTownName(int map);
 const char *CoopWorldsDungeonName(int map);
 bool        CoopWorldsWhereIsFree(const char **why);

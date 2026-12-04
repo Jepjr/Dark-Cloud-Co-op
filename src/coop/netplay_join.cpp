@@ -900,6 +900,9 @@ bool     g_lone_rests = false; // (the joiner's own copy)
 COOP_LOCAL(g_lone_rests, "this copy's link: its own join (transport)");
 COOP_LOCAL(g_lone_join, "this copy's link: the joiner it hears for (transport)");
 
+} // namespace
+namespace netplay_internal {
+
 // This join is given up: its joiner is told, in its link.
 void JoinGaveUpSay() {
     Busy       leave{kLeaveMagic, (std::uint32_t) g_link.player.n(), g_link.session, kLeaveGaveUp};
@@ -908,6 +911,8 @@ void JoinGaveUpSay() {
         LinkSend(&leave, sizeof leave);
     }
 }
+} // namespace netplay_internal
+namespace {
 
 void LoneJoinServe() {
     if (g_lone_join.joiner.none()) {

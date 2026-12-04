@@ -445,6 +445,7 @@ void HostlessSaid(coop::MaybePlayer player, std::uint8_t copies) {
         return;
     }
     g_link.said_copies[player.get().slot()] = copies;
+    MeetStranded(player.get(), copies);
     if ((g_link.hostless & CopyBit(player)) != 0 && (copies & CopyBit(coop::kHost)) == 0 && g_link.zone_group[player.get().slot()] != copies) {
         std::fprintf(stderr, "netplay: star: %02x's group is %02x now, its own word [link tick %lld]\n", (unsigned) CopyBit(player), (unsigned) copies, (long long) g_link.tick);
         g_link.zone_group[player.get().slot()] = copies;
@@ -768,7 +769,14 @@ void Send(std::int64_t newest, Packet *kept) {
                            (MembersNowAndNext() & CopyBit(g_link.peers[0].player)) == 0 &&
                            !NetplayMutated("star_rejoin_off");
 
-    if (!peer0_out) {
+    // coop-sixstall (six back to Norune: players 2 and 3 stood for good): the host's probe of a quiet player (LinkedCheckIn, in that player's scope)
+    // said his link's Hello to one that plays apart from him, two that were to meet among them: player 3 linked with him on it, alone, and player 2
+    // waited for player 3. A link's Hello is for his own lockstep's players; one meeting another hears none of his ticks either (MeetHello speaks to it).
+    // DC_NETPLAY_MUTATE=probe_says_link (twin): said, as before.
+    const bool elsewhere = g_link.player.host() && g_link.cur_peer > 0 && LinkPeer().player.joiner() && (MembersNowAndNext() & CopyBit(LinkPeer().player)) == 0 &&
+                           !NetplayMutated("probe_says_link");
+
+    if (!peer0_out && !(elsewhere && (NetplayMeeting() & CopyBit(LinkPeer().player)) != 0)) {
         LinkSend(&packet, sizeof packet);
     }
     SeatsSend(packet, newest); // coop-six wave 2b (tests)
@@ -777,7 +785,7 @@ void Send(std::int64_t newest, Packet *kept) {
     }
 
     // Until the other copy is past its handshake, it may still wait for this copy's Hello.
-    if (!LinkPeer().peer_ticking && !peer0_out) {
+    if (!LinkPeer().peer_ticking && !peer0_out && !elsewhere) {
         LinkSend(&g_link.my_hello, sizeof g_link.my_hello);
     }
 

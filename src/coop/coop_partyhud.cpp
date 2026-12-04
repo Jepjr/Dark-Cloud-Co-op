@@ -266,7 +266,7 @@ int Rows(Row *rows, int max) {
     players = std::max(players, 2);
     Where own{};
 
-    if (!CoopWorldsWhere(self, &own)) {
+    if (!CoopWorldsWhere(coop::OwnPlayer().or_host(), &own)) {
         own = Where{};
     }
     int count = 0;
@@ -295,7 +295,7 @@ int Rows(Row *rows, int max) {
             // (the worlds' presence table, made for two copies apart, knows no star copy's players until wave 4's groups).
             where = own;
             where.together = true;
-        } else if (!CoopWorldsWhere(p, &where)) {
+        } else if (!CoopWorldsWhere(who, &where)) {
             where = Where{};
             if (p == notice_player) {
                 where.kind = WhereKind::Away; // (a player gone from the link: its row holds its notice while it lasts)

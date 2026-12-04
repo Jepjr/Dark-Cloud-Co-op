@@ -467,9 +467,9 @@ int WhereIsNow(WhereLine *out, int max) {
 
     Where table[kMaxPlayers];
 
-    for (int k = 0; k < players && k < kMaxPlayers; k++) {
-        if (!CoopWorldsWhere(k + 1, &table[k])) {
-            table[k] = Where{};
+    for (const PlayerNum p : Players()) {
+        if (p.slot() < players && !CoopWorldsWhere(p, &table[p.slot()])) {
+            table[p.slot()] = Where{};
         }
     }
     // sixlint: the worlds layer's own two-ended list (CoopWorldsWhere's self, wave 4's)

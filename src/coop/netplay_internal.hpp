@@ -1846,6 +1846,8 @@ void MeetByHost(coop::PlayerNum first);
 bool ComingTo(coop::PlayerNum player); // (the host: that lone player leads a group of one till it has taken him in)
 void MeetForget();
 void ThereWatch();                                               // (each tick) the one there while another joins: its worst gap, its pad's rests
+void MeetStranded(coop::PlayerNum player, std::uint8_t copies);     // (netplay_meet.cpp) a joiner that says it plays with player 1, who plays without it
+void JoinGaveUpSay();                                             // (netplay_join.cpp) the peer in scope hears that its join is given up
 void BeginRelay(int k);                                          // (netplay_link.cpp) the host apart opens his link to pass datagrams on
 void PeerLinkFresh(); // (netplay_join.cpp) the scope's peer, as its link to this copy begins
 

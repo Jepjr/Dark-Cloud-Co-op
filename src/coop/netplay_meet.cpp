@@ -6,6 +6,8 @@
 //   a Via.
 #include "coop/netplay_internal.hpp"
 #include "coop/coop_state.hpp"
+#include "coop/coop_whereis.hpp"
+#include "coop/coop_worlds.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -27,6 +29,7 @@ struct Meet {
     bool                                  lone = false;   // the first was alone: the pair's merge (MeetPass)
     std::uint8_t                          linked = 0;     // (lone) who has linked for it: its link's datagrams came
     bool                                  over = false;   // (lone) one of them left it: its word is passed on a moment
+    coop::Where                           place[2];       // (lone) where the arriver and the first were as it began
     std::chrono::steady_clock::time_point at{};           // when it began, or the arriver joined
     std::chrono::steady_clock::time_point hello_at{};
 };
@@ -199,6 +202,48 @@ void MeetHello(coop::PlayerNum to, coop::PlayerNum first, coop::PlayerNum arrive
     NetSocketSendTo(k, &hello, sizeof hello);
 }
 
+// (the host) this player's copy hears that the link it is in is given up: it plays on apart, and links again.
+void MeetGaveUpSay(coop::PlayerNum player) {
+    if (const int k = PeerOfPlayer(player); k >= 0) {
+        PeerScope scope(k);
+
+        JoinGaveUpSay();
+    }
+}
+
+bool SamePlace(const coop::Where &a, const coop::Where &b) {
+    return a.kind == b.kind && a.map == b.map && a.floor == b.floor && a.half == b.half && a.room == b.room;
+}
+
+// coop-sixstall: two lone players are to meet in one place. One of them gone from there before it linked, or linked with player 1 instead, and the
+// meeting is off for both: whoever linked for it hears so, and each meets whoever is where it is now. It went on 40 s, wherever they were.
+// DC_NETPLAY_MUTATE=meet_outlives_place (twin): as before.
+void MeetOffIfLeft(Meet &meet, coop::PlayerNum arriver, coop::PlayerNum first) {
+    if (!meet.lone || meet.joined || meet.over || NetplayMutated("meet_outlives_place")) {
+        return;
+    }
+    for (const coop::PlayerNum p : {arriver, first}) {
+        coop::Where now;
+        const bool  linked = (meet.linked & CopyBit(p)) != 0; // (it plays on in the place, or catches up: it goes nowhere unsaid)
+        const bool  left = !linked && CoopWorldsWhere(p, &now) && !SamePlace(now, meet.place[p == arriver ? 0 : 1]);
+        const bool  his = (g_link.said_copies[p.slot()] & CopyBit(coop::kHost)) != 0;
+
+        if (!left && !his) {
+            continue;
+        }
+        std::fprintf(stderr, "netplay: star: meeting: %02x %s before it played with %02x: the meeting is off for both [link tick %lld]\n", (unsigned) CopyBit(p),
+                     left ? "left the place" : "linked with player 1", (unsigned) CopyBit(p == arriver ? first : arriver), (long long) g_link.tick);
+        for (const coop::PlayerNum q : {arriver, first}) {
+            if ((meet.linked & CopyBit(q)) != 0 || (his && q == p)) {
+                MeetGaveUpSay(q);
+            }
+        }
+        meet.over = true;
+        meet.at = std::chrono::steady_clock::now() - std::chrono::milliseconds(meet.linked != 0 || his ? 0 : 1001); // (nobody linked: over at once)
+        return;
+    }
+}
+
 void ComingServe(std::chrono::steady_clock::time_point now) {
     if (g_coming.first.none()) {
         return;
@@ -230,6 +275,26 @@ void ComingServe(std::chrono::steady_clock::time_point now) {
 } // namespace
 
 namespace netplay_internal {
+
+// coop-sixstall, the last resort: a joiner's ticks say it plays with player 1, who plays without it, 10 s on end: it waits for pads that never come.
+// Its link is given up (apart, it links again), whatever brought it there. DC_NETPLAY_MUTATE=stranded_for_good (twin): it waits on.
+void MeetStranded(coop::PlayerNum player, std::uint8_t copies) {
+    static std::chrono::steady_clock::time_point since[coop::kMaxPlayers], last[coop::kMaxPlayers];
+    const auto                                   now = std::chrono::steady_clock::now();
+    auto                                        &from = since[player.slot()];
+    const bool                                   stranded = (copies & CopyBit(coop::kHost)) != 0 && (MembersNowAndNext() & CopyBit(player)) == 0;
+
+    if (!stranded || now - last[player.slot()] > std::chrono::seconds(1)) {
+        from = now;
+    }
+    last[player.slot()] = now;
+    if (now - from > std::chrono::seconds(10) && !NetplayMutated("stranded_for_good")) {
+        from = now;
+        std::fprintf(stderr, "netplay: star: %02x plays with player 1, who plays without it (%02x): its link is given up, it links again [link tick %lld]\n",
+                     (unsigned) CopyBit(player), (unsigned) MembersNow(), (long long) g_link.tick);
+        MeetGaveUpSay(player);
+    }
+}
 
 bool ComingTo(coop::PlayerNum player) {
     return g_coming.first == player;
@@ -390,6 +455,9 @@ void MeetServe() {
                 NetSocketSendTo(k, &g_test_passed, sizeof g_test_passed);
             }
         }
+        if (first.has()) {
+            MeetOffIfLeft(meet, p, first.get());
+        }
         // (its last answers passed on a while; or it never came)
         if (first.none() || (g_link.hostless & CopyBit(first)) == 0 || (g_link.hostless & CopyBit(p)) == 0 ||
             now - meet.at > std::chrono::seconds(meet.over ? 1 : meet.joined ? 5 : 40)) {
@@ -399,6 +467,13 @@ void MeetServe() {
 
                 g_link.hostless &= (std::uint8_t) ~out;
                 g_link.star_left |= out;
+                // (who never linked for it still says the Hello it said then (MeetPass took it as a link's own): player 1's copy takes it as a new one. It
+                // never did, and player 3, out of the house beside player 1, stood apart from him for good)
+                for (const coop::PlayerNum q : coop::Joiners()) {
+                    if (const int k = PeerOfPlayer(q); meet.lone && k >= 0 && (out & ~meet.linked & CopyBit(q)) != 0) {
+                        g_link.peers[k].last_peer_session = 0;
+                    }
+                }
             }
             meet = Meet{};
             g_link.served_by[p.slot()] = coop::MaybePlayer{};
@@ -527,6 +602,8 @@ void NetplayMeet(coop::PlayerNum first, coop::PlayerNum arriver) {
     g_meets[arriver.slot()].on = true;
     g_meets[arriver.slot()].lone = lone;
     g_meets[arriver.slot()].at = std::chrono::steady_clock::now();
+    CoopWorldsWhere(arriver, &g_meets[arriver.slot()].place[0]);
+    CoopWorldsWhere(first, &g_meets[arriver.slot()].place[1]);
     std::fprintf(stderr, "netplay: star: meeting: %02x came where %02x was first, player 1 elsewhere: they become one group [link tick %lld]\n", (unsigned) CopyBit(arriver), (unsigned) CopyBit(first),
                  (long long) g_link.tick);
 }
