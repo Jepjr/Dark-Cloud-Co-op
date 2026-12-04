@@ -2196,6 +2196,8 @@ extern std::uint16_t g_player_pressed[coop::kMaxPlayers];
 void MesPresses();
 namespace netplay_internal {
 extern std::vector<NetCommand> g_command_queue;
+void CommandsEnd(bool closed); // coop-cmdqueue
+void CommandsLand();
 
 // coop-stabfix1 (soak seed 1342, join: OUT OF SYNC at 660 on random and stages): the sender of a catch-up records a command
 // of its own on g_link.tick, which SoloTick has already moved on to the next tick as the game's step runs, and the joiner's

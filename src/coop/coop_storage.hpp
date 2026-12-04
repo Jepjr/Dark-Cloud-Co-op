@@ -18,6 +18,7 @@ bool CoopStorageWaiting();      // a claim of this copy's player is out: the cou
 // The counter's step on the presser's copy: a claim landed for this copy's player (true; its slot's record in data), or refused.
 bool CoopStorageGranted(int *page, int *slot, int *purpose, void *data, int size);
 bool CoopStorageRefused();
+void CoopStorageSessionEnded();
 void CoopStorageTick(); // each frame (apart: the asks resent till answered)
 void CoopStorageCommandHandlers();
 bool CoopStorageReceive(const void *data, int size); // apart: an ask (the host) or an answer (the asker)

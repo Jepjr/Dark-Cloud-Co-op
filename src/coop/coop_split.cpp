@@ -3071,9 +3071,11 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
         }
         // coop-undercards: the shared first load's panes, laid out under view 0's card's black, are black till every pane plays (FirstLoadPump)
         const bool first_black = c.first_load.load() != 0 && solo < 0 && !SplitMutated("panes_after_card");
-        static bool first_black_was = false;
-        if (first_black != first_black_was) {
-            first_black_was = first_black;
+        // (2 black, 1 the load still across the window; coop-hostdead: 1 to 0 too: every pane played, or was refused, before his card was over)
+        const int  first_now = first_black ? 2 : c.first_load.load() != 0 ? 1 : 0;
+        static int first_was = 0;
+        const int  first_before = std::exchange(first_was, first_now);
+        if ((first_now == 2) != (first_before == 2) || (first_before == 1 && first_now == 0)) {
             SplitLog("split-h: f %llu %s\n", static_cast<unsigned long long>(frames),
                      first_black ? "the panes black under the first load: a pane's game not yet playing" : "the panes' games shown: every pane plays");
         }

@@ -449,6 +449,18 @@ void NetSocketViaFirst(int peer, const void *head) {
     }
 }
 
+void NetSocketSendBack(const void *data, std::size_t size) {
+    std::lock_guard<std::mutex> hold(g_send_lock);
+
+    if (g_from_steam != 0) {
+        NetSteamSend(g_from_steam, data, size);
+    } else if (g_from.address != 0) {
+        sendto(g_socket, (const char *) data, (int) size, 0, ADDRESS(&g_from), sizeof g_from);
+        NoteSentTo(g_from);
+        g_udp_sent++;
+    }
+}
+
 bool NetSocketSendTo(int peer, const void *data, std::size_t size) {
     if (!PeerIndexOk(peer)) {
         return true;

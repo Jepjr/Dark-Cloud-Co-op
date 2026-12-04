@@ -549,13 +549,8 @@ std::string NetplayHelloCompare(const NetplayHello &mine, const NetplayHello &th
     }
 
     if (!NetplayHelloSameBuild(mine, theirs) && !NetplayMutated("build_ignored")) {
-        if (mine.version != 0 && theirs.version != 0) {
-            char text[160];
-            std::snprintf(text, sizeof text, "the other copy is a different version of the mod or the decompile (content %08x/%08x, Chronicle %08x/%08x)",
-                          mine.version_content, theirs.version_content, mine.version_chronicle, theirs.version_chronicle);
-            return text;
-        }
-        return "the other copy is a different build of the game (copy the same darkcloud.exe to both PCs)";
+        return theirs.player == 1 ? "The host has a different build of the mod. Use the same download on both PCs." // (coop-hostdead: in plain words)
+                                  : "Player " + std::to_string(theirs.player) + " has a different build of the mod.";
     }
 
     // release2: NTSC 1.02 only, said from whichever side is not (the lobby shows it as the link's status).
@@ -583,6 +578,24 @@ std::string NetplayHelloCompare(const NetplayHello &mine, const NetplayHello &th
     Differs(out, "game.coop_member_spots_any", (theirs.story_gather & 1) != (mine.story_gather & 1)); // G15
 
     return out.empty() ? out : "settings differ: " + out;
+}
+
+std::uint32_t NetplayHelloDoorKey() {
+    const NetplayHello hello = NetplayHelloMake(1, 0, 0, false);
+    std::uint32_t      hash = 2166136261u;
+    const auto         add = [&hash](const void *data, std::size_t size) {
+        for (std::size_t i = 0; i < size; i++) {
+            hash = (hash ^ ((const unsigned char *) data)[i]) * 16777619u;
+        }
+    };
+
+    add(&hello.protocol, sizeof hello.protocol);
+    add(hello.release, strnlen(hello.release, sizeof hello.release));
+    add(&hello.version, sizeof hello.version);
+    add(&hello.build, sizeof hello.build);
+    add(&hello.region, sizeof hello.region);
+    add(&hello.language, sizeof hello.language);
+    return hash;
 }
 
 std::string NetplayHelloAdoptNote(const NetplayHello &mine, const NetplayHello &host) {

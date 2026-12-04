@@ -4071,10 +4071,6 @@ void ApplyFanSlot(int player, const NetCommand &command, std::int64_t tick) {
     const int who = command.a >> 4;
     const int step = command.a & 15;
 
-    if (player == 1 && MyRole() == LinkRole::Host && g_state.apart && !Mutated("slot_queue_kept")) {
-        return; // (coop-slotlate: on its frames as it went apart: GroupOver has taken it)
-    }
-
     // (coop-six wave 4, the host-less group H3: its leader's commands too, the host's records (who 1) into the group's lockstep)
     const bool leader = player >= 2 && (player == NetplayHostlessLeader() || (NetplayHostlessLeader() != 0 && (step == 3 || who == player))); // (or its own: TakenIntoGroup)
     // (coop-firstlink: or the host's own, put into the group it came back to: KeptIntoGroup)
@@ -4219,7 +4215,7 @@ void FanOver() {
 // apart, acknowledged to that player already, waited in its queue (a command a frame) and was written at its next link, over what that player had
 // changed since: it leaves the queue and is taken here now, once, as a record heard just after the split is. And the host goes on counting
 // that player's versions from that player's own split: counted from 0 again, every later change of a slot changed before was acknowledged and dropped.
-// DC_WORLDS_MUTATE=slot_queue_kept, slot_versions_restart (twins): as before.
+// DC_NETPLAY_MUTATE=closed_slots_kept, DC_WORLDS_MUTATE=slot_versions_restart (twins): as before.
 void GroupOver(Sync &was) {
     for (const coop::PlayerNum p : coop::Joiners()) {
         const int s = p.slot();
@@ -4242,11 +4238,11 @@ void GroupOver(Sync &was) {
         g_sync.geo_runs[s] = std::move(was.geo_runs[s]);
         g_sync.epochs[s] = was.epochs[s];
     }
-    if (Mutated("slot_queue_kept")) {
-        return;
+    auto going = std::exchange(g_star_going, {});
+
+    for (const auto &late : std::map<std::uint32_t, SlotMsg>(was.late.begin(), was.late.end())) { // (coop-cmdqueue: and what was to come by kCmdSlot)
+        going.push_back(late.second);
     }
-    const auto going = std::exchange(g_star_going, {});
-    const int  dropped = NetplayDropQueued(kCmdFanSlot);
 
     FanOver();
     for (const SlotMsg &m : going) {
@@ -4261,7 +4257,7 @@ void GroupOver(Sync &was) {
         GeoHoldLand(g_sync.geo_hold, PairLand, g_sync.clock, "this copy apart");
     }
     if (!going.empty()) {
-        std::fprintf(stderr, "worlds: star: sync: apart with %zu records not on its group yet (%d commands unsent): taken on this copy\n", going.size(), dropped);
+        std::fprintf(stderr, "worlds: star: sync: apart with %zu records not on its group yet: taken on this copy\n", going.size());
     }
 }
 
@@ -5895,7 +5891,8 @@ void ApplyFanCommand(int player, const NetCommand &command, std::int64_t tick) {
     const int index = command.a >> 4;
 
     // (coop-six wave 4, the host-less group H3: its leader's commands too, the host's progress (who 1) into the group's lockstep)
-    const bool leader = player >= 2 && player == NetplayHostlessLeader();
+    const bool ended = g_state.apart && player >= 2 && player == Self(); // (coop-cmdqueue: the leader's, left as its group's link closed)
+    const bool leader = player >= 2 && (player == NetplayHostlessLeader() || ended);
 
     if ((player != 1 && !leader) || who < 1 || who > coop::kMaxPlayers || (who == 1 && !leader) || index < 0 || index > 4) {
         return;
@@ -5919,6 +5916,10 @@ void ApplyFanCommand(int player, const NetCommand &command, std::int64_t tick) {
         if (!whole) {
             std::fprintf(stderr, "worlds: star: player %d's progress %u came by the lockstep without all its words (%02x) at tick %lld: not applied\n", who,
                          (unsigned) got.id, (unsigned) got.got, (long long) tick);
+            return;
+        }
+        if (ended && got.w[0] == kWhatGive && (got.w[1] & 7) != player) { // (for another of that group: back to player 1, who sends it on)
+            QueueProgress(got.w[0], got.w[1], got.w[2], got.w[3], got.w[4]);
             return;
         }
         ApplyStarProgress(who, got.w);
@@ -6288,7 +6289,6 @@ bool CoopWorldsHostlessReceive(std::uint32_t magic, const void *data, int size) 
             NetCommand command;
 
             command.kind = kCmdGroupPart;
-            NetplayDropQueued(kCmdGroupPart); // (told again before it went out)
             NetplayQueueCommand(command);
         }
         return true;
@@ -10880,7 +10880,6 @@ static void ApplyGroupPart(int sender, const NetCommand &, std::int64_t) {
     if (!On() || g_state.apart || !NetplayLinkUp() || !NetplayCopyPlays(coop::LinkPlayer().get()) || NetplayGroupResident() == 0 || sender != NetplayGroupResident()) {
         return;
     }
-    NetplayDropQueued(kCmdGroupPart);
     SplitTo(Here(), -1, true, 0);
     g_state.stayer = g_state.first_here = false;
     if (mode == GAME_MODE_DUNGEON) {
@@ -14647,6 +14646,7 @@ void CoopWorldsResetForJob() {
 }
 
 void CoopWorldsSessionEnded() {
+    CoopStorageSessionEnded();
     const bool announced = g_state.announced; // (said once a run)
 
     g_state = State{};

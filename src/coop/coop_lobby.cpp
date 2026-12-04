@@ -143,7 +143,7 @@ enum class Focus { Boards, PortRow, UpnpRow };
 // event, so a lost one costs nothing), the host's Table (the whole seat table, the guest's seat, its refusals; each 250 ms
 // and every frame of its fade out) and a guest's Bye. Their own version byte: the table may grow without a Hello bump.
 constexpr std::uint32_t kLobbyMagic = 0x44434C42; // "BLCD"
-constexpr std::uint8_t  kLobbyVersion = 4; // 2: the cards and models live (coop-lobbyleave); 3: coop-joinlobby's kTablePlaying; 4: coop-seatkind
+constexpr std::uint8_t  kLobbyVersion = 5; // 5: coop-hostdead's door; 2: the cards and models live (coop-lobbyleave); 3: coop-joinlobby's kTablePlaying; 4: coop-seatkind
 enum Kind : std::uint8_t { kHello = 1, kTable = 2, kRequest = 3, kBye = 4 };
 enum TablePhase : std::uint8_t { kTableOpen = 0, kTableStarted = 1, kTableClosed = 2, kTablePlaying = 3 }; // 3: coop-joinlobby, the host's game takes a joiner
 constexpr std::uint8_t kNone = 0xFF;
@@ -198,6 +198,7 @@ struct Wire {
     // every kind: the sender's PC and whether it is a split pane (coop-seatkind)
     std::uint64_t pc;
     std::uint8_t  split_view;
+    std::uint32_t door; // coop-hostdead: NetplayHelloDoorKey
 };
 #pragma pack(pop)
 
@@ -1769,6 +1770,7 @@ Wire Make(Kind kind) {
     wire.kind = kind;
     wire.seq = ++g.seq;
     wire.identity = Identity();
+    wire.door = NetplayHelloDoorKey();
     wire.pc = Mutated("seat_pc_unsent") ? 0 : ThisPcId(); // (DC_LOBBY_MUTATE=seat_pc_unsent, a twin: its PC not said)
     wire.split_view = SplitView() ? 1 : 0;
     return wire;
@@ -5839,6 +5841,15 @@ void SeatFreed(int player, bool gone, const char *why) {
     g_remote[s] = Remote{};
 }
 
+// coop-hostdead: the seat of a copy the link refused, by its identity (the player number it names may be another's)
+void SeatRefused(std::uint64_t identity, const char *why) {
+    for (int s = 1; s < kSeats && identity != 0; s++) {
+        if (g.seats[s].present && g.seats[s].identity == identity) {
+            SeatFreed(s + 1, false, why);
+        }
+    }
+}
+
 // coop-lobbyreset (Jep's 12-03 playtest: host + a split player 2, Quit Game, the title's own CONTINUE: his in-game lobby showed seat 2
 // locked in with no window, controller 2's Start refused, "this game plays unlinked and seat 2 is held"): the seat table is the session's,
 // and only the next lobby's Open emptied it; Quit Game and the ending closed the session and its seats' windows but left every seat in it, so
@@ -5913,18 +5924,41 @@ bool GuestIn() {
     return g.guest && Active();
 }
 
+// coop-hostdead: a guest whose game this host's can't play with (another build, release, disc or language) gets no seat: told why at once
+// (NetplayAnswerRefusal). Seated first, its card took seat 2 and the address of whoever plays there apart, and it was refused only once it had
+// chosen. A seat's own copy here already (a window this PC started) is refused at its Hello, which frees the seat.
+static bool RefusedAtTheDoor(const Wire &wire, bool same_lobby) {
+    const bool hosts = Listening() || (!Active() && (NetplayLobbyServesJoin() || NetplayLobbyServesSeatJoin()));
+
+    // (the wire's role byte: 1 the host's own message, else a guest's)
+    if (wire.player == 1 || !hosts || NetplayMutated("refused_ends_joining")) {
+        return false;
+    }
+    if (same_lobby) {
+        bool seated = wire.identity == Identity() || (wire.your_seat < kSeats && g.seats[wire.your_seat].awaiting_copy);
+
+        for (const Seat &seat : g.seats) {
+            seated = seated || (seat.present && seat.identity == wire.identity);
+        }
+        if (seated || wire.door == NetplayHelloDoorKey()) {
+            return false;
+        }
+    }
+    NetplayAnswerRefusal("lobby: a guest has another build, release, disc or language: no seat, told why");
+    return true;
+}
+
 bool Receive(std::uint32_t magic, const void *data, int size) {
     if (magic != kLobbyMagic) {
         return false;
     }
-    if (size != (int) sizeof(Wire)) {
-        return true; // (another version's: dropped)
-    }
-    Wire wire;
+    Wire wire{};
 
-    std::memcpy(&wire, data, sizeof wire);
-    if (wire.version != kLobbyVersion) {
-        return true;
+    std::memcpy(&wire, data, std::min<std::size_t>(std::max(size, 0), sizeof wire));
+    const bool same_lobby = size == (int) sizeof(Wire) && wire.version == kLobbyVersion;
+
+    if (RefusedAtTheDoor(wire, same_lobby) || !same_lobby) {
+        return true; // (another version's: dropped)
     }
     // coop-lobbyleave (LAN pack 8, 2026-11-04: the friend's pack carried Jep's save\config.json, so his copy had Jep's
     // game.netplay_player_id and Jep's lobby took his Hellos for its own and dropped them, unsaid): a message of the other

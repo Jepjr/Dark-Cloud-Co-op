@@ -100,6 +100,7 @@ void Close(const char *why) {
                      why, LinkPeerPlayer().n());
     }
     coop::state::TestPokeRaw(-2); // (tests: DC_COOP_TEST_REGISTRY_POKE=<name>@down)
+    CommandsEnd(true); // coop-cmdqueue
     g_link.up = false;
     g_keepalive_on = false;
     g_link.listening = true;
@@ -451,8 +452,13 @@ bool Begin(const NetplayHello &mine, bool lone = false) {
 
     if (!refusal.empty()) {
         std::fprintf(stderr, "netplay: link refused: %s\n", refusal.c_str());
-        std::snprintf(g_link.status, sizeof g_link.status, "Link refused: %s", refusal.c_str());
         LinkPeer().last_peer_session = LinkPeer().peer_hello.session;
+        // coop-hostdead (third Fable review): player 1's copy skips that session alone and goes on listening; `dead` is a joiner's. Set on his
+        // copy too, one joiner of another build ended joining, and coming back, for everyone. DC_NETPLAY_MUTATE=refused_ends_joining (twin): as before.
+        if (g_link.player.host() && !NetplayMutated("refused_ends_joining")) {
+            return false;
+        }
+        std::snprintf(g_link.status, sizeof g_link.status, "Link refused: %s", refusal.c_str());
         g_link.dead = !NetplayHelloSameBuild(mine, LinkPeer().peer_hello) || LinkPeer().peer_hello.protocol != mine.protocol || // coop-buildid
                       !NetplayHelloSameRelease(mine, LinkPeer().peer_hello) ||                                               // version-scheme
                       !NetplayHelloRegionsLink(mine, LinkPeer().peer_hello);                                                 // release2
@@ -1545,6 +1551,15 @@ void Listen() {
         if (!told) {
             told = true;
             std::fprintf(stderr, "netplay: the join's Hellos wait for its card (the host's lobby table)\n");
+        }
+        // coop-hostdead: but his Hello answering a lobby message of another build says this copy can't join: its title says why, no card
+        if (LinkPeer().peer_hello_got && !NetplayMutated("refused_ends_joining")) {
+            const NetplayHello mine = HelloMake(false);
+            const std::string  refusal = NetplayHelloCompare(mine, LinkPeer().peer_hello);
+
+            if (!refusal.empty() && !NetplayHelloSettingsOnly(mine, LinkPeer().peer_hello)) {
+                JoinRefusedHere(refusal);
+            }
         }
         LinkPeer().peer_hello_got = false;
         return;

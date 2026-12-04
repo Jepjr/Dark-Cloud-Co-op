@@ -569,6 +569,8 @@ bool        NetplayLobbyJoining();
 bool        NetplayLobbyServesJoin(); // coop-joinlobby: the host's game takes a join (listening, not linked)
 // coop-six wave 4 (4f): the host's linked game takes a join past player 2 (a lobby seat 3-6: its load beside the lockstep, then the star join)
 bool        NetplayLobbyServesSeatJoin();
+// coop-hostdead: the host's word to the sender of the datagram just read that their games can't play together
+void        NetplayAnswerRefusal(const char *say); // (say: its log line, once a sender)
 // coop-titleopen51: the test's stop file seen (coop-qastop's DC_QA_STOP_FILE), for a twin that waits inside one frame
 bool        NetplayQaStopSeen();
 void        NetplayLobbyLeaveJoin(const char *note);

@@ -145,6 +145,8 @@ std::string NetplayHelloAdoptNote(const NetplayHello &mine, const NetplayHello &
 
 // Empty when the two copies can link; else what keeps them apart, as the HUD and the log say it.
 std::string NetplayHelloCompare(const NetplayHello &mine, const NetplayHello &theirs);
+// coop-hostdead: one number for all that refuses a link (NetplayHelloCompare but the settings): two copies that differ in it can't play together.
+std::uint32_t NetplayHelloDoorKey();
 // coop-hellosize51: this build's protocol (a Hello of another size is read against it). Frozen at 28 (version-scheme).
 std::uint32_t NetplayHelloProtocol();
 // version-scheme: this copy's version ("0.1.1.5"), and whether two Hellos say one version.

@@ -89,7 +89,64 @@ enum NetCommandKind : std::uint8_t {
 
 // This copy's own player's command, applied on every copy on its frame's tick (see above).
 void NetplayQueueCommand(const NetCommand &command);
-int NetplayDropQueued(int kind); // coop-asktwice: this copy's queued commands of that kind, not on a frame yet, taken out (how many)
+
+// coop-cmdqueue (review 12-04): what becomes of this copy's own commands that were not played yet as its link closes (netplay_link.cpp Close). They
+// stayed queued for its next link, minutes later and in whatever group. Every kind has its rule: a new kind without one does not build.
+enum class CommandEnd : std::uint8_t {
+    kOwn,   // the player's own action: done here as a copy alone does it
+    kHeard, // a word passed on for a player elsewhere, said to be heard: taken here as one heard apart (its handler)
+    kBack,  // likewise, but its module still holds it whole and takes it itself (slotsync::GroupOver)
+    kOver,  // dropped: means something only to that link
+};
+#pragma GCC diagnostic push
+#pragma GCC diagnostic error "-Wswitch"
+constexpr CommandEnd CommandEndOf(NetCommandKind kind) {
+    switch (kind) { // (no default)
+        case kCmdMenu:
+        case kCmdPoke:
+        case kCmdPick:
+        case kCmdGive:
+        case kCmdGeoMenu:
+        case kCmdPartsPoke:
+        case kCmdScriptMenuEnd:
+        case kCmdStorageClaim:
+        case kCmdStorageMove:
+        case kCmdPresent:
+        case kCmdQuit:
+        case kCmdDialogPick:
+        case kCmdSetting:
+        case kCmdOwnOptions:
+        case kCmdFishBuy:
+        case kCmdTalkEnd:
+        case kCmdProfileName:
+        case kCmdPrompt:
+        case kCmdTalkMotion:
+        case kCmdGoAlong:
+            return CommandEnd::kOwn;
+        case kCmdProgress:
+        case kCmdFanProgress:
+        case kCmdStorageAsk:
+        case kCmdJoinPick:
+            return CommandEnd::kHeard;
+        case kCmdSlot:
+        case kCmdFanSlot:
+            return CommandEnd::kBack;
+        case kCmdNone:
+        case kCmdTest:
+        case kCmdServe:
+        case kCmdMembers:
+        case kCmdJoinBag:     // (its join starts again, and says these again)
+        case kCmdSeatStand:
+        case kCmdArrivalWalk:
+        case kCmdGroupPart:    // (its group is over already)
+        case kCmdQuestion:     // (a question between players of that group, as the next two: every copy has to have the answer, so none does)
+        case kCmdStarTrade:
+        case kCmdHostlessCall:
+            break;
+    }
+    return CommandEnd::kOver;
+}
+#pragma GCC diagnostic pop
 
 // What applies a kind: player is 1 up, tick the link tick it is applied on (the recording's on a replay).
 using NetCommandHandler = void (*)(int player, const NetCommand &command, std::int64_t tick);

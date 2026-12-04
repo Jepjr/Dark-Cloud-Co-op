@@ -1383,7 +1383,7 @@ void InventoryApplyGive(int player, const NetCommand &command, std::int64_t tick
     ITEM_PACK &p1 = *PlayerPack(status, 1);
     ITEM_PACK &p2 = *PlayerPack(status, 2);
 
-    if (player == coop::LinkPlayer().n()) {
+    if (player == coop::OwnPlayer().n()) {
         g_give_slot = -1;
     }
     if (from == nullptr || to == nullptr || from == to) {
@@ -1415,7 +1415,7 @@ void InventoryApplyGive(int player, const NetCommand &command, std::int64_t tick
         from->item[slot] = -1;
         from->item_vol[slot] = 0;
         Put(*to, item, uses);
-    } else if (player == coop::LinkPlayer().n()) {
+    } else if (player == coop::OwnPlayer().n()) {
         SoundOwner sound(player);
 
         SndSePlay(MENU_SOUND_REFUSE, -1, 0);
@@ -5278,7 +5278,7 @@ void FishBuyApply(int player, const NetCommand &command, std::int64_t tick) {
     FishRecordSwap(player - 1);
     std::fprintf(stderr, "coop-fishpools: player %d's buy of item %d for %d fishing points %s at link tick %lld (%d shown to them)\n", player,
                  (int) command.b, price, granted ? "granted" : "REFUSED: not enough points", (long long) tick, shown);
-    if (player == coop::LinkPlayer().n() && g_buy.waiting) {
+    if (player == coop::OwnPlayer().n() && g_buy.waiting) {
         g_buy.waiting = false;
         g_buy.landed = granted ? 1 : -1;
         g_buy.landed_item = (int) command.b;

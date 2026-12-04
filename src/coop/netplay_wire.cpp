@@ -1411,6 +1411,23 @@ int PeerSlotFor(coop::PlayerNum player) {
 }
 } // namespace
 
+// coop-hostdead: the host's Hello to the sender of the datagram just read, whoever it is (no peer of this copy's is aimed at it): its own copy
+// compares it, gives up its join and says why (JoinRefusedHere).
+void NetplayAnswerRefusal(const char *say) {
+    static std::string said;
+
+    if (const std::string sender = NetSocketSenderText(); say != nullptr && said != sender) { // (once a sender)
+        said = sender;
+        std::fprintf(stderr, "%s [%s]\n", say, sender.c_str());
+    }
+    NetplayHello hello = HelloMake(false);
+
+    hello.player = 1;
+    hello.session = hello.session != 0 ? hello.session : 1u; // (the lobby before a game: no link's session yet)
+    hello.link_source = 1; // (a joiner reads a link's Hello alone)
+    NetSocketSendBack(&hello, sizeof hello);
+}
+
 // coop-sixregroup: the host's peer for a player of its lobby: the link's own for that player, wherever it is (LinkPartnerFromAnyPeer and
 // StarDrop trade places), else its usual one, or a free one when another player has it. The lobby aimed each seat at its usual peer for good:
 // after player 3 took peer 0 the next lobby message put player 2's address back there, player 3's copy had no peer and never joined again.
@@ -1499,6 +1516,54 @@ void Receive() {
 } // namespace netplay_internal
 namespace {
 
+// A Hello of another size, as far as it reaches.
+NetplayHello HelloOfSize(const void *data, int got) {
+    NetplayHello hello{};
+
+    std::memcpy(&hello, data, std::min((std::size_t) got, sizeof hello));
+    // version-scheme: a later version's Hello (the protocol frozen at 28, its layout grown) says its version right after the
+    // protocol: kept, so the refusal names it; one of this version with another size is no Hello of ours (protocol 0).
+    const bool release_read = got >= (int) (offsetof(NetplayHello, release) + sizeof hello.release);
+    if (got != (int) sizeof hello && hello.protocol == NetplayHelloProtocol() &&
+        (!release_read || std::strncmp(hello.release, NetplayHelloRelease(), sizeof hello.release) == 0)) {
+        hello.protocol = 0;
+    }
+    return hello;
+}
+
+// coop-hostdead: player 1's copy weighs a Hello before it is anyone's: one it can't play with (another build, release, disc or language) is
+// answered with why and touches nothing of his: no peer, no address, no link. Before, it was read as the player it named: it took that player's
+// peer, and the link refused on it closed his door for everyone (g_link.dead). DC_NETPLAY_MUTATE=refused_ends_joining (twin): as before.
+bool HelloRefused(const void *data, int got) {
+    if (!g_link.player.host() || got < (int) (offsetof(NetplayHello, protocol) + sizeof(std::uint32_t)) || NetplayMutated("refused_ends_joining")) {
+        return false;
+    }
+    const NetplayHello theirs = HelloOfSize(data, got);
+
+    // (a peer's own session, weighed already)
+    if (g_rx_from_peer >= 0 && g_rx_from_peer < kNetSocketPeers && theirs.session != 0 && g_link.peers[g_rx_from_peer].peer_hello.session == theirs.session) {
+        return false;
+    }
+    const NetplayHello mine = HelloMake(false);
+    const std::string  refusal = NetplayHelloCompare(mine, theirs);
+
+    if (refusal.empty() || NetplayHelloSettingsOnly(mine, theirs)) {
+        return false;
+    }
+    static std::string said[coop::kMaxPlayers + 1]; // (by the player it names)
+
+    if (std::string &last = said[theirs.player <= coop::kMaxPlayers ? theirs.player : 0]; last != refusal) {
+        last = refusal;
+        std::fprintf(stderr, "netplay: %splayer %u refused: %s (at %s, content %08x; this copy's %08x)\n", g_link.up ? "star: " : "", (unsigned) theirs.player,
+                     refusal.c_str(), NetSocketSenderText(), (unsigned) theirs.version_content, (unsigned) mine.version_content);
+    }
+    if (!NetplayMutated("star_refusal_unsaid")) {
+        NetplayAnswerRefusal(nullptr);
+        coop::lobby::SeatRefused(theirs.player_id, refusal.c_str());
+    }
+    return true;
+}
+
 void ReceivePass(std::chrono::steady_clock::time_point pass_from) {
     alignas(8) unsigned char buffer[sizeof(Chunk) + 64];
     auto                     now = pass_from;
@@ -1576,6 +1641,10 @@ void ReceivePass(std::chrono::steady_clock::time_point pass_from) {
             std::memcpy(&magic, buffer, 4);
         }
         std::memcpy(&player, buffer + 4, 4);
+
+        if (magic == kNetplayHelloMagic && HelloRefused(buffer, got)) { // coop-hostdead
+            continue;
+        }
 
         // coop-six wave 3 (T5, the star): whose datagram this is, read in its peer's scope (LinkPeer). A joiner's are all the
         // host's (peer 0); a host's are peer 0's (player 2, as before: a sender the socket does not know is peer 0's too) or a
@@ -1748,15 +1817,7 @@ void ReceivePass(std::chrono::steady_clock::time_point pass_from) {
         // only an exact size is a Hello, as before.
         const int helloHead = (int) (offsetof(NetplayHello, protocol) + sizeof(std::uint32_t));
         if (magic == kNetplayHelloMagic && got != (int) sizeof(NetplayHello) && got >= helloHead && !NetplayMutated("hello_size_exact")) {
-            std::memset(&LinkPeer().peer_hello, 0, sizeof LinkPeer().peer_hello);
-            std::memcpy(&LinkPeer().peer_hello, buffer, std::min((std::size_t) got, sizeof LinkPeer().peer_hello));
-            // version-scheme: a later version's Hello (the protocol frozen at 28, its layout grown) says its version right after the
-            // protocol: kept, so the refusal names it; one of this version with another size is no Hello of ours (protocol 0).
-            const bool release_read = got >= (int) (offsetof(NetplayHello, release) + sizeof LinkPeer().peer_hello.release);
-            if (LinkPeer().peer_hello.protocol == NetplayHelloProtocol() &&
-                (!release_read || std::strncmp(LinkPeer().peer_hello.release, NetplayHelloRelease(), sizeof LinkPeer().peer_hello.release) == 0)) {
-                LinkPeer().peer_hello.protocol = 0;
-            }
+            LinkPeer().peer_hello = HelloOfSize(buffer, got);
             static int said = 0;
             if (said != got) {
                 said = got;

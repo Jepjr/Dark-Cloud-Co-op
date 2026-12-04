@@ -248,6 +248,14 @@ void ApplySort(int player, int page, const char *how) {
 
 // ---- together: the lockstep commands (every copy, one tick) ----
 
+// coop-cmdqueue: this copy's own put, claim or sort, made as its link closed: apart, the host's word, as any made apart.
+enum : std::uint32_t { kOpPut = 1, kOpClaim = 2, kOpSort = 3 };
+void Ask(std::uint32_t op, int page, int slot, int expected, int purpose, const void *data, int size, bool swap);
+
+bool AsksApart(int player) {
+    return CoopWorldsApart() && player == Me() && player != 1;
+}
+
 void ApplyMoveCommand(int player, const NetCommand &command, std::int64_t) {
     if (player < 1 || player > kMaxPlayers) {
         return;
@@ -262,6 +270,10 @@ void ApplyMoveCommand(int player, const NetCommand &command, std::int64_t) {
         }
         return;
     }
+    if (what == kMoveSort && AsksApart(player)) {
+        Ask(kOpSort, page, -1, -1, 0, nullptr, 0, false);
+        return;
+    }
     if (what == kMoveSort) {
         ApplySort(player, page, "its lockstep command");
         return;
@@ -274,6 +286,10 @@ void ApplyMoveCommand(int player, const NetCommand &command, std::int64_t) {
         std::memcpy(data, &command.c, 4);
     }
     stage.clear();
+    if (AsksApart(player)) {
+        Ask(kOpPut, page, command.b, -1, 0, data, RecordSize(page), false);
+        return;
+    }
     ApplyPut(player, page, command.b, data, "its lockstep command");
 }
 
@@ -290,6 +306,10 @@ void ApplyClaimCommand(int player, const NetCommand &command, std::int64_t) {
         std::memcpy(staged, g_stage[player].words, std::min<std::size_t>((std::size_t) g_stage[player].size * 4, (std::size_t) RecordSize(page)));
     }
     g_stage[player].clear();
+    if (AsksApart(player)) {
+        Ask(kOpClaim, page, command.b, (std::int16_t) (command.c & 0xFFFF), purpose, swap ? staged : nullptr, swap ? RecordSize(page) : 0, swap);
+        return;
+    }
     const bool granted = ApplyClaim(player, page, command.b, (std::int16_t) (command.c & 0xFFFF), purpose, swap ? staged : nullptr, out, "its lockstep command");
 
     Landed(player, granted, page, command.b, purpose, granted ? out : nullptr);
@@ -312,7 +332,6 @@ void QueueStaged(int page, const void *data, int size) {
 constexpr std::uint32_t kStorageMagic = 0x44435757; // the worlds' messages (coop_worlds.cpp kMagic), told apart by the tag and size
 constexpr std::uint32_t kStorageTag = 0x524F5453;   // "STOR"
 enum : std::uint32_t { kAsk = 1, kAnswer = 2 };
-enum : std::uint32_t { kOpPut = 1, kOpClaim = 2, kOpSort = 3 };
 enum : std::uint32_t { kRefused = 0, kGranted = 1, kPlaced = 2, kKept = 3 };
 
 #pragma pack(push, 1)
@@ -510,7 +529,7 @@ void HostTakes(const StorageMsg &ask) {
         SendMsg(it->second); // (a repeat: the same answer)
         return;
     }
-    if (StarHost()) {
+    if (StarHost() || g_star_pending.contains(key)) { // (coop-cmdqueue: or on its way as his link closed: done and answered this tick)
         StarAskQueue(ask);
         return;
     }
@@ -706,22 +725,9 @@ bool CoopStorageRefused() {
     return true;
 }
 
-// coop-asktwice: the host's link closed with asks of a player apart still in its queue (one command a frame): that player's copy asks again and he answers it
-// apart, so the old commands go: at his next link they stored the item a second time. DC_COOP_MUTATE=star_ask_kept (twin): kept, as before.
-static void StarAsksOver() {
-    if (g_star_pending.empty() || NetplayLinkUp() || Me() != kHostPlayer || Mutated("star_ask_kept")) {
-        return;
-    }
-    const int dropped = NetplayDropQueued(kCmdStorageAsk);
-
-    std::fprintf(stderr, "coop-storage: the link closed on %zu asks of players apart, %d of their commands unsent: they are asked again\n", g_star_pending.size(), dropped);
-    g_star_pending.clear();
-}
-
 void CoopStorageTick() {
     const auto now = std::chrono::steady_clock::now();
 
-    StarAsksOver();
     // Test hook (DC_COOP_TEST_STORAGE_PUT=K:SLOT:ITEM, coop-six 4g): K ms into being apart, this copy's player puts ITEM (one use) into the
     // storage's item slot SLOT, as the counter's put does (CoopStoragePut: apart, an ask to the host).
     static const char *const put = TestEnv("DC_COOP_TEST_STORAGE_PUT");
@@ -749,6 +755,12 @@ void CoopStorageTick() {
             SendMsg(asked.msg);
         }
     }
+}
+
+// coop-cmdqueue: the session over: its asks with it (a next game's players count theirs from 1 again)
+void CoopStorageSessionEnded() {
+    g_star_pending.clear();
+    g_answers.clear();
 }
 
 void CoopStorageCommandHandlers() {

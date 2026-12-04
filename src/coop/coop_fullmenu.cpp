@@ -1154,7 +1154,7 @@ void ApplyPoke(int player, const NetCommand &command, std::int64_t tick) {
     TownStatus town;
 
     if (command.b >= kTimerBase && command.b <= kMeltWord) { // coop-guard: the melt timer, the world's: no view of a player's
-        const bool own = player == g_local.owner || player == coop::LinkPlayer().n();
+        const bool own = player == g_local.owner || player == coop::OwnPlayer().n();
 
         if (command.b == kMeltWord) {
             ApplyMelt(command.c);
@@ -1206,7 +1206,7 @@ void ApplyPoke(int player, const NetCommand &command, std::int64_t tick) {
                 FishRecordSwap(player - 1);
             }
         }
-        if (player == g_local.owner || player == coop::LinkPlayer().n()) {
+        if (player == g_local.owner || player == coop::OwnPlayer().n()) {
             const std::uint32_t value = command.a == kPokeDelta ? (command.c & 0xFFFFu) : command.c; // (coop-fishpools: the overlay's word is the after)
             auto it = std::find_if(g_pokes.begin(), g_pokes.end(), [&](const Poke &p) { return p.word == command.b && p.value == value; });
 
@@ -1295,7 +1295,7 @@ void ApplyPoke(int player, const NetCommand &command, std::int64_t tick) {
                      was, now, (long long) tick);
     }
 
-    if (player == g_local.owner || player == coop::LinkPlayer().n()) { // this copy's own (its engine ran that player's menu; coop-stage4: or its town menu)
+    if (player == g_local.owner || player == coop::OwnPlayer().n()) { // this copy's own (its engine ran that player's menu; coop-stage4: or its town menu)
         auto it = std::find_if(g_pokes.begin(), g_pokes.end(), [&](const Poke &p) { return p.word == command.b && p.value == command.c; });
 
         if (it != g_pokes.end()) {

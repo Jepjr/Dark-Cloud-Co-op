@@ -1501,6 +1501,8 @@ namespace netplay_internal {
 // ---- coop-localmenu: commands (netplay_cmd.hpp) ----------------------------------------------------------------------------
 std::vector<NetCommand> g_command_queue;           // this copy's own player's, not yet on a frame
 COOP_LOCAL(g_command_queue, "this copy's own player's, not yet on a frame");
+std::vector<NetCommand> g_commands_left; // coop-cmdqueue: a closed link's, to be done here (CommandsLand)
+COOP_LOCAL(g_commands_left, "this copy's own player's, left by the link that closed");
 } // namespace netplay_internal
 namespace {
 NetCommandHandler       g_command_handlers[256] = {};
@@ -2522,6 +2524,7 @@ void NetplayTick() {
         }
 
         g_link.started = true;
+        g_link.dead = false; // coop-hostdead: a join refused by one host says nothing of the next (its Listen did nothing for good)
 
         if (!Open()) {
             g_link.dead = true;
@@ -2566,6 +2569,7 @@ void NetplayTick() {
     const bool star_replay = g_link.up && g_catch.active && g_catch.star_join && g_snap.applied && !NetplayMutated("star_replay_apart");
 
     CoopWorldsTick(g_link.up && (star_replay || (!g_catch.active && !g_link.awaiting_sync)), g_link.tick);
+    CommandsLand(); // coop-cmdqueue
     NetplayTestSwapInCatchup(g_link.tick); // coop-mergeload (a test's: DC_COOP_TEST_P1_SWAP_IN_CATCHUP)
 
     PreloadStandStill(); // coop-splitcard: a pane's window, its load of the host's checkpoint done: still till linked
@@ -4178,6 +4182,7 @@ bool NetplayStarHostLeaves() {
     }
     HostLeftKeep(left);
     HostlessGroupAdd(left);
+    CommandsEnd(false);
     g_link.hostless_back_at = -1; // (coop-groupsres)
     MembersChange(CopyBit(coop::kHost), g_link.tick);
     g_test_split_tick = g_link.tick; // (tests, coop-joinreroute: the host's own leave is a split for DC_NETPLAY_TEST_JOIN_AFTER_SPLIT too)
@@ -5165,6 +5170,7 @@ static bool HostApartRelaying(const char *why) {
             Send(newest, nullptr);
         }
     }
+    CommandsEnd(false);
     g_link.star_left |= others;
     g_link.hostless_back_at = -1;
     MembersChange(CopyBit(coop::kHost), g_link.tick);
@@ -5367,6 +5373,7 @@ static void EndSessionHere(bool ending) {
     CatchTakeFresh();
     g_solo = Solo{};
     g_command_queue.clear();
+    g_commands_left.clear();
     g_went_down = false;
     if (!NetSessionTo(NetSession::Title, ending ? "the ending" : "Quit Game") && !NetSessionOff()) {
         std::fprintf(stderr, "netplay: quit: the session table refused the title (now %s)\n", NetSessionName(NetSessionNow()));
@@ -5437,12 +5444,71 @@ static bool SenderRecordsCatchup() {
            !g_solo.checkpoint.empty() && !NetplayMutated("catchup_command_queued");
 }
 
-int NetplayDropQueued(int kind) {
-    return (int) std::erase_if(g_command_queue, [kind](const NetCommand &command) { return command.kind == kind; });
+namespace netplay_internal {
+// coop-cmdqueue: this copy's commands no tick has played yet, on its coming frames and in its queue, as its link closes (Close): each by its kind's rule
+// (CommandEndOf). closed false: player 1 leaves a group with his link up (he relays it): his frames go on and play them on his copy alone, but for
+// those their module takes itself. DC_NETPLAY_MUTATE=closed_queue_kept, closed_slots_kept (twins: every kind, slot records alone): the next link's, as before.
+void CommandsEnd(bool closed) {
+    std::vector<NetCommand> queue;
+    const std::size_t       had = g_commands_left.size();
+    int                     over = 0;
+    const auto              stays = [&](const NetCommand &command) {
+        const CommandEnd end = CommandEndOf((NetCommandKind) command.kind);
+
+        if ((!closed && end != CommandEnd::kBack) || (command.kind == kCmdFanSlot && NetplayMutated("closed_slots_kept"))) {
+            return true;
+        }
+        if (end == CommandEnd::kOwn || end == CommandEnd::kHeard) {
+            g_commands_left.push_back(command);
+        } else {
+            over++;
+        }
+        return false;
+    };
+
+    if (NetplayMutated("closed_queue_kept")) {
+        return;
+    }
+    for (std::int64_t frame = g_link.tick; frame <= g_link.newest; frame++) {
+        Slot &slot = g_link.local[frame % kRing];
+
+        if (slot.frame == frame && slot.command.kind != kCmdNone && !stays(slot.command)) {
+            slot.command = NetCommand{};
+        }
+    }
+    for (const NetCommand &command : g_command_queue) {
+        if (stays(command)) {
+            queue.push_back(command);
+        }
+    }
+    g_command_queue = std::move(queue);
+    if (over > 0 || g_commands_left.size() > had) {
+        std::fprintf(stderr, "netplay: the link's end at tick %lld: %zu commands of this copy were on no tick yet and are done here, %d end with it\n",
+                     (long long) g_link.tick, g_commands_left.size() - had, over);
+    }
 }
+
+// Once this copy's worlds know it is apart (what changes here from now on is told to the others), in the order they were made.
+void CommandsLand() {
+    const std::vector<NetCommand> left = std::exchange(g_commands_left, {});
+
+    for (const NetCommand &command : left) {
+        if (CommandEndOf((NetCommandKind) command.kind) == CommandEnd::kHeard) {
+            ApplyCommand(g_link.player.or_host(), command, g_link.tick); // (taken as one heard apart, which records itself)
+        } else {
+            NetplayQueueCommand(command);
+        }
+    }
+}
+} // namespace netplay_internal
 
 void NetplayQueueCommand(const NetCommand &command) {
     if (command.kind == kCmdNone) {
+        return;
+    }
+
+    if (!g_link.up && !g_commands_left.empty()) { // (coop-cmdqueue: behind those made before it, this tick)
+        g_commands_left.push_back(command);
         return;
     }
 

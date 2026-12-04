@@ -1217,7 +1217,7 @@ void ApplyPartsPoke(int player, const NetCommand &command, std::int64_t tick) {
         return;
     }
     PartsPokeOn(PartsWord(command.b), command.a, command.c);
-    if (player == coop::LinkPlayer().n()) {
+    if (player == coop::OwnPlayer().n()) {
         auto it = std::find_if(g_parts_pokes.begin(), g_parts_pokes.end(), [&](const PartsPoke &p) { return p.word == command.b && p.bytes == command.a && p.value == command.c; });
 
         if (it != g_parts_pokes.end()) {
