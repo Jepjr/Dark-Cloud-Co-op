@@ -189,7 +189,7 @@ struct Town {
 // any BodyScope, as before; players 3-6's (test seats) in theirs.
 using TownWalker = Town; // (a name of its own: coop::Town is another)
 Town  g_towns[coop::kMaxPlayers];
-COOP_CARRIED(g_towns, "town place", "of each seat's record: its place, facing, marker, motion, standing and shown (TownSync seats); its loaded model, body and draw state are each copy's own");
+COOP_CARRIED(g_towns, "town place", "of each seat's record: its place, step, facing, fall, last ground, exits, side of a door, marker, motion, standing and shown (TownSync seats); its loaded model, body and draw state are each copy's own");
 int   g_town_draws[coop::kMaxPlayers] = {}; // coop-samerules (TownTrace): frames each town body was drawn on this copy since its last trace
 COOP_LOCAL(g_town_draws, "this copy's log lines");
 Town &CurTown() {
@@ -15860,16 +15860,9 @@ bool CoopTownCameraView(float (*view)[4]) {
 // tick), and every later step went on from there. Her place travels with the state set as an extra (CoopTownSyncBytes):
 // filled on the host before the take, put back on the joiner after the apply. DC_COOP_MUTATE=town_place_own (twin):
 // each copy keeps its own, as before.
+// coop-townseat: every player's body by one record (Seat, players 2-6), the pair partner's too; hers alone had its fall, its last ground and its
+// camera's floor, the others' place, step and facing only.
 struct TownSync {
-    sceVu0FVECTOR pos;
-    sceVu0FVECTOR velocity;
-    sceVu0FVECTOR ground;
-    float         yaw;
-    std::int32_t  airborne;
-    std::int32_t  has_ground;
-    std::int32_t  high_camera;
-    std::int32_t  motion;
-    std::int32_t  set;
     std::int32_t  presence_was;    // the presence latch (coop_party), always carried
     std::int32_t  presence_absent;
     // Her own camera (Jep's 2026-10-26 retest: the reload at the mayor's stairs): her stick walks her against its angle, and
@@ -15880,39 +15873,34 @@ struct TownSync {
     float         cam_distance;
     float         cam_swing; // coop-housecam: TownCam::swing
     unsigned char cam[sizeof(CCameraFollow)];
-    // coop-houseenter: inside a building, her side of the room (placed in it) and her camera's marker among the room's, so a
-    // merge by her state goes on from there on his copy as on hers (not placed again).
-    std::int32_t  indoor_set;
-    std::int32_t  indoor_was;
-    std::int32_t  indoor_marker;
-    std::int32_t  indoor_marker_hold;
-    std::int32_t  stood; // coop-nopush: whether her body walls Toan's walk (Town::stood), always carried
     // coop-camlast (house-exit desync, 2026-10-31): her place on her camera's last step (TownCam::last), which her camera's
     // drift reads as her stride. Not carried, his copy kept its own stale one, so its first step after her merge turned her
     // camera (and her walk's angle) a little otherwise than hers did: her place parted ~2 units by link tick 60, OUT OF SYNC
     // by 120, whenever she walked into the merge (under load). DC_COOP_MUTATE=town_cam_last_own (twin): each copy its own.
     sceVu0FVECTOR cam_last;
-    std::int32_t  visible; // coop-townstand: she was shown on the taker (a state file's load shows her only then)
     std::int32_t  cam_behind; // coop-herswing: TownCam::behind
-    // coop-six6 (wave 4's door item: a seat's side of the door across a mid-room join): players 3-6's town bodies as the taker has them, by
-    // body slot (2-5): its place, step, facing and side of the door, its room camera's marker. A copy joining the group in a room took none:
-    // its seats stood outdoors there (Town::indoor false) and were placed again round Toan on its own tick (SeatPlaceRound).
+    // Each player's town body as the taker has it, by body slot (1-5, players 2-6): all the next step reads of it, so the copy that takes the set steps
+    // it as the taker does. The same for every player.
     struct Seat {
-        std::int32_t  set;
-        std::int32_t  indoor;
+        std::int32_t  set;     // the taker has the body loaded (the place, facing and motion below are of it)
+        std::int32_t  visible; // shown on the taker (its presence: its last step's, Town::visible)
+        std::int32_t  stood;   // its step's own mark (Town::stood: its wall in the others' walks)
+        std::int32_t  indoor;  // its side of a door, and its room camera's marker
         std::int32_t  marker;
         std::int32_t  marker_hold;
         std::int32_t  motion;
+        std::int32_t  airborne; // its fall (Town::airborne), the last ground it stood on, whether that was a high-camera floor
+        std::int32_t  has_ground;
+        std::int32_t  high_camera;
+        std::int32_t  ground_kind; // its exits (Town::ground_kind, ground_event) and its stand that waits for a town event's end
+        std::int32_t  ground_event;
+        std::int32_t  stand_after_event;
         float         yaw;
-        // coop-walls6b: its step's own mark (Town::stood: its wall in the others' walks), as the taker had it. Not carried before: on the
-        // state set's own tick the copy that took it had every seat not stood till its step, the others had them stood, so player 2's walk
-        // met a wall there and not here (test_sixsplit's replay parting at stage 2 on the set's tick). DC_COOP_MUTATE=seat_stood_own (twin).
-        std::int32_t  stood;
         sceVu0FVECTOR pos;
         sceVu0FVECTOR velocity;
-        std::int32_t  visible; // coop-stayer36b (step 3): shown on the taker (a seat's presence: its last step's, Town::visible)
+        sceVu0FVECTOR ground;
     } seats[coop::kMaxPlayers];
-    // coop-stayer36b (step 3): the pair partner the fields above are of (NetplayPairPartner on the taker): a star joiner's apply comes before
+    // coop-stayer36b (step 3): the pair partner the camera above is of (NetplayPairPartner on the taker): a star joiner's apply comes before
     // its replay knows the group's copy set, and its own link's set named itself the partner (its replay parted at stage 2 on the set's tick).
     std::int32_t partner;
     std::int32_t gone; // coop-starleave: the players gone from the link's game on the taker (MembersGone): a joiner's pair partner gone stays gone
@@ -15958,6 +15946,82 @@ bool HostLoadsHerForSet() {
            EdInteriorFlag == 0 && pEditGround != nullptr && SaveData != nullptr && SaveData->GetDngStatus() != nullptr;
 }
 
+static void SeatTake(const TownWalker &seat, TownSync::Seat &out) {
+    out.stood = seat.stood ? 1 : 0;
+    out.indoor = seat.indoor ? 1 : 0;
+    out.marker = seat.marker;
+    out.marker_hold = seat.marker_hold;
+    out.airborne = seat.airborne;
+    out.has_ground = seat.has_ground ? 1 : 0;
+    out.high_camera = seat.high_camera ? 1 : 0;
+    out.ground_kind = seat.ground_kind;
+    out.ground_event = seat.ground_event;
+    out.stand_after_event = seat.stand_after_event ? 1 : 0;
+    sceVu0CopyVector(out.ground, seat.ground);
+    if (seat.loaded < 0 || seat.body == nullptr || seat.body->frame == nullptr) {
+        return;
+    }
+    sceVu0FVECTOR rotation;
+
+    seat.body->frame->GetRotation(rotation);
+    out.set = 1;
+    out.visible = seat.visible ? 1 : 0;
+    out.motion = seat.motion;
+    out.yaw = rotation[1];
+    sceVu0CopyVector(out.pos, seat.pos);
+    sceVu0CopyVector(out.velocity, seat.velocity);
+}
+
+// partner: the set's pair partner, whose first load here keeps its place by g_join_place (the joiner's own, a state file's), not place_given.
+// DC_NETPLAY_MUTATE=seat_record_short (twin): the fall, the ground and the exits of the partner's body alone, as before.
+static void SeatPut(int slot, const TownSync::Seat &in, bool partner) {
+    TownWalker &seat = g_towns[slot];
+
+    seat.stood = in.stood != 0;
+    seat.indoor = in.indoor != 0;
+    seat.marker = in.marker;
+    seat.marker_hold = in.marker_hold;
+    if (partner || !NetplayMutated("seat_record_short")) {
+        seat.airborne = in.airborne;
+        seat.has_ground = in.has_ground != 0;
+        seat.high_camera = in.high_camera != 0;
+        seat.ground_kind = in.ground_kind;
+        seat.ground_event = in.ground_event;
+        seat.stand_after_event = in.stand_after_event != 0;
+        sceVu0CopyVector(seat.ground, in.ground);
+    }
+    // The taker had no body for this player (it had not joined yet on its tick): none here either, so every copy loads it on one tick, as a first
+    // load (coop-midjoin: a joiner's own body from before its join kept its own place, where the group's copies placed it beside Toan), and the
+    // town's own steps that ask whether it is shown (its walk under his pause or menu) agree.
+    if (in.set == 0) {
+        if (seat.loaded >= 0 || seat.visible) {
+            std::fprintf(stderr, "seats: player %d's town body put away for the host's state set (it had none) at link tick %lld\n", slot + 1,
+                         (long long) NetplayLinkTick());
+        }
+        seat.loaded = -1;
+        seat.visible = false;
+        seat.place_given = false;
+        return;
+    }
+    // coop-pt4joinflow: and shown as the taker had it (its presence, CoopTownPlayerPresent). DC_COOP_MUTATE=present_by_body (twin): this copy's own.
+    if (!Mutated("present_by_body")) {
+        seat.visible = in.visible != 0;
+    }
+    seat.motion = in.motion;
+    sceVu0CopyVector(seat.pos, in.pos);
+    sceVu0CopyVector(seat.velocity, in.velocity);
+    if (seat.body != nullptr && seat.body->frame != nullptr) {
+        seat.body->frame->SetPosition(seat.pos);
+        seat.body->frame->SetRotation(0.0f, in.yaw, 0.0f);
+        seat.body->SetPosition(seat.pos);
+        seat.body->SetRotation(0.0f, in.yaw, 0.0f);
+    }
+    seat.place_given = !partner && seat.loaded < 0; // coop-walls6b: its first load here keeps this place (TownLoad); a body loaded already stays put
+    seat.given_yaw = in.yaw;
+    std::fprintf(stderr, "seats: player %d's town body as the state set has it: %s at (%.1f %.1f %.1f) at link tick %lld\n", slot + 1,
+                 seat.indoor ? "in the room" : "outdoors", seat.pos[0], seat.pos[1], seat.pos[2], (long long) NetplayLinkTick());
+}
+
 void CoopTownSyncTake() {
     // coop-stayer36b (step 3): the pair partner's body, whoever it is (its own slot), on the take as on the apply (which takes it from here)
     const int           partner = NetplayPairPartner();
@@ -15966,7 +16030,6 @@ void CoopTownSyncTake() {
     g_town_sync.partner = partner;
     g_town_sync.gone = NetplayGone(); // coop-starleave
     PresenceGet(&g_town_sync.presence_was, &g_town_sync.presence_absent);
-    g_town_sync.stood = CurTown().stood ? 1 : 0; // coop-nopush
     // coop-localfix (Jep's 2026-10-26 retest: "P1 leaves the house, P2 ... becomes invisible"): a host with no partner in town
     // (his copy came back from a building or a floor, she is joining) loads her now, where the merge's stand puts her, so the
     // state set carries her and her copy keeps hers loaded (reloaded in place after the apply, CoopTownSnapshotApplied). Her
@@ -16006,54 +16069,9 @@ void CoopTownSyncTake() {
         std::memcpy(g_town_sync.cam + from, reinterpret_cast<const unsigned char *>(g_town_cam.camera) + from, sizeof(CCameraFollow) - from);
     }
 
-    // coop-six6: every seat's town body (players 3-6), as this taker has it. DC_COOP_MUTATE=seat_side_own (twin): none, as before.
-    // (coop-stayer36b step 3: every body but the pair partner's: player 2's slot 1 too when another player is the partner)
-    for (int slot = partner == 2 ? 2 : 1; slot < coop::kMaxPlayers && !Mutated("seat_side_own"); slot++) { // pair: player 2's slot 1 is the pair's when it is the partner
-        const TownWalker &seat = g_towns[slot];
-
-        if (slot == coop::BodySlotOf(partner) || seat.loaded < 0 || seat.body == nullptr || seat.body->frame == nullptr) {
-            continue;
-        }
-        TownSync::Seat &out = g_town_sync.seats[slot];
-        sceVu0FVECTOR   rotation;
-
-        seat.body->frame->GetRotation(rotation);
-        out.set = 1;
-        out.indoor = seat.indoor ? 1 : 0;
-        out.marker = seat.marker;
-        out.marker_hold = seat.marker_hold;
-        out.motion = seat.motion;
-        out.yaw = rotation[1];
-        out.stood = seat.stood ? 1 : 0; // coop-walls6b
-        out.visible = seat.visible ? 1 : 0;
-        std::memcpy(out.pos, seat.pos, sizeof out.pos);
-        std::memcpy(out.velocity, seat.velocity, sizeof out.velocity);
+    for (const coop::PlayerNum p : coop::Joiners()) {
+        SeatTake(g_towns[p.slot()], g_town_sync.seats[p.slot()]);
     }
-
-    if (EdInteriorFlag != 0) { // coop-houseenter
-        g_town_sync.indoor_set = 1;
-        g_town_sync.indoor_was = BodyIndoors() ? 1 : 0;
-        g_town_sync.indoor_marker = CurTown().marker;
-        g_town_sync.indoor_marker_hold = CurTown().marker_hold;
-    }
-
-    if (Mutated("town_place_own") || CurTown().loaded < 0 || CurTown().body == nullptr || CurTown().body->frame == nullptr) {
-        return;
-    }
-
-    sceVu0FVECTOR rotation;
-
-    CurTown().body->frame->GetRotation(rotation);
-    sceVu0CopyVector(g_town_sync.pos, CurTown().pos);
-    sceVu0CopyVector(g_town_sync.velocity, CurTown().velocity);
-    sceVu0CopyVector(g_town_sync.ground, CurTown().ground);
-    g_town_sync.yaw = rotation[1];
-    g_town_sync.airborne = CurTown().airborne;
-    g_town_sync.has_ground = CurTown().has_ground ? 1 : 0;
-    g_town_sync.high_camera = CurTown().high_camera ? 1 : 0;
-    g_town_sync.motion = CurTown().motion;
-    g_town_sync.set = 1;
-    g_town_sync.visible = CurTown().visible ? 1 : 0;
 }
 
 bool CoopTownPreJoinHere(float *toan, float *yaw) {
@@ -16398,8 +16416,8 @@ void CoopTownSyncApply() {
     if (Mutated("town_place_own")) {
         return;
     }
-
-    CurTown().stood = g_town_sync.stood != 0; // coop-nopush: her wall in his walk, the sender's
+    const int             pair_slot = coop::CurSlot();
+    const TownSync::Seat &hers = g_town_sync.seats[pair_slot];
 
     // coop-localfix2: player 1's copy taking her state for her merge (it had no partner in town as it arrived): her model
     // loaded first, so her place goes onto it (and CoopTownSnapshotApplied loads it again over the new texture table).
@@ -16418,9 +16436,9 @@ void CoopTownSyncApply() {
     // Only a file that showed her, with co-op on: a single-player town file (town-single, co-op off) carries her place too
     // (the take loads her, unshown), and loading her there drew her in a game with none (f-interp-parts, d-solo-town: saved
     // DIFFERENT, train 52 45d20b26). DC_COOP_MUTATE=file_partner_any (twin): any file with her place, as 45d20b26 did.
-    g_join_place = g_town_sync.set != 0 && CurTown().loaded < 0 && !NetplayStayerMerge() && !Mutated("join_place_late");
+    g_join_place = hers.set != 0 && CurTown().loaded < 0 && !NetplayStayerMerge() && !Mutated("join_place_late");
     g_join_place_slot = coop::CurSlot();
-    g_join_yaw = g_town_sync.yaw;
+    g_join_yaw = hers.yaw;
     // coop-train52 (p-p2-absent-town: a host alone loads town-both, saved with her shown and counted): an online copy with no
     // partner linked has no player 2 whatever the file says (coop-p2absent's rule), so the file neither loads her nor gives
     // back its presence latch; she comes with the join. DC_COOP_MUTATE=file_partner_alone (twin, p-p2-absent-town~filealone):
@@ -16428,9 +16446,9 @@ void CoopTownSyncApply() {
     const bool file_alone = NetplayStateFileApplying() && NetplayConfigured() && !NetplayPartnerLinked() && !NetplayStayerMerge() &&
                             !Mutated("file_partner_alone");
     g_file_load_due = g_join_place && NetplayStateFileApplying() && !file_alone && !Mutated("file_partner_late") &&
-                      ((Enabled() && g_town_sync.visible != 0) || Mutated("file_partner_any"));
+                      ((Enabled() && hers.visible != 0) || Mutated("file_partner_any"));
 
-    if (g_town_sync.set != 0 && CurTown().loaded < 0 && NetplayStayerMerge() && CoopWorldsHereFloor() == -1000 && SaveData != nullptr && pEditGround != nullptr) {
+    if (hers.set != 0 && CurTown().loaded < 0 && NetplayStayerMerge() && CoopWorldsHereFloor() == -1000 && SaveData != nullptr && pEditGround != nullptr) {
         g_reload_in_place = true;
         if (!TownLoad(TownBodyMember())) {
             CurTown().loaded = -1;
@@ -16472,122 +16490,9 @@ void CoopTownSyncApply() {
         }
     }
 
-    // coop-six6: every seat's town body (players 3-6) as the taker had it, its side of the door with it, so a seat in a room is not placed again
-    // on this copy alone (SeatPlaceRound on its own tick). DC_COOP_MUTATE=seat_side_own (twin): each copy its own, as before.
-    // (coop-stayer36b step 3: every body but the pair partner's, player 2's slot 1 too when another is the partner; one the taker had none of
-    // is not shown here either: player 2's own copy joining a group whose partner was player 3 had its own body shown from before its join,
-    // the group's copies none: its replay parted at stage 2 on the set's tick)
-    const int sync_partner = g_town_sync.partner >= 2 && g_town_sync.partner <= coop::kMaxPlayers ? g_town_sync.partner : 2; // pair: a set of before step 3: player 2's
-    for (int slot = sync_partner == 2 ? 2 : 1; slot < coop::kMaxPlayers && !Mutated("seat_side_own"); slot++) { // pair: (the take's)
-        const TownSync::Seat &in = g_town_sync.seats[slot];
-        TownWalker           &seat = g_towns[slot];
-
-        if (slot == coop::BodySlotOf(sync_partner)) { // (coop-stayer36b step 3: the pair partner's body is the fields above)
-            continue;
-        }
-        if (in.set == 0) {
-            // coop-midjoin (same rules: player 2's town partner put away below): the host had no body for this seat, so none here either: a joiner
-            // from another PC loaded in apart, played its own body (player 4) there, and kept it through the state set; at J its member's load was a
-            // reload that kept its own place, where the group's copies made a first load beside Toan (OUT OF SYNC once it walked). Its next load
-            // is a first load on every copy. DC_COOP_MUTATE=seat_none_kept (twin): kept, as before.
-            if ((seat.loaded >= 0 || seat.visible) && !Mutated("seat_none_kept")) {
-                std::fprintf(stderr, "seats: player %d's town body put away for the host's state set (it had none) at link tick %lld\n", slot + 1,
-                             (long long) NetplayLinkTick());
-                seat.loaded = -1;
-                seat.visible = false;
-                seat.stood = false;
-                seat.place_given = false;
-            }
-            continue;
-        }
-        seat.visible = in.visible != 0;
-        seat.indoor = in.indoor != 0;
-        seat.marker = in.marker;
-        seat.marker_hold = in.marker_hold;
-        seat.motion = in.motion;
-        if (!Mutated("seat_stood_own")) {
-            seat.stood = in.stood != 0; // coop-walls6b
-        }
-        std::memcpy(seat.pos, in.pos, sizeof seat.pos);
-        std::memcpy(seat.velocity, in.velocity, sizeof seat.velocity);
-        if (seat.body != nullptr && seat.body->frame != nullptr) {
-            seat.body->frame->SetPosition(seat.pos);
-            seat.body->frame->SetRotation(0.0f, in.yaw, 0.0f);
-            seat.body->SetPosition(seat.pos);
-            seat.body->SetRotation(0.0f, in.yaw, 0.0f);
-        }
-        seat.place_given = seat.loaded < 0; // coop-walls6b: its first load here keeps this place (TownLoad); a body loaded already stays put
-        seat.given_yaw = in.yaw;
-        std::fprintf(stderr, "seats: player %d's town body as the state set has it: %s at (%.1f %.1f %.1f) at link tick %lld\n", slot + 1,
-                     seat.indoor ? "in the room" : "outdoors", seat.pos[0], seat.pos[1], seat.pos[2], (long long) NetplayLinkTick());
+    for (const coop::PlayerNum p : coop::Joiners()) {
+        SeatPut(p.slot(), g_town_sync.seats[p.slot()], p.slot() == pair_slot);
     }
-
-    // coop-houseenter: her merge in a room, by her state: her side of the room and her camera's marker as hers.
-    // coop-six6: and a copy of players 3-6 taking a join in a room: her body is another player's there, as the taker has it (it kept its own
-    // "outdoors", saw her cross the door and placed her again beside Toan: OUT OF SYNC). DC_COOP_MUTATE=seat_side_own (twin): as before.
-    // R3 S7b (Jep 11-28, test_six6's door-opener row red 1 run in ~10 since 11-26): every copy but the pair partner's own, player 2's too when
-    // another player is the partner: player 2 split outside before player 3 (the partner) went in, took the group's join in the room, kept
-    // player 3's body "outdoors" and placed it again round Toan on its copy alone. DC_COOP_MUTATE=pair_side_two_only (twin): copies of 3-6 only.
-    // sixlint: the link's star join (players past the pair join's player 2: netplay_link peers)
-    const bool pair_side_taken = coop::LinkPlayer().n() >= 3 || (coop::LinkPlayer().n() != sync_partner && !Mutated("pair_side_two_only"));
-    if (g_town_sync.indoor_set != 0 && (NetplayStayerMerge() || (pair_side_taken && !Mutated("seat_side_own")))) {
-        SetBodyIndoors(g_town_sync.indoor_was != 0);
-        CurTown().marker = g_town_sync.indoor_marker;
-        CurTown().marker_hold = g_town_sync.indoor_marker_hold;
-    } else if (g_town_sync.indoor_set == 0 && (NetplayStayerMerge() || (pair_side_taken && !Mutated("seat_side_own"))) &&
-               !Mutated("pair_side_outdoors_own")) {
-        // coop-pt4-replayapart (p2rot90's repro, 12-02: player 1 back into the group without him from the mayor's house, OUT OF SYNC at its J):
-        // taken outdoors, the pair partner's side is outdoors too (one zone, the taker's), and was never said: the taker's copy kept its own,
-        // "in the room" from its time inside, and its next step of her body saw her cross a door and placed her round Toan on that copy alone
-        // (SeatPlaceRound), off the cave door she was walking into. Players 3-6 carry their side every time (seats, above). DC_COOP_MUTATE=
-        // pair_side_outdoors_own (twin): kept, as before.
-        SetBodyIndoors(false);
-    }
-
-    // The host had no partner in town (she had not joined yet on its tick): none here either, so both load her on one tick
-    // and the town's own steps that ask whether she is shown (its walk under his pause or menu) agree. Her copy had her
-    // shown already and the town ran under his pause there alone, rolling the random state (Jep's 2026-10-26 retest, note
-    // 1: a reload right after the join).
-    if (g_town_sync.set == 0) {
-        if (CurTown().loaded >= 0 || CurTown().visible) {
-            std::printf("coop: her town partner put away for the host's state set (it had none)\n");
-        }
-        CurTown().loaded = -1;
-        CurTown().visible = false;
-        return;
-    }
-
-    // coop-pt4joinflow: and shown as the taker had it (its presence, CoopTownPlayerPresent; a seat's above). DC_COOP_MUTATE=present_by_body (twin):
-    // this copy's own, as before.
-    if (!Mutated("present_by_body")) {
-        CurTown().visible = g_town_sync.visible != 0;
-    }
-    sceVu0CopyVector(CurTown().pos, g_town_sync.pos);
-    sceVu0CopyVector(CurTown().velocity, g_town_sync.velocity);
-    sceVu0CopyVector(CurTown().ground, g_town_sync.ground);
-    CurTown().airborne = g_town_sync.airborne;
-    CurTown().has_ground = g_town_sync.has_ground != 0;
-    CurTown().high_camera = g_town_sync.high_camera != 0;
-
-    // coop-uiflash: her facing is the sender's, as her copy had her. DC_COOP_MUTATE=merge_face_his (twin of l-local-play's facing
-    // check): Toan's facing instead, so the copies part on it.
-    float yaw = g_town_sync.yaw;
-
-    if (Mutated("merge_face_his") && Chara != nullptr && Chara->frame != nullptr) {
-        sceVu0FVECTOR his;
-
-        Chara->frame->GetRotation(his);
-        yaw = his[1] + 1.0f;
-    }
-
-    if (CurTown().body != nullptr && CurTown().body->frame != nullptr) {
-        CurTown().body->frame->SetPosition(CurTown().pos);
-        CurTown().body->frame->SetRotation(0.0f, yaw, 0.0f);
-        CurTown().body->SetPosition(CurTown().pos);
-        CurTown().body->SetRotation(0.0f, yaw, 0.0f);
-    }
-
-    std::printf("coop: her town place from the host's state set at (%.0f %.0f %.0f)\n", CurTown().pos[0], CurTown().pos[1], CurTown().pos[2]);
 }
 
 // coop-twinfix (camjump's test hook): how far her town camera's eye stands from the distance its camera eases it to (its
