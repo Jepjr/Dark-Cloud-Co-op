@@ -1759,22 +1759,35 @@ bool StateSetApplyCore(const std::vector<unsigned char> &unpacked, std::string &
     // (x-town-stayermenu reads it: his menu open as she takes his set, her menu's globals stay hers)
     std::fprintf(stderr, "catchup: the state set holds %zu of the menu's %zu working globals; this copy's others across the apply: %08x before, %08x after\n",
                  menu_held, menu_total, menu_before, menu_after);
+    // coop-mainred4c (player 3's copy crashed as player 1 came back to town last): each body's own buffers back before the puts below: the town
+    // place's put loads the partner's town body (CoopTownSyncApply), and it loaded it into the sender's buffers, another process's memory.
+    // DC_NETPLAY_MUTATE=body_buffers_after_puts (twin): after them, as before.
+    const auto buffers_back = [&] {
+        for (int k = 0; k < coop::kMaxPlayers; k++) {
+            if (every || k == partner_slot) {
+                BodyBuffersPut(coop::g_bodies[k], own[k]);
+            }
+            if (k >= 2 && NetplaySeatPlays(coop::PlayerFromWire(k + 1))) { // (the 3+3 test reads it: each seat's buffers this copy's own after the set)
+                const bool kept = coop::g_bodies[k].pack == own[k].pack && coop::g_bodies[k].model == own[k].model && coop::g_bodies[k].chara == own[k].chara;
+
+                std::fprintf(stderr, "netplay: state set at tick %lld: player %d's body buffers %s\n", (long long) g_link.tick, k + 1,
+                             kept ? "this copy's own" : "the sender's");
+            }
+        }
+    };
+    const bool late = NetplayMutated("body_buffers_after_puts");
+
+    if (!late) {
+        buffers_back();
+    }
     coop::state::PutAfter(applied); // R2: each block's own put (the quests, dialog, cameras, town place, pause, Georama, script menu, talks)
     if (TestEnv("DC_NETPLAY_TEST_TICK_LINE") != nullptr) { // coop-houseexit (tests): as the take's line, on the copy that took it
         std::fprintf(stderr, "tickline: the state set's apply at tick %lld\n", (long long) g_link.tick);
         CoopTownCamTestLine(-2);
     }
 
-    for (int k = 0; k < coop::kMaxPlayers; k++) {
-        if (every || k == partner_slot) {
-            BodyBuffersPut(coop::g_bodies[k], own[k]);
-        }
-        if (k >= 2 && NetplaySeatPlays(coop::PlayerFromWire(k + 1))) { // (the 3+3 test reads it: each seat's buffers this copy's own after the set)
-            const bool kept = coop::g_bodies[k].pack == own[k].pack && coop::g_bodies[k].model == own[k].model && coop::g_bodies[k].chara == own[k].chara;
-
-            std::fprintf(stderr, "netplay: state set at tick %lld: player %d's body buffers %s\n", (long long) g_link.tick, k + 1,
-                         kept ? "this copy's own" : "the sender's");
-        }
+    if (late) {
+        buffers_back();
     }
     return applied;
 }

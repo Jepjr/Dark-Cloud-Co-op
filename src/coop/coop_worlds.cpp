@@ -3857,7 +3857,14 @@ void TakenIntoGroup() {
     for (int r = 0; r < kRegions; r++) {
         for (int i = 0; i < (int) g_sync.baseline[r].size(); i++) {
             auto     &base = g_sync.baseline[r][i];
+            // coop-mainred4c: and its player's own bag, which nobody there changes: that state had it as it was when the two last played together, so what it
+            // got apart since was gone till player 1 came back. DC_WORLDS_MUTATE=met_bag_lost (twin): as before.
+            const bool bag = OwnBagRegion(r) && !Mutated("met_bag_lost");
+
+            g_bag_player = bag ? Self() : 2;
             const int len = Read(r, i, now);
+
+            g_bag_player = 2;
             const int town = r == kGeoPart ? i / 130 : r == kGeoPlot ? i / 24 : -1;
 
             if (len == 0 || ((int) base.size() == len && std::memcmp(now, base.data(), len) == 0)) {
@@ -3865,7 +3872,7 @@ void TakenIntoGroup() {
             }
             const Pending &mine = g_sync.mine[r][i];
 
-            if (!mine.live || (int) base.size() != len || OwnBagRegion(r) || r <= kStorageAttach || (mine.from_empty && !SlotEmpty(r, now, len))) {
+            if ((int) base.size() != len || (!bag && (!mine.live || OwnBagRegion(r) || r <= kStorageAttach || (mine.from_empty && !SlotEmpty(r, now, len))))) {
                 if (town >= 0) {
                     geo_theirs[town] = true; // (a packed list: theirs whole)
                 }
