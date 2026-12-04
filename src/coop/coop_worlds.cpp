@@ -139,6 +139,7 @@ extern CRunScript EdEventScript; // editloop3.cpp (coop-arrivalwait: the town ev
 static int PlaysMember(int player); // coop-notoan (global, below CoopWorldsHideDungeonPlayer)
 
 extern bool g_become_due; // coop-p2entry (below): her member at the floor's next tick of play, apart
+static void StayNoteBody(); // coop-walkinred (CoopWorldsStayOnFloor's neighbours)
 bool CoopWorldsPartSceneAlone(); // coop-windmill (CoopWorldsTakeInterior's neighbours)
 static void PartSceneLatch(int player, int event_no, bool fade); // coop-storygaps (below, by CoopWorldsPartSceneHeld)
 
@@ -568,6 +569,7 @@ struct State {
     // coop-apartsync: apart because the link dropped while together (not a split), and since when this copy has heard a
     // Hello from the other with no word of its own apart play (a copy that came back new, not one that played on).
     bool                                  dropped = false;
+    bool                                  become_stood = false; // coop-walkinred: the host lost on a floor: g_become_due's change is where this copy's own body stood (a floor's start ends it)
     std::chrono::steady_clock::time_point fresh_wait_since{};
     // coop-hostquit: apart with the link down, this copy's ticks of play since it last heard the other copy (a presence or its
     // keepalive's word); past kGoneTicks (and kGoneMs) the other is gone, as a drop of the link says (CoopWorldsPeerGone).
@@ -2150,6 +2152,13 @@ void DropApart() {
     Zone here = Here();
 
     Describe(here, where, sizeof where);
+    // coop-walkinred: while still together (apart, its player is the game's and its record no body). Its player the game's already (its own
+    // floor's opening scene, joined): it stands where it is.
+    const bool body = mode == GAME_MODE_DUNGEON && JoinerSide() && coop::PlayerFromWire(coop::ResidentPlayer()) != coop::LinkedAs();
+
+    if (body) {
+        StayNoteBody();
+    }
     g_state.apart = true;
     g_state.dropped = true;
     g_state.fresh_wait_since = {};
@@ -2173,8 +2182,11 @@ void DropApart() {
     // rule, she is never Toan unless she picks him): together, her copy's game player was his Toan and she the partner; on a
     // floor her copy plays on as her own member, as on any floor she comes onto apart (g_become_due: the floor's next tick of
     // play). DC_WORLDS_MUTATE=no_become (twin): Toan, as before.
+    // coop-walkinred: and where its own body stood, with its own camera, as at a floor's split (CoopWorldsStayOnFloor): the change alone
+    // left the player where the host's stood. DC_WORLDS_MUTATE=drop_at_hosts_place (twin): there, as before.
     if (mode == GAME_MODE_DUNGEON && JoinerSide()) {
         g_become_due = true;
+        g_state.become_stood = body && !Mutated("drop_at_hosts_place");
     }
     std::snprintf(line, sizeof line, "the link dropped at tick %lld %s: apart in place (this copy, player %d, plays on; each copy's play goes to the other)",
                   (long long) g_state.tick, where, Self());
@@ -8051,8 +8063,14 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
     // coop-apartsync: a drop of the lockstep (not a split, not the other player's Leave, not a merge that did not hold) in a
     // town or dungeon: apart in place (DropApart).
     // The link itself down (NetplayLinkUp): a resync under way (a load's, an OUT OF SYNC's) holds the ticks with the link up.
-    if (was_up && was_linked && !up && !NetplayLinkUp() && !g_state.apart && !g_state.merge_pending && MyRole() != LinkRole::None && !NetplayPeerQuit() &&
-        (mode == GAME_MODE_EDIT || mode == GAME_MODE_DUNGEON) && !Mutated("no_drop_apart")) {
+    // coop-walkinred: the host's game closing (its Leave) is the same loss to a joiner's copy (players 2-6): without this it went on as the
+    // host's player, at the host's place, with the host's bag. A merge just made is held by then (the Leave, below): no reason to wait.
+    // DC_WORLDS_MUTATE=close_keeps_hosts_player (twin): the Leave left out, as before.
+    const bool host_closed = JoinerSide() && NetplayPeerClosed() && !Mutated("close_keeps_hosts_player");
+
+    if (was_up && was_linked && !up && !NetplayLinkUp() && !g_state.apart && MyRole() != LinkRole::None &&
+        (host_closed || (!g_state.merge_pending && !NetplayPeerQuit())) && (mode == GAME_MODE_EDIT || mode == GAME_MODE_DUNGEON) &&
+        !Mutated("no_drop_apart")) {
         DropApart();
     }
 
@@ -10685,6 +10703,18 @@ bool CoopWorldsStayKeepsBody() {
 }
 
 static void StayOnFloorNow(int chara, const float *at, bool placed);
+static void StayFrom(int chara, const float *pos, bool placed);
+
+// coop-walkinred: the link lost beside the host (DropApart, at once): this copy's own body, its member and where it stands, for the stay
+// at the floor's next tick of play (StayOnFloorNow: a member change runs in play, and a drop can come inside a scene).
+static void StayNoteBody() {
+    coop::BodyScope body(coop::LinkedAs().get().slot());
+
+    g_stay = StayDeferred{};
+    g_stay.chara = coop::CurBody().loaded_chara;
+    g_stay.placed = coop::CurBody().chara != nullptr && g_stay.chara >= 0 && g_stay.chara < 6;
+    sceVu0CopyVector(g_stay.pos, coop::CurBody().pos);
+}
 
 void CoopWorldsStayOnFloor() {
     // coop-dungeonp2: player 1's copy staying (player 2 escaped): Toan stays where he is, her partner gone from it.
@@ -10714,13 +10744,17 @@ void CoopWorldsStayOnFloor() {
     float pos[4] = {coop::CurBody().pos[0], coop::CurBody().pos[1], coop::CurBody().pos[2], 1.0f};
     bool  placed = coop::CurBody().chara != nullptr && chara >= 0 && chara < 6;
 
+    StayFrom(chara, pos, placed);
+}
+
+static void StayFrom(int chara, const float *pos, bool placed) {
     // (coop-menulocal: a local menu too, which FullMenuOwner, the lockstep menu's, never names; q-p2-quickslot reads the line)
     const int menu = coop::FullMenuOwner() != 0 ? coop::FullMenuOwner() : coop::FullMenuOpenFor(1) ? 1 : coop::FullMenuOpenFor(2) ? 2 : 0;
     const bool keep = coop::FullMenuRunsLocalFor(Self()) && !Mutated("stay_menu_ends");
 
     coop::FullMenuEndForSplit(keep); // the leaver's menu, still open here, ends (her own stays: option A); the pad leaves its stick mode
     std::fprintf(stderr, "worlds: staying: partner chara %d loaded %d, player chara %d, menu open %d\n", chara,
-                 (int) (coop::CurBody().chara != nullptr), (int) UserStatus->cur_chara, menu);
+                 (int) placed, (int) UserStatus->cur_chara, menu);
     std::fflush(stderr);
     if (keep) {
         g_stay = StayDeferred{true, chara, placed, {pos[0], pos[1], pos[2], 1.0f}, (long long) g_state.tick};
@@ -20454,6 +20488,7 @@ void CoopWorldsFloorStarted() {
         g_floor_entrance.yaw = rotation[1];
     }
     g_become_due = true;
+    g_state.become_stood = false;
     g_floor_played = false;
     g_entry_hide = true;
     coop::MemberFloorStarted(); // coop-swapcombo (A): player 1's kept member at the floor's first tick of play
@@ -20832,6 +20867,15 @@ void CoopWorldsSimTick() {
     // coop-p2entry: player 2's copy alone on a floor plays her own member, wherever it came from (her way in from town
     // loads the floor with the game's player, Toan: Jep's 2026-10-25 playtest, "P2 joined B1 as Toan instead of Xiao").
     // Once each floor, at its first tick of play, where the floor put the player. DC_WORLDS_MUTATE=no_become (twin): Toan.
+    if (g_become_due && g_state.become_stood && ApartFromHost() && UserStatus != nullptr && CharaFrame != nullptr) {
+        g_become_due = g_state.become_stood = false;
+        {
+            coop::BodyScope body(coop::LinkedAs().get().slot());
+
+            StayFrom(g_stay.chara, g_stay.pos, g_stay.placed);
+        }
+        return; // the change runs first
+    }
     if (g_become_due && ApartFromHost() && UserStatus != nullptr && CharaFrame != nullptr) {
         g_become_due = false;
 

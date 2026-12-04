@@ -427,6 +427,9 @@ void NetplayGoApart(const char *why, int mover = 0);
 // coop-apartsync: the other copy said it was quitting (its Leave), since the link last began: a link that went down without
 // it is a drop (the network, or the other copy stopped answering), not a player leaving.
 bool NetplayPeerQuit();
+// coop-walkinred: so, and the session goes on here: its game closed, not the host's Quit Game or ending (those take this copy to its
+// title or its own ending save screen).
+bool NetplayPeerClosed();
 // coop-hostquit (coop_worlds.cpp): apart, another copy's leaving heard (ended: the host's Quit Game, the session over for every
 // player: this copy goes to the title as a linked copy does on its quit's tick); or that player gone (its own quit, its game
 // closed, or no answer to the check-in and its connection closed): "<name> has left" and this copy plays on alone, as a dropped

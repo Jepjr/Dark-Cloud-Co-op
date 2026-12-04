@@ -5181,6 +5181,10 @@ bool NetplayPeerQuit() {
     return LinkPeer().peer_left;
 }
 
+bool NetplayPeerClosed() {
+    return LinkPeer().peer_left && !LinkPeer().peer_ended && !LinkPeer().peer_ending;
+}
+
 // coop-quittitle: netplay.hpp.
 bool NetplaySessionOpen() {
     return g_link.started && Settings().netplay != 0;
