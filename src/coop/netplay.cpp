@@ -918,6 +918,19 @@ void SayLeaving(std::int64_t apart_at, bool ended, bool ending) {
     for (int i = 0; i < 3; i++) {
         LinkSend(&leave, sizeof leave);
     }
+    // coop-walkinred: the host's game closing is every joiner's word, not its pair partner's alone: players 3-6 stood frozen, waiting for his
+    // pads, till their own drop detection. (A split, apart_at, is its pair's.) DC_NETPLAY_MUTATE=close_told_one (twin): one told, as before.
+    if (apart_at < 0 && g_link.player.host() && !NetplayMutated("close_told_one")) {
+        for (int k = 1; k < kNetSocketPeers; k++) {
+            if (g_link.peers[k].player.has() && g_link.peers[k].peer_hello_got) {
+                PeerScope scope(k);
+
+                for (int i = 0; i < 3; i++) {
+                    LinkSend(&leave, sizeof leave);
+                }
+            }
+        }
+    }
     g_link.told_session = g_link.session;
 
     // sixlint: the link's other end (a link joins two copies)

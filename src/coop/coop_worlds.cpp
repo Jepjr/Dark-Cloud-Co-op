@@ -2154,7 +2154,7 @@ void DropApart() {
     Describe(here, where, sizeof where);
     // coop-walkinred: while still together (apart, its player is the game's and its record no body). Its player the game's already (its own
     // floor's opening scene, joined): it stands where it is.
-    const bool body = mode == GAME_MODE_DUNGEON && JoinerSide() && coop::PlayerFromWire(coop::ResidentPlayer()) != coop::LinkedAs();
+    const bool body = mode == GAME_MODE_DUNGEON && JoinerSide() && coop::ResidentPlayer() != Self();
 
     if (body) {
         StayNoteBody();
