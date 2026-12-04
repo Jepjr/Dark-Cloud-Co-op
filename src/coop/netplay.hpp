@@ -61,7 +61,7 @@ bool NetplayLeadsGroup();
 // same tick, the host saying it too). False: the split goes apart as for two players.
 bool NetplayStarLeaverOut(coop::MaybePlayer leaver);
 bool NetplayStarHostLeaves(); // coop-six wave 4 (the host-less group, H1)
-bool NetplayPairStar();       // onepath S7d: DC_NETPLAY_PAIR_STAR=1 (default off): a split never takes the link down
+bool NetplayPairStar();       // onepath S7d: DC_NETPLAY_PAIR_STAR (default on, 0 off): a split never takes the link down
 void NetplayPairLead(coop::PlayerNum member); // coop-zonegroups: the host apart: a player of the group his pair layer talks with
 std::uint8_t NetplayZoneGroups(); // coop-zonegroups: the host: every player in a group without him
 bool NetplayHostRelaysOnly(); // coop-six wave 4 (the host-less group, H1)

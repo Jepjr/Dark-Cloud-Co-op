@@ -4134,13 +4134,13 @@ bool NetplayStarLeaverOut(coop::MaybePlayer leaver) {
     return true;
 }
 
-// onepath S7d: DC_NETPLAY_PAIR_STAR=1 (default off): how a group of two or more without player 1 and player 1 come together. A player alone plays
+// onepath S7d: DC_NETPLAY_PAIR_STAR (default on, 0 off): how a group of two or more without player 1 and player 1 come together. A player alone plays
 // on as a copy apart, its link closed, players 1 to 6 alike, with the switch on or off.
 bool NetplayPairStar() {
     static const bool on = [] {
         const char *v = std::getenv("DC_NETPLAY_PAIR_STAR");
 
-        return v != nullptr && v[0] == '1';
+        return v == nullptr || v[0] != '0';
     }();
 
     return on;
