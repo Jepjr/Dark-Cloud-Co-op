@@ -137,7 +137,7 @@ InputPadState Pad(int player) {
 // coop-doorfix (Jep's 2026-10-30 Local playtest: P2 apart could not open her picker at the cave door): the port a player's
 // picker steps on: apart in a town this copy's player walks as the game's own, on port 0; together each on their own.
 int KeyPickPort(int player) {
-    return mode == kTownMode && CoopWorldsApart() && !Mutated("cavepick_linked_only") && !Mutated("cavedoor_off") ? 0 : player - 1;
+    return mode == kTownMode && CoopWorldsPairApart() && !Mutated("cavepick_linked_only") && !Mutated("cavedoor_off") ? 0 : player - 1;
 }
 
 // Its pad (apart, with the test's presses of her copy apart, DC_WORLDS_TEST_APART_PRESS_P2: 0 otherwise).

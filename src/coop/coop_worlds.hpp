@@ -39,11 +39,13 @@ bool CoopWorldsStarReceive(int player, std::uint32_t magic, const void *data, in
 void CoopWorldsStarBackNow(int player); // coop-six wave 4 (4g): the host: player p comes back: its characters as it played them apart
 bool CoopWorldsStarStand(int player, float *pos, float *yaw, bool *indoor); // coop-six6 (4h, N8): its own copy's place, by its presence
 bool CoopWorldsStarThereFirst(int player); // coop-stayer36: the host: player p apart was in its group's zone before the group came
+bool CoopWorldsStarPeerFirst(coop::PlayerNum player); // (the same, the host alone)
 bool CoopWorldsPairElsewhereStarHere(int player); // coop-stayer36b (R2): peer 0 elsewhere, player p apart last heard here
 void CoopWorldsPairRowFrom(int player);          // coop-stayer36b (R2): player p takes the link's own peer
 bool CoopWorldsStarBackReady(int player); // coop-six wave 4 (4g): the host: player p apart is back in its group's zone, ready
 void CoopWorldsHostlessTradeSend(int step, int offer, int wanted, int asker); // coop-six wave 4 (the host-less group, b1)
 bool CoopWorldsHostlessReceive(std::uint32_t magic, const void *data, int size); // coop-six wave 4 (the host-less group, H5)
+void CoopWorldsGroupMet(); // coop-zonegroups
 bool CoopWorldsHostBackReady(); // coop-six wave 4 (the host-less group, H5)
 bool CoopWorldsGroupBackReady();                 // onepath H6: the host there first, its host-less group arrived and ready
 void CoopWorldsGroupBackServed(std::int64_t tick); // onepath H6: the host serves it back: its worlds together, the one that stayed
@@ -221,6 +223,10 @@ void CoopWorldsInteriorStarted();
 // A building's number (its name, as a zone keeps it).
 int CoopWorldsInteriorId(const char *name);
 
+// coop-zonegroups: the place this copy's player is in, as one number to compare with a later one: the town and its building (its door
+// opening counts as in it), or the dungeon, floor and half. A floor change held for a merge is still its floor (unlike the zone's -1).
+std::int64_t CoopWorldsPlaceWord();
+
 // coop-joinfix: a resync taken inside building (its number and name): the town's load, then both back in on their first walk.
 void CoopWorldsResyncReenter(int building, const char *name);
 
@@ -313,8 +319,12 @@ bool CoopWorldsHoldFloorChange(int script_no);
 // (true: the event is not offered); else at GAME_TASK_SCRIPT_START (true: the task is play again, the script not run).
 bool CoopWorldsHoldStandInStory(int script_no, bool marker);
 
-// Whether the copies are apart: the partner is then on neither copy (not stepped, drawn or targeted).
-bool CoopWorldsApart();
+// Apart (Jep's one rule, players 1 to 6): not in my group, whether or not the link is up. My group is the players of this lockstep at this tick,
+// alike on every copy of it and in a joiner's replay of it.
+bool CoopWorldsApartFrom(coop::PlayerNum player); // that player is in the game and not in my group
+bool CoopWorldsApart();                           // nobody else is in my group: every other player is apart (on neither copy: not stepped, drawn or targeted)
+// Whom this copy's game holds, not who is in my group: its game is its own player's alone (its globals, pads and bodies), no lockstep beside it.
+bool CoopWorldsPairApart();
 // Ticks since this copy's split by its own clock (60 a second), -1 not apart: the link's tick stops at the split.
 long long CoopWorldsApartTicks();
 // coop-swapcombo: a trade across zones' step to the other copy (a progress record, resent until acknowledged; coop_prompt's apart
@@ -546,7 +556,6 @@ int CoopWorldsSceneJoining();
 // entrance at its spot after the merge), 0 neither. CoopWorldsSceneJoinIsWalkIn: the scene join latched is that window's.
 int  CoopWorldsWalkInRole();
 int  CoopWorldsWalkInGap(); // coop-entrance2 rule 3: a walker's ticks after the lead's walk-in began, -1 none
-int  CoopWorldsWalkerGap(int player); // onepath S7d D2a: this copy the lead, player its window's walker (its presence): its gap, else -1
 bool CoopWorldsSceneJoinIsWalkIn();
 bool CoopWorldsWalkJoinLatched(); // coop-entrance2: the same, read without latching
 
@@ -714,8 +723,6 @@ int CoopWorldsStoryTaker();
 // player, NetplayGroupResident), since the tick it took them (every copy of the group on one tick; in the state set), else 0. The game's pad is
 // that player's (NetplayRoute) and its own body is neither stepped nor drawn.
 int CoopWorldsGroupResident();
-// onepath S7d D2a: player 1 taken back into a group inside its leader's floor scene, the scene's handover still to come (GroupResidentTick).
-bool CoopWorldsGroupHandoverDue();
 // coop-rc2: true while the copies swap roles (FloorRolesSwap, a story event's role): ChangePlayer then records no member.
 bool CoopWorldsRolesSwapping();
 // swapduel: DunMoveChara's marker check (recipe 0036): the walk-in story marker that needs Toan another player on the floor

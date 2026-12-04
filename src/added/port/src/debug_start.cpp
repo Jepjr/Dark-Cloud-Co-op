@@ -183,7 +183,7 @@ void DebugStartOnResync() {
     // coop-debugsolo (v0.2.1, debug mode on, one player alone): a copy's own restart (NetplayGoToFloor/-Town: a lone player's gate
     // to the floor menu goes this way too) is no resync, and arming it sent that player back onto the floor the gate left, never
     // to the floor menu: the dungeon could not be gone down. DC_DEBUG_START_MUTATE=own_restart (twin): armed, as before.
-    g_resync_pending = !DebugStartMutated("menu") && (!CoopWorldsApart() || DebugStartMutated("merge_floor")) &&
+    g_resync_pending = !DebugStartMutated("menu") && (!CoopWorldsPairApart() || DebugStartMutated("merge_floor")) &&
                        (!NetplayRestartWasOwn() || DebugStartMutated("own_restart"));
     g_resync_floor = -1;
 }

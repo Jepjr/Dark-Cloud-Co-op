@@ -64,7 +64,7 @@ bool CatchupArmed() {
     // coop-snapshot: a copy just gone apart (coop-worlds: it took a floor's gate alone) is not listening again until its
     // new place, yet the floor it lands on must be a checkpoint, so player 2 can join him there (the parked
     // coop-dungeonp2-follow found this). DC_NETPLAY_MUTATE=no_apart_checkpoint (twin) keeps the old rule.
-    const bool apart = CoopWorldsApart() && !NetplayMutated("no_apart_checkpoint");
+    const bool apart = CoopWorldsPairApart() && !NetplayMutated("no_apart_checkpoint");
 
     return Catchup() && !replaying && !g_link.up && (g_link.listening || apart) && !g_link.dead;
 }
@@ -709,14 +709,14 @@ namespace {
 
 void EnterLockstep(std::int64_t join) {
     // coop-pilotfix (CompareChecksum): a catch-up that ends in a worlds merge leaves J and J+1 out of the compare.
-    // coop-p2tick (l-lobby-join-card OUT OF SYNC at tick 60, about 1 lobby join in 15): each copy went by its own CoopWorldsApart(),
+    // coop-p2tick (l-lobby-join-card OUT OF SYNC at tick 60, about 1 lobby join in 15): each copy went by its own CoopWorldsPairApart(),
     // and a lobby joiner, reset to together for the host's state, compared J while the host (apart) left it out: a J on a
     // checksum tick read his unmerged sum against hers. Both copies now go by the sender's word with the last blob
     // (g_catch.join_merge). DC_NETPLAY_MUTATE=join_skip_own (twin): each copy by its own, as before.
-    const bool merge = NetplayMutated("join_skip_own") ? CoopWorldsApart() : g_catch.join_merge;
+    const bool merge = NetplayMutated("join_skip_own") ? CoopWorldsPairApart() : g_catch.join_merge;
     g_link.joined_at = merge || g_link.joined_at == join ? join : -1; // (the host-less group's J kept: H5)
     std::fprintf(stderr, "netplay: the lockstep from tick %lld %s (the sender's word %d, this copy apart %d)\n", (long long) join,
-                 merge ? "ends in a worlds merge: J and J+1 not compared" : "compares from J", g_catch.join_merge ? 1 : 0, CoopWorldsApart() ? 1 : 0);
+                 merge ? "ends in a worlds merge: J and J+1 not compared" : "compares from J", g_catch.join_merge ? 1 : 0, CoopWorldsPairApart() ? 1 : 0);
     // WS5: his dozen lines here to the merge go out as one write, two ticks on: a test copy's log file beside a full PC costs
     // some 10 ms a line on this thread, in the first ticks whose pads she waits on. DC_NETPLAY_MUTATE=lockstep_lines (twin): line by line.
     if (TakesState() && !NetplayMutated("lockstep_lines")) {
@@ -827,14 +827,15 @@ void EnterLockstep(std::int64_t join) {
     // with the last blob and no word heard meanwhile is merged (coop-joinnext, coop-join120, coop-desync33: each a word lost that way).
     if (TakesState() && g_catch.star_join && g_catch.star_join_at >= 0) {
         const std::int64_t live = std::max<std::int64_t>(g_link.live_from[g_link.player.get().slot()], join + g_link.delay);
-        const std::uint8_t hostless_back = g_link.hostless;
+        const std::uint8_t hostless_back = HostlessGroupOf(g_link.source); // (coop-zonegroups: the group whose state it took; others go on)
 
         // (coop-six wave 4, the host-less group H5: the host taking its group's state ends the group here (its copy set set at once, no
         // copies_next): its own again, comparing every member's sum; J and J + 1 not compared, its worlds merge at J + 1)
-        if (g_link.player.host() && g_link.hostless != 0) {
+        if (g_link.player.host() && hostless_back != 0) {
             std::fprintf(stderr, "netplay: star: tick %lld: this copy (player 1) is back in the lockstep: the host-less group (%02x) ends\n", (long long) join,
-                         (unsigned) g_link.hostless);
-            g_link.hostless = 0;
+                         (unsigned) hostless_back);
+            g_link.hostless &= (std::uint8_t) ~hostless_back;
+            g_link.star_left |= g_link.hostless; // (coop-zonegroups: the groups going on: apart from his lockstep, as it has company now)
             g_link.source = coop::kHost;
             if (!NetplayMutated("hostless_join_compared")) {
                 g_link.joined_at = join;
@@ -854,6 +855,10 @@ void EnterLockstep(std::int64_t join) {
         g_link.newest = NetplayMutated("star_join_second") ? live - 1 : join + g_link.delay - 1;
         std::fprintf(stderr, "netplay: star: this copy (player %d) joins the group's lockstep at tick %lld by catch-up: the copies %02x, its own pads from tick %lld\n",
                      g_link.player.n(), (long long) join, (unsigned) MembersNow(), (long long) live);
+        // (coop-zonegroups: served into a group player 1 is not in, its datagrams passed on by his copy: that group's from here)
+        if (!g_link.player.host() && (MembersNow() & CopyBit(coop::kHost)) == 0) {
+            HostlessFromHere("a joiner in a group without player 1");
+        }
         if ((MembersNow() & CopyBit(g_link.player)) == 0) {
             std::fprintf(stderr, "netplay: members: this copy (player %d) is not in the set at its J %lld (%02x): its join's command never came in its replay\n",
                          g_link.player.n(), (long long) join, (unsigned) MembersNow());
@@ -869,8 +874,11 @@ void EnterLockstep(std::int64_t join) {
         // R1 step 7 (Jep 11-26): a pair's catch-up: no lockstep S..J (an empty set from the sender's catch-up start, Begin, and the taker's
         // first piece, CatchReceiveChunk), both copies from J, on both copies at the tick.
         // (R1 11-27: the set's how says a pair's catch-up's J, by a snapshot if one was taken or applied: agreed on both, a part of the sum)
-        CopiesSet(g_link.catch_copies != 0 ? g_link.catch_copies : MembersNow(), join,
+        CopiesSet(g_link.meet_copies != 0 ? g_link.meet_copies : g_link.catch_copies != 0 ? g_link.catch_copies : MembersNow(), join,
                   kHowPair | (g_snap.taken || g_snap.applied ? kHowSnap : 0)); // (the link's own set, Begin's)
+        if (g_link.meet_copies != 0) {
+            HostlessFromHere("two players met, player 1 elsewhere"); // coop-zonegroups
+        }
         std::fprintf(stderr, "netplay: members: the pair's lockstep from tick %lld: the copies %02x\n", (long long) join, (unsigned) MembersNow());
     }
     g_link.last_input = g_link.player == g_link.stayer ? g_link.stayer_pad : Neutral(); // (a delay that grows on J repeats it)
@@ -892,12 +900,13 @@ void EnterLockstep(std::int64_t join) {
     // copy never recorded or took a place checkpoint again, so her next merge on his state (she out of the mayor's house to
     // him outside, l-local-play -HerHouseOut) was a resync that reloaded both copies. DC_NETPLAY_MUTATE=host_keeps_replay
     // (twin): kept, as before.
-    if (g_link.player.host() && g_solo.replay && !NetplayMutated("host_keeps_replay")) {
+    if ((g_link.player.host() || g_link.meet_copies != 0) && g_solo.replay && !NetplayMutated("host_keeps_replay")) {
         g_solo = Solo{};
         std::fprintf(stderr, "catchup: the host's replay of her state is spent at tick %lld\n", (long long) join);
     }
 
     g_catch.active = false;
+    g_link.meet_copies = 0;
     g_catch.join_tick = join;
     g_test_epoch++;
     g_test_epoch_resyncs = g_link.resyncs;
@@ -1085,9 +1094,16 @@ bool CatchLost() {
     auto now = std::chrono::steady_clock::now();
     auto quiet = std::chrono::duration_cast<std::chrono::milliseconds>(now - std::max(g_catch.heard, LinkPeer().peer_busy_at)).count();
 
-    if ((!LinkPeer().peer_left || PlaysOnToSplit()) && quiet <= kLoadWaitMs) {
+    // (coop-zonegroups: a copy that died as another arrived: the arriver asks after it as every other wait does (LinkedCheckIn) and plays on alone.
+    // It stood behind its loading screen for kLoadWaitMs. DC_NETPLAY_MUTATE=catch_waits_silent (twin))
+    static LinkCheck check;
+    const long long  word = HeardQuietMs(std::max({g_catch.heard, LinkPeer().peer_busy_at, LinkPeer().word_at}), now);
+    const bool       gone = TakesState() && !LinkPeer().peer_left && !NetplayMutated("catch_waits_silent") && LinkedCheckIn(check, g_link.tick, word, kCheckInAfterMs);
+
+    if ((!LinkPeer().peer_left || PlaysOnToSplit()) && quiet <= kLoadWaitMs && !gone) {
         return false;
     }
+    check = LinkCheck{};
 
     // coop-joinreroute (Jep 12-01): a star join the host gave up (its leave from its group, StarJoinsRestartForHostLeave) is taken again under the
     // host's same session (his link never went down): this copy forgets that session as the one it last linked with, or the pieces of its join again
@@ -1319,6 +1335,17 @@ bool CatchHostTick() {
     Receive();
 
     if (CatchLost()) {
+        return false;
+    }
+    // coop-zonegroups: two apart merging, and the one whose state goes walks out of the place before the other holds it: the merge is off, each
+    // plays on where it is. The other was taken along out of the house it had just come into. DC_NETPLAY_MUTATE=merge_follows_source (twin)
+    // (by the place it was in as the link began, not the checkpoint's: a floor come to in its walk-in has the floor before's end for a checkpoint,
+    // so every merge there was off at once, again and again)
+    if (!g_catch.star_join && CoopWorldsApart() && LinkPeer().peer_hello.start_mode != kJoinAsks && g_snap.on && !g_snap.pads_begun && g_catch.place != -1 &&
+        CoopWorldsPlaceWord() != g_catch.place && !NetplayMutated("merge_follows_source")) {
+        LinkPeer().last_peer_session = 0; // (its next link is taken, as after any catch-up given up)
+        CloseGroupOver("this copy left the place they were to meet in");
+        g_catch.active = g_snap.on = g_snap.take_due = false;
         return false;
     }
 
@@ -2263,7 +2290,7 @@ void NetplayFloorBuilding() {
     // next-floor, about one run in twenty). Here, before the build, and never under a live floor (a resync's TakeState did
     // it first, which could leave a floor that went on a moment with its monsters' frames gone). DC_NETPLAY_MUTATE=
     // keep_monsters (twin): each copy keeps its own.
-    if (NowMonstorUnit != nullptr && (g_link.up || CoopWorldsApart()) && !NetplayMutated("keep_monsters")) {
+    if (NowMonstorUnit != nullptr && (g_link.up || CoopWorldsPairApart()) && !NetplayMutated("keep_monsters")) {
         std::memset((void *) NowMonstorUnit->monster, 0, sizeof NowMonstorUnit->monster);
         std::memset((void *) NowMonstorUnit->effect, 0, sizeof NowMonstorUnit->effect);
         std::memset((void *) NowMonstorUnit->effect2, 0, sizeof NowMonstorUnit->effect2);
@@ -2336,7 +2363,7 @@ void NetplayFloorBuilding() {
     g_floor_builds++; // coop-cutscenejoin (NetplayFloorBuilds)
 
     // coop-localfix: which floor each copy built (the layout follows from it), so two logs show whether they built one floor.
-    if (UserStatus != nullptr && (g_link.up || CoopWorldsApart())) {
+    if (UserStatus != nullptr && (g_link.up || CoopWorldsPairApart())) {
         std::fprintf(stderr, "netplay: floor %d of dungeon %d built from random state %08x\n", (int) UserStatus->cur_floor + 1, (int) selectMapNo,
                      g_floor_build_rand);
     }
@@ -2513,7 +2540,7 @@ void NetplayFloorStarted() {
     } else if (UserStatus != nullptr) {
         std::fprintf(stderr, "catchup: floor %d started, no checkpoint (armed %d: catchup %d up %d listening %d apart %d dead %d; catch active %d)\n",
                      (int) UserStatus->cur_floor + 1, (int) CatchupArmed(), (int) Catchup(), (int) g_link.up, (int) g_link.listening,
-                     (int) CoopWorldsApart(), (int) g_link.dead, (int) g_catch.active);
+                     (int) CoopWorldsPairApart(), (int) g_link.dead, (int) g_catch.active);
     }
 }
 
@@ -2525,7 +2552,7 @@ void NetplayInteriorStarted() {
     // the pads recorded after it (the house merge, 2026-10-25: a catch-up from the opening's checkpoint replayed the
     // opening's pads, and the copies parted 50 ticks after the merge). DC_NETPLAY_MUTATE=no_building_checkpoint (twin):
     // no checkpoint, as before.
-    if (g_link.player.host() && mode == GAME_MODE_EDIT && CoopWorldsApart() && CatchupArmed() && !g_catch.active &&
+    if (g_link.player.host() && mode == GAME_MODE_EDIT && CoopWorldsPairApart() && CatchupArmed() && !g_catch.active &&
         !NetplayMutated("no_building_checkpoint")) {
         Checkpoint(-1, true);
         return;

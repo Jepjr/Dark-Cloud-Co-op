@@ -237,7 +237,7 @@ COOP_LOCAL(g_room_shown_before, "this copy's drawing: what it drew and how (pres
 // R1 (Jep 11-27): the joiner's worlds merge at the group's state set's apply now (CoopWorldsJoinedGroupApplied): not apart. Its one twin
 // there, DC_COOP_MUTATE=star_replay_partner_apart (this read's star_replay_town_apart was the same switch: gone).
 static bool PartnerApart() {
-    return CoopWorldsApart() && !NetplayStayerMerge();
+    return CoopWorldsPairApart() && !NetplayStayerMerge();
 }
 
 // coop-roomevent: her room event (CoopTownHerRoomEvent, below).
@@ -550,7 +550,7 @@ int TownWalkerMember(int player) {
     if (kept >= 0 && wish >= 0 && kept != wish && said[player] != kept * 8 + (wish & 7)) {
         said[player] = kept * 8 + (wish & 7);
         std::fprintf(stderr, "coop-member: town body: player %d's member %d, its body's pick %d differ on player %d's copy%s at link tick %lld\n", player, kept,
-                     wish, (CoopWorldsApart() ? coop::OwnPlayer() : coop::LinkPlayer()).n(), CoopWorldsApart() ? " (apart)" : "", (long long) NetplayLinkTick());
+                     wish, (CoopWorldsPairApart() ? coop::OwnPlayer() : coop::LinkPlayer()).n(), CoopWorldsPairApart() ? " (apart)" : "", (long long) NetplayLinkTick());
     }
     if (kept >= 0 && !(kept == CHARA_TOAN && Mutated("traded_toan_xiao"))) { // (traded_toan_xiao: its twin's Xiao)
         return kept;
@@ -1145,7 +1145,12 @@ bool TownLoad(int chara) {
     sceVu0FVECTOR stood = {CurTown().pos[0], CurTown().pos[1], CurTown().pos[2], 1.0f};
     sceVu0FVECTOR facing = {0.0f, 0.0f, 0.0f, 0.0f};
 
-    g_join_place = false;
+    // coop-zonegroups: the partner's place is for its own first load, as a seat's (place_given) is: player 1 taking the state of players 2 and 3 in a
+    // room, player 3 the partner: player 2's body loaded first and spent it, and player 3 stood beside Toan on his copy alone (OUT OF SYNC later).
+    // DC_COOP_MUTATE=join_place_any_load (twin): the first load of any body spends it, as before.
+    if (coop::CurSlot() == g_join_place_slot || Mutated("join_place_any_load")) {
+        g_join_place = false;
+    }
     CurTown().place_given = false;
     if (given && !join) {
         facing[1] = CurTown().given_yaw;
@@ -3818,7 +3823,7 @@ struct PreJoinToan {
 PreJoinToan g_prejoin_toan;
 
 static bool PreJoinP2() {
-    return NetplayJoins() && !NetplayLinkUp() && !CoopWorldsApart() && !NetplayHasPlayer() && !Mutated("prejoin_toan");
+    return NetplayJoins() && !NetplayLinkUp() && !CoopWorldsPairApart() && !NetplayHasPlayer() && !Mutated("prejoin_toan");
 }
 
 // coop-doorfix (Jep's 2026-10-30 Local playtest at Norune's cave door): what the door's event 130 does to its user, played
@@ -3874,7 +3879,7 @@ bool CaveDoorFixOff(const char *twin) {
 
 // The player whose body is the game's own (Chara) on this copy: player 1 together; apart, this copy's player.
 static int TownResident() {
-    return CoopWorldsApart() ? coop::OwnPlayer().n() : 1;
+    return CoopWorldsPairApart() ? coop::OwnPlayer().n() : 1;
 }
 
 // The body the player's act moves: the game's walker, or (together) the town partner's.
@@ -3883,7 +3888,7 @@ static CCharacter *CaveActor(int player) {
         return Chara;
     }
 
-    return CoopWorldsApart() ? nullptr : TownOf(player).body;
+    return CoopWorldsPairApart() ? nullptr : TownOf(player).body;
 }
 
 static void CaveActorPos(int player, float *out) {
@@ -4359,7 +4364,7 @@ static void StandAfterEvent() {
 // (x-cave-walk reads them).
 void CoopTownEventStep() {
     // (coop-ownbody: together too, his body through the event; DC_COOP_MUTATE=talk_body_toan: apart alone, as before)
-    if (!Enabled() || (!CoopWorldsApart() && Mutated("talk_body_toan")) || EdInteriorFlag != 0 || Chara == nullptr || Chara->frame == nullptr) {
+    if (!Enabled() || (!CoopWorldsPairApart() && Mutated("talk_body_toan")) || EdInteriorFlag != 0 || Chara == nullptr || Chara->frame == nullptr) {
         return;
     }
 
@@ -4563,7 +4568,7 @@ static void TownBodyMove(float lx, float ly, float move_x, float move_z, bool pa
 // (the skin's gate: this copy's own player drawn as the game's player while apart or before its join, or her event carried through a merge)
 static bool TownSkinOn() {
     return !g_indoor.on && Enabled() &&
-           (CoopTownSwapDeferred() || ((CoopWorldsApart() || PreJoinP2()) && NetplayJoins() && (!NetplayLinkUp() || Mutated("replay_skin")) && !NetplayStayerMerge())) &&
+           (CoopTownSwapDeferred() || ((CoopWorldsPairApart() || PreJoinP2()) && NetplayJoins() && (!NetplayLinkUp() || Mutated("replay_skin")) && !NetplayStayerMerge())) &&
            Chara != nullptr && Chara->frame != nullptr && pEditGround != nullptr && SaveData != nullptr && SaveData->GetDngStatus() != nullptr && !Mutated("toan_skin");
 }
 
@@ -4571,7 +4576,7 @@ static bool TownSkinOn() {
 // in Toan's place: together in the link. It was due whenever the copy was not apart, but a copy waiting to join (PreJoinP2) and an event carried
 // through a merge (CoopTownSwapDeferred) draw the skin too and are not apart: said every tick. DC_COOP_MUTATE=skin_said_apart (twin): as before.
 static void TownSkinSaidStep() {
-    if (!CoopWorldsApart() && (Mutated("skin_said_apart") || (!PreJoinP2() && !CoopTownSwapDeferred()))) {
+    if (!CoopWorldsPairApart() && (Mutated("skin_said_apart") || (!PreJoinP2() && !CoopTownSwapDeferred()))) {
         g_town_skin_said = false;
     }
 }
@@ -4641,7 +4646,7 @@ static void TownPrologueOnce() {
     if (static const int dusk_at = TestEnvInt("DC_COOP_TEST_DUSK_APART", 0); dusk_at > 0) {
         static int apart_ticks = 0;
 
-        if (CoopWorldsApart() && CoopWorldsPeerHeardHere() && SaveData != nullptr && ++apart_ticks == dusk_at) {
+        if (CoopWorldsPairApart() && CoopWorldsPeerHeardHere() && SaveData != nullptr && ++apart_ticks == dusk_at) {
             NowTime = 2.4999f;
             SaveData->SetNowTime(NowTime);
             std::fprintf(stderr, "coop: test: dusk comes %d ticks after she is heard here, his time apart\n", dusk_at);
@@ -4653,7 +4658,7 @@ static void TownPrologueOnce() {
     if (static const int bgm_track = TestEnvInt("DC_COOP_TEST_BGM_APART", -1); bgm_track >= 0) {
         static int bgm_ticks = 0;
 
-        if (CoopWorldsApart() && ++bgm_ticks == 60) {
+        if (CoopWorldsPairApart() && ++bgm_ticks == 60) {
             SndBgmLoad(bgm_track);
             SndBgmPlay(0);
             std::fprintf(stderr, "coop: test: track %d started on this copy apart\n", bgm_track);
@@ -4693,7 +4698,7 @@ static bool JoinerPrologue(coop::PlayerNum player) {
     // it's fading out"): his Cross on a door splits the pair on its tick and his copy goes on apart, so the step below put her
     // away as his door began to open. Player 1's copy keeps her standing where she was, drawn, until his door's fade has
     // run (the room's load puts her away). DC_COOP_MUTATE=doorfade_hides (twin): put away at once, as before.
-    if (worlds && was_visible && CoopWorldsApart() && !NetplayStayerMerge() && !NetplayJoins() && ::GameMode == ED_MODE_DOOR_OPEN && EdInteriorFlag == 0 &&
+    if (worlds && was_visible && CoopWorldsPairApart() && !NetplayStayerMerge() && !NetplayJoins() && ::GameMode == ED_MODE_DOOR_OPEN && EdInteriorFlag == 0 &&
         CurTown().body != nullptr && CurTown().body->frame != nullptr && !Mutated("doorfade_hides")) {
         StandThroughDoorFade(player);
         return false;
@@ -5140,7 +5145,7 @@ static void RoomTalkForTest(int mode) {
         std::fflush(stderr);
     };
 
-    if (CoopWorldsApart()) {
+    if (CoopWorldsPairApart()) {
         // (coop-stage4 4e part 2: DC_COOP_TEST_TOWN_TALK_ROLE=2, her copy: the game's player her skin)
         // (onepath S6: by TestEnvPlayer, its 2 the joiner at its seat (--seat 3): by TestEnvInt the talker at seat 3 was never the role)
         static const int role = TestEnvPlayer("DC_COOP_TEST_TOWN_TALK_ROLE", 1);
@@ -5184,7 +5189,7 @@ static void HisTalkBesideHers(int mode) {
     static const int at = TestEnvInt("DC_COOP_TEST_HIS_TALK", -1);
 
     if (at < 0 || g_room_event.his_talk_placed || !g_talks[TalkSlotOf()].on || mode != 0 || NetplayLinkTick() - g_room_event.talk_tick < at || Chara == nullptr ||
-        Chara->frame == nullptr || CoopWorldsApart()) {
+        Chara->frame == nullptr || CoopWorldsPairApart()) {
         return;
     }
 
@@ -5304,7 +5309,7 @@ static void RoomBoxForTest() {
         std::fflush(stderr);
         box_flag = -1;
     }
-    if (who <= 0 || done || !NetplayStateFileLoaded() || EdInInfo == nullptr || g_indoor.mode != 0 || CurTown().body == nullptr || toan == nullptr || toan->frame == nullptr || CoopWorldsApart() ||
+    if (who <= 0 || done || !NetplayStateFileLoaded() || EdInInfo == nullptr || g_indoor.mode != 0 || CurTown().body == nullptr || toan == nullptr || toan->frame == nullptr || CoopWorldsPairApart() ||
         (who != 1 && !BodyIndoors())) { // (R3 S11 town: a walker's once its body is in the room: a seat comes in at its first step there)
         return;
     }
@@ -5397,7 +5402,7 @@ static void IndoorTalkSpotForTest() {
     // coop-xiaogap test hook (DC_COOP_TEST_HER_AT_EVENT=N, x-room-cat): as Toan's above, player 2 put where the game's search from her pose finds
     // the room's event N (the cat in Toan's house, 11), once, both linked copies alike.
     if (static const int placed_event = TestEnvInt("DC_COOP_TEST_HER_AT_EVENT", -1); placed_event > 0 && NetplayStateFileLoaded() && (g_away_done || TestEnv("DC_COOP_INDOOR_AWAY") == nullptr) && g_indoor.mode == 0 &&
-                                                                               EdInInfo != nullptr && CurTown().body != nullptr && !CoopWorldsApart()) {
+                                                                               EdInInfo != nullptr && CurTown().body != nullptr && !CoopWorldsPairApart()) {
         static bool placed_done = false;
 
         if (!placed_done) {
@@ -5471,7 +5476,7 @@ bool RoomEventToan() {
 
 // The room's event whose pickup her Cross starts from where she stands (the game's own search from her pose), or -1.
 int HerRoomPickupAt(const void *program) {
-    if (!CurTown().visible || !BodyIndoors() || CoopWorldsApart() || CurTown().body == nullptr || EdInInfo == nullptr || program == nullptr ||
+    if (!CurTown().visible || !BodyIndoors() || CoopWorldsPairApart() || CurTown().body == nullptr || EdInInfo == nullptr || program == nullptr ||
         !CoopWorldsPartnerMayStart(nullptr, -1)) {
         return -1;
     }
@@ -5509,7 +5514,7 @@ int HerRoomPickupAt(const void *program) {
 // where the game's own search from her pose finds a shut box opens it as Toan's walk does (PartnerOpenBox). Not a P1-presence
 // gate. DC_COOP_MUTATE=no_partner_room_box (twin): her Cross opens nothing in a room, as before.
 bool HerRoomBoxAt() {
-    if (!CurTown().visible || !BodyIndoors() || CoopWorldsApart() || CurTown().body == nullptr || EdInInfo == nullptr || !CoopWorldsPartnerMayStart(nullptr, -1) ||
+    if (!CurTown().visible || !BodyIndoors() || CoopWorldsPairApart() || CurTown().body == nullptr || EdInInfo == nullptr || !CoopWorldsPartnerMayStart(nullptr, -1) ||
         Mutated("no_partner_room_box")) {
         return false;
     }
@@ -5544,7 +5549,7 @@ bool TalkerMayStart() {
 }
 
 int HerTownEventAt(const void *program) {
-    if (!CurTown().visible || EdInteriorFlag != 0 || CoopWorldsApart() || CurTown().body == nullptr || EditMapInfo == nullptr || program == nullptr ||
+    if (!CurTown().visible || EdInteriorFlag != 0 || CoopWorldsPairApart() || CurTown().body == nullptr || EditMapInfo == nullptr || program == nullptr ||
         !TalkerMayStart() || Mutated("townevent_off")) {
         return -1;
     }
@@ -5878,7 +5883,7 @@ void HerTalkSwap() {
 static int HerTalkAt() {
     const bool outdoors = EdInteriorFlag == 0;
 
-    if (Mutated("hertalk_off") || RoomEventToan() || !CurTown().visible || (outdoors ? Mutated("towntalk_off") : !BodyIndoors()) || CoopWorldsApart() ||
+    if (Mutated("hertalk_off") || RoomEventToan() || !CurTown().visible || (outdoors ? Mutated("towntalk_off") : !BodyIndoors()) || CoopWorldsPairApart() ||
         CurTown().body == nullptr || !TalkerMayStart()) {
         return -1;
     }
@@ -5911,7 +5916,7 @@ bool CoopTownTalkTarget(int villager) {
     // question asked or waited on, a gate's or a call's: CoopWorldsQuestionHolds) leaves it no talk, so no name or arrow either, as a
     // talk's own. DC_COOP_MUTATE=name_over_question (twin): drawn, as before.
     // (the screen's player by port: apart port 0 is this copy's own, as the holds read it; together its player's number less one)
-    const int screen_port = CoopWorldsApart() ? 0 : std::max(0, coop::OwnPlayer().n() - 1);
+    const int screen_port = CoopWorldsPairApart() ? 0 : std::max(0, coop::OwnPlayer().n() - 1);
 
     if (CoopWorldsQuestionHolds(screen_port) && !Mutated("name_over_question")) {
         static int held_said = 0;
@@ -5931,7 +5936,7 @@ bool CoopTownTalkTarget(int villager) {
         return false;
     }
     // (the screen of the game's own player, the resident entry, keeps retail's; coop_actor's table, no player number here)
-    if (coop::ActorLocalIndex() == 0 || CoopWorldsApart() || !CurTown().visible || CurTown().body == nullptr || RoomEventToan() || Mutated("talkname_his")) {
+    if (coop::ActorLocalIndex() == 0 || CoopWorldsPairApart() || !CurTown().visible || CurTown().body == nullptr || RoomEventToan() || Mutated("talkname_his")) {
         return EdVillager[villager].talk_target != 0;
     }
 
@@ -6568,7 +6573,7 @@ void CoopTownHerTalkBegin() {
 bool CoopTownEyeOnThisScreen() {
     static int said = 0;
     const int  look = EdCheckViewMode() != 0 ? 1 : 0;
-    const bool here = look != 0 && (coop::ActorLocalIndex() == 0 || CoopWorldsApart() || !TownOf(TownOwnPlayer()).visible || Mutated("town_eye_hides")); // (R3 S11 town: this copy's own player's body; the soak's LINT: player 2's)
+    const bool here = look != 0 && (coop::ActorLocalIndex() == 0 || CoopWorldsPairApart() || !TownOf(TownOwnPlayer()).visible || Mutated("town_eye_hides")); // (R3 S11 town: this copy's own player's body; the soak's LINT: player 2's)
 
     if (look != said) { // (the k-first-person town row's line)
         said = look;
@@ -6634,7 +6639,7 @@ bool CoopTownVillagersHeld() {
 // (CoopP2Building). Players 3 to 6 have no body in the town yet: none here till they do. Every copy alike (the modes, her Georama and her
 // body are the step's). DC_COOP_MUTATE=villagers_stop_for_builder (twin): a builder's hidden body counts, as before.
 bool CoopTownBodyStands(int player, float *pos) {
-    const bool together = Linked() && !CoopWorldsApart();
+    const bool together = Linked() && !CoopWorldsPairApart();
     const int  game_player = !together ? coop::OwnPlayer().or_host().n() : 1; // (coop-rumblepad: its own player apart, recording or not)
     const bool builder_counts = Mutated("villagers_stop_for_builder");
 
@@ -6697,7 +6702,7 @@ float CoopTownNearestPlayer(const float *villager, float from_game_player) {
     if (Mutated("villagers_stop_for_one")) {
         return from_game_player;
     }
-    const bool together = Linked() && !CoopWorldsApart();
+    const bool together = Linked() && !CoopWorldsPairApart();
     const int  game_player = !together ? coop::OwnPlayer().or_host().n() : 1; // (coop-rumblepad: its own player apart, recording or not)
     float      nearest = std::numeric_limits<float>::infinity();
     int        standing = 0; // (the test trace's: who stands, a bit a player)
@@ -7910,7 +7915,7 @@ bool CoopTalkWorldHeld() {
     // OUT OF SYNC at 60 before the word; the scene's watch was this copy's own number too, CoopDayTransHolds(0)). Before, a co-op box apart
     // left the clock running under it and the period's change (its scene) came over it. DC_COOP_MUTATE=apart_boxes_clock_runs (twin): no co-op
     // box counts apart, as before.
-    if (!Linked() || CoopWorldsApart()) {
+    if (!Linked() || CoopWorldsPairApart()) {
         if (Mutated("world_never_held")) {
             return false;
         }
@@ -7993,7 +7998,7 @@ static bool VillagersStand() {
     }
     const bool watch = !Mutated("daytrans_world_runs");
 
-    if (!Linked() || CoopWorldsApart()) {
+    if (!Linked() || CoopWorldsPairApart()) {
         return watch && !Mutated("world_never_held") && CoopDayTransHolds(0);
     }
     if (Mutated("world_never_held")) {
@@ -8049,7 +8054,7 @@ static bool AreaPlayerPresent(int k) {
 
 // Whether every player in this area is in a menu (two or more of them) with the area in its walk: the one decision for town and room.
 static bool AreaAllInMenus(bool walks) {
-    if (!Linked() || CoopWorldsApart() || !walks) {
+    if (!Linked() || CoopWorldsPairApart() || !walks) {
         return false;
     }
     int here = 0;
@@ -8112,7 +8117,7 @@ void CoopTownRoomStillTrace(int room_mode, const OBJ_ANIME_SEQ *anime, int anime
     static int   ticks = 0;
     static int   menus_ticks = 0;
 
-    if (!CoopDebug() || EdInteriorFlag == 0 || !Linked() || CoopWorldsApart()) {
+    if (!CoopDebug() || EdInteriorFlag == 0 || !Linked() || CoopWorldsPairApart()) {
         return;
     }
     double vil = 0.0;
@@ -8220,7 +8225,7 @@ void CoopTalkIntoSlots() {
     DialogHooksOnce(); // coop-pt1111e
     CoopTownMenuQuestShopTick();
     TestDialogMouse();
-    if (!Linked() || CoopWorldsApart() || Mutated("talk_town_mode")) {
+    if (!Linked() || CoopWorldsPairApart() || Mutated("talk_town_mode")) {
         return;
     }
     // A carried talk (her merge into her own talk apart, CoopTownSwapDeferred: her skin the game's player in retail's talk mode) goes into her
@@ -8336,7 +8341,7 @@ static int TalkStepRun(int k, CCharacter *resident, CCamera *room, CCameraFollow
 static bool TalkLocalFor(int k) {
     // (R1 step 6: "replaying alone" is a linked tick with no lockstep, a catch-up's S..J, on both copies alike (the sender's own talk goes by
     // its command too, as its taker's replay of it does, as QuestionLocal's already did): NetplayPartnerLinked by the schedule)
-    if (!Linked() || CoopWorldsApart() || (NetplayLinkUp() && !NetplayPartnerLinked()) || NetplayTwinReplayLockstep() || Mutated("talk_lockstep") || EdTalkStateBytes() > (int) sizeof g_talks[k].state) {
+    if (!Linked() || CoopWorldsPairApart() || (NetplayLinkUp() && !NetplayPartnerLinked()) || NetplayTwinReplayLockstep() || Mutated("talk_lockstep") || EdTalkStateBytes() > (int) sizeof g_talks[k].state) {
         return false;
     }
     TalkSwap(k);
@@ -8449,7 +8454,7 @@ int CoopTalkStep(int k, CCharacter *resident, CCamera *room, CCameraFollow *came
             g_talks[k].end_due = false;
             std::fprintf(stderr, "coop-talk: player %d's talk end came with the talk back in the lockstep: dropped\n", k + 1);
         }
-        g_dialog_pad_slot = Linked() && !CoopWorldsApart() && !(NetplayLinkUp() && !NetplayPartnerLinked()) && !NetplayTwinReplayLockstep() && !Mutated("dialog_pad_lockstep") ? k : -1; // (R1 step 6)
+        g_dialog_pad_slot = Linked() && !CoopWorldsPairApart() && !(NetplayLinkUp() && !NetplayPartnerLinked()) && !NetplayTwinReplayLockstep() && !Mutated("dialog_pad_lockstep") ? k : -1; // (R1 step 6)
         const int result = TalkStepRun(k, resident, room, camera, view_mode, choice);
 
         g_dialog_pad_slot = -1;
@@ -8605,7 +8610,7 @@ static bool DialogPick(int choice, int pad_down) {
 static bool DialogWithOwn(void (*fn)(void *), void *ctx) {
     const int own = coop::ActorLocalIndex();
 
-    if (!Linked() || CoopWorldsApart() || own < 0 || own >= coop::kMaxPlayers || !g_talks[own].on) {
+    if (!Linked() || CoopWorldsPairApart() || own < 0 || own >= coop::kMaxPlayers || !g_talks[own].on) {
         return false; // (the open conversation is this copy's own: apart, or not yet in a slot)
     }
     TalkSwap(own);
@@ -8618,7 +8623,7 @@ static bool DialogOwns() {
     if (g_drawing_slot >= 0) {
         return g_drawing_slot == coop::ActorLocalIndex();
     }
-    return !Linked() || CoopWorldsApart() || coop::ActorLocalIndex() == 0;
+    return !Linked() || CoopWorldsPairApart() || coop::ActorLocalIndex() == 0;
 }
 
 static void ApplyDialogPick(int player, const NetCommand &command, std::int64_t tick) {
@@ -8676,7 +8681,7 @@ static void TestDialogMouse() {
         std::sscanf(spec, "%d:%d:%d:%d:%d:%d", &who, &hover, &from, &span, &click, &at);
         who = TestSeatOf(who); // (coop-seat3r2: at this run's seats)
     }
-    if (coop::LinkPlayer().n() != who || CoopWorldsApart() || !Linked()) {
+    if (coop::LinkPlayer().n() != who || CoopWorldsPairApart() || !Linked()) {
         return;
     }
     const std::int64_t since = CoopWorldsTicksSinceMerge();
@@ -8968,7 +8973,7 @@ static void TalkDoorForTest() {
             std::fprintf(stderr, "coop: test: wall probe done\n");
         }
     }
-    if (!placed && Linked() && !CoopWorldsApart() && (EdInteriorFlag == 0 ? ::GameMode == ED_MODE_WALK : CoopTownIndoorMode() == 0)) {
+    if (!placed && Linked() && !CoopWorldsPairApart() && (EdInteriorFlag == 0 ? ::GameMode == ED_MODE_WALK : CoopTownIndoorMode() == 0)) {
         for (int i = 0; i < 10 && !placed; i++) {
             CNPCharacter &villager = EdVillager[i];
 
@@ -9021,11 +9026,11 @@ static void TalkDoorForTest() {
             std::fprintf(stderr, "coop: test: talk door: %s%.0d before villager %d at (%.1f %.1f %.1f), link tick %lld\n", her ? "player " : "Toan", her ? TestJoinerPlayer() : 0, i, to[0], to[1], to[2], (long long) NetplayLinkTick());
         }
     }
-    if (!said && !CoopWorldsApart() && (her ? CoopTownHerTalkOn() : retail)) {
+    if (!said && !CoopWorldsPairApart() && (her ? CoopTownHerTalkOn() : retail)) {
         said = true;
         std::fprintf(stderr, "coop: test: talk door: the talk runs at link tick %lld\n", (long long) NetplayLinkTick());
     }
-    if (CoopWorldsApart() && CoopWorldsStayedHere() && !over) {
+    if (CoopWorldsPairApart() && CoopWorldsStayedHere() && !over) {
         if (retail && !apart_said) {
             apart_said = true;
             std::fprintf(stderr, "coop: test: talk door: the talk goes on apart on player %d's copy at link tick %lld\n", coop::OwnPlayer().n(), (long long) NetplayLinkTick());
@@ -9105,7 +9110,7 @@ bool CoopTownRoomKeepsPeople(const void *program, int event_no) {
     const bool hers = g_room_event.on;
     // (Toan's: one his Cross started at one of the room's event points from its walk, on this tick or the one before; not the
     // room's arrival 128, whose first run is the mayor's story with its item pickups)
-    const bool both_here = CurTown().visible && !CoopWorldsApart() && NetplayLinkTick() - g_indoor.walked <= 2 && RoomPointEvent(event_no);
+    const bool both_here = CurTown().visible && !CoopWorldsPairApart() && NetplayLinkTick() - g_indoor.walked <= 2 && RoomPointEvent(event_no);
 
     if (!hers && !(both_here && CoopWorldsPickupEvent(program, event_no))) {
         return false;
@@ -9165,7 +9170,7 @@ static void CaveDoorSquares() {
     PAD_DATA     *data = reinterpret_cast<PAD_DATA *>(&GamePad); // pad[0], pad[1], previous_pad[0], previous_pad[1]
 
     const bool linked = NetplayPad(0, one);
-    const bool apart = CoopWorldsApart() && !CaveDoorFixOff("cavepick_linked_only");
+    const bool apart = CoopWorldsPairApart() && !CaveDoorFixOff("cavepick_linked_only");
     const bool his = apart ? (data[0].input.status.button & kInputSquare) != 0 : linked && (one.buttons & kInputSquare) != 0;
     // (coop-onepath S6: player 2's Square alone feeds the twin below, cavesquare_two_only; every joiner's is read in its loop)
     const bool hers = Mutated("cavesquare_two_only") && NetplayJoinerPad(coop::PlayerNum{2}, two) && (two.buttons & kInputSquare) != 0;
@@ -9297,7 +9302,7 @@ static void CaveDoorSquares() {
 static bool HerSignMark(const ED_EVENT_PARAM &param, int slot) { // (the walker's record by its slot: coop-a3-marks, players 2-6)
     static bool said[kMaxPlayers] = {};
     const bool  there = !Mutated("sign_nomark") && !g_room_events[slot].on && g_room_events[slot].program != nullptr && param.kind == ED_EVENT_POINT_EVENT && param.point != nullptr &&
-                       param.point->side > 0 && !CoopWorldsApart() && CoopWorldsPartnerRoomEvent(g_room_events[slot].program, param.point->side);
+                       param.point->side > 0 && !CoopWorldsPairApart() && CoopWorldsPartnerRoomEvent(g_room_events[slot].program, param.point->side);
 
     if (there && !said[slot]) {
         said[slot] = true;
@@ -9949,7 +9954,7 @@ static void AtMapEventForTest() {
     static const char *const who = TestEnv("DC_COOP_TEST_AT_MAP_EVENT");
     static bool              done = false;
     static bool              apart_done = false;
-    const bool               apart = CoopWorldsApart();
+    const bool               apart = CoopWorldsPairApart();
     const int                own = coop::LinkedAs().n(); // (this copy's own player: it stays so apart, the link down)
 
     if (who == nullptr || (apart ? apart_done || Mutated("map_event_linked_only") || !AtMapEventNames(who, own, true) : done || !HooksDue()) ||
@@ -10301,7 +10306,7 @@ static void TalkSpotForTest(int player) {
     const bool by_seat = want == player && !done[player] && indoors == want_room && (HooksAtSet() ? HooksDue() : NetplayStateFileLoaded()) && Linked() &&
                          (indoors ? CoopTownIndoorWalks() : ::GameMode == ED_MODE_WALK);
 
-    if ((!by_room && !by_seat) || CurTown().body == nullptr || CoopWorldsApart()) {
+    if ((!by_room && !by_seat) || CurTown().body == nullptr || CoopWorldsPairApart()) {
         return;
     }
     for (int i = 0; i < 10; i++) {
@@ -10696,6 +10701,12 @@ static void StepTownWalkers(bool stand = false, bool prologue = false) {
                 CurTown().loaded = -1;
                 CurTown().visible = false;
             }
+            // (its side of a door is none either: a copy alone in a room marks the player beside it as in there (CoopTownInteriorStep), and one
+            // left so took no place by the door as its player came in, on that copy alone: OUT OF SYNC in test_stayerany's house row under
+            // DC_NETPLAY_PAIR_STAR. DC_COOP_MUTATE=away_side_kept (twin): kept, as before)
+            if (!Mutated("away_side_kept")) {
+                CurTown().indoor = false;
+            }
             continue;
         }
         if ((player == 2 && Mutated("walk_fold_skip_two")) || (beside && NetplayMutated("pair_partner_stands"))) {
@@ -10766,7 +10777,7 @@ static void TownTraceAll() {
     static const bool on = TestEnvOn("DC_COOP_TEST_TOWN_TRACE");
 
     // (R3 S2b: a copy apart says its pair partner's body every 30 ticks of its own, as "town-trace-apart": shown and drawn where it stands)
-    if (on && !Linked() && CoopWorldsApart() && ++g_town_trace_apart % 30 == 0) {
+    if (on && !Linked() && CoopWorldsPairApart() && ++g_town_trace_apart % 30 == 0) {
         const int partner = NetplayPairPartner();
 
         if (partner >= 2 && partner <= coop::kMaxPlayers) {
@@ -10867,7 +10878,7 @@ void CoopTownStep() {
     // shown where it has her, as in a room (CoopTownInteriorStep). coop-eventslots: her own event in her parked slot too (its main character).
     // coop-daytrans: or held while she watches the time of day's scene (her body stood by its tick, CoopDayTransTick).
     // (coop-joinload, daytrans2's owed item, design for three: by the body's player, kTownBodyPlayer, not a literal index)
-    if ((g_room_events[kTownBodyPlayer - 1].on || CoopEventSlotParked(kTownBodyPlayer - 1) || CoopFishingOn(kTownBodyPlayer - 1) || CoopDayTransHoldsPlayer(kTownBodyPlayer)) && !CoopWorldsApart() &&
+    if ((g_room_events[kTownBodyPlayer - 1].on || CoopEventSlotParked(kTownBodyPlayer - 1) || CoopFishingOn(kTownBodyPlayer - 1) || CoopDayTransHoldsPlayer(kTownBodyPlayer)) && !CoopWorldsPairApart() &&
         TownOf(kTownBodyPlayer).body != nullptr) {
         TownScopeIf body_player(kTownBodyPlayer); // (R3 S11 town: the town body's player, by its number as the line above)
         CoopFishingStepOthers(); // coop-eventslots: her own fishing, where her walk would run
@@ -11019,7 +11030,7 @@ static bool IndoorPartnerDoor() {
     // Its player takes her place and her camera (as at his door's split), then opens the door as Toan's opens: the door's
     // place and facing, its open motion, the fade, its sound (EdInOpenDoorBy); the room's leave mode takes her out. Both going
     // out together (Toan beside her) leaves at once, as before. DC_COOP_MUTATE=herdoor_jumps (twin): out at once, as before.
-    if (CoopWorldsApart() && NetplayJoins() && !Mutated("herdoor_jumps")) {
+    if (CoopWorldsPairApart() && NetplayJoins() && !Mutated("herdoor_jumps")) {
         float at[3] = {};
 
         TownPlacePlayerAtPartner(at);
@@ -11046,7 +11057,7 @@ int EdInSceneEvent(); // edit_in.cpp (coop-scenejoin)
 // her own camera and her drawn, as before. (Here, not in CoopWorldsSceneEvent: there it also hid the scene's start line the
 // twin's mode check reads, so it never ran: coop-twinfix.)
 static bool SceneRuns() {
-    return EdInteriorFlag != 0 && g_indoor.mode == 4 && EdInSceneEvent() > 0 && !CoopWorldsApart(); // ED_IN_MODE_EVENT
+    return EdInteriorFlag != 0 && g_indoor.mode == 4 && EdInSceneEvent() > 0 && !CoopWorldsPairApart(); // ED_IN_MODE_EVENT
 }
 
 static bool SceneHolds() {
@@ -11055,7 +11066,7 @@ static bool SceneHolds() {
 
 // coop-pt1109e: a story scene both copies are watching together, in a room or in town (not her own room event, which he walks on beside).
 bool CoopTownSceneWatchedTogether() {
-    if (!NetplayHasPlayer() || CoopWorldsApart() || (Mutated("town_reads_slot1") ? g_room_events[1].on : AnyRoomEventOn())) { // (R3 S11 town: any talker's room event)
+    if (!NetplayHasPlayer() || CoopWorldsPairApart() || (Mutated("town_reads_slot1") ? g_room_events[1].on : AnyRoomEventOn())) { // (R3 S11 town: any talker's room event)
         return false;
     }
     // coop-pt1111b (Jep 11-11, item 20: a monster's drop picked up on a floor showed its "acquired" on both screens): the town's
@@ -11072,7 +11083,7 @@ bool CoopTownSceneWatchedTogether() {
 // coop-storywarp: a story scene every player watches together (its screens are everyone's): in a room the story scene (SceneRuns:
 // its arrival); in town the town's event that is no player's own.
 bool CoopTownStorySceneTogether() {
-    if (!NetplayHasPlayer() || CoopWorldsApart() || mode != GAME_MODE_EDIT) {
+    if (!NetplayHasPlayer() || CoopWorldsPairApart() || mode != GAME_MODE_EDIT) {
         return false;
     }
     return EdInteriorFlag != 0 ? SceneRuns() : ::GameMode == ED_MODE_EVENT && CoopTownOwnTownEvent() == 0;
@@ -11084,7 +11095,7 @@ bool CoopTownStorySceneTogether() {
 static void RoomPlacesTestLine() {
     // coop-xiaogap test lines (DC_COOP_TEST_ROOM_PLACES=N, x-room-cat): together in a room, every N link ticks, both players' places, the
     // room's mode and whether her event runs, on every copy.
-    if (static const int every = TestEnvInt("DC_COOP_TEST_ROOM_PLACES", -1); every > 0 && NetplayLinkTick() % every == 0 && Chara != nullptr && !CoopWorldsApart()) {
+    if (static const int every = TestEnvInt("DC_COOP_TEST_ROOM_PLACES", -1); every > 0 && NetplayLinkTick() % every == 0 && Chara != nullptr && !CoopWorldsPairApart()) {
         sceVu0FVECTOR him;
 
         Chara->GetPosition(him);
@@ -11099,7 +11110,7 @@ static void RoomPeopleTestLine(int mode) {
     if (!on) {
         return;
     }
-    if (!BodyIndoors() || CoopWorldsApart() || NetplayLinkTick() % 30 != 0) {
+    if (!BodyIndoors() || CoopWorldsPairApart() || NetplayLinkTick() % 30 != 0) {
         return;
     }
 
@@ -11147,7 +11158,7 @@ static void SceneMesLines() {
     }
     if (GamePad.Down(PAD_CROSS) != 0) {
         std::fprintf(stderr, "coop-town: scene %d: the game pad's Cross at link tick %lld on player %d's copy (replay %d, apart %d)\n", EdInSceneEvent(),
-                     (long long) NetplayLinkTick(), coop::LinkPlayer().n(), NetplayReplaying() ? 1 : 0, CoopWorldsApart() ? 1 : 0);
+                     (long long) NetplayLinkTick(), coop::LinkPlayer().n(), NetplayReplaying() ? 1 : 0, CoopWorldsPairApart() ? 1 : 0);
     }
     for (int i = 0; i < 8; i++) {
         ClsMes *mes = EdEventInfo.messages[i];
@@ -11171,7 +11182,7 @@ static void SceneMesLines() {
         } else {
             std::fprintf(stderr, "coop-town: scene %d window %d at link tick %lld on player %d's copy: message %d, page from %d, state %d, text %d of %d (replay %d, apart %d)\n",
                          EdInSceneEvent(), i, (long long) NetplayLinkTick(), coop::LinkPlayer().n(), mes->mes_made, mes->text_from, state, mes->text_no, mes->text_len,
-                         NetplayReplaying() ? 1 : 0, CoopWorldsApart() ? 1 : 0);
+                         NetplayReplaying() ? 1 : 0, CoopWorldsPairApart() ? 1 : 0);
         }
     }
 }
@@ -11383,7 +11394,7 @@ void CoopTownHisTalkHiddenEnd(bool hidden) {
 
 // opt8: his talk outdoors together, from his slot (or on the town's talk mode under the talk_town_mode twin): the tests' lines.
 static bool HisTownTalkRuns() {
-    return EdInteriorFlag == 0 && Linked() && !CoopWorldsApart() && (g_talks[0].on || (::GameMode == ED_MODE_TALK && !CoopTownSwapDeferred()));
+    return EdInteriorFlag == 0 && Linked() && !CoopWorldsPairApart() && (g_talks[0].on || (::GameMode == ED_MODE_TALK && !CoopTownSwapDeferred()));
 }
 
 // coop-pt1106-batch (Jep's 2026-11-06 playtest, item 3: P2 could use Norune's fishing board only with P1 out of the area, and
@@ -11484,7 +11495,7 @@ static bool HisWalkProbes(int event_no) {
 }
 
 bool CoopTownMapEventQueued(int event_no) {
-    if (EdInteriorFlag != 0 || !Linked() || CoopWorldsApart() || EditMapInfo == nullptr || !HisWalkProbes(event_no) || Mutated("queued_event_holds")) {
+    if (EdInteriorFlag != 0 || !Linked() || CoopWorldsPairApart() || EditMapInfo == nullptr || !HisWalkProbes(event_no) || Mutated("queued_event_holds")) {
         return false;
     }
 
@@ -11508,7 +11519,7 @@ bool CoopTownMapEventQueued(int event_no) {
 // Cross, so edit_in never found the room free and her Cross read nothing. Any event point: her talk is her own whatever the script
 // (a pickup of hers is checked by HerRoomPickupAt). His own Cross this tick keeps it his. DC_COOP_MUTATE=room_queue_holds (twin): holds, as before.
 bool CoopTownRoomEventQueued(int event_no) {
-    if (EdInteriorFlag == 0 || !Linked() || CoopWorldsApart() || EdInInfo == nullptr || Mutated("room_queue_holds")) {
+    if (EdInteriorFlag == 0 || !Linked() || CoopWorldsPairApart() || EdInInfo == nullptr || Mutated("room_queue_holds")) {
         return false;
     }
 
@@ -11540,7 +11551,7 @@ void CoopTownTownEventStarts(int event_no) {
         other.emplace(coop::PlayerSlot(TownBesidePlayer())); // (coop-onepath S6: the joiner beside the game's player)
     }
     g_own_event_reader = 0;
-    if (EdInteriorFlag != 0 || !Linked() || CoopWorldsApart() || EditMapInfo == nullptr || event_no <= 0 || !TownMapEvent(event_no) ||
+    if (EdInteriorFlag != 0 || !Linked() || CoopWorldsPairApart() || EditMapInfo == nullptr || event_no <= 0 || !TownMapEvent(event_no) ||
         !CoopWorldsPartnerRoomEvent(EdEventData, event_no)) {
         return;
     }
@@ -11588,7 +11599,7 @@ static void OwnTownEventTick() {
     if (g_own_event_reader == 0) {
         return;
     }
-    if (::GameMode == ED_MODE_EVENT && EdInteriorFlag == 0 && Linked() && !CoopWorldsApart()) {
+    if (::GameMode == ED_MODE_EVENT && EdInteriorFlag == 0 && Linked() && !CoopWorldsPairApart()) {
         float at[3];
 
 
@@ -11771,7 +11782,7 @@ static bool LockIsOthers() {
     if (const int reader = CoopTownOwnTownEvent(); reader != 0 && reader != local) {
         return true;
     }
-    return !CoopWorldsApart() && EdSystemMesCheck() != 0 && SystemMesNo > 0 && !OwnMesHolds(local);
+    return !CoopWorldsPairApart() && EdSystemMesCheck() != 0 && SystemMesNo > 0 && !OwnMesHolds(local);
 }
 
 int CoopTownOverlayShown(int drawn, int unlocked, int which) {
@@ -11819,7 +11830,7 @@ static void TownTalkApartForTest() {
     static const int role = TestEnvPlayer("DC_COOP_TEST_TOWN_TALK_ROLE", 1); // (coop-stage4 4e part 2: =2 her copy, the game's player her skin; onepath S6: the joiner at its seat)
     static int       steps = 0, phase = 0, villager_no = -1; // phase: 0 waits, 1 placed, 2 talking, 3 turned away
 
-    if (at < 0 || phase >= 3 || EdInteriorFlag != 0 || !CoopWorldsApart() || coop::OwnPlayer().n() != role || Chara == nullptr || Chara->frame == nullptr) {
+    if (at < 0 || phase >= 3 || EdInteriorFlag != 0 || !CoopWorldsPairApart() || coop::OwnPlayer().n() != role || Chara == nullptr || Chara->frame == nullptr) {
         return;
     }
     if (phase == 1 && ::GameMode == ED_MODE_TALK) {
@@ -11876,7 +11887,7 @@ static void GroundAfterSceneTick() {
 
     static std::int64_t last = -1;
 
-    if (!CoopDebug() || mode != GAME_MODE_EDIT || !Linked() || CoopWorldsApart()) {
+    if (!CoopDebug() || mode != GAME_MODE_EDIT || !Linked() || CoopWorldsPairApart()) {
         return;
     }
     // (the town's step is not called in a room: link ticks it missed are a room or its scene, now behind)
@@ -12000,7 +12011,7 @@ void CoopTownTownTalkTick() {
         std::fflush(stderr);
     }
 
-    if (CoopWorldsApart()) {
+    if (CoopWorldsPairApart()) {
         HerTalkAtTheSplit(::GameMode == ED_MODE_WALK); // coop-pt1109f
     }
     TalkDoorForTest(); // coop-pt1109f
@@ -12020,13 +12031,13 @@ void CoopTownTownTalkTick() {
     if (placed >= 0 && his_from < 0 && HisTownTalkRuns()) {
         his_from = NetplayLinkTick();
     }
-    if (at < 0 || her_done || NetplayLinkTick() < at || (on_load && !NetplayStateFileLoaded()) || CoopWorldsApart() || !Linked() || Chara == nullptr || Chara->frame == nullptr || CurTown().body == nullptr ||
+    if (at < 0 || her_done || NetplayLinkTick() < at || (on_load && !NetplayStateFileLoaded()) || CoopWorldsPairApart() || !Linked() || Chara == nullptr || Chara->frame == nullptr || CurTown().body == nullptr ||
         (placed < 0 && ::GameMode != ED_MODE_WALK) || (placed >= 0 && (his_from < 0 || NetplayLinkTick() < his_from + 30))) {
         // (the hook waiting, every 600 link ticks: why)
         if (static long long said = -1; at >= 0 && !her_done && NetplayLinkTick() >= at && NetplayLinkTick() / 600 != said) {
             said = NetplayLinkTick() / 600;
             std::fprintf(stderr, "coop: test: town talk spot waits at link tick %lld: apart %d linked %d body %d mode %d placed %d his talk from %lld\n",
-                         (long long) NetplayLinkTick(), (int) CoopWorldsApart(), (int) Linked(), CurTown().body != nullptr, (int) ::GameMode, placed, his_from);
+                         (long long) NetplayLinkTick(), (int) CoopWorldsPairApart(), (int) Linked(), CurTown().body != nullptr, (int) ::GameMode, placed, his_from);
         }
         return;
     }
@@ -12417,7 +12428,7 @@ static int TableSlotsOf(int block) { // (block -1: every slot in use)
 static int OwnApartPlayer() {
     const int player = coop::OwnPlayer().n(); // (its own player apart: the link's local player reads 0 there)
 
-    return CoopWorldsApart() && player >= 2 && player <= coop::kMaxPlayers ? (Mutated("apart_fisher_two") ? 2 : player) : 0;
+    return CoopWorldsPairApart() && player >= 2 && player <= coop::kMaxPlayers ? (Mutated("apart_fisher_two") ? 2 : player) : 0;
 }
 
 static bool HerCopyApart() {
@@ -12448,7 +12459,7 @@ static int FisherNumber(int k) {
 // of the catch-up: "her copy's own player" till then), so her screen drew his Toan for those ticks. Now his body loads and stands for him
 // from the merge's start. DC_COOP_MUTATE=arrival_toan (twin): her copy's own player till merged, as before.
 static bool JoinerPlaysOwnGame() {
-    if (!NetplayJoins() || (!CoopWorldsApart() && NetplayLinkUp())) {
+    if (!NetplayJoins() || (!CoopWorldsPairApart() && NetplayLinkUp())) {
         return false;
     }
     return Mutated("arrival_toan") || (!CoopWorldsMergeStateInHere() && !NetplayStayerMerge());
@@ -12460,7 +12471,7 @@ static bool HostDoorGone(); // coop-p1door (below)
 static int GameBodyMember(const char **why) {
     // coop-foldself test hook (DC_COOP_TEST_SELF_TRACE=1): apart, every 120th ask, the player this copy's own rules name (its role says 2
     // on every joiner's copy): its own player and the fisher number of its game's player.
-    if (static const bool trace = TestEnvOn("DC_COOP_TEST_SELF_TRACE"); trace && CoopWorldsApart()) {
+    if (static const bool trace = TestEnvOn("DC_COOP_TEST_SELF_TRACE"); trace && CoopWorldsPairApart()) {
         static int asks = 0;
 
         if (asks++ % 120 == 0) {
@@ -12539,7 +12550,7 @@ static const char *GameBodyToanNeeded() {
             // member, not Toan): on a copy apart the event is its own player's alone, and his body follows what it does to the game's player
             // (GameBodyEventStep: his walk, else he stands), so Toan stands in for none of it. DC_COOP_MUTATE=event_body_toan (twin): Toan,
             // as before.
-            if (CoopWorldsApart() && !Mutated("event_body_toan")) {
+            if (CoopWorldsPairApart() && !Mutated("event_body_toan")) {
                 return nullptr;
             }
             // coop-ownbody: together as well (the fishing sign's event 11, a villager's event): his body follows it (CoopTownEventStep)
@@ -12719,7 +12730,7 @@ void GameBodyStep() {
     // in a row) and stands again, the game's random is knocked once (as DC_NETPLAY_TEST_DESYNC_AT's): the next checksum parts the copies and the
     // link resyncs, on the row's own event, no tick count.
     body.walk_ticks = step >= 0.1f && step <= 8.0f ? body.walk_ticks + 1 : 0;
-    if (static int phase = 0; phase < 2 && TestEnvOn("DC_COOP_TEST_BODY_RESYNC") && NetplayLinkUp() && !CoopWorldsApart()) {
+    if (static int phase = 0; phase < 2 && TestEnvOn("DC_COOP_TEST_BODY_RESYNC") && NetplayLinkUp() && !CoopWorldsPairApart()) {
         if (phase == 0 && body.walk_ticks >= 20) { // (a walk, not a test's warp of him)
             phase = 1;
         } else if (phase == 1 && step < 0.1f) {
@@ -13501,7 +13512,7 @@ static void HostDoorEnd() {
 }
 
 static bool HostDoorGone() {
-    return g_host_door.gone && NetplayJoins() && NetplayLinkUp() && !CoopWorldsApart() && (g_host_door.member >= 0 || !NetplayCopyPlays(coop::kHost));
+    return g_host_door.gone && NetplayJoins() && NetplayLinkUp() && !CoopWorldsPairApart() && (g_host_door.member >= 0 || !NetplayCopyPlays(coop::kHost));
 }
 
 static void HostDoorBodyStep() {
@@ -13557,7 +13568,7 @@ void coop::TownHostDoorLeaves() {
 
 // Each town tick, whatever the town's mode.
 void HostDoorStep() {
-    if (g_host_door.gone && g_host_door.member < 0 && (!NetplayLinkUp() || CoopWorldsApart() || NetplayCopyPlays(coop::kHost))) {
+    if (g_host_door.gone && g_host_door.member < 0 && (!NetplayLinkUp() || CoopWorldsPairApart() || NetplayCopyPlays(coop::kHost))) {
         g_host_door.gone = false;
     }
     if (g_host_door.member < 0) {
@@ -13886,7 +13897,7 @@ static void WarpLightTrace() {
 // draw's own choice: his body, her skin, nobody, else Toan), where, in which motion, beside the game's player (tests/test_town.py's
 // cave walks read it per frame).
 static void EventDrawSay() {
-    if (!CoopDebug() || !Enabled() || !CoopWorldsApart() || EdInteriorFlag != 0 || ::GameMode != ED_MODE_EVENT || Chara == nullptr || Chara->frame == nullptr) {
+    if (!CoopDebug() || !Enabled() || !CoopWorldsPairApart() || EdInteriorFlag != 0 || ::GameMode != ED_MODE_EVENT || Chara == nullptr || Chara->frame == nullptr) {
         return;
     }
     static const char *const kNames[6] = {"Toan", "Xiao", "Goro", "Ruby", "Ungaga", "Osmond"};
@@ -14272,14 +14283,14 @@ static void TownDrawnSay(int shown) {
         return;
     }
     ++frames;
-    if (shown == said && said_apart == CoopWorldsApart()) {
+    if (shown == said && said_apart == CoopWorldsPairApart()) {
         return;
     }
     std::fprintf(stderr, "drawn-members: p%d screen from link tick %lld (floor -1, apart %d, %lld frames before): town game's player (player %d's) %d, stand-in -1, why: %s\n",
-                 coop::OwnPlayer().n(), (long long) NetplayLinkTick(), CoopWorldsApart() ? 1 : 0, frames, coop::GamePlayer() + 1, shown,
+                 coop::OwnPlayer().n(), (long long) NetplayLinkTick(), CoopWorldsPairApart() ? 1 : 0, frames, coop::GamePlayer() + 1, shown,
                  EdInteriorFlag != 0 ? "a room" : "the town");
     said = shown;
-    said_apart = CoopWorldsApart();
+    said_apart = CoopWorldsPairApart();
     frames = 0;
 }
 
@@ -14308,7 +14319,7 @@ static bool SkinsToan() {
     }
     const bool skins = g_town_skin && g_towns[SkinSlot()].visible; // (R3 S2b: the skin's slot)
     // (Not once a merge's host state is in: the game's player is player 1's Toan from there.)
-    const bool p2_apart = Enabled() && (CoopWorldsApart() || PreJoinP2()) && NetplayJoins() && !CoopWorldsMergeStateInHere() && !NetplayStayerMerge();
+    const bool p2_apart = Enabled() && (CoopWorldsPairApart() || PreJoinP2()) && NetplayJoins() && !CoopWorldsMergeStateInHere() && !NetplayStayerMerge();
     // coop-localfix (Jep, 2026-10-26: "Xiao should not turn into toan at any point"): player 2's copy apart on a frame her
     // skin is not stepped (the frame her door or the cave's event splits the pair, her first frames back in a town, a
     // merge's link coming up) drew the game's player, Toan; it draws nobody then. DC_COOP_MUTATE=toan_flash (twin): Toan.
@@ -14317,7 +14328,7 @@ static bool SkinsToan() {
     // coop-localfix: from the town's and the rooms' draws, what player 2's copy apart shows as its player.
     // coop-localrace: and her copy waiting to join whatever draws it (PreJoinP2 off under DC_COOP_MUTATE=prejoin_toan, the
     // ~prejoin twin: Toan then, said so, where it said nothing and the -HerFirst hold waited its minute for the line).
-    const bool p2_waiting = Enabled() && NetplayJoins() && !NetplayLinkUp() && !CoopWorldsApart();
+    const bool p2_waiting = Enabled() && NetplayJoins() && !NetplayLinkUp() && !CoopWorldsPairApart();
 
     if (p2_apart || p2_waiting) {
         CoopWorldsIdentity(skins ? TownSkinMember() : hide ? -1 : 0, EdInteriorFlag != 0 ? "a building" : "a town");
@@ -14357,7 +14368,7 @@ void CoopTownInteriorStep() {
 
     TownSkinSaidStep();
 
-    if (Enabled() && CoopWorldsApart() && NetplayJoins() && !NetplayLinkUp() && Chara != nullptr && Chara->frame != nullptr &&
+    if (Enabled() && CoopWorldsPairApart() && NetplayJoins() && !NetplayLinkUp() && Chara != nullptr && Chara->frame != nullptr &&
         SaveData != nullptr && SaveData->GetDngStatus() != nullptr && !Mutated("toan_skin") && !Mutated("indoor_toan")) {
         TownSkinStep();
     }
@@ -14375,7 +14386,7 @@ COOP_LOCAL(g_door_toans, "this copy's drawing: what it drew and how (presentatio
 
 void CoopTownDoorOpenStep() {
     GameBodyStep(); // coop-p1body (a door's opening steps no walk)
-    if (!Enabled() || !CoopWorldsApart() || !NetplayJoins()) {
+    if (!Enabled() || !CoopWorldsPairApart() || !NetplayJoins()) {
         return;
     }
 
@@ -14411,7 +14422,7 @@ void CoopTownInteriorDrawn(bool skin) {
 
     DoorOpenSaid(); // coop-p2doors
 
-    if (!CoopDebug() || !CoopWorldsApart() || !NetplayJoins()) {
+    if (!CoopDebug() || !CoopWorldsPairApart() || !NetplayJoins()) {
         return;
     }
 
@@ -14475,7 +14486,7 @@ void OwnTownView(float (*view)[4], float *eye, bool walking) {
     // landing on her copy and the merge itself (its catch-up's replay, about a second), she is drawn by nobody yet, and her
     // screen fell back to the game's camera: his Toan's, at his door. Her own camera holds where it was instead.
     // DC_COOP_MUTATE=merge_view_his (twin): his camera then, as before.
-    const bool merge_window = HerCopy() && (CoopWorldsMergeStateInHere() || (CoopWorldsApart() && !Mutated("split_cam_his"))) && g_town_cam.ready &&
+    const bool merge_window = HerCopy() && (CoopWorldsMergeStateInHere() || (CoopWorldsPairApart() && !Mutated("split_cam_his"))) && g_town_cam.ready &&
                               !Mutated("merge_view_his");
 
     // Its frames, once it ends: how many were drawn from her camera and how many from his (the tests read it).
@@ -14720,7 +14731,7 @@ void CoopTownView(float (*view)[4], float *eye, bool walking) {
         }
         // (coop-housecam2: and the game's player's place, and retail's camera spot out of the last door taken, fix_camera_pos)
         std::fprintf(stderr, "eyetrace: p%d f%lld lt%lld apart %d mode %d now %s eye (%.1f %.1f %.1f) fwd (%.2f %.2f %.2f) hertalk %d defer %d skin %d own %d toan (%.1f %.1f %.1f) door (%.1f %.1f %.1f)\n",
-                     coop::LinkPlayer().n(), frame_no++, (long long) NetplayLinkTick(), CoopWorldsApart() ? 1 : 0, (int) ::GameMode,
+                     coop::LinkPlayer().n(), frame_no++, (long long) NetplayLinkTick(), CoopWorldsPairApart() ? 1 : 0, (int) ::GameMode,
                      NowCamera == (CCamera *) &MainCamera ? "main" : NowCamera == (CCamera *) &TalkCamera ? "talk" : "other", eye[0], eye[1], eye[2], view[0][2],
                      view[1][2], view[2][2], g_room_events[Mutated("town_reads_slot1") ? coop::PlayerSlot(2) : ViewTalker() - 1].on ? 1 : 0, CoopTownSwapDeferred() ? 1 : 0, g_town_skin ? 1 : 0,
                      g_town_view.own ? 1 : 0, // (hertalk, R3 S11 town: the room event of the talker this screen shows)
@@ -14787,7 +14798,7 @@ void CoopTownView(float (*view)[4], float *eye, bool walking) {
         static bool          apart_was = false;
         static std::int64_t  from = -1;
         static sceVu0FVECTOR before = {}, last = {};
-        const bool           apart_now = CoopWorldsApart();
+        const bool           apart_now = CoopWorldsPairApart();
         auto                 dist = [](const float *a, const float *b) { return std::hypot(std::hypot(a[0] - b[0], a[1] - b[1]), a[2] - b[2]); };
         auto                 summed = []() {
             for (int k = 0; k < std::min(ring_n, 60); k++) {
@@ -14854,7 +14865,7 @@ void CoopTownView(float (*view)[4], float *eye, bool walking) {
         const float          move = std::hypot(std::hypot(eye[0] - last[0], eye[1] - last[1]), eye[2] - last[2]);
         const float          turn = std::acos(std::clamp(fwd[0] * fwd_last[0] + fwd[1] * fwd_last[1] + fwd[2] * fwd_last[2], -1.0f, 1.0f)) * 57.29578f;
 
-        if (EdInteriorFlag == 0 && CoopWorldsApart() && mode_was == ED_MODE_TALK && ::GameMode == ED_MODE_WALK) {
+        if (EdInteriorFlag == 0 && CoopWorldsPairApart() && mode_was == ED_MODE_TALK && ::GameMode == ED_MODE_WALK) {
             left = 61;
             most = turned = 0.0f;
             cut = move;
@@ -14897,7 +14908,7 @@ void CoopTownView(float (*view)[4], float *eye, bool walking) {
         static int           turn_at = 0;
         static float         turn_before = 0.0f, turn_after = 0.0f;
         static float         forward_last[3] = {};
-        const bool           apart = NetplayJoins() && CoopWorldsApart();
+        const bool           apart = NetplayJoins() && CoopWorldsPairApart();
         const float          forward[3] = {view[0][2], view[1][2], view[2][2]};
         const float          dot = forward[0] * forward_last[0] + forward[1] * forward_last[1] + forward[2] * forward_last[2];
         const float          turn = std::acos(std::clamp(dot, -1.0f, 1.0f)) * 57.29578f;
@@ -15045,7 +15056,7 @@ void CoopTownView(float (*view)[4], float *eye, bool walking) {
         static const bool trace = TestEnv("DC_COOP_TEST_CAMTRACE") != nullptr;
 
         std::copy(fwd, fwd + 3, fwd_last);
-        if (phase == 0 && CoopWorldsApart() && (CoopWorldsPeerHere() || NetplayStayerMerge())) {
+        if (phase == 0 && CoopWorldsPairApart() && (CoopWorldsPeerHere() || NetplayStayerMerge())) {
             phase = 1;
             frames = hidden = after = after_hidden = 0;
             most = 0.0f;
@@ -15094,7 +15105,7 @@ void CoopTownView(float (*view)[4], float *eye, bool walking) {
                              turn_most_before, turn_most, turn_frame);
             }
         }
-        if (phase == 1 && !CoopWorldsApart()) {
+        if (phase == 1 && !CoopWorldsPairApart()) {
             phase = 2;
         }
         if (phase == 1) {
@@ -15704,7 +15715,9 @@ void CoopTownCamTestLine(long long tick) {
 // coop-localfix: a host with no partner in town loads her for the state set (CoopTownSyncTake); jointake: and ahead of it.
 bool HostLoadsHerForSet() {
     TownScopeIf pair(TownBesidePlayer()); // (R3 S11 town: the set's partner, the pair partner)
-    return !Mutated("town_place_own") && !Mutated("host_loads_late") && CurTown().loaded < 0 && Chara != nullptr && Chara->frame != nullptr &&
+    // (coop-zonegroups: in a town alone. On a floor come to from a town, that town's own objects are still there: a join there loaded a town body, 18 ms,
+    // over the floor partner's model. DC_COOP_MUTATE=town_body_on_floor (twin): there too, as before)
+    return (mode == GAME_MODE_EDIT || Mutated("town_body_on_floor")) && !Mutated("town_place_own") && !Mutated("host_loads_late") && CurTown().loaded < 0 && Chara != nullptr && Chara->frame != nullptr &&
            EdInteriorFlag == 0 && pEditGround != nullptr && SaveData != nullptr && SaveData->GetDngStatus() != nullptr;
 }
 
@@ -15914,7 +15927,7 @@ void CoopTownSwapDeferTick() {
     // into it"; the arriver just comes out and walks, as when she talks with both there): from the pair's first together tick her talk goes on
     // as her talk beside the walk, every copy, and the swap is due no longer. Real scripted events keep the rest of this.
     // DC_COOP_MUTATE=dialog_carried (twin): the arriver held till it ends, as 4e part 2.
-    if ((EdInteriorFlag == 0 ? ::GameMode == ED_MODE_TALK : CoopTownIndoorMode() == 3) && !CoopWorldsApart() && !Mutated("dialog_carried")) {
+    if ((EdInteriorFlag == 0 ? ::GameMode == ED_MODE_TALK : CoopTownIndoorMode() == 3) && !CoopWorldsPairApart() && !Mutated("dialog_carried")) {
         CarriedTalkBecomesHers();
         return;
     }
@@ -15927,7 +15940,7 @@ void CoopTownSwapDeferTick() {
         return;
     }
     // (it may end inside the catch-up: the swap waits for the pair's together tick, one link tick on every copy, not a replayed one)
-    if (CoopWorldsApart()) {
+    if (CoopWorldsPairApart()) {
         return;
     }
     g_defer.on = 0;
@@ -16633,7 +16646,7 @@ static float g_now_before = 0.0f;
 // Georama menu too (CoopP2MenuOpen: that walker's record). DC_COOP_MUTATE=clock_floor_table (twin): player 2's alone, as before.
 static bool EveryoneInMenus() {
     // coop-townrings: each player's element ring in town is a menu of theirs, as on a floor (coop_wheel.cpp)
-    if (!OwnPauseAndGeorama() || CoopWorldsApart() || ::GameMode != ED_MODE_WALK || !(CoopTownP1MenuLocal() || coop::ElementRingOpen(coop::kHost)) || Mutated("menus_clock_runs")) {
+    if (!OwnPauseAndGeorama() || CoopWorldsPairApart() || ::GameMode != ED_MODE_WALK || !(CoopTownP1MenuLocal() || coop::ElementRingOpen(coop::kHost)) || Mutated("menus_clock_runs")) {
         return false;
     }
     if (Mutated("clock_floor_table")) {
@@ -16696,7 +16709,7 @@ bool CoopTownDayChangeHeld() {
 // (coop-daytrans2: apart the link is down and a copy is one player: retail's talk mode stands the clock, so no period falls due in a talk
 // there. DC_COOP_MUTATE=apart_clock_in_talk (twin, x-town-daytrans apart): the clock steps through a talk apart as through one together.)
 bool CoopTownClockRunsInTalk() {
-    const bool linked = Linked() || (CoopWorldsApart() && Mutated("apart_clock_in_talk"));
+    const bool linked = Linked() || (CoopWorldsPairApart() && Mutated("apart_clock_in_talk"));
 
     return linked && (::GameMode == ED_MODE_TALK || OwnEventTalkClock()) && !CoopTalkWorldHeld();
 }
@@ -16925,7 +16938,7 @@ bool CoopTownWorldRunsAside() {
     // (the twin, sure of its divergence: her shown body was there only while her leave's fade, kHerLeaveMs of wall clock then, outlasted
     // the merge's take; a slower take found her put away (CurTown().visible and CoopTownP1MenuLive's TownPartnerShown both off) and the
     // town held on both. Under the mutation the sender's town runs under his settled menu whatever her body; the joiner's holds.)
-    const bool stale = Mutated("town_runs_apart") && CoopWorldsApart() && !NetplayJoins();
+    const bool stale = Mutated("town_runs_apart") && CoopWorldsPairApart() && !NetplayJoins();
 
     // coop-a3-townaside (same rules, found by A3's typing): another present player walking free (players 2-6, each its own town walker, not in
     // its own pause or town menu) keeps the town running; it was player 2 alone, so with the lobby's first joiner at seat 3 (nobody player 2)
@@ -16945,7 +16958,7 @@ bool CoopTownWorldRunsAside() {
     // coop-pt1106-lockup (x-town-stayermenu: OUT OF SYNC at 60 after a merge's take with his menu open): apart he has the town alone, and it holds
     // under his menu as a game alone's does, till the merge: her body's stale bit let it run on the sender's recorded ticks alone, and the
     // joiner's replay held it, a tick's rand apart for good. DC_COOP_MUTATE=town_runs_apart (twin): as before.
-    if (CoopWorldsApart() && !stale) {
+    if (CoopWorldsPairApart() && !stale) {
         return false;
     }
     if (stale) {
@@ -17085,7 +17098,7 @@ bool CoopTownRoomMenuTestOpen() {
         return true;
     }
 
-    if (done || spec == nullptr || EdInteriorFlag == 0 || !Linked() || CoopWorldsApart() || !CurTown().visible || std::sscanf(spec, "%d:%d", &at, &hold) < 1 ||
+    if (done || spec == nullptr || EdInteriorFlag == 0 || !Linked() || CoopWorldsPairApart() || !CurTown().visible || std::sscanf(spec, "%d:%d", &at, &hold) < 1 ||
         g_indoor.ticks < at) {
         return false;
     }
@@ -17239,7 +17252,7 @@ static void DoorPromptTest() {
     if (!dark && colour[3] > 32.0f) {
         dark = true;
         std::fprintf(stderr, "doorprompt: tick %lld step %ld: the screen goes dark (editor fade %.0f), %s\n", tick, step, colour[3],
-                     CoopWorldsApart() ? "apart" : "together");
+                     CoopWorldsPairApart() ? "apart" : "together");
     } else if (dark && colour[3] <= 16.0f) {
         dark = false;
         std::fprintf(stderr, "doorprompt: tick %lld step %ld: the screen clears\n", tick, step);
@@ -17708,7 +17721,7 @@ const char *CoopTownPlayerSkipsScene(int k) {
     if (const char *busy = CoopTownPlayerBusy(k); busy != nullptr) {
         return busy;
     }
-    const int player = Linked() && !CoopWorldsApart() ? k + 1 : k == 0 ? ApartSteppedPlayer() : 0;
+    const int player = Linked() && !CoopWorldsPairApart() ? k + 1 : k == 0 ? ApartSteppedPlayer() : 0;
 
     return !Mutated("apart_boxes_clock_runs") && player > 0 && coop::TownRingOpenFor(coop::PlayerFromWire(player)) ? "in a ring" : nullptr;
 }

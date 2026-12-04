@@ -309,7 +309,7 @@ bool LocalOn() {
 
 // The merge's own ticks: linked, still apart (Linked() is false until the two copies step alike).
 bool MergeUnderWay() {
-    return NetplayLinkUp() && CoopWorldsApart() && mode == kTownMode;
+    return NetplayLinkUp() && CoopWorldsPairApart() && mode == kTownMode;
 }
 
 // Her menu open as the simulation knows it: the bit, local; her engine, in the lockstep.
@@ -328,7 +328,7 @@ bool Linked() {
     float at[3];
 
     return Enabled() && coop::LinkPlayer().has() && mode == kTownMode && (EdInteriorFlag == 0 || (CoopTownIndoorPose(at) && !Mutated("no_indoor_menu"))) &&
-           (!CoopWorldsApart() || (NetplayStepsAlike() && !Mutated("catchupmenu_apart"))); // (R1 11-27: the schedule's window)
+           (!CoopWorldsPairApart() || (NetplayStepsAlike() && !Mutated("catchupmenu_apart"))); // (R1 11-27: the schedule's window)
 }
 
 // The town (or the room) walks: player 1 is in none of his own modes, so her menu may open.
@@ -1597,7 +1597,7 @@ static bool HerShopDue(const InputPadState &pad) {
         g_her_shop = 0;
         return false;
     }
-    if (CoopTownSwapDeferred() || CoopWorldsApart() || !Allowed(coop::PlayerFromWire(MenuOwnPlayer())) || HerMenuOpen() || (PausedOf(2) && MenuOwnPlayer() == kMenuPlayer)) {
+    if (CoopTownSwapDeferred() || CoopWorldsPairApart() || !Allowed(coop::PlayerFromWire(MenuOwnPlayer())) || HerMenuOpen() || (PausedOf(2) && MenuOwnPlayer() == kMenuPlayer)) {
         return false;
     }
     const int kind = g_her_shop;
@@ -1671,7 +1671,7 @@ static void HerEngineStart(const InputPadState &pad, bool local, bool beside, in
     }
     // (coop-atlamenu: and its link tick, and whether the pair was still apart in a catch-up, the tests' word of when)
     std::printf("coop-townmenu: player %d's menu opens (member %d), Toan stays player 1's%s at link tick %lld%s%s\n", MenuOwnPlayer(), PartnerMember(),
-                beside ? ", beside player 1's" : "", (long long) NetplayLinkTick(), CoopWorldsApart() ? ", apart in a catch-up" : "",
+                beside ? ", beside player 1's" : "", (long long) NetplayLinkTick(), CoopWorldsPairApart() ? ", apart in a catch-up" : "",
                 local ? ", its engine on this copy alone" : "");
 }
 
@@ -1776,7 +1776,7 @@ static void ReopenParked() {
     // the parked Georama's press waits, CoopGeoramaParkedPress): a player taken back into its group's lockstep is out of apart from its
     // link's start (the worlds' merge at Begin), so its menu opened again at link tick 1, before the group's state set came, and the set
     // landed over its engine. DC_COOP_MUTATE=reopen_in_catchup (twin): as soon as not apart, as before.
-    if (player < 1 || player > PlayersCarried() || g_reopen[player - 1] < 0 || !Allowed(coop::LinkPlayer()) || !TownWalks() || CoopWorldsApart() || PlayerInMenu(player) ||
+    if (player < 1 || player > PlayersCarried() || g_reopen[player - 1] < 0 || !Allowed(coop::LinkPlayer()) || !TownWalks() || CoopWorldsPairApart() || PlayerInMenu(player) ||
         ((NetplayArrivingNow() || (NetplayLinkUp() && !NetplayCopyPlays(coop::PlayerFromWire(player)))) && !Mutated("reopen_in_catchup"))) { // (R1 step 6: not in the set at the tick yet)
         return;
     }
@@ -1989,7 +1989,7 @@ static void PlayerTownTick(int player) {
                 g_close_jump = -1;
                 if (coop::LinkPlayer().n() != player) {
                     std::printf("coop-townmenu: player %d's menu opens on her own copy (member %d)%s at link tick %lld%s\n", player, PartnerMember(),
-                                beside ? ", beside player 1's" : "", (long long) NetplayLinkTick(), CoopWorldsApart() ? ", apart in a catch-up" : "");
+                                beside ? ", beside player 1's" : "", (long long) NetplayLinkTick(), CoopWorldsPairApart() ? ", apart in a catch-up" : "");
                     g_own.before = pad;
                     return;
                 }
@@ -2226,14 +2226,14 @@ void CoopTownMenusDraw() {
 bool CoopMenuLoadAllowed() {
     const int  stepping = FullMenuSteppingPlayer();
     const int  owner = stepping != 0 ? stepping : g_in_hers ? 2 : NetplayJoins() ? coop::OwnPlayer().n() : 1; // (coop-foldself: a joiner copy's own player)
-    const bool session = Linked() || CoopWorldsApart() || NetplayLinkUp();
+    const bool session = Linked() || CoopWorldsPairApart() || NetplayLinkUp();
 
     if (owner == 1 || !session || Mutated("saveload_p2load")) {
         return true;
     }
 
     std::printf("coop-saveload: player %d's Load refused (the host's game: only the host loads)\n", owner);
-    if (coop::LinkPlayer().n() == owner || (CoopWorldsApart() && coop::OwnPlayer().n() == owner)) {
+    if (coop::LinkPlayer().n() == owner || (CoopWorldsPairApart() && coop::OwnPlayer().n() == owner)) {
         NetplayShowNotice("Only the host can load a save");
     }
     return false;
@@ -2241,7 +2241,7 @@ bool CoopMenuLoadAllowed() {
 
 void CoopMenuLoaded() {
     // Apart (her copy in its own world, no lockstep): she hears it; the merge takes both copies to his.
-    if (Enabled() && CoopWorldsApart()) {
+    if (Enabled() && CoopWorldsPairApart()) {
         std::fprintf(stderr, "coop-saveload: player 1's load done while apart (file %d)\n", (int) ::SaveMenu.file_no);
         CoopWorldsLoaded(::SaveMenu.file_no);
         return;

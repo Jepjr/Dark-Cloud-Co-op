@@ -63,9 +63,9 @@ int SpeakerMember(int to) {
         // no word, class A of the playtest review: DC_COOP_MUTATE=spoken_to_two_none, the twin, player 2's as before.)
         return chara >= 0 || to < 3 || !coop::Mutated("spoken_to_two_none") ? chara : coop::TownMemberTwo();
     }
-    if (CoopWorldsApart() || to == coop::ResidentPlayer()) {
+    if (CoopWorldsPairApart() || to == coop::ResidentPlayer()) {
         // (the game's player: its body is the globals, its slot none; a plain game's alone, with no co-op player, keeps retail's Toan)
-        return UserStatus != nullptr && (CoopWorldsApart() || NetplayHasPlayer()) ? UserStatus->cur_chara : -1;
+        return UserStatus != nullptr && (CoopWorldsPairApart() || NetplayHasPlayer()) ? UserStatus->cur_chara : -1;
     }
     return coop::g_bodies[coop::PlayerSlot(to)].loaded_chara; // (its body's)
 }

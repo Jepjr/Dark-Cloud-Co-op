@@ -37,7 +37,7 @@ namespace {
 
 // This copy's player (apart the link's number is none: the worlds' own).
 int Copy() {
-    return CoopWorldsApart() ? coop::OwnPlayer().n() : coop::LinkPlayer().n(); // (coop-foldself: its own player apart)
+    return CoopWorldsPairApart() ? coop::OwnPlayer().n() : coop::LinkPlayer().n(); // (coop-foldself: its own player apart)
 }
 
 const char *const kMemberNames[6] = {"Toan", "Xiao", "Goro", "Ruby", "Ungaga", "Osmond"};
@@ -101,7 +101,7 @@ int Holder(int player, int chara) {
 
 void Say(int player, int was, int chara, const char *why) {
     std::fprintf(stderr, "coop-member: player %d's member %d (%s) -> %d (%s), why %s, on player %d's copy%s at link tick %lld\n", player + 1, was,
-                 Name(was), chara, Name(chara), why, Copy(), CoopWorldsApart() ? " (apart)" : "", (long long) NetplayLinkTick());
+                 Name(was), chara, Name(chara), why, Copy(), CoopWorldsPairApart() ? " (apart)" : "", (long long) NetplayLinkTick());
 }
 
 } // namespace
@@ -172,7 +172,7 @@ bool SetMember(int player, int chara, MemberWhy why) {
     if (holder >= 0 && !MemberFree(player, chara, why)) {
         std::fprintf(stderr, "coop-member: player %d's %s of member %d (%s) refused: player %d holds it; player %d keeps %d (%s), on player %d's copy%s at link tick %lld\n",
                      player + 1, WhyName(why), chara, Name(chara), holder + 1, player + 1, was, Name(was), Copy(),
-                     CoopWorldsApart() ? " (apart)" : "", (long long) NetplayLinkTick());
+                     CoopWorldsPairApart() ? " (apart)" : "", (long long) NetplayLinkTick());
         return false;
     }
     if (holder >= 0 && Displaces(why)) {
@@ -228,7 +228,7 @@ void SetPartnerBody(int chara) {
 // except while her opening scene still plays on before its hand-over (the scene stays hers).
 // DC_COOP_MUTATE=merge_roles_apart (t-memberowner's twin): apart is enough, as stage 3 first had it.
 static bool HerOwnRoles() {
-    if (!CoopWorldsApart() || !NetplayJoins()) { // (coop-foldself: any joiner copy apart)
+    if (!CoopWorldsPairApart() || !NetplayJoins()) { // (coop-foldself: any joiner copy apart)
         return false;
     }
     // (R3 S11, Jep 11-29: not while her stay waits under her menu: the globals still play the leaver's member till her close's stay,
@@ -297,7 +297,7 @@ void ResidentTrace() {
     std::snprintf(line, sizeof line,
                   "resident %d own %d mode %d apart %d joins %d merge_in %d game_player %d partner_player %d cur_chara %d members %d %d %d %d %d %d shown %d "
                   "drawn %d %d %d %d %d %d",
-                  ResidentPlayer(), coop::LinkPlayer().n(), (int) mode, (int) CoopWorldsApart(), (int) NetplayJoins(), (int) CoopWorldsMergeStateInHere(), GamePlayer(),
+                  ResidentPlayer(), coop::LinkPlayer().n(), (int) mode, (int) CoopWorldsPairApart(), (int) NetplayJoins(), (int) CoopWorldsMergeStateInHere(), GamePlayer(),
                   PartnerPlayer(), (int) UserStatus->cur_chara, g_member_of[0], g_member_of[1], g_member_of[2], g_member_of[3], g_member_of[4],
                   g_member_of[5], (int) BtActStatus.player_visible, drawn[0], drawn[1], drawn[2], drawn[3], drawn[4], drawn[5]);
     if (std::strcmp(line, last) != 0) {
@@ -463,11 +463,17 @@ void MembersSelfTest() {
     // pt4-twoosmond (same rules): every seated player 2-6's pick is their member, not the pair partner's alone (a trade wrote player 2's
     // member without her pick in the host-less group, and the next state set gave her the traded member back). The game's player of a
     // group without player 1 (its slot the hidden member, as above) is left out. DC_COOP_MUTATE=pick_check_pair_only (twin): the partner's alone.
+    // (a player outside this copy's group keeps the pick and body its slot last had here, till it comes in and its body loads afresh: no fault)
+    bool apart[kMaxPlayers] = {};
+
+    for (const coop::PlayerNum player : coop::Players()) {
+        apart[player.slot()] = CoopWorldsApartFrom(player);
+    }
     int pick_player = 0, pick_seen = -1;
 
-    for (int p = 1; p < kMaxPlayers && pick_player == 0 && !CoopWorldsApart() && !roles; p++) {
+    for (int p = 1; p < kMaxPlayers && pick_player == 0 && !CoopWorldsPairApart() && !roles; p++) {
         const int choice = p == pair.slot() ? CurOwn().choice : g_own[PlayerSlot(p + 1)].choice;
-        const bool checked = p == pair.slot() || (ResidentPlayer() != p + 1 && !Mutated("pick_check_pair_only"));
+        const bool checked = !apart[p] && (p == pair.slot() || (ResidentPlayer() != p + 1 && !Mutated("pick_check_pair_only")));
 
         if (checked && g_member_of[p] >= 0 && choice != g_member_of[p]) {
             pick_player = p + 1;
@@ -486,7 +492,7 @@ void MembersSelfTest() {
         if (said_body != body * 8 + expected) {
             said_body = body * 8 + expected;
             std::fprintf(stderr, "coop-member: SELF-TEST FAIL the game's player is %d (%s), its member %d (%s) (player %d's), outside every window, on player %d's copy%s at link tick %lld\n",
-                         body, Name(body), expected, Name(expected), GamePlayer() + 1, Copy(), CoopWorldsApart() ? " (apart)" : "", (long long) NetplayLinkTick());
+                         body, Name(body), expected, Name(expected), GamePlayer() + 1, Copy(), CoopWorldsPairApart() ? " (apart)" : "", (long long) NetplayLinkTick());
         }
     } else {
         said_body = -2;
@@ -503,7 +509,7 @@ void MembersSelfTest() {
     // (coop-p12sweep: not through a role swap: a Toan story scene's taker 3-6 holds the old game's player's member in its body for it)
     // (B seat runs: not the pair partner's, any player 2-6: its body is the partner body's, its pick checked above; it skipped player 2's by number)
     for (int p = 1; p < kMaxPlayers && shadow == -2 && !roles; p++) {
-        if (p != pair.slot() && g_member_of[p] >= 0 && ActorChara(p) >= 0 && ActorChara(p) != g_member_of[p]) {
+        if (p != pair.slot() && ResidentPlayer() != p + 1 && !apart[p] && g_member_of[p] >= 0 && ActorChara(p) >= 0 && ActorChara(p) != g_member_of[p]) {
             shadow = p * 10 + ActorChara(p);
         }
     }
@@ -527,7 +533,7 @@ void MembersSelfTest() {
         if (first >= 0) {
             std::fprintf(stderr, "coop-member: SELF-TEST FAIL players %d and %d both hold member %d (%s): members %d %d %d %d %d %d on player %d's copy%s at link tick %lld\n",
                          first + 1, second + 1, g_member_of[first], Name(g_member_of[first]), g_member_of[0], g_member_of[1], g_member_of[2],
-                         g_member_of[3], g_member_of[4], g_member_of[5], Copy(), CoopWorldsApart() ? " (apart)" : "",
+                         g_member_of[3], g_member_of[4], g_member_of[5], Copy(), CoopWorldsPairApart() ? " (apart)" : "",
                          (long long) NetplayLinkTick());
         }
         if (pick_off) {
@@ -541,12 +547,12 @@ void MembersSelfTest() {
         std::memcpy(state, g_member_of, sizeof g_member_of);
         state[kMaxPlayers] = UserStatus->cur_chara;
         state[kMaxPlayers + 1] = CurOwn().choice;
-        state[kMaxPlayers + 2] = CoopWorldsApart() ? 1 : 0;
+        state[kMaxPlayers + 2] = CoopWorldsPairApart() ? 1 : 0;
         if (std::memcmp(said_state, state, sizeof state) != 0) {
             std::memcpy(said_state, state, sizeof state);
             std::fprintf(stderr, "coop-member: state: members %d %d %d %d %d %d, the game's player %d, her pick %d (loaded %d), %s, %s, on player %d's copy at link tick %lld\n",
                          g_member_of[0], g_member_of[1], g_member_of[2], g_member_of[3], g_member_of[4], g_member_of[5], (int) UserStatus->cur_chara,
-                         CurOwn().choice, ScopeIsResident() ? (int) UserStatus->cur_chara : CurBody().loaded_chara, CoopWorldsApart() ? "apart" : "together", first >= 0 || pick_off ? "BROKEN" : "distinct",
+                         CurOwn().choice, ScopeIsResident() ? (int) UserStatus->cur_chara : CurBody().loaded_chara, CoopWorldsPairApart() ? "apart" : "together", first >= 0 || pick_off ? "BROKEN" : "distinct",
                          Copy(), (long long) NetplayLinkTick());
         }
     }

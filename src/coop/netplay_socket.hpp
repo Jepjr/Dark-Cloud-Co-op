@@ -62,6 +62,9 @@ void NetSocketSwapPeers(int a, int b);
 // when Steam refused it for a full send buffer (not sent: send it again later); a datagram the impairment holds or drops
 // counts as sent.
 bool NetSocketSend(const void *data, std::size_t size);
+// coop-zonegroups: peer `peer` (1 up) is reached through peer 0, each datagram behind these 16 bytes (nullptr: no more).
+constexpr std::size_t kNetSocketViaHead = 16;
+void NetSocketViaFirst(int peer, const void *head);
 bool NetSocketSendTo(int peer, const void *data, std::size_t size); // coop-six wave 3: to peer `peer` (NetSocketSend: peer 0)
 
 // coop-apartsync (a test's, DC_NETPLAY_TEST_BLACKOUT): nothing this copy sends leaves it for ms, as on a network that cut out.

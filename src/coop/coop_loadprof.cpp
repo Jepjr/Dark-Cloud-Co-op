@@ -147,7 +147,7 @@ void CoopLoadControlTick(bool control, int mode, int task, unsigned buttons, int
         // change of place, where the paced clock cannot make it up)
         // (wr-harness: load_tick_slow_coop, the same on a co-op copy only, linked or apart: the town guard's pair, alone and co-op in one job; its co-op row goes to town apart;
         // wr-loadpair: load_tick_slow_fast, the same under Fast Transitions only: the Fast town row's pair with Normal's alone run)
-        if (control && g_place_changed && (CoopLoadMutated("load_tick_slow") || ((NetplayLinkUp() || CoopWorldsApart()) && CoopLoadMutated("load_tick_slow_coop")) ||
+        if (control && g_place_changed && (CoopLoadMutated("load_tick_slow") || ((NetplayLinkUp() || CoopWorldsPairApart()) && CoopLoadMutated("load_tick_slow_coop")) ||
                                            (CoopFastTransitions() && CoopLoadMutated("load_tick_slow_fast")))) {
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
         }

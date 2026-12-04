@@ -127,7 +127,7 @@ InputPadState Decide(coop::MaybePlayer player, long long tick) {
     }
     g_bot.asked_at = -1;
     // 3. apart: this copy plays its player in the resident's place, its leader elsewhere
-    if (CoopWorldsApart()) {
+    if (CoopWorldsPairApart()) {
         Doing(player, "waits apart (its leader's call brings it)");
         return pad;
     }

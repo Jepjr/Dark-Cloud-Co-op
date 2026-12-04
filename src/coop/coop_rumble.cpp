@@ -46,7 +46,7 @@ int WalkerPlayer(int local) {
     if (CoopWorldsP2Drives()) {
         return CoopWorldsEventPadPlayer();
     }
-    if (CoopWorldsApart()) {
+    if (CoopWorldsPairApart()) {
         return local;
     }
     const int resident = coop::ResidentPlayer();

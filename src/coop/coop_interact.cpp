@@ -6389,7 +6389,7 @@ ITEM_PACK &TownRing(CDngStatusData *status) {
 }
 
 ITEM_PACK &TownOwnPack(CDngStatusData *status, int player) {
-    return player == 1 || CoopWorldsApart() ? status->item_pack : PartnerPack(player); // (player 1's bag is the status's own)
+    return player == 1 || CoopWorldsPairApart() ? status->item_pack : PartnerPack(player); // (player 1's bag is the status's own)
 }
 
 bool OpenTownDoorPickFor(int player) {
@@ -6409,7 +6409,7 @@ bool OpenTownDoorPickFor(int player) {
 
     Cur() = KeyPick{};
     Cur().town = true;
-    Cur().apart = CoopWorldsApart();
+    Cur().apart = CoopWorldsPairApart();
 
     for (int i = 0; i < party.num && i < 103; i++) {
         if (SharedItem(party.item[i])) {
@@ -6549,7 +6549,7 @@ bool StepKeyPickBody(int player, const InputPadState &pad) {
 
     // coop-doorprompt: the town door's picker closes when the town is left or the pair goes apart. coop-doorfix: or comes
     // together (one opened apart is the walker's own on this copy alone).
-    const bool apart_changed = Mutated("cavepick_linked_only") || Mutated("cavedoor_off") ? CoopWorldsApart() : CoopWorldsApart() != Cur().apart;
+    const bool apart_changed = Mutated("cavepick_linked_only") || Mutated("cavedoor_off") ? CoopWorldsPairApart() : CoopWorldsPairApart() != Cur().apart;
 
     if (Cur().town && (mode != 2 /* GAME_MODE_EDIT */ || apart_changed)) {
         ClosePick();
@@ -6869,14 +6869,17 @@ void KeyPickEndRunsForQuit() {
 
 // coop-forestback: this copy's player (2-6) becomes the game's player (BesideRunsEnd): every player's run and picker ends, a door stopped so is
 // usable again. Its own jump across a gap stopped midway: back where it last stood, not in the air over the gap.
-void KeyPickEndRunsForStay() {
+void KeyPickEndRunsForStay(int slot_alone) {
     const int who = g_who;
 
     for (g_who = 1; g_who <= kMaxPlayers; g_who++) {
+        if (slot_alone >= 0 && PlayerSlot(g_who) != slot_alone) {
+            continue;
+        }
         DoorRun  &door = g_doors[g_who - 1];
         BodyScope user(PlayerSlot(g_who));
 
-        if (door.on && door.spot && door.moving && coop::LinkedAs() == coop::BodyPlayerNo() && CurBody().ground[3] > 0.0f) {
+        if (door.on && door.spot && door.moving && (slot_alone >= 0 || coop::LinkedAs() == coop::BodyPlayerNo()) && CurBody().ground[3] > 0.0f) { // (a group's: on each of its copies)
             sceVu0CopyVector(CurBody().pos, CurBody().ground);
         }
         if (door.on) {
@@ -8214,7 +8217,7 @@ void ReviveMarksDraw(CFrame *mark) {
     COOP_TEST_JOB_RESET(bob, -PI_SHORT, "job_scratch_kept");
     const bool all = Mutated("revivemark_all");
     // Whose screen this is: linked, the copy's own player (apart, its world's); one copy alone (solo, couch) every player's.
-    const int  local = CoopWorldsApart() ? coop::OwnPlayer().n() : NetplayHasPlayer() ? coop::LinkPlayer().n() : 0; // (coop-foldself: its own player apart)
+    const int  local = CoopWorldsPairApart() ? coop::OwnPlayer().n() : NetplayHasPlayer() ? coop::LinkPlayer().n() : 0; // (coop-foldself: its own player apart)
     PromptView question;
     const bool asking = PromptQuestion(&question) && question.revive;
 

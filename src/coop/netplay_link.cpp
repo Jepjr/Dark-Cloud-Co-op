@@ -26,12 +26,17 @@ void CloseGroupOver(const char *why) {
 }
 
 void Close(const char *why) {
-    const bool group_over = g_closing_group_over;   // coop-pt4-p2drop
+    // (coop-zonegroups: the other's word that its player went on to another place mid-merge: both play on apart, as a group's end)
+    const bool went_on = LinkPeer().peer_gave_up && LinkPeer().peer_went_on;
+    const bool group_over = g_closing_group_over || went_on; // coop-pt4-p2drop
     const bool apart = group_over || std::strncmp(why, "went apart", 10) == 0;
 
+    if (went_on && !g_closing_group_over) {
+        NetSessionTo(NetSession::Apart, why);
+    }
     g_closing_group_over = false;
     HoldReset(); // coop-dropfreeze
-    SayGaveUp(); // coop-catchupdrop: under this link's session, before the new one below
+    SayGaveUp(group_over); // coop-catchupdrop: under this link's session, before the new one below
     StarJoinsSayGaveUp(); // coop-joingiveup: and to each joiner this copy serves beside its lockstep
     JoinLoadNoteDrop(apart); // coop-joinload: the rejoin exception's floor
     g_went_down = true;
@@ -99,6 +104,7 @@ void Close(const char *why) {
     g_keepalive_on = false;
     g_link.listening = true;
     g_link.session = NewSession();
+    MeetForget(); // coop-zonegroups
     if (NetSessionNow() == NetSession::Linked || NetSessionNow() == NetSession::Rejoining) { // coop-session (a split said Apart first)
         NetSessionTo(NetSession::Dropped, why);
     }
@@ -265,7 +271,7 @@ struct MergeSource {
 
 // The end of this link (this copy's player and its peer's: a link has two ends, a star's too) that is not `player`.
 coop::MaybePlayer LinkOtherEnd(coop::PlayerNum player) {
-    return g_link.player == player ? LinkPeerPlayer() : g_link.player;
+    return g_link.player != player ? g_link.player : MeetOther().has() ? MeetOther() : LinkPeerPlayer();
 }
 
 // The one that arrives at a stayer's merge: the link's end that is not the source.
@@ -337,15 +343,22 @@ coop::PlayerNum PeerNamedByHello() {
     return LinkPeer().player.get();
 }
 
-bool Begin(const NetplayHello &mine) {
+// lone (coop-zonegroups, NetplayMeet): the host apart, no copy at the other end to play with: his link opens to pass a group's datagrams on,
+// his own play as it is.
+bool Begin(const NetplayHello &mine, bool lone = false) {
     const coop::PlayerNum peer_player = PeerNamedByHello(); // (this link's other end, all through Begin: its Hello's player)
+
+    // (coop-zonegroups: a merge with another joiner, passed on by player 1's copy: the set from J is the two of them)
+    const std::uint8_t start = LinkPeer().peer_hello.start_mode;
+
+    g_link.meet_copies = !g_link.player.host() && (start & kMeet) != 0 ? (std::uint8_t) (start & (kMeet - 1)) : 0;
 
     // A host told no address answers whoever said Hello: its link Hello. coop-sixseats (the v0.3 setup, three seats on one PC: the third never
     // linked): the lobby's messages share the socket and the host's lobby keeps each one's sender to answer it (HostReceive), so a pane's
     // lobby message between player 2's link Hello and this aimed player 2's link, its catch-up and all, at that pane's copy (seat 3's: it took
     // player 2's catch-up as its own, linked in a session of its own, and the host never star-joined it). Now the sender of the link Hello
     // itself. DC_NETPLAY_MUTATE=link_answers_last (twin): whoever's message came last, as before.
-    if (NetSocketLearnsPeer()) {
+    if (!lone && NetSocketLearnsPeer()) {
         std::fprintf(stderr, "netplay: player %d is at %s\n", peer_player.n(),
                      NetplayMutated("link_answers_last") ? NetSocketAnswerHello() : NetSocketAnswerLinkHello());
     }
@@ -359,7 +372,7 @@ bool Begin(const NetplayHello &mine) {
     // it is now (a Hello made anew) and as its last Hello from listening said it (-1: none), and the other's.
     NetplayTiming("the merge's direction decided");
     // coop-stayerhello: the merge's source, as the host decides it and tells the joiner in the Hello it links with.
-    const MergeSource word = MergeSourceWord(mine);
+    const MergeSource word = lone ? MergeSource{} : MergeSourceWord(mine);
     const int         said_source = g_link.player.host() ? word.source.n() : (int) LinkPeer().peer_hello.link_source;
     const bool        said_stayer = g_link.player.host() ? word.stayer : LinkPeer().peer_hello.link_stayer != 0;
 
@@ -426,7 +439,9 @@ bool Begin(const NetplayHello &mine) {
     // as when the loss took them all while her copy held back (x-pagediff-floor-lossy, train 50): only CatchHostTick's again.
     static const bool link_hello_lost = TestEnvOn("DC_NETPLAY_TEST_LINK_HELLO_LOST");
 
-    if (link_hello_lost && g_link.player.host() && g_links_up >= 1) {
+    if (lone) {
+        // (nobody links on it)
+    } else if (link_hello_lost && g_link.player.host() && g_links_up >= 1) {
         std::fprintf(stderr, "netplay: test: this link's first Hellos lost (DC_NETPLAY_TEST_LINK_HELLO_LOST)\n");
     } else {
         for (int i = 0; i < 5; i++) {
@@ -538,7 +553,7 @@ bool Begin(const NetplayHello &mine) {
     } else if (TakesState() && (g_solo.on || !g_solo.checkpoint.empty())) {
         std::fprintf(stderr, "catchup: this copy takes the other's state and keeps its own %scheckpoint (taker_keeps_solo)\n", g_solo.place ? "place " : "");
     }
-    const bool          merge = CoopWorldsApart() && mode == GAME_MODE_DUNGEON && !CoopWorldsMutated("catchup_merge") && !floor_join;
+    const bool          merge = CoopWorldsPairApart() && mode == GAME_MODE_DUNGEON && !CoopWorldsMutated("catchup_merge") && !floor_join;
     NetplayResyncEntranceMerge(merge); // coop-rc2: whether the resync this link may take is this merge's (the floor menu's split skips it)
 
     // coop-bldgsnap: a town or building merge with no recording here (the last link spent it, and player 2 alone went into a
@@ -588,7 +603,7 @@ bool Begin(const NetplayHello &mine) {
     if (scene_send && g_solo.on) {
         g_solo = Solo{}; // (a checkpoint of an earlier floor: not where the scene is)
     }
-    if (SendsState() && !g_solo.on && !g_solo.replay && (CoopWorldsApart() || SourceIsJoiner() || rejoin) &&
+    if (!lone && SendsState() && !g_solo.on && !g_solo.replay && (CoopWorldsPairApart() || SourceIsJoiner() || rejoin) &&
         (mode == GAME_MODE_EDIT || her_floor || stayer_floor || scene_send || rejoin_floor) &&
         (CoopPlainPlay() || g_link.source != coop::kHost || scene_send || stayer_floor || rejoin_floor) && Catchup() && SnapshotJoinOn() && SnapshotJoinHere() && !NetplayMutated("no_place_checkpoint") &&
         !NetplayMutated("no_catchup")) {
@@ -612,7 +627,7 @@ bool Begin(const NetplayHello &mine) {
         g_solo = Solo{};
         std::fprintf(stderr, "catchup: test: the host's recording is spent (as by an earlier merge on this floor)\n");
     }
-    const bool          catch_join = SendsState() && g_solo.on && !g_solo.replay && !NetplayMutated("no_catchup") && !merge;
+    const bool          catch_join = !lone && SendsState() && g_solo.on && !g_solo.replay && !NetplayMutated("no_catchup") && !merge;
     const std::int64_t  solo_tick = g_link.tick;
     const InputPadState solo_previous[2] = {g_link.previous[0], g_link.previous[1]};
 
@@ -649,6 +664,10 @@ bool Begin(const NetplayHello &mine) {
                               : coop::MaybePlayer{};
     g_link.arrival_cut = g_link.arrival_walk.has() && g_link.cut_word == g_link.arrival_walk; // coop-b4arrive
 
+    if (lone) {
+        g_link.entrance_walk = g_link.arrival_walk = coop::MaybePlayer{};
+        g_link.arrival_cut = false;
+    }
     // A fresh session on tick 0.
     for (Slot &slot : g_link.local) {
         slot.frame = -1;
@@ -688,9 +707,9 @@ bool Begin(const NetplayHello &mine) {
     g_link.up = true;
     // coop-six wave 3 (T5): the lockstep's copies: this one and its peer (a star host adds its other joiners, BeginStar; a joiner
     // takes the host's word from its tick packets)
-    MembersBegin((std::uint8_t) (CopyBit(g_link.player.get()) | CopyBit(peer_player)));
+    MembersBegin(g_link.meet_copies != 0 ? g_link.meet_copies : (std::uint8_t) (CopyBit(g_link.player.get()) | (lone ? 0 : CopyBit(peer_player))));
     g_link.catch_copies = 0; // (R1 step 7: a catch-up on this link keeps this set for its J)
-    g_link.start_heard = false; // (R1 step 3: the host's start set to hear before tick 0, NetplayTick)
+    g_link.start_heard = lone; // (R1 step 3: the host's start set to hear before tick 0, NetplayTick)
     // (coop-stayer36c, part B's group re-forming: the host linking another player than its last pair partner (that one apart elsewhere, the
     // link given to the player in its zone, coop-stayer36b2): the last partner is a player apart from the new group, taken back by StarBack once
     // in its place, as a split of a group marks the leaver (NetplayGoApart leaves a pair's alone). Unmarked, the host read its Hello from town as a
@@ -699,7 +718,7 @@ bool Begin(const NetplayHello &mine) {
     // then a fresh joiner, not one apart)
     static coop::MaybePlayer last_linked_partner;
 
-    if (const coop::MaybePlayer was = last_linked_partner; g_link.player.host() && was.joiner() && was != peer_player &&
+    if (const coop::MaybePlayer was = last_linked_partner; !lone && g_link.player.host() && was.joiner() && was != peer_player &&
                                                            PeerOfPlayer(was.get()) >= 0 && !NetplayMutated("pair_left_forgotten")) {
         g_link.star_left |= CopyBit(was.get());
         std::fprintf(stderr, "netplay: star: player %d, this host's last pair partner, is apart from the group the host links with player %d: taken back "
@@ -709,7 +728,7 @@ bool Begin(const NetplayHello &mine) {
     // word with its state set)
     // (a joiner: the host's word in the Hello it links with: a star joiner past the pair, linked at the start with no state set, named itself
     // and its bodies parted at the first checksum (test_groups' third=True starts); none said, its own: the pair's joiner)
-    if (g_link.player.host()) {
+    if (g_link.player.host() && !lone) {
         last_linked_partner = peer_player;
     }
     {
@@ -723,6 +742,8 @@ bool Begin(const NetplayHello &mine) {
     if (!NetplayMutated("hostless_kept")) {
         g_link.hostless = 0;
     }
+    g_link.begun_by = LinkPeer().peer_hello;
+    g_link.met = false;
     MembersForgetDue(); // (coop-join120: the later words too)
     std::fill(std::begin(g_relayed_newest), std::end(g_relayed_newest), -1); // (R1 step 3)
     std::fill(std::begin(g_link.live_from), std::end(g_link.live_from), 0); // coop-six wave 4 (4f): every player's own from the start
@@ -730,6 +751,7 @@ bool Begin(const NetplayHello &mine) {
         std::uint8_t made[coop::kMaxPlayers];
 
         GroupsMake(MembersNow(), made); // coop-six wave 4 (4b): one group of the two (the host's packets say it from now)
+        made[0] = lone ? 1 : made[0];
         GroupsSet(made, "the link's start");
         g_link.groups_heard = false;
     }
@@ -751,7 +773,7 @@ bool Begin(const NetplayHello &mine) {
     if (g_links_up == 1) {
         NetplayTestInputMark("linked"); // (a test's held --input script goes on: DC_TEST_INPUT_HOLD)
     }
-    if (g_link.player.host()) {
+    if (g_link.player.host() && !lone) {
         coop::lobby::LateJoin(LinkPeer().peer_hello.player_id, LinkPeer().player.n()); // coop-lobby: the joiner's seat and member (plan 4.5; coop-soak3seat: its player's seat, 0 unnamed)
     }
     LinkPeer().peer_busy_at = {};
@@ -811,7 +833,7 @@ bool Begin(const NetplayHello &mine) {
     // first link. Two copies started from one --jump matched here about 1 run in 4 (a boot-time race: equal save data and
     // rand at their Hellos) and then kept floors of their own; x-atla-open's places are the host's floor's.
     static const bool host_sends = TestEnvOn("DC_NETPLAY_TEST_HOST_SENDS");
-    bool              alike = !adopted && mine.fresh && LinkPeer().peer_hello.fresh && mine.digest == LinkPeer().peer_hello.digest && !host_sends;
+    bool              alike = lone || (!adopted && mine.fresh && LinkPeer().peer_hello.fresh && mine.digest == LinkPeer().peer_hello.digest && !host_sends);
 
     g_link.awaiting_sync = !alike;
 
@@ -841,6 +863,7 @@ bool Begin(const NetplayHello &mine) {
         g_link.resync_tick = -1;
         g_link.awaiting_sync = false;
         g_catch.active = true;
+        g_catch.place = CoopWorldsPlaceWord();
         g_catch.heard = std::chrono::steady_clock::now();
         g_catch.began = g_catch.heard;
         g_catches_begun++;
@@ -870,7 +893,13 @@ bool Begin(const NetplayHello &mine) {
                  alike ? "" : g_link.source == coop::kHost ? "; the copies start apart, so the host sends its state first" : "; the copies start apart, so player 2 sends its state first");
     CatchReceiverTick(); // coop-joinbudget: the copy that takes the state reads it beside its game thread from here
     std::snprintf(g_link.status, sizeof g_link.status, "Linked as %s (player %d)", NetplayShownName(g_link.player).c_str(), g_link.player.n());
-    if (g_last_close_apart) { // coop-uinotice: a merge
+    if (lone) {
+        g_merge_mover = coop::MaybePlayer{};
+        g_link.arriving = g_link.stayer_merge = false;
+        g_link.source = coop::kHost;
+        std::fprintf(stderr, "netplay: star: this copy (%02x) links alone: %s [link tick 0]\n", (unsigned) CopyBit(g_link.player),
+                     "it plays on apart and passes a group's datagrams on");
+    } else if (g_last_close_apart) { // coop-uinotice: a merge
         // the arriver at a stayer's merge (the link's end that was not there first); the host's state at a plain link says neither
         SetAreaNotice(AreaNotice(true, g_merge_mover));
     } else {
@@ -1457,14 +1486,14 @@ void Listen() {
     // apart, no Hello on the half-second clock, only those a change asks for (NetplayHelloNow, the stayer bit's), so a merge
     // that links only on a timed Hello never links (x-merge-hello~timed).
     static const bool no_timed_hello = TestEnvOn("DC_NETPLAY_TEST_NO_TIMED_HELLO");
-    const bool        timed_off = no_timed_hello && CoopWorldsApart() && !g_hello_asked;
+    const bool        timed_off = no_timed_hello && CoopWorldsPairApart() && !g_hello_asked;
 
     if (now >= g_link.hello_due && !card_holds && !timed_off) {
         NetplayHello hello = HelloMake(false);
 
         // coop-stayerhello's twin (DC_NETPLAY_MUTATE=merge_before_stayer_hello): apart, a bit that became 1 (there first as the
         // other arrived) stays out of the Hellos, so the other copy links on the 0 gone stale, every run.
-        if (NetplayMutated("merge_before_stayer_hello") && CoopWorldsApart() && g_link.sent_hello_set && g_link.sent_hello.session == hello.session &&
+        if (NetplayMutated("merge_before_stayer_hello") && CoopWorldsPairApart() && g_link.sent_hello_set && g_link.sent_hello.session == hello.session &&
             hello.stayer > g_link.sent_hello.stayer) {
             hello.stayer = g_link.sent_hello.stayer;
         }
@@ -1661,7 +1690,10 @@ void Listen() {
     // lockstep's session, the one this copy last linked with). DC_NETPLAY_MUTATE=star_rejoin_off (twin): not taken (it waits apart for good).
     const bool star_back = !g_link.player.host() && LinkPeer().peer_hello.start_mode == kStarBack && !NetplayMutated("star_rejoin_off");
 
-    if (hello_now && (LinkPeer().peer_hello.session != LinkPeer().last_peer_session || star_back) && CoopWorldsMayLink()) { // coop-worlds
+    // coop-zonegroups: or his word to merge with another joiner, player 1 elsewhere (NetplayMeet)
+    const bool meets = !g_link.player.host() && (LinkPeer().peer_hello.start_mode & kMeet) != 0;
+
+    if (hello_now && (LinkPeer().peer_hello.session != LinkPeer().last_peer_session || star_back || meets) && CoopWorldsMayLink()) { // coop-worlds
         if (after_piece && takes_next) {
             std::fprintf(stderr, "netplay: test: this copy links after %d of the host's pieces came [t %lld]\n", g_prelink_seen, LogMs());
         }
@@ -1675,7 +1707,14 @@ void Listen() {
             mine.fresh = 1;
             mine.digest = StillDigest();
         }
-        Begin(mine);
+        // (player 1 comes to this copy, alone: it leads a group of one, which takes him in: MeetByHost)
+        const bool one = meets && (LinkPeer().peer_hello.start_mode & (kMeet - 1)) == CopyBit(g_link.player.get());
+
+        if (Begin(mine, one) && one && g_link.up) {
+            g_link.meet_copies = 0;
+            g_link.stayer_merge = true; // (it stands where it stood)
+            HostlessFromHere("player 1 comes to this player, alone");
+        }
         if (still_start && g_link.up && !g_link.awaiting_sync) {
             BeginStar(mine, true); // (every other window standing still alike: the same lockstep from tick 0)
             g_solo.due = false;    // (no recording: no one catches up to this tick 0)
@@ -1771,6 +1810,13 @@ void HubUnderLoadWork() {
     last = now;
     HubUnderLoadTick();
     inside = false;
+}
+
+// coop-zonegroups: the host apart, unlinked: his link opens to pass a group's datagrams on (NetplayMeet); his own play is as it was.
+void BeginRelay(int k) {
+    PeerScope scope(k);
+
+    Begin(HelloMake(false), true);
 }
 
 void HoldBudgetForJoin() {
@@ -1887,7 +1933,7 @@ bool Open() {
             // coop-hostquit: the game closing, in a session (linked or apart): every other player told on the worlds channel too,
             // resent till acknowledged (at most 1 s), so a copy apart hears it as a linked one hears the Leave above.
             // (Not a test's end on its --frames budget: no player left there.)
-            if (g_link.started && (g_link.up || CoopWorldsApart()) && !dc::app::GameFrameBudgetSpent()) {
+            if (g_link.started && (g_link.up || CoopWorldsPairApart()) && !dc::app::GameFrameBudgetSpent()) {
                 // coop-v03pt2-g13c test hook (DC_NETPLAY_TEST_WORLDS_LEFT_LATE_MS=N): the worlds' word N ms after the Leave, as a loaded PC's
                 // came: the host has let this copy go and forgotten its address by then, so every word of it is a stranger's there
                 if (const int late = TestEnvInt("DC_NETPLAY_TEST_WORLDS_LEFT_LATE_MS", 0); late > 0) {

@@ -5141,7 +5141,7 @@ bool CoopKnockoutEndsForPartner() {
     using namespace coop;
 
     if (!Enabled() || (gameTask != GAME_TASK_DEAD_CHANGE_CHARA && gameTask != GAME_TASK_CHARA_SELECT_LOOP) || UserStatus == nullptr ||
-        UserStatus->hp[UserStatus->cur_chara] > 0 || !NetplayConfigured() || CoopWorldsApart() || !NetplayPartnerLinked() ||
+        UserStatus->hp[UserStatus->cur_chara] > 0 || !NetplayConfigured() || CoopWorldsPairApart() || !NetplayPartnerLinked() ||
         // (R3 S3: it read slot 1 outside any scope, player 2's whoever linked. coop-onepath S2: a player who may revive him stands,
         // ReviverStands, every joiner alike; it was the pair partner's body alone)
         !ReviverStands()) {

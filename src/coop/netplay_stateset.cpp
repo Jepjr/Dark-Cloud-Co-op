@@ -695,7 +695,7 @@ std::vector<unsigned char> TakeState(bool keep_stands) {
             // stands now, on every copy. coop-townstand: the town's pick (CoopTownSecondSpot: her ground, short of walls, off any town event's
             // ground: Queens' and Matataki's dungeon entries lay 100 from Toan at a debug start, and her first step there took her copy into the
             // dungeon alone). (sixlint: player 2's alone yet: its in-event wait and spot 2 at the load are PlaceAfterLoad's `hers`, S2b's)
-            if (ResyncStand &hers = header.stands[1]; hers.set == 0 && !CoopWorldsApart()) {
+            if (ResyncStand &hers = header.stands[1]; hers.set == 0 && !CoopWorldsPairApart()) {
                 hers = ResyncStand{1, MapNo, 2, {0.0f, 0.0f, 0.0f}, toan_yaw};
                 CoopTownSecondSpot(toan, toan_yaw, toan, hers.pos);
                 // coop-soakfix3 (a join as he walked out of Wise Owl Forest into Matataki, his arrival a town event: her spot 2 was of his
@@ -1900,7 +1900,7 @@ void SnapFrameStart() {
         const long  value = std::strtol(task, &rest, 0);
         const int   role = rest != nullptr && *rest == ':' ? std::atoi(rest + 1) : 2; // (V:R: the copy of role R, 2 unless said)
 
-        if (!done && mode == GAME_MODE_EDIT && CoopWorldsApart() && coop::OwnPlayer().n() == role) {
+        if (!done && mode == GAME_MODE_EDIT && CoopWorldsPairApart() && coop::OwnPlayer().n() == role) {
             done = true;
             gameTask = (decltype(gameTask)) value;
             std::fprintf(stderr, "netplay: test: apart in town, the dungeon's task is now %#x\n", (unsigned) gameTask);

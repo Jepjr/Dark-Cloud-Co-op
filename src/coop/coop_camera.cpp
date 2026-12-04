@@ -3789,15 +3789,6 @@ void ArrivalWalkPlayerOne() {
     if (w.player != coop::kHost || CharaFrame == nullptr || t.count <= 0 || EntranceWalkByPartner()) {
         return;
     }
-    // coop-pairstarload (S7d's entrance table, switch on: his load 9.0 s against 4.4 s): the globals are player 1's walker only while he is
-    // the game's player on this copy. A group without him plays its leader's player in them (GroupResidentTick); its H5 join's walk started
-    // on J's tick, one before the leader's scene took him in as its walker (the handover, armed a tick after the schedule's change), and that
-    // one tick put her game player on his walk's start and her stairs motion back to its first frame (WalkMotionHeld): her floor's scene
-    // played its walk-in again (640 ticks against 359), both players held 4.7 s more, his walk on the longer record 966 ticks.
-    // DC_COOP_MUTATE=walker_one_any_resident (twin): his walk in the globals whoever's they are, as before.
-    if (ResidentPlayer() != 1 && !CoopMutate("walker_one_any_resident")) {
-        return;
-    }
     const ArrivalSample &s = t.samples[WalkAt()];
     sceVu0FVECTOR        place;
 
@@ -3915,21 +3906,6 @@ static void ArrivalWalksTest() {
 static void ApplyArrivalWalk(int sender, const NetCommand &command, std::int64_t tick) {
     const coop::MaybePlayer player = coop::PlayerFromWire(command.a); // (the wire's)
 
-    // onepath S7d D2a (switch on): the entrance form (b's top bit; its low byte the lead's copy bit, the star join's server): player a walks in
-    // from its entrance's start as the window's walker beside that lead (walker 2: a lead and one walker, EntrancePlan's), gap c (255 none), on
-    // every copy, as the pair's link plays it at its lockstep (netplay_catchup's EnterLockstep).
-    if ((command.b & 0x8000) != 0) {
-        for (const coop::PlayerNum lead : coop::Players()) {
-            if (!player.has() || mode != GAME_MODE_DUNGEON || (command.b & (1u << lead.slot())) == 0 || lead == player) {
-                continue;
-            }
-            std::fprintf(stderr, "coop: arrival walk: player %d walks in from its entrance's start beside the lead (the star join's word) at link tick %lld\n",
-                         (int) command.a, (long long) tick);
-            EntranceWalkStart(player, 2, command.c == 255 ? -1 : (int) command.c, lead);
-            break;
-        }
-        return;
-    }
     if (sender != 1 || !player.joiner()) {
         return;
     }
@@ -5710,7 +5686,7 @@ bool CoopPlayerShown() {
     // His first-person look (InitEyeCamera hides him on both copies) on her copy, which shows her camera. (R3 S5: her body is the
     // view slot's, read in its scope: it read slot 1 outside any.)
     BodyScope view(CameraViewSlot());
-    return CoopEyePlay() && IndependentCameras() && ViewOwn() && CurBody().visible && !CoopWorldsApart() &&
+    return CoopEyePlay() && IndependentCameras() && ViewOwn() && CurBody().visible && !CoopWorldsPairApart() &&
            !CoopMutate("fp_hidden");
 }
 

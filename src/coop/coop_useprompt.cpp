@@ -666,7 +666,7 @@ void Chosen(int row) {
 }
 
 bool PromptLocal() {
-    return NetplayHasPlayer() && NetplayPartnerLinked() && !CoopWorldsApart() && !NetplayTwinReplayLockstep() && !Mutated("prompt_lockstep"); // (R1 step 6: QuestionLocal's)
+    return NetplayHasPlayer() && NetplayPartnerLinked() && !CoopWorldsPairApart() && !NetplayTwinReplayLockstep() && !Mutated("prompt_lockstep"); // (R1 step 6: QuestionLocal's)
 }
 
 // This copy's own hand on player's prompt (made afresh as the prompt or its step changes, from the step's own start).
@@ -1240,7 +1240,7 @@ bool EscapeWindowAnswer(int *answer) {
     static const int test_answer = TestEnvInt("DC_WORLDS_TEST_ESCAPE", 0);
     static bool      test_used = false;
 
-    if (g_escape_answer == 0 && test_answer > 0 && !test_used && !CoopWorldsApart() && NetplayHasPlayer()) {
+    if (g_escape_answer == 0 && test_answer > 0 && !test_used && !CoopWorldsPairApart() && NetplayHasPlayer()) {
         test_used = true;
         g_escape_answer = test_answer;
     }
@@ -2533,7 +2533,7 @@ int               g_revive_none_drawn = 0;
 COOP_LOCAL(g_revive_none_drawn, "this copy's prompt boxes, windows and their text (presentation)");
 
 void DrawReviveNone() {
-    const coop::MaybePlayer local = CoopWorldsApart() ? coop::OwnPlayer() : coop::LinkPlayer(); // (coop-foldself: its own player apart)
+    const coop::MaybePlayer local = CoopWorldsPairApart() ? coop::OwnPlayer() : coop::LinkPlayer(); // (coop-foldself: its own player apart)
     bool                    show = false;
 
     for (coop::PlayerNum p : coop::Players()) {
@@ -2569,7 +2569,7 @@ void DrawSwapQuestion() {
 
     DrawReviveNone(); // coop-revive2
     // (coop-swapcombo: apart each copy is its own player's, the trade across zones' popup or box)
-    const int  local = CoopWorldsApart() ? coop::OwnPlayer().n() : coop::LinkPlayer().n(); // (coop-foldself)
+    const int  local = CoopWorldsPairApart() ? coop::OwnPlayer().n() : coop::LinkPlayer().n(); // (coop-foldself)
 
     if (!PromptQuestion(&v)) {
         CloseSwapBox();

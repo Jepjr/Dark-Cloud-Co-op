@@ -486,7 +486,7 @@ CCameraFollow *SlotCamera(int k) {
 }
 
 bool Together() {
-    return NetplayHasPlayer() && CoopWorldsLinkedTogether() && !CoopWorldsApart();
+    return NetplayHasPlayer() && CoopWorldsLinkedTogether() && !CoopWorldsPairApart();
 }
 
 int  SysIn(int player); // (each player's own message slot, below)
@@ -602,7 +602,7 @@ struct FishBuffersIn {
 // (the twin): the link tick apart too, as before.
 void CatchPressForTest(CGamePad &pad) {
     static const bool on = TestEnvOn("DC_COOP_TEST_FISH_CATCH");
-    const long long   clock = CoopWorldsApart() && !coop::Mutated("catch_press_link_tick") ? (long long) dc::app::GameFrameCount() : (long long) NetplayLinkTick();
+    const long long   clock = CoopWorldsPairApart() && !coop::Mutated("catch_press_link_tick") ? (long long) dc::app::GameFrameCount() : (long long) NetplayLinkTick();
 
     if (!on || (chara_fishing != ED_FISHING_HOOKED && chara_fishing != ED_FISHING_RESULT) || clock % 8 != 0) {
         return;
@@ -1753,7 +1753,7 @@ void CoopDayTransTick() {
 
         if (!asked && question) {
             why = coop::ready::Asking(n) ? "is asked a story start's question" : nullptr;
-        } else if (!asked && n > 0 && (!apart || CoopWorldsApart())) {
+        } else if (!asked && n > 0 && (!apart || CoopWorldsPairApart())) {
             const int k = IndexOf(n);
 
             why = k >= 0 && CoopTownPlayerPresent(k) ? (apartbox ? CoopTownPlayerSkipsScene(k) : CoopTownPlayerBusy(k)) : nullptr;
@@ -2359,7 +2359,7 @@ void CoopFishingWalkIn() {
     }
     g_walk_fishing = g_fishing[0].on && Together();
     if (!g_walk_fishing) {
-        if (::GameMode == ED_MODE_FISHING && CoopWorldsApart()) {
+        if (::GameMode == ED_MODE_FISHING && CoopWorldsPairApart()) {
             CatchPressForTest(GamePad); // (coop-fishing3: apart, retail's own fishing of this copy's player: the test's presses too)
         }
         return;
@@ -2378,7 +2378,7 @@ void CoopFishingWalkIn() {
 
 void CoopFishingWalkOut() {
     if (!g_walk_fishing) {
-        if (::GameMode == ED_MODE_FISHING && CoopWorldsApart()) {
+        if (::GameMode == ED_MODE_FISHING && CoopWorldsPairApart()) {
             FishTrace(std::clamp(coop::OwnPlayer().n() - 1, 0, coop::kMaxPlayers - 1)); // (coop-fishing3: apart, this copy's player's fishing, traced)
         }
         return;

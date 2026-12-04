@@ -446,7 +446,7 @@ long long HeardQuietMs(std::chrono::steady_clock::time_point since, std::chrono:
     return std::max(0LL, (long long) std::chrono::duration_cast<std::chrono::milliseconds>(known - since).count());
 }
 bool StarWaitStep(std::int64_t tick, LinkCheck *checks) {
-    if (!g_link.player.host() || !StarCopies()) {
+    if (!g_link.player.host() || !StarHostWaits()) {
         return false;
     }
     const auto         now = std::chrono::steady_clock::now();
@@ -528,12 +528,6 @@ int HostlessPlayerCount(std::uint8_t set) {
 std::int64_t g_hostless_out_at[coop::kMaxPlayers] = {-1, -1, -1, -1, -1, -1}; // (an orderly leave heard ahead of its tick: applied after it)
 COOP_LOCAL(g_hostless_out_at, "this copy's link: the host's seat holds and their trips (lockstep machinery)");
 
-// onepath S7d: the fewest players a host-less group holds: two, or one under DC_NETPLAY_PAIR_STAR (a joiner apart is a group of its own, its
-// link kept, even alone: design.md section 11).
-int HostlessLeast() {
-    return NetplayPairStar() ? 1 : 2;
-}
-
 // The host-less group's lowest player of members (its leader, the lockstep's source), 0 none.
 int HostlessLowest(std::uint8_t members) {
     for (const coop::PlayerNum p : coop::Joiners()) {
@@ -542,6 +536,58 @@ int HostlessLowest(std::uint8_t members) {
         }
     }
     return 0;
+}
+
+// coop-zonegroups: the group without player 1 that player is in, as this copy knows it (a joiner knows its own alone), 0 none.
+std::uint8_t HostlessGroupOf(coop::MaybePlayer player) {
+    if (player.none() || (g_link.hostless & CopyBit(player)) == 0) {
+        return 0;
+    }
+    return g_link.player.host() ? (std::uint8_t) (g_link.hostless & (g_link.zone_group[player.get().slot()] | CopyBit(player))) : g_link.hostless;
+}
+
+// Whether player is its group's lowest, its leader.
+bool HostlessLeads(coop::MaybePlayer player) {
+    return player.joiner() && HostlessGroupOf(player) != 0 && (HostlessGroupOf(player) & (CopyBit(player) - 1)) == 0;
+}
+
+// The lowest joiner of members.
+coop::MaybePlayer LowestOf(std::uint8_t members) {
+    for (const coop::PlayerNum p : coop::Joiners()) {
+        if ((members & CopyBit(p)) != 0) {
+            return p;
+        }
+    }
+    return {};
+}
+
+// The lowest player that plays in a group without player 1 (coop-zonegroups: one on its way into the group of two others led nobody, and was told
+// player 1's place as their leader); none playing yet: the lowest of those meeting.
+coop::MaybePlayer HostlessFirst() {
+    const std::uint8_t playing = (std::uint8_t) (g_link.hostless & ~NetplayMeeting());
+
+    return LowestOf(playing != 0 ? playing : g_link.hostless);
+}
+
+// The host: the group his pair layer talks with (NetplayPairLead), else the first one's.
+std::uint8_t HostlessPairGroup() {
+    const std::uint8_t group = HostlessGroupOf(g_link.pair_lead);
+
+    return group != 0 ? group : HostlessGroupOf(HostlessFirst());
+}
+
+std::uint8_t NetplayZoneGroups() {
+    return g_link.player.host() ? g_link.hostless : 0;
+}
+
+// The host: these players are one group of their own from here, beside any other he relays.
+void HostlessGroupAdd(std::uint8_t group) {
+    g_link.hostless |= group;
+    for (const coop::PlayerNum p : coop::Joiners()) {
+        if ((group & CopyBit(p)) != 0) {
+            g_link.zone_group[p.slot()] = group;
+        }
+    }
 }
 
 // Player p out of the host-less group on this copy (its membership, the group table); false when this copy is left alone (its link ends).
@@ -554,7 +600,7 @@ bool HostlessMemberOut(coop::PlayerNum p, const char *whose) {
     GroupsSet(made, "a member out of the host-less group");
     std::fprintf(stderr, "netplay: star: player %d is out of the host-less group, %s: the group %02x [link tick %lld]\n", p.n(), whose,
                  (unsigned) g_link.hostless, (long long) g_link.tick);
-    if (HostlessPlayerCount(g_link.hostless) < HostlessLeast()) {
+    if (HostlessPlayerCount(g_link.hostless) < 2) {
         char why[96];
 
         std::snprintf(why, sizeof why, "player %d is gone: the host-less group is this copy alone", p.n());
@@ -623,6 +669,19 @@ void HostlessOutHeard(coop::MaybePlayer said, std::int64_t at, bool drop) {
 // left, the group is over: this copy's link ends (every player apart, as before the group). DC_NETPLAY_MUTATE=hostless_watch_off (twin).
 static bool HostlessHeldSpoke(coop::PlayerNum player); // coop-pt33dun (below, beside the holds)
 
+// The host's word that player p is out of the host-less group (drop: its copy gone; at: the tick it is out at, -1 none), and the word to player q.
+static Busy HostlessOutWord(coop::PlayerNum p, bool drop, std::int64_t at) {
+    return Busy{kHostlessOutMagic, 1u, g_link.session, (std::uint32_t) p.n() | (drop ? 8u : 0u) | (std::uint32_t) (at + 1) << 4};
+}
+
+static void HostlessOutSay(coop::PlayerNum q, const Busy &out) {
+    const int k = PeerOfPlayer(q);
+
+    for (int i = 0; k >= 0 && i < 5; i++) {
+        NetSocketSendTo(k, &out, sizeof out);
+    }
+}
+
 void HostlessWatch() {
     static LinkCheck checks[kNetSocketPeers];
     const auto       now = std::chrono::steady_clock::now();
@@ -667,6 +726,8 @@ void HostlessWatch() {
             coop::lobby::SeatFreed(p.n(), true, why);
         }
         checks[k] = LinkCheck{};
+        const std::uint8_t group = HostlessGroupOf(p); // (coop-zonegroups: the rest of its own group hear it)
+
         g_link.hostless &= (std::uint8_t) ~CopyBit(p);
         // coop-sixregroup: a member whose own split took it out is a player apart from the host, as one out of the host's own lockstep is
         // (NetplayGoApart, star_left_forgotten): unmarked, the host's next link stopped its presence to it and it never came back
@@ -681,21 +742,51 @@ void HostlessWatch() {
         if (drop) {
             at = g_relayed_newest[p.slot()] + 1;
         }
-        const Busy out{kHostlessOutMagic, 1u, g_link.session, (std::uint32_t) p.n() | (drop ? 8u : 0u) | (std::uint32_t) (at + 1) << 4};
+        const Busy out = HostlessOutWord(p, drop, at);
 
-        for (int q = 2; q <= coop::kMaxPlayers; q++) {
-            const int kq = PeerOfPlayer(coop::PlayerFromWire(q));
-
-            for (int i = 0; kq >= 0 && (g_link.hostless & CopyBit(coop::PlayerFromWire(q))) != 0 && i < 5; i++) {
-                NetSocketSendTo(kq, &out, sizeof out);
+        for (const coop::PlayerNum q : coop::Joiners()) {
+            if ((g_link.hostless & group & CopyBit(q)) != 0) {
+                HostlessOutSay(q, out);
             }
         }
     }
-    if (HostlessPlayerCount(g_link.hostless) < HostlessLeast()) {
-        g_link.star_left |= NetplayMutated("star_left_forgotten") ? 0 : g_link.hostless; // (the one left of it: apart too)
-        g_link.hostless = 0;
-        CloseGroupOver("the host-less group is over: every player apart"); // coop-pt4-p2drop (not peer 0's drop)
+    // (coop-zonegroups: each group by itself: one player left of one is alone, the others play on, and so does the host's own lockstep)
+    const bool had = g_link.hostless != 0;
+
+    for (const coop::PlayerNum q : coop::Joiners()) {
+        if (const std::uint8_t of = (std::uint8_t) (HostlessGroupOf(q) & g_link.hostless); (of & CopyBit(q)) != 0 && HostlessPlayerCount(of) < 2 && !ComingTo(q)) {
+            g_link.star_left |= NetplayMutated("star_left_forgotten") ? 0 : of; // (the one left of it: apart too)
+            g_link.hostless &= (std::uint8_t) ~of;
+        }
     }
+    if (g_link.hostless == 0 && (CopiesAt(g_link.tick) & ~CopyBit(coop::kHost)) == 0) {
+        CloseGroupOver("the host-less group is over: every player apart"); // coop-pt4-p2drop (not peer 0's drop)
+    } else if (had && g_link.hostless == 0) {
+        std::fprintf(stderr, "netplay: star: the last group without player 1 is over: his own lockstep plays on [link tick %lld]\n", (long long) g_link.tick);
+    }
+}
+
+// coop-zonegroups: the host: a group of one is apart again (its copy's link ends, it plays on).
+void HostlessOneEnd(coop::PlayerNum player) {
+    HostlessOutSay(player, HostlessOutWord(player, false, -1));
+    g_link.sums_from[player.slot()] = INT64_MAX;
+    g_link.star_left |= CopyBit(player);
+    g_link.hostless &= (std::uint8_t) ~CopyBit(player);
+}
+
+// onepath S7d, coop-pairstar3: the host ends the host-less group he relays, his own link kept: each of its players hears it is out (its copy's link
+// ends, it plays on apart) and comes back as any player apart from the host does (star_left).
+void HostlessGroupEnd() {
+    for (const coop::PlayerNum p : coop::Joiners()) {
+        if ((g_link.hostless & CopyBit(p)) != 0) {
+            HostlessOutSay(p, HostlessOutWord(p, false, -1));
+            g_link.sums_from[p.slot()] = INT64_MAX; // (as H6: its sums are its own lockstep's till its J)
+        }
+    }
+    std::fprintf(stderr, "netplay: star: the host-less group (%02x) ends: player 1 takes another player back: its players are apart from his lockstep "
+                         "[link tick %lld]\n", (unsigned) g_link.hostless, (long long) g_link.tick);
+    g_link.star_left |= g_link.hostless;
+    g_link.hostless = 0;
 }
 
 // coop-falsedrop (test hook DC_NETPLAY_TEST_FREEZE=synced:MS): on the tick of the link's first compare after a state file's load,
@@ -1213,7 +1304,7 @@ bool HoldsTick(std::int64_t tick) {
         if (gone != nullptr) {
             std::fprintf(stderr, "netplay: player %d's hold from tick %lld ends at tick %lld: it is gone, %s (%lld ms of the hold)\n", player.n(), (long long) h.from,
                          (long long) tick, gone, held_ms);
-            if (StarCopies()) {
+            if (StarHostWaits()) {
                 // (its pads at rest went on to the other joiners up to this copy's newest frame, which they may have played: it
                 // leaves the set past them, at rest till then)
                 // coop-six4 (the 3-copy soak's seed 20261124001, OUT OF SYNC at tick 1620 between the host and player 2 as held player 3

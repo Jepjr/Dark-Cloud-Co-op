@@ -1050,7 +1050,7 @@ int SendReceiver(int sender) {
 bool Elsewhere(int player) {
     const coop::MaybePlayer own = Mutated("give_link_player") ? coop::LinkPlayer() : coop::OwnPlayer();
 
-    return (NetplayLinkUp() || CoopWorldsApart()) && own != coop::PlayerFromWire(player) && !NetplayCopyPlays(coop::PlayerFromWire(player)) && !NetplaySeatInSession(coop::PlayerFromWire(player)) &&
+    return (NetplayLinkUp() || CoopWorldsPairApart()) && own != coop::PlayerFromWire(player) && !NetplayCopyPlays(coop::PlayerFromWire(player)) && !NetplaySeatInSession(coop::PlayerFromWire(player)) &&
            !Mutated("give_elsewhere_mirror");
 }
 
@@ -1065,7 +1065,7 @@ bool Elsewhere(int player) {
 // player 2 alone ("Send to P2."), the joiners all three. DC_COOP_MUTATE=session_lockstep_only (twin): as before.
 int SessionPlayers(int out[kMaxPlayers]) {
     int        count = 0;
-    const bool game = (NetplayLinkUp() || CoopWorldsApart()) && !Mutated("session_lockstep_only");
+    const bool game = (NetplayLinkUp() || CoopWorldsPairApart()) && !Mutated("session_lockstep_only");
 
     for (int p = 1; p <= kMaxPlayers; p++) {
         // coop-six: every test seat in the session; coop-six5 (M5): and every joiner with a copy of its own in the lockstep.
@@ -1520,7 +1520,7 @@ void BagScreenTrace() {
     }
     last = line;
     std::fprintf(stderr, "coop-inv: bag screen shows items=%s (copy of player %d, apart %d, swapped %d, her menu %d)\n", line.c_str(),
-                 coop::OwnPlayer().n(), (int) CoopWorldsApart(), (int) CoopWorldsBagsSwapped(), (int) MenuP2BagInPack());
+                 coop::OwnPlayer().n(), (int) CoopWorldsPairApart(), (int) CoopWorldsBagsSwapped(), (int) MenuP2BagInPack());
 }
 
 namespace {
@@ -2142,7 +2142,7 @@ bool PlayerTwoView() {
     const int  local = coop::LinkPlayer().n();
     const bool own = local >= 2 && local <= kMaxPlayers && !(local >= 3 && (Mutated("quickslots_p2_only") || OwnBagOf(local) == nullptr));
 
-    return OwnBags() && own && !CoopWorldsApart() && !Mutated("invslotsdraw");
+    return OwnBags() && own && !CoopWorldsPairApart() && !Mutated("invslotsdraw");
 }
 
 // The bag this copy's HUD cells show while PlayerTwoView: its own player's (every joiner alike).
@@ -4680,7 +4680,7 @@ int FishPresent() {
         }
     }
     // (coop-fishpools2: apart the link is down, but both players are still in the game, each in their own world)
-    return NetplayPartnerLinked() || (CoopWorldsApart() && !Mutated("fishpools_apart_off")) ? 0b11 : 0b01;
+    return NetplayPartnerLinked() || (CoopWorldsPairApart() && !Mutated("fishpools_apart_off")) ? 0b11 : 0b01;
 }
 
 bool PoolsOn() {
@@ -4702,7 +4702,7 @@ std::int64_t TotalPoints() {
 // coop-fishpools2: apart, each copy plays its own world: what its game changes is its own player's (no activity of another player
 // runs there), and its view (each player's) is its own player's. DC_COOP_MUTATE=fishpools_apart_off (twin): as together (player 1's).
 bool ApartHere() {
-    return CoopWorldsApart() && !Mutated("fishpools_apart_off");
+    return CoopWorldsPairApart() && !Mutated("fishpools_apart_off");
 }
 
 // coop-arrivegather (her catch-up into his held Matataki arrival, OUT OF SYNC at 180, the pools' owner alone apart: 0 on his copy, 1 on
@@ -5025,7 +5025,7 @@ void FishPoolsTrace() {
     }
     if (changed) {
         std::fprintf(stderr, "coop-fishpools: test: pools P1 %d, P2 %d at link tick %lld (%s)\n", (int) said[0], (int) said[1], (long long) NetplayLinkTick(),
-                     CoopWorldsApart() ? "apart" : "together");
+                     CoopWorldsPairApart() ? "apart" : "together");
     }
 }
 
@@ -5223,7 +5223,7 @@ void FishPoolsStep() {
 }
 
 bool FishBuyByCommand() {
-    return PoolsOn() && NetplayPartnerLinked() && !CoopWorldsApart() && !Mutated("fishbuy_local");
+    return PoolsOn() && NetplayPartnerLinked() && !CoopWorldsPairApart() && !Mutated("fishbuy_local");
 }
 
 void FishBuyClaim(int item, int price) {

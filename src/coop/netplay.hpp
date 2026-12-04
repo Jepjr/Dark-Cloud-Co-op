@@ -62,11 +62,14 @@ bool NetplayLeadsGroup();
 bool NetplayStarLeaverOut(coop::MaybePlayer leaver);
 bool NetplayStarHostLeaves(); // coop-six wave 4 (the host-less group, H1)
 bool NetplayPairStar();       // onepath S7d: DC_NETPLAY_PAIR_STAR=1 (default off): a split never takes the link down
-bool NetplayPairStarLone();   // onepath S7d: this tick's lockstep is a lone pair under the switch
-bool NetplayPairStarSplit();  // onepath S7d: a lone pair's split: the joiner a host-less group of one, the host alone, linked
+void NetplayPairLead(coop::PlayerNum member); // coop-zonegroups: the host apart: a player of the group his pair layer talks with
+std::uint8_t NetplayZoneGroups(); // coop-zonegroups: the host: every player in a group without him
 bool NetplayHostRelaysOnly(); // coop-six wave 4 (the host-less group, H1)
 bool NetplayHostTakesGroupState(); // coop-pt4-replayapart: the host taking its host-less group's state (H5)
 int  NetplayHostlessLeader(); // coop-six wave 4 (the host-less group): its lowest player, 0 none
+void NetplayMeet(coop::PlayerNum first, coop::PlayerNum arriver); // coop-zonegroups: the host: both apart from him in one place: one group
+bool NetplayFirstPeerOf(std::uint8_t players); // peer 0's player (whom NetSocketSend reaches) is one of these (bit player - 1)
+std::uint8_t NetplayMeeting();                                     // (the host) the players merging so now, not yet in one group (bit player - 1)
 int  NetplayGroupResident();  // R3 S9b: the leader of this copy's group while player 1 is not in it (the schedule's), else 0
 std::uint8_t NetplayHostlessCopies(); // coop-six4 (b2): the host-less group's players (bit player - 1), 0 none
 bool NetplayGroupPastTwo();

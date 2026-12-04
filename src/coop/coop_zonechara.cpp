@@ -97,7 +97,7 @@ bool ZonePlayerOnFloor(int index) {
     if (index == 0) {
         return true;
     }
-    if (CoopWorldsApart()) {
+    if (CoopWorldsPairApart()) {
         return false;
     }
     // (at a floor's start a joiner's body is not loaded yet: it counts by its presence, StepPresence's; not while it left the floor by its
@@ -801,14 +801,14 @@ static void TestFloorForce() {
     if (!forced) {
         forced = true;
         std::fprintf(stderr, "coop-test: forcefloor: on the test's fenced floor (map %d floor %d): its zone force runs (%s), player %d plays %d\n", map, floor,
-                     start_script ? "the start script" : "first play", CoopWorldsApart() ? coop::OwnPlayer().n() : 1, (int) UserStatus->cur_chara);
+                     start_script ? "the start script" : "first play", CoopWorldsPairApart() ? coop::OwnPlayer().n() : 1, (int) UserStatus->cur_chara);
         RunForce(zone);
         std::fprintf(stderr, "coop-test: forcefloor: after the force: this copy's player plays %d; the members' record p1 %d p%d %d at link tick %lld\n",
                      (int) UserStatus->cur_chara, Member(0), TestJoinerPlayer(), Member(TestJoinerPlayer() - 1), (long long) NetplayLinkTick()); // (the joiner by its number)
         return;
     }
     // (then once, linked together on it with the partner's body loaded: who plays what, both copies alike)
-    if (!CoopWorldsApart() && CurBody().loaded_chara >= 0 && (CurOwn().choice < 0 || CurOwn().choice == CurBody().loaded_chara)) {
+    if (!CoopWorldsPairApart() && CurBody().loaded_chara >= 0 && (CurOwn().choice < 0 || CurOwn().choice == CurBody().loaded_chara)) {
         done = true;
         std::fprintf(stderr, "coop-test: forcefloor: together on the fenced floor: p1 plays %d, p%d plays %d; the members' record p1 %d p%d %d at link tick %lld\n",
                      ActorChara(0), TestJoinerPlayer(), ActorChara(TestJoinerPlayer() - 1), Member(0), TestJoinerPlayer(), Member(TestJoinerPlayer() - 1),

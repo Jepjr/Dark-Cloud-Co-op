@@ -150,7 +150,7 @@ bool Shown(const Tagged &tag) {
 
     const bool others = tag.fades && NetplayLinkTick() - tag.set < kOthersTicks && !Mutated("atlaname_others");
 
-    return local == 0 || tag.owner == 0 || tag.owner == local || others || (tag.scene && !Mutated("scene_mes_owner")) || CoopWorldsApart() || Mutated("mesboth");
+    return local == 0 || tag.owner == 0 || tag.owner == local || others || (tag.scene && !Mutated("scene_mes_owner")) || CoopWorldsPairApart() || Mutated("mesboth");
 }
 
 const char *const kMesOwnerNames[] = {"both", "p1", "p2", "p3", "p4", "p5", "p6"}; // (a system message's owner, by number)
@@ -453,7 +453,7 @@ void SystemMesSet(int message_no) {
 // player pressed this tick, whoever holds the menus), where this read the game's routed ports through a tracker of its own.
 // The player a system message is for (its own tag, else the game's owner now), or 0 unlinked or apart (the game pad's).
 static int MesOwner() {
-    if (coop::LinkPlayer().none() || CoopWorldsApart()) {
+    if (coop::LinkPlayer().none() || CoopWorldsPairApart()) {
         return 0;
     }
     return g_sys.owner != 0 && SystemMesNo == g_sys.message ? g_sys.owner : GameOwner();
@@ -515,7 +515,7 @@ int SystemMesFor() {
 // coop-splitscreen: the system message up now is said on every player's screen at once (a find everyone hears of; a scene's, said
 // to all who watch it): in split screen it is the spanning top layer's, drawn once across the window (SplitSpan).
 bool SystemMesForEveryone() {
-    const bool everyone = SystemMesNo > 0 && SystemMesNo == g_everyone_message && coop::LinkPlayer().has() && !CoopWorldsApart();
+    const bool everyone = SystemMesNo > 0 && SystemMesNo == g_everyone_message && coop::LinkPlayer().has() && !CoopWorldsPairApart();
     static int said = -2;
     if (CoopDebug() && (everyone ? SystemMesNo : -SystemMesNo - 1) != said) {
         said = everyone ? SystemMesNo : -SystemMesNo - 1;
@@ -767,7 +767,7 @@ bool DryMessage(int message) {
 bool HerCopyTogether() {
     const int own = coop::LinkPlayer().n();
 
-    return own >= 2 && own <= kMaxPlayers && !(own >= 3 && Mutated("dry_partner_only")) && !CoopWorldsApart() && !Mutated("drymes");
+    return own >= 2 && own <= kMaxPlayers && !(own >= 3 && Mutated("dry_partner_only")) && !CoopWorldsPairApart() && !Mutated("drymes");
 }
 
 // The thirst slot of this copy's own player (the draw's: whatever body a caller has in scope).

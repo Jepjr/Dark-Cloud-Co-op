@@ -322,6 +322,7 @@ constexpr std::uint32_t kLoadAckMagic = 0x44434A41;   // "AJCD": coop-joinload: 
 constexpr std::uint32_t kBusyMagic = 0x44434255;   // "UBCD": this copy is loading, not gone
 constexpr std::uint32_t kLeaveMagic = 0x4443564C;  // "LVCD": this copy is quitting (a Busy's layout)
 constexpr std::uint32_t kLeaveGaveUp = 2;          // coop-catchupdrop: a Leave's word: this copy gave the link up mid catch-up
+constexpr std::uint32_t kLeaveWentOn = 5;          // coop-zonegroups: ... as its player went on to another place: both play on apart, nobody left
 constexpr std::uint32_t kLeaveEnded = 3;           // coop-quittitle: a Leave's word: the host quit, the session is over for all
 constexpr std::uint32_t kBusyWaitingLink = 1;     // coop-talkhold: a Busy's word: this copy's game is in its lockstep wait (not a load)
 constexpr std::uint32_t kLeaveEnding = 4;          // coop-savelocal: a Leave's word: the host's game reached the ending (map 1000)
@@ -812,6 +813,7 @@ struct Peer {
     bool          peer_left = false; // the other copy said it is quitting
     bool          peer_left_done = false; // ... on its --frames budget
     bool          peer_gave_up = false;   // coop-catchupdrop: ... as it gave the link up during a catch-up (kLeaveGaveUp)
+    bool          peer_went_on = false;   // coop-zonegroups: ... its player gone on to another place (kLeaveWentOn)
     bool          peer_ended = false;     // coop-quittitle: ... as the host, whose Quit Game ended the session (kLeaveEnded)
     bool          peer_ending = false;    // coop-savelocal: ... as the host, whose game reached the ending (kLeaveEnding)
     bool          busy_waiting = false;   // coop-talkhold: its last Busy said its game waits in its lockstep wait, not a load
@@ -991,6 +993,8 @@ struct Link {
     // joiner's from the host's state set (NetplayPairPartnerTake); 2 unless another player linked first
     coop::PlayerNum pair_partner = FirstJoinerSeat(); // pair: before any link, the seat a host's first joiner takes
     Slot          relayed[coop::kMaxPlayers][kRing];
+    NetplayHello  begun_by{};   // the Hello this link began with,
+    bool          met = false;  // and whether it led into a group player 1 is not in (HostlessFromHere)
     NetplayHello  star_hello{}; // the host: the Hello it linked its joiners past the first with (BeginStar)
     double        relay_rtt_ms = 0.0; // a joiner: the host's word (Packet::relay_rtt_ms), the leg its pads take on to the others
     // coop-six wave 4 (4b): the group table (Packet::group_of): each player's group's leader (player - 1; 0 not in the session).
@@ -1008,6 +1012,13 @@ struct Link {
     // the split's tick: their own lockstep (its own copy set, tick and checksum compares, led by its lowest player), the host relaying it,
     // never playing it. 0 none.
     std::uint8_t  hostless = 0;
+    // coop-zonegroups (Jep 12-03: each zone with players is one group): the host relays several such groups: hostless is every player in one,
+    // and this the group each was last in (player - 1). Read by HostlessGroupOf alone, which drops whoever left hostless.
+    std::uint8_t  zone_group[coop::kMaxPlayers] = {};
+    coop::MaybePlayer pair_lead; // the host: the leader of the group his pair layer talks with (NetplayHostlessLeader)
+    coop::MaybePlayer served_by[coop::kMaxPlayers]; // coop-zonegroups: the host: the player whose group each joins, apart from him (NetplayMeet)
+    std::uint8_t  meet_copies = 0; // coop-zonegroups: (a joiner) the two players of the merge this link began for, player 1 in neither's game (kMeet)
+    std::uint8_t  said_copies[coop::kMaxPlayers] = {}; // the host: the copies each joiner's own lockstep plays with, its last tick packet's word
     // coop-groupsres: the host that took its host-less group's state: the tick the group's command taking it back in names (its J), -1 none
     std::int64_t  hostless_back_at = -1;
     std::uint32_t hostless_held[coop::kMaxPlayers][kChunks / 32] = {}; // (H2: the leader's resync: each member's pieces held, by player)
@@ -1245,6 +1256,7 @@ constexpr int           kStayerTightMs = 8000; // her close's tight gap lasts th
 
 struct Catch {
     bool                                  active = false; // under way, until the lockstep starts
+    std::int64_t                          place = -1;     // coop-zonegroups: the sender's place as the link began (CoopWorldsPlaceWord)
     bool                                  walk_wait = false; // coop-pt1106-lockup: in the checkpoint's place, plays on to its landing
     std::chrono::steady_clock::time_point walk_wait_said{};  // coop-pt1106-lockup: the wait's last "still" line
     std::int64_t                          join_tick = -1; // J, once the last blob names it
@@ -1556,7 +1568,7 @@ extern std::thread             g_keepalive_thread;
 extern std::atomic<std::int64_t> g_test_frozen_until_ms;
 void Keepalive();
 void SayLeaving(std::int64_t apart_at = -1, bool ended = false, bool ending = false);
-void SayGaveUp();
+void SayGaveUp(bool went_on = false);
 void ControllersOnly();
 
 InputPadState Neutral();
@@ -1644,6 +1656,9 @@ constexpr std::uint8_t  kJoinLoaded = 3; // the joiner's Hello: loaded in, apart
 // coop-six wave 4 (4g, the rejoin): the host's link Hello to a player that left its group by a split (4e) and is back in its zone: link again,
 // into the lockstep it left (its session is that lockstep's own, the one this copy last linked with), by the star join's catch-up.
 constexpr std::uint8_t  kStarBack = 4;
+// coop-zonegroups: the host's Hello (a bit; under it the two players', player - 1): merge with the player that came where you are, or that was there first
+// (link_source), by the pair's catch-up, as with player 1 himself: his copy passes it on (NetplayMeet)
+constexpr std::uint8_t  kMeet = 64;
 constexpr std::uint32_t kLoadMark = 0x31444C4Au; // "JLD1": the load's first word
 constexpr std::uint32_t kLoadBlobTick = 1;       // the pieces' tick word (one load at a time)
 
@@ -1793,11 +1808,33 @@ void NetplayTestInputMark(const char *event);
 extern std::int64_t g_script_frame;
 
 void HostlessOutHeard(coop::MaybePlayer p, std::int64_t at = -1, bool drop = false); // coop-six wave 4 (the host-less group, H4; below)
+std::uint8_t HostlessGroupOf(coop::MaybePlayer player); // coop-zonegroups (netplay_hold.cpp)
+void         HostlessGroupAdd(std::uint8_t group);
+bool         HostlessLeads(coop::MaybePlayer player);
+std::uint8_t HostlessPairGroup();
 int  HostlessLowest(std::uint8_t members);              // R1: the host-less group's lowest player of members (netplay_hold.cpp)
+coop::MaybePlayer HostlessFirst(); // (coop-zonegroups)
+coop::MaybePlayer LowestOf(std::uint8_t members);
 bool HostlessMemberOut(coop::PlayerNum p, const char *whose);       // R1: p out of the host-less group on this copy; false: this copy left alone
 extern std::int64_t g_hostless_out_at[coop::kMaxPlayers]; // (below)
 void HostlessWatch();         // (ditto)
+void HostlessGroupEnd();      // (onepath S7d, coop-pairstar3)
+void HostlessOneEnd(coop::PlayerNum player); // (coop-zonegroups)
 namespace netplay_internal {
+// coop-zonegroups (netplay_meet.cpp): two players apart from player 1 meet, their datagrams passed on by his copy
+constexpr std::uint32_t kViaMagic = 0x44435649;
+bool ViaTake(unsigned char *buffer, int &got);                   // a wrapped datagram: passed on (false), or unwrapped here
+bool ViaPassBack(int from, std::uint32_t magic, const void *data, int got); // the host: a served player's own, to the copy that serves it
+coop::MaybePlayer MeetOther();                                   // (a joiner) the other player of the merge this link began for, else nobody
+void HostlessFromHere(const char *why);                          // (a joiner) its lockstep's set is a group without player 1
+void MeetOver(coop::PlayerNum player);
+void MeetServe();
+void MeetByHost(coop::PlayerNum first);
+bool ComingTo(coop::PlayerNum player); // (the host: that lone player leads a group of one till it has taken him in)
+void MeetForget();
+void ThereWatch();                                               // (each tick) the one there while another joins: its worst gap, its pad's rests
+void BeginRelay(int k);                                          // (netplay_link.cpp) the host apart opens his link to pass datagrams on
+void PeerLinkFresh(); // (netplay_join.cpp) the scope's peer, as its link to this copy begins
 
 void CatchReceiverStopAtExit(); // (coop-quitcrash: below, beside the receiver)
 bool Open();
@@ -2300,8 +2337,6 @@ struct StarJoin {
     int          bag_bytes = 0; // its profile bag's, as sent (kCmdJoinBag)
     bool         back = false;  // coop-six wave 4 (4g): a player that left the group by a split, back in its zone (StarBack): no seat, pick or bag again
     bool         cut = false;   // coop-samewalk: and on a floor, its own arrival under way as the join forms (its Hello's arrival_cut): it walks on at J
-    bool         entrance_walk = false; // onepath S7d D2a: back as a walker in the server's entrance window (switch on): walks in from its start at J
-    int          entrance_gap = -1;     // (its Hello's walk_gap, -1 none)
     bool         stand_held = false; // coop-gatewalk: a cut join's stand, held till J says whether its arrival walks on (then none) or was over (then it)
     NetCommand   stand{};
     std::string  pick_name;

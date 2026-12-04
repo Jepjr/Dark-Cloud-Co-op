@@ -184,7 +184,7 @@ void CatchBlob(std::int64_t from, std::int64_t to, bool checkpoint, std::int64_t
     g_catch.entrance_from = join >= 0 && g_link.cut_word.has() ? std::max(g_catch.entrance_shown, 0) : -1;
     put(g_catch.entrance_from < 0 ? kNone : (std::uint32_t) g_catch.entrance_from, 4);
     // coop-p2tick: the sender's merge word (EnterLockstep, CompareChecksum), in every blob (read with the last)
-    g_catch.join_merge = join >= 0 && CoopWorldsApart();
+    g_catch.join_merge = join >= 0 && CoopWorldsPairApart();
     put(g_catch.join_merge ? 1u : 0u, 4);
     if (g_catch.entrance_from >= 0) {
         std::fprintf(stderr, "catchup: the last blob says player %d's arrival goes on from record tick %d at J (her word %d)\n", g_link.cut_word.n(),

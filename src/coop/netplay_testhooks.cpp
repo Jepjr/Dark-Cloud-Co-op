@@ -352,7 +352,7 @@ void TestMenuPresses() {
 
     // (and his picker at the lock is left open for the frames: his input script's Crosses, on its own frame clock, are kept from
     // it from the lock's tick to 60 after)
-    if (lock_test && g_test_lockstep_from >= 0 && !CoopWorldsApart() && g_link.tick >= g_test_lockstep_from) {
+    if (lock_test && g_test_lockstep_from >= 0 && !CoopWorldsPairApart() && g_link.tick >= g_test_lockstep_from) {
         static const int   lock_tick = TestEnvInt("DC_COOP_BONEDOOR", -1);
         const std::int64_t clock = g_link.tick - g_test_lockstep_from;
 
@@ -361,7 +361,7 @@ void TestMenuPresses() {
         }
     }
 
-    if (her_menus > 0 && g_test_lockstep_from >= 0 && !CoopWorldsApart() && g_link.tick >= g_test_lockstep_from) {
+    if (her_menus > 0 && g_test_lockstep_from >= 0 && !CoopWorldsPairApart() && g_link.tick >= g_test_lockstep_from) {
         static const int   lock_at = TestEnvInt("DC_COOP_BONEDOOR", -1);
         const std::int64_t clock = g_link.tick - g_test_lockstep_from;
 
@@ -631,7 +631,7 @@ void TestMenuPresses() {
         // 160 and 220 again, hers (whose pads are not his apart) none, and after a resync on the floor his skipped 220 as
         // "before the resync" while hers pressed it: OUT OF SYNC on the next compare (dun1-f1 descent, her pick 180 frames
         // late, DC_NETPLAY_TEST_DESYNC_AT=340: tick 1140, 3 of 3). DC_NETPLAY_MUTATE=press_spent_apart (twin): apart too.
-        if (parsed && since == when && bit != 0 && !replay && (!CoopWorldsApart() || NetplayMutated("press_spent_apart"))) {
+        if (parsed && since == when && bit != 0 && !replay && (!CoopWorldsPairApart() || NetplayMutated("press_spent_apart"))) {
             spent |= bit;
             spent_resyncs[index] = g_link.resyncs;
         }
@@ -639,7 +639,7 @@ void TestMenuPresses() {
         // every copy that counted through it did: its first tick came, on the group's clock. Unspent, a resync's new clock pressed it
         // again on the joiner's copy alone (test_presshook's early holds at 100/200 after the resync: OUT OF SYNC at the next compare).
         // DC_NETPLAY_MUTATE=press_past_unspent (twin): unspent, as before.
-        if (parsed && !counted_before && when < since && bit != 0 && (spent & bit) == 0 && !CoopWorldsApart() && !NetplayMutated("press_past_unspent")) {
+        if (parsed && !counted_before && when < since && bit != 0 && (spent & bit) == 0 && !CoopWorldsPairApart() && !NetplayMutated("press_past_unspent")) {
             spent |= bit;
             spent_resyncs[index] = g_link.resyncs;
             std::fprintf(stderr, "netplay: test: player %d's %s at clock %ld came before this copy counted: spent\n", player, name, when);
@@ -952,7 +952,7 @@ void NetplayTestShotAfterFrame() {
         if (done) {
             std::fflush(stdout); // (the lines after it reach the log before the test stops this copy)
         }
-        if (!started && !done && CoopWorldsApart() && (peer >= 0 || opening) && here != -1 && here != -1000) {
+        if (!started && !done && CoopWorldsPairApart() && (peer >= 0 || opening) && here != -1 && here != -1000) {
             started = true;
             std::fprintf(stderr, "coop-test: merge series starts (here floor %d, the other's %d)\n", here, peer);
         }
@@ -962,7 +962,7 @@ void NetplayTestShotAfterFrame() {
         // lockstep. The series counts and takes the frames shown. DC_NETPLAY_MUTATE=series_counts_replay (twin): each, as before.
         if (started && !done && (!NetplayCatchingUp() || NetplayMutated("series_counts_replay"))) {
             linked = linked || g_link.up;
-            if (linked && g_link.up && !g_catch.active && !CoopWorldsApart()) {
+            if (linked && g_link.up && !g_catch.active && !CoopWorldsPairApart()) {
                 lock_frames++;
             }
             if (frame % every == 0) {
@@ -990,7 +990,7 @@ void NetplayTestShotAfterFrame() {
 
                 std::snprintf(frame_line, sizeof frame_line,
                               "coop-test: merge frame %ld: link %d catch-up %d apart %d here %d other %d task %d lockstep %ld arrival %d hold %d scene %u walk %d level %.3f hash %u replay %d\n",
-                              frame, (int) g_link.up, g_catch.active ? 1 : 0, CoopWorldsApart() ? 1 : 0, here, peer, (int) gameTask, lock_frames,
+                              frame, (int) g_link.up, g_catch.active ? 1 : 0, CoopWorldsPairApart() ? 1 : 0, here, peer, (int) gameTask, lock_frames,
                               own_arrival ? 1 : 0, NetplayArrivalHold() ? 1 : 0, CoopWorldsSceneViewSeq(), coop::ArrivalWalkPlayer().n(), level, hash, NetplayCatchingUp() ? 1 : 0);
                 SayShotLine(frame_line);
             }

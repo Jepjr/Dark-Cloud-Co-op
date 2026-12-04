@@ -315,11 +315,19 @@ void MembersCommandApply(coop::PlayerNum player, const NetCommand &command, std:
     // (as before: with a host-less group the group's leader, else player 1; the one exception: the host's lone lockstep beside that group, player
     // 1 in its set and no member of the group: player 1)
     const bool         host_alone = g_link.hostless != 0 && (set & CopyBit(coop::kHost)) != 0 && (set & g_link.hostless) == 0 && !NetplayMutated("members_source_group");
+    // (coop-zonegroups: a joiner's replay of a group player 1 is not in: that group's lowest. It refused its own join's command, so its first own pad
+    // was not the tick the group's was. DC_NETPLAY_MUTATE=join_source_host (twin): player 1)
+    const std::uint8_t      stay = (std::uint8_t) (set & ~(command.b & 0x3F));
+    const coop::MaybePlayer served = g_link.hostless == 0 && !g_link.player.host() && stay != 0 && (stay & CopyBit(coop::kHost)) == 0 && !NetplayMutated("join_source_host")
+                                         ? LowestOf(stay)
+                                         : coop::MaybePlayer{};
     // (only his own commands there: the group's leader's command that takes him back into the group, met on his copy while its set is still
     // his alone, stays the leader's)
+    // (coop-zonegroups: the host relays several groups: the one taking him in. DC_NETPLAY_MUTATE=join_source_any_group (twin): the lowest of them all)
+    const std::uint8_t      group = NetplayHostTakesGroupState() && !NetplayMutated("join_source_any_group") ? HostlessGroupOf(g_link.source) : g_link.hostless;
     const coop::MaybePlayer source = g_link.hostless != 0 && !(host_alone && player == coop::kHost)
-                                         ? coop::PlayerFromWire(HostlessLowest((std::uint8_t) (g_link.hostless & ~(command.b & 0x3F))))
-                                         : coop::MaybePlayer{coop::kHost};
+                                         ? coop::PlayerFromWire(HostlessLowest((std::uint8_t) (group & ~(command.b & 0x3F))))
+                                         : served.has() ? served : coop::MaybePlayer{coop::kHost};
 
     if (source != player && !NetplayMutated("members_any_sender")) {
         std::fprintf(stderr, "netplay: members: player %d's change of the copies at tick %lld is not the source's (player %d): not taken\n", player.n(),
@@ -352,6 +360,10 @@ void MembersCommandApply(coop::PlayerNum player, const NetCommand &command, std:
         if (g_link.hostless != 0 && (out & CopyBit(p)) != 0 && (g_link.hostless & CopyBit(p)) != 0 && !HostlessMemberOut(p, "its source's command")) {
             return;
         }
+    }
+    // (coop-zonegroups: a player taken into a group without player 1 is one of it from here, on every copy of the group)
+    if (!g_link.player.host() && (g_link.hostless & CopyBit(g_link.player)) != 0 && (in & CopyBit(coop::kHost)) == 0) {
+        g_link.hostless |= in;
     }
     if (own.has()) {
         g_link.live_from[own.get().slot()] = from + (std::int64_t) command.c;

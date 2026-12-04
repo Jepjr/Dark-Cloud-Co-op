@@ -89,6 +89,8 @@ struct PeerAddr {
     Address       udp{};
     std::uint64_t steam = 0; // over Steam (netplay_steam.hpp): the peer's SteamID instead of an address (0: UDP)
     char          text[32] = "";
+    bool          via = false; // coop-zonegroups: reached through peer 0, behind via_head (NetSocketViaFirst)
+    unsigned char via_head[kNetSocketViaHead] = {};
     long long     heard = 0; // coop-pt33dun: UDP datagrams heard from this peer's own address (NetSocketPeerTransportOf)
 };
 PeerAddr g_peers[kNetSocketPeers];
@@ -210,7 +212,15 @@ COOP_LOCAL(g_steam_codes_only, "this copy's sockets, peers and their counts (tra
 
 // False only when Steam refused the datagram for a full send buffer (coop-steamrate).
 bool SendNow(int peer, const void *data, std::size_t size) {
-    PeerAddr &to = g_peers[peer];
+    const PeerAddr &to = g_peers[g_peers[peer].via ? 0 : peer];
+    unsigned char   wrapped[2048];
+
+    if (g_peers[peer].via && size + kNetSocketViaHead <= sizeof wrapped) {
+        std::memcpy(wrapped, g_peers[peer].via_head, kNetSocketViaHead);
+        std::memcpy(wrapped + kNetSocketViaHead, data, size);
+        data = wrapped;
+        size += kNetSocketViaHead;
+    }
 
     if (to.steam != 0) {
         return NetSteamSend(to.steam, data, size) != -1;
@@ -425,6 +435,18 @@ COOP_LOCAL(g_send_lock, "this copy's sockets, peers and their counts (transport)
 
 bool NetSocketSend(const void *data, std::size_t size) {
     return NetSocketSendTo(0, data, size);
+}
+
+void NetSocketViaFirst(int peer, const void *head) {
+    if (!PeerIndexOk(peer) || peer == 0) {
+        return;
+    }
+    std::lock_guard<std::mutex> hold(g_send_lock);
+
+    g_peers[peer].via = head != nullptr;
+    if (head != nullptr) {
+        std::memcpy(g_peers[peer].via_head, head, kNetSocketViaHead);
+    }
 }
 
 bool NetSocketSendTo(int peer, const void *data, std::size_t size) {

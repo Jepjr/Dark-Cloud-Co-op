@@ -288,7 +288,7 @@ const float *PlayerStands(int p) {
 }
 
 int NearestPlayer(const float *at) {
-    if (CoopWorldsApart()) { // apart: this copy's world holds its own player alone
+    if (CoopWorldsPairApart()) { // apart: this copy's world holds its own player alone
         return coop::OwnPlayer().or_host().n();
     }
     int   best = 0;
@@ -337,7 +337,7 @@ bool SplitFlat(int se_no, const char *kind) {
     // DC_COOP_AUDIO_MUTATE=split_flat_p1 (twin): player 1's copy alone, as before.
     const bool before = AudioMutated("split_flat_p1");
     const int  owner = g_owner.player;
-    const bool apart = !before && CoopWorldsApart();
+    const bool apart = !before && CoopWorldsPairApart();
     // (coop-splitaudio: player 1's copy is the output's lowest player; an owner on another output has its own copy play it there,
     // and this output's lowest plays it here)
     const int  me = coop::OwnPlayer().or_host().n();
@@ -1370,7 +1370,7 @@ bool SharedSoundsElsewhere() {
     if (AudioOutputStartWait() && !AudioMutated("onesound_all")) {
         return true;
     }
-    if (!AudioOutputShared() || CoopWorldsApart() || AudioMutated("onesound_all")) {
+    if (!AudioOutputShared() || CoopWorldsPairApart() || AudioMutated("onesound_all")) {
         return false;
     }
     const int lowest = AudioOutputLowest(true);

@@ -290,7 +290,7 @@ int Rows(Row *rows, int max) {
             where.together = g_test[p].here;
             where.room = g_test[p].here ? own.room : where.room;
         // (the couch pair's second pad is BesidePlayer's: one copy, no link; coop-onepath S5)
-        } else if (NetplaySeatPlays(who) || (NetplayCopyPlays(who) && NetplayCopyPlays(coop::OwnPlayer().or_host()) && !CoopWorldsApart()) || (local_pair && who == coop::BesidePlayer())) {
+        } else if (NetplaySeatPlays(who) || (NetplayCopyPlays(who) && NetplayCopyPlays(coop::OwnPlayer().or_host()) && !CoopWorldsPairApart()) || (local_pair && who == coop::BesidePlayer())) {
             // A player in the lockstep with this copy (a star copy, a test seat, or both linked copies together) is where this copy is: together
             // (the worlds' presence table, made for two copies apart, knows no star copy's players until wave 4's groups).
             where = own;

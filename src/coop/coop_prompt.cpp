@@ -414,10 +414,10 @@ int GamePlayerIndex() {
     // player 1's still Toan) and they met OUT OF SYNC. DC_COOP_MUTATE=change_replay_self (twin): this copy's own, as before.
     // R1 (Jep 11-27): by the schedule, one rule on both ends: in a pair's catch-up's ticks both step alike, the game's player is the player
     // whose state they step (the sender's: on the sender its own, on the taker the other's), NetplayAlikeSource.
-    if (const int source = NetplayAlikeSource(); CoopWorldsApart() && source != 0 && !Mutated("change_replay_self")) {
+    if (const int source = NetplayAlikeSource(); CoopWorldsPairApart() && source != 0 && !Mutated("change_replay_self")) {
         return source - 1;
     }
-    if (CoopWorldsApart()) {
+    if (CoopWorldsPairApart()) {
         return std::max(0, coop::OwnPlayer().n() - 1); // (coop-foldself: apart this copy's own player's index, players 2-6)
     }
     // coop-p12sweep2 (the class "the game's player is player 1"): together it was player 1's on every copy. A group without player 1 (R3 S9b)
@@ -435,7 +435,7 @@ bool MemberRestorePending() {
     // (coop-p12sweep2: the game's player's own kept member, together a group's leader's too; apart player 1's copy alone, as before)
     const int index = GamePlayerIndex();
 
-    return mode == 3 && !Mutated("member_reset_retail") && UserStatus != nullptr && (index == 0 || !CoopWorldsApart()) && g_member_of[index] >= 0 &&
+    return mode == 3 && !Mutated("member_reset_retail") && UserStatus != nullptr && (index == 0 || !CoopWorldsPairApart()) && g_member_of[index] >= 0 &&
            g_member_of[index] != UserStatus->cur_chara;
 }
 
@@ -449,18 +449,12 @@ void MemberRestoreTick() {
     if (!g_member_restore_due || UserStatus == nullptr || !CoopPlainPlay() || BtEventMode != 0) {
         return;
     }
-    // onepath S7d D2a: player 1 taken back into a group in its leader's floor scene: the scene's handover (SceneHandoverTick) makes him the
-    // game's player first, then his kept member is the floor's (the leader's was restored for two ticks, Xiao then Toan in the globals: her
-    // copy changed a member of its own inside the merge). DC_WORLDS_MUTATE=resident_waits_event (twin, coop_worlds): as before.
-    if (CoopWorldsGroupHandoverDue()) {
-        return;
-    }
     g_member_restore_due = false;
 
     const int index = GamePlayerIndex(); // (coop-p12sweep2: the game's player's, a group's leader's too; apart player 1's copy alone)
     const int kept = g_member_of[index];
 
-    if ((index != 0 && CoopWorldsApart()) || kept < 0 || kept == UserStatus->cur_chara) {
+    if ((index != 0 && CoopWorldsPairApart()) || kept < 0 || kept == UserStatus->cur_chara) {
         return;
     }
     if (Mutated("member_reset_retail")) {
@@ -2152,7 +2146,7 @@ coop::PlayerNum TownAlliesPicker() {
     // coop-016 (t-triangle-menu-p1allies-lockstep: player 2's copy named his Allies page hers): on a floor, the menu's own player.
     // A lockstep menu (DC_COOP_MUTATE=fullmenu_lockstep, the old way) steps player 1's menu on every copy; a local one, its player's.
     // DC_COOP_MUTATE=allies_picker_local (twin t-triangle-menu-p1allies-lockstep~picker): the copy's own player, as before.
-    if (mode == kDungeonMode && !CoopWorldsApart() && !Mutated("allies_picker_local")) {
+    if (mode == kDungeonMode && !CoopWorldsPairApart() && !Mutated("allies_picker_local")) {
         if (const coop::MaybePlayer owner = coop::PlayerFromWire(FullMenuOwner()); owner.has()) {
             return owner.get();
         }

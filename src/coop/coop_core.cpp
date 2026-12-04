@@ -3485,7 +3485,7 @@ void CoopStep(bool playing) {
     // the replay plays together from its first tick: no replay read here. Twin DC_COOP_MUTATE=star_replay_partner_apart: there.
 
     if (!Enabled() || BtAllDrawFlag == 0 || (BtEventMode != 0 && !FloorIntro() && !scene_stand) || NowDngMap == nullptr || CharaFrame == nullptr ||
-        (CoopWorldsApart() && !NetplayStayerMerge()) || her_scene) {
+        (CoopWorldsPairApart() && !NetplayStayerMerge()) || her_scene) {
         return;
     }
 
@@ -3544,7 +3544,7 @@ bool CoopEyePlay() {
 // DC_COOP_MUTATE=eye_partner_only (twin): player 2's copy alone; a copy of players 3-6 read player 1's view, as before.
 bool CoopOwnFirstPerson(bool dungeon, bool town_view) {
     const int  own = coop::LinkPlayer().n();
-    const bool hers = own >= 2 && own <= kMaxPlayers && !(own >= 3 && Mutated("eye_partner_only")) && !CoopWorldsApart() && !Mutated("look_left_shared");
+    const bool hers = own >= 2 && own <= kMaxPlayers && !(own >= 3 && Mutated("eye_partner_only")) && !CoopWorldsPairApart() && !Mutated("look_left_shared");
     bool       body_view = false;
 
     if (hers && dungeon) {
@@ -3593,13 +3593,13 @@ bool CoopPartnerTarget(float *out_position, float *out_heading, int *out_since_a
 // coop-forestback (12-04, the scope lint's "resident's body read in its own scope" as player 1's game closed): this copy's player (2-6) becomes
 // the game's player on a floor: player 1's game closed, or he left it there. What ran beside the game then, stepped by the group's lockstep alone,
 // had no end: player 1's open ring stayed up, a door's question stood unanswered on its screen, a door's run went on with the record that is no body
-// any more. It all ends here, every player's, while that record is still its body. DC_COOP_MUTATE=beside_runs_kept (twin): not ended, as before.
-void coop::BesideRunsEnd() {
+// any more. It all ends here, every player's, while that record is still its body (a group that plays on without player 1: its leader's alone). DC_COOP_MUTATE=beside_runs_kept (twin): not ended, as before.
+void coop::BesideRunsEnd(int slot_alone) {
     if (Mutated("beside_runs_kept")) {
         return;
     }
-    WheelsEnd();
-    KeyPickEndRunsForStay();
+    WheelsEnd(slot_alone);
+    KeyPickEndRunsForStay(slot_alone);
 }
 
 void CoopResetForSession(bool own_take) {

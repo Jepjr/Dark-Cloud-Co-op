@@ -309,7 +309,7 @@ void SwapOut() {
 
 bool Allowed() {
     return coop::Enabled() && coop::LinkPlayer().has() && !coop::Mutated("p2georama_off") && mode == kTownMode && EdInteriorFlag == 0 &&
-           !CoopWorldsApart() && coop::TownPartnerShown(nullptr, nullptr);
+           !CoopWorldsPairApart() && coop::TownPartnerShown(nullptr, nullptr);
 }
 
 // A menu of the town's own open or opening (his Triangle menu, a shop, an item, the Georama's): the town's menus
@@ -1522,7 +1522,7 @@ void VillagersMoveBlocked() {
     if ((g_villagers_watch.blocked | g_villagers_watch.path) == 0 || Mutated("villagers_move_at_end")) {
         return;
     }
-    const bool coop = NetplayHasPlayer() || CoopWorldsApart();
+    const bool coop = NetplayHasPlayer() || CoopWorldsPairApart();
 
     if (!coop || Chara == nullptr) {
         return; // (alone: retail's call at the Georama's end, every villager)
@@ -1575,7 +1575,7 @@ void VillagersMoveBlocked() {
 void CoopGeoramaLeaveVillagers(float (*at)[4]) {
     VillagersWatchStep(); // (a part down on this very tick)
 
-    const bool coop = NetplayHasPlayer() || (CoopWorldsApart() && !Mutated("villagers_apart_retail")); // coop-georama2: apart is co-op too
+    const bool coop = NetplayHasPlayer() || (CoopWorldsPairApart() && !Mutated("villagers_apart_retail")); // coop-georama2: apart is co-op too
 
     if (!coop || MapNo > 10 || Mutated("villagers_all_move")) {
         VillagersSay("before the Georama's end"); // (coop-georama2: retail's call measured too: how far each goes)
@@ -1692,7 +1692,7 @@ void TownStepBegin() {
             // DC_COOP_TEST_PICK_APART=1 (coop-georama2, x-georama-villagers -Apart): a part in the hand of this copy's builder apart (no partner shown for P1_PLACE),
             // the cursor on open ground (-400 -200), the linked row's builder spot; once the part is down, the cursor off it (-650 -200), ground Toan can stand on,
             // so the Select that follows leaves (retail's CheckEditToWalk; the linked row's stick does it).
-            if (static const bool pick_apart = TestEnvOn("DC_COOP_TEST_PICK_APART"); pick_apart && CoopWorldsApart() && GameMode == ED_MODE_GEORAMA && ECursorFrame != nullptr) {
+            if (static const bool pick_apart = TestEnvOn("DC_COOP_TEST_PICK_APART"); pick_apart && CoopWorldsPairApart() && GameMode == ED_MODE_GEORAMA && ECursorFrame != nullptr) {
                 static int stage = 0;
                 static int placed_at_pick = -1;
                 const auto cursor_to = [](float x, float z) {
@@ -1831,7 +1831,7 @@ void TownStepEnd() {
     // and the builder saw none. In co-op (linked or apart) the town's Georama (its edit and its parts menu over it) steps them as the walk
     // does, every copy alike, held as the walk holds them (every present player in a talk or a menu). Her own Georama already has the town
     // walking under it. Alone, retail's: they stand. DC_COOP_MUTATE=georama_villagers_still (twin): they stand, as before.
-    const bool coop = NetplayHasPlayer() || CoopWorldsApart();
+    const bool coop = NetplayHasPlayer() || CoopWorldsPairApart();
 
     if (coop && (GameMode == ED_MODE_GEORAMA || GameMode == ED_MODE_GEORAMA_MENU) && pEditGround != nullptr && Chara != nullptr && !CoopTownVillagersHeld() &&
         !Mutated("georama_villagers_still")) {
@@ -1860,7 +1860,7 @@ void CoopGeoramaTownStep(bool after) {
 // stand in the town's step, as the walk's frame draws them (each player's own detail distance: EdDrawCharacter's CoopTownVillagerDraw*).
 // Retail's Georama frame draws none. Alone, retail's. DC_COOP_MUTATE=georama_villagers_hidden (twin): none drawn, as before.
 void CoopGeoramaDrawVillagers() {
-    const bool coop = NetplayHasPlayer() || CoopWorldsApart();
+    const bool coop = NetplayHasPlayer() || CoopWorldsPairApart();
 
     if (!coop || Chara == nullptr || Mutated("georama_villagers_hidden")) {
         return;
@@ -2368,7 +2368,7 @@ static void PlayerGeoramaTick(coop::PlayerNum builder) {
     // (twin): player 2's, as before.)
     const bool own_step = Mutated("georama_pair_two") ? GeoramaStepPlayer() == kOwnPlayer : coop::OwnPlayer() == builder;
 
-    if (own_step && g_own.on && !g_own.merge_hold && CoopWorldsApart() && NetplayJoins()) { // (her copy: its local player reads 0 apart)
+    if (own_step && g_own.on && !g_own.merge_hold && CoopWorldsPairApart() && NetplayJoins()) { // (her copy: its local player reads 0 apart)
         CoopGeoramaOwnToGame();
         if (!g_own.on) {
             return;
@@ -2383,7 +2383,7 @@ static void PlayerGeoramaTick(coop::PlayerNum builder) {
             End("closes (its merge did not hold)");
             return;
         }
-        if (CoopWorldsApart() || !coop::TownPartnerShown(nullptr, nullptr)) {
+        if (CoopWorldsPairApart() || !coop::TownPartnerShown(nullptr, nullptr)) {
             return;
         }
         g_own.merge_hold = false;
@@ -2841,7 +2841,7 @@ void CoopGeoramaPark(int player) {
 bool CoopGeoramaParkedPress(int player) {
     const long long tick = NetplayLinkTick();
 
-    if (g_parked && NetplayLinkUp() && !CoopWorldsApart() && !NetplayNoLockstep() && mode == kTownMode && EdInteriorFlag == 0 && GameMode == ED_MODE_WALK &&
+    if (g_parked && NetplayLinkUp() && !CoopWorldsPairApart() && !NetplayNoLockstep() && mode == kTownMode && EdInteriorFlag == 0 && GameMode == ED_MODE_WALK &&
         coop::TownPartnerShown(nullptr, nullptr) && change_time_event == 0 && !coop::PlayerInMenu(player) && !CoopDayTransHoldsPlayer(player)) { // (coop-daytrans)
         g_parked = false;
         g_press_until = tick + 4;
@@ -2857,7 +2857,7 @@ bool CoopGeoramaParkedPress(int player) {
 // travels with the state set (an extra, CoopGeoramaSyncBytes), so the taker steps the same editor once they are together.
 // DC_COOP_MUTATE=georama_stayer_parks (twin): it parks and opens again by her Select, as 4d left it.
 void CoopGeoramaHerToOwn() {
-    if (!CoopGeoramaCarries() || !CoopWorldsApart()) {
+    if (!CoopGeoramaCarries() || !CoopWorldsPairApart()) {
         return;
     }
     if (Mutated("georama_stayer_parks")) {

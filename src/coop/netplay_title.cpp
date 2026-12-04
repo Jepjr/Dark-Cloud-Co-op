@@ -926,7 +926,7 @@ void NetplayProfileNameTick(std::int64_t tick) {
         }
         std::fprintf(stderr, "netplay: test: player %d's copy names the players:%s\n", (int) g_link.player.n(), line.c_str());
     }
-    if (!g_link.up || CoopWorldsApart() || g_link.player.none() || NetplayMutated("profile_names_kept")) {
+    if (!g_link.up || CoopWorldsPairApart() || g_link.player.none() || NetplayMutated("profile_names_kept")) {
         return;
     }
     char own[17] = {};
@@ -954,7 +954,7 @@ void NetplayProfileNameTick(std::int64_t tick) {
 // coop-settings: each tick of the link, this copy's own row goes out when the table's differs from its config (a link's first
 // ticks, after a take, after a change in its Options), again after 120 ticks if it has not landed by then.
 void NetplayOwnOptionsTick(std::int64_t tick) {
-    if (!g_link.up || CoopWorldsApart() || g_link.player.none()) {
+    if (!g_link.up || CoopWorldsPairApart() || g_link.player.none()) {
         return;
     }
     const std::uint8_t mine = OwnOptionBits();
@@ -1534,6 +1534,10 @@ std::uint8_t NetplayApartFromHost() {
     if (!g_link.player.host() && g_link.up) {
         return 0;
     }
+    // (coop-zonegroups: a group's players too, their links kept; not the group the host apart merges with, his pair layer's)
+    const std::uint8_t pair = NetplayHostRelaysOnly() ? NetplayHostlessCopies() : 0;
+    const std::uint8_t away = (std::uint8_t) (g_link.star_left | (NetplayPairStar() ? g_link.hostless & ~pair : 0));
+
     for (const coop::PlayerNum p : coop::Joiners()) {
         const int k = PeerOfPlayer(p);
 
@@ -1557,7 +1561,7 @@ std::uint8_t NetplayApartFromHost() {
         // (coop-gatedesync: a split's leaver on its rest tick, its last in the set, is apart already: the split's own step asks the others)
         const bool leaving = g_link.leaver_rest[p.slot()] > 0 && g_link.tick == g_link.leaver_rest[p.slot()];
 
-        if (g_link.up && ((g_link.star_left & CopyBit(p)) == 0 || ((CopiesAt(g_link.tick) & CopyBit(p)) != 0 && !leaving) || g_sjs[k].on ||
+        if (g_link.up && ((away & CopyBit(p)) == 0 || ((CopiesAt(g_link.tick) & CopyBit(p)) != 0 && !leaving) || g_sjs[k].on ||
                           (MembersNextFrom() >= 0 && (MembersNext() & CopyBit(p)) != 0))) {
             continue;
         }

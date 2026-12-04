@@ -423,7 +423,7 @@ void AudioBoardStep() {
     }
 
     const bool linked = in_game; // (in the game; a copy gone leaves its slot or stops its beat; one joining is on the board unlisted)
-    const bool apart = CoopWorldsApart();
+    const bool apart = CoopWorldsPairApart();
     // this copy's own record first (as it publishes it)
     AudioMember others[kBoardSlots];
     int         other_count = 0;

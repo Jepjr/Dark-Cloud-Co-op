@@ -539,7 +539,7 @@ bool InputInWindow(coop::PlayerNum player) {
         return false;
     }
     if (PlayerInMenu(player) || PlayerPresenting(player) || UsePromptOpen(player) || KeyPickOpenFor(player) || PromptQuestionOf(player) ||
-        (!CoopWorldsApart() && CoopWorldsQuestionHolds(player.slot()))) {
+        (!CoopWorldsPairApart() && CoopWorldsQuestionHolds(player.slot()))) {
         return true;
     }
     if (mode != GAME_MODE_EDIT) {
@@ -596,7 +596,7 @@ WEAPON_HAVE *EquippedOf(int chara) {
 // window rule (InputInWindow) and a pick's TownAlliesApply differed between copies: OUT OF SYNC. Only with the link down is a
 // copy its own player's world alone. DC_COOP_MUTATE=slotown (twin): the copy's own player (and its own options) while linked too.
 coop::MaybePlayer TownApartSelf() {
-    if (!Enabled() || mode != GAME_MODE_EDIT || !CoopWorldsApart() || Mutated("apartrings")) {
+    if (!Enabled() || mode != GAME_MODE_EDIT || !CoopWorldsPairApart() || Mutated("apartrings")) {
         return {};
     }
     return NetplayLinkUp() && !Mutated("slotown") ? coop::MaybePlayer{coop::kHost} : coop::OwnPlayer(); // (coop-foldself: its own player apart)
@@ -610,7 +610,7 @@ bool TownRingPlace() {
     // (a building's walk is the room's own mode, ED_IN_MODE_WALK: the town's GameMode stays 12 there, its map jump)
     // coop-apartrings: apart, this copy's own player's (TownApartSelf), alone in the town or a building.
     return Enabled() && mode == GAME_MODE_EDIT && (EdInteriorFlag == 0 ? ::GameMode == ED_MODE_WALK : CoopTownIndoorWalks() && !Mutated("ringsoutdoors")) &&
-           (TownApartSelf().has() || (coop::LinkPlayer().has() && !CoopWorldsApart() && TownPartnerShown(nullptr, nullptr)));
+           (TownApartSelf().has() || (coop::LinkPlayer().has() && !CoopWorldsPairApart() && TownPartnerShown(nullptr, nullptr)));
 }
 
 // coop-apartrings: apart, the copy's game walker (its own player) is in something of its own: in a building its walk is the room's own
@@ -773,9 +773,12 @@ void WheelResetForSession() {
     g_town_let_go = -1;
 }
 
-// coop-forestback: every player's ring shut, at once (BesideRunsEnd).
-void WheelsEnd() {
+// coop-forestback: every player's ring (slot_alone: that one) shut, at once (BesideRunsEnd).
+void WheelsEnd(int slot_alone) {
     for (Wheel &w : g_wheels) {
+        if (slot_alone >= 0 && &w != &g_wheels[slot_alone]) {
+            continue;
+        }
         if (w.open) {
             std::fprintf(stderr, "coop-wheel: player %d's wheel closes (its group ended here)\n", (int) (&w - g_wheels) + 1);
         }
@@ -797,7 +800,7 @@ void CloseWheel(const char *how) {
 // player. It read player 2's body (slot 1) alone: a host linked to player 3 alone (player 3 the pair partner) got the game's own wheel, whose
 // pick took player 3's member plainly. Now any other player's body loaded here. (Its twin ownwheels_slot_two went with coop-onepath S5.)
 bool OwnWheels() {
-    if (!Enabled() || coop::LinkPlayer().none() || CoopWorldsApart() || Mutated("gamewheel")) {
+    if (!Enabled() || coop::LinkPlayer().none() || CoopWorldsPairApart() || Mutated("gamewheel")) {
         return false;
     }
     for (coop::PlayerNum player : coop::Players()) {
@@ -1140,7 +1143,7 @@ int RingMember(coop::PlayerNum player) {
         if (said[player.slot()] != rule * 16 + member + 1) {
             said[player.slot()] = rule * 16 + member + 1;
             std::fprintf(stderr, "coop-wheel: test: player %d's ring member %d by the %s rule (mode %d, apart self %d, link player %d, apart %d) at link tick %lld\n",
-                         player.n(), member, rule != 0 ? "town ring" : "body", (int) mode, TownApartSelf().n(), coop::LinkPlayer().n(), CoopWorldsApart() ? 1 : 0,
+                         player.n(), member, rule != 0 ? "town ring" : "body", (int) mode, TownApartSelf().n(), coop::LinkPlayer().n(), CoopWorldsPairApart() ? 1 : 0,
                          (long long) NetplayLinkTick());
         }
     }

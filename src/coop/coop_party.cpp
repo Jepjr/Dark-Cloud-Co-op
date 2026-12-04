@@ -1845,12 +1845,14 @@ bool Load(int chara) {
         partner->SetPosition(CurBody().pos);
         partner->SetRotation(0.0f, CurOwn().arrive_yaw, 0.0f);
         std::fprintf(stderr, "coop: P%d placed where it arrived at (%.0f %.0f %.0f)\n", coop::BodyPlayerNo().n(), CurBody().pos[0], CurBody().pos[1], CurBody().pos[2]);
-    } else if ((was_loaded >= 0 || !Mutated("group_word_unloaded")) && was_floor == selectMapNo * 256 + UserStatus->cur_floor && NetplayGroupPastTwo() &&
-               !Mutated("group_reload_placed")) {
+    } else if ((was_loaded >= 0 || !Mutated("group_word_unloaded")) && was_floor == selectMapNo * 256 + UserStatus->cur_floor &&
+               (NetplayGroupPastTwo() || (NetplayHostTakesGroupState() && !Mutated("group_replay_placed"))) && !Mutated("group_reload_placed")) {
         // coop-six6 (C3, the floor rejoin): a body loaded again on the floor it already stands on (its block emptied, a member's change at a
         // player's rejoin) keeps its place, the group's state set's, on every copy. Placed beside player 1 again, each copy put it where its own
         // spot search found room: players 2 and 3 stacked on one spot on the group's copies, player 2 elsewhere on player 3's (459 against 483).
         // A pair keeps the floor rule as before. DC_COOP_MUTATE=group_reload_placed (twin): placed beside player 1, as before.
+        // (coop-zonegroups: and player 1's copy replaying the ticks of the group whose state it took, its own set still him alone: player 3's body,
+        // loaded there since coop-zg-door, was placed beside player 2 on his copy alone, OUT OF SYNC. DC_COOP_MUTATE=group_replay_placed (twin))
         // coop-forestback: loaded before or not: the floor kept in its record is the one its place is on (a record with no place on it says none), and the
         // group's word for where it stands (ApplySeatStand) comes before its first load where player 1 linked with another player first: placed
         // beside player 1, it stood on that other player. DC_COOP_MUTATE=group_word_unloaded (twin): a body loaded before alone, as before.
@@ -3430,7 +3432,7 @@ void DrawnMembersReport() {
     ++frames;
     if (std::strcmp(with, said) != 0) {
         std::fprintf(stderr, "drawn-members: p%d screen from link tick %lld (floor %d, apart %d, %lld frames before): %s\n", coop::OwnPlayer().n(),
-                     (long long) NetplayLinkTick(), (int) UserStatus->cur_floor, CoopWorldsApart() ? 1 : 0, frames, with);
+                     (long long) NetplayLinkTick(), (int) UserStatus->cur_floor, CoopWorldsPairApart() ? 1 : 0, frames, with);
         std::snprintf(said, sizeof said, "%s", with);
         frames = 0;
     }
