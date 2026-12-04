@@ -6867,6 +6867,29 @@ void KeyPickEndRunsForQuit() {
     }
 }
 
+// coop-forestback: this copy's player (2-6) becomes the game's player (BesideRunsEnd): every player's run and picker ends, a door stopped so is
+// usable again. Its own jump across a gap stopped midway: back where it last stood, not in the air over the gap.
+void KeyPickEndRunsForStay() {
+    const int who = g_who;
+
+    for (g_who = 1; g_who <= kMaxPlayers; g_who++) {
+        DoorRun  &door = g_doors[g_who - 1];
+        BodyScope user(PlayerSlot(g_who));
+
+        if (door.on && door.spot && door.moving && coop::LinkedAs() == coop::BodyPlayerNo() && CurBody().ground[3] > 0.0f) {
+            sceVu0CopyVector(CurBody().pos, CurBody().ground);
+        }
+        if (door.on) {
+            if (door.asking) {
+                UsePromptEndForLeaver(g_who); // (its question, answered by nobody now)
+            }
+            EndDoor(door, "its user's group ended here");
+        }
+        g_picks[g_who - 1] = KeyPick{};
+    }
+    g_who = who;
+}
+
 void KeyPickResetForSession() {
     for (KeyPick &pick : g_picks) {
         pick = KeyPick{};

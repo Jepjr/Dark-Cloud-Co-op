@@ -70,6 +70,7 @@ bool StepKeyPickFor(int player, const InputPadState &pad);
 // coop-p2actions: what the player held as their picker closed (the press that closed it), kept from their game input until let go.
 std::uint16_t KeyPickHeldAfter(int player);
 void KeyPickResetForSession();
+void KeyPickEndRunsForStay(); // coop-forestback: this copy's player becomes the game's player (BesideRunsEnd)
 void KeyPickEndRunsForQuit(); // coop-xiaogap2: the session over (Quit Game): every run off, player 1's too
 // coop-keydoor: the key doors opened beside the game (coop_interact.cpp) step on, each tick on a floor, from CoopStep.
 void KeyDoorTick();

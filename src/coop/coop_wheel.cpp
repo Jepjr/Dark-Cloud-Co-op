@@ -773,6 +773,18 @@ void WheelResetForSession() {
     g_town_let_go = -1;
 }
 
+// coop-forestback: every player's ring shut, at once (BesideRunsEnd).
+void WheelsEnd() {
+    for (Wheel &w : g_wheels) {
+        if (w.open) {
+            std::fprintf(stderr, "coop-wheel: player %d's wheel closes (its group ended here)\n", (int) (&w - g_wheels) + 1);
+        }
+        w.open = false;
+        w.turn = 0;
+        w.mask = 0;
+    }
+}
+
 void CloseWheel(const char *how) {
     if (CurWheel().open && !CurWheel().town) {
         LogClose(CurWheel(), coop::BodyPlayerNo(), how);
@@ -1949,6 +1961,10 @@ void CoopDrawWheel() {
             continue; // (R3 S11, Jep 11-29: a ring neither open nor leaving: nothing drawn, no body read; each frame apart read the game's player's slot)
         }
         BodyScope body((player.host() ? coop::BesidePlayer() : player).slot()); // (player 1's ring rounds Toan (no body slot): BesidePlayer's scope stands in; coop-onepath S5)
+        if (!w.open && ScopeIsResident() && !Mutated("beside_runs_kept")) { // coop-forestback: leaving as its group ended (BesideRunsEnd): its player is no body now
+            leave[player.slot()] = -1;
+            continue;
+        }
         // Round its player: player 1's round Toan; pad 2's round the partner it was opened for (the dungeon's, or the town's).
         float pos[3] = {CurBody().pos[0], CurBody().pos[1], CurBody().pos[2]};
         bool  shown = player.host() ? PlayerWheelOpen() : w.town ? TownPartnerShown(pos, nullptr) : CurBody().visible;

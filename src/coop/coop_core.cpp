@@ -2450,8 +2450,10 @@ void FollowAfterEvent(bool in_event) {
 
     WarpForTest();
     CrystalForTest(); // coop: minimap2
-    StaminaForTest(); // coop-hudicon
-    HurtForTest();    // coop-p2hurt
+    if (!own_slot) {  // coop-scopefix: these use the body that follows: none where this copy's player became the game's (player 1's game closed)
+        StaminaForTest(); // coop-hudicon
+        HurtForTest();    // coop-p2hurt
+    }
 
     if (!ResidentOwn().event_held) {
         return;
@@ -3586,6 +3588,18 @@ bool CoopPartnerTarget(float *out_position, float *out_heading, int *out_since_a
     }
 
     return true;
+}
+
+// coop-forestback (12-04, the scope lint's "resident's body read in its own scope" as player 1's game closed): this copy's player (2-6) becomes
+// the game's player on a floor: player 1's game closed, or he left it there. What ran beside the game then, stepped by the group's lockstep alone,
+// had no end: player 1's open ring stayed up, a door's question stood unanswered on its screen, a door's run went on with the record that is no body
+// any more. It all ends here, every player's, while that record is still its body. DC_COOP_MUTATE=beside_runs_kept (twin): not ended, as before.
+void coop::BesideRunsEnd() {
+    if (Mutated("beside_runs_kept")) {
+        return;
+    }
+    WheelsEnd();
+    KeyPickEndRunsForStay();
 }
 
 void CoopResetForSession(bool own_take) {

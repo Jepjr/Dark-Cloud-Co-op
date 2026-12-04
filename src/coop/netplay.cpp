@@ -3801,10 +3801,12 @@ bool NetplaySeatPlays(coop::MaybePlayer player) {
 // coop-gateghost: nor while the player is apart from a linked lockstep of two players or more (it left by a split, the rest stay linked): the pair
 // partner's body stood on at the floor's gate it had taken, drawn and fought by monsters, as no other player's apart does.
 // DC_NETPLAY_MUTATE=pair_partner_split_plays (twin): it plays on, as before.
+static std::uint8_t GroupCopiesNow(); // (below)
 static bool OutOfLinkedGroup(coop::MaybePlayer player) {
-    const std::uint8_t copies = g_link.up ? CopiesAt(g_link.tick) : 0;
+    const std::uint8_t copies = g_link.up ? GroupCopiesNow() : 0;
 
-    // (coop-friendjoin: player 1's alone too: player 2, apart from him, was shown in his room as a friend joining him replayed it)
+    // (coop-friendjoin: player 1's alone too: player 2, apart from him, was shown in his room as a friend joining him replayed it. Not his own set
+    // as he replays the group he comes back to, GroupCopiesNow: player 2 is in that one, and her walk into the cave did not run on his copy)
     const bool group = (copies & (copies - 1)) != 0 || (copies == CopyBit(coop::kHost) && !NetplayMutated("lone_host_partner_in"));
 
     return group && (copies & CopyBit(player)) == 0 && !NetplayMutated("pair_partner_split_plays");

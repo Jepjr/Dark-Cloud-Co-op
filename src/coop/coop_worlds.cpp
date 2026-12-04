@@ -2157,6 +2157,7 @@ void DropApart() {
     const bool body = mode == GAME_MODE_DUNGEON && JoinerSide() && coop::ResidentPlayer() != Self();
 
     if (body) {
+        coop::BesideRunsEnd();
         StayNoteBody();
     }
     g_state.apart = true;
@@ -10861,6 +10862,7 @@ void CoopWorldsStayOnFloor() {
         return;
     }
     coop::BodyScope  body(coop::PlayerSlot(own));
+    coop::BesideRunsEnd();
     int  chara = coop::CurBody().loaded_chara;
     float pos[4] = {coop::CurBody().pos[0], coop::CurBody().pos[1], coop::CurBody().pos[2], 1.0f};
     bool  placed = coop::CurBody().chara != nullptr && chara >= 0 && chara < 6;

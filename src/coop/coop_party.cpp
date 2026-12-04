@@ -1845,11 +1845,15 @@ bool Load(int chara) {
         partner->SetPosition(CurBody().pos);
         partner->SetRotation(0.0f, CurOwn().arrive_yaw, 0.0f);
         std::fprintf(stderr, "coop: P%d placed where it arrived at (%.0f %.0f %.0f)\n", coop::BodyPlayerNo().n(), CurBody().pos[0], CurBody().pos[1], CurBody().pos[2]);
-    } else if (was_loaded >= 0 && was_floor == selectMapNo * 256 + UserStatus->cur_floor && NetplayGroupPastTwo() && !Mutated("group_reload_placed")) {
+    } else if ((was_loaded >= 0 || !Mutated("group_word_unloaded")) && was_floor == selectMapNo * 256 + UserStatus->cur_floor && NetplayGroupPastTwo() &&
+               !Mutated("group_reload_placed")) {
         // coop-six6 (C3, the floor rejoin): a body loaded again on the floor it already stands on (its block emptied, a member's change at a
         // player's rejoin) keeps its place, the group's state set's, on every copy. Placed beside player 1 again, each copy put it where its own
         // spot search found room: players 2 and 3 stacked on one spot on the group's copies, player 2 elsewhere on player 3's (459 against 483).
         // A pair keeps the floor rule as before. DC_COOP_MUTATE=group_reload_placed (twin): placed beside player 1, as before.
+        // coop-forestback: loaded before or not: the floor kept in its record is the one its place is on (a record with no place on it says none), and the
+        // group's word for where it stands (ApplySeatStand) comes before its first load where player 1 linked with another player first: placed
+        // beside player 1, it stood on that other player. DC_COOP_MUTATE=group_word_unloaded (twin): a body loaded before alone, as before.
         partner->frame->SetPosition(CurBody().pos);
         partner->SetPosition(CurBody().pos);
         std::fprintf(stderr, "coop: player %d's body loaded again on its floor: it stays at (%.0f %.0f %.0f)\n", coop::BodyPlayerNo().n(), CurBody().pos[0], CurBody().pos[1],
@@ -2243,6 +2247,7 @@ void PartnerMotionTake() {
     if (CurBody().loaded_chara >= 0 && BlockEmpty() && !Mutated("body_emptied_loaded")) {
         std::fprintf(stderr, "coop: player %d's body is not loaded here (its floor left): the state set says so\n", CurSlot() + 1);
         CurBody().loaded_chara = -1;
+        CurBody().load_floor = -100; // (its place is the left floor's)
     }
     if (CurBody().chara == nullptr || CurBody().loaded_chara < 0) {
         return;
@@ -3002,7 +3007,8 @@ void CoopP1WalkIntoForTest(const float *pos, float angle, float *lx, float *ly) 
     // (the line's names by number: "her" is player 2's, the tests' word)
     static const char *const kWalkIntoNames[] = {"", "", "her", "player 3", "player 4", "player 5", "player 6"};
 
-    if (at < 0 || target < 2 || target > kMaxPlayers) {
+    // (coop-scopefix: the one walked into is the game's player itself on its own copy once player 1's game closed: no body to walk into)
+    if (at < 0 || target < 2 || target > kMaxPlayers || target == ResidentPlayer()) {
         return;
     }
     BodyScope body(BodySlotOf(target));

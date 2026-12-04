@@ -36,6 +36,7 @@ bool OwnRingOpen(coop::MaybePlayer player); // v03pt2 G9: the player's own chara
 
 // Session reset (CoopResetForSession): closed, as at the start of a session.
 void WheelResetForSession();
+void WheelsEnd();
 // coop-seed324: the rings' stepped state goes in the state set (build/snapshot-allow.txt): the twin (DC_COOP_MUTATE=ringset_own)
 // keeps this copy's own across a state set's apply, as before.
 void WheelApplyBefore();
