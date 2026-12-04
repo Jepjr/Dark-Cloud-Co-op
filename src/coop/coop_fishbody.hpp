@@ -99,6 +99,16 @@ struct DoorNumbers {
 bool DoorClipOf(int motion, float *start, float *end, float *speed);
 bool SolveDoor(int member, int motion, float time, float *stand, DoorNumbers *numbers);
 
+// coop-toanfix: Toan's town model as a scene poses it now (toan), put on the member's body: for Pose. at: where the model's first frame
+// stands in the world. False when the body is no town model of his or the member has no map.
+bool SolveScene(dc::game::CCharacter *toan, int member, float *at);
+// What a scene hangs on one of Toan's bones (a got item, its glow, a cat in his arms) held by the member's body as it stands now (body, posed
+// or not): for the draw each of Toan's role bones and both hands' holding points stand where the member's do, their turns his own.
+// Until ScenePropsEnd. between: how far what Toan has at his chest stands from there at the
+// member's (as much lower or higher as the hands, ahead by the thicker body).
+bool ScenePropsBegin(dc::game::CCharacter *toan, dc::game::CCharacter *body, int member, float *between);
+void ScenePropsEnd();
+
 // The fishing model's draw with none of Toan in it: his meshes, his cloth (the shawl and turban are cloth, drawn after the
 // frames) and his shadow left out, the rod put in the member's hand (rod), the float and hook moved as far as its tip, until
 // PropsOnlyEnd puts every byte back as it was. For a draw only: begin before the model's draw, end after it.

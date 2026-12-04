@@ -17816,7 +17816,7 @@ bool CoopWorldsSceneEvent(const void *program, int event_no) {
     if (!On() || program == nullptr || event_no <= 0 || event_no != EdInteriorStartEvent || SaveData == nullptr) {
         return false;
     }
-    if (ArrivalStoryUnset(program, event_no, flags, &sets)) {
+    if (TestEnvInt("DC_WORLDS_TEST_ROOM_EVENT", 0) > 0 || ArrivalStoryUnset(program, event_no, flags, &sets)) {
         return true;
     }
     // coop-pt1109e (Jep's 11-09 playtest, 1l: both cameras wrong and her body in a finished house's scene): such a scene sets no game flag, only its part's completion event
@@ -17889,6 +17889,12 @@ bool CoopWorldsHoldArrivalEvent(const void *program, int event_no) {
     if (CoopDebug() && MyRole() == LinkRole::Host && CoopWorldsApart()) {
         std::fprintf(stderr, "coop-debug: player 1 comes into %s: player 2 heard %d at mode %d map %d floor %d (this room %d)\n", EdInteriorName,
                      (int) OtherRow().peer_heard, OtherRow().peer.mode, OtherRow().peer.map, OtherRow().peer.floor, room.floor);
+    }
+
+    // coop-toanfix test hook (DC_WORLDS_TEST_ROOM_EVENT=N, every copy): a room's arrival runs its program N in place of its own.
+    if (static const int event = TestEnvInt("DC_WORLDS_TEST_ROOM_EVENT", 0); event > 0) {
+        EdInteriorStartEvent = event;
+        return false;
     }
 
     g_state.arrival_held = 0;

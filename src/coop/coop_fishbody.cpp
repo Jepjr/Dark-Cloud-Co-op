@@ -1344,6 +1344,56 @@ bool SolveDoor(int member, int motion, float time, float *stand_out, DoorNumbers
     return true;
 }
 
+namespace {
+// Toan's role bones as his model (s) is posed now, against its first frame (root: where that stands in the world).
+void ToanRoles(CFrameVu1 *frames, const Rig &s, M3 &root_rot, V3 &root_pos, M3 *rot, V3 *pos) {
+    World(frames[0], root_rot, root_pos);
+    const M3 into = Transpose(root_rot);
+
+    for (int role = 0; role < kRoles; role++) {
+        M3 w;
+        V3 p;
+
+        World(frames[s.of[role]], w, p);
+        rot[role] = Mul(into, w);
+        pos[role] = Apply(into, Sub(p, root_pos));
+    }
+}
+
+// Toan's centre (in its parent's space) moved from where it rests: the member's (d) moves as far, by its leg's length.
+V3 CentreMove(CFrameVu1 *frames, const Rig &s, const Rig &d, const M3 &into, const V3 &root_pos, const V3 &centre) {
+    M3 w;
+    V3 p;
+
+    World(frames[s.bones[s.of[kCentre]].parent], w, p);
+    w = Mul(into, w);
+    p = Apply(into, Sub(p, root_pos));
+    V3 moved = Scale(Sub(Apply(Transpose(w), Sub(centre, p)), s.bones[s.of[kCentre]].pos), d.leg / s.leg);
+    moved.v[1] += d.lift; // (a member who hovers: as high as their own idle holds them)
+    return moved;
+}
+} // namespace
+
+bool SolveScene(CCharacter *toan, int member, float *at) {
+    const DoorSource *door = member > 0 ? Door() : nullptr;
+    const Rig        *target = door != nullptr ? Target(member) : nullptr;
+    CFrameVu1        *frames = target != nullptr ? Frames(toan, door->rig) : nullptr;
+
+    if (frames == nullptr) {
+        return false;
+    }
+    const Rig &s = door->rig, &d = *target;
+    M3         root_rot, rot[kRoles];
+    V3         root_pos, pos[kRoles];
+    Placed     held;
+
+    ToanRoles(frames, s, root_rot, root_pos, rot, pos);
+    PoseBones(s, d, rot, pos, CentreMove(frames, s, d, Transpose(root_rot), root_pos, pos[kCentre]), d.leg / s.leg, held, g_solved[member]);
+    g_solved[member].on = true;
+    std::memcpy(at, root_pos.v, sizeof root_pos.v);
+    return true;
+}
+
 bool HoldsFishingModel(CCharacter *fisher) {
     const Rig *toan = Source();
 
@@ -1365,17 +1415,8 @@ bool Solve(CCharacter *fisher, int member, Rod *rod_out, Numbers *numbers) {
     M3 root_rot, rot[kRoles];
     V3 root_pos, pos[kRoles];
 
-    World(frames[0], root_rot, root_pos);
+    ToanRoles(frames, s, root_rot, root_pos, rot, pos);
     const M3 into = Transpose(root_rot);
-
-    for (int role = 0; role < kRoles; role++) {
-        M3 w;
-        V3 p;
-
-        World(frames[s.of[role]], w, p);
-        rot[role] = Mul(into, w);
-        pos[role] = Apply(into, Sub(p, root_pos));
-    }
     M3 grip_rot;
     V3 grip_pos;
 
@@ -1384,18 +1425,7 @@ bool Solve(CCharacter *fisher, int member, Rod *rod_out, Numbers *numbers) {
     grip_pos = Apply(into, Sub(grip_pos, root_pos));
     // Toan's centre in its parent's space, against where it rests: the member's moves as far, by its leg's length
     const float leg_scale = d.leg / s.leg, arm_scale = d.arm / s.arm;
-    V3          moved;
-    {
-        const int parent = s.bones[s.of[kCentre]].parent;
-        M3        w;
-        V3        p;
-
-        World(frames[parent], w, p);
-        w = Mul(into, w);
-        p = Apply(into, Sub(p, root_pos));
-        moved = Scale(Sub(Apply(Transpose(w), Sub(pos[kCentre], p)), s.bones[s.of[kCentre]].pos), leg_scale);
-        moved.v[1] += d.lift; // (a member who hovers: as high as their own idle holds them)
-    }
+    const V3    moved = CentreMove(frames, s, d, into, root_pos, pos[kCentre]);
     Solved   &out = g_solved[member];
     Placed     held;
     const auto pose_bones = [&]() { PoseBones(s, d, rot, pos, moved, leg_scale, held, out); }; // (coop-fishline: run again once the left arm is placed, below)
@@ -1587,6 +1617,21 @@ void Keep(KeptBody &kept, CFrame *frame) {
     kept.frames.push_back(k);
 }
 
+// The frames' own transforms put back.
+void PutBack(std::vector<Kept> &frames) {
+    for (Kept &k : frames) {
+        sceVu0CopyMatrix(k.frame->local, k.local);
+        sceVu0CopyVector(k.frame->scale, k.scale);
+        sceVu0CopyVector(k.frame->position, k.position);
+        sceVu0CopyVector(k.frame->rotation, k.rotation);
+        k.frame->no_rotation = k.no_rotation;
+        k.frame->rot_type = k.rot_type;
+        k.frame->srt = k.srt;
+        k.frame->world_valid = false;
+    }
+    frames.clear();
+}
+
 // The frame's local transform is m and nothing else (no scale, rotation or position parts on top).
 void Put(CFrame *frame, sceVu0FMATRIX m) {
     frame->srt = 0;
@@ -1698,18 +1743,8 @@ void PoseEnd(CCharacter *body) {
         if (kept.body != body) {
             continue;
         }
-        for (Kept &k : kept.frames) {
-            sceVu0CopyMatrix(k.frame->local, k.local);
-            sceVu0CopyVector(k.frame->scale, k.scale);
-            sceVu0CopyVector(k.frame->position, k.position);
-            sceVu0CopyVector(k.frame->rotation, k.rotation);
-            k.frame->no_rotation = k.no_rotation;
-            k.frame->rot_type = k.rot_type;
-            k.frame->srt = k.srt;
-            k.frame->world_valid = false;
-        }
+        PutBack(kept.frames);
         kept.body = nullptr;
-        kept.frames.clear();
     }
 }
 
@@ -1768,6 +1803,70 @@ void PlaceInWorld(std::vector<Kept> &kept, CFrame *frame, sceVu0FMATRIX world) {
     Put(frame, local);
 }
 } // namespace
+
+static std::vector<Kept> g_scene_props;
+COOP_LOCAL(g_scene_props, "Toan's bones' own transforms while this copy draws a scene's props (presentation)");
+
+bool ScenePropsBegin(CCharacter *toan, CCharacter *body, int member, float *between) {
+    const DoorSource *door = member > 0 ? Door() : nullptr;
+    const Rig        *d = door != nullptr ? Target(member) : nullptr;
+    CFrameVu1        *from = d != nullptr ? Frames(toan, door->rig) : nullptr, *to = d != nullptr ? Frames(body, *d) : nullptr;
+
+    if (from == nullptr || to == nullptr || !g_scene_props.empty()) {
+        return false;
+    }
+    float hands = 0.0f;
+    struct Moved {
+        int           frame;
+        sceVu0FMATRIX world;
+    };
+    std::vector<Moved> moved;
+    const auto         move = [&](int frame, int bone, const V3 &in_bone) {
+        if (frame < 0) {
+            return;
+        }
+        Moved m;
+        M3    turn;
+        V3    at;
+
+        m.frame = frame;
+        from[frame].GetLWMatrix(m.world);
+        World(to[bone], turn, at);
+        at = Add(at, Apply(turn, in_bone));
+        if (bone == d->of[kRightHand] || bone == d->of[kLeftHand]) { // (the wrist and the holding point of each)
+            hands += 0.25f * (at.v[1] - m.world[3][1]);
+        }
+        std::memcpy(m.world[3], at.v, sizeof at.v);
+        moved.push_back(m);
+    };
+
+    for (int role = 1; role < kRoles; role++) {
+        move(door->rig.of[role], d->of[role], {{0.0f, 0.0f, 0.0f}});
+    }
+    move(Find(door->rig, "weapon"), d->of[kRightHand], d->hold_off);
+    move(Find(door->rig, "item"), d->of[kLeftHand], d->left_off);
+    // (the model's order: a bone before what hangs under it)
+    std::sort(moved.begin(), moved.end(), [](const Moved &a, const Moved &b) { return a.frame < b.frame; });
+    for (Moved &m : moved) {
+        PlaceInWorld(g_scene_props, &from[m.frame], m.world);
+    }
+    M3 turn;
+    V3 feet;
+
+    World(from[0], turn, feet);
+    // (a body as much thicker as its shoulders are wider: what is at its chest stands that much further ahead)
+    const auto wide = [](const Rig &rig) { return 0.5f * std::fabs(rig.rest_pos[rig.of[kLeftArm]].v[0] - rig.rest_pos[rig.of[kRightArm]].v[0]); };
+    const V3   ahead = Apply(turn, {{0.0f, 0.0f, std::max(0.0f, wide(*d) - wide(door->rig))}});
+
+    for (int c = 0; c < 3; c++) {
+        between[c] = ahead.v[c] + (c == 1 ? hands : 0.0f);
+    }
+    return true;
+}
+
+void ScenePropsEnd() {
+    PutBack(g_scene_props);
+}
 
 void PropsOnlyBegin(CCharacter *fisher, const Rod &rod) {
     const Rig *toan = Source();
