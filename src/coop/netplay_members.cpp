@@ -258,13 +258,18 @@ void SayOwnFrom(coop::PlayerNum player, const char *why) {
 }
 } // namespace
 
-NetCommand MembersJoinCommand(coop::PlayerNum player, std::int64_t own_after, int delay) {
+// coop-bodyload: and the joiner's lobby pick (bits 28-30: the member + 1, 0 none), so its body loads once, as that member.
+constexpr std::uint32_t kOwnAfter = 0x0FFFFFFF;
+std::int64_t MembersOwnAfter(const NetCommand &command) {
+    return (std::int64_t) (command.c & kOwnAfter);
+}
+NetCommand MembersJoinCommand(coop::PlayerNum player, std::int64_t own_after, int delay, int pick) {
     NetCommand command;
 
     command.kind = kCmdMembers;
     command.a = CopyBit(player);
     command.b = (std::uint16_t) (OwnBits(player) | std::clamp(delay, 0, 63) << 6); // (and the joiner's first input delay)
-    command.c = (std::uint32_t) own_after;
+    command.c = ((std::uint32_t) own_after & kOwnAfter) | (std::uint32_t) (pick >= 0 && pick < 6 ? pick + 1 : 0) << 28;
     return command;
 }
 
@@ -366,7 +371,10 @@ void MembersCommandApply(coop::PlayerNum player, const NetCommand &command, std:
         g_link.hostless |= in;
     }
     if (own.has()) {
-        g_link.live_from[own.get().slot()] = from + (std::int64_t) command.c;
+        g_link.live_from[own.get().slot()] = from + MembersOwnAfter(command);
+        if (const int pick = (int) (command.c >> 28 & 7) - 1; pick >= 0) { // coop-bodyload: before its first step, so nothing stands in for it
+            JoinPickApply(player, own.get().n(), pick, tick);
+        }
         g_link.joined_ms[own.get().slot()] = std::chrono::steady_clock::now();
         if (own == g_link.player) {
             g_link.join_delay = (command.b >> 6) & 63;

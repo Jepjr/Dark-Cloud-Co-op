@@ -1556,6 +1556,22 @@ NetCommand TakeQueuedCommand(std::int64_t frame) {
 } // namespace
 namespace netplay_internal {
 
+// R3 S2b (Jep 11-28, same rules for everyone): any joiner's, player 2 too: with player 3 the pair partner, player 2 joins as a star seat and
+// its pick (sent: "player 2's pick 2 goes to every copy") was refused by the 3-6 bound, so it had no member: its town body stood Xiao in
+// and on a floor its seat never loaded (no body, no place in the opening). DC_NETPLAY_MUTATE=star_pick_from_three (twin): 3-6, as before.
+void JoinPickApply(coop::PlayerNum from, int player, int member, std::int64_t tick) {
+    const int first = NetplayMutated("star_pick_from_three") ? 3 : 2; // (the twin: the old bound)
+
+    if (from != coop::kHost || player < first || player > coop::kMaxPlayers || member < 0 || member >= 6) {
+        return;
+    }
+    const bool set = coop::SetPick(player - 1, member, coop::MemberWhy::kNet);
+
+    std::fprintf(stderr, "netplay: star: player %d plays member %d from tick %lld, the host's word (its lobby pick)%s
+", player, member, (long long) tick,
+                 set ? "" : ": refused (held by another player)");
+}
+
 void ApplyCommand(coop::PlayerNum player, const NetCommand &command, std::int64_t tick) {
     if (command.kind == kCmdNone) {
         return;
@@ -1572,15 +1588,8 @@ void ApplyCommand(coop::PlayerNum player, const NetCommand &command, std::int64_
         return;
     }
 
-    // R3 S2b (Jep 11-28, same rules for everyone): any joiner's, player 2 too: with player 3 the pair partner, player 2 joins as a star seat and
-    // its pick (sent: "player 2's pick 2 goes to every copy") was refused by the 3-6 bound, so it had no member: its town body stood Xiao in
-    // and on a floor its seat never loaded (no body, no place in the opening). DC_NETPLAY_MUTATE=star_pick_from_three (twin): 3-6, as before.
-    const int pick_from = NetplayMutated("star_pick_from_three") ? 3 : 2; // (the twin: the old bound)
-    if (command.kind == kCmdJoinPick && player == coop::kHost && command.a >= pick_from && command.a <= coop::kMaxPlayers && command.b < 6) {
-        const bool set = coop::SetPick(command.a - 1, command.b, coop::MemberWhy::kNet);
-
-        std::fprintf(stderr, "netplay: star: player %d plays member %d from tick %lld, the host's word (its lobby pick)%s\n", (int) command.a, (int) command.b,
-                     (long long) tick, set ? "" : ": refused (held by another player)");
+    if (command.kind == kCmdJoinPick) { // (coop-bodyload: the twin's alone, join_pick_late; a join's command carries it, MembersCommandApply)
+        JoinPickApply(player, command.a, command.b, tick);
         return;
     }
 

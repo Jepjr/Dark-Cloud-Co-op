@@ -55,7 +55,7 @@ enum NetCommandKind : std::uint8_t {
     kCmdPrompt = 22, // coop-wave2: a use prompt's press on its player's copy (a chest's, the clown's, a gate's, a floor or door message): a = the transition
                      // (coop_useprompt.cpp PromptAct), b = its row, c = which prompt and step (id << 16 | seq); every copy runs it at that player's step
     kCmdJoinPick = 23, // coop-six wave 4 (4f): the host's word of a joiner past player 2's pick (its lobby seat's, LateJoin), sent once that joiner is in
-                       // the group's lockstep (a star join's J + 1): a = the player, b = the member; every copy of the group gives it on its tick (netplay.cpp)
+                       // the group's lockstep (a star join's J + 1): a = the player, b = the member; every copy of the group gives it on its tick (netplay.cpp); coop-bodyload: the twin join_pick_late alone, kCmdMembers carries it
     kCmdJoinBag = 24, // coop-six wave 4 (4f): the host's word of a star joiner's profile bag, from its join's start (in the group's lockstep and the join's
                       // recording): b = 0x4000 | the player, c = its bytes: begin; b = the player | index >> 8 << 3, a = index & 0xFF, c = the word: one word
                       // that differs from an empty bag; b = 0x8000 | the player, c = the words sent: end, every copy gives it then (coop_inventory.cpp)

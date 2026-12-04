@@ -1068,7 +1068,9 @@ bool MembersOutQueued(coop::PlayerNum player);                // R1: a kCmdMembe
 void       MembersCommandQueue(const NetCommand &command);
 bool       MembersCommandQueued();
 bool       MembersCommandTake(NetCommand &command);
-NetCommand MembersJoinCommand(coop::PlayerNum player, std::int64_t own_after, int delay = 0);
+NetCommand MembersJoinCommand(coop::PlayerNum player, std::int64_t own_after, int delay = 0, int pick = -1);
+std::int64_t MembersOwnAfter(const NetCommand &command); // a join's: its player's own pads start that many ticks after J
+void       JoinPickApply(coop::PlayerNum from, int player, int member, std::int64_t tick); // a joiner's lobby pick, the host's word, on its tick
 NetCommand MembersLiveCommand(coop::PlayerNum player, std::int64_t first); // coop-joinresend
 bool       MembersLiveOnly(const NetCommand &command);
 NetCommand MembersOutCommand(coop::PlayerNum player);

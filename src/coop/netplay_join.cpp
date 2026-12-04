@@ -1377,10 +1377,11 @@ void StarJoinRecordOne(StarJoin &sj, std::int64_t tick) {
     }
 }
 
-// The joiner's pick (its lobby seat's member, LateJoin at the join's start), the host's command on a frame of the group's lockstep past J,
-// so every copy of it, the joiner too, gives it on one tick (kCmdJoinPick). Once.
+// The joiner's pick (its lobby seat's member, LateJoin at the join's start). coop-bodyload: in the join's own command (kCmdMembers), so every
+// copy of the group, the joiner too, has it a tick before J. DC_NETPLAY_MUTATE=join_pick_late (twin), as before: the host's command (kCmdJoinPick)
+// past J, after its body had loaded as a stand-in and as the next free member: three loads on neighbouring ticks of every copy. Once.
 void StarJoinPick(StarJoin &sj) {
-    if (sj.pick_sent || sj.join < 0 || g_link.tick + g_link.delay <= sj.join) {
+    if (sj.pick_sent || sj.join < 0 || g_link.tick + g_link.delay <= sj.join || !NetplayMutated("join_pick_late")) {
         return;
     }
     sj.pick_sent = true;
@@ -1566,7 +1567,7 @@ bool StarJoinMembersPlaced(const NetCommand &command, std::int64_t frame) {
             std::fprintf(stderr, "netplay: star: player %d linked (peer %d, session %08x): it joins the lockstep at tick %lld by catch-up, the host's command on "
                                  "its frame %lld, its own pads from tick %lld [link tick %lld]\n",
                          sj.player, sj.peer, sj.peer >= 0 ? (unsigned) g_link.peers[sj.peer].peer_hello.session : 0u, (long long) sj.join, (long long) frame,
-                         (long long) (sj.join + (std::int64_t) command.c), (long long) g_link.tick);
+                         (long long) (sj.join + MembersOwnAfter(command)), (long long) g_link.tick);
         }
     }
     return true;
@@ -1848,15 +1849,20 @@ void StarJoinServeOne(StarJoin &sj) {
             // (StarJoinMembersPlaced names J as the frame takes the command). It was the host's word in its tick packets, taken as they came.
             sj.members_asked = true;
             if (const coop::MaybePlayer p = StarJoiner(sj); p.has()) {
-                MembersCommandQueue(NetplayMutated("star_join_second") ? MembersJoinCommand(p.get(), kStarJoinSlack)
-                                                                       : MembersJoinCommand(p.get(), JoinRoom(), StarJoinDelay()));
+                const int pick = NetplayMutated("star_pick_unsaid") || NetplayMutated("join_pick_late") ? -1 : sj.pick;
+
+                MembersCommandQueue(NetplayMutated("star_join_second") ? MembersJoinCommand(p.get(), kStarJoinSlack, 0, pick)
+                                                                       : MembersJoinCommand(p.get(), JoinRoom(), StarJoinDelay(), pick));
+                std::fprintf(stderr, "netplay: star: player %d's join carries %s %d [link tick %lld]
+", sj.player, pick < 0 ? "no pick" : "its pick", pick,
+                             (long long) tick);
             }
             // (tests, DC_NETPLAY_TEST_STAR_PENDING=1 on the host: a second change on the frame after the join's, so on the joiner's own J, the
             // lockstep's tick (its recording ends at J - 1): player 6 into the set, its pads never its own, no copy of it, as another join's
             // change on the tick the first joiner enters (a lobby start's five joins). Once.)
             if (static bool pending_done = false; !pending_done && TestEnvInt("DC_NETPLAY_TEST_STAR_PENDING", 0) > 0) {
                 pending_done = true;
-                MembersCommandQueue(MembersJoinCommand(coop::PlayerNum{coop::kMaxPlayers}, 0x3FFFFFFF));
+                MembersCommandQueue(MembersJoinCommand(coop::PlayerNum{coop::kMaxPlayers}, 0x0FFFFFFF));
                 std::fprintf(stderr, "netplay: test: a copy set change named beside player %d's join: player %d in by the host's command on J\n", sj.player,
                              coop::kMaxPlayers);
             }
