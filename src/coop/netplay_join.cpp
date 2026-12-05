@@ -947,6 +947,9 @@ void LoneJoinServe() {
         g_lone_join = LoneJoin{};
         return;
     }
+    if (LoneRestTestTicks() > 0 && g_link.tick < g_lone_join.join + LoneRestTestTicks()) {
+        return; // (tests: DC_NETPLAY_TEST_LONE_REST)
+    }
     const std::int64_t first = JoinHeard(joiner, g_lone_join.join, g_link.tick, g_lone_join.late);
 
     if (first >= 0) {
@@ -1450,6 +1453,41 @@ bool StarJoinRecording() {
     return false;
 }
 
+// (R1 step 3: a player's first own tick into a join's recording, [3] = 2: [1] the player, [2] the tick; no tick packet says it. Its own joiner
+// takes its own at J, MembersRecorded)
+static void StarJoinRecordLiveOf(StarJoin &sj, coop::PlayerNum p, std::int64_t tick) {
+    Solo::Delta delta;
+
+    sj.rec_live[p.slot()] = g_link.live_from[p.slot()];
+    delta.tick = tick - 1; // (taken at the replay of the netplay tick that counted on to it)
+    delta.value[0] = kWhatHostCopies;
+    delta.value[1] = p.n(); // (the recording's word)
+    delta.value[2] = (std::int32_t) g_link.live_from[p.slot()];
+    delta.value[3] = 2;
+    delta.value[4] = 0;
+    sj.ctx->so.deltas.push_back(delta);
+}
+
+// coop-sixdesync (six back to Norune, 1 in 3 under load: OUT OF SYNC at 120, players 2, 5 and 6 "absent" on the copies of 2, 3 and 6): a
+// player's first own tick, as it changes on the host after a join's recording began ([3] = 2, the recording's first entries' word). The
+// recording began while player 1 was at rest by a lone join (his first own tick 528 at the latest); "heard playing from 60", a command of
+// tick 59, came before the joiner's state set, which skips the commands it holds; the first own tick is the link's, in no state set, so
+// the joiner kept 528 and dropped every one of player 1's commands from its J: the copy set's changes too (its set stayed 0d, the host's
+// went to 3f). Recorded so, the joiner takes it at the state set as it takes the copy set's changes (SnapDeltasSkip: MembersRecorded).
+// DC_NETPLAY_MUTATE=star_live_unrecorded (twin): only at the recording's start, as before.
+static void StarJoinRecordLive(StarJoin &sj, std::int64_t tick) {
+    if (NetplayMutated("star_live_unrecorded")) {
+        return;
+    }
+    for (const coop::PlayerNum p : coop::Players()) {
+        if (sj.rec_live[p.slot()] != g_link.live_from[p.slot()]) {
+            StarJoinRecordLiveOf(sj, p, tick);
+            std::fprintf(stderr, "netplay: star: player %d's recording: %02x's own pads from tick %lld\n", sj.player, (unsigned) CopyBit(p),
+                         (long long) g_link.live_from[p.slot()]);
+        }
+    }
+}
+
 // coop-replayseats: the host, each lockstep tick: a star join's recording gets the group's set whenever it differs from the last it got.
 void StarJoinRecordCopies(std::int64_t tick) {
     // (R1 step 2: on whichever copy serves the join, the host-less group's leader too: g_sjs are the server's alone)
@@ -1457,6 +1495,9 @@ void StarJoinRecordCopies(std::int64_t tick) {
         return;
     }
     for (StarJoin &sj : g_sjs) {
+        if (sj.on && sj.ctx != nullptr && sj.ctx->so.on && !sj.last_sent && sj.rec_copies >= 0) {
+            StarJoinRecordLive(sj, tick);
+        }
         if (!sj.on || sj.ctx == nullptr || !sj.ctx->so.on || sj.last_sent || sj.rec_copies == (int) CopiesAt(tick)) {
             continue;
         }
@@ -1478,13 +1519,11 @@ void StarJoinRecordCopies(std::int64_t tick) {
                 delta.value[3] = 1;
                 sj.ctx->so.deltas.push_back(delta);
             }
-            // (R1 step 3: and each player's first own tick still to come, [3] = 2: [1] the player, [2] the tick; no tick packet says it)
+            // (R1 step 3: and each player's first own tick still to come)
             for (const coop::PlayerNum p : coop::Players()) {
+                sj.rec_live[p.slot()] = g_link.live_from[p.slot()];
                 if (g_link.live_from[p.slot()] > tick) {
-                    delta.value[1] = p.n(); // (the recording's word)
-                    delta.value[2] = (std::int32_t) g_link.live_from[p.slot()];
-                    delta.value[3] = 2;
-                    sj.ctx->so.deltas.push_back(delta);
+                    StarJoinRecordLiveOf(sj, p, tick);
                 }
             }
             continue;

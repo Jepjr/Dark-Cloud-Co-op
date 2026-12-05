@@ -10610,6 +10610,12 @@ static bool TownWalkerLoad(int player, int chara) {
     // had come out. DC_COOP_MUTATE=join_load_spends_stand (twin): as before.
     const bool kept = CurTown().loaded < 0 && (CurTown().place_given || (g_join_place && coop::CurSlot() == g_join_place_slot)) &&
                       !Mutated("join_load_spends_stand");
+    // coop-sixdesync (test_sixperf back_to_town_with_six, 1 run in 3 since before 12-04: OUT OF SYNC at 120, player 2's stand record and the
+    // last bits of her height apart): the stand the host sets as a town merge starts (StandForMerge) is the merge's, taken on the merge's tick
+    // on both copies (TownMergedOutdoors). The host, still apart, loaded her body as the catch-up's lockstep played: that load spent the stand
+    // and stood her off Toan by the seats' search, on his copy alone; at the merge his copy then had no stand, hers placed her by its own (and
+    // kept the record). A load before the merge leaves it now. DC_COOP_MUTATE=merge_stand_at_load (twin): spent by that load, as before.
+    const bool merge_due = CoopWorldsApart() && !Mutated("merge_stand_at_load");
 
     if (!TownLoad(chara)) {
         CurTown().loaded = -1;
@@ -10618,7 +10624,7 @@ static bool TownWalkerLoad(int player, int chara) {
     std::fprintf(stderr, "seats: player %d's town body loaded as member %d (blocks %d %d)\n", player, chara, PartnerTextureBlock(),
                  PartnerWeaponBlock());
     // coop-six6 (4h, N8/S3): its stand on this map (the group's word as it came back, or a resync's header): there, not where the load put it
-    if (coop::SpawnStand seat_stand; !kept && CurTown().body != nullptr && coop::SpawnTakeStandFor(coop::PlayerFromWire(player), EdInteriorFlag != 0 ? (MapNo | coop::kIndoorStand) : MapNo, &seat_stand)) {
+    if (coop::SpawnStand seat_stand; !kept && !merge_due && CurTown().body != nullptr && coop::SpawnTakeStandFor(coop::PlayerFromWire(player), EdInteriorFlag != 0 ? (MapNo | coop::kIndoorStand) : MapNo, &seat_stand)) {
         CurTown().indoor = EdInteriorFlag != 0;
         BodyToStand(seat_stand.pos, seat_stand.yaw); // (coop-foldstands: the one apply)
         std::fprintf(stderr, "seats: player %d's town body at its stand (%.0f %.0f %.0f) after its load\n", player, seat_stand.pos[0], seat_stand.pos[1],

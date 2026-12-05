@@ -1798,6 +1798,8 @@ extern bool g_test_take_held;
 int TakeHeldTestTick();
 bool CatchServeHeldTest(std::int64_t tick); // coop-joinsums (tests: DC_NETPLAY_TEST_TAKE_AT_MERGE)
 int LateJoinTestTick();
+int LoneRestTestTicks(); // coop-sixdesync (tests: DC_NETPLAY_TEST_LONE_REST)
+bool LoneRestTestHolds();
 void JoinsForget(); // coop-joinagain
 bool PadsHoldTest(); // coop-catchuploss (tests: DC_NETPLAY_TEST_PADS_HOLD_MS)
 bool JoinByHostTest();
@@ -1927,6 +1929,7 @@ struct Parts {
 };
 extern Parts g_parts;
 extern Parts g_parts_at[8];
+extern std::int64_t g_parts_tick[8];
 
 int         CarriedCount();      // (below, by kCarried)
 const char *CarriedName(int i); // (below)
@@ -1991,6 +1994,7 @@ extern std::int64_t g_test_copies_back[]; // (netplay_members.cpp: NetplayTestCo
 void CopiesCommit(std::int64_t tick);
 
 void CompareChecksum(std::int64_t frame, std::uint32_t theirs); // (below)
+void SayOwnPartsAt(std::int64_t frame, const char *why);
 void Send(std::int64_t newest = -1, Packet *kept = nullptr);
 
 // coop-gatelost (w-world-next-floor-harsh, 1 run in 3): the copy that goes apart at a split sent its last inputs twice and
@@ -2391,6 +2395,7 @@ struct StarJoin {
     std::chrono::steady_clock::time_point began{};
     std::unique_ptr<CatchCtx> ctx;
     int                       rec_copies = -1; // coop-replayseats: the group's set its recording last got
+    std::int64_t              rec_live[coop::kMaxPlayers] = {}; // coop-sixdesync: each player's first own tick its recording last got
     bool                      members_asked = false; // R1 step 2: its join's kCmdMembers queued (J named once a frame takes it)
     JoinLate                  late;                  // coop-joinresend: how late its pads of the lockstep it joins come
 };

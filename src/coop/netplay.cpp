@@ -2738,6 +2738,7 @@ void NetplayTick() {
         g_link.sums_frame[slot] = tick;
         g_link.sums[slot] = sum;
         g_parts_at[slot] = g_parts;
+        g_parts_tick[slot] = tick;
         g_status_at[slot] = g_status;
         g_floor_at[slot] = g_floor_text;
         g_save_at[slot] = g_save_bytes;
@@ -2765,6 +2766,7 @@ void NetplayTick() {
         g_link.sums_frame[slot] = tick;
         g_link.sums[slot] = sum;
         g_parts_at[slot] = g_parts;
+        g_parts_tick[slot] = tick;
         g_status_at[slot] = g_status;
         g_floor_at[slot] = g_floor_text;
         g_save_at[slot] = g_save_bytes;

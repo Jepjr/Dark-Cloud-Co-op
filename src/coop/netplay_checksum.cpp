@@ -53,6 +53,8 @@ Parts g_parts;
 COOP_LOCAL(g_parts, "this copy's checksum parts (the desync line's)");
 Parts g_parts_at[8];
 COOP_LOCAL(g_parts_at, "this copy's checksum parts (the desync line's)");
+std::int64_t g_parts_tick[8] = {-1, -1, -1, -1, -1, -1, -1, -1}; // coop-sixdesync: the tick of each g_parts_at (kept past its compare)
+COOP_LOCAL(g_parts_tick, "this copy's checksum parts (the desync line's)");
 
 } // namespace netplay_internal
 namespace {
@@ -814,6 +816,90 @@ namespace netplay_internal {
 std::int64_t g_test_compared = -1;
 COOP_LOCAL(g_test_compared, "a test's hook or line (this copy's)");
 
+// coop-sixdesync: this copy's parts of its checksum at `frame` (ring slot i): the lines and files of a desync, said by the copy that
+// finds it and by each copy the host's resync word reaches (SayOwnPartsAt), so a desync has every copy's parts at one tick.
+void SayPartsAt(int i, std::int64_t frame) {
+    const Parts &parts = g_parts_at[i];
+    std::fprintf(stderr,
+                 "netplay: this copy at tick %lld: random %08x task %d camera %.4f camera2 %.4f view %08x player (%.2f %.2f %.2f) "
+                 "partner (%.2f %.2f %.2f) monsters %08x status %08x town (%.2f %.2f %.2f) "
+                 "in menu %08x partner member %d down %d choice %d georama player %d p2 bag %08x panel %d lock %d shots %08x save %08x stages %08x %08x %08x menus %08x floor %08x hits %08x town modes %08x\n",
+                 (long long) frame, parts.rand, parts.task, parts.camera, parts.camera2, parts.view, parts.player[0], parts.player[1],
+                 parts.player[2], parts.partner[0], parts.partner[1], parts.partner[2], parts.monsters, parts.status,
+                 parts.town[0], parts.town[1], parts.town[2], parts.in_menu, parts.partner_chara, parts.partner_down,
+                 parts.partner_choice, parts.georama_two ? 2 : 1, parts.p2_bag, parts.combat_panel ? 1 : 0, parts.combat_lock,
+                 parts.shots, parts.save, parts.stages[0], parts.stages[1], parts.stages[2], parts.menus, parts.floor, parts.hits, parts.town_modes);
+    // coop-localfix: the view in full and the town camera it should come from, so a "view" alone apart says which.
+    {
+        const float *m = parts.view_m;
+        const float *c = parts.town_cam;
+
+    // coop-soakfix4: the summed positions exactly (a low bit apart prints alike at two places)
+    std::fprintf(stderr, "netplay: this copy's summed positions at tick %lld: player (%a %a %a) partner (%a %a %a)\n", (long long) frame,
+                 parts.player[0], parts.player[1], parts.player[2], parts.partner[0], parts.partner[1], parts.partner[2]);
+    std::fprintf(stderr, "netplay: this copy's partner at tick %lld: shown %.0f at (%.3f %.3f %.3f), down left %d, revive %d\n", (long long) frame, parts.partner_out[0], parts.partner_out[1], parts.partner_out[2],
+                 parts.partner_out[3], parts.partner_left, parts.partner_revive);
+    std::fprintf(stderr, "netplay: this copy's player slots at tick %lld: %08x %08x %08x %08x %08x %08x\n",
+                 (long long) frame, parts.slot_sums[0], parts.slot_sums[1], parts.slot_sums[2], parts.slot_sums[3], parts.slot_sums[4],
+                 parts.slot_sums[5]);
+    std::fprintf(stderr, "netplay: this copy's partner frame at tick %lld: sum %08x at (%.3f %.3f %.3f) turn (%.4f %.4f %.4f)\n", (long long) frame,
+                 parts.partner_frame_sum, parts.partner_frame[0], parts.partner_frame[1], parts.partner_frame[2], parts.partner_frame[3],
+                 parts.partner_frame[4], parts.partner_frame[5]);
+    // coop-six (S1): players 3-6 (test seats): their pads, places and members' sum, then each body's place
+    if (SeatsOn()) {
+        std::string bodies;
+
+        for (int s = 2; s <= coop::kMaxPlayers; s++) { // (2: a seat only under the seat swap)
+            if (g_seats.owner[s] != 0) {
+                char one[96];
+                std::snprintf(one, sizeof one, " player %d member %d at (%.3f %.3f %.3f)", s, coop::g_bodies[s - 1].loaded_chara,
+                              coop::g_bodies[s - 1].pos[0], coop::g_bodies[s - 1].pos[1], coop::g_bodies[s - 1].pos[2]);
+                bodies += one;
+            }
+        }
+        std::fprintf(stderr, "netplay: this copy's seats at tick %lld: sum %08x; now:%s\n", (long long) frame, parts.seats, bodies.c_str());
+    }
+    std::fprintf(stderr, "netplay: this copy's stage 2 parts at tick %lld: event %08x heal %d weapon fx %d melt %d %d %d\n", (long long) frame, parts.event_sum,
+                 parts.heal, parts.weapon_fx, parts.melt_frame, parts.melt_pending, parts.melt_on);
+    std::fprintf(stderr, "netplay: this copy's stage 1 parts at tick %lld: walk swing %d present %08x fish pools %08x pond %08x her hand %d %d %a indoors %.0f (%a %a %a) town (%a %a %a) her outdoors %.0f (%a %a %a)\n",
+                 (long long) frame, parts.rot_count, parts.present, parts.fish_pools, parts.pond, parts.held_out, parts.hand_motion, parts.hand_time, parts.indoor[0],
+                 parts.indoor[1], parts.indoor[2], parts.indoor[3], parts.town[0], parts.town[1], parts.town[2], parts.partner_out[0],
+                 parts.partner_out[1], parts.partner_out[2], parts.partner_out[3]);
+    CarriedSay((long long) frame, parts.carried);
+    {
+        char what[64];
+
+        std::snprintf(what, sizeof what, "netplay: this copy's (player %d) registry sums", g_link.player.n());
+        coop::state::SayRawParts(what, (long long) frame, parts.raw, parts.raw_count); // R2 step 4: by block
+    }
+        std::fprintf(stderr,
+                     "netplay: this copy's view at tick %lld: rows (%.4f %.4f %.4f %.4f) (%.4f %.4f %.4f %.4f) (%.4f %.4f %.4f %.4f) (%.3f %.3f %.3f %.4f); "
+                     "town camera eye (%.3f %.3f %.3f) look (%.3f %.3f %.3f)\n",
+                     (long long) frame, m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], m[9], m[10], m[11], m[12], m[13], m[14], m[15], c[0],
+                     c[1], c[2], c[3], c[4], c[5]);
+    }
+    DumpStatus(frame, g_status_at[i]);
+    DumpFloor(frame, g_floor_at[i]);
+    DumpSave(frame, g_save_at[i]);
+}
+
+// coop-sixdesync (test_sixperf back_to_town_with_six, 12-04: OUT OF SYNC on player 2's copy at 120 and on the host's at 180, each copy's
+// parts dumped by the one that found it alone, so no two of one tick to set side by side): a copy the host's resync word of a desync at
+// `frame` reaches, which did not find that tick apart itself, says its own parts of that tick too, while its ring still holds them.
+void SayOwnPartsAt(std::int64_t frame, const char *why) {
+    if (frame < 0 || frame == g_link.desync_tick) {
+        return; // (its own compare said them)
+    }
+    for (int i = 0; i < 8; i++) {
+        if (g_parts_tick[i] == frame) {
+            std::fprintf(stderr, "netplay: this copy's own parts at tick %lld (%s):\n", (long long) frame, why);
+            SayPartsAt(i, frame);
+            return;
+        }
+    }
+    std::fprintf(stderr, "netplay: this copy's own parts at tick %lld (%s): not held any more\n", (long long) frame, why);
+}
+
 void CompareChecksum(std::int64_t frame, std::uint32_t theirs) {
     g_test_compared = std::max(g_test_compared, frame);
     if (frame <= g_link.resynced_at || g_link.awaiting_sync) {
@@ -890,68 +976,7 @@ void CompareChecksum(std::int64_t frame, std::uint32_t theirs) {
             std::fprintf(stderr, "netplay: OUT OF SYNC at tick %lld (ours %08x, theirs %08x)\n", (long long) frame, g_link.sums[i],
                          theirs);
             std::snprintf(g_link.status, sizeof g_link.status, "OUT OF SYNC at tick %lld", (long long) frame);
-            const Parts &parts = g_parts_at[i];
-            std::fprintf(stderr,
-                         "netplay: this copy at tick %lld: random %08x task %d camera %.4f camera2 %.4f view %08x player (%.2f %.2f %.2f) "
-                         "partner (%.2f %.2f %.2f) monsters %08x status %08x town (%.2f %.2f %.2f) "
-                         "in menu %08x partner member %d down %d choice %d georama player %d p2 bag %08x panel %d lock %d shots %08x save %08x stages %08x %08x %08x menus %08x floor %08x hits %08x town modes %08x\n",
-                         (long long) frame, parts.rand, parts.task, parts.camera, parts.camera2, parts.view, parts.player[0], parts.player[1],
-                         parts.player[2], parts.partner[0], parts.partner[1], parts.partner[2], parts.monsters, parts.status,
-                         parts.town[0], parts.town[1], parts.town[2], parts.in_menu, parts.partner_chara, parts.partner_down,
-                         parts.partner_choice, parts.georama_two ? 2 : 1, parts.p2_bag, parts.combat_panel ? 1 : 0, parts.combat_lock,
-                         parts.shots, parts.save, parts.stages[0], parts.stages[1], parts.stages[2], parts.menus, parts.floor, parts.hits, parts.town_modes);
-            // coop-localfix: the view in full and the town camera it should come from, so a "view" alone apart says which.
-            {
-                const float *m = parts.view_m;
-                const float *c = parts.town_cam;
-
-            // coop-soakfix4: the summed positions exactly (a low bit apart prints alike at two places)
-            std::fprintf(stderr, "netplay: this copy's summed positions at tick %lld: player (%a %a %a) partner (%a %a %a)\n", (long long) frame,
-                         parts.player[0], parts.player[1], parts.player[2], parts.partner[0], parts.partner[1], parts.partner[2]);
-            std::fprintf(stderr, "netplay: this copy's partner at tick %lld: shown %.0f at (%.3f %.3f %.3f), down left %d, revive %d\n", (long long) frame, parts.partner_out[0], parts.partner_out[1], parts.partner_out[2],
-                         parts.partner_out[3], parts.partner_left, parts.partner_revive);
-            std::fprintf(stderr, "netplay: this copy's player slots at tick %lld: %08x %08x %08x %08x %08x %08x\n",
-                         (long long) frame, parts.slot_sums[0], parts.slot_sums[1], parts.slot_sums[2], parts.slot_sums[3], parts.slot_sums[4],
-                         parts.slot_sums[5]);
-            std::fprintf(stderr, "netplay: this copy's partner frame at tick %lld: sum %08x at (%.3f %.3f %.3f) turn (%.4f %.4f %.4f)\n", (long long) frame,
-                         parts.partner_frame_sum, parts.partner_frame[0], parts.partner_frame[1], parts.partner_frame[2], parts.partner_frame[3],
-                         parts.partner_frame[4], parts.partner_frame[5]);
-            // coop-six (S1): players 3-6 (test seats): their pads, places and members' sum, then each body's place
-            if (SeatsOn()) {
-                std::string bodies;
-
-                for (int s = 2; s <= coop::kMaxPlayers; s++) { // (2: a seat only under the seat swap)
-                    if (g_seats.owner[s] != 0) {
-                        char one[96];
-                        std::snprintf(one, sizeof one, " player %d member %d at (%.3f %.3f %.3f)", s, coop::g_bodies[s - 1].loaded_chara,
-                                      coop::g_bodies[s - 1].pos[0], coop::g_bodies[s - 1].pos[1], coop::g_bodies[s - 1].pos[2]);
-                        bodies += one;
-                    }
-                }
-                std::fprintf(stderr, "netplay: this copy's seats at tick %lld: sum %08x; now:%s\n", (long long) frame, parts.seats, bodies.c_str());
-            }
-            std::fprintf(stderr, "netplay: this copy's stage 2 parts at tick %lld: event %08x heal %d weapon fx %d melt %d %d %d\n", (long long) frame, parts.event_sum,
-                         parts.heal, parts.weapon_fx, parts.melt_frame, parts.melt_pending, parts.melt_on);
-            std::fprintf(stderr, "netplay: this copy's stage 1 parts at tick %lld: walk swing %d present %08x fish pools %08x pond %08x her hand %d %d %a indoors %.0f (%a %a %a) town (%a %a %a) her outdoors %.0f (%a %a %a)\n",
-                         (long long) frame, parts.rot_count, parts.present, parts.fish_pools, parts.pond, parts.held_out, parts.hand_motion, parts.hand_time, parts.indoor[0],
-                         parts.indoor[1], parts.indoor[2], parts.indoor[3], parts.town[0], parts.town[1], parts.town[2], parts.partner_out[0],
-                         parts.partner_out[1], parts.partner_out[2], parts.partner_out[3]);
-            CarriedSay((long long) frame, parts.carried);
-            {
-                char what[64];
-
-                std::snprintf(what, sizeof what, "netplay: this copy's (player %d) registry sums", g_link.player.n());
-                coop::state::SayRawParts(what, (long long) frame, parts.raw, parts.raw_count); // R2 step 4: by block
-            }
-                std::fprintf(stderr,
-                             "netplay: this copy's view at tick %lld: rows (%.4f %.4f %.4f %.4f) (%.4f %.4f %.4f %.4f) (%.4f %.4f %.4f %.4f) (%.3f %.3f %.3f %.4f); "
-                             "town camera eye (%.3f %.3f %.3f) look (%.3f %.3f %.3f)\n",
-                             (long long) frame, m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], m[9], m[10], m[11], m[12], m[13], m[14], m[15], c[0],
-                             c[1], c[2], c[3], c[4], c[5]);
-            }
-            DumpStatus(frame, g_status_at[i]);
-            DumpFloor(frame, g_floor_at[i]);
-            DumpSave(frame, g_save_at[i]);
+            SayPartsAt(i, frame);
 
             // The host sets the tick both copies take its state at; the joiner hears it in the host's
             // packets.

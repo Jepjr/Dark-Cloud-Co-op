@@ -110,6 +110,26 @@ int LateJoinTestTick() {
     return g_links_up <= 1 ? at : 0;
 }
 
+// coop-sixdesync test hook (DC_NETPLAY_TEST_LONE_REST=N, every copy): load's order, every run: a lone join's joiner is heard playing no sooner
+// than N ticks after its J (LoneJoinServe), and a star join's state set is taken only once no player of the set is at rest (here), so the
+// command saying it plays falls between a star join's recording's start and its state set.
+int LoneRestTestTicks() {
+    static const int ticks = TestEnvInt("DC_NETPLAY_TEST_LONE_REST", 0);
+
+    return ticks;
+}
+bool LoneRestTestHolds() {
+    if (LoneRestTestTicks() <= 0 || !g_star_blob) {
+        return false;
+    }
+    for (const coop::PlayerNum p : coop::Players()) {
+        if ((CopiesAt(g_link.tick) & CopyBit(p)) != 0 && g_link.live_from[p.slot()] > g_link.tick) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // coop-replayload test hook (DC_NETPLAY_TEST_JOIN_BY_HOST=1, both copies): the first link goes by the host's state, as
 // -HostFirst's late join does, but with no tick of its own: her first Hellos say she has not stayed, so the host sends its
 // state at its link (the opening a l-local-play row's checks expect, beside Toan) every run.
