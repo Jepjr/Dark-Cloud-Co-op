@@ -4556,11 +4556,48 @@ bool JoinerTake(const SlotMsg &msg, int from) {
     return true;
 }
 
+// coop-itemloss3 (tests): DC_WORLDS_TEST_TAKE_AT_MERGE=1: player 1's records that reach this copy apart are held till its next link is up, and taken
+// on that link's first tick (a merge's catch-up under way), so they reach it there every run. True: held. msg nullptr: the held ones taken, if due.
+void Take(const SlotMsg &msg, int from);
+
+bool TestTakeAtMerge(const SlotMsg *msg, int from) {
+    static const bool on = TestEnvOn("DC_WORLDS_TEST_TAKE_AT_MERGE");
+    COOP_LOCAL_FN(test) static std::vector<SlotMsg> held;
+
+    if (!on) {
+        return false;
+    }
+    if (msg != nullptr) {
+        if (from != 1 || msg->kind != kSlot || !g_state.apart || NetplayLinkUp()) {
+            return false;
+        }
+        if (std::none_of(held.begin(), held.end(), [msg](const SlotMsg &m) { return m.id == msg->id; })) {
+            held.push_back(*msg);
+            std::fprintf(stderr, "worlds: test: player 1's record %u (%s %d) held on this copy till its next link is up\n", msg->id,
+                         msg->region >= 0 && msg->region < kRegions ? kRegionNames[msg->region] : "?", msg->index);
+        }
+        return true;
+    }
+    if (held.empty() || !NetplayLinkUp()) {
+        return false;
+    }
+    std::fprintf(stderr, "worlds: test: %zu held record(s) of player 1 taken as this copy's link is up (catch-up under way %d) [link tick %lld]\n", held.size(),
+                 (int) NetplayNoLockstep(), (long long) NetplayLinkTick());
+    const std::vector<SlotMsg> due = std::move(held);
+
+    held.clear();
+    for (const SlotMsg &m : due) {
+        Take(m, 1);
+    }
+    std::fflush(stderr);
+    return true;
+}
+
 // `from`: the player whose record it is (a pair's: the record's own; the host linked: the player apart it came from, by its peer).
 // coop-geopair: a Georama run's records land once it is whole: the pair's held here (GeoHoldLand), the group's at the end the host's (or the
 // host-less group's leader's) Tick queues, and its records going on to the players apart as a run of their own (RelayRun).
 void Take(const SlotMsg &msg, int from) {
-    if (JoinerTake(msg, from)) {
+    if (TestTakeAtMerge(&msg, from) || JoinerTake(msg, from)) {
         return;
     }
     const bool whole = RunWhole(from, msg);
@@ -4597,20 +4634,50 @@ void TakeOne(const SlotMsg &said, int from) {
     // had sent, so players 3-6's records were never acknowledged, their copies stayed busy with them and never linked again (six back in town:
     // "no word from it for 30 s"). DC_WORLDS_MUTATE=slot_ack_peer0 (twin): as before.
     const bool to_sender = !Mutated("slot_ack_peer0") || (!g_state.apart && NetplayLinkUp() && (NetplayStarLockstep() || StarHost()));
+    const auto answer = [&] {
+        if (MyRole() == LinkRole::Host && from >= 2 && from <= coop::kMaxPlayers && to_sender) {
+            AckTo(from, msg.id);
+        } else {
+            Send(ack);
+        }
+    };
+    // coop-itemloss3: an acknowledgement says "taken": the record is written, queued into the lockstep, held to land, or in the state this copy
+    // plays or takes (its sender's play there: the catch-up's source, or a player in this copy's lockstep). It went before any of that was known,
+    // so a record from a player apart from both ends of a merge (player 1 apart while players 2 and 3 met) was acknowledged and dropped on the
+    // copy serving or taking the catch-up: the sender took it as had there, never sent it again nor put it into the group at its own join, and
+    // player 1's own bag item was gone on every copy. Not taken now: no answer; it comes again 500 ms later, and its id is taken once
+    // (g_sync.applied). DC_WORLDS_MUTATE=acked_untaken (twin): answered at once, as before.
+    const bool before = Mutated("acked_untaken");
+    const auto covered = [&] {
+        const coop::MaybePlayer who(from);
+        return who.has() && (NetplayCatchSourceTaken() == who || (!NetplayNoLockstep() && NetplayGroupPlays(who)));
+    };
+    const auto untaken = [&](const char *why) {
+        if (before || covered()) {
+            if (!before) {
+                answer();
+            }
+            return;
+        }
+        std::fprintf(stderr, "worlds: sync: %s %d from player %d (record %u) not taken here now (%s): not acknowledged, it comes again\n",
+                     msg.region >= 0 && msg.region < kRegions ? kRegionNames[msg.region] : "?", msg.index, from, msg.id, why);
+    };
 
-    if (MyRole() == LinkRole::Host && from >= 2 && from <= coop::kMaxPlayers && to_sender) {
-        AckTo(from, msg.id);
-    } else {
-        Send(ack);
+    if (before) {
+        answer();
     }
 
     // coop-mergebags: player 2's copy catching up takes the host's slots from its replay, which ends where the host is;
     // a record written into the replay would land in the checkpoint's older state.
     if (JoinerSide() && CatchupUnderWay() && !Mutated("scan_in_catchup")) {
+        untaken("a catch-up under way");
         return;
     }
     // coop-loadpull: her slot changes after his load are not put into his loaded save (TakeProgress, likewise).
     if (MyRole() == LinkRole::Host && g_state.load_pull && !Mutated("load_no_pull")) {
+        if (!before) {
+            answer(); // (dropped on purpose: never to be taken)
+        }
         std::fprintf(stderr, "worlds: sync: player 2's %s %d dropped: player 1 loaded a save\n", msg.region >= 0 && msg.region < kRegions ? kRegionNames[msg.region] : "?",
                      msg.index);
         return;
@@ -4632,10 +4699,20 @@ void TakeOne(const SlotMsg &said, int from) {
     // (the pair's late way: not a star, the link's own peer (peer 0); a star's joiners take the star path above)
     const bool late = !star && MyRole() == LinkRole::Host && from == WorldsPeer() && NetplayCatchLastBlobGone() && !Mutated("late_slot_direct");
 
-    if ((!g_state.apart && !late && !star) || msg.region < 0 || msg.region >= kRegions || msg.index < 0 || msg.index >= kRegionCount[msg.region] ||
-        msg.index >= (int) g_sync.baseline[msg.region].size() ||
-        !g_sync.applied.insert((std::uint64_t) (std::uint32_t) from << 32 | msg.id).second) {
+    if (msg.region < 0 || msg.region >= kRegions || msg.index < 0 || msg.index >= kRegionCount[msg.region] || msg.index >= (int) g_sync.baseline[msg.region].size() ||
+        g_sync.applied.count((std::uint64_t) (std::uint32_t) from << 32 | msg.id) != 0) {
+        if (!before) {
+            answer(); // (taken already, or never to be: a slot this copy has none of)
+        }
         return;
+    }
+    if (!g_state.apart && !late && !star) {
+        untaken("linked, not its group's taker");
+        return;
+    }
+    g_sync.applied.insert((std::uint64_t) (std::uint32_t) from << 32 | msg.id);
+    if (!before) {
+        answer();
     }
 
     const int      r = msg.region;
@@ -8496,6 +8573,7 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
     // coop-apartfps: the slot sync's own part of the netplay tick (tick-stats' "netplay tick's parts" line, at 1 ms a tick or more)
     NetplayTickPart("the worlds' slot sync");
     slotsync::GroupTick(); // coop-mainred4b
+    slotsync::TestTakeAtMerge(nullptr, 0); // coop-itemloss3 (tests)
     if ((PlaysApart() || slotsync::StarHost()) && (Mutated("scan_in_catchup") || !HostsStateHere())) { // (R1 step 6)
         slotsync::TestTick();
         slotsync::Tick();
