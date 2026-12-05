@@ -19,6 +19,7 @@
 #include <cstring>
 #include <deque>
 #include <map>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
@@ -32,6 +33,12 @@
 #endif
 
 namespace {
+
+// coop-relaythread: the link's socket reader (netplay_socket.cpp) takes Steam's datagrams on its own thread, the game thread and the keepalive
+// call the rest: every NetSteam* call below holds this one lock (recursive: they call each other), so the helper's pipe and its queue, or
+// Steam's own calls in process, are only ever used by one thread at a time.
+std::recursive_mutex g_steam_lock;
+COOP_LOCAL(g_steam_lock, "this copy's Steam helper and lobby keys (transport)");
 
 bool InProcess() {
     static const bool in_process = TestEnvOn("DC_STEAM_IN_PROCESS") || TestEnvOn("DC_STEAM_INPUT_API") || NetplayMutated("steam_in_process");
@@ -331,6 +338,7 @@ bool Launch() {
 } // namespace
 
 bool NetSteamStart() {
+    std::lock_guard<std::recursive_mutex> steam_hold(g_steam_lock); // relaythread: the socket reader receives on its own thread
     if (InProcess()) {
         return SteamCoreStart();
     }
@@ -342,6 +350,7 @@ bool NetSteamStart() {
 }
 
 void NetSteamStop(const char *why) {
+    std::lock_guard<std::recursive_mutex> steam_hold(g_steam_lock); // relaythread: the socket reader receives on its own thread
     g_pick = 0; // coop-lobbysteam (the lobby keys are kept: the next lobby carries them)
     g_listen = false;
     if (InProcess()) {
@@ -370,10 +379,12 @@ void NetSteamStop(const char *why) {
 }
 
 const char *NetSteamStatus() {
+    std::lock_guard<std::recursive_mutex> steam_hold(g_steam_lock); // relaythread: the socket reader receives on its own thread
     return InProcess() ? SteamCoreStatus() : g_status.c_str();
 }
 
 bool NetSteamHost(const char *build_tag) {
+    std::lock_guard<std::recursive_mutex> steam_hold(g_steam_lock); // relaythread: the socket reader receives on its own thread
     if (InProcess()) {
         return SteamCoreHost(build_tag);
     }
@@ -392,6 +403,7 @@ bool NetSteamHost(const char *build_tag) {
 }
 
 int NetSteamFindHost(const char *build_tag, std::uint64_t &host, char *name, std::size_t name_size) {
+    std::lock_guard<std::recursive_mutex> steam_hold(g_steam_lock); // relaythread: the socket reader receives on its own thread
     if (InProcess()) {
         SteamCorePick(g_pick);
         return SteamCoreFindHost(build_tag, host, name, name_size);
@@ -421,6 +433,7 @@ int NetSteamFindHost(const char *build_tag, std::uint64_t &host, char *name, std
 }
 
 void NetSteamFindReset() {
+    std::lock_guard<std::recursive_mutex> steam_hold(g_steam_lock); // relaythread: the socket reader receives on its own thread
     if (InProcess()) {
         SteamCoreFindReset();
         return;
@@ -432,6 +445,7 @@ void NetSteamFindReset() {
 }
 
 void NetSteamPump() {
+    std::lock_guard<std::recursive_mutex> steam_hold(g_steam_lock); // relaythread: the socket reader receives on its own thread
     if (InProcess()) {
         SteamCorePump();
         return;
@@ -446,6 +460,7 @@ void NetSteamPump() {
 }
 
 int NetSteamSend(std::uint64_t to, const void *data, std::size_t size) {
+    std::lock_guard<std::recursive_mutex> steam_hold(g_steam_lock); // relaythread: the socket reader receives on its own thread
     if (InProcess()) {
         return SteamCoreSend(to, data, size);
     }
@@ -465,6 +480,7 @@ int NetSteamSend(std::uint64_t to, const void *data, std::size_t size) {
 }
 
 int NetSteamReceive(void *data, std::size_t size, std::uint64_t &from) {
+    std::lock_guard<std::recursive_mutex> steam_hold(g_steam_lock); // relaythread: the socket reader receives on its own thread
     if (InProcess()) {
         const int got = SteamCoreReceive(data, size, from);
 
@@ -519,6 +535,7 @@ std::string SessionField(std::uint64_t to, int n) {
 #endif
 
 bool NetSteamQueue(std::uint64_t to, int &pending_bytes, int &rate) {
+    std::lock_guard<std::recursive_mutex> steam_hold(g_steam_lock); // relaythread: the socket reader receives on its own thread
     if (InProcess()) {
         return SteamCoreQueue(to, pending_bytes, rate);
     }
@@ -537,6 +554,7 @@ bool NetSteamQueue(std::uint64_t to, int &pending_bytes, int &rate) {
 
 // coop-six wave 3 (T2): netplay_steam.hpp.
 void NetSteamCloseSession(std::uint64_t to) {
+    std::lock_guard<std::recursive_mutex> steam_hold(g_steam_lock); // relaythread: the socket reader receives on its own thread
     if (to == 0) {
         return;
     }
@@ -552,6 +570,7 @@ void NetSteamCloseSession(std::uint64_t to) {
 
 // coop-hostquit: netplay_steam.hpp.
 int NetSteamSessionState(std::uint64_t to) {
+    std::lock_guard<std::recursive_mutex> steam_hold(g_steam_lock); // relaythread: the socket reader receives on its own thread
     if (InProcess()) {
         return SteamCoreSessionState(to);
     }
@@ -568,6 +587,7 @@ int NetSteamSessionState(std::uint64_t to) {
 }
 
 bool NetSteamPaced() {
+    std::lock_guard<std::recursive_mutex> steam_hold(g_steam_lock); // relaythread: the socket reader receives on its own thread
     if (InProcess()) {
         return SteamCorePaced();
     }
@@ -579,6 +599,7 @@ bool NetSteamPaced() {
 }
 
 bool NetSteamLine(std::uint64_t to, char *line, std::size_t size) {
+    std::lock_guard<std::recursive_mutex> steam_hold(g_steam_lock); // relaythread: the socket reader receives on its own thread
     if (InProcess()) {
         return SteamCoreLine(to, line, size);
     }
@@ -599,6 +620,7 @@ bool NetSteamLine(std::uint64_t to, char *line, std::size_t size) {
 }
 
 std::uint64_t NetSteamSelf() {
+    std::lock_guard<std::recursive_mutex> steam_hold(g_steam_lock); // relaythread: the socket reader receives on its own thread
     if (InProcess()) {
         return SteamCoreSelf();
     }
@@ -610,6 +632,7 @@ std::uint64_t NetSteamSelf() {
 }
 
 const char *NetSteamName(std::uint64_t id) {
+    std::lock_guard<std::recursive_mutex> steam_hold(g_steam_lock); // relaythread: the socket reader receives on its own thread
     if (InProcess()) {
         return SteamCoreName(id);
     }
@@ -630,6 +653,7 @@ const char *NetSteamName(std::uint64_t id) {
 }
 
 bool NetSteamInvited() {
+    std::lock_guard<std::recursive_mutex> steam_hold(g_steam_lock); // relaythread: the socket reader receives on its own thread
     if (InProcess()) {
         return SteamCoreInvited();
     }
@@ -642,6 +666,7 @@ bool NetSteamInvited() {
 }
 
 bool NetSteamPad(NetSteamPadState &out) {
+    std::lock_guard<std::recursive_mutex> steam_hold(g_steam_lock); // relaythread: the socket reader receives on its own thread
     if (InProcess()) {
         return SteamCorePad(out);
     }
@@ -650,6 +675,7 @@ bool NetSteamPad(NetSteamPadState &out) {
 }
 
 bool NetSteamLobbySet(const char *key, const char *value) {
+    std::lock_guard<std::recursive_mutex> steam_hold(g_steam_lock); // relaythread: the socket reader receives on its own thread
     g_lobby_keys[key] = value; // coop-lobbysteam: for every lobby opened later too
     if (InProcess()) {
         return SteamCoreLobbySet(key, value);
@@ -668,6 +694,7 @@ bool NetSteamLobbySet(const char *key, const char *value) {
 }
 
 const char *NetSteamLobbyGet(const char *key) {
+    std::lock_guard<std::recursive_mutex> steam_hold(g_steam_lock); // relaythread: the socket reader receives on its own thread
     if (InProcess()) {
         return SteamCoreLobbyGet(key);
     }
@@ -690,10 +717,12 @@ const char *NetSteamLobbyGet(const char *key) {
 }
 
 bool NetSteamInputOn() {
+    std::lock_guard<std::recursive_mutex> steam_hold(g_steam_lock); // relaythread: the socket reader receives on its own thread
     return InProcess() ? SteamCoreInputOn() : false;
 }
 
 bool NetSteamLoadedHere() {
+    std::lock_guard<std::recursive_mutex> steam_hold(g_steam_lock); // relaythread: the socket reader receives on its own thread
 #if defined(_WIN32)
     const char *given = TestEnv("DC_STEAM_API");
     const char *name = given != nullptr ? given : "steam_api64.dll";
@@ -710,6 +739,7 @@ bool NetSteamLoadedHere() {
 }
 
 unsigned long NetSteamHelperPid() {
+    std::lock_guard<std::recursive_mutex> steam_hold(g_steam_lock); // relaythread: the socket reader receives on its own thread
 #if defined(_WIN32)
     return Alive() ? g_helper.process.dwProcessId : 0;
 #else
@@ -719,6 +749,7 @@ unsigned long NetSteamHelperPid() {
 
 // coop-lobbysteam: the lobby's Steam (netplay_steam.hpp).
 bool NetSteamLobbyListen(bool on) {
+    std::lock_guard<std::recursive_mutex> steam_hold(g_steam_lock); // relaythread: the socket reader receives on its own thread
     if (on) {
         const bool was = g_listen;
         bool       ok = false;
@@ -786,6 +817,7 @@ bool NetSteamLobbyListen(bool on) {
 
 // coop-pt1108s: the lobby's Steam asked for and the helper up, but Steam itself not yet (it tries again by itself).
 bool NetSteamListenWaits() {
+    std::lock_guard<std::recursive_mutex> steam_hold(g_steam_lock); // relaythread: the socket reader receives on its own thread
 #if defined(_WIN32)
     if (g_listen && !InProcess() && g_helper.running && g_helper.ready) {
         Drain();
@@ -796,6 +828,7 @@ bool NetSteamListenWaits() {
 }
 
 bool NetSteamListening() {
+    std::lock_guard<std::recursive_mutex> steam_hold(g_steam_lock); // relaythread: the socket reader receives on its own thread
     if (!g_listen) {
         return false;
     }
@@ -816,6 +849,7 @@ bool NetSteamListening() {
 }
 
 void NetSteamLobbySetData(const std::string &seats) {
+    std::lock_guard<std::recursive_mutex> steam_hold(g_steam_lock); // relaythread: the socket reader receives on its own thread
     if (seats.size() > kSteamSeatsBytes) {
         std::fprintf(stderr, "netplay: steam: seat table of %zu bytes not set (at most %zu)\n", seats.size(), kSteamSeatsBytes);
         return;
@@ -828,6 +862,7 @@ void NetSteamLobbySetData(const std::string &seats) {
 }
 
 int NetSteamFriendsHosting(std::vector<NetSteamFriendHost> &out) {
+    std::lock_guard<std::recursive_mutex> steam_hold(g_steam_lock); // relaythread: the socket reader receives on its own thread
     out.clear();
     if (InProcess()) {
         std::vector<SteamFriendHost> hosts;
@@ -881,6 +916,7 @@ int NetSteamFriendsHosting(std::vector<NetSteamFriendHost> &out) {
 }
 
 void NetSteamJoinPick(std::uint64_t lobby) {
+    std::lock_guard<std::recursive_mutex> steam_hold(g_steam_lock); // relaythread: the socket reader receives on its own thread
     if (g_pick == lobby) {
         return;
     }
@@ -898,14 +934,17 @@ void NetSteamJoinPick(std::uint64_t lobby) {
 }
 
 std::uint64_t NetSteamJoinPicked() {
+    std::lock_guard<std::recursive_mutex> steam_hold(g_steam_lock); // relaythread: the socket reader receives on its own thread
     return g_pick;
 }
 
 std::string NetSteamLobbyData() {
+    std::lock_guard<std::recursive_mutex> steam_hold(g_steam_lock); // relaythread: the socket reader receives on its own thread
     return Decode(NetSteamLobbyGet("seats"));
 }
 
 std::string NetSteamPickRefused() {
+    std::lock_guard<std::recursive_mutex> steam_hold(g_steam_lock); // relaythread: the socket reader receives on its own thread
     if (g_pick == 0) {
         return "";
     }

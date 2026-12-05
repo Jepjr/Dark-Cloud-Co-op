@@ -751,7 +751,7 @@ bool Begin(const NetplayHello &mine, bool lone = false) {
     g_link.begun_by = LinkPeer().peer_hello;
     g_link.met = false;
     MembersForgetDue(); // (coop-join120: the later words too)
-    std::fill(std::begin(g_relayed_newest), std::end(g_relayed_newest), -1); // (R1 step 3)
+    RelayNewestReset(); // (R1 step 3; coop-relaythread: the reader's too)
     std::fill(std::begin(g_link.live_from), std::end(g_link.live_from), 0); // coop-six wave 4 (4f): every player's own from the start
     {
         std::uint8_t made[coop::kMaxPlayers];
@@ -1824,6 +1824,12 @@ void HubUnderLoadWork() {
     const std::int64_t now = NowMs();
 
     if (now - g_last_tick_ms.load() < kHubWorkAfterMs || now - last < kHubWorkEveryMs) {
+        return;
+    }
+    // coop-relaythread (the 3p town load, 42-99 ms over alone): the group's tick packets go on from the socket reader now (RelayOnReader), so a pass
+    // is due only for a datagram the reader left to the game thread (a piece or acknowledgement of the group's, a Via or meeting word, a hold's word:
+    // design part 6's later steps). DC_NETPLAY_MUTATE=relay_on_game_thread (twin): a pass each time, the relay in it, as before.
+    if (NetSocketUrgentQueued() == 0 && !NetplayMutated("relay_on_game_thread")) {
         return;
     }
     inside = true; // (Receive's own work never comes back in here)

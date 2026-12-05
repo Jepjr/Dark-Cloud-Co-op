@@ -556,59 +556,187 @@ std::uint8_t RelayTargets(coop::PlayerNum sender) {
 // not the host. With the host in the group the host compares each joiner's sum itself, as before. Said once a change of who a
 // player's packets go to ("netplay: star: relay: ..."). DC_NETPLAY_MUTATE=star_no_relay (the relay test's twin): kept, as before
 // the star.
-} // namespace
-namespace netplay_internal {
-std::int64_t g_relayed_newest[coop::kMaxPlayers] = {-1, -1, -1, -1, -1, -1}; // (the host: each sender's newest frame relayed)
-COOP_LOCAL(g_relayed_newest, "this copy's link: its wire, acks and relays (transport)");
-} // namespace netplay_internal
-namespace {
+// coop-relaythread (v0.4 design part 6, step 6.2; Jep 12-05, before v0.3): the relay runs on the socket reader's thread (netplay_socket.cpp),
+// by a RelayPlan the game thread publishes after each Receive: who each sender's packets go to, the hold view, the sessions and the peer
+// table's generation. A group elsewhere gets its pads as they come, whatever this copy's game thread does (his house or town load: 42-99 ms of
+// HubUnderLoadWork passes inside it, the 3p town row). A plan one Receive stale relays to who was in the group then: the receivers drop other
+// groups' ticks by session and members, as they always have. A swap or forget of a peer bumps the table's generation: a plan of another is
+// not used (the packet waits for the next plan, its frames resent in the next packets). DC_NETPLAY_MUTATE=relay_on_game_thread (twin):
+// relayed from Receive on the game thread, as before.
+struct RelayPlan {
+    bool          on = false;
+    std::uint32_t peer_gen = 0;
+    std::uint32_t session = 0;
+    coop::MaybePlayer peer_player[kNetSocketPeers] = {}; // (each peer's player, none unknown)
+    bool          peer_linked[kNetSocketPeers] = {};
+    std::uint32_t peer_session[kNetSocketPeers] = {};    // (the session the link took with it: ReceivePass's check)
+    int           peer_of[coop::kMaxPlayers] = {-1, -1, -1, -1, -1, -1};
+    std::uint8_t  to[coop::kMaxPlayers] = {};
+    bool          host_in[coop::kMaxPlayers] = {};
+    HoldView      holds[coop::kMaxPlayers];
+};
+std::mutex                       g_plan_lock;
+COOP_LOCAL(g_plan_lock, "this copy's link: its wire, acks and relays (transport)");
+std::shared_ptr<const RelayPlan> g_plan;
+COOP_LOCAL(g_plan, "this copy's link: its wire, acks and relays (transport)");
+std::atomic<std::int64_t>        g_reader_newest[coop::kMaxPlayers] = {-1, -1, -1, -1, -1, -1}; // (the reader's relayed frames, folded in at Receive)
+COOP_LOCAL(g_reader_newest, "this copy's link: its wire, acks and relays (transport)");
 
-void RelayTick(const Packet &packet, int from_peer) {
-    if (!g_link.player.host() || NetplayMutated("star_no_relay")) {
-        return;
+RelayPlan RelayPlanNow() {
+    RelayPlan plan;
+
+    plan.on = g_link.player.host() && g_link.up && !g_link.dead && !NetplayMutated("star_no_relay");
+    plan.peer_gen = NetSocketPeerGeneration();
+    plan.session = g_link.session;
+    if (!plan.on) {
+        return plan;
     }
+    for (int k = 0; k < kNetSocketPeers; k++) {
+        const Peer &peer = g_link.peers[k];
+
+        plan.peer_player[k] = peer.player;
+        plan.peer_linked[k] = peer.peer_hello_got;
+        plan.peer_session[k] = NetplayMutated("link_takes_last_hello") ? peer.peer_hello.session : peer.last_peer_session;
+    }
+    for (const coop::PlayerNum p : coop::Joiners()) {
+        plan.peer_of[p.slot()] = PeerOfPlayer(p);
+        plan.to[p.slot()] = RelayTargets(p);
+        plan.host_in[p.slot()] = g_link.group_of[0] != 0 && g_link.group_of[0] == g_link.group_of[p.slot()];
+    }
+    HoldViewsNow(plan.holds);
+    return plan;
+}
+
+// The relay of one tick packet from peer from_peer by plan: false when the plan does not take it as a joiner's own (not relayed).
+// On the socket reader's thread (or the game thread under the twin): it reads the plan and sends, nothing else.
+bool RelayBy(const RelayPlan &plan, Packet packet, int from_peer) {
     const coop::MaybePlayer said_by = coop::PlayerFromWire((int) packet.player);
-    const int               sender = said_by.n(); // (the wire's number: 0 for none, every read below checks 2-6 first)
-    const std::uint8_t      to = said_by.joiner() ? RelayTargets(said_by.get()) : 0;
-    COOP_LOCAL_FN(log) static int said[coop::kMaxPlayers] = {}; // (who to and its group's leader: the host-less group's relay said too, H1)
 
-    if (sender >= 2 && sender <= coop::kMaxPlayers && said[sender - 1] != (to | g_link.group_of[sender - 1] << 8)) { // (a pair's player 2, relayed to no one: never said)
-        said[sender - 1] = to | g_link.group_of[sender - 1] << 8;
-        std::string players;
-
-        for (const coop::PlayerNum p : coop::Joiners()) {
-            players += (to & CopyBit(p)) != 0 ? (players.empty() ? "" : " ") + std::to_string(p.n()) : "";
-        }
-        std::fprintf(stderr, "netplay: star: relay: player %d's packets go to %s (its group led by %d) [link tick %lld]\n", sender,
-                     players.empty() ? "no one" : ("players " + players).c_str(), (int) g_link.group_of[sender - 1], (long long) g_link.tick);
+    if (!plan.on || from_peer < 0 || from_peer >= kNetSocketPeers || !said_by.joiner() || plan.peer_player[from_peer] != said_by ||
+        !plan.peer_linked[from_peer] || packet.session != plan.peer_session[from_peer] || plan.peer_of[said_by.get().slot()] != from_peer) {
+        return false;
     }
-    if (to == 0) {
-        return;
-    }
-    const bool host_in = g_link.group_of[0] != 0 && g_link.group_of[0] == g_link.group_of[sender - 1];
-    Packet     out = packet;
-
+    HoldFilterBy(plan.holds, packet); // (as ReceivePass filters it for the lockstep: a held player's pads of its hold go on as none)
     for (const Entry &entry : packet.entries) { // (R1 step 3: each sender's newest frame gone on, HostlessWatch's out tick)
-        if (entry.frame != kNone && (std::int64_t) entry.frame > g_relayed_newest[sender - 1]) {
-            g_relayed_newest[sender - 1] = (std::int64_t) entry.frame;
+        std::int64_t was = g_reader_newest[said_by.get().slot()].load();
+
+        while (entry.frame != kNone && (std::int64_t) entry.frame > was && !g_reader_newest[said_by.get().slot()].compare_exchange_weak(was, (std::int64_t) entry.frame)) {
         }
     }
+    const std::uint8_t to = plan.to[said_by.get().slot()];
 
-    if ((g_link.hostless & CopyBit(coop::PlayerFromWire(sender))) != 0) {
-        HostlessHeldRest(); // coop-pt33dun: a held player left in the group, its rest to the frame the group reached (netplay_hold.cpp)
+    if (to == 0) {
+        return true;
     }
-    out.session = g_link.session;
-    if (host_in) {
+    Packet out = packet;
+
+    out.session = plan.session;
+    if (plan.host_in[said_by.get().slot()]) {
         out.checksum_frame = kNone; // (the host compares each joiner's sum itself)
     }
     for (const coop::PlayerNum p : coop::Joiners()) {
-        const int k = PeerOfPlayer(p);
+        const int k = plan.peer_of[p.slot()];
 
         if (k >= 0 && k != from_peer && (to & CopyBit(p)) != 0) {
             NetSocketSendTo(k, &out, sizeof out);
         }
     }
+    return true;
 }
+
+// The socket reader's look at each datagram (NetSocketSetRelay).
+int RelayOnReader(const void *data, int size, int from_peer, std::uint32_t peer_gen) {
+    std::uint32_t magic = 0;
+
+    if (size < 12) {
+        return kNetRxUrgent;
+    }
+    std::memcpy(&magic, data, 4);
+    if (magic == kBusyMagic && size == (int) sizeof(Busy)) {
+        return kNetRxLater; // (a keepalive: its stamp at the next tick)
+    }
+    if (magic != kMagic || size != (int) sizeof(Packet) || NetplayMutated("relay_on_game_thread")) {
+        return kNetRxUrgent;
+    }
+    std::shared_ptr<const RelayPlan> plan;
+    {
+        std::lock_guard<std::mutex> hold(g_plan_lock);
+        plan = g_plan;
+    }
+    if (plan == nullptr || plan->peer_gen != peer_gen) {
+        return kNetRxUrgent; // (no plan yet, or one made against another peer table: the game thread's next plan)
+    }
+    Packet packet;
+
+    std::memcpy(&packet, data, sizeof packet);
+    return RelayBy(*plan, packet, from_peer) ? kNetRxLater : kNetRxUrgent;
+}
+
+} // namespace
+namespace netplay_internal {
+std::int64_t g_relayed_newest[coop::kMaxPlayers] = {-1, -1, -1, -1, -1, -1}; // (the host: each sender's newest frame relayed)
+COOP_LOCAL(g_relayed_newest, "this copy's link: its wire, acks and relays (transport)");
+
+void RelayNewestReset() {
+    for (int i = 0; i < coop::kMaxPlayers; i++) {
+        g_relayed_newest[i] = -1;
+        g_reader_newest[i] = -1;
+    }
+}
+
+// The game thread, after each Receive: the plan the reader relays by, and the said line when who a player's packets go to changes.
+void RelayPlanPublish() {
+    COOP_LOCAL_FN(own) static bool set = false;
+
+    if (!set) {
+        set = true;
+        NetSocketSetRelay(RelayOnReader);
+    }
+    auto plan = std::make_shared<RelayPlan>(RelayPlanNow());
+
+    if (plan->on) {
+        COOP_LOCAL_FN(log) static int said[coop::kMaxPlayers] = {}; // (who to and its group's leader: the host-less group's relay said too, H1)
+
+        for (const coop::PlayerNum p : coop::Joiners()) {
+            const std::uint8_t to = plan->to[p.slot()];
+
+            if (plan->peer_of[p.slot()] < 0 || said[p.slot()] == (to | g_link.group_of[p.slot()] << 8)) {
+                continue; // (a pair's player 2, relayed to no one: never said)
+            }
+            said[p.slot()] = to | g_link.group_of[p.slot()] << 8;
+            const int   sender = p.n(); // (the wire's number, for the line)
+            std::string players;
+
+            for (const coop::PlayerNum q : coop::Joiners()) {
+                players += (to & CopyBit(q)) != 0 ? (players.empty() ? "" : " ") + std::to_string(q.n()) : "";
+            }
+            std::fprintf(stderr, "netplay: star: relay: player %d's packets go to %s (its group led by %d) [link tick %lld]\n", sender,
+                         players.empty() ? "no one" : ("players " + players).c_str(), (int) g_link.group_of[p.slot()], (long long) g_link.tick);
+        }
+    }
+    std::lock_guard<std::mutex> hold(g_plan_lock);
+    g_plan = std::move(plan);
+}
+
+// The game thread, at each Receive: the frames the reader relayed, into g_relayed_newest; a host-less group's held players' rest
+// (HostlessHeldRest) as one of its members' newer frames went on (the reader touches no game state).
+void RelayNewestFold() {
+    bool hostless_on = false;
+
+    for (const coop::PlayerNum p : coop::Joiners()) {
+        const std::int64_t newest = g_reader_newest[p.slot()].load();
+
+        if (newest > g_relayed_newest[p.slot()]) {
+            g_relayed_newest[p.slot()] = newest;
+            hostless_on = hostless_on || (g_link.hostless & CopyBit(p)) != 0;
+        }
+    }
+    if (hostless_on && g_link.player.host()) {
+        HostlessHeldRest(); // coop-pt33dun: a held player left in the group, its rest to the frame the group reached (netplay_hold.cpp)
+    }
+}
+} // namespace netplay_internal
+namespace {
 
 // Send's: one packet per seat this copy plays, its player the seat, the last kResend frames up to newest.
 void SeatsSend(const Packet &base, std::int64_t newest) {
@@ -1634,7 +1762,9 @@ void Receive() {
     const auto from = std::chrono::steady_clock::now();
     const bool cost = ReceiveCostOn();
 
+    RelayNewestFold(); // coop-relaythread: what the socket reader relayed since
     ReceivePass(from);
+    RelayPlanPublish();
     if (cost) {
         g_receive_cost.longest = std::max(g_receive_cost.longest, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count());
     }
@@ -2219,7 +2349,11 @@ void ReceivePass(std::chrono::steady_clock::time_point pass_from) {
                 HoldFilter(packet); // coop-dropfreeze: a held player's own pads of its held ticks are not the lockstep's
             }
             if (g_link.player.host() && PeerOfPlayer(coop::PlayerFromWire((int) packet.player)) == from) {
-                RelayTick(packet, from); // coop-six wave 3 (T5): a joiner's pads on to the others
+                // coop-six wave 3 (T5): a joiner's pads on to the others; coop-relaythread: from the socket reader (RelayOnReader), here only under the twin
+                if (NetplayMutated("relay_on_game_thread")) {
+                    RelayBy(RelayPlanNow(), packet, from);
+                    RelayNewestFold();
+                }
             }
             ReceiveTick(packet);
         } else if (magic == kChunkMagic && got == (int) sizeof(Chunk)) {

@@ -1173,19 +1173,45 @@ namespace netplay_internal {
 // The host: a held player's own pads for its held ticks are not the lockstep's (they came late, or never); left out before they
 // fill its ring or go on to the other joiners.
 // (declared with PadsHave, in the file's unnamed namespace)
-void HoldFilter(Packet &packet) {
+// coop-relaythread: what HoldFilter reads of each player's hold, as the relay plan carries it to the socket reader (one rule, both threads).
+void HoldViewsNow(HoldView (&views)[coop::kMaxPlayers]) {
+    for (int i = 0; i < coop::kMaxPlayers; i++) {
+        views[i] = HoldView{};
+    }
+    if (!g_link.player.host()) {
+        return; // (HostHolds: the host's alone)
+    }
+    for (const coop::PlayerNum p : coop::Joiners()) {
+        const SeatHold &h = g_holds[p.slot()];
+
+        views[p.slot()] = HoldView{h.on, h.from, h.release, g_hold_trips_from[p.slot()]};
+    }
+}
+
+void HoldFilterBy(const HoldView (&views)[coop::kMaxPlayers], Packet &packet) {
+    const int player = (int) packet.player;
+
+    if (player < 2 || player > coop::kMaxPlayers) {
+        return;
+    }
+    const HoldView &h = views[player - 1];
+
     for (Entry &entry : packet.entries) {
-        if (entry.frame != kNone && HostHolds(coop::PlayerFromWire((int) packet.player), (std::int64_t) entry.frame)) {
+        if (entry.frame != kNone && h.on && (std::int64_t) entry.frame >= h.from && (h.release < 0 || (std::int64_t) entry.frame < h.release)) {
             entry.frame = kNone;
         }
     }
     // coop-heldcmds: its packets of its hold (sent while frozen or replaying it) are no trip (HeldNoTrips' notes)
-    const int player = (int) packet.player;
-
-    if (packet.send_tick != kNone && player >= 2 && player <= coop::kMaxPlayers && !NetplayMutated("slack_through_holds") &&
-        (g_holds[player - 1].on || (std::int64_t) packet.send_tick < g_hold_trips_from[player - 1])) {
+    if (packet.send_tick != kNone && !NetplayMutated("slack_through_holds") && (h.on || (std::int64_t) packet.send_tick < h.trips_from)) {
         packet.send_tick = kNone;
     }
+}
+
+void HoldFilter(Packet &packet) {
+    HoldView views[coop::kMaxPlayers];
+
+    HoldViewsNow(views);
+    HoldFilterBy(views, packet);
 }
 } // namespace netplay_internal
 

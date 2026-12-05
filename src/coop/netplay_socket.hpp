@@ -3,6 +3,7 @@
 #include "coop/game_ns.hpp"
 
 #include <cstddef>
+#include <cstdint>
 
 // The co-op link's UDP socket, apart from the game's headers, which clash with the system's socket
 // headers on Windows (RECT among them). One socket, non-blocking.
@@ -90,8 +91,30 @@ bool NetSocketSteamLineOf(int peer, char *line, std::size_t size);
 int NetSocketPeerTransport(long long &udp_resets, long long &udp_heard);
 int NetSocketPeerTransportOf(int peer, long long &udp_resets, long long &udp_heard);
 
-// Bytes of the next datagram waiting, copied into data; 0 when none is.
+// Bytes of the next datagram waiting, copied into data; 0 when none is. coop-relaythread: from the socket reader's queue (below); the
+// sender reads above (NetSocketSenderPeer, KeepSender, TakeSenderAs, SendBack) are this datagram's.
 int NetSocketReceive(void *data, std::size_t size);
+
+// coop-relaythread (v0.4 design part 6, steps 6.1 + 6.2): one reader thread per copy owns the socket's receive side (UDP, then Steam's),
+// on from NetSocketOpen to the socket's close. Each datagram goes first to the relay (set once: netplay_wire.cpp's relay plan, which
+// passes a joiner's tick packets on from this thread), then to a taker if one is set (the catch-up's receiver), else into the queue
+// NetSocketReceive pops, in order. from_peer: the peer it came from as read (-1 none); peer_gen: the peer table's generation then.
+constexpr int kNetRxUrgent = 0; // (the game thread's next pass is due for it)
+constexpr int kNetRxLater = 1;  // (taken at the game thread's next tick: a tick packet already relayed, a keepalive)
+using NetSocketRelayFn = int (*)(const void *data, int size, int from_peer, std::uint32_t peer_gen);
+void NetSocketSetRelay(NetSocketRelayFn relay);
+struct NetSocketTaker {
+    bool (*take)(const unsigned char *data, int size, int from_peer); // true: taken, not queued (called on the reader's thread)
+    bool (*pass_done)();                                              // after a pass of the reader's that it took from; true: still due (again within 1 ms)
+};
+// Set (the datagrams queued so far offered to it first, in order) or cleared (nullptr); returns after any call of the last one ended.
+void NetSocketSetTaker(const NetSocketTaker *taker);
+// The datagrams queued that the relay did not call kNetRxLater (HubUnderLoadWork: no pass inside a load for the others).
+int NetSocketUrgentQueued();
+// The peer table's generation (bumped at every NetSocketOpen, answer, take, swap and forget).
+std::uint32_t NetSocketPeerGeneration();
+// Stopped and joined as the game ends (NetplayStopThreads); true when it ran.
+bool NetSocketReaderStop();
 
 // Whether text is an IPv4 address (four numbers 0-255 with dots, not 0.0.0.0).
 bool NetSocketValidAddress(const char *text);

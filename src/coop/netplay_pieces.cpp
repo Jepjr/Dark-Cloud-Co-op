@@ -1659,11 +1659,11 @@ void ReceiveAck(const Ack &ack) {
 // other exit work (netplay's atexit, before the statics go), and says so. The destructor above stays the backstop.
 // DC_NETPLAY_MUTATE=rx_exit_unstopped (twin): not here, the destructor's join alone, unsaid.
 void CatchReceiverStopAtExit() {
-    if (!g_rx.thread.joinable() || NetplayMutated("rx_exit_unstopped")) {
+    if (!g_rx.running || NetplayMutated("rx_exit_unstopped")) {
         return;
     }
     g_rx.stop = true;
-    g_rx.thread.join();
+    NetSocketSetTaker(nullptr); // coop-relaythread: the reader's taker (the reader itself stops after: NetSocketReaderStop)
     g_rx.running = false;
     g_rx.blob.clear();
     std::fprintf(stderr, "catchup: receiver thread stopped as the game ends (catch-up %s) [t %lld]\n", g_catch.active ? "under way" : "over", LogMs());
@@ -1941,46 +1941,68 @@ bool RxTailDrops(const unsigned char *data, int got) {
     return true;
 }
 
-void CatchReceiverRun() {
-    alignas(8) unsigned char buffer[sizeof(Chunk) + 64];
+// coop-relaythread (v0.4 design part 6, step 6.1): the catch-up's receiver is a taker on the socket reader's thread (netplay_socket.cpp), no
+// thread of its own reading the socket beside the game thread's reads: one reader, every datagram in its order. Each datagram: a catch-up
+// piece goes into its blob (CatchReceiverTake), the rest into g_rx.queue with its peer, as this receiver's own thread queued them; after
+// each of the reader's passes, one acknowledgement for the blob (the game thread's batching, coop-ackbatch), at most one a millisecond.
+bool g_rx_ack_due = false; // (the reader's thread, between its passes)
+COOP_LOCAL(g_rx_ack_due, "this copy's link: the pieces it receives (transport)");
+std::chrono::steady_clock::time_point g_rx_ack_at{}; // (the last pass's acknowledgement sent)
+COOP_LOCAL(g_rx_ack_at, "this copy's link: the pieces it receives (transport)");
 
-    while (!g_rx.stop.load()) {
-        // A pass: what the socket holds, then one acknowledgement for the blob (the game thread's batching, coop-ackbatch).
-        bool ack_due = false;
-        int  got;
+void CatchReceiverQueue(const unsigned char *data, int got, int peer) { // (g_rx.lock held)
+    if (!CatchReceiverTake(data, got, g_rx_ack_due)) {
+        RxItem item{std::vector<unsigned char>(data, data + got), false};
 
-        while ((got = NetSocketReceive(buffer, sizeof buffer)) > 0) {
-            std::vector<std::vector<unsigned char>> release;
-
-            g_rx.datagrams++;
-            if (RxTailDrops(buffer, got)) {
-                continue;
-            }
-            if (RxStallHolds(buffer, got, release)) {
-                for (const std::vector<unsigned char> &kept : release) {
-                    std::lock_guard<std::mutex> hold(g_rx.lock);
-
-                    if (!CatchReceiverTake(kept.data(), (int) kept.size(), ack_due)) {
-                        g_rx.queue.push_back(RxItem{kept, false});
-                    }
-                }
-                continue;
-            }
-            std::lock_guard<std::mutex> hold(g_rx.lock);
-
-            if (!CatchReceiverTake(buffer, got, ack_due)) {
-                RxItem item{std::vector<unsigned char>(buffer, buffer + got), false};
-
-                item.peer = NetSocketSenderPeer();
-                g_rx.queue.push_back(std::move(item));
-            }
-        }
-        if (ack_due) {
-            CatchReceiverAck(g_rx.id, false);
-        }
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        item.peer = peer;
+        g_rx.queue.push_back(std::move(item));
     }
 }
+
+bool CatchReceiverOffer(const unsigned char *data, int got, int peer) {
+    std::vector<std::vector<unsigned char>> release;
+
+    g_rx.datagrams++;
+    if (RxTailDrops(data, got)) {
+        return true;
+    }
+    if (RxStallHolds(data, got, release)) {
+        for (const std::vector<unsigned char> &kept : release) {
+            std::lock_guard<std::mutex> hold(g_rx.lock);
+
+            CatchReceiverQueue(kept.data(), (int) kept.size(), peer);
+        }
+        return true;
+    }
+    std::lock_guard<std::mutex> hold(g_rx.lock);
+
+    CatchReceiverQueue(data, got, peer);
+    return true;
+}
+
+// coop-relaythread2: the receiver's own thread drained the socket, acknowledged, then slept a millisecond: some 35 acknowledgements a join.
+// The reader waits on the socket instead and wakes for each datagram, so its passes are one piece or a few, and an acknowledgement a pass was
+// 6400-7400 a join: player 1's copy read thousands of them while it sent the state set's pieces, its reader under the send lock its game
+// thread's sends take (the test_hubload taken_in row: his worst frame 51-55 ms with players 3 and 4 joining, 35-47 before). Now one a
+// millisecond at most; one held back is due (true), and the reader comes back for it within a millisecond.
+// DC_NETPLAY_MUTATE=ack_every_pass (twin): one each pass, as before.
+bool CatchReceiverPassDone() {
+    static const bool every = NetplayMutated("ack_every_pass");
+    const auto        now = std::chrono::steady_clock::now();
+
+    if (!g_rx_ack_due) {
+        return false;
+    }
+    if (!every && now - g_rx_ack_at < std::chrono::milliseconds(1)) {
+        return true;
+    }
+    g_rx_ack_due = false;
+    g_rx_ack_at = now;
+    CatchReceiverAck(g_rx.id, false);
+    return false;
+}
+
+const NetSocketTaker kCatchTaker{CatchReceiverOffer, CatchReceiverPassDone};
 
 // coop-replayload: the pieces kept from before this copy linked, now it has, if they are this link's.
 // coop-small1b (l-local-play-houseout and -stall on bin-m4: her copy read 128 of the checkpoint's 157 pieces before it
@@ -2088,11 +2110,12 @@ void CatchReceiverTick() {
         }
         g_rx.stop = false;
         g_rx.running = true;
-        g_rx.thread = std::thread(CatchReceiverRun);
+        g_rx_ack_due = false;
+        NetSocketSetTaker(&kCatchTaker); // coop-relaythread: on the socket reader's thread (the datagrams it queued so far first)
         std::fprintf(stderr, "catchup: receiver thread on (blob %u) [t %lld]\n", g_rx.id, LogMs());
     } else if (!want && g_rx.running) {
         g_rx.stop = true;
-        g_rx.thread.join();
+        NetSocketSetTaker(nullptr);
         g_rx.running = false;
         {
             std::lock_guard<std::mutex> hold(g_rx.lock);

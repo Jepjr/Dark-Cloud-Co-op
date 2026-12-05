@@ -4951,12 +4951,15 @@ void NetplayStopThreads() {
             }
             say(g_snap_threads.load() > 0 ? "state-set packer (STILL RUNNING after 10 s)" : "state-set packer");
         }
-        if (g_rx.thread.joinable()) {
+        if (CatchReceiverOn()) {
             CatchReceiverStopAtExit();
             say("catch-up receiver");
         }
         if (NetSocketStunStop()) {
             say("STUN asker");
+        }
+        if (NetSocketReaderStop()) {
+            say("socket reader"); // coop-relaythread
         }
         if (NetplayHelloStop()) {
             say("exe hasher");

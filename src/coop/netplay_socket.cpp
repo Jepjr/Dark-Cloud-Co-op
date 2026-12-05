@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <deque>
 #include <chrono>
 #include <string>
 #include <thread>
@@ -40,12 +41,15 @@ struct addrinfo;
 __declspec(dllimport) int __stdcall getaddrinfo(const char *node, const char *service, const addrinfo *hints, addrinfo **out);
 __declspec(dllimport) void __stdcall freeaddrinfo(addrinfo *info);
 __declspec(dllimport) int __stdcall SetHandleInformation(void *object, unsigned long mask, unsigned long flags); // (kernel32)
+struct PollFd { std::uintptr_t fd; short events; short revents; }; // (WSAPOLLFD's layout)
+__declspec(dllimport) int __stdcall WSAPoll(PollFd *fds, unsigned long count, int timeout_ms); // coop-relaythread: the socket reader's wait
 }
 #else
 #include <fcntl.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <netdb.h>
+#include <poll.h>
 #include <unistd.h>
 #endif
 
@@ -96,6 +100,10 @@ struct PeerAddr {
 PeerAddr g_peers[kNetSocketPeers];
 COOP_LOCAL(g_peers, "this copy's sockets, peers and their counts (transport)");
 
+// coop-relaythread: bumped (under g_send_lock) at every change of g_peers: the relay plan made against another one is not used
+std::uint32_t g_peer_gen = 1;
+COOP_LOCAL(g_peer_gen, "this copy's sockets, peers and their counts (transport)");
+
 Address       &g_peer = g_peers[0].udp;
 std::uint64_t &g_peer_steam = g_peers[0].steam;
 char (&g_peer_text)[32] = g_peers[0].text;
@@ -124,6 +132,11 @@ long          g_keeps = 0;      // (NetSocketKeepSender's calls, any)
 COOP_LOCAL(g_keeps, "this copy's sockets, peers and their counts (transport)");
 long          g_keeps_link = 0; // (and its count at the last link Hello's)
 COOP_LOCAL(g_keeps_link, "this copy's sockets, peers and their counts (transport)");
+
+// The link's keepalive thread sends too, and the socket reader relays (coop-relaythread): the send path, the test impairment's held
+// datagrams (Release, from either path), the peer table's writes and the counts the reader keeps, under one lock.
+std::mutex g_send_lock;
+COOP_LOCAL(g_send_lock, "this copy's sockets, peers and their counts (transport)");
 
 bool PeerIndexOk(int peer) {
     return peer >= 0 && peer < kNetSocketPeers;
@@ -268,6 +281,11 @@ void NetSocketJoinerPorts(bool on) {
 }
 
 static void SocketClose(); // coop-joinagain (below, with the STUN asker)
+namespace {
+void ReaderStart(); // coop-relaythread (below, with NetSocketReceive)
+bool ReaderStop();
+void ReaderClear();
+} // namespace
 
 bool NetSocketOpen(int listen_port, const char *peer_text, int peer_port) {
     constexpr int kInet = 2, kDatagram = 2, kUdp = 17;
@@ -381,6 +399,8 @@ bool NetSocketOpen(int listen_port, const char *peer_text, int peer_port) {
 #endif
     }
 
+    std::unique_lock<std::mutex> peers(g_send_lock); // coop-relaythread: the reader may run (a socket kept)
+    g_peer_gen++;
     g_peer.family = kInet;
     g_peer.port = NetOrder((std::uint16_t) peer_port);
 
@@ -393,6 +413,7 @@ bool NetSocketOpen(int listen_port, const char *peer_text, int peer_port) {
         g_peer_steam = std::strtoull(peer + 6, nullptr, 10);
         g_peer.address = 0;
         std::snprintf(g_peer_text, sizeof g_peer_text, "%s", peer);
+        peers.unlock();
 
         if (g_peer_steam == 0 || !NetSteamStart()) {
             std::fprintf(stderr, "netplay: cannot reach %s: %s\n", peer, NetSteamStatus());
@@ -403,6 +424,9 @@ bool NetSocketOpen(int listen_port, const char *peer_text, int peer_port) {
     } else if (!ParseAddress(peer, g_peer.address)) {
         std::fprintf(stderr, "netplay: bad peer address %s (four numbers, like 127.0.0.1)\n", peer);
         return false;
+    }
+    if (peers.owns_lock()) {
+        peers.unlock();
     }
 
     g_impair.lag_ms = TestEnvInt("DC_NETPLAY_LAG_MS", 0);
@@ -416,6 +440,7 @@ bool NetSocketOpen(int listen_port, const char *peer_text, int peer_port) {
                      g_impair.loss * 100.0);
     }
 
+    ReaderStart(); // coop-relaythread: on from the open to the close
     return true;
 }
 
@@ -437,10 +462,6 @@ void NetSocketBlackout(int ms) {
     std::fflush(stderr);
 }
 
-// The link's keepalive thread sends too, and the joiner's catch-up receiver sends and reads (netplay.cpp): the send path and the
-// test impairment's held datagrams (Release, from either path) under one lock.
-static std::mutex g_send_lock;
-COOP_LOCAL(g_send_lock, "this copy's sockets, peers and their counts (transport)");
 
 bool NetSocketSend(const void *data, std::size_t size) {
     return NetSocketSendTo(0, data, size);
@@ -548,8 +569,10 @@ const char *NetSocketAnswerHelloAs(int peer) {
     if (!PeerIndexOk(peer)) {
         return "";
     }
-    PeerAddr &to = g_peers[peer];
+    std::lock_guard<std::mutex> hold(g_send_lock);
+    PeerAddr                   &to = g_peers[peer];
 
+    g_peer_gen++;
     if (g_learn && g_kept_steam != 0) {
         to.steam = g_kept_steam;
         std::snprintf(to.text, sizeof to.text, "steam:%llu", (unsigned long long) to.steam);
@@ -610,8 +633,10 @@ const char *NetSocketTakeSenderAs(int peer) {
     if (!PeerIndexOk(peer) || peer == 0) {
         return "";
     }
-    PeerAddr &to = g_peers[peer];
+    std::lock_guard<std::mutex> hold(g_send_lock);
+    PeerAddr                   &to = g_peers[peer];
 
+    g_peer_gen++;
     if (g_from_steam != 0) {
         to.steam = g_from_steam;
         std::snprintf(to.text, sizeof to.text, "steam:%llu", (unsigned long long) to.steam);
@@ -632,6 +657,7 @@ void NetSocketSwapPeers(int a, int b) {
     std::lock_guard<std::mutex> hold(g_send_lock);
 
     std::swap(g_peers[a], g_peers[b]);
+    g_peer_gen++;
     for (Held &h : g_impair.held) {
         h.peer = h.peer == a ? b : h.peer == b ? a : h.peer;
     }
@@ -652,6 +678,7 @@ void NetSocketForgetPeer(int peer) {
 
     NetSteamCloseSession(g_peers[peer].steam); // coop-six wave 3 (T2): its own Steam session (0: it came by UDP)
     g_peers[peer] = PeerAddr{};
+    g_peer_gen++;
     g_impair.held.erase(std::remove_if(g_impair.held.begin(), g_impair.held.end(), [peer](const Held &h) { return h.peer == peer; }),
                         g_impair.held.end());
 }
@@ -681,6 +708,7 @@ int NetSocketPeerTransport(long long &udp_resets, long long &udp_heard) {
 // copy gone across the network was never found gone. Now the datagrams from that peer's own address. DC_NETPLAY_MUTATE=udp_heard_any_peer
 // (twin): the socket's count, as before.
 int NetSocketPeerTransportOf(int peer, long long &udp_resets, long long &udp_heard) {
+    std::lock_guard<std::mutex> hold(g_send_lock); // (the reader counts them)
     udp_resets = g_udp_resets;
     udp_heard = PeerIndexOk(peer) && !NetplayMutated("udp_heard_any_peer") ? g_peers[peer].heard : g_udp_heard;
     return PeerIndexOk(peer) && g_peers[peer].steam != 0 ? NetSteamSessionState(g_peers[peer].steam) : -2;
@@ -838,6 +866,10 @@ bool NetSocketStunStop() {
 
 // coop-joinagain: the socket closed, its outside address with it (not asked yet for the next one's port).
 static void SocketClose() {
+    if (ReaderStop()) { // coop-relaythread: no read of a socket being closed
+        std::fprintf(stderr, "netplay: socket reader thread off (the socket closes)\n");
+    }
+    ReaderClear(); // (its unread datagrams go with it, as the system's buffer did)
     NetSocketStunStop();
     g_stun_stop = false;
     g_stun_state = 0;
@@ -861,112 +893,361 @@ bool NetSocketWanLikelyCgnat() {
     return g_stun_state == 2 && ((a == 100 && b >= 64 && b < 128) || (g_local_port != 0 && g_wan_port != g_local_port));
 }
 
-int NetSocketReceive(void *data, std::size_t size) {
-    if (g_impair.on) {
-        std::lock_guard<std::mutex> hold(g_send_lock);
+namespace {
 
-        Release();
-    }
+// coop-relaythread (v0.4 design part 6, steps 6.1 + 6.2; Jep 12-05: before v0.3): the 3p town load ran 42-99 ms over alone because the hub (player 1's
+// copy) read the socket on its game thread, so players 2 and 3's pads, a host-less group elsewhere, went on only from inside his own load (HubUnderLoadWork's
+// passes, each a whole Receive). Now one reader thread per copy owns the socket's receive side from the open to the close: it reads every datagram (UDP,
+// then Steam's), offers each to the relay plan (netplay_wire.cpp: a joiner's tick packet goes on to its group from here, whether or not this copy's game
+// thread is free) and to a taker (the catch-up's receiver, netplay_pieces.cpp), and queues the rest, in order, for NetSocketReceive. The sender's address
+// goes with each queued datagram, so the reads by "the last datagram received" (NetSocketSenderPeer, KeepSender, TakeSenderAs, SendBack) are the
+// popped datagram's, as they were the read one's. The peer table is written under g_send_lock; each change bumps g_peer_gen, and the relay plan
+// carries the generation it was made against: a datagram read under another one is not relayed by a stale plan (the game thread's next plan does).
+struct Queued {
+    std::vector<unsigned char> bytes;
+    Address                    from{};
+    std::uint64_t              from_steam = 0;
+    int                        peer = -1;     // (the peer it came from as it was read)
+    bool                       urgent = true; // (the relay plan's word: kNetRxLater, no pass of the game thread's is due for it)
+};
 
-    for (;;) {
+constexpr std::size_t kReaderHeldMax = 4 << 20; // (as the socket's own receive buffer: a resync's window of pieces; past it the newest are dropped, as the system did)
 
-#if defined(_WIN32)
-    int from_size = sizeof g_from;
-#else
-    socklen_t from_size = sizeof g_from;
-#endif
-#if defined(_WIN32)
-    int got = (int) recvfrom(g_socket, (char *) data, (int) size, 0, (void *) &g_from, &from_size);
-#else
-    int got = (int) recvfrom(g_socket, (char *) data, size, 0, reinterpret_cast<sockaddr *>(&g_from), &from_size);
-#endif
-#if defined(_WIN32)
-    // coop-hostquit: the system's word that a datagram this socket sent found no one listening at its port (ICMP port
-    // unreachable, WSAECONNRESET 10054): the peer's game is gone from that address. Counted; the next read goes on.
-    // coop-dropfreeze test hook (DC_NETPLAY_TEST_NO_RESET=1): the word never comes, as across two PCs, where the other's
-    // PC sends none (Windows Firewall drops a datagram to a closed port silently): a killed copy is then known by silence only.
-    if (got < 0 && WSAGetLastError() == 10054) {
-        static const bool no_reset = TestEnvOn("DC_NETPLAY_TEST_NO_RESET");
+struct Reader {
+    std::thread                    thread;
+    std::atomic<bool>              stop{false};
+    std::mutex                     lock; // the queue
+    std::deque<Queued>             queue;
+    std::size_t                    held = 0;
+    long long                      overflow = 0;
+    std::atomic<int>               urgent{0};
+    std::atomic<bool>              pass_due{false}; // (the taker's pass_done held something back: called again within a millisecond)
+    std::mutex                     taker_lock;
+    const NetSocketTaker          *taker = nullptr;
+    std::atomic<NetSocketRelayFn>  relay{nullptr};
 
-        if (!no_reset) {
-            g_udp_resets++;
+    // (the game's end: a joinable thread's destructor ends the program; NetSocketReaderStop stops it first, this is the last word)
+    ~Reader() {
+        stop = true;
+        if (thread.joinable()) {
+            thread.join();
         }
-        continue;
     }
+};
+Reader g_reader;
+COOP_LOCAL(g_reader, "this copy's sockets, peers and their counts (transport)");
+int PeerOf(const Address &from, std::uint64_t from_steam) { // (g_send_lock held, or the game thread, the table's one writer)
+    for (int i = 0; i < kNetSocketPeers; i++) {
+        const PeerAddr &p = g_peers[i];
+        const bool      same = from_steam != 0 ? p.steam == from_steam
+                                               : p.steam == 0 && p.udp.address != 0 && p.udp.address == from.address && p.udp.port == from.port;
+
+        if (same) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+// One datagram off the socket (then Steam's), into data, its sender into from / from_steam; 0 none. The reader thread's alone.
+int ReadOne(unsigned char *data, std::size_t size, Address &from, std::uint64_t &from_steam) {
+    for (;;) {
+        from_steam = 0;
+#if defined(_WIN32)
+        int from_size = sizeof from;
+        int got = (int) recvfrom(g_socket, (char *) data, (int) size, 0, (void *) &from, &from_size);
+#else
+        socklen_t from_size = sizeof from;
+        int got = (int) recvfrom(g_socket, (char *) data, size, 0, reinterpret_cast<sockaddr *>(&from), &from_size);
 #endif
-    if (got > 0 && g_stun_state != 0 && g_from.address == g_stun_server.address && TakeStun((const unsigned char *) data, got)) {
-        continue; // the STUN server's answer, not the other copy's
-    }
-    static const bool blocked = TestEnvInt("DC_NETPLAY_TEST_NAT_BLOCK", 0) != 0;
-    COOP_LOCAL_FN(log) static bool said = false;
-    // coop-steamsplit (mp-nat -OldGuest): the block said as the socket is first read, not at its first datagram dropped: a
-    // copy nobody punched (the old guest went by Steam at once) never said it, though its "router" was shut all along.
-    if (blocked && !said) {
-        said = true;
-        std::fprintf(stderr, "netplay: test: NAT block: every datagram but STUN's dropped\n");
-    }
-    if (got > 0 && (blocked || g_test_cut)) {
-        if (!said) {
+#if defined(_WIN32)
+        // coop-hostquit: the system's word that a datagram this socket sent found no one listening at its port (ICMP port
+        // unreachable, WSAECONNRESET 10054): the peer's game is gone from that address. Counted; the next read goes on.
+        // coop-dropfreeze test hook (DC_NETPLAY_TEST_NO_RESET=1): the word never comes, as across two PCs, where the other's
+        // PC sends none (Windows Firewall drops a datagram to a closed port silently): a killed copy is then known by silence only.
+        if (got < 0 && WSAGetLastError() == 10054) {
+            static const bool no_reset = TestEnvOn("DC_NETPLAY_TEST_NO_RESET");
+
+            if (!no_reset) {
+                std::lock_guard<std::mutex> hold(g_send_lock);
+                g_udp_resets++;
+            }
+            continue;
+        }
+#endif
+        if (got > 0 && g_stun_state != 0 && from.address == g_stun_server.address && TakeStun(data, got)) {
+            continue; // the STUN server's answer, not the other copy's
+        }
+        static const bool blocked = TestEnvInt("DC_NETPLAY_TEST_NAT_BLOCK", 0) != 0;
+        COOP_LOCAL_FN(log) static bool said = false;
+        // coop-steamsplit (mp-nat -OldGuest): the block said as the socket is first read, not at its first datagram dropped: a
+        // copy nobody punched (the old guest went by Steam at once) never said it, though its "router" was shut all along.
+        if (blocked && !said) {
             said = true;
             std::fprintf(stderr, "netplay: test: NAT block: every datagram but STUN's dropped\n");
         }
-        continue;
-    }
-    if (got > 0) {
-        g_udp_heard++;
-        g_udp_from = g_from;
-        for (PeerAddr &peer : g_peers) { // (coop-pt33dun: each peer's own count, below)
-            if (peer.steam == 0 && peer.udp.address == g_from.address && peer.udp.port == g_from.port) {
-                peer.heard++;
+        if (got > 0 && (blocked || g_test_cut)) {
+            if (!said) {
+                said = true;
+                std::fprintf(stderr, "netplay: test: NAT block: every datagram but STUN's dropped\n");
+            }
+            continue;
+        }
+        if (got > 0) {
+            std::lock_guard<std::mutex> hold(g_send_lock);
+
+            g_udp_heard++;
+            g_udp_from = from;
+            for (PeerAddr &peer : g_peers) { // (coop-pt33dun: each peer's own count, below)
+                if (peer.steam == 0 && peer.udp.address == from.address && peer.udp.port == from.port) {
+                    peer.heard++;
+                }
+            }
+            if (std::find(g_sent_to.begin(), g_sent_to.end(), std::make_pair((std::uint32_t) from.address, (std::uint16_t) from.port)) == g_sent_to.end() ||
+                NetplayMutated("port_proof_any")) {
+                g_udp_fresh++;
+                g_udp_fresh_from = from;
             }
         }
-        if (std::find(g_sent_to.begin(), g_sent_to.end(), std::make_pair((std::uint32_t) g_from.address, (std::uint16_t) g_from.port)) == g_sent_to.end() ||
-            NetplayMutated("port_proof_any")) {
-            g_udp_fresh++;
-            g_udp_fresh_from = g_from;
+        if (got == 4 && std::memcmp(data, kPunch, 4) == 0) {
+            continue; // a NAT punch (NetSocketPunch): it only opens the way
         }
-    }
-    if (got == 4 && std::memcmp(data, kPunch, 4) == 0) {
-        continue; // a NAT punch (NetSocketPunch): it only opens the way
-    }
-    if (got > 0) {
-        g_from_steam = 0;
-        return got;
-    }
-    break;
+        if (got > 0) {
+            return got;
+        }
+        break;
     }
 
     // Nothing by UDP: anything over Steam (once it is up: a Steam host, or a guest joined through it).
     if (NetSteamSelf() != 0) {
-        std::uint64_t from = 0;
+        std::uint64_t steam_from = 0;
 
-        int got = NetSteamReceive(data, size, from);
+        for (;;) {
+            const int got = NetSteamReceive(data, size, steam_from);
 
-        // A NAT code a Steam guest sends (netplay.cpp, Host > NAT > Steam): where to punch, not link data.
-        if (got > 6 && std::memcmp(data, "DCNAT ", 6) == 0) {
-            g_nat_heard.assign(static_cast<const char *>(data) + 6, (std::size_t) got - 6);
-            return 0;
-        }
-        // coop-natonly: Steam carries the codes only (NetSocketSteamCodesOnly): anything else over it is dropped, so a
-        // guest that came over Steam is never answered (no Hello back, no one-sided link).
-        if (got > 0 && g_steam_codes_only) {
-            COOP_LOCAL_FN(log) static bool said = false;
-
-            if (!said) {
-                said = true;
-                std::fprintf(stderr, "netplay: nat: a guest came over Steam (steam:%llu): not taken, NAT > Steam plays direct only\n",
-                             (unsigned long long) from);
+            // A NAT code a Steam guest sends (netplay.cpp, Host > NAT > Steam): where to punch, not link data.
+            if (got > 6 && std::memcmp(data, "DCNAT ", 6) == 0) {
+                std::lock_guard<std::mutex> hold(g_send_lock);
+                g_nat_heard.assign(reinterpret_cast<const char *>(data) + 6, (std::size_t) got - 6);
+                continue;
             }
-            return 0;
-        }
-        if (got > 0) {
-            std::memset(&g_from, 0, sizeof g_from);
-            g_from_steam = from;
-            return got;
+            // coop-natonly: Steam carries the codes only (NetSocketSteamCodesOnly): anything else over it is dropped, so a
+            // guest that came over Steam is never answered (no Hello back, no one-sided link).
+            if (got > 0 && g_steam_codes_only) {
+                COOP_LOCAL_FN(log) static bool said = false;
+
+                if (!said) {
+                    said = true;
+                    std::fprintf(stderr, "netplay: nat: a guest came over Steam (steam:%llu): not taken, NAT > Steam plays direct only\n",
+                                 (unsigned long long) steam_from);
+                }
+                continue;
+            }
+            if (got > 0) {
+                std::memset(&from, 0, sizeof from);
+                from_steam = steam_from;
+                return got;
+            }
+            break;
         }
     }
-
     return 0;
+}
+
+// The reader's datagram: the relay plan's look, the taker's, else the queue.
+bool Deliver(const unsigned char *data, int got, const Address &from, std::uint64_t from_steam) {
+    int           peer;
+    std::uint32_t gen;
+    {
+        std::lock_guard<std::mutex> hold(g_send_lock);
+        peer = PeerOf(from, from_steam);
+        gen = g_peer_gen;
+    }
+    int urgent = kNetRxUrgent;
+
+    if (const NetSocketRelayFn relay = g_reader.relay.load(); relay != nullptr) {
+        urgent = relay(data, got, peer, gen); // (its sends take g_send_lock themselves: none held here)
+    }
+    {
+        std::lock_guard<std::mutex> hold(g_reader.taker_lock);
+
+        if (g_reader.taker != nullptr && g_reader.taker->take(data, got, peer)) {
+            return true;
+        }
+    }
+    std::lock_guard<std::mutex> hold(g_reader.lock);
+
+    if (g_reader.held + (std::size_t) got > kReaderHeldMax) {
+        if (g_reader.overflow++ % 1000 == 0) {
+            std::fprintf(stderr, "netplay: socket reader: %zu bytes unread by the game: a datagram dropped (%lld so far)\n", g_reader.held, g_reader.overflow);
+        }
+        return false;
+    }
+    Queued q;
+
+    q.bytes.assign(data, data + got);
+    q.from = from;
+    q.from_steam = from_steam;
+    q.peer = peer;
+    q.urgent = urgent != kNetRxLater;
+    g_reader.held += (std::size_t) got;
+    if (q.urgent) {
+        g_reader.urgent++;
+    }
+    g_reader.queue.push_back(std::move(q));
+    return false;
+}
+
+// Until the socket is readable (or Steam may have something, or the test impairment has a datagram due): at most ms.
+void ReaderWait(int ms) {
+#if defined(_WIN32)
+    PollFd fd{g_socket, 0x0100, 0}; // POLLRDNORM
+
+    WSAPoll(&fd, 1, ms);
+#else
+    pollfd fd{g_socket, POLLIN, 0};
+
+    poll(&fd, 1, ms);
+#endif
+}
+
+void ReaderRun() {
+    std::vector<unsigned char> buffer(65536);
+
+    while (!g_reader.stop.load()) {
+        if (g_impair.on) {
+            std::lock_guard<std::mutex> hold(g_send_lock);
+
+            Release(); // (the test impairment's held datagrams, sent as they fall due: this thread runs every ms or two)
+        }
+        bool taken = false, any = false;
+        int  read = 0;
+        Address       from{};
+        std::uint64_t from_steam = 0;
+
+        for (int got; read < 512 && (got = ReadOne(buffer.data(), buffer.size(), from, from_steam)) > 0; read++) {
+            any = true;
+            taken = Deliver(buffer.data(), got, from, from_steam) || taken;
+        }
+        if (taken || g_reader.pass_due.load()) {
+            std::lock_guard<std::mutex> hold(g_reader.taker_lock);
+
+            g_reader.pass_due = g_reader.taker != nullptr && g_reader.taker->pass_done != nullptr && g_reader.taker->pass_done();
+        }
+        if (!any) {
+            ReaderWait(g_reader.pass_due.load() || g_impair.on || NetSteamSelf() != 0 ? 1 : 5);
+        }
+    }
+}
+
+void ReaderStart() {
+    if (g_reader.thread.joinable() || g_socket == kNoSocket) {
+        return;
+    }
+    g_reader.stop = false;
+    g_reader.thread = std::thread(ReaderRun);
+    std::fprintf(stderr, "netplay: socket reader thread on (UDP port %d%s)\n", g_bound_port, NetSteamSelf() != 0 ? " and Steam" : "");
+}
+
+void ReaderClear() {
+    std::lock_guard<std::mutex> hold(g_reader.lock);
+
+    g_reader.queue.clear();
+    g_reader.held = 0;
+    g_reader.urgent = 0;
+}
+
+bool ReaderStop() {
+    if (!g_reader.thread.joinable()) {
+        return false;
+    }
+    g_reader.stop = true;
+    g_reader.thread.join();
+    return true;
+}
+
+} // namespace
+
+void NetSocketSetRelay(NetSocketRelayFn relay) {
+    g_reader.relay = relay;
+}
+
+void NetSocketSetTaker(const NetSocketTaker *taker) {
+    std::lock_guard<std::mutex> hold_taker(g_reader.taker_lock);
+
+    if (taker != nullptr) {
+        // (what the reader queued before: the taker's first, in their order, as a thread of its own read them from the socket's buffer)
+        std::lock_guard<std::mutex> hold(g_reader.lock);
+        std::deque<Queued>          kept;
+
+        kept.swap(g_reader.queue);
+        for (Queued &q : kept) {
+            if (taker->take(q.bytes.data(), (int) q.bytes.size(), q.peer)) {
+                g_reader.held -= q.bytes.size();
+                g_reader.urgent -= q.urgent ? 1 : 0;
+            } else {
+                g_reader.queue.push_back(std::move(q));
+            }
+        }
+        if (taker->pass_done != nullptr) {
+            g_reader.pass_due = taker->pass_done();
+        }
+    }
+    g_reader.taker = taker;
+}
+
+int NetSocketUrgentQueued() {
+    return g_reader.urgent.load();
+}
+
+std::uint32_t NetSocketPeerGeneration() {
+    std::lock_guard<std::mutex> hold(g_send_lock);
+
+    return g_peer_gen;
+}
+
+bool NetSocketReaderStop() {
+    return ReaderStop();
+}
+
+int NetSocketReceive(void *data, std::size_t size) {
+    for (;;) {
+        Queued q;
+        {
+            std::lock_guard<std::mutex> hold(g_reader.lock);
+
+            if (g_reader.queue.empty() && (g_reader.thread.joinable() || g_socket == kNoSocket)) {
+                return 0;
+            }
+            if (g_reader.queue.empty()) {
+                // (no reader: the game's end, after NetplayStopThreads stopped it, where the worlds layer still waits for player 1's
+                // word that he heard this copy leave: read here, as before the reader. starleave's player 2 closed with no answer.)
+                Address             from{};
+                std::uint64_t       from_steam = 0;
+                COOP_LOCAL_FN(own) static std::vector<unsigned char> read(65536);
+                const int           got = ReadOne(read.data(), read.size(), from, from_steam);
+
+                if (got <= 0 || (std::size_t) got > size) {
+                    return 0;
+                }
+                std::memcpy(data, read.data(), (std::size_t) got);
+                g_from = from;
+                g_from_steam = from_steam;
+                return got;
+            }
+            q = std::move(g_reader.queue.front());
+            g_reader.queue.pop_front();
+            g_reader.held -= q.bytes.size();
+            g_reader.urgent -= q.urgent ? 1 : 0;
+        }
+        if (q.bytes.size() > size) {
+            continue; // (longer than the caller reads: dropped, as the system's read refused it, WSAEMSGSIZE)
+        }
+        std::memcpy(data, q.bytes.data(), q.bytes.size());
+        g_from = q.from;
+        g_from_steam = q.from_steam;
+        return (int) q.bytes.size();
+    }
 }
 
 bool NetSocketValidAddress(const char *text) {
@@ -1033,11 +1314,13 @@ void NetSocketPunch(const char *address, int port) {
     }
     to.family = 2;
     to.port = NetOrder((std::uint16_t) port);
+    std::lock_guard<std::mutex> hold(g_send_lock); // (the reader reads the sent-to list)
     sendto(g_socket, kPunch, 4, 0, ADDRESS(&to), sizeof to);
     NoteSentTo(to);
     g_udp_sent++;
 }
 void NetSocketUdpCounts(long long &sent, long long &heard, const char *&last_from) {
+    std::lock_guard<std::mutex> hold(g_send_lock); // (the reader counts them)
     COOP_LOCAL_FN(own) static char text[24];
     const auto *bytes = (const unsigned char *) &g_udp_from.address;
 
@@ -1047,6 +1330,7 @@ void NetSocketUdpCounts(long long &sent, long long &heard, const char *&last_fro
     last_from = text;
 }
 void NetSocketUdpFresh(long long &fresh, const char *&from) {
+    std::lock_guard<std::mutex> hold(g_send_lock); // (the reader counts them)
     COOP_LOCAL_FN(own) static char text[24];
     const auto *bytes = (const unsigned char *) &g_udp_fresh_from.address;
 
@@ -1061,7 +1345,11 @@ void NetSocketSteamCodesOnly(bool on) {
     g_steam_codes_only = on;
 }
 const char *NetSocketNatHeard() {
-    return g_nat_heard.c_str();
+    COOP_LOCAL_FN(own) static std::string heard; // (the reader writes g_nat_heard)
+    std::lock_guard<std::mutex> hold(g_send_lock);
+
+    heard = g_nat_heard;
+    return heard.c_str();
 }
 
 namespace {
@@ -1108,6 +1396,8 @@ const char *NetSocketTakeLanSender() {
     if (g_kept.address == g_peer.address && g_kept.port == g_peer.port) {
         return nullptr; // the punch got through after all
     }
+    std::lock_guard<std::mutex> hold(g_send_lock);
+    g_peer_gen++;
     g_peer = g_kept;
 
     const auto *bytes = (const unsigned char *) &g_peer.address;

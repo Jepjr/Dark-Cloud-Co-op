@@ -1083,6 +1083,9 @@ NetCommand MembersOutCommand(coop::PlayerNum player);
 void       HoldDropPlaced(coop::PlayerNum player, std::int64_t release); // (netplay_hold.cpp: a drop's command went on frame release - 1)
 extern std::int64_t g_relayed_newest[coop::kMaxPlayers];
 void                HostlessHeldRest(); // coop-pt33dun (netplay_hold.cpp)
+void                RelayNewestReset(); // coop-relaythread: g_relayed_newest and the reader's own, -1 (a new link)
+void                RelayNewestFold();  // coop-relaythread: the reader's relayed frames into g_relayed_newest (Receive)
+void                RelayPlanPublish(); // coop-relaythread: the relay plan the socket reader relays tick packets by (netplay_wire.cpp)
 void       MembersCommandApply(coop::PlayerNum player, const NetCommand &command, std::int64_t tick);
 Peer &LinkPeer();
 } // namespace netplay_internal
@@ -1984,6 +1987,13 @@ const Slot &PadSlot(coop::PlayerNum player, std::int64_t tick);
 double StarSlowestRtt(int but);
 
 void HoldFilter(Packet &packet); // coop-dropfreeze (below, with LinkedCheckIn)
+// coop-relaythread: a player's hold as HoldFilter reads it (HostHolds' ticks, HeldNoTrips' start), for the relay plan's copy
+struct HoldView {
+    bool         on = false;
+    std::int64_t from = -1, release = -1, trips_from = -1;
+};
+void HoldViewsNow(HoldView (&views)[coop::kMaxPlayers]);
+void HoldFilterBy(const HoldView (&views)[coop::kMaxPlayers], Packet &packet);
 bool PadsHave(std::int64_t tick);
 
 void CopiesSet(std::uint8_t copies, std::int64_t since, int how = -1); // (below; how -1: the change due at since's, else none)
@@ -2106,8 +2116,7 @@ struct RxItem {
 struct CatchReceiver {
     std::mutex                             lock;
     std::deque<RxItem>                     queue;
-    std::thread                            thread;
-    std::atomic<bool>                      stop{false};
+    std::atomic<bool>                      stop{false}; // (coop-relaythread: no thread of its own: a taker on the socket reader's)
     bool                                   running = false;
     // The thread's own (set before it starts, read back after it stops): the blob whose pieces it has seen, as the host's
     // acknowledgement wants them.
@@ -2127,16 +2136,6 @@ struct CatchReceiver {
     Chunk                      head{};
     std::atomic<long long>     piece_ms{0};
     std::uint32_t              wholes = 0, pieces_out = 0, part_out = 0;
-
-    // coop-towntask51 (train 51, l-local-play-houseout-towntask~twin: his copy quit while still taking a catch-up that never
-    // ended, "libc++abi: terminating", exception 0xC0000409): the game left with the thread running, and a joinable
-    // std::thread's destructor ends the program. Stopped and joined here as the program ends.
-    ~CatchReceiver() {
-        stop = true;
-        if (thread.joinable()) {
-            thread.join();
-        }
-    }
 };
 extern CatchReceiver g_rx;
 void CatchReceiveWhole(RxItem &item);
