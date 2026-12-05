@@ -8,6 +8,7 @@
 #include <thread>
 #include <cstdio>
 #include <cstring>
+#include <cwchar>
 #include <ctime>
 #include <filesystem>
 #include <random>
@@ -458,6 +459,43 @@ void PartnerLogTick() {
         g_out.tokens -= data.length;
         g_out.next += data.length;
     }
+}
+
+// coop-desyncfiles: the folder of this copy's own log (the file stderr goes to: the launcher's save\log.txt, a test's log folder);
+// empty when stderr is a console, a pipe or NUL. (Read off the game thread: netplay_checksum.cpp's desync file writer.)
+std::filesystem::path PartnerLogOwnFolder() {
+#if defined(_WIN32)
+    HANDLE handle = (HANDLE) _get_osfhandle(fileno(stderr));
+
+    if (handle == INVALID_HANDLE_VALUE || handle == nullptr || GetFileType(handle) != FILE_TYPE_DISK) {
+        return {};
+    }
+    wchar_t path[MAX_PATH * 2];
+    DWORD   n = GetFinalPathNameByHandleW(handle, path, MAX_PATH * 2, FILE_NAME_NORMALIZED);
+    const wchar_t *from = path;
+
+    if (n == 0 || n >= MAX_PATH * 2) {
+        return {};
+    }
+    if (std::wcsncmp(from, L"\\\\?\\", 4) == 0) {
+        from += 4; // (the long-path prefix: a plain path for the log's lines)
+    }
+    return std::filesystem::path(from).parent_path();
+#else
+    struct stat info;
+    char        path[4096];
+
+    if (fstat(fileno(stderr), &info) != 0 || !S_ISREG(info.st_mode)) {
+        return {};
+    }
+    const ssize_t n = readlink("/proc/self/fd/2", path, sizeof path - 1);
+
+    if (n <= 0) {
+        return {};
+    }
+    path[n] = '\0';
+    return std::filesystem::path(path).parent_path();
+#endif
 }
 
 bool PartnerLogStop() {

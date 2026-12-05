@@ -3,6 +3,7 @@
 #include "coop/game_ns.hpp"
 
 #include <cstdint>
+#include <filesystem>
 
 // coop-partnerlog (Jep, 2026-11-01; Jep's 2026-10-30 playtest ask, lan-pack6 item 10): each copy's log reaches the other
 // PC. A copy reads its own log file as the game writes it (stdout and stderr, whatever file the launcher sent them to:
@@ -25,3 +26,6 @@ std::uint64_t PartnerLogTakenBytes();
 
 // v03pt2 G9d: netplay's exit (NetplayStopThreads): the partner log's writer thread flushes, stops and is joined; true if it ran.
 bool PartnerLogStop();
+
+// coop-desyncfiles: the folder of the file this copy's stderr goes to (its log); empty when it goes to no file.
+std::filesystem::path PartnerLogOwnFolder();

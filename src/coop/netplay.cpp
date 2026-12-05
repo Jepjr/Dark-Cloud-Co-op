@@ -1400,7 +1400,7 @@ COOP_LOCAL(g_script_frame, "this copy's link: lockstep, join, transport and noti
 namespace netplay_internal {
 
 // The party status as each checksum saw it, written out beside the parts when the copies part
-// (netplay-desync-p<player>-<tick>.bin in the save folder) so the two files show which bytes differ.
+// (netplay-desync-p<player>-<tick>.bin in the desync folder beside the log: coop-desyncfiles) so the two files show which bytes differ.
 std::vector<unsigned char> g_status_at[8];
 COOP_LOCAL(g_status_at, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 
@@ -4963,6 +4963,9 @@ void NetplayStopThreads() {
         }
         if (PartnerLogStop()) {
             say("partner log writer");
+        }
+        if (DesyncFilesStop()) {
+            say("desync file writer");
         }
         std::fprintf(stderr, "netplay: exit: netplay's threads stopped and joined before the teardown: %s\n", stopped.empty() ? "none ran" : stopped.c_str());
     }

@@ -16499,9 +16499,11 @@ void CoopWorldsEntrancePad(int *buttons) {
         }
         // coop-mergeload: F:N:peer / next:N:peer counts the N frames only once the other copy is heard playing on that floor, its
         // walk-in over (so this copy arrives after it on every machine, a later arriver its state takes in, not one in its window).
-        static const bool after_peer = std::strstr(pick_test, ":peer") != nullptr;
+        // (coop-rowfaults: F:N:there counts them once the other copy is heard there at all, its walk-in under way: this copy picks last, however busy the PC)
+        static const bool in_walk_in = std::strstr(pick_test, ":there") != nullptr;
+        static const bool after_peer = in_walk_in || std::strstr(pick_test, ":peer") != nullptr;
         const bool        peer_there = !after_peer || (CoopWorldsApart() && OtherRow().peer_heard && OtherRow().peer.mode == GAME_MODE_DUNGEON &&
-                                                     OtherRow().peer.map == selectMapNo && OtherRow().peer.floor == floor - 1 && OtherRow().peer_walk_key == -1000);
+                                                     OtherRow().peer.map == selectMapNo && OtherRow().peer.floor == floor - 1 && (in_walk_in || OtherRow().peer_walk_key == -1000));
 
         if (!done && at > 0 && peer_there && ++frames >= at) {
             done = true;

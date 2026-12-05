@@ -1996,6 +1996,7 @@ void CopiesCommit(std::int64_t tick);
 
 void CompareChecksum(std::int64_t frame, std::uint32_t theirs); // (below)
 void SayOwnPartsAt(std::int64_t frame, const char *why);
+bool DesyncFilesStop(); // coop-desyncfiles: netplay's exit: the desync file writer stopped and joined; true if it ran
 void Send(std::int64_t newest = -1, Packet *kept = nullptr);
 
 // coop-gatelost (w-world-next-floor-harsh, 1 run in 3): the copy that goes apart at a split sent its last inputs twice and

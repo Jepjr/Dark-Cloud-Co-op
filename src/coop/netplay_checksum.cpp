@@ -768,49 +768,200 @@ std::uint32_t Checksum() {
 } // namespace netplay_internal
 namespace {
 
-void DumpStatus(std::int64_t frame, const std::vector<unsigned char> &status) {
-    if (status.empty()) {
-        return;
-    }
+// coop-desyncfiles (Fable's netreview2 row 10, 12-05): a desync's files (the party status, the floor's slots, the save's 91 KB) were
+// written by the frame that found it, on the game thread, into the player's save folder, and never removed: a hitch at every desync
+// (three files made, each a scanned disk's open), and a resync loop's every round added three more. Now that frame only hands copies of
+// the three to a writer thread of their own, which writes them into a desync folder beside this copy's log (its stderr's file: the
+// launcher's save\log.txt, a test's log folder; the save folder's when the log goes to no file) and keeps this copy's last kDesyncKeep
+// desyncs there: this game's first (the cause; a resync loop's later rounds are its echoes) and the newest after it. The other copies'
+// files in the folder stay (each copy keeps its own: the sixdesync rule, every copy's parts of one tick side by side), and this copy's
+// files of the old place (the save folder) go. netplay's exit stops and joins the writer (DesyncFilesStop).
+// DC_NETPLAY_MUTATE=desync_files_inline (twin): written on the game thread, as before. (DC_NETPLAY_TEST_DESYNC_FILE_MS=N, tests: each
+// file's write takes N ms more, as a scanned disk's open does.)
+constexpr int kDesyncKeep = 4; // ticks' sets of three, ~100 KB each: this game's first and the 3 newest
 
-    char name[64];
-    std::snprintf(name, sizeof name, "netplay-desync-p%d-%lld.bin", g_link.player.n(), (long long) frame);
-    std::filesystem::path path = PathsSaveRoot() / name;
-    std::ofstream         out(path, std::ios::binary);
+struct DesyncFiles {
+    char                       own[16] = {}; // "-p<player>-": this copy's files' mark
+    std::int64_t               frame = 0;
+    std::vector<unsigned char> status;
+    std::string                floor;
+    std::vector<unsigned char> save;
+};
 
-    out.write((const char *) status.data(), (std::streamsize) status.size());
-    std::fprintf(stderr, "netplay: party status at tick %lld written to %s\n", (long long) frame, PathsDisplay(path).c_str());
+struct DesyncWriter {
+    std::mutex              lock;
+    std::condition_variable wake;
+    std::deque<DesyncFiles> jobs;
+    bool                    stop = false;
+    std::thread             thread;
+    std::string             first; // this game's first desync tick written (its files are kept)
+} g_desync_writer;
+COOP_LOCAL(g_desync_writer, "this copy's desync files (their writer thread)");
+
+std::filesystem::path DesyncFolder() {
+    std::filesystem::path log = PartnerLogOwnFolder();
+
+    return (log.empty() ? PathsSaveRoot() : log) / "desync";
 }
 
-void DumpSave(std::int64_t frame, const std::vector<unsigned char> &save) {
-    if (save.empty()) {
-        return;
+// This copy's file name's tick ("netplay-desync[-what]-p<player>-<tick>.<ext>", own "-p<player>-"), empty when the file is not this copy's.
+std::string DesyncTickOf(const std::filesystem::path &file, const std::string &own) {
+    const std::string name = file.filename().string();
+    const std::size_t at = name.rfind(own);
+    const std::size_t dot = name.rfind('.');
+
+    if (name.rfind("netplay-desync-", 0) != 0 || at == std::string::npos || dot == std::string::npos || dot <= at + own.size()) {
+        return {};
     }
+    const std::string tick = name.substr(at + own.size(), dot - at - own.size());
 
-    char name[64];
-    std::snprintf(name, sizeof name, "netplay-desync-save-p%d-%lld.bin", g_link.player.n(), (long long) frame);
-    std::filesystem::path path = PathsSaveRoot() / name;
-    std::ofstream         out(path, std::ios::binary);
-
-    out.write((const char *) save.data(), (std::streamsize) save.size());
-    std::fprintf(stderr, "netplay: save data at tick %lld written to %s\n", (long long) frame, PathsDisplay(path).c_str());
+    return tick.find_first_not_of("0123456789") == std::string::npos ? tick : std::string();
 }
 
-void DumpFloor(std::int64_t frame, const std::string &floor) {
-    if (floor.empty() || NetplayMutated("no_floor_dump")) {
-        return;
+void WriteDesyncFiles(const DesyncFiles &job) {
+    namespace fs = std::filesystem;
+    static const int      slow_ms = TestEnvInt("DC_NETPLAY_TEST_DESYNC_FILE_MS", 0);
+    const auto            began = std::chrono::steady_clock::now();
+    const fs::path        folder = DesyncFolder();
+    const std::string     tick = std::to_string((long long) job.frame);
+    std::error_code       error;
+    int                   written = 0;
+
+    fs::create_directories(folder, error);
+    auto write = [&](const char *what, const void *bytes, std::size_t size) {
+        if (size == 0) {
+            return;
+        }
+        if (slow_ms > 0) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(slow_ms));
+        }
+        std::ofstream(folder / ("netplay-desync" + std::string(what) + job.own + tick +
+                                (std::strcmp(what, "-floor") == 0 ? ".txt" : ".bin")),
+                      std::ios::binary)
+            .write((const char *) bytes, (std::streamsize) size);
+        written++;
+    };
+    write("", job.status.data(), job.status.size());
+    write("-floor", job.floor.data(), NetplayMutated("no_floor_dump") ? 0 : job.floor.size());
+    write("-save", job.save.data(), job.save.size());
+
+    // The last kDesyncKeep: this game's first and the newest; and this copy's files of the old place (the save folder).
+    if (g_desync_writer.first.empty() && written > 0) {
+        g_desync_writer.first = tick;
     }
+    std::vector<std::pair<fs::file_time_type, std::string>> ticks; // (each tick's newest file)
+    std::vector<std::pair<std::string, fs::path>>          files;
+    int                                                    removed = 0;
 
-    char name[64];
-    std::snprintf(name, sizeof name, "netplay-desync-floor-p%d-%lld.txt", g_link.player.n(), (long long) frame);
-    std::filesystem::path path = PathsSaveRoot() / name;
-    std::ofstream         out(path, std::ios::binary);
+    for (const fs::directory_entry &entry : fs::directory_iterator(folder, error)) {
+        const std::string t = DesyncTickOf(entry.path(), job.own);
 
-    out << floor;
-    std::fprintf(stderr, "netplay: floor slots at tick %lld written to %s\n", (long long) frame, PathsDisplay(path).c_str());
+        if (t.empty()) {
+            continue;
+        }
+        const fs::file_time_type when = entry.last_write_time(error);
+        auto                     have = std::find_if(ticks.begin(), ticks.end(), [&](const auto &one) { return one.second == t; });
+
+        if (have == ticks.end()) {
+            ticks.emplace_back(when, t);
+        } else {
+            have->first = std::max(have->first, when);
+        }
+        files.emplace_back(t, entry.path());
+    }
+    std::sort(ticks.begin(), ticks.end(), [](const auto &x, const auto &y) { return x.first > y.first; });
+    std::vector<std::string> keep{g_desync_writer.first};
+
+    for (const auto &one : ticks) {
+        if ((int) keep.size() < kDesyncKeep && std::find(keep.begin(), keep.end(), one.second) == keep.end()) {
+            keep.push_back(one.second);
+        }
+    }
+    for (const auto &[t, path] : files) {
+        if (std::find(keep.begin(), keep.end(), t) == keep.end() && fs::remove(path, error)) {
+            removed++;
+        }
+    }
+    for (const fs::directory_entry &entry : fs::directory_iterator(PathsSaveRoot(), error)) {
+        if (!DesyncTickOf(entry.path(), job.own).empty() && fs::remove(entry.path(), error)) {
+            removed++;
+        }
+    }
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count();
+    std::string  kept; // (the ticks of this copy's files in the folder now, the game's first first)
+
+    for (const std::string &t : keep) {
+        if (std::any_of(ticks.begin(), ticks.end(), [&](const auto &one) { return one.second == t; })) {
+            kept += " " + t;
+        }
+    }
+    std::fprintf(stderr, "netplay: desync files of tick %lld: %d written to %s in %.1f ms, %d old removed; this copy's kept (its last %d):%s\n",
+                 (long long) job.frame, written, folder.string().c_str(), ms, removed, kDesyncKeep, kept.c_str());
+}
+
+void DesyncWriterMain() {
+    for (;;) {
+        DesyncFiles job;
+        {
+            std::unique_lock<std::mutex> hold(g_desync_writer.lock);
+
+            g_desync_writer.wake.wait(hold, [] { return g_desync_writer.stop || !g_desync_writer.jobs.empty(); });
+            if (g_desync_writer.jobs.empty()) {
+                return; // (stopped, everything written)
+            }
+            job = std::move(g_desync_writer.jobs.front());
+            g_desync_writer.jobs.pop_front();
+        }
+        WriteDesyncFiles(job);
+    }
+}
+
+// The frame that finds a desync (or hears of one): copies of the three to the writer, no file work. (Twin: written here, as before.)
+void DumpDesyncFiles(std::int64_t frame, const std::vector<unsigned char> &status, const std::string &floor, const std::vector<unsigned char> &save) {
+    const auto  began = std::chrono::steady_clock::now();
+    DesyncFiles job;
+    const bool  inline_writes = NetplayMutated("desync_files_inline");
+
+    std::snprintf(job.own, sizeof job.own, "-p%d-", g_link.player.n());
+    job.frame = frame;
+    job.status = status;
+    job.floor = floor;
+    job.save = save;
+    if (inline_writes) {
+        WriteDesyncFiles(job);
+    } else {
+        std::lock_guard<std::mutex> hold(g_desync_writer.lock);
+
+        if (g_desync_writer.stop) {
+            return; // (past netplay's exit)
+        }
+        g_desync_writer.jobs.push_back(std::move(job));
+        if (!g_desync_writer.thread.joinable()) {
+            g_desync_writer.thread = std::thread(DesyncWriterMain);
+        }
+        g_desync_writer.wake.notify_one();
+    }
+    std::fprintf(stderr, "netplay: desync files of tick %lld: %s at link tick %lld, the game thread's part %.2f ms\n", (long long) frame,
+                 inline_writes ? "written on the game thread (desync_files_inline)" : "handed to their writer", (long long) g_link.tick,
+                 std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count());
 }
 } // namespace
 namespace netplay_internal {
+
+// coop-desyncfiles: netplay's exit (NetplayStopThreads): the desync file writer writes what it holds, stops and is joined; true if it ran.
+bool DesyncFilesStop() {
+    {
+        std::lock_guard<std::mutex> hold(g_desync_writer.lock);
+
+        g_desync_writer.stop = true;
+    }
+    g_desync_writer.wake.notify_one();
+    if (!g_desync_writer.thread.joinable()) {
+        return false;
+    }
+    g_desync_writer.thread.join();
+    return true;
+}
 
 // coop-menulocal: the latest frame whose checksums met (DC_COOP_MENUPRESS_EXIT_CLOSED=compare waits for one past the close).
 std::int64_t g_test_compared = -1;
@@ -878,9 +1029,7 @@ void SayPartsAt(int i, std::int64_t frame) {
                      (long long) frame, m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], m[9], m[10], m[11], m[12], m[13], m[14], m[15], c[0],
                      c[1], c[2], c[3], c[4], c[5]);
     }
-    DumpStatus(frame, g_status_at[i]);
-    DumpFloor(frame, g_floor_at[i]);
-    DumpSave(frame, g_save_at[i]);
+    DumpDesyncFiles(frame, g_status_at[i], g_floor_at[i], g_save_at[i]);
 }
 
 // coop-sixdesync (test_sixperf back_to_town_with_six, 12-04: OUT OF SYNC on player 2's copy at 120 and on the host's at 180, each copy's

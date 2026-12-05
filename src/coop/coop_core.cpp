@@ -3341,8 +3341,14 @@ void CoopTestDesyncKnock() {
     }
     const bool      after_three = desync_at[0] == '+' || desync_at[0] == '^';
     const long long three = !after_three ? 0 : (long long) (desync_at[0] == '^' ? NetplayTestCopiesBack(3) : NetplayTestCopiesFrom(3));
-    const long long at = std::atoll(desync_at + (after_three ? 1 : 0)) + three;
+    long long at = std::atoll(desync_at + (after_three ? 1 : 0)) + three;
 
+    // (=N,N2,...: a knock at each, desyncs in a row: coop-desyncfiles' row of the last few kept)
+    for (const char *next = std::strchr(desync_at, ','); !after_three && next != nullptr; next = std::strchr(next + 1, ',')) {
+        if (std::atoll(next + 1) == (long long) NetplayLinkTick()) {
+            at = std::atoll(next + 1);
+        }
+    }
     if ((!after_three || three >= 0) && (long long) NetplayLinkTick() == at && knocked != at) {
         knocked = at;
         PortRandSetState(PortRandState() ^ 0x5a5a5a5au);
