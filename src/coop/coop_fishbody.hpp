@@ -38,6 +38,8 @@ struct Numbers {
     float floor;            // the lowest foot joint against where it rests (negative: into the ground)
     float bend[4], bend_toan[4]; // right elbow, left elbow, right knee, left knee
     float arm_scale, leg_scale;
+    float left_in, right_in; // coop-gorofish: how deep each forearm's line goes inside the torso (negative: outside it); -9: no torso read
+    float left_holds;        // and how much the left arm placed on the rod is taken (0: let go, out of the torso)
 };
 
 // Where the rod is while the member holds it, in the world. It hangs on the drawn body's right hand: its line runs through the

@@ -49,6 +49,10 @@ struct Role {
 // (the tables' rows, by number)
 enum : int {
     kCentre = 0,
+    kHips = 2,
+    kSpine = 3,
+    kNeck = 4,
+    kHead = 5,
     kLeftArm = 7,
     kLeftFore = 8,
     kLeftHand = 9,
@@ -413,6 +417,90 @@ float HeldOn(float far) {
     return std::min(1.0f, std::max(0.0f, (kLeftFar - far) / (kLeftFar - kLeftNear)));
 }
 
+// A turn as a quaternion (x, y, z, w) and back: square roots only.
+struct Q4 {
+    float x, y, z, w;
+};
+
+Q4 QuatOf(const M3 &turn) {
+    const M3   a = Ortho(turn);
+    const auto &m = a.m;
+    const float t = m[0][0] + m[1][1] + m[2][2];
+
+    if (t > 0.0f) {
+        const float r = std::sqrt(1.0f + t);
+
+        return {(m[2][1] - m[1][2]) / (2 * r), (m[0][2] - m[2][0]) / (2 * r), (m[1][0] - m[0][1]) / (2 * r), 0.5f * r};
+    }
+    if (m[0][0] >= m[1][1] && m[0][0] >= m[2][2]) {
+        const float r = std::sqrt(1.0f + m[0][0] - m[1][1] - m[2][2]);
+
+        return {0.5f * r, (m[0][1] + m[1][0]) / (2 * r), (m[0][2] + m[2][0]) / (2 * r), (m[2][1] - m[1][2]) / (2 * r)};
+    }
+    if (m[1][1] >= m[2][2]) {
+        const float r = std::sqrt(1.0f + m[1][1] - m[0][0] - m[2][2]);
+
+        return {(m[0][1] + m[1][0]) / (2 * r), 0.5f * r, (m[1][2] + m[2][1]) / (2 * r), (m[0][2] - m[2][0]) / (2 * r)};
+    }
+    const float r = std::sqrt(1.0f + m[2][2] - m[0][0] - m[1][1]);
+
+    return {(m[0][2] + m[2][0]) / (2 * r), (m[1][2] + m[2][1]) / (2 * r), 0.5f * r, (m[1][0] - m[0][1]) / (2 * r)};
+}
+
+M3 TurnOf(const Q4 &q) {
+    const float x = q.x, y = q.y, z = q.z, w = q.w;
+
+    return {{{1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)},
+             {2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)},
+             {2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)}}};
+}
+
+// t of a turn, from none: the quaternion's straight blend from no turn, made unit (never the long way round; no trigonometry).
+M3 Part(const M3 &turn, float t) {
+    if (t <= 0.0f) {
+        return {{{1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 1.0f}}};
+    }
+    if (t >= 1.0f) {
+        return Ortho(turn);
+    }
+    Q4 q = QuatOf(turn);
+
+    if (q.w < 0.0f) {
+        q = {-q.x, -q.y, -q.z, -q.w};
+    }
+    Q4          b = {q.x * t, q.y * t, q.z * t, 1.0f + (q.w - 1.0f) * t};
+    const float n = std::sqrt(b.x * b.x + b.y * b.y + b.z * b.z + b.w * b.w);
+
+    b = {b.x / n, b.y / n, b.z / n, b.w / n};
+    return TurnOf(b);
+}
+
+// coop-gorofish (Jep's v0.3 playtest 12-05, Goro: "when goro is fishing his arm is going through his body"). The retarget had no body
+// volume: the left arm reaching the rod in the right hand (coop-fishline) crossed the torso (its forearm's line up to 2.89 inside
+// Goro's, 2.35 Osmond's, 2.13 Xiao's, 1.78 Ungaga's, 1.11 Ruby's; Toan's own never: 0.19 outside at the nearest). The torso: the
+// model's skin mesh (its "skin" frame's MDT) at rest, the vertices whose nearest bone is none of the arms', legs' or the head's and
+// that lie within the shoulders' width (kTorsoWide of it), from the spine joint in the model's axes. Its shape: kTorsoBands heights
+// from the hips joint to the neck joint, each centred on the line between them, kTorsoSectors directions round it, each the furthest
+// vertex out that way within a band's step and half a sector (a direction short of half the band's furthest: its mirror's across the
+// body, then its nearest full neighbours' between: the hanging arms take the vertices beside the torso at rest, a cape's wearer has no
+// back in the skin). A point's depth: the shape's reach that way at its height (straight lines between bands and directions) less
+// how far out it lies, and beyond the shape's top or bottom, less how far too: no step anywhere. debug\tools\anim\fishbody.py has the
+// same sums (TORSO_BANDS ... CLEAR) and check.py holds every member's every half frame to them (lin).
+constexpr int   kTorsoBands = 8, kTorsoSectors = 16;
+constexpr float kTorsoWide = 1.1f;
+constexpr float kSectorCos = 0.980785f; // (half a sector: 11.25 degrees)
+constexpr float kSector[kTorsoSectors][2] = {{1.0f, 0.0f},        {0.92388f, 0.382683f},   {0.707107f, 0.707107f},   {0.382683f, 0.92388f},
+                                             {0.0f, 1.0f},        {-0.382683f, 0.92388f},  {-0.707107f, 0.707107f},  {-0.92388f, 0.382683f},
+                                             {-1.0f, 0.0f},       {-0.92388f, -0.382683f}, {-0.707107f, -0.707107f}, {-0.382683f, -0.92388f},
+                                             {0.0f, -1.0f},       {0.382683f, -0.92388f},  {0.707107f, -0.707107f},  {0.92388f, -0.382683f}};
+// The left arm: Toan's turns swung out from the shoulder by part of kSwing (45 degrees about the line forward and up, the model's axes
+// at rest: an arm down swings out to the left and forward, one across the belly out and up off it; about the forward line alone or
+// the up line alone Goro's forearm stayed 0.72 and 0.35 inside), as far as its forearm is in the torso; then the arm placed on the
+// rod over it, as far as Toan's hand holds the rod and that arm's forearm is clear: kClear outside the torso or more: whole; at its
+// outline (kClearNone): none (let go: Jep 12-05 picked the rod one-handed where both hands can't hold it clear of the body).
+const M3        kSwing = {{{0.707107f, -0.5f, 0.5f}, {0.5f, 0.853553f, 0.146447f}, {-0.5f, 0.146447f, 0.853553f}}};
+constexpr float kClearNone = 0.0f, kClear = 0.6f;
+
 // ---- a model as its pack has it: the frames' names, parents and rest places
 struct Bone {
     char name[32];
@@ -441,6 +529,10 @@ struct Rig {
     int               lgrip = -1, hook = -1, flt = -1;              // Toan's fishing model: his left hand's item point, the hook, the float
     bool              hovers = false;                               // and whether it hovers (no foot planted, its centre lifted)
     float             lift = 0.0f;                                  // (how high: its own idle's centre over its rest)
+    bool              torso = false;                                // coop-gorofish: a member's torso's shape (kTorsoBands), read
+    float             torso_low = 0.0f, torso_step = 1.0f;          // its lowest band's height and the step between bands, from the spine joint
+    float             torso_cx[kTorsoBands] = {}, torso_cz[kTorsoBands] = {};
+    float             torso_reach[kTorsoBands][kTorsoSectors] = {};
 };
 
 int Find(const Rig &rig, const char *name) {
@@ -643,6 +735,128 @@ bool LeftHoldOffset(const Rig &rig, const char *grip, V3 &out) {
     return true;
 }
 
+// coop-gorofish: the torso's shape from the model's skin mesh (see kTorsoBands). False (no shape: nothing is kept out of it) when the
+// model has no skin mesh or too little of one.
+bool ReadTorso(Rig &rig, const u_char *mds, int mds_size, int first) {
+    const int count = (int) rig.bones.size();
+    int       skin = -1;
+
+    for (int i = 0; i < count && skin < 0; i++) {
+        skin = rig.bones[i].mesh && std::strcmp(rig.bones[i].name, "skin") == 0 ? i : -1;
+    }
+    const int mdt = skin >= 0 ? LittleInt(mds + first + skin * 112 + 40) : -1;
+
+    if (mdt <= 0 || mdt + 20 > mds_size) {
+        return false;
+    }
+    const int vertices = LittleInt(mds + mdt + 12), offset = LittleInt(mds + mdt + 16);
+
+    if (vertices <= 0 || offset <= 0 || mdt + offset + 16 * vertices > mds_size) {
+        return false;
+    }
+    // (the limbs: the arms', legs' and the head's bones and every bone under them; a frame's parent comes before it)
+    std::vector<char> limb(count, 0);
+
+    for (int role : {kRightArm, kLeftArm, kRightThigh, kLeftThigh, kHead}) {
+        limb[rig.of[role]] = 1;
+    }
+    for (int i = 0; i < count; i++) {
+        limb[i] = limb[i] || (rig.bones[i].parent >= 0 && limb[rig.bones[i].parent]);
+    }
+    const float wide = std::max(std::fabs(rig.rest_pos[rig.of[kRightArm]].v[0]), std::fabs(rig.rest_pos[rig.of[kLeftArm]].v[0])) * kTorsoWide;
+    const V3    spine = rig.rest_pos[rig.of[kSpine]];
+    const V3    hips = Sub(rig.rest_pos[rig.of[kHips]], spine), neck = Sub(rig.rest_pos[rig.of[kNeck]], spine);
+    const M3   &skin_turn = rig.rest_rot[skin];
+    const V3   &skin_at = rig.rest_pos[skin];
+    std::vector<V3> pts;
+
+    for (int k = 0; k < vertices; k++) {
+        V3 local;
+
+        std::memcpy(local.v, mds + mdt + offset + 16 * k, sizeof local.v);
+        const V3 v = Add(Apply(skin_turn, local), skin_at);
+        float    best = 1.0e30f;
+        int      owner = -1;
+
+        // (its nearest bone at rest: the segment from each frame to each of its children)
+        for (int c = 0; c < count; c++) {
+            const int p = rig.bones[c].parent;
+
+            if (p < 0) {
+                continue;
+            }
+            const V3    ab = Sub(rig.rest_pos[c], rig.rest_pos[p]);
+            const float n = Dot(ab, ab);
+            const float t = n == 0.0f ? 0.0f : std::max(0.0f, std::min(1.0f, Dot(Sub(v, rig.rest_pos[p]), ab) / n));
+            const float off = Length(Sub(v, Add(rig.rest_pos[p], Scale(ab, t))));
+
+            if (off < best) {
+                best = off;
+                owner = p;
+            }
+        }
+        if (owner >= 0 && !limb[owner] && std::fabs(v.v[0]) <= wide) {
+            pts.push_back(Sub(v, spine));
+        }
+    }
+    if (pts.size() < 8 || neck.v[1] <= hips.v[1]) {
+        return false;
+    }
+    rig.torso_low = hips.v[1];
+    rig.torso_step = (neck.v[1] - hips.v[1]) / (kTorsoBands - 1);
+    for (int b = 0; b < kTorsoBands; b++) {
+        const float h = rig.torso_low + rig.torso_step * b, t = (float) b / (kTorsoBands - 1);
+        const float cx = hips.v[0] + (neck.v[0] - hips.v[0]) * t, cz = hips.v[2] + (neck.v[2] - hips.v[2]) * t;
+        bool        any = false;
+        float       row[kTorsoSectors] = {};
+
+        for (const V3 &p : pts) {
+            any = any || std::fabs(p.v[1] - h) <= rig.torso_step;
+        }
+        for (const V3 &p : pts) {
+            if (any && std::fabs(p.v[1] - h) > rig.torso_step) {
+                continue;
+            }
+            const float x = p.v[0] - cx, z = p.v[2] - cz, r = std::sqrt(x * x + z * z);
+
+            for (int k = 0; r > 0.0f && k < kTorsoSectors; k++) {
+                if (x * kSector[k][0] + z * kSector[k][1] >= r * kSectorCos) {
+                    row[k] = std::max(row[k], r);
+                }
+            }
+        }
+        const float most = *std::max_element(row, row + kTorsoSectors);
+        float       mirrored[kTorsoSectors], filled[kTorsoSectors];
+
+        for (int k = 0; k < kTorsoSectors; k++) {
+            mirrored[k] = std::max(row[k], row[(kTorsoSectors / 2 - k + kTorsoSectors) % kTorsoSectors]);
+        }
+        for (int k = 0; k < kTorsoSectors; k++) {
+            filled[k] = mirrored[k];
+            if (mirrored[k] >= 0.5f * most) {
+                continue;
+            }
+            int back = -1, ahead = -1;
+
+            for (int d = 1; d < kTorsoSectors && back < 0; d++) {
+                back = mirrored[(k - d + kTorsoSectors) % kTorsoSectors] >= 0.5f * most ? d : -1;
+            }
+            for (int d = 1; d < kTorsoSectors && ahead < 0; d++) {
+                ahead = mirrored[(k + d) % kTorsoSectors] >= 0.5f * most ? d : -1;
+            }
+            if (back > 0 && ahead > 0) {
+                const float from = mirrored[(k - back + kTorsoSectors) % kTorsoSectors], to = mirrored[(k + ahead) % kTorsoSectors];
+
+                filled[k] = from + (to - from) * back / (float) (back + ahead);
+            }
+        }
+        rig.torso_cx[b] = cx;
+        rig.torso_cz[b] = cz;
+        std::copy(filled, filled + kTorsoSectors, rig.torso_reach[b]);
+    }
+    return true;
+}
+
 bool ReadRig(Rig &rig, const char *path, const Role *map, bool hovers, const u_char **pack = nullptr, int *pack_size = nullptr) {
     COOP_LOCAL_FN(cache) static u_char *buffer = nullptr; // (kept for the run, as the bodies' pack buffers are)
 
@@ -745,6 +959,7 @@ bool ReadRig(Rig &rig, const char *path, const Role *map, bool hovers, const u_c
     if (pack_size != nullptr) {
         *pack_size = size;
     }
+    rig.torso = map != kToan && ReadTorso(rig, mds, mds_size, first); // coop-gorofish (a member's own model)
     rig.leg = rig.rest_pos[rig.of[kRightThigh]].v[1] - rig.rest_pos[rig.of[kRightFoot]].v[1];
     rig.arm = Length(Sub(rig.rest_pos[rig.of[kRightFore]], rig.rest_pos[rig.of[kRightArm]])) +
               Length(Sub(rig.rest_pos[rig.of[kRightHand]], rig.rest_pos[rig.of[kRightFore]]));
@@ -849,6 +1064,60 @@ struct Solved {
 };
 Solved g_solved[6];
 COOP_LOCAL(g_solved, "this copy's fishing bodies' models and their solves (presentation)");
+
+// coop-gorofish: the deepest of a forearm's elbow, middle and wrist inside the torso (negative: outside it by that much), the pose
+// out's (the model's space); -9 when the model has no torso's shape.
+float ForearmDepth(const Rig &d, const Solved &out, int fore) {
+    if (!d.torso) {
+        return -9.0f;
+    }
+    const int sp = d.of[kSpine];
+    const M3  into = Mul(Ortho(d.rest_rot[sp]), Transpose(Ortho(out.world_rot[sp]))); // (posed, carried back to rest by the spine's turn)
+    const V3  elbow = out.world_pos[d.of[fore]], wrist = out.world_pos[d.of[fore + 1]];
+    const V3  points[3] = {elbow, Scale(Add(elbow, wrist), 0.5f), wrist};
+    float     deepest = -9.0f;
+
+    for (const V3 &q : points) {
+        const V3 l = Apply(into, Sub(q, out.world_pos[sp]));
+        float    f = (l.v[1] - d.torso_low) / d.torso_step, beyond = 0.0f;
+
+        if (f < 0.0f) {
+            beyond = -f * d.torso_step;
+            f = 0.0f;
+        } else if (f > kTorsoBands - 1) {
+            beyond = (f - (kTorsoBands - 1)) * d.torso_step;
+            f = (float) (kTorsoBands - 1);
+        }
+        const int   b = std::min((int) f, kTorsoBands - 2);
+        const float t = f - b;
+        const float dx = l.v[0] - (d.torso_cx[b] + (d.torso_cx[b + 1] - d.torso_cx[b]) * t);
+        const float dz = l.v[2] - (d.torso_cz[b] + (d.torso_cz[b + 1] - d.torso_cz[b]) * t);
+        const float r = std::sqrt(dx * dx + dz * dz);
+        float       reach = 0.0f;
+
+        if (r <= 1.0e-6f) {
+            for (int k = 0; k < kTorsoSectors; k++) {
+                reach += (d.torso_reach[b][k] + (d.torso_reach[b + 1][k] - d.torso_reach[b][k]) * t) / kTorsoSectors;
+            }
+        } else {
+            const float ux = dx / r, uz = dz / r;
+            const auto  facing = [&](int k) { return kSector[k][0] * ux + kSector[k][1] * uz; };
+            int         k = 0;
+
+            for (int i = 1; i < kTorsoSectors; i++) {
+                k = facing(i) > facing(k) ? i : k;
+            }
+            const int   next = (k + 1) % kTorsoSectors, before = (k - 1 + kTorsoSectors) % kTorsoSectors;
+            const int   k2 = facing(next) > facing(before) ? next : before;
+            const float off = std::min(1.0f, std::fabs(kSector[k][0] * uz - kSector[k][1] * ux) / 0.382683f); // (toward k2: the sine's share)
+            const auto  at = [&](int band) { return d.torso_reach[band][k] + (d.torso_reach[band][k2] - d.torso_reach[band][k]) * off; };
+
+            reach = at(b) + (at(b + 1) - at(b)) * t;
+        }
+        deepest = std::max(deepest, reach - r - beyond);
+    }
+    return deepest;
+}
 
 // Limbs whose end is placed: their bones' turns in the model's space.
 struct Placed {
@@ -1470,6 +1739,8 @@ bool Solve(CCharacter *fisher, int member, Rod *rod_out, Numbers *numbers) {
     // is against his rod, on theirs (the same turn: theirs is his moved to their hand). Out of the arm's reach (Goro's short arms), the
     // place slides down the rod toward the shoulder as far as the reach needs. The hand keeps Toan's turn. Then every bone again.
     // DC_COOP_MUTATE=fishbody_left_free (twin): the left arm takes Toan's turns alone, as before.
+    float left_holds = 1.0f; // (coop-gorofish: how much of the arm placed on the rod is taken)
+
     if (!Mutated("fishbody_left_free")) {
         M3 lw;
         V3 his_item;
@@ -1478,6 +1749,8 @@ bool Solve(CCharacter *fisher, int member, Rod *rod_out, Numbers *numbers) {
         his_item = Apply(into, Sub(his_item, root_pos));
         const float near = HeldOn(Length(Sub(his_item, grip_pos)));
         const int   wrist = d.of[kLeftHand];
+        const M3    plain_arm = out.world_rot[d.of[kLeftArm]], plain_fore = out.world_rot[d.of[kLeftFore]]; // (Toan's turns)
+        bool        reached = false;
 
         if (near > 0.0f) {
             const V3 wrist0 = out.world_pos[wrist];
@@ -1486,9 +1759,37 @@ bool Solve(CCharacter *fisher, int member, Rod *rod_out, Numbers *numbers) {
             V3       want = Add(his_item, Sub(root, grip_pos));
 
             want = Add(now, Scale(Sub(want, now), near));
-            if (ReachArm(d, out, kLeftArm, want, in_hand, axis, held)) {
+            reached = ReachArm(d, out, kLeftArm, want, in_hand, axis, held);
+        }
+        // coop-gorofish (see kSwing): the left arm kept out of the torso. DC_COOP_MUTATE=fishbody_arm_in_body (twin): placed on the rod
+        // wherever Toan's hand holds it, through the torso, as before.
+        if (d.torso && !Mutated("fishbody_arm_in_body")) {
+            const M3   held_arm = held.turn[kLeftArm], held_fore = held.turn[kLeftFore];
+            const auto clear = [&](const M3 &arm_turn, const M3 &fore_turn) {
+                held.turn[kLeftArm] = arm_turn;
+                held.turn[kLeftFore] = fore_turn;
+                held.on[kLeftArm] = held.on[kLeftFore] = true;
                 pose_bones();
+                return std::min(1.0f, std::max(0.0f, (-ForearmDepth(d, out, kLeftFore) - kClearNone) / (kClear - kClearNone)));
+            };
+            const float own = clear(plain_arm, plain_fore);
+            const float weight = reached ? clear(held_arm, held_fore) * near : 0.0f;
+            const int   sp = d.of[kSpine];
+            const M3    carry = Mul(Ortho(out.world_rot[sp]), Transpose(Ortho(d.rest_rot[sp]))); // (from rest, by the spine's turn)
+            const M3    swing = Part(Mul(carry, Mul(kSwing, Transpose(carry))), 1.0f - own);
+            M3          arm_turn = Mul(swing, plain_arm), fore_turn = Mul(swing, plain_fore);
+
+            if (weight > 0.0f) {
+                arm_turn = Mul(Part(Mul(held_arm, Transpose(arm_turn)), weight), arm_turn);
+                fore_turn = Mul(Part(Mul(held_fore, Transpose(fore_turn)), weight), fore_turn);
             }
+            left_holds = reached ? weight / near : 0.0f;
+            held.turn[kLeftArm] = arm_turn;
+            held.turn[kLeftFore] = fore_turn;
+            held.on[kLeftArm] = held.on[kLeftFore] = true;
+            pose_bones();
+        } else if (reached) {
+            pose_bones();
         }
     }
     const V3 at_left = out.world_pos[d.of[kLeftHand]];
@@ -1584,6 +1885,9 @@ bool Solve(CCharacter *fisher, int member, Rod *rod_out, Numbers *numbers) {
         }
         n.arm_scale = arm_scale;
         n.leg_scale = leg_scale;
+        n.left_in = ForearmDepth(d, out, kLeftFore);
+        n.right_in = ForearmDepth(d, out, kRightFore);
+        n.left_holds = left_holds;
     }
     return true;
 }

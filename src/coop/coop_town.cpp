@@ -1999,6 +1999,8 @@ void EdInDoorsLog(); // coop-p2doors
 
 void CoopDoorBodyFollow(dc::game::CCharacter *body, bool step = true); // coop-dooranim (by GameBodyDraw)
 
+static bool FishBodyIs(dc::game::CCharacter *body); // coop-gorofish (below, outside coop: EventFollow reads it)
+
 namespace coop {
 namespace {
 
@@ -2803,7 +2805,9 @@ static void EventFollow(CCharacter *body, float *pos, int &motion_now) {
     body->Step();
     CoopDoorBodyFollow(body); // coop-dooranim
     body->ShadowStep();
-    body->ClothStep(0);
+    if (!FishBodyIs(body)) { // coop-gorofish: a fisher's own body's cloth steps in the fishing pose (FishBodiesClothStep)
+        body->ClothStep(0);
+    }
 }
 
 // coop-cavewalk (Jep's 2026-11-16 playtest, 0.1.6: "When P2 enters the cave from Norune as Xiao, Xiao just stands still instead of
@@ -10897,7 +10901,6 @@ void CoopTownFishingModeStep() {
     if (!Mutated("fishpools_not_while_fishing")) {
         coop::FishPoolsStep();
     }
-    FishBodiesClothStep(); // coop-gorofish: after the fishing's step
 }
 
 // coop-samerules test trace (DC_COOP_TEST_TOWN_TRACE=1; review-1123-fold-fable: "a per-tick TownTrace(player) of one format"): once a town
@@ -10974,7 +10977,6 @@ void TownMemberForTest() {
 
 void CoopTownStep() {
     struct TraceAfter { ~TraceAfter() { TownTraceAll(); } } trace_after; // coop-samerules (every way out of the step)
-    struct FishClothAfter { ~FishClothAfter() { FishBodiesClothStep(); } } fish_cloth_after; // coop-gorofish (every way out, after the fishers' steps)
     BodiesGroundLightAtEnd lit; // coop-bodylight
     TownMemberForTest(); // coop-v03pt2-g1b (tests)
     coop::animload::Step(); // anim-next: a dev motion file on the own body (DC_COOP_ANIM_LOAD; off: nothing)
@@ -12981,7 +12983,7 @@ void GameBodyStep() {
 
     CoopDoorBodyFollow(body.set.body); // coop-dooranim
     body.set.body->ShadowStep();
-    if (!FishBodyShown(0) || Mutated("fishcloth_unposed")) { // coop-gorofish: a fisher's cloth steps in his fishing pose (FishBodiesClothStep)
+    if (!FishBodyIs(body.set.body)) { // coop-gorofish: a fisher's cloth steps in his fishing pose (FishBodiesClothStep)
         body.set.body->ClothStep(0);
     }
     DrawRngLeave();
@@ -13370,21 +13372,47 @@ static void FishPropsEnd(int k) {
 static unsigned long g_fish_misses_before = 0;
 COOP_LOCAL(g_fish_misses_before, "this copy's drawing: what it drew and how (presentation)");
 
-static void FishBodyPose(int k, CCharacter *fisher, CCharacter *model) {
+// coop-gorofish: whether player k's fishing body has been drawn since it was last shown, and its cloth stepped in the fishing pose after that
+// (FishBodiesClothStep). A step before the first draw counts for nothing: on the tick a fishing starts, the fishing model is not posed yet
+// (the line's own trap, coop-fishline), so the pose solved from it is not the one drawn (Ungaga's cape 4.7 off her first drawn frame).
+static bool g_fish_cloth_drawn[kMaxPlayers] = {}, g_fish_cloth_stepped[kMaxPlayers] = {};
+COOP_LOCAL(g_fish_cloth_drawn, "this copy's drawing: what it drew and how (presentation)");
+COOP_LOCAL(g_fish_cloth_stepped, "this copy's drawing: what it drew and how (presentation)");
+
+static void FishBodyPose(int k, CCharacter *fisher, CCharacter *model, bool draw = true) {
     g_fish_misses_before = dc::render::PortTextureMisses();
     if (coop::fishbody::Solve(fisher, FishMember(k), nullptr, nullptr)) {
         coop::fishbody::Pose(model, FishMember(k));
+        // coop-gorofish: drawn before its cloth has stepped in the pose (the frame the body comes in: its cape still where it hung
+        // before, 4.7 off Ungaga's drawn body): the cloth set at rest on the posed body (its own reset), stepped from there.
+        if (draw && !g_fish_cloth_stepped[k] && !Mutated("fishcloth_unposed")) {
+            model->ClothStep(-1);
+        }
+        g_fish_cloth_drawn[k] = g_fish_cloth_drawn[k] || draw;
     }
 }
 
 // coop-gorofish (Jep's v0.3 playtest 12-05, player 1 as Goro: "his cloak also detaches from his body while he's walking, and loses physics
 // entirely when he casts the rod"). A fisher's own body is drawn in the fishing model's pose, put on its frames around its draw alone
 // (FishBodyPose), but its cloth (Goro's cape, Ungaga's) steps against the frames as they stand at its step: player 1's against his own
-// walk (GameBodyStep: keyCtrl's stand or walk), so the cape hung from a skeleton the draw never shows and swung with none of the rod's walk
-// or the cast; players 2-6's fishing body was never cloth-stepped (its cape stood where the body loaded). Now once a town tick, after the
-// fishers' steps (CoopTownStep's end, retail's fishing mode's step), every fisher's own body stands where the fisher does (as its draw
-// places it), takes the pose, its cloth steps against it and its frames get their own back (the draw poses it again). Presentation only.
-// DC_COOP_MUTATE=fishcloth_unposed (twin): as before.
+// walk (GameBodyStep: keyCtrl's stand or walk) or, through a town event (his fishing's own, together), his event walk (EventFollow), so the
+// cape hung from a skeleton the draw never shows and swung with none of the rod's walk or the cast; players 2-6's fishing body was never
+// cloth-stepped (its cape stood where the body loaded). Now once a town tick, whatever its mode, after its step (CoopTownStepAside, the
+// editloop's last call: the first cut stepped at CoopTownStep's end, which a town event's tick never reaches: Goro's cape stayed 0.3-0.6
+// off from his rod walk to his bait), every fisher's own body stands where the fisher does (as its draw places it), takes the pose, its
+// cloth steps against it and its frames get their own back (the draw poses it again); no other step steps its cloth (FishBodyIs).
+// Presentation only. DC_COOP_MUTATE=fishcloth_unposed (twin): as before.
+
+// Whether body is a fisher's own body drawn in the fishing pose now: its cloth steps there alone (not twin fishcloth_unposed).
+static bool FishBodyIs(CCharacter *body) {
+    for (int k = 0; k < kMaxPlayers && body != nullptr && !Mutated("fishcloth_unposed"); k++) {
+        if (g_town_body[k].set.body == body && FishBodyShown(k)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static void FishBodiesClothStep() {
     if (Mutated("fishcloth_unposed")) {
         return;
@@ -13393,6 +13421,8 @@ static void FishBodiesClothStep() {
         CCharacter *fisher = FishFisher(k);
         CCharacter *own = FishBodyShown(k) ? g_town_body[k].set.body : nullptr;
 
+        g_fish_cloth_drawn[k] = g_fish_cloth_drawn[k] && own != nullptr;
+        g_fish_cloth_stepped[k] = g_fish_cloth_stepped[k] && own != nullptr;
         if (own == nullptr || fisher == nullptr || fisher->frame == nullptr) {
             continue;
         }
@@ -13410,8 +13440,9 @@ static void FishBodiesClothStep() {
         own->SetPosition(at);
         own->SetRotation(turn[0], turn[1], turn[2]);
         DrawRngEnter(); // (drawing only)
-        FishBodyPose(k, fisher, own);
+        FishBodyPose(k, fisher, own, false);
         own->ClothStep(0);
+        g_fish_cloth_stepped[k] = g_fish_cloth_drawn[k];
         coop::fishbody::PoseEnd(own);
         DrawRngLeave();
     }
@@ -13487,6 +13518,26 @@ static void FishBodyDrawn(int k, CCharacter *fisher, CCharacter *model) {
                          coop::LinkPlayer().n(), FisherNumber(k), member, pose_off, rod_off, pixels, in_hand[0], in_hand[1], in_hand[2], drawn.toan_count, drawn.toan_parts, own_count,
                          dc::render::PortTextureMisses() - g_fish_misses_before, seen.own > 1 ? seen.weapon - seen.weapon_then : 0, seen_toan, seen_here ? 1 : 0,
                          across(at_hand), down(at_hand), fisher->motion_no, fisher->motion_type.state.time, (long long) NetplayLinkTick());
+            // coop-gorofish (stills for a look, tests only): DC_COOP_TEST_FISHBODY_SHOT=DIR writes this copy's frame once a fisher has
+            // stood holding the rod (motion 0) 40 drawn frames in a row, on that fisher's own copy, to DIR/fishhold-member<M>-player<P>.png.
+            if (static const char *const shot = TestEnv("DC_COOP_TEST_FISHBODY_SHOT"); shot != nullptr) {
+                COOP_LOCAL_FN(test) static int  held_frames[kMaxPlayers] = {};
+                COOP_LOCAL_FN(test) static bool taken[kMaxPlayers] = {};
+
+                held_frames[k] = fisher->motion_no == 0 ? held_frames[k] + 1 : 0;
+                if (!taken[k] && held_frames[k] == 40 && FisherNumber(k) - 1 == (coop::OwnPlayer().has() ? coop::OwnPlayer().get().slot() : 0)) { // (its own copy's camera; the host's has none)
+                    char path[512];
+
+                    taken[k] = true;
+                    std::snprintf(path, sizeof path, "%s/fishhold-member%d-player%d.png", shot, member, FisherNumber(k));
+                    NetplayTestShotTo(path);
+                    std::fprintf(stderr, "coop-fisharm: test: the hold's frame to %s\n", path);
+                }
+            }
+            // coop-gorofish: each forearm's line against the drawn member's torso (negative: outside it) and how much of the left arm
+            // placed on the rod is taken (0: let go), the solve's numbers for the frame drawn.
+            std::fprintf(stderr, "coop-fisharm: test: draws player %d as member %d: left forearm %.3f in the torso, right %.3f, left hand on the rod %.2f, motion %d time %.3f at link tick %lld\n",
+                         FisherNumber(k), member, n.left_in, n.right_in, n.left_holds, fisher->motion_no, fisher->motion_type.state.time, (long long) NetplayLinkTick());
             // coop-fishline (Jep's v0.3 playtest: "the rod in the fishing animation has the string misaligned and the left hand not
             // aligned", Ruby): where the line is tied on (rod_top; its first point beside: retail's passes pull it toward the next) against the drawn rod's tip, in the
             // world and on the screen; the drawn left hand's holding point against the drawn rod's line, and the solve's left wrist
@@ -13572,9 +13623,8 @@ static void FishBodyDrawn(int k, CCharacter *fisher, CCharacter *model) {
             }
         }
         if (pieces > 0) {
-            std::fprintf(stderr, "coop-fishcloth: test: p%d draws player %d as member %d: %d cloth, pinned rows %.4f at most off the drawn body, motion %d time %.3f at link tick %lld
-",
-                         coop::LinkPlayer().n(), FisherNumber(k), FishMember(k), pieces, most, fisher->motion_no, fisher->motion_type.state.time, (long long) NetplayLinkTick());
+            std::fprintf(stderr, "coop-fishcloth: test: this copy draws player %d as member %d: %d cloth, pinned rows %.4f at most off the drawn body, motion %d time %.3f at link tick %lld\n",
+                         FisherNumber(k), FishMember(k), pieces, most, fisher->motion_no, fisher->motion_type.state.time, (long long) NetplayLinkTick());
         }
     }
     g_catch_drawn[k].on = false;
@@ -17284,6 +17334,7 @@ void CoopTownStepAside() {
     if (OwnPauseAndGeorama()) {
         ToanIdleInMenu();
     }
+    FishBodiesClothStep(); // coop-gorofish: every town tick, whatever its mode, after its step (the editloop's last call)
 }
 
 // coop-localfix (Jep, 2026-10-26: no menu blocks the other player; coop-stable1's -P1Busy menu found her Cross at a door
