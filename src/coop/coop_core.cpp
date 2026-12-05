@@ -514,7 +514,13 @@ static std::uint32_t BodySum(int slot) {
         sum.Add(shot.pos), sum.Add(shot.vector), sum.Add(shot.damage), sum.Add(shot.life);
     }
     sum.Add(b.down_left);
-    sum.Add(b.hand_motion), sum.Add(b.held_out), sum.Add(b.floor), sum.Add(b.load_floor), sum.Add(b.ex_chara), sum.Add(b.busy);
+    sum.Add(b.hand_motion), sum.Add(b.held_out), sum.Add(b.floor), sum.Add(b.load_floor), sum.Add(b.busy);
+    // coop-exchara: whose chest motions this copy's own CCharacter has loaded is this copy's alone (a body loaded again at an apply has
+    // none, LoadChestMotions loads them at its next opening), kept across a state set with the body's buffers: summed, a joiner's copy
+    // parted from the host's after anyone's chest. DC_COOP_MUTATE=ex_chara_shared (twin): summed and taken from the sender, as before.
+    if (Mutated("ex_chara_shared")) {
+        sum.Add(b.ex_chara);
+    }
     sum.Add(b.open_tick), sum.Add(b.open_box), sum.Add(b.open_item), sum.Add(b.open_volume), sum.Add(b.open_big), sum.Add(b.open_hold);
     sum.Add(b.open_buttons), sum.Add(b.open_message), sum.Add(b.key_item), sum.Add(b.key_stage), sum.Add(b.key_message);
     return sum.value;

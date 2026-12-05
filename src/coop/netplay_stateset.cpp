@@ -1737,12 +1737,15 @@ struct BodyBuffers {
     u_int         *pack, *ex_pack;
     u_char        *model, *ex_model;
     u_char        *arena_base, *arena_buffer; // (its model arena: a weapon's reload allocates there without a body's)
+    // coop-exchara: its chest motions (whose its CCharacter has, ex_chara) and their arena on ex_model, this copy's own heap
+    u_char        *ex_arena_base, *ex_arena_buffer;
+    int            ex_chara;
     int            weapon_mark;
     bool           weapon_loaded; // (with its pointer: round 3's rejoin crash drew a loaded weapon that was null here)
 };
 BodyBuffers BodyBuffersOf(const coop::Partner &body) {
-    return {body.chara, body.weapon, body.hand, body.tex_anime, body.pack, body.ex_pack, body.model, body.ex_model, body.arena.base, body.arena.buffer, body.weapon_mark,
-            body.weapon_loaded};
+    return {body.chara, body.weapon, body.hand, body.tex_anime, body.pack, body.ex_pack, body.model, body.ex_model, body.arena.base, body.arena.buffer, body.ex_arena.base,
+            body.ex_arena.buffer, body.ex_chara, body.weapon_mark, body.weapon_loaded};
 }
 void BodyBuffersPut(coop::Partner &body, const BodyBuffers &own) {
     body.chara = own.chara;
@@ -1755,6 +1758,11 @@ void BodyBuffersPut(coop::Partner &body, const BodyBuffers &own) {
     body.ex_model = own.ex_model;
     body.arena.base = own.arena_base;
     body.arena.buffer = own.arena_buffer;
+    if (!coop::Mutated("ex_chara_shared")) { // (coop-exchara's twin: the sender's, as before)
+        body.ex_arena.base = own.ex_arena_base;
+        body.ex_arena.buffer = own.ex_arena_buffer;
+        body.ex_chara = own.ex_chara;
+    }
     body.weapon_mark = own.weapon_mark;
     body.weapon_loaded = own.weapon_loaded && own.weapon != nullptr;
 }
