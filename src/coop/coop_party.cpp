@@ -2169,6 +2169,7 @@ void PartnerSnapshotApplied() {
     now.ex_model = fresh.ex_model;
     now.ex_arena = fresh.ex_arena;
     now.ex_chara = fresh.ex_chara; // (the chest motions went with the old model)
+    ArrivalSnapshotApplied();
 
     // coop-p1follows (w-town-apart -P1Follows, OUT OF SYNC at the merge's first checksum): the body goes on from the sender's
     // motion clock and facing. Restarted at its first frame, a swing under way at the take reached its blow (StepAttack: 0.4
@@ -3687,7 +3688,7 @@ namespace coop {
 // are kept; everything it was doing is forgotten: no member loaded (the next CoopStep loads it again,
 // beside the player), no pick (choice -1), nobody lying down or getting up, each stand-in's life full,
 // no swing, shot, chest opening or swap button held. The wheel closes with WheelResetForSession.
-void PartyResetForSession() {
+void PartyResetForSession(int slot_alone) {
     // coop-r3-resets (Jep 11-28, same rules): every body player's record, players 2-6, as a session starts (it reset player 2's alone: a
     // player 3 down as a session ended kept its down, its members' downs and its own record into the next, where its body's load took
     // them back up). Each keeps its own heap objects. DC_COOP_MUTATE=reset_two_only (twin): player 2's alone, as before.
@@ -3697,6 +3698,9 @@ void PartyResetForSession() {
     for (int player = Mutated("sum_blocks_kept") ? 2 : 1; player <= kMaxPlayers; player++) {
         if (player >= 3 && Mutated("reset_two_only")) {
             break;
+        }
+        if (slot_alone >= 0 && PlayerSlot(player) != slot_alone) {
+            continue; // (coop-rejoin: one gone player's alone, PlayerForget)
         }
         // coop-p2rot90: the game's player of this copy (a player 2-6 apart, or a group's leader) has no body record in play: its body is in
         // the globals, and a read of its record in its own scope is the scope lint's "resident's body" (an assertion in the rows; Jep's
@@ -3739,6 +3743,9 @@ void PartyResetForSession() {
 
         own = PlayerOwn{};
         own.choice = choice;
+    }
+    if (slot_alone >= 0) {
+        return;
     }
     SetPick(1, -1, MemberWhy::kNet); // coop-memberowner: no pick, through the members' writer (the host's follows with its state)
     std::printf("coop: party reset for the session\n");

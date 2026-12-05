@@ -249,6 +249,7 @@ void TownPlacePartner(const float *at);
 
 // Session reset (CoopResetForSession): nobody loaded; the next town tick loads the partner again.
 void TownResetForSession();
+void TownForget(coop::PlayerNum player); // (PlayerForget's)
 
 // towncrash: a floor's partner load writes its model over `model`, the arena the town body's model was loaded into too: the
 // town body is unloaded as retail unloads a character (CCharacter::Initialize), so no town step or draw walks its old frames.

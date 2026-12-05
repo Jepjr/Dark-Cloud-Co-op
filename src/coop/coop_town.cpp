@@ -2954,6 +2954,24 @@ void TownMergedIndoors() {
 
 static void CaveActsResetForSession(); // coop-escapecave (below, with the acts)
 
+// A player gone: its town record as a first-time joiner's (its model's buffers stay this copy's own).
+void TownForget(coop::PlayerNum player) {
+    Town &town = g_towns[player.slot()];
+    Town  fresh;
+
+    fresh.body = town.body;
+    fresh.anime = town.anime;
+    town = fresh;
+    g_fish_steps[player.slot()] = FishStepLast{};
+    g_event_cross_was[player.slot()] = false;
+    g_room_door_cross_was[player.slot()] = false;
+    // (its talk with a villager; a live event is the room's one script engine's, which ends it)
+    if (g_live_talker - 1 != player.slot()) {
+        g_room_events[player.slot()].on = false;
+        std::memset(static_cast<void *>(&g_talks[player.slot()]), 0, sizeof g_talks[0]);
+    }
+}
+
 void TownResetForSession() {
     TownScopeIf pair(TownBesidePlayer()); // (R3 S11 town: the town partner, the pair partner's body: it reloads on the next town tick)
     g_town_cam.ready = false;

@@ -185,6 +185,9 @@ void NetplayPeerGoneApart(coop::MaybePlayer player, const char *why) {
             coop::lobby::SeatFreed(player.n(), !quit, why);
         }
     }
+    if (player.joiner()) {
+        coop::PlayerForget(player.get()); // coop-rejoin
+    }
     SetPlayerNotice((int) LinkPeer().peer_hello.player, PeerName(LinkPeer().peer_hello) + " has left", kRowLeftGame);
     SplitPlayerGone(player.n(), why, LinkPeer().peer_left); // coop-splitscreen
     std::fprintf(stderr, "netplay: apart: player %d left (%s) %lld ticks after the split, the link's last tick %lld; this copy plays on alone and waits for player %d\n",

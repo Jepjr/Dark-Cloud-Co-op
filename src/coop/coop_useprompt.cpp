@@ -1344,13 +1344,18 @@ void UsePromptApplyAfter() {
     }
 }
 
-void UsePromptResetForSession() {
+void UsePromptResetForSession(int slot_alone) {
     for (int k = 0; k < kMaxPlayers; k++) {
+        if (slot_alone >= 0 && k != slot_alone) {
+            continue;
+        }
         g_prompts[k] = Prompt{};
         g_held_after[k] = 0;
         g_note_held_after[k] = 0;
     }
-    g_escape_answer = 0;
+    if (slot_alone < 0) {
+        g_escape_answer = 0;
+    }
 }
 
 // The message a script's Cross (action mode 1) shows and nothing else, read from its bytecode: the program opens with

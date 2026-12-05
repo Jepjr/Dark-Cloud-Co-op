@@ -289,6 +289,7 @@ constexpr int PlayerSlot(int player) {
     return player - 1;
 }
 void SeatMembersTick(); // coop-six5: a seat's test member, in the lockstep's tick alone (coop_core.cpp)
+void PlayerForget(PlayerNum player); // coop-rejoin: a player gone from the game (coop_core.cpp)
 void BesideRunsEnd(int slot_alone = -1); // coop-forestback: what ran beside the game ends as a player becomes the game's (coop_core.cpp); or its own alone
 void DrawEachBody(void (*draw)(bool pair, void *with), void *with); // R3 S11: each body a floor's draw draws, in its scope (coop_core.cpp)
 // R3 S11 (Jep 11-29): the scope names the game's player (ResidentPlayer(): its body is the globals, its slot no body to read). Not a

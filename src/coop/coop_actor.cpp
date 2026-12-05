@@ -361,14 +361,17 @@ void ApplyMenu(int sender, const NetCommand &command, std::int64_t tick) {
 // copy's town then ran under his menu. The bits go with the engines: none, and nothing sent, so a menu still running (a merge's
 // carried one, its reopen) sends its bits again and every copy takes them on one tick. DC_COOP_MUTATE=resync_menubits_kept
 // (twin): each copy keeps its bits through the resync, as before.
-void ActorMenusResetForResync() {
+void ActorMenusResetForResync(int slot_alone) {
     if (Mutated("resync_menubits_kept")) {
         return;
     }
     for (int i = 0; i < kMaxPlayers; i++) {
+        if (slot_alone >= 0 && i != slot_alone) {
+            continue; // (coop-rejoin: one gone player's alone, PlayerForget)
+        }
         if (g_players[i].in_menu != 0) {
-            std::fprintf(stderr, "actor: player %d's menus %d -> 0 at the resync (tick %lld)\n", ActorNumber(i), (int) g_players[i].in_menu,
-                         (long long) NetplayLinkTick());
+            std::fprintf(stderr, "actor: player %d's menus %d -> 0 at the %s (tick %lld)\n", ActorNumber(i), (int) g_players[i].in_menu,
+                         slot_alone >= 0 ? "player's going" : "resync", (long long) NetplayLinkTick());
         }
         g_players[i].in_menu = 0;
         g_menu_sent[i] = 0;

@@ -2364,6 +2364,15 @@ void StandBesideArrival() {
 // player 2's body camera alone: a player 3-6's camera on its own copy went on from where it was before the state (ready, its last place), no
 // fresh start behind its body as player 2's had. Now every body camera but the game's player's (its camera is the game's own). (Its twin,
 // camera_reset_slot_two, player 2's alone, went with coop-onepath S5: no player-2 path left to put back.)
+// coop-rejoin (12-04: player 2 came in as player 1 walked into floor 2 of Wise Owl Forest: OUT OF SYNC at the first compare): a floor's opening
+// loads its walkers' stairs motion on its first tick (StandBesideArrival). A joiner's body, loaded for a state set taken later in it, had none:
+// it walked the cave's way there, 7 to the side, on its own copy alone. DC_COOP_MUTATE=join_opening_no_stairs (twin): none, as before.
+void ArrivalSnapshotApplied() {
+    if (g_opening && CurBody().chara != nullptr && !CoopMutate("join_opening_no_stairs")) {
+        LoadArrival();
+    }
+}
+
 void CameraResetForSession() {
     const coop::MaybePlayer resident = coop::PlayerFromWire(ResidentPlayer());
 

@@ -359,6 +359,9 @@ void MembersCommandApply(coop::PlayerNum player, const NetCommand &command, std:
         if ((out & CopyBit(p)) != 0 && NetplayPlayerQuit(p)) {
             ReleaseGoneMember(p, "its Quit Game, out of the lockstep");
         }
+        if ((out & CopyBit(p)) != 0 && p != g_link.player) {
+            coop::PlayerForget(p); // coop-rejoin
+        }
     }
     // (R1: a member out of the host-less group with it, on this tick on every member: HostlessOutHeard's stamped quit)
     for (const coop::PlayerNum p : coop::Joiners()) {

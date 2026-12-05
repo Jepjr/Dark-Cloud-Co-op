@@ -55,7 +55,7 @@ void CoopTownMenuStepEnd();
 bool CoopP2TownMenuOn();
 void CoopTownMenusTick();
 void CoopTownMenusDraw();
-void CoopP2TownMenuResetForSession();
+void CoopP2TownMenuResetForSession(int slot_alone = -1); // (slot_alone: that player's record alone)
 
 // coop-townmenus: a walker's own menu open (players 2-6), and not yet half a second (player 1's Triangle waits for that, or for good
 // with the twin townmenuboth_off), or player 1's local menu open (R3 S11 town: one rule for players 2-6; it was player 2's alone).

@@ -69,7 +69,7 @@ bool KeyPickOpenFor(coop::MaybePlayer player); // (A3: typed; nobody: false)
 bool StepKeyPickFor(int player, const InputPadState &pad);
 // coop-p2actions: what the player held as their picker closed (the press that closed it), kept from their game input until let go.
 std::uint16_t KeyPickHeldAfter(int player);
-void KeyPickResetForSession();
+void KeyPickResetForSession(int slot_alone = -1); // (slot_alone: that player's alone)
 void KeyPickEndRunsForStay(int slot_alone); // coop-forestback: this copy's player becomes the game's player (BesideRunsEnd)
 void KeyPickEndRunsForQuit(); // coop-xiaogap2: the session over (Quit Game): every run off, player 1's too
 // coop-keydoor: the key doors opened beside the game (coop_interact.cpp) step on, each tick on a floor, from CoopStep.
@@ -202,7 +202,7 @@ bool DrawYesNoPopup(const char *question, bool changed, int cursor);
 unsigned PlatePlantMake();
 bool EscapeWindowAnswer(int *answer);
 void SetEscapeWindowAnswer(int answer);
-void UsePromptResetForSession();
+void UsePromptResetForSession(int slot_alone = -1); // (slot_alone: that player's alone)
 // coop-dungeonreds: a player who leaves the floor (a floor's split, on every copy on its one tick) leaves their use prompt there:
 // it closes, a gate's waiting question with it (the vote that ended in this split is over).
 void UsePromptEndForLeaver(int player);

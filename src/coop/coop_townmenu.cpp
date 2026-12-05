@@ -2279,13 +2279,16 @@ void CoopTownAfterLoad() {
                  PausedOf(2) ? 1 : 0);
 }
 
-void CoopP2TownMenuResetForSession() {
+void CoopP2TownMenuResetForSession(int slot_alone) {
     // coop-stage4 4c: a menu carried through a merge is its copy's own, not the session's (g_reopen likewise lives through the landing).
-    if (g_carried) {
+    if (g_carried && slot_alone < 0) {
         std::fprintf(stderr, "coop-townmenu: the session reset leaves the menu carried through the merge\n");
         return;
     }
     for (int player = 1; player <= kMaxPlayers; player++) { // (coop-six5 N4: every player's record; R3 S6b: his too)
+        if (slot_alone >= 0 && PlayerSlot(player) != slot_alone) {
+            continue; // (coop-rejoin: one gone player's alone, PlayerForget)
+        }
         OwnFor own(player);
 
         g_own.on = false;
@@ -2298,6 +2301,9 @@ void CoopP2TownMenuResetForSession() {
         g_own.aside.clear();
         PausedOf(player) = false; // (coop-sixlintdown: every walker's pause, as hers was; players 3-6's were kept)
         LetGoOf(player) = -1;
+    }
+    if (slot_alone >= 0) {
+        return;
     }
     g_own.state.clear();
     g_own.aside.clear();

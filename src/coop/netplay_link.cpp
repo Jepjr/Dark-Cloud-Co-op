@@ -68,10 +68,12 @@ void Close(const char *why) {
     if (!apart) {
         coop::PresentPlayerGone(gone, why);
     }
-    if (!apart && gone >= 2 && gone <= coop::kMaxPlayers && !NetplayMutated("leave_as_drop") &&
-        (LinkPeer().peer_left || NetplayPlayerQuit(coop::PlayerFromWire(gone)))) {
-        g_quit_out |= CopyBit(coop::PlayerFromWire(gone));
-        ReleaseGoneMember(coop::PlayerFromWire(gone).get(), LinkPeer().peer_left ? "its Leave" : "its Quit Game");
+    if (const coop::MaybePlayer left = coop::PlayerFromWire(gone); !apart && left.joiner()) {
+        if (!NetplayMutated("leave_as_drop") && (LinkPeer().peer_left || NetplayPlayerQuit(left))) {
+            g_quit_out |= CopyBit(left.get());
+            ReleaseGoneMember(left.get(), LinkPeer().peer_left ? "its Leave" : "its Quit Game");
+        }
+        coop::PlayerForget(left.get()); // coop-rejoin (before the floor's checkpoint below)
     }
     if (g_last_close_apart) {
         if (!group_over) {

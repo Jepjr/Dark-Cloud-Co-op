@@ -131,7 +131,7 @@ struct EntryStandInPoseInfo {
     float gap = -1.0f;         // their mean gap, -1 none matched
 };
 bool EntryStandInPose(EntryStandInPoseInfo *out);
-void PartyResetForSession();
+void PartyResetForSession(int slot_alone = -1); // (slot_alone: that player's record alone)
 // coop-onepath S2: player's (2-6) presence this tick, latched against a blink of its pad or link; its join and leave lines. Once a tick a joiner.
 bool StepPresence(coop::MaybePlayer player, bool *rejoined);
 bool StepPresence(bool *rejoined = nullptr); // (the one beside the game's player: the town's caller till S6 moves it)

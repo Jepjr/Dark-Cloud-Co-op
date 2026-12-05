@@ -90,7 +90,7 @@ void ActorMenuSync();
 void ActorMenuOpenHere(int player, std::uint8_t kinds);
 // coop-soakfix5: a resync's load (every copy, after the session reset has closed the menu engines): no player's bits and nothing
 // sent, so an engine still running says so again by its command.
-void ActorMenusResetForResync();
+void ActorMenusResetForResync(int slot_alone = -1); // (slot_alone: that player's alone)
 
 // The swap. Nested swaps are refused (false); a swap of the resident (0) changes nothing and returns true.
 bool ActorSwapIn(int index, const char *why);

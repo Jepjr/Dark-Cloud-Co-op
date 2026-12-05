@@ -202,6 +202,8 @@ CCameraFollow *CoopCameraObject();
 // look-point shift start again, and nothing drawn is held. The partner's loaded arrival stays, as it
 // goes with the partner's model, which LoadArrival checks. CoopResetForSession calls it on both copies.
 void CameraResetForSession();
+// coop-rejoin: the body in scope was loaded again for a state set taken in a floor's opening: its stairs motion too.
+void ArrivalSnapshotApplied();
 
 // Counts a tick for the partner's camera; CoopStep calls it every tick, before the partner moves.
 void PartnerCameraTick();

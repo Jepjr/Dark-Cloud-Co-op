@@ -3602,6 +3602,27 @@ void coop::BesideRunsEnd(int slot_alone) {
     KeyPickEndRunsForStay(slot_alone);
 }
 
+// coop-rejoin (12-04): a player (2-6) is gone from the game (a quit, a drop, a crash): all this copy still has of them ends here, so who comes
+// again comes as a first-time joiner does. Player 2, who quit beside player 1 in a house, was still "in the room" on his copy and on no other:
+// back in the house they stood at two places (OUT OF SYNC). Called where their going takes effect: on a lockstep's one tick on every copy that
+// stays (MembersCommandApply), and on a copy left alone (Close, NetplayPeerGoneApart). What is theirs to come back to (bag, profile, member,
+// seat) is not here. DC_COOP_MUTATE=leaver_kept (twin): kept, as before.
+void coop::PlayerForget(coop::PlayerNum player) {
+    if (player.host() || Mutated("leaver_kept")) {
+        return;
+    }
+    const int slot = player.slot();
+
+    WheelsEnd(slot);
+    KeyPickResetForSession(slot); // (a jump across a gap is the world's: it goes on)
+    PartyResetForSession(slot);
+    g_combats[slot] = Combat{};
+    UsePromptResetForSession(slot);
+    TownForget(player);
+    CoopP2TownMenuResetForSession(slot);
+    ActorMenusResetForResync(slot);
+}
+
 void CoopResetForSession(bool own_take) {
     // Party (coop_party.cpp): the partner unloaded, no pick, nobody down, stand-in lives full.
     // The DC_COOP_MUTATE=sessionreset twin skips it, and its test must then fail.

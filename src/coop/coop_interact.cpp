@@ -6893,16 +6893,20 @@ void KeyPickEndRunsForStay(int slot_alone) {
     g_who = who;
 }
 
-void KeyPickResetForSession() {
+void KeyPickResetForSession(int slot_alone) {
     for (KeyPick &pick : g_picks) {
-        pick = KeyPick{};
+        if (slot_alone < 0 || &pick == &g_picks[slot_alone]) {
+            pick = KeyPick{};
+        }
     }
-    g_cave_key_user = 0;
+    if (slot_alone < 0) {
+        g_cave_key_user = 0;
+    }
     // coop-stalestart (Jep 11-28): whose Cross started the game's script is written on a floor's tick only (KeyDoorTick: the resident, a
     // joiner's own player apart since S9c) and neither a resync nor a merge's checkpoint carries a raw block: her copy, back from the
     // floor apart, kept 2 into the town while his said 1 (OUT OF SYNC at 60 after the merge, again after every resync). A fresh
     // session's: player 1's. DC_COOP_MUTATE=floor_marks_kept (twin): each copy's own, as before.
-    if (!Mutated("floor_marks_kept")) {
+    if (slot_alone < 0 && !Mutated("floor_marks_kept")) {
         g_script_starter = 1;
     }
     // (wr-rawarena, same rules: every player's run, players 1-6; it was players 1 and 2's alone, so a run of player 3-6's from before a
@@ -6912,6 +6916,9 @@ void KeyPickResetForSession() {
     for (int i = 0; i < door_players; i++) {
         DoorRun &door = g_doors[i];
 
+        if (slot_alone >= 0 && i != slot_alone) {
+            continue; // (coop-rejoin: one gone player's alone, PlayerForget)
+        }
         // coop-xiaogap2 (Jep 11-18, merge-no-wait: joining never affects the player already there): a session reset comes at a
         // player's drop, at a join's catch-up and at a resync's state (CoopResetForSession), and it turned every run off: his jump
         // across a Xiao gap stopped the moment player 2's copy dropped, and he stood back at the takeoff. A character spot run is
