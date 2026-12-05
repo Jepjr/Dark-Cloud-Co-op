@@ -644,7 +644,7 @@ bool LeftHoldOffset(const Rig &rig, const char *grip, V3 &out) {
 }
 
 bool ReadRig(Rig &rig, const char *path, const Role *map, bool hovers, const u_char **pack = nullptr, int *pack_size = nullptr) {
-    static u_char *buffer = nullptr; // (kept for the run, as the bodies' pack buffers are)
+    COOP_LOCAL_FN(cache) static u_char *buffer = nullptr; // (kept for the run, as the bodies' pack buffers are)
 
     rig.read = true;
     if (buffer == nullptr) {
@@ -1044,7 +1044,7 @@ void WalkParts(CFrame *frame, std::string &names, int &count) {
 } // namespace
 
 int DrawnParts(CCharacter *chara, const char **names) {
-    static std::string list;
+    COOP_LOCAL_FN(log) static std::string list;
     int                count = 0;
 
     list.clear();

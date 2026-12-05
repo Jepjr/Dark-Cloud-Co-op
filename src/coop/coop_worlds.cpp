@@ -1366,7 +1366,7 @@ bool MergeReady() {
     // half swap on one floor holds the merge until its scene is over, either way, and a presence from the spot it plays from.
     // DC_WORLDS_MUTATE=merge_in_front_scene (twin): the front half as before (merged mid-scene).
     {
-        static int half_key = -1;
+        COOP_LOCAL_FN(own) static int half_key = -1;
         const int  key = mode == GAME_MODE_DUNGEON && UserStatus != nullptr ? (selectMapNo * 256 + UserStatus->cur_floor) * 2 + (BtUraDongeon != 0 ? 1 : 0) : -1;
 
         if (key >= 0 && half_key >= 0 && key / 2 == half_key / 2 && key != half_key) {
@@ -1375,7 +1375,7 @@ bool MergeReady() {
                              : "half swap: this copy's door scene goes on in its new half, the merge not held (merge_in_front_scene)");
         }
         // (the twin's own line: its copy turns ready mid-ride in the half where the other plays, a merge mid-scene to come)
-        static int unheld_key = -1;
+        COOP_LOCAL_FN(log) static int unheld_key = -1;
 
         if (key >= 0 && half_key >= 0 && key / 2 == half_key / 2 && key != half_key && Mutated("merge_in_front_scene")) {
             unheld_key = key;
@@ -2059,7 +2059,7 @@ void SendPresence() {
         message.yaw = rotation[1];
         // coop-six6 test hook (DC_WORLDS_TEST_STAND_TRACE=1): this copy's own town stand as its presence carries it, when it changes by a unit
         if (static const bool trace = TestEnvOn("DC_WORLDS_TEST_STAND_TRACE"); trace) {
-            static float said[3] = {1e9f, 1e9f, 1e9f};
+            COOP_LOCAL_FN(log) static float said[3] = {1e9f, 1e9f, 1e9f};
 
             if (std::fabs(at[0] - said[0]) + std::fabs(at[2] - said[2]) >= 1.0f) {
                 std::copy(at, at + 3, said);
@@ -2117,7 +2117,7 @@ void SendPresence() {
     static const bool gaps = TestEnv("DC_COOP_TEST_WHEREIS") != nullptr; // coop-lastseen: each gap over a second (the test's)
 
     if (gaps) {
-        static auto last = std::chrono::steady_clock::time_point{};
+        COOP_LOCAL_FN(log) static auto last = std::chrono::steady_clock::time_point{};
         const auto  now = std::chrono::steady_clock::now();
 
         if (last != std::chrono::steady_clock::time_point{} && now - last > std::chrono::milliseconds(1000)) {
@@ -2821,7 +2821,7 @@ void SwapBagsTo(int player, bool own = false) {
     // stack samples here under load, 16 ms a tick; ~25 ms on PC-02), so his replay ran at or under her live 60 ticks a second
     // and never reached her. A replay's ticks say no swap line (as they take no shot line and no flush); the count follows.
     // DC_WORLDS_MUTATE=swap_lines_in_catchup (twin): every swap says its line, as before.
-    static long quiet = 0;
+    COOP_LOCAL_FN(log) static long quiet = 0;
 
     if (NetplayNoLockstep() && !Mutated("swap_lines_in_catchup")) { // (R1 step 6)
         quiet++;
@@ -3524,7 +3524,7 @@ void SendHeldToCatch() {
 // as a lost packet), once; it goes with the next send, 500 ms later, as any record not yet acknowledged does.
 bool TestLoses(const std::vector<SlotMsg> &out, const SlotMsg &msg) {
     static const bool on = TestEnvIs("DC_WORLDS_TEST_PART_LOSE", "1");
-    static bool       done = false;
+    COOP_LOCAL_FN(test) static bool       done = false;
 
     if (!on || done || msg.region != kGeoPart) {
         return false;
@@ -4844,7 +4844,7 @@ void FlushNow() {
 
 // A catch-up replay's kWhatSlot: this copy's own record id, applied again (player 2's, as the host took it).
 const char *Replay(std::uint32_t id) {
-    static char line[160];
+    COOP_LOCAL_FN(own) static char line[160];
     auto        it = g_sync.sent.find(id);
 
     if (it == g_sync.sent.end()) {
@@ -4968,7 +4968,7 @@ int PlaceFirstBuilding(int *plot, CVector3_f_ *at) {
 // down in its town (PlaceFirstBuilding each) and saves its Georama: a built-up town (Jep's playtest 4 Norune held ~57 parts).
 void TestSeedParts() {
     static const char *seed = TestEnv("DC_WORLDS_TEST_PARTS_SEED");
-    static bool        done = false;
+    COOP_LOCAL_FN(test) static bool        done = false;
     long long          k = -1;
     int                n = 0;
 
@@ -4994,7 +4994,7 @@ void TestSeedParts() {
 // plot, turn and place) as one hash, with its live part count when this copy stands in that town.
 void TestPartsHash() {
     static const char *spec = TestEnv("DC_WORLDS_TEST_PARTS_HASH");
-    static long long   ticks = 0;
+    COOP_LOCAL_FN(test) static long long   ticks = 0;
     long long          every = 0;
     int                town = -1, count = 0;
 
@@ -5028,10 +5028,10 @@ void TestPartsHash() {
 // the town's working Georama is saved, TownToSave).
 void TestShiftParts() {
     static const char *spec = TestEnv("DC_WORLDS_TEST_PART_SHIFT");
-    static int         step = 0;
-    static long long   frames = 0; // ticks of play apart
-    static int         held_plot = -1, held_rot = 0;
-    static float       held_at[3] = {};
+    COOP_LOCAL_FN(test) static int         step = 0;
+    COOP_LOCAL_FN(test) static long long   frames = 0; // ticks of play apart
+    COOP_LOCAL_FN(test) static int         held_plot = -1, held_rot = 0;
+    COOP_LOCAL_FN(test) static float       held_at[3] = {};
     long long          every = 0;
     int                times = 0, town = -1;
 
@@ -5076,11 +5076,11 @@ void TestTick() {
     // test reads it (player 1's and player 2's, wherever this copy keeps them).
     if (g_state.apart && coop::OwnBags() && Party() != nullptr) {
         static const char *gold = TestEnv("DC_WORLDS_TEST_GOLD");
-        static bool        gold_done = false;
+        COOP_LOCAL_FN(test) static bool        gold_done = false;
         long long          k = -1;
         int                n = 0;
 
-        static long long frames = -1; // ticks of play apart (the apart clock is wall time; headless copies run faster)
+        COOP_LOCAL_FN(test) static long long frames = -1; // ticks of play apart (the apart clock is wall time; headless copies run faster)
 
         frames++;
         if (!gold_done && gold != nullptr && std::sscanf(gold, "%lld:%d", &k, &n) == 2 && frames >= k) {
@@ -5100,7 +5100,7 @@ void TestTick() {
         // coop-itemsend: test hook DC_WORLDS_TEST_BAGSEND=K:ITEM: K ticks into being apart, the bag screen's send on this
         // copy (its player's bag is the game's pack, as in their own menu): ITEM into it, then Select on it.
         static const char *bagsend = TestEnv("DC_WORLDS_TEST_BAGSEND");
-        static bool        bagsend_done = false;
+        COOP_LOCAL_FN(test) static bool        bagsend_done = false;
         int                item = 0;
 
         if (!bagsend_done && bagsend != nullptr && std::sscanf(bagsend, "%lld:%d", &k, &item) == 2 && frames >= k) {
@@ -5113,7 +5113,7 @@ void TestTick() {
         // runs retail's own EdAddMaxItem(N) (a bag upgrade earned there, as the event scripts' _SADD_MAXITEM does); every copy says its
         // bag sizes 5 ticks before and 900 after (the live sync has carried it by then).
         static const char *bagup = TestEnv("DC_WORLDS_TEST_BAGUP");
-        static int         bagup_stage = 0;
+        COOP_LOCAL_FN(test) static int         bagup_stage = 0;
         int                up_n = 0, up_by = 0;
 
         if (bagup != nullptr && bagup_stage < 3 && std::sscanf(bagup, "%lld:%d:%d", &k, &up_n, &up_by) == 3) {
@@ -5137,7 +5137,7 @@ void TestTick() {
         // coop-mergebags: test hook DC_WORLDS_TEST_PICKUP=K:ITEM: K ticks into being apart, this copy's player picks up
         // ITEM (one use) into its own bag (the game's pack here, as the game's own pickup puts it).
         static const char *pickup = TestEnv("DC_WORLDS_TEST_PICKUP");
-        static bool        pickup_done = false;
+        COOP_LOCAL_FN(test) static bool        pickup_done = false;
 
         if (!pickup_done && pickup != nullptr && std::sscanf(pickup, "%lld:%d", &k, &item) == 2 && frames >= k) {
             pickup_done = true;
@@ -5155,7 +5155,7 @@ void TestTick() {
             BagDump("pickup");
         }
 
-        static long long report_at = 0;
+        COOP_LOCAL_FN(test) static long long report_at = 0;
 
         if (frames >= report_at) {
             report_at = frames + 300;
@@ -5172,7 +5172,7 @@ void TestTick() {
     static const bool        place_on_heard = place_spec != nullptr && std::strcmp(place_spec, "heard") == 0;
     if (static const int place_at = place_on_heard ? 0 : TestEnvInt("DC_WORLDS_TEST_PART_PLACE", -1);
         place_at >= 0 && g_state.apart && g_sync.clock >= place_at && (!place_on_heard || OtherRow().peer_heard)) {
-        static bool done_place = false;
+        COOP_LOCAL_FN(test) static bool done_place = false;
 
         if (!done_place && TownPlaceable()) {
             done_place = true;
@@ -5193,7 +5193,7 @@ void TestTick() {
     // copy that is not in that town (its live parts would save over it). coop-fx51c: =taken:TOWN, once this copy has applied
     // one of the other copy's part records (hers, placed in that town), not a tick count.
     if (static const char *drop = TestEnv("DC_WORLDS_TEST_PART_DROP"); drop != nullptr && g_state.apart && SaveData != nullptr) {
-        static bool done_drop = false;
+        COOP_LOCAL_FN(test) static bool done_drop = false;
         long long   at = -1;
         int         town = -1, count = 0;
         const bool  on_taken = std::strncmp(drop, "taken:", 6) == 0;
@@ -5223,9 +5223,9 @@ void TestTick() {
     // T24: DC_WORLDS_TEST_SLOT_AT_MERGE=REGION:INDEX:VALUE, the same change made as this copy starts the merge's link, so it
     // reaches the other copy while the merge comes up (after a catch-up host's checkpoint has gone: w-world-split -LateChange).
     static const char *at_merge = TestEnv("DC_WORLDS_TEST_SLOT_AT_MERGE");
-    static long long   after = -1;
-    static int         region = -1, index = -1, value = 0;
-    static bool        parsed = false, done = false;
+    COOP_LOCAL_FN(test) static long long   after = -1;
+    COOP_LOCAL_FN(test) static int         region = -1, index = -1, value = 0;
+    COOP_LOCAL_FN(test) static bool        parsed = false, done = false;
 
     if (!parsed) {
         parsed = true;
@@ -5630,7 +5630,7 @@ void AtlaListFromPeer(CUserStatus *status, int dungeon, unsigned rand) {
 
 // Player 2's progress (what, a, b, c, d) applied to this copy's save; what was done, for the log.
 const char *ApplyProgress(const std::int32_t delta[5]) {
-    static char line[160];
+    COOP_LOCAL_FN(own) static char line[160];
 
     if (!ProgressFits(delta)) { // coop-badpackets (by its words alone: every copy of a group alike)
         return "nothing to apply (its words do not fit)";
@@ -5804,8 +5804,8 @@ void TakeProgress(const Progress &progress) {
     // before that it is neither applied nor acknowledged, so the other copy sends it again (twice a second). Both players reaching
     // an unseen town within a load of each other then each start its first visit, every run, each mark reaching the other after.
     if (static const bool after_town = TestEnvOn("DC_WORLDS_TEST_PROGRESS_AFTER_TOWN"); after_town && g_state.apart) {
-        static bool town_seen = false;
-        static auto town_at = std::chrono::steady_clock::now();
+        COOP_LOCAL_FN(test) static bool town_seen = false;
+        COOP_LOCAL_FN(test) static auto town_at = std::chrono::steady_clock::now();
 
         if (mode != GAME_MODE_EDIT) {
             town_seen = false;
@@ -6057,7 +6057,7 @@ void TakeStarProgress(int player, const Progress &progress) {
     // acknowledged) until the catch-up is over: its copy sends it again twice a second, and merged, the host takes it into its
     // group's lockstep, every copy of it on one tick. DC_WORLDS_MUTATE=star_in_catchup (twin): taken at once, as before.
     if (CatchupUnderWay() && (g_state.apart || !NetplayLinkUp()) && !Mutated("star_in_catchup")) {
-        static std::unordered_set<std::uint64_t> said;
+        COOP_LOCAL_FN(log) static std::unordered_set<std::uint64_t> said;
 
         if (said.insert((std::uint64_t) player << 32 | progress.id).second) {
             std::fprintf(stderr, "worlds: star: player %d's progress %u (what %d) waits for this copy's catch-up to end: taken once merged [link tick %lld]\n",
@@ -6882,7 +6882,7 @@ void StarBackNow(int player) {
         return;
     }
     const NowMsg &her = g_star_now[player - 1];
-    static std::uint16_t id = 0x8000;
+    COOP_LOCAL_FN(own) static std::uint16_t id = 0x8000;
 
     for (int c = 0; c < 6; c++) {
         const bool hers = (her.changed >> c & 1u) != 0;
@@ -7011,7 +7011,7 @@ void Merge() {
 
 // The other copy's gain (kWhatGain), or a catch-up recording's Now (kWhatNow), applied here; what was done, for the log.
 const char *Apply(const std::int32_t delta[5]) {
-    static char  line[160];
+    COOP_LOCAL_FN(own) static char  line[160];
     CUserStatus *party = slotsync::Party();
 
     if (party == nullptr) {
@@ -7096,7 +7096,7 @@ const char *Apply(const std::int32_t delta[5]) {
 // and its ailments AIL, and dungeon 0's floor F counts N more kills.
 void TestHook(CUserStatus *party) {
     static const char *const spec = TestEnv("DC_WORLDS_TEST_STATS");
-    static bool              done = false;
+    COOP_LOCAL_FN(test) static bool              done = false;
     long long                k = 0;
     int                      c = 0, max = 0, water = 0, life = 0, ail = 0, f = 0, n = 0;
 
@@ -7343,10 +7343,10 @@ int CSaveData::SetGameIntFlag(int flag_no, int value) {
 // written to DIR\split-N-Ks.png, so a test sees what the stayer draws (Jep's 2026-10-21 black screen after a second split).
 static void ShotsAfterSplit() {
     static const char *const dir = TestEnv("DC_WORLDS_TEST_SHOTS");
-    static std::int64_t      seen_split = -1;
-    static int               split_no = 0;
-    static int               taken = 0;
-    static auto              since = std::chrono::steady_clock::now();
+    COOP_LOCAL_FN(test) static std::int64_t      seen_split = -1;
+    COOP_LOCAL_FN(test) static int               split_no = 0;
+    COOP_LOCAL_FN(test) static int               taken = 0;
+    COOP_LOCAL_FN(test) static auto              since = std::chrono::steady_clock::now();
 
     if (dir == nullptr || !g_state.apart || !g_state.stayer) {
         return;
@@ -7395,9 +7395,9 @@ static void GroundTrace() {
     static const char *const         dir = TestEnv("DC_GROUND_TRACE");
     static const double              jump = TestEnvInt("DC_GROUND_TRACE_JUMP", 8);
     static const double              from_clock = TestEnvInt("DC_GROUND_TRACE_FROM_CLOCK", 0);
-    static std::vector<std::uint8_t> before;
-    static int                       was = -1;
-    static int                       frame = 0, pairs = 0;
+    COOP_LOCAL_FN(log) static std::vector<std::uint8_t> before;
+    COOP_LOCAL_FN(log) static int                       was = -1;
+    COOP_LOCAL_FN(log) static int                       frame = 0, pairs = 0;
 
     if (dir == nullptr || mode != GAME_MODE_EDIT || Chara == nullptr || NowTime < from_clock) {
         was = -1;
@@ -7467,8 +7467,8 @@ static void GroundTrace() {
 // and 70 of it written to DIR\p<player>-door-N-fF.png, so a test (and Jep) can see who is still drawn through the fade.
 static void DoorFadeShots() {
     static const char *const dir = TestEnv("DC_COOP_DOORFADE_SHOT");
-    static int               frame = 0;
-    static int               door = 0;
+    COOP_LOCAL_FN(test) static int               frame = 0;
+    COOP_LOCAL_FN(test) static int               door = 0;
 
     if (dir == nullptr) {
         return;
@@ -7599,9 +7599,9 @@ void SendSceneView() {
     static const char *const shots = TestEnv("DC_COOP_TEST_SCENE_SHOTS");
 
     if (shots != nullptr) {
-        static std::string dir;
-        static long        every = 0;
-        static char        path[512];
+        COOP_LOCAL_FN(test) static std::string dir;
+        COOP_LOCAL_FN(test) static long        every = 0;
+        COOP_LOCAL_FN(test) static char        path[512];
 
         if (every == 0) {
             const std::string spec = shots;
@@ -7694,7 +7694,7 @@ void ScenePoseTick() {
 
 bool CoopWorldsSceneView(float *eye, float *ref, float *roll) {
     const SceneView *view = On() && g_state.apart && CoopWorldsFloorStartHeld() && !Mutated("scene_black") ? FreshSceneView() : nullptr;
-    static bool      said = false;
+    COOP_LOCAL_FN(log) static bool      said = false;
 
     if ((view != nullptr) != said) {
         said = view != nullptr;
@@ -7723,7 +7723,7 @@ bool CoopWorldsSceneView(float *eye, float *ref, float *roll) {
         *roll = view->roll;
     }
     // (Tests: the view this copy draws from, each 30th the other sent, as SendSceneView logs those.)
-    static std::uint32_t logged = 0;
+    COOP_LOCAL_FN(log) static std::uint32_t logged = 0;
 
     if (CoopDebug() && eye != nullptr && view->seq % 30 == 0 && view->seq != logged) {
         logged = view->seq;
@@ -8028,7 +8028,7 @@ void CoopWorldsKeepaliveApart() {
 // for ms, as a long load or a slow PC's frame does (its keepalive thread goes on).
 static void ApartStallTest() {
     static const int ms = TestEnvInt("DC_WORLDS_TEST_APART_STALL", 0);
-    static bool      done = false;
+    COOP_LOCAL_FN(test) static bool      done = false;
 
     if (ms <= 0 || done || !g_state.apart || !OtherRow().peer_heard || NetplayLinkUp()) {
         return;
@@ -8074,9 +8074,9 @@ void CoopWorldsGeoramaAfterStateSet(bool in_town) {
 // the town's parts and requests are in the save as it opens, as it closes and after. At link tick CHANGE, player 1's copy alone sets
 // Norune's request count to 7 (its save and, standing in Norune, its town's working copy): a change the other copy gets only by a state.
 static void BoardForTest(std::int64_t tick) {
-    static int  open_at = -1, close_at = -1, who = 2, change_at = -1, state = 0;
-    static bool changed = false;
-    static bool parsed = false;
+    COOP_LOCAL_FN(test) static int  open_at = -1, close_at = -1, who = 2, change_at = -1, state = 0;
+    COOP_LOCAL_FN(test) static bool changed = false;
+    COOP_LOCAL_FN(test) static bool parsed = false;
 
     if (!parsed) {
         parsed = true;
@@ -8129,7 +8129,7 @@ static void MergeTogether(std::int64_t tick, std::chrono::steady_clock::time_poi
     // Test hook (DC_WORLDS_TEST_REFUSE_MERGES=N): this copy drops the first N merges' links at once, as a link that
     // came up on one copy only does under a bad network (the harsh lag run, 2026-10-21): the other's merge does not hold.
     static const int refuse = TestEnvInt("DC_WORLDS_TEST_REFUSE_MERGES", 0);
-    static int       refused = 0;
+    COOP_LOCAL_FN(test) static int       refused = 0;
 
     if (refused < refuse) {
         refused++;
@@ -8288,7 +8288,7 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
     // wr-catchword test hook (DC_WORLDS_TEST_STAR_IN_CATCHUP=F, the host's): from the first tick of this copy's catch-up, player 3's
     // progress "game flag F = 1" reaches the host, again every 30 ticks until taken, as player 3's copy apart resends it.
     if (static const int star_flag = TestEnvInt("DC_WORLDS_TEST_STAR_IN_CATCHUP", 0); star_flag != 0 && On() && MyRole() == LinkRole::Host) {
-        static int since = -1;
+        COOP_LOCAL_FN(test) static int since = -1;
 
         since = since < 0 ? (CatchupUnderWay() ? 0 : -1) : since + 1;
         if (since >= 0 && since % 30 == 0 && g_state.applied.count((std::uint64_t) 3 << 32 | 0x7E57u) == 0) {
@@ -8318,7 +8318,7 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
 
         // coop-startjoin: test hook (DC_WORLDS_TEST_STALE_START=1, x-floor-join -StartJoin): player 2's copy, apart in town,
         // once: the cave's floor 1 as the last floor started, as her trip there before Jep's crash left it (her escape).
-        static bool stale_set = false;
+        COOP_LOCAL_FN(test) static bool stale_set = false;
 
         if (!stale_set && ApartFromHost() && TestEnvInt("DC_WORLDS_TEST_STALE_START", 0) != 0) {
             stale_set = true;
@@ -8350,7 +8350,7 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
     // this copy's player stands (its walk is not held by it).
     if (static const char *item_test = TestEnv("DC_WORLDS_TEST_ITEM"); item_test != nullptr && g_state.apart &&
         ((mode == GAME_MODE_DUNGEON && UserStatus != nullptr && BtGameModeFlag == BT_GAME_MODE_PLAY) || mode == GAME_MODE_EDIT)) {
-        static int  item_ticks = 0;
+        COOP_LOCAL_FN(test) static int  item_ticks = 0;
         const char *colon = std::strchr(item_test, ':');
 
         if (colon != nullptr && ++item_ticks == std::atoi(item_test)) {
@@ -8361,7 +8361,7 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
         }
     }
     if (static const bool walk_test = TestEnvOn("DC_WORLDS_TEST_NOTICE_WALK"); walk_test && coop::ApartNoticeUp() > 0 && Chara != nullptr) {
-        static int up_ticks = 0;
+        COOP_LOCAL_FN(log) static int up_ticks = 0;
 
         if (up_ticks++ % 10 == 0) {
             sceVu0FVECTOR at;
@@ -8378,7 +8378,7 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
     }
 
     // coop-scenejoin (tests, DC_WORLDS_TEST_BAGDUMP): both bags and the dumped flags as a room's story scene ends together.
-    static bool scene_was = false;
+    COOP_LOCAL_FN(log) static bool scene_was = false;
     const bool  scene_now = !g_state.apart && SceneIndoors() && EdInSceneEvent() > 0;
 
     if (scene_was && !scene_now) {
@@ -8388,7 +8388,7 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
 
     // coop-exitscene: a town's event outdoors together (after a merge into it, or begun together): its start and end on this
     // copy, with the link ticks (stderr; the tests read it).
-    static bool town_scene_was = false;
+    COOP_LOCAL_FN(log) static bool town_scene_was = false;
     const bool  town_scene_now = g_state.up && !g_state.apart && SceneOutdoors();
 
     if (town_scene_now != town_scene_was) {
@@ -8401,7 +8401,7 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
     CoopWorldsScenePicturesTick(g_state.apart && !g_merge_state_in, selectMapNo, UserStatus != nullptr ? (int) UserStatus->cur_floor : -1); // coop-tutimages
     // coop-b1lesson: the scene's packs, said (a scene under way) and read (joining the other's, until it is over).
     {
-        static bool joined = false;
+        COOP_LOCAL_FN(own) static bool joined = false;
         const bool  scene = mode == GAME_MODE_DUNGEON && BtEventMode != 0;
 
         joined = (joined && scene && mode == GAME_MODE_DUNGEON) || CoopWorldsSceneJoining() == 2;
@@ -8441,7 +8441,7 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
     // copy apart has heard where the other is (its presence: the record then goes to a copy that hears it).
     static const char *const test_party = TestEnv("DC_WORLDS_TEST_PARTY");
     static const char *const test_item = TestEnv("DC_WORLDS_TEST_SCRIPT_ITEM");
-    static bool              test_party_done = false, test_item_done = false, test_ever_linked = false;
+    COOP_LOCAL_FN(test) static bool              test_party_done = false, test_item_done = false, test_ever_linked = false;
 
     test_ever_linked = test_ever_linked || NetplayPartnerLinked();
     if ((test_party != nullptr || test_item != nullptr) && SaveData != nullptr && mode == GAME_MODE_EDIT &&
@@ -8497,7 +8497,7 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
 
     // DC_COOP_DEBUG: where this copy is while together, at each change (the tests read it after a merge).
     if (CoopDebug() && up && !g_state.apart) {
-        static Zone logged;
+        COOP_LOCAL_FN(log) static Zone logged;
         const Zone  here = Here();
 
         if (!(here == logged)) {
@@ -8539,7 +8539,7 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
     // which apart on player 2's copy is hers; the town partner, if shown), so a test can compare the positions before
     // and after a merge on both copies (Jep's 2026-10-25 notes 4 and 5: the merge put both at the arrival).
     if (CoopDebug() && mode == GAME_MODE_EDIT && EdInteriorFlag == 0 && Chara != nullptr && Chara->frame != nullptr) {
-        static int second = 0;
+        COOP_LOCAL_FN(log) static int second = 0;
 
         // coop-houseexit: linked, on the link's own ticks (each 60th), so both copies log the same ticks and a test compares
         // like with like (each copy's own count logged ticks apart: l-local-play's end-place check saw her walk on one only).
@@ -8591,8 +8591,8 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
     static const bool fade_log = TestEnv("DC_WORLDS_FADE_LOG") != nullptr;
 
     if (fade_log && mode == GAME_MODE_DUNGEON) {
-        static bool  dark = false;
-        static float darkest = 0.0f;
+        COOP_LOCAL_FN(log) static bool  dark = false;
+        COOP_LOCAL_FN(log) static float darkest = 0.0f;
         float        colour[4];
 
         EdGetFadeColor(colour);
@@ -8652,7 +8652,7 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
     g_had_company = up && !relays_only;
 
     // coop-mergebags: the bag test's dump every 600 of this copy's ticks (10 s), together or apart.
-    static std::int64_t dump_ticks = 0;
+    COOP_LOCAL_FN(log) static std::int64_t dump_ticks = 0;
 
     if (dump_ticks++ % 600 == 0) {
         slotsync::BagDump("every 10 s");
@@ -8691,8 +8691,8 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
     // coop-pt1111j: DC_COOP_DEBUG, 30 of this copy's frames after each split (the next merge has not begun): who this copy
     // counts as at the split now, what the next merge's direction and stand read (x-door-again).
     if (CoopDebug() && g_state.apart) {
-        static auto split_seen = std::chrono::steady_clock::time_point{};
-        static int  frames = 0;
+        COOP_LOCAL_FN(test) static auto split_seen = std::chrono::steady_clock::time_point{};
+        COOP_LOCAL_FN(test) static int  frames = 0;
 
         if (g_state.split_at != split_seen) {
             split_seen = g_state.split_at;
@@ -8719,7 +8719,7 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
     // coop-six wave 4 (4g) test hook, DC_WORLDS_TEST_LINKED_FLAG=T:F: every linked copy (not apart) sets game flag F at link tick T, as an event's
     // script would, the same tick on each (a town's too: DC_WORLDS_TEST_FLAG_AT is a floor's play tick's).
     if (static const char *const linked_flag = TestEnv("DC_WORLDS_TEST_LINKED_FLAG"); linked_flag != nullptr && up && !g_state.apart && SaveData != nullptr) {
-        static bool done = false;
+        COOP_LOCAL_FN(test) static bool done = false;
         long long   at = 0;
         int         flag = -1;
 
@@ -8732,7 +8732,7 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
     // DC_WORLDS_TEST_LINKED_SLOT=T:REGION:INDEX:VALUE: likewise, a slot's first two bytes to VALUE on every linked copy at link tick T (as taking or
     // putting an item would; REGION by number, as slotsync's kRegionNames lists them)
     if (static const char *const linked_slot = TestEnv("DC_WORLDS_TEST_LINKED_SLOT"); linked_slot != nullptr && up && !g_state.apart) {
-        static bool done = false;
+        COOP_LOCAL_FN(test) static bool done = false;
         long long   at = 0;
         int         region = -1, index = -1, value = 0;
 
@@ -8752,7 +8752,7 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
     }
     // DC_WORLDS_TEST_LINKED_MAXHP=T:C:BY: character C's max life up by BY on every linked copy at link tick T (as a Fruit of Eden would)
     if (static const char *const linked_hp = TestEnv("DC_WORLDS_TEST_LINKED_MAXHP"); linked_hp != nullptr && up && !g_state.apart) {
-        static bool done = false;
+        COOP_LOCAL_FN(test) static bool done = false;
         long long   at = 0;
         int         c = -1, by = 0;
         CUserStatus *party = slotsync::Party();
@@ -8779,7 +8779,7 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
     // (tests, DC_WORLDS_TEST_ASK_LINKED=T:P:M: every copy linked, not apart, has player P ask for member M at link tick T, as its pick on the
     // Characters page would reach AskSwap on every copy of a lockstep alike)
     if (static const char *linked_ask = TestEnv("DC_WORLDS_TEST_ASK_LINKED"); linked_ask != nullptr && !g_state.apart && NetplayLinkUp()) {
-        static bool done = false;
+        COOP_LOCAL_FN(test) static bool done = false;
         int         at = 0, p = 0, m = 0;
 
         if (!done && std::sscanf(linked_ask, "%d:%d:%d", &at, &p, &m) == 3 && NetplayLinkTick() >= at && (p = TestSeatOf(p)) >= 1 && p <= coop::kMaxPlayers) { // (its player 2: the joiner, at its seat)
@@ -8792,7 +8792,7 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
     // (tests, DC_WORLDS_TEST_PICK_LINKED=T:P:M: every copy linked, not apart, gives player P member M at link tick T, as its Characters page's
     // pick does on every copy of a lockstep alike: a player whose member the fixture keeps as none)
     if (static const char *linked_pick = TestEnv("DC_WORLDS_TEST_PICK_LINKED"); linked_pick != nullptr && !g_state.apart && NetplayLinkUp()) {
-        static bool done = false;
+        COOP_LOCAL_FN(test) static bool done = false;
         int         at = 0, p = 0, m = 0;
 
         if (!done && std::sscanf(linked_pick, "%d:%d:%d", &at, &p, &m) == 3 && NetplayLinkTick() >= at && (p = TestSeatOf(p)) >= 1 && p <= coop::kMaxPlayers) { // (its player 2: the joiner, at its seat)
@@ -8805,7 +8805,7 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
     // (tests, DC_WORLDS_TEST_SET_FLAG_LINKED=T:F: every copy linked, not apart, sets game flag F to 1 at link tick T, as a script of the
     // lockstep does: the host-less group's progress, H3)
     if (static const char *linked_flag = TestEnv("DC_WORLDS_TEST_SET_FLAG_LINKED"); linked_flag != nullptr && !g_state.apart && NetplayLinkUp() && SaveData != nullptr) {
-        static bool done = false;
+        COOP_LOCAL_FN(test) static bool done = false;
         int         at = 0, flag = 0;
 
         if (!done && std::sscanf(linked_flag, "%d:%d", &at, &flag) == 2 && NetplayLinkTick() >= at) {
@@ -8831,7 +8831,7 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
     }
 
     if (CoopDebug() && mode == GAME_MODE_EDIT) {
-        static int logged_mode = -100;
+        COOP_LOCAL_FN(log) static int logged_mode = -100;
 
         if (GameMode != logged_mode) {
             logged_mode = GameMode;
@@ -8847,7 +8847,7 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
     CUserStatus *floors = UserStatus != nullptr ? UserStatus : SaveData != nullptr ? (CUserStatus *) SaveData->GetDngStatus() : nullptr;
 
     // coop-joinatla (tests): what the floor menu counts, once each time it opens apart (DEnterMenu, as InitDunEnterMenu set it).
-    static bool menu_told = false;
+    COOP_LOCAL_FN(log) static bool menu_told = false;
 
     if (mode == GAME_MODE_DUNGEON && BtGameModeFlag == BT_GAME_MODE_ENTRANCE_MENU && DEnterMenu.textures_ready != 0) {
         if (!menu_told && CoopDebug() && floors != nullptr) {
@@ -8897,7 +8897,7 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
     // F) to V after K ticks apart, through the setter the town scripts' _SSET_GAME_FLAG, _SSET_GAME_INT_FLAG and
     // _SSET_MAP_FLAG call. (coop-b2join: F may be a list, F1/F2/..., each set alike.)
     static const char *const set_flag = TestEnv("DC_WORLDS_TEST_SET_FLAG");
-    static bool              set_flag_done = false;
+    COOP_LOCAL_FN(test) static bool              set_flag_done = false;
 
     if (set_flag != nullptr && !set_flag_done && SaveData != nullptr && ++g_state.flag_ticks >= std::atoi(set_flag)) {
         char kind[8] = "";
@@ -9068,7 +9068,7 @@ bool CoopWorldsReceive(std::uint32_t magic, const void *data, int size) {
         }
         if (message.kind == kQuit && !Mutated("left_unacked")) {
             SendWord(kLeftAck, message.seq);
-            if (static std::uint32_t said = 0; said != message.seq) { // (once per kind of leaving: its resends are acknowledged too)
+            if (COOP_LOCAL_FN(log) static std::uint32_t said = 0; said != message.seq) { // (once per kind of leaving: its resends are acknowledged too)
                 said = message.seq;
                 std::fprintf(stderr, "worlds: player %d's leaving (%s) heard and acknowledged\n", from, message.seq == 2 ? "its game closed" : "its Quit Game");
                 std::fflush(stderr);
@@ -9110,7 +9110,7 @@ bool CoopWorldsReceive(std::uint32_t magic, const void *data, int size) {
     // to merge, as a copy whose word of it came late or not at all does: the other has started the merge's link by then and
     // says no more (w-world-split -Case next-floor -DeafReady 3; twin DC_WORLDS_MUTATE=no_peer_linking on this copy).
     static const int deaf = TestEnvInt("DC_WORLDS_TEST_DEAF_READY", 0);
-    static int       deafened = 0;
+    COOP_LOCAL_FN(test) static int       deafened = 0;
 
     if (message.kind == kPresence && message.ready != 0 && deafened < deaf && g_state.apart) {
         deafened++;
@@ -9122,7 +9122,7 @@ bool CoopWorldsReceive(std::uint32_t magic, const void *data, int size) {
     // Test hook (DC_WORLDS_TEST_DEAF_FIRST=N, coop-owed1112: x-item-scene-apartnow*): this copy does not hear the other's first N
     // presences after a split, as a copy whose first word came late (a slow link): the moment after a split, the other not yet heard.
     static const int deaf_first = TestEnvInt("DC_WORLDS_TEST_DEAF_FIRST", 0);
-    static int       deaf_first_n = 0;
+    COOP_LOCAL_FN(test) static int       deaf_first_n = 0;
 
     if (message.kind == kPresence && g_state.apart && deaf_first_n < deaf_first) {
         deaf_first_n++;
@@ -9245,8 +9245,8 @@ bool CoopWorldsMayLink() {
     // until the other copy has linked alone (its link traffic heard) and given that link up (its Hellos under a new session),
     // so it links a moment after the other gave up, every run: the order that left the pair linking out of phase for good.
     if (static const bool hold = TestEnvOn("DC_WORLDS_TEST_HOLD_TILL_PEER_DROP"); hold) {
-        static int           stage = 0; // 0 waits for its link, 1 for its drop, 2 done
-        static std::uint32_t lone = 0;
+        COOP_LOCAL_FN(test) static int           stage = 0; // 0 waits for its link, 1 for its drop, 2 done
+        COOP_LOCAL_FN(test) static std::uint32_t lone = 0;
         char                 line[200];
 
         if (stage == 0 && peer_linking) {
@@ -9440,7 +9440,7 @@ bool CoopWorldsMayLink() {
     // coop-small1b (his way out: both copies said ready within 20 ms, the merge started 430-470 ms later): what the merge still
     // waits for once this copy is ready, said when it changes (DC_COOP_DEBUG).
     if (CoopDebug()) {
-        static int waits_was = -1;
+        COOP_LOCAL_FN(log) static int waits_was = -1;
         const int  waits = !(MergeReady() && g_state.sent_ready) ? 0 : (OtherRow().peer_ready || peer_linking ? 0 : 1) | (statsync::PeerHeard() || peer_linking ? 0 : 2);
 
         if (waits != waits_was) {
@@ -9662,6 +9662,7 @@ struct State {
     bool         alone = false; // START NOW with nobody along: the starter's copy alone (the split as it starts)
     bool         along[coop::kMaxPlayers + 1] = {};
     int          running = -1;  // released: the scene running on this copy (its jump indoors takes those along)
+    bool         ran = false;   // and it has begun (coop-statics: with its record, so a scene ended another way leaves the next one's start alone)
     int          pending[coop::kMaxPlayers] = {};   // by player - 1: a menu's start asked while another gather was open (its event, 0 none)
     int          pending_level[coop::kMaxPlayers] = {};
     const char  *pending_how[coop::kMaxPlayers] = {};
@@ -9782,7 +9783,7 @@ int Unset(int row) {
 }
 
 const char *RoomName(int row) {
-    static char name[64];
+    COOP_LOCAL_FN(own) static char name[64];
 
     if (row >= 0 && row < (int) g_rooms.size() && std::strcmp(g_rooms[row].name, "i01h06") == 0) {
         return "the mayor's house";
@@ -9880,7 +9881,7 @@ const char *GeoramaTown(int row) {
 }
 
 const char *CallText(int player, int row, bool cave) {
-    static char text[160];
+    COOP_LOCAL_FN(own) static char text[160];
 
     if (GeoramaRow(row)) {
         std::snprintf(text, sizeof text, "%s wants to watch a story scene in %s: come to %s", NetplayShownName(coop::PlayerFromWire((int) player)).c_str(), GeoramaTown(row), GeoramaTown(row));
@@ -9948,7 +9949,7 @@ void WaitCircle(std::uint16_t now) {
     // coop-forcefloor test hook (DC_WORLDS_TEST_WAIT_CIRCLE=N): the waiting asker's Circle on its Nth waiting step (1: the first
     // past the grace), once. (coop-askwait: N 600, ten seconds of a wait on a busy player.)
     static const int test_circle = TestEnvInt("DC_WORLDS_TEST_WAIT_CIRCLE", 0);
-    static bool      test_circled = false;
+    COOP_LOCAL_FN(test) static bool      test_circled = false;
 
     if (test_circle > 0 && !test_circled && !InGrace(g_sent.age) && g_sent.age >= test_circle) {
         test_circled = true;
@@ -10131,8 +10132,8 @@ bool InThisGroup(int player) {
 }
 
 void Refuse(int asker, int row, bool cave, int flag) {
-    static std::chrono::steady_clock::time_point called{};
-    static int                                   called_for = -2;
+    COOP_LOCAL_FN(own) static std::chrono::steady_clock::time_point called{};
+    COOP_LOCAL_FN(own) static int                                   called_for = -2;
     const auto                                   now = std::chrono::steady_clock::now();
     // sixlint: the door call's asker and the other copy apart (the worlds' pair)
     int                                          other = coop::OtherOf(asker);
@@ -10401,19 +10402,17 @@ bool CoopWorldsGeoramaEventRefused(int event_no) {
 // coop-windmill: the finished part's scene released on this copy, kept while it is still to come (its fade) or running; over once
 // it ran and the town is back to anything else.
 static doorgate::partscene::State &PartSceneLive() {
-    static bool seen = false;
-    auto       &s = doorgate::partscene::g;
+    auto &s = doorgate::partscene::g;
 
     if (s.running > 0) {
         const bool runs = mode == GAME_MODE_EDIT && EdInteriorFlag == 0 && GameMode == ED_MODE_EVENT && EdEventInfo.event_no == s.running;
 
         if (runs) {
-            seen = true;
-        } else if (seen || mode != GAME_MODE_EDIT || EdInteriorFlag != 0) {
+            s.ran = true;
+        } else if (s.ran || mode != GAME_MODE_EDIT || EdInteriorFlag != 0) {
             std::fprintf(stderr, "worlds: partscene: town event %d over on this copy\n", s.running);
             std::fflush(stderr);
             s.running = -1;
-            seen = false;
         }
     }
     return s;
@@ -10479,7 +10478,7 @@ bool CoopWorldsPartSceneHeld(int event_no, int step) {
         return false;
     }
     if (Mutated("part_scene_gather_off")) {
-        if (static int said = -1; said != event_no) {
+        if (COOP_LOCAL_FN(log) static int said = -1; said != event_no) {
             said = event_no;
             std::fprintf(stderr, "worlds: partscene: twin: town event %d starts unasked (part_scene_gather_off)\n", event_no);
             std::fflush(stderr);
@@ -10520,7 +10519,7 @@ void CoopWorldsPartSceneBodyOn(int event_no, int step, int player) {
     auto &s = doorgate::partscene::g;
 
     if (Mutated("body_part_scene_off")) {
-        if (static int said = -1; said != event_no) {
+        if (COOP_LOCAL_FN(log) static int said = -1; said != event_no) {
             said = event_no;
             std::fprintf(stderr, "worlds: partscene: twin: player %d's body on a finished part (town event %d) starts nothing (body_part_scene_off)\n", player,
                          event_no);
@@ -10634,7 +10633,7 @@ bool CoopWorldsStoryStartHeld(const void *program, int event_no, int starter) {
         return false; // (its "!" in reach: the script reads the Cross itself)
     }
     if (Mutated("story_point_gather_off")) {
-        if (static int said = -1; said != event_no) {
+        if (COOP_LOCAL_FN(log) static int said = -1; said != event_no) {
             said = event_no;
             std::fprintf(stderr, "worlds: partscene: twin: story event %d (player %d's) starts unasked (story_point_gather_off)\n", event_no, starter);
             std::fflush(stderr);
@@ -10646,7 +10645,7 @@ bool CoopWorldsStoryStartHeld(const void *program, int event_no, int starter) {
     if (latched || s.asking == event_no || s.release == event_no) {
         return true;
     }
-    static char how[96]; // (the gather's how outlives this call)
+    COOP_LOCAL_FN(own) static char how[96]; // (the gather's how outlives this call)
 
     std::snprintf(how, sizeof how, "story event (game flag %d%s) walked or talked into", unset, member ? ", a party member" : "");
     return doorgate::PartSceneAsk(event_no, starter, 0, false, how); // (false: nobody else here, as retail)
@@ -10693,6 +10692,7 @@ int CoopWorldsStoryGatherDue(int *level, bool *fade) {
 
     s.release = -1;
     s.running = event_no;
+    s.ran = false;
     *level = s.release_level;
     *fade = s.release_fade;
     PartSceneLive(); // (its fade first: still to come)
@@ -10828,7 +10828,7 @@ static bool CoopWorldsTakeInteriorDecide(const char *name) {
     // 3-6 open no doors of their own until wave 5's bodies): P's copy goes in, the rest stay, as P's own door would split them.
     // (DC_WORLDS_TEST_DOOR_BY=P,Q,...: the first door split's opener P, the next one's Q, and so on: the 3+3 family's two players apart)
     if (static const char *door_by = TestEnv("DC_WORLDS_TEST_DOOR_BY"); door_by != nullptr) {
-        static int  used = 0;
+        COOP_LOCAL_FN(test) static int  used = 0;
         const char *at = door_by;
 
         for (int i = 0; i < used && at != nullptr; i++) {
@@ -11387,7 +11387,7 @@ void CoopWorldsStayMenuClosed(int player) {
 // x-dungeon-suite -AskerKey ...: her close apart): from N of her menu's steps after the split, a Circle 4 steps in every 30.
 InputPadState CoopWorldsStayPad() {
     static const int close_at = TestEnvInt("DC_WORLDS_TEST_STAY_CLOSE", -1);
-    static int       steps = 0;
+    COOP_LOCAL_FN(test) static int       steps = 0;
     InputPadState    pad = coop::MenuOwnPad();
 
     g_stay.steps++;
@@ -11566,7 +11566,7 @@ static std::int64_t TestExitAt() {
 }
 
 static bool TestExitDue(std::int64_t exit_at) {
-    static const char *on = TestExitOn();
+    COOP_LOCAL_FN(test) static const char *on = TestExitOn();
 
     if (on == nullptr) {
         return g_state.tick >= exit_at;
@@ -11591,9 +11591,9 @@ static bool TestExitDue(std::int64_t exit_at) {
 
 bool CoopWorldsTestTownExit() {
     static const std::int64_t exit_at = TestExitAt();
-    static bool               apart_fired = false;
+    COOP_LOCAL_FN(test) static bool               apart_fired = false;
 
-    static bool walking_logged = false;
+    COOP_LOCAL_FN(test) static bool walking_logged = false;
 
     if (!On()) {
         return false;
@@ -11606,7 +11606,7 @@ bool CoopWorldsTestTownExit() {
 
     // coop-spawn test hook (DC_SPAWN_TEST_STAND=K:X:Y:Z): player 2's copy apart in a town, K ticks of walking after the
     // split, puts her on (X, Y, Z) (where Toan arrives back), and reports where she stands each second after.
-    static int stand_ticks = 0;
+    COOP_LOCAL_FN(test) static int stand_ticks = 0;
 
     if (const char *stand = TestEnv("DC_SPAWN_TEST_STAND"); stand != nullptr && ApartFromHost() && Chara != nullptr &&
                                                            Chara->frame != nullptr && EdInteriorFlag == 0) {
@@ -11633,9 +11633,9 @@ bool CoopWorldsTestTownExit() {
     // merge's), player 1's way out through the gate again, once: the host splits while a slow joiner may still be
     // replaying (coop-leaverace).
     static const int after_join = TestEnvInt("DC_WORLDS_TEST_EXIT_AFTER_JOIN", -1);
-    static long long join_from = -1;
-    static bool      join_fired = false;
-    static bool      join_logged = false;
+    COOP_LOCAL_FN(test) static long long join_from = -1;
+    COOP_LOCAL_FN(test) static bool      join_fired = false;
+    COOP_LOCAL_FN(test) static bool      join_logged = false;
 
     if (after_join >= 0 && !join_logged && g_state.up && !CoopWorldsApart()) {
         join_logged = true;
@@ -11748,8 +11748,8 @@ int ZoneFloorChara(int map, int to) {
     };
     static constexpr ZoneFloor kZoneFloors[] = {{0, 10, 1}, {1, 3, 1},  {1, 11, 2}, {2, 4, 1},  {2, 11, 3}, {3, 4, 2},  {3, 12, 4},
                                                 {4, 3, 3},  {4, 10, 5}, {5, 18, 1}, {5, 19, 2}, {5, 20, 3}, {5, 21, 4}, {5, 22, 5}};
-    static int  test_map = -1, test_floor = -1, test_chara = -1;
-    static bool test_read = false;
+    COOP_LOCAL_FN(test) static int  test_map = -1, test_floor = -1, test_chara = -1;
+    COOP_LOCAL_FN(test) static bool test_read = false;
 
     if (!test_read) {
         test_read = true;
@@ -11797,7 +11797,7 @@ int ForceHolder(int map, int to, int *chara) {
 
 // "Divine Beast Cave floor 2"
 const char *FloorName(int map, int to) {
-    static char name[64];
+    COOP_LOCAL_FN(own) static char name[64];
 
     std::snprintf(name, sizeof name, "%s floor %d", map >= 0 && map < 7 ? kDungeonNames[map] : "the dungeon", to + 1);
     return name;
@@ -12159,8 +12159,8 @@ void TestSendCall() {
     // DC_WORLDS_TEST_SEND_ARRIVE=K:TOWN:EVENT: K ticks into being apart, this copy calls the others to its story arrival in TOWN (as a held
     // arrival's call does: kWhatArrive, step 0)
     static const char *const arrive_spec = TestEnv("DC_WORLDS_TEST_SEND_ARRIVE");
-    static bool              arrive_done = false;
-    static long long         arrive_ticks = 0;
+    COOP_LOCAL_FN(test) static bool              arrive_done = false;
+    COOP_LOCAL_FN(test) static long long         arrive_ticks = 0;
     int                      ak = 0, town = 0, event = 0;
 
     if (arrive_spec != nullptr && !arrive_done && g_state.apart && std::sscanf(arrive_spec, "%d:%d:%d", &ak, &town, &event) == 3 && ++arrive_ticks >= ak) {
@@ -12169,7 +12169,7 @@ void TestSendCall() {
         QueueProgress(kWhatArrive, town, event, 0, 0);
     }
     // (=K:TOWN:EVENT:K2:FLAG: K2 ticks apart, its arrival started, FLAG its seen flag: kWhatArrive step 3)
-    static bool started_done = false;
+    COOP_LOCAL_FN(test) static bool started_done = false;
     int         k2 = 0, seen = -1;
 
     if (arrive_spec != nullptr && arrive_done && !started_done && std::sscanf(arrive_spec, "%d:%d:%d:%d:%d", &ak, &town, &event, &k2, &seen) == 5 && arrive_ticks++ >= k2) {
@@ -12179,8 +12179,8 @@ void TestSendCall() {
     }
     // DC_WORLDS_TEST_SEND_DOORCALL=K: K ticks into being apart, this copy calls the others to the cave's door as its shut door does (doorgate)
     static const int door_k = TestEnvInt("DC_WORLDS_TEST_SEND_DOORCALL", 0);
-    static bool      door_done = false;
-    static long long door_ticks = 0;
+    COOP_LOCAL_FN(test) static bool      door_done = false;
+    COOP_LOCAL_FN(test) static long long door_ticks = 0;
 
     if (door_k > 0 && !door_done && g_state.apart && ++door_ticks >= door_k) {
         door_done = true;
@@ -12190,8 +12190,8 @@ void TestSendCall() {
         doorgate::g_sent = doorgate::SentCall{kWhatDoorCall, 0, 1, 0, 0};
     }
     static const char *const spec = TestEnv("DC_WORLDS_TEST_SEND_CALL");
-    static bool              done = false;
-    static long long         apart_ticks = 0;
+    COOP_LOCAL_FN(test) static bool              done = false;
+    COOP_LOCAL_FN(test) static long long         apart_ticks = 0;
     int                      k = 0, map = 0, floor = 0;
 
     if (spec == nullptr || done || !g_state.apart || std::sscanf(spec, "%d:%d:%d", &k, &map, &floor) != 3 || ++apart_ticks < k) {
@@ -12299,8 +12299,8 @@ void CallTick() {
     // DC_WORLDS_TEST_CALL_INDOORS=1 (the test's, w-indoor -Case callindoors): this copy, apart and walking inside a building for
     // 30 ticks, once gets a call as from the other player (to the cave's floor 2 from its floor 1), as a floor gate's would.
     static const bool test_indoors = TestEnvInt("DC_WORLDS_TEST_CALL_INDOORS", 0) != 0;
-    static int        indoor_walk = 0;
-    static bool       indoor_called = false;
+    COOP_LOCAL_FN(test) static int        indoor_walk = 0;
+    COOP_LOCAL_FN(test) static bool       indoor_called = false;
 
     if (test_indoors && !indoor_called && c.from == 0 && g_state.apart && mode == GAME_MODE_EDIT && EdInteriorFlag != 0 && CoopTownIndoorWalks() &&
         ++indoor_walk >= 30) {
@@ -12312,7 +12312,7 @@ void CallTick() {
     // coop-atlaleave test hook DC_WORLDS_TEST_CALL_PRESENTING=1: this copy, apart on a floor, once gets a call as from the other
     // player (to this dungeon's next floor, from this one) as its own player's presentation starts (an Atla's or a chest's).
     if (static const bool test_presenting = TestEnvOn("DC_WORLDS_TEST_CALL_PRESENTING"); test_presenting) {
-        static bool presenting_called = false;
+        COOP_LOCAL_FN(test) static bool presenting_called = false;
 
         if (!presenting_called && c.from == 0 && g_state.apart && mode == GAME_MODE_DUNGEON && UserStatus != nullptr && coop::AnyPresenting()) {
             presenting_called = true;
@@ -12324,8 +12324,8 @@ void CallTick() {
     // coop-atlaleave test hook DC_WORLDS_TEST_FLOOR_PRESENTING=N: this copy, apart on a floor, once goes on to the dungeon's next
     // floor N ticks into its own player's presentation (as a yes to a call followed straight on: the floor left mid-presentation).
     if (static const int test_leave = TestEnvInt("DC_WORLDS_TEST_FLOOR_PRESENTING", 0); test_leave > 0) {
-        static int  presenting_ticks = 0;
-        static bool presenting_left = false;
+        COOP_LOCAL_FN(test) static int  presenting_ticks = 0;
+        COOP_LOCAL_FN(test) static bool presenting_left = false;
 
         if (!presenting_left && g_state.apart && mode == GAME_MODE_DUNGEON && UserStatus != nullptr && coop::AnyPresenting() && ++presenting_ticks >= test_leave) {
             presenting_left = true;
@@ -12488,7 +12488,7 @@ void CallTick() {
     // coop-askwait: an asked question stays up till its player answers or the caller withdraws it (the go-along question, this
     // copy's own with nobody waiting on it, still closes unanswered after kAskTicks). DC_WORLDS_MUTATE=ask_lapse (twin): any
     // question unanswered for kAskTicks frames tells the caller "didn't answer" (3), as before (coop-gatepopup).
-    static const char *test_at = test != nullptr ? std::strchr(test, '@') : nullptr; // (DC_WORLDS_TEST_CALL=answer@N: at its Nth tick up)
+    COOP_LOCAL_FN(test) static const char *test_at = test != nullptr ? std::strchr(test, '@') : nullptr; // (DC_WORLDS_TEST_CALL=answer@N: at its Nth tick up)
     const int          answer_at = test_at != nullptr ? std::atoi(test_at + 1) : 60;
 
     if (c.shown > doorgate::kAskTicks && (test == nullptr || test_at != nullptr) && (c.to == kAlongTo || c.to == kAlongBack || Mutated("ask_lapse"))) {
@@ -12644,8 +12644,8 @@ void PickRefuseApart(int to) {
 // coop-floorgate: an apart copy's gate to a floor that needs both players: it stays shut, the player is told, and the other
 // copy gets a call (once, then again only after 10 s, a gate taken again and again calls once).
 void GatherRefuseApart() {
-    static std::chrono::steady_clock::time_point called{};
-    static int                                   called_for = -1;
+    COOP_LOCAL_FN(own) static std::chrono::steady_clock::time_point called{};
+    COOP_LOCAL_FN(own) static int                                   called_for = -1;
     const auto                                   now = std::chrono::steady_clock::now();
     const int                                    to = UserStatus->cur_floor + 1;
     char                                         line[200];
@@ -12671,8 +12671,8 @@ void GatherRefuseApart() {
 // elsewhere: it does not take (as a story floor's), the player is told, and that player is called with the three-row question
 // (go to the floor, swap, cancel); the waiting box's Circle withdraws the call. A gate taken again calls again only after 10 s.
 void ForceRefuseApart(int to, int chara, int holder, bool from_menu) {
-    static std::chrono::steady_clock::time_point called{};
-    static int                                   called_for = -1;
+    COOP_LOCAL_FN(own) static std::chrono::steady_clock::time_point called{};
+    COOP_LOCAL_FN(own) static int                                   called_for = -1;
     const auto                                   now = std::chrono::steady_clock::now();
     const int                                    mine = coop::PromptApartOwnMember();
     char                                         line[200];
@@ -12770,7 +12770,7 @@ bool Off() {
 }
 
 const char *TownName(int map) {
-    static char name[32];
+    COOP_LOCAL_FN(own) static char name[32];
 
     if (map >= 0 && map < 5) {
         return doorgate::kTowns[map];
@@ -13054,8 +13054,8 @@ void ArriveTick() {
 // The starter's pad in its box (CoopWorldsDoorQuestionPad: the town's, this copy's own): Cross takes START NOW (past the grace).
 void ArrivePad(int *buttons) {
     using namespace arrive;
-    static std::uint16_t held = 0xFFFF;
-    static int           age = 0;
+    COOP_LOCAL_FN(own) static std::uint16_t held = 0xFFFF;
+    COOP_LOCAL_FN(own) static int           age = 0;
 
     g.zeroed = false;
     // coop-arrivegather: a held arrival taken from a recording's checkpoint as its starter: the buttons go to the recording's box, as
@@ -13399,7 +13399,7 @@ COOP_LOCAL(g_test_p2_buttons, "a test's hook or line (this copy's)");
 
 static void TestMergeInMenu() {
     static const char *spec = TestEnv("DC_WORLDS_TEST_MERGE_IN_MENU");
-    static int         walk_ticks = 0, wait_ticks = -1;
+    COOP_LOCAL_FN(test) static int         walk_ticks = 0, wait_ticks = -1;
 
     if (spec == nullptr || MyRole() != LinkRole::Host) {
         return;
@@ -13432,11 +13432,11 @@ static void TestMergeInMenu() {
 static void TestApartDoor() {
     static const char *spec = TestEnv("DC_WORLDS_TEST_APART_DOOR");
     static const int   who = TestEnvPlayer("DC_WORLDS_TEST_APART_DOOR_PLAYER", 2); // (coop-stage4 4e part 2: =1 his copy, she stays in the room)
-    static int         walks = 0;
+    COOP_LOCAL_FN(test) static int         walks = 0;
     // (coop-ports2: DC_WORLDS_TEST_APART_DOOR_AFTER_TALK=1: its 120 walk ticks count only from the tick the other player's talk is heard (its
     // presence says so), so the order "his talk open, then her Cross at the door" is the ticks', never the wall clock's under load.)
     static const bool  after_talk = TestEnvOn("DC_WORLDS_TEST_APART_DOOR_AFTER_TALK");
-    static bool        talk_heard = false;
+    COOP_LOCAL_FN(test) static bool        talk_heard = false;
     float              x = 0.0f, z = 0.0f, y = 0.0f, yaw = 0.0f;
 
     // (coop-p12sweep3: any player 1-6 at the door, any other player's talk heard; it was players 1 and 2, the other by 2 - who)
@@ -13477,8 +13477,8 @@ static std::string TestQuestStage(const char *quest) {
 
 static void TestQuestApart() {
     static const char *const spec = TestEnv("DC_QUEST_TEST_STAGE");
-    static int               ticks = 0;
-    static bool              done = false;
+    COOP_LOCAL_FN(test) static int               ticks = 0;
+    COOP_LOCAL_FN(test) static bool              done = false;
     int                      who = 0;
     char                     quest[64] = {}, stage[64] = {};
 
@@ -13524,7 +13524,7 @@ std::string CoopWorldsQuestsMoved() {
 // STAGE as the set is taken, inside the merge's catch-up (no apart record goes for it then: only the set carries it to the taker).
 void CoopWorldsTestQuestAtTake() {
     static const char *const spec = TestEnv("DC_QUEST_TEST_STAGE_AT_TAKE");
-    static bool              done = false;
+    COOP_LOCAL_FN(test) static bool              done = false;
     char                     quest[64] = {}, stage[64] = {};
 
     if (spec == nullptr || done || std::sscanf(spec, "%63[^:]:%63s", quest, stage) != 2) {
@@ -13565,7 +13565,7 @@ static void TestApartPresses() {
     static const char *p2_merge_menu = TestEnv("DC_WORLDS_TEST_MERGE_IN_MENU_P2");
 
     if (p2_merge_menu != nullptr && JoinerSide()) {
-        static int walk_ticks = 0;
+        COOP_LOCAL_FN(test) static int walk_ticks = 0;
         const bool walks = CoopWorldsApart() && !NetplayCatchUnderWay() && mode == GAME_MODE_EDIT && EdInteriorFlag == 0 && GameMode == ED_MODE_WALK;
 
         // =talk (coop-stage4 4e part 2): her Cross every 8 ticks apart, with DC_COOP_TEST_TOWN_TALK_APART putting her before a villager.
@@ -13575,7 +13575,7 @@ static void TestApartPresses() {
         }
         // =shop (coop-stage4 r6): shop 1 as its keeper's talk opens it, once she walks apart outdoors, her menu for the merge.
         if (std::strcmp(p2_merge_menu, "shop") == 0) {
-            static bool opened = false;
+            COOP_LOCAL_FN(test) static bool opened = false;
 
             if (walks && !NetplayLinkUp() && !opened) {
                 opened = true;
@@ -13595,7 +13595,7 @@ static void TestApartPresses() {
 
     static const char *spec1 = TestEnv("DC_WORLDS_TEST_APART_PRESS");
     static const char *spec2 = TestEnv("DC_WORLDS_TEST_APART_PRESS_P2");
-    static int         ticks = -1;
+    COOP_LOCAL_FN(test) static int         ticks = -1;
     const bool         hers = spec2 != nullptr && JoinerSide();
     const char        *spec = hers ? spec2 : spec1;
 
@@ -13649,7 +13649,7 @@ static void TestApartPresses() {
         const char *dir = TestEnv("DC_WORLDS_TEST_APART_SHOTS");
 
         if (dir != nullptr && std::strcmp(name, "shot") == 0 && ticks == when) {
-            static char path[512];
+            COOP_LOCAL_FN(test) static char path[512];
             std::snprintf(path, sizeof path, "%s/apart-%d.png", dir, when);
             NetplayTestShotTo(path);
         }
@@ -13678,8 +13678,8 @@ std::uint16_t CoopWorldsTestPadButtons() {
 // x-floor-join -Case reverse arrives after her B1 lesson on every run (a fixed frame raced it: 1 run in 3 came during it).
 static void TestPickOnPeer() {
     static const int  on = TestEnvInt("DC_WORLDS_TEST_PICK_ON_PEER", 0);
-    static int        ticks = -1;
-    static bool       logged = false;
+    COOP_LOCAL_FN(test) static int        ticks = -1;
+    COOP_LOCAL_FN(test) static bool       logged = false;
 
     if (!on) {
         return;
@@ -13690,7 +13690,7 @@ static void TestPickOnPeer() {
     pad.connected = true;
     pad.left_x = pad.left_y = pad.right_x = pad.right_y = 0x80;
     // (she sets out from the floor menu: heard there, -1, then on the way, -2, or on the floor, 0)
-    static bool menu_heard = false;
+    COOP_LOCAL_FN(test) static bool menu_heard = false;
     const int   peer = mode == GAME_MODE_DUNGEON && selectMapNo >= 0 ? CoopWorldsPeerFloorIn(selectMapNo) : -1000;
 
     menu_heard = menu_heard || peer == -1;
@@ -13703,9 +13703,9 @@ static void TestPickOnPeer() {
     // world map's presses (up twice, Cross, every 40: onto the cave, as x-floor-join's B). Together on a floor, Cross every 40
     // (both copies' pads agree there: lockstep); together in the town, nothing (the split's own hook moves him).
     if (on == 3) {
-        static int  frame = 0;
-        static bool second_logged = false;
-        static int  town_frames = 0;
+        COOP_LOCAL_FN(test) static int  frame = 0;
+        COOP_LOCAL_FN(test) static bool second_logged = false;
+        COOP_LOCAL_FN(test) static int  town_frames = 0;
         const bool  menu = BtGameModeFlag == BT_GAME_MODE_ENTRANCE_MENU && mode == GAME_MODE_DUNGEON;
         const int   f = frame++;
 
@@ -13985,8 +13985,8 @@ bool CoopWorldsArrivedWhereStayer(int within_ms) {
     // so a floor reached by the town's entrance (a town event) finds it at ED_MODE_EVENT. 60 frames into each floor, what every reader of the
     // town's event mode answers there (each must say no: the town's alone); x-floor-townmode's line. DC_COOP_MUTATE=scene_any_mode (pt1111b's
     // twin) makes the first say yes.
-    static Zone floor_seen = {};
-    static int  floor_frames = 0;
+    COOP_LOCAL_FN(log) static Zone floor_seen = {};
+    COOP_LOCAL_FN(log) static int  floor_frames = 0;
 
     if (!(floor_seen == here)) {
         floor_seen = here;
@@ -16127,7 +16127,7 @@ std::uint16_t CoopWorldsCallPadButtons() {
 static void TestGameFlag(); // (below, with the test warps)
 
 void CoopWorldsEntrancePad(int *buttons) {
-    static long long calls = 0; // (every tick's call, at the menu or not: the pick hook's visits, below)
+    COOP_LOCAL_FN(test) static long long calls = 0; // (every tick's call, at the menu or not: the pick hook's visits, below)
     calls++;
     static bool cross_was = false;
     static bool circle_was = false;
@@ -16161,7 +16161,7 @@ void CoopWorldsEntrancePad(int *buttons) {
     // Circle, this copy's own player's pick; the menu is the hook's till then (a stray press picks nothing).
     // coop-latepick: F:N picks on its Nth frame instead (DCO-134: her pick a moment after his).
     if (static const char *resync_pick = TestEnv("DC_WORLDS_TEST_RESYNC_PICK"); resync_pick != nullptr && g_resync_menu_split) {
-        static int       frames = 0;
+        COOP_LOCAL_FN(test) static int       frames = 0;
         static const int pick_at = std::strchr(resync_pick, ':') != nullptr ? std::atoi(std::strchr(resync_pick, ':') + 1) : 20;
 
         *buttons &= ~(kInputCross | kInputCircle) & 0xFFFF;
@@ -16193,7 +16193,7 @@ void CoopWorldsEntrancePad(int *buttons) {
     // splash, floor -2), so this pick's call reaches it there. coop-pickgate: =2 (x-door-gate -Case cavebothmenu), the first tick
     // it is heard at that entrance's floor menu (-1), apart. Its press goes on through the pick's own gate below, as a pad's.
     if (static const int wayin_test = TestEnvInt("DC_WORLDS_TEST_PICK_ON_PEER_WAYIN", 0); wayin_test != 0 && g_pick_go < 0) {
-        static bool pressed_once = false;
+        COOP_LOCAL_FN(test) static bool pressed_once = false;
         // coop-gatevote (x-door-gate cavewayin FLAKE, 11-02): the other copy's presences are read when they come, several in one
         // tick on a loaded PC, and its splash (-2) lasts a few: read here as OtherRow().peer, the splash was overwritten by the
         // floor menu's (-1) before this hook looked, and it never pressed. It reads the latch of every presence heard instead.
@@ -16235,7 +16235,7 @@ void CoopWorldsEntrancePad(int *buttons) {
 
     if (static const int back_test = TestEnvInt("DC_WORLDS_TEST_PICKER_BACK", back_listed > 0 ? 60 : 0);
         back_test > 0 && (back_listed <= 0 || (UserStatus != nullptr && selectMapNo >= 0 && selectMapNo < 7 && UserStatus->floor_reached[selectMapNo] + 1 >= back_listed))) {
-        static int frames = 0;
+        COOP_LOCAL_FN(test) static int frames = 0;
 
         if (++frames == back_test) {
             circle_pressed = true;
@@ -16248,9 +16248,9 @@ void CoopWorldsEntrancePad(int *buttons) {
     // floor menu taking picks, the menu's hand on floor F (1 up) and one Cross, each copy its own (its player's pick alone), once.
     // F "next" (x-dungeon-descent, every floor's gate): the deepest floor the menu lists, at every visit of the menu.
     if (static const char *pick_test = TestEnv("DC_WORLDS_TEST_PICKER_FLOOR"); pick_test != nullptr) {
-        static int       frames = 0;
-        static bool      done = false;
-        static long long last_tick = -1;
+        COOP_LOCAL_FN(test) static int       frames = 0;
+        COOP_LOCAL_FN(test) static bool      done = false;
+        COOP_LOCAL_FN(test) static long long last_tick = -1;
         const bool       next = std::strncmp(pick_test, "next:", 5) == 0;
         // coop-resyncblack: F:N:each picks floor F at every visit of the menu (x-gate-flow -Returns: back to the same floor again)
         static const bool each = std::strstr(pick_test, ":each") != nullptr;
@@ -16550,7 +16550,7 @@ void HostCallHostStep(int *buttons) {
 
     // (tests, DC_WORLDS_TEST_HOSTCALL_PICK=startnow|cancel@N: the host's box picks that N steps after its rows have all answered)
     if (static const char *test_pick = TestEnv("DC_WORLDS_TEST_HOSTCALL_PICK"); test_pick != nullptr && pick == ready::kPickNone) {
-        static int  waited = 0;
+        COOP_LOCAL_FN(test) static int  waited = 0;
         const char *at = std::strchr(test_pick, '@');
         bool        all = true;
 
@@ -17033,7 +17033,7 @@ void CoopWorldsVoteHeldStep() {
         return;
     }
     if (Mutated("held_vote_unstepped")) {
-        static int held = 0;
+        COOP_LOCAL_FN(log) static int held = 0;
 
         if (++held == 180) { // (the twin's stop line, past the link's first in-sync reports)
             std::fprintf(stderr, "worlds: test: the vote not stepped while the world holds, 180 ticks (held_vote_unstepped)\n");
@@ -17160,8 +17160,8 @@ bool CoopWorldsWaitingFor(int *asked) {
 // coop-six wave 4 (D8, Jep 11-20): a held story event's note: it waits for player 1, the story owner, by his shown name (player 1 need not
 // play Toan). Said once per held event (the tests' line). DC_WORLDS_MUTATE=story_note_toan (twin): "Toan needs to be here", as before.
 const char *CoopWorldsStoryWaitNote() {
-    static char note[96];
-    static int  said = -1;
+    COOP_LOCAL_FN(own) static char note[96];
+    COOP_LOCAL_FN(log) static int  said = -1;
 
     if (Mutated("story_note_toan")) {
         std::snprintf(note, sizeof note, "Toan needs to be here");
@@ -17183,13 +17183,13 @@ const char *CoopWorldsStatus() {
     }
     // (wait_box_off: the asker of a call, held for its answer, on that player's copy)
     if (const doorgate::Question &q = doorgate::g_question; q.open && !q.apart && Self() == q.asker && !Mutated("question_no_hold")) {
-        static char waiting[64];
+        COOP_LOCAL_FN(own) static char waiting[64];
 
         std::snprintf(waiting, sizeof waiting, "Waiting for %s...", NetplayShownName(coop::PlayerFromWire(q.asked)).c_str()); // (coop-samecalls: by name)
         return waiting;
     }
     if (CoopWorldsApart() && doorgate::g_wait_answer != std::chrono::steady_clock::time_point{}) {
-        static char waiting[64];
+        COOP_LOCAL_FN(own) static char waiting[64];
 
         std::snprintf(waiting, sizeof waiting, "Waiting for %s...", NetplayShownName(coop::PlayerFromWire(WorldsPeer())).c_str());
         return waiting;
@@ -17476,7 +17476,7 @@ bool CoopWorldsCaveDoorRefused(int asker) {
     }
 
     if (doorgate::BothAtDoor()) {
-        static std::int64_t logged = -100;
+        COOP_LOCAL_FN(log) static std::int64_t logged = -100;
 
         if (g_state.tick > logged + 60) {
             Log("doorgate: both players at the cave door (B1's opening scene unseen): it opens");
@@ -17515,7 +17515,7 @@ static int GroupWayIn(int event_no, int starter) {
         return 0;
     }
     if (g_group_going == event_no && s.running == event_no) {
-        static int said = -1;
+        COOP_LOCAL_FN(log) static int said = -1;
 
         if (said != event_no) {
             said = event_no;
@@ -17604,7 +17604,7 @@ bool CoopWorldsDungeonEventAlone(const void *program, int event_no) {
         }
 
         if (!cross || !open) {
-            static std::int64_t reach_tick = -2; // (logged once a stint: his walk runs it each tick in reach)
+            COOP_LOCAL_FN(log) static std::int64_t reach_tick = -2; // (logged once a stint: his walk runs it each tick in reach)
 
             if (g_state.tick > reach_tick + 1) {
                 std::fprintf(stderr, "worlds: town event %d at its door, no way in this tick (Cross %d, door flag %d %s): no split, both run it\n", event_no,
@@ -17662,15 +17662,17 @@ bool CoopWorldsPickupEvent(const void *program, int event_no) {
 // A way into a dungeon is a door, not a scene (IntoDungeonOnly: every town's event 1 holds the camera on its walker; its group's ready
 // check decides who goes, CoopWorldsStorySceneLeaves' rule). DC_WORLDS_MUTATE=scene_by_story_writes (twin): story writes, as before.
 bool CoopWorldsStorySceneShown() {
-    static const void *program = nullptr;
-    static int         event_no = -1;
-    static bool        story = false;
+    COOP_LOCAL_FN(cache) static const void *program = nullptr;
+    COOP_LOCAL_FN(cache) static int         event_no = -1;
+    COOP_LOCAL_FN(cache) static int         town = -1; // (coop-statics: every town's script may load at one address)
+    COOP_LOCAL_FN(cache) static bool        story = false;
 
     if (!On() || !g_state.up || CoopWorldsApart() || !SceneOutdoors() || EdEventData == nullptr || EdEventInfo.event_no <= 0) {
         return false;
     }
-    if (program != EdEventData || event_no != EdEventInfo.event_no) {
+    if (program != EdEventData || event_no != EdEventInfo.event_no || town != MapNo) {
         program = EdEventData;
+        town = MapNo;
         event_no = EdEventInfo.event_no;
         story = Mutated("scene_by_story_writes") ? StoryFlags(EdEventData, event_no, nullptr, 0) != 0
                                                  : DoorAsSceneForTest() || (SceneCameraCalls(EdEventData, event_no) != 0 && !IntoDungeonOnly(EdEventData, event_no));
@@ -17973,7 +17975,7 @@ bool CoopWorldsHoldStandInStory(int script_no, bool marker) {
             // DC_WORLDS_MUTATE=story_role_off (twin): no role change; the event would start on this member's body (the rc1 crash,
             // proven by r4-trade-twin: both copies 0xC0000005 within 9 s), so the twin says so and holds it there, short of the crash.
             if (Mutated("story_role_off")) {
-                static int said = -1;
+                COOP_LOCAL_FN(log) static int said = -1;
 
                 if (said == script_no) {
                     return true; // (said once)
@@ -18044,7 +18046,7 @@ namespace {
 bool HoldStory(const void *program, int event_no, bool arrival) {
     // Test hook DC_WORLDS_TEST_EVENT_LOG=1 (o-opening-resync): each event this copy starts, once per new event number.
     static const bool event_log = TestEnvOn("DC_WORLDS_TEST_EVENT_LOG");
-    static int        logged_event = -1;
+    COOP_LOCAL_FN(log) static int        logged_event = -1;
 
     if (event_log && event_no != logged_event) {
         logged_event = event_no;
@@ -18106,7 +18108,7 @@ bool HoldStory(const void *program, int event_no, bool arrival) {
 
     // The twin: the event starts as if Toan were here.
     if (Mutated("no_guard")) {
-        static std::chrono::steady_clock::time_point logged{};
+        COOP_LOCAL_FN(log) static std::chrono::steady_clock::time_point logged{};
 
         if (now - logged > std::chrono::seconds(4)) {
             logged = now;
@@ -18461,15 +18463,15 @@ int GotoInterior(char *name, int entrance, int direction, ED_EVENT_PARAM *param,
 // her door into it asked for as her Cross at it would (CoopWorldsTakeInterior's gate).
 static void HerRoomForTest() {
     static const char *const room = TestEnv("DC_WORLDS_TEST_HER_ROOM");
-    static int               ticks = 0;
-    static int               part = -1;
-    static bool              done = false;
+    COOP_LOCAL_FN(test) static int               ticks = 0;
+    COOP_LOCAL_FN(test) static int               part = -1;
+    COOP_LOCAL_FN(test) static bool              done = false;
 
     if (room == nullptr || !NetplayStateFileLoaded()) {
         return;
     }
     // (coop-pt1109e: who holds what, once the scene let them out: the row's check on both copies)
-    if (static bool dumped = false; done && !dumped && EditPartsInfo.GetCompEvent(part) != 0 && GameMode == ED_MODE_WALK && !g_state.apart) {
+    if (COOP_LOCAL_FN(test) static bool dumped = false; done && !dumped && EditPartsInfo.GetCompEvent(part) != 0 && GameMode == ED_MODE_WALK && !g_state.apart) {
         dumped = true;
         CoopWorldsBagDump("the scene over");
     }
@@ -18517,14 +18519,14 @@ int CoopWorldsTestTownEvent(const void *program) {
     HerRoomForTest();
     static const char *const which = TestEnv("DC_WORLDS_TEST_EVENT");
     static const int         after = TestEnvInt("DC_WORLDS_TEST_EVENT_AFTER", 300);
-    static bool              fired = false;
+    COOP_LOCAL_FN(test) static bool              fired = false;
 
     // coop-doorgate test hook DC_WORLDS_TEST_GEORAMA_PICK=K:E (x-door-gate -Case georama): K town walk ticks after this copy
     // went apart, the Georama menu's Event pick of town event E, as editloop's EDIT_MENU_MODE_EVENT takes it (its gate, then
     // its fade), once.
     static const char *const pick = TestEnv("DC_WORLDS_TEST_GEORAMA_PICK");
-    static int               pick_ticks = 0;
-    static bool              picked = false;
+    COOP_LOCAL_FN(test) static int               pick_ticks = 0;
+    COOP_LOCAL_FN(test) static bool              picked = false;
 
     // coop-storygaps test hooks, together (every copy alike), K town walk ticks after the row's state has loaded, once:
     // DC_WORLDS_TEST_PICK_TOGETHER=K:E his Georama menu's Event pick of town event E, as editloop's EDIT_MENU_MODE_EVENT takes it (its
@@ -18532,8 +18534,8 @@ int CoopWorldsTestTownEvent(const void *program) {
     // it, the walker's: player_event_no), game flag F cleared first on every copy (its story unseen: Norune's 128 and flag 40).
     static const char *const pick_together = TestEnv("DC_WORLDS_TEST_PICK_TOGETHER");
     static const char *const story_event = TestEnv("DC_WORLDS_TEST_STORY_EVENT");
-    static int               together_ticks = 0;
-    static bool              together_done = false;
+    COOP_LOCAL_FN(test) static int               together_ticks = 0;
+    COOP_LOCAL_FN(test) static bool              together_done = false;
 
     if ((pick_together != nullptr || story_event != nullptr) && !together_done && On() && g_state.up && !CoopWorldsApart() && program != nullptr &&
         EdInteriorFlag == 0 && NetplayJobStateFileLoaded() && !NetplayStateLoadPending()) {
@@ -18582,7 +18584,7 @@ int CoopWorldsTestTownEvent(const void *program) {
     }
     // coop-pt1109c test hook (DC_WORLDS_TEST_EVENT_ON_HER_WAY=N): N town ticks after the other copy is heard inside its building (it comes out meanwhile, into the event).
     if (static const int other_way = TestEnvInt("DC_WORLDS_TEST_EVENT_ON_HER_WAY", -1); other_way >= 0) {
-        static int heard = 0;
+        COOP_LOCAL_FN(test) static int heard = 0;
 
         if (heard == 0 && (!OtherRow().peer_heard || OtherRow().peer.floor <= 0)) {
             return 0;
@@ -18659,8 +18661,8 @@ static bool CoopWorldsTakeScriptExitDecide(int next_map) {
 
 bool CoopWorldsTestHoldExit() {
     static const int hold = TestEnvInt("DC_WORLDS_TEST_HOLD_EXIT", 0);
-    static int       held = 0;
-    static int       held_split = -1;
+    COOP_LOCAL_FN(test) static int       held = 0;
+    COOP_LOCAL_FN(test) static int       held_split = -1;
 
     if (hold <= 0 || !On() || !g_state.apart || g_state.stayer || g_state.split_tick < 0) {
         return false;
@@ -18715,9 +18717,9 @@ static bool  g_stand_placed = false; // coop-steamsplit: Toan's stand placed by 
 // a door taken within the merge's first 15 s (x-door-again). Once a run.
 static bool DoorAfterMergeForTest(int who, float *pos) {
     static const char *const spec = TestEnv("DC_WORLDS_TEST_DOOR_AFTER_MERGE");
-    static int               after = -1, player = 0;
-    static float             x = 0.0f, z = 0.0f, y = 20.0f, yaw = NAN;
-    static bool              parsed = false, fired = false;
+    COOP_LOCAL_FN(test) static int               after = -1, player = 0;
+    COOP_LOCAL_FN(test) static float             x = 0.0f, z = 0.0f, y = 20.0f, yaw = NAN;
+    COOP_LOCAL_FN(test) static bool              parsed = false, fired = false;
 
     if (!parsed) {
         parsed = true;
@@ -18784,23 +18786,23 @@ bool CoopWorldsTestGateWarp(float *pos) {
     }
 
     static const char *const spec = TestEnv("DC_WORLDS_TEST_GATE_WARP");
-    static long long         at = -1;
-    static float             x = 0.0f, z = 0.0f, y = 20.0f;
-    static bool              parsed = false, spec_ok = true;
-    static bool &            fired = g_test_gate_warp_fired;
-    static bool              file_seen = false;
+    COOP_LOCAL_FN(test) static long long         at = -1;
+    COOP_LOCAL_FN(test) static float             x = 0.0f, z = 0.0f, y = 20.0f;
+    COOP_LOCAL_FN(test) static bool              parsed = false, spec_ok = true;
+    COOP_LOCAL_FN(test) static bool &            fired = g_test_gate_warp_fired;
+    COOP_LOCAL_FN(test) static bool              file_seen = false;
 
     // (a state file (a row's fixture) is a fresh start for the warp: the file holds the maker run's flag, made, and no copy warped after it)
     if (!file_seen && NetplayStateFileLoaded()) {
         file_seen = true;
         fired = false;
     }
-    static float &           yaw = g_gate_yaw;
+    COOP_LOCAL_FN(test) static float &           yaw = g_gate_yaw;
     static const int         apart_every = TestEnvInt("DC_WORLDS_TEST_GATE_APART", -1);
     // coop-p2toan: DC_WORLDS_TEST_GATE_APART_ON_BUSY=N: the apart walk-on once, as the other copy's player is heard in his Nth
     // talk indoors (l-local-play -HisBusy talk: she comes in while that talk lasts, whatever her copy's own clock).
     static const int         on_busy = TestEnvInt("DC_WORLDS_TEST_GATE_APART_ON_BUSY", 0);
-    static bool              busy_fired = false;
+    COOP_LOCAL_FN(test) static bool              busy_fired = false;
     // coop-fx51c (Jep, 2026-11-04: no fixed tick waits): DC_WORLDS_TEST_GATE_APART_ON_PEER_FLOOR=1: the apart walk-on once, as
     // the other copy is first heard playing a dungeon floor (its zone a floor's, past the entrance and the floor's opening scene:
     // w-town-apart -P2Follows, she follows him onto the floor he plays), whatever her copy's own clock.
@@ -18808,17 +18810,17 @@ bool CoopWorldsTestGateWarp(float *pos) {
     // DC_WORLDS_TEST_GATE_APART_ON_PEER_IN=1: the same, as the other copy is first heard inside a building of the town (w-flagsync
     // samedoor: he follows her in by her door once she is in).
     static const bool        on_peer_in = TestEnvOn("DC_WORLDS_TEST_GATE_APART_ON_PEER_IN");
-    static bool              peer_floor_fired = false;
-    static bool              busy_was = false;
-    static int               busy_seen = 0;
+    COOP_LOCAL_FN(test) static bool              peer_floor_fired = false;
+    COOP_LOCAL_FN(test) static bool              busy_was = false;
+    COOP_LOCAL_FN(test) static int               busy_seen = 0;
 
     if (on_busy > 0 && OtherRow().peer_busy != busy_was) {
         busy_was = OtherRow().peer_busy;
         busy_seen += busy_was ? 1 : 0;
     }
-    static int               apart_walked = 0;
-    static long long         lockstep_after = 0; // coop-fx51e: "lockstep+K"'s K
-    static long long         set_floor = 0;      // "setof+K@N"'s N
+    COOP_LOCAL_FN(test) static int               apart_walked = 0;
+    COOP_LOCAL_FN(test) static long long         lockstep_after = 0; // coop-fx51e: "lockstep+K"'s K
+    COOP_LOCAL_FN(test) static long long         set_floor = 0;      // "setof+K@N"'s N
 
     if (!parsed) {
         parsed = true;
@@ -18881,7 +18883,7 @@ bool CoopWorldsTestGateWarp(float *pos) {
     // coop-mergesafe: DC_WORLDS_TEST_GATE_AGAIN=N (N > 1): the armed-again walk-on waits N link ticks after the merge (the
     // link's tick goes on from the split's, so it would otherwise come on the merge's own tick).
     static const int  again_after = TestEnvInt("DC_WORLDS_TEST_GATE_AGAIN", 0);
-    static long long  again_from = -1;
+    COOP_LOCAL_FN(test) static long long  again_from = -1;
 
     if (again && g_state.apart) {
         fired = false;
@@ -18897,8 +18899,8 @@ bool CoopWorldsTestGateWarp(float *pos) {
     // coop-mergesafe: DC_WORLDS_TEST_GATE_APART_ROUND=R: the apart walk-on only from this copy's Rth time apart (she stays in
     // town the first time and follows him in the second).
     static const int apart_round_from = TestEnvInt("DC_WORLDS_TEST_GATE_APART_ROUND", 1);
-    static int       apart_round = 0;
-    static bool      was_apart = false;
+    COOP_LOCAL_FN(test) static int       apart_round = 0;
+    COOP_LOCAL_FN(test) static bool      was_apart = false;
 
     if (g_state.apart && !was_apart) {
         apart_round++;
@@ -18909,7 +18911,7 @@ bool CoopWorldsTestGateWarp(float *pos) {
     static const int apart_round_to = TestEnvInt("DC_WORLDS_TEST_GATE_APART_ROUND_TO", 0);
     // DC_WORLDS_TEST_GATE_APART_ONCE=1: the apart walk-on once in the whole run.
     static const bool apart_once = TestEnvOn("DC_WORLDS_TEST_GATE_APART_ONCE");
-    static bool       apart_fired = false;
+    COOP_LOCAL_FN(test) static bool       apart_fired = false;
 
     if (apart_round < apart_round_from || (apart_round_to > 0 && apart_round > apart_round_to) || (apart_once && apart_fired)) {
         apart_walked = 0;
@@ -18918,7 +18920,7 @@ bool CoopWorldsTestGateWarp(float *pos) {
     // coop-mergebags: DC_WORLDS_TEST_GATE_SOLO=1: player 1's copy before anyone has joined (no link yet), on its own Nth
     // tick of town walking (Jep's 2026-10-25: he took the mayor's key and left the house before player 2 joined).
     static const bool solo = TestEnvOn("DC_WORLDS_TEST_GATE_SOLO");
-    static long long  solo_ticks = 0;
+    COOP_LOCAL_FN(test) static long long  solo_ticks = 0;
 
     const long long set_at = std::max(NetplayTestStateSetFrom() + lockstep_after, set_floor); // ("setof+K@N"'s tick)
 
@@ -19003,11 +19005,11 @@ bool CoopWorldsTestPartnerWarp(float *pos) {
     }
 
     COOP_TEST_SWITCH(const char *, spec, TestEnv("DC_WORLDS_TEST_PARTNER_WARP"));
-    static long long at = -1;
-    static long long six_after = 0; // (coop-six4: N "six+K", at -6: K ticks after all six copies first played in one lockstep)
-    static float     x = 0.0f, z = 0.0f, y = 20.0f, yaw = 0.0f;
-    static bool      parsed = false, fired = false;
-    static int       job = TestJobGeneration();
+    COOP_LOCAL_FN(test) static long long at = -1;
+    COOP_LOCAL_FN(test) static long long six_after = 0; // (coop-six4: N "six+K", at -6: K ticks after all six copies first played in one lockstep)
+    COOP_LOCAL_FN(test) static float     x = 0.0f, z = 0.0f, y = 20.0f, yaw = 0.0f;
+    COOP_LOCAL_FN(test) static bool      parsed = false, fired = false;
+    COOP_LOCAL_FN(test) static int       job = TestJobGeneration();
 
     if (job != TestJobGeneration()) {
         job = TestJobGeneration();
@@ -19077,8 +19079,8 @@ int CoopWorldsReenterBuilding() {
     // he walks in on her scene. A test's way in: never gated.
     if (static const int after = TestEnvInt("DC_WORLDS_TEST_HIS_ROOM_AFTER", 0); after > 0 && MyRole() == LinkRole::Host && g_state.apart && mode == GAME_MODE_EDIT && GameMode == ED_MODE_WALK &&
                                                                                  EdInteriorFlag == 0 && OtherRow().peer.floor > 0 && OtherRow().peer_heard) {
-        static int  ticks = 0;
-        static bool done = false;
+        COOP_LOCAL_FN(test) static int  ticks = 0;
+        COOP_LOCAL_FN(test) static bool done = false;
 
         if (const char *const room = TestEnv("DC_WORLDS_TEST_HER_ROOM"); !done && room != nullptr && ++ticks >= after) {
             done = true;
@@ -19099,8 +19101,8 @@ int CoopWorldsReenterBuilding() {
     // player 1 in the room, in by that room's door: she walks in late on his scene. A test's way in: never gated.
     if (static const int late = TestEnvInt("DC_WORLDS_TEST_HER_ROOM_LATE", 0); late > 0 && ApartFromHost() && mode == GAME_MODE_EDIT && GameMode == ED_MODE_WALK &&
                                                                                EdInteriorFlag == 0 && OtherRow().peer.floor > 0 && OtherRow().peer_heard) {
-        static int  ticks = 0;
-        static bool done = false;
+        COOP_LOCAL_FN(test) static int  ticks = 0;
+        COOP_LOCAL_FN(test) static bool done = false;
 
         if (const char *const room = TestEnv("DC_WORLDS_TEST_HER_ROOM"); !done && room != nullptr && ++ticks >= late) {
             done = true;
@@ -19138,10 +19140,10 @@ int CoopWorldsReenterBuilding() {
     // fixture taken in that building (DC_STATE_LOAD_AT) loads there without the walk. Unlinked, or apart, it goes in alone
     // by the door (GotoInterior). ENTRANCE and EVENT (-1: none) are the door's.
     if (static const char *const enter = TestEnv("DC_COOP_TEST_ENTER"); enter != nullptr) {
-        static bool        done = false;
-        static long long   at = -1;
-        static char        name[32] = {};
-        static int         entrance = -1, event = -1;
+        COOP_LOCAL_FN(test) static bool        done = false;
+        COOP_LOCAL_FN(test) static long long   at = -1;
+        COOP_LOCAL_FN(test) static char        name[32] = {};
+        COOP_LOCAL_FN(test) static int         entrance = -1, event = -1;
 
         if (at < 0 && std::sscanf(enter, "%lld:%31[^:]:%d:%d", &at, name, &entrance, &event) != 4) {
             at = 0x7fffffffffffffffLL;
@@ -19169,8 +19171,8 @@ int CoopWorldsReenterBuilding() {
     // coop-wave1a test hook (DC_COOP_TEST_ENTER_AGAIN=N, with DC_COOP_TEST_ENTER's building): apart and walking outdoors, after N
     // frames there this copy goes back into that building alone by its door, as its player walking back in would (the merge follows).
     if (static const int again = TestEnvInt("DC_COOP_TEST_ENTER_AGAIN", -1); again >= 0 && g_state.apart) {
-        static int  frames = 0;
-        static bool gone = false;
+        COOP_LOCAL_FN(test) static int  frames = 0;
+        COOP_LOCAL_FN(test) static bool gone = false;
         char        building[32] = {};
         long long   unused = 0;
         int         door = -1, door_event = -1;
@@ -19273,7 +19275,7 @@ void CoopWorldsResyncReenter(int building, const char *name) {
 
 bool CoopWorldsTestLeaveBuilding() {
     static const int after = TestEnvInt("DC_WORLDS_TEST_LEAVE_BUILDING", -1);
-    static int       inside = 0;
+    COOP_LOCAL_FN(test) static int       inside = 0;
 
     // Test hook (DC_WORLDS_TEST_LEAVE_BUILDING=K): an apart copy inside a building leaves it (as its door does)
     // after K ticks there, each time it is inside apart. DC_WORLDS_TEST_LEAVE_LINKED=1 (both copies): linked copies inside
@@ -19283,8 +19285,8 @@ bool CoopWorldsTestLeaveBuilding() {
     // the first tick together there, once each time together, so both copies leave on the same tick whenever each came
     // in (o-opening-resync; LEAVE_BUILDING's count starts when each copy comes in, so a merge inside parted them).
     static const int  together_at = TestEnvInt("DC_WORLDS_TEST_LEAVE_TOGETHER_AT", -1);
-    static bool       together_left = false;
-    static long long  together_from = -1;
+    COOP_LOCAL_FN(test) static bool       together_left = false;
+    COOP_LOCAL_FN(test) static long long  together_from = -1;
 
     if (together_at >= 0 && On()) {
         // (onepath S7d: under DC_NETPLAY_PAIR_STAR a copy in a host-less group is apart from the host though not apart itself: together is
@@ -19306,9 +19308,9 @@ bool CoopWorldsTestLeaveBuilding() {
     // coop-herexit2 DC_WORLDS_TEST_LEAVE_BY=P:T:K (both copies): linked and together inside, player P takes the door at
     // link tick T, every copy's alike, a later joiner's too (CoopWorldsLeaveBuildingBy: P goes out, the other stays inside, as
     // P's Cross at the door does); the one that stayed goes out by its own door K of its ticks later, once.
-    static int       by_player = 0, by_after = -1, by_then = -1;
-    static bool      by_read = false, by_split = false, by_done = false;
-    static int       by_inside = 0;
+    COOP_LOCAL_FN(test) static int       by_player = 0, by_after = -1, by_then = -1;
+    COOP_LOCAL_FN(test) static bool      by_read = false, by_split = false, by_done = false;
+    COOP_LOCAL_FN(test) static int       by_inside = 0;
 
     if (!by_read) {
         by_read = true;
@@ -19588,7 +19590,7 @@ bool CoopWorldsArrivingOnFloor(int within_ms) {
     static const bool hold = TestEnvOn("DC_WORLDS_TEST_HOLD_ARRIVAL");
 
     if (hold && g_state.apart && CoopWorldsHereFloor() >= 0 && g_floor_arrival.was == -2) {
-        static bool said = false;
+        COOP_LOCAL_FN(log) static bool said = false;
         if (!said) {
             said = true;
             std::fprintf(stderr, "worlds: test: the floor arrival's record held at the way (here %d) for the per-frame call\n", CoopWorldsHereFloor());
@@ -19598,7 +19600,7 @@ bool CoopWorldsArrivingOnFloor(int within_ms) {
         FloorArrivalUpdate();
         // (Armed as this copy sets out: on the fixed build a reader brings the record up to date in the frame it lands, and
         // the held line above never comes.)
-        static bool armed = false;
+        COOP_LOCAL_FN(test) static bool armed = false;
         if (hold && !armed && g_state.apart && g_floor_arrival.setting_out) {
             armed = true;
             std::fprintf(stderr, "worlds: test: the floor arrival's record is held at the way for the per-frame call once this copy lands\n");
@@ -19647,7 +19649,7 @@ bool CoopWorldsHoldFloorStart() {
     }
     if (!w.on) {
         if (!waits) {
-            static int said_key = -1000;
+            COOP_LOCAL_FN(log) static int said_key = -1000;
             if (CoopDebug() && UserStatus != nullptr && g_state.apart && said_key != selectMapNo * 256 + UserStatus->cur_floor) {
                 said_key = selectMapNo * 256 + UserStatus->cur_floor;
                 std::fprintf(stderr, "worlds: floor start not held (once a floor): arriving %d setting_out %d opens %d joins %d peer mode %d map %d floor %d rand_set %d rand_map %d rand_floor %d cur %d merge_in %d\n",
@@ -19723,7 +19725,7 @@ bool CoopWorldsArrivalPlaysScene() {
     }
     for (int i = 0; i < 6; i++) {
         if (NPCUnit[i].frame != nullptr) {
-            static int said = -1000;
+            COOP_LOCAL_FN(log) static int said = -1000;
 
             if (UserStatus != nullptr && said != selectMapNo * 256 + UserStatus->cur_floor) {
                 said = selectMapNo * 256 + UserStatus->cur_floor;
@@ -19821,7 +19823,7 @@ void WalkInTick() {
         static const char *const late = TestEnv("DC_WORLDS_TEST_WALKIN_LATE");
         const bool               late_here = late != nullptr && TestSeatOf(std::atoi(late)) == Self() && std::strchr(late, ':') != nullptr;
 
-        static int               late_waited = 0; // (the ticks it waited for that word)
+        COOP_LOCAL_FN(test) static int               late_waited = 0; // (the ticks it waited for that word)
 
         if (late_here && !PeerWalksIn(key)) {
             if (late_waited++ == 0) {
@@ -20003,7 +20005,7 @@ bool CoopWorldsPartnerStandsInScene() {
     // DC_WORLDS_MUTATE=lesson_hidden (twin): the partner hidden through the scene, as before.
     const bool stands = On() && !g_state.apart && mode == GAME_MODE_DUNGEON && BtEventMode != 0 && UserStatus != nullptr &&
                         g_floor_started_key != selectMapNo * 256 + UserStatus->cur_floor && !Mutated("lesson_hidden");
-    static bool said = false;
+    COOP_LOCAL_FN(log) static bool said = false;
 
     if (stands != said && CoopDebug()) {
         said = stands;
@@ -20612,9 +20614,9 @@ bool CoopWorldsPrelinkSaid() {
 }
 
 void CoopWorldsIdentity(int chara, const char *where) {
-    static int         said = -2;
-    static const char *said_where = "";
-    static long long   frames = 0;
+    COOP_LOCAL_FN(log) static int         said = -2;
+    COOP_LOCAL_FN(log) static const char *said_where = "";
+    COOP_LOCAL_FN(log) static long long   frames = 0;
 
     ++frames;
     if (chara == said && std::strcmp(where, said_where) == 0) {
@@ -20720,7 +20722,7 @@ int CoopWorldsStandInAhead() {
 }
 
 bool CoopWorldsHideDungeonPlayer() {
-    static int played = 0;
+    COOP_LOCAL_FN(own) static int played = 0;
 
     g_entry_stand_in = -1;
 
@@ -20807,9 +20809,9 @@ bool CoopWorldsHideDungeonPlayer() {
     // coop-joinvisuals test hook (DC_WORLDS_TEST_ENTRY_SHOT=PATH:N, player 2's copy apart): her frame N frames into each
     // floor's entrance event, to PATH (once), with what she drew as her player and where the frame before put it.
     if (static const char *const entry_shot = TestEnv("DC_WORLDS_TEST_ENTRY_SHOT"); entry_shot != nullptr) {
-        static std::string path;
-        static long        at = 0, frames = 0;
-        static bool        taken = false;
+        COOP_LOCAL_FN(test) static std::string path;
+        COOP_LOCAL_FN(test) static long        at = 0, frames = 0;
+        COOP_LOCAL_FN(test) static bool        taken = false;
 
         if (at == 0) {
             const std::string spec = entry_shot;
@@ -21036,9 +21038,9 @@ void CoopWorldsStateFileLoaded() {
 // starts its event (or the guard holds it). It says what the floor gate makes of the floor now (GatherFor).
 static void WalkInTest() {
     static const char *const spec = TestEnv("DC_WORLDS_TEST_WALKIN");
-    static int               stage = 0;
-    static int               want = -1;
-    static CDungeonEventData *slot = nullptr;
+    COOP_LOCAL_FN(test) static int               stage = 0;
+    COOP_LOCAL_FN(test) static int               want = -1;
+    COOP_LOCAL_FN(test) static CDungeonEventData *slot = nullptr;
     char                     who[16] = "";
     int                      flag = -1;
 
@@ -21185,11 +21187,11 @@ void CoopWorldsSimTick() {
                      UserStatus != nullptr ? (int) UserStatus->cur_floor : -1, sum, Self(), g_state.apart ? "apart" : "together");
     }
 
-    static bool               apart_fired = false;
+    COOP_LOCAL_FN(test) static bool               apart_fired = false;
 
     // DC_WORLDS_TEST_ATLA (the test's): once a second, whether the floor plays (the atla hook counts only then).
     static const int atla_test = TestEnvInt("DC_WORLDS_TEST_ATLA", -1);
-    static int       atla_seen = 0;
+    COOP_LOCAL_FN(log) static int       atla_seen = 0;
 
     if (atla_test >= 0 && On() && g_state.apart && ++atla_seen % 60 == 0) {
         std::fprintf(stderr, "worlds: test: floor task %d, atla ticks %d of %d\n", (int) gameTask, g_state.progress_ticks, atla_test);
@@ -21215,7 +21217,7 @@ void CoopWorldsSimTick() {
     // state file, DC_STATE_LOAD_AT: the same link tick on both copies) has loaded, the moment a tick of 61 stood for.
     static const char *const flag_at = TestEnv("DC_WORLDS_TEST_FLAG_AT");
     static const bool        flag_on_load = flag_at != nullptr && std::strncmp(flag_at, "loaded:", 7) == 0;
-    static bool              flag_at_done = false;
+    COOP_LOCAL_FN(test) static bool              flag_at_done = false;
 
     if (flag_at != nullptr && !flag_at_done && g_state.up && !g_state.apart && SaveData != nullptr &&
         (flag_on_load ? NetplayJobStateFileLoaded() && !NetplayStateLoadPending() : g_state.tick >= std::atoll(flag_at))) {
@@ -21273,7 +21275,7 @@ void CoopWorldsSimTick() {
     // coop-readyscreen test hook (DC_WORLDS_TEST_LEFT_WALK=1, x-item-scene -Case leftapart): a copy left out of an item scene, apart on
     // its floor, says where its player stands every 60 of its ticks till the merge (it plays on meanwhile: the test's stick).
     if (static const bool left_walk = TestEnvOn("DC_WORLDS_TEST_LEFT_WALK"); left_walk && g_item_left) {
-        static int ticks = 0;
+        COOP_LOCAL_FN(log) static int ticks = 0;
 
         if (g_state.apart && ticks++ % 60 == 0) {
             std::fprintf(stderr, "worlds: item scene: test: left out, apart: player %d at (%.0f %.0f) on floor %d, task %d\n", Self(), CharaMain.pos[0],
@@ -21390,7 +21392,7 @@ void CoopWorldsSimTick() {
 
     // coop-p2entry: DC_COOP_DEBUG, player 2's copy apart on a floor once a second: its player, where it stands, its
     // floor play so far (w-town-apart -Case p2plays).
-    if (static int seen = 0; CoopDebug() && ApartFromHost() && UserStatus != nullptr && ++seen % 60 == 0) {
+    if (COOP_LOCAL_FN(log) static int seen = 0; CoopDebug() && ApartFromHost() && UserStatus != nullptr && ++seen % 60 == 0) {
         std::fprintf(stderr, "worlds: apart on a floor: player chara %d at (%.0f %.0f %.0f), floor %d, play ticks %d\n", (int) UserStatus->cur_chara,
                      CharaMain.pos[0], CharaMain.pos[1], CharaMain.pos[2], (int) UserStatus->cur_floor + 1, seen);
     }
@@ -21408,8 +21410,8 @@ void CoopWorldsSimTick() {
     // Test hook (coop-localfix, DC_WORLDS_TEST_KO=K): this copy's player, apart on a floor, is knocked out after K ticks of
     // its floor's play (its life to 0, as a monster's last hit leaves it), once: the knocked-out case of a floor merge.
     if (static const int ko_at = TestEnvInt("DC_WORLDS_TEST_KO", -1); ko_at >= 0 && g_state.apart && mode == GAME_MODE_DUNGEON && UserStatus != nullptr && BtEventMode == 0) {
-        static int  ko_ticks = 0;
-        static bool ko_done = false;
+        COOP_LOCAL_FN(test) static int  ko_ticks = 0;
+        COOP_LOCAL_FN(test) static bool ko_done = false;
 
         if (!ko_done && ++ko_ticks >= ko_at) {
             ko_done = true;
@@ -21450,8 +21452,8 @@ void CoopWorldsSimTick() {
     // floor merge's lockstep, counted alike on both copies), player 1 takes the dungeon's way out once, both copies on one tick, as his floor
     // menu's way out does (Jep's 2026-11-04 run): he leaves for the town, she stays on the floor.
     if (static const long long leave_at = TestEnvInt("DC_WORLDS_TEST_FLOOR_LEAVE", -1); leave_at >= 0) {
-        static bool      left = false;
-        static long long on_floor = 0;
+        COOP_LOCAL_FN(test) static bool      left = false;
+        COOP_LOCAL_FN(test) static long long on_floor = 0;
 
         if (!left && g_state.up && !g_state.apart && mode == GAME_MODE_DUNGEON && !NetplayNoLockstep() && ++on_floor >= leave_at && BtEventMode == 0) {
             left = true;
@@ -21469,7 +21471,7 @@ void CoopWorldsSimTick() {
     // DC_WORLDS_EXIT_IN_MENU=N: not before player 1's own menu (beside the world) has been open N ticks, so the
     // split comes with his menu open, as in Jep's 2026-10-24 run (her stick then moved her quick-use slot).
     static const int in_menu = TestEnvInt("DC_WORLDS_EXIT_IN_MENU", -1);
-    static int       menu_ticks = 0;
+    COOP_LOCAL_FN(test) static int       menu_ticks = 0;
 
     if (in_menu >= 0) {
         // (coop-exitmenu: his menu as both copies record it, the actor table's bits: since local menus (localmenu 3b) his menu
@@ -21660,7 +21662,7 @@ bool CoopWorldsWhereIsFree(const char **why) {
     }
     if (!CallFree()) {
         // (the reason with the state it read, for the test's log: a menu, a message, a load, an event)
-        static char reason[128];
+        COOP_LOCAL_FN(own) static char reason[128];
 
         std::snprintf(reason, sizeof reason, "not walking or playing (mode %d task %d flag %d event %d menu %d game %d)", (int) mode, (int) gameTask,
                       (int) BtGameModeFlag, (int) BtEventMode, coop::FullMenuOpenFor(Self()) ? 1 : 0, (int) GameMode);
@@ -21749,7 +21751,7 @@ bool CoopWorldsAlongAsking(int player) {
 // coop-hookpads: the press a test's ready answer makes on a pad this copy makes (its own player's, OwnInput, or a test seat's, SeatsFill: NetplayCopyMakesPad), from the answer's step while the
 // question is up: Cross on the hand's first row (yes), Circle (no). Only the pads this copy makes: the lockstep carries them to the others.
 std::uint16_t CoopWorldsTestAnswerPress(int player) {
-    static int pressed[coop::kMaxPlayers + 1] = {}; // (the question whose press is given, 1 a call's, 2 a go-along's: once a question, whatever reads the pad again)
+    COOP_LOCAL_FN(test) static int pressed[coop::kMaxPlayers + 1] = {}; // (the question whose press is given, 1 a call's, 2 a go-along's: once a question, whatever reads the pad again)
 
     if (player < 1 || player > coop::kMaxPlayers || !NetplayCopyMakesPad(coop::PlayerFromWire(player)) || Mutated("ready_answer_everyone")) {
         return 0;

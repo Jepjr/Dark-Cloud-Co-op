@@ -578,7 +578,7 @@ void Hold(int i, const float *from, float reach) {
 
 void TestLockSlip() {
     static const char *spec = TestEnv("DC_COOP_TEST_LOCK_SLIP");
-    static bool        parsed = false;
+    COOP_LOCAL_FN(test) static bool        parsed = false;
 
     if (spec == nullptr || NowMonstorUnit == nullptr) {
         return;
@@ -1285,7 +1285,7 @@ void UseItem(int item, bool quick = false) {
 // "coop-parity: wear CASE player N (member M): result R, message G, durability D -> E, item I -> J". "coop-parity: wear done".
 void WearParityTick() {
     static const bool on = TestEnvOn("DC_COOP_TEST_WEAR");
-    static int        up = 0;
+    COOP_LOCAL_FN(test) static int        up = 0;
 
     if (!on || up < 0 || UserStatus == nullptr || CurBody().loaded_chara < 0 || ++up < 120) {
         return;
@@ -1336,9 +1336,9 @@ void WearParityTick() {
 
 void ThrowParityTick() {
     static const char *spec = TestEnv("DC_COOP_TEST_THROW_PARITY");
-    static int         up = 0;
-    static const char *at = nullptr;
-    static int         item = -1, player = 0, slot = -1, ticks = 0, had = 0, kind = -1;
+    COOP_LOCAL_FN(test) static int         up = 0;
+    COOP_LOCAL_FN(test) static const char *at = nullptr;
+    COOP_LOCAL_FN(test) static int         item = -1, player = 0, slot = -1, ticks = 0, had = 0, kind = -1;
 
     if (spec == nullptr || UserStatus == nullptr || CurBody().loaded_chara < 0 || activeItem.models == nullptr) {
         return;
@@ -1423,7 +1423,7 @@ void ThrowParityTick() {
 
 void ItemParityTick() {
     static const char *spec = TestEnv("DC_COOP_TEST_ITEM_PARITY");
-    static int         up = 0;
+    COOP_LOCAL_FN(test) static int         up = 0;
 
     if (spec == nullptr || up < 0 || UserStatus == nullptr || CurBody().loaded_chara < 0 || ++up < 120) {
         return;
@@ -2158,7 +2158,7 @@ void StepKills() {
     // v0.3 follow-up test hook (DC_COOP_TEST_SEAT_BUILDUP=<player>): once the fixture is back, that body's weapon one point short of its
     // build-up and the floor's live monsters at 1 life, in its own kill step on every copy alike: its next kill reaches the build-up.
     if (static const int buildup = TestEnvInt("DC_COOP_TEST_SEAT_BUILDUP", 0); buildup == coop::BodyPlayerNo().n() && NetplayStateFileLoaded() && !NetplayStateLoadPending()) {
-        static bool done = false;
+        COOP_LOCAL_FN(test) static bool done = false;
         const int   slot = UserStatus->equipped_weapon_slot[chara];
 
         if (!done && slot >= 0 && slot < 11 && UserStatus->chara_weapons[chara][slot].item_no > 0) {
@@ -4168,7 +4168,7 @@ void StepThirst() {
 
     // coop-pt1109c test hook (DC_COOP_TEST_DRY=K, x-atla-beside): at K on the press clock, both players' water to 0, both copies alike.
     if (static const int dry_at = TestEnvInt("DC_COOP_TEST_DRY", -1); dry_at >= 0) {
-        static bool done = false;
+        COOP_LOCAL_FN(test) static bool done = false;
 
         if (!done && NetplayTestPressClock() >= dry_at) {
             done = true;
@@ -4387,7 +4387,7 @@ void StepParts() {
 // floor's start does: 10, "Limited zone / Cannot disarm weapon"). Both linked copies on the same tick.
 static void LimitZoneForTest() {
     static const int zone = TestEnvInt("DC_COOP_TEST_LIMIT_ZONE", -1);
-    static bool      done = false;
+    COOP_LOCAL_FN(test) static bool      done = false;
 
     if (zone < 0 || done || UserStatus == nullptr || !NetplayStateFileLoaded()) {
         return;
@@ -4650,7 +4650,7 @@ static void DrawShotsOne() {
         DrawLockCorners(at, (12.0f + count) * NowMonstorUnit->monster[CurCombat().lock].lockon_scale_x,
                         (6.0f + count / 2.0f) * NowMonstorUnit->monster[CurCombat().lock].lockon_scale_y, alpha, coop::PlayerFromWire(tint));
         // (test hook DC_COOP_TEST_MAP_BODIES: once a player, a body of players 3-6 drawn locked on, and the tint it drew in)
-        if (static int said = 0; CurSlot() >= 2 && (said & (1 << CurSlot())) == 0 && TestEnvOn("DC_COOP_TEST_MAP_BODIES")) {
+        if (COOP_LOCAL_FN(log) static int said = 0; CurSlot() >= 2 && (said & (1 << CurSlot())) == 0 && TestEnvOn("DC_COOP_TEST_MAP_BODIES")) {
             said |= 1 << CurSlot();
             std::fprintf(stderr, "coop-six: player %d's lock corners drawn on monster %d in %s\n", CurSlot() + 1, CurCombat().lock,
                          tint >= 2 ? PlayerColourName(tint) : "retail's untinted grey");
@@ -5159,7 +5159,7 @@ namespace coop {
 // how many of those it drew all the same (0 unless DC_COOP_MUTATE=bolts_behind, retail's). The rows read it.
 void ElementBoltsDrawn(int kind, int drawn, int behind, int behind_drawn, const float *at) {
     static const bool debug = CoopDebug();
-    static int        frames = 0, total = 0, behind_total = 0, behind_drawn_total = 0;
+    COOP_LOCAL_FN(log) static int        frames = 0, total = 0, behind_total = 0, behind_drawn_total = 0;
 
     if (!debug || drawn + behind == 0) {
         return;

@@ -181,7 +181,7 @@ void ArriversOutOfHarm() {
 // second; its life at their start and end.
 void TestArriverHit() {
     static const int hit = TestEnvInt("DC_COOP_TEST_REST_HIT", 0);
-    static int       rested[kMaxPlayers] = {}, life[kMaxPlayers] = {};
+    COOP_LOCAL_FN(test) static int       rested[kMaxPlayers] = {}, life[kMaxPlayers] = {};
 
     for (const coop::PlayerNum p : coop::Players()) {
         const bool resident = p.slot() == PlayerSlot(ResidentPlayer());
@@ -261,7 +261,7 @@ void TestHit() {
     }
     // coop-menuflake: a scripted hit is sometimes not taken (the target's hit test did not meet it that tick), so until the target's
     // life has dropped it is set again every 10 ticks for 120 ticks (the first one logs, as before).
-    static int first_life = -1;
+    COOP_LOCAL_FN(test) static int first_life = -1;
     const int  life_now = BodyIsGlobals(player) ? (UserStatus != nullptr ? (int) UserStatus->hp[UserStatus->cur_chara] : -1) : (CurBody().loaded_chara >= 0 ? Life() : -1); // (G2 round 3)
     const long retry = NetplayTestPressClock() - when;
 
@@ -431,7 +431,7 @@ void TestMotionTrace() {
 
 // Once per pause: which picture it drew ("coop-pause: drew the retail|caption pause").
 void LogPauseDraw(const char *kind) {
-    static int last = -1;
+    COOP_LOCAL_FN(log) static int last = -1;
     int        now = (int) AnyPaused();
 
     if (last != now) {
@@ -737,7 +737,7 @@ bool PresentationTask() {
 }
 
 void PresentationWorldRuns() {
-    static int said = -1;
+    COOP_LOCAL_FN(log) static int said = -1;
     const bool presentation = PresentationTask();
     const bool revive = gameTask == GAME_TASK_REVIVE_WAIT || gameTask == GAME_TASK_REVIVE_DONE;
     const bool drink = CoopPlainPlay() && BtActStatus.action_on == 3;

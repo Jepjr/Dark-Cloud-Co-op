@@ -717,7 +717,7 @@ void ApplyPromptCmd(int player, const NetCommand &command, std::int64_t tick) {
 }
 
 void PromptHandlerOnce() {
-    static bool done = false;
+    COOP_LOCAL_FN(own) static bool done = false;
 
     if (!done) {
         done = true;
@@ -1109,7 +1109,7 @@ std::uint16_t UsePromptHeldAfter(int player) {
 // Cross: a row's "one player's question held" while the world plays on (the hit and ailment step's rule).
 static void HoldPromptTest(int player) {
     static const char *const spec = TestEnv("DC_COOP_TEST_HOLD_PROMPT");
-    static bool              done = false;
+    COOP_LOCAL_FN(test) static bool              done = false;
     int                      who = 0;
     long long                at = 0;
 
@@ -1238,7 +1238,7 @@ bool EscapeWindowAnswer(int *answer) {
     // coop-floorunlock: DC_WORLDS_TEST_ESCAPE=N (both copies alike): the first window opened while linked is answered N (2: back
     // to town), as the gate's user's choice would (x-floor-unlock).
     static const int test_answer = TestEnvInt("DC_WORLDS_TEST_ESCAPE", 0);
-    static bool      test_used = false;
+    COOP_LOCAL_FN(test) static bool      test_used = false;
 
     if (g_escape_answer == 0 && test_answer > 0 && !test_used && !CoopWorldsPairApart() && NetplayHasPlayer()) {
         test_used = true;
@@ -1673,7 +1673,7 @@ COOP_LOCAL(g_gather_drawn, "this copy's prompt boxes, windows and their text (pr
 // question or the asker's waiting box, the town pause's own dim (DrawSysGra: MGFillBox over the screen, black at 0x40), on
 // that copy only. DC_COOP_MUTATE=question_dim_off (twin): no dim.
 void DimForQuestion() {
-    static int dimmed = 0;
+    COOP_LOCAL_FN(log) static int dimmed = 0;
     // (coop-warmreset, WS7: put back at each warm-pair job as a fresh copy has it; trace_once_kept twin: kept)
     COOP_TEST_TRACE_RESET(dimmed, 0);
 
@@ -1747,7 +1747,7 @@ void PopupParts(const char *question, std::string &title, std::string &descripti
 // whether that key still holds the plate's own picture (the stamp it was made with) or what lives there now.
 void PlateProbe(const std::string &title, const std::string &description) {
     static const bool on = TestEnv("DC_COOP_TEST_PLATE_LOG") != nullptr;
-    static int        frames = 0;
+    COOP_LOCAL_FN(test) static int        frames = 0;
 
     if (!on) {
         return;
@@ -2087,7 +2087,7 @@ void DrawGatherQuestion(int local, bool call) {
         // Test hook (coop-readyscreen, DC_COOP_TEST_READY_SHOT=DIR): a ready check's question, its 30th frame on the asked copy, to
         // DIR/ready-question.png (in-process), once.
         if (static const char *const ready_shot = TestEnv("DC_COOP_TEST_READY_SHOT"); ready_shot != nullptr && coop::ready::IsOpen() && g_gather_drawn == 30) {
-            static char path[512];
+            COOP_LOCAL_FN(test) static char path[512];
 
             std::snprintf(path, sizeof path, "%s/ready-question.png", ready_shot);
             NetplayTestShot(path);
@@ -2098,7 +2098,7 @@ void DrawGatherQuestion(int local, bool call) {
         static const char *const call_shot = TestEnv("DC_COOP_TEST_CALL_SHOT");
 
         if (call_shot != nullptr && key >= 0x100000 && g_gather_drawn == 20) {
-            static char path[512];
+            COOP_LOCAL_FN(test) static char path[512];
 
             std::snprintf(path, sizeof path, "%s/call.png", call_shot);
             NetplayTestShot(path);
@@ -2306,7 +2306,7 @@ bool DrawReadyBox() {
     }
     DrawRngLeave();
 
-    static int drawn = 0;
+    COOP_LOCAL_FN(log) static int drawn = 0;
     // (coop-warmreset, WS7: put back at each warm-pair job as a fresh copy has it; trace_once_kept twin: kept)
     COOP_TEST_TRACE_RESET(drawn, 0);
 
@@ -2317,13 +2317,13 @@ bool DrawReadyBox() {
     // Test hook (DC_COOP_TEST_READY_SHOT=DIR): the box's 30th frame written to DIR/ready-box.png (in-process), once; and as the
     // waiting box's (DC_COOP_TEST_WAIT_SHOT=DIR: DIR/waiting.png, x-door-gate refuse and cancel).
     if (static const char *const shot = TestEnv("DC_COOP_TEST_READY_SHOT"); shot != nullptr && drawn == 30) {
-        static char path[512];
+        COOP_LOCAL_FN(test) static char path[512];
 
         std::snprintf(path, sizeof path, "%s/ready-box.png", shot);
         NetplayTestShot(path);
     }
     if (static const char *const wait_shot = TestEnv("DC_COOP_TEST_WAIT_SHOT"); wait_shot != nullptr && drawn == 30) {
-        static char path[512];
+        COOP_LOCAL_FN(test) static char path[512];
 
         std::snprintf(path, sizeof path, "%s/waiting.png", wait_shot);
         NetplayTestShot(path);
@@ -2372,10 +2372,10 @@ bool DrawWaitingBox() {
 
     // Test hook (DC_COOP_TEST_WAIT_SHOT=DIR): its 30th frame written to DIR/waiting.png (in-process), once.
     static const char *const shot_dir = TestEnv("DC_COOP_TEST_WAIT_SHOT");
-    static int               drawn = 0;
+    COOP_LOCAL_FN(test) static int               drawn = 0;
 
     if (shot_dir != nullptr && ++drawn == 30) {
-        static char path[512];
+        COOP_LOCAL_FN(test) static char path[512];
 
         std::snprintf(path, sizeof path, "%s/waiting.png", shot_dir);
         NetplayTestShot(path);
@@ -2388,16 +2388,16 @@ bool DrawWaitingBox() {
 // the table, the cave door, each town's Georama scene, the gathered gate's story and boss and the call (one- and two-digit floors).
 bool PopupTour() {
     static const char *const spec = TestEnv("DC_COOP_TEST_POPUP_TOUR");
-    static std::vector<std::string> questions;
-    static int                      frame = 0, widest = 0, wrapped = 0;
-    static bool                     done = false;
+    COOP_LOCAL_FN(test) static std::vector<std::string> questions;
+    COOP_LOCAL_FN(test) static int                      frame = 0, widest = 0, wrapped = 0;
+    COOP_LOCAL_FN(test) static bool                     done = false;
 
     if (spec == nullptr || done) {
         return false;
     }
 
-    static std::string dir = spec;
-    static int         from = 900;
+    COOP_LOCAL_FN(test) static std::string dir = spec;
+    COOP_LOCAL_FN(test) static int         from = 900;
 
     if (questions.empty()) {
         if (const std::size_t colon = dir.rfind(':'); colon != std::string::npos && colon > 1) {
@@ -2455,7 +2455,7 @@ bool PopupTour() {
         widest = std::max(widest, fit);
         wrapped += fit < 0 ? 1 : 0;
     } else if (at % 40 == 20) {
-        static char path[512];
+        COOP_LOCAL_FN(test) static char path[512];
 
         std::snprintf(path, sizeof path, "%s/popup-%02d.png", dir.c_str(), n);
         NetplayTestShot(path);
@@ -2508,14 +2508,14 @@ void CloseSwapBox() {
 // <prefix>-question.png and <prefix>-box.png, once each, to compare the trade's look together and apart.
 void SwapShot(int drawn, const char *what) {
     static const char *prefix = TestEnv("DC_COOP_TEST_SWAP_SHOT");
-    static bool        taken[2] = {};
+    COOP_LOCAL_FN(test) static bool        taken[2] = {};
     const int          k = what[0] == 'q' ? 0 : 1;
 
     if (prefix == nullptr || taken[k] || drawn != 10) {
         return;
     }
     taken[k] = true;
-    static std::string path[2];
+    COOP_LOCAL_FN(test) static std::string path[2];
 
     path[k] = std::string(prefix) + "-" + what + ".png";
     NetplayTestShotRequest(path[k].c_str());
@@ -2682,7 +2682,7 @@ void DrawEntranceOverlays() {
     DrawCallQuestion();
     NetplayDrawNotice();
 
-    static int said = 0;
+    COOP_LOCAL_FN(log) static int said = 0;
 
     if (said++ % 600 == 0) {
         std::fprintf(stderr, "coop: the call's boxes and the notice drawn over the floor menu, %d frames\n", said);

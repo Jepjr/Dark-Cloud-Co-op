@@ -52,7 +52,7 @@ namespace coop::state {
 namespace {
 
 std::vector<Block> &All() {
-    static std::vector<Block> all;
+    COOP_LOCAL_FN(cache) static std::vector<Block> all;
     return all;
 }
 
@@ -145,7 +145,7 @@ Reg::Reg(const Block &block) {
 
 // (a twin's drop read at each walk: a warm pair's next job may name another)
 const std::vector<const Block *> &Blocks() {
-    static std::vector<const Block *> live;
+    COOP_LOCAL_FN(cache) static std::vector<const Block *> live;
     const Sorted                     &all = AllSorted();
 
     live.clear();
@@ -176,7 +176,7 @@ void SumSlot(std::uint32_t &value, Slot slot) {
 }
 
 void CheckRaw(bool (*holds)(const void *pointer)) {
-    static bool checked = false;
+    COOP_LOCAL_FN(own) static bool checked = false;
     std::size_t raw = 0, bad = 0;
 
     if (checked) {
@@ -260,7 +260,7 @@ int RawElements(const Block *b) {
 // (twin): that block by every byte, padding too, as before (Jep's playtest 6: Wise Owl Forest's walk-on ends, g_forest_spots, parted
 // the copies again on every resync).
 const unsigned char *RawValueBytes(const Block *b) {
-    static std::vector<std::max_align_t> unpadded; // (scratch: rebuilt from the block at each sum)
+    COOP_LOCAL_FN(cache) static std::vector<std::max_align_t> unpadded; // (scratch: rebuilt from the block at each sum)
 
     if (b->sum_raw != nullptr || b->unpadded == nullptr || coop::Mutated((std::string("raw_sum_padding=") + b->name).c_str())) {
         return static_cast<const unsigned char *>(b->at);
@@ -440,9 +440,9 @@ void RawPut(const unsigned char *wire, std::size_t wire_size) {
 }
 
 void TestPokeRaw(long long tick) {
-    static bool        read = false, done = false;
-    static std::string name;
-    static long long   at = -1;
+    COOP_LOCAL_FN(test) static bool        read = false, done = false;
+    COOP_LOCAL_FN(test) static std::string name;
+    COOP_LOCAL_FN(test) static long long   at = -1;
 
     if (!read) {
         read = true;
@@ -524,7 +524,7 @@ void TestPokeRaw(long long tick) {
 }
 
 void SayRawBytes(long long tick, int player) {
-    static long long said = -1;
+    COOP_LOCAL_FN(log) static long long said = -1;
     static const char *want = TestEnv("DC_COOP_TEST_REGISTRY_DUMP");
 
     if (want == nullptr || tick == said) {
@@ -569,7 +569,7 @@ void SayRawBytes(long long tick, int player) {
 }
 
 void SayRawSums(long long tick, int player) {
-    static long long said = -1;
+    COOP_LOCAL_FN(log) static long long said = -1;
 
     if (tick == said) {
         return;

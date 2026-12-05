@@ -58,7 +58,7 @@ constexpr std::uint32_t kProtocol = 28; // 28 (0.1.1.5: retired, frozen; the ver
 
 // FNV-1a over the executable's bytes, read once: two copies of one build agree, any rebuild differs.
 std::uint64_t BuildHash() {
-    static std::uint64_t hash = 0;
+    COOP_LOCAL_FN(cache) static std::uint64_t hash = 0;
 
     if (hash != 0) {
         return hash;
@@ -224,7 +224,7 @@ namespace {
 // coop-drawwrite (tests): DC_COOP_TEST_DETAIL=<distance> (env_a / env_b): this copy's own video.detail_distance, as its config.json
 // would set it (a test writes only the game section of a copy's file), taken once, before this copy's first Hello is made.
 void TestOwnDetail() {
-    static bool done = false;
+    COOP_LOCAL_FN(test) static bool done = false;
 
     if (done) {
         return;
@@ -309,7 +309,7 @@ std::uint32_t NetplaySettingsHash() {
 // coop-indoorfps test seam (DC_QA_SLOT_BULK=N:BYTES): N files of BYTES each written once into this copy's slot folder
 // (saves/1/qa-bulk), a stand-in for a long-played save folder (the developer's: 104 files, 1.7 MB), which a test's saved state has not.
 static void SlotBulkTestFiles() {
-    static bool done = false;
+    COOP_LOCAL_FN(test) static bool done = false;
     int         count = 0;
     int         bytes = 0;
 
@@ -351,7 +351,7 @@ std::uint64_t NetplayStateDigest() {
     if (NetplayMutated("still_digest_whole_save")) {
         add(SaveData, sizeof(CSaveData));
     } else {
-        static std::vector<unsigned char> save(sizeof(CSaveData));
+        COOP_LOCAL_FN(cache) static std::vector<unsigned char> save(sizeof(CSaveData));
 
         std::memcpy(save.data(), SaveData, sizeof(CSaveData));
         NetplaySaveBlankOwn(save.data());
@@ -444,7 +444,7 @@ bool NetplayHelloRegionsLink(const NetplayHello &mine, const NetplayHello &their
 }
 
 void NetplayHelloLogVersion() {
-    static bool said = false;
+    COOP_LOCAL_FN(log) static bool said = false;
 
     if (said) {
         return;
@@ -483,7 +483,7 @@ bool NetplayHelloStop() {
 }
 
 void NetplayHelloLogSha() {
-    static bool said = false;
+    COOP_LOCAL_FN(log) static bool said = false;
 
     if (!said && g_exe_sha_ready.load(std::memory_order_acquire)) {
         said = true;

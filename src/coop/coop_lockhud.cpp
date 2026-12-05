@@ -74,8 +74,8 @@ bool NearOwnPlayer(int i) {
 }
 
 void LockHudLog() {
-    static LockHudShown logged;
-    static bool         any = false;
+    COOP_LOCAL_FN(log) static LockHudShown logged;
+    COOP_LOCAL_FN(log) static bool         any = false;
     const LockHudShown &s = g.last;
 
     if (!CoopDebug() || (any && s.name == logged.name && s.bar == logged.bar && s.player_marker == logged.player_marker &&
@@ -304,7 +304,7 @@ using namespace coop;
 namespace dc::game { // repin: was PORT_OVERRIDE; a recipe removes the game's own definition
 void DrawtargetCursor(float *world, float width, float height, float alpha) {
     BodyScope own(HudSlot()); // (R3 S5: "near this copy's own player" in the view slot's scope, as LockHudPartnerCursor's)
-    static int rate = (int) (16.0f * alpha);
+    COOP_LOCAL_FN(own) static int rate = (int) (16.0f * alpha);
     int        shown = rate;
 
     setbilinear(0);

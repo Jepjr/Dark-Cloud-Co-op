@@ -137,8 +137,8 @@ void MembersTakeRecorded(const std::vector<MembersEntry> &entries, std::int64_t 
 // A star join's recording's kWhatHostCopies (the joiner): [1] the set, [2] its tick, [3] 1 for the schedule the recording starts with (taken
 // in place of the link's own: the run of them makes the group's schedule at S), 0 for a change as the group played it.
 void MembersRecorded(const std::int32_t value[5]) {
-    static std::vector<MembersEntry> start;
-    static std::int64_t              start_for = -2; // (the state set's tick the run is for: a new join's starts anew)
+    COOP_LOCAL_FN(own) static std::vector<MembersEntry> start;
+    COOP_LOCAL_FN(own) static std::int64_t              start_for = -2; // (the state set's tick the run is for: a new join's starts anew)
     // ([1]: the set, its how in bits 8-15, R1 11-27)
     const MembersEntry entry{(std::int64_t) value[2], (std::uint8_t) (value[1] & 0x3F), (std::uint8_t) ((value[1] >> 8) & 0xFF)};
 

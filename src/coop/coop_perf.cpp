@@ -210,7 +210,7 @@ static bool RephaseDue(RephaseState &st, double waited) {
 }
 
 static void Rephase(double waited) {
-    static RephaseState st;
+    COOP_LOCAL_FN(own) static RephaseState st;
 
     if (ClockUnbounded() || !g_perf.started || !NetplayLinkUp() || NetplayCatchingUp() || NetplayReplaying() ||
         TestEnvIs("DC_PERF_MUTATE", "no_rephase")) {
@@ -233,7 +233,7 @@ static void Rephase(double waited) {
 // says on which call each moved: a steady wait (5 ms every call), a gap under a tick (5 ms on every third call), one hitch
 // (one 270 ms call among quiet ones) and quiet (0.2 ms every call).
 static void TestRephaseRule() {
-    static bool done = false;
+    COOP_LOCAL_FN(test) static bool done = false;
     if (done || !TestEnvOn("DC_PERF_TEST_REPHASE_RULE")) {
         return;
     }
@@ -259,7 +259,7 @@ static void TestRephaseRule() {
 // catch-up join's end leaves a joiner behind the host.
 static void TestPhaseHit() {
     static const int ms = TestEnvInt("DC_NETPLAY_TEST_PHASE_MS", 0);
-    static int       linked = 0;
+    COOP_LOCAL_FN(test) static int       linked = 0;
 
     if (ms <= 0 || !NetplayLinkUp() || ++linked != 300) {
         return;
@@ -277,9 +277,9 @@ COOP_LOCAL(g_window_restart, "this copy's pace and timings (perf)");
 
 static void TestWindowApart() {
     static const int n = TestEnvInt("DC_PERF_TEST_WINDOW_APART", 0);
-    static bool      was_up = false;
-    static bool      done = false;
-    static int       apart = 0;
+    COOP_LOCAL_FN(test) static bool      was_up = false;
+    COOP_LOCAL_FN(test) static bool      done = false;
+    COOP_LOCAL_FN(test) static int       apart = 0;
 
     if (n <= 0 || done) {
         return;
@@ -379,7 +379,7 @@ bool CoopPerfCatchingUp() {
 void CoopPerfFlipEnd() {
     Clock::time_point now = Clock::now();
     std::int64_t      count = ClockTickCount();
-    if (static int every = 0; every++ % 60 == 0) {
+    if (COOP_LOCAL_FN(own) static int every = 0; every++ % 60 == 0) {
         CoopPresentNoteDisplayRate(); // coop-indoorfps: the window's screen rate, for the display frames' pace (once a second)
     }
     if (!g_perf.started) {
@@ -666,13 +666,13 @@ bool CoopTestRenderAsync() {
 bool CoopTestFakeVsyncPresent() {
     static const int hz = TestEnvInt("DC_QA_FAKE_VSYNC_HZ", 0);
     static const Clock::time_point origin = Clock::now();
-    static Clock::time_point       shown_at; // the vblank that shows the frame queued last
+    COOP_LOCAL_FN(test) static Clock::time_point       shown_at; // the vblank that shows the frame queued last
     // coop-pacefix test seams: DC_QA_FAKE_DRAW_US=X: each display frame takes X microseconds more to draw (a heavier screen's GPU, as a bigger
     // window's); DC_QA_FAKE_VSYNC_QUEUE=N: the swapchain holds N frames, so a present returns at once until N are waiting for their
     // vblanks and only then waits for the oldest to show (Windows' flip-model FIFO; 1, the default: each waits, as before).
     static const int draw_us = TestEnvInt("DC_QA_FAKE_DRAW_US", 0);
     static const int depth = std::max(1, TestEnvInt("DC_QA_FAKE_VSYNC_QUEUE", 1));
-    static std::deque<Clock::time_point> queued; // the vblanks the frames still queued show at
+    COOP_LOCAL_FN(test) static std::deque<Clock::time_point> queued; // the vblanks the frames still queued show at
     if (hz <= 0) {
         return false;
     }

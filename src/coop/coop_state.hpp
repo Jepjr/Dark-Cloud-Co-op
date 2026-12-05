@@ -202,4 +202,11 @@ template <class T> constexpr void (*UnpaddedFor())(const void *, void *) {
 #define COOP_CARRIED(var, block, reason)                                                                                       \
     COOP_STATE(#var, .order = 1000, .why = reason, .at = (void *) &(var), .size = sizeof(var), .carried_by = block)
 #define COOP_LOCAL(var, reason) COOP_STATE(#var, .order = 1000, .cls = ::coop::state::Class::Local, .why = reason, .at = (void *) &(var), .size = sizeof(var))
+// coop-statics: a changing function-local static is in no state set, so it may hold nothing the step reads of play: it is written
+// COOP_LOCAL_FN(kind) static ..., its kind why this copy keeps it alone (play state is a namespace-scope static with COOP_SHARED instead):
+//   log    said once, or counts for a log line            test   a test hook's own progress
+//   draw   what this copy shows or plays (a frame's look)  own    this copy's own pad, picture, sound, link or files
+//   cache  a buffer, or made again from the same data      twin   a DC_*_MUTATE twin's old way
+// debug\build\replaylint.py refuses one without it.
+#define COOP_LOCAL_FN(kind)
 #define COOP_CONST(var, reason) COOP_STATE(#var, .order = 1000, .cls = ::coop::state::Class::Const, .why = reason, .at = (void *) &(var), .size = sizeof(var))

@@ -157,7 +157,7 @@ void Drain() {
     if (g_helper.socket == INVALID_SOCKET) {
         return;
     }
-    static std::vector<char> buffer(kSteamHelperMaxDatagram + 16);
+    COOP_LOCAL_FN(own) static std::vector<char> buffer(kSteamHelperMaxDatagram + 16);
 
     for (;;) {
         // (Only what is waiting: a blocking read here held the game's frame for good once the helper went quiet.)

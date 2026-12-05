@@ -362,9 +362,9 @@ void Combo() {
     static const int kReleaseMotion[6] = {3, -1, 14, -1, 0xF, -1};
     static const int kStarter[6] = {ITEM_WEAPON_DAGGER,    ITEM_WEAPON_WOODEN_SLINGSHOT, ITEM_WEAPON_MALLET,
                                     ITEM_WEAPON_GOLD_RING, ITEM_WEAPON_FIGHTING_STICK,   ITEM_WEAPON_MACHINE_GUN};
-    static int  member = -1;
-    static bool trade = true;
-    static bool traded = false;
+    COOP_LOCAL_FN(test) static int  member = -1;
+    COOP_LOCAL_FN(test) static bool trade = true;
+    COOP_LOCAL_FN(test) static bool traded = false;
     int         chara = CurBody().loaded_chara;
 
     switch (g_bot.step) {

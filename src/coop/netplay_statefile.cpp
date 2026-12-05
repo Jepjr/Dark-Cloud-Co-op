@@ -503,8 +503,8 @@ namespace netplay_internal {
 
 void ServeFrameStart() {
     static const char *const dir = TestEnv("DC_QA_SERVE");
-    static int               next = 1, every = 0;
-    static ServeJob          job;
+    COOP_LOCAL_FN(test) static int               next = 1, every = 0;
+    COOP_LOCAL_FN(test) static ServeJob          job;
 
     if (dir == nullptr) {
         return;
@@ -524,16 +524,16 @@ void ServeFrameStart() {
     // the two windows (lib\Serve.ps1 Get-ServeJobAt). DC_NETPLAY_MUTATE=serve_no_tickfile: no file (the harness then
     // falls back to the logs' pace).
     constexpr int kTickFileFrames = 10;
-    static int    tick_every = 0;
+    COOP_LOCAL_FN(test) static int    tick_every = 0;
 
     if (++tick_every >= kTickFileFrames && !NetplayMutated("serve_no_tickfile")) {
         tick_every = 0;
         std::ofstream tick_file(PathsFromUtf8((base + "tick-p" + std::to_string(g_link.player.n()) + ".txt").c_str()), std::ios::trunc);
         // (with the wall clock's milliseconds it was written at and this copy's pace over the last second, so the harness
         // carries the tick forward by the file's age: a copy unpaced runs some 400 ticks a second)
-        static std::int64_t pace_tick = -1;
-        static auto         pace_at = std::chrono::steady_clock::now();
-        static double       pace = 0.0;
+        COOP_LOCAL_FN(test) static std::int64_t pace_tick = -1;
+        COOP_LOCAL_FN(test) static auto         pace_at = std::chrono::steady_clock::now();
+        COOP_LOCAL_FN(test) static double       pace = 0.0;
         const auto          now = std::chrono::steady_clock::now();
         const double        span = std::chrono::duration<double>(now - pace_at).count();
 
@@ -646,17 +646,17 @@ bool dc_coop_ring_chooser_up() {
 
 void StateFileFrameStart() {
     TestHostMenuFrame();
-    static StateFileSpec save = ParseStateSpec("DC_STATE_SAVE_AT");
-    static StateFileSpec load = ParseStateSpec("DC_STATE_LOAD_AT");
+    COOP_LOCAL_FN(test) static StateFileSpec save = ParseStateSpec("DC_STATE_SAVE_AT");
+    COOP_LOCAL_FN(test) static StateFileSpec load = ParseStateSpec("DC_STATE_LOAD_AT");
     g_state_load_pending = load.at >= 0 && !load.done;
-    static std::string   load_place;
-    static std::uint32_t load_sum = 0;
-    static std::vector<unsigned char> load_packed;
-    static bool          load_read = false;
+    COOP_LOCAL_FN(test) static std::string   load_place;
+    COOP_LOCAL_FN(test) static std::uint32_t load_sum = 0;
+    COOP_LOCAL_FN(test) static std::vector<unsigned char> load_packed;
+    COOP_LOCAL_FN(test) static bool          load_read = false;
 
     static const bool    present_test = TestEnv("DC_COOP_TEST_PRESENT_RELOAD") != nullptr; // coop-opt7 (x-opener-local -Case reload)
-    static std::vector<unsigned char> mid_packed;
-    static std::uint32_t mid_sum = 0;
+    COOP_LOCAL_FN(test) static std::vector<unsigned char> mid_packed;
+    COOP_LOCAL_FN(test) static std::uint32_t mid_sum = 0;
 
     if (save.at >= 0 && !save.done && StateTick() >= save.at && SnapshotQuietTick()) {
         StateFileSave(save);

@@ -180,7 +180,7 @@ bool HostSumAt(std::int64_t tick) {
 
 // The SaveData's hash but for its config, play time and menu cursor (Checksum, and the save and load test hooks' logs).
 std::uint32_t SaveSum(const unsigned char *bytes) {
-    static std::vector<unsigned char> save;
+    COOP_LOCAL_FN(cache) static std::vector<unsigned char> save;
     Hash                              sum;
     const unsigned char              *from = bytes != nullptr ? bytes : (const unsigned char *) SaveData;
 
@@ -603,7 +603,7 @@ std::uint32_t Checksum() {
     // compares the two copies' records byte for byte even on a run whose monsters stay in step (w-world-split next-floor).
     if (static const int dumps = (int) TestEnvInt("DC_NETPLAY_TEST_MONSTER_DUMP", 0); dumps > 0 && dungeon && g_link.up && NowMonstorUnit != nullptr &&
                                                                                       UserStatus != nullptr && UserStatus->cur_floor >= 0 && BtAllDrawFlag != 0) {
-        static int dumped = 0;
+        COOP_LOCAL_FN(log) static int dumped = 0;
 
         if (dumped < dumps) {
             dumped++;
@@ -825,7 +825,7 @@ void CompareChecksum(std::int64_t frame, std::uint32_t theirs) {
     static const std::int64_t resync_at = TestEnvInt("DC_NETPLAY_TEST_RESYNC_AT", -1);
 
     if (resync_at >= 0 && frame >= resync_at && Leads() && g_link.resync_tick < 0) {
-        static bool asked = false;
+        COOP_LOCAL_FN(test) static bool asked = false;
 
         if (!asked) {
             asked = true;
@@ -1051,8 +1051,8 @@ void TickTrace(std::int64_t tick, const char *kind) {
 // harness's run and copy), so the same seed on two builds can be compared sum by sum. Off unless set; reads nothing the game keeps.
 void SumLog(std::int64_t tick, std::uint32_t sum) {
     static const char *dir = std::getenv("DC_NETPLAY_SUM_LOG");
-    static std::FILE  *file = nullptr;
-    static bool        tried = false;
+    COOP_LOCAL_FN(log) static std::FILE  *file = nullptr;
+    COOP_LOCAL_FN(log) static bool        tried = false;
 
     if (dir == nullptr || *dir == 0) {
         return;

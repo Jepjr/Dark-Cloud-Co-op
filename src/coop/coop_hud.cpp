@@ -159,10 +159,10 @@ bool StatusIconGlyph(int index, dc::text::capfont::Glyph &out) {
         std::vector<uint8_t> rgba;
         bool                 tried = false;
     };
-    static Picture        pictures[kStatusIconCount];
-    static dc::text::capfont::Glyph glyphs[kStatusIconCount];
-    static unsigned       generation[kStatusIconCount] = {};
-    static bool           placed[kStatusIconCount] = {};
+    COOP_LOCAL_FN(cache) static Picture        pictures[kStatusIconCount];
+    COOP_LOCAL_FN(cache) static dc::text::capfont::Glyph glyphs[kStatusIconCount];
+    COOP_LOCAL_FN(cache) static unsigned       generation[kStatusIconCount] = {};
+    COOP_LOCAL_FN(cache) static bool           placed[kStatusIconCount] = {};
     Picture              &picture = pictures[index];
 
     if (!picture.tried) {
@@ -257,7 +257,7 @@ namespace {
 // coop-sendsame: a send's notice under the other player's bar, logged (stderr) the first frame each one draws, so
 // v-no-r3-menu -Case p1 sees that pad 1's R3 draws nothing there.
 void DrawNotice(float y, const dc::text::caption::LineStyle &style) {
-    static std::string logged;
+    COOP_LOCAL_FN(log) static std::string logged;
 
     if (logged != InventoryNotice()) {
         logged = InventoryNotice();
@@ -301,8 +301,8 @@ void DrawOtherBar(int chara, int y) {
     status->equipped_weapon_slot[whose] = slot;
     status->chara_weapons[whose][0] = slot0;
 
-    static int  log_wait = 0;
-    static bool load_pending = NetplayStateLoadPending();
+    COOP_LOCAL_FN(log) static int  log_wait = 0;
+    COOP_LOCAL_FN(log) static bool load_pending = NetplayStateLoadPending();
 
     // coop-fx51e (v-p2-bar on a fixture): the line again on the first bar after a state fixture was put back, so a test reads
     // the bar the fixture's game drew, not the one before the load.
@@ -453,7 +453,7 @@ void CoopDrawHud(int y) {
         return;
     }
     // DC_COOP_TEXDUP=1 (debug probe): at frame 400 of the floor, texture names held by two table slots.
-    static int texdup_frames = 0;
+    COOP_LOCAL_FN(log) static int texdup_frames = 0;
     if (TestEnvOn("DC_COOP_TEXDUP") && ++texdup_frames % 600 == 150) {
         for (int i = 0; i < 196; i++) {
             for (int j = i + 1; j < 196; j++) {
@@ -562,7 +562,7 @@ void CoopDrawHud(int y) {
     // Test hook (DC_COOP_TEST_HUDBLOCKS=1): every 300th draw, the blocks this copy drew, top down:
     // "coop-hud: copy of pN blocks: pA at Y, pB at Y".
     if (static const bool said_on = TestEnvOn("DC_COOP_TEST_HUDBLOCKS"); said_on) {
-        static int draws = 0;
+        COOP_LOCAL_FN(log) static int draws = 0;
         if (draws++ % 300 == 0) {
             std::fprintf(stderr, "coop-hud: copy of p%d blocks: p%d at %d%s\n", mirror ? 2 : 1, mirror ? 2 : 1, own_top,
                          pane_mate ? "" : (", p" + std::to_string(other_player) + " at " + std::to_string(own_top + 0x3C)).c_str());
@@ -609,7 +609,7 @@ void CoopDrawHud(int y) {
 
         // (DC_COOP_HUDFACE: the own block's face as the HUD tests read it, its member, and that the party rows are under it)
         if (TestEnv("DC_COOP_HUDFACE") != nullptr) {
-            static int said = 0;
+            COOP_LOCAL_FN(log) static int said = 0;
 
             if (said++ % 60 == 0) {
                 std::fprintf(stderr, "coop-hudface: own %d at (%d %d) %d, the party rows under it from y %d, size %d, copy of p%d\n", own_chara, 0x20 - 31,
@@ -685,7 +685,7 @@ void CoopDrawHud(int y) {
             const float     other_y = (float) (y + 0x2E);
             const int       own_icons = DrawStatusIcons(own, kIconX, own_y);
             const int       other_icons = DrawStatusIcons(whose, kIconX, other_y);
-            static int      log_wait = 0;
+            COOP_LOCAL_FN(log) static int      log_wait = 0;
 
             if (TestEnv("DC_COOP_STATUSICONS") != nullptr && --log_wait <= 0) {
                 log_wait = 30;
@@ -950,9 +950,9 @@ int CopyPartnerWeaponIcon(int chara) {
 // only: each is a full-size PNG.
 static void SpeedIconReport() {
     static const char *const dir = TestEnv("DC_COOP_SPEEDICON");
-    static std::string       kind;
-    static long              frame = 0, held = 0;
-    static std::map<std::string, int> shots;
+    COOP_LOCAL_FN(test) static std::string       kind;
+    COOP_LOCAL_FN(test) static long              frame = 0, held = 0;
+    COOP_LOCAL_FN(test) static std::map<std::string, int> shots;
 
     if (dir == nullptr) {
         return;
@@ -1028,7 +1028,7 @@ bool CoopDrawWeaponPanel(int alpha) {
     g_weapon_panel_shown.icon_sheet = icon ? g_icon_source : 0;
     g_weapon_panel_shown.frames++;
 
-    static int log_wait = 0;
+    COOP_LOCAL_FN(log) static int log_wait = 0;
 
     if (TestEnv("DC_COOP_DEBUG") != nullptr && --log_wait <= 0) {
         log_wait = 60;
@@ -1117,7 +1117,7 @@ void CoopStatusErrDraw(int y) {
     UserStatus->cur_chara = cur_chara;
 
     // Test hook (DC_COOP_STATUSICONS): whose ailments the corner icon showed, on which copy.
-    if (static int wait = 0; TestEnv("DC_COOP_STATUSICONS") != nullptr && --wait <= 0) {
+    if (COOP_LOCAL_FN(log) static int wait = 0; TestEnv("DC_COOP_STATUSICONS") != nullptr && --wait <= 0) {
         wait = 30;
         std::fprintf(stderr, "coop-p2hurt: corner icon for member %d ailments %#x, copy of p%d\n", whose, (unsigned) UserStatus->ailments[whose],
                      coop::LinkPlayer().n());
@@ -1164,10 +1164,10 @@ static int WheelMarkHolder(int chara) {
 // The game's character wheel (Select; CharaChangeDraw calls this for each portrait): a "1P" or "2P" on the member
 // each player plays (Jep, 2026-10-21). Draw only. DC_COOP_MUTATE=wheel_marks_off: no marks (twin of v-wheel-marks).
 void CoopCharaWheelMark(int chara, float x, float y, int alpha) {
-    static int last_frame = -100;
-    static int frame = 0;
+    COOP_LOCAL_FN(log) static int last_frame = -100;
+    COOP_LOCAL_FN(log) static int frame = 0;
 
-    static int open_seen = -100;
+    COOP_LOCAL_FN(log) static int open_seen = -100;
 
     if (!Enabled()) {
         return;
@@ -1227,7 +1227,7 @@ void CoopCharaWheelMark(int chara, float x, float y, int alpha) {
     dc::text::caption::DrawLine(mark, x + 12.0f, y + 40.0f, 13.0f, 1.0f, 40.0f, style, (float) alpha / 128.0f, 1.0f, nullptr);
 
     // Once per opening, each mark: what it marked.
-    static int last[2] = {-100, -100};
+    COOP_LOCAL_FN(log) static int last[2] = {-100, -100};
     int        who = mark[0] == '1' ? 0 : 1;
 
     (void) last_frame;
@@ -1282,12 +1282,12 @@ bool CoopMiniMapBody(int slot, float *pos, float *yaw) {
     CurBody().chara->frame->GetRotation(rotation);
     std::memcpy(pos, CurBody().pos, sizeof(float) * 4);
     *yaw = rotation[1];
-    if (static int log_wait[coop::kMaxPlayers] = {}; TestEnv("DC_COOP_DEBUG") != nullptr && --log_wait[slot] <= 0) {
+    if (COOP_LOCAL_FN(log) static int log_wait[coop::kMaxPlayers] = {}; TestEnv("DC_COOP_DEBUG") != nullptr && --log_wait[slot] <= 0) {
         log_wait[slot] = 60;
         std::printf("coop-debug: minimap marks p%d at (%.0f %.0f)\n", player, pos[0], pos[2]);
     }
     // (every 60th frame it is drawn: where the arrow stood, for the test)
-    if (static int drawn[coop::kMaxPlayers] = {}; TestEnvOn("DC_COOP_TEST_MAP_BODIES") && drawn[slot]++ % 60 == 0) {
+    if (COOP_LOCAL_FN(log) static int drawn[coop::kMaxPlayers] = {}; TestEnvOn("DC_COOP_TEST_MAP_BODIES") && drawn[slot]++ % 60 == 0) {
         std::fprintf(stderr, "coop-hud: player %d's arrow on the floor map at (%.0f %.0f), %s\n", player, pos[0], pos[2],
                      coop::PlayerColourName(player));
     }
@@ -1379,7 +1379,7 @@ void CoopMiniMapArrowNote(int player) {
 void CoopMiniMapArrows(int own_x, int own_y, int other_x, int other_y) {
     static const bool log = TestEnv("DC_COOP_MAPARROWS") != nullptr;
 
-    if (static int frames = 0; g_arrow_order_len > 0 && frames++ % 60 == 0) {
+    if (COOP_LOCAL_FN(log) static int frames = 0; g_arrow_order_len > 0 && frames++ % 60 == 0) {
         std::fprintf(stderr, "coop-hud: map arrows drawn in order (last on top):%s, copy of p%d\n", g_arrow_order, coop::OwnPlayer().or_host().n());
     }
     g_arrow_order_len = 0;

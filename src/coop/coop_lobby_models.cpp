@@ -281,7 +281,7 @@ void PickCards() {
     if (TestEnvIs("DC_LOBBY_MODELS_MUTATE", "fixed_cards")) {
         return;
     }
-    static std::minstd_rand random(std::random_device{}() ^ static_cast<unsigned>(std::chrono::steady_clock::now().time_since_epoch().count()));
+    COOP_LOCAL_FN(own) static std::minstd_rand random(std::random_device{}() ^ static_cast<unsigned>(std::chrono::steady_clock::now().time_since_epoch().count()));
     const char *forced = TestEnv("DC_LOBBY_MODELS_PICK");
     std::string set;
 
@@ -598,7 +598,7 @@ void Places(CFrame *frame, std::vector<std::array<float, 3>> &out) {
 // The pose's middle (the mean of its frames: a lunge carries it with the body) and how far up or down and to the side most
 // of it reaches (the 85th percentile, so a lone helper frame far off does not shrink the shot).
 void Measure(Well &well) {
-    static std::vector<std::array<float, 3>> places;
+    COOP_LOCAL_FN(cache) static std::vector<std::array<float, 3>> places;
     std::vector<float>                      ups;
     std::vector<float>                      sides;
 
@@ -649,7 +649,7 @@ void ListFrames(CFrame *frame, int depth, int member) {
 // 2026-11-01): after the held frame, each named frame turned by those degrees about its own axes (X, then Y, then Z).
 void TurnBones(Well &well) {
     static const char *spec = TestEnv("DC_LOBBY_MODELS_BONES");
-    static unsigned    listed = 0;
+    COOP_LOCAL_FN(log) static unsigned    listed = 0;
     const int          chara = Chara(well);
 
     if (spec == nullptr || well.locked) {
@@ -837,7 +837,7 @@ void AimSpec(Well &well, const char *spec, float weight) {
                 const float nl = std::sqrt(now[0] * now[0] + now[1] * now[1] + now[2] * now[2]);
                 const float dot = (now[0] * want[0] + now[1] * want[1] + now[2] * want[2]) / nl;
 
-                if (static int said = 0; said++ < 16) {
+                if (COOP_LOCAL_FN(log) static int said = 0; said++ < 16) {
                     std::fprintf(stderr, "lobby-models: member %d aims %s at (%.2f %.2f %.2f): %.1f degrees off\n", chara, bone_name, want[0], want[1],
                                  want[2], std::acos(std::clamp(dot, -1.0f, 1.0f)) * 57.2958f);
                 }
@@ -926,8 +926,8 @@ struct PoseLine {
 };
 
 const std::vector<PoseLine> &PoseLines(int chara) {
-    static std::vector<PoseLine> lines[kMembers];
-    static bool                  read[kMembers] = {};
+    COOP_LOCAL_FN(test) static std::vector<PoseLine> lines[kMembers];
+    COOP_LOCAL_FN(test) static bool                  read[kMembers] = {};
     static const char           *spec = TestEnv("DC_LOBBY_MODELS_POSE");
 
     if (read[chara] || spec == nullptr) {
@@ -980,7 +980,7 @@ void PoseFromFile(Well &well) {
             missing++;
         }
     }
-    if (static unsigned said = 0; missing > 0 && (said & (1u << Chara(well))) == 0) {
+    if (COOP_LOCAL_FN(log) static unsigned said = 0; missing > 0 && (said & (1u << Chara(well))) == 0) {
         said |= 1u << Chara(well);
         std::fprintf(stderr, "lobby-models: member %d pose file: %d frames not on the body\n", Chara(well), missing);
     }
@@ -1215,7 +1215,7 @@ void PoseFromScene(Well &well) {
     int copied = 0;
 
     CopyPose(well.body->frame->child, pose->frame, weight, &copied);
-    if (static unsigned said = 0; (said & (1u << Chara(well))) == 0) {
+    if (COOP_LOCAL_FN(log) static unsigned said = 0; (said & (1u << Chara(well))) == 0) {
         said |= 1u << Chara(well);
         std::fprintf(stderr, "lobby-models: member %d takes %d bones from its scene pose (motion %d at %.2f)\n", Chara(well), copied, pose->motion_no,
                      hero.at);
@@ -1552,8 +1552,8 @@ void LeftForTest(Well &well, int chara) {
 
 void LimbsForTest(Well &well, int chara) {
     static const bool on = TestEnvOn("DC_LOBBY_MODELS_LIMBS");
-    static std::vector<float> rest[kMembers];
-    static int poses[kMembers] = {};
+    COOP_LOCAL_FN(test) static std::vector<float> rest[kMembers];
+    COOP_LOCAL_FN(test) static int poses[kMembers] = {};
 
     if (!on || chara < 0 || chara >= kMembers || well.body == nullptr || well.body->frame == nullptr) {
         return;
@@ -1604,7 +1604,7 @@ void Pose(Well &well) {
 // A story scene's file names its configuration info.cfg (Ruby's e228c05a) or after itself (Osmond's e402c18a.chr:
 // e402c18a.cfg, Ungaga's e323_2c10a.cfg): the one the loaded pack holds.
 const char *SceneConfig(const char *path) {
-    static char name[80];
+    COOP_LOCAL_FN(own) static char name[80];
     const char *base = std::strrchr(path, '/');
 
     base = base != nullptr ? base + 1 : path;
@@ -1629,7 +1629,7 @@ bool Load(int chara, const int *weapon_item) {
 
     // DC_LOBBY_MODELS_PACK=<member>=<file>[;...] (dev looks): that member from another file, a story scene's copy of it.
     static const char *asked = TestEnv("DC_LOBBY_MODELS_PACK");
-    static char        file[kMembers][128];
+    COOP_LOCAL_FN(own) static char        file[kMembers][128];
     // DC_LOBBY_MODELS_MUTATE=scene_body (l-lobby-models~scenebody): Xiao's body from her shown scene file, as 2026-11-03's card.
     const bool         scene_body = chara == 1 && g_hero[chara].pack != nullptr && TestEnvIs("DC_LOBBY_MODELS_MUTATE", "scene_body");
     const char        *path = scene_body ? g_hero[chara].pack : charaNameTbl[chara];
@@ -2229,7 +2229,7 @@ void OpenBegin(const int members[], int count, const int weapon_items[]) {
     }
 
     // DC_LOBBY_MODELS_HERO=<member>:<stage>,<at>,<azimuth deg>,<rise>,<roll deg>[;...] (dev looks): another hero shot.
-    if (static bool read = false; !read) {
+    if (COOP_LOCAL_FN(test) static bool read = false; !read) {
         read = true;
         for (const char *at = TestEnv("DC_LOBBY_MODELS_HERO"); at != nullptr && *at != 0;) {
             int   member = -1, stage = 0;
@@ -2272,7 +2272,7 @@ void OpenBegin(const int members[], int count, const int weapon_items[]) {
         }
         // DC_LOBBY_MODELS_EYE=<member>:<frame>,<dx>,<dy>,<dz>,<lx>,<ly>,<lz>[;...] (dev looks): the camera placed outright
         // (HeroShot::eye_frame, eye_off, eye_look).
-        static char eye_frames[kMembers][32];
+        COOP_LOCAL_FN(test) static char eye_frames[kMembers][32];
 
         for (const char *at = TestEnv("DC_LOBBY_MODELS_EYE"); at != nullptr && *at != 0;) {
             int   member = -1;
@@ -2292,7 +2292,7 @@ void OpenBegin(const int members[], int count, const int weapon_items[]) {
             at = at != nullptr ? at + 1 : nullptr;
         }
         // DC_LOBBY_MODELS_MOVES=<member>=<file>,<configuration>[;...] (dev looks): a story scene's motions on the body.
-        static char moves[kMembers][128], moves_cfg[kMembers][64];
+        COOP_LOCAL_FN(test) static char moves[kMembers][128], moves_cfg[kMembers][64];
 
         for (const char *at = TestEnv("DC_LOBBY_MODELS_MOVES"); at != nullptr && *at != 0;) {
             int  member = -1;
@@ -2578,7 +2578,7 @@ void GameTexturesSaid(const char *when) {
         // the item cache's and the Atla's with them: nothing there cycles)
         mix(all, &h, sizeof h);
         // (coop-lobbytex: the one that moved since the last read, by name: a test's red says which texture, not a hash alone)
-        static std::map<std::string, std::uint64_t> last;
+        COOP_LOCAL_FN(log) static std::map<std::string, std::uint64_t> last;
         const std::string key = std::string(texture.name, strnlen(texture.name, sizeof texture.name)) + "@" + std::to_string(texture.block);
         if (const auto it = last.find(key); it != last.end() && it->second != h) {
             std::fprintf(stderr, "lobby-models: the game's texture %s (block %d, %dx%d) changed since the last read (%s)\n", texture.name, texture.block,
@@ -2792,7 +2792,7 @@ Shot ShotOf(Well &well, int member, float w, float h, float title_scale, bool st
         sceVu0FMATRIX world;
 
         frame->GetLWMatrix(world);
-        if (static unsigned placed_said = 0; (placed_said & (1u << member)) == 0) {
+        if (COOP_LOCAL_FN(log) static unsigned placed_said = 0; (placed_said & (1u << member)) == 0) {
             placed_said |= 1u << member;
             std::fprintf(stderr, "lobby-models: member %d eye placed from %s (%.2f %.2f %.2f), looking (%.2f %.2f %.2f)\n", member, hero.eye_frame, hero.eye_off[0],
                          hero.eye_off[1], hero.eye_off[2], hero.eye_look[0], hero.eye_look[1], hero.eye_look[2]);
@@ -3108,8 +3108,8 @@ void BoneTrace(Well &well, int member, long frame) {
     if (!on) {
         return;
     }
-    static std::vector<BoneSeen> last[kMembers];
-    static long                  traced_frame[kMembers] = {-9, -9, -9, -9, -9, -9};
+    COOP_LOCAL_FN(log) static std::vector<BoneSeen> last[kMembers];
+    COOP_LOCAL_FN(log) static long                  traced_frame[kMembers] = {-9, -9, -9, -9, -9, -9};
     std::vector<BoneSeen>        now;
     const float                  s = well.eased;
     const bool                   shows = g_hero[member].show && well.posed;
@@ -3149,7 +3149,7 @@ void BoneTrace(Well &well, int member, long frame) {
 }
 
 void SayFirstDraw(int member, const gfx::LogicalRect &rect, const Shot &shot, float tall, float near) {
-    if (static unsigned said = 0; (said & (1u << member)) == 0) {
+    if (COOP_LOCAL_FN(log) static unsigned said = 0; (said & (1u << member)) == 0) {
         said |= 1u << member;
         std::fprintf(stderr, "lobby-models: member %d drawn in (%.0f %.0f %.0f %.0f): projection %.1f, height %.1f, eye %.1f at %.1f, near %.1f\n", member,
                      rect.x, rect.y, rect.w, rect.h, shot.scale, tall, shot.distance, shot.eye[1], near);
@@ -3376,8 +3376,8 @@ int PanTicks() {
 // (one not yet in the story: all black, so it reads as a dark mass behind; 0 leaves it out)
 // (DC_LOBBY_CAROUSEL_FAINT=<shade>,<fade>[,<silhouette fade>]).
 void Faint(float &shade, float &fade, float &dark) {
-    static float s = 0.6f, f = 0.7f, d = 0.3f;
-    if (static bool read = false; !read) {
+    COOP_LOCAL_FN(test) static float s = 0.6f, f = 0.7f, d = 0.3f;
+    if (COOP_LOCAL_FN(test) static bool read = false; !read) {
         read = true;
         if (const char *v = TestEnv("DC_LOBBY_CAROUSEL_FAINT"); v != nullptr) {
             std::sscanf(v, "%f,%f,%f", &s, &f, &d);
@@ -3915,8 +3915,8 @@ COOP_LOCAL(g_lobby_models_demo, "this copy's lobby models (presentation)");
 // the same model drawn in six wells at 0, 20 ... 100% of it, 24 ticks a page in the log's order (<dir> is only logged).
 bool SheetDraw(int fade) {
     static const char *spec = TestEnv("DC_LOBBY_MODELS_SHEET");
-    static int         member = -1, motion = -1, tick = 0;
-    static char        dir[400];
+    COOP_LOCAL_FN(test) static int         member = -1, motion = -1, tick = 0;
+    COOP_LOCAL_FN(test) static char        dir[400];
 
     if (spec == nullptr) {
         return false;
@@ -3950,7 +3950,7 @@ bool SheetDraw(int fade) {
         std::fprintf(stderr, "lobby-models: sheet motion %d: frames %d to %d\n", motion, info.start, info.end);
         // The frames: netplay's series (DC_COOP_TEST_SHOT_SERIES=<dir>:22:<to>:24, _MARK=1) counted from here, one a page on
         // its 22nd tick (a frame cannot be read back from inside the draw).
-        if (static bool marked = false; !marked) {
+        if (COOP_LOCAL_FN(test) static bool marked = false; !marked) {
             marked = true;
             NetplayTestSeriesMark();
         }
@@ -4027,9 +4027,9 @@ bool DemoDraw(int fade) {
     // DC_LOBBY_MODELS_FACE_SCAN=<member> (dev looks: finding a wink on a face sheet): its face animation's first record held
     // and moved over the sheet's eye strips, 128x50 each (4 across from x 0, 7 down from y 34), one a page of 24 ticks.
     // DC_LOBBY_MODELS_FACE_EYES=<member>:<x>,<y>: held on that one strip (e228c05a's wink: 128,34).
-    static int eyes_member = -1, eyes_x = 0, eyes_y = 0;
+    COOP_LOCAL_FN(test) static int eyes_member = -1, eyes_x = 0, eyes_y = 0;
 
-    if (static bool read = false; !read) {
+    if (COOP_LOCAL_FN(test) static bool read = false; !read) {
         read = true;
         if (const char *eyes = TestEnv("DC_LOBBY_MODELS_FACE_EYES"); eyes != nullptr && std::sscanf(eyes, "%d:%d,%d", &eyes_member, &eyes_x, &eyes_y) != 3) {
             eyes_member = -1;

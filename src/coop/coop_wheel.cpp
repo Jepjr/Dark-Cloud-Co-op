@@ -956,14 +956,14 @@ void TestWeaponElements() {
     // (coop-dpadmenus: in a building the press clock never runs, its walk being the room's own mode: there at the first tick the
     // rings may open after the test's state file is back (DC_STATE_LOAD_AT=T:PATH, put back at link tick T: before it the load undoes the
     // stones), on every copy alike)
-    static bool                 indoors_done = false;
+    COOP_LOCAL_FN(test) static bool                 indoors_done = false;
     static const char          *load_at = TestEnv("DC_STATE_LOAD_AT");
     static const long long      loaded_after = load_at != nullptr ? std::atoll(load_at) : -1;
     const bool                  indoors = !indoors_done && EdInteriorFlag != 0 && TownRingPlace() && NetplayLinkTick() > loaded_after + 1;
 
     // (coop-six6: players 3-6's stones on the first tick of play after the fixture is back with every one of them in its member, every
     // copy alike: the press clock may start before their bodies have members, and a three-copy test needs no presses of players 1-2)
-    static bool seats_done = false;
+    COOP_LOCAL_FN(test) static bool seats_done = false;
 
     if (spec != nullptr && !seats_done && (mode == GAME_MODE_DUNGEON || (mode == GAME_MODE_EDIT && TownRingPlace())) && NetplayStateFileLoaded() &&
         !NetplayStateLoadPending()) {
@@ -1136,7 +1136,7 @@ COOP_SHARED(g_ring_held);
 int RingMember(coop::PlayerNum player) {
     // (test hook DC_COOP_TEST_RING_RULE=1, G2 round 5: which rule a ring's member is read by, said when it changes per player)
     if (static const bool trace = TestEnvOn("DC_COOP_TEST_RING_RULE"); trace) {
-        static int said[kMaxPlayers] = {-9, -9, -9, -9, -9, -9};
+        COOP_LOCAL_FN(log) static int said[kMaxPlayers] = {-9, -9, -9, -9, -9, -9};
         const int  rule = TownRingPlace() ? 1 : 0;
         const int  member = rule != 0 ? TownRingMember(player) : BodyMember(player.n());
 
@@ -1901,7 +1901,7 @@ bool CoopDrawHudFaceFaded(int chara, int x, int y, int size, int alpha) {
     }
 
     // Loaded again after anything emptied the block (a new floor), tried at most once a second when it will not load.
-    static int wait = 0;
+    COOP_LOCAL_FN(own) static int wait = 0;
     CTexture  *faces = TexManager.GetTexture((char *) "quickchara", WheelBlock());
 
     if (faces == nullptr) {
@@ -1950,8 +1950,8 @@ void CoopDrawWheel() {
         }
         const Wheel &w = g_wheels[player.slot()];
         // coop-swapmenulook: retail's leaving after a pick (draw-only frames on this copy, kLeaveFrames of them)
-        static int seen_picks[kMaxPlayers] = {};
-        static int leave[kMaxPlayers] = {-1, -1, -1, -1, -1, -1};
+        COOP_LOCAL_FN(own) static int seen_picks[kMaxPlayers] = {};
+        COOP_LOCAL_FN(own) static int leave[kMaxPlayers] = {-1, -1, -1, -1, -1, -1};
 
         if (seen_picks[player.slot()] != w.picks) {
             seen_picks[player.slot()] = w.picks;
@@ -1993,7 +1993,7 @@ void CoopDrawWheel() {
             continue;
         }
 
-        static int logged[kMaxPlayers] = {};
+        COOP_LOCAL_FN(log) static int logged[kMaxPlayers] = {};
 
         if (logged[player.slot()] != w.opens) {
             logged[player.slot()] = w.opens;

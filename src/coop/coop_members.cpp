@@ -277,9 +277,9 @@ int PartnerPlayer() {
 void ResidentTrace() {
     COOP_TEST_SWITCH(bool, on, TestEnvOn("DC_COOP_TEST_RESIDENT")); // (per job: a warm copy runs many)
     COOP_TEST_SWITCH(const char *, dir, TestEnv("DC_COOP_TEST_RESIDENT_DIR"));
-    static char        last[320] = "";
-    static std::FILE  *file = nullptr;
-    static const char *file_dir = nullptr;
+    COOP_LOCAL_FN(log) static char        last[320] = "";
+    COOP_LOCAL_FN(log) static std::FILE  *file = nullptr;
+    COOP_LOCAL_FN(log) static const char *file_dir = nullptr;
 
     if (!on || UserStatus == nullptr) {
         return;
@@ -344,7 +344,7 @@ int OwnBodyChara(int game_chara) {
         chara = g_member_of[self] >= 0 ? g_member_of[self] : game_chara;
     }
     if (TestEnvOn("DC_COOP_TEST_MEMBERS")) {
-        static int said = -2;
+        COOP_LOCAL_FN(log) static int said = -2;
         if (said != chara * 8 + (game_chara & 7)) {
             said = chara * 8 + (game_chara & 7);
             std::fprintf(stderr, "coop-member: presence: player %d is drawn as %d (%s), the game's player %d, at link tick %lld\n", self + 1, chara, Name(chara),
@@ -375,7 +375,7 @@ void MembersHeard(int player, int member) {
     if (p < 0 || p >= kMaxPlayers || p == self || member < 0 || member > 5 || g_member_of[p] == member) {
         return;
     }
-    static int said = -2;
+    COOP_LOCAL_FN(log) static int said = -2;
     const bool say = TestEnvOn("DC_COOP_TEST_MEMBERS") && said != p * 8 + member;
 
     if (say) {
@@ -441,7 +441,7 @@ void MembersSelfTest() {
     // pair partner's)
     const coop::PlayerNum pair = coop::BesidePlayer();
     BodyScope         two(pair.slot());
-    static int        said_broken[kMaxPlayers + 1] = {-2, -2, -2, -2, -2, -2, -2};
+    COOP_LOCAL_FN(log) static int        said_broken[kMaxPlayers + 1] = {-2, -2, -2, -2, -2, -2, -2};
     int *const        said_state = g_said_state;
     static const bool say_states = TestEnvOn("DC_COOP_TEST_MEMBERS");
 
@@ -485,7 +485,7 @@ void MembersSelfTest() {
     // Outside a scoped window, the game's player on a floor in play is its member (MemberBodyExpected). Said once a body and member.
     const char *scope = nullptr;
     const int   expected = UserStatus != nullptr ? MemberBodyExpected(&scope) : -1;
-    static int  said_body = -2;
+    COOP_LOCAL_FN(log) static int  said_body = -2;
     const int   body = UserStatus != nullptr ? (int) UserStatus->cur_chara : -1;
 
     if (expected >= 0 && scope == nullptr && body != expected) {
@@ -500,7 +500,7 @@ void MembersSelfTest() {
     // The review's shadows (11-13): retail's nowUnitNow follows the game's player (selectChrUnit, the floor's start, the menu's
     // close compares it); players past 2 keep their body's member in the actor's entry (coop_actor's g_players[i].chara, no
     // loader of its own yet). Outside every window each is its member. Said once a state.
-    static int said_shadow = -2;
+    COOP_LOCAL_FN(log) static int said_shadow = -2;
     int        shadow = -2;
 
     if (expected >= 0 && scope == nullptr && nowUnitNow != body) {

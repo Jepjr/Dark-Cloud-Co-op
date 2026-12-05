@@ -852,7 +852,7 @@ void CoopGeoramaDrawEditorBegin() {
 
     // coop-pt1111d (DC_COOP_DEBUG): the name label this copy's frame draws (made 1: a text; -1: none), and its own editor's focus, on each change.
     if (CoopDebug() && building && ECursorFrame != nullptr) {
-        static int said = -2, calls = 0;
+        COOP_LOCAL_FN(log) static int said = -2, calls = 0;
         const int  focus = NowFocusParts != nullptr ? NowFocusParts->parts_no : -1;
         const int  now = EditNameMes.mes_made * 1000 + focus;
 
@@ -911,9 +911,9 @@ static void DrawOneHand(int p, const Editor *other, int local, sceVu0FVECTOR &gl
 
 void CoopGeoramaDrawOtherHand() {
     OwnFor own(LocalRecord()); // (coop-six5 N5)
-    static sceVu0FVECTOR glides[coop::kMaxPlayers + 1] = {};
-    static bool          glidings[coop::kMaxPlayers + 1] = {};
-    static int           drawns[coop::kMaxPlayers + 1] = {};
+    COOP_LOCAL_FN(own) static sceVu0FVECTOR glides[coop::kMaxPlayers + 1] = {};
+    COOP_LOCAL_FN(own) static bool          glidings[coop::kMaxPlayers + 1] = {};
+    COOP_LOCAL_FN(own) static int           drawns[coop::kMaxPlayers + 1] = {};
     const Editor        *others[coop::kMaxPlayers + 1];
     const int            local = coop::LinkPlayer().n();
 
@@ -989,9 +989,9 @@ void CoopGeoramaDrawOtherCursor(int pass) {
     // other copy's own drawing moves. Copied afresh, the part stood where they picked it while their hand went on (Jep's
     // playtest, 2026-10-30: her house far behind her hand on his screen). DC_COOP_MUTATE=georama_other_part_reset: as
     // before (twin).
-    static float other_part[coop::kMaxPlayers + 1][4] = {};
-    static int   other_held[coop::kMaxPlayers + 1] = {-1, -1, -1, -1, -1, -1, -1};
-    static int   said = 0, part_said = 0;
+    COOP_LOCAL_FN(own) static float other_part[coop::kMaxPlayers + 1][4] = {};
+    COOP_LOCAL_FN(own) static int   other_held[coop::kMaxPlayers + 1] = {-1, -1, -1, -1, -1, -1, -1};
+    COOP_LOCAL_FN(log) static int   said = 0, part_said = 0;
     static const bool debug = CoopDebug();
     const bool        say = pass == 1 && ++said % 60 == 1;
 
@@ -1068,7 +1068,7 @@ void CoopGeoramaDrawEditorEnd() {
         g_part_held = NowSelectParts;
         g_part_valid = true;
         // The rows' reading (t-triangle-menu -Case townmove): how far the part this copy's player holds stood from the cursor this frame.
-        static int part_frames = 0;
+        COOP_LOCAL_FN(log) static int part_frames = 0;
 
         if (NowSelectParts >= 0 && CoopDebug() && ++part_frames % 30 == 1) {
             const float dx = NowPartsCursorPos[0] - ECursorFrame->position[0], dz = NowPartsCursorPos[2] - ECursorFrame->position[2];
@@ -1081,7 +1081,7 @@ void CoopGeoramaDrawEditorEnd() {
 
     // coop-pt1111d: the name label as this frame drew it (its Step: the text's fade and reveal) goes on with the editor that drew it, as
     // the hand's glide does; the steps read only whether it was made (mes_made), which a draw leaves alone.
-    static unsigned char drawn_name[sizeof(ClsMes)];
+    COOP_LOCAL_FN(cache) static unsigned char drawn_name[sizeof(ClsMes)];
     const bool           swapped_drawn = g_own.swapped;
     const bool           keep_name = !NameShared() && (swapped_drawn || g_draw_saved);
 
@@ -1352,7 +1352,7 @@ void VillagersWatchStep() {
 // stood on the cursor till a part goes down, so the part lands on it; both copies alike.
 void VillagersBlockForTest(int placed_at_start) {
     static const bool test = TestEnvOn("DC_COOP_TEST_VILLAGERS_BLOCK");
-    static bool       done = false;
+    COOP_LOCAL_FN(test) static bool       done = false;
 
     if (!test || done || NowSelectParts < 0 || ECursorFrame == nullptr) {
         return;
@@ -1686,15 +1686,15 @@ void TownStepBegin() {
     CoopTownClockStepBegin(); // coop-pt1108c
     VillagersWatchStep();     // coop-pt1109c
     {
-        static int builder_placed_a = -1;
+        COOP_LOCAL_FN(test) static int builder_placed_a = -1;
 
         if (TownBuilds() && !g_own.on) {
             // DC_COOP_TEST_PICK_APART=1 (coop-georama2, x-georama-villagers -Apart): a part in the hand of this copy's builder apart (no partner shown for P1_PLACE),
             // the cursor on open ground (-400 -200), the linked row's builder spot; once the part is down, the cursor off it (-650 -200), ground Toan can stand on,
             // so the Select that follows leaves (retail's CheckEditToWalk; the linked row's stick does it).
             if (static const bool pick_apart = TestEnvOn("DC_COOP_TEST_PICK_APART"); pick_apart && CoopWorldsPairApart() && GameMode == ED_MODE_GEORAMA && ECursorFrame != nullptr) {
-                static int stage = 0;
-                static int placed_at_pick = -1;
+                COOP_LOCAL_FN(test) static int stage = 0;
+                COOP_LOCAL_FN(test) static int placed_at_pick = -1;
                 const auto cursor_to = [](float x, float z) {
                     sceVu0FVECTOR to = {x, 0.0f, z, 1.0f};
 
@@ -1722,7 +1722,7 @@ void TownStepBegin() {
     CoopTownListenerTick(); // coop-pt1108
     // DC_COOP_TEST_DUSK_AT=<link tick> (t-triangle-menu -Case townbattledusk): the clock to just before dusk, the time of day's event on its way, every copy alike.
     static const int test_dusk = TestEnvInt("DC_COOP_TEST_DUSK_AT", -1);
-    static bool      test_dusk_done = false;
+    COOP_LOCAL_FN(test) static bool      test_dusk_done = false;
 
     if (test_dusk >= 0 && !test_dusk_done && NetplayLinkTick() >= test_dusk) {
         test_dusk_done = true;
@@ -1736,7 +1736,7 @@ void TownStepBegin() {
     }
     // DC_COOP_TEST_PARTS_CHIP=<id> (t-triangle-menu -Case townpartspick): that chip in the board's first 20 slots on the first tick here, as if found.
     static const int test_chip = TestEnvInt("DC_COOP_TEST_PARTS_CHIP", -1);
-    static bool      test_chip_done = false;
+    COOP_LOCAL_FN(test) static bool      test_chip_done = false;
 
     if (test_chip >= 0 && !test_chip_done && SaveData != nullptr && CoopTownMenuLinked() && NetplayLinkTick() >= 65) { // (past the fixture's load, under the first press)
         test_chip_done = true;
@@ -1773,7 +1773,7 @@ void TownStepBegin() {
         g_his_parts_elsewhere = false;
     }
     if (test_chip >= 0 && pEditGround != nullptr) { // (the flow's row reads the map's parts on each copy)
-        static int placed_said = -1;
+        COOP_LOCAL_FN(log) static int placed_said = -1;
         const int  placed_now = PlacedParts();
 
         if (placed_now != placed_said) {
@@ -1795,7 +1795,7 @@ void TownStepEnd() {
     Unreserve();
 
     // DC_COOP_DEBUG: player 1's edit camera (its eye) once a second while he builds, for the tests.
-    static int camera_ticks = 0;
+    COOP_LOCAL_FN(log) static int camera_ticks = 0;
 
     if (GameMode == ED_MODE_GEORAMA && CoopDebug() && ++camera_ticks % 60 == 0) {
         sceVu0FVECTOR eye;
@@ -1879,7 +1879,7 @@ void CoopGeoramaDrawVillagers() {
     EdDrawCharacter(Chara, 0, 10, EdVillager, marks, 1, nullptr); // (player mask 0: no Toan; the walker is CoopGeoramaDrawWalker's)
 
     // DC_COOP_DEBUG: once a second, what this copy's Georama drew (the tests read the villagers' places frame by frame).
-    static int frames = 0;
+    COOP_LOCAL_FN(log) static int frames = 0;
 
     if (CoopDebug() && ++frames % 30 == 1) {
         for (int i = 0; i < 10; i++) {
@@ -2013,7 +2013,7 @@ int CoopGeoramaPartsMenuStep() {
         g_his_parts_elsewhere = true;
     }
     // DC_COOP_DEBUG: where she stands under it, every copy (the tests read her walk).
-    static int walk_ticks = 0;
+    COOP_LOCAL_FN(log) static int walk_ticks = 0;
     float      at[4] = {0.0f, 0.0f, 0.0f, 1.0f};
 
     if (CoopDebug() && ++walk_ticks % 30 == 1 && coop::TownPartnerShown(at, nullptr)) {
@@ -2184,7 +2184,7 @@ void CoopGeoramaTownFrameBegin() {
     gfx::SetRenderTarget(g_town_hidden);
 
     static const bool debug = CoopDebug();
-    static int        said = -1;
+    COOP_LOCAL_FN(log) static int        said = -1;
 
     if (debug && said != g_own.menu_opens) {
         said = g_own.menu_opens;
@@ -2207,9 +2207,9 @@ void CoopTownPlotDoorsForTest(int plot); // coop_town.cpp (coop-soakfix3)
 
 static void PlacePartTestTick() {
     static const char *spec = TestEnv("DC_COOP_TEST_PLACE_PART");
-    static int         at = -1, plot = -1, ticks = 0;
-    static float       x = 0.0f, z = 0.0f;
-    static bool        parsed = false, done = false, on_load = false, on_hooks = false;
+    COOP_LOCAL_FN(test) static int         at = -1, plot = -1, ticks = 0;
+    COOP_LOCAL_FN(test) static float       x = 0.0f, z = 0.0f;
+    COOP_LOCAL_FN(test) static bool        parsed = false, done = false, on_load = false, on_hooks = false;
 
     // coop-pt1106-batch (x-town-sign): "loaded:PLOT:X:Z", on both linked copies alike once a state file (the row's fixture) is
     // put back (NetplayStateFileLoaded), the first walking tick after it.
@@ -2275,8 +2275,8 @@ static void PlacePartTestTick() {
 // copy alike (the globals are his editor here, hers swapped in for her).
 static void HoverTestTick() {
     static const int player = TestEnvPlayer("DC_COOP_TEST_GEO_HOVER", 0); // (coop-seat3r2: at this run's seats; the raw number never seated)
-    static int       ticks = 0;
-    static bool      done = false;
+    COOP_LOCAL_FN(test) static int       ticks = 0;
+    COOP_LOCAL_FN(test) static bool      done = false;
 
     // (coop-samegeorama: any player 1-6; the other builder beside player 1 is player 2 for P 1, P's own record past it)
     OwnFor own(player >= 2 ? player : TestJoinerPlayer()); // (coop-seat3r2: the test's joiner at its seat)
@@ -2470,7 +2470,7 @@ static void PlayerGeoramaTick(coop::PlayerNum builder) {
     // (coop-warmconvert, WS7 round 4: the folder a job's own, read again at each job on a warm pair)
     COOP_TEST_SWITCH(const char *, shot_dir, TestEnv("DC_COOP_P2GEORAMA_TEST_SHOT"));
     if (shot_dir != nullptr && g_own.ticks == 200) {
-        static char shot[512];
+        COOP_LOCAL_FN(test) static char shot[512];
 
         std::snprintf(shot, sizeof shot, "%s/open-p%d.png", shot_dir, coop::LinkPlayer().n());
         NetplayTestShotTo(shot);
@@ -2555,7 +2555,7 @@ static void PlayerGeoramaTick(coop::PlayerNum builder) {
         UnderWalkers(GeoramaStepPlayer(), walkers_under); // (coop-six5 N5)
 
         { // coop-pt1109c: test hook (her cursor is the globals' here)
-            static int builder_placed_b = -1;
+            COOP_LOCAL_FN(test) static int builder_placed_b = -1;
 
             builder_placed_b = builder_placed_b < 0 ? placed_before : builder_placed_b;
             VillagersBlockForTest(builder_placed_b);
@@ -2617,7 +2617,7 @@ static void PlayerGeoramaTick(coop::PlayerNum builder) {
                 }
             }
         } else if (g_own.menu_ticks > 4) {
-            static int blocks[6] = {16, 17, 18, 25, 32, 33};
+            COOP_LOCAL_FN(cache) static int blocks[6] = {16, 17, 18, 25, 32, 33};
 
             g_own.still_wanted = false;
 
@@ -2935,7 +2935,7 @@ void CoopGeoramaOwnToGame() {
 // Test hook (DC_WORLDS_TEST_MERGE_IN_MENU_P2=buildpart, her copy apart): once in retail's Georama, the first part of the map's catalogue
 // in stock and in her hand, as her parts menu hands it back, for the check that it is still in her hand after the merge.
 void CoopGeoramaTestPickApart() {
-    static bool done = false;
+    COOP_LOCAL_FN(test) static bool done = false;
 
     if (done || GameMode != ED_MODE_GEORAMA || mode != kTownMode || EdInteriorFlag != 0) {
         return;

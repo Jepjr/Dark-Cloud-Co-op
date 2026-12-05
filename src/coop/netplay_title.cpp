@@ -5,8 +5,8 @@
 
 namespace netplay_internal {
 void NatCodeWaitTick() {
-    static std::chrono::steady_clock::time_point since{}, again{};
-    static bool                                  said = false, done = false;
+    COOP_LOCAL_FN(own) static std::chrono::steady_clock::time_point since{}, again{};
+    COOP_LOCAL_FN(own) static bool                                  said = false, done = false;
 
     const auto now = std::chrono::steady_clock::now();
     const bool waiting = (g_nat == 2 || (g_nat == 1 && !g_nat_friend.empty())) && g_link.listening && !g_link.up && !g_link.dead;
@@ -255,7 +255,7 @@ std::string NatOwnCode() {
     const char *upnp = NetUpnpOutside(upnp_port);
     const bool  by_upnp = upnp[0] != '\0' && NetUpnpPublic();
     std::string code = by_upnp ? NatCode(upnp, upnp_port) : wan[0] != '\0' ? NatCode(wan, port) : "";
-    static std::string said;
+    COOP_LOCAL_FN(log) static std::string said;
 
     if (code != said && !code.empty()) {
         said = code;
@@ -289,7 +289,7 @@ void EntryStep(std::uint16_t buttons) {
     // frames 30-32 and Select, the button the keyboard's C also plays, held a frame later (31-34), as a hand typing C does;
     // the code's text logged at frame 40.
     static const char *const fake = TestEnv("DC_NETPLAY_TEST_ENTRY_KEY");
-    static int               fake_at = 0;
+    COOP_LOCAL_FN(test) static int               fake_at = 0;
     const bool               fake_held = fake != nullptr && g_entry.code && fake_at >= 30 && fake_at < 33;
 
     if (fake != nullptr && g_entry.code) {
@@ -343,7 +343,7 @@ void EntryStep(std::uint16_t buttons) {
     // plays a pad button (C is Select, which deletes) types its character alone; the pad's presses that frame are not read.
     // (That frame and the next: the pad may take the key a frame later than the keyboard's state shows it.)
     // DC_NETPLAY_MUTATE=entry_key_buttons (twin): read as before.
-    static int key_frames = 0;
+    COOP_LOCAL_FN(own) static int key_frames = 0;
 
     key_frames = key_typed ? 2 : std::max(0, key_frames - 1);
     if (key_frames > 0 && !NetplayMutated("entry_key_buttons")) {
@@ -421,7 +421,7 @@ void EntryStep(std::uint16_t buttons) {
                     // coop-natsplit (Jep, 2026-10-29: the whole NAT connection settled at the menu, no Steam play by
                     // itself): no code in the lobby (yet: the host puts it there once its STUN answers): look again every
                     // 2 s within the search's 20 s, then NAT > Code's entry with a note. Twin nat_steam_fallback: the relay.
-                    static auto next = std::chrono::steady_clock::time_point{};
+                    COOP_LOCAL_FN(own) static auto next = std::chrono::steady_clock::time_point{};
                     const auto  now = std::chrono::steady_clock::now();
 
                     if (now < next) {
@@ -461,7 +461,7 @@ void EntryStep(std::uint16_t buttons) {
         // was up, and fell to the address box, whose join by address his router never lets in): NAT > Steam looks again
         // every 2 s for 20 s, then turns to NAT > Code, the way that gets through without Steam.
         // DC_NETPLAY_MUTATE=nat_no_lobby_ip (twin): the address box at once, as before.
-        static auto again = std::chrono::steady_clock::now();
+        COOP_LOCAL_FN(own) static auto again = std::chrono::steady_clock::now();
 
         if (found < 0 && g_nat == 4 && !NetplayMutated("nat_no_lobby_ip")) {
             const auto now = std::chrono::steady_clock::now();
@@ -706,7 +706,7 @@ void NetplayDrawTitleJoin() {
             std::snprintf(under, sizeof under, "Friend's code taken (%s): start or load a game", g_nat_friend.c_str());
         } else if ((g_host_via == 2 || g_host_via == 5) && NetSteamSelf() == 0) {
             // Steam is not up for this game (no steam_api64.dll, Steam not running, ...): said, not hosted offline in silence.
-            static bool said = false;
+            COOP_LOCAL_FN(log) static bool said = false;
 
             if (!said) {
                 said = true;
@@ -723,7 +723,7 @@ void NetplayDrawTitleJoin() {
     }
 
     // What the title draws under its copyright lines, as lines (0 on an idle menu, 2026-11-12), logged on each change.
-    static int lines_said = -1;
+    COOP_LOCAL_FN(log) static int lines_said = -1;
     const int  lines = (line[0] != '\0' ? 1 : 0) + (under[0] != '\0' ? 1 : 0);
 
     if (lines != lines_said) {
@@ -745,7 +745,7 @@ void NetplayDrawTitleJoin() {
     if (under[0] != '\0') {
         dc::text::caption::DrawLine(under, 320.0f, NetplayTitleNoticeY(1), 8.0f, 1.0f, 560.0f, style, 1.0f, 1.0f, nullptr);
     }
-    static std::string said;
+    COOP_LOCAL_FN(log) static std::string said;
     if (said != line) {
         said = line;
         std::fprintf(stderr, "netplay: title notice at %.0f and %.0f (the trademark lines end at %d): %s | %s\n", NetplayTitleNoticeY(0), NetplayTitleNoticeY(1),
@@ -990,7 +990,7 @@ bool CoopOptionRowHostSet(const char *key) {
 
 // coop-soakjoin: a link is up: the shared keys from here are those running now (the joiner's are the host's it adopted).
 void NetplaySharedSettingsLinked() {
-    static bool handler = false;
+    COOP_LOCAL_FN(own) static bool handler = false;
 
     if (!handler) {
         handler = true;
@@ -1235,7 +1235,7 @@ InputPadState NetplayScreenPad() {
             state.buttons |= typed.buttons | typed.stick_dpad;
         }
     }
-    if (static int said = -2; said != pad) {
+    if (COOP_LOCAL_FN(log) static int said = -2; said != pad) {
         said = pad;
         std::fprintf(stderr, "netplay: screens read controller %d (player %d's own)\n", pad + 1, player);
     }
@@ -1270,7 +1270,7 @@ void NetplayLobbyStartedWindow(int host_pad) {
 }
 
 const char *NetplayLobbyCode() {
-    static std::string code;
+    COOP_LOCAL_FN(own) static std::string code;
 
     // coop-reds2 (mp-nat's "A's code shown in its lobby before its start"): DC_NETPLAY_MUTATE=lobby_code_none (twin): the
     // lobby never has this copy's code to show ("..."), as if STUN never answered.
@@ -1321,7 +1321,7 @@ bool NetplayLobbyFriendCode(const char *code) {
 // coop-lobby: this copy's lobby identity (game.netplay_player_id): made once at random and kept in its own config.json (its
 // save folder's, never another copy's), so a rejoin by the same way gets its seat, character and bag back.
 std::uint64_t NetplayPlayerId() {
-    static std::uint64_t id = 0;
+    COOP_LOCAL_FN(own) static std::uint64_t id = 0;
 
     if (id != 0) {
         return id;
@@ -1464,7 +1464,7 @@ void NetplayLobbySteamTick(const void *data, int size) {
         g_nat_friend = heard;
         std::fprintf(stderr, "netplay: lobby: a guest's code by Steam: %s (punching towards it)\n", heard.c_str());
     }
-    static std::string said;
+    COOP_LOCAL_FN(own) static std::string said;
 
     if (seats != said) {
         said = seats;
@@ -1505,7 +1505,7 @@ bool NetplayHandedTitleHeld() {
     if (!HandedWindow() || g_links_up > 1 || (g_links_up == 1 && !g_link.up) || mode != GAME_MODE_TITLE || NetplayMutated("handed_live_title")) {
         return false;
     }
-    static bool said = false;
+    COOP_LOCAL_FN(log) static bool said = false;
 
     if (!said) {
         said = true;
@@ -1674,7 +1674,7 @@ void PunchSay(const char *text, const char *json_extra = "") {
         g_punch.early.push_back(line);
         const std::filesystem::path diag = PathsSaveRoot() / "netplay-diag.jsonl";
 
-        static bool started = false; // (this session's file: a last session's lines never stand in for these)
+        COOP_LOCAL_FN(log) static bool started = false; // (this session's file: a last session's lines never stand in for these)
 
         if (std::FILE *file = std::fopen(PathsDisplay(diag).c_str(), started ? "a" : "w")) {
             started = true;
@@ -1916,7 +1916,7 @@ void PunchLogTick() {
 
         PunchLegTime(now);
         if (p.route.empty()) {
-            static bool at_exit = false;
+            COOP_LOCAL_FN(log) static bool at_exit = false;
 
             if (!at_exit) {
                 at_exit = true;
@@ -2047,7 +2047,7 @@ void NatLaterTick() {
     std::string heard;
 
     if (static const char *const test = TestEnv("DC_NETPLAY_TEST_NAT_HEARD"); test != nullptr) {
-        static bool done = false;
+        COOP_LOCAL_FN(test) static bool done = false;
         const char *colon = std::strchr(test, ':');
 
         if (!done && colon != nullptr && g_link.tick >= std::atoll(test)) {
@@ -2088,7 +2088,7 @@ void NatLaterTick() {
 }
 
 void NatSteamTick() {
-    static auto next = std::chrono::steady_clock::now();
+    COOP_LOCAL_FN(own) static auto next = std::chrono::steady_clock::now();
     auto        now = std::chrono::steady_clock::now();
 
     int &sent = g_nat_times.sent;
@@ -2156,7 +2156,7 @@ void NatSteamTick() {
     // way working (the lobby's own silence check watches it; the link only comes at its start), so the 15 s count from leaving it.
     // Twins: nat_lobby_gives_up (no reset: the count runs through the lobby, as before) and nat_lobby_stale (reset once, as the lobby is
     // entered: the count that ran in the lobby is still behind the guest when the start comes, and it gives up as it leaves).
-    static bool in_lobby_before = false;
+    COOP_LOCAL_FN(own) static bool in_lobby_before = false;
     const bool  in_lobby = coop::lobby::GuestIn();
 
     if (in_lobby && !NetplayMutated("nat_lobby_gives_up") && (!in_lobby_before || !NetplayMutated("nat_lobby_stale"))) {

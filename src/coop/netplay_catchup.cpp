@@ -365,7 +365,7 @@ void SoloTick() {
     ApplyRecordedCommands("as its tick starts");
     if (!g_solo.on) {
         static const char *replay = TestEnv("DC_NETPLAY_REPLAY");
-        static int         settled = 0;
+        COOP_LOCAL_FN(own) static int         settled = 0;
 
         // A replaying copy, a second into a town or a dungeon, leaves for the recording's checkpoint as a joiner would.
         if (replay != nullptr && !g_solo.left) {
@@ -640,7 +640,7 @@ void SoloTick() {
             // the pads her catch-up replays, so his pause inside her catch-up never reaches her copy.
             if (NetplayMutated("pause_not_replayed") && (g_link.synced[0].buttons & kInputStart) != 0) {
                 g_link.synced[0].buttons &= ~kInputStart;
-                static bool said = false;
+                COOP_LOCAL_FN(log) static bool said = false;
 
                 if (!said) {
                     said = true;
@@ -674,7 +674,7 @@ void SoloTick() {
 // coop-snapshot: stage 1's round trip (tests), at the main loop's frame start. The pad routing is the link's, outside
 // the state set, so it is kept with the state and put back with it, and the tick goes back to T.
 void TripFrameStart() {
-    static InputPadState trip_previous[coop::kMaxPlayers];
+    COOP_LOCAL_FN(test) static InputPadState trip_previous[coop::kMaxPlayers];
 
     switch (SnapshotTripFrame()) {
     case SnapshotStep::Taken:
@@ -1104,7 +1104,7 @@ bool CatchLost() {
 
     // (coop-zonegroups: a copy that died as another arrived: the arriver asks after it as every other wait does (LinkedCheckIn) and plays on alone.
     // It stood behind its loading screen for kLoadWaitMs. DC_NETPLAY_MUTATE=catch_waits_silent (twin))
-    static LinkCheck check;
+    COOP_LOCAL_FN(own) static LinkCheck check;
     const long long  word = HeardQuietMs(std::max({g_catch.heard, LinkPeer().peer_busy_at, LinkPeer().word_at}), now);
     const bool       gone = TakesState() && !LinkPeer().peer_left && !NetplayMutated("catch_waits_silent") && LinkedCheckIn(check, g_link.tick, word, kCheckInAfterMs);
 
@@ -1527,7 +1527,7 @@ bool CatchHostTick() {
         // until her walk-in is over and she has played 2 ticks: her walk-in ends between the merge's start and its lockstep, as on Jep's
         // rc1 B9 (his arrival late in her walk-in over the internet: her floor start fell inside the catch-up).
         if (static const bool after_floor = TestEnvOn("DC_NETPLAY_TEST_CLOSE_AFTER_FLOOR"); after_floor && SendsState() && g_link.stayer_merge && last) { // (the stayer's own close: she sends)
-            static std::int64_t started_at = -1;
+            COOP_LOCAL_FN(test) static std::int64_t started_at = -1;
 
             if (mode != GAME_MODE_DUNGEON || !CoopPlainPlay() || BtEventMode != 0) { // (her walk-in, its script, still on)
                 started_at = -1;
@@ -1629,8 +1629,8 @@ double SinceMs(std::chrono::steady_clock::time_point from) {
 // ticks apart hearing the later one's J first, one run in 5-6), every run.
 static bool ReplayLastHolds(std::int64_t tick) {
     static const int                             ms = TestEnvInt("DC_NETPLAY_TEST_REPLAY_LAST_WAITS", 0);
-    static std::int64_t                          held_for = -1;
-    static std::chrono::steady_clock::time_point since{};
+    COOP_LOCAL_FN(own) static std::int64_t                          held_for = -1;
+    COOP_LOCAL_FN(own) static std::chrono::steady_clock::time_point since{};
 
     if (ms <= 0 || !g_catch.star_join || g_link.player.host() || g_catch.star_join_at < 0 || tick != g_catch.star_join_at - 1) {
         return false;
@@ -1648,7 +1648,7 @@ static bool ReplayLastHolds(std::int64_t tick) {
     // a command past J. A held replay applies nothing, so holding cannot bring one: the hook says which it is and holds no more, as a
     // stall of 1.5 s here had the host hold a starved pane in test_sixsplit's game of six.)
 
-    if (static std::int64_t said = -1; said != g_catch.star_join_at) {
+    if (COOP_LOCAL_FN(log) static std::int64_t said = -1; said != g_catch.star_join_at) {
         said = g_catch.star_join_at;
         std::fprintf(stderr, "catchup: test: the replay held before its last tick %lld (J %lld) %.0f ms: %s\n", (long long) tick,
                      (long long) g_catch.star_join_at, waited, heard ? "a later change in its schedule already" : "no later change in its schedule");
@@ -1697,7 +1697,7 @@ bool CatchJoinTick() {
         return false;
     }
     if (CatchGiveUpHolds()) { // (coop-catchupdrop's test hook: a stuck catch-up; Busy as the "not walking yet" wait's)
-        static auto busy_at = std::chrono::steady_clock::now();
+        COOP_LOCAL_FN(own) static auto busy_at = std::chrono::steady_clock::now();
 
         if (std::chrono::steady_clock::now() - busy_at > std::chrono::seconds(1)) {
             Busy busy{kBusyMagic, (std::uint32_t) g_link.player.n(), g_link.session, 0};
@@ -1750,7 +1750,7 @@ bool CatchJoinTick() {
         // she went back in, she left for the town and came in again by his door). DC_NETPLAY_MUTATE=snap_no_settle (twin).
         // (Not once the host sends the pads from tick 0 instead: those replay from the checkpoint's own load.)
         if (g_snap.expected && (g_catch.have_to <= 0 || g_snap.in_total > 0) && InCheckpointPlace() && !NetplayMutated("snap_no_settle") && !NetplayMutated("snap_land_reload")) {
-            static std::int64_t said = -1;
+            COOP_LOCAL_FN(own) static std::int64_t said = -1;
 
             if (said != (std::int64_t) g_link.session) {
                 said = (std::int64_t) g_link.session;
@@ -1770,7 +1770,7 @@ bool CatchJoinTick() {
             }
             // coop-localfix (a floor's long event or a knockout as he arrived, 2026-10-26: the host closed the link after
             // kLoadWaitMs of nothing heard): a Busy each second keeps the host waiting while this copy plays on to its landing.
-            static auto busy_at = std::chrono::steady_clock::now();
+            COOP_LOCAL_FN(own) static auto busy_at = std::chrono::steady_clock::now();
 
             if (std::chrono::steady_clock::now() - busy_at > std::chrono::seconds(1) && !NetplayMutated("wait_no_busy")) {
                 Busy busy{kBusyMagic, (std::uint32_t) g_link.player.n(), g_link.session, 0};
@@ -1984,7 +1984,7 @@ bool CatchJoinTick() {
     const auto hook_from = std::chrono::steady_clock::now();
 
     if (replay_tps > 0) {
-        static std::chrono::steady_clock::time_point due{};
+        COOP_LOCAL_FN(test) static std::chrono::steady_clock::time_point due{};
         const auto                                   at = std::chrono::steady_clock::now();
 
         if (at - due > std::chrono::seconds(1)) { // (a new replay)
@@ -2132,8 +2132,8 @@ bool NetplayPeerLinking() {
     // merge's link, and this copy linked alone. Traffic of the session last linked with is that link's, never a new one.
     // DC_NETPLAY_MUTATE=stale_peer_linking (twin): it counts, as before.
     const bool stale = LinkPeer().peer_linking_session == LinkPeer().last_peer_session;
-    static std::uint32_t said_session = 0;
-    static bool          said_stale = false;
+    COOP_LOCAL_FN(log) static std::uint32_t said_session = 0;
+    COOP_LOCAL_FN(log) static bool          said_stale = false;
 
     if (said_session != LinkPeer().peer_linking_session || said_stale != stale) {
         said_session = LinkPeer().peer_linking_session;
@@ -2157,7 +2157,7 @@ bool StarApplyWaits() {
     if (!g_catch.star_join || g_link.player.host() || g_catch.have_to > g_snap.in_tick || NetplayMutated("star_apply_early")) {
         return false;
     }
-    if (static std::int64_t said = -1; said != g_snap.in_tick) {
+    if (COOP_LOCAL_FN(log) static std::int64_t said = -1; said != g_snap.in_tick) {
         said = g_snap.in_tick;
         std::fprintf(stderr, "catchup: the state set of tick %lld is whole: its apply waits for the host's pads past it (pads to tick %lld)\n", (long long) g_snap.in_tick,
                      (long long) g_catch.have_to);
@@ -2174,7 +2174,7 @@ bool NetplayStateSetDue() {
     static const bool twin = NetplayMutated("apply_next_tick");
     const bool        due = TakesState() && g_snap.apply_due && g_solo.on && g_catch.active && !twin && !StarApplyWaits(); // (SnapFrameStart's apply condition)
 
-    if (static std::int64_t said = -1; due && said != (std::int64_t) g_link.session * 1000003 + g_snap.in_tick) {
+    if (COOP_LOCAL_FN(log) static std::int64_t said = -1; due && said != (std::int64_t) g_link.session * 1000003 + g_snap.in_tick) {
         said = (std::int64_t) g_link.session * 1000003 + g_snap.in_tick;
         std::fprintf(stderr, "catchup: the state set is whole: this frame ends without its clock's wait, the apply next [t %lld]\n", LogMs());
     }
@@ -2187,7 +2187,7 @@ bool NetplayStateSetDue() {
 // (tests, DC_NETPLAY_TEST_STAYS_BEHIND=1: this copy's first join plays no faster than the game, as a slow PC's, so one that started late stays behind)
 static bool JoinerBehind() {
     static const bool   stays = TestEnvOn("DC_NETPLAY_TEST_STAYS_BEHIND");
-    static std::int64_t first_live = -1;
+    COOP_LOCAL_FN(test) static std::int64_t first_live = -1;
     const std::int64_t  live = g_link.live_from[g_link.player.get().slot()];
 
     if (stays && LoneJoinRests() && (first_live < 0 || first_live == live)) {

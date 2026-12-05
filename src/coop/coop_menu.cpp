@@ -353,7 +353,7 @@ void StepTownTriangle(const InputPadState &one, const InputPadState &two) {
 // Test hook (DC_COOP_MENUSHOP=N): once player 2 walks the town, shop N opens as its keeper's talk opens it.
 void TestShop() {
     static const char *shop = TestEnv("DC_COOP_MENUSHOP");
-    static bool        done = false;
+    COOP_LOCAL_FN(test) static bool        done = false;
 
     if (shop == nullptr || done || mode != kTownMode || GameMode != kWalkMode || g_state.driver != 2) {
         return;
@@ -368,7 +368,7 @@ void TestShop() {
 // DC_COOP_MENUGOLD=N: once, in a town or on a floor, player 2's purse gets N gilda.
 void TestGold() {
     static const char *gold = TestEnv("DC_COOP_MENUGOLD");
-    static bool        done = false;
+    COOP_LOCAL_FN(test) static bool        done = false;
 
     if (gold == nullptr || done || Status() == nullptr || (mode != kTownMode && mode != kDungeonMode) || !OwnBags()) {
         return;

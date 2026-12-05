@@ -1,4 +1,5 @@
 #include "coop/game_ns.hpp"
+#include "coop/coop_state.hpp"
 #include "coop/copies.hpp"
 
 #include <SDL3/SDL.h>
@@ -27,7 +28,7 @@ int CopiesPadSource(int port) {
 }
 
 void CopiesApplyWindow() {
-    static bool applied = false;
+    COOP_LOCAL_FN(own) static bool applied = false;
 
     if (applied) {
         return;

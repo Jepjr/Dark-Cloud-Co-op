@@ -57,6 +57,7 @@ void                  CoopSysMesPlayerOut(int token);
 bool                  CoopSysMesHolds(int player);
 bool                  CoopEventSlotsAnyParked();
 void                  CoopEventSlotsApplied();
+void                  CoopEventFishingBodyAgain(int k, dc::game::CCharacter *body, dc::game::CTexAnimeData *anime, int anime_count);
 // coop-eventslots: each player's own fishing (coop_eventslots.cpp), and the hooks editloop calls
 bool  CoopEventKeepsVillagers();
 bool  CoopFishingOn(int index);

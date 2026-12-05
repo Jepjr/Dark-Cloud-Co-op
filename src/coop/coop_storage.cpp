@@ -742,8 +742,8 @@ void CoopStorageTick() {
     // Test hook (DC_COOP_TEST_STORAGE_PUT=K:SLOT:ITEM, coop-six 4g): K ms into being apart, this copy's player puts ITEM (one use) into the
     // storage's item slot SLOT, as the counter's put does (CoopStoragePut: apart, an ask to the host).
     static const char *const put = TestEnv("DC_COOP_TEST_STORAGE_PUT");
-    static std::chrono::steady_clock::time_point apart_since{};
-    static bool put_done = false;
+    COOP_LOCAL_FN(test) static std::chrono::steady_clock::time_point apart_since{};
+    COOP_LOCAL_FN(test) static bool put_done = false;
     int         after = 0, slot = 0, item = 0;
 
     if (put != nullptr && !put_done && std::sscanf(put, "%d:%d:%d", &after, &slot, &item) == 3) {

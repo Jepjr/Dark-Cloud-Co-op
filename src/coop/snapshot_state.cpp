@@ -114,8 +114,8 @@ bool Mutated(const char *name);
 // coop-offthread: the file is read once (it is this exe's own, written at its build); the stayer's take read and parsed its
 // 1800 lines on the game thread at every join.
 bool ReadGlobals(std::vector<Region> &out) {
-    static std::vector<Region> read;
-    static bool                have = false;
+    COOP_LOCAL_FN(cache) static std::vector<Region> read;
+    COOP_LOCAL_FN(cache) static bool                have = false;
 
     if (!have) {
         std::vector<Region> fresh;
@@ -1183,7 +1183,7 @@ COOP_LOCAL(g_apply_prep, "this copy's state set machinery (its take/apply buffer
 void SnapshotTestResidentAfterFrame() {
 #ifdef _WIN32
     static const std::int64_t every = TestEnvInt("DC_SNAPSHOT_TEST_RESIDENT", 0);
-    static std::int64_t       frame = 0;
+    COOP_LOCAL_FN(test) static std::int64_t       frame = 0;
     if (every <= 0 || ++frame % every != 0) {
         return;
     }
@@ -1221,14 +1221,14 @@ void SnapshotTestResidentAfterFrame() {
 
 void SnapshotTestPrepRaceAfterFrame() {
     static const std::int64_t frames_for = TestEnvInt("DC_SNAPSHOT_TEST_PREP_RACE", 0);
-    static std::int64_t       frame = 0, waited = 0;
-    static unsigned char      owner = 0; // (in the image: its block is pinned)
-    static std::mutex         list_lock;
-    static std::vector<Region> list;
-    static std::atomic<bool>  stop{false};
-    static std::atomic<int>   preps{0};
-    static std::thread        readers;
-    static int                remaps = 0, clears = 0;
+    COOP_LOCAL_FN(test) static std::int64_t       frame = 0, waited = 0;
+    COOP_LOCAL_FN(test) static unsigned char      owner = 0; // (in the image: its block is pinned)
+    COOP_LOCAL_FN(test) static std::mutex         list_lock;
+    COOP_LOCAL_FN(test) static std::vector<Region> list;
+    COOP_LOCAL_FN(test) static std::atomic<bool>  stop{false};
+    COOP_LOCAL_FN(test) static std::atomic<int>   preps{0};
+    COOP_LOCAL_FN(test) static std::thread        readers;
+    COOP_LOCAL_FN(test) static int                remaps = 0, clears = 0;
     constexpr std::size_t     kStep = std::size_t{4} << 20;
     if (frames_for <= 0 || frame > frames_for || ++waited <= 300) { // (from the 301st frame: past the test's saved state's load)
         return;
@@ -2302,8 +2302,8 @@ bool SnapshotStateHolds(const void *pointer) {
     }
 
     // The globals as start/end pairs, sorted, read once (the file does not change while the game runs).
-    static std::vector<std::pair<std::uintptr_t, std::uintptr_t>> globals;
-    static bool                                                    read = false;
+    COOP_LOCAL_FN(cache) static std::vector<std::pair<std::uintptr_t, std::uintptr_t>> globals;
+    COOP_LOCAL_FN(cache) static bool                                                    read = false;
 
     if (!read) {
         read = true;
@@ -2348,8 +2348,8 @@ const Place *FindPlace(const std::vector<Place> &places, std::uintptr_t at) {
 }
 
 const std::vector<Place> &GlobalPlaces() {
-    static std::vector<Place> places;
-    static bool               read = false;
+    COOP_LOCAL_FN(cache) static std::vector<Place> places;
+    COOP_LOCAL_FN(cache) static bool               read = false;
 
     if (!read) {
         read = true;
@@ -2367,7 +2367,7 @@ const std::vector<Place> &GlobalPlaces() {
 }
 
 std::vector<Place> &ArenaPlaces() {
-    static std::vector<Place> places;
+    COOP_LOCAL_FN(cache) static std::vector<Place> places;
     return places;
 }
 

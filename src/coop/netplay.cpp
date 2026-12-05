@@ -220,7 +220,7 @@ namespace {
 int PadNamed(const char *variable, int number);
 
 int ClaimPad(int except) {
-    static int claimed = -1;
+    COOP_LOCAL_FN(own) static int claimed = -1;
 
     if (NetplayMutated("local_port_pads")) {
         return 1;
@@ -242,7 +242,7 @@ int ClaimPad(int except) {
 namespace netplay_internal {
 
 int ActivePad() {
-    static int active = 0;
+    COOP_LOCAL_FN(own) static int active = 0;
 
     if (NetplayMutated("first_pad_only")) {
         return 0;
@@ -290,7 +290,7 @@ int PadNamed(const char *variable, int number) {
         return number; // (no device name given: the copies agree on the numbers, or nothing better is known)
     }
     const int here = NetplayPadOfDevice(device);
-    static int said[2] = {-2, -2};
+    COOP_LOCAL_FN(log) static int said[2] = {-2, -2};
     int       &last = said[device == handed ? 0 : 1];
 
     if (here != last) {
@@ -344,8 +344,8 @@ const char *PadsHandedOut() {
 void GlyphPadTick() {
     const int          pad = NetplayMutated("padart_first_pad") ? -1 : NetplayScreenPadIndex();
     const std::string  style = glyphs::CurrentStyle(); // (the style the last poll found: the pad set a tick ago)
-    static int         said = -2;
-    static std::string said_style;
+    COOP_LOCAL_FN(log) static int         said = -2;
+    COOP_LOCAL_FN(log) static std::string said_style;
 
     InputSetGlyphPad(pad);
     if (pad != said || style != said_style) {
@@ -359,7 +359,7 @@ void GlyphPadTick() {
 // Each tick, before the pads are read (NetplayPad): merged while lone.
 void PadsMergeTick() {
     const char *why = PadsHandedOut();
-    static int  said = -1;
+    COOP_LOCAL_FN(log) static int  said = -1;
 
     InputSetPadsMerged(why == nullptr);
     if (why == nullptr) {
@@ -402,7 +402,7 @@ int OwnPad(int player) {
     // coop-lobby: a Multi screen seat's copy plays the controller its lobby seat had (handed over at the lobby's start; Jep,
     // 2026-11-01), from its first frame: no claim.
     if (static const int handed = TestEnvInt("DC_NETPLAY_LOCAL_PAD", -1); handed >= 0 && handed < kInputPadCount) {
-        static bool said = false;
+        COOP_LOCAL_FN(log) static bool said = false;
 
         if (!said) {
             said = true;
@@ -487,7 +487,7 @@ constexpr std::size_t kSaveMenuCursorBytes = 0x2C;
 // each player's own Dungeon Map row, read by the mini-map's draw alone (dungeonmap.cpp, and infoMap, which only the draw reads):
 // out of the sum, as the config words are. (Its offset from any CSaveData: the dungeon status sits at one place in the class.)
 std::size_t SaveMinimapOffset() {
-    static CSaveData *const probe = (CSaveData *) ::operator new(sizeof(CSaveData));
+    COOP_LOCAL_FN(cache) static CSaveData *const probe = (CSaveData *) ::operator new(sizeof(CSaveData));
 
     return (std::size_t) ((const unsigned char *) &((CUserStatus *) probe->GetDngStatus())->minimap_status - (const unsigned char *) probe);
 }
@@ -662,7 +662,7 @@ void ExitCountSend() {
 
 // (never destroyed: its thread may wait on it as the process ends)
 PieceSendThread &PieceSends() {
-    static auto *sends = new PieceSendThread();
+    COOP_LOCAL_FN(own) static auto *sends = new PieceSendThread();
     return *sends;
 }
 } // namespace netplay_internal
@@ -885,7 +885,7 @@ void Keepalive() {
         }
 
         // (coop-dropfreeze: apart, still every 500 ms, as before the linked Busy's pace went to kBusyEveryMs)
-        static std::int64_t apart_said = 0;
+        COOP_LOCAL_FN(own) static std::int64_t apart_said = 0;
 
         if (!off && !g_keepalive_on.load() && NowMs() - apart_said >= 500) {
             apart_said = NowMs();
@@ -1027,11 +1027,11 @@ namespace netplay_internal {
 
 // From the first link on (or the start of Option B's recording).
 void ControllersOnly() {
-    static bool filtered = false;
+    COOP_LOCAL_FN(own) static bool filtered = false;
 
     if (!filtered && !NetplayMutated("no_filter")) {
         filtered = true;
-        static int keyboard = 1;
+        COOP_LOCAL_FN(own) static int keyboard = 1;
         const bool keys = !NetplayMutated("no_keyboard");
 
         SDL_SetEventFilter(DropKeyboardAndMouse, keys ? &keyboard : nullptr);
@@ -1062,14 +1062,14 @@ InputPadState OwnInput(int player) {
     // coop-ingamelobby stage 3: held under another split player's shared lobby screen, this player's game gets no press (they are in
     // a menu: the pause rule) and the newly pressed ones go to that lobby (any pane-mate can move its rows, change the layout, close it).
     // (DC_SPLIT_TEST_LOBBY_PRESS=K:B,...: on a held copy, its K-th held tick presses B: up/down/left/right/cross/circle, the tests'.)
-    static std::uint32_t lobby_held = 0;
+    COOP_LOCAL_FN(own) static std::uint32_t lobby_held = 0;
     if (SplitHeldByLobby()) {
         const std::uint32_t now = ((state.buttons & kInputUp) ? kLobbyUp : 0u) | ((state.buttons & kInputDown) ? kLobbyDown : 0u) |
                                   ((state.buttons & kInputLeft) ? kLobbyLeft : 0u) | ((state.buttons & kInputRight) ? kLobbyRight : 0u) |
                                   ((state.buttons & kInputCross) ? kLobbyCross : 0u) | ((state.buttons & kInputCircle) ? kLobbyCircle : 0u);
         std::uint32_t       pressed = now & ~lobby_held;
         lobby_held = now;
-        static int held_ticks = 0;
+        COOP_LOCAL_FN(test) static int held_ticks = 0;
         held_ticks++;
         if (const char *spec = TestEnv("DC_SPLIT_TEST_LOBBY_PRESS")) {
             for (const char *at = spec; at != nullptr && *at != '\0'; at = std::strchr(at, ',') != nullptr ? std::strchr(at, ',') + 1 : nullptr) {
@@ -1108,7 +1108,7 @@ InputPadState OwnInput(int player) {
     if (close_recorded > 0 && player == 1 && g_link.player.host() && g_link.up && g_catch.active && SendsState() && !g_solo.replay && !g_snap.taken &&
         g_link.tick >= circle_from && (g_link.tick - circle_from) % 8 < 4 && coop::PlayerInMenu(1, coop::kActorMenuLocal)) {
         state.buttons |= kInputCircle;
-        if (static std::int64_t said = -1; said != g_link.tick) {
+        if (COOP_LOCAL_FN(log) static std::int64_t said = -1; said != g_link.tick) {
             said = g_link.tick;
             std::fprintf(stderr, "netplay: test: player 1's Circle on the recorded tick %lld, before the state set's take\n", (long long) g_link.tick);
         }
@@ -1117,7 +1117,7 @@ InputPadState OwnInput(int player) {
     // right for 30 ticks, then left for 30 (a step each way, back where it was), the walk starting at a tick by its player so the players differ.
     // The steps are its pad's: they go into the lockstep and every recording as a player's own would (the star join's lanes, 4g).
     static const char *const wander = TestEnv("DC_NETPLAY_TEST_WANDER");
-    static long long         wander_from = -1, wander_to = -1;
+    COOP_LOCAL_FN(test) static long long         wander_from = -1, wander_to = -1;
 
     if (wander != nullptr && wander_from < 0 && std::sscanf(wander, "%lld:%lld", &wander_from, &wander_to) != 2) {
         wander_from = wander_to = 0;
@@ -1128,7 +1128,7 @@ InputPadState OwnInput(int player) {
         const long long phase = (g_link.tick + g_link.player.n() * 11) % 60;
 
         state.left_x = phase < 30 ? 255 : 0;
-        if (static bool said = false; !said) {
+        if (COOP_LOCAL_FN(log) static bool said = false; !said) {
             said = true;
             std::fprintf(stderr, "netplay: test: player %d wanders (right and left) from link tick %lld\n", g_link.player.n(), (long long) g_link.tick);
         }
@@ -1168,7 +1168,7 @@ std::int32_t OwnSteer(int port) {
 }
 
 std::uint32_t NewSession() {
-    static std::mt19937 random((unsigned) std::chrono::steady_clock::now().time_since_epoch().count() ^ (unsigned) std::random_device{}());
+    COOP_LOCAL_FN(own) static std::mt19937 random((unsigned) std::chrono::steady_clock::now().time_since_epoch().count() ^ (unsigned) std::random_device{}());
     std::uint32_t       session;
 
     do {
@@ -1817,8 +1817,8 @@ bool Latency() {
 namespace netplay_internal {
 
 void RttLargestNote(double rtt) {
-    static double largest = -1.0;
-    static bool   said = false;
+    COOP_LOCAL_FN(log) static double largest = -1.0;
+    COOP_LOCAL_FN(log) static bool   said = false;
 
     if (!Latency() || said) {
         return;
@@ -1954,8 +1954,8 @@ bool QaTickMark() {
 
 void ScriptPressTrace(const InputPadState &pad, std::int64_t at, std::int64_t tick) {
     static const bool    on = TestEnvOn("DC_NETPLAY_TEST_PRESS_FRAMES");
-    static std::uint16_t last = 0;
-    static std::uint32_t last_stick = 0x80808080u;
+    COOP_LOCAL_FN(log) static std::uint16_t last = 0;
+    COOP_LOCAL_FN(log) static std::uint32_t last_stick = 0x80808080u;
 
     if (!on && !QaTickMark()) {
         return;
@@ -2033,9 +2033,9 @@ void SaveLoadHooks(std::int64_t tick) {
     static const char *const  load_spec = TestEnv("DC_NETPLAY_LOAD_AT");
     static const bool         load_on_save = load_spec != nullptr && std::strcmp(load_spec, "saved") == 0;
     static const std::int64_t load_at = load_on_save ? -1 : TestEnvInt("DC_NETPLAY_LOAD_AT", -1);
-    static bool               saved_on_load = false;
-    static std::int64_t       checked_at_save = -1; // g_link.checked as the save was written (-1: no save yet)
-    static std::uint32_t      saved_sum = 0;        // the save's checksum as written
+    COOP_LOCAL_FN(test) static bool               saved_on_load = false;
+    COOP_LOCAL_FN(test) static std::int64_t       checked_at_save = -1; // g_link.checked as the save was written (-1: no save yet)
+    COOP_LOCAL_FN(test) static std::uint32_t      saved_sum = 0;        // the save's checksum as written
 
     if (!g_link.player.host() || SaveData == nullptr) {
         return;
@@ -2082,8 +2082,8 @@ void SaveLoadHooks(std::int64_t tick) {
 void LogPads() {
     FakeSteamPad();
 
-    static int         every = 0;
-    static std::string last = "(not yet)"; // so the first look is logged, pads or none
+    COOP_LOCAL_FN(log) static int         every = 0;
+    COOP_LOCAL_FN(log) static std::string last = "(not yet)"; // so the first look is logged, pads or none
 
     if (every-- > 0) {
         return;
@@ -2115,9 +2115,9 @@ void LogPads() {
 // Steam Input: while Steam owns the controllers (this copy runs as Spacewar), the pad Steam reads for us plays as the
 // first pad whenever something on it is pressed; otherwise SDL's pads and the keyboard do, as always.
 void SteamPadOverride() {
-    static bool          set = false;
-    static bool          said = false;
-    static InputPadState state;
+    COOP_LOCAL_FN(own) static bool          set = false;
+    COOP_LOCAL_FN(log) static bool          said = false;
+    COOP_LOCAL_FN(own) static InputPadState state;
     NetSteamPadState     pad;
 
     if (NetSteamPad(pad) && pad.input) {
@@ -2165,7 +2165,7 @@ void NetplayFrameStart() {
     coop::WhereIsFrame();  // coop-whereis: its test lines (DC_COOP_TEST_WHEREIS)
     coop::OwnSoundFrame(); // coop-soundset: its test hooks (DC_COOP_TEST_SOUND_LOAD, DC_COOP_TEST_SOUND_TRACE)
     coop::OwnLookFrame();  // coop-wave4: its test hooks (DC_COOP_TEST_LOOK_SCRAMBLE, DC_COOP_TEST_LOOK_TRACE)
-    if (static bool checked = false; !checked) {
+    if (COOP_LOCAL_FN(own) static bool checked = false; !checked) {
         checked = true;
         if (TestEnvInt("DC_NETPLAY_NAT_CHECK", 0) != 0) {
             NatCodecCheck();
@@ -2174,7 +2174,7 @@ void NetplayFrameStart() {
     // The hold ends at the first frame in the resync's place itself (a joiner from the title passes a mode on the way, whose
     // one frame let tick 34 run before her town: one tick behind the host for good, 2026-10-26), or after kLoadWaitMs.
     if (g_link.load_hold) {
-        static auto held_since = std::chrono::steady_clock::time_point{};
+        COOP_LOCAL_FN(test) static auto held_since = std::chrono::steady_clock::time_point{};
 
         if (held_since == std::chrono::steady_clock::time_point{}) {
             held_since = std::chrono::steady_clock::now();
@@ -2212,7 +2212,7 @@ void NetplayFrameStart() {
     if (g_shot_due >= 0 && g_link.up && !g_catch.active && g_link.tick >= g_shot_due) {
         // coop-onher: "%d" in the path is the shot's number (1 the join's, 2 the next catch-up's ...): a later merge's frame
         // no longer writes over the join's.
-        static int shot_no = 0;
+        COOP_LOCAL_FN(test) static int shot_no = 0;
 
         g_test_shot = TestEnv("DC_COOP_SHOT_PATH");
         if (const std::size_t at = g_test_shot.find("%d"); at != std::string::npos) {
@@ -2323,14 +2323,14 @@ void NetplayTick() {
     TickPart("the hooks");
     // coop-joinbudget (a test's): whether this copy's clock keeps the game's pace, once, under DC_COOP_DEBUG (x-floor-join
     // -Seamless's timings: its copies ran unbounded, 200-480 ticks a second, so a catch-up chased a host no player has).
-    if (static bool said = false; !said && CoopDebug()) {
+    if (COOP_LOCAL_FN(log) static bool said = false; !said && CoopDebug()) {
         said = true;
         std::fprintf(stderr, "netplay: test: this copy's clock %s\n", ClockUnbounded() ? "runs unbounded" : "keeps the game's pace");
     }
     TestSceneAtJoin(false); // coop-joinfix (a test hook)
     NetplayHelloLogSha();   // coop-buildid
     coop::ActorMenuSync();     // coop-localmenu: this copy's players' menu opens and closes, as commands
-    if (static bool quit_handler = false; !quit_handler) { // coop-quittitle (every copy, before any command can come)
+    if (COOP_LOCAL_FN(own) static bool quit_handler = false; !quit_handler) { // coop-quittitle (every copy, before any command can come)
         quit_handler = true;
         NetplaySetCommandHandler(kCmdQuit, [](int player, const NetCommand &command, std::int64_t tick) { // (netplay.hpp's int handler)
             if (const coop::MaybePlayer p = coop::PlayerFromWire(player); p.has()) {
@@ -2343,8 +2343,8 @@ void NetplayTick() {
     // log has said those lines (input_anchors.hpp CoopLogEventAdd), its player's Quit Game is sent as the in-game menu's Yes
     // sends it (coop_fullmenu.hpp FullMenuQuitSent): no menu walk, no tick count.
     if (static const char *quit_on = TestEnv("DC_NETPLAY_TEST_QUIT_ON"); quit_on != nullptr && quit_on[0] != '\0') {
-        static int  event = CoopLogEventAdd(quit_on);
-        static bool sent = false;
+        COOP_LOCAL_FN(test) static int  event = CoopLogEventAdd(quit_on);
+        COOP_LOCAL_FN(test) static bool sent = false;
 
         // (DC_NETPLAY_TEST_QUIT_COPIES=<set>, bit player - 1: these copies alone, where every copy's lines are in one log)
         static const int copies = TestEnvInt("DC_NETPLAY_TEST_QUIT_COPIES", 0);
@@ -2361,7 +2361,7 @@ void NetplayTick() {
     // DC_NETPLAY_MUTATE=paced_always is the twin.
     static const char *pace = std::getenv("DC_HEADLESS_PACED");
     static const bool   pace_alone = pace != nullptr && std::strcmp(pace, "alone") == 0;
-    static int          paced_now = -1;
+    COOP_LOCAL_FN(test) static int          paced_now = -1;
 
     if (pace_alone) {
         // (coop-dropfreeze: a host holding a silent player plays at the game's pace, as alone: the held copy's time is real time)
@@ -2379,7 +2379,7 @@ void NetplayTick() {
         }
         // coop-owed1112: the twin's own line, once, when the partner is linked and the clock stays paced (its stop: line, so
         // the twin ends on its mutation instead of running a real-time row to the twin deadline).
-        static bool kept_said = false;
+        COOP_LOCAL_FN(log) static bool kept_said = false;
 
         if (!kept_said && unbounded == 0 && NetplayPartnerLinked()) {
             kept_said = true;
@@ -2390,14 +2390,14 @@ void NetplayTick() {
     // on alone, so a test sees it still ticking. coop-quittitle: a value over 1 is the line's interval in ticks (net-quit: 60).
     static const bool alone_log = TestEnv("DC_NETPLAY_TEST_ALONE_LOG") != nullptr;
     static const int  alone_every = TestEnvInt("DC_NETPLAY_TEST_ALONE_LOG", 1) > 1 ? TestEnvInt("DC_NETPLAY_TEST_ALONE_LOG", 1) : 600;
-    static std::int64_t alone = 0;
+    COOP_LOCAL_FN(log) static std::int64_t alone = 0;
 
     if (alone_log && g_went_down && !g_link.up && ++alone % alone_every == 0) {
         std::fprintf(stderr, "netplay: test: %lld ticks alone since the link went down\n", (long long) alone);
     }
 
     // Local's player 2: asks for a button until it has a controller.
-    static bool asked = false;
+    COOP_LOCAL_FN(own) static bool asked = false;
 
     if (asked && OwnPad(2) >= 0) {
         asked = false;
@@ -2406,7 +2406,7 @@ void NetplayTick() {
     }
     if (TestEnvInt("DC_NETPLAY_LOCAL_CLAIM", -1) >= 0 && OwnPad(2) < 0) {
         asked = true;
-        static auto next = std::chrono::steady_clock::now();
+        COOP_LOCAL_FN(own) static auto next = std::chrono::steady_clock::now();
 
         if (std::chrono::steady_clock::now() >= next) {
             next = std::chrono::steady_clock::now() + std::chrono::seconds(4);
@@ -2435,8 +2435,8 @@ void NetplayTick() {
     NatSteamTick();
     NatCodeWaitTick();
     if ((g_nat == 1 || g_nat == 3) && !g_nat_friend.empty() && !g_link.up && !NetplayMutated("no_punch")) {
-        static auto next = std::chrono::steady_clock::now();
-        static bool said = false;
+        COOP_LOCAL_FN(own) static auto next = std::chrono::steady_clock::now();
+        COOP_LOCAL_FN(log) static bool said = false;
         auto        now = std::chrono::steady_clock::now();
 
         if (now >= next) {
@@ -2659,7 +2659,7 @@ void NetplayTick() {
     // with its own still to come (coop-joinnext's case: a copy a few ticks behind the host as two joins close). (R1 step 2: the change is the
     // host's command on a frame of its already here, a transport read; a test's alone.)
     if (static const int stall = TestEnvInt("DC_NETPLAY_TEST_STALL_BEFORE_NEXT", 0); stall > 0 && !g_link.player.host()) {
-        static bool stalled = false;
+        COOP_LOCAL_FN(test) static bool stalled = false;
         const Slot &ahead = PadSlot(coop::PlayerNum{1}, tick + 5);
 
         if (!stalled && ahead.frame == tick + 5 && ahead.command.kind == kCmdMembers) {
@@ -2675,7 +2675,7 @@ void NetplayTick() {
     // with no checksum tick in it: the six-player start's joins at 37 and 51 parted at 60 unnamed)
     // Test hook (DC_NETPLAY_TEST_PARTS_TICKS=<from>-<to>; coop-replaygap): every copy in the lockstep says, at each tick of the range, its sum's
     // stage parts, its copy set and players 3-6's agreed pads, so the first tick a copy parts on can be named (a checksum tick's dump is 60 late).
-    if (static long long parts_from = -2, parts_to = -1; parts_from != -1) {
+    if (COOP_LOCAL_FN(test) static long long parts_from = -2, parts_to = -1; parts_from != -1) {
         if (parts_from == -2) {
             parts_from = -1;
             if (const char *range = TestEnv("DC_NETPLAY_TEST_PARTS_TICKS"); range != nullptr) {
@@ -2794,7 +2794,7 @@ void NetplayTick() {
         input.steer = steer;
         // coop-wave3 test hook (DC_COOP_TEST_CAMERA_TURN=1): the tick this copy's right stick first leaves the centre, as read
         static const bool turn_trace = TestEnvOn("DC_COOP_TEST_CAMERA_TURN");
-        static bool       turn_said = false;
+        COOP_LOCAL_FN(log) static bool       turn_said = false;
 
         if (turn_trace && !turn_said && input.right_x != kInputAxisCentre) {
             turn_said = true;
@@ -2831,8 +2831,8 @@ void NetplayTick() {
 
         // Once a second while linked: how many ticks this copy's own pad held a button or a stick off centre,
         // and where the partner stands, so a log shows whether this PC's controller (or keyboard) plays.
-        static int held = 0, ticks = 0;
-        static std::uint16_t last_held = 0;
+        COOP_LOCAL_FN(log) static int held = 0, ticks = 0;
+        COOP_LOCAL_FN(log) static std::uint16_t last_held = 0;
         bool       stick = std::abs((int) input.left_x - 128) > 40 || std::abs((int) input.left_y - 128) > 40;
 
         if (input.buttons != 0 || stick) {
@@ -2869,7 +2869,7 @@ void NetplayTick() {
     // coop-apartsync test hook DC_NETPLAY_TEST_BLACKOUT=T:MS: at link tick T the network cuts out for MS (both copies set it,
     // as a router dropping out does): longer than the wait's timeout, the link goes down with both copies playing on.
     static const char *const blackout = TestEnv("DC_NETPLAY_TEST_BLACKOUT");
-    static bool              blackout_done = false;
+    COOP_LOCAL_FN(test) static bool              blackout_done = false;
     long long                blackout_at = -1;
     int                      blackout_ms = 0;
 
@@ -2989,7 +2989,7 @@ void NetplayTick() {
                 break;
             }
             // (coop-stayer36c: a wait past half a second says whose pad of the tick is missing here, once a tick, with that ring's newest frame)
-            if (static std::int64_t said_missing = -1; said_missing != tick && std::chrono::steady_clock::now() - wait_start > std::chrono::milliseconds(500)) {
+            if (COOP_LOCAL_FN(log) static std::int64_t said_missing = -1; said_missing != tick && std::chrono::steady_clock::now() - wait_start > std::chrono::milliseconds(500)) {
                 said_missing = tick;
                 const std::uint8_t copies = CopiesAt(tick);
 
@@ -3011,7 +3011,7 @@ void NetplayTick() {
                 }
                 continue;
             }
-            if (static std::int64_t said = -1; PadsHave(tick) && said != tick &&
+            if (COOP_LOCAL_FN(log) static std::int64_t said = -1; PadsHave(tick) && said != tick &&
                 std::chrono::steady_clock::now() - start > std::chrono::seconds(1)) {
                 said = tick;
                 std::fprintf(stderr, "seats: tick %lld waits on a test seat's pad over a second\n", (long long) tick);
@@ -3067,7 +3067,7 @@ void NetplayTick() {
 
                 // (Once per session of its: a second lone link under the same one keeps it, so a copy that hears that
                 // session's Hellos but never links, whatever holds it, costs this one wait more at most.)
-                static std::uint32_t forgot = 0;
+                COOP_LOCAL_FN(own) static std::uint32_t forgot = 0;
 
                 std::fprintf(stderr, "netplay: the wait for player %d's tick %lld gave up after %lld ms (its last Busy %lld ms ago, %lld datagrams heard)\n",
                              // sixlint: the link's other end (a link joins two copies)
@@ -3150,7 +3150,7 @@ void NetplayTick() {
                 // wait's, not a joiner's first own tick's alone: at a long input delay the copy that waits is up to two delays past the frame the other
                 // one lacks, so its newest kResend never had it and both stood for good. DC_NETPLAY_MUTATE=old_pads_joiner_only (twin): as before.)
                 if (ms(start) > 100 && (joining ? !NetplayMutated("star_join_second") : !NetplayMutated("old_pads_joiner_only"))) {
-                    static int back = 0;
+                    COOP_LOCAL_FN(test) static int back = 0;
                     const int  packets = joining ? kOldPadPackets : std::clamp(2 * g_link.delay / kResend + 1, 1, kOldPadPackets);
 
                     back = back % packets + 1;
@@ -3406,7 +3406,7 @@ bool NetplayPad(int port, InputPadState &out) {
     }
     if (handed && !g_link.up && g_links_up == 0 && !NetplayMutated("handed_title_presses")) {
         const InputPadState held = InputGetPad(port);
-        static std::uint16_t said = 0;
+        COOP_LOCAL_FN(log) static std::uint16_t said = 0;
 
         if (held.buttons != 0 && (held.buttons & ~said) != 0) {
             said = (std::uint16_t) (said | held.buttons);
@@ -4469,7 +4469,7 @@ bool ArrivalHoldNow() {
     const bool relays = NetplayHostRelaysOnly() && !NetplayMutated("relay_arrival_shown");
     const bool hold = (relays && arrived) || (!g_link.up && (arrived || (floor_on && floor_arriving && !own_arrival && !window_wait))); // (her Hello may not have come yet: her presence says she stayed there)
 
-    if (static bool said = false; CoopDebug() && hold != said) {
+    if (COOP_LOCAL_FN(log) static bool said = false; CoopDebug() && hold != said) {
         said = hold;
         NetplayTiming(hold ? "arrival hold on" : "arrival hold off");
         std::fprintf(stderr, "netplay: arrival hold %s (link %d, hello %d, her stayer %d, arrived %d, on a floor %d)\n", hold ? "on" : "off", (int) g_link.up,
@@ -4490,7 +4490,7 @@ static void OwnArrivalTrace(bool hold) {
         bool on = false;
         int  first = -1, live = -1, live_black = 0, held = 0, walk_first = -1, walk_last = -1, walk_black = 0;
     };
-    static Trace s;
+    COOP_LOCAL_FN(log) static Trace s;
     const int    phase = OwnArrivalPhase();
     const bool   walking = coop::ArrivalWalkCut() && coop::ArrivalWalkPlayer() == coop::LinkPlayer();
 
@@ -4535,9 +4535,9 @@ static void OwnArrivalTrace(bool hold) {
 }
 
 bool NetplayArrivalHold() {
-    static std::int64_t began = -1, linked = -1;
-    static double       log_ms_from = 0.0; // coop-small1b: the game thread's log writes at the black's start (QaLogTotals)
-    static long long    log_lines_from = 0;
+    COOP_LOCAL_FN(log) static std::int64_t began = -1, linked = -1;
+    COOP_LOCAL_FN(log) static double       log_ms_from = 0.0; // coop-small1b: the game thread's log writes at the black's start (QaLogTotals)
+    COOP_LOCAL_FN(log) static long long    log_lines_from = 0;
     const bool          hold = ArrivalHoldNow();
 
     if (hold && began < 0) {
@@ -4811,7 +4811,7 @@ int NetplayTakeRestartFloor() {
     // Test hook (DC_NETPLAY_TEST_PICK_FLOOR=N, 1 up; w-floor-pick): player 2's copy, apart, picks floor N at the entrance
     // window once, as a player's choice would.
     static const int pick = TestEnvInt("DC_NETPLAY_TEST_PICK_FLOOR", 0);
-    static bool      picked = false;
+    COOP_LOCAL_FN(test) static bool      picked = false;
     COOP_TEST_JOB_RESET(picked, false, "job_hook_kept"); // (coop-warmreset, WS7: once a job on a warm pair)
 
     if (pick > 0 && !picked && NetplayJoins() && CoopWorldsPairApart()) {
@@ -4845,7 +4845,7 @@ bool NetplayTakeRestart(int &next_map) {
     // game reaches the ending as the last scene's jump takes it (NextMapNo 1000), once.
     if (static const int ending_at = TestEnvInt("DC_COOP_TEST_ENDING_AT", -1); ending_at >= 0 && !g_ending_taken && !g_ending_due && g_link.up &&
                                                                               g_link.tick >= ending_at && (mode == GAME_MODE_EDIT || mode == GAME_MODE_DUNGEON)) {
-        static bool done = false;
+        COOP_LOCAL_FN(test) static bool done = false;
 
         if (!done) {
             done = true;
@@ -4856,8 +4856,8 @@ bool NetplayTakeRestart(int &next_map) {
     // coop-apartending test hook (DC_COOP_TEST_ENDING_ON=regex[>>regex...]): once, on the first tick after this copy's log has said those
     // lines, playing (a town or a dungeon), linked or apart, this copy's game reaches the ending as DC_COOP_TEST_ENDING_AT's does.
     if (static const char *ending_on = TestEnv("DC_COOP_TEST_ENDING_ON"); ending_on != nullptr && ending_on[0] != '\0' && !g_ending_taken && !g_ending_due) {
-        static int  event = CoopLogEventAdd(ending_on);
-        static bool done = false;
+        COOP_LOCAL_FN(test) static int  event = CoopLogEventAdd(ending_on);
+        COOP_LOCAL_FN(test) static bool done = false;
 
         if (!done && (mode == GAME_MODE_EDIT || mode == GAME_MODE_DUNGEON) && CoopLogEventSeen(event)) {
             done = true;
@@ -4907,7 +4907,7 @@ bool NetplayTakeRestart(int &next_map) {
 // Keepalive, the piece sender, a SnapJob still packing (waited for, up to 10 s), the catch-up receiver, the STUN asker and the
 // exe hasher. Once; the atexit calls it again for an exit that skipped main's.
 void NetplayStopThreads() {
-    static bool done = false;
+    COOP_LOCAL_FN(own) static bool done = false;
 
     if (done) {
         return;
@@ -5056,8 +5056,8 @@ void NetplayDrawNotice() {
     // clock ran: a notice held under the lobby's screen ran out under the menu it closed back to, unseen): a row's notice stands whenever its
     // row is hidden, for any reason: under the lobby's screen and under the own game UI alike. DC_NETPLAY_MUTATE=notice_runs_under_ui (twin):
     // it runs under the own UI, as since coop-partyanchor.
-    static std::chrono::steady_clock::time_point hidden_at{};
-    static bool                                  held_row = false, held_lobby = false;
+    COOP_LOCAL_FN(own) static std::chrono::steady_clock::time_point hidden_at{};
+    COOP_LOCAL_FN(own) static bool                                  held_row = false, held_lobby = false;
     const bool held = hidden_at != std::chrono::steady_clock::time_point{};
 
     if (g_notice.text.empty() || (!held && now >= g_notice.until) || NetplayMutated("no_notice")) {
@@ -5076,7 +5076,7 @@ void NetplayDrawNotice() {
             held_lobby = false;
         }
         if (under_ui && !held_lobby) {
-            static std::string said;
+            COOP_LOCAL_FN(log) static std::string said;
             if (said != g_notice.text) {
                 said = g_notice.text;
                 std::fprintf(stderr, "netplay: notice held: player %d's party row hidden under this player's game UI: %s\n", g_notice.player, g_notice.text.c_str());
@@ -5086,7 +5086,7 @@ void NetplayDrawNotice() {
         return;
     }
     if (coop::lobby::PlayingActive()) { // (only the twin's way here: drawn while the screen is up, said once a notice)
-        static std::string said;
+        COOP_LOCAL_FN(log) static std::string said;
         if (said != g_notice.text) {
             said = g_notice.text;
             std::fprintf(stderr, "netplay: notice drawn over the lobby's screen: %s\n", g_notice.text.c_str());
@@ -5106,7 +5106,7 @@ void NetplayDrawNotice() {
     // coop-six5 U6 (Jep's A): a notice about a player goes in that player's party row (DrawPartyRows), nothing at the top left over the
     // own status. DC_NETPLAY_MUTATE=notice_top_left (twin): the top left, as before.
     if (row) {
-        static std::string said;
+        COOP_LOCAL_FN(log) static std::string said;
 
         if (said != g_notice.text) {
             said = g_notice.text;
@@ -5147,10 +5147,10 @@ void NetplayDrawNotice() {
         }
     }
     // Test hook (DC_NETPLAY_TEST_NOTICE_SHOT=DIR): a player's notice's 40th drawn frame written to DIR/notice.png (in-process), once.
-    static int face_frames = 0;
+    COOP_LOCAL_FN(own) static int face_frames = 0;
 
     if (static const char *const shot = TestEnv("DC_NETPLAY_TEST_NOTICE_SHOT"); shot != nullptr && g_notice.face >= 0 && ++face_frames == 40) {
-        static char path[512];
+        COOP_LOCAL_FN(test) static char path[512];
 
         std::snprintf(path, sizeof path, "%s/notice.png", shot);
         NetplayTestShot(path);

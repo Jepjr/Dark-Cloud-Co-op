@@ -242,8 +242,8 @@ void EngineScreenStart() {
 }
 
 bool LoadPosePack(const char *path) {
-    static u_char *pack = nullptr;
-    static u_char *model = nullptr;
+    COOP_LOCAL_FN(cache) static u_char *pack = nullptr;
+    COOP_LOCAL_FN(cache) static u_char *model = nullptr;
 
     if (path == nullptr) {
         return false;
@@ -898,8 +898,8 @@ static bool StepWorld(int opener, bool resident) {
     // before the presentation: the world half ends under the opener's engine, as a state set without it does (a merge, a rejoin).
     if (static const bool reload = TestEnvOn("DC_COOP_TEST_PRESENT_RELOAD"); reload) {
         static const bool from_file = TestEnvIs("DC_COOP_TEST_PRESENT_RELOAD", "file");
-        static bool       taken = false;
-        static bool       loaded = false;
+        COOP_LOCAL_FN(test) static bool       taken = false;
+        COOP_LOCAL_FN(test) static bool       loaded = false;
 
         if (p.ticks == 40 && !taken) {
             taken = true;
@@ -1418,7 +1418,7 @@ bool PresentLight(int player, const float *stood, float light[4][4], float colou
 
 void PresentTestTick(bool held) {
     static const int  opener = TestEnvPlayer("DC_COOP_TEST_OPENER", 0); // (1: player 1's; else the player under test)
-    static long long  last = -1;
+    COOP_LOCAL_FN(test) static long long  last = -1;
     const long long   clock = NetplayTestPressClock();
 
     if (opener < 1 || opener > kMaxPlayers || clock < 0 || clock % 10 != 0 || clock == last) {

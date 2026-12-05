@@ -651,7 +651,7 @@ void CoopWorldsSceneSpritesDraw() {
     setbilinear(0);
 
     // (Tests: what this copy drew of each 30th view the other sent, as its sent lines say.)
-    static std::uint32_t logged = 0;
+    COOP_LOCAL_FN(log) static std::uint32_t logged = 0;
 
     if (CoopDebug() && heard.seq % 30 == 0 && heard.seq != logged) {
         logged = heard.seq;
@@ -1067,7 +1067,7 @@ void CoopWorldsSceneActorsDraw() {
         drawn++;
     }
     // (Tests: what this copy drew of each 5th view, as the other's sent lines say; 0 under the twin.)
-    static std::uint32_t logged = 0;
+    COOP_LOCAL_FN(log) static std::uint32_t logged = 0;
     const std::uint32_t  seq = g_heard_actors.msg.seq;
 
     if (CoopDebug() && seq % 5 == 0 && seq != logged) {

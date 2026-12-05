@@ -654,7 +654,7 @@ bool SteamCoreStart() {
     }
 
     // The session ends with the game: out of the lobby and Spacewar gone at once, not when Steam notices (once a process).
-    static bool at_exit = false;
+    COOP_LOCAL_FN(own) static bool at_exit = false;
 
     if (g_up && !at_exit) {
         at_exit = true;
@@ -1213,11 +1213,11 @@ bool SteamCorePad(SteamPadState &out) {
     }
 
     // Every two seconds while our action set is not there: which sets Steam knows (ours, and Spacewar's own).
-    static int probe = 0;
+    COOP_LOCAL_FN(own) static int probe = 0;
 
     if (g_input_set == 0 && probe-- <= 0) {
         probe = 120;
-        static const char *kSets[] = {"InGame", "ship_controls", "menu_controls", "InGameControls", "MenuControls"};
+        COOP_LOCAL_FN(own) static const char *kSets[] = {"InGame", "ship_controls", "menu_controls", "InGameControls", "MenuControls"};
         std::string        seen;
 
         for (const char *name : kSets) {

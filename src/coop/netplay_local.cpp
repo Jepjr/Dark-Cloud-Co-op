@@ -327,7 +327,7 @@ unsigned long NetplayLocalSpawn(int player1_pad, char *why, unsigned long why_si
     // copy it starts is in it), so its own player's quit leaves them playing, and they end with the host. DC_NETPLAY_MUTATE=window_panes_with_it
     // (twin): in a job of the window's own, as every spawner's.
     static const bool in_window_pc = std::getenv("DC_LOBBY_WINDOW_PC") != nullptr && !NetplayMutated("window_panes_with_it");
-    static HANDLE     job = in_window_pc ? nullptr : CreateJobObjectW(nullptr, nullptr);
+    COOP_LOCAL_FN(own) static HANDLE     job = in_window_pc ? nullptr : CreateJobObjectW(nullptr, nullptr);
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
 
     limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;

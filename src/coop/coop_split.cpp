@@ -110,20 +110,20 @@ std::string LuidHex(const std::uint8_t luid[8]) {
 // dwmapi.dll's calls, loaded at run time (the build links no dwmapi).
 HRESULT DwmCall(const char *name, HWND window, DWORD attribute, void *value, DWORD size) {
     using GetAttr = HRESULT(WINAPI *)(HWND, DWORD, PVOID, DWORD);
-    static HMODULE dwm = LoadLibraryW(L"dwmapi.dll");
+    COOP_LOCAL_FN(own) static HMODULE dwm = LoadLibraryW(L"dwmapi.dll");
     if (dwm == nullptr) {
         return E_FAIL;
     }
     if (std::strcmp(name, "DwmSetWindowAttribute") == 0) {
         using SetAttr = HRESULT(WINAPI *)(HWND, DWORD, LPCVOID, DWORD);
-        static auto set = reinterpret_cast<SetAttr>(reinterpret_cast<void *>(GetProcAddress(dwm, "DwmSetWindowAttribute")));
+        COOP_LOCAL_FN(own) static auto set = reinterpret_cast<SetAttr>(reinterpret_cast<void *>(GetProcAddress(dwm, "DwmSetWindowAttribute")));
         return set != nullptr ? set(window, attribute, value, size) : E_FAIL;
     }
     if (std::strcmp(name, "DwmFlush") == 0) {
-        static auto flush = reinterpret_cast<HRESULT(WINAPI *)()>(reinterpret_cast<void *>(GetProcAddress(dwm, "DwmFlush")));
+        COOP_LOCAL_FN(own) static auto flush = reinterpret_cast<HRESULT(WINAPI *)()>(reinterpret_cast<void *>(GetProcAddress(dwm, "DwmFlush")));
         return flush != nullptr ? flush() : E_FAIL;
     }
-    static auto get = reinterpret_cast<GetAttr>(reinterpret_cast<void *>(GetProcAddress(dwm, "DwmGetWindowAttribute")));
+    COOP_LOCAL_FN(own) static auto get = reinterpret_cast<GetAttr>(reinterpret_cast<void *>(GetProcAddress(dwm, "DwmGetWindowAttribute")));
     return get != nullptr ? get(window, attribute, value, size) : E_FAIL;
 }
 constexpr DWORD kDwmCloaked = 14; // DWMWA_CLOAKED
@@ -561,7 +561,7 @@ SplitLayout SplitFirstLayout() {
 }
 
 Session &S() {
-    static Session session;
+    COOP_LOCAL_FN(own) static Session session;
     return session;
 }
 
@@ -1003,7 +1003,7 @@ struct PadClaims {
 
 PadClaims *Claims() {
 #if defined(_WIN32)
-    static PadClaims *claims = [] {
+    COOP_LOCAL_FN(own) static PadClaims *claims = [] {
         char name[96] = "";
         if (const char *given = Env("DC_LOBBY_PADS_BLOCK"); given != nullptr && given[0] != '\0') {
             std::snprintf(name, sizeof name, "%s", given);
@@ -1199,15 +1199,15 @@ bool ForwardCurrentMode(WindowMode &mode) {
 }
 
 bool ForwardTakeEvent() {
-    static std::uint32_t seen = 0;
+    COOP_LOCAL_FN(own) static std::uint32_t seen = 0;
     const std::uint32_t  now = C().mode_seq.load();
     return std::exchange(seen, now) != now;
 }
 
 // View 0's keyboard: the owner's window has the focus, so the keys held there come as this copy's own key events.
 void ApplyForwardedKeys() {
-    static std::uint32_t seen = 0;
-    static std::uint32_t held[16] = {};
+    COOP_LOCAL_FN(own) static std::uint32_t seen = 0;
+    COOP_LOCAL_FN(own) static std::uint32_t held[16] = {};
     Control             &c = C();
     if (c.key_seq.load() == seen) {
         return;
@@ -1254,10 +1254,10 @@ void ApplyForwardedKeys() {
 // the game's pointer owns the cursor, the owner hides the system one over its window, as his own window did.
 // DC_SPLIT_MUTATE=mouse_unforwarded (twin): nothing forwarded, as before.
 void ApplyForwardedMouse() {
-    static std::uint32_t seen = 0;
-    static double        x = 0.0, y = 0.0, wheel = 0.0;
-    static std::uint32_t held = 0;
-    static bool          first = true;
+    COOP_LOCAL_FN(own) static std::uint32_t seen = 0;
+    COOP_LOCAL_FN(own) static double        x = 0.0, y = 0.0, wheel = 0.0;
+    COOP_LOCAL_FN(own) static std::uint32_t held = 0;
+    COOP_LOCAL_FN(own) static bool          first = true;
     Control             &c = C();
     c.cursor_hidden.store(MouseOwnsCursor() ? 1u : 0u);
     if (c.mouse_seq.load() == seen) {
@@ -1396,7 +1396,7 @@ bool SplitStartSession(int views, char *why, std::size_t why_size) {
     // coop-drop33 (tests): DC_SPLIT_TEST_STALE_SESSION=1: an earlier session's block under this very name, held open (its player 1 dropped
     // and left: the teardown of the lane's test before) as this session is made
     if (EnvInt("DC_SPLIT_TEST_STALE_SESSION", 0) == 1) {
-        static HANDLE       stale = nullptr;
+        COOP_LOCAL_FN(own) static HANDLE       stale = nullptr;
         const std::string   stale_name = std::string("Local\\dc_split_") + name;
         const std::uint64_t slot_bytes = SlotPixelsWanted(0, 0) * 4;
         const std::size_t   total = HeaderBytes() + slot_bytes * (kSlots + 1) * kSplitMaxViews;
@@ -1547,8 +1547,8 @@ namespace {
 // its own again; it is no split view from then on (a plain window of its own, as multi screen: the lockstep goes on untouched).
 // DC_SPLIT_MUTATE=owner_gone_ignored (twin): nothing done, every game windowless, as before.
 bool OwnerGone() {
-    static HANDLE        process = nullptr;
-    static std::uint32_t opened_for = 0;
+    COOP_LOCAL_FN(own) static HANDLE        process = nullptr;
+    COOP_LOCAL_FN(own) static std::uint32_t opened_for = 0;
     const std::uint32_t  pid = C().owner_pid.load();
     if (pid == 0 || C().quit.load() != 0) {
         return false;
@@ -1617,7 +1617,7 @@ void FirstLoadPump() {
     // (the window owner's FirstLoadBlack), view 0's held card black too. The first frame after the card is the final layout, and no frame of
     // a pane's game shows before every pane plays. Same for every pane count and every view. DC_SPLIT_MUTATE=panes_after_card (twin): the
     // panes only once every pane plays, the card held at full across the window over his first play, as before.
-    static bool card_seen = false; // (its load's card seen running: the panes never laid out before it)
+    COOP_LOCAL_FN(own) static bool card_seen = false; // (its load's card seen running: the panes never laid out before it)
     card_seen = card_seen || dc::game::end_flag == 0;
     if (playing && card_seen && !SplitMutated("panes_after_card")) {
         std::int32_t across = 0;
@@ -1630,7 +1630,7 @@ void FirstLoadPump() {
     const std::int64_t now = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
     // (a view not started yet is still loading; one that started and stood 5 s is gone; a seat whose copy never starts is not waited
     // for past 3600 link ticks of player 1's play; coop-refusedpane: nor one whose join the host refused: every pane stayed black for those 3600)
-    static std::int64_t played_from = -1;
+    COOP_LOCAL_FN(own) static std::int64_t played_from = -1;
     if (V(0).in_play.load() != 0 && played_from < 0) {
         played_from = NetplayLinkTick();
     }
@@ -1653,9 +1653,9 @@ void FirstLoadPump() {
 // no plays on in their own pane, so nothing is shared), through the gather's load (nowload's end_flag 0) until it ends; a gather that
 // closes without a load (cancelled) gives the panes back 120 ticks on. DC_SPLIT_MUTATE=gather_per_pane (twin): each pane its own.
 void GatherPump() {
-    static bool         shared = false;
-    static bool         loaded = false;
-    static std::int64_t closed_at = -1;
+    COOP_LOCAL_FN(own) static bool         shared = false;
+    COOP_LOCAL_FN(own) static bool         loaded = false;
+    COOP_LOCAL_FN(own) static std::int64_t closed_at = -1;
     Session            &s = S();
     Control            &c = C();
     const int           me = coop::LinkPlayer().n();
@@ -1663,14 +1663,14 @@ void GatherPump() {
     const int           views = static_cast<int>(std::clamp<std::uint32_t>(c.views.load(), 1, kSplitMaxViews));
     // (open now, or closed since the last pump: an answer that completes the gather starts it on the same tick, the box never seen
     // open with everyone in; Get() is then the closed session's statuses)
-    static bool         was_open = false;
+    COOP_LOCAL_FN(own) static bool         was_open = false;
     const bool          open_now = coop::ready::IsOpen();
     bool                everyone = (open_now || was_open) && me > 0 && coop::ready::Get().initiator == me && !SplitMutated("gather_per_pane");
     was_open = open_now;
     // coop-gatherpump: a pane with no player yet (a seat taken in play, SplitAddView: its copy on its own card, not linked) is nobody in the
     // gather: it keeps the panes (its card drawn, never hidden behind the gather), as the shared lobby leaves it (coop-pt4joinflow).
     // DC_SPLIT_MUTATE=gather_skips_unseated (twin): it counts as in, the gather across the window, its pane hidden, as before.
-    static bool told_unseated = false;
+    COOP_LOCAL_FN(own) static bool told_unseated = false;
     told_unseated = told_unseated && (open_now || was_open);
     for (int v = 0; v < views && everyone; v++) {
         const int p = static_cast<int>(V(v).player.load());
@@ -1804,8 +1804,8 @@ void SettingsChanged(const Config &before, const Config &after) {
 }
 
 void SettingsPump() {
-    static bool          hooked = false;
-    static std::uint32_t seen = 0;
+    COOP_LOCAL_FN(own) static bool          hooked = false;
+    COOP_LOCAL_FN(own) static std::uint32_t seen = 0;
     Session             &s = S();
     if (!hooked) {
         hooked = true;
@@ -1817,8 +1817,8 @@ void SettingsPump() {
     // Test hook DC_SPLIT_TEST_SETTINGS=<link tick>:<key>=<value>,... (a view's copy): its player changes these in its Options then
     // (present, max_fps, ui_scale, render_scale, aspect, detail_distance, shadow_distance, anisotropy, cloth, soft_focus, interpolation,
     // width, height, fullscreen).
-    if (static const char *spec = Env("DC_SPLIT_TEST_SETTINGS"); spec != nullptr) {
-        static bool done = false;
+    if (COOP_LOCAL_FN(test) static const char *spec = Env("DC_SPLIT_TEST_SETTINGS"); spec != nullptr) {
+        COOP_LOCAL_FN(test) static bool done = false;
         const char *colon = std::strchr(spec, ':');
         if (!done && colon != nullptr && NetplayLinkTick() >= std::atoll(spec)) {
             done = true;
@@ -1870,7 +1870,7 @@ void SettingsPump() {
 // second, submits clears of a 4096x4096 image calibrated at its start to take about <ms> of GPU time, waiting for each. Fixed work, so every
 // run of a comparison has the same load beside it. Says "gpuburn:" lines (its calibration, then each second's bursts and their GPU time).
 void GpuBurnTestStart() {
-    static bool started = false;
+    COOP_LOCAL_FN(test) static bool started = false;
     const char *spec = Env("DC_GFX_TEST_GPU_BURN");
     if (started || spec == nullptr) {
         return;
@@ -2067,11 +2067,11 @@ bool SplitViewPump() {
     // Test hook DC_SPLIT_TEST_HANDOVER=<link tick>: this copy (not a view yet) starts a session of DC_SPLIT_VIEWS panes at that
     // tick, as the lobby's start does, and hands its window over (tests/test_split.py's hand-over).
     // (unlinked, a lone windowed copy: its pumps count instead of the link's ticks)
-    static long pumps = 0;
+    COOP_LOCAL_FN(test) static long pumps = 0;
     pumps++;
     if (static const int at = EnvInt("DC_SPLIT_TEST_HANDOVER", -1); at >= 0 && SplitRoleNow() == SplitRole::None && !g_handover_pending &&
                                                                        std::max<long long>(NetplayLinkTick(), pumps) >= at) {
-        static bool tried = false;
+        COOP_LOCAL_FN(test) static bool tried = false;
         if (!tried) {
             tried = true;
             char why[96] = "";
@@ -2089,7 +2089,7 @@ bool SplitViewPump() {
     }
 #if defined(_WIN32)
     Session &s = S();
-    if (static bool said = false; !said) { // (after RendererInit: the adapter this copy got)
+    if (COOP_LOCAL_FN(log) static bool said = false; !said) { // (after RendererInit: the adapter this copy got)
         said = true;
         std::uint8_t luid[8] = {};
         if (gfx::RendererDeviceLuid(luid)) {
@@ -2114,7 +2114,7 @@ bool SplitViewPump() {
     // Test hook DC_SPLIT_TEST_CLOSE_AT=<link tick> (view 0): player 1 closes his game then (the program's own close: SDL's quit, as
     // his window's close button gives it).
     if (static const int close_at = EnvInt("DC_SPLIT_TEST_CLOSE_AT", -1); close_at >= 0 && s.view == 0 && NetplayLinkTick() >= close_at) {
-        static bool closed = false;
+        COOP_LOCAL_FN(test) static bool closed = false;
         if (!closed) {
             closed = true;
             SplitLog("split: test: player 1 closes his game at link tick %lld\n", static_cast<long long>(NetplayLinkTick()));
@@ -2126,7 +2126,7 @@ bool SplitViewPump() {
     // Test hook DC_SPLIT_TEST_ADD_PANE_AT=<link tick> (view 0): a pane added in play then (SplitAddView, as a seat taken in play), its copy
     // never started: a seat joining, its player number not yet known (coop-gatherpump's row); after the first load, as a seat in play.
     if (static const int add_at = EnvInt("DC_SPLIT_TEST_ADD_PANE_AT", -1); add_at >= 0 && s.view == 0 && C().first_load.load() == 0 && NetplayLinkTick() >= add_at) {
-        static bool added = false;
+        COOP_LOCAL_FN(test) static bool added = false;
         if (!added) {
             added = true;
             char why[96] = {};
@@ -2135,8 +2135,8 @@ bool SplitViewPump() {
         }
     }
     // Test hook DC_SPLIT_TEST_PICK_LAYOUT=<link tick>:<key> (a view's copy): this split player picks that layout then (the LAYOUT row's).
-    if (static const char *pick = Env("DC_SPLIT_TEST_PICK_LAYOUT"); pick != nullptr) {
-        static bool picked = false;
+    if (COOP_LOCAL_FN(test) static const char *pick = Env("DC_SPLIT_TEST_PICK_LAYOUT"); pick != nullptr) {
+        COOP_LOCAL_FN(test) static bool picked = false;
         const char *colon = std::strchr(pick, ':');
         if (!picked && colon != nullptr && NetplayLinkTick() >= std::atoll(pick)) {
             picked = true;
@@ -2177,7 +2177,7 @@ bool SplitViewPump() {
         w = C().window_w.load();
         h = C().window_h.load();
     }
-    if (static std::uint32_t asked_w = 0, asked_h = 0; (w != 0 || s.ring->PaneSize(s.view, w, h)) && (w != asked_w || h != asked_h)) {
+    if (COOP_LOCAL_FN(own) static std::uint32_t asked_w = 0, asked_h = 0; (w != 0 || s.ring->PaneSize(s.view, w, h)) && (w != asked_w || h != asked_h)) {
         const gfx::LogicalMapping now = gfx::GetLogicalMapping(gfx::kMainTarget);
         asked_w = w;
         asked_h = h;
@@ -2185,7 +2185,7 @@ bool SplitViewPump() {
         SplitLog("split: view %d's pane is now %ux%u (was %ux%u)\n", s.view, w, h, now.pixel_width, now.pixel_height);
     }
     if (s.view == 0 && C().quit.load() != 0) {
-        static bool said = false;
+        COOP_LOCAL_FN(log) static bool said = false;
         if (!said) {
             said = true;
             SplitLog("split: the window was closed: the session closes\n");
@@ -2203,7 +2203,7 @@ double SplitGameTick(const SplitTickFrame &frame) {
 #if defined(_WIN32)
     Session &s = S();
     // Unlinked (player 1 alone, before anyone joins): the link tick stands still, so this copy's own tick count is the clock.
-    static std::int64_t own = 0;
+    COOP_LOCAL_FN(own) static std::int64_t own = 0;
     own++;
     SplitTickFrame kept = frame;
     kept.span = g_span_tick.exchange(false);
@@ -2239,7 +2239,7 @@ double SplitGameTick(const SplitTickFrame &frame) {
 bool PublishPaneFrame(Session &s, const PaneFrame &frame, std::uint32_t w, std::uint32_t h) {
     const int v = frame.v;
     if (static_cast<std::uint64_t>(w) * h > s.ring->MaxPanePixels()) {
-        static bool said = false;
+        COOP_LOCAL_FN(log) static bool said = false;
         if (!said) {
             said = true;
             SplitLog("split: view %d's frame %ux%u is bigger than a pane (its window kept its size): not published\n", v, w, h);
@@ -2357,14 +2357,14 @@ int SplitViewService() {
     // coop-sixperf: this hook's calls a second and the longest gap between two (a request waits for the next call), each second into
     // DC_PERF_LOG's folder (splitview-<pid>.txt) when it is set.
     {
-        static std::FILE *file = [] {
+        COOP_LOCAL_FN(log) static std::FILE *file = [] {
             const char *dir = std::getenv("DC_PERF_LOG");
             return dir != nullptr && *dir != '\0' ? std::fopen((std::string(dir) + "/splitview-" + std::to_string(GetCurrentProcessId()) + ".txt").c_str(), "w")
                                                    : static_cast<std::FILE *>(nullptr);
         }();
-        static std::int64_t from = 0, last = 0;
-        static long         calls = 0;
-        static double       worst = 0.0;
+        COOP_LOCAL_FN(log) static std::int64_t from = 0, last = 0;
+        COOP_LOCAL_FN(log) static long         calls = 0;
+        COOP_LOCAL_FN(log) static double       worst = 0.0;
         const std::int64_t  now = NowNs();
         if (file != nullptr) {
             if (last != 0) {
@@ -3035,7 +3035,7 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
             }
         }
         // The game's display settings (view 0's Options): fullscreen or a window of their size.
-        if (static std::uint32_t want_seen = 0; c.want_seq.load() != want_seen) {
+        if (COOP_LOCAL_FN(own) static std::uint32_t want_seen = 0; c.want_seq.load() != want_seen) {
             want_seen = c.want_seq.load();
             const bool fs = c.want_fullscreen != 0;
             if (!settings.headless) {
@@ -3073,7 +3073,7 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
         const bool first_black = c.first_load.load() != 0 && solo < 0 && !SplitMutated("panes_after_card");
         // (2 black, 1 the load still across the window; coop-hostdead: 1 to 0 too: every pane played, or was refused, before his card was over)
         const int  first_now = first_black ? 2 : c.first_load.load() != 0 ? 1 : 0;
-        static int first_was = 0;
+        COOP_LOCAL_FN(log) static int first_was = 0;
         const int  first_before = std::exchange(first_was, first_now);
         if ((first_now == 2) != (first_before == 2) || (first_before == 1 && first_now == 0)) {
             SplitLog("split-h: f %llu %s\n", static_cast<unsigned long long>(frames),
@@ -3531,7 +3531,7 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
                               pw.present_max, panes_said.c_str());
                 SplitLog("%s", said);
                 // (and into the perf log's folder, DC_PERF_LOG, beside the copies' own: the measurement's table reads it there)
-                static std::FILE *file = [] {
+                COOP_LOCAL_FN(log) static std::FILE *file = [] {
                     const char *dir = std::getenv("DC_PERF_LOG");
                     if (dir == nullptr || *dir == '\0') {
                         return static_cast<std::FILE *>(nullptr);
@@ -3830,9 +3830,9 @@ void SpanTiles(const SplitTickFrame &chosen, std::uint32_t width, std::uint32_t 
     // coop-spanskip (the developer 11-20, round D): drawn again (two renders and two read-backs a pane) and sent to the owner (a pane's pixels)
     // only when the layer's draws changed (their print), or 30 ticks after its last draw (a texture changed in place under the same
     // draws). DC_SPLIT_MUTATE=span_every_tick (twin): every tick, as before.
-    static std::uint64_t printed = 0;
-    static std::int64_t  printed_tick = 0;
-    static long          skipped = 0;
+    COOP_LOCAL_FN(own) static std::uint64_t printed = 0;
+    COOP_LOCAL_FN(own) static std::int64_t  printed_tick = 0;
+    COOP_LOCAL_FN(own) static long          skipped = 0;
     std::uint64_t        print = gfx::DisplayList2DPrint(*chosen.list, kSplitSpanKey);
     print ^= (static_cast<std::uint64_t>(C().window_w.load()) << 32) ^ C().window_h.load() ^ (static_cast<std::uint64_t>(views) << 48);
     if (!SplitMutated("span_every_tick") && g_span_was && print == printed && chosen.tick - printed_tick < 30 && chosen.tick >= printed_tick) {
@@ -4050,7 +4050,7 @@ void SameScreenTable() {
 } // namespace
 
 void SplitSameScreenTestTick() {
-    static bool done = false;
+    COOP_LOCAL_FN(test) static bool done = false;
     if (!done && std::getenv("DC_SPLIT_TEST_SAMESCREEN") != nullptr) {
         done = true;
         SameScreenTable();
@@ -4147,9 +4147,9 @@ void SplitLobbySpanEnd() {
 // DC_SPLIT_MUTATE=first_load_card_lifts (twin): the card goes at its load's end, as before.
 bool SplitFirstLoadCardHeld() {
 #if defined(_WIN32)
-    static int                                   after = 0;
-    static bool                                  held = false;
-    static std::chrono::steady_clock::time_point from{};
+    COOP_LOCAL_FN(own) static int                                   after = 0;
+    COOP_LOCAL_FN(own) static bool                                  held = false;
+    COOP_LOCAL_FN(own) static std::chrono::steady_clock::time_point from{};
     if (!SplitView() || S().view != 0 || SplitMutated("first_load_card_lifts") || dc::game::end_flag == 0 ||
         (dc::game::mode != 2 && dc::game::mode != 3)) {
         return false;
@@ -4321,8 +4321,8 @@ void SplitTestForwardKey(int scancode, bool down) {
 // coop-refusedpane: the black frame of a seat's window the host refused, with the reason: the pixel font a gone pane's DISCONNECTED has (it
 // needs no game font), broken at words to the window's width, its middle the window's. Recorded again when the window's size changes. Empty: not refused.
 const gfx::DisplayListRef &SplitRefusedFrame() {
-    static gfx::DisplayListRef list;
-    static gfx::LogicalMapping of{};
+    COOP_LOCAL_FN(cache) static gfx::DisplayListRef list;
+    COOP_LOCAL_FN(cache) static gfx::LogicalMapping of{};
     const std::string          text = NetplaySeatRefused();
     if (text.empty()) {
         return list;

@@ -197,9 +197,9 @@ void FishSetsTripForTest(); // (below: the fishing and message sets are declared
 // the live set and every slot's bytes as they were. A slot never used holds zeros, so a range not put back shows in both hashes.
 void TripForTest() {
     static const bool on = TestEnvOn("DC_COOP_TEST_EVENTSLOT_TRIP");
-    static bool       idle_done = false;
-    static bool       event_done = false;
-    static long long  event_from = -1;
+    COOP_LOCAL_FN(test) static bool       idle_done = false;
+    COOP_LOCAL_FN(test) static bool       event_done = false;
+    COOP_LOCAL_FN(test) static long long  event_from = -1;
 
     if (!on || EdInteriorFlag != 0 || (TestEnv("DC_STATE_LOAD_AT") != nullptr && !NetplayStateFileLoaded()) || !Ranges()) {
         return;
@@ -305,6 +305,15 @@ struct Fishing {
     CGamePad  pad{};
     alignas(16) unsigned char set[kFishBytes];
     alignas(16) unsigned char window[sizeof(ClsMes)];
+    // coop-statics: their body holds the fishing model (the rod), as the board's event loaded it, and where its motion stood after their last
+    // step: the line hangs from the rod it poses. A joiner's copy loads their body new and makes it so (CoopEventFishingBodyAgain).
+    bool  holds = false;
+    char  info[32] = {};
+    bool  posed = false;
+    int   motion_no = 0;
+    float motion_speed = -1.0f;
+    float times[3] = {};  // MOTION_STATE: time, blend, blend_step
+    int   frames[5] = {}; // and frame, next_frame, motion_no, playing_no, blending
 };
 
 Parked  g_parked[coop::kMaxPlayers];
@@ -413,7 +422,7 @@ std::uint32_t FishingSum(int k) {
     const bool raw = Mutated("raw_pointer_sums");
     const auto add = [&](const void *at, std::size_t bytes) { raw ? sum.Bytes(at, bytes) : sum.Placed(at, bytes); };
 
-    sum.Add(f.on), sum.Add(f.set_made), sum.Add(f.window_made), sum.Add(f.tick), sum.Add(f.steps), sum.Add(f.pad);
+    sum.Add(f.on), sum.Add(f.set_made), sum.Add(f.window_made), sum.Add(f.tick), sum.Add(f.steps), sum.Add(f.pad), sum.Add(f.holds);
     add(f.window, sizeof f.window);
     if (Mutated("fish_float_frame_summed")) {
         add(f.set, sizeof f.set);
@@ -849,6 +858,7 @@ bool Start(int k, int event, bool cross = false) {
     }
     Parked &slot = g_parked[k];
 
+    g_fishing[k].holds = g_fishing[k].holds && (event == kFishQuit || event == kFishBait); // (left by a fishing that ended with the town)
     // The slot begins as a copy of the live engine (the town's event set-up: main character, windows, NPCs, ground), then retail's
     // EdEventInit makes it this event, in the player's own arena (its fishing's buffers, while they fish).
     for (int i = 0; i < g_range_count; i++) {
@@ -1050,6 +1060,17 @@ void FishStep(int k) {
         body->ShadowStep();
         body->ClothStep(0);
         EdFishingLineStep(body, weights);
+        int index = -1;
+
+        if (const tagMOTION_TYPE *const motion = body->GetMotionParam(body->motion_no, &index, nullptr, nullptr, nullptr); motion != nullptr) {
+            const MOTION_STATE &state = motion->state;
+
+            f.posed = true;
+            f.motion_no = body->motion_no;
+            f.motion_speed = body->motion_speed;
+            f.times[0] = state.time, f.times[1] = state.blend, f.times[2] = state.blend_step;
+            f.frames[0] = (int) state.frame, f.frames[1] = (int) state.next_frame, f.frames[2] = state.motion_no, f.frames[3] = state.playing_no, f.frames[4] = state.blending;
+        }
         event = EdMoveCharaInfo.event_no;
         FishTrace(k);
         buffers.reset();
@@ -1719,7 +1740,7 @@ void CoopDayTransTick() {
     // alike), the clock to dusk (coop-daytrans2: the period itself, not just short of it: a world that runs crossed it again under the scene and
     // asked a second one) and the change asked for (as DC_COOP_TEST_DUSK_AT, anchored on the menu, not a tick).
     if (static const int on_menu = TestEnvInt("DC_COOP_TEST_DAYTRANS_ON_MENU", 0); on_menu > 0) {
-        static bool asked = false;
+        COOP_LOCAL_FN(test) static bool asked = false;
 
         if (!asked && SaveData != nullptr && coop::PlayerInMenu(on_menu)) {
             asked = true;
@@ -1735,7 +1756,7 @@ void CoopDayTransTick() {
     // the clock to just before dusk and the change asked for, every copy alike (anchored on that state, not a tick).
     if (static const char *const ask = TestEnv("DC_COOP_TEST_DAYTRANS_ASK"); ask != nullptr && *ask != '\0' && SaveData != nullptr &&
         (TestEnv("DC_STATE_LOAD_AT") == nullptr || NetplayStateFileLoaded())) {
-        static bool asked = false; // (every copy alike)
+        COOP_LOCAL_FN(test) static bool asked = false; // (every copy alike)
         const bool  apartq = std::strncmp(ask, "apartq:", 7) == 0; // (swapfix: apartq:<n>: as apart:<n>, busy in a question alone)
         const bool  inq = std::strncmp(ask, "inq:", 4) == 0;       // (swapfix: inq:<n>: player n in a question, together or apart, the clock alone)
         const bool  apartbox = std::strncmp(ask, "apartbox:", 9) == 0; // (boxclock: apartbox:<n>: as apart:<n>, in a ring of theirs alone)
@@ -1804,8 +1825,8 @@ void CoopDayTransTick() {
         }
         // (the villagers' walk: how far the drawn villagers moved since the last line, every copy alike)
         // (from the state's load, every 60 ticks: the free ticks before are the test's baseline; each line names the state it was read in)
-        static float last[10][3] = {};
-        static float walked = 0.0f;
+        COOP_LOCAL_FN(test) static float last[10][3] = {};
+        COOP_LOCAL_FN(test) static float walked = 0.0f;
         int          drawn = 0;
 
         for (int i = 0; i < 10 && (clock || menus); i++) {
@@ -1827,8 +1848,8 @@ void CoopDayTransTick() {
             long long from = -1;
             int       changed = 0;
         };
-        static Still villagers;
-        static Still anims;
+        COOP_LOCAL_FN(test) static Still villagers;
+        COOP_LOCAL_FN(test) static Still anims;
         auto look = [](Still &st, double now, const char *what) {
             if (now != st.was || st.from < 0) {
                 if (st.from >= 0 && NetplayLinkTick() - st.from >= 30) {
@@ -1862,12 +1883,12 @@ void CoopDayTransTick() {
         }
         const bool box = clock && coop::ready::IsOpen();
 
-        if (static long long said = -1; (clock || menus) && NetplayLinkTick() >= said + 60) {
-            static bool was = false; // (the state the 60 ticks were read in: the same at both ends, else "changing")
+        if (COOP_LOCAL_FN(test) static long long said = -1; (clock || menus) && NetplayLinkTick() >= said + 60) {
+            COOP_LOCAL_FN(test) static bool was = false; // (the state the 60 ticks were read in: the same at both ends, else "changing")
             const bool  now = box || all_menus;
 
-            static long long asks_was = 0;
-            static long long let_was = 0;
+            COOP_LOCAL_FN(test) static long long asks_was = 0;
+            COOP_LOCAL_FN(test) static long long let_was = 0;
             long long        asks = 0;
             long long        let = 0;
 
@@ -2065,7 +2086,7 @@ void ClipSay(const char *whose, int player, const ClipPoint &c, const char *what
 // CEditGround::Draw's own tests take (their area shown, inside the clip point) and the clip point it draws with.
 void PartsSay() {
     static const bool on = TestEnvOn("DC_COOP_TEST_DAYHOUSES");
-    static long long  said = -1;
+    COOP_LOCAL_FN(log) static long long  said = -1;
 
     if (!on || pEditGround == nullptr || (NetplayLinkTick() % 60) != 0 || said == NetplayLinkTick()) {
         return;
@@ -2206,11 +2227,40 @@ bool CoopEventKeepsVillagers() {
     if (g_event_player <= 0 || !Together() || EdInteriorFlag != 0 || Mutated("own_event_villagers")) {
         return false;
     }
-    if (static long long said = -1; said != NetplayLinkTick()) {
+    if (COOP_LOCAL_FN(log) static long long said = -1; said != NetplayLinkTick()) {
         said = NetplayLinkTick();
         std::fprintf(stderr, "coop-eventslots: player %d's own event keeps the town's villagers (link tick %lld)\n", g_event_player, (long long) NetplayLinkTick());
     }
     return true;
+}
+
+// The fishing model, read into pack, into player k's body where it stands: its frames and motions in arena, its textures in the body's block.
+static void FishingModelInto(int k, CCharacter *body, CTexAnimeData *anime, int anime_count, unsigned int *pack, char *info, CDataAlloc2<1> *arena) {
+    sceVu0FVECTOR pos;
+    sceVu0FVECTOR rot;
+    const int     block = CoopTownPlayerTextureBlock(k);
+
+    body->GetPosition(pos);
+    body->GetRotation(rot);
+    TexManager.DeleteTextureBlock(block);
+    TexManager.CleanUpBuffer();
+    body->Initialize();
+    if (anime != nullptr) {
+        for (int i = 0; i < anime_count; i++) {
+            anime[i].Initialize();
+        }
+        body->InitializeTexAnime(anime, anime_count);
+    }
+    body->LoadPackData2(pack, info, arena, block, arena, 0);
+    if (body->frame != nullptr) {
+        CFrameAttr attr;
+
+        attr.clip_enable = false;
+        attr.fog_enable = true;
+        body->frame->SetAttr(attr, 1, 4);
+    }
+    body->SetPosition(pos);
+    body->SetRotation(rot);
 }
 
 // _LOAD_MAIN_CHARA in an own event whose main character is another player's body: retail loads into the game's player's
@@ -2227,40 +2277,64 @@ bool CoopEventLoadMainChara(char *model, char *info, CDataAlloc2<1> *arena) {
     if (body == nullptr || body != EdEventInfo.main_character) {
         return false;
     }
+    Fishing &f = g_fishing[k];
+
+    f.holds = f.posed = false;
     if (model == nullptr || std::strstr(model, "_turi") == nullptr) {
         return CoopTownPlayerBodyAgain(k);
     }
-    sceVu0FVECTOR pos;
-    sceVu0FVECTOR rot;
-
-    body->GetPosition(pos);
-    body->GetRotation(rot);
     LoadFile(model, read_buffer, nullptr);
-    const int block = CoopTownPlayerTextureBlock(k);
-
-    TexManager.DeleteTextureBlock(block);
-    TexManager.CleanUpBuffer();
-    body->Initialize();
-    if (anime != nullptr) {
-        for (int i = 0; i < anime_count; i++) {
-            anime[i].Initialize();
-        }
-        body->InitializeTexAnime(anime, anime_count);
-    }
-    body->LoadPackData2(read_buffer, info, arena != nullptr ? arena : &g_parked_alloc[k], block, arena != nullptr ? arena : &g_parked_alloc[k], 0);
-    if (body->frame != nullptr) {
-        CFrameAttr attr;
-
-        attr.clip_enable = false;
-        attr.fog_enable = true;
-        body->frame->SetAttr(attr, 1, 4);
-    }
-    body->SetPosition(pos);
-    body->SetRotation(rot);
-    std::fprintf(stderr, "coop-eventslots: player %d's own event loads %s into their own body (block %d) at link tick %lld\n", k + 1, model, block,
+    FishingModelInto(k, body, anime, anime_count, read_buffer, info, arena != nullptr ? arena : &g_parked_alloc[k]);
+    f.holds = true;
+    std::snprintf(f.info, sizeof f.info, "%s", info != nullptr ? info : "");
+    std::fprintf(stderr, "coop-eventslots: player %d's own event loads %s into their own body (block %d) at link tick %lld\n", k + 1, model, CoopTownPlayerTextureBlock(k),
                  (long long) NetplayLinkTick());
     std::fflush(stderr);
     return true;
+}
+
+// coop-statics: player k's body was loaded new (TownLoad: a joiner's copy, a resync) while they fish: the rod in its hand again, its motion where
+// it stood. One who joined saw them fish with no rod, and the line hung from elsewhere on that copy: OUT OF SYNC. The model goes into memory of
+// this copy's own: the shared arena holds the one their event loaded. DC_COOP_MUTATE=fisher_rod_lost (twin): the plain body, as before.
+void CoopEventFishingBodyAgain(int k, CCharacter *body, CTexAnimeData *anime, int anime_count) {
+    COOP_LOCAL_FN(cache) static unsigned char *memory[coop::kMaxPlayers] = {};
+    COOP_LOCAL_FN(cache) static unsigned char *pack = nullptr;
+
+    if (k < 1 || k >= coop::kMaxPlayers || !g_fishing[k].holds || !(g_fishing[k].on || g_parked[k].on || g_live_own == k + 1) || EdInteriorFlag != 0 ||
+        !Together() || Mutated("fisher_rod_lost")) {
+        return;
+    }
+    Fishing &f = g_fishing[k];
+    char     model[] = "chara/c01d_turi.chr";
+
+    if (pack == nullptr) {
+        pack = new (std::align_val_t{64}) unsigned char[kArenaBytes];
+    }
+    if (memory[k] == nullptr) {
+        memory[k] = new (std::align_val_t{64}) unsigned char[kArenaBytes];
+    }
+    CDataAlloc2<1> arena(-1);
+
+    arena.base = memory[k];
+    arena.limit = static_cast<int>(kArenaBytes / 16);
+    arena.used = 0;
+    if (LoadFile(model, pack, nullptr) == 0) {
+        return;
+    }
+    FishingModelInto(k, body, anime, anime_count, reinterpret_cast<unsigned int *>(pack), f.info, &arena);
+    if (f.posed) {
+        int index = -1;
+
+        body->motion_no = f.motion_no;
+        body->motion_speed = f.motion_speed;
+        if (tagMOTION_TYPE *const motion = body->GetMotionParam(f.motion_no, &index, nullptr, nullptr, nullptr); motion != nullptr) {
+            MOTION_STATE &state = motion->state;
+
+            state.time = f.times[0], state.blend = f.times[1], state.blend_step = f.times[2];
+            state.frame = f.frames[0], state.next_frame = f.frames[1], state.motion_no = f.frames[2], state.playing_no = f.frames[3], state.blending = f.frames[4];
+        }
+    }
+    std::fprintf(stderr, "coop-eventslots: player %d fishes: the rod is in their newly loaded body's hand again at link tick %lld\n", k + 1, (long long) NetplayLinkTick());
 }
 
 // The live engine starts an own event of player (1 up) together: its arena theirs (the town's buffers kept aside), their fishing
@@ -2277,6 +2351,7 @@ void *CoopEventSlotsLiveInitIn(void *work, int player, int event_no) {
     }
     g_live_own = player;
     g_event_player = player;
+    g_fishing[k].holds = false;
     FishSwap(k, false);
     if (Mutated("own_arena_off")) {
         g_town_arena = false;
@@ -3181,7 +3256,7 @@ void CoopEventSlotsAfterLive() {
 
     // Test hook (DC_COOP_TEST_FISH_TRACE): the fishing points as each player has them, on each change (their own, or the party's pool).
     if (static const bool trace = TestEnvOn("DC_COOP_TEST_FISH_TRACE"); trace) {
-        static int said[2] = {-1, -1};
+        COOP_LOCAL_FN(log) static int said[2] = {-1, -1};
         const int  now[2] = {coop::FishPointsOf(0), coop::FishPointsOf(1)};
 
         if (now[0] != said[0] || now[1] != said[1]) {
@@ -3195,7 +3270,7 @@ void CoopEventSlotsAfterLive() {
     // Test hook (DC_COOP_TEST_TIE=1): the tie made exact. As a player's own event goes live, every other player in reach of a board is
     // given a Cross on that very tick (the tick nothing was live yet), as two presses landing on one tick are: theirs must start at
     // this step (the tie press kept, below). Every copy alike.
-    static int live_was = 0;
+    COOP_LOCAL_FN(test) static int live_was = 0;
 
     if (static const bool tie = TestEnvOn("DC_COOP_TEST_TIE"); tie && live != 0 && live_was == 0) {
         for (int k = 0; k < coop::kMaxPlayers; k++) {
@@ -3624,8 +3699,8 @@ void SysOut(int token) {
 // the frames this copy drew each player's own message out of sight and shown, and where the game's player stands.
 void SysMesForTest() {
     static const char *spec = TestEnv("DC_COOP_TEST_SYSMES");
-    static int         up_said[coop::kMaxPlayers] = {-1, -1, -1, -1, -1, -1};
-    static int         lock_said = -1;
+    COOP_LOCAL_FN(test) static int         up_said[coop::kMaxPlayers] = {-1, -1, -1, -1, -1, -1};
+    COOP_LOCAL_FN(test) static int         lock_said = -1;
 
     if (spec == nullptr || !Together() || EdInteriorFlag != 0) {
         return;

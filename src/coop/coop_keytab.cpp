@@ -1,4 +1,5 @@
 #include "coop/game_ns.hpp"
+#include "coop/coop_state.hpp"
 #include "coop/coop_keytab.hpp"
 
 #include <algorithm>
@@ -233,7 +234,7 @@ bool KeysTabTagDraw(int tag, int x, int y, CTexture *texture, int alpha) {
     const int bright = BoardBright();
 
     if (PerBoardPt->menu_kind == PERSONAL_BOARD_WEAPON_ATTACH) {
-        static bool said = false;
+        COOP_LOCAL_FN(log) static bool said = false;
 
         COOP_TEST_TRACE_RESET(said, false);
         if (!said) { // once a job (a test's line)

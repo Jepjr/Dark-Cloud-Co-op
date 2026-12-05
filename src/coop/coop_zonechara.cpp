@@ -331,7 +331,7 @@ bool ZoneRefusesPortSwing(const char *what) {
 }
 
 void ZoneFilterPort(PAD_STATUS *status) {
-    static std::uint16_t before = 0;
+    COOP_LOCAL_FN(own) static std::uint16_t before = 0;
 
     if (!PortPlayerSitsOut()) {
         before = 0;
@@ -349,7 +349,7 @@ void ZoneFilterPort(PAD_STATUS *status) {
 }
 
 bool ZoneMenuGrey(int chara, bool pick) {
-    static signed char shown[6] = {-1, -1, -1, -1, -1, -1};
+    COOP_LOCAL_FN(log) static signed char shown[6] = {-1, -1, -1, -1, -1, -1};
     const int          zone = ZoneForcedMember();
 
     if (zone < 0 || chara < 0 || chara > 5 || UserStatus == nullptr) {
@@ -401,7 +401,7 @@ void LeaveFloorSwitch() {
             return; // already asked for, loading
         }
         if (Mutated("zone_noswitch")) {
-            static bool said = false;
+            COOP_LOCAL_FN(log) static bool said = false;
 
             if (!said) {
                 said = true;
@@ -480,7 +480,7 @@ void Members(char *out, size_t size) {
 
 void RunForce(int zone) {
     // Header, program table, then the code: F's record, main's record, F's body, main's body (16-byte disc records).
-    static std::int32_t image[64];
+    COOP_LOCAL_FN(test) static std::int32_t image[64];
     std::memset(image, 0, sizeof image);
     constexpr int kCode = 32;                // bytes
     std::int32_t *code = image + kCode / 4;
@@ -517,7 +517,7 @@ void RunForce(int zone) {
     image[3] = prog_table;          // prog
     image[4] = 1;                   // prog_num
 
-    static CRunScript script;
+    COOP_LOCAL_FN(test) static CRunScript script;
     char              before[32];
 
     Members(before, sizeof before);
@@ -780,8 +780,8 @@ bool ZoneTestAnswersYes() {
 // coop-forcefloor test hook (DC_WORLDS_TEST_ZONE_FLOOR=map:floor:z, coop_worlds' table reads it too): on this copy's first tick
 // of play on that floor, the floor script's zone sequence for z runs (RunForce), as a fenced floor's start runs it.
 static void TestFloorForce() {
-    static int  map = -1, floor = -1, zone = -1;
-    static bool read = false, done = false;
+    COOP_LOCAL_FN(test) static int  map = -1, floor = -1, zone = -1;
+    COOP_LOCAL_FN(test) static bool read = false, done = false;
 
     if (!read) {
         read = true;
@@ -792,7 +792,7 @@ static void TestFloorForce() {
     if (done || map < 0 || selectMapNo != map || UserStatus->cur_floor != floor || mode != 3) {
         return;
     }
-    static bool forced = false;
+    COOP_LOCAL_FN(test) static bool forced = false;
     // (retail's force is in the floor's start script, script 100, as it begins: F(z) then _SET_LIMMIT_ZONE(z), so the test's runs
     // there too, while a follower is still on its way (at first play it ran after her merge); at the first tick of play only
     // when the start script was missed)

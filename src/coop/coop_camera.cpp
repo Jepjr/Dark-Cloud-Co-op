@@ -376,7 +376,7 @@ void CoopBeforeMotion() {
     // the camera eases there must clear the floor's walls. The distance comes in as far as they need;
     // where even the player's own distance is blocked round the point between the two, or the geometry
     // cannot be checked in the work budget, the camera stays the player's for this tick.
-    static std::vector<CCPoly> polys;
+    COOP_LOCAL_FN(cache) static std::vector<CCPoly> polys;
     CBoxVu0                    box{};
     float                      radius = std::max({std::fabs(camera->distance), wanted,
                                                   std::hypot(camera->pos[0] - camera->ref[0], camera->pos[2] - camera->ref[2]),
@@ -397,7 +397,7 @@ void CoopBeforeMotion() {
         allowed = ResidentOwn().camera_distance;
     }
 
-    static int report = 0;
+    COOP_LOCAL_FN(log) static int report = 0;
 
     if (allowed < wanted - 1.0f && --report <= 0 && CoopDebug()) {
         std::printf("coop-debug: camera wants %.0f, walls allow %.0f (player's %.0f)%s\n", wanted, allowed, ResidentOwn().camera_distance,
@@ -779,7 +779,7 @@ bool SceneHidesBodies() {
 void LoadArrival() {
     static const char *const kCodes[6] = {"c01", "c04", "c06", "c05", "c10", "c18"};
     constexpr int            kArrivalBytes = 4 * 1024 * 1024;
-    static u_int            *pack = nullptr;
+    COOP_LOCAL_FN(cache) static u_int            *pack = nullptr;
     int                      chara = CurBody().loaded_chara;
     char                     path[64];
     int                      size = 0;
@@ -2428,8 +2428,8 @@ void SteerViewDrawn(float look_x, float look_z, bool play) {
 
 void SteerViewTrace(std::int32_t steer) {
     static const bool on = TestEnvOn("DC_COOP_TEST_STEER_VIEW");
-    static long long  said = -1000;
-    static long long  warned = -1000000;
+    COOP_LOCAL_FN(log) static long long  said = -1000;
+    COOP_LOCAL_FN(log) static long long  warned = -1000000;
     const long long   tick = NetplayLinkTick();
 
     if (mode != GAME_MODE_DUNGEON || !g_view_drawn_any || steer == kInputNoSteer) {
@@ -2499,7 +2499,7 @@ bool CollisionCellNear(int x, int z, const float *pos, float camera_dist, bool w
 // coop-wave3 test hook (DC_COOP_TEST_CAMERA_TURN=1): the tick a camera of this copy's own player first turns by the right stick.
 void CameraTurnTrace(int port, float rx) {
     static const bool on = TestEnv("DC_COOP_TEST_CAMERA_TURN") != nullptr;
-    static bool       said = false;
+    COOP_LOCAL_FN(log) static bool       said = false;
     const int         player = NetplayCameraPortPlayer(port); // (coop-foldlink: the one map)
 
     if (on && !said && rx != 0.0f && player == coop::LinkPlayer().n()) {
@@ -2572,7 +2572,7 @@ void CameraScrambleTick(long long tick) {
     static const char *value = TestEnv("DC_COOP_TEST_CAMERA_SCRAMBLE");
     static const bool  on = value != nullptr;
     static const bool  far = on && std::strcmp(value, "far") == 0;
-    static int         turned = 0;
+    COOP_LOCAL_FN(test) static int         turned = 0;
 
     // DC_COOP_TEST_CAMERA_SCRAMBLE=far: instead, every tick his camera on her copy stands 500 back from him (the cells' distances
     // her copy puts back after its draw are from it): a step that picks his collision's cells near the camera loses his own cell
@@ -2846,7 +2846,7 @@ void StepPartnerCamera(bool playing) {
     AutoCamera(camera, lx, moved, lock);
     camera->Step(1);
 
-    static int report = 0;
+    COOP_LOCAL_FN(log) static int report = 0;
     // (coop-warmreset, WS7: put back at each warm-pair job as a fresh copy has it; trace_once_kept twin: kept)
     COOP_TEST_TRACE_RESET(report, 0);
 
@@ -3871,7 +3871,7 @@ static void ArrivalWalksTestEnded() {
 
 static void ArrivalWalksTest() {
     static const char *const list = TestEnv("DC_COOP_TEST_ARRIVAL_WALKS");
-    static std::size_t       next = 0;
+    COOP_LOCAL_FN(test) static std::size_t       next = 0;
     long long               &ended = g_walks_ended;
 
     const char *colon = list != nullptr ? std::strchr(list, ':') : nullptr;
@@ -4254,7 +4254,7 @@ bool ArrivalWalkView(float *eye, float *ref) {
 // Test hook (DC_COOP_TEST_ARRIVAL_VIEW=1): through the walk, every 10th tick, the camera this copy draws from and where it has
 // the arriver.
 void ArrivalViewLog(CCameraFollow *camera) {
-    static int         logged = -1;
+    COOP_LOCAL_FN(log) static int         logged = -1;
     const ArrivalWalk &w = g_arrival_walk;
 
     if (TestEnv("DC_COOP_TEST_ARRIVAL_VIEW") == nullptr || w.player.none() || camera == nullptr || w.tick % 10 != 0 || w.tick == logged) {
@@ -4761,8 +4761,8 @@ static bool MoonSeat(coop::PlayerNum player) {
 // Every tick (ArrivalTrailTick): each character's showing on the pad, on stderr (x-entrance's moon cases read it): who, as the
 // lead or the partner, at which beam clock, from which spot.
 void MoonShownTick() {
-    static int  key = -1000;
-    static bool shown[2] = {false, false};
+    COOP_LOCAL_FN(log) static int  key = -1000;
+    COOP_LOCAL_FN(log) static bool shown[2] = {false, false};
 
     if (!MoonEntrance() || MoonEntranceClock() < 0 || g_moon.reveal < 0) {
         return;
@@ -4789,8 +4789,8 @@ void MoonShownTick() {
         }
     }
     // (v0.3 follow-up: each seat on the pad too, as its beam reveals it, at the partner's beam clock)
-    static int  seat_key = -1000;
-    static bool seat_shown[kMaxPlayers] = {};
+    COOP_LOCAL_FN(log) static int  seat_key = -1000;
+    COOP_LOCAL_FN(log) static bool seat_shown[kMaxPlayers] = {};
 
     if (seat_key != g_moon.key) {
         seat_key = g_moon.key;
@@ -5242,7 +5242,7 @@ static void CoopViewChoose() {
 
         // (x-p2-eye: this draw's view, once every 10 draws)
         if (static const bool traced = TestEnvOn("DC_COOP_TEST_P2_EYE"); traced) {
-            static int draws = 0;
+            COOP_LOCAL_FN(log) static int draws = 0;
 
             if (draws++ % 10 == 0) {
                 std::fprintf(stderr, "coop: test: p%d eye: her copy draws from her eye (%.1f %.1f %.1f) to (%.1f %.1f %.1f), her at (%.1f %.1f %.1f), her body left out of %d draws, other bodies drawn %d (player %d's view)\n",
@@ -5508,7 +5508,7 @@ void CoopViewBegin() {
     // rand caller does (CWater's culling, the town's smoke), so the self-test has a roll to catch when the draw's state is
     // not put back (its twin, draw_rng_shared).
     if (static const bool roll = TestEnvOn("DC_COOP_TEST_DRAW_ROLL"); roll && g_view_active) {
-        static bool said = false;
+        COOP_LOCAL_FN(log) static bool said = false;
 
         rand();
         if (!said) {
@@ -5617,10 +5617,10 @@ void DunMainDraw();
 
 static void DrawTwiceCheck() {
     static const int every = TestEnvInt("DC_COOP_TEST_DRAW_TWICE", 0);
-    static bool      inside = false;
-    static long      frames = 0;
-    static long      checked = 0;
-    static long      changed = 0;
+    COOP_LOCAL_FN(test) static bool      inside = false;
+    COOP_LOCAL_FN(test) static long      frames = 0;
+    COOP_LOCAL_FN(test) static long      checked = 0;
+    COOP_LOCAL_FN(test) static long      changed = 0;
 
     if (every <= 0 || inside || coop::LinkPlayer().none() || ++frames % every != 0) {
         return;

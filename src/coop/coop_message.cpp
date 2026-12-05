@@ -483,7 +483,7 @@ bool SystemMesCross(bool game_pad) {
 
     // (and when a message that waited for a button goes, by this step or by its script (_INIT_SYS_MES on the event's own Cross),
     // whether its owner pressed Cross on that tick)
-    static int up_was = -1, owner_was = 0;
+    COOP_LOCAL_FN(log) static int up_was = -1, owner_was = 0;
     const int  up = SystemMesNo > 0 && SystemMesInputKey != 0 ? SystemMesNo : -1;
 
     if (debug && up_was > 0 && up != up_was) {
@@ -495,7 +495,7 @@ bool SystemMesCross(bool game_pad) {
 
     // coop-pt1111b (DC_COOP_DEBUG): any message's end on this copy, a timed one's too, and whether it waited for a key (the rows'
     // line: an Atla's notice on the others' screens goes by itself, the opener's on the opener's Cross)
-    static int any_was = -1, key_was = 0, for_was = 0;
+    COOP_LOCAL_FN(log) static int any_was = -1, key_was = 0, for_was = 0;
     COOP_TEST_TRACE_RESET(any_was, -1); // (put back at each warm-pair job, as a fresh copy has it)
     if (debug && any_was > 0 && SystemMesNo != any_was) {
         std::fprintf(stderr, "coop-mes: p%d message %d for p%d ended at link tick %lld, it waited for a key %d\n", coop::LinkPlayer().n(), any_was, for_was,
@@ -516,7 +516,7 @@ int SystemMesFor() {
 // to all who watch it): in split screen it is the spanning top layer's, drawn once across the window (SplitSpan).
 bool SystemMesForEveryone() {
     const bool everyone = SystemMesNo > 0 && SystemMesNo == g_everyone_message && coop::LinkPlayer().has() && !CoopWorldsPairApart();
-    static int said = -2;
+    COOP_LOCAL_FN(log) static int said = -2;
     if (CoopDebug() && (everyone ? SystemMesNo : -SystemMesNo - 1) != said) {
         said = everyone ? SystemMesNo : -SystemMesNo - 1;
         std::fprintf(stderr, "coop-mes: p%d system message %d drawn %s (said to everyone: message %d) at link tick %lld\n", coop::LinkPlayer().n(), SystemMesNo,
@@ -526,8 +526,8 @@ bool SystemMesForEveryone() {
 }
 
 bool SystemMesShown() {
-    static int  was_message = -1;
-    static bool was_shown = true;
+    COOP_LOCAL_FN(log) static int  was_message = -1;
+    COOP_LOCAL_FN(log) static bool was_shown = true;
     // (coop-warmreset, WS7: put back at each warm-pair job as a fresh copy has it; trace_once_kept twin: kept)
     COOP_TEST_TRACE_RESET(was_message, -1);
     COOP_TEST_TRACE_RESET(was_shown, true);
@@ -582,8 +582,8 @@ bool FloorRuleMessage(int message) {
 
 // DngMessMan's message as tagged: whether this copy's player may see it.
 bool DngMesOwnShown() {
-    static int  was_message = -1;
-    static bool was_shown = true;
+    COOP_LOCAL_FN(log) static int  was_message = -1;
+    COOP_LOCAL_FN(log) static bool was_shown = true;
     // (coop-warmreset, WS7: put back at each warm-pair job as a fresh copy has it; trace_once_kept twin: kept)
     COOP_TEST_TRACE_RESET(was_message, -1);
     COOP_TEST_TRACE_RESET(was_shown, true);
@@ -804,7 +804,7 @@ bool DngMesEnabledHere() {
 
     // Test hook (x-atla-beside): what this copy's draw would do, every 20th draw.
     if (static const bool test = TestEnv("DC_COOP_TEST_DRY") != nullptr; test) {
-        static int wait = 0;
+        COOP_LOCAL_FN(log) static int wait = 0;
 
         if (--wait <= 0) {
             wait = 20;
@@ -862,7 +862,7 @@ int DngMesDrawn() {
                                                                                                              : DngMessMan.message;
 
     // Test hook (x-p2-hurt -Case thirst): what the dungeon's message draw shows, every 30th draw.
-    if (static int wait = 0; TestEnv("DC_COOP_TEST_P2HURT") != nullptr && --wait <= 0) {
+    if (COOP_LOCAL_FN(log) static int wait = 0; TestEnv("DC_COOP_TEST_P2HURT") != nullptr && --wait <= 0) {
         wait = 30;
         std::fprintf(stderr, "coop-drymes: p%d draws dungeon message %d (the game's %d, hers %d)\n", coop::LinkPlayer().n(), drawn,
                      DngMessMan.message, OwnDry().message);

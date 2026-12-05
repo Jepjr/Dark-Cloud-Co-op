@@ -309,8 +309,8 @@ static int QaLogWrite(unsigned long long options, FILE *stream, const char *form
     __stdio_common_vsprintf(options, text.data(), text.size(), format, locale, args);
     text.resize((std::size_t) size);
 
-    static std::mutex lock;
-    static bool       line_start = true; // (one stream: DC_QA_ONE_STREAM)
+    COOP_LOCAL_FN(log) static std::mutex lock;
+    COOP_LOCAL_FN(log) static bool       line_start = true; // (one stream: DC_QA_ONE_STREAM)
     std::lock_guard<std::mutex> hold(lock);
     std::string out;
     char        stamp[24];
@@ -553,8 +553,8 @@ COOP_LOCAL(g_unscoped_count, "R3 S0: the unscoped reads this copy has said (its 
 // (dcq drops a green run's logs): the nightly sets it, and scopelint.py --runs <folder> reads them. Off unless set.
 void LintLog(const char *line) {
     static const char *dir = std::getenv("DC_SCOPE_LINT_LOG");
-    static std::FILE  *file = nullptr;
-    static bool        tried = false;
+    COOP_LOCAL_FN(log) static std::FILE  *file = nullptr;
+    COOP_LOCAL_FN(log) static bool        tried = false;
 
     if (dir == nullptr || *dir == 0) {
         return;
@@ -821,7 +821,7 @@ namespace {
 // Logs which gamepad drives which player whenever the set changes: Kazarov's input numbers each
 // gamepad it opens with the pad it drives (SDL_SetGamepadPlayerIndex), the first player's pad 0.
 void LogPads() {
-    static std::string last;
+    COOP_LOCAL_FN(log) static std::string last;
     int                count = 0;
     SDL_JoystickID    *ids = SDL_GetGamepads(&count);
     std::string        now;
@@ -855,9 +855,9 @@ void LogPads() {
 // the lockstep's tick), - unchanged.
 void SwitchHitTest() {
     COOP_TEST_SWITCH(const char *, spec, TestEnv("DC_COOP_TEST_SWITCH_HIT"));
-    static long long at = -1;
-    static char      kind[16] = {}, prefix[16] = {}, who[8] = {}, elem[8] = {};
-    static int       said = 0;
+    COOP_LOCAL_FN(test) static long long at = -1;
+    COOP_LOCAL_FN(test) static char      kind[16] = {}, prefix[16] = {}, who[8] = {}, elem[8] = {};
+    COOP_LOCAL_FN(test) static int       said = 0;
 
     if (spec == nullptr || NowEventMan == nullptr || !NetplayLinkUp()) {
         return;
@@ -927,7 +927,7 @@ void SwitchHitTest() {
 // show the partner waking a monster the player is too far from to wake.
 void PlaceForWakeTest() {
     static const char *mode = TestEnv("DC_COOP_PLACE"); // (the pair's: every row of a set has the same)
-    static bool        done = false;
+    COOP_LOCAL_FN(test) static bool        done = false;
 
     // coop-warmconvert (WS7 round 4): once a job on a warm pair (its fixture put her back where she stood). keydoor_job_kept: once a
     // process, as before.
@@ -954,7 +954,7 @@ void PlaceForWakeTest() {
     // coop-party: DC_COOP_PLACE=event:<prefix>: on each floor that has one, once, the partner on the first
     // event whose name starts with prefix (e.g. chr1_ for Xiao's spots).
     if (std::strncmp(mode, "event:", 6) == 0) {
-        static int placed_floor = -1;
+        COOP_LOCAL_FN(test) static int placed_floor = -1;
         int        floor = selectMapNo * 256 + UserStatus->cur_floor;
 
         if (placed_floor == floor) {
@@ -1015,7 +1015,7 @@ void PlaceForWakeTest() {
     // DC_COOP_PLACE=trapcircle:<kind>: once, on the 60th tick of play, a ready trap circle of that kind
     // (TrapCircleKind) where the partner stands, in the first free slot, as buildEventData lays them.
     if (std::strncmp(mode, "trapcircle:", 11) == 0) {
-        static int ticks = 0;
+        COOP_LOCAL_FN(test) static int ticks = 0;
 
         if (++ticks < 60) {
             return;
@@ -1150,7 +1150,7 @@ bool PlaceBesideChest() {
     // case comes on every run. Knocked back across her side of the chest at 0.66 (the red run's blow was 1.0 and slid her 16
     // in its 19 ticks): some 9, which leaves her past the chest's reach (8) but inside twice its radius, where this hook no
     // longer places her again, as the red run's 15.5 did.
-    static bool blown = false;
+    COOP_LOCAL_FN(test) static bool blown = false;
 
     if (!blown && TestEnvOn("DC_COOP_TEST_PLACE_BLOW") && HasMotion(6)) {
         const float length = std::sqrt(dx * dx + dz * dz);
@@ -1168,7 +1168,7 @@ bool PlaceBesideChest() {
 
     // The chest is picked once and kept: once it is open, no more placing (the test's look after the
     // opening must find the partner where the opening left it).
-    static int target = -1;
+    COOP_LOCAL_FN(test) static int target = -1;
     float      best = 1.0e9f;
     int        chosen = target;
 
@@ -1270,10 +1270,10 @@ float MonsterBodyDepth(const float *pos, bool retail, int *which = nullptr, floa
 // her own that took her deeper into a body as retail's check draws it (before: from before the step's check; after: its end)
 // and the steps she stood at a body (within 4). On stderr, both copies.
 void MonsterWalkLog(float before, float after, const float *step) {
-    static int   steps = 0;
-    static int   deeper = 0;
-    static int   at_body = 0;
-    static float deepest = -1000.0f;
+    COOP_LOCAL_FN(log) static int   steps = 0;
+    COOP_LOCAL_FN(log) static int   deeper = 0;
+    COOP_LOCAL_FN(log) static int   at_body = 0;
+    COOP_LOCAL_FN(log) static float deepest = -1000.0f;
 
     if (!MonsterWalkLogged() || CurBody().down > 0) {
         return;
@@ -1387,8 +1387,8 @@ void SeatWalkIntoForTest(float angle, float &lx, float &ly) {
     const int   q = std::atoi(std::strchr(spec, ':') + 1);
     const char *third = std::strchr(std::strchr(spec, ':') + 1, ':');
     const int   at = third != nullptr ? std::atoi(third + 1) : 60;
-    static int  ticks = 0;
-    static float nearest = 0.0f;
+    COOP_LOCAL_FN(test) static int  ticks = 0;
+    COOP_LOCAL_FN(test) static float nearest = 0.0f;
 
     if (q < 2 || q > kMaxPlayers || q == coop::BodyPlayerNo().n()) {
         return;
@@ -1559,7 +1559,7 @@ void Walk() {
         lx = ly = 0.0f;
         held_by = "combat";
     }
-    if (static int said = 0; CoopDebug() && stick_held && held_by != nullptr && ++said % 60 == 1) {
+    if (COOP_LOCAL_FN(log) static int said = 0; CoopDebug() && stick_held && held_by != nullptr && ++said % 60 == 1) {
         std::fprintf(stderr, "coop-debug: p2 stick held, her walk held by %s (busy %d attacking %d)\n", held_by, (int) CurBody().busy,
                      (int) CurBody().attacking);
     }
@@ -1767,7 +1767,7 @@ void Walk() {
     // DC_COOP_MUTATE=fall_beside_player (twin): beside player 1, as before. Test hook DC_COOP_TEST_FALL=<player>:<n>: on that body's
     // nth walk step it is dropped to -150, below the floor.
     if (static const char *fall = TestEnv("DC_COOP_TEST_FALL"); fall != nullptr && std::atoi(fall) == coop::BodyPlayerNo().n() && std::strchr(fall, ':') != nullptr) {
-        static int steps = 0;
+        COOP_LOCAL_FN(test) static int steps = 0;
 
         if (++steps == std::atoi(std::strchr(fall, ':') + 1)) {
             std::printf("coop: test: P%d dropped below the floor from (%.1f %.1f %.1f), its last ground (%.1f %.1f %.1f)\n", coop::BodyPlayerNo().n(), CurBody().pos[0],
@@ -1833,7 +1833,7 @@ void Walk() {
 // taking part with its life, distances and whom it goes after.
 void DebugLog() {
     static const bool enabled = CoopDebug();
-    static int        wait = 0;
+    COOP_LOCAL_FN(log) static int        wait = 0;
 
     if (!enabled) {
         return;
@@ -1843,8 +1843,8 @@ void DebugLog() {
     // How far the awake monsters have come into the partner's body (retail's 6 units plus the
     // monster's body radius, flat, which the monsters keep from the player), the deepest since the
     // copy started, for the monster-body test.
-    static float deepest = 0.0f;
-    static int   deep_ticks = 0;
+    COOP_LOCAL_FN(log) static float deepest = 0.0f;
+    COOP_LOCAL_FN(log) static int   deep_ticks = 0;
     // (coop-warmreset, WS7: put back at each warm-pair job as a fresh copy has it; trace_once_kept twin: kept)
     COOP_TEST_TRACE_RESET(wait, 0);
     COOP_TEST_TRACE_RESET(deepest, 0.0f);
@@ -1951,7 +1951,7 @@ constexpr float kEventFollow = 40.0f;
 
 void WarpForTest() {
     static const char *warp_at = TestEnv("DC_COOP_WARP_AT");
-    static int         ticks = 0;
+    COOP_LOCAL_FN(test) static int         ticks = 0;
 
     if (warp_at == nullptr || !CoopPlainPlay() || ++ticks != std::atoi(warp_at)) {
         return;
@@ -1991,7 +1991,7 @@ void WarpForTest() {
 // chest gives it (BtEquipMasuisyou), on both copies at the same tick.
 void CrystalForTest() {
     static const char *crystal_at = TestEnv("DC_COOP_CRYSTAL_AT");
-    static int         ticks = 0;
+    COOP_LOCAL_FN(test) static int         ticks = 0;
 
     if (crystal_at == nullptr || !CoopPlainPlay() || ++ticks != std::atoi(crystal_at)) {
         return;
@@ -2013,7 +2013,7 @@ void StaminaForTest() {
     static const char *stamina_at = TestEnv("DC_COOP_STAMINA_AT");
     static const bool  on_load = stamina_at != nullptr && std::strncmp(stamina_at, "loaded:", 7) == 0;
     static const int   drink_at = stamina_at == nullptr ? -1 : std::atoi(on_load ? stamina_at + 7 : stamina_at);
-    static int         ticks = 0;
+    COOP_LOCAL_FN(test) static int         ticks = 0;
 
     // (Not CurBody().visible: the tick clears it before this runs and draws set it again.)
     if (stamina_at == nullptr || !CoopPlainPlay() || CurBody().loaded_chara < 0 || CurBody().chara == nullptr) {
@@ -2069,12 +2069,12 @@ void HurtForTest() {
     // (coop-warmconvert, WS7: the case is a warm pair job's own, read again at each job, ServePool's job switches; and the
     // case's counts start again with it, as a fresh copy's. DC_COOP_MUTATE=p2hurt_job_kept, the twin: kept from the job before.)
     COOP_TEST_SWITCH(const char *, spec, TestEnv("DC_COOP_TEST_P2HURT"));
-    static int         ticks = 0;
-    static int         at = -1;
-    static std::string kind;
-    static float       thrown[2] = {0.0f, 0.0f};
-    static int         p1_blow_at = -1;
-    static int         hurt_job = TestJobGeneration();
+    COOP_LOCAL_FN(test) static int         ticks = 0;
+    COOP_LOCAL_FN(test) static int         at = -1;
+    COOP_LOCAL_FN(test) static std::string kind;
+    COOP_LOCAL_FN(test) static float       thrown[2] = {0.0f, 0.0f};
+    COOP_LOCAL_FN(test) static int         p1_blow_at = -1;
+    COOP_LOCAL_FN(test) static int         hurt_job = TestJobGeneration();
 
     if (hurt_job != TestJobGeneration()) {
         hurt_job = TestJobGeneration();
@@ -2287,12 +2287,12 @@ void HurtForTest() {
         std::fprintf(stderr, "coop-p2hurt2: downs over\n");
     }
 
-    static int swing_from = -1;
+    COOP_LOCAL_FN(test) static int swing_from = -1;
 
     if (kind == "swing" && ticks >= at && (swing_from < 0 ? ticks <= at + 900 : ticks <= swing_from + 600)) {
-        static int monster = -2;
-        static int sphere = -1;
-        static int was[2] = {0, 0};
+        COOP_LOCAL_FN(test) static int monster = -2;
+        COOP_LOCAL_FN(test) static int sphere = -1;
+        COOP_LOCAL_FN(test) static int was[2] = {0, 0};
         CMonstorUnit *unit = NowMonstorUnit;
 
         if (monster == -2 && unit != nullptr) {
@@ -2676,7 +2676,7 @@ void StepJoinerBody(coop::PlayerNum who, bool playing, bool scene_stand, bool pr
     // (coop-onepath-seda: not while the game's player plays it: every seat's body picks by PickPartner since S2, so a seat given the game's
     // player's member was bumped off it at once, as the members' rule has it; the hook waits for the game's player to change off it.)
     if (static const char *give = TestEnv("DC_COOP_TEST_SEAT_MEMBER"); give != nullptr && std::atoi(give) == player && std::strchr(give, ':') != nullptr) {
-        static bool given = false;
+        COOP_LOCAL_FN(test) static bool given = false;
         const int   member = std::atoi(std::strchr(give, ':') + 1);
 
         if (!given && NetplayStateFileLoaded() && !NetplayStateLoadPending() && (UserStatus == nullptr || UserStatus->cur_chara != member)) {
@@ -2695,7 +2695,7 @@ void StepJoinerBody(coop::PlayerNum who, bool playing, bool scene_stand, bool pr
     if (chara < 0) {
         return;
     }
-    static int loads[kMaxPlayers + 1] = {};
+    COOP_LOCAL_FN(test) static int loads[kMaxPlayers + 1] = {};
 
     if (CurBody().chara == nullptr || CurBody().loaded_chara != chara || BlockEmpty() || g_seat_enters == CurSlot()) {
         if (!Load(chara)) {
@@ -2706,7 +2706,7 @@ void StepJoinerBody(coop::PlayerNum who, bool playing, bool scene_stand, bool pr
                      PartnerWeaponBlock(), (long long) NetplayLinkTick());
         loads[player]++; // (the test hook below places it again after every load: a state file's load reloads it)
         if (NetplayStateFileLoaded()) {
-            static bool slotted[kMaxPlayers + 1] = {};
+            COOP_LOCAL_FN(test) static bool slotted[kMaxPlayers + 1] = {};
 
             if (!slotted[player]) {
                 slotted[player] = true;
@@ -2719,8 +2719,8 @@ void StepJoinerBody(coop::PlayerNum who, bool playing, bool scene_stand, bool pr
     // living monster (and stands still), so the monsters' rules over every body (wake, target, the body stop) meet it. (Again after its floor
     // opening's end, which stands it at its own spot: a fixture's opening can end after the load, on a special map at a formation spot.)
     static const int at_monster = TestEnvInt("DC_COOP_TEST_SEAT_AT_MONSTER", 0);
-    static int       placed[kMaxPlayers + 1] = {};
-    static int       opening_ends[kMaxPlayers + 1] = {};
+    COOP_LOCAL_FN(test) static int       placed[kMaxPlayers + 1] = {};
+    COOP_LOCAL_FN(test) static int       opening_ends[kMaxPlayers + 1] = {};
 
     if (at_monster == player && placed[player] != loads[player] + opening_ends[player] && NowMonstorUnit != nullptr) {
         float best = 1.0e9f, spot[4] = {};
@@ -2778,7 +2778,7 @@ void StepJoinerBody(coop::PlayerNum who, bool playing, bool scene_stand, bool pr
     // timing (EntranceSeatPose: walker = its OpeningRank), and stands at its spot beside the lead as the opening ends; its pad waits.
     bool(&in_opening)[kMaxPlayers + 1] = g_seat_in_opening;
     const coop::MaybePlayer seat_player = who;
-    static float opening_near[kMaxPlayers + 1][2] = {};
+    COOP_LOCAL_FN(test) static float opening_near[kMaxPlayers + 1][2] = {};
     float       seat_place[4] = {};
     float       seat_yaw = 0.0f;
     int         seat_motion = 0;
@@ -2863,7 +2863,7 @@ void StepJoinerBody(coop::PlayerNum who, bool playing, bool scene_stand, bool pr
     // player 3's body put that far from player 1's body in his own frame (right of him, along his facing) and turned his way, every copy alike
     if (static const char *offset = TestEnv("DC_COOP_TEST_SEAT_OFFSET"); offset != nullptr && player == 3 && NetplayLinkTick() >= 90 &&
                                                                        !NetplayStateLoadPending() && CharaFrame != nullptr) {
-        static bool done = false;
+        COOP_LOCAL_FN(test) static bool done = false;
         float       right = 0.0f, along = 0.0f;
 
         if (!done && std::sscanf(offset, "%f:%f", &right, &along) == 2) {
@@ -2888,7 +2888,7 @@ void StepJoinerBody(coop::PlayerNum who, bool playing, bool scene_stand, bool pr
     // small chest second nearest player 1 (the nearest is the duntest's, DC_COOP_DUNTEST=small: two openers, two chests), every copy alike.
     if (static const int chest = TestEnvInt("DC_COOP_TEST_SEAT_CHEST", 0); chest == player && NowDngMap != nullptr && NetplayLinkTick() >= 120 &&
                                                                             !NetplayStateLoadPending()) {
-        static bool done = false;
+        COOP_LOCAL_FN(test) static bool done = false;
         float       best[2] = {1.0e9f, 1.0e9f};
         int         chosen[2] = {-1, -1};
 
@@ -2926,8 +2926,8 @@ void StepJoinerBody(coop::PlayerNum who, bool playing, bool scene_stand, bool pr
     // flag set first when given (18: Xiao joined, which a gap's spot asks).
     if (static const char *spot = TestEnv("DC_COOP_TEST_SEAT_EVENT"); spot != nullptr && std::atoi(spot) == player && std::strchr(spot, ':') != nullptr &&
                                                                     NowEventMan != nullptr && NetplayLinkTick() >= 120 && !NetplayStateLoadPending()) {
-        static bool done = false;
-        static char prefix[32] = {};
+        COOP_LOCAL_FN(test) static bool done = false;
+        COOP_LOCAL_FN(test) static char prefix[32] = {};
         const char *named = std::strchr(spot, ':') + 1;
         const char *flag = std::strchr(named, ':');
 
@@ -2954,7 +2954,7 @@ void StepJoinerBody(coop::PlayerNum who, bool playing, bool scene_stand, bool pr
     // floor's Atla nearest player 1 still to take, every copy alike, so its Cross takes it.
     if (static const int atla = TestEnvInt("DC_COOP_TEST_SEAT_ATLA", 0); atla == player && NowDngMap != nullptr && NetplayLinkTick() >= 120 &&
                                                                           !NetplayStateLoadPending()) {
-        static bool done = false;
+        COOP_LOCAL_FN(test) static bool done = false;
         float       best = 1.0e9f;
         int         chosen = -1;
 
@@ -3004,8 +3004,8 @@ void StepJoinerBody(coop::PlayerNum who, bool playing, bool scene_stand, bool pr
     if (static const char *trap = TestEnv("DC_COOP_TEST_SEAT_TRAP"); trap != nullptr && std::atoi(trap) == player && std::strchr(trap, ':') != nullptr &&
                                                                      NetplayStateFileLoaded() && !NetplayStateLoadPending() && UserStatus != nullptr &&
                                                                      NowDngMap != nullptr && CurBody().visible && CurBody().loaded_chara >= 0) {
-        static int  put = -1;
-        static bool said = false;
+        COOP_LOCAL_FN(test) static int  put = -1;
+        COOP_LOCAL_FN(test) static bool said = false;
         const auto  ailments = [] {
             const int m1 = UserStatus->cur_chara, m2 = g_bodies[PlayerSlot(2)].loaded_chara, m3 = g_bodies[2].loaded_chara; // (R3 S11, by number: a test hook's log (players 1-3's members))
             char      line[96];
@@ -3061,7 +3061,7 @@ void StepJoinerBody(coop::PlayerNum who, bool playing, bool scene_stand, bool pr
     // put to 0, every copy alike (its thirst at its limit).
     if (static const char *dry = TestEnv("DC_COOP_TEST_SEAT_DRY"); dry != nullptr && std::atoi(dry) == player && NetplayStateFileLoaded() &&
                                                                    !NetplayStateLoadPending() && UserStatus != nullptr && CurBody().loaded_chara >= 0) {
-        static bool done = false;
+        COOP_LOCAL_FN(test) static bool done = false;
 
         if (!done) {
             done = true;
@@ -3075,7 +3075,7 @@ void StepJoinerBody(coop::PlayerNum who, bool playing, bool scene_stand, bool pr
     // weapon is logged beside it (a wear that went to her would show).
     if (static const char *wear = TestEnv("DC_COOP_TEST_SEAT_WEAR"); wear != nullptr && std::atoi(wear) == player && NetplayStateFileLoaded() &&
                                                                      !NetplayStateLoadPending() && UserStatus != nullptr && CurBody().loaded_chara >= 0) {
-        static bool done = false;
+        COOP_LOCAL_FN(test) static bool done = false;
         const int   chara = CurBody().loaded_chara, hers = g_bodies[PlayerSlot(2)].loaded_chara; // (R3 S11, by number: a test hook's log (player 2's weapon beside the seat's))
 
         if (!done && UserStatus->equipped_weapon_slot[chara] >= 0 && hers >= 0 && UserStatus->equipped_weapon_slot[hers] >= 0) {
@@ -3150,7 +3150,7 @@ void StepJoinerBodies(bool playing, bool scene_stand) {
     // alike: a party past the fixture's three gives players 3-6 a free member to pick.
     if (static const char *party = TestEnv("DC_COOP_TEST_SEAT_PARTY"); party != nullptr && UserStatus != nullptr && NetplayStateFileLoaded() &&
                                                                        !NetplayStateLoadPending()) {
-        static bool done = false;
+        COOP_LOCAL_FN(test) static bool done = false;
 
         if (!done) {
             static const int starter[6] = {ITEM_WEAPON_DAGGER,    ITEM_WEAPON_WOODEN_SLINGSHOT, ITEM_WEAPON_MALLET,
@@ -3215,7 +3215,7 @@ void StepJoinerBodies(bool playing, bool scene_stand) {
     // life set to <life> (player 1 the resident's member, 2-6 their bodies'), every copy alike: an item that heals has something to heal,
     // and a heal that went to the wrong player would show (DC_COOP_TEST_UNHURT keeps the monsters off everyone meanwhile).
     if (static const char *hurt = TestEnv("DC_COOP_TEST_SEAT_HURT"); hurt != nullptr && UserStatus != nullptr) {
-        static bool done = false;
+        COOP_LOCAL_FN(test) static bool done = false;
 
         if (!done && NetplayLinkTick() >= 120 && !NetplayStateLoadPending()) {
             done = true;
@@ -3248,7 +3248,7 @@ void StepJoinerBodies(bool playing, bool scene_stand) {
     // goes down; at 180 the reviver presses Cross; its YES comes a second after it is asked (coop_prompt).
     if (static const char *revive = TestEnv("DC_COOP_TEST_SEAT_REVIVE"); revive != nullptr && UserStatus != nullptr && std::strchr(revive, ':') != nullptr &&
                                                                           !NetplayStateLoadPending() && NetplayStateFileLoaded()) {
-        static int t = 0;
+        COOP_LOCAL_FN(test) static int t = 0;
         const int  downed = std::atoi(revive);
         const int  reviver = std::atoi(std::strchr(revive, ':') + 1);
         const auto slot = [](int p) { return BodySlotOf(p); };
@@ -3334,7 +3334,7 @@ void CoopTestDesyncKnock() {
     // (=+N, coop-jointick: N ticks after the lockstep first held three copies, a third's join, every copy's one tick: no wall time;
     // =^N, R3 S7b item 3's row: N ticks after it last grew back to three, a third's rejoin)
     static const char *desync_at = TestEnv("DC_NETPLAY_TEST_DESYNC_AT");
-    static long long   knocked = -1;
+    COOP_LOCAL_FN(test) static long long   knocked = -1;
 
     if (desync_at == nullptr || !coop::LinkPlayer().joiner()) {
         return;
@@ -3399,12 +3399,12 @@ void CoopStep(bool playing) {
     // late's "the partner is visible on both copies" after a snapshot join; and the floor's events as they begin and end
     // (BtEventMode, the running script), so a test sees an opening scene run. On stderr, unbuffered, as the catch-up's
     // lines are: the tests cut their logs at those lines.
-    static int  ticks = 0;
+    COOP_LOCAL_FN(log) static int  ticks = 0;
     // (coop-warmreset, WS7: put back at each warm-pair job as a fresh copy has it; trace_once_kept twin: kept)
     COOP_TEST_TRACE_RESET(ticks, 0);
-    static bool was_event = false;
-    static int  event_began = 0;
-    static int  event_script = -1;
+    COOP_LOCAL_FN(log) static bool was_event = false;
+    COOP_LOCAL_FN(log) static int  event_began = 0;
+    COOP_LOCAL_FN(log) static int  event_script = -1;
     const bool  event = BtEventMode != 0;
 
     if (CoopDebug() && ++ticks % 60 == 0) {
@@ -3489,7 +3489,7 @@ void CoopStep(bool playing) {
         return;
     }
 
-    static int log_wait = 0;
+    COOP_LOCAL_FN(log) static int log_wait = 0;
 
     if (--log_wait <= 0) {
         LogPads();
@@ -3499,7 +3499,7 @@ void CoopStep(bool playing) {
     // coop-party: test hook (DC_COOP_RESET_AT=N): on the Nth tick of play, a session reset, then the
     // state both copies must agree on after it.
     static const char *reset_at = TestEnv("DC_COOP_RESET_AT");
-    static int         reset_ticks = 0;
+    COOP_LOCAL_FN(test) static int         reset_ticks = 0;
 
     if (reset_at != nullptr && playing && ++reset_ticks == std::atoi(reset_at)) {
         CoopResetForSession();
@@ -3553,7 +3553,7 @@ bool CoopOwnFirstPerson(bool dungeon, bool town_view) {
         body_view = PartnerFirstPerson();
     }
     const bool on = dungeon ? (hers ? body_view : CoopEyePlay()) : town_view && !hers; // (a town's view is his alone)
-    static bool said = false;
+    COOP_LOCAL_FN(log) static bool said = false;
 
     if (on != said) {
         said = on;

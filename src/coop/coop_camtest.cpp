@@ -188,7 +188,7 @@ bool CheckPlaying() {
 // the link tick: the shortest line's anchor); without one, two seconds of play as before (the arrival's lead-in, no anchor).
 bool CheckReady() {
     static const bool fixture = TestEnv("DC_STATE_LOAD_AT") != nullptr;
-    static bool       ready = false;
+    COOP_LOCAL_FN(test) static bool       ready = false;
 
     if (!CheckPlaying()) {
         return false;
@@ -631,7 +631,7 @@ void LockCam() {
         // coop-fx51d: neither side clear (dun1-f1's monster 3 from her camera at the load): the first clear way of eight round
         // the monster, and her camera turned 140 degrees from behind her there, as circlecam turns it (SetAngleSoon); the
         // lock waits a few ticks for the turn to land.
-        static long turned_at = -1;
+        COOP_LOCAL_FN(test) static long turned_at = -1;
 
         if (turned_at >= 0) {
             if (g.tick < turned_at + 4) {
@@ -1000,10 +1000,10 @@ void CircleCam() {
             if (!CoopMutate("circlecam_far_spot")) {
                 constexpr int   kN = 125; // (a grid 16 apart, 992 each way from her)
                 constexpr float kGrid = 16.0f;
-                static float    ys[kN * kN];
-                static int      queue[kN * kN];
-                static int      from[kN * kN]; // (the cell each was walked to from)
-                static bool     seen[kN * kN];
+                COOP_LOCAL_FN(test) static float    ys[kN * kN];
+                COOP_LOCAL_FN(test) static int      queue[kN * kN];
+                COOP_LOCAL_FN(test) static int      from[kN * kN]; // (the cell each was walked to from)
+                COOP_LOCAL_FN(test) static bool     seen[kN * kN];
                 const float    *origin = CurBody().pos;
                 const float    *him = CharaMain.pos;
                 int             head = 0;
@@ -2078,9 +2078,9 @@ void CamFlashShown(int shown, int meshes) {
 // floor's presentation state was. Read only.
 void CamFlashTick(const float *view, bool camera_cut, bool list_cut) {
     const bool        log = CamFlashOn();
-    static float      last_eye[3] = {};
-    static float      last_dir[3] = {};
-    static bool       have_last = false;
+    COOP_LOCAL_FN(test) static float      last_eye[3] = {};
+    COOP_LOCAL_FN(test) static float      last_dir[3] = {};
+    COOP_LOCAL_FN(test) static bool       have_last = false;
 
     if (!log || view == nullptr) {
         return;

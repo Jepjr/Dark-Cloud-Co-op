@@ -564,7 +564,7 @@ bool StepDown() {
     // coop-revive2: on tick 180 the reviver presses Cross (ReviveTestCross).
     // Ticks of the shared simulation, so linked copies do it alike. coop_prompt.cpp answers the question.
     static const char *revive_test = TestEnv("DC_COOP_REVIVETEST");
-    static int         revive_ticks = 0;
+    COOP_LOCAL_FN(test) static int         revive_ticks = 0;
 
     if (revive_test != nullptr && revive_ticks < 1000) {
         std::string test = revive_test;
@@ -612,7 +612,7 @@ bool StepDown() {
     // coop-fx51d: DC_COOP_DOWN_AT=loaded:N counts its ticks from a state file's load (x-dungeon-descent-down -Fixture).
     static const char *down_at = TestEnv("DC_COOP_DOWN_AT");
     static const bool  down_loaded = down_at != nullptr && std::strncmp(down_at, "loaded:", 7) == 0;
-    static int         played = 0;
+    COOP_LOCAL_FN(test) static int         played = 0;
 
     if (down_at != nullptr && !(down_loaded && NetplayStateLoadPending()) && ++played == std::atoi(down_loaded ? down_at + 7 : down_at) &&
         CurBody().down == 0) {
@@ -627,7 +627,7 @@ bool StepDown() {
     // three are equipped and reloaded N times in the order w01 w02 w03 w01 w03 w02 ...; the arena's use
     // must stay at the body plus the weapon in hand, never growing over the cycles.
     static const char *reloads = TestEnv("DC_COOP_RELOAD_WEAPON");
-    static bool        reloaded = false;
+    COOP_LOCAL_FN(test) static bool        reloaded = false;
 
     if (reloads != nullptr && !reloaded && CurBody().loaded_chara > 0 && OwnLife(CurBody().loaded_chara)) {
         static const int starter[6] = {ITEM_WEAPON_DAGGER,    ITEM_WEAPON_WOODEN_SLINGSHOT, ITEM_WEAPON_MALLET,
@@ -663,7 +663,7 @@ bool StepDown() {
     // Test hook (DC_COOP_PARTYSAVE_TEST=<dir>): once, pad 2's pick saved into dir, forgotten and loaded
     // back; then the player's member written as the pick, which loading must skip.
     static const char *party_dir = TestEnv("DC_COOP_PARTYSAVE_TEST");
-    static bool        party_tested = false;
+    COOP_LOCAL_FN(test) static bool        party_tested = false;
 
     if (party_dir != nullptr && !party_tested && CurBody().loaded_chara > 0) {
         party_tested = true;
@@ -687,7 +687,7 @@ bool StepDown() {
     // Test hook (DC_COOP_DOWN_FLOOR): the partner is held down at no life for as long as the party is
     // on the floor the run started on, so only a floor change can bring it up.
     static const bool down_floor = TestEnv("DC_COOP_DOWN_FLOOR") != nullptr;
-    static int        start_floor = -100;
+    COOP_LOCAL_FN(test) static int        start_floor = -100;
 
     if (down_floor) {
         if (start_floor == -100) {
@@ -1172,7 +1172,7 @@ void StandInWeaponStep() {
     // repair does (its mark goes), then four levels gained on it (a level-up keeps the mark); once.
     // DC_COOP_STORY_JOIN=1: the story's join of the next member, a stand-in co-op armed, as its event
     // does it: the starting weapon again, and the party takes the member (with the wipe, on a later tick).
-    static bool wiped = false;
+    COOP_LOCAL_FN(test) static bool wiped = false;
     const bool  wiped_before = wiped;
 
     if (!wiped && TestEnvOn("DC_COOP_STANDIN_WIPE")) {
@@ -2021,7 +2021,7 @@ void DrawBlocksSnapshotApplied() {
     TexManager.DeleteTextureBlock(0x45);
     CoopHudIconsAgain();
 
-    static std::vector<u_long128> file;
+    COOP_LOCAL_FN(own) static std::vector<u_long128> file;
     // (64-byte aligned, as the loaders' own buffers)
     auto data = [] { return reinterpret_cast<u_char *>(file.data()) + (64 - reinterpret_cast<std::uintptr_t>(file.data()) % 64) % 64; };
 
@@ -2116,7 +2116,7 @@ void PartnerSnapshotApplied() {
 
     // Test hook (DC_COOP_TEST_NO_PARTNER_BODY=1; coop-stayerhello, x-floor-join-reverse-nobody): at its first state set this
     // copy has no partner body of its own, as his copy alone on her floor had (the old body is let go, not freed: a test's).
-    if (static bool done = false; !done && TestEnvOn("DC_COOP_TEST_NO_PARTNER_BODY") && CurBody().chara != nullptr) {
+    if (COOP_LOCAL_FN(test) static bool done = false; !done && TestEnvOn("DC_COOP_TEST_NO_PARTNER_BODY") && CurBody().chara != nullptr) {
         done = true;
         CurBody().chara = nullptr;
         CurBody().tex_anime = nullptr;
@@ -2620,7 +2620,7 @@ int DrawnLeadClothsOn(int *all) {
 
         n++;
         on += std::hypot(corner[0] - at[0], corner[2] - at[2]) < 25.0f ? 1 : 0;
-        if (static int said = 0; TestEnv("DC_COOP_TEST_ENTRANCE_BODIES") != nullptr && said++ % 90 == 0) {
+        if (COOP_LOCAL_FN(log) static int said = 0; TestEnv("DC_COOP_TEST_ENTRANCE_BODIES") != nullptr && said++ % 90 == 0) {
             std::fprintf(stderr, "coop: lead cloth %d (%s) corner (%.1f %.1f %.1f) body at (%.1f %.1f %.1f) stop %d\n", i, swap ? "stand-in" : "player",
                          corner[0], corner[1], corner[2], at[0], at[1], at[2], body->cloth[i]->stop);
         }
@@ -3004,8 +3004,8 @@ void CoopP1WalkIntoForTest(const float *pos, float angle, float *lx, float *ly) 
     static const int at = TestEnvInt("DC_COOP_P1_WALK_INTO", -1);
     static const char *spec = TestEnv("DC_COOP_P1_WALK_INTO");
     static const int   target = spec != nullptr && std::strchr(spec, ':') != nullptr ? std::atoi(std::strchr(spec, ':') + 1) : 2;
-    static int       walks = 0;
-    static float     nearest = 0.0f;
+    COOP_LOCAL_FN(test) static int       walks = 0;
+    COOP_LOCAL_FN(test) static float     nearest = 0.0f;
     // (the line's names by number: "her" is player 2's, the tests' word)
     static const char *const kWalkIntoNames[] = {"", "", "her", "player 3", "player 4", "player 5", "player 6"};
 
@@ -3071,12 +3071,12 @@ bool OtherBeyondClipDecide();
 // off the pad till his beam (hidden by the beam then too). Both before the walk-in draws them. Now said once an opening: the ticks
 // the walk-in drew both (EntranceWalkInShowsBoth, the bodies' span) and those of them the gate hid the other on (stderr: x-entrance).
 void WalkInFarTrack(bool far) {
-    static bool      on = false;
-    static int       seen = 0;
-    static int       hidden = 0;
-    static long long first = -1;
-    static long long last_tick = -1;
-    static int       map = -1;
+    COOP_LOCAL_FN(log) static bool      on = false;
+    COOP_LOCAL_FN(log) static int       seen = 0;
+    COOP_LOCAL_FN(log) static int       hidden = 0;
+    COOP_LOCAL_FN(log) static long long first = -1;
+    COOP_LOCAL_FN(log) static long long last_tick = -1;
+    COOP_LOCAL_FN(log) static int       map = -1;
     const bool       intro = FloorIntro();
     const long long  tick = NetplayLinkTick();
 
@@ -3134,8 +3134,8 @@ bool coop::OtherBeyondClip() {
 namespace {
 
 bool OtherBeyondClipDecide() {
-    static bool far_now = false;
-    static bool said = false; // (the first decision on a floor is said too, drawn or hidden)
+    COOP_LOCAL_FN(own) static bool far_now = false;
+    COOP_LOCAL_FN(log) static bool said = false; // (the first decision on a floor is said too, drawn or hidden)
 
     // (R3 S11, lane D, Jep 11-29: the game's player's own slot is no body to measure: CoopStep hides it each tick, by number; not read)
     if (mode != GAME_MODE_DUNGEON || !NetplayHasPlayer() || coop::ScopeIsResident() || !CurBody().visible) {
@@ -3184,7 +3184,7 @@ bool OtherBeyondClipDecide() {
 
     // (the twin, farplayer_drawn: drawn at any distance, and said, so its row ends on the line and fails on its own check)
     far_now = BeyondFloorDraw(other, &cull) && !Mutated("farplayer_drawn");
-    static int  calls = 0;
+    COOP_LOCAL_FN(log) static int  calls = 0;
     const bool  each_second = CoopDebug() && ++calls % 60 == 0; // (a test reads the drawn decision as it stands, not only on a change)
 
     if (far_now != was || !said || each_second) {
@@ -3314,9 +3314,9 @@ void CoopDrawShadow() {
 // the hand with her body's textures, the weapon with its own. Draw only: the simulation posed both (PartnerHandStep).
 // x-p2-eye (DC_COOP_TEST_P2_EYE): once every 10 draws, how many drew the hand and the weapon.
 static void DrawPartnerEyeHand() {
-    static int hands = 0;
-    static int weapons = 0;
-    static int traced = 0;
+    COOP_LOCAL_FN(log) static int hands = 0;
+    COOP_LOCAL_FN(log) static int weapons = 0;
+    COOP_LOCAL_FN(log) static int traced = 0;
 
     if (CurBody().loaded_chara == CHARA_XIAO && CurBody().hand_loaded && CurBody().hand_motion >= 0) {
         TexManager.ReloadTexture(Vif1Packet, PartnerTextureBlock());
@@ -3351,8 +3351,8 @@ void CoopDraw() {
     }
     // (R3 S11 test hook DC_COOP_TEST_BODIES_DRAWN=1: the players whose bodies the floor's draw drew, every 60 draws: test_pairstep)
     if (static const bool said = TestEnvOn("DC_COOP_TEST_BODIES_DRAWN"); said) {
-        static int draws = 0;
-        static int seen = 0;
+        COOP_LOCAL_FN(log) static int draws = 0;
+        COOP_LOCAL_FN(log) static int seen = 0;
         char       players[16] = "";
 
         seen |= drawn;
@@ -3406,8 +3406,8 @@ void DrawnMembersGapStandIn(int player) {
 
 void DrawnMembersReport() {
     static const bool on = TestEnvOn("DC_COOP_TEST_DRAWN_MEMBERS");
-    static char       said[384] = "";
-    static long long  frames = 0;
+    COOP_LOCAL_FN(log) static char       said[384] = "";
+    COOP_LOCAL_FN(log) static long long  frames = 0;
 
     if (!on || UserStatus == nullptr) {
         g_drawn_now = DrawnMembers{};
@@ -3524,7 +3524,7 @@ static void DrawOneBody(bool shared, int *drawn) {
     const bool presenting = Mutated("featherglow_hispres") ? BtActStatus.in_presentation != 0 : PartnerPresenting();
 
     if (BtEventMode == 0 && !presenting && SpeedBoosted() && !Mutated("featherglow_off")) {
-        static float rate = 0.0f;
+        COOP_LOCAL_FN(own) static float rate = 0.0f;
 
         if (rate >= 3.14159274f) {
             rate -= 3.14159274f;
@@ -4013,8 +4013,8 @@ bool StepPresence(coop::MaybePlayer who, bool *rejoined) {
         present = InputGetPad(slot).connected;
     }
 
-    static int blip_start = -1;
-    static int blip_ticks = 0;
+    COOP_LOCAL_FN(test) static int blip_start = -1;
+    COOP_LOCAL_FN(test) static int blip_ticks = 0;
 
     if (blip_start == -1) {
         blip_start = -2;
@@ -4075,7 +4075,7 @@ bool StepPresence(bool *rejoined) {
 // coop-xiaoback: "link" is the player this copy plays in lockstep, 0 while a catch-up host records alone.
 void PresenceTrace(const char *where, bool drawn) {
     static const bool on = TestEnvOn("DC_COOP_PRESENCE_TRACE");
-    static int        calls = 0;
+    COOP_LOCAL_FN(log) static int        calls = 0;
 
     if (!on || calls++ % 60 != 0) {
         return;
@@ -4122,9 +4122,9 @@ int PartyJobPresenceCalls() {
 // world (coop::BeyondFloorDraw), as the other player's body is. Retail's own are always by its one player, whose cells are drawn.
 // Linked copies on a floor only. DC_COOP_MUTATE=farcull_numbers (twin): every number drawn, as before.
 bool CoopHitValueCulled(const void *slot, const float *world) {
-    static const void *seen[32] = {};
-    static signed char said[32] = {};
-    static float       at[32][3] = {};
+    COOP_LOCAL_FN(log) static const void *seen[32] = {};
+    COOP_LOCAL_FN(log) static signed char said[32] = {};
+    COOP_LOCAL_FN(log) static float       at[32][3] = {};
 
     if (mode != GAME_MODE_DUNGEON || !NetplayHasPlayer()) {
         return false;
@@ -4268,7 +4268,7 @@ void CoopDormantTrace(int i, bool drawn) {
     ViewCentreAt(own);
     tagMOTION_TYPE *motion = chara.motion_no >= 0 ? chara.GetMotionParam(chara.motion_no, &index, nullptr, nullptr, &set) : nullptr;
     const float     detail = dc::platform::ConfigDetailDistance();
-    static int      draws = 0;
+    COOP_LOCAL_FN(log) static int      draws = 0;
 
     std::fprintf(stderr,
                  "coop-detail: monster %d asleep, %s on this copy, %.0f from this copy's player (detail %s%.0f), %.0f from player 1 and %.0f from player 2, motion %d "
@@ -4279,8 +4279,8 @@ void CoopDormantTrace(int i, bool drawn) {
 }
 
 int CoopMonsterCulled(int i) {
-    static signed char said[16] = {};
-    static const void *unit_seen = nullptr;
+    COOP_LOCAL_FN(log) static signed char said[16] = {};
+    COOP_LOCAL_FN(log) static const void *unit_seen = nullptr;
 
     if (i >= 0 && i < 16 && g_dormant_hidden[i]) { // coop-drawwrite: asleep past this copy's own detail distance: posed and stepped, not drawn
         return 1;
@@ -4323,8 +4323,8 @@ int CoopMonsterCulled(int i) {
 // kind: 0 spark (CHitMark), 1 point mark (CHitPointMark), 2 element (CWeaponElement). DC_COOP_MUTATE=farcull_sparks (twin): every one
 // drawn, as before, and said.
 bool CoopSparkCulled(int kind, int slot, const float *world) {
-    static float said_at[3][32][3] = {};
-    static signed char said[3][32] = {};
+    COOP_LOCAL_FN(log) static float said_at[3][32][3] = {};
+    COOP_LOCAL_FN(log) static signed char said[3][32] = {};
 
     if (mode != GAME_MODE_DUNGEON || !NetplayHasPlayer() || world == nullptr || kind < 0 || kind > 2) {
         return false;

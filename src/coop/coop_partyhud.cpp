@@ -352,8 +352,8 @@ bool StatusSheets(CTexture **icons, CTexture **frame) {
     if (*icons != nullptr && *frame != nullptr) {
         return true;
     }
-    static std::vector<u_char> file[2];
-    static int                 wait = 0;
+    COOP_LOCAL_FN(own) static std::vector<u_char> file[2];
+    COOP_LOCAL_FN(own) static int                 wait = 0;
 
     if (wait > 0) {
         wait--;
@@ -407,8 +407,8 @@ bool StatusSheets(CTexture **icons, CTexture **frame) {
 
 // A line from its left edge (DrawLine centres): its width from the last frame it was drawn with the same text.
 float DrawLeft(int slot, const char *text, float left, float top, float max_width, const dc::text::caption::LineStyle &style, float cap = 9.0f) {
-    static std::string measured[kMaxPlayers * 3]; // (a row's name, its place and its numbers: slots 3i, 3i + 1, 3i + 2)
-    static float       width[kMaxPlayers * 3] = {};
+    COOP_LOCAL_FN(own) static std::string measured[kMaxPlayers * 3]; // (a row's name, its place and its numbers: slots 3i, 3i + 1, 3i + 2)
+    COOP_LOCAL_FN(own) static float       width[kMaxPlayers * 3] = {};
     const float        w = measured[slot] == text ? width[slot] : max_width / 2.0f;
     dc::text::caption::LineBounds bounds;
 
@@ -420,7 +420,7 @@ float DrawLeft(int slot, const char *text, float left, float top, float max_widt
 
 // A place's width at its own size, unsqueezed: measured once per text, off the screen and clear (a draw at fade 0 still shows its edge).
 float NaturalWidth(const char *text, const dc::text::caption::LineStyle &style, float cap = kPlaceCap) {
-    static std::unordered_map<std::string, float> measured;
+    COOP_LOCAL_FN(own) static std::unordered_map<std::string, float> measured;
     const std::string                             key = std::string(text) + "@" + std::to_string(cap);
 
     if (const auto found = measured.find(key); found != measured.end()) {
@@ -534,7 +534,7 @@ float NativeLifeRow(CTexture *icons, CTexture *frame, float x, float y, float s,
         // (Jep 11-22, the town's bars empty: retail's fill colours are set by a floor's start, BtStatusAlarmInit, so a town not yet left
         // has them all clear. Retail's own starting colours then, by its thresholds; nothing of the game's is written from a draw.
         // DC_COOP_MUTATE=partyrows_town_clear_fill (twin): the clear ones, as before)
-        static spRGBA kRetail[3][2] = {{{0x40, 0xC1, 0x82, 0x80}, {0x00, 0x81, 0xFF, 0x80}},   // above a fifth
+        COOP_LOCAL_FN(own) static spRGBA kRetail[3][2] = {{{0x40, 0xC1, 0x82, 0x80}, {0x00, 0x81, 0xFF, 0x80}},   // above a fifth
                                        {{0xFF, 0x00, 0xC6, 0x80}, {0x3F, 0x00, 0x31, 0x80}},   // to three tenths
                                        {{0xFF, 0x00, 0x00, 0x80}, {0x3F, 0x00, 0x00, 0x80}}};  // to three twentieths
         const bool unset = reinterpret_cast<const u_char *>(upper)[3] == 0 && reinterpret_cast<const u_char *>(lower)[3] == 0;
@@ -547,7 +547,7 @@ float NativeLifeRow(CTexture *icons, CTexture *frame, float x, float y, float s,
             lower = &kRetail[band][1];
         }
         if (static const bool log = TestEnv("DC_COOP_TEST_PARTYHUD") != nullptr; log) {
-            static int said = 0;
+            COOP_LOCAL_FN(log) static int said = 0;
 
             if (said++ % 120 == 0) {
                 std::fprintf(stderr, "coop-partyhud: a bar's fill colour alpha %d (the game's %s)\n", reinterpret_cast<const u_char *>(upper)[3],
@@ -598,7 +598,7 @@ bool PartyRowsHiddenByUi() {
 int DrawPartyRows(float top_f) {
     const bool hidden = PartyRowsHiddenByUi();
 
-    if (static int was = -1; TestEnv("DC_COOP_TEST_PARTYHUD") != nullptr && was != (hidden ? 1 : 0)) {
+    if (COOP_LOCAL_FN(log) static int was = -1; TestEnv("DC_COOP_TEST_PARTYHUD") != nullptr && was != (hidden ? 1 : 0)) {
         was = hidden ? 1 : 0;
         std::fprintf(stderr, "coop-partyhud: copy of p%d rows %s at link tick %lld\n", coop::LinkPlayer().n(),
                      hidden ? "hidden (its player's game UI is up)" : "shown", NetplayLinkTick());
@@ -609,7 +609,7 @@ int DrawPartyRows(float top_f) {
     gfx::UiAnchorScope edge(Mutated("partyrows_unanchored") ? gfx::CurrentUiAnchor() : gfx::UiAnchor::Side(-1, -1));
 
     // (the test's: each change of the frame's visible left, a pane's size changing with it)
-    if (static long said = 1L << 30; TestEnv("DC_COOP_TEST_PARTYHUD") != nullptr && said != std::lround(gfx::VisibleLogicalRect(gfx::kMainTarget).x)) {
+    if (COOP_LOCAL_FN(log) static long said = 1L << 30; TestEnv("DC_COOP_TEST_PARTYHUD") != nullptr && said != std::lround(gfx::VisibleLogicalRect(gfx::kMainTarget).x)) {
         const gfx::LogicalRect visible = gfx::VisibleLogicalRect(gfx::kMainTarget);
 
         said = std::lround(visible.x);
@@ -693,7 +693,7 @@ int DrawPartyRows(float top_f) {
         const float name_w = DrawLeft(i * 3, noticed ? notice.c_str() : name.c_str(), text_x, (float) y + kNameTop, room, line_style, wrap ? kWrapCap : kNameCap);
 
         {
-            static int shown[kMaxPlayers + 1] = {};
+            COOP_LOCAL_FN(log) static int shown[kMaxPlayers + 1] = {};
 
             if (noticed) {
                 shown[row.player]++;
@@ -720,7 +720,7 @@ int DrawPartyRows(float top_f) {
                 end = NativeLifeRow(icons, frame, text_x, by, kScale, sx, row.life, row.max, cap_cells, ailing ? (unsigned) row.ailments : 0u, &heart_status);
             } else {
                 // (no status sheets loaded here, a town's: a bar of the floor gauge's own teal to blue and the numbers in words)
-                static spRGBA town_upper = {0x18, 0x70, 0x60, 0x80}, town_lower = {0x08, 0x38, 0x80, 0x80}, trough = {0x00, 0x00, 0x00, 0x60};
+                COOP_LOCAL_FN(own) static spRGBA town_upper = {0x18, 0x70, 0x60, 0x80}, town_lower = {0x08, 0x38, 0x80, 0x80}, trough = {0x00, 0x00, 0x00, 0x60};
                 const int     cells = std::min(std::max(2, (std::max(2, (int) (0.74f * (float) row.max)) >> 2) + 1), cap_cells);
                 const int     w = (int) std::lround(4.0f * sx * (float) cells), fill = std::clamp(w * row.life / std::max(1, row.max), 0, w);
                 char          numbers[24];
@@ -766,7 +766,7 @@ int DrawPartyRows(float top_f) {
     }
     said = " limit " + std::to_string(limit) + " worst end " + std::to_string(worst_end) + " cap cells " + std::to_string(cap_cells) + said;
     if (static const bool log = TestEnv("DC_COOP_TEST_PARTYHUD") != nullptr; log) {
-        static int told = 0;
+        COOP_LOCAL_FN(log) static int told = 0;
 
         if (told++ % 120 == 0) {
             std::fprintf(stderr, "coop-partyhud: bars: cells %.2f wide, numbers %.1f wide, cap %d cells = %d most life (bars stop growing there)\n", 4.0f * sx,
@@ -774,7 +774,7 @@ int DrawPartyRows(float top_f) {
         }
     }
     if (static const bool log = TestEnv("DC_COOP_TEST_PARTYHUD") != nullptr; log) {
-        static int draws = 0;
+        COOP_LOCAL_FN(log) static int draws = 0;
 
         if (draws++ % 30 == 0) { // (often: the last line the HUD settled, past its slide in)
             std::fprintf(stderr, "coop-partyhud: copy of p%d rows %d from y %d pitch %d height %d status bottom %d%s\n", coop::LinkPlayer().n(), count, top, kPitch,
@@ -782,7 +782,7 @@ int DrawPartyRows(float top_f) {
         }
     }
     if (static const char *const shot = TestEnv("DC_COOP_TEST_PARTYHUD_SHOT"); shot != nullptr) {
-        static bool taken = false;
+        COOP_LOCAL_FN(test) static bool taken = false;
         const char *colon = std::strrchr(shot, ':');
         const long long at = colon != nullptr ? std::atoll(colon + 1) : -1;
 
@@ -791,7 +791,7 @@ int DrawPartyRows(float top_f) {
         static const bool quiet = TestEnv("DC_COOP_TEST_PARTYHUD_SHOT_QUIET") != nullptr;
 
         if (!taken && at >= 0 && NetplayLinkTick() >= at && !(quiet && NetplayRowNoticePlayer() != 0)) {
-            static char path[512];
+            COOP_LOCAL_FN(test) static char path[512];
 
             taken = true;
             std::error_code made;

@@ -1,4 +1,5 @@
 #include "coop/game_ns.hpp"
+#include "coop/coop_state.hpp"
 #include "coop/steam_check.hpp"
 
 #include <chrono>
@@ -91,9 +92,9 @@ State Look() {
 } // namespace
 
 const State &Get() {
-    static State                                 state;
-    static bool                                  looked = false;
-    static std::chrono::steady_clock::time_point at;
+    COOP_LOCAL_FN(own) static State                                 state;
+    COOP_LOCAL_FN(own) static bool                                  looked = false;
+    COOP_LOCAL_FN(own) static std::chrono::steady_clock::time_point at;
     const auto                                   now = std::chrono::steady_clock::now();
 
     if (!looked || now - at >= std::chrono::seconds(2)) {

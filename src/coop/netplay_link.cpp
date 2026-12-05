@@ -626,7 +626,7 @@ bool Begin(const NetplayHello &mine, bool lone = false) {
     // earlier merge on this floor left it before stayer_floor (Jep's rc1 run): the merge goes by the resync (x-gate-flow -Spent).
     // coop-rc2 (resyncblack x resyncmenu): once a run, for the first merge only: since resyncmenu the resync lands every player at
     // their own floor menu, where they meet again; spent again there, each merge was a resync landing them apart again, endlessly.
-    static bool no_recording_done = false;
+    COOP_LOCAL_FN(test) static bool no_recording_done = false;
     if (static const bool no_recording = TestEnvOn("DC_NETPLAY_TEST_HOST_NO_RECORDING");
         no_recording && !no_recording_done && g_link.player.host() && SendsState() && g_solo.on) {
         no_recording_done = true;
@@ -722,7 +722,7 @@ bool Begin(const NetplayHello &mine, bool lone = false) {
     // new player's join under way, served a catch-up its copy never asked for and gave it up every 30 s. DC_NETPLAY_MUTATE=pair_left_forgotten.)
     // (only a partner this host was linked with: a lone host's first link with player 3 (peerfold's 3-then-2) has no last partner, player 2
     // then a fresh joiner, not one apart)
-    static coop::MaybePlayer last_linked_partner;
+    COOP_LOCAL_FN(own) static coop::MaybePlayer last_linked_partner;
 
     if (const coop::MaybePlayer was = last_linked_partner; !lone && g_link.player.host() && was.joiner() && was != peer_player &&
                                                            PeerOfPlayer(was.get()) >= 0 && !NetplayMutated("pair_left_forgotten")) {
@@ -949,7 +949,7 @@ NetplayHello HelloMake(bool fresh) {
     // after a split or a drop) still go by whoever was there first. DC_NETPLAY_MUTATE=first_link_hers (twin): her town as the
     // merge's source at a first link too, as before.
     if (!g_link.player.host() && g_links_up == 0 && !g_joinload.loaded && hello.stayer != 0 && !NetplayMutated("first_link_hers")) { // (coop-joinload: her town loaded from his game is the session's)
-        static bool said = false;
+        COOP_LOCAL_FN(log) static bool said = false;
 
         if (!said) {
             said = true;
@@ -993,7 +993,7 @@ NetplayHello HeardHello() {
 // coop-upnp: once the router has answered (the port forwarded, found forwarded already, or refused), the waiting line says
 // so (once), whether that came before the first tick (Handshake) or while playing alone (Listen).
 void ShowUpnpWaiting() {
-    static bool shown = false;
+    COOP_LOCAL_FN(own) static bool shown = false;
     const int   state = NetUpnpState();
 
     if (!shown && (state == kUpnpMapped || state == kUpnpForwarded || state == kUpnpFailed) &&
@@ -1017,7 +1017,7 @@ namespace netplay_internal {
 // waits do not look, as before.
 bool QaStopSeen() {
     static const char *stop_file = TestEnv("DC_QA_STOP_FILE");
-    static auto        looked = std::chrono::steady_clock::time_point{};
+    COOP_LOCAL_FN(test) static auto        looked = std::chrono::steady_clock::time_point{};
 
     if (stop_file == nullptr) {
         return false;
@@ -1092,7 +1092,7 @@ bool StarRefusalSettingsOnly(const NetplayHello &mine, coop::PlayerNum p, const 
 // copy told why (this copy's Hello: its own compare then refuses the link and its title says so, JoinRefusedHere), its seat freed at once.
 // DC_NETPLAY_MUTATE=star_refusal_unsaid (twin): only the log line, as before. In scope: the joiner's peer.
 void StarRefuse(coop::PlayerNum p, const std::string &refusal) {
-    static std::string said[coop::kMaxPlayers];
+    COOP_LOCAL_FN(log) static std::string said[coop::kMaxPlayers];
 
     if (said[p.slot()] != refusal) {
         said[p.slot()] = refusal;
@@ -1313,7 +1313,7 @@ bool StillStartHere() {
     }
     // (a window that took this copy's checkpoint but is not standing still at this copy's tick 0: too slow; it joins by the state set)
     if (LinkPeer().peer_hello.start_mode != kJoinStill) {
-        static std::uint32_t said = 0;
+        COOP_LOCAL_FN(log) static std::uint32_t said = 0;
 
         if (g_preload.done_session != 0 && said != g_preload.done_session) {
             said = g_preload.done_session;
@@ -1327,7 +1327,7 @@ bool StillStartHere() {
 
     mine.digest = StillDigest();
     if (!StillHelloAlike(mine, LinkPeer().peer_hello)) {
-        static std::uint32_t said = 0;
+        COOP_LOCAL_FN(log) static std::uint32_t said = 0;
 
         if (said != LinkPeer().peer_hello.session) {
             said = LinkPeer().peer_hello.session;
@@ -1352,7 +1352,7 @@ bool StillStartHere() {
 // slot the one it gave up). A lone host dropped a player 3-6's Hello (no link: no star join, no queue): player 3 could never come back to it
 // first. DC_NETPLAY_MUTATE=pair_partner_two_only (twin): as before.
 void LinkPartnerFromAnyPeer() {
-    static std::chrono::steady_clock::time_point heard[kNetSocketPeers] = {};
+    COOP_LOCAL_FN(own) static std::chrono::steady_clock::time_point heard[kNetSocketPeers] = {};
     const auto                                   now = std::chrono::steady_clock::now();
 
     if (!g_link.player.host() || g_link.up || g_link.dead || NetplayMutated("pair_partner_two_only")) {
@@ -1417,7 +1417,7 @@ void Listen() {
     JoinLoadTestTable(); // (its test hook)
 
     // The internet address arrived (STUN): the waiting line shows it.
-    static bool wan_shown = false;
+    COOP_LOCAL_FN(own) static bool wan_shown = false;
     int         wan_port = 0;
 
     if (!wan_shown && NetSocketWan(wan_port)[0] != '\0' && std::strncmp(g_link.status, "Waiting for player", 18) == 0) {
@@ -1430,7 +1430,7 @@ void Listen() {
     // Joining by a NAT code that carries this PC's own internet address: the host is on this network, and a router
     // that does not loop its own address back drops the punch (two PCs on one LAN, playtest note 24), so the Hellos go
     // to the host's port on the LAN by broadcast as well (the host answers whoever said Hello).
-    static bool lan_checked = false;
+    COOP_LOCAL_FN(own) static bool lan_checked = false;
     int         own_port = 0;
     const char *own_wan = NetSocketWan(own_port);
 
@@ -1451,14 +1451,14 @@ void Listen() {
     // either (trains 25-36). Gated on those lines, not on a tick count. coop-p2toan: never at the title (a copy joining from
     // there has no town to say anything of; l-lobby -Case handed sets it so that her copy, as before, is first in town).
     static const bool after_said = TestEnvInt("DC_NETPLAY_TEST_LINK_AFTER_SAID", 0) != 0;
-    static auto       said_wait = now;
+    COOP_LOCAL_FN(log) static auto       said_wait = now;
 
     // coop-slowrows (WS6, Jep): her first link only. After a split her copy is unlinked in town again and has said nothing
     // pre-link (she joined from her title), so the hook kept her Hellos back at his way out until its minute ran out: the
     // merge came 28 s after it (l-local-play-houseout). DC_NETPLAY_MUTATE=said_wait_every_link (twin): at every link, as before.
     if (after_said && !g_link.player.host() && (g_links_up == 0 || NetplayMutated("said_wait_every_link")) && mode != GAME_MODE_TITLE &&
         !CoopWorldsPrelinkSaid() && now - said_wait < std::chrono::seconds(60)) {
-        static bool told = false;
+        COOP_LOCAL_FN(log) static bool told = false;
 
         if (!told) {
             told = true;
@@ -1471,10 +1471,10 @@ void Listen() {
     // no Hellos and nothing read until its controller has pressed on its title (a minute at most), so the test's presses
     // come before its first link however fast the link is (one run in three linked first). Gated on the press, not a tick.
     static const bool after_press = TestEnvOn("DC_NETPLAY_TEST_LINK_AFTER_TITLE_PRESS");
-    static auto       press_wait = now;
+    COOP_LOCAL_FN(own) static auto       press_wait = now;
 
     if (after_press && !g_link.player.host() && g_links_up == 0 && !g_handed_title_pressed && now - press_wait < std::chrono::seconds(60)) {
-        static bool told = false;
+        COOP_LOCAL_FN(log) static bool told = false;
 
         if (!told) {
             told = true;
@@ -1524,7 +1524,7 @@ void Listen() {
     // out, and l-lobby-handed's check read that as a late link (load group, bin-r5). The line names either.)
     if (g_link.player.host() && PreloadWaitsLink() && g_solo.on && !NetplayMutated("link_next_hello")) {
         const bool           fresh = LinkPeer().peer_hello_got;
-        static std::uint32_t said = 0;
+        COOP_LOCAL_FN(log) static std::uint32_t said = 0;
 
         LinkPeer().peer_hello_got = true;
         RememberPeerName(); // coop-areanotice
@@ -1546,7 +1546,7 @@ void Listen() {
     }
 
     if (card_holds) {
-        static bool told = false;
+        COOP_LOCAL_FN(log) static bool told = false;
 
         if (!told) {
             told = true;
@@ -1595,7 +1595,7 @@ void Listen() {
 
     if (g_link.player.host() && LinkPeer().peer_hello_got && (loading || no_place) && !her_merge && !g_solo.replay && Catchup() && !still_start &&
         !NetplayMutated("join_while_loading")) {
-        static std::int64_t said_for = -1;
+        COOP_LOCAL_FN(log) static std::int64_t said_for = -1;
 
         if (said_for != (std::int64_t) LinkPeer().peer_hello.session) {
             said_for = (std::int64_t) LinkPeer().peer_hello.session;
@@ -1613,7 +1613,7 @@ void Listen() {
     // the link at once, as before.
     const bool her_builds = !g_link.player.host() ? CoopWorldsPreJoinBuilds() : LinkPeer().peer_hello.builds != 0; // (her last Hello's word)
 
-    if (static bool said = false; her_builds != said) {
+    if (COOP_LOCAL_FN(log) static bool said = false; her_builds != said) {
         said = her_builds;
         std::fprintf(stderr, her_builds ? "netplay: player 2 builds in the Georama: the join waits until she closes it (this copy plays on; frame %lld)\n"
                                         : "netplay: player 2's Georama is closed: the join may go on (frame %lld)\n",
@@ -1626,7 +1626,7 @@ void Listen() {
     // coop-stayerhello: the joiner links on the host's link alone (the Hello it links with carries the merge's source); its own
     // Begin first decided the source by its view. DC_NETPLAY_MUTATE=joiner_decides (twin): it links on any Hello, as before.
     if (!g_link.player.host() && LinkPeer().peer_hello_got && LinkPeer().peer_hello.link_source == 0 && !NetplayMutated("joiner_decides")) {
-        if (static std::uint32_t said = 0; said != LinkPeer().peer_hello.session) {
+        if (COOP_LOCAL_FN(log) static std::uint32_t said = 0; said != LinkPeer().peer_hello.session) {
             said = LinkPeer().peer_hello.session;
             std::fprintf(stderr, "netplay: player 1's Hello (session %08x) is no link of its yet: this copy waits for the host's link\n",
                          (unsigned) LinkPeer().peer_hello.session);
@@ -1639,7 +1639,7 @@ void Listen() {
     // load screen while she waits in town. Since coop-mainmenu her copy starts at his Local pick and links within a few of
     // its frames, before her pad is claimed, so l-local-play -HerGeoramaFirst never had her in the Georama first.
     static const bool after_builds = TestEnvInt("DC_NETPLAY_TEST_LINK_AFTER_BUILDS", 0) != 0;
-    static bool       built_once = false;
+    COOP_LOCAL_FN(test) static bool       built_once = false;
 
     if (after_builds && !built_once) {
         if (!her_builds) {
@@ -1657,7 +1657,7 @@ void Listen() {
     // linked (train 49: her copy waited for his link, his for her piece). No clock: the host's own sending ends the wait. The
     // linking Hello it waited past is the one it links on later (the host's stop once it has linked: -HostFirst never linked).
     static const bool after_piece = TestEnvOn("DC_NETPLAY_TEST_LINK_AFTER_PIECE");
-    static bool       held_hello = false;
+    COOP_LOCAL_FN(own) static bool       held_hello = false;
     const bool        takes_next = !g_link.player.host() && coop::PlayerFromWire(LinkPeer().peer_hello.link_source).has() && coop::PlayerFromWire(LinkPeer().peer_hello.link_source) != g_link.player;
     bool              hello_now = LinkPeer().peer_hello_got || (after_piece && held_hello);
 
@@ -1670,8 +1670,8 @@ void Listen() {
     // come after it (up to 3 s), on that held Hello: a pane's lobby message always between player 2's link Hello and the link's start, three
     // seats on one PC's race every run (Begin answered whoever's message came last: DC_NETPLAY_MUTATE=link_answers_last, the twin).
     if (static const bool after_lobby = TestEnvOn("DC_NETPLAY_TEST_BEGIN_AFTER_LOBBY"); after_lobby && g_link.player.host()) {
-        static bool                                  pending = false;
-        static std::chrono::steady_clock::time_point since{};
+        COOP_LOCAL_FN(own) static bool                                  pending = false;
+        COOP_LOCAL_FN(own) static std::chrono::steady_clock::time_point since{};
         const auto                                   now = std::chrono::steady_clock::now();
 
         if (!pending && hello_now && LinkPeer().peer_hello.session != LinkPeer().last_peer_session) {
@@ -1754,7 +1754,7 @@ void UnderCardTick() {
         !(g_solo.due && !g_solo.on) || mode == GAME_MODE_TITLE) {
         return;
     }
-    static bool said = false;
+    COOP_LOCAL_FN(log) static bool said = false;
 
     if (!said) {
         said = true;
@@ -1790,7 +1790,7 @@ void HubUnderLoadTick() {
     if (!g_link.player.host() || !g_link.up || g_link.dead || g_link.hostless == 0 || NetplayMutated("relay_under_load_off")) {
         return;
     }
-    static std::int64_t said_at = -1;
+    COOP_LOCAL_FN(log) static std::int64_t said_at = -1;
 
     if (said_at != g_link.tick) {
         said_at = g_link.tick;
@@ -1810,8 +1810,8 @@ void HubUnderLoadTick() {
 void HubUnderLoadWork() {
     constexpr std::int64_t kHubWorkAfterMs = 8;
     constexpr std::int64_t kHubWorkEveryMs = 4;
-    static bool            inside = false;
-    static std::int64_t    last = 0;
+    COOP_LOCAL_FN(own) static bool            inside = false;
+    COOP_LOCAL_FN(own) static std::int64_t    last = 0;
 
     if (inside || !g_link.player.host() || g_link.hostless == 0 || NetplayMutated("relay_under_work_off")) {
         return;
@@ -1836,11 +1836,11 @@ void BeginRelay(int k) {
 
 void HoldBudgetForJoin() {
     static const int wait_s = TestEnvInt("DC_NETPLAY_TEST_JOIN_WAIT_S", 0);
-    static bool      done = false;
-    static bool      said = false;
-    static std::int64_t                          frames = 0;
-    static std::int64_t                          held = 0;
-    static std::chrono::steady_clock::time_point until;
+    COOP_LOCAL_FN(test) static bool      done = false;
+    COOP_LOCAL_FN(test) static bool      said = false;
+    COOP_LOCAL_FN(test) static std::int64_t                          frames = 0;
+    COOP_LOCAL_FN(test) static std::int64_t                          held = 0;
+    COOP_LOCAL_FN(test) static std::chrono::steady_clock::time_point until;
 
     if (done || wait_s <= 0 || !g_link.player.host()) {
         return;
@@ -1928,7 +1928,7 @@ bool Open() {
 
     g_link.epoch = std::chrono::steady_clock::now();
 
-    static bool keepalive = false;
+    COOP_LOCAL_FN(own) static bool keepalive = false;
 
     if (!keepalive) {
         keepalive = true;

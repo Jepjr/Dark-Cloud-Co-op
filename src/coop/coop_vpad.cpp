@@ -138,8 +138,8 @@ void VpadTick() {
     g_vpad.ticks++;
     // coop-padpick: the Options screen's selected row as the pads move it (Chronicle's screen reads pad 0 alone; a lone
     // player's pad 0 is every controller): one line a change, on stderr (p-lone-pads).
-    static int said_row = -1000;
-    static int said_page = -1;
+    COOP_LOCAL_FN(log) static int said_row = -1000;
+    COOP_LOCAL_FN(log) static int said_page = -1;
     if (dc::options::g_screen.open && (dc::options::g_screen.row != said_row || dc::options::g_screen.page != said_page)) {
         said_row = dc::options::g_screen.row;
         said_page = dc::options::g_screen.page;

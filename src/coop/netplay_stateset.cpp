@@ -27,7 +27,7 @@ bool SnapshotQuietTick(bool menu_ok) {
         std::string missing;
 
         if (!dc::dialog::SessionsRebindable(missing)) {
-            static std::string said;
+            COOP_LOCAL_FN(log) static std::string said;
 
             if (said != missing) {
                 said = missing;
@@ -509,7 +509,7 @@ void MeltPartPut(const unsigned char *data, std::size_t size) {
 }
 // The carried parts, in their order (the registry's blocks with a carried part).
 const std::vector<const coop::state::Block *> &Carried() {
-    static std::vector<const coop::state::Block *> carried;
+    COOP_LOCAL_FN(cache) static std::vector<const coop::state::Block *> carried;
 
     carried.clear();
     for (const coop::state::Block *b : coop::state::Blocks()) {
@@ -558,7 +558,7 @@ std::uint32_t CarriedHash(std::uint32_t *each) {
     std::uint32_t hash = 2166136261u;
 
     if (carried.size() > kCarriedMax) { // (Parts::carried's room: a part past it is summed, not said)
-        static bool said = false;
+        COOP_LOCAL_FN(log) static bool said = false;
 
         if (!said) {
             said = true;
@@ -1192,7 +1192,7 @@ bool Resync() {
     std::int64_t tick = g_link.resync_tick;
     auto         start = std::chrono::steady_clock::now();
     auto         sent = start - std::chrono::seconds(1);
-    static PieceSender pieces_of[kNetSocketPeers]; // (16 KB each: not on the stack) coop-six wave 3: a sender per joiner
+    COOP_LOCAL_FN(own) static PieceSender pieces_of[kNetSocketPeers]; // (16 KB each: not on the stack) coop-six wave 3: a sender per joiner
     std::vector<unsigned char> own_state; // resync-pack: the sender's state as taken, while its packed bytes go
     PieceSender       &pieces = pieces_of[0];
 
@@ -1914,7 +1914,7 @@ void SnapFrameStart() {
     // it changes (game mode, the dungeon's task, the town's mode, the room's mode), so a row sees him go into a state a player
     // can sit in, and out of it on both copies.
     if (static const bool place_line = TestEnvOn("DC_NETPLAY_TEST_PLACE_LINE"); place_line) {
-        static int was[4] = {-2, -2, -2, -2};
+        COOP_LOCAL_FN(log) static int was[4] = {-2, -2, -2, -2};
         const int  now[4] = {(int) mode, mode == GAME_MODE_DUNGEON ? (int) gameTask : -1, mode == GAME_MODE_EDIT ? (int) ::GameMode : -1,
                              mode == GAME_MODE_EDIT ? CoopTownIndoorMode() : -1};
 
@@ -1928,7 +1928,7 @@ void SnapFrameStart() {
     // gameTask V (0x191, GAME_TASK_SCRIPT_RUN: what Circle at the floor menu back to town leaves, coop-gateflow), for the
     // house-out merge it then sends its state set from (l-local-play -HouseOutCross).
     if (static const char *task = TestEnv("DC_NETPLAY_TEST_TOWN_TASK"); task != nullptr) {
-        static bool done = false;
+        COOP_LOCAL_FN(test) static bool done = false;
         char       *rest = nullptr;
         const long  value = std::strtol(task, &rest, 0);
         const int   role = rest != nullptr && *rest == ':' ? std::atoi(rest + 1) : 2; // (V:R: the copy of role R, 2 unless said)
@@ -1986,7 +1986,7 @@ void SnapFrameStart() {
     const int scene_wait_ms = NetplayMutated("snap_scene_short") ? 8000 : kSnapSceneWaitMs;
 
     if (SendsState() && g_snap.on && g_snap.take_due && !SnapshotQuietTick(menu_ok)) {
-        static auto busy_at = std::chrono::steady_clock::now();
+        COOP_LOCAL_FN(own) static auto busy_at = std::chrono::steady_clock::now();
 
         if (std::chrono::steady_clock::now() - busy_at > std::chrono::seconds(1)) {
             Busy busy{kBusyMagic, (std::uint32_t) g_link.player.n(), g_link.session, 0};
@@ -1994,7 +1994,7 @@ void SnapFrameStart() {
             LinkSend(&busy, sizeof busy);
             busy_at = std::chrono::steady_clock::now();
         }
-        if (static auto said_at = std::chrono::steady_clock::now(); std::chrono::steady_clock::now() - said_at > std::chrono::seconds(10)) {
+        if (COOP_LOCAL_FN(log) static auto said_at = std::chrono::steady_clock::now(); std::chrono::steady_clock::now() - said_at > std::chrono::seconds(10)) {
             said_at = std::chrono::steady_clock::now();
             std::fprintf(stderr, "catchup: the %s join waits for a quiet frame (mode %d, task %d, room mode %d, town mode %d)\n",
                          g_solo.place ? "place checkpoint's" : "checkpoint's", (int) mode, (int) gameTask, CoopTownIndoorMode(), (int) ::GameMode);
@@ -2028,13 +2028,13 @@ void SnapFrameStart() {
     const bool    prep_ready = SnapshotTakePrepDone() || prep_waited || NetplayMutated("take_unprepared_ok");
 
     if (SendsState() && g_snap.on && g_snap.take_due && drawn_since && SnapshotQuietTick(menu_ok) && !prep_ready) {
-        if (static std::int64_t said_due = -1; said_due != g_snap.due_drawn) {
+        if (COOP_LOCAL_FN(log) static std::int64_t said_due = -1; said_due != g_snap.due_drawn) {
             said_due = g_snap.due_drawn;
             std::fprintf(stderr, "catchup: the state set's take waits for its preparation (%lld drawn frames after its checkpoint)\n",
                          (long long) (g_frames_drawn - g_snap.due_drawn));
         }
     }
-    if (static std::int64_t late_said = -1; SendsState() && g_snap.on && g_snap.take_due && drawn_since && prep_ready && !SnapshotTakePrepDone() &&
+    if (COOP_LOCAL_FN(log) static std::int64_t late_said = -1; SendsState() && g_snap.on && g_snap.take_due && drawn_since && prep_ready && !SnapshotTakePrepDone() &&
                                            !NetplayMutated("take_unprepared_ok") && late_said != g_snap.due_drawn) {
         late_said = g_snap.due_drawn;
         std::fprintf(stderr, "catchup: the state set's preparation not done after %d ms: the take goes on unprepared\n", kTakePrepWaitMs);
@@ -2321,7 +2321,7 @@ void SnapFrameStart() {
     }
 
     if (TakesState() && g_snap.said_refused && g_catch.active && g_catch.have_to <= 0) {
-        static auto last = std::chrono::steady_clock::now() - std::chrono::seconds(1);
+        COOP_LOCAL_FN(own) static auto last = std::chrono::steady_clock::now() - std::chrono::seconds(1);
         auto        now = std::chrono::steady_clock::now();
 
         if (now - last > std::chrono::milliseconds(200)) {

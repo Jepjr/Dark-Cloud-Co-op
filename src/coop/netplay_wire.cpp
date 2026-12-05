@@ -13,7 +13,7 @@ COOP_LOCAL(g_seats, "this copy's link: its wire, acks and relays (transport)");
 namespace {
 
 void SeatsRead() {
-    static bool read = false;
+    COOP_LOCAL_FN(test) static bool read = false;
 
     if (read) {
         return;
@@ -100,9 +100,9 @@ InputPadState SeatPad(int seat, std::int64_t frame) {
     }
     // (DC_COOP_TEST_SEAT_START=<seat>:<frame>: that seat presses Start for 4 frames from frame, its own pause)
     // (DC_COOP_TEST_SEAT_START=<seat>:<frame>[:square]: or Square)
-    static int           start_seat = 0, start_frame = -1;
-    static std::uint16_t start_button = kInputStart;
-    if (static bool read = false; !read) {
+    COOP_LOCAL_FN(test) static int           start_seat = 0, start_frame = -1;
+    COOP_LOCAL_FN(test) static std::uint16_t start_button = kInputStart;
+    if (COOP_LOCAL_FN(test) static bool read = false; !read) {
         read = true;
         if (const char *at = TestEnv("DC_COOP_TEST_SEAT_START"); at != nullptr) {
             std::sscanf(at, "%d:%d", &start_seat, &start_frame);
@@ -390,8 +390,8 @@ void CopiesCommit(std::int64_t tick) {
     // this copy N ticks after its group began. Two copies given different N hear one quit on different ticks, as a word that overtook the
     // leaver's last relayed frames to one member would: the twin hostless_out_by_arrival's row, test_groups)
     if (static const char *out = TestEnv("DC_NETPLAY_TEST_HOSTLESS_OUT"); out != nullptr) {
-        static std::int64_t began = -1;
-        static bool         done = false;
+        COOP_LOCAL_FN(test) static std::int64_t began = -1;
+        COOP_LOCAL_FN(test) static bool         done = false;
         int                 p = 0;
         int                 n = 0;
 
@@ -408,7 +408,7 @@ void CopiesCommit(std::int64_t tick) {
     }
     // (tests, DC_NETPLAY_TEST_COPIES_LINE=1: each change of this copy's set for the tick it plays, from its first lockstep tick)
     if (static const bool copies_line = TestEnvOn("DC_NETPLAY_TEST_COPIES_LINE"); copies_line) {
-        static int said = -1;
+        COOP_LOCAL_FN(test) static int said = -1;
 
         if (said != (int) CopiesAt(tick)) {
             said = (int) CopiesAt(tick);
@@ -478,7 +478,7 @@ bool RelayedReceive(const Packet &packet) {
     if (g_link.player.host() || p == 1 || p == g_link.player.n() || p < 1 || p > coop::kMaxPlayers || (SeatsOn() && g_seats.owner[p] != 0)) {
         return false;
     }
-    if (static int said = 0; (said & CopyBit(coop::PlayerFromWire(p))) == 0) {
+    if (COOP_LOCAL_FN(log) static int said = 0; (said & CopyBit(coop::PlayerFromWire(p))) == 0) {
         said |= CopyBit(coop::PlayerFromWire(p));
         std::fprintf(stderr, "netplay: star: player %d's pads come relayed by the host (first frame %u) [link tick %lld]\n", p, packet.entries[0].frame,
                      (long long) g_link.tick);
@@ -563,7 +563,7 @@ void RelayTick(const Packet &packet, int from_peer) {
     const coop::MaybePlayer said_by = coop::PlayerFromWire((int) packet.player);
     const int               sender = said_by.n(); // (the wire's number: 0 for none, every read below checks 2-6 first)
     const std::uint8_t      to = said_by.joiner() ? RelayTargets(said_by.get()) : 0;
-    static int said[coop::kMaxPlayers] = {}; // (who to and its group's leader: the host-less group's relay said too, H1)
+    COOP_LOCAL_FN(log) static int said[coop::kMaxPlayers] = {}; // (who to and its group's leader: the host-less group's relay said too, H1)
 
     if (sender >= 2 && sender <= coop::kMaxPlayers && said[sender - 1] != (to | g_link.group_of[sender - 1] << 8)) { // (a pair's player 2, relayed to no one: never said)
         said[sender - 1] = to | g_link.group_of[sender - 1] << 8;
@@ -635,7 +635,7 @@ void SeatsSend(const Packet &base, std::int64_t newest) {
             entry.command = NetCommand{};
         }
         LinkSend(&packet, sizeof packet);
-        if (static bool said = false; !said) {
+        if (COOP_LOCAL_FN(log) static bool said = false; !said) {
             said = true;
             std::fprintf(stderr, "seats: first packet of seat %d sent (frames to %lld)\n", s, (long long) newest);
         }
@@ -655,7 +655,7 @@ bool SeatsReceive(const Packet &packet) {
     if (g_seats.owner[s] == 0 || g_seats.owner[s] == g_link.player.n()) {
         return true; // (not one this copy waits for: dropped)
     }
-    if (static bool said = false; !said) {
+    if (COOP_LOCAL_FN(log) static bool said = false; !said) {
         said = true;
         std::fprintf(stderr, "seats: first packet of seat %d heard (frame %u)\n", s, packet.entries[0].frame);
     }
@@ -1330,10 +1330,10 @@ namespace {
 // other's player and session; then all of it once more apart. Those that only end the link (a Leave, a quit's word) are left out. 0: none now.
 int TestBadPacket(unsigned char *data, std::size_t size) {
     static const char *const spec = TestEnv("DC_NETPLAY_TEST_BADPACKETS");
-    static long long         from = -1, sent = 0;
-    static std::uint32_t     state = 0;
-    static std::size_t       kind = 0, length = 8, round = 0;
-    static int               pass = 0;
+    COOP_LOCAL_FN(test) static long long         from = -1, sent = 0;
+    COOP_LOCAL_FN(test) static std::uint32_t     state = 0;
+    COOP_LOCAL_FN(test) static std::size_t       kind = 0, length = 8, round = 0;
+    COOP_LOCAL_FN(test) static int               pass = 0;
     constexpr std::uint32_t  kWorlds = 0x44435757, kLog = 0x4443474C, kLobby = 0x44434C42;
     static const std::uint32_t kinds[] = {kMagic, kChunkMagic, kAckMagic, kLoadPieceMagic, kLoadAckMagic, kHoldMagic, kHoldReportMagic, kPageNeedMagic,
                                           kBusyMagic, kCaughtMagic, kEntranceShownMagic, kSnapRefusedMagic, kPageWholeMagic, kViaMagic, kLog, kLobby,
@@ -1342,10 +1342,10 @@ int TestBadPacket(unsigned char *data, std::size_t size) {
     if (spec == nullptr) {
         return 0;
     }
-    static int sweep = 0;
+    COOP_LOCAL_FN(test) static int sweep = 0;
 
     if (sweep == 2) { // (sent: past its last, its frames go on)
-        if (static int after = 0; ++after == 300) {
+        if (COOP_LOCAL_FN(test) static int after = 0; ++after == 300) {
             std::fprintf(stderr, "netplay: test: badpackets: this copy plays on\n");
         }
         return 0;
@@ -1447,7 +1447,7 @@ void StarQueue(int from) {
     if (std::find(g_star_queue.begin(), g_star_queue.end(), from) == g_star_queue.end()) {
         g_star_queue.push_back(from);
     }
-    static std::chrono::steady_clock::time_point told[kNetSocketPeers] = {};
+    COOP_LOCAL_FN(own) static std::chrono::steady_clock::time_point told[kNetSocketPeers] = {};
     const auto now = std::chrono::steady_clock::now();
 
     if (now - told[from] < std::chrono::milliseconds(500)) {
@@ -1465,7 +1465,7 @@ void StarQueue(int from) {
 
 // A joiner told to wait (StarQueue): said on its screen once, waiting as long as the game takes (no timeout); its Hellos go on.
 void StarWaitHeard() {
-    static bool said = false;
+    COOP_LOCAL_FN(log) static bool said = false;
 
     if (said) {
         return;
@@ -1514,7 +1514,7 @@ int PeerSlotFor(coop::PlayerNum player) {
 // coop-hostdead: the host's Hello to the sender of the datagram just read, whoever it is (no peer of this copy's is aimed at it): its own copy
 // compares it, gives up its join and says why (JoinRefusedHere).
 void NetplayAnswerRefusal(const char *say) {
-    static std::string said;
+    COOP_LOCAL_FN(log) static std::string said;
 
     if (const std::string sender = NetSocketSenderText(); say != nullptr && said != sender) { // (once a sender)
         said = sender;
@@ -1695,7 +1695,7 @@ bool HelloRefused(const void *data, int got) {
     if (refusal.empty() || NetplayHelloSettingsOnly(mine, theirs)) {
         return false;
     }
-    static std::string said[coop::kMaxPlayers + 1]; // (by the player it names)
+    COOP_LOCAL_FN(log) static std::string said[coop::kMaxPlayers + 1]; // (by the player it names)
 
     if (std::string &last = said[theirs.player <= coop::kMaxPlayers ? theirs.player : 0]; last != refusal) {
         last = refusal;
@@ -1835,7 +1835,7 @@ void ReceivePass(std::chrono::steady_clock::time_point pass_from) {
         // coop-badpackets: on every copy: a joiner read anyone's datagram as player 1's. (Before the link player 1 may answer from another
         // address of his than the one aimed at: the one his Hello came from, which the link then aims at.)
         if (g_rx_from_peer < 0 && (g_link.player.host() || g_link.up || !NetSocketSenderIsKept()) && NetSocketPeerSet(0) && magic != kNetplayHelloMagic && !NetplayMutated("stranger_as_peer0")) {
-            static std::string said;
+            COOP_LOCAL_FN(log) static std::string said;
             const std::string  sender = NetSocketSenderText();
             if (said != sender) {
                 said = sender;
@@ -1967,7 +1967,7 @@ void ReceivePass(std::chrono::steady_clock::time_point pass_from) {
         const int helloHead = (int) (offsetof(NetplayHello, protocol) + sizeof(std::uint32_t));
         if (magic == kNetplayHelloMagic && got != (int) sizeof(NetplayHello) && got >= helloHead && !NetplayMutated("hello_size_exact")) {
             LinkPeer().peer_hello = HelloOfSize(buffer, got);
-            static int said = 0;
+            COOP_LOCAL_FN(log) static int said = 0;
             if (said != got) {
                 said = got;
                 std::fprintf(stderr, "netplay: a Hello of %d bytes (this protocol's is %d), protocol %u\n", got, (int) sizeof(NetplayHello),
@@ -2090,7 +2090,7 @@ void ReceivePass(std::chrono::steady_clock::time_point pass_from) {
         // (coop-catchupdrop: not its Leave: a copy that gave up a catch-up says so under that link's session, its last Hello's)
         if (!g_link.up && session == LinkPeer().peer_hello.session && session != LinkPeer().last_peer_session && magic != kLeaveMagic) {
             // coop-natsplitflake: which of its messages said so, once per session of its, for the logs.
-            static std::uint32_t said = 0;
+            COOP_LOCAL_FN(log) static std::uint32_t said = 0;
 
             if (said != session) {
                 said = session;
@@ -2145,10 +2145,10 @@ void ReceivePass(std::chrono::steady_clock::time_point pass_from) {
         // lost on the way for MS ms from the first of them (its last inputs before a split it plays first: the split at 120
         // of w-world-next-floor, F 119, as 10% loss lost them in -harsh's 1 run in 3).
         static const char *const deaf = TestEnv("DC_NETPLAY_TEST_DEAF_FROM");
-        static long long         deaf_from = -1;
-        static int               deaf_ms = 0;
-        static std::chrono::steady_clock::time_point deaf_began{};
-        static int               deaf_dropped = 0;
+        COOP_LOCAL_FN(test) static long long         deaf_from = -1;
+        COOP_LOCAL_FN(test) static int               deaf_ms = 0;
+        COOP_LOCAL_FN(test) static std::chrono::steady_clock::time_point deaf_began{};
+        COOP_LOCAL_FN(test) static int               deaf_dropped = 0;
 
         if (deaf != nullptr && deaf_from < 0 && std::sscanf(deaf, "%lld:%d", &deaf_from, &deaf_ms) != 2) {
             deaf_from = -1;

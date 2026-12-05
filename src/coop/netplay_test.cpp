@@ -96,7 +96,7 @@ void PushFakeInput(std::int64_t tick) {
     static const char        *spec = TestEnv("DC_COOP_FAKE_MOUSE");
     static const bool         fake = spec != nullptr;
     static const bool         from_load = fake && std::strcmp(spec, "load") == 0;
-    static std::int64_t       start = from_load ? -1 : 700;
+    COOP_LOCAL_FN(test) static std::int64_t       start = from_load ? -1 : 700;
 
     if (from_load && start < 0) {
         if (NetplayStateLoadPending()) {
@@ -115,8 +115,8 @@ void PushFakeInput(std::int64_t tick) {
     event.motion.xrel = 25.0f;
     event.motion.yrel = 4.0f;
 
-    static int accepted = 0;
-    static int dropped = 0;
+    COOP_LOCAL_FN(test) static int accepted = 0;
+    COOP_LOCAL_FN(test) static int dropped = 0;
 
     (SDL_PushEvent(&event) ? accepted : dropped)++;
 
@@ -150,7 +150,7 @@ void PushFakeInput(std::int64_t tick) {
 // catch-up's replay, where the state set taken next overwrote the change: the soak canary of seed 20261121900 passed blind.
 void Perturb(std::int64_t tick) {
     static const char *at = TestEnv("DC_NETPLAY_PERTURB");
-    static bool        done = false;
+    COOP_LOCAL_FN(test) static bool        done = false;
 
     if (at == nullptr || done || tick < std::atoll(at) || NetplayCatchUnderWay()) {
         return;
@@ -280,7 +280,7 @@ bool HookDue(const char *name, const std::vector<HookEntry> &entries, std::size_
         return false;
     }
 
-    static std::int64_t came = -1;
+    COOP_LOCAL_FN(test) static std::int64_t came = -1;
 
     if (late && (entry.event >= 0 || entry.loaded)) {
         if (came < 0) {
@@ -335,9 +335,9 @@ void FloorHooks(std::int64_t tick) {
     static const std::vector<std::int64_t> lists = TickList("DC_NETPLAY_LIST_EVENTS");
     static const std::vector<HookEntry>    floors = HookList("DC_NETPLAY_NEXT_FLOOR"); // coop-gatekey52
     static const std::vector<HookEntry>    leaves = HookList("DC_NETPLAY_LEAVE");
-    static std::size_t                     next_list = 0;
-    static std::size_t                     next_floor = 0;
-    static std::size_t                     next_leave = 0;
+    COOP_LOCAL_FN(test) static std::size_t                     next_list = 0;
+    COOP_LOCAL_FN(test) static std::size_t                     next_floor = 0;
+    COOP_LOCAL_FN(test) static std::size_t                     next_leave = 0;
 
     if (TickDue(lists, next_list, tick) && NowEventMan != nullptr) {
         for (const CDungeonEventData &data : NowEventMan->event) {
@@ -389,8 +389,8 @@ void FloorHooks(std::int64_t tick) {
 // Cross at it runs it: the ura passage, doors, chests' scenes, whatever the floor has.
 void EventHooks(std::int64_t tick) {
     static const std::vector<std::int64_t> events = TickList("DC_NETPLAY_RUN_EVENTS");
-    static std::size_t                     next_event = 0;
-    static int                             next_slot = 0;
+    COOP_LOCAL_FN(test) static std::size_t                     next_event = 0;
+    COOP_LOCAL_FN(test) static int                             next_slot = 0;
 
     if (!TickDue(events, next_event, tick) || NowEventMan == nullptr) {
         return;
@@ -440,7 +440,7 @@ COOP_LOCAL(g_test_synced_once, "a test's hook or line (this copy's)");
 void Stall(std::int64_t tick) {
     static const char *at = TestEnv("DC_NETPLAY_STALL");
     static const bool  on_sync = at != nullptr && std::strncmp(at, "synced:", 7) == 0;
-    static bool        done = false;
+    COOP_LOCAL_FN(test) static bool        done = false;
 
     if (at == nullptr || std::strchr(at, ':') == nullptr || (on_sync ? (done || !g_test_synced_once) : tick != std::atoll(at))) {
         return;
@@ -457,7 +457,7 @@ void Stall(std::int64_t tick) {
 // loaded PC's copy runs behind its partner's pace (the other copy waits on its pads: a stall of its pace, not of the network).
 void Slow(std::int64_t tick) {
     static const char *at = TestEnv("DC_NETPLAY_TEST_SLOW");
-    static int         from = -1, every = 0, ms = 0;
+    COOP_LOCAL_FN(test) static int         from = -1, every = 0, ms = 0;
 
     if (at == nullptr) {
         return;
@@ -499,7 +499,7 @@ void PerturbUnseen(std::int64_t tick) {
 // checksum on that tick (called from Checksum, before its per-slot sums: the next step puts the frame back from the body's place).
 void NetplayPerturbBodyFrame(std::int64_t tick) {
     static const char *spec = TestEnv("DC_NETPLAY_PERTURB_FRAME");
-    static bool        done = false;
+    COOP_LOCAL_FN(test) static bool        done = false;
 
     if (spec == nullptr || done || std::strchr(spec, '@') == nullptr || tick != std::atoll(std::strchr(spec, '@') + 1)) {
         return;
@@ -643,7 +643,7 @@ void NetplayTestInSync(std::int64_t tick) {
 void PerturbFloorSlots(std::int64_t tick) {
     static const char *at = TestEnv("DC_NETPLAY_PERTURB_FLOORSLOTS");
     static const bool  on_lockstep = at != nullptr && std::strcmp(at, "lockstep") == 0;
-    static bool        done = false;
+    COOP_LOCAL_FN(test) static bool        done = false;
 
     if (at == nullptr || NowDngMap == nullptr) {
         return;
@@ -706,7 +706,7 @@ void PoisonAt(std::int64_t tick) {
 // its preparation in wall time, so no link tick or frame count puts a press after it (DCO-418's test, red 2 of 2 on a loaded PC-02).
 void NetplayTestAtTake(std::int64_t tick) {
     static const char *const spec = TestEnv("DC_NETPLAY_TEST_COMMAND");
-    static bool              done = false;
+    COOP_LOCAL_FN(test) static bool              done = false;
 
     if (spec == nullptr || done) {
         return;
@@ -761,7 +761,7 @@ void TestCommands(std::int64_t tick) {
 // who switches character while the other is joining him.
 void NetplayTestSwapInCatchup(std::int64_t tick) {
     static const char *swap = TestEnv("DC_COOP_TEST_P1_SWAP_IN_CATCHUP");
-    static bool        done = false;
+    COOP_LOCAL_FN(test) static bool        done = false;
     int                after = 0, member = 0;
 
     if (swap == nullptr || done || std::sscanf(swap, "%d:%d", &after, &member) != 2 || !NetplayCatchUnderWay()) {
@@ -781,7 +781,7 @@ void NetplayTestSwapInCatchup(std::int64_t tick) {
 // (once), on a floor out of any event, player 1 changes to member M as the party menu's change does, on both copies on that tick.
 void NetplayTestMemberAt(std::int64_t tick) {
     static const char *spec = TestEnv("DC_COOP_TEST_P1_MEMBER_AT");
-    static bool        done = false;
+    COOP_LOCAL_FN(test) static bool        done = false;
     long long          at = 0;
     int                member = 0;
 
@@ -807,7 +807,7 @@ void NetplayTestMemberAt(std::int64_t tick) {
 // a trade asked, the member kept), else the change, as the page's load makes it (PromptChangePlayer). Every copy that has it, alike.
 void NetplayTestPagePick(std::int64_t tick) {
     static const char *spec = TestEnv("DC_COOP_TEST_PAGE_PICK");
-    static bool        done = false;
+    COOP_LOCAL_FN(test) static bool        done = false;
     long long          at = 0;
     int                member = 0;
 
@@ -877,7 +877,7 @@ void         PortRandSetState(unsigned int state);
 
 void NetplayUnitTick() {
     static const char *const unit = TestEnv("DC_UNIT");
-    static bool              done = false;
+    COOP_LOCAL_FN(test) static bool              done = false;
 
     if (done || unit == nullptr || std::strcmp(unit, "checksum") != 0 || !CoopPlainPlay() || NowDngMap == nullptr || BtAllDrawFlag == 0 ||
         SaveData == nullptr || UserStatus == nullptr || (TestEnv("DC_STATE_LOAD_AT") != nullptr && !NetplayStateFileLoaded())) {
@@ -965,7 +965,7 @@ bool NetplayTestNoDrawHold() {
 
 bool NetplayTestNoDraw() {
     static const bool on = TestEnvOn("DC_QA_NO_DRAW");
-    static bool       said = false;
+    COOP_LOCAL_FN(test) static bool       said = false;
 
     // coop-entrwin test hook (DC_COOP_TEST_ENTRANCE_PLAN=1, x-entrwin-plan): the entrance window's plan table on the first frame,
     // then the copy ends (no game needed).

@@ -100,7 +100,7 @@ void CoopGeoramaTick() {
     // DC_COOP_DEBUG: who builds, the editor's mode and where the cursor is, every tenth pad read, for
     // the headless tests.
     static const bool debug = CoopDebug();
-    static int        reads = 0;
+    COOP_LOCAL_FN(log) static int        reads = 0;
 
     if (debug && Building() && ++reads % 10 == 0) {
         std::fprintf(stderr, "coop-debug: georama read %d player %d mode %d cursor (%.1f %.1f %.1f)\n", reads, g_turn.holder + 1,
@@ -128,7 +128,7 @@ void CoopGeoramaDraw() {
     // coop-uiflash (DC_COOP_DEBUG): each run of frames this copy draws the game's Georama bar (its parts menu: the town in
     // Georama mode here), so a test can tell that player 1's copy never shows one he did not open.
     if (static const bool trace = CoopDebug(); trace) {
-        static std::chrono::steady_clock::time_point last{};
+        COOP_LOCAL_FN(log) static std::chrono::steady_clock::time_point last{};
         const auto                                   now = std::chrono::steady_clock::now();
 
         if (now - last > std::chrono::milliseconds(250)) {
@@ -153,7 +153,7 @@ void CoopGeoramaDraw() {
     const bool draw = coop::Mutated("georama_handover_caption");
 
     if (debug) {
-        static std::chrono::steady_clock::time_point last{};
+        COOP_LOCAL_FN(log) static std::chrono::steady_clock::time_point last{};
         const auto                                   now = std::chrono::steady_clock::now();
 
         if (now - last > std::chrono::milliseconds(250)) {
@@ -167,7 +167,7 @@ void CoopGeoramaDraw() {
         return;
     }
 
-    static bool said = false;
+    COOP_LOCAL_FN(log) static bool said = false;
 
     if (debug && !said && coop::LinkPlayer().has()) {
         said = true;

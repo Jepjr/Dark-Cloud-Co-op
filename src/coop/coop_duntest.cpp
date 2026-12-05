@@ -190,7 +190,7 @@ COOP_SHARED(g_steps);
 // descend) takes steps no other copy takes: they are that copy's own, the shared block left as every other copy keeps it (in the set,
 // its steps made it differ: OUT OF SYNC at 120, the duntestonce landing).
 DunSteps &Steps() {
-    static DunSteps own;
+    COOP_LOCAL_FN(test) static DunSteps own;
     static const bool one_copy = TestEnvIs("DC_COOP_DUNTEST_STEPS", "own");
 
     return one_copy || Mutated("duntest_steps_local") ? own : g_steps;
@@ -1262,11 +1262,11 @@ void Descend(int floor) {
 // change (and every 60 ticks) "duntest: apart atla: ..." (x-atla-apart).
 void ApartAtla(int floor, std::int64_t tick) {
     static const int at = TestEnvInt("DC_COOP_DUNTEST_APART_ATLA", -1);
-    static int       on_floor = -1;
-    static int       ticks = 0;
-    static int       event = -1;
-    static std::string last;
-    static std::int64_t last_tick = 0;
+    COOP_LOCAL_FN(test) static int       on_floor = -1;
+    COOP_LOCAL_FN(test) static int       ticks = 0;
+    COOP_LOCAL_FN(test) static int       event = -1;
+    COOP_LOCAL_FN(test) static std::string last;
+    COOP_LOCAL_FN(test) static std::int64_t last_tick = 0;
 
     if (at < 0) {
         return;
@@ -1332,13 +1332,13 @@ void ApartAtla(int floor, std::int64_t tick) {
 // which of the town's plots the save holds obtained (a mask) and how many elements wait in its list.
 void GeoramaBoardForTest(std::int64_t tick) {
     static const int at = TestEnvInt("DC_COOP_TEST_GEORAMA_BOARD", -1);
-    static int       ticks = 0;
-    static int       state = 0; // 0 waiting, 1 open, 2 closed
-    static int       town = -1;
-    static int       changed_at = -1;
-    static int       had = 0;
-    static int       requests = 0; // (coop-staleaudit: the town's request count as the board opened)
-    static int       chips = 0;
+    COOP_LOCAL_FN(test) static int       ticks = 0;
+    COOP_LOCAL_FN(test) static int       state = 0; // 0 waiting, 1 open, 2 closed
+    COOP_LOCAL_FN(test) static int       town = -1;
+    COOP_LOCAL_FN(test) static int       changed_at = -1;
+    COOP_LOCAL_FN(test) static int       had = 0;
+    COOP_LOCAL_FN(test) static int       requests = 0; // (coop-staleaudit: the town's request count as the board opened)
+    COOP_LOCAL_FN(test) static int       chips = 0;
 
     if (at < 0 || SaveData == nullptr || UserStatus == nullptr || !CoopWorldsApart() || selectMapNo < 0 || selectMapNo >= 6) {
         return;
@@ -1411,12 +1411,12 @@ void GeoramaBoardForTest(std::int64_t tick) {
 // test reads the chest on the other copy after the merge.
 void ApartPiero(int floor, std::int64_t tick) {
     static const int at = TestEnvInt("DC_COOP_DUNTEST_APART_PIERO", -1);
-    static int       on_floor = -1;
-    static int       ticks = 0;
-    static int       index = -1;
-    static bool      put = false;
-    static std::string last;
-    static std::int64_t last_tick = 0;
+    COOP_LOCAL_FN(test) static int       on_floor = -1;
+    COOP_LOCAL_FN(test) static int       ticks = 0;
+    COOP_LOCAL_FN(test) static int       index = -1;
+    COOP_LOCAL_FN(test) static bool      put = false;
+    COOP_LOCAL_FN(test) static std::string last;
+    COOP_LOCAL_FN(test) static std::int64_t last_tick = 0;
 
     if (at < 0 || UserStatus->cur_floor < 1) {
         return;
@@ -1611,7 +1611,7 @@ static void PlayerOneItems(std::int64_t tick, std::int64_t clock, bool placed) {
         QuickSlot(ITEM_STAMINA_DRINK, 3);
     }
     // His action, each tick it changes (3: drinking; a drink's length is its motion's, in no table), with his life then.
-    static int last_act = -1;
+    COOP_LOCAL_FN(test) static int last_act = -1;
 
     if (drink && BtActStatus.action_on != last_act) {
         last_act = BtActStatus.action_on;
@@ -1663,7 +1663,7 @@ static void MonsterLines(std::int64_t tick, std::int64_t clock) {
 // script then uses it, before a joiner starts. Says "duntest: alone: ...".
 void DunTestAloneFrame() {
     static const bool alone = TestEnvOn("DC_COOP_DUNTEST_ALONE");
-    static bool       done = false;
+    COOP_LOCAL_FN(test) static bool       done = false;
     const char       *object = TestEnv("DC_COOP_DUNTEST");
 
     if (!alone || done || object == nullptr || NetplayPartnerLinked() || !NetplayStateFileLoaded() || mode != GAME_MODE_DUNGEON ||
@@ -1749,7 +1749,7 @@ void DunTestTick(std::int64_t tick) {
     // own steps open its own scope, Place's)
     BodyScope          two(PlayerSlot(TestJoinerPlayer())); // (B seat runs: the joiner's, any seat; 2 without --seat)
     static const char *object = TestEnv("DC_COOP_DUNTEST");
-    static int         generation = TestJobGeneration();
+    COOP_LOCAL_FN(test) static int         generation = TestJobGeneration();
 
     // coop-serve: a persistent client's next job drives its own object (its "env" lines): read again, the driver afresh
     if (generation != TestJobGeneration()) {
@@ -1815,7 +1815,7 @@ void DunTestTick(std::int64_t tick) {
     // player DC_COOP_DUNTEST_WHO puts its own player (the game's player there: the link is down apart) on the object, once; that
     // copy's own Crosses (the test's pads) use it. Nothing before the pair is apart (no linked placement). "duntest: apart: ...".
     if (static const int apart_at = TestEnvInt("DC_COOP_DUNTEST_APART", -1); apart_at >= 0 && g_test.object != "descend") {
-        static int apart_ticks = 0;
+        COOP_LOCAL_FN(test) static int apart_ticks = 0;
 
         if (!Steps().put && CoopWorldsApart() && coop::OwnPlayer().n() == g_test.who && CoopPlainPlay() && ++apart_ticks == apart_at) {
             const int role = coop::OwnPlayer().n();
@@ -1891,7 +1891,7 @@ void DunTestTick(std::int64_t tick) {
             std::fprintf(stderr, "duntest: p%d poisoned at tick %lld (member %d)\n", g_test.who, (long long) tick, chara);
         }
         if (placed && TestEnvOn("DC_COOP_DUNTEST_SPARKS")) {
-            static sceVu0FVECTOR hit; // (the burst draws round it while it lasts)
+            COOP_LOCAL_FN(test) static sceVu0FVECTOR hit; // (the burst draws round it while it lasts)
             sceVu0FVECTOR        way = {0.0f, 1.0f, 1.0f, 0.0f};
             const float         *at = UserPos(g_test.who);
 
@@ -1920,7 +1920,7 @@ void DunTestTick(std::int64_t tick) {
         }
     }
     if (quit >= 0 && g_test.placed_floor >= 0) {
-        static bool quit_sent = false;
+        COOP_LOCAL_FN(test) static bool quit_sent = false;
         // (coop-warmconvert, WS7: once a job on a warm pair, as once a fresh copy; trace_once_kept twin: once a process)
         COOP_TEST_TRACE_RESET(quit_sent, false);
 

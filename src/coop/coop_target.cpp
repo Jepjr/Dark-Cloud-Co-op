@@ -151,7 +151,7 @@ Target TargetOf(int monster_no) {
     }
     // (DC_COOP_TEST_TARGETS: and each change of whether a player can be gone after at all, with where it stands, by link tick)
     if (static const bool said = TestEnvOn("DC_COOP_TEST_TARGETS"); said) {
-        static int was[coop::kMaxPlayers] = {-1, -1, -1, -1, -1, -1};
+        COOP_LOCAL_FN(log) static int was[coop::kMaxPlayers] = {-1, -1, -1, -1, -1, -1};
 
         for (int i = 0; i < coop::kMaxPlayers; i++) {
             if (was[i] != (can[i] ? 1 : 0)) {

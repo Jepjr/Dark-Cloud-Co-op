@@ -267,7 +267,7 @@ static void FrameWatchRun(int limit_ms) {
 
 void CoopFrameBeat(bool armed, long long link_tick) {
     static const int limit_ms = TestEnvInt("DC_COOP_TEST_FRAME_WATCH", 0);
-    static bool      started = false;
+    COOP_LOCAL_FN(own) static bool      started = false;
 
     if (limit_ms <= 0) {
         return;

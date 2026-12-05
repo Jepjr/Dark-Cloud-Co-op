@@ -326,7 +326,7 @@ void SendPieces(PieceSender &out, const std::vector<unsigned char> &data, const 
 
     static const bool burst = NetplayMutated("burst_pieces");
     static const bool fixed = NetplayMutated("fixed_pace");
-    static int        blobs = 0;
+    COOP_LOCAL_FN(test) static int        blobs = 0;
     const bool        once = blobs > 1 && NetplayMutated("no_retransmit");
     auto              now = Clock::now();
     auto              overdue = std::chrono::milliseconds(burst ? 30 : PieceOverdueMs());
@@ -345,7 +345,7 @@ void SendPieces(PieceSender &out, const std::vector<unsigned char> &data, const 
 
     if (out.window == 0) {
         out.window = PieceWindowFirst();
-        static std::uint32_t told = 0; // coop-p2tick: once a link (the line whole in one write: this may be the send thread)
+        COOP_LOCAL_FN(log) static std::uint32_t told = 0; // coop-p2tick: once a link (the line whole in one write: this may be the send thread)
 
         if (out.window == kChunks && told != LinkPeer().peer_hello.session) {
             char      line[160];
@@ -888,7 +888,7 @@ namespace netplay_internal {
 // that knows it lands where it stands (blob 1's word that a set follows, ~100 ms before the set is whole), else at its landing.
 // DC_NETPLAY_MUTATE=apply_zeros_all (twin): none, every zero put, as before.
 void ApplyPrepareOnce() {
-    static std::uint32_t done_for = 0;
+    COOP_LOCAL_FN(own) static std::uint32_t done_for = 0;
 
     if (done_for != g_link.session && !NetplayMutated("apply_zeros_all")) {
         done_for = g_link.session;
@@ -1306,7 +1306,7 @@ bool CatchStallHolds(const Chunk &chunk, std::uint32_t id) {
         std::uint32_t link, blob, at;
         bool          over;
     };
-    static std::vector<Stall> stalls = [] {
+    COOP_LOCAL_FN(test) static std::vector<Stall> stalls = [] {
         std::vector<Stall> list;
         const char        *spec = TestEnv("DC_NETPLAY_TEST_ACK_STALL");
 
@@ -1322,7 +1322,7 @@ bool CatchStallHolds(const Chunk &chunk, std::uint32_t id) {
 
         return list;
     }();
-    static std::vector<Chunk> waiting;
+    COOP_LOCAL_FN(test) static std::vector<Chunk> waiting;
 
     for (Stall &stall : stalls) {
         if (stall.over || stall.link != (std::uint32_t) g_links_up || stall.blob != id || g_catch.in_pieces - g_catch.in_again < stall.at) {
@@ -1457,8 +1457,8 @@ void CatchReceiveChunk(const Chunk &chunk) {
         // by then the host's window (2048 pieces) and pace are up, so more than Steam's default 1000 messages can arrive
         // in the stop; at the first part the window (some 150) held what was in flight below it.
         static int  hitch = TestEnvInt("DC_NETPLAY_TEST_JOIN_HITCH_MS", 0);
-        static int  big = 0;
-        static bool hitched = false;
+        COOP_LOCAL_FN(test) static int  big = 0;
+        COOP_LOCAL_FN(test) static bool hitched = false;
 
         if (hitch > 0 && !hitched && chunk.count >= 1024 && ++big == 3) {
             hitched = true;
@@ -1782,7 +1782,7 @@ bool CatchReceiverTakesGamePiece(const Chunk &chunk) {
     if (ack_due) {
         CatchReceiverAck(g_rx.id, false);
     }
-    static std::uint32_t said = 0;
+    COOP_LOCAL_FN(log) static std::uint32_t said = 0;
 
     if (taken && said != id) {
         said = id;
@@ -1826,7 +1826,7 @@ bool RxStallHolds(const unsigned char *data, int got, std::vector<std::vector<un
         std::uint32_t link, blob, at;
         bool          over;
     };
-    static std::vector<Stall> stalls = [] {
+    COOP_LOCAL_FN(test) static std::vector<Stall> stalls = [] {
         std::vector<Stall> list;
         const char        *spec = TestEnv("DC_NETPLAY_TEST_ACK_STALL");
 
@@ -1842,8 +1842,8 @@ bool RxStallHolds(const unsigned char *data, int got, std::vector<std::vector<un
 
         return list;
     }();
-    static std::vector<std::vector<unsigned char>> waiting;
-    static std::vector<std::uint16_t>              waiting_index;
+    COOP_LOCAL_FN(test) static std::vector<std::vector<unsigned char>> waiting;
+    COOP_LOCAL_FN(test) static std::vector<std::uint16_t>              waiting_index;
     Chunk                                          chunk;
 
     if (stalls.empty() || got != (int) sizeof(Chunk)) {
@@ -1889,9 +1889,9 @@ bool RxStallHolds(const unsigned char *data, int got, std::vector<std::vector<un
 // first burst's losses resent but a tail of them then went one probe each overdue time: her screen black 117 s (the lost
 // tail's livelock coop-joinbudget fixed). The relay's --tail-drop, on one PC with no relay.
 bool RxTailDrops(const unsigned char *data, int got) {
-    static unsigned link = 0, blob = 0, tail = 0;
-    static bool     parsed = false;
-    static std::vector<std::uint16_t> dropped;
+    COOP_LOCAL_FN(test) static unsigned link = 0, blob = 0, tail = 0;
+    COOP_LOCAL_FN(test) static bool     parsed = false;
+    COOP_LOCAL_FN(test) static std::vector<std::uint16_t> dropped;
     Chunk           chunk;
 
     if (!parsed) {

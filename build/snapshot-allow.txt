@@ -728,7 +728,13 @@ locals:*coop_eventslots.cpp*
 # own edge (own_was, DC_COOP_MUTATE=door_edge_own) stays out.
 *CoopTownWalkerDoorPress(*)::cross_was_set
 *CaveDoorSquares()::square_was
+*CaveDoorSquares()::his_was
+*CaveDoorSquares()::his_open_was
 *PartnerTownBox()::cross_was
+# coop-statics: the floor menu's Cross and Circle edges, and how long a presentation has waited for a menu's files, by the same rule.
+*CoopWorldsEntrancePad(*)::cross_was
+*CoopWorldsEntrancePad(*)::circle_was
+*FullMenuLoading()::waited
 !*CoopEventKeepsVillagers()::said
 !*TripForTest()::*
 !*FramesForTest(*)::on

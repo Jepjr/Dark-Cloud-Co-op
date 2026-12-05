@@ -1,4 +1,5 @@
 #include "coop/game_ns.hpp"
+#include "coop/coop_state.hpp"
 #include "coop/netplay_slots.hpp"
 
 #include <cstdio>
@@ -50,7 +51,7 @@ bool NetplaySeatWindow() {
 }
 
 fs::path NetplayOwnSlotsRoot() {
-    static std::string said;
+    COOP_LOCAL_FN(log) static std::string said;
 
     if (!NetplaySeatWindow() || NetplayMutated("seat_saves_shared")) {
         return {};

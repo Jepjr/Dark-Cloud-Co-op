@@ -417,7 +417,7 @@ void ViewBegin(Own &engine, int player) {
         // as the floor's menus read it, coop_fullmenu's poke view)
         engine.bag_swapped = MenuP2BagInPack() == CoopWorldsBagsSwapped() || Mutated("her_menu_ends_alone") ? MenuSwapBag(BagTwo() ? 2 : player) : false; // (the twin: player 2's bag by number)
         // (a row's word: whose bag this menu's pack holds, once an open)
-        static int said_bag[kMaxPlayers] = {};
+        COOP_LOCAL_FN(log) static int said_bag[kMaxPlayers] = {};
         const int  holds = engine.bag_swapped ? MenuBagInPackPlayer() : CoopWorldsBagsSwapped() ? coop::LinkedAs().n() : 1;
 
         if (player >= 1 && player <= kMaxPlayers && said_bag[player - 1] != holds) {
@@ -425,7 +425,7 @@ void ViewBegin(Own &engine, int player) {
             std::fprintf(stderr, "coop-townmenu: player %d's menu has player %d's bag in the pack at link tick %lld\n", player, holds, (long long) NetplayLinkTick());
         }
     }
-    if (static bool said[kMaxPlayers] = {}; player >= 1 && player <= kMaxPlayers && !said[player - 1]) {
+    if (COOP_LOCAL_FN(log) static bool said[kMaxPlayers] = {}; player >= 1 && player <= kMaxPlayers && !said[player - 1]) {
         said[player - 1] = true;
         std::fprintf(stderr, "coop-townmenu: player %d's menu shows member %d (the game's player is %d)\n", player, member, engine.chara);
     }
@@ -530,7 +530,7 @@ COOP_LOCAL(g_draws, "this copy's drawing: what it drew and how (presentation)");
 
 void CountDraw(int whose, bool hidden) {
     COOP_TEST_SWITCH(bool, debug, TestEnv("DC_COOP_MENUDEBUG") != nullptr);
-    static int        n = 0;
+    COOP_LOCAL_FN(log) static int        n = 0;
 
     g_draws[whose][hidden ? 1 : 0]++;
     if (debug && ++n % 60 == 1) {
@@ -567,7 +567,7 @@ bool SaveScreenUp() {
 // registry's sum since R2) took the save screen's mode, -1, on that copy alone, and g_script_choice the rest. (Only with DC_COOP_MENUDEBUG.)
 void NoteSaveScreen(int whose) {
     COOP_TEST_SWITCH(bool, debug, TestEnv("DC_COOP_MENUDEBUG") != nullptr);
-    static int        last[kMaxPlayers][6];
+    COOP_LOCAL_FN(log) static int        last[kMaxPlayers][6];
     static const bool unset = [] { std::memset(last, 0xFF, sizeof last); return true; }(); // (every row -1: nothing logged yet)
 
     (void) unset;
@@ -592,7 +592,7 @@ COOP_LOCAL(g_save_draws, "this copy's drawing: what it drew and how (presentatio
 
 void CountSaveDraw(int whose, bool hidden) {
     COOP_TEST_SWITCH(bool, debug, TestEnv("DC_COOP_MENUDEBUG") != nullptr);
-    static int        n = 0;
+    COOP_LOCAL_FN(log) static int        n = 0;
 
     if (!SaveScreenUp()) {
         return;
@@ -767,7 +767,7 @@ bool ShopCall(Own &engine, int player) {
 // coop-pt1108 (Jep's 11-08 shot, not reproduced yet: the Atla page's cards, pictures and chips gone, its labels there): a line when its picture block, entered, holds no pictures, for the next playtest's log.
 
 static void AtlaBlockCheck() {
-    static bool said = false;
+    COOP_LOCAL_FN(log) static bool said = false;
     const bool  empty = AtoraTextureEnterFlag != 0 && TexManager.GetTexture(const_cast<char *>("sozai"), AtoraTextureReadBlock) == nullptr;
 
     if (empty != said) {
@@ -797,8 +797,8 @@ const spRGBA *KeepLiveStill() {
 // draws) and where its work area lies: inside the world's read_buffer (retail's span, which the town's loads read into while it runs on)
 // or outside it. With his engine's globals in place.
 void ModelDrawTally() {
-    static int draws = 0;
-    static int built = 0;
+    COOP_LOCAL_FN(log) static int draws = 0;
+    COOP_LOCAL_FN(log) static int built = 0;
 
     draws++;
     built += MenuExTextureReadFlag == MENU_EX_TEX_READY && MenuExCashBuffer.base != nullptr ? 1 : 0;
@@ -830,7 +830,7 @@ void HisDraw() {
         }
         return;
     }
-    static int          dims = 0;
+    COOP_LOCAL_FN(log) static int          dims = 0;
     WriteGuardMenu      guard("his town menu draw"); // coop-guard (a test's: DC_QA_WRITE_GUARD)
     SoundOwner          sound(1);
     DrawRng             rng;
@@ -956,7 +956,7 @@ void CoopTownMenuStepBegin() {
     ApartReviveViewBegin(CoopTownMenuStepPlayer() > 0 ? CoopTownMenuStepPlayer() : coop::LinkedAs().n());
     g_his_sound.emplace(1);
     // DC_COOP_DEBUG: where player 2 stands while his menu is open, every 30 ticks (the tests read her walk).
-    static int ticks = 0;
+    COOP_LOCAL_FN(log) static int ticks = 0;
     float      at[4] = {0.0f, 0.0f, 0.0f, 1.0f};
 
     if (CoopDebug() && CoopTownP1Menu() && ++ticks % 30 == 1 && TownPartnerShown(at, nullptr)) {
@@ -982,7 +982,7 @@ void CoopTownMenuStepBegin() {
 // ItemUseFunc, the bag's one taken when used). Once a process.
 static void TestTownMenuUse(int owner) {
     static const char *use = TestEnv("DC_COOP_TEST_MENU_USE");
-    static int         steps = 0;
+    COOP_LOCAL_FN(test) static int         steps = 0;
 
     // (":call" at its end: its steps count only once a call for help from apart has been heard here, so a copy apart, at its own pace,
     // uses it after the call it answers, whenever that comes)
@@ -1089,7 +1089,7 @@ void CoopTownP1MenuDraw() {
         HiddenBegin();
     } else {
         // The town under his menu dimmed, as under hers (CoopTownMenusDraw).
-        static int          dims = 0;
+        COOP_LOCAL_FN(log) static int          dims = 0;
 
         spRGBA *dim = const_cast<spRGBA *>(KeepLiveStill());
         if (Mutated("menulook")) { // coop-swapmenulook: retail's dim comes with the menu's draw (MenuBackdrop)
@@ -1818,7 +1818,7 @@ bool CoopTownRoomShopTestOpen() {
 
 static void TestRetailMenu() {
     COOP_TEST_SWITCH(const char *, spec, TestEnv("DC_COOP_TEST_TOWN_RETAILMENU"));
-    static bool done = false;
+    COOP_LOCAL_FN(test) static bool done = false;
 
     COOP_TEST_TRACE_RESET(done, false);
     if (spec == nullptr || done || mode != kTownMode || !TownWalks()) {
@@ -1904,7 +1904,7 @@ static void PlayerTownTick(int player) {
         }
         return;
     }
-    if (static bool said[kMaxPlayers] = {}; alone != said[player - 1]) {
+    if (COOP_LOCAL_FN(log) static bool said[kMaxPlayers] = {}; alone != said[player - 1]) {
         said[player - 1] = alone;
         std::printf("coop-townmenu: player %d's menu goes on %s at page %d after %d ticks\n", player, alone ? "alone (the link is down)" : "linked again",
                     g_own.page, g_own.ticks);
@@ -2028,7 +2028,7 @@ static void PlayerTownTick(int player) {
 // on every copy (R3 S11 town). The menu's pages are not what the warp-light rows check.
 static void TestP2Warp() {
     COOP_TEST_SWITCH(const char *, spec, TestEnv("DC_COOP_TEST_P2_WARP"));
-    static int phase = 0; // 0 waits for the load, 1 his pick made (apart), 2 done
+    COOP_LOCAL_FN(test) static int phase = 0; // 0 waits for the load, 1 his pick made (apart), 2 done
 
     COOP_TEST_TRACE_RESET(phase, 0);
     int map = -1;
@@ -2110,7 +2110,7 @@ static void DrawPause() {
     setbilinear(0);
     set2DSprite(GetVif1Packet(), pause, CRect_i_(0x100, 0xdc, 0x80, 0x28), CRect_i_(0, 0, 0x80, 0x28), 0x80);
 
-    static int draws = 0;
+    COOP_LOCAL_FN(log) static int draws = 0;
 
     if (++draws % 60 == 1) {
         std::printf("coop-townmenu: player %d's copy draws their pause (%d draws)\n", self, draws);
@@ -2130,7 +2130,7 @@ void CoopTownMenusDraw() {
         CoopTownOwnUiLateDraw(); // G11 (#20): this player's prompts and rings over the characters too
 
         // (once a call: the test's line that it went with the late 2D, after the town's characters)
-        static bool said = false;
+        COOP_LOCAL_FN(log) static bool said = false;
         COOP_TEST_TRACE_RESET(said, false);
         int         from = 0, map = 0, to = 0, floor = 0, cursor = 0;
         const bool  asked = CoopWorldsCallQuestion(&from, &map, &to, &floor, &cursor);
@@ -2173,7 +2173,7 @@ void CoopTownMenusDraw() {
         HiddenBegin();
     } else if (!Mutated("townmenu_nodim")) {
         // The town under her menu dimmed, as the floor's under a menu beside the world (coop_fullmenu's Draw).
-        static int          dims = 0;
+        COOP_LOCAL_FN(log) static int          dims = 0;
 
         spRGBA *dim = const_cast<spRGBA *>(KeepLiveStill());
         if (Mutated("menulook")) { // coop-swapmenulook: retail's dim comes with the menu's draw (MenuBackdrop)

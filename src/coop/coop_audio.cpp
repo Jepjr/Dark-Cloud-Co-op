@@ -406,7 +406,7 @@ bool VoiceRepeatDrops(int se_no, int set_no) {
 // Sound rows, as snd.cpp's GetSeInfo and GetPortNo pick them.
 
 SND_SE_INFO *SeInfo(int se_no) {
-    static SND_SE_INFO *const basic[2] = {geo, dun};
+    COOP_LOCAL_FN(cache) static SND_SE_INFO *const basic[2] = {geo, dun};
 
     if (se_no < 0 || se_no >= 2800) {
         return nullptr;
@@ -598,7 +598,7 @@ void BattleMix(float player_distance, int preserve_bgm, float retail_field, floa
     float field;
     float battle;
     MusicExcg(hear, &field, &battle);
-    static bool fought = false;
+    COOP_LOCAL_FN(log) static bool fought = false;
     fought = fought || g_music.flag != 0;
     if (AudioMutated("bgm") && fought) {
         field = std::min(field, 0.1f);
@@ -1280,7 +1280,7 @@ static bool MonsterSoundPlace(int se_no, float *at, float *near_dist, float *far
 
 // coop-six6 (wave 6 #3): the body in scope's (players 3-6's too, each its own count, its beep its player's).
 void PartnerWeaponWarning() {
-    static int counts[kMaxPlayers] = {};
+    COOP_LOCAL_FN(own) static int counts[kMaxPlayers] = {};
     int       &count = counts[CurSlot()];
     const int  chara = CurBody().loaded_chara;
 
@@ -1829,7 +1829,7 @@ void CoopAudioStep() {
         if (SplitViewIndex() == 0) {
             SplitPublishVolume(dc::platform::ConfigGet().master_volume, dc::platform::ConfigGet().surround);
         } else if (float volume = 1.0f; SplitSessionVolume(volume)) {
-            static float applied = -1.0f;
+            COOP_LOCAL_FN(own) static float applied = -1.0f;
             if (volume != applied) {
                 applied = volume;
                 audio::DefaultMixer().SetMasterGain(volume);
@@ -1851,7 +1851,7 @@ void CoopAudioStep() {
         }
     }
     // coop-pt3-split4music: each change of whether this view's music is heard at all (any music port played above 0), said at once
-    if (static int heard_was = -1; SplitView() && SplitSoundLogging()) {
+    if (COOP_LOCAL_FN(log) static int heard_was = -1; SplitView() && SplitSoundLogging()) {
         const int ports[3] = {SoundCoopPlayedVolume(MIDI_PORT_BGM), SoundCoopPlayedVolume(MIDI_PORT_AMBIENT), SoundCoopPlayedVolume(MIDI_PORT_UNK_2)};
         const int heard = (ports[0] > 0 && SoundCoopPlaying(MIDI_PORT_BGM)) || (ports[1] > 0 && SoundCoopPlaying(MIDI_PORT_AMBIENT)) ||
                           (ports[2] > 0 && SoundCoopPlaying(MIDI_PORT_UNK_2)) ? 1 : 0;
@@ -1861,7 +1861,7 @@ void CoopAudioStep() {
                         heard ? "heard" : "silent", ports[0], ports[1], ports[2], NetSessionName(NetSessionNow()), (long long) NetplayLinkTick());
         }
     }
-    if (static int music_wait = 0; SplitView() && SplitSoundLogging() && --music_wait <= 0) {
+    if (COOP_LOCAL_FN(log) static int music_wait = 0; SplitView() && SplitSoundLogging() && --music_wait <= 0) {
         music_wait = 300; // (the music: player 1's copy plays it, the other views at volume 0)
         std::printf("split-sound: music tick %lld: port volume %d playing %d on view %d\n", (long long) NetplayLinkTick(),
                     SoundCoopPlayedVolume(MIDI_PORT_BGM), SoundCoopPlaying(MIDI_PORT_BGM) ? 1 : 0, SplitViewIndex());
@@ -1889,7 +1889,7 @@ void CoopAudioStep() {
     // a set taken from a copy whose own place plays another track); the game's words are put back in the same call, no tick passes.
     // Off in play.
     if (static const char *words_test = TestEnv("DC_COOP_AUDIO_TEST_SET_WORDS"); words_test != nullptr) {
-        static bool done = false;
+        COOP_LOCAL_FN(test) static bool done = false;
         int         set = -1;
         long long   at = 0;
         if (!done && std::sscanf(words_test, "%d@%lld", &set, &at) == 2 && NetplayLinkTick() >= at) {
@@ -1909,7 +1909,7 @@ void CoopAudioStep() {
     // coop-splitaudio test hook DC_COOP_AUDIO_TEST_OWN_TRACK=<set>@<link tick>: at that tick this copy's driver plays music set <set>,
     // the game's words untouched (as a copy whose own place plays another track). Off in play.
     if (static const char *own_test = TestEnv("DC_COOP_AUDIO_TEST_OWN_TRACK"); own_test != nullptr) {
-        static bool done = false;
+        COOP_LOCAL_FN(test) static bool done = false;
         int         set = -1;
         long long   at = 0;
         if (!done && std::sscanf(own_test, "%d@%lld", &set, &at) == 2 && NetplayLinkTick() >= at) {
@@ -1919,7 +1919,7 @@ void CoopAudioStep() {
                          played ? "playing" : "not loaded", now_bgm_no);
         }
     }
-    if (static int drv_wait = 0; Logging() && AudioOutputSelf() > 0 && --drv_wait <= 0) {
+    if (COOP_LOCAL_FN(log) static int drv_wait = 0; Logging() && AudioOutputSelf() > 0 && --drv_wait <= 0) {
         drv_wait = 60;
         std::fprintf(stderr, "coop-audio: music player %d tick %lld: driver track %d playing %d, words track %d playing %d\n",
                      AudioOutputSelf(), (long long) NetplayLinkTick(), SndCoopDriverBgmNo(), SndCoopDriverBgmPlay(), now_bgm_no,
@@ -1929,7 +1929,7 @@ void CoopAudioStep() {
     // voice repeat guard for voice sound se of that set, as a copy whose player of that character says it would (the guard's own
     // line says played or dropped; nothing is played). Off in play.
     if (static const char *voice_test = TestEnv("DC_COOP_AUDIO_TEST_VOICE"); voice_test != nullptr && AudioOutputSelf() > 0) {
-        static long long said_at = -1;
+        COOP_LOCAL_FN(log) static long long said_at = -1;
         int              se = 0;
         int              set = 0;
         const char      *at = std::strchr(voice_test, '@');
@@ -1948,7 +1948,7 @@ void CoopAudioStep() {
     // (coop-splitaudio: a copy whose output's music another copy plays)
     // (coop-splitaudio step 4: the music director's answer, its gain in sound.cpp's PlayedVolume; nothing overridden here)
     StepMusicDirector();
-    static bool shared_held = false;
+    COOP_LOCAL_FN(own) static bool shared_held = false;
     const bool  hold = MusicElsewhere();
     if (hold != shared_held) {
         shared_held = hold;
@@ -1958,7 +1958,7 @@ void CoopAudioStep() {
                     (long long) NetplayLinkTick());
         std::fflush(stdout);
     }
-    if (static int one_wait = 0; Logging() && --one_wait <= 0) {
+    if (COOP_LOCAL_FN(log) static int one_wait = 0; Logging() && --one_wait <= 0) {
         one_wait = 60;
         std::printf("coop-onesound: player %d tick %lld: shared %s; loops %d (loudest se %d at %d), held at 0 %d; thunder held %d; "
                     "music ports played %d %d %d; other sounds played %d; loops heard %d\n",
@@ -1971,13 +1971,13 @@ void CoopAudioStep() {
     StepLoopGains();       // coop-splitaudio step 3
     PublishBoardRecords(); // coop-splitaudio
 
-    static bool said = false;
+    COOP_LOCAL_FN(log) static bool said = false;
     if (Logging() && !said) {
         said = true;
         std::printf("coop-audio: on, mutation [%s]\n", TestEnvOr("DC_COOP_AUDIO_MUTATE", "none"));
     }
 
-    static int log_wait = 0;
+    COOP_LOCAL_FN(log) static int log_wait = 0;
     BodyScope  pair(StepBesideSlot()); // (R3 S11, Jep 11-28: the log's partner is the other body the step steps: slot 1 outside any before; coop-onepath S5)
     if (Logging() && !ScopeIsResident() && PartnerOnFloor() && --log_wait <= 0) { // (R3 S11: none for the game's player: no body)
         log_wait = 60;
@@ -2274,7 +2274,7 @@ void SndSetCamera(float *position, float *rotation) {
 
     // DC_COOP_AUDIO_LOG: where a joiner's copy listens in town against where its town body and Toan stand, once a second (coop-onepath S5:
     // any joiner's copy, was player 2's by number).
-    static int said = 0;
+    COOP_LOCAL_FN(log) static int said = 0;
     float      her[4] = {0.0f, 0.0f, 0.0f, 1.0f};
 
     if (coop::Logging() && mode == 2 && coop::LinkPlayer().joiner() && Chara != nullptr && coop::TownPartnerShown(her, nullptr) && ++said % 60 == 1) {

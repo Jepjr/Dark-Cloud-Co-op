@@ -114,7 +114,7 @@ struct HouseTable {
 };
 
 HouseTable &Table() {
-    static HouseTable table;
+    COOP_LOCAL_FN(cache) static HouseTable table;
     return table;
 }
 
@@ -261,7 +261,7 @@ std::string ForOthers(const std::string &name) {
 }
 
 const char *RoomName(int room) {
-    static char out[80];
+    COOP_LOCAL_FN(own) static char out[80];
     if (!Mutated("whereis_house_names_off")) {
         for (const HouseName &h : Houses()) {
             if (h.id == room && !h.name.empty()) {
@@ -588,7 +588,7 @@ void DrawWhereIs() {
             DrawPartyRows(44.0f); // (under the join notice's line at the top left)
         }
         // (the test's: each change of whether this copy's town rows are drawn, and why not)
-        if (static std::string said = "?"; town && TestEnv("DC_COOP_TEST_PARTYHUD") != nullptr && said != (shown ? std::string("drawn") : std::string(why))) {
+        if (COOP_LOCAL_FN(log) static std::string said = "?"; town && TestEnv("DC_COOP_TEST_PARTYHUD") != nullptr && said != (shown ? std::string("drawn") : std::string(why))) {
             said = shown ? "drawn" : why;
             std::fprintf(stderr, "coop-partyhud: copy of p%d town rows %s%s at link tick %lld\n", coop::LinkPlayer().n(), shown ? "drawn" : "not drawn: ",
                          shown ? "" : why, NetplayLinkTick());
@@ -615,8 +615,8 @@ void DrawWhereIs() {
     constexpr float    kRight = 640.0f - 16.0f;
     constexpr float    kTop = 100.0f;
     constexpr float    kStep = 13.0f;
-    static std::string measured[kMaxPlayers];
-    static float       width[kMaxPlayers] = {};
+    COOP_LOCAL_FN(own) static std::string measured[kMaxPlayers];
+    COOP_LOCAL_FN(own) static float       width[kMaxPlayers] = {};
     std::string        said = "draws " + std::to_string(count) + " line(s) at the top right:";
 
     for (int i = 0; i < count; i++) {
@@ -783,7 +783,7 @@ void WhereIsFrame() {
 
     // What this copy holds for every other player, said when it changes (and the drawing, by DrawWhereIs).
     {
-        static std::string said = "\x01";
+        COOP_LOCAL_FN(log) static std::string said = "\x01";
         WhereLine          lines[kMaxPlayers];
         const int          n = WhereIsNow(lines, kMaxPlayers);
         const std::string  now = n == 0 ? std::string("nothing (") + (CoopWorldsPlayers() < 2       ? "single player)"
@@ -794,8 +794,8 @@ void WhereIsFrame() {
         // coop-lastseen: a list held unchanged past the stale time (DC_COOP_TEST_WHEREIS_STALE_MS, else 30 s), said once: a
         // player heard all that while still shows where it is, never "last seen" (w-whereis -Case split, A's long scene).
         static const int stale_ms = TestEnvInt("DC_COOP_TEST_WHEREIS_STALE_MS", 30000);
-        static auto      since = std::chrono::steady_clock::now();
-        static bool      held_said = false;
+        COOP_LOCAL_FN(log) static auto      since = std::chrono::steady_clock::now();
+        COOP_LOCAL_FN(log) static bool      held_said = false;
 
         if (now != said) {
             said = now;
@@ -810,7 +810,7 @@ void WhereIsFrame() {
         }
     }
 
-    static bool tabled = false;
+    COOP_LOCAL_FN(test) static bool tabled = false;
 
     if (std::strstr(test, "table") != nullptr && !tabled && NetplayStateFileLoaded()) {
         tabled = true;

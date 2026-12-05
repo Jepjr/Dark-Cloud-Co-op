@@ -418,7 +418,7 @@ std::uint16_t PlayerOneButtons() {
 // send and its notice back.
 void StepPlayerOne(bool playing) {
     SoundOwner sound(1); // coop-menuse
-    static std::uint16_t last = 0;
+    COOP_LOCAL_FN(log) static std::uint16_t last = 0;
     std::uint16_t        buttons = PlayerOneButtons();
     std::uint16_t        pressed = buttons & ~last;
 
@@ -1105,7 +1105,7 @@ int SessionPlayers(int out[kMaxPlayers]) {
         }
     }
     // (said as it changes, the rows' numbers: every copy's list of the players in the game)
-    static std::string said;
+    COOP_LOCAL_FN(log) static std::string said;
     std::string        line;
 
     COOP_TEST_TRACE_RESET(said, std::string());
@@ -1528,7 +1528,7 @@ std::string SharedLine() {
 // "P2 has P1's inventory when P1 isn't in the area".
 void BagScreenTrace() {
     static const bool  on = TestEnvOn("DC_COOP_BAGTRACE");
-    static std::string last;
+    COOP_LOCAL_FN(log) static std::string last;
 
     if (!on || MenuItemPackPt == nullptr) {
         return;
@@ -1573,14 +1573,14 @@ bool CursorOnSharedItem() {
 bool BagScreenHelp(ClsMes &mes, int retail_id) {
     // An id no message file of the game's uses, so the window remakes retail's text when another page shows.
     constexpr int       kHelpId = 0x7EB5;
-    static dc::text::GameTextFile file;
-    static std::string  made;
-    static bool         made_key = false;
-    static int          made_full = 0;
-    static int          full_frames = 0;
+    COOP_LOCAL_FN(own) static dc::text::GameTextFile file;
+    COOP_LOCAL_FN(own) static std::string  made;
+    COOP_LOCAL_FN(own) static bool         made_key = false;
+    COOP_LOCAL_FN(own) static int          made_full = 0;
+    COOP_LOCAL_FN(own) static int          full_frames = 0;
     constexpr int       kFullFrames = 180; // (3 s at most: a menu shut and opened again on that cell does not say it again)
-    static int          made_to = 0;
-    static std::string  made_shared;
+    COOP_LOCAL_FN(own) static int          made_to = 0;
+    COOP_LOCAL_FN(own) static std::string  made_shared;
     // (coop-warmconvert, WS7: said again at each job on a warm pair, as a fresh copy says it; trace_once_kept twin: kept)
     COOP_TEST_TRACE_RESET(made, std::string());
 
@@ -1593,7 +1593,7 @@ bool BagScreenHelp(ClsMes &mes, int retail_id) {
     // coop-sendtarget: the send list in this window: "Send <item> to:" and a row per other player by profile name, a full bag's
     // row greyed (the game's grey), retail's hand at the cursor's row (ClsMes cursor_row; the draw marks the rows under the first
     // as its choices, so the head line stays lit). The rows indented as retail's choice rows sit clear of the hand.
-    static bool made_list = false;
+    COOP_LOCAL_FN(own) static bool made_list = false;
 
     COOP_TEST_TRACE_RESET(made_list, false);
     if (g_list.open) {
@@ -1645,7 +1645,7 @@ bool BagScreenHelp(ClsMes &mes, int retail_id) {
         made_to = 0;
     }
 
-    static bool on_key = false;
+    COOP_LOCAL_FN(log) static bool on_key = false;
 
     COOP_TEST_TRACE_RESET(on_key, false);
     if (CursorOnSharedItem() != on_key) {
@@ -1691,7 +1691,7 @@ bool BagScreenHelp(ClsMes &mes, int retail_id) {
     short *retail = mes.buff != nullptr ? mes.GetTextLineDataTop(retail_id) : nullptr;
 
     if (retail == nullptr) {
-        static bool logged = false;
+        COOP_LOCAL_FN(log) static bool logged = false;
         COOP_TEST_TRACE_RESET(logged, false);
         if (!logged) {
             logged = true;
@@ -1779,7 +1779,7 @@ const ITEM_PACK &ShownRing() {
 }
 
 void BagScreenSharedDraw() {
-    static std::string last = "-";
+    COOP_LOCAL_FN(log) static std::string last = "-";
 
     COOP_TEST_TRACE_RESET(last, std::string("-")); // (said again on a warm pair's next job: warm-repeat p1bagback after p1attach)
     if (!Enabled() || MenuItemPackPt == nullptr || Mutated("sharedbox")) {
@@ -1896,7 +1896,7 @@ void InventoryTestSeed() {
     // coop-rodring test hook DC_COOP_TEST_GIVE=ITEM: the story gives the party ITEM here, once, as an event's give does
     // (EdGetItem: GetItem on the save's status), on every copy alike; then where the keys are.
     if (static const int give = TestEnvInt("DC_COOP_TEST_GIVE", 0); give > 0 && SaveData != nullptr) {
-        static bool given = false;
+        COOP_LOCAL_FN(test) static bool given = false;
 
         if (!given) {
             given = true;
@@ -2204,8 +2204,8 @@ bool CellCopySheetsLoaded() {
 // dunmenu5.pak's btlmenu.img holds one too, so its HUD hung on whether a player was down). Now the refill loads itemlst.img itself into 0x28, as a floor's
 // start does (texture state only, at most once a second while it will not load). DC_COOP_MUTATE=cellsheets_wait (twin): it waits, as before.
 void ItemSheetsBack() {
-    static std::vector<u_long128> file;
-    static int                    wait = 0;
+    COOP_LOCAL_FN(own) static std::vector<u_long128> file;
+    COOP_LOCAL_FN(own) static int                    wait = 0;
 
     if (wait > 0) {
         wait--;
@@ -2234,7 +2234,7 @@ ITEM_PACK *CoopTopSlots(ITEM_PACK *players, int *selected) {
 
     // coop-crash2 test hook (DC_COOP_TEST_CELLS_AGAIN=1, t-triangle-menu -Case cellsagain): the refill armed on the first floor draw,
     // as a join's state set arms it (CoopHudIconsAgain), without the join.
-    if (static bool armed = false; !armed && TestEnvOn("DC_COOP_TEST_CELLS_AGAIN")) {
+    if (COOP_LOCAL_FN(test) static bool armed = false; !armed && TestEnvOn("DC_COOP_TEST_CELLS_AGAIN")) {
         armed = true;
         g_icons_again = true;
         std::fprintf(stderr, "coop: test: the HUD's cell refill armed\n");
@@ -2371,7 +2371,7 @@ bool DransCheatOn() {
     // (a feather on one copy only is a desync). Never the copy's own file. DC_COOP_MUTATE=dranscheat_own (twin): the own file's.
     const bool agreed = dc::platform::ConfigGet().debug_mode;
     const bool on = Mutated("dranscheat_own") && g_cheat_own_debug >= 0 ? g_cheat_own_debug != 0 : agreed;
-    static bool said = false;
+    COOP_LOCAL_FN(log) static bool said = false;
 
     if (on && !said) {
         said = true;
@@ -2459,7 +2459,7 @@ void BagSizeStep() {
 
 void InventoryStep(bool playing) {
     g_ticks++;
-    if (static bool slotted = false; !slotted && NetplayStateFileLoaded() && !NetplayStateLoadPending() && UserStatus != nullptr) {
+    if (COOP_LOCAL_FN(test) static bool slotted = false; !slotted && NetplayStateFileLoaded() && !NetplayStateLoadPending() && UserStatus != nullptr) {
         slotted = true;
         InventoryTestSeatSlot(2); // (coop-foldbags test hook: player 2's own quick slot, DC_COOP_TEST_SEAT_SLOT=2)
     }
@@ -3130,7 +3130,7 @@ void BagSizeTestTick() {
     static const char *profiles = TestEnv("DC_COOP_BAGPROFILES");
     static const char *report = TestEnv("DC_COOP_BAGREPORT");
     static const char *load = TestEnv("DC_COOP_BAGLOAD");
-    static std::set<std::string> fired;
+    COOP_LOCAL_FN(test) static std::set<std::string> fired;
 
     if (up == nullptr && profiles == nullptr && report == nullptr && load == nullptr && TestEnv("DC_COOP_BAGGIVE") == nullptr && TestEnv("DC_COOP_STOCKGIVE") == nullptr && TestEnv("DC_COOP_AUTOSAVE_AT") == nullptr &&
         TestEnv("DC_COOP_BAGHOLD") == nullptr) {
@@ -3432,7 +3432,7 @@ bool ProfileBagsJoinWords(int player, const std::string &name, std::vector<std::
 
 namespace {
 JoinWords &JoinWordsOf(int p) {
-    static JoinWords heap[kMaxPlayers] = {}; // (the twin's: outside the state set)
+    COOP_LOCAL_FN(test) static JoinWords heap[kMaxPlayers] = {}; // (the twin's: outside the state set)
     static const bool off = Mutated("join_words_heap");
 
     return off ? heap[p] : g_join_words[p];
@@ -3499,8 +3499,8 @@ void ProfileBagsJoinWordsEnd(int player, int words, bool host) {
 void OverflowTestTick() {
     static const bool desync = TestEnvInt("DC_COOP_TEST_OVERFLOW_DESYNC", 0) != 0;
     static const bool save = TestEnvInt("DC_COOP_TEST_OVERFLOW_SAVE", 0) != 0;
-    static bool       done = false;
-    static long long  said = -1;
+    COOP_LOCAL_FN(test) static bool       done = false;
+    COOP_LOCAL_FN(test) static long long  said = -1;
     const int         joiner = TestJoinerPlayer(); // ("her": the run's joiner, player 2 or the seat swap's)
     P2Bag            &her = BagOf(joiner);
     const int         at = her.pack.num;
@@ -3594,7 +3594,7 @@ void ProfileBagsSay(const char *why) {
     // coop-worldkeys test hook DC_COOP_TEST_RING_GET=ITEM (l-lobby -Case keyring): the game gives the party ITEM here, as a
     // floor's pickup does (CDngStatusData::GetItem), once; then where the keys are.
     static const int get = TestEnvInt("DC_COOP_TEST_RING_GET", 0);
-    static bool      got = false;
+    COOP_LOCAL_FN(test) static bool      got = false;
 
     if (get > 0 && !got && status != nullptr) {
         CDngStatusData *dng = (CDngStatusData *) SaveData->GetDngStatus();
@@ -3648,7 +3648,7 @@ void RingSay(const char *why) {
 // keys now (after the resync's state): ..." on every copy. DC_COOP_MUTATE=ring_not_carried (twin): the state's ring is not
 // taken (this copy's own is put back), as a resync that left the ring out.
 void RingStateTake(bool before) {
-    static ITEM_PACK kept;
+    COOP_LOCAL_FN(test) static ITEM_PACK kept;
     static const int seed = TestEnvInt("DC_COOP_TEST_RING_SEED", 0);
 
     if (before) {
@@ -3700,7 +3700,7 @@ void RingAdoptAll(CUserStatus *status, bool before_bags) {
 void RingAfterLoad() {
     CUserStatus     *status = SaveData != nullptr ? (CUserStatus *) SaveData->GetDngStatus() : nullptr;
     static const int seed = TestEnvInt("DC_COOP_TEST_RING_SEED", 0);
-    static bool      seeded = false;
+    COOP_LOCAL_FN(test) static bool      seeded = false;
 
     if (status != nullptr && seed > 0 && !seeded) {
         seeded = true;
@@ -4149,8 +4149,8 @@ namespace coop {
 
 void SlotTrace() {
     static const bool on = TestEnv("DC_COOP_SLOTTRACE") != nullptr;
-    static int        was[2] = {-1, -1};
-    static int        ticks = 0;
+    COOP_LOCAL_FN(log) static int        was[2] = {-1, -1};
+    COOP_LOCAL_FN(log) static int        ticks = 0;
 
     if (!on) {
         return;
@@ -4859,7 +4859,7 @@ void FishPut(int owner) {
 // more (netplay links two; the rules are written for any number): each case's records before and after, said.
 void FishPoolsMathSelfTest() {
     COOP_TEST_SWITCH(bool, on, TestEnvOn("DC_COOP_TEST_FISH_POOLS_MATH"));
-    static int done = -1;
+    COOP_LOCAL_FN(test) static int done = -1;
 
     if (!on || done == TestJobGeneration()) {
         return;
@@ -4995,7 +4995,7 @@ COOP_LOCAL(g_buy, "(this copy's own menu's: never in the state set)");
 void FishBuyQueue() {
     // (test hook DC_COOP_TEST_FISH_BUY_HOLD=N: the claim held N steps on its way, as a slow link would, so two are out at once)
     COOP_TEST_SWITCH(int, hold, TestEnvInt("DC_COOP_TEST_FISH_BUY_HOLD", 0));
-    static int held = 0;
+    COOP_LOCAL_FN(test) static int held = 0;
 
     if (!g_buy.due || (hold > 0 && ++held <= hold)) {
         return;
@@ -5016,7 +5016,7 @@ void FishBuyQueue() {
 // the town's step (outside every player's event: the game's pack is player 1's, the other bag player 2's).
 void FishBaitTrace() {
     COOP_TEST_SWITCH(int, item, TestEnvInt("DC_COOP_TEST_FISH_BAIT", -1));
-    static int said[2] = {-1, -1};
+    COOP_LOCAL_FN(log) static int said[2] = {-1, -1};
 
     if (item < 0 || SaveData == nullptr) {
         return;
@@ -5038,7 +5038,7 @@ void FishBaitTrace() {
 
 void FishPoolsTrace() {
     COOP_TEST_SWITCH(bool, on, TestEnvOn("DC_COOP_TEST_FISH_TRACE_POOLS"));
-    static std::int32_t said[kMaxPlayers] = {-1, -1, -1, -1, -1, -1};
+    COOP_LOCAL_FN(log) static std::int32_t said[kMaxPlayers] = {-1, -1, -1, -1, -1, -1};
 
     if (!on) {
         return;
@@ -5058,7 +5058,7 @@ void FishPoolsTrace() {
 // Test hook (DC_COOP_TEST_FISH_POOLS=P1/P2/...): each player's own points, set once the state is loaded (every copy alike).
 void FishPoolsSeed() {
     COOP_TEST_SWITCH(const char *, spec, TestEnv("DC_COOP_TEST_FISH_POOLS"));
-    static int done = -1;
+    COOP_LOCAL_FN(test) static int done = -1;
 
     if (spec == nullptr || done == TestJobGeneration() || (TestEnv("DC_STATE_LOAD_AT") != nullptr && !NetplayStateFileLoaded())) {
         return;
@@ -5095,8 +5095,8 @@ bool FishLogColumnsOn() {
 void FishLogNamesDraw(int board_x, int board_y, int alpha, int top, int cursor) {
     using namespace fishlog;
     constexpr int             kFishNameShown = 10; // (the one cut length)
-    static dc::text::GameText names[5], fish[5];
-    static std::string        said;
+    COOP_LOCAL_FN(own) static dc::text::GameText names[5], fish[5];
+    COOP_LOCAL_FN(log) static std::string        said;
     static const bool         test = TestEnvOn("DC_COOP_TEST_FISHLOG");
     std::string               now, rects;
 
@@ -5719,7 +5719,7 @@ std::string FileText(const fs::path &path) {
 } // namespace
 
 void Save6SelfTest(const char *directory) {
-    static bool done = false;
+    COOP_LOCAL_FN(test) static bool done = false;
 
     if (directory == nullptr || done || SaveData == nullptr) {
         return;

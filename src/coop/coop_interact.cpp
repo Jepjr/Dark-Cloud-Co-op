@@ -2055,7 +2055,7 @@ COOP_LOCAL(g_shut_lid, "this copy's drawing: what it drew and how (presentation)
 void PartnerBoxDrawBegin() {
     // coop-six6 test hook (DC_COOP_TEST_GLOWS=1): every 30 floor draws, whose opening glows the last frame drew on this copy (draw only).
     if (static const bool glows = TestEnvOn("DC_COOP_TEST_GLOWS"); glows) {
-        static int draws = 0;
+        COOP_LOCAL_FN(log) static int draws = 0;
 
         if (++draws % 30 == 0) {
             char line[64] = "";
@@ -2124,7 +2124,7 @@ void PartnerBoxDrawEnd() {
 // stands, all but the one he opens (the opening box's frame stands on it), that one left out for the draw only.
 // DC_COOP_MUTATE=hisbox_hides (twin): every box left out on her screen, as before.
 void HisPresentationBoxesDraw(const float *centre) {
-    static int said = 0; // the presentation said for (1 small, 2 big), 0 none
+    COOP_LOCAL_FN(log) static int said = 0; // the presentation said for (1 small, 2 big), 0 none
     // (coop-warmconvert, WS7: said again at each job on a warm pair, as a fresh copy says it; trace_once_kept twin: kept)
     COOP_TEST_TRACE_RESET(said, 0);
 
@@ -2461,7 +2461,7 @@ void AtlaFlyToOpener(CCharacter *fx, int opener) {
         float   by[3] = {};
         float   left[3] = {};
     };
-    static Carried carried[2][kAtlaFlyGroups];
+    COOP_LOCAL_FN(own) static Carried carried[2][kAtlaFlyGroups];
     Carried       *mine = fx == &shortAtraEffect ? carried[0] : carried[1];
 
     const float time = fx->motion_type.state.time;
@@ -2847,7 +2847,7 @@ void PickUp() {
     // player 1's reach, so only that player can take them. It waits for that player's own body step: since the one body
     // step, the first body to run PickUp is player 2's, whoever the row is about. (Twin: DC_COOP_MUTATE=drop_first_body.)
     static const int drop = TestEnvInt("DC_COOP_DROP", 0);
-    static bool      dropped = false;
+    COOP_LOCAL_FN(test) static bool      dropped = false;
 
     // (coop-six: not before a state file is put back, which takes the floor's items back to its own)
     if (drop != 0 && !dropped && (drop == picker || Mutated("drop_first_body")) && !NetplayStateLoadPending()) {
@@ -5157,8 +5157,8 @@ int DoorExtQuiet(RS_STACKDATA *, int) {
 // coop-choosing: a door's item use again at once and quietly (no sound, message or wait, nothing taken), all its steps in this tick:
 // the back half's unlock on a floor built again (UraOpenTick). False when its script does not end.
 bool ShowDoorUsed(int slot, int item) {
-    static DoorRun quiet;
-    static int (*exts_used[kDoorExts])(RS_STACKDATA *, int) = {};
+    COOP_LOCAL_FN(cache) static DoorRun quiet;
+    COOP_LOCAL_FN(cache) static int (*exts_used[kDoorExts])(RS_STACKDATA *, int) = {};
     const RS_PROG_HEADER *prog = DoorProg();
     const int             exts = std::min(EdEventScript.ext_func_num, kDoorExts);
 
@@ -5203,8 +5203,8 @@ bool ShowDoorUsed(int slot, int item) {
 }
 
 bool ShowGateOpen(int slot) {
-    static DoorRun quiet;
-    static int (*exts_quiet[kDoorExts])(RS_STACKDATA *, int) = {};
+    COOP_LOCAL_FN(cache) static DoorRun quiet;
+    COOP_LOCAL_FN(cache) static int (*exts_quiet[kDoorExts])(RS_STACKDATA *, int) = {};
     CDungeonEventData    &lock = NowEventMan->event[slot];
     const RS_PROG_HEADER *prog = DoorProg();
     const int             exts = std::min(EdEventScript.ext_func_num, kDoorExts);
@@ -5698,7 +5698,7 @@ void BoneDoorTest() {
         return;
     }
 
-    static int         floor_said = -1;
+    COOP_LOCAL_FN(test) static int         floor_said = -1;
     // (coop-warmconvert, WS7: said again at each job on a warm pair, as a fresh copy says it; trace_once_kept twin: once)
     COOP_TEST_TRACE_RESET(floor_said, -1);
     const int          floor_now = selectMapNo * 256 + (int) UserStatus->cur_floor;
@@ -5732,8 +5732,8 @@ void BoneDoorTest() {
     // (coop-p12sweep3: DC_COOP_BONEDOOR_AWAY_BY=P, the player who leaves, any 1-6; by default the pair's other one, as before)
     // (coop-seat3r2: by default the two-copy test's other player, 1 or the joiner at its seat: the pair's other named "player 0" at --seat 3)
     static const int  away_by = TestEnvPlayer("DC_COOP_BONEDOOR_AWAY_BY", who_env == 1 ? TestJoinerPlayer() : 1);
-    static long long  local = -1;
-    static bool       away_sent = false;
+    COOP_LOCAL_FN(test) static long long  local = -1;
+    COOP_LOCAL_FN(test) static bool       away_sent = false;
 
     if (away && !away_sent && clock == 20 && !CoopWorldsApart()) {
         away_sent = true;
@@ -5784,7 +5784,7 @@ void BoneDoorTest() {
     const int key = lock ? (int) NowDngMap->gate_key_no : item;
 
     // (coop-choosing: -WHO's steps once a run: a merge or a floor come back to starts the press clock again)
-    static bool who_done = false;
+    COOP_LOCAL_FN(test) static bool who_done = false;
 
     // (coop-choosing -Away: apart, the user's copy plays its own player as the game's: its body and its picker are player 1's)
     const bool own_game = away && CoopWorldsApart() && coop::OwnPlayer().n() == who_env;
@@ -5793,7 +5793,7 @@ void BoneDoorTest() {
     // (coop-choosing -Away: the item into the ring at press clock 10, before the split at 20, on both linked copies alike. Put in on
     // the user's copy alone after the split, it bypassed the live slot sync (a ring changed apart is the sync's to tell): the
     // rings differed and the merge after parted the copies, "sync: key ring 0 changed here" on the OUT OF SYNC tick.)
-    static bool seeded = false;
+    COOP_LOCAL_FN(test) static bool seeded = false;
 
     // coop-xiaogap2 (tests/test_gapscene.py, a rejoin mid-jump): DC_COOP_BONEDOOR_ONCE=1: the key goes into the ring only when the ring
     // does not hold it yet, read from the ring itself (the world's, alike on every copy) and not from this copy's latch: a joiner's
@@ -5867,7 +5867,7 @@ void BoneDoorTest() {
     static const bool put_only = TestEnvOn("DC_COOP_BONEDOOR_PUT_ONLY");
     // coop-xiaogap (x-xiao-gap, the gap gate): DC_COOP_BONEDOOR_FLAG=F:V: at T game flag F set to V on every copy (18: Xiao joined).
     if (static const char *const flag_spec = TestEnv("DC_COOP_BONEDOOR_FLAG"); flag_spec != nullptr && clock == at && SaveData != nullptr) {
-        static bool flag_done = false;
+        COOP_LOCAL_FN(test) static bool flag_done = false;
 
         if (!flag_done) {
             flag_done = true;
@@ -5908,7 +5908,7 @@ void BoneDoorTest() {
         // starts it (the game's own script start: this copy plays alone, so retail's question), and Cross on the game's pad every 40
         // ticks after (its question's Yes) till it is in the back half.
         static const int later = TestEnvInt("DC_COOP_BONEDOOR_LATER", -1);
-        static int       later_ticks = -1;
+        COOP_LOCAL_FN(test) static int       later_ticks = -1;
 
         // coop-choosing (x-back-half -Joiner): DC_COOP_BONEDOOR_REJOIN=N: on the other player's copy, N ticks after its no, it leaves
         // for the dungeon's floor menu (its pick, DC_WORLDS_TEST_PICKER_FLOOR, brings it onto the floor again: a fresh build, as a
@@ -5918,7 +5918,7 @@ void BoneDoorTest() {
         // the user put on the back half's own door and using it as its Cross does (UraDoorStart: the question beside the game), its
         // question answered yes 40 ticks later: the user goes out of the back half alone.
         static const int leave = TestEnvInt("DC_COOP_BONEDOOR_LEAVE", -1);
-        static int       leave_ticks = -1;
+        COOP_LOCAL_FN(test) static int       leave_ticks = -1;
 
         if (leave >= 0 && CoopWorldsTogether() && BtUraDongeon != 0 && UserStatus != nullptr) {
             leave_ticks++;
@@ -5953,7 +5953,7 @@ void BoneDoorTest() {
         }
         if (later >= 0 && coop::OwnPlayer().n() != who && CoopWorldsApart() && UserStatus != nullptr) {
             later_ticks = BtUraDongeon != 0 ? -2 : later_ticks == -2 ? -2 : later_ticks + 1;
-            static bool later_done = false;
+            COOP_LOCAL_FN(test) static bool later_done = false;
 
             if (later_ticks >= later && !later_done && CoopPlainPlay() && BtEventMode == 0) {
                 later_done = true;
@@ -5985,7 +5985,7 @@ void BoneDoorTest() {
                 g_bonedoor_buttons = kInputCross;
             }
             // (its use did not take it in: still in the front 1500 ticks on, said once: a twin's end)
-            static bool still_said = false;
+            COOP_LOCAL_FN(test) static bool still_said = false;
 
             if (later_done && !still_said && later_ticks == later + 1500 && BtUraDongeon == 0) {
                 still_said = true;
@@ -6000,8 +6000,8 @@ void BoneDoorTest() {
         static const int back = TestEnvInt("DC_COOP_BONEDOOR_BACK", -1);
 
         if (back >= 0 && coop::OwnPlayer().n() == who && CoopWorldsApart() && UserStatus != nullptr) {
-            static int  back_ticks = -1;
-            static bool back_done = false;
+            COOP_LOCAL_FN(test) static int  back_ticks = -1;
+            COOP_LOCAL_FN(test) static bool back_done = false;
             const bool  plays_back = BtUraDongeon != 0 && CoopPlainPlay() && BtEventMode == 0;
 
             g_bonedoor_buttons = 0;
@@ -6084,7 +6084,7 @@ void BoneDoorTest() {
         }
 
         if (clock == at + 5 || clock == at + 40 || clock == at + 80 || clock == at + 120 || clock == at + 200) {
-            static char path[512];
+            COOP_LOCAL_FN(test) static char path[512];
 
             std::snprintf(path, sizeof path, "%s/p%d-%lld.png", join, coop::LinkPlayer().n(), (long long) clock);
             NetplayTestShot(path);
@@ -6101,7 +6101,7 @@ void BoneDoorTest() {
         held += SharedRing().item[i] == key ? 1 : 0;
     }
 
-    static std::string last;
+    COOP_LOCAL_FN(test) static std::string last;
     // (coop-warmconvert, WS7: said again at each job on a warm pair, as a fresh copy says it; trace_once_kept twin: kept)
     COOP_TEST_TRACE_RESET(last, std::string());
     char               line[200];
@@ -6132,7 +6132,7 @@ void KeyDoorTick() {
     // coop-pt1111b (item 20, DC_COOP_DEBUG): the town's mode (the town loop's own static) on each floor's first tick: the way in from
     // the town is its entrance event, and nothing on a floor sets it again (the rows' line; x-dungeon-message -TownMode puts it).
     if (static const bool debug = CoopDebug(); debug && UserStatus != nullptr) {
-        static int floor_was = -1000, map_was = -1000;
+        COOP_LOCAL_FN(log) static int floor_was = -1000, map_was = -1000;
 
         if (UserStatus->cur_floor != floor_was || selectMapNo != map_was) {
             floor_was = UserStatus->cur_floor;
@@ -6501,9 +6501,9 @@ bool StepKeyPickFor(int player, const InputPadState &pad) {
 
     // (x-skel-door's key cases, DC_COOP_BONEDOOR: what the user's game input did in the 30 ticks after the close)
     static const bool traced = TestEnvInt("DC_COOP_BONEDOOR", -1) >= 0;
-    static int        watch[kMaxPlayers] = {};
-    static int        acted[kMaxPlayers] = {};
-    static int        presses = 0; // (her combat input's new presses at the close)
+    COOP_LOCAL_FN(log) static int        watch[kMaxPlayers] = {};
+    COOP_LOCAL_FN(log) static int        acted[kMaxPlayers] = {};
+    COOP_LOCAL_FN(log) static int        presses = 0; // (her combat input's new presses at the close)
 
     if (was_open && !pick.open) {
         pick.held_after = pad.buttons;
@@ -6705,11 +6705,11 @@ void LogFloorGateKey() {
 // the question finds P in it.
 void ItemSceneTest() {
     static const char *const spec = TestEnv("DC_COOP_TEST_ITEM_SCENE");
-    static int               done = 0;
-    static int               user = 0;
-    static int               wanted = -1;
-    static int               ticks = 0;
-    static bool              shared = false;
+    COOP_LOCAL_FN(test) static int               done = 0;
+    COOP_LOCAL_FN(test) static int               user = 0;
+    COOP_LOCAL_FN(test) static int               wanted = -1;
+    COOP_LOCAL_FN(test) static int               ticks = 0;
+    COOP_LOCAL_FN(test) static bool              shared = false;
 
     if (spec == nullptr || mode != GAME_MODE_DUNGEON || UserStatus == nullptr || NowEventMan == nullptr) {
         return;
@@ -6974,7 +6974,7 @@ bool MarkGateOpen(int dungeon, int floor) {
 
 void GateOpenTick() {
     // coop-gateflow (DC_COOP_DEBUG): once a floor build, what this tick sees, for x-gate-flow.
-    if (static int said = -1; CoopDebug() && mode == 3 /* GAME_MODE_DUNGEON */ && said != NetplayFloorBuilds() && UserStatus != nullptr) {
+    if (COOP_LOCAL_FN(log) static int said = -1; CoopDebug() && mode == 3 /* GAME_MODE_DUNGEON */ && said != NetplayFloorBuilds() && UserStatus != nullptr) {
         said = NetplayFloorBuilds();
         std::fprintf(stderr, "coop-debug: gate open: watching build %d, here floor %d, role %d, dungeon %d floor %d\n", said, CoopWorldsHereFloor(),
                      coop::OwnPlayer().n(), selectMapNo, (int) UserStatus->cur_floor);
@@ -7012,7 +7012,7 @@ void GateOpenTick() {
     // on any copy, its place in the worlds aside) has its doors put open too, once a build (the floor's own opening leaves
     // them so already; again is the same). Not while a lock's script opens them. DC_COOP_MUTATE=gateshut (twin): the doors
     // stay as built, shut.
-    static int shown_build = -1;
+    COOP_LOCAL_FN(cache) static int shown_build = -1;
     // coop-warmreset (WS7): again at a warm pair's job (its fixture on the same build left the doors as the state set has them);
     // DC_COOP_MUTATE=job_gate_kept (twin): not, as before.
     COOP_TEST_JOB_RESET(shown_build, -1, "job_gate_kept");
@@ -7033,7 +7033,7 @@ void GateOpenTick() {
 
     // The floor whose lock this copy saw locked: only its opening counts, not the old floor's slots still there for a
     // moment after the way out moved cur_floor on (they would mark the next floor).
-    static int armed = -1;
+    COOP_LOCAL_FN(cache) static int armed = -1;
 
     if (lock->switch_on != 0) {
         armed = dungeon * 256 + floor;
@@ -7073,7 +7073,7 @@ unsigned char *OpenGatesBytes(std::size_t *size) {
 
 void SeatStealTest() {
     static const int seat = TestEnvInt("DC_COOP_TEST_SEAT_STEAL", 0);
-    static bool      done = false;
+    COOP_LOCAL_FN(test) static bool      done = false;
 
     if (seat != coop::BodyPlayerNo().n() || done || CurBody().chara == nullptr || !CurBody().visible || NetplayStateLoadPending() || !NetplayStateFileLoaded() ||
         !CoopPlainPlay() || NetplayLinkTick() < 120) {
@@ -7093,7 +7093,7 @@ void SeatStealTest() {
 
 void SeatGateKeyTest() {
     static const int seat = TestEnvInt("DC_COOP_TEST_SEAT_GATEKEY", 0);
-    static bool      done = false;
+    COOP_LOCAL_FN(test) static bool      done = false;
 
     if (seat != coop::BodyPlayerNo().n() || done || NowDngMap == nullptr || NowEventMan == nullptr || RandomItem == nullptr || CurBody().chara == nullptr ||
         NetplayStateLoadPending() || !NetplayStateFileLoaded() || !CoopPlainPlay()) {
@@ -7127,14 +7127,14 @@ void SeatGateKeyTest() {
 // (warm-repeat-selftest -Group convert -CoopTwin keydoor_job_kept -Only keydoor): kept from the job before, as before.
 void KeyDoorTest() {
     COOP_TEST_SWITCH(bool, on, TestEnv("DC_COOP_KEYDOOR") != nullptr);
-    static int ticks = 0;
-    static int hold = -2;
-    static int held = -2;
-    static bool p1_put = false;
-    static int  seen[96][2];
-    static int  bread = -1;
-    static int  open_for = 0;
-    static int  job = TestJobGeneration();
+    COOP_LOCAL_FN(test) static int ticks = 0;
+    COOP_LOCAL_FN(test) static int hold = -2;
+    COOP_LOCAL_FN(test) static int held = -2;
+    COOP_LOCAL_FN(test) static bool p1_put = false;
+    COOP_LOCAL_FN(test) static int  seen[96][2];
+    COOP_LOCAL_FN(test) static int  bread = -1;
+    COOP_LOCAL_FN(test) static int  open_for = 0;
+    COOP_LOCAL_FN(test) static int  job = TestJobGeneration();
 
     if (job != TestJobGeneration()) {
         job = TestJobGeneration();
@@ -7266,11 +7266,11 @@ void KeyDoorTest() {
 // apart A".
 void KeyRingTest(bool lines_only) {
     static const char *how = TestEnv("DC_COOP_KEYRING");
-    static int         ticks = 0;
-    static int         play = 0;
-    static int         step = 0; // 0 waiting, 1 picker open, 2 picked
-    static bool        dropped = false;
-    static std::string last;
+    COOP_LOCAL_FN(test) static int         ticks = 0;
+    COOP_LOCAL_FN(test) static int         play = 0;
+    COOP_LOCAL_FN(test) static int         step = 0; // 0 waiting, 1 picker open, 2 picked
+    COOP_LOCAL_FN(test) static bool        dropped = false;
+    COOP_LOCAL_FN(test) static std::string last;
 
     if (how == nullptr || NowDngMap == nullptr || NowEventMan == nullptr || UserStatus == nullptr || RandomItem == nullptr) {
         return;
@@ -7329,8 +7329,8 @@ void KeyRingTest(bool lines_only) {
 
     play++;
 
-    static int drop_slot = -1;
-    static int drop_play = 0;
+    COOP_LOCAL_FN(test) static int drop_slot = -1;
+    COOP_LOCAL_FN(test) static int drop_play = 0;
 
     if (host && !dropped && play >= 300) {
         dropped = true;
@@ -7353,13 +7353,13 @@ void KeyRingTest(bool lines_only) {
 
     // Where the player stood before the lock: he goes back there after his pick, so the test's later Crosses (a joiner's
     // floor questions) do not take him through the opened gate.
-    static sceVu0FVECTOR stood;
+    COOP_LOCAL_FN(test) static sceVu0FVECTOR stood;
 
     const int use_at = kind == "drop" ? 1500 : kind == "try" ? 900 : host ? 600 : 300;
     // drop with DC_COOP_KEYRING_GO: the test's go file (made once the other copy has tried the key) stands in for the 1500,
     // looked for every 30 ticks.
     static const char *go = TestEnv("DC_COOP_KEYRING_GO");
-    static bool        gone = false;
+    COOP_LOCAL_FN(test) static bool        gone = false;
 
     if (kind == "drop" && go != nullptr && !gone && step == 0 && play % 30 == 0) {
         std::error_code missing;
@@ -7428,9 +7428,9 @@ CTexture *KeyWindowTexture(const char *name) {
 }
 
 bool LoadKeyWindow() {
-    static std::vector<u_long128> board;
-    static std::vector<u_long128> icons;
-    static int                    tries = 0; // failed loads (coop-keydoor: a join's apply drops the block, which loads again)
+    COOP_LOCAL_FN(own) static std::vector<u_long128> board;
+    COOP_LOCAL_FN(own) static std::vector<u_long128> icons;
+    COOP_LOCAL_FN(own) static int                    tries = 0; // failed loads (coop-keydoor: a join's apply drops the block, which loads again)
 
     if (KeyWindowTexture("eventmnu") != nullptr && KeyWindowTexture("itemicon") != nullptr) {
         return true;
@@ -7496,7 +7496,7 @@ bool DrawKeyWindow(const KeyPick &pick, int player, int local) {
     // not reproduced by a test): each picture's key in the port's registry should still be its own image; when it is not
     // (another image took the key, or none is there), a line says so, once per change, for the next playtest's log.
     for (CTexture *texture : {board, icons}) {
-        static unsigned said[2] = {};
+        COOP_LOCAL_FN(log) static unsigned said[2] = {};
         const int       which = texture == board ? 0 : 1;
         const unsigned  tbp = reinterpret_cast<const sceGsTex0 *>(&texture->tex0)->TBP0;
         const dc::render::PortTextureRef ref = dc::render::PortTextureFromCTexture(texture);
@@ -7609,7 +7609,7 @@ bool DrawKeyWindow(const KeyPick &pick, int player, int local) {
             int                       made = -1;
             alignas(64) unsigned char tex[0x100] = {};
         };
-        static Box  boxes[kMaxPlayers];
+        COOP_LOCAL_FN(own) static Box  boxes[kMaxPlayers];
         Box        &box = boxes[player - 1];
         const int   message = current.item > 0 ? current.item + 500 : 0;
         short      *messages = KeyWindowMessages();
@@ -7674,8 +7674,8 @@ bool DrawKeyWindow(const KeyPick &pick, int player, int local) {
         if (retail_draw) {
             // The items it lists, in the picker's order, a pack of whole rows of five (two at least, the board's view).
             // (coop-six6: per player 1-6: [2] here was written past by player 3's picker, on its own copy alone: a desync)
-            static dc::game::EventItemDraw draws[kMaxPlayers];
-            static ITEM_PACK               packs[kMaxPlayers];
+            COOP_LOCAL_FN(own) static dc::game::EventItemDraw draws[kMaxPlayers];
+            COOP_LOCAL_FN(own) static ITEM_PACK               packs[kMaxPlayers];
             ITEM_PACK                     &pack = packs[player - 1];
             dc::game::EventItemDraw       &draw = draws[player - 1];
 
@@ -7702,7 +7702,7 @@ bool DrawKeyWindow(const KeyPick &pick, int player, int local) {
     setbilinear(1);
 
     // With DC_COOP_DEBUG, once a second while open: where it is (640x480), for the test's frame check.
-    static std::array<int, 2> ticks{};
+    COOP_LOCAL_FN(log) static std::array<int, 2> ticks{};
     // (coop-warmreset, WS7: put back at each warm-pair job as a fresh copy has it; trace_once_kept twin: kept)
     COOP_TEST_TRACE_RESET(ticks, (std::array<int, 2>{}));
 
@@ -7718,7 +7718,7 @@ void DrawOneKeyPick(int player) {
     const KeyPick &g_pick = g_picks[player - 1];
     const int      local = coop::LinkPlayer().n();
 
-    static bool said[kMaxPlayers] = {};
+    COOP_LOCAL_FN(log) static bool said[kMaxPlayers] = {};
 
     if (!g_pick.open) {
         said[player - 1] = false;
@@ -7908,7 +7908,7 @@ void DrawPartnerMarkAt(CFrame *mark, const float *at, bool drawn, int player) {
     const bool  seat = slot >= 2; // (coop-six6: players 3-6's marks keep their own log window, their own line)
     int        &frames = seat ? g_seat_mark_frames[slot] : g_mark_frames;
     int        &shown = seat ? g_seat_mark_shown[slot] : g_mark_shown;
-    static int screen_at[kMaxPlayers][2] = {}; // (coop-seat3r2: each player's own; one pair of numbers for all before)
+    COOP_LOCAL_FN(log) static int screen_at[kMaxPlayers][2] = {}; // (coop-seat3r2: each player's own; one pair of numbers for all before)
 
     if (drawn && mark != nullptr && InteractMarkShown("partner")) { // (coop-gapmark: none in this copy's player's own scene)
         float point[4] = {at[0], at[1], at[2], 1.0f};
@@ -8188,7 +8188,7 @@ void NoteSwing(int player) {
 }
 
 const char *ReviveOfferTrace(int reviver, int downed) {
-    static char line[200];
+    COOP_LOCAL_FN(own) static char line[200];
     float       at[3] = {}, by[3] = {};
     const bool  has_at = RevivePlayerAt(downed, at), has_by = RevivePlayerAt(reviver, by);
 
@@ -8213,7 +8213,7 @@ bool BotOnFloor() {
 }
 
 void ReviveMarksDraw(CFrame *mark) {
-    static float bob = -PI_SHORT;
+    COOP_LOCAL_FN(own) static float bob = -PI_SHORT;
     COOP_TEST_JOB_RESET(bob, -PI_SHORT, "job_scratch_kept");
     const bool all = Mutated("revivemark_all");
     // Whose screen this is: linked, the copy's own player (apart, its world's); one copy alone (solo, couch) every player's.
@@ -8262,7 +8262,7 @@ void ReviveMarksDraw(CFrame *mark) {
         }
         // coop-revivemark (DC_COOP_TEST_REVIVEMARK_SHOT=<path>, a by-hand pixel check): the 30th frame it is drawn in, written out.
         static const char *shot = TestEnv("DC_COOP_TEST_REVIVEMARK_SHOT");
-        static int         shot_drawn = 0;
+        COOP_LOCAL_FN(test) static int         shot_drawn = 0;
         if (shot != nullptr && ++shot_drawn == 30) {
             NetplayTestShotRequest(shot);
             std::fprintf(stderr, "coop-revive: mark frame asked for %s, mark at (%d %d)\n", shot, g_revive_mark_screen[downed - 1][0], g_revive_mark_screen[downed - 1][1]);
@@ -8297,8 +8297,8 @@ static void DrawBodyMark(CFrame *mark, float &bob);
 
 void CoopDrawBodyMarks(CFrame *mark) {
     using namespace coop;
-    static float bob = -PI_SHORT;
-    static float seat_bob[kMaxPlayers] = {};
+    COOP_LOCAL_FN(own) static float bob = -PI_SHORT;
+    COOP_LOCAL_FN(own) static float seat_bob[kMaxPlayers] = {};
     COOP_TEST_JOB_RESET(bob, -PI_SHORT, "job_scratch_kept"); // (coop-warmreset, WS7: the mark's bob from its start each job)
 
     // (R3 S11: every body in its own scope, coop_core.cpp DrawEachBody; the pair partner's bob its own, each seat's by its slot)

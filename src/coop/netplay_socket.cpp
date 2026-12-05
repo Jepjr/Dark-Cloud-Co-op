@@ -569,7 +569,7 @@ bool NetSocketPeerSet(int peer) {
 }
 
 const char *NetSocketSenderText() {
-    static char text[40];
+    COOP_LOCAL_FN(own) static char text[40];
     if (g_from_steam != 0) {
         std::snprintf(text, sizeof text, "steam:%llu", (unsigned long long) g_from_steam);
     } else {
@@ -875,7 +875,7 @@ int NetSocketReceive(void *data, std::size_t size) {
         continue; // the STUN server's answer, not the other copy's
     }
     static const bool blocked = TestEnvInt("DC_NETPLAY_TEST_NAT_BLOCK", 0) != 0;
-    static bool said = false;
+    COOP_LOCAL_FN(log) static bool said = false;
     // coop-steamsplit (mp-nat -OldGuest): the block said as the socket is first read, not at its first datagram dropped: a
     // copy nobody punched (the old guest went by Steam at once) never said it, though its "router" was shut all along.
     if (blocked && !said) {
@@ -927,7 +927,7 @@ int NetSocketReceive(void *data, std::size_t size) {
         // coop-natonly: Steam carries the codes only (NetSocketSteamCodesOnly): anything else over it is dropped, so a
         // guest that came over Steam is never answered (no Hello back, no one-sided link).
         if (got > 0 && g_steam_codes_only) {
-            static bool said = false;
+            COOP_LOCAL_FN(log) static bool said = false;
 
             if (!said) {
                 said = true;
@@ -953,7 +953,7 @@ bool NetSocketValidAddress(const char *text) {
 }
 
 const char *NetSocketLocalAddress() {
-    static char text[24] = "";
+    COOP_LOCAL_FN(own) static char text[24] = "";
 
     if (text[0] != '\0') {
         return text;
@@ -1015,7 +1015,7 @@ void NetSocketPunch(const char *address, int port) {
     g_udp_sent++;
 }
 void NetSocketUdpCounts(long long &sent, long long &heard, const char *&last_from) {
-    static char text[24];
+    COOP_LOCAL_FN(own) static char text[24];
     const auto *bytes = (const unsigned char *) &g_udp_from.address;
 
     std::snprintf(text, sizeof text, "%u.%u.%u.%u:%u", bytes[0], bytes[1], bytes[2], bytes[3], (unsigned) NetOrder(g_udp_from.port));
@@ -1024,7 +1024,7 @@ void NetSocketUdpCounts(long long &sent, long long &heard, const char *&last_fro
     last_from = text;
 }
 void NetSocketUdpFresh(long long &fresh, const char *&from) {
-    static char text[24];
+    COOP_LOCAL_FN(own) static char text[24];
     const auto *bytes = (const unsigned char *) &g_udp_fresh_from.address;
 
     std::snprintf(text, sizeof text, "%u.%u.%u.%u:%u", bytes[0], bytes[1], bytes[2], bytes[3], (unsigned) NetOrder(g_udp_fresh_from.port));

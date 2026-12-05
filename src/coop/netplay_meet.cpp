@@ -279,7 +279,7 @@ namespace netplay_internal {
 // coop-sixstall, the last resort: a joiner's ticks say it plays with player 1, who plays without it, 10 s on end: it waits for pads that never come.
 // Its link is given up (apart, it links again), whatever brought it there. DC_NETPLAY_MUTATE=stranded_for_good (twin): it waits on.
 void MeetStranded(coop::PlayerNum player, std::uint8_t copies) {
-    static std::chrono::steady_clock::time_point since[coop::kMaxPlayers], last[coop::kMaxPlayers];
+    COOP_LOCAL_FN(own) static std::chrono::steady_clock::time_point since[coop::kMaxPlayers], last[coop::kMaxPlayers];
     const auto                                   now = std::chrono::steady_clock::now();
     auto                                        &from = since[player.slot()];
     const bool                                   stranded = (copies & CopyBit(coop::kHost)) != 0 && (MembersNowAndNext() & CopyBit(player)) == 0;
@@ -499,8 +499,8 @@ void MeetServe() {
 }
 
 void ThereWatch() {
-    static std::chrono::steady_clock::time_point last{};
-    static long long                             worst = 0, worst_at = 0, ticks = 0, rests = 0, after = -1;
+    COOP_LOCAL_FN(log) static std::chrono::steady_clock::time_point last{};
+    COOP_LOCAL_FN(log) static long long                             worst = 0, worst_at = 0, ticks = 0, rests = 0, after = -1;
     const auto                                   now = std::chrono::steady_clock::now();
     const bool                                   joining = g_link.up && ((g_catch.active && SendsState()) || StarJoinAny() || NetplayMeeting() != 0);
 
@@ -552,8 +552,8 @@ void NetplayMeet(coop::PlayerNum first, coop::PlayerNum arriver) {
         // (test_hubload's third arriving: player 2 never taken into the group of 3 and 4, 3 runs in 8: which of these holds it, said as it changes)
         const int        why = (kf < 0 || ka < 0 ? 1 : 0) | (g_meets[arriver.slot()].on ? 2 : 0) | (g_catch.active ? 4 : 0) |
                                (LoneMeetOf(first, other) != nullptr ? 8 : 0) | (LoneMeetOf(arriver, other) != nullptr ? 16 : 0);
-        static int       said = 0;
-        static std::uint8_t said_of = 0;
+        COOP_LOCAL_FN(log) static int       said = 0;
+        COOP_LOCAL_FN(log) static std::uint8_t said_of = 0;
 
         if (g_link.player.host() && (why != said || said_of != CopyBit(arriver))) {
             said = why;

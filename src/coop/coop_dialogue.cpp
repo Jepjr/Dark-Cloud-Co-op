@@ -92,7 +92,7 @@ bool Swap(const short *text, int member, std::vector<short> &out) {
 // Test hook (DC_COOP_DLGNAME_SCAN=1, with DC_COOP_DEBUG): the first time her dialogue reads a talk file, every line of
 // it that calls the player by name is logged as her copy would show it (the lines the test's room shows may not).
 void ScanFile(const short *file, int member) {
-    static const short *scanned[2] = {};
+    COOP_LOCAL_FN(log) static const short *scanned[2] = {};
     std::vector<short>  out;
 
     if (file == scanned[0] || file == scanned[1] || !CoopDebug() || !TestEnvOn("DC_COOP_DLGNAME_SCAN")) {
@@ -125,8 +125,8 @@ short *CoopDialogueLine(const ClsMes *mes, int line, short *text) {
     // room's talk file starts with the player's name code (the line otherwise as it is, so a talk runs as long), so a talk shows whose name
     // it uses; each change is logged with whose talk it is.
     static const bool force = TestEnvOn("DC_COOP_TEST_DLG_NAME");
-    static std::map<int, std::vector<short>> forced;
-    static std::map<int, std::string>        shown;
+    COOP_LOCAL_FN(cache) static std::map<int, std::vector<short>> forced;
+    COOP_LOCAL_FN(log) static std::map<int, std::string>        shown;
     const short                             *forced_text = nullptr;
 
     if (force && mes->buff == EditMes1.buff && mode == GAME_MODE_EDIT) {

@@ -180,7 +180,7 @@ void ApplyQuestion(int player, const NetCommand &command, std::int64_t tick) {
 }
 
 void QuestionHandlerOnce() {
-    static bool handler = false;
+    COOP_LOCAL_FN(own) static bool handler = false;
 
     if (!handler) {
         handler = true;
@@ -291,7 +291,7 @@ bool ChangePlayer(int chara, MemberWhy why = MemberWhy::kChange) {
     static const int         first[6] = {ITEM_WEAPON_DAGGER_BROKEN,     ITEM_WEAPON_WOODENSLINGSHOT_BROKEN, ITEM_WEAPON_MALLET_BROKEN,
                                          ITEM_WEAPON_GOLD_RING_BROKEN, ITEM_WEAPON_FIGHTING_STICK_BROKEN,  ITEM_WEAPON_MACHINE_GUN_BROKEN};
     constexpr size_t         kBytes = 8u * 1024 * 1024;
-    static u_char           *buffer = nullptr;
+    COOP_LOCAL_FN(cache) static u_char           *buffer = nullptr;
     static const char        kChangeArena = 0;
 
     // coop-joinvisuals (Jep's 2026-10-27 run: P1 joining her floor saw Toan's face from behind with the back of his head gone):
@@ -965,10 +965,10 @@ void StepApartTrade() {
 
     // Test lines and hook: once together again after a trade across zones, each copy's members (both players'); and
     // DC_COOP_TEST_APART_ESCAPE=1, this copy's player escapes the dungeon once its side is done (to the town the other went to).
-    static bool said_together = false;
-    static bool escaped = false;
+    COOP_LOCAL_FN(log) static bool said_together = false;
+    COOP_LOCAL_FN(test) static bool escaped = false;
 
-    static int linked_ticks = 0;
+    COOP_LOCAL_FN(test) static int linked_ticks = 0;
 
     linked_ticks = g_apart_traded && !CoopWorldsApart() && NetplayLinkUp() ? linked_ticks + 1 : 0; // (only after a trade across zones: the fidelity row's globals)
     if (g_apart_traded && !said_together && linked_ticks >= 2) {
@@ -1081,7 +1081,7 @@ void StepApartTrade() {
 
     // Test hook (DC_COOP_TEST_APART_ANSWER=yes|no[@N]): the one asked answers half a second (N ticks) after the popup is up.
     static const char *test_answer = TestEnv("DC_COOP_TEST_APART_ANSWER");
-    static const char *test_at = test_answer != nullptr ? std::strchr(test_answer, '@') : nullptr;
+    COOP_LOCAL_FN(test) static const char *test_at = test_answer != nullptr ? std::strchr(test_answer, '@') : nullptr;
     static const int   test_up = test_at != nullptr ? std::atoi(test_at + 1) : 30;
     const bool         test_now = test_answer != nullptr && g_apart.up >= test_up;
     const bool         yes = ((pressed & kInputCross) != 0 && g_apart.cursor == 0) || (test_now && std::strncmp(test_answer, "yes", 3) == 0);
@@ -1284,7 +1284,7 @@ void StepStarTrade() {
         own.cursor = 1 - own.cursor;
     }
     static const char *test_answer = TestEnv("DC_COOP_TEST_APART_ANSWER");
-    static const char *test_at = test_answer != nullptr ? std::strchr(test_answer, '@') : nullptr;
+    COOP_LOCAL_FN(test) static const char *test_at = test_answer != nullptr ? std::strchr(test_answer, '@') : nullptr;
     static const int   test_up = test_at != nullptr ? std::atoi(test_at + 1) : 30;
     const bool         test_now = test_answer != nullptr && own.up >= test_up;
     const bool         yes = ((pressed & kInputCross) != 0 && own.cursor == 0) || (test_now && std::strncmp(test_answer, "yes", 3) == 0);
@@ -1316,11 +1316,11 @@ void PromptApartTradeTick() {
     static const bool apart_ask = TestEnvOn("DC_COOP_TEST_APART_ASK");
     // (swapfix: DC_COOP_TEST_APART_ASK_PAGE=1 too: the ask by the Allies page's own Cross and load, as Jep's 11-28 was; player 1's floor copy)
     static const bool page_ask = TestEnvOn("DC_COOP_TEST_APART_ASK_PAGE");
-    static int        page_load_in = 0;
-    static int        page_reads = 0;
-    static int        page_tick = 0;
-    static int        apart_ticks = 0;
-    static bool       apart_said = false;
+    COOP_LOCAL_FN(test) static int        page_load_in = 0;
+    COOP_LOCAL_FN(test) static int        page_reads = 0;
+    COOP_LOCAL_FN(test) static int        page_tick = 0;
+    COOP_LOCAL_FN(test) static int        apart_ticks = 0;
+    COOP_LOCAL_FN(test) static bool       apart_said = false;
 
     if (apart_ask && !apart_said && CoopWorldsApart()) {
         BodyScope beside(coop::BesidePlayer().slot()); // (coop-onepath S5: the other body, BesidePlayer's; it read player 2's slot outside any scope)
@@ -1331,7 +1331,7 @@ void PromptApartTradeTick() {
     }
 
     // (coop-memberowner: no word of the other's member after 600 apart ticks, said once: the apart_other_unknown twin's stop)
-    static int unknown_ticks = 0;
+    COOP_LOCAL_FN(test) static int unknown_ticks = 0;
 
     if (apart_ask && apart_ticks >= 0 && TradeStatus() != nullptr && CoopWorldsApart() && ApartOtherMember() < 0 && ++unknown_ticks == 600) {
         std::fprintf(stderr, "coop-test: apart ask: no word of the other player's member after 600 apart ticks: no ask\n");
@@ -1339,7 +1339,7 @@ void PromptApartTradeTick() {
     // coop-memberstage4 test hook (DC_COOP_TEST_APART_CHANGE=c, t-memberowner -Case heard): apart, after 60 ticks of play on a floor,
     // this copy's player picks member c on the Characters page (her own change where she is: the other copy hears it).
     static const int apart_change = TestEnvInt("DC_COOP_TEST_APART_CHANGE", -1);
-    static int       change_ticks = 0;
+    COOP_LOCAL_FN(test) static int       change_ticks = 0;
     // (G11b: "c:town" (TestEnvInt reads the c), in town too: player 3 apart in the mayor's house picks its member, the group outside hears it)
     static const bool change_town = [] { const char *spec = TestEnv("DC_COOP_TEST_APART_CHANGE"); return spec != nullptr && std::strstr(spec, ":town") != nullptr; }();
 
@@ -1372,8 +1372,8 @@ void PromptApartTradeTick() {
 
     // (swapfix: with the page's ask, on a floor where no other player's body is loaded, as Jep's was, floors after she left: her body stays on
     // the floor she left, so his copy goes on alone to the next floor first, 30 ticks into its apart play)
-    static bool page_down = false;
-    static int  page_wait = 0;
+    COOP_LOCAL_FN(test) static bool page_down = false;
+    COOP_LOCAL_FN(test) static int  page_wait = 0;
     bool        page_ready = !page_ask;
 
     if (page_ask && apart_ticks >= 0 && UserStatus != nullptr && CoopWorldsApart() && mode == kDungeonMode && CoopPlainPlay()) {
@@ -1433,7 +1433,7 @@ void PromptApartTradeTick() {
         std::fprintf(stderr, "coop-test: apart ask page: the page's load of %d: taken %d at link tick %lld\n", id, taken, (long long) NetplayLinkTick());
     }
     // (swapfix: an asker across zones, any player, every 60 ticks while its ask waits: where its body stands, as the game's player of this copy)
-    if (static int wait_tick = 0; apart_ask && apart_ticks < 0 && g_apart.role == 1 && mode == kDungeonMode && ++wait_tick % 60 == 0) {
+    if (COOP_LOCAL_FN(test) static int wait_tick = 0; apart_ask && apart_ticks < 0 && g_apart.role == 1 && mode == kDungeonMode && ++wait_tick % 60 == 0) {
         std::fprintf(stderr, "coop-test: apart ask: waiting: player %d at %.2f %.2f at link tick %lld\n", coop::OwnPlayer().n(), CharaMain.pos[0], CharaMain.pos[2],
                      (long long) NetplayLinkTick());
     }
@@ -1740,8 +1740,8 @@ void AskActionTrace() {
         float time = 0.0f;
         float pos[3] = {};
     };
-    static Trace        trace[2];
-    static std::int64_t last_tick = -1;
+    COOP_LOCAL_FN(log) static Trace        trace[2];
+    COOP_LOCAL_FN(log) static std::int64_t last_tick = -1;
 
     // (stepped from StepPrompt and from the question's own step, which runs while the world holds: once a link tick)
     if (!on || UserStatus == nullptr || !CoopPlainPlay() || NetplayLinkTick() == last_tick) {
@@ -2421,8 +2421,8 @@ bool ReviveCrossRead(int player) {
 // first downed player asked about took the press and the one beside the reviver never saw it). DC_COOP_MUTATE=revive_cross_once (twin):
 // read at each call, as before.
 bool ReviveCross(int player) {
-    static long long tick[kMaxPlayers] = {-1, -1, -1, -1, -1, -1};
-    static bool      seen[kMaxPlayers] = {};
+    COOP_LOCAL_FN(cache) static long long tick[kMaxPlayers] = {-1, -1, -1, -1, -1, -1};
+    COOP_LOCAL_FN(cache) static bool      seen[kMaxPlayers] = {};
     const int        k = player - 1;
     const long long  now = NetplayLinkUp() ? (long long) NetplayLinkTick() : -2;
 

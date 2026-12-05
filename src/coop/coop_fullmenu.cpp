@@ -236,7 +236,7 @@ const std::vector<Region> &MenuRegions() {
 // nor draws it, nor ends his load. DC_COOP_MUTATE=saveload_shared (twin): one set for both menus, as before.
 const std::vector<Region> &SaveRegions() {
     static const std::vector<Region> regions = [] {
-        static std::vector<Region> ring;
+        COOP_LOCAL_FN(cache) static std::vector<Region> ring;
 
         if (!Mutated("saveload_shared")) {
             ring.push_back(Region{(void *) &::SaveMenu, sizeof ::SaveMenu});
@@ -256,7 +256,7 @@ const std::vector<Region> &SaveRegions() {
 // DC_COOP_MUTATE=menufiles_shared (twin): one table and one set of slots for both menus, as before.
 const std::vector<Region> &FileRegions() {
     static const std::vector<Region> regions = [] {
-        static std::vector<Region> files;
+        COOP_LOCAL_FN(cache) static std::vector<Region> files;
 
         if (!Mutated("menufiles_shared")) {
             MenuWeaponFileRegions([](void *at, std::size_t size) { files.push_back(Region{at, size}); });
@@ -1318,7 +1318,7 @@ int WorldStep() {
     // DC_COOP_MUTATE=present_heldstill (twin): the world only draws, as for menus alone.
     // coop-016 (option A): her copy apart with her stay waiting for her menu's close: she is its only player, in her menu: it holds.
     const bool  held = (local && PauseZoneHeld() && (!AnyPresenting() || Mutated("present_heldstill"))) || CoopWorldsStayDeferred();
-    static bool logged = false;
+    COOP_LOCAL_FN(log) static bool logged = false;
 
     COOP_TEST_TRACE_RESET(logged, false);
     if (local && held != logged) {
@@ -1366,8 +1366,8 @@ void KeepWorldStill() {
 // MenuCharaPolyDraw steps and draws) and where its work area lies: inside the world's read_buffer (retail's, which the floor's own reads
 // fill while the world runs on beside the menu) or outside it.
 void LocalModelTally() {
-    static int draws = 0;
-    static int built = 0;
+    COOP_LOCAL_FN(log) static int draws = 0;
+    COOP_LOCAL_FN(log) static int built = 0;
 
     draws++;
     built += MenuExTextureReadFlag == MENU_EX_TEX_READY && MenuExCashBuffer.base != nullptr ? 1 : 0;
@@ -1821,7 +1821,7 @@ void SelectToRetail() {
 // it (the whole pack offered, no result written back); its end goes back to play, as no script follows it.
 void TestItemSelect() {
     static const char *spec = TestEnv("DC_COOP_ITEMSELECT");
-    static bool        running = false;
+    COOP_LOCAL_FN(test) static bool        running = false;
 
     if (spec == nullptr) {
         return;
@@ -1858,9 +1858,9 @@ void TestItemSelect() {
 // model reaches, the world's floor or Toan under it) is read back each draw (mglib's slot 15) and logged.
 void MenuOverWorldDepth(int owner) {
     COOP_TEST_SWITCH(bool, probe, TestEnvInt("DC_COOP_TEST_MENU_DEPTH", 0) != 0);
-    static int logged = 0;
-    static int ready = 0;
-    static int counted = -1; // (a warm pair's next job logs its own three)
+    COOP_LOCAL_FN(log) static int logged = 0;
+    COOP_LOCAL_FN(log) static int ready = 0;
+    COOP_LOCAL_FN(log) static int counted = -1; // (a warm pair's next job logs its own three)
 
     if (counted != TestJobGeneration()) {
         counted = TestJobGeneration();
@@ -1934,7 +1934,7 @@ int ItemSelectLoop() {
         return EventItemSelectLoop(&miniItemSelNo);
     }
 
-    static int hidden_ticks = 0;
+    COOP_LOCAL_FN(log) static int hidden_ticks = 0;
     gfx::TextureHandle previous = gfx::CurrentRenderTarget();
 
     if (g_hidden == gfx::kNullTexture) {
@@ -2056,7 +2056,7 @@ u_long128 *ScriptMenuReadBuffer(u_long128 *retail) {
 u_char *PresentationBuffer(u_char *retail) {
     constexpr std::size_t kBytes = 0x445C0u * 16; // BtCashBuffer.limit's quads
     static const char     kPresentationArena = 0;
-    static u_char        *block = nullptr;
+    COOP_LOCAL_FN(cache) static u_char        *block = nullptr;
 
     if (Mutated("chestbuffer")) {
         return retail;
@@ -2468,7 +2468,7 @@ bool FullMenuFullAtTake() {
 
     if (!Enabled() || !MenusOn() || OwnerHasView(owner) || g_second.live || g_select.live || Mutated("fullmenu_lockstep") ||
         Mutated("fullmenufreeze")) {
-        if (static bool said = false; !said) {
+        if (COOP_LOCAL_FN(log) static bool said = false; !said) {
             said = true;
             std::printf("coop-localmenu: player %d's menu beside the world stays so as the take comes (second %d, item select %d)\n", owner,
                         g_second.live ? 1 : 0, g_select.live ? 1 : 0);
@@ -2726,7 +2726,7 @@ bool FullMenuMapKept() {
         return false;
     }
 
-    static int kept = 0;
+    COOP_LOCAL_FN(log) static int kept = 0;
 
     if (CoopDebug() && kept++ % 60 == 0) {
         std::printf("coop-fullmenu: the map stays on player %d's copy beside the other's menu (%d frames)\n", local, kept);
@@ -2853,7 +2853,7 @@ void FullMenuBegin() {
 // Diagnostic (DC_COOP_MENU_TRACE=1): the 40 ticks after the menu closes, the player's motion and the camera, a line each.
 void CloseTrace(bool closed_now, bool closing = false) {
     static const bool on = TestEnvOn("DC_COOP_MENU_TRACE");
-    static int        left = 0;
+    COOP_LOCAL_FN(log) static int        left = 0;
 
     if (!on) {
         return;
@@ -2885,8 +2885,8 @@ void CloseTrace(bool closed_now, bool closing = false) {
 // Xiao's slingshot lacks) is a line, so a wrong build shows before his swing and the twin stops on it (its stop: tag).
 void WeaponFrameTrace() {
     COOP_TEST_SWITCH(bool, on, TestEnvOn("DC_COOP_TEST_SWING_LOG"));
-    static int        last = -1;
-    static int        generation = -1;
+    COOP_LOCAL_FN(log) static int        last = -1;
+    COOP_LOCAL_FN(log) static int        generation = -1;
 
     // (coop-fx51a: said again at each job on a running pair, DC_QA_SERVE: its slice reads the frame the job starts with)
     if (generation != TestJobGeneration()) {
@@ -2911,7 +2911,7 @@ void WeaponFrameTrace() {
     // the mutation the copy stops on this line itself, on the same link tick on every copy (the build is in the lockstep), as
     // coop_scriptmenu's and coop_wheel's twins do. Nothing without the switch.
     if (!has && Mutated("herweapon_world")) {
-        static bool stopped = false;
+        COOP_LOCAL_FN(log) static bool stopped = false;
 
         if (!stopped) {
             stopped = true;
@@ -3126,7 +3126,7 @@ int FullMenuGameLoop() {
     }
     // coop-menudown: player 1's life lost in the world's step while he stands in a menu (the partner's hits log already).
     const int p1_life = UserStatus != nullptr ? UserStatus->hp[UserStatus->cur_chara] : 0;
-    static bool held_logged = false;
+    COOP_LOCAL_FN(log) static bool held_logged = false;
 
     TrySelectOpen();
     if (!PauseZoneHeld()) {

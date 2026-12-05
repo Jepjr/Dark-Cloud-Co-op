@@ -521,7 +521,7 @@ COOP_LOCAL(g_title_hand, "a test hook's frames read back (presentation)");
 
 void WellsSaid(bool demo = false) {
     static const bool on = TestEnvOn("DC_LOBBY_TEST_WELLS");
-    static std::string said;
+    COOP_LOCAL_FN(log) static std::string said;
     if (!on) {
         g_title_rows.clear();
         g_title_hand.clear();
@@ -894,7 +894,7 @@ bool PlayingShown();
 
 // coop-v03pt2-g13d: this copy's own player's controller is its window's (the host's, or a Multiwindow window's handed one): claimed once seen.
 void ClaimOwnPad(int pad) {
-    static int claimed = -1;
+    COOP_LOCAL_FN(own) static int claimed = -1;
     if (pad >= 0 && pad != claimed && SplitPadClaim(pad)) {
         claimed = pad;
     }
@@ -2264,7 +2264,7 @@ void GuestReceive(const Wire &wire_in) {
         // DC_LOBBY_MUTATE=foreign_seat_taken (twin): taken, as before.
         if (wire.your_seat < kSeats && wire.seats[wire.your_seat].identity != 0 && wire.seats[wire.your_seat].identity != Identity() &&
             !Mutated("foreign_seat_taken")) {
-            static int said = -1;
+            COOP_LOCAL_FN(log) static int said = -1;
 
             if (said != wire.your_seat) {
                 said = wire.your_seat;
@@ -2274,7 +2274,7 @@ void GuestReceive(const Wire &wire_in) {
         }
         // The first table opens this copy's lobby over its title (its join was picked: NetplayLobbyJoining).
         if (wire.your_seat == kNone || wire.your_seat >= kSeats) {
-            static bool said = false;
+            COOP_LOCAL_FN(log) static bool said = false;
 
             if (!said) {
                 said = true;
@@ -2299,7 +2299,7 @@ void GuestReceive(const Wire &wire_in) {
             }
         }
         if (mode != GAME_MODE_TITLE && !Mutated("open_before_title")) {
-            static bool waited = false;
+            COOP_LOCAL_FN(log) static bool waited = false;
 
             if (!waited) {
                 waited = true;
@@ -2529,7 +2529,7 @@ void GuestNet() {
     // DC_LOBBY_TEST_NAME=name[,name...] (a test's guest): its card's profile ask answered with that name; after a refusal the
     // next one (l-lobby-join-card-taken: the host's own profile first), the last again when none is left.
     if (static const char *test_name = TestEnv("DC_LOBBY_TEST_NAME"); test_name != nullptr && g.seats[g.me].naming && g.asked_name.empty()) {
-        static std::size_t asked = 0;
+        COOP_LOCAL_FN(test) static std::size_t asked = 0;
         const std::string  all = test_name;
         std::size_t        at = 0;
 
@@ -2688,7 +2688,7 @@ std::string SteamHeaderLine() {
 int WordWidth(const std::string &text, float scale);
 
 void RowSaid(const char *name, const std::string &text, int x, float scale, int room) {
-    static std::map<std::string, std::string> said;
+    COOP_LOCAL_FN(log) static std::map<std::string, std::string> said;
     const int                                 x2 = x + WordWidth(text, scale);
     char                                      line[320];
 
@@ -2932,7 +2932,7 @@ double Seconds() {
 // (DC_LOBBY_TEST_WAN=a.b.c.d:port: STUN's answer as if it came, for the port check and its lines: the harness has no STUN server)
 const char *TestWan(int &port) {
     static const char *const fake = TestEnv("DC_LOBBY_TEST_WAN");
-    static std::string       address;
+    COOP_LOCAL_FN(test) static std::string       address;
     if (fake == nullptr) {
         return nullptr;
     }
@@ -3160,7 +3160,7 @@ bool PressDue(const std::string &item, std::chrono::steady_clock::time_point at,
 
 // An "@event" item: false while it has not happened (or not an anchor: kind -1); true once, its clock moved to this frame.
 int PressAnchor(const std::string &item, std::chrono::steady_clock::time_point &at, int &frame) {
-    static std::map<std::string, int> ids;
+    COOP_LOCAL_FN(test) static std::map<std::string, int> ids;
 
     if (item.rfind("@event ", 0) != 0) {
         return -1;
@@ -3605,8 +3605,8 @@ bool StepConnection(const Pad &pad, bool drive) {
 // Ctrl+V in the code entry: the clipboard's text, cleaned (CodeClean), in place of what was typed. DC_LOBBY_TEST_PASTE=text@s: as if
 // that text were pasted that many seconds after the lobby showed (its line ends as \n). DC_LOBBY_MUTATE=paste_off (twin): no paste.
 bool PasteCode() {
-    static bool       held = false;
-    static std::size_t test_done = 0;
+    COOP_LOCAL_FN(own) static bool       held = false;
+    COOP_LOCAL_FN(test) static std::size_t test_done = 0;
     std::string       text;
     bool              pasted = false;
     const bool       *keys = SDL_GetKeyboardState(nullptr);
@@ -3956,7 +3956,7 @@ std::string CodeWord() {
 }
 
 void DrawVersion(int alpha) {
-    static bool said = false;
+    COOP_LOCAL_FN(log) static bool said = false;
 
     if (!said) {
         said = true;
@@ -4015,7 +4015,7 @@ void DrawHeader(int alpha) {
         kind = Seconds() > 10.0 ? "unknown" : "checking";
     }
     // (what the header draws, never the address itself: a log may go to the partner, partner-log.txt)
-    static std::string said;
+    COOP_LOCAL_FN(log) static std::string said;
 
     if (said != kind) {
         said = kind;
@@ -4145,7 +4145,7 @@ void LayoutPart(const std::string &part, int x, int y, int w, int h) {
     g_layout_parts += part + " " + std::to_string(x) + "," + std::to_string(y) + " " + std::to_string(w) + "x" + std::to_string(h) + "; ";
 }
 void LayoutSaid(const char *screen) {
-    static std::string said[2];
+    COOP_LOCAL_FN(log) static std::string said[2];
     std::string &last = said[std::strcmp(screen, "in-game") == 0 ? 1 : 0];
     if (last != g_layout_parts) {
         last = g_layout_parts;
@@ -4166,7 +4166,7 @@ struct RowAt {
 };
 void RowsSaid(const char *screen, std::initializer_list<RowAt> rows, int top, int bottom) {
     static const bool                         on = TestEnvOn("DC_LOBBY_TEST_ROWS");
-    static std::map<std::string, std::string> said;
+    COOP_LOCAL_FN(log) static std::map<std::string, std::string> said;
     if (!on) {
         return;
     }
@@ -4256,7 +4256,7 @@ void DrawPanel(int alpha) {
         address = Seconds() > 10.0 ? "unknown" : "checking...";
         kind = Seconds() > 10.0 ? "unknown" : "checking";
     }
-    static std::string said;
+    COOP_LOCAL_FN(log) static std::string said;
     if (said != kind) {
         said = kind;
         std::fprintf(stderr, "lobby: header IP: %s\n", kind);
@@ -4334,7 +4334,7 @@ struct CardWord {
 // (DC_LOBBY_TEST_CARD_WORDS=1: each seat card's words as drawn, once a change: "lobby: seat card S: 'W' at X..X2 (size Z); ... card X..X2")
 void CardWordsSaid(int s, const std::vector<CardWord> &words, int x) {
     static const bool on = TestEnvIs("DC_LOBBY_TEST_CARD_WORDS", "1");
-    static std::string said[kSeats];
+    COOP_LOCAL_FN(log) static std::string said[kSeats];
     if (!on) {
         return;
     }
@@ -4362,7 +4362,7 @@ std::string SeatLine(int s) {
 
 void SeatKindSaid(int s) {
     static const bool  on = TestEnvIs("DC_LOBBY_TEST_SEAT_KINDS", "1");
-    static std::string shown[kSeats];
+    COOP_LOCAL_FN(log) static std::string shown[kSeats];
     const std::string  line = SeatLine(s);
     if (on && shown[s] != line) {
         shown[s] = line;
@@ -4639,8 +4639,8 @@ bool CardWordsChanged(std::string (&said)[kSeats], int &said_open, int s, const 
 
 void SlotSaid(int s, int member, const std::string &what) {
     static const bool  on = TestEnvIs("DC_LOBBY_TEST_CARD_WORDS", "1");
-    static std::string said[kSeats];
-    static int         said_open = 0;
+    COOP_LOCAL_FN(log) static std::string said[kSeats];
+    COOP_LOCAL_FN(log) static int         said_open = 0;
     if (on && CardWordsChanged(said, said_open, s, what)) {
         std::fprintf(stderr, "lobby: slot card %d (%s, locked): %s\n", s + 1, kMembers[member], what.c_str());
     }
@@ -4648,8 +4648,8 @@ void SlotSaid(int s, int member, const std::string &what) {
 
 void SeatCardSaid(int s, const std::string &what) {
     static const bool  on = TestEnvIs("DC_LOBBY_TEST_CARD_WORDS", "1");
-    static std::string said[kSeats];
-    static int         said_open = 0;
+    COOP_LOCAL_FN(log) static std::string said[kSeats];
+    COOP_LOCAL_FN(log) static int         said_open = 0;
     if (on && CardWordsChanged(said, said_open, s, "locked:" + what)) {
         std::fprintf(stderr, "lobby: seat card %d locked line: [%s]\n", s + 1, what.c_str());
     }
@@ -4686,7 +4686,7 @@ void DrawSlotFace(int s, int member, int alpha, bool step) {
     if (PlayingShown() && !lobbymodels::Loaded(member) && !Mutated("play_portraits_off")) {
         const int size = std::min(well.w - 8, 56);
         CoopDrawHudFaceFaded(member, well.x + (well.w - size) / 2, well.y + (well.h - size) / 2, size, a);
-        if (static bool said[kSeats] = {}; !said[s]) {
+        if (COOP_LOCAL_FN(log) static bool said[kSeats] = {}; !said[s]) {
             said[s] = true;
             std::fprintf(stderr, "lobby: in-game: slot %d shows %s's portrait (no model)\n", s + 1, kMembers[member]);
         }
@@ -4784,7 +4784,7 @@ struct HintBox {
 };
 
 bool HintButton(const std::string &name, glyphs::Button &out) {
-    static const std::pair<const char *, glyphs::Button> kButtons[] = {
+    COOP_LOCAL_FN(cache) static const std::pair<const char *, glyphs::Button> kButtons[] = {
         {"select",      glyphs::Button::Select    },
         {"start",       glyphs::Button::Start     },
         {"circle",      glyphs::Button::Circle    },
@@ -4872,7 +4872,7 @@ HintBox HintGlyph(const std::string &token, int cell_x, int mid, int alpha) {
 void DrawHints(int alpha) {
     // Test hook DC_LOBBY_TEST_GLYPHS=original: Button Symbols "Original" (input.glyphs) from the lobby's first frame, as a player sets it in
     // Options (the row's case where the token draws retail's font art).
-    if (static bool set = false; !set) {
+    if (COOP_LOCAL_FN(own) static bool set = false; !set) {
         set = true;
         if (TestEnvIs("DC_LOBBY_TEST_GLYPHS", "original")) {
             dc::platform::Config config = dc::platform::ConfigGet();
@@ -5015,7 +5015,7 @@ void DrawHints(int alpha) {
                 " words " + std::to_string(words) + " row " + std::to_string(mid - kRow / 2) + "+" + std::to_string(kRow) + "; ";
     }
     // The pictures' drawn boxes, once a change (the row's numbers: test_lobbyglyphs).
-    static std::string last;
+    COOP_LOCAL_FN(log) static std::string last;
     if (said != last) {
         last = said;
         std::fprintf(stderr, "lobby: hint glyphs (box %d,%d %dx%d, style '%s'): %s\n", kHintX, kHintY, kHintW, kHintH,
@@ -5136,7 +5136,7 @@ void DrawNote(int alpha) {
 } // namespace
 
 LocalShape Local() {
-    static int        said = -1;
+    COOP_LOCAL_FN(log) static int        said = -1;
     const char       *env = std::getenv("DC_LOBBY_LOCAL");
     const std::string set = env != nullptr ? env : dc::platform::ConfigGet().lobby_local;
     const LocalShape  shape = set == "separate" ? LocalShape::Separate : LocalShape::Combined;
@@ -5575,7 +5575,7 @@ void TestGhostAfterFrame() {
 // as it stood before last frame's lobby (its first frame: the frame shown last, which had no lobby), and the title's is skipped.
 // DC_LOBBY_MUTATE=feedback_over (twin): the feedback laid over the lobby from the frame shown last, as the title's was.
 static void Feedback(int alpha, bool under) {
-    static bool held = false; // (the backdrop of the frame before, taken by this: the lobby drawn on it)
+    COOP_LOCAL_FN(own) static bool held = false; // (the backdrop of the frame before, taken by this: the lobby drawn on it)
     constexpr const char *kBackdrop = "lobby backdrop frame";
     gfx::TextureHandle    from = held && under ? gfx::FindNamedRenderTarget(kBackdrop) : gfx::kPreviousFrame;
     if (from == gfx::kNullTexture) {
@@ -5805,7 +5805,7 @@ bool JoinHoldsHello() {
     // p2_blank_town) can never open the card (its table waits for the title), so its Hellos go as before the card;
     // holding them there left the pair unlinked for good. DC_LOBBY_MUTATE=hold_in_world (twin): held there too.
     if (mode == GAME_MODE_EDIT || mode == GAME_MODE_DUNGEON || mode == GAME_MODE_LOADER) {
-        static bool said = false;
+        COOP_LOCAL_FN(log) static bool said = false;
         const bool  held = Mutated("hold_in_world");
 
         if (!said) {
@@ -5986,7 +5986,7 @@ bool Receive(std::uint32_t magic, const void *data, int size) {
         const bool other_side = (Listening() && wire.player == 2) || (wire.player == 1 && ((g.guest && Active()) || NetplayLobbyJoining()));
 
         if (other_side && !Mutated("same_id_silent")) {
-            static auto said = std::chrono::steady_clock::time_point{};
+            COOP_LOCAL_FN(log) static auto said = std::chrono::steady_clock::time_point{};
             const auto  now = std::chrono::steady_clock::now();
 
             if (now - said > std::chrono::seconds(10)) {
@@ -6721,7 +6721,7 @@ bool PlayingHidesHud(const char *what) {
     if (PlayingOutlived() || !g_play.on || Mutated("hud_over_lobby")) {
         return false;
     }
-    static std::string said;
+    COOP_LOCAL_FN(log) static std::string said;
     if (said.find(std::string(what) + ";") == std::string::npos) {
         said += std::string(what) + ";";
         std::fprintf(stderr, "lobby: in-game: %s hidden under the lobby's screen\n", what);
@@ -6815,7 +6815,7 @@ void PlayingStep() {
     // (DC_SPLIT_TEST_TYPE=CODE, view 0 of a split screen: once the code entry opens, CODE's keys and Return come as the owner forwards
     // them, a key every 6 frames: held 3, let go 3)
     if (static const char *const typed = TestEnv("DC_SPLIT_TEST_TYPE"); typed != nullptr && g.code_open) {
-        static int  frame = 0;
+        COOP_LOCAL_FN(test) static int  frame = 0;
         const int   i = frame / 6;
         const int   n = static_cast<int>(std::strlen(typed));
         const auto  scan = [&](int k) {
@@ -6981,7 +6981,7 @@ void PlayingDraw() {
             LayoutPart("seat" + std::to_string(s + 1), kLeft + s * kPitch, kSeatY, kColumn, kSeatH);
         }
         LayoutSaid("in-game");
-        if (static int said = -1; said != g.conn || g_play.frames % 120 == 1) {
+        if (COOP_LOCAL_FN(log) static int said = -1; said != g.conn || g_play.frames % 120 == 1) {
             said = g.conn;
             // (on row 0: the seat cards have the cursor; 1.. the panel's cells)
             std::fprintf(stderr, "lobby: in-game lobby drawn: %d rows, on row %d, layout %s (the lobby's screen, the view replaced)\n", ConnPanel() ? ConnCellCount() : 0,
@@ -7062,14 +7062,14 @@ void PlayingDraw() {
         hint_extents += "'" + hint_lines[line] + "' " + std::to_string(kNoteX + 16) + ".." + std::to_string(kNoteX + 16 + WordWidth(hint_lines[line], size)) + "; ";
     }
     if (static const bool words = TestEnvIs("DC_LOBBY_TEST_CARD_WORDS", "1"); words) {
-        static std::string said_hints;
+        COOP_LOCAL_FN(log) static std::string said_hints;
         const std::string  line = hint_extents + "panel " + std::to_string(kNoteX) + ".." + std::to_string(kNoteX + kNoteW);
         if (line != said_hints) {
             said_hints = line;
             std::fprintf(stderr, "lobby: in-game hints: %s\n", line.c_str());
         }
     }
-    if (static int said = -1; said != g_play.row || g_play.frames % 120 == 1) {
+    if (COOP_LOCAL_FN(log) static int said = -1; said != g_play.row || g_play.frames % 120 == 1) {
         said = g_play.row;
         std::fprintf(stderr, "lobby: in-game lobby drawn: %zu rows, on row %d, layout %s (the lobby's screen, the view replaced)\n", rows.size(), g_play.row,
                      SplitLayoutKey(SplitLayoutNow()));
@@ -7081,7 +7081,7 @@ void PlayingDraw() {
     }
     // (DC_LOBBY_TEST_CARD_WORDS=1: the rows' values against their panel, once a change)
     if (static const bool words = TestEnvIs("DC_LOBBY_TEST_CARD_WORDS", "1"); words) {
-        static std::string said_rows;
+        COOP_LOCAL_FN(log) static std::string said_rows;
         const std::string line = extents + "panel " + std::to_string(kHintX) + ".." + std::to_string(kHintX + kHintW);
         if (line != said_rows) {
             said_rows = line;

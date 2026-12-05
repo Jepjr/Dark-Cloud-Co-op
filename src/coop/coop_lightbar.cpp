@@ -68,7 +68,7 @@ void Show(int pad, coop::MaybePlayer player, bool pulse, LightbarRgb colour, Lig
 
     // (coop-rumblepad: the link up or down says every pad's again, so a pad lit alike before the link and after it goes down, pad 0
     // as player 1 on a copy that is not, is said again)
-    static int said_link = -1;
+    COOP_LOCAL_FN(own) static int said_link = -1;
 
     if (said_link != coop::LinkPlayer().n()) {
         said_link = coop::LinkPlayer().n();
@@ -104,7 +104,7 @@ void ShowPlayer(int pad, coop::MaybePlayer player, bool in_dungeon, long tick) {
 
 // The table, once: every player's colour, and what a whole low-life pulse sends (the six-seat row and the pulse row).
 void TableOnce() {
-    static bool said = false;
+    COOP_LOCAL_FN(log) static bool said = false;
 
     if (said || !Logging()) {
         return;
@@ -134,7 +134,7 @@ void TableOnce() {
 // life, and healed again 180 ticks on (two pulses), so the row reads the pulse and the steady colour after it from one run.
 void TestHurt() {
     static const char *hurt = TestEnv("DC_COOP_TEST_LIGHTBAR_HURT");
-    static long        since = -1;
+    COOP_LOCAL_FN(test) static long        since = -1;
 
     const int chara = ActorChara(0);
 
@@ -196,7 +196,7 @@ bool LightbarUpdate() {
 
     // DC_COOP_TEST_LIGHTBAR_SEATS=1 (the six-seat row, no real pads): six seats' pads 0 to 5 play players 6 down to 1, so a colour
     // that followed the pad number would show; each is asked for through the colour a pad shows its player (once).
-    static bool seats_said = false;
+    COOP_LOCAL_FN(test) static bool seats_said = false;
 
     if (!seats_said && TestEnv("DC_COOP_TEST_LIGHTBAR_SEATS") != nullptr) {
         seats_said = true;

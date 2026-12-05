@@ -283,7 +283,7 @@ int CoopScriptMenuStep() {
         // read that at the take and the apply, before this): stepping it would crash here (SearchItemIndexNo(this=nullptr), the bug they bring
         // back), and a crash is never a twin's FAIL. Under them this copy stops instead, as its stop file would: nothing without the switches.
         if (!g_menu.on && Mutated("scriptmenu_apart_index")) {
-            static bool said = false;
+            COOP_LOCAL_FN(log) static bool said = false;
 
             if (!said) {
                 said = true;

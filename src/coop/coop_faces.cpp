@@ -601,7 +601,7 @@ void FacesPrepare() {
     g_prepared = true;
 
     constexpr int kPackBytes = 4 * 1024 * 1024; // (the biggest of the packs is under 2 MB)
-    static u_int *pack = reinterpret_cast<u_int *>(new (std::align_val_t{64}) u_char[kPackBytes]);
+    COOP_LOCAL_FN(cache) static u_int *pack = reinterpret_cast<u_int *>(new (std::align_val_t{64}) u_char[kPackBytes]);
 
     const auto load = [&](const char *path) {
         int size = 0;
@@ -688,7 +688,7 @@ void FacesDraw(CCharacter *body, int block, int fisher, const char *whose) {
         own |= body->tex_anime.enabled[g] != 0 ? 1u << g : 0u;
     }
     if (own != 0) {
-        if (static long long said = 0; Test() && ++said % 30 == 1) {
+        if (COOP_LOCAL_FN(log) static long long said = 0; Test() && ++said % 30 == 1) {
             std::fprintf(stderr, "coop-faces: test: p%d %s keeps its own face animation (groups %#x) at link tick %lld\n", coop::LinkPlayer().n(), whose, own,
                          (long long) NetplayLinkTick());
         }
@@ -780,7 +780,7 @@ void FacesDraw(CCharacter *body, int block, int fisher, const char *whose) {
 // black) while D was 0: only the disc's picture tells a blank sheet from a good one. (Toan's sheet is his pack's own: no D, -1.)
 void CoopFacesProbeAfterFrame() {
     static const bool on = TestEnvOn("DC_COOP_TEST_FACE_TEXELS");
-    static long long  frames = 0;
+    COOP_LOCAL_FN(test) static long long  frames = 0;
     if (!on || g_kits == nullptr || ++frames % 60 != 0) {
         return;
     }

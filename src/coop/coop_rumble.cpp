@@ -77,14 +77,14 @@ void CoopRumbleTestStep(bool linked, int local) {
         bool was_linked = false;
         int  alone = 0;
     };
-    static Test t;
+    COOP_LOCAL_FN(test) static Test t;
 
     if (t.job != TestJobGeneration()) { // (a warm pair's job: its own switch, counted afresh)
         t = Test{TestJobGeneration(), TestEnvInt("DC_COOP_TEST_RUMBLE_ALONE", 0)};
     }
     // (coop-p12sweep4: DC_COOP_TEST_RUMBLE_LINKED=N: every N sends while linked, the same blow on the game pad, every copy alike)
     static const int linked_every = TestEnvInt("DC_COOP_TEST_RUMBLE_LINKED", 0);
-    static int       linked_sends = 0;
+    COOP_LOCAL_FN(test) static int       linked_sends = 0;
 
     if (linked && linked_every > 0 && ++linked_sends % linked_every == 0) {
         std::fprintf(stderr, "coop-rumble: test: copy of p%d, linked, the game pad's blow (1 230 22) at link tick %lld\n", local, (long long) NetplayLinkTick());

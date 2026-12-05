@@ -288,7 +288,7 @@ int ActorLocalIndex() {
 
 void ActorTableTrace() {
     static const bool on = TestEnvOn("DC_COOP_TEST_PLAYERS");
-    static bool       said = false;
+    COOP_LOCAL_FN(log) static bool       said = false;
 
     COOP_TEST_TRACE_RESET(said, false);
     if (!on || said || !ActorPresent(1)) {
@@ -678,7 +678,7 @@ int ThrowModel(int index, int item) {
         return -1;
     }
 
-    static std::vector<u_int> buffer(256 * 1024); // 1 MB: the item models and textures are a few KB
+    COOP_LOCAL_FN(cache) static std::vector<u_int> buffer(256 * 1024); // 1 MB: the item models and textures are a few KB
     char model_path[64], texture_path[64];
     int  model_size = 0, texture_size = 0;
 
@@ -714,7 +714,7 @@ void ActorActiveItemsAgree() {
 
     // Test trace (DC_COOP_TEST_FEATHER_TRACE, x-feather-run): slot 1's uses left as they change (a feather spends one a frame).
     static const bool trace = TestEnvOn("DC_COOP_TEST_FEATHER_TRACE");
-    static int        left = -1;
+    COOP_LOCAL_FN(log) static int        left = -1;
 
     if (trace && UserStatus->active_item_vol[0] != left) {
         left = UserStatus->active_item_vol[0];
@@ -743,7 +743,7 @@ void ActorActiveItemsAgree() {
             activeItem.model[slot] = -1;
         }
         if (!kept && want >= 0) {
-            static std::vector<u_int> buffer(256 * 1024); // (as ThrowModel's: the item models and textures are a few KB)
+            COOP_LOCAL_FN(cache) static std::vector<u_int> buffer(256 * 1024); // (as ThrowModel's: the item models and textures are a few KB)
             char model_path[64], texture_path[64];
             int  model_size = 0, texture_size = 0;
 
@@ -895,8 +895,8 @@ void ActorSequencesReset() {
 // in and after its swap out, nothing run between, page-diffed; and what the globals held while it was in.
 void ActorTestTick() {
     static const char *spec = TestEnv("DC_COOP_TEST_SWAP_ROUNDTRIP");
-    static bool        done = false;
-    static int         up = 0;
+    COOP_LOCAL_FN(test) static bool        done = false;
+    COOP_LOCAL_FN(test) static int         up = 0;
 
     if (spec == nullptr || done || !ActorPresent(1)) {
         return;

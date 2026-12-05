@@ -202,7 +202,7 @@ COOP_LOCAL(g_quit_at_title_due, "this copy's link: the host's seat holds and the
 
 void QuitAtTitleTick() {
     // coop-savelocal: after the ending's save screen, retail's main menu (the attract movie, then the title), on this copy's own.
-    if (static bool said = false; g_ending_taken && !said && (mode == GAME_MODE_RUSH_MOVIE || mode == GAME_MODE_TITLE)) {
+    if (COOP_LOCAL_FN(log) static bool said = false; g_ending_taken && !said && (mode == GAME_MODE_RUSH_MOVIE || mode == GAME_MODE_TITLE)) {
         said = true;
         std::fprintf(stderr, "netplay: ending: this copy is back at its own main menu (mode %d), its session %s, link %s\n", (int) mode,
                      NetSessionName(NetSessionNow()), g_link.up ? "up" : "closed");
@@ -236,7 +236,7 @@ void QuitAtTitleTick() {
 // The friend's Circle gave the join up unseen and the host dropped his seat 10 s later. DC_NETPLAY_MUTATE=lobby_cancel
 // (l-lobby -Case guest-pad's twin): cancelled in the lobby too, as before.
 void JoinCancelTick() {
-    static std::uint16_t last = 0;
+    COOP_LOCAL_FN(own) static std::uint16_t last = 0;
     const std::uint16_t  buttons = (std::uint16_t) (OwnInput(2).buttons | CoopWorldsTestPadButtons());
     const std::uint16_t  down = buttons & ~last;
 
@@ -250,7 +250,7 @@ void JoinCancelTick() {
     // Circle there gave the join up and left her window on a title that takes none of her presses (the lobby's Quit or P1's
     // Quit Game ends the seat). DC_NETPLAY_MUTATE=handed_live_title (twin): cancelled, as before.
     if (HandedWindow() && !NetplayMutated("handed_live_title")) {
-        static bool said = false;
+        COOP_LOCAL_FN(log) static bool said = false;
 
         if (!said) {
             said = true;
@@ -268,7 +268,7 @@ void JoinCancelTick() {
 // DC_NETPLAY_MUTATE=nat_lost_silent (twin): no note, as before.
 void NatLostTick() {
     static const int cut_at = TestEnvInt("DC_NETPLAY_TEST_NAT_CUT", -1);
-    static bool      cut = false;
+    COOP_LOCAL_FN(test) static bool      cut = false;
 
     if (cut_at >= 0 && !cut && g_link.up && g_link.tick >= cut_at) {
         cut = true;
@@ -276,8 +276,8 @@ void NatLostTick() {
         std::fprintf(stderr, "netplay: test: NAT cut at link tick %lld: every datagram dropped from now on\n", (long long) g_link.tick);
     }
 
-    static long long                             heard_was = -1;
-    static std::chrono::steady_clock::time_point heard_at{}, next_note{};
+    COOP_LOCAL_FN(own) static long long                             heard_was = -1;
+    COOP_LOCAL_FN(own) static std::chrono::steady_clock::time_point heard_at{}, next_note{};
     long long                                    sent = 0, heard = 0;
     const char                                  *from = "";
     const auto                                   now = std::chrono::steady_clock::now();
@@ -685,7 +685,7 @@ static void HostlessOutSay(coop::PlayerNum q, const Busy &out) {
 }
 
 void HostlessWatch() {
-    static LinkCheck checks[kNetSocketPeers];
+    COOP_LOCAL_FN(own) static LinkCheck checks[kNetSocketPeers];
     const auto       now = std::chrono::steady_clock::now();
 
     if (NetplayMutated("hostless_watch_off")) {
@@ -1235,7 +1235,7 @@ static void HoldSend(coop::PlayerNum player) {
 // of the last (HoldSend's limit). Said once a hold.
 static bool HoldBunchedTest(int player, std::int64_t tick) {
     static const bool on = TestEnvInt("DC_NETPLAY_TEST_HOLD_BUNCHED", 0) != 0;
-    static std::int64_t said[coop::kMaxPlayers] = {-1, -1, -1, -1, -1, -1};
+    COOP_LOCAL_FN(log) static std::int64_t said[coop::kMaxPlayers] = {-1, -1, -1, -1, -1, -1};
 
     if (!on) {
         return false;

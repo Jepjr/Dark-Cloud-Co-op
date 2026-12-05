@@ -101,7 +101,7 @@ void OwnLookApplyAfter() {
 void OwnLookFrame() {
     static const int  scramble_at = TestEnvInt("DC_COOP_TEST_LOOK_SCRAMBLE", -1);
     static const bool trace = TestEnvOn("DC_COOP_TEST_LOOK_TRACE");
-    static bool       scrambled = false;
+    COOP_LOCAL_FN(test) static bool       scrambled = false;
 
     if (scramble_at >= 0 && !scrambled && NetplayLinkTick() >= scramble_at) {
         scrambled = true;
@@ -116,7 +116,7 @@ void OwnLookFrame() {
                      (long long) dc::app::GameFrameCount(), (long long) NetplayLinkTick(), OwnLookHash());
     }
     if (trace && NetplayLinkUp()) {
-        static long long said = -1;
+        COOP_LOCAL_FN(log) static long long said = -1;
         const long long  tick = NetplayLinkTick();
 
         if (tick >= 0 && tick % 60 == 0 && tick != said) {
@@ -155,7 +155,7 @@ void OwnSoundApplyAfter() {
 // a presentation of its own does; DC_COOP_TEST_SOUND_TRACE=1, each change of this copy's special sound set, with the link tick.
 void OwnSoundFrame() {
     if (static const int sound_load = TestEnvInt("DC_COOP_TEST_SOUND_LOAD", -1); sound_load >= 0) {
-        static bool loaded = false;
+        COOP_LOCAL_FN(test) static bool loaded = false;
 
         if (!loaded && NetplayLinkTick() >= 60) {
             loaded = true;
@@ -165,7 +165,7 @@ void OwnSoundFrame() {
         }
     }
     if (static const bool sound_trace = TestEnvOn("DC_COOP_TEST_SOUND_TRACE"); sound_trace) {
-        static int said = -2;
+        COOP_LOCAL_FN(log) static int said = -2;
 
         if (const int now = dc::game::CoopSndSpecialNow(); now != said) {
             said = now;

@@ -25,7 +25,7 @@ void CoopLoadMark(const char *what) {
     }
     using Clock = std::chrono::steady_clock;
     static const Clock::time_point start = Clock::now();
-    static double                  last = 0.0;
+    COOP_LOCAL_FN(log) static double                  last = 0.0;
     const double                   now = std::chrono::duration<double, std::milli>(Clock::now() - start).count();
     std::fprintf(stderr, "houseload: %s at %.1f ms (+%.1f) tick %lld\n", what, now, now - last, g_load_tick);
     last = now;
@@ -105,9 +105,9 @@ void CoopLoadControlTick(bool control, int mode, int task, unsigned buttons, int
         return;
     }
     using Clock = std::chrono::steady_clock;
-    static Clock::time_point last{};
-    static int               last_control = -1;
-    static int               last_mode = -1;
+    COOP_LOCAL_FN(log) static Clock::time_point last{};
+    COOP_LOCAL_FN(log) static int               last_control = -1;
+    COOP_LOCAL_FN(log) static int               last_mode = -1;
     const Clock::time_point  now = Clock::now();
     char                     line[96];
     g_load_tick++;
@@ -119,14 +119,14 @@ void CoopLoadControlTick(bool control, int mode, int task, unsigned buttons, int
         }
     }
     last = now;
-    static int last_where = -1;
+    COOP_LOCAL_FN(log) static int last_where = -1;
     if (where != last_where) {
         std::snprintf(line, sizeof line, "place %d -> %d", last_where, where);
         CoopLoadMark(line);
         g_place_changed = last_where >= 0;
         last_where = where;
     }
-    static int last_task = -1;
+    COOP_LOCAL_FN(log) static int last_task = -1;
     if (task != last_task) { // (the mode's state: a floor's task, a town's own mode, 1000 + a room's)
         std::snprintf(line, sizeof line, "state %d -> %d (mode %d)", last_task, task, mode);
         CoopLoadMark(line);
