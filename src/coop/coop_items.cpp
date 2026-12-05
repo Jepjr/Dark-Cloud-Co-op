@@ -28,6 +28,7 @@
 #include "coop/coop_actor.hpp" // kMaxPlayers
 #include "coop/coop_core.hpp"
 #include "coop/coop_state.hpp"
+#include "coop/coop_worlds.hpp"
 #include "coop/netplay.hpp"
 #include "coop/netplay_cmd.hpp"
 #include "coop/netplay_socket.hpp"
@@ -40,10 +41,8 @@ static Held g_held = {};
 static std::uint32_t HeldSum(int) {
     std::uint32_t sum = g_held.gone_n ^ g_held.world;
 
-    for (const auto &list : g_held.place) {
-        for (const Place &p : list) {
-            sum = (sum ^ (std::uint32_t) (p.uid ^ p.uid >> 32)) * 16777619u;
-        }
+    for (const Place &p : g_held.place) {
+        sum = (sum ^ (std::uint32_t) (p.uid ^ p.uid >> 32)) * 16777619u;
     }
     return sum;
 }
@@ -60,13 +59,21 @@ CUserStatus *Party() {
     return UserStatus != nullptr ? UserStatus : SaveData != nullptr ? (CUserStatus *) SaveData->GetDngStatus() : nullptr;
 }
 
+static SV_GRD_PART *Town(int list) {
+    return SaveData->GetGrdData(list - kTowns)->placed_parts;
+}
+
 int ListWords(int list) {
-    return list == 0 ? (int) sizeof(DNG_CONSUMABLE) / 4 : list == kEquipped ? 2 : (int) sizeof(WEAPON_HAVE) / 4;
+    return list >= kTowns ? (int) sizeof(SV_GRD_PART) / 4 : list == 0 ? (int) sizeof(DNG_CONSUMABLE) / 4 : list == kEquipped ? 2 : (int) sizeof(WEAPON_HAVE) / 4;
 }
 static_assert(sizeof(DNG_CONSUMABLE) % 4 == 0 && sizeof(WEAPON_HAVE) == kWords * 4);
 
 // The thing in a place and its record; false: an empty place.
 bool Read(const CUserStatus *party, int list, int i, std::uint32_t *out) {
+    if (list >= kTowns) {
+        std::memcpy(out, &Town(list)[i], sizeof(SV_GRD_PART));
+        return Town(list)[i].part_id >= 0;
+    }
     if (list == 0) {
         std::memcpy(out, &party->consumable_items[i], sizeof(DNG_CONSUMABLE));
         return party->consumable_items[i].id >= ITEM_ATTACH_START;
@@ -74,7 +81,7 @@ bool Read(const CUserStatus *party, int list, int i, std::uint32_t *out) {
     if (list == kEquipped) {
         const int at = party->equipped_weapon_slot[i];
 
-        std::memcpy(out, &g_held.place[i + 1][at >= 0 && at < 11 ? at : 0].uid, 8);
+        std::memcpy(out, &g_held.place[First(i + 1) + (at >= 0 && at < 11 ? at : 0)].uid, 8);
         return true;
     }
     const WEAPON_HAVE &weapon = party->chara_weapons[list - 1][i];
@@ -84,13 +91,17 @@ bool Read(const CUserStatus *party, int list, int i, std::uint32_t *out) {
 }
 
 static bool Write(CUserStatus *party, int list, int i, const std::uint32_t *in) {
+    if (list >= kTowns) {
+        std::memcpy((void *) &Town(list)[i], in, sizeof(SV_GRD_PART));
+        return true;
+    }
     if (list == 0) {
         std::memcpy((void *) &party->consumable_items[i], in, sizeof(DNG_CONSUMABLE));
         return true;
     }
     if (list == kEquipped) {
         for (int k = 0; k < kPlaces[i + 1]; k++) {
-            if (const std::uint64_t uid = g_held.place[i + 1][k].uid; uid != 0 && std::memcmp(&uid, in, sizeof uid) == 0) {
+            if (const std::uint64_t uid = g_held.place[First(i + 1) + k].uid; uid != 0 && std::memcmp(&uid, in, sizeof uid) == 0) {
                 party->equipped_weapon_slot[i] = (s8) k;
                 return true;
             }
@@ -134,15 +145,18 @@ static void LookAt(const CUserStatus *party, int list) {
         bool  found = false;
     };
     std::uint32_t record[kWords];
-    Now           now[43];
-    Place        *was = g_held.place[list];
-    bool          kept[43] = {}, same = true;
+    Now           now[kMost];
+    Place        *was = g_held.place + First(list);
+    bool          kept[kMost] = {}, same = true;
     const int     n = kPlaces[list], words = ListWords(list);
 
+    for (int i = 1; list >= kTowns && i < n; i++) { // (the list ends at its first empty place: what the game left past it is nothing)
+        Town(list)[i].part_id = Town(list)[i - 1].part_id < 0 ? -1 : Town(list)[i].part_id;
+    }
     for (int i = 0; i < n; i++) {
         if (Read(party, list, i, record)) {
             now[i].place.sum = Sum(record, words);
-            now[i].place.item = list == 0 ? party->consumable_items[i].id : list == kEquipped ? 1 : party->chara_weapons[list - 1][i].item_no;
+            now[i].place.item = list >= kTowns ? (std::int16_t) (Town(list)[i].part_id + 1) : list == 0 ? party->consumable_items[i].id : list == kEquipped ? 1 : party->chara_weapons[list - 1][i].item_no;
         }
         same = same && (now[i].place.item != 0) == (was[i].uid != 0) && now[i].place.sum == was[i].sum;
     }
@@ -197,26 +211,116 @@ static void LookAt(const CUserStatus *party, int list) {
 void Look(const CUserStatus *party) {
     g_held.chain |= g_held.chain == 0 ? 1 : 0;
     for (int list = 0; list < kLists; list++) {
-        if (ItemsOwn(list)) {
+        if (ItemsOwn(list) && (list < kTowns || SaveData != nullptr)) {
             LookAt(party, list);
         }
     }
 }
 
+// coop-itemloss2: a building into a town's list (gone: out of it). Two players apart may each have put down the last one of a building they had, or two
+// on one spot: the same one stays on every copy, the one with the lower id, and the other is back in the parts menu (the list is in the ids' order, and
+// the game puts down what it finds a spot for in that order). One whose building this world has not got yet waits, as for a full list.
+static void PutTown(int list, std::uint64_t uid, int rev, bool gone, const std::uint32_t *record) {
+    struct Thing {
+        Place       place;
+        SV_GRD_PART part;
+    };
+    std::vector<Thing> all;
+    SV_GRD_PART       *town = Town(list);
+    Place             *place = g_held.place + First(list);
+    Thing              it{};
+
+    std::memcpy((void *) &it.part, record, sizeof it.part);
+    it.place = Place{uid, Sum(record, ListWords(list)), (std::uint16_t) rev, (std::int16_t) (it.part.part_id + 1)};
+    for (int i = 0; i < kPlaces[list] && place[i].uid != 0; i++) {
+        all.push_back(Thing{place[i], town[i]});
+    }
+    const auto at = std::find_if(all.begin(), all.end(), [uid](const Thing &t) { return t.place.uid == uid; });
+
+    if (gone) {
+        Gone(uid);
+        if (at != all.end()) {
+            all.erase(at);
+        }
+    } else if (at != all.end()) {
+        std::vector<std::uint32_t> now(ListWords(list)), then(record, record + ListWords(list));
+
+        std::memcpy(now.data(), &at->part, sizeof at->part);
+        if (!Later(rev, then, at->place.rev, now)) {
+            return;
+        }
+        *at = it;
+    } else {
+        const SV_EDIT_PARTS_INFO *info = SaveData->GetEditPartsInfo(list - kTowns, it.part.part_id);
+        auto                      last = all.end();
+        int                       stand = 0;
+
+        for (auto t = all.begin(); t != all.end(); ++t) {
+            if (t->part.part_id == it.part.part_id) {
+                stand++;
+                last = last == all.end() || t->place.uid > last->place.uid ? t : last;
+            }
+        }
+        if (info == nullptr || info->stock <= 0 || (int) all.size() >= kRoom[list]) {
+            return;
+        }
+        if (stand >= info->stock && uid > last->place.uid) {
+            Gone(uid);
+            return;
+        }
+        if (stand >= info->stock) {
+            Gone(last->place.uid);
+            all.erase(last);
+        }
+        all.push_back(it);
+    }
+    std::sort(all.begin(), all.end(), [](const Thing &a, const Thing &b) { return a.place.uid < b.place.uid; });
+    for (int i = 0; i < kPlaces[list]; i++) {
+        const bool in = i < (int) all.size();
+
+        place[i] = in ? all[i].place : Place{};
+        if (in) {
+            town[i] = all[i].part;
+        } else {
+            town[i].part_id = -1;
+        }
+    }
+}
+
 // A thing into this world's lists, as every copy of it does on this tick.
-static void Put(int player, const Staged &s, std::int64_t tick) {
+static void Put(int player, const Staged &staged, std::int64_t tick) {
     CUserStatus  *party = Party();
     std::uint64_t uid = 0;
+    Staged        s = staged;
 
     std::memcpy(&uid, s.words, sizeof uid);
     if (party == nullptr || s.list < 0 || s.list >= kLists || uid == 0) {
         return;
     }
+    // (coop-itemloss2: what is gone, from the list it lies in here: a copy that only heard it is gone does not know which)
+    for (int list = 0; s.gone != 0 && list < kLists; list++) {
+        const Place *place = g_held.place + First(list);
+
+        s.list = std::any_of(place, place + kPlaces[list], [uid](const Place &p) { return p.uid == uid; }) ? list : s.list;
+    }
+    if (s.list >= kTowns && SaveData == nullptr) {
+        return;
+    }
+    if (s.list >= kTowns) {
+        CoopWorldsTownParts(s.list - kTowns, false); // (what stands there now into the save's list first)
+    }
     Look(party); // (what the game changed since: a place just emptied still has its thing's id)
     if (IsGone(uid)) {
         return;
     }
-    Place *list = g_held.place[s.list];
+    if (s.list >= kTowns) {
+        PutTown(s.list, uid, s.rev, s.gone != 0, s.words + 2);
+        CoopWorldsTownParts(s.list - kTowns, true);
+        std::fprintf(stderr, "items: %016llx %s town %d's buildings, by player %d's command [link tick %lld]\n", (unsigned long long) uid,
+                     s.gone != 0 ? "out of" : "into", s.list - kTowns, player, (long long) tick);
+        return;
+    }
+    Place *list = g_held.place + First(s.list);
     int    at = -1, free = -1;
 
     for (int i = kPlaces[s.list] - 1; i >= 0; i--) {

@@ -770,3 +770,5 @@ void CoopWorldsHereZone(int *zone_mode, int *zone_map, int *zone_floor);
 namespace dc::game {
 int CoopDungeonTownMap(); // movechara.cpp (recipe 0036): the town dungeon selectMapNo's way out leads to
 } // namespace dc::game
+
+void CoopWorldsTownParts(int town, bool landed); // coop-itemloss2: around a change of a town's buildings (coop_items.cpp)

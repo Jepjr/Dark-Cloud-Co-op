@@ -104,7 +104,7 @@ void Compare(CUserStatus *party, bool apart, bool put) {
     }
     for (int list = 0; list < kLists; list++) {
         for (int i = 0; i < kPlaces[list]; i++) {
-            const Place  &p = Lists().place[list][i];
+            const Place  &p = Lists().place[First(list) + i];
             std::uint32_t record[kWords];
 
             if (p.uid == 0 || !Read(party, list, i, record)) {
@@ -155,7 +155,7 @@ void Compare(CUserStatus *party, bool apart, bool put) {
         if (k.put < 0) {
             k.put = g_tick + wait - kAgain;
         }
-        const Place *list = Lists().place[k.list];
+        const Place *list = Lists().place + First(k.list);
         const bool   room = in || k.gone || std::any_of(list, list + kRoom[k.list], [](const Place &p) { return p.uid == 0; });
 
         if (g_tick - k.put >= kAgain && room) { // (a full list: it waits here till there is room)
@@ -173,12 +173,25 @@ void Tell(PlayerNum to, const ItemMsg &msg) {
     }
 }
 
+// Test hook DC_WORLDS_TEST_PART_LOSE=1: the first building this copy tells of is not sent, as a lost packet; it goes half a second later.
+bool TestLoses(const Known &k) {
+    static bool done = false;
+
+    if (done || k.list < kTowns || !TestEnvOn("DC_WORLDS_TEST_PART_LOSE")) {
+        return false;
+    }
+    done = true;
+    std::fprintf(stderr, "worlds: test: this copy loses its send of Georama part (town %d%s)\n", k.list - kTowns, k.gone ? ", gone" : "");
+    return true;
+}
+
 // What the players elsewhere have not got, till they say so: player 1 to everyone apart from him, another to player 1 (a group's leader for it).
 void TellAll() {
     std::uint8_t to = 0;
 
     if (LinkedAs() == kHost) {
-        to = NetplayApartFromHost();
+        // (coop-itemloss2: and a group playing without him, which heard of his only as he came back)
+        to = (std::uint8_t) (NetplayApartFromHost() | (NetplayHostRelaysOnly() ? NetplayHostlessCopies() : 0));
     } else if (!NetplayLinkUp() || NetplayHostlessLeader() == LinkedAs().or_host().slot() + 1) {
         to = 1;
     }
@@ -203,8 +216,11 @@ void TellAll() {
             msg.gone = k.gone ? 1 : 0;
             msg.words = (std::int32_t) k.record.size();
             std::copy(k.record.begin(), k.record.end(), msg.record);
-            Tell(p, msg);
             budget--;
+            if (TestLoses(k)) {
+                continue;
+            }
+            Tell(p, msg);
         }
     }
 }
