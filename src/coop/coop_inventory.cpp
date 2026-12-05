@@ -322,8 +322,35 @@ int Held(const ITEM_PACK &pack, int item) {
     return GetNowItemNum((short) item, const_cast<ITEM_PACK *>(&pack));
 }
 
-// Puts an item into the first empty slot of the pack; false when there is none.
+// coop-keyloss (12-04: two players each found a key apart and one was gone for good): where the key ring takes a new item. Apart, each world fills
+// its own copy of the ring and sends what it changed slot by slot; the first free slot was the same one in each, so two keys were one slot's
+// two values and one of them went. Each world has a share of the slots instead, by the lowest player in it, so every gain is a slot of its own.
+// A full share: the last free slot. -1: no room. DC_COOP_MUTATE=key_slot_shared (twin): the first free slot, as before.
+int RingFree(const ITEM_PACK &ring) {
+    const int  group = NetplayGroupResident();
+    const int  world = group != 0 ? group - 1 : NetplayLinkUp() ? 0 : coop::OwnPlayer().or_host().slot();
+    const bool shared = Mutated("key_slot_shared");
+    int        free = -1;
+
+    for (int i = std::min<int>(ring.num, 103) - 1; i >= 0; i--) {
+        if (ring.item[i] < ITEM_DUNGEON_START && (shared || free < 0 || i % coop::kMaxPlayers == world)) {
+            free = i;
+        }
+    }
+    return free;
+}
+
+// Puts an item into the first empty slot of the pack (the ring: RingFree); false when there is none.
 bool Put(ITEM_PACK &pack, int item, int volume) {
+    if (&pack == &g_key_ring) {
+        const int free = RingFree(pack);
+
+        if (free >= 0) {
+            pack.item[free] = (s16) item;
+            pack.item_vol[free] = (s16) volume;
+        }
+        return free >= 0;
+    }
     for (int i = 0; i < pack.num && i < 103; i++) {
         if (pack.item[i] < ITEM_DUNGEON_START) {
             pack.item[i] = (s16) item;
@@ -4275,17 +4302,16 @@ bool CoopRingGet(int item, int *slot) {
         return false;
     }
     ITEM_PACK &ring = coop::SharedRing();
+    const int  i = coop::RingFree(ring);
 
-    for (int i = 0; i < ring.num && i < 103; i++) {
-        if (ring.item[i] < ITEM_DUNGEON_START) {
-            ring.item[i] = (s16) item;
-            ring.item_vol[i] = (s16) coop::KeyFloorTag(item, ItemDataToHaveCopy(item));
-            *slot = i;
-            std::fprintf(stderr, "coop-ring: item %d into the ring (slot %d, player %d's copy)\n", item, i, coop::OwnPlayer().n());
-            return true;
-        }
+    if (i < 0) {
+        return false;
     }
-    return false;
+    ring.item[i] = (s16) item;
+    ring.item_vol[i] = (s16) coop::KeyFloorTag(item, ItemDataToHaveCopy(item));
+    *slot = i;
+    std::fprintf(stderr, "coop-ring: item %d into the ring (slot %d, player %d's copy)\n", item, i, coop::OwnPlayer().n());
+    return true;
 }
 
 

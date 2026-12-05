@@ -2917,6 +2917,13 @@ void BagDump(const char *label) {
             line += part;
         }
     }
+    line += " | ring="; // coop-keyloss
+    for (int i = 0; i < 103 && coop::RingOn(); i++) {
+        if (coop::SharedRing().item[i] >= ITEM_DUNGEON_START) {
+            std::snprintf(part, sizeof part, "%d;", (int) coop::SharedRing().item[i]);
+            line += part;
+        }
+    }
 
     std::fprintf(stderr, "worlds: bagdump %s (player %d, %s, swapped %d): %s\n", label, Self(), g_state.apart ? "apart" : "together",
                  (int) (g_swapped_player != 0), line.c_str());
@@ -3304,6 +3311,7 @@ bool SlotEmpty(int region, const std::uint8_t *bytes, int len) {
         case kStorageItem:
         case kBagItem:
         case kP2BagItem:
+        case kRing: // coop-keyloss
             return id < ITEM_DUNGEON_START;
         case kStorageWeapon:
         case kWeapon:
