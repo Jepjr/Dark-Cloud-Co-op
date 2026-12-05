@@ -2,7 +2,7 @@
 target port/src/game/menu_draw.cpp
 base port/src/game/menu_draw.cpp
 from b13666a0344053bd9ddbd99a31763a7cf928bffd
-to b625a19a3abe7730b5866b7f3de59615117997b6
+to d2a60ed8a9e631074fd0f6ccc30dbd6e70d488b3
 @@ -51,0 +52,14
 +#include "coop/coop_fullmenu.hpp" // coop-menubuffers: the floor menu's work area
 +
@@ -27,34 +27,42 @@ to b625a19a3abe7730b5866b7f3de59615117997b6
 @@ -142,1 +158,1
 - a4772c31c02468b4
 +            return coop::DungeonMenuWorkBuffer(reinterpret_cast<u_long128 *>(read_buffer)); // coop-menubuffers: a block of its own, past the floor's reads
-@@ -1315,1 +1331,2
+@@ -288,2 +303,0
+- 54a9260f25582e84
+- e3b0c44298fc1c14
+@@ -292,0 +307,1
++// coop-deathblank: out of its anonymous namespace, so the death menu's own copies of the menu windows start empty as retail's do.
+@@ -339,2 +353,0
+- 0fdd034175cd9c06
+- e3b0c44298fc1c14
+@@ -1315,1 +1328,2
 - b0f9e2bbacecda17
 +    // coop-keytab: four pages (KeysTabPage turns them itself)
 +    if (GamePad.Down(PAD_L2 | PAD_L1) && PerBoardPt->menu_kind == PERSONAL_BOARD_ITEM && !coop::KeysTabPage(-1)) {
-@@ -1323,1 +1340,1
+@@ -1323,1 +1337,1
 - 816816166ac3bfad
 +    if (GamePad.Down(PAD_R2 | PAD_R1) && PerBoardPt->menu_kind == PERSONAL_BOARD_ITEM && !coop::KeysTabPage(1)) {
-@@ -1394,1 +1411,1
+@@ -1394,1 +1408,1
 - bd82a0ed875443ac
 +        } else if (column == 4 && PerBoardPt->menu_kind != PERSONAL_BOARD_ATLA && PerBoardPt->page != coop::kKeysTabPage) { // coop-keytab: no trash
-@@ -1638,0 +1656,2
+@@ -1638,0 +1653,2
 +        case coop::kKeysTabPage: // coop-keytab
 +            return coop::KeysTabCells();
-@@ -1713,0 +1733,3
+@@ -1713,0 +1730,3
 +        case coop::kKeysTabPage: // coop-keytab: the party's keys
 +            coop::KeysTabIcons(x, y, top, bottom, alpha);
 +            break;
-@@ -1864,0 +1887,4
+@@ -1864,0 +1884,4
 +            if (coop::KeysTabTagDraw(tag, x, y, texture, alpha)) { // coop-keytab: four tabs
 +                break;
 +            }
 +
-@@ -2000,0 +2027,1
+@@ -2000,0 +2024,1
 +    x += coop::KeysTabBubbleShift(); // coop-keytab: off the fourth tab
-@@ -2036,0 +2064,3
+@@ -2036,0 +2061,3
 +        case coop::kKeysTabPage: // coop-keytab
 +            max = coop::KeysTabCount();
 +            break;
-@@ -2255,0 +2286,2
+@@ -2255,0 +2283,2
 +        case coop::kKeysTabPage: // coop-keytab
 +            return coop::KeysTabItemAt(cell);

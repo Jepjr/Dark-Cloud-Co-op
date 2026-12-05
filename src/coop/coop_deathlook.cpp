@@ -32,6 +32,10 @@
 #include "ui/framework.hpp"
 #include "userstatus.hpp"
 
+namespace dc::game {
+void ResetMenuMes(ClsMes *mes); // menu_draw.cpp's (coop-deathblank: out of its anonymous namespace, recipe 0060)
+} // namespace dc::game
+
 namespace coop {
 
 namespace {
@@ -71,11 +75,19 @@ bool Ready() {
     }
     if (file != g_mes_file) {
         g_mes_file = file;
-        // (retail's own windows' settings, font and frame, as its menus have them: copies of CommonMenuMes3 and 1 (MakeMesWin lays
-        // each out anew); PC-02's frame of a fresh ClsMes drew its words a tenth larger than retail's)
+        // (retail's own windows' settings, font and frame, as its menus have them: copies of CommonMenuMes3 and 1; PC-02's frame of a
+        // fresh ClsMes drew its words a tenth larger than retail's)
         g_text_mes = CommonMenuMes3;
         g_help_mes = CommonMenuMes1;
         for (ClsMes *m : {&g_text_mes, &g_help_mes}) {
+            // coop-deathblank (Jep 12-05): emptied as retail's menus empty theirs (ResetMenuMes). The copy is taken when the menu first
+            // draws, so it held whatever the player's last menu left in the shared window: a weapons page shut by the player going
+            // down left its row places (line_pos at 132 368), and the words drew there, under the Stand-in panel, the box blank. It
+            // also kept that menu's message (MakeMesWin of the same number lays nothing out), cursor and fade (edge_alpha).
+            // DC_COOP_MUTATE=deathmenu_stale (twin): the copy as it was.
+            if (!Mutated("deathmenu_stale")) {
+                ResetMenuMes(m);
+            }
             m->tex_block = 0x1A;
             m->SetBuff(file);
             m->SetBuff_system(SystemMes);
@@ -91,6 +103,34 @@ bool Ready() {
         g_made = -1;
     }
     return true;
+}
+
+// coop-deathblank: of a framed window's letters shown now, how many stand in its frame, placed as DrawMesWin places them (its row's
+// line_pos when it has one, else text_x / text_y); *letters: all of them. The draw's log reads it (a word drawn off its box is a blank box).
+int LettersInWindow(const ClsMes &mes, int *letters) {
+    const int offset_y = mes.centre_rows != 0 ? mes.char_height * (mes.rows - mes.text_rows) >> 1 : 0;
+    const int frame_x = mes.text_x - 0x10;
+    const int frame_y = mes.text_y + offset_y - 0xE;
+    const int frame_w = mes.stay_width > 0 ? mes.stay_width : mes.char_width * mes.text_columns + 0x20;
+    const int frame_h = mes.stay_height > 0 ? mes.stay_height : mes.char_height * mes.text_rows + 0x1C;
+    int       inside = 0;
+
+    *letters = 0;
+    for (int i = std::max(0, mes.text_from); i < mes.text_no && i < MES_WIN_LINE_MAX; i++) {
+        const MES_WIN_LINE &line = mes.win_line[i];
+
+        if (line.code < -0x300 || line.code >= -0x251 || mes.char_height <= 0) {
+            continue; // (not a letter DrawMesWin draws)
+        }
+        const int row = line.y / mes.char_height;
+        const bool placed = row >= 0 && row < (int) std::size(mes.line_pos) && mes.line_pos[row].x >= 0 && mes.line_pos[row].y >= 0;
+        const int  x = placed ? line.x + mes.line_pos[row].x : line.x + mes.text_x;
+        const int  y = placed ? line.y + mes.line_pos[row].y - row * mes.char_height : line.y + mes.text_y + offset_y - 3;
+
+        ++*letters;
+        inside += x >= frame_x && x < frame_x + frame_w && y >= frame_y && y < frame_y + frame_h;
+    }
+    return inside;
 }
 
 // The prompt line: retail's help window, the pad's own Triangle (its art, as the game's text draws a button; retail's font art without
@@ -217,9 +257,12 @@ bool DrawDeathMenuRetail(int local, int cursor, bool grey, bool waits, int gilda
     setbilinear(1);
 
     if (g_drawn++ % 60 == 0) {
+        int       letters = 0;
+        const int inside = LettersInWindow(g_text_mes, &letters);
+
         std::fprintf(stderr, "coop-deathmenu: retail's death menu drawn on player %d's screen: message %d, hand on row %d at (%d %d), prompt at (%d %d %d %d)%s, "
-                     "%d frames\n", local, message, std::clamp(cursor, 0, 1), (int) to_x, (int) to_y, g_prompt_x, g_prompt_y, kPromptW, kPromptH,
-                     waits ? " (waiting)" : "", g_drawn);
+                     "%d frames; its words: %d of %d letters in its window\n", local, message, std::clamp(cursor, 0, 1), (int) to_x, (int) to_y, g_prompt_x,
+                     g_prompt_y, kPromptW, kPromptH, waits ? " (waiting)" : "", g_drawn, inside, letters);
     }
     return true;
 }

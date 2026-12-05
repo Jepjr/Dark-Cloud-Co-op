@@ -58,7 +58,7 @@
 "0057-port-src-game-main.cpp.recipe","port/src/game/main.cpp","port/src/game/main.cpp","2","3","0","2"
 "0058-port-src-game-memcard.cpp.recipe","port/src/game/memcard.cpp","port/src/game/memcard.cpp","5","5","4","6"
 "0059-port-src-game-memorycardaccess.cpp.recipe","port/src/game/memorycardaccess.cpp","port/src/game/memorycardaccess.cpp","11","55","6","2"
-"0060-port-src-game-menu_draw.cpp.recipe","port/src/game/menu_draw.cpp","port/src/game/menu_draw.cpp","13","37","0","5"
+"0060-port-src-game-menu_draw.cpp.recipe","port/src/game/menu_draw.cpp","port/src/game/menu_draw.cpp","16","38","0","9"
 "0061-port-src-game-menu_dungeon.cpp.recipe","port/src/game/menu_dungeon.cpp","port/src/game/menu_dungeon.cpp","32","192","15","66"
 "0062-port-src-game-menu_misc.cpp.recipe","port/src/game/menu_misc.cpp","port/src/game/menu_misc.cpp","15","83","9","17"
 "0063-port-src-game-menu_save.cpp.recipe","port/src/game/menu_save.cpp","port/src/game/menu_save.cpp","10","111","10","3"
