@@ -2621,7 +2621,7 @@ void StepBodyModel(int player, bool shown) {
     body->SetPosition(place);
     body->SetRotation(rotation[0], rotation[1], rotation[2]);
     SpotJumpPoseFor(player, body); // coop-xiaogap2, coop-six6: its jump at a character spot (a Xiao gap), its real motion (every copy)
-    body->Step();
+    PauseStepBodyModel(body); // coop-pausedraw: it stands with the world's hold as player 1's does
     body->ShadowStep();
     if (!Mutated("cloth")) {
         body->ClothStep(0);

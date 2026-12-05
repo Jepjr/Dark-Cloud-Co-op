@@ -85,6 +85,7 @@
 #include "coop/coop_town.hpp"     // towncrash: TownModelArenaTaken
 #include "coop/coop_wheel.hpp"     // coop-p2controls: CoopWheelBank
 #include "coop/coop_state.hpp"
+#include "coop/coop_pause.hpp" // coop-pausedraw: PauseStepBodyModel
 
 namespace dc::game {
 int keyCtrl(float x, float y, MOTION_INFO *motion);
@@ -3415,6 +3416,7 @@ void CoopDraw() {
         }
     }
     coop::DrawnMembersReport(); // (DC_COOP_TEST_DRAWN_MEMBERS)
+    coop::PauseMonsterTintDraw(); // coop-pausedraw: a paused monster keeps its tint (DrawMonstorDetail is next)
 }
 
 namespace coop {
@@ -3690,7 +3692,7 @@ static void DrawOneBody(bool shared, int *drawn) {
 
         CurBody().weapon->frame->GetLWMatrix(fresh);
     } else if (CurBody().weapon_loaded) {
-        CurBody().weapon->Step();
+        PauseStepBodyModel(CurBody().weapon); // coop-pausedraw: as player 1's weapon stands with the world's hold
         TexManager.ReloadTexture(Vif1Packet, PartnerWeaponBlock());
         CurBody().weapon->Draw();
     }

@@ -23,6 +23,7 @@
 
 namespace dc::game {
 struct PAD_STATUS;
+class CCharacter; // coop-pausedraw
 } // namespace dc::game
 
 namespace coop {
@@ -70,6 +71,14 @@ bool PresentationTask();
 // (GAME_TASK_PAUSE) stands in the play step stands then too (every player's recoil and invincible frames, Osmond's hum), read by
 // movechara's play step and the bodies' walk.
 bool PauseWorldHolds();
+
+// coop-pausedraw: steps one model of a player's body (its body, its view's hand, its weapon) by retail's hold of player 1's (motionDrive:
+// driveStepHold on, his motion steps with flag 1, speed 0 and no blend), so every player's body stands with the world as his does.
+void PauseStepBodyModel(dc::game::CCharacter *model);
+
+// coop-pausedraw: from CoopDraw, before the floor's monsters draw: while their unit is paused, each keeps the tint (anger, slow, stop) its
+// last running draw had (retail's paused step sets none).
+void PauseMonsterTintDraw();
 
 // For the link's checksum; session reset (both out of their pause, the world's holds let go).
 std::uint32_t PauseHash();

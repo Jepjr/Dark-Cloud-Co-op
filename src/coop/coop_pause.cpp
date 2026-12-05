@@ -73,6 +73,14 @@ COOP_LOCAL(g_atla_drawn, "this copy's Atla draws (a test's line)");
 
 const char *const kNames[] = {"Toan", "Xiao", "Goro", "Ruby", "Ungaga", "Osmond"};
 
+// coop-pausedraw: each monster's tint as its last running draw had it (PauseMonsterTintDraw), and whether this draw tints it (a test's line).
+float g_glow[16][3] = {};
+COOP_LOCAL(g_glow, "this copy's draw: each monster's last drawn tint");
+bool  g_glow_lit[16] = {};
+COOP_LOCAL(g_glow_lit, "this copy's draw: each monster's last drawn tint");
+bool  g_glow_drawn[16] = {};
+COOP_LOCAL(g_glow_drawn, "this copy's draw: whether each monster's last draw was tinted (a test's line)");
+
 // On a floor under control (the game's menu beside the world counts: its task is play).
 // coop-menuaudit (the menu audit: Start in every task): player 1's first-person view (R2, GAME_TASK_EYE_CAMERA) is his control
 // of the floor too, and the world runs on in it for player 2 (CoopStep), but only play counted here. So there his Start reached
@@ -407,6 +415,10 @@ void TestWake() {
 
         NowMonstorUnit->chara[i][0].SetPosition(at);
         NowMonstorUnit->monster[i].state = 2;
+        // (coop-pausedraw: DC_COOP_TEST_WAKE_ANGRY=1, it wakes angry for 3000 ticks: the game's orange tint, as a back floor's monsters)
+        if (static const bool angry = TestEnvOn("DC_COOP_TEST_WAKE_ANGRY"); angry) {
+            NowMonstorUnit->monster[i].anger_timer = 3000;
+        }
         std::printf("coop-pause: test: monster %d woken %d from P%d at (%.0f %.0f)\n", i, distance, player, at[0], at[2]);
         return;
     }
@@ -421,7 +433,8 @@ void TestMotionTrace() {
     if (!on || NowMonstorUnit == nullptr || now < 0 || now % 10 != 0) {
         return;
     }
-    CCharacter *bodies[2] = {&CharaMain, CurBody().chara};
+    // (coop-pausedraw: no body once this copy's player is the game's own, as after the other copy closed at a test's end: the scope lint)
+    CCharacter *bodies[2] = {&CharaMain, ScopeIsResident() ? nullptr : CurBody().chara};
 
     for (int p = 0; p < 2; p++) {
         int             index = -1, set = 0;
@@ -440,6 +453,22 @@ void TestMotionTrace() {
 
         std::printf("coop-pausemotion: clock %ld held %d unit paused %d monster %d motion %d time %.3f\n", now, (int) g_pause.held,
                     (int) NowMonstorUnit->paused, i, chara.motion_no, motion != nullptr ? motion->state.time : -1.0f);
+    }
+}
+
+// Test hook (coop-pausedraw, with DC_COOP_TEST_MOTION_TRACE=1): on the same clocks, whether each awake monster's last draw on this copy was
+// tinted (PauseMonsterTintDraw's, this copy's draw alone).
+void TestGlowTrace() {
+    static const bool on = TestEnvOn("DC_COOP_TEST_MOTION_TRACE");
+    const long        now = NetplayTestPressClock();
+
+    if (!on || NowMonstorUnit == nullptr || now < 0 || now % 10 != 0) {
+        return;
+    }
+    for (int i = 0; i < 16; i++) {
+        if (NowMonstorUnit->monster[i].state == 2) {
+            std::printf("coop-pausedraw: clock %ld monster %d tinted %d\n", now, i, (int) g_glow_drawn[i]);
+        }
     }
 }
 
@@ -554,6 +583,7 @@ void PauseTick(const InputPadState &one_in, const InputPadState &two_in) {
     TestAtla();
     TestWake();
     TestMotionTrace();
+    TestGlowTrace(); // coop-pausedraw
     DownTestTick(); // coop-downmenu: its test hooks
     ArriversOutOfHarm();
     TestArriverHit();
@@ -831,6 +861,56 @@ void PresentationWorldRuns() {
 // (coop_core Walk) read this one rule and stand whole, as retail's pause does (no count stood one by one).
 bool PauseWorldHolds() {
     return g_pause.held;
+}
+
+// coop-pausedraw (Jep's v0.3 playtest 12-05, split screen, Dran's Cave: "Rockanoff glows when rolling around ... when both players pause,
+// he stops glowing"): a monster's tint (anger's orange, a slow's blue, a stop's white) is a colour its tick (CheckDmg) sets for one draw
+// (palette_override_pending) and its draw (PalletSet) takes and clears. Any pause's step (retail's GAME_TASK_PAUSE, a presentation's hold,
+// ours) pauses the unit before CheckDmg, so no tint was set and every paused frame drew it untinted: the glow went out with the pause
+// (retail's own pause too, a retail bug: Jep's rule, it is fixed). From CoopDraw, just before the floor's monsters draw: while the unit
+// runs, each monster's tint as the tick set it for this draw is kept (this copy's draw's own); while it is paused, a monster tinted at its
+// last running draw has that tint set again for this one draw, for PalletSet to take as the tick's. The tick never reads it (it only sets
+// it). Every monster alike, alone or in co-op. DC_COOP_MUTATE=held_glow_dropped (twin): a paused draw untinted, as before.
+void PauseMonsterTintDraw() {
+    if (mode != kDungeonMode || NowMonstorUnit == nullptr) {
+        return;
+    }
+    const bool paused = NowMonstorUnit->paused != 0;
+
+    for (int i = 0; i < 16; i++) {
+        MONSTOR &monster = NowMonstorUnit->monster[i];
+
+        if (!paused) {
+            g_glow_lit[i] = monster.palette_override_pending != 0;
+            std::copy_n(monster.palette_override, 3, g_glow[i]);
+        } else if (g_glow_lit[i] && monster.palette_override_pending == 0 && !Mutated("held_glow_dropped")) {
+            std::copy_n(g_glow[i], 3, monster.palette_override);
+            monster.palette_override_pending = 1;
+        }
+        g_glow_drawn[i] = monster.palette_override_pending != 0;
+    }
+}
+
+// coop-pausedraw (Jep's v0.3 playtest 12-05, split screen, Dran's Cave: "when both players pause ... P2 is also still animating"): a held
+// world stands player 1's motion by retail's rule (motionDrive: driveStepHold on, his model steps with motion flag 1: speed 0, no
+// blend), but each body of players 2-6 stepped its model in its tick (StepBodyModel), its view's hand (PartnerHandStep) and its
+// weapon (its draw) with no hold at all, so a paused player 2 breathed, walked in place or played a swing out beside a frozen player
+// 1 on every pane. Each body's model now steps by that same rule: the hold's flag on its step alone, its own flags kept for after the
+// hold (a restart it waits on stays waiting, as motionDrive's main_motion keeps his). One rule for players 1-6.
+// DC_COOP_MUTATE=held_bodies_animate (twin): the bodies' models step on under the hold, as before.
+void PauseStepBodyModel(CCharacter *model) {
+    if (model == nullptr) {
+        return;
+    }
+    if (driveStepHold == 0 || Mutated("held_bodies_animate")) {
+        model->Step();
+        return;
+    }
+    const int flags = model->motion_flags;
+
+    model->motion_flags = (flags & ~4) | 1;
+    model->Step();
+    model->motion_flags = flags;
 }
 
 std::uint32_t PauseHash() {

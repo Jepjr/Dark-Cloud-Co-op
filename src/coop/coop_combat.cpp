@@ -81,6 +81,7 @@
 #include "coop/netplay.hpp"     // coop-kojoin: NetplayPartnerLinked
 #include "coop/coop_message.hpp" // coop-itemprompt
 #include "coop/coop_state.hpp"
+#include "coop/coop_pause.hpp" // coop-pausedraw: PauseStepBodyModel
 
 namespace dc::game {
 extern CFrame *bombCursorFrame; // gameloop.cpp: retail's landing-point cursor of a thrown bomb (coop-p2throw)
@@ -3534,9 +3535,9 @@ void PartnerHandStep() {
     }
 
     if (CurBody().held_out) {
-        weapon->Step();
+        PauseStepBodyModel(weapon); // coop-pausedraw: as player 1's hand and weapon stand with the world's hold
     }
-    hand->Step();
+    PauseStepBodyModel(hand);
 
     // (x-p2-eye: the hand's pose every 10 ticks: its motion, and where its root, "pati1" and the slingshot's "eff30" are from her eye)
     if (static const bool traced = TestEnvOn("DC_COOP_TEST_P2_EYE"); traced && NetplayLinkTick() % 10 == 0) {
