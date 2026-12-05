@@ -1,6 +1,7 @@
 // netplay_join.cpp: a joiner's way in: the join load and preload, and the star join the host serves.
 // (R0, Jep 11-26: out of netplay.cpp, no behaviour change.)
 #include "coop/netplay_internal.hpp"
+#include "coop/coop_items.hpp"
 #include "coop/coop_state.hpp"
 
 namespace netplay_internal {
@@ -149,6 +150,8 @@ bool JoinLoadHostAnswers(const NetplayHello &mine) {
         out.insert(out.end(), quests.begin(), quests.end());
         out.insert(out.end(), bag.begin(), bag.end());
         out.insert(out.end(), state.begin(), state.end());
+        const std::vector<unsigned char> items = coop::ItemsBytes();
+        out.insert(out.end(), items.begin(), items.end());
         if (out.size() > (std::size_t) kChunks * kChunkBytes) {
             out.clear();
             return false;
@@ -242,6 +245,8 @@ bool JoinLoadHostAnswers(const NetplayHello &mine) {
     out.insert(out.end(), quests.begin(), quests.end());
     out.insert(out.end(), bag.begin(), bag.end());
     out.insert(out.end(), state.begin(), state.end());
+    const std::vector<unsigned char> items = coop::ItemsBytes();
+    out.insert(out.end(), items.begin(), items.end());
 
     if (out.size() > (std::size_t) kChunks * kChunkBytes) {
         std::fprintf(stderr, "joinload: the load is %zu bytes, past the pieces' %d: player 2 links as before\n", out.size(), kChunks * kChunkBytes);
@@ -374,6 +379,9 @@ void JoinLoadApply() {
     if (state.size() > bag_at) {
         coop::InventoryRead(state.data() + bag_at, (header.carried_at > bag_at ? header.carried_at : state.size()) - bag_at);
     }
+    const std::size_t items_at = at + quests + bag + state_size; // (the ids of what the party carries: coop_items.cpp)
+
+    coop::ItemsTake(in.data() + items_at, in.size() - items_at);
     GameClearFlag = header.game_clear;
     DebugMode = header.debug_mode;
     coop::SetPick(1, header.partner_choice, coop::MemberWhy::kNet);
