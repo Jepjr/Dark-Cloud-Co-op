@@ -1837,8 +1837,15 @@ void MeetTick(std::chrono::steady_clock::time_point now) {
         if (group != 0 && ((group & merging) != 0 || (group & ((1u << p.slot()) - 1)) != 0 || Mutated("group_meets_none"))) {
             continue;
         }
+        // (coop-housejoin: a player's group counts only while it is in one of groups: a meeting's arriver is not (merging), though its zone group
+        // is the meeting's by then (HostlessGroupAdd). Weighed by it, the arriver came as early as the group it was coming into, on a tie the lower
+        // number: the first was no longer found, player 1's copy told the arriver his own place, and it held its link back till the join was given up.
+        // DC_WORLDS_MUTATE=arriver_weighed_as_group (twin): weighed by it, as before)
+        const auto group_of = [&](coop::PlayerNum a) {
+            return (groups >> a.slot() & 1) != 0 || Mutated("arriver_weighed_as_group") ? (std::uint8_t) (NetplayZoneGroupOf(a) & groups) : (std::uint8_t) 0;
+        };
         const auto earlier = [&](coop::PlayerNum a, coop::PlayerNum b) { // (come on one tick: the lower one)
-            const auto at = CameSince(a, NetplayZoneGroupOf(a) & groups), bt = CameSince(b, NetplayZoneGroupOf(b) & groups);
+            const auto at = CameSince(a, group_of(a)), bt = CameSince(b, group_of(b));
 
             return at != bt ? at < bt : a.slot() < b.slot();
         };
