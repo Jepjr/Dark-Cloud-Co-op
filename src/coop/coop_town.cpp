@@ -96,6 +96,7 @@
 #include "menu_save.hpp"          // coop-townchest: TransWepNo, GetAddAttachItem
 #include "sound_effect.h"         // coop-townchest: SE_BOX_OPEN
 #include "coop/coop_state.hpp"
+#include "coop/coop_transitions.hpp" // coop-door3: CoopHouseDoorFadeFrames
 
 
 
@@ -201,7 +202,7 @@ struct FishStepLast {
 FishStepLast g_fish_steps[coop::kMaxPlayers] = {};
 COOP_SHARED(g_fish_steps);
 // coop-statics: whether each player's Cross was down on the step before, for a room's or the town's event (CoopTownHerRoomEvent) and a room's
-// door (IndoorPartnerDoor). They were those functions' own statics: one who joined with a player's Cross held read a fresh press the others'
+// door (RoomDoorPress). They were those functions' own statics: one who joined with a player's Cross held read a fresh press the others'
 // copies never had, and started the event or the door there alone. DC_COOP_MUTATE=cross_edges_own (twin, CoopTownSnapshotApplied): none taken.
 bool g_event_cross_was[coop::kMaxPlayers] = {};
 COOP_SHARED(g_event_cross_was);
@@ -1990,6 +1991,8 @@ int  EdInDoorOpenPose(int link_id, float *position, float *rotation, int *sound)
 void EdDoorOpenSe(int door_no, float *position);
 void EdFadeIn(int frames, float red, float green, float blue);
 void EdFadeOut(int frames, float red, float green, float blue);
+void EdFadeStep();
+int  EdFadeOutCheck();
 void EdInDoorsLog(); // coop-p2doors
 } // namespace dc::game
 
@@ -3685,7 +3688,12 @@ static void WalkToDoorForTest(int player, float &lx, float &ly, float angle) {
     sceVu0FVECTOR            door;
     float                    rot = 0.0f;
 
-    if (spec == nullptr || std::sscanf(spec, "%d:%d", &who, &at) != 2) {
+    for (const char *one = spec; one != nullptr && who != player; one = std::strchr(one, ',') != nullptr ? std::strchr(one, ',') + 1 : nullptr) { // (P:K,P:K: several)
+        if (std::sscanf(one, "%d:%d", &who, &at) != 2) {
+            break;
+        }
+    }
+    if (spec == nullptr) {
         who = old_at > 0 ? TestJoinerPlayer() : 0; // pair: DC_COOP_INDOOR_WALK_DOOR is the joiner's old spelling (coop-seatswap: its seat) (DC_COOP_TEST_WALK_DOOR=P:K names any player)
         at = old_at;
     }
@@ -10626,7 +10634,7 @@ static void TownWalkerStep(int player, bool stand) {
     const int       chara = TownBodyMember(slot); // (coop-foldwalk: the members' table, player 2's TownMember too)
     // (coop-onepath S6: its camera is its own copy's, every walker alike (player 2's stepped on every linked copy before, by the game's
     // second port); a camera's own controller (CameraPadOf) on that copy, the agreed pad while held)
-    const bool      own = Linked() && player == coop::LinkPlayer().n();
+    const bool      own = Linked() && coop::LinkPlayer() == coop::BodyPlayerNo();
 
     CurTown().visible = false;
     CurTown().stood = false; // coop-samerules: its presence is its step's own mark (TownBodyPresent), as player 2's
@@ -10778,6 +10786,7 @@ static void TownWalkerStep(int player, bool stand) {
 // coop-onepath S6 (one path for every joiner 2-6): it was the pair partner's prologue (PartnerStepOfPair) and the link's seats walking
 // without one. Twins: DC_COOP_MUTATE=pair_prologue_two_only: the prologue player 2's alone, the others walking without one, as before;
 // walk_fold_skip_two: player 2 skipped in the loop; DC_NETPLAY_MUTATE=pair_partner_stands: the joiner beside never stepped.
+static bool RoomDoorOpens(coop::PlayerNum player); // coop-door3 (below)
 static void StepTownWalkers(bool stand = false, bool prologue = false) {
     if (prologue) {
         TownPrologueOnce();
@@ -10787,6 +10796,9 @@ static void StepTownWalkers(bool stand = false, bool prologue = false) {
         const bool plays = TownBodyPlays(player);
         const bool beside = player == TownBesidePlayer();
 
+        if (plays && RoomDoorOpens(p)) { // (coop-door3: it stands at its door, RoomDoorsStep)
+            continue;
+        }
         if (!prologue) {
             if (plays && !beside) {
                 TownWalkerStep(player, stand);
@@ -11003,90 +11015,163 @@ void CoopTownStep() {
     }
 }
 
-// coop-inbuild: her Cross at a door of the room (linked and together, the game's own test of a door from where she stands
-// and the way she faces): she goes out by it, and the copies split there unless Toan is beside her. True when this
-// copy goes out now. DC_COOP_MUTATE=no_indoor_door (twin): her Cross opens nothing indoors, as before.
-// coop-pt1106-batch: her door out of the room opening together (CoopWorldsDoorWindowStart): on both copies she stands at the door
-// as Toan does at his, its open motion (where her body has it: the walk's, else standing), its sound, the room's fade (out of
-// sight on his copy); as it ends (Toan's own count, 140 steps) the copies split: hers goes out by the door, his stays.
+// coop-inbuild, coop-door3 (Jep 12-04, the same rules for everyone): a player 2-6's Cross at a door of the room (linked and together, the game's
+// own test of a door from where they stand and the way they face): they go out by it alone, the others stay. As player 1's does (edit_in.cpp),
+// the door opens on every copy first (CoopWorldsDoorWindowStart): they stand at it in its open motion, its sound, and as their screen is black
+// their copy splits and goes out. A record a player: it was one, read from the lowest joiner's pad, so with three in a room player 3's Cross did
+// nothing while player 2 was there, and a door opening stood everyone else. DC_COOP_MUTATE=no_indoor_door (twin): their Cross opens nothing
+// indoors; room_door_lowest (twin): the lowest joiner's alone, as before.
 struct HerDoor {
     bool          on = false;
+    bool          opened = false; // coop-dooranim: opened together to its end: they are through it, not stood beside it through a fade
     int           door = -1;
-    int           count = 0;
+    int           ticks = 0;      // since their press
     int           sound = -1;
+    int           motion = 0;     // coop-dooranim: Toan's motion for the door
     sceVu0FVECTOR pos = {};
     sceVu0FVECTOR rot = {};
-    int           motion = 0;     // coop-dooranim: Toan's motion for the door
-    bool          opened = false; // coop-dooranim: opened together to its end: they are through it, not stood beside it through a fade
 };
 
-HerDoor g_her_door;
+HerDoor g_her_door[coop::kMaxPlayers];
+COOP_SHARED(g_her_door);
 
-// B seat runs, G6 (Jep 12-01): the room door's partner is the pair partner at its own number, any player 2-6: its own pad's Cross, its door
-// window, its leave. It was player 2 by number (port 1, window and leave by 2), so a pair partner seated at 3 pressed Cross at the room's door
-// and nothing opened (test_house's walk-out rows at seat 3). DC_COOP_MUTATE=herdoor_pair_two (twin): player 2's, as before.
-static int HerDoorPlayer() {
-    return Mutated("herdoor_pair_two") ? 2 : TownBesidePlayer(); // pair: the twin's old partner
+// Whether player's (2-6) room door opens together now.
+static bool RoomDoorOpens(coop::PlayerNum player) {
+    return g_her_door[player.slot()].on && CoopWorldsDoorOpens(player);
 }
 
-static bool HerDoorStep() {
-    CCharacter *body = CurTown().body;
-
-    if (body != nullptr && body->frame != nullptr) {
-        body->SetVelocity(CVector3_f_(0.0f, 0.0f, 0.0f));
-        body->Step();
-        body->ShadowStep();
-        body->SetPosition(g_her_door.pos);
-        body->frame->SetPosition(g_her_door.pos);
-        body->SetRotation(g_her_door.rot[0], g_her_door.rot[1], g_her_door.rot[2]);
-        body->frame->SetRotation(g_her_door.rot[0], g_her_door.rot[1], g_her_door.rot[2]);
-        CoopDoorBodyFollow(body); // coop-dooranim
-        body->ClothStep(0);
-        sceVu0CopyVector(CurTown().pos, g_her_door.pos);
-        CurTown().pos[3] = 1.0f;
-        CurTown().visible = true;
-    }
-
-    if (--g_her_door.count == 100 && g_her_door.sound >= 0) {
-        EdDoorOpenSe(g_her_door.sound, g_her_door.pos);
-    }
-    if (g_her_door.count >= 0 && CoopWorldsDoorWindowBy() == HerDoorPlayer()) {
-        return false;
-    }
-
-    const int door = g_her_door.door;
-
-    g_her_door.on = false;
-    g_her_door.opened = !Mutated("dooranim_off");
-    CoopWorldsDoorWindowEnd();
-
-    if (!CoopWorldsLeaveBuildingBy(HerDoorPlayer())) {
-        EdFadeIn(1, 0.0f, 0.0f, 0.0f); // (his copy stays: the door's fade was hers)
-        return false;
-    }
-
-    // Her copy: its player takes her place (her camera too, as at his door's split) and goes out by the door, its fade done.
-    float at[3] = {};
-
-    TownPlacePlayerAtPartner(at);
-    EdInLeaveByDoor(door);
-    std::fprintf(stderr, "coop-town: player %d goes out by the room's door %d after it opened together (link tick %lld)\n", HerDoorPlayer(), door, (long long) NetplayLinkTick());
-    return true;
+// Its open motion, and the ticks into it.
+static int RoomDoorMotion(coop::PlayerNum player, int &motion) {
+    motion = g_her_door[player.slot()].motion;
+    return g_her_door[player.slot()].ticks;
 }
 
-static bool IndoorPartnerDoor() {
-    InputPadState pad;
+// As long as player 1's door of a room (edit_in.cpp): till its fade is black, ten ticks at least.
+static bool RoomDoorDone(const HerDoor &door) {
+    return door.ticks > std::max(10, CoopHouseDoorFadeFrames());
+}
 
-    const int  partner = HerDoorPlayer();
-    bool      &cross_was = g_room_door_cross_was[partner >= 1 && partner <= coop::kMaxPlayers ? partner - 1 : 1];
-    const bool linked = TalkerPad(partner, pad); // (its own pad)
-    const bool cross = linked && (pad.buttons & kInputCross) != 0;
-    const bool pressed = cross && !cross_was;
+// This copy's own player's room door opening: its fade (0 clear to 128 black), drawn on this copy alone. The game's one fade is player 1's door's.
+static int RoomDoorFade() {
+    const coop::MaybePlayer own = coop::LinkPlayer();
+
+    if (!own.joiner() || !RoomDoorOpens(own.get())) {
+        return 0;
+    }
+    return std::min(128, g_her_door[own.get().slot()].ticks * 128 / CoopHouseDoorFadeFrames());
+}
+
+static void RoomDoorFadeDraw() {
+    const int alpha = RoomDoorFade();
+
+    if (alpha <= 0) {
+        return;
+    }
+    for (int x = 0; x < 640; x += 64) {
+        for (int y = 0; y < SCREEN_HALF_HEIGHT; y += 32) {
+            MGFillBox(CRect_i_(x * 16, y * 16, 1024, 512), 0, 0, 0, alpha);
+        }
+    }
+}
+
+// Every door opening together, a tick on. True when this copy goes out by its own player's now. (left: a copy split off this tick.)
+static bool RoomDoorsStep(bool &left) {
+    for (const coop::PlayerNum p : coop::Joiners()) {
+        HerDoor &door = g_her_door[p.slot()];
+
+        if (!door.on) {
+            continue;
+        }
+        if (!RoomDoorOpens(p)) {
+            door.on = false; // (the room or the link changed)
+            continue;
+        }
+        coop::BodyScope   scope(p.slot());
+        CCharacter *const body = CurTown().body;
+
+        door.ticks++;
+        if (body != nullptr && body->frame != nullptr) {
+            body->SetVelocity(CVector3_f_(0.0f, 0.0f, 0.0f));
+            body->Step();
+            body->ShadowStep();
+            body->SetPosition(door.pos);
+            body->frame->SetPosition(door.pos);
+            body->SetRotation(door.rot[0], door.rot[1], door.rot[2]);
+            body->frame->SetRotation(door.rot[0], door.rot[1], door.rot[2]);
+            CoopDoorBodyFollow(body); // coop-dooranim
+            body->ClothStep(0);
+            sceVu0CopyVector(CurTown().pos, door.pos);
+            CurTown().pos[3] = 1.0f;
+            CurTown().visible = true;
+            CurTown().stood = true;
+        }
+        if (door.ticks == CoopHouseDoorFadeFrames() * 40 / 100 && door.sound >= 0) {
+            EdDoorOpenSe(door.sound, door.pos);
+        }
+        // (one copy a tick goes out: the next player's door waits for the tick after, player 1's goes first as its fade ends)
+        if (!RoomDoorDone(door) || left || (CoopWorldsDoorOpens(coop::kHost) && EdFadeOutCheck() != 0)) {
+            continue;
+        }
+        door.on = false;
+        door.opened = !Mutated("dooranim_off");
+        CoopWorldsDoorWindowEnd(p);
+        left = true;
+        if (!CoopWorldsLeaveBuildingBy(p)) {
+            continue;
+        }
+
+        // Their own copy: its player takes their place (their camera too, as at player 1's door's split) and goes out by the door, its fade done.
+        float at[3] = {};
+
+        TownPlacePlayerAtPartner(at);
+        EdFadeOut(1, 0.0f, 0.0f, 0.0f);
+        EdFadeStep();
+        EdInLeaveByDoor(door.door);
+        std::fprintf(stderr, "coop-town: player %d goes out by the room's door %d after it opened together (link tick %lld)\n", coop::CurSlot() + 1, door.door, (long long) NetplayLinkTick());
+        return true;
+    }
+    return false;
+}
+
+// Another player's door split this copy off as its own player's opened: it opens on, as a door of a copy alone.
+static void RoomDoorGoesOnApart() {
+    for (const coop::PlayerNum p : coop::Joiners()) {
+        HerDoor &door = g_her_door[p.slot()];
+
+        if (door.on && coop::OwnPlayer() == p && Chara != nullptr) {
+            EdInOpenDoorBy(door.door);
+            for (int i = 0; i < door.ticks; i++) {
+                EdFadeStep();
+            }
+            std::fprintf(stderr, "coop-town: this copy's own room door %d opens on apart, %d ticks into it\n", door.door, door.ticks);
+        }
+        door.on = false;
+    }
+}
+
+// Player's (2-6) Cross at a door of the room. True when this copy goes out now.
+static bool RoomDoorPress(coop::PlayerNum player) {
+    coop::BodyScope scope(player.slot());
+    HerDoor        &mine = g_her_door[player.slot()];
+    InputPadState   pad;
+    const int       number = player.n(); // (its callees and lines still take a number)
+    const bool      cross = NetplayJoinerPad(player, pad) && (pad.buttons & kInputCross) != 0; // (its own pad)
+    bool           &cross_was = g_room_door_cross_was[player.slot()];
+    const bool      pressed = cross && !cross_was;
 
     cross_was = cross;
 
-    if (!pressed || !CurTown().visible || !BodyIndoors() || CurTown().body == nullptr || !CoopWorldsWalkerMayStart(partner, nullptr, -1) || Mutated("no_indoor_door")) {
+    if (!pressed || RoomDoorOpens(player) || !CurTown().visible || !TownBodyIndoor(player.slot()) || CurTown().body == nullptr || CurTown().body->frame == nullptr ||
+        !CoopWorldsWalkerMayStart(number, nullptr, -1) || Mutated("no_indoor_door")) {
         return false;
+    }
+    if (g_room_events[player.slot()].on) { // (its own talk or event has its Cross)
+        return false;
+    }
+    for (const coop::PlayerNum p : coop::Joiners()) {
+        if (g_room_events[p.slot()].on && !CoopTalkOn(p.slot())) { // (the room's one event: every door waits for its end, player 1's too)
+            return false;
+        }
     }
 
     sceVu0FVECTOR rotation;
@@ -11096,36 +11181,31 @@ static bool IndoorPartnerDoor() {
     const int door = EdInDoorAt(CurTown().pos, rotation);
 
     if (CoopDebug()) {
-        std::fprintf(stderr, "worlds: player %d's Cross indoors at (%.0f %.0f %.0f) facing %.2f: door %d\n", partner, CurTown().pos[0], CurTown().pos[1], CurTown().pos[2],
+        std::fprintf(stderr, "worlds: player %d's Cross indoors at (%.0f %.0f %.0f) facing %.2f: door %d\n", number, CurTown().pos[0], CurTown().pos[1], CurTown().pos[2],
                      rotation[1], door);
     }
 
-    if (door < 0 || CoopWorldsDoorWindowBy() != 0) { // (coop-pt1106-batch: not while a door opens together)
+    if (door < 0) {
         return false;
     }
 
-    // coop-pt1106-batch: together, her door opens on both copies first, the split as it ends (HerDoorStep).
+    // coop-pt1106-batch: together, the door opens on every copy first, the split as it ends (RoomDoorsStep).
     // (coop-reds1109: DC_COOP_MUTATE=herdoor_jumps, w-indoor-inleave-doorfade~twin, skips this door too: out at once, no door, as
     // before coop-housefade; it reached only the apart path below, which no longer runs while both are inside)
-    if (!Mutated("herdoor_jumps") && CoopWorldsDoorWindowStart(partner)) {
-        int motion = EdInDoorOpenPose(door, g_her_door.pos, g_her_door.rot, &g_her_door.sound);
-
-        g_her_door.on = true;
-        g_her_door.opened = false;
-        g_her_door.motion = motion;
-        g_her_door.door = door;
-        g_her_door.count = 140; // (Toan's door's own count, EdIn_door_open_cnt)
-        g_her_door.pos[3] = 1.0f;
-        if (CurTown().body != nullptr) {
-            CurTown().body->SetMotion(motion <= 2 ? motion : 0, 6); // (her body has the walk's motions only, coop-xiaopose; coop-dooranim draws it opening the door)
-        }
-        EdFadeOut(100, 0.0f, 0.0f, 0.0f);
-        std::fprintf(stderr, "coop-town: player %d opens the room's door %d together (link tick %lld): Toan's motion %d, she at (%.0f %.0f %.0f)\n", partner, door,
-                     (long long) NetplayLinkTick(), motion, g_her_door.pos[0], g_her_door.pos[1], g_her_door.pos[2]);
+    if (!Mutated("herdoor_jumps") && CoopWorldsDoorWindowStart(player)) {
+        mine.on = true;
+        mine.opened = false;
+        mine.door = door;
+        mine.ticks = 0;
+        mine.motion = EdInDoorOpenPose(door, mine.pos, mine.rot, &mine.sound);
+        mine.pos[3] = 1.0f;
+        CurTown().body->SetMotion(mine.motion <= 2 ? mine.motion : 0, 6); // (its body has the walk's motions only, coop-xiaopose; coop-dooranim draws it opening the door)
+        std::fprintf(stderr, "coop-town: player %d opens the room's door %d together (link tick %lld): Toan's motion %d, she at (%.0f %.0f %.0f)\n", number, door,
+                     (long long) NetplayLinkTick(), mine.motion, mine.pos[0], mine.pos[1], mine.pos[2]);
         return false;
     }
 
-    if (!CoopWorldsLeaveBuildingBy(partner)) {
+    if (!CoopWorldsLeaveBuildingBy(player)) {
         return false;
     }
 
@@ -11139,13 +11219,22 @@ static bool IndoorPartnerDoor() {
 
         TownPlacePlayerAtPartner(at);
         EdInOpenDoorBy(door);
-        std::fprintf(stderr, "coop-town: player %d opens the room's door %d (link tick %lld): her copy at (%.0f %.0f %.0f), its fade out\n", partner, door,
+        std::fprintf(stderr, "coop-town: player %d opens the room's door %d (link tick %lld): her copy at (%.0f %.0f %.0f), its fade out\n", number, door,
                      (long long) NetplayLinkTick(), at[0], at[1], at[2]);
         return false;
     }
 
     EdInLeaveByDoor(door);
     return true;
+}
+
+static bool RoomDoorPresses() {
+    for (const coop::PlayerNum p : coop::Joiners()) {
+        if (NetplayJoinerPlays(p) && (p == coop::BesidePlayer() || !Mutated("room_door_lowest")) && RoomDoorPress(p)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 namespace {
@@ -11300,6 +11389,7 @@ static void SceneMesLines() {
 
 bool CoopTownInteriorStep(CMapParts *parts, int parts_count, CCameraFollow *room, bool markers, int mode, bool steps) {
     TownScopeIf pair(TownBesidePlayer()); TalkerIf pair_talker(TownBesidePlayer()); // (R3 S11 town: the room's partner step, the pair partner's)
+    CoopWorldsDoorWindowsStep(mode == 1); // coop-door3 (ED_IN_MODE_DOOR_OPEN)
     g_indoor.on = true;
     g_indoor.parts = parts;
     g_indoor.parts_count = parts_count;
@@ -11345,6 +11435,7 @@ bool CoopTownInteriorStep(CMapParts *parts, int parts_count, CCameraFollow *room
     // in town (PartnerStep).
     if (PartnerApart()) {
         SetBodyIndoors(true);
+        RoomDoorGoesOnApart(); // coop-door3
 
         // coop-pt1109f: the pair split in a room (his door): her talk goes on on her copy, as this copy's own; his has left.
         HerTalkAtTheSplit(mode == 0); // ED_IN_MODE_WALK
@@ -11376,12 +11467,12 @@ bool CoopTownInteriorStep(CMapParts *parts, int parts_count, CCameraFollow *room
             StandThroughDoorFade(coop::BesidePlayer());
         }
 
-        // And her own door out of the room (her copy opens it and fades, IndoorPartnerDoor): player 1's copy keeps her standing
+        // And her own door out of the room (her copy opens it and fades, RoomDoorPress): player 1's copy keeps her standing
         // where she was, drawn, for as long as that fade runs on hers (kHerLeaveTicks steps), as coop-dunentry does in town.
         // DC_COOP_MUTATE=herdoor_hides (twin): put away at once, as before.
         COOP_LOCAL_FN(own) static int her_door_drawn = 0;
 
-        if (const long long left_ms = CoopWorldsLeftMs(coop::BesidePlayer()); left_ms >= 0 && !g_her_door.opened && !Mutated("herdoor_hides")) {
+        if (const long long left_ms = CoopWorldsLeftMs(coop::BesidePlayer()); left_ms >= 0 && !g_her_door[coop::BesidePlayer().slot()].opened && !Mutated("herdoor_hides")) {
             if (her_door_drawn >= 0 && her_door_drawn < kHerLeaveTicks && (g_room_shown_before || her_door_drawn > 0) && CurTown().body != nullptr &&
                 CurTown().body->frame != nullptr) {
                 if (her_door_drawn++ == 0) {
@@ -11413,9 +11504,11 @@ bool CoopTownInteriorStep(CMapParts *parts, int parts_count, CCameraFollow *room
         steps = false;
     }
 
-    // coop-pt1106-batch: her door opening together: she stands at it, then the split.
-    if (g_her_door.on) {
-        return HerDoorStep();
+    // coop-pt1106-batch: the doors opening together: each player stands at theirs, then the split (the tick's walk is over for a copy split).
+    if (bool left = false; RoomDoorsStep(left)) {
+        return true;
+    } else if (left) {
+        return false;
     }
 
     IndoorHisClosetForTest(); // coop-pt1108b
@@ -11440,7 +11533,7 @@ bool CoopTownInteriorStep(CMapParts *parts, int parts_count, CCameraFollow *room
         CurTown().pos[3] = 1.0f;
         CurTown().visible = true;
         StepTownWalkers(); // coop-six5 (indoor seats): they walk on beside her event, as outdoors
-        return false;
+        return RoomDoorPresses(); // coop-door3: and go out by the door beside her talk
     }
 
     StepTownWalkers(false, true); // coop-foldwalk: the town's prologue (coop-onepath S6: every joiner's), then every walker's walk in the room
@@ -11450,7 +11543,7 @@ bool CoopTownInteriorStep(CMapParts *parts, int parts_count, CCameraFollow *room
     RoomAnswersForTest();
     RoomBoxForTest(); // coop-pt1111a
     MesHoldTraceForTest(); // (R3 S11 town: whose message is up, in a room too)
-    return IndoorPartnerDoor();
+    return RoomDoorPresses();
 }
 
 bool CoopTownIndoorPose(float *pos) {
@@ -12296,13 +12389,6 @@ bool CoopTownRoomEventHiddenBegin() {
 static int g_door_fade_hidden = 0; // coop-pt1106-batch
 COOP_LOCAL(g_door_fade_hidden, "this copy's drawing: what it drew and how (presentation)");
 
-// Whether this copy is a linked player's other than that one (a door opening together: the copy that is not its leaver's).
-static bool CoopTownLocalIsNot(int player) {
-    const int local = coop::LinkPlayer().n();
-
-    return local != 0 && local != player;
-}
-
 static bool g_door_fade_clears = false; // coop-leaveblack: the leaver's fade, not yet cleared on this copy, which stays
 COOP_LOCAL(g_door_fade_clears, "this copy's drawing: what it drew and how (presentation)");
 
@@ -12326,8 +12412,7 @@ bool CoopTownRoomFadeHiddenBegin() {
     // coop-leaveblack: and after the split till it has cleared, as an event's fade below: the stayer's one-frame fade in starts from the fade's
     // full black, so its first frame was black. DC_COOP_MUTATE=door_fade_end_shown (twin): shown from the split on, as before.
     g_door_fade_clears = g_door_fade_clears && colour[3] > 0.0f;
-    const int  leaver = CoopWorldsDoorWindowBy();
-    const bool opens = leaver != 0 && CoopTownLocalIsNot(leaver);
+    const bool opens = CoopWorldsDoorOpens(coop::kHost) && coop::LinkPlayer().joiner(); // (player 1's: the others' is drawn on their own copy, RoomDoorFadeDraw)
     if ((opens || g_door_fade_clears) && !Mutated("door_fade_shown")) {
         if (g_talk_hidden == gfx::kNullTexture) {
             g_talk_hidden = gfx::CreateRenderTarget(640, 480, true);
@@ -12356,11 +12441,17 @@ void CoopTownRoomEventHiddenEnd(bool hidden, bool frame_end) {
         ScenePropsAway(); // (begun again for the frame's windows)
     }
     if (!hidden) {
+        if (frame_end) {
+            RoomDoorFadeDraw(); // coop-door3
+        }
         return;
     }
     gfx::SetRenderTarget(g_talk_previous);
     if (const int live = LiveTalker(); frame_end && live != 0) {
         g_room_events[live - 1].frames_hidden++; // (R3 S7b item 4: the live event's talker's count)
+    }
+    if (frame_end) {
+        RoomDoorFadeDraw(); // coop-door3
     }
 }
 
@@ -13491,9 +13582,8 @@ static bool DoorMotionOf(const CCharacter *body, DoorAct &act) {
         if (k == SkinSlot() && (g_town_skin || JoinerPlaysOwnGame())) {
             return GameDoorMotion(act);
         }
-        if (g_her_door.on && k == HerDoorPlayer() - 1) {
-            act.motion = g_her_door.motion;
-            ticks = 140 - g_her_door.count;
+        if (RoomDoorOpens(p)) {
+            ticks = RoomDoorMotion(p, act.motion);
         } else if (g_leave_door[k].on && g_leave_drawn[k] > 0) {
             act.motion = g_leave_door[k].motion;
             act.spot = g_leave_door[k].pos;

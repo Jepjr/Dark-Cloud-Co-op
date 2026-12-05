@@ -1652,7 +1652,8 @@ void WhereAllSend(std::chrono::steady_clock::time_point now) {
         int            activity = 0;
         long long      ds = 0;
 
-        if (p == 1 || (in_link && ((NetplayCopyPlays(coop::PlayerFromWire(p)) && NetplayCopyPlays(coop::kHost)) || NetplaySeatPlays(coop::PlayerFromWire(p))))) {
+        const coop::MaybePlayer who = coop::PlayerFromWire(p);
+        if (p == 1 || (in_link && ((NetplayCopyPlays(who) && NetplayCopyPlays(coop::kHost)) || NetplaySeatPlays(who)))) {
             zone = Here(); // (its own and its lockstep's: where the host is)
             activity = p == 1 ? CoopWorldsOwnActivity() : SceneHere() ? coop::kWhereScene : 0;
         } else if (g_where_seen[p - 1].set) {
@@ -2323,7 +2324,7 @@ void SplitTo(const Zone &to, int next_map, bool stays, int leaver) {
     // button swing), so none goes on; player 1's copy keeps its own. Every split, either way, in a town or a building.
     // DC_WORLDS_MUTATE=split_swing_kept (twin): the swing goes on on every copy, as before. DC_WORLDS_MUTATE=split_swing_all
     // (twin): it stops on player 1's copy too, his own swing taken from him (t-doorcam-p2in: another's door turns his camera).
-    if (mode == GAME_MODE_EDIT && (coop::LinkPlayer().n() != kTownWalkPlayer || Mutated("split_swing_all")) && EdMoveCharaRotCount != 0) {
+    if (mode == GAME_MODE_EDIT && (coop::LinkPlayer() != coop::kHost || Mutated("split_swing_all")) && EdMoveCharaRotCount != 0) {
         const bool kept = Mutated("split_swing_kept");
 
         std::fprintf(stderr, "worlds: split: player %d's camera swing behind (%d steps left) %s on this copy (player %d)\n", kTownWalkPlayer,
@@ -7465,6 +7466,7 @@ static void GroundTrace() {
 
 // coop-doorfade test hook (DC_COOP_DOORFADE_SHOT=DIR): while a town door opens on this copy (its fade out), frames 10, 40
 // and 70 of it written to DIR\p<player>-door-N-fF.png, so a test (and Jep) can see who is still drawn through the fade.
+static bool AnyDoorOpens(); // (below)
 static void DoorFadeShots() {
     static const char *const dir = TestEnv("DC_COOP_DOORFADE_SHOT");
     COOP_LOCAL_FN(test) static int               frame = 0;
@@ -7477,7 +7479,7 @@ static void DoorFadeShots() {
     // (coop-housefade: a room's door too, ED_IN_MODE_DOOR_OPEN)
     // (coop-reds1109, w-indoor-inleave-doorfade red since 52e968ac: a room's door opened together, CoopWorldsDoorWindowStart, its
     // fade EdFadeOut on both copies, is in no door mode: its window counts as the door's opening too)
-    if (mode != GAME_MODE_EDIT || (EdInteriorFlag != 0 ? CoopTownIndoorMode() != 1 && CoopWorldsDoorWindowBy() == 0 : GameMode != ED_MODE_DOOR_OPEN)) {
+    if (mode != GAME_MODE_EDIT || (EdInteriorFlag != 0 ? CoopTownIndoorMode() != 1 && !AnyDoorOpens() : GameMode != ED_MODE_DOOR_OPEN)) {
         frame = 0;
         return;
     }
@@ -10868,80 +10870,97 @@ static bool CoopWorldsTakeInteriorDecide(const char *name) {
 // ends, each then as before (the leaver's copy goes out, the other stays as its player). Whenever the split would: linked,
 // together, inside, the other player shown and not going out with them. DC_WORLDS_MUTATE=door_split_at_press (twin): the
 // split on the press, as before.
+// coop-door3 (Jep 12-04): a record a player, so several can open the door at once (it was one).
 namespace {
 struct DoorWindow {
-    int          player = 0;
-    std::int64_t from = 0;
-    float        other[3] = {}; // where the other player stood as it began
+    std::int64_t from = -1; // the link tick of its player's press (-1: no door)
+    std::int64_t seen = -1; // the room's last step with it open: one the room or the link was left with is over
 };
 
-// Where the player who is not the leaver stands now (her partner, or Toan).
-void DoorWindowOther(int leaver, float *at) {
-    float partner[3] = {};
-    float toan[4] = {};
+DoorWindow g_door_window[coop::kMaxPlayers];
+COOP_SHARED(g_door_window);
+} // namespace
 
-    if (leaver == 1) {
-        coop::TownPartnerShown(partner, nullptr);
-        std::copy(partner, partner + 3, at);
-    } else if (Chara != nullptr) {
-        Chara->GetPosition(toan);
-        std::copy(toan, toan + 3, at);
+bool CoopWorldsDoorOpens(coop::PlayerNum player) {
+    const DoorWindow  &window = g_door_window[player.slot()];
+    const std::int64_t tick = NetplayLinkTick();
+
+    if (window.from < 0 || mode != GAME_MODE_EDIT || EdInteriorFlag == 0) {
+        return false;
+    }
+    return player == coop::kHost || (g_state.up && !g_state.apart && tick >= window.seen && tick - window.seen <= 1);
+}
+
+// game_door: the game's own door mode runs (player 1's door, or a copy's own player's alone).
+void CoopWorldsDoorWindowsStep(bool game_door) {
+    for (const coop::PlayerNum player : coop::Players()) {
+        DoorWindow &window = g_door_window[player.slot()];
+
+        if (window.from < 0) {
+            continue;
+        }
+        if (player == coop::kHost ? game_door : CoopWorldsDoorOpens(player) && NetplayJoinerPlays(player)) {
+            window.seen = NetplayLinkTick();
+            continue;
+        }
+        std::fprintf(stderr, "worlds: a door window dropped (the link or the room changed) at link tick %lld\n", (long long) NetplayLinkTick());
+        window = DoorWindow{};
     }
 }
 
-DoorWindow g_door_window;
-} // namespace
+// (the doors' shots, a test's)
+static bool AnyDoorOpens() {
+    for (const coop::PlayerNum player : coop::Players()) {
+        if (CoopWorldsDoorOpens(player)) {
+            return true;
+        }
+    }
+    return false;
+}
 
-bool CoopWorldsDoorWindowStart(int player) {
-    if (!On() || !g_state.up || MyRole() == LinkRole::None || g_state.apart || EdInteriorFlag == 0 || Mutated("no_building_split") ||
-        Mutated("door_split_at_press") || g_door_window.player != 0) {
+bool CoopWorldsDoorWindowStart(coop::PlayerNum player) {
+    if (!On() || MyRole() == LinkRole::None || EdInteriorFlag == 0 || Mutated("no_building_split") || Mutated("door_split_at_press")) {
         return false;
+    }
+
+    const bool linked = g_state.up && !g_state.apart;
+
+    // coop-door3 (coop-doorpress's probe: OUT OF SYNC 80 ticks after a friend came in): player 1's press is kept when alone too, and who goes out is
+    // decided as the door ends, by who is linked then (edit_in.cpp). A friend who came in between had his press from its replay, where he is
+    // linked, and split there; his own copy had none and did not. DC_WORLDS_MUTATE=lone_door_unkept (twin): kept only when linked, as before.
+    if (player != coop::kHost || Mutated("lone_door_unkept")) {
+        if (!linked || !coop::TownWalkerShown(player) || Chara == nullptr) {
+            return false; // (no other player's character inside: everyone goes out, as before)
+        }
     }
 
     float partner[3];
     float toan[4];
 
-    if (!coop::TownPartnerShown(partner, nullptr) || Chara == nullptr) {
-        return false; // (her character not inside: both go out, as before)
-    }
-    Chara->GetPosition(toan);
-    if (Mutated("door_together") && (partner[0] - toan[0]) * (partner[0] - toan[0]) + (partner[2] - toan[2]) * (partner[2] - toan[2]) < kDoorTogether * kDoorTogether) {
-        return false; // (both go out together: no split)
+    if (linked && Mutated("door_together") && Chara != nullptr && coop::TownPartnerShown(partner, nullptr)) {
+        Chara->GetPosition(toan);
+        if ((partner[0] - toan[0]) * (partner[0] - toan[0]) + (partner[2] - toan[2]) * (partner[2] - toan[2]) < kDoorTogether * kDoorTogether) {
+            return false; // (both go out together: no split)
+        }
     }
 
-    g_door_window.player = player;
-    g_door_window.from = g_state.tick;
-    DoorWindowOther(player, g_door_window.other);
-    std::fprintf(stderr, "worlds: player %d's door out of the room opens together at link tick %lld (this copy player %d); the split comes as it ends\n", player,
-                 (long long) g_state.tick, Self());
-    std::fflush(stderr);
+    g_door_window[player.slot()].from = g_door_window[player.slot()].seen = NetplayLinkTick();
+    if (linked) {
+        std::fprintf(stderr, "worlds: player %d's door out of the room opens together at link tick %lld (this copy player %d); the split comes as it ends\n", player.slot() + 1,
+                     (long long) g_state.tick, Self());
+        std::fflush(stderr);
+    }
     return true;
 }
 
-int CoopWorldsDoorWindowBy() {
-    if (g_door_window.player != 0 && (!g_state.up || g_state.apart || EdInteriorFlag == 0)) {
-        std::fprintf(stderr, "worlds: player %d's door window dropped (the link or the room changed) at link tick %lld\n", g_door_window.player,
-                     (long long) g_state.tick);
-        g_door_window = DoorWindow{};
-    }
-    return g_door_window.player;
-}
-
-void CoopWorldsDoorWindowEnd() {
-    if (g_door_window.player == 0) {
-        return;
-    }
-    float now[3] = {};
-
-    DoorWindowOther(g_door_window.player, now);
-    std::fprintf(stderr, "worlds: player %d's door opened together for %lld ticks: the copies split now (link tick %lld); the other walked %.1f through it, its fade %d frames out of sight on this copy (player %d)\n",
-                 g_door_window.player, (long long) (g_state.tick - g_door_window.from), (long long) g_state.tick,
-                 std::hypot(now[0] - g_door_window.other[0], now[2] - g_door_window.other[2]), CoopTownDoorFadeHiddenTake(), Self());
+void CoopWorldsDoorWindowEnd(coop::PlayerNum player) {
+    std::fprintf(stderr, "worlds: a door opened together for %lld ticks: its player's copy splits off now (link tick %lld); a fade of player 1's %d frames out of sight on this copy (player %d)\n",
+                 (long long) (NetplayLinkTick() - g_door_window[player.slot()].from), (long long) NetplayLinkTick(), CoopTownDoorFadeHiddenTake(), Self());
     std::fflush(stderr);
-    g_door_window = DoorWindow{};
+    g_door_window[player.slot()] = DoorWindow{};
 }
 
-bool CoopWorldsLeaveBuildingBy(int player) {
+bool CoopWorldsLeaveBuildingBy(coop::PlayerNum player) {
     // A door out of a building the pair is in together, both copies on the same tick (Jep's 2026-10-24 rule: one player
     // must never hold the other): the player who took it goes out, the other stays inside, and the copies are apart
     // until they meet again (the town's merge, or the building's). Beside each other at the door, both go out.
@@ -10954,13 +10973,14 @@ bool CoopWorldsLeaveBuildingBy(int player) {
     float toan[4];
 
     // coop-localfix: beside each other at the door, only the one who took it goes out (DC_WORLDS_MUTATE=door_together: both, as before).
-    if (coop::TownPartnerShown(partner, nullptr) && Chara != nullptr) {
+    if (coop::TownWalkerShown(player) && Chara != nullptr) { // (coop-door3: the leaver's own body; player 1's: any other's)
         Chara->GetPosition(toan);
-        const float dx = partner[0] - toan[0];
-        const float dz = partner[2] - toan[2];
+        const bool  beside = coop::TownPartnerShown(partner, nullptr);
+        const float dx = beside ? partner[0] - toan[0] : kDoorTogether;
+        const float dz = beside ? partner[2] - toan[2] : 0.0f;
 
         if (dx * dx + dz * dz < kDoorTogether * kDoorTogether && Mutated("door_together")) {
-            Log(player == 1 ? "both go out of the building together (player 2 beside player 1)" : "both go out of the building together (player 1 beside player 2)");
+            Log(player == coop::kHost ? "both go out of the building together (player 2 beside player 1)" : "both go out of the building together (player 1 beside player 2)");
             return true;
         }
     } else {
@@ -10973,11 +10993,11 @@ bool CoopWorldsLeaveBuildingBy(int player) {
     to.mode = GAME_MODE_EDIT;
     to.map = MapNo;
 
-    const bool stays = coop::LinkPlayer().n() != player;
+    const bool stays = coop::LinkPlayer() != player;
 
-    SplitTo(to, -1, stays, player); // (the other's place, the building, from Here() before this copy counts as out)
+    SplitTo(to, -1, stays, player.n()); // (the other's place, the building, from Here() before this copy counts as out)
     g_leaving_building = !stays;
-    if (stays) {
+    if (stays && player == coop::kHost) { // (the game's one fade is player 1's door's)
         CoopTownDoorFadeStays(); // coop-leaveblack
     }
 
@@ -19324,7 +19344,7 @@ bool CoopWorldsTestLeaveBuilding() {
                 by_split = true;
                 std::fprintf(stderr, "worlds: test: together inside, player %d takes the door at link tick %lld\n", by_player, (long long) g_state.tick);
                 std::fflush(stderr);
-                if (CoopWorldsLeaveBuildingBy(by_player)) {
+                if (CoopWorldsLeaveBuildingBy(coop::PlayerFromWire(by_player).get())) {
                     by_done = true; // (this copy is the one going out)
                     return true;
                 }

@@ -459,9 +459,12 @@ void HostlessSaid(coop::MaybePlayer player, std::uint8_t copies) {
 }
 
 // coop-badpackets: whether a pad of that frame has a place in the rings: none far from the tick takes the slot of one not played yet. (A copy
-// catching up or held counts its ticks apart from the ones that come: any frame, as the rings are refilled when it is there.)
-bool FrameFits(std::uint32_t frame) {
-    if (frame == kNone || g_catch.active || g_link.awaiting_sync || g_held.in) {
+// catching up or held counts its ticks apart from the ones that come: any frame, as the rings are refilled when it is there. So does a player
+// of another group, whose pads player 1's copy hears and relays: none of its ring's pads is played here.)
+bool FrameFits(std::uint32_t frame, coop::MaybePlayer from) {
+    const std::uint8_t here = MembersNowAndNext();
+
+    if (frame == kNone || g_catch.active || g_link.awaiting_sync || g_held.in || (here != 0 && from.has() && (here & CopyBit(from)) == 0)) {
         return frame != kNone;
     }
     if ((std::int64_t) frame >= g_link.tick + kRing) { // (a late copy of an old pad is dropped without a word; none comes from that far ahead)
@@ -478,13 +481,15 @@ bool RelayedReceive(const Packet &packet) {
     if (g_link.player.host() || p == 1 || p == g_link.player.n() || p < 1 || p > coop::kMaxPlayers || (SeatsOn() && g_seats.owner[p] != 0)) {
         return false;
     }
-    if (COOP_LOCAL_FN(log) static int said = 0; (said & CopyBit(coop::PlayerFromWire(p))) == 0) {
-        said |= CopyBit(coop::PlayerFromWire(p));
+    const coop::MaybePlayer from = coop::PlayerFromWire(p);
+
+    if (COOP_LOCAL_FN(log) static int said = 0; (said & CopyBit(from)) == 0) {
+        said |= CopyBit(from);
         std::fprintf(stderr, "netplay: star: player %d's pads come relayed by the host (first frame %u) [link tick %lld]\n", p, packet.entries[0].frame,
                      (long long) g_link.tick);
     }
     for (const Entry &entry : packet.entries) {
-        if (!FrameFits(entry.frame)) {
+        if (!FrameFits(entry.frame, from)) {
             continue;
         }
         Slot &slot = g_link.relayed[p - 1][entry.frame % kRing];
@@ -1253,7 +1258,7 @@ void ReceiveTick(const Packet &packet) {
     }
 
     for (const Entry &entry : packet.entries) {
-        if (!FrameFits(entry.frame)) {
+        if (!FrameFits(entry.frame, LinkPeer().player)) {
             continue;
         }
 

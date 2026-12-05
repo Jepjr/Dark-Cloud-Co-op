@@ -17,7 +17,6 @@ coop_town.cpp:g_door_prompt_armed
 coop_town.cpp:g_edit_passes
 coop_town.cpp:g_held_item
 coop_town.cpp:g_held_point
-coop_town.cpp:g_her_door
 coop_town.cpp:g_her_sys_token
 coop_town.cpp:g_herswing_began
 coop_town.cpp:g_his_cross_was
@@ -64,7 +63,6 @@ coop_worlds.cpp:g_call_queue
 coop_worlds.cpp:g_call_script
 coop_worlds.cpp:g_door_alone_building
 coop_worlds.cpp:g_door_alone_by
-coop_worlds.cpp:g_door_window
 coop_worlds.cpp:g_door_yes_building
 coop_worlds.cpp:g_flags_local
 coop_worlds.cpp:g_floor_arrival

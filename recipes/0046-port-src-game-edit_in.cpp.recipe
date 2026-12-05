@@ -2,7 +2,7 @@
 target port/src/game/edit_in.cpp
 base port/src/game/edit_in.cpp
 from be08e56b263225baf469f5c95f5b205a5d38d1fd
-to 15e9ddd01d069f5761bcf939ed49cc284194ff4c
+to a5b576a74ffef64b895405fbb4c00833e83e0112
 @@ -59,0 +60,11
 +#include "coop/coop_loadprof.hpp" // coop-houseload: a load's parts timed (test hook)
 +#include "coop/coop_worlds.hpp" // coop-worlds: the story guard
@@ -199,9 +199,9 @@ to 15e9ddd01d069f5761bcf939ed49cc284194ff4c
 +    // coop-inbuild: player 2's character indoors, as outside: her walk, her own camera and her own door, from the room's
 +    // mode as this tick starts. She walks on through Toan's talks, events, menu and pause, and stands only while his door
 +    // takes him out. True when her door takes this copy out now.
-+    // (coop-pt1106-batch: and walks on while his door opens together, CoopWorldsDoorWindowBy)
++    // (coop-pt1106-batch: and walks on while his door opens together, CoopWorldsDoorOpens)
 +    if (CoopTownInteriorStep(InteriorParts.data(), parts_num, &EdIn_MainCamera, camera_num > 0, static_cast<int>(GameMode),
-+                             (GameMode != EdInMode::DOOR_OPEN || CoopWorldsDoorWindowBy() == 1) && GameMode != EdInMode::LEAVE)) {
++                             (GameMode != EdInMode::DOOR_OPEN || CoopWorldsDoorOpens(coop::kHost)) && GameMode != EdInMode::LEAVE)) {
 +        return 1;
 +    }
 +
@@ -280,10 +280,10 @@ to 15e9ddd01d069f5761bcf939ed49cc284194ff4c
 @@ -680,0 +889,11
 +
 +                // coop-pt1106-batch: his door opened together: the split now, her copy staying inside as hers (her fade in).
-+                if (CoopWorldsDoorWindowBy() == 1) {
-+                    CoopWorldsDoorWindowEnd();
++                if (CoopWorldsDoorOpens(coop::kHost)) {
++                    CoopWorldsDoorWindowEnd(coop::kHost);
 +
-+                    if (!CoopWorldsLeaveBuildingBy(1)) {
++                    if (!CoopWorldsLeaveBuildingBy(coop::kHost)) {
 ~502 c35d8c2853e0239c|                        |
 +                        EdFadeIn(1, 0.0f, 0.0f, 0.0f);
 ~704 84f1af88f2b806f0|                        |
@@ -579,8 +579,8 @@ to 15e9ddd01d069f5761bcf939ed49cc284194ff4c
 +
 @@ -1241,1 +1701,2
 - eb049e4e93e22d10
-+    // (coop-pt1106-batch: not while a door of hers opens together, CoopWorldsDoorWindowBy)
-+    if (EdMoveCharaInfo.acted == 0 && EdPadDown(0x40, 1) != 0 && CoopWorldsDoorWindowBy() == 0) {
++    // (coop-door3: one door of his at a time, CoopWorldsDoorOpens)
++    if (EdMoveCharaInfo.acted == 0 && EdPadDown(0x40, 1) != 0 && !CoopWorldsDoorOpens(coop::kHost)) {
 @@ -1270,1 +1731,13
 - 5b51f365df0d52df
 +            EdFadeOut(CoopHouseDoorFadeFrames(), 0.0f, 0.0f, 0.0f); // Jep (co-op, coop-transitions): Normal 100 frames, Fast its shortest
@@ -591,7 +591,7 @@ to 15e9ddd01d069f5761bcf939ed49cc284194ff4c
 +            // coop-pt1106-batch (Jep's 2026-11-06 playtest, item 4: "when either player leaves the mayor's house, they vanish at
 +            // once on the other player's screen instead of playing the door-opening animation first"): together, his door
 +            // opens on both copies (she walks on, its fade out of sight on hers) and the copies split as it ends (below).
-+            if (!CoopWorldsDoorWindowStart(1) && !CoopWorldsLeaveBuildingBy(1)) {
++            if (!CoopWorldsDoorWindowStart(coop::kHost) && !CoopWorldsLeaveBuildingBy(coop::kHost)) {
 =618 742f81f9e319e345
 +                EdFadeIn(1, 0.0f, 0.0f, 0.0f);
 ~704 84f1af88f2b806f0|                |

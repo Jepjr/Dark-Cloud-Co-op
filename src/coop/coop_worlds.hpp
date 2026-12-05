@@ -196,13 +196,14 @@ int  CoopWorldsEventPadPlayer(); // (that player, 2-6, else 0)
 bool CoopWorldsTakeInterior(const char *name);
 // coop-inbuild: a door out of the building the pair is in together, taken by player N (both copies, the same tick):
 // whether this copy goes out (the taker's does; the other stays inside, apart, its player where player 2 stood).
-bool CoopWorldsLeaveBuildingBy(int player);
+bool CoopWorldsLeaveBuildingBy(coop::PlayerNum player);
 // coop-pt1106-batch: together in a room, the leaver's door opens on both copies first, the split as it ends: Start at the door's
-// press (true: the window began, both copies play the door; false: as before, CoopWorldsLeaveBuildingBy at once); By: whose
-// door opens together now (0 none; linked and together only); End: the window over (the caller splits).
-bool CoopWorldsDoorWindowStart(int player);
-int  CoopWorldsDoorWindowBy();
-void CoopWorldsDoorWindowEnd();
+// press (true: the window began, every copy plays the door; false: as before, CoopWorldsLeaveBuildingBy at once); Opens: whether that
+// player's door opens together now (linked and together only); End: the window over (the caller splits); WindowsStep: each of the room's steps.
+bool CoopWorldsDoorWindowStart(coop::PlayerNum player);
+bool CoopWorldsDoorOpens(coop::PlayerNum player);
+void CoopWorldsDoorWindowEnd(coop::PlayerNum player);
+void CoopWorldsDoorWindowsStep(bool game_door);
 
 // DC_WORLDS_MUTATE=no_partner_door (the door test's twin): player 2's Cross at a door opens nothing.
 bool CoopWorldsMutatedDoor();
