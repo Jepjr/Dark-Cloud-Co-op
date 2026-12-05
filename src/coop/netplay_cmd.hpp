@@ -82,8 +82,6 @@ enum NetCommandKind : std::uint8_t {
                       // player (the sender); every copy splits it out of the group on that tick, its own copy to its floor menu (coop_worlds.cpp)
     kCmdGroupPart = 50, // coop-groupmeet: the leader of a group without player 1: it came where others were first: each of its players plays on
                         // apart from this tick on (coop_worlds.cpp MeetTick), to be taken in by them one by one
-    kCmdItem = 51, // coop-itemloss: a thing of the party's lists a player elsewhere got, changed or used, into this group's (coop_items.cpp): a = 0 begin
-                   // (b = list | gone << 8, c = how often it changed), 1 a word (b its index, c it), 2 end (c = the words), 3 the next ids are another world's
     kCmdStorageAsk = 27, // coop-six wave 4 (4g): the host's word of a party storage ask from a player apart for every copy of its group: a = step
                          // (0 a record word: b its index, c it; 1 the ask: b = page | op << 2 | swap << 4 | purpose << 5 | (slot + 1) << 6,
                          // c = the cell's item seen | the ask's id << 16) | the asker << 4 (coop_storage.cpp)
@@ -140,7 +138,6 @@ constexpr CommandEnd CommandEndOf(NetCommandKind kind) {
         case kCmdJoinBag:     // (its join starts again, and says these again)
         case kCmdSeatStand:
         case kCmdArrivalWalk:
-        case kCmdItem:         // (its copy still knows it, and puts it into the world it is in then)
         case kCmdGroupPart:    // (its group is over already)
         case kCmdQuestion:     // (a question between players of that group, as the next two: every copy has to have the answer, so none does)
         case kCmdStarTrade:

@@ -1,6 +1,5 @@
 #include <nlohmann/json.hpp> // coop-pt1111e: the quests' progress slots (first: a game header's macro breaks it after)
 #include "coop/coop_deathmenu.hpp" // coop-downrevive: DeathMenuHelpHeardApart
-#include "coop/coop_items.hpp" // coop-itemloss
 #include "coop/coop_opener.hpp" // coop-atlaleave: AnyPresenting
 #include "coop/coop_lobby.hpp" // coop-pt3models: TestGhostAfterFrame
 #include "coop/game_ns.hpp"
@@ -2988,15 +2987,6 @@ void BagDump(const char *label) {
             line += part;
         }
     }
-    line += " | held="; // coop-itemloss: every character's weapons, character:weapon
-    for (int c = 0; c < 6; c++) {
-        for (const auto &weapon : party->chara_weapons[c]) {
-            if (weapon.item_no >= ITEM_WEAPON_START) {
-                std::snprintf(part, sizeof part, "%d:%d;", c, (int) weapon.item_no);
-                line += part;
-            }
-        }
-    }
     line += " | ring="; // coop-keyloss
     for (int i = 0; i < 103 && coop::RingOn(); i++) {
         if (coop::SharedRing().item[i] >= ITEM_DUNGEON_START) {
@@ -3337,9 +3327,6 @@ void Begin() {
     }
 
     for (int r = 0; r < kRegions; r++) {
-        if ((r == kCarriedAttach || r == kWeapon || r == kEquipped) && coop::ItemsOwn(r)) {
-            continue; // coop-itemloss: by its own way (coop_items.cpp)
-        }
         g_sync.baseline[r].resize(kRegionCount[r]);
         g_sync.version[r].assign(kRegionCount[r], 0);
         g_sync.mine[r].assign(kRegionCount[r], Pending{});
@@ -3351,7 +3338,6 @@ void Begin() {
         }
     }
     if (g_state.apart) {
-        coop::ItemsApart();
         GroupOver(was);
     }
 
@@ -6525,10 +6511,6 @@ void CoopWorldsGroupBackServed(std::int64_t tick) {
 }
 
 bool CoopWorldsStarReceive(int player, std::uint32_t magic, const void *data, int size) {
-    static_assert(kMagic == coop::kItemsMagic && sizeof(slotsync::SlotMsg) != coop::kItemMsgBytes && sizeof(Message) != coop::kItemMsgBytes);
-    if (magic == kMagic && On() && coop::ItemsReceive(player, data, size)) {
-        return true;
-    }
     if (magic == kMagic && On() && slotsync::StarReceive(player, data, size)) {
         return true;
     }
@@ -8465,11 +8447,8 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
         }
         if (!test_item_done && test_item != nullptr && due(test_item)) {
             test_item_done = true;
-            // (coop-itemloss: K:ITEM+ITEM+...: each in turn)
-            for (const char *more = std::strchr(test_item, ':'); n > 0; more = std::strchr(more + 1, '+'), n = more != nullptr ? std::atoi(more + 1) : 0) {
-                std::fprintf(stderr, "worlds: test: this copy (apart, player %d) gets item %d, as _SITEM_GET (clock %lld ms)\n", Self(), n, ClockMs());
-                EdGetItem(n, 1, GetAddAttachItem(n) != 0 ? 3 : -1);
-            }
+            std::fprintf(stderr, "worlds: test: this copy (apart, player %d) gets item %d, as _SITEM_GET (clock %lld ms)\n", Self(), n, ClockMs());
+            EdGetItem(n, 1, GetAddAttachItem(n) != 0 ? 3 : -1);
             slotsync::BagDump("script item");
         }
         std::fflush(stderr);
@@ -8624,7 +8603,6 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
     g_state.was_linked = NetplayPartnerLinked();
     FollowApart(); // coop-dungeonp2: a link coming up while apart (a merge starting) puts the bags home first
     slotsync::RingSweep(); // coop-keyring
-    coop::ItemsTick(g_state.apart, PlaysApart() || NetplayLinkUp());
 
     if (mode == GAME_MODE_DUNGEON) {
         coop::KeyRingTest(true); // coop-keyring: its test lines (DC_COOP_KEYRING)
@@ -8737,16 +8715,7 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
         int         region = -1, index = -1, value = 0;
 
         if (!done && std::sscanf(linked_slot, "%lld:%d:%d:%d", &at, &region, &index, &value) == 4 && tick >= at) {
-            // (coop-itemloss: INDEX -ITEM: the slot that item is in, once there is one)
-            for (int i = 0; index < 0 && region >= 0 && region < slotsync::kRegions && i < slotsync::kRegionCount[region]; i++) {
-                std::uint8_t bytes[slotsync::kMaxBytes] = {};
-                std::int16_t item = -1;
-
-                slotsync::Read(region, i, bytes);
-                std::memcpy(&item, bytes, 2);
-                index = item == -index ? i : index;
-            }
-            done = index >= 0;
+            done = true;
             slotsync::TestSetSlot(region, index, value, "linked");
         }
     }
@@ -8982,9 +8951,6 @@ bool CoopWorldsReceive(std::uint32_t magic, const void *data, int size) {
         return true;
     }
 
-    if (coop::ItemsReceive(Sender(), data, size)) {
-        return true;
-    }
     // coop-small2: the party storage's ask (the host) or answer (the asker), by its size and tag.
     if (CoopStorageReceive(data, size)) {
         return true;
@@ -13754,9 +13720,6 @@ void CoopWorldsLoaded(int file_no) {
     }
     if (MyRole() != LinkRole::Host || coop::Mutated("saveload_noapart")) {
         return;
-    }
-    if (!NetplayLinkUp()) {
-        coop::ItemsLoaded();
     }
     QueueProgress(kWhatLoaded, file_no, 0, 0, 0);
     // coop-loadpull: the next merge is by his loaded state, wherever she is (MergeReady); his recording from before the load
