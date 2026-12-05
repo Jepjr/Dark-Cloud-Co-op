@@ -4,6 +4,7 @@
 #include "coop/game_ns.hpp"
 #include "coop/coop_townmenu.hpp" // coop-stage4: CoopTownMenuRunsLocalHere
 #include "coop/coop_inventory.hpp"
+#include "coop/coop_interact.hpp" // coop-oilvisit: UraVisitEnds
 #include "coop/coop_actor.hpp" // coop-eventslots: kMaxPlayers
 #include "coop/coop_audio.hpp" // coop-menuse
 #include "coop/coop_worlds.hpp" // coop-dungeonp2
@@ -664,6 +665,7 @@ bool RingLostGateKey(CDngStatusData *) {
         gone.c = (std::uint32_t) ring.item[i] << 16 | (std::uint16_t) ring.item_vol[i];
         NetplayQueueCommand(gone);
     }
+    UraVisitEnds(says); // coop-oilvisit: a floor's back-half unlock goes by the same rule
     return true;
 }
 

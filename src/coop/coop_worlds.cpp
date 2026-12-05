@@ -5697,7 +5697,7 @@ void QueueProgressExcept(int except, std::int32_t what, std::int32_t a, std::int
         std::fprintf(stderr, "worlds: progress %u for player %d: gate open in dungeon %d floor %d (clock %lld ms)\n", progress.id, to, c, a,
                      ClockMs());
     } else if (what == kWhatUra) {
-        std::fprintf(stderr, "worlds: progress %u for player %d: back half unlocked in dungeon %d floor %d (clock %lld ms)\n", progress.id, to, c,
+        std::fprintf(stderr, "worlds: progress %u for player %d: back half %s in dungeon %d floor %d (clock %lld ms)\n", progress.id, to, b < 0 ? "forgotten" : "unlocked", c,
                      a, ClockMs());
     } else if (what == kWhatGain) {
         std::fprintf(stderr, "worlds: progress %u for player %d: gain %d of %d by %d (clock %lld ms)\n", progress.id, to, a, b, c, ClockMs());
@@ -5871,7 +5871,7 @@ const char *ApplyProgress(const std::int32_t delta[5]) {
     } else if (delta[0] == kWhatUra) {
         // coop-choosing: the back half the other player unlocked stays unlocked here (its floor, built now or later).
         coop::UraOpenFromPeer(delta[3], delta[1], delta[2], delta[4]);
-        std::snprintf(line, sizeof line, "applied: back half unlocked in dungeon %d floor %d (clock %lld ms)", delta[3], delta[1], ClockMs());
+        std::snprintf(line, sizeof line, "applied: back half %s in dungeon %d floor %d (clock %lld ms)", delta[2] < 0 ? "forgotten" : "unlocked", delta[3], delta[1], ClockMs());
     } else if (delta[0] == kWhatSlot) {
         return slotsync::Replay((std::uint32_t) delta[1]);
     } else if (delta[0] == kWhatLoaded) {

@@ -5272,11 +5272,17 @@ COOP_LOCAL(g_bonedoor_buttons, "a test's hook (the bonedoor presses)");
 //   copy splits on that tick (CoopWorldsUraEnter): the user's copy plays the scene alone, the script again as the game's task with
 //   its question answered at once (UraEnterAgain), the others play on and are asked to come along.
 // DC_COOP_MUTATE=ura_task (twin): a back-half door's script runs as the game's task for everyone, as before.
+// coop-oilvisit (Jep 12-05, retail's rule shared within the visit): retail's unlock is an event flag every floor build clears, so it
+// lasts one visit. Ours lasts while anyone is on its floor (an arriver there has it), and goes as nobody is on it any more: the floor
+// keys' rule (RingLostGateKey: at a floor's start or a leave for town, one copy of a group says which go, every copy on that word's tick;
+// UraVisitEnds), told to the copies apart. A floor built while its word is due waits for it before the unlock is put on (word_due).
 namespace {
 
 struct UraOpen {
     std::int16_t script[8][128]; // the unlocking door's script + 1 (0: locked)
     std::int16_t item[8][128];   // the item it took
+    std::int16_t word_due;       // coop-oilvisit: 1 while the word on the unlock of the floor this copy starts is due (UraVisitEnds)
+    std::int16_t unused;
 };
 
 UraOpen g_ura_open{};
@@ -5354,7 +5360,21 @@ void UraUnlocked(int script, int item) {
 }
 
 void UraOpenFromPeer(int dungeon, int floor, int script, int item) {
-    if (!UraSlotIn(dungeon, floor) || g_ura_open.script[dungeon][floor] != 0) {
+    // coop-oilvisit: script -1: its floor had nobody on it any more where the other heard (UraGone). Not while this copy is on that floor:
+    // its visit's own (an unlock made since stays; its own leave or a floor's start says when it goes).
+    if (script < 0 && UraSlotIn(dungeon, floor) && g_ura_open.script[dungeon][floor] != 0) {
+        const bool here = mode == 3 /* GAME_MODE_DUNGEON */ && UserStatus != nullptr && selectMapNo == dungeon && UserStatus->cur_floor == floor;
+
+        if (!here) {
+            g_ura_open.script[dungeon][floor] = 0;
+            g_ura_open.item[dungeon][floor] = 0;
+        }
+        std::fprintf(stderr, "coop: back half: dungeon %d floor %d: nobody on it on the other copy: %s\n", dungeon, floor,
+                     here ? "kept (this copy is on it)" : "forgotten here too, its next visit needs the item again");
+        std::fflush(stderr);
+        return;
+    }
+    if (script < 0 || !UraSlotIn(dungeon, floor) || g_ura_open.script[dungeon][floor] != 0) {
         return;
     }
     g_ura_open.script[dungeon][floor] = (std::int16_t) (script + 1);
@@ -5380,8 +5400,9 @@ void UraOpenTick() {
     int &applied_build = g_ura_applied_build;
 
     COOP_TEST_JOB_RESET(applied_build, -1, "job_gate_kept");
-    if (!UraSlotIn(dungeon, floor) || g_ura_open.script[dungeon][floor] == 0 || applied_build == NetplayFloorBuilds() || !CoopPlainPlay()) {
-        return;
+    if (!UraSlotIn(dungeon, floor) || g_ura_open.script[dungeon][floor] == 0 || applied_build == NetplayFloorBuilds() || !CoopPlainPlay() ||
+        g_ura_open.word_due != 0) {
+        return; // (coop-oilvisit: word_due: whether its visit goes on is said first, UraVisitEnds)
     }
     applied_build = NetplayFloorBuilds();
 
@@ -5398,6 +5419,69 @@ void UraOpenTick() {
                          data.hold == 0 ? "no item wanted, its question only" : "an item wanted");
             std::fflush(stderr);
             return;
+        }
+    }
+}
+
+// coop-oilvisit: the word on one floor's unlock, on every copy on its tick: a = 1 kept (someone is on it: only the floor this copy starts
+// is said so), 0 gone; b = dungeon << 8 | floor; c = the unlocking script + 1 it was said of.
+namespace {
+
+void ApplyUraGone(int player, const NetCommand &command, std::int64_t tick) {
+    const int  dungeon = command.b >> 8, floor = command.b & 0xFF;
+    const bool here = mode == 3 /* GAME_MODE_DUNGEON */ && UserStatus != nullptr && selectMapNo == dungeon && UserStatus->cur_floor == floor;
+
+    g_ura_open.word_due = here ? 0 : g_ura_open.word_due;
+    if (!UraSlotIn(dungeon, floor) || g_ura_open.script[dungeon][floor] != (std::int16_t) command.c) {
+        return;
+    }
+    if (command.a == 1) {
+        std::fprintf(stderr, "coop: back half: dungeon %d floor %d kept: a player is on it (player %d's word) [link tick %lld]\n", dungeon, floor, player, (long long) tick);
+        std::fflush(stderr);
+        return;
+    }
+    const int script = g_ura_open.script[dungeon][floor] - 1;
+
+    g_ura_open.script[dungeon][floor] = 0;
+    g_ura_open.item[dungeon][floor] = 0;
+    std::fprintf(stderr, "coop: back half: dungeon %d floor %d forgotten: nobody is on it any more, its next visit needs the item again (player %d's word) [link tick %lld]\n",
+                 dungeon, floor, player, (long long) tick);
+    std::fflush(stderr);
+    CoopWorldsUraOpened(dungeon, floor, -1, script); // (told to the copies apart, as its unlock was)
+}
+[[maybe_unused]] const bool g_ura_gone_handler = (NetplaySetCommandHandler(kCmdUraGone, ApplyUraGone), true);
+COOP_CONST(g_ura_gone_handler, "a message handler's id, set once at the start");
+
+} // namespace
+
+// From RingLostGateKey, on every copy alike (a floor's start or a leave for town): says, the copy of its group that says which floor
+// keys go. DC_COOP_MUTATE=ura_session (twin): every unlock kept for the session, as before.
+void UraVisitEnds(bool says) {
+    const int  dungeon = selectMapNo;
+    const int  floor = mode == 3 /* GAME_MODE_DUNGEON */ && UserStatus != nullptr ? (int) UserStatus->cur_floor : -1;
+    const bool here = UraSlotIn(dungeon, floor) && g_ura_open.script[dungeon][floor] != 0;
+
+    g_ura_open.word_due = here && !NetplayNoLockstep() ? 1 : 0;
+    for (int d = 0; says && d < 8; d++) {
+        for (int f = 0; f < 128; f++) {
+            if (g_ura_open.script[d][f] == 0) {
+                continue;
+            }
+            const bool on_it = d == dungeon && f == floor;
+            const bool kept = CoopWorldsOthersOnFloor(d, f) || Mutated("ura_session");
+
+            if (kept && !on_it) {
+                continue;
+            }
+            NetCommand word;
+
+            word.kind = kCmdUraGone;
+            word.a = kept ? 1 : 0;
+            word.b = (std::uint16_t) (d << 8 | f);
+            word.c = (std::uint32_t) (std::uint16_t) g_ura_open.script[d][f];
+            std::fprintf(stderr, "coop: back half: this copy says dungeon %d floor %d's unlock %s\n", d, f,
+                         kept ? "stays: a player is on it" : "goes: nobody is on it any more");
+            NetplayQueueCommand(word);
         }
     }
 }

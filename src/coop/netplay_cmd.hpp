@@ -86,6 +86,8 @@ enum NetCommandKind : std::uint8_t {
                    // (b = list | gone << 8, c = how often it changed), 1 a word (b its index, c it), 2 end (c = the words), 3 the next ids are another world's
     kCmdKeyGone = 52, // coop-floorkey: a floor key whose floor has nobody on it any more goes from the ring: b = its slot, c = the key << 16 | its uses
                       // (coop_inventory.cpp)
+    kCmdUraGone = 53, // coop-oilvisit: a floor's back-half unlock kept (a = 1: someone is on it) or gone (a = 0: nobody is on it any more): b = dungeon << 8 |
+                      // floor, c = its unlocking script + 1 (coop_interact.cpp UraVisitEnds)
     kCmdStorageAsk = 27, // coop-six wave 4 (4g): the host's word of a party storage ask from a player apart for every copy of its group: a = step
                          // (0 a record word: b its index, c it; 1 the ask: b = page | op << 2 | swap << 4 | purpose << 5 | (slot + 1) << 6,
                          // c = the cell's item seen | the ask's id << 16) | the asker << 4 (coop_storage.cpp)
@@ -127,6 +129,7 @@ constexpr CommandEnd CommandEndOf(NetCommandKind kind) {
         case kCmdTalkMotion:
         case kCmdGoAlong:
         case kCmdKeyGone:
+        case kCmdUraGone:
             return CommandEnd::kOwn;
         case kCmdProgress:
         case kCmdFanProgress:

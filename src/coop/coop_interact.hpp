@@ -160,7 +160,8 @@ int            SpotJumpHudY(int y, bool map_shown); // the HUD's place for this 
 bool           InteractMarkShown(const char *which);
 bool UraDoorStartHis(int script_no);
 void UraOpenTick();
-void UraOpenFromPeer(int dungeon, int floor, int script, int item);
+void UraOpenFromPeer(int dungeon, int floor, int script, int item); // (coop-oilvisit: script -1, its floor had nobody on it any more)
+void UraVisitEnds(bool says);                                       // coop-oilvisit: from RingLostGateKey (coop_interact.cpp)
 unsigned char *UraOpenBytes(std::size_t *size);
 bool UraEnterAgain(int script_no, int slot); // the back half's door again on this copy alone, its question answered yes
 void UraUnlocked(int script, int item);
