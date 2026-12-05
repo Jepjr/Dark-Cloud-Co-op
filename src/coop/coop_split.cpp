@@ -814,6 +814,37 @@ std::vector<std::uint8_t> g_span_black;
 COOP_LOCAL(g_span_black, "this copy's split-screen windows (presentation)");
 std::vector<std::uint8_t> g_span_white;
 COOP_LOCAL(g_span_white, "this copy's split-screen windows (presentation)");
+// coop-fpsdip (Jep's v0.3 playtest 12-05: "fps about 40 when both players died"): a changed layer's reads are queued without the wait
+// (each pane: over black, then over white), taken by PublishFinishedPaneFrames like a pane's frame, one pane drawn a hook call.
+struct SpanRead {
+    std::uint64_t token = 0;
+    std::uint64_t job = 0;
+    int           v = 0;
+    bool          white = false;
+    std::uint64_t pair = 0; // (white: its black's token)
+};
+std::vector<SpanRead> g_span_reads;
+COOP_LOCAL(g_span_reads, "this copy's split-screen windows (presentation)");
+struct SpanJob {
+    bool                  on = false;
+    std::uint64_t         id = 0;
+    SplitTickFrame        chosen;
+    std::uint32_t         width = 0, height = 0;
+    int                   views = 0, next = 0, queued = 0, built = 0;
+    int                   window_w = 0, window_h = 0;
+    Clock::time_point     start;
+    double                hook_ms = 0.0, longest_ms = 0.0;
+    std::string           boxes;
+};
+SpanJob g_span_job;
+COOP_LOCAL(g_span_job, "this copy's split-screen windows (presentation)");
+std::uint64_t g_span_black_token = 0;
+COOP_LOCAL(g_span_black_token, "this copy's split-screen windows (presentation)");
+std::uint32_t g_span_black_w = 0, g_span_black_h = 0;
+COOP_LOCAL(g_span_black_w, "this copy's split-screen windows (presentation)");
+COOP_LOCAL(g_span_black_h, "this copy's split-screen windows (presentation)");
+// A finished read of the layer's (true: it was one, taken here).
+bool SpanTaken(std::uint64_t token, std::uint32_t w, std::uint32_t h);
 
 // View 0, after its pane's frame: the layer's tiles, once a tick while it has one (its 2D alone, each pane's part of the whole
 // window's layout, over black then white: premultiplied colour = over black, alpha = 255 - (over white - over black)).
@@ -2321,7 +2352,7 @@ void PublishFinishedPaneFrames(Session &s) {
             PublishPaneFrame(s, held.frame, held.w, held.h);
         }
     }
-    while (!g_pane_frames.empty()) {
+    while (!g_pane_frames.empty() || !g_span_reads.empty()) {
         const auto         take_start = Clock::now();
         const std::int64_t take_ns = NowNs();
         std::uint32_t      w = 0, h = 0;
@@ -2330,6 +2361,9 @@ void PublishFinishedPaneFrames(Session &s) {
             return;
         }
         const double take_ms = MsSince(take_start);
+        if (SpanTaken(token, w, h)) {
+            continue;
+        }
         const auto   it = std::find_if(g_pane_frames.begin(), g_pane_frames.end(), [&](const PaneFrame &f) { return f.token == token; });
         if (it == g_pane_frames.end()) {
             continue;
@@ -3333,8 +3367,13 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
                 if ((lock & 1u) == 0) {
                     const bool on = t.on != 0 && t.width == o.tex_w && t.height == o.tex_h;
                     if (on) {
-                        o.tile.assign(s.ring->TilePixels(v), s.ring->TilePixels(v) + static_cast<std::size_t>(t.width) * t.height * 4);
-                        o.tile_box[0] = t.x0, o.tile_box[1] = t.y0, o.tile_box[2] = t.x1, o.tile_box[3] = t.y1;
+                        // coop-fpsdip: only the box's rows (the piece is drawn only there; the rows outside it are not written)
+                        const std::size_t row = static_cast<std::size_t>(t.width) * 4;
+                        const int         y0 = std::clamp<int>(t.y0, 0, static_cast<int>(t.height));
+                        const int         y1 = std::clamp<int>(t.y1, y0, static_cast<int>(t.height));
+                        o.tile.resize(row * t.height);
+                        std::memcpy(o.tile.data() + row * y0, s.ring->TilePixels(v) + row * y0, row * static_cast<std::size_t>(y1 - y0));
+                        o.tile_box[0] = t.x0, o.tile_box[1] = y0, o.tile_box[2] = t.x1, o.tile_box[3] = y1;
                     }
                     if (t.lock.load() == lock) {
                         if (on != o.tile_on || on) {
@@ -3803,6 +3842,137 @@ bool SplitQuitAsked() {
 
 namespace {
 
+#if defined(_WIN32)
+// One pane's tile from its layer over black and over white (premultiplied colour = over black, alpha = 255 - (over white - over
+// black)). coop-fpsdip: a row the layer leaves untouched (black over black, white over white) is skipped, word by word, and written
+// clear only inside the box (the owner reads the box's rows alone); every_row (the old path's twin) goes through each pixel of each.
+std::string BuildSpanTile(int v, std::int64_t tick, const std::uint8_t *black, const std::uint8_t *white, std::uint32_t w, std::uint32_t h,
+                          bool every_row) {
+    Session      &s = S();
+    SpanTile     &t = s.ring->H().tiles[v];
+    std::uint8_t *dst = s.ring->TilePixels(v);
+    int           x0 = static_cast<int>(w), y0 = static_cast<int>(h), x1 = 0, y1 = 0;
+    std::uint32_t clear_from = 0; // (rows skipped since the last row drawn: written clear once a later row is drawn)
+    t.lock.fetch_add(1);
+    for (std::uint32_t y = 0; y < h; y++) {
+        const std::uint8_t *k = black + static_cast<std::size_t>(y) * w * 4;
+        const std::uint8_t *wh = white + static_cast<std::size_t>(y) * w * 4;
+        std::uint8_t       *o = dst + static_cast<std::size_t>(y) * w * 4;
+        if (!every_row) {
+            std::uint32_t any_black = 0, all_white = 0xffffffffu;
+            for (std::uint32_t x = 0; x < w; x++) {
+                std::uint32_t kb = 0, wb = 0;
+                std::memcpy(&kb, k + x * 4, 4);
+                std::memcpy(&wb, wh + x * 4, 4);
+                any_black |= kb;
+                all_white &= wb;
+            }
+            if ((any_black & 0x00ffffffu) == 0 && (all_white & 0x00ffffffu) == 0x00ffffffu) {
+                continue; // (untouched: no colour over black, none taken from white)
+            }
+            if (y1 > 0) {
+                std::memset(dst + static_cast<std::size_t>(clear_from) * w * 4, 0, static_cast<std::size_t>(y - clear_from) * w * 4);
+            }
+        }
+        clear_from = y + 1;
+        for (std::uint32_t x = 0; x < w; x++, k += 4, wh += 4, o += 4) {
+            const int spread = std::max({wh[0] - k[0], wh[1] - k[1], wh[2] - k[2], 0});
+            const int alpha = 255 - std::min(spread, 255);
+            o[0] = k[0];
+            o[1] = k[1];
+            o[2] = k[2];
+            o[3] = static_cast<std::uint8_t>(alpha);
+            if (alpha != 0) {
+                x0 = std::min(x0, static_cast<int>(x));
+                y0 = std::min(y0, static_cast<int>(y));
+                x1 = std::max(x1, static_cast<int>(x) + 1);
+                y1 = std::max(y1, static_cast<int>(y) + 1);
+            }
+        }
+    }
+    t.width = w;
+    t.height = h;
+    t.x0 = x0;
+    t.y0 = y0;
+    t.x1 = x1;
+    t.y1 = y1;
+    t.tick = tick;
+    t.on = x1 > x0 ? 1u : 0u;
+    t.seq++;
+    t.lock.fetch_add(1);
+    return " pane " + std::to_string(v) +
+           (x1 > x0 ? " box " + std::to_string(x0) + "," + std::to_string(y0) + "-" + std::to_string(x1) + "," + std::to_string(y1) : std::string(" empty"));
+}
+
+gfx::RenderOptions SpanOptions(const ViewBlock &b, int window_w, int window_h, std::uint32_t clear) {
+    gfx::RenderOptions options;
+    options.present = true;
+    options.only_2d_key = kSplitSpanKey;
+    options.ui_window_w = window_w;
+    options.ui_window_h = window_h;
+    options.ui_window_x = b.pane_x;
+    options.ui_window_y = b.pane_y;
+    options.clear_rgba = clear;
+    return options;
+}
+
+void SpanJobDone() {
+    SpanJob &j = g_span_job;
+    j.on = false;
+    SplitLog("split-span: tick %lld: the top layer drawn over%s (%.3f ms, the longest piece on the render hook %.3f ms)\n",
+             static_cast<long long>(j.chosen.tick), j.boxes.c_str(), j.hook_ms, j.longest_ms);
+}
+
+// The layer's next pane: drawn over black and over white, each read queued (no wait); one pane a call. A queue refused (every
+// readback slot on the GPU) is tried again at the next call.
+void SpanJobStep() {
+    SpanJob &j = g_span_job;
+    if (MsSince(j.start) > 1000.0) { // (a read never came back: the layer drawn again from the next tick)
+        SplitLog("split-span: tick %lld: the top layer's reads not back after 1 s (%d of %d): drawn again\n", static_cast<long long>(j.chosen.tick),
+                 j.built, j.queued);
+        j.on = false;
+        g_span_drawn = -1;
+        return;
+    }
+    const auto start = Clock::now();
+    while (j.next < j.views) {
+        const int        v = j.next;
+        const ViewBlock &b = V(v);
+        if (b.pane_w != j.width || b.pane_h != j.height) {
+            j.next++;
+            continue; // (a pane of another size: not in the layouts made today)
+        }
+        if (!gfx::RenderList(*j.chosen.list, 1.0f, SpanOptions(b, j.window_w, j.window_h, 0x000000ffu))) {
+            j.next++;
+            continue;
+        }
+        const std::uint64_t black = ++g_readback_token;
+        if (!gfx::QueueFrameReadback(black)) {
+            break;
+        }
+        g_span_reads.push_back({black, j.id, v, false, 0});
+        if (!gfx::RenderList(*j.chosen.list, 1.0f, SpanOptions(b, j.window_w, j.window_h, 0xffffffffu))) {
+            j.next++;
+            continue;
+        }
+        const std::uint64_t white = ++g_readback_token;
+        if (!gfx::QueueFrameReadback(white)) {
+            break; // (its black, read alone, is left unpaired: both drawn again)
+        }
+        g_span_reads.push_back({white, j.id, v, true, black});
+        j.queued++;
+        j.next++;
+        break;
+    }
+    const double ms = MsSince(start);
+    j.hook_ms += ms;
+    j.longest_ms = std::max(j.longest_ms, ms);
+    if (j.next >= j.views && j.built >= j.queued) {
+        SpanJobDone();
+    }
+}
+#endif
+
 void SpanTiles(const SplitTickFrame &chosen, std::uint32_t width, std::uint32_t height) {
 #if defined(_WIN32)
     Session &s = S();
@@ -3810,6 +3980,7 @@ void SpanTiles(const SplitTickFrame &chosen, std::uint32_t width, std::uint32_t 
     const int views = static_cast<int>(std::clamp<std::uint32_t>(C().views.load(), 1, kSplitMaxViews));
     const bool on = chosen.list && chosen.span;
     if (!on) {
+        g_span_job.on = false; // (its reads still on the GPU are let go as they come)
         if (g_span_was) {
             g_span_was = false;
             g_span_drawn = -1;
@@ -3822,6 +3993,12 @@ void SpanTiles(const SplitTickFrame &chosen, std::uint32_t width, std::uint32_t 
             }
             SplitLog("split-span: tick %lld: no top layer\n", static_cast<long long>(chosen.tick));
         }
+        return;
+    }
+    // coop-fpsdip: DC_SPLIT_MUTATE=span_sync (twin): each pane's two reads waited for here, every pixel of both gone through, as before
+    const bool sync = SplitMutated("span_sync");
+    if (!sync && g_span_job.on) {
+        SpanJobStep();
         return;
     }
     if (chosen.serial == g_span_drawn) {
@@ -3848,73 +4025,80 @@ void SpanTiles(const SplitTickFrame &chosen, std::uint32_t width, std::uint32_t 
     printed_tick = chosen.tick;
     g_span_drawn = chosen.serial;
     g_span_was = true;
-    const auto start = Clock::now();
-    const int  window_w = static_cast<int>(C().window_w.load());
-    const int  window_h = static_cast<int>(C().window_h.load());
+    const int window_w = static_cast<int>(C().window_w.load());
+    const int window_h = static_cast<int>(C().window_h.load());
+    if (!sync) {
+        SpanJob &j = g_span_job;
+        j.on = true;
+        j.id++;
+        j.chosen = chosen;
+        j.width = width, j.height = height;
+        j.views = views, j.next = 0, j.queued = 0, j.built = 0;
+        j.window_w = window_w, j.window_h = window_h;
+        j.start = Clock::now();
+        j.hook_ms = j.longest_ms = 0.0;
+        j.boxes.clear();
+        SpanJobStep();
+        return;
+    }
+    const auto  start = Clock::now();
     std::string boxes;
     for (int v = 0; v < views; v++) {
         ViewBlock &b = V(v);
         if (b.pane_w != width || b.pane_h != height) {
             continue; // (a pane of another size: not in the layouts made today)
         }
-        gfx::RenderOptions options;
-        options.present = true;
-        options.only_2d_key = kSplitSpanKey;
-        options.ui_window_w = window_w;
-        options.ui_window_h = window_h;
-        options.ui_window_x = b.pane_x;
-        options.ui_window_y = b.pane_y;
         std::uint32_t w = 0, h = 0, w2 = 0, h2 = 0;
-        options.clear_rgba = 0x000000ffu;
-        if (!gfx::RenderList(*chosen.list, 1.0f, options) || !gfx::ReadbackFrame(g_span_black, w, h)) {
+        if (!gfx::RenderList(*chosen.list, 1.0f, SpanOptions(b, window_w, window_h, 0x000000ffu)) || !gfx::ReadbackFrame(g_span_black, w, h)) {
             continue;
         }
-        options.clear_rgba = 0xffffffffu;
-        if (!gfx::RenderList(*chosen.list, 1.0f, options) || !gfx::ReadbackFrame(g_span_white, w2, h2) || w2 != w || h2 != h ||
-            static_cast<std::uint64_t>(w) * h > s.ring->MaxPanePixels()) {
+        if (!gfx::RenderList(*chosen.list, 1.0f, SpanOptions(b, window_w, window_h, 0xffffffffu)) || !gfx::ReadbackFrame(g_span_white, w2, h2) ||
+            w2 != w || h2 != h || static_cast<std::uint64_t>(w) * h > s.ring->MaxPanePixels()) {
             continue;
         }
-        SpanTile     &t = head.tiles[v];
-        std::uint8_t *dst = s.ring->TilePixels(v);
-        int x0 = static_cast<int>(w), y0 = static_cast<int>(h), x1 = 0, y1 = 0;
-        t.lock.fetch_add(1);
-        for (std::uint32_t y = 0; y < h; y++) {
-            const std::uint8_t *k = g_span_black.data() + static_cast<std::size_t>(y) * w * 4;
-            const std::uint8_t *wh = g_span_white.data() + static_cast<std::size_t>(y) * w * 4;
-            std::uint8_t       *o = dst + static_cast<std::size_t>(y) * w * 4;
-            for (std::uint32_t x = 0; x < w; x++, k += 4, wh += 4, o += 4) {
-                const int spread = std::max({wh[0] - k[0], wh[1] - k[1], wh[2] - k[2], 0});
-                const int alpha = 255 - std::min(spread, 255);
-                o[0] = k[0];
-                o[1] = k[1];
-                o[2] = k[2];
-                o[3] = static_cast<std::uint8_t>(alpha);
-                if (alpha != 0) {
-                    x0 = std::min(x0, static_cast<int>(x));
-                    y0 = std::min(y0, static_cast<int>(y));
-                    x1 = std::max(x1, static_cast<int>(x) + 1);
-                    y1 = std::max(y1, static_cast<int>(y) + 1);
-                }
-            }
-        }
-        t.width = w;
-        t.height = h;
-        t.x0 = x0;
-        t.y0 = y0;
-        t.x1 = x1;
-        t.y1 = y1;
-        t.tick = chosen.tick;
-        t.on = x1 > x0 ? 1u : 0u;
-        t.seq++;
-        t.lock.fetch_add(1);
-        boxes += " pane " + std::to_string(v) + (x1 > x0 ? " box " + std::to_string(x0) + "," + std::to_string(y0) + "-" + std::to_string(x1) + "," +
-                                                                std::to_string(y1)
-                                                          : std::string(" empty"));
+        boxes += BuildSpanTile(v, chosen.tick, g_span_black.data(), g_span_white.data(), w, h, true);
     }
-    SplitLog("split-span: tick %lld: the top layer drawn over%s (%.3f ms)\n", static_cast<long long>(chosen.tick), boxes.c_str(),
-                 MsSince(start));
+    const double ms = MsSince(start);
+    SplitLog("split-span: tick %lld: the top layer drawn over%s (%.3f ms, the longest piece on the render hook %.3f ms)\n",
+             static_cast<long long>(chosen.tick), boxes.c_str(), ms, ms);
 #else
     (void) chosen, (void) width, (void) height;
+#endif
+}
+
+bool SpanTaken(std::uint64_t token, std::uint32_t w, std::uint32_t h) {
+#if defined(_WIN32)
+    const auto it = std::find_if(g_span_reads.begin(), g_span_reads.end(), [&](const SpanRead &r) { return r.token == token; });
+    if (it == g_span_reads.end()) {
+        return false;
+    }
+    const SpanRead read = *it;
+    g_span_reads.erase(it);
+    SpanJob &j = g_span_job;
+    if (!j.on || read.job != j.id) {
+        return true; // (a layer since gone or drawn again)
+    }
+    const auto start = Clock::now();
+    if (!read.white) {
+        g_span_black.swap(g_readback); // (the readback buffer refilled by the next take)
+        g_span_black_token = token, g_span_black_w = w, g_span_black_h = h;
+        return true;
+    }
+    if (g_span_black_token == read.pair && g_span_black_w == w && g_span_black_h == h &&
+        static_cast<std::uint64_t>(w) * h <= S().ring->MaxPanePixels()) {
+        j.boxes += BuildSpanTile(read.v, j.chosen.tick, g_span_black.data(), g_readback.data(), w, h, false);
+    }
+    j.built++;
+    const double ms = MsSince(start);
+    j.hook_ms += ms;
+    j.longest_ms = std::max(j.longest_ms, ms);
+    if (j.next >= j.views && j.built >= j.queued) {
+        SpanJobDone();
+    }
+    return true;
+#else
+    (void) token, (void) w, (void) h;
+    return false;
 #endif
 }
 
