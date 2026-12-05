@@ -121,8 +121,20 @@ bool InMenu(int player) {
 // task: in the game alone nothing moves while the opener answers. So a player in a prompt of their own is in their opening: in a
 // pause state (every player paused holds the world, coop-opt7's rule) and out of harm (the opener's rule), every player alike.
 // DC_COOP_MUTATE=prompt_runs (twin): a prompt counts as neither, as before.
+// What window of a player's own holds them: 1 their prompt (above), 2 their key picker, 0 neither.
+// coop-trampause (Jep's v0.3 playtest, 12-05: "When P2 opened up the item selector for the tram while alone, the floor they were in didn't
+// pause"; P2's log: "player 1's key picker opens at event ura_2 ..., the game plays on (task 0)" and no hold till the oil's message after
+// it): a key picker (Square at a lock, a gate, the tram: the item to use there) is retail's use-item window, which in the game alone holds
+// the world as its event task does; ours runs beside the game, so it is a menu of the player's own, a pause state as their menu is (no
+// shelter: as in their menu, the world can still hit them). Every player alike. DC_COOP_MUTATE=keypick_runs (twin): a picker never counts.
+int OwnWindow(int player) {
+    const coop::MaybePlayer who = coop::PlayerFromWire(player);
+
+    return UsePromptOpen(who) && !Mutated("prompt_runs") ? 1 : KeyPickOpenFor(who) && !Mutated("keypick_runs") ? 2 : 0;
+}
+
 bool InOwnPrompt(int player) {
-    return UsePromptOpen(coop::PlayerFromWire(player)) && !Mutated("prompt_runs");
+    return OwnWindow(player) == 1;
 }
 
 void Hold(bool hold) {
@@ -154,7 +166,7 @@ void Hold(bool hold) {
 
         line += std::string(line.empty() ? "" : ", ") + "P" + std::to_string(p) + " " +
                 (!InZone(p) ? "not here" : g_pause.paused[p - 1] ? "paused" : DeathMenuUp(p) ? "in a death menu" : PlayerPresenting(coop::PlayerFromWire(p)) ? std::string("in ") + own + " chest" :
-                 InOwnPrompt(p) ? std::string("in ") + own + " prompt" : InMenu(p) ? std::string("in ") + own + " menu" :
+                 OwnWindow(p) == 1 ? std::string("in ") + own + " prompt" : OwnWindow(p) == 2 ? std::string("in ") + own + " picker" : InMenu(p) ? std::string("in ") + own + " menu" :
                  ElementRingOpen(coop::PlayerFromWire(p)) ? std::string("in ") + own + " element ring" : CoopWorldsQuestionHolds(p - 1) ? "in a question" : "playing");
     }
     std::fprintf(stderr, "coop-pause: the world %s (%s) at link tick %lld\n", hold ? "holds" : "runs", line.c_str(), (long long) NetplayLinkTick());
@@ -636,7 +648,7 @@ bool PauseZoneHeld() {
         const bool down_paused = deathrules::kDownCountsAsPause && DeathMenuUp(p) && !Mutated("down_runs_world");
 
         held = g_pause.paused[p - 1] || down_paused || (presents_count && PlayerPresenting(coop::PlayerFromWire(p))) || ring ||
-               (!old_seat && (InMenu(p) || CoopWorldsQuestionHolds(p - 1) || InOwnPrompt(p)));
+               (!old_seat && (InMenu(p) || CoopWorldsQuestionHolds(p - 1) || OwnWindow(p) != 0));
     }
     if (Mutated("menus_run")) {
         return held && AnyPaused();
