@@ -307,7 +307,7 @@ bool SnapshotUnpack(const std::vector<unsigned char> &in, std::vector<unsigned c
         std::size_t literals = 0;
         std::size_t length = 0;
 
-        if (!GetVar(at, end, literals) || literals > (std::size_t) (end - at) || pos + literals > size) {
+        if (!GetVar(at, end, literals) || literals > (std::size_t) (end - at) || literals > size - pos) {
             return false;
         }
         std::memcpy(out.data() + pos, at, literals);
@@ -325,7 +325,7 @@ bool SnapshotUnpack(const std::vector<unsigned char> &in, std::vector<unsigned c
         const std::size_t distance = (std::size_t) at[0] | (std::size_t) at[1] << 8 | (std::size_t) at[2] << 16;
 
         at += 3;
-        if (distance == 0 || distance > pos || pos + length > size) {
+        if (distance == 0 || distance > pos || length > size - pos) {
             return false;
         }
         for (std::size_t k = 0; k < length; k++, pos++) { // (a distance under the length repeats what it copies)

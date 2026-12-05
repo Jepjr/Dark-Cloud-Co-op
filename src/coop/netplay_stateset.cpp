@@ -471,7 +471,7 @@ void MembersPartPut(const unsigned char *data, std::size_t size) {
         int member = -1;
 
         std::memcpy(&member, data + player * sizeof member, sizeof member);
-        coop::SetMember(player, member, coop::MemberWhy::kNet);
+        coop::SetMember(player, coop::WireReader("the players' members", data, size).within(member, -1, 5, "member"), coop::MemberWhy::kNet);
     }
     coop::g_member_restore_due = data[sizeof coop::g_member_of] != 0;
 }
@@ -893,6 +893,22 @@ bool PutResyncRaw(const std::vector<unsigned char> &state) {
     return false;
 }
 
+// coop-badpackets: a state another copy sent, before any of it is taken: its header and its save are there, its parts begin inside it, in
+// their order, and its texts end. (What the save and the parts hold is the sender's own memory, taken as it is: the design.)
+bool StateReads(const std::vector<unsigned char> &state) {
+    coop::WireReader   read("a received state", state.data(), state.size());
+    const ResyncHeader header = read.take<ResyncHeader>("header");
+
+    read.bytes(sizeof(CSaveData), "save");
+    const std::int64_t begin = (std::int64_t) read.at(), end = (std::int64_t) state.size();
+
+    read.fits(header.raw_at == 0 || (header.raw_at >= begin && header.raw_at <= end), "raw parts", header.raw_at);
+    read.fits(header.carried_at == 0 || (header.carried_at >= std::max<std::int64_t>(begin, header.raw_at) && header.carried_at <= end), "carried parts", header.carried_at);
+    read.fits(std::memchr(header.town, 0, sizeof header.town) != nullptr, "town's name", 0);
+    read.fits(std::memchr(header.building_name, 0, sizeof header.building_name) != nullptr, "building's name", 0);
+    return read.ok();
+}
+
 void TakeState(const std::vector<unsigned char> &state, bool own, bool raw_put) {
     ResyncHeader header;
 
@@ -1306,6 +1322,10 @@ bool Resync() {
             return false;
         }
         g_link.resync_state.swap(unpacked);
+    }
+    if (own_state.empty() && !Leads() && !StateReads(g_link.resync_state)) {
+        Close("the resync state does not read");
+        return false;
     }
 
     if (sends) {

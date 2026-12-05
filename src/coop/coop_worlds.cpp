@@ -1,5 +1,6 @@
 #include <nlohmann/json.hpp> // coop-pt1111e: the quests' progress slots (first: a game header's macro breaks it after)
 #include "coop/coop_deathmenu.hpp" // coop-downrevive: DeathMenuHelpHeardApart
+#include "coop/coop_items.hpp" // coop-itemloss
 #include "coop/coop_opener.hpp" // coop-atlaleave: AnyPresenting
 #include "coop/coop_lobby.hpp" // coop-pt3models: TestGhostAfterFrame
 #include "coop/game_ns.hpp"
@@ -8,6 +9,7 @@
 #include "coop/coop_ready.hpp" // coop-readyscreen: the one ready check
 #include "coop/netplay_session.hpp" // coop-session
 #include "coop/netplay_cmd.hpp" // coop-localmenu: recorded commands
+#include "coop/wire_reader.hpp" // coop-badpackets
 #include "coop/coop_members.hpp" // coop-six wave 4 (tests: DC_WORLDS_TEST_PICK_LINKED)
 #include "coop/coop_player.hpp"  // R3: ResidentHintTick
 #include "coop/coop_perf.hpp" // coop-entrancewait: the hook pick in the perf log
@@ -422,6 +424,74 @@ Heard g_where_seen[coop::kMaxPlayers];
 COOP_LOCAL(g_where_seen, "the where-is list: each player's place as this copy last heard it from any word (wall clock)");
 
 bool Mutated(const char *feature); // (below: DC_WORLDS_MUTATE)
+
+// coop-badpackets: a progress's words (what, a, b, c, d) lie in what this copy's save and tables have, whichever way they came (the other's
+// message, its group's lockstep, a catch-up's recording); an index the game checks itself is left to it. Said when not.
+bool ProgressFits(const std::int32_t w[5]) {
+    coop::WireReader read("a progress from apart", w, 5 * sizeof w[0]);
+    const auto       a = w[1], b = w[2], c = w[3], d = w[4];
+
+    switch (w[0]) {
+        case kWhatAtla: // (CDngStatusData's atra_grid[6][40], atra_registry[6][100])
+            read.index(c, 7, "dungeon");
+            read.index(d, 40, "floor");
+            read.index(b, 100, "Atla's slot");
+            break;
+        case kWhatFlag:
+            read.fits(a >= 0, "flag", a);
+            break;
+        case kWhatRevive:
+            read.within(a, 1, coop::kMaxPlayers, "downed player");
+            break;
+        case kWhatGive:
+            read.within(d, 1, coop::kMaxPlayers, "sender");
+            break;
+        case kWhatTrade: // (an answer that says yes, and an ask: each copy gives its player that member)
+            read.within(a, -1, 5, "member");
+            read.within(d == 1 ? c : b, -1, 5, "member wanted");
+            read.fits(d != 1 || b != 1 || (a >= 0 && c >= 0), "member traded", a < 0 ? a : c);
+            break;
+        default:
+            break;
+    }
+    return read.ok();
+}
+
+// A progress as it came: one with words that do not fit carries nothing (what 0): acknowledged as any, so its sender's queue goes on. So does one
+// of a kind only a copy's own recording holds (a command, a held clock): another's message never runs one here.
+Progress ProgressRead(const void *data) {
+    Progress           progress;
+    std::memcpy(&progress, data, sizeof progress);
+    const std::int32_t w[5] = {progress.what, progress.a, progress.b, progress.c, progress.d};
+    const auto         k = progress.what;
+    const bool         recorded = k == kWhatSlot || k == kWhatStand || k == kWhatNow || k == kWhatCommand || k == kWhatArriveRelease || k == kWhatClockHeld;
+
+    if (progress.kind == kProgress && (recorded || !ProgressFits(w))) {
+        coop::WireReader("a progress from apart", data, sizeof progress).fits(!recorded, "kind", k);
+        progress.what = 0;
+    }
+    return progress;
+}
+
+// A presence as it came: its places are numbers, its members the game's six (or none).
+Message MessageRead(const void *data, std::size_t size) {
+    Message message{};
+    std::memcpy(&message, data, std::min(sizeof message, size));
+    const auto member = [](auto &m, int none) { m = m >= none && m <= 5 ? m : static_cast<std::remove_reference_t<decltype(m)>>(-1); };
+
+    if (!std::isfinite(message.pos[0]) || !std::isfinite(message.pos[1]) || !std::isfinite(message.pos[2]) || !std::isfinite(message.yaw)) {
+        coop::WireRefused("a presence", size, "place", 0);
+        message.has_pos = 0;
+        message.pos[0] = message.pos[1] = message.pos[2] = message.yaw = 0.0f;
+    }
+    member(message.chara, -1);
+    member(message.member, -1);
+    for (std::int8_t &m : message.members) {
+        member(m, -2);
+    }
+    message.passed = message.passed > coop::kMaxPlayers ? 0 : message.passed;
+    return message;
+}
 
 void WhereSeenPut(int player, const Zone &zone, int activity, std::chrono::steady_clock::time_point at) {
     if (player < 1 || player > coop::kMaxPlayers || Mutated("whereall_off")) {
@@ -2210,6 +2280,7 @@ bool StarStayedNow() {
 
 
 void SplitTo(const Zone &to, int next_map, bool stays, int leaver) {
+    g_town_starter = 1; // (answered: CoopWorldsTakeExit)
     char where[96];
     char line[200];
     char moved[200] = "";
@@ -2917,6 +2988,15 @@ void BagDump(const char *label) {
             line += part;
         }
     }
+    line += " | held="; // coop-itemloss: every character's weapons, character:weapon
+    for (int c = 0; c < 6; c++) {
+        for (const auto &weapon : party->chara_weapons[c]) {
+            if (weapon.item_no >= ITEM_WEAPON_START) {
+                std::snprintf(part, sizeof part, "%d:%d;", c, (int) weapon.item_no);
+                line += part;
+            }
+        }
+    }
     line += " | ring="; // coop-keyloss
     for (int i = 0; i < 103 && coop::RingOn(); i++) {
         if (coop::SharedRing().item[i] >= ITEM_DUNGEON_START) {
@@ -3004,12 +3084,12 @@ void QuestSlotWrite(const std::uint8_t *in) {
     nlohmann::json saved = nlohmann::json::parse((dc::quest::QuestHostSetup(), dc::quest::SaveJson()), nullptr, false);
     const nlohmann::json value = nlohmann::json::parse(progress, nullptr, false);
 
-    if (saved.is_discarded() || value.is_discarded() || !saved.contains("quests")) {
+    if (saved.is_discarded() || !value.is_object() || !saved.contains("quests")) {
         std::fprintf(stderr, "worlds: sync: a quest record that does not read (%s)\n", name);
         return;
     }
     saved["quests"][std::string(name, name_len)] = value;
-    dc::quest::LoadJson(saved.dump());
+    dc::quest::LoadJson(saved.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace)); // (coop-badpackets: a name that is no text throws else)
     g_quest_slots.clear();
 }
 
@@ -3257,6 +3337,9 @@ void Begin() {
     }
 
     for (int r = 0; r < kRegions; r++) {
+        if ((r == kCarriedAttach || r == kWeapon || r == kEquipped) && coop::ItemsOwn(r)) {
+            continue; // coop-itemloss: by its own way (coop_items.cpp)
+        }
         g_sync.baseline[r].resize(kRegionCount[r]);
         g_sync.version[r].assign(kRegionCount[r], 0);
         g_sync.mine[r].assign(kRegionCount[r], Pending{});
@@ -3268,6 +3351,7 @@ void Begin() {
         }
     }
     if (g_state.apart) {
+        coop::ItemsApart();
         GroupOver(was);
     }
 
@@ -4661,6 +4745,20 @@ void Acked(int player, std::uint32_t id) {
     }
 }
 
+// coop-badpackets: a slot record names a slot there is and no more bytes than one has; its equipped weapon is one of the eleven.
+bool SlotFits(const SlotMsg &msg) {
+    coop::WireReader read("a slot record", &msg, sizeof msg);
+
+    if (msg.kind == kSlot) {
+        const int r = read.index(msg.region, kRegions, "region");
+
+        read.index(msg.index, (std::size_t) kRegionCount[r], "slot");
+        read.within(msg.len, 1, kMaxBytes, "length");
+        read.within(msg.region == kEquipped ? (int) (std::int8_t) msg.bytes[0] : -1, -1, 10, "equipped weapon");
+    }
+    return read.ok();
+}
+
 bool Receive(const void *data, int size) {
     if (size != (int) sizeof(SlotMsg)) {
         return false;
@@ -4673,6 +4771,10 @@ bool Receive(const void *data, int size) {
     // (the pair's way: the link's own peer's words; a star joiner's come by StarReceive)
     if (msg.magic != kSlotMagic || !PairWord()) {
         return false;
+    }
+
+    if (!SlotFits(msg)) {
+        return true;
     }
 
     // coop-floorsnap: a joiner that has the host's snapshot in holds the host's save as of S, and its replay makes every
@@ -4704,6 +4806,9 @@ bool StarReceive(int player, const void *data, int size) {
     std::memcpy(&msg, data, sizeof msg);
     if (msg.magic != kSlotMagic || msg.player == RoleWire()) { // (a joiner's word: its role, not the host's)
         return false;
+    }
+    if (!SlotFits(msg)) {
+        return true;
     }
     if (msg.kind == kSlot) {
         Take(msg, player);
@@ -5527,6 +5632,10 @@ void AtlaListFromPeer(CUserStatus *status, int dungeon, unsigned rand) {
 const char *ApplyProgress(const std::int32_t delta[5]) {
     static char line[160];
 
+    if (!ProgressFits(delta)) { // coop-badpackets (by its words alone: every copy of a group alike)
+        return "nothing to apply (its words do not fit)";
+    }
+
     if (delta[0] == kWhatCommand) { // coop-localmenu
         NetplayApplyRecordedCommand(delta);
         std::snprintf(line, sizeof line, "applied: command %d of player %d", (delta[1] >> 8) & 0xFF, delta[1] & 0xFF);
@@ -6211,15 +6320,13 @@ bool CoopWorldsHostlessReceive(std::uint32_t magic, const void *data, int size) 
     if (size != (int) sizeof(Message) && !((kind == kProgress || kind == kProgressAck) && size == (int) sizeof(Progress))) {
         return false;
     }
-    Message message{};
+    const Message message = MessageRead(data, (std::size_t) size);
 
-    std::memcpy(&message, data, std::min<std::size_t>(sizeof message, (std::size_t) size));
     // (H3: the host's progress apart: acknowledged at once, taken once, into the group's lockstep as the host takes a player apart's (five
     // commands, every copy of the group on one tick); its acknowledgement of the group's fanned out to it)
     if (message.kind == kProgress || message.kind == kProgressAck) {
-        Progress progress;
+        const Progress progress = size >= (int) sizeof(Progress) ? ProgressRead(data) : Progress{};
 
-        std::memcpy(&progress, data, std::min<std::size_t>(sizeof progress, (std::size_t) size));
         if (progress.kind == kProgressAck) {
             OutAcked(1, progress.id);
             return true;
@@ -6418,6 +6525,10 @@ void CoopWorldsGroupBackServed(std::int64_t tick) {
 }
 
 bool CoopWorldsStarReceive(int player, std::uint32_t magic, const void *data, int size) {
+    static_assert(kMagic == coop::kItemsMagic && sizeof(slotsync::SlotMsg) != coop::kItemMsgBytes && sizeof(Message) != coop::kItemMsgBytes);
+    if (magic == kMagic && On() && coop::ItemsReceive(player, data, size)) {
+        return true;
+    }
     if (magic == kMagic && On() && slotsync::StarReceive(player, data, size)) {
         return true;
     }
@@ -6427,9 +6538,8 @@ bool CoopWorldsStarReceive(int player, std::uint32_t magic, const void *data, in
     }
     // coop-six wave 4 (4g): a later player's presence apart from the host's group
     if (magic == kMagic && On() && size == (int) sizeof(Message)) {
-        Message message;
+        const Message message = MessageRead(data, sizeof message);
 
-        std::memcpy(&message, data, sizeof message);
         if (StarRowTake(player, message)) {
             return true;
         }
@@ -6445,9 +6555,8 @@ bool CoopWorldsStarReceive(int player, std::uint32_t magic, const void *data, in
     if (player == WorldsPeer() && !Mutated("pair_peer_as_two")) {
         return false;
     }
-    Progress progress;
+    const Progress progress = ProgressRead(data);
 
-    std::memcpy(&progress, data, sizeof progress);
     if (progress.kind == kProgress) {
         TakeStarProgress(player, progress);
     } else if (progress.kind == kProgressAck) {
@@ -8356,8 +8465,11 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
         }
         if (!test_item_done && test_item != nullptr && due(test_item)) {
             test_item_done = true;
-            std::fprintf(stderr, "worlds: test: this copy (apart, player %d) gets item %d, as _SITEM_GET (clock %lld ms)\n", Self(), n, ClockMs());
-            EdGetItem(n, 1, GetAddAttachItem(n) != 0 ? 3 : -1);
+            // (coop-itemloss: K:ITEM+ITEM+...: each in turn)
+            for (const char *more = std::strchr(test_item, ':'); n > 0; more = std::strchr(more + 1, '+'), n = more != nullptr ? std::atoi(more + 1) : 0) {
+                std::fprintf(stderr, "worlds: test: this copy (apart, player %d) gets item %d, as _SITEM_GET (clock %lld ms)\n", Self(), n, ClockMs());
+                EdGetItem(n, 1, GetAddAttachItem(n) != 0 ? 3 : -1);
+            }
             slotsync::BagDump("script item");
         }
         std::fflush(stderr);
@@ -8512,6 +8624,7 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
     g_state.was_linked = NetplayPartnerLinked();
     FollowApart(); // coop-dungeonp2: a link coming up while apart (a merge starting) puts the bags home first
     slotsync::RingSweep(); // coop-keyring
+    coop::ItemsTick(g_state.apart, PlaysApart() || NetplayLinkUp());
 
     if (mode == GAME_MODE_DUNGEON) {
         coop::KeyRingTest(true); // coop-keyring: its test lines (DC_COOP_KEYRING)
@@ -8624,7 +8737,16 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
         int         region = -1, index = -1, value = 0;
 
         if (!done && std::sscanf(linked_slot, "%lld:%d:%d:%d", &at, &region, &index, &value) == 4 && tick >= at) {
-            done = true;
+            // (coop-itemloss: INDEX -ITEM: the slot that item is in, once there is one)
+            for (int i = 0; index < 0 && region >= 0 && region < slotsync::kRegions && i < slotsync::kRegionCount[region]; i++) {
+                std::uint8_t bytes[slotsync::kMaxBytes] = {};
+                std::int16_t item = -1;
+
+                slotsync::Read(region, i, bytes);
+                std::memcpy(&item, bytes, 2);
+                index = item == -index ? i : index;
+            }
+            done = index >= 0;
             slotsync::TestSetSlot(region, index, value, "linked");
         }
     }
@@ -8860,6 +8982,9 @@ bool CoopWorldsReceive(std::uint32_t magic, const void *data, int size) {
         return true;
     }
 
+    if (coop::ItemsReceive(Sender(), data, size)) {
+        return true;
+    }
     // coop-small2: the party storage's ask (the host) or answer (the asker), by its size and tag.
     if (CoopStorageReceive(data, size)) {
         return true;
@@ -8881,9 +9006,7 @@ bool CoopWorldsReceive(std::uint32_t magic, const void *data, int size) {
     }
 
     if (size == (int) sizeof(Progress)) {
-        Progress progress;
-
-        std::memcpy(&progress, data, sizeof progress);
+        const Progress progress = ProgressRead(data);
 
         if (progress.kind == kProgress) {
             TakeProgress(progress);
@@ -8915,9 +9038,7 @@ bool CoopWorldsReceive(std::uint32_t magic, const void *data, int size) {
         return true;
     }
 
-    Message message;
-
-    std::memcpy(&message, data, sizeof message);
+    const Message message = MessageRead(data, sizeof message);
     const int from = Sender(); // R3 S9a (Jep): the sender, by the link; message.player is its role (every joiner says 2)
 
     if (message.passed < 0) { // coop-groupmeet: told as its group's leader, apart by now
@@ -9404,6 +9525,10 @@ static bool CoopWorldsTakeExitDecide(int next_map);
 bool CoopWorldsTakeExit(int next_map) {
     const bool goes = CoopWorldsTakeExitDecide(next_map);
 
+    // coop-townghost: who took it is used up by its answer, whichever (here, a building's, a split, the end of a joiner's event): returns that left it
+    // set made player 1's next door another player's: player 1 was not let in.
+    g_town_starter = 1;
+
     if (goes) {
         CoopDayTransTownLeft("CoopWorldsTakeExit");
     }
@@ -9465,7 +9590,6 @@ static bool CoopWorldsTakeExitDecide(int next_map) {
     const int leaver = g_town_starter;
     bool      stays = coop::LinkPlayer().n() != leaver && !Mutated("no_split");
 
-    g_town_starter = 1;
     SplitTo(Target(next_map), next_map, stays, leaver);
     if (!stays) {
         LeaveFloorAsMember();
@@ -10591,7 +10715,6 @@ int CoopWorldsStoryGatherDue(int *level, bool *fade) {
                 std::snprintf(line, sizeof line, "partscene: the way into the dungeon (town event %d): player %d said no: it leaves the group and stays", event_no,
                               player);
                 Log(line);
-                g_town_starter = player;
                 SplitTo(Here(), -1, stays, player);
                 if (!stays) {
                     s.running = -1;
@@ -10610,7 +10733,6 @@ int CoopWorldsStoryGatherDue(int *level, bool *fade) {
         std::snprintf(line, sizeof line, "partscene: town event %d is player %d's alone: the pair splits as it starts, this copy (player %d) %s", event_no, starter,
                       Self(), stays ? "stays and walks on" : "plays it");
         Log(line);
-        g_town_starter = starter;
         SplitTo(Here(), -1, stays, starter);
         if (stays) {
             s.running = -1;
@@ -10635,6 +10757,8 @@ static bool CoopWorldsTakeInteriorDecide(const char *name);
 bool CoopWorldsTakeInterior(const char *name) {
     const bool goes = CoopWorldsTakeInteriorDecide(name);
 
+    g_town_starter = 1; // (answered: CoopWorldsTakeExit)
+
     if (goes) {
         CoopDayTransTownLeft("CoopWorldsTakeInterior");
     }
@@ -10650,17 +10774,14 @@ static bool CoopWorldsTakeInteriorDecide(const char *name) {
         std::snprintf(line, sizeof line, "partscene: town event %d goes into %s: everyone along goes in together, no split", PartSceneLive().running, name);
         Log(line);
         PartSceneLive().running = -1;
-        g_town_starter = 1;
         return true;
     }
 
     // coop-doorgate (above): a room whose story needs both players.
     if (const int door = doorgate::DoorFor(name, doorgate::Asker()); door == doorgate::kShut) {
         doorgate::g_refused = true;
-        g_town_starter = 1;
         return false;
     } else if (door == doorgate::kBoth) {
-        g_town_starter = 1;
         g_door_yes_building = 0; // coop-gatepopup: in by the door itself first (his Cross beside her, once she was put there)
         return true;
     }
@@ -10675,7 +10796,6 @@ static bool CoopWorldsTakeInteriorDecide(const char *name) {
     // Both going back into the building they merged in: together, no split.
     if (g_reentering) {
         g_reentering = false;
-        g_town_starter = 1;
         Log("both go back into the building they merged in");
         return true;
     }
@@ -10693,7 +10813,6 @@ static bool CoopWorldsTakeInteriorDecide(const char *name) {
         const float dz = partner[2] - toan[2];
 
         if (dx * dx + dz * dz < kDoorTogether * kDoorTogether) {
-            g_town_starter = 1;
             Log("both go in by the door together (the other player beside it)");
             return true;
         }
@@ -10724,7 +10843,6 @@ static bool CoopWorldsTakeInteriorDecide(const char *name) {
         if (at != nullptr && *at == 'x') { // (and every door after it: the list stays on it)
             std::fprintf(stderr, "worlds: test: this door stays shut (DC_WORLDS_TEST_DOOR_BY)\n");
             doorgate::g_refused = true;
-            g_town_starter = 1;
             return false;
         }
         if (by >= 1 && by <= coop::kMaxPlayers) {
@@ -10736,7 +10854,6 @@ static bool CoopWorldsTakeInteriorDecide(const char *name) {
     const int leaver = g_town_starter;
     const bool stays = coop::LinkPlayer().n() != leaver;
 
-    g_town_starter = 1;
     if (stays && coop::MaybePlayer{leaver} == coop::kHost) {
         coop::TownHostDoorLeaves(); // coop-p1door: shown opening it here
     }
@@ -10976,7 +11093,6 @@ bool CoopWorldsSplitForEvent(int player) {
 
     const bool stays = Self() != player; // (before the split: apart, the link is down)
 
-    g_town_starter = 1;
     SplitTo(to, 200 + to.map, stays, player);
     if (stays) {
         CoopWorldsStayInTown(); // Toan stays where he stands (his copy), or where she stood (hers), whatever is open
@@ -11051,6 +11167,10 @@ static bool TownEventRuns(bool old) {
 
 static void HerPadBack(const char *why) {
     g_her_pad.on = false;
+    // (its event over, or never run: a way out called off in its ready check. DC_WORLDS_MUTATE=starter_outlives_event (twin): kept, as before)
+    if (g_town_starter == g_her_pad.player && !Mutated("starter_outlives_event")) {
+        g_town_starter = 1;
+    }
     std::fprintf(stderr, "worlds: the game's pad back to player 1 at link tick %lld: %s\n", (long long) g_state.tick, why);
     std::fflush(stderr);
 }
@@ -11097,10 +11217,7 @@ bool CoopWorldsP2Drives() {
     }
 
     if (g_her_pad.ran) {
-        if (g_town_starter == g_her_pad.player) {
-            g_town_starter = 1; // over, and it did not leave town
-        }
-        HerPadBack("her event is over");
+        HerPadBack("her event is over"); // (and it did not leave town)
         return false;
     }
 
@@ -13637,6 +13754,9 @@ void CoopWorldsLoaded(int file_no) {
     }
     if (MyRole() != LinkRole::Host || coop::Mutated("saveload_noapart")) {
         return;
+    }
+    if (!NetplayLinkUp()) {
+        coop::ItemsLoaded();
     }
     QueueProgress(kWhatLoaded, file_no, 0, 0, 0);
     // coop-loadpull: the next merge is by his loaded state, wherever she is (MergeReady); his recording from before the load

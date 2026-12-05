@@ -6,6 +6,7 @@
 #include "coop/coop_loadprof.hpp" // coop-dunload: the load profile's control watcher
 #include "coop/game_ns.hpp"
 #include "coop/netplay.hpp"
+#include "coop/wire_reader.hpp"
 #include "coop/coop_writeguard.hpp"
 #include "coop/coop_split.hpp" // coop-splitscreen: SplitChildEnv
 
@@ -1331,6 +1332,7 @@ struct Catch {
     std::vector<unsigned char>            in;
     std::vector<unsigned char>            in_whole;       // coop-joinstuck: a parted blob's parts so far (CatchTake)
     std::size_t                           in_whole_parts = 0;
+    bool                                  refused = false; // coop-badpackets: a blob did not read: given up (CatchLost)
     std::uint32_t                         in_held[kChunks / 32] = {};
     std::uint32_t                         in_pieces = 0; // coop-steamceiling: the pieces of the blob arriving that came (coop-ackbatch counts them too),
     std::uint32_t                         in_again = 0;  // ... and of those, ones already held (late, not lost)
@@ -1747,6 +1749,8 @@ struct Preload {
 extern Preload g_preload;
 extern std::int64_t g_mode_frames;
 
+bool StateReads(const std::vector<unsigned char> &state); // coop-badpackets: what came as a state is one
+bool PieceFits(const Chunk &chunk, const char *what);
 void LeaveForState(const std::vector<unsigned char> &state, const char *cause, const char *site);
 bool PreloadOn();
 bool PreloadWaitsLink();

@@ -373,7 +373,7 @@ void MembersCommandApply(coop::PlayerNum player, const NetCommand &command, std:
     if (own.has()) {
         g_link.live_from[own.get().slot()] = from + MembersOwnAfter(command);
         if (const int pick = (int) (command.c >> 28 & 7) - 1; pick >= 0) { // coop-bodyload: before its first step, so nothing stands in for it
-            JoinPickApply(player, own.get().n(), pick, tick);
+            JoinPickApply(player, (command.b >> 12) & 7, pick, tick); // (the wire's number, as OwnOf reads it)
         }
         g_link.joined_ms[own.get().slot()] = std::chrono::steady_clock::now();
         if (own == g_link.player) {

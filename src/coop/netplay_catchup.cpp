@@ -1093,6 +1093,11 @@ bool CatchLost() {
     if (CatchGiveUpDue()) {
         return true;
     }
+    if (g_catch.refused) { // coop-badpackets
+        Close("the state sent to this copy does not read");
+        g_catch.active = false;
+        return true;
+    }
 
     auto now = std::chrono::steady_clock::now();
     auto quiet = std::chrono::duration_cast<std::chrono::milliseconds>(now - std::max(g_catch.heard, LinkPeer().peer_busy_at)).count();
@@ -1333,6 +1338,9 @@ bool PageStep() {
     return false;
 }
 
+long long g_take_last_due = -1; // coop-bodyload: the drawn frame the last state set to send is counted from (ServeArriver)
+COOP_LOCAL(g_take_last_due, "this copy's own drawn frames, as g_frames_drawn");
+
 // coop-onesender: an arriver served for one tick, up to the buttons pressed since its state set, by whoever was there first: alone (CatchHostTick) or in a
 // group (StarJoinServeOne, in its join's scope). The place to land first, then the state set once a quiet frame comes, then those buttons.
 Served ServeArriver(const NetplayHello &hello, std::int64_t tick) {
@@ -1359,7 +1367,10 @@ Served ServeArriver(const NetplayHello &hello, std::int64_t tick) {
         CatchBlob(0, 0, true, -1, true); // the checkpoint alone: the place to land
         g_snap.take_due = true;
         g_snap.due_at = now;
-        g_snap.due_drawn = g_frames_drawn;
+        // coop-bodyload: several who come at once (a game of six starts): a state set a frame (four on one held the player there 54 ms).
+        // DC_NETPLAY_MUTATE=takes_one_frame (twin): all on one frame, as before.
+        g_snap.due_drawn = NetplayMutated("takes_one_frame") ? g_frames_drawn : std::max<long long>(g_frames_drawn, g_take_last_due + 1);
+        g_take_last_due = g_snap.due_drawn;
         if (g_star_blob || !SnapshotTakePrepHeld() || NetplayMutated("prep_at_link")) { // (alone, one made at its tick 0 is kept)
             SnapshotTakePrepare();
         }

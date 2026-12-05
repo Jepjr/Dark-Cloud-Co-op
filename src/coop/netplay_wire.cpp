@@ -444,12 +444,31 @@ void HostlessSaid(coop::MaybePlayer player, std::uint8_t copies) {
     if (!player.joiner()) {
         return;
     }
+    std::uint8_t linked = CopyBit(coop::kHost); // coop-badpackets: only players this copy links
+
+    for (const Peer &peer : g_link.peers) {
+        linked |= peer.player.has() ? CopyBit(peer.player.get()) : 0;
+    }
+    copies &= linked;
     g_link.said_copies[player.get().slot()] = copies;
     MeetStranded(player.get(), copies);
     if ((g_link.hostless & CopyBit(player)) != 0 && (copies & CopyBit(coop::kHost)) == 0 && g_link.zone_group[player.get().slot()] != copies) {
         std::fprintf(stderr, "netplay: star: %02x's group is %02x now, its own word [link tick %lld]\n", (unsigned) CopyBit(player), (unsigned) copies, (long long) g_link.tick);
         g_link.zone_group[player.get().slot()] = copies;
     }
+}
+
+// coop-badpackets: whether a pad of that frame has a place in the rings: none far from the tick takes the slot of one not played yet. (A copy
+// catching up or held counts its ticks apart from the ones that come: any frame, as the rings are refilled when it is there.)
+bool FrameFits(std::uint32_t frame) {
+    if (frame == kNone || g_catch.active || g_link.awaiting_sync || g_held.in) {
+        return frame != kNone;
+    }
+    if ((std::int64_t) frame >= g_link.tick + kRing) { // (a late copy of an old pad is dropped without a word; none comes from that far ahead)
+        coop::WireRefused("a pad", sizeof(Entry), "ticks ahead", (std::int64_t) frame - g_link.tick);
+        return false;
+    }
+    return (std::int64_t) frame + kRing / 2 >= g_link.tick;
 }
 
 // A joiner: another joiner's tick packet, relayed by the host, fills that player's ring (true); false for one that is not.
@@ -465,7 +484,7 @@ bool RelayedReceive(const Packet &packet) {
                      (long long) g_link.tick);
     }
     for (const Entry &entry : packet.entries) {
-        if (entry.frame == kNone) {
+        if (!FrameFits(entry.frame)) {
             continue;
         }
         Slot &slot = g_link.relayed[p - 1][entry.frame % kRing];
@@ -1234,7 +1253,7 @@ void ReceiveTick(const Packet &packet) {
     }
 
     for (const Entry &entry : packet.entries) {
-        if (entry.frame == kNone) {
+        if (!FrameFits(entry.frame)) {
             continue;
         }
 
@@ -1306,8 +1325,89 @@ void SteamLinkLine(const char *what, std::uint32_t id) {
 } // namespace netplay_internal
 namespace {
 
+// coop-badpackets (tests): DC_NETPLAY_TEST_BADPACKETS=T:SEED: from link tick T on, between the other copy's own datagrams, this copy hears every
+// message kind at every length (cut short, whole, too long), its body random words of SEED (small numbers, the edges and any), under the
+// other's player and session; then all of it once more apart. Those that only end the link (a Leave, a quit's word) are left out. 0: none now.
+int TestBadPacket(unsigned char *data, std::size_t size) {
+    static const char *const spec = TestEnv("DC_NETPLAY_TEST_BADPACKETS");
+    static long long         from = -1, sent = 0;
+    static std::uint32_t     state = 0;
+    static std::size_t       kind = 0, length = 8, round = 0;
+    static int               pass = 0;
+    constexpr std::uint32_t  kWorlds = 0x44435757, kLog = 0x4443474C, kLobby = 0x44434C42;
+    static const std::uint32_t kinds[] = {kMagic, kChunkMagic, kAckMagic, kLoadPieceMagic, kLoadAckMagic, kHoldMagic, kHoldReportMagic, kPageNeedMagic,
+                                          kBusyMagic, kCaughtMagic, kEntranceShownMagic, kSnapRefusedMagic, kPageWholeMagic, kViaMagic, kLog, kLobby,
+                                          kWorlds, kNetplayHelloMagic};
+
+    if (spec == nullptr) {
+        return 0;
+    }
+    static int sweep = 0;
+
+    if (sweep == 2) { // (sent: past its last, its frames go on)
+        if (static int after = 0; ++after == 300) {
+            std::fprintf(stderr, "netplay: test: badpackets: this copy plays on\n");
+        }
+        return 0;
+    }
+    if (sweep == 1 ? !CoopWorldsPairApart() : !g_link.up && kind == 0) {
+        return 0;
+    }
+    if (from < 0 && std::sscanf(spec, "%lld:%u", &from, &state) != 2) {
+        from = 1LL << 40;
+    }
+    if ((sweep == 0 && g_link.up && g_link.tick < from) || ++pass > 200) { // (two hundred, then the other's own)
+        pass = 0;
+        return 0;
+    }
+    const auto word = [] {
+        state ^= state << 13, state ^= state >> 17, state ^= state << 5;
+        const std::uint32_t any = state * 0x9E3779B1u;
+        static constexpr std::uint32_t edges[] = {0u, 1u, 2u, 0xFFFFFFFFu, 0x7FFFFFFFu, 0x80000000u, 0xFFFFu, 0x7FC00000u};
+
+        return (state & 7) < 3 ? any % 24 : (state & 7) < 5 ? edges[any >> 29] : any;
+    };
+    for (std::size_t at = 0; at + 4 <= size; at += 4) {
+        const std::uint32_t w = word();
+
+        std::memcpy(data + at, &w, 4);
+    }
+    const std::uint32_t head[3] = {kinds[kind], LinkPeer().peer_hello.player, LinkPeer().last_peer_session};
+    const int           got = (int) length;
+    std::uint32_t       said = 0;
+
+    std::memcpy(data, head, kinds[kind] == kWorlds || kinds[kind] == kLobby ? 8 : 12);
+    std::memcpy(&said, data + 8, 4);
+    if (kinds[kind] == kWorlds && round % 4 != 0) { // (its kinds are small numbers)
+        said = (std::uint32_t) (round % 4 == 1 ? 1 : said % 16);
+    }
+    if (kinds[kind] == kWorlds) {
+        said = said == 6 ? 1 : said; // (6: a quit)
+        std::memcpy(data + 8, &said, 4);
+    }
+    // (a message's own length, which its reader asks for: many of it)
+    static const std::size_t whole[] = {sizeof(Packet), sizeof(Chunk), sizeof(Ack), sizeof(Busy), sizeof(PageNeed), sizeof(NetplayHello), 36, 148, 300,
+                                        kCoopWorldsScenePacksBytes, kCoopWorldsSceneActorsBytes};
+    const std::size_t        rounds = std::find(std::begin(whole), std::end(whole), length) != std::end(whole) ? 64 : 4;
+
+    if (++round % rounds == 0 && ++length > std::min(size, sizeof(Chunk) + 8)) {
+        length = 8;
+        std::fprintf(stderr, "netplay: test: badpackets: kind %08x done [link tick %lld]\n", (unsigned) kinds[kind], (long long) g_link.tick);
+        if (++kind == std::size(kinds) - (std::size_t) sweep) { // (apart no Hello: one of another length is another version, and ends the game together)
+            kind = 0;
+            sweep++;
+            std::fprintf(stderr, "netplay: test: badpackets: all %lld heard %s [link tick %lld]\n", sent + 1, sweep == 1 ? "linked" : "apart", (long long) g_link.tick);
+        }
+    }
+    sent++;
+    return got;
+}
+
 int ReceiveNext(void *data, std::size_t size) {
     g_rx_from_peer = 0;
+    if (const int bad = TestBadPacket(static_cast<unsigned char *>(data), size); bad > 0) {
+        return bad;
+    }
     {
         std::lock_guard<std::mutex> hold(g_rx.lock);
 
@@ -1516,6 +1616,51 @@ void Receive() {
 } // namespace netplay_internal
 namespace {
 
+// coop-badpackets: one line a refused message; the same refusal again within a second is counted, not written (a line costs the game
+// thread some ms). On any thread.
+struct Refusals {
+    std::mutex                            lock;
+    std::string                           last;
+    std::chrono::steady_clock::time_point until{};
+    long long                             more = 0;
+};
+Refusals g_refusals;
+COOP_LOCAL(g_refusals, "this copy's link: the log's word of what it refused (transport)");
+} // namespace
+bool coop::WireUnchecked() {
+    static const bool off = NetplayMutated("wire_unchecked");
+
+    return off;
+}
+void coop::WireRefused(const char *what, std::size_t size, const char *name, long long value) {
+    const auto                  now = std::chrono::steady_clock::now();
+    const std::string           key = std::string(what) + '/' + name;
+    std::lock_guard<std::mutex> hold(g_refusals.lock);
+
+    if (key == g_refusals.last && now < g_refusals.until) {
+        g_refusals.more++;
+        return;
+    }
+    std::fprintf(stderr, "netplay: refused: %s of %zu bytes: its %s (%lld) does not fit (%lld more like the last one dropped)\n", what, size, name, value,
+                 g_refusals.more);
+    g_refusals.last = key;
+    g_refusals.until = now + std::chrono::seconds(1);
+    g_refusals.more = 0;
+}
+namespace {
+
+// coop-badpackets: a Hello's numbers that steer loops and clocks lie in what the game uses (the delay as the join's command carries it).
+bool HelloFits(const unsigned char *buffer) {
+    NetplayHello hello;
+
+    std::memcpy(&hello, buffer, sizeof hello);
+    coop::WireReader read("a Hello", buffer, sizeof hello);
+
+    read.within(hello.delay, 0, 63, "delay");
+    read.fits(hello.tick_rate >= 1.0f && hello.tick_rate <= 1000.0f, "tick rate", (long long) 0); // (not a number: refused too)
+    return read.ok();
+}
+
 // A Hello of another size, as far as it reaches.
 NetplayHello HelloOfSize(const void *data, int got) {
     NetplayHello hello{};
@@ -1641,8 +1786,10 @@ void ReceivePass(std::chrono::steady_clock::time_point pass_from) {
             std::memcpy(&magic, buffer, 4);
         }
         std::memcpy(&player, buffer + 4, 4);
-
         if (magic == kNetplayHelloMagic && HelloRefused(buffer, got)) { // coop-hostdead
+            continue;
+        }
+        if (magic == kNetplayHelloMagic && got == (int) sizeof(NetplayHello) && !HelloFits(buffer)) { // coop-badpackets
             continue;
         }
 
@@ -1684,14 +1831,16 @@ void ReceivePass(std::chrono::steady_clock::time_point pass_from) {
         // more and were player 2's "leaving": the host dropped player 2, who played on. Once peer 0's address is set, a datagram from an
         // address none of the host's peers has names no player: dropped (said once a sender). A Hello still comes in: it is how a player
         // joins or comes back from a new address (the star's slot, or peer 0's answer learns it), and the lobby's messages above keep their
-        // own senders. A joiner hears only the host (peer 0) and is as before. DC_NETPLAY_MUTATE=stranger_as_peer0 (twin): read as peer 0's.
-        if (g_link.player.host() && g_rx_from_peer < 0 && NetSocketPeerSet(0) && magic != kNetplayHelloMagic && !NetplayMutated("stranger_as_peer0")) {
+        // own senders. DC_NETPLAY_MUTATE=stranger_as_peer0 (twin): read as peer 0's.
+        // coop-badpackets: on every copy: a joiner read anyone's datagram as player 1's. (Before the link player 1 may answer from another
+        // address of his than the one aimed at: the one his Hello came from, which the link then aims at.)
+        if (g_rx_from_peer < 0 && (g_link.player.host() || g_link.up || !NetSocketSenderIsKept()) && NetSocketPeerSet(0) && magic != kNetplayHelloMagic && !NetplayMutated("stranger_as_peer0")) {
             static std::string said;
             const std::string  sender = NetSocketSenderText();
             if (said != sender) {
                 said = sender;
-                std::fprintf(stderr, "netplay: a datagram from %s, which no player has (magic %08x): it names nobody, dropped [link tick %lld]\n",
-                             sender.c_str(), (unsigned) magic, (long long) g_link.tick);
+                std::fprintf(stderr, "netplay: %sa datagram from %s, which no player has (magic %08x): it names nobody, dropped [link tick %lld]\n",
+                             g_link.player.host() ? "" : "refused: ", sender.c_str(), (unsigned) magic, (long long) g_link.tick);
             }
             continue;
         }
@@ -2070,6 +2219,9 @@ void ReceivePass(std::chrono::steady_clock::time_point pass_from) {
             PageNeed need;
             std::memcpy(&need, buffer, sizeof need);
             const std::uint32_t words = (need.pages + 31) / 32;
+            if (!coop::WireReader("a page list's answer", &need, sizeof need).within(need.pages, 1, 1 << 20, "pages")) { // coop-badpackets (4 GB of state)
+                continue;
+            }
 
             if (SendsState() && g_snap.on && g_snap.page_step == 2 && need.first < words && need.first % kPageNeedWords == 0) {
                 if (g_snap.need.size() != words) {

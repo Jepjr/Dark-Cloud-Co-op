@@ -1,4 +1,5 @@
 #include "coop/game_ns.hpp"
+#include "coop/wire_reader.hpp" // coop-badpackets
 #include "coop/coop_lobby.hpp"
 #include "coop/coop_perf.hpp" // coop-firstopen
 
@@ -5959,6 +5960,21 @@ bool Receive(std::uint32_t magic, const void *data, int size) {
 
     if (RefusedAtTheDoor(wire, same_lobby) || !same_lobby) {
         return true; // (another version's: dropped)
+    }
+    // coop-badpackets: its members and seats are the game's six, or none
+    coop::WireReader read("a lobby message", data, (std::size_t) size);
+    const auto       six = [&](std::uint8_t value, const char *name) { read.fits(value < kSeats || value == kNone, name, value); };
+
+    six(wire.your_seat, "seat");
+    six(wire.refused, "member refused");
+    six(wire.hover, "member shown");
+    six(wire.want, "member wanted");
+    for (const WireSeat &seat : wire.seats) {
+        six(seat.pick, "seat's member");
+        six(seat.hover, "seat's member shown");
+    }
+    if (!read.ok()) {
+        return true;
     }
     // coop-lobbyleave (LAN pack 8, 2026-11-04: the friend's pack carried Jep's save\config.json, so his copy had Jep's
     // game.netplay_player_id and Jep's lobby took his Hellos for its own and dropped them, unsaid): a message of the other

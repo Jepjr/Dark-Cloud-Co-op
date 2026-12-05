@@ -592,6 +592,11 @@ int NetSocketSenderPeer() {
     return -1;
 }
 
+bool NetSocketSenderIsKept() {
+    return g_from_steam != 0 ? g_kept_link_steam == g_from_steam
+                             : g_kept_link_steam == 0 && g_kept_link.address == g_from.address && g_kept_link.port == g_from.port;
+}
+
 const char *NetSocketTakeSenderAs(int peer) {
     if (!PeerIndexOk(peer) || peer == 0) {
         return "";

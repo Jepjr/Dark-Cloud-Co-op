@@ -9,6 +9,7 @@
 // the same entries from its own game data into the same blocks and draws the same sprites. No pixels cross the link.
 
 #include "coop/game_ns.hpp"
+#include "coop/wire_reader.hpp" // coop-badpackets
 #include "coop/coop_worlds.hpp"
 
 #include <algorithm>
@@ -162,6 +163,11 @@ struct Loaded {
     std::vector<std::vector<u_long128>> data; // the pack and its entries' copies: the block's textures point into these
 } g_loaded[kBlocks];
 COOP_LOCAL(g_loaded, "this copy's scene pictures and their packs (presentation)");
+
+// coop-badpackets: a name from another copy ends inside its field.
+template <std::size_t N> void TextEnds(coop::WireReader &read, const char (&text)[N]) {
+    read.fits(std::memchr(text, 0, N) != nullptr, "text", N);
+}
 
 bool NoPictures() {
     static const char *const mutate = TestEnv("DC_WORLDS_MUTATE");
@@ -519,7 +525,13 @@ bool CoopWorldsScenePicturesReceive(const void *data, int size, int other) {
         if (packs.kind != kScenePacks) {
             return false;
         }
-        if (packs.player == (std::uint32_t) other && packs.count <= (std::uint32_t) kPacks) {
+        coop::WireReader read("a scene's packs", data, (std::size_t) size); // coop-badpackets: its names end inside their fields
+
+        read.within(packs.count, 0, kPacks, "count");
+        for (const auto &path : packs.path) {
+            TextEnds(read, path);
+        }
+        if (packs.player == (std::uint32_t) other && read.ok()) {
             g_heard_packs.clear();
             for (std::uint32_t i = 0; i < packs.count; i++) {
                 char path[sizeof packs.path[i] + 1];
@@ -537,7 +549,15 @@ bool CoopWorldsScenePicturesReceive(const void *data, int size, int other) {
         if (files.kind != kScenePicFiles) {
             return false; // (another worlds message of this size)
         }
-        if (files.player == (std::uint32_t) other) {
+        coop::WireReader read("a scene's picture files", data, (std::size_t) size);
+
+        for (const ScenePicBlock &block : files.blocks) {
+            TextEnds(read, block.file);
+            for (const auto &entry : block.entry) {
+                TextEnds(read, entry);
+            }
+        }
+        if (files.player == (std::uint32_t) other && read.ok()) {
             g_heard.files_set = true;
             g_heard.files = files;
         }
@@ -550,7 +570,13 @@ bool CoopWorldsScenePicturesReceive(const void *data, int size, int other) {
         if (sprites.kind != kScenePicSprites) {
             return false;
         }
-        if (sprites.player == (std::uint32_t) other && sprites.count <= (std::uint32_t) kSprites) {
+        coop::WireReader read("a scene's sprites", data, (std::size_t) size);
+
+        read.within(sprites.count, 0, kSprites, "count");
+        for (const ScenePicSprite &sprite : sprites.sprites) {
+            TextEnds(read, sprite.texture);
+        }
+        if (sprites.player == (std::uint32_t) other && read.ok()) {
             g_heard.sprites_set = true;
             g_heard.sprites = sprites;
             g_heard.sprites_at = std::chrono::steady_clock::now();
@@ -862,6 +888,19 @@ void ActorPose(Actor &a, const SceneActor &s) {
 
     MOTION_STATE &state = body->motion_type.state;
 
+    // coop-badpackets: the state's motions and frames are this body's own first set's (they index its tables): else it keeps its pose
+    const MOTION_INFO *info = body->motion_type.motion_info;
+    const int          motions = body->motion_end[0] - body->motion_start[0];
+    unsigned           last = 0;
+
+    for (int i = 0; info != nullptr && i < motions; i++) {
+        last = std::max(last, (unsigned) std::max(0, (int) info[i].end) + 2);
+    }
+    if (info != nullptr && (s.frame > last || s.next_frame > last || !(s.time >= 0.0f && s.time <= (float) last) || s.playing < -1 || s.playing >= motions ||
+                            s.asked < -1 || s.asked >= motions)) {
+        coop::WireRefused("a scene's actors", sizeof s, "motion", s.playing);
+        return;
+    }
     body->motion_no = s.motion_no;
     body->motion_flags = s.motion_flags;
     body->motion_speed = s.motion_speed;
@@ -951,7 +990,12 @@ static bool ReceiveActors(const void *data, int size, int other) {
     if (msg.kind != kSceneActors) {
         return false;
     }
-    if (msg.player == (std::uint32_t) other) {
+    coop::WireReader read("a scene's actors", data, (std::size_t) size);
+
+    for (const SceneActor &actor : msg.actors) {
+        TextEnds(read, actor.cfg);
+    }
+    if (msg.player == (std::uint32_t) other && read.ok()) {
         g_heard_actors.set = true;
         g_heard_actors.msg = msg;
         g_heard_actors.at = std::chrono::steady_clock::now();

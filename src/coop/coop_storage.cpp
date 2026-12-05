@@ -25,6 +25,7 @@
 #include <cstring>
 #include <deque>
 #include <map>
+#include <random>
 #include <vector>
 
 #include "itemdata.hpp"
@@ -348,7 +349,8 @@ struct StorageMsg {
     std::int32_t  placed;
     std::int32_t  len;
     std::uint8_t  bytes[kMaxRecord];
-    std::uint8_t  spare[12]; // (a size no other worlds message has)
+    std::uint32_t run;      // coop-itemloss: the asker's game as it was started (a restarted one counts its asks from 1 again)
+    std::uint8_t  spare[8]; // (a size no other worlds message has)
 };
 #pragma pack(pop)
 
@@ -362,6 +364,9 @@ std::map<std::pair<std::uint32_t, std::uint32_t>, StorageMsg>          g_answers
 COOP_LOCAL(g_answers, "the host's answers on the link, sent again for a repeat");
 std::uint32_t                                                          g_next_ask = 0;
 COOP_LOCAL(g_next_ask, "the asker's next ask id on the link");
+
+std::uint32_t g_run = std::random_device{}();
+COOP_LOCAL(g_run, "the asker's: this copy's game as it was started");
 
 constexpr int kHostPlayer = 1;
 
@@ -396,6 +401,7 @@ void Ask(std::uint32_t op, int page, int slot, int expected, int purpose, const 
     msg.from = (std::uint32_t) Me();
     msg.to = kHostPlayer;
     msg.id = ++g_next_ask;
+    msg.run = g_run;
     msg.op = op;
     msg.page = page;
     msg.slot = slot;
@@ -432,6 +438,9 @@ COOP_LOCAL(g_star_pending, "the host's asks in its lockstep, not applied yet (it
 void StarAskQueue(const StorageMsg &ask) {
     const auto key = std::make_pair(ask.from, ask.id);
 
+    if (const auto at = g_star_pending.find(key); at != g_star_pending.end() && at->second.run != ask.run) {
+        g_star_pending.erase(at);
+    }
     if (!g_star_pending.emplace(key, ask).second) {
         return; // (a repeat: on its way)
     }
@@ -510,6 +519,7 @@ void ApplyStarAsk(int player, const NetCommand &command, std::int64_t tick) {
     for (auto it = g_star_pending.begin(); it != g_star_pending.end(); ++it) {
         if (it->first.first == (std::uint32_t) asker && (it->first.second & 0xFFFFu) == id16) {
             ask.id = it->first.second;
+            ask.run = it->second.run;
             StorageMsg answer = Answer(ask, how);
 
             g_answers[it->first] = answer;
@@ -525,7 +535,8 @@ void ApplyStarAsk(int player, const NetCommand &command, std::int64_t tick) {
 void HostTakes(const StorageMsg &ask) {
     const auto key = std::make_pair(ask.from, ask.id);
 
-    if (auto it = g_answers.find(key); it != g_answers.end()) {
+    // coop-itemloss: a player who restarted got the answer to an ask from before it, and its own was never done. DC_COOP_MUTATE=storage_old_answers (twin)
+    if (auto it = g_answers.find(key); it != g_answers.end() && (it->second.run == ask.run || Mutated("storage_old_answers"))) {
         SendMsg(it->second); // (a repeat: the same answer)
         return;
     }
@@ -578,7 +589,7 @@ StorageMsg Answer(const StorageMsg &ask, const char *how) {
 void AnswerLands(const StorageMsg &answer) {
     auto it = g_asks.find(answer.id);
 
-    if (it == g_asks.end()) {
+    if (it == g_asks.end() || (it->second.msg.run != answer.run && !Mutated("storage_old_answers"))) {
         return; // (a repeat)
     }
     const StorageMsg ask = it->second.msg;
@@ -747,6 +758,18 @@ void CoopStorageTick() {
             std::fprintf(stderr, "coop-storage: test: player %d puts item %d into the storage's item slot %d (apart)\n", Me(), item, slot);
             CoopStoragePut(kPageItem, slot, record, sizeof record);
         }
+    }
+    // (coop-itemloss: DC_COOP_TEST_STORAGE_PUT_AGAIN=SLOT:ITEM: that one answered, this copy asks as a game started anew does)
+    static const char *again = TestEnv("DC_COOP_TEST_STORAGE_PUT_AGAIN");
+
+    if (again != nullptr && put_done && g_asks.empty() && Apart() && std::sscanf(again, "%d:%d", &slot, &item) == 2) {
+        const std::int16_t record[2] = {(std::int16_t) item, 1};
+
+        again = nullptr;
+        g_next_ask = 0;
+        g_run++;
+        std::fprintf(stderr, "coop-storage: test: player %d, its game started anew, puts item %d into the storage's item slot %d (apart)\n", Me(), item, slot);
+        CoopStoragePut(kPageItem, slot, record, sizeof record);
     }
 
     for (auto &[id, asked] : g_asks) {

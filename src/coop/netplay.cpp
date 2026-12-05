@@ -1567,8 +1567,7 @@ void JoinPickApply(coop::PlayerNum from, int player, int member, std::int64_t ti
     }
     const bool set = coop::SetPick(player - 1, member, coop::MemberWhy::kNet);
 
-    std::fprintf(stderr, "netplay: star: player %d plays member %d from tick %lld, the host's word (its lobby pick)%s
-", player, member, (long long) tick,
+    std::fprintf(stderr, "netplay: star: player %d plays member %d from tick %lld, the host's word (its lobby pick)%s\n", player, member, (long long) tick,
                  set ? "" : ": refused (held by another player)");
 }
 

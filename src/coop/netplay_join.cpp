@@ -1,6 +1,7 @@
 // netplay_join.cpp: a joiner's way in: the join load and preload, and the star join the host serves.
 // (R0, Jep 11-26: out of netplay.cpp, no behaviour change.)
 #include "coop/netplay_internal.hpp"
+#include "coop/coop_items.hpp"
 #include "coop/coop_state.hpp"
 
 namespace netplay_internal {
@@ -149,6 +150,8 @@ bool JoinLoadHostAnswers(const NetplayHello &mine) {
         out.insert(out.end(), quests.begin(), quests.end());
         out.insert(out.end(), bag.begin(), bag.end());
         out.insert(out.end(), state.begin(), state.end());
+        const std::vector<unsigned char> items = coop::ItemsBytes();
+        out.insert(out.end(), items.begin(), items.end());
         if (out.size() > (std::size_t) kChunks * kChunkBytes) {
             out.clear();
             return false;
@@ -242,6 +245,8 @@ bool JoinLoadHostAnswers(const NetplayHello &mine) {
     out.insert(out.end(), quests.begin(), quests.end());
     out.insert(out.end(), bag.begin(), bag.end());
     out.insert(out.end(), state.begin(), state.end());
+    const std::vector<unsigned char> items = coop::ItemsBytes();
+    out.insert(out.end(), items.begin(), items.end());
 
     if (out.size() > (std::size_t) kChunks * kChunkBytes) {
         std::fprintf(stderr, "joinload: the load is %zu bytes, past the pieces' %d: player 2 links as before\n", out.size(), kChunks * kChunkBytes);
@@ -350,6 +355,9 @@ void JoinLoadApply() {
     const std::vector<unsigned char> state(in.begin() + (std::ptrdiff_t) (at + quests + bag), in.begin() + (std::ptrdiff_t) (at + quests + bag + state_size));
     ResyncHeader header;
 
+    if (!StateReads(state)) {
+        return;
+    }
     std::memcpy(&header, state.data(), sizeof header);
 
     // The host's settings, as a link takes them (Begin): the Hellos differ in settings alone, or the host would not have answered.
@@ -371,6 +379,9 @@ void JoinLoadApply() {
     if (state.size() > bag_at) {
         coop::InventoryRead(state.data() + bag_at, (header.carried_at > bag_at ? header.carried_at : state.size()) - bag_at);
     }
+    const std::size_t items_at = at + quests + bag + state_size; // (the ids of what the party carries: coop_items.cpp)
+
+    coop::ItemsTake(in.data() + items_at, in.size() - items_at);
     GameClearFlag = header.game_clear;
     DebugMode = header.debug_mode;
     coop::SetPick(1, header.partner_choice, coop::MemberWhy::kNet);
@@ -411,7 +422,7 @@ void JoinLoadPiece(const Chunk &chunk) {
     const bool joiner = g_link.player.joiner() && (g_link.player == coop::PlayerNum{2} || !NetplayMutated("midjoin_load_two_only")); // (the twin: player 2 alone)
 
     if (!joiner || g_joinload.loaded || g_link.up || chunk.session != LinkPeer().peer_hello.session || LinkPeer().peer_hello.start_mode != kJoinLoads ||
-        chunk.total == 0 || chunk.total > (std::uint32_t) kChunks * kChunkBytes || chunk.count == 0 || chunk.index >= chunk.count) {
+        !PieceFits(chunk, "a piece of the host's load")) {
         return;
     }
     if (g_joinload.from_session != chunk.session || g_joinload.in.size() != chunk.total || g_joinload.in_count != chunk.count) {
@@ -605,8 +616,7 @@ void PreloadHostTick() {
 void PreloadPiece(const Chunk &chunk) {
     // (coop-splitcard: every window past player 2 too, PreloadStarTick; DC_NETPLAY_MUTATE=preload_star_off (twin): player 2's alone, as before)
     if (g_link.player.host() || (g_link.player != coop::PlayerNum{2} && NetplayMutated("preload_star_off")) || g_preload.left || g_link.up || g_links_up > 0 || mode != GAME_MODE_TITLE || chunk.session != LinkPeer().peer_hello.session ||
-        LinkPeer().peer_hello.start_mode != kJoinPreloads || chunk.total == 0 || chunk.total > (std::uint32_t) kChunks * kChunkBytes || chunk.count == 0 ||
-        chunk.index >= chunk.count) {
+        LinkPeer().peer_hello.start_mode != kJoinPreloads || !PieceFits(chunk, "a piece of the host's checkpoint")) {
         return;
     }
     if (g_preload.from_session != chunk.session || g_preload.in.size() != chunk.total || g_preload.in_count != chunk.count) {
@@ -638,7 +648,7 @@ void PreloadPiece(const Chunk &chunk) {
     std::memcpy(ack.held, g_preload.in_held, sizeof ack.held);
     LinkSend(&ack, sizeof ack);
 
-    if (g_preload.in_got == g_preload.in_count && g_preload.in.size() >= sizeof(ResyncHeader)) {
+    if (g_preload.in_got == g_preload.in_count && StateReads(g_preload.in)) {
         g_preload.left = true;
         g_preload.left_at = NowMs();
         g_link.resync_state = g_preload.in; // (taken as its title ends: NetplayModeEnded, as a catch-up's checkpoint is)
@@ -1853,8 +1863,7 @@ void StarJoinServeOne(StarJoin &sj) {
 
                 MembersCommandQueue(NetplayMutated("star_join_second") ? MembersJoinCommand(p.get(), kStarJoinSlack, 0, pick)
                                                                        : MembersJoinCommand(p.get(), JoinRoom(), StarJoinDelay(), pick));
-                std::fprintf(stderr, "netplay: star: player %d's join carries %s %d [link tick %lld]
-", sj.player, pick < 0 ? "no pick" : "its pick", pick,
+                std::fprintf(stderr, "netplay: star: player %d's join carries %s %d [link tick %lld]\n", sj.player, pick < 0 ? "no pick" : "its pick", pick,
                              (long long) tick);
             }
             // (tests, DC_NETPLAY_TEST_STAR_PENDING=1 on the host: a second change on the frame after the join's, so on the joiner's own J, the

@@ -655,8 +655,12 @@ struct SharedKey {
     void (*set)(dc::platform::Config &config, std::uint32_t value);
 };
 using C = dc::platform::Config;
+// coop-badpackets: a tick rate from another copy is one the game can run at (as HelloFits).
+bool TickRateFits(float rate) {
+    return rate >= 1.0f && rate <= 1000.0f;
+}
 const SharedKey kSharedKeys[] = {
-    {"game.tick_rate", [](const C &c) { return FloatBits((float) c.tick_rate); }, [](C &c, std::uint32_t v) { c.tick_rate = BitsFloat(v); }},
+    {"game.tick_rate", [](const C &c) { return FloatBits((float) c.tick_rate); }, [](C &c, std::uint32_t v) { c.tick_rate = TickRateFits(BitsFloat(v)) ? BitsFloat(v) : c.tick_rate; }},
     {"game.debug_mode", [](const C &c) { return (std::uint32_t) c.debug_mode; }, [](C &c, std::uint32_t v) { c.debug_mode = v != 0; }},
     {"game.coop", [](const C &c) { return (std::uint32_t) c.coop; }, [](C &c, std::uint32_t v) { c.coop = v != 0; }},
     {"game.time_speed", [](const C &c) { return (std::uint32_t) c.options.fast_time; }, [](C &c, std::uint32_t v) { c.options.fast_time = v != 0; }},

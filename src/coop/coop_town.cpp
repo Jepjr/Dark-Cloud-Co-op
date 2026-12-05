@@ -240,6 +240,14 @@ static bool PartnerApart() {
     return CoopWorldsPairApart() && !NetplayStayerMerge();
 }
 
+// coop-townghost: whether the game's player (Chara) is anyone here. Player 1 gone by a door, a map or the cave, players 2-6 play on linked in
+// the town and his body stands where he left it. It was put out of sight alone: still a wall, still a player out of any menu (the town never
+// stood with every other player in one, a story start asked him), still one a villager stops for. By the group's schedule (the same on every copy, in a
+// joiner's replay too), never by what this copy draws. DC_COOP_MUTATE=left_player_stands (twin): always somebody, as before.
+static bool GamePlayerHere() {
+    return PartnerApart() || NetplayGroupResident() == 0 || Mutated("left_player_stands");
+}
+
 // coop-roomevent: her room event (CoopTownHerRoomEvent, below).
 struct RoomEvent {
     bool           on = false; // her event runs (from its start to the room's tick it ends on)
@@ -1117,6 +1125,19 @@ TownPreload g_preload;
 bool        g_town_ahead = false; // the last TownLoad took up a model loaded ahead
 COOP_LOCAL(g_town_ahead, "whether this copy's last load took a model loaded ahead (the log's)");
 
+// Test hook (DC_COOP_TEST_TOWN_LOAD_FAILS=1): this copy's first load of a town body at a place a state set gave it finds no file, once.
+static bool TownLoadFailsForTest(bool placed) {
+    static const bool on = TestEnvOn("DC_COOP_TEST_TOWN_LOAD_FAILS");
+    static bool       done = false;
+
+    if (done || !on || !placed) {
+        return false;
+    }
+    done = true;
+    std::fprintf(stderr, "coop-town: test: player %d's town body finds no file this once\n", coop::CurSlot() + 1);
+    return true;
+}
+
 bool TownLoad(int chara) {
     const auto load_start = LoadClock::now();
     auto       since = LoadMsSince;
@@ -1148,10 +1169,16 @@ bool TownLoad(int chara) {
     // coop-zonegroups: the partner's place is for its own first load, as a seat's (place_given) is: player 1 taking the state of players 2 and 3 in a
     // room, player 3 the partner: player 2's body loaded first and spent it, and player 3 stood beside Toan on his copy alone (OUT OF SYNC later).
     // DC_COOP_MUTATE=join_place_any_load (twin): the first load of any body spends it, as before.
-    if (coop::CurSlot() == g_join_place_slot || Mutated("join_place_any_load")) {
-        g_join_place = false;
-    }
-    CurTown().place_given = false;
+    // coop-townghost: spent once the model is in: a load that fails is tried again, and the next try placed the body beside Toan on this copy
+    // alone. DC_COOP_MUTATE=place_spent_first (twin): spent before the model has loaded, as before.
+    const auto spend = [] {
+        if (coop::CurSlot() == g_join_place_slot || Mutated("join_place_any_load")) {
+            g_join_place = false;
+        }
+        CurTown().place_given = false;
+        g_preload.chara = -1;
+    };
+
     if (given && !join) {
         facing[1] = CurTown().given_yaw;
         std::fprintf(stderr, "seats: player %d's first town load keeps the state set's place (%.1f %.1f %.1f)\n", coop::CurSlot() + 1, stood[0], stood[1], stood[2]);
@@ -1166,7 +1193,9 @@ bool TownLoad(int chara) {
     // the rest below
     const bool ahead = g_preload.chara == chara && g_preload.map == MapNo && g_preload.set.body != nullptr && g_preload.set.body->frame != nullptr;
 
-    g_preload.chara = -1;
+    if (Mutated("place_spent_first")) {
+        spend();
+    }
     g_town_ahead = ahead;
     if (ahead) {
         const ModelSet was = ModelSetNow();
@@ -1174,9 +1203,10 @@ bool TownLoad(int chara) {
         ModelSetPut(g_preload.set);
         g_preload.set = was;
         CurBody().loaded_chara = -1; // (as TownLoadModel: the dungeon partner's model loads again on the next floor)
-    } else if (!TownLoadModel(chara)) {
+    } else if (TownLoadFailsForTest(given || join) || !TownLoadModel(chara)) {
         return false;
     }
+    spend();
     if (ahead) {
         g_town_file_ms = g_town_pack_ms = g_town_weapon_ms = 0.0; // (none of them on this tick)
     }
@@ -1270,7 +1300,7 @@ int PartnerBodyPolys(float *pos, bool moving, CCPoly *out, int self = -1) {
         }
     }
 
-    if (Chara != nullptr && Chara->frame != nullptr && (moving || Mutated("push_through"))) {
+    if (Chara != nullptr && Chara->frame != nullptr && (moving || Mutated("push_through")) && GamePlayerHere()) {
         count += Chara->PickUpPoly(pos, &out[count]);
     }
     if (moving) {
@@ -3360,7 +3390,7 @@ static void ToanWalkIntoForTest(const float *pos, float angle, float *lx, float 
 
 bool CoopTownPlayerPos(int player, float *pos) {
     if (player == 1) {
-        if (Chara == nullptr || Chara->frame == nullptr) {
+        if (Chara == nullptr || Chara->frame == nullptr || !GamePlayerHere()) {
             return false;
         }
         Chara->GetPosition(pos);
@@ -6647,7 +6677,7 @@ bool CoopTownBodyStands(int player, float *pos) {
         const bool builds = ::GameMode == ED_MODE_GEORAMA || ::GameMode == ED_MODE_GEORAMA_MENU_INIT || ::GameMode == ED_MODE_GEORAMA_MENU ||
                             ::GameMode == ED_MODE_RETURN_MENU_GEORAMA;
 
-        if (Chara == nullptr || (builds && !builder_counts)) {
+        if (Chara == nullptr || (builds && !builder_counts) || !GamePlayerHere()) {
             return false;
         }
         if (pos != nullptr) {
@@ -10421,7 +10451,7 @@ static void SeatStandOffBodies(int player) {
         sceVu0FVECTOR toan;
 
         Chara->GetPosition(toan);
-        on_body = SpawnOccupied(toan, seat.pos);
+        on_body = GamePlayerHere() && SpawnOccupied(toan, seat.pos);
         for (int slot = 1; slot < player - 1 && !on_body; slot++) { // (coop-foldwalk: player 2's body and the seats' before it, one loop)
             on_body = g_towns[slot].visible && SpawnOccupied(g_towns[slot].pos, seat.pos);
         }
@@ -12362,7 +12392,6 @@ struct HostDoor {
     int      member = -1; // the member loaded, shown through the door (-1: none)
     int      map = -1;
     int      ticks = 0;
-    bool     gone = false; // player 1 left a group that plays on linked: the game's player there is nobody's till player 1 is back
 };
 HostDoor g_host_door;
 COOP_LOCAL(g_host_door, "this copy's drawing: a leaver's body at its door (presentation)");
@@ -13729,7 +13758,7 @@ static void HostDoorEnd() {
 }
 
 static bool HostDoorGone() {
-    return g_host_door.gone && NetplayJoins() && NetplayLinkUp() && !CoopWorldsPairApart() && (g_host_door.member >= 0 || !NetplayCopyPlays(coop::kHost));
+    return NetplayJoins() && NetplayLinkUp() && !CoopWorldsPairApart() && (g_host_door.member >= 0 || !GamePlayerHere());
 }
 
 static void HostDoorBodyStep() {
@@ -13752,7 +13781,6 @@ void coop::TownHostDoorLeaves() {
         return;
     }
     HostDoorEnd();
-    g_host_door.gone = true;
 
     LeaveDoor &door = g_leave_door[coop::kHost.slot()];
     const auto since = LoadClock::now();
@@ -13785,9 +13813,6 @@ void coop::TownHostDoorLeaves() {
 
 // Each town tick, whatever the town's mode.
 void HostDoorStep() {
-    if (g_host_door.gone && g_host_door.member < 0 && (!NetplayLinkUp() || CoopWorldsPairApart() || NetplayCopyPlays(coop::kHost))) {
-        g_host_door.gone = false;
-    }
     if (g_host_door.member < 0) {
         return;
     }
@@ -17792,7 +17817,7 @@ TownCam *WalkerCam(int index) {
 // coop-daytrans (Jep 11-11: the time of day's scene plays only for players not busy): player k (0 up) plays in this town now.
 bool CoopTownPlayerPresent(int k) {
     if (k == 0) {
-        return true;
+        return GamePlayerHere();
     }
     // coop-pt4joinflow (Jep's playtest 4, report 5: OUT OF SYNC 200 ticks after player 3 joined with player 1 in his town menu): presence
     // is the step's own mark (the walker's shown, carried by the state set), not this copy's loaded body. A star joiner's copy loads the other

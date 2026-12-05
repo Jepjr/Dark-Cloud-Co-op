@@ -1,0 +1,320 @@
+// coop-itemloss: the party's lists of things while players are in different places. They went slot by slot ("slot 7 now holds these bytes"): two
+// players who each got something filled the same free slot and one thing was gone. Here a thing has an id of its own that is never given twice, and
+// what is told is the thing: "this one is here (so it is now)" or "this one is gone for good". Each copy puts it in a free slot of its own.
+//
+// Two parts:
+// - g_held, game state: which thing lies in which slot of this world, and which are gone. Every copy of a group makes it alike from the lists
+//   themselves, at one point of each tick (Look), so no path of the game that gives, moves, uses or sells anything need say so. It goes along in the
+//   state a joiner takes.
+// - what this copy alone knows (coop_items_tell.cpp): every thing it has heard of or seen, with who else has. It tells the others what they have not got, till they answer;
+//   and what its world lacks goes into it by a command, the same on every copy of the group (a copy alone: at once). So told twice, told by a third
+//   player, or taken back with another's state, a thing is in once; and a used one stays used.
+// DC_COOP_MUTATE=items_by_slot (twin): slot by slot, as before.
+
+#include "coop/coop_items_held.hpp"
+
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+#include <iterator>
+#include <random>
+#include <vector>
+
+#include "itemdata.hpp"
+#include "savedata.hpp"
+#include "userstatus.hpp"
+
+#include "coop/coop.hpp"
+#include "coop/coop_actor.hpp" // kMaxPlayers
+#include "coop/coop_core.hpp"
+#include "coop/coop_state.hpp"
+#include "coop/netplay.hpp"
+#include "coop/netplay_cmd.hpp"
+#include "coop/netplay_socket.hpp"
+
+namespace coop::items {
+
+static Held g_held = {};
+
+// (the records' own bytes are summed where the game's status is; a sum or a count of changes says nothing more)
+static std::uint32_t HeldSum(int) {
+    std::uint32_t sum = g_held.gone_n ^ g_held.world;
+
+    for (const auto &list : g_held.place) {
+        for (const Place &p : list) {
+            sum = (sum ^ (std::uint32_t) (p.uid ^ p.uid >> 32)) * 16777619u;
+        }
+    }
+    return sum;
+}
+COOP_SHARED_SUM(g_held, HeldSum);
+
+struct Staged { // a command's words, as they come
+    std::int32_t  list, rev, gone, got;
+    std::uint32_t words[2 + kWords]; // its id, its record
+};
+static Staged g_staged[kMaxPlayers] = {};
+COOP_SHARED(g_staged);
+
+CUserStatus *Party() {
+    return UserStatus != nullptr ? UserStatus : SaveData != nullptr ? (CUserStatus *) SaveData->GetDngStatus() : nullptr;
+}
+
+int ListWords(int list) {
+    return list == 0 ? (int) sizeof(DNG_CONSUMABLE) / 4 : list == kEquipped ? 2 : (int) sizeof(WEAPON_HAVE) / 4;
+}
+static_assert(sizeof(DNG_CONSUMABLE) % 4 == 0 && sizeof(WEAPON_HAVE) == kWords * 4);
+
+// The thing in a place and its record; false: an empty place.
+bool Read(const CUserStatus *party, int list, int i, std::uint32_t *out) {
+    if (list == 0) {
+        std::memcpy(out, &party->consumable_items[i], sizeof(DNG_CONSUMABLE));
+        return party->consumable_items[i].id >= ITEM_ATTACH_START;
+    }
+    if (list == kEquipped) {
+        const int at = party->equipped_weapon_slot[i];
+
+        std::memcpy(out, &g_held.place[i + 1][at >= 0 && at < 11 ? at : 0].uid, 8);
+        return true;
+    }
+    const WEAPON_HAVE &weapon = party->chara_weapons[list - 1][i];
+
+    std::memcpy(out, &weapon, sizeof weapon);
+    return weapon.item_no >= ITEM_WEAPON_START;
+}
+
+static bool Write(CUserStatus *party, int list, int i, const std::uint32_t *in) {
+    if (list == 0) {
+        std::memcpy((void *) &party->consumable_items[i], in, sizeof(DNG_CONSUMABLE));
+        return true;
+    }
+    if (list == kEquipped) {
+        for (int k = 0; k < kPlaces[i + 1]; k++) {
+            if (const std::uint64_t uid = g_held.place[i + 1][k].uid; uid != 0 && std::memcmp(&uid, in, sizeof uid) == 0) {
+                party->equipped_weapon_slot[i] = (s8) k;
+                return true;
+            }
+        }
+        return false; // (that weapon is not here yet)
+    }
+    std::memcpy((void *) &party->chara_weapons[list - 1][i], in, sizeof(WEAPON_HAVE));
+    return true;
+}
+
+static std::uint32_t Sum(const std::uint32_t *record, int words) {
+    std::uint32_t sum = 2166136261u;
+
+    for (int w = 0; w < words; w++) {
+        sum = (sum ^ record[w]) * 16777619u;
+        sum ^= sum >> 15;
+    }
+    return sum;
+}
+
+static std::uint64_t Mix(std::uint64_t x) { // (splitmix64)
+    x += 0x9E3779B97F4A7C15ull;
+    x = (x ^ x >> 30) * 0xBF58476D1CE4E5B9ull;
+    x = (x ^ x >> 27) * 0x94D049BB133111EBull;
+    return (x ^ x >> 31) | 1;
+}
+
+static bool IsGone(std::uint64_t uid) {
+    return std::find(std::begin(g_held.gone), std::end(g_held.gone), uid) != std::end(g_held.gone);
+}
+
+static void Gone(std::uint64_t uid) {
+    g_held.gone[g_held.gone_n++ % kGone] = uid;
+}
+
+// One list against what it last held: what moved is the same thing, what changed where it lay too (a weapon worn, or built up into another); the
+// rest is gone or new.
+static void LookAt(const CUserStatus *party, int list) {
+    struct Now {
+        Place place = {};
+        bool  found = false;
+    };
+    std::uint32_t record[kWords];
+    Now           now[43];
+    Place        *was = g_held.place[list];
+    bool          kept[43] = {}, same = true;
+    const int     n = kPlaces[list], words = ListWords(list);
+
+    for (int i = 0; i < n; i++) {
+        if (Read(party, list, i, record)) {
+            now[i].place.sum = Sum(record, words);
+            now[i].place.item = list == 0 ? party->consumable_items[i].id : list == kEquipped ? 1 : party->chara_weapons[list - 1][i].item_no;
+        }
+        same = same && (now[i].place.item != 0) == (was[i].uid != 0) && now[i].place.sum == was[i].sum;
+    }
+    if (same) {
+        return;
+    }
+    const auto keep = [&](int to, int from) {
+        now[to].place.uid = was[from].uid;
+        now[to].place.rev = (std::uint16_t) (was[from].rev + (now[to].place.sum != was[from].sum ? 1 : 0));
+        now[to].found = kept[from] = true;
+    };
+
+    for (int i = 0; i < n; i++) {
+        if (now[i].place.item != 0 && was[i].uid != 0 && now[i].place.sum == was[i].sum) {
+            keep(i, i);
+        }
+    }
+    for (int i = 0; i < n; i++) {
+        for (int j = 0; j < n && list != kEquipped && now[i].place.item != 0 && !now[i].found; j++) {
+            if (was[j].uid != 0 && !kept[j] && now[i].place.sum == was[j].sum) {
+                keep(i, j);
+            }
+        }
+    }
+    for (int i = 0; i < n; i++) {
+        if (now[i].place.item != 0 && !now[i].found && was[i].uid != 0 && !kept[i] && (list != 0 || now[i].place.item == was[i].item)) {
+            keep(i, i);
+        }
+    }
+    for (int i = 0; i < n; i++) { // (moved and changed at once: a weapon equipped as the list is sorted)
+        for (int j = 0; j < n && now[i].place.item != 0 && !now[i].found; j++) {
+            if (was[j].uid != 0 && !kept[j] && now[i].place.item == was[j].item) {
+                keep(i, j);
+            }
+        }
+    }
+    for (int i = 0; i < n; i++) {
+        if (was[i].uid != 0 && !kept[i]) {
+            Gone(was[i].uid);
+        }
+        if (list == kEquipped) {
+            now[i].place.uid = (std::uint64_t) i + 1;
+        } else if (now[i].place.item != 0 && !now[i].found) {
+            g_held.chain = now[i].place.uid = Mix(g_held.chain ^ (std::uint64_t) (list << 16 | now[i].place.item) << 32);
+        }
+    }
+    for (int i = 0; i < n; i++) {
+        was[i] = now[i].place;
+    }
+}
+
+void Look(const CUserStatus *party) {
+    g_held.chain |= g_held.chain == 0 ? 1 : 0;
+    for (int list = 0; list < kLists; list++) {
+        if (ItemsOwn(list)) {
+            LookAt(party, list);
+        }
+    }
+}
+
+// A thing into this world's lists, as every copy of it does on this tick.
+static void Put(int player, const Staged &s, std::int64_t tick) {
+    CUserStatus  *party = Party();
+    std::uint64_t uid = 0;
+
+    std::memcpy(&uid, s.words, sizeof uid);
+    if (party == nullptr || s.list < 0 || s.list >= kLists || uid == 0) {
+        return;
+    }
+    Look(party); // (what the game changed since: a place just emptied still has its thing's id)
+    if (IsGone(uid)) {
+        return;
+    }
+    Place *list = g_held.place[s.list];
+    int    at = -1, free = -1;
+
+    for (int i = kPlaces[s.list] - 1; i >= 0; i--) {
+        at = list[i].uid == uid ? i : at;
+        free = list[i].uid == 0 && i < kRoom[s.list] ? i : free;
+    }
+    const char *did = "taken out";
+
+    if (s.gone != 0) {
+        if (at >= 0 && s.list != 0 && party->equipped_weapon_slot[s.list - 1] == at) {
+            return; // (in its character's hand here till another is: it goes then)
+        }
+        Gone(uid);
+        if (at >= 0) {
+            std::uint32_t none[kWords] = {};
+            const s16     empty = -1;
+
+            std::memcpy(none, &empty, sizeof empty);
+            Write(party, s.list, at, none);
+            list[at] = Place{};
+        }
+    } else {
+        std::uint32_t here[kWords];
+        const int     words = ListWords(s.list);
+
+        did = at >= 0 ? "changed" : "put";
+        if (at >= 0) {
+            Read(party, s.list, at, here);
+            if (!Later(s.rev, {s.words + 2, s.words + 2 + words}, list[at].rev, {here, here + words})) {
+                return;
+            }
+        } else if (free < 0) {
+            return; // (no room: it stays known, and goes in once there is)
+        }
+        at = at >= 0 ? at : free;
+        if (!Write(party, s.list, at, s.words + 2)) {
+            return;
+        }
+        Read(party, s.list, at, here);
+        s16 item = 1;
+
+        if (s.list != kEquipped) {
+            std::memcpy(&item, here, sizeof item);
+        }
+        list[at] = Place{uid, Sum(here, words), (std::uint16_t) s.rev, item};
+    }
+    std::fprintf(stderr, "items: %016llx %s in list %d place %d, by player %d's command [link tick %lld]\n", (unsigned long long) uid, did, s.list, at, player,
+                 (long long) tick);
+}
+
+static void ApplyItem(int player, const NetCommand &command, std::int64_t tick) {
+    if (player < 1 || player > kMaxPlayers) {
+        return;
+    }
+    Staged &s = g_staged[player - 1];
+
+    if (command.a == 0) {
+        s = Staged{};
+        s.list = command.b & 0xFF;
+        s.gone = command.b >> 8;
+        s.rev = (std::int32_t) command.c;
+    } else if (command.a == 1 && command.b < std::size(s.words)) {
+        s.words[command.b] = command.c;
+        s.got++;
+    } else if (command.a == 2) {
+        if ((std::uint32_t) s.got == command.c) {
+            Put(player, s, tick);
+        }
+        s = Staged{};
+    } else if (command.a == 3) {
+        g_held.chain = Mix(g_held.chain ^ (std::uint64_t) command.c << 16 ^ command.b);
+    }
+}
+[[maybe_unused]] const bool g_item_handler = (NetplaySetCommandHandler(kCmdItem, ApplyItem), true);
+COOP_CONST(g_item_handler, "a message handler's id, set once at the start");
+
+const Held &Lists() {
+    return g_held;
+}
+
+void TakeLists(const unsigned char *data, std::size_t size) {
+    if (size == sizeof g_held) {
+        std::memcpy((void *) &g_held, data, size);
+    }
+}
+
+} // namespace coop::items
+
+namespace coop {
+
+bool ItemsOwn(int) {
+    return !Mutated("items_by_slot");
+}
+
+void ItemsLoaded() {
+    items::g_held = items::Held{};
+    items::g_held.world = std::random_device{}() | 1;
+    items::g_held.chain = items::Mix(items::g_held.world);
+}
+
+} // namespace coop

@@ -1396,6 +1396,8 @@ void HoldsServe() {
     }
 }
 
+constexpr std::uint32_t kHoldTicksMost = 3600 * 60;
+
 // A hold's packets (the held copy) and the held copy's reports (the host, from peer `from`).
 void HoldReceive(std::uint32_t magic, const unsigned char *buffer, int got, int from) {
     if (magic == kHoldReportMagic && got == (int) sizeof(LinkHoldReport) && g_link.player.host()) {
@@ -1422,6 +1424,17 @@ void HoldReceive(std::uint32_t magic, const unsigned char *buffer, int got, int 
 
     std::memcpy(&packet, buffer, sizeof packet);
     const std::int64_t hold_from = packet.from;
+    coop::WireReader   read("the host's hold", buffer, (std::size_t) got); // coop-badpackets: its ticks lie within an hour of its first
+
+    read.within(packet.count, 0, kHoldWires, "count");
+    read.within((std::int64_t) packet.from - packet.base, -(std::int64_t) kHoldTicksMost, kHoldTicksMost, "first tick");
+    read.fits(packet.release == kNone || (packet.release >= packet.from && packet.release - packet.from <= kHoldTicksMost), "release", packet.release);
+    for (std::uint32_t i = 0; i < packet.count && read.ok(); i++) {
+        read.fits(packet.wires[i].e.frame < packet.base || packet.wires[i].e.frame - packet.base <= kHoldTicksMost * 2, "tick", packet.wires[i].e.frame);
+    }
+    if (!read.ok()) {
+        return;
+    }
 
     if ((int) packet.held != g_link.player.n() || hold_from <= g_held.done_from || (g_held.in && hold_from != g_held.from)) {
         return; // (a hold played through already, or a second one before this one's end: its late packets)
@@ -1473,7 +1486,7 @@ void HoldReceive(std::uint32_t magic, const unsigned char *buffer, int got, int 
         std::fprintf(stderr, "netplay: the host names tick %lld: this copy's pads count again from there (this copy at tick %lld)\n", (long long) g_held.release,
                      (long long) g_link.tick);
     }
-    for (std::uint32_t i = 0; i < packet.count && i < (std::uint32_t) kHoldWires; i++) {
+    for (std::uint32_t i = 0; i < packet.count; i++) {
         const HoldWire    &wire = packet.wires[i];
         const std::int64_t tick = wire.e.frame;
 
