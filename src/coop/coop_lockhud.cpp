@@ -18,6 +18,7 @@
 
 #include "coop/coop.hpp"
 #include "coop/coop_combat.hpp"
+#include "coop/coop_pause.hpp" // coop-splitpause: PauseShownHere
 #include "coop/coop_core.hpp"
 #include "coop/netplay.hpp"
 #include "coop/coop_state.hpp" // R2: COOP_LOCAL
@@ -52,6 +53,8 @@ struct State {
     long long    frames = 0;       // LockHudBegin's count (the floor's drawn frames)
     long long    modal_frame = -9; // the count when a box of ours last dimmed the screen (LockHudUnderModal)
     bool         under_modal = false;
+    bool         paused = false; // coop-splitpause: this copy's own pause picture shows (PauseShownHere)
+    bool         taken = false;  // Begin took the player's name and bar off this copy (swapped or paused)
 };
 
 State g;
@@ -193,12 +196,26 @@ void LockHudBegin() {
         std::fprintf(stderr, "coop-lockhud: lock markers %s (a box of ours %s)\n", under ? "hidden" : "drawn again", under ? "is up" : "closed");
     }
     g.under_modal = under;
+
+    // coop-splitpause (Jep's v0.3 playtest, 12-05, Divine Beast Cave 14 in split: a locked monster's "Dragon" box and bar over -PAUSE-):
+    // retail draws the lock's name box (MonsterNameDraw) after its pause sprite, so a lock held into the pause covered it, in
+    // single player too. While this copy shows its own player's pause (any player, any pane) none of its lock-on pieces
+    // draws: the name, the bar, the corners (its own and the others'), the nearest-monster marker. Draw only: the lock is kept.
+    // DC_COOP_MUTATE=lock_over_pause (twin): drawn as before.
+    const bool paused = PauseShownHere() && !Mutated("lock_over_pause");
+
+    if (paused != g.paused) {
+        std::fprintf(stderr, "coop-lockhud: lock-on pieces %s (this pane's own pause %s)\n", paused ? "hidden" : "drawn again",
+                     paused ? "shows" : "closed");
+    }
+    g.paused = paused;
     g.drawing_player = true;
     g.swapped = Fixed() && LocalIsPartner();
+    g.taken = g.swapped || g.paused;
 
-    // On her copy the player's name and bar are not made: MonsterNameMake and MonsterNamePosSet do nothing without a
-    // window, and DrawTargetLife nothing with the gauge's draw off. Both come back in End.
-    if (g.swapped) {
+    // On her copy (or under the pause) the player's name and bar are not made: MonsterNameMake and MonsterNamePosSet do
+    // nothing without a window, and DrawTargetLife nothing with the gauge's draw off. Both come back in End.
+    if (g.taken) {
         g.name_mes = CharaNameMes;
         g.bar_draw = EnemyLifeGage.draw;
         CharaNameMes = nullptr;
@@ -211,7 +228,7 @@ void LockHudUnderModal() {
 }
 
 bool LockHudPlayerPreview() {
-    bool shown = !g.swapped && !g.under_modal;
+    bool shown = !g.swapped && !g.under_modal && !g.paused;
 
     if (shown) {
         g.shown.preview = lockOnTargetNo;
@@ -224,7 +241,7 @@ void LockHudEnd() {
     BodyScope own(HudSlot()); // (R3 S5: the other's lock name is the view slot's, as Begin's: slot 1 outside any before)
     g.drawing_player = false;
 
-    if (!g.swapped) {
+    if (!g.taken) {
         if (GetMonsterNameDrawFlag() != 0) {
             g.shown.name = lockOnTargetNo;
         }
@@ -235,14 +252,17 @@ void LockHudEnd() {
     CharaNameMes = g.name_mes;
     EnemyLifeGage.draw = g.bar_draw;
     SetMonsterNameDrawFlag(0);
-    DrawPartnerName();
+
+    if (g.swapped && !g.paused) {
+        DrawPartnerName();
+    }
 }
 
 int LockHudPartnerCursor(int monster) {
     BodyScope own(HudSlot()); // (coop-six5 F0b)
     int alpha = kOtherAlpha;
 
-    if (g.under_modal) {
+    if (g.under_modal || g.paused) {
         return 0;
     }
 
@@ -310,7 +330,7 @@ void DrawtargetCursor(float *world, float width, float height, float alpha) {
     setbilinear(0);
     world[3] = 1.0f;
 
-    if (g.under_modal || (g.swapped && !NearOwnPlayer(lockOnTargetNo))) {
+    if (g.under_modal || g.paused || (g.swapped && !NearOwnPlayer(lockOnTargetNo))) {
         shown = 0;
     } else if (g.swapped) {
         shown = kOtherAlpha;

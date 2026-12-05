@@ -9,6 +9,8 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <filesystem>
 #include <string>
 
 #include "btactstatus.hpp"
@@ -572,6 +574,16 @@ bool PausePlayer(int player) {
     return player >= 1 && player <= kMaxPlayers && g_pause.paused[player - 1];
 }
 
+bool PauseShownHere() {
+    if (exitMenuFlag != 0) {
+        return true;
+    }
+
+    const MaybePlayer local = coop::LinkPlayer();
+
+    return PauseOn() && mode == kDungeonMode && local.has() && g_pause.paused[local.get().slot()]; // (PauseDraw's picture: its linked copies)
+}
+
 bool PauseZoneHeld() {
     if (!PauseOn() || Mutated("pausezone")) {
         return false;
@@ -646,7 +658,43 @@ void PauseFilterPort(PAD_STATUS *status) {
     }
 }
 
+// coop-splitpause (tests): DC_COOP_TEST_PAUSE_SHOT=DIR:TICK writes this copy's frame (its pane in a split) at link tick TICK to
+// DIR/pause-s<body slot>-play.png and on its own pause's 40th drawn frame to DIR/pause-s<slot>-paused.png: the stills by numbers.
+static void PauseShotTest() {
+    static const char *const spec = TestEnv("DC_COOP_TEST_PAUSE_SHOT");
+    const char *colon = spec != nullptr ? std::strrchr(spec, ':') : nullptr;
+
+    const MaybePlayer local = coop::LinkPlayer();
+
+    if (colon == nullptr || mode != kDungeonMode || local.none()) {
+        return;
+    }
+
+    COOP_LOCAL_FN(test) static bool played = false;
+    COOP_LOCAL_FN(test) static int  shown = 0;
+    COOP_LOCAL_FN(test) static char path[512];
+    const char *kind = nullptr;
+
+    if (PauseShownHere()) {
+        kind = ++shown == 40 ? "paused" : nullptr;
+    } else if (!played && shown == 0 && NetplayLinkTick() >= std::atoll(colon + 1)) {
+        played = true;
+        kind = "play";
+    }
+    if (kind != nullptr) {
+        std::error_code made;
+
+        std::filesystem::create_directories(std::string(spec, colon), made);
+        std::snprintf(path, sizeof path, "%.*s/pause-s%d-%s%s.png", (int) (colon - spec), spec, local.get().slot(), kind,
+                      Mutated("lock_over_pause") ? "-twin" : ""); // (a proof run beside the green one keeps its own)
+        NetplayTestShotTo(path);
+        std::fprintf(stderr, "coop-pause: test: still %s of this pane at link tick %lld\n", kind, (long long) NetplayLinkTick());
+    }
+}
+
 void PauseDraw() {
+    PauseShotTest();
+
     if (!PauseOn() || mode != kDungeonMode) {
         return;
     }

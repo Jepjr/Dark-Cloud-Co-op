@@ -40,6 +40,10 @@ void PauseHeldWorldStep();
 // Whether player 1 or 2 is in their pause.
 bool PausePlayer(int player);
 
+// coop-splitpause: whether this copy draws its own player's pause picture (retail's exitMenuFlag, or PauseDraw's on a linked
+// copy, every pane of a split alike): coop_lockhud leaves the lock-on name, bar and corners out under it.
+bool PauseShownHere();
+
 // Every player of the zone in a pause or the game's menu: the world holds.
 bool PauseZoneHeld();
 
