@@ -10587,6 +10587,12 @@ COOP_CONST(g_seat_stand_handler, "a message handler's id, set once at the start"
 
 // A walker's member's body loaded, at its place: in its BodyScope.
 static bool TownWalkerLoad(int player, int chara) {
+    // coop-seattwo: a joiner's first load of a body the group has already (its place the state set's): the group's copies load nothing, so its stand
+    // is not spent here either. It was: player 2 back from a house, then player 3 joined: OUT OF SYNC at its first sum, and player 2 stood where they
+    // had come out. DC_COOP_MUTATE=join_load_spends_stand (twin): as before.
+    const bool kept = CurTown().loaded < 0 && (CurTown().place_given || (g_join_place && coop::CurSlot() == g_join_place_slot)) &&
+                      !Mutated("join_load_spends_stand");
+
     if (!TownLoad(chara)) {
         CurTown().loaded = -1;
         return false;
@@ -10594,7 +10600,7 @@ static bool TownWalkerLoad(int player, int chara) {
     std::fprintf(stderr, "seats: player %d's town body loaded as member %d (blocks %d %d)\n", player, chara, PartnerTextureBlock(),
                  PartnerWeaponBlock());
     // coop-six6 (4h, N8/S3): its stand on this map (the group's word as it came back, or a resync's header): there, not where the load put it
-    if (coop::SpawnStand seat_stand; CurTown().body != nullptr && coop::SpawnTakeStandFor(coop::PlayerFromWire(player), EdInteriorFlag != 0 ? (MapNo | coop::kIndoorStand) : MapNo, &seat_stand)) {
+    if (coop::SpawnStand seat_stand; !kept && CurTown().body != nullptr && coop::SpawnTakeStandFor(coop::PlayerFromWire(player), EdInteriorFlag != 0 ? (MapNo | coop::kIndoorStand) : MapNo, &seat_stand)) {
         CurTown().indoor = EdInteriorFlag != 0;
         BodyToStand(seat_stand.pos, seat_stand.yaw); // (coop-foldstands: the one apply)
         std::fprintf(stderr, "seats: player %d's town body at its stand (%.0f %.0f %.0f) after its load\n", player, seat_stand.pos[0], seat_stand.pos[1],

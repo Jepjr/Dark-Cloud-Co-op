@@ -2369,7 +2369,14 @@ void NetplayTick() {
         // so it ran unbounded alone, hundreds of ticks a second, and a member it served back replayed in sync but never gained on it: her
         // catch-up gave up as he quit. A copy with no other copy in its lockstep plays at the game's pace, a linked group's as fast as it can)
         const bool alone_here = g_link.up && (CopiesAt(g_link.tick) & ~CopyBit(g_link.player)) == 0;
-        const int  unbounded = NetplayPartnerLinked() && !alone_here && !HoldsAny() && !NetplayMutated("paced_always") ? 1 : 0;
+        // (one who comes in is waited for by nobody till it is heard playing: a copy there first that ran flat out ran on ahead of it, and its buttons
+        // counted at the latest tick alone, 474 ticks on, which at the game's pace takes a moment)
+        bool arriving = false;
+
+        for (const coop::PlayerNum p : coop::Players()) {
+            arriving = arriving || (g_link.player != p && NetplayArriverRests(p));
+        }
+        const int  unbounded = NetplayPartnerLinked() && !alone_here && !arriving && !HoldsAny() && !NetplayMutated("paced_always") ? 1 : 0;
 
         if (unbounded != paced_now) {
             ClockSetUnbounded(unbounded == 1);

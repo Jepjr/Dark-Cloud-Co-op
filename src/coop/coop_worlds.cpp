@@ -8645,6 +8645,14 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
         !Mutated("no_drop_apart")) {
         DropApart();
     }
+    // coop-seattwo: a joiner whose join was given up before its first tick together (the pair it joined parted): apart too, so player 1's copy hears
+    // where it is and links with it there; it was told nothing and said nothing, alone for good. The arriver: nothing here is its own yet.
+    // DC_WORLDS_MUTATE=lost_join_unsaid (twin): as before.
+    if (!NetplayLinkUp() && NetSessionNow() == NetSession::Dropped && !was_linked && JoinerSide() && !g_state.apart && (mode == GAME_MODE_EDIT || mode == GAME_MODE_DUNGEON) &&
+        !Mutated("lost_join_unsaid")) {
+        DropApart();
+        g_state.stayer = g_state.first_here = false;
+    }
     // coop-zg-freeze: the host whose last player beside him quit or dropped, his link up for the group he relays: apart in place too
     const bool relays_only = NetplayHostRelaysOnly();
 

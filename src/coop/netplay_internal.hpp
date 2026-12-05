@@ -2394,6 +2394,8 @@ bool StarJoinMembersPlaced(const NetCommand &command, std::int64_t frame); // R1
 // star join), not at its next Hello (twice a second: four joins in turn lost up to 2 s that way, past the lobby 3+3's budget). One that
 // is gone or in the lockstep already leaves the queue. DC_NETPLAY_MUTATE=star_queue_by_hello (twin): at its next Hello, as before.
 bool JoinLoadHostAnswers(const NetplayHello &mine);
+bool LoneHostLoads();   // coop-seattwo
+void JoinLoadStarTick(); // coop-seattwo
 NetplayHello HelloMake(bool fresh);
 void ServeFrameStart();
 extern bool g_state_load_pending;

@@ -1515,7 +1515,17 @@ bool NetplayHandedTitleHeld() {
 }
 
 bool NetplayLobbyServesSeatJoin() {
-    return g_link.started && g_link.up && g_link.player.host() && mode != GAME_MODE_TITLE && StarJoinerAllowed(coop::PlayerNum{3}) && !NetplayMutated("star_lobby_shut");
+    if (!g_link.started || !g_link.up || !g_link.player.host() || mode == GAME_MODE_TITLE || NetplayMutated("star_lobby_shut")) {
+        return false;
+    }
+    // coop-seattwo: any player the link can take: it asked for player 3 alone, and once player 2 had gone player 3 was the link's own: nobody
+    // could join the game any more. DC_NETPLAY_MUTATE=seat_join_player_three (twin): as before.
+    for (const coop::PlayerNum p : coop::Joiners()) {
+        if (StarJoinerAllowed(p) && (!NetplayMutated("seat_join_player_three") || p == coop::PlayerNum{3})) {
+            return true;
+        }
+    }
+    return false;
 }
 
 // coop-six wave 4 (4f, item 6): player p (2-6) plays in this host's lockstep, is due to, or its join is being served: its seat is not free
@@ -1626,6 +1636,16 @@ bool NetplayLinkTakesJoiner(coop::MaybePlayer player) {
         return player == coop::PlayerFromWire(NetplayPairPartner()); // (unlinked: the pair's partner, peer 0's player, the one a lone host's Begin links with)
     }
     return StarJoinerAllowed(player) && !NetplayPlayerTaken(player) && (g_link.star_left & CopyBit(player.get())) == 0;
+}
+
+// coop-seattwo: a friend from the title can be player slot + 1 now though this host is linked with nobody: it plays apart (LoneHostLoads).
+bool NetplayLoneTakesSeat(int slot) {
+    for (const coop::PlayerNum p : coop::Joiners()) {
+        if (p.slot() == slot) {
+            return LoneHostLoads() && StarJoinerAllowed(p);
+        }
+    }
+    return false;
 }
 
 bool NetplayLobbyServesJoin() {

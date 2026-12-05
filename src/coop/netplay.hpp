@@ -510,6 +510,7 @@ void        NetplayLobbyStartedWindow(int host_pad);
 // this copy cannot take a player now (not hosting, a player in already, not listening).
 bool        NetplayLobbyHandOffsNow(char *why, unsigned long why_size);
 bool        NetplayPlayerTaken(coop::MaybePlayer player); // coop-six wave 4 (4f, item 6): player p plays, is due to, or is joining (the host's link)
+bool        NetplayLoneTakesSeat(int slot); // coop-seattwo: a friend from the title can have this seat now, player 1 apart from everyone
 bool        NetplayLinkTakesJoiner(coop::MaybePlayer player); // coop-p3join: a new joiner can be player p now (the one rule the lobby's seats read)
 std::uint8_t NetplayApartFromHost();   // coop-six wave 4 (4g, W4): the host: the joiners playing apart from its copy (bit player - 1)
 bool        NetplayStarLockstep();    // coop-six wave 4 (4g): the lockstep holds a copy past player 2 now
@@ -569,6 +570,9 @@ bool        NetplayLobbyJoining();
 bool        NetplayLobbyServesJoin(); // coop-joinlobby: the host's game takes a join (listening, not linked)
 // coop-six wave 4 (4f): the host's linked game takes a join past player 2 (a lobby seat 3-6: its load beside the lockstep, then the star join)
 bool        NetplayLobbyServesSeatJoin();
+// coop-seattwo: a player with this id has spoken to this copy's link and not left (linked or apart)
+bool        NetplayKnowsPlayerId(std::uint64_t id);
+void        NetplayJoinWaits(); // coop-seattwo: a joiner told to wait for a seat: said on its title, its join goes on
 // coop-hostdead: the host's word to the sender of the datagram just read that their games can't play together
 void        NetplayAnswerRefusal(const char *say); // (say: its log line, once a sender)
 // coop-titleopen51: the test's stop file seen (coop-qastop's DC_QA_STOP_FILE), for a twin that waits inside one frame

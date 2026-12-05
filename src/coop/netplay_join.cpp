@@ -81,6 +81,12 @@ int JoinerPlayer() {
     return g_link.player.joiner() ? g_link.player.n() : g_star_join_player > 2 ? g_star_join_player : NetplayMutated("joiner_pick_two_only") ? 2 : NetplayPairPartner();
 }
 
+// coop-seattwo: the host apart from every other player: a new friend (a seat past its link's own) loads in at once, as beside a linked game, and
+// plays apart till it meets someone. Before, nobody could join until player 1 was with someone again. DC_NETPLAY_MUTATE=lone_joiner_waits (twin)
+bool LoneHostLoads() {
+    return g_link.player.host() && !g_link.up && NetSessionNow() == NetSession::Apart && !NetplayMutated("lone_joiner_waits");
+}
+
 // The host, on a Hello asking to join (kJoinAsks) once it is somewhere (Listen's waits for a place come first): true while
 // it answers with its load (the joiner loads in; no link), false to link as before (the exception, a refusal, the twin).
 bool JoinLoadHostAnswers(const NetplayHello &mine) {
@@ -95,7 +101,7 @@ bool JoinLoadHostAnswers(const NetplayHello &mine) {
     // coop-six wave 4 (4f): a joiner past player 2 while this host's game is linked (its own peer): its load goes to it beside the group's
     // lockstep, and nothing of the host's own changes for it (no apart, no pick, no Georama written into the save: those changed the host's
     // copy alone, not the others' of its group); it links by the star join once loaded in (StarJoinWant). One load at a time.
-    const bool star = g_link.up && g_link.player.host() && g_link.cur_peer > 0;
+    const bool star = (g_link.up || LoneHostLoads()) && g_link.player.host() && g_link.cur_peer > 0;
 
     if (star && g_joinload.sending) {
         return false;
@@ -114,7 +120,14 @@ bool JoinLoadHostAnswers(const NetplayHello &mine) {
         std::vector<unsigned char> state;
         std::vector<unsigned char> quests;
 
-        CoopWorldsJoinerLoad((int) peer.player, [&] { state = TakeState(false); });
+        if (g_link.up) {
+            CoopWorldsJoinerLoad((int) peer.player, [&] { state = TakeState(false); });
+        } else {
+            if (mode == GAME_MODE_EDIT && SaveData != nullptr) {
+                CoopTownGeoramaToSave(); // (the town's live Georama in its save, as the pair's load has it: no other copy here to part from)
+            }
+            state = TakeState(false);
+        }
         QuestsPartTake(quests);
 
         int zone_mode = -1, zone_map = -1, zone_floor = -1;
@@ -1277,6 +1290,11 @@ void StarJoinStart(int k) {
     if (back && !NetplayMutated("star_back_first_link")) {
         g_link.star_hello.first_link = 0;
     }
+    // coop-seattwo: and to a new player it is a first link, whenever this copy's own link began. A link begun later (players 1 and 2 parted and met
+    // again) said it was none: a third who loaded in stayed apart for good, waiting for a merge. DC_NETPLAY_MUTATE=new_joiner_link_word (twin)
+    if (!back && !NetplayMutated("new_joiner_link_word")) {
+        g_link.star_hello.first_link = 1;
+    }
     // (Not when the player was there first, the group arriving where it stays: that merge goes by the stayer's state, the group catching up;
     // until it does, a plain link, its screen not held black: the stayer is never the one that waits. CoopWorldsStarThereFirst.)
     const bool there_first = back && CoopWorldsStarThereFirst(p);
@@ -1739,6 +1757,18 @@ void StarJoinServe() {
         }
     }
     StarQueueNext();
+    JoinLoadStarTick();
+    for (int k = 0; k < kNetSocketPeers; k++) { // (peer 0: player 2 back, 4g)
+        if (g_sjs[k].want && !g_sjs[k].on) {
+            StarJoinStart(k);
+        }
+        if (g_sjs[k].on && g_sjs[k].ctx != nullptr) {
+            StarJoinServeOne(g_sjs[k]);
+        }
+    }
+}
+
+void JoinLoadStarTick() {
     if (g_joinload.sending && g_joinload.to_peer > 0) { // (a join-as-load to a joiner past player 2, beside the lockstep)
         PeerScope load_peer(g_joinload.to_peer);
 
@@ -1751,14 +1781,6 @@ void StarJoinServe() {
 
             LinkSend(&hello, sizeof hello);
             hello_at = std::chrono::steady_clock::now();
-        }
-    }
-    for (int k = 0; k < kNetSocketPeers; k++) { // (peer 0: player 2 back, 4g)
-        if (g_sjs[k].want && !g_sjs[k].on) {
-            StarJoinStart(k);
-        }
-        if (g_sjs[k].on && g_sjs[k].ctx != nullptr) {
-            StarJoinServeOne(g_sjs[k]);
         }
     }
 }
@@ -1809,9 +1831,12 @@ void StarJoinServeOne(StarJoin &sj) {
     CatchScope scope(*sj.ctx);
 
     g_star_join_player = sj.player; // (JoinerPlayer, inside this join's scope)
-    // (tests, DC_NETPLAY_TEST_JOIN_ON_SUM=1 on the host: J on a checksum tick, which it is in one join of 60)
-    static const bool  on_sum = TestEnvOn("DC_NETPLAY_TEST_JOIN_ON_SUM");
-    const std::int64_t to_sum = (kChecksumTicks - (tick + g_link.delay + 1) % kChecksumTicks) % kChecksumTicks;
+    // (tests, DC_NETPLAY_TEST_JOIN_ON_SUM=1 on the host: J on a checksum tick, which it is in one join of 60; =N over 1: on link tick N, or after it
+    // when the joiner is caught up later, so what a test does at N - 40 is the replay's to make)
+    static const int   on_tick = TestEnvInt("DC_NETPLAY_TEST_JOIN_ON_SUM", 0);
+    static const bool  on_sum = on_tick > 0;
+    const std::int64_t next = tick + g_link.delay + 1;
+    const std::int64_t to_sum = on_tick > 1 ? std::max<std::int64_t>(0, on_tick - next) : (kChecksumTicks - next % kChecksumTicks) % kChecksumTicks;
     const Served served = ServeArriver(g_link.star_hello, tick);
 
     if (served == Served::kNoSet) {

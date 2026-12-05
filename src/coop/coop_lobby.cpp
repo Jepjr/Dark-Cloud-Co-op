@@ -462,15 +462,6 @@ COOP_LOCAL(g_join_pick_member, "this copy's lobby screen and its join picks (bef
 std::string g_join_pick_name;
 COOP_LOCAL(g_join_pick_name, "this copy's lobby screen and its join picks (before the link: each copy's own)");
 
-// coop-joinlobby step 3b: the players who left seat 2 of this host's game to another joiner (player id -> its profile and
-// member), for their rejoin with no card. The host's session (cleared when its lobby opens again), never saved.
-struct Rejoin {
-    int         pick = -1;
-    std::string name;
-};
-std::map<std::uint64_t, Rejoin> g_rejoin;
-COOP_LOCAL(g_rejoin, "this copy's lobby screen and its join picks (before the link: each copy's own)");
-
 constexpr std::chrono::milliseconds kSendEvery{250};
 constexpr std::chrono::seconds      kSilence{10};
 
@@ -1866,28 +1857,42 @@ void SendTable(int seat) {
     }
 }
 
-// coop-sixseats (Y1): the seat a joiner of the host's running game takes: its own (by identity), else the first free one the link takes,
-// else seat 2 (taken over as before when its player went silent). DC_LOBBY_MUTATE=join_seat_two (twin): seat 2 always, as before.
-int JoinSeat(std::uint64_t identity) {
+// coop-sixseats (Y1): the seat a joiner of the host's running game takes: its own (by identity, after a drop too), else the first free one the
+// link takes, the seats kept for a dropped player last; -1: none now (coop-seattwo: seat 2 was the answer then, whoever held it: player 2
+// apart lost it to any new friend). DC_LOBBY_MUTATE=held_seat_given (twin): as before. join_seat_two (twin): seat 2 always.
+int JoinSeat(const Wire &wire) {
+    const bool given = Mutated("held_seat_given");
+
     if (Mutated("join_seat_two")) {
         return 1;
     }
     for (int s = 1; s < kSeats; s++) {
-        if (g.seats[s].present && g.seats[s].identity == identity) {
+        if (g.seats[s].present && g.seats[s].identity == wire.identity) {
             return s;
         }
     }
-    for (int s = 1; s < LinkSeats(); s++) {
-        // (coop-six wave 4, 4f item 6: in play, nor a seat whose player the host's game already plays: a game not started from the lobby
-        // has no seat table for its players)
-        // (coop-p3join: the seats the link can take now, NetplayLinkTakesJoiner, the one rule: unlinked, seat 2 alone; twin as before)
-        const bool takes = Mutated("play_seats_two") ? true
-                         : Mutated("unlinked_seats_past_two") ? !(NetplayLinkUp() && NetplayPlayerTaken(coop::PlayerFromWire(s + 1))) : NetplayLinkTakesJoiner(coop::PlayerFromWire(s + 1));
-        if (!g.seats[s].present && takes) {
+    // (a window of this PC started for its seat: its Hello carries the seat; a dropped player back while its seat is free)
+    if (wire.your_seat < kSeats && g.seats[wire.your_seat].present && g.seats[wire.your_seat].awaiting_copy && !given) {
+        return wire.your_seat;
+    }
+    for (int s = 1; s < kSeats && !given; s++) {
+        if (!g.seats[s].present && g_gone_seats[s].present && g_gone_seats[s].identity == wire.identity) {
             return s;
         }
     }
-    return 1;
+    for (const bool kept : {false, true}) {
+        for (int s = 1; s < LinkSeats(); s++) {
+            // (coop-six wave 4, 4f item 6: in play, nor a seat whose player the host's game already plays: a game not started from the lobby
+            // has no seat table for its players)
+            // (coop-p3join: the seats the link can take now, NetplayLinkTakesJoiner, the one rule: unlinked, seat 2 alone; twin as before)
+            const bool takes = Mutated("play_seats_two") ? true
+                             : Mutated("unlinked_seats_past_two") ? !(NetplayLinkUp() && NetplayPlayerTaken(coop::PlayerFromWire(s + 1))) : NetplayLinkTakesJoiner(coop::PlayerFromWire(s + 1));
+            if (!g.seats[s].present && (given || g_gone_seats[s].present == kept) && (takes || (!given && NetplayLoneTakesSeat(s)))) {
+                return s;
+            }
+        }
+    }
+    return given ? 1 : -1;
 }
 
 int SeatOf(std::uint64_t identity) {
@@ -1997,7 +2002,7 @@ void HostReceive(const Wire &wire) {
             s = -1;
         }
         if (g.playing) {
-            s = JoinSeat(wire.identity); // (coop-joinlobby: the host's game takes a joiner in its seat: PlayingReceive cleared seat 2 if it was given up)
+            s = JoinSeat(wire); // (coop-joinlobby: the host's game takes a joiner in its seat)
         }
         if (s < 0 || (g.phase != Phase::Run && !g.playing)) {
             std::fprintf(stderr, "lobby: a guest asked for a seat: %s\n", s < 0 ? "full" : "not open");
@@ -2085,8 +2090,8 @@ void HostReceive(const Wire &wire) {
 // coop-joinlobby (Jep, 2026-11-07): a first join into the host's game in progress gets its card on its own copy, its
 // profile preselected (by its player id), and locks profile and member before it loads on. The host's game answers here,
 // from the link's receive on its own frame, with nothing on its screen or in its play: the table (kTablePlaying) with
-// its free profiles and members. Seat 1 is the host (its member the game's player now), seat 2 the joiner: a seat 2 of
-// another identity silent past kSilence is given up to it; one of the same identity (it was in this game) keeps its
+// its free profiles and members. Seat 1 is the host (its member the game's player now); the joiner's is JoinSeat's: another
+// player's is never given up to it while they are in the session; one of the same identity (it was in this game) keeps its
 // profile and member and needs no card, unless that member is the host's now (then its card, its profile preselected).
 // coop-playlobby (Jep's 11-23 playtest: a split-screen pane's MULTIPLAYER opened a lobby of its own): a copy the host's game took from the
 // lobby with no card (a pane on the host's PC, a joining PC's copy) kept none of the host's table, so its in-game lobby found no seat of its
@@ -2118,6 +2123,9 @@ void TableTakeInPlay(const Wire &wire) {
 
 int PlayingSeatMember(int s); // (below, by the in-game seats)
 
+std::uint64_t g_told_wait = 0; // coop-seattwo: the joiner last told to wait for a seat (its log line, once)
+COOP_LOCAL(g_told_wait, "this copy's lobby screen and its join picks (before the link: each copy's own)");
+
 void PlayingReceive(const Wire &wire) {
     const auto now = std::chrono::steady_clock::now();
 
@@ -2146,42 +2154,34 @@ void PlayingReceive(const Wire &wire) {
         g.party = std::clamp<int>(UserStatus->party_size, 1, kSeats);
     }
     // coop-sixseats (Y1): the joiner's seat (its own, else the first free the link takes), not seat 2 alone.
-    const int js = JoinSeat(wire.identity);
-    Seat     &seat = g.seats[js];
+    // coop-seattwo: a seat is its player's while they are in this session, linked or playing apart (one who leaves or drops has its seat freed by
+    // the link: SeatFreed). One whose player went silent and never reached the game (a copy that stopped on its way in) is nobody's.
+    for (int s = 1; s < kSeats; s++) {
+        Seat &held = g.seats[s];
 
-    // coop-joinlobby step 3b (Jep, 2026-11-07: a non-host player who was in this game rejoins by its player id, no card): a
-    // seat 2 that played, about to go to another identity's join (here, or HostReceive's new guest below, which takes seat 2
-    // whoever has it), is kept by its identity for the host's session (loads within it too; not in the slot).
-    // DC_LOBBY_MUTATE=rejoin_forgets (l-lobby-join-rejoin's twin): not kept, so its rejoin gets a card.
-    const bool other_joins = wire.kind == kHello && seat.present && seat.identity != wire.identity && !seat.awaiting_copy;
-
-    if (other_joins && seat.identity != 0 && seat.pick >= 0 && !seat.naming && !Mutated("rejoin_forgets") &&
-        g_rejoin.find(seat.identity) == g_rejoin.end()) {
-        g_rejoin[seat.identity] = Rejoin{seat.pick, seat.name};
-        std::fprintf(stderr, "lobby: the host's game keeps %s's seat for a rejoin (%s)\n", SeatName(1).c_str(), kMembers[seat.pick]);
-    }
-    if (seat.present && seat.identity != wire.identity && !seat.awaiting_copy && now - g_remote[js].heard > kSilence) {
-        std::fprintf(stderr, "lobby: the host's game: seat %d (%s, silent) given up to a new joiner\n", js + 1, SeatName(js).c_str());
-        seat = Seat{};
-        g_remote[js] = Remote{};
-    }
-    // A player who was in this game and lost seat 2 to another joiner: its seat back as it was, no card (as HostReceive's
-    // new guest would, it takes seat 2 from whoever has it now).
-    if (const auto back = g_rejoin.find(wire.identity); wire.kind == kHello && back != g_rejoin.end() && !(seat.present && seat.identity == wire.identity)) {
-        if (seat.present) {
-            std::fprintf(stderr, "lobby: the host's game: seat 2 (%s) given up to its player before\n", SeatName(1).c_str());
+        if (held.present && !held.local && !held.awaiting_copy && held.identity != wire.identity && now - g_remote[s].heard > kSilence &&
+            !NetplayKnowsPlayerId(held.identity)) {
+            std::fprintf(stderr, "lobby: the host's game: seat %d (%s, silent, never in the game) given up to a new joiner\n", s + 1, SeatName(s).c_str());
+            held = Seat{};
+            g_remote[s] = Remote{};
         }
-        TakeSeat(js, false, wire.identity);
-        seat.naming = false;
-        seat.name = back->second.name;
-        seat.pick = back->second.pick;
-        seat.hover = back->second.pick;
-        seat.active = true;
-        g_remote[js] = Remote{};
-        g_remote[js].heard = now;
-        std::fprintf(stderr, "lobby: the host's game: %s rejoins seat 2 as %s (kept by its player id): no card\n", SeatName(1).c_str(), kMembers[seat.pick]);
-        g_rejoin.erase(back);
     }
+    const int js = JoinSeat(wire);
+
+    // coop-seattwo: no seat now (player 2 plays apart: the others' open once player 1 is linked again): told so, its sender alone, and no
+    // peer's address or seat is touched. It keeps asking, and is seated once there is one.
+    if (js < 0) {
+        const Wire table = TableFor(-1);
+
+        if (g_told_wait != wire.identity) {
+            g_told_wait = wire.identity;
+            std::fprintf(stderr, "lobby: the host's game: no seat for a new joiner now: told to wait\n");
+        }
+        NetSocketSendBack(&table, sizeof table);
+        return;
+    }
+    Seat &seat = g.seats[js];
+
     if (seat.present && seat.identity == wire.identity && seat.pick >= 0 && seat.pick == host.pick) {
         std::fprintf(stderr, "lobby: the host's game: seat 2's member %s is player 1's now: its card\n", kMembers[seat.pick]);
         seat.pick = -1;
@@ -2279,6 +2279,9 @@ void GuestReceive(const Wire &wire_in) {
             if (!said) {
                 said = true;
                 std::fprintf(stderr, "lobby: the host's lobby has no seat for this copy\n");
+            }
+            if (wire.phase == kTablePlaying) {
+                NetplayJoinWaits(); // (coop-seattwo: said on its title)
             }
             return;
         }
@@ -5170,7 +5173,6 @@ void Open(bool new_game) {
 
     coop::ProfileBagsSeatsClear(); // (a new lobby: its players are named at its start)
     g = State{};
-    g_rejoin.clear(); // (coop-joinlobby: a new lobby's game: nobody was in it yet)
     g.pending = pending;
     g.local_only = local_only;
     g.new_game = new_game;
@@ -5873,7 +5875,6 @@ void SessionEnded(const char *why) {
         g_gone_seats[s] = Seat{};
         g_remote[s] = Remote{};
     }
-    g_rejoin.clear();
     g_taken_seat_name.clear();
     g_join_pick_set = false;
     g_join_pick_member = -1;
@@ -5923,6 +5924,20 @@ bool WasGuest() {
 
 bool GuestIn() {
     return g.guest && Active();
+}
+
+// coop-seattwo: a linked host's game serves this seat's join (none: told to wait): the pair partner's too while its player is out of the link
+// (dropped: back by the star join; before, never answered). DC_LOBBY_MUTATE=linked_seat_two_shut (twin): seats 3-6 alone, as before.
+static bool ServesSeatLinked(int s) {
+    if (s >= 2 || Mutated("linked_seat_two_shut")) {
+        return s >= 2;
+    }
+    for (const coop::PlayerNum p : coop::Joiners()) {
+        if (p.slot() == s) {
+            return NetplayLinkTakesJoiner(p);
+        }
+    }
+    return true; // (no seat: told so)
 }
 
 // coop-hostdead: a guest whose game this host's can't play with (another build, release, disc or language) gets no seat: told why at once
@@ -6005,7 +6020,7 @@ bool Receive(std::uint32_t magic, const void *data, int size) {
     if (Listening() && wire.player == 2) {
         HostReceive(wire);
     // sixlint: the wire's role byte (2: a guest's hello, every joiner's)
-    } else if (wire.player == 2 && !Active() && (NetplayLobbyServesJoin() || (NetplayLobbyServesSeatJoin() && JoinSeat(wire.identity) >= 2))) {
+    } else if (wire.player == 2 && !Active() && (NetplayLobbyServesJoin() || (NetplayLobbyServesSeatJoin() && ServesSeatLinked(JoinSeat(wire))))) {
         // (coop-six wave 4, 4f: a linked host's game takes a joiner of seats 3-6 too: its load beside the lockstep, then the star join)
         PlayingReceive(wire);
     } else if (wire.player == 1 && ((g.guest && Active()) || (!Active() && NetplayLobbyJoining()))) {

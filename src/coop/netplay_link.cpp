@@ -1373,6 +1373,9 @@ void LinkPartnerFromAnyPeer() {
     if (heard[0] == std::chrono::steady_clock::time_point{}) {
         heard[0] = now;
     }
+    if (g_joinload.sending && g_joinload.to_peer > 0) {
+        return; // (coop-seattwo: its load goes by peer: no two trade places meanwhile)
+    }
     const bool silent = !(g_link.peers[0].peer_hello_got || (heard[0] != std::chrono::steady_clock::time_point{} && now - heard[0] < std::chrono::seconds(2)));
 
     for (int k = 1; k < kNetSocketPeers; k++) {
@@ -1411,7 +1414,11 @@ void Listen() {
     if (g_link.dead) {
         return;
     }
-    JoinLoadHostTick(); // coop-joinload: the host's load pieces to a joiner, while they go
+    if (g_joinload.to_peer > 0) {
+        JoinLoadStarTick(); // coop-seattwo: a load to a friend who joins while this copy is apart, at its own peer
+    } else {
+        JoinLoadHostTick(); // coop-joinload: the host's load pieces to a joiner, while they go
+    }
     PreloadHostTick();  // coop-p2boot: the checkpoint's pieces to a window that starts with this copy
     PreloadStarTick(); // coop-splitcard: and to every window past player 2
     JoinLoadTestTable(); // (its test hook)

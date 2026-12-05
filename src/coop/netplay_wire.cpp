@@ -1470,12 +1470,9 @@ void StarQueue(int from) {
 
 // A joiner told to wait (StarQueue): said on its screen once, waiting as long as the game takes (no timeout); its Hellos go on.
 void StarWaitHeard() {
-    COOP_LOCAL_FN(log) static bool said = false;
-
-    if (said) {
+    if (std::strncmp(g_link.status, "Waiting to join:", 16) == 0) { // (once a join)
         return;
     }
-    said = true;
     std::snprintf(g_link.status, sizeof g_link.status, "Waiting to join: the game is under way. You join once it can take you");
     SetNotice("Waiting to join: the game is under way. You join once it can take you");
     std::fprintf(stderr, "netplay: star: the host says wait: this copy (player %d) waits to join, as long as it takes [t %lld]\n", g_link.player.n(), LogMs());
@@ -1515,6 +1512,20 @@ int PeerSlotFor(coop::PlayerNum player) {
     return -1;
 }
 } // namespace
+
+// coop-seattwo: netplay.hpp.
+void NetplayJoinWaits() {
+    StarWaitHeard();
+}
+
+bool NetplayKnowsPlayerId(std::uint64_t id) {
+    for (const Peer &peer : g_link.peers) {
+        if (id != 0 && peer.peer_hello.player_id == id && !peer.peer_ended && !(peer.peer_left && peer.peer_apart_at < 0)) {
+            return true;
+        }
+    }
+    return false;
+}
 
 // coop-hostdead: the host's Hello to the sender of the datagram just read, whoever it is (no peer of this copy's is aimed at it): its own copy
 // compares it, gives up its join and says why (JoinRefusedHere).
@@ -2075,7 +2086,7 @@ void ReceivePass(std::chrono::steady_clock::time_point pass_from) {
             if (g_link.up && g_link.player.host() && LinkPeer().player.has() && (g_link.hostless & CopyBit(LinkPeer().player)) != 0 && LinkPeer().peer_hello.start_mode != kJoinAsks) {
                 continue;
             }
-            if (g_link.up && g_link.player.host() && from > 0 && LinkPeer().peer_hello.start_mode == kJoinAsks) {
+            if ((g_link.up || LoneHostLoads()) && g_link.player.host() && from > 0 && LinkPeer().peer_hello.start_mode == kJoinAsks) {
                 if (!JoinLoadHostAnswers(HelloMake(false))) {
                     StarQueue(from);
                 }
