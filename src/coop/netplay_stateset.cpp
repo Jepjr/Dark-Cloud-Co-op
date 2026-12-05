@@ -2021,7 +2021,10 @@ void SnapFrameStart() {
     // a 0.2 s freeze on the screen of the player who was there (Jep's rule: a join never makes her wait). The take now waits
     // for a frame drawn after the checkpoint, so the two halves fall in two frames. DC_NETPLAY_MUTATE=snap_same_frame (twin):
     // at once, as before.
-    const bool drawn_since = g_frames_drawn >= g_snap.due_drawn + 2 || NetplayMutated("snap_same_frame");
+    // (tests, DC_NETPLAY_TEST_TAKE_DRAWN=N: N drawn frames instead of 2, as a loaded PC's preparation holds it: coop-takestand's row, the merge's
+    // stand command applied before the take)
+    static const int take_drawn = TestEnvInt("DC_NETPLAY_TEST_TAKE_DRAWN", 2);
+    const bool       drawn_since = g_frames_drawn >= g_snap.due_drawn + take_drawn || NetplayMutated("snap_same_frame");
     // coop-takeprep (the stayer's take held her game thread 13-16 ms at x-gate-flow-picker-p1-returns3's merges, Jep's rc1 run his
     // 53 ms): the take came two drawn frames after its checkpoint whether its preparation (SnapshotTakePrepare: the arenas' watch
     // and zero test, the set's room, 11-15 ms on threads of its own) was done or not; when not ("not prepared ahead": fast frames,

@@ -16367,6 +16367,13 @@ void CoopTownSyncTake() {
     // copy put hers away and loaded her again ticks later, and that late load drew her shadow alone. Not shown till she counts
     // as there (her presence), on both copies alike. DC_COOP_MUTATE=host_loads_late (twin): put away there, as before.
     if (HostLoadsHerForSet()) {
+        // coop-takestand: this load is the host's alone; while its player plays nowhere here yet (its body is put away again at the town's next step,
+        // StepTownWalkers) its stand stays set, for every copy's load of it at its join's tick. The load took it on the host only, so the host's
+        // shared stands parted from the group's from the take to the join (OUT OF SYNC on g_stands when a sum check fell between) and its load at
+        // the join went without it. DC_COOP_MUTATE=take_load_takes_stand (twin): taken here, as before.
+        const coop::PlayerNum   own = coop::BodyPlayerNo();
+        const coop::SpawnStand  kept = coop::SpawnStandFor(own);
+
         if (TownLoad(TownBodyMember())) {
             CurTown().visible = false;
             std::printf("coop: player %d's town body loaded for the state set as member %d\n", coop::BodyPlayerNo().n(), CurTown().loaded); // (R3 S2b)
@@ -16377,6 +16384,9 @@ void CoopTownSyncTake() {
             TownCamInit(); // and her camera, from his (so her copy draws from it till the merge, not from his)
         } else {
             CurTown().loaded = -1;
+        }
+        if (kept.set && !coop::SpawnStandFor(own).set && !NetplayJoinerPlays(own) && !PresencePlays(own) && !Mutated("take_load_takes_stand")) {
+            coop::SpawnSetStandFor(own, kept, "kept through the state set's load on the host");
         }
     }
 
