@@ -1384,6 +1384,36 @@ void LocalModelTally() {
     built = 0;
 }
 
+// The local menu's way out the game's own way (ExitBattleMenu: the pad off the menu's stick mode, the bag's melt timer reset, the bag
+// tidied and counted), when it ends from outside its step (its owner down, a split): inside the menu's writes, as its step's close is
+// (coop-famA, coop-basereds: else on its copy alone, OUT OF SYNC), and in its owner's view, as its step is.
+// coop-ghostfeather (Jep's v0.3 playtest 12-05: player 2's quick slot 1 showed a Dran's Feather she could not use): outside the view the
+// tidy and count were the world's bag's (player 1's), and its changed word (the bag's size, count and quick slot 1's item) went out as the
+// owner's write, applied in the owner's view: player 1's feather in her slot with none of it. DC_COOP_MUTATE=downclose_world_view (twin):
+// outside the view, as before. unwritten: the old twin's name for writes outside the menu's.
+void LocalMenuExit(const char *unwritten, bool exit) {
+    LocalPad   pad;
+    BodyScope  own(MenuSlot(g_local.owner)); // (coop-six5 M5)
+    const bool view = !Mutated("downclose_world_view");
+
+    if (view) {
+        OwnerViewBegin(g_local.owner);
+    }
+    {
+        std::optional<LocalWrites> writes;
+
+        if (!Mutated(unwritten)) {
+            writes.emplace(true);
+        }
+        if (exit) {
+            ExitBattleMenu(1);
+        }
+    }
+    if (view) {
+        OwnerViewEnd();
+    }
+}
+
 int LocalGameLoop() {
     int open = 1;
 
@@ -1513,20 +1543,7 @@ int LocalGameLoop() {
     const bool down = !Mutated("menu_view_player_one") ? DownOf(coop::PlayerFromWire(g_local.owner)) : g_local.owner == 1 ? UserStatus != nullptr && UserStatus->hp[UserStatus->cur_chara] <= 0 : CurBody().down > 0;
 
     if (g_local.live && down && !g_local.down_only && !Mutated("menudown")) { // (coop-downmenu: a downed player's own menu stays)
-        {
-            LocalPad pad;
-            // coop-famA: the way out inside the menu's writes, as its step's close is: ExitBattleMenu resets the bag's melt timer
-            // (ItemVolumeStep.Initialize) and tidies the bag, the world's since coop-guard; outside them they landed on the owner's
-            // copy alone (OUT OF SYNC from the next checksum). Now they go to every copy by command, on one tick.
-            // DC_COOP_MUTATE=menudown_writes_here (twin): outside, as before.
-            std::optional<LocalWrites> writes;
-            if (!Mutated("menudown_writes_here")) {
-                writes.emplace(true);
-            }
-            if (!Mutated("deadstick")) {
-                ExitBattleMenu(1);
-            }
-        }
+        LocalMenuExit("menudown_writes_here", !Mutated("deadstick")); // (coop-famA's twin name: its writes outside, as before)
         g_local.live = false;
         g_local.jump = 0;
         std::printf("coop-fullmenu: player %d's menu closes: down (local, after %d ticks)\n", g_local.owner, g_local.ticks);
@@ -3330,7 +3347,18 @@ void FullMenuEndForSplit(bool keep_local) {
 
     if (g_full.live) {
         g_full.live = false;
+        // (coop-ghostfeather: in its owner's view, as its down close's is: its tidy and count its owner's bag, not player 1's.
+        // DC_COOP_MUTATE=downclose_world_view (twin): outside it, as before)
+        const bool view = !Mutated("downclose_world_view");
+        BodyScope  own(MenuSlot(g_full.owner));
+
+        if (view) {
+            OwnerViewBegin(g_full.owner);
+        }
         ExitBattleMenu(1);
+        if (view) {
+            OwnerViewEnd();
+        }
         BtGameModeFlag = BT_GAME_MODE_PLAY;
         std::printf("coop-fullmenu: player %d's menu ends at the split after %d ticks\n", g_full.owner, g_full.ticks);
     }
@@ -3341,20 +3369,10 @@ void FullMenuEndForSplit(bool keep_local) {
         return;
     }
     if (g_local.live) {
-        {
-            LocalPad pad;
-            // coop-basereds (x-dungeon-descent-menu-p1, OUT OF SYNC at tick 180, part melt): the gate question closes the asked
-            // player's local menu here (CoopWorldsGateVote), on the menu's copy alone. ExitBattleMenu resets the bag's melt timer
-            // (ItemVolumeStep.Initialize: frame 0, ticking on) and tidies the bag, the world's since coop-guard; outside the
-            // menu's writes they stayed on her copy (melt 15 0 1 against 0 0 0 at the next checksum). Inside them, as the down
-            // path's close (coop-famA), they go to every copy by command on one tick. DC_COOP_MUTATE=splitmenu_writes_here (twin):
-            // outside, as before.
-            std::optional<LocalWrites> writes;
-            if (!Mutated("splitmenu_writes_here")) {
-                writes.emplace(true);
-            }
-            ExitBattleMenu(1);
-        }
+        // coop-basereds (x-dungeon-descent-menu-p1, OUT OF SYNC at tick 180, part melt): the gate question closes the asked player's local
+        // menu here (CoopWorldsGateVote), on the menu's copy alone; its way out's writes go to every copy (LocalMenuExit).
+        // DC_COOP_MUTATE=splitmenu_writes_here (twin): outside them, as before.
+        LocalMenuExit("splitmenu_writes_here", true);
         g_local.live = false;
         g_local.jump = 0;
         std::printf("coop-localmenu: player %d's menu ends at the split after %d ticks\n", g_local.owner, g_local.ticks);
