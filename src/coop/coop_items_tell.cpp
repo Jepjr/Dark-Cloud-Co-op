@@ -175,7 +175,7 @@ void Tell(PlayerNum to, const ItemMsg &msg) {
 
 // Test hook DC_WORLDS_TEST_PART_LOSE=1: the first building this copy tells of is not sent, as a lost packet; it goes half a second later.
 bool TestLoses(const Known &k) {
-    static bool done = false;
+    COOP_LOCAL_FN(test) static bool done = false;
 
     if (done || k.list < kTowns || !TestEnvOn("DC_WORLDS_TEST_PART_LOSE")) {
         return false;

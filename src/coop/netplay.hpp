@@ -449,6 +449,7 @@ void NetplayPeerLeftWord(coop::MaybePlayer player, int ended);
 // started: hosting, joining, linked, apart or dropped), where the quit goes as a command (kCmdQuit, netplay_cmd.hpp) instead
 // of upstream's own title return; false for single player.
 bool NetplaySessionOpen();
+char NetplayTestTurn(); // coop-joinagain (tests): 'h' this copy hosts the next game, 'j' it joins; 0 the hooks as ever
 // The game's main loop, at each frame's end: true once when this copy's session ended by a quit (the host's: every copy on
 // the same link tick; another player's: that player's copy alone). The Leave is said, the link closed and the session reset
 // to a booted copy's (it may host or join again), and the caller goes to the title (ReturnToTitle).

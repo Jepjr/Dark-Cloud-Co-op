@@ -5065,8 +5065,8 @@ void TestPartsHash() {
 // PLOT on down on the first free spot from CELL on; PLOT -1: takes the town's first building up for good. By the game's own calls, as a Georama does.
 void TestBuild() {
     static const char *spec = TestEnv("DC_WORLDS_TEST_BUILD");
-    static long long   ticks = 0;
-    static bool        done = false;
+    COOP_LOCAL_FN(test) static long long ticks = 0;
+    COOP_LOCAL_FN(test) static bool      done = false;
     long long          k = 0;
     int                first = 0, cell = 0, plot = -1, slot = -1, rot = 0;
 

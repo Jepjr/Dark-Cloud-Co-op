@@ -1971,3 +1971,11 @@ std::uint32_t NetplayTestChecksum() {
 void NetplayTestShotRequest(const char *path) {
     g_test_shot = path;
 }
+
+// coop-joinagain test hook (DC_NETPLAY_TEST_TURNS=hjh): players who take turns hosting: a letter for each of this copy's games, h it hosts
+// (DC_TITLE_MP_TEST_HOST's way), j it joins (DC_NETPLAY_TEST_JOIN's); past the last letter, neither.
+char NetplayTestTurn() {
+    static const char *const turns = TestEnv("DC_NETPLAY_TEST_TURNS");
+
+    return turns == nullptr ? '\0' : g_sessions_over < (int) std::strlen(turns) ? turns[g_sessions_over] : '-';
+}

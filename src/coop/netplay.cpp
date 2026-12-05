@@ -2483,7 +2483,7 @@ void NetplayTick() {
             // that must not drive pad 1 with an input script, whose override hides the live keyboard).
             static const char *test_join = TestEnv("DC_NETPLAY_TEST_JOIN");
 
-            if (test_join != nullptr && !g_join_picked) {
+            if (test_join != nullptr && !g_join_picked && (NetplayTestTurn() == '\0' || NetplayTestTurn() == 'j')) {
                 g_join_peer = test_join;
                 g_join_picked = true;
                 std::fprintf(stderr, "netplay: test: joining at %s without the menu\n", test_join);
@@ -3412,10 +3412,10 @@ bool NetplayPad(int port, InputPadState &out) {
     // reach its title, as before.
     static const bool handed = TestEnvInt("DC_NETPLAY_LOCAL_PAD", -1) >= 0;
 
-    if (handed && !g_link.up && g_links_up == 0 && InputGetPad(port).buttons != 0) {
+    if (handed && !g_link.up && g_links_up == 0 && g_sessions_over == 0 && InputGetPad(port).buttons != 0) {
         g_handed_title_pressed = true; // (the test's link hook waits for it)
     }
-    if (handed && !g_link.up && g_links_up == 0 && !NetplayMutated("handed_title_presses")) {
+    if (handed && !g_link.up && g_links_up == 0 && g_sessions_over == 0 && !NetplayMutated("handed_title_presses")) {
         const InputPadState held = InputGetPad(port);
         COOP_LOCAL_FN(log) static std::uint16_t said = 0;
 
@@ -3904,7 +3904,7 @@ bool LanePad(int k, InputPadState &out) {
     static const bool handed = TestEnvInt("DC_NETPLAY_LOCAL_PAD", -1) >= 0;
 
     if (!g_link.up && !g_solo.on) {
-        const bool rests = (handed && g_links_up == 0 && !NetplayMutated("handed_title_presses")) || (JoinMenu() && !NetplayMutated("join_any_pad")) ||
+        const bool rests = (handed && g_links_up == 0 && g_sessions_over == 0 && !NetplayMutated("handed_title_presses")) || (JoinMenu() && !NetplayMutated("join_any_pad")) ||
                            (CoopTownOwnMenuAlone() && !NetplayMutated("alone_menu_walks")) ||
                            (Settings().one_client && g_link.player.host() && !NetplayMutated("host_first_pad"));
         if (!rests) {
@@ -5397,7 +5397,7 @@ static void EndSessionHere(bool ending) {
     if (!NetSessionTo(NetSession::Title, ending ? "the ending" : "Quit Game") && !NetSessionOff()) {
         std::fprintf(stderr, "netplay: quit: the session table refused the title (now %s)\n", NetSessionName(NetSessionNow()));
     }
-    JoinGiveUp(ending ? "ended by the ending" : "ended by Quit Game", g_quit_note.c_str()); // (the title menu's reset: started, the join, the role, Steam, NAT)
+    JoinReset(ending ? "ended by the ending" : "ended by Quit Game", g_quit_note.c_str()); // (the title menu's reset: started, the join, the role, Steam, NAT)
     g_host_via = 0;
     g_handoffs.clear();
     // coop-rehost (Jep's rc3 playtest, 2026-11-13): the host's session over, the seats its lobby handed to windows on this PC
@@ -5446,6 +5446,7 @@ static void EndSessionHere(bool ending) {
     if (own && !hosted && SplitView() && !NetplayMutated("split_quit_to_title")) {
         SplitViewQuits();
     }
+    SessionForget(); // coop-joinagain (last: what is above still reads the session)
 }
 
 // coop-localmenu: netplay_cmd.hpp. Linked, the command waits for this copy's next input frame (TakeQueuedCommand) and is

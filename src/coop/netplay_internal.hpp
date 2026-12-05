@@ -1011,6 +1011,10 @@ struct Link {
     std::int64_t  live_from[coop::kMaxPlayers] = {}; // coop-six wave 4 (4f): Packet::live_from, the host's (a joiner takes it)
     std::chrono::steady_clock::time_point joined_ms[coop::kMaxPlayers] = {}; // coop-neverwait: when each one's join was played here (JoinRoomOver)
     std::int64_t  leaver_rest[coop::kMaxPlayers] = {}; // coop-gatedesync: the tick a split's leaver plays at rest on every copy (0 none)
+    coop::MaybePlayer last_partner;  // the host: the player it last linked with as the pair's (Begin)
+    std::chrono::steady_clock::time_point partner_heard[kNetSocketPeers] = {}; // the host with no link: each peer's last Hello (LinkPartnerFromAnyPeer)
+    bool          wan_shown = false;   // the waiting line shows the internet address (Listen)
+    bool          lan_checked = false; // a join by code: whether the host is on this network was looked at (Listen)
     std::uint8_t  star_left = 0; // coop-six wave 4 (4g): the host: the joiners a split took out of its lockstep (4e), till they are in it again
     std::int64_t  sums_from[coop::kMaxPlayers] = {}; // onepath H6: the host: the first tick whose sum of each player is this lockstep's (its J)
     // coop-six wave 4 (the host-less group, H1): the joiners that stayed one group when player 1 left it (bit player - 1), every copy alike from
@@ -1786,11 +1790,15 @@ NetplayHello HelloMake(bool fresh); // (below; coop-linkdir's line in Begin)
 } // namespace netplay_internal
 
 void JoinGiveUp(const char *how, const char *note); // (below, outside this file's anonymous namespace)
+void JoinReset(const char *how, const char *note);  // coop-joinagain: its first half (the title menu's reset)
+void SessionForget();                               // coop-joinagain: its second: all that belonged to the session
+extern int g_sessions_over;                         // coop-joinagain
 namespace netplay_internal {
 extern bool g_test_take_held;
 int TakeHeldTestTick();
 bool CatchServeHeldTest(std::int64_t tick); // coop-joinsums (tests: DC_NETPLAY_TEST_TAKE_AT_MERGE)
 int LateJoinTestTick();
+void JoinsForget(); // coop-joinagain
 bool PadsHoldTest(); // coop-catchuploss (tests: DC_NETPLAY_TEST_PADS_HOLD_MS)
 bool JoinByHostTest();
 bool QaStopSeen();

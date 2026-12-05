@@ -2052,4 +2052,21 @@ void StarJoinFrameStart() {
         SnapFrameStart();
     }
 }
+
+// coop-joinagain: the session is over: its joins, served or this copy's own (SessionForget).
+void JoinsForget() {
+    for (StarJoin &sj : g_sjs) {
+        sj = StarJoin{};
+    }
+    for (PreloadStar &ps : g_preload_star) {
+        ps = PreloadStar{};
+    }
+    g_preload_star_out.clear();
+    g_preload = Preload{};
+    g_joinload = JoinLoad{};
+    g_join_drops.clear();
+    g_star_queue.clear();
+    g_lone_join = LoneJoin{};
+    g_lone_rests = false;
+}
 } // namespace netplay_internal

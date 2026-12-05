@@ -1502,7 +1502,7 @@ void NetplayUnderCard() {
 
 bool NetplayHandedTitleHeld() {
     // (through the first link too, until its catch-up leaves the title for the host's place: no title fading in between)
-    if (!HandedWindow() || g_links_up > 1 || (g_links_up == 1 && !g_link.up) || mode != GAME_MODE_TITLE || NetplayMutated("handed_live_title")) {
+    if (!HandedWindow() || g_sessions_over > 0 || g_links_up > 1 || (g_links_up == 1 && !g_link.up) || mode != GAME_MODE_TITLE || NetplayMutated("handed_live_title")) {
         return false;
     }
     COOP_LOCAL_FN(log) static bool said = false;

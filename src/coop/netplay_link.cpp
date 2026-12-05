@@ -323,7 +323,7 @@ void JoinRefusedHere(const std::string &refusal) {
     const std::string note = "Can't join: " + refusal;
 
     JoinGiveUp("refused by the host's game", note.c_str());
-    if (HandedWindow() && g_links_up == 0 && !NetplayMutated("refused_seat_plays")) {
+    if (HandedWindow() && g_links_up == 0 && g_sessions_over == 0 && !NetplayMutated("refused_seat_plays")) {
         g_seat_refused = note;
     }
 }
@@ -724,9 +724,7 @@ bool Begin(const NetplayHello &mine, bool lone = false) {
     // new player's join under way, served a catch-up its copy never asked for and gave it up every 30 s. DC_NETPLAY_MUTATE=pair_left_forgotten.)
     // (only a partner this host was linked with: a lone host's first link with player 3 (peerfold's 3-then-2) has no last partner, player 2
     // then a fresh joiner, not one apart)
-    COOP_LOCAL_FN(own) static coop::MaybePlayer last_linked_partner;
-
-    if (const coop::MaybePlayer was = last_linked_partner; !lone && g_link.player.host() && was.joiner() && was != peer_player &&
+    if (const coop::MaybePlayer was = g_link.last_partner; !lone && g_link.player.host() && was.joiner() && was != peer_player &&
                                                            PeerOfPlayer(was.get()) >= 0 && !NetplayMutated("pair_left_forgotten")) {
         g_link.star_left |= CopyBit(was.get());
         std::fprintf(stderr, "netplay: star: player %d, this host's last pair partner, is apart from the group the host links with player %d: taken back "
@@ -737,7 +735,7 @@ bool Begin(const NetplayHello &mine, bool lone = false) {
     // (a joiner: the host's word in the Hello it links with: a star joiner past the pair, linked at the start with no state set, named itself
     // and its bodies parted at the first checksum (test_groups' third=True starts); none said, its own: the pair's joiner)
     if (g_link.player.host() && !lone) {
-        last_linked_partner = peer_player;
+        g_link.last_partner = peer_player;
     }
     {
         const coop::MaybePlayer said = coop::PlayerFromWire(LinkPeer().peer_hello.pair_partner); // (the host's word; none said: this joiner, the pair's)
@@ -1354,7 +1352,7 @@ bool StillStartHere() {
 // slot the one it gave up). A lone host dropped a player 3-6's Hello (no link: no star join, no queue): player 3 could never come back to it
 // first. DC_NETPLAY_MUTATE=pair_partner_two_only (twin): as before.
 void LinkPartnerFromAnyPeer() {
-    COOP_LOCAL_FN(own) static std::chrono::steady_clock::time_point heard[kNetSocketPeers] = {};
+    auto                                        &heard = g_link.partner_heard;
     const auto                                   now = std::chrono::steady_clock::now();
 
     if (!g_link.player.host() || g_link.up || g_link.dead || NetplayMutated("pair_partner_two_only")) {
@@ -1426,11 +1424,10 @@ void Listen() {
     JoinLoadTestTable(); // (its test hook)
 
     // The internet address arrived (STUN): the waiting line shows it.
-    COOP_LOCAL_FN(own) static bool wan_shown = false;
     int         wan_port = 0;
 
-    if (!wan_shown && NetSocketWan(wan_port)[0] != '\0' && std::strncmp(g_link.status, "Waiting for player", 18) == 0) {
-        wan_shown = true;
+    if (!g_link.wan_shown && NetSocketWan(wan_port)[0] != '\0' && std::strncmp(g_link.status, "Waiting for player", 18) == 0) {
+        g_link.wan_shown = true;
         SetWaiting(g_link.status, sizeof g_link.status, g_link.player.n());
         std::fprintf(stderr, "netplay: status: %s\n", g_link.status);
     }
@@ -1439,14 +1436,13 @@ void Listen() {
     // Joining by a NAT code that carries this PC's own internet address: the host is on this network, and a router
     // that does not loop its own address back drops the punch (two PCs on one LAN, playtest note 24), so the Hellos go
     // to the host's port on the LAN by broadcast as well (the host answers whoever said Hello).
-    COOP_LOCAL_FN(own) static bool lan_checked = false;
     int         own_port = 0;
     const char *own_wan = NetSocketWan(own_port);
 
-    if (!lan_checked && !g_link.player.host() && (g_nat == 2 || g_nat == 4) && own_wan[0] != '\0') {
+    if (!g_link.lan_checked && !g_link.player.host() && (g_nat == 2 || g_nat == 4) && own_wan[0] != '\0') {
         const std::string host = Settings().peer.substr(0, Settings().peer.rfind(':'));
 
-        lan_checked = true;
+        g_link.lan_checked = true;
         if (host == own_wan && !NetplayMutated("nat_no_lan")) {
             NetSocketLanSearch(Settings().port + 1);
             std::fprintf(stderr, "netplay: nat: the host's code has this PC's internet address (%s): looking on the LAN too, at port %d\n",

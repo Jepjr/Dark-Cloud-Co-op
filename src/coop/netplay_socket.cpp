@@ -267,6 +267,8 @@ void NetSocketJoinerPorts(bool on) {
     g_joiner_ports = on;
 }
 
+static void SocketClose(); // coop-joinagain (below, with the STUN asker)
+
 bool NetSocketOpen(int listen_port, const char *peer_text, int peer_port) {
     constexpr int kInet = 2, kDatagram = 2, kUdp = 17;
 
@@ -290,6 +292,13 @@ bool NetSocketOpen(int listen_port, const char *peer_text, int peer_port) {
     }
 #endif
 
+    // coop-joinagain: this copy's last socket, at another port (a host that now joins, a friend that now hosts), closes: left open it held that
+    // port, and this copy could not host on it again ("cannot listen"). Its outside address was that port's: asked again for the new one.
+    // DC_NETPLAY_MUTATE=session_kept (twin): left open, as before.
+    if (g_socket != kNoSocket && !TestEnvIs("DC_NETPLAY_MUTATE", "session_kept")) {
+        SocketClose();
+        std::fprintf(stderr, "netplay: the socket on UDP port %d closed\n", g_bound_port);
+    }
     g_socket = socket(kInet, kDatagram, kUdp);
 
     if (g_socket == kNoSocket) {
@@ -825,6 +834,20 @@ bool NetSocketStunStop() {
     g_stun_stop = true;
     g_stun_thread.join();
     return true;
+}
+
+// coop-joinagain: the socket closed, its outside address with it (not asked yet for the next one's port).
+static void SocketClose() {
+    NetSocketStunStop();
+    g_stun_stop = false;
+    g_stun_state = 0;
+    std::lock_guard<std::mutex> hold(g_send_lock);
+#if defined(_WIN32)
+    closesocket(g_socket);
+#else
+    close(g_socket);
+#endif
+    g_socket = kNoSocket;
 }
 
 const char *NetSocketWan(int &port) {

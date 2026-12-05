@@ -4,7 +4,50 @@
 #include "coop/coop_state.hpp" // R2: COOP_LOCAL
 #include "coop/coop_opener.hpp" // coop-v03pt2-chests2: PresentPlayerGone
 
-void JoinGiveUp(const char *how, const char *note) {
+int g_sessions_over = 0; // coop-joinagain: the sessions this copy was linked in that are over (it is back at its title)
+COOP_LOCAL(g_sessions_over, "this copy's link: how many of its sessions are over");
+
+// coop-joinagain (the whole test list of 12-04: a friend whose host quit joined his next game, and its lobby closed and opened again about 250
+// times): what belongs to one session ends with it, all of it here, so the next one starts as at this copy's boot. The friend's copy still said
+// it had loaded in from the host's game (g_joinload) and had linked before (g_links_up), so its next join asked for nothing. The link's record
+// (g_link) holds whatever else a session knows: a new field needs no line here. DC_NETPLAY_MUTATE=session_kept (twin): kept, as before.
+void SessionForget() {
+    if (g_links_up > 0) {
+        g_sessions_over++;
+    }
+    if (NetplayMutated("session_kept")) {
+        return;
+    }
+    MeetForget(); // (first: it reads the link's peers)
+    JoinsForget();
+    HoldReset();
+    MembersBegin(0);
+    MembersForgetDue();
+
+    const auto fresh = std::make_unique<Link>(); // (too large for the stack)
+    fresh->epoch = g_link.epoch; // (the log's clock)
+    fresh->diag = g_link.diag;
+    fresh->dead = g_link.dead;   // (a refused join's, till the next one: NetplayTick)
+    fresh->cur_peer = g_link.cur_peer; // (its scope's)
+    fresh->session = NewSession();
+    g_link = std::move(*fresh);
+
+    g_links_up = 0;
+    g_went_down = g_last_close_apart = false;
+    g_apart_mover = g_merge_mover = coop::MaybePlayer{};
+    g_quit_out = 0;
+    g_link_floor_seed_set = false;
+    g_prelink_pieces.clear();
+    g_prelink_session = 0;
+    g_adopt_note.clear();
+    std::fill(std::begin(g_known_names), std::end(g_known_names), std::string());
+    std::memset(g_player_names, 0, sizeof g_player_names);
+    std::memset(g_player_options, 0, sizeof g_player_options);
+    g_own_name_sent = g_own_options_sent = -1;
+    std::fprintf(stderr, "netplay: the session is forgotten: the next one starts as at this copy's boot (%d over)\n", g_sessions_over);
+}
+
+void JoinReset(const char *how, const char *note) {
     std::fprintf(stderr, "netplay: join %s (%s) after %.0f s: no more Hellos, back to the title's menu%s%s\n", how,
                  g_nat == 4 ? "NAT > Steam" : g_nat == 2 ? "NAT > Code" : "by address",
                  std::chrono::duration<double>(std::chrono::steady_clock::now() - g_link.epoch).count(), note != nullptr ? ": " : "",
@@ -30,6 +73,11 @@ void JoinGiveUp(const char *how, const char *note) {
     g_nat_times = NatSteamTimes{};
     g_punch = PunchLog{};
     g_join_peer.clear();
+}
+
+void JoinGiveUp(const char *how, const char *note) {
+    JoinReset(how, note);
+    SessionForget();
 }
 
 // coop-quittitle (Jep's rule, 2026-11-10): Quit Game from the in-game menu is a command (kCmdQuit) every linked copy applies on

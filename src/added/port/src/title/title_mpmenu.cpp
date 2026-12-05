@@ -514,6 +514,10 @@ void TitleMpTitleEntered() {
         TestHostState() = 1;
         std::fprintf(stderr, "title-mp: test: the lobby jump again on this title (DC_TITLE_MP_TEST_REHOST)\n");
     }
+    if (NetplayTestTurn() == 'h' && TestHostState() != 1) { // (coop-joinagain: its turn to host)
+        TestHostState() = 1;
+        std::fprintf(stderr, "title-mp: test: this copy's turn to host (DC_NETPLAY_TEST_TURNS)\n");
+    }
     // coop-lobbyreset (DC_TITLE_MP_TEST_REHOST=title-continue): the title's own CONTINUE on the title the session's end came back to, a
     // single-player load with no lobby, as Jep picked it after his Quit Game (TitleMpOpen).
     if (TestEnvIs("DC_TITLE_MP_TEST_REHOST", "title-continue") && TestHostState() == 3) {
@@ -548,7 +552,7 @@ void TitleMpFromLobby() {
 // The lobby jump (DC_TITLE_MP_TEST_HOST, title_mpmenu.hpp): 0 not asked, 1 asked, 2 the pick made (its Choose due in the
 // next TitleMpStep), 3 done.
 static int &TestHostState() {
-    static int state = TestEnv("DC_TITLE_MP_TEST_HOST") != nullptr ? 1 : 0;
+    static int state = TestEnv("DC_TITLE_MP_TEST_HOST") != nullptr && NetplayTestTurn() != 'j' ? 1 : 0;
     return state;
 }
 
