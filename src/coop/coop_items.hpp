@@ -18,5 +18,6 @@ std::vector<unsigned char> ItemsBytes(); // with the load a joining player start
 void ItemsTake(const unsigned char *data, std::size_t size);
 void ItemsJoinTake(const unsigned char *data, std::size_t size); // a catch-up's J: the host's ids with its town's list; what this copy knows kept
 bool ItemsReceive(int from, const void *data, int size);
+void ItemsSay(long long tick); // pt0305: at a desync, the ids' state (world, chain, gone, each list's ids) on stderr
 
 } // namespace coop

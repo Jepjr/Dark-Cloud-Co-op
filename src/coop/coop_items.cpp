@@ -18,6 +18,7 @@
 #include <cstring>
 #include <iterator>
 #include <random>
+#include <string>
 #include <vector>
 
 #include "itemdata.hpp"
@@ -413,6 +414,29 @@ namespace coop {
 
 bool ItemsOwn(int) {
     return !Mutated("items_by_slot");
+}
+
+// pt0305 (Jep's v0.3 split start, OUT OF SYNC on g_held with nothing to say how): each copy says its ids' state where the copies part, so
+// the two lines name what moved apart (the world, the chain, the gone count, or which list's ids).
+void ItemsSay(long long tick) {
+    const items::Held &h = items::g_held;
+    std::string        line;
+    char               one[48];
+    int                at = 0;
+
+    for (int list = 0; list < items::kLists; list++) {
+        std::uint32_t sum = 2166136261u;
+        int           n = 0;
+
+        for (int i = 0; i < items::kPlaces[list]; i++, at++) {
+            n += h.place[at].uid != 0 ? 1 : 0;
+            sum = (sum ^ (std::uint32_t) (h.place[at].uid ^ h.place[at].uid >> 32)) * 16777619u;
+        }
+        std::snprintf(one, sizeof one, " %d:%d/%08x", list, n, sum);
+        line += one;
+    }
+    std::fprintf(stderr, "items: this copy's ids at tick %lld: world %08x chain %016llx gone %u; lists%s\n", tick, h.world,
+                 (unsigned long long) h.chain, h.gone_n, line.c_str());
 }
 
 void ItemsLoaded() {

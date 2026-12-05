@@ -1585,6 +1585,8 @@ COOP_STATE("fish pools", .order = 80, .carried_hash = coop::FishPoolsHash, .carr
            .slot = coop::state::kSlotBag, .sum_when = coop::OwnBags, .sum = coop::FishPoolsHash, .part = &g_parts.fish_pools);
 COOP_STATE("own options", .order = 90, .carried_hash = OwnOptionsPartHash, .carried_take = OwnOptionsPartTake, .carried_put = OwnOptionsPartPut); // coop-settings
 COOP_STATE("profile names", .order = 95, .carried_hash = ProfileNamesPartHash, .carried_take = ProfileNamesPartTake, .carried_put = ProfileNamesPartPut); // coop-p3join
+COOP_STATE("carried blocks", .order = 105, .carried_hash = coop::state::CarriedBlocksHash, .carried_take = coop::state::CarriedBlocksTake,
+           .carried_put = coop::state::CarriedBlocksPut); // pt0305: g_held, g_own, g_door_exts (coop_state.cpp)
 // coop-hookpads: an open story start's ready check.
 COOP_STATE("ready", .order = 100, .carried_hash = CoopWorldsReadyCarryHash, .carried_take = CoopWorldsReadyCarryTake, .carried_put = CoopWorldsReadyCarryPut);
 // coop-pt1111e: the dialog framework's sessions, windows and quest shop (SnapDialogFill).

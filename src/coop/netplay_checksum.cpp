@@ -1,5 +1,6 @@
 // netplay_checksum.cpp: the lockstep's checksum, its parts and their compare.
 // (R0, Jep 11-26: out of netplay.cpp, no behaviour change.)
+#include "coop/coop_items.hpp" // pt0305: ItemsSay
 #include "coop/netplay_internal.hpp"
 #include "coop/coop_state.hpp"
 #include "coop/coop_player.hpp" // R3 S10: PlaysAsBody
@@ -1023,6 +1024,7 @@ void SayPartsAt(int i, std::int64_t frame) {
         std::snprintf(what, sizeof what, "netplay: this copy's (player %d) registry sums", g_link.player.n());
         coop::state::SayRawParts(what, (long long) frame, parts.raw, parts.raw_count); // R2 step 4: by block
     }
+    coop::ItemsSay((long long) frame); // pt0305: the party lists' ids, the block a split start parted on
         std::fprintf(stderr,
                      "netplay: this copy's view at tick %lld: rows (%.4f %.4f %.4f %.4f) (%.4f %.4f %.4f %.4f) (%.4f %.4f %.4f %.4f) (%.3f %.3f %.3f %.4f); "
                      "town camera eye (%.3f %.3f %.3f) look (%.3f %.3f %.3f)\n",

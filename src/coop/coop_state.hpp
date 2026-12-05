@@ -135,6 +135,11 @@ void TestPokeRaw(long long tick);
 // DC_NETPLAY_MUTATE=resync_raw_off (twin): none carried, as before.
 void RawTake(std::vector<unsigned char> &out);
 void RawPut(const unsigned char *data, std::size_t size);
+// pt0305: the carried blocks (COOP_SHARED_SUM(var, fn, carried)) as the carried part "carried blocks": every start that carries the
+// carried parts (a resync, the split window's preload, a catch-up's checkpoint) carries them, and the alike start's digest sums them.
+std::uint32_t CarriedBlocksHash();
+void          CarriedBlocksTake(std::vector<unsigned char> &out);
+void          CarriedBlocksPut(const unsigned char *data, std::size_t size);
 
 // A sum_raw's hash: FNV-1a over each field it adds (field by field: no padding read).
 struct Fnv {

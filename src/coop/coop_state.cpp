@@ -370,15 +370,22 @@ void SayRawParts(const char *what, long long tick, const std::uint32_t *parts, s
     SayEntries(head, entries);
 }
 
-void RawTake(std::vector<unsigned char> &packed_out) {
+namespace {
+// A carried block (COOP_SHARED_SUM(var, fn, carried)): a sum_raw block whose bytes are carried as they are.
+// (coop-arrivaldesync: DC_COOP_MUTATE=not_carried=<block> (a twin): that carried block left out, as before it was carried)
+bool BlockCarried(const Block *b) {
+    return RawSummed(b) && b->sum_raw != nullptr && b->carry_bytes && b->size != 0 && !coop::Mutated("sum_blocks_kept") &&
+           !coop::Mutated((std::string("not_carried=") + b->name).c_str());
+}
+
+// The blocks' names, sizes and bytes, packed (SnapshotPack) onto packed_out; how many.
+int BlocksTake(std::vector<unsigned char> &packed_out, bool carried_only, std::size_t &bytes) {
     int                        blocks = 0;
-    std::size_t                bytes = 0;
     std::vector<unsigned char> out; // (wr-rawarena: packed onto packed_out below: a resync's raw blocks are mostly zeros)
 
+    bytes = 0;
     for (const Block *b : Blocks()) {
-        // (coop-arrivaldesync: DC_COOP_MUTATE=not_carried=<block> (a twin): that carried block left out, as before it was carried)
-        if (!RawSummed(b) || (b->sum_raw != nullptr && (!b->carry_bytes || coop::Mutated("sum_blocks_kept") || coop::Mutated((std::string("not_carried=") + b->name).c_str()))) ||
-            b->size == 0) {
+        if (carried_only ? !BlockCarried(b) : !RawSummed(b) || (b->sum_raw != nullptr && !BlockCarried(b)) || b->size == 0) {
             continue;
         }
         char                name[48] = {};
@@ -397,20 +404,20 @@ void RawTake(std::vector<unsigned char> &packed_out) {
 
     SnapshotPack(out, packed);
     packed_out.insert(packed_out.end(), packed.begin(), packed.end());
-    std::fprintf(stderr, "coop-state: the resync carries %d raw blocks (%zu bytes, %zu on the wire)\n", blocks, bytes, packed.size());
+    return blocks;
 }
 
-void RawPut(const unsigned char *wire, std::size_t wire_size) {
+// The blocks BlocksTake took, put back by their names; how many (unknown: not this build's). False: they do not unpack.
+bool BlocksPut(const unsigned char *wire, std::size_t wire_size, int &put, int &unknown) {
     std::vector<unsigned char> raw(wire, wire + wire_size), unpacked;
 
+    put = unknown = 0;
     if (!SnapshotUnpack(raw, unpacked)) {
-        std::fprintf(stderr, "coop-state: the resync's raw blocks do not unpack: none put\n");
-        return;
+        return false;
     }
     const unsigned char *data = unpacked.data();
     const std::size_t    size = unpacked.size();
     std::size_t          at = 0;
-    int         put = 0, unknown = 0;
 
     while (at + 48 + 4 <= size) {
         char          name[49] = {};
@@ -438,7 +445,62 @@ void RawPut(const unsigned char *wire, std::size_t wire_size) {
         unknown += found ? 0 : 1;
         at += length;
     }
+    return true;
+}
+} // namespace
+
+void RawTake(std::vector<unsigned char> &packed_out) {
+    std::size_t       bytes = 0;
+    const std::size_t was = packed_out.size();
+    const int         blocks = BlocksTake(packed_out, false, bytes);
+
+    std::fprintf(stderr, "coop-state: the resync carries %d raw blocks (%zu bytes, %zu on the wire)\n", blocks, bytes, packed_out.size() - was);
+}
+
+void RawPut(const unsigned char *wire, std::size_t wire_size) {
+    int put = 0, unknown = 0;
+
+    if (!BlocksPut(wire, wire_size, put, unknown)) {
+        std::fprintf(stderr, "coop-state: the resync's raw blocks do not unpack: none put\n");
+        return;
+    }
     std::fprintf(stderr, "coop-state: the resync's raw blocks put: %d (%d not this build's)\n", put, unknown);
+}
+
+// pt0305 (Jep's v0.3 playtest, 12-05: two split players on one PC, OUT OF SYNC at the first compare on g_held, the party lists' ids):
+// a carried block holds what each copy's own history made (the ids its look at the lists gave, the loans debug mode lent and put back at
+// the lobby's start on player 1's copy alone), which no load makes again. A resync carried them (RawTake), a state set too, but the split
+// window's preload (PreloadHostAnswers, PreloadStar) and a lobby catch-up's checkpoint carried the save and the carried parts alone: the
+// window's own ids stood under his lists. So they are one carried part, and every start that carries the parts carries them: put on the
+// window as it stands still, and in the alike start's digest (CarriedHash). DC_COOP_MUTATE=start_blocks_uncarried (twin): none, as before.
+std::uint32_t CarriedBlocksHash() {
+    Fnv sum;
+
+    if (coop::Mutated("start_blocks_uncarried")) {
+        return sum.value;
+    }
+    for (const Block *b : Blocks()) {
+        for (int k = 0; BlockCarried(b) && k < RawElements(b); k++) {
+            sum.Add(b->sum_raw(k));
+        }
+    }
+    return sum.value;
+}
+
+void CarriedBlocksTake(std::vector<unsigned char> &out) {
+    std::size_t bytes = 0;
+
+    if (!coop::Mutated("start_blocks_uncarried")) {
+        BlocksTake(out, true, bytes);
+    }
+}
+
+void CarriedBlocksPut(const unsigned char *data, std::size_t size) {
+    int put = 0, unknown = 0;
+
+    if (size != 0 && BlocksPut(data, size, put, unknown)) {
+        std::fprintf(stderr, "coop-state: the carried blocks put: %d (%d not this build's)\n", put, unknown);
+    }
 }
 
 void TestPokeRaw(long long tick) {
