@@ -1056,6 +1056,9 @@ bool HostHolds(coop::MaybePlayer player, std::int64_t tick) {
 // packets says up to which frame it has that player's pads (Packet::have; kNone while it is held), and a copy that has not heard that number grow for
 // kHaveStaleMs plays no tick past it till the host has a pad read since: a hold's word comes instead, or the pad's. A load, this copy's or the host's,
 // is no such gap (its keepalive speaks). DC_NETPLAY_MUTATE=hold_word_unasked (twin): it plays on at once, as before.
+// 12-04 (the final list: player 1 back to players 2 and 3, his join's piece late): the host as an arriver in its own catch-up (its pads not live
+// yet) plays no tick of the lockstep and holds nobody, so it says nothing of the others' pads: no word is due from it till its pads are live.
+// The others stood 0.9 to 9.6 s for it. DC_NETPLAY_MUTATE=host_word_while_host_joins (twin): due then too, as before.
 constexpr int kHaveStaleMs = 400; // (kHoldAfterMs less the way there and back)
 static std::atomic<std::int64_t> g_beat_ms{0};  // the keepalive thread last ran
 static std::atomic<std::int64_t> g_stood_ms{0}; // it ran again after a stand: the whole copy had stopped
@@ -1155,6 +1158,7 @@ bool HoldWordDue(std::int64_t tick) {
 
     if (has.session != g_link.session || (tick != has.tick && tick != has.tick + 1) || g_link.player.host() ||
         (CopiesAt(tick) & CopyBit(coop::kHost)) == 0 || tick < g_link.live_from[g_link.player.get().slot()] || LinkPeer().peer_left ||
+        (tick < g_link.live_from[coop::kHost.slot()] && !NetplayMutated("host_word_while_host_joins")) ||
         NetplayMutated("hold_word_unasked")) {
         has = HostHas{g_link.session, tick, now, -1, now, -1};
         return false;

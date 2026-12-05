@@ -3900,6 +3900,13 @@ struct FanSlot {
 FanSlot g_fan_slot[coop::kMaxPlayers] = {};
 COOP_SHARED(g_fan_slot);
 
+// The words of a record or a progress that a group's leader puts into its lockstep are taken whoever leads by the time they come, one a tick: player 1,
+// back in the group, led it then, and the rest was refused on every copy. It was acknowledged to player 1 already, so nobody told it again: a story item, a
+// weapon or an attachment player 1 got just before was gone. DC_WORLDS_MUTATE=leader_words_refused (twin): `leads` alone, as before.
+bool LeaderWord(int player, bool leads) {
+    return player >= 2 && (leads || !Mutated("leader_words_refused"));
+}
+
 // coop-pt4geo: the group's Georama records held on every copy of it (game state) till their run's end (GeoHold, above).
 slotsync::GeoHold g_geo_hold = {0, -1, {}};
 COOP_SHARED(g_geo_hold);
@@ -4180,8 +4187,8 @@ void ApplyFanSlot(int player, const NetCommand &command, std::int64_t tick) {
     const int who = command.a >> 4;
     const int step = command.a & 15;
 
-    // (coop-six wave 4, the host-less group H3: its leader's commands too, the host's records (who 1) into the group's lockstep)
-    const bool leader = player >= 2 && (player == NetplayHostlessLeader() || (NetplayHostlessLeader() != 0 && (step == 3 || who == player))); // (or its own: TakenIntoGroup)
+    // (coop-six wave 4, the host-less group H3: its leader's commands too, the host's records (who 1) into the group's lockstep; or its own: TakenIntoGroup)
+    const bool leader = LeaderWord(player, player == NetplayHostlessLeader() || (NetplayHostlessLeader() != 0 && (step == 3 || who == player)));
     // (coop-firstlink: or the host's own, put into the group it came back to: KeptIntoGroup)
 
     if (step == 3 && (player == 1 || leader)) {
@@ -4191,7 +4198,7 @@ void ApplyFanSlot(int player, const NetCommand &command, std::int64_t tick) {
     if ((player != 1 && !leader) || who < 1 || who > coop::kMaxPlayers || step > 2) {
         return;
     }
-    FanSlot &f = g_fan_slot[who - 1];
+    FanSlot &f = g_fan_slot[(Mutated("leader_words_refused") ? who : player) - 1]; // (each sender's words come in order; two can tell of one player)
 
     if (step == 0) {
         f = FanSlot{};
@@ -6081,12 +6088,12 @@ void ApplyFanCommand(int player, const NetCommand &command, std::int64_t tick) {
 
     // (coop-six wave 4, the host-less group H3: its leader's commands too, the host's progress (who 1) into the group's lockstep)
     const bool ended = g_state.apart && player >= 2 && player == Self(); // (coop-cmdqueue: the leader's, left as its group's link closed)
-    const bool leader = player >= 2 && (player == NetplayHostlessLeader() || ended);
+    const bool leader = LeaderWord(player, player == NetplayHostlessLeader() || ended);
 
     if ((player != 1 && !leader) || who < 1 || who > coop::kMaxPlayers || (who == 1 && !leader) || index < 0 || index > 4) {
         return;
     }
-    FanWords &f = g_fan_progress[who - 1];
+    FanWords &f = g_fan_progress[(Mutated("leader_words_refused") ? who : player) - 1]; // (each sender's: ApplyFanSlot)
 
     if (index == 0) {
         f = FanWords{};
@@ -8703,7 +8710,11 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
         slotsync::TownToSave();
     }
     // (coop-itemloss2: apart in a join's wait too: a building put down there, taken for the group's, went with the state it joined by)
-    coop::ItemsTick(PlaysApart(), PlaysApart() || NetplayLinkUp());
+    // (nor on the tick its link closes, this copy apart only further down: taken for one alone in the game, it forgot what it had not told yet, so what a
+    // player got apart and had with the others for under 2 s was gone. Going apart looks at the lists: ItemsApart. DC_WORLDS_MUTATE=items_end_with_link (twin))
+    if (!was_up || NetplayLinkUp() || PlaysApart() || Mutated("items_end_with_link")) {
+        coop::ItemsTick(PlaysApart(), PlaysApart() || NetplayLinkUp());
+    }
 
     if (mode == GAME_MODE_DUNGEON) {
         coop::KeyRingTest(true); // coop-keyring: its test lines (DC_COOP_KEYRING)
@@ -21661,14 +21672,18 @@ void CoopWorldsBagsFollow() {
     FollowApart();
 }
 
-bool CoopWorldsPartnerOnFloor(int *map, int *floor) {
-    if (!On() || !g_state.apart || OtherRow().peer.mode != GAME_MODE_DUNGEON || OtherRow().peer.floor == -1) {
-        return false;
-    }
+bool CoopWorldsOthersOnFloor(int map, int floor) {
+    for (const coop::PlayerNum p : coop::Players()) {
+        coop::Where at;
 
-    *map = OtherRow().peer.map;
-    *floor = OtherRow().peer.floor;
-    return true;
+        if (p == coop::OwnPlayer().or_host() || NetplayPlayerInCopies(p) || !NetplayPlayerInGame(p) || !CoopWorldsWhere(p, &at)) {
+            continue; // (it comes along with this copy, or is not in the game)
+        }
+        if (at.kind == coop::WhereKind::Unknown || (at.kind == coop::WhereKind::Dungeon && (at.floor == -2 || (at.floor >= 0 && (map < 0 || (at.map == map && at.floor == floor)))))) {
+            return true;
+        }
+    }
+    return false;
 }
 
 // coop-whereis (coop_whereis.hpp): the players' places as this copy knows them.

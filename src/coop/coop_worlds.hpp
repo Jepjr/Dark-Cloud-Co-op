@@ -665,9 +665,9 @@ void CoopWorldsBagsBack();
 // in the game's save, hers beside it; CoopSaveBagsHome below).
 void CoopWorldsBagsFollow();
 void CoopWorldsBagsSaveBack(); // CoopWorldsBagsBack, unless DC_WORLDS_MUTATE=no_save_home (the save test's twin)
-// coop-keyring: apart, the other player is on a dungeon floor (or on the way down to one): its map and floor (-2 on
-// the way). False together, unlinked, or with the other player in a town or at a dungeon's floor menu.
-bool CoopWorldsPartnerOnFloor(int *map, int *floor);
+// coop-floorkey: a player elsewhere (1-6, not in this copy's lockstep) is on that dungeon floor (map -1: on any), or may be: on the way to one, or not
+// heard of since it went apart.
+bool CoopWorldsOthersOnFloor(int map, int floor);
 // coop-gateopen: this copy opened a dungeon floor's gate (coop::GateOpenTick); apart, the other copy is told (kWhatGate).
 void CoopWorldsGateOpened(int dungeon, int floor);
 // coop-choosing (ura, the back half of a floor): its unlock told to the other copy apart; a back-half door's Yes (the split: the

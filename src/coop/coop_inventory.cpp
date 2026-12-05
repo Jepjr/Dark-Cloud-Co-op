@@ -583,21 +583,6 @@ int TagHere() {
     return FloorTag(selectMapNo, UserStatus->cur_floor);
 }
 
-int LoseFloorKeys(ITEM_PACK &pack) {
-    int lost = 0;
-
-    for (int i = 0; i < 103; i++) {
-        const int item = pack.item[i];
-
-        if (FloorKeyItem(item)) {
-            pack.item[i] = -1;
-            lost++;
-        }
-    }
-
-    return lost;
-}
-
 } // namespace
 
 int KeyFloorTag(int item, int volume) {
@@ -630,46 +615,55 @@ bool KeyFloorOf(const ITEM_PACK &pack, int slot, int *map, int *floor) {
     return true;
 }
 
-// coop-keyring: a copy leaving a floor, or starting a new one, drops the floor's keys (LostGateKey). The keys are one ring
-// that the live sync keeps the same on both copies apart, so a copy dropping them drops them for the other player too:
-// while the other player is still on a floor (or on the way down to one), this copy keeps the ring as it is, and the copy
-// left on the floor drops the keys when it goes. Otherwise the ring is cleared wherever this copy keeps it (her copy
-// apart: its own bag record), and the game's own pack too. True when this took the call (co-op on).
-// coop-keyfloor: a key is kept only while someone is on its floor: with the other player on a floor, the keys of that
-// floor stay and the other floors' keys go (untagged keys stay too). On the way down (floor -2) the ring stays whole.
-// DC_COOP_MUTATE=ringdrop (twin): the ring is cleared even with the other player on a floor, as retail.
-bool RingLostGateKey(CDngStatusData *status) {
+// coop-keyring, coop-floorkey: a copy leaving a floor for town, or starting one, drops the floors' keys (LostGateKey). The ring is everyone's, so a key
+// goes only as its floor has nobody on it any more, whoever of players 1-6 that is. Where the players elsewhere are is what this copy heard: one copy
+// of a group says which keys go (its lowest player's), and every copy drops them on that command's tick (a copy alone: at once). A key kept too long
+// fits its own floor alone (KeyFitsHere), and goes as anyone next starts or leaves one.
+// DC_COOP_MUTATE=ringdrop (twin): every floor key goes, whoever is on its floor, as retail.
+namespace {
+
+void ApplyKeyGone(int player, const NetCommand &command, std::int64_t tick) {
+    ITEM_PACK &ring = SharedRing();
+    const int  slot = command.b, item = (int) (command.c >> 16);
+
+    if (slot < 103 && ring.item[slot] == item && (std::uint16_t) ring.item_vol[slot] == (std::uint16_t) command.c) {
+        ring.item[slot] = -1;
+        ring.item_vol[slot] = 0;
+        std::fprintf(stderr, "coop-keyring: floor key %d goes, nobody is on its floor (player %d's copy) [link tick %lld]\n", item, player, (long long) tick);
+    }
+}
+[[maybe_unused]] const bool g_key_gone_handler = (NetplaySetCommandHandler(kCmdKeyGone, ApplyKeyGone), true);
+COOP_CONST(g_key_gone_handler, "a message handler's id, set once at the start");
+
+} // namespace
+
+// True when this took the call (co-op on).
+bool RingLostGateKey(CDngStatusData *) {
     if (!Enabled() || UserStatus == nullptr) {
         return false;
     }
-
-    int map = -1;
-    int floor = -1;
-
-    if (CoopWorldsPartnerOnFloor(&map, &floor) && !Mutated("ringdrop")) {
-        ITEM_PACK &ring = SharedRing();
-        int        lost = 0;
-
-        for (int i = 0; i < 103 && floor >= 0 && !Mutated("keyfloor"); i++) {
-            if (FloorKeyItem(ring.item[i]) && Tagged(ring.item_vol[i]) && ring.item_vol[i] != FloorTag(map, floor)) {
-                ring.item[i] = -1;
-                lost++;
-            }
-        }
-
-        std::fprintf(stderr, "coop-keyring: this copy (player %d) keeps the floor keys: player %d is on map %d floor %d (%d of other floors dropped)\n",
-                     coop::OwnPlayer().n(), coop::OtherOf(LinkRoleWire(NetplayRole())), map, floor, lost); // sixlint: the other end of the two-copy key exchange (the role's peer)
-        return true;
-    }
-
+    const int  lead = NetplayGroupResident(); // (0: player 1)
+    const bool says = !NetplayNoLockstep() && (!NetplayLinkUp() || OwnPlayer().or_host().slot() == std::max(lead - 1, 0));
     ITEM_PACK &ring = SharedRing();
-    int        lost = LoseFloorKeys(ring);
 
-    if (&status->item_pack != &ring) {
-        lost += LoseFloorKeys(status->item_pack);
+    for (int i = 0; says && i < 103; i++) {
+        if (!FloorKeyItem(ring.item[i])) {
+            continue;
+        }
+        int map = -1, floor = -1;
+
+        KeyFloorOf(ring, i, &map, &floor);
+        if (CoopWorldsOthersOnFloor(map, floor) && !Mutated("ringdrop")) {
+            std::fprintf(stderr, "coop-keyring: this copy (player %d) keeps floor key %d: a player is on map %d floor %d\n", OwnPlayer().n(), (int) ring.item[i], map, floor);
+            continue;
+        }
+        NetCommand gone;
+
+        gone.kind = kCmdKeyGone;
+        gone.b = (std::uint16_t) i;
+        gone.c = (std::uint32_t) ring.item[i] << 16 | (std::uint16_t) ring.item_vol[i];
+        NetplayQueueCommand(gone);
     }
-
-    std::fprintf(stderr, "coop-keyring: this copy (player %d) drops the floor keys (%d)\n", coop::OwnPlayer().n(), lost);
     return true;
 }
 
