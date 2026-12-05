@@ -2099,10 +2099,35 @@ static int PartnerMotionSlot() {
     return Mutated("partner_motion_slot_two") ? PlayerSlot(2) : PlayerSlot(coop::PairStepPlayer()); // pair: the twin's old body (R3 S11: the step's)
 }
 
+// coop-backonfloor (12-04, three players, OUT OF SYNC 70 ticks after player 1 came back to the floor players 2 and 3 stayed on: player 3's
+// body slot alone apart on his copy): the set took the facing and motion clock of the pair partner's body alone, and loaded only that one
+// again. Player 3's body, loaded again on the taking copy at its next step ("loaded again on its floor"), kept its place but faced the
+// fresh frame's way, its motion started over; on the group's copies it faced where it had turned. Every body the set took goes on from its
+// own (each slot's body_kept), the pair partner's as before. DC_COOP_MUTATE=body_kept_pair_only (twin): the pair partner's alone, as before.
+static bool BodyKeptPairOnly() {
+    return Mutated("body_kept_pair_only");
+}
+
+static void BodySnapshotApplied(bool pair_slot);
+
 void PartnerSnapshotApplied() {
     coop::ResidentHintTick(); // (R3 S11: the lint's hint, the roles as the state set just applied has them: a joiner's merge)
-    BodyScope pair(PartnerMotionSlot());
-    LintSite  site("snapshot"); // (R3 S11: the reader's name on the runtime lint's lines)
+    const int pair = PartnerMotionSlot();
+
+    for (const coop::PlayerNum each : coop::Players()) {
+        const int slot = each.slot();
+
+        if (slot != pair && (BodyKeptPairOnly() || !g_bodies[slot].body_kept.set)) { // (a body the set took; the pair partner's always, as before)
+            continue;
+        }
+        BodyScope scope(slot);
+        LintSite  site("snapshot"); // (R3 S11: the reader's name on the runtime lint's lines)
+
+        BodySnapshotApplied(slot == pair);
+    }
+}
+
+static void BodySnapshotApplied(bool pair_slot) {
 
     // R3 S11 (lane D, Jep 11-29): the pair partner the game's player as the set has the roles (her floor's scene, joined: hers on every
     // copy, ResidentPlayer()): her body is the globals the set brought, her slot a record no step keeps and no sum reads (PlaysAsBody).
@@ -2116,7 +2141,7 @@ void PartnerSnapshotApplied() {
 
     // Test hook (DC_COOP_TEST_NO_PARTNER_BODY=1; coop-stayerhello, x-floor-join-reverse-nobody): at its first state set this
     // copy has no partner body of its own, as his copy alone on her floor had (the old body is let go, not freed: a test's).
-    if (COOP_LOCAL_FN(test) static bool done = false; !done && TestEnvOn("DC_COOP_TEST_NO_PARTNER_BODY") && CurBody().chara != nullptr) {
+    if (COOP_LOCAL_FN(test) static bool done = false; pair_slot && !done && TestEnvOn("DC_COOP_TEST_NO_PARTNER_BODY") && CurBody().chara != nullptr) {
         done = true;
         CurBody().chara = nullptr;
         CurBody().tex_anime = nullptr;
@@ -2228,10 +2253,32 @@ void PartnerSnapshotApplied() {
 
 // coop-p1follows: as the state set is taken on a floor, the partner body's motion clock and facing into the set
 // (PartnerSnapshotApplied).
-void PartnerMotionTake() {
-    BodyScope          pair(PartnerMotionSlot()); // (R3 S10: the pair partner's, PartnerSnapshotApplied)
-    LintSite           site("snapshot");          // (R3 S11: the reader's name on the runtime lint's lines)
+static void BodyMotionTake();
 
+void PartnerMotionTake() {
+    const int pair = PartnerMotionSlot(); // (R3 S10: the pair partner's, PartnerSnapshotApplied)
+
+    // coop-backonfloor: every body in play, each in its own scope (the pair partner's as before); a slot not in play takes nothing, so no
+    // old take of its goes with the set.
+    for (const coop::PlayerNum each : coop::Players()) {
+        const int slot = each.slot();
+
+        if (slot != pair && BodyKeptPairOnly()) {
+            continue;
+        }
+        BodyScope scope(slot);
+        LintSite  site("snapshot"); // (R3 S11: the reader's name on the runtime lint's lines)
+
+        if (slot != pair && !PlaysAsBody(each)) {
+            g_bodies[slot].body_kept = Partner::BodyKept{};
+            g_bodies[slot].hand_kept = Partner::HandKept{};
+            continue;
+        }
+        BodyMotionTake();
+    }
+}
+
+static void BodyMotionTake() {
     // (R3 S11, lane D: nothing of the game's player's own slot, its body the globals: PartnerSnapshotApplied loads none for it; the set's
     // record of it says nothing taken, by its slot. Twin snapshot_resident_load: taken from the slot's stale body, as before.)
     if (ScopeIsResident() && !Mutated("snapshot_resident_load")) {
