@@ -291,6 +291,13 @@ void ItemsTake(const unsigned char *data, std::size_t size) {
     g_own_world = true;
 }
 
+// coop-arrivaldesync: her catch-up's J takes the host's town list (the last blob's Georama), so its ids too: hers were her replay's, the
+// list under them his (OUT OF SYNC at the first compare, g_held, and no resync carried it back). What she knows and tells stays hers:
+// what she got apart is still told till the group has it.
+void ItemsJoinTake(const unsigned char *data, std::size_t size) {
+    TakeLists(data, size);
+}
+
 bool ItemsReceive(int from, const void *data, int size) {
     ItemMsg msg;
 

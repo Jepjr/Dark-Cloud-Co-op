@@ -46,7 +46,7 @@ static std::uint32_t HeldSum(int) {
     }
     return sum;
 }
-COOP_SHARED_SUM(g_held, HeldSum);
+COOP_SHARED_SUM(g_held, HeldSum, carried); // (coop-arrivaldesync: plain values, ids and sums: a resync carries them, or a split stays split: 17 resyncs in a row)
 
 struct Staged { // a command's words, as they come
     std::int32_t  list, rev, gone, got;

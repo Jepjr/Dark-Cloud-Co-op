@@ -3,6 +3,7 @@
 #include "coop/netplay_internal.hpp"
 #include "coop/coop_state.hpp"
 #include "coop/coop_duntest.hpp" // coop-duntestonce
+#include "coop/coop_items.hpp"   // coop-arrivaldesync: ItemsJoinTake
 
 namespace netplay_internal {
 
@@ -937,11 +938,16 @@ void EnterLockstep(std::int64_t join) {
             CoopTownGeoramaPlotFromSave(MapNo, plot);
         }
         CoopWorldsGeoramaAfterStateSet(); // coop-staleaudit: and every other copy held of a town (the board's), requests too
+        if (std::vector<unsigned char> items; !g_catch.join_items.empty() && SnapshotUnpack(g_catch.join_items, items)) { // coop-arrivaldesync: the list's ids with it (CatchBlob)
+            coop::ItemsJoinTake(items.data(), items.size());
+            std::fprintf(stderr, "catchup: the host's ids of the party's lists at tick %lld taken with its town\n", (long long) join);
+        }
 
         std::fprintf(stderr, "catchup: the host's save at tick %lld taken (town %d's Georama, %zu bytes differed)\n", (long long) join, MapNo, differed);
     }
 
     g_catch.join_save.clear();
+    g_catch.join_items.clear();
     g_catch.join_town = -1;
 
     // coop-catchuprace (train 53's cold red, in sync only; w-world-merge-catchup-latemid): a change of hers the host took on

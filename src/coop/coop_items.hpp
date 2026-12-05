@@ -16,6 +16,7 @@ void ItemsApart();                          // this copy goes apart from its gro
 void ItemsLoaded();                         // player 1 loaded a save: another world
 std::vector<unsigned char> ItemsBytes(); // with the load a joining player starts from
 void ItemsTake(const unsigned char *data, std::size_t size);
+void ItemsJoinTake(const unsigned char *data, std::size_t size); // a catch-up's J: the host's ids with its town's list; what this copy knows kept
 bool ItemsReceive(int from, const void *data, int size);
 
 } // namespace coop

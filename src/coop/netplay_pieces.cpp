@@ -3,6 +3,7 @@
 #include "coop/netplay_internal.hpp"
 #include "coop/coop_state.hpp" // R2: COOP_LOCAL
 #include "coop/coop_worlds.hpp" // boxclock: CoopWorldsDeltaPastStateSet
+#include "coop/coop_items.hpp"  // coop-arrivaldesync: ItemsBytes
 
 namespace {
 
@@ -157,6 +158,17 @@ void CatchBlob(std::int64_t from, std::int64_t to, bool checkpoint, std::int64_t
     if (with_save) {
         out.insert(out.end(), (const unsigned char *) town, (const unsigned char *) town + sizeof *town);
     }
+    // coop-arrivaldesync (v0.3 landing, test_arrivals his_arrival_before_her_hello: OUT OF SYNC at tick 120, every resync after it): the
+    // town's list of buildings has its ids in the party's lists (coop_items.cpp g_held, coop-itemloss2), so they go with it, as he has
+    // them at J. DC_NETPLAY_MUTATE=join_items_left (twin): none, her replay's ids under his list, as before.
+    // (packed, the state set's LZ: 22 KB of mostly empty places, a few hundred bytes on the wire)
+    std::vector<unsigned char> items;
+
+    if (with_save && !NetplayMutated("join_items_left")) {
+        SnapshotPack(coop::ItemsBytes(), items);
+    }
+    put((std::uint32_t) items.size(), 4);
+    out.insert(out.end(), items.begin(), items.end());
 
     // coop-joinlobby: the last blob of a join from the host: the joiner's pick (its card's, LateJoin): its member and its
     // profile's bag, which both copies give at J (EnterLockstep). Not a merge by her state (her copy sends then).
@@ -1031,6 +1043,8 @@ void CatchTake() {
     const std::uint32_t        save_town = read.word("town");
     const std::uint32_t        save_bytes = read.word("town's length");
     const unsigned char *const save = read.bytes(save_bytes, "town's length");
+    const std::uint32_t        items_bytes = read.word("ids' length");
+    const unsigned char *const items = read.bytes(items_bytes, "ids' length");
     const std::uint32_t        pick_member = read.word("pick");
     char                       pick_name[17] = {};
 
@@ -1112,6 +1126,7 @@ void CatchTake() {
     if (save_bytes > 0) {
         g_catch.join_save.assign(save, save + save_bytes);
     }
+    g_catch.join_items.assign(items, items + (items != nullptr ? items_bytes : 0));
 
     // coop-joinlobby: the joiner's pick, with the last blob (EnterLockstep gives it).
     g_catch.pick_name = pick_name;

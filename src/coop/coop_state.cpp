@@ -376,7 +376,9 @@ void RawTake(std::vector<unsigned char> &packed_out) {
     std::vector<unsigned char> out; // (wr-rawarena: packed onto packed_out below: a resync's raw blocks are mostly zeros)
 
     for (const Block *b : Blocks()) {
-        if (!RawSummed(b) || (b->sum_raw != nullptr && (!b->carry_bytes || coop::Mutated("sum_blocks_kept"))) || b->size == 0) {
+        // (coop-arrivaldesync: DC_COOP_MUTATE=not_carried=<block> (a twin): that carried block left out, as before it was carried)
+        if (!RawSummed(b) || (b->sum_raw != nullptr && (!b->carry_bytes || coop::Mutated("sum_blocks_kept") || coop::Mutated((std::string("not_carried=") + b->name).c_str()))) ||
+            b->size == 0) {
             continue;
         }
         char                name[48] = {};

@@ -1307,6 +1307,7 @@ struct Catch {
     std::int64_t                          sent_to = 0;
     std::size_t                           deltas_sent = 0; // player 2's changes from apart the blobs so far carried
     std::vector<unsigned char>            join_save;       // the joiner: the host's town Georama at J, from the last blob
+    std::vector<unsigned char>            join_items;      // the joiner: the ids of the host's lists at J, with join_save (coop-arrivaldesync)
     int                                   join_town = -1;  // ... and its town
     // coop-joinlobby: the joiner's pick (member, profile, its bag), carried by the last blob; both copies give it at J
     bool                                  pick_set = false;
