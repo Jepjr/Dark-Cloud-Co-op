@@ -1167,6 +1167,10 @@ struct Solo {
     bool                       left = false; // replay: this copy left for the recording's checkpoint
     bool                       replay = false;
     bool                       replay_done = false;
+    // coop-swapmove (Jep's v0.3 playtest 12-05: "P2 is able to move around with both halves of the waiting to swap prompt"): a taker's replay
+    // spent at its lockstep's J. Its due and replay stay set past it (only a new checkpoint, Solo{}, clears them), so "a replay due" read on
+    // and on: apart later, the copy's own questions never held its player, nor its clock. (The host's replay is cleared there whole.)
+    bool                       spent = false;
     std::vector<unsigned char> checkpoint;
     std::vector<InputPadState> pads;  // two a tick, from the checkpoint's tick on
     // coop-six wave 4 (4g): a star join's recording, the rest of the group's lanes: players 3 to 6, four a tick beside pads (empty: none, a

@@ -85,6 +85,11 @@ bool Verify() {
     return on;
 }
 
+// coop-townhitch: the slowest SplitLog write since the window's last split-hp line, in microseconds (its log is a file the owner
+// and player 1's copy share, written on the window's own thread)
+std::atomic<std::int64_t> g_log_write_worst_us{0};
+COOP_LOCAL(g_log_write_worst_us, "this copy's split-screen log timing (a measurement, never game state)");
+
 // One line in one write: the owner and player 1's copy share a log (a line written in pieces by one met the other's midway).
 void SplitLog(const char *format, ...) {
     char    line[1024];
@@ -93,8 +98,13 @@ void SplitLog(const char *format, ...) {
     const int n = std::vsnprintf(line, sizeof line, format, args);
     va_end(args);
     if (n > 0) {
+        const std::int64_t start = NowNs();
         std::fwrite(line, 1, std::min<std::size_t>(static_cast<std::size_t>(n), sizeof line - 1), stderr);
         std::fflush(stderr);
+        const std::int64_t us = (NowNs() - start) / 1000;
+        std::int64_t       was = g_log_write_worst_us.load(std::memory_order_relaxed);
+        while (us > was && !g_log_write_worst_us.compare_exchange_weak(was, us, std::memory_order_relaxed)) {
+        }
     }
 }
 
@@ -2927,7 +2937,13 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
         std::vector<double>       render_sum, render_max, readback_sum, readback_max, copy_sum; // (each new frame's, as its copy timed it)
         std::vector<double>       latency_sum, latency_max; // (each new frame: from its request to its arrival here, ms)
         std::vector<int>          late;                     // (and how many came more than a display period after their request)
+        std::array<double, 4>     worst_parts{};            // (coop-townhitch: the worst interval's frame: compose, present, trace, after)
     } pw;
+    // coop-townhitch (Jep's v0.3 split playtest 12-05: 50-210 ms freezes in town, both panes at once, landing in the compose, the present
+    // or after it): each frame's parts, so the second's worst interval says where its time went. The trace: the per-frame split-hf line
+    // and its windows' walk; after: from there to the next frame's start (the end checks and the pace's wait for the views' answers).
+    std::array<double, 4> last_parts{};
+    std::int64_t          after_trace_ns = 0;
     std::vector<std::array<std::int64_t, 64>> requested(kSplitMaxViews); // (each pane's requests' issue times, by their seq's low bits)
     std::vector<std::uint32_t>                requests(kSplitMaxViews, 0);
     for (;;) {
@@ -2949,7 +2965,11 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
             pw.start_ns = loop_ns;
         }
         if (pw.last_ns != 0) {
-            pw.worst_ms = std::max(pw.worst_ms, static_cast<double>(loop_ns - pw.last_ns) / 1e6);
+            last_parts[3] = after_trace_ns != 0 ? static_cast<double>(loop_ns - after_trace_ns) / 1e6 : 0.0;
+            if (const double interval = static_cast<double>(loop_ns - pw.last_ns) / 1e6; interval > pw.worst_ms) {
+                pw.worst_ms = interval;
+                pw.worst_parts = last_parts;
+            }
         }
         pw.last_ns = loop_ns;
         pw.frames++;
@@ -3541,6 +3561,7 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
         {
             const double compose_ms = static_cast<double>(present_ns - loop_ns) / 1e6;
             const double present_ms = static_cast<double>(NowNs() - present_ns) / 1e6;
+            last_parts[0] = compose_ms, last_parts[1] = present_ms;
             pw.compose_sum += compose_ms;
             pw.compose_max = std::max(pw.compose_max, compose_ms);
             pw.present_sum += present_ms;
@@ -3565,9 +3586,11 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
                 const long long unix_ms = static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(
                                                                      std::chrono::system_clock::now().time_since_epoch())
                                                                      .count());
-                std::snprintf(said, sizeof said, "split-hp: at %lld, %.2f s: %.1f frames/s, worst interval %.1f ms; compose %.2f ms (worst %.2f), present %.2f ms (worst %.2f)%s\n",
+                std::snprintf(said, sizeof said, "split-hp: at %lld, %.2f s: %.1f frames/s, worst interval %.1f ms; compose %.2f ms (worst %.2f), present %.2f ms (worst %.2f)%s"
+                                                 " | the worst interval: compose %.1f, present %.1f, trace %.1f, after %.1f ms; slowest log write %.1f ms\n",
                               unix_ms, seconds, pw.frames / seconds, pw.worst_ms, pw.compose_sum / pw.frames, pw.compose_max, pw.present_sum / pw.frames,
-                              pw.present_max, panes_said.c_str());
+                              pw.present_max, panes_said.c_str(), pw.worst_parts[0], pw.worst_parts[1], pw.worst_parts[2], pw.worst_parts[3],
+                              static_cast<double>(g_log_write_worst_us.exchange(0)) / 1e3);
                 SplitLog("%s", said);
                 // (and into the perf log's folder, DC_PERF_LOG, beside the copies' own: the measurement's table reads it there)
                 COOP_LOCAL_FN(log) static std::FILE *file = [] {
@@ -3598,9 +3621,12 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
                 intent++;
             }
         }
+        const std::int64_t trace_ns = NowNs();
         if (frame_trace) SplitLog("split-hf: f %llu ct %lld pos %.4f presented %d shown %d windows %d real %d alive %d\n",
                      static_cast<unsigned long long>(frames), static_cast<long long>(clock_tick), position, presented ? 1 : 0,
                      shown ? 1 : 0, intent, RealWindowsShown(pids), alive);
+        after_trace_ns = NowNs();
+        last_parts[2] = static_cast<double>(after_trace_ns - trace_ns) / 1e6;
         if (presented && (Verify() || Env("DC_SPLIT_DUMP") != nullptr)) {
             std::vector<std::uint8_t> rgba;
             std::uint32_t             w = 0;

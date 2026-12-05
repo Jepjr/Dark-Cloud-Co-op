@@ -716,6 +716,9 @@ void EnterLockstep(std::int64_t join) {
     // (g_catch.join_merge). DC_NETPLAY_MUTATE=join_skip_own (twin): each copy by its own, as before.
     const bool merge = NetplayMutated("join_skip_own") ? CoopWorldsPairApart() : g_catch.join_merge;
     g_link.joined_at = merge || g_link.joined_at == join ? join : -1; // (the host-less group's J kept: H5)
+    // coop-swapmove: a replay this copy took is spent from J (the predicates below read a due replay as one still to come).
+    // DC_NETPLAY_MUTATE=replay_spent_kept (twin): never marked, a taker's replay due for good, as before.
+    g_solo.spent = g_solo.replay && !NetplayMutated("replay_spent_kept");
     std::fprintf(stderr, "netplay: the lockstep from tick %lld %s (the sender's word %d, this copy apart %d)\n", (long long) join,
                  merge ? "ends in a worlds merge: J and J+1 not compared" : "compares from J", g_catch.join_merge ? 1 : 0, CoopWorldsPairApart() ? 1 : 0);
     // WS5: his dozen lines here to the merge go out as one write, two ticks on: a test copy's log file beside a full PC costs
@@ -2288,7 +2291,7 @@ bool NetplayReplaying() {
 // swapfix2: a checkpoint taken (or a replay due), its place's tick 0 not yet: the place's first frames, which every copy that takes the
 // checkpoint steps from it alike, before a recording or a replay has a tick to carry anything on
 bool NetplayCatchupBeforeTick0() {
-    return g_solo.due && !g_solo.on;
+    return g_solo.due && !g_solo.on && !g_solo.spent; // (coop-swapmove: a spent replay's due is none)
 }
 
 bool NetplayCatchupTicks() {
@@ -2301,7 +2304,7 @@ bool NetplayCatchupTicks() {
 // before a replay's tick 0 and in the lockstep from J till the merge places, no copy's own question is everyone's: none; else this copy's own.
 bool NetplayQuestionHolds(bool own) {
     if (!g_solo.on) {
-        return own && !(g_solo.due && g_solo.replay) && !(g_link.up && NetplayStepsAlike());
+        return own && !(g_solo.due && g_solo.replay && !g_solo.spent) && !(g_link.up && NetplayStepsAlike()); // (coop-swapmove: a spent replay is none)
     }
     const std::int64_t at = g_link.tick - 1; // (the tick this step's pads are of)
 

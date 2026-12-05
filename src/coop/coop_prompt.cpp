@@ -2338,7 +2338,11 @@ int MenuCharaChangeTaken(int wanted) {
     // (Jep 11-24, same rules for everyone): his of any other player's member (2-6), not player 2's alone: a member players 3-6 held was
     // asked from his local menu on his copy alone (AskSwap below), the question open on one copy. DC_COOP_MUTATE=pick_seat_holder_here
     // (twin): asked here, as before. (coop-onepath S5: the holder by the members' word, TradeHolder, player 2 as any other.)
-    const int  holder = wanted != player ? TradeHolder(wanted, 0) : -1;
+    // coop-swapmove (Jep 12-05, debug mode on, apart: "P2 is unable to swap to any of the characters that are unlocked in debug mode"): the
+    // holder is any player but the page's own (GamePlayerIndex), as MembersOtherHold reads. Apart on her copy she is the game's player and
+    // slot 1 her own hidden record, which retail's Cross had already made the wanted member: her pick was asked of herself as a trade
+    // across zones and refused. DC_COOP_MUTATE=lent_apart_asked (twin): any player but index 0, as before.
+    const int  holder = wanted != player ? TradeHolder(wanted, Mutated("lent_apart_asked") ? 0 : GamePlayerIndex()) : -1;
     const bool other_holds = holder >= 1 && !(holder >= 2 && Mutated("pick_seat_holder_here"));
 
     if (other_holds && FullMenuLocalPick(coop::kHost, wanted)) {
