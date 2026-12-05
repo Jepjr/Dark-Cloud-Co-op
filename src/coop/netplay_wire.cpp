@@ -468,7 +468,9 @@ bool FrameFits(std::uint32_t frame, coop::MaybePlayer from) {
         return frame != kNone;
     }
     if ((std::int64_t) frame >= g_link.tick + kRing) { // (a late copy of an old pad is dropped without a word; none comes from that far ahead)
-        coop::WireRefused("a pad", sizeof(Entry), "ticks ahead", (std::int64_t) frame - g_link.tick);
+        if (!HostHasBehind()) { // (coop-holdwake: a copy that stood 8.5 s reads them as it wakes; the host's hold brings it those ticks)
+            coop::WireRefused("a pad", sizeof(Entry), "ticks ahead", (std::int64_t) frame - g_link.tick);
+        }
         return false;
     }
     return (std::int64_t) frame + kRing / 2 >= g_link.tick;
@@ -757,6 +759,7 @@ void Send(std::int64_t newest, Packet *kept) {
     QuietSay(packet);
     packet.relay_rtt_ms = (std::uint16_t) std::clamp(StarSlowestRtt(LinkSocketPeer()), 0.0, 65535.0); // coop-six wave 3 (T11)
     SlackSay(packet); // coop-inputdelay2
+    packet.have = HostHave(LinkPeer().player); // coop-holdwake
 
     if (newest < 0) {
         newest = g_link.newest;
@@ -831,6 +834,7 @@ void Send(std::int64_t newest, Packet *kept) {
         packet.echo_hold_ms = echoes ? (std::uint16_t) held : 0;
         QuietSay(packet);
         packet.relay_rtt_ms = (std::uint16_t) std::clamp(StarSlowestRtt(k), 0.0, 65535.0);
+        packet.have = HostHave(LinkPeer().player);
         LinkSend(&packet, sizeof packet);
         if (!LinkPeer().peer_ticking) {
             LinkSend(&g_link.star_hello, sizeof g_link.star_hello);
@@ -844,6 +848,7 @@ void Send(std::int64_t newest, Packet *kept) {
 struct HostLeft {
     std::vector<Packet>                   packets;
     std::uint8_t                          to = 0;
+    std::int64_t                          tick = 0; // the tick he left at
     std::chrono::steady_clock::time_point until{}, last{};
 };
 HostLeft g_host_left;
@@ -860,6 +865,7 @@ void HostLeftKeep(std::uint8_t to) {
         }
     }
     g_host_left.to = to;
+    g_host_left.tick = g_link.tick;
     g_host_left.until = std::chrono::steady_clock::now() + std::chrono::seconds(5);
 }
 
@@ -882,6 +888,7 @@ void HostLeftSend() {
         for (Packet packet : g_host_left.packets) {
             packet.send_ms = (std::uint32_t) std::chrono::duration_cast<std::chrono::milliseconds>(now - g_link.epoch).count();
             packet.echo_ms = kNone; // (no round trip by it)
+            packet.have = HostHave(p) == kNone ? kNone : (std::uint32_t) g_host_left.tick; // (coop-holdwake: he played them all to there)
             LinkSend(&packet, sizeof packet);
         }
     }
@@ -1257,6 +1264,9 @@ void ReceiveTick(const Packet &packet) {
         }
     }
 
+    if (packet.player == 1) {
+        HostHasHeard(packet.have); // coop-holdwake
+    }
     for (const Entry &entry : packet.entries) {
         if (!FrameFits(entry.frame, LinkPeer().player)) {
             continue;

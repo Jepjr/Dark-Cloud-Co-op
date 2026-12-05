@@ -884,6 +884,8 @@ void Keepalive() {
             }
         }
 
+        HoldBeat(); // coop-holdwake
+
         // (coop-dropfreeze: apart, still every 500 ms, as before the linked Busy's pace went to kBusyEveryMs)
         COOP_LOCAL_FN(own) static std::int64_t apart_said = 0;
 
@@ -2989,7 +2991,9 @@ void NetplayTick() {
                 hold_play = 3;
                 break;
             }
-            if (PadsHave(tick) && SeatsHave(tick)) { // coop-six wave 2b: and the test seats'; wave 3: every copy's (the star's)
+            const bool ask = HoldWordDue(tick); // coop-holdwake: a copy that stood hears first whether it was held
+
+            if (!ask && PadsHave(tick) && SeatsHave(tick)) { // coop-six wave 2b: and the test seats'; wave 3: every copy's (the star's)
                 if (TestStallOnPress(tick)) {
                     Receive(); // (what the other copies said while this one stalled)
                 }

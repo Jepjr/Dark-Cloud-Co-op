@@ -449,6 +449,7 @@ struct Packet {
     // pads for frame S + delay come in time while its delay is at least that.
     std::uint32_t send_tick;
     std::int8_t   trip[coop::kMaxPlayers];
+    std::uint32_t have; // coop-holdwake: the host's, to each joiner: the frame up to which it has that player's pads (kNone: held; a joiner's)
     Entry         entries[kResend];
 };
 void SlackReset();              // (below: a link's start and end)
@@ -2495,6 +2496,11 @@ bool HeldNoTrips();
 bool HoldsAny();
 void HoldReset();
 bool HostHolds(coop::MaybePlayer player, std::int64_t tick);
+std::uint32_t HostHave(coop::MaybePlayer player);
+void HoldBeat();
+void HostHasHeard(std::uint32_t have);
+bool HostHasBehind();
+bool HoldWordDue(std::int64_t tick);
 InputPadState HoldPadOf(const Entry &entry);
 void HoldRecordPlayed(std::int64_t tick, std::uint8_t copies, const NetCommand *commands);
 bool HoldsTick(std::int64_t tick);

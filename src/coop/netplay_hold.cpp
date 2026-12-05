@@ -999,6 +999,123 @@ bool HostHolds(coop::MaybePlayer player, std::int64_t tick) {
 
     return h.on && tick >= h.from && (h.release < 0 || tick < h.release);
 }
+
+// coop-holdwake (12-04, the whole list: a copy frozen 3 or 8 s, and one that lost the host's packets for 8 s, dropped the link as they came back): the
+// host tells a held copy of its hold only once it speaks again, and that copy has the host's pads of the hold's first ticks already. It played 1 to 4
+// of them with its own pads before the word came and could not play the hold. Only the rings' luck hid it: at 128 ticks a long freeze's later pads took
+// the slots of the first ones.
+// One rule now: the host holds a player from the first tick whose pad it lacks, and only after kHoldAfterMs without it. So each of the host's tick
+// packets says up to which frame it has that player's pads (Packet::have; kNone while it is held), and a copy that has not heard that number grow for
+// kHaveStaleMs plays no tick past it till the host has a pad read since: a hold's word comes instead, or the pad's. A load, this copy's or the host's,
+// is no such gap (its keepalive speaks). DC_NETPLAY_MUTATE=hold_word_unasked (twin): it plays on at once, as before.
+constexpr int kHaveStaleMs = 400; // (kHoldAfterMs less the way there and back)
+static std::atomic<std::int64_t> g_beat_ms{0};  // the keepalive thread last ran
+static std::atomic<std::int64_t> g_stood_ms{0}; // it ran again after a stand: the whole copy had stopped
+COOP_LOCAL(g_beat_ms, "this copy's threads and locks");
+COOP_LOCAL(g_stood_ms, "this copy's threads and locks");
+
+struct HostHas {
+    std::uint32_t session = 0;
+    std::int64_t  tick = -1, pass_ms = 0; // this copy's last look in a wait
+    std::int64_t  have = -1, grew_ms = 0; // the host's word, and when it last grew
+    std::int64_t  need = -1;              // after a gap: the frame it must reach
+};
+static HostHas g_host_has;
+COOP_LOCAL(g_host_has, "this copy's link: the host's seat holds and their trips (lockstep machinery)");
+
+// The host: the newest frame up to which it has every pad of player's, from its tick on (kNone: that player is held).
+std::uint32_t HostHave(coop::MaybePlayer player) {
+    if (!g_link.player.host() || !player.joiner()) {
+        return kNone;
+    }
+    const SeatHold &h = g_holds[player.get().slot()];
+
+    if (h.on && (h.release < 0 || g_link.tick < h.release)) {
+        return kNone;
+    }
+    const std::int64_t from = std::max<std::int64_t>({0, g_link.tick, g_link.live_from[player.get().slot()]});
+    std::int64_t       frame = from;
+
+    while (frame < from + kRing && PadSlot(player.get(), frame).frame == frame) {
+        frame++;
+    }
+    return frame > 0 ? (std::uint32_t) (frame - 1) : kNone;
+}
+
+// The keepalive thread, each time round.
+void HoldBeat() {
+    const std::int64_t now = NowMs();
+
+    if (now < g_test_frozen_until_ms.load()) {
+        return; // (a test's whole freeze)
+    }
+    const std::int64_t before = g_beat_ms.exchange(now);
+
+    if (before != 0 && now - before > kHaveStaleMs) {
+        g_stood_ms = now;
+    }
+}
+
+// A gap in the host's word: a load's forgiven, else the host must have a pad this copy has yet to read.
+static void HostHasGap(std::int64_t now) {
+    HostHas &has = g_host_has;
+
+    if (now - has.grew_ms <= kHaveStaleMs || has.need >= 0) {
+        return;
+    }
+    const bool away = now - has.pass_ms > kHaveStaleMs;
+    const bool stood = away && (now - g_beat_ms > kHaveStaleMs || g_stood_ms >= has.pass_ms);
+
+    if (!stood && (away || PeerLoading())) {
+        has.grew_ms = now;
+        return;
+    }
+    has.need = g_link.newest + 1;
+    std::fprintf(stderr, "netplay: the host's word of this copy's pads (up to %lld) is %lld ms old: no tick past them till it has frame %lld [link tick %lld]\n",
+                 (long long) has.have, (long long) (now - has.grew_ms), (long long) has.need, (long long) g_link.tick);
+}
+
+// The host's tick packet came: it has this copy's pads up to have.
+void HostHasHeard(std::uint32_t have) {
+    HostHas &has = g_host_has;
+
+    if (has.session != g_link.session || g_held.in || g_catch.active) {
+        return;
+    }
+    const std::int64_t now = NowMs();
+
+    HostHasGap(now);
+    if (have == kNone || (std::int64_t) have <= has.have) {
+        return;
+    }
+    has.have = have;
+    has.grew_ms = now;
+    if (has.have >= has.need) {
+        has.need = -1;
+    }
+}
+
+// Whether this copy is behind for a reason it knows: after a gap, or not at its first own tick yet. Pads from far ahead are then the others' playing on.
+bool HostHasBehind() {
+    return !g_link.player.host() && (g_host_has.need >= 0 || g_link.tick < g_link.live_from[g_link.player.get().slot()]);
+}
+
+// A joiner in the host's lockstep, each pass of its wait for tick: whether it must hear from the host before it plays it.
+bool HoldWordDue(std::int64_t tick) {
+    HostHas           &has = g_host_has;
+    const std::int64_t now = NowMs();
+
+    if (has.session != g_link.session || (tick != has.tick && tick != has.tick + 1) || g_link.player.host() ||
+        (CopiesAt(tick) & CopyBit(coop::kHost)) == 0 || tick < g_link.live_from[g_link.player.get().slot()] || LinkPeer().peer_left ||
+        NetplayMutated("hold_word_unasked")) {
+        has = HostHas{g_link.session, tick, now, -1, now, -1};
+        return false;
+    }
+    HostHasGap(now);
+    has.tick = tick;
+    has.pass_ms = now;
+    return has.need >= 0 && has.have < tick;
+}
 namespace netplay_internal {
 
 // The host: a held player's own pads for its held ticks are not the lockstep's (they came late, or never); left out before they
