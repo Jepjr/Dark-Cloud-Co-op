@@ -5400,6 +5400,12 @@ static void CameraSwitchCut(const CCameraFollow *drawn) {
 // two. One rule for every scene, every player's (town, room, floor): a view that moves abruptly while its camera already stands
 // where it is going is a cut; one still on its way there (a glide) is not. CoopSceneCamera names the drawn view's scene camera;
 // CoopSceneViewCut is asked once a drawn frame. DC_COOP_MUTATE=scene_cut_blend (twin): left to the renderer's distance test.
+// coop-townlook (Jep 12-05: "entering first person in town shows one frame of the back of the head up close", and the same frame at a
+// talk's end): a switch of the view's source (source: the town's or room's mode, a player's first-person view, the floor's drawn camera)
+// is a cut the game makes too. Retail's R2 in town draws its eye camera posed at the follow camera's spot on the press's tick and puts it
+// at the head (70 nearer) the tick after; a talk's end puts the follow camera back. Both are under the renderer's 200 units, so it drew
+// frames between (upstream's CheckCameraCut: single player too). One rule for every view: an abrupt move on the switch's draw or the
+// two after (retail's eye camera lands there a draw or two after the press) is a cut. DC_COOP_MUTATE=view_switch_blend (twin): left to the renderer's distance test, as before.
 static const CCamera *g_scene_camera = nullptr;
 COOP_LOCAL(g_scene_camera, "this copy's drawing: the scene camera of the frame being drawn (presentation)");
 
@@ -5414,15 +5420,18 @@ static void FloorSceneCut(const CCameraFollow *drawn) {
     if (drawn == g_view_scene || (BtEventMode != 0 && drawn == EdEventInfo.camera)) { // (another copy's, watched; this copy's)
         CoopSceneCamera(drawn);
     }
-    CoopSceneViewCut(drawn->pos, look);
+    // (coop-townlook: the drawn camera and the first-person views, his and the body's in view)
+    CoopSceneViewCut(drawn->pos, look, (unsigned) (reinterpret_cast<std::uintptr_t>(drawn) >> 4) ^ (CoopEyePlay() ? 0x40000000u : 0u) ^ (PartnerFirstPerson() ? 0x20000000u : 0u));
 }
 
-void CoopSceneViewCut(const float *eye, const float *dir) {
+void CoopSceneViewCut(const float *eye, const float *dir, unsigned source) {
     constexpr float kMoved = 8.0f;   // units a tick
     constexpr float kTurned = 8.0f;  // degrees a tick
     constexpr float kAbrupt = 4.0f;  // times the tick before's
     static float    last_eye[3] = {}, last_dir[3] = {}, last_moved = 0.0f, last_turned = 0.0f;
     static bool     have = false, was_scene = false;
+    static unsigned last_source = 0;
+    static int      since_switch = 3; // (draws since the view's source last changed: its tick and the two after count, coop-townlook)
     const CCamera  *camera = std::exchange(g_scene_camera, nullptr);
     const auto      dist = [](const float *a, const float *b) { return std::hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]); };
     const float     length = std::max(std::hypot(dir[0], dir[1], dir[2]), 1.0e-6f);
@@ -5432,8 +5441,11 @@ void CoopSceneViewCut(const float *eye, const float *dir) {
 
     std::copy(eye, eye + 3, last_eye);
     std::copy(way, way + 3, last_dir);
+    since_switch = have && source != last_source ? 0 : std::min(since_switch + 1, 3);
+    last_source = source;
     have = true;
-    if ((camera != nullptr || was_scene) && ((moved > kMoved && moved > kAbrupt * last_moved) || (turned > kTurned && turned > kAbrupt * last_turned))) {
+    const bool switched = since_switch <= 2 && !CoopMutate("view_switch_blend");
+    if ((camera != nullptr || was_scene || switched) && ((moved > kMoved && moved > kAbrupt * last_moved) || (turned > kTurned && turned > kAbrupt * last_turned))) {
         const bool glide = camera != nullptr && (dist(camera->next_pos, camera->pos) > std::max(0.5f * moved, 1.0f) ||
                                                  dist(camera->next_ref, camera->ref) > std::max(0.5f * turned / 57.29578f * dist(camera->ref, camera->pos), 1.0f));
 

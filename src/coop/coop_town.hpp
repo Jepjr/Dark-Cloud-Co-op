@@ -532,6 +532,7 @@ bool CoopTownCaveCross(int player, bool open);
 // her Cross at the shut cave door shown as her own note (no game event), true when it took the Cross.
 bool CoopTownHerPadFree();
 bool CoopTownWalkerPadFree(int player);     // coop-sixlintdown: players 2-6
+bool CoopTownWalkerLooks(int player);       // coop-townlook: the walker (2-6) is in its first-person look outdoors (its acts wait)
 bool CoopTownWalkerRoomEventOn(int player); // coop-sixlintdown: players 2-6
 bool CoopTownHerCaveDoorShut(int player);
 int  CoopTownPartnerMember(); // coop-uinotice: the member pad 2 plays in town

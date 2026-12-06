@@ -185,6 +185,12 @@ struct Town {
     // coop-soakfix3: its stand waits for the town event's end (kSpawnAfterEvent; every copy alike). R3 S7b: the walker's own (it was
     // g_stand_after_event, player 2's: only her merge's stand sets it yet, PlaceAfterLoad's `hers`)
     bool           stand_after_event = false;
+    // coop-townlook (Jep 12-05: "P2 can't enter first person in town"): retail's first-person look (EdMoveChara's viewMode, its R2), every
+    // walker's own: on, its R2 down last step (the press's edge), and its eye's angles (viewAngleH/V); stepped on every copy from its pad
+    int            view = 0;
+    bool           view_r2 = false;
+    float          view_h = 0.0f;
+    float          view_v = 0.0f;
 };
 
 // coop-six wave 5 (N1): a town walker per body slot (as g_bodies), CurTown() the one of the body in scope: slot 1 (her town body) outside
@@ -1596,6 +1602,7 @@ struct TownCam {
     bool           indoor = false; // coop-herexit2: made in a room (IndoorCamInit, or her merge's room camera)
     float          swing = 0.0f;   // coop-housecam: what is left of her turn round from a wall (radians)
     int            behind = 0;     // coop-herswing: her Circle's swing round behind her, steps left (EdMoveChara's rot_count, hers)
+    CCameraFollow *eye = nullptr;  // coop-townlook: its first-person view's camera (retail's ViewCamera), its own copy's draw only
 };
 
 // coop-six5 F0b: a town camera per body slot (players 3-6 walk relative to their own camera, as she does to hers: it steps on every copy
@@ -10657,6 +10664,57 @@ static void HeldBodyLoad(int player) {
 // one town walk for players 2-6, in the walker's own BodyScope: its member's body loaded, its side of a door, its pad and holds, its ring,
 // its camera, the test hooks, its move. Player 2's own prologue (PartnerStep) says whether her walk is due; what stays hers is by the game's
 // ports (her pad, steer and camera are the second port's, couch too) or marked (her room's stand and counts, g_indoor's: the indoor fold's).
+// coop-townlook (Jep 12-05: "P2 can't enter first person in town"; root 1: players 2-6 walk by this copy of EdMoveChara, which had no
+// first-person look): retail's look outdoors, for the walker in scope, as EdMoveChara runs Toan's. Its R2's press (PadDown(2), not while
+// fishing) turns it on, the eye the way the body faces (InitEyeCamera), or off; while on, its left stick turns the eye (EyeCamera: 0.02 a
+// tick, up to 0.65 and down to -1) and the body stands (EdMoveChara walks it only out of the view outdoors); its Cross starts nothing
+// (CoopTownWalkerLooks: retail's acts outdoors wait for viewMode 0). Its pad is the agreed one, so every copy steps it alike; its own copy
+// draws from its eye (OwnTownView) and leaves its body out (DrawTownBody), as retail's view hides Toan on his screen. Indoors none yet (the
+// room's view walks: its own row). held: its menu, pause or Georama has its pad (no press, no turn). DC_COOP_MUTATE=town_look_host_only
+// (twin): no look for players 2-6, as before.
+static void TownLookStep(int player, const InputPadState &pad, bool held, bool indoors) {
+    TownWalker &me = CurTown();
+    const bool r2 = (pad.buttons & kInputR2) != 0;
+    const bool pressed = r2 && !me.view_r2;
+
+    me.view_r2 = r2;
+    if (indoors || me.body == nullptr || me.body->frame == nullptr || Mutated("town_look_host_only")) {
+        me.view = 0;
+        return;
+    }
+    if (pressed && !held && !CoopFishingOn(player - 1)) {
+        me.view = me.view == 0 ? 1 : 0;
+        if (me.view != 0) {
+            float facing[4] = {};
+
+            me.body->frame->GetRotation(facing);
+            me.view_h = facing[1];
+            me.view_v = 0.0f;
+        }
+        std::fprintf(stderr, "coop-town: player %d's first-person look %s at link tick %lld, heading %.3f\n", player, me.view != 0 ? "on" : "off",
+                     (long long) NetplayLinkTick(), me.view_h);
+    }
+    if (me.view == 0 || held) {
+        return;
+    }
+    constexpr float kTurnRate = 0.02f;
+    constexpr float kPi = 3.14159265f;
+    const float     stick_x = Stick(pad.left_x);
+    const float     stick_y = -Stick(pad.left_y);
+
+    if (stick_x != 0.0f) {
+        me.view_h -= stick_x * kTurnRate;
+        me.view_h += me.view_h < -kPi ? 2.0f * kPi : me.view_h > kPi ? -2.0f * kPi : 0.0f;
+    }
+    if ((stick_y > 0.0f && me.view_v < 0.65f) || (stick_y < 0.0f && me.view_v > -1.0f)) {
+        me.view_v += stick_y * kTurnRate;
+    }
+}
+
+bool CoopTownWalkerLooks(int player) {
+    return player >= 2 && player <= coop::kMaxPlayers && g_towns[player - 1].view != 0 && EdInteriorFlag == 0;
+}
+
 static void TownWalkerStep(int player, bool stand) {
     bool room_event = false; // (its own room event: the room's one script engine on its talker's record)
 
@@ -10680,6 +10738,9 @@ static void TownWalkerStep(int player, bool stand) {
         return;
     }
     DropTownBlockForTest(player); // coop-samerules test hook
+    if (CurTown().map != MapNo) {
+        CurTown().view = 0; // coop-townlook: a new town starts out of the look (EdMoveCharaInit)
+    }
     if ((CurTown().loaded != chara || CurTown().map != MapNo || BlockEmptyNow()) && !TownWalkerLoad(player, chara)) {
         return;
     }
@@ -10747,6 +10808,10 @@ static void TownWalkerStep(int player, bool stand) {
     }
     TalkSpotForTest(player); // coop-foldhooks (every walker's)
     PlayerAtForTest(player); // coop-foldhooks (every walker's)
+    TownLookStep(player, pad, held, indoors); // coop-townlook
+    if (CurTown().view != 0) {
+        pad.left_x = pad.left_y = 128; // (its stick looks: the body stands)
+    }
     float lx = Stick(pad.left_x);
     float ly = Stick(pad.left_y);
 
@@ -10763,7 +10828,7 @@ static void TownWalkerStep(int player, bool stand) {
     const float        angle = steer != kInputNoSteer ? (float) steer * (2.0f * 3.14159265f / 65536.0f) : own ? CoopTownPartnerCameraAngle() : 0.0f;
     if (own && indoors) {
         SeatIndoorCam(pad, held); // (its own copy's own room camera: the room's draw is from it, CoopTownView)
-    } else if (own) {
+    } else if (own && CurTown().view == 0) { // (coop-townlook: retail steps its follow camera only out of the look)
         TownCamStep(CameraPadOf(pad, held));
     } else if ((!g_town_cam.ready || g_town_cam.map != MapNo) && !Mutated("fisher_seats_off")) {
         TownCamInit(); // (coop-six5 N7: a camera on every copy for its fishing's step to hold; its own copy's steps it, the others' stand)
@@ -14651,7 +14716,10 @@ static bool DrawTownBody(int slot) {
 
     // coop-inbuild: not on the other side of a door from where it last stepped (a frame between the door and its next step).
     // (coop-scenejoin: nor in his story scene in the room: SceneHolds)
-    if (!CurTown().visible || CurTown().body == nullptr || (!before && (builds || !side || SceneHolds()))) {
+    // coop-townlook: its own screen in its first-person look leaves it out, as retail's leaves Toan out of his (the others' show it)
+    const bool looks = CurTown().view != 0 && EdInteriorFlag == 0 && coop::LinkPlayer() == coop::BodyPlayerNo();
+
+    if (!CurTown().visible || CurTown().body == nullptr || looks || (!before && (builds || !side || SceneHolds()))) {
         if (hers) {
             DoorFadeNote(false, !CurTown().visible ? 1 : CurTown().body == nullptr ? 2 : builds ? 4 : SceneHolds() ? 16 : 8);
         }
@@ -15170,6 +15238,24 @@ void OwnTownView(float (*view)[4], float *eye, bool walking) {
         return;
     }
 
+    // coop-townlook: its first-person look: from its eye, as retail's ViewCamera (EdEyeCamera, given its angles)
+    if (CurTown().view != 0 && EdInteriorFlag == 0 && CurTown().body != nullptr && !time_event) {
+        if (g_town_cam.eye == nullptr) {
+            g_town_cam.eye = new CCameraFollow(60.0f, 20.0f, 0.0f, 4.0f);
+        }
+        const float his_h = EdAGetViewAngleH(), his_v = EdAGetViewAngleV(); // (retail's globals are player 1's: back after)
+
+        EdASetViewAngle(CurTown().view_h, CurTown().view_v);
+        EdEyeCamera(g_town_cam.eye, CurTown().body);
+        EdASetViewAngle(his_h, his_v);
+        g_town_cam.eye->GetCameraMatrix(view);
+        g_town_cam.eye->GetPos(eye);
+        g_town_view.own = true;
+        std::copy(eye, eye + 3, g_town_view.eye);
+        g_town_view.over = eye[1] - CurTown().pos[1];
+        return;
+    }
+
     // Player 2's own camera; DC_COOP_MUTATE=towncam draws Toan's camera moved by the partner's offset
     // instead, the old coupled view (twin).
     if (g_town_cam.ready && !Mutated("towncam") && !time_event) {
@@ -15273,9 +15359,14 @@ void CoopTownView(float (*view)[4], float *eye, bool walking) {
     g_frame_town_mode = ::GameMode;
     g_town_view.own = false;
 
+    unsigned source = 0; // coop-townlook: what the view is drawn from (CoopSceneViewCut: a change is a switch)
     {
         coop::BodyScope own(coop::OwnSlot() > 0 && !Mutated("town_view_partner") ? coop::OwnSlot() : TownSlotOf(TownBesidePlayer())); // (R3 S11 town: else the pair partner's) // (coop-six5 F0b: the view of this copy's own body)
         OwnTownView(view, eye, walking);
+        // (the town's or room's mode: a talk, an event, a door; player 1's look; this copy's own camera or the game's; its own look and talk)
+        source = (unsigned) (EdInteriorFlag != 0 ? 0x100 | g_indoor.mode : ::GameMode) | (EdCheckViewMode() != 0 ? 0x1000u : 0u) | (g_town_view.own ? 0x2000u : 0u) |
+                 (CurTown().view != 0 ? 0x4000u : 0u) |
+                 (coop::OwnPlayer().has() && CoopTalkOn(coop::OwnPlayer().get().slot()) ? 0x8000u : 0u); // (this copy's own player's talk, player 1's too)
     }
     // coop-closetcam: a town's or room's scene drawn from its event camera (CoopEventSlotsView names a parked one's): its cuts are clean ones
     if (const CCamera *scene = EdEventInfo.camera; scene != nullptr && (EdInteriorFlag != 0 ? g_indoor.mode == 4 : ::GameMode == ED_MODE_EVENT) &&
@@ -15283,7 +15374,7 @@ void CoopTownView(float (*view)[4], float *eye, bool walking) {
         CoopSceneCamera(scene);
     }
     const float look[3] = {view[0][2], view[1][2], view[2][2]};
-    CoopSceneViewCut(eye, look);
+    CoopSceneViewCut(eye, look, source);
     // coop-pt1111i test hook (DC_COOP_TEST_EYETRACE=1; Jep's 11-11 playtest item 16, P2's side: "a jump"): every drawn town frame on every
     // copy, its drawn eye and look, the town's mode, which camera the game draws through, and her talk's and the merge's state.
     if (static const bool trace = TestEnvOn("DC_COOP_TEST_EYETRACE"); trace) {
@@ -16226,6 +16317,10 @@ struct TownSync {
         std::int32_t  ground_kind; // its exits (Town::ground_kind, ground_event) and its stand that waits for a town event's end
         std::int32_t  ground_event;
         std::int32_t  stand_after_event;
+        std::int32_t  view;    // coop-townlook: its first-person look, its R2's last step, its eye's angles
+        std::int32_t  view_r2;
+        float         view_h;
+        float         view_v;
         float         yaw;
         sceVu0FVECTOR pos;
         sceVu0FVECTOR velocity;
@@ -16288,6 +16383,10 @@ static void SeatTake(const TownWalker &seat, TownSync::Seat &out) {
     out.ground_kind = seat.ground_kind;
     out.ground_event = seat.ground_event;
     out.stand_after_event = seat.stand_after_event ? 1 : 0;
+    out.view = seat.view;
+    out.view_r2 = seat.view_r2 ? 1 : 0;
+    out.view_h = seat.view_h;
+    out.view_v = seat.view_v;
     std::memcpy(out.ground, seat.ground, sizeof out.ground);
     if (seat.loaded < 0 || seat.body == nullptr || seat.body->frame == nullptr) {
         return;
@@ -16321,6 +16420,10 @@ static void SeatPut(int slot, const TownSync::Seat &in, bool partner) {
         seat.stand_after_event = in.stand_after_event != 0;
         std::memcpy(seat.ground, in.ground, sizeof seat.ground);
     }
+    seat.view = in.view; // coop-townlook
+    seat.view_r2 = in.view_r2 != 0;
+    seat.view_h = in.view_h;
+    seat.view_v = in.view_v;
     // The taker had no body for this player (it had not joined yet on its tick): none here either, so every copy loads it on one tick, as a first
     // load (coop-midjoin: a joiner's own body from before its join kept its own place, where the group's copies placed it beside Toan), and the
     // town's own steps that ask whether it is shown (its walk under his pause or menu) agree.

@@ -11295,6 +11295,10 @@ bool CoopWorldsWalkerMayStart(int player, const void *program, int event_no) {
     if (player < 2 || player > coop::kMaxPlayers || (CoopWorldsQuestionHolds(player - 1) && !Mutated("question_cross_starts"))) {
         return false;
     }
+    // coop-townlook: nor in its first-person look outdoors (retail's acts outdoors wait for viewMode 0: EdMoveChara, MainEditMode's doors)
+    if (CoopTownWalkerLooks(player)) {
+        return false;
+    }
 
     // No program: only whether she may (linked and together), for her doors. coop-doorprompt: not with her picker at the
     // cave door open or closing this tick (its Cross is the picker's: as her door's it took both copies into the cave).

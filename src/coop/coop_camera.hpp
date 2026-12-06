@@ -251,4 +251,4 @@ public:
 
 // coop-closetcam: the drawn view's scene camera (none: no scene's), then asked once a drawn frame: a scene's cut is a clean one.
 void CoopSceneCamera(const CCamera *camera);
-void CoopSceneViewCut(const float *eye, const float *dir);
+void CoopSceneViewCut(const float *eye, const float *dir, unsigned source); // (coop-townlook: source, what the view is drawn from: a change is a switch)
