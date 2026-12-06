@@ -1954,6 +1954,8 @@ extern std::string g_floor_text;
 extern std::string g_floor_at[8];
 extern std::vector<unsigned char> g_save_bytes;
 extern std::vector<unsigned char> g_save_at[8];
+void HoldRegAt(int slot, std::int64_t tick); // coop-desyncreg: the ring's slot takes this check's registry bytes
+void SayRegCost(const char *when);            // coop-desyncreg: the registry bytes held and the sum's time a check
 extern std::string g_monsters_text;
 extern std::string g_hits_text;
 extern std::vector<unsigned char> g_status;

@@ -2742,6 +2742,7 @@ void NetplayTick() {
         g_status_at[slot] = g_status;
         g_floor_at[slot] = g_floor_text;
         g_save_at[slot] = g_save_bytes;
+        HoldRegAt(slot, tick); // coop-desyncreg
         g_link.last_checksum_frame = tick;
         g_link.last_checksum = sum;
         SumLog(tick, sum); // coop-six (tests)
@@ -2770,6 +2771,7 @@ void NetplayTick() {
         g_status_at[slot] = g_status;
         g_floor_at[slot] = g_floor_text;
         g_save_at[slot] = g_save_bytes;
+        HoldRegAt(slot, tick); // coop-desyncreg
         g_link.last_checksum_frame = tick;
         g_link.last_checksum = sum;
         std::fprintf(stderr, "netplay: test: the lockstep's tick %lld checksummed (J+%lld, %08x)\n", (long long) tick, (long long) (tick - g_link.joined_at), sum);
@@ -4971,6 +4973,7 @@ void NetplayStopThreads() {
         if (PartnerLogStop()) {
             say("partner log writer");
         }
+        SayRegCost("at exit"); // coop-desyncreg (its cost a check, for the 3+3 bar)
         if (DesyncFilesStop()) {
             say("desync file writer");
         }

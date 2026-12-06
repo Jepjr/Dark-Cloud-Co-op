@@ -309,14 +309,30 @@ bool SumSkipped(const Block *b) {
 
 } // namespace
 
-std::size_t SumRaw(std::uint32_t &value, std::uint32_t *parts, std::size_t max) {
+// coop-desyncreg: an element a desync's reg file holds (its stride at most 64 KB: a big arena's, summed by its live ranges, is not).
+constexpr std::size_t kHeldMax = 64 * 1024;
+
+std::size_t HeldStride(const Block *b) {
+    const std::size_t stride = b->size / (std::size_t) RawElements(b);
+
+    return stride <= kHeldMax ? stride : 0;
+}
+
+std::size_t SumRaw(std::uint32_t &value, std::uint32_t *parts, std::size_t max, std::vector<unsigned char> *held) {
     std::size_t n = 0;
 
+    if (held != nullptr) {
+        held->clear(); // (its capacity kept: no allocation once the ring is full)
+    }
     for (const Block *b : Blocks()) {
         if (!RawSummed(b) || SumSkipped(b)) {
             continue;
         }
         const unsigned char *bytes = RawValueBytes(b);
+
+        if (held != nullptr && HeldStride(b) != 0) { // (coop-desyncreg: the bytes the sum reads, in the same walk)
+            held->insert(held->end(), bytes, bytes + HeldStride(b) * (std::size_t) RawElements(b));
+        }
 
         for (int k = 0; k < RawElements(b); k++) {
             const std::uint32_t one = RawElementSum(b, k, bytes);
@@ -368,6 +384,46 @@ void SayRawParts(const char *what, long long tick, const std::uint32_t *parts, s
     }
     std::snprintf(head, sizeof head, "%s at tick %lld", what, tick);
     SayEntries(head, entries);
+}
+
+void RawHeldFile(const std::vector<unsigned char> &held, const std::uint32_t *parts, std::size_t count, std::vector<unsigned char> &file) {
+    auto put32 = [&](std::uint32_t v) { file.insert(file.end(), reinterpret_cast<unsigned char *>(&v), reinterpret_cast<unsigned char *>(&v) + sizeof v); };
+    std::size_t   n = 0, at = 0;
+    std::uint32_t entries = 0;
+
+    file.clear();
+    if (held.empty()) {
+        return;
+    }
+    file.reserve(held.size() + 16 + count * 76);
+    file.insert(file.end(), {'D', 'C', 'R', 'E', 'G', '1', 0, 0});
+    put32(0); // (the entries' count, set below)
+    for (const Block *b : Blocks()) {
+        if (!RawSummed(b) || SumSkipped(b)) {
+            continue;
+        }
+        const std::size_t stride = HeldStride(b);
+
+        for (int k = 0; k < RawElements(b) && n < count; k++, n++) {
+            if (stride == 0) {
+                continue;
+            }
+            if (at + stride > held.size()) {
+                break; // (a list unlike the check's: a twin's skip changed between them)
+            }
+            char name[64] = {};
+
+            RawName(name, sizeof name, b, k);
+            file.insert(file.end(), name, name + sizeof name);
+            put32(parts[n]);
+            put32(b->sum_raw != nullptr ? 1u : 0u);
+            put32((std::uint32_t) stride);
+            file.insert(file.end(), held.data() + at, held.data() + at + stride);
+            at += stride;
+            entries++;
+        }
+    }
+    std::memcpy(file.data() + 8, &entries, sizeof entries);
 }
 
 namespace {

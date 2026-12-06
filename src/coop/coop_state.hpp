@@ -119,9 +119,17 @@ void SayRawBytes(long long tick, int player);
 // its sum_raw. Blocks over 64 KB an element without a sum_raw are not read (the eventslots arenas: their live ranges, a later
 // step). Each sum is kept in parts[] (max of them), so an OUT OF SYNC can name the block (SayRawParts); returns how many.
 // DC_COOP_MUTATE=registry_skip_sum=<name> (twin): that block left out of the sum.
-std::size_t SumRaw(std::uint32_t &value, std::uint32_t *parts, std::size_t max);
+// coop-desyncreg (fishdesync, 12-05: a desync's files named the entry whose sum parted, never its bytes, so Jep reran with a test switch):
+// held (not null): every summed entry's value bytes (the bytes its sum reads, padding zeroed; an element over 64 KB, a big arena's, left
+// out) in the walk's order, in the same walk; taken at each check into the checksum's ring, so a desync's reg file (RawHeldFile) has them.
+std::size_t SumRaw(std::uint32_t &value, std::uint32_t *parts, std::size_t max, std::vector<unsigned char> *held = nullptr);
 // The parts SumRaw kept, named ("coop_core.cpp:g_bodies[3]=..."), on one line (both copies say theirs at a desync).
 void SayRawParts(const char *what, long long tick, const std::uint32_t *parts, std::size_t count);
+// coop-desyncreg: one check's held bytes and parts as a desync's reg file (netplay-desync-reg-p<player>-<tick>.bin): "DCREG1\0\0", the
+// entries' count (u32), then each entry: its name (64 bytes, "coop_core.cpp:g_bodies[3]"), its sum (u32), its own-bytes flag (u32: 1 for
+// a block summed by its sum_raw, whose other bytes are each copy's own), its size (u32) and its bytes. debug\qa\netplay\diffreg.py sets
+// two copies' files side by side: the entries whose sums differ, and their differing bytes.
+void RawHeldFile(const std::vector<unsigned char> &held, const std::uint32_t *parts, std::size_t count, std::vector<unsigned char> &file);
 // Test hook (DC_COOP_TEST_REGISTRY_POKE=<name>@<tick>, on one copy): at that tick's checksum this copy alone flips the first byte of
 // that shared raw block (a block summed by its bytes), once, so the compare parts on it alone (test_stateregistry's step 4 case).
 // "<name>@down": at this copy's link going down instead (called with tick -2): the copy's play alone moved the block on, as a

@@ -56,6 +56,51 @@ Parts g_parts_at[8];
 COOP_LOCAL(g_parts_at, "this copy's checksum parts (the desync line's)");
 std::int64_t g_parts_tick[8] = {-1, -1, -1, -1, -1, -1, -1, -1}; // coop-sixdesync: the tick of each g_parts_at (kept past its compare)
 COOP_LOCAL(g_parts_tick, "this copy's checksum parts (the desync line's)");
+// coop-desyncreg (fishdesync, 12-05): the registry's summed entries' bytes as this check held them (SumRaw's held), and each ring
+// slot's (HoldRegAt), so a desync's reg file has every entry's bytes, not its sum alone. DC_NETPLAY_MUTATE=no_reg_dump (twin): none
+// held, no reg file, as before.
+std::vector<unsigned char> g_reg_bytes;
+COOP_LOCAL(g_reg_bytes, "this copy's checksum parts (the desync line's)");
+std::int64_t g_reg_tick = -1; // (the link tick g_reg_bytes is of)
+COOP_LOCAL(g_reg_tick, "this copy's checksum parts (the desync line's)");
+std::vector<unsigned char> g_reg_at[8];
+COOP_LOCAL(g_reg_at, "this copy's checksum parts (the desync line's)");
+struct RegCost {
+    long long checks = 0;
+    double    total_us = 0, max_us = 0;
+    double    steady_us = 0, steady_max_us = 0; // (past the ring's first fill: its buffers' capacity kept, no allocation)
+} g_reg_cost; // (the registry's sum with its hold, a check's time: said at a desync, a copy's 50th check and netplay's exit)
+COOP_LOCAL(g_reg_cost, "this copy's checksum parts (the desync line's)");
+
+// The ring's slot takes this check's held bytes (swapped: no copy, no allocation); none when they are not this tick's.
+void HoldRegAt(int slot, std::int64_t tick) {
+    if (g_reg_tick == tick) {
+        g_reg_at[slot].swap(g_reg_bytes);
+    } else {
+        g_reg_at[slot].clear();
+    }
+    g_reg_bytes.clear();
+    g_reg_tick = -1;
+}
+
+void SayRegCost(const char *when) {
+    std::size_t ring = 0, check = 0;
+
+    if (g_reg_cost.checks == 0) {
+        return;
+    }
+    for (const auto &one : g_reg_at) {
+        ring += one.capacity();
+        check = std::max(check, one.size());
+    }
+    const long long steady = g_reg_cost.checks - 8;
+
+    std::fprintf(stderr, "netplay: registry bytes held (%s): %zu bytes a check, the ring's %zu KB; the registry's sum%s %.1f us a check (max %.1f), "
+                         "past the ring's first fill %.1f us (max %.1f), over %lld checks\n",
+                 when, check, ring / 1024, NetplayMutated("no_reg_dump") ? " alone (no_reg_dump)" : " with its hold",
+                 g_reg_cost.total_us / (double) g_reg_cost.checks, g_reg_cost.max_us, steady > 0 ? g_reg_cost.steady_us / (double) steady : 0.0,
+                 g_reg_cost.steady_max_us, g_reg_cost.checks);
+}
 
 } // namespace netplay_internal
 namespace {
@@ -386,7 +431,29 @@ std::uint32_t Checksum() {
     // R2 step 4: every shared raw block, every player's slot of a per-player one (coop_state.hpp SumRaw)
     coop::state::TestPokeRaw((long long) g_link.tick); // (tests: DC_COOP_TEST_REGISTRY_POKE)
     NetplayPerturbBodyFrame(g_link.tick); // (tests: DC_NETPLAY_PERTURB_FRAME, a body's frame for the per-slot sums below)
-    g_parts.raw_count = coop::state::SumRaw(hash.value, g_parts.raw, sizeof g_parts.raw / sizeof g_parts.raw[0]);
+    {
+        static const bool no_reg = NetplayMutated("no_reg_dump");
+        const bool        hold = !no_reg && g_link.tick > 0 && g_link.tick % kChecksumTicks == 0; // (a ring tick's: coop-desyncreg)
+        const auto        began = std::chrono::steady_clock::now();
+
+        g_parts.raw_count =
+            coop::state::SumRaw(hash.value, g_parts.raw, sizeof g_parts.raw / sizeof g_parts.raw[0], hold ? &g_reg_bytes : nullptr);
+        g_reg_tick = hold ? (std::int64_t) g_link.tick : -1;
+        if (g_link.tick > 0 && g_link.tick % kChecksumTicks == 0) {
+            const double us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - began).count();
+
+            g_reg_cost.checks++;
+            g_reg_cost.total_us += us;
+            g_reg_cost.max_us = std::max(g_reg_cost.max_us, us);
+            if (g_reg_cost.checks > 8) {
+                g_reg_cost.steady_us += us;
+                g_reg_cost.steady_max_us = std::max(g_reg_cost.steady_max_us, us);
+            }
+            if (g_reg_cost.checks % 1000 == 50) {
+                SayRegCost("its 50th check, then every 1000th"); // (a copy a test ends unexited says it too)
+            }
+        }
+    }
 
     // The partner's member, pad 2's pick and its time lying down (each member's), and who has the
     // Georama editor: state the positions and life above miss until it moves someone.
@@ -787,6 +854,7 @@ struct DesyncFiles {
     std::vector<unsigned char> status;
     std::string                floor;
     std::vector<unsigned char> save;
+    std::vector<unsigned char> reg; // coop-desyncreg: the registry's entries' bytes (RawHeldFile), "-reg"
 };
 
 struct DesyncWriter {
@@ -845,6 +913,7 @@ void WriteDesyncFiles(const DesyncFiles &job) {
     write("", job.status.data(), job.status.size());
     write("-floor", job.floor.data(), NetplayMutated("no_floor_dump") ? 0 : job.floor.size());
     write("-save", job.save.data(), job.save.size());
+    write("-reg", job.reg.data(), job.reg.size());
 
     // The last kDesyncKeep: this game's first and the newest; and this copy's files of the old place (the save folder).
     if (g_desync_writer.first.empty() && written > 0) {
@@ -918,7 +987,8 @@ void DesyncWriterMain() {
 }
 
 // The frame that finds a desync (or hears of one): copies of the three to the writer, no file work. (Twin: written here, as before.)
-void DumpDesyncFiles(std::int64_t frame, const std::vector<unsigned char> &status, const std::string &floor, const std::vector<unsigned char> &save) {
+void DumpDesyncFiles(std::int64_t frame, const std::vector<unsigned char> &status, const std::string &floor, const std::vector<unsigned char> &save,
+                     const std::vector<unsigned char> &reg_held, const std::uint32_t *parts, std::size_t parts_count) {
     const auto  began = std::chrono::steady_clock::now();
     DesyncFiles job;
     const bool  inline_writes = NetplayMutated("desync_files_inline");
@@ -928,6 +998,7 @@ void DumpDesyncFiles(std::int64_t frame, const std::vector<unsigned char> &statu
     job.status = status;
     job.floor = floor;
     job.save = save;
+    coop::state::RawHeldFile(reg_held, parts, parts_count, job.reg); // (coop-desyncreg: ~0.1 MB, a copy and the names)
     if (inline_writes) {
         WriteDesyncFiles(job);
     } else {
@@ -1031,7 +1102,8 @@ void SayPartsAt(int i, std::int64_t frame) {
                      (long long) frame, m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], m[9], m[10], m[11], m[12], m[13], m[14], m[15], c[0],
                      c[1], c[2], c[3], c[4], c[5]);
     }
-    DumpDesyncFiles(frame, g_status_at[i], g_floor_at[i], g_save_at[i]);
+    DumpDesyncFiles(frame, g_status_at[i], g_floor_at[i], g_save_at[i], g_reg_at[i], parts.raw, parts.raw_count);
+    SayRegCost("at the desync");
 }
 
 // coop-sixdesync (test_sixperf back_to_town_with_six, 12-04: OUT OF SYNC on player 2's copy at 120 and on the host's at 180, each copy's
