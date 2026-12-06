@@ -8,6 +8,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
@@ -71,7 +72,8 @@ int EnvInt(const char *name, int fallback) {
 // repeats), divider_over (the divider drawn inside the pane to its right, over a view's frame), handle_only (a view gone by its
 // process handle alone, not its exit code: the spike's late Vulkan teardown), two_windows (the owner's window shown before view
 // 0's is hidden), slot_height_lost (the ring's slots sized with 1080 for every height: the developer's 2560x1440 black panes),
-// strict_pane_size (the owner's pane texture the pane's own size whatever the header agreed).
+// strict_pane_size (the owner's pane texture the pane's own size whatever the header agreed), frame_walks (the window's frame
+// walks every window on the desktop for its trace line's real count, coop-townhitch2).
 bool SplitMutated(const char *name) {
     static const std::string list = [] {
         const char *value = std::getenv("DC_SPLIT_MUTATE");
@@ -2691,6 +2693,69 @@ int RealWindowsShown(const std::vector<DWORD> &pids) {
         reinterpret_cast<LPARAM>(&walk));
     return walk.count;
 }
+
+// coop-townhitch2 (Jep's split playtest 12-05: 47-55 ms freezes, five of six in the window's per-frame trace, its log write
+// under 1 ms): RealWindowsShown walks EVERY top-level window on the desktop, and on a desktop of many apps' windows that walk took
+// ~50 ms. The window's frame never walks: this thread counts the session's real windows every 100 ms, the frame's trace line
+// reads its newest count. (The hand-over's 1 ms sampling stays where it is: once, before the window shows, its 2 s at most.)
+class RealWindowsWatch {
+public:
+    RealWindowsWatch() : thread_([this] { Run(); }) {}
+    ~RealWindowsWatch() {
+        {
+            std::lock_guard<std::mutex> hold(mutex_);
+            stop_ = true;
+        }
+        wake_.notify_all();
+        thread_.join();
+    }
+    // The session's processes, from the frame (a copy only when they changed).
+    void SetPids(const std::vector<DWORD> &pids) {
+        std::lock_guard<std::mutex> hold(mutex_);
+        if (pids_ != pids) {
+            pids_ = pids;
+        }
+    }
+    int Newest() const { return newest_.load(std::memory_order_relaxed); }
+
+private:
+    void Run() {
+        std::unique_lock<std::mutex> hold(mutex_);
+        while (!stop_) {
+            const std::vector<DWORD> pids = pids_;
+            hold.unlock();
+            newest_.store(RealWindowsShown(pids), std::memory_order_relaxed);
+            hold.lock();
+            wake_.wait_for(hold, std::chrono::milliseconds(100), [this] { return stop_; });
+        }
+    }
+    std::mutex              mutex_;
+    std::condition_variable wake_;
+    std::vector<DWORD>      pids_;
+    bool                    stop_ = false;
+    std::atomic<int>        newest_{0};
+    std::thread             thread_; // (last: started once the rest is made)
+};
+
+// coop-townhitch2 test hook DC_SPLIT_TEST_DESKTOP_WINDOWS=N: N more top-level windows on the desktop (hidden, made on a thread of
+// the owner's that keeps their messages; a process may hold 10,000), as Jep's desktop of many apps' windows. Said once made.
+void TestDesktopWindows() {
+    const int n = EnvInt("DC_SPLIT_TEST_DESKTOP_WINDOWS", 0);
+    if (n <= 0) {
+        return;
+    }
+    std::thread([n] {
+        int made = 0;
+        for (int i = 0; i < n; i++) {
+            made += CreateWindowExW(0, L"STATIC", L"desktop", 0, 0, 0, 8, 8, nullptr, nullptr, nullptr, nullptr) != nullptr ? 1 : 0;
+        }
+        SplitLog("split-h: test: %d more windows on the desktop\n", made);
+        MSG msg;
+        while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+            DispatchMessageW(&msg);
+        }
+    }).detach();
+}
 #endif
 
 } // namespace
@@ -2946,6 +3011,8 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
     std::int64_t          after_trace_ns = 0;
     std::vector<std::array<std::int64_t, 64>> requested(kSplitMaxViews); // (each pane's requests' issue times, by their seq's low bits)
     std::vector<std::uint32_t>                requests(kSplitMaxViews, 0);
+    TestDesktopWindows();
+    RealWindowsWatch real_windows; // (coop-townhitch2: the real windows counted off the frame)
     for (;;) {
         frames++;
         const std::int64_t loop_ns = NowNs();
@@ -3622,9 +3689,12 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
             }
         }
         const std::int64_t trace_ns = NowNs();
+        // (real: the watch's newest count, at most 100 ms old. DC_SPLIT_MUTATE=frame_walks (twin): the frame walks the desktop
+        // itself, as before)
+        real_windows.SetPids(pids);
         if (frame_trace) SplitLog("split-hf: f %llu ct %lld pos %.4f presented %d shown %d windows %d real %d alive %d\n",
                      static_cast<unsigned long long>(frames), static_cast<long long>(clock_tick), position, presented ? 1 : 0,
-                     shown ? 1 : 0, intent, RealWindowsShown(pids), alive);
+                     shown ? 1 : 0, intent, SplitMutated("frame_walks") ? RealWindowsShown(pids) : real_windows.Newest(), alive);
         after_trace_ns = NowNs();
         last_parts[2] = static_cast<double>(after_trace_ns - trace_ns) / 1e6;
         if (presented && (Verify() || Env("DC_SPLIT_DUMP") != nullptr)) {
