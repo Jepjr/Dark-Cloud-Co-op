@@ -3,6 +3,7 @@
 
 #include "coop/game_ns.hpp"
 #include "coop/coop_camera.hpp" // coop-onepath S2: BesidePlayer (a test hook)
+#include "coop/snapshot_state.hpp" // (coop-fishdesync: the fishing window's pointers, the test line)
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -406,6 +407,59 @@ void FishSumsForTest(int k) {
             part.Bytes(at + from, std::min<std::size_t>(64, g_fish_ranges[i].bytes - from));
             std::snprintf(word, sizeof word, " +%zu:%08x", from, part.value);
             line += word;
+        }
+    }
+    // (coop-fishdesync: the fishing's pad record as summed, byte by byte)
+    {
+        const auto *bytes = reinterpret_cast<const unsigned char *>(&g_fishing[k].pad);
+        std::string hex = " pad=";
+
+        for (std::size_t i = 0; i < sizeof g_fishing[k].pad; i++) {
+            static const char digits[] = "0123456789abcdef";
+
+            hex += digits[bytes[i] >> 4];
+            hex += digits[bytes[i] & 15];
+        }
+        line += hex;
+        line += " on=" + std::to_string((int) g_fishing[k].on) + " set_made=" + std::to_string((int) g_fishing[k].set_made) + " window_made=" +
+                std::to_string((int) g_fishing[k].window_made) + " tick=" + std::to_string(g_fishing[k].tick) + " steps=" + std::to_string(g_fishing[k].steps) +
+                " holds=" + std::to_string((int) g_fishing[k].holds);
+        // (and the window by 64-byte parts, as the set's ranges)
+        for (std::size_t from = 0; from < sizeof g_fishing[k].window; from += 64) {
+            coop::state::Fnv part;
+
+            part.Bytes(g_fishing[k].window + from, std::min<std::size_t>(64, sizeof g_fishing[k].window - from));
+            std::snprintf(word, sizeof word, " w+%zu:%08x", from, part.value);
+            line += word;
+        }
+    }
+    // (coop-fishdesync: the catch window too, whole and the fields its draw writes, so two copies' lines name a window that parts)
+    if (g_fishing[k].window_made) {
+        const ClsMes    *mes = reinterpret_cast<const ClsMes *>(g_fishing[k].window);
+        coop::state::Fnv whole;
+
+        whole.Bytes(g_fishing[k].window, sizeof g_fishing[k].window);
+        std::snprintf(word, sizeof word, " window=%08x", whole.value);
+        line += word + std::string(" blink=") + std::to_string(mes->blink) + " fade=" + std::to_string(mes->fade) + " text=" + std::to_string(mes->text_x) + "," +
+                std::to_string(mes->text_y);
+        // (each pointer the window holds as the sum takes it: P placed (a block or a global), C in the image, R its raw address)
+        const void *const pointers[] = {mes->buff, mes->buff_system, mes->text, mes->text_system, mes->tex_buff, mes->clut};
+        const char *const names[] = {"buff", "buff_system", "text", "text_system", "tex_buff", "clut"};
+
+        for (int i = 0; i < 6; i++) {
+            std::uint32_t name = 0;
+            std::uint64_t offset = 0;
+            const auto    word = reinterpret_cast<std::uintptr_t>(pointers[i]);
+            const bool    could = word >= 0x10000 && word < (std::uint64_t{1} << 47);
+            const char    how = !could ? '-' : SnapshotStatePlace(pointers[i], name, offset) ? 'P' : SnapshotInImage(pointers[i]) ? 'C' : 'R';
+
+            line += std::string(" ") + names[i] + "=" + how;
+            if (how == 'R') {
+                char hex[24];
+
+                std::snprintf(hex, sizeof hex, "%llx", (unsigned long long) word);
+                line += hex;
+            }
         }
     }
     std::fprintf(stderr, "coop-eventslots: test: fishing set sums, player %d, link tick %lld:%s\n", k + 1, (long long) NetplayLinkTick(), line.c_str());

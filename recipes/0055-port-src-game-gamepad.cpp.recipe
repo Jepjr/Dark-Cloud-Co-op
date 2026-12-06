@@ -2,8 +2,11 @@
 target port/src/game/gamepad.cpp
 base port/src/game/gamepad.cpp
 from 645cd41ab90d09f4d82779477527a787e48e5bb0
-to f2ad3b162d963ed5927015109b02dfcfacb34e28
-@@ -9,0 +10,7
+to 7b99339469a16c58e04e700d4b7d7cea9a8e03a0
+@@ -6,0 +7,2
++#include <cstdio>
++#include <cstring>
+@@ -9,0 +12,10
 +#include "coop/copies.hpp"         // Jep (co-op)
 +#include "coop/coop_georama.hpp"   // coop: georama
 +#include "coop/coop_menu.hpp"      // coop-menus
@@ -11,7 +14,10 @@ to f2ad3b162d963ed5927015109b02dfcfacb34e28
 +#include "coop/coop_rumble.hpp"    // coop-rumble
 +#include "coop/coop_worlds.hpp"    // coop-worlds
 +#include "coop/netplay.hpp"
-@@ -107,0 +115,8
++#include "coop/netplay_test.hpp" // coop-fishdesync: NetplayMutated
++#include "coop/coop.hpp"          // coop-fishdesync: TestEnv (its test hook)
++#include "coop/coop_state.hpp"    // R2: COOP_LOCAL_FN
+@@ -107,0 +120,8
 +// Jep (co-op), coop: georama: the debug buttons stay player 1's while player 2 has the Georama editor on pad 0.
 +bool DebugPad() {
 +    return DebugMode && !CoopGeoramaPartnerHolds();
@@ -20,7 +26,7 @@ to f2ad3b162d963ed5927015109b02dfcfacb34e28
 +// PadUpdateFrom's pad for port 0 while it runs (none: the real read).
 +const InputPadState *g_fed = nullptr;
 +
-@@ -113,0 +129,7
+@@ -113,0 +134,7
 +// Jep (co-op)
 +void PadUpdateFrom(CGamePad &pad, const InputPadState &now) {
 +    g_fed = &now;
@@ -28,7 +34,7 @@ to f2ad3b162d963ed5927015109b02dfcfacb34e28
 +    g_fed = nullptr;
 +}
 +
-@@ -114,0 +137,11
+@@ -114,0 +142,11
 +    // Jep (co-op): a pad of a player's own (PadUpdateFrom): port 0 that player's agreed pad, port 1 none; nothing else runs.
 +    if (g_fed != nullptr) {
 +        const bool own = port == 0;
@@ -40,9 +46,9 @@ to f2ad3b162d963ed5927015109b02dfcfacb34e28
 +        status->right_y = own ? g_fed->right_y : 0x80;
 +        return 7;
 +    }
-@@ -115,0 +149,1
+@@ -115,0 +154,1
 +    CopiesApplyWindow();
-@@ -122,1 +156,32
+@@ -122,1 +161,32
 - 8fa37e697949e8e6
 +    // Linked copies (game.netplay) read the pads both copies agreed on for this tick.
 =117 baea0744b6d10c6c
@@ -76,12 +82,12 @@ to f2ad3b162d963ed5927015109b02dfcfacb34e28
 +    }
 +    // A copy bound to one controller (input.controller) reads that controller's pad.
 +    if (!scePadRead(CopiesPadSource(source), slot, data.get())) { // coop: georama (source)
-@@ -128,1 +193,1
+@@ -128,1 +198,1
 - ee7e9d1558125c8f
 +        status->button = button & 0xffff & ~CoopGeoramaHeld(port); // coop: georama
-@@ -134,0 +200,1
+@@ -134,0 +205,1
 +    coop::MenuFilterPort(port, status); // coop-menus
-@@ -141,0 +208,13
+@@ -141,0 +213,24
 +    // Jep (co-op): retail walks each port through a query and set-up sequence and reads buttons only once the port
 +    // reports a stable controller. Whether a port has a controller is each PC's own business, so two linked copies
 +    // would step that sequence apart and feed the game different pads. While linked each port is always ready and
@@ -92,37 +98,77 @@ to f2ad3b162d963ed5927015109b02dfcfacb34e28
 ~170 49c6f1fd5f13332e|        |
 ~222 7463d38228af72fb|        |
 ~232 28bceac2eae35bd5|        |
++        // Jep (co-op), coop-fishdesync (the 12-05 playtest, OUT OF SYNC as player 1 started fishing): the port's controller record too,
++        // the same on every copy: a ready DualShock's, as retail's set-up leaves it (no extended id, its actuators aligned). It held
++        // what this copy's own set-up found before its link (player 2's split window, started on its controller: aligned; the
++        // host's: none), and every co-op record made as a copy of the game's pad (a fishing's, a parked event's, a menu's) carried it
++        // into the checksum. DC_NETPLAY_MUTATE=pad_record_own (twin): as this copy's set-up left it, as before.
++        if (!NetplayMutated("pad_record_own")) {
++            static constexpr unsigned char kAligned[6] = {0, 1, 255, 255, 255, 255};
++
++            status->extended_id = 0;
++            std::copy(std::begin(kAligned), std::end(kAligned), status->actuator);
++        }
 +        return 0;
 +    }
 +
-@@ -259,0 +339,4
+@@ -257,0 +353,20
++    // Jep (co-op), coop-fishdesync test hook (DC_NETPLAY_TEST_BOOTED_PAD=lock,aligned; one copy's): this copy's game pad as its own
++    // start left it in the 12-05 playtest's split screen, once, on its first read: "lock" retail's boot lock of the second port (KeyLock2(1),
++    // which a start through the language screen sets: the host's), "aligned" its ports' controller record as retail's set-up writes
++    // it for a DualShock found before the link (player 2's split window, started on its controller). A row's copies start by a jump,
++    // linked from their first tick, so neither ever happens there.
++    if (this == &GamePad) {
++        COOP_LOCAL_FN(test) static bool booted = false;
++        static const char *const        how = TestEnv("DC_NETPLAY_TEST_BOOTED_PAD");
++
++        if (how != nullptr && !booted) {
++            booted = true;
++            key_lock2 = std::strstr(how, "lock") != nullptr ? 1 : key_lock2;
++            for (int port = 0; port < 2 && std::strstr(how, "aligned") != nullptr; port++) {
++                static constexpr unsigned char kAligned[6] = {0, 1, 255, 255, 255, 255};
++
++                std::copy(std::begin(kAligned), std::end(kAligned), pad[port].input.status.actuator);
++            }
++            std::fprintf(stderr, "netplay: test: this copy's game pad as its start left it (%s): second port's lock %d\n", how, key_lock2);
++        }
++    }
+@@ -259,0 +375,4
 +        if (this == &GamePad && port == 0) {
 +            previous_pad[0].input.status.button &= ~CoopWorldsPadPressedTake(); // coop-doorrace: the mod's one-tick press is no held button
 +            previous_pad[0].input.status.button |= CoopWorldsPadTakenTake(); // coop-padtake: a button the mod took off for a tick is still held
 +        }
-@@ -349,1 +432,3
+@@ -320,0 +440,7
++    // Jep (co-op), coop-fishdesync: while linked the second port's lock is retail's play value (KeyLock2(1), which its boot sets
++    // through the language screen) on every copy: a copy started straight into its join (player 2's split window) never set it,
++    // so its game read player 2's agreed pad on port 1 (retail's pad-2 controls: Square in the town clears its events) where
++    // the host's read none, and every copy of the game's pad differed. DC_NETPLAY_MUTATE=pad_record_own (twin): as booted.
++    if (this == &GamePad && NetplayOwnsPads() && !NetplayMutated("pad_record_own")) {
++        key_lock2 = 1;
++    }
+@@ -349,1 +475,3
 - 4f8c86fa362cea5a
 +    // Jep (co-op), coop-rumble: the send goes to this copy's player's controller, not always the first, with the
 +    // partner's hits' own motors (coop/coop_rumble.hpp).
 +    CoopRumbleSend(pad[0].input.status.vibration, vibration_enabled);
-@@ -505,1 +590,2
+@@ -505,1 +633,2
 - 020dcf27d04416e0
 +    // Jep (co-op), coop: georama: DebugPad.
 +    return DebugPad() && (pad[0].input.status.button & kDebugButtonsModifier) == kDebugButtonsModifier && On(mask);
-@@ -532,1 +618,2
+@@ -532,1 +661,2
 - e94659948c6ad90b
 +    // Jep (co-op), coop: georama: DebugPad.
 +    if (DebugPad() && (pad[0].input.status.button & kDebugButtonsModifier) == kDebugButtonsModifier) {
-@@ -536,1 +623,1
+@@ -536,1 +666,1
 - 6bc810c4048c7768
 +    if ((mask & PAD_R3) && DebugPad() && g_debug_menu_pressed) {
-@@ -540,1 +627,1
+@@ -540,1 +670,1
 - d2b7cc52ad50df79
 +    if ((mask & (PAD_L3 | PAD_R3)) && (!DebugPad() || (pad[0].input.status.button & kDebugButtonsModifier) != kDebugButtonsModifier)) {
-@@ -548,1 +635,1
+@@ -548,1 +678,1
 - d536a66082050dc0
 +    if (key_lock || !DebugPad() || (pad[0].input.status.button & kDebugButtonsModifier) != kDebugButtonsModifier) {
-@@ -558,0 +646,7
+@@ -558,0 +689,7
 +// Jep (co-op): GamePad.axis_threshold[0] (private; at 0x454: pad[2], previous_pad[2], unk_130[5], repeat[2]). A copy
 +// of the pad assigned back (coop_fullmenu's world step) brings its menu mode back too, so this reads the pad itself.
 +int PadMenuThreshold() {
@@ -130,11 +176,11 @@ to f2ad3b162d963ed5927015109b02dfcfacb34e28
 +    return reinterpret_cast<const int *>(reinterpret_cast<const char *>(&GamePad) + 0x454)[0];
 +}
 +
-@@ -569,0 +664,3
+@@ -569,0 +707,3
 +    // Jep (co-op), coop-p2rumble: inside a player's own step on this pad, the motor is theirs too (coop/coop_rumble.hpp).
 +    CoopRumbleNote(this == &GamePad, motor, intensity, duration);
 +
-@@ -593,0 +691,3
+@@ -593,0 +734,3
 +    if (this == &GamePad) {
 +        CoopRumbleStopAll(); // Jep (co-op), coop-p2rumble: every player's motors
 +    }

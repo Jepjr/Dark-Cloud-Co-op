@@ -9,11 +9,13 @@
 #include "coop/coop_player.hpp" // coop-p12sweep4: ResidentPlayer
 #include "coop/coop_worlds.hpp"
 #include "coop/netplay.hpp"
+#include "coop/netplay_test.hpp" // coop-fishdesync: NetplayMutated
 
 #include <cstdio>
 
 #include <libpad.h>
 
+#include "platform/config.hpp" // coop-fishdesync: this copy's own vibration option
 #include "platform/input.hpp"
 #include "gamepad.hpp" // coop-rumblepad's test: GamePad
 #include "coop/coop_state.hpp" // R2: COOP_LOCAL
@@ -135,6 +137,11 @@ void CoopRumbleStopAll() {
 }
 
 void CoopRumbleSend(const unsigned char *game, int enabled) {
+    // coop-fishdesync: while linked the game's pad keeps its vibration on on every copy (gameloop.cpp); this copy's own option
+    // (Options' Vibration, its config) decides here whether its controller is sent any of it.
+    if (NetplayOwnsPads() && !NetplayMutated("pad_record_own")) {
+        enabled = enabled && dc::platform::ConfigGet().options.vibration ? 1 : 0;
+    }
     // Every player's timers, as CGamePad::Step steps the game's.
     for (Motors &m : g_motors) {
         for (int motor = 0; motor < 2; motor++) {

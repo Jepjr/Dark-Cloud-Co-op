@@ -2,7 +2,7 @@
 target port/src/app/gameloop.cpp
 base port/src/app/gameloop.cpp
 from 3fb86052c81c0d3f4787ea22e2185ee63b0c22ff
-to a47168b26c55fdce3295cb50fa503e16fbbcdf73
+to 66801fb1d47df7b8c752b96b3c4a4a4ac15bec59
 @@ -10,0 +11,1
 +#include <span>
 @@ -41,0 +43,1
@@ -315,12 +315,18 @@ to a47168b26c55fdce3295cb50fa503e16fbbcdf73
 +            DebugStartTraceWhere(); // debug start: DC_DEBUG_START_TRACE's place lines for the tests
 +            // coop-wave1a: this copy's own player's first-person view (local input), not the world's one-player modes
 +            InputSetLookOnLeftStick(CoopOwnFirstPerson(mode == GAME_MODE_DUNGEON, mode == GAME_MODE_EDIT && viewMode != 0 && EdInteriorFlag == 0));
-@@ -983,0 +1230,2
+@@ -982,1 +1228,4
+- 494abb5e356ff84b
++            // Jep (co-op), coop-fishdesync: while linked the game's pad keeps its vibration on, every copy alike (each player's own
++            // option, config word 7, made the game's pad differ: a copy of it is in co-op records the checksum reads); this copy's
++            // option is applied where its controller is sent to (CoopRumbleSend). DC_NETPLAY_MUTATE=pad_record_own (twin): as before.
++            GamePad.VibrationEnable(NetplayOwnsPads() && !NetplayMutated("pad_record_own") ? 1 : ConfigWords()[kConfigVibrationOff] == 0);
+@@ -983,0 +1233,2
 +            // coop-splitcard, coop-pt4lobbyshape: a split view's own end of frame (its held area card, view 0's window lobby)
 +            SplitFrameEnd();
-@@ -985,0 +1234,1
+@@ -985,0 +1237,1
 +            CoopWorldsAfterFrame(); // coop-worlds: the tests' screen checks after a split
-@@ -992,0 +1242,15
+@@ -992,0 +1245,15
 +            // debug start: pad 1's L3+R3, from the lockstep's pads when linked, so both copies open the picker
 +            // on the same tick and its choice takes both there.
 +            if (GameDebugStartRequested()) {
@@ -336,7 +342,7 @@ to a47168b26c55fdce3295cb50fa503e16fbbcdf73
 +                std::fill(std::begin(g_where_last), std::end(g_where_last), -2); // debug start: the place again after it
 +                break;
 +            }
-@@ -993,0 +1258,1
+@@ -993,0 +1261,1
 +        NetplayModeEnded(); // coop: netplay
-@@ -997,0 +1263,1
+@@ -997,0 +1266,1
 +        CoopWorldsCheckTownLeave(old_main_mode, NextMapNo); // coop-worlds: a town exit that did not split
