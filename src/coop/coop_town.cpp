@@ -191,6 +191,9 @@ struct Town {
     bool           view_r2 = false;
     float          view_h = 0.0f;
     float          view_v = 0.0f;
+    // coop-soak3seed4: the town its look went on in (MapNo then), agreed as the look is: a new town starts out of it. (Its body's own `map` is
+    // this copy's load's: a joiner loads the body afresh after the state set, which reset the look the set gave it on that copy alone.)
+    int            view_map = -1;
 };
 
 // coop-six wave 5 (N1): a town walker per body slot (as g_bodies), CurTown() the one of the body in scope: slot 1 (her town body) outside
@@ -10690,6 +10693,7 @@ static void TownLookStep(int player, const InputPadState &pad, bool held, bool i
             me.body->frame->GetRotation(facing);
             me.view_h = facing[1];
             me.view_v = 0.0f;
+            me.view_map = MapNo;
         }
         std::fprintf(stderr, "coop-town: player %d's first-person look %s at link tick %lld, heading %.3f\n", player, me.view != 0 ? "on" : "off",
                      (long long) NetplayLinkTick(), me.view_h);
@@ -10738,8 +10742,12 @@ static void TownWalkerStep(int player, bool stand) {
         return;
     }
     DropTownBlockForTest(player); // coop-samerules test hook
-    if (CurTown().map != MapNo) {
-        CurTown().view = 0; // coop-townlook: a new town starts out of the look (EdMoveCharaInit)
+    // coop-townlook: a new town starts out of the look (EdMoveCharaInit). coop-soak3seed4 (the v0.3 release soak, seed3 4: player 2's look on
+    // since tick 274, player 3 joined at 2117; its copy loaded player 2's body afresh, its `map` -1, and turned the look the state set gave it
+    // off, so player 2's stick walked her there and looked on the others: OUT OF SYNC at 3000): by the look's own town, which every copy has
+    // alike. DC_COOP_MUTATE=look_reset_by_load (twin): by this copy's body load, as before.
+    if (Mutated("look_reset_by_load") ? CurTown().map != MapNo : CurTown().view != 0 && CurTown().view_map != MapNo) {
+        CurTown().view = 0;
     }
     if ((CurTown().loaded != chara || CurTown().map != MapNo || BlockEmptyNow()) && !TownWalkerLoad(player, chara)) {
         return;
@@ -16321,6 +16329,7 @@ struct TownSync {
         std::int32_t  view_r2;
         float         view_h;
         float         view_v;
+        std::int32_t  view_map; // coop-soak3seed4: the town its look is in
         float         yaw;
         sceVu0FVECTOR pos;
         sceVu0FVECTOR velocity;
@@ -16387,6 +16396,7 @@ static void SeatTake(const TownWalker &seat, TownSync::Seat &out) {
     out.view_r2 = seat.view_r2 ? 1 : 0;
     out.view_h = seat.view_h;
     out.view_v = seat.view_v;
+    out.view_map = seat.view_map;
     std::memcpy(out.ground, seat.ground, sizeof out.ground);
     if (seat.loaded < 0 || seat.body == nullptr || seat.body->frame == nullptr) {
         return;
@@ -16424,6 +16434,7 @@ static void SeatPut(int slot, const TownSync::Seat &in, bool partner) {
     seat.view_r2 = in.view_r2 != 0;
     seat.view_h = in.view_h;
     seat.view_v = in.view_v;
+    seat.view_map = in.view_map;
     // The taker had no body for this player (it had not joined yet on its tick): none here either, so every copy loads it on one tick, as a first
     // load (coop-midjoin: a joiner's own body from before its join kept its own place, where the group's copies placed it beside Toan), and the
     // town's own steps that ask whether it is shown (its walk under his pause or menu) agree.
