@@ -9,7 +9,7 @@
 [![Chronicle](https://img.shields.io/badge/Chronicle-9418a550-blue?style=flat-square)](https://github.com/TheMoonPeople/Chronicle/commit/9418a5506e2a08e7739aa68d70841df6bc516201)
 [![Disc](https://img.shields.io/badge/disc-NTSC%20(US)%201.02-orange?style=flat-square)](#what-you-need)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-lightgrey?style=flat-square)](#what-you-need)
-[![Players](https://img.shields.io/badge/players-2-green?style=flat-square)](#known-issues)
+[![Players](https://img.shields.io/badge/players-6-green?style=flat-square)](#known-issues)
 
 [![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/G0E62AMQIX)
 
@@ -26,9 +26,9 @@ Online co-op for Dark Cloud. It's a mod for [Chronicle](https://github.com/TheMo
 
 ## How it works
 
-Player 2 can hop in and out at any time and plays as a separate person from player 1. Both players can be in town, go into the dungeon, work on georama, etc completely separate from each other, and one player's activity never holds up the other unless it truly has to.
+Up to six people can play together online, and anyone can hop in and out at any time. Each PC can bring one player or several, in split screen or in a window each, so any combination of PCs works: six PCs, three players on each of two PCs, two on one PC and four online, and so on. Everyone plays as a separate person. You can be in town, in the dungeon, working on georama, etc completely separate from each other, and one player's activity never holds up anyone else unless it truly has to.
 
-| Shared between players | Each player's own |
+| Shared by everyone | Each player's own |
 |---|---|
 | Story progress | Where you are and where you're going |
 | The state of the world | Your bag and inventory |
@@ -42,28 +42,38 @@ If players fall out of sync, the zone reloads. You don't lose anything, but if y
 <table>
 <tr>
 <td width="50%" valign="top">
+<a href="FEATURES.md#local-play"><img src="https://github.com/user-attachments/assets/e3676751-cec6-44ab-acc9-6b52ddb20c96" alt="Six-player split screen" width="100%"></a>
+<br><b>Up to six players.</b> Split screen on one PC, online, or both: three on one PC and three on another. <a href="FEATURES.md#local-play">More</a>
+</td>
+<td width="50%" valign="top">
+<a href="FEATURES.md#connecting"><img src="https://github.com/user-attachments/assets/3e2ebb9d-2b43-48dd-b170-4f814804aa59" alt="Lobby" width="100%"></a>
+<br><b>Lobby.</b> Everyone picks a profile and a character before the game starts, and it reopens from the game for anyone joining later. <a href="FEATURES.md#connecting">More</a>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
 <a href="FEATURES.md#fighting-together"><img src="https://github.com/user-attachments/assets/97e8b66d-b229-4457-acc0-ef47d5e14dce" alt="Fight together" width="100%"></a>
-<br><b>Fight together.</b> Same monsters on both screens, each with your own lock-on. <a href="FEATURES.md#fighting-together">More</a>
+<br><b>Fight together.</b> Same monsters on every screen, each with your own lock-on. <a href="FEATURES.md#fighting-together">More</a>
 </td>
 <td width="50%" valign="top">
 <a href="FEATURES.md#send-items"><img src="https://github.com/user-attachments/assets/2398b616-7508-482b-8644-0676221f5d82" alt="Send items" width="100%"></a>
-<br><b>Send items.</b> <kbd>Select</kbd> on your bag's Items page sends it to your friend. <a href="FEATURES.md#send-items">More</a>
+<br><b>Send items.</b> <kbd>Select</kbd> on your bag's Items page sends it to another player. <a href="FEATURES.md#send-items">More</a>
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
 <a href="FEATURES.md#trade-characters"><img src="https://github.com/user-attachments/assets/439a95bf-0cf8-4788-88e4-bbabc75de9e2" alt="Trade characters" width="100%"></a>
-<br><b>Trade characters.</b> Switch to any character you've unlocked, or trade with your friend. <a href="FEATURES.md#trade-characters">More</a>
+<br><b>Trade characters.</b> Switch to any character you've unlocked, or trade with another player. <a href="FEATURES.md#trade-characters">More</a>
 </td>
 <td width="50%" valign="top">
 <a href="FEATURES.md#story-scenes-that-need-everyone"><img src="https://github.com/user-attachments/assets/14f29866-75f4-41f0-a16e-ff00a75ad262" alt="Story scenes" width="100%"></a>
-<br><b>Story scenes.</b> Item-started story scenes wait until everyone says yes. New in v0.1.1. <a href="FEATURES.md#story-scenes-that-need-everyone">More</a>
+<br><b>Story scenes.</b> Some story scenes ask everyone to come along first, and you see who's coming. <a href="FEATURES.md#story-scenes-that-need-everyone">More</a>
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
 <a href="FEATURES.md#fishing-together"><img src="https://github.com/user-attachments/assets/a7749fb2-ef55-44ef-bdb3-6d8ff80436c7" alt="Fish together" width="100%"></a>
-<br><b>Fish together.</b> Both at the fishing sign at once, each with your own fish, walking with your rod as your own character. <a href="FEATURES.md#fishing-together">More</a>
+<br><b>Fish together.</b> Everyone at the fishing sign at once, each with your own fish, walking with your rod as your own character. <a href="FEATURES.md#fishing-together">More</a>
 </td>
 <td width="50%" valign="top">
 <a href="FEATURES.md#faces-that-move"><img src="https://github.com/user-attachments/assets/d9e6aca3-4cf8-4275-8881-5d6c868ecb64" alt="Faces that move" width="100%"></a>
@@ -74,9 +84,9 @@ If players fall out of sync, the zone reloads. You don't lose anything, but if y
 
 - <b>Drop in, drop out.</b> Join or leave any time. The host never stops for you. <a href="FEATURES.md#drop-in-drop-out">More</a>
 - <b>Play apart.</b> One in town, one in the dungeon. Same world, your own way. <a href="FEATURES.md#play-apart">More</a>
-- <b>Leave together.</b> Take an exit and your friend is asked to come along. <a href="FEATURES.md#leaving-a-floor">More</a>
+- <b>Leave together.</b> Take an exit and the others on the floor are asked to come along. <a href="FEATURES.md#leaving-a-floor">More</a>
 
-Also: [shared key items](FEATURES.md#shared-key-items), [shared storage](FEATURES.md#shared-storage), [profiles](FEATURES.md#profiles), [pausing only when everyone pauses](FEATURES.md#pausing) and more. **[All features](FEATURES.md)** • [Settings](FEATURES.md#settings)
+Also: [your own saves](FEATURES.md#saving-and-loading), [reviving a player](FEATURES.md#reviving-a-player), [the party under your status](FEATURES.md#the-party-under-your-status), [shared key items](FEATURES.md#shared-key-items), [shared storage](FEATURES.md#shared-storage), [profiles](FEATURES.md#profiles), [pausing only when everyone pauses](FEATURES.md#pausing) and more. **[All features](FEATURES.md)** • [Settings](FEATURES.md#settings)
 
 ## Where it's at
 
@@ -85,15 +95,14 @@ I tried to get this completely stable up until clearing Dran's Cave. A lot of th
 ### Known issues
 
 - Only the NTSC (US) 1.02 disc works for now.
-- Two players for now. The lobby shows 6, but the game only supports 2.
-- Using an item through a story script while both players are together hasn't been tested.
+- Six players is new. Most of my testing has been with two and three, so expect more rough edges the more people you have.
+- Using an item through a story script while players are together hasn't been tested.
+- On a Wise Owl Forest floor, player 2's camera can start low behind the rocks. Turn it with the right stick. ([#270](https://github.com/Jepjr/Dark-Cloud-Co-op/issues/270))
 - If the game falls out of sync, the zone reloads. In a dungeon that means reloading a new floor seed. Progress isn't lost though.
 
 ### Plans
 
-I want to make this 6 player compatible. You'll notice the lobby already accepts 6 but the game won't. Some of the features were developed with being able to do 6 but for some it's still going to be a conversion.
-
-The game balance is a bit skewed with every additional player. It's fine if you're exploring different floors but on the same floor it's a problem. I also want to make it possible to use the other characters at the beginning of the game, which would involve making weaker weapons.
+Six players is in now. The game balance is a bit skewed with every additional player. It's fine if you're exploring different floors but on the same floor it's a problem. I also want to make it possible to use the other characters at the beginning of the game, which would involve making weaker weapons.
 
 <div align="right"><a href="#dark-cloud-co-op">back to top</a></div>
 
@@ -147,7 +156,9 @@ It takes a few minutes and about 1 GB more for Chronicle's build tools. It needs
 
 ## Playing together
 
-Both players need **the same version** of the mod. The game checks, and won't connect otherwise.
+Everyone needs **the same version** of the mod. The game checks, and won't connect otherwise.
+
+Play only with people you trust: the mod is made for playing with friends, and it isn't built to stand up to someone out to cause trouble.
 
 On the title screen, START and CONTINUE are single player. **MULTIPLAYER** opens the co-op options: **Host**, **Join** or **Local**.
 
@@ -165,18 +176,33 @@ Each player has a **profile**: a name your own bag (your items and gilda) is sav
 | Connect by | Good for |
 |---|---|
 | **IP address** | Same home network, or over the internet with [Tailscale](https://tailscale.com) |
-| **NAT code** | Over the internet. The joining player enters the host's code. If the host's network has strict NAT settings, both players need to enter each other's code. |
+| **NAT code** | Over the internet. The joining player enters the host's code. If the host's network has strict NAT settings, the host and the joining player each enter the other's code. |
 | **Steam** | Joining through Steam. Needs a one-time setup (below). |
 
 **Steam:** Steam joins need Valve's `steam_api64.dll`, which this mod doesn't include. Run **`Set up Steam.bat`** in `mods\Dark Cloud Co-op` if you want it: it asks before each step (No is the default), downloads the DLL, and opens Steam's install of Spacewar, the free app the mod connects through.
 
-**Your IP address:** the lobby hides your internet address until you press <kbd>R1</kbd>, and remembers your choice. The NAT code is always shown, since that's what you send your friend.
+**Connection panel:** everything network lives in one panel at the top of the lobby. <kbd>Triangle</kbd> opens it. Your internet address stays hidden until you show it there, and it remembers your choice. The NAT code is always shown, since that's what you send your friend.
 
-**Local:** gives you the very much still in development splitscreen mode, and I left the version of multiscreen in that I used for testing since I thought people might want to use it on dual monitors or casting to a TV or something.
+**Local:** more players on the same PC press <kbd>Start</kbd> on their own controller in the lobby, and each picks how they play on their seat's card:
+
+| Mode | What you get |
+|---|---|
+| **Split screen** | One window, a pane for each player. It stays one window in fullscreen, the taskbar and Alt-Tab. |
+| **Multi screen** | A window per player, for dual monitors or casting to a TV. |
+
+Split-screen layouts (pick them from the MULTIPLAYER screen, <kbd>Down</kbd> to **Layout**):
+
+| Players | Layouts |
+|---|---|
+| 2 | Vertical (side by side) or Horizontal (stacked) |
+| 3 | Quadrants, or one player's pane wide across the top or bottom, or tall down one side |
+| 4 | Two by two |
+
+Local players work online too. A PC with split-screen or multi-screen players can host, or join someone else's game, as long as the whole game stays at six or fewer.
 
 ## Reporting bugs
 
-Open an [issue](../../issues) and attach `save\log.txt` from **both** players if you can. The log stays on your PC and is never sent anywhere on its own.
+Open an [issue](../../issues) and attach `save\log.txt` from **every** player if you can. The log stays on your PC and is never sent anywhere on its own.
 
 > [!TIP]
 > To turn the log off, see the [log setting](FEATURES.md#settings).

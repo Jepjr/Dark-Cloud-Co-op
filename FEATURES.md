@@ -17,6 +17,7 @@ The clips are both players' screens side by side: player 1 on the left, player 2
 - [Drop in, drop out](#drop-in-drop-out)
 - [Play apart](#play-apart)
 - [Shared story and world](#shared-story-and-world)
+- [Saving and loading](#saving-and-loading)
 - [Profiles](#profiles)
 - [Connecting](#connecting)
 - [Local play](#local-play)
@@ -31,6 +32,7 @@ The clips are both players' screens side by side: player 1 on the left, player 2
 
 **Dungeons**
 - [Fighting together](#fighting-together)
+- [Reviving a player](#reviving-a-player)
 - [Leaving a floor](#leaving-a-floor)
 - [Arriving on a floor together](#arriving-on-a-floor-together)
 - [Between floors](#between-floors)
@@ -45,7 +47,7 @@ The clips are both players' screens side by side: player 1 on the left, player 2
 **On your screen**
 - [Player colours](#player-colours)
 - [Faces that move](#faces-that-move)
-- [Your partner on the map](#your-partner-on-the-map)
+- [Players on the map](#players-on-the-map)
 - [The party under your status](#the-party-under-your-status)
 - [Area title cards](#area-title-cards)
 
@@ -74,7 +76,7 @@ Up to six people play together. Anyone can join or leave at any time. The host d
 
 ### Play apart
 
-Every player is their own person. You can be anywhere: one in town and one in the dungeon, on different floors, in different houses, or building Georama separately. One player's activity never holds up the other unless it really has to.
+Every player is their own person. You can be anywhere: one in town and one in the dungeon, on different floors, in different houses, or building Georama separately. One player's activity never holds up the others unless it really has to.
 
 | Shared by everyone | Each player's own |
 |---|---|
@@ -83,7 +85,9 @@ Every player is their own person. You can be anywhere: one in town and one in th
 | Weapons and the characters' stats | Your menus |
 | Key items | Your camera and character |
 
-When you're apart, what you change in the world (a chest opened, a house built) is there for the other player when they get to it.
+When you're apart, what you change in the world (a chest opened, a house built) is there for the others when they get to it.
+
+**Meeting up:** players in the same place play together there, wherever player 1 is. When someone comes to where you are, your game never stops for them. Without player 1 there, the lowest-numbered player plays the place's story scenes as their own character.
 
 While anyone builds Georama, the townspeople keep walking around, and you see them from build mode too. Put a part down where one is standing and only that one moves, at once, to a free spot somewhere else in town (the same spot on every player's screen).
 
@@ -93,7 +97,7 @@ There's one story and one world, and everyone sees the same thing in it.
 
 - **Story moments wait for player 1.** The other players can't set off a story scene alone. If they're already there when one starts, they watch it too, with the scene's own camera and text, including its name screen (only the player typing can change it).
 - **Story doors ask first.** Opening the door to a house whose story scene is still to come asks everyone else first, even someone standing right beside you. You see who's coming, and you can start without the others or cancel (see [Story scenes that need everyone](#story-scenes-that-need-everyone)).
-- **Cutscenes stay on your own screen.** When the other player opens a chest or watches a scene of their own, you see them do it in the world. Your camera, your text and your fades are never taken over.
+- **Cutscenes stay on your own screen.** When another player opens a chest or watches a scene of their own, you see them do it in the world. Your camera, your text and your fades are never taken over.
 
 ### Saving and loading
 
@@ -166,11 +170,11 @@ A bag upgrade counts for every profile in the save, including profiles made late
 
 Switch to any character you've unlocked, from the menu or the character ring (D-pad Down in a dungeon and in town, <kbd>Select</kbd> too in a dungeon; in town <kbd>Select</kbd> is the Georama's). If another player has the character you want, you can trade with them. D-pad Up opens your element ring the same way. Each ring is your own: the game goes on for the others while it's open.
 
-In town too: the Triangle menu's Allies page changes your character there the same way as in a dungeon, and asks for a trade when the other player has it. Toan still does the town's talking, shopping and Georama.
+In town too: the Triangle menu's Allies page changes your character there the same way as in a dungeon, and asks for a trade when another player has it.
 
 You can trade from anywhere, even when you're in different areas: the other player is asked on their own screen, the same way as when you're together, and nothing changes until they say yes. While you wait for their answer you stay where you are, and Circle cancels. The host can keep trades to players in the same area with `coop_swap_same_zone`.
 
-A trade lasts through new floors and trips to town, and in town each player looks like the character they play. Toan himself shows while player 1 talks to someone, in scenes and in Georama.
+A trade lasts through new floors and trips to town, and in town each player looks like the character they play, while talking, fishing and in story scenes too.
 
 If someone is mid-attack, the question still shows at once; their swing plays out and the answer counts once it's over.
 
@@ -185,7 +189,7 @@ Some floors need a certain character. In co-op the floor's rule is met if **any*
 - Everyone fights, whichever character they are.
 - If the only player who is the floor's character leaves the floor, the lowest-numbered player still there is switched to it.
 - If the floor's character is played by someone somewhere else, the player taking the stairs waits (Circle cancels) and that player is asked: go to the floor, swap characters, or cancel.
-- A story scene that needs Toan (like the duel in the Divine Beast Cave) is played by whoever is Toan, with their controller. If nobody is, player 1 becomes Toan for the scene. Afterwards everyone is their own character again.
+- A dungeon story scene that needs Toan (like the duel in the Divine Beast Cave) is played by whoever is Toan, with their controller. If nobody is, player 1 plays it, and everyone sees player 1's own character. Afterwards everyone is their own character again.
 
 <div align="right"><a href="#features">back to top</a></div>
 
@@ -195,21 +199,25 @@ Some floors need a certain character. In co-op the floor's rule is met if **any*
 
 <img width="1280" alt="Fight together" src="https://github.com/user-attachments/assets/97e8b66d-b229-4457-acc0-ef47d5e14dce" />
 
-Everyone fights on the same floor with their own character, weapon and lock-on. Monsters, drops and damage are the same on both screens. Each player's lock-on is drawn in their [colour](#player-colours) on both screens, so you can see who is on what.
+Everyone fights on the same floor with their own character, weapon and lock-on. Monsters, drops and damage are the same on every screen. Each player's lock-on is drawn in their [colour](#player-colours) on every screen, so you can see who is on what.
 
 Every player attacks as player 1 does, whichever character they are: press again during a swing to go on with the combo (Toan's five hits, Ungaga's three), and hold the button to charge and let go into the character's charge attack (Toan's leaping strike, Goro's smash). The rest of the buttons work for every player as for player 1 too: the element ring, the three quick-use slots and Dran's Feather.
 
-You see the other players, the monsters they are fighting and their damage numbers as far as the floor itself is drawn on your screen, and they go out of view with the walls around them. A monster only the other player is near sounds from where it is, so you don't hear their fights from across the floor.
+You see the other players, the monsters they are fighting and their damage numbers as far as the floor itself is drawn on your screen, and they go out of view with the walls around them. A monster only another player is near sounds from where it is, so you don't hear their fights from across the floor.
 
 ### Reviving a player
 
-A player who runs out of life lies down while the others play on. Walk up to them and a red "!" shows over them on your screen; press <kbd>Cross</kbd> and the game asks "Use a Revive Powder?" (with a chest or door nearer you than them, <kbd>Cross</kbd> opens that instead). Yes uses one from your own bag and they get up with half their life. If you have none, the game tells you. You can also use a Revive Powder on them from your items as before. Lying down, you can't lock on and monsters leave you alone; <kbd>Triangle</kbd> opens your menu with only **Move**, so with nobody to revive you, you can leave the dungeon the game's way (an Escape Powder, or half your gilda) and get up in town while the others play on. If everyone is down, it's game over.
+A player who runs out of life lies down while the others play on. Monsters leave them alone. If everyone is down, it's game over.
+
+- **To revive someone,** walk up to them and press <kbd>Cross</kbd>, or use a Revival Powder on them from your items. It comes out of your own bag.
+- **If you're the one down,** you get the game's own menu: **Use Stand-in Powder** (get up as a character nobody is playing) or **Leave** (you lose half your gilda and get up in town). <kbd>Triangle</kbd> **requests help**: the others hear your character call out and see "Needs Revive" in your party row.
+- With **Revive From Anywhere** on, every player hears the call and can revive you from their items, wherever they are. Off, only the players on your floor can.
 
 ### Leaving a floor
 
 When one player takes an exit, the others on the floor are asked if they want to come along. Say yes and you leave together. Say no and you stay; the door stays open for you to leave later on your own.
 
-Opening a door with a key never stops the other player: the door opens for everyone while they keep playing.
+Opening a door with a key never stops anyone else: the door opens for everyone while they keep playing.
 
 ### Arriving on a floor together
 
@@ -238,7 +246,7 @@ Some story scenes start when you open a door (a house whose scene is still to co
 While they answer, you see who's coming: a row for each player with their face and whether they've said yes, said no, or not answered yet. It updates as answers come in.
 
 - When everyone says yes, the scene starts by itself, with everyone there.
-- **START NOW** starts it with the players who said yes. Anyone else is left where they are and keeps playing. At a door they stay outside. On a floor they keep playing the same floor on their own while the scene plays, and you meet up again once it's over. A story that needs Toan can't start without player 1, so if player 1 is left out, he waits where he stands while it plays.
+- **START NOW** starts it with the players who said yes. Anyone else is left where they are and keeps playing. At a door they stay outside. On a floor they keep playing the same floor on their own while the scene plays, and you meet up again once it's over. If player 1 is left out, they wait where they stand while it plays.
 - **CANCEL** (or Circle) stops it: nothing starts, nobody moves, and you keep the item.
 - If you're apart, the others get a note that someone is waiting for them there.
 
@@ -246,7 +254,7 @@ Story floors work the same way: a story scene on a floor waits until player 1 is
 
 ### Pausing
 
-The world only pauses when everyone is paused. If you open a menu while your friend is still fighting, the game keeps going.
+The world only pauses when everyone is paused. If you open a menu while another player is still fighting, the game keeps going.
 
 <div align="right"><a href="#features">back to top</a></div>
 
@@ -256,7 +264,7 @@ The world only pauses when everyone is paused. If you open a menu while your fri
 
 <img width="1280" alt="Fishing together" src="https://github.com/user-attachments/assets/ec1fb21c-326b-4d3a-a42e-395d1d7950e5" />
 
-Everyone can use the fishing sign and fish at the same time, each with their own rod, camera and menu, in one pond with the same fish for everyone. The fish swim in the pond all the time, whether anyone is fishing or not, and every player sees the same ones. Anyone can catch any fish: a fish goes for the nearest bait, and if two hooks are on the same bite, the first to press Cross gets it (player 1 when you press together). A caught fish is gone for everyone, and a new one swims in about ten seconds later, so the pond never runs dry. You see the other player fishing in the world, with their rod and line, and the fish they land held up in their hand. Each fisher gets their own spot by the water: the first keeps the usual one, the next stands beside them along the bank.
+Everyone can use the fishing sign and fish at the same time, each with their own rod, camera and menu, in one pond with the same fish for everyone. The fish swim in the pond all the time, whether anyone is fishing or not, and every player sees the same ones. Anyone can catch any fish: a fish goes for the nearest bait, and if two hooks are on the same bite, the first to press Cross gets it (player 1 when you press together). A caught fish is gone for everyone, and a new one swims in about ten seconds later, so the pond never runs dry. You see the others fishing in the world, with their rod and line, and the fish they land held up in their hand. Each fisher gets their own spot by the water: the first keeps the usual one, the next stands beside them along the bank.
 
 - **Fishing points are shared** by default: each player keeps their own points with their profile, and the fishing exchange shows and spends the total of everyone in the game. A catch goes to the catcher's own points; an exchange takes the price from everyone equally (when someone runs out, the others cover the rest). The fishing log shows the biggest catches of everyone who has played on the save, in the game now or not, each with the name of the player who caught it.
 - To show each player only their own instead, change the [`coop_fishing_shared` setting](#settings). Switching either way moves no points.
@@ -284,13 +292,13 @@ Each player has a colour, the same on every screen: map arrows, lock-on bars and
 
 Every player's character blinks, in town and on dungeon floors, with that character's own eyes from the game (in the original only Toan blinked, and only in town). While fishing, your face follows the catch: surprised at a bite, gritted teeth while you fight the fish, surprised again when you land it. Turn it off with `coop_faces` (below).
 
-### Your partner on the map
+### Players on the map
 
 The map shows where the other players are, each in their colour, so you can always find each other.
 
 ### The party under your status
 
-Under your own status, every other player has a row, in player order: their face and their profile name, and under the name the game's own life bar with its numbers when they're in your area (on your floor, or outdoors in the same town). A bar grows with their most life, as your own does. When they're somewhere else, the row says where instead: a town, a house by its name (Toan's house by the name Toan has in your save), or a dungeon floor as that dungeon's floor list writes it ("B5", "Territory 3", "No.5 Craters", "23 Years ago"). A player with no life left keeps the game's own empty bar (0 and their most life). When a player is poisoned, frozen, cursed, tired or gooey, that status's small icon takes the heart's place at the start of their bar. Bars grow all the way to the game's most life (180). The rows never reach past the right edge of your own status, and leave the map and the weapon gauge where the game puts them. When a player joins, leaves or comes into your area, their own row says so for a few seconds.
+Under your own status, every other player has a row: their face, their name, and their life bar when they're in your area. When they're somewhere else, the row says where instead: the town, the house or the dungeon floor. A poisoned, frozen, cursed, tired or gooey player shows that status at the start of their bar. When a player joins, leaves or comes into your area, their row says so for a few seconds.
 
 ### Area title cards
 
@@ -304,7 +312,7 @@ Co-op settings live in `save\config.json` in the mod folder, under `"game"` unle
 
 When you join someone, you play by the **host's** value for the settings marked *host's* for that session. Your own file isn't changed.
 
-In the game's own Options page, each player keeps their own Clock, Dungeon Map, damage numbers, detail distance, Element Quick Select, Character Quick Select, Swap Keeps Lock-On, Always Win QTEs and Message Speed (your own talks show text at your speed; scenes everyone watches use player 1's). Time Speed, Character Swap Only Together and Transitions are player 1's for everyone, so they're dimmed on the other players' Options page.
+In the game's own Options page, each player keeps their own Clock, Dungeon Map, damage numbers, detail distance, Element Quick Select, Character Quick Select, Swap Keeps Lock-On, Always Win QTEs and Message Speed (your own talks show text at your speed; scenes everyone watches use player 1's). Time Speed, Character Swap Only Together, Revive From Anywhere, Member Spots For All and Transitions are player 1's for everyone, so they're dimmed on the other players' Options page.
 
 In co-op every player always has their own item bag and gilda, their own camera and their own menus, a floor or room whose story is unseen is entered together, a floor's exit gate opens the floor menu and asks the others to come along, and while linked the keyboard plays your controller and the mouse only turns your own camera. Older files' `coop_own_bags`, `coop_independent_cameras`, `coop_menus`, `coop_menu_panel`, `netplay_keyboard`, `netplay_controller_only`, `netplay_delay`, `area_card_coop_only`, `coop_story_gather`, `coop_gate_picker` and `coop_whereis` (where everyone is lives in [the party rows](#the-party-under-your-status) now) are no longer used: the game skips them and leaves them out the next time it saves.
 
@@ -315,6 +323,7 @@ In co-op every player always has their own item bag and gilda, their own camera 
 | `coop_swap_same_zone` *(host's; Options > Co-op > Character Swap Only Together)* | `false` | `true`: you can only trade characters while you're both in the same area; asking from another area is refused with a note on your screen. `false`: trade from anywhere. |
 | `coop_member_spots_any` *(host's; Options > Co-op > Member Spots For All)* | `false` | `true`: a member's switches open for anyone once that member has joined the party: Ruby's to any special or shot of her floor's element (the weapon's strongest element), Goro's to any special or shot, Ungaga's to any ranged shot (Xiao's, Ruby's, Osmond's or his own); their hints read as that member's. Xiao's gaps: anyone jumps them, seen by everyone as Xiao's own jump in their place, landing where she would. `false`: only the member opens them, as in the game. |
 | `coop_fast_transitions` *(host's; Options > Co-op > Transitions)* | `false` | `true` (**Fast**): house doors, area cards and the other fades and black screens between places are as short as they can be. Character and world animations, like walking into a dungeon floor, keep their length. `false` (**Normal**): as the game has them. Single player too. |
+| `coop_revive_anywhere` *(host's; Options > Co-op > Revive From Anywhere)* | `false` | `true`: a call for help from a player who is down reaches every player, and anyone can revive them from their items wherever they are. `false`: only the players on their floor. |
 | `debug_mode` *(host's)* | `false` | `true`: turns on the game's debug features: its developer menu, the **debug start picker** (L3 and R3 together on player 1's pad: pick any town or dungeon floor to start in; saving stays off after a start from it) and the **Dran's Feather cheat** (hold L1 and R1, then press Select and Triangle: you get a Dran's Feather in quick slot 1). Meant for testing: leave it `false` for normal play. |
 
 ### Fishing
