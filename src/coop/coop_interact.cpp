@@ -5439,7 +5439,20 @@ void FloorKeepSend() {
     for (int half = 0; half < 2; half++) {
         KeepWords(*KeepHalf(half), words[half]);
     }
-    for (int half = 0; others != 0 && half < 2; half++) {
+    // coop-mainreds1206 (test_six6's gate row, OUT OF SYNC at tick 60 in g_floor_keep, red since joinmap): a catch-up under way (its S..J, either
+    // copy: the schedule's no-lockstep ticks; a joiner waiting to walk plays its own) plays one state, the source's, and the taker gets the
+    // source's play by its replay. The taker took player 2's state at the floor-2 merge and, still counting her apart on its floor, told her
+    // her own cell back as news; her copy kept it on arrival, outside the lockstep, in a table that holds only what was heard. What a copy
+    // has in a catch-up is told to nobody (marked told), as the slots' Scan and the stats make no record then.
+    // DC_COOP_MUTATE=floor_keep_catchup_told (twin): told, as before.
+    const bool catching = NetplayNoLockstep() && !NetplayCatchWaitsToWalk() && !Mutated("floor_keep_catchup_told");
+
+    for (int half = 0; catching && half < 2; half++) {
+        for (int k = 0; k < kFloorKeepWords; k++) {
+            told.bits[half][k] |= words[half][k];
+        }
+    }
+    for (int half = 0; others != 0 && !catching && half < 2; half++) {
         for (int k = 0; k < kFloorKeepWords; k++) {
             if (const std::uint32_t fresh = words[half][k] & ~told.bits[half][k]; fresh != 0) {
                 told.bits[half][k] |= fresh;

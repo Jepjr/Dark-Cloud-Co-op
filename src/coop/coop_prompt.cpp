@@ -1778,9 +1778,11 @@ void AskActionTrace() {
         const float time = body->motion_type.state.time;
         const float dx = pos[0] - t.pos[0], dz = pos[2] - t.pos[2];
 
-        t.ticks++;
+        // (coop-mainreds1206: its ticks and advances are the action's own: once it is over the answer's hold stands every body, player 1's
+        // by retail's rule and, since pausedraw, every body by the same; counted, they read as a held swing (P2's shorter swing: 20 of 54))
+        t.ticks += busy ? 1 : 0;
         if (time != t.time) {
-            t.advanced++;
+            t.advanced += busy ? 1 : 0;
         } else if (dx * dx + dz * dz > 0.0001f) {
             t.slid++;
         }
