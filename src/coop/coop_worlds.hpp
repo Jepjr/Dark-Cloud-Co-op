@@ -481,6 +481,8 @@ int CoopWorldsHereFloor();
 // coop-dungeonjoin: this copy set out for a floor within the last within_ms with the other already on a floor of this
 // dungeon, and is on the other's floor, apart: the merge to come has it catch up (asked each frame).
 bool CoopWorldsArrivingOnFloor(int within_ms);
+// coop-joinmap: this copy arrives by swapping halves (the tram) and its own door scene plays on: shown live, not the arrival's black.
+bool CoopWorldsOwnHalfRide();
 
 // coop-cutscenejoin: at a floor's "go dungeon" (each tick while held): true while this copy, arriving apart, waits for the
 // other copy's opening scene of that floor to end (it was there first): the floor then starts and the pair joins on it.
@@ -670,6 +672,10 @@ void CoopWorldsBagsSaveBack(); // CoopWorldsBagsBack, unless DC_WORLDS_MUTATE=no
 bool CoopWorldsOthersOnFloor(int map, int floor);
 // coop-gateopen: this copy opened a dungeon floor's gate (coop::GateOpenTick); apart, the other copy is told (kWhatGate).
 void CoopWorldsGateOpened(int dungeon, int floor);
+// coop-joinmap: a word of this copy's floor's state (coop_interact's FloorKeep) to the players apart from it; and those players heard on
+// that floor (bit player - 1), either half.
+void         CoopWorldsFloorKept(int dungeon, int floor, std::uint32_t build, int half, int word, std::uint32_t bits);
+std::uint8_t CoopWorldsOthersOnFloorBits(int map, int floor);
 // coop-choosing (ura, the back half of a floor): its unlock told to the other copy apart; a back-half door's Yes (the split: the
 // user goes in alone, the others asked to come along); whether this copy plays linked with the others now.
 void CoopWorldsUraOpened(int dungeon, int floor, int script, int item);

@@ -4480,7 +4480,11 @@ bool ArrivalHoldNow() {
     // lockstep by g_link.arriving. His screen showed the room, froze 109 ms as the group's state landed, and moved him. DC_NETPLAY_MUTATE=
     // relay_arrival_shown (twin))
     const bool relays = NetplayHostRelaysOnly() && !NetplayMutated("relay_arrival_shown");
-    const bool hold = (relays && arrived) || (!g_link.up && (arrived || (floor_on && floor_arriving && !own_arrival && !window_wait))); // (her Hello may not have come yet: her presence says she stayed there)
+    // coop-joinmap (Jep 12-05, the tram he took after her: 4.5 s black): a copy riding into the half where the other plays shows its
+    // own ride's scene live, as one player alone does; black only from its end (the merge waits for it). DC_NETPLAY_MUTATE=half_ride_black
+    // (twin): black from the swap, as before.
+    const bool half_ride = CoopWorldsOwnHalfRide() && !NetplayMutated("half_ride_black");
+    const bool hold = (relays && arrived) || (!g_link.up && (arrived || (floor_on && floor_arriving && !own_arrival && !window_wait && !half_ride))); // (her Hello may not have come yet: her presence says she stayed there)
 
     if (COOP_LOCAL_FN(log) static bool said = false; CoopDebug() && hold != said) {
         said = hold;

@@ -5290,6 +5290,192 @@ COOP_CARRIED(g_ura_open, "ura open", "whole: the back halves unlocked");
 int     g_ura_applied_build = -1; // the floor build the unlock was last put on (or made on: UraUnlocked)
 COOP_LOCAL(g_ura_applied_build, "this copy's: the floor build it last put the unlock on (NetplayFloorBuilds counts this copy's builds)");
 
+// coop-joinmap (Jep's v0.3 playtest 12-05, B14 of Dran's Cave: "When P1 joins P2 in B14, it loads the same floor, I think, but doesn't
+// give P1 the explored map"). One floor, one state, whoever is on it. Retail keeps both halves of a floor in memory from its build
+// (MainDungeonMap and UraDungeonMap, each with its mini map's cells and rooms found, its chests and its Atla balls). He came back
+// onto B14 by the floor menu while she played its back half (she had walked its front and ridden the tram): his copy built the
+// floor from her floor's random state (the same layout), but apart, in the other half, no merge came, so his build was fresh: no
+// map of what she had walked, her opened chests closed again. And the other way: what he found apart in his half was undone when
+// he later merged into hers (the merge goes by her state). Doors and keys used already go across (kWhatUra, kWhatGate), kills too
+// (kWhatGain); the floor's own state did not. Now every copy on a floor tells the others apart on that floor (either half) what it
+// has of it, both halves: a word at a time as it changes (kWhatFloorKeep), and all of it again when another player comes onto the
+// floor. Each copy keeps what it heard of its floor (g_floor_keep, this build of it: its random state) and puts it on its build
+// every tick (the union: a cell seen by anyone is seen, a chest opened by anyone is open, an Atla taken by anyone is gone).
+// Monsters are each copy's (kills counted by kWhatGain). DC_COOP_MUTATE=floor_keep_off (twin): nothing told, as before.
+struct FloorKeep {
+    std::int32_t  dungeon = -1;
+    std::int32_t  floor = -1;
+    std::uint32_t build = 0; // the floor's build (the random state it was built from: NetplayFloorBuildRand)
+    std::uint32_t bits[2][kFloorKeepWords] = {};
+};
+FloorKeep g_floor_keep{};
+COOP_SHARED(g_floor_keep);
+// What this copy has told of its floor (the sender's side: its own link's queue): a word's bits once, all again for a player new on it.
+struct FloorTold {
+    std::int32_t  key = -1;
+    std::uint32_t build = 0;
+    std::uint8_t  others = 0;
+    std::uint32_t bits[2][kFloorKeepWords] = {};
+};
+FloorTold g_floor_told{};
+COOP_LOCAL(g_floor_told, "this copy's link: what it has sent of its floor to the players apart on it");
+
+CDungeonMap *KeepHalf(int half) {
+    return half != 0 ? &UraDungeonMap : &MainDungeonMap;
+}
+
+// A half's state as words: 0-12 the mini map's 400 cells, 13 the rooms found, 14 the chests opened, 15 the Atla balls taken.
+void KeepWords(const CDungeonMap &map, std::uint32_t out[kFloorKeepWords]) {
+    for (int k = 0; k < kFloorKeepWords; k++) {
+        out[k] = 0;
+    }
+    for (int i = 0; i < 400; i++) {
+        out[i / 32] |= map.mask[i] != 0 ? 1u << (i % 32) : 0u;
+    }
+    for (int r = 0; r < 16; r++) {
+        out[13] |= map.room_seen[r] != 0 ? 1u << r : 0u;
+    }
+    for (int b = 0; b < std::min<int>(map.box_num, 24); b++) {
+        out[14] |= map.boxes[b].used != 0 && map.boxes[b].closed == 0 ? 1u << b : 0u;
+    }
+    for (int a = 0; a < std::min<int>(map.atra_num, 8); a++) {
+        out[15] |= map.atra[a].used == 0 ? 1u << a : 0u;
+    }
+}
+
+// The kept words on a half, as retail's own steps leave them (CheckMask; a chest's opening; an Atla's taking). How many things it put.
+int KeepPut(CDungeonMap &map, const std::uint32_t bits[kFloorKeepWords]) {
+    int put = 0;
+
+    for (int i = 0; i < 400; i++) {
+        if ((bits[i / 32] >> (i % 32) & 1u) != 0 && map.mask[i] == 0) {
+            map.mask[i] = 1;
+            put++;
+        }
+    }
+    for (int r = 0; r < std::min<int>(map.room_num, 16); r++) {
+        if ((bits[13] >> r & 1u) != 0 && map.room_seen[r] == 0) {
+            map.room_seen[r] = 1;
+            put++;
+        }
+    }
+    for (int e = 0; e < 48; e++) {
+        DUNGEON_EVENT &event = map.events[e];
+        const int      i = event.index;
+
+        if (event.kind == DNG_EVENT_TREASURE_BOX && i >= 0 && i < std::min<int>(map.box_num, 24) && (bits[14] >> i & 1u) != 0 && map.boxes[i].used != 0 &&
+            map.boxes[i].closed != 0) {
+            map.boxes[i].lid_angle = -30.0f; // (btitem's opening, _SET_IBOX_FINISH)
+            map.boxes[i].closed = 0;
+            event.kind = DNG_EVENT_NONE;
+            put++;
+        } else if (event.kind == DNG_EVENT_ATRA && i >= 0 && i < std::min<int>(map.atra_num, 8) && (bits[15] >> i & 1u) != 0 && map.atra[i].used != 0) {
+            map.atra[i].used = 0; // (btitem's taking: the ball and its event gone; the Atla itself came by kWhatAtla)
+            event.kind = DNG_EVENT_NONE;
+            put++;
+        }
+    }
+    return put;
+}
+
+void FloorKeepTick() {
+    int dungeon = -1, floor = -1;
+
+    if (mode != 3 /* GAME_MODE_DUNGEON */ || UserStatus == nullptr || !NetplayFloorBuilt(&dungeon, &floor)) {
+        return;
+    }
+    const std::uint32_t build = NetplayFloorBuildRand();
+    const FloorKeep    &keep = g_floor_keep;
+
+    if (keep.dungeon == dungeon && keep.floor == floor && keep.build == build) {
+        for (int half = 0; half < 2; half++) {
+            if (const int put = KeepPut(*KeepHalf(half), keep.bits[half]); put > 0) {
+                std::fprintf(stderr, "coop-floorkeep: dungeon %d floor %d's %s half: %d things the others found put on this copy's build\n", dungeon, floor,
+                             half != 0 ? "back" : "front", put);
+                std::fflush(stderr);
+            }
+        }
+    }
+}
+
+// The sender's side, each tick on a floor after FloorKeepTick (its link's queue and its log alone: no game state): the players apart on
+// this floor; one new to it hears all of it again; what it heard of the others is not told back.
+void FloorKeepSend() {
+    int dungeon = -1, floor = -1;
+
+    if (mode != 3 /* GAME_MODE_DUNGEON */ || UserStatus == nullptr || !NetplayFloorBuilt(&dungeon, &floor)) {
+        return;
+    }
+    const std::uint32_t build = NetplayFloorBuildRand();
+    const FloorKeep    &keep = g_floor_keep;
+    FloorTold          &told = g_floor_told;
+    const int           key = dungeon * 256 + floor;
+
+    if (told.key != key || told.build != build) {
+        told = FloorTold{};
+        told.key = key;
+        told.build = build;
+    }
+    const std::uint8_t others = Mutated("floor_keep_off") ? 0 : CoopWorldsOthersOnFloorBits(dungeon, floor);
+
+    if ((others & ~told.others) != 0) {
+        for (auto &half : told.bits) {
+            for (std::uint32_t &word : half) {
+                word = 0;
+            }
+        }
+    }
+    told.others = others;
+    if (keep.dungeon == dungeon && keep.floor == floor && keep.build == build) {
+        for (int half = 0; half < 2; half++) {
+            for (int k = 0; k < kFloorKeepWords; k++) {
+                told.bits[half][k] |= keep.bits[half][k]; // (heard: not told back)
+            }
+        }
+    }
+
+    std::uint32_t words[2][kFloorKeepWords];
+
+    for (int half = 0; half < 2; half++) {
+        KeepWords(*KeepHalf(half), words[half]);
+    }
+    for (int half = 0; others != 0 && half < 2; half++) {
+        for (int k = 0; k < kFloorKeepWords; k++) {
+            if (const std::uint32_t fresh = words[half][k] & ~told.bits[half][k]; fresh != 0) {
+                told.bits[half][k] |= fresh;
+                CoopWorldsFloorKept(dungeon, floor, build, half, k, fresh);
+            }
+        }
+    }
+
+    // (DC_COOP_DEBUG: each half's state on this copy as it changes, the rows' measure: its cells seen as hex, words 0-12)
+    if (CoopDebug()) {
+        COOP_LOCAL_FN(log) static std::uint32_t said[2][kFloorKeepWords] = {};
+        COOP_LOCAL_FN(log) static int           said_key = -1;
+
+        for (int half = 0; half < 2; half++) {
+            if (said_key == key && std::memcmp(said[half], words[half], sizeof said[half]) == 0) {
+                continue;
+            }
+            std::memcpy(said[half], words[half], sizeof said[half]);
+            char cells[13 * 8 + 1];
+            int  seen = 0;
+
+            for (int k = 0; k < 13; k++) {
+                std::snprintf(cells + k * 8, 9, "%08x", (unsigned) words[half][k]);
+                for (std::uint32_t w = words[half][k]; w != 0; w &= w - 1) {
+                    seen++;
+                }
+            }
+            std::fprintf(stderr, "coop-floorkeep: dungeon %d floor %d's %s half on this copy: %d cells seen %s, rooms %04x, chests opened %06x, Atla taken %02x\n",
+                         dungeon, floor, half != 0 ? "back" : "front", seen, cells, (unsigned) words[half][13], (unsigned) words[half][14],
+                         (unsigned) words[half][15]);
+            std::fflush(stderr);
+        }
+        said_key = key;
+    }
+}
+
 bool UraSlotIn(int dungeon, int floor) {
     return dungeon >= 0 && dungeon < 8 && floor >= 0 && floor < 128;
 }
@@ -5381,6 +5567,49 @@ void UraOpenFromPeer(int dungeon, int floor, int script, int item) {
     g_ura_open.item[dungeon][floor] = (std::int16_t) item;
     std::fprintf(stderr, "coop: back half: dungeon %d floor %d unlocked on the other copy\n", dungeon, floor);
     std::fflush(stderr);
+}
+
+// coop-joinmap (tramrace): the half this copy rides to while its floor's half door runs as its own script (a back-half door, an "ura"
+// event's script: the question, the ride, the swap, the fade in), from the half it set out from; -1 when none runs.
+int HalfDoorRideTo() {
+    COOP_LOCAL_FN(own) static int from = -1;
+    bool                           runs = false;
+
+    if (mode == 3 /* GAME_MODE_DUNGEON */ && UserStatus != nullptr && NowEventMan != nullptr && BtEventInfo.running_script_no >= 0) {
+        for (const CDungeonEventData &data : NowEventMan->event) {
+            if (data.event != nullptr && data.event->script_no == BtEventInfo.running_script_no && std::strncmp(data.event->name, "ura", 3) == 0) {
+                runs = true;
+                break;
+            }
+        }
+    }
+    if (!runs) {
+        from = -1;
+        return -1;
+    }
+    from = from < 0 ? (BtUraDongeon != 0 ? 1 : 0) : from;
+    return 1 - from;
+}
+
+const char *FloorKeepFromPeer(int dungeon, int floor, std::uint32_t build, int half, int word, std::uint32_t bits) {
+    int        map = -1, on = -1;
+    const bool built = NetplayFloorBuilt(&map, &on);
+
+    // (this copy's floor alone, the build the other's is: a word of another floor, or of a build before this one, is old news)
+    if (mode != 3 /* GAME_MODE_DUNGEON */ || UserStatus == nullptr || selectMapNo != dungeon || UserStatus->cur_floor != floor ||
+        (built && NetplayFloorBuildRand() != build) || half < 0 || half > 1 || word < 0 || word >= kFloorKeepWords) {
+        return "not this copy's floor (or its build): left";
+    }
+    FloorKeep &keep = g_floor_keep;
+
+    if (keep.dungeon != dungeon || keep.floor != floor || keep.build != build) {
+        keep = FloorKeep{};
+        keep.dungeon = dungeon;
+        keep.floor = floor;
+        keep.build = build;
+    }
+    keep.bits[half][word] |= bits;
+    return built ? "kept, put on this build" : "kept, put on the build as it lands";
 }
 
 unsigned char *UraOpenBytes(std::size_t *size) {
@@ -6088,8 +6317,11 @@ void BoneDoorTest() {
             COOP_LOCAL_FN(test) static bool back_done = false;
             const bool  plays_back = BtUraDongeon != 0 && CoopPlainPlay() && BtEventMode == 0;
 
-            g_bonedoor_buttons = 0;
             back_ticks = back_ticks >= 0 || plays_back ? back_ticks + 1 : -1;
+            // (coop-joinmap: its presses only from its back half's play on: before, -Self's own Crosses (its ride in) were cleared too)
+            if (back_ticks >= 0) {
+                g_bonedoor_buttons = 0;
+            }
             if (!back_done && back_ticks >= back && plays_back) {
                 for (CDungeonEventData &data : NowEventMan->event) {
                     if (data.event != nullptr && data.enabled && data.switch_on != 0 && std::strncmp(data.event->name, "ura", 3) == 0) {
@@ -6208,6 +6440,8 @@ void BoneDoorTest() {
 // task runs (a scene, a chest's presentation) the world holds and the door with it; a new floor ends it.
 void KeyDoorTick() {
     UraOpenTick(); // (coop-choosing: before anything uses the floor's slots on its first tick)
+    FloorKeepTick(); // coop-joinmap
+    FloorKeepSend();
     BoneDoorTest();
     if (CoopPlainPlay()) {
         UraAutoOff(); // (coop-choosing: a script that ended without its question's close gives the table back here)

@@ -207,6 +207,8 @@ enum What : std::int32_t {
                       // (MemberWordsTick). State: linked, by the group's lockstep (SetPick); apart, the heard word (MembersHeard)
     kWhatGive = 25, // pt4-sendlist: an item sent to a player in another world: a the receiver (+ 8: sent back, its bag was full), b the item, c its
                     // uses, d the sender. State: the receiver's world puts it (coop::InventoryGiveHeard); every other world leaves it
+    kWhatFloorKeep = 26, // coop-joinmap: a word of the sender's floor's state, both halves (coop_interact's FloorKeep): a its dungeon << 16 + half << 8
+                         // + word, b the word's bits, c the floor's build (its random state), d the floor (0 up). State: the floor's copies on it
 };
 
 // coop-forcefloor: kWhatCall's b for a fenced floor's call: kForceCallBase + the caller's member (0 a story call, 1 a withdrawal);
@@ -445,6 +447,12 @@ bool ProgressFits(const std::int32_t w[5]) {
             break;
         case kWhatGive:
             read.within(d, 1, coop::kMaxPlayers, "sender");
+            break;
+        case kWhatFloorKeep: // coop-joinmap
+            read.index(a >> 16, 7, "dungeon");
+            read.index((a >> 8) & 0xFF, 2, "half");
+            read.index(a & 0xFF, coop::kFloorKeepWords, "word");
+            read.index(d, 100, "floor");
             break;
         case kWhatTrade: // (an answer that says yes, and an ask: each copy gives its player that member)
             read.within(a, -1, 5, "member");
@@ -1050,6 +1058,15 @@ Zone Here() {
                      : started || CoopWorldsPickJoining() || CoopWorldsSceneJoining() != 0 ? UserStatus->cur_floor
                                                                                           : -2;
         zone.half = zone.floor >= 0 && BtUraDongeon != 0 ? 1 : 0; // coop-choosing: the floor's back half
+        // coop-joinmap (tramrace, Jep 12-05: "P1 went back through the tram while P2 was still loading ... it brought both players back
+        // to the back floor and played only P1's cutscene and then dumped P2 into a random spot"): apart, a copy riding its floor's
+        // half door (the tram) the game's own way is in the half it rides to from the ride's start: it is leaving this one. His copy
+        // stayed "in the front" through his ride, so her arrival there merged into his state mid-ride ("the state set is taken
+        // mid-scene (script 200, task 401)"): she rode with him and was put at her front arrival's spot in the back half.
+        // DC_WORLDS_MUTATE=ride_half_kept (twin): the half it plays in until the swap, as before.
+        if (const int to = g_state.apart && zone.floor >= 0 ? coop::HalfDoorRideTo() : -1; to >= 0 && !Mutated("ride_half_kept")) {
+            zone.half = to;
+        }
     }
 
     return zone;
@@ -1355,6 +1372,12 @@ bool MergeReady() {
     // DC_WORLDS_MUTATE=merge_in_back_scene (twin): at once, as before.
     if (mode == GAME_MODE_DUNGEON && UserStatus != nullptr && BtUraDongeon != 0 && (!CoopPlainPlay() || BtEventMode != 0) &&
         !Mutated("merge_in_back_scene")) {
+        g_back_presence_fresh = false;
+        return false;
+    }
+    // coop-joinmap (tramrace): and a copy riding its half door apart is not ready to merge before its swap (Here says the half it rides
+    // to; the merge waits for its scene's end there, as below): never a merge into a ride. DC_WORLDS_MUTATE=ride_half_kept (twin).
+    if (g_state.apart && mode == GAME_MODE_DUNGEON && coop::HalfDoorRideTo() >= 0 && !Mutated("ride_half_kept")) {
         g_back_presence_fresh = false;
         return false;
     }
@@ -5481,7 +5504,7 @@ const char *FlagName(std::int32_t kind, std::int32_t flag, std::int32_t map, cha
 // arrival's gather) and a save's load are a pair's alone for now: kept from groups.
 bool FannedWhat(std::int32_t what) {
     return what == kWhatFlag || what == kWhatAtla || what == kWhatFloor || what == kWhatParty || what == kWhatGate || what == kWhatUra || what == kWhatGain ||
-           what == kWhatNotice || what == kWhatHelp || what == kWhatRevive || what == kWhatMember || what == kWhatGive;
+           what == kWhatNotice || what == kWhatHelp || what == kWhatRevive || what == kWhatMember || what == kWhatGive || what == kWhatFloorKeep;
 }
 
 constexpr std::uint8_t PlayerBit(int player) {
@@ -5696,6 +5719,9 @@ void QueueProgressExcept(int except, std::int32_t what, std::int32_t a, std::int
     } else if (what == kWhatGate) {
         std::fprintf(stderr, "worlds: progress %u for player %d: gate open in dungeon %d floor %d (clock %lld ms)\n", progress.id, to, c, a,
                      ClockMs());
+    } else if (what == kWhatFloorKeep) {
+        std::fprintf(stderr, "worlds: progress %u for player %d: floor keep of dungeon %d floor %d (build %08x), %s half word %d: %08x\n", progress.id, to, a >> 16, d,
+                     (unsigned) c, ((a >> 8) & 0xFF) != 0 ? "back" : "front", a & 0xFF, (unsigned) b);
     } else if (what == kWhatUra) {
         std::fprintf(stderr, "worlds: progress %u for player %d: back half %s in dungeon %d floor %d (clock %lld ms)\n", progress.id, to, b < 0 ? "forgotten" : "unlocked", c,
                      a, ClockMs());
@@ -5868,6 +5894,11 @@ const char *ApplyProgress(const std::int32_t delta[5]) {
         // coop-gateopen: the gate the other player opened stays open here (its floor, built now or later).
         coop::GateOpenFromPeer(delta[3], delta[1]);
         std::snprintf(line, sizeof line, "applied: gate open in dungeon %d floor %d (clock %lld ms)", delta[3], delta[1], ClockMs());
+    } else if (delta[0] == kWhatFloorKeep) {
+        // coop-joinmap: the other player's floor, as it found it (map, chests, Atla): this copy's build of it gets it (now or as it lands).
+        std::snprintf(line, sizeof line, "applied: dungeon %d floor %d's %s half word %d (%08x): %s", delta[1] >> 16, delta[4], ((delta[1] >> 8) & 0xFF) != 0 ? "back" : "front",
+                      delta[1] & 0xFF, (unsigned) delta[2],
+                      coop::FloorKeepFromPeer(delta[1] >> 16, delta[4], (std::uint32_t) delta[3], (delta[1] >> 8) & 0xFF, delta[1] & 0xFF, (std::uint32_t) delta[2]));
     } else if (delta[0] == kWhatUra) {
         // coop-choosing: the back half the other player unlocked stays unlocked here (its floor, built now or later).
         coop::UraOpenFromPeer(delta[3], delta[1], delta[2], delta[4]);
@@ -19643,6 +19674,28 @@ void CoopWorldsGateOpened(int dungeon, int floor) {
     QueueProgress(kWhatGate, floor, 0, dungeon, 0);
 }
 
+void CoopWorldsFloorKept(int dungeon, int floor, std::uint32_t build, int half, int word, std::uint32_t bits) {
+    QueueProgress(kWhatFloorKeep, dungeon << 16 | half << 8 | word, (std::int32_t) bits, (std::int32_t) build, floor);
+}
+
+// coop-joinmap: the players apart from this copy (bit player - 1) heard on floor `floor` of dungeon `map`, either half (not those in its
+// lockstep: they play this copy's own state).
+std::uint8_t CoopWorldsOthersOnFloorBits(int map, int floor) {
+    std::uint8_t bits = 0;
+
+    for (const coop::PlayerNum p : coop::Players()) {
+        coop::Where at;
+
+        if (p == coop::OwnPlayer().or_host() || NetplayPlayerInCopies(p) || !NetplayPlayerInGame(p) || !CoopWorldsWhere(p, &at)) {
+            continue;
+        }
+        if (at.kind == coop::WhereKind::Dungeon && at.map == map && at.floor == floor) {
+            bits |= PlayerBit(p);
+        }
+    }
+    return bits;
+}
+
 void CoopWorldsAtlaListMake(int dungeon) {
     if (dungeon >= 0 && dungeon < 6) {
         g_atla_rand[dungeon] = PortRandState();
@@ -19672,6 +19725,7 @@ struct FloorArrival {
     std::chrono::steady_clock::time_point at{};
     int                                   builds = 0; // coop-cutscenejoin: NetplayFloorBuilds() as it set out
     int                                   half = -1; // coop-tram: Here().half last asked on that floor (-1 off a floor)
+    bool                                  by_half = false; // coop-joinmap: the arrival is a swap of halves (its door's scene, the tram's ride)
 };
 FloorArrival g_floor_arrival;
 
@@ -19726,6 +19780,7 @@ void FloorArrivalUpdate() {
             a.setting_out = true;
             a.arriving = opens;
             a.at = std::chrono::steady_clock::now();
+            a.by_half = false;
             a.builds = NetplayFloorBuilds();
             g_pick_join_key = -1000;
             if (CoopDebug() && opens) {
@@ -19744,6 +19799,7 @@ void FloorArrivalUpdate() {
 
             a.arriving = scene_join != 0 ? scene_join == 2 : peer == here;
             a.at = std::chrono::steady_clock::now();
+            a.by_half = false;
             if (CoopDebug()) {
                 std::fprintf(stderr, "worlds: floor arrival: this copy lands on floor %d (was %d), the other %s\n", here, a.was,
                              a.arriving ? "already on it: it arrives where the other plays" : "not on it: this copy is here first");
@@ -19751,6 +19807,7 @@ void FloorArrivalUpdate() {
         } else if (On() && g_state.apart && setout && (here == -2 || (a.was == -1 && here >= 0))) {
             a.arriving = peer >= 0 || opens;
             a.at = std::chrono::steady_clock::now();
+            a.by_half = false;
             a.builds = NetplayFloorBuilds();
             g_pick_join_key = -1000;
             if (CoopDebug()) {
@@ -19782,6 +19839,7 @@ void FloorArrivalUpdate() {
         } else if (On() && g_state.apart && here >= 0 && here == a.was && a.half >= 0 && half != a.half && !a.setting_out) {
             a.arriving = OtherRow().peer_heard && Here() == OtherRow().peer;
             a.at = std::chrono::steady_clock::now();
+            a.by_half = true;
             std::fprintf(stderr, "worlds: floor arrival: this copy swaps into floor %d's %s half, the other %s\n", here, half != 0 ? "back" : "front",
                          a.arriving ? "already in it: it arrives where the other plays" : "not in it: this copy is here first");
         }
@@ -19843,6 +19901,18 @@ bool CoopWorldsArrivingOnFloor(int within_ms) {
     // loading animation, shown as ever; the hold is its fade's black kept from the floor's first frame on.)
     return a.arriving && On() && g_state.apart && here >= 0 && here == peer &&
            std::chrono::steady_clock::now() - a.at < std::chrono::milliseconds(within_ms);
+}
+
+// coop-joinmap (Jep's v0.3 playtest 12-05: "when P1 took the tram that P2 had already taken, it stayed on a black screen for a few
+// seconds before it finished loading in"): a copy swapping into the half where the other plays arrives there (FloorArrivalUpdate), and
+// the merge waits for its door's scene to end (MergeReady's half swap). The arrival's black (CoopWorldsArrivingOnFloor) held from the
+// swap on: the rest of its own ride (the tram's stop, its fade in, its camera, the floor's title: 248 ticks, 4.1 s in his log) went
+// black, then the merge's 0.4 s, where one player alone sees all of the ride live. True while this copy's own swap scene plays:
+// its screen shows it, as retail's; the black begins once its scene is over (the merge's link and catch-up alone).
+bool CoopWorldsOwnHalfRide() {
+    const FloorArrival &a = g_floor_arrival;
+
+    return a.arriving && a.by_half && On() && g_state.apart && mode == GAME_MODE_DUNGEON && UserStatus != nullptr && (!CoopPlainPlay() || BtEventMode != 0);
 }
 
 // coop-cutscenejoin (Jep, 2026-10-27: the one there first wins, a join hides inside the arriver's entrance animation, the
