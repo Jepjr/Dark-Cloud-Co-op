@@ -2,15 +2,28 @@
 target port/src/render/texture_registry.hpp
 base port/src/render/texture_registry.hpp
 from 2e30597414c2bde769bd91c8116290d995f01022
-to 7cc749c808122440546d2861d12d4c5aeb411e50
-@@ -105,0 +106,6
+to 2b98e597110115704cfd88894816c75aef4e49af
+@@ -105,0 +106,19
 +/**
 + * Jep (co-op), coop-floorstart: the baked pictures of the named chr files (data paths) decoded on a thread of their own into the PNG
 + * decode cache, so a PortLoadBakedTexture of them later copies pixels already decoded. Nothing of the game's state is touched.
 + */
 +void PortPrefetchBakedTextures(const std::vector<std::string> &sources);
 +
-@@ -162,0 +169,30
++/**
++ * Jep (co-op), coop-townload: the baked pictures of the IMG at image (the game's copy of an IMG file or pack member, size bytes of it
++ * at least its head) read and decoded on reader threads, ahead of the PortLoadBakedTexture of each that then takes them. On the
++ * game thread only; nothing of the game's state is touched. Nothing on the raw texture path or for data the IMG did not come from.
++ */
++void PortPrefetchBakedImage(const void *image, std::size_t size);
++
++/**
++ * Jep (co-op), coop-townload: the baked levels PortLoadBakedTexture found read ahead (queued by PortPrefetchBakedImage), those with
++ * none that it read and decoded in place, and of the first those it stopped waiting for and read in place, so far.
++ */
++void PortBakedLevelCounts(std::uint64_t *ahead, std::uint64_t *in_place, std::uint64_t *waited_out);
++
+@@ -162,0 +182,30
 +// Jep (co-op), coop-floorjoin2 (the host snapshot's "texture keys after an apply"): the
 +// registry re-keyed to the game's texture table after another copy's memory snapshot was put back on this one
 +// (PortTextureRebuildBefore and PortTextureRebuildAfterApply, game/texture.cpp; declared in game/texture.hpp).

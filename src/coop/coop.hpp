@@ -129,6 +129,10 @@ bool CoopPartnerTarget(float *out_position, float *out_heading, int *out_since_a
 // WS5 (DC_COOP_TEST_FRAME_WATCH=<ms>, coop_crashlog.cpp): a frame was drawn; armed: sample the game thread when the next is late.
 void CoopFrameBeat(bool armed, long long link_tick);
 
+// coop-standwitness (DC_TEST_STAND_WITNESS=<ms>, coop_crashlog.cpp): once, two threads that say this process's stands of ms or more
+// (the machine's, not the game's), with their wall-clock end.
+void CoopStandWitness();
+
 // WS5 (a test copy's alone, coop_core.cpp): hold this copy's log lines in memory, then write them as one.
 void QaLogHold(bool hold);
 double QaLogCost(long long *lines);

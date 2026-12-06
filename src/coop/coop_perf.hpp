@@ -108,6 +108,10 @@ private:
     double        before_[6];
     std::uint64_t loads_ = 0;      // (DataReadLoadCounts at the start: the step's own files read,
     std::uint64_t prefetched_ = 0; //  and how many came from DataReadPrefetch)
+    std::uint64_t metadata_bytes_ = 0; // (coop-townbaked: DataReadMetadataBytes at the start: the bytes its texture metadata reads took)
+    std::uint64_t levels_ahead_ = 0;   // (coop-townload: PortBakedLevelCounts at the start: baked levels taken read ahead,
+    std::uint64_t levels_here_ = 0;    //  read and decoded in place,
+    std::uint64_t levels_waited_ = 0;  //  and of the first, those not ready in time: read in place)
 };
 
 // coop-six wave 4 (the v0.3 measurement step): DC_PERF_LOG=<folder>: once a tick (NetplayTick's end), this copy's tick, its zone

@@ -2,10 +2,15 @@
 target port/src/data/data_read.cpp
 base port/src/data/data_read.cpp
 from 019ce30bd3f1935b98da815c4d0733bc30e87e1d
-to cec33b7c669efcf64777a321459851bff1e29997
+to 92b279fe20e11e892c984d6b259bfdbf39b40d2a
 @@ -12,0 +13,1
 +#include <future> // Jep (co-op), coop-wepmenu
-@@ -499,0 +501,112
+@@ -33,0 +35,2
++namespace coop { bool Mutated(const char *feature); } // Jep (co-op), coop-townbaked (port/src/coop/coop_party.cpp)
++
+@@ -116,0 +120,1
++constinit std::atomic<std::uint64_t> metadata_bytes = 0; // Jep (co-op), coop-townbaked: DataReadMetadataBytes
+@@ -499,0 +504,112
 +// Jep (co-op), coop-wepmenu (the developer's v0.2-rc4 playtest, 11-18: "when you open the weapons menu for the first time the
 +// game freezes for a second"): the reads a menu page makes as it opens (LoadFileBG: retail read them in the background over the
 +// following frames, the port reads them whole on the game thread) cost each file's first open, its bytes aside: a cold
@@ -118,7 +123,7 @@ to cec33b7c669efcf64777a321459851bff1e29997
 +    *from_prefetch = loads_prefetched.load(std::memory_order_relaxed);
 +}
 +
-@@ -507,1 +620,10
+@@ -507,1 +623,10
 - 29dab11379f1f6f1
 +    loads_done.fetch_add(1, std::memory_order_relaxed);
 +    if (const PrefetchBytes bytes = PrefetchedFor(file); bytes != nullptr) { // Jep (co-op), coop-wepmenu: ReadWhole's result
@@ -130,7 +135,7 @@ to cec33b7c669efcf64777a321459851bff1e29997
 +    } else {
 ~507 29dab11379f1f6f1|        |
 +    }
-@@ -508,0 +631,7
+@@ -508,0 +634,7
 +    // Jep (co-op), coop-wepsplice: DC_DATA_TRACE_CRC=<part of a path>: each such file's CRC-32 as the game gets it, after the splice
 +    // (a test's check that the bytes are the same with and without the rebuild).
 +    if (static const char *trace = std::getenv("DC_DATA_TRACE_CRC"); trace != nullptr && IndexedPath(*file).find(trace) != std::string::npos) {
@@ -138,7 +143,75 @@ to cec33b7c669efcf64777a321459851bff1e29997
 +        std::fprintf(stderr, "data-read: %s %d bytes crc32 %08x, models.json %d\n", std::string(IndexedPath(*file)).c_str(), *size,
 +                     ~dcdata::ZipCrcUpdate(0xFFFFFFFFu, bytes), DataFileExists("models.json") ? 1 : 0);
 +    }
-@@ -828,0 +958,25
+@@ -567,0 +700,15
++// Jep (co-op), coop-townload: see data_read.hpp.
++std::function<bool(std::vector<std::uint8_t> &bytes)> DataReadBoundFile(std::string_view path) {
+=501 1964fc9ff6da0ba9
++    if (file == nullptr || file->archived) {
++        return {};
++    }
++    return [file = *file](std::vector<std::uint8_t> &bytes) {
++        if (!ReadResolved(&file, bytes)) {
++            return false;
++        }
++        TrackTextureRead(file);
++        return true;
++    };
++}
++
+@@ -607,0 +755,1
++    metadata_bytes.fetch_add(bytes->size(), std::memory_order_relaxed); // Jep (co-op), coop-townbaked
+@@ -625,0 +774,49
++// Jep (co-op), coop-townbaked: see data_read.hpp.
++DataReadSourceParts::DataReadSourceParts(std::string_view source_path) {
+=587 0da86ebff97d3bb8
+=289 4e1bdb2473bec467
+=290 e6d8778474d09c24
++    }
++    const IndexedFile *resolved = ResolveSource(FoldArchivePath(source_path));
++    // DC_COOP_MUTATE=whole_source_reads (twin): a loose source read whole for each lookup, as before.
++    if (resolved == nullptr || resolved->archived || coop::Mutated("whole_source_reads")) {
++        snapshot_ = DataReadResolvedMetadataSnapshot(source_path);
++        size_ = snapshot_ == nullptr ? 0 : snapshot_->size();
++        return;
++    }
++    auto stream = std::make_unique<std::ifstream>(resolved->path, std::ios::binary);
++    if (!*stream || !stream->seekg(0, std::ios::end)) {
++        return;
++    }
++    const std::streamoff actual = stream->tellg();
++    // (a snapshot reads the index's size and fails on a file now shorter: the same here)
++    if (actual < 0 || static_cast<std::uintmax_t>(actual) < resolved->size) {
++        return;
++    }
++    size_ = resolved->size;
++    stream_ = std::move(stream);
++}
++
++DataReadSourceParts::~DataReadSourceParts() = default;
++
++bool DataReadSourceParts::ReadAt(std::uint64_t offset, std::size_t size, std::uint8_t *out) {
++    if (offset > size_ || size > size_ - offset) {
++        return false;
++    }
++    if (snapshot_ != nullptr) {
++        std::memcpy(out, snapshot_->data() + offset, size);
++        return true;
++    }
+=587 0da86ebff97d3bb8
++    if (stream_ == nullptr || !stream_->seekg(static_cast<std::streamoff>(offset))) {
++        return false;
++    }
++    stream_->read(reinterpret_cast<char *>(out), static_cast<std::streamsize>(size));
++    metadata_bytes.fetch_add(static_cast<std::uint64_t>(stream_->gcount()), std::memory_order_relaxed);
++    return std::cmp_equal(stream_->gcount(), size);
++}
++
++std::uint64_t DataReadMetadataBytes() {
++    return metadata_bytes.load(std::memory_order_relaxed);
++}
++
+@@ -828,0 +1026,25
 +bool DataNtscRelease() {
 +    static const bool ntsc = [] {
 ~790 34f8db7acce2a7b9|        |

@@ -2,28 +2,176 @@
 target port/src/render/texture_registry.cpp
 base port/src/render/texture_registry.cpp
 from d74856d4393d49010fac5eb61f90a43ca37f3872
-to 51a69a13165ee396f9eb73b6cc6c6c026e59031a
-@@ -6,0 +7,2
+to d343727a75e3e84904f205ffb54d300805cce329
+@@ -6,0 +7,8
 +#include <cstdlib> // Jep (co-op)
++#include <atomic> // Jep (co-op), coop-townload
++#include <condition_variable> // Jep (co-op), coop-townload
++#include <deque> // Jep (co-op), coop-townload
++#include <functional> // Jep (co-op), coop-townload
++#include <mutex> // Jep (co-op), coop-townload
++#include <thread> // Jep (co-op), coop-townload
 =27 05d09b56e108ae93
-@@ -171,0 +174,1
+@@ -35,0 +44,2
++namespace coop { bool Mutated(const char *feature); } // Jep (co-op), coop-townload (port/src/coop/coop_party.cpp)
++
+@@ -171,0 +182,1
 +    std::uint64_t                              stamp = 0; // Jep (co-op), coop-swapbtn: this entry's own (PortKeyStamp)
-@@ -180,0 +184,6
+@@ -180,0 +192,6
 +// Jep (co-op), coop-swapbtn: every entry made gets the next stamp; a move carries its entry's.
 +std::uint64_t NewStamp() {
 +    static std::uint64_t next = 0;
 +    return ++next;
 +}
 +
-@@ -211,0 +221,1
+@@ -211,0 +229,1
 +            entry.stamp = NewStamp(); // Jep (co-op), coop-swapbtn
-@@ -412,1 +422,4
+@@ -400,0 +419,120
++// Jep (co-op), coop-townload: a baked picture level read and decoded on a reader thread ahead of the game thread's
++// PortLoadBakedTexture of it, which takes it (PortPrefetchBakedImage queues them). Retail's raw path decoded an IMG's pictures
++// in place; the baked path reads a PNG file and decodes it for each level, on players' data ~0.6 ms a picture on the game thread
++// (the town's load: 125 pictures, ~77 ms of it, measured against DC_TEST_RAW_TEXTURES on the same data, 12-06).
++struct PrefetchedLevel {
++    enum class State : std::uint8_t { Queued, Running, Done };
++    State                                             state = State::Queued;
++    std::function<bool(std::vector<std::uint8_t> &)> read;       // (bound on the game thread: DataReadBoundFile)
++    std::uint64_t                                     generation = 0;
++    bool                                              ok = false;
++    std::size_t                                       png_bytes = 0;
++    int                                               width = 0;
++    int                                               height = 0;
++    bool                                              cache_hit = false;
++    bool                                              taken = false; // (the game thread has it, or read it in place: no pixels kept)
++    std::vector<std::uint8_t>                         rgba;
++    BakedLoadClock::time_point                        done_at{};
++};
++
++constinit std::atomic<std::uint64_t> levels_ahead = 0;    // PortBakedLevelCounts
++constinit std::atomic<std::uint64_t> levels_in_place = 0;
++constinit std::atomic<std::uint64_t> levels_waited_out = 0;
++
++struct LevelPrefetch {
++    std::mutex                                                        mutex;
++    std::condition_variable                                           changed; // a level queued or done
++    std::unordered_map<std::string, std::shared_ptr<PrefetchedLevel>> levels;  // by data path, until taken
++    std::deque<std::shared_ptr<PrefetchedLevel>>                      queue;
++    std::unordered_map<std::string, std::vector<std::string>>         documents; // each queued document's levels (not again while one waits)
++    std::size_t                                                       held_rgba = 0;
++    unsigned                                                          threads = 0;
++};
++
++// Never destroyed: its threads wait on it through the program's exit.
++LevelPrefetch &Prefetch() {
++    static LevelPrefetch *prefetch = new LevelPrefetch;
++    return *prefetch;
++}
++
++// Reads and decodes one level, outside the lock (a reader thread, or the game thread taking a level no thread had started).
++void RunLevel(LevelPrefetch &prefetch, PrefetchedLevel &level) {
++    std::vector<std::uint8_t> png;
+~564 45568233beee1c64|    |
++    int                       width = 0;
++    int                       height = 0;
++    bool                      cache_hit = false;
++    const bool                ok = level.read(png) && PngDecodeRgba(png, width, height, rgba, &cache_hit);
++    const std::scoped_lock    lock(prefetch.mutex);
++    if (level.taken) { // (the game thread stopped waiting for it and read it in place)
++        level.state = PrefetchedLevel::State::Done;
++        prefetch.changed.notify_all();
++        return;
++    }
++    level.ok = ok;
++    level.png_bytes = png.size();
++    level.width = width;
++    level.height = height;
++    level.cache_hit = cache_hit;
++    level.rgba = std::move(rgba);
++    level.state = PrefetchedLevel::State::Done;
++    level.done_at = BakedLoadClock::now();
++    prefetch.held_rgba += level.rgba.size();
++    prefetch.changed.notify_all();
++}
++
++void PrefetchThread(LevelPrefetch &prefetch) {
++    for (;;) {
++        std::shared_ptr<PrefetchedLevel> level;
++        {
++            std::unique_lock lock(prefetch.mutex);
++            prefetch.changed.wait(lock, [&] { return !prefetch.queue.empty(); });
++            level = std::move(prefetch.queue.front());
++            prefetch.queue.pop_front();
++            if (level->state != PrefetchedLevel::State::Queued) {
++                continue; // (the game thread took it first)
++            }
++            level->state = PrefetchedLevel::State::Running;
++        }
++        RunLevel(prefetch, *level);
++    }
++}
++
++// The level queued for path (queued: whether there was one): read and decoded here when no reader thread has started it, waited for
++// while one runs, at most kLevelWait (a reader thread a busy PC holds back never holds the game thread: past that it reads it in place,
++// as before, and the reader's pixels are dropped). level: nullptr when none was queued, it failed, it waited out or the data was
++// indexed again since (the caller then reads it itself, as before).
++struct TakenLevel {
++    bool                             queued = false;
++    std::shared_ptr<PrefetchedLevel> level;
++};
++
++TakenLevel TakePrefetchedLevel(const std::string &path) {
++    constexpr auto   kLevelWait = std::chrono::milliseconds(4); // (a 256x256 level decodes in ~0.3-0.5 ms)
++    LevelPrefetch   &prefetch = Prefetch();
++    std::unique_lock lock(prefetch.mutex);
++    const auto       found = prefetch.levels.find(path);
++    if (found == prefetch.levels.end()) {
++        return {};
++    }
++    std::shared_ptr<PrefetchedLevel> level = std::move(found->second);
++    prefetch.levels.erase(found);
++    if (level->state == PrefetchedLevel::State::Queued) {
++        level->state = PrefetchedLevel::State::Running;
++        lock.unlock();
++        RunLevel(prefetch, *level);
++        lock.lock();
++    }
++    if (!prefetch.changed.wait_for(lock, kLevelWait, [&] { return level->state == PrefetchedLevel::State::Done; })) {
++        level->taken = true;
++        levels_waited_out.fetch_add(1, std::memory_order_relaxed);
++        return {true, nullptr};
++    }
++    level->taken = true;
++    prefetch.held_rgba -= level->rgba.size();
++    if (!level->ok || level->generation != DataReadGeneration()) {
++        return {true, nullptr};
++    }
++    return {true, level};
++}
++
+@@ -412,1 +550,4
 - b34986cbb76701d0
 +        // Dark Cloud Co-op test hook (coop-faceeyes, DC_TEST_RAW_TEXTURES=1): the raw path on data that has baked documents, as a
 +        // data set without them (the developer's) takes it.
 +        const char *raw = std::getenv("DC_TEST_RAW_TEXTURES");
 +        const bool  has_baked = !(raw != nullptr && raw[0] == '1') && std::ranges::any_of(files, [](const std::string &path) {
-@@ -594,0 +608,89
+@@ -553,1 +694,5
+- ecd693e4fa74b3b2
++        // Jep (co-op), coop-townload: read and decoded ahead by a reader thread (PortPrefetchBakedImage), else here as before
++        const TakenLevel                        taken = TakePrefetchedLevel(png_path);
++        const std::shared_ptr<PrefetchedLevel> &prefetched = taken.level;
++        (taken.queued ? levels_ahead : levels_in_place).fetch_add(1, std::memory_order_relaxed);
++        if (prefetched == nullptr && !DataReadReadFile(png_path, png_bytes)) {
+@@ -559,1 +704,1
+- 95ae8282d418f228
++            trace->png_bytes += prefetched != nullptr ? prefetched->png_bytes : png_bytes.size();
+@@ -567,1 +712,6
+- 567e436ec9dcb6de
++        if (prefetched != nullptr) {
++            decoded_width = prefetched->width;
++            decoded_height = prefetched->height;
++            rgba = std::move(prefetched->rgba);
++            png_cache_hit = true; // (decoded by the reader thread: no decode on this one)
++        } else if (!PngDecodeRgba(png_bytes, decoded_width, decoded_height, rgba, &png_cache_hit)) {
+@@ -594,0 +745,89
 +// Jep (co-op), coop-floorstart: see texture_registry.hpp. A chr file's own images are baked as textures/<its path, no extension>-*.json
 +// (BakedTextureDocument's naming, the member's name after the dash); their levels are named in each document, beside it. Up to
 +// kPrefetchRgbaBytes of decoded pixels a call, so a read ahead never pushes much of what the game holds out of the decode cache.
@@ -113,7 +261,7 @@ to 51a69a13165ee396f9eb73b6cc6c6c026e59031a
 +    });
 +}
 +
-@@ -746,0 +849,216
+@@ -746,0 +986,216
 +// Jep (co-op), coop-floorjoin2: the rebuild's primitives (texture_registry.hpp).
 +namespace {
 +
@@ -330,5 +478,153 @@ to 51a69a13165ee396f9eb73b6cc6c6c026e59031a
 +    return g_misses;
 +}
 +
-@@ -760,0 +1079,1
+@@ -760,0 +1216,1
 +        g_misses++; // coop-floorjoin2: counted for the tests
+@@ -1314,3 +1770,6
+- 42d58ef98121a071
+- 210fa3155295ed62
+- b77109727f6b4ed8
++    // Jep (co-op), coop-townbaked: the member's head, its table and the one picture header that can match, not the whole
++    // source (players' loose packs were read whole for each texture: data_read.hpp's DataReadSourceParts).
++    DataReadSourceParts parts(source.path);
++    std::uint8_t        head[16];
++    if (member_start > parts.Size() || member_size > parts.Size() - member_start || member_size < 16 ||
++        !parts.ReadAt(member_start, sizeof head, head)) {
+@@ -1319,3 +1778,2
+- 614f563e7e660006
+- b944012d54b4835f
+- ae0eef8ba22e4935
++    const bool img3 = std::memcmp(head, "IM3\0", 4) == 0;
++    if (!img3 && std::memcmp(head, "IMG\0", 4) != 0 && std::memcmp(head, "IM2\0", 4) != 0) {
+@@ -1324,1 +1782,1
+- 3c75a7aaefd4de61
++    const unsigned    count = ReadLe32(head + (img3 ? 8 : 4));
+@@ -1328,0 +1787,4
++    std::vector<std::uint8_t> table(static_cast<std::size_t>(count) * stride);
++    if (!parts.ReadAt(member_start + 16, table.size(), table.data())) {
+=1234 e90840b0070a8293
++    }
+@@ -1332,2 +1794,2
+- 66054ddcb2ab7d69
+- f49af42b82a64ca0
++        const std::size_t table_entry = static_cast<std::size_t>(index) * stride;
++        const std::size_t head_offset = ReadLe32(table.data() + table_entry + (img3 ? 36 : 32));
+@@ -1336,1 +1798,1
+- b2f3a309b7fde815
++            const std::size_t image_size = ReadLe32(table.data() + table_entry + 52);
+@@ -1339,0 +1802,1
++            // (a picture's 16-bit header size must end at the image: only a picture 0x30..0xffff bytes before it can match)
+@@ -1341,3 +1804,9
+- fcb2ba1a56e62598
+- 81847dc7944a3358
+- 0240d661ac7a7838
++            std::uint8_t      size_bytes[2];
++            if (image_offset >= picture && image_offset - picture >= 0x30 && image_offset - picture <= 0xffff) {
++                if (!parts.ReadAt(member_start + picture + 12, sizeof size_bytes, size_bytes)) {
+~1234 e90840b0070a8293|                    |
++                }
++                const std::size_t header_size = ReadLe16(size_bytes);
+~1342 81847dc7944a3358|                |
+~1343 0240d661ac7a7838|                          |
++            }
+@@ -1404,0 +1874,100
++// Jep (co-op), coop-townload: see texture_registry.hpp. The document is read and parsed here (the game thread's next read of it
++// hits ParseBakedDocument's cache), its levels' files bound to the index here; the reads and decodes run on up to four reader threads.
++void PortPrefetchBakedImage(const void *image, std::size_t size) {
++    constexpr std::size_t kHeldRgbaBytes = 64u * 1024 * 1024;
++    const auto           *head = static_cast<const char *>(image);
++    if (image == nullptr || size < 4 || PortLegacyTexturePath() || coop::Mutated("baked_prefetch_off") ||
++        (std::memcmp(head, "IMG\0", 4) != 0 && std::memcmp(head, "IM2\0", 4) != 0 && std::memcmp(head, "IM3\0", 4) != 0)) {
++        return;
++    }
++    DataReadSource source;
++    if (!DataReadSourceRange(image, size, source)) {
++        return;
++    }
++    // (an IMG member or file only: a chr's own document is found by scanning the whole chr, BakedTextureDocument's other way)
++    const std::string_view leaf = source.member.empty() ? std::string_view(source.path) : std::string_view(source.member);
++    const std::size_t      dot = leaf.rfind('.');
++    std::string            extension = dot == std::string_view::npos ? std::string{} : std::string(leaf.substr(dot + 1));
++    std::ranges::transform(extension, extension.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+=1141 caaabf2813005ffc
++        return;
++    }
++    const std::optional<std::string> document = BakedTextureDocument(source);
++    LevelPrefetch                   &prefetch = Prefetch();
++    const BakedLoadClock::time_point now = BakedLoadClock::now();
++    {
++        const std::scoped_lock lock(prefetch.mutex);
++        // (levels nobody took 5 s after they were done let go)
++        std::erase_if(prefetch.levels, [&](const auto &level) {
++            const bool stale = level.second->state == PrefetchedLevel::State::Done && now - level.second->done_at > std::chrono::seconds(5);
++            if (stale) {
++                prefetch.held_rgba -= level.second->rgba.size();
++            }
++            return stale;
++        });
++        // (a document whose levels all were taken or let go is queued again when the game hands it over again)
++        std::erase_if(prefetch.documents, [&](const auto &queued) {
++            return std::ranges::none_of(queued.second, [&](const std::string &path) { return prefetch.levels.contains(path); });
++        });
++        if (!document || prefetch.documents.contains(*document) || prefetch.held_rgba > kHeldRgbaBytes) {
++            return;
++        }
++    }
++    std::vector<std::uint8_t> bytes;
++    bool                      cache_hit = false;
++    if (!DataReadReadFile(*document, bytes)) {
++        return;
++    }
++    const auto            parsed = ParseBakedDocument(bytes, cache_hit);
++    const nlohmann::json &root = *parsed;
++    if (root.is_discarded() || !root.is_object() || !root.contains("entries") || !root["entries"].is_array()) {
++        return;
++    }
++    const std::string parent = document->substr(0, document->rfind('/') + 1);
++    const std::uint64_t generation = DataReadGeneration();
++    std::vector<std::pair<std::string, std::function<bool(std::vector<std::uint8_t> &)>>> levels;
++    for (const nlohmann::json &entry : root["entries"]) {
++        if (!entry.is_object() || !entry.contains("pictures") || !entry["pictures"].is_array()) {
++            continue;
++        }
++        for (const nlohmann::json &picture : entry["pictures"]) {
++            // (a picture with palette variants: which levels it takes is the game's CLUT's to say, at its load)
++            if (!picture.is_object() || picture.contains("variants") || !picture.contains("levels") || !picture["levels"].is_array()) {
++                continue;
++            }
++            for (const nlohmann::json &level : picture["levels"]) {
++                if (level.is_string()) {
++                    std::string path = parent + level.get<std::string>();
++                    if (auto read = DataReadBoundFile(path)) {
++                        levels.emplace_back(std::move(path), std::move(read));
++                    }
++                }
++            }
++        }
++    }
++    const std::scoped_lock    lock(prefetch.mutex);
++    std::vector<std::string> &queued = prefetch.documents[*document];
++    for (auto &[path, read] : levels) {
++        queued.push_back(path);
++        if (prefetch.levels.contains(path)) {
++            continue;
++        }
++        auto level = std::make_shared<PrefetchedLevel>();
++        level->read = std::move(read);
++        level->generation = generation;
++        prefetch.levels.emplace(std::move(path), level);
++        prefetch.queue.push_back(std::move(level));
++    }
++    const unsigned wanted = std::clamp(std::thread::hardware_concurrency(), 2u, 5u) - 1;
++    for (; prefetch.threads < wanted && !prefetch.queue.empty(); prefetch.threads++) {
++        std::thread([&prefetch] { PrefetchThread(prefetch); }).detach();
++    }
++    prefetch.changed.notify_all();
++}
++
++void PortBakedLevelCounts(std::uint64_t *ahead, std::uint64_t *in_place, std::uint64_t *waited_out) {
++    *ahead = levels_ahead.load(std::memory_order_relaxed);
++    *in_place = levels_in_place.load(std::memory_order_relaxed);
++    *waited_out = levels_waited_out.load(std::memory_order_relaxed);
++}
++

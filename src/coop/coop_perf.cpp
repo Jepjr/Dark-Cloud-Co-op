@@ -18,6 +18,7 @@
 #include "platform/clock.hpp"
 #include "platform/load_work_profile.hpp" // coop-wepmenu
 #include "data/data_read.hpp"               // coop-wepmenu: DataReadLoadCounts
+#include "render/texture_registry.hpp"     // coop-townload: PortBakedLevelCounts
 #include "text/captionfont.hpp" // coop-firstopen: the glyphs a long tick made
 #include "coop/coop_state.hpp" // R2: COOP_LOCAL
 
@@ -383,6 +384,7 @@ void CoopPerfFlipEnd() {
         CoopPresentNoteDisplayRate(); // coop-indoorfps: the window's screen rate, for the display frames' pace (once a second)
     }
     if (!g_perf.started) {
+        CoopStandWitness(); // coop-standwitness (tests, DC_TEST_STAND_WITNESS): the machine's stands, said beside this copy's ticks
         g_perf.started = true;
         g_perf.window_start = now;
         g_perf.tick_start = now;
@@ -427,9 +429,11 @@ void CoopPerfFlipEnd() {
         double glyph_ms = 0.0;
         dc::text::capfont::TakeNewGlyphs(glyphs, glyph_ms);
         if (tick > long_ms) {
-            std::fprintf(stderr, "frame-time: link tick %lld frame %lld took %.1f ms (game %.1f, netplay wait %.1f, flip %.1f; %d glyphs made in %.1f ms)\n",
+            // (coop-standwitness: and its wall-clock end, unix ms: the split-hp lines' and the stand witness's clock)
+            const long long wall_ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+            std::fprintf(stderr, "frame-time: link tick %lld frame %lld took %.1f ms (game %.1f, netplay wait %.1f, flip %.1f; %d glyphs made in %.1f ms) at %lld\n",
                          static_cast<long long>(NetplayLinkTick()), static_cast<long long>(g_perf.total), tick, tick - flip - g_perf.tick_net, g_perf.tick_net,
-                         flip, glyphs, glyph_ms);
+                         flip, glyphs, glyph_ms, wall_ms);
         }
     }
     if (tick > w.worst) {
@@ -720,6 +724,8 @@ CoopLoadStepTimer::CoopLoadStepTimer(const char *what) : what_(what), was_active
         before_[i] = StepKindMs(kStepKinds[i]);
     }
     dc::data::DataReadLoadCounts(&loads_, &prefetched_);
+    metadata_bytes_ = dc::data::DataReadMetadataBytes();
+    dc::render::PortBakedLevelCounts(&levels_ahead_, &levels_here_, &levels_waited_);
     start_ = std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now().time_since_epoch()).count();
 }
 
@@ -733,11 +739,17 @@ CoopLoadStepTimer::~CoopLoadStepTimer() {
     std::uint64_t loads = 0;
     std::uint64_t prefetched = 0;
     dc::data::DataReadLoadCounts(&loads, &prefetched);
+    std::uint64_t ahead = 0;
+    std::uint64_t here = 0;
+    std::uint64_t waited = 0;
+    dc::render::PortBakedLevelCounts(&ahead, &here, &waited);
     std::fprintf(stderr,
                  "coop-wepmenu: %s held the game thread %.2f ms (reads %.2f, metadata %.2f, png %.2f, textures %.2f, visual %.2f, mesh %.2f); "
-                 "files read %llu, of them copied from the prefetch %llu\n",
+                 "files read %llu, of them copied from the prefetch %llu; metadata bytes read %llu; baked levels read ahead %llu, in place %llu (read ahead but not ready in time %llu)\n",
                  what_, static_cast<double>(now - start_) / 1'000'000.0, part[0], part[1], part[2], part[3], part[4], part[5],
-                 static_cast<unsigned long long>(loads - loads_), static_cast<unsigned long long>(prefetched - prefetched_));
+                 static_cast<unsigned long long>(loads - loads_), static_cast<unsigned long long>(prefetched - prefetched_),
+                 static_cast<unsigned long long>(dc::data::DataReadMetadataBytes() - metadata_bytes_),
+                 static_cast<unsigned long long>(ahead - levels_ahead_), static_cast<unsigned long long>(here - levels_here_), static_cast<unsigned long long>(waited - levels_waited_));
 }
 
 // ---- coop-six wave 4 (the v0.3 measurement step, Jep 11-21): DC_PERF_LOG=<folder> -------------------------------------------

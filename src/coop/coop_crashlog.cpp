@@ -5,8 +5,11 @@
 #include "coop/coop_state.hpp" // R2: COOP_LOCAL
 #include <windows.h>
 
+#include <algorithm>
+#include <vector>
 #include <cstdio>
 #include <cstdlib>
+#include <cwchar>
 #include <atomic>
 #include <chrono>
 #include <thread>
@@ -282,6 +285,117 @@ void CoopFrameBeat(bool armed, long long link_tick) {
     g_frame_armed = armed;
 }
 
+// coop-standwitness (Jep 12-06: test_sixperf's 3+3 rows on PC-02 went red at 53-144 ms ticks on a 10-minute wall-clock grid, minute x5,
+// every copy and both split windows at once, in town and on a floor, at any link tick): DC_TEST_STAND_WITNESS=<ms>, two threads of this
+// process that do no game work say each time they could not run for ms or more, with the wall-clock end (unix ms, the split-hp lines'
+// clock): a time-critical sleeper (1 ms naps: the processor's scheduling, interrupts, the whole machine) and a waiter on the display's
+// vblank (the GPU driver; its time past one display frame). A long tick of the game's own stands neither, so a row tells them apart.
+namespace {
+long long WitnessWallMs() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+}
+
+double WitnessMs(std::chrono::steady_clock::time_point from, std::chrono::steady_clock::time_point to) {
+    return std::chrono::duration<double, std::milli>(to - from).count();
+}
+
+void WitnessSleeper(int limit_ms) {
+    HANDLE nap = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);   // (1 ms, not the 15.6 ms tick)
+    LARGE_INTEGER due{};
+
+    due.QuadPart = -10000; // (1 ms, relative)
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+    for (auto last = std::chrono::steady_clock::now();;) {
+        if (nap != nullptr && SetWaitableTimer(nap, &due, 0, nullptr, nullptr, FALSE)) {
+            WaitForSingleObject(nap, INFINITE);
+        } else {
+            Sleep(1);
+        }
+        const auto now = std::chrono::steady_clock::now();
+        if (const double ms = WitnessMs(last, now); ms >= limit_ms) {
+            std::fprintf(stderr, "stand-witness: the sleeper stood %.1f ms, ending at %lld\n", ms, WitnessWallMs());
+        }
+        last = now;
+    }
+}
+
+struct WitnessOpenByName { // D3DKMT_OPENADAPTERFROMGDIDISPLAYNAME
+    WCHAR name[32];
+    UINT  adapter;
+    LUID  luid;
+    UINT  source;
+};
+struct WitnessWaitVblank { // D3DKMT_WAITFORVERTICALBLANKEVENT
+    UINT adapter;
+    UINT device;
+    UINT source;
+};
+
+void WitnessVblank(int limit_ms) {
+    HMODULE gdi = LoadLibraryW(L"gdi32.dll"), user = LoadLibraryW(L"user32.dll");
+    auto open = reinterpret_cast<LONG(APIENTRY *)(WitnessOpenByName *)>(GetProcAddress(gdi, "D3DKMTOpenAdapterFromGdiDisplayName"));
+    auto wait = reinterpret_cast<LONG(APIENTRY *)(const WitnessWaitVblank *)>(GetProcAddress(gdi, "D3DKMTWaitForVerticalBlankEvent"));
+    auto list = reinterpret_cast<BOOL(WINAPI *)(LPCWSTR, DWORD, DISPLAY_DEVICEW *, DWORD)>(GetProcAddress(user, "EnumDisplayDevicesW"));
+    WitnessOpenByName at{};
+    bool              opened = false;
+
+    // (the primary display's adapter, by the name Windows lists for it: 12-06 an HDC's open said invalid parameter on PC-01)
+    for (DWORD i = 0; list != nullptr && open != nullptr && wait != nullptr && !opened; i++) {
+        DISPLAY_DEVICEW device{};
+        device.cb = sizeof device;
+        if (!list(nullptr, i, &device, 0)) {
+            break;
+        }
+        if ((device.StateFlags & DISPLAY_DEVICE_PRIMARY_DEVICE) != 0) {
+            at = WitnessOpenByName{};
+            std::wcsncpy(at.name, device.DeviceName, 31);
+            opened = open(&at) == 0;
+        }
+    }
+    if (!opened) {
+        std::fprintf(stderr, "stand-witness: no vblank waiter in this process (the primary display's adapter could not be opened)\n");
+        return;
+    }
+    const WitnessWaitVblank vblank{at.adapter, 0, at.source};
+    double                  frame = 0.0; // (the display's frame: the median of the first 31 gaps; a wait can return early)
+    std::vector<double>     first;
+
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+    for (auto last = std::chrono::steady_clock::now();;) {
+        if (wait(&vblank) != 0) {
+            std::fprintf(stderr, "stand-witness: the vblank waiter stopped (its wait failed)\n");
+            return;
+        }
+        const auto   now = std::chrono::steady_clock::now();
+        const double ms = WitnessMs(last, now);
+
+        if (frame <= 0.0) {
+            first.push_back(ms);
+            if (first.size() == 31) {
+                std::sort(first.begin(), first.end());
+                frame = first[15];
+            }
+        } else if (ms - frame >= limit_ms) {
+            std::fprintf(stderr, "stand-witness: the vblank waiter stood %.1f ms, ending at %lld\n", ms - frame, WitnessWallMs());
+        }
+        last = now;
+    }
+}
+} // namespace
+
+void CoopStandWitness() {
+    static const int limit_ms = TestEnvInt("DC_TEST_STAND_WITNESS", 0);
+    COOP_LOCAL_FN(own) static bool started = false;
+
+    if (limit_ms <= 0 || started) {
+        return;
+    }
+    started = true;
+    std::fprintf(stderr, "stand-witness: on, saying each stand of %d ms or more\n", limit_ms);
+    std::thread(WitnessSleeper, limit_ms).detach();
+    std::thread(WitnessVblank, limit_ms).detach();
+}
+
 // coop-exitcrash (Jep 12-01; PC-02 CRASHes at a copy's exit, after its stop, test_scenes' house exit 12-01 06:59 and test_sixsplit's 3+3
 // 11-30: "access violation ... fault module: UNLOADED nvoglv64.dll"): the exit's teardown (RendererShutdown, then WindowShutdown's
 // SDL_Quit) frees the GL library, and opengl32 frees the GL driver it loaded (the ICD: NVIDIA's nvoglv64.dll) while a thread of the
@@ -325,4 +439,5 @@ std::string CoopPinGlDriver() {
 void CoopStallAdopt() {}
 void CoopStallSample(const char *, bool, long long, long, long long) {}
 void CoopFrameBeat(bool, long long) {}
+void CoopStandWitness() {}
 #endif

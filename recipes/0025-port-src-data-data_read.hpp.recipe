@@ -2,15 +2,53 @@
 target port/src/data/data_read.hpp
 base port/src/data/data_read.hpp
 from 384cc5b321eb75ec44e6d528c68f0640e202ecd5
-to 8a934f332932ffbacb055ba877b1a30e7af991a1
-@@ -6,0 +7,1
+to 653cc111ab15d58ff0c4a47090223dca0ee879ad
+@@ -6,0 +7,2
 +#include <functional> // Jep (co-op), coop-floorstart
-@@ -25,0 +27,4
++#include <iosfwd> // Jep (co-op), coop-townbaked
+@@ -25,0 +28,4
 +// coop: whether the data came from an NTSC disc (languages.json's "release" names NTSC), whose floor
 +// title pictures are laid out as NTSC retail drew them (floor_title.cpp).
 +bool DataNtscRelease();
 +
-@@ -157,0 +163,18
+@@ -58,0 +65,7
++/**
++ * Jep (co-op), coop-townload: a reader of one loose data file, bound to the index as it is now (on the thread that indexes),
++ * that another thread may call later: DataReadReadFile's bytes, read when it is called. Empty when the file is not in the data
++ * or is archived (a reader must not outlive the archive a new index replaces).
++ */
++std::function<bool(std::vector<std::uint8_t> &bytes)> DataReadBoundFile(std::string_view path);
++
+@@ -74,0 +88,28
++/**
++ * Jep (co-op), coop-townbaked: reads parts of one raw source for main-thread texture metadata inspection, only the bytes
++ * asked for. An archived source reads through DataReadResolvedMetadataSnapshot (its cache); a loose file is opened once
++ * and read where asked, as fresh as a snapshot of it made now. On players' loose data a texture's IMG table lookup read
++ * its whole pack each time (the town: 91 reads of 194.7 MB, 60 ms of its load; gedit/e02/img.pak's 2.7 MB 69 times).
++ */
++class DataReadSourceParts {
++public:
++    explicit DataReadSourceParts(std::string_view source_path);
++    ~DataReadSourceParts();
++    DataReadSourceParts(const DataReadSourceParts &) = delete;
++    DataReadSourceParts &operator=(const DataReadSourceParts &) = delete;
++
++    /** The source's size; 0 when it is missing, ambiguous, unreadable or shorter than its index says. */
++    std::uint64_t Size() const { return size_; }
++
++    /** Copies size bytes at offset into out: false past Size() or on a short read. */
++    bool ReadAt(std::uint64_t offset, std::size_t size, std::uint8_t *out);
++
++private:
++    std::shared_ptr<const std::vector<std::uint8_t>> snapshot_;
++    std::unique_ptr<std::istream>                    stream_;
++    std::uint64_t                                    size_ = 0;
++};
++
++/** Jep (co-op), coop-townbaked: the bytes texture metadata reads took from their sources so far (cache hits none). */
++std::uint64_t DataReadMetadataBytes();
++
+@@ -157,0 +199,18
 +/**
 + * Jep (co-op), coop-wepmenu: reads the named data files on a thread of their own, ahead of a DataReadLoadFile of each that
 + * then copies the same bytes from memory (a file read twice is read once). Files already asked for are skipped.
