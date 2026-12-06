@@ -122,6 +122,21 @@ bool InMenu(int player) {
     return FullMenuOpenFor(player);
 }
 
+// coop-pausedraw (Jep's v0.3 playtest 12-05: "If P2 is paused and P1 dies, the game pauses instantly, but the down state pause shouldn't take
+// effect until the animation where P1 goes down finishes"): a downed player counted as paused from the first tick of its death state
+// (DeathMenuUp: its falling step too), so with the others paused the world held at once and stood the fall on its first frames (the hold
+// stands every model). It counts once its own model has played its fall out: the down motion (0x17, retail's knock-out, played once and
+// held on its last frame) at its end (CCharacter::Step's motion_state 3), the game's player's (CharaMain) and every body's alike, as the
+// tick stepped them (the same on every copy). DC_COOP_MUTATE=down_pauses_at_fall (twin): from its first tick, as before.
+bool DownFallEnded(int player) {
+    if (Mutated("down_pauses_at_fall")) {
+        return true;
+    }
+    const CCharacter *model = player == ResidentPlayer() ? &CharaMain : BodyPlays(player) ? g_bodies[PlayerSlot(player)].chara : nullptr;
+
+    return model != nullptr && model->motion_no == kDownMotion && model->motion_state == 3;
+}
+
 // coop-pt1111d (Jep's 11-11 playtest, item 13: "P1 in his Atla opening + P2 opens a big chest at the same time: world did NOT pause ...
 // and P2 was NOT invulnerable as chest opener"; Jep's log: her large chest's lock question, "partner's prompt ... the game plays on",
 // came up while his Atla presented, the world ran and she was hit twice in it): a trapped or clown chest's questions (and a gate's)
@@ -675,7 +690,8 @@ bool PauseZoneHeld() {
 
         // coop-downrevive (Jep 11-30: "the person who is down counts as being in a pause state"): a player in its death menu counts as
         // paused. DC_COOP_MUTATE=down_runs_world (twin): it never counts, the world runs on beside it as before.
-        const bool down_paused = deathrules::kDownCountsAsPause && DeathMenuUp(p) && !Mutated("down_runs_world");
+        // coop-pausedraw: once its fall has played out (DownFallEnded).
+        const bool down_paused = deathrules::kDownCountsAsPause && DeathMenuUp(p) && DownFallEnded(p) && !Mutated("down_runs_world");
 
         held = g_pause.paused[p - 1] || down_paused || (presents_count && PlayerPresenting(coop::PlayerFromWire(p))) || ring ||
                (!old_seat && (InMenu(p) || CoopWorldsQuestionHolds(p - 1) || OwnWindow(p) != 0));
