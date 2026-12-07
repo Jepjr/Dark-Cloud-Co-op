@@ -1135,6 +1135,7 @@ extern bool          g_sum_without_seats;
 std::uint32_t SeatsHash();
 bool          StarCopiesAt(std::int64_t tick); // coop-six wave 3 (below)
 std::uint8_t  CopiesAt(std::int64_t tick);     // (below)
+std::uint8_t  CopiesWere(std::int64_t tick);   // DCO-733: as CopiesAt, a tick before the set in force too (netplay_members.cpp)
 std::uint8_t  MembersGone();                   // coop-starleave: the players out by a members command (a leave, a drop, a quit), not back
 void          MembersGoneTake(std::uint8_t gone); // coop-starleave: a star joiner's, the group's with the town's state set
 void LinkPadsRest(bool routed);
@@ -2010,7 +2011,7 @@ extern std::int64_t g_test_copies_from[]; // coop-jointick (netplay_members.cpp)
 extern std::int64_t g_test_copies_back[]; // (netplay_members.cpp: NetplayTestCopiesBack)
 void CopiesCommit(std::int64_t tick);
 
-void CompareChecksum(std::int64_t frame, std::uint32_t theirs); // (below)
+void CompareChecksum(std::int64_t frame, std::uint32_t theirs, coop::MaybePlayer from); // (below; from: whose sum)
 void SayOwnPartsAt(std::int64_t frame, const char *why);
 bool DesyncFilesStop(); // coop-desyncfiles: netplay's exit: the desync file writer stopped and joined; true if it ran
 void Send(std::int64_t newest = -1, Packet *kept = nullptr);

@@ -519,9 +519,9 @@ bool RelayedReceive(const Packet &packet) {
     }
     // (the host-less group, H1: its members compare each other's sums, relayed with their pads (4d); the host plays none of it.
     // DC_NETPLAY_MUTATE=hostless_uncompared (twin-only): not compared)
-    if ((g_link.hostless & CopyBit(coop::PlayerFromWire(p))) != 0 && (g_link.hostless & CopyBit(g_link.player)) != 0 && packet.checksum_frame != kNone &&
-        !NetplayMutated("hostless_uncompared")) {
-        CompareChecksum(packet.checksum_frame, packet.checksum);
+    if (const coop::MaybePlayer sent_by = coop::PlayerFromWire(p); (g_link.hostless & CopyBit(sent_by)) != 0 && (g_link.hostless & CopyBit(g_link.player)) != 0 &&
+        packet.checksum_frame != kNone && !NetplayMutated("hostless_uncompared")) {
+        CompareChecksum(packet.checksum_frame, packet.checksum, sent_by);
     }
     return true;
 }
@@ -1425,7 +1425,7 @@ void ReceiveTick(const Packet &packet) {
                          !NetplayMutated("h6_sums_before_j");
 
     if (packet.checksum_frame != kNone && !hostless_member && !relays_only && !before_j) {
-        CompareChecksum(packet.checksum_frame, packet.checksum);
+        CompareChecksum(packet.checksum_frame, packet.checksum, sender);
     }
 
     // The joiner: the host's resync tick, if it is one not yet done.

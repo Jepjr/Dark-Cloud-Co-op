@@ -1140,7 +1140,20 @@ void SayOwnPartsAt(std::int64_t frame, const char *why) {
     std::fprintf(stderr, "netplay: this copy's own parts at tick %lld (%s): not held any more\n", (long long) frame, why);
 }
 
-void CompareChecksum(std::int64_t frame, std::uint32_t theirs) {
+// coop-sumsheard (12-06; v0.4's coop-catchupone, its shape): the sums of each member at each checksum tick in the ring (the judge's: the host, or
+// a host-less group's members), so every member's sum of a tick is weighed, not only the first to come (that compare cleared the tick: in a
+// group of three a later copy's sum found no slot, and a desync of a copy that was not first to report was never answered: no resync, that copy
+// alone said OUT OF SYNC and played on apart), and each sum once though its packets repeat it.
+struct SumsHeard {
+    std::int64_t  frame = -1;
+    std::uint8_t  heard = 0;  // the players whose sum of frame came (bit player - 1)
+    std::uint8_t  differ = 0; // and of those, the ones whose sum is not this copy's
+    std::uint32_t of[coop::kMaxPlayers] = {};
+};
+SumsHeard g_heard[8];
+COOP_LOCAL(g_heard, "the link's machinery: this copy's sums heard of each member (the desync's judge)");
+
+void CompareChecksum(std::int64_t frame, std::uint32_t theirs, coop::MaybePlayer from) {
     g_test_compared = std::max(g_test_compared, frame);
     if (frame <= g_link.resynced_at || g_link.awaiting_sync) {
         return;
@@ -1184,12 +1197,55 @@ void CompareChecksum(std::int64_t frame, std::uint32_t theirs) {
         return;
     }
 
+    // coop-sumsheard (12-06, the v0.4 integrator's find, DCO-733's shape on coop-v04-weighlock): only the sums of the copies that played in this
+    // copy's lockstep at that tick are weighed. A copy outside it (a group not merged yet, a copy gone apart, its ticks still in flight) summed
+    // its own game: weighed, its sum said OUT OF SYNC where none was (hubload's group coming to players 1 and 2, at 1123; a 3-player catch-up,
+    // at 120). CopiesWere, not CopiesAt: a sum heard after the set changed is of a tick in the set before it (the groups {1,2} and {3,4} merged
+    // at 1121 weigh each other's tick-1080 sums no more). An empty set (a catch-up's window, no lockstep) is compared as before.
+    // DC_NETPLAY_MUTATE=sums_outside_lockstep (twin): weighed, as before.
+    if (from.has() && !NetplayMutated("sums_outside_lockstep")) {
+        const std::uint8_t were = CopiesWere(frame);
+
+        if (were != 0 && (were & CopyBit(from.get())) == 0) {
+            COOP_LOCAL_FN(log) static std::int64_t said = -1;
+
+            if (said != frame) {
+                said = frame;
+                std::fprintf(stderr, "netplay: tick %lld's sum from the copy %02x not weighed: not in this copy's lockstep then (%02x) [link tick %lld]\n", (long long) frame,
+                             (unsigned) CopyBit(from.get()), (unsigned) were, (long long) g_link.tick);
+            }
+            return;
+        }
+    }
+
+    // DC_NETPLAY_MUTATE=sums_first_only (twin): the tick's first sum alone weighed, its slot cleared after it, as before
+    const bool weighs = from.has() && !NetplayMutated("sums_first_only");
+
     for (int i = 0; i < 8; i++) {
         if (g_link.sums_frame[i] != frame) {
             continue;
         }
+        SumsHeard &heard = g_heard[i];
+
+        if (heard.frame != frame) {
+            heard = SumsHeard{};
+            heard.frame = frame;
+        }
+        if (weighs && (heard.heard & CopyBit(from.get())) != 0) {
+            return; // (this player's sum of this tick weighed already: its packets repeat it)
+        }
+        const bool first = heard.heard == 0;
+
+        if (weighs) {
+            heard.heard |= CopyBit(from.get());
+            heard.of[from.get().slot()] = theirs;
+            heard.differ |= g_link.sums[i] != theirs ? CopyBit(from.get()) : 0;
+        }
 
         if (g_link.sums[i] == theirs) {
+            if (weighs && !first) {
+                break; // (the tick said in sync once, as before: by its first sum)
+            }
             NetplayTestInSync(frame); // coop-fx51b (tests)
             // coop-six wave 4 (4f, tests: DC_NETPLAY_TEST_PARTS_LINE=1): each compare's main parts, alike or not, so a copy that parts later
             // (a star joiner) can be set beside the others' same tick
@@ -1232,7 +1288,9 @@ void CompareChecksum(std::int64_t frame, std::uint32_t theirs) {
             std::snprintf(g_link.status, sizeof g_link.status, "OUT OF SYNC at tick %lld: resyncing", (long long) frame);
         }
 
-        g_link.sums_frame[i] = -1;
+        if (!weighs) {
+            g_link.sums_frame[i] = -1;
+        }
     }
 }
 

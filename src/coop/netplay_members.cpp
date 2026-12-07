@@ -20,6 +20,7 @@ struct Members {
     std::int64_t        since = 0;  // the tick the set holds from
     std::uint8_t        how = 0;    // how the set in force came (R1, Jep 11-27)
     std::vector<Change> due;        // the changes to come, each from its tick, in tick order (all past since)
+    std::vector<Change> past;       // DCO-733: the sets before since, newest last (a few: a checksum's tick is at most a second or two back)
     // coop-starleave: the players a members command took out (a leave, a drop, a quit: the host's or the group's source's command, applied on
     // its tick on every copy alike; never a split, which moves the set without one), till one brings them in again
     std::uint8_t        gone = 0;
@@ -93,6 +94,7 @@ void MembersMove(std::uint8_t in, std::uint8_t out, std::int64_t from, std::uint
 
 // A link's start: its own set, from tick 0, nothing due (Begin).
 void MembersBegin(std::uint8_t copies) {
+    g_members.past.clear();
     g_members.now = copies;
     g_members.since = 0;
     g_members.how = 0;
@@ -119,6 +121,7 @@ void MembersTakeRecorded(const std::vector<MembersEntry> &entries, std::int64_t 
             heard.push_back(c);
         }
     }
+    g_members.past.clear(); // (the group's sets before S: not this copy's to know; CopiesWere reads the set at S for them)
     g_members.now = entries.front().second;
     g_members.since = entries.front().first;
     g_members.how = entries.front().how;
@@ -218,6 +221,12 @@ void CopiesSet(std::uint8_t copies, std::int64_t since, int how) {
         std::fprintf(stderr, "netplay: test: all six copies in one lockstep from link tick %lld\n", (long long) since);
     }
     g_link.star_left &= (std::uint8_t) ~copies; // (4g: one back in the lockstep is no longer apart from it)
+    if (since > g_members.since) {
+        g_members.past.push_back(Change{g_members.since, g_members.now, g_members.how});
+        if (g_members.past.size() > 16) {
+            g_members.past.erase(g_members.past.begin());
+        }
+    }
     g_members.now = copies;
     g_members.since = since;
     g_members.how = (std::uint8_t) how;
@@ -419,6 +428,20 @@ std::uint8_t CopiesAt(std::int64_t tick) {
         }
     }
     return copies;
+}
+
+// DCO-733: the players whose copies played in this copy's lockstep at tick, a tick before the set in force too (CopiesAt reads every tick
+// before since as the set now: a checksum heard after a set changed is of a tick in the set before it).
+std::uint8_t CopiesWere(std::int64_t tick) {
+    if (tick >= g_members.since) {
+        return CopiesAt(tick);
+    }
+    for (auto it = g_members.past.rbegin(); it != g_members.past.rend(); ++it) {
+        if (it->from <= tick) {
+            return it->copies;
+        }
+    }
+    return g_members.now; // (before every set this copy kept: as CopiesAt, unknown here)
 }
 
 // R1 (Jep 11-27): how the set in force at tick came (kHowPair, kHowSnap, the players a join's command brought in), as CopiesAt.
