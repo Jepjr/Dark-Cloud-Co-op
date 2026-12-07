@@ -4374,6 +4374,7 @@ void NetplayModeEnded() {
     g_mode_frames = 0; // coop-splitcard
     ZoneModeEnded(); // coop-stable1: the zone line, before NextMapNo is followed
     coop::PresentFloorEnded(); // coop-atlaleave: no presentation outlives its floor
+    coop::FloorKeepModeEnded(); // coop-floorkeep2: nor what this copy heard of it (g_floor_keep, summed)
     g_floor_started = false; // coop-snapshot: whatever floor this mode had is left behind
     g_floor_build_key = -1; // coop-localfix: and its build (NetplayFloorBuilt)
 

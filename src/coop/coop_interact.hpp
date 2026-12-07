@@ -165,6 +165,7 @@ void UraOpenTick();
 constexpr int kFloorKeepWords = 16;
 int           HalfDoorRideTo(); // coop-joinmap (tramrace): the half this copy's own half-door ride goes to, -1 none
 const char   *FloorKeepFromPeer(int dungeon, int floor, std::uint32_t build, int half, int word, std::uint32_t bits);
+void          FloorKeepModeEnded(); // coop-floorkeep2: every mode end, every copy: what this copy heard of its floor dropped (NetplayModeEnded)
 void UraOpenFromPeer(int dungeon, int floor, int script, int item); // (coop-oilvisit: script -1, its floor had nobody on it any more)
 void UraVisitEnds(bool says);                                       // coop-oilvisit: from RingLostGateKey (coop_interact.cpp)
 unsigned char *UraOpenBytes(std::size_t *size);

@@ -5380,7 +5380,6 @@ int KeepPut(CDungeonMap &map, const std::uint32_t bits[kFloorKeepWords]) {
 
 void FloorKeepTick() {
     int dungeon = -1, floor = -1;
-
     if (mode != 3 /* GAME_MODE_DUNGEON */ || UserStatus == nullptr || !NetplayFloorBuilt(&dungeon, &floor)) {
         return;
     }
@@ -5416,7 +5415,9 @@ void FloorKeepSend() {
         told.key = key;
         told.build = build;
     }
-    const std::uint8_t others = Mutated("floor_keep_off") ? 0 : CoopWorldsOthersOnFloorBits(dungeon, floor);
+    // (test hook DC_COOP_TEST_FLOOR_KEEP_QUIET=1: this copy tells nothing of its floor, the race's side where the other's word came first)
+    static const bool  quiet = TestEnvOn("DC_COOP_TEST_FLOOR_KEEP_QUIET");
+    const std::uint8_t others = Mutated("floor_keep_off") || quiet ? 0 : CoopWorldsOthersOnFloorBits(dungeon, floor);
 
     if ((others & ~told.others) != 0) {
         for (auto &half : told.bits) {
@@ -5602,6 +5603,24 @@ int HalfDoorRideTo() {
     }
     from = from < 0 ? (BtUraDongeon != 0 ? 1 : 0) : from;
     return 1 - from;
+}
+
+// coop-floorkeep2 (test_arrivals' his-arrival-before-her-hello row, OUT OF SYNC at tick 180 in g_floor_keep alone, ~1 run in 5 on main;
+// 11-29, 12-05): the table holds only what this copy heard, and a teller keeps nothing of what it tells. Apart on B1, player 1 told
+// player 2 its start cell; when that word reached her before she heard him on the floor (the race), she never told hers back: her table
+// held the cell, his none, and both took it into Matataki, where his arrival merged them into one lockstep (a summed table, two values).
+// A floor's table is of the floor this copy is on: every mode end (NetplayModeEnded: leaving a floor, a catch-up's or resync's load) drops
+// it, on every copy alike, as the floor's build key; a player new on a floor hears all of it again (FloorKeepSend).
+// DC_COOP_MUTATE=floor_keep_left_kept (twin): kept, as before.
+void FloorKeepModeEnded() {
+    FloorKeep &keep = g_floor_keep;
+
+    if (keep.dungeon < 0 || Mutated("floor_keep_left_kept")) {
+        return;
+    }
+    std::fprintf(stderr, "coop-floorkeep: dungeon %d floor %d (build %08x) left: what this copy heard of it dropped\n", keep.dungeon, keep.floor,
+                 (unsigned) keep.build);
+    keep = FloorKeep{};
 }
 
 const char *FloorKeepFromPeer(int dungeon, int floor, std::uint32_t build, int half, int word, std::uint32_t bits) {
