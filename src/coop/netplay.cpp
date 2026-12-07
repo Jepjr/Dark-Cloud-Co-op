@@ -2815,6 +2815,7 @@ void NetplayTick() {
         // tap that short is not lost. DC_COOP_MUTATE=shrink_drops_press (the twin): lost, as before.
         input.buttons |= g_link.carry;
         g_link.carry = 0;
+        CoopWorldsAlongPadMade(g_link.player, input.buttons); // (coop-sixback: a go-along answer in flight)
         // coop-wave3: the steer row, read once for every frame this read fills (the camera as this copy's player sees it now)
         const std::int32_t steer = OwnSteer(g_link.player == coop::PlayerFromWire(g_game_pad_player) ? 0 : 1);
 

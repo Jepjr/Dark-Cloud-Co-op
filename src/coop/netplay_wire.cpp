@@ -138,8 +138,7 @@ void SeatsFill(std::int64_t at) {
             // (twin): no press on a seat's pad, as before.
             if (!NetplayMutated("seat_answer_none")) {
                 slot.pad.buttons |= CoopWorldsTestAnswerPress(s);
-            }
-            slot.command = NetCommand{};
+            }            slot.command = NetCommand{};
         }
     }
 }

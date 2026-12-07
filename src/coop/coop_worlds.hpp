@@ -77,6 +77,7 @@ bool CoopWorldsStayDeferred();
 bool CoopWorldsStayKeepsBody();
 void CoopWorldsStayMenuClosed(int player);
 std::uint16_t CoopWorldsTestAnswerPress(int player); // (above)
+void CoopWorldsAlongPadMade(coop::MaybePlayer who, std::uint16_t buttons); // coop-sixback: a pad this copy made for that player (its go-along press in flight)
 bool CoopWorldsAlongAsking(int player); // (its go-along question is on its screen: lockstep state)
 std::uint32_t CoopWorldsReadyCarryHash();                                        // coop-hookpads: the resync's carried "ready"
 void          CoopWorldsReadyCarryTake(std::vector<unsigned char> &out);

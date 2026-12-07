@@ -12104,6 +12104,7 @@ struct CallAsk {
     int  waiting = 0;    // coop-askwait: ticks this copy's player was busy since the call came (its question waits meanwhile)
     int  force = -1;     // coop-forcefloor: the member the floor is fenced to, which this copy's player plays (-1: a story call)
     int  theirs = -1;    // (and the caller's member, its offer for a swap)
+    std::uint16_t carried = 0; // coop-sixback: a go-along question's press made on its pad before its group ended, not yet landed (its answer)
 };
 
 CallAsk g_call_ask;
@@ -12771,7 +12772,17 @@ void CallTick() {
     // test's): the second.
     const int rows = c.force >= 0 ? 3 : 2;
 
-    if (test != nullptr) {
+    if (c.carried != 0) {
+        // coop-sixback: the go-along question handed over from its group (AlongStep) answers with the press its player made there, which
+        // the group's end left unlanded: Cross on its hand's first row yes, Circle or Cross on its last row no (as QuestionKeys)
+        const std::uint16_t carried = c.carried;
+
+        c.carried = 0;
+        yes = (carried & kInputCross) != 0 && c.cursor == 0;
+        no = (carried & kInputCircle) != 0 || ((carried & kInputCross) != 0 && c.cursor == rows - 1);
+        std::fprintf(stderr, "worlds: along: the press player %d made in its group answers its question %s here (this copy player %d, %d ticks up)\n", Self(),
+                     yes ? "yes" : no ? "no" : "with nothing", Self(), c.shown);
+    } else if (test != nullptr) {
         // (R3 S9c, Jep: DC_WORLDS_TEST_CALL=a,P:b,...: a call from player P takes the answer after "P:", every other call the bare one)
         const char *answer = test;
 
@@ -15486,6 +15497,20 @@ struct AlongAsked {
 AlongAsked g_along[coop::kMaxPlayers];
 COOP_SHARED(g_along);
 
+// coop-sixback: a press (Cross, Circle) made on this copy's own pad while its player's go-along question was up past its grace, not yet
+// answered in the lockstep: what the group's end would lose (AlongStep hands it to the call apart). Cleared once the question is down
+// (CoopWorldsAlongPadMade).
+std::uint16_t g_along_inflight[coop::kMaxPlayers] = {};
+COOP_LOCAL(g_along_inflight, "this copy's own: the press its own pad made for its go-along question, not yet landed");
+
+// (taken once, by the question's call apart: this copy's own)
+std::uint16_t AlongInflightTake(coop::PlayerNum who) {
+    const std::uint16_t inflight = g_along_inflight[who.slot()];
+
+    g_along_inflight[who.slot()] = 0;
+    return inflight;
+}
+
 bool AlongAsking(int player) {
     return player >= 1 && player <= coop::kMaxPlayers && g_along[player - 1].from != 0 && g_along[player - 1].up >= 0;
 }
@@ -15593,13 +15618,29 @@ void AlongStep() {
         }
         if (g_state.apart || !g_state.up || !NetplayLinkUp()) {
             // (the group ended under the question: this copy's own player keeps it, as its own call)
-            const bool keeps = p == Self() && g_state.apart && g_call_ask.from == 0 && mode == GAME_MODE_DUNGEON && UserStatus != nullptr;
+            // coop-sixback (test_sixperf's back-to-town row, red from 12-06: the five yeses land over two ticks; a yes a tick after the one
+            // that ended its group was lost): the group ending under a go-along question (another's yes left it alone) asked this copy to go
+            // along with that one (AskAlong), a new question with a new grace, and the press its player had made, not landed, was lost. The
+            // question goes on apart as it was: from the gate's player, its age (no grace again), its hand and that press (CallTick).
+            // DC_WORLDS_MUTATE=along_handover_drops (twin): only with no call open, at its first step, the press lost, as before.
+            const bool own = p == Self() && g_state.apart && mode == GAME_MODE_DUNGEON && UserStatus != nullptr;
+            const bool drops = Mutated("along_handover_drops");
+            const bool keeps = own && (g_call_ask.from == 0 || (!drops && (g_call_ask.to == kAlongTo || g_call_ask.to == kAlongBack)));
+            // (this copy's own pad's press: it decides only this copy's own call apart, no lockstep state)
+            const std::uint16_t inflight = p == Self() ? AlongInflightTake(who) : 0;
 
             if (keeps) {
                 g_along_back = AlongBack{a.script, a.slot};
                 g_call_ask = CallAsk{a.from, a.map, a.back != 0 ? kAlongBack : kAlongTo, a.floor};
+                if (!drops) {
+                    g_call_ask.cursor = a.hand;
+                    g_call_ask.shown = a.up > 0 ? a.up : 0;
+                    g_call_ask.held = (std::uint16_t) a.held;
+                    g_call_ask.carried = inflight;
+                }
             }
-            std::fprintf(stderr, "worlds: along: player %d's go-along question %s (this copy player %d is in no group now)\n", p, keeps ? "goes on apart" : "closes here", Self());
+            std::fprintf(stderr, "worlds: along: player %d's go-along question %s (this copy player %d is in no group now; %d steps up, hand %d, a press in flight %s)\n", p,
+                         keeps ? "goes on apart" : "closes here", Self(), a.up, a.hand, inflight != 0 ? "yes" : "no");
             a = AlongAsked{};
             continue;
         }
@@ -22096,6 +22137,12 @@ std::uint16_t CoopWorldsTestAnswerPress(int player) {
     int       step = 60;
     const int answer = along ? AlongTestAnswer(g_along[player - 1].from, step) : ReadyTestAnswer(player, step);
 
+    // coop-sixback (the test's): DC_WORLDS_TEST_ALONG_LATE=P:N, player P's go-along answer N steps after the others' (its yes lands N ticks
+    // after theirs, on one fixed input delay: DC_NETPLAY_DELAY)
+    if (const char *late = TestEnv("DC_WORLDS_TEST_ALONG_LATE"); along && late != nullptr && std::atoi(late) == player && std::strchr(late, ':') != nullptr) {
+        step += std::atoi(std::strchr(late, ':') + 1);
+    }
+
     // (one frame's press, once a question, at the answer's step: held on, it outlived the question, which the lockstep's delay closes a
     // few frames after its read, and the next frames' Cross went to the game: Toan's door, test_groups' host-less door call)
     if (answer == 0 || (along ? g_along[player - 1].up : g_ready_keys.up[player]) < step || pressed[player] == (along ? 2 : 1)) {
@@ -22104,6 +22151,26 @@ std::uint16_t CoopWorldsTestAnswerPress(int player) {
     pressed[player] = along ? 2 : 1; // (a call right after the go-along question is another question)
     std::fprintf(stderr, "worlds: test: player %d's own pad answers its ready question %s (its step %d)\n", player, answer > 0 ? "yes" : "no", step);
     return answer > 0 ? kInputCross : kInputCircle;
+}
+
+// coop-sixback: this copy's own pad as made for the lockstep (OwnInput, every press on it): a new Cross or Circle while its player's go-along
+// question is up past its grace is in flight till the lockstep answers the question, kept for the question's call apart if the group ends
+// first (AlongStep). (Not a test seat's: a seat has no copy of its own to go on apart in.)
+void CoopWorldsAlongPadMade(coop::MaybePlayer who, std::uint16_t buttons) {
+    COOP_LOCAL_FN(own) static std::uint16_t was[coop::kMaxPlayers] = {}; // (the pads this copy made last, per player)
+
+    if (who.none()) {
+        return;
+    }
+    const int           slot = who.get().slot();
+    const std::uint16_t now = buttons & ~was[slot] & (kInputCross | kInputCircle);
+
+    was[slot] = buttons;
+    if (g_along[slot].from == 0 || g_along[slot].up < 0) { // (its question answered, closed or down: nothing in flight for it)
+        g_along_inflight[slot] = 0;
+    } else if (now != 0 && !doorgate::InGrace(g_along[slot].up) && g_along_inflight[slot] == 0) {
+        g_along_inflight[slot] = now;
+    }
 }
 
 // coop-hookpads: the carried part "ready" (netplay's resync): an open story start's ready check, its hash the rows' (every copy alike).
