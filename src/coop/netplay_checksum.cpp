@@ -126,6 +126,10 @@ COOP_STATE("seats", .order = 270, .slot = coop::state::kSlotEvery,
            .sum_when = [] { return (SeatsOn() || StarCopiesAt(g_link.tick)) && !g_sum_without_seats; }, .sum = SeatsHash, .part = &g_parts.seats);
 
 } // namespace
+namespace {
+void DumpDesyncFiles(std::int64_t frame, const std::vector<unsigned char> &status, const std::string &floor, const std::vector<unsigned char> &save,
+                     const std::vector<unsigned char> &reg_held, const std::uint32_t *parts, std::size_t parts_count);
+} // namespace (defined in the desync writer's, below)
 void CoopEventSlotsTestSay(long long tick, const char *how, int player); // coop_eventslots.cpp (tests)
 namespace netplay_internal {
 
@@ -149,6 +153,7 @@ void ReplayStageTwoSay(std::int64_t tick, const char *how) {
     coop::state::SayRawParts(what, (long long) tick, g_parts.raw, g_parts.raw_count);
     CoopEventSlotsTestSay((long long) tick, how, g_link.player.n());
 }
+
 
 // The joiner's replay, at its checksum of tick: the host's of the same tick, if the recording has it: alike, or the first stage that differs.
 void ReplaySumCompare(std::int64_t tick, std::uint32_t sum) {
@@ -209,7 +214,16 @@ void ReplaySumCompare(std::int64_t tick, std::uint32_t sum) {
                              (long long) tick, g_parts.seats, host.parts[0], g_parts.town_modes, host.parts[1], g_parts.in_menu, host.parts[2], g_parts.present,
                              host.parts[3]);
             }
+            // coop-replayreg (itemsbyid's DCO-733: a replaying copy wrote no registry file at the tick it parts, so diffreg had one side): its desync files
+            // of the first tick that parts, as a lockstep desync's. DC_NETPLAY_MUTATE=no_replay_reg (twin): none, as before.
+            if (!g_host_sum_parted && g_reg_tick == tick && !NetplayMutated("no_replay_reg")) {
+                DumpDesyncFiles(tick, g_status, g_floor_text, g_save_bytes, g_reg_bytes, g_parts.raw, g_parts.raw_count);
+            }
             g_host_sum_parted = true;
+        }
+        if (g_reg_tick == tick) {
+            g_reg_bytes.clear(); // (this replay tick's, held for the compare alone: no ring slot takes it)
+            g_reg_tick = -1;
         }
         g_host_sums.erase(g_host_sums.begin() + (std::ptrdiff_t) i);
         return;
@@ -430,10 +444,13 @@ std::uint32_t Checksum() {
 
     // R2 step 4: every shared raw block, every player's slot of a per-player one (coop_state.hpp SumRaw)
     coop::state::TestPokeRaw((long long) g_link.tick); // (tests: DC_COOP_TEST_REGISTRY_POKE)
+    if (g_solo.replay && HostSumAt(g_link.tick)) {
+        coop::state::TestPokeRaw(-4); // (<name>@replay: this replay's first compared tick, coop-replayreg)
+    }
     NetplayPerturbBodyFrame(g_link.tick); // (tests: DC_NETPLAY_PERTURB_FRAME, a body's frame for the per-slot sums below)
     {
         static const bool no_reg = NetplayMutated("no_reg_dump");
-        const bool        hold = !no_reg && g_link.tick > 0 && g_link.tick % kChecksumTicks == 0; // (a ring tick's: coop-desyncreg)
+        const bool        hold = !no_reg && g_link.tick > 0 && (g_link.tick % kChecksumTicks == 0 || (g_solo.replay && HostSumAt(g_link.tick))); // (a ring tick's: coop-desyncreg; a replay tick the host named: coop-replayreg)
         const auto        began = std::chrono::steady_clock::now();
 
         g_parts.raw_count =

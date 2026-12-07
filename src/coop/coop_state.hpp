@@ -134,6 +134,7 @@ void RawHeldFile(const std::vector<unsigned char> &held, const std::uint32_t *pa
 // that shared raw block (a block summed by its bytes), once, so the compare parts on it alone (test_stateregistry's step 4 case).
 // "<name>@down": at this copy's link going down instead (called with tick -2): the copy's play alone moved the block on, as a
 // rejoining new copy finds it (test_playseatfree's DCO-554).
+// "<name>@replay": at this copy's catch-up replay's first compared tick (called with tick -4; coop-replayreg).
 void TestPokeRaw(long long tick);
 // wr-resync (week review 12-02, bandaid 4: DCO-656's class): a resync carried the save, the bags and the carried parts, never a shared raw
 // block the checksum sums, so one the reload and the session reset do not make again stayed as each copy had it (78 of 124 in a town

@@ -2106,6 +2106,21 @@ void LogPads() {
     }
     SDL_free(ids);
 
+    // coop-nopads: the guard (dcq reds a run whose copy prints it): a joystick no copy made itself, under the test harness.
+    if (TestEnv("DC_QA_STOP_FILE") != nullptr) {
+        int             sticks = 0;
+        SDL_JoystickID *all = SDL_GetJoysticks(&sticks);
+
+        for (int i = 0; all != nullptr && i < sticks; i++) {
+            if (!SDL_IsJoystickVirtual(all[i])) {
+                const char *name = SDL_GetJoystickNameForID(all[i]);
+                std::fprintf(stderr, "nopads: a real controller reached this test copy: %04x:%04x %s\n", SDL_GetJoystickVendorForID(all[i]),
+                             SDL_GetJoystickProductForID(all[i]), name != nullptr ? name : "?");
+            }
+        }
+        SDL_free(all);
+    }
+
     if (now != last) {
         last = now;
         std::fprintf(stderr, "netplay: pads: %s (raw HID: hidapi_xbox=%s rawinput=%s)\n", now.empty() ? "none" : now.c_str(),
@@ -5007,6 +5022,29 @@ void NetplayExitSaySends() {
 bool NetplayOwnsPads() {
     return Settings().netplay != 0 && (!g_link.started || g_link.up || g_solo.on);
 }
+
+// coop-nopads (12-06): a copy the test harness starts (dcq gives every copy DC_QA_STOP_FILE; a player's launcher, playtests too,
+// never does) reaches none of this PC's controllers, whoever plays on it: every SDL driver of a real device is off, so only the
+// copy's own virtual pads (coop_vpad, the test hooks: the tests' feed) exist, and a device no driver sees is never opened,
+// initialized, rumbled or lit. Done at load, before main: on Windows the entry is the port's wmain, which never calls
+// NetplayPadHints (that runs from main only), so a hint there never reached a Windows copy. Each driver is off twice: in the
+// environment (read whenever SDL starts its drivers, even after an SDL_Quit drops the hints) and as an override hint (no later
+// hint turns it back on). DC_NETPLAY_MUTATE=real_pads (the twin): the drivers stay as a player's.
+static bool TestCopyPadsOff() {
+    if (TestEnv("DC_QA_STOP_FILE") == nullptr || NetplayMutated("real_pads")) {
+        return false;
+    }
+    for (const char *driver : {SDL_HINT_JOYSTICK_HIDAPI, SDL_HINT_JOYSTICK_RAWINPUT, SDL_HINT_JOYSTICK_WGI, SDL_HINT_JOYSTICK_GAMEINPUT,
+                               SDL_HINT_JOYSTICK_DIRECTINPUT, SDL_HINT_XINPUT_ENABLED}) {
+        SDL_setenv_unsafe(driver, "0", 1);
+        SDL_SetHintWithPriority(driver, "0", SDL_HINT_OVERRIDE);
+    }
+    std::fprintf(stderr, "nopads: test copy: every real controller driver off (hidapi, rawinput, wgi, gameinput, directinput, xinput): "
+                         "virtual pads only\n");
+    return true;
+}
+static const bool g_test_copy_pads_off = TestCopyPadsOff();
+COOP_LOCAL(g_test_copy_pads_off, "a test's hook or line (this copy's)");
 
 void NetplayPadHints() {
     // Every copy, single player too (Jep, 2026-10-21): the one client may go online from its title.

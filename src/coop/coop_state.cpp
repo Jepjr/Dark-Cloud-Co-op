@@ -573,7 +573,7 @@ void TestPokeRaw(long long tick) {
             // again stays poked)
             const char *when = std::strchr(poke, '@') + 1;
 
-            at = std::strcmp(when, "down") == 0 ? -2 : std::strcmp(when, "resync") == 0 ? -3 : std::atoll(when);
+            at = std::strcmp(when, "down") == 0 ? -2 : std::strcmp(when, "resync") == 0 ? -3 : std::strcmp(when, "replay") == 0 ? -4 : std::atoll(when);
         }
     }
     if (done || at == -1 || tick != at) {

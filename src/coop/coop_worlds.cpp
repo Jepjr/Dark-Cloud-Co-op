@@ -21633,9 +21633,32 @@ void CoopWorldsSimTick() {
     // (coop-b9arrive's guard below, the sender's, is this one now: one rule for both ends, one twin: DC_WORLDS_MUTATE=become_in_her_merge
     // runs the change, as before; proved on test_entrance's her-walk-in row, OUT OF SYNC. become_in_catchup, the same switch, went 11-27:
     // the gate pick's return row merges by his snapshot now, the change after the apply, so that row shows nothing.)
+    // coop-samewalk3 test hook (DC_WORLDS_TEST_BECOME_AT_J=1): her floor's start inside the catch-up waits for its lockstep (J), still
+    // apart, as when her walk-in ends at J (test_samewalk's red on coop-v04): held out of every read below while no lockstep, armed again after.
+    static const bool become_at_j = TestEnvOn("DC_WORLDS_TEST_BECOME_AT_J");
+    const bool        become_held = become_at_j && g_become_due && g_state.apart && NetplayNoLockstep();
+
+    if (become_held) {
+        g_become_due = false;
+        if (COOP_LOCAL_FN(test) static bool said = false; !said) {
+            said = true;
+            std::fprintf(stderr, "worlds: test: this copy's own member change waits for the lockstep (link tick %lld)\n", (long long) NetplayLinkTick());
+        }
+    }
     if (g_become_due && g_state.apart && NetplayNoLockstep() && !Mutated("become_in_her_merge")) {
         g_become_due = false;
         std::fprintf(stderr, "worlds: arriving: this copy (player %d) is in a catch-up (no lockstep at this tick): its own member change is dropped\n", Self());
+        std::fflush(stderr);
+    }
+    // coop-samewalk3 (test_samewalk's player-3-back row, coop-v04 12-06: OUT OF SYNC at tick 120, g_player_chara 0 vs 1): so too from the
+    // catch-up's J till its merge. A catch-up that ends in a worlds merge goes into the lockstep at J still apart (NetplayStepsAlike); her
+    // floor's start landing there (her opening scene's end, the stayer's state) ran the change on her copy alone at J+1: her member the game's
+    // player, his Toan her partner, a kill and two hand loads hers alone. Every joiner alike (ApartFromHost is any joiner's).
+    // DC_WORLDS_MUTATE=become_at_merge_lockstep (twin): it runs there, as before.
+    if (g_become_due && g_state.apart && NetplayStepsAlike() && !Mutated("become_at_merge_lockstep")) {
+        g_become_due = false;
+        std::fprintf(stderr, "worlds: arriving: this copy (player %d) steps alike with the merge's other copy (link tick %lld): its own member change is dropped\n",
+                     Self(), (long long) NetplayLinkTick());
         std::fflush(stderr);
     }
     // coop-b9arrive (Jep's rc1 B9): so too on the copy that SENT its state, her floor's start coming after her merge began (her walk-in ended
@@ -21689,6 +21712,9 @@ void CoopWorldsSimTick() {
                          chara, chara != was ? ", left as it was (no_become)" : "");
             std::fflush(stderr);
         }
+    }
+    if (become_held) {
+        g_become_due = true; // (the test hook's: due again at the lockstep)
     }
 
     // coop-p2entry: DC_COOP_DEBUG, player 2's copy apart on a floor once a second: its player, where it stands, its
