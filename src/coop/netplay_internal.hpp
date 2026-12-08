@@ -180,6 +180,11 @@ void CoopStallSample(const char *where, bool inside, long long quiet_ms, long ti
 
 // coop-dropfreeze (below, with LinkedCheckIn): the host's hold of a silent copy and the held copy's play of it.
 constexpr int           kHoldAfterMs = 750; // coop-dropfreeze: a silent copy's quiet before it is held (below, with LinkedCheckIn)
+// coop-silencehold (netfail R6): kHoldAfterMs is the TALKING hold's time (a copy heard, its pad for this tick not come) and the most a silence waits.
+// A copy not heard at all is held (the host's hold, a joiner's apart from a silent host) after its link's own silence time: kSilenceTimes x the longest
+// gap between two datagrams of its over the last 5-10 s, kSilenceFloorMs at least (SilenceHoldMs, netplay_hold.cpp).
+constexpr int           kSilenceFloorMs = 150;
+constexpr int           kSilenceTimes = 3;
 constexpr int           kJoinerHoldMs = 20; // coop-joingiveup: ... and a joiner that never started, at its first own tick
 // coop-dropfreeze2: a copy that says Busy (its game not ticking, its keepalive talking) is held once the wait for its tick outlasts the
 // longest real load with margin: retail's area card makes a town's load the longest, 6.55-6.56 s, a dungeon entrance's card 6.25-6.27 s
@@ -326,6 +331,7 @@ constexpr std::uint32_t kLeaveGaveUp = 2;          // coop-catchupdrop: a Leave'
 constexpr std::uint32_t kLeaveWentOn = 5;          // coop-zonegroups: ... as its player went on to another place: both play on apart, nobody left
 constexpr std::uint32_t kLeaveEnded = 3;           // coop-quittitle: a Leave's word: the host quit, the session is over for all
 constexpr std::uint32_t kBusyWaitingLink = 1;     // coop-talkhold: a Busy's word: this copy's game is in its lockstep wait (not a load)
+constexpr std::uint32_t kBusyBeat = 2;            // coop-silencehold: a Busy's word: a sign of life only (a tick late, no load said: no peer_busy_at)
 constexpr std::uint32_t kLeaveEnding = 4;          // coop-savelocal: a Leave's word: the host's game reached the ending (map 1000)
 constexpr std::uint32_t kNone = 0xFFFFFFFFu;
 constexpr int           kRing = 512; // (coop-neverwait: how far past its J a joiner may start, below: 128 gave a slow PC 1.5 s)
@@ -450,6 +456,7 @@ struct Packet {
     std::uint32_t send_tick;
     std::int8_t   trip[coop::kMaxPlayers];
     std::uint32_t have; // coop-holdwake: the host's, to each joiner: the frame up to which it has that player's pads (kNone: held; a joiner's)
+    std::uint16_t silence_ms; // coop-silencehold: the host's, to each joiner: the silence after which it holds that player now (SilenceHoldMs; a joiner's: 0)
     Entry         entries[kResend];
 };
 void SlackReset();              // (below: a link's start and end)
@@ -811,6 +818,9 @@ constexpr bool PastFirstSeat(coop::MaybePlayer p) {
 struct Peer {
     std::chrono::steady_clock::time_point peer_busy_at{}; // the other copy's last Busy
     std::chrono::steady_clock::time_point word_at{}; // coop-falsedrop: the other copy's last datagram of this link, any kind (LinkedCheckIn)
+    // coop-silencehold: the longest gap (ms) between two datagrams of its, in the 5 s block going and the one before; since when they are counted
+    int                                   gap_now_ms = 0, gap_before_ms = 0, silence_said_ms = 0;
+    std::chrono::steady_clock::time_point gap_block_at{}, gap_since{};
     std::chrono::steady_clock::time_point any_at{};  // coop-hostsilent: its last datagram of any kind, under any session (a Hello too)
     std::chrono::steady_clock::time_point hello_at{}; // coop-silentrejoin: its last Hello heard (peer_hello's)
     std::chrono::steady_clock::time_point peer_linking_at{}; // coop-worlds: the other copy's last link datagram heard while listening
@@ -1791,6 +1801,7 @@ void CloseGroupOver(const char *why); // coop-pt4-p2drop: a host-less group's en
 void CloseSilentApart(const char *why); // coop-hostsilent: a silence's apart in place: no player gone
 bool SilentApartAllowed(std::int64_t tick);                // coop-hostsilent: a joiner's wait on a silent host may go apart in place (below)
 void SilentApartBegin(std::int64_t tick, long long quiet); // coop-hostsilent (below)
+void SilentApartFromHold(const char *why);                 // coop-silencehold: a held copy that played past its hold: the same close
 void SilentApartTick();
 bool SilentApartRelinkSession(std::uint32_t session);
 bool SilentApartRelinkSessionIs(std::uint32_t session); // (coop-silentrejoin: the session alone, no twin)                                    // coop-hostsilent: each tick of a copy apart from a silent host (below)
@@ -2532,7 +2543,12 @@ void HoldReset();
 bool HostHolds(coop::MaybePlayer player, std::int64_t tick);
 std::uint32_t HostHave(coop::MaybePlayer player);
 void HoldBeat();
-void HostHasHeard(std::uint32_t have);
+void HostHasHeard(std::uint32_t have, std::uint16_t silence_ms);
+// coop-silencehold: a datagram of the link's came from the copy in scope (before its word_at moves); that copy's silence time now; a link's start
+void SilenceGapNote(std::chrono::steady_clock::time_point now);
+int  SilenceHoldMs();
+void SilenceGapReset();
+void SilenceSay();
 bool HostHasBehind();
 bool HoldWordDue(std::int64_t tick);
 InputPadState HoldPadOf(const Entry &entry);

@@ -125,7 +125,26 @@ void SilentApartBegin(std::int64_t tick, long long quiet) {
     std::fprintf(stderr, "netplay: the host not heard for %lld ms in the wait for its tick %lld: this copy goes apart in place and plays on; it listens "
                          "on for the host, who is not named gone from silence alone\n",
                  quiet, (long long) tick);
+    SilenceSay(); // coop-silencehold
     CloseSilentApart("the host was not heard: this copy went on apart");
+}
+
+// coop-silencehold (the held copy's side of netfail R4's race, 12-08): a held copy that cannot play the host's hold (it played on past the hold's
+// tick with the host's pads it had, its input delay ahead: a one-way loss, or a hold after a short wait) has gone on apart as surely as one whose
+// host went silent. The host's side already ends that hold as apart on this copy's Hellos (HoldsTick); this copy closed its link as a drop: a
+// player named gone who never left, and its merge back, under the host's kept session, lost the catch-up's first pieces (a 1.6 s stand, then
+// "the other copy left during the catch-up" on a lossy link). The same close as SilentApartBegin's now.
+// DC_NETPLAY_MUTATE=cannot_hold_as_drop (twin): a drop's close, as before.
+void SilentApartFromHold(const char *why) {
+    if (NetplayMutated("cannot_hold_as_drop")) {
+        Close(why);
+        return;
+    }
+    g_silent = SilentApart{};
+    g_silent.on = true;
+    g_silent.host = coop::kHost; // (a joiner's link: the host's)
+    g_silent.began = g_silent.quiet_from = std::chrono::steady_clock::now();
+    CloseSilentApart(why);
 }
 
 // Each tick of a copy apart from a silent host (its link down): its notice while the host is not heard (from 1 s of his silence), and
@@ -949,6 +968,7 @@ bool Begin(const NetplayHello &mine, bool lone = false) {
     }
     LinkPeer().peer_busy_at = {};
     LinkPeer().word_at = {}; // coop-falsedrop
+    SilenceGapReset();       // coop-silencehold
     LinkPeer().peer_left = false;
     LinkPeer().peer_left_done = false;
     LinkPeer().peer_gave_up = false;
@@ -1314,6 +1334,7 @@ bool BeginStar(const NetplayHello &mine, bool still_only) {
         LinkPeer().last_peer_session = LinkPeer().peer_hello.session;
         LinkPeer().peer_busy_at = {};
         LinkPeer().word_at = {};
+        SilenceGapReset(); // coop-silencehold
         LinkPeer().peer_left = LinkPeer().peer_left_done = LinkPeer().peer_gave_up = LinkPeer().peer_ended = LinkPeer().peer_ending = false;
         LinkPeer().peer_apart_at = -1;
         LinkPeer().apart_heard = false;

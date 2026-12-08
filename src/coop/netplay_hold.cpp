@@ -518,6 +518,89 @@ long long HeardQuietMs(std::chrono::steady_clock::time_point since, std::chrono:
 
     return std::max(0LL, (long long) std::chrono::duration_cast<std::chrono::milliseconds>(known - since).count());
 }
+// coop-silencehold (netfail R6, 12-08): every outage or blip stood the players still playing 750 ms, the one time (kHoldAfterMs) that two rules
+// shared: the TALKING hold (a copy heard, its pad for this tick not come: a slow or lossy link, where all 16 false holds of the measure at 250 and
+// 150 ms fired) and the SILENCE hold (nothing of the copy heard at all: an outage, never false there even at 150 ms). The silence rule has its own
+// time now, each link's own: kSilenceTimes x the longest gap between two datagrams heard from that copy in the last 5-10 s (two blocks of 5 s),
+// kSilenceFloorMs at least, kHoldAfterMs at most; a link that pauses earns a longer one. One rule for the host's hold of a joiner (pair and star,
+// players 2-6) and a joiner's apart from a silent host. A link's first kSilenceLearnMs keep kHoldAfterMs (no gaps known yet), and the time is never
+// under the link's round trip with room (below): a good link holds after 150 ms, a 250 ms one after 750 as before.
+// A joiner's stale-word bound follows the host's time for it (Packet::silence_ms, HostHasHeard): a silence the host holds it for is one the joiner
+// sees too, in the host's word of its pads not growing, shorter by no more than the link's own unevenness (SilenceAllowMs).
+// DC_NETPLAY_MUTATE=silence_hold_750 (twin): kHoldAfterMs for both rules, as before; =silence_gaps_unlearned (twin): the floor whatever the gaps.
+constexpr int kSilenceLearnMs = 3000, kSilenceBlockMs = 5000, kStaleFloorMs = 60, kGapUnheardMs = 20;
+
+// What a silence seen on one copy may be shorter by than the same one seen on the other: the link's longest ordinary gap, with room
+// (350 at most: kHoldAfterMs less kHaveStaleMs, the allowance at the top as before).
+static int SilenceAllowMs() {
+    return std::clamp(std::max(LinkPeer().gap_now_ms, LinkPeer().gap_before_ms) + 30, 50, 350);
+}
+
+void SilenceGapReset() {
+    Peer &p = LinkPeer();
+
+    p.gap_now_ms = p.gap_before_ms = p.silence_said_ms = 0;
+    p.gap_block_at = p.gap_since = {};
+}
+
+void SilenceGapNote(std::chrono::steady_clock::time_point now) {
+    Peer &p = LinkPeer();
+
+    if (!g_link.up || p.word_at == std::chrono::steady_clock::time_point{}) {
+        p.gap_block_at = p.gap_since = now; // (the link's first word: gaps count from here)
+        p.gap_now_ms = p.gap_before_ms = p.silence_said_ms = 0;
+        return;
+    }
+    const bool turned = now - p.gap_block_at > std::chrono::milliseconds(kSilenceBlockMs);
+
+    if (turned) {
+        p.gap_before_ms = p.gap_now_ms;
+        p.gap_now_ms = 0;
+        p.gap_block_at = now;
+    }
+    // (The log names each link's time once it is learned and, at a block's turn, whenever it has moved 20 ms: a playtest's log shows a link's
+    // time without a hold, and the rows read it.)
+    if ((turned || p.silence_said_ms == 0) && now - p.gap_since >= std::chrono::milliseconds(kSilenceLearnMs) && p.rtt_avg_ms >= 0.0) {
+        const int time = SilenceHoldMs();
+
+        if (time - p.silence_said_ms >= 20 || p.silence_said_ms - time >= 20) {
+            p.silence_said_ms = time;
+            std::fprintf(stderr, "netplay: silence: that copy's silence time is now %d ms (its link's longest gap %d ms, round trip %.0f ms)\n", time,
+                         std::max(p.gap_now_ms, p.gap_before_ms), p.rtt_avg_ms);
+        }
+    }
+    // (As far as this copy listened, as HeardQuietMs: its own stall, the socket unread, is no gap of the other copy's.)
+    const auto heard_to = std::min(now, std::max(p.word_at, g_link.heard_all_at) + std::chrono::milliseconds(kGapUnheardMs));
+    const int  gap = (int) std::clamp<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(heard_to - p.word_at).count(), 0, 60000);
+
+    p.gap_now_ms = std::max(p.gap_now_ms, gap);
+}
+
+int SilenceHoldMs() {
+    const Peer &p = LinkPeer();
+    const auto  now = std::chrono::steady_clock::now();
+
+    if (NetplayMutated("silence_hold_750") || p.gap_since == std::chrono::steady_clock::time_point{} || p.rtt_avg_ms < 0.0 ||
+        now - p.gap_since < std::chrono::milliseconds(kSilenceLearnMs)) {
+        return kHoldAfterMs;
+    }
+    const int worst = NetplayMutated("silence_gaps_unlearned") ? 0 : std::max(p.gap_now_ms, p.gap_before_ms);
+    // (The stale-word bound that follows this time, HostHasHeard, must stay over the link's round trip: a joiner stopped by it makes the host wait,
+    // the host's word then stands still a round trip later and stops the joiner again. The first cut, 150 ms on every link: a 250 ms link stood
+    // 0.2 s every half second, 75 waits in 25 s against 17. So a slow link keeps kHoldAfterMs, as before; DC_NETPLAY_MUTATE=silence_under_trip (twin).)
+    const int trip = NetplayMutated("silence_under_trip") ? 0 : (int) p.rtt_avg_ms + kStaleFloorMs + SilenceAllowMs();
+
+    return std::clamp(std::max(kSilenceTimes * worst, trip), kSilenceFloorMs, kHoldAfterMs);
+}
+
+// A silence's hold or apart began: the time it waited and what set it (a playtest's log: a false one names its link's gaps).
+void SilenceSay() {
+    const Peer &p = LinkPeer();
+
+    std::fprintf(stderr, "netplay: silence: that copy's silence time is %d ms (its link's longest gap %d ms, round trip %.0f ms)\n", SilenceHoldMs(),
+                 std::max(p.gap_now_ms, p.gap_before_ms), p.rtt_avg_ms);
+}
+
 bool StarWaitStep(std::int64_t tick, LinkCheck *checks) {
     if (!g_link.player.host() || !StarHostWaits()) {
         return false;
@@ -547,7 +630,7 @@ bool StarWaitStep(std::int64_t tick, LinkCheck *checks) {
 
         // coop-dropfreeze: quiet for kHoldAfterMs, it is held (the host and every other joiner play on; its check-in goes on in
         // HoldsTick): its pad of this tick is the hold's, so the wait looks again. DC_NETPLAY_MUTATE=star_hold_off (twin): as before.
-        if (quiet > kHoldAfterMs && !NetplayMutated("star_hold_off") && HoldAllowed(p, tick)) {
+        if (quiet > SilenceHoldMs() && !NetplayMutated("star_hold_off") && HoldAllowed(p, tick)) { // (coop-silencehold: its link's own silence time)
             HoldBegin(p, tick, quiet, checks[k]);
             checks[k] = LinkCheck{};
             return true;
@@ -1093,6 +1176,10 @@ bool HostHolds(coop::MaybePlayer player, std::int64_t tick) {
 // yet) plays no tick of the lockstep and holds nobody, so it says nothing of the others' pads: no word is due from it till its pads are live.
 // The others stood 0.9 to 9.6 s for it. DC_NETPLAY_MUTATE=host_word_while_host_joins (twin): due then too, as before.
 constexpr int kHaveStaleMs = 400; // (kHoldAfterMs less the way there and back)
+// coop-silencehold: the bound follows the host's silence time for this copy (Packet::silence_ms, each of its tick packets): that time less the way
+// there and back (SilenceAllowMs), kStaleFloorMs at least, kHaveStaleMs at most (its value while the host's time is kHoldAfterMs, as before).
+static std::atomic<int> g_have_stale_ms{kHaveStaleMs};
+COOP_LOCAL(g_have_stale_ms, "this copy's link: the host's seat holds and their trips (lockstep machinery)");
 static std::atomic<std::int64_t> g_beat_ms{0};  // the keepalive thread last ran
 static std::atomic<std::int64_t> g_stood_ms{0}; // it ran again after a stand: the whole copy had stopped
 COOP_LOCAL(g_beat_ms, "this copy's threads and locks");
@@ -1135,7 +1222,7 @@ void HoldBeat() {
     }
     const std::int64_t before = g_beat_ms.exchange(now);
 
-    if (before != 0 && now - before > kHaveStaleMs) {
+    if (before != 0 && now - before > g_have_stale_ms.load()) {
         g_stood_ms = now;
     }
 }
@@ -1144,11 +1231,11 @@ void HoldBeat() {
 static void HostHasGap(std::int64_t now) {
     HostHas &has = g_host_has;
 
-    if (now - has.grew_ms <= kHaveStaleMs || has.need >= 0) {
+    if (now - has.grew_ms <= g_have_stale_ms.load() || has.need >= 0) {
         return;
     }
-    const bool away = now - has.pass_ms > kHaveStaleMs;
-    const bool stood = away && (now - g_beat_ms > kHaveStaleMs || g_stood_ms >= has.pass_ms);
+    const bool away = now - has.pass_ms > g_have_stale_ms.load();
+    const bool stood = away && (now - g_beat_ms > g_have_stale_ms.load() || g_stood_ms >= has.pass_ms);
 
     if (!stood && (away || PeerLoading())) {
         has.grew_ms = now;
@@ -1160,8 +1247,10 @@ static void HostHasGap(std::int64_t now) {
 }
 
 // The host's tick packet came: it has this copy's pads up to have.
-void HostHasHeard(std::uint32_t have) {
+void HostHasHeard(std::uint32_t have, std::uint16_t silence_ms) {
     HostHas &has = g_host_has;
+
+    g_have_stale_ms = silence_ms == 0 ? kHaveStaleMs : std::clamp((int) silence_ms - SilenceAllowMs(), kStaleFloorMs, kHaveStaleMs);
 
     if (has.session != g_link.session || g_held.in || g_catch.active) {
         return;
@@ -1331,6 +1420,7 @@ void HoldBegin(coop::PlayerNum player, std::int64_t tick, long long quiet, const
     std::fprintf(stderr, "netplay: player %d not heard for %lld ms in the wait for its tick %lld: this copy plays on, player %d held from tick %lld "
                          "(its pads at rest, its body stands) while the check-in goes on\n",
                  player.n(), quiet, (long long) tick, player.n(), (long long) tick);
+    SilenceSay();
 }
 
 // R1 step 3: a dropped player at rest from tick (held already, from its hold's tick), till its out command's tick names the release
@@ -1817,7 +1907,7 @@ bool HeldTick(std::int64_t tick, bool &link_down) {
         char why[160];
 
         std::snprintf(why, sizeof why, "this copy cannot play the host's hold: %s", g_held.why);
-        Close(why);
+        SilentApartFromHold(why); // (coop-silencehold: apart in place, nobody gone)
         link_down = true;
         return false;
     }

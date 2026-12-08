@@ -887,6 +887,7 @@ void Send(std::int64_t newest, Packet *kept) {
     packet.relay_rtt_ms = (std::uint16_t) std::clamp(StarSlowestRtt(LinkSocketPeer()), 0.0, 65535.0); // coop-six wave 3 (T11)
     SlackSay(packet); // coop-inputdelay2
     packet.have = HostHave(LinkPeer().player); // coop-holdwake
+    packet.silence_ms = g_link.player.host() ? (std::uint16_t) SilenceHoldMs() : 0; // coop-silencehold
 
     if (newest < 0) {
         newest = g_link.newest;
@@ -962,6 +963,7 @@ void Send(std::int64_t newest, Packet *kept) {
         QuietSay(packet);
         packet.relay_rtt_ms = (std::uint16_t) std::clamp(StarSlowestRtt(k), 0.0, 65535.0);
         packet.have = HostHave(LinkPeer().player);
+        packet.silence_ms = g_link.player.host() ? (std::uint16_t) SilenceHoldMs() : 0; // coop-silencehold
         LinkSend(&packet, sizeof packet);
         if (!LinkPeer().peer_ticking) {
             LinkSend(&g_link.star_hello, sizeof g_link.star_hello);
@@ -1016,6 +1018,7 @@ void HostLeftSend() {
             packet.send_ms = (std::uint32_t) std::chrono::duration_cast<std::chrono::milliseconds>(now - g_link.epoch).count();
             packet.echo_ms = kNone; // (no round trip by it)
             packet.have = HostHave(p) == kNone ? kNone : (std::uint32_t) g_host_left.tick; // (coop-holdwake: he played them all to there)
+            packet.silence_ms = (std::uint16_t) SilenceHoldMs(); // coop-silencehold
             LinkSend(&packet, sizeof packet);
         }
     }
@@ -1392,7 +1395,7 @@ void ReceiveTick(const Packet &packet) {
     }
 
     if (packet.player == 1) {
-        HostHasHeard(packet.have); // coop-holdwake
+        HostHasHeard(packet.have, packet.silence_ms); // coop-holdwake, coop-silencehold
     }
     for (const Entry &entry : packet.entries) {
         if (!FrameFits(entry.frame, LinkPeer().player)) {
@@ -2341,6 +2344,7 @@ void ReceivePass(std::chrono::steady_clock::time_point pass_from) {
             }
         }
 
+        SilenceGapNote(std::chrono::steady_clock::now()); // coop-silencehold
         LinkPeer().word_at = std::chrono::steady_clock::now(); // coop-falsedrop: any word of the link's (past the test's deaf window)
 
         if (magic == kHoldMagic || magic == kHoldReportMagic) { // coop-dropfreeze
@@ -2364,10 +2368,12 @@ void ReceivePass(std::chrono::steady_clock::time_point pass_from) {
             std::memcpy(&chunk, buffer, sizeof chunk);
             ReceiveChunk(chunk);
         } else if (magic == kBusyMagic && got == (int) sizeof(Busy)) {
-            LinkPeer().peer_busy_at = std::chrono::steady_clock::now();
             Busy busy;
             std::memcpy(&busy, buffer, sizeof busy);
-            LinkPeer().busy_waiting = busy.unused == kBusyWaitingLink; // (coop-talkhold)
+            if (busy.unused != kBusyBeat) { // (coop-silencehold: a beat is heard, its word_at above, and says no more)
+                LinkPeer().peer_busy_at = std::chrono::steady_clock::now();
+                LinkPeer().busy_waiting = busy.unused == kBusyWaitingLink; // (coop-talkhold)
+            }
         } else if (magic == kLeaveMagic && got == (int) sizeof(Busy)) {
             Busy leave;
             std::memcpy(&leave, buffer, sizeof leave);

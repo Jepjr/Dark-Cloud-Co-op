@@ -1888,7 +1888,9 @@ void FreezeTest(std::int64_t tick) {
     const bool command = std::strncmp(spec, "command:", 8) == 0;
 
     if (busy || command) {
-        if (command ? g_test_command_placed_tick != tick : !NetplayStateFileChecked()) {
+        const char *const at = std::strchr(spec, '@'); // coop-silencehold: busy:MS@T: at link tick T (a link past its first seconds)
+
+        if (command ? g_test_command_placed_tick != tick : !NetplayStateFileChecked() || (at != nullptr && tick < std::atoll(at + 1))) {
             return;
         }
         done = true;

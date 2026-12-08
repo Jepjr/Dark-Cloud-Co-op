@@ -581,6 +581,12 @@ constexpr int kWaitMs = 5000;
 // quiet as long as kHoldAfterMs: only a copy whose whole process or network has stopped is held.
 constexpr int kBusyAfterMs = 200;
 constexpr int kBusyEveryMs = 100;
+// coop-silencehold: a silent copy is held after its link's own silence time, 150 ms at the least (SilenceHoldMs), so a copy whose game only runs
+// late (a slow tick, a load's first 200 ms, a wait for another copy's pads) must never be quiet that long either: from kBeatAfterMs without a
+// tick, every kBeatEveryMs, the keepalive says a beat (a Busy whose word is kBusyBeat: heard, and nothing more; the Busy proper as before).
+// DC_NETPLAY_MUTATE=no_beat (twin): none, as before (a copy 200 ms late is silent that long).
+constexpr int kBeatAfterMs = 30;
+constexpr int kBeatEveryMs = 20;
 // coop-joinbudget (Jep, 2026-11-03: her join at 100 ms of lag took 3.4 s against 1.0 s with none): a link's first blob starts at
 // kPieceWindowFirst, its window's floor (a halving's) stays kPieceWindowStart. From 32 the checkpoint's 79 pieces took two round
 // trips and the first 2 MB part five more of doubling (1.1 s of the 3.4); 128 KB at once is half a home router's queue (the
@@ -879,7 +885,7 @@ void Keepalive() {
         {
             std::unique_lock<std::mutex> hold(g_keepalive_lock);
 
-            if (g_keepalive_wake.wait_for(hold, std::chrono::milliseconds(kBusyEveryMs), [] { return g_exit_stop.load(); })) {
+            if (g_keepalive_wake.wait_for(hold, std::chrono::milliseconds(kBeatEveryMs), [] { return g_exit_stop.load(); })) {
                 return;
             }
         }
@@ -889,16 +895,27 @@ void Keepalive() {
         // (coop-dropfreeze: apart, still every 500 ms, as before the linked Busy's pace went to kBusyEveryMs)
         COOP_LOCAL_FN(own) static std::int64_t apart_said = 0;
 
-        if (!off && !g_keepalive_on.load() && NowMs() - apart_said >= 500) {
-            apart_said = NowMs();
+        const std::int64_t now = NowMs();
+
+        if (!off && !g_keepalive_on.load() && now - apart_said >= 500) {
+            apart_said = now;
             CoopWorldsKeepaliveApart(); // coop-hostquit: apart, the same word on the worlds channel (its game not ticking: a load)
         }
-        if (off || !g_keepalive_on.load() || NowMs() - g_last_tick_ms.load() < kBusyAfterMs || NowMs() < g_test_frozen_until_ms.load()) {
+        const std::int64_t late = now - g_last_tick_ms.load();
+
+        if (off || !g_keepalive_on.load() || late < kBeatAfterMs || now < g_test_frozen_until_ms.load()) {
             continue;
         }
+        COOP_LOCAL_FN(own) static std::int64_t busy_said = 0;
+        const bool                             beat = late < kBusyAfterMs || now - busy_said < kBusyEveryMs; // (coop-silencehold)
+
+        if (beat && NetplayMutated("no_beat")) {
+            continue;
+        }
+        busy_said = beat ? busy_said : now;
 
         Busy busy{kBusyMagic, g_keepalive_player.load(), g_keepalive_session.load(),
-                  g_in_link_wait.load() && !NetplayMutated("busy_reason_unsaid") ? kBusyWaitingLink : 0u}; // (coop-talkhold)
+                  beat ? kBusyBeat : g_in_link_wait.load() && !NetplayMutated("busy_reason_unsaid") ? kBusyWaitingLink : 0u}; // (coop-talkhold)
 
         ExitCountSend();
         LinkSend(&busy, sizeof busy);
@@ -2975,6 +2992,19 @@ void NetplayTick() {
         std::fprintf(stderr, "netplay: test: the network cuts out at link tick %lld\n", (long long) tick);
         NetSocketBlackout(blackout_ms);
     }
+    // coop-silencehold test hook DC_NETPLAY_TEST_PAUSES=T:MS:EVERY:N: from link tick T this copy's network pauses MS (both ways), N times, EVERY ticks
+    // apart: a link that pauses (a Wi-Fi scan), which its silence time learns.
+    static const char *const pauses = TestEnv("DC_NETPLAY_TEST_PAUSES");
+    COOP_LOCAL_FN(test) static int pauses_done = 0;
+    long long                      pause_at = -1;
+    int                            pause_ms = 0, pause_every = 0, pause_n = 0;
+
+    if (pauses != nullptr && std::sscanf(pauses, "%lld:%d:%d:%d", &pause_at, &pause_ms, &pause_every, &pause_n) == 4 && pauses_done < pause_n &&
+        tick >= pause_at + (long long) pauses_done * pause_every) {
+        pauses_done++;
+        std::fprintf(stderr, "netplay: test: the network pauses %d ms at link tick %lld (%d of %d)\n", pause_ms, (long long) tick, pauses_done, pause_n);
+        NetSocketBlackout(pause_ms);
+    }
 
     FreezeTest(tick);
     CopiesCommit(tick); // coop-six wave 3 (T5): a set of copies due from this tick on
@@ -3165,13 +3195,13 @@ void NetplayTick() {
             // coop-hostsilent (netfail R1, same rules: a joiner plays on past a silent host as the host does past a silent joiner): quiet for
             // kHoldAfterMs, this joiner's copy goes apart in place and plays on, listening on for the host (SilentApartBegin); heard again,
             // the merge brings them together, and the host's hold of it ends as apart (HoldsTick). Before, it stood up to the UDP drop.
-            if (!old_rule && heard_ms(word) > kHoldAfterMs && SilentApartAllowed(tick)) {
+            if (!old_rule && heard_ms(word) > SilenceHoldMs() && SilentApartAllowed(tick)) { // (coop-silencehold: the link's own silence time)
                 SilentApartBegin(tick, heard_ms(word));
                 return;
             }
             // coop-dropfreeze: quiet for kHoldAfterMs, this host plays on, the other player held (the check-in goes on beside its
             // play; a star's joiners: StarWaitStep). Its pad of this tick is then the hold's: the wait ends on the next pass.
-            if (!old_rule && !StarCopies() && HoldAllowed(LinkPeer().player.get(), tick) && heard_ms(word) > kHoldAfterMs) {
+            if (!old_rule && !StarCopies() && HoldAllowed(LinkPeer().player.get(), tick) && heard_ms(word) > SilenceHoldMs()) {
                 HoldBegin(LinkPeer().player.get(), tick, heard_ms(word), check);
                 check = LinkCheck{};
                 continue;
