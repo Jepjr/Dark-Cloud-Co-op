@@ -2,7 +2,7 @@
 target port/src/dialog/npc.hpp
 base port/src/dialog/npc.hpp
 from 2c693e2259820cd8aceecbce149f6db366c3cfae
-to 9e508ca7746325fe7c2ffbd7b8e5bfe64d34273d
+to f794bd439c04dc545626638cac8692c2d2328b2d
 @@ -2,0 +3,1
 +#include <cstddef>
 @@ -8,0 +10,4
@@ -10,7 +10,7 @@ to 9e508ca7746325fe7c2ffbd7b8e5bfe64d34273d
 +class ClsMes;
 +} // namespace dc::game
 +
-@@ -77,0 +83,58
+@@ -77,0 +83,64
 +// Jep (co-op, coop-pt1111e): the conversation's window beside its session (framework.hpp's SwapSession, WriteSessions): one per
 +// talker, carried as data. The window's text is this process's own (EditMes1 reads it from here while a page is up), so a window
 +// read back or swapped in is pointed at it again (DialogNpcRepoint).
@@ -34,6 +34,12 @@ to 9e508ca7746325fe7c2ffbd7b8e5bfe64d34273d
 + * EditMes1 pointed at the open window's text while a framework page is up (its buffer is this copy's own).
 + */
 +void DialogNpcRepoint();
++
++/**
++ * The villagers' message file the open conversation's window reads, or hands back as its session ends (EditMes1's own while no
++ * framework page is up).
++ */
++short *DialogNpcVillagerMessages();
 +
 +// Jep (co-op, coop-pt1111e): the pointer in a linked game. The pick hook takes a click's choice (counted from the page's first) to
 +// every copy with the buttons it stands for (PAD_* pressed: DialogNpcPress there); the own hook runs fn with the viewer's own conversation open, returning false

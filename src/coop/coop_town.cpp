@@ -5974,6 +5974,19 @@ void HerTalkStateFresh() {
     TalkFresh(TalkSlotOf()); // (coop-six5 N2: the talker's slot)
 }
 
+// coop-npctext (issue 309: "P1 gets only empty text boxes talking to NPCs; P2 cannot interact"): a talk taken into its slot while the
+// dialog framework's page is up in the live window (a talk carried through a merge: TalkTake, CarriedTalkBecomesHers) left the live
+// window reading that page's text, which went to the slot with its session. Every talk opened after it took that as its villagers'
+// messages (DialogNpcOpen keeps EditMes1's file to hand back), so each showed empty lines, for every player, till the zone loaded again.
+// The live window reads the villagers' messages again after the take. DC_COOP_MUTATE=take_keeps_page (twin): left on the page, as before.
+void LiveWindowBackToVillagers(short *villagers) {
+    if (villagers != nullptr && EditMes1.buff != villagers && !Mutated("take_keeps_page")) {
+        EditMes1.SetBuff(villagers);
+        std::fprintf(stderr, "coop-talk: the live talk window reads the villagers' messages again after its talk went to a slot (link tick %lld)\n",
+                     (long long) NetplayLinkTick());
+    }
+}
+
 // coop-wave2 (Jep's 5.4, 11-17: own-talk message speed): a talk's window reveals its text at its talker's own Message Speed (retail's
 // EdInitMesParam rates: 0.6 fast, 0.3 normal), every copy alike (the window steps on every copy, from the talker's row of the own options,
 // CoopMessagesFastFor). The room's or town's window it was made from runs at the shared speed (player 1's). A window showing its text
@@ -8290,6 +8303,8 @@ long long CoopTownWorldStillTicks() {
 
 // Retail's live talk into slot k: its state and window to the slot, the live window closed for the next talk.
 static void TalkTake(int k) {
+    short *const villagers = dc::dialog::DialogNpcVillagerMessages(); // (coop-npctext: before the take moves an open page's window)
+
     TalkFresh(k);
     TalkSwap(k);
     EdTalkWindowReset();
@@ -8298,6 +8313,7 @@ static void TalkTake(int k) {
     TalkSwap(k);
     g_talks[k].on = true;
     g_talks[k].tick = NetplayLinkTick();
+    LiveWindowBackToVillagers(villagers);
 }
 
 // Once a tick, before the town's (editloop) or the room's (edit_in) mode switch, on every copy alike.
@@ -8596,6 +8612,17 @@ int CoopTalkStep(int k, CCharacter *resident, CCamera *room, CCameraFollow *came
     // asked, from that command's tick; under the twin talk_motion_local it stands and its talking is drawn only, TalkPoseBegin).
     TalkSwap(k);
     CNPCharacter *const villager = EdNowTalkChara();
+    // Test hook (DC_COOP_TEST_TALK_LINE=1, coop-npctext): each talk's first step in its slot, the villager's first line its window reads (the
+    // messages it keeps to hand back, or its own: DialogNpcTalkLine), every copy alike.
+    if (static const bool line = TestEnvOn("DC_COOP_TEST_TALK_LINE"); line) {
+        if (COOP_LOCAL_FN(log) static long long said[coop::kMaxPlayers] = {-1, -1, -1, -1, -1, -1}; said[k] != g_talks[k].tick) {
+            said[k] = g_talks[k].tick;
+            const int message = EdEventInfo.talk_select_prompt < 0 ? EdEventInfo.talk_messages[0] : EdEventInfo.talk_select_message;
+
+            std::fprintf(stderr, "coop-talk: test: player %d's talk of link tick %lld reads its villager's line %d: %zu characters\n", k + 1,
+                         (long long) g_talks[k].tick, message, dc::dialog::DialogNpcTalkLine(message).size());
+        }
+    }
     TalkSwap(k);
     const auto stand = [&] {
         if (villager == nullptr) {
@@ -16600,9 +16627,12 @@ static void CarriedTalkBecomesHers() {
     CNPCharacter *villager = EdNowTalkChara();
 
     // Her state takes the live talk, the room's is left empty; the window a copy to hers (as it is on both sides of the swap), the live one closed.
+    short *const villagers = dc::dialog::DialogNpcVillagerMessages(); // (coop-npctext: before the take moves an open page's window)
+
     HerTalkStateFresh();
     HerTalkSwap();
     EdTalkWindowReset();
+    LiveWindowBackToVillagers(villagers);
 
     g_room_event.villager = villager != nullptr ? (int) (villager - EdVillager) : 0;
     // coop-famB: the talk's player is the stayer's the defer carries (coop-small2's FeedRoomEventPad feeds no pad without one: her

@@ -2,7 +2,7 @@
 target port/src/dialog/npc.cpp
 base port/src/dialog/npc.cpp
 from 84ea5aafa66de3424cd1f27347e7f6029f02633a
-to 89f1a09beb60227170d619795cfcd8125f11cc10
+to 49a140ccf3c2b5e916e4f53143fe0dc685d8d2c2
 @@ -3,0 +4,2
 +#include <array>
 +#include <cstdint>
@@ -148,7 +148,7 @@ to 89f1a09beb60227170d619795cfcd8125f11cc10
 @@ -331,1 +381,1
 - 1830353c25484393
 +    } else if (wheel < 0.0f) {
-@@ -335,0 +386,195
+@@ -335,0 +386,199
 +} // namespace
 +
 +void DialogNpcSetCoopHooks(DialogNpcPickFn pick, DialogNpcWithOwnFn with_own, DialogNpcOwnsFn owns) {
@@ -311,6 +311,10 @@ to 89f1a09beb60227170d619795cfcd8125f11cc10
 +    if (g_window.retail_buff != nullptr && !g_window.shown.empty() && IsSessionActive()) {
 =156 355ce066dc8a1b27
 +    }
++}
++
++short *DialogNpcVillagerMessages() {
++    return g_window.retail_buff != nullptr ? g_window.retail_buff : EditMes1.buff;
 +}
 +
 +void DialogNpcSwapWindow(int slot) {
