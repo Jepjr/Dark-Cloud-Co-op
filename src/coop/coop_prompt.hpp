@@ -131,6 +131,9 @@ void ReviveNoneTick();
 
 // Session reset (CoopResetForSession): no question waiting, the player's pad unlocked.
 void PromptResetForSession();
+// coop-goneasks: player (1 up) left this copy's lockstep while it plays on (the members command's out, on every copy left alike): a
+// swap or revive question it asked or was asked ends as a withdrawal does.
+void QuestionGone(int player);
 
 // coop-townwheel (Jep, 2026-11-02: the Triangle menu's Allies pick asks as the Select ring's does): retail's Cross on the
 // Allies page writes the party's member before the change loads, so the partner's pick saw the player take her member and

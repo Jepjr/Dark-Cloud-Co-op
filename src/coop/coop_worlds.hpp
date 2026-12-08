@@ -37,6 +37,7 @@ bool CoopWorldsReceive(std::uint32_t magic, const void *data, int size);
 // coop-six wave 4 (4g, W4): the host: a worlds progress or its acknowledgement from player `player` (past 2), which names itself by its role.
 bool CoopWorldsStarReceive(int player, std::uint32_t magic, const void *data, int size);
 void CoopWorldsStarBackNow(int player); // coop-six wave 4 (4g): the host: player p comes back: its characters as it played them apart
+void CoopWorldsReadyGone(int player);   // coop-goneasks: every stayer, on the members command's tick: player left the lockstep: a ready check it started ends, its row is 'left'
 void CoopWorldsStarApart(int player);   // coop-hostsilent: every stayer, on the members command's tick: player p's copy went on apart through a silence (as a star split's leaver)
 bool CoopWorldsStarStand(int player, float *pos, float *yaw, bool *indoor); // coop-six6 (4h, N8): its own copy's place, by its presence
 bool CoopWorldsStarThereFirst(int player); // coop-stayer36: the host: player p apart was in its group's zone before the group came

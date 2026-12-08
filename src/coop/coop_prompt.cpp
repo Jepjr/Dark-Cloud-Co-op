@@ -2623,6 +2623,26 @@ void QuestionApplyAfter() {
     }
 }
 
+// coop-goneasks (the steps audit's S13, 12-08): a swap or revive question whose asker or asked player left this lockstep (its copy
+// dropped, quit or went apart: the members command's out, on every copy left on its tick alike) ends as a withdrawal does: nobody
+// answers it any more (a revive's only closer is its downed body's own step, for a reviver still playing), and while it stayed open no
+// other question could be asked (its player held, player 1's pad locked). DC_COOP_MUTATE=gone_question_kept (twin): kept, as before.
+void QuestionGone(int player) {
+    if (!g_prompt.active || Mutated("gone_question_kept")) {
+        return;
+    }
+    const int asker = g_prompt.asker + 1;
+    const int asked = AskedOf();
+
+    if (player != asker && player != asked) {
+        return;
+    }
+    std::fprintf(stderr, "coop: %s question ended: player %d is gone (player %d asked player %d; link tick %lld)\n", g_prompt.revive ? "revive" : "swap", player,
+                 asker, asked, (long long) NetplayLinkTick());
+    Close();
+    g_prompt = Prompt{};
+}
+
 void PromptResetForSession() {
     Close();
     g_prompt = Prompt{};

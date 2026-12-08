@@ -17386,6 +17386,32 @@ void StepBesideVote() {
 
 } // namespace
 
+// coop-goneasks (the steps audit's S13, 12-08): a ready check (a story door's or an item scene's) with a player who left this lockstep (its
+// copy dropped, quit or went apart: the members command's out, on every copy left on its tick alike). Its starter gone: nobody can press
+// its box (Decide reads the gone player's pad), and while it stayed open no other story start or item scene could ask: it ends as the
+// starter's CANCEL does. An asked player gone: its row is "left" (declined: ready::Left, never called before), the starter decides. (A
+// story arrival's and a call from apart are their own copies' and end there.) DC_WORLDS_MUTATE=gone_ready_kept (twin): kept, as before.
+void CoopWorldsReadyGone(int player) {
+    namespace ready = coop::ready;
+
+    if (!ready::IsOpen() || Mutated("gone_ready_kept")) {
+        return;
+    }
+    if (ready::Get().initiator == player) {
+        if (ready::Get().kind == ready::kItemScene) {
+            ItemSceneCancel("its user left", 0);
+        } else if (ready::Get().kind == ready::kStoryDoor) {
+            doorgate::g_question.open = false;
+            doorgate::PartSceneClosed("its starter left");
+            ready::Close("its starter left");
+        }
+        return;
+    }
+    if (ready::Get().status[player] != ready::kNotAsked) {
+        ready::Left(player);
+    }
+}
+
 // coop-gatepopup (Jep, 2026-10-28: "the player that initiated the event should probably be considered in a pause mode during it,
 // same with the player that is receiving the event notice"): while a gate's question waits, the one who asked and the one asked
 // stand as in their own pause (their pads reach nothing but the question's keys; on a floor, a zone where every player is in a

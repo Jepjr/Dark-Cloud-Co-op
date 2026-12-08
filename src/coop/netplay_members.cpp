@@ -6,6 +6,7 @@
 #include "coop/coop_state.hpp"
 #include "coop/coop_opener.hpp" // coop-stardropopen: PresentPlayerGone
 #include "coop/coop_worlds.hpp"
+#include "coop/coop_prompt.hpp" // coop-goneasks: QuestionGone
 
 #include <bit>
 
@@ -388,6 +389,10 @@ void MembersCommandApply(coop::PlayerNum player, const NetCommand &command, std:
             if (!NetplayMutated("star_drop_present_kept")) {
                 coop::PresentPlayerGone(p, "out of the lockstep");
             }
+            // coop-goneasks (S13): what it held open with the others ends here too: a ready check it started or was asked in, a swap or
+            // revive question it asked or was asked (each on every copy on this tick alike; twins gone_ready_kept, gone_question_kept).
+            CoopWorldsReadyGone(p.slot() + 1); // (its player number: the session's and the question's)
+            coop::QuestionGone(p.slot() + 1);
             coop::PlayerForget(p); // coop-rejoin
         }
     }
