@@ -8467,6 +8467,7 @@ void CoopWorldsHostCompany(std::int64_t tick) {
 }
 
 void CoopWorldsTick(bool up, std::int64_t tick) {
+    coop::DngMesTagStep();             // issue #311: the dungeon message's tag ends with it, on every copy's tick
     BoardForTest(NetplayLinkTick()); // coop-staleaudit (a test hook)
     slotsync::TestSeedParts();         // coop-pt4geo (a test hook)
     slotsync::TestPartsHash();         // coop-pt4geo (a test hook)

@@ -73,6 +73,8 @@ int  ApartNoticeUp();
 
 // Coop code that set DngMessMan's message for player 2 (her weapon's wear, break, build-up) says so after it.
 void DngMesBy(int player);
+// The tag's end as the game's dungeon message ends: once a tick on every copy (CoopWorldsTick), never by a draw.
+void DngMesTagStep();
 // The dungeon's draw: whether this copy draws DngMessMan's message.
 bool DngMesShown();
 // coop-pt1111h: the name the drawn message inserts (this copy's own floor notice's, else DngMessMan's).

@@ -12782,8 +12782,18 @@ static bool HerCopyApart() {
     return OwnApartPlayer() != 0;
 }
 
+static bool JoinerPlaysOwnGame();
+
+// Issue #311 (v0.3, two players: town resets in a row after one came out of a house while the other fished alone): her copy apart
+// plays her as its game's player only till a merge makes it player 1's (JoinerPlaysOwnGame: the merge's state in here, or a stayer
+// merge's catch-up), as the game's player's body (GameBodyMember) already had it. The fishing line's step ties the line to the
+// fisher's member's hand (CoopFishBodyLine), so through a merge's catch-up her copy stepped the line from her member's hand while the
+// other copy stepped the same ticks from player 1's: the line, float, hook and the pond's fish parted, OUT OF SYNC at the first
+// compare (g_fishing, g_ponds), and the fishing set carried the difference into every fishing after it.
+// DC_COOP_MUTATE=apart_fisher_through_merge (twin): her member till the copies count as merged, as before.
 static int HerApartFisher() {
-    if (!HerCopyApart() || Chara == nullptr || !coop::fishbody::HoldsFishingModel(Chara) || Mutated("apart_fish_skin")) {
+    if (!HerCopyApart() || Chara == nullptr || !coop::fishbody::HoldsFishingModel(Chara) || Mutated("apart_fish_skin") ||
+        (!JoinerPlaysOwnGame() && !Mutated("apart_fisher_through_merge"))) {
         return -1;
     }
     // (its own member: player 2's by TownMember, the members' word with its test hook and its stand-in; a player 3-6's its own word)

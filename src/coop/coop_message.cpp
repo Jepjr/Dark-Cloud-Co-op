@@ -550,6 +550,17 @@ bool SystemMesShown() {
     return shown;
 }
 
+// Issue #311 (v0.3, two players: "sent back to the dungeon select screen when P2 builds up a weapon"): the tag (g_dng, shared) ends
+// as the game's message ends, by the game's step on every copy. Its end was written by the draw's question (DngMesOwnShown), so a copy
+// that drew no dungeon message (its player's menu open over the weapon's build-up notice, 150) kept the tag after the notice's time ran
+// out on both copies: OUT OF SYNC at the next compare, g_dng alone. Once a tick on every copy (CoopWorldsTick), whatever it draws.
+// DC_COOP_MUTATE=dngmes_tag_drawn (twin): the draw ends it, as before.
+void DngMesTagStep() {
+    if (DngMessMan.message < 0 && !Mutated("dngmes_tag_drawn")) {
+        g_dng.message = -1;
+    }
+}
+
 void DngMesBy(int player) {
     g_dng.message = DngMessMan.message;
     g_dng.owner = player;
@@ -589,7 +600,9 @@ bool DngMesOwnShown() {
     COOP_TEST_TRACE_RESET(was_shown, true);
 
     if (DngMessMan.message < 0) {
-        g_dng.message = -1;
+        if (Mutated("dngmes_tag_drawn")) { // (the twin: the tag's end written by this copy's draw, as before)
+            g_dng.message = -1;
+        }
         was_message = -1;
         return true;
     }
