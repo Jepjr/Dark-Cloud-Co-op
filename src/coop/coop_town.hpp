@@ -33,6 +33,7 @@ bool CoopFishLineStartForTest(int k, float *tied, float *first, bool *drawn); //
 float CoopTownPartnerCameraAngle(); // coop-wave3: the yaw her town stick is read against now (her own camera; the steer row's)
 void CoopTownEventStep(); // coop-cavewalk: editloop's event mode, after the event's step: the drawn player follows the game's on an apart copy
 void CoopEventSlotsStep(); // coop-eventslots (coop_eventslots.cpp): once a town walk tick
+void CoopEventSlotsForget(int k); // coop-fishgone (coop_eventslots.cpp): a gone player's fishing and parked event end (TownForget's)
 int  CoopEventSlotsStepPlayer();    // coop-eventslots: the player (1 up) whose parked slot's event steps now, 0 none
 bool CoopEventSlotParked(int index); // coop-eventslots: player index (0 up) has an own event running in its parked slot
 void CoopEventSlotsAfterLive();      // coop-eventslots: editloop's event mode, after the live event's step
@@ -250,7 +251,6 @@ void TownPlacePartner(const float *at);
 // Session reset (CoopResetForSession): nobody loaded; the next town tick loads the partner again.
 void TownResetForSession();
 void TownForget(coop::PlayerNum player); // (PlayerForget's)
-
 // towncrash: a floor's partner load writes its model over `model`, the arena the town body's model was loaded into too: the
 // town body is unloaded as retail unloads a character (CCharacter::Initialize), so no town step or draw walks its old frames.
 void TownModelArenaTaken(const unsigned char *model);

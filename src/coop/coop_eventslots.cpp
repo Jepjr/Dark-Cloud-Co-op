@@ -3323,10 +3323,56 @@ void CoopFishingDraw(int pass) {
             FishLineDraw(0);
         } else {
             FishLineDraw(1);
+            // Test hook (DC_COOP_TEST_FISH_TRACE): this copy draws player k's line and float this frame (coop-fishgone's row).
+            COOP_TEST_SWITCH(bool, drawn_said, TestEnvOn("DC_COOP_TEST_FISH_TRACE"));
+
+            if (drawn_said) {
+                std::fprintf(stderr, "coop-eventslots: test: draws player %d's line and float at link tick %lld\n", k + 1, (long long) NetplayLinkTick());
+            }
         }
         FishSwap(k, false);
         g_event_player = player_was;
     }
+}
+
+// coop-fishgone (Jep 12-08, the steps audit's S13 B): a player gone from the game (PlayerForget, on the lockstep's one tick on every copy
+// that stays) while they fished or ran an own event in their parked slot. Nothing ended either: their fishing stayed on with no body to
+// step, so their line and float hung over the water on every screen for good, a fish on their line stayed on it (nobody else's to
+// catch), their hook was the pond's food still, and the time of day's scene counted them busy. Now their fishing and parked event end
+// here as a session reset ends them, and the pond lets their fish go as their own quit does (CoopPondExit).
+// DC_COOP_MUTATE=fisher_gone_kept (twin): left on, as before.
+void CoopEventSlotsForget(int k) {
+    if (k < 0 || k >= coop::kMaxPlayers || Mutated("fisher_gone_kept")) {
+        return;
+    }
+    if (g_fishing[k].on || g_parked[k].on) {
+        std::fprintf(stderr, "coop-eventslots: player %d is gone: their %s ends at link tick %lld\n", k + 1, g_fishing[k].on ? "fishing" : "parked event",
+                     (long long) NetplayLinkTick());
+        std::fflush(stderr);
+    }
+    for (int j = 0; j < kMostPonds; j++) {
+        Pond &p = g_ponds[j];
+
+        for (int i = 0; i < kPondSlots; i++) {
+            if (p.line[i] == k + 1) {
+                p.line[i] = 0;
+                p.fish[i].action = FISH_ACTION_NONE;
+                p.fish[i].move_mode = FISH_MOVE_UNSET;
+                p.fish[i].use_angle_model = false;
+            }
+            if (p.target[i] == k + 1) {
+                p.target[i] = 0;
+            }
+        }
+        p.recorded[k] = -1;
+    }
+    g_pond_joined[k] = false;
+    g_parked[k].on = false;
+    g_parked[k].queued = 0;
+    g_fishing[k].on = false;
+    g_fishing[k].holds = false; // (its set and window stay made, as after its own quit: a session reset makes them anew)
+    g_buffers[k].valid = false;
+    g_fish_state_now[k] = -1;
 }
 
 // coop-fishline (tests): where player k's fishing line is tied on (rod_top: FishLineStep puts its first point there before each of

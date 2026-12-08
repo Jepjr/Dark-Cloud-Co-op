@@ -2982,6 +2982,7 @@ void TownForget(coop::PlayerNum player) {
     g_fish_steps[player.slot()] = FishStepLast{};
     g_event_cross_was[player.slot()] = false;
     g_room_door_cross_was[player.slot()] = false;
+    CoopEventSlotsForget(player.slot()); // coop-fishgone: its fishing and its own parked event
     // (its talk with a villager; a live event is the room's one script engine's, which ends it)
     if (g_live_talker - 1 != player.slot()) {
         g_room_events[player.slot()].on = false;
