@@ -932,6 +932,15 @@ bool Begin(const NetplayHello &mine, bool lone = false) {
     if (!NetplayMutated("hostless_kept")) {
         g_link.hostless = 0;
     }
+    // coop-hostlessout: nor is any leave of that group still due on it. The host's word that a member leaves at a tick ahead (an orderly leave,
+    // HostlessOutHeard) waits for that tick in g_hostless_out_at; where this copy's own split ends its link on that tick (two players who each
+    // take a gate after player 1, this copy a tick or two behind the leaver's: the word comes before its own split) the tick never passes and
+    // the word stayed. On the next link, a group of the same two met in town, it was applied as that link passed the old tick: the leaver out
+    // of the new group, both apart again, and player 1's copy says that player left the game. The word is its link's: it ends with it, for
+    // every player's seat. DC_NETPLAY_MUTATE=hostless_out_tick_kept (twin): kept, as before.
+    if (!NetplayMutated("hostless_out_tick_kept")) {
+        std::fill(std::begin(g_hostless_out_at), std::end(g_hostless_out_at), (std::int64_t) -1);
+    }
     g_link.begun_by = LinkPeer().peer_hello;
     g_link.met = false;
     MembersForgetDue(); // (coop-join120: the later words too)
