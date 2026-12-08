@@ -92,6 +92,17 @@ void SilentApartBegin(std::int64_t tick, long long quiet) {
 // the end: the host heard again (the merge brings them together, as two copies apart in one place), or named gone by the check-in itself
 // (drop-detect-probe: LinkedCheckIn, the very rule and schedule the host's hold of this copy runs, from the same quiet: both copies name
 // the other gone on one round, never a leave notice the merge then undoes). Its link down, its Hellos are the probes.
+// coop-netrejoin (12-08 netfail audit, R2): a joiner whose host it named gone (no Leave, no split: the check-in found him gone) forgets that
+// link's session, as a given-up catch-up does. The host drops it too and takes it back as a late join, under his session unchanged while he
+// stayed linked with another player: kept, that join's Hello and every snapshot piece read as the old link's ("a piece dropped unread"), and
+// the player stayed apart for good. One rule for both ways a joiner names him gone: its link's own wait (Close) and, apart from his silence
+// since coop-hostsilent, its own check-in (SilentApartTick: R2's row red on main f918f03d). DC_NETPLAY_MUTATE=drop_keeps_host_session (twin).
+static void JoinerForgetsGoneHost() {
+    if (!NetplayMutated("drop_keeps_host_session")) {
+        LinkPeer().last_peer_session = 0;
+    }
+}
+
 void SilentApartTick() {
     if (!g_silent.on) {
         return;
@@ -120,6 +131,7 @@ void SilentApartTick() {
     const int host = 1; // (the host, player 1: the notice's and the split's int)
 
     g_silent.gone = true;
+    JoinerForgetsGoneHost();
     std::fprintf(stderr, "netplay: the host not heard since this copy went apart (%lld ms quiet), and the check-in says gone\n", quiet);
     SetPlayerNotice(host, NetplayShownName(g_silent.host) + " has left", kRowLeftGame);
     SplitPlayerGone(host, "not heard since this copy went apart, and the check-in says gone", false);
@@ -192,12 +204,9 @@ void Close(const char *why) {
         }
     }
     g_apart_mover = coop::MaybePlayer{};
-    // coop-netrejoin (12-08 netfail audit, R2): a joiner whose host it dropped (no Leave, no split: the check-in found it gone) forgets that
-    // link's session, as a given-up catch-up does. The host drops it too and takes it back as a late join, under its session unchanged while
-    // it stayed linked with another player: kept, that join's Hello and every snapshot piece read as the old link's ("a piece dropped
-    // unread"), and the player stayed apart for good. DC_NETPLAY_MUTATE=drop_keeps_host_session (twin): kept, as before.
-    if (!apart && !LinkPeer().peer_left && !g_link.player.host() && !NetplayMutated("drop_keeps_host_session")) {
-        LinkPeer().last_peer_session = 0;
+    // coop-netrejoin (R2): a joiner whose host it dropped forgets that link's session (JoinerForgetsGoneHost)
+    if (!apart && !LinkPeer().peer_left && !g_link.player.host()) {
+        JoinerForgetsGoneHost();
     }
     // (coop-a3-close: a host-less group's end names nobody: no player of this link went down, its peer 0 (the host's relay, or the host's
     // last pair partner) is no one this copy waits for; every player apart, it listens for whoever links next. It named peer 0's player.
