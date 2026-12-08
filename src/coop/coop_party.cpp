@@ -212,7 +212,16 @@ void PartyTestHooks(bool apply) {
         // model reloaded under the running script broke the Temple's and the cave's walk-ins)
         if (const char *p1 = TestEnv("DC_COOP_TEST_P1_CHARA")) {
             g_party_hooks.due = std::clamp(std::atoi(p1), 0, CoopPartyOpen(UserStatus) - 1); // (coop-debugunlock: a loan too)
-            UserStatus->cur_chara = (s8) g_party_hooks.due;
+            // coop-toanpick (the #308 sweep: P1_CHARA=1 with player 2 Toan on dun1-f1 crashed both copies at the load): the game's player
+            // was made the member at once, under the body the floor loaded (retail's Toan): the floor's opening then loaded the member's
+            // own stairs motion (Wise Owl Forest, dun/d02/stair_mos/c04d02s) into Toan's frames, and its vertex keys found none (a null
+            // visual read in MotionProc). No real start does that: the lobby's pick (CoopPartyLobbyPicks) and a trade are his member
+            // record alone, retail's Toan plays the opening (stood in for by the member, coop-notoan) and his member comes back, model
+            // and all, at the floor's first tick of play (MemberRestoreTick). The hook now starts him so. DC_COOP_MUTATE=p1chara_early
+            // (twin): the member made the game's player at once, as before.
+            if (Mutated("p1chara_early")) {
+                UserStatus->cur_chara = (s8) g_party_hooks.due;
+            }
             // coop-statefix: his member with it, as the lobby's pick seeds it (CoopPartyLobbyPicks): the jump seeded the save's
             // Toan, and her bump off this member then found Toan held and was refused (dun0-f1-xiao came out Toan and Xiao).
             MemberSeed(g_party_hooks.due);
@@ -257,6 +266,10 @@ static void PartyHooksTick() {
     int &calm = g_party_hooks.calm; // (coop-gaprejoin: carried with the hooks' progress)
 
     calm = g_party_hooks.due >= 0 && BtEventMode == 0 ? calm + 1 : 0;
+    if (g_party_hooks.due >= 0 && UserStatus->cur_chara == g_party_hooks.due && !Mutated("p1chara_early")) {
+        g_party_hooks.due = -1; // (coop-toanpick: the floor's restore made him his member, model and all)
+        calm = 0;
+    }
     if (g_party_hooks.due >= 0 && calm > 60) {
         PromptChangePlayer(g_party_hooks.due); // (the test hook's member, as the party menu's change: model and all)
         g_party_hooks.due = -1;

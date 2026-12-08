@@ -8909,6 +8909,17 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
         Log("the merge held: the link went down by the other player's own leaving");
     } else if (g_state.merge_pending && !up && !Mutated("no_rejoin_apart")) {
         TownApartInPlace("the merge did not hold");
+        // rolesslice (the transitions audit's P10): the merge's role change stays made (her floor merge's sender: her member the partner,
+        // player 1's the game's player; a taker: the state set's), and apart again her lone copy played on as player 1's member, hers a
+        // hidden partner. As a drop's (DropApart): this copy's own body, where it stands, is its game's player again at the next tick of play.
+        // DC_WORLDS_MUTATE=unheld_keeps_roles (twin): left as the merge made it, as before.
+        if (mode == GAME_MODE_DUNGEON && JoinerSide() && coop::ResidentPlayer() != Self() && !Mutated("unheld_keeps_roles")) {
+            coop::BesideRunsEnd();
+            StayNoteBody();
+            g_become_due = true;
+            g_state.become_stood = true;
+            Log("the merge did not hold: this copy's own body is its game's player again where it stands");
+        }
         g_state.merge_pending = false;
         g_state.apart = true;
         FollowApart(); // coop-dungeonp2
@@ -11713,6 +11724,13 @@ static void StayOnFloorNow(int chara, const float *at, bool placed) {
 
     if (placed && chara != UserStatus->cur_chara && !Mutated("no_become")) {
         placed = BecomeMember(chara, "staying");
+        // rolesslice (the transitions audit's P2): her body is this copy's game's player from here (the stay, her menu's close, the
+        // drop's): its chest or Atla under way goes on as the game's player's, as at the floor merge's swap. Left booked by her body's
+        // slot, apart no copy's engine ran it (OpenerHere: the game's player's entry alone): she stayed stuck in it.
+        // DC_COOP_MUTATE=present_roles_kept (twin): left there, as before. (Every caller holds her own body's scope.)
+        if (placed) {
+            coop::PresentRolesSwap(coop::BodyPlayerNo());
+        }
     }
 
     if (placed && CharaFrame != nullptr) {

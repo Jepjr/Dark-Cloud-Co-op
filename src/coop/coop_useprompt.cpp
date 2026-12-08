@@ -449,7 +449,8 @@ void Harm(Then then) {
 
     // (R3 S4: the user's own member: the game's player by the game's rule, any other player by its body's; it was player 2 alone, so a
     // player 3-6's trap ailed the game's player. DC_COOP_MUTATE=interact_partner_slot (twin): player 2 alone, as before.)
-    if (Mutated("interact_partner_slot") ? g_who == 2 : g_who != ResidentPlayer()) {
+    // (rolesslice: g_who is the prompt's entry: entry 1 the game's player's, whoever it is; by number a leader's own trap ailed player 1's)
+    if (Mutated("interact_partner_slot") ? g_who == 2 : coop::RoleEntryPlayer(g_who) != ResidentPlayer()) {
         PartnerSetAilment(g_who, ailment);
     } else {
         BtSetStatusErr(ailment);
@@ -685,7 +686,7 @@ PromptOwn &OwnPrompt(int player) {
 
 // The cursor a prompt shows on this copy: its player's own hand there, linked together.
 int ShownCursor(int player, const Prompt &p) {
-    return PromptLocal() && player == coop::LinkPlayer().n() ? OwnPrompt(player).cursor : p.cursor;
+    return PromptLocal() && coop::RoleEntryPlayer(player) == coop::LinkPlayer().n() ? OwnPrompt(player).cursor : p.cursor; // (rolesslice: entry 1 the game's player's)
 }
 
 void PromptSend(int player, int act, int row) {
@@ -700,7 +701,11 @@ void PromptSend(int player, int act, int row) {
     std::fprintf(stderr, "coop: player %d's prompt: its press %d (row %d) on its own copy at link tick %lld: sent\n", player, act, row, (long long) NetplayLinkTick());
 }
 
-void ApplyPromptCmd(int player, const NetCommand &command, std::int64_t tick) {
+void ApplyPromptCmd(int sender, const NetCommand &command, std::int64_t tick) {
+    // rolesslice (G4): its sender's own entry: the game's player's prompt is entry 1's (recipe 0043's OpenChestPrompt(1)), whoever plays it
+    // (a host-less group's leader, a story's taker); its press came as that player's and went to its own entry, empty: ignored.
+    const int player = coop::PlayerRoleEntry(sender);
+
     if (player < 1 || player > (int) std::size(g_prompts)) {
         return;
     }
@@ -1166,7 +1171,9 @@ bool StepUsePrompt(int player, const InputPadState &pad) {
         act = Cur().due;
         row = Cur().due_row;
         Cur().due = 0;
-        if (act == kActNone && (player != coop::LinkPlayer().n() || OwnPrompt(player).sent)) {
+        // rolesslice (G4): this copy's own player's prompt, by its entry: entry 1 is the game's player's, whatever its number (it was player
+        // 1's by number: a host-less group's leader's clown chest took no press on any copy, stuck). DC_COOP_MUTATE=role_entry_one (twin).
+        if (act == kActNone && (coop::RoleEntryPlayer(player) != coop::LinkPlayer().n() || OwnPrompt(player).sent)) {
             pressed = 0;
         }
     }

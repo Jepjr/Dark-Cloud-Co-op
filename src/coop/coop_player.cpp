@@ -51,6 +51,19 @@ int ResidentPlayer() {
     return game + 1;
 }
 
+int RoleEntryPlayer(int entry) {
+    const int resident = ResidentPlayer();
+
+    if (resident <= 1 || resident > kMaxPlayers || Mutated("role_entry_one")) {
+        return entry;
+    }
+    return entry == 1 ? resident : entry == resident ? 1 : entry;
+}
+
+int PlayerRoleEntry(int player) {
+    return RoleEntryPlayer(player); // (the trade is its own inverse)
+}
+
 PlayerOwn &ResidentOwn() {
     const int resident = ResidentPlayer();
 

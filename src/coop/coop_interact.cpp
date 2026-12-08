@@ -2753,6 +2753,44 @@ void PartnerPresentEnd(int kind, bool posed) {
     EndOpeningGlow(); // (coop-six6: its own body's glow)
 }
 
+// rolesslice (the transitions audit's P2): a body's presentation state ended in its record alone, where the record is no body any more (a copy
+// apart whose player is the game's: a drop's or a waited stay's member change; its member is the game's player's, posed as the resident):
+// nothing of it is posed or drawn, its record is not read as a body (the scope lint's "resident's body read in its own scope").
+static void PartnerPresentForgetDraw(int slot);
+void PartnerPresentForget(int slot) {
+    if (slot < 0 || slot >= kMaxPlayers) {
+        return;
+    }
+    Partner &record = g_bodies[slot];
+
+    record.busy = 0;
+    record.open_tick = -1;
+    record.open_hold = false;
+    record.open_message = -1;
+    g_atla_poses[slot].pose = false;
+    g_atla_poses[slot].slide = 0;
+    g_atla_poses[slot].carry_on = false;
+    PartnerPresentForgetDraw(slot);
+    std::fprintf(stderr, "coop: player %d's record ends its presentation pose (no body: its player is the game's)\n", slot + 1);
+}
+
+// (its draw: this copy's own glow, item and Atla effect of that record)
+static void PartnerPresentForgetDraw(int slot) {
+    g_chest_glows[slot].playing = -1;
+    if (g_fx != nullptr) {
+        if (g_fx->item_owner == slot) {
+            g_fx->item_owner = -1;
+        }
+        if (g_chest_items[slot].item != nullptr) {
+            g_chest_items[slot].item = nullptr;
+            g_chest_glows[slot].item_drawn = 0.0f;
+            TexManager.DeleteTextureBlock(ItemBlockOf(slot));
+            TexManager.CleanUpTextureList();
+        }
+    }
+    OthersAtlaFxEnd(slot + 1); // (draw only)
+}
+
 // coop-openpos (Jep's 2026-10-28 playtest: her chest opening "starts too far away from the chest"): where her character goes
 // for the tick's step and draw (CoopStep's partner->SetPosition, which sets the frame and shadow too): her place, but on the box
 // while she opens a chest, as PoseBusy puts the frame. That step put the frame back on her place, 10 in front, every tick, so

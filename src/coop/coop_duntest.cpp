@@ -1286,7 +1286,7 @@ void Descend(int floor) {
                 float spot[4];
 
                 NowDngMap->boxes[e.index].kind = TREASURE_BOX_LARGE;
-                NowDngMap->boxes[e.index].trap_no = 0;
+                NowDngMap->boxes[e.index].trap_no = TestEnvInt("DC_COOP_DUNTEST_CHEST_TRAP", 0); // (rolesslice: 5, a clown's)
                 ChestSpot(e, true, spot);
                 PutAt(by, spot);
                 {

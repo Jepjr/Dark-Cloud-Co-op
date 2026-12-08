@@ -1584,7 +1584,11 @@ static void PoseAsBody(Present &p, PlayerNum to) {
 
 // (the game's player's body in a presentation, as PresentStartFor and StartAtla set it at a press; the hold's frame by StepWorld's rule)
 static void PoseAsResident(Present &p, PlayerNum body) {
-    {
+    const bool as_body = Mutated("present_record_as_body"); // (twin: read as a body, as before)
+
+    if (!as_body && body.slot() == ResidentPlayer() - 1) { // rolesslice (P2): apart, its player the game's: its record is no body any more
+        PartnerPresentForget(body.slot());
+    } else {
         BodyScope was(body.slot()); // (the body it played on until now: its opening's pose and glow end)
 
         PartnerPresentEnd(p.kind, p.posed != 0);

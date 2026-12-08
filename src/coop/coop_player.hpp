@@ -26,6 +26,12 @@ int ResidentPlayer();
 // a Toan story scene for it (CoopWorldsStoryTaker): then the game's player before it; the taker's own slot holds that player's member as a
 // body meanwhile (StoryTakeToan's swap), stepped and drawn as one.
 int ResidentSlotPlayer();
+// rolesslice (the transitions audit's G4): a per-player table booked by role (recipe 0043's, the use prompt's: entry 1 the game's player,
+// any other entry its body's slot) read beside a real player's number (the link's, a command's sender). Entry 1 is the game's player
+// (ResidentPlayer), whoever it is; that player's own entry then holds player 1's member (the role swap traded the two); every other entry
+// its own number. Off a floor (no game's player), each its own. DC_COOP_MUTATE=role_entry_one (twin): entry 1 player 1's, as before.
+int RoleEntryPlayer(int entry);
+int PlayerRoleEntry(int player);
 
 // R3 S1 (r3-design.md 0R, B1/R class): the resident's own record (g_own[ResidentPlayer() - 1]; with nobody resident, player 1's
 // slot): where the fields about "the player" live that the default scope had filed in the partner slot (the game camera's widening

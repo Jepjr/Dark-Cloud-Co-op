@@ -305,6 +305,7 @@ void OthersResidentChestEnd(int opener);
 void DrawOthersResidentChest();
 bool PartnerPresentStep(int kind, int ticks, bool others); // true on the tick she holds the item up
 void PartnerPresentEnd(int kind, bool posed);
+void PartnerPresentForget(int slot); // rolesslice: a record that is no body any more
 bool StepBusy(const InputPadState &pad);
 void PoseBusy();
 void PartnerFramePlace(float *at); // coop-openpos
