@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "coop/coop.hpp"
+#include "coop/coop_camera.hpp" // coop-desynce: the twin's entrance_probe_in_set
 #include "coop/coop_fullmenu.hpp" // coop-offthread: the twin's menu_in_set
 #include "coop/coop_opener.hpp" // coop-opt7: PresentSetScope
 #include "platform/arena.hpp"
@@ -175,6 +176,22 @@ bool ReadGlobals(std::vector<Region> &out) {
                     auto *start = static_cast<unsigned char *>(at);
 
                     into->push_back({kPs2, reinterpret_cast<std::uintptr_t>(start) - ImageBase(), start, size, std::string("look")});
+                },
+                &add);
+        }
+        // coop-desynce: DC_SNAPSHOT_MUTATE=entrance_probe_in_set (twin): the entrance table's test probe (coop_camera.cpp), a lazily read
+        // switch now this copy's own, put back in the set without its "read" flag, as its function statics were before.
+        if (Mutated("entrance_probe_in_set")) {
+            struct Add {
+                std::vector<Region> *list;
+            } add{&fresh};
+
+            coop::EntranceProbeRegionsAll(
+                [](void *at, std::size_t size, void *context) {
+                    auto *into = static_cast<Add *>(context)->list;
+                    auto *start = static_cast<unsigned char *>(at);
+
+                    into->push_back({kPort, reinterpret_cast<std::uintptr_t>(start) - ImageBase(), start, size, std::string("entrance probe")});
                 },
                 &add);
         }

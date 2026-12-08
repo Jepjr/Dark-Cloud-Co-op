@@ -890,27 +890,70 @@ const EntranceSpot kEntranceSpots[6][2] = {
     {{14.0f, 0.0f, 0.0f, false}, {-14.0f, 0.0f, 0.0f, false}},
 };
 
+// coop-desynce (#310/#311's desync E, a v0.3 playtest over a NAT code: a late walker's walk-in began in the lead's very steps on one copy and
+// 7 to his right on the other, OUT OF SYNC 60 ticks into it): the probe was this function's lazily made static, and the state set takes
+// every function static of this file (snapshot-allow.txt, locals:*coop_camera.cpp*) but not its guard. A copy that had read the table once
+// took the sender's never-made probe (map 0, its spot all zeros) and kept its own "made": Divine Beast Cave's walker 2 in the lead's steps on
+// that copy alone, at every walk-in till the game closed. The probe is this copy's own switch: out of the state set (snapregions.py now
+// refuses any lazily made static carried without its guard). DC_SNAPSHOT_MUTATE=entrance_probe_in_set (twin): back in the set, as before.
+EntranceSpot g_entrance_probe;
+COOP_LOCAL(g_entrance_probe, "a test probe's spot (DC_COOP_TEST_ENTRANCE_SPOT): this copy's own switch");
+int g_entrance_probe_map = 0; // (read at the first use: -1 none)
+COOP_LOCAL(g_entrance_probe_map, "a test probe's map (DC_COOP_TEST_ENTRANCE_SPOT): this copy's own switch");
+bool g_entrance_probe_read = false;
+COOP_LOCAL(g_entrance_probe_read, "whether this copy has read its test probe's switch");
+
+void EntranceProbeRegionsAll(void (*each)(void *at, std::size_t size, void *context), void *context) {
+    each(&g_entrance_probe, sizeof g_entrance_probe, context);
+    each(&g_entrance_probe_map, sizeof g_entrance_probe_map, context);
+}
+
+// coop-desynce test hook (DC_COOP_TEST_ENTRANCE_TABLE_FORGET=a|b: copy A's, the host's, or copy B's, the joiner's): as that copy first goes
+// apart after being linked, it forgets its read of the entrance table (its probe never made, as a game that never read it: the reporter's
+// friend's copy, which never had a floor opening with a partner beside it), while the other copy keeps its read from the floor's opening.
+void EntranceTableForgetForTest() {
+    static const bool         a = TestEnvIs("DC_COOP_TEST_ENTRANCE_TABLE_FORGET", "a"), b = TestEnvIs("DC_COOP_TEST_ENTRANCE_TABLE_FORGET", "b");
+    COOP_LOCAL_FN(test) static bool linked = false;
+    COOP_LOCAL_FN(test) static bool done = false;
+
+    if (done || !(a || b)) {
+        return;
+    }
+    if (!CoopWorldsApart()) {
+        linked = linked || NetplayHasPlayer();
+        return;
+    }
+    if (!linked || b != TestJoinerCopy()) {
+        return;
+    }
+    done = true;
+    g_entrance_probe = EntranceSpot{};
+    g_entrance_probe_map = 0;
+    g_entrance_probe_read = false;
+    std::fprintf(stderr, "coop: test: copy %s forgot its read of the entrance table, apart at link tick %lld\n", b ? "B" : "A", (long long) NetplayLinkTick());
+}
+
 const EntranceSpot *EntranceSpotFor(int map, int walker) {
-    static EntranceSpot probe;
-    static int          probe_map = [] {
+    if (!g_entrance_probe_read) {
         const char *spec = TestEnv("DC_COOP_TEST_ENTRANCE_SPOT");
         int         m = -1;
+        int         own = 0;
 
-        int own = 0;
-
-        if (spec != nullptr && std::sscanf(spec, "%d:%f:%f:%f:%d", &m, &probe.right, &probe.along, &probe.turn, &own) >= 4) {
-            probe.own = own != 0;
-            probe.turn *= PI / 180.0f;
-            return m;
+        g_entrance_probe_read = true;
+        g_entrance_probe_map = -1;
+        if (spec != nullptr && std::sscanf(spec, "%d:%f:%f:%f:%d", &m, &g_entrance_probe.right, &g_entrance_probe.along, &g_entrance_probe.turn, &own) >= 4) {
+            g_entrance_probe.own = own != 0;
+            g_entrance_probe.turn *= PI / 180.0f;
+            g_entrance_probe_map = m;
         }
-        return -1;
-    }();
-
+        std::fprintf(stderr, "coop: entrance table: first read on this copy at link tick %lld (map %d walker %d; its probe's map %d)\n",
+                     (long long) NetplayLinkTick(), map, walker, g_entrance_probe_map);
+    }
     if (map < 0 || map > 5 || walker < 2 || walker > 3) {
         return nullptr;
     }
-    if (map == probe_map && walker == 2) { // sixlint: a test probe's walker
-        return &probe;
+    if (map == g_entrance_probe_map && walker == 2) { // sixlint: a test probe's walker
+        return &g_entrance_probe;
     }
 
     const EntranceSpot *spot = &kEntranceSpots[map][walker - 2];

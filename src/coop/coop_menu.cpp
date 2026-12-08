@@ -220,7 +220,7 @@ WEAPON_HAVE *EquippedOf(int player) {
 bool ReloadPlayerWeapon(int chara) {
     static const int kFirst[6] = {ITEM_WEAPON_DAGGER_BROKEN,     ITEM_WEAPON_WOODENSLINGSHOT_BROKEN, ITEM_WEAPON_MALLET_BROKEN,
                                   ITEM_WEAPON_GOLD_RING_BROKEN, ITEM_WEAPON_FIGHTING_STICK_BROKEN,  ITEM_WEAPON_MACHINE_GUN_BROKEN};
-    static std::vector<unsigned int> packs[3];
+    COOP_LOCAL_FN(cache) static std::vector<unsigned int> packs[3];
     int kinds[3] = {0, 1, Status()->chara_weapons[chara][Status()->equipped_weapon_slot[chara]].item_no - kFirst[chara]};
 
     for (int i = 0; i < 3; i++) {
@@ -252,7 +252,7 @@ bool ReloadPlayerWeapon(int chara) {
     } else {
         const int                        slot = Status()->equipped_weapon_slot[chara];
         BT_SHOT_EFFECT                  *effect = Get_Main_EffectPtr(chara, Status()->chara_weapons[chara][slot].best_elem);
-        static std::vector<unsigned int> effect_pack;
+        COOP_LOCAL_FN(cache) static std::vector<unsigned int> effect_pack;
         char                             path[128];
         int                              size = 0;
 

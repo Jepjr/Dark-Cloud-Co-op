@@ -52,6 +52,10 @@
 # two-copy join resets them with the session anyway). Not the module's draw flags or its one-time guards.
 locals:*coop_menu.cpp*
 !guard_variable_for_*
+# coop-desynce (12-07): player 1's weapon reload's pack buffers (std::vectors: this process's heap, made at its first reload) went in
+# without their guard: a taker that had reloaded kept the sender's heap pointers. Each copy's own buffers.
+!*ReloadPlayerWeapon(*)::packs
+!*ReloadPlayerWeapon(*)::effect_pack
 # coop-six6 (C3, 11-23: a player taken back into its group on a floor, x3 runs in 4 OUT OF SYNC at the joiner's first compares): whom
 # each monster goes after (coop_target.cpp), held till another is nearer by a margin, is lockstep state: outside the set, the joiner kept
 # its own stale table and a monster turned to player 3 on its copy alone at the first tick player 3 could be gone after. And the
@@ -742,6 +746,7 @@ locals:*coop_eventslots.cpp*
 !*CameraScrambleTick(*)::*     # (coop-wave3: the camera scramble test hook, coop_camera.cpp: its switch and count)
 !*CameraTurnTrace(*)::*       # (coop-wave3: the camera turn test hook, coop_camera.cpp)
 !*SteerViewTrace(*)::*        # (coop-p2rot90: the steer/view test hook, coop_camera.cpp)
+!*EntranceTableForgetForTest()::* # (coop-desynce: the entrance table test hook, coop_camera.cpp: its switches and progress)
 !*FishTrace(*)::on
 !*PondTrace(*)::on
 !*CatchDrawnSay(*)::on

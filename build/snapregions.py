@@ -225,12 +225,15 @@ def main():
         with open(baseline_path, 'r') as f:
             baseline = {l.split('#', 1)[0].strip() for l in f} - {''}
     seen, by_allow, unclassified = set(), set(), set()
+    guards = set()   # coop-desynce: every function static of the game's and the port's code made at its first use (its guard variable's label)
 
     ps2, port = [], []
     for out_section, obj, in_section, rva, size, symbols in sections:
         norm = obj.replace('\\', '/')
         label = plain.get(symbols[0], symbols[0]) if symbols else in_section
         label = re.sub(r'\s+', '_', label)
+        if label.startswith('guard_variable_for_') and ('/dc_ps2.dir/' in norm or '/dc_port.dir/' in norm):
+            guards.add(label[len('guard_variable_for_'):])
         def hit(rule):
             if rule['kind'] in ('obj', 'locals'):   # (locals: that object's function-local statics alone)
                 if rule['kind'] == 'locals' and ')::' not in label.replace('(anonymous_namespace)', ''):
@@ -333,9 +336,17 @@ def main():
     heap = [label for _, _, label in ps2 if re.sub(r'_\(\.\d+\)$', '', label) in owners and not re.search(r'Camera(__\d+)?$', label)]
     for label in heap:
         print(f'  REFUSED: {label} owns heap memory (an exit-time destructor): take it out with "!ps2:" in the allow list')
+    # coop-desynce (12-07, #311's desync E): a function static made at its first use (a guard variable beside it) carried as bytes without its
+    # guard: a taker that had made it kept its own "made" and took the sender's value, maybe never made (EntranceSpotFor's probe: zeros, a
+    # walker in the lead's steps on one copy). Carry both (the game's own statics are) or neither: take it out with "!" in the allow list.
+    carried = {label for _, _, label in ps2 + port}
+    unguarded = sorted(label for label in carried if label in guards and f'guard_variable_for_{label}' not in carried)
+    for label in unguarded:
+        print(f'  REFUSED: {label} is made at its first use and carried without its guard variable: take it out with "!" in the allow list, '
+              f'or make it a namespace-scope static with its class')
     print(f'snapregions: ps2 {len(ps2)} globals {sum(e[1] for e in ps2)} bytes, port {len(port)} globals {sum(e[1] for e in port)} bytes, '
           f'{len(unmatched)} allow patterns matched nothing, {len(switches)} test switches in the set, to {out_path}')
-    return 2 if switches or lost or refused or heap else 0
+    return 2 if switches or lost or refused or heap or unguarded else 0
 
 
 if __name__ == '__main__':

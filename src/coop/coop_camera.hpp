@@ -3,6 +3,7 @@
 #include "coop/game_ns.hpp"
 #include "coop/player_no.hpp"
 
+#include <cstddef>
 #include <cstdint>
 
 // The shared couch co-op camera's helpers, and the partner's own camera while linked copies keep one
@@ -78,6 +79,9 @@ struct EntranceSpot {
     float way_right; // own: the walk's offset to his right along his way (0: in his steps)
 };
 const EntranceSpot *EntranceSpotFor(int map, int walker);
+// coop-desynce: the test probe's two statics, this copy's own (the entrance_probe_in_set twin puts them back in the state set, snapshot_state.cpp).
+void EntranceProbeRegionsAll(void (*each)(void *at, std::size_t size, void *context), void *context);
+void EntranceTableForgetForTest(); // coop-desynce test hook (DC_COOP_TEST_ENTRANCE_TABLE_FORGET=a|b), at CoopStep's start
 // coop-entrance2: the per-character entrance rules (coop_camera.cpp, at kEntranceDelayStep): a character's delay in ticks for
 // players arriving together (EntranceTogether: this floor's opening began with the partner beside the lead), Moon Sea's pad
 // spots and beams (MoonEntrance, MoonSpot; the retail beam's clock and its reveal tick, -1 none), the walkers' own characters,

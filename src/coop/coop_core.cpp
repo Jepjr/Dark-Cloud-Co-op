@@ -3369,6 +3369,7 @@ void CoopStep(bool playing) {
     // once-a-tick reads below), never in no scope (slot 1, player 2's, whoever played). Every body steps in its own scope inside it
     // (StepJoinerBodies). (coop-onepath S2: it was the pair partner's, NetplayPairPartner.)
     BodyScope beside(StepBesideSlot()); // (R3 S11: his walker of her walk-in his own)
+    EntranceTableForgetForTest();      // (coop-desynce test hook)
     // coop-fpsound test hooks. DC_COOP_TEST_FP_TRACE=1: every 10 link ticks, player 1's view, down, lock, motion, heading and place,
     // player 2's place and swing, and whether her step runs (playing). DC_COOP_TEST_FP_FREEZE_AT=N[,N...]: player 1 frozen (his
     // AILMENT_FREEZE, 300 ticks, as a freezing item's) at each link tick N, every copy alike.
