@@ -20904,7 +20904,7 @@ bool CoopWorldsFloorBecomePartner() {
     if (!FloorRolesSwap(her, member, at, rotation[1], toan, yaw, in_scene, "her floor merge", known ? "" : " (his place not heard: beside her)")) {
         return false;
     }
-    coop::UsePromptToPartner(); // coop-clownchest: a prompt she opened apart goes on as hers (player 2's)
+    coop::UsePromptToPartner(coop::BodyPlayerNo()); // coop-clownchest: a prompt she opened apart goes on as hers (rolesslice: her own player's)
     g_merge_state_in = true; // her copy's player is player 1's from here (and hers the partner)
     return true;
 }

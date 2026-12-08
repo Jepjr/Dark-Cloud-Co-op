@@ -1299,21 +1299,28 @@ void UsePromptEndForLeaver(int player) {
 // resync left the floor and her pick was never given. The prompts are in the state set now (build\snapshot-allow.txt) and her
 // prompt moves to player 2's slot here, before the set is taken. DC_COOP_MUTATE=useprompt_slot_kept (twin): left in player 1's
 // slot, as before.
-void UsePromptToPartner() {
-    if (g_prompts[0].kind == Kind::None || Mutated("useprompt_slot_kept")) {
+// rolesslice (the transitions audit's G3): to her own player's entry, the stayer's whose body she becomes (players 2-6); it went to player 2's
+// by number: a player 3 staying had her prompt answered by player 2's Cross and never by hers. DC_COOP_MUTATE=useprompt_to_two (twin): player 2's.
+void UsePromptToPartner(coop::PlayerNum to) {
+    const int her = Mutated("useprompt_to_two") ? 1 : to.slot();
+
+    if (g_prompts[0].kind == Kind::None || her < 1 || her >= (int) std::size(g_prompts) || Mutated("useprompt_slot_kept")) {
         return;
     }
 
-    g_prompts[1] = g_prompts[0];
+    g_prompts[her] = g_prompts[0];
     g_prompts[0] = Prompt{};
-    g_held_after[1] = g_held_after[0];
+    g_held_after[her] = g_held_after[0];
     g_held_after[0] = 0;
-    g_note_held_after[1] = g_note_held_after[0];
+    g_note_held_after[her] = g_note_held_after[0];
     g_note_held_after[0] = 0;
-    g_drawn[1] = g_drawn[0];
+    g_drawn[her] = g_drawn[0];
     g_drawn[0] = 0;
-    g_who = 2;
-    Log("goes on as player 2's (her floor merge: her member becomes the partner)");
+    g_who = her + 1;
+    char line[120];
+
+    std::snprintf(line, sizeof line, "goes on as player %d's (her floor merge: her member becomes the partner)", her + 1);
+    Log(line);
 }
 
 // coop-clownchest: DC_COOP_MUTATE=useprompt_not_carried (twin): a state set's apply leaves this copy's own prompts, as when they

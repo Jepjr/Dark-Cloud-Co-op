@@ -214,8 +214,8 @@ void UsePromptResetForSession(int slot_alone = -1); // (slot_alone: that player'
 // it closes, a gate's waiting question with it (the vote that ended in this split is over).
 void UsePromptEndForLeaver(int player);
 // coop-clownchest: her copy's roles swap at her floor merge (CoopWorldsFloorBecomePartner): the prompt she opened apart, as her
-// copy's game player (player 1's slot there), goes on as player 2's. Said on stderr when one moves.
-void UsePromptToPartner();
+// copy's game player (player 1's slot there), goes on as the player's whose member she becomes (to). Said on stderr when one moves.
+void UsePromptToPartner(coop::PlayerNum to); // rolesslice (G3): her own player's entry
 // (its twin's hooks around a state set's apply: DC_COOP_MUTATE=useprompt_not_carried keeps this copy's own prompts)
 void UsePromptApplyBefore();
 void UsePromptApplyAfter();

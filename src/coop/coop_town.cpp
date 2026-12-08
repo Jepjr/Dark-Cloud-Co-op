@@ -5710,6 +5710,22 @@ int HerTownEventAt(const void *program) {
 void FeedRoomEventPad() {
     InputPadState now{};
 
+    // rolesslice (the transitions audit's P11): its player gone from the game (a quit, a drop, a crash: the members' word, on every copy on one
+    // tick), the live event it left (the town's one script engine: a board's question, a talk's event) backs out as its player would, by
+    // its Circle (4 ticks of every 30, the link's tick: alike on every copy), so retail's own script ends it and its end frees the engine.
+    // Kept (TownForget keeps a live talker's record for the engine to end), it waited on a pad nobody holds: nobody else read the board or
+    // ran an event there till a zone load. DC_COOP_MUTATE=gone_live_kept (twin): nobody's pad, as before.
+    if (g_room_event.player > 0 && g_room_event.player <= coop::kMaxPlayers && !Mutated("gone_live_kept") &&
+        (NetplayGone() & (1u << (g_room_event.player - 1))) != 0) {
+        now.buttons = NetplayLinkTick() % 30 < 4 ? kInputCircle : 0;
+        PadUpdateFrom(g_room_event.pad, now);
+        if (COOP_LOCAL_FN(log) static long long said_for = -1; said_for != g_room_event.tick) {
+            said_for = g_room_event.tick;
+            std::fprintf(stderr, "coop-town: player %d is gone: its live event %d backs out by its Circle (link tick %lld)\n", g_room_event.player,
+                         g_room_event.event, (long long) NetplayLinkTick());
+        }
+        return;
+    }
     if (g_room_event.player > 0 && TalkerPad(g_room_event.player, now)) {
         PadUpdateFrom(g_room_event.pad, now);
         return;
