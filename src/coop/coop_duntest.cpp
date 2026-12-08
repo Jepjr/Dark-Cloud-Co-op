@@ -381,6 +381,30 @@ bool GroundAt(float x, float y, float z, float *ground) {
     return true;
 }
 
+// The spot a player is put by a chest (ApartPiero, the descend's DC_COOP_DUNTEST_CHEST_BY): a plain one's first spot round its point with
+// ground under it, half its reach out (Divine Beast Cave floor 2's first chest stands where its own point has no floor: put there the
+// player fell, the floor's script 5 over and over), then 0.8 of it; on its point otherwise (and for the clown's, as x-clown-apart had it).
+// Its ring's index, -1 on the point.
+static int ChestSpot(const DUNGEON_EVENT &chest, bool plain, float *spot) {
+    spot[0] = chest.pos[0];
+    spot[1] = chest.pos[1];
+    spot[2] = chest.pos[2];
+    spot[3] = 1.0f;
+    for (int k = 0; plain && k < 16; k++) {
+        const float angle = (float) (k % 8) * 0.785398f;
+        const float far = (k < 8 ? 0.5f : 0.8f) * chest.radius;
+        float       ground;
+
+        if (GroundAt(chest.pos[0] + std::cos(angle) * far, chest.pos[1], chest.pos[2] + std::sin(angle) * far, &ground)) {
+            spot[0] = chest.pos[0] + std::cos(angle) * far;
+            spot[1] = ground;
+            spot[2] = chest.pos[2] + std::sin(angle) * far;
+            return k;
+        }
+    }
+    return -1;
+}
+
 // Puts the user on the slot: the first spot round its point with ground under it from which the searches find it.
 void SlotSpot(CDungeonEventData *slot) {
     g_test.target = slot;
@@ -1251,6 +1275,36 @@ void Descend(int floor) {
         return;
     }
     put_once = true;
+    // coop-chestarrive (#308, the role swap the other way): DC_COOP_DUNTEST_CHEST_BY=P: on every copy, as the user is put on the gate, player P
+    // (any of 2-6, a body of the table) is put by the floor's first closed chest, made a plain large one, for its own Crosses to open: the
+    // gate's split then makes P the host-less group's game's player mid-presentation.
+    if (static const int by = TestEnvInt("DC_COOP_DUNTEST_CHEST_BY", 0); by >= 2 && by <= (int) kMaxPlayers) {
+        for (int i = 0; i < 48; i++) {
+            const DUNGEON_EVENT &e = NowDngMap->events[i];
+
+            if (e.kind == DNG_EVENT_TREASURE_BOX && NowDngMap->boxes[e.index].closed != 0) {
+                float spot[4];
+
+                NowDngMap->boxes[e.index].kind = TREASURE_BOX_LARGE;
+                NowDngMap->boxes[e.index].trap_no = 0;
+                ChestSpot(e, true, spot);
+                PutAt(by, spot);
+                {
+                    BodyScope body(PlayerSlot(by)); // (facing the chest, as a player walks up to it)
+                    const float yaw = std::atan2(e.pos[0] - spot[0], e.pos[2] - spot[2]);
+
+                    if (CurBody().chara != nullptr) {
+                        CurBody().chara->frame->SetRotation(0.0f, yaw, 0.0f);
+                        CurBody().heading[0] = std::sin(yaw);
+                        CurBody().heading[1] = 0.0f;
+                        CurBody().heading[2] = std::cos(yaw);
+                    }
+                }
+                std::fprintf(stderr, "duntest: descend: player %d put by large chest event %d (box %d), floor %d\n", by, i, e.index, (int) UserStatus->cur_floor);
+                break;
+            }
+        }
+    }
     PutAt(g_test.who, out->pos);
     CoopWorldsTestGameFlags(); // coop-dunload: DC_WORLDS_TEST_GAME_FLAG, as a test's warp sets it (this tick is shared)
     std::fprintf(stderr, "duntest: descend: floor %d gate open, p%d put on %s (other %.0f away)\n", (int) UserStatus->cur_floor, g_test.who, out->event->name,
@@ -1469,26 +1523,13 @@ void ApartPiero(int floor, std::int64_t tick) {
         if (item > 0) {
             box.item_no = (decltype(box.item_no)) item;
         }
-        // (a plain chest: the first spot round its point with ground under it, half its reach out (Divine Beast Cave floor 2's first
-        // chest stands where its own point has no floor: put there the player fell, the floor's script 5 over and over); the
-        // clown's on its point, as x-clown-apart had it)
         const DUNGEON_EVENT &chest = NowDngMap->events[event];
-        float                spot[4] = {chest.pos[0], chest.pos[1], chest.pos[2], 1.0f};
-        int                  ring = -1;
+        float                spot[4];
+        const int            ring = ChestSpot(chest, trap == 0, spot);
 
-        for (int k = 0; trap == 0 && k < 16 && ring < 0; k++) {
-            const float angle = (float) (k % 8) * 0.785398f;
-            const float far = (k < 8 ? 0.5f : 0.8f) * chest.radius;
-            float       ground;
-
-            if (GroundAt(chest.pos[0] + std::cos(angle) * far, chest.pos[1], chest.pos[2] + std::sin(angle) * far, &ground)) {
-                spot[0] = chest.pos[0] + std::cos(angle) * far;
-                spot[1] = ground;
-                spot[2] = chest.pos[2] + std::sin(angle) * far;
-                ring = k;
-            }
-        }
-        PutAt(1, spot);
+        // (coop-chestarrive: the game's player, as ApartAtla's: player 1's slot put nobody on a copy apart whose game's player is
+        // player 2's own)
+        PutAt(ResidentPlayer(), spot);
         std::fprintf(stderr, "duntest: apart piero: put player %d on %s chest event %d (box %d), floor %d, item %d (spot %d, reach %.0f)\n", coop::OwnPlayer().n(),
                      trap == 5 ? "clown" : trap == 0 ? "large" : "trapped", event, index, (int) UserStatus->cur_floor, (int) box.item_no, ring,
                      chest.radius);

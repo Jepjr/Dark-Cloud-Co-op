@@ -154,5 +154,8 @@ void          PresentResetForSession();
 void          PresentPlayerGone(int player, const char *why);
 // coop-atlaleave: a floor's mode end: every presentation on it ends with it, the engine stops (none left to step on the next floor).
 void          PresentFloorEnded();
+// coop-chestarrive (#308): the floor merge's role swap made the game's player's member player `to`'s body: the game's player's presentation
+// goes on as player to's (coop_opener.cpp).
+void          PresentRolesSwap(PlayerNum to);
 
 } // namespace coop

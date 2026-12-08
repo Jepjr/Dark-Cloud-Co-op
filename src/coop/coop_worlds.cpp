@@ -20571,6 +20571,7 @@ static bool FloorRolesSwap(int her, int member, sceVu0FVECTOR at, float her_yaw,
     sceVu0CopyVector(CharaMain.pos, toan);
     CharaFrame->SetPosition(toan);
     CharaFrame->SetRotation(0.0f, yaw, 0.0f);
+    coop::PresentRolesSwap(coop::BodyPlayerNo()); // coop-chestarrive (#308): her chest or Atla goes on as her player's, her body's
     std::fprintf(stderr, "worlds: %s: her member %d is the partner at (%.0f %.0f %.0f), player 1's %d at (%.0f %.0f %.0f)%s%s\n", why, her, at[0], at[1],
                  at[2], member, toan[0], toan[1], toan[2], note, knocked_out ? "; she was knocked out: she lies down" : "");
     std::fflush(stderr);

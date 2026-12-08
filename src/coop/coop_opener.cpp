@@ -8,6 +8,7 @@
 #include "coop/coop_core.hpp"
 #include "coop/coop_menu.hpp"
 #include "coop/coop_message.hpp"
+#include "coop/coop_player.hpp" // coop-chestarrive: ResidentPlayer (OpenerHere)
 #include "coop/coop_present.hpp"
 #include "coop/netplay.hpp"
 #include "coop/netplay_cmd.hpp"
@@ -115,6 +116,17 @@ struct Present {
 Present g_present[kMaxPlayers];
 COOP_SHARED(g_present);
 
+// coop-chestarrive: the player whose entry of the table it is. The game's player's entry (ActorNumber(0)) is its player's, whatever its
+// number (a host-less group's leader, a Toan story event's holder); it was read as player 1's, so on a copy of such a group no engine ran
+// that player's presentation (OpenerHere), and one renumbered to it at a role swap read the pad of player 1, gone, and never ended
+// (EngineAgreedPad), and its end, sent by its own player, was refused as not player 1's (ApplyEnd). DC_COOP_MUTATE=opener_resident_one
+// (twin): player 1's, as before.
+static int EntryPlayer(int entry) {
+    const int resident = ResidentPlayer();
+
+    return entry == ActorNumber(0) && resident >= 1 && !Mutated("opener_resident_one") ? resident : entry;
+}
+
 // coop-bigchestp2 (Jep's 11-15 playtest: "Opening a big chest as P2 didn't prompt with the chest opening options, it just played
 // the non-cinematic chest opening animation and said that the sword was acquired without actually showing the sword"): whether
 // the opener is this copy's own player, so its engine (retail's presentation: its camera, the item held up, its message and
@@ -127,7 +139,7 @@ bool OpenerHere(int opener) {
     const int local = coop::LinkPlayer().n();
 
     if (local != 0 || Mutated("opener_local_only")) {
-        return local == opener;
+        return local == EntryPlayer(opener);
     }
     return opener == ActorNumber(0);
 }
@@ -361,7 +373,7 @@ void OthersNotice(int player) {
 void ApplyEnd(int sender, const NetCommand &command, std::int64_t tick) {
     const int player = command.b;
 
-    if (player < 1 || player > kMaxPlayers || (NetplayLinkUp() && player != sender)) {
+    if (player < 1 || player > kMaxPlayers || (NetplayLinkUp() && EntryPlayer(player) != sender)) { // (coop-chestarrive: the entry's player's own)
         std::fprintf(stderr, "coop-opener: end for player %d from player %d refused at tick %lld\n", player, sender, (long long) tick);
         return;
     }
@@ -442,7 +454,8 @@ struct WorldKept {
 // His agreed pad is the solo tick's now (NetplayAgreedPad), so a group of one opens as a linked group does.
 // DC_COOP_MUTATE=opener_pad_solo_world (twin): the world's pad alone, as before.
 static bool EngineAgreedPad(int player, InputPadState &out) {
-    return Mutated("opener_pad_solo_world") ? NetplayPlayerPad(coop::PlayerFromWire(player), out) : NetplayAgreedPad(coop::PlayerFromWire(player), out);
+    // (coop-chestarrive: the game's player's entry, its player's pad: EntryPlayer)
+    return Mutated("opener_pad_solo_world") ? NetplayPlayerPad(coop::PlayerFromWire(EntryPlayer(player)), out) : NetplayAgreedPad(coop::PlayerFromWire(EntryPlayer(player)), out);
 }
 
 // coop-bigchestp2: unlinked (apart, a host alone) the copy has no agreed pads (NetplayPlayerPad false: a zero pad, so her
@@ -1540,6 +1553,125 @@ void PresentPlayerGone(int player, const char *why) {
     std::fprintf(stderr, "coop-opener: player %d is gone (%s) with their %s still presenting: ended on this copy at link tick %lld\n", player, why,
                  g_present[player - 1].kind == kPresentAtla ? "Atla" : "chest", (long long) NetplayLinkTick());
     EndWorld(player, NetplayLinkTick());
+}
+
+// coop-chestarrive (GitHub #308: player 2 alone on a floor opened a chest, player 1 came onto the floor as it played: she stayed stuck
+// in it and his camera went to her). The table books the game's player's presentation by the game's-player slot (ActorNumber(0)), the
+// resident's body (CharaMain), and a table body's by its body slot. A role swap (coop_worlds FloorRolesSwap: her floor merge, her scene's
+// end, a host-less group's leader in or out, a Toan story event's holder in or out) trades the game's player's role with one body slot's:
+// the presentations stayed booked by the slots, so each became the other role's player's (her lone chest the arriver's: his copy ran its
+// engine on her box, his view on it, her body posed by nothing; a leader's chest left on a body slot its member no longer has). At the swap,
+// on every copy that swaps: the two entries trade places with the roles, each posed for its new role at the tick it had reached (a table
+// body's chest or Atla, or the game's player's CharaMain), the opener's engine on its own copy going on under its new entry (not started
+// again). Any of players 1-6 either way. DC_COOP_MUTATE=present_roles_kept (twin): left booked by the slots, as before.
+static void PoseAsBody(Present &p, PlayerNum to) {
+    BodyScope body(to.slot()); // (its body slot, BodySlotOf's)
+
+    if (p.kind == kPresentAtla) {
+        float turn = 0.0f;
+
+        PartnerPresentAtla(p.entry, false, &turn);
+        p.turn = turn;
+        p.posed = 1;
+        return;
+    }
+    PartnerPresentChest(p.entry, p.kind == kPresentBig, p.item, p.refusal == 0, false);
+    p.posed = p.refusal == 0 ? 1 : 0;
+    for (int tick = 1; p.refusal == 0 && tick <= p.ticks; tick++) { // (its pose where the presentation had come to: the hold from its tick)
+        PartnerPresentStep(p.kind, tick, false);
+    }
+}
+
+// (the game's player's body in a presentation, as PresentStartFor and StartAtla set it at a press; the hold's frame by StepWorld's rule)
+static void PoseAsResident(Present &p, PlayerNum body) {
+    {
+        BodyScope was(body.slot()); // (the body it played on until now: its opening's pose and glow end)
+
+        PartnerPresentEnd(p.kind, p.posed != 0);
+    }
+    ResetMovePower();
+    iventInfo = DNG_EVENT_NONE;
+    UserStatus->step_disable = 1;
+    BtActStatus.in_presentation = 1;
+    BtActStatus.motion_no = 0;
+    if (p.kind == kPresentAtla) {
+        sceVu0FVECTOR stood;
+        sceVu0FVECTOR ball;
+        const bool    toan = UserStatus->cur_chara == CHARA_TOAN;
+
+        sceVu0CopyVector(stood, CharaMain.pos);
+        sceVu0CopyVector(ball, NowDngMap->atra[p.entry].pos);
+        if ((toan || PlayerAtlaPosed()) && PlayerAtlaPackFits()) {
+            LoadPosePack(PlayerAtlaPack(kAtlaPoseFile));
+        }
+        BtActStatus.shadow_visible = false;
+        CharaMain.SetPosition(ball);
+        CharaMain.SetRotation(0.0f, 0.0f, 0.0f);
+        BtActStatus.motion_no = toan ? 0x2E : 0;
+        float turn = 0.0f;
+
+        p.posed = PlayerAtlaStance(ball, stood, &turn) ? 1 : 0;
+        p.turn = p.posed != 0 ? turn : 0.0f;
+        driveNoInterpolate = 1;
+        if (!OpenerHere(ActorNumber(0))) {
+            OthersAtlaFxStart(ActorNumber(0), p.entry, p.turn);
+        }
+        return;
+    }
+    p.posed = 0;
+    if (p.refusal == 0 && UserStatus->cur_chara >= 0 && UserStatus->cur_chara < 6 && LoadPosePack(kChestPacks[UserStatus->cur_chara])) {
+        BtActStatus.shadow_visible = false;
+        PoseBody(p);
+        p.posed = 1;
+    }
+    if (p.refusal == 0 && !OpenerHere(ActorNumber(0))) {
+        OthersResidentChestStart(ActorNumber(0), p.entry, p.kind == kPresentBig, p.item);
+    }
+}
+
+// coop-chestarrive: this copy's engine of a presentation that goes on under another entry (PresentRolesSwap) goes on as that entry's, not
+// started again (EngineTick starts one whose player changed). On the opener's copy alone (the engine is never in the state set).
+static void EngineGoesOnAs(int from, int to) {
+    if (g_opener_engine.player == from) {
+        g_opener_engine.player = to;
+        std::fprintf(stderr, "coop-opener: this copy's engine of player %d's presentation goes on as player %d's\n", from, to);
+    } else if (g_opener_engine.player == to) {
+        g_opener_engine.player = from;
+        std::fprintf(stderr, "coop-opener: this copy's engine of player %d's presentation goes on as player %d's\n", to, from);
+    }
+}
+
+void PresentRolesSwap(PlayerNum to) {
+    const int game = ActorNumber(0);
+
+    if (to.slot() == game - 1 || (g_present[game - 1].kind == kPresentNone && g_present[to.slot()].kind == kPresentNone) ||
+        Mutated("present_roles_kept")) {
+        return;
+    }
+
+    const Present to_body = g_present[game - 1];   // the game's player's until now: its member a table body from here
+    const Present to_game = g_present[to.slot()];  // that body's until now: its member the game's player from here
+
+    g_present[to.slot()] = to_body;
+    g_present[game - 1] = to_game;
+    if (to_game.kind != kPresentNone) {
+        PoseAsResident(g_present[game - 1], to); // (first: its body's pose ends before that body is posed for the other entry)
+    } else { // the game's player's body is the other member now: out of the presentation, as an end frees it (EndWorld), nothing ended
+        BtActStatus.motion_no = 0;
+        BtActStatus.shadow_visible = true;
+        BtActStatus.in_presentation = 0;
+        UserStatus->step_disable = 0;
+    }
+    if (to_body.kind != kPresentNone) {
+        PoseAsBody(g_present[to.slot()], to);
+        std::fprintf(stderr, "coop-opener: player %d's %s goes on as player %d's at the role swap, %d ticks in\n", game,
+                     to_body.kind == kPresentAtla ? "Atla" : "chest", to.slot() + 1, (int) to_body.ticks);
+    }
+    if (to_game.kind != kPresentNone) {
+        std::fprintf(stderr, "coop-opener: player %d's %s goes on as player %d's at the role swap, %d ticks in\n", to.slot() + 1,
+                     to_game.kind == kPresentAtla ? "Atla" : "chest", game, (int) to_game.ticks);
+    }
+    EngineGoesOnAs(game, to.slot() + 1);
 }
 
 void PresentResetForSession() {
