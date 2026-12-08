@@ -6277,6 +6277,18 @@ std::uint16_t PlayingTestPadPress(int pad) {
     return 0;
 }
 
+// DCO-NEW-coop-starpaneback (the steps audit's S15, its pane half): a seat taken in play starts a new copy in a new pane. Its player's
+// number may carry the split session's "gone" marks of whoever had that seat before (SplitPlayerGone: a player 3-6 who quit or dropped,
+// marked as the members command took them out). Only a link's start cleared them, and a player past the second comes back by the star
+// join, which has none of its own on this copy: the window's owner read the new pane's player as dropped as soon as its copy said its
+// number (PLAYER 3 DISCONNECTED on a pane whose game joined and played). The new pane starts with no marks, whatever the seat.
+// DC_LOBBY_MUTATE=play_pane_marks_kept (twin): kept, as before.
+static void PlayingPaneFresh(int seat) {
+    if (!Mutated("play_pane_marks_kept")) {
+        SplitPlayerBack(seat + 1);
+    }
+}
+
 // coop-pt4joinflow (Jep's playtest 4, report 4: "if P3 joins and hits multiscreen, they can't leave afterwards"): a split screen's shared lobby
 // (SplitLobbySpanBegin) shows its opener's view across the window and holds every other view, its presses forwarded to that lobby. A pane added
 // for a seat taken in play is no pane-mate in this lobby: its copy runs its own card (profile, member, Leave?). Held, its card was never drawn
@@ -6327,6 +6339,7 @@ void HandOffPlaying(int s) {
     }
     if (split) {
         PlayingSpanYields(s);
+        PlayingPaneFresh(s);
         NetplayLobbyHandOffSplit(s, g.host_pad, seat.pad, seat.identity, SplitSessionName(), view);
     } else {
         NetplayLobbyHandOff(s, g.host_pad, seat.pad, seat.identity);
@@ -6452,6 +6465,7 @@ void PlayingGuestHandOff(int k) {
     }
     if (split) {
         PlayingSpanYields(l.seat);
+        PlayingPaneFresh(l.seat);
         NetplayLobbyHandOffSplit(l.seat, NetplayActivePad(), l.pad, l.identity, SplitSessionName(), view);
     } else {
         NetplayLobbyHandOff(l.seat, NetplayActivePad(), l.pad, l.identity);

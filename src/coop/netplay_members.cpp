@@ -373,7 +373,7 @@ void MembersCommandApply(coop::PlayerNum player, const NetCommand &command, std:
     // (a join's command, its player's own pads named: the set from its tick came by that join, every copy alike: MembersHowAt)
     MembersMove(in, out, from, own.has() ? in : 0);
     g_members.gone = (std::uint8_t) ((g_members.gone | out) & ~in); // coop-starleave (MembersGone)
-    // DCO-NEW-coop-starquitbit: a player in the copies again is no longer one who quit, on every copy, on this tick. The mark (g_quit_out,
+    // DCO-889: a player in the copies again is no longer one who quit, on every copy, on this tick. The mark (g_quit_out,
     // coop-quitgone) was cleared by a link's start alone (Begin, BeginStar): a player 3-6 who picked Quit Game and joined again by the star
     // join stayed marked on the host and on every other guest, so their later drop was a second Quit Game: their member released, not
     // kept for their return. DC_NETPLAY_MUTATE=members_in_quit_kept (twin): as before.
