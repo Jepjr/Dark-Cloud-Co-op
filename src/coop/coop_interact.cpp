@@ -3876,7 +3876,10 @@ std::uint32_t DoorSum(int k) {
     }
     return sum.value;
 }
-COOP_SHARED_SUM(g_doors, DoorSum);
+// (coop-resyncblocks: a session reset turns a run off and leaves its other summed fields, and a character spot run goes on through it: a run
+// that differed on one copy parted every compare after a resync. Addresses in the image and the set's arenas alone, as its exts': a
+// resync carries them. DC_COOP_MUTATE=not_carried=g_doors (twin): each copy's own, as before.)
+COOP_SHARED_SUM(g_doors, DoorSum, carried);
 void SpotJumpPlace(int player, const DoorRun &door); // coop-xiaogap2 (below)
 void SpotCameraReset(int player, DoorRun &door, bool at_ask); // coop-pt3xiao (below)
 void SpotJumpPoseEnd(int player);

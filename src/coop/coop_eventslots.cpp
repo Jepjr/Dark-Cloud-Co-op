@@ -3669,6 +3669,12 @@ void CoopEventSlotsSessionReset() {
     if (g_world.on) { // coop-daytrans: the zone loads again (its villagers with it)
         std::fprintf(stderr, "coop-daytrans: the session reset ends the time of day's event in its world slot at link tick %lld\n", (long long) NetplayLinkTick());
     }
+    // (coop-resyncblocks: the whole slot as at boot, not on and late alone: its sum reads its ticks, steps, watchers, map and clock while it
+    // is off too, and what a copy's last time of day left went through a resync as each copy had it. Its camera is made anew at its next
+    // event (camera_made), as a parked slot's. DC_COOP_MUTATE=sum_blocks_kept (twin): on and late alone, as before.)
+    if (whole && !Mutated("sum_blocks_kept")) {
+        AsBooted(g_world);
+    }
     g_world.on = false;
     for (int i = 0; i < 10; i++) {
         g_world.late[i] = false;

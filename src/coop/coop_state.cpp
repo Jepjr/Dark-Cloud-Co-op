@@ -599,6 +599,28 @@ void TestPokeRaw(long long tick) {
         std::fprintf(stderr, "coop-state: test: poked every shared raw block summed by its bytes (%d) at tick %lld\n", poked, tick);
         return;
     }
+    // coop-resyncblocks: "+<block>": that summed block's first element alone, at the last byte whose change changes its sum (a field a
+    // reset's first lines may leave: g_world's held steps, a door run's camera).
+    if (name.size() > 1 && name[0] == '+') {
+        for (const Block *b : Blocks()) {
+            if (!RawSummed(b) || b->sum_raw == nullptr || b->size == 0 || name.compare(1, std::string::npos, b->name) != 0) {
+                continue;
+            }
+            unsigned char      *element = static_cast<unsigned char *>(b->at);
+            const std::uint32_t was = b->sum_raw(0);
+
+            for (std::size_t at = b->size / (std::size_t) RawElements(b); at-- > 0;) {
+                element[at] ^= 1u;
+                if (b->sum_raw(0) != was) {
+                    std::fprintf(stderr, "coop-state: test: poked %s:%s at its last summed byte %zu at tick %lld\n", BaseName(b->file), b->name, at, tick);
+                    return;
+                }
+                element[at] ^= 1u;
+            }
+        }
+        std::fprintf(stderr, "coop-state: test: no summed block \"%s\" with a byte its sum reads\n", name.c_str() + 1);
+        return;
+    }
     // wr-rawarena: "+" pokes every shared raw block with a sum of its own (sum_raw: what it reads of a block holding each copy's own
     // pointers and staging beside): in each element, the first byte (of its first 4 KB) whose change changes that element's sum.
     if (name == "+") {
