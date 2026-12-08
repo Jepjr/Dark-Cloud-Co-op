@@ -854,9 +854,14 @@ void HostlessWatch() {
         const char  *why = nullptr;
         std::int64_t at = -1; // (an orderly leave's own tick, its split's: the rest take it out there, as their own split does)
         bool         gone = false; // coop-pt4-p2drop: its copy found gone (the check-in), not apart
+        // coop-hostlessquit (Jep 12-08, the steps audit's S10): its copy said it leaves the game (its Leave, no split of its own: not apart).
+        // The members of its group named it (the stamped word), player 1 and the players beside him were told nothing: he named only a
+        // copy his check-in found gone. Now a leaver is named as a drop is. DC_NETPLAY_MUTATE=group_quit_unsaid (twin): not named, as before.
+        bool         left = false;
 
         if (LinkPeer().peer_left) {
             why = "its copy left";
+            left = LinkPeer().peer_apart_at < 0 && !NetplayMutated("group_quit_unsaid");
             at = NetplayMutated("hostless_out_at_once") ? -1 : LinkPeer().peer_apart_at;
         } else if (HostlessHeldSpoke(p)) {
             why = "held as the host left, it speaks again but cannot play the group's ticks";
@@ -875,9 +880,21 @@ void HostlessWatch() {
         // coop-pt4-p2drop: a member found gone is named here, by its own number, as a star joiner's drop is (StarDrop): its notice, its
         // opening ended, its seat free for its player to take back. A split's leaver, or a held member heard again, is apart: nobody's gone.
         // (Before, only the group's end named anyone, and named the host's peer 0, player 2, whoever it was: CloseGroupOver.)
-        if (gone && !NetplayMutated("group_over_as_drop")) {
-            SetPlayerNotice(p.n(), PeerName(LinkPeer().peer_hello) + " has left", kRowLeftGame);
-            coop::PresentPlayerGone(p.n(), why);
+        // coop-hostlessnotice (Jep 12-08, the steps audit's S10): with another player in player 1's own lockstep beside that group, this
+        // named the gone member on his copy alone, off any tick: the player beside him was told nothing, and neither copy forgot the
+        // member (PlayerForget). Now player 1, his lockstep's source, stamps an out command that says the player is gone (kOutGone, as a
+        // drop beside him: StarDrop's): every copy of his lockstep names it, ends its opening and forgets it on that command's tick
+        // (MembersCommandApply). The member is in none of its copies' set, so the set stays. Alone in his lockstep he says it here, as
+        // before. DC_NETPLAY_MUTATE=group_drop_host_said (twin): here on his copy alone with company too, as before.
+        if ((gone || left) && !NetplayMutated("group_over_as_drop")) {
+            if ((CopiesAt(g_link.tick) & ~CopyBit(coop::kHost)) == 0 || NetplayMutated("group_drop_host_said")) {
+                SetPlayerNotice(p.n(), PeerName(LinkPeer().peer_hello) + " has left", kRowLeftGame);
+                coop::PresentPlayerGone(p.n(), why);
+            } else if (!MembersOutQueued(p)) {
+                MembersCommandQueue(MembersOutCommand(p, false, true, left));
+                std::fprintf(stderr, "netplay: star: player %d, gone from the host-less group, leaves this copy's own lockstep's game by its command on its "
+                                     "next frame [link tick %lld]\n", p.slot() + 1, (long long) g_link.tick);
+            }
             coop::lobby::SeatFreed(p.n(), true, why);
         }
         checks[k] = LinkCheck{};
