@@ -2470,6 +2470,26 @@ COOP_LOCAL(g_had_company, "this copy's link: whether it had company at its last 
 // does from here (her bag, flags, a party join, Georama) goes to the other as apart play does, and the relink is a merge.
 // Before, the copies played on "together" with nothing synced and the relink's resync put the host's state over hers: her
 // play since the drop was lost, and the resync reloaded the zone. DC_WORLDS_MUTATE=no_drop_apart (twin): as before.
+// coop-townapart (coop-v04-fishset's class: on v0.4 her copy went apart for a catch-up while she fished and came back stood at Toan's place,
+// still fishing): a joiner's copy (players 2-6) going apart in place in a town, with no split (a link drop, a merge that did not hold),
+// plays on as the game's player, Toan's body, his while together; it stayed where he stood, while its own player's body stood elsewhere,
+// and its presence told that place for the next merge. Here, as a split's stayer does
+// (CoopWorldsStayInTown), the game's player takes its own body's place and facing (a floor's: become_stood, DropApart). DC_WORLDS_MUTATE=
+// apart_at_hosts_place (twin): where he stood, as before.
+static void TownApartInPlace(const char *why) {
+    if (mode != GAME_MODE_EDIT || !JoinerSide() || Mutated("apart_at_hosts_place")) {
+        return;
+    }
+    float pos[3] = {};
+    char  line[200];
+
+    const bool placed = coop::TownPlacePlayerAtPartner(pos);
+
+    std::snprintf(line, sizeof line, "apart in place in town (%s): player %d %s (%.0f %.0f %.0f)", why, Self(),
+                  placed ? "plays on where its own body stood" : "had no body here, stays at", pos[0], pos[1], pos[2]);
+    Log(line);
+}
+
 void DropApart() {
     char where[96];
     char line[240];
@@ -2484,6 +2504,7 @@ void DropApart() {
         coop::BesideRunsEnd();
         StayNoteBody();
     }
+    TownApartInPlace("the link dropped");
     g_state.apart = true;
     g_state.dropped = true;
     g_state.fresh_wait_since = {};
@@ -8887,6 +8908,7 @@ void CoopWorldsTick(bool up, std::int64_t tick) {
         MergeHeld();
         Log("the merge held: the link went down by the other player's own leaving");
     } else if (g_state.merge_pending && !up && !Mutated("no_rejoin_apart")) {
+        TownApartInPlace("the merge did not hold");
         g_state.merge_pending = false;
         g_state.apart = true;
         FollowApart(); // coop-dungeonp2

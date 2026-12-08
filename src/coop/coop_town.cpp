@@ -12,6 +12,7 @@
 #include "sysmes.hpp" // coop-town: the help bar's trace
 #include "coop/coop_georama.hpp" // coop-town: her own Georama
 #include "coop/netplay.hpp"
+#include "coop/netplay_session.hpp" // coop-townapart: a dropped link is no wait to join
 #include "coop/netplay_test.hpp" // coop-localfix: NetplayMutated
 #include "gfx/gfx.hpp"               // coop-mayorhouse: his talk window drawn out of sight
 
@@ -3915,8 +3916,15 @@ struct PreJoinToan {
 };
 PreJoinToan g_prejoin_toan;
 
+// coop-townapart: a copy whose link just dropped (or went apart) is not waiting to join. On the town step between the link going down and the
+// worlds step that takes it apart in place (DropApart), it read as one: the pre-join placing put its game's player beside his Toan's arrival and
+// its skin took that place into its own body's record, so it played on there, not where its body stood. DC_COOP_MUTATE=dropped_prejoin (twin):
+// as before.
 static bool PreJoinP2() {
-    return NetplayJoins() && !NetplayLinkUp() && !CoopWorldsPairApart() && !NetplayHasPlayer() && !Mutated("prejoin_toan");
+    const NetSession session = NetSessionNow();
+    const bool       left_link = (session == NetSession::Dropped || session == NetSession::Apart) && !Mutated("dropped_prejoin");
+
+    return NetplayJoins() && !NetplayLinkUp() && !CoopWorldsPairApart() && !NetplayHasPlayer() && !left_link && !Mutated("prejoin_toan");
 }
 
 // coop-doorfix (Jep's 2026-10-30 Local playtest at Norune's cave door): what the door's event 130 does to its user, played
