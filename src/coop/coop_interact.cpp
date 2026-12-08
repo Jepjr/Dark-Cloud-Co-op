@@ -5073,6 +5073,7 @@ bool SpotSceneExt(int id) {
 // The door interpreter's table (shared by both players' runs): a door's steps, its message and the waits on it, the set-up stepped
 // as nothing, a refusal's steps; anything else refused (or, a back-half door past its Yes, its commit: DoorExtRefused).
 void DoorTables(int exts) {
+    CoopTownCamReadForTest(); // coop-issuesweep (test hook, class (f)): a door run's camera reads logged too (a floor's door copies these)
     for (int i = 0; i < kDoorExts; i++) {
         DoorTable(i, (i == kExtSysMesInit && DoorExt(i)) || DoorQuietExt(i)                 ? &DoorExtQuiet
                      : i == kExtMesMake && DoorExt(i)                                          ? &DoorExtMessage

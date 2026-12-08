@@ -140,12 +140,15 @@ int KeyPickPort(int player) {
     return mode == kTownMode && CoopWorldsPairApart() && !Mutated("cavepick_linked_only") && !Mutated("cavedoor_off") ? 0 : player - 1;
 }
 
+int GamePadPlayer(); // (below)
+
 // Its pad (apart, with the test's presses of her copy apart, DC_WORLDS_TEST_APART_PRESS_P2: 0 otherwise).
+// (coop-issuesweep: the hook's presses are the joiner copy's own player's, whatever its seat (a seat run's player 3): they were player 2's by number)
 InputPadState KeyPickPad(int player) {
     const int     port = KeyPickPort(player);
     InputPadState pad = Pad(port);
 
-    if (port == 0 && player == 2) { // sixlint: the test hook's presses are player 2's copy apart (DC_WORLDS_TEST_APART_PRESS_P2)
+    if (port == 0 && player == GamePadPlayer()) { // (the test hook's presses: this joiner copy's own player apart, DC_WORLDS_TEST_APART_PRESS_P2)
         pad.buttons |= CoopWorldsTestPadButtons();
     }
     return pad;

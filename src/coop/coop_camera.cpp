@@ -3586,6 +3586,18 @@ void EntranceWalkStart(coop::MaybePlayer who, int walker, int gap, coop::MaybePl
                          "from (%.0f %.0f %.0f), %d ticks of it recorded (the lead %s)\n",
                  player.n(), walker, place[0], place[1], place[2], t.samples[0].place[0], t.samples[0].place[1], t.samples[0].place[2], t.count,
                  recording ? "still walking in" : "walked in already");
+    // coop-issuesweep (#311's desync E, a v0.3 log: one copy started the walker on the lead's very way, the other 7 beside it, from inputs the
+    // line above did not name): every input of its start place, so a repeat names the one that differed.
+    {
+        const EntranceSpot *spot = EntranceSpotFor(selectMapNo, g_arrival_walk.walker);
+
+        std::fprintf(stderr, "coop: entrance walk: its start place from map %d walker %d (asked %d) entrance %d moon %d spot %s right %.1f along %.1f own %d "
+                             "way_right %.1f, the lead's yaw %.3f, gap %d, link tick %lld\n",
+                     selectMapNo, g_arrival_walk.walker, walker, (int) g_arrival_walk.entrance, (int) MoonEntrance(),
+                     spot == nullptr ? "none (the side 7)" : "table", spot != nullptr ? spot->right : 0.0f, spot != nullptr ? spot->along : 0.0f,
+                     spot != nullptr ? (int) spot->own : 0, spot != nullptr ? spot->way_right : 0.0f, t.samples[0].yaw, gap,
+                     (long long) NetplayLinkTick());
+    }
     // coop-entrance2, rule 1: a separate arrival's entrance takes no character delay (rule 3's order instead).
     std::fprintf(stderr, "coop: entrance walk: player %d as %s, a separate arrival: delay %d\n", player.n(), EntranceCharaName(EntranceWalkChara()),
                  EntranceWalkDelay() - g_arrival_walk.shift);

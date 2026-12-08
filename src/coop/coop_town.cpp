@@ -2517,12 +2517,13 @@ COOP_LOCAL(g_town_skin_said, "this copy's log lines");
 // R3 S2b (Jep 11-28, same rules for everyone): the player a joiner copy's skin is, its own player (2-6), and the slot it lives in, that
 // player's own. It was player 2's member in slot 1 whatever the copy's player: player 3's copy apart drew player 2's member as itself, and
 // in a game of the host and player 3 (slot 1 not in play) its skin in a house was stepped where nothing draws it. Player 2's event carried
-// through a merge (CoopTownSwapDeferred: the game's player is hers on every copy) stays player 2's. DC_COOP_MUTATE=town_skin_two (twin):
-// player 2's in slot 1, as before.
+// through a merge (CoopTownSwapDeferred: the game's player is hers on every copy) is the deferred talk's own player, g_defer.player
+// (coop-issuesweep: it was player 2's by number; nothing steps a skin under the defer today, so no behaviour changes).
+// DC_COOP_MUTATE=town_skin_two (twin): player 2's in slot 1, as before.
 static int SkinPlayer() {
-    const int own = coop::OwnPlayer().n();
+    const int own = CoopTownSwapDeferred() ? CoopTownSwapDeferPlayer() : coop::OwnPlayer().n();
 
-    return CoopTownSwapDeferred() || own < 2 || own > coop::kMaxPlayers || Mutated("town_skin_two") ? 2 : own; // (pair: her carried event)
+    return own < 2 || own > coop::kMaxPlayers || Mutated("town_skin_two") ? 2 : own;
 }
 
 static int SkinSlot() {
@@ -10319,6 +10320,74 @@ void CoopTownPlotDoorsForTest(int plot) {
     }
 }
 
+// Test hook (DC_COOP_TEST_CAMREAD=1; coop-issuesweep, class (f)): every _GET_CAMERA_POS (ext 423) and _GET_CAMERA_REF (ext 425) call a
+// town script makes, with the value it hands the script, the script's event and the link tick, on every copy: a story scene's script that
+// reads the camera before setting one reads each copy's own view, so a difference between copies' lines is a script fed a per-copy value.
+// The game's own handlers do the work; the wrappers only log. Off: nothing.
+int (*g_camread_own[2])(RS_STACKDATA *, int) = {};
+COOP_LOCAL(g_camread_own, "this copy's code addresses (the ext table's own handlers kept aside, a test hook)");
+
+static int CamReadLogged(int which, RS_STACKDATA *stack, int count) {
+    const int result = g_camread_own[which](stack, count);
+    sceVu0FVECTOR v{};
+    if (EdEventInfo.camera != nullptr) {
+        if (which == 0) {
+            EdEventInfo.camera->GetPos(v);
+        } else {
+            EdEventInfo.camera->GetRef(v);
+        }
+    }
+    std::fprintf(stderr, "coop: camread: ext %d event %d mode %d camera %s value (%.3f %.3f %.3f) result %d link tick %lld\n", which == 0 ? 423 : 425,
+                 (int) EdEventInfo.event_no, (int) ::GameMode, EdEventInfo.camera == nullptr ? "none" : "set", v[0], v[1], v[2], result,
+                 (long long) NetplayLinkTick());
+    return result;
+}
+static int CamReadPos(RS_STACKDATA *stack, int count) {
+    return CamReadLogged(0, stack, count);
+}
+static int CamReadRef(RS_STACKDATA *stack, int count) {
+    return CamReadLogged(1, stack, count);
+}
+
+void CoopTownCamReadForTest() {
+    static const bool on = TestEnvOn("DC_COOP_TEST_CAMREAD");
+    if (!on || EdEventScript.ext_func_table == nullptr || EdEventScript.ext_func_num <= 425) {
+        return;
+    }
+    auto **table = EdEventScript.ext_func_table;
+    if (table[423] != &CamReadPos) {
+        g_camread_own[0] = table[423];
+        table[423] = &CamReadPos;
+    }
+    if (table[425] != &CamReadRef) {
+        g_camread_own[1] = table[425];
+        table[425] = &CamReadRef;
+    }
+    // Each script set this copy loads: the hook is on, and every program in it that calls 423 or 425 (read from the code, not run).
+    COOP_LOCAL_FN(log) static const void *said = nullptr;
+    COOP_LOCAL_FN(log) static int         said_map = -1;
+    COOP_LOCAL_FN(log) static int         said_in = -1;
+    if (EdEventData == nullptr || (said == EdEventData && said_map == MapNo && said_in == (EdInteriorFlag != 0 ? 1 : 0))) {
+        return;
+    }
+    said = EdEventData;
+    said_map = MapNo;
+    said_in = EdInteriorFlag != 0 ? 1 : 0;
+    const auto      *prog = reinterpret_cast<const RS_PROG_HEADER *>(EdEventData);
+    std::vector<int> nos(1024);
+    const int        count = std::min(ScriptPrograms(prog, nos.data(), 1024), 1024);
+    std::string readers;
+    for (int i = 0; i < count; i++) {
+        const int pos = ScriptExtCalls(prog, nos[i], 423, nullptr, 0);
+        const int ref = ScriptExtCalls(prog, nos[i], 425, nullptr, 0);
+        if (pos + ref > 0) {
+            readers += " " + std::to_string(nos[i]) + ":" + std::to_string(pos) + "/" + std::to_string(ref);
+        }
+    }
+    std::fprintf(stderr, "coop: camread: hook on, map %d indoors %d: %d programs, those calling 423/425:%s\n", MapNo, EdInteriorFlag != 0 ? 1 : 0, count,
+                 readers.empty() ? " none" : readers.c_str());
+}
+
 // Test hook (DC_COOP_TEST_EVENT_POINTS=1; coop-pt1106-batch): the town's map event points once, on its first walk step: each
 // one's slot, kind, script event, place, reach and flags, and for a map event the script's ext calls ("ext:count") and
 // whether either player may start it as their own (CoopWorldsPartnerRoomEvent: no story, nobody taken anywhere).
@@ -11083,6 +11152,7 @@ void CoopTownStep() {
     coop::BagSizeStep(); // coop-bags
     coop::FishPoolsStep(); // coop-fishpools: the save's fishing record as the setting and the players in the game are now
     EventPointsForTest(); // coop-pt1106-batch
+    CoopTownCamReadForTest(); // coop-issuesweep (class (f))
     CoopEventSlotsStep(); // coop-eventslots
     AtMapEventForTest();  // coop-pt1106-batch
     HerHeldCrossTrace(); // coop-menucross
@@ -16608,6 +16678,10 @@ unsigned char *CoopTownSwapDeferBytes(std::size_t *size) {
 
 bool CoopTownSwapDeferred() {
     return g_defer.on != 0;
+}
+
+int CoopTownSwapDeferPlayer() {
+    return g_defer.player;
 }
 
 void CoopTownSwapDefer(const float *toan, float yaw, int player) {

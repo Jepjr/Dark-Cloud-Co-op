@@ -16291,10 +16291,16 @@ bool ReadyStep(int *buttons) {
         return true;
     }
 
-    const int local = coop::LinkPlayer().n();
+    // coop-floorreset3 (issue #311, log-1: her story door's call waited while his parts menu was open; his Circle 11 ticks after its
+    // close opened it again on his copy alone, her villagers walked on in his Georama, OUT OF SYNC at 1140, his next close dropped on
+    // hers): the game's pad is the game's player's on every copy (player 1's together, the agreed pad), not this copy's player's, so the
+    // box's or the question's keys come off it when the game's player answers or waits in its box, on every copy alike. It read this
+    // copy's player: on her copy (the opener) his Cross, Circle, Up and Down never reached the game, on his they did.
+    // DC_WORLDS_MUTATE=ready_keys_this_copy (twin): this copy's player, as before.
+    const int pad_player = Mutated("ready_keys_this_copy") ? Self() : coop::ResidentPlayer();
 
-    // (this copy's game pad holds the question's or the box's keys while its player answers or waits)
-    if (ready::Asking(local) || local == ready::Get().initiator) {
+    // (the game's pad holds the question's or the box's keys while its player answers or waits)
+    if (ready::Asking(pad_player) || pad_player == ready::Get().initiator) {
         *buttons &= ~(kInputCross | kInputCircle | kInputUp | kInputDown) & 0xFFFF;
     }
 
@@ -16724,7 +16730,9 @@ void HostCallGroupStep(int *buttons) {
     if (!g_hcall.open || !ready::IsOpen() || (ready::Get().kind != ready::kHostCall && !door)) {
         return;
     }
-    if (ready::Asking(coop::LinkPlayer().n())) {
+    // coop-floorreset3 (as ReadyStep's): the game's pad is the game's player's on every copy of the group (its leader's or player 1's),
+    // so its keys come off when that player is asked, alike on every copy. DC_WORLDS_MUTATE=ready_keys_this_copy (twin): this copy's player.
+    if (ready::Asking(Mutated("ready_keys_this_copy") ? Self() : coop::ResidentPlayer())) {
         *buttons &= ~(kInputCross | kInputCircle | kInputUp | kInputDown) & 0xFFFF;
     }
     ReadyQuestionsStep(doorgate::kAskTicks, nullptr);

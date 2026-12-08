@@ -465,6 +465,8 @@ void           CoopTownOwnCameraAfter();
 // coop-stage4 4e part 2: her own event carried through her merge, the swap due at its end on every copy (coop_town.cpp).
 unsigned char *CoopTownSwapDeferBytes(std::size_t *size);
 bool           CoopTownSwapDeferred();
+int            CoopTownSwapDeferPlayer(); // the deferred talk's own player (1 up)
+void           CoopTownCamReadForTest();  // test hook (DC_COOP_TEST_CAMREAD): logs each town-table camera read (ext 423/425)
 bool           CoopTownSceneWatchedTogether();
 bool           CoopTownStorySceneTogether(); // coop-storywarp: a story scene every player watches (its name entry everyone's)
 int            CoopTownSceneLeader(); // coop-toanfix3: the player whose pad drives it in a group without player 1 (its lowest), else 0
