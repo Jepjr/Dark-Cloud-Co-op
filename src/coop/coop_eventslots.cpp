@@ -16,6 +16,7 @@
 #include <new>
 #include <optional>
 #include <utility>
+#include <vector>
 
 #include "app/gameloop.hpp" // (coop-aparttick: GameFrameCount)
 #include "boxvu0.hpp" // (coop-dayhouses: DistVector, the test line)
@@ -618,6 +619,50 @@ void FishSwap(int k, bool window) {
         SwapBytes(&EditMes1, f.window, sizeof(ClsMes));
     }
 }
+
+// #311 (Jep, 12-07, the reporter's fishing loop: OUT OF SYNC on g_fishing at 120, then after each resync again, 9 times): a slot made
+// fresh (set_made off: a session reset makes every slot so, AsBooted below) starts as a copy of the live fishing set (FishSwap), so
+// the live set is state the next fishing reads. A join's state set carries it (fishing.cpp's and ebattle.cpp's globals); a resync
+// carries the save and its carried parts only, so two copies whose live sets drifted apart kept them through each resync, and the
+// next fishing started from two sets: apart again, every time. The live set is carried, the host's on every copy. Its hash is a
+// constant: the part adds no new compare (the slots' sums, g_fishing, are where a drift shows). DC_COOP_MUTATE=fishset_uncarried
+// (twin): not carried.
+std::uint32_t FishLivePartHash() {
+    return 0;
+}
+void FishLivePartTake(std::vector<unsigned char> &out) {
+    FishRanges();
+    for (int i = 0; i < g_fish_range_count; i++) {
+        const auto *at = static_cast<const unsigned char *>(g_fish_ranges[i].at);
+
+        out.insert(out.end(), at, at + g_fish_ranges[i].bytes);
+    }
+}
+void FishLivePartPut(const unsigned char *data, std::size_t size) {
+    if (Mutated("fishset_uncarried")) {
+        return;
+    }
+    FishRanges();
+    std::size_t total = 0;
+
+    for (int i = 0; i < g_fish_range_count; i++) {
+        total += g_fish_ranges[i].bytes;
+    }
+    if (size != total) {
+        std::fprintf(stderr, "coop-eventslots: carried: the live fishing set is %zu bytes, the host's %zu: not taken\n", total, size);
+        return;
+    }
+    bool differs = false;
+
+    for (int i = 0; i < g_fish_range_count; i++) {
+        // (the float's draw frame, UkiFrameTop: each copy's last picture, not compared; FishingSum leaves it out too)
+        differs = differs || (std::strcmp(g_fish_ranges[i].name, "UkiFrameTop") != 0 && std::memcmp(g_fish_ranges[i].at, data, g_fish_ranges[i].bytes) != 0);
+        std::memcpy(g_fish_ranges[i].at, data, g_fish_ranges[i].bytes);
+        data += g_fish_ranges[i].bytes;
+    }
+    std::fprintf(stderr, "coop-eventslots: carried: the live fishing set (%zu bytes): %s\n", total, differs ? "differs, the host's taken" : "alike");
+}
+COOP_STATE("fishing set", .order = 85, .carried_hash = FishLivePartHash, .carried_take = FishLivePartTake, .carried_put = FishLivePartPut);
 
 void BuffersTake(Buffers &into) {
     into.villager = EdVillagerBuffer;
@@ -2469,22 +2514,43 @@ COOP_SHARED(g_walk_fishing);
 static std::optional<FishBuffersIn> g_walk_buffers;
 COOP_LOCAL(g_walk_buffers, "the walk step's scope (CoopFishingWalkIn to WalkOut): engaged only inside one tick's step, never at a take or an apply");
 
+static int g_merge_fisher = 0; // #311: the player whose fishing retail's mode is, by the merge's catch-up (1 up; 0 none known: the game's player's)
+COOP_SHARED(g_merge_fisher);
+
 void CoopFishingWalkIn() {
+    // #311 (Jep, 12-07, the reporter's merge by her state while she fished apart: on both copies "player 1 fishes on their own
+    // (carried from apart by the merge)", Toan fishing at the house door he came out of, her line his): retail's fishing apart is the
+    // fishing of the player whose game that copy played, and a merge by a stayer's state brings it in as the state's, its player
+    // 2-6's, not the game's player's (player 1's from the merge on, JoinerPlaysOwnGame). The merge's catch-up steps that state on both
+    // copies alike (NetplayAlikeSource: the player whose state they step), so its fisher is known alike there and kept for the merge's
+    // first walk step. DC_COOP_MUTATE=merge_fisher_player_one (twin): the game's player's (slot 0) whoever fished, as before.
+    if (::GameMode != ED_MODE_FISHING) {
+        g_merge_fisher = 0;
+    } else if (const int source = NetplayAlikeSource(); source != 0 && !Together() && !Mutated("merge_fisher_player_one")) {
+        if (g_merge_fisher != source) {
+            std::fprintf(stderr, "coop-eventslots: retail's fishing is player %d's in the merge's catch-up (link tick %lld)\n", source, (long long) NetplayLinkTick());
+        }
+        g_merge_fisher = source;
+    }
     // A merge into retail's fishing (begun apart, where the copy was its player's alone, the world the merge took his): together the town
-    // never stays in that one mode; it is the game's player's own fishing from this step, its set and buffers as retail left them, and the
-    // town walks (the arriver walks on beside it). DC_COOP_MUTATE=apart_fishing_kept (twin): retail's mode kept, as before.
-    if (::GameMode == ED_MODE_FISHING && !g_fishing[0].on && Together() && !Mutated("apart_fishing_kept") && !Mutated("live_fishing_mode")) {
-        BuffersTake(g_buffers[0]);
-        g_buffers[0].valid = true;
-        FishingStarts(0, "carried from apart by the merge");
-        // coop-dayhouses: the board's clip point retail put on the town's ground apart is his fishing's own from here
+    // never stays in that one mode; it is its fisher's own fishing from this step (the game's player's, or the merge state's player's
+    // above), its set and buffers as retail left them, and the town walks (the arriver walks on beside it). DC_COOP_MUTATE=apart_fishing_kept
+    // (twin): retail's mode kept, as before.
+    const int fisher = g_merge_fisher > 0 ? g_merge_fisher - 1 : 0;
+
+    if (::GameMode == ED_MODE_FISHING && !g_fishing[fisher].on && Together() && !Mutated("apart_fishing_kept") && !Mutated("live_fishing_mode")) {
+        BuffersTake(g_buffers[fisher]);
+        g_buffers[fisher].valid = true;
+        FishingStarts(fisher, "carried from apart by the merge");
+        // coop-dayhouses: the board's clip point retail put on the town's ground apart is its fishing's own from here
         if (pEditGround != nullptr && !(pEditGround->clip_plane[3] <= 0.0f) && !Mutated("event_clip_shared")) {
-            g_clip[0].on = true;
-            std::memcpy(g_clip[0].at, pEditGround->clip_plane, sizeof g_clip[0].at);
+            g_clip[fisher].on = true;
+            std::memcpy(g_clip[fisher].at, pEditGround->clip_plane, sizeof g_clip[fisher].at);
             pEditGround->clip_plane[3] = -1.0f;
-            ClipSay("player", 1, g_clip[0], "carried from apart, their own");
+            ClipSay("player", fisher + 1, g_clip[fisher], "carried from apart, their own");
         }
         ::GameMode = ED_MODE_WALK;
+        g_merge_fisher = 0;
     }
     g_walk_fishing = g_fishing[0].on && Together();
     if (!g_walk_fishing) {
@@ -2508,7 +2574,9 @@ void CoopFishingWalkIn() {
 void CoopFishingWalkOut() {
     if (!g_walk_fishing) {
         if (::GameMode == ED_MODE_FISHING && CoopWorldsPairApart()) {
-            FishTrace(std::clamp(coop::OwnPlayer().n() - 1, 0, coop::kMaxPlayers - 1)); // (coop-fishing3: apart, this copy's player's fishing, traced)
+            // (coop-fishing3: apart, this copy's player's fishing, traced. #311: in a merge's catch-up, which both copies step alike, the
+            // state's fisher (g_merge_fisher), not each copy's own player: g_fish_state_now[0] on his copy, [1] on hers, OUT OF SYNC at 120)
+            FishTrace(g_merge_fisher > 0 ? g_merge_fisher - 1 : std::clamp(coop::OwnPlayer().n() - 1, 0, coop::kMaxPlayers - 1));
         }
         return;
     }

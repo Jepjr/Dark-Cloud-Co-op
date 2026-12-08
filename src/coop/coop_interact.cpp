@@ -3712,6 +3712,8 @@ struct DoorRun {
     bool           started = false; // its first step ran (run); later ones resume
     bool           held = false;    // its slot switched off while it runs (EndDoor gives it back unless it ended)
     bool           refusing = false; // coop-skeldoor: its pick was not the key: the script plays its refusal on the user
+    float          refusal_eye[4] = {};  // #311: the refusal's camera, made from the user's body as it began (every copy alike)
+    float          refusal_ref[4] = {};
     bool           shown = false;    // coop-gateflow: a gate opened before, its doors put open at once (no key taken, no sound)
     int            slot = -1;
     CDungeonEvent *event = nullptr;
@@ -4213,6 +4215,23 @@ bool StepDoor(DoorRun &door, const char **why) {
     // coop-skeldoor: the refusal turns and shakes the user, toward the user's camera.
     EdEventInfo.main_character = g_who >= 2 ? (CCharacter *) CurBody().chara : &CharaMain; // (coop-six6: any body's, in its scope)
     EdEventInfo.camera = g_who >= 2 && CoopCameraObject() != nullptr ? CoopCameraObject() : NowCamera__3;
+    // #311 (Jep, 12-07, the reporter's g_doors[1] OUT OF SYNC as her wrong key's refusal played): the refusal turns the user toward the
+    // camera it is given, and a player's camera is each copy's own (her view on her copy, a stand-in stepped apart on the others; his
+    // as well), so the turn and the script's stack parted (her yaw -2.67 on one copy, -2.75 on the other). From the refusal's start the
+    // script gets one camera made from the user's body as it began, behind it as it faced (the town follow's distance and height, as
+    // a town event slot's), on every copy alike; every user the same. DC_COOP_MUTATE=refusal_own_camera (twin): the user's own, as before.
+    COOP_LOCAL_FN(cache) static std::optional<CCameraFollow> refusal_camera; // (set from the run each step)
+
+    if (door.refusing && !Mutated("refusal_own_camera")) {
+        if (!refusal_camera) {
+            refusal_camera.emplace(60.0f, 20.0f, 0.0f, 4.0f);
+        }
+        refusal_camera->FollowOff();
+        refusal_camera->SetPos(door.refusal_eye);
+        refusal_camera->SetRef(door.refusal_ref);
+        refusal_camera->Step(-1);
+        EdEventInfo.camera = &*refusal_camera;
+    }
     BtEventInfo.action_mode = door.action;
     BtEventInfo.request = 0;
     g_door_refused = false;
@@ -4244,6 +4263,17 @@ bool StepDoor(DoorRun &door, const char **why) {
             // coop-skeldoor: the window answers with the pick, nothing taken, and the script goes on to its refusal.
             PortItemSelectResult->i = door.item;
             door.refusing = true;
+            if (EdEventInfo.main_character != nullptr) { // (#311: the refusal's camera, above, from here)
+                constexpr float kBehind = 70.0f;
+                sceVu0FVECTOR   at;
+                sceVu0FVECTOR   rotation;
+
+                EdEventInfo.main_character->GetPosition(at);
+                EdEventInfo.main_character->GetRotation(rotation);
+                door.refusal_ref[0] = at[0], door.refusal_ref[1] = at[1] + 14.0f, door.refusal_ref[2] = at[2], door.refusal_ref[3] = 1.0f;
+                door.refusal_eye[0] = at[0] - kBehind * sinf(rotation[1]), door.refusal_eye[1] = at[1] + 19.0f;
+                door.refusal_eye[2] = at[2] - kBehind * cosf(rotation[1]), door.refusal_eye[3] = 1.0f;
+            }
             std::fprintf(stderr, "coop: %s key door at event %s: item %d is not its key: the refusal plays on the user\n",
                         PickerName(g_who), door.event->name, door.item);
         } else {
