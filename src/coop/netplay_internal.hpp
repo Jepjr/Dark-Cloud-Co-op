@@ -811,6 +811,7 @@ constexpr bool PastFirstSeat(coop::MaybePlayer p) {
 struct Peer {
     std::chrono::steady_clock::time_point peer_busy_at{}; // the other copy's last Busy
     std::chrono::steady_clock::time_point word_at{}; // coop-falsedrop: the other copy's last datagram of this link, any kind (LinkedCheckIn)
+    std::chrono::steady_clock::time_point any_at{};  // coop-hostsilent: its last datagram of any kind, under any session (a Hello too)
     std::chrono::steady_clock::time_point peer_linking_at{}; // coop-worlds: the other copy's last link datagram heard while listening
     std::uint32_t peer_linking_session = 0; // coop-linkrace: ... and the session it came under
     bool          link_heard = false;       // coop-linkrace: a datagram of the other copy's link came while this one was up
@@ -1079,7 +1080,8 @@ std::int64_t MembersOwnAfter(const NetCommand &command); // a join's: its player
 void       JoinPickApply(coop::PlayerNum from, int player, int member, std::int64_t tick); // a joiner's lobby pick, the host's word, on its tick
 NetCommand MembersLiveCommand(coop::PlayerNum player, std::int64_t first); // coop-joinresend
 bool       MembersLiveOnly(const NetCommand &command);
-NetCommand MembersOutCommand(coop::PlayerNum player);
+// apart (coop-hostsilent): the player's copy plays on apart (StarDrop's apart): every stayer syncs with it as a split's leaver on the command's tick.
+NetCommand MembersOutCommand(coop::PlayerNum player, bool apart = false);
 void       HoldDropPlaced(coop::PlayerNum player, std::int64_t release); // (netplay_hold.cpp: a drop's command went on frame release - 1)
 extern std::int64_t g_relayed_newest[coop::kMaxPlayers];
 void                HostlessHeldRest(); // coop-pt33dun (netplay_hold.cpp)
@@ -1785,6 +1787,13 @@ void PreloadStarTick();
 std::uint8_t JoinLoadHelloWord();
 void Close(const char *why);
 void CloseGroupOver(const char *why); // coop-pt4-p2drop: a host-less group's end: apart, no player gone
+void CloseSilentApart(const char *why); // coop-hostsilent: a silence's apart in place: no player gone
+bool SilentApartAllowed(std::int64_t tick);                // coop-hostsilent: a joiner's wait on a silent host may go apart in place (below)
+void SilentApartBegin(std::int64_t tick, long long quiet); // coop-hostsilent (below)
+void SilentApartTick();
+bool SilentApartRelinkSession(std::uint32_t session);                                    // coop-hostsilent: each tick of a copy apart from a silent host (below)
+void StallNotice(coop::MaybePlayer player);                // coop-hostsilent (R5): player not heard (none: no one is), this tick
+void StallNoticeTick();                                    // coop-hostsilent (R5): a notice no longer said goes
 
 void Receive();
 void CatchReceiverTick(); // coop-joinbudget (below, with Receive)
@@ -2369,7 +2378,7 @@ void StateSetAfterApply();
 void ForeignClutTestTick();
 void SnapFrameStart();
 
-void StarDrop(coop::PlayerNum player, std::int64_t tick, const char *why); // coop-six wave 4 (4f): wave 3's T9 (below), for StarJoinEnd
+void StarDrop(coop::PlayerNum player, std::int64_t tick, const char *why, bool apart = false); // coop-six wave 4 (4f): wave 3's T9 (below), for StarJoinEnd
 namespace netplay_internal {
 
 void NatCodecCheck(); // coop-natcode (tests)
@@ -2457,7 +2466,8 @@ struct LinkCheck {
     long long                             resets = 0, heard = 0;
     std::chrono::steady_clock::time_point next{}, heard_at{}, began{};
 };
-bool LinkedCheckIn(LinkCheck &c, std::int64_t tick, long long quiet, int after);
+// probes false (coop-hostsilent: a copy apart from a silent host, its link down): no probe sent, its Hellos the probe; the rest alike.
+bool LinkedCheckIn(LinkCheck &c, std::int64_t tick, long long quiet, int after, bool probes = true);
 
 // The host's wait for a tick in a star: each copy whose pad has not come is checked on by itself, in its own scope (its Leave,
 // its silence and the check-in's probes, as the one peer's are below). True when one is gone (the set changed: look again).
@@ -2515,6 +2525,7 @@ struct LinkHeld {
 extern LinkHeld g_held;
 bool HeldNoTrips();
 bool HoldsAny();
+bool ApartSilentOut(); // coop-hostsilent: the host: a player whose copy went on apart through a silence is still out of its lockstep (test pacing)
 void HoldReset();
 bool HostHolds(coop::MaybePlayer player, std::int64_t tick);
 std::uint32_t HostHave(coop::MaybePlayer player);

@@ -25,16 +25,118 @@ void CloseGroupOver(const char *why) {
     Close(why);
 }
 
+// coop-hostsilent (netfail R1): a link that ends because a copy went on apart through a silence (a joiner whose host was not heard past
+// kHoldAfterMs, SilentApartBegin; on the host, that joiner's Hellos from apart: HoldsTick): each copy apart in place, as at a drop (the session
+// Dropped, the worlds' DropApart, the merge bringing them back), but nobody is named gone: no "has left", no member, seat or player given up
+// for a player who never left. A copy not heard again is named gone later by the check-in's own rule (SilentApartTick). Before, the joiner
+// stood until the UDP drop at 37 s, every joiner of a silent host alike. DC_NETPLAY_MUTATE=silent_apart_as_drop (twin): a drop's close.
+static bool g_closing_silent = false;
+COOP_LOCAL(g_closing_silent, "this copy's link: the close under way is a silence's apart in place");
+
+void CloseSilentApart(const char *why) {
+    g_closing_silent = !NetplayMutated("silent_apart_as_drop");
+    Close(why);
+}
+
+// coop-hostsilent (netfail R1, same rules for every copy: only the host had a way to play on past a silent copy, its hold): a joiner's copy
+// (players 2-6) in the wait for its host's tick, the host silent past kHoldAfterMs, goes apart in place and plays on, at the same moments a
+// host's hold of a silent joiner may begin (a lockstep tick of a link the host has spoken in: not its first, a catch-up, a resync, a load's
+// hold, a split played to, a test seat's link, a hold's replay; the host's own lockstep, not a group he relays or a meeting he passes on).
+// DC_NETPLAY_MUTATE=joiner_waits_on_host (twin): it waits, as before (frozen up to the UDP drop at 37 s).
+bool SilentApartAllowed(std::int64_t tick) {
+    return g_link.player.joiner() && g_link.cur_peer == 0 && LinkPeer().link_heard && g_link.hostless == 0 && // (a joiner's peer 0: the host)
+           !g_link.met && tick != g_link.first_delay && !g_catch.active && !g_link.awaiting_sync && g_link.resync_tick < 0 && !g_link.load_hold &&
+           !LinkPeer().peer_left && !PlaysOnToSplit() && !SeatsOn() && !NetplayHeldReplaying() && !NetplayMutated("joiner_waits_on_host");
+}
+
+// A copy apart from a silent host: when it went, since when the host was quiet, and whether it has named him gone (the check-in's own rule).
+struct SilentApart {
+    bool                                  on = false;
+    bool                                  gone = false;
+    coop::MaybePlayer                     host;
+    std::chrono::steady_clock::time_point began{}, quiet_from{};
+    LinkCheck                             check; // (the check-in's, as the host's of this copy: one rule, one time)
+};
+static SilentApart g_silent;
+COOP_LOCAL(g_silent, "this copy's link: apart in place from a silent host (coop-hostsilent)");
+// The session of the link this copy went apart from in the host's silence, from his first word again till it links: the host never closed
+// it (he held this copy, then took it out as apart), so his catch-up for its merge back comes under that same session.
+static std::uint32_t g_silent_relink = 0;
+COOP_LOCAL(g_silent_relink, "this copy's link: the session it merges back under after going apart from a silent host (coop-hostsilent)");
+
+// coop-hostsilent (3p, player 2's own outage): the host's catch-up pieces read before this copy linked back are kept for the link, as any new
+// link's are (g_prelink_pieces), though their session is the last link's: dropped as that link's lingering ones, the checkpoint's first blob
+// waited for the host's overdue resend, a 2 s stand at the merge. DC_NETPLAY_MUTATE=silent_relink_pieces_dropped (twin): dropped, as before.
+bool SilentApartRelinkSession(std::uint32_t session) {
+    if (g_link.up) {
+        g_silent_relink = 0;
+    }
+    return session != 0 && session == g_silent_relink && !NetplayMutated("silent_relink_pieces_dropped");
+}
+
+void SilentApartBegin(std::int64_t tick, long long quiet) {
+    const auto now = std::chrono::steady_clock::now();
+
+    g_silent = SilentApart{};
+    g_silent.on = true;
+    g_silent.host = coop::kHost; // (a joiner's link: the host's)
+    g_silent.began = now;
+    g_silent.quiet_from = now - std::chrono::milliseconds(quiet);
+    std::fprintf(stderr, "netplay: the host not heard for %lld ms in the wait for its tick %lld: this copy goes apart in place and plays on; it listens "
+                         "on for the host, who is not named gone from silence alone\n",
+                 quiet, (long long) tick);
+    CloseSilentApart("the host was not heard: this copy went on apart");
+}
+
+// Each tick of a copy apart from a silent host (its link down): its notice while the host is not heard (from 1 s of his silence), and
+// the end: the host heard again (the merge brings them together, as two copies apart in one place), or named gone by the check-in itself
+// (drop-detect-probe: LinkedCheckIn, the very rule and schedule the host's hold of this copy runs, from the same quiet: both copies name
+// the other gone on one round, never a leave notice the merge then undoes). Its link down, its Hellos are the probes.
+void SilentApartTick() {
+    if (!g_silent.on) {
+        return;
+    }
+    const auto now = std::chrono::steady_clock::now();
+    PeerScope  scope(0);
+    const long long quiet = (long long) std::chrono::duration_cast<std::chrono::milliseconds>(now - g_silent.quiet_from).count();
+
+    if (g_link.up || LinkPeer().any_at > g_silent.began) {
+        std::fprintf(stderr, "netplay: the host heard again %lld ms after this copy went apart from his silence%s\n",
+                     (long long) std::chrono::duration_cast<std::chrono::milliseconds>(now - g_silent.began).count(),
+                     g_link.up ? ": linked again" : ": the merge brings the copies together");
+        g_silent = SilentApart{};
+        g_silent_relink = g_link.up ? 0 : LinkPeer().last_peer_session;
+        return;
+    }
+    if (g_silent.gone) {
+        return;
+    }
+    if (quiet >= 1000) {
+        StallNotice(g_silent.host); // (R5)
+    }
+    if (NetplayMutated("silent_own_gone_rule") ? quiet < 30000 : !LinkedCheckIn(g_silent.check, g_link.tick, quiet, kCheckInAfterMs, false)) {
+        return;
+    }
+    const int host = 1; // (the host, player 1: the notice's and the split's int)
+
+    g_silent.gone = true;
+    std::fprintf(stderr, "netplay: the host not heard since this copy went apart (%lld ms quiet), and the check-in says gone\n", quiet);
+    SetPlayerNotice(host, NetplayShownName(g_silent.host) + " has left", kRowLeftGame);
+    SplitPlayerGone(host, "not heard since this copy went apart, and the check-in says gone", false);
+}
+
 void Close(const char *why) {
     // (coop-zonegroups: the other's word that its player went on to another place mid-merge: both play on apart, as a group's end)
     const bool went_on = LinkPeer().peer_gave_up && LinkPeer().peer_went_on;
     const bool group_over = g_closing_group_over || went_on; // coop-pt4-p2drop
-    const bool apart = group_over || std::strncmp(why, "went apart", 10) == 0;
+    const bool silent = g_closing_silent;                     // coop-hostsilent
+    const bool apart = group_over || silent || std::strncmp(why, "went apart", 10) == 0;
 
     if (went_on && !g_closing_group_over) {
         NetSessionTo(NetSession::Apart, why);
     }
     g_closing_group_over = false;
+    g_closing_silent = false;
     HoldReset(); // coop-dropfreeze
     SayGaveUp(group_over); // coop-catchupdrop: under this link's session, before the new one below
     StarJoinsSayGaveUp(); // coop-joingiveup: and to each joiner this copy serves beside its lockstep
@@ -65,7 +167,7 @@ void Close(const char *why) {
 
     // coop-v03pt2-chests2: the gone player's opening ends here, any player (the game's player 1 too) and any going (a drop as a Leave):
     // no end command of theirs comes now, and this copy plays on alone (nothing to keep alike). (Their member's rules stay below.)
-    if (!apart) {
+    if (!apart || silent) { // (coop-hostsilent: apart by a silence, no end command of theirs comes either)
         coop::PresentPlayerGone(gone, why);
     }
     if (const coop::MaybePlayer left = coop::PlayerFromWire(gone); !apart && left.joiner()) {
@@ -76,7 +178,7 @@ void Close(const char *why) {
         coop::PlayerForget(left.get()); // coop-rejoin (before the floor's checkpoint below)
     }
     if (g_last_close_apart) {
-        if (!group_over) {
+        if (!group_over && !silent) {
             SetAreaNotice(AreaNotice(false, g_apart_mover));
         }
     } else {

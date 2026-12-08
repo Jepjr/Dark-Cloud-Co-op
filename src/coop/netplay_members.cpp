@@ -4,6 +4,7 @@
 // join's change by the host's command kCmdMembers on one tick on every copy and in its joiner's replay. Step 3 takes the host's words away.)
 #include "coop/netplay_internal.hpp"
 #include "coop/coop_state.hpp"
+#include "coop/coop_worlds.hpp"
 
 #include <bit>
 
@@ -299,11 +300,14 @@ bool MembersOutQueued(coop::PlayerNum player) {
     return std::any_of(g_member_commands.begin(), g_member_commands.end(), [player](const NetCommand &c) { return (c.b & 0x3F & CopyBit(player)) != 0; });
 }
 
-NetCommand MembersOutCommand(coop::PlayerNum player) {
+// coop-hostsilent: an out command's player plays on apart (c's top bit; c is the joiner's own-pads word only in a join's command).
+constexpr std::uint32_t kOutApart = 0x80000000u;
+NetCommand MembersOutCommand(coop::PlayerNum player, bool apart) {
     NetCommand command;
 
     command.kind = kCmdMembers;
     command.b = CopyBit(player);
+    command.c = apart ? kOutApart : 0;
     return command;
 }
 
@@ -367,6 +371,13 @@ void MembersCommandApply(coop::PlayerNum player, const NetCommand &command, std:
     for (const coop::PlayerNum p : coop::Joiners()) {
         if ((out & CopyBit(p)) != 0 && NetplayPlayerQuit(p)) {
             ReleaseGoneMember(p, "its Quit Game, out of the lockstep");
+        }
+        // coop-hostsilent (R4's 3p find, Jep 12-08): a player out apart (its copy went on alone through a silence) is synced with as a split's
+        // leaver here, on this tick on every copy that stays, as a star split's stayers all do (slotsync::StarLeft): the host alone did it at
+        // its hold's end, outside the lockstep, its save region written on his copy only (OUT OF SYNC on 'save'). DC_NETPLAY_MUTATE=
+        // apart_out_host_only (twin): the host alone, at the hold's end, as before.
+        if ((out & CopyBit(p)) != 0 && p != g_link.player && (command.c & kOutApart) != 0 && !OwnOf(command).has() && !NetplayMutated("apart_out_host_only")) {
+            CoopWorldsStarApart(p.slot() + 1); // (its player number)
         }
         if ((out & CopyBit(p)) != 0 && p != g_link.player) {
             coop::PlayerForget(p); // coop-rejoin

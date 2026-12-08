@@ -6408,6 +6408,24 @@ void CoopWorldsStarBackNow(int player) {
     }
 }
 
+// coop-hostsilent (netfail R1): every copy that stays (the host's members command taking it out, on one tick: MembersCommandApply): player's
+// copy went on apart through a silence of the host's (its hold ended as apart, StarDrop): from here it is a player apart from the group as a
+// star split's leaver is (the stayer's side of SplitTo, slotsync::StarLeft, run on every stayer alike):
+// what it does apart and what the group does come to each other, its characters too, so its merge back has the word it waits for (statsync).
+// Before, the host's sync never began for it: its copy waited for a word of the host's characters for good and never linked back.
+// DC_WORLDS_MUTATE=silent_apart_unsynced (twin): nothing, as before.
+void CoopWorldsStarApart(int player) {
+    if (!On() || player < 2 || player > coop::kMaxPlayers || player == Self() || Mutated("silent_apart_unsynced")) {
+        return;
+    }
+    char line[160];
+
+    std::snprintf(line, sizeof line, "star: player %d went on apart through a silence: apart from the host's group from tick %lld, synced as a split's leaver",
+                  player, (long long) g_state.tick);
+    Log(line);
+    slotsync::StarLeft(player);
+}
+
 // coop-six wave 4 (the host-less group, b1): its leader: the group's trade ask of the host apart (step 0: a the offer, b the member wanted, c the
 // asker), or its withdrawal (3), to the host, resent until acknowledged.
 void CoopWorldsHostlessTradeSend(int step, int offer, int wanted, int asker) {

@@ -1353,6 +1353,48 @@ void SetAreaNotice(const AreaLine &line) {
     g_notice.player = line.player;
     g_notice.row = line.row;
 }
+// coop-hostsilent (netfail R5): nothing on screen said why a player stood or a game stopped (5 to 38 s with no word, the first "has left").
+// Now, from 1 s of a player's silence while this copy plays on past it (the host's hold of a joiner, a joiner apart from its silent host),
+// our notice says so: "Waiting for <name>..." in that player's party row, or "Connection lost: reconnecting..." at the top left when this
+// copy hears none of two or more others. It stays while the silence lasts (each tick's StallNotice keeps it) and goes as the player is
+// heard again (StallNoticeTick, the next tick without one). DC_NETPLAY_MUTATE=no_stall_notice (twin): none, as before.
+struct StallShown {
+    std::string                           text;
+    std::chrono::steady_clock::time_point at{};
+};
+static StallShown g_stall;
+COOP_LOCAL(g_stall, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
+
+void StallNotice(coop::MaybePlayer player) {
+    if (NetplayMutated("no_stall_notice")) {
+        return;
+    }
+    const auto        now = std::chrono::steady_clock::now();
+    const std::string text = player.none() ? std::string("Connection lost: reconnecting...") : "Waiting for " + NetplayShownName(player) + "...";
+
+    if (g_stall.text != text || g_notice.text != text) {
+        SetNotice(text);
+        g_notice.player = player.none() ? 0 : player.get().slot() + 1; // (the notice's int: 0 none)
+        g_notice.row = player.none() ? "" : "Waiting...";
+    }
+    g_notice.until = now + std::chrono::milliseconds(1500); // (kept while it is said each tick)
+    g_stall.text = text;
+    g_stall.at = now;
+}
+
+void StallNoticeTick() {
+    const auto now = std::chrono::steady_clock::now();
+
+    if (g_stall.text.empty() || now - g_stall.at < std::chrono::milliseconds(200)) {
+        return;
+    }
+    if (g_notice.text == g_stall.text) {
+        g_notice.until = now;
+    }
+    std::fprintf(stderr, "netplay: notice cleared: %s (heard again)\n", g_stall.text.c_str());
+    g_stall = StallShown{};
+}
+
 std::string g_quit_note;
 COOP_LOCAL(g_quit_note, "this copy's link: lockstep, join, transport and notices (netplay's machinery; the game state it moves is in the set)");
 
@@ -2393,7 +2435,9 @@ void NetplayTick() {
         for (const coop::PlayerNum p : coop::Players()) {
             arriving = arriving || (g_link.player != p && NetplayArriverRests(p));
         }
-        const int  unbounded = NetplayPartnerLinked() && !alone_here && !arriving && !HoldsAny() && !NetplayMutated("paced_always") ? 1 : 0;
+        // (coop-hostsilent: a player out as apart through a silence is on the game's pace, its merge back on the wall clock (a 3 s wait for a word
+        // of its play apart): its group flat out meanwhile ran thousands of ticks on ahead of it, past any row's ticks, as no real game runs)
+        const int  unbounded = NetplayPartnerLinked() && !alone_here && !arriving && !HoldsAny() && !ApartSilentOut() && !NetplayMutated("paced_always") ? 1 : 0;
 
         if (unbounded != paced_now) {
             ClockSetUnbounded(unbounded == 1);
@@ -2609,6 +2653,8 @@ void NetplayTick() {
         TickPart("Listen");
         Listen();
     }
+    SilentApartTick(); // coop-hostsilent
+    StallNoticeTick(); // coop-hostsilent (R5)
 
     TickPart("HoldBudgetForJoin");
     HoldBudgetForJoin();
@@ -3116,6 +3162,13 @@ void NetplayTick() {
                 return;
             }
 
+            // coop-hostsilent (netfail R1, same rules: a joiner plays on past a silent host as the host does past a silent joiner): quiet for
+            // kHoldAfterMs, this joiner's copy goes apart in place and plays on, listening on for the host (SilentApartBegin); heard again,
+            // the merge brings them together, and the host's hold of it ends as apart (HoldsTick). Before, it stood up to the UDP drop.
+            if (!old_rule && heard_ms(word) > kHoldAfterMs && SilentApartAllowed(tick)) {
+                SilentApartBegin(tick, heard_ms(word));
+                return;
+            }
             // coop-dropfreeze: quiet for kHoldAfterMs, this host plays on, the other player held (the check-in goes on beside its
             // play; a star's joiners: StarWaitStep). Its pad of this tick is then the hold's: the wait ends on the next pass.
             if (!old_rule && !StarCopies() && HoldAllowed(LinkPeer().player.get(), tick) && heard_ms(word) > kHoldAfterMs) {

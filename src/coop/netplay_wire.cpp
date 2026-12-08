@@ -1971,6 +1971,8 @@ void ReceivePass(std::chrono::steady_clock::time_point pass_from) {
         PeerScope scope(from);
         StarJoinDatagram sj_scope(from); // coop-six wave 4 (4f): a star joiner's catch-up words go to its own catch-up
 
+        LinkPeer().any_at = std::chrono::steady_clock::now(); // coop-hostsilent: heard at all (SilentApartTick)
+
         if (ViaPassBack(from, magic, buffer, got)) { // coop-zonegroups
             continue;
         }
@@ -2258,8 +2260,8 @@ void ReceivePass(std::chrono::steady_clock::time_point pass_from) {
 
         // (the last Hello heard, not one in this pass: Listen clears peer_hello_got each pass, and the host's linking Hellos
         // stop once it has linked, so most of its first pieces come in passes without one)
-        if (!g_link.up && LinkPeer().peer_hello.session != 0 && session == LinkPeer().peer_hello.session && session != LinkPeer().last_peer_session &&
-            magic == kChunkMagic && got == (int) sizeof(Chunk)) {
+        if (!g_link.up && LinkPeer().peer_hello.session != 0 && session == LinkPeer().peer_hello.session &&
+            (session != LinkPeer().last_peer_session || SilentApartRelinkSession(session)) && magic == kChunkMagic && got == (int) sizeof(Chunk)) {
             g_prelink_seen++;
 
             if (!NetplayMutated("pieces_before_link_dropped") && g_prelink_pieces.size() < (std::size_t) kChunks * 2) {
