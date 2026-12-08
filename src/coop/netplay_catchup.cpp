@@ -859,6 +859,16 @@ void EnterLockstep(std::int64_t join) {
         g_link.newest = NetplayMutated("star_join_second") ? live - 1 : join + g_link.delay - 1;
         std::fprintf(stderr, "netplay: star: this copy (player %d) joins the group's lockstep at tick %lld by catch-up: the copies %02x, its own pads from tick %lld\n",
                      g_link.player.n(), (long long) join, (unsigned) MembersNow(), (long long) live);
+        // coop-blipcatchup (netfail R4): landed in place (its catch-up over it where it stands, no load), this copy takes its own player's stand
+        // at J, as every other copy's load of its body takes it there (PlaceAfterLoad, the seats' load). Its own body is no town body loaded
+        // here, so the stand the host's state set carried stayed set on this copy alone: a player back from a blip in the place it went apart
+        // in, OUT OF SYNC on g_stands at the next compare. Its body is where its own copy had it, the stand's place (the group's word).
+        // DC_NETPLAY_MUTATE=own_stand_kept_at_j (twin): kept, as before.
+        if (coop::SpawnStand own; g_catch.land_here && g_link.player.joiner() && mode == GAME_MODE_EDIT && !NetplayMutated("own_stand_kept_at_j") &&
+                                  coop::SpawnTakeStandFor(g_link.player, EdInteriorFlag != 0 ? (MapNo | coop::kIndoorStand) : MapNo, &own)) {
+            std::fprintf(stderr, "netplay: star: this copy landed in place: its own player's stand (%.0f %.0f %.0f) taken at J %lld, as the others' load of it\n",
+                         own.pos[0], own.pos[1], own.pos[2], (long long) join);
+        }
         // (coop-zonegroups: served into a group player 1 is not in, its datagrams passed on by his copy: that group's from here)
         if (!g_link.player.host() && (MembersNow() & CopyBit(coop::kHost)) == 0) {
             HostlessFromHere("a joiner in a group without player 1");

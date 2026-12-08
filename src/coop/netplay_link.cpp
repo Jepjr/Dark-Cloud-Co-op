@@ -33,6 +33,32 @@ void CloseGroupOver(const char *why) {
 static bool g_closing_silent = false;
 COOP_LOCAL(g_closing_silent, "this copy's link: the close under way is a silence's apart in place");
 
+// coop-blipcatchup (netfail R4): the zone this copy was in as its link went down by a silence (SilentApartBegin, or the host's end of a held
+// player's hold as apart), -1 none. Its merge back in the same zone is no move of anyone's: nobody entered or left the area, so no area
+// notice says so (a short blip is caught up in place, unseen). A merge in another zone (a player walked on while apart) still says it.
+struct SilentZone {
+    int mode = -1, map = -1, floor = -1;
+};
+static SilentZone g_silent_zone;
+COOP_LOCAL(g_silent_zone, "this copy's link: the zone its link went down in by a silence (coop-blipcatchup)");
+
+// Whether this coming link is a merge back from a silence in the zone it went down in (said once, and forgotten either way).
+static bool SilentMergeQuiet() {
+    SilentZone here;
+
+    CoopWorldsHereZone(&here.mode, &here.map, &here.floor);
+    const bool quiet = g_silent_zone.mode >= 0 && here.mode == g_silent_zone.mode && here.map == g_silent_zone.map && here.floor == g_silent_zone.floor &&
+                       !NetplayMutated("blip_merge_notice");
+
+    if (g_silent_zone.mode >= 0) {
+        std::fprintf(stderr, "netplay: blip: the merge back from a silence is %s (zone mode %d map %d floor %d, now mode %d map %d floor %d)\n",
+                     quiet ? "in the zone it went apart in: no area notice" : "in another zone: its area notice", g_silent_zone.mode, g_silent_zone.map,
+                     g_silent_zone.floor, here.mode, here.map, here.floor);
+    }
+    g_silent_zone = SilentZone{};
+    return quiet;
+}
+
 void CloseSilentApart(const char *why) {
     g_closing_silent = !NetplayMutated("silent_apart_as_drop");
     Close(why);
@@ -149,6 +175,10 @@ void Close(const char *why) {
     }
     g_closing_group_over = false;
     g_closing_silent = false;
+    g_silent_zone = SilentZone{};
+    if (silent) { // coop-blipcatchup
+        CoopWorldsHereZone(&g_silent_zone.mode, &g_silent_zone.map, &g_silent_zone.floor);
+    }
     HoldReset(); // coop-dropfreeze
     SayGaveUp(group_over); // coop-catchupdrop: under this link's session, before the new one below
     StarJoinsSayGaveUp(); // coop-joingiveup: and to each joiner this copy serves beside its lockstep
@@ -1025,7 +1055,10 @@ bool Begin(const NetplayHello &mine, bool lone = false) {
                      "it plays on apart and passes a group's datagrams on");
     } else if (g_last_close_apart) { // coop-uinotice: a merge
         // the arriver at a stayer's merge (the link's end that was not there first); the host's state at a plain link says neither
-        SetAreaNotice(AreaNotice(true, g_merge_mover));
+        // (coop-blipcatchup, DC_NETPLAY_MUTATE=blip_merge_notice (twin): a merge back from a silence in its own zone says nothing)
+        if (!SilentMergeQuiet()) {
+            SetAreaNotice(AreaNotice(true, g_merge_mover));
+        }
     } else {
         SetPlayerNotice((int) LinkPeer().peer_hello.player, g_link.player.host() ? PeerName(LinkPeer().peer_hello) + " has joined" : "Joined " + PeerName(LinkPeer().peer_hello) + (g_adopt_note.empty() ? "" : ". The host's settings are used: " + g_adopt_note),
                     kRowJoined);
