@@ -941,8 +941,13 @@ bool HeldNoTrips() {
     return g_held.in && !NetplayMutated("slack_through_holds");
 }
 
+// (coop-silentrejoin: till it is in the lockstep again, its join from the host's state too: out of star_left as its join began, the host
+// flat out beside the others back first, its replay never gained on him: "not gaining", a fresh state set, and again)
 bool ApartSilentOut() {
-    g_apart_silent &= g_link.star_left;
+    if (!g_link.up) {
+        g_apart_silent = 0;
+    }
+    g_apart_silent &= (std::uint8_t) (g_link.star_left | ~CopiesAt(g_link.tick)); // (out: star_left, then its join; back: in the copies)
     return g_apart_silent != 0;
 }
 
@@ -1052,6 +1057,7 @@ static bool HostlessHeldSpoke(coop::PlayerNum player) {
 }
 
 void HoldReset() {
+    g_apart_silent = 0; // (coop-hostsilent's test pacing)
     for (SeatHold &h : g_holds) {
         h = SeatHold{};
     }

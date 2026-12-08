@@ -9567,17 +9567,21 @@ bool CoopWorldsMayLink() {
     // nothing heard of her since, the old rule, stays for a copy that came back before its first Hello said so.)
     // DC_WORLDS_MUTATE=fresh_rejoin_drop_only (twin): after a drop only, as before.
     const bool fresh = NetplayPeerFirstLink() && !Mutated("fresh_rejoin_drop_only") && !NetSessionOff();
+    // coop-silentrejoin (3+ players, the host's network down; players 2-6 alike): this copy went apart in the host's silence and he held it,
+    // never closing their link (his Hellos are under its session still): no play of his apart will come, so it joins back from his state at
+    // once. It waited the 3 s below for a word that never comes. DC_WORLDS_MUTATE=held_host_waited (twin): the 3 s wait, as before.
+    const bool held = g_state.dropped && !OtherRow().peer_heard && NetplayHostHeldThroughSilence() && !Mutated("held_host_waited");
 
     if (((g_state.dropped && !OtherRow().peer_heard) || fresh) && !Mutated("no_fresh_rejoin")) {
         const auto now = std::chrono::steady_clock::now();
 
-        if (g_state.fresh_wait_since == std::chrono::steady_clock::time_point{} && !fresh) {
+        if (g_state.fresh_wait_since == std::chrono::steady_clock::time_point{} && !fresh && !held) {
             g_state.fresh_wait_since = now;
-        } else if (fresh || now - g_state.fresh_wait_since > std::chrono::seconds(3)) {
+        } else if (fresh || held || now - g_state.fresh_wait_since > std::chrono::seconds(3)) {
             char line[160];
 
             std::snprintf(line, sizeof line, "player %d came back as a new copy (%s): it joins from the host's state", WorldsPeer(),
-                          fresh ? "its Hello says it never linked" : "a Hello, no word of play apart");
+                          fresh ? "its Hello says it never linked" : held ? "he held this copy through his silence: nothing of his apart" : "a Hello, no word of play apart");
             Log(line);
             NetSessionTo(NetSession::Rejoining, "a new copy of the other player");
             g_merge_state_in = false; // coop-localfix

@@ -85,19 +85,33 @@ struct SilentApart {
 };
 static SilentApart g_silent;
 COOP_LOCAL(g_silent, "this copy's link: apart in place from a silent host (coop-hostsilent)");
-// The session of the link this copy went apart from in the host's silence, from his first word again till it links: the host never closed
-// it (he held this copy, then took it out as apart), so his catch-up for its merge back comes under that same session.
-static std::uint32_t g_silent_relink = 0;
-COOP_LOCAL(g_silent_relink, "this copy's link: the session it merges back under after going apart from a silent host (coop-hostsilent)");
+// When this copy went apart in the host's silence, kept from his first word again till it links: a Hello of his heard since (Peer hello_at;
+// the one held from before his silence says nothing of now) under the session of the link it left says he never closed that link (he held
+// this copy, then took it out as apart): his catch-up for its merge back comes under that same session.
+static std::chrono::steady_clock::time_point g_silent_relink{};
+COOP_LOCAL(g_silent_relink, "this copy's link: when it went apart from a silent host, till it links back (coop-hostsilent)");
+static bool g_silent_relink_said = false;
+COOP_LOCAL(g_silent_relink_said, "this copy's link: the host's held link said once (coop-silentrejoin, log)");
 
 // coop-hostsilent (3p, player 2's own outage): the host's catch-up pieces read before this copy linked back are kept for the link, as any new
 // link's are (g_prelink_pieces), though their session is the last link's: dropped as that link's lingering ones, the checkpoint's first blob
 // waited for the host's overdue resend, a 2 s stand at the merge. DC_NETPLAY_MUTATE=silent_relink_pieces_dropped (twin): dropped, as before.
-bool SilentApartRelinkSession(std::uint32_t session) {
+bool SilentApartRelinkSessionIs(std::uint32_t session) {
     if (g_link.up) {
-        g_silent_relink = 0;
+        g_silent_relink = {};
     }
-    return session != 0 && session == g_silent_relink && !NetplayMutated("silent_relink_pieces_dropped");
+    const bool held = g_silent_relink != std::chrono::steady_clock::time_point{} && LinkPeer().hello_at > g_silent_relink && session != 0 &&
+                      session == LinkPeer().last_peer_session && LinkPeer().peer_hello.session == session;
+
+    if (held && !g_silent_relink_said) {
+        g_silent_relink_said = true;
+        std::fprintf(stderr, "netplay: the host's Hello since his silence is under the link this copy left (%08x): he held it (the link never closed) [t %lld]\n",
+                     (unsigned) session, LogMs());
+    }
+    return held;
+}
+bool SilentApartRelinkSession(std::uint32_t session) {
+    return SilentApartRelinkSessionIs(session) && !NetplayMutated("silent_relink_pieces_dropped");
 }
 
 void SilentApartBegin(std::int64_t tick, long long quiet) {
@@ -138,11 +152,14 @@ void SilentApartTick() {
     const long long quiet = (long long) std::chrono::duration_cast<std::chrono::milliseconds>(now - g_silent.quiet_from).count();
 
     if (g_link.up || LinkPeer().any_at > g_silent.began) {
-        std::fprintf(stderr, "netplay: the host heard again %lld ms after this copy went apart from his silence%s\n",
+        std::fprintf(stderr, "netplay: the host heard again %lld ms after this copy went apart from his silence%s [t %lld]\n",
                      (long long) std::chrono::duration_cast<std::chrono::milliseconds>(now - g_silent.began).count(),
-                     g_link.up ? ": linked again" : ": the merge brings the copies together");
+                     g_link.up ? ": linked again" : ": the merge brings the copies together", LogMs());
+        // (a host this copy's check-in named gone dropped it too: he held nothing, it joins back as R2's late join; JoinerForgetsGoneHost
+        // forgot his session, and the held-host rule is never asked of him)
+        g_silent_relink = g_link.up || g_silent.gone ? std::chrono::steady_clock::time_point{} : g_silent.began;
+        g_silent_relink_said = false;
         g_silent = SilentApart{};
-        g_silent_relink = g_link.up ? 0 : LinkPeer().last_peer_session;
         return;
     }
     if (g_silent.gone) {
@@ -2157,3 +2174,13 @@ bool Open() {
     return true;
 }
 } // namespace netplay_internal
+
+// coop-silentrejoin: see netplay.hpp. Its peer 0, the host's link: his last Hello's session is the one this copy went apart from (each
+// joiner alike, players 2-6: its own link to the host). Two players: the host goes apart too (CloseSilentApart: a new session), so his
+// Hellos come under a new one and his play apart merges as any.
+bool NetplayHostHeldThroughSilence() {
+    using namespace netplay_internal;
+    PeerScope scope(0);
+
+    return !g_link.up && g_link.player.joiner() && LinkPeer().peer_hello.session != 0 && SilentApartRelinkSessionIs(LinkPeer().peer_hello.session);
+}

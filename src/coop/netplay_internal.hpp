@@ -812,6 +812,7 @@ struct Peer {
     std::chrono::steady_clock::time_point peer_busy_at{}; // the other copy's last Busy
     std::chrono::steady_clock::time_point word_at{}; // coop-falsedrop: the other copy's last datagram of this link, any kind (LinkedCheckIn)
     std::chrono::steady_clock::time_point any_at{};  // coop-hostsilent: its last datagram of any kind, under any session (a Hello too)
+    std::chrono::steady_clock::time_point hello_at{}; // coop-silentrejoin: its last Hello heard (peer_hello's)
     std::chrono::steady_clock::time_point peer_linking_at{}; // coop-worlds: the other copy's last link datagram heard while listening
     std::uint32_t peer_linking_session = 0; // coop-linkrace: ... and the session it came under
     bool          link_heard = false;       // coop-linkrace: a datagram of the other copy's link came while this one was up
@@ -1791,7 +1792,8 @@ void CloseSilentApart(const char *why); // coop-hostsilent: a silence's apart in
 bool SilentApartAllowed(std::int64_t tick);                // coop-hostsilent: a joiner's wait on a silent host may go apart in place (below)
 void SilentApartBegin(std::int64_t tick, long long quiet); // coop-hostsilent (below)
 void SilentApartTick();
-bool SilentApartRelinkSession(std::uint32_t session);                                    // coop-hostsilent: each tick of a copy apart from a silent host (below)
+bool SilentApartRelinkSession(std::uint32_t session);
+bool SilentApartRelinkSessionIs(std::uint32_t session); // (coop-silentrejoin: the session alone, no twin)                                    // coop-hostsilent: each tick of a copy apart from a silent host (below)
 void StallNotice(coop::MaybePlayer player);                // coop-hostsilent (R5): player not heard (none: no one is), this tick
 void StallNoticeTick();                                    // coop-hostsilent (R5): a notice no longer said goes
 

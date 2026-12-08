@@ -2124,6 +2124,7 @@ void ReceivePass(std::chrono::steady_clock::time_point pass_from) {
         const int helloHead = (int) (offsetof(NetplayHello, protocol) + sizeof(std::uint32_t));
         if (magic == kNetplayHelloMagic && got != (int) sizeof(NetplayHello) && got >= helloHead && !NetplayMutated("hello_size_exact")) {
             LinkPeer().peer_hello = HelloOfSize(buffer, got);
+            LinkPeer().hello_at = std::chrono::steady_clock::now(); // coop-silentrejoin
             COOP_LOCAL_FN(log) static int said = 0;
             if (said != got) {
                 said = got;
@@ -2162,6 +2163,7 @@ void ReceivePass(std::chrono::steady_clock::time_point pass_from) {
                 }
             }
             std::memcpy(&LinkPeer().peer_hello, buffer, sizeof LinkPeer().peer_hello);
+            LinkPeer().hello_at = std::chrono::steady_clock::now(); // coop-silentrejoin
             LinkPeer().peer_hello_got = true;
             RememberPeerName(); // coop-areanotice
             LinkPeer().heard_hellos++;

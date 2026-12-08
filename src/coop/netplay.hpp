@@ -255,6 +255,9 @@ void NetplayHelloNow();        // coop-areacard: a Hello goes on the next listen
 std::uint32_t NetplayPeerHelloSession(); // coop-linkrace: the other copy's Hello's session (test hooks)
 // coop-session: the other copy's last Hello says it has never linked (a copy started anew, joining from its title).
 bool NetplayPeerFirstLink();
+// coop-silentrejoin: a joiner apart from a silent host, the host heard again under the session it went apart from: he never closed that
+// link (he held this copy, then took it out of his lockstep as apart), so he has no play apart to merge: it joins back from his state.
+bool NetplayHostHeldThroughSilence();
 // coop-p2skin: player 2's copy, linked but before the host's first state (a join from the title, Local's included), steps
 // its own game to the resync, Toan and all, then flashes black for the resync's load (Jep, 2026-10-24: "P2 still shows up
 // as Toan before P1 loads in", "the game flashes black and catches up"). Its window holds the frame it came from until the
