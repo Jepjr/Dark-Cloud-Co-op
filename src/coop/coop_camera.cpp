@@ -1547,9 +1547,18 @@ void StandBesideArrival() {
     static bool joined_mid = false;
 
     if (opening && !was) {
-        joined_mid = EntranceWindowSeen();
+        // coop-stairsarrive (#310, a v0.3 playtest report: "P1 enters the dungeon while P2 is already there: P1's and P2's character walk
+        // down the stairs"): this copy's own arrival, alone, cut by a merge with a player already on the floor (a pick join,
+        // CoopWorldsArrivalCut): the opening begins here only as the link brings that player's body in, mid-way through his arrival, and
+        // was called a together start: her body walked his trail down the stairs (players 3-6 too: EntranceTogether) till her state set put
+        // her back where she stood. She was there first: no together start. DC_COOP_MUTATE=pick_join_together (twin): together, as before.
+        const bool window = EntranceWindowSeen();
+
+        joined_mid = window || (CoopWorldsArrivalCut() && !CoopMutate("pick_join_together"));
         std::fprintf(stderr, "coop: opening: map %d floor key %d begins on this copy: %s\n", selectMapNo, UserStatus != nullptr ? selectMapNo * 256 + UserStatus->cur_floor : -1,
-                     joined_mid ? "joined mid-way in an entrance window (no together start)" : "together start");
+                     window       ? "joined mid-way in an entrance window (no together start)"
+                     : joined_mid ? "its own arrival, merged with a player already on the floor (no together start)"
+                                  : "together start");
         if (!joined_mid) {
             g_together = UserStatus != nullptr ? selectMapNo * 256 + UserStatus->cur_floor : -1000; // (FloorKey)
         }
