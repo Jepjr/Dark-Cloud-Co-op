@@ -90,6 +90,13 @@ void Close(const char *why) {
         }
     }
     g_apart_mover = coop::MaybePlayer{};
+    // coop-netrejoin (12-08 netfail audit, R2): a joiner whose host it dropped (no Leave, no split: the check-in found it gone) forgets that
+    // link's session, as a given-up catch-up does. The host drops it too and takes it back as a late join, under its session unchanged while
+    // it stayed linked with another player: kept, that join's Hello and every snapshot piece read as the old link's ("a piece dropped
+    // unread"), and the player stayed apart for good. DC_NETPLAY_MUTATE=drop_keeps_host_session (twin): kept, as before.
+    if (!apart && !LinkPeer().peer_left && !g_link.player.host() && !NetplayMutated("drop_keeps_host_session")) {
+        LinkPeer().last_peer_session = 0;
+    }
     // (coop-a3-close: a host-less group's end names nobody: no player of this link went down, its peer 0 (the host's relay, or the host's
     // last pair partner) is no one this copy waits for; every player apart, it listens for whoever links next. It named peer 0's player.
     // DC_NETPLAY_MUTATE=group_over_as_drop (twin, coop-pt4-p2drop's): as before.)

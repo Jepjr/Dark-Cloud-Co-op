@@ -409,13 +409,16 @@ bool LinkedCheckIn(LinkCheck &c, std::int64_t tick, long long quiet, int after) 
     }
 
     const long long silent = since(c.heard_at);
+    // coop-netrejoin test hook DC_NETPLAY_TEST_SILENT_GONE_MS=N: UDP's "nothing at all heard" rule after N ms, not 30 s (a row's outage past
+    // the drop, then the network back, inside its tick budget)
+    static const int silent_gone_ms = TestEnv("DC_NETPLAY_TEST_SILENT_GONE_MS") != nullptr ? std::atoi(TestEnv("DC_NETPLAY_TEST_SILENT_GONE_MS")) : kCheckUnknownSilentMs;
     const std::string who = NetplayShownName(coop::PlayerFromWire(other)); // (coop-samevote, Jep 11-23 same rules: by name, not "the other")
     std::string       said;
     const char     *closed = steam == 4   ? (said = "Steam says " + who + " closed the session").c_str()
                              : steam == 5 ? "Steam says the session failed"
                              : steam == 0 ? (said = "Steam has no session with " + who).c_str()
                              : steam == -2 && reset ? (said = "the system says no one is at " + who + "'s port").c_str()
-                             : steam == -2 && silent >= kCheckUnknownSilentMs ? "nothing at all heard over UDP for 30 s"
+                             : steam == -2 && silent >= silent_gone_ms ? "nothing at all heard over UDP for 30 s"
                                                                               : nullptr;
 
     if (closed != nullptr) {

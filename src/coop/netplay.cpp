@@ -3144,6 +3144,13 @@ void NetplayTick() {
             if (ms(start) > 250 && ms(pumped) > 100) {
                 SDL_PumpEvents();
                 pumped = now;
+                // coop-netfail (DC_TICK_STATS_WALL=1, a measure): a stalled wait says so each second, on the steady clock
+                COOP_LOCAL_FN(test) static std::chrono::steady_clock::time_point walled{};
+                if (now - walled > std::chrono::seconds(1) && TestEnvOn("DC_TICK_STATS_WALL")) {
+                    walled = now;
+                    std::fprintf(stderr, "tick-stats: wall %lld ms waiting at link tick %lld for %lld ms\n",
+                                 (long long) std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count(), (long long) tick, (long long) ms(start));
+                }
 
                 // (coop-splitscreen: the split window closed while the link stalls: view 0's own window is hidden)
                 if (SDL_HasEvent(SDL_EVENT_QUIT) || SplitQuitAsked()) {

@@ -454,11 +454,23 @@ long long SteadyMs() {
     return (long long) std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
+// coop-netfail (Jep 12-07): the blackout is this copy's network down, both ways: nothing leaves it and nothing reaches it (one player's
+// router or Wi-Fi gone), so a cut on one copy alone is that player's outage and the others' links stay up.
+bool InBlackout() {
+    const long long until = g_blackout_until_ms.load();
+    long long       seen = until;
+
+    if (until != 0 && SteadyMs() >= until && g_blackout_until_ms.compare_exchange_strong(seen, 0)) {
+        std::fprintf(stderr, "netplay: test: the network is back (the blackout ended) at wall %lld ms\n", SteadyMs());
+    }
+    return until != 0 && SteadyMs() < until;
+}
+
 } // namespace
 
 void NetSocketBlackout(int ms) {
     g_blackout_until_ms = SteadyMs() + ms;
-    std::fprintf(stderr, "netplay: test: network blackout for %d ms (nothing sent)\n", ms);
+    std::fprintf(stderr, "netplay: test: network blackout for %d ms (nothing sent or heard) at wall %lld ms\n", ms, SteadyMs());
     std::fflush(stderr);
 }
 
@@ -482,6 +494,9 @@ void NetSocketViaFirst(int peer, const void *head) {
 void NetSocketSendBack(const void *data, std::size_t size) {
     std::lock_guard<std::mutex> hold(g_send_lock);
 
+    if (InBlackout()) {
+        return;
+    }
     if (g_from_steam != 0) {
         NetSteamSend(g_from_steam, data, size);
     } else if (g_from.address != 0) {
@@ -499,7 +514,7 @@ bool NetSocketSendTo(int peer, const void *data, std::size_t size) {
 
     g_impair.sent++;
 
-    if (g_blackout_until_ms.load() != 0 && SteadyMs() < g_blackout_until_ms.load()) {
+    if (InBlackout()) {
         g_impair.dropped++;
         return true;
     }
@@ -985,6 +1000,9 @@ int ReadOne(unsigned char *data, std::size_t size, Address &from, std::uint64_t 
         if (blocked && !said) {
             said = true;
             std::fprintf(stderr, "netplay: test: NAT block: every datagram but STUN's dropped\n");
+        }
+        if (got > 0 && InBlackout()) {
+            continue; // coop-netfail: heard by no one while this copy's network is down
         }
         if (got > 0 && (blocked || g_test_cut)) {
             if (!said) {

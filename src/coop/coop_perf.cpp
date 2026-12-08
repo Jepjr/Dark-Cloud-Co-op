@@ -155,6 +155,11 @@ void Report(Clock::time_point now) {
             std::fprintf(stderr, "tick-stats: display pace %.3f ms a frame, %d cuts\n", pace, cuts);
         }
     }
+    // coop-netfail (DC_TICK_STATS_WALL=1, a measure): the window's end on the machine's steady clock, alike for every copy on one PC
+    if (TestEnvOn("DC_TICK_STATS_WALL")) {
+        std::fprintf(stderr, "tick-stats: wall %lld ms at tick %lld\n",
+                     (long long) std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count(), static_cast<long long>(g_perf.total));
+    }
     const std::string parts = NetplayTickPartsWindow(static_cast<long long>(w.ticks));
     if (w.net / ticks >= 1.0) {
         std::fprintf(stderr, "tick-stats: netplay tick's parts, ms a tick: %s\n", parts.c_str());

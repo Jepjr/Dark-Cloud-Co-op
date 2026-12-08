@@ -992,6 +992,17 @@ bool StarBack(int p) {
     return g_link.player.host() && g_link.up && p >= 2 && p <= coop::kMaxPlayers && (g_link.star_left & CopyBit(coop::PlayerFromWire(p))) != 0 && CoopWorldsStarBackReady(p) &&
            !NetplayMutated("star_rejoin_off");
 }
+
+// coop-netrejoin (12-08 netfail audit, R2): the host: peer 0's player (the link's own) was dropped from the running lockstep (its check-in
+// found it gone, StarDrop) and no other joiner took peer 0, as when every joiner went in one outage of the host's: out of the lockstep, apart
+// by no split and in no host-less group. Its Hellos are then a join as any other dropped player's on peer 1-5: by snapshot. Refused (peer 0
+// joins only when back in its group's zone), it stayed apart for good. DC_NETPLAY_MUTATE=dropped_peer0_waits (twin): refused, as before.
+bool StarPeerZeroDropped() {
+    const coop::MaybePlayer p = g_link.peers[0].player;
+
+    return g_link.player.host() && g_link.up && p.joiner() && (MembersNowAndNext() & CopyBit(p.get())) == 0 &&
+           ((g_link.star_left | g_link.hostless) & CopyBit(p.get())) == 0 && !NetplayMutated("dropped_peer0_waits");
+}
 } // namespace
 namespace netplay_internal {
 
@@ -1079,8 +1090,8 @@ bool StarJoinWant(int from) {
     const int  p = g_link.peers[from].player.n();
     const bool back = StarBack(p);
 
-    if (from == 0 && !back) {
-        return false; // (peer 0: the link's own player 2, a join only when it comes back to its group)
+    if (from == 0 && !back && !StarPeerZeroDropped()) {
+        return false; // (peer 0: the link's own player 2, a join only when it comes back to its group, or once dropped)
     }
     // (a player a split took out of the group (4e) joins again only as one coming back (in the group's zone, ready): its Hellos apart were
     // taken as a new join at once, the catch-up begun while it played inside a building, never taken there, the join hung for good.
@@ -1157,7 +1168,23 @@ void StarJoinEnd(StarJoin &sj, const char *why, bool joined) {
     std::fprintf(stderr, "netplay: star: player %d's join %s (%s) [link tick %lld]\n", sj.player, joined ? "is done" : "is given up", why, (long long) g_link.tick);
     g_star_join_player = 0;
     CoopWorldsJoinerLinks(sj.player, false, joined); // coop-joinparts
+    const int k = sj.peer;
+    const int back = sj.player;
+
     sj = StarJoin{};
+    // coop-netrejoin (R2): peer 0's player dropped (StarPeerZeroDropped) and this one back in the lockstep: it takes peer 0, the link's own, as a
+    // joiner still here does at a drop (StarDrop). Left on the dropped player, the link's own wait held it from the next tick and closed the whole
+    // link on its new session's Hellos (player 3 dropped at the host's outage, player 2 back first).
+    if (joined && k > 0 && k < kNetSocketPeers && StarPeerZeroDropped()) {
+        std::swap(g_link.peers[0], g_link.peers[k]);
+        NetSocketSwapPeers(0, k);
+        std::swap(g_sjs[0], g_sjs[k]);
+        if (g_sjs[k].on) {
+            g_sjs[k].peer = k;
+        }
+        std::fprintf(stderr, "netplay: star: player %d's copy takes peer 0, the link's own (the dropped player's goes to peer %d) [link tick %lld]\n", back, k,
+                     (long long) g_link.tick);
+    }
 }
 
 void StarJoinStart(int k) {
@@ -1166,7 +1193,7 @@ void StarJoinStart(int k) {
     const bool back = sj.back;
 
     sj.want = false;
-    if (k < 0 || k >= kNetSocketPeers || !g_link.up || (k == 0 && !back)) {
+    if (k < 0 || k >= kNetSocketPeers || !g_link.up || (k == 0 && !back && !StarPeerZeroDropped())) {
         return;
     }
     PeerScope         scope(k);
