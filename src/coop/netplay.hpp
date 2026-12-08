@@ -404,7 +404,8 @@ bool NetplayJoins(); // this copy is a joiner (role 2: any player 2-6's copy)
 // One client (DC_NETPLAY=3, the LAN pack): SDL reads Xbox pads over raw HID (its HIDAPI and RawInput drivers), not XInput,
 // before SDL starts. With Steam Input on, Steam leaves a game it did not start nothing on XInput once the game runs as
 // Spacewar; raw HID still reads the pad (Jep's 2026-10-21 test). The launcher sets the same; its variables win.
-void NetplayPadHints();
+// From dc::app::Run, every entry (main_entry false); main's own call (true) sets them only in the twin (pad_hints_main_only).
+void NetplayPadHints(bool main_entry);
 // coop-cand58: netplay's own threads stopped and joined before the game's teardown (main, as RunGame returns; once).
 void NetplayStopThreads();
 // coop-cand58 (tests, DC_NETPLAY_TEST_EXIT_HOLD_MS): says how many sends netplay's threads made after the stop.

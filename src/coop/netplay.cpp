@@ -5048,15 +5048,27 @@ static bool TestCopyPadsOff() {
 static const bool g_test_copy_pads_off = TestCopyPadsOff();
 COOP_LOCAL(g_test_copy_pads_off, "a test's hook or line (this copy's)");
 
-void NetplayPadHints() {
+// coop-rawhid (12-07): from dc::app::Run, which every entry reaches (main, Windows' wmain, Android's SDL_main, Switch), before SDL
+// starts. It ran from main only, and Windows enters through wmain, so a Windows copy started without the launcher's variables
+// (the game's exe on its own, a playtest launcher) read Xbox pads over XInput, which Steam's Spacewar hides. main_entry: main's own
+// call, which sets nothing now; DC_NETPLAY_MUTATE=pad_hints_main_only (the twin): only main's call sets them, as before.
+void NetplayPadHints(bool main_entry) {
+    if (main_entry != NetplayMutated("pad_hints_main_only")) {
+        return;
+    }
     // Every copy, single player too (Jep, 2026-10-21): the one client may go online from its title.
     if (NetplayMutated("xinput_pads")) {
+        std::fprintf(stderr, "netplay: pad hints: none (xinput_pads): SDL's own drivers\n");
         return;
     }
 
     SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_XBOX, "1");
     SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_XBOX_ONE, "1");
     SDL_SetHint(SDL_HINT_JOYSTICK_RAWINPUT, "1");
+    const char *hid = SDL_GetHint(SDL_HINT_JOYSTICK_HIDAPI_XBOX), *one = SDL_GetHint(SDL_HINT_JOYSTICK_HIDAPI_XBOX_ONE),
+               *raw = SDL_GetHint(SDL_HINT_JOYSTICK_RAWINPUT);
+    std::fprintf(stderr, "netplay: pad hints: Xbox pads over raw HID before SDL starts (hidapi_xbox=%s hidapi_xbox_one=%s rawinput=%s)\n",
+                 hid != nullptr ? hid : "default", one != nullptr ? one : "default", raw != nullptr ? raw : "default");
 }
 
 // sixlint: its definition
