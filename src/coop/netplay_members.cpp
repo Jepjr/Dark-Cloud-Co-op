@@ -380,6 +380,15 @@ void MembersCommandApply(coop::PlayerNum player, const NetCommand &command, std:
     if (!NetplayMutated("members_in_quit_kept")) {
         g_quit_out &= (std::uint8_t) ~in;
     }
+    // coop-panedropback (the steps audit's S15, its last half): and their split pane's "gone" marks go here as well, on every copy, as they
+    // are set where a command takes a player out (below). A player taken back by the star join into the copy it dropped from (its
+    // network down past the drop, then back: no new pane, no link's start on the host) kept them: PLAYER n DISCONNECTED for good on a
+    // pane whose game was in the lockstep again. DC_NETPLAY_MUTATE=members_in_pane_marks_kept (twin): kept, as before.
+    for (const coop::PlayerNum p : coop::Joiners()) {
+        if ((in & CopyBit(p)) != 0 && !NetplayMutated("members_in_pane_marks_kept")) {
+            SplitPlayerBack(p.slot() + 1);
+        }
+    }
     // coop-quitgone: a player out who quit (their Quit Game, applied on every copy on its own tick: NetplayPlayerQuit) is gone: their member
     // free on every copy on this command's tick, alike (ReleaseGoneMember). A drop's member stays theirs for their return.
     for (const coop::PlayerNum p : coop::Joiners()) {

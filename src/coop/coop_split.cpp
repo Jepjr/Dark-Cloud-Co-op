@@ -159,7 +159,7 @@ std::uint64_t HashRgb(const std::uint8_t *rgba, std::uint32_t stride_px, std::ui
 
 // ---- the shared mapping: a control block, then per view a request/answer block and a triple buffer of frames -----------
 constexpr std::uint32_t kMagic = 0x53504c32; // 'SPL2'
-constexpr std::uint32_t kVersion = 14; // (14: refused, coop-refusedpane) // (13: lobby_ask and lobby_for, coop-pt4lobbyshape) // (12: taken, coop-pt3-split4fps) // (11: owner_focus, coop-v03pt2-g13) // (10: first_load and in_play, coop-splitfirstload) // (9: left_bits, coop-splitclose) // (8: lobby_view and lobby_pad, coop-ingamelobby's shared screen) // (6: solo_view, coop-splitgather) // (3: the mouse, coop-splitmouse; 4: the display settings, coop-splitsettings)
+constexpr std::uint32_t kVersion = 15; // (15: unheard_bits, coop-panedropback) // (14: refused, coop-refusedpane) // (13: lobby_ask and lobby_for, coop-pt4lobbyshape) // (12: taken, coop-pt3-split4fps) // (11: owner_focus, coop-v03pt2-g13) // (10: first_load and in_play, coop-splitfirstload) // (9: left_bits, coop-splitclose) // (8: lobby_view and lobby_pad, coop-ingamelobby's shared screen) // (6: solo_view, coop-splitgather) // (3: the mouse, coop-splitmouse; 4: the display settings, coop-splitsettings)
 constexpr int           kSlots = 3;          // triple buffer: one being written, one newest, one being read
 
 // Hand-over (coop_split.hpp, D3 in debug\scratch\splitscreen\NOTES.md): the window owner's window replaces view 0's.
@@ -253,6 +253,9 @@ struct Control {
     std::atomic<std::uint32_t> dropped_bits;
     // any view -> owner (coop-splitclose): players whose own copy said Leave (closed its game or quit: not a drop) (bit n: player n)
     std::atomic<std::uint32_t> left_bits;
+    // any view -> owner (coop-panedropback): players a copy's own link stopped hearing, with no word of theirs and none of the host's
+    // (a joiner that lost its host): taken as gone only while that player's game stands in this window too (bit n: player n)
+    std::atomic<std::uint32_t> unheard_bits;
     // view 0 -> every view and the owner (coop-splitfirstload): the lobby's start's first load is shared (view 0 across the window) till
     // every pane's game is in play
     std::atomic<std::uint32_t> first_load;
@@ -1490,6 +1493,7 @@ bool SplitStartSession(int views, char *why, std::size_t why_size) {
     c.left_bits.store(0);
     if (!SplitMutated("session_block_kept")) {
         c.dropped_bits.store(0); // coop-drop33: as the Leave bits (the block's maker starts it afresh as well, Open)
+        c.unheard_bits.store(0);
     }
     std::atexit([] {
         // (coop-v03pt2-g13d: player 1's view 0 alone: another window's first player is one of its panes, its exit closes nothing)
@@ -2624,6 +2628,7 @@ struct OwnerView {
 #endif
     bool              gone = false;
     bool              gone_said = false;
+    bool              gone_by_link = false; // (coop-panedropback: gone by the link's word, its copy still there: back with the link)
     Clock::time_point gone_seen;
     double            wanted = 0.0;   // the position asked for this frame, by the last
     bool              size_said = false; // a frame of another size than its texture, said once
@@ -2637,7 +2642,7 @@ struct OwnerView {
     std::uint64_t     src_sub = 0;    // and the part of it no divider covers
     std::int64_t      lag_window = 0; // the clock's tick less the view's newest, max this window
     std::int64_t      lag = 0;        // the lockstep phase in use
-    std::int64_t      stall_tick = -1; // (tick_timeout's)
+    std::int64_t      stall_tick = -1; // (its game's newest tick and since when: tick_timeout's, and coop-panedropback's "its game stands")
     Clock::time_point stall_since;
 };
 
@@ -3297,6 +3302,7 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
                 (WaitForSingleObject(o.process, 0) == WAIT_OBJECT_0 ||
                  (!SplitMutated("handle_only") && GetExitCodeProcess(o.process, &code) && code != STILL_ACTIVE))) {
                 o.gone = true;
+                o.gone_by_link = false;
                 o.gone_seen = Clock::now();
                 FILETIME created, exited, kernel, user, now_ft;
                 GetSystemTimePreciseAsFileTime(&now_ft);
@@ -3329,24 +3335,38 @@ int SplitWindowOwnerRun(SplitOwnerRendererSettings settings) {
                 host_exited = true;
                 SplitLog("split-h: view 0's player %u said Leave (his game closed): the window closes with it\n", player);
             }
-            if (const std::uint32_t player = V(v).player.load();
-                !o.gone && !(v == 0 && host_exited) && o.pid != 0 && player < 32 && (c.dropped_bits.load() & (1u << player)) != 0) {
+            // coop-panedropback (the steps audit's S15, its last half: a pane whose copy stays alive, dropped by the link, back by the star
+            // join in the same copy): the link's word that a pane's player is gone was kept for that copy's process, so a player taken back
+            // into the game (same copy, same number, in sync) stayed PLAYER n DISCONNECTED on black for good. The word is the link's to
+            // take back: a pane it dropped whose copy is still there shows its game again once no copy says its player gone (any pane).
+            // DC_SPLIT_MUTATE=link_gone_for_pid (twin): gone for the process's life, as before.
+            // And a copy that lost its own host said him gone as the host says a joiner gone: player 3's network down, its copy alive,
+            // put PLAYER 1 DISCONNECTED over player 1's pane while his game played on (the copy cut off was the speaker). Such a word
+            // (unheard_bits: no Leave of theirs, no command of the host's) is taken only while that player's game stands in this window
+            // too (a hung copy's, 2 s with no new tick). DC_SPLIT_MUTATE=host_unheard_drops (twin, at SplitPlayerGone): a drop, as before.
+            if (const std::int64_t newest = V(v).newest_tick.load(); newest != o.stall_tick) {
+                o.stall_tick = newest;
+                o.stall_since = Clock::now();
+            }
+            const std::uint32_t link_player = V(v).player.load();
+            const bool          link_gone = link_player < 32 && ((c.dropped_bits.load() & (1u << link_player)) != 0 ||
+                                                                 ((c.unheard_bits.load() & (1u << link_player)) != 0 && MsSince(o.stall_since) > 2000.0));
+            if (!o.gone && !(v == 0 && host_exited) && o.pid != 0 && link_gone) {
                 o.gone = true;
+                o.gone_by_link = true;
                 o.gone_seen = Clock::now();
                 SplitLog("split-h: view %d's player %u dropped by the link's drop detection (its copy pid %u still there)\n", v,
-                             player, o.pid);
+                             link_player, o.pid);
+            } else if (o.gone && o.gone_by_link && !link_gone && !SplitMutated("link_gone_for_pid")) {
+                o.gone = o.gone_said = o.gone_by_link = false;
+                SplitLog("split-h: view %d's player %u is back by the link (its copy pid %u still there): its pane shows its game again\n", v,
+                             link_player, o.pid);
             }
             // (DC_SPLIT_MUTATE=tick_timeout, the hang test's twin: a view whose game stood 2 s called gone by a timeout of ours)
-            if (SplitMutated("tick_timeout") && !o.gone && o.pid != 0) {
-                const std::int64_t newest = V(v).newest_tick.load();
-                if (newest != o.stall_tick) {
-                    o.stall_tick = newest;
-                    o.stall_since = Clock::now();
-                } else if (MsSince(o.stall_since) > 2000.0) {
-                    o.gone = true;
-                    o.gone_seen = Clock::now();
-                    SplitLog("split-h: view %d's game stood 2 s: gone (tick_timeout)\n", v);
-                }
+            if (SplitMutated("tick_timeout") && !o.gone && o.pid != 0 && MsSince(o.stall_since) > 2000.0) {
+                o.gone = true;
+                o.gone_seen = Clock::now();
+                SplitLog("split-h: view %d's game stood 2 s: gone (tick_timeout)\n", v);
             }
             if (o.pid != 0 && !o.gone) {
                 alive++;
@@ -3901,9 +3921,15 @@ bool SplitPerfLog() {
     return EnvInt("DC_SPLIT_PERF_LOG", 0) == 1;
 }
 
-void SplitPlayerGone(int player, const char *why, bool left) {
+void SplitPlayerGone(int player, const char *why, bool left, bool unheard) {
 #if defined(_WIN32)
     if (!SplitView() || player <= 0 || player >= 32) {
+        return;
+    }
+    if (unheard && !left && !SplitMutated("host_unheard_drops")) { // coop-panedropback (the owner's rule, where it reads these)
+        C().unheard_bits.fetch_or(1u << player);
+        SplitLog("split: player %d not heard by this copy (%s): the owner shows it on their pane only while their game stands too\n", player,
+                 why != nullptr ? why : "?");
         return;
     }
     if (left && !SplitMutated("left_as_drop")) { // (its own copy said Leave: a close or a quit, not a drop)
@@ -3912,7 +3938,7 @@ void SplitPlayerGone(int player, const char *why, bool left) {
     C().dropped_bits.fetch_or(1u << player);
     SplitLog("split: player %d gone by the link (%s): the owner shows it on their pane\n", player, why != nullptr ? why : "?");
 #else
-    (void) player, (void) why, (void) left;
+    (void) player, (void) why, (void) left, (void) unheard;
 #endif
 }
 
@@ -3922,6 +3948,7 @@ void SplitPlayerBack(int player) {
         return;
     }
     C().dropped_bits.fetch_and(~(1u << player));
+    C().unheard_bits.fetch_and(~(1u << player));
     C().left_bits.fetch_and(~(1u << player));
 #else
     (void) player;

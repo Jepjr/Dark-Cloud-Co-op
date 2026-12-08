@@ -6277,7 +6277,7 @@ std::uint16_t PlayingTestPadPress(int pad) {
     return 0;
 }
 
-// DCO-NEW-coop-starpaneback (the steps audit's S15, its pane half): a seat taken in play starts a new copy in a new pane. Its player's
+// DCO-890 (the steps audit's S15, its pane half): a seat taken in play starts a new copy in a new pane. Its player's
 // number may carry the split session's "gone" marks of whoever had that seat before (SplitPlayerGone: a player 3-6 who quit or dropped,
 // marked as the members command took them out). Only a link's start cleared them, and a player past the second comes back by the star
 // join, which has none of its own on this copy: the window's owner read the new pane's player as dropped as soon as its copy said its

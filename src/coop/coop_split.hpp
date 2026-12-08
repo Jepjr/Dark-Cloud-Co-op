@@ -233,7 +233,9 @@ bool SplitPerfLog();
 // ours: drop-detect-probe): the owner shows PLAYER n DISCONNECTED on that player's pane, as for a copy that ended. A hung copy's
 // pane keeps its last frame until then (the lockstep waits, as unsplit). Back: that player's link is up again.
 // left: its own copy said Leave (its game closed, or its player quit): not a drop (coop-splitclose: player 1's closes the window).
-void SplitPlayerGone(int player, const char *why, bool left = false);
+// unheard (coop-panedropback): this copy's own link stopped hearing that player (a joiner's host), with no word of theirs: the copy cut off
+// may be this one, so the owner takes it only while that player's game stands in the window too (never over a pane whose game plays on).
+void SplitPlayerGone(int player, const char *why, bool left = false, bool unheard = false);
 // coop-splitquit (the developer 11-20, Quit): this view's player quit the session (not player 1): its pane leaves the window (the others laid out
 // again a level down: the new count's default layout) and this copy closes (its main loop's end, as a closed window). Called with the leave said. The host's quit ends a
 // split view's copy the same way (the developer: every split copy of his PC ends).

@@ -196,7 +196,7 @@ void SilentApartTick() {
     JoinerForgetsGoneHost();
     std::fprintf(stderr, "netplay: the host not heard since this copy went apart (%lld ms quiet), and the check-in says gone\n", quiet);
     SetPlayerNotice(host, NetplayShownName(g_silent.host) + " has left", kRowLeftGame);
-    SplitPlayerGone(host, "not heard since this copy went apart, and the check-in says gone", false);
+    SplitPlayerGone(host, "not heard since this copy went apart, and the check-in says gone", false, true); // (coop-panedropback: a joiner's own word of its host)
 }
 
 void Close(const char *why) {
@@ -261,7 +261,7 @@ void Close(const char *why) {
         }
     } else {
         SetPlayerNotice((int) LinkPeer().peer_hello.player, PeerName(LinkPeer().peer_hello) + " has left", kRowLeftGame);
-        SplitPlayerGone((int) LinkPeer().peer_hello.player, why, LinkPeer().peer_left); // coop-splitscreen: the link's own word (its Leave, or its drop detection)
+        SplitPlayerGone((int) LinkPeer().peer_hello.player, why, LinkPeer().peer_left, !g_link.player.host()); // coop-splitscreen: the link's own word (its Leave, or its drop detection; coop-panedropback: a joiner's of its host)
         // coop-quitgone (same rules as a star joiner's drop, StarDrop): the host's lobby frees the pair partner's seat, kept for its player to take
         // back while free (a Quit Game freed it outright already: ApplyQuit). Before, a pair partner gone kept its seat 'Locked in' for good, and
         // its controller's Start took the next seat. DC_NETPLAY_MUTATE=pair_drop_seat_kept (twin): kept, as before.
