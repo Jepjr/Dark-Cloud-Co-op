@@ -1555,6 +1555,10 @@ void PresentPlayerGone(int player, const char *why) {
     EndWorld(player, NetplayLinkTick());
 }
 
+void PresentPlayerGone(PlayerNum player, const char *why) {
+    PresentPlayerGone(player.slot() + 1, why); // (the table's number, as EndWorld's)
+}
+
 // coop-chestarrive (GitHub #308: player 2 alone on a floor opened a chest, player 1 came onto the floor as it played: she stayed stuck
 // in it and his camera went to her). The table books the game's player's presentation by the game's-player slot (ActorNumber(0)), the
 // resident's body (CharaMain), and a table body's by its body slot. A role swap (coop_worlds FloorRolesSwap: her floor merge, her scene's

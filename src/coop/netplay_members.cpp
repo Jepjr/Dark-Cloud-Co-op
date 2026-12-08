@@ -4,6 +4,7 @@
 // join's change by the host's command kCmdMembers on one tick on every copy and in its joiner's replay. Step 3 takes the host's words away.)
 #include "coop/netplay_internal.hpp"
 #include "coop/coop_state.hpp"
+#include "coop/coop_opener.hpp" // coop-stardropopen: PresentPlayerGone
 #include "coop/coop_worlds.hpp"
 
 #include <bit>
@@ -380,6 +381,13 @@ void MembersCommandApply(coop::PlayerNum player, const NetCommand &command, std:
             CoopWorldsStarApart(p.slot() + 1); // (its player number)
         }
         if ((out & CopyBit(p)) != 0 && p != g_link.player) {
+            // coop-stardropopen (the steps audit's S1, 12-08): a player out of a running lockstep whose copy went with no word (player 1's
+            // check-in found it gone: StarDrop's command) ended its chest or Atla nowhere: only a pair's link end (Close), a host-less group's
+            // watch and a quit (ReleaseGoneMember) ran PresentPlayerGone, so its opening stayed on every copy left (the box held open, its glow
+            // drawn). Every copy ends it here, on the command's tick, alike. DC_NETPLAY_MUTATE=star_drop_present_kept (twin): kept, as before.
+            if (!NetplayMutated("star_drop_present_kept")) {
+                coop::PresentPlayerGone(p, "out of the lockstep");
+            }
             coop::PlayerForget(p); // coop-rejoin
         }
     }

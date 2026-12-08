@@ -152,6 +152,7 @@ void          PresentInstall();
 void          PresentResetForSession();
 // coop-v03pt2-chests2: player p gone (quit, leave, drop) with a presentation running: it ends here as their end command would.
 void          PresentPlayerGone(int player, const char *why);
+void          PresentPlayerGone(PlayerNum player, const char *why); // (coop-stardropopen: typed, for the members command's out)
 // coop-atlaleave: a floor's mode end: every presentation on it ends with it, the engine stops (none left to step on the next floor).
 void          PresentFloorEnded();
 // coop-chestarrive (#308): the floor merge's role swap made the game's player's member player `to`'s body: the game's player's presentation
