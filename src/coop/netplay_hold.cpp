@@ -468,18 +468,15 @@ void StarDrop(coop::PlayerNum player, std::int64_t tick, const char *why, bool a
     const std::uint8_t left = (std::uint8_t) (CopiesAt(tick) & ~CopyBit(player));
 
     HoldDropBegin(player, tick);
-    MembersCommandQueue(MembersOutCommand(player, apart));
+    // coop-stardropnotice: not apart, the player is gone: the command says so, and every copy that stays (this one too) names it on the
+    // command's tick (MembersCommandApply). It was this copy's own notice here, "<name> left", the host's alone.
+    MembersCommandQueue(MembersOutCommand(player, apart, !apart, k >= 0 && g_link.peers[k].peer_left));
     std::fprintf(stderr, "netplay: star: player %d is %s (%s): at rest from tick %lld, out of the lockstep by the host's command on its next frame, "
                          "the copies %02x [link tick %lld]\n", player.n(), apart ? "apart" : "gone", why, (long long) tick, (unsigned) left,
                  (long long) g_link.tick);
     if (apart) {
         g_link.star_left |= CopyBit(player);
         g_apart_silent |= CopyBit(player);
-    }
-    if (k >= 0 && !apart) {
-        PeerScope scope(k);
-
-        SetPlayerNotice((int) LinkPeer().peer_hello.player, PeerName(LinkPeer().peer_hello) + " left", kRowLeftGame);
     }
     if (k == 0) {
         for (int to = 1; to < kNetSocketPeers; to++) {

@@ -7,6 +7,7 @@
 #include "coop/coop_opener.hpp" // coop-stardropopen: PresentPlayerGone
 #include "coop/coop_worlds.hpp"
 #include "coop/coop_prompt.hpp" // coop-goneasks: QuestionGone
+#include "coop/coop_split.hpp" // coop-stardropnotice: SplitPlayerGone
 
 #include <bit>
 
@@ -304,12 +305,16 @@ bool MembersOutQueued(coop::PlayerNum player) {
 
 // coop-hostsilent: an out command's player plays on apart (c's top bit; c is the joiner's own-pads word only in a join's command).
 constexpr std::uint32_t kOutApart = 0x80000000u;
-NetCommand MembersOutCommand(coop::PlayerNum player, bool apart) {
+// coop-stardropnotice: an out command's player is gone from the game (its copy dropped, closed or quit: StarDrop's, not apart), and left
+// with it: its own copy said so (its Leave), not a drop. In c beside kOutApart, so every copy that stays reads the same word on the tick.
+constexpr std::uint32_t kOutGone = 0x20000000u;
+constexpr std::uint32_t kOutLeft = 0x10000000u;
+NetCommand MembersOutCommand(coop::PlayerNum player, bool apart, bool gone, bool left) {
     NetCommand command;
 
     command.kind = kCmdMembers;
     command.b = CopyBit(player);
-    command.c = apart ? kOutApart : 0;
+    command.c = apart ? kOutApart : gone ? kOutGone | (left ? kOutLeft : 0) : 0;
     return command;
 }
 
@@ -425,6 +430,16 @@ void MembersCommandApply(coop::PlayerNum player, const NetCommand &command, std:
                  (long long) g_link.tick);
     if (own.has()) {
         SayOwnFrom(own.get(), "");
+    }
+    // coop-stardropnotice (the steps audit's S2, 12-08): a player gone from a group of three or more (its copy dropped, closed or quit: the
+    // command's kOutGone) was named by player 1's copy alone, where the drop was found (StarDrop: "<name> left"): every other player still
+    // in the game was told nothing, and no copy ended the gone player's split pane. Every copy that stays says it here, on the command's
+    // tick, by the one rule (players 1-6 alike), and its pane ends. DC_NETPLAY_MUTATE=star_drop_unsaid (twin): no copy says it.
+    for (const coop::PlayerNum p : coop::Joiners()) {
+        if ((out & CopyBit(p)) != 0 && p != g_link.player && (command.c & kOutGone) != 0 && !own.has() && !NetplayMutated("star_drop_unsaid")) {
+            SetPlayerNotice(p.slot() + 1, NetplayShownName(p) + " has left", kRowLeftGame); // (its player number: the notice's row, the pane's)
+            SplitPlayerGone(p.slot() + 1, "out of the lockstep, its copy gone", (command.c & kOutLeft) != 0);
+        }
     }
 }
 

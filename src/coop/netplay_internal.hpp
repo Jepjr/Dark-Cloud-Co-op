@@ -1092,7 +1092,9 @@ void       JoinPickApply(coop::PlayerNum from, int player, int member, std::int6
 NetCommand MembersLiveCommand(coop::PlayerNum player, std::int64_t first); // coop-joinresend
 bool       MembersLiveOnly(const NetCommand &command);
 // apart (coop-hostsilent): the player's copy plays on apart (StarDrop's apart): every stayer syncs with it as a split's leaver on the command's tick.
-NetCommand MembersOutCommand(coop::PlayerNum player, bool apart = false);
+// gone (coop-stardropnotice): the player is gone from the game (StarDrop's drop, close or quit): every stayer names it on the command's tick;
+// left: its own copy said so (its Leave).
+NetCommand MembersOutCommand(coop::PlayerNum player, bool apart = false, bool gone = false, bool left = false);
 void       HoldDropPlaced(coop::PlayerNum player, std::int64_t release); // (netplay_hold.cpp: a drop's command went on frame release - 1)
 extern std::int64_t g_relayed_newest[coop::kMaxPlayers];
 void                HostlessHeldRest(); // coop-pt33dun (netplay_hold.cpp)
